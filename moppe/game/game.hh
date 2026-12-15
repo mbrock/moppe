@@ -297,6 +297,7 @@ namespace moppe {
       void controls (const platform::ControlState& state) override;
 
       void key (platform::Key k, bool down) override;
+      void gamepad_key (platform::Key k, bool down) override;
 
       void text_input (const char* utf8) override;
 
@@ -328,6 +329,10 @@ namespace moppe {
 
       void revive ();
       void sync_pointer_capture () const;
+      bool wheel_point (points_t x, points_t y, bool tap);
+      void wheel_key (platform::Key key, bool pad);
+      void finish_wheel (std::optional<WheelAction> action = {});
+      bool m_release_stick = false;
 
       WorldParams m_params;
       terrain::WorldRecipe m_recipe;

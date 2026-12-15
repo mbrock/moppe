@@ -1,4 +1,5 @@
 #include <moppe/game/walker.hh>
+#include <moppe/mov/box3d_vec.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -31,6 +32,37 @@ namespace moppe {
         constexpr per_second_t push_decay = 32.f / u::s;
         constexpr seconds_t tuck_duration = .16f * u::s;
         constexpr per_second_t strike_response = 10.f / u::s;
+      }
+
+      namespace skate {
+        // Blade friction along the runner is tiny. Across it, the edge
+        // can carry a little over one g before the skater skids outward.
+        constexpr auto acceleration = u::m / pow<2> (u::s);
+        constexpr metres_per_second_squared_t friction = .17f * acceleration;
+        constexpr auto drag = .0095f / u::m;
+        constexpr metres_per_second_squared_t bite = 10.4f * acceleration;
+        constexpr metres_per_second_squared_t carve_loss = .86f * acceleration;
+        constexpr metres_per_second_squared_t stop = 9.6f * acceleration;
+        constexpr metres_per_second_squared_t power = 3.8f * acceleration;
+        constexpr metres_per_second_squared_t sprint = 5.6f * acceleration;
+        constexpr speed_t cruise = 8.6f * u::m / u::s;
+        constexpr speed_t race = 13.5f * u::m / u::s;
+        constexpr speed_t steer_floor = 3.8f * u::m / u::s;
+        constexpr auto edge_response = 9.f / u::s;
+        constexpr auto stride_response = 12.f / u::s;
+        constexpr auto low_cadence = .76f / u::s;
+        constexpr auto high_cadence = 1.24f / u::s;
+
+        speed_t pace (const velocity_t& v) {
+          return libm::hypot (x_of (v), z_of (v));
+        }
+
+        direction_t travel (const velocity_t& v, direction_t fallback) {
+          if (pace (v) < .10f * u::m / u::s)
+            return fallback;
+          const Vec3& a = velocity_value (v);
+          return unit_direction (normalized (Vec3 (a[0], 0.f, a[2])));
+        }
       }
 
       namespace swim {
@@ -238,11 +270,11 @@ namespace moppe {
           m_facing (unit_direction (Vec3 (0, 0, 1))) {}
 
     Walker::State Walker::state () const {
-      return { m_body.state (), m_heading, m_turn,          m_walk,
-               m_strafe,        m_run,     m_jump_request,  m_phase,
-               m_stride_speed,  m_facing,  m_turn_speed,    m_turning,
-               m_lag,           m_glance,  m_swim,          m_cloth_pitch,
-               m_cloth_sway,    m_idle,    m_adjusting_pack };
+      return { m_body.state (), m_heading, m_turn,           m_walk,
+               m_strafe,        m_run,     m_jump_request,   m_phase,
+               m_stride_speed,  m_facing,  m_turn_speed,     m_turning,
+               m_lag,           m_glance,  m_swim,           m_cloth_pitch,
+               m_cloth_sway,    m_idle,    m_adjusting_pack, m_skate };
     }
 
     void Walker::restore (const State& state) {
@@ -265,6 +297,86 @@ namespace moppe {
       m_cloth_sway = state.cloth_sway;
       m_idle = state.idle;
       m_adjusting_pack = state.adjusting_pack;
+      m_skate = state.skate;
+    }
+
+    bool Walker::can_skate (const map::SurfaceGeometry& surface) const {
+      if (!grounded ())
+        return false;
+      const auto ice = mov::ice_height_at (surface, position ());
+      return ice && abs (y_of (position ()) - *ice) < .085f * u::m;
+    }
+
+    bool Walker::put_on_skates (const map::SurfaceGeometry& surface) {
+      if (!can_skate (surface))
+        return false;
+      m_skate = { .equipped = true };
+      m_phase = {};
+      m_idle = {};
+      m_adjusting_pack = {};
+      return true;
+    }
+
+    control_signal_t skate_edge (speed_t speed, radians_per_second_t turn) {
+      // Bank with lateral acceleration. Derive this identically for the
+      // local skater and a remote interpolated pose.
+      return std::clamp (scalar_value (speed * turn / (skate::bite * u::rad)),
+                         -1.f,
+                         1.f) *
+             control_signal[one];
+    }
+
+    velocity_t Walker::skate_velocity (seconds_t dt) {
+      const auto v = velocity ();
+      const speed_t speed = skate::pace (v);
+      if (!grounded ())
+        return {}; // No blade purchase. The mover keeps the launch velocity.
+      const radians_per_second_t limit =
+        (skate::bite / std::max (speed, skate::steer_floor)) * u::rad;
+      // The steering stick carves even while gliding without a push.
+      turn_by (m_strafe.numerical_value_in (one) * .90f * limit * dt);
+      const auto travel = skate::travel (v, m_heading);
+      const auto demand = yaw_between (travel, m_heading);
+      const radians_t bent = std::clamp (
+        demand * (1.f - std::exp (-scalar_value (skate::edge_response * dt))),
+        -limit * dt,
+        limit * dt);
+      const auto next = unit_direction (yawed (direction_value (travel), bent));
+      const magnitude_t edge = abs (bent / (limit * dt));
+      const auto gas = std::clamp (m_walk.numerical_value_in (one), 0.f, 1.f);
+      const auto brake =
+        std::clamp (-m_walk.numerical_value_in (one), 0.f, 1.f);
+      const auto follow =
+        1.f - std::exp (-scalar_value (skate::stride_response * dt));
+      // Finish the turn on the edge already under load. Latch it as
+      // the blades rotate together, even if the player countersteers
+      // or turns the camera to look back during the skid.
+      if (brake > 0.f && m_skate.brake < .02f * proportion[one]) {
+        const auto turn = m_turn_speed;
+        m_skate.stop_left = abs (turn) > .12f * u::rad / u::s
+                              ? turn < radians_per_second_t {}
+                              : demand < radians_t {};
+      }
+      m_skate.brake += (brake * proportion[one] - m_skate.brake) * follow;
+      m_skate.push += (gas * proportion[one] - m_skate.push) * follow;
+
+      // Two pulses per stride, strongest as the leg extends outwards.
+      // Let the glide run out naturally after releasing the fast stride.
+      const auto pressure =
+        1.f +
+        .38f * std::cos (2.f * PI2 * (m_phase.numerical_value_in (one) - .38f));
+      const auto fraction = speed / (m_run ? skate::race : skate::cruise);
+      const auto thrust =
+        (m_run ? skate::sprint : skate::power) *
+        (gas * pressure *
+         std::max (0.f, 1.f - scalar_value (fraction * fraction)));
+      const auto resistance =
+        skate::friction + speed * speed * skate::drag +
+        skate::carve_loss * scalar_value (edge * edge) +
+        skate::stop * m_skate.brake.numerical_value_in (one);
+      const auto glide =
+        std::max (speed_t {}, speed + (thrust - resistance) * dt);
+      return moppe::velocity (direction_value (next) * speed_value (glide));
     }
 
     void Walker::turn_by (radians_t angle) {
@@ -295,6 +407,7 @@ namespace moppe {
       m_strafe = {};
       m_jump_request = false;
       m_swim = Swim::none;
+      remove_skates ();
       m_phase = {};
       m_stride_speed = 0 * u::m / u::s;
     }
@@ -377,6 +490,9 @@ namespace moppe {
       else if (depth <= 0.0f * u::m ||
                (m_body.grounded () && depth < swim::leave_depth))
         m_swim = Swim::none;
+      if (skating () &&
+          (swimming () || m_tethered || (grounded () && !can_skate (surface))))
+        remove_skates ();
       const speed_t speed =
         swimming ()
           ? swim::speed
@@ -459,6 +575,8 @@ namespace moppe {
             : swim_lift.numerical_value_in (one) * swim::dive_speed;
         velocity_value (wish)[1] = speed_value (lift);
       }
+      if (skating ())
+        wish = skate_velocity (dt);
       const velocity_t before = m_body.velocity ();
       m_body.step (dt,
                    { wish, m_jump_request, swimming () },
@@ -466,6 +584,9 @@ namespace moppe {
                    trunks,
                    gravity_scale);
       m_jump_request = false;
+
+      if (skating () && grounded () && !can_skate (surface))
+        remove_skates ();
 
       // The stride counts only ground the feet actually covered: pressed
       // against a trunk the legs stop rather than run on the spot.
@@ -484,7 +605,11 @@ namespace moppe {
       // step's so that a look swung round faster than the body can
       // follow passes behind it and the body keeps turning the way the
       // look went, rather than turning back to meet it the short way.
-      radians_t aside = yaw_between (m_facing, m_heading);
+      // Looking around can be quicker than the edges can turn. Follow
+      // the actual curve with the body and let the eyes lead it.
+      const auto goal =
+        skating () ? skate::travel (velocity (), m_heading) : m_heading;
+      radians_t aside = yaw_between (m_facing, goal);
       aside +=
         PI2 *
         std::round (((m_lag - aside) / full_turn).numerical_value_in (one)) *
@@ -528,7 +653,7 @@ namespace moppe {
         (1.0f - std::exp (-scalar_value (pivot::body_response * dt)));
       // Stop an idle gesture promptly but keep the wrist continuous
       // if the player starts running halfway through.
-      const bool still = grounded () && !under_way &&
+      const bool still = grounded () && !skating () && !under_way &&
                          step_speed < pack::idle_speed &&
                          abs (m_turn_speed) < pack::idle_turn;
       m_idle = still ? m_idle + dt : seconds_t {};
@@ -543,14 +668,32 @@ namespace moppe {
       // frame. The neck leads the torso into that turn without snapping.
       const radians_t glance_step = pivot::glance_rate * dt;
       const radians_t want =
-        std::clamp (m_lag, -pivot::max_glance, pivot::max_glance);
+        std::clamp (skating () ? yaw_between (m_facing, m_heading) : m_lag,
+                    -pivot::max_glance,
+                    pivot::max_glance);
       m_glance += std::clamp (
         (want - m_glance) *
           (1.0f - std::exp (-scalar_value (pivot::glance_response * dt))),
         -glance_step,
         glance_step);
 
-      if (grounded () || swimming ()) {
+      if (skating ()) {
+        // A stopped foot and a slow glide have distinct poses. Do not
+        // count steps while coasting, braking or both blades are aloft.
+        const auto speed = skate::pace (velocity ());
+        m_stride_speed +=
+          (speed - m_stride_speed) *
+          (1.f - std::exp (-scalar_value (stride::speed_response * dt)));
+        if (grounded ()) {
+          const auto pace = std::min (1.f, scalar_value (speed / skate::race));
+          const auto cadence =
+            skate::low_cadence +
+            pace * (skate::high_cadence - skate::low_cadence);
+          const auto push =
+            std::min (1.f, 2.5f * m_skate.push.numerical_value_in (one));
+          m_phase += scalar_value (dt * cadence) * push * proportion[one];
+        }
+      } else if (grounded () || swimming ()) {
         if (swimming ()) {
           // Ease from sculling upright to a full stroke, independent of
           // the current: a drifting swimmer need not stroke at all.
@@ -638,7 +781,19 @@ namespace moppe {
       // left and right footsteps, zero when standing or airborne.
       meters_t bob = 0.0f * u::m;
       meters_t sway = 0.0f * u::m;
-      if (body.grounded) {
+      if (skating ()) {
+        const auto lean = skate_edge (m_stride_speed, m_turn_speed);
+        const auto cycle = PI2 * m_phase.numerical_value_in (one);
+        const auto active = m_skate.push.numerical_value_in (one);
+        const auto pace =
+          std::min (1.f, scalar_value (m_stride_speed / skate::cruise));
+        bob = (.048f - .16f * pace - .024f * active * std::cos (2.f * cycle) -
+               .11f * m_skate.brake.numerical_value_in (one)) *
+              u::m;
+        sway = (.050f * active * std::sin (cycle) +
+                .13f * lean.numerical_value_in (one)) *
+               u::m;
+      } else if (body.grounded) {
         const proportion_t walking =
           std::min (1.0f,
                     (m_stride_speed / walk_speed).numerical_value_in (one)) *

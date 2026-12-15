@@ -436,7 +436,9 @@ namespace moppe::game {
           (logic.m_haul.active ? 0.6f : 1.0f) * scale_factor[one];
         session.walker ().set_walk (
           burden.numerical_value_in (one) *
-          (k.go > 0.0f * control_signal[one] ? k.go : k.go * 0.6f));
+          (k.go > 0.0f * control_signal[one] || session.walker ().skating ()
+             ? k.go
+             : k.go * 0.6f));
         if (pressed)
           session.walker ().jump ();
         break;
@@ -579,6 +581,8 @@ namespace moppe::game {
     const bool was_on_foot = m_logic.m_doing == Doing::on_foot ();
     const bool on_foot = mode == Doing::on_foot ();
     m_logic.m_doing = mode;
+    if (!on_foot)
+      m_walker.remove_skates ();
     if (mode != Doing::on_foot () && mode != Doing::pogoing ()) {
       m_logic.m_fire_hose = false;
       m_logic.m_fire_hose_spraying = false;

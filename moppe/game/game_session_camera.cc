@@ -68,12 +68,17 @@ namespace moppe::game {
     case Doing::Way::foot:
       rig.eye = m_walker.eye_position ();
       rig.ahead = m_walker.heading ();
-      rig.pivot = moppe::position (position_value (m_walker.position ()) +
-                                   Vec3 (0, 1.35f, 0));
+      // Lower the chase camera with the skating crouch. Stay close
+      // enough to read the feet as the boom extends during a sprint.
+      rig.pivot = m_walker.position () +
+                  quantity_cast<isq::position_vector> (
+                    displacement (meters_t {},
+                                  (m_walker.skating () ? 1.04f : 1.35f) * u::m,
+                                  meters_t {}));
       rig.velocity = m_walker.velocity ();
-      rig.distance = 3.8f * u::m;
+      rig.distance = (m_walker.skating () ? 3.10f : 3.8f) * u::m;
       rig.nearest = 0.9f * u::m;
-      rig.elevation = 10.0f * u::deg;
+      rig.elevation = (m_walker.skating () ? 8.f : 10.f) * u::deg;
       break;
     case Doing::Way::glider:
       rig.eye = moppe::position (position_value (m_glider.position ()) -
@@ -383,7 +388,7 @@ namespace moppe::game {
            ? std::clamp ((kmh.numerical_value_in (u::km / u::h) - 8.0f) / 22.0f,
                          0.0f,
                          1.0f) *
-               0.12f
+               (session.walker ().skating () ? .21f : .12f)
            : 0.27f + std::clamp (
                        (kmh.numerical_value_in (u::km / u::h) - 18.0f) / 135.0f,
                        0.0f,

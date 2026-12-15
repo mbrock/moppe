@@ -494,7 +494,7 @@ namespace moppe {
       if (!m_ready)
         return;
       close_phone ();
-      m_heads_up.cheat_open = false;
+      m_heads_up.wheel.close ();
       m_heads_up.multiplayer_open = false;
       close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);

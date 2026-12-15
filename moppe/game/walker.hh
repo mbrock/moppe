@@ -80,6 +80,8 @@ namespace moppe {
     // A hand slips under a strap, hoists the pack, then lets go.
     proportion_t pack_adjustment (seconds_t idle);
 
+    control_signal_t skate_edge (speed_t speed, radians_per_second_t turn);
+
     // On foot: the rider parked the bike and walks. The body is a
     // mov::Character capsule; the walker turns controls into its intent,
     // keeps the facing, and counts out the stride the avatar animates.
@@ -94,6 +96,16 @@ namespace moppe {
       struct Swing {
         radians_t angle {};
         radians_per_second_t rate {};
+      };
+      struct Skating {
+        bool equipped = false;
+        proportion_t push {};
+        proportion_t brake {};
+        bool stop_left = false;
+
+        int stop_side () const {
+          return stop_left ? -1 : 1;
+        }
       };
       struct State {
         mov::Character::State body {};
@@ -123,6 +135,7 @@ namespace moppe {
         Swing cloth_pitch {}, cloth_sway {};
         seconds_t idle {};
         proportion_t adjusting_pack {};
+        Skating skate {};
       };
 
       Walker ();
@@ -135,6 +148,15 @@ namespace moppe {
       // feet have braked it.
       void
       spawn (position_t pos, const direction_t& heading, velocity_t velocity);
+
+      bool skating () const {
+        return m_skate.equipped;
+      }
+      bool can_skate (const map::SurfaceGeometry& surface) const;
+      bool put_on_skates (const map::SurfaceGeometry& surface);
+      void remove_skates () {
+        m_skate = {};
+      }
 
       void set_turn (control_signal_t t) {
         m_turn = t;
@@ -224,6 +246,7 @@ namespace moppe {
       position_t eye_position () const;
 
     private:
+      velocity_t skate_velocity (seconds_t dt);
       void swing_cloth (seconds_t dt,
                         const velocity_t& delta,
                         radians_per_second_t turn_change);
@@ -244,6 +267,7 @@ namespace moppe {
       Swing m_cloth_pitch {}, m_cloth_sway {};
       seconds_t m_idle {};
       proportion_t m_adjusting_pack {};
+      Skating m_skate {};
       position_t m_tether;
       meters_t m_tether_shortest {};
       meters_t m_tether_longest {};

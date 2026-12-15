@@ -54,6 +54,10 @@ namespace moppe::game {
     // and forms solid rideable lake ice.
     bool frozen_water (const plan_position_t& at) const;
 
+    // A broad stretch of the actual collision sheet, for the map and
+    // capture scripts. Empty in worlds without skateable water.
+    std::optional<position_t> skating_lake () const;
+
     // How deeply snow covers dry ground (or snow-patched alpine lake ice) at
     // `at` (0..1), matching the terrain shader's snow-reach: altitude, NNE-E
     // leeward drift, concave basin shelter, broad slope support, and trails.

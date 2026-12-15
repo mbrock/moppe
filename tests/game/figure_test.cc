@@ -439,3 +439,38 @@ MOPPE_TEST (figure_pickup_driver_clears_the_steering_wheel) {
     MOPPE_CHECK (r.m_clearance > .020f * u::m);
   }
 }
+
+MOPPE_TEST (skate_steel_meets_the_ice_in_a_stride_turn_and_stop) {
+  using namespace game;
+  WalkerPose w;
+  w.skate = { .equipped = true, .push = 1.f * proportion[one] };
+  w.stride_speed = 10.f * u::m / u::s;
+  std::vector<Vec3> points, normals;
+  const auto& shoes = hiker_model::skates;
+  const auto vertices = figure::vertices ();
+  // Check Blender's actual skinned rocker and the IK ground contacts
+  // together. A boot slipping a centimetre up the rig reads as hovering.
+  for (int step = 0; step != 35; ++step) {
+    w.skate.stop_left = step == 34;
+    w.skate.brake = (step >= 33 ? 1.f : 0.f) * proportion[one];
+    w.stride_phase = (step % 16) / 16.f * proportion[one];
+    w.turn_speed = (step < 16 ? 0.f : 1.f) * u::rad / u::s;
+    const auto k = pose_avatar (w, 0.f * u::s);
+    figure::skin (k, points, normals);
+    const auto blades = skate_blades (w);
+    std::array<meters_t, 2> low { 1.f * u::m, 1.f * u::m };
+    for (auto v = shoes.first_vertex;
+         v < shoes.first_vertex + shoes.vertex_count;
+         ++v) {
+      const auto y = static_cast<float> (points[v][1]) * u::m;
+      MOPPE_CHECK (y > -.003f * u::m);
+      const auto i = vertices[v].bone[0] - figure::foot;
+      if (i == 0 || i == 1)
+        low[i] = std::min (low[i], y);
+    }
+    MOPPE_CHECK (std::min (low[0], low[1]) < .002f * u::m);
+    for (int i = 0; i != 2; ++i)
+      if (blades[i].down)
+        MOPPE_CHECK (abs (low[i]) < .002f * u::m);
+  }
+}

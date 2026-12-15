@@ -2,6 +2,7 @@
 #define MOPPE_GAME_HUD_HH
 
 #include <moppe/color.hh>
+#include <moppe/game/action_wheel.hh>
 #include <moppe/game/affordances.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/doing.hh>
@@ -132,6 +133,8 @@ namespace moppe {
       bool can_light_fire = false;
       bool can_douse_fire = false;
       bool can_mount_pogo = false;
+      bool ice_gear = false;
+      bool using_gamepad = false;
       // Additional button offers from active affordances (vehicle equipment,
       // water bucket, fire hose, etc.) exposed to touch hosts via
       // platform::offer_actions.
@@ -334,14 +337,11 @@ namespace moppe {
                                points_t width,
                                points_t height) const;
 
-      // The cheat menu (` in play): the frame veiled, and every machine
-      // listed by name, `chosen` marked, with the keys that work it.
-      void draw_cheat_menu (render::DrawList& dl,
-                            render::TextList& text,
-                            points_t width,
-                            points_t height,
-                            Machine chosen,
-                            bool ferry = false) const;
+      void draw_action_wheel (render::DrawList& dl,
+                              render::TextList& text,
+                              points_t width,
+                              points_t height,
+                              const ActionWheel& wheel) const;
 
       // What the multiplayer menu (J in play) shows: current world, transport
       // status, inline address/room field, any error or mismatch notice, and

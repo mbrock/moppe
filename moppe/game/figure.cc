@@ -29,6 +29,7 @@ namespace moppe::game::figure {
       std::vector<ShapeVertex> shapes;
       std::vector<std::uint16_t> corners;
       std::vector<std::uint8_t> paint_ids;
+      std::vector<std::uint8_t> skate_paints;
       std::vector<std::uint8_t> occlusion;
       std::vector<render::Surface> finishes;
       std::vector<DisplayColor> tints;
@@ -193,6 +194,23 @@ namespace moppe::game::figure {
           for (const std::uint16_t vi : t.vertex) {
             out.paint_ids[vi] = t.colour;
             out.corners.push_back (vi);
+          }
+        }
+
+        // The close-fitting underlayer shares the limbs' geometry and
+        // bends. Swap their material without changing the face, neck,
+        // wristwatch or the colours chosen in the wardrobe.
+        out.skate_paints = out.paint_ids;
+        const auto& names = hiker_model::palette_names;
+        const auto wool =
+          std::ranges::find (names, std::string_view ("merino"));
+        if (wool != names.end ()) {
+          for (const auto& part :
+               { hiker_model::arms, hiker_model::legs, hiker_model::fingers }) {
+            for (auto& id : std::span (out.skate_paints)
+                              .subspan (part.first_vertex, part.vertex_count))
+              if (std::string_view (names[id]) == "skin")
+                id = static_cast<std::uint8_t> (wool - names.begin ());
           }
         }
 
@@ -476,6 +494,7 @@ namespace moppe::game::figure {
     auto pieces (const AvatarCustomization& look,
                  bool headless,
                  bool pack,
+                 bool skates,
                  bool all = false) {
       namespace model = hiker_model;
       const auto head_piece = [&] (const model_mesh::Mesh& part, bool show) {
@@ -494,6 +513,7 @@ namespace moppe::game::figure {
         scarf ? &model::tails : nullptr,
         &model::arms,
         &model::legs,
+        !skates || all ? &model::boots : nullptr,
         pack ? &model::pack : nullptr,
         pack ? &model::tabs : nullptr,
         head_piece (model::face, true),
@@ -509,7 +529,8 @@ namespace moppe::game::figure {
         head_piece (model::quiff, look.hairstyle == HairStyle::Swept),
         head_piece (model::bun, look.hairstyle == HairStyle::Tied),
         head_piece (model::frames, look.eyewear != Eyewear::None),
-        head_piece (model::lenses, look.eyewear == Eyewear::Shades)
+        head_piece (model::lenses, look.eyewear == Eyewear::Shades),
+        skates || all ? &model::skates : nullptr
       };
     }
 
@@ -631,7 +652,7 @@ namespace moppe::game::figure {
     normals.resize (points.size ());
     deform (k,
             Physique::Trail,
-            pieces ({}, false, true, true),
+            pieces ({}, false, true, false, true),
             {},
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
               points[i] = position_value (k.pelvis) + p;
@@ -858,7 +879,9 @@ namespace moppe::game::figure {
     // so every face using a vertex agrees on its paint.
     static thread_local std::vector<render::Vertex> packed;
     packed.resize (mesh.vertices.size ());
-    const auto visible = pieces (style, active_headless, k.wearing_pack);
+    const auto& ids = k.skates ? mesh.skate_paints : mesh.paint_ids;
+    const auto visible =
+      pieces (style, active_headless, k.wearing_pack, k.skates);
     dl.push ();
     dl.translate (k.pelvis);
     deform (k,
@@ -866,7 +889,7 @@ namespace moppe::game::figure {
             visible,
             eye_blink (time),
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
-              const auto id = mesh.paint_ids[i];
+              const auto id = ids[i];
               const auto colour = paints[id], wash = mesh.tints[i];
               dl.color (colour.red * wash.red,
                         colour.green * wash.green,

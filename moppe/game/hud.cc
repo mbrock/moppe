@@ -47,7 +47,7 @@ namespace moppe {
       constexpr const char* dive_key = "LT";
       constexpr const char* hammock_key = "LB";
       constexpr const char* fire_key = "RB";
-      constexpr const char* pogo_key = "";
+      constexpr const char* pogo_key = "LS";
       constexpr const char* map_key = "";
       constexpr const char* phone_key = "";
 #elif defined(__APPLE__) && TARGET_OS_IPHONE
@@ -208,6 +208,11 @@ namespace moppe {
           }
         }
 
+        void bend (OutlinePoint via, OutlinePoint to) {
+          m_contour.push_back ({ m_at, via, to });
+          m_at = to;
+        }
+
         OutlineContour close () {
           const float gap = std::hypot (m_at.x - m_start.x, m_at.y - m_start.y);
           if (gap > 1e-4f || m_contour.empty ()) {
@@ -263,6 +268,145 @@ namespace moppe {
         pen.arc (
           0, 0, radius, 0.0f * u::rad, clockwise ? -full_turn : full_turn);
         return pen.close ();
+      }
+
+      // Slug evaluates the rounded edges at the drawable resolution.
+      // Keep the gaps between slices the same width along both arcs.
+      OutlineContour wheel_slice (int n) {
+        const auto half = half_turn / n;
+        const auto a = half - .015f * u::rad;
+        const auto b = half - .032f * u::rad;
+        const auto outside = a - .047f * u::rad;
+        const auto inside = b - .075f * u::rad;
+        constexpr float inner = .465f;
+        Pen pen (polar (1.f, -outside));
+        pen.arc (0, 0, 1.f, -outside, 2.f * outside);
+        pen.bend (polar (1.f, a), polar (.953f, a));
+        pen.line (polar (.505f, b));
+        pen.bend (polar (inner, b), polar (inner, inside));
+        pen.arc (0, 0, inner, inside, -2.f * inside);
+        pen.bend (polar (inner, -b), polar (.505f, -b));
+        pen.line (polar (.953f, -a));
+        pen.bend (polar (1.f, -a), polar (1.f, -outside));
+        return pen.close ();
+      }
+
+      std::vector<OutlineContour> action_outline (WheelAction::Kind kind) {
+        std::vector<OutlineContour> outlines;
+        const auto add = [&] (std::initializer_list<OutlinePoint> points) {
+          Pen pen (*points.begin ());
+          for (auto p = points.begin () + 1; p != points.end (); ++p)
+            pen.line (*p);
+          outlines.push_back (pen.close ());
+        };
+        switch (kind) {
+        case WheelAction::skates:
+        case WheelAction::boots: {
+          // A tall cuff, three lace notches and a rolled toe.
+          Pen shoe ({ -8, 8 });
+          shoe.line ({ -1, 7 });
+          shoe.line ({ -1, 5.2f });
+          shoe.line ({ -4.7f, 5.7f });
+          shoe.line ({ -4, 4.7f });
+          shoe.line ({ -.6f, 4.1f });
+          shoe.line ({ 0, 2.8f });
+          shoe.line ({ -3.4f, 3.4f });
+          shoe.line ({ -2.7f, 2.35f });
+          shoe.line ({ .7f, 1.65f });
+          shoe.line ({ 1.8f, .4f });
+          shoe.line ({ -1.5f, .8f });
+          shoe.line ({ -.6f, -.3f });
+          shoe.line ({ 3, -.65f });
+          shoe.bend ({ 4, -1.45f }, { 7, -1.6f });
+          shoe.bend ({ 10, -1.8f }, { 9.5f, -4.4f });
+          shoe.line ({ 1.f, -4.4f });
+          shoe.line ({ -4, -3.6f });
+          shoe.line ({ -4, -4.3f });
+          shoe.line ({ -8.7f, -4.3f });
+          shoe.bend ({ -9, -2 }, { -8, .4f });
+          outlines.push_back (shoe.close ());
+          if (kind == WheelAction::skates) {
+            add ({ { -7.5f, -4 },
+                   { -5.3f, -4 },
+                   { -5.5f, -7.2f },
+                   { -7, -7.2f } });
+            add ({ { 3, -4 }, { 6, -4 }, { 5, -7.1f }, { 3.5f, -7.1f } });
+            Pen blade ({ -10.f, -6.8f });
+            blade.line ({ 6.f, -6.8f });
+            blade.bend ({ 9.f, -6.8f }, { 11.f, -4.5f });
+            blade.bend ({ 10.4f, -8.35f }, { 5.f, -8.35f });
+            blade.line ({ -8.25f, -8.35f });
+            outlines.push_back (blade.close ());
+          } else {
+            add ({ { -9, -5 },
+                   { 10, -5 },
+                   { 10, -6.4f },
+                   { 8, -7.2f },
+                   { 6, -7.2f },
+                   { 5.5f, -6.4f },
+                   { 5, -7.2f },
+                   { 2, -7.2f },
+                   { 1.6f, -6.4f },
+                   { 1, -7.2f },
+                   { -1, -7.2f },
+                   { -2, -6.3f },
+                   { -4, -6.3f },
+                   { -4, -7.2f },
+                   { -9, -7.2f } });
+          }
+          break;
+        }
+        case WheelAction::pogo:
+          add ({ { -6, 9 },
+                 { 6, 9 },
+                 { 6, 7.2f },
+                 { 1, 7.2f },
+                 { 1, 3.8f },
+                 { -1, 3.8f },
+                 { -1, 7.2f },
+                 { -6, 7.2f } });
+          for (int i = 0; i < 4; ++i) {
+            const float y = 2.8f - 1.7f * i;
+            add ({ { -2.3f, y },
+                   { 2.3f, y + .9f },
+                   { 2.3f, y - .2f },
+                   { -2.3f, y - 1.1f } });
+          }
+          add ({ { -5.5f, -3.9f },
+                 { 5.5f, -3.9f },
+                 { 5.5f, -5.7f },
+                 { 1, -5.7f },
+                 { 1, -8.2f },
+                 { 1.8f, -8.2f },
+                 { 1.8f, -10 },
+                 { -1.8f, -10 },
+                 { -1.8f, -8.2f },
+                 { -1, -8.2f },
+                 { -1, -5.7f },
+                 { -5.5f, -5.7f } });
+          break;
+        case WheelAction::station:
+          add ({ { -10, 5 }, { 4, 5 }, { 9, 1 }, { -10, 1 } });
+          add ({ { -10, -.5f },
+                 { 10, -.5f },
+                 { 12, -3 },
+                 { 10, -4 },
+                 { -10, -4 } });
+          for (float x : { -9.f, -5.f, -1.f, 3.f })
+            add ({ { x, 2 }, { x + 1.5f, 2 }, { x + 1.5f, -1 }, { x, -1 } });
+          add ({ { -10, -5 }, { 9, -5 }, { 7, -7 }, { -8, -7 } });
+          add ({ { -5, 6 }, { 2, 6 }, { 0, 7.5f }, { -4, 7.5f } });
+          break;
+        case WheelAction::ferry:
+          add ({ { -11, -2 }, { 12, -2 }, { 8, -6 }, { -9, -6 } });
+          add ({ { -9, -1 }, { -8, 2 }, { 6, 2 }, { 9, -1 } });
+          add ({ { -6, 3 }, { -6, 5 }, { 4, 5 }, { 6, 3 } });
+          add ({ { -4, 5 }, { -4, 8 }, { -2, 8 }, { -2, 5 } });
+          break;
+        default:
+          break;
+        }
+        return outlines;
       }
 
       // Side-on silhouettes, 24 by 18 points. The bicycle's open diamond,
@@ -867,6 +1011,9 @@ namespace moppe {
       SlugGlyph key;
       SlugGlyph wide_key;
       std::array<SlugGlyph, machine_count> vehicles;
+      std::array<SlugGlyph, 10> wedge;
+      std::array<SlugGlyph, WheelAction::ferry + 1> actions;
+      SlugGlyph tab, selection, gear_hints, fleet_hints;
       // The chart's, in units of its radius: the bezel round it, the
       // hairline rim over the picture's edge, and the bezel's ticks.
       SlugGlyph bezel;
@@ -932,6 +1079,16 @@ namespace moppe {
         m_shape->arrow = add ({ pen.close () });
       }
       m_shape->shade = add ({ disc (1.0f) });
+      for (int n : { 2, 7, 8, 9 })
+        m_shape->wedge[n] = add ({ wheel_slice (n) });
+      m_shape->gear_hints = add ({ rounded_rect (1.f, .111f, .0555f, false) });
+      m_shape->fleet_hints = add ({ rounded_rect (1.f, .079f, .0395f, false) });
+      m_shape->tab = add ({ rounded_rect (.685f, .17f, .085f, false) });
+      m_shape->selection =
+        add ({ stroked_arc (1.05f, .009f, -.17f * u::rad, .34f * u::rad) });
+      for (int i = WheelAction::skates; i <= WheelAction::ferry; ++i)
+        m_shape->actions[i] =
+          add (action_outline (static_cast<WheelAction::Kind> (i)));
       {
         // A crisp person silhouette (head + rounded shoulders) inside unit
         // radius.
@@ -2382,6 +2539,27 @@ namespace moppe {
       }
       // The prompt's action leads the offers, then what needs no prompt.
       offer (key, action);
+      // Offers remain keyboard actions on touch hosts. Match the hint
+      // itself to the last input, especially B (mount) versus LS (gear).
+      if (st.using_gamepad && st.prompt_key) {
+        switch (*st.prompt_key) {
+        case Button::use:
+          key = "A";
+          break;
+        case Button::mount:
+          key = "B";
+          break;
+        case Button::hammock:
+          key = "LB";
+          break;
+        case Button::fire:
+          key = "RB";
+          break;
+        case Button::pogo:
+          key = "LS";
+          break;
+        }
+      }
       const int offer_count = std::clamp (
         st.button_offer_count, 0, static_cast<int> (st.button_offers.size ()));
       for (int i = 0; i < offer_count; ++i) {
@@ -2409,7 +2587,7 @@ namespace moppe {
       else if (st.can_light_fire)
         offer (fire_key, "Light a fire");
       if (st.can_mount_pogo)
-        offer (pogo_key, "Pogo stick");
+        offer (pogo_key, st.ice_gear ? "Change gear" : "Pogo stick");
 
       const bool wanted = !action.empty ();
       if (wanted) {
@@ -2768,107 +2946,177 @@ namespace moppe {
         draw_prompt (text, ride_key, "Begin", alpha, width, height);
     }
 
-    void Hud::draw_cheat_menu (render::DrawList& dl,
-                               render::TextList& text,
-                               points_t width,
-                               points_t height,
-                               Machine chosen,
-                               bool ferry) const {
-      const float w = points_value (width);
-      const float h = points_value (height);
+    void Hud::draw_action_wheel (render::DrawList& dl,
+                                 render::TextList& text,
+                                 points_t width,
+                                 points_t height,
+                                 const ActionWheel& wheel) const {
       hud_state (dl);
-      dl.color (0.02f, 0.02f, 0.025f, 0.45f);
+      dl.color (.015f, .049f, .060f, .38f);
       dl.begin (render::Prim::Quads);
       dl.vertex (0, 0);
-      dl.vertex (w, 0);
-      dl.vertex (w, h);
-      dl.vertex (0, h);
+      dl.vertex (points_value (width), 0);
+      dl.vertex (points_value (width), points_value (height));
+      dl.vertex (0, points_value (height));
       dl.end ();
       dl.state (render::DrawState ());
       dl.lit (true);
       dl.fogged (true);
       dl.color (1, 1, 1, 1);
-      if (!m_font || !m_shape)
+      if (!m_font || !m_shape || !wheel.open ())
         return;
-
-      constexpr int rows = (machine_count + 1) / 2;
-      const points_t line = std::min (26.0f * u::pt, height / (rows + 5.0f));
-      const points_t top = 0.5f * (height - rows * line);
-      TextStyle title = prompt_words (opaque);
-      title.size = 26.0f;
-      draw_shaded (text,
-                   0.5f * width,
-                   top - 24.0f * u::pt,
-                   "Take the wheel of",
-                   title,
-                   TextAlign::Center);
-      for (int i = 0; i < machine_count; ++i) {
-        const Machine machine = static_cast<Machine> (i);
-        // "the jeep" becomes "Jeep".
-        std::string name = machine_kind (machine).name;
-        if (name.starts_with ("the "))
-          name.erase (0, 4);
-        if (!name.empty ())
-          name[0] = static_cast<char> (
-            std::toupper (static_cast<unsigned char> (name[0])));
-        const bool on = machine == chosen;
-        const opacity_t shown = (on ? 1.0f : 0.5f) * opacity[one];
-        TextStyle words = prompt_words (shown);
-        words.size = on ? 19.0f : 17.0f;
-        // Each machine's silhouette, as its waymark shows it, in a column
-        // before its name.
-        const points_t baseline = top + (i % rows + 1.0f) * line;
-        const points_t icon_x =
-          0.5f * width + (i < rows ? -180.0f : 15.0f) * u::pt;
-        const points_t icon_y = baseline - 6.0f * u::pt;
-        const auto& shape = m_shape->vehicles[i];
+      const auto layout = wheel.layout (width, height);
+      const auto [cx, cy, r] = layout;
+      if (r <= points_t {})
+        return;
+      constexpr DisplayColor dark (.045f, .105f, .125f);
+      constexpr DisplayColor slate (.09f, .165f, .175f);
+      constexpr DisplayColor paper (.96f, .955f, .88f);
+      constexpr DisplayColor sun (1.f, .755f, .255f);
+      const bool gear = wheel.page () == ActionWheel::gear;
+      const auto& wedge = m_shape->wedge[wheel.count ()];
+      const float lift = wheel.emphasis ().numerical_value_in (one);
+      place_shape (text,
+                   m_shape->shade,
+                   cx,
+                   cy + .025f * r,
+                   1.02f * r,
+                   {},
+                   black,
+                   .29f * opaque,
+                   .075f * r);
+      place_shape (
+        text, m_shape->shade, cx, cy, .442f * r, {}, dark, .94f * opaque);
+      for (int i = 0; i < wheel.count (); ++i) {
+        const auto a = wheel.angle (i);
+        const auto item = wheel.action (i);
+        const bool on = i == wheel.index ();
+        const auto size = r * (on ? 1.f + .024f * lift : 1.f);
         place_shape (text,
-                     shape,
-                     icon_x,
-                     icon_y + 0.5f * u::pt,
-                     0.9f * u::pt,
-                     0.0f * u::rad,
-                     black,
-                     0.5f * shown,
-                     2.0f * u::pt);
+                     wedge,
+                     cx,
+                     cy,
+                     size,
+                     a,
+                     on ? sun : slate,
+                     on ? opaque : .87f * opaque);
+        if (on)
+          place_shape (text, m_shape->selection, cx, cy, r, a, sun, opaque);
+        const auto x = cx + size * .735f * std::cos (radians_value (a));
+        const auto y = cy - size * .735f * std::sin (radians_value (a));
+        const auto& symbol =
+          item.kind == WheelAction::vehicle
+            ? m_shape->vehicles[static_cast<int> (item.machine)]
+            : m_shape
+                ->actions[item.kind == WheelAction::lake ? WheelAction::skates
+                                                         : item.kind];
+        const auto scale =
+          r * (gear ? .0165f : .0125f) * (on ? 1.f + .08f * lift : 1.f);
+        const auto tilt =
+          item.kind == WheelAction::pogo ? -.27f * u::rad : radians_t {};
         place_shape (
-          text, shape, icon_x, icon_y, 0.9f * u::pt, 0.0f * u::rad, ink, shown);
-        draw_shaded (
-          text, icon_x + 22.0f * u::pt, baseline, name, words, TextAlign::Left);
+          text, symbol, x, y, scale, tilt, on ? dark : paper, opaque);
       }
-      constexpr opacity_t clear = 0.9f * opacity[one];
-      const TextStyle words = prompt_words (clear);
-      const points_t space = 2.0f * words.size * u::pt;
-      const points_t choose = keyed_width ("W/S", "Choose", words);
-      const points_t take = keyed_width ("Space", "Take it", words);
-      const points_t close = keyed_width ("Esc", "Close", words);
-      const points_t x = 0.5f * (width - choose - take - close - 2.0f * space);
-      const points_t baseline = top + (rows + 2.0f) * line;
-      const std::string station = "Central station";
-      const auto station_width = keyed_width ("T", station, words);
-      const auto left =
-        0.5f *
-        (width - station_width -
-         (ferry ? space + keyed_width ("B", "Ferry", words) : points_t {}));
-      if (ferry)
-        draw_keyed (text,
-                    left + station_width + space,
-                    baseline - line,
-                    "B",
-                    "Ferry",
-                    words,
-                    clear);
-      draw_keyed (text, left, baseline - line, "T", station, words, clear);
-      draw_keyed (text, x, baseline, "W/S", "Choose", words, clear);
-      draw_keyed (
-        text, x + choose + space, baseline, "Space", "Take it", words, clear);
-      draw_keyed (text,
-                  x + choose + take + 2.0f * space,
-                  baseline,
-                  "Esc",
-                  "Close",
-                  words,
-                  clear);
+      const auto label = [&] (points_t x,
+                              points_t y,
+                              std::string name,
+                              points_t size,
+                              points_t limit,
+                              DisplayColor colour,
+                              float tracking = 0.f) {
+        TextStyle style = prompt_words (opaque);
+        style.size = points_value (size);
+        style.tracking = tracking;
+        tint (style, colour);
+        const auto advance = m_font->measure (name, style) * u::pt;
+        if (advance > limit)
+          style.size *= scalar_value (limit / advance);
+        m_font->draw (text,
+                      points_value (x),
+                      points_value (y) + .5f * m_font->cap_height (style.size),
+                      name,
+                      style,
+                      TextAlign::Center);
+      };
+      if (!gear) {
+        for (int i = 0; i < ActionWheel::page_count; ++i) {
+          const auto group = static_cast<ActionWheel::Page> (i);
+          const bool on = group == wheel.page ();
+          const auto x = layout.tab_x (i);
+          const auto y = layout.tab_y ();
+          place_shape (
+            text, m_shape->tab, x, y, r, {}, on ? paper : dark, .94f * opaque);
+          label (
+            x, y, wheel.title (group), .078f * r, .56f * r, on ? dark : paper);
+        }
+      }
+      const auto selected = wheel.selected ();
+      const bool transit = selected.kind == WheelAction::station ||
+                           selected.kind == WheelAction::ferry ||
+                           selected.kind == WheelAction::lake;
+      label (cx,
+             cy - .118f * r,
+             gear      ? "EQUIPMENT"
+             : transit ? "VISIT"
+                       : "RIDE",
+             .055f * r,
+             .71f * r,
+             sun,
+             .145f);
+      label (cx, cy + .025f * r, selected.name (), .118f * r, .77f * r, paper);
+      for (int i = 0; i < wheel.count (); ++i)
+        place_shape (text,
+                     m_shape->shade,
+                     cx + (.052f * r) * (i - (wheel.count () - 1) * .5f),
+                     cy + .187f * r,
+                     (i == wheel.index () ? .016f : .010f) * r,
+                     {},
+                     i == wheel.index () ? sun : paper,
+                     i == wheel.index () ? opaque : .52f * opaque);
+
+      if (m_host_offers)
+        return;
+      // At small view sizes keep the icon ring clear of the controls.
+      const bool pad = wheel.controller ();
+      const auto hint = [&] (std::string key, std::string verb) {
+        return std::pair { key, verb };
+      };
+      const std::array hints { hint (pad    ? "LS"
+                                     : gear ? "A/D"
+                                            : "W/S",
+                                     "Choose"),
+                               hint (pad ? "LB/RB" : "A/D", "Group"),
+                               hint (pad ? "A" : "Space",
+                                     gear      ? "Equip"
+                                     : transit ? "Visit"
+                                               : "Ride"),
+                               hint (pad ? "B" : "Esc", "Back") };
+      TextStyle words = prompt_words (opaque);
+      words.size = std::min (15.f, points_value (r) * .078f);
+      const auto space = 1.65f * words.size * u::pt;
+      points_t span = -space;
+      for (int i = 0; i < 4; ++i)
+        if (!gear || i != 1)
+          span += keyed_width (hints[i].first, hints[i].second, words) + space;
+      const auto scale = std::min (1.f, scalar_value (.89f * width / span));
+      words.size *= scale;
+      const auto baseline = cy + 1.236f * r;
+      place_shape (text,
+                   gear ? m_shape->gear_hints : m_shape->fleet_hints,
+                   cx,
+                   baseline - .5f * m_font->cap_height (words.size) * u::pt,
+                   span * scale + 2.45f * words.size * u::pt,
+                   {},
+                   dark,
+                   .82f * opaque);
+      auto x = cx - .5f * span * scale;
+      for (int i = 0; i < 4; ++i) {
+        if (gear && i == 1)
+          continue;
+        const auto& [key, verb] = hints[i];
+        draw_keyed (text, x, baseline, key, verb, words, opaque);
+        x += keyed_width (key, verb, words) + space * scale;
+      }
     }
 
     void Hud::draw_multiplayer_menu (render::DrawList& dl,

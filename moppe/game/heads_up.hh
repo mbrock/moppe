@@ -4,6 +4,7 @@
 #ifndef MOPPE_GAME_HEADS_UP_HH
 #define MOPPE_GAME_HEADS_UP_HH
 
+#include <moppe/game/action_wheel.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/frame_view.hh>
@@ -106,10 +107,10 @@ namespace moppe::game {
     points_t map_drag_travel = 0.0f * u::pt;
     // Esc in play has asked whether to quit (Hud::draw_quit_question).
     bool quit_asked = false;
-    // ` in play has opened the cheat menu (Hud::draw_cheat_menu), with
-    // this machine chosen in it.
-    bool cheat_open = false;
-    Machine cheat_choice = Machine::bike;
+    ActionWheel wheel;
+    bool using_gamepad = false;
+    Machine last_machine = Machine::bike;
+    std::optional<position_t> skating_lake;
     // J in play opens the multiplayer menu (Hud::draw_multiplayer_menu).
     bool multiplayer_open = false;
     int multiplayer_choice = 0;

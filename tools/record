@@ -29,6 +29,7 @@
 #   long_john the autopilot on the Long John       (MOPPE_DEMO=long_john)
 #   walk      a walk, a run, and two jumps             (MOPPE_WALK=tour)
 #   gait      walk, run, leap, turn and brake on open ground (MOPPE_WALK=gait)
+#   skate     equip skates, sprint, carve, brake and jump (MOPPE_WALK=ice)
 #   swim      tread water, swim out, dive and resurface (MOPPE_WALK=swim)
 #   turn      looking round standing, stepping round, a quick spin, and
 #             sharp turns walking and running          (MOPPE_WALK=turn)
@@ -182,6 +183,17 @@ case $scene in
   long_john) stage MOPPE_DEMO=long_john; : "${seconds:=20}" ;;
   walk) stage MOPPE_WALK=tour MOPPE_WALK_CAMERA=chase; : "${seconds:=16}" ;;
   gait) stage MOPPE_WALK=gait MOPPE_WALK_CAMERA=side; : "${seconds:=13}" ;;
+  skate)
+    stage MOPPE_WALK=ice MOPPE_WALK_CAMERA=chase
+    : "${seconds:=13}"
+    if [[ ${#control[@]} -eq 0 ]]; then
+      control=('wait 0.3' 'tap B' 'wait 0.85' 'tap Space' 'wait 0.35'
+               'down W' 'wait 0.9' 'down Shift' 'wait 2.4'
+               'down D' 'wait 1.5' 'up D' 'up W' 'up Shift' 'wait 1'
+               'down S' 'wait 1.3' 'up S' 'wait 0.6' 'down W'
+               'wait 1.4' 'tap Space' 'wait 1' 'down A' 'wait 0.8'
+               'up A' 'up W')
+    fi ;;
   swim) stage MOPPE_WALK=swim MOPPE_WALK_CAMERA=side; : "${seconds:=23}" ;;
   turn) stage MOPPE_WALK=turn MOPPE_WALK_CAMERA=chase; : "${seconds:=20}" ;;
   forage) stage MOPPE_WALK=forage; : "${seconds:=25}" ;;

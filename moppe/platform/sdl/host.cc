@@ -204,6 +204,8 @@ namespace {
       r.b = held (SDL_GAMEPAD_BUTTON_EAST);
       r.x = held (SDL_GAMEPAD_BUTTON_WEST);
       r.y = held (SDL_GAMEPAD_BUTTON_NORTH);
+      r.left_click = held (SDL_GAMEPAD_BUTTON_LEFT_STICK);
+      r.right_click = held (SDL_GAMEPAD_BUTTON_RIGHT_STICK);
       r.left_shoulder = held (SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
       r.right_shoulder = held (SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
       r.dpad_left = held (SDL_GAMEPAD_BUTTON_DPAD_LEFT);

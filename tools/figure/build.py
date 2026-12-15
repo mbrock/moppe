@@ -123,6 +123,12 @@ PALETTE = {
     "kerchief_dark": (.63, .18, .09),
     "welt": (.69, .48, .29),
     "sole": (.18, .14, .13),
+    "carbon": (.075, .104, .16),
+    "graphite": (.195, .235, .31),
+    "steel": (.65, .73, .81),
+    "ice_blue": (.24, .81, .94),
+    "nylon": (.96, .96, .93),
+    "merino": (.155, .21, .29),
     "cap": (0.17, 0.21, 0.32),
     "cap_dark": (0.12, 0.15, 0.24),
     "skin": (0.88, 0.68, 0.55),
@@ -143,6 +149,10 @@ PALETTE = {
 
 
 def finish(name, colour):
+    if name == "steel":
+        return material(name, colour, metallic=.86, roughness=.23)
+    if name in ("carbon", "graphite", "ice_blue", "nylon"):
+        return material(name, colour, roughness=.43, coat=.31)
     if name == "buckle":
         return material(name, colour, metallic=.76, roughness=.32)
     if name == "lens":
@@ -630,6 +640,141 @@ def head_model(build):
     put("badge", mark, "ivory", "cap")
 
 
+def skate(build, side, tag):
+    """High-cuff hockey skate, bound to the same ankle as a trail boot.
+
+    Keep 77 mm between the sole and the belly of the rocker, as in
+    skate_runner in avatar.hh. Only the steel touches the ice.
+    """
+    x = .11 * side
+
+    def put(name, cage, colour, bevel=0, bone="foot"):
+        obj = build.part(f"skate_{name}.{tag}", cage, colour, [f"{bone}.{tag}"],
+                         levels=0, bevel=bevel)
+        obj["hiker_group"] = "skates"
+        obj.hide_render = True
+        obj.hide_set(True)
+
+    def shell(name, rows, colour, sides=12, power=.68):
+        put(name, profile([(y, x, z, w, d) for y, z, w, d in rows],
+                          sides, power), colour)
+
+    # Fitted wool under the player's own shirt and shorts. The cuffs
+    # stand proud at the wrists and shins, the rest uses the existing
+    # arm, glove and leg weights (figure.cc) so no second skin can clip.
+    j = SIDES[side]
+    w = j["wrist"]
+    along = (w-j["elbow"]).normalized()
+    across = along.cross(RIGHT).normalized()
+    for name, colour, rings in [
+        ("rib", "merino", [(-.030, .034), (-.025, .042), (.004, .043),
+                           (.012, .038)]),
+        ("binding", "lace", [(-.014, .043), (-.006, .044)]),
+    ]:
+        put(name, loft([(w+along*h, r, .9*r) for h, r in rings],
+                       across, sides=10), colour, bone="forearm")
+    for name, y, width, colour in [
+        ("gaiter", .235, .053, "merino"),
+        ("stripe", .255, .010, "nylon"),
+        ("piping", .274, .006, "ice_blue"),
+    ]:
+        rings = [(h, x, -.013, r, r*1.08) for h, r in
+                 ((y, .057), (y+width, .058))]
+        if name == "gaiter":
+            rings = [(.204, x, -.012, .061, .070),
+                     (.223, x, -.014, .061, .067),
+                     (.243, x, -.013, .055, .061),
+                     (.283, x, -.013, .056, .061),
+                     (.29, x, -.013, .049, .056)]
+        put(name, profile(rings), colour, bone="shin")
+
+    # Roll the sole under at the toe. Separate heel and toe towers
+    # taper down from the rivet plates, leaving daylight in the arch.
+    shell("outsole", [(.000, .048, .057, .137), (.005, .051, .065, .145),
+                      (.017, .051, .066, .146), (.021, .051, .062, .144)],
+          "carbon", 16)
+    shell("heel", [(-.054, -.034, .012, .032), (-.044, -.037, .016, .035),
+                   (-.016, -.041, .023, .034), (-.008, -.036, .043, .048),
+                   (.006, -.035, .051, .050)], "nylon", 10)
+    shell("toe", [(-.054, .123, .012, .038), (-.044, .128, .015, .040),
+                  (-.019, .137, .021, .038), (-.008, .124, .041, .056),
+                  (.006, .112, .054, .071)], "nylon", 10)
+    shell("holder", [(-.057, .051, .008, .122),
+                     (-.051, .051, .013, .124),
+                     (-.043, .051, .014, .120),
+                     (-.039, .05, .011, .108)], "nylon", 12, .39)
+
+    def runner(name, rows, colour):
+        # Paired rings give a thin flat side and a rounded leading edge.
+        cage = Cage()
+        for z, low, high, width in rows:
+            n = len(cage.verts)
+            for dx, y in ((-width, low), (width, low),
+                          (width, high), (-width, high)):
+                cage.verts.append(V((x + dx, y, z)))
+            if n:
+                for i in range(4):
+                    a, b = n + i, n + (i + 1) % 4
+                    cage.faces.append([a-4, b-4, b, a])
+        cage.faces += [[3, 2, 1, 0], list(range(n, n+4))]
+        put(name, cage, colour)
+
+    rocker = [(-.095, -.047, -.038), (-.084, -.060, -.033),
+              (-.066, -.071, -.038), (-.032, -.076, -.046),
+              (.019, -.077, -.047), (.087, -.077, -.047),
+              (.13, -.075, -.045), (.162, -.066, -.034),
+              (.181, -.047, -.030), (.1815, -.029, -.027)]
+    runner("blade", [(z, y, top, .0032) for z, y, top in rocker], "steel")
+    runner("edge", [(z, y, y + .004, .0036) for z, y, _ in rocker[:-1]],
+           "ice_blue")
+
+    # Firm quarter panels, a capped toe and a flared, padded ankle.
+    shell("upper", [(.016, .052, .063, .142), (.056, .054, .067, .144),
+                    (.078, .050, .067, .135), (.091, .036, .062, .115),
+                    (.121, .006, .061, .095), (.167, -.005, .064, .084),
+                    (.201, -.010, .066, .082)], "carbon", 16)
+    shell("guard", [(.015, .148, .053, .049), (.033, .144, .065, .058),
+                    (.061, .144, .062, .057), (.075, .14, .060, .051),
+                    (.082, .133, .052, .043)], "graphite", 12, .78)
+    shell("cuff", [(.171, -.01, .066, .084), (.193, -.012, .072, .085),
+                   (.207, -.012, .072, .084), (.218, -.013, .063, .074)],
+          "graphite")
+    shell("piping", [(.171, -.009, .067, .084), (.18, -.01, .069, .086)],
+          "lace")
+    put("tendon", slab(V((x, .205, -.091)), (.038, .054, .011),
+                       (RIGHT, V((0, .978, -.21)), V((0, .21, .978)))),
+        "carbon", .009)
+    put("heel_flash", slab(V((x, .239, -.110)), (.032, .007, .003)),
+        "ice_blue", .002)
+    put("tongue", slab(V((x, .162, .086)), (.038, .079, .014),
+                       (RIGHT, V((0, .96, -.28)), V((0, .28, .96)))),
+        "graphite", .009)
+
+    # Two swept flashes on each quarter read against dark ice. The
+    # forward eyelets step up over the tongue, with laces on top.
+    for sign in (-1, 1):
+        for j, colour in enumerate(("ice_blue", "nylon")):
+            path = [(V((x + sign * dx, y - .021 * j, z)), w, .0035)
+                    for dx, y, z, w in [(.063, .165, -.059, .005),
+                                       (.066, .12, -.002, .010),
+                                       (.065, .089, .054, .008),
+                                       (.064, .078, .095, .002)]]
+            put(f"flash.{sign}.{j}", loft(path, UP, sides=5), colour)
+        points = [(.093, .135), (.116, .11), (.14, .097), (.165, .089),
+                  (.19, .083), (.212, .074)]
+        for j, ((y, z), (yy, zz)) in enumerate(zip(points, points[1:])):
+            put(f"lace.{sign}.{j}", loft([
+                (V((x - sign*.045, y, z-.010)), .004, .004),
+                (V((x, (y+yy)*.5, (z+zz)*.5+.015)), .004, .004),
+                (V((x + sign*.045, yy, zz-.010)), .004, .004),
+            ], UP, sides=5), "nylon")
+        for j in (0, 3, 4):
+            y, z = points[j]
+            put(f"eyelet.{sign}.{j}",
+                slab(V((x + sign*.044, y, z-.011)), (.007, .008, .005)),
+                "steel")
+
+
 def lower_body(build):
     # A close-fitting yoke joins both legs. Leave the leg cuffs free of
     # the knee so a high step never stretches the pocket across the joint.
@@ -722,6 +867,9 @@ def lower_body(build):
 
         build.part(f"calf.{tag}", calf, "skin", [shin, thigh],
                    levels=0, blend=knee_weight)
+        # Hiking socks travel with the boots. A deep skating stride
+        # would push the cream sock through the carbon quarter.
+        build.group = "boots"
         piece("sock", leg([
             (.095, .008, -.006, .048, .052),
             (.185, .008, -.006, .052, .057),
@@ -736,6 +884,7 @@ def lower_body(build):
             (.229, .008, -.013, .058, .063),
         ]), "jacket_dark", [shin])
 
+        skate(build, s, tag)
         # Ankle boots with a raised toe box, contrasting welt, tread,
         # bellows tongue and crossed laces. Sole matches the IK pivots.
         x = .11*s
@@ -770,6 +919,7 @@ def lower_body(build):
                     (V((x, y, z+.012)), .005, .005),
                     (V((x + sign*.047, y+.011, z-.019)), .005, .005),
                 ], UP, sides=5), "lace", [foot])
+        build.group = "legs"
 
 
 def shirt_model(build):

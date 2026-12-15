@@ -11,6 +11,7 @@
 #include <moppe/game/fishing_state.hh>
 #include <moppe/game/fleet.hh>
 #include <moppe/game/hens.hh>
+#include <moppe/game/ice_trail.hh>
 #include <moppe/game/machine_controls.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/game/sling.hh>
@@ -73,6 +74,7 @@ namespace moppe::game {
     // What the player's hands last asked (game/machine_controls.hh).
     Controls m_controls;
     SnowPack m_snow;
+    IceTrail m_ice_trail;
     std::optional<position_t> m_snow_last;
     direction_t m_snow_heading {};
     Doing m_snow_mode;

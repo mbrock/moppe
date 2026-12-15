@@ -160,15 +160,26 @@ namespace moppe::game {
   void CaptureCameras::walk_side (GameSession& session,
                                   const WorldGround& ground,
                                   seconds_t interval) {
-    static const bool side = [] {
-      const char* view = moppe::environment ("MOPPE_WALK_CAMERA");
-      return view && std::string_view (view) == "side";
+    static const std::string_view view = [] {
+      const char* name = moppe::environment ("MOPPE_WALK_CAMERA");
+      return std::string_view (name ? name : "");
     }();
-    if (!side || session.logic ().m_doing != Doing::on_foot ())
+    if ((view != "side" && view != "blades") ||
+        session.logic ().m_doing != Doing::on_foot ())
       return;
     const Walker& walker = session.walker ();
     const direction_t heading = walker.heading ();
     const direction_t right = camera_right (heading);
+    if (view == "blades") {
+      // A low tracking shot for checking runner contact and ice spray.
+      const auto target =
+        walker.position () +
+        camera_shift (displacement (meters_t {}, .34f * u::m, meters_t {}));
+      const auto eye = target + camera_shift (along (right, 1.14f * u::m) +
+                                              along (heading, .63f * u::m));
+      camera_place (session.camera (), eye, target);
+      return;
+    }
     const position_t at =
       position (position_value (walker.position ()) + Vec3 (0, 0.9f, 0));
     if (walker.swimming ()) {

@@ -18,10 +18,6 @@ namespace moppe::platform {
       return value * control_signal[one];
     }
 
-    constexpr Key gamepad_keys[] = { Key::E,   Key::Restart, Key::Mount,
-                                     Key::Tab, Key::Left,    Key::Right,
-                                     Key::Up,  Key::Down,    Key::Space,
-                                     Key::R,   Key::T,       Key::Shift };
   }
 
   control_signal_t stick_axis (control_signal_t value) {
@@ -73,6 +69,7 @@ namespace moppe::platform {
     const control_signal_t stick_x = stick_axis (r.left_x);
     const control_signal_t stick_y = stick_axis (r.left_y);
     ControlState controls;
+    controls.dpad = r.dpad_left || r.dpad_right || r.dpad_up || r.dpad_down;
     controls.steer = stick_x != control_signal_t {} ? stick_x : dpad_x;
     controls.drive = stick_y != control_signal_t {} ? stick_y : dpad_y;
     constexpr proportion_t none = 0.0f * proportion[one];
@@ -83,35 +80,38 @@ namespace moppe::platform {
         : none;
     controls.boost = std::max (trigger, r.y ? all : none);
     look_axes (r.right_x, r.right_y, controls.look_x, controls.look_y);
-    edge (0, r.a, Key::E);
-    edge (1, r.a, Key::Restart);
-    edge (2, r.b, Key::Mount);
-    edge (3, r.x, Key::Tab);
-    edge (4, r.dpad_left, Key::Left);
-    edge (5, r.dpad_right, Key::Right);
-    edge (6, r.dpad_up, Key::Up);
-    edge (7, r.dpad_down, Key::Down);
-    edge (8, r.y, Key::Space);
-    edge (9, r.left_shoulder, Key::R);
-    edge (10, r.right_shoulder, Key::T);
-    edge (11, r.left_trigger > 0.4f * proportion[one], Key::Shift);
+    edge (0, r.a);
+    edge (1, r.a);
+    edge (2, r.b);
+    edge (3, r.x);
+    edge (4, r.dpad_left);
+    edge (5, r.dpad_right);
+    edge (6, r.dpad_up);
+    edge (7, r.dpad_down);
+    edge (8, r.y);
+    edge (9, r.left_shoulder);
+    edge (10, r.right_shoulder);
+    edge (11, r.left_trigger > 0.4f * proportion[one]);
+    edge (12, r.left_click);
+    edge (13, r.right_click);
     return controls;
   }
 
   void GamepadMapper::release () {
-    for (int i = 0; i < 12; ++i)
+
+    for (std::size_t i = 0; i < std::size (m_buttons); ++i)
       if (m_buttons[i]) {
-        m_game.key (gamepad_keys[i], false);
+        m_game.gamepad_key (gamepad_keys[i], false);
         m_buttons[i] = false;
       }
     m_game.controls ({});
   }
 
-  void GamepadMapper::edge (int index, bool down, Key key) {
+  void GamepadMapper::edge (int index, bool down) {
     if (m_buttons[index] == down)
       return;
     m_buttons[index] = down;
-    m_game.key (key, down);
+    m_game.gamepad_key (gamepad_keys[index], down);
   }
 
   Key key_named (const std::string& name) {
@@ -168,6 +168,8 @@ namespace moppe::platform {
       return Key::Space;
     case '\t':
       return Key::Tab;
+    case 27:
+      return Key::Escape;
     case '^':
       return Key::Shift;
     default:
@@ -181,6 +183,10 @@ namespace moppe::platform {
       return ' ';
     case Key::Tab:
       return '\t';
+    case Key::Escape:
+      return 27;
+    case Key::Cheat:
+      return '`';
     case Key::Shift:
       return '^';
     case Key::Mount:

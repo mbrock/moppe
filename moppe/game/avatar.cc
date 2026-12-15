@@ -431,6 +431,247 @@ namespace moppe::game {
           moved (k.neck, look_up, 0.15f * u::m), look_fwd, 0.015f * u::m);
       }
     }
+
+    // Weight rides over one edge, then transfers to the returning foot.
+    // The pressure peak at .38 of a stroke matches Walker::skate_velocity.
+    // Sample the runners separately from IK so the cuts in the ice follow
+    // the same edges at simulation rate, including during a hockey stop.
+    struct Stroke {
+      direction_t up, forward, right;
+      blend_weight_t push, brake, speed, air;
+      control_signal_t edge;
+      radians_t cycle;
+    };
+
+    Stroke stroke (const WalkerPose& w) {
+      const auto up = unit_direction (Vec3 (0, 1, 0));
+      const auto forward =
+        flat_direction (w.heading, unit_direction (Vec3 (0, 0, 1)));
+      const auto air = scaled (
+        ease (seconds_t {}, .17f * u::s, w.airborne),
+        ease (-5.f * u::m / u::s, -1.3f * u::m / u::s, w.vertical_speed));
+      const auto speed = ease (speed_t {}, 9.5f * u::m / u::s, w.stride_speed);
+      const auto brake = scaled (
+        ease (0.f * proportion[one], 1.f * proportion[one], w.skate.brake),
+        complement (air));
+      const auto push = scaled (
+        ease (0.f * proportion[one], 1.f * proportion[one], w.skate.push),
+        complement (air),
+        complement (brake),
+        ease (speed_t {}, 1.2f * u::m / u::s, w.stride_speed));
+      return { up,
+               forward,
+               cross_dir (up, forward),
+               push,
+               brake,
+               speed,
+               air,
+               scaled (skate_edge (w.stride_speed, w.turn_speed),
+                       complement (air),
+                       complement (brake)),
+               scaled (PI2 * u::rad, w.stride_phase) };
+    }
+
+    SkateBlades blades (const WalkerPose& w, const Stroke& s) {
+      constexpr auto part = proportion[one];
+      const auto edge = s.edge.numerical_value_in (one);
+      const auto stop = w.skate.stop_side ();
+      SkateBlades result;
+      for (int i = 0; i != 2; ++i) {
+        const int side = i ? 1 : -1;
+        const auto phase = fmod (w.stride_phase + i * .5f * part, 1.f * part);
+        const auto sweep = ease (.15f * part, .56f * part, phase) -
+                           ease (.56f * part, .94f * part, phase);
+        const auto recover = ease (.53f * part, .74f * part, phase) -
+                             ease (.74f * part, .98f * part, phase);
+        const auto stroke = s.push * (1.f - .39f * std::abs (edge));
+        const auto drive = scaled (sweep, stroke);
+        const auto curl = scaled (recover, stroke);
+        const auto edge_angle = scaled (.40f * u::rad, drive);
+        const auto v = mix (.17f * u::rad, .012f * u::rad, s.speed);
+        const radians_t yaw =
+          mix (side * (scaled (v, complement (stroke)) + edge_angle) +
+                 edge * .12f * u::rad,
+               (stop * 1.22f + side * .06f) * u::rad,
+               s.brake);
+        const radians_t roll = edge * .31f * u::rad -
+                               side * scaled (.16f * u::rad, drive) +
+                               scaled (stop * .21f * u::rad, s.brake);
+        const radians_t pitch = -scaled (.51f * u::rad, curl) -
+                                scaled ((i ? .13f : .45f) * u::rad, s.air);
+        const auto level = yawed_dir (s.forward, yaw);
+        const auto normal = tilted (s.up, yawed_dir (s.right, yaw), roll);
+        // Keep the steel in the ice during the entire outward push. Then
+        // curl the heel up and sweep inward under the hip to recover.
+        auto out = mix (.142f * u::m, .107f * u::m, s.speed) -
+                   scaled (.043f * u::m, stroke) + scaled (.39f * u::m, drive) -
+                   scaled (.052f * u::m, curl);
+        auto ahead =
+          side * scaled (.104f * u::m, s.speed) + side * edge * .13f * u::m;
+        ahead = mix (ahead, .139f * u::m, stroke) -
+                scaled (.382f * u::m, drive) - scaled (.105f * u::m, curl);
+        const auto height =
+          scaled (.21f * u::m, curl) + scaled ((i ? .12f : .23f) * u::m, s.air);
+        out = mix (out, .126f * u::m, s.brake);
+        ahead = mix (ahead, (.14f - side * stop * .176f) * u::m, s.brake);
+        ahead += side * scaled (.18f * u::m, s.air);
+        result[i] = { .contact = moved (w.position,
+                                        along (s.right, side * out) +
+                                          along (s.forward, ahead) +
+                                          along (s.up, height)),
+                      .sole = tilted (level, normal, pitch),
+                      .instep = tilted (normal, level, -pitch),
+                      .down = w.grounded && height < .002f * u::m };
+      }
+      return result;
+    }
+
+    AvatarSkeleton skating (const WalkerPose& w, seconds_t time, bool basket) {
+      namespace size = avatar_size;
+      const auto s = stroke (w);
+      const auto feet = blades (w, s);
+      const auto edge = s.edge.numerical_value_in (one);
+      const auto stop = w.skate.stop_side ();
+      const auto drift =
+        scaled (libm::sin (s.cycle + .52f * u::rad) * one, s.push);
+      const auto swing =
+        scaled (libm::cos (s.cycle - .25f * u::rad) * one, s.push);
+      const auto lean = .072f * u::rad + scaled (.37f * u::rad, s.speed) +
+                        scaled (.21f * u::rad, s.push) -
+                        scaled (.19f * u::rad, s.brake, s.speed) +
+                        scaled (.29f * u::rad, s.air) - .14f * w.cloth_pitch;
+      const auto bank = (.37f * edge - .106f * scalar_value (drift)) * u::rad;
+      const auto yaw = -.236f * u::rad * scalar_value (swing) +
+                       scaled (stop * .55f * u::rad, s.brake) +
+                       .14f * edge * u::rad;
+      const auto rotated = yawed_dir (s.forward, yaw);
+      const auto breath = libm::sin (time * (1.83f * u::rad / u::s));
+      const auto transfer = libm::cos (2.f * s.cycle);
+      AvatarSkeleton k;
+      k.skates = true;
+      k.forward = yawed_dir (s.forward,
+                             .15f * u::rad * scalar_value (swing) +
+                               scaled (stop * .80f * u::rad, s.brake));
+      k.up = tilted (s.up, s.right, bank * .46f);
+      k.right = cross_dir (k.up, k.forward);
+      k.forward = cross_dir (k.right, k.up);
+      const auto hips = moved (
+        w.position,
+        along (s.right, (.225f * edge - .115f * scalar_value (drift)) * u::m) -
+          along (s.forward,
+                 .026f * u::m + scaled (.092f * u::m, s.speed) +
+                   scaled (.095f * u::m, s.brake)));
+      auto rise = .987f * u::m - scaled (.104f * u::m, s.speed) -
+                  scaled ((.072f + .029f * transfer) * u::m, s.push) -
+                  scaled (.135f * u::m, s.brake) -
+                  .082f * std::abs (edge) * u::m - w.landing_dip;
+      // Lower the hips before the IK solve. Even at full extension the
+      // supporting edge must stay planted and the knee must keep its bend.
+      for (int i = 0; i != 2; ++i) {
+        k.ankle[i] = moved (
+          feet[i].contact, feet[i].instep, size::ankle_height + skate_runner);
+        const auto hip = moved (hips, k.right, (i ? 1 : -1) * size::hip_width);
+        const auto delta = k.ankle[i] - hip;
+        const auto span = length (plan (delta));
+        constexpr meters_t reach = .975f * (size::thigh + size::shin);
+        rise = std::min (
+          rise,
+          y_of (delta) +
+            sqrt (std::max (0.f * u::m2, reach * reach - span * span)));
+      }
+      k.pelvis = moved (hips, s.up, rise);
+      k.chest_up =
+        tilted (tilted (s.up, yawed_dir (s.right, yaw), bank), rotated, lean);
+      const auto across = cross_dir (k.chest_up, rotated);
+      k.chest_forward = cross_dir (across, k.chest_up);
+      k.waist = moved (k.pelvis, k.up, .10f * u::m);
+      k.chest = moved (k.waist, k.chest_up, (.27f + .004f * breath) * u::m);
+      k.neck = moved (k.chest, k.chest_up, .20f * u::m);
+      const auto gaze =
+        yawed_dir (s.forward,
+                   edge * .24f * u::rad +
+                     std::tanh (radians_value (w.look_aside)) * u::rad);
+      const auto nod = std::clamp<radians_t> (
+                         w.look_pitch * .65f, -.45f * u::rad, .48f * u::rad) -
+                       lean * .18f;
+      k.head_forward = tilted (gaze, s.up, nod);
+      k.head_up = project_onto_plane (tilted (s.up, s.right, .36f * bank),
+                                      k.head_forward);
+      k.head = moved (
+        moved (k.neck, k.head_up, .15f * u::m), k.head_forward, .015f * u::m);
+      k.scarf_pitch = std::max (
+        radians_t {}, w.cloth_pitch + scaled (.64f * u::rad, s.speed));
+      k.strap_swing = std::max (
+        radians_t {}, -.7f * w.cloth_pitch + scaled (.29f * u::rad, s.speed));
+      k.pack_roll = -.33f * bank;
+      k.scarf_sway = w.cloth_sway - .66f * bank;
+      k.pack_lift = scaled ((.014f - .011f * transfer) * u::m, s.push);
+      k.focus = .65f * std::max (s.brake, s.speed);
+
+      for (int i = 0; i != 2; ++i) {
+        const int side = i ? 1 : -1;
+        k.hip[i] = moved (k.pelvis, k.right, side * size::hip_width);
+        k.knee[i] =
+          bend (k.hip[i],
+                k.ankle[i],
+                size::thigh,
+                size::shin,
+                direction_value (feet[i].sole) +
+                  direction_value (s.right) * (.135f * side + .54f * edge));
+        const auto sole =
+          moved (k.ankle[i], feet[i].instep, -size::ankle_height);
+        k.heel[i] = moved (sole, feet[i].sole, -.07f * u::m);
+        k.toe[i] = moved (sole, feet[i].sole, .19f * u::m);
+
+        // Drive the opposite arm across the chest, open both on a hard
+        // edge or in flight. Let a loaded basket hang away from the hips.
+        const bool carrying = basket && !i;
+        const auto pump = side * scalar_value (swing);
+        const auto open =
+          std::max ({ s.air, s.brake, std::abs (edge) * blend_weight[one] });
+        const auto extension = std::max (0.f, pump);
+        const auto width = carrying ? .234f * u::m
+                                    : mix ((.095f - .215f * extension) * u::m +
+                                             scaled (.076f * u::m, s.speed),
+                                           .431f * u::m,
+                                           open);
+        const auto drop =
+          carrying
+            ? .435f * u::m
+            : mix ((.504f - .153f * std::abs (pump) - .139f * extension) *
+                       u::m -
+                     scaled (.082f * u::m, s.speed),
+                   .225f * u::m,
+                   open);
+        const auto drive =
+          carrying ? .055f * u::m
+                   : mix ((.076f + .385f * pump) * u::m -
+                            scaled (.129f * u::m, s.speed, complement (s.push)),
+                          (.076f - .15f * edge * side) * u::m,
+                          open);
+        k.shoulder[i] = moved (moved (k.neck, k.chest_up, -.07f * u::m),
+                               across,
+                               side * size::shoulder_width);
+        k.wrist[i] =
+          moved (k.shoulder[i],
+                 along (s.forward, drive) + along (across, side * width) -
+                   along (s.up, drop));
+        const Vec3 pole = direction_value (across) * (side * .47f) -
+                          direction_value (s.forward) * .9f -
+                          direction_value (s.up);
+        k.elbow[i] = bend (
+          k.shoulder[i], k.wrist[i], size::upper_arm, size::forearm, pole);
+        if (!carrying)
+          k.relax[i] =
+            mix (.31f * blend_weight[one], .69f * blend_weight[one], open);
+      }
+      hold_equipment (k, w, across, time);
+      return k;
+    }
+  }
+
+  SkateBlades skate_blades (const WalkerPose& walker) {
+    return avatar_pose::blades (walker, avatar_pose::stroke (walker));
   }
 
   blend_weight_t eye_blink (seconds_t time) {
@@ -466,6 +707,8 @@ namespace moppe::game {
 
     if (walker.swimming)
       return swim (walker, up, forward, right);
+    if (walker.skate.equipped)
+      return skating (walker, time, carrying_basket);
 
     // The capsule follows the continuous field. A rendered triangle
     // can bridge a dip or cut through a crest by more than a boot's

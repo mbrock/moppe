@@ -12,6 +12,7 @@
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -758,7 +759,8 @@ namespace moppe::game {
       const meters_t ground = ground_at (around, spot);
       const meters_t level =
         still_water_at (*around.world, *around.surface, sheets, spot);
-      if (level - ground < fishing_depth)
+      if (level - ground < fishing_depth ||
+          mov::on_frozen_ice (*around.surface, spot))
         continue;
       const position_t at = at_height (plan (spot), level);
       FishingWater found { .aim = at, .upland = level > sea + 150.0f * u::m };
@@ -804,7 +806,8 @@ namespace moppe::game {
       const meters_t ground = ground_at (around, at);
       const meters_t level =
         still_water_at (*around.world, *around.surface, around.water, at);
-      if (level - ground < min_scoop_depth)
+      if (level - ground < min_scoop_depth ||
+          mov::on_frozen_ice (*around.surface, at))
         continue;
       const position_t where = at_height (plan (at), 0.0f * u::m);
       const meters_t sheet =

@@ -2030,3 +2030,43 @@ MOPPE_TEST (companion_wire_and_seat_guards_handle_degenerate_inputs) {
   MOPPE_CHECK (
     std::isfinite (bus_state.m_bus_lead.numerical_value_in (si::second)));
 }
+
+MOPPE_TEST (companion_skating_fits_the_foot_packet_and_blends_drives) {
+  CompanionSnapshot a = companion_test_walker (12.5f, 4.0);
+  a.fleet_mask = 0;
+  const auto bytes = encode (a).size ();
+  a.walker->skate = {
+    true, .88f * proportion[one], .12f * proportion[one], true
+  };
+  a.walker->stride_speed = 11.6f * u::m / u::s;
+  a.walker->stride_phase = .94f * proportion[one];
+  a.walker->turn_speed = -.8f * u::rad / u::s;
+  const auto wire = encode (a);
+  MOPPE_CHECK (wire.size () == bytes);
+  const auto got = decode (wire);
+  MOPPE_CHECK (got && got->walker && got->walker->skate.equipped);
+  const auto& pose = *got->walker;
+  MOPPE_CHECK (pose.skate.stop_left);
+  MOPPE_CHECK_NEAR (pose.skate.push.numerical_value_in (one), .88f, .035f);
+  MOPPE_CHECK_NEAR (pose.skate.brake.numerical_value_in (one), .12f, .035f);
+  MOPPE_CHECK_NEAR (speed_value (pose.stride_speed), 11.6f, .03f);
+  MOPPE_CHECK (pose.adjusting_pack == proportion_t {});
+  auto b = a;
+  b.walker->skate = {
+    true, .12f * proportion[one], .88f * proportion[one], true
+  };
+  b.walker->stride_phase = .06f * proportion[one];
+  const auto middle = blend (a, b, .5f * blend_weight[one]);
+  MOPPE_CHECK (middle.walker->skate.equipped);
+  MOPPE_CHECK_NEAR (
+    middle.walker->skate.push.numerical_value_in (one), .5f, .001f);
+  MOPPE_CHECK_NEAR (
+    middle.walker->skate.brake.numerical_value_in (one), .5f, .001f);
+  MOPPE_CHECK (middle.walker->skate.stop_left);
+  b.walker->skate = a.walker->skate;
+  b.walker->skate.stop_left = false;
+  const auto across = blend (a, b, .5f * blend_weight[one]);
+  MOPPE_CHECK (across.walker->skate.brake == proportion_t {});
+  MOPPE_CHECK (middle.walker->stride_phase < .02f * proportion[one] ||
+               middle.walker->stride_phase > .98f * proportion[one]);
+}

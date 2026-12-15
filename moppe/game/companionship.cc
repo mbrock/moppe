@@ -638,8 +638,20 @@ namespace moppe::game {
         continue;
       rebase_snapshot (*peer.snapshot, subject, period);
       const CompanionSnapshot& theirs = *peer.snapshot;
-      companionship_parts::stamp_peer_snow (
-        peer, theirs, session.logic ().m_snow, ground);
+      if (theirs.mode == Doing::on_foot () && theirs.walker &&
+          theirs.walker->skate.equipped && !theirs.lying_down ()) {
+        peer.snow.last.reset ();
+        if (length (plan (theirs.walker->position) - plan (subject)) <
+            70.f * u::m)
+          peer.ice_trail.cut (
+            *theirs.walker, session.logic ().m_total_time, session.dust ());
+        else
+          peer.ice_trail.lift ();
+      } else {
+        peer.ice_trail.lift ();
+        companionship_parts::stamp_peer_snow (
+          peer, theirs, session.logic ().m_snow, ground);
+      }
 
       // Drive remote peer's firefighting effects (handheld hose, roof water
       // cannon, and helicopter water bucket) locally from their synced source

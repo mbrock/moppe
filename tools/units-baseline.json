@@ -12,10 +12,10 @@
     "Companion / multiplayer": {
       "share": 98.2,
       "files": 12,
-      "typed": 271,
+      "typed": 272,
       "raw_float": 5,
       "raw_vector": 0,
-      "escapes": 114
+      "escapes": 115
     },
     "Developer tools & site": {
       "share": 70.0,
@@ -43,19 +43,19 @@
     },
     "Game logic": {
       "share": 97.2,
-      "files": 99,
-      "typed": 5514,
-      "raw_float": 51,
+      "files": 103,
+      "typed": 5564,
+      "raw_float": 52,
       "raw_vector": 109,
-      "escapes": 2944
+      "escapes": 2966
     },
     "HUD & map": {
-      "share": 89.1,
+      "share": 89.4,
       "files": 10,
-      "typed": 1583,
-      "raw_float": 183,
-      "raw_vector": 10,
-      "escapes": 561
+      "typed": 1604,
+      "raw_float": 182,
+      "raw_vector": 8,
+      "escapes": 558
     },
     "NHAL renderer": {
       "share": 55.4,
@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 90.8,
       "files": 96,
-      "typed": 3839,
+      "typed": 3845,
       "raw_float": 256,
       "raw_vector": 132,
       "escapes": 2087
@@ -108,7 +108,7 @@
     "Roads & trails": {
       "share": 93.9,
       "files": 12,
-      "typed": 1987,
+      "typed": 1994,
       "raw_float": 111,
       "raw_vector": 18,
       "escapes": 394
@@ -116,26 +116,26 @@
     "Terrain & world generation": {
       "share": 93.5,
       "files": 63,
-      "typed": 2691,
+      "typed": 2699,
       "raw_float": 143,
       "raw_vector": 45,
-      "escapes": 775
+      "escapes": 780
     },
     "Tests": {
-      "share": 58.0,
+      "share": 58.2,
       "files": 101,
-      "typed": 1529,
-      "raw_float": 878,
-      "raw_vector": 227,
-      "escapes": 2028
+      "typed": 1548,
+      "raw_float": 882,
+      "raw_vector": 229,
+      "escapes": 2040
     },
     "Vehicles & on-foot body": {
-      "share": 89.9,
+      "share": 90.0,
       "files": 55,
-      "typed": 3697,
+      "typed": 3776,
       "raw_float": 88,
-      "raw_vector": 328,
-      "escapes": 1371
+      "raw_vector": 330,
+      "escapes": 1408
     }
   }
 }

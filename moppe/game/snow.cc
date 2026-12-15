@@ -1,3 +1,4 @@
+#include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/gfx/signal.hh>
@@ -125,6 +126,13 @@ namespace moppe::game {
     const auto driven = driven_machine (mode);
     const bool foot = mode == Doing::on_foot ();
     const bool pogo = mode == Doing::pogoing ();
+    if (foot && session.walker ().skating ()) {
+      state.m_snow_last.reset ();
+      state.m_ice_trail.cut (
+        walker_pose (session.walker ()), state.m_total_time, session.dust ());
+      return;
+    }
+    state.m_ice_trail.lift ();
     const bool contact =
       foot ? session.walker ().grounded ()
       : pogo

@@ -597,6 +597,7 @@ set(MOPPE_SIMULATION_SOURCES
   moppe/game/stars.cc
   moppe/game/dust.cc
   moppe/game/snow.cc
+  moppe/game/ice_trail.cc
   moppe/game/walker.cc
 )
 
@@ -673,6 +674,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/customization.cc
   moppe/game/customizer.cc
   moppe/game/hud.cc
+  moppe/game/action_wheel.cc
   moppe/game/map_sheet.cc
   moppe/game/map_vectors.cc
   moppe/game/forest.cc

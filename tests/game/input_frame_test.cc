@@ -1,3 +1,4 @@
+#include <moppe/game/action_wheel.hh>
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/gfx/tga.hh>
 #include <moppe/platform/input.hh>
@@ -209,4 +210,100 @@ MOPPE_TEST (tga_loader_decodes_valid_and_rejects_malformed_rle_overflow) {
                img.GetImg ()[2] == 10);
 
   std::filesystem::remove_all (dir);
+}
+
+MOPPE_TEST (action_wheel_has_one_wedge_per_machine_and_respects_the_ferry) {
+  game::ActionWheel wheel;
+  for (int i = 0; i < game::machine_count; ++i) {
+    const auto machine = static_cast<game::Machine> (i);
+    wheel.vehicles (machine, { .ferry = true, .lake = true });
+    MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::vehicle);
+    MOPPE_CHECK (wheel.selected ().machine == machine);
+  }
+  for (bool lake : { true, false }) {
+    for (bool ferry : { true, false }) {
+      wheel.vehicles (game::Machine::bike, { .ferry = ferry, .lake = lake });
+      int machines = 0, stations = 0, ferries = 0, lakes = 0;
+      for (int page = 0; page < game::ActionWheel::page_count; ++page) {
+        const auto layout = wheel.layout (416.f * u::pt, 720.f * u::pt);
+        for (int i = 0; i < wheel.count (); ++i) {
+          const auto a = wheel.angle (i);
+          MOPPE_CHECK (
+            wheel.point (layout,
+                         layout.x + .74f * layout.radius * libm::cos (a),
+                         layout.y - .74f * layout.radius * libm::sin (a),
+                         true));
+          MOPPE_CHECK (wheel.index () == i);
+          const auto& kind = wheel.selected ().kind;
+          machines += kind == game::WheelAction::vehicle;
+          stations += kind == game::WheelAction::station;
+          ferries += kind == game::WheelAction::ferry;
+          lakes += kind == game::WheelAction::lake;
+        }
+        const int next = (wheel.page () + 1) % game::ActionWheel::page_count;
+        MOPPE_CHECK (
+          !wheel.point (layout, layout.tab_x (next), layout.tab_y (), true));
+        MOPPE_CHECK (wheel.page () == next);
+      }
+      MOPPE_CHECK (machines == game::machine_count);
+      MOPPE_CHECK (stations == 1 && ferries == (ferry ? 1 : 0));
+      MOPPE_CHECK (lakes == (lake ? 1 : 0));
+    }
+  }
+}
+
+MOPPE_TEST (action_wheel_ignores_held_sticks_and_retains_a_choice_in_the_hub) {
+  game::ActionWheel wheel;
+  wheel.equipment (false, true);
+  const auto full = 1.f * control_signal[one];
+  MOPPE_CHECK (wheel.open () && wheel.controller ());
+  wheel.stick (full, {});
+  MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::skates);
+  wheel.stick ({}, {});
+  wheel.stick (.35f * full, {});
+  MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::skates);
+  wheel.stick (full, {});
+  MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::pogo);
+  wheel.stick (-.02f * full, full);
+  MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::pogo);
+  wheel.stick ({}, {});
+  MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::pogo);
+  wheel.equipment (true);
+  MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::boots);
+  const auto view = wheel.layout (850.f * u::pt, 440.f * u::pt);
+  MOPPE_CHECK (!wheel.point (view, view.x, view.y, true));
+  MOPPE_CHECK (!wheel.point (view, view.x + view.radius * 1.3f, view.y, true));
+  wheel.close ();
+  MOPPE_CHECK (!wheel.open ());
+}
+
+MOPPE_TEST (gamepad_stick_clicks_and_dpad_send_one_edge_and_release_cleanly) {
+  using namespace platform;
+  struct Host : Game {
+    void setup (render::Renderer&, int, int) override {}
+    void tick (seconds_t) override {}
+    void render (render::Renderer&) override {}
+    void gamepad_key (Key k, bool down) override {
+      if (down)
+        pressed.push_back (k);
+      else
+        released.push_back (k);
+    }
+    std::vector<Key> pressed, released;
+  } game;
+  GamepadMapper pad (game);
+  GamepadReading reading;
+  reading.left_click = true;
+  reading.right_click = true;
+  reading.dpad_right = true;
+  const auto state = pad.map (reading);
+  pad.map (reading);
+  MOPPE_CHECK (state.dpad && state.steer == 1.f * control_signal[one]);
+  const std::vector<Key> keys { Key::Right, Key::B, Key::Cheat };
+  MOPPE_CHECK (game.pressed == keys);
+  pad.release ();
+  MOPPE_CHECK (game.released == keys);
+  for (auto k :
+       { Key::Escape, Key::R, Key::Tab, Key::B, Key::Space, Key::Cheat })
+    MOPPE_CHECK (touch_key (touch_character (k)) == k);
 }

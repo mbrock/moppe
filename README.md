@@ -286,6 +286,15 @@ your hiker or vehicle in **Avatar & Ride**.
   cycles chase, front, and first-person views).
 - **Jump, boost, flare, or climb:** `Space` (`Shift` runs on foot, skids the
   rear wheel on bikes, and descends in the helicopter).
+- **Ice skating** — Pick the skate icon under Travel on the vehicle wheel
+  or search the map for `skating`. On the ice press `B` and choose skates.
+  Push with `W`, release to glide, steer with `A` and `D`, brake with `S`
+  and jump with `Space`. Press `B` again for boots or a pogo stick.
+- **Vehicle wheel** — Press `` ` ``, then use `A` and `D` to switch groups,
+  `W` and `S` to select and `Space` to confirm. You can also click an icon.
+  On a controller, click the right stick for vehicles or the left for
+  equipment. Point with the left stick. Bumpers switch groups, `A` confirms
+  and `B` cancels.
 - **Mount, dismount, tow, or sling-hook:** `F` near any bike, car, boat,
   helicopter, or stuck vehicle.
 - **Interact (`E`):** deploy the hang glider while airborne; pick mushrooms or
@@ -293,7 +302,7 @@ your hiker or vehicle in **Avatar & Ride**.
   in a hammock.
 - **Camp & navigate:** `R` hangs a hammock between two trees (or leans back for
   a wheelie on the Trail 90); `T` lights a campfire or sanctuary beacon; `Q`
-  scans nearby mushrooms and hammock trees; `M` unfolds the map; `G`, when
+  scans nearby vehicles, mushrooms and hammock trees; `M` unfolds the map; `G`, when
   lost or stuck, flies you (and whatever you drive) to the road by the
   nearest bus stop; `P` saves a screenshot and `V` records a video clip.
 

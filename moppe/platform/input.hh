@@ -26,6 +26,7 @@ namespace moppe::platform {
     bool left_shoulder = false, right_shoulder = false;
     bool dpad_left = false, dpad_right = false;
     bool dpad_up = false, dpad_down = false;
+    bool left_click = false, right_click = false;
   };
 
   // A stick axis past its dead zone, rescaled so the edge of the dead zone
@@ -45,7 +46,8 @@ namespace moppe::platform {
   // boosts and the left one holds Shift (runs, or skids the bikes); A
   // deploys the glider or restarts, B mounts, X cycles the camera, Y
   // boosts or flares, the left shoulder hangs the hammock and the right
-  // lights the fire, and the D-pad also presses the arrow keys for menus.
+  // lights the fire. Stick clicks choose equipment and vehicles. The D-pad
+  // also presses the arrow keys for menus.
   class GamepadMapper {
   public:
     explicit GamepadMapper (Game& game) : m_game (game) {}
@@ -57,10 +59,15 @@ namespace moppe::platform {
     void release ();
 
   private:
-    void edge (int index, bool down, Key key);
+    void edge (int index, bool down);
 
     Game& m_game;
-    bool m_buttons[12] {};
+    static constexpr Key gamepad_keys[] = { Key::E,   Key::Restart, Key::Mount,
+                                            Key::Tab, Key::Left,    Key::Right,
+                                            Key::Up,  Key::Down,    Key::Space,
+                                            Key::R,   Key::T,       Key::Shift,
+                                            Key::B,   Key::Cheat };
+    bool m_buttons[std::size (gamepad_keys)] {};
   };
 
   // A Key by the name a Mac keyboard gives it ("Space", "F", "1"), or

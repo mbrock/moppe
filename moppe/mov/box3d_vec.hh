@@ -368,7 +368,10 @@ namespace moppe::mov {
   void attach_floors (const map::SurfaceGeometry& surface,
                       FloorHeightFn floor_height);
 
-  // True when `at` stands on a solid frozen alpine lake attached to `surface`.
+  // The collision sheet can be below a bridge or a jumping character.
+  // on_frozen_ice asks only whether it exists at these plan coordinates.
+  std::optional<meters_t> ice_height_at (const map::SurfaceGeometry& surface,
+                                         const position_t& at);
   bool on_frozen_ice (const map::SurfaceGeometry& surface,
                       const position_t& at);
 

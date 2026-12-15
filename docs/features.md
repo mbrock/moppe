@@ -114,9 +114,11 @@ build, test, and change the code; read this when working on a feature.
   under way; the mouse does the same); right trigger boosts; `A`
   deploys the glider or restarts; `B` mounts/dismounts; `X` cycles the camera;
   and `Y` boosts, flares, or skips the opening. On foot the left shoulder
-  hangs the hammock and the right lights the fire. The D-pad navigates
-  Terrain Lab. Xbox, PlayStation, and compatible MFi controllers use this
-  layout.
+  hangs the hammock and the right lights the fire. Click the left stick for
+  equipment, or the right stick for vehicles. Aim with the left stick or
+  step with the D-pad. The bumpers change groups, `A` confirms and `B`
+  backs out. The D-pad also navigates Terrain Lab. Xbox, PlayStation,
+  and compatible MFi controllers use this layout.
 - Press `Y` in play to open **Avatar & Ride**. Use up and down to pick
   a row, left and right to change it, `R` for a random look, `Tab` to
   switch to the vehicle and Enter to finish. Changing just the hiker
@@ -405,12 +407,16 @@ build, test, and change the code; read this when working on a feature.
   `Enter` teleports you to the highlighted result, `Tab` sets a waypoint
   there, and `Esc` cancels the search. You can type `a` for å or ä and
   `o` for ö.
-- The cheat menu: `` ` `` (the key under Esc), on foot or at a wheel,
-  lists every machine by its silhouette and name over the view, play's
-  HUD put away; `W`/`S` choose, `Space` or `F` puts the player
-  at its wheel wherever it stands (`take_over` in game_session.cc), and
-  `Esc` or `` ` `` closes it (`Hud::draw_cheat_menu`). A
-  `MOPPE_CONTROL_FILE` works it too: `` tap ` ``, `tap S`, `tap Space`.
+- Press `` ` `` (the key under Esc) for the vehicle wheel on foot, on a
+  pogo stick or in a vehicle. `A` and `D` switch between Road & trail,
+  Work and Travel. Use `W` and `S` or the arrow keys to pick a silhouette.
+  `Space`, `Enter`, `E` or `F` takes you to the highlighted machine.
+  Click a wedge to go straight there, or scroll to change groups.
+  `T` goes to the station and `B` to the ferry where available.
+  `Esc`, right-click or the wheel key cancels. The same control handles
+  equipment (`ActionWheel` and `Hud::draw_action_wheel`). On a controller
+  a held steering input must first return to centre to select a wedge.
+  The controls stop driving the machine until the stick centres again.
 - `make run` builds and launches the desktop game fullscreen. The default
   world is 80 km by 80 km with 4096 samples per side, giving 19.53 m
   spacing. `--world-size <KM>` accepts 2.5 to 160 and
@@ -538,9 +544,31 @@ build, test, and change the code; read this when working on a feature.
   Under it the rigid bike stays a live Box3D assemblage that the wing's
   pull flies (`Vehicle::hang`), so it lands on its wheels with the glide's
   speed and meets trunks on the way; a pilot alone lands running.
-- Pogo stick (`moppe/mov/pogo.*`, `moppe/game/pogo_render.*`): carried
-  equipment, always on you. On foot (outside water and camp), press `B` to
-  hop onto it, and `B` or `F` to put it away (`Doing::pogoing ()`).
+- To skate, stand on a frozen lake, press `B` and select the ice skate.
+  In a world with a large enough lake, choose the skate icon under
+  Travel on the vehicle wheel to arrive on foot. Alternatively, press
+  `M` then `Enter`, type `skating` and press `Enter`. `MOPPE_WALK=ice` starts
+  there with normal player controls. `tools/record OUT.mp4 skate` films
+  the wheel, a sprint, a carve, a stop and a jump. Set
+  `MOPPE_WALK_CAMERA=side` to follow in profile or `MOPPE_WALK_CAMERA=blades`
+  for a low shot of the skate edges.
+  - Push with `W`, hold `Shift` for a faster stride and release `W` to
+    coast. Steer with `A` and `D` or turn the look. Pull back with `S`
+    to brake across the direction of travel. `Space` jumps. The left
+    stick pushes, turns and brakes, and the triggers sprint and jump.
+  - Press `B` again to choose hiking boots or the pogo stick. Stepping
+    off the ice or getting into a vehicle stows the skates. The mover
+    and the equipment prompt check the same ice sheet and foot height.
+  - `Walker::skate_velocity` limits the turn by the grip of the edge.
+    The two pushes drive the same phase that transfers the hips between
+    runners in `avatar.cc`. Each player draws both local and remote cuts
+    and spray from these blade contacts. `IceTrail` keeps up to six
+    seconds of scratches per player. The network reuses the idle pack
+    gesture byte for skating effort and braking. A flag preserves the
+    leading foot as the skater turns sideways to stop.
+- Pogo stick (`moppe/mov/pogo.*`, `moppe/game/pogo_render.*`). On foot
+  outside water and camp, press `B` to hop on, then `B` or `F` to put it
+  away (`Doing::pogoing ()`). On ice, choose it on the equipment wheel.
   Touching down compresses its exposed 3D coil spring before launching back
   into the air; moving with `W`/`A`/`S`/`D` bounds faster than running, and
   holding `Space` pumps consecutive bounces into comically high super-boings
@@ -1119,11 +1147,11 @@ build, test, and change the code; read this when working on a feature.
   create or join a relay room, paste an address, inspect connected players and
   world mismatches, or disconnect. Neither player serves: each simulates its
   own body and fleet and sends compact delta-masked snapshots thirty times a
-  second (wire version 33, keeping packets under 1,200 B), while peers render
+  second (wire version 34, keeping packets under 1,200 B), while peers render
   each other a moment behind (`CompanionTrack`, ~60 ms on a steady link) across
   torus seams — including hikers, the whole fleet, tractor trailers, helicopter
   slings, fishing rods, hauling ropes, campfires, frying pans (with fish and
-  eggs), snow tracks, boat wakes, and vehicle-to-vehicle collisions, plus
+  eggs), snow tracks, skate strokes, ice spray, boat wakes and collisions, plus
   riding along in any peer's two-seat machine or sharing the eight front seats
   of the bus. On meeting, newcomers move only conflicting parked vehicles,
   looking for space beside each vehicle's own landmark, even if the other

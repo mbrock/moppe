@@ -239,8 +239,9 @@ MOPPE_TEST (hud_guards_overlong_waymarks_and_unloaded_draw_paths) {
   render::DrawList dl;
   render::TextList text;
   hud.draw (dl, text, st, 1280.0f * u::pt, 720.0f * u::pt);
-  hud.draw_cheat_menu (
-    dl, text, 1280.0f * u::pt, 720.0f * u::pt, game::Machine::bike);
+  game::ActionWheel wheel;
+  wheel.vehicles (game::Machine::bike, {});
+  hud.draw_action_wheel (dl, text, 1280.0f * u::pt, 720.0f * u::pt, wheel);
   game::Hud::MultiplayerView mp;
   hud.draw_multiplayer_menu (dl, text, 1280.0f * u::pt, 720.0f * u::pt, mp);
   MOPPE_CHECK (text.empty ());

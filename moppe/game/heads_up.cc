@@ -629,6 +629,19 @@ namespace moppe::game {
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     }
+    // Give the ice a discoverable action. Once moving, leave the view
+    // clear. Touch hosts still offer the gear button during a glide.
+    const auto& walker = w.session.walker ();
+    state.using_gamepad = using_gamepad;
+    state.ice_gear =
+      w.session.can_mount_pogo () &&
+      (walker.skating () || walker.can_skate (*w.around.surface));
+    if (state.ice_gear && !state.prompt_keyed && walker.grounded () &&
+        walker.state ().stride_speed < .28f * u::m / u::s) {
+      state.prompt_key = Button::pogo;
+      state.prompt_keyed = walker.skating () ? "Change gear" : "Ice skates";
+      state.prompt_unkeyed = state.prompt_keyed;
+    }
     // What the fire, hammock, and vehicle-equipment keys do without a prompt
     // of their own, offered as buttons on touch hosts
     // (platform::offer_actions).
@@ -1526,6 +1539,11 @@ namespace moppe::game {
                        .colour = place_kind (Place::Trailhead).ink,
                        .name = "trailhead",
                        .keep_bearing = true });
+    if (skating_lake)
+      marks.push_back ({ .kind = Mark::Kind::Place,
+                         .position = on_map (*skating_lake),
+                         .colour = DisplayColor (.12f, .52f, .73f),
+                         .name = "Ice skating lake" });
     if (w.base) {
       if (w.base->runway.valid) {
         const position_t mid =
@@ -2222,14 +2240,14 @@ namespace moppe::game {
         dl, text, hud.font (), width, height, w.terminal_context);
     } else if (visibility.game_hud && multiplayer_open) {
       hud.draw_multiplayer_menu (dl, text, width, height, multiplayer_view (w));
-    } else if (visibility.game_hud && cheat_open) {
-      // The cheat menu stands alone over the view, play's HUD put away.
-      hud.draw_cheat_menu (dl,
-                           text,
-                           width,
-                           height,
-                           cheat_choice,
-                           w.around.ferry && !w.around.ferry->empty ());
+    } else if (visibility.game_hud && wheel.open ()) {
+      hud.draw_action_wheel (dl, text, width, height, wheel);
+      const bool gear = wheel.page () == ActionWheel::gear;
+      hud.offer ("Space", gear ? "Equip" : "Choose");
+      hud.offer ("R", "Next");
+      if (!gear)
+        hud.offer ("Tab", "Group");
+      hud.offer ("Escape", "Back");
     } else if (visibility.game_hud) {
       HudState hud_state = hud_state_for (frame.hud);
       add_basket_readings (hud_state, w);
@@ -2260,6 +2278,11 @@ namespace moppe::game {
           hud.offer ("C", w.phone->open () ? "Close phone" : "Phone");
       }
       hud.draw (dl, text, hud_state, width, height);
+      const auto way = w.session.logic ().m_doing.way;
+      if (!map.open () && !quit_asked &&
+          (way == Doing::Way::foot || way == Doing::Way::driving ||
+           way == Doing::Way::pogo))
+        hud.offer ("`", "Vehicles");
       if (!map.open () && !on_moon) {
         if (const auto& chart_view = hud.last_chart_view ()) {
           // Layer analytic quadratic Bézier rivers, roads, footpaths, and

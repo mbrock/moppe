@@ -10,6 +10,7 @@
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
 
 namespace moppe {
@@ -807,8 +808,27 @@ namespace moppe {
       const FrameActors& actors = frame.actors;
       const bool helmet = actors.helmet_camera;
 
-      if (visibility.vehicle_effects && logic ().m_snow.revision ()) {
-        m_world_dl.clear ();
+      const auto now = logic ().m_total_time;
+      if (visibility.vehicle_effects &&
+          (logic ().m_snow.revision () || logic ().m_ice_trail.visible (now) ||
+           (actors.walker && actors.walker->skate.equipped) ||
+           std::ranges::any_of (m_company.peers, [now] (const RemotePeer& p) {
+             return p.ice_trail.visible (now) ||
+                    (p.snapshot && p.snapshot->walker &&
+                     p.snapshot->walker->skate.equipped);
+           }))) {
+        m_world_dl.clear (frame.camera.position);
+        const auto ice = [&] (const IceTrail& trail, const WalkerPose* w) {
+          trail.draw (m_world_dl, now);
+          if (w && w->skate.equipped && r.in_scene (w->position, 2.f * u::m))
+            if (const auto level = mov::ice_height_at (surface (), w->position))
+              draw_skate_shadow (m_world_dl, *w, *level);
+        };
+        ice (logic ().m_ice_trail, actors.walker ? &*actors.walker : nullptr);
+        for (const auto& peer : m_company.peers)
+          ice (peer.ice_trail,
+               peer.snapshot && peer.snapshot->walker ? &*peer.snapshot->walker
+                                                      : nullptr);
         session ().dust ().draw_powder (m_world_dl, frame.environment);
         if (!m_world_dl.empty ())
           r.draw_list (m_world_dl);

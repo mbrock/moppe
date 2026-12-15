@@ -723,6 +723,17 @@ namespace moppe::game {
         mix (a.walker->cloth_sway, b.walker->cloth_sway, within);
       walker.adjusting_pack =
         mix (a.walker->adjusting_pack, b.walker->adjusting_pack, within);
+      if (a.walker->skate.equipped && b.walker->skate.equipped) {
+        walker.skate.push =
+          mix (a.walker->skate.push, b.walker->skate.push, within);
+        // Blend signed pressure through zero across opposite stops.
+        const auto& from = a.walker->skate;
+        const auto& to = b.walker->skate;
+        const auto pressure = mix (
+          from.stop_side () * from.brake, to.stop_side () * to.brake, within);
+        walker.skate.brake = abs (pressure);
+        walker.skate.stop_left = pressure < proportion_t {};
+      }
       walker.look_pitch =
         mix (a.walker->look_pitch, b.walker->look_pitch, within);
       walker.look_aside =

@@ -154,7 +154,10 @@ MOPPE_TEST (customization_hides_all_head_variants_and_stows_the_pack) {
   const auto limbs = hiker_model::arms.triangle_count +
                      hiker_model::legs.triangle_count +
                      hiker_model::fingers.triangle_count;
-  MOPPE_CHECK (body == limbs * 3);
+  MOPPE_CHECK (body == (limbs + hiker_model::boots.triangle_count) * 3);
+  k.skates = true;
+  MOPPE_CHECK (count (true) ==
+               (limbs + hiker_model::skates.triangle_count) * 3);
 }
 
 MOPPE_TEST (customization_scoped_avatar_nesting) {

@@ -96,13 +96,20 @@ namespace moppe::mov {
     the_floors = std::move (floor_height);
   }
 
+  std::optional<meters_t> ice_height_at (const map::SurfaceGeometry& surface,
+                                         const position_t& at) {
+    if (&surface != ice_surface || !the_ice)
+      return std::nullopt;
+    const auto pt = plan (at);
+    const auto ice = the_ice (pt);
+    if (ice <= base_elevation (surface, pt))
+      return std::nullopt;
+    return terrain::surface_elevation_value (ice) * u::m;
+  }
+
   bool on_frozen_ice (const map::SurfaceGeometry& surface,
                       const position_t& at) {
-    if (&surface != ice_surface || !the_ice)
-      return false;
-    const plan_position_t pt = plan (at);
-    const terrain::SurfaceElevation field = base_elevation (surface, pt);
-    return the_ice (pt) > field;
+    return ice_height_at (surface, at).has_value ();
   }
 
   static meters_t

@@ -10,8 +10,8 @@
 #include <array>
 
 namespace moppe::game::hiker_model {
-  inline constexpr model_mesh::Mesh body { "hiker", 0u,     11045u,
-                                           0u,      20030u, false };
+  inline constexpr model_mesh::Mesh body { "hiker", 0u,     13145u,
+                                           0u,      23926u, false };
 
   inline constexpr model_mesh::Mesh clothes { "hiker", 0u,    1042u,
                                               0u,      1590u, false };
@@ -23,8 +23,10 @@ namespace moppe::game::hiker_model {
                                             2434u,   212u,  false };
   inline constexpr model_mesh::Mesh arms { "hiker", 1600u, 1312u,
                                            2646u,   2156u, false };
-  inline constexpr model_mesh::Mesh legs { "hiker", 2912u, 2036u,
-                                           4802u,   3868u, false };
+  inline constexpr model_mesh::Mesh legs { "hiker", 2912u, 920u,
+                                           4802u,   1788u, false };
+  inline constexpr model_mesh::Mesh boots { "hiker", 3832u, 1116u,
+                                            6590u,   2080u, false };
   inline constexpr model_mesh::Mesh pack { "hiker", 4948u, 1160u,
                                            8670u,   2180u, false };
   inline constexpr model_mesh::Mesh tabs { "hiker", 6108u, 60u,
@@ -57,6 +59,8 @@ namespace moppe::game::hiker_model {
                                              19270u,  640u,   false };
   inline constexpr model_mesh::Mesh lenses { "hiker", 10981u, 64u,
                                              19910u,  120u,   false };
+  inline constexpr model_mesh::Mesh skates { "hiker", 11045u, 2100u,
+                                             20030u,  3896u,  false };
 
   inline constexpr std::array<figure::Frame, figure::bone_count> rest_frames { {
     // pelvis
@@ -141,14 +145,15 @@ namespace moppe::game::hiker_model {
       { 0.9932f, 0.114f, -0.0257f } },
   } };
 
-  inline constexpr std::array<const char*, 34> palette_names {
+  inline constexpr std::array<const char*, 40> palette_names {
     "button",       "jacket_dark", "jacket",        "skin",      "buckle",
     "leather",      "strap",       "kerchief_dark", "kerchief",  "ivory",
-    "wool",         "lace",        "ink",           "sole",      "denim",
-    "denim_dark",   "welt",        "pack",          "pack_dark", "bedroll",
+    "wool",         "lace",        "ink",           "denim",     "denim_dark",
+    "sole",         "welt",        "pack",          "pack_dark", "bedroll",
     "bedroll_dark", "skin_shadow", "nose",          "hair",      "hair_light",
     "lip",          "freckle",     "eye",           "glint",     "iris",
-    "hair_dark",    "cap_dark",    "cap",           "lens",
+    "hair_dark",    "cap_dark",    "cap",           "lens",      "steel",
+    "graphite",     "ice_blue",    "nylon",         "merino",    "carbon",
   };
 }
 

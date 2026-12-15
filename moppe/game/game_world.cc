@@ -265,7 +265,7 @@ namespace moppe {
         // Scripted walks can watch from behind or in front of the figure.
         if (const char* view = moppe::environment ("MOPPE_WALK_CAMERA")) {
           const std::string_view name (view);
-          if (name == "chase" || name == "side")
+          if (name == "chase" || name == "side" || name == "blades")
             logic ().m_cam_mode = CAM_CHASE;
           else if (name == "front")
             logic ().m_cam_mode = CAM_FRONT;
@@ -657,6 +657,20 @@ namespace moppe {
         },
         demo_name ? std::string_view (demo_name) : std::string_view {});
       game::stage_rescue (session (), world_ground ());
+      m_heads_up.skating_lake = world_ground ().skating_lake ();
+      if (walk_name && std::string_view (walk_name) == "ice") {
+        if (auto lake = m_heads_up.skating_lake) {
+          session ().walker ().spawn (*lake, unit_direction (Vec3 (0, 0, 1)));
+          session ().start_on_foot ();
+          session ().settle_camera (surface ());
+          std::cerr << "moppe: ice skating lake at "
+                    << meters_value (x_of (*lake)) << ' '
+                    << meters_value (y_of (*lake)) << ' '
+                    << meters_value (z_of (*lake)) << std::endl;
+        } else {
+          std::cerr << "moppe: no ice skating lake in this world" << std::endl;
+        }
+      }
       m_walk.stage (script_stage ());
       if (demo_name && std::string_view (demo_name) == "train" &&
           m_places.rail.buses ()) {

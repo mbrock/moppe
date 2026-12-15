@@ -55,6 +55,57 @@ namespace moppe::game {
     return flow_speed < 0.15f * u::m / u::s;
   }
 
+  std::optional<position_t> WorldGround::skating_lake () const {
+    const auto& grid = surface ().domain ();
+    const auto step = std::max<std::size_t> (1, grid.width () / 768);
+    const auto high = terrain::surface_elevation_point (
+      world.water_level + .62f * land_relief - 30.f * u::m);
+    const auto& ground = spatial::get<terrain::surface_elevation> (surface ());
+    // Probe the same sheet the mover stands on, including its shore
+    // and current tests. Give room in every direction priority over depth.
+    std::optional<position_t> lake;
+    meters_t best {};
+    const auto ice = [&] (const plan_position_t& p) {
+      return mov::ice_height_at (surface (), at_height (p, meters_t {}));
+    };
+    for (std::size_t z = 0; z < grid.height (); z += step) {
+      for (std::size_t x = 0; x < grid.width (); x += step) {
+        if (ground[z * grid.width () + x] < high)
+          continue;
+        const auto p =
+          plan_position (static_cast<float> (x) * grid.spacing_x (),
+                         static_cast<float> (z) * grid.spacing_z ());
+        const auto h = ice (p);
+        if (!h ||
+            *h - meters_t (elevation (p).delta_from_zero ()) < .45f * u::m)
+          continue;
+        const auto clear = [&] (meters_t radius) {
+          for (int i = 0; i < 8; ++i) {
+            const auto a = 0.7853981634f * i * u::rad;
+            const auto offset = plan_unit_direction (Vec2 (
+              std::cos (radians_value (a)), std::sin (radians_value (a))));
+            const auto level = ice (p + along (offset, radius));
+            if (!level || abs (*level - *h) > .05f * u::m)
+              return false;
+          }
+          return true;
+        };
+        if (best > meters_t {} && !clear (best))
+          continue;
+        for (auto r = 12.f * u::m; r <= 300.f * u::m && clear (r);
+             r += 12.f * u::m) {
+          if (r > best) {
+            best = r;
+            lake = at_height (p, *h);
+          }
+        }
+        if (best >= 300.f * u::m)
+          return lake;
+      }
+    }
+    return lake;
+  }
+
   proportion_t WorldGround::snow_cover (const plan_position_t& at) const {
     if (water_depth (at) > terrain::ElevationChange {})
       return frozen_water (at) ? 0.90f * proportion[one] : proportion_t {};

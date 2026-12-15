@@ -67,7 +67,8 @@ namespace moppe {
 
     void MoppeGame::sync_pointer_capture () const {
       platform::set_pointer_captured (
-        !m_pointer_free && !m_heads_up.map.open () && !m_customizer.open () &&
+        !m_pointer_free && !m_heads_up.map.open () &&
+        !m_heads_up.wheel.open () && !m_customizer.open () &&
         !m_phone.open () && !m_terminal.open ());
     }
 
@@ -76,7 +77,7 @@ namespace moppe {
         return;
       close_phone ();
       close_terminal ();
-      m_heads_up.cheat_open = false;
+      m_heads_up.wheel.close ();
       m_heads_up.multiplayer_open = false;
       close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);
@@ -112,6 +113,12 @@ namespace moppe {
 
     void
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
+      if (dx != points_t {} || dy != points_t {})
+        m_heads_up.using_gamepad = false;
+      if (m_ready && m_heads_up.wheel.open ()) {
+        wheel_point (x, y, false);
+        return;
+      }
       if (m_ready && m_heads_up.map.open ()) {
         m_heads_up.map_pointer = std::pair { x, y };
         if (m_heads_up.map_dragging && m_renderer) {
@@ -152,6 +159,17 @@ namespace moppe {
     void MoppeGame::pointer_scroll (points_t x,
                                     points_t y,
                                     platform::wheel_travel_t delta) {
+      if (m_ready && m_heads_up.wheel.open ()) {
+        if (delta != platform::wheel_travel_t {}) {
+          auto& wheel = m_heads_up.wheel;
+          const int step = delta > platform::wheel_travel_t {} ? -1 : 1;
+          if (wheel.page () == ActionWheel::gear)
+            wheel.advance (step);
+          else
+            wheel.change_page (step);
+        }
+        return;
+      }
       if (m_ready && m_heads_up.map.open () && m_renderer) {
         m_heads_up.map_pointer = std::pair { x, y };
         const platform::Insets safe_insets = platform::safe_insets ();
@@ -181,6 +199,14 @@ namespace moppe {
                                     bool down,
                                     points_t x,
                                     points_t y) {
+      if (m_ready && m_heads_up.wheel.open ()) {
+        if (down && button == platform::PointerButton::Secondary)
+          finish_wheel ();
+        else if (down && button == platform::PointerButton::Primary &&
+                 wheel_point (x, y, true))
+          finish_wheel (m_heads_up.wheel.selected ());
+        return;
+      }
       if (m_ready && m_heads_up.map.open ())
         m_heads_up.map_pointer = std::pair { x, y };
       if (m_ready && m_customizer.open () && m_renderer) {
@@ -376,6 +402,15 @@ namespace moppe {
       if (logic ().m_game_over)
         return;
 
+      if (m_heads_up.wheel.open ()) {
+        if (m_heads_up.wheel.page () == ActionWheel::gear &&
+            (!session ().can_mount_pogo () ||
+             (!session ().walker ().skating () &&
+              !session ().walker ().can_skate (active_surface ()))))
+          finish_wheel ();
+        else
+          m_heads_up.wheel.tick (dt);
+      }
       InputFrame input = m_live_input.take_frame (dt);
 
       // The companion's pose clock counts only time the world was stepped
@@ -532,9 +567,10 @@ namespace moppe {
       static const char* walk_script = moppe::environment ("MOPPE_WALK");
       // A walk script drives (the bump script drives the jeep too, and
       // boat-fish the boat), or else the demo autopilot (demo_pilot.hh).
-      if (walk_script && (logic ().m_doing == Doing::on_foot () ||
-                          std::string_view (walk_script) == "bump" ||
-                          std::string_view (walk_script) == "boat-fish"))
+      if (walk_script && std::string_view (walk_script) != "ice" &&
+          (logic ().m_doing == Doing::on_foot () ||
+           std::string_view (walk_script) == "bump" ||
+           std::string_view (walk_script) == "boat-fish"))
         input = m_walk.step (script_stage (), walk_script, dt);
       else if (DemoPilot::active ())
         input = m_demo.steer (
@@ -826,14 +862,134 @@ namespace moppe {
       return m_capture.script_seconds (m_ready && !m_opening.active ());
     }
 
+    bool MoppeGame::wheel_point (points_t x, points_t y, bool tap) {
+      if (!m_renderer)
+        return false;
+      const auto safe = platform::safe_insets ();
+      const auto layout = ActionWheel::layout (
+        m_renderer->width_pts () * 1.f * u::pt - safe.left - safe.right,
+        m_renderer->height_pts () * 1.f * u::pt - safe.top - safe.bottom);
+      return m_heads_up.wheel.point (layout, x - safe.left, y - safe.top, tap);
+    }
+
+    void MoppeGame::finish_wheel (std::optional<WheelAction> action) {
+      m_heads_up.wheel.close ();
+      m_live_input.clear ();
+      sync_pointer_capture ();
+      if (!action)
+        return;
+      switch (action->kind) {
+      case WheelAction::vehicle:
+        m_heads_up.last_machine = action->machine;
+        if (logic ().m_on_moon && action->machine != Machine::nasa_shuttle)
+          return_to_earth ();
+        take_over (session (), action->machine);
+        session ().settle_camera (active_surface ());
+        break;
+      case WheelAction::station:
+        visit_station (m_places.rail);
+        break;
+      case WheelAction::ferry:
+        visit_station (m_places.lift.ferry ());
+        break;
+      case WheelAction::lake:
+        if (auto lake = m_heads_up.skating_lake) {
+          if (logic ().m_on_moon)
+            return_to_earth ();
+          session ().set_mode (Doing::on_foot ());
+          teleport_from_map (plan (*lake));
+        }
+        break;
+      case WheelAction::skates:
+        if (session ().can_mount_pogo ())
+          session ().walker ().put_on_skates (active_surface ());
+        break;
+      case WheelAction::boots:
+        session ().walker ().remove_skates ();
+        break;
+      case WheelAction::pogo:
+        mount_pogo (session ());
+        break;
+      }
+    }
+
+    void MoppeGame::wheel_key (platform::Key k, bool pad) {
+      using platform::Key;
+      auto& wheel = m_heads_up.wheel;
+      wheel.controller (pad);
+      const bool gear = wheel.page () == ActionWheel::gear;
+      if (k == Key::Escape || k == Key::Cheat || (pad && k == Key::Mount) ||
+          ((gear || pad) && k == Key::B)) {
+        finish_wheel ();
+      } else if (k == Key::Enter || k == Key::Space || k == Key::Mount ||
+                 k == Key::E) {
+        finish_wheel (wheel.selected ());
+      } else if (k == Key::W || k == Key::Up) {
+        wheel.advance (-1);
+      } else if (k == Key::S || k == Key::Down || (gear && k == Key::Tab) ||
+                 (!pad && k == Key::R)) {
+        wheel.advance (1);
+      } else if (gear && (k == Key::Left || k == Key::A || k == Key::Right ||
+                          k == Key::D)) {
+        const int to = k == Key::Right || k == Key::D ? 1 : 0;
+        wheel.advance (to - wheel.index ());
+      } else if (k == Key::Left) {
+        wheel.advance (-1);
+      } else if (k == Key::Right) {
+        wheel.advance (1);
+      } else if (k == Key::A || (pad && k == Key::R)) {
+        wheel.change_page (-1);
+      } else if (k == Key::D || k == Key::Tab || (pad && k == Key::T)) {
+        wheel.change_page (1);
+      } else if (!gear && k == Key::T) {
+        finish_wheel (WheelAction::station);
+      } else if (!gear && k == Key::B && !m_places.lift.ferry ().empty ()) {
+        finish_wheel (WheelAction::ferry);
+      }
+    }
+
+    void MoppeGame::gamepad_key (platform::Key k, bool down) {
+      if (m_ready && m_heads_up.wheel.open ()) {
+        if (down)
+          wheel_key (k, true);
+        return;
+      }
+      key (k, down);
+      if (down) {
+        m_heads_up.using_gamepad = true;
+        if (m_ready && m_heads_up.wheel.open ())
+          m_heads_up.wheel.controller (true);
+      }
+    }
+
     void MoppeGame::controls (const platform::ControlState& state) {
       if (!m_ready || logic ().m_game_over)
         return;
+      if (state.steer != control_signal_t {} ||
+          state.drive != control_signal_t {} ||
+          state.look_x != control_signal_t {} ||
+          state.look_y != control_signal_t {})
+        m_heads_up.using_gamepad = true;
+      if (m_heads_up.wheel.open ()) {
+        m_release_stick =
+          hypot (state.drive, state.steer) > .24f * control_signal[one];
+        if (!state.dpad)
+          m_heads_up.wheel.stick (state.steer, state.drive);
+        return;
+      }
+      // A stick used to choose must not drive the new vehicle away.
+      if (m_release_stick) {
+        if (hypot (state.drive, state.steer) > .24f * control_signal[one])
+          return;
+        m_release_stick = false;
+      }
       m_live_input.controls (state);
     }
 
     void MoppeGame::key (platform::Key k, bool down) {
       using platform::Key;
+      if (down)
+        m_heads_up.using_gamepad = false;
 
       if (!m_ready) {
         if (k == Key::Space && down)
@@ -949,6 +1105,13 @@ namespace moppe {
         return;
       }
 
+      if (m_heads_up.wheel.open () && k != Key::Screenshot &&
+          k != Key::Record) {
+        if (down)
+          wheel_key (k, false);
+        return;
+      }
+
       if (k == Key::Q && down && logic ().m_doing == Doing::on_foot () &&
           !logic ().m_camp.resting) {
         start_scan (duration_t {});
@@ -1012,22 +1175,22 @@ namespace moppe {
       }
 
       if (down && k == Key::Six && !logic ().m_on_moon &&
-          !m_heads_up.multiplayer_open && !m_heads_up.cheat_open &&
-          !m_heads_up.map.open () && !m_way_back.active ()) {
+          !m_heads_up.multiplayer_open && !m_heads_up.map.open () &&
+          !m_way_back.active ()) {
         start_air_mail ();
         return;
       }
 
       // 5 starts Fire Rescue on demand.
       if (k == Key::Five && down && !m_heads_up.multiplayer_open &&
-          !m_heads_up.cheat_open && !m_heads_up.map.open ()) {
+          !m_heads_up.map.open ()) {
         start_rescue_cutscene ();
         return;
       }
 
       // Y opens the Avatar & Vehicle Customizer anytime during play.
       if (k == Key::Y && down && !m_heads_up.multiplayer_open &&
-          !m_heads_up.cheat_open) {
+          !m_heads_up.wheel.open ()) {
         open_customizer (false);
         return;
       }
@@ -1035,7 +1198,7 @@ namespace moppe {
       // C pulls out the smartphone to chat with your friend (solo trail buddy
       // Freja or live connected multiplayer companions).
       if (k == Key::C && down && !m_heads_up.multiplayer_open &&
-          !m_heads_up.cheat_open && !m_heads_up.map.open ()) {
+          !m_heads_up.map.open ()) {
         m_phone.set_open (true, phone_context ());
         logic ().m_holding_phone = true;
         platform::set_text_input (true);
@@ -1050,7 +1213,7 @@ namespace moppe {
         if (m_heads_up.multiplayer_open) {
           close_multiplayer_menu ();
         } else {
-          m_heads_up.cheat_open = false;
+          m_heads_up.wheel.close ();
           m_heads_up.map.show (MapSheet::View::Closed);
           sync_pointer_capture ();
           m_heads_up.multiplayer_open = true;
@@ -1102,48 +1265,28 @@ namespace moppe {
         return;
       }
 
-      // ` opens the cheat menu, on foot or at a wheel: W and S choose a
-      // machine, Space or F takes it over where it stands, and Esc or `
-      // again closes it. Releases still count, so nothing stays held.
       const Doing::Way way = logic ().m_doing.way;
-      if (k == Key::Cheat && down &&
-          (way == Doing::Way::foot || way == Doing::Way::driving ||
-           way == Doing::Way::pogo)) {
-        m_heads_up.cheat_open = !m_heads_up.cheat_open;
-        if (const std::optional<Machine> driven =
-              driven_machine (logic ().m_doing))
-          m_heads_up.cheat_choice = *driven;
-        m_live_input.clear ();
+      const bool ice_gear =
+        k == Key::B && down && session ().can_mount_pogo () &&
+        (session ().walker ().skating () ||
+         session ().walker ().can_skate (active_surface ()));
+      const bool vehicles =
+        k == Key::Cheat && down &&
+        (way == Doing::Way::foot || way == Doing::Way::driving ||
+         way == Doing::Way::pogo);
+      if ((ice_gear || vehicles) && (map.open () || m_way_back.active ()))
         return;
-      }
-      if (m_heads_up.cheat_open) {
-        if (!down) {
-          m_live_input.key (k, down);
-          return;
-        }
-        if (k == Key::T || (k == Key::B && !m_places.lift.ferry ().empty ())) {
-          m_heads_up.cheat_open = false;
-          visit_station (k == Key::T ? m_places.rail : m_places.lift.ferry ());
-          return;
-        }
-        const int choice = static_cast<int> (m_heads_up.cheat_choice);
-        const auto choose = [&] (int step) {
-          m_heads_up.cheat_choice = static_cast<Machine> (
-            (choice + step + machine_count) % machine_count);
-        };
-        if (k == Key::W || k == Key::Up)
-          choose (-1);
-        else if (k == Key::S || k == Key::Down)
-          choose (1);
-        else if (k == Key::Space || k == Key::Mount) {
-          m_heads_up.cheat_open = false;
-          if (logic ().m_on_moon &&
-              m_heads_up.cheat_choice != Machine::nasa_shuttle)
-            return_to_earth ();
-          take_over (session (), m_heads_up.cheat_choice);
-          session ().settle_camera (active_surface ());
-        } else if (k == Key::Escape)
-          m_heads_up.cheat_open = false;
+      if (ice_gear || vehicles) {
+        if (ice_gear)
+          m_heads_up.wheel.equipment (session ().walker ().skating ());
+        else
+          m_heads_up.wheel.vehicles (
+            driven_machine (logic ().m_doing)
+              .value_or (m_heads_up.last_machine),
+            { .ferry = !m_places.lift.ferry ().empty (),
+              .lake = m_heads_up.skating_lake.has_value () });
+        m_live_input.clear ();
+        sync_pointer_capture ();
         return;
       }
 
@@ -1369,7 +1512,7 @@ namespace moppe {
         return;
       m_opening.stop ();
       m_way_back.stop ();
-      m_heads_up.cheat_open = false;
+      m_heads_up.wheel.close ();
       m_heads_up.multiplayer_open = false;
       close_phone ();
       close_map_search ();

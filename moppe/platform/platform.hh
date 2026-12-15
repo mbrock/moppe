@@ -92,6 +92,8 @@ namespace moppe {
       // held over, as the mouse's pointer_move turns it by distance.
       control_signal_t look_x {};
       control_signal_t look_y {};
+      // The D-pad also produces arrow key edges. Menus use those alone.
+      bool dpad = false;
     };
 
     enum class PointerButton { Primary, Secondary, Middle };
@@ -121,6 +123,9 @@ namespace moppe {
       virtual void key (Key k, bool down) {
         (void)k;
         (void)down;
+      }
+      virtual void gamepad_key (Key k, bool down) {
+        key (k, down);
       }
       virtual void text_input (const char* utf8) {
         (void)utf8;

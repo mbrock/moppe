@@ -48,6 +48,8 @@ namespace moppe::game {
       constexpr std::uint32_t has_wildfires = 1u << 26;
       constexpr std::uint32_t walker_holding_phone = 1u << 27;
       constexpr std::uint32_t has_chat = 1u << 28;
+      constexpr std::uint32_t walker_skating = 1u << 29;
+      constexpr std::uint32_t walker_stop_left = 1u << 30;
 
       constexpr FixedScale q_scale (scale_factor_t enc, scale_factor_t dec) {
         return { enc, dec };
@@ -117,6 +119,8 @@ namespace moppe::game {
                bit (s.walker.has_value (), has_walker) |
                bit (s.walker && s.walker->grounded, walker_grounded) |
                bit (s.walker && s.walker->swimming, walker_swimming) |
+               bit (s.walker && s.walker->skate.equipped, walker_skating) |
+               bit (s.walker && s.walker->skate.stop_left, walker_stop_left) |
                bit (s.walker && s.walker->rope_end, walker_has_rope) |
                bit (s.walker && s.walker->rod, walker_has_rod) |
                bit (s.helm_rod.has_value (), has_helm_rod) |
@@ -563,7 +567,31 @@ namespace moppe::game {
           q_scale (200.f * scale_factor[one], .005f * scale_factor[one]);
         io.template fixed<std::int8_t> (w.cloth_pitch, angle_q);
         io.template fixed<std::int8_t> (w.cloth_sway, angle_q);
-        io.unit_u8 (w.adjusting_pack);
+        // The idle pack tug never runs on skates. Share its one byte
+        // with two 4-bit animation weights when the skate flag is set.
+        // Old readers ignore the flag and still see a valid foot pose.
+        if (flags & walker_skating) {
+          std::uint8_t action = 0;
+          if constexpr (io.is_writer) {
+            const auto nibble = [] (proportion_t p) {
+              const auto value = p.numerical_value_in (one);
+              if (!std::isfinite (value))
+                return 0;
+              return int (std::lround (15.f * std::clamp (value, 0.f, 1.f)));
+            };
+            action = static_cast<std::uint8_t> (nibble (w.skate.push) |
+                                                (nibble (w.skate.brake) << 4));
+          }
+          io.field (action);
+          if constexpr (io.is_reader) {
+            w.skate = { true,
+                        ((action & 15) / 15.f) * proportion[one],
+                        ((action >> 4) / 15.f) * proportion[one],
+                        (flags & walker_stop_left) != 0 };
+            w.adjusting_pack = {};
+          }
+        } else
+          io.unit_u8 (w.adjusting_pack);
         if constexpr (io.is_reader) {
           w.grounded = (flags & walker_grounded) != 0;
           w.swimming = (flags & walker_swimming) != 0;

@@ -4,6 +4,7 @@
 #include <moppe/game/frame_view.hh>
 #include <moppe/gfx/math.hh>
 
+#include <array>
 #include <optional>
 
 namespace moppe::game {
@@ -71,7 +72,18 @@ namespace moppe::game {
     std::optional<HandPose> hand[2];
     std::optional<CanteenFrame> canteen;
     bool wearing_pack = true;
+    bool skates = false;
   };
+
+  // The distance from the boot sole to the rocker in the hiker mesh.
+  inline constexpr meters_t skate_runner = .077f * u::m;
+  struct SkateBlade {
+    position_t contact {};
+    direction_t sole {}, instep {};
+    bool down = false;
+  };
+  using SkateBlades = std::array<SkateBlade, 2>;
+  SkateBlades skate_blades (const WalkerPose& walker);
 
   // Inside the curled fingers, even when IK limits the arm's reach.
   position_t hand_grip (const AvatarSkeleton& k, int i);

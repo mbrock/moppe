@@ -41,9 +41,9 @@ INFLUENCES = 4
 # Contiguous runs allow a cap or a beard to come off without per-face
 # visibility tests. The names double as C++ identifiers.
 GROUPS = ("clothes", "harness", "kerchief", "tails", "arms", "legs",
-          "pack", "tabs", "face", "eyes", "pupils", "fingers", "expression",
+          "boots", "pack", "tabs", "face", "eyes", "pupils", "fingers", "expression",
           "beard", "moustache",
-          "goatee", "cap", "crop", "quiff", "bun", "frames", "lenses")
+          "goatee", "cap", "crop", "quiff", "bun", "frames", "lenses", "skates")
 SHAPES = {"fingers": "Grip", "expression": "Focus"}
 
 
@@ -286,6 +286,12 @@ def main():
     packed = corners[ranges["pack"][1]:ranges["tabs"][3]]
     ao_arr[lo:hi] = visibility(positions[lo:hi], normals[lo:hi],
                                [tuple(v-lo for v in t) for t in packed])
+    # Shoes occupy the same space. Never bake one into the other.
+    for name in ("boots", "skates"):
+        lo, first, hi, end = ranges[name]
+        ao_arr[lo:hi] = visibility(positions[lo:hi], normals[lo:hi],
+                                   [tuple(v-lo for v in t)
+                                    for t in corners[first:end]])
     write_arrows(os.path.join(OUT_DIR, "vertices.arrows"),
                  moppe_export.vertices(pos_arr, norm_arr, ao_arr))
 
