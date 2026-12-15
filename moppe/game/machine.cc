@@ -2,6 +2,7 @@
 
 #include <moppe/game/bike_model.hh>
 #include <moppe/game/helicopter_model.hh>
+#include <moppe/game/jeep_model.hh>
 #include <moppe/mov/boat.hh>
 #include <moppe/mov/car.hh>
 #include <moppe/mov/jet_ski.hh>
@@ -183,11 +184,11 @@ namespace moppe::game {
         .front_tie = local (0.0f, 0.35f, 1.95f),
         .back_tie = local (0.0f, 0.35f, -1.95f),
         .ring = local (0.0f, 2.8f, 0.05f),
-        // The roll cage's corners.
-        .legs = { local (0.72f, 0.95f, 0.55f),
-                  local (-0.72f, 0.95f, 0.55f),
-                  local (0.72f, 0.95f, -1.2f),
-                  local (-0.72f, 0.95f, -1.2f) },
+        // Lifting eyes on the roll cage's top rails.
+        .legs = { displacement (jeep_model::fore_left),
+                  displacement (jeep_model::fore_right),
+                  displacement (jeep_model::aft_left),
+                  displacement (jeep_model::aft_right) },
         .slide = SlideDust { .offset = local (0, -0.3f, -1.2f),
                              .threshold = 3.0f * (u::m / u::s),
                              .rate = 0.25f * scale_factor[one],

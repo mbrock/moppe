@@ -1,6 +1,6 @@
 """Builds models/jeep.blend: the open jeep two can ride in, an olive
 off-roader of the CJ kind with a roll cage, a fold-down windscreen, flat
-wings, and the spare on its tail.
+wings, a recovery winch, and the spare and its rolled canvas on the tail.
 
     Blender -b --factory-startup --python tools/figure/jeep.py
 
@@ -25,9 +25,9 @@ and lettering are laid on the skin.
 
 Assemblies, each exported in its empty's frame by
 tools/figure/export_model.py: the body, the roll cage, one wheel (the
-right front; the game draws it four times, turned about for the left),
-the seats with the pedals and levers, the steering column, and the
-steering wheel, which turns about it. The empties marked as points are
+right front, also used on the other three corners and as the spare),
+the seats with the pedals and levers, the steering column, the wheel
+that turns about it, and the speedometer needle. The marked points give
 the four axles, the two front seats, the pedals and the passenger's
 footrest, the steering wheel's hub, a point down its column, and its rim
 where the hands hold it, and the headlights: model-space locations the
@@ -103,7 +103,13 @@ def zws(h):
 # The olives are the paint the customizer recolours.
 MATERIALS = {
     # Flat army enamel, a little sheen left in it.
-    "olive": dict(colour=(0.33, 0.39, 0.22), roughness=0.62, coat=0.1),
+    "olive": dict(colour=(0.374, 0.427, 0.255), roughness=0.48, coat=0.27),
+    "webbing": dict(colour=(0.255, 0.231, 0.158), roughness=0.78),
+    "canvas": dict(colour=(0.677, 0.572, 0.386), roughness=0.87, sheen=0.19),
+    "hem": dict(colour=(0.451, 0.383, 0.25), roughness=0.79, sheen=0.1),
+    "latch": dict(colour=(0.432, 0.462, 0.499), metallic=0.74, roughness=0.35),
+    "recovery": dict(colour=(0.947, 0.265, 0.066), roughness=0.63),
+    "name": dict(colour=(0.86, 0.825, 0.643), metallic=0.32, roughness=0.35),
     "olive_dark": dict(colour=(0.24, 0.29, 0.17), roughness=0.66,
                        coat=0.1),
     # A panel gap at the chase camera's distance: the olive, darkened.
@@ -287,6 +293,9 @@ def build():
     scene.collection.children.link(coll)
     for name, spec in MATERIALS.items():
         M[name] = make_material(name, **spec)
+    M["olive"]["moppe_repaint"] = "body"
+    M["olive_dark"]["moppe_repaint"] = "body"
+    M["steel"]["moppe_repaint"] = "rim"
 
     body = assembly("body", coll, V((0, 0, 0)), mesh="body")
     shell = Shell()
@@ -299,7 +308,8 @@ def build():
     fittings(shell, body)
     underbody(shell, body)
     dashboard(shell, body)
-    spare(shell, body)
+    rear_rack(shell, body)
+    trail_kit(shell, body)
     shell.build(body, "body_shell")
 
     cage(coll)
@@ -412,7 +422,7 @@ def bonnet_h(x, z):
 
 def windscreen(shell, body):
     """The fold-down windscreen: an olive frame round one flat pane,
-    standing on hinges on the cowl, its wipers hanging from the top."""
+    standing on hinges on the cowl, its wipers parked up high."""
     def plane(x, h, lift=0.0):
         return P(x, h, zws(h)) + WS_NORMAL * lift
 
@@ -441,19 +451,26 @@ def windscreen(shell, body):
         part(body, f"screen_clamp{s}", tube([foot, P(s * 0.625, H_COWL + 0.002,
                                                    0.62)], 0.012, sides=6),
              M["black"], levels=0)
-        # The wiper, its motor on the header and its arm on the glass.
-        x0 = s * 0.22
-        pivot = plane(x0, WS_TOP - 0.012, -0.028)
-        box(shell, pivot - V((0.035, 0.025, 0.02)),
-            pivot + V((0.035, 0.01, 0.02)), "black")
-        tip = plane(x0 + s * 0.05, 1.42, -0.022)
-        part(body, f"wiper_arm{s}", tube([pivot, tip], 0.008, sides=6),
+        # Outside the glass, parked towards the posts. The geared
+        # spindles pass through the frame to the wiper motors inside.
+        pivot = plane(s * 0.094, WS_TOP - 0.004, 0.025)
+        part(body, f"motor{s}", slab(pivot - WS_NORMAL * 0.061,
+                                      (0.059, 0.029, 0.023)),
+             M["trim"], levels=0, bevel=0.013)
+        part(body, f"boss{s}", tube([pivot - WS_NORMAL * 0.018,
+                                     pivot + WS_NORMAL * 0.008],
+                                    0.015, sides=10), M["latch"], levels=0)
+        tip = plane(s * 0.41, 1.695, 0.029)
+        part(body, f"wiper_arm{s}", tube([pivot, tip], 0.007, sides=6),
              M["black"], levels=0)
-        part(body, f"wiper_blade{s}", tube([plane(x0 + s * 0.03, 1.66,
-                                                  -0.016),
-                                            plane(x0 + s * 0.07, 1.30,
-                                                  -0.016)], 0.008,
-                                           sides=6), M["rubber"], levels=0)
+        part(body, f"wiper_blade{s}", tube([plane(s * 0.281, 1.747, 0.009),
+                                            plane(s * 0.539, 1.643, 0.009)],
+                                           0.009, sides=6), M["rubber"],
+             levels=0)
+        part(body, f"wiper_yoke{s}", tube([plane(s * 0.316, 1.734, 0.016),
+                                           tip, plane(s * 0.503, 1.657,
+                                                      0.016)], 0.007),
+             M["latch"], levels=0)
         # A round mirror on an arm from the frame's side.
         root = plane(s * 0.626, 1.50, 0.0)
         head = root + V((s * 0.13, 0.06, -0.02))
@@ -522,14 +539,14 @@ def panel_lines(shell):
         bodywork.decal(shell, star, on_side, "stencil", steps=1,
                        outward=lambda c, s=s: V((s, 0, 0)))
     # The name pressed into each side of the bonnet.
-    verts, faces = bodywork.text("JEEP", 0.10, 0.008, font=FONT,
+    verts, faces = bodywork.text("JEEP", 0.092, 0.004, font=FONT,
                                  resolution=4)
     for s in (1, -1):
-        along = FORWARD * s
+        along = -FORWARD * s
         out = along.cross(UP)
-        origin = P(s * HOOD, 1.075, 1.28)
+        origin = P(s * (HOOD + 0.001), 1.079, 1.215)
         shell.mesh([origin + along * v.x + UP * v.y + out * (v.z + 0.004)
-                    for v in verts], faces, "olive")
+                    for v in verts], faces, "name")
     # The fuel filler on the left side behind the seat.
     c = P(W + 0.004, 0.98, -0.95)
     part_cap = [(c, 0.05, 0.05), (c + RIGHT * 0.012, 0.05, 0.05),
@@ -545,23 +562,21 @@ def grille_and_lamps(shell, body):
     box(shell, P(-HOOD + 0.025, H_FRAME + 0.03, zf - 0.01),
         P(HOOD - 0.025, bonnet_top(zf) - 0.035, zf + 0.012), "olive_dark")
     for i in range(-3, 4):
-        x = 0.058 * i
-        box(shell, P(x - 0.018, 0.72, zf + 0.008),
-            P(x + 0.018, 1.10, zf + 0.016), "black")
+        c = P(0.061 * i, 0.91, zf + 0.012)
+        bodywork.bezel(shell, c, RIGHT, UP, 0.055, 0.401, 0.027,
+                       [(0.004, 0.014, "olive"), (0.008, 0.015, "olive"),
+                        (0.01, 0.004, "seam")], "gauge")
+        for j in range(-7, 8):
+            p = c + UP * 0.023 * j + FORWARD * 0.007
+            d = V((0.018, 0.002, 0))
+            shell.polygon([p - d, p + V((d.x, -d.y, 0)), p + d,
+                           p + V((-d.x, d.y, 0))], "trim")
     for s in (1, -1):
         c = P(0.33 * s, 0.96, zf + 0.012)
         part(body, f"lamp_bezel{s}", torus(c + FORWARD * 0.008, FORWARD, UP,
                                            0.092, (0.012, 0.010), 32, 6),
-             M["chrome"])
-        part(body, f"lamp_bowl{s}", loft([
-            (c, 0.088, 0.088), (c - FORWARD * 0.010, 0.07, 0.07)], UP,
-            sides=24), M["chrome"], levels=0)
-        part(body, f"lamp_lens{s}", loft([
-            (c, 0.088, 0.088), (c + FORWARD * 0.014, 0.085, 0.085),
-            (c + FORWARD * 0.022, 0.066, 0.066),
-            (c + FORWARD * 0.027, 0.035, 0.035),
-            (c + FORWARD * 0.029, 0.004, 0.004)], UP, sides=24),
-            M["lens"], levels=0)
+             M["chrome"], levels=0)
+        bodywork.sealed_beam(shell, c + FORWARD * 0.008, 0.088, FORWARD)
         # Parking lamps under them.
         p = P(0.33 * s, 0.79, zf + 0.012)
         part(body, f"park_lamp{s}", loft([
@@ -619,12 +634,17 @@ def fittings(shell, body):
         part(body, f"latch{s}", tube([c + V((s * 0.006, -0.03, 0)),
                                       P(s * (HOOD + 0.012), 1.17, 1.45)],
                                      0.008, sides=6), M["black"], levels=0)
-        # Grab handles at the doorway's back edge.
-        part(body, f"grab{s}", tube([P(s * (W + 0.005), 1.06, -0.44),
-                                     P(s * (W + 0.035), 1.07, -0.38),
-                                     P(s * (W + 0.035), 1.07, -0.26),
-                                     P(s * (W + 0.005), 1.06, -0.20)],
-                                    0.011, sides=6), M["black"], levels=0)
+        # Brackets clamp a grab handle to the upright behind the seat.
+        for h in (1.238, 1.472):
+            p = P(s * 0.578, h, -0.52)
+            part(body, "clamp", tube([p - UP * 0.021, p + UP * 0.021],
+                                     0.037, sides=10), M["latch"], levels=0)
+        part(body, f"grab{s}", pipe([P(s * x, h, -0.52) for x, h in (
+            (0.578, 1.238), (0.665, 1.238), (0.665, 1.472), (0.578, 1.472))],
+            0.014, sides=8), M["trim"], levels=0)
+        part(body, "sleeve", tube([P(s * 0.665, y, -0.52)
+                                   for y in (1.286, 1.424)], 0.02, sides=10),
+             M["hem"], levels=0)
         # Tie-down loops on the tub's rails at the back.
         part(body, f"tie{s}", torus(P(s * (W - 0.02), H_RAIL + 0.012, -1.62),
                                     FORWARD, UP, 0.022, (0.006, 0.006), 12,
@@ -688,16 +708,33 @@ def dashboard(shell, body):
     zd = Z_DASH
     box(shell, P(-X_IN, 0.93, zd), P(X_IN, H_COWL - 0.02, zd + 0.012),
         "olive")
-    for i, dx in enumerate((-0.09, 0.0, 0.09)):
-        c = P(SEAT + dx, 1.08 + (0.03 if i == 1 else 0.0), zd)
-        r = 0.045 if i == 1 else 0.032
+    # A big central dial under a rolled steel eyebrow, with the
+    # temperature and fuel gauges on either side of the column.
+    c = P(0.016, 1.204, zd - 0.008)
+    part(body, "dial_pod", loft([(c, 0.098, 0.098),
+                                   (c + FORWARD * 0.077, 0.095, 0.095),
+                                   (c + FORWARD * 0.100, 0.068, 0.068)], UP,
+                                  sides=28), M["olive"], levels=0)
+    bodywork.speedometer(body, c - FORWARD * 0.006, 0.078, rim="latch")
+    for i, dx in enumerate((-0.081, 0.082)):
+        c = P(SEAT + dx, 1.094, zd)
+        r = 0.038
         part(body, f"dial{i}", loft([(c + FORWARD * 0.002, r, r),
                                      (c - FORWARD * 0.004, r, r)], UP,
                                     sides=16), M["gauge"], levels=0)
         part(body, f"dial_ring{i}", torus(c - FORWARD * 0.004, FORWARD, UP,
                                           r, (0.005, 0.004), 20, 4),
              M["chrome"], levels=0)
-    for x in (0.02, 0.08, 0.14):
+        p = c - FORWARD * 0.006
+        for k in range(-4, 5):
+            d = UP * math.cos(k * 0.49) + RIGHT * math.sin(k * 0.49)
+            t = FORWARD.cross(d) * 0.0015
+            a, b = p + d * 0.027, p + d * 0.033
+            shell.polygon([a - t, a + t, b + t, b - t], "graduations")
+        d = UP * 0.021 + RIGHT * (-0.014 if i else 0.01)
+        shell.polygon([p - RIGHT * 0.003, p + d, p + RIGHT * 0.003],
+                      "pointer")
+    for x in (-0.07, 0.006, 0.082, 0.158):
         c = P(x, 1.02, zd)
         part(body, f"switch{x}", loft([(c, 0.012, 0.012),
                                        (c - FORWARD * 0.02, 0.008, 0.008)],
@@ -705,6 +742,13 @@ def dashboard(shell, body):
     # The glovebox door and the passenger's grab bar.
     box(shell, P(-0.50, 1.00, zd - 0.004), P(-0.16, 1.13, zd + 0.002),
         "olive_dark")
+    for x in (-0.463, -0.196):
+        q = P(x, 1.007, zd - 0.012)
+        part(body, "hinge", tube([q - RIGHT * 0.023, q + RIGHT * 0.023],
+                                 0.008, sides=8), M["latch"], levels=0)
+    bodywork.bezel(shell, P(-0.33, 1.101, zd - 0.004), -RIGHT, UP,
+                   0.074, 0.024, 0.01,
+                   [(0.004, 0.006, "latch"), (0.008, 0.003, "trim")], "gauge")
     part(body, "grab_bar", tube([P(-0.52, 1.17, zd - 0.01),
                                  P(-0.50, 1.21, zd - 0.06),
                                  P(-0.18, 1.21, zd - 0.06),
@@ -734,28 +778,38 @@ def wheel_shell(shell, spokes=5):
         for r in (r0, r1):
             for a in (a0, a1):
                 for t in (t0, t1):
-                    pts.append(out * -a + UP * (r * math.cos(t)) +
-                               FORWARD * (r * math.sin(t)))
+                    theta = t + abs(a) * 1.46
+                    if t == t1 and r == r1:
+                        theta -= 0.018
+                    pts.append(out * -a + UP * (r * math.cos(theta)) +
+                               FORWARD * (r * math.sin(theta)))
         for f in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1),
                   (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)):
             shell.polygon([pts[i] for i in f], "tyre")
         shell.orient_closed(start)
 
-    # The mud tread: big lugs staggered across the crown, running down
-    # onto the shoulders.
-    blocks = 22
+    # The shoulders take alternating bites out of the sidewall.
+    # Chamfer a corner of each lug and sweep it back towards the edge.
+    blocks = 27
     step = 2 * math.pi / blocks
     for i in range(blocks):
         t = step * i
         for side in (-1, 1):
             t0 = t + step * (0.0 if side < 0 else 0.5)
-            block(0.386, 0.405, side * 0.010, side * 0.070, t0,
-                  t0 + step * 0.42)
-            block(0.380, 0.400, side * 0.070, side * 0.122,
-                  t0 + step * 0.04, t0 + step * 0.40)
-            block(0.345, 0.368, side * 0.116, side * 0.130,
+            block(0.386, 0.402, side * -0.008, side * 0.071, t0,
+                  t0 + step * 0.55)
+            block(0.380, 0.398, side * 0.074, side * 0.122,
+                  t0 - step * 0.09, t0 + step * 0.47)
+            block(0.337, 0.377, side * 0.108, side * 0.132,
                   t0 + step * 0.08, t0 + step * 0.36)
 
+    # Two fine mould lines, a raised bead protector and the dish.
+    for r, h in ((0.321, 0.124), (0.307, 0.125), (0.218, 0.117)):
+        mark = shell.mark()
+        lathe(shell, [(r - 0.005, h - 0.004), (r - 0.001, h + 0.003),
+                      (r + 0.003, h + 0.003), (r + 0.007, h - 0.004)],
+              "rubber", 48)
+        shell.orient(mark, lambda c: out)
     rim = [(0.190, 0.098), (0.200, 0.106), (0.208, 0.108), (0.211, 0.103),
            (0.204, 0.097), (0.194, 0.093), (0.188, 0.080), (0.176, 0.073),
            (0.163, 0.070)]
@@ -813,16 +867,12 @@ def wheel_shell(shell, spokes=5):
     shell.orient_closed(start)
 
 
-def spare(shell, body):
-    """The spare on the tail, its face to the back, on its carrier."""
-    centre = P(0, 1.06, Z_TAIL - 0.16)
-    wheel = Shell()
-    wheel_shell(wheel)
-    base = len(shell.verts)
-    shell.verts += [centre + V((-v.z, v.y, v.x)) for v in wheel.verts]
-    shell.faces += [[base + i for i in f] for f in wheel.faces]
-    shell.mats += wheel.mats
-    shell.smooth += wheel.smooth
+SPARE = P(0, 1.06, Z_TAIL - 0.16)
+
+
+def rear_rack(shell, body):
+    """The carrier, a number plate and the lights either side."""
+    centre = SPARE
     part(body, "spare_carrier", tube([centre + FORWARD * 0.06,
                                       centre + FORWARD * 0.16], 0.05,
                                      sides=10), M["black"], levels=0)
@@ -832,6 +882,148 @@ def spare(shell, body):
                                             V((s * 0.04, -0.05, 0))],
                                            0.016, sides=6), M["black"],
              levels=0)
+
+    plate = P(0.52, 0.697, Z_TAIL - 0.004)
+    bodywork.bezel(shell, plate, -RIGHT, UP, 0.188, 0.121, 0.008,
+                   [(0.007, 0.008, "trim"), (0.008, 0.01, "latch")], "gauge")
+    for h, label in ((0.023, "MPE"), (-0.023, "047")):
+        bodywork.lettering(shell, label, 0.052, 0.002, plate + UP * h -
+                           FORWARD * 0.011, -RIGHT, UP, "name", font=FONT)
+    for s in (-1, 1):
+        for j in range(3):
+            c = P(0.50 * s, 0.874 + 0.056 * j, Z_TAIL)
+            part(body, "lamp_guard",
+                 tube([c + RIGHT * dx + FORWARD * z for dx, z in (
+                     (-0.066, 0), (-0.052, -0.035), (0.052, -0.035),
+                     (0.066, 0))], 0.005), M["trim"], levels=0)
+        # Hanging rubber flaps, clamped to the rolled wing.
+        z = Z_TAIL + 0.104
+        c = P(s * 0.79, 0.444, z)
+        part(body, "flap", slab(c, (0.145, 0.166, 0.009)), M["rubber"],
+             levels=0, bevel=0.008)
+        part(body, "flap_bar", slab(c + UP * 0.144 - FORWARD * 0.01,
+                                     (0.144, 0.016, 0.005)), M["latch"],
+             levels=0, bevel=0.004)
+
+
+def rolled_roof(body):
+    """Canvas just behind the backrest, pinched under two ratchet straps."""
+    p = P(0, 1.231, -1.591)
+    shell = Shell()
+    # Bulge at the ends. One raised hem spirals off the roll on each side.
+    profile = [(0, 0.115), (0.136, 0.118), (0.224, 0.115), (0.267, 0.102),
+               (0.294, 0.096), (0.322, 0.099), (0.371, 0.114),
+               (0.446, 0.119), (0.479, 0.114), (0.502, 0.097)]
+    rows = []
+    for x, r in [(-x, r) for x, r in reversed(profile[1:])] + profile:
+        ring = []
+        for j in range(24):
+            a = math.tau * j / 24
+            rho = r * (1.0 + 0.042 * math.cos(8 * a + 12 * x)
+                       + 0.025 * math.cos(3 * a - 7 * x))
+            ring.append(p + V((x, 0.91 * rho * math.cos(a),
+                                rho * math.sin(a))))
+        rows.append(ring)
+    shell.grid(rows, lambda i, j: "hem" if j == 21 else "canvas", wrap=True)
+    shell.polygon(rows[0], "hem")
+    shell.polygon(rows[-1], "hem")
+    shell.orient_closed(0)
+    shell.build(body, "folded_canvas")
+    for s in (-1, 1):
+        tip = p + RIGHT * (0.502 * s)
+        spiral = []
+        for j in range(60):
+            a = 0.25 * j
+            spiral.append(tip + (0.011 + 0.00132 * j) *
+                          V((0, math.cos(a) * 0.94, math.sin(a))))
+        part(body, "hem", tube(spiral, 0.009, ref=RIGHT, sides=6),
+             M["canvas"], levels=0)
+        c = p + RIGHT * 0.295 * s
+        part(body, "belt", loft([(c + RIGHT * dx, 0.10, 0.109)
+                                 for dx in (-0.026, 0.026)],
+                                UP, sides=24, close=(False, False)),
+             M["webbing"], levels=0)
+        part(body, "buckle", slab(c + UP * 0.1, (0.032, 0.009, 0.026)),
+             M["latch"], levels=0, bevel=0.006)
+        part(body, "retainer", slab(c + UP * 0.11, (0.019, 0.005, 0.02)),
+             M["webbing"], levels=0, bevel=0.003)
+
+
+def trail_kit(shell, body):
+    rolled_roof(body)
+    # A rock slider and a tread plate between the arches.
+    for s in (-1, 1):
+        part(body, "slider", pipe([P(s * x, 0.48, z) for x, z in (
+            (0.39, -0.61), (0.808, -0.57), (0.808, 0.34), (0.39, 0.40))],
+            0.032, sides=8), M["trim"], levels=0)
+        c = P(s * 0.71, 0.501, -0.094)
+        part(body, "step", slab(c, (0.092, 0.014, 0.406)), M["latch"],
+             levels=0, bevel=0.011)
+        for j in range(-6, 7):
+            p = c + UP * 0.013 + FORWARD * (0.059 * j)
+            d = V((0.068, 0.005, 0.009))
+            box(shell, p - d, p + d, "trim")
+        for j in range(6):
+            # Side louvres stamped into the rear of the engine cover.
+            c = P(s * HOOD, 1.087, 0.744 + 0.046 * j)
+            bodywork.bezel(shell, c, -s * FORWARD, UP, 0.031, 0.127, 0.015,
+                           [(0.005, 0.011, "olive"),
+                            (0.009, 0.006, "seam")], "trim")
+        # A reflector on the lip of each front wing.
+        q = P(s * 0.74, wing_top(1.462), 1.462)
+        part(body, "lamp_boot", slab(q, (0.052, 0.022, 0.057)), M["black"],
+             levels=0, bevel=0.018)
+        part(body, "marker", slab(q + V((0, 0.022, 0.026)),
+                                   (0.042, 0.023, 0.026)), M["amber"],
+             levels=0, bevel=0.016)
+
+        # Pad eyes bolted through the outer edges of the wings.
+        for j in range(6):
+            z = 0.65 + 0.19 * j
+            p = P(s * 0.922, wing_top(z) + 0.009, z)
+            part(body, "stud", tube([p, p + 0.007 * UP], 0.012,
+                                    sides=6), M["latch"], levels=0)
+            a = math.radians(30 + j * 24)
+            radial = math.sin(a) * UP + math.cos(a) * FORWARD
+            p = P(s * 0.922, R, -AXLE) + radial * 0.537
+            part(body, "stud", tube([p, p + 0.013 * radial], 0.012,
+                                    sides=6), M["latch"], levels=0)
+    # Recovery winch. The rolled edge of the fairlead sits just ahead
+    # of the bull bar, with a red pull tab clear of the ground.
+    c = P(0, 0.669, 1.825)
+    part(body, "tray", slab(c - UP * 0.095, (0.297, 0.017, 0.109)),
+         M["trim"], levels=0, bevel=0.009)
+    part(body, "spool", tube([c - RIGHT * 0.258, c + RIGHT * 0.258],
+                             0.052, sides=12), M["latch"], levels=0)
+    for s in (-1, 1):
+        q = c + RIGHT * 0.201 * s
+        part(body, "motor", tube([q - RIGHT * 0.073, q + RIGHT * 0.073],
+                                 0.081, sides=16), M["trim"], levels=0)
+        part(body, "cheek", slab(c + RIGHT * 0.133 * s,
+                                  (0.015, 0.099, 0.094)), M["black"],
+             levels=0, bevel=0.014)
+        part(body, "ferrule", tube([q + RIGHT * (0.06 * s),
+                                    q + RIGHT * (0.076 * s)],
+                                   0.085, sides=16), M["recovery"], levels=0)
+        for j in range(3):
+            q = P(s * (0.521 + j * 0.100), 0.525, 1.919)
+            part(body, "bolt", tube([q, q + FORWARD * 0.013], 0.015,
+                                    sides=6), M["latch"], levels=0)
+    coil = [c + V((-0.114 + k * 0.001, 0.060 * math.cos(k * 0.3927),
+                   0.060 * math.sin(k * 0.3927))) for k in range(229)]
+    part(body, "rope", tube(coil, 0.0083, ref=RIGHT, sides=5), M["latch"],
+         levels=0)
+    p = c + V((0, -0.046, 0.096))
+    part(body, "mouth", slab(p, (0.166, 0.054, 0.026)), M["trim"], levels=0,
+         bevel=0.011)
+    bodywork.bezel(shell, p + FORWARD * 0.026, RIGHT, UP, 0.269, 0.081,
+                   0.04, [(0.008, 0.017, "latch"), (0.015, 0.02, "steel"),
+                          (0.02, 0.009, "latch")], "black")
+    eye = p + V((0, -0.009, 0.081))
+    part(body, "eye", torus(eye, RIGHT, UP, 0.041, (0.012, 0.012), 16, 6),
+         M["latch"], levels=0)
+    part(body, "tag", slab(eye - UP * 0.094, (0.032, 0.068, 0.007)),
+         M["recovery"], levels=0, bevel=0.004)
 
 
 def pipe(points, radius, bend=0.09, sides=12):
@@ -879,7 +1071,7 @@ def cage(coll):
     hoop("hoop", P(0.585, H_RAIL, -0.52), main_top)
     hoop("tail", P(0.585, H_RAIL, -1.72), tail_top)
     for s in (-1, 1):
-        def side(p):
+        def side(p, s=s):
             return V((p.x * s, p.y, p.z))
         front = P(0.575, WS_TOP + 0.02, zws(WS_TOP) - 0.03)
         tubing(f"rail{s}", [side(front) + FORWARD * 0.03, side(front),
@@ -887,6 +1079,18 @@ def cage(coll):
         tubing(f"brace{s}", [side(main_top) - UP * 0.22 - FORWARD * 0.01,
                              side(P(0.585, H_RAIL + 0.02, -1.66))],
                r * 0.85)
+        # The four sling legs end on the lugs above the upper rails.
+        for z, h, tag in ((0.27, 1.84, "fore"), (-1.25, 1.806, "aft")):
+            x = 0.575 if z > 0 else 0.565
+            p = P(s * x, h, z)
+            part(c, "collar", tube([p - FORWARD * 0.056,
+                                    p + FORWARD * 0.056], 0.041, sides=10),
+                 M["latch"], levels=0)
+            eye = p + UP * 0.066
+            part(c, "lug", torus(eye, RIGHT, UP, 0.044, (0.011, 0.011),
+                                  16, 6), M["recovery"], levels=0)
+            name = tag + ("_left" if s > 0 else "_right")
+            assembly(name, coll, eye + UP * 0.04, point=name)
     tubing("hoop_pad", [P(-0.40, 1.83, -0.52), P(0.40, 1.83, -0.52)],
            0.052, "pad")
     tubing("cross_brace", [P(-0.55, 1.20, -0.52), P(0.50, 1.76, -0.52)],
@@ -894,18 +1098,18 @@ def cage(coll):
 
 
 def wheels(coll):
-    """The right front wheel exports; the other three only display it."""
+    """The right front wheel exports. Instance that on the other hubs."""
     first = assembly("wheel", coll, V((-TRACK, 0, AXLE)), mesh="wheel",
                      point="wheel_fr")
     shell = Shell()
     wheel_shell(shell)
     shell.build(first, "wheel_parts")
-    for tag, x, z in (("fl", TRACK, AXLE), ("rr", -TRACK, -AXLE),
-                      ("rl", TRACK, -AXLE)):
-        other = assembly(f"wheel_{tag}", coll, V((x, 0, z)),
-                         point=f"wheel_{tag}")
-        if x > 0:
-            other.rotation_euler = (0, 0, math.pi)
+    for tag, p, a in (("fl", V((TRACK, 0, AXLE)), math.pi),
+                      ("rr", V((-TRACK, 0, -AXLE)), 0),
+                      ("rl", V((TRACK, 0, -AXLE)), math.pi),
+                      ("spare", SPARE, -math.pi / 2)):
+        other = assembly(f"wheel_{tag}", coll, p, point=f"wheel_{tag}")
+        other.rotation_euler = (0, 0, a)
         for child in first.children:
             dup = child.copy()
             coll.objects.link(dup)

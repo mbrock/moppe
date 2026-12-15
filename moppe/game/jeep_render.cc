@@ -39,6 +39,9 @@ namespace moppe::game {
                     { model_mesh::bake (r, m::column) } },
           .steering_wheel = model_mesh::bake (r, m::steering_wheel),
           .wheel = model_mesh::bake_wheel (r, m::wheel, style),
+          .speedometer = CarMeshes::Gauge { model_mesh::bake (r, m::needle),
+                                            displacement (m::spindle) },
+          .spare = displacement (m::wheel_spare),
         };
       });
     render_car (r, dl, jeep, riders, motion_base, model, meshes);

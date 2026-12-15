@@ -17,11 +17,11 @@ namespace moppe::game {
     }
 
     // The hiker in a front seat: the driver holding the wheel with feet
-    // at the pedals, the passenger with hands on their knees.
-    AvatarSkeleton seated (const CarPose& car,
-                           const CarModel& model,
-                           const Mat4& frame,
-                           bool driving) {
+    // at the pedals, the passenger with hands on their knees. Solve in
+    // cabin space. At 70 km even the width of a finger is only a couple
+    // of float steps, so turning a corner would shake the hands loose.
+    AvatarSkeleton
+    seated (const CarPose& car, const CarModel& model, bool driving) {
       // The hips above the seat and the
       // ankles above the pedals; the passenger's hands, on their knees,
       // aside, ahead of, and above the hips.
@@ -31,12 +31,9 @@ namespace moppe::game {
       const meters_t hand_ahead = 0.33f * u::m;
       const meters_t hand_rise = 0.10f * u::m;
 
-      const direction_t up =
-        unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
-      const direction_t facing =
-        unit_direction (normalized (frame.transform_vector (Vec3 (0, 0, 1))));
-      const direction_t left = unit_direction (
-        normalized (cross (direction_value (up), direction_value (facing))));
+      const direction_t up = unit_direction (Vec3 (0, 1, 0));
+      const direction_t facing = unit_direction (Vec3 (0, 0, 1));
+      const direction_t left = unit_direction (Vec3 (1, 0, 0));
       const displacement_t seat =
         driving ? model.seat_driver : model.seat_passenger;
       // The figure's first arm and leg are those on its -x side, which
@@ -46,7 +43,7 @@ namespace moppe::game {
         driving ? model.pedal_left : model.footrest_left
       };
       const position_t pelvis =
-        position (frame.transform_point (displacement_value (seat))) +
+        position (displacement_value (seat)) +
         quantity_cast<isq::position_vector> (along (up, hip_rise));
 
       HoldPose hold;
@@ -65,11 +62,10 @@ namespace moppe::game {
         direction_value (facing) * model.sole_tilt.numerical_value_in (one)));
 
       if (driving) {
-        const position_t hub = position (
-          frame.transform_point (displacement_value (model.steering_hub)));
+        const position_t hub =
+          position (displacement_value (model.steering_hub));
         const direction_t column =
-          unit_direction (normalized (frame.transform_vector (
-            displacement_value (model.steering_column - model.steering_hub))));
+          direction_of (model.steering_column - model.steering_hub);
         const meters_t radius =
           length (displacement_value (model.grip_left - model.grip_right)) *
           0.5f * u::m;
@@ -99,7 +95,7 @@ namespace moppe::game {
           direction_value (left) * side.numerical_value_in (one) -
           direction_value (up) * 0.6f - direction_value (facing) * 0.2f;
         hold.ankle[i] =
-          position (frame.transform_point (displacement_value (foot[i]))) +
+          position (displacement_value (foot[i])) +
           quantity_cast<isq::position_vector> (along (up, ankle_rise));
         hold.knee_pole[i] =
           direction_value (up) +
@@ -126,7 +122,10 @@ namespace moppe::game {
     const Mat4 frame = car_frame (car);
     const figure::ScopedAvatar avatar_guard (avatar);
     const figure::ScopedHeadless head_guard (headless);
-    figure::draw (dl, seated (car, model, frame, false), outfit);
+    dl.push ();
+    dl.mult (frame);
+    figure::draw (dl, seated (car, model, false), outfit);
+    dl.pop ();
   }
 
   void render_car (render::Renderer& r,
@@ -137,13 +136,17 @@ namespace moppe::game {
                    const CarModel& model,
                    const CarMeshes& meshes) {
     const Mat4 frame = car_frame (car);
-    if (riders.driver)
-      figure::draw (dl, seated (car, model, frame, true), riders.driver_outfit);
-    if (riders.passenger) {
-      const figure::ScopedAvatar passenger_guard (riders.passenger_avatar);
-      const figure::ScopedHeadless passenger_head (riders.passenger_headless);
-      figure::draw (
-        dl, seated (car, model, frame, false), riders.passenger_outfit);
+    if (riders.driver || riders.passenger) {
+      dl.push ();
+      dl.mult (frame);
+      if (riders.driver)
+        figure::draw (dl, seated (car, model, true), riders.driver_outfit);
+      if (riders.passenger) {
+        const figure::ScopedAvatar passenger_guard (riders.passenger_avatar);
+        const figure::ScopedHeadless passenger_head (riders.passenger_headless);
+        figure::draw (dl, seated (car, model, false), riders.passenger_outfit);
+      }
+      dl.pop ();
     }
 
     uint64_t motion_part = motion_base;
@@ -186,6 +189,12 @@ namespace moppe::game {
                                                  : *meshes.wheel,
                  frame * Mat4::translation (displacement_value (hub)) * turn *
                    Mat4::rotation (roll, direction_value (x_axis)));
+    }
+    if (meshes.spare) {
+      draw_part (*meshes.wheel,
+                 frame *
+                   Mat4::translation (displacement_value (*meshes.spare)) *
+                   Mat4::rotation (-0.5f * about, direction_value (y_axis)));
     }
     // The scale in bodywork.speedometer runs from -120 to +120 degrees.
     // The parked fleet needs no moving pointer in an empty cab.

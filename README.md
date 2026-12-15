@@ -119,7 +119,7 @@ country bus in post-coach yellow that stops at the trailhead.
   <img src="screenshots/vehicles/helicopter.png" width="32%"
        alt="SE-MOP, the red mountain rescue helicopter with white and gold stripes">
   <img src="screenshots/vehicles/jeep.png" width="32%"
-       alt="The army jeep">
+       alt="Open olive Jeep with a recovery winch and a roll of canvas on the tail">
   <img src="screenshots/vehicles/caddy.png" width="32%"
        alt="Jade VW Caddy with a mountain sunrise along the side of the camper">
 </p>

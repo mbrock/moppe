@@ -701,7 +701,10 @@ build, test, and change the code; read this when working on a feature.
 - The jeep (`mov::Car` on `jeep_rig`, `moppe/mov/car.*`,
   `models/jeep.blend` from
   `tools/figure/jeep.py`, drawn by `game/jeep_render.*`) waits in the
-  trailhead garage between the tractor and the Caddy. Find any of the
+  trailhead garage between the tractor and the Caddy. Its speedometer
+  follows the wheels' forward speed, the spare on the tail shares their
+  rim paint, and the four orange eyes on the cage take the sling.
+  The winch and rolled canvas are decorative. Find any of the
   machines on the map or in the log under `moppe: ... parked`. On foot,
   press `F` beside the jeep to drive it and `F` again to step out. `W`/`S`
   drive and reverse, `A`/`D` steer, `Space` brakes, `Tab` cycles the

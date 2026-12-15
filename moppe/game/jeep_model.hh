@@ -7,24 +7,33 @@
 #include <moppe/game/model_mesh.hh>
 
 namespace moppe::game::jeep_model {
+  inline constexpr unsigned body_slots[] { 2, 10 };
+  inline constexpr unsigned rim_slots[] { 22 };
+  inline constexpr model_mesh::PaintSlots repaint { body_slots, rim_slots };
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body {
-    "jeep", 0u, 29085u, 0u, 41594u, false
-  };
-  inline constexpr model_mesh::Mesh cage { "jeep", 29085u, 1152u,
-                                           41594u, 2256u,  false };
-  inline constexpr model_mesh::Mesh column { "jeep", 30237u, 78u,
-                                             43850u, 148u,   false };
-  inline constexpr model_mesh::Mesh seats { "jeep", 30315u, 3088u,
-                                            43998u, 6004u,  false };
-  inline constexpr model_mesh::Mesh steering_wheel { "jeep", 33403u, 1254u,
-                                                     50002u, 2488u,  false };
-  inline constexpr model_mesh::Mesh wheel { "jeep", 34657u, 6308u,
-                                            52490u, 6392u,  false };
+  inline constexpr model_mesh::Mesh body { "jeep", 0u,    35350u,  0u,
+                                           47218u, false, &repaint };
+  inline constexpr model_mesh::Mesh cage { "jeep", 35350u, 1616u,   47218u,
+                                           3168u,  false,  &repaint };
+  inline constexpr model_mesh::Mesh column { "jeep", 36966u, 78u,     50386u,
+                                             148u,   false,  &repaint };
+  inline constexpr model_mesh::Mesh needle { "jeep", 37044u, 28u,     50534u,
+                                             46u,    false,  &repaint };
+  inline constexpr model_mesh::Mesh seats { "jeep", 37072u, 3088u,   50580u,
+                                            6004u,  false,  &repaint };
+  inline constexpr model_mesh::Mesh steering_wheel { "jeep",  40160u, 1254u,
+                                                     56584u,  2488u,  false,
+                                                     &repaint };
+  inline constexpr model_mesh::Mesh wheel { "jeep", 41414u, 7604u,   59072u,
+                                            7616u,  false,  &repaint };
 
   // Points in model space.
+  inline const Vec3 aft_left (0.565f, 1.512f, -1.25f);
+  inline const Vec3 aft_right (-0.565f, 1.512f, -1.25f);
   inline const Vec3 footrest_left (-0.23f, 0.2f, 0.36f);
   inline const Vec3 footrest_right (-0.43f, 0.2f, 0.36f);
+  inline const Vec3 fore_left (0.575f, 1.546f, 0.27f);
+  inline const Vec3 fore_right (-0.575f, 1.546f, 0.27f);
   inline const Vec3 grip_left (0.5f, 0.82f, 0.16f);
   inline const Vec3 grip_right (0.16f, 0.82f, 0.16f);
   inline const Vec3 headlight_left (0.33f, 0.56f, 1.69f);
@@ -33,12 +42,14 @@ namespace moppe::game::jeep_model {
   inline const Vec3 pedal_right (0.23f, 0.2f, 0.36f);
   inline const Vec3 seat_driver (0.33f, 0.43f, -0.16f);
   inline const Vec3 seat_passenger (-0.33f, 0.43f, -0.16f);
+  inline const Vec3 spindle (0.016f, 0.804f, 0.432f);
   inline const Vec3 steering_column (0.33f, 0.2653f, 0.9921f);
   inline const Vec3 steering_hub (0.33f, 0.82f, 0.16f);
   inline const Vec3 wheel_fl (0.8f, 0.0f, 1.2f);
   inline const Vec3 wheel_fr (-0.8f, 0.0f, 1.2f);
   inline const Vec3 wheel_rl (0.8f, 0.0f, -1.2f);
   inline const Vec3 wheel_rr (-0.8f, 0.0f, -1.2f);
+  inline const Vec3 wheel_spare (0.0f, 0.66f, -1.93f);
 }
 
 #endif

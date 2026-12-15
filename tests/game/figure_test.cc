@@ -7,6 +7,8 @@
 #include <moppe/game/helicopter_model.hh>
 #include <moppe/game/helicopter_render.hh>
 #include <moppe/game/hiker_model.hh>
+#include <moppe/game/jeep_model.hh>
+#include <moppe/game/jeep_render.hh>
 #include <moppe/game/mountain_bike_model.hh>
 #include <moppe/game/pickup_model.hh>
 #include <moppe/game/pickup_render.hh>
@@ -627,4 +629,51 @@ MOPPE_TEST (the_helicopter_crew_and_instruments_follow_the_aircraft) {
   const direction_t port = unit_direction (Vec3 (.8f, .6f, 0.f));
   MOPPE_CHECK_NEAR (
     dot (direction_value (port), direction_value (r.m_sky)), .6f, .001f);
+}
+
+MOPPE_TEST (the_jeep_holds_the_wheel_precisely_on_a_distant_road) {
+  using namespace game;
+  struct Driver : test::RecordingRenderer {
+    std::vector<displacement_t> m_fingers;
+    bool m_spare = false;
+    void
+    draw_mesh (const render::Mesh&, const Mat4& t, std::uint64_t) override {
+      const auto p = displacement (t.transform_point (Vec3 ()));
+      // In the turned car below, the spare's hub still lies aft and
+      // its painted face (wheel -X) points straight back.
+      const direction_t back = unit_direction (Vec3 (-.6f, 0.f, -.8f));
+      const auto hub = displacement (jeep_model::wheel_spare);
+      const auto spare = along (back, -z_of (hub)) +
+                         displacement (0.f * u::m, y_of (hub), 0.f * u::m);
+      if ((p - spare).magnitude () < .0001f * u::m)
+        m_spare = dot (t.transform_vector (Vec3 (-1, 0, 0)),
+                       direction_value (back)) > .999f;
+    }
+    bool draw_deformed (const render::DeformedMesh& mesh,
+                        std::uint64_t) override {
+      const auto& fingers = hiker_model::fingers;
+      for (const auto& v :
+           mesh.vertices.subspan (fingers.first_vertex, fingers.vertex_count))
+        m_fingers.push_back (displacement (Vec3 (v.px, v.py, v.pz)));
+      return true;
+    }
+  } r;
+  const figure::ScopedStream local (r, 0);
+  const auto hands = [&] (position_t at) {
+    render::DrawList out;
+    out.clear (at);
+    CarPose car;
+    car.position = at;
+    car.forward = unit_direction (Vec3 (0.6f, 0.f, 0.8f));
+    car.steer = 0.19f * u::rad;
+    r.m_fingers.clear ();
+    render_jeep (r, out, car, { .driver = true }, 0);
+    return r.m_fingers;
+  };
+  const auto near = hands ({});
+  MOPPE_CHECK (r.m_spare);
+  const auto far = hands (position (Vec3 (72050, 320, 66706)));
+  MOPPE_CHECK (!near.empty () && near.size () == far.size ());
+  for (size_t i = 0; i < near.size (); ++i)
+    MOPPE_CHECK ((near[i] - far[i]).magnitude () < .0001f * u::m);
 }

@@ -69,6 +69,8 @@ namespace moppe::game {
       displacement_t spindle;
     };
     std::optional<Gauge> speedometer;
+    // The same wheel on a fixed carrier facing aft, sharing rim paint.
+    std::optional<displacement_t> spare;
   };
 
   // The car drawn through the renderer, each wheel on its spring and the
