@@ -1186,6 +1186,24 @@ namespace moppe::game {
                         direction_value (forward));
   }
 
+  std::optional<meters_t> farmhouse_floor (meters_t x, meters_t z) {
+    if (abs (x) < 3.38f * u::m && abs (z) < 2.38f * u::m)
+      return .64f * u::m;
+    // The ground normal uses samples 25 cm ahead and behind. Without
+    // the two risers (tools/figure/farm.py), it sees the full 64 cm at
+    // the door as an unclimbable bank even with the step colliders.
+    const meters_t across = abs (x + .9f * u::m);
+    if (z >= 2.38f * u::m && across <= .65f * u::m) {
+      if (z <= 2.65f * u::m && across <= .5f * u::m)
+        return .64f * u::m;
+      if (z <= 3.25f * u::m && across <= .6f * u::m)
+        return .42f * u::m;
+      if (z <= 3.6f * u::m)
+        return .2f * u::m;
+    }
+    return std::nullopt;
+  }
+
   std::optional<terrain::SurfaceElevation>
   floor_at (const PlacesPlan& plan, const plan_position_t& at) {
     using namespace places_parts;
@@ -1206,8 +1224,8 @@ namespace moppe::game {
         const meters_t lz =
           x_of (d) * direction_value (f)[0] + z_of (d) * direction_value (f)[2];
         if (b.kind == Building::Kind::house) {
-          if (abs (lx) < 3.38f * u::m && abs (lz) < 2.38f * u::m)
-            return elevation_of (b.at) + 0.64f * u::m;
+          if (const auto height = farmhouse_floor (lx, lz))
+            return elevation_of (b.at) + *height;
           continue;
         }
         const meters_t floor = farm_model::barn_floor[1] * u::m;

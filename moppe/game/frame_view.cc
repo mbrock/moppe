@@ -656,9 +656,22 @@ namespace moppe::game {
         rod_pose (logic.m_fishing.line, logic.m_total_time, lighting.time);
     result.actors.active_mode = logic.m_doing;
     result.actors.camera_mode = logic.m_cam_mode;
+    // A room can squeeze the chase boom right into the rucksack. Keep
+    // the local pose (including its cast shadow) but use the helmet view's
+    // body visibility until there's room for the shoulders again.
+    bool inside_body = false;
+    if (!cinematic && result.actors.walker && !logic.m_camp.resting) {
+      const auto& feet = result.actors.walker->position;
+      const auto& eye = result.camera.position;
+      const meters_t y =
+        std::clamp (y_of (eye) - y_of (feet), .35f * u::m, 1.76f * u::m);
+      const displacement_t offset =
+        eye - at_height (plan (feet), y_of (feet) + y);
+      inside_body = dot (offset, offset) < pow<2> (.70f * u::m);
+    }
     result.actors.helmet_camera =
       input.hide_player ||
-      (logic.m_cam_mode == CAM_HELMET && !input.reveal_player);
+      (!input.reveal_player && (logic.m_cam_mode == CAM_HELMET || inside_body));
 
     const kilometres_per_hour_t speed = input.session.subject_speed_kmh ();
     FrameHud& hud = result.hud;

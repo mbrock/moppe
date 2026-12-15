@@ -8,6 +8,7 @@
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/box3d_vec.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
@@ -366,6 +367,14 @@ MOPPE_TEST (the_farmhouse_is_walked_into_through_its_door) {
   MOPPE_CHECK_NEAR (in[1], at[1] + 0.64f, 0.1f);
   const Vec3 out = walk_at (1.6f);
   MOPPE_CHECK (dot (out - at, forward) > 2.5f);
+  // In play the feet see both the scene colliders and the heightfield
+  // with the dry boards and threshold folded into it.
+  mov::attach_floors (surface,
+                      [&] (plan_position_t p) { return floor_at (plan, p); });
+  const Vec3 entered = walk_at (-.9f);
+  mov::attach_floors (surface, {});
+  MOPPE_CHECK (dot (entered - at, forward) < 1.f);
+  MOPPE_CHECK_NEAR (entered[1], at[1] + .64f, .1f);
 }
 
 MOPPE_TEST (floor_index_preserves_ramps_and_plan_order_across_seams) {

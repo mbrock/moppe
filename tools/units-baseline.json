@@ -47,7 +47,7 @@
       "typed": 5605,
       "raw_float": 50,
       "raw_vector": 109,
-      "escapes": 2960
+      "escapes": 2959
     },
     "HUD & map": {
       "share": 89.7,
@@ -76,7 +76,7 @@
     "Places & camp": {
       "share": 98.4,
       "files": 14,
-      "typed": 1656,
+      "typed": 1663,
       "raw_float": 18,
       "raw_vector": 9,
       "escapes": 687
@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 91.1,
       "files": 96,
-      "typed": 3959,
+      "typed": 3961,
       "raw_float": 256,
       "raw_vector": 132,
       "escapes": 2147
@@ -124,18 +124,18 @@
     "Tests": {
       "share": 59.1,
       "files": 101,
-      "typed": 1611,
-      "raw_float": 885,
-      "raw_vector": 231,
-      "escapes": 2098
+      "typed": 1617,
+      "raw_float": 886,
+      "raw_vector": 232,
+      "escapes": 2102
     },
     "Vehicles & on-foot body": {
       "share": 90.3,
       "files": 55,
-      "typed": 3874,
+      "typed": 3878,
       "raw_float": 88,
       "raw_vector": 329,
-      "escapes": 1460
+      "escapes": 1462
     }
   }
 }

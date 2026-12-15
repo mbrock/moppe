@@ -1446,10 +1446,9 @@ namespace moppe::game {
     if (base.house.valid) {
       const auto [lx, lz] =
         local_of (base.house.building.at, base.house.building.forward);
-      if (abs (lx) <= 3.45f * u::m && abs (lz) <= 2.45f * u::m) {
-        raise (terrain::surface_elevation_point (
-          position_value (base.house.building.at)[1] * u::m + 0.64f * u::m));
-      }
+      if (const auto height = farmhouse_floor (lx, lz))
+        raise (terrain::surface_elevation_point (y_of (base.house.building.at) +
+                                                 *height));
     }
     if (base.helipad.valid) {
       const plan_displacement_t d =

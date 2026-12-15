@@ -252,6 +252,24 @@ MOPPE_TEST (frame_view_snapshots_hud_and_overlay_readings) {
     1e-6f);
 }
 
+MOPPE_TEST (a_chase_camera_pushed_into_the_pack_keeps_the_shadow_pose) {
+  FrameFixture fixture;
+  auto& session = fixture.running ();
+  session.logic ().m_doing = game::Doing::on_foot ();
+  session.logic ().m_cam_mode = game::CAM_CHASE;
+  session.walker ().spawn (position (Vec3 (60, 10, 60)),
+                           unit_direction (Vec3 (1, 0, 0)));
+  auto input = gameplay_input (fixture);
+  input.selected_camera.position = position (Vec3 (59.6f, 11.4f, 60));
+  const auto close = game::compose_frame_view (input);
+  MOPPE_CHECK (close.actors.walker && close.actors.helmet_camera);
+  input.reveal_player = true;
+  MOPPE_CHECK (!game::compose_frame_view (input).actors.helmet_camera);
+  input.reveal_player = false;
+  input.selected_camera.position = position (Vec3 (58, 11.4f, 60));
+  MOPPE_CHECK (!game::compose_frame_view (input).actors.helmet_camera);
+}
+
 MOPPE_TEST (frame_view_actor_snapshots_survive_session_mutation) {
   FrameFixture fixture;
   game::GameSession& session = fixture.running ();

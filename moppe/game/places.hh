@@ -154,6 +154,10 @@ namespace moppe::game {
   // of its front, the origin on the ground at its middle.
   [[nodiscard]] Mat4 building_frame (const Building& b);
 
+  // Height above the plinth origin, including both front steps.
+  [[nodiscard]] std::optional<meters_t> farmhouse_floor (meters_t x,
+                                                         meters_t z);
+
   // The barn's inside, in its frame (tools/figure/farm.py): the floor's
   // half extents within the walls, and its ramp out of the doorway.
   inline constexpr meters_t barn_inside_half_x = 5.86f * u::m;

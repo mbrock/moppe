@@ -571,7 +571,7 @@ namespace moppe::game {
     // room, and a look round.
     if (script == "house") {
       if (t > 1.0f * u::s && t < 5.6f * u::s)
-        input.drive = 0.6f * control_signal[one];
+        input.drive = 0.84f * control_signal[one];
       if (t > 6.5f * u::s && t < 9.5f * u::s)
         input.look_yaw = 1.2f * u::rad / u::s * interval;
       return input;
