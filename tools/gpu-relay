@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Relay one Mac GPU worker's spool to and from this checkout, over SSH.
+#
+#   tools/gpu-relay HOST [SECONDS]
+#
+# Run from the checkout. Every SECONDS (default 5) it:
+#   - sends each settled .amp/in/gpu/HOST/in/*.der to the Mac's
+#     ~/.local/state/moppe-gpu/repo/.amp/in/gpu/in/, written under a
+#     temporary name and renamed there, and removes it here once sent;
+#   - mirrors the Mac's worker.pem, queue.json and out/* into
+#     .amp/in/gpu/HOST/, each file renamed into place whole (out/ files
+#     the Mac has removed go here too); nothing is ever sent back;
+#   - removes requests and replies here older than ten minutes.
+# Only regular files are copied. One SSH connection is reused throughout.
+set -uo pipefail
+
+[[ $# -ge 1 && $1 =~ ^[a-z][a-z0-9-]*$ ]] ||
+  { echo "usage: tools/gpu-relay HOST [SECONDS]" >&2; exit 2; }
+host=$1
+every=${2:-5}
+remote=.local/state/moppe-gpu/repo/.amp/in/gpu
+local=.amp/in/gpu/$host
+umask 077
+mkdir -p "$local/in" "$local/out" || exit 1
+
+control=${XDG_RUNTIME_DIR:-$HOME/.local/state/moppe-gpu}/moppe-gpu-relay-$host
+ssh=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15
+     -o ControlMaster=auto -o ControlPath="$control" -o ControlPersist=120)
+trap '"${ssh[@]}" -O exit "$host" 2>/dev/null' EXIT
+
+down=
+report () {
+  # Say so once when the link breaks and once when it returns.
+  if [[ $1 == ok && -n $down ]]; then
+    echo "gpu-relay: $host reachable again"; down=
+  elif [[ $1 != ok && -z $down ]]; then
+    echo "gpu-relay: $host: $1" >&2; down=1
+  fi
+}
+
+send () {
+  local path name
+  for path in "$local"/in/*.der; do
+    [[ -f $path && ! -L $path ]] || continue
+    name=${path##*/}
+    [[ $name =~ ^[0-9a-f]{32}\.der$ ]] || continue
+    # The writer may still be at it within its first second.
+    (( $(date +%s) - $(stat -c %Y "$path") >= 1 )) || continue
+    "${ssh[@]}" "$host" "umask 077 && cd $remote/in &&
+      cat > .$name.part && mv .$name.part $name" < "$path" || return 1
+    rm -f -- "$path"
+  done
+}
+
+receive () {
+  # Excluded paths, such as in/, are never deleted here.
+  rsync -rt --timeout=60 --delete-after -e "${ssh[*]}" \
+    --include=/worker.pem --include=/queue.json \
+    --include=/out/ --include='/out/*' --exclude='*' \
+    "$host:$remote/" "$local/"
+}
+
+while true; do
+  if error=$(send 2>&1 && receive 2>&1); then
+    report ok
+  else
+    report "${error:-transfer failed}"
+  fi
+  find "$local/in" "$local/out" -maxdepth 1 -type f -mmin +10 -delete
+  sleep "$every"
+done

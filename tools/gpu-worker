@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import socketserver
 import stat
 import subprocess
 import threading
@@ -14,7 +15,7 @@ import time
 from pathlib import Path
 
 import jwt
-from gpu_queue import TERMINAL, Queue
+from gpu_queue import TERMINAL, Queue, result_names
 
 ISSUER = "https://ampcode.com/api/workload-identity"
 KEYS = jwt.PyJWKClient(ISSUER + "/jwks.json", timeout=10)
@@ -22,6 +23,8 @@ STATE = Path.home() / ".local/state/moppe-gpu"
 SPOOL = Path(".amp/in/gpu")
 OUT = SPOOL / "out"
 ID = r"[0-9a-f]{32}"
+HOST = os.environ.get("GPU_HOST", "chapel")
+METAL = HOST in ("temple", "yawl")
 
 
 def authenticate(path):
@@ -41,7 +44,7 @@ def authenticate(path):
         stderr=subprocess.DEVNULL,
     )
     proof, body = data.split(b"\n", 1)
-    audience = "urn:moppe:gpu:chapel:" + hashlib.sha256(body).hexdigest()
+    audience = f"urn:moppe:gpu:{HOST}:" + hashlib.sha256(body).hexdigest()
     key = KEYS.get_signing_key_from_jwt(proof.decode()).key
     claims = jwt.decode(
         proof,
@@ -64,9 +67,57 @@ def authenticate(path):
     return claims["thread_id"], request
 
 
+def capabilities():
+    if not METAL:
+        return ["record"]
+    if not os.access("build/moppe.app/Contents/MacOS/moppe", os.X_OK):
+        return []
+    kinds = ["record"]
+    if (
+        HOST == "yawl"
+        and "M5" in os.environ["GPU_DEVICE"]
+        and (STATE / "enable-metal-profile").exists()
+        and shutil.which("gpucapture")
+        and shutil.which("gpudebug")
+    ):
+        kinds.append("metal-profile")
+    return kinds
+
+
+def inventory(queue):
+    with queue.changed:
+        return {
+            "host": HOST,
+            "backend": "Metal 4" if METAL else "Vulkan",
+            "device": os.environ["GPU_DEVICE"],
+            "base": queue.base,
+            "capabilities": capabilities(),
+            "paused_until": queue.paused_until(),
+            "updated": time.time(),
+            "jobs": [
+                {
+                    "id": j["id"],
+                    "state": j["state"],
+                    "submitted": j["submitted"],
+                    "scene": j["spec"]["scene"],
+                    "kind": j["spec"].get("kind", "record"),
+                }
+                for j in queue.active()
+            ],
+        }
+
+
 def respond(queue, owner, req):
     ticket = req["ticket"]
-    if req["action"] == "record":
+    if req["action"] in ("record", "metal-profile"):
+        if req["action"] not in capabilities():
+            raise ValueError("capability unavailable")
+        if req["action"] == "metal-profile" and req["scene"] not in (
+            "walk",
+            "boat",
+            "flight",
+        ):
+            raise ValueError("unknown profiling route")
         if (
             ticket != req["nonce"]
             or not re.fullmatch("[a-f0-9]{40}", req["base"])
@@ -77,7 +128,10 @@ def respond(queue, owner, req):
         ):
             raise ValueError("invalid recording")
         patch = base64.b64decode(req["patch"], validate=True)
+        if METAL and (patch or req["base"] != queue.base):
+            raise ValueError("Macs only run the installed build")
         spec = {k: req[k] for k in ("base", "scene", "seconds", "size")}
+        spec["kind"] = req["action"]
         spec["sha256"] = hashlib.sha256(patch).hexdigest()
         job = queue.submit(owner, ticket, spec, patch)
         # The ticket itself appears in the inventory. Only a fresh signed
@@ -89,19 +143,48 @@ def respond(queue, owner, req):
         raise ValueError("unknown request")
     with queue.changed:
         job = queue.lookup(owner, ticket).copy()
-    if job["state"] in TERMINAL:
+    if job["state"] in TERMINAL and owner != "local":
         folder = queue.root / ticket
         job["files"] = []
-        for name in ("capture.log", "result/capture.png", "result/capture.mp4"):
-            src = folder / name
-            if name.startswith("result/") and job["state"] != "done":
-                continue
+        paths = [folder / "capture.log"]
+        if job["state"] == "done":
+            paths.extend(folder / "result" / n for n in result_names(job["spec"]))
+        for src in paths:
             if src.parent.is_symlink() or not src.is_file() or src.is_symlink():
                 continue
-            dest = OUT / (req["nonce"] + src.suffix)
+            suffix = "." + src.name if src.suffix == ".json" else src.suffix
+            dest = OUT / (req["nonce"] + suffix)
             shutil.copyfile(src, dest)
-            job["files"].append(str(dest))
+            job["files"].append(
+                str(SPOOL / HOST / "out" / dest.name) if METAL else str(dest)
+            )
     return job
+
+
+class Local(socketserver.StreamRequestHandler):
+    def handle(self):
+        self.connection.settimeout(3)
+        queue = self.server.queue
+        try:
+            req = json.loads(self.rfile.readline(4096))
+            action = req["action"]
+            with queue.changed:
+                if action in ("take", "release", "status"):
+                    if action == "take":
+                        publish(queue.hold, float(req["until"]))
+                    elif action == "release":
+                        queue.hold.unlink(missing_ok=True)
+                    if action != "status":
+                        queue.changed.notify_all()
+                    reply = inventory(queue)
+                else:
+                    if not re.fullmatch(ID, req["ticket"]):
+                        raise ValueError("invalid ticket")
+                    req.update(nonce=req["ticket"], patch="", base=queue.base)
+                    reply = respond(queue, "local", req)
+        except (ValueError, TypeError, KeyError) as error:
+            reply = {"error": str(error)}
+        self.wfile.write(json.dumps(reply).encode() + b"\n")
 
 
 def publish(path, obj):
@@ -112,8 +195,20 @@ def publish(path, obj):
 
 def main():
     os.umask(0o077)
-    base = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    queue = Queue(STATE / "jobs", ["tools/gpu-capture"])
+    queue = Queue(
+        STATE / "jobs",
+        ["tools/gpu-metal" if METAL else "tools/gpu-capture"],
+        metal=METAL,
+    )
+    queue.base = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], text=True
+    ).strip()
+    if METAL:
+        sock = STATE / "queue.sock"
+        sock.unlink(missing_ok=True)
+        server = socketserver.UnixStreamServer(str(sock), Local)
+        server.queue = queue
+        threading.Thread(target=server.serve_forever, daemon=True).start()
     thread = threading.Thread(target=queue.run, daemon=True)
     thread.start()
     while thread.is_alive():
@@ -138,22 +233,7 @@ def main():
                 reply = {"error": "invalid request or ticket unavailable"}
             publish(OUT / (path.stem + ".json"), reply)
             path.unlink()
-        with queue.changed:
-            active = [
-                {k: job[k] for k in ("id", "state", "submitted")}
-                for job in queue.active()
-            ]
-        publish(
-            SPOOL / "queue.json",
-            {
-                "host": "chapel",
-                "backend": "Vulkan",
-                "base": base,
-                "device": os.environ["GPU_DEVICE"],
-                "updated": time.time(),
-                "jobs": active,
-            },
-        )
+        publish(SPOOL / "queue.json", inventory(queue))
         for path in OUT.iterdir():
             if time.time() - path.stat().st_mtime > 600:
                 path.unlink()

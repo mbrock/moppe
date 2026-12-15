@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Control this Mac's Moppe queue. All output except submit is JSON."""
+
+import argparse
+import datetime
+import json
+import secrets
+import shutil
+import socket
+import sys
+import time
+from pathlib import Path
+
+from gpu_queue import TERMINAL, result_names
+
+STATE = Path.home() / ".local/state/moppe-gpu"
+
+
+def call(action, **fields):
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(5)
+        client.connect(str(STATE / "queue.sock"))
+        client.sendall(json.dumps({"action": action, **fields}).encode() + b"\n")
+        with client.makefile() as stream:
+            reply = json.loads(stream.readline())
+    if "error" in reply:
+        sys.exit(reply["error"])
+    return reply
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("status")
+    take = sub.add_parser(
+        "take", aliases=["pause"], help="stop work until 04:00 local time"
+    )
+    take.add_argument("--minutes", type=int, choices=range(1, 1441), metavar="1..1440")
+    sub.add_parser("release", help="resume the queue now")
+    submit = sub.add_parser("submit", help="record the installed game; prints a ticket")
+    submit.add_argument("scene", nargs="?", default="ride")
+    submit.add_argument("--seconds", type=int, default=5)
+    submit.add_argument("--size", default="1280x720")
+    submit.add_argument(
+        "--profile", action="store_true", help="M5 shader profile: flight, walk, boat"
+    )
+    for command in ("cancel", "wait", "fetch"):
+        p = sub.add_parser(command)
+        p.add_argument("ticket")
+        if command == "fetch":
+            p.add_argument("destination", type=Path)
+        if command == "wait":
+            p.add_argument("--timeout", type=float, default=1800)
+    args = parser.parse_args()
+    cmd = args.command
+    if cmd in ("take", "pause"):
+        now = datetime.datetime.now()
+        until = now.replace(hour=4, minute=0, second=0, microsecond=0)
+        if until <= now:
+            until += datetime.timedelta(days=1)
+        end = (
+            time.time() + args.minutes * 60
+            if args.minutes
+            else max(time.time() + 3600, until.timestamp())
+        )
+        reply = call("take", until=end)
+        deadline = time.monotonic() + 10
+        while any(j["state"] != "queued" for j in reply["jobs"]):
+            if time.monotonic() > deadline:
+                sys.exit("Pause requested; worker is still stopping")
+            time.sleep(0.1)
+            reply = call("status")
+    elif cmd == "submit":
+        reply = call(
+            "metal-profile" if args.profile else "record",
+            ticket=secrets.token_hex(16),
+            scene=args.scene,
+            seconds=args.seconds,
+            size=args.size,
+        )
+        print(reply["id"])
+        return
+    elif cmd in ("wait", "fetch"):
+        reply = call("get", ticket=args.ticket)
+        if cmd == "wait":
+            deadline = time.monotonic() + args.timeout
+            while reply["state"] not in TERMINAL:
+                if time.monotonic() >= deadline:
+                    sys.exit("Wait timed out; the ticket is still active")
+                time.sleep(1)
+                reply = call("get", ticket=args.ticket)
+        else:
+            if reply["state"] not in TERMINAL:
+                sys.exit("Ticket is still active")
+            src = STATE / "jobs" / args.ticket
+            args.destination.mkdir(parents=True)
+            if (src / "capture.log").exists():
+                shutil.copy(src / "capture.log", args.destination)
+            if reply["state"] == "done":
+                for name in result_names(reply["spec"]):
+                    shutil.copy(src / "result" / name, args.destination)
+    elif cmd == "cancel":
+        reply = call(cmd, ticket=args.ticket)
+    else:
+        reply = call(cmd)
+    print(json.dumps(reply, indent=2))
+    if cmd in ("wait", "fetch") and reply["state"] != "done":
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except OSError as error:
+        sys.exit(f"gpu-local: {error}")

@@ -15,16 +15,18 @@ TERMINAL = {"done", "cancelled", "failed", "timeout"}
 
 
 class Queue:
-    def __init__(self, root, command, timeout=1800):
+    def __init__(self, root, command, timeout=1800, *, metal=False):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = (self.root / "lock").open("a")
         fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.command = command
         self.timeout = timeout
+        self.metal = metal
+        self.hold = self.root.parent / "pause"
         self.changed = threading.Condition()
         self.jobs = {}
-        # systemd kills the entire service cgroup before restarting us.
+        # The supervisor cleans up processes before restarting us.
         for path in self.root.glob("*/job.json"):
             job = json.loads(path.read_text())
             if job["state"] in ("running", "stopping"):
@@ -88,6 +90,39 @@ class Queue:
                 self.changed.notify_all()
             return job.copy()
 
+    def paused_until(self):
+        if not self.metal:
+            return None
+        try:
+            return float(self.hold.read_text())
+        except FileNotFoundError:
+            return None
+
+    def paused(self):
+        until = self.paused_until()
+        if until is None:
+            return False
+        if until > time.time():
+            return True
+        # A night owl still using the Mac wins over the overnight timer.
+        # Keep the expired marker: only the worker clears it, under the
+        # same lock as the local pause/release commands.
+        if self.idle_seconds() < 600:
+            return True
+        self.hold.unlink(missing_ok=True)
+        return False
+
+    def idle_seconds(self):
+        import plistlib
+
+        try:
+            data = subprocess.check_output(
+                ["/usr/sbin/ioreg", "-r", "-c", "IOHIDSystem", "-a"], timeout=2
+            )
+            return plistlib.loads(data)[0]["HIDIdleTime"] / 1e9
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
+            return 0
+
     def run(self):
         while True:
             with self.changed:
@@ -95,8 +130,8 @@ class Queue:
                     if "finished" in job and job["finished"] < time.time() - 86400:
                         shutil.rmtree(self.root / key)
                         del self.jobs[key]
-                if not (jobs := self.active()):
-                    self.changed.wait(60)
+                if self.paused() or not (jobs := self.active()):
+                    self.changed.wait(5 if self.metal else 60)
                     continue
                 job = jobs[0]
                 job.update(state="running", started=time.time())
@@ -114,6 +149,9 @@ class Queue:
             str(spec["seconds"]),
             spec["size"],
         ]
+        if self.metal:
+            args.append(spec["kind"])
+        interrupted = False
         log = folder / "capture.log"
         with log.open("wb") as output:
             process = subprocess.Popen(
@@ -123,36 +161,48 @@ class Queue:
             with self.changed:
                 while process.poll() is None:
                     left = deadline - time.monotonic()
-                    if job["state"] == "stopping" or left <= 0:
+                    interrupted = self.paused_until() is not None
+                    if job["state"] == "stopping" or left <= 0 or interrupted:
                         # The sandbox's PID namespace also closes on parent death.
                         os.killpg(process.pid, signal.SIGKILL)
                         process.wait()
                         break
                     self.changed.wait(min(left, 0.25))
+        backend = "Metal 4" if self.metal else "Vulkan"
         with log.open(errors="replace") as lines:
             device = next(
                 (
                     m[1]
                     for line in lines
-                    if (m := re.search(r"NHAL renderer on Vulkan \((.+)\)", line))
+                    if (m := re.search(rf"NHAL renderer on {backend} \((.+)\)", line))
                 ),
                 "",
             )
         result = folder / "result"
-        outputs = (result / "capture.mp4", result / "capture.png")
+        outputs = [result / name for name in result_names(spec)]
         with self.changed:
             if job["state"] == "stopping":
                 self.finish(job, "cancelled")
+            elif interrupted:
+                job.update(state="queued", reason="paused on this Mac")
+                job.pop("started")
+                self.save(job)
             elif time.monotonic() >= deadline:
                 self.finish(job, "timeout")
             elif process.returncode:
                 self.finish(job, "failed", f"capture exited {process.returncode}")
             elif not device or "llvmpipe" in device.lower():
-                self.finish(job, "failed", "hardware Vulkan not confirmed")
+                self.finish(job, "failed", f"hardware {backend} not confirmed")
             elif result.is_symlink() or not all(
                 not p.is_symlink() and p.is_file() and p.stat().st_size for p in outputs
             ):
-                self.finish(job, "failed", "missing video or contact sheet")
+                self.finish(job, "failed", "missing job output")
             else:
                 job["device"] = device
                 self.finish(job, "done")
+
+
+def result_names(spec):
+    if spec.get("kind") == "metal-profile":
+        return ("timings.json", "shaders.json", "view.png")
+    return ("capture.mp4", "capture.png")

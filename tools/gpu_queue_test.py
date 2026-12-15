@@ -4,6 +4,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from gpu_queue import Queue
 
@@ -30,7 +31,7 @@ class QueueTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name) / "jobs"
         self.queue = Queue(self.root, [sys.executable, "-c", CAPTURE])
         self.addCleanup(self.queue.lock.close)
         self.spec = {
@@ -71,6 +72,63 @@ class QueueTest(unittest.TestCase):
         q.execute(q.jobs["first"])
         self.assertEqual(q.jobs["first"]["state"], "timeout")
         self.assertFalse(q.active())
+
+    def test_pause_requeues_until_idle(self):
+        q = self.queue
+        q.metal = True
+        spec = dict(self.spec, kind="record")
+        q.submit("orb", "first", spec, b"")
+        q.submit("local", "second", spec, b"")
+        threading.Thread(target=q.run, daemon=True).start()
+        deadline = time.monotonic() + 5
+        while not (self.root / "first/pid").exists():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.02)
+        with q.changed:
+            q.hold.write_text(str(time.time() + 3600))
+            q.changed.notify_all()
+        while q.jobs["first"]["state"] != "queued":
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.02)
+        with q.changed:
+            self.assertEqual([j["id"] for j in q.active()], ["first", "second"])
+            self.assertNotIn("started", q.jobs["second"])
+            pid = int((self.root / "first/pid").read_text())
+            self.assertFalse(Path(f"/proc/{pid}").exists())
+            self.assertTrue(q.paused())
+            q.hold.write_text("1")
+            with patch.object(q, "idle_seconds", return_value=599):
+                self.assertTrue(q.paused())
+            with patch.object(q, "idle_seconds", return_value=600):
+                self.assertFalse(q.paused())
+            self.assertFalse(q.hold.exists())
+            q.cancel("orb", "first")
+            q.cancel("local", "second")
+
+    def test_profile_requires_the_shader_export(self):
+        q = self.queue
+        q.metal = True
+        q.command = [
+            sys.executable,
+            "-c",
+            """
+import sys
+from pathlib import Path
+out = Path(sys.argv[1]) / 'result'
+out.mkdir()
+assert sys.argv[-1] == 'metal-profile'
+print('NHAL renderer on Metal 4 (Apple M5)')
+for name in ('timings.json', 'view.png', 'shaders.json'):
+    if name != 'shaders.json' or out.parent.name == 'complete':
+        (out / name).write_bytes(b'data')
+""",
+        ]
+        for key in ("partial", "complete"):
+            q.submit("local", key, dict(self.spec, kind="metal-profile"), b"")
+            q.execute(q.jobs[key])
+        self.assertEqual(q.jobs["partial"]["state"], "failed")
+        self.assertEqual(q.jobs["complete"]["state"], "done")
+        self.assertEqual(q.jobs["complete"]["device"], "Apple M5")
 
     def test_handoff(self):
         q = self.queue

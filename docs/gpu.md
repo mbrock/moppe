@@ -1,10 +1,11 @@
-# Chapel GPU tickets
+# GPU tickets
 
 An Amp orb can record Moppe on chapel's RX 6600 XT without starting a
 second agent, pushing a branch or joining the tailnet. A systemd user
 service watches a private Amp runner worktree. Amp's file tools carry
 the requests and results. The runner must be online, but its thread can
-be idle. No port is open. This is a queue for `tools/record`, not a shell.
+be idle. Chapel also relays sealed tickets over SSH to Temple (M2 Pro)
+and yawl (M5). No new port is open. Each machine has its own queue.
 
 ## From an orb
 
@@ -44,10 +45,81 @@ rendering, in submission order. Each has a 30-minute deadline once started.
 Closing the orb does not cancel it. Restarting the service fails interrupted
 jobs and preserves waiting jobs. Jobs outside the service can still use the GPU.
 
+## From an orb to a Mac
+
+Use the same chapel thread and transfer steps. For each Mac, append its
+lowercase name to both directories in step 1. For example, download
+`.amp/in/gpu/temple/{worker.pem,queue.json}` into
+`.amp/in/orb-backup/gpu/temple/`. Refresh all three inventories before
+`tools/gpu list`. Check capabilities, build, heartbeat and pauses.
+
+```sh
+tools/gpu --host temple record ride --seconds 2 --size 640x360
+tools/gpu --host temple get TICKET
+tools/gpu --host temple cancel TICKET
+```
+
+Each command prepares one file for transfer. Allow a relay cycle (Temple
+5 seconds, yawl 60) plus transfer time for a reply. A paused Mac accepts
+jobs for advertised capabilities. They wait in place. To switch hosts,
+confirm cancellation first, then submit a new ticket. **Macs only run
+their installed game.** Use chapel for local edits. Yawl is on a setup
+hold without a game build. Leave it paused until its owner is ready.
+
+## On a Mac, without Amp
+
+The menu bar shows jobs from both sources. Pause for 1 Hour or Pause Until
+Morning stops the running capture and keeps its place. It starts over on
+resume. Morning means the next 04:00 local time, at least an hour away.
+Both timers wait for ten minutes without input before resuming. The hold
+survives worker restarts. Resume Queue releases it immediately.
+
+Local agents can use the same queue without an Amp account or network:
+
+```sh
+gpu=$HOME/.local/bin/gpu-local
+"$gpu" status
+ticket=$("$gpu" submit ride --seconds 2 --size 640x360)
+"$gpu" wait "$ticket" --timeout 300
+"$gpu" fetch "$ticket" "ride-$ticket"
+```
+
+`submit` prints just the ticket. Other commands print JSON on success.
+`wait` exits nonzero on failure or timeout. A wait timeout leaves the job
+alone. Retry `wait` or use `cancel ID`. `fetch ID NEW_DIRECTORY` copies the
+log and any successful outputs. Local clients share one identity over the
+login's private Unix socket. They cannot fetch or cancel orb tickets.
+Reserve `take` (overnight), `take --minutes 60` and `release` for people.
+Agents should never release a person's hold to start a job.
+
+## Operating the Macs
+
+Chapel runs `tools/gpu-relay HOST SECONDS` under
+`moppe-gpu-relay@HOST.service` with SSH and rsync. Each Mac has its own
+`~/.local/state/moppe-gpu/` with a dedicated `repo/`, private key, jobs,
+pause file and `queue.sock`. Run `tools/gpu-worker` there from the repo
+as a login LaunchAgent with the identity settings below, `GPU_HOST`,
+`GPU_DEVICE`, a private `MOPPE_CACHE_DIR`, and the capture tools on PATH.
+Build `tools/gpu-menu.swift` with Swift 6 and run the executable as a
+second login agent. Keep the checkout and installed build at the same
+commit. Recordings can open an inactive window. Release signing and
+notarization stay in the release workflow.
+
+Only enable M5 profiling during an agreed test window. Follow the
+[Metal setup](metal-shader-profiling.md) first. Xcode needs Accessibility
+and may take focus. Pausing kills the worker's capture process group but
+cannot stop a replay already handed to a separate Xcode application.
+Yawl requires a built game, `gpucapture` and `gpudebug` on PATH and an
+explicit `~/.local/state/moppe-gpu/enable-metal-profile` marker. Once
+`metal-profile` appears, use `tools/gpu --host yawl metal-profile walk`
+from an orb or `~/.local/bin/gpu-local submit walk --profile` locally.
+Routes: `walk`, `boat`, `flight`. Fetch returns timings, the serial shader
+table, a PNG and the log. Live M5 profiling remains unverified.
+
 ## Trust boundary
 
-The client encrypts a request to chapel's certificate. Its short-lived Amp
-OIDC proof names the SHA-256 of that exact request as part of the audience.
+The client encrypts a request to the selected worker's certificate. Its
+short-lived Amp OIDC proof binds the host and SHA-256 of that exact request.
 The worker checks Amp's signature, expiry, project and user, rejects threads
 open to other contributors and records the signed thread ID as owner. A
 repeated submit with the same ticket cannot start a second recording.

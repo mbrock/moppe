@@ -1,0 +1,35 @@
+#!/bin/bash
+# On personal Macs the agent selects a route in the installed game. Never
+# check out, build or execute anything sent in the ticket.
+set -euo pipefail
+job=$1 base=$2 scene=$3 seconds=$4 size=$5 kind=$6
+[[ ! -s $job/changes.patch && $(git rev-parse HEAD) == "$base" ]]
+export MOPPE_CACHE_DIR="$HOME/.local/state/moppe-gpu/cache"
+
+# launchd cleans up the worker's group, but each capture has its own so
+# a pause can kill just that capture. Don't leave it behind on a crash.
+worker=$PPID
+(
+  while kill -0 "$worker" 2>/dev/null; do sleep 0.5; done
+  kill -KILL -- "-$$"
+) &
+watch=$!
+trap 'kill "$watch" 2>/dev/null || true' EXIT
+
+out=$job/result
+rm -rf -- "$out" "$job/route" "$job/export.gputrace"
+mkdir "$out"
+case $kind in
+record)
+  tools/record "$out/capture.mp4" "$scene" --seconds "$seconds" \
+    --size "$size" --sheet --window ;;
+metal-profile)
+  [[ -f $HOME/.local/state/moppe-gpu/enable-metal-profile ]]
+  tools/metal-scene "$scene" "$job/route" --capture
+  cat "$job/route/game.log"
+  tools/metal-profile --serial "$job/route/frame.gputrace" \
+    "$job/export.gputrace" > "$out/shaders.json"
+  mv "$job/route/timings.json" "$job/route/view.png" "$out/"
+  rm -rf -- "$job/route" "$job/export.gputrace" ;;
+*) exit 2 ;;
+esac

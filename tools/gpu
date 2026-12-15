@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare one sealed request for the chapel worker. See docs/gpu.md."""
+"""Prepare one sealed GPU request. See docs/gpu.md."""
 
 import argparse
 import base64
@@ -18,6 +18,7 @@ def output(*args, **kwargs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", choices=["chapel", "temple", "yawl"])
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("list")
     record = sub.add_parser("record")
@@ -27,29 +28,77 @@ def main():
         "--size", default="1280x720", choices=["640x360", "1280x720", "1920x1080"]
     )
     record.add_argument("--base", help="override the worker's warm build ref")
+    profile = sub.add_parser("metal-profile", help="profile the installed M5 game")
+    profile.add_argument("scene", choices=["flight", "walk", "boat"])
+    profile.set_defaults(seconds=1, size="1920x1080", base=None)
     for action in ("get", "cancel"):
         sub.add_parser(action).add_argument("ticket")
     args = parser.parse_args()
     root = Path(".amp/in/orb-backup/gpu")
-    path = root / "queue.json"
+    spool = Path(".amp/in/gpu")
+    host = args.host or ("yawl" if args.action == "metal-profile" else "chapel")
     if args.action == "list":
-        if not path.exists():
-            parser.error(f"download .amp/in/gpu/queue.json to {path} first")
-        info = json.loads(path.read_text())
-        print(info["host"], info["backend"], info["device"])
-        if abs(time.time() - info["updated"]) > 60:
-            parser.error("stale heartbeat; refresh queue.json or check worker")
-        for position, job in enumerate(info["jobs"], 1):
-            print(position, job["state"], job["id"])
-        if not info["jobs"]:
-            print("idle")
+        for name in [host] if args.host else ["chapel", "temple", "yawl"]:
+            path = (root if name == "chapel" else root / name) / "queue.json"
+            if not path.exists():
+                print(name, "unknown; refresh", path)
+                continue
+            info = json.loads(path.read_text())
+            print(name, info["backend"], info["device"], info["base"][:8])
+            if abs(time.time() - info["updated"]) > (150 if name == "yawl" else 60):
+                print("  stale heartbeat; refresh queue.json or check worker")
+                continue
+            print(
+                "  capabilities:",
+                ", ".join(info.get("capabilities", ["record"])) or "none",
+            )
+            if until := info.get("paused_until"):
+                if until - time.time() > 86400:
+                    print("  paused for setup")
+                else:
+                    print("  paused until", time.ctime(until), "and 10 minutes idle")
+            elif not info["jobs"]:
+                print("  idle")
+            for position, job in enumerate(info["jobs"], 1):
+                print(" ", position, job["state"], job["id"])
         return
+    if host != "chapel":
+        root /= host
+        spool /= host
+    path = root / "queue.json"
     cert = root / "worker.pem"
     if not cert.exists():
         parser.error(f"download the worker certificate to {cert} first")
     nonce = secrets.token_hex(16)
     request = {"action": args.action, "nonce": nonce}
-    if args.action == "record":
+    if args.action in ("record", "metal-profile") and host != "chapel":
+        if args.base or not path.exists():
+            parser.error(
+                "Macs use their installed build; refresh queue.json and omit --base"
+            )
+        info = json.loads(path.read_text())
+        if info["host"] != host or abs(time.time() - info["updated"]) > (
+            150 if host == "yawl" else 60
+        ):
+            parser.error(f"refresh {path}")
+        if args.action not in info["capabilities"]:
+            parser.error(f"{host} does not currently offer {args.action}")
+        if not 1 <= args.seconds <= 120:
+            parser.error("choose between 1 and 120 seconds")
+        print(host, "installed build", info["base"], "(no local edits)")
+        if info.get("paused_until"):
+            print("Paused by a person. Your ticket will wait.")
+        request.update(
+            ticket=nonce,
+            base=info["base"],
+            scene=args.scene,
+            seconds=args.seconds,
+            size=args.size,
+            patch="",
+        )
+    elif args.action == "metal-profile":
+        parser.error("Metal profiling requires an M5 Mac")
+    elif args.action == "record":
         if not 1 <= args.seconds <= 120:
             parser.error("choose between 1 and 120 seconds")
         ref = args.base or "origin/master"
@@ -79,7 +128,7 @@ def main():
             parser.error("expected a 32-digit hex ticket")
         request.update(ticket=args.ticket)
     body = json.dumps(request).encode()
-    audience = "urn:moppe:gpu:chapel:" + hashlib.sha256(body).hexdigest()
+    audience = f"urn:moppe:gpu:{host}:" + hashlib.sha256(body).hexdigest()
     proof = output("amp", "orb", "id-token", "--audience", audience).strip()
     sealed = output(
         "openssl",
@@ -98,8 +147,8 @@ def main():
         )
     path = root / f"{nonce}.der"
     path.write_bytes(sealed)
-    print(f"ticket {request['ticket']}\nupload {path} to .amp/in/gpu/in/{path.name}")
-    print(f"reply .amp/in/gpu/out/{nonce}.json")
+    print(f"ticket {request['ticket']}\nupload {path} to {spool}/in/{path.name}")
+    print(f"reply {spool}/out/{nonce}.json")
 
 
 if __name__ == "__main__":
