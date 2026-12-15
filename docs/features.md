@@ -297,12 +297,13 @@ build, test, and change the code; read this when working on a feature.
   patches and highway paint resolve in road coordinates. Gravel ruts share
   a profile with their shading and roughness, and forest tracks keep
   their grassy crowns.
-- The loop and the bus (`moppe/game/bus.*`): the planner lays one road
-  once round the world through the landing or inland trailhead
-  (`Road::loop`, the cheaper of the two ways round, by a search over two copies of the lattice
-  joined at the seam), paved, with no turning place, and the
-  trailhead's road and the rest branch from it; a world with no way
-  round has no bus service. `plan_bus_line`
+- The loop and the bus (`moppe/game/bus.*`): the planner searches two
+  copies of the lattice joined at the seam for the cheaper way round
+  the world. A doubled approach from the landing or trailhead becomes
+  a spur. Junctions split the circuit into graph edges in travel order;
+  the road builder grades them together as one paved `Road::loop`.
+  Where no road winds round the world, `plan_bus_line` looks for a
+  local circuit of highways and country roads instead. The planner
   stands a stop at the terminus, one just past each branch named for
   the place it leads toward ("Örnforsen vägskäl" when that is over
   600 m off), one by each farm near the loop, and more with names of

@@ -796,8 +796,33 @@ namespace moppe::terrain {
         const grade_t max_g = (allow_steep ? 0.22f : 0.16f) * grade[one];
         if (g > max_g)
           return k_unreachable;
-        const auto steep = static_cast<float> (g / (0.055f * grade[one]));
+        constexpr grade_t reference = 0.055f * grade[one];
+        const auto steep = static_cast<float> (g / reference);
         meters_t cost = run * (1.0f + steep * steep);
+        // A two-cell step can look level at its ends and still cut through
+        // a ridge. Price the two half-runs at the interpolated midpoint.
+        // Both local roads and the highway must clear the intervening cells.
+        const int ax = lat.x_of_node (a), ay = lat.y_of_node (a);
+        const int dx = lat.delta (ax, lat.x_of_node (b), lat.width);
+        const int dy = lat.delta (ay, lat.y_of_node (b), lat.height);
+        if (std::abs (dx) == 2 || std::abs (dy) == 2) {
+          const auto left = lat.node (ax + dx / 2, ay + dy / 2);
+          const auto right = lat.node (ax + dx - dx / 2, ay + dy - dy / 2);
+          for (auto n : { left, right })
+            if (lat.water[n] >= MacroLattice::Deep ||
+                lat.mire[n] > impassable_mire)
+              return k_unreachable;
+          const auto middle = lerp_elev (lat.elevation[left],
+                                         lat.elevation[right],
+                                         0.5f * blend_weight[one]);
+          const auto chord = lerp_elev (
+            lat.elevation[a], lat.elevation[b], 0.5f * blend_weight[one]);
+          // Mean square of the two grades is g² + deviation².
+          const grade_t deviation =
+            quantity_cast<grade> (2 * rise_m (middle, chord) / run);
+          const auto extra = static_cast<float> (deviation / reference);
+          cost += run * (extra * extra);
+        }
         if (lat.water[b] == MacroLattice::Shallow)
           cost *= 45.0f;
         cost += run * 11.0f * lat.river[b].numerical_value_in (one);
@@ -896,19 +921,6 @@ namespace moppe::terrain {
             const meters_t step = road_step_cost (lat, u, v, runs[k]);
             if (!(step < k_unreachable))
               continue;
-            // Knight moves must not jump across water/mire corners.
-            if (std::abs (dx) == 2 || std::abs (dy) == 2) {
-              const int mx = std::abs (dx) == 2 ? dx / 2 : 0;
-              const int my = std::abs (dy) == 2 ? dy / 2 : 0;
-              const std::size_t m1 = lat.node (ux + mx, uy + my);
-              const std::size_t m2 =
-                lat.node (ux + (mx ? mx : dx), uy + (my ? my : dy));
-              if (lat.water[m1] >= MacroLattice::Deep ||
-                  lat.water[m2] >= MacroLattice::Deep ||
-                  lat.mire[m1] > impassable_mire ||
-                  lat.mire[m2] > impassable_mire)
-                continue;
-            }
             const meters_t ng = cur_g + step;
             if (ng < scratch.g[v]) {
               if (!(scratch.g[v] < k_unreachable))
