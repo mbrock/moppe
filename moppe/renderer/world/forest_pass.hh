@@ -86,14 +86,15 @@ namespace moppe::nhal::world {
     bool remove_forest_tree (std::uint32_t tree_id);
 
     ForestCullJob prepare_cull (const Mat4& view,
-                                const Vec3& eye,
-                                float height,
+                                const position_t& eye,
+                                pixels_t height,
                                 bool shadow,
                                 std::size_t cascade = 0);
     void dispatch_cull_pass (const ForestCullJob& job, int pass);
 
-    StandCullJob
-    prepare_stand_cull (const Mat4& view, const Vec3& eye, float height);
+    StandCullJob prepare_stand_cull (const Mat4& view,
+                                     const position_t& eye,
+                                     pixels_t height);
     void dispatch_stand_cull (const StandCullJob& job,
                               const TerrainPass& terrain,
                               const TerrainWaterInfo& water);
@@ -128,15 +129,16 @@ namespace moppe::nhal::world {
     void build_crown_relief ();
     void ensure_foliage_atlas ();
     void destroy_forest_buffers ();
-    float sample_stand_closure (const Vec3& root, float fallback) const;
+    proportion_t sample_stand_closure (const position_t& root,
+                                       proportion_t fallback) const;
     void upload_stand_textures (std::uint32_t size,
                                 std::span<const std::uint8_t> closure_rgba,
                                 std::span<const std::uint8_t> species_rgba);
 
-    std::vector<float>
+    std::vector<proportion_t>
     spread_stand (const render::ForestSetup& setup,
                   std::span<const render::ForestInstance> instances,
-                  const Vec3& period,
+                  plan_extent_t period,
                   bool& stand_updated);
 
     struct TileAllocation {
@@ -150,10 +152,7 @@ namespace moppe::nhal::world {
       int tx = 0;
       int tz = 0;
       std::uint32_t count = 0;
-      float low = 0.0f;
-      float high = 0.0f;
-      float bound = 0.0f;
-      float crown = 0.0f;
+      detail::ForestGrid::Bounds bounds;
       std::vector<std::uint32_t> blocks;
       std::vector<std::uint32_t> tree_ids;
       std::vector<std::array<float, 4>> rows;
@@ -200,7 +199,7 @@ namespace moppe::nhal::world {
     std::array<std::uint8_t, stand_grid_side * stand_grid_side>
       m_stand_max_grid {};
     bool m_has_far_canopy = false;
-    std::vector<std::pair<float, std::uint32_t>> m_canopy_macro_order;
+    std::vector<std::pair<square_meters_t, std::uint32_t>> m_canopy_macro_order;
     std::array<float, 2> m_stand_inverse_period {};
     std::vector<std::uint32_t> m_slot_of_instance;
     std::unordered_map<std::uint32_t, std::uint32_t> m_slot_of_tree_id;

@@ -55,7 +55,25 @@ namespace moppe::nhal::detail {
   class ForestGrid {
   public:
     using Block = std::array<std::uint32_t, 2>;
-    const std::array<float, 2>& period () const {
+    struct Bounds {
+      meters_t low = std::numeric_limits<float>::max () * u::m, high = -low;
+      meters_t bound {}, crown {};
+
+      void include (const Bounds& other) {
+        low = std::min (low, other.low);
+        high = std::max (high, other.high);
+        bound = std::max (bound, other.bound);
+        crown = std::max (crown, other.crown);
+      }
+      void include (const render::ForestInstance& tree) {
+        const meters_t centre = y_of (tree.root) + 0.52f * tree.height;
+        include (Bounds { centre,
+                          centre,
+                          0.55f * tree.height + 1.4f * tree.crown_radius,
+                          tree.crown_radius });
+      }
+    };
+    const plan_extent_t& period () const {
       return m_period;
     }
     static float row_length (const Mat4& view, int r) {
@@ -65,54 +83,44 @@ namespace moppe::nhal::detail {
     }
     std::vector<std::uint32_t>
     build (std::span<const render::ForestInstance> instances,
-           const Vec3& forest_period) {
+           plan_extent_t forest_period) {
       m_streaming = false;
       m_sparse_tiles.clear ();
       m_resident_trees = 0;
-      m_period = { forest_period[0], forest_period[2] };
-      m_max_bound = m_max_crown = 0;
-      m_low = std::numeric_limits<float>::max ();
-      m_high = -m_low;
+      m_period = forest_period;
+      m_bounds = {};
       m_tiles.clear ();
       if (instances.empty ())
         return {};
-      const auto tile_side = [] (float extent) {
-        return std::max (1, int (std::ceil (extent / 128.f)));
+      const auto tile_side = [] (meters_t extent) {
+        return std::max (
+          1,
+          int (std::ceil ((extent / (128.f * u::m)).numerical_value_in (one))));
       };
-      const int nx = tile_side (forest_period[0]);
-      const int nz = tile_side (forest_period[2]);
+      const int nx = tile_side (x_of (forest_period));
+      const int nz = tile_side (z_of (forest_period));
       m_dimensions = { nx, nz };
       m_tiles.resize (std::size_t (nx) * nz);
       const auto tile_of = [&] (const render::ForestInstance& tree) {
-        const Vec3 p = position_value (tree.root);
-        const auto tile = [&] (int axis, int n) {
+        const auto tile = [] (meters_t at, meters_t period, int n) {
           if (n == 1)
             return 0;
-          return std::min (
-            n - 1,
-            int (terrain::wrap_coordinate (p[axis], forest_period[axis]) /
-                 forest_period[axis] * n));
+          const proportion_t phase = quantity_cast<proportion> (
+            terrain::wrap_coordinate (at, period) / period);
+          return std::min (n - 1, int (phase.numerical_value_in (one) * n));
         };
-        return tile (0, nx) + nx * tile (2, nz);
+        return tile (x_of (tree.root), x_of (forest_period), nx) +
+               nx * tile (z_of (tree.root), z_of (forest_period), nz);
       };
       for (const auto& tree : instances) {
         auto& tile = m_tiles[tile_of (tree)];
         ++tile.count;
-        const float height = meters_value (tree.height);
-        const float crown = meters_value (tree.crown_radius);
-        const float centre = position_value (tree.root)[1] + 0.52f * height;
-        m_low = std::min (m_low, centre);
-        m_high = std::max (m_high, centre);
-        tile.low = std::min (tile.low, centre);
-        tile.high = std::max (tile.high, centre);
-        tile.bound = std::max (tile.bound, 0.55f * height + 1.4f * crown);
-        tile.crown = std::max (tile.crown, crown);
-        m_max_bound = std::max (m_max_bound, tile.bound);
-        m_max_crown = std::max (m_max_crown, crown);
+        tile.bounds.include (tree);
       }
       std::vector<std::uint32_t> cursor;
       std::uint32_t first = 0;
       for (auto& tile : m_tiles) {
+        m_bounds.include (tile.bounds);
         cursor.push_back (first);
         tile.first = first;
         first += tile.count;
@@ -124,15 +132,14 @@ namespace moppe::nhal::detail {
       return order;
     }
 
-    void init_streaming (const Vec3& forest_period, int tiles_x, int tiles_z) {
+    void
+    init_streaming (plan_extent_t forest_period, int tiles_x, int tiles_z) {
       m_streaming = true;
-      m_period = { forest_period[0], forest_period[2] };
+      m_period = forest_period;
       m_dimensions = { std::max (1, tiles_x), std::max (1, tiles_z) };
       m_tiles.clear ();
       m_sparse_tiles.clear ();
-      m_max_bound = m_max_crown = 0;
-      m_low = std::numeric_limits<float>::max ();
-      m_high = -m_low;
+      m_bounds = {};
       m_resident_trees = 0;
     }
 
@@ -159,10 +166,11 @@ namespace moppe::nhal::detail {
     }
 
     std::array<float, 2> tile_scale () const {
-      if (!m_streaming || m_period[0] <= 0 || m_period[1] <= 0)
+      if (!m_streaming || x_of (m_period) <= 0.f * u::m ||
+          z_of (m_period) <= 0.f * u::m)
         return {};
-      return { float (m_dimensions[0]) / m_period[0],
-               float (m_dimensions[1]) / m_period[1] };
+      return { float (m_dimensions[0]) / meters_value (x_of (m_period)),
+               float (m_dimensions[1]) / meters_value (z_of (m_period)) };
     }
 
     Coverage update_coverage (const Vec3& eye, std::uint64_t frame) {
@@ -203,10 +211,7 @@ namespace moppe::nhal::detail {
                    int tz,
                    std::span<const Block> blocks,
                    std::uint32_t count,
-                   float low,
-                   float high,
-                   float bound,
-                   float crown,
+                   const Bounds& bounds,
                    std::uint64_t arrived = 0) {
       if (!m_streaming)
         return;
@@ -229,19 +234,13 @@ namespace moppe::nhal::detail {
       tile.arrived = arrived;
       tile.count = count;
       tile.blocks.assign (blocks.begin (), blocks.end ());
-      tile.low = low;
-      tile.high = high;
-      tile.bound = bound;
-      tile.crown = crown;
+      tile.bounds = bounds;
       m_sparse_tiles[key] = std::move (tile);
       m_resident_trees += count;
       if (replaced) {
         recompute_bounds ();
       } else if (count) {
-        m_low = std::min (m_low, low);
-        m_high = std::max (m_high, high);
-        m_max_bound = std::max (m_max_bound, bound);
-        m_max_crown = std::max (m_max_crown, crown);
+        m_bounds.include (bounds);
       }
     }
 
@@ -259,13 +258,14 @@ namespace moppe::nhal::detail {
     }
 
     void visible_blocks (const Mat4& view,
-                         const Vec3& eye,
-                         float height,
+                         const position_t& camera,
+                         pixels_t height,
                          bool shadow,
                          std::vector<Block>& blocks,
                          bool all_tiles = false,
-                         float max_distance = 0.0f) const {
+                         meters_t max_distance = {}) const {
       blocks.clear ();
+      const auto& eye = position_value (camera);
       // Enumerate only tiles within the greatest possible pixel reach.
       // Orthographic shadow maps cover a finite box in all three axes.
       const auto clip = [&] (int r, const Vec3& p) {
@@ -280,16 +280,20 @@ namespace moppe::nhal::detail {
       // With a stand the shader transfers every size of tree inside
       // the same distance. The old four-pixel cutoff could drop an
       // entire tile of small crowns before their replacements appeared.
-      const auto crown_reach = [&] (float crown) {
-        return max_distance > 0.0f ? max_distance : crown * ry * height / 1.35f;
+      const auto crown_reach = [&] (meters_t crown) -> meters_t {
+        return max_distance > 0.0f * u::m
+                 ? max_distance
+                 : crown * ry * height / (1.35f * u::px);
       };
-      const float radius = crown_reach (m_max_crown) + m_max_bound + 1;
-      std::array<float, 2> reach { radius, radius };
+      const meters_t radius =
+        crown_reach (m_bounds.crown) + m_bounds.bound + one_meter;
+      std::array<meters_t, 2> reach { radius, radius };
       if (shadow) {
-        const float depth_bound = (1 + std::abs (clip (0, eye))) / rx +
-                                  (1 + std::abs (clip (1, eye))) / ry +
-                                  (1 + std::abs (clip (2, eye))) / rz +
-                                  m_max_bound + 1;
+        const meters_t depth_bound = ((1 + std::abs (clip (0, eye))) / rx +
+                                      (1 + std::abs (clip (1, eye))) / ry +
+                                      (1 + std::abs (clip (2, eye))) / rz) *
+                                       u::m +
+                                     m_bounds.bound + one_meter;
         reach.fill (depth_bound);
         // Intersect the orthographic frustum with the forest's height range.
         // The inverse of its two horizontal rows bounds x and z separately.
@@ -298,31 +302,40 @@ namespace moppe::nhal::detail {
         const float c = view.element (1), d = view.element (9);
         const float det = std::abs (a * d - b * c);
         if (det > 1e-5f * rx * ry) {
-          const float dy =
-            std::max (std::abs (m_low - eye[1]), std::abs (m_high - eye[1]));
+          const meters_t dy = std::max (abs (m_bounds.low - y_of (camera)),
+                                        abs (m_bounds.high - y_of (camera)));
           const float u = 1 + std::abs (clip (0, eye)) +
-                          std::abs (view.element (4)) * dy + rx * m_max_bound;
+                          std::abs (view.element (4)) * meters_value (dy) +
+                          rx * meters_value (m_bounds.bound);
           const float v = 1 + std::abs (clip (1, eye)) +
-                          std::abs (view.element (5)) * dy + ry * m_max_bound;
-          reach[0] = std::min (depth_bound,
-                               (std::abs (d) * u + std::abs (b) * v) / det + 1);
-          reach[1] = std::min (depth_bound,
-                               (std::abs (c) * u + std::abs (a) * v) / det + 1);
+                          std::abs (view.element (5)) * meters_value (dy) +
+                          ry * meters_value (m_bounds.bound);
+          reach[0] = std::min (
+            depth_bound,
+            ((std::abs (d) * u + std::abs (b) * v) / det + 1) * one_meter);
+          reach[1] = std::min (
+            depth_bound,
+            ((std::abs (c) * u + std::abs (a) * v) / det + 1) * one_meter);
         }
       }
-      const bool all = all_tiles || m_period[0] <= 0 || m_period[1] <= 0;
+      const std::array periods { x_of (m_period), z_of (m_period) };
+      const bool all =
+        all_tiles || periods[0] <= 0.f * u::m || periods[1] <= 0.f * u::m;
       std::array<int, 2> start {}, span = m_dimensions;
-      float step[2] {};
+      meters_t step[2] {};
       for (int axis = 0; axis < 2; ++axis) {
-        const float period = m_period[axis];
+        const meters_t period = periods[axis];
         step[axis] = period / span[axis];
         if (!all && 2 * reach[axis] < period) {
-          const float at = terrain::wrap_coordinate (eye[2 * axis], period);
-          start[axis] = int (std::floor ((at - reach[axis]) / step[axis]));
+          const meters_t at =
+            terrain::wrap_coordinate (eye[2 * axis] * u::m, period);
+          const auto index = [&] (meters_t edge) {
+            return int (
+              std::floor ((edge / step[axis]).numerical_value_in (one)));
+          };
+          start[axis] = index (at - reach[axis]);
           span[axis] =
-            std::min (span[axis],
-                      int (std::floor ((at + reach[axis]) / step[axis])) -
-                        start[axis] + 1);
+            std::min (span[axis], index (at + reach[axis]) - start[axis] + 1);
         }
       }
       for (int j = 0; j < span[1]; ++j) {
@@ -342,15 +355,20 @@ namespace moppe::nhal::detail {
           if (!tile_ptr)
             continue;
           const auto& tile = *tile_ptr;
-          const Vec3 centre (
-            terrain::nearest_image ((x + .5f) * step[0], eye[0], m_period[0]),
-            (tile.low + tile.high) * .5f,
-            terrain::nearest_image ((z + .5f) * step[1], eye[2], m_period[1]));
           if (!all) {
-            const float radius =
-              1.f + tile.bound +
-              .5f * std::hypot (step[0], step[1], tile.high - tile.low);
+            const Bounds& bounds = tile.bounds;
+            const meters_t cx = terrain::nearest_image (
+              (x + .5f) * step[0], x_of (camera), periods[0]);
+            const meters_t cz = terrain::nearest_image (
+              (z + .5f) * step[1], z_of (camera), periods[1]);
+            const meters_t cy = (bounds.low + bounds.high) * .5f;
+            const Vec3 centre (
+              meters_value (cx), meters_value (cy), meters_value (cz));
+            const meters_t tile_radius =
+              one_meter + bounds.bound +
+              .5f * hypot (step[0], step[1], bounds.high - bounds.low);
             const auto visible = [&] (const Vec3& p) {
+              const float radius = meters_value (tile_radius);
               const float w = clip (3, p);
               if (w + radius * (1 + rw) < 0 ||
                   std::abs (clip (0, p)) > w + radius * (rx + rw) ||
@@ -359,7 +377,8 @@ namespace moppe::nhal::detail {
               if (shadow)
                 return clip (2, p) >= -rz * radius &&
                        clip (2, p) <= w + (rw + rz) * radius;
-              return length (p - eye) <= radius + crown_reach (tile.crown);
+              return length (p - eye) * u::m <=
+                     tile_radius + crown_reach (bounds.crown);
             };
             // At an antipode different trees in one tile can choose
             // different nearest images. Test each possible image once.
@@ -367,9 +386,10 @@ namespace moppe::nhal::detail {
               Vec3 alternate = centre;
               for (int d = 0; d < 2; ++d) {
                 const int axis = 2 * d;
-                const float delta = centre[axis] - eye[axis];
-                if (2 * std::abs (delta) + step[d] >= m_period[d])
-                  alternate[axis] -= std::copysign (m_period[d], delta);
+                const meters_t delta = (centre[axis] - eye[axis]) * u::m;
+                if (2 * abs (delta) + step[d] >= periods[d])
+                  alternate[axis] -= std::copysign (meters_value (periods[d]),
+                                                    meters_value (delta));
               }
               const bool x = alternate[0] != centre[0];
               const bool z = alternate[2] != centre[2];
@@ -393,11 +413,11 @@ namespace moppe::nhal::detail {
     }
 
     std::vector<Block> visible_blocks (const Mat4& view,
-                                       const Vec3& eye,
-                                       float height,
+                                       const position_t& eye,
+                                       pixels_t height,
                                        bool shadow,
                                        bool all_tiles = false,
-                                       float max_distance = 0.0f) const {
+                                       meters_t max_distance = {}) const {
       std::vector<Block> blocks;
       visible_blocks (
         view, eye, height, shadow, blocks, all_tiles, max_distance);
@@ -412,16 +432,11 @@ namespace moppe::nhal::detail {
     }
 
     void recompute_bounds () {
-      m_max_bound = m_max_crown = 0;
-      m_low = std::numeric_limits<float>::max ();
-      m_high = -m_low;
+      m_bounds = {};
       for (const auto& [key, tile] : m_sparse_tiles) {
         if (!tile.count)
           continue;
-        m_low = std::min (m_low, tile.low);
-        m_high = std::max (m_high, tile.high);
-        m_max_bound = std::max (m_max_bound, tile.bound);
-        m_max_crown = std::max (m_max_crown, tile.crown);
+        m_bounds.include (tile.bounds);
       }
     }
 
@@ -429,16 +444,14 @@ namespace moppe::nhal::detail {
       std::uint32_t first = 0, count = 0;
       std::uint64_t arrived = 0;
       std::vector<Block> blocks;
-      float low = std::numeric_limits<float>::max (), high = -low;
-      float bound = 0, crown = 0;
+      Bounds bounds;
     };
     bool m_streaming = false;
-    std::array<float, 2> m_period {};
+    plan_extent_t m_period {};
     std::array<int, 2> m_dimensions {};
     std::vector<Tile> m_tiles;
     std::unordered_map<std::uint64_t, Tile> m_sparse_tiles;
     std::uint32_t m_resident_trees = 0;
-    float m_max_crown = 0, m_max_bound = 0;
-    float m_low = 0, m_high = 0;
+    Bounds m_bounds;
   };
 }

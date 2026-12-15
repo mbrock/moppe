@@ -106,23 +106,27 @@ namespace moppe::nhal::core {
       h = (h ^ (h >> 13)) * 1274126177u;
       return h ^ (h >> 16);
     };
-    auto hash_f = [] (std::uint32_t h) -> float {
-      return float (h & 0x00ffffffu) * (1.0f / 16777216.0f);
+    auto hash_f = [] (std::uint32_t h) -> noise_signal_t {
+      return float (h & 0x00ffffffu) * (1.0f / 16777216.0f) * noise_signal[one];
     };
     auto wrap_i = [] (int i, int p) -> int { return ((i % p) + p) % p; };
     auto fade = [] (float t) -> float {
       return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
     };
-    auto pack = [] (float v) -> std::uint8_t {
-      return std::uint8_t (std::lround (255.0f * std::clamp (v, 0.0f, 1.0f)));
+    auto pack = [] (noise_signal_t v) -> std::uint8_t {
+      return std::uint8_t (std::lround (
+        255.0f * std::clamp (v.numerical_value_in (one), 0.0f, 1.0f)));
     };
 
     // Periodic 3D inverted Worley (billowing cauliflower puffs in [0, 1]).
-    auto worley3 =
-      [&] (float u, float v, float w, int cells, std::uint32_t seed) -> float {
-      const float fx = u * float (cells);
-      const float fy = v * float (cells);
-      const float fz = w * float (cells);
+    auto worley3 = [&] (proportion_t u,
+                        proportion_t v,
+                        proportion_t w,
+                        int cells,
+                        std::uint32_t seed) -> noise_signal_t {
+      const float fx = u.numerical_value_in (one) * float (cells);
+      const float fy = v.numerical_value_in (one) * float (cells);
+      const float fz = w.numerical_value_in (one) * float (cells);
       const int ix = int (std::floor (fx));
       const int iy = int (std::floor (fy));
       const int iz = int (std::floor (fz));
@@ -134,19 +138,23 @@ namespace moppe::nhal::core {
           for (int dx = -1; dx <= 1; ++dx) {
             const int cx = wrap_i (ix + dx, cells);
             const std::uint32_t h = hash3 (cx, cy, cz, seed);
-            const float jx = hash_f (h);
-            const float jy = hash_f (h * 1664525u + 1013904223u);
-            const float jz = hash_f (h * 22695477u + 1u);
-            const float px = float (ix + dx) + 0.12f + 0.76f * jx - fx;
-            const float py = float (iy + dy) + 0.12f + 0.76f * jy - fy;
-            const float pz = float (iz + dz) + 0.12f + 0.76f * jz - fz;
+            const noise_signal_t jx = hash_f (h);
+            const noise_signal_t jy = hash_f (h * 1664525u + 1013904223u);
+            const noise_signal_t jz = hash_f (h * 22695477u + 1u);
+            const float px = float (ix + dx) + 0.12f +
+                             0.76f * jx.numerical_value_in (one) - fx;
+            const float py = float (iy + dy) + 0.12f +
+                             0.76f * jy.numerical_value_in (one) - fy;
+            const float pz = float (iz + dz) + 0.12f +
+                             0.76f * jz.numerical_value_in (one) - fz;
             const float d2 = px * px + py * py + pz * pz;
             if (d2 < min_d2)
               min_d2 = d2;
           }
         }
       }
-      return std::clamp (1.0f - std::sqrt (min_d2) * 0.92f, 0.0f, 1.0f);
+      return std::clamp (1.0f - std::sqrt (min_d2) * 0.92f, 0.0f, 1.0f) *
+             noise_signal[one];
     };
 
     // Periodic 3D gradient Perlin noise in [0, 1].
@@ -156,7 +164,7 @@ namespace moppe::nhal::core {
                       float dx,
                       float dy,
                       float dz,
-                      std::uint32_t seed) -> float {
+                      std::uint32_t seed) -> noise_signal_t {
       constexpr std::array<std::array<float, 3>, 12> dirs { {
         { 1, 1, 0 },
         { -1, 1, 0 },
@@ -172,13 +180,16 @@ namespace moppe::nhal::core {
         { 0, -1, -1 },
       } };
       const auto& g = dirs[hash3 (x, y, z, seed) % 12u];
-      return g[0] * dx + g[1] * dy + g[2] * dz;
+      return (g[0] * dx + g[1] * dy + g[2] * dz) * noise_signal[one];
     };
-    auto perlin3 =
-      [&] (float u, float v, float w, int cells, std::uint32_t seed) -> float {
-      const float fx = u * float (cells);
-      const float fy = v * float (cells);
-      const float fz = w * float (cells);
+    auto perlin3 = [&] (proportion_t u,
+                        proportion_t v,
+                        proportion_t w,
+                        int cells,
+                        std::uint32_t seed) -> noise_signal_t {
+      const float fx = u.numerical_value_in (one) * float (cells);
+      const float fy = v.numerical_value_in (one) * float (cells);
+      const float fz = w.numerical_value_in (one) * float (cells);
       const int x0 = int (std::floor (fx));
       const int y0 = int (std::floor (fy));
       const int z0 = int (std::floor (fz));
@@ -191,21 +202,28 @@ namespace moppe::nhal::core {
       const int ix0 = wrap_i (x0, cells), ix1 = wrap_i (x0 + 1, cells);
       const int iy0 = wrap_i (y0, cells), iy1 = wrap_i (y0 + 1, cells);
       const int iz0 = wrap_i (z0, cells), iz1 = wrap_i (z0 + 1, cells);
-      const float c000 = grad3 (ix0, iy0, iz0, tx, ty, tz, seed);
-      const float c100 = grad3 (ix1, iy0, iz0, tx - 1, ty, tz, seed);
-      const float c010 = grad3 (ix0, iy1, iz0, tx, ty - 1, tz, seed);
-      const float c110 = grad3 (ix1, iy1, iz0, tx - 1, ty - 1, tz, seed);
-      const float c001 = grad3 (ix0, iy0, iz1, tx, ty, tz - 1, seed);
-      const float c101 = grad3 (ix1, iy0, iz1, tx - 1, ty, tz - 1, seed);
-      const float c011 = grad3 (ix0, iy1, iz1, tx, ty - 1, tz - 1, seed);
-      const float c111 = grad3 (ix1, iy1, iz1, tx - 1, ty - 1, tz - 1, seed);
-      const float x00 = c000 + ux * (c100 - c000);
-      const float x10 = c010 + ux * (c110 - c010);
-      const float x01 = c001 + ux * (c101 - c001);
-      const float x11 = c011 + ux * (c111 - c011);
-      const float y0v = x00 + uy * (x10 - x00);
-      const float y1v = x01 + uy * (x11 - x01);
-      return std::clamp (0.5f + 0.65f * (y0v + uz * (y1v - y0v)), 0.0f, 1.0f);
+      const noise_signal_t c000 = grad3 (ix0, iy0, iz0, tx, ty, tz, seed);
+      const noise_signal_t c100 = grad3 (ix1, iy0, iz0, tx - 1, ty, tz, seed);
+      const noise_signal_t c010 = grad3 (ix0, iy1, iz0, tx, ty - 1, tz, seed);
+      const noise_signal_t c110 =
+        grad3 (ix1, iy1, iz0, tx - 1, ty - 1, tz, seed);
+      const noise_signal_t c001 = grad3 (ix0, iy0, iz1, tx, ty, tz - 1, seed);
+      const noise_signal_t c101 =
+        grad3 (ix1, iy0, iz1, tx - 1, ty, tz - 1, seed);
+      const noise_signal_t c011 =
+        grad3 (ix0, iy1, iz1, tx, ty - 1, tz - 1, seed);
+      const noise_signal_t c111 =
+        grad3 (ix1, iy1, iz1, tx - 1, ty - 1, tz - 1, seed);
+      const noise_signal_t x00 = c000 + ux * (c100 - c000);
+      const noise_signal_t x10 = c010 + ux * (c110 - c010);
+      const noise_signal_t x01 = c001 + ux * (c101 - c001);
+      const noise_signal_t x11 = c011 + ux * (c111 - c011);
+      const noise_signal_t y0v = x00 + uy * (x10 - x00);
+      const noise_signal_t y1v = x01 + uy * (x11 - x01);
+      return std::clamp (0.5f * noise_signal[one] +
+                           0.65f * (y0v + uz * (y1v - y0v)),
+                         0.0f * noise_signal[one],
+                         1.0f * noise_signal[one]);
     };
 
     // 1. Tileable 3D Perlin-Worley cloud shape volume packed into a 256x128
@@ -222,25 +240,33 @@ namespace moppe::nhal::core {
     parallel_for (slices, 2, [&] (std::size_t z_begin, std::size_t z_end) {
       std::array<std::uint8_t, period * period * 4> slice_buf {};
       for (std::size_t iz = z_begin; iz < z_end; ++iz) {
-        const float w = (float (iz) + 0.5f) / float (slices);
+        const proportion_t w =
+          (float (iz) + 0.5f) / float (slices) * proportion[one];
         for (int iy = 0; iy < period; ++iy) {
-          const float v = (float (iy) + 0.5f) / float (period);
+          const proportion_t v =
+            (float (iy) + 0.5f) / float (period) * proportion[one];
           for (int ix = 0; ix < period; ++ix) {
-            const float u = (float (ix) + 0.5f) / float (period);
-            const float w1 = worley3 (u, v, w, 4, 11u);
-            const float w2 = worley3 (u, v, w, 8, 23u);
-            const float w3 = worley3 (u, v, w, 14, 37u);
-            const float w4 = worley3 (u, v, w, 20, 53u);
-            const float p = 0.55f * perlin3 (u, v, w, 4, 71u) +
-                            0.30f * perlin3 (u, v, w, 8, 83u) +
-                            0.15f * perlin3 (u, v, w, 16, 97u);
+            const proportion_t u =
+              (float (ix) + 0.5f) / float (period) * proportion[one];
+            const noise_signal_t w1 = worley3 (u, v, w, 4, 11u);
+            const noise_signal_t w2 = worley3 (u, v, w, 8, 23u);
+            const noise_signal_t w3 = worley3 (u, v, w, 14, 37u);
+            const noise_signal_t w4 = worley3 (u, v, w, 20, 53u);
+            const noise_signal_t p = 0.55f * perlin3 (u, v, w, 4, 71u) +
+                                     0.30f * perlin3 (u, v, w, 8, 83u) +
+                                     0.15f * perlin3 (u, v, w, 16, 97u);
             // Schneider Perlin-Worley remap for billowing cauliflower domes.
-            const float lo = -(1.0f - w1) * 0.62f;
-            const float pw = std::clamp ((p - lo) / (1.0f - lo), 0.0f, 1.0f);
-            const float base = 0.56f * pw + 0.44f * (0.66f * w1 + 0.34f * w2);
-            const float med = 0.625f * w2 + 0.25f * w3 + 0.125f * w4;
-            const float hi = 0.65f * w3 + 0.35f * w4;
-            const float wisp = 0.55f * perlin3 (u, v, w, 6, 109u) + 0.45f * w4;
+            const noise_signal_t lo = -(1.0f * noise_signal[one] - w1) * 0.62f;
+            const noise_signal_t pw =
+              std::clamp ((p - lo) / (1.0f - lo.numerical_value_in (one)),
+                          0.f * noise_signal[one],
+                          1.f * noise_signal[one]);
+            const noise_signal_t base =
+              0.56f * pw + 0.44f * (0.66f * w1 + 0.34f * w2);
+            const noise_signal_t med = 0.625f * w2 + 0.25f * w3 + 0.125f * w4;
+            const noise_signal_t hi = 0.65f * w3 + 0.35f * w4;
+            const noise_signal_t wisp =
+              0.55f * perlin3 (u, v, w, 6, 109u) + 0.45f * w4;
             const std::size_t o =
               (std::size_t (iy) * period + std::size_t (ix)) * 4u;
             slice_buf[o + 0] = pack (base);
@@ -279,10 +305,10 @@ namespace moppe::nhal::core {
       const float ty = fade (fy - float (y0));
       const int ix0 = wrap_i (x0, cells), ix1 = wrap_i (x0 + 1, cells);
       const int iy0 = wrap_i (y0, cells), iy1 = wrap_i (y0 + 1, cells);
-      const float a = hash_f (hash3 (ix0, iy0, 0, seed));
-      const float b = hash_f (hash3 (ix1, iy0, 0, seed));
-      const float c = hash_f (hash3 (ix0, iy1, 0, seed));
-      const float d = hash_f (hash3 (ix1, iy1, 0, seed));
+      const noise_signal_t a = hash_f (hash3 (ix0, iy0, 0, seed));
+      const noise_signal_t b = hash_f (hash3 (ix1, iy0, 0, seed));
+      const noise_signal_t c = hash_f (hash3 (ix0, iy1, 0, seed));
+      const noise_signal_t d = hash_f (hash3 (ix1, iy1, 0, seed));
       return (a + tx * (b - a)) +
              ty * ((c + tx * (d - c)) - (a + tx * (b - a)));
     };
@@ -301,30 +327,40 @@ namespace moppe::nhal::core {
           const float v = (float (y) + 0.5f) / float (weather_side);
           for (int x = 0; x < weather_side; ++x) {
             const float u = (float (x) + 0.5f) / float (weather_side);
-            const float wx = fbm2 (u, v, 3, 211u) - 0.5f;
-            const float wy = fbm2 (u + 0.37f, v + 0.61f, 3, 223u) - 0.5f;
+            const float wx =
+              fbm2 (u, v, 3, 211u).numerical_value_in (one) - 0.5f;
+            const float wy =
+              fbm2 (u + 0.37f, v + 0.61f, 3, 223u).numerical_value_in (one) -
+              0.5f;
             // Domain-warped cloud streets with open Nordic sky lanes.
-            const float cov_raw =
+            const noise_signal_t cov_raw =
               fbm2 (u + 0.14f * wx, v + 0.14f * wy, 3, 229u);
-            const float cov =
-              std::clamp ((cov_raw - 0.16f) / 0.68f, 0.0f, 1.0f);
+            const noise_signal_t cov =
+              std::clamp ((cov_raw - 0.16f * noise_signal[one]) / 0.68f,
+                          0.0f * noise_signal[one],
+                          1.0f * noise_signal[one]);
             // Independent vertical cloud type (stratocumulus -> congestus).
-            const float ctype = std::clamp (
-              fbm2 (u + 0.10f * wy, v - 0.10f * wx, 2, 241u) * 1.35f - 0.18f,
-              0.0f,
-              1.0f);
+            const noise_signal_t ctype = std::clamp (
+              fbm2 (u + 0.10f * wy, v - 0.10f * wx, 2, 241u) * 1.35f -
+                0.18f * noise_signal[one],
+              0.0f * noise_signal[one],
+              1.0f * noise_signal[one]);
             // Anisotropic wind-sheared high ice-crystal cirrus & mare's tails.
             const float cu = u + 0.16f * wx;
             const float cv = v + 0.06f * wy;
-            const float c_broad =
+            const noise_signal_t c_broad =
               value2 (cu, cv * 2.0f, 3, 257u) * 0.55f +
               value2 (cu * 2.0f, cv * 4.0f, 4, 269u) * 0.30f +
               value2 (cu * 3.0f, cv * 8.0f, 6, 281u) * 0.15f;
-            const float cirrus =
-              std::clamp ((c_broad - 0.36f) / 0.44f, 0.0f, 1.0f);
+            const noise_signal_t cirrus =
+              std::clamp ((c_broad - 0.36f * noise_signal[one]) / 0.44f,
+                          0.0f * noise_signal[one],
+                          1.0f * noise_signal[one]);
             // Rolling dark-belly / bright-rift storm stratocumulus texture.
-            const float storm = std::clamp (
-              fbm2 (u + 0.08f * wx, v + 0.08f * wy, 5, 307u), 0.0f, 1.0f);
+            const noise_signal_t storm =
+              std::clamp (fbm2 (u + 0.08f * wx, v + 0.08f * wy, 5, 307u),
+                          0.0f * noise_signal[one],
+                          1.0f * noise_signal[one]);
             const std::size_t dst =
               (y * std::size_t (weather_side) + std::size_t (x)) * 4u;
             weather[dst + 0] = pack (cov);
@@ -467,23 +503,28 @@ namespace moppe::nhal::core {
   }
 
   void ScenePass::flush_deferred_scene_draws () {
-    const float rain = m_frame.params ().rain.numerical_value_in (one);
-    if (!m_frame.scene_begun () || !m_glass.empty () || rain > 0.0f)
+    const scale_factor_t rain = m_frame.params ().rain;
+    if (!m_frame.scene_begun () || !m_glass.empty () ||
+        rain > 0.0f * scale_factor[one])
       m_frame.open_scene ();
     draw_model_glass ();
-    if (rain > 0.0f) {
+    if (rain > 0.0f * scale_factor[one]) {
       // The rain, last in the scene so it falls in front of everything it
       // does not pass behind: 1 is a drizzle, and heavier rain is more
       // drops of it, up to a downpour at 2.5.
-      const std::uint32_t drops =
-        std::uint32_t (7000.0f * std::clamp (rain, 0.0f, 2.5f));
+      const scale_factor_t intensity =
+        std::min (rain, 2.5f * scale_factor[one]);
+      const auto drops =
+        std::uint32_t (7000.0f * intensity.numerical_value_in (one));
       if (drops > 0) {
         Device& device = m_frame.device ();
         device.set_pipeline (m_rain);
         device.set_buffer (0, m_frame.frame_block ());
         shaders::rain::Weather weather {};
-        weather.set_rain (std::clamp (rain, 0.0f, 1.0f) * proportion[one],
-                          float (drops));
+        weather.set_rain (
+          std::clamp (rain.numerical_value_in (one), 0.0f, 1.0f) *
+            proportion[one],
+          float (drops));
         device.set_uniforms (1, weather);
         device.draw (6, drops);
       }

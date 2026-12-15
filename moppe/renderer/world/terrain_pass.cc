@@ -665,17 +665,7 @@ namespace moppe::nhal::world {
     const position_t& eye = m_frame.params ().camera_pos;
     const auto& t = m_params;
     const auto chunk_d2 = [&] (const render::ChunkDraw& c) {
-      const meters_t x0 = (float (c.x0) * t.scale[0] + c.offset_x) * u::m;
-      const meters_t x1 =
-        (float (c.x0 + c.cells) * t.scale[0] + c.offset_x) * u::m;
-      const meters_t z0 = (float (c.z0) * t.scale[2] + c.offset_z) * u::m;
-      const meters_t z1 =
-        (float (c.z0 + c.cells) * t.scale[2] + c.offset_z) * u::m;
-      const meters_t dx =
-        std::max ({ 0.0f * u::m, x0 - x_of (eye), x_of (eye) - x1 });
-      const meters_t dz =
-        std::max ({ 0.0f * u::m, z0 - z_of (eye), z_of (eye) - z1 });
-      return dx * dx + dz * dz;
+      return ChunkBounds (t, c).distance_squared (eye);
     };
     // Partition into near (Subdivided, < 176 m in 3D) and far (Native+,
     // >= 176 m in 3D including ground directly below high-flying aircraft),

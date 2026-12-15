@@ -27,6 +27,10 @@ namespace moppe::nhal::core {
 
   constexpr std::uint32_t shadow_size = 2048;
 
+  inline plan_extent_t world_period (const spatial_extent_t& extent) {
+    return plan (extent_value (extent)) * spatial_extent[u::m];
+  }
+
   // The scene pass's targets: RGBA16F colour, RG16F motion, and reversed-Z
   // depth, culling back faces; what every scene program starts from.
   inline RenderPipelineDesc scene_target () {

@@ -271,10 +271,10 @@ MOPPE_TEST (forest_tiles_include_visible_trees_across_periodic_seams) {
         .crown_radius = (1.f + i % 9) * u::m });
   }
   Grid grid;
-  const auto order =
-    grid.build (trees, Vec3 (meters_value (period), 0, meters_value (period)));
+  const auto order = grid.build (trees, plan_extent (period, period));
   const auto check = [&] (const Mat4& matrix, Vec3 eye, bool shadow) {
-    const auto blocks = grid.visible_blocks (matrix, eye, 1080, shadow);
+    const auto blocks =
+      grid.visible_blocks (matrix, position (eye), 1080.f * u::px, shadow);
     std::vector<bool> selected (trees.size ());
     for (const auto& [first, count] : blocks) {
       MOPPE_CHECK (count > 0 && count <= 64 && first + count <= order.size ());
@@ -334,14 +334,16 @@ MOPPE_TEST (streaming_forest_grid_culls_and_evicts_sparse_tiles) {
   using Grid = nhal::detail::ForestGrid;
   constexpr meters_t period = 2048.0f * u::m;
   Grid grid;
-  grid.init_streaming (
-    Vec3 (meters_value (period), 0.0f, meters_value (period)), 16, 16);
+  grid.init_streaming (plan_extent (period, period), 16, 16);
 
   const std::array<Grid::Block, 2> near_blocks { { { 512u, 64u },
                                                    { 1024u, 17u } } };
   const std::array<Grid::Block, 1> far_blocks { { { 2048u, 32u } } };
-  grid.set_tile (0, 0, near_blocks, 81u, 10.0f, 35.0f, 22.0f, 5.0f);
-  grid.set_tile (8, 8, far_blocks, 32u, 10.0f, 35.0f, 22.0f, 5.0f);
+  constexpr Grid::Bounds bounds {
+    10.f * u::m, 35.f * u::m, 22.f * u::m, 5.f * u::m
+  };
+  grid.set_tile (0, 0, near_blocks, 81u, bounds);
+  grid.set_tile (8, 8, far_blocks, 32u, bounds);
   MOPPE_CHECK (grid.resident_tile_count () == 2u);
   MOPPE_CHECK (grid.resident_tree_count () == 113u);
 
@@ -349,7 +351,8 @@ MOPPE_TEST (streaming_forest_grid_culls_and_evicts_sparse_tiles) {
   const Mat4 view =
     Mat4::perspective_reversed (64.0f * u::deg, 1.6f, 0.1f, 5000.0f) *
     Mat4::look_at (eye, eye + Vec3 (1.0f, 0.0f, 1.0f), Vec3 (0.0f, 1.0f, 0.0f));
-  const auto visible = grid.visible_blocks (view, eye, 1080.0f, false);
+  const auto visible =
+    grid.visible_blocks (view, position (eye), 1080.f * u::px, false);
   MOPPE_CHECK (visible.size () >= 2u);
   MOPPE_CHECK (std::ranges::find (visible, Grid::Block { 512u, 64u }) !=
                visible.end ());
@@ -359,7 +362,8 @@ MOPPE_TEST (streaming_forest_grid_culls_and_evicts_sparse_tiles) {
   grid.evict_tile (0, 0);
   MOPPE_CHECK (grid.resident_tile_count () == 1u);
   MOPPE_CHECK (grid.resident_tree_count () == 32u);
-  const auto after_evict = grid.visible_blocks (view, eye, 1080.0f, false);
+  const auto after_evict =
+    grid.visible_blocks (view, position (eye), 1080.f * u::px, false);
   MOPPE_CHECK (std::ranges::find (after_evict, Grid::Block { 512u, 64u }) ==
                after_evict.end ());
 }
@@ -416,19 +420,22 @@ MOPPE_TEST (forest_coverage_distinguishes_clearings_from_waiting_tiles) {
   Grid grid;
   // 625 tiles around the world. The negative neighbour has index
   // 624 in map space but 31 in the camera's 32-wide lookup table.
-  grid.init_streaming (Vec3 (80000, 0, 80000), 625, 625);
+  grid.init_streaming (plan_extent (80000.f * u::m, 80000.f * u::m), 625, 625);
   const Vec3 eye (2, 46, 5);
   constexpr int west = Grid::coverage_side - 1;
   const std::array<Grid::Block, 1> trees { { { 64u, 13u } } };
-  grid.set_tile (624, 0, trees, 13, 1, 25, 16, 3);
-  grid.set_tile (0, 0, {}, 0, 0, 0, 0, 0);
+  constexpr Grid::Bounds bounds {
+    1.f * u::m, 25.f * u::m, 16.f * u::m, 3.f * u::m
+  };
+  grid.set_tile (624, 0, trees, 13, bounds);
+  grid.set_tile (0, 0, {}, 0, {});
   const auto initial = grid.update_coverage (eye, 10);
   MOPPE_CHECK (initial[west] == 1.0f);
   MOPPE_CHECK (initial[0] == 1.0f);
   MOPPE_CHECK (initial[1] == 0.0f);
   MOPPE_CHECK (grid.resident_tree_count () == 13);
 
-  grid.set_tile (4, 0, trees, 13, 1, 25, 16, 3, 11);
+  grid.set_tile (4, 0, trees, 13, bounds, 11);
   const auto early = grid.update_coverage (eye, 11);
   const auto later = grid.update_coverage (eye, 21);
   const auto ready = grid.update_coverage (eye, 50);
@@ -444,12 +451,12 @@ MOPPE_TEST (forest_coverage_distinguishes_clearings_from_waiting_tiles) {
   // The camera jumps to a new foreground tile then immediately
   // backs away. A tree already seen at full strength must stay put.
   const Vec3 inset (512, 46, 5);
-  grid.set_tile (5, 0, trees, 13, 1, 25, 16, 3, 52);
+  grid.set_tile (5, 0, trees, 13, bounds, 52);
   MOPPE_CHECK (grid.update_coverage (inset, 52)[5] == 1.0f);
   MOPPE_CHECK (grid.update_coverage (eye, 53)[5] == 1.0f);
 
   // A tree count with no allocated storage is still missing.
-  grid.set_tile (5, 0, {}, 13, 1, 25, 16, 3);
+  grid.set_tile (5, 0, {}, 13, bounds);
   MOPPE_CHECK (grid.update_coverage (eye, 54)[5] == 0.0f);
   MOPPE_CHECK (grid.resident_tree_count () == 13);
 }
@@ -458,14 +465,16 @@ MOPPE_TEST (low_resolution_forest_reaches_the_stand_handoff) {
   using namespace moppe;
   using Grid = nhal::detail::ForestGrid;
   Grid grid;
-  grid.init_streaming (Vec3 (4096, 0, 4096), 32, 32);
+  grid.init_streaming (plan_extent (4096.f * u::m, 4096.f * u::m), 32, 32);
   const std::array<Grid::Block, 1> trees { { { 0u, 12u } } };
-  grid.set_tile (0, 4, trees, 12, 10, 25, 16, 2);
+  grid.set_tile (
+    0, 4, trees, 12, { 10.f * u::m, 25.f * u::m, 16.f * u::m, 2.f * u::m });
   const Vec3 eye (64, 15, 64);
   const auto view =
     Mat4::perspective_reversed (86.f * u::deg, 1.7f, .1f, 5000) *
     Mat4::look_at (eye, eye + Vec3 (0, 0, 1), Vec3 (0, 1, 0));
-  const auto blocks = grid.visible_blocks (view, eye, 288, false, false, 550);
+  const auto blocks = grid.visible_blocks (
+    view, position (eye), 288.f * u::px, false, false, 550.f * u::m);
   MOPPE_CHECK (blocks.size () == 1);
   MOPPE_CHECK (blocks.front () == trees[0]);
 }

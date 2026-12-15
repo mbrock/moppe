@@ -17,6 +17,23 @@
 
 namespace moppe::nhal::world {
   namespace {
+    std::vector<std::array<float, 4>>
+    boulder_rows (std::span<const render::BoulderInstance> instances) {
+      std::vector<std::array<float, 4>> rows;
+      rows.reserve (instances.size () * 3);
+      for (const auto& rock : instances) {
+        if (!isfinite (rock.radius) || rock.radius <= 0.f * u::m)
+          continue;
+        rows.push_back (core::lanes (position_value (rock.centre),
+                                     meters_value (rock.radius)));
+        rows.push_back (
+          core::lanes (rock.ground_normal.numerical_value_in (one),
+                       rock.moisture.numerical_value_in (one)));
+        rows.push_back ({ std::bit_cast<float> (rock.seed), 0, 0, 0 });
+      }
+      return rows;
+    }
+
     // The icosahedron every boulder is shaped from, and its twenty faces as
     // corner triples (shader_types.h's MOPPE_BOULDER_FACE_CORNERS).
     constexpr float icosahedron[12][3] = {
@@ -144,18 +161,16 @@ namespace moppe::nhal::world {
     Device& device = m_frame.device ();
     destroy_boulder_buffers ();
     m_streaming = true;
-    const Vec3 p = extent_value (period);
-    m_period[0] = p[0];
-    m_period[1] = p[2];
+    m_period = core::world_period (period);
     m_dimensions = { std::max (1, tiles_x), std::max (1, tiles_z) };
-    if (p[0] <= 0.0f || p[2] <= 0.0f)
+    if (x_of (m_period) <= 0.f * u::m || z_of (m_period) <= 0.f * u::m)
       return;
     // Fixed upper bound: 2048 blocks * 64 rocks * 48 B = 6 MiB VRAM across any
     // world extent.
     constexpr std::uint32_t max_pool_blocks = 2048u;
-    const double area_km2 = (double (p[0]) * double (p[2])) / 1e6;
-    const auto estimated =
-      std::uint32_t (std::ceil (std::max (1.0, area_km2) * 160.0));
+    const auto area = value_cast<double> (x_of (m_period)) * z_of (m_period);
+    const auto estimated = std::uint32_t (std::ceil (
+      std::max (1.0, area.numerical_value_in (u::m * u::m) / 1e6) * 160.0));
     m_pool_blocks = std::clamp (estimated, 128u, max_pool_blocks);
     m_class_capacity = m_pool_blocks * 64u;
     m_records =
@@ -192,21 +207,7 @@ namespace moppe::nhal::world {
     evict_boulder_tile (wx, wz);
     if (instances.empty ())
       return;
-    std::vector<std::array<float, 4>> rows;
-    rows.reserve (instances.size () * 3u);
-    for (const render::BoulderInstance& rock : instances) {
-      const float radius = rock.radius.numerical_value_in (u::m);
-      if (!std::isfinite (radius) || !(radius > 0.0f))
-        continue;
-      const Vec3 centre = position_value (rock.centre);
-      const Vec3 up = rock.ground_normal.numerical_value_in (mp_units::one);
-      rows.push_back ({ centre[0], centre[1], centre[2], radius });
-      rows.push_back ({ up[0],
-                        up[1],
-                        up[2],
-                        rock.moisture.numerical_value_in (mp_units::one) });
-      rows.push_back ({ std::bit_cast<float> (rock.seed), 0, 0, 0 });
-    }
+    auto rows = boulder_rows (instances);
     const auto count = std::uint32_t (rows.size () / 3u);
     if (!count)
       return;
@@ -317,21 +318,7 @@ namespace moppe::nhal::world {
     Device& device = m_frame.device ();
     destroy_boulder_buffers ();
     m_streaming = false;
-    std::vector<std::array<float, 4>> rows;
-    rows.reserve (instances.size () * 3);
-    for (const render::BoulderInstance& rock : instances) {
-      const float radius = rock.radius.numerical_value_in (u::m);
-      if (!std::isfinite (radius) || !(radius > 0.0f))
-        continue;
-      const Vec3 centre = position_value (rock.centre);
-      const Vec3 up = rock.ground_normal.numerical_value_in (mp_units::one);
-      rows.push_back ({ centre[0], centre[1], centre[2], radius });
-      rows.push_back ({ up[0],
-                        up[1],
-                        up[2],
-                        rock.moisture.numerical_value_in (mp_units::one) });
-      rows.push_back ({ std::bit_cast<float> (rock.seed), 0, 0, 0 });
-    }
+    auto rows = boulder_rows (instances);
     m_count = std::uint32_t (rows.size () / 3);
     m_class_capacity = m_count;
     if (!m_count)
@@ -355,15 +342,13 @@ namespace moppe::nhal::world {
     m_arguments = arguments ("boulder draws");
     m_shadow_candidates = candidates (1, "shadow boulder candidates");
     m_shadow_arguments = arguments ("shadow boulder draws");
-    const Vec3 period = extent_value (setup.period);
-    m_period[0] = period[0];
-    m_period[1] = period[2];
+    m_period = core::world_period (setup.period);
     ensure_topology ();
   }
 
   RockCullJob BouldersPass::prepare_cull (const Mat4& view,
-                                          const Vec3& eye,
-                                          float height,
+                                          const position_t& eye,
+                                          pixels_t height,
                                           bool shadow) {
     RockCullJob job {};
     if (!m_count)
@@ -371,14 +356,14 @@ namespace moppe::nhal::world {
     Device& device = m_frame.device ();
     shaders::boulder_cull::Forest block {};
     block.view = core::matrix (view);
-    block.set_eye (position (eye));
-    block.set_world (std::array { m_period[0] * u::m, m_period[1] * u::m },
+    block.set_eye (eye);
+    block.set_world (std::array { x_of (m_period), z_of (m_period) },
                      float (m_count),
                      float (m_class_capacity));
     block.cull = { core::row_length (view, 0),
                    core::row_length (view, 1),
                    core::row_length (view, 3),
-                   height };
+                   pixels_value (height) };
     block.mode = { shadow ? 1.0f : 0.0f, m_streaming ? 1.0f : 0.0f, 0, 0 };
     Transient& uniforms = shadow ? m_shadow_block : m_block;
     uniforms = device.allocate (sizeof block);

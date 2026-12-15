@@ -39,8 +39,10 @@ namespace moppe::nhal::world {
     void evict_boulder_tile (int tx, int tz);
     void begin_frame ();
 
-    RockCullJob
-    prepare_cull (const Mat4& view, const Vec3& eye, float height, bool shadow);
+    RockCullJob prepare_cull (const Mat4& view,
+                              const position_t& eye,
+                              pixels_t height,
+                              bool shadow);
     void dispatch_cull (const RockCullJob& job);
 
     void draw_boulders (Texture terrain_ground);
@@ -86,7 +88,7 @@ namespace moppe::nhal::world {
       m_shadow_arguments, m_corners, m_indices;
     std::uint32_t m_count = 0;
     std::uint32_t m_class_capacity = 0;
-    float m_period[2] {};
+    plan_extent_t m_period {};
     std::array<int, 2> m_dimensions {};
     Transient m_block, m_shadow_block;
     bool m_streaming = false;

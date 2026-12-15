@@ -195,8 +195,8 @@ namespace moppe::nhal::world {
     m_scene.bake_cloud_shadow ();
 
     const Mat4& view_proj = m_frame.scene_view_proj ();
-    const Vec3& camera = m_frame.scene_eye ();
-    const float scene_h = float (m_frame.scene_height ());
+    const position_t& camera = params.camera_pos;
+    const pixels_t scene_h = float (m_frame.scene_height ()) * u::px;
     const ForestCullJob trees =
       m_forest.prepare_cull (view_proj, camera, scene_h, false);
     const StandCullJob stand_bricks =
@@ -257,16 +257,13 @@ namespace moppe::nhal::world {
     for (std::size_t c = 0; c < cascades; ++c) {
       const render::ShadowCascade& cascade = params.cascades[c];
       if (trees)
-        tree_jobs[c] = m_forest.prepare_cull (cascade.light_view_proj,
-                                              position_value (cascade.focus),
-                                              1.0f,
-                                              true,
-                                              c);
+        tree_jobs[c] = m_forest.prepare_cull (
+          cascade.light_view_proj, cascade.focus, 1.0f * u::px, true, c);
     }
     const render::ShadowCascade& near = params.cascades[Shadow::near];
     const RockCullJob rock_job =
       rocks ? m_boulders.prepare_cull (
-                near.light_view_proj, position_value (near.focus), 1.0f, true)
+                near.light_view_proj, near.focus, 1.0f * u::px, true)
             : RockCullJob {};
     if (tree_jobs[0].active || tree_jobs[1].active || rock_job.active) {
       Device& device = m_frame.device ();

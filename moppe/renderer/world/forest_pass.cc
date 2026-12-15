@@ -29,6 +29,25 @@ namespace moppe::nhal::world {
     static_assert (sizeof (DrawIndexedIndirectArgs) ==
                    5 * sizeof (std::uint32_t));
     static_assert (stand_brick_rings <= 5);
+
+    void pack_tree (std::array<float, 4>* dst,
+                    const render::ForestInstance& tree,
+                    proportion_t stand,
+                    std::uint32_t id) {
+      auto bits = [] (std::uint32_t u) { return std::bit_cast<float> (u); };
+      dst[0] =
+        core::lanes (position_value (tree.root), meters_value (tree.height));
+      dst[1] = core::lanes (tree.ground_normal.numerical_value_in (one),
+                            meters_value (tree.crown_radius));
+      dst[2] = { tree.canopy_cover.numerical_value_in (one),
+                 tree.moisture.numerical_value_in (one),
+                 stand.numerical_value_in (one),
+                 tree.autumn.numerical_value_in (one) };
+      dst[3] = { bits (tree.seed),
+                 bits (std::uint32_t (tree.species)),
+                 bits (std::uint32_t (tree.age)),
+                 bits (id) };
+    }
   }
 
   ForestPass::ForestPass (core::FrameContext& frame, core::ShadowPass& shadow)
@@ -609,14 +628,16 @@ namespace moppe::nhal::world {
     }
   }
 
-  float ForestPass::sample_stand_closure (const Vec3& root,
-                                          float fallback) const {
+  proportion_t ForestPass::sample_stand_closure (const position_t& root,
+                                                 proportion_t fallback) const {
     if (m_closure_r.empty () || m_closure_size == 0 ||
         m_stand_inverse_period[0] <= 0.0f || m_stand_inverse_period[1] <= 0.0f)
       return fallback;
     const float size = float (m_closure_size);
-    float gx = root[0] * m_stand_inverse_period[0] * size - 0.5f;
-    float gz = root[2] * m_stand_inverse_period[1] * size - 0.5f;
+    float gx =
+      meters_value (x_of (root)) * m_stand_inverse_period[0] * size - 0.5f;
+    float gz =
+      meters_value (z_of (root)) * m_stand_inverse_period[1] * size - 0.5f;
     gx -= std::floor (gx / size) * size;
     gz -= std::floor (gz / size) * size;
     const auto x0 = std::uint32_t (gx) % m_closure_size;
@@ -626,10 +647,11 @@ namespace moppe::nhal::world {
     const float fx = gx - std::floor (gx);
     const float fz = gz - std::floor (gz);
     const auto at = [&] (std::uint32_t x, std::uint32_t z) {
-      return float (m_closure_r[std::size_t (z) * m_closure_size + x]) / 255.0f;
+      return float (m_closure_r[std::size_t (z) * m_closure_size + x]) /
+             255.0f * proportion[one];
     };
-    const float a = at (x0, z0) * (1.0f - fx) + at (x1, z0) * fx;
-    const float b = at (x0, z1) * (1.0f - fx) + at (x1, z1) * fx;
+    const proportion_t a = at (x0, z0) * (1.0f - fx) + at (x1, z0) * fx;
+    const proportion_t b = at (x0, z1) * (1.0f - fx) + at (x1, z1) * fx;
     return a * (1.0f - fz) + b * fz;
   }
 
@@ -832,16 +854,16 @@ namespace moppe::nhal::world {
     destroy_forest_buffers ();
     m_streaming = true;
     m_first_upload = true;
-    const Vec3 p = extent_value (period);
+    const plan_extent_t p = core::world_period (period);
     m_grid.init_streaming (p, tiles_x, tiles_z);
-    if (p[0] <= 0.0f || p[2] <= 0.0f)
+    if (x_of (p) <= 0.f * u::m || z_of (p) <= 0.f * u::m)
       return;
     // Fixed upper bound: 8192 blocks * 64 trees * 64 B = 32 MiB VRAM across
     // any world extent (10 km, 40 km, 100 km+). Small test worlds size down.
     constexpr std::uint32_t max_pool_blocks = 8192u;
-    const double area_km2 = (double (p[0]) * double (p[2])) / 1e6;
-    const auto estimated =
-      std::uint32_t (std::ceil (std::max (1.0, area_km2) * 400.0));
+    const auto area = value_cast<double> (x_of (p)) * z_of (p);
+    const auto estimated = std::uint32_t (std::ceil (
+      std::max (1.0, area.numerical_value_in (u::m * u::m) / 1e6) * 400.0));
     m_pool_blocks = std::clamp (estimated, 256u, max_pool_blocks);
     m_records =
       device.create_buffer ({ .size = std::uint64_t (m_pool_blocks) * 64u * 64u,
@@ -866,8 +888,7 @@ namespace moppe::nhal::world {
     const bool fade_in = !m_first_upload && !m_grid.loaded (wx, wz);
     evict_forest_tile (wx, wz);
     if (instances.empty ()) {
-      m_grid.set_tile (
-        wx, wz, {}, 0, 0, 0, 0, 0, fade_in ? m_frame_serial + 1 : 0);
+      m_grid.set_tile (wx, wz, {}, 0, {}, fade_in ? m_frame_serial + 1 : 0);
       return;
     }
     const std::uint32_t count = std::uint32_t (instances.size ());
@@ -887,8 +908,6 @@ namespace moppe::nhal::world {
     upload.tx = wx;
     upload.tz = wz;
     upload.count = count;
-    upload.low = std::numeric_limits<float>::max ();
-    upload.high = -upload.low;
     upload.blocks.resize (blocks_needed);
     for (std::uint32_t b = 0; b < blocks_needed; ++b) {
       upload.blocks[b] = m_free_blocks.back ();
@@ -896,33 +915,14 @@ namespace moppe::nhal::world {
     }
     upload.tree_ids.resize (count);
     upload.rows.resize (std::size_t (count) * 4u);
-    auto bits = [] (std::uint32_t u) { return std::bit_cast<float> (u); };
     for (std::uint32_t i = 0; i < count; ++i) {
       const auto& tree = instances[i];
-      const Vec3 root = position_value (tree.root);
-      const Vec3 up = tree.ground_normal.numerical_value_in (mp_units::one);
-      const float height = meters_value (tree.height);
-      const float crown = meters_value (tree.crown_radius);
-      const float cover = tree.canopy_cover.numerical_value_in (mp_units::one);
-      const float stand = sample_stand_closure (root, cover);
-      const float centre = root[1] + 0.52f * height;
-      upload.low = std::min (upload.low, centre);
-      upload.high = std::max (upload.high, centre);
-      upload.bound = std::max (upload.bound, 0.55f * height + 1.4f * crown);
-      upload.crown = std::max (upload.crown, crown);
+      upload.bounds.include (tree);
       const std::uint32_t id = tree.id ? tree.id : tree.seed;
       upload.tree_ids[i] = id;
       std::array<float, 4>* dst = upload.rows.data () + std::size_t (i) * 4u;
-      dst[0] = { root[0], root[1], root[2], height };
-      dst[1] = { up[0], up[1], up[2], crown };
-      dst[2] = { cover,
-                 tree.moisture.numerical_value_in (mp_units::one),
-                 stand,
-                 tree.autumn.numerical_value_in (mp_units::one) };
-      dst[3] = { bits (tree.seed),
-                 bits (std::uint32_t (tree.species)),
-                 bits (std::uint32_t (tree.age)),
-                 bits (id) };
+      pack_tree (
+        dst, tree, sample_stand_closure (tree.root, tree.canopy_cover), id);
     }
     m_pending_uploads.push_back (std::move (upload));
   }
@@ -1023,10 +1023,7 @@ namespace moppe::nhal::world {
                          upload.tz,
                          m_upload_ranges,
                          upload.count,
-                         upload.low,
-                         upload.high,
-                         upload.bound,
-                         upload.crown,
+                         upload.bounds,
                          upload.fade_in ? m_frame_serial : 0);
         m_tile_allocations[upload.key] = { std::move (upload.blocks),
                                            std::move (upload.tree_ids) };
@@ -1054,9 +1051,9 @@ namespace moppe::nhal::world {
     m_closure_r.clear ();
     m_closure_size = 0;
     m_count = std::uint32_t (instances.size ());
-    const Vec3 forest_period = extent_value (setup.period);
+    const plan_extent_t forest_period = core::world_period (setup.period);
     bool stand_updated = false;
-    const std::vector<float> closure =
+    const std::vector<proportion_t> closure =
       spread_stand (setup, instances, forest_period, stand_updated);
     const auto order = m_grid.build (instances, forest_period);
     if (instances.empty ())
@@ -1067,30 +1064,14 @@ namespace moppe::nhal::world {
     std::vector<std::array<float, 4>> rows (instances.size () * 4);
     parallel_for (
       order.size (), 16384, [&] (std::size_t begin, std::size_t end) {
-        auto bits = [] (std::uint32_t u) { return std::bit_cast<float> (u); };
         for (std::size_t slot = begin; slot < end; ++slot) {
           const std::uint32_t original = order[slot];
           m_slot_of_instance[original] = std::uint32_t (slot);
           const auto& tree = instances[original];
-          const Vec3 root = position_value (tree.root);
-          const Vec3 up = tree.ground_normal.numerical_value_in (mp_units::one);
-          const float cover =
-            tree.canopy_cover.numerical_value_in (mp_units::one);
-          std::array<float, 4>* dst = rows.data () + slot * 4;
-          dst[0] = {
-            root[0], root[1], root[2], tree.height.numerical_value_in (u::m)
-          };
-          dst[1] = {
-            up[0], up[1], up[2], tree.crown_radius.numerical_value_in (u::m)
-          };
-          dst[2] = { cover,
-                     tree.moisture.numerical_value_in (mp_units::one),
-                     closure.empty () ? cover : closure[original],
-                     tree.autumn.numerical_value_in (mp_units::one) };
-          dst[3] = { bits (tree.seed),
-                     bits (std::uint32_t (tree.species)),
-                     bits (std::uint32_t (tree.age)),
-                     bits (original) };
+          pack_tree (rows.data () + slot * 4,
+                     tree,
+                     closure.empty () ? tree.canopy_cover : closure[original],
+                     original);
         }
       });
     m_records = device.create_buffer (
@@ -1130,10 +1111,10 @@ namespace moppe::nhal::world {
     return true;
   }
 
-  std::vector<float>
+  std::vector<proportion_t>
   ForestPass::spread_stand (const render::ForestSetup& setup,
                             std::span<const render::ForestInstance> instances,
-                            const Vec3& period,
+                            plan_extent_t period,
                             bool& stand_updated) {
     Device& device = m_frame.device ();
     for (Texture* t : { &m_closure, &m_canopy_species, &m_litter })
@@ -1142,70 +1123,84 @@ namespace moppe::nhal::world {
     m_stand_max_grid.fill (0);
     m_has_far_canopy = false;
     m_stand_inverse_period = { 0, 0 };
-    if (instances.empty () || period[0] <= 0.0f || period[2] <= 0.0f)
+    if (instances.empty () || x_of (period) <= 0.0f * u::m ||
+        z_of (period) <= 0.0f * u::m)
       return {};
     const std::uint32_t size = std::uint32_t (std::clamp (
-      std::ceil (std::max (period[0], period[2]) / 3.0f), 256.0f, 1024.0f));
-    const float step_x = period[0] / float (size);
-    const float step_z = period[2] / float (size);
+      std::ceil ((std::max (x_of (period), z_of (period)) / (3.0f * u::m))
+                   .numerical_value_in (one)),
+      256.0f,
+      1024.0f));
+    const meters_t step_x = x_of (period) / float (size);
+    const meters_t step_z = z_of (period) / float (size);
     const auto wrap = [&] (int v) {
       v %= int (size);
       return v < 0 ? v + int (size) : v;
     };
     std::vector<float> depth (std::size_t (size) * size, 0.0f);
     std::vector<float> opt_depth (depth.size (), 0.0f);
-    std::vector<float> height_sum (depth.size (), 0.0f);
+    std::vector<meters_t> height_sum (depth.size ());
     std::vector<float> warmth_sum (depth.size (), 0.0f);
     std::vector<float> broadleaf_sum (depth.size (), 0.0f);
     std::vector<float> pine_sum (depth.size (), 0.0f);
-    std::vector<float> peak_height (depth.size (), 0.0f);
-    const float max_step = std::max (step_x, step_z);
-    const float min_step = std::min (step_x, step_z);
+    std::vector<meters_t> peak_height (depth.size ());
+    const meters_t max_step = std::max (step_x, step_z);
+    const meters_t min_step = std::min (step_x, step_z);
+    const auto cell = [] (meters_t at, meters_t step) {
+      return int (std::floor ((at / step).numerical_value_in (one)));
+    };
+    const auto cells = [] (meters_t radius, meters_t step) {
+      return std::max (
+        1, int (std::ceil ((radius / step).numerical_value_in (one))));
+    };
+    const auto spread = [max_step] (meters_t radius) {
+      return std::max (0.49f * radius, 0.45f * max_step);
+    };
     const auto splat_tree = [&] (const render::ForestInstance& tree,
                                  int row_begin,
                                  int row_end) {
-      const Vec3 root = position_value (tree.root);
-      const float radius = tree.crown_radius.numerical_value_in (u::m);
-      const float height = tree.height.numerical_value_in (u::m);
-      float species_opacity = 0.68f;
-      float top_share = 0.90f;
-      float warmth = 0.0f;
-      float is_broadleaf = 0.0f;
-      float is_pine = 0.0f;
+      const position_t& root = tree.root;
+      const meters_t radius = tree.crown_radius;
+      const meters_t height = tree.height;
+      proportion_t species_opacity = 0.68f * proportion[one];
+      proportion_t top_share = 0.90f * proportion[one];
+      proportion_t warmth = 0.0f * proportion[one];
+      bool is_broadleaf = false;
+      bool is_pine = false;
       switch (tree.species) {
       case render::ForestSpecies::Conifer:
-        species_opacity = 0.92f;
-        top_share = 0.86f;
+        species_opacity = 0.92f * proportion[one];
+        top_share = 0.86f * proportion[one];
         break;
       case render::ForestSpecies::Broadleaf:
-        species_opacity = 0.68f;
-        top_share = 0.90f;
-        warmth = tree.autumn.numerical_value_in (one);
-        is_broadleaf = 1.0f;
+        species_opacity = 0.68f * proportion[one];
+        top_share = 0.90f * proportion[one];
+        warmth = tree.autumn;
+        is_broadleaf = true;
         break;
       case render::ForestSpecies::Pine:
-        species_opacity = 0.52f;
-        top_share = 0.92f;
-        is_pine = 1.0f;
+        species_opacity = 0.52f * proportion[one];
+        top_share = 0.92f * proportion[one];
+        is_pine = true;
         break;
       case render::ForestSpecies::FellBirch:
-        species_opacity = 0.45f;
-        top_share = 0.82f;
-        warmth = tree.autumn.numerical_value_in (one);
-        is_broadleaf = 1.0f;
+        species_opacity = 0.45f * proportion[one];
+        top_share = 0.82f * proportion[one];
+        warmth = tree.autumn;
+        is_broadleaf = true;
         break;
       case render::ForestSpecies::Snag:
-        species_opacity = 0.06f;
-        top_share = 0.0f;
+        species_opacity = 0.06f * proportion[one];
+        top_share = 0.0f * proportion[one];
         break;
       }
-      const float crown_top = height * top_share;
-      const float sigma = std::max (0.49f * radius, 0.45f * max_step);
-      const int reach = std::max (1, int (std::ceil (2.4f * sigma / min_step)));
-      const int cx = int (std::floor (root[0] / step_x));
-      const int cz = int (std::floor (root[2] / step_z));
+      const meters_t crown_top (height * top_share);
+      const meters_t sigma = spread (radius);
+      const int reach = cells (2.4f * sigma, min_step);
+      const int cx = cell (x_of (root), step_x);
+      const int cz = cell (z_of (root), step_z);
       const int span = 2 * reach + 1;
-      const float inv_2sigma2 = -0.5f / (sigma * sigma);
+      const auto inv_2sigma2 = -0.5f / (sigma * sigma);
       constexpr int stack_cap = 32;
       float wx_stack[stack_cap], wz_stack[stack_cap];
       int xi_stack[stack_cap], zi_stack[stack_cap];
@@ -1229,9 +1224,10 @@ namespace moppe::nhal::world {
       for (int k = 0; k < span; ++k) {
         const int x = wrap (cx - reach + k);
         xi[k] = x;
-        const float dx = terrain::minimum_image_delta (
-          (x + 0.5f) * step_x - root[0], period[0]);
-        const float w = std::exp (dx * dx * inv_2sigma2);
+        const meters_t dx = terrain::minimum_image_delta (
+          (x + 0.5f) * step_x - x_of (root), x_of (period));
+        const float w =
+          std::exp ((dx * dx * inv_2sigma2).numerical_value_in (one));
         wx[k] = w;
         sum_x += w;
       }
@@ -1239,28 +1235,30 @@ namespace moppe::nhal::world {
       for (int k = 0; k < span; ++k) {
         const int z = wrap (cz - reach + k);
         zi[k] = z;
-        const float dz = terrain::minimum_image_delta (
-          (z + 0.5f) * step_z - root[2], period[2]);
-        const float w = std::exp (dz * dz * inv_2sigma2);
+        const meters_t dz = terrain::minimum_image_delta (
+          (z + 0.5f) * step_z - z_of (root), z_of (period));
+        const float w =
+          std::exp ((dz * dz * inv_2sigma2).numerical_value_in (one));
         wz[k] = w;
         sum_z += w;
       }
-      const float scale = 0.70f * 3.14159265f * radius * radius /
-                          (step_x * step_z * std::max (sum_x * sum_z, 0.0001f));
+      const scale_factor_t scale = quantity_cast<scale_factor> (
+        0.70f * 3.14159265f * radius * radius /
+        (step_x * step_z * std::max (sum_x * sum_z, 0.0001f)));
       for (int kz = 0; kz < span; ++kz) {
         const int z = zi[kz];
         if (z < row_begin || z >= row_end)
           continue;
-        const float row_scale = scale * wz[kz];
+        const scale_factor_t row_scale = scale * wz[kz];
         const std::size_t row = std::size_t (z) * size;
         for (int kx = 0; kx < span; ++kx) {
           const std::size_t idx = row + std::size_t (xi[kx]);
-          const float area_w = row_scale * wx[kx];
-          const float opt_w = area_w * species_opacity;
+          const float area_w = row_scale.numerical_value_in (one) * wx[kx];
+          const float opt_w = area_w * species_opacity.numerical_value_in (one);
           depth[idx] += area_w;
           opt_depth[idx] += opt_w;
           height_sum[idx] += opt_w * crown_top;
-          warmth_sum[idx] += opt_w * warmth;
+          warmth_sum[idx] += opt_w * warmth.numerical_value_in (one);
           broadleaf_sum[idx] += opt_w * is_broadleaf;
           pine_sum[idx] += opt_w * is_pine;
           if (crown_top > peak_height[idx])
@@ -1290,18 +1288,16 @@ namespace moppe::nhal::world {
             bin.reserve (expected);
           for (std::size_t i = i_begin; i < i_end; ++i) {
             const render::ForestInstance& tree = instances[i];
-            const Vec3 root = position_value (tree.root);
-            const float radius = tree.crown_radius.numerical_value_in (u::m);
-            const float sigma = std::max (0.49f * radius, 0.45f * max_step);
+            const position_t& root = tree.root;
             const int reach =
-              std::max (1, int (std::ceil (2.4f * sigma / min_step)));
+              cells (2.4f * spread (tree.crown_radius), min_step);
             const auto id = std::uint32_t (i);
             if (2 * reach + 1 >= int (size)) {
               for (std::size_t b = 0; b < bands; ++b)
                 local[b].push_back (id);
               continue;
             }
-            const int cz = int (std::floor (root[2] / step_z));
+            const int cz = cell (z_of (root), step_z);
             const int z0 = wrap (cz - reach);
             const int z1 = wrap (cz + reach);
             const std::size_t b0 = band_of (z0);
@@ -1332,25 +1328,25 @@ namespace moppe::nhal::world {
       });
     }
 
-    std::vector<float> closure (depth.size ());
+    std::vector<proportion_t> closure (depth.size ());
     parallel_for (
       depth.size (), 16384, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i)
-          closure[i] = 1.0f - std::exp (-depth[i]);
+          closure[i] = (1.0f - std::exp (-depth[i])) * proportion[one];
       });
 
     // Each tree's stand: the mean closure over 24 metres around it.
-    std::vector<float> stands (instances.size ());
-    const int reach_x = std::max (1, int (std::ceil (12.0f / step_x)));
-    const int reach_z = std::max (1, int (std::ceil (12.0f / step_z)));
+    std::vector<proportion_t> stands (instances.size ());
+    const int reach_x = cells (12.0f * u::m, step_x);
+    const int reach_z = cells (12.0f * u::m, step_z);
     const int samples = (2 * reach_x + 1) * (2 * reach_z + 1);
     parallel_for (
       instances.size (), 8192, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
-          const Vec3 root = position_value (instances[i].root);
-          const int cx = int (std::floor (root[0] / step_x));
-          const int cz = int (std::floor (root[2] / step_z));
-          float sum = 0;
+          const position_t& root = instances[i].root;
+          const int cx = cell (x_of (root), step_x);
+          const int cz = cell (z_of (root), step_z);
+          proportion_t sum {};
           for (int z = cz - reach_z; z <= cz + reach_z; ++z) {
             const std::size_t row = std::size_t (wrap (z)) * size;
             for (int x = cx - reach_x; x <= cx + reach_x; ++x)
@@ -1362,13 +1358,13 @@ namespace moppe::nhal::world {
 
     // The ground reads a stand, not one tree: blur the closure over a few
     // texels, as Metal reads it from a coarser mip.
-    std::vector<float> blurred = closure;
-    std::vector<float> temp (blurred.size ());
+    std::vector<proportion_t> blurred = closure;
+    std::vector<proportion_t> temp (blurred.size ());
     for (int pass = 0; pass < 2; ++pass) {
       parallel_for (size, 16, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t z = begin; z < end; ++z) {
-          const float* src = blurred.data () + z * size;
-          float* dst = temp.data () + z * size;
+          const proportion_t* src = blurred.data () + z * size;
+          proportion_t* dst = temp.data () + z * size;
           dst[0] = (src[size - 1] + src[0] + src[1]) / 3.0f;
           for (std::uint32_t x = 1; x + 1 < size; ++x)
             dst[x] = (src[x - 1] + src[x] + src[x + 1]) / 3.0f;
@@ -1379,10 +1375,10 @@ namespace moppe::nhal::world {
         for (std::size_t z = begin; z < end; ++z) {
           const std::size_t zp = z == 0 ? size - 1 : z - 1;
           const std::size_t zn = z + 1 == size ? 0 : z + 1;
-          const float* s0 = temp.data () + zp * size;
-          const float* s1 = temp.data () + z * size;
-          const float* s2 = temp.data () + zn * size;
-          float* dst = blurred.data () + z * size;
+          const proportion_t* s0 = temp.data () + zp * size;
+          const proportion_t* s1 = temp.data () + z * size;
+          const proportion_t* s2 = temp.data () + zn * size;
+          proportion_t* dst = blurred.data () + z * size;
           for (std::uint32_t x = 0; x < size; ++x)
             dst[x] = (s0[x] + s1[x] + s2[x]) / 3.0f;
         }
@@ -1390,7 +1386,7 @@ namespace moppe::nhal::world {
     }
     // RGBA8 canopy sheet: R blurred stand closure, G crown-top height
     // (0..48 m), B species-weighted optical density, A autumn warmth.
-    constexpr float max_canopy_height = 48.0f;
+    constexpr meters_t max_canopy_height = 48.0f * u::m;
     std::vector<std::uint8_t> bytes (blurred.size () * 4);
     std::vector<std::uint8_t> species_bytes (blurred.size () * 4);
     auto pack = [] (float v) {
@@ -1400,8 +1396,10 @@ namespace moppe::nhal::world {
       blurred.size (), 16384, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
           const float od = opt_depth[i];
-          const float h =
-            od > 1e-4f ? (height_sum[i] / od) / max_canopy_height : 0.0f;
+          const float h = od > 1e-4f
+                            ? ((height_sum[i] / od) / max_canopy_height)
+                                .numerical_value_in (one)
+                            : 0.0f;
           const float dens = 1.0f - std::exp (-od);
           const float warm = od > 1e-4f ? warmth_sum[i] / od : 0.0f;
           const float b_share = od > 1e-4f ? broadleaf_sum[i] / od : 0.0f;
@@ -1410,10 +1408,11 @@ namespace moppe::nhal::world {
             broadleaf_sum[i] > 1e-4f ? warmth_sum[i] / broadleaf_sum[i] : 0.0f;
           const float pk =
             od > 0.015f
-              ? std::max (peak_height[i], h * max_canopy_height * 1.4f) /
-                  max_canopy_height
+              ? (std::max (peak_height[i], h * max_canopy_height * 1.4f) /
+                 max_canopy_height)
+                  .numerical_value_in (one)
               : 0.0f;
-          bytes[i * 4 + 0] = pack (blurred[i]);
+          bytes[i * 4 + 0] = pack (blurred[i].numerical_value_in (one));
           bytes[i * 4 + 1] = pack (h);
           bytes[i * 4 + 2] = pack (dens);
           bytes[i * 4 + 3] = pack (warm);
@@ -1433,7 +1432,8 @@ namespace moppe::nhal::world {
                                           "fallen leaves" });
       device.write_texture (m_litter, std::as_bytes (setup.litter));
     }
-    m_stand_inverse_period = { 1.0f / period[0], 1.0f / period[2] };
+    m_stand_inverse_period = { 1.0f / meters_value (x_of (period)),
+                               1.0f / meters_value (z_of (period)) };
     stand_updated = true;
     return stands;
   }
@@ -1467,8 +1467,8 @@ namespace moppe::nhal::world {
   }
 
   ForestCullJob ForestPass::prepare_cull (const Mat4& view,
-                                          const Vec3& eye,
-                                          float height,
+                                          const position_t& eye,
+                                          pixels_t height,
                                           bool shadow,
                                           std::size_t cascade) {
     ForestCullJob job {};
@@ -1488,28 +1488,29 @@ namespace moppe::nhal::world {
     }
     shaders::forest_cull::Forest forest {};
     forest.view = core::matrix (view);
-    forest.set_eye (position (eye));
+    forest.set_eye (eye);
     // The far cascade is reusable after the camera turns, so only
     // clip the near cascade against the current receiver footprint.
     if (shadow && cascade == render::LocalShadowParams::near) {
       const auto edges = detail::forest_receiver_planes (
-        m_frame.scene_view_proj_rel (), view, eye - m_frame.scene_eye ());
+        m_frame.scene_view_proj_rel (),
+        view,
+        displacement_value (eye - m_frame.params ().camera_pos));
       forest.edge_a = edges[0];
       forest.edge_b = edges[1];
     }
     const auto& period = m_grid.period ();
     const auto tiles = m_grid.tile_scale ();
-    forest.set_world (
-      plan_extent (period[0] * u::m, period[1] * u::m), tiles[0], tiles[1]);
+    forest.set_world (period, tiles[0], tiles[1]);
     forest.cull = { core::row_length (view, 0),
                     core::row_length (view, 1),
                     core::row_length (view, 3),
-                    height };
+                    pixels_value (height) };
     const auto& vu = m_frame.frame_values ().view_up;
     const Vec3 view_up (vu[0], vu[1], vu[2]);
-    const float pixel =
-      shadow ? 0.0f
-             : (2.0f * moppe::length (view_up)) / std::max (height, 1.0f);
+    const float pixel = shadow ? 0.0f
+                               : (2.0f * moppe::length (view_up)) /
+                                   std::max (pixels_value (height), 1.0f);
     forest.mode = { shadow ? 1.0f + float (cascade) : 0.0f, 0, pixel, 0 };
     Transient& block = shadow ? m_shadow_block[cascade] : m_block;
     block = device.allocate (sizeof forest);
@@ -1547,10 +1548,12 @@ namespace moppe::nhal::world {
 
     // Match the end of far-forest-handoff, including the floor on
     // low-resolution screens. The grid already adds tile radii.
-    const float far_cap =
+    const meters_t far_cap =
       shadow || !m_canopy_species
-        ? 0.0f
-        : std::clamp ((4.2f / 4.4f) * forest.cull[1] * height, 550.0f, 1020.0f);
+        ? 0.0f * u::m
+        : std::clamp ((4.2f / 4.4f) * forest.cull[1] * (u::m / u::px) * height,
+                      550.f * u::m,
+                      1020.f * u::m);
     m_grid.visible_blocks (
       view, eye, height, shadow, m_cull_blocks, m_all_tiles, far_cap);
     const std::size_t v = shadow ? cascade + 1 : 0;
@@ -1619,8 +1622,8 @@ namespace moppe::nhal::world {
   }
 
   StandCullJob ForestPass::prepare_stand_cull (const Mat4& view,
-                                               const Vec3& eye,
-                                               float height) {
+                                               const position_t& eye,
+                                               pixels_t height) {
     StandCullJob job {};
     m_stand_active = false;
     if (!m_has_far_canopy || !m_crown_profiles || !m_closure ||
@@ -1640,28 +1643,30 @@ namespace moppe::nhal::world {
     const auto& vu = m_frame.frame_values ().view_up;
     const float vu_len = std::max (
       std::sqrt (vu[0] * vu[0] + vu[1] * vu[1] + vu[2] * vu[2]), 1e-4f);
-    const float focal_scale = std::max (height, 1.0f) / vu_len;
+    const pixels_t focal_scale = std::max (height, 1.f * u::px) / vu_len;
 
     // Parent-aligned even integer cell origins for each 256x256 ring so every
     // 2x2 child block maps cleanly to its parent in the next octave.
-    auto ring_origin = [] (float coord, float span) {
-      return std::floor (coord / (2.0f * span)) * 2.0f - 128.0f;
+    auto ring_origin = [] (meters_t coord, meters_t span) {
+      return std::floor ((coord / (2.0f * span)).numerical_value_in (one)) *
+               2.0f -
+             128.0f;
     };
 
     shaders::stand_brick_cull::Stand stand {};
     stand.view = core::matrix (view);
-    stand.eye = { eye[0], eye[1], eye[2], focal_scale };
+    stand.eye = core::lanes (position_value (eye), pixels_value (focal_scale));
     stand.cull = { core::row_length (view, 0),
                    core::row_length (view, 1),
                    float (max_stand_bricks),
                    1.0f };
-    stand.origins = { ring_origin (eye[0], 16.0f),
-                      ring_origin (eye[2], 16.0f),
-                      ring_origin (eye[0], 32.0f),
-                      ring_origin (eye[2], 32.0f) };
+    stand.origins = { ring_origin (x_of (eye), 16.0f * u::m),
+                      ring_origin (z_of (eye), 16.0f * u::m),
+                      ring_origin (x_of (eye), 32.0f * u::m),
+                      ring_origin (z_of (eye), 32.0f * u::m) };
     const auto tiles = m_grid.tile_scale ();
-    stand.origins_hi = { ring_origin (eye[0], 64.0f),
-                         ring_origin (eye[2], 64.0f),
+    stand.origins_hi = { ring_origin (x_of (eye), 64.0f * u::m),
+                         ring_origin (z_of (eye), 64.0f * u::m),
                          tiles[0],
                          tiles[1] };
 
@@ -1819,11 +1824,12 @@ namespace moppe::nhal::world {
     const auto& t = terrain.params ();
     if (t.width <= 0 || t.height <= 0)
       return;
-    const Vec3 eye = m_frame.scene_eye ();
+    const position_t& eye = m_frame.params ().camera_pos;
     const auto& vu = m_frame.frame_values ().view_up;
     const float vu_len = std::max (
       std::sqrt (vu[0] * vu[0] + vu[1] * vu[1] + vu[2] * vu[2]), 1e-4f);
-    const float focal_scale = float (m_frame.scene_height ()) / vu_len;
+    const pixels_t focal_scale =
+      float (m_frame.scene_height ()) * u::px / vu_len;
     const auto terrain_uniforms = terrain.terrain_block (stand, water);
 
     m_frame.split_scene_pass ("far canopy: stand bricks");
@@ -1853,14 +1859,16 @@ namespace moppe::nhal::world {
                                     r * sizeof (DrawIndexedIndirectArgs));
     }
 
-    const float max_dy =
-      std::max (std::abs (eye[1] - t.sea_level),
-                std::abs (eye[1] - (t.sea_level + t.land_relief + 64.0f)));
+    const meters_t max_dy = std::max (
+      abs (y_of (eye) - t.sea_level * u::m),
+      abs (y_of (eye) - (t.sea_level + t.land_relief + 64.0f) * u::m));
     // Include chunks that reach the outer ring's dissolve, with a margin
     // for the height of the canopy above the ground.
-    const float stand_r_out = std::clamp (5.3f * focal_scale, 1870.0f, 7600.0f);
-    const float stand_macro_min = std::max (0.0f, 0.84f * stand_r_out - 64.0f);
-    const float stand_macro_min2 = stand_macro_min * stand_macro_min;
+    const meters_t stand_r_out = std::clamp (
+      5.3f * (u::m / u::px) * focal_scale, 1870.f * u::m, 7600.f * u::m);
+    const meters_t stand_macro_min =
+      std::max (0.f * u::m, .84f * stand_r_out - 64.f * u::m);
+    const square_meters_t stand_macro_min2 = stand_macro_min * stand_macro_min;
 
     auto chunk_has_forest = [&] (const render::ChunkDraw& c) {
       const int gx0 = int ((std::uint32_t (c.x0) * stand_grid_side) /
@@ -1894,20 +1902,14 @@ namespace moppe::nhal::world {
       const render::ChunkDraw& c = chunks[i];
       if (!chunk_has_forest (c))
         continue;
-      const float x0 = float (c.x0) * t.scale[0] + c.offset_x;
-      const float x1 = float (c.x0 + c.cells) * t.scale[0] + c.offset_x;
-      const float z0 = float (c.z0) * t.scale[2] + c.offset_z;
-      const float z1 = float (c.z0 + c.cells) * t.scale[2] + c.offset_z;
-      const float max_dx =
-        std::max (std::abs (x0 - eye[0]), std::abs (x1 - eye[0]));
-      const float max_dz =
-        std::max (std::abs (z0 - eye[2]), std::abs (z1 - eye[2]));
-      const float near_dx = std::max ({ 0.0f, x0 - eye[0], eye[0] - x1 });
-      const float near_dz = std::max ({ 0.0f, z0 - eye[2], eye[2] - z1 });
-      const float near_d2 = near_dx * near_dx + near_dz * near_dz;
+      const ChunkBounds bounds (t, c);
+      const meters_t max_dx =
+        std::max (abs (bounds.x0 - x_of (eye)), abs (bounds.x1 - x_of (eye)));
+      const meters_t max_dz =
+        std::max (abs (bounds.z0 - z_of (eye)), abs (bounds.z1 - z_of (eye)));
       if (max_dx * max_dx + max_dz * max_dz + max_dy * max_dy >=
           stand_macro_min2)
-        m_canopy_macro_order.emplace_back (near_d2, i);
+        m_canopy_macro_order.emplace_back (bounds.distance_squared (eye), i);
     }
     if (m_canopy_macro_order.empty ())
       return;

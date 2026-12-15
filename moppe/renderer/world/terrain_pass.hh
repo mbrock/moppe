@@ -28,6 +28,25 @@ namespace moppe::nhal::world {
     return (lod_verts[lod] - 1) * render::terrain_patch_cells / chunk_cells + 1;
   }
 
+  // Terrain and distant canopy sort the same periodic copy front to back.
+  struct ChunkBounds {
+    meters_t x0, x1, z0, z1;
+
+    ChunkBounds (const render::TerrainParams& t, const render::ChunkDraw& c)
+        : x0 ((float (c.x0) * t.scale[0] + c.offset_x) * u::m),
+          x1 ((float (c.x0 + c.cells) * t.scale[0] + c.offset_x) * u::m),
+          z0 ((float (c.z0) * t.scale[2] + c.offset_z) * u::m),
+          z1 ((float (c.z0 + c.cells) * t.scale[2] + c.offset_z) * u::m) {}
+
+    square_meters_t distance_squared (const position_t& eye) const {
+      const meters_t dx =
+        std::max ({ 0.0f * u::m, x0 - x_of (eye), x_of (eye) - x1 });
+      const meters_t dz =
+        std::max ({ 0.0f * u::m, z0 - z_of (eye), z_of (eye) - z1 });
+      return dx * dx + dz * dz;
+    }
+  };
+
   // Stand rasters supplied by ForestPass for terrain shading and GI baking.
   struct TerrainStandInfo {
     Texture closure {};
