@@ -146,6 +146,16 @@ namespace moppe {
       meters_t max_distance = 140.0f * u::m;
     };
 
+    // A foundation blocks skylight at ground level even when the wall
+    // itself is out of frame. Relative to the eye in the nearest period.
+    struct Footing {
+      displacement_t centre;
+      direction_t forward;
+      meters_t half_width;
+      meters_t half_depth;
+      proportion_t shade;
+    };
+
     // Screen-space ambient occlusion over the stored scene depth. The same
     // shaken camera basis as the sun shafts reconstructs positions; the
     // near and far planes linearize the reversed-Z depth.
@@ -158,6 +168,8 @@ namespace moppe {
       meters_t radius = 1.6f * u::m;
       meters_t near_plane = camera_near_m * u::m;
       meters_t far_plane = camera_far_m * u::m;
+      std::array<Footing, 8> footings {};
+      std::size_t footing_count = 0;
     };
 
     // The local, wave-displaced water at the camera, not the world's sea

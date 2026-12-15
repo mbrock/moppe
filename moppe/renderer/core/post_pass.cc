@@ -150,6 +150,25 @@ namespace moppe::nhal::core {
       params.radius, params.strength, params.near_plane, params.far_plane);
     // Width, height and jitter in NDC for exact depth reconstruction.
     post.blur = m_frame.frame_values ().temporal;
+    // Eye-relative centre and strength, then the two plan axes' data.
+    const std::size_t count =
+      std::min (params.footing_count, params.footings.size ());
+    post.eye[3] = float (count);
+    // A storage binding must remain valid even in open country.
+    using Lane = decltype (post.eye);
+    std::array<Lane, 2 * std::tuple_size_v<decltype (params.footings)>>
+      packed {};
+    for (std::size_t i = 0; i < count; ++i) {
+      const auto& box = params.footings[i];
+      packed[2 * i] = lanes (displacement_value (box.centre),
+                             box.shade.numerical_value_in (one));
+      packed[2 * i + 1] = { direction_value (box.forward)[0],
+                            direction_value (box.forward)[2],
+                            meters_value (box.half_width),
+                            meters_value (box.half_depth) };
+    }
+    const Transient footings = device.upload<Lane> (
+      std::span (packed).first (2 * std::max<std::size_t> (count, 1)));
     m_block = post;
     auto pass = [&] (Texture target, const char* label) {
       RenderPassDesc desc;
@@ -166,6 +185,7 @@ namespace moppe::nhal::core {
       0.0f, 0.0f, float (m_half_width), float (m_half_height));
     device.set_pipeline (m_gtao);
     device.set_uniforms (0, post);
+    device.set_buffer (1, footings);
     device.set_texture (0, m_frame.scene_depth ());
     device.draw (3);
     device.end_render_pass ();

@@ -498,8 +498,8 @@ namespace moppe::game {
                          const direction_t& forward,
                          Building::Kind kind) {
         const bool barn = kind == Building::Kind::barn;
-        const meters_t hx = barn ? 6.1f * u::m : 3.7f * u::m,
-                       hz = barn ? 4.1f * u::m : 2.7f * u::m;
+        const plan_extent_t half = footing_half_size (kind);
+        const meters_t hx = x_of (half), hz = z_of (half);
         // How far under the floor the highest ground may come.
         const meters_t under = barn ? 0.27f * u::m : 0.5f * u::m;
         const direction_t f = level (forward), l = left_of (f);
@@ -1138,6 +1138,45 @@ namespace moppe::game {
 }
 
 namespace moppe::game {
+  plan_extent_t footing_half_size (Building::Kind kind) {
+    if (kind == Building::Kind::house)
+      return plan_extent (3.7f * u::m, 2.7f * u::m);
+    if (kind == Building::Kind::barn)
+      return plan_extent (6.1f * u::m, 4.1f * u::m);
+    return plan_extent (2.2f * u::m, 2.5f * u::m);
+  }
+
+  void add_farm_pads (terrain::SiteEarthworks& works,
+                      std::span<const Farm> farms) {
+    // The survey determines the plinth height before refinement. Fine
+    // relief can otherwise rise right through the boards. Leave room for
+    // the neighbouring terrain triangles as well as the ramp at the door.
+    // Ruins have no floor, and the millwheel must keep its natural bank.
+    for (const Farm& farm : farms) {
+      if (farm.ruined)
+        continue;
+      for (const Building& b : farm.buildings) {
+        if (b.kind == Building::Kind::mill)
+          continue;
+        const direction_t f = places_parts::level (b.forward);
+        const plan_extent_t half = footing_half_size (b.kind);
+        works.add ({
+          .center = plan (b.at),
+          .forward = plan_unit_direction (
+            Vec2 (direction_value (f)[0], direction_value (f)[2])),
+          .half_x = x_of (half) + 2.8f * u::m,
+          .half_z = z_of (half) + 2.8f * u::m,
+          .corner_radius = 2.4f * u::m,
+          .elevation = places_parts::elevation_of (b.at),
+          .min_batter = 5.f * u::m,
+          .max_batter = 9.f * u::m,
+          .apron_forward = 1.8f * u::m,
+          .apron_half_x = 3.2f * u::m,
+        });
+      }
+    }
+  }
+
   Mat4 building_frame (const Building& b) {
     using namespace places_parts;
     const direction_t forward = level (b.forward);

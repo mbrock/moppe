@@ -27,6 +27,7 @@
 #include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/roads.hh>
 #include <moppe/terrain/route_graph.hh>
+#include <moppe/terrain/site_earthworks.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <array>
@@ -141,6 +142,13 @@ namespace moppe::game {
     // (`place` then means nothing).
     bool homestead = false;
   };
+
+  // Outer masonry dimensions from tools/figure/farm.py. Shared by site
+  // selection, cut and fill, and the sky occluded around the foundations.
+  [[nodiscard]] plan_extent_t footing_half_size (Building::Kind kind);
+
+  void add_farm_pads (terrain::SiteEarthworks& works,
+                      std::span<const Farm> farms);
 
   // A standing building's frame: x to the left of its front, y up, z out
   // of its front, the origin on the ground at its middle.

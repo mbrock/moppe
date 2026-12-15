@@ -83,6 +83,7 @@ namespace moppe::game {
       std::cerr << "moppe: " << stop.name << " at " << meters_value (x_of (p))
                 << ", " << meters_value (z_of (p)) << '\n';
     }
+    add_farm_pads (earthworks, layout.farms);
     city.plan (ground, rail, layout, earthworks);
     for (const terrain::GradingPad& pad : city.earthworks ().pads ())
       earthworks.add (pad);

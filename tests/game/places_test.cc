@@ -270,6 +270,39 @@ MOPPE_TEST (a_beacon_catches_burns_and_dies_down) {
   MOPPE_CHECK (burn (0.0, 20.0, 30.0) == 0.0f);
 }
 
+MOPPE_TEST (fine_relief_stays_out_of_lived_in_farm_buildings) {
+  PlacesPlan sites;
+  sites.period = plan_extent (160.f * u::m, 160.f * u::m);
+  const auto building = [] (Building::Kind kind, float z) {
+    return Building { .kind = kind,
+                      .at = position (Vec3 (2.f, 10.f, z)),
+                      .forward = unit_direction (Vec3 (1, 0, 0)) };
+  };
+  sites.farms.push_back (
+    { .buildings = { building (Building::Kind::house, 20),
+                     building (Building::Kind::barn, 60),
+                     building (Building::Kind::mill, 100) } });
+  sites.farms.push_back (
+    { .buildings = { building (Building::Kind::house, 140) }, .ruined = true });
+  terrain::SiteEarthworks works (sites.period);
+  add_farm_pads (works, sites.farms);
+  MOPPE_CHECK (works.size () == 2);
+  const auto low = terrain::surface_elevation_point (8.f * u::m);
+  const auto high = terrain::surface_elevation_point (12.f * u::m);
+  const auto sill = terrain::surface_elevation_point (10.f * u::m);
+  // Uphill at the back, across the world seam. Downhill at the ramp.
+  for (const auto p : { plan_position (159.9f, 23.f),
+                        plan_position (158.2f, 54.6f),
+                        plan_position (6.9f, 59.5f) }) {
+    const auto floor = floor_at (sites, p);
+    MOPPE_CHECK (floor && *floor > sill);
+    MOPPE_CHECK (works.ground (p, high) == sill);
+    MOPPE_CHECK (works.ground (p, low) == sill);
+  }
+  for (const auto z : { 40.f, 100.f, 140.f })
+    MOPPE_CHECK (works.ground (plan_position (2.f, z), high) == high);
+}
+
 // A farmhouse can be walked into: straight at its open door the hiker
 // climbs the step onto the floor and into the room, while straight at
 // the wall beside it they stay outside.

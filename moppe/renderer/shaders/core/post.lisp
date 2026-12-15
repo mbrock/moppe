@@ -329,7 +329,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *post*
-    '((eye :vec4)                  ; camera position
+    '((eye :vec4)                  ; camera position, footing count for AO
       (ray-forward :vec4)
       (ray-right :vec4)            ; right * tan(fov / 2) * aspect
       (ray-up :vec4)               ; up * tan(fov / 2)
@@ -424,13 +424,47 @@
                 (max h (mix plane (dot view d) weight))))))
      (ao-arc nv ns plane (clamp horizon -1.0 1.0))))
 
+;;; The sky blocked by a long wall extends outside the screen-space
+;;; search, especially at the bottom of the picture. Signed distance
+;;; to the stone edge works across floor, sloping soil and masonry.
+;;; Fade inside the sill and up the wall. Intersecting foundations
+;;; share the same missing sky, so keep only the strongest at a pixel.
+(define-shader-function footing-shade (point centre shape)
+  (let* ((d (- point (swizzle centre :xyz)))
+         (dir (swizzle shape :xy))
+         (to-side (* (swizzle dir :yx) (vec2 1.0 -1.0)))
+         (plan (swizzle d :xz))
+         (local (vec2 (dot plan to-side) (dot plan dir)))
+         (q (- (abs local) (swizzle shape :zw)))
+         (outside (max q (vec2 0.0 0.0)))
+         (edge (+ (sqrt (dot outside outside))
+                  (min (max (swizzle q :x) (swizzle q :y)) 0.0)))
+         (h (swizzle d :y))
+         (section (* (smoothstep -1.4 -0.5 h)
+                     (- 1.0 (smoothstep 0.08 1.1 h))))
+         (seam (- 1.0 (smoothstep 0.0 0.52 (abs edge))))
+         (apron (- 1.0 (smoothstep 0.0 2.45 (max 0.0 edge)))))
+    (* (swizzle centre :w) section (+ (* 0.29 seam) (* 0.16 apron)))))
+
+(define-shader-abstraction wall-shade ()
+  `(only-where (and (< depth 74.0) (> (swizzle eye :w) 0.0)) 0.0
+     (let* ((point (* depth (+ (swizzle ray-forward :xyz)
+                               (* (normalize right) (swizzle ray :x))
+                               (* (normalize up) (* -1.0 (swizzle ray :y)))))))
+       (counted-fold (i (uint (swizzle eye :w)) shade 0.0)
+         (let* ((index (* i (uint 2)))
+                (base (buffer-element footings index))
+                (shape (buffer-element footings (+ index (uint 1)))))
+           (max shade (footing-shade point base shape)))))))
+
 (define-shader gtao-fragment
     (:stage :fragment
      :inputs ((uv :vec2 :location 0)
               (pixel :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0))
      :resources ((post :uniform-block :binding 0 :members #.*post*)
-                 (scene-depth :depth-texture-2d :binding 0)))
+                 (scene-depth :depth-texture-2d :binding 0)
+                 (footings :storage-buffer :binding 1 :element :vec4)))
   (let* ((near (swizzle occlusion :z))
          (far (swizzle occlusion :w))
          (centre (* (floor (swizzle pixel :xy)) 2.0))
@@ -473,7 +507,8 @@
                           (+ total (ao-slice dir start)))))
                     (strength (* (representation (swizzle occlusion :y))
                                  (- 1.0 (smoothstep 65.0 145.0 depth)))))
-               (- 1.0 (min 0.72 (* strength (/ sum 6.0))))))))
+               (* (- 1.0 (* (wall-shade) strength))
+                  (- 1.0 (min 0.72 (* strength (/ sum 6.0)))))))))
     ;; Carry linear depth in green for the joint bilateral upsample.
     (set-output color (vec4 ao depth 0.0 1.0))))
 

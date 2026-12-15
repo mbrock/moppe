@@ -747,6 +747,68 @@ namespace moppe {
     }
 
     namespace {
+      // Fieldstone plinths can be half buried on one side and fully
+      // exposed on the other. Use their real plan and sample the height
+      // of the receiving pixel, so the shade follows the slope.
+      void nearby_footings (render::GtaoParams& ao,
+                            const PlacesPlan& places,
+                            const TrailheadBasePlan& base) {
+        const auto add = [&] (const position_t& at,
+                              const direction_t& forward,
+                              meters_t hw,
+                              meters_t hd,
+                              proportion_t shade) {
+          constexpr meters_t reach = 58.f * u::m;
+          const auto offset = terrain::torus_offset (
+            plan (ao.camera_pos), plan (at), places.period);
+          const displacement_t centre = displacement (
+            x_of (offset), y_of (at) - y_of (ao.camera_pos), z_of (offset));
+          const square_meters_t d2 = dot (centre, centre);
+          if (d2 >= reach * reach)
+            return;
+          const meters_t d = sqrt (d2);
+          const proportion_t fade =
+            std::min (1.f * proportion[one],
+                      quantity_cast<proportion> ((reach - d) / (20.f * u::m)));
+          // Keep the closest when a row of homesteads wraps across a seam.
+          auto& boxes = ao.footings;
+          std::size_t i = ao.footing_count;
+          while (i && dot (boxes[i - 1].centre, boxes[i - 1].centre) > d2) {
+            if (i < boxes.size ())
+              boxes[i] = boxes[i - 1];
+            --i;
+          }
+          if (i < boxes.size ()) {
+            boxes[i] = {
+              centre, forward, hw, hd, shade * fade.numerical_value_in (one)
+            };
+            ao.footing_count = std::min (ao.footing_count + 1, boxes.size ());
+          }
+        };
+        const auto building = [&] (const Building& b, bool ruin) {
+          const auto shade = (ruin ? .58f : 1.f) * proportion[one];
+          const plan_extent_t half = footing_half_size (b.kind);
+          add (b.at, b.forward, x_of (half), z_of (half), shade);
+        };
+        for (const Farm& farm : places.farms)
+          for (const Building& b : farm.buildings)
+            building (b, farm.ruined);
+        if (base.house.valid)
+          building (base.house.building, false);
+        if (base.garage.valid)
+          add (base.garage.at,
+               base.garage.forward,
+               garage_half_width,
+               garage_half_depth,
+               .76f * proportion[one]);
+        if (base.vehicle_garage.valid)
+          add (base.vehicle_garage.at,
+               base.vehicle_garage.forward,
+               vehicle_garage_half_width,
+               vehicle_garage_half_depth,
+               .72f * proportion[one]);
+      }
+
       struct PostBasis {
         direction_t forward;
         Vec3 right_span;
@@ -782,13 +844,16 @@ namespace moppe {
       if (frame.visibility.underwater)
         return;
       const PostBasis basis = post_basis (frame.camera);
-      r.apply_gtao ({
+      render::GtaoParams ao {
         .camera_pos = frame.camera.position,
         .forward = basis.forward,
         .right_span = basis.right_span,
         .up_span = basis.up_span,
         .far_plane = frame.camera.far_plane,
-      });
+      };
+      if (!logic ().m_on_moon)
+        nearby_footings (ao, m_places.layout, m_places.base);
+      r.apply_gtao (ao);
     }
 
     void MoppeGame::draw_actor_glows (render::Renderer& r,
