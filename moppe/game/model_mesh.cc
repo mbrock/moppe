@@ -303,12 +303,17 @@ namespace moppe::game::model_mesh {
         };
       }
 
+      const auto marked = [] (std::span<const unsigned> slots, std::size_t p) {
+        return std::find (slots.begin (), slots.end (), p) != slots.end ();
+      };
       if (style->target == PaintTarget::Body) {
         const auto is_candidate = [&] (std::size_t p, bool allow_neutral) {
           if (unlits[p].numerical_value_in (one) != 0)
             return false;
           if (transmissions[p] > 0.35f * proportion[one])
             return false;
+          if (mesh.repaint)
+            return marked (mesh.repaint->body, p);
           if (sheens[p] > 0.15f * proportion[one])
             return false;
           const PaintHsv hsv =
@@ -347,7 +352,7 @@ namespace moppe::game::model_mesh {
             const PaintHsv hsv =
               rgb_to_hsv (colours[p].numerical_value_ref_in (one));
             const bool same_family =
-              (p == *dom) ||
+              mesh.repaint || (p == *dom) ||
               (!dom_neutral && hsv.chroma >= 0.07f * proportion[one] &&
                hue_distance (hsv.hue, dom_hsv.hue) <= 32.0f * u::deg);
             if (!same_family)
@@ -428,13 +433,18 @@ namespace moppe::game::model_mesh {
           if (unlits[p].numerical_value_in (one) != 0 ||
               transmissions[p] > 0.35f * proportion[one])
             continue;
-          const PaintHsv hsv =
-            rgb_to_hsv (colours[p].numerical_value_ref_in (one));
-          // Rubber tyres are dark and matte; metal rims/hubs are brighter or
-          // metallic.
-          if (hsv.value < 0.20f * proportion[one] &&
-              metallics[p] < 0.25f * proportion[one])
-            continue;
+          if (mesh.repaint) {
+            if (!marked (mesh.repaint->rim, p))
+              continue;
+          } else {
+            // Rubber tyres are dark and matte. Metal rims and hubs are
+            // brighter or metallic.
+            const PaintHsv hsv =
+              rgb_to_hsv (colours[p].numerical_value_ref_in (one));
+            if (hsv.value < 0.20f * proportion[one] &&
+                metallics[p] < 0.25f * proportion[one])
+              continue;
+          }
           resolved[p].colour = rim_col;
           resolved[p].metallic = rim_met;
           resolved[p].roughness = rim_rough;

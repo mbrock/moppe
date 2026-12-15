@@ -8,9 +8,17 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace moppe::game::model_mesh {
+  // Optional material indices shared by all assemblies of a model.
+  // Vehicles without authored slots use the original colour heuristics.
+  struct PaintSlots {
+    std::span<const unsigned> body;
+    std::span<const unsigned> rim;
+  };
+
   // A rigid assembly modelled in Blender and exported by
   // tools/figure/export_model.py into compressed Arrow bundles under
   // data/models/<model>/{vertices,triangles,paints[,film]}.arrows.
@@ -21,6 +29,7 @@ namespace moppe::game::model_mesh {
     std::uint32_t first_triangle = 0;
     std::uint32_t triangle_count = 0;
     bool has_film = false;
+    const PaintSlots* repaint = nullptr;
     bool operator== (const Mesh&) const = default;
   };
 

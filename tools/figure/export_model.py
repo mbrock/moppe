@@ -546,12 +546,33 @@ def main():
         "#include <moppe/game/model_mesh.hh>",
         "",
         f"namespace moppe::game::{stem} {{",
-        "  // Assemblies, each in its own frame.",
     ]
+    # A model can opt into explicit garage paint slots. A new detail
+    # (more spokes or a large decal) must not change which parts tint.
+    slots = {"body": [], "rim": []}
+    for index, (name, *_) in enumerate(palette):
+        role = bpy.data.materials[name].get("moppe_repaint")
+        if role:
+            slots[role].append(index)
+    repaint = ""
+    if any(slots.values()):
+        groups = []
+        for role, indices in slots.items():
+            if indices:
+                values = ", ".join(str(i) for i in indices)
+                hh.append(f"  inline constexpr unsigned {role}_slots[]"
+                          f" {{ {values} }};")
+                groups.append(f"{role}_slots")
+            else:
+                groups.append("{}")
+        hh.append(f"  inline constexpr model_mesh::PaintSlots repaint"
+                  f" {{ {', '.join(groups)} }};")
+        repaint = ", &repaint"
+    hh.append("  // Assemblies, each in its own frame.")
     for name, fv, nv, ft, nt in slices:
         hh.append(
             f'  inline constexpr model_mesh::Mesh {name} {{ "{model}", '
-            f"{fv}u, {nv}u, {ft}u, {nt}u, {film_flag} }};"
+            f"{fv}u, {nv}u, {ft}u, {nt}u, {film_flag}{repaint} }};"
         )
     for index, (name, *_) in enumerate(palette):
         if bpy.data.materials[name].get("moppe_named_paint"):
