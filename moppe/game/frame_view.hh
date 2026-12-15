@@ -504,6 +504,8 @@ namespace moppe::game {
   WalkerPose walker_pose (const Walker& walker,
                           inclination_t look_pitch = 0.0f *
                                                      inclination[u::rad]);
+  // The same equipped hands and camp gestures locally and on the link.
+  WalkerPose on_foot_pose (const GameSession& session, seconds_t time);
   FrameView compose_frame_view (const FrameViewInput& input);
   // The lens play's own view would draw `input` through: the capture
   // camera's, the eyes', or the following camera's, widening with speed.

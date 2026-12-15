@@ -168,23 +168,6 @@ namespace moppe::game {
       return first;
     }
 
-    meters_t parking_radius (Machine m) {
-      switch (m) {
-      case Machine::tractor:
-        return 5.5f * u::m; // Include the trailer.
-      case Machine::helicopter:
-        return mov::Helicopter::rotor_radius + 1.0f * u::m;
-      case Machine::bike:
-        return 3.0f * u::m; // Room to stand beside it.
-      case Machine::boat:
-        return 2.6f * u::m;
-      case Machine::jet_ski:
-        return 1.6f * u::m;
-      default:
-        return machine_kind (m).shadow_radius;
-      }
-    }
-
     // Looks up a machine's assigned bay in the 5-bay trailhead garage.
     std::optional<std::pair<position_t, direction_t>>
     garage_bay_for (const ParkingLot& lot, Machine m) {
@@ -1165,7 +1148,7 @@ namespace moppe::game {
                                    Machine machine,
                                    meters_t target) {
       car.set_trunks (&lot.trunks);
-      const meters_t room = parking_radius (machine);
+      const meters_t room = bay_radius (machine);
       const bool patrol = machine == Machine::police_car;
       const auto road = [&] {
         return find_roadside_pullout (lot,
@@ -1213,7 +1196,7 @@ namespace moppe::game {
         });
       position_t bay = row.value_or (yard);
       for (auto [car, machine] : overflow) {
-        const meters_t room = parking_radius (machine);
+        const meters_t room = bay_radius (machine);
         const auto spot =
           row ? std::optional { lot.ground.trail_point (plan (bay)) }
               : free_space (lot, bay, heading, room, 0, false, vacant);
@@ -1232,9 +1215,27 @@ namespace moppe::game {
     });
   }
 
-  void Parking::make_room (const ParkingLot& lot,
-                           std::span<const Neighbour> neighbours,
-                           int rank) {
+  meters_t Parking::bay_radius (Machine m) {
+    switch (m) {
+    case Machine::tractor:
+      return 5.5f * u::m; // Include the trailer.
+    case Machine::helicopter:
+      return mov::Helicopter::rotor_radius + 1.0f * u::m;
+    case Machine::bike:
+      return 3.0f * u::m; // Room to stand beside it.
+    case Machine::boat:
+      return 2.6f * u::m;
+    case Machine::jet_ski:
+      return 1.6f * u::m;
+    default:
+      return machine_kind (m).shadow_radius;
+    }
+  }
+
+  std::uint32_t Parking::make_room (const ParkingLot& lot,
+                                    std::span<const Neighbour> neighbours,
+                                    int rank) {
+    std::uint32_t moved_bays = 0;
     const auto period = lot.ground.period ();
     const auto distance = [&] (position_t a, position_t b) {
       return length (terrain::torus_offset (plan (a), plan (b), period));
@@ -1249,10 +1250,10 @@ namespace moppe::game {
           (logic.m_sling.hooked && logic.m_sling.load == m) ||
           distance (body.position (), origin) > 1.5f * u::m)
         return;
-      const meters_t room = parking_radius (m);
+      const meters_t room = bay_radius (m);
       const auto overlaps =
         [&] (position_t at, Machine other, position_t there) {
-          return distance (at, there) < room + parking_radius (other);
+          return distance (at, there) < room + bay_radius (other);
         };
       if (std::ranges::none_of (neighbours, [&] (const Neighbour& n) {
             return n.senior && overlaps (body.position (), n.machine, n.at);
@@ -1298,9 +1299,11 @@ namespace moppe::game {
         body.place (*spot, heading, y_of (*spot));
       }
       m_parked[static_cast<int> (m)] = body.position ();
+      moved_bays |= 1u << static_cast<unsigned> (m);
       report_parked (
         lot, machine_kind (m).name, body.position (), "beside a companion");
     });
+    return moved_bays;
   }
 
   void Parking::park_caddy (const ParkingLot& lot) const {

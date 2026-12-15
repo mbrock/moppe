@@ -13,6 +13,7 @@
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/input_frame.hh>
+#include <moppe/game/parking.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/sling.hh>
@@ -158,26 +159,61 @@ namespace moppe::game {
     forget ();
   }
 
-  void Companionship::recompute_outfits () {
-    if (!link) {
-      outfit = Outfit::blue_jacket;
+  void Companionship::prefer (Outfit jacket) {
+    if (preferred == jacket)
       return;
-    }
-    std::vector<std::uint64_t> ids;
-    ids.reserve (peers.size () + 1);
-    ids.push_back (link->player ());
-    for (const RemotePeer& peer : peers)
-      ids.push_back (peer.player);
-    std::ranges::sort (ids);
-    const auto outfit_for = [&] (std::uint64_t id) {
-      const auto it = std::ranges::find (ids, id);
-      const std::size_t rank =
-        it == ids.end () ? 0 : static_cast<std::size_t> (it - ids.begin ());
-      return static_cast<Outfit> (rank % outfit_count);
+    preferred = jacket;
+    recompute_outfits ();
+  }
+
+  AvatarCustomization
+  Companionship::dressed (AvatarCustomization avatar) const {
+    if (preferred != outfit)
+      avatar.jacket = static_cast<std::size_t> (outfit);
+    return avatar;
+  }
+
+  void Companionship::recompute_outfits () {
+    outfit = preferred;
+    if (!link)
+      return;
+    struct Choice {
+      std::uint64_t player;
+      Outfit* jacket;
+      bool duplicate = false;
     };
-    outfit = outfit_for (link->player ());
-    for (RemotePeer& peer : peers)
-      peer.outfit = outfit_for (peer.player);
+    static_assert (max_companions + 1 <= outfit_count);
+    std::vector<Choice> choices { { link->player (), &outfit } };
+    for (auto& peer : peers) {
+      peer.outfit = peer.customization
+                      ? peer.customization->avatar.nearest_outfit ()
+                      : Outfit::blue_jacket;
+      choices.push_back ({ peer.player, &peer.outfit });
+    }
+    std::ranges::sort (choices, {}, &Choice::player);
+    // Reserve all first choices before reassigning any duplicate.
+    std::array<bool, outfit_count> taken {};
+    for (auto& choice : choices) {
+      auto& used = taken[static_cast<std::size_t> (*choice.jacket)];
+      choice.duplicate = used;
+      used = true;
+    }
+    for (auto& choice : choices) {
+      if (!choice.duplicate)
+        continue;
+      const auto vacant = std::ranges::find (taken, false);
+      if (vacant == taken.end ())
+        break;
+      *choice.jacket = static_cast<Outfit> (vacant - taken.begin ());
+      *vacant = true;
+    }
+    for (auto& peer : peers) {
+      if (!peer.customization)
+        continue;
+      peer.dressed = peer.customization->avatar;
+      if (peer.dressed.nearest_outfit () != peer.outfit)
+        peer.dressed.jacket = static_cast<std::size_t> (peer.outfit);
+    }
   }
 
   std::optional<Outfit>
@@ -235,18 +271,8 @@ namespace moppe::game {
     }
     if (state.m_doing == Doing::parachuting ())
       mine.parachute = parachute_pose (session.parachute ());
-    if (state.m_doing == Doing::on_foot ()) {
-      mine.walker = walker_pose (session.walker (), state.m_look_pitch);
-      if (session.hauling ())
-        mine.walker->rope_end = session.rope_end ();
-      mine.walker->rod =
-        rod_pose (state.m_fishing.line, state.m_total_time, sim_time);
-      if (state.m_fire_hose)
-        mine.walker->hose = HosePose { .aim = state.m_fire_hose_aim,
-                                       .spraying = state.m_fire_hose_spraying };
-      mine.walker->canteen = canteen_pose (state.m_canteen, state.m_total_time);
-      mine.walker->holding_phone = state.m_holding_phone;
-    }
+    if (state.m_doing == Doing::on_foot ())
+      mine.walker = on_foot_pose (session, sim_time);
     if (state.m_doing.on_transit ()) {
       mine.bus = state.m_bus;
       mine.bus_seat = state.m_bus_seat;
@@ -262,6 +288,8 @@ namespace moppe::game {
     mine.swing = camp.swing;
     mine.gaze_yaw = camp.gaze_yaw;
     mine.gaze_pitch = camp.gaze_pitch;
+    mine.place_rest = camp.place_rest;
+    mine.place_rest_load = place_rest_load (camp, state.m_total_time);
     mine.hearth_laid = hearth_laid (camp);
     mine.hearth = camp.hearth;
     mine.fire_burn = fire_burn (camp, state.m_total_time);
@@ -275,6 +303,7 @@ namespace moppe::game {
     mine.pan_cooked =
       pan_cooked (camp.pan, state.m_total_time).numerical_value_in (one) *
       proportion[one];
+    mine.pan_turn = camp.pan.turn_at;
     mine.pan_count = static_cast<std::uint8_t> (camp.pan.count);
     std::copy (std::begin (camp.pan.mushrooms),
                std::end (camp.pan.mushrooms),
@@ -310,6 +339,72 @@ namespace moppe::game {
     }
   }
 
+  std::optional<Companionship::Location>
+  Companionship::locate (const GameSession& session,
+                         const CompanionSnapshot& peer) const {
+    if (peer.place_rest_load > .5f * proportion[one])
+      return Location { peer.place_rest.seat, peer.place_rest.forward };
+    if (peer.lying_down ())
+      return Location { hammock_middle (peer.hammock),
+                        hammock_along (peer.hammock) };
+    if (peer.walker)
+      return Location { peer.walker->position, peer.walker->heading };
+    if (peer.pogo)
+      return Location { peer.pogo->position, peer.pogo->heading };
+    if (peer.parachute)
+      return Location { peer.parachute->position, peer.parachute->heading };
+    if (peer.glider)
+      return Location { peer.glider->position, peer.glider->heading };
+
+    const auto seat = passenger_in (peer.mode);
+    const auto machine = seat ? seat : driven_machine (peer.mode);
+    if (!machine)
+      return std::nullopt;
+    const CompanionSnapshot* owner = &peer;
+    if (seat) {
+      if (link && peer.ride_target == link->player ()) {
+        const auto vehicle = session.machine_body (*seat);
+        const auto where = machine_kind (*seat).passenger_seat;
+        return Location { where ? vehicle.point (*where) : vehicle.position,
+                          vehicle.forward };
+      }
+      const auto host = std::ranges::find (
+        active, peer.ride_target, &CompanionSnapshot::player);
+      if (host == active.end ())
+        return std::nullopt;
+      owner = &*host;
+    }
+    return visit (owner->fleet, *machine, [&] (Machine m, const auto& pose) {
+      Location result { seat ? passenger_seat (*owner, m) : pose.position, {} };
+      if constexpr (requires { pose.render_orientation; })
+        result.heading = pose.render_orientation;
+      else
+        result.heading = pose.forward;
+      return result;
+    });
+  }
+
+  void Companionship::leave_ride (GameSession& session) {
+    GameLogicState& state = session.logic ();
+    const auto seat = passenger_in (state.m_doing);
+    if (!seat)
+      return;
+    const auto left =
+      companionship_parts::safe_left (state.m_seat_up, state.m_seat_heading);
+    const auto medium = machine_kind (*seat).medium;
+    const bool water = medium == Medium::water;
+    const bool flying = medium == Medium::air;
+    const auto side = (water ? 1.1f : flying ? 2.0f : 1.4f) * u::m;
+    const auto carry = flying ? 1.f : water ? .5f : .35f;
+    session.walker ().spawn (
+      state.m_seat_position -
+        quantity_cast<isq::position_vector> (along (left, side)),
+      state.m_seat_heading,
+      velocity (velocity_value (state.m_seat_velocity) * carry));
+    state.m_ride_peer = 0;
+    session.set_mode (Doing::on_foot ());
+  }
+
   void Companionship::ride_along (GameSession& session, InputFrame& input) {
     GameLogicState& state = session.logic ();
     const std::uint64_t my_id = link ? link->player () : 0;
@@ -320,30 +415,14 @@ namespace moppe::game {
       });
     session.boat ().set_passenger (someone_in_our_boat);
 
-    const auto find_host = [&] (std::uint64_t id) -> const CompanionSnapshot* {
-      for (const CompanionSnapshot& peer : active)
-        if (peer.player == id)
-          return &peer;
-      return nullptr;
-    };
-
-    if (const std::optional<Machine> seat = passenger_in (state.m_doing)) {
-      const CompanionSnapshot* host = find_host (state.m_ride_peer);
-      const bool aground = host &&
-                           machine_kind (*seat).medium == Medium::water &&
-                           host->mode != Doing::driving (*seat);
-      if (!host || input.toggle_mount || aground) {
-        const direction_t left = companionship_parts::safe_left (
-          state.m_seat_up, state.m_seat_heading);
-        const bool water = machine_kind (*seat).medium == Medium::water;
-        session.walker ().spawn (
-          state.m_seat_position - quantity_cast<isq::position_vector> (
-                                    along (left, (water ? 1.1f : 1.4f) * u::m)),
-          state.m_seat_heading,
-          velocity (velocity_value (state.m_seat_velocity) *
-                    (water ? 0.5f : 0.35f)));
-        state.m_ride_peer = 0;
-        session.set_mode (Doing::on_foot ());
+    const bool kept = resolve_seats (state, my_id, active);
+    if (passenger_in (state.m_doing)) {
+      const auto host = std::ranges::find (
+        active, state.m_ride_peer, &CompanionSnapshot::player);
+      if (host == active.end () || input.toggle_mount || !kept) {
+        if (!kept && !input.toggle_mount)
+          notice ("That seat is no longer free");
+        leave_ride (session);
         input.toggle_mount = false;
         return;
       }
@@ -426,9 +505,27 @@ namespace moppe::game {
             body.towed_mass = session.tractor ().trailer_mass ();
           }
         });
-        body.mass = session.machine_body (machine).mass;
+        const auto local = session.machine_body (machine);
+        body.mass = local.mass;
         body.ours = false;
-        if (!has_authoritative_velocity && peer.strangers_were &&
+        were[i] = body.position;
+        // The first packet can arrive before the newcomer has a chance
+        // to move aside. An overlap at that instant is not an impact.
+        // Once clear, even a return to the same bay is a real collision.
+        const auto bit = 1u << i;
+        const bool shared = (peer.shared_bays & bit) != 0;
+        if (!peer.strangers_were || shared) {
+          const auto separation = (local.position - body.position).magnitude ();
+          const auto clearance =
+            shared ? 2.f * Parking::bay_radius (machine) : 1.5f * u::m;
+          if (separation < clearance) {
+            peer.shared_bays |= bit;
+            continue;
+          }
+          peer.shared_bays &= ~bit;
+        }
+        // Re-parking is a teleport, never estimate a velocity from it.
+        if (!shared && !has_authoritative_velocity && peer.strangers_were &&
             std::isfinite (seconds_value (interval)) &&
             interval > 0.0f * si::second) {
           const displacement_t moved = quantity_cast<isq::displacement> (
@@ -436,7 +533,6 @@ namespace moppe::game {
           if (moved.magnitude () < 5.0f * u::m)
             body.velocity = quantity_cast<isq::velocity> (moved / interval);
         }
-        were[i] = body.position;
         strangers.push_back (body);
       }
       peer.strangers_were = were;
@@ -526,8 +622,12 @@ namespace moppe::game {
           peer->address = addr;
       }
       hear_of_picks (*peer, theirs, mushrooms);
-      if (theirs.customization)
+      if (theirs.customization) {
+        if (!peer->customization ||
+            peer->customization->avatar != theirs.customization->avatar)
+          roster_changed = true;
         peer->customization = theirs.customization;
+      }
       if (!theirs.felled.empty ()) {
         for (const FelledTree& ft : theirs.felled) {
           if (std::ranges::find (peer->felled_ids, ft.tree_index) !=
@@ -638,14 +738,14 @@ namespace moppe::game {
         continue;
       rebase_snapshot (*peer.snapshot, subject, period);
       CompanionSnapshot& theirs = *peer.snapshot;
-      // Peers already send the frying progress. Reconstruct the
-      // automatic turn locally, without another network timer.
-      if (theirs.pan_on && theirs.walker && !theirs.lying_down ())
+      // Solve the grip against the interpolated feet and skillet.
+      if (theirs.pan_on && theirs.walker && !theirs.lying_down () &&
+          theirs.place_rest.kind == PlaceRest::Kind::none)
         tend_pan (*theirs.walker,
                   theirs.pan_place,
                   theirs.pan_yaw,
-                  9.f * u::s * theirs.pan_cooked.numerical_value_in (one),
-                  Pan::auto_turn);
+                  Pan::frying * theirs.pan_cooked.numerical_value_in (one),
+                  theirs.pan_turn);
       if (theirs.mode == Doing::on_foot () && theirs.walker &&
           theirs.walker->skate.equipped && !theirs.lying_down ()) {
         peer.snow.last.reset ();
@@ -731,6 +831,7 @@ namespace moppe::game {
     if (!link->due ())
       return;
     CompanionSnapshot mine = snapshot_of (session, world, day_turning);
+    mine.parking_marks = parking_marks;
     const std::uint32_t seq = snapshots_sent++;
     const std::vector<std::uint32_t>& picked = session.logic ().m_basket.picked;
     mine.pick_count = static_cast<std::uint32_t> (picked.size ());
@@ -770,6 +871,7 @@ namespace moppe::game {
                             BlobShadow& blob,
                             const map::SurfaceGeometry& surface,
                             const WorldGround& ground) {
+    const auto local = dressed (logic.m_customization.avatar);
     for (const RemotePeer& peer : peers) {
       if (!peer.snapshot)
         continue;
@@ -782,7 +884,7 @@ namespace moppe::game {
           seat && logic.m_ride_peer == peer.player) {
         Riders& who = riders[static_cast<std::size_t> (*seat)];
         who.passenger = outfit;
-        who.passenger_avatar = &logic.m_customization.avatar;
+        who.passenger_avatar = &local;
         who.passenger_headless = logic.m_cam_mode == CAM_HELMET;
       }
       for (const RemotePeer& other : peers) {
@@ -793,8 +895,7 @@ namespace moppe::game {
             seat && other.snapshot->ride_target == peer.player) {
           Riders& who = riders[static_cast<std::size_t> (*seat)];
           who.passenger = other.outfit;
-          who.passenger_avatar =
-            other.customization ? &other.customization->avatar : nullptr;
+          who.passenger_avatar = other.avatar ();
           who.passenger_headless = false;
         }
       }
@@ -808,7 +909,11 @@ namespace moppe::game {
       }
 
       basket.clear ();
-      for (std::size_t i = theirs.pick_used; i < peer.picks.size (); ++i)
+      // Inventory updates can arrive ahead of the interpolated hands.
+      const auto visible = std::span (peer.picks)
+                             .first (std::min<std::size_t> (
+                               theirs.pick_count, peer.picks.size ()));
+      for (std::size_t i = theirs.pick_used; i < visible.size (); ++i)
         if (mushrooms.has_site (peer.picks[i]))
           basket.push_back (mushrooms.site (peer.picks[i]));
       pan.clear ();
@@ -829,8 +934,7 @@ namespace moppe::game {
       PlayerRenderState state {
         .owner_slot = peer.slot,
         .outfit = peer.outfit,
-        .avatar_style =
-          peer.customization ? &peer.customization->avatar : nullptr,
+        .avatar_style = peer.avatar (),
         .vehicle_style =
           peer.customization ? &peer.customization->vehicle : nullptr,
         .headless = false,
@@ -851,6 +955,8 @@ namespace moppe::game {
         .swing = theirs.swing,
         .gaze_yaw = theirs.gaze_yaw,
         .gaze_pitch = theirs.gaze_pitch,
+        .place_rest = theirs.place_rest,
+        .place_rest_load = theirs.place_rest_load,
         .hearth_laid = theirs.hearth_laid,
         .hearth = theirs.hearth,
         .fire_burn = theirs.fire_burn,
@@ -863,10 +969,13 @@ namespace moppe::game {
         .pan_fish = theirs.pan_has_fish ? &theirs.pan_fish : nullptr,
         .pan_eggs = theirs.pan_eggs,
         .pan_motion =
-          pan_motion (9.f * u::s * theirs.pan_cooked.numerical_value_in (one),
-                      Pan::auto_turn),
+          pan_motion (Pan::frying * theirs.pan_cooked.numerical_value_in (one),
+                      theirs.pan_turn),
         .walker = draw_walker ? &*theirs.walker : nullptr,
         .basket = basket,
+        .pick_base = draw_walker
+                       ? pick_origin (mushrooms, *theirs.walker, visible)
+                       : std::nullopt,
         .glider = theirs.glider ? &*theirs.glider : nullptr,
         .pogo = theirs.pogo ? &*theirs.pogo : nullptr,
         .parachute = theirs.parachute ? &*theirs.parachute : nullptr,
@@ -887,7 +996,13 @@ namespace moppe::game {
           length (plan (theirs.walker->position) -
                   plan (frame.camera.position)) >= 70.f * u::m)
         continue;
-      if (theirs.hung && theirs.hammock_load > .001f * proportion[one])
+      if (theirs.place_rest_load > .5f * proportion[one])
+        figure::cast_shadow (r,
+                             pose_place_rest (theirs.place_rest,
+                                              theirs.gaze_yaw,
+                                              theirs.gaze_pitch,
+                                              frame.lighting.time));
+      else if (theirs.hung && theirs.hammock_load > .001f * proportion[one])
         figure::cast_shadow (
           r,
           pose_settling (

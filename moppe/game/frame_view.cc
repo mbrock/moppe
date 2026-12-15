@@ -395,6 +395,40 @@ namespace moppe::game {
     };
   }
 
+  WalkerPose on_foot_pose (const GameSession& session, seconds_t time) {
+    const auto& logic = session.logic ();
+    WalkerPose pose = walker_pose (session.walker (), logic.m_look_pitch);
+    if (logic.m_fire_hose)
+      pose.hose = HosePose { .aim = logic.m_fire_hose_aim,
+                             .spraying = logic.m_fire_hose_spraying };
+    pose.canteen = canteen_pose (logic.m_canteen, logic.m_total_time);
+    pose.holding_phone = logic.m_holding_phone;
+    const Camp& camp = logic.m_camp;
+    if (camp.pan.on && !camp.resting) {
+      tend_pan (pose,
+                camp.pan.place,
+                camp.pan.yaw,
+                seconds_between (logic.m_total_time, camp.pan.since),
+                camp.pan.turn_at);
+    } else if (!camp.resting) {
+      const auto since = seconds_between (logic.m_total_time, camp.ate_time);
+      pose.bite =
+        quantity_cast<proportion> (band (.11f * u::s, .76f * u::s, since) *
+                                   band (1.59f * u::s, 1.03f * u::s, since));
+    }
+    const Basket& basket = logic.m_basket;
+    if (!basket.last_egg && !basket.last_refused &&
+        basket.used < basket.picked.size () && !logic.m_camp.resting)
+      pose.pick_age = std::clamp (
+        seconds_between (logic.m_total_time, basket.last_reach_time),
+        seconds_t {},
+        WalkerPose::pick_time);
+    if (session.hauling ())
+      pose.rope_end = session.rope_end ();
+    pose.rod = rod_pose (logic.m_fishing.line, logic.m_total_time, time);
+    return pose;
+  }
+
   FrameView compose_frame_view (const FrameViewInput& input) {
     const GameLogicState& logic = input.session.logic ();
     const bool cinematic = input.scene == FrameSceneMode::Cinematic;
@@ -615,42 +649,8 @@ namespace moppe::game {
     }
     if (logic.m_doing == Doing::parachuting ())
       result.actors.parachute = parachute_pose (input.session.parachute ());
-    if (logic.m_doing == Doing::on_foot ()) {
-      result.actors.walker =
-        walker_pose (input.session.walker (), logic.m_look_pitch);
-      if (logic.m_fire_hose)
-        result.actors.walker->hose =
-          HosePose { .aim = logic.m_fire_hose_aim,
-                     .spraying = logic.m_fire_hose_spraying };
-      result.actors.walker->canteen =
-        canteen_pose (logic.m_canteen, logic.m_total_time);
-      result.actors.walker->holding_phone = logic.m_holding_phone;
-      const Camp& camp = logic.m_camp;
-      if (camp.pan.on && !camp.resting) {
-        tend_pan (*result.actors.walker,
-                  camp.pan.place,
-                  camp.pan.yaw,
-                  seconds_between (logic.m_total_time, camp.pan.since),
-                  camp.pan.turn_at);
-      } else if (!camp.resting) {
-        const auto since = seconds_between (logic.m_total_time, camp.ate_time);
-        result.actors.walker->bite =
-          quantity_cast<proportion> (band (.11f * u::s, .76f * u::s, since) *
-                                     band (1.59f * u::s, 1.03f * u::s, since));
-      }
-      const Basket& basket = logic.m_basket;
-      if (!basket.last_egg && !basket.last_refused &&
-          basket.used < basket.picked.size () && !logic.m_camp.resting)
-        result.actors.walker->pick_age = std::clamp (
-          seconds_between (logic.m_total_time, basket.last_reach_time),
-          seconds_t {},
-          WalkerPose::pick_time);
-    }
-    if (result.actors.walker && input.session.hauling ())
-      result.actors.walker->rope_end = input.session.rope_end ();
-    if (result.actors.walker)
-      result.actors.walker->rod =
-        rod_pose (logic.m_fishing.line, logic.m_total_time, lighting.time);
+    if (logic.m_doing == Doing::on_foot ())
+      result.actors.walker = on_foot_pose (input.session, lighting.time);
     if (logic.m_doing == Doing::driving (Machine::boat))
       result.actors.helm_rod =
         rod_pose (logic.m_fishing.line, logic.m_total_time, lighting.time);

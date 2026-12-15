@@ -1228,6 +1228,8 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     moppe/game/demo_pilot.cc
     moppe/game/parking.cc
     moppe/game/sky_clock.cc
+    moppe/game/companionship.cc
+    moppe/game/player_render.cc
   )
   target_link_libraries(moppe-tests PRIVATE moppe-engine)
   target_compile_definitions(moppe-tests PRIVATE

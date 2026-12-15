@@ -4,18 +4,18 @@
     "Checkpoints & caches": {
       "share": 99.3,
       "files": 5,
-      "typed": 137,
+      "typed": 138,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 36
     },
     "Companion / multiplayer": {
-      "share": 98.2,
+      "share": 98.3,
       "files": 12,
-      "typed": 272,
+      "typed": 283,
       "raw_float": 5,
       "raw_vector": 0,
-      "escapes": 117
+      "escapes": 120
     },
     "Developer tools & site": {
       "share": 70.0,
@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 97.2,
       "files": 105,
-      "typed": 5574,
+      "typed": 5576,
       "raw_float": 50,
       "raw_vector": 109,
       "escapes": 2943
@@ -52,10 +52,10 @@
     "HUD & map": {
       "share": 89.7,
       "files": 10,
-      "typed": 1616,
+      "typed": 1623,
       "raw_float": 178,
       "raw_vector": 8,
-      "escapes": 584
+      "escapes": 590
     },
     "NHAL renderer": {
       "share": 55.4,
@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 91.0,
       "files": 96,
-      "typed": 3922,
+      "typed": 3927,
       "raw_float": 256,
       "raw_vector": 132,
       "escapes": 2141
@@ -122,12 +122,12 @@
       "escapes": 780
     },
     "Tests": {
-      "share": 58.7,
+      "share": 58.8,
       "files": 101,
-      "typed": 1581,
-      "raw_float": 882,
+      "typed": 1588,
+      "raw_float": 883,
       "raw_vector": 229,
-      "escapes": 2071
+      "escapes": 2082
     },
     "Vehicles & on-foot body": {
       "share": 90.1,

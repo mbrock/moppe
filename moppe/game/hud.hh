@@ -17,6 +17,7 @@
 #include <moppe/render/text.hh>
 #include <moppe/terrain/torus.hh>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -350,11 +351,14 @@ namespace moppe {
         struct PeerLine {
           DisplayColor jacket { 0.85f, 0.85f, 0.85f };
           std::string name;
-          std::string address;
+          std::string activity;
+          std::string distance;
+          bool ride = false;
           int delay_ms = 0;
         };
         bool active = false;
         bool editing = false;
+        bool pad = false;
         int chosen = 0;
         DisplayColor self_jacket { 0.22f, 0.45f, 0.78f };
         std::string self_name;
@@ -363,6 +367,27 @@ namespace moppe {
         std::string input;
         std::string error_line;
         std::vector<PeerLine> peers;
+        bool on_foot = false;
+        // Transport choices 0..3, then the roster in display order.
+        static constexpr int connections = 4;
+        struct Selection {
+          // Follow the same friend through arrivals and departures.
+          int connection = 0;
+          std::uint64_t player = 0;
+          int row (std::span<const CompanionSnapshot> friends) const;
+          void select (std::span<const CompanionSnapshot> friends, int choice);
+        };
+        struct Layout {
+          points_t x, y, unit;
+          int friends;
+          points_t row (int choice) const;
+          int hit (points_t px, points_t py) const;
+        };
+        static constexpr points_t panel_height (int rows,
+                                                points_t unit = 1.f * u::pt) {
+          return (317.f + 32.f * std::max (1, rows)) * unit;
+        }
+        Layout layout (points_t width, points_t height) const;
       };
 
       void draw_multiplayer_menu (render::DrawList& dl,

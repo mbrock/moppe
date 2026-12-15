@@ -47,9 +47,15 @@ namespace moppe::game {
     std::string address;
     Outfit outfit = Outfit::green_jacket;
     std::optional<PlayerCustomization> customization;
+    AvatarCustomization dressed;
+    const AvatarCustomization* avatar () const {
+      return customization ? &dressed : nullptr;
+    }
     CompanionTrack track;
     std::optional<CompanionSnapshot> snapshot;
     std::optional<std::array<position_t, machine_count>> strangers_were;
+    // Which machines still overlap their twin in the common spawn bay.
+    std::uint32_t shared_bays = 0;
     std::vector<std::uint32_t> picks;
     std::vector<std::uint32_t> felled_ids;
     std::vector<CutStump> stumps;
@@ -78,7 +84,8 @@ namespace moppe::game {
       last_logged_elsewhere.clear ();
       incoming_chats.clear ();
       outgoing_chat_hold = 0.f * u::s;
-      outfit = Outfit::blue_jacket;
+      outfit = preferred;
+      parking_marks = 0;
     }
 
     // Queues a phone chat message for transmission on outgoing companion
@@ -141,6 +148,9 @@ namespace moppe::game {
     // and how they move from frame to frame.
     void meet_strangers (const GameSession& session, seconds_t interval);
 
+    // Use the last known seat, even after the host has disappeared.
+    static void leave_ride (GameSession& session);
+
     // Keeping the passenger's seat in whichever peer's machine we sit in,
     // and leaving it by the mount key or when they go.
     void ride_along (GameSession& session, InputFrame& input);
@@ -183,12 +193,22 @@ namespace moppe::game {
     // Tells this player what became of companions, on the HUD and the log.
     void notice (std::string words);
 
-    // Recomputes deterministic outfits for this player and all peers from
-    // their sorted player IDs.
+    // Preserve chosen jackets where possible, resolve duplicates by ID.
+    void prefer (Outfit jacket);
+    AvatarCustomization dressed (AvatarCustomization avatar) const;
     void recompute_outfits ();
 
     // Outfit of peer with `player_id`, if present.
     std::optional<Outfit> outfit_of (std::uint64_t player_id) const;
+
+    struct Location {
+      position_t position;
+      direction_t heading;
+    };
+    // Includes passengers in my fleet and passengers in a third
+    // player's fleet. Until their host is known, omit the marker.
+    std::optional<Location> locate (const GameSession& session,
+                                    const CompanionSnapshot& peer) const;
 
     // Active rebased snapshots for surroundings/HUD/rendering this frame.
     std::span<const CompanionSnapshot> snapshots () const {
@@ -211,11 +231,13 @@ namespace moppe::game {
     // Leading day hour across peers; negative when none have a turning day.
     clock_time_t hours = clock_time (-1.0);
     bool rode_along = false;
-    // What this player wears; peers wear distinct outfits by sorted ID.
+    // Never change a saved customization to distinguish companions.
+    Outfit preferred = Outfit::blue_jacket;
     Outfit outfit = Outfit::blue_jacket;
     bool elsewhere = false;
     std::string elsewhere_note;
     std::string last_logged_elsewhere;
+    std::uint32_t parking_marks = 0;
     std::uint32_t snapshots_sent = 0;
     // The clock this player's snapshots are stamped by.
     link_time_t pose_clock = link_time (0.0);

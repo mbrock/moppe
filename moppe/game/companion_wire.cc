@@ -17,7 +17,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 34;
+      constexpr std::uint8_t wire_version = 35;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -50,6 +50,20 @@ namespace moppe::game {
       constexpr std::uint32_t has_chat = 1u << 28;
       constexpr std::uint32_t walker_skating = 1u << 29;
       constexpr std::uint32_t walker_stop_left = 1u << 30;
+      constexpr std::uint32_t has_activity = 1u << 31;
+
+      // No extra bytes in an ordinary foot or vehicle packet.
+      constexpr std::uint8_t picking = 1u << 0;
+      constexpr std::uint8_t eating = 1u << 1;
+      constexpr std::uint8_t resting = 1u << 2;
+
+      std::uint8_t activities (const CompanionSnapshot& s) {
+        if (!s.walker)
+          return 0;
+        return (s.walker->pick_age < WalkerPose::pick_time ? picking : 0) |
+               (s.walker->bite > proportion_t {} ? eating : 0) |
+               (s.place_rest.kind != PlaceRest::Kind::none ? resting : 0);
+      }
 
       constexpr FixedScale q_scale (scale_factor_t enc, scale_factor_t dec) {
         return { enc, dec };
@@ -112,6 +126,7 @@ namespace moppe::game {
           (s.walker && s.walker->hose && s.walker->hose->spraying) ||
           (s.pogo && s.pogo->hose && s.pogo->hose->spraying);
         return bit (s.glider.has_value (), has_glider) |
+               bit (activities (s) != 0, has_activity) |
                bit (s.glider && s.glider->bike_attached, glider_carries_bike) |
                bit (s.pogo.has_value (), has_pogo) |
                bit (s.parachute.has_value (), has_parachute) |
@@ -143,7 +158,7 @@ namespace moppe::game {
                bit (s.chat_seq != 0 && !s.chat_text.empty (), has_chat);
       }
 
-      // ---- Symmetric declarative wire schemas (Protocol v28) ----
+      // ---- Symmetric declarative wire schemas ----
 
       constexpr auto visit_world_info = [] (auto& io, auto& info) {
         io.fields (info.seed,
@@ -619,9 +634,45 @@ namespace moppe::game {
                              position_value (s.hammock.strap[0])) >= 0.25f);
       }
 
+      void visit_activity (auto& io, auto& s) {
+        std::uint8_t flags = 0;
+        if constexpr (io.is_writer)
+          flags = activities (s);
+        io.field (flags);
+        if (!s.walker || (flags & ~(picking | eating | resting))) {
+          io.spoil ();
+          return;
+        }
+        if (flags & picking)
+          io.template fixed<std::uint8_t> (
+            s.walker->pick_age,
+            q_scale (250.f * scale_factor[one], .004f * scale_factor[one]),
+            seconds_t {},
+            WalkerPose::pick_time);
+        if (flags & eating)
+          io.unit_u8 (s.walker->bite);
+        if (flags & resting) {
+          io.enum_byte (s.place_rest.kind, 3);
+          io.field (s.place_rest.seat);
+          io.dir_i16 (s.place_rest.forward, forward_z ());
+          io.unit_u8 (s.place_rest_load);
+          if (!s.hung)
+            io.fields (s.gaze_yaw, s.gaze_pitch);
+          if constexpr (io.is_reader)
+            io.check (s.place_rest.kind != PlaceRest::Kind::none);
+        }
+      }
+
       void visit_pan (auto& io, auto& s, bool has_fish) {
         io.fields (s.pan_place, s.pan_yaw);
         io.clamped (s.pan_cooked, unit_lo, 2.0f * proportion[one]);
+        // Repeat the chosen time with the pan, so a dropped datagram
+        // or a late arrival cannot turn the food twice.
+        io.template fixed<std::uint8_t> (
+          s.pan_turn,
+          q_scale (40.f * scale_factor[one], .025f * scale_factor[one]),
+          2.8f * u::s,
+          Pan::auto_turn);
         io.fields (s.pan_count, s.pan_eggs);
         if constexpr (io.is_reader)
           io.check (s.pan_count <= Pan::room && s.pan_eggs <= Pan::room);
@@ -667,10 +718,10 @@ namespace moppe::game {
           flags = pack_flags (s);
           mask = s.fleet_mask & all_machines_mask;
         }
-        io.fields (flags, mask);
+        io.fields (flags, mask, s.parking_marks);
         if constexpr (io.is_reader) {
           s.fleet_mask = mask;
-          io.check ((mask & ~all_machines_mask) == 0);
+          io.check (((mask | s.parking_marks) & ~all_machines_mask) == 0);
           if (!io.good ())
             return;
           s.jeep_in_pickup = (flags & jeep_stowed) != 0;
@@ -722,6 +773,8 @@ namespace moppe::game {
           });
         if (flags & is_hung)
           visit_hammock (io, s);
+        if (flags & has_activity)
+          visit_activity (io, s);
         if (flags & has_hearth) {
           io.field (s.hearth);
           io.clamped (s.fire_burn, unit_lo, unit_hi);

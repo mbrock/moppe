@@ -34,6 +34,20 @@ namespace moppe::game {
     }
   }
 
+  std::optional<position_t>
+  pick_origin (const MushroomPatch& mushrooms,
+               const WalkerPose& walker,
+               std::span<const std::uint32_t> picked) {
+    if (walker.pick_age >= WalkerPose::pick_time || picked.empty () ||
+        !mushrooms.has_site (picked.back ()))
+      return std::nullopt;
+    const auto at = mushrooms.base_near (picked.back (), walker.position);
+    // A pick can be followed by a teleport in the same gesture.
+    if ((at - walker.position).magnitude () > 4.f * u::m)
+      return std::nullopt;
+    return at;
+  }
+
   void draw_player (render::Renderer& r,
                     render::DrawList& dl,
                     seconds_t time,
@@ -149,6 +163,14 @@ namespace moppe::game {
                      { &surface, &ground.trunks },
                      &blob);
     }
+
+    if (player.pick_base && player.walker && !player.basket.empty ())
+      render_pick (dl,
+                   *player.walker,
+                   time,
+                   player.basket.back (),
+                   *player.pick_base,
+                   { &surface, &ground.trunks });
 
     if (player.glider) {
       blob.draw (dl, surface, player.glider->position, 3.4f * u::m);

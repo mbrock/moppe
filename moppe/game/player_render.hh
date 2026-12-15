@@ -27,6 +27,10 @@
 #include <span>
 
 namespace moppe::game {
+  std::optional<position_t> pick_origin (const MushroomPatch& mushrooms,
+                                         const WalkerPose& walker,
+                                         std::span<const std::uint32_t> picked);
+
   struct PlayerRenderState {
     std::uint32_t owner_slot = 0;
     Outfit outfit = Outfit::blue_jacket;
@@ -71,6 +75,7 @@ namespace moppe::game {
     // Active on-foot / airborne / carried-equipment body.
     const WalkerPose* walker = nullptr;
     std::span<const MushroomSite> basket;
+    std::optional<position_t> pick_base;
     const GliderPose* glider = nullptr;
     const PogoPose* pogo = nullptr;
     const ParachutePose* parachute = nullptr;

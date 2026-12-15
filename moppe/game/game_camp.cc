@@ -34,27 +34,8 @@ namespace moppe {
 
     std::optional<position_t>
     MoppeGame::peer_position (const CompanionSnapshot& peer) const {
-      if (auto seat = passenger_in (peer.mode)) {
-        if (m_company.link && peer.ride_target == m_company.link->player ())
-          return session ().machine_body (*seat).position;
-        for (const RemotePeer& driver : m_company.peers)
-          if (driver.player == peer.ride_target && driver.snapshot)
-            return passenger_seat (*driver.snapshot, *seat);
-        return std::nullopt;
-      }
-      if (peer.walker)
-        return peer.walker->position;
-      if (peer.glider)
-        return peer.glider->position;
-      if (peer.pogo)
-        return peer.pogo->position;
-      if (peer.parachute)
-        return peer.parachute->position;
-      if (auto machine = driven_machine (peer.mode))
-        return visit (
-          peer.fleet, *machine, [] (Machine, const auto& pose) -> position_t {
-            return pose.position;
-          });
+      if (auto location = m_company.locate (session (), peer))
+        return location->position;
       return std::nullopt;
     }
 

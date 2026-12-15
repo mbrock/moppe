@@ -1167,7 +1167,7 @@ namespace moppe::game {
 
   doneness_t pan_cooked (const Pan& pan, play_time_t now) {
     // Fried in nine seconds, kept until forty, burnt fourteen after.
-    constexpr seconds_t frying = 9.0f * u::s;
+    constexpr seconds_t frying = Pan::frying;
     constexpr seconds_t keeping = 40.0f * u::s;
     constexpr seconds_t burning = 14.0f * u::s;
     const seconds_t age = seconds_between (now, pan.since);

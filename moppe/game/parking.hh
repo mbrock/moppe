@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <utility>
@@ -35,9 +36,12 @@ namespace moppe::game {
       position_t at;
       bool senior;
     };
-    void make_room (const ParkingLot& lot,
-                    std::span<const Neighbour> neighbours,
-                    int rank);
+    // Includes room for trailers, rotors and moored watercraft.
+    static meters_t bay_radius (Machine machine);
+    // Returns a bit per machine moved to a new bay.
+    std::uint32_t make_room (const ParkingLot& lot,
+                             std::span<const Neighbour> neighbours,
+                             int rank);
 
     // The boat lies at the water's edge of the sea, the nearest open
     // shore of it to the spawn (or, with no sea in reach or with

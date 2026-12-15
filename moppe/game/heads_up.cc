@@ -26,60 +26,18 @@
 
 namespace moppe::game {
   namespace {
-    // Where the other player is: on foot, in the air, or in the machine
-    // they drive, and, `over_driver`, as high over it as they sit.
-    position_t whereabouts (const CompanionSnapshot& theirs, bool over_driver) {
-      if (theirs.walker)
-        return theirs.walker->position;
-      if (theirs.pogo)
-        return theirs.pogo->position;
-      if (theirs.parachute)
-        return theirs.parachute->position;
-      if (theirs.glider)
-        return theirs.glider->position;
-      const Machine machine =
-        driven_machine (theirs.mode).value_or (Machine::bike);
-      const position_t at = visit (
-        theirs.fleet, machine, [] (Machine, const auto& pose) -> position_t {
-          return pose.position;
-        });
-      if (!over_driver)
-        return at;
-      return at +
-             quantity_cast<isq::position_vector> (displacement (
-               0.0f * u::m, machine_kind (machine).driver_mark, 0.0f * u::m));
-    }
-
-    direction_t whereabouts_heading (const CompanionSnapshot& theirs) {
-      if (theirs.walker)
-        return theirs.walker->heading;
-      if (theirs.pogo)
-        return theirs.pogo->heading;
-      if (theirs.parachute)
-        return theirs.parachute->heading;
-      if (theirs.glider)
-        return theirs.glider->heading;
-      const Machine machine =
-        driven_machine (theirs.mode).value_or (Machine::bike);
-      return visit (
-        theirs.fleet, machine, [] (Machine, const auto& pose) -> direction_t {
-          if constexpr (requires { pose.render_orientation; })
-            return pose.render_orientation;
-          else
-            return pose.forward;
-        });
-    }
-
     bool sharing_ride_with (const GameLogicState& logic,
                             std::uint64_t my_id,
                             const RemotePeer& peer,
                             const CompanionSnapshot& theirs) {
-      if (passenger_in (logic.m_doing) &&
-          (logic.m_ride_peer == 0 || logic.m_ride_peer == peer.player))
-        return true;
-      if (passenger_in (theirs.mode) &&
-          (theirs.ride_target == 0 || theirs.ride_target == my_id))
-        return true;
+      // A passenger waiting in a parked machine still needs to see
+      // its owner walking over, and the owner needs to see them.
+      if (const auto seat = passenger_in (logic.m_doing))
+        return logic.m_ride_peer == peer.player &&
+               driven_machine (theirs.mode) == seat;
+      if (const auto seat = passenger_in (theirs.mode))
+        return theirs.ride_target == my_id &&
+               driven_machine (logic.m_doing) == seat;
       return false;
     }
 
@@ -1118,8 +1076,14 @@ namespace moppe::game {
           sharing_ride_with (logic, my_id, peer, *peer.snapshot))
         continue;
       const CompanionSnapshot& theirs = *peer.snapshot;
-      const position_t at = terrain::nearest_image (
-        whereabouts (theirs, true), frame.camera.position, world_period);
+      const auto location = w.company.locate (w.session, theirs);
+      if (!location)
+        continue;
+      position_t at = terrain::nearest_image (
+        location->position, frame.camera.position, world_period);
+      if (auto machine = driven_machine (theirs.mode))
+        at += quantity_cast<isq::position_vector> (displacement (
+          0.f * u::m, machine_kind (*machine).driver_mark, 0.f * u::m));
       // Vivid jacket colour so even young players spot a companion at a glance.
       const DisplayColor jacket =
         mix_display (figure::jacket_colour (peer.outfit, pale),
@@ -1498,11 +1462,13 @@ namespace moppe::game {
           sharing_ride_with (logic, my_id, peer, *peer.snapshot))
         continue;
       const CompanionSnapshot& theirs = *peer.snapshot;
-      const position_t at = whereabouts (theirs, false);
+      const auto location = w.company.locate (w.session, theirs);
+      if (!location)
+        continue;
       marks.push_back (
         { .kind = Mark::Kind::Companion,
-          .position = on_map (at),
-          .heading = whereabouts_heading (theirs),
+          .position = on_map (location->position),
+          .heading = location->heading,
           .colour = figure::jacket_colour (peer.outfit, dark),
           .name = single_peer ? "companion" : outfit_name (peer.outfit),
           .keep_bearing = true });
@@ -2044,7 +2010,10 @@ namespace moppe::game {
     Hud::MultiplayerView view;
     view.active = w.company.link != nullptr;
     view.editing = multiplayer_editing;
-    view.chosen = multiplayer_choice;
+    view.pad = using_gamepad;
+    view.chosen = multiplayer_selection.row (w.company.snapshots ());
+    view.on_foot = w.session.logic ().m_doing == Doing::on_foot () &&
+                   !w.session.logic ().m_on_moon;
     view.input = multiplayer_input;
     const DisplayColor pale (0.85f, 0.85f, 0.85f);
     view.self_jacket = figure::jacket_colour (w.company.outfit, pale);
@@ -2076,10 +2045,44 @@ namespace moppe::game {
       view.error_line = w.company.elsewhere_note;
 
     for (const RemotePeer& peer : w.company.peers) {
+      if (!peer.snapshot)
+        continue;
+      const auto& guest = *peer.snapshot;
       Hud::MultiplayerView::PeerLine line;
       line.jacket = figure::jacket_colour (peer.outfit, pale);
       line.name = outfit_name (peer.outfit);
-      line.address = peer.address;
+      line.activity = travel_label (guest.mode);
+      if (guest.lying_down () || guest.place_rest_load > .5f * proportion[one])
+        line.activity = "Resting";
+      else if (guest.walker && guest.walker->skate.equipped)
+        line.activity = "Ice skating";
+      else if (guest.walker && guest.walker->swimming)
+        line.activity = "Swimming";
+      else if ((guest.walker && guest.walker->rod) || guest.helm_rod)
+        line.activity = "Fishing";
+      else if (guest.walker && guest.pan_on &&
+               length (plan (guest.walker->position) - plan (guest.pan_place)) <
+                 pan_reach)
+        line.activity = "Cooking";
+      if (const auto vehicle = driven_machine (guest.mode))
+        line.ride = view.on_foot &&
+                    seat_available (guest, *vehicle, w.company.snapshots ());
+      if (auto location = w.company.locate (w.session, guest)) {
+        const auto range =
+          length (terrain::torus_offset (plan (w.session.subject_position ()),
+                                         plan (location->position),
+                                         w.ground.period ()));
+        char distance[32];
+        if (range < 1000.f * u::m)
+          std::snprintf (
+            distance, sizeof distance, "%.0f m", meters_value (range));
+        else
+          std::snprintf (distance,
+                         sizeof distance,
+                         "%.1f km",
+                         range.numerical_value_in (u::km));
+        line.distance = distance;
+      }
       line.delay_ms = static_cast<int> (std::lround (
         peer.track.delay ().numerical_value_in (mp_units::si::second) *
         1000.0));

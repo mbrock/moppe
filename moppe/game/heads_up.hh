@@ -111,9 +111,11 @@ namespace moppe::game {
     std::optional<position_t> skating_lake;
     // J in play opens the multiplayer menu (Hud::draw_multiplayer_menu).
     bool multiplayer_open = false;
-    int multiplayer_choice = 0;
+    bool multiplayer_from_menu = false;
+    Hud::MultiplayerView::Selection multiplayer_selection;
     bool multiplayer_editing = false;
     std::string multiplayer_input;
+    Hud::MultiplayerView multiplayer_view (const HudWorld& w) const;
     // The lists the HUD is drawn into, the loading and game-over screens
     // too.
     render::DrawList dl;
@@ -207,8 +209,6 @@ namespace moppe::game {
                    std::span<const MapSheet::Mark> marks,
                    int width_pts,
                    int height_pts);
-
-    Hud::MultiplayerView multiplayer_view (const HudWorld& w) const;
 
     // What the waymarks and prompts remember from frame to frame.
     VehicleWaymarks m_vehicle_waymarks;

@@ -58,7 +58,12 @@ namespace moppe {
           ++senior_count;
         for_each_machine (peer.fleet, [&] (Machine m, const auto& pose) {
           if (m != Machine::jeep || !peer.jeep_in_pickup)
-            neighbours.push_back ({ m, pose.position, they_are_senior });
+            // Someone already at the wheel always keeps the bay.
+            neighbours.push_back (
+              { m,
+                pose.position,
+                they_are_senior || driven_machine (peer.mode) == m ||
+                  (peer.sling_hooked && peer.sling_load == m) });
         });
       };
 
@@ -74,10 +79,11 @@ namespace moppe {
           consider_peer (arrived);
       }
 
-      if (!senior_count)
+      if (std::ranges::none_of (neighbours, &Parking::Neighbour::senior))
         return;
       const position_t before = session ().bike ().position ();
-      m_parking.make_room (parking_lot (), neighbours, senior_count);
+      m_company.parking_marks ^= m_parking.make_room (
+        parking_lot (), neighbours, std::max (1, senior_count));
       const position_t place = session ().bike ().position ();
       if (place == before)
         return;
@@ -128,10 +134,8 @@ namespace moppe {
 
     void MoppeGame::connect_multiplayer (const std::string& target) {
       m_phone.clear_dispatch ();
-      if (m_session && passenger_in (logic ().m_doing)) {
-        session ().set_mode (Doing::on_foot ());
-        logic ().m_ride_peer = 0;
-      }
+      if (m_session)
+        Companionship::leave_ride (session ());
       m_company.seek (target);
       if (m_company.link && m_ready)
         m_company.link->set_world (this_world_summary ());
@@ -139,11 +143,127 @@ namespace moppe {
 
     void MoppeGame::disconnect_multiplayer () {
       m_phone.clear_dispatch ();
-      if (m_session && passenger_in (logic ().m_doing)) {
-        session ().set_mode (Doing::on_foot ());
-        logic ().m_ride_peer = 0;
-      }
+      if (m_session)
+        Companionship::leave_ride (session ());
       m_company.disconnect ();
+    }
+
+    void MoppeGame::step_multiplayer (int delta) {
+      const auto row =
+        m_heads_up.multiplayer_selection.row (m_company.snapshots ());
+      m_heads_up.multiplayer_selection.select (m_company.snapshots (),
+                                               row < 0 ? 0 : row + delta);
+    }
+
+    void MoppeGame::multiplayer_point (points_t x, points_t y, bool click) {
+      if (!m_renderer || m_heads_up.multiplayer_editing)
+        return;
+      const auto inset = platform::safe_insets ();
+      const auto view = m_heads_up.multiplayer_view (hud_world ());
+      const auto panel = view.layout (
+        m_renderer->width_pts () * u::pt - (inset.left + inset.right),
+        m_renderer->height_pts () * u::pt - (inset.top + inset.bottom));
+      const int row = panel.hit (x - inset.left, y - inset.top);
+      if (row < 0)
+        return;
+      m_heads_up.multiplayer_selection.select (m_company.snapshots (), row);
+      if (!click)
+        return;
+      const int i = row - Hud::MultiplayerView::connections;
+      const bool ride = i >= 0 && view.peers[i].ride &&
+                        x - inset.left > panel.x + 113.f * panel.unit;
+      handle_key (
+        ride ? platform::Key::Mount : platform::Key::Enter, true, false);
+    }
+
+    void MoppeGame::multiplayer_action (platform::Key key) {
+      using platform::Key;
+      const auto friends = m_company.snapshots ();
+      const auto found =
+        std::ranges::find (friends,
+                           m_heads_up.multiplayer_selection.player,
+                           &CompanionSnapshot::player);
+      if (found == friends.end ())
+        return;
+      const auto& peer = *found;
+      const auto where = m_company.locate (session (), peer);
+      if (!where)
+        return;
+      if (key == Key::Tab) {
+        m_heads_up.map.set_waypoint (plan (where->position));
+        close_multiplayer_menu ();
+        m_company.notice ("Marked your friend's location");
+        return;
+      }
+      if (logic ().m_doing != Doing::on_foot () || logic ().m_on_moon)
+        return;
+
+      // Travel on foot. Never bring a whole vehicle down on a friend.
+      const bool ride = key == Key::Mount;
+      const auto vehicle = driven_machine (peer.mode);
+      if (ride && (!vehicle || !seat_available (peer, *vehicle, friends)))
+        return;
+      const auto& forward = direction_value (where->heading);
+      const auto level = Vec3 (forward[0], 0, forward[2]);
+      const auto f =
+        length2 (level) > 1e-6f ? normalized (level) : Vec3 (0, 0, 1);
+      const auto ahead = unit_direction (f);
+      const auto across = unit_direction (cross (Vec3 (0, 1, 0), f));
+      const bool large =
+        vehicle || passenger_in (peer.mode) || peer.mode.on_transit ();
+      const bool gliding = peer.walker && peer.walker->skate.equipped;
+      const auto offset =
+        large ? along (across, 4.8f * u::m) - along (ahead, 2.f * u::m)
+              : along (across, 2.45f * u::m) +
+                  along (ahead, (gliding ? -2.15f : 2.15f) * u::m);
+      const auto next =
+        where->position + quantity_cast<isq::position_vector> (offset);
+      close_multiplayer_menu ();
+      auto& state = logic ();
+      state.m_camp.rest_time = play_time (-100.);
+      state.m_camp.rest_progress = {};
+      state.m_camp.pan.watch_until = play_time (-100.);
+      state.m_look_yaw = {};
+      state.m_look_pitch = {};
+      m_way_back.stop ();
+      // Map travel releases the line, hose and rope, and finds open ground.
+      teleport_to (session (), world_ground (), plan (next));
+      if (ride) {
+        take_seat (session (), peer, *vehicle);
+      } else {
+        const auto feet = session ().walker ().position ();
+        // Frame them just off our shoulder. Aiming exactly at the
+        // friend hides them behind our backpack in the chase camera.
+        // On ice, start alongside, moving in the same direction.
+        const position_t target =
+          where->position + quantity_cast<isq::position_vector> (
+                              along (ahead, (large ? 3.f : 2.1f) * u::m));
+        session ().walker ().spawn (
+          feet,
+          gliding
+            ? ahead
+            : unit_direction (position_value (target) - position_value (feet)));
+      }
+      m_live_input.clear ();
+      session ().clear_controls ();
+      session ().settle_camera (surface ());
+      m_teleport_cut = true;
+    }
+
+    void MoppeGame::open_multiplayer_menu () {
+      m_heads_up.multiplayer_from_menu = m_heads_up.wheel.menu_open ();
+      m_heads_up.wheel.close ();
+      m_heads_up.map.show (MapSheet::View::Closed);
+      m_heads_up.multiplayer_open = true;
+      m_heads_up.multiplayer_selection.select (
+        m_company.snapshots (),
+        m_company.active.empty () ? 0 : Hud::MultiplayerView::connections);
+      sync_pointer_capture ();
+      session ().clear_controls ();
+      if (m_heads_up.multiplayer_input.empty () &&
+          !m_company.target_address.empty ())
+        m_heads_up.multiplayer_input = m_company.target_address;
+      m_live_input.clear ();
     }
 
     void MoppeGame::close_multiplayer_menu () {
@@ -152,6 +272,7 @@ namespace moppe {
         platform::set_text_input (false);
       }
       m_heads_up.multiplayer_open = false;
+      sync_pointer_capture ();
     }
 
     void MoppeGame::close_phone () {

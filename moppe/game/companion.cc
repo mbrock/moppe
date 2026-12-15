@@ -594,6 +594,9 @@ namespace moppe::game {
     }
     if (snapshot.hearth_laid)
       snapshot.hearth = terrain::nearest_image (snapshot.hearth, near, period);
+    if (snapshot.place_rest.kind != PlaceRest::Kind::none)
+      snapshot.place_rest.seat =
+        terrain::nearest_image (snapshot.place_rest.seat, near, period);
     if (snapshot.pan_on)
       snapshot.pan_place =
         terrain::nearest_image (snapshot.pan_place, near, period);
@@ -633,12 +636,20 @@ namespace moppe::game {
            const auto& p1,
            const auto& p2,
            const auto& p3) {
-        if (leapt (p1.position, p2.position))
+        const auto bit = 1u << static_cast<unsigned> (m);
+        const auto parked = [bit] (const CompanionSnapshot& from,
+                                   const CompanionSnapshot& to) {
+          return ((from.parking_marks ^ to.parking_marks) & bit) != 0;
+        };
+        if (parked (a, b) || leapt (p1.position, p2.position))
           return;
         mix (m,
              out,
              Around<std::remove_cvref_t<decltype (out)>> {
-               before ? &p0 : nullptr, p1, p2, after ? &p3 : nullptr },
+               before && !parked (*before, a) ? &p0 : nullptr,
+               p1,
+               p2,
+               after && !parked (b, *after) ? &p3 : nullptr },
              w);
       },
       result.fleet,
@@ -723,6 +734,10 @@ namespace moppe::game {
         mix (a.walker->cloth_sway, b.walker->cloth_sway, within);
       walker.adjusting_pack =
         mix (a.walker->adjusting_pack, b.walker->adjusting_pack, within);
+      walker.bite = mix (a.walker->bite, b.walker->bite, within);
+      if (a.pick_count == b.pick_count &&
+          a.walker->pick_age <= b.walker->pick_age)
+        walker.pick_age = mix (a.walker->pick_age, b.walker->pick_age, within);
       if (a.walker->skate.equipped && b.walker->skate.equipped) {
         walker.skate.push =
           mix (a.walker->skate.push, b.walker->skate.push, within);
@@ -752,10 +767,20 @@ namespace moppe::game {
       if (a.walker->rod && b.walker->rod)
         mix_rod (*walker.rod, *a.walker->rod, *b.walker->rod, within);
     }
+    if (a.pan_on && b.pan_on && a.pan_place == b.pan_place &&
+        a.pan_cooked <= b.pan_cooked)
+      result.pan_cooked = mix (a.pan_cooked, b.pan_cooked, within);
+    const bool at_rest = a.place_rest.kind != PlaceRest::Kind::none &&
+                         a.place_rest.kind == b.place_rest.kind;
+    if (at_rest)
+      result.place_rest_load =
+        mix (a.place_rest_load, b.place_rest_load, within);
     if (a.hung && b.hung) {
       result.hammock_load = mix (a.hammock_load, b.hammock_load, within);
       result.swing = mix (a.swing, b.swing, within);
-      result.gaze_yaw = mix (a.gaze_yaw, b.gaze_yaw, within);
+    }
+    if (at_rest || (a.hung && b.hung)) {
+      result.gaze_yaw = mix_angle (a.gaze_yaw, b.gaze_yaw, within);
       result.gaze_pitch = mix (a.gaze_pitch, b.gaze_pitch, within);
     }
     if (a.hearth_laid && b.hearth_laid)
@@ -833,7 +858,17 @@ namespace moppe::game {
     const duration_t offset = snapshot.sent - now;
     if (m_snapshots.empty ())
       m_offset = offset;
-    else if (snapshot.sent <= m_snapshots.back ().sent)
+    else if (snapshot.sent == m_snapshots.back ().sent) {
+      // The parts of a fleet update have the same timestamp. The link
+      // fills in more machines with each part. Keep the final assembly
+      // without mistaking the parts for successive animation samples.
+      if (static_cast<std::int32_t> (snapshot.sequence -
+                                     m_snapshots.back ().sequence) > 0) {
+        m_snapshots.back () = std::move (snapshot);
+        m_heard = now;
+      }
+      return;
+    } else if (snapshot.sent < m_snapshots.back ().sent)
       return;
     else {
       if (abs (offset - m_offset) > resync_seconds)
@@ -1022,6 +1057,65 @@ namespace moppe::game {
     });
   }
 
+  namespace {
+    bool carries_passenger (const CompanionSnapshot& host, Machine machine) {
+      const auto& kind = machine_kind (machine);
+      return kind.passenger_seat &&
+             !(machine == Machine::jeep && host.jeep_in_pickup) &&
+             !(host.sling_hooked && machine == host.sling_load) &&
+             (kind.medium != Medium::water ||
+              host.mode == Doing::driving (machine));
+    }
+
+    bool claims (const CompanionSnapshot& peer,
+                 std::uint64_t host,
+                 Machine machine) {
+      return peer.ride_target == host && passenger_in (peer.mode) == machine;
+    }
+  }
+
+  bool seat_available (const CompanionSnapshot& host,
+                       Machine machine,
+                       std::span<const CompanionSnapshot> companions) {
+    return carries_passenger (host, machine) &&
+           std::ranges::none_of (companions,
+                                 [&] (const CompanionSnapshot& peer) {
+                                   return claims (peer, host.player, machine);
+                                 });
+  }
+
+  bool resolve_seats (GameLogicState& state,
+                      std::uint64_t player,
+                      std::span<const CompanionSnapshot> companions) {
+    if (const auto machine = passenger_in (state.m_doing)) {
+      for (const auto& peer : companions) {
+        if (peer.player == state.m_ride_peer &&
+            !carries_passenger (peer, *machine))
+          return false;
+        if (peer.player < player && claims (peer, state.m_ride_peer, *machine))
+          return false;
+      }
+    } else if (state.m_doing == Doing::on_the_bus ()) {
+      std::array<bool, bus_passenger_seats> occupied {};
+      bool move = false;
+      for (const auto& peer : companions) {
+        if (peer.mode != Doing::on_the_bus () || peer.bus != state.m_bus ||
+            peer.bus_seat >= occupied.size ())
+          continue;
+        occupied[peer.bus_seat] = true;
+        if (peer.bus_seat == state.m_bus_seat && peer.player < player)
+          move = true;
+      }
+      if (move)
+        for (std::size_t i = 0; i < occupied.size (); ++i)
+          if (!occupied[i]) {
+            state.m_bus_seat = static_cast<std::uint8_t> (i);
+            break;
+          }
+    }
+    return true;
+  }
+
   std::optional<SeatTarget>
   seat_within_reach (const GameSession& session,
                      std::span<const CompanionSnapshot> companions) {
@@ -1043,16 +1137,7 @@ namespace moppe::game {
     for (const CompanionSnapshot& peer : companions) {
       for (int i = 0; i < machine_count; ++i) {
         const Machine m = static_cast<Machine> (i);
-        const MachineKind& kind = machine_kind (m);
-        if (!kind.passenger_seat ||
-            (kind.medium == Medium::water && peer.mode != Doing::driving (m)))
-          continue;
-        const bool occupied =
-          std::ranges::any_of (companions, [&] (const CompanionSnapshot& o) {
-            return o.player != peer.player && o.ride_target == peer.player &&
-                   passenger_in (o.mode) == m;
-          });
-        if (occupied)
+        if (!seat_available (peer, m, companions))
           continue;
         const meters_t d =
           quantity_cast<isq::displacement> (feet - passenger_seat (peer, m))

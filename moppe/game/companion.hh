@@ -110,6 +110,9 @@ namespace moppe::game {
     // pack active and round-robin machines to stay well below MTU, and the
     // link reassembles the full fleet on receipt.
     std::uint32_t fleet_mask = all_machines_mask;
+    // Toggle a machine's bit when it changes bay. Travel curves and
+    // extrapolation must never carry it across the intervening vehicles.
+    std::uint32_t parking_marks = 0;
     // Their machines, wherever they stand, and them on or in the one
     // they drive.
     FleetPoses fleet {};
@@ -146,6 +149,8 @@ namespace moppe::game {
     radians_t swing = 0.0f * si::radian;
     radians_t gaze_yaw = 0.0f * si::radian;
     inclination_t gaze_pitch = 1.1f * inclination[si::radian];
+    PlaceRest place_rest {};
+    proportion_t place_rest_load {};
     bool hearth_laid = false;
     position_t hearth = position (Vec3 ());
     proportion_t fire_burn = 0.0f * proportion[one];
@@ -160,6 +165,7 @@ namespace moppe::game {
     heading_t pan_yaw = 0.0f * heading[si::radian];
     // From nothing through one, fried golden, to two, burnt black.
     proportion_t pan_cooked = 0.0f * proportion[one];
+    seconds_t pan_turn = Pan::auto_turn;
     std::uint8_t pan_count = 0;
     std::uint32_t pan_mushrooms[Pan::room] {};
     bool pan_has_fish = false;
@@ -343,6 +349,18 @@ namespace moppe::game {
   // The passenger's seat of another player's `machine`, in the world,
   // for those that have one (MachineKind::passenger_seat).
   position_t passenger_seat (const CompanionSnapshot& theirs, Machine machine);
+
+  // Check again when acting. Someone else may have got in while
+  // the player was deciding, or the pickup may have loaded the jeep.
+  bool seat_available (const CompanionSnapshot& host,
+                       Machine machine,
+                       std::span<const CompanionSnapshot> companions);
+
+  // Simultaneous claims converge on the same seat on every machine.
+  // On a bus the other passenger slides over to a vacant seat.
+  bool resolve_seats (GameLogicState& state,
+                      std::uint64_t player,
+                      std::span<const CompanionSnapshot> companions);
 
   // On foot beside an unoccupied passenger seat of any companion's
   // machine -- the one they drive, or one standing on land -- and nearer

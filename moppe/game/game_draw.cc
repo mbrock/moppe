@@ -182,8 +182,15 @@ namespace moppe {
             *actors.walker,
             load,
             { &surface (), &m_trunk_field }));
-      } else if (actors.walker && !actors.walker->swimming &&
-                 camp.place_rest.kind == PlaceRest::Kind::none) {
+      } else if (actors.walker &&
+                 place_rest_load (camp, logic ().m_total_time) >
+                   .5f * proportion[one]) {
+        figure::cast_shadow (r,
+                             pose_place_rest (camp.place_rest,
+                                              camp.gaze_yaw,
+                                              camp.gaze_pitch,
+                                              frame.lighting.time));
+      } else if (actors.walker && !actors.walker->swimming) {
         const Basket& basket = logic ().m_basket;
         figure::cast_shadow (r,
                              pose_avatar (*actors.walker,
@@ -255,11 +262,14 @@ namespace moppe {
       // The world draw list, in the GL build's draw order.
       m_world_dl.clear (frame.camera.position);
       const FrameActors& actors = frame.actors;
+      const auto local_avatar = m_customizer.open ()
+                                  ? m_customization.avatar
+                                  : m_company.dressed (m_customization.avatar);
 
       if (logic ().m_on_moon) {
         const bool helmet = actors.helmet_camera;
         const figure::ScopedStream stream (r, 0, frame.lighting.time);
-        const figure::ScopedAvatar avatar_guard (&m_customization.avatar);
+        const figure::ScopedAvatar avatar_guard (&local_avatar);
         const figure::ScopedHeadless headless_guard (helmet);
         FleetRiders riders {};
         if (const std::optional<Machine> driven =
@@ -338,8 +348,7 @@ namespace moppe {
                      peer.snapshot->ride_target == 0)) {
           Riders& who = riders[static_cast<std::size_t> (*seat)];
           who.passenger = peer.outfit;
-          who.passenger_avatar =
-            peer.customization ? &peer.customization->avatar : nullptr;
+          who.passenger_avatar = peer.avatar ();
           who.passenger_headless = false;
         }
       }
@@ -370,7 +379,7 @@ namespace moppe {
       const PlayerRenderState local_player {
         .owner_slot = 0,
         .outfit = m_company.outfit,
-        .avatar_style = &m_customization.avatar,
+        .avatar_style = &local_avatar,
         .vehicle_style = &m_customization.vehicle,
         .headless = helmet || over_pan,
         .hide_walker = (helmet && !over_pan) || in_the_way,
@@ -405,6 +414,10 @@ namespace moppe {
           pan_motion (seconds_between (now, camp.pan.since), camp.pan.turn_at),
         .walker = actors.walker ? &*actors.walker : nullptr,
         .basket = m_basket_contents,
+        .pick_base =
+          actors.walker
+            ? pick_origin (m_mushrooms, *actors.walker, basket.picked)
+            : std::nullopt,
         .glider = actors.glider ? &*actors.glider : nullptr,
         .pogo = actors.pogo ? &*actors.pogo : nullptr,
         .parachute = actors.parachute ? &*actors.parachute : nullptr,
@@ -443,7 +456,7 @@ namespace moppe {
         m_bus_riders.push_back ({ .bus = logic ().m_bus,
                                   .seat = logic ().m_bus_seat,
                                   .outfit = m_company.outfit,
-                                  .avatar = &m_customization.avatar,
+                                  .avatar = &local_avatar,
                                   .seen = true,
                                   .headless = helmet });
       for (const RemotePeer& peer : m_company.peers) {
@@ -451,9 +464,7 @@ namespace moppe {
           m_bus_riders.push_back ({ .bus = peer.snapshot->bus,
                                     .seat = peer.snapshot->bus_seat,
                                     .outfit = peer.outfit,
-                                    .avatar = peer.customization
-                                                ? &peer.customization->avatar
-                                                : nullptr });
+                                    .avatar = peer.avatar () });
       }
       m_places.lift.draw_company (m_world_dl,
                                   m_places.rail,
@@ -463,7 +474,7 @@ namespace moppe {
                                     ? std::optional<Outfit> (m_company.outfit)
                                     : std::nullopt,
                                   logic ().m_seat_heading,
-                                  &m_customization.avatar,
+                                  &local_avatar,
                                   helmet);
       m_places.bus_view.draw (r,
                               m_places.bus,
@@ -493,17 +504,6 @@ namespace moppe {
                       logic ().m_nests,
                       frame.camera.position,
                       m_places.layout.period);
-      if (actors.walker && actors.walker->pick_age < WalkerPose::pick_time &&
-          !m_basket_contents.empty () && !basket.picked.empty () &&
-          m_mushrooms.has_site (basket.picked.back ())) {
-        render_pick (m_world_dl,
-                     *actors.walker,
-                     frame.lighting.time,
-                     m_basket_contents.back (),
-                     m_mushrooms.base_near (basket.picked.back (),
-                                            actors.walker->position),
-                     { &surface (), &world_ground ().trunks });
-      }
       if (m_air_mail)
         m_air_mail->draw (
           { .r = r, .dl = m_world_dl, .time = m_air_mail->time });

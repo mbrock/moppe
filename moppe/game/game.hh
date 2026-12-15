@@ -225,7 +225,11 @@ namespace moppe {
       // Connects or switches multiplayer transport in-game, or disconnects.
       void connect_multiplayer (const std::string& target);
       void disconnect_multiplayer ();
+      void open_multiplayer_menu ();
       void close_multiplayer_menu ();
+      void multiplayer_action (platform::Key key);
+      void multiplayer_point (points_t x, points_t y, bool click);
+      void step_multiplayer (int delta);
       void close_map_search ();
       void teleport_from_map (plan_position_t target);
       void close_phone ();

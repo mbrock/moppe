@@ -1095,6 +1095,8 @@ namespace moppe {
       std::array<SlugGlyph, 10> wedge;
       std::array<SlugGlyph, WheelAction::back + 1> actions;
       SlugGlyph page, tall_page, cap, skyline;
+      SlugGlyph roster_row;
+      std::array<SlugGlyph, max_companions> roster;
       SlugGlyph clock_face, sun, moon;
       SlugGlyph tab, selection, gear_hints, fleet_hints;
       // The chart's, in units of its radius: the bezel round it, the
@@ -1172,6 +1174,14 @@ namespace moppe {
         add ({ stroked_arc (1.05f, .009f, -.17f * u::rad, .34f * u::rad) });
       m_shape->page = add ({ rounded_rect (41.9f, 24.25f, 1.12f, false) });
       m_shape->tall_page = add ({ rounded_rect (21.5f, 41.9f, 1.12f, false) });
+      m_shape->roster_row = add ({ rounded_rect (436.f, 29.f, 8.f, false) });
+      for (std::size_t n = 0; n < max_companions; ++n)
+        m_shape->roster[n] =
+          add ({ rounded_rect (468.f,
+                               points_value (MultiplayerView::panel_height (
+                                 static_cast<int> (n + 1))),
+                               18.f,
+                               false) });
       m_shape->cap = add ({ rounded_rect (3.68f, 1.34f, .32f, false) });
       {
         // A little lake and a pair of peaks for the menu badge.
@@ -3584,6 +3594,7 @@ namespace moppe {
         return;
       // At small view sizes keep the icon ring clear of the controls.
       const bool pad = wheel.controller ();
+      const bool main = wheel.page () == ActionWheel::menu;
       const auto hint = [&] (std::string key, std::string verb) {
         return std::pair { key, verb };
       };
@@ -3592,7 +3603,8 @@ namespace moppe {
                                      : gear ? "A/D"
                                             : "W/S",
                                      "Choose"),
-                               hint (pad ? "LB/RB" : "A/D", "Group"),
+                               main ? hint (pad ? "X" : "J", "Multiplayer")
+                                    : hint (pad ? "LB/RB" : "A/D", "Group"),
                                hint (pad ? "A" : "Space",
                                      menu      ? "Select"
                                      : gear    ? "Equip"
@@ -3604,13 +3616,13 @@ namespace moppe {
       const auto space = 1.65f * words.size * u::pt;
       points_t span = -space;
       for (int i = 0; i < 4; ++i)
-        if (tabs || i != 1)
+        if (tabs || main || i != 1)
           span += keyed_width (hints[i].first, hints[i].second, words) + space;
       const auto scale = std::min (1.f, scalar_value (.89f * width / span));
       words.size *= scale;
       const auto baseline = cy + 1.236f * r;
       place_shape (text,
-                   tabs ? m_shape->fleet_hints : m_shape->gear_hints,
+                   tabs || main ? m_shape->fleet_hints : m_shape->gear_hints,
                    cx,
                    baseline - .5f * m_font->cap_height (words.size) * u::pt,
                    span * scale + 2.45f * words.size * u::pt,
@@ -3619,12 +3631,59 @@ namespace moppe {
                    .82f * opaque);
       auto x = cx - .5f * span * scale;
       for (int i = 0; i < 4; ++i) {
-        if (!tabs && i == 1)
+        if (!tabs && !main && i == 1)
           continue;
         const auto& [key, verb] = hints[i];
         draw_keyed (text, x, baseline, key, verb, words, opaque);
         x += keyed_width (key, verb, words) + space * scale;
       }
+    }
+
+    int Hud::MultiplayerView::Selection::row (
+      std::span<const CompanionSnapshot> friends) const {
+      if (!player)
+        return connection;
+      const auto peer =
+        std::ranges::find (friends, player, &CompanionSnapshot::player);
+      return peer == friends.end ()
+               ? -1
+               : connections + static_cast<int> (peer - friends.begin ());
+    }
+
+    void Hud::MultiplayerView::Selection::select (
+      std::span<const CompanionSnapshot> friends, int choice) {
+      const int count = connections + static_cast<int> (friends.size ());
+      choice = (choice % count + count) % count;
+      connection = choice < connections ? choice : 0;
+      player = choice < connections ? 0 : friends[choice - connections].player;
+    }
+
+    Hud::MultiplayerView::Layout
+    Hud::MultiplayerView::layout (points_t width, points_t height) const {
+      const auto count =
+        static_cast<int> (std::min (peers.size (), max_companions));
+      const points_t h = panel_height (count);
+      const points_t unit =
+        std::min ({ 1.26f * u::pt,
+                    width / 496.f,
+                    height / points_value (h + 30.f * u::pt) });
+      return {
+        .5f * width, .5f * (height - panel_height (count, unit)), unit, count
+      };
+    }
+
+    points_t Hud::MultiplayerView::Layout::row (int choice) const {
+      if (choice >= connections)
+        return y + (111.f + (choice - connections) * 32.f) * unit;
+      return y + (147.f + 32.f * std::max (1, friends) + 32.f * choice) * unit;
+    }
+
+    int Hud::MultiplayerView::Layout::hit (points_t px, points_t py) const {
+      if (abs (px - x) <= 218.f * unit)
+        for (int i = 0; i < connections + friends; ++i)
+          if (abs (py - row (i)) <= 15.f * unit)
+            return i;
+      return -1;
     }
 
     void Hud::draw_multiplayer_menu (render::DrawList& dl,
@@ -3649,162 +3708,171 @@ namespace moppe {
       if (!m_font || !m_shape)
         return;
 
-      const int peer_rows =
-        std::max (1, static_cast<int> (view.peers.size ()) + 1);
-      constexpr points_t row_step = 28.0f * u::pt;
-      constexpr points_t peer_step = 22.0f * u::pt;
-      const points_t total_height =
-        120.0f * u::pt + 4.0f * row_step +
-        static_cast<float> (peer_rows) * peer_step +
-        (view.error_line.empty () ? 0.0f * u::pt : 22.0f * u::pt);
-      points_t y = std::max (56.0f * u::pt, 0.5f * (height - total_height));
-      const points_t center = 0.5f * width;
+      constexpr DisplayColor paper (.96f, .955f, .88f);
+      constexpr DisplayColor sun (1.f, .755f, .255f);
+      constexpr DisplayColor dark (.045f, .105f, .125f);
+      constexpr DisplayColor pale (.7f, .81f, .8f);
+      constexpr DisplayColor faint (.56f, .68f, .69f);
+      const auto panel = view.layout (width, height);
+      const auto [cx, y, em, count] = panel;
+      const points_t ph = MultiplayerView::panel_height (count, em);
+      const auto& page = m_shape->roster[std::max (1, count) - 1];
+      const points_t cy = y + .5f * ph;
+      place_shape (
+        text, page, cx, cy + 4.f * em, em, {}, black, .5f * opaque, 8.f * em);
+      place_shape (text, page, cx, cy, em, {}, dark, .973f * opaque);
+      const auto label = [&] (points_t x,
+                              points_t at,
+                              std::string_view s,
+                              points_t size,
+                              points_t limit,
+                              DisplayColor colour,
+                              TextAlign align = TextAlign::Left) {
+        menu_label (text, cx + x, at, s, size, limit, colour, {}, align);
+      };
+      const auto dot = [&] (points_t dx, points_t at, DisplayColor jacket) {
+        const points_t x = cx + dx;
+        place_shape (text, m_shape->shade, x, at, 6.7f * em, {}, paper, opaque);
+        place_shape (
+          text, m_shape->shade, x, at, 5.4f * em, {}, jacket, opaque);
+      };
+      const auto focus = [&] (int i) {
+        place_shape (
+          text, m_shape->roster_row, cx, panel.row (i), em, {}, paper, opaque);
+      };
+      label (-206.f * em,
+             y + 31.f * em,
+             "Multiplayer",
+             22.f * em,
+             180.f * em,
+             paper);
+      label (206.f * em,
+             y + 31.f * em,
+             view.world_line,
+             12.f * em,
+             237.f * em,
+             pale,
+             TextAlign::Right);
+      label (-206.f * em,
+             y + 56.f * em,
+             view.error_line.empty () ? view.status_line : view.error_line,
+             12.5f * em,
+             412.f * em,
+             view.error_line.empty () ? pale : sun);
+      label (-206.f * em, y + 84.f * em, "PLAYERS", 11.5f * em, 90.f * em, sun);
+      dot (88.f * em, y + 84.f * em, view.self_jacket);
+      label (101.f * em,
+             y + 84.f * em,
+             "You · " + view.self_name,
+             12.f * em,
+             108.f * em,
+             paper);
 
-      TextStyle title = prompt_words (opaque);
-      title.size = 26.0f;
-      draw_shaded (text, center, y, "Multiplayer", title, TextAlign::Center);
-      y += 22.0f * u::pt;
-
-      TextStyle sub = prompt_words (0.70f * opacity[one]);
-      sub.size = 12.0f;
-      sub.tracking = 0.04f;
-      sub.tabular_figures = true;
-      draw_shaded (text, center, y, view.world_line, sub, TextAlign::Center);
-      y += 20.0f * u::pt;
-
-      TextStyle status = prompt_words (0.90f * opacity[one]);
-      status.size = 13.5f;
-      status.tracking = 0.02f;
-      draw_shaded (
-        text, center, y, view.status_line, status, TextAlign::Center);
-      y += 22.0f * u::pt;
-
-      if (!view.error_line.empty ()) {
-        TextStyle warn = status;
-        tint (warn, DisplayColor (1.0f, 0.60f, 0.44f));
-        draw_shaded (text, center, y, view.error_line, warn, TextAlign::Center);
-        y += 22.0f * u::pt;
+      constexpr int first = MultiplayerView::connections;
+      const bool friend_row =
+        view.chosen >= first && view.chosen < first + count;
+      if (!count)
+        label (-206.f * em,
+               panel.row (first),
+               view.active ? "Waiting for friends in this world"
+                           : "Connect to play together",
+               14.f * em,
+               412.f * em,
+               pale);
+      for (int i = 0; i < count; ++i) {
+        const auto& peer = view.peers[i];
+        const points_t at = panel.row (first + i);
+        const bool on = view.chosen == first + i;
+        if (on)
+          focus (first + i);
+        dot (-199.f * em, at, peer.jacket);
+        label (
+          -184.f * em, at, peer.name, 15.f * em, 93.f * em, on ? dark : paper);
+        label (-82.f * em,
+               at,
+               peer.activity,
+               13.f * em,
+               121.f * em,
+               on ? dark : pale);
+        label (108.f * em,
+               at,
+               peer.distance,
+               13.f * em,
+               65.f * em,
+               on ? dark : paper,
+               TextAlign::Right);
+        label (205.f * em,
+               at,
+               peer.ride ? "Ride along"
+                         : std::to_string (peer.delay_ms) + " ms",
+               12.f * em,
+               85.f * em,
+               on          ? dark
+               : peer.ride ? sun
+                           : faint,
+               TextAlign::Right);
       }
-
-      y += 10.0f * u::pt;
-      const std::string join_field =
-        view.editing ? "Join: [ " + view.input + "_ ]"
-                     : (view.input.empty () ? "Join address or room..."
-                                            : "Join: " + view.input);
-      const std::array<std::string, 4> labels {
-        view.active ? "Switch to local network (LAN)" : "Local network (LAN)",
+      label (-206.f * em,
+             panel.row (0) - 28.f * em,
+             "CONNECTION",
+             11.5f * em,
+             160.f * em,
+             sun);
+      auto address = view.input;
+      if (address.size () > 45)
+        address = "..." + address.substr (address.size () - 42);
+      const std::array<std::string, first> labels {
+        view.active ? "Switch to local network" : "Local network (LAN)",
         "Create relay room",
-        join_field,
+        view.editing       ? address + "_"
+        : address.empty () ? "Join address or room..."
+                           : "Join " + address,
         "Disconnect",
       };
-      const points_t col_x = center - 165.0f * u::pt;
-      for (int i = 0; i < 4; ++i) {
+      for (int i = 0; i < first; ++i) {
         const bool on = view.chosen == i;
-        const bool disabled = i == 3 && !view.active;
-        const opacity_t shown = (disabled ? 0.28f
-                                 : on     ? 1.0f
-                                          : 0.58f) *
-                                opacity[one];
-        TextStyle words = prompt_words (shown);
-        words.size = on ? 18.5f : 16.5f;
-        if (on) {
-          place_shape (text,
-                       m_shape->arrow,
-                       col_x - 14.0f * u::pt,
-                       y - 6.0f * u::pt,
-                       5.5f * u::pt,
-                       0.0f * u::rad,
-                       ink,
-                       shown);
-        }
-        draw_shaded (text, col_x, y, labels[i], words, TextAlign::Left);
-        y += row_step;
+        if (on)
+          focus (i);
+        label (-205.f * em,
+               panel.row (i),
+               labels[i],
+               15.f * em,
+               400.f * em,
+               on ? dark : (i == 3 && !view.active ? faint : paper));
       }
 
-      y += 14.0f * u::pt;
-      const auto draw_dot =
-        [&] (points_t dx, points_t dy, const DisplayColor& colour) {
-          place_shape (text,
-                       m_shape->shade,
-                       dx,
-                       dy,
-                       5.6f * u::pt,
-                       0.0f * u::rad,
-                       white,
-                       0.90f * opacity[one]);
-          place_shape (text,
-                       m_shape->shade,
-                       dx,
-                       dy,
-                       4.3f * u::pt,
-                       0.0f * u::rad,
-                       colour,
-                       opaque);
-        };
-
-      TextStyle roster = prompt_words (0.86f * opacity[one]);
-      roster.size = 13.0f;
-      roster.tabular_figures = true;
-      draw_dot (col_x + 5.0f * u::pt, y - 4.5f * u::pt, view.self_jacket);
-      draw_shaded (text,
-                   col_x + 18.0f * u::pt,
-                   y,
-                   "You  \u00b7  " + view.self_name + " jacket",
-                   roster,
-                   TextAlign::Left);
-      y += peer_step;
-
-      if (view.peers.empty ()) {
-        TextStyle quiet = prompt_words (0.52f * opacity[one]);
-        quiet.size = 12.5f;
-        draw_shaded (text,
-                     col_x + 18.0f * u::pt,
-                     y,
-                     view.active ? "Waiting for others in the same world..."
-                                 : "Not connected",
-                     quiet,
-                     TextAlign::Left);
-        y += peer_step;
+      using Hint = std::pair<std::string, std::string>;
+      std::vector<Hint> hints;
+      const bool pad = view.pad;
+      if (view.editing)
+        hints = { { pad ? "A" : "Enter", "Connect" },
+                  { pad ? "B" : "Esc", "Cancel" } };
+      else if (friend_row) {
+        if (view.on_foot) {
+          hints.emplace_back (pad ? "A" : "Enter", "Meet");
+          if (view.peers[view.chosen - first].ride)
+            hints.emplace_back (pad ? "Y" : "F", "Ride along");
+        } else
+          hints.emplace_back ("", "Meet on foot");
+        hints.emplace_back (pad ? "X" : "Tab", "Pin");
+        hints.emplace_back (pad ? "B" : "Esc", "Back");
       } else {
-        for (const MultiplayerView::PeerLine& peer : view.peers) {
-          draw_dot (col_x + 5.0f * u::pt, y - 4.5f * u::pt, peer.jacket);
-          std::string line = peer.name + " jacket";
-          if (!peer.address.empty ())
-            line += "  \u00b7  " + peer.address;
-          if (peer.delay_ms > 0)
-            line += "  \u00b7  " + std::to_string (peer.delay_ms) + " ms";
-          draw_shaded (
-            text, col_x + 18.0f * u::pt, y, line, roster, TextAlign::Left);
-          y += peer_step;
-        }
+        hints = { { pad ? "LS" : "W/S", "Choose" },
+                  { pad ? "A" : "Enter", "Select" },
+                  { pad ? "B" : "Esc", "Back" } };
       }
-
-      y += 22.0f * u::pt;
-      constexpr opacity_t clear = 0.9f * opacity[one];
-      const TextStyle legend = prompt_words (clear);
-      const points_t space = 2.0f * legend.size * u::pt;
-      if (view.editing) {
-        const points_t go = keyed_width ("Enter", "Connect", legend);
-        const points_t cancel = keyed_width ("Esc", "Cancel", legend);
-        const points_t x = 0.5f * (width - go - cancel - space);
-        draw_keyed (text, x, y, "Enter", "Connect", legend, clear);
-        draw_keyed (text, x + go + space, y, "Esc", "Cancel", legend, clear);
-      } else {
-        const points_t choose = keyed_width ("W/S", "Choose", legend);
-        const points_t select = keyed_width ("Space", "Select", legend);
-        const points_t close = keyed_width ("Esc", "Close", legend);
-        const points_t x =
-          0.5f * (width - choose - select - close - 2.0f * space);
-        draw_keyed (text, x, y, "W/S", "Choose", legend, clear);
-        draw_keyed (
-          text, x + choose + space, y, "Space", "Select", legend, clear);
-        draw_keyed (text,
-                    x + choose + select + 2.0f * space,
-                    y,
-                    "Esc",
-                    "Close",
-                    legend,
-                    clear);
+      auto words = prompt_words (opaque);
+      words.size = points_value (13.f * em);
+      points_t gap = 18.f * em;
+      points_t span = -gap;
+      for (const auto& [key, verb] : hints)
+        span += keyed_width (key, verb, words) + gap;
+      const auto scale = std::min (1.f, scalar_value (420.f * em / span));
+      words.size *= scale;
+      points_t x = cx - .5f * span * scale;
+      for (const auto& [key, verb] : hints) {
+        draw_keyed (text, x, y + ph - 26.f * em, key, verb, words, opaque);
+        x += keyed_width (key, verb, words) + gap * scale;
       }
     }
 

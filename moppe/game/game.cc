@@ -69,7 +69,8 @@ namespace moppe {
       platform::set_pointer_captured (
         !m_pointer_free && !m_heads_up.map.open () &&
         !m_heads_up.wheel.open () && !m_customizer.open () &&
-        !m_phone.open () && !m_terminal.open ());
+        !m_heads_up.multiplayer_open && !m_phone.open () &&
+        !m_terminal.open ());
     }
 
     void MoppeGame::open_customizer (bool startup, CustomizerScreen::Tab tab) {
@@ -88,7 +89,7 @@ namespace moppe {
       m_customizer.begin (
         session (), world_ground (), sun, m_customization, startup, tab);
       logic ().m_customization = m_customization;
-      m_company.outfit = m_customization.avatar.nearest_outfit ();
+      m_company.prefer (m_customization.avatar.nearest_outfit ());
       sync_pointer_capture ();
       m_teleport_cut = true;
     }
@@ -97,7 +98,7 @@ namespace moppe {
       const CustomizerScreen::Action& action) {
       logic ().m_customization = m_customization;
       if (action.avatar_changed)
-        m_company.outfit = m_customization.avatar.nearest_outfit ();
+        m_company.prefer (m_customization.avatar.nearest_outfit ());
       if (action.vehicle_changed)
         m_customizer.stage_vehicle (session (),
                                     world_ground (),
@@ -115,6 +116,11 @@ namespace moppe {
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
       if (dx != points_t {} || dy != points_t {})
         m_heads_up.using_gamepad = false;
+      if (m_ready && m_heads_up.multiplayer_open) {
+        if (dx != points_t {} || dy != points_t {})
+          multiplayer_point (x, y, false);
+        return;
+      }
       if (m_ready && m_heads_up.wheel.open ()) {
         wheel_point (x, y, false);
         return;
@@ -159,6 +165,12 @@ namespace moppe {
     void MoppeGame::pointer_scroll (points_t x,
                                     points_t y,
                                     platform::wheel_travel_t delta) {
+      if (m_ready && m_heads_up.multiplayer_open) {
+        if (!m_heads_up.multiplayer_editing &&
+            delta != platform::wheel_travel_t {})
+          step_multiplayer (delta > platform::wheel_travel_t {} ? -1 : 1);
+        return;
+      }
       if (m_ready && m_heads_up.wheel.open ()) {
         if (delta != platform::wheel_travel_t {}) {
           auto& wheel = m_heads_up.wheel;
@@ -199,6 +211,13 @@ namespace moppe {
                                     bool down,
                                     points_t x,
                                     points_t y) {
+      if (m_ready && m_heads_up.multiplayer_open) {
+        if (down && button == platform::PointerButton::Secondary)
+          handle_key (platform::Key::Escape, true, false);
+        else if (down && button == platform::PointerButton::Primary)
+          multiplayer_point (x, y, true);
+        return;
+      }
       if (m_ready && m_heads_up.wheel.open ()) {
         if (down && button == platform::PointerButton::Secondary)
           finish_wheel ();
@@ -415,6 +434,8 @@ namespace moppe {
         if (m_heads_up.wheel.menu_open () && !m_company.link)
           return;
       }
+      if (m_heads_up.multiplayer_open && !m_company.link)
+        return;
       if (m_heads_up.map.open ())
         m_live_input.clear_arrows ();
       InputFrame input = m_live_input.take_frame (dt);
@@ -945,8 +966,11 @@ namespace moppe {
       wheel.controller (pad);
       const bool gear = wheel.page () == ActionWheel::gear;
       if (wheel.menu_open ()) {
-        if (k == Key::Escape || k == Key::Backspace ||
-            (pad && k == Key::Mount)) {
+        if (wheel.page () == ActionWheel::menu &&
+            (k == Key::J || (pad && k == Key::Tab))) {
+          open_multiplayer_menu ();
+        } else if (k == Key::Escape || k == Key::Backspace ||
+                   (pad && k == Key::Mount)) {
           finish_wheel ();
         } else if (k == Key::Enter || k == Key::Space || k == Key::E ||
                    k == Key::Mount) {
@@ -1018,6 +1042,17 @@ namespace moppe {
           state.look_x != control_signal_t {} ||
           state.look_y != control_signal_t {})
         m_heads_up.using_gamepad = true;
+      if (m_heads_up.multiplayer_open) {
+        if (!m_release_stick && !state.dpad &&
+            !m_heads_up.multiplayer_editing &&
+            abs (state.drive) > .55f * control_signal[one]) {
+          step_multiplayer (state.drive > control_signal_t {} ? -1 : 1);
+          m_release_stick = true;
+        }
+        if (state.dpad || abs (state.drive) < .24f * control_signal[one])
+          m_release_stick = state.dpad;
+        return;
+      }
       if (m_heads_up.wheel.open ()) {
         m_release_stick =
           hypot (state.drive, state.steer) > .24f * control_signal[one];
@@ -1134,13 +1169,13 @@ namespace moppe {
           m_live_input.key (k, down, pad);
           return;
         }
-        if (k == Key::Escape) {
+        if (k == Key::Escape || (pad && k == Key::Mount)) {
           m_heads_up.multiplayer_editing = false;
           platform::set_text_input (false);
         } else if (k == Key::Backspace) {
           if (!m_heads_up.multiplayer_input.empty ())
             m_heads_up.multiplayer_input.pop_back ();
-        } else if (k == Key::Enter) {
+        } else if (k == Key::Enter || (pad && k == Key::E)) {
           m_heads_up.multiplayer_editing = false;
           platform::set_text_input (false);
           std::string target = m_heads_up.multiplayer_input;
@@ -1164,8 +1199,8 @@ namespace moppe {
         return;
       }
 
-      if (k == Key::Q && down && logic ().m_doing == Doing::on_foot () &&
-          !logic ().m_camp.resting) {
+      if (k == Key::Q && down && !m_heads_up.multiplayer_open &&
+          logic ().m_doing == Doing::on_foot () && !logic ().m_camp.resting) {
         start_scan (duration_t {});
         return;
       }
@@ -1253,14 +1288,7 @@ namespace moppe {
         if (m_heads_up.multiplayer_open) {
           close_multiplayer_menu ();
         } else {
-          m_heads_up.wheel.close ();
-          m_heads_up.map.show (MapSheet::View::Closed);
-          sync_pointer_capture ();
-          m_heads_up.multiplayer_open = true;
-          if (m_heads_up.multiplayer_input.empty () &&
-              !m_company.target_address.empty ())
-            m_heads_up.multiplayer_input = m_company.target_address;
-          m_live_input.clear ();
+          open_multiplayer_menu ();
         }
         return;
       }
@@ -1269,14 +1297,22 @@ namespace moppe {
           m_live_input.key (k, down, pad);
           return;
         }
-        const int choice = m_heads_up.multiplayer_choice;
+        const int choice =
+          m_heads_up.multiplayer_selection.row (m_company.snapshots ());
         if (k == Key::W || k == Key::Up) {
-          m_heads_up.multiplayer_choice = (choice + 3) % 4;
+          step_multiplayer (-1);
         } else if (k == Key::S || k == Key::Down) {
-          m_heads_up.multiplayer_choice = (choice + 1) % 4;
-        } else if (k == Key::Escape) {
+          step_multiplayer (1);
+        } else if (k == Key::Escape || (pad && k == Key::Mount)) {
+          if (m_heads_up.multiplayer_from_menu)
+            m_heads_up.wheel.main_menu (pad);
           close_multiplayer_menu ();
-        } else if (k == Key::Space || k == Key::Enter || k == Key::Mount) {
+        } else if (m_heads_up.multiplayer_selection.player) {
+          if (k == Key::Enter || k == Key::Space || k == Key::Mount ||
+              k == Key::Tab || k == Key::E)
+            multiplayer_action (pad && k == Key::Space ? Key::Mount : k);
+        } else if (k == Key::Space || k == Key::Enter || k == Key::Mount ||
+                   k == Key::E) {
           if (choice == 0) {
             connect_multiplayer ("");
           } else if (choice == 1) {

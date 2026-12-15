@@ -246,3 +246,24 @@ MOPPE_TEST (hud_guards_overlong_waymarks_and_unloaded_draw_paths) {
   hud.draw_multiplayer_menu (dl, text, 1280.0f * u::pt, 720.0f * u::pt, mp);
   MOPPE_CHECK (text.empty ());
 }
+
+MOPPE_TEST (multiplayer_rows_fit_and_pick_the_player_on_screen) {
+  game::Hud::MultiplayerView view;
+  for (int count = 0; count <= int (game::max_companions); ++count) {
+    view.peers.resize (count);
+    for (auto extent : { std::pair { 1280, 720 },
+                         std::pair { 640, 360 },
+                         std::pair { 375, 812 } }) {
+      const auto width = float (extent.first) * u::pt;
+      const auto height = float (extent.second) * u::pt;
+      const auto panel = view.layout (width, height);
+      for (int row = 0; row < count + view.connections; ++row) {
+        const auto y = panel.row (row);
+        MOPPE_CHECK (y > points_t {} && y < height);
+        MOPPE_CHECK (panel.hit (panel.x, y) == row);
+        MOPPE_CHECK (panel.hit (panel.x + 168.f * panel.unit, y) == row);
+        MOPPE_CHECK (panel.hit (points_t {}, y) == -1);
+      }
+    }
+  }
+}

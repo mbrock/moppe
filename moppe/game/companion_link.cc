@@ -155,6 +155,7 @@ namespace moppe::game {
       FleetEquip last_equip {};
       std::optional<PlayerCustomization> last_customization;
       std::uint32_t seen_fleet_mask = 0;
+      std::uint32_t parking_marks = 0;
     };
 
     std::unique_ptr<PeerTransport> transport;
@@ -554,6 +555,10 @@ namespace moppe::game {
         peer->last_customization = snapshot->customization;
       else
         snapshot->customization = peer->last_customization;
+      // A missed datagram must not change the mark before the new pose.
+      peer->parking_marks = (peer->parking_marks & ~snapshot->fleet_mask) |
+                            (snapshot->parking_marks & snapshot->fleet_mask);
+      snapshot->parking_marks = peer->parking_marks;
       peer->seen_fleet_mask |= snapshot->fleet_mask;
       if (peer->seen_fleet_mask != all_machines_mask)
         continue;

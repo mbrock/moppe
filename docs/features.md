@@ -212,7 +212,8 @@ build, test, and change the code; read this when working on a feature.
   toss the mushrooms or shake the eggs. Leave it and the cook does it
   automatically. Move, look about or use `Tab` to leave the shot early.
   The food keeps cooking, so you can return later. In multiplayer
-  companions reconstruct the automatic turn from frying progress.
+  companions see the actual turn, including a manual one, and follow
+  the cook's grip on the moving pan.
 - Fishing (`moppe/game/fishing.*`): on foot facing open water at least
   a third of a metre deep within eleven metres, `E` (controller `A`)
   casts a float (`Line`, in `GameLogicState::m_fishing`). It rides the
@@ -411,7 +412,8 @@ build, test, and change the code; read this when working on a feature.
   Point up to resume, right for Controls, left for a new world or down to
   quit. Click a wedge or use the arrow keys, WASD, D-pad or left stick
   and confirm with Enter, Space or controller A. Esc, right-click or
-  controller B goes back one level. The wheel pauses a solo game. In a
+  controller B goes back one level. J or controller X on the main wheel
+  opens Multiplayer. The wheel pauses a solo game. In a
   multiplayer session it says **Online** and the world keeps running.
   - Controls opens on Basics or Controller according to the last input.
     Click a tab, scroll, or use A/D, the arrows or bumpers to turn pages.
@@ -1196,17 +1198,26 @@ build, test, and change the code; read this when working on a feature.
   internet and browser play (`bun run tools/relay.ts` runs a lightweight
   reference relay). In play, `J` opens the multiplayer menu to toggle LAN,
   create or join a relay room, paste an address, inspect connected players and
-  world mismatches, or disconnect. Neither player serves: each simulates its
-  own body and fleet and sends compact delta-masked snapshots thirty times a
-  second (wire version 34, keeping packets under 1,200 B), while peers render
+  world mismatches, or disconnect. Use the pointer or Up/Down to select
+  a friend. On foot, click or press Enter to meet them, or use `F` on
+  a free passenger seat to ride along. `Tab` pins their current position
+  on the map. A controller can open Multiplayer with Menu then X,
+  choose with the stick or D-pad, meet with A, ride with Y, pin with X
+  and leave with B. The selected friend stays selected as the roster changes.
+  Each player simulates their own body and fleet and sends compact delta-masked snapshots thirty times a
+  second (wire version 35, keeping packets under 1,200 B), while peers render
   each other a moment behind (`CompanionTrack`, ~60 ms on a steady link) across
   torus seams — including hikers, the whole fleet, tractor trailers, helicopter
   slings, fishing rods, hauling ropes, campfires, frying pans (with fish and
   eggs), snow tracks, skate strokes, ice spray, boat wakes and collisions, plus
   riding along in any peer's two-seat machine or sharing the eight front seats
-  of the bus. On meeting, newcomers move only conflicting parked vehicles,
-  looking for space beside each vehicle's own landmark, even if the other
-  player has already ridden away. Picked mushrooms, beacons, the day clock,
+  of the bus. Friends can see you pick mushrooms, eat and sit down.
+  Drivers keep their bay when someone joins. A parked vehicle that needs
+  to move changes bays without driving through other cars. Two passengers
+  reaching for the same seat agree on one rider by player ID. On the bus
+  the other rider slides over to a free seat. Matching jackets get distinct
+  colors for this session without changing saved outfits.
+  Picked mushrooms, beacons, the day clock,
   and the bus timetable are synchronized. The avatar takes four bytes
   in a customization update. The walking pose spends one byte on each
   neckerchief angle and one on the strap adjustment. Peers interpolate

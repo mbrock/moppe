@@ -754,7 +754,8 @@ namespace moppe::game {
     case Verb::ride_along:
       if (around)
         for (const CompanionSnapshot& peer : around->companions)
-          if (peer.player == a.peer) {
+          if (peer.player == a.peer &&
+              seat_available (peer, a.machine, around->companions)) {
             take_seat (session, peer, a.machine);
             break;
           }

@@ -3,9 +3,14 @@
 #include <moppe/game/companion_codec.hh>
 #include <moppe/game/companion_link.hh>
 #include <moppe/game/companion_transport.hh>
+#include <moppe/game/companionship.hh>
+#include <moppe/game/game_session.hh>
+#include <moppe/game/hud.hh>
+#include <moppe/map/surface.hh>
 
 #include <tests/test.hh>
 
+#include <algorithm>
 #include <chrono>
 #include <limits>
 #include <map>
@@ -2069,4 +2074,242 @@ MOPPE_TEST (companion_skating_fits_the_foot_packet_and_blends_drives) {
   MOPPE_CHECK (across.walker->skate.brake == proportion_t {});
   MOPPE_CHECK (middle.walker->stride_phase < .02f * proportion[one] ||
                middle.walker->stride_phase > .98f * proportion[one]);
+}
+
+MOPPE_TEST (trail_actions_play_on_the_same_clock_as_the_companion) {
+  CompanionSnapshot a = companion_test_walker (1.f, 1.);
+  a.fleet_mask = 0;
+  a.pick_count = 1;
+  a.picks = { 63 };
+  const auto idle = encode (a).size ();
+  a.walker->pick_age = .24f * u::s;
+  auto bytes = encode (a);
+  MOPPE_CHECK (bytes.size () == idle + 2);
+  auto b = decode (bytes);
+  MOPPE_CHECK (b && b->walker);
+  if (!b || !b->walker)
+    return;
+  MOPPE_CHECK_NEAR (seconds_value (b->walker->pick_age), .24f, .002f);
+  b->walker->pick_age = .34f * u::s;
+  const auto half = .5f * blend_weight[one];
+  MOPPE_CHECK_NEAR (
+    seconds_value (blend (a, *b, half).walker->pick_age), .29f, .002f);
+  b->pick_count++;
+  b->walker->pick_age = .03f * u::s;
+  MOPPE_CHECK_NEAR (
+    seconds_value (blend (a, *b, half).walker->pick_age), .03f, .002f);
+
+  a.walker->pick_age = WalkerPose::pick_time;
+  a.pan_on = true;
+  a.pan_cooked = .4f * proportion[one];
+  a.pan_turn = 3.18f * u::s;
+  b = decode (encode (a));
+  MOPPE_CHECK (b && b->pan_on);
+  if (!b)
+    return;
+  MOPPE_CHECK_NEAR (seconds_value (b->pan_turn), 3.18f, .013f);
+  b->pan_cooked = .41f * proportion[one];
+  MOPPE_CHECK_NEAR (
+    blend (a, *b, half).pan_cooked.numerical_value_in (one), .405f, .0001f);
+  // A new pan goes on even if the old one was just eaten in a gap.
+  b->pan_cooked = {};
+  MOPPE_CHECK (blend (a, *b, half).pan_cooked == proportion_t {});
+  a.pan_on = false;
+  a.walker->bite = .76f * proportion[one];
+  b = decode (encode (a));
+  MOPPE_CHECK (b && b->walker && b->walker->bite > .75f * proportion[one]);
+}
+
+MOPPE_TEST (visiting_the_bench_does_not_move_a_hammock_left_elsewhere) {
+  CompanionSnapshot a = companion_test_walker (1.f, 1.);
+  a.fleet_mask = 0;
+  a.place_rest.seat = position (Vec3 (1, 20, 30));
+  a.place_rest.forward = unit_direction (Vec3 (1, 0, 0));
+  a.place_rest_load = .84f * proportion[one];
+  a.gaze_yaw = .72f * u::rad;
+  for (const auto kind : { PlaceRest::Kind::bench, PlaceRest::Kind::shelter }) {
+    a.place_rest.kind = kind;
+    for (bool hung : { false, true }) {
+      a.hung = hung;
+      a.hammock.strap[0] = position (Vec3 (100, 12, 4));
+      a.hammock.strap[1] = position (Vec3 (103, 12, 4));
+      auto b = decode (encode (a));
+      MOPPE_CHECK (b && b->place_rest.kind == kind);
+      if (!b)
+        continue;
+      rebase_snapshot (*b,
+                       position (Vec3 (998, 20, 30)),
+                       plan_extent (1000.f * u::m, 1000.f * u::m));
+      MOPPE_CHECK_NEAR (position_value (b->place_rest.seat)[0], 1001.f, .001f);
+      MOPPE_CHECK_NEAR (direction_value (b->place_rest.forward)[0], 1.f, .001f);
+      MOPPE_CHECK_NEAR (radians_value (b->gaze_yaw), .72f, .001f);
+      MOPPE_CHECK (b->place_rest_load > .83f * proportion[one]);
+      MOPPE_CHECK (!b->lying_down ());
+    }
+  }
+}
+
+MOPPE_TEST (simultaneous_passengers_take_separate_seats) {
+  CompanionSnapshot host;
+  host.player = 15;
+  host.mode = Doing::driving (Machine::pickup);
+  CompanionSnapshot other;
+  other.player = 7;
+  other.ride_target = host.player;
+  other.mode = Doing::riding_along (Machine::pickup);
+  GameLogicState mine;
+  mine.m_ride_peer = host.player;
+  mine.m_doing = other.mode;
+  const std::array peers { host, other };
+  MOPPE_CHECK (!seat_available (host, Machine::pickup, peers));
+  MOPPE_CHECK (resolve_seats (mine, 4, peers));
+  MOPPE_CHECK (!resolve_seats (mine, 11, peers));
+  MOPPE_CHECK (seat_available (host, Machine::jeep, peers));
+  host.jeep_in_pickup = true;
+  MOPPE_CHECK (!seat_available (host, Machine::jeep, peers));
+  host.sling_hooked = true;
+  host.sling_load = Machine::caddy;
+  MOPPE_CHECK (!seat_available (host, Machine::caddy, peers));
+  MOPPE_CHECK (!seat_available (host, Machine::boat, peers));
+  host.mode = Doing::driving (Machine::boat);
+  MOPPE_CHECK (seat_available (host, Machine::boat, peers));
+
+  mine.m_doing = other.mode = host.mode = Doing::on_the_bus ();
+  mine.m_bus = other.bus = host.bus = 3;
+  mine.m_bus_seat = other.bus_seat = 0;
+  host.bus_seat = 1;
+  const std::array boarded { other, host };
+  MOPPE_CHECK (resolve_seats (mine, 4, boarded));
+  MOPPE_CHECK (mine.m_bus_seat == 0);
+  MOPPE_CHECK (resolve_seats (mine, 11, boarded));
+  MOPPE_CHECK (mine.m_bus_seat == 2);
+  MOPPE_CHECK (resolve_seats (mine, 11, boarded));
+  MOPPE_CHECK (mine.m_bus_seat == 2);
+}
+
+MOPPE_TEST (parking_is_not_driving_across_the_garage) {
+  auto a = companion_test_walker (0, 0);
+  a.fleet.jeep.position = position (Vec3 (0, 1, 0));
+  auto b = a;
+  b.sent = link_time (.033);
+  b.fleet.jeep.position = position (Vec3 (21, 1, 0));
+  b.fleet.bike.position = position (Vec3 (11, 20, 30));
+  b.parking_marks = 1u << static_cast<unsigned> (Machine::jeep);
+  const auto wire = decode (encode (b));
+  MOPPE_CHECK (wire && wire->parking_marks == b.parking_marks);
+  for (float part : { .1f, .5f, 1.7f }) {
+    const auto mid = blend (a, b, part * blend_weight[one]);
+    MOPPE_CHECK (mid.fleet.jeep.position == b.fleet.jeep.position);
+    MOPPE_CHECK_NEAR (
+      position_value (mid.fleet.bike.position)[0], 10.f + part, .001f);
+  }
+  auto c = b;
+  c.sent = link_time (.066);
+  // Even an adjacent tangent cannot pull the Jeep out of its bay.
+  const auto seen = blend (&a, b, c, nullptr, .5f * blend_weight[one]);
+  MOPPE_CHECK (seen.fleet.jeep.position == c.fleet.jeep.position);
+
+  CompanionTrack track;
+  b.sequence = 4;
+  track.push (b, link_time (1.0));
+  c.sent = b.sent;
+  c.sequence = 5;
+  c.fleet.jeep.position = position (Vec3 (48, 1, 0));
+  track.push (c, link_time (1.0));
+  track.push (b, link_time (1.0));
+  const auto last = track.advance (link_time (1.), .016 * si::second);
+  MOPPE_CHECK (last && last->fleet.jeep.position == c.fleet.jeep.position);
+}
+
+MOPPE_TEST (shared_spawn_bays_clear_once_and_visitors_follow_their_driver) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  Companionship company;
+  auto& peer = company.peers.emplace_back ();
+  peer.snapshot = Companionship::snapshot_of (session, {}, false);
+  auto& host = *peer.snapshot;
+  const auto before = host.fleet.jeep.position;
+  auto meets = [&] (Machine m) {
+    company.meet_strangers (session, .016f * u::s);
+    return std::ranges::find (company.strangers, m, &MachineBody::machine) !=
+           company.strangers.end ();
+  };
+  MOPPE_CHECK (!meets (Machine::jeep));
+  MOPPE_CHECK (!meets (Machine::boat));
+  MOPPE_CHECK (!meets (Machine::jet_ski));
+  host.fleet.jeep.position =
+    position (position_value (before) + Vec3 (12, 0, 0));
+  MOPPE_CHECK (meets (Machine::jeep));
+  host.fleet.jeep.position = before;
+  MOPPE_CHECK (meets (Machine::jeep));
+
+  host.player = 39;
+  host.walker.reset ();
+  host.fleet.jeep.position = position (Vec3 (222, 10, 128));
+  host.mode = Doing::driving (Machine::jeep);
+  CompanionSnapshot rider;
+  rider.ride_target = host.player;
+  rider.mode = Doing::riding_along (Machine::jeep);
+  MOPPE_CHECK (!company.locate (session, rider));
+  company.active.push_back (host);
+  const auto mark = company.locate (session, rider);
+  const auto seat = passenger_seat (host, Machine::jeep);
+  MOPPE_CHECK (mark && mark->position == seat);
+  take_seat (session, host, Machine::jeep);
+  Companionship::leave_ride (session);
+  MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
+  MOPPE_CHECK (session.logic ().m_ride_peer == 0);
+  const auto aside = (session.walker ().position () - seat).magnitude ();
+  MOPPE_CHECK_NEAR (meters_value (aside), 1.4f, .001f);
+}
+
+MOPPE_TEST (friends_keep_their_own_style_and_focus_through_roster_changes) {
+  MemoryHub hub;
+  Companionship company;
+  company.link = CompanionLink::attach (
+    hub.join ("local"), [&hub] () { return hub.now (); }, 100);
+  auto add = [&] (std::uint64_t id, Outfit colour) {
+    auto& p = company.peers.emplace_back ();
+    p.player = id;
+    p.customization.emplace ();
+    p.customization->avatar = AvatarCustomization::from_outfit (colour);
+    p.customization->avatar.eyewear = Eyewear::Shades;
+    company.active.emplace_back ().player = id;
+    company.recompute_outfits ();
+  };
+  add (300, Outfit::blue_jacket);
+  add (400, Outfit::green_jacket);
+  // Green was reserved before resolving the two blue jackets.
+  MOPPE_CHECK (company.outfit == Outfit::blue_jacket);
+  MOPPE_CHECK (company.peers[0].outfit == Outfit::rust_jacket);
+  MOPPE_CHECK (company.peers[0].avatar ()->nearest_outfit () ==
+               Outfit::rust_jacket);
+  MOPPE_CHECK (company.peers[0].avatar ()->eyewear == Eyewear::Shades);
+  MOPPE_CHECK (company.peers[0].customization->avatar.jacket == 0);
+  std::ranges::reverse (company.peers);
+  company.recompute_outfits ();
+  MOPPE_CHECK (company.peers[1].outfit == Outfit::rust_jacket);
+  company.prefer (Outfit::berry_jacket);
+  MOPPE_CHECK (company.peers[1].avatar ()->nearest_outfit () ==
+               Outfit::blue_jacket);
+  add (50, Outfit::berry_jacket);
+  const auto saved = AvatarCustomization::from_outfit (Outfit::berry_jacket);
+  MOPPE_CHECK (company.dressed (saved).nearest_outfit () == company.outfit);
+  MOPPE_CHECK (company.outfit == Outfit::rust_jacket);
+
+  Hud::MultiplayerView::Selection selection;
+  const int first = Hud::MultiplayerView::connections;
+  selection.select (company.snapshots (), first + 1);
+  company.active.erase (company.active.begin ());
+  MOPPE_CHECK (selection.row (company.snapshots ()) == first);
+  company.active.erase (company.active.begin ());
+  MOPPE_CHECK (selection.row (company.snapshots ()) == -1);
+  company.disconnect ();
+  MOPPE_CHECK (company.dressed (saved) == saved);
 }

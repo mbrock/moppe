@@ -638,6 +638,7 @@ namespace moppe {
       logic ().m_equip = FleetEquip {};
       logic ().m_felled_trees.clear ();
       logic ().m_customization = m_customization;
+      m_company.prefer (m_customization.avatar.nearest_outfit ());
       m_wildfire.seed_outbreaks (
         world_ground (),
         m_trunk_field,
@@ -961,7 +962,7 @@ namespace moppe {
         vp.rims = RimStyle::RallyGold;
         vp.touch ();
         logic ().m_customization = m_customization;
-        m_company.outfit = m_customization.avatar.nearest_outfit ();
+        m_company.prefer (m_customization.avatar.nearest_outfit ());
       }
 
       const char* cutscene_env = moppe::environment ("MOPPE_CUTSCENE");
