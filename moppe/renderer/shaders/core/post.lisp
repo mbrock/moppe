@@ -342,7 +342,7 @@
        :components ((:x :quantity :distance :unit :metre)
                     (:y :quantity :extinction :unit ((:metre -1)))))
       (shaft-color :vec4)          ; linear sun colour times strength
-      (blur :vec4)                 ; texel step x, y; active half size zw
+      (blur :vec4)                 ; AO scene size + jitter, else step + size
       (scene-extent :vec4))))      ; active/cap UV scale xy, inv cap size zw
 
 (define-shader-function view-ray (uv forward right up)
@@ -355,36 +355,74 @@
     (interpret (/ (* near far) (+ (* z-u (- far near)) near))
                :quantity :distance :unit :metre)))
 
-(define-shader-function depth-position (uv z eye forward right up near far)
-  (let* ((ray (view-ray uv forward right up)))
-    (+ eye (* ray (/ (representation (view-depth z near far))
-                     (dot ray forward))))))
-
 (define-shader-function interleaved-noise (pixel)
   (fract (* 52.9829189 (fract (+ (* 0.06711056 (swizzle pixel :x))
                                  (* 0.00583715 (swizzle pixel :y)))))))
 
-;;; Alchemy-style obscurance over a jittered spiral of depth taps: crevices,
-;;; trunk bases, and the floor of the sward darken by how much nearby
-;;; geometry leans over them.
-(define-shader-abstraction depth-tangent (at-uv step)
-  `(let* ((minus-uv (- ,at-uv ,step))
-          (plus-uv (+ ,at-uv ,step))
-          (zm (swizzle (sample scene-depth nearest-clamp
-                               (* (clamp minus-uv (vec2 0.0 0.0) uv-max)
-                                  uv-scale))
-                       :x))
-          (zp (swizzle (sample scene-depth nearest-clamp
-                               (* (clamp plus-uv (vec2 0.0 0.0) uv-max)
-                                  uv-scale))
-                       :x))
-          (dm (abs (- (view-depth zm near far) depth)))
-          (dp (abs (- (view-depth zp near far) depth)))
+;;; Work in camera space (right, down, forward), in metres. In the high
+;;; country the camera can be 80 km from the origin. Adding its position
+;;; before taking differences lost as much as a whole texel near the eye.
+;;; Reconstruct from the exact integer texel sampled, even at grazing angles.
+(define-shader-abstraction ao-depth (at)
+  `(representation
+    (view-depth (swizzle (texel-load scene-depth (uvec2 ,at)) :x) near far)))
+
+(define-shader-function ao-offset (ray pixel-step delta z0 z1)
+  (+ (* ray (- z1 z0)) (vec3 (* pixel-step delta z1) 0.0)))
+
+;;; At a silhouette prefer the side belonging to the centre surface.
+;;; Extend an isolated foreground pixel as a front-facing plane.
+(define-shader-abstraction depth-tangent (step)
+  `(let* ((lo (- centre ,step))
+          (hi (+ centre ,step))
+          (zm (ao-depth (max lo (vec2 0.0 0.0))))
+          (zp (ao-depth (min hi last-pixel)))
+          (dm (if (< (min (swizzle lo :x) (swizzle lo :y)) 0.0)
+                  1.0e6 (abs (- zm depth))))
+          (over (- last-pixel hi))
+          (dp (if (< (min (swizzle over :x) (swizzle over :y)) 0.0)
+                  1.0e6 (abs (- zp depth))))
           (ahead (<= dp dm))
-          (at (if ahead plus-uv minus-uv))
-          (sample-z (if (> (min dm dp) radius-m) z (if ahead zp zm)))
-          (p (depth-position at sample-z camera forward right up near far)))
-     (if ahead (- p position) (- position p))))
+          (value (if (> (min dm dp) (* depth 0.06))
+                     depth (if ahead zp zm)))
+          (sign (if ahead 1.0 -1.0)))
+     (* sign (ao-offset ray pixel-step (* ,step sign) depth value))))
+
+(define-shader-function ao-angle (cosine)
+  (let* ((a (acos-unit (abs cosine))))
+    (if (< cosine 0.0) (- 3.14159265 a) a)))
+
+;;; A half slice of the visible hemisphere. Integrate
+;;; (nv*cos(t) + ns*sin(t))*sin(t) from the horizon to the tangent
+;;; plane. The factor of two is folded into the azimuthal average.
+(define-shader-function ao-arc (nv ns plane horizon)
+  (let* ((sine (sqrt (max 0.0 (- 1.0 (* horizon horizon))))))
+    (max 0.0 (+ (* nv horizon horizon)
+                (* ns (+ (- (ao-angle plane) (ao-angle horizon))
+                         (* sine horizon)))))))
+
+;;; Search outwards in quadratic steps. One long surface crossing
+;;; several taps obscures a direction just once. Ease distant hits back
+;;; to an open horizon and reject samples below the receiving plane.
+(define-shader-abstraction ao-slice (direction offset)
+  `(let* ((axis (vec3 ,direction 0.0))
+          (side (normalize (- axis (* view (dot view axis)))))
+          (ns (dot normal side))
+          (plane (/ (* -1.0 ns) (sqrt (max 1.0e-8 (+ (* nv nv) (* ns ns))))))
+          (horizon
+            (counted-fold (j (uint 3) h plane)
+              (let* ((u (* 0.33333333 (+ (float j) ,offset)))
+                     (step (+ 1.4 (* u u reach)))
+                     (delta (floor (+ (vec2 0.5 0.5) (* ,direction step))))
+                     (at (clamp (+ centre delta) (vec2 0.0 0.0) last-pixel))
+                     (p (ao-offset ray pixel-step (- at centre) depth
+                                   (ao-depth at)))
+                     (r2 (max (dot p p) 1.0e-10))
+                     (d (/ p (sqrt r2)))
+                     (weight (* (max 0.0 (- 1.0 (* r2 inv-r2)))
+                                (smoothstep 0.02 0.14 (dot normal d)))))
+                (max h (mix plane (dot view d) weight))))))
+     (ao-arc nv ns plane (clamp horizon -1.0 1.0))))
 
 (define-shader gtao-fragment
     (:stage :fragment
@@ -392,94 +430,52 @@
               (pixel :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0))
      :resources ((post :uniform-block :binding 0 :members #.*post*)
-                 (scene-depth :depth-texture-2d :binding 0)
-                 (nearest-clamp :sampler :binding 2)))
-  (let* ((forward (swizzle ray-forward :xyz))
-         (right (swizzle ray-right :xyz))
-         (up (swizzle ray-up :xyz))
-         (camera (swizzle eye :xyz))
-         (near (swizzle occlusion :z))
+                 (scene-depth :depth-texture-2d :binding 0)))
+  (let* ((near (swizzle occlusion :z))
          (far (swizzle occlusion :w))
-         (uv-scale (swizzle scene-extent :xy))
-         (uv-max (- (vec2 1.0 1.0) (* (swizzle blur :xy) 0.5)))
-         ;; Snap to the exact centre of full-res texel (2*hx, 2*hy): the half-res
-         ;; texel centre falls directly on the boundary between two full-res
-         ;; depth texels, which otherwise makes depth-tangent collapse to zero.
-         (sample-uv (* (+ (* (floor (swizzle pixel :xy)) 2.0)
-                          (vec2 0.5 0.5))
-                       (swizzle blur :xy)))
-         (z (swizzle (sample scene-depth nearest-clamp
-                             (* (clamp sample-uv (vec2 0.0 0.0) uv-max)
-                                uv-scale))
-                     :x))
-         (depth (view-depth z near far))
-         ;; Skip the sky completely; every horizon pixel otherwise runs the
-         ;; tangent reconstruction and all ten spiral taps for nothing.
+         (centre (* (floor (swizzle pixel :xy)) 2.0))
+         (depth (ao-depth centre))
          (ao
-           (only-where (> z 0.000001) 1.0
-             (let* ((position (depth-position sample-uv z camera forward right
-                                              up near far))
-                    ;; Close to the eye the radius would span most of the frame,
-                    ;; its taps each a cache miss of their own; it shrinks there
-                    ;; to a twelfth of the frame's height, and the obscurance
-                    ;; with it.
-                    (reach-up (/ (swizzle occlusion :x)
-                                 (* 2.0 depth
-                                    (assume-quantity (sqrt (dot up up))
-                                                     :unit :one))))
-                    (radius-m (* (swizzle occlusion :x)
-                                 (min (quantity 1.0 :unit :one)
-                                      (/ (quantity 0.083 :unit :one) reach-up))))
-                    (radius (representation radius-m))
-                    (dx (depth-tangent sample-uv (vec2 (swizzle blur :x) 0.0)))
-                    (dy (depth-tangent sample-uv (vec2 0.0 (swizzle blur :y))))
-                    (face (cross3 dx dy))
-                    (normal (normalize (if (> (dot face forward) 0.0)
-                                           (* -1.0 face) face)))
-                    (uv-radius (* (representation (/ radius-m (* 2.0 depth)))
-                                  (vec2 (/ 1.0 (sqrt (dot right right)))
-                                        (/ 1.0 (sqrt (dot up up))))))
-                    (jitter (interleaved-noise (swizzle pixel :xy)))
-                    (bias (+ 0.02 (* 0.002 (representation depth))))
-                    (obscurance
-                      (counted-fold (i (uint 10) total 0.0)
-                        (let* ((angle (* 6.2831853
-                                         (+ jitter (* (float i) 0.618034))))
-                               (r-jitter (fract (+ jitter
-                                                   (* (float i) 0.7548776))))
-                               (reach (expt (/ (+ (float i) 0.25
-                                                  (* 0.75 r-jitter))
-                                               10.0)
-                                            0.7))
-                               (tap-uv (+ sample-uv
-                                          (* (vec2 (cos angle) (sin angle))
-                                             (* uv-radius reach))))
-                               (tap-z (swizzle (sample scene-depth nearest-clamp
-                                                       (* (clamp tap-uv
-                                                                 (vec2 0.0 0.0)
-                                                                 uv-max)
-                                                          uv-scale))
-                                               :x))
-                               (tap (depth-position tap-uv tap-z camera forward
-                                                    right up near far))
-                               (to-tap (- tap position))
-                               (lean (/ (* (max 0.0 (- (dot to-tap normal)
-                                                       bias))
-                                           radius)
-                                        (max (dot to-tap to-tap) 0.01))))
-                          (+ total (if (> tap-z 0.000001)
-                                       (* lean (- 1.0 (smoothstep
-                                                       (* 0.25 radius radius)
-                                                       (* radius radius)
-                                                       (dot to-tap to-tap))))
-                                       0.0))))))
-               (clamp (- 1.0 (/ (* (representation (swizzle occlusion :y))
-                                   obscurance)
-                                10.0))
-                      0.0 1.0)))))
-    ;; Carry linear depth in the green channel so the full-res bilateral
-    ;; upsample reads depth alongside occlusion in one tap.
-    (set-output color (vec4 ao (representation depth) 0.0 1.0))))
+           (only-where (< depth 145.0) 1.0
+             (let* ((right (swizzle ray-right :xyz))
+                    (up (swizzle ray-up :xyz))
+                    (span (vec2 (sqrt (dot right right)) (sqrt (dot up up))))
+                    (size (swizzle blur :xy))
+                    (last-pixel (- size (vec2 1.0 1.0)))
+                    (pixel-step (/ (* 2.0 span) size))
+                    (jitter (* (swizzle blur :zw) (vec2 1.0 -1.0)))
+                    (ray (vec3 (- (* (+ centre (vec2 0.5 0.5)) pixel-step)
+                                  (* (+ jitter (vec2 1.0 1.0)) span))
+                               1.0))
+                    (view (* -1.0 (normalize ray)))
+                    (dx (depth-tangent (vec2 1.0 0.0)))
+                    (dy (depth-tangent (vec2 0.0 1.0)))
+                    (face (cross3 dy dx))
+                    (normal (/ face (sqrt (max 1.0e-24 (dot face face)))))
+                    (nv (max 0.0 (dot normal view)))
+                    ;; Bound the screen footprint and skip subpixel
+                    ;; occlusion in the distance.
+                    (metres (* (swizzle pixel-step :y) depth))
+                    (radius (min (representation (swizzle occlusion :x))
+                                 (* 0.14 (swizzle size :y) metres)))
+                    (inv-r2 (/ 1.0 (* radius radius)))
+                    (reach (/ radius metres))
+                    (rotation (temporal-ign (swizzle pixel :xy) blur))
+                    ;; Three diameters, three distances on each side.
+                    ;; Rotate within one sector over the resolve cycle.
+                    (sum
+                      (counted-fold (i (uint 6) total 0.0)
+                        (let* ((angle (* 1.04719755 (+ rotation (float i))))
+                               (dir (vec2 (cos angle) (sin angle)))
+                               (shift (fract (+ (* (float i) 0.618034)
+                                                (* rotation 6.0))))
+                               (start (+ 0.15 (* 0.8 shift))))
+                          (+ total (ao-slice dir start)))))
+                    (strength (* (representation (swizzle occlusion :y))
+                                 (- 1.0 (smoothstep 65.0 145.0 depth)))))
+               (- 1.0 (min 0.72 (* strength (/ sum 6.0))))))))
+    ;; Carry linear depth in green for the joint bilateral upsample.
+    (set-output color (vec4 ao depth 0.0 1.0))))
 
 (define-shader-program gtao
   :vertex present-vertex
@@ -517,11 +513,11 @@
                     (pos (* (- (swizzle pixel :xy) (vec2 0.5 0.5)) 0.5))
                     (cell (floor (+ pos (vec2 0.5 0.5))))
                     (off (- pos cell))
-                    ;; Carry (weighted ao, weight sum, closest rel depth,
-                    ;; closest ao) across the 3x3 half-res neighbourhood.
+                    ;; A subpixel strand may have no neighbour at its
+                    ;; depth. Leave it lit instead of borrowing the
+                    ;; background shadow, or vice versa.
                     (acc
-                      (counted-fold (k (uint 9) state
-                                     (vec4 0.0 0.0 1.0e9 1.0))
+                      (counted-fold (k (uint 9) state (vec2 0.0 0.0))
                         (let* ((dx (- (float (mod k (uint 3))) 1.0))
                                (dy (- (float (/ k (uint 3))) 1.0))
                                (at (* (clamp (+ cell (vec2 (+ dx 0.5)
@@ -532,20 +528,14 @@
                                                            nearest-clamp at 0.0)
                                              :xy))
                                (delta (- (vec2 dx dy) off))
-                               (spatial (/ 1.0 (+ 1.0 (* 1.5
-                                                         (dot delta delta)))))
+                               (r2 (dot delta delta))
+                               (spatial (/ 1.0 (+ 1.0 (* 1.6 r2))))
                                (rel (* (abs (- (swizzle tap :y) centre)) inv-c))
-                               (same (clamp (- 1.0 (* 8.0 rel)) 0.0 1.0))
-                               (w (* spatial same))
-                               (closer (< rel (swizzle state :z))))
-                          (vec4 (+ (swizzle state :x) (* w (swizzle tap :x)))
-                                (+ (swizzle state :y) w)
-                                (if closer rel (swizzle state :z))
-                                (if closer (swizzle tap :x)
-                                    (swizzle state :w)))))))
-               (if (> (swizzle acc :y) 0.001)
-                   (/ (swizzle acc :x) (swizzle acc :y))
-                   (swizzle acc :w))))))
+                               (same (- 1.0 (smoothstep 0.004 0.035 rel)))
+                               (w (* spatial same)))
+                          (+ state (* w (vec2 (- 1.0 (swizzle tap :x))
+                                              1.0)))))))
+               (- 1.0 (/ (swizzle acc :x) (max 0.15 (swizzle acc :y))))))))
     (set-output color (vec4 0.0 0.0 0.0 (- 1.0 ao)))))
 
 (define-shader-program gtao-apply

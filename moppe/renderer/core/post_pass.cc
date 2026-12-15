@@ -148,10 +148,8 @@ namespace moppe::nhal::core {
       params.camera_pos, params.forward, params.right_span, params.up_span);
     post.set_occlusion (
       params.radius, params.strength, params.near_plane, params.far_plane);
-    post.blur = { 1.0f / float (m_frame.scene_width ()),
-                  1.0f / float (m_frame.scene_height ()),
-                  0,
-                  0 };
+    // Width, height and jitter in NDC for exact depth reconstruction.
+    post.blur = m_frame.frame_values ().temporal;
     m_block = post;
     auto pass = [&] (Texture target, const char* label) {
       RenderPassDesc desc;

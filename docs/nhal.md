@@ -269,15 +269,21 @@ Bloom is post.metal's: a bright pass at a quarter of the drawable, a
 separable nine-tap Gaussian, added before the tonemap.
 
 Boulders are boulders.metal's cleaved icosahedra, culled on the GPU into
-coarse and fine classes. Ambient occlusion and sun shafts (post.metal's)
-are evaluated at half scene resolution from snapped full-resolution depth
-texels, carrying linear depth alongside their values, and blended into the
-scene's colour through depth-aware bilateral upsamples (3x3 for occlusion
-premultiplied before translucents, 2x2 for shafts added before the
-temporal resolve), which accumulates them with the jittered samples they
-came from; the present draws Metal's veil around
-the sun. The stand's rasters -- canopy
-closure splatted from the crowns, and the game's fallen leaves -- shade
+coarse and fine classes.
+
+Ambient occlusion integrates the visible horizon around each surface.
+Three rotating diameters through each half-resolution pixel sample three
+distances on either side. Measurements stay in camera space so the boots
+and the buckles still have millimetre detail far from the origin. A
+surface crossing several taps blocks that direction once. The normal
+comes from one-sided depth differences at exact scene texel centres.
+A 3×3 joint bilateral upsample compares the full-resolution depth against
+the linear depth stored with each sample. Strands without a match stay
+lit. This darkens the scene before translucents. Shafts use a similar
+2×2 upsample and add light before temporal resolve, which accumulates
+both effects together with the jittered geometry.
+
+The stand's rasters of canopy closure and fallen leaves shade
 the forest floor and thin and dry the grass beneath them. Trunks root into
 the soil with flared buttresses.
 
