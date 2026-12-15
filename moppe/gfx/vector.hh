@@ -149,7 +149,7 @@ namespace moppe {
       return component_ref (*this, index);
     }
 
-    float operator[] (std::size_t index) const & {
+    float operator[] (std::size_t index) const& {
       return m_value[index];
     }
 
@@ -290,7 +290,7 @@ namespace moppe {
       return m_z;
     }
 
-    constexpr float operator[] (std::size_t index) const & {
+    constexpr float operator[] (std::size_t index) const& {
       return index == 0 ? m_x : m_z;
     }
     constexpr float& operator[] (std::size_t index) & {

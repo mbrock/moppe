@@ -496,7 +496,8 @@ MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
   MOPPE_CHECK ((*first.heights)[256 + 1] == slab);
   cache.wait_idle ();
   const auto primed = cache.snapshot ();
-  const auto slot = first.slot_z * FineTerrainCache::window_tiles + first.slot_x;
+  const auto slot =
+    first.slot_z * FineTerrainCache::window_tiles + first.slot_x;
   MOPPE_CHECK (primed->slots[slot].heights == first.heights);
   cache.update_focus (center);
   cache.wait_idle ();

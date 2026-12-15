@@ -583,7 +583,6 @@ namespace moppe::game {
     constexpr meters_t boulder_physics_evict_radius = 512.0f * u::m;
     constexpr meters_t boulder_teleport_prime_radius = 512.0f * u::m;
 
-
     terrain::SurfaceElevation
     stream_boulder_elevation (const map::SurfaceGeometry& surface,
                               const terrain::FineTerrainCache::Snapshot* fine,

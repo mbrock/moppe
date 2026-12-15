@@ -373,9 +373,9 @@ namespace moppe::nhal {
     // for the program it needs. Failures surface on bind or on a
     // subsequent begin_frame, even for programs left unused.
     virtual void begin_pipeline_batch () {}
-    virtual void end_pipeline_batch (
-      std::size_t /*workers*/,
-      PipelineCompilation = PipelineCompilation::wait) {}
+    virtual void
+    end_pipeline_batch (std::size_t /*workers*/,
+                        PipelineCompilation = PipelineCompilation::wait) {}
     virtual Pipeline
     create_render_pipeline (const RenderPipelineDesc& desc) = 0;
     virtual Pipeline

@@ -1150,8 +1150,8 @@ namespace moppe::game {
   std::optional<terrain::SurfaceElevation>
   floor_at (const PlacesPlan& plan, const plan_position_t& at) {
     using namespace places_parts;
-    const auto sample = [&] (const Farm& farm)
-      -> std::optional<terrain::SurfaceElevation> {
+    const auto sample =
+      [&] (const Farm& farm) -> std::optional<terrain::SurfaceElevation> {
       if (farm.ruined)
         return std::nullopt;
       for (const Building& b : farm.buildings) {

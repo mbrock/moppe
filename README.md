@@ -337,6 +337,9 @@ Other targets and checks:
   ([`docs/nhal.md`](docs/nhal.md)).
 - **Tests:** `make test` runs the C++ test suite; `make etalon-test` runs
   Étalon's Zig tests.
+- **Formatting:** `tools/format --check` runs the CI check. Run `tools/format`
+  to fix failures. To check before each commit, run `make hooks` once per
+  checkout. This replaces the checkout's Git hooks path.
 
 For the full map of documentation, see [`docs/README.md`](docs/README.md) and
 [`AGENTS.md`](AGENTS.md).

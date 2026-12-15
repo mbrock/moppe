@@ -40,14 +40,14 @@ MOPPE_TEST (the_rider_steps_off_beside_the_bike_far_from_the_origin) {
   using namespace moppe;
   static_assert (std::is_same_v<decltype (Vec3 {}[0]), float>);
   static_assert (std::is_same_v<decltype (Vec2 {}[0]), float>);
-  static_assert (std::is_same_v<decltype (direction_value (direction_t {})),
-                                Vec3>);
-  static_assert (std::is_same_v<decltype (position_value (position_t {})),
-                                Vec3>);
-  static_assert (std::is_same_v<decltype (velocity_value (velocity_t {})),
-                                Vec3>);
-  static_assert (std::is_same_v<decltype (plan_value (plan_position_t {})),
-                                Vec2>);
+  static_assert (
+    std::is_same_v<decltype (direction_value (direction_t {})), Vec3>);
+  static_assert (
+    std::is_same_v<decltype (position_value (position_t {})), Vec3>);
+  static_assert (
+    std::is_same_v<decltype (velocity_value (velocity_t {})), Vec3>);
+  static_assert (
+    std::is_same_v<decltype (plan_value (plan_position_t {})), Vec2>);
   game::WorldParams world;
   world.map_size = spatial_extent_in_metres (Vec3 (10000, 300, 10000));
   map::SurfaceGeometry surface (
