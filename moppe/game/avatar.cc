@@ -526,6 +526,60 @@ namespace moppe::game {
       return result;
     }
 
+    // The free arm swings from the shoulder. A fixed world-space IK pole
+    // can cross the wrist on the back swing, turning the elbow inside out.
+    // Instead rotate the elbow hinge with the upper arm. Roll it inward
+    // only on the forward reach, where the fist crosses the chest.
+    void skate_arm (AvatarSkeleton& k,
+                    const Stroke& s,
+                    int i,
+                    bool carrying,
+                    magnitude_t swing) {
+      const auto outside = i ? s.right : -s.right;
+      const int side = i ? 1 : -1;
+      const auto edge = s.edge.numerical_value_in (one);
+      const auto open = std::max (
+        { s.air, s.brake, ease (0.f * one, 1.f * one, std::abs (edge) * one) });
+      const auto pump = side * scalar_value (swing);
+      // The wrist trails the elbow by a fraction of a stroke. Straighten
+      // almost to full reach behind the hip and fold on the way through.
+      const auto lag = side * libm::cos (s.cycle - .52f * u::rad);
+      const auto forward = ease (.02f * one, 1.f * one, pump * one);
+      const auto pitch =
+        carrying ? -.24f * u::rad
+                 : mix ((-.21f + .72f * pump) * u::rad +
+                          scaled ((-.16f + .24f * pump) * u::rad, s.speed) +
+                          scaled (.205f * u::rad, forward, s.speed),
+                        (-.21f - .46f * edge * side) * u::rad,
+                        open);
+      const auto width = carrying ? .46f * u::rad
+                                  : mix ((.17f - .14f * pump) * u::rad +
+                                           scaled (.14f * u::rad, s.speed),
+                                         1.01f * u::rad,
+                                         open);
+      const auto fold =
+        carrying
+          ? .55f * u::rad
+          : mix (.54f * u::rad + scaled ((.29f + .55f * lag) * u::rad, s.push),
+                 .41f * u::rad,
+                 open);
+      const auto roll =
+        carrying
+          ? radians_t {}
+          : .10f * u::rad + scaled (.68f * u::rad, forward, complement (open));
+
+      const auto swing_dir = tilted (-s.up, s.forward, pitch);
+      const auto upper = tilted (swing_dir, outside, width);
+      const auto tangent = tilted (s.forward, s.up, pitch);
+      const auto inside = tilted (-outside, swing_dir, width);
+      const auto lower = tilted (upper, tilted (tangent, inside, roll), fold);
+      k.elbow[i] = moved (k.shoulder[i], upper, avatar_size::upper_arm);
+      k.wrist[i] = moved (k.elbow[i], lower, avatar_size::forearm);
+      if (!carrying)
+        k.relax[i] =
+          mix (.31f * blend_weight[one], .69f * blend_weight[one], open);
+    }
+
     AvatarSkeleton skating (const WalkerPose& w, seconds_t time, bool basket) {
       namespace size = avatar_size;
       const auto s = stroke (w);
@@ -623,47 +677,10 @@ namespace moppe::game {
         k.heel[i] = moved (sole, feet[i].sole, -.07f * u::m);
         k.toe[i] = moved (sole, feet[i].sole, .19f * u::m);
 
-        // Drive the opposite arm across the chest, open both on a hard
-        // edge or in flight. Let a loaded basket hang away from the hips.
-        const bool carrying = basket && !i;
-        const auto pump = side * scalar_value (swing);
-        const auto open =
-          std::max ({ s.air, s.brake, std::abs (edge) * blend_weight[one] });
-        const auto extension = std::max (0.f, pump);
-        const auto width = carrying ? .234f * u::m
-                                    : mix ((.095f - .215f * extension) * u::m +
-                                             scaled (.076f * u::m, s.speed),
-                                           .431f * u::m,
-                                           open);
-        const auto drop =
-          carrying
-            ? .435f * u::m
-            : mix ((.504f - .153f * std::abs (pump) - .139f * extension) *
-                       u::m -
-                     scaled (.082f * u::m, s.speed),
-                   .225f * u::m,
-                   open);
-        const auto drive =
-          carrying ? .055f * u::m
-                   : mix ((.076f + .385f * pump) * u::m -
-                            scaled (.129f * u::m, s.speed, complement (s.push)),
-                          (.076f - .15f * edge * side) * u::m,
-                          open);
         k.shoulder[i] = moved (moved (k.neck, k.chest_up, -.07f * u::m),
                                across,
                                side * size::shoulder_width);
-        k.wrist[i] =
-          moved (k.shoulder[i],
-                 along (s.forward, drive) + along (across, side * width) -
-                   along (s.up, drop));
-        const Vec3 pole = direction_value (across) * (side * .47f) -
-                          direction_value (s.forward) * .9f -
-                          direction_value (s.up);
-        k.elbow[i] = bend (
-          k.shoulder[i], k.wrist[i], size::upper_arm, size::forearm, pole);
-        if (!carrying)
-          k.relax[i] =
-            mix (.31f * blend_weight[one], .69f * blend_weight[one], open);
+        skate_arm (k, s, i, basket && !i, swing);
       }
       hold_equipment (k, w, across, time);
       return k;

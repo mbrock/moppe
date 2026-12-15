@@ -1066,6 +1066,31 @@ MOPPE_TEST (skating_jumps_keep_momentum_without_steering_in_flight) {
   MOPPE_CHECK (!w.skating ());
 }
 
+MOPPE_TEST (skating_elbows_fold_forward_even_on_the_back_swing) {
+  using namespace game;
+  WalkerPose w;
+  w.skate = { .equipped = true, .push = 1.f * proportion[one] };
+  for (int pace : { 2, 6, 9, 13 }) {
+    w.stride_speed = pace * 1.f * u::m / u::s;
+    std::optional<AvatarSkeleton> previous;
+    for (int step = 0; step <= 120; ++step) {
+      w.stride_phase = (step % 120) / 120.f * proportion[one];
+      const auto pose = pose_avatar (w, 0.f * u::s);
+      for (int i = 0; i != 2; ++i) {
+        const auto upper = pose.elbow[i] - pose.shoulder[i];
+        const auto lower = pose.wrist[i] - pose.elbow[i];
+        // Signed bend in the plane of travel. At full reach the old
+        // wrist target could pass through the elbow pole and flip it.
+        MOPPE_CHECK (z_of (upper) * y_of (lower) > y_of (upper) * z_of (lower));
+        if (previous)
+          MOPPE_CHECK ((pose.elbow[i] - previous->elbow[i]).magnitude () <
+                       .035f * u::m);
+      }
+      previous = pose;
+    }
+  }
+}
+
 MOPPE_TEST (skating_stroke_keeps_the_loaded_runner_on_the_ice) {
   game::WalkerPose w;
   w.skate = { .equipped = true, .push = 1.f * proportion[one] };
