@@ -122,7 +122,8 @@ MOPPE_TEST (route_graph_builds_convivial_hierarchy_and_valid_incidence) {
 
 MOPPE_TEST (route_graph_is_deterministic_across_runs) {
   const ElevationMap terrain = synthetic_island ();
-  const SurfaceElevation sea = surface_elevation_point (50.0f * u::m);
+  // Expose the plains so a highway can wind around the world.
+  const SurfaceElevation sea = surface_elevation_point (0.0f * u::m);
   const FloodField flood = analyze_standing_water (terrain, sea);
   const LakeCensus lakes = census_lakes (flood);
   const DrainageGraph drainage = analyze_wet_drainage (flood, lakes);
@@ -161,6 +162,16 @@ MOPPE_TEST (route_graph_is_deterministic_across_runs) {
   MOPPE_CHECK (a.nodes == b.nodes);
   MOPPE_CHECK (a.ways == b.ways);
   MOPPE_CHECK (a.sightlines == b.sightlines);
+
+  const auto network = to_road_network (a);
+  MOPPE_CHECK (std::ranges::count (network.roads, true, &Road::loop) == 1);
+  const auto& loop = network.roads.front ();
+  MOPPE_CHECK (loop.loop && loop.tier == WayTier::Highway);
+  MOPPE_CHECK (loop.points.size () == loop.heights.size ());
+  MOPPE_CHECK (length (loop.points.back () - loop.points.front ()) >=
+               11999.0f * u::m);
+  for (std::size_t i = 1; i < loop.points.size (); ++i)
+    MOPPE_CHECK (length (loop.points[i] - loop.points[i - 1]) < 220.0f * u::m);
 }
 
 MOPPE_TEST (route_graph_road_surface_respects_all_five_way_tiers) {

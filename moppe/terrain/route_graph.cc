@@ -1592,7 +1592,7 @@ namespace moppe::terrain {
       struct GraphEdge {
         std::uint32_t u = 0;
         std::uint32_t v = 0;
-        bool loop = false;
+        bool circuit = false;
         meters_t base_cost = 1.0f * u::m;
         meters_t length_m = 1.0f * u::m;
         scale_factor_t conductance = 1.0f * scale_factor[one];
@@ -1628,7 +1628,7 @@ namespace moppe::terrain {
             continue;
           for (const std::uint32_t ei : adj[u]) {
             const GraphEdge& e = edges[ei];
-            if (!e.alive || e.loop)
+            if (!e.alive || e.u == e.v)
               continue;
             const std::uint32_t v = e.u == u ? e.v : e.u;
             const meters_t w =
@@ -1778,11 +1778,12 @@ namespace moppe::terrain {
           }
           if (!lat.dry (starter_node)) {
             // Find nearest dry gentle node.
+            const auto origin = starter_node;
             meters_t best_d = k_unreachable;
             for (std::size_t n = 0; n < lat.size (); ++n) {
               if (!lat.dry (n) || lat.steepness[n] > 0.14f * terrain_slope[one])
                 continue;
-              const meters_t d = lat.distance (n, starter_node);
+              const meters_t d = lat.distance (n, origin);
               if (d < best_d) {
                 best_d = d;
                 starter_node = n;
@@ -2665,36 +2666,48 @@ namespace moppe::terrain {
           return jobs;
         }
         std::vector<std::size_t>
-        route_backbone (const Anchors& road_anchors) const {
-          // Also route a continental periodic highway loop from the primary
-          // Harbor (or Village/Trailhead) around the cheaper torus axis.
-          std::uint32_t loop_anchor =
-            road_anchors.empty () ? 0 : road_anchors.front ();
+        route_backbone (const Anchors& road_anchors,
+                        std::vector<CorridorJob>& jobs) const {
+          // The first anchor is always home. A harbor may lie on an island
+          // with no winding route, even when the mainland has one.
+          const auto home = road_anchors.front ();
+          auto harbor = home;
           for (const std::uint32_t pi : road_anchors)
             if (graph.places[pi].kind == PlaceKind::Harbor) {
-              loop_anchor = pi;
+              harbor = pi;
               break;
             }
           std::vector<std::size_t> cont_loop_nodes;
-          meters_t cont_loop_cost = k_unreachable;
-          {
+          for (const auto anchor : { harbor, home }) {
             const std::size_t src_n =
-              lat.nearest_node (graph.places[loop_anchor].at);
+              lat.nearest_node (graph.places[anchor].at);
             std::array<std::pair<std::vector<std::size_t>, meters_t>, 2> rounds;
             parallel_for (2, 1, [&] (std::size_t b0, std::size_t b1) {
               for (std::size_t ax = b0; ax < b1; ++ax)
                 rounds[ax] =
                   route_continental_loop (lat, src_n, static_cast<int> (ax));
             });
-            for (std::size_t ax = 0; ax < 2; ++ax) {
-              if (!rounds[ax].first.empty () &&
-                  rounds[ax].second < cont_loop_cost) {
-                cont_loop_cost = rounds[ax].second;
-                cont_loop_nodes = std::move (rounds[ax].first);
-              }
-            }
+            const int axis = rounds[1].second < rounds[0].second ? 1 : 0;
+            cont_loop_nodes = std::move (rounds[axis].first);
+            if (!cont_loop_nodes.empty () || anchor == home)
+              break;
           }
-          return cont_loop_nodes;
+          // A harbor on a peninsula may need the same approach both ways.
+          // A shortest path never revisits a lifted node, so the first repeat
+          // on the map closes a winding circuit on the opposite sheet. Keep
+          // the approach as a branch rather than paving it twice.
+          std::unordered_map<std::size_t, std::size_t> visited;
+          for (std::size_t i = 0; i < cont_loop_nodes.size (); ++i) {
+            const auto [it, fresh] = visited.emplace (cont_loop_nodes[i], i);
+            if (fresh)
+              continue;
+            const auto start = cont_loop_nodes.begin () + it->second;
+            if (start != cont_loop_nodes.begin ())
+              jobs.push_back (
+                { .path = { cont_loop_nodes.begin (), start + 1 } });
+            return { start, cont_loop_nodes.begin () + i + 1 };
+          }
+          return {};
         }
         void mark_junctions (const Anchors& road_anchors,
                              const std::vector<CorridorJob>& jobs,
@@ -2707,6 +2720,10 @@ namespace moppe::terrain {
                 : RouteNodeKind::Place;
             get_or_create_node (lat.nearest_node (graph.places[pi].at), nk, pi);
           }
+
+          if (!cont_loop_nodes.empty ())
+            get_or_create_node (cont_loop_nodes.front (),
+                                RouteNodeKind::Junction);
 
           // Count corridor occupancy per lattice cell to find branch/merge
           // junctions.
@@ -2760,20 +2777,20 @@ namespace moppe::terrain {
         Edges split_corridors (
           const std::vector<CorridorJob>& jobs,
           const std::vector<std::size_t>& cont_loop_nodes) const {
-          // Split every corridor into explicit GraphEdges between RouteNodes,
-          // deduplicating identical (u, v) segments (keeping the cheaper one).
+          // Emit the circuit first, in travel order. Its two arcs can share
+          // the same endpoints, so deduplicate only the local alternatives.
           std::vector<GraphEdge> macro_edges;
           std::unordered_map<std::uint64_t, std::size_t> edge_by_pair;
 
-          auto emit_macro_segment = [&] (const std::vector<std::size_t>& sub,
-                                         bool is_loop) {
+          auto emit_macro_segment = [&] (std::span<const std::size_t> sub,
+                                         bool circuit) {
             if (sub.size () < 2)
               return;
             const std::uint32_t u = lattice_to_node[sub.front ()];
             const std::uint32_t v = lattice_to_node[sub.back ()];
             if (u == no_route_node || v == no_route_node)
               return;
-            if (!is_loop && u == v)
+            if (!circuit && u == v)
               return;
             meters_t len_m = 0.0f * u::m;
             meters_t cost_m = 0.0f * u::m;
@@ -2786,19 +2803,20 @@ namespace moppe::terrain {
             }
             if (len_m < 1.0f * u::m)
               return;
-            if (!is_loop) {
+            if (u != v) {
               const std::uint32_t lo = std::min (u, v);
               const std::uint32_t hi = std::max (u, v);
               const std::uint64_t key =
                 (static_cast<std::uint64_t> (lo) << 32) | hi;
               auto it = edge_by_pair.find (key);
-              if (it != edge_by_pair.end ()) {
-                if (cost_m < macro_edges[it->second].base_cost) {
-                  macro_edges[it->second].base_cost = cost_m;
-                  macro_edges[it->second].length_m = len_m;
-                  macro_edges[it->second].lattice_nodes = sub;
-                  macro_edges[it->second].u = u;
-                  macro_edges[it->second].v = v;
+              if (!circuit && it != edge_by_pair.end ()) {
+                auto& edge = macro_edges[it->second];
+                if (!edge.circuit && cost_m < edge.base_cost) {
+                  edge.base_cost = cost_m;
+                  edge.length_m = len_m;
+                  edge.lattice_nodes.assign (sub.begin (), sub.end ());
+                  edge.u = u;
+                  edge.v = v;
                 }
                 return;
               }
@@ -2806,34 +2824,29 @@ namespace moppe::terrain {
             }
             macro_edges.push_back ({ u,
                                      v,
-                                     is_loop,
+                                     circuit,
                                      cost_m,
                                      len_m,
                                      1.0f * scale_factor[one],
                                      0.0f * scale_factor[one],
                                      true,
-                                     sub });
+                                     { sub.begin (), sub.end () } });
           };
 
-          auto split_path_into_edges =
-            [&] (const std::vector<std::size_t>& path, bool allow_loop) {
-              if (path.size () < 2)
-                return;
-              std::size_t seg_start = 0;
-              std::size_t splits = 0;
-              for (std::size_t i = 1; i + 1 < path.size (); ++i) {
-                if (lattice_to_node[path[i]] != no_route_node) {
-                  std::vector<std::size_t> sub (path.begin () + seg_start,
-                                                path.begin () + i + 1);
-                  emit_macro_segment (sub, false);
-                  seg_start = i;
-                  ++splits;
-                }
+          auto split_path_into_edges = [&] (std::span<const std::size_t> path,
+                                            bool circuit) {
+            if (path.size () < 2)
+              return;
+            std::size_t seg_start = 0;
+            for (std::size_t i = 1; i + 1 < path.size (); ++i) {
+              if (lattice_to_node[path[i]] != no_route_node) {
+                emit_macro_segment (path.subspan (seg_start, i + 1 - seg_start),
+                                    circuit);
+                seg_start = i;
               }
-              std::vector<std::size_t> tail (path.begin () + seg_start,
-                                             path.end ());
-              emit_macro_segment (tail, allow_loop && splits == 0);
-            };
+            }
+            emit_macro_segment (path.subspan (seg_start), circuit);
+          };
 
           if (!cont_loop_nodes.empty ())
             split_path_into_edges (cont_loop_nodes, true);
@@ -2854,7 +2867,7 @@ namespace moppe::terrain {
           for (std::uint32_t round = 0; round < options.conductance_rounds;
                ++round) {
             for (GraphEdge& e : macro_edges)
-              e.flux = (e.loop ? 2.5f : 0.0f) * scale_factor[one];
+              e.flux = (e.circuit ? 2.5f : 0.0f) * scale_factor[one];
             std::ranges::fill (node_betweenness, 0.0f * scale_factor[one]);
 
             // Collect active place nodes currently in MacroGraph.
@@ -3012,7 +3025,7 @@ namespace moppe::terrain {
           std::vector<std::uint32_t> pe, pn;
           for (const std::uint32_t ei : order) {
             GraphEdge& e = macro_edges[ei];
-            if (e.loop || e.flux > 0.30f * mean_flux)
+            if (e.circuit || e.flux > 0.30f * mean_flux)
               continue;
             e.alive = false;
             graph_dijkstra (graph.nodes.size (),
@@ -3031,15 +3044,10 @@ namespace moppe::terrain {
         }
         std::vector<std::uint8_t> build_roads (const Edges& macro_edges,
                                                const Adjacency& macro_adj) {
-          // Assign road tiers (Highway, CountryRoad, ForestTrack):
-          // 1. Build a continuous Highway backbone connecting the continental
-          // loop
-          //    and every reachable Macro hub (Harbors & Villages) along
-          //    highest- conductance (lowest-impedance) paths so Highways never
-          //    end as stubs.
+          // The entire bus circuit stays paved, including low-traffic arcs.
           std::vector<bool> is_highway (macro_edges.size (), false);
           for (std::size_t ei = 0; ei < macro_edges.size (); ++ei)
-            if (macro_edges[ei].alive && macro_edges[ei].loop)
+            if (macro_edges[ei].circuit)
               is_highway[ei] = true;
           {
             std::vector<std::uint32_t> major_hubs;
@@ -3073,13 +3081,27 @@ namespace moppe::terrain {
               std::sort (reach.begin (), reach.end ());
               const std::size_t links =
                 std::min<std::size_t> (reach.size (), 2);
-              for (std::size_t k = 0; k < links; ++k) {
-                std::uint32_t cur = reach[k].second;
+              const auto pave = [&] (std::uint32_t cur) {
                 while (cur != nu && pe[cur] != no_route_node) {
                   is_highway[pe[cur]] = true;
                   cur = pn[cur];
                 }
+              };
+              for (std::size_t k = 0; k < links; ++k)
+                pave (reach[k].second);
+
+              // Two nearby villages can both belong to the same remote
+              // cluster. Give each reachable hub a paved way to the bus too.
+              auto nearest = no_route_node;
+              for (const GraphEdge& e : macro_edges) {
+                if (!e.circuit)
+                  break;
+                if (dist[e.u] < k_unreachable &&
+                    (nearest == no_route_node || dist[e.u] < dist[nearest]))
+                  nearest = e.u;
               }
+              if (nearest != no_route_node)
+                pave (nearest);
             }
           }
 
@@ -3118,12 +3140,14 @@ namespace moppe::terrain {
             way.from = e.u;
             way.to = e.v;
             way.tier = tier;
-            way.loop = e.loop;
+            way.loop = e.u == e.v;
+            if (e.circuit)
+              ++graph.circuit_ways;
             way.flux = e.flux;
             way.points = unwrap_and_smooth (lat,
                                             e.lattice_nodes,
                                             src,
-                                            e.loop,
+                                            way.loop,
                                             tier == WayTier::Highway ? 3 : 2);
             measure_way (way, src);
             graph.ways.push_back (std::move (way));
@@ -3204,8 +3228,8 @@ namespace moppe::terrain {
         }
         std::vector<std::uint8_t> plan_roads () {
           const auto anchors = select_anchors ();
-          const auto jobs = route_neighbors (anchors);
-          const auto backbone = route_backbone (anchors);
+          auto jobs = route_neighbors (anchors);
+          const auto backbone = route_backbone (anchors, jobs);
           mark_junctions (anchors, jobs, backbone);
           auto macro_edges = split_corridors (jobs, backbone);
           Adjacency macro_adj (graph.nodes.size ());
@@ -4247,16 +4271,17 @@ namespace moppe::terrain {
     std::vector<std::size_t> order (graph.ways.size ());
     for (std::size_t i = 0; i < graph.ways.size (); ++i)
       order[i] = i;
-    std::ranges::stable_sort (order, [&] (std::size_t a, std::size_t b) {
-      const RouteWay& wa = graph.ways[a];
-      const RouteWay& wb = graph.ways[b];
-      if (wa.loop != wb.loop)
-        return wa.loop;
-      if (wa.tier != wb.tier)
-        return static_cast<std::uint8_t> (wa.tier) <
-               static_cast<std::uint8_t> (wb.tier);
-      return wa.flux > wb.flux;
-    });
+    std::ranges::stable_sort (std::span (order).subspan (graph.circuit_ways),
+                              [&] (std::size_t a, std::size_t b) {
+                                const RouteWay& wa = graph.ways[a];
+                                const RouteWay& wb = graph.ways[b];
+                                if (wa.loop != wb.loop)
+                                  return wa.loop;
+                                if (wa.tier != wb.tier)
+                                  return static_cast<std::uint8_t> (wa.tier) <
+                                         static_cast<std::uint8_t> (wb.tier);
+                                return wa.flux > wb.flux;
+                              });
 
     out.roads.reserve (order.size ());
     for (const std::size_t wi : order) {
@@ -4266,18 +4291,32 @@ namespace moppe::terrain {
       const bool built = w.tier == WayTier::Highway ||
                          w.tier == WayTier::CountryRoad ||
                          w.tier == WayTier::ForestTrack;
+      const auto traffic =
+        std::max<std::uint32_t> (1u,
+                                 static_cast<std::uint32_t> (std::lround (
+                                   w.flux.numerical_value_in (one) * 4.0f)));
+      if (wi > 0 && wi < graph.circuit_ways) {
+        // Each arc starts in the base tile. Translate the whole arc to
+        // the previous junction's image, omitting the shared sample.
+        Road& loop = out.roads.front ();
+        const auto shift = loop.points.back () - w.points.front ();
+        for (std::size_t i = 1; i < w.points.size (); ++i)
+          loop.points.push_back (w.points[i] + shift);
+        loop.heights.insert (
+          loop.heights.end (), w.heights.begin () + 1, w.heights.end ());
+        loop.traffic = std::max (loop.traffic, traffic);
+        loop.age = std::max (loop.age, w.age);
+        continue;
+      }
       Road r;
       r.kind = built ? Road::Kind::Road : Road::Kind::Footpath;
       r.tier = w.tier;
       r.points = w.points;
       r.heights = w.heights;
-      r.traffic =
-        std::max<std::uint32_t> (1u,
-                                 static_cast<std::uint32_t> (std::lround (
-                                   w.flux.numerical_value_in (one) * 4.0f)));
+      r.traffic = traffic;
       r.age = w.age;
       r.abandoned = w.abandoned;
-      r.loop = w.loop;
+      r.loop = w.loop || wi < graph.circuit_ways;
       out.roads.push_back (std::move (r));
     }
     return out;

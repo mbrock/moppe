@@ -94,7 +94,8 @@ namespace moppe::game {
     // Version 47 persists WayTier on RoadNetwork ways and stores the RFC-016
     // convivial RouteGraph (route-graph.bin) with 5 way tiers and 16 place
     // kinds.
-    constexpr std::uint32_t CACHE_VERSION = 47;
+    // Version 48 retains the winding highway across RouteGraph junctions.
+    constexpr std::uint32_t CACHE_VERSION = 48;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.
@@ -858,6 +859,7 @@ namespace moppe::game {
         out.scalar (n.place);
       }
 
+      out.scalar (graph.circuit_ways);
       out.scalar (static_cast<std::uint64_t> (graph.ways.size ()));
       for (const terrain::RouteWay& w : graph.ways) {
         out.scalar (w.from);
@@ -950,7 +952,8 @@ namespace moppe::game {
         if (p.node != terrain::no_route_node && p.node >= graph.nodes.size ())
           return false;
 
-      if (!in.scalar (count) || count > cells)
+      if (!in.scalar (graph.circuit_ways) || !in.scalar (count) ||
+          count > cells || graph.circuit_ways > count)
         return false;
       graph.ways.resize (static_cast<std::size_t> (count));
       for (terrain::RouteWay& w : graph.ways) {
@@ -974,6 +977,14 @@ namespace moppe::game {
           return false;
         w.tier = static_cast<terrain::WayTier> (tier);
         w.loop = loop != 0;
+      }
+
+      for (std::size_t i = 0; i < graph.circuit_ways; ++i) {
+        const auto& arc = graph.ways[i];
+        if (arc.tier != terrain::WayTier::Highway || arc.points.size () < 2 ||
+            arc.heights.empty () || arc.from == terrain::no_route_node ||
+            arc.to != graph.ways[(i + 1) % graph.circuit_ways].from)
+          return false;
       }
 
       if (!in.scalar (count) || count > cells)

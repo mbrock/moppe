@@ -143,6 +143,9 @@ namespace moppe::terrain {
     std::vector<RoutePlace> places;
     std::vector<RouteNode> nodes;
     std::vector<RouteWay> ways;
+    // The first N ways form the winding highway, in travel order. Each is
+    // a separate edge for routing, but together they grade as one Road.
+    std::uint32_t circuit_ways = 0;
     // Per-node incident way indices (explicit graph incidence).
     std::vector<std::vector<std::uint32_t>> incident;
     // Intervisible sanctuary pairs (indices into places).
