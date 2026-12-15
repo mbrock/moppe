@@ -161,8 +161,6 @@ namespace moppe::nhal::core {
                          target == m_frame.scene_color () ? Load::load
                                                           : Load::discard,
                          Store::store };
-      desc.waits[0] = { Stage::fragment, Stage::fragment };
-      desc.wait_count = 1;
       device.begin_render_pass (desc);
     };
     pass (m_ao, "occlusion");
@@ -219,8 +217,6 @@ namespace moppe::nhal::core {
     march.label = "sun shafts";
     march.color_count = 1;
     march.colors[0] = { m_shafts_half, Load::discard, Store::store };
-    march.waits[0] = { Stage::fragment, Stage::fragment };
-    march.wait_count = 1;
     device.begin_render_pass (march);
     device.set_viewport (
       0.0f, 0.0f, float (m_half_width), float (m_half_height));
@@ -241,8 +237,6 @@ namespace moppe::nhal::core {
     desc.label = "sun shafts apply";
     desc.color_count = 1;
     desc.colors[0] = { m_frame.scene_color (), Load::load, Store::store };
-    desc.waits[0] = { Stage::fragment, Stage::fragment };
-    desc.wait_count = 1;
     device.begin_render_pass (desc);
     device.set_viewport (0.0f,
                          0.0f,
@@ -297,8 +291,6 @@ namespace moppe::nhal::core {
     desc.label = "depth of field";
     desc.color_count = 1;
     desc.colors[0] = { m_dof_image, Load::discard, Store::store };
-    desc.waits[0] = { Stage::fragment | Stage::compute, Stage::fragment };
-    desc.wait_count = 1;
     device.begin_render_pass (desc);
     device.set_pipeline (m_depth_of_field);
     device.set_buffer (0, m_frame.frame_block ());
@@ -338,8 +330,6 @@ namespace moppe::nhal::core {
     desc.label = "motion blur";
     desc.color_count = 1;
     desc.colors[0] = { m_blurred, Load::discard, Store::store };
-    desc.waits[0] = { Stage::fragment | Stage::compute, Stage::fragment };
-    desc.wait_count = 1;
     device.begin_render_pass (desc);
     device.set_pipeline (m_motion_blur);
     device.set_buffer (0, m_frame.frame_block ());
@@ -384,16 +374,14 @@ namespace moppe::nhal::core {
     if (!m_bloom[0] || !m_bloom[1] || !m_bloom_width || !m_bloom_height)
       return {};
     Device& device = m_frame.device ();
-    auto pass = [&] (Texture target, const char* label, Stage wait_after) {
+    auto pass = [&] (Texture target, const char* label) {
       RenderPassDesc desc;
       desc.label = label;
       desc.color_count = 1;
       desc.colors[0] = { target, Load::discard, Store::store };
-      desc.waits[0] = { wait_after, Stage::fragment };
-      desc.wait_count = 1;
       device.begin_render_pass (desc);
     };
-    pass (m_bloom[0], "bloom bright pass", Stage::fragment | Stage::compute);
+    pass (m_bloom[0], "bloom bright pass");
     device.set_pipeline (m_bloom_bright);
     device.set_uniforms (0, present);
     device.set_buffer (1, m_frame.exposure_value ());
@@ -405,7 +393,7 @@ namespace moppe::nhal::core {
       { 0.0f, 1.0f / float (m_bloom_height) },
     };
     for (int i = 0; i < 2; ++i) {
-      pass (m_bloom[1 - i], "bloom blur", Stage::fragment);
+      pass (m_bloom[1 - i], "bloom blur");
       device.set_pipeline (m_bloom_blur);
       shaders::bloom_blur::Blur blur {};
       blur.direction = { steps[i][0], steps[i][1], 0, 0 };

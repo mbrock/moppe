@@ -704,11 +704,7 @@ namespace moppe::nhal {
         reset_bindings ();
       }
 
-      void begin_compute_pass (const char* label,
-                               Stage wait_after,
-                               bool concurrent) override {
-        (void)wait_after;
-        (void)concurrent;
+      void begin_compute_pass (const char* label) override {
         WGPUComputePassDescriptor info = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
         info.label = view (label);
         WGPUPassTimestampWrites timing = WGPU_PASS_TIMESTAMP_WRITES_INIT;
@@ -727,15 +723,11 @@ namespace moppe::nhal {
 
       void copy_to_buffer (Buffer target,
                            std::uint64_t offset,
-                           const Transient& source,
-                           Stage wait_after) override {
-        (void)wait_after;
+                           const Transient& source) override {
         if (source.size == 0)
           return;
         const BufferRow& dst = m_buffers[target];
-        const std::uint64_t copy_size = (source.size + 3) & ~3ull;
-        if (offset > dst.size || copy_size > dst.size - offset)
-          throw std::out_of_range ("NHAL: copy_to_buffer out of bounds");
+        check_copy (dst.size, offset, source);
         // The arena's bytes reach its buffer before the frame's commands
         // run, so this copies what the slice holds by then.
         wgpuCommandEncoderCopyBufferToBuffer (m_encoder,
@@ -743,7 +735,7 @@ namespace moppe::nhal {
                                               source.gpu_address - arena_tag,
                                               dst.buffer,
                                               offset,
-                                              copy_size);
+                                              source.size);
       }
 
       void set_pipeline (Pipeline handle) override {
@@ -856,6 +848,8 @@ namespace moppe::nhal {
       dispatch (std::uint32_t x, std::uint32_t y, std::uint32_t z) override {
         if (x == 0 || y == 0 || z == 0)
           return;
+        if (std::max ({ x, y, z }) > m_limits.maxComputeWorkgroupsPerDimension)
+          throw std::out_of_range ("NHAL: dispatch exceeds WebGPU group limit");
         bind_arguments (nullptr);
         wgpuComputePassEncoderDispatchWorkgroups (m_compute, x, y, z);
       }

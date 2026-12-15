@@ -302,8 +302,7 @@ namespace moppe::nhal::world {
           std::size_t (run_rocks) * 3u);
         device.copy_to_buffer (m_records,
                                std::uint64_t (run_start_block) * 64u * 48u,
-                               device.upload (slice),
-                               Stage::compute);
+                               device.upload (slice));
       }
       m_count += upload.count;
       m_tile_allocations[upload.key] = { upload.count,
@@ -387,12 +386,10 @@ namespace moppe::nhal::world {
     const DrawIndexedIndirectArgs reset[2] = { { 60, 0, 0, 0, 0 },
                                                { 960, 0, 60, 0, 0 } };
     const Buffer arguments = shadow ? m_shadow_arguments : m_arguments;
-    constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     device.copy_to_buffer (
       arguments,
       0,
-      device.upload (std::span<const DrawIndexedIndirectArgs> (reset)),
-      cull_wait);
+      device.upload (std::span<const DrawIndexedIndirectArgs> (reset)));
     if (m_streaming) {
       m_cull_blocks.clear ();
       m_cull_blocks.reserve (m_tile_allocations.size () * 4u);

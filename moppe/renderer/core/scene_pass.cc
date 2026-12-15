@@ -360,11 +360,7 @@ namespace moppe::nhal::core {
       return;
     ensure_cloud_textures ();
     Device& device = m_frame.device ();
-    // Only the cloud textures' first upload comes before it this frame,
-    // and the frames that read this buffer last have finished
-    // (FrameContext's ring); the scene's first vertices wait for compute,
-    // so its fragments read the bake.
-    device.begin_compute_pass ("cloud shadow", Stage::copy);
+    device.begin_compute_pass ("cloud shadow");
     device.set_pipeline (m_cloud_shadow);
     device.set_buffer (0, m_frame.frame_block ());
     device.set_texture (0, m_cloud_shape);

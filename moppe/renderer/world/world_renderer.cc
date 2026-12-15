@@ -186,9 +186,7 @@ namespace moppe::nhal::world {
 
     m_post.update_half_dimensions ();
     m_terrain.clear_chunks ();
-    const bool fine_flushed = m_terrain.flush_fine_tiles ();
-    if (fine_flushed)
-      m_frame.wait_fragment_before_vertex ();
+    m_terrain.flush_fine_tiles ();
     m_forest.begin_frame ();
     m_boulders.begin_frame ();
     m_terrain.update_gi (m_forest.closure ());
@@ -211,9 +209,7 @@ namespace moppe::nhal::world {
       m_boulders.prepare_cull (view_proj, camera, scene_h, false);
     if (trees.active || stand_bricks.active || grass.active || rocks.active) {
       Device& device = m_frame.device ();
-      const Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy |
-                              (fine_flushed ? Stage::fragment : Stage::none);
-      device.begin_compute_pass ("visibility culling", cull_wait, true);
+      device.begin_compute_pass ("visibility culling");
       if (trees.active)
         m_forest.dispatch_cull_pass (trees, 0);
       if (stand_bricks.active)
@@ -224,18 +220,13 @@ namespace moppe::nhal::world {
           grass, m_terrain, m_forest, m_water.water_info ());
       if (rocks.active)
         m_boulders.dispatch_cull (rocks);
-      if (trees.active || grass.active) {
-        device.compute_barrier ();
-        if (trees.active)
-          m_forest.dispatch_cull_pass (trees, 1);
-        if (grass.active)
-          m_grass.dispatch_wave1 (
-            grass, m_terrain, m_forest, m_water.water_info ());
-      }
-      if (trees.active) {
-        device.compute_barrier ();
+      if (trees.active)
+        m_forest.dispatch_cull_pass (trees, 1);
+      if (grass.active)
+        m_grass.dispatch_wave1 (
+          grass, m_terrain, m_forest, m_water.water_info ());
+      if (trees.active)
         m_forest.dispatch_cull_pass (trees, 2);
-      }
       device.end_compute_pass ();
     }
     return true;
@@ -279,25 +270,18 @@ namespace moppe::nhal::world {
             : RockCullJob {};
     if (tree_jobs[0].active || tree_jobs[1].active || rock_job.active) {
       Device& device = m_frame.device ();
-      constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
-      device.begin_compute_pass ("shadow culling", cull_wait, true);
+      device.begin_compute_pass ("shadow culling");
       if (tree_jobs[0].active)
         m_forest.dispatch_cull_pass (tree_jobs[0], 0);
       if (rock_job.active)
         m_boulders.dispatch_cull (rock_job);
       if (tree_jobs[0].active) {
-        device.compute_barrier ();
         m_forest.dispatch_cull_pass (tree_jobs[0], 1);
-        device.compute_barrier ();
         m_forest.dispatch_cull_pass (tree_jobs[0], 2);
       }
       if (tree_jobs[1].active) {
-        if (tree_jobs[0].active)
-          device.compute_barrier ();
         m_forest.dispatch_cull_pass (tree_jobs[1], 0);
-        device.compute_barrier ();
         m_forest.dispatch_cull_pass (tree_jobs[1], 1);
-        device.compute_barrier ();
         m_forest.dispatch_cull_pass (tree_jobs[1], 2);
       }
       device.end_compute_pass ();

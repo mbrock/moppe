@@ -1009,11 +1009,7 @@ namespace moppe::nhal {
                                  0);
       }
 
-      void begin_compute_pass (const char* label,
-                               Stage wait_after,
-                               bool concurrent) override {
-        (void)wait_after;
-        (void)concurrent;
+      void begin_compute_pass (const char* label) override {
         timestamp_pass (label ? label : "compute");
       }
 
@@ -1029,6 +1025,9 @@ namespace moppe::nhal {
       dispatch (std::uint32_t x, std::uint32_t y, std::uint32_t z) override {
         if (x == 0 || y == 0 || z == 0)
           return;
+        if (std::max ({ x, y, z }) >
+            D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION)
+          throw std::out_of_range ("NHAL: dispatch exceeds D3D12 group limit");
         bind_arguments ();
         m_list->Dispatch (x, y, z);
       }
@@ -1047,14 +1046,11 @@ namespace moppe::nhal {
 
       void copy_to_buffer (Buffer target,
                            std::uint64_t offset,
-                           const Transient& source,
-                           Stage wait_after) override {
-        (void)wait_after;
+                           const Transient& source) override {
         if (source.size == 0)
           return;
         D3DBuffer& b = m_buffers[target];
-        if (offset > b.size || source.size > b.size - offset)
-          throw std::out_of_range ("NHAL: copy_to_buffer out of bounds");
+        check_copy (b.size, offset, source);
         buffer_state (b, D3D12_RESOURCE_STATE_COPY_DEST);
         m_list->CopyBufferRegion (
           b.resource.Get (),

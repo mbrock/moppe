@@ -178,8 +178,6 @@ namespace moppe::nhal::world {
     pass.color_count = 2;
     pass.colors[0] = { m_beneath, Load::discard, Store::store };
     pass.colors[1] = { m_beneath_depth, Load::discard, Store::store };
-    pass.waits[0] = { Stage::fragment, Stage::fragment };
-    pass.wait_count = 1;
     device.begin_render_pass (pass);
     device.set_viewport (0.0f,
                          0.0f,
@@ -299,8 +297,6 @@ namespace moppe::nhal::world {
     pass.label = "underwater";
     pass.color_count = 1;
     pass.colors[0] = { m_submerged, Load::discard, Store::store };
-    pass.waits[0] = { Stage::fragment, Stage::fragment };
-    pass.wait_count = 1;
     device.begin_render_pass (pass);
     device.set_viewport (0.0f,
                          0.0f,

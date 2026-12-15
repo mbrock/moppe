@@ -446,9 +446,9 @@ namespace moppe::nhal::world {
       target->heights[i] = terrain::surface_elevation_value (heights[i]);
   }
 
-  bool TerrainPass::flush_fine_tiles () {
+  void TerrainPass::flush_fine_tiles () {
     if (m_pending_fine_tiles.empty ())
-      return false;
+      return;
     Device& device = m_frame.device ();
     const std::uint32_t tile_side =
       static_cast<std::uint32_t> (m_pending_fine_tiles.front ().tile_side);
@@ -479,9 +479,6 @@ namespace moppe::nhal::world {
                        m_fine_initialized ? Load::load : Load::clear,
                        Store::store,
                        { 0, 0, 0, 0 } };
-    pass.waits[0] = { Stage::vertex | Stage::fragment | Stage::compute,
-                      Stage::fragment };
-    pass.wait_count = 1;
     device.begin_render_pass (pass);
     device.set_viewport (0.0f, 0.0f, float (atlas_side), float (atlas_side));
     device.set_pipeline (m_fine_blit);
@@ -510,7 +507,6 @@ namespace moppe::nhal::world {
     // GI.
     for (std::size_t i = 0; i < batch; ++i)
       mark_fine_tile_dirty (uploaded[i][0], uploaded[i][1]);
-    return true;
   }
 
   void TerrainPass::set_roads (const render::Renderer::RoadSetup& setup) {
@@ -860,8 +856,6 @@ namespace moppe::nhal::world {
     pass.color_count = 4;
     for (std::size_t i = 0; i < 4; ++i)
       pass.colors[i] = { m_cache_atlas[i], load, Store::store };
-    pass.waits[0] = { Stage::fragment, Stage::fragment };
-    pass.wait_count = 1;
     device.begin_render_pass (pass);
     device.set_pipeline (m_cache_bake);
     device.set_buffer (0, m_frame.frame_block ());

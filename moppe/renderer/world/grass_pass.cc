@@ -237,19 +237,14 @@ namespace moppe::nhal::world {
       reset[c * 5] = (1u << c) * indices_per_shoot;
     reset[grass_classes * 5] = 5 * indices_per_shoot;
     reset[(grass_classes + 1) * 5] = shoots * indices_per_shoot;
-    constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     device.copy_to_buffer (
-      m_arguments,
-      0,
-      device.upload (std::span<const std::uint32_t> (reset)),
-      cull_wait);
+      m_arguments, 0, device.upload (std::span<const std::uint32_t> (reset)));
     const DrawIndexedIndirectArgs sward_reset { 96, 0, 0, 0, 0 };
     device.copy_to_buffer (
       m_sward_arguments,
       0,
       device.upload (
-        std::span<const DrawIndexedIndirectArgs> (&sward_reset, 1)),
-      cull_wait);
+        std::span<const DrawIndexedIndirectArgs> (&sward_reset, 1)));
 
     constexpr meters_t flower_tile = 0.65f * u::m;
     // A six-centimetre flower head merges at about half a pixel.
@@ -281,8 +276,7 @@ namespace moppe::nhal::world {
     device.copy_to_buffer (
       m_flower_arguments,
       0,
-      device.upload (std::span<const FlowerDraws> (&flower_reset, 1)),
-      cull_wait);
+      device.upload (std::span<const FlowerDraws> (&flower_reset, 1)));
 
     m_culled = true;
     const std::uint32_t flower_cells = flower_side * flower_side;

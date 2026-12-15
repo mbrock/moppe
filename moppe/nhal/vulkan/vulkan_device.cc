@@ -679,7 +679,6 @@ namespace moppe::nhal {
         m_current_backbuffer = m_backbuffers[m_image_index];
         frame.labels.clear ();
         frame.timestamps = 0;
-        frame.resolved = false;
         reset_bindings ();
         return true;
       }
@@ -841,11 +840,7 @@ namespace moppe::nhal {
         reset_bindings ();
       }
 
-      void begin_compute_pass (const char* label,
-                               Stage wait_after,
-                               bool concurrent) override {
-        (void)wait_after;
-        (void)concurrent;
+      void begin_compute_pass (const char* label) override {
         timestamp_begin (label ? label : "compute");
         reset_bindings ();
       }
@@ -856,14 +851,11 @@ namespace moppe::nhal {
 
       void copy_to_buffer (Buffer target,
                            std::uint64_t offset,
-                           const Transient& source,
-                           Stage wait_after) override {
-        (void)wait_after;
+                           const Transient& source) override {
         if (source.size == 0)
           return;
         const VkBufferRow& dst = m_buffers[target];
-        if (offset > dst.size || source.size > dst.size - offset)
-          throw std::out_of_range ("NHAL: copy_to_buffer out of bounds");
+        check_copy (dst.size, offset, source);
         barrier (m_cb);
         const VkBufferCopy region { source.gpu_address - arena_tag,
                                     offset,
@@ -981,6 +973,9 @@ namespace moppe::nhal {
       dispatch (std::uint32_t x, std::uint32_t y, std::uint32_t z) override {
         if (x == 0 || y == 0 || z == 0)
           return;
+        const auto& limit = m_limits.maxComputeWorkGroupCount;
+        if (x > limit[0] || y > limit[1] || z > limit[2])
+          throw std::out_of_range ("NHAL: dispatch exceeds Vulkan group limit");
         prepare_dispatch ();
         vkCmdDispatch (m_cb, x, y, z);
       }
@@ -1033,7 +1028,9 @@ namespace moppe::nhal {
         submit.pSignalSemaphoreInfos = signals.data ();
         check (vkQueueSubmit2 (m_queue, 1, &submit, VK_NULL_HANDLE),
                "vkQueueSubmit2");
+        m_submitted = m_serial;
         frame.serial = m_serial;
+        frame.resolved = false;
 
         if (m_surface) {
           VkPresentInfoKHR present { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
@@ -1076,8 +1073,8 @@ namespace moppe::nhal {
       }
 
       void wait_idle () override {
-        if (m_serial)
-          wait_for (m_serial);
+        // Recording can throw. Only a successful submit signals the timeline.
+        wait_for (m_submitted);
         collect ();
       }
 
@@ -1146,14 +1143,24 @@ namespace moppe::nhal {
             extensions.push_back (
               VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
           }
-        if (m_validation)
+        const VkValidationFeatureEnableEXT sync =
+          VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+        VkValidationFeaturesEXT features {
+          VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT
+        };
+        if (m_validation) {
           layers.push_back ("VK_LAYER_KHRONOS_validation");
+          extensions.push_back (VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
+          features.enabledValidationFeatureCount = 1;
+          features.pEnabledValidationFeatures = &sync;
+        }
 
         VkApplicationInfo app { VK_STRUCTURE_TYPE_APPLICATION_INFO };
         app.pApplicationName = "moppe";
         app.pEngineName = "NHAL";
         app.apiVersion = VK_API_VERSION_1_3;
         VkInstanceCreateInfo info { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
+        info.pNext = m_validation ? &features : nullptr;
         info.pApplicationInfo = &app;
         info.enabledExtensionCount = std::uint32_t (extensions.size ());
         info.ppEnabledExtensionNames = extensions.data ();
@@ -2067,6 +2074,10 @@ namespace moppe::nhal {
             if (r.kind == ResourceKind::uniform_block && bound.buffer)
               info.range = std::min<VkDeviceSize> (
                 info.range, m_limits.maxUniformBufferRange);
+            else if (bound.buffer &&
+                     info.range > m_limits.maxStorageBufferRange)
+              throw std::out_of_range (
+                "NHAL: storage binding exceeds Vulkan maxStorageBufferRange");
             w.pBufferInfo = &info;
           } else {
             const bool storage = is_storage_texture (r.kind);
@@ -2392,6 +2403,7 @@ namespace moppe::nhal {
       std::unordered_map<const Program*, std::unique_ptr<Layout>> m_layouts;
 
       std::uint64_t m_serial = 0;
+      std::uint64_t m_submitted = 0;
       std::uint32_t m_slot = 0;
       Arena m_arena;
       VkCommandBuffer m_cb = VK_NULL_HANDLE;

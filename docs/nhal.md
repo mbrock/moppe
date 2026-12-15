@@ -619,7 +619,8 @@ luv-shaderc's SPIR-V embedded, in the desktop host above.
 `cmake --build build --target nhal-demo` builds the demo for Vulkan;
 `./build/nhal-demo --capture /tmp/nhal.tga --frames 30` renders without a
 window and writes the last frame. `MOPPE_VULKAN_VALIDATION=1` turns on the
-Khronos validation layer, `MOPPE_VULKAN_DEVICE=N` picks a physical device,
+Khronos validation layer including synchronization checks,
+`MOPPE_VULKAN_DEVICE=N` picks a physical device,
 and `MOPPE_VULKAN_PRESENT=mailbox|immediate` replaces FIFO presentation.
 
 The Vulkan device needs 1.3's dynamic rendering and synchronization2,
@@ -631,7 +632,14 @@ texture, and a full memory barrier precedes every render pass, dispatch,
 and copy, carrying the layout changes the command needs. A pass's sampled
 textures are known only as its draws arrive, so each render pass records
 into a secondary command buffer that the frame's primary executes after
-the pass's barriers. A timeline semaphore counts frames.
+the pass's barriers. A timeline semaphore counts submitted frames. An
+abandoned recording never signals it, so `wait_idle` waits only for the
+last successful submission.
+
+Vulkan rejects oversized dispatches and storage bindings before recording
+them. For example, 4096² terrain evolution needs 131072 groups along X and
+256 MiB storage bindings. On devices limited to 65535 groups or 128 MiB,
+the world loader falls back to CPU evolution. A baked land skips this work.
 
 ## The WebGPU device
 
@@ -721,8 +729,16 @@ one command stream:
   `pass_timings`, the GPU time of each labelled pass of the last completed
   frame.
 
-Barriers are the device's: Metal 4 orders passes with queue-stage barriers
-and dispatches with encoder barriers; Direct3D 12 tracks texture states,
+Render passes, dispatches (even within one compute pass), and buffer copies
+see earlier writes in command order. The renderer cannot narrow that order
+with stage masks: a missing dependency would race on Metal while stronger
+barriers elsewhere hid it. This is GPU ordering, not a CPU wait. A draw
+still cannot sample its own attachment. Buffer copies use whole four-byte
+words at aligned offsets so WebGPU never has to round up a write.
+
+Metal 4 orders passes with queue-stage barriers and successive dispatches
+and blits with encoder barriers. WebGPU orders usage scopes itself. Vulkan
+uses the full barriers described above. Direct3D 12 tracks texture states
 and each buffer's state within the frame (buffers decay to COMMON between
 command lists), transitioning where a binding, an index buffer, or an
 indirect argument needs it, with UAV barriers between writes.

@@ -233,7 +233,6 @@ namespace moppe::nhal::core {
     m_params = params;
     m_scene_open = m_scene_begun = m_scene_closed = m_resolved = m_presented =
       false;
-    m_wait_fragment_before_vertex = false;
     const Mat4 view_proj = params.proj * params.view;
     Mat4 view_rot = params.view;
     view_rot.set (3, 0, 0.0f);
@@ -333,16 +332,6 @@ namespace moppe::nhal::core {
                        { lin (fog.red), lin (fog.green), lin (fog.blue), 1 } };
     pass.colors[1] = { m_scene_motion, load, Store::store, { 0, 0, 0, 0 } };
     pass.depth = { m_scene_depth, load, Store::store, 0.0f };
-    if (!m_scene_begun) {
-      // Vertex reads compute-culled draws; fragment reads sun shadow and
-      // material cache, so scene vertices can overlap the shadow pass.
-      pass.waits[0] = { vertex_wait_stages (), Stage::vertex };
-      pass.waits[1] = { Stage::fragment, Stage::fragment };
-      pass.wait_count = 2;
-    } else {
-      pass.waits[0] = { Stage::fragment, Stage::fragment };
-      pass.wait_count = 1;
-    }
     m_device->begin_render_pass (pass);
     m_device->set_viewport (
       0.0f, 0.0f, float (m_scene_width), float (m_scene_height));
@@ -423,8 +412,6 @@ namespace moppe::nhal::core {
       gather.color_count = 2;
       gather.colors[0] = { m_bounds[0], Load::discard, Store::store };
       gather.colors[1] = { m_bounds[1], Load::discard, Store::store };
-      gather.waits[0] = { Stage::fragment, Stage::fragment };
-      gather.wait_count = 1;
       m_device->begin_render_pass (gather);
       m_device->set_viewport (
         0.0f, 0.0f, float (m_scene_width), float (m_scene_height));
@@ -440,8 +427,6 @@ namespace moppe::nhal::core {
       pass.label = "temporal resolve";
       pass.color_count = 1;
       pass.colors[0] = { next, Load::discard, Store::store };
-      pass.waits[0] = { Stage::fragment, Stage::fragment };
-      pass.wait_count = 1;
       m_device->begin_render_pass (pass);
       m_device->set_pipeline (m_resolve);
       m_device->set_buffer (0, m_frame_block);
@@ -489,8 +474,6 @@ namespace moppe::nhal::core {
     pass.colors[0] = {
       m_device->backbuffer (), Load::clear, Store::store, { 0, 0, 0, 1 }
     };
-    pass.waits[0] = { Stage::fragment | Stage::compute, Stage::fragment };
-    pass.wait_count = 1;
     m_device->begin_render_pass (pass);
     const render::Viewport view = viewport_pixels ();
     m_device->set_viewport (
@@ -609,7 +592,7 @@ namespace moppe::nhal::core {
       m_hzb.valid = false;
       return;
     }
-    m_device->begin_compute_pass ("hzb pyramid", Stage::fragment, true);
+    m_device->begin_compute_pass ("hzb pyramid");
     m_device->set_pipeline (m_hzb.build);
     shaders::hzb_build::Build build {};
     build.dims = {
@@ -623,7 +606,6 @@ namespace moppe::nhal::core {
     m_device->set_pipeline (m_hzb.reduce);
     std::uint32_t src_w = 512, src_h = 256, src_off = 0;
     for (std::uint32_t mip = 1; mip <= 8; ++mip) {
-      m_device->compute_barrier ();
       const std::uint32_t dst_w = src_w / 2;
       const std::uint32_t dst_h = src_h / 2;
       const std::uint32_t dst_off = src_off + src_w * src_h;

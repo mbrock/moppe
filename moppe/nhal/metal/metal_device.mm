@@ -38,6 +38,10 @@ namespace moppe::nhal {
     constexpr NSUInteger max_samplers = 4;
     constexpr NSUInteger max_timestamps = 128;
 
+    constexpr MTLStages render_stages = MTLStageVertex | MTLStageFragment;
+    constexpr MTLStages all_stages =
+      render_stages | MTLStageDispatch | MTLStageBlit;
+
     std::string describe (NSError* error) {
       const char* message =
         error ? error.localizedDescription.UTF8String : nullptr;
@@ -584,40 +588,18 @@ namespace moppe::nhal {
         if (desc.label)
           m_encoder.label = @(desc.label);
         if (m_fx_wait_render) {
-          MTLStages fx_before = MTLStageVertex | MTLStageFragment;
-          if (desc.wait_count > 0) {
-            fx_before = 0;
-            for (std::uint32_t i = 0; i < desc.wait_count; ++i)
-              fx_before |= mtl_stages (desc.waits[i].before);
-          }
-          if (fx_before)
-            [m_encoder waitForFence:m_fx_fence beforeEncoderStages:fx_before];
+          [m_encoder waitForFence:m_fx_fence beforeEncoderStages:render_stages];
           m_fx_wait_render = false;
         }
-        if (desc.wait_count > 0) {
-          for (std::uint32_t i = 0; i < desc.wait_count; ++i) {
-            const MTLStages after = mtl_stages (desc.waits[i].after);
-            const MTLStages before = mtl_stages (desc.waits[i].before);
-            if (after && before)
-              [m_encoder barrierAfterQueueStages:after
-                                    beforeStages:before
-                               visibilityOptions:MTL4VisibilityOptionDevice];
-          }
-        } else {
-          // Coarse ordering: whatever earlier passes wrote is visible here.
-          [m_encoder barrierAfterQueueStages:MTLStageVertex | MTLStageFragment |
-                                             MTLStageBlit | MTLStageDispatch
-                                beforeStages:MTLStageVertex | MTLStageFragment
-                           visibilityOptions:MTL4VisibilityOptionDevice];
-        }
+        [m_encoder barrierAfterQueueStages:all_stages
+                              beforeStages:render_stages
+                         visibilityOptions:MTL4VisibilityOptionDevice];
         m_pass_width = width;
         m_pass_height = height;
         set_viewport (0, 0, float (width), float (height));
       }
 
-      void begin_compute_pass (const char* label,
-                               Stage wait_after,
-                               bool concurrent) override {
+      void begin_compute_pass (const char* label) override {
         flush_copies ();
         timestamp_pass (label ? label : "compute");
         m_compute = [m_commands computeCommandEncoder];
@@ -629,39 +611,25 @@ namespace moppe::nhal {
               beforeEncoderStages:MTLStageDispatch | MTLStageBlit];
           m_fx_wait_compute = false;
         }
-        if (const MTLStages after = mtl_stages (wait_after))
-          [m_compute barrierAfterQueueStages:after
-                                beforeStages:MTLStageDispatch | MTLStageBlit
-                           visibilityOptions:MTL4VisibilityOptionDevice];
-        m_dispatched = false;
-        m_compute_concurrent = concurrent;
-      }
-
-      void compute_barrier () override {
-        if (!m_compute || !m_dispatched)
-          return;
-        [m_compute barrierAfterEncoderStages:MTLStageDispatch
-                         beforeEncoderStages:MTLStageDispatch
-                           visibilityOptions:MTL4VisibilityOptionDevice];
+        [m_compute barrierAfterQueueStages:all_stages
+                              beforeStages:MTLStageDispatch | MTLStageBlit
+                         visibilityOptions:MTL4VisibilityOptionDevice];
         m_dispatched = false;
       }
 
       void end_compute_pass () override {
         [m_compute endEncoding];
         m_compute = nil;
-        m_compute_concurrent = false;
         timestamp ();
       }
 
       void copy_to_buffer (Buffer target,
                            std::uint64_t offset,
-                           const Transient& source,
-                           Stage wait_after) override {
+                           const Transient& source) override {
         if (source.size == 0)
           return;
         id<MTLBuffer> dst = m_buffers[target].buffer;
-        if (offset > dst.length || source.size > dst.length - offset)
-          throw std::out_of_range ("NHAL: copy_to_buffer out of bounds");
+        check_copy (dst.length, offset, source);
         if (!m_copy) {
           m_copy = [m_commands computeCommandEncoder];
           m_copy.label = @"buffer copies";
@@ -669,14 +637,14 @@ namespace moppe::nhal {
             [m_copy waitForFence:m_fx_fence beforeEncoderStages:MTLStageBlit];
             m_fx_wait_copy = false;
           }
-          m_copy_waited = Stage::none;
-        }
-        const Stage missing = wait_after & ~m_copy_waited;
-        if (const MTLStages after = mtl_stages (missing)) {
-          [m_copy barrierAfterQueueStages:after
+          [m_copy barrierAfterQueueStages:all_stages
                              beforeStages:MTLStageBlit
                         visibilityOptions:MTL4VisibilityOptionDevice];
-          m_copy_waited = m_copy_waited | missing;
+        } else {
+          // A later patch can overwrite part of an earlier block upload.
+          [m_copy barrierAfterEncoderStages:MTLStageBlit
+                        beforeEncoderStages:MTLStageBlit
+                          visibilityOptions:MTL4VisibilityOptionDevice];
         }
         id<MTLBuffer> arena = m_arena_buffers[m_slot];
         [m_copy copyFromBuffer:arena
@@ -1178,8 +1146,7 @@ namespace moppe::nhal {
           [copy waitForFence:m_fx_fence beforeEncoderStages:MTLStageBlit];
           m_fx_wait_copy = false;
         }
-        [copy barrierAfterQueueStages:MTLStageVertex | MTLStageFragment |
-                                      MTLStageDispatch
+        [copy barrierAfterQueueStages:all_stages
                          beforeStages:MTLStageBlit
                     visibilityOptions:MTL4VisibilityOptionDevice];
         [copy copyFromTexture:texture
@@ -1338,31 +1305,15 @@ namespace moppe::nhal {
         [m_compute_table setTexture:id atIndex:index];
       }
 
-      static MTLStages mtl_stages (Stage s) {
-        MTLStages out = 0;
-        if (any (s & Stage::vertex))
-          out |= MTLStageVertex;
-        if (any (s & Stage::fragment))
-          out |= MTLStageFragment;
-        if (any (s & Stage::compute))
-          out |= MTLStageDispatch;
-        if (any (s & Stage::copy))
-          out |= MTLStageBlit;
-        return out;
-      }
-
       void flush_copies () {
         if (!m_copy)
           return;
         [m_copy endEncoding];
         m_copy = nil;
-        m_copy_waited = Stage::none;
       }
 
-      // Dispatches in one pass may read what earlier ones wrote unless the
-      // pass declared concurrent dispatches and uses `compute_barrier()`.
       void before_dispatch () {
-        if (m_dispatched && !m_compute_concurrent)
+        if (m_dispatched)
           [m_compute barrierAfterEncoderStages:MTLStageDispatch
                            beforeEncoderStages:MTLStageDispatch
                              visibilityOptions:MTL4VisibilityOptionDevice];
@@ -1463,9 +1414,7 @@ namespace moppe::nhal {
       std::uint32_t m_pass_height = 0;
       id<MTL4ComputeCommandEncoder> m_compute = nil;
       id<MTL4ComputeCommandEncoder> m_copy = nil;
-      Stage m_copy_waited = Stage::none;
       bool m_dispatched = false;
-      bool m_compute_concurrent = false;
       std::uint32_t m_slot = 0;
       MetalPipeline m_pipeline;
       Pipeline m_bound_pipeline;

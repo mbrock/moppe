@@ -25,6 +25,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -223,45 +224,11 @@ namespace moppe::nhal {
     float clear = 0.0f; // reversed-Z: far is zero
   };
 
-  enum class Stage : std::uint8_t {
-    none = 0,
-    vertex = 1 << 0,
-    fragment = 1 << 1,
-    compute = 1 << 2,
-    copy = 1 << 3,
-    all = vertex | fragment | compute | copy,
-  };
-
-  constexpr Stage operator| (Stage a, Stage b) {
-    return Stage (std::uint8_t (a) | std::uint8_t (b));
-  }
-
-  constexpr Stage operator& (Stage a, Stage b) {
-    return Stage (std::uint8_t (a) & std::uint8_t (b));
-  }
-
-  constexpr Stage operator~(Stage a) {
-    return Stage (~std::uint8_t (a) & std::uint8_t (Stage::all));
-  }
-
-  constexpr bool any (Stage s) {
-    return std::uint8_t (s) != 0;
-  }
-
-  struct StageWait {
-    Stage after = Stage::none;
-    Stage before = Stage::none;
-  };
-
   struct RenderPassDesc {
     std::array<ColorAttachment, 8> colors {};
     std::uint32_t color_count = 0;
     DepthAttachment depth {};
     const char* label = nullptr;
-    // Optional stage dependencies before this pass. Zero waits means the
-    // device orders the pass conservatively after all earlier work.
-    std::array<StageWait, 2> waits {};
-    std::uint32_t wait_count = 0;
   };
 
   enum class IndexType : std::uint8_t { uint16, uint32 };
@@ -409,23 +376,17 @@ namespace moppe::nhal {
     virtual Transient allocate (std::uint64_t size,
                                 std::uint64_t alignment = 256) = 0;
 
+    // Render passes, individual dispatches and copies observe one another
+    // in command order. The device supplies all necessary GPU barriers.
     virtual void begin_render_pass (const RenderPassDesc& desc) = 0;
     virtual void end_render_pass () = 0;
-    // Compute passes hold dispatches; they may not overlap render passes.
-    // `wait_after` narrows which earlier pipeline stages must finish before
-    // the pass begins. When `concurrent` is true, dispatches in the pass
-    // may overlap until ordered by `compute_barrier()`.
-    virtual void begin_compute_pass (const char* label = nullptr,
-                                     Stage wait_after = Stage::all,
-                                     bool concurrent = false) = 0;
-    virtual void compute_barrier () {}
+    virtual void begin_compute_pass (const char* label = nullptr) = 0;
     virtual void end_compute_pass () = 0;
-    // Outside any pass: copies bytes from the frame arena into a buffer,
-    // ordered after `wait_after` and before the work that follows.
+    // Outside any pass: copy from the frame arena into a device buffer.
+    // Both offsets and the byte count must be multiples of four.
     virtual void copy_to_buffer (Buffer target,
                                  std::uint64_t offset,
-                                 const Transient& source,
-                                 Stage wait_after = Stage::all) = 0;
+                                 const Transient& source) = 0;
     virtual void set_pipeline (Pipeline pipeline) = 0;
     // WebGPU binds buffers only from multiples of 256 bytes.
     virtual void set_buffer (std::uint32_t binding,
@@ -522,6 +483,16 @@ namespace moppe::nhal {
       if (!values.empty ())
         std::memcpy (slice.data, values.data (), values.size_bytes ());
       return slice;
+    }
+
+  protected:
+    static void check_copy (std::uint64_t capacity,
+                            std::uint64_t offset,
+                            const Transient& source) {
+      if (offset > capacity || source.size > capacity - offset)
+        throw std::out_of_range ("NHAL: copy_to_buffer out of bounds");
+      if ((offset | source.gpu_address | source.size) & 3)
+        throw std::invalid_argument ("NHAL: unaligned copy_to_buffer");
     }
   };
 }

@@ -1193,8 +1193,7 @@ namespace moppe::nhal::world {
             std::size_t (run_trees) * 4u);
           device.copy_to_buffer (m_records,
                                  std::uint64_t (run_start_block) * 64u * 64u,
-                                 device.upload (slice),
-                                 Stage::compute);
+                                 device.upload (slice));
         }
         m_grid.set_tile (upload.tx,
                          upload.tz,
@@ -1662,8 +1661,7 @@ namespace moppe::nhal::world {
       for (const std::uint32_t slot : m_pending_removals)
         device.copy_to_buffer (m_records,
                                static_cast<std::uint64_t> (slot) * 64u,
-                               device.upload (std::span<const float> (buried)),
-                               Stage::compute);
+                               device.upload (std::span<const float> (buried)));
       m_pending_removals.clear ();
     }
     shaders::forest_cull::Forest forest {};
@@ -1723,14 +1721,12 @@ namespace moppe::nhal::world {
         m_hero_card_count[s], 0, m_hero_card_first[s], 0, 0
       };
     const Buffer arguments = shadow ? m_shadow_arguments[cascade] : m_arguments;
-    constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     const std::size_t reset_count = shadow ? forest_classes : camera_arg_slots;
     device.copy_to_buffer (
       arguments,
       0,
       device.upload (
-        std::span<const DrawIndexedIndirectArgs> (reset.data (), reset_count)),
-      cull_wait);
+        std::span<const DrawIndexedIndirectArgs> (reset.data (), reset_count)));
 
     // Match the end of far-forest-handoff, including the floor on
     // low-resolution screens. The grid already adds tile radii.
@@ -1824,12 +1820,10 @@ namespace moppe::nhal::world {
     std::array<DrawIndexedIndirectArgs, stand_arg_slots> reset {};
     for (std::size_t i = 0; i < stand_brick_rings; ++i)
       reset[i] = { stand_crown_indices, 0, brick_prism_indices, 0, 0 };
-    constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     device.copy_to_buffer (
       m_stand_arguments,
       0,
-      device.upload (std::span<const DrawIndexedIndirectArgs> (reset)),
-      cull_wait);
+      device.upload (std::span<const DrawIndexedIndirectArgs> (reset)));
 
     const auto& vu = m_frame.frame_values ().view_up;
     const float vu_len = std::max (
