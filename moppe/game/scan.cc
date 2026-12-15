@@ -1,6 +1,7 @@
 #include <moppe/game/scan.hh>
 
 #include <moppe/render/renderer.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -40,6 +41,14 @@ namespace moppe::game {
         return 0.0f * proportion[one];
       return scan_ease ((elapsed / span).numerical_value_in (one) *
                         proportion[one]);
+    }
+
+    proportion_t scan_light (seconds_t since) {
+      if (since < 0.0f * u::s)
+        return 0.0f * proportion[one];
+      const proportion_t rise = scan_ease (since, 0.25f * u::s);
+      const proportion_t fade = scan_ease (since - scan_lit, scan_fade);
+      return rise * (1.0f - fade.numerical_value_in (one));
     }
 
     DisplayColor scan_ink_of (const ScanFind& find) {
@@ -167,12 +176,17 @@ namespace moppe::game {
   }
 
   proportion_t Scan::shown (const ScanFind& find, play_time_t now) const {
-    const seconds_t t = since_found (find, now);
-    if (t < 0.0f * u::s)
+    return scan_light (since_found (find, now));
+  }
+
+  proportion_t Scan::shown_at (const position_t& at,
+                               const plan_extent_t& period,
+                               play_time_t now) const {
+    const meters_t range =
+      length (terrain::torus_offset (plan (m_origin), plan (at), period));
+    if (!(range <= scan_reach))
       return 0.0f * proportion[one];
-    const proportion_t rise = scan_ease (t, 0.25f * u::s);
-    const proportion_t fade = scan_ease (t - scan_lit, scan_fade);
-    return rise * (1.0f - fade.numerical_value_in (one));
+    return scan_light (seconds_between (now, m_start) - range / scan_speed);
   }
 
   void draw_scan_glow (render::DrawList& dl,

@@ -68,6 +68,8 @@ namespace moppe::game {
       // True when an idle parked machine sits inside the trailhead fleet depot;
       // collapsed on Whole view and shown cleanly without a text stack in Near.
       bool at_depot = false;
+      // Keep a bearing on the small chart's rim even when off the chart.
+      bool keep_bearing = false;
 
       // A place on the map rather than a thing, named in the sheet's
       // own lettering.

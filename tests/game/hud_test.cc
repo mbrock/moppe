@@ -1,7 +1,9 @@
 #include <moppe/game/hud.hh>
+#include <moppe/game/scan.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <vector>
 
@@ -59,6 +61,86 @@ namespace {
     std::ranges::sort (groups);
     return groups;
   }
+}
+
+MOPPE_TEST (only_one_vehicle_near_the_centre_gets_a_quiet_silhouette) {
+  game::VehicleWaymarks focus;
+  const auto select = [&] (std::span<Mark> marks) {
+    return focus.select (marks, 800.0f * u::pt, 600.0f * u::pt, false);
+  };
+  std::array marks { at (Mark::of (game::Machine::jeep), 400, 300, false),
+                     at (Mark::of (game::Machine::bike), 710, 300),
+                     at (Mark::of (game::Machine::plane), 470, 300),
+                     at (Mark::of (game::Machine::boat), 400, 300) };
+  MOPPE_CHECK (select (std::span (marks).first (2)) == 0);
+  MOPPE_CHECK (select (marks) == 1);
+  MOPPE_CHECK (marks[0].who == Mark::of (game::Machine::boat));
+  MOPPE_CHECK (marks[0].alpha < 0.8f * opacity[one]);
+  MOPPE_CHECK (marks[0].alpha > marks[2].alpha);
+  MOPPE_CHECK (marks[2].alpha > 0.0f * opacity[one]);
+}
+
+MOPPE_TEST (a_glance_between_parked_cars_keeps_the_same_silhouette) {
+  game::VehicleWaymarks focus;
+  const unsigned jeep = Mark::of (game::Machine::jeep);
+  const unsigned caddy = Mark::of (game::Machine::caddy);
+  const auto held = [&] (points_t pan) {
+    std::array marks { at (jeep, 340, 300), at (caddy, 460, 300) };
+    for (auto& mark : marks)
+      mark.x -= pan;
+    MOPPE_CHECK (focus.select (marks, 800.0f * u::pt, 600.0f * u::pt, false) ==
+                 1);
+    return marks[0].who;
+  };
+  MOPPE_CHECK (held (-12.0f * u::pt) == jeep);
+  MOPPE_CHECK (held (3.0f * u::pt) == jeep);
+  MOPPE_CHECK (held (35.0f * u::pt) == caddy);
+}
+
+MOPPE_TEST (a_scan_finds_only_the_nearest_few_rides_even_behind_the_player) {
+  game::VehicleWaymarks focus;
+  std::array marks { at (Mark::of (game::Machine::jeep), 400, 300),
+                     at (Mark::of (game::Machine::bike), 710, 300, false),
+                     at (Mark::of (game::Machine::plane), 470, 300),
+                     at (Mark::of (game::Machine::boat), 400, 300) };
+  marks[0].metres = 55.0f * u::m;
+  marks[1].metres = 20.0f * u::m;
+  marks[2].metres = 40.0f * u::m;
+  marks[3].metres = 30.0f * u::m;
+  MOPPE_CHECK (focus.select (marks, 800.0f * u::pt, 600.0f * u::pt, true) == 3);
+  MOPPE_CHECK (marks[0].who == Mark::of (game::Machine::bike));
+  MOPPE_CHECK (!marks[0].in_view);
+  MOPPE_CHECK (marks[2].metres == 40.0f * u::m);
+}
+
+MOPPE_TEST (a_vehicle_lights_up_with_the_scan_ring_across_a_seam) {
+  const plan_extent_t period = plan_extent (2000.0f * u::m, 2000.0f * u::m);
+  game::Scan scan;
+  scan.start (position (Vec3 (1990, 0, 0)), game::play_time (10), {});
+  const position_t bike = position (Vec3 (38, 0, 0));
+  const position_t car = position (Vec3 (51, 0, 0));
+  const auto lit = [&] (game::play_time_t now) {
+    return scan.shown_at (bike, period, now);
+  };
+  // 38 m past the seam is 48 m from the pulse, two seconds at 24 m/s.
+  MOPPE_CHECK (lit (game::play_time (11.9)) == 0.0f * proportion[one]);
+  MOPPE_CHECK (lit (game::play_time (12.5)) == 1.0f * proportion[one]);
+  MOPPE_CHECK (scan.shown_at (car, period, game::play_time (14)) ==
+               0.0f * proportion[one]);
+  MOPPE_CHECK (lit (game::play_time (24.5)) < 1.0f * proportion[one]);
+  MOPPE_CHECK (lit (game::play_time (24.5)) > 0.0f * proportion[one]);
+  MOPPE_CHECK (lit (game::play_time (25.5)) == 0.0f * proportion[one]);
+}
+
+MOPPE_TEST (local_chart_pins_fade_out_instead_of_crowding_the_rim) {
+  game::HudState::Chart::Pin pin;
+  const points_t rim = 80.0f * u::pt;
+  MOPPE_CHECK (pin.visibility (0.5f * rim, rim) == 1.0f * opacity[one]);
+  MOPPE_CHECK (pin.visibility (0.9f * rim, rim) < 1.0f * opacity[one]);
+  MOPPE_CHECK (pin.visibility (0.9f * rim, rim) > 0.0f * opacity[one]);
+  MOPPE_CHECK (pin.visibility (rim, rim) == 0.0f * opacity[one]);
+  pin.keep_bearing = true;
+  MOPPE_CHECK (pin.visibility (10.0f * rim, rim) == 1.0f * opacity[one]);
 }
 
 MOPPE_TEST (waymarks_whose_markers_would_meet_share_one) {

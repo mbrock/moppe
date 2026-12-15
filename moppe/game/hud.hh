@@ -199,6 +199,7 @@ namespace moppe {
       };
       std::array<Waymark, 32> waymarks {};
       int waymark_count = 0;
+      bool scanning_vehicles = false;
       // The chart in the corner: the map sheet's picture (map_sheet.hh)
       // turned so that the way the camera looks is up, round the
       // subject, in a compass bezel whose letters keep to the world's
@@ -240,6 +241,8 @@ namespace moppe {
           terrain::torus_plan_position_t position =
             terrain::torus_plan_position (Vec2 (0.0f, 0.0f));
           DisplayColor colour { 0.1f, 0.1f, 0.1f };
+          bool keep_bearing = false;
+          opacity_t visibility (points_t distance, points_t rim) const;
         };
         std::array<Pin, 64> pins {};
         int pin_count = 0;
@@ -253,6 +256,20 @@ namespace moppe {
       // and lights up an unread badge beside the minimap's [C] Phone keycap.
       bool phone_open = false;
       int phone_unread = 0;
+    };
+
+    // Keep a single silhouette where the player is looking. During
+    // a scan keep the nearest few, including those outside the view.
+    class VehicleWaymarks {
+    public:
+      // Returns the number of marks retained at the start of the span.
+      int select (std::span<HudState::Waymark> vehicles,
+                  points_t width,
+                  points_t height,
+                  bool scanning);
+
+    private:
+      std::uint64_t m_focus = 0;
     };
 
     // A box on the screen: left, top, right, bottom.

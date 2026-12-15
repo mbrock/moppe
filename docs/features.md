@@ -366,25 +366,26 @@ build, test, and change the code; read this when working on a feature.
   Not on the bus, along in the other player's machine, or in the
   hammock. `tools/record OUT.mp4 --control 'wait 1' 'tap G'` films it;
   `moppe: way back to` names the stop.
-- Waymarks: a small arrow with a name and a distance marks the other
-  player (in their jacket's colour), and the bike, the jeep, the
-  tractor, and the helicopter once they are more than some thirty metres off: over the thing when it is in
-  view, at the frame's edge pointing the way when it is not
-  (`HudState::Waymark`, placed by `add_waymarks` in heads_up.cc).
-  Marks
-  whose markers would meet on the screen share one, which lists the
-  names and the machines' silhouettes with their nearest-to-furthest
-  distance, and opens out as they draw apart, crossfading
-  (`group_waymarks` in hud.cc, with hysteresis so it does not
-  flicker). On the map, marks that huddle share one label listing
-  each with its symbol, set where it covers least, on a leader line
-  when it must stand off; spot heights give way to names.
+- Look toward a parked vehicle to see a small silhouette. At most one
+  shows at a time. It fades away by 120 m and up close where the
+  boarding prompt takes over. On foot, `Q` briefly points out up to
+  three nearby vehicles, including ones behind you. Use the map (`M`)
+  to find a vehicle farther away. Bus, train and ferry windows stay
+  clear of vehicle icons.
+- Companion arrows keep their jacket colour, name and distance even
+  far away. The nearest forest fire gets one bearing within 450 m, or
+  2.5 km with the fire truck or hose and 3.5 km when flying with the
+  water bucket lowered. A target chosen at the radar terminal keeps
+  its own bearing. Nearby arrows group and separate as the view turns
+  (`HeadsUp::add_waymarks` in heads_up.cc and `group_waymarks` in
+  hud.cc).
 - The chart and compass: a round chart in the lower left (upper right
   with the diagnostics on, or on a touch screen) shows the map sheet
   round the subject, turned so the way the camera looks is up, in a
   smoked bezel whose ticks and N/E/S/W keep to the world's quarters,
-  with the heading over it and the bike, the machines, the camp, the
-  companion, and the trailhead as dots (pinned to the rim when off it).
+  with the heading over it. Local vehicle and fire dots fade at the
+  rim. Only companions, camp, the trailhead and a chosen waypoint
+  keep their bearings beyond it.
   It shows some 220 m round a walker, widening with speed and from the
   air, and dims with the light (`Hud::draw_chart`, filled by
   `add_chart` in heads_up.cc). The sheet is painted while the world
@@ -397,8 +398,8 @@ build, test, and change the code; read this when working on a feature.
   (`moppe/game/relief_map.*`: relief shaded from the north-west, forest
   green, brown contours every 10 m, water, rivers by their catchments,
   a kilometre grid, the trail in red dashes) and set on paper with a
-  scale, spot heights, and marks for the walker, bike, jeep, tractor,
-  companion, camp, and trailhead (`moppe/game/map_sheet.*`).
+  scale, spot heights, and marks for the walker, the fleet, companions,
+  camp and the trailhead (`moppe/game/map_sheet.*`).
   In either map view, press `Enter` and type part of a name such as
   `airfield` or `fire truck`. Use the up and down arrows to browse matches.
   `Enter` teleports you to the highlighted result, `Tab` sets a waypoint
@@ -1008,7 +1009,8 @@ build, test, and change the code; read this when working on a feature.
   they are. The labels are Slug text standing at points in the world
   (`TextList::stand`, `Renderer::draw_world_labels`: facing the camera
   at a fixed size), the nearest named and the rest a mark alone where
-  names would crowd..
+  names would crowd. Vehicle silhouettes and distances follow the
+  same ring and fade (`Scan::shown_at`), even across a map seam.
 - Vegetation (`map::analyze_vegetation` in `moppe/map/surface.cc`) is
   not drawn as zones. Hidden site fields -- soil water, soil depth, peat,
   cold (height, north aspect, frost hollows), wind exposure, and bedrock

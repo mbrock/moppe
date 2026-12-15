@@ -31,6 +31,7 @@ namespace moppe::game {
   class GeneratedWorld;
   class OpeningDirector;
   class RescueCutscene;
+  class Scan;
   struct TrailheadBasePlan;
   struct PlayerCustomization;
   struct SkyReading;
@@ -53,6 +54,7 @@ namespace moppe::game {
     std::span<const std::string> route_place_names {};
     position_t home_base;
     const SkyReading& sky;
+    const Scan* scan = nullptr;
     const WildfireSystem* wildfire = nullptr;
     const FireTruckEquip* fire_truck = nullptr;
     const HarvesterEquip* harvester = nullptr;
@@ -161,14 +163,14 @@ namespace moppe::game {
     // How near a named place must be for a waymark to point to it.
     static constexpr meters_t place_waymark = 1200.0f * u::m;
 
-    // The way to the other player and to whatever of one's own is
-    // parked out of reach, and to the nearest named place.
+    // The other players, nearby machines, a place, the closest fire
+    // in range and any target selected at the radar terminal.
     void add_waymarks (HudState& state,
                        const HudWorld& w,
                        const FrameView& frame,
                        points_t width,
                        points_t height,
-                       std::span<const WildfireCluster> fires) const;
+                       std::span<const WildfireCluster> fires);
 
     // The board over the bus stop nearest the subject, while it is near:
     // the stop's name and when the bus comes, over the sign, in the HUD
@@ -209,7 +211,8 @@ namespace moppe::game {
 
     Hud::MultiplayerView multiplayer_view (const HudWorld& w) const;
 
-    // What the prompts remember from frame to frame.
+    // What the waymarks and prompts remember from frame to frame.
+    VehicleWaymarks m_vehicle_waymarks;
     HudPrompts m_prompts;
   };
 }

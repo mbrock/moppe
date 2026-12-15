@@ -152,6 +152,7 @@ namespace moppe {
                .route_place_names = m_route_place_names,
                .home_base = m_home_base_position,
                .sky = m_sky.sky (),
+               .scan = &m_scan.current (),
                .wildfire = &m_wildfire,
                .fire_truck = &logic ().m_equip.fire_truck,
                .harvester = &logic ().m_equip.harvester,

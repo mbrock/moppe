@@ -15,6 +15,7 @@
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/rescue_cutscene.hh>
+#include <moppe/game/scan.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_rasters.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -1081,7 +1082,7 @@ namespace moppe::game {
                               const FrameView& frame,
                               points_t width,
                               points_t height,
-                              std::span<const WildfireCluster> fires) const {
+                              std::span<const WildfireCluster> fires) {
     const GameLogicState& logic = w.session.logic ();
     const Doing mode = logic.m_doing;
     const DisplayColor pale (0.96f, 0.96f, 0.96f);
@@ -1161,8 +1162,13 @@ namespace moppe::game {
                      DisplayColor (1.0f, 0.86f, 0.55f),
                      place_waymark);
     }
-    // Leave the view out of the window clear. The fleet is still on
-    // the map, and its bearings return when the passenger steps off.
+    // Keep the landscape clear while travelling. A glance picks out
+    // one nearby machine. On foot the scan uncovers a few more, each
+    // as the ring passes. Public transport keeps the window clear.
+    const play_time_t now = logic.m_total_time;
+    state.scanning_vehicles =
+      mode == Doing::on_foot () && w.scan && w.scan->showing (now);
+    const int first = state.waymark_count;
     for (int i = 0; !mode.on_transit () && i < machine_count; ++i) {
       const Machine machine = static_cast<Machine> (i);
       if (driven_machine (mode) == machine ||
@@ -1173,57 +1179,68 @@ namespace moppe::game {
         terrain::nearest_image (w.session.machine_body (machine).position,
                                 frame.camera.position,
                                 world_period);
-      add_waymark (
-        state,
-        frame,
-        width,
-        height,
-        "",
-        HudState::Waymark::of (machine),
-        position (
-          position_value (near) +
-          Vec3 (0, meters_value (machine_kind (machine).mark_height), 0)),
-        30.0f * u::m,
-        50.0f * u::m,
-        pale);
+      const proportion_t strength =
+        state.scanning_vehicles ? w.scan->shown_at (near, world_period, now)
+                                : 1.0f * proportion[one];
+      if (strength <= 0.0f * proportion[one])
+        continue;
+      const int before = state.waymark_count;
+      const position_t above =
+        near + quantity_cast<isq::position_vector> (displacement (
+                 0.0f * u::m, machine_kind (machine).mark_height, 0.0f * u::m));
+      add_waymark (state,
+                   frame,
+                   width,
+                   height,
+                   "",
+                   HudState::Waymark::of (machine),
+                   above,
+                   state.scanning_vehicles ? 2.0f * u::m : 12.0f * u::m,
+                   state.scanning_vehicles ? 6.0f * u::m : 24.0f * u::m,
+                   pale,
+                   120.0f * u::m);
+      if (state.waymark_count > before)
+        state.waymarks[before].alpha *= strength.numerical_value_in (one);
     }
+    const auto fleet =
+      std::span (state.waymarks).subspan (first, state.waymark_count - first);
+    state.waymark_count =
+      first +
+      m_vehicle_waymarks.select (fleet, width, height, state.scanning_vehicles);
+
+    // Keep a single fire bearing. Extend its reach while firefighting.
     if (!fires.empty ()) {
-      const bool in_heli = mode == Doing::driving (Machine::helicopter);
+      const bool bucket =
+        mode == Doing::driving (Machine::helicopter) && logic.m_heli_bucket;
       const bool in_truck = mode == Doing::driving (Machine::fire_truck) ||
                             w.session.holding_fire_hose ();
-      const meters_t reach = in_heli    ? 3500.0f * u::m
+      const meters_t reach = bucket     ? 3500.0f * u::m
                              : in_truck ? 2500.0f * u::m
                                         : 450.0f * u::m;
-      struct FireMark {
-        position_t near;
-        meters_t dist;
-      };
-      std::vector<FireMark> marks;
+      std::optional<position_t> fire;
+      meters_t nearest = reach;
       for (const WildfireCluster& c : fires) {
         const position_t near = terrain::nearest_image (
           c.center, frame.camera.position, world_period);
-        const meters_t d = length (plan (near) - plan (frame.camera.position));
-        if (d <= reach)
-          marks.push_back ({ near, d });
+        const meters_t distance = (near - frame.camera.position).magnitude ();
+        if (distance < nearest) {
+          fire = near;
+          nearest = distance;
+        }
       }
-      std::ranges::sort (marks, [] (const FireMark& a, const FireMark& b) {
-        return a.dist < b.dist;
-      });
-      const std::size_t shown = std::min<std::size_t> (marks.size (), 8u);
-      for (std::size_t i = 0; i < shown; ++i) {
-        add_waymark (
-          state,
-          frame,
-          width,
-          height,
-          "forest fire",
-          HudState::Waymark::Wildfire,
-          position (position_value (marks[i].near) + Vec3 (0, 14.0f, 0)),
-          35.0f * u::m,
-          80.0f * u::m,
-          DisplayColor (1.0f, 0.48f, 0.14f),
-          reach);
-      }
+      if (fire)
+        add_waymark (state,
+                     frame,
+                     width,
+                     height,
+                     "forest fire",
+                     HudState::Waymark::Wildfire,
+                     *fire + quantity_cast<isq::position_vector> (displacement (
+                               0.0f * u::m, 14.0f * u::m, 0.0f * u::m)),
+                     35.0f * u::m,
+                     80.0f * u::m,
+                     DisplayColor (1.0f, 0.48f, 0.14f),
+                     reach);
     }
     if (w.terminal && w.terminal->track ().active) {
       const RadarTrack& tr = w.terminal->track ();
@@ -1235,7 +1252,8 @@ namespace moppe::game {
                    height,
                    tr.name.c_str (),
                    HudState::Waymark::RadarTarget,
-                   position (position_value (near) + Vec3 (0.0f, 6.0f, 0.0f)),
+                   near + quantity_cast<isq::position_vector> (displacement (
+                            0.0f * u::m, 6.0f * u::m, 0.0f * u::m)),
                    15.0f * u::m,
                    32.0f * u::m,
                    tr.color);
@@ -1445,7 +1463,8 @@ namespace moppe::game {
       marks.push_back ({ .kind = Mark::Kind::Waypoint,
                          .position = on_map (at_height (*wp, 0.0f * u::m)),
                          .colour = DisplayColor (0.76f, 0.14f, 0.11f),
-                         .name = "waypoint" });
+                         .name = "waypoint",
+                         .keep_bearing = true });
     }
     const std::uint64_t my_id = w.company.link ? w.company.link->player () : 0;
     const bool single_peer = w.company.peers.size () <= 1;
@@ -1460,7 +1479,8 @@ namespace moppe::game {
           .position = on_map (at),
           .heading = whereabouts_heading (theirs),
           .colour = figure::jacket_colour (peer.outfit, dark),
-          .name = single_peer ? "companion" : outfit_name (peer.outfit) });
+          .name = single_peer ? "companion" : outfit_name (peer.outfit),
+          .keep_bearing = true });
     }
     for_each_machine (w.session.fleet (), [&] (Machine m, const auto& body) {
       if (driven_machine (mode) == m ||
@@ -1485,7 +1505,8 @@ namespace moppe::game {
           .position =
             on_map (camp.hung ? hammock_middle (camp.hammock) : camp.hearth),
           .colour = DisplayColor (0.80f, 0.38f, 0.08f),
-          .name = "camp" });
+          .name = "camp",
+          .keep_bearing = true });
     for (const WildfireCluster& c : fires)
       marks.push_back ({ .kind = Mark::Kind::Camp,
                          .position = on_map (c.center),
@@ -1503,7 +1524,8 @@ namespace moppe::game {
     marks.push_back ({ .kind = Mark::Kind::Place,
                        .position = on_map (w.home_base),
                        .colour = place_kind (Place::Trailhead).ink,
-                       .name = "trailhead" });
+                       .name = "trailhead",
+                       .keep_bearing = true });
     if (w.base) {
       if (w.base->runway.valid) {
         const position_t mid =
@@ -1789,11 +1811,11 @@ namespace moppe::game {
     // Ahead is where the camera looks; looking down or up, its top
     // (or its foot) leans the way it faces. Not yet a unit vector: the
     // HUD makes it one.
-    const Vec3 forward = direction_value (frame.camera.forward);
-    const Vec3 up = direction_value (frame.camera.up);
-    const float lean = forward[1] < 0.0f ? 1.0f : -1.0f;
-    chart.ahead = plan_unit_direction (
-      Vec2 (forward[0] + lean * up[0], forward[2] + lean * up[2]));
+    const direction_t& forward = frame.camera.forward;
+    const direction_t& up = frame.camera.up;
+    const direction_t axis =
+      direction_value (forward)[1] < 0.0f ? forward + up : forward - up;
+    chart.ahead = plan_unit_direction (plan (direction_value (axis)));
     chart.facing =
       plan_unit_direction (plan (direction_value (frame.hud.subject_heading)));
     chart.daylight = frame.lighting.daylight;
@@ -1816,6 +1838,7 @@ namespace moppe::game {
       pin.place = mark.place;
       pin.position = terrain::plan (mark.position);
       pin.colour = mark.colour;
+      pin.keep_bearing = mark.keep_bearing;
     }
   }
 

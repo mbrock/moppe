@@ -755,6 +755,62 @@ namespace moppe {
       }
     }
 
+    int VehicleWaymarks::select (std::span<HudState::Waymark> vehicles,
+                                 points_t width,
+                                 points_t height,
+                                 bool scanning) {
+      const std::uint64_t previous = m_focus;
+      m_focus = 0;
+      if (scanning) {
+        // Even a garage full of vehicles should leave room for the
+        // other things the ring found.
+        std::ranges::sort (vehicles, {}, &HudState::Waymark::metres);
+        return std::min (3, static_cast<int> (vehicles.size ()));
+      }
+
+      // Fade a machine in as the player looks towards it. Never call
+      // attention to a parked machine behind them without a scan.
+      const points_t radius = 0.30f * std::min (width, height);
+      if (!(radius > 0.0f * u::pt))
+        return 0;
+      HudState::Waymark* best = nullptr;
+      opacity_t best_score = transparent;
+      for (auto& mark : vehicles) {
+        if (!mark.in_view)
+          continue;
+        const points_t off =
+          libm::hypot (mark.x - 0.5f * width, mark.y - 0.5f * height);
+        mark.alpha *=
+          0.66f * ease ((radius - off) / radius).numerical_value_in (one);
+        if (!(mark.alpha > unseen))
+          continue;
+        // A small preference for the current vehicle keeps the icon
+        // steady as the camera bobs between two neighbouring cars.
+        const opacity_t score =
+          mark.alpha * (mark.who == previous ? 1.18f : 1.0f);
+        if (!best || score > best_score ||
+            (score == best_score && mark.metres < best->metres)) {
+          best = &mark;
+          best_score = score;
+        }
+      }
+      if (!best)
+        return 0;
+      m_focus = best->who;
+      vehicles.front () = *best;
+      return 1;
+    }
+
+    opacity_t HudState::Chart::Pin::visibility (points_t distance,
+                                                points_t rim) const {
+      if (keep_bearing)
+        return opaque;
+      if (!(rim > 0.0f * u::pt))
+        return transparent;
+      return ease ((rim - distance) / (0.16f * rim)).numerical_value_in (one) *
+             opacity[one];
+    }
+
     std::vector<unsigned>
     group_waymarks (std::span<const HudState::Waymark> marks,
                     const std::function<HudBox (unsigned)>& box,
@@ -1397,15 +1453,17 @@ namespace moppe {
       static constexpr meters_t kilometre_cutoff = 997.5f * u::m;
       const auto distance = [] (meters_t metres, bool unit) {
         char words[32];
-        const float m = meters_value (metres);
         if (metres >= kilometre_cutoff)
-          std::snprintf (
-            words, sizeof words, unit ? "%.1f km" : "%.1f", m / 1000.0f);
-        else
           std::snprintf (words,
                          sizeof words,
-                         unit ? "%d m" : "%d",
-                         static_cast<int> (std::round (m / 5.0f) * 5.0f));
+                         unit ? "%.1f km" : "%.1f",
+                         metres.numerical_value_in (u::km));
+        else {
+          const magnitude_t steps = metres / (5.0f * u::m);
+          const int m =
+            5 * static_cast<int> (std::round (scalar_value (steps)));
+          std::snprintf (words, sizeof words, unit ? "%d m" : "%d", m);
+        }
         return std::string (words);
       };
       const auto span = [&] (meters_t near, meters_t far) {
@@ -1474,8 +1532,8 @@ namespace moppe {
           const Mark& mark = marks[i];
           a.x += mark.x;
           a.y += mark.y;
-          across += std::cos (radians_value (mark.angle)) * one;
-          upward += std::sin (radians_value (mark.angle)) * one;
+          across += libm::cos (mark.angle) * one;
+          upward += libm::sin (mark.angle) * one;
           a.alpha = std::max (a.alpha, mark.alpha);
           a.in_view = mark.in_view;
           ++members;
@@ -1505,10 +1563,8 @@ namespace moppe {
         });
         a.x /= static_cast<float> (members);
         a.y /= static_cast<float> (members);
-        a.angle = a.in_view ? (-0.5f * PI) * u::rad
-                            : std::atan2 (upward.numerical_value_in (one),
-                                          across.numerical_value_in (one)) *
-                                u::rad;
+        a.angle =
+          a.in_view ? (-0.5f * PI) * u::rad : libm::atan2 (upward, across);
         a.size = a.has_companion ? (a.in_view ? 7.5f * u::pt : 9.5f * u::pt)
                  : a.in_view     ? 5.5f * u::pt
                                  : 7.0f * u::pt;
@@ -1522,11 +1578,11 @@ namespace moppe {
         a.count = std::popcount (a.vehicles);
         a.rows = a.count ? (a.count + 3) / 4 : 0;
         a.columns = a.count ? (a.count + a.rows - 1) / a.rows : 0;
-        if (a.count)
+        if (a.count && st.scanning_vehicles)
           a.machines = span (near, far);
 
         points_t w = a.columns * pitch, h = a.rows * tier;
-        if (a.count)
+        if (!a.machines.empty ())
           h += line;
         for (const Mark* m : a.names) {
           const bool is_peer = (m->who & Mark::CompanionMask) != 0;
@@ -1541,24 +1597,24 @@ namespace moppe {
           w = std::max (w, row_w);
           h += is_peer ? companion_row : line;
         }
-        if (a.count)
+        if (!a.machines.empty ())
           w = std::max (w, m_font->measure (a.machines, reading) * u::pt);
 
         // The pointer's direction on the screen (y up): a unit vector,
         // which places the block.
-        const float c = std::cos (radians_value (a.angle));
-        const float s = std::sin (radians_value (a.angle));
+        const magnitude_t c = libm::cos (a.angle) * one;
+        const magnitude_t s = libm::sin (a.angle) * one;
         points_t left, top;
         if (a.in_view) {
           left = a.x - 0.5f * w;
           top = a.y - 9.0f * u::pt - h;
-        } else if (std::fabs (c) > 0.35f) {
-          a.align = c > 0.0f ? TextAlign::Right : TextAlign::Left;
-          left = c > 0.0f ? a.x - 13.0f * u::pt - w : a.x + 13.0f * u::pt;
+        } else if (abs (c) > 0.35f * one) {
+          a.align = c > 0.0f * one ? TextAlign::Right : TextAlign::Left;
+          left = c > 0.0f * one ? a.x - 13.0f * u::pt - w : a.x + 13.0f * u::pt;
           top = a.y - 0.5f * h;
         } else {
           left = a.x - 0.5f * w;
-          top = s > 0.0f ? a.y + 12.0f * u::pt : a.y - 12.0f * u::pt - h;
+          top = s > 0.0f * one ? a.y + 12.0f * u::pt : a.y - 12.0f * u::pt - h;
         }
         left = std::clamp (left, edge, std::max (edge, width - edge - w));
         top = std::clamp (top, edge, std::max (edge, height - edge - h));
@@ -1790,6 +1846,8 @@ namespace moppe {
             text, shape, ix, iy, 0.9f * u::pt, 0.0f * u::rad, ink, alpha);
           ++icon;
         }
+        if (a.machines.empty ())
+          continue;
         y += a.rows * tier;
         TextStyle words = reading;
         words.alpha = opacity_value (alpha);
@@ -2105,7 +2163,8 @@ namespace moppe {
                    figure,
                    TextAlign::Center);
 
-      // What there is to find on it, pinned to the rim when off it.
+      // Only home, camp, companions and the selected waypoint keep
+      // their arrows once they leave the chart.
       const int pin_count =
         std::clamp (chart.pin_count, 0, static_cast<int> (chart.pins.size ()));
       for (int i = 0; i < pin_count; ++i) {
@@ -2113,8 +2172,7 @@ namespace moppe {
         OnScreen s = on_screen (
           terrain::torus_offset (chart.subject, pin.position, chart.period));
         const points_t far = 0.86f * r;
-        const points_t off =
-          std::hypot (points_value (s.x), points_value (s.y)) * u::pt;
+        const points_t off = libm::hypot (s.x, s.y);
         const bool beyond = off > far;
         using Kind = HudState::Chart::Pin::Kind;
         using Place = terrain::RoadPlace::Kind;
@@ -2185,6 +2243,10 @@ namespace moppe {
                          alpha);
           continue;
         }
+        opacity_t a =
+          quantity_cast<opacity> (alpha * pin.visibility (off, far));
+        if (a <= unseen)
+          continue;
         if (beyond) {
           s.x *= (far / off).numerical_value_in (one);
           s.y *= (far / off).numerical_value_in (one);
@@ -2192,7 +2254,6 @@ namespace moppe {
         points_t size = pin.kind == Kind::Companion ? 6.2f * u::pt
                         : trailhead                 ? 4.2f * u::pt
                                                     : 3.4f * u::pt;
-        opacity_t a = alpha;
         if (beyond) {
           size *= 1.3f;
           a *= pin.kind == Kind::Companion ? 0.96f : 0.8f;
@@ -2200,8 +2261,7 @@ namespace moppe {
         const points_t x = cx + s.x, y = cy + s.y;
         const auto& shape = beyond ? m_shape->arrow : m_shape->shade;
         const radians_t angle =
-          beyond ? std::atan2 (-points_value (s.y), points_value (s.x)) * u::rad
-                 : 0.0f * u::rad;
+          beyond ? libm::atan2 (-s.y, s.x) : 0.0f * u::rad;
         place_shape (text,
                      shape,
                      x,
@@ -2223,10 +2283,9 @@ namespace moppe {
 
       // The subject, facing the way they face.
       const OnScreen f = on_screen (along (chart.facing, pace_of_ground));
-      const radians_t facing =
-        std::hypot (points_value (f.x), points_value (f.y)) > 1e-6f
-          ? std::atan2 (-points_value (f.y), points_value (f.x)) * u::rad
-          : (0.5f * PI) * u::rad;
+      const radians_t facing = libm::hypot (f.x, f.y) > 1e-6f * u::pt
+                                 ? libm::atan2 (-f.y, f.x)
+                                 : (0.5f * PI) * u::rad;
       place_shape (text,
                    m_shape->arrow,
                    cx,

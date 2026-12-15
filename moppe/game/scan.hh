@@ -62,6 +62,10 @@ namespace moppe::game {
     meters_t radius (play_time_t now) const;
     // How much a find shows: none until the ring reaches it.
     proportion_t shown (const ScanFind& find, play_time_t now) const;
+    // The same pulse for a moving object, even across a map seam.
+    proportion_t shown_at (const position_t& at,
+                           const plan_extent_t& period,
+                           play_time_t now) const;
     // The time since the ring reached it, negative before.
     seconds_t since_found (const ScanFind& find, play_time_t now) const;
 
@@ -126,6 +130,10 @@ namespace moppe::game {
                 const MushroomPatch& mushrooms,
                 const mov::TrunkField& trunks,
                 const GroundHeight& ground);
+
+    const Scan& current () const {
+      return m_scan;
+    }
 
     // The glow and, once the HUD's `font` is up, the labels as seen in
     // `view`, named by their distance from `walker`.
