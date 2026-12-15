@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -43,7 +44,8 @@ namespace moppe::nhal {
     constexpr std::uint32_t frames_in_flight = 3;
     constexpr std::uint64_t arena_capacity = 16u << 20;
     constexpr std::uint32_t max_bindings = 16;
-    constexpr std::uint32_t max_timestamps = 64;
+    constexpr std::uint32_t play_timestamps = 64;
+    constexpr std::uint32_t profile_timestamps = 256;
     // luv-shaderc's bases for each family within set 0.
     constexpr std::uint32_t texture_base = 16;
     constexpr std::uint32_t storage_texture_base = 32;
@@ -202,6 +204,15 @@ namespace moppe::nhal {
         if (surface.create)
           m_surface = surface.create (m_instance);
         choose_physical_device ();
+        if (const char* path = moppe::environment ("MOPPE_VULKAN_PROFILE");
+            path && *path && m_surface) {
+          m_profile.exceptions (std::ios::failbit | std::ios::badbit);
+          m_profile.open (path);
+          m_profile.precision (17);
+          m_profile << m_timestamp_bits << '\t' << m_ms_per_tick << '\n';
+          // The optional scene breakdown can exceed 32 passes.
+          m_timestamp_limit = profile_timestamps;
+        }
         create_device ();
         create_frames ();
         create_samplers ();
@@ -671,7 +682,7 @@ namespace moppe::nhal {
         };
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         check (vkBeginCommandBuffer (m_cb, &begin), "begin command buffer");
-        vkCmdResetQueryPool (m_cb, frame.queries, 0, max_timestamps);
+        vkCmdResetQueryPool (m_cb, frame.queries, 0, m_timestamp_limit);
         m_arena = { static_cast<std::byte*> (frame.arena.mapped),
                     arena_tag,
                     arena_capacity,
@@ -1076,6 +1087,9 @@ namespace moppe::nhal {
         // Recording can throw. Only a successful submit signals the timeline.
         wait_for (m_submitted);
         collect ();
+        // The SDL host drains the device but leaves it alive at exit.
+        if (m_profile.is_open ())
+          m_profile.flush ();
       }
 
       FrameTiming next_frame_timing () const override {
@@ -1621,7 +1635,7 @@ namespace moppe::nhal {
             VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO
           };
           queries.queryType = VK_QUERY_TYPE_TIMESTAMP;
-          queries.queryCount = max_timestamps;
+          queries.queryCount = m_timestamp_limit;
           check (
             vkCreateQueryPool (m_device, &queries, nullptr, &frame.queries),
             "query pool");
@@ -2193,8 +2207,11 @@ namespace moppe::nhal {
 
       void timestamp_begin (const char* label) {
         Frame& frame = m_frames[m_slot];
-        if (frame.timestamps + 2 > max_timestamps)
+        if (frame.timestamps + 2 > m_timestamp_limit) {
+          if (m_profile.is_open ())
+            throw std::runtime_error ("Vulkan profile query pool exhausted");
           return;
+        }
         frame.labels.emplace_back (label);
         vkCmdWriteTimestamp2 (m_cb,
                               VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -2204,7 +2221,7 @@ namespace moppe::nhal {
 
       void timestamp_end () {
         Frame& frame = m_frames[m_slot];
-        if (frame.timestamps >= max_timestamps ||
+        if (frame.timestamps >= m_timestamp_limit ||
             frame.timestamps >= 2 * frame.labels.size ())
           return;
         vkCmdWriteTimestamp2 (m_cb,
@@ -2219,7 +2236,7 @@ namespace moppe::nhal {
               frame.timestamps < 2)
             continue;
           frame.resolved = true;
-          std::array<std::uint64_t, max_timestamps> ticks {};
+          std::array<std::uint64_t, profile_timestamps> ticks;
           if (vkGetQueryPoolResults (m_device,
                                      frame.queries,
                                      0,
@@ -2231,6 +2248,12 @@ namespace moppe::nhal {
             continue;
           const std::uint64_t mask =
             m_timestamp_bits >= 64 ? ~0ull : (1ull << m_timestamp_bits) - 1;
+          // Slot order need not be submission order. Export each completed
+          // frame here, before the next one replaces pass_timings().
+          if (m_profile.is_open ())
+            for (std::uint32_t i = 0; i + 1 < frame.timestamps; i += 2)
+              m_profile << frame.serial << '\t' << ticks[i] << '\t'
+                        << ticks[i + 1] << '\t' << frame.labels[i / 2] << '\n';
           m_pass_timings.clear ();
           for (std::uint32_t i = 0; i + 1 < frame.timestamps; i += 2)
             m_pass_timings.push_back (
@@ -2366,6 +2389,8 @@ namespace moppe::nhal {
       VkPhysicalDeviceMemoryProperties m_memory {};
       std::uint32_t m_family = 0;
       std::uint32_t m_timestamp_bits = 64;
+      std::uint32_t m_timestamp_limit = play_timestamps;
+      std::ofstream m_profile;
       double m_ms_per_tick = 1e-6;
       VkDevice m_device = VK_NULL_HANDLE;
       VkQueue m_queue = VK_NULL_HANDLE;

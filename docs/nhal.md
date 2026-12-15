@@ -604,6 +604,50 @@ them. For example, 4096² terrain evolution needs 131072 groups along X and
 256 MiB storage bindings. On devices limited to 65535 groups or 128 MiB,
 the world loader falls back to CPU evolution. A baked land skips this work.
 
+### Profile a Linux play frame
+
+With `build/moppe` built, run from the checkout on an idle GPU:
+
+```sh
+tools/vulkan-profile /tmp/ride ride --size 1920x1080 --seconds 5
+tools/vulkan-profile /tmp/detail ride --breakdown
+```
+
+Read `profile.json` for the ranked mean, median and p95 in milliseconds.
+Open `trace.json` in [Perfetto](https://ui.perfetto.dev/) for individual
+passes on the GPU clock. `capture.png` shows the last measured frame.
+The command uses Python 3 and SDL offscreen. It needs neither a display nor
+a profiler daemon. It rejects llvmpipe. `play`, `ride`, `forest`, `boat`
+and `walk` use seed 123, fair weather at 11, the default world and half
+the drawable width and height. Like `tools/metal-scene`, it steps at 60 Hz
+without encoding video. It discards loading and two seconds of warmup.
+
+The span runs from the first pass's start through the end of `present`
+(the draw, not the swap). It includes gaps between passes but excludes
+the screenshot copy, display wait and CPU work. It is neither FPS nor a
+shader occupancy measurement. Repeated labels add within a frame; absent
+passes count as zero. Use the first run for the budget. `--breakdown`
+uses `MOPPE_NHAL_SCENE_BREAKDOWN` to split the scene at subsystem boundaries,
+which adds barriers and can change costs.
+
+On chapel's RX 6600 XT (RADV, Mesa 26.2.0), the 300-frame ride above at
+`0d208d5e` averaged 5.77 ms, median 5.69 ms, p95 7.11 ms. `scene` and
+`scene, resumed` together took 4.04 ms, sun shadows 0.49 ms, depth of field
+0.26 ms and motion blur 0.17 ms. In the separate breakdown, forest and far
+canopy took 1.04 ms, terrain 1.00 ms, undergrowth 0.91 ms and water
+(`scene: ocean`) 0.84 ms. Compare like routes on the same land and driver.
+
+For a custom SDL run, set `MOPPE_VULKAN_PROFILE=/tmp/ticks.tsv`. The first
+row gives valid bits and milliseconds per tick; subsequent rows give frame
+serial, start tick, end tick and label. NHAL writes each completed query
+set once, in slot retirement order, without another GPU wait. Unlike the
+rolling `MOPPE_NHAL_TIMINGS=1` log this retains every sample and allows
+128 passes instead of 32. Chapel reports 64 valid bits and 10 ns per tick.
+RADV also exposes `VK_KHR_performance_query`, but counters need a profiling
+lock and may require replay. Avoid changing card-wide clock settings for
+RGP on the shared worker. Use RenderDoc for draw inspection or Tracy for
+CPU correlation; neither is required for the pass budget.
+
 ## The WebGPU device
 
 `moppe/nhal/webgpu/` is NHAL on WebGPU, through Dawn's `webgpu.h` as

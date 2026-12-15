@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Profile a fixed-step Moppe scene on Vulkan without a display."""
+
+import argparse
+from collections import defaultdict
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+
+
+SCENES = {
+    "play": {},
+    "ride": dict(MOPPE_DEMO="1"),
+    "forest": dict(MOPPE_DEMO="forest"),
+    "boat": dict(MOPPE_DEMO="boat"),
+    "walk": dict(MOPPE_WALK="tour", MOPPE_WALK_CAMERA="chase"),
+}
+
+
+def stats(values):
+    return dict(mean_ms=statistics.mean(values),
+                median_ms=statistics.median(values),
+                p95_ms=sorted(values)[math.ceil(.95 * len(values)) - 1])
+
+
+def analyze(stream, count):
+    bits, period = next(stream).split()
+    mask = (1 << int(bits)) - 1
+    ms = float(period)
+    frames = defaultdict(list)
+    for line in stream:
+        serial, start, end, label = line.rstrip("\n").split("\t")
+        frames[int(serial)].append((int(start), int(end), label))
+
+    # Loading also submits frames. Work backwards from the final screenshot.
+    last = max(frames)
+    elapsed = 0
+    previous = None
+    events = []
+    spans = []
+    costs = []
+    for serial in range(last - count + 1, last + 1):
+        passes = frames[serial]
+        if not passes or passes[-1][2] != "present":
+            raise ValueError(f"missing or incomplete frame {serial}")
+        totals = defaultdict(float)
+        for start, end, label in passes:
+            if previous is not None:
+                elapsed += (start - previous) & mask
+            previous = start
+            duration = ((end - start) & mask) * ms
+            totals[label] += duration
+            events.append(dict(ph="X", pid=1, tid=1, name=label,
+                               ts=elapsed * ms * 1000, dur=duration * 1000,
+                               args=dict(frame=serial)))
+        costs.append(totals)
+        spans.append(((passes[-1][1] - passes[0][0]) & mask) * ms)
+    if min(spans) <= 0:
+        raise ValueError("no usable GPU timestamps")
+    # A repeated label counts once per frame; an absent pass costs zero.
+    labels = set().union(*costs)
+    rows = [dict(label=name, **stats([c.get(name, 0) for c in costs]))
+            for name in sorted(labels)]
+    rows.sort(key=lambda row: -row["mean_ms"])
+    return dict(frames=count, span=stats(spans), passes=rows), events
+
+
+def capture(args, scratch):
+    root = Path(__file__).resolve().parents[1]
+    game = Path(os.environ.get("MOPPE_BUILD_DIR", root / "build")) / "moppe"
+    profile = scratch / "ticks.tsv"
+    shot = scratch / "capture.png"
+    control = scratch / "controls"
+    control.touch()
+    count = args.seconds * 60
+    # As in metal-scene, drive the video clock without ever encoding video.
+    # The screenshot ends play after two seconds of warmup plus the sample.
+    env = dict(os.environ, SDL_VIDEO_DRIVER="offscreen", MOPPE_OPENING="none",
+               MOPPE_CUSTOMIZER="off", MOPPE_CLOCK="11", MOPPE_DAY="0",
+               MOPPE_WEATHER="fair", MOPPE_CONTROL_FILE=str(control),
+               MOPPE_VIDEO=str(scratch / "late.mp4"),
+               MOPPE_VIDEO_START=str(args.seconds + 10),
+               MOPPE_SCREENSHOT_FRAMES=str(120 + count),
+               MOPPE_VULKAN_PROFILE=str(profile),
+               MOPPE_NHAL_SCENE_BREAKDOWN="1" if args.breakdown else "0")
+    for key in ("MOPPE_DEMO", "MOPPE_WALK", "MOPPE_WALK_CAMERA"):
+        env.pop(key, None)
+    env.update(SCENES[args.scene])
+    run = subprocess.run([game, "--windowed", "--inactive", "--window-size",
+                          args.size, "--seed", "123", "--render-scale", "0.5",
+                          "--screenshot", shot], env=env, text=True,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    print(run.stdout, file=sys.stderr, end="")
+    run.check_returncode()
+    prefix = "moppe: NHAL renderer on Vulkan "
+    gpu = next((line.removeprefix(prefix) for line in run.stdout.splitlines()
+                if line.startswith(prefix)), "")
+    if not gpu or "llvmpipe" in gpu.lower():
+        raise ValueError("expected a hardware Vulkan renderer")
+    with profile.open() as stream:
+        report, events = analyze(stream, count)
+    report.update(gpu=gpu, scene=args.scene, size=args.size, render_scale=.5,
+                  breakdown=args.breakdown)
+    args.out.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(shot, args.out / "capture.png")
+    with (args.out / "trace.json").open("w") as out:
+        json.dump(dict(traceEvents=events), out, separators=(",", ":"))
+    (args.out / "profile.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"{gpu} {args.scene} {args.size}, {count} frames")
+    print("mean ms   median      p95  GPU span and passes")
+    for row in [dict(label="first pass to last", **report["span"]),
+                *report["passes"]]:
+        print(f"{row['mean_ms']:7.3f}  {row['median_ms']:7.3f}  "
+              f"{row['p95_ms']:7.3f}  {row['label']}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("scene", nargs="?", choices=SCENES, default="ride")
+    parser.add_argument("--size", default="1920x1080")
+    parser.add_argument("--seconds", type=int, default=5)
+    parser.add_argument("--breakdown", action="store_true",
+                        help="split the main scene into subsystem passes")
+    args = parser.parse_args()
+    if not 1 <= args.seconds <= 120:
+        parser.error("--seconds must be between 1 and 120")
+    with tempfile.TemporaryDirectory() as tmp:
+        capture(args, Path(tmp))
