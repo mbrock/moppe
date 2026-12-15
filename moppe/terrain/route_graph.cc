@@ -1713,8 +1713,20 @@ namespace moppe::terrain {
         const TerrainDomain& domain = src.domain;
         const scale_factor_t wscale = world_scale (src.period);
         const scale_factor_t sscale = spacing_scale (wscale);
-        const meters_t vista_reach = std::min (
-          9000.0f * u::m, 4200.0f * u::m * sscale.numerical_value_in (one));
+
+        meters_t spacing (meters_t nominal) const {
+          return nominal * sscale.numerical_value_in (one);
+        }
+
+        std::size_t
+        quota (scale_factor_t rate, std::size_t least, std::size_t most) const {
+          const auto count = std::lround (rate.numerical_value_in (one) *
+                                          wscale.numerical_value_in (one));
+          return std::clamp (static_cast<std::size_t> (count), least, most);
+        }
+
+        const meters_t vista_reach =
+          std::min (9000.0f * u::m, spacing (4200.0f * u::m));
         const VistaTable vista_table { lat, vista_reach };
         std::vector<std::uint32_t> lattice_to_node =
           std::vector<std::uint32_t> (lat.size (), no_route_node);
@@ -1867,12 +1879,8 @@ namespace moppe::terrain {
             cands.begin (), cands.end (), [] (const Cand& a, const Cand& b) {
               return a.score != b.score ? a.score > b.score : a.node < b.node;
             });
-          const std::size_t limit =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       2.5f * wscale.numerical_value_in (one))),
-                                     2,
-                                     12);
-          const meters_t sep = 3400.0f * u::m * sscale.numerical_value_in (one);
+          const std::size_t limit = quota (2.5f * scale_factor[one], 2, 12);
+          const meters_t sep = spacing (3400.0f * u::m);
           std::size_t kept = 0;
           for (const Cand& c : cands) {
             if (kept >= limit)
@@ -1947,12 +1955,8 @@ namespace moppe::terrain {
             cands.begin (), cands.end (), [] (const Cand& a, const Cand& b) {
               return a.score != b.score ? a.score > b.score : a.node < b.node;
             });
-          const std::size_t limit =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       3.5f * wscale.numerical_value_in (one))),
-                                     3,
-                                     20);
-          const meters_t sep = 3000.0f * u::m * sscale.numerical_value_in (one);
+          const std::size_t limit = quota (3.5f * scale_factor[one], 3, 20);
+          const meters_t sep = spacing (3000.0f * u::m);
           std::size_t kept = 0;
           for (const Cand& c : cands) {
             if (kept >= limit)
@@ -2018,12 +2022,8 @@ namespace moppe::terrain {
                                         : a.outlet < b.outlet;
             });
           const square_meters_t cell_a = lat.sx * lat.sz;
-          const std::size_t limit =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       2.8f * wscale.numerical_value_in (one))),
-                                     2,
-                                     18);
-          const meters_t sep = 1500.0f * u::m * sscale.numerical_value_in (one);
+          const std::size_t limit = quota (2.8f * scale_factor[one], 2, 18);
+          const meters_t sep = spacing (1500.0f * u::m);
           std::size_t kept = 0;
           for (const Lake& lk : lakes) {
             if (kept >= limit)
@@ -2052,11 +2052,11 @@ namespace moppe::terrain {
             meters_t score = 0.0f * u::m;
           };
           std::vector<PassCand> passes;
-          const int rad = std::clamp (
-            static_cast<int> (std::lround (static_cast<float> (
-              550.0f * u::m * sscale.numerical_value_in (one) / lat.sx))),
-            2,
-            14);
+          const int rad =
+            std::clamp (static_cast<int> (std::lround (static_cast<float> (
+                          spacing (550.0f * u::m) / lat.sx))),
+                        2,
+                        14);
           const int stride = std::max (1, lat.width / 256);
           for (int y = 0; y < lat.height; y += stride) {
             for (int x = 0; x < lat.width; x += stride) {
@@ -2103,12 +2103,8 @@ namespace moppe::terrain {
                        return a.score != b.score ? a.score > b.score
                                                  : a.node < b.node;
                      });
-          const std::size_t limit =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       3.2f * wscale.numerical_value_in (one))),
-                                     3,
-                                     22);
-          const meters_t sep = 2200.0f * u::m * sscale.numerical_value_in (one);
+          const std::size_t limit = quota (3.2f * scale_factor[one], 3, 22);
+          const meters_t sep = spacing (2200.0f * u::m);
           std::size_t kept = 0;
           for (const PassCand& pc : passes) {
             if (kept >= limit)
@@ -2128,10 +2124,10 @@ namespace moppe::terrain {
         }
 
         void place_peaks () {
-          const int block = std::max (
-            1,
-            static_cast<int> (std::lround (static_cast<float> (
-              220.0f * u::m * sscale.numerical_value_in (one) / lat.sx))));
+          const int block =
+            std::max (1,
+                      static_cast<int> (std::lround (static_cast<float> (
+                        spacing (220.0f * u::m) / lat.sx))));
           const int bx_n = std::max (1, lat.width / block);
           const int by_n = std::max (1, lat.height / block);
           std::vector<std::size_t> tops (static_cast<std::size_t> (bx_n) * by_n,
@@ -2195,14 +2191,9 @@ namespace moppe::terrain {
 
           // Elect intervisible Sanctuaries (Peatfield).
           const std::size_t sanc_limit =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       2.5f * wscale.numerical_value_in (one))),
-                                     2,
-                                     16);
-          const meters_t sanc_sep =
-            2200.0f * u::m * sscale.numerical_value_in (one);
-          const meters_t sight_reach =
-            7000.0f * u::m * sscale.numerical_value_in (one);
+            quota (2.5f * scale_factor[one], 2, 16);
+          const meters_t sanc_sep = spacing (2200.0f * u::m);
+          const meters_t sight_reach = spacing (7000.0f * u::m);
           std::vector<std::uint32_t> sanc_ids;
           std::vector<std::size_t> sanc_nodes;
           std::vector<bool> taken (evaluated.size (), false);
@@ -2254,13 +2245,8 @@ namespace moppe::terrain {
                 graph.sightlines.push_back ({ sanc_ids[a], sanc_ids[b] });
 
           // Elect additional alpine Summits (distinct from sanctuaries).
-          const std::size_t sum_limit =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       4.0f * wscale.numerical_value_in (one))),
-                                     3,
-                                     28);
-          const meters_t sum_sep =
-            1600.0f * u::m * sscale.numerical_value_in (one);
+          const std::size_t sum_limit = quota (4.0f * scale_factor[one], 3, 28);
+          const meters_t sum_sep = spacing (1600.0f * u::m);
           std::size_t sum_kept = 0;
           for (std::size_t i = 0; i < evaluated.size () && sum_kept < sum_limit;
                ++i) {
@@ -2308,12 +2294,8 @@ namespace moppe::terrain {
                        ? a.score > b.score
                        : a.wf->foot_cell.value < b.wf->foot_cell.value;
             });
-          const std::size_t limit =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       3.0f * wscale.numerical_value_in (one))),
-                                     2,
-                                     24);
-          const meters_t sep = 1500.0f * u::m * sscale.numerical_value_in (one);
+          const std::size_t limit = quota (3.0f * scale_factor[one], 2, 24);
+          const meters_t sep = spacing (1500.0f * u::m);
           std::size_t kept = 0;
           for (const WfCand& c : wfs) {
             if (kept >= limit)
@@ -2468,12 +2450,8 @@ namespace moppe::terrain {
                        return a.score != b.score ? a.score > b.score
                                                  : a.node < b.node;
                      });
-          const std::size_t limit =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       2.8f * wscale.numerical_value_in (one))),
-                                     2,
-                                     20);
-          const meters_t sep = 1800.0f * u::m * sscale.numerical_value_in (one);
+          const std::size_t limit = quota (2.8f * scale_factor[one], 2, 20);
+          const meters_t sep = spacing (1800.0f * u::m);
           std::size_t kept = 0;
           for (const BeachCand& c : cands) {
             if (kept >= limit)
@@ -2534,12 +2512,8 @@ namespace moppe::terrain {
                        return a.score != b.score ? a.score > b.score
                                                  : a.node < b.node;
                      });
-          const std::size_t limit =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       3.8f * wscale.numerical_value_in (one))),
-                                     3,
-                                     28);
-          const meters_t sep = 1700.0f * u::m * sscale.numerical_value_in (one);
+          const std::size_t limit = quota (3.8f * scale_factor[one], 3, 28);
+          const meters_t sep = spacing (1700.0f * u::m);
           std::size_t kept = 0;
           for (const MeadCand& c : cands) {
             if (kept >= limit)
@@ -2570,11 +2544,8 @@ namespace moppe::terrain {
           // Stamp positive-control-point convivial pull onto macro lattice so
           // road corridors naturally curve past meadows, waterfalls, beaches,
           // and passes.
-          stamp_convivial_pull (lat,
-                                graph.places,
-                                options.convivial_pull,
-                                450.0f * u::m *
-                                  sscale.numerical_value_in (one));
+          stamp_convivial_pull (
+            lat, graph.places, options.convivial_pull, spacing (450.0f * u::m));
         }
         using Anchors = std::vector<std::uint32_t>;
         Anchors select_anchors () const {
@@ -2612,7 +2583,7 @@ namespace moppe::terrain {
             std::unordered_set<std::uint64_t> seen_pairs;
             const meters_t max_pair =
               std::min (std::min (x_of (src.period), z_of (src.period)) * 0.49f,
-                        16500.0f * u::m * sscale.numerical_value_in (one));
+                        spacing (16500.0f * u::m));
             for (std::size_t i = 0; i < road_anchors.size (); ++i) {
               const std::uint32_t pa = road_anchors[i];
               std::vector<std::pair<meters_t, std::uint32_t>> nbrs;
@@ -2859,8 +2830,7 @@ namespace moppe::terrain {
           // Each round routes demand using the preceding round's traffic.
           const auto mu =
             options.reinforcement_exponent.numerical_value_in (one);
-          const meters_t gravity_scale =
-            3500.0f * u::m * sscale.numerical_value_in (one);
+          const meters_t gravity_scale = spacing (3500.0f * u::m);
           std::vector<scale_factor_t> node_betweenness (
             graph.nodes.size (), 0.0f * scale_factor[one]);
 
@@ -2965,13 +2935,9 @@ namespace moppe::terrain {
               std::sort (j_cands.begin (), j_cands.end (), [] (auto a, auto b) {
                 return a.first > b.first;
               });
-              const std::size_t max_add = std::clamp<std::size_t> (
-                static_cast<std::size_t> (
-                  std::lround (1.4f * wscale.numerical_value_in (one))),
-                1,
-                8);
-              const meters_t cr_sep =
-                2200.0f * u::m * sscale.numerical_value_in (one);
+              const std::size_t max_add =
+                quota (1.4f * scale_factor[one], 1, 8);
+              const meters_t cr_sep = spacing (2200.0f * u::m);
               std::size_t added = 0;
               for (const auto& [btw, ni] : j_cands) {
                 (void)btw;
@@ -3160,8 +3126,7 @@ namespace moppe::terrain {
         }
 
         void place_trailheads () {
-          const meters_t th_sep =
-            2000.0f * u::m * sscale.numerical_value_in (one);
+          const meters_t th_sep = spacing (2000.0f * u::m);
           const std::size_t n_places_pre = graph.places.size ();
           for (std::uint32_t pi = 0; pi < n_places_pre; ++pi) {
             const RoutePlace& p = graph.places[pi];
@@ -3174,7 +3139,7 @@ namespace moppe::terrain {
             // Scan road polylines for the closest dry point to this upland
             // center.
             plan_position_t best_pt {};
-            meters_t best_d = 5200.0f * u::m * sscale.numerical_value_in (one);
+            meters_t best_d = spacing (5200.0f * u::m);
             bool found = false;
             for (const RouteWay& w : graph.ways) {
               if (w.tier != WayTier::Highway &&
@@ -3382,14 +3347,10 @@ namespace moppe::terrain {
                  k == PlaceKind::Waterfall || k == PlaceKind::Trailhead))
               scenic_nodes.push_back (graph.places[pi].node);
           }
-          const meters_t ridge_max =
-            5500.0f * u::m * sscale.numerical_value_in (one);
+          const meters_t ridge_max = spacing (5500.0f * u::m);
           std::size_t trunk_links = 0;
           const std::size_t max_trunk_links =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       3.5f * wscale.numerical_value_in (one))),
-                                     3,
-                                     24);
+            quota (3.5f * scale_factor[one], 3, 24);
           for (std::size_t i = 0;
                i < scenic_nodes.size () && trunk_links < max_trunk_links;
                ++i) {
@@ -3773,10 +3734,7 @@ namespace moppe::terrain {
           std::vector<std::uint32_t> selected_hubs;
           const meters_t hub_sep = 2800.0f * u::m;
           const std::size_t max_regions =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       3.5f * wscale.numerical_value_in (one))),
-                                     3,
-                                     20);
+            quota (3.5f * scale_factor[one], 3, 20);
           for (const std::uint32_t pi : region_hubs) {
             if (selected_hubs.size () >= max_regions)
               break;
@@ -3908,12 +3866,8 @@ namespace moppe::terrain {
                                                  : a.lnode < b.lnode;
                      });
           const std::size_t bench_limit =
-            std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                       7.5f * wscale.numerical_value_in (one))),
-                                     6,
-                                     80);
-          const meters_t bench_sep =
-            850.0f * u::m * sscale.numerical_value_in (one);
+            quota (7.5f * scale_factor[one], 6, 80);
+          const meters_t bench_sep = spacing (850.0f * u::m);
           std::size_t bench_kept = 0;
           for (const BenchCand& bc : bench_cands) {
             if (bench_kept >= bench_limit)
