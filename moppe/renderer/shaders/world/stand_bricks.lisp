@@ -402,11 +402,10 @@
 (define-shader-program stand-brick-cull
   :compute stand-brick-cull-compute)
 
-;;; Project the occupied columns as individual 3D crowns. In the space
-;;; of a unit sphere, a plane through its centre normal to the eye ray
-;;; bounds the silhouette. Transform back through the crown radii. The
-;;; two triangles carry only the footprint. Shading reconstructs the
-;;; front hemisphere and the occupied voxels still shade one another.
+;;; Two triangles per occupied column carry the side and overhead
+;;; profiles of real boughs. Orient the plane towards the eye in the
+;;; scaled crown frame. Its front hemisphere supplies the normals for
+;;; lighting and the neighbouring columns still shade one another.
 (define-shader stand-brick-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -416,7 +415,8 @@
                (local-eye :vec3 :location 1 :interpolation :flat)
                (world-pos :vec3 :location 2)
                (brick-id :vec4 :location 3 :interpolation :flat)
-               (radii :vec4 :location 4 :interpolation :flat))
+               (radii :vec4 :location 4 :interpolation :flat)
+               (profile :vec2 :location 5))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (draw :uniform-block :binding 2 :members #.*stand-draw*)
                  (bricks :storage-buffer :binding 4 :element :vec4)))
@@ -452,8 +452,8 @@
          (rise (+ (* top 4.0) (float low) 0.5))
          (h (max 1.2 (* (swizzle b0 :w) 0.0625 rise)))
          (rx (* cell-m (+ 0.39 (* 0.34 (swizzle anchor :z)))
-                (if spruce 0.93 (if pine 1.13 1.0))))
-         (ry (max (* h (if spruce 0.40 (if pine 0.20 0.24))) (* rx 0.62)))
+                (if spruce 1.05 (if pine 1.28 1.16))))
+         (ry (max (* h (if spruce 0.46 (if pine 0.23 0.30))) (* rx 0.62)))
          (axis (vec3 rx ry rx))
          (centre (vec3 (swizzle xz :x) (+ ground-y (- h ry))
                        (swizzle xz :y)))
@@ -464,13 +464,19 @@
                     (normalize tangent) (vec3 1.0 0.0 0.0)))
          (up (cross3 look right))
          (x (if (= (mod vertex-index (uint 2)) (uint 0)) -1.0 1.0))
-         (y (if (< (mod vertex-index (uint 4)) (uint 2)) -1.0 1.0))
+         ;; Extend the same two triangles to the projected foot of
+         ;; isolated birches and pines. Outside the inner stand ring
+         ;; even the broadest trunk is well below one scene pixel.
+         (foot (if (>= (swizzle b1 :w) 0.0)
+                   (max 1.0 (* (swizzle up :y) (/ (- h ry) ry))) 1.0))
+         (y (if (< (mod vertex-index (uint 4)) (uint 2)) (- 0.0 foot) 1.0))
          (p (+ (* x right) (* y up)))
          (world (+ centre (* axis p)))
          (here-clip (* view-proj (vec4 (- world eye) 1.0))))
     (set-output clip-position (if (< top -0.5)
                                   (vec4 0.0 0.0 2.0 1.0)
                                   (clip here-clip (swizzle temporal :zw))))
+    (set-output profile (vec2 x y))
     (set-output local-pos p)
     (set-output local-eye look)
     (set-output world-pos world)
@@ -484,12 +490,14 @@
               (world-pos :vec3 :location 2)
               (brick-id :vec4 :location 3 :interpolation :flat)
               (radii :vec4 :location 4 :interpolation :flat)
+              (profile :vec2 :location 5)
               (fragment :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (bricks :storage-buffer :binding 4 :element :vec4)
+                 (profiles :texture-2d :binding 6)
                  (shadow-map :depth-texture-2d :binding 8)
                  (cloud-shade :storage-buffer :binding 10 :element :float)
                  (closure :texture-2d :binding 9)
@@ -502,6 +510,10 @@
          (entry-rel (- world-pos eye))
          (entry-dist (max (sqrt (dot entry-rel entry-rel)) 1.0))
          (px (floor (swizzle fragment :xy)))
+         (idx (uint (+ (swizzle brick-id :x) 0.5)))
+         (base (* idx (uint 4)))
+         (b3 (buffer-element bricks (+ base (uint 3))))
+         (fade (swizzle b3 :w))
          (h-mode (swizzle brick-id :y))
          (focal-scale (frame-focal-scale view-up temporal))
          (dither (temporal-ign px temporal)))
@@ -517,54 +529,70 @@
              (w-out (smoothstep (* 0.84 r-out) r-out entry-dist)))
         (when (>= dither (- 1.0 w-out))
           (discard))))
-    (let* ((idx (uint (+ (swizzle brick-id :x) 0.5)))
-           (base (* idx (uint 4)))
-           (b2 (buffer-element bricks (+ base (uint 2))))
+    ;; Reject gaps and dissolving columns before sampling the profile.
+    (when (or (and (< (swizzle profile :y) -1.0)
+                   (> (abs (swizzle profile :x)) 0.073))
+              (and (> fade 0.001) (>= dither fade))
+              (and (< fade -0.001) (< dither (* -1.0 fade))))
+      (discard))
+    (let* ((b2 (buffer-element bricks (+ base (uint 2))))
            (occ-lo (bit-cast :uint (swizzle b2 :x)))
            (occ-hi (bit-cast :uint (swizzle b2 :y)))
            (col-sp (bit-cast :uint (swizzle b2 :z)))
-           (b3 (buffer-element bricks (+ base (uint 3))))
-           (fade (swizzle b3 :w))
            (col-i (uint (swizzle brick-id :z)))
            (hit-ix (mod col-i (uint 4)))
            (hit-iz (/ col-i (uint 4)))
            (hit-iy (uint (swizzle brick-id :w)))
-           (r2 (dot local-pos local-pos))
-           (rim (temporal-ign (+ px (vec2 53.0 19.0)) temporal))
            (sp-code (logand (shift-right col-sp (* col-i (uint 2)))
                             (uint 3)))
            (spruce (= sp-code (uint 0)))
-           ;; Break the outline at the scale of branches, in the
-           ;; crown's own frame. Spruce whorls narrow into a leader.
-           ;; Once a crown is only a few pixels wide, integrate the
-           ;; notches into the existing soft coverage instead.
+           (is-pine (= sp-code (uint 2)))
+           (is-birch (or (= sp-code (uint 1)) (= sp-code (uint 3))))
+           (is-gold (= sp-code (uint 3)))
            (diameter (/ (* focal-scale (swizzle radii :x)) entry-dist))
-           (detail (smoothstep 2.4 6.8 diameter))
-           (front (* local-eye (sqrt (max (- 1.0 r2) 0.0))))
-           (shell (+ local-pos front))
-           (pitch (if spruce (vec3 0.67 4.33 0.82)
-                           (vec3 1.83 2.76 -0.83)))
-           (whorl (fract (+ (dot shell pitch) (swizzle radii :w))))
-           (shoot (fract (+ (dot shell (vec3 -2.42 1.16 2.37))
-                            (swizzle radii :z))))
-           (lobe (* detail (- (+ (* 1.2 (abs (- whorl 0.5)))
-                                  (* 0.8 (abs (- shoot 0.5)))) 0.5)))
-           (taper (* (if spruce (+ 0.79 (* detail 1.16)) 0.14)
-                     (max (swizzle local-pos :y) 0.0)))
-           (edge (+ r2 (* taper (dot (swizzle local-pos :xz)
-                                     (swizzle local-pos :xz)))
-                    (* 0.67 lobe))))
-      (when (or (> edge (+ 0.57 (* 0.47 rim)))
-                (and (> fade 0.001) (>= dither fade))
-                (and (< fade -0.001) (< dither (* -1.0 fade))))
+           (detail (smoothstep 1.8 6.8 diameter))
+           (h0 (swizzle radii :z))
+           (h1 (swizzle radii :w))
+           (h2 (fract (* (+ h1 (* 0.31 h0)) 13.713)))
+           ;; Side and overhead are projections of the same branches.
+           ;; Finish the turn to world xz before the side is edge-on.
+           (tile (vec2 (floor (* 4.0 h2)) (float sp-code)))
+           (turn (smoothstep 0.23 0.88 (abs (swizzle local-eye :y))))
+           ;; Limit the footprint to this tile even on the coarsest
+           ;; mip (eight texels per tile), including above the poles.
+           (lod (clamp (* 1.442695 (log (/ 19.0 (max diameter 1.0))))
+                       0.0 3.0))
+           (margin (- 0.49 (* 0.018 lod)))
+           (border (vec2 margin margin))
+           (uv (+ tile (vec2 0.5 0.5)))
+           (side (* 0.25 (+ uv (clamp (* profile 0.47)
+                                      (* -1.0 border) border))))
+           (upright (swizzle (sample-level profiles linear-repeat side lod)
+                             :xy))
+           (overhead
+             (only-where (> turn 0.0) upright
+               (let* ((xz (* (swizzle local-pos :xz) 0.47))
+                      (top (* 0.25 (+ uv (clamp xz (* -1.0 border) border)))))
+                 (swizzle (sample-level profiles linear-repeat top lod) :zw))))
+           (mask (mix upright overhead turn))
+           (coverage (swizzle mask :x))
+           (cut (if spruce 0.36 (if is-pine 0.27 0.24)))
+           (wood (or (< coverage cut) (< (swizzle profile :y) -1.0)))
+           (bole (and (>= h-mode 0.0)
+                      (< (swizzle profile :y) 0.16)
+                      (< (abs (swizzle profile :x)) (* 0.073 detail)))))
+      (when (and wood (not bole))
         (discard))
       (let* ((axis (swizzle radii :xyx))
-             (p-hit (+ world-pos (* front axis)))
-             (is-birch (or (= sp-code (uint 1)) (= sp-code (uint 3))))
-             (is-gold (= sp-code (uint 3)))
-             (is-pine (= sp-code (uint 2)))
+             (r2 (dot local-pos local-pos))
+             (front (* local-eye (sqrt (max (- 1.0 r2) 0.0))))
+             (shell (+ local-pos front))
+             (p-hit (if wood world-pos (+ world-pos (* front axis))))
              (crown-frac (clamp (+ 0.54 (* 0.42 (swizzle shell :y)))
                                 0.1 0.98))
+             (exposure (/ (swizzle mask :y) (max coverage 0.01)))
+             (lobe (* (- (if spruce 0.44 0.55) exposure)
+                      (+ 0.40 (* 0.60 detail))))
              (lobe-n (normalize (/ shell axis)))
              (n (normalize (+ lobe-n (vec3 0.0 0.59 0.0))))
              ;; Smooth 2-tap intra-brick 3D sun self-shadowing directly from
@@ -611,16 +639,14 @@
              (autumn-val (swizzle b3 :y))
              (moisture (swizzle b3 :z))
              (ruska (foliage-ruska-shift p-hit relief))
-             (h0 (swizzle radii :z))
-             (h1 (swizzle radii :w))
-             (h2 (fract (* (+ h1 (* 0.31 h0)) 13.713)))
              (hue (- h0 0.5))
              (shade-base (- 0.92 (* 0.06 h1)))
              (reach (+ 0.62 (* 0.60 (expt h2 1.7)) (if is-gold 0.035 -0.045)))
              (turn-base (+ (* 1.15 autumn-val) ruska
                            (* 0.45 (- h1 0.5))
                            (if is-gold -0.09 -0.18)))
-             (turning (clamp (+ turn-base (* 0.28 (- crown-frac 0.42)))
+             (turning (clamp (+ turn-base (* 0.32 (- crown-frac 0.42))
+                                (* -0.38 lobe))
                              0.0 1.0))
              (ripe (* turning reach))
              (green (vec3 (+ 0.40 (* 0.08 hue))
@@ -631,13 +657,14 @@
              (needle (spruce-needles hue moisture))
              (pine-needle (pine-needles hue moisture))
              (base-col (if is-birch leaf (if is-pine pine-needle needle)))
-             (shade (+ shade-base (* 0.09 crown-frac) (* -0.21 lobe)))
+             (shade (clamp (+ shade-base (* 0.11 crown-frac)
+                              (* -0.68 lobe) (* 0.12 (- coverage 0.72)))
+                           0.58 1.18))
              (tip (* (if is-birch 0.0 1.0)
                      (smoothstep 0.55 0.95 crown-frac) 0.16))
-             (surface-col (mix (srgb (* base-col shade))
-                               (* (srgb (* base-col (+ shade 0.08)))
-                                  (vec3 0.96 1.12 0.86))
-                               tip))
+             (surface-col
+               (* (srgb (* base-col shade))
+                  (+ (vec3 1.0 1.0 1.0) (* (vec3 0.15 0.34 0.03) tip))))
              ;; Approach the macro colour by projected size, independent
              ;; of which overlapping grid owns the crown.
              (px-m (/ (* 2.0 entry-dist) (max focal-scale 1.0)))
@@ -650,7 +677,9 @@
                                       b-mean p-mean
                                       (mix 0.44 0.96 (expt crown-frac 0.65))
                                       ruska px-m)))
-             (surface (mix surface-col surface-macro coarse-w))
+             (bark (if is-birch (vec3 0.17 0.16 0.14)
+                       (vec3 0.072 0.049 0.032)))
+             (surface (if wood bark (mix surface-col surface-macro coarse-w)))
              (view-w (/ (* -1.0 entry-rel) entry-dist))
              ;; Velvet opposition effect (hotspot) + height-stratified AO.
              (cos-phase (dot view-w light))
@@ -699,7 +728,7 @@
                                                (vec3 0.88 0.96 1.12) frost)))))
              (accent (foliage-accent surface-lit sun-light
                                      (swizzle ambient :xyz) light view-w n
-                                     visibility ao 1.0 frost 0.0))
+                                     visibility ao (if wood 0.0 1.0) frost 0.0))
              (here-clip (* view-proj (vec4 (- p-hit eye) 1.0)))
              (then-clip (* previous-view-proj
                            (vec4 (- p-hit

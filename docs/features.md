@@ -583,9 +583,14 @@ build, test, and change the code; read this when working on a feature.
   and for a few russet (`autumn-leaf` and `tree-palette`), drops a leaf
   carpet
   (the `leaves` program adds falling leaves), and the high heath turns.
-  Trees are drawn by instanced vertex pulling: a compute pass culls every
-  individual and counts each (species, detail tier) class's indirect
-  draw, and each class shares one index buffer.
+  Look for small fans of leaves on short birch twigs, forked tufts of
+  Scots pine needles and the droop of the older spruce limbs. The same
+  branches supply the silhouettes of distant crowns. To check the
+  transitions from helicopter height, record [the crown
+  route](../tools/crowns.shots) with the command at the top of the file.
+  A compute pass culls individual trees and counts the indirect draws by
+  species, variant and [detail tier](nhal.md#forest-detail-and-shadows).
+  All share one index buffer.
 - The hiker in `models/hiker.blend` wears Krisjanis's blue shirt, navy
   cap, cargo shorts, hiking boots and canvas pack. The fitted shirt has
   rolled sleeves, a split hem and an open collar. Press `Y` to add a

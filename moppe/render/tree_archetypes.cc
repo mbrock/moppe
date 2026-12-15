@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -915,12 +916,12 @@ namespace moppe::render {
             (wh == 0 ? 0.88f : (wh == 1 ? 1.05f : 1.0f));
           const meters_t len =
             R * spire *
-            rng.range (0.86f * scale_factor[one], 1.14f * scale_factor[one])
+            rng.range (0.78f * scale_factor[one], 1.19f * scale_factor[one])
               .numerical_value_in (one);
           const meters_t width =
             len *
             interpolate (
-              0.37f * scale_factor[one], 0.55f * scale_factor[one], w_wf)
+              0.32f * scale_factor[one], 0.49f * scale_factor[one], w_wf)
               .numerical_value_in (one) *
             rng.range (0.86f * scale_factor[one], 1.15f * scale_factor[one])
               .numerical_value_in (one);
@@ -929,15 +930,13 @@ namespace moppe::render {
             (meters_value (H) / 24.0f) *
             rng.range (0.85f * scale_factor[one], 1.15f * scale_factor[one])
               .numerical_value_in (one);
-          const meters_t droop = len * interpolate (0.50f * scale_factor[one],
-                                                    0.22f * scale_factor[one],
-                                                    w_wf)
-                                         .numerical_value_in (one);
-          const meters_t upturn = len * interpolate (0.22f * scale_factor[one],
-                                                     0.14f * scale_factor[one],
-                                                     w_wf)
-                                          .numerical_value_in (one);
+          // Heavy old boughs can finish below their collars. New shoots
+          // reach up through the light, with less sag at each whorl.
           const proportion_t seed = rng.next_share ();
+          const meters_t growth = len * seed.numerical_value_in (one);
+          const meters_t rise = len * wf.numerical_value_in (one);
+          const meters_t droop = 0.50f * len - 0.18f * growth - 0.23f * rise;
+          const meters_t upturn = 0.23f * rise + 0.26f * growth - 0.19f * len;
           const proportion_t flut = interpolate (
             0.30f * proportion[one], 0.85f * proportion[one], w_wf);
           const position_t attach = make_point (0.0f * u::m, y, 0.0f * u::m);
@@ -1761,6 +1760,67 @@ namespace moppe::render {
       const TreeBlueprint& bp;
       std::vector<position_t> positions;
       std::vector<std::uint32_t> boughs;
+      std::vector<std::uint32_t> crowns;
+
+      // Collapse only sprays on one bough. All the surviving vertices
+      // retain the close mesh's colour, exposure and normal. The absolute
+      // cross product components give twice the area seen along each axis.
+      void fold_sprays (std::size_t first) {
+        const auto tips = std::span (boughs).subspan (first);
+        const auto end = tips.size ();
+        using Areas = std::array<square_meters_t, 3>;
+        auto area = [&] (std::size_t i, std::size_t j, std::size_t k) {
+          const auto& a = position_value (positions[tips[i]]);
+          const auto& b = position_value (positions[tips[j]]);
+          const auto& c = position_value (positions[tips[k]]);
+          const auto n = cross (b - a, c - a);
+          constexpr auto unit = u::m * u::m;
+          return Areas { std::abs (n[0]) * unit,
+                         std::abs (n[1]) * unit,
+                         std::abs (n[2]) * unit };
+        };
+        auto squared = [] (const Areas& a) {
+          return a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+        };
+        Areas target {};
+        for (std::size_t i = 0; i < end; i += 3) {
+          const auto projected = area (i, i + 1, i + 2);
+          for (int axis = 0; axis < 3; ++axis)
+            target[axis] += projected[axis];
+        }
+        auto remaining = [&] (const Areas& a) {
+          return Areas { target[0] - a[0], target[1] - a[1], target[2] - a[2] };
+        };
+        // A single sheet can disappear edge-on. If its missing
+        // area is large, add a second wing from the remaining tips.
+        const auto limit = squared (target) * 0.12f;
+        std::array<std::size_t, 3> wing { end, end, end };
+        for (int pass = 0; pass < 2; ++pass) {
+          auto error = squared (target);
+          if (error <= limit)
+            break;
+          auto best = wing;
+          for (std::size_t i = 0; i + 2 < end; ++i) {
+            for (auto j = i + 1; j + 1 < end; ++j) {
+              for (auto k = j + 1; k < end; ++k) {
+                if (wing == std::array { i, j, k })
+                  continue;
+                const auto score = squared (remaining (area (i, j, k)));
+                if (score < error) {
+                  error = score;
+                  best = { i, j, k };
+                }
+              }
+            }
+          }
+          if (best == wing)
+            break;
+          wing = best;
+          const auto [i, j, k] = wing;
+          crowns.insert (crowns.end (), { tips[i], tips[j], tips[k] });
+          target = remaining (area (i, j, k));
+        }
+      }
 
       std::uint32_t emit (const position_t& p,
                           const direction_t& normal,
@@ -2717,9 +2777,9 @@ namespace moppe::render {
             // Pointed upright spire sprays for the spruce leader crown.
             pitch = rng.range (1.44f * u::rad, 1.56f * u::rad);
           } else if (is_pine) {
-            // Layered horizontal umbrella pads plus a couple angled tufts.
-            pitch = (k % 3 == 2) ? rng.range (0.58f * u::rad, 1.05f * u::rad)
-                                 : rng.range (0.08f * u::rad, 0.48f * u::rad);
+            // A level outer branch with the new growth reaching up.
+            pitch = (k % 2 == 0) ? rng.range (0.53f * u::rad, 1.20f * u::rad)
+                                 : rng.range (-0.14f * u::rad, 0.40f * u::rad);
           } else if (is_fell) {
             pitch = rng.range (-0.20f * u::rad, 0.85f * u::rad);
           } else {
@@ -2736,7 +2796,7 @@ namespace moppe::render {
           const direction_t cup0 = safe_direction (
             cross (direction_value (along_dir), direction_value (side0)));
           const radians_t roll =
-            is_pine ? rng.range (-0.55f * u::rad, 0.55f * u::rad)
+            is_pine ? rng.range (-0.77f * u::rad, 0.77f * u::rad)
                     : rng.range (-0.95f * u::rad, 0.95f * u::rad);
           const scale_factor_t cr_r = cos (roll) * scale_factor[one];
           const scale_factor_t sr_r = sin (roll) * scale_factor[one];
@@ -2755,7 +2815,7 @@ namespace moppe::render {
               .numerical_value_in (one);
           const meters_t card_wid =
             (is_spruce ? mean_xz * 2.10f
-                       : (is_pine ? mean_xz * 2.05f : mean_xz * 1.98f)) *
+                       : (is_pine ? mean_xz * 1.86f : mean_xz * 1.98f)) *
             rng.range (0.86f * scale_factor[one], 1.16f * scale_factor[one])
               .numerical_value_in (one);
           const meters_t jitter_r = mean_xz * 0.28f;
@@ -2770,7 +2830,7 @@ namespace moppe::render {
               make_displacement (
                 0.0f * u::m, rng.range (-jitter_y, jitter_y), 0.0f * u::m));
 
-          const meters_t camber = card_wid * (is_pine ? 0.14f : 0.18f);
+          const meters_t camber = card_wid * (is_pine ? 0.11f : 0.15f);
           const meters_t droop =
             is_pine
               ? card_len * 0.05f
@@ -2846,7 +2906,7 @@ namespace moppe::render {
             along (up, bp.profile.reference_crown_radius * 0.28f);
           const direction_t env_n = direction_of (env_disp);
           const direction_t n =
-            blend_directions (local_n, env_n, 0.62f * blend_weight[one]);
+            blend_directions (local_n, env_n, 0.48f * blend_weight[one]);
           const proportion_t ao = volumetric_ao (p, n, bp, owner_tag, true);
           const proportion_t flut =
             (fr.flutter.numerical_value_in (one) *
@@ -2976,7 +3036,7 @@ namespace moppe::render {
                             along_d,
                             across_d,
                             cup_d,
-                            width * 0.87f,
+                            width * 0.82f,
                             seg_len * 1.04f,
                             fr.thickness * 0.28f,
                             fr.droop * 0.26f,
@@ -3001,9 +3061,11 @@ namespace moppe::render {
         const std::size_t keep_puffs =
           std::min (bp.puff_counts[detail], bp.puffs.size ());
         for (std::size_t i = 0; i < keep_puffs; ++i) {
-          if (detail == 2)
+          if (detail == 2) {
+            const auto start = boughs.size ();
             emit_puff_cards (bp.puffs[i], i, bp.puff_boosts[detail]);
-          else
+            fold_sprays (start);
+          } else
             emit_puff (bp.puffs[i], i, bp.puff_boosts[detail], detail);
         }
 
@@ -3012,12 +3074,14 @@ namespace moppe::render {
         const int stations = detail == 2 ? 5 : (detail == 1 ? 2 : 1);
         const bool rich_section = (detail == 2);
         for (std::size_t i = 0; i < keep_fronds; ++i) {
-          if (detail == 2)
+          if (detail == 2) {
+            const auto start = boughs.size ();
             emit_spruce_frond_cards (bp.fronds[i],
                                      i,
                                      bp.puffs.size () + i,
                                      bp.frond_width_boosts[detail]);
-          else
+            fold_sprays (start);
+          } else
             emit_spruce_frond (bp.fronds[i],
                                bp.puffs.size () + i,
                                bp.frond_width_boosts[detail],
@@ -3077,7 +3141,7 @@ namespace moppe::render {
           const std::size_t cls =
             (std::size_t (species) * variants + v) * tiers + t;
           const std::uint32_t first = std::uint32_t (lib.indices.size ());
-          MeshEmitter emitter { lib, blueprint, {}, {} };
+          MeshEmitter emitter { lib, blueprint, {}, {}, {} };
           emitter.positions.resize (lib.vertices.size (), origin_point ());
           const int detail = tiers <= 1 ? 2 : int (t * 2u / (tiers - 1u));
           const std::uint32_t wood_count = emitter.emit_tier (detail);
@@ -3086,15 +3150,18 @@ namespace moppe::render {
                               wood_count };
           if (t + 1 == tiers) {
             const auto wood = lib.slices[cls - t];
-            auto& reduced = emitter.boughs;
-            const auto trunk = lib.indices.begin () + wood.first_index;
-            reduced.insert (
-              reduced.begin (), trunk, trunk + wood.wood_index_count);
-            lib.boughs.push_back ({ std::uint32_t (lib.indices.size ()),
-                                    std::uint32_t (reduced.size ()),
-                                    wood.wood_index_count });
-            lib.indices.insert (
-              lib.indices.end (), reduced.begin (), reduced.end ());
+            auto add_slice = [&] (auto& slices, auto& foliage) {
+              const auto trunk = lib.indices.begin () + wood.first_index;
+              foliage.insert (
+                foliage.begin (), trunk, trunk + wood.wood_index_count);
+              slices.push_back ({ std::uint32_t (lib.indices.size ()),
+                                  std::uint32_t (foliage.size ()),
+                                  wood.wood_index_count });
+              lib.indices.insert (
+                lib.indices.end (), foliage.begin (), foliage.end ());
+            };
+            add_slice (lib.boughs, emitter.boughs);
+            add_slice (lib.crowns, emitter.crowns);
           }
         }
       }

@@ -206,7 +206,10 @@ The GPU chooses between individual trees, groups of crowns and a
 continuous canopy. [The forest route](../tools/forest.shots) exercises
 the transitions on a pullback, a dive, a cut to another valley and a
 flight across the treeline. The geometry lives in
-`render/tree_archetypes.cc`. The selection, lighting and transitions
+`render/tree_archetypes.cc`. The [crown route](../tools/crowns.shots)
+looks across the autumn forest from just above the trees. The first
+descent reveals changes in the outlines against the distant canopy.
+The selection, lighting and transitions
 live in `shaders/world/forest.lisp`, `forest_bricks.lisp`,
 `stand_bricks.lisp` and `far_canopy.lisp`.
 
@@ -221,11 +224,14 @@ each remaining tree draws once at its nearer match.
 * Tier 3 draws trunks and branches followed by cutout leaf and needle
   sprays. The wind settles before the handoff so the shapes line up.
 * Tier 2 folds the same sprays into two-sided triangles, reusing their
-  vertices with a simpler stem. The area of the surviving triangles
-  accounts for the holes in the close foliage.
-* Tiers 1 and 0 traverse individual 4 × 8 × 4 voxel trees baked from
-  the close geometry. Tier 0 dissolves into the stand. A typical 4.2 m
-  crown transfers between 8.6 and 4.4 scene pixels across. The distance
+  vertices with a simpler stem. The core of each spray's texture
+  breaks up the outline while the crown is large enough on screen.
+* Tiers 1 and 0 share one reduced index list. For each bough the
+  mesh builder chooses one or two triangles from that bough's tips
+  to approximate its projected area along all three axes. This keeps
+  the view from overhead as well as both side views. Tier 0 dissolves
+  into the stand. A typical 4.2 m crown transfers between 8.6 and
+  4.4 scene pixels across. The distance
   limits keep the end inside the streaming radius on a large display
   and keep a band of individual trees on a small one.
 
@@ -240,6 +246,15 @@ same transition at their shared parent. A continuous canopy takes over
 at the outer edge. These are representative groups. An individual
 streamed tree has no guaranteed counterpart in the stand.
 
+Each column draws two triangles. At startup `render/crown_atlas.cc`
+projects the folded boughs from the side and above. Four views of
+each stand species share a 256 × 256 texture. Each view records the
+silhouette and the exposure of the outer sprays, premultiplied by
+coverage so the colour holds at small sizes. Four levels down to
+8 × 8 per view cost 340 KiB in total. The stand blends between side
+and overhead views as the camera climbs. The inner ring extends the
+same geometry down to the ground for visible trunks.
+
 The two cullers read the same 32 × 32 table of tile availability.
 It indexes unwrapped coordinates around the eye, even across a map
 seam. Unloaded tiles keep their stand. Resident clearings can retire
@@ -248,9 +263,11 @@ out to 288 m while the other arrivals fade in over 18 frames. Normal
 motion retains the regular streaming budget. A terrain refinement that
 replaces an existing tile does not restart this fade.
 
-For comparisons, `MOPPE_FOREST_BRICKS=off` forces meshes for individuals,
-`fine` substitutes 8 × 16 × 8 voxel trees for the folded boughs and
-`only` forces voxels up close too. `MOPPE_STAND_BRICKS=off` selects the
+The default `MOPPE_FOREST_BRICKS=off` skips the individual voxel
+bake and its GPU resources. For comparisons, `far` restores the
+4 × 8 × 4 voxel trees in tiers 1 and 0, `fine` also substitutes
+8 × 16 × 8 voxel trees for the folded boughs and `only` forces
+voxels up close too. `MOPPE_STAND_BRICKS=off` selects the
 older ray-marched canopy. `only` isolates the three stand grids by
 disabling the outer continuous layer.
 

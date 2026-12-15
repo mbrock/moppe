@@ -196,7 +196,7 @@ namespace moppe::nhal::world {
       m_shadow_arguments;
     std::array<Transient, 2> m_shadow_block;
     Texture m_closure, m_canopy_species, m_litter;
-    Texture m_crown_tile_a, m_crown_tile_b;
+    Texture m_crown_tile_a, m_crown_tile_b, m_crown_profiles;
     Texture m_foliage_atlas, m_foliage_normal;
     std::vector<std::uint8_t> m_closure_r;
     std::uint32_t m_closure_size = 0;

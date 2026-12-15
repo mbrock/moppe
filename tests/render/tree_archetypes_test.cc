@@ -1,3 +1,4 @@
+#include <moppe/render/crown_atlas.hh>
 #include <moppe/render/flower_meshes.hh>
 #include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/tree_archetypes.hh>
@@ -109,6 +110,8 @@ MOPPE_TEST (tree_boughs_preserve_the_same_sprays_and_stems) {
   MOPPE_CHECK (lib.boughs.size () ==
                render::forest_species_count * lib.variants);
 
+  MOPPE_CHECK (lib.crowns.size () == lib.boughs.size ());
+
   // The atlas cuts holes in the close sprays. Their opaque triangles
   // should keep roughly a quarter of the uncut area, across species
   // and variants, including spruces with different topology.
@@ -122,44 +125,103 @@ MOPPE_TEST (tree_boughs_preserve_the_same_sprays_and_stems) {
                    p[1] * meters_value (tree.reference_height),
                    p[2] * meters_value (tree.reference_crown_radius));
     };
-    square_meters_t total = 0.0f * u::m * u::m;
+    struct Area {
+      square_meters_t total {};
+      std::array<square_meters_t, 3> projected {};
+    };
+    Area result;
     for (auto k = s.wood_index_count; k < s.index_count; k += 3) {
       const auto a = point (k);
-      total += 0.5f * length (cross (point (k + 1) - a, point (k + 2) - a)) *
-               u::m * u::m;
+      const auto n = cross (point (k + 1) - a, point (k + 2) - a);
+      result.total += 0.5f * length (n) * u::m * u::m;
+      for (int axis = 0; axis < 3; ++axis)
+        result.projected[axis] += 0.5f * std::abs (n[axis]) * u::m * u::m;
     }
-    return total;
+    return result;
   };
 
   for (const auto sp : all_species) {
     for (std::uint32_t v = 0; v < lib.variants; ++v) {
       const auto hero = lib.slice_for (sp, v, lib.tiers - 1);
       const auto stem = lib.slice_for (sp, v, 0);
-      const auto mid = lib.boughs.at (std::size_t (sp) * lib.variants + v);
-      MOPPE_CHECK (mid.index_count % 3 == 0);
+      const auto index = std::size_t (sp) * lib.variants + v;
+      const auto mid = lib.boughs.at (index);
+      const auto far = lib.crowns.at (index);
       MOPPE_CHECK (5 * mid.index_count < hero.index_count);
-      MOPPE_CHECK (mid.wood_index_count == stem.wood_index_count);
-      MOPPE_CHECK (mid.index_count >= mid.wood_index_count);
-      const auto begin = lib.indices.begin () + hero.first_index;
-      const auto end = begin + hero.index_count;
-      for (std::uint32_t k = 0; k < mid.index_count; ++k) {
-        const auto i = lib.indices.at (mid.first_index + k);
-        if (k < mid.wood_index_count) {
-          MOPPE_CHECK (i == lib.indices.at (stem.first_index + k));
-        } else {
-          MOPPE_CHECK (std::find (begin, end, i) != end);
+      MOPPE_CHECK (far.index_count <= mid.index_count);
+      auto check_subset = [&] (TreeArchetypeSlice child,
+                               TreeArchetypeSlice parent) {
+        MOPPE_CHECK (child.index_count % 3 == 0);
+        MOPPE_CHECK (child.wood_index_count == stem.wood_index_count);
+        MOPPE_CHECK (child.index_count >= child.wood_index_count);
+        const auto begin = lib.indices.begin () + parent.first_index;
+        const auto end = begin + parent.index_count;
+        for (std::uint32_t k = 0; k < child.index_count; ++k) {
+          const auto i = lib.indices.at (child.first_index + k);
+          if (k < child.wood_index_count) {
+            MOPPE_CHECK (i == lib.indices.at (stem.first_index + k));
+          } else {
+            MOPPE_CHECK (std::find (begin + parent.wood_index_count, end, i) !=
+                         end);
+          }
         }
-      }
+      };
+      check_subset (mid, hero);
+      check_subset (far, mid);
       if (sp == ForestSpecies::Snag) {
         MOPPE_CHECK (mid.index_count == mid.wood_index_count);
       } else {
         const auto tree = render::tree_species_profile (sp);
         const auto card = area (hero, tree);
         const auto folded = area (mid, tree);
-        MOPPE_CHECK (folded > 0.15f * card);
-        MOPPE_CHECK (folded < 0.35f * card);
+        const auto crown = area (far, tree);
+        MOPPE_CHECK (folded.total > 0.15f * card.total);
+        MOPPE_CHECK (folded.total < 0.35f * card.total);
+        // Keep the side profile and the view from overhead. Matching
+        // total area alone allows a whole crown to vanish edge-on.
+        for (int axis = 0; axis < 3; ++axis) {
+          MOPPE_CHECK (crown.projected[axis] > 0.70f * folded.projected[axis]);
+          MOPPE_CHECK (crown.projected[axis] < 1.30f * folded.projected[axis]);
+        }
       }
     }
+  }
+}
+
+MOPPE_TEST (stand_crowns_preserve_both_projections_at_every_mip) {
+  const auto lib = render::build_tree_archetypes (3, 3);
+  const auto atlas = render::build_crown_atlas (lib);
+  MOPPE_CHECK (atlas.mips == render::build_crown_atlas (lib).mips);
+
+  int tile = atlas.tile;
+  for (const auto& image : atlas.mips) {
+    const int size = tile * atlas.grid;
+    MOPPE_CHECK (image.size () == std::size_t (size * size * 4));
+    for (int y = 0; y < size; y += tile) {
+      for (int x = 0; x < size; x += tile) {
+        for (int channel : { 0, 2 }) {
+          std::uint32_t mass = 0;
+          std::uint32_t light = 0;
+          for (int j = 0; j < tile; ++j) {
+            for (int i = 0; i < tile; ++i) {
+              const int k = ((y + j) * size + x + i) * 4 + channel;
+              // Exposure must stay premultiplied across the ragged edge.
+              MOPPE_CHECK (image[k + 1] <= image[k]);
+              if (tile == atlas.tile &&
+                  (i == 0 || j == 0 || i == tile - 1 || j == tile - 1))
+                MOPPE_CHECK (image[k] == 0);
+              mass += image[k];
+              light += image[k + 1];
+            }
+          }
+          // Avoid empty profiles, solid rectangles and all-black masks.
+          const auto solid = std::uint32_t (tile * tile * 255);
+          MOPPE_CHECK (mass > solid / 5 && mass < 3 * solid / 4);
+          MOPPE_CHECK (light > mass / 4 && light < 3 * mass / 4);
+        }
+      }
+    }
+    tile /= 2;
   }
 }
 

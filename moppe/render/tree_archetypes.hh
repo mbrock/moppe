@@ -77,6 +77,9 @@ namespace moppe::render {
     // folded silhouette of the close sprays for the middle distance
     // and near shadows. No extra vertices or impostor textures.
     std::vector<TreeArchetypeSlice> boughs;
+    // One or two triangles per distant tuft, using only corners of
+    // that tuft's folded bough. Like boughs, these are two-sided.
+    std::vector<TreeArchetypeSlice> crowns;
 
     TreeArchetypeSlice slice_for (ForestSpecies species,
                                   std::uint32_t variant,
@@ -89,8 +92,8 @@ namespace moppe::render {
 
   // Builds the deterministic, bit-identical library of botanical tree
   // archetypes once at startup for all five ForestSpecies, `variants`
-  // silhouettes each, across `tiers` coverage-conserving LODs. Every triangle
-  // has verified outward CCW winding and uses 32-bit vertex indices.
+  // silhouettes each, across `tiers` coverage-conserving LODs.
+  // Single-sided surfaces wind CCW. All indices are 32-bit.
   TreeArchetypeLibrary build_tree_archetypes (std::uint32_t variants,
                                               std::uint32_t tiers);
 }

@@ -1,0 +1,15 @@
+# Autumn canopy from helicopter height. Check the outlines between
+# the closest crowns and the hazy forest as the camera descends.
+# MOPPE_OPENING="$PWD/tools/crowns.shots" MOPPE_HUD=none \
+#   MOPPE_WEATHER=clear MOPPE_DAY=0 tools/record /tmp/crowns.mp4 opening \
+#   --size 1152x648 --clock 12.8 --seconds 16 --fps 30 \
+#   -- --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+
+# Close ranks, then isolated birches against open ground.
+shot gold eye 37402 188 35488 heading 132 pitch -20 fov 56 hold 4 push 89 truck 15 rise -22 sway 0
+shot over eye 37680 223 37219 heading 132 pitch -21 fov 59 hold 4 push 82 truck 9 rise 44 sway 0
+
+# Pull back across the shore, then slip sideways past the treetops.
+shot shore eye 38710.938 210 36816.406 heading 276 pitch -14 fov 52 hold 4 push -110 truck 24 rise 18 sway 0
+shot side eye 37353 165 35052 heading 132 pitch -21 fov 59 hold 4 truck 123 rise 15 pan -17 sway 0

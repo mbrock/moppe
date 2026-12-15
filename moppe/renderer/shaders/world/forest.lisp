@@ -20,7 +20,7 @@
                                    ; for its far one, y: pass, z: pixel
                                    ; slope, w: extra instance budget
   (defparameter *forest-class*
-    '((class :vec4))))             ; first candidate, 0, 0, 0
+    '((class :vec4))))             ; first candidate, folded sprays, 0, 0
 
 ;;; The tree classes' shape, shared between world.lisp and C++ via CMake's
 ;;; generated tree_steps.hh: five ecological species (Birch, Spruce, Pine,
@@ -45,7 +45,7 @@
   `(uint ,(first (tree-step :tree-tiers))))
 
 ;;; Camera tiers, fine to coarse: 3 wood + botanical cards, 2 folded
-;;; boughs, 1 individual voxel trees, 0 the same trees dissolving into
+;;; boughs, 1 reduced branch fans, 0 the same fans dissolving into
 ;;; the distant stand. MOPPE_FOREST_BRICKS can force other assignments.
 (define-shader-abstraction forest-draw-tiers ()
   `(uint ,(+ (first (tree-step :tree-tiers)) 1)))
@@ -151,10 +151,12 @@
          ;; Diffuse transmission through the outer shoots. Keep the
          ;; shaded underside cool and the sun-facing tips warmer.
          (scatter (* surface sun-light (vec3 1.14 0.96 0.69)
-                     (* 0.081 foliage daylight (- 1.0 visibility)
-                        ao (+ 0.52 (* up-face 0.48)))))
+                     (* (+ 0.081 (* near-fade 0.12)) foliage daylight
+                        (- 1.0 visibility) ao (+ 0.52 (* up-face 0.48)))))
          (sky-rim (* surface ambient (vec3 0.75 0.92 1.22)
-                     (* foliage ao grazing 0.26 up-face))))
+                     (* foliage ao
+                        (+ (* grazing 0.26 up-face)
+                           (* near-fade (- 1.0 visibility) 0.88))))))
     (+ sheen glow sun-rim scatter sky-rim)))
 
 ;;; One individual's local frame and proportions, transforming a pre-generated
@@ -233,14 +235,14 @@
 ;;; Keep needle colour on the warm side of deep green in both the
 ;;; individual tree and the mixed stand. Hue varies by crown.
 (define-shader-function spruce-needles (hue moisture)
-  (vec3 (+ 0.236 (* 0.079 hue))
-        (+ 0.342 (* 0.052 moisture) (* 0.038 hue))
-        (+ 0.157 (* 0.024 hue))))
+  (vec3 (+ 0.206 (* 0.103 hue))
+        (+ 0.328 (* 0.050 moisture) (* 0.057 hue))
+        (+ 0.210 (* 0.032 hue))))
 
 (define-shader-function pine-needles (hue moisture)
-  (vec3 (+ 0.277 (* 0.092 hue))
-        (+ 0.374 (* 0.042 moisture) (* 0.053 hue))
-        (+ 0.192 (* 0.057 hue))))
+  (vec3 (+ 0.234 (* 0.115 hue))
+        (+ 0.353 (* 0.042 moisture) (* 0.070 hue))
+        (+ 0.234 (* 0.032 hue))))
 
 ;;; Give saplings a height floor and stagger neighbours by stable ID.
 ;;; Both the classifier and the scatter pass must agree. Reserve space
@@ -553,7 +555,7 @@
          (foliage-base (swizzle i5 :xyz))
          (hue (swizzle i5 :w))
          (clump-var (- clump-seed 0.5))
-         (shade (+ shade-base (* 0.12 crown-h) (* 0.19 clump-var)))
+         (shade (+ shade-base (* 0.145 crown-h) (* 0.255 clump-var)))
          (pine-bark (mix (vec3 0.38 0.32 0.26) (vec3 0.63 0.43 0.29)
                          (smoothstep 0.25 0.55 y-frac)))
          (fell-bark (vec3 (+ 0.80 (* 0.04 hue)) (+ 0.77 (* 0.03 hue)) 0.71))
@@ -951,11 +953,15 @@
          ;; until after alpha cutout rejects empty card pixels.
          (duv-dx (derivative-x bark))
          (duv-dy (derivative-y bark))
-         (card-step (sqrt (max (dot duv-dx duv-dx) (dot duv-dy duv-dy))))
+         ;; A grazing spray can be a single pixel wide but dozens of
+         ;; pixels long. Limit how far the short axis can blur the tips.
+         (dx2 (dot duv-dx duv-dx))
+         (dy2 (dot duv-dy duv-dy))
+         (card-step (sqrt (+ (* 0.28 (max dx2 dy2)) (* 0.72 (min dx2 dy2)))))
          (card-lod (clamp (- (* 1.442695
                                 (log (max (* card-step 1024.0) 1.0)))
-                             0.35)
-                          0.0 6.0))
+                             0.45)
+                          0.0 5.0))
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
@@ -971,7 +977,7 @@
     (let* ((card-nrm (sample-level foliage-normal linear-clamp bark card-lod))
            (view (/ to-eye dist))
            (n-macro (normalize surface-normal))
-           (near-fade (- 1.0 (smoothstep 16.0 120.0 dist)))
+           (near-fade (- 1.0 (smoothstep 32.0 145.0 dist)))
            (light (swizzle sun-direction :xyz))
            (ao (* crown-height
                   (mix 1.0 (swizzle card-nrm :z) (* 0.72 near-fade))))
@@ -991,9 +997,9 @@
            (hue-t (swizzle card-alb :y))
            (leaf-tint
              (if (> furrowed 0.5)
-                 (mix (vec3 0.71 0.76 0.98) (vec3 1.48 1.27 0.65) hue-t)
-                 (mix (vec3 0.80 1.14 0.74) (vec3 1.28 0.76 0.42) hue-t)))
-           (blade-shade (mix 1.0 (+ 0.22 (* 1.02 (swizzle card-alb :x)))
+                 (mix (vec3 0.59 0.71 0.99) (vec3 1.65 1.32 0.67) hue-t)
+                 (mix (vec3 0.79 1.18 0.86) (vec3 1.30 0.71 0.44) hue-t)))
+           (blade-shade (mix 1.0 (+ 0.15 (* 1.14 (swizzle card-alb :x)))
                              near-fade))
            (twig-col
              (srgb (if (> is-pine 0.5) (vec3 0.46 0.28 0.17)
@@ -1195,8 +1201,11 @@
   :vertex forest-root-ao-vertex
   :fragment forest-root-ao-fragment)
 
-;;; Opaque boughs use the close mesh's normals, crown occlusion and
-;;; seeds. Only the transition bands need a stochastic discard.
+;;; Folded branches and reduced crowns inherit the full mesh's normals,
+;;; crown occlusion and colour. Only tier 2 has coherent spray UVs.
+;;; Its triangles already leave space between branches, so sample
+;;; the core of each spray to notch the outline and retain blade shade.
+;;; Retire this detail by projected width before the last handoff.
 (define-shader forest-opaque-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -1209,7 +1218,8 @@
                (foliage-flag :float :location 4 :interpolation :flat)
                (here :vec4 :location 5)
                (then :vec4 :location 6)
-               (fade :float :location 7 :interpolation :flat))
+               (fade :float :location 7 :interpolation :flat)
+               (spray :vec3 :location 8))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (forest :uniform-block :binding 1 :members #.*forest*)
                  (draw :uniform-block :binding 2 :members #.*forest-class*)
@@ -1274,6 +1284,14 @@
                               foliage branch i4-alt i5)))
     (set-output crown-height (swizzle v1 :w))
     (set-output foliage-flag (if foliage 1.0 0.0))
+    (let* ((uv (swizzle v2 :xy))
+           (centre (+ (* (floor (* uv 4.0)) 0.25) (vec2 0.125 0.125)))
+           (depth (max (swizzle here-clip :w) 1.0))
+           (px (* crown-radius (/ (frame-focal-scale view-up temporal) depth)))
+           (weight (if card (* (swizzle class :y) (smoothstep 4.2 11.5 px))
+                       0.0)))
+      (set-output spray
+        (vec3 (mix centre uv (if (= tree-kind (uint 2)) 0.56 0.70)) weight)))
     (set-output fade (unpack-lod-fade (swizzle i3 :w)))
     (set-output here here-clip)
     (set-output then (* previous-view-proj (vec4 prev-rel 1.0)))))
@@ -1288,10 +1306,12 @@
               (here :vec4 :location 5)
               (then :vec4 :location 6)
               (fade :float :location 7 :interpolation :flat)
+              (spray :vec3 :location 8)
               (fragment :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (foliage-atlas :texture-2d :binding 6)
                  (shadow-map :depth-texture-2d :binding 8)
                  (cloud-shade :storage-buffer :binding 10 :element :float)
                  (closure :texture-2d :binding 9)
@@ -1300,9 +1320,14 @@
                  (horizon-b :texture-2d :binding 12)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((dither (temporal-ign (floor (swizzle fragment :xy)) temporal)))
+  (let* ((dither (temporal-ign (floor (swizzle fragment :xy)) temporal))
+         (weight (swizzle spray :z))
+         (blade (only-where (> weight 0.01) (vec4 0.8 0.5 0.0 1.0)
+                  (sample-level foliage-atlas linear-repeat
+                                (swizzle spray :xy) 3.0))))
     (when (or (and (> fade 0.001) (>= dither fade))
-              (and (< fade -0.001) (< dither (* -1.0 fade))))
+              (and (< fade -0.001) (< dither (* -1.0 fade)))
+              (< (swizzle blade :w) (* 0.12 weight)))
       (discard))
     (let* ((foliage foliage-flag)
            (eye (swizzle camera-position :xyz))
@@ -1345,7 +1370,10 @@
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
            (frost (* foliage (crown-frost world-position n ao relief)))
-           (surface-lit (mix albedo (srgb (vec3 0.93 0.96 0.99)) frost))
+           (detail (+ 0.49 (* 0.35 (swizzle blade :x))
+                        (* 0.45 (swizzle blade :w))))
+           (surface (* albedo (mix 1.0 detail weight)))
+           (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
            (shaded (* surface-lit (+ (* sun-light (* sun visibility
                                                      (+ 0.98 (* 0.32 frost))))
                                      (* indirect occlusion
@@ -1363,7 +1391,7 @@
   :vertex forest-opaque-vertex
   :fragment forest-opaque-fragment)
 
-;;; Mesh-only fallback when individual voxel trees are disabled.
+;;; The same reduced crowns dissolve into the first stand ring.
 (define-shader forest-handoff-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
@@ -1374,6 +1402,7 @@
               (here :vec4 :location 5)
               (then :vec4 :location 6)
               (fade :float :location 7 :interpolation :flat)
+              (spray :vec3 :location 8)
               (fragment :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))

@@ -6,6 +6,7 @@
 #include <moppe/environment.hh>
 #include <moppe/nhal/shader_units.hh>
 #include <moppe/parallel.hh>
+#include <moppe/render/crown_atlas.hh>
 #include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/tree_archetypes.hh>
 #include <moppe/render/tree_voxels.hh>
@@ -31,8 +32,8 @@ namespace moppe::nhal::world {
     static_assert (stand_brick_rings <= 5);
 
     enum class ForestBrickMode : std::uint8_t {
-      off = 0,     // All mesh tiers, including boughs
-      far = 1,     // Default: boughs, then voxel trees in tiers 1 and 0
+      off = 0,     // Default, folded boughs and reduced crowns
+      far = 1,     // Voxel trees in tiers 1 and 0
       mid_far = 2, // Fine 8x16x8 bricks for tier 2 + coarse for tiers 0 & 1
       only = 3,    // Voxel trees even at the camera
     };
@@ -40,16 +41,17 @@ namespace moppe::nhal::world {
     ForestBrickMode forest_brick_mode () {
       const char* env = moppe::environment ("MOPPE_FOREST_BRICKS");
       if (!env || !*env)
-        return ForestBrickMode::far;
+        return ForestBrickMode::off;
       if (std::strcmp (env, "0") == 0 || std::strcmp (env, "off") == 0)
         return ForestBrickMode::off;
-      if (std::strcmp (env, "far") == 0 || std::strcmp (env, "1") == 0)
+      if (std::strcmp (env, "far") == 0 || std::strcmp (env, "1") == 0 ||
+          std::strcmp (env, "on") == 0)
         return ForestBrickMode::far;
       if (std::strcmp (env, "fine") == 0 || std::strcmp (env, "mid") == 0)
         return ForestBrickMode::mid_far;
       if (std::strcmp (env, "only") == 0 || std::strcmp (env, "all") == 0)
         return ForestBrickMode::only;
-      return ForestBrickMode::far;
+      return ForestBrickMode::off;
     }
 
     bool tier_uses_bricks (ForestBrickMode mode, std::uint32_t dt) {
@@ -122,16 +124,19 @@ namespace moppe::nhal::world {
     forest_handoff.program = &shaders::forest_handoff::program;
     forest_handoff.vertex = s.forest_handoff[0];
     forest_handoff.fragment = s.forest_handoff[1];
+    forest_handoff.cull = Cull::none;
     forest_handoff.label = "forest handoff";
     m_draw_handoff = device.create_render_pipeline (forest_handoff);
 
-    RenderPipelineDesc bricks = scene;
-    bricks.program = &shaders::forest_bricks::program;
-    bricks.vertex = s.forest_bricks[0];
-    bricks.fragment = s.forest_bricks[1];
-    bricks.cull = Cull::back;
-    bricks.label = "forest voxel bricks";
-    m_draw_bricks = device.create_render_pipeline (bricks);
+    if (forest_brick_mode () != ForestBrickMode::off) {
+      RenderPipelineDesc bricks = scene;
+      bricks.program = &shaders::forest_bricks::program;
+      bricks.vertex = s.forest_bricks[0];
+      bricks.fragment = s.forest_bricks[1];
+      bricks.cull = Cull::back;
+      bricks.label = "forest voxel bricks";
+      m_draw_bricks = device.create_render_pipeline (bricks);
+    }
 
     {
       // One prism for an individual tree, then one quad per column
@@ -711,10 +716,10 @@ namespace moppe::nhal::world {
         render::build_tree_archetypes (forest_variants, forest_tiers);
       for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
         for (std::uint32_t dt = 0; dt < forest_draw_tiers; ++dt) {
-          const std::uint32_t mesh_tier = dt == 0 ? 0u : dt - 1u;
           const std::uint32_t c = s * forest_draw_tiers + dt;
-          const std::uint32_t slice = s * forest_tiers + mesh_tier;
-          const auto& sl = dt == 2 ? lib.boughs[s] : lib.slices[slice];
+          const auto& sl = dt < 2    ? lib.crowns[s]
+                           : dt == 2 ? lib.boughs[s]
+                                     : lib.slices[(s + 1) * forest_tiers - 1];
           m_class_first[c] = sl.first_index;
           if (dt == 3) {
             m_class_count[c] = sl.wood_index_count;
@@ -733,6 +738,26 @@ namespace moppe::nhal::world {
         { .size = lib.indices.size () * sizeof (std::uint32_t),
           .label = "forest topology" },
         std::as_bytes (std::span (lib.indices)));
+
+      const auto crowns = render::build_crown_atlas (lib);
+      m_crown_profiles =
+        device.create_texture ({ crowns.size,
+                                 crowns.size,
+                                 Format::rgba8_unorm,
+                                 usage_sampled,
+                                 1,
+                                 "stand crown profiles",
+                                 std::uint32_t (crowns.mips.size ()) });
+      for (std::uint32_t i = 0; i < crowns.mips.size (); ++i)
+        device.write_texture (m_crown_profiles,
+                              std::as_bytes (std::span (crowns.mips[i])),
+                              4u * (crowns.size >> i),
+                              i);
+
+      // Individual voxel trees are an opt-in comparison. Avoid the
+      // second foliage bake, voxelization and uploads in ordinary play.
+      if (!m_draw_bricks)
+        return;
 
       const render::FoliageAtlas atlas = render::build_foliage_atlas ();
       const render::TreeVoxelLibrary vox =
@@ -1877,8 +1902,8 @@ namespace moppe::nhal::world {
     m_frame.open_scene ();
     Device& device = m_frame.device ();
     // Tier 3 splits wood from botanical cutouts. Tier 2 normally
-    // uses two-sided folded boughs and tiers 1 and 0 share one
-    // voxel representation, with a dissolve into the stand in 0.
+    // uses two-sided folded boughs. Tiers 1 and 0 share the same
+    // reduced crown, with a dissolve into the stand in 0.
     auto bind_forest_common = [&] () {
       device.set_buffer (0, m_frame.frame_block ());
       device.set_buffer (1, m_block);
@@ -1893,7 +1918,7 @@ namespace moppe::nhal::world {
       for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
         const std::uint32_t c = s * forest_draw_tiers + std::uint32_t (t);
         shaders::forest::Draw draw {};
-        draw.class_ = { float (c), 0, 0, 0 };
+        draw.class_ = { float (c), t == 2 ? 1.0f : 0.0f, 0, 0 };
         device.set_uniforms (2, draw);
         device.draw_indexed_indirect (m_indices,
                                       IndexType::uint32,
@@ -1933,35 +1958,13 @@ namespace moppe::nhal::world {
       }
     };
 
-    // Draw solid wood before the overlapping foliage so the trunks
-    // can occlude boughs, voxel prisms and cards behind them.
+    // Solid wood first, then the cutouts and the progressively
+    // smaller crowns behind them, in front-to-back order.
     if (!(have_bricks && tier_uses_bricks (brick_mode, 3u))) {
       m_frame.split_scene_pass ("forest: tier 3 wood");
       device.set_pipeline (m_draw_wood);
       bind_forest_common ();
       draw_tier (3);
-    }
-    if (have_bricks && tier_uses_bricks (brick_mode, 2u)) {
-      m_frame.split_scene_pass ("forest: tier 2 bricks");
-      device.set_pipeline (m_draw_bricks);
-      bind_bricks_common ();
-      draw_brick_tier (2, 0.0f);
-    } else {
-      m_frame.split_scene_pass ("forest: tier 2 boughs");
-      device.set_pipeline (m_draw_opaque);
-      bind_forest_common ();
-      draw_tier (2);
-    }
-    if (have_bricks && tier_uses_bricks (brick_mode, 1u)) {
-      m_frame.split_scene_pass ("forest: tier 1 bricks");
-      device.set_pipeline (m_draw_bricks);
-      bind_bricks_common ();
-      draw_brick_tier (1, 0.0f);
-    } else {
-      m_frame.split_scene_pass ("forest: tier 1 opaque");
-      device.set_pipeline (m_draw_opaque);
-      bind_forest_common ();
-      draw_tier (1);
     }
     if (have_bricks && tier_uses_bricks (brick_mode, 3u)) {
       m_frame.split_scene_pass ("forest: tier 3 bricks");
@@ -1989,6 +1992,30 @@ namespace moppe::nhal::world {
                                       (2 * forest_classes + s) *
                                         sizeof (DrawIndexedIndirectArgs));
       }
+    }
+    if (have_bricks && tier_uses_bricks (brick_mode, 2u)) {
+      m_frame.split_scene_pass ("forest: tier 2 bricks");
+      device.set_pipeline (m_draw_bricks);
+      bind_bricks_common ();
+      draw_brick_tier (2, 0.0f);
+    } else {
+      m_frame.split_scene_pass ("forest: tier 2 boughs");
+      device.set_pipeline (m_draw_opaque);
+      bind_forest_common ();
+      device.set_texture (6, m_foliage_atlas);
+      draw_tier (2);
+    }
+    if (have_bricks && tier_uses_bricks (brick_mode, 1u)) {
+      m_frame.split_scene_pass ("forest: tier 1 bricks");
+      device.set_pipeline (m_draw_bricks);
+      bind_bricks_common ();
+      draw_brick_tier (1, 0.0f);
+    } else {
+      m_frame.split_scene_pass ("forest: tier 1 crowns");
+      device.set_pipeline (m_draw_opaque);
+      bind_forest_common ();
+      device.set_texture (6, m_foliage_atlas);
+      draw_tier (1);
     }
     if (have_bricks && tier_uses_bricks (brick_mode, 0u)) {
       m_frame.split_scene_pass ("forest: tier 0 bricks");
@@ -2053,7 +2080,8 @@ namespace moppe::nhal::world {
     const bool use_stand_bricks =
       stand_mode != StandBrickMode::off && m_stand_active &&
       bool (m_draw_stand_bricks) && bool (m_stand_bricks) &&
-      bool (m_stand_arguments) && bool (m_brick_indices);
+      bool (m_stand_arguments) && bool (m_brick_indices) &&
+      bool (m_crown_profiles);
     const auto terrain_uniforms = terrain.terrain_block (stand, water);
 
     if (use_stand_bricks) {
@@ -2062,6 +2090,7 @@ namespace moppe::nhal::world {
       device.set_buffer (0, m_frame.frame_block ());
       device.set_uniforms (1, terrain_uniforms);
       device.set_buffer (4, m_stand_bricks);
+      device.set_texture (6, m_crown_profiles);
       device.set_texture (8, m_shadow.map ());
       m_frame.bind_cloud_shade (10);
       device.set_texture (9, m_closure);

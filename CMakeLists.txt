@@ -342,6 +342,7 @@ set(MOPPE_RENDER_SOURCES
   moppe/render/slug.cc
   moppe/render/text.cc
   moppe/render/texture_mips.cc
+  moppe/render/crown_atlas.cc
   moppe/render/tree_archetypes.cc
   moppe/render/tree_voxels.cc
   moppe/render/truetype.cc

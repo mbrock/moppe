@@ -82,12 +82,12 @@
       "escapes": 12
     },
     "Renderer & render glue": {
-      "share": 90.7,
-      "files": 96,
-      "typed": 4094,
+      "share": 90.8,
+      "files": 98,
+      "typed": 4123,
       "raw_float": 265,
       "raw_vector": 153,
-      "escapes": 2368
+      "escapes": 2376
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -116,7 +116,7 @@
     "Tests": {
       "share": 57.9,
       "files": 102,
-      "typed": 1528,
+      "typed": 1529,
       "raw_float": 883,
       "raw_vector": 229,
       "escapes": 2047

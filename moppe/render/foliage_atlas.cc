@@ -313,11 +313,11 @@ namespace moppe::render {
               pval (smooth_p (as_p (0.10f), as_p (0.25f), tc)) *
               (1.0f - pval (smooth_p (as_p (0.80f), as_p (0.96f), tc))));
             const proportion_t blade_shade = clamp_p (
-              (0.62f + 0.28f * pval (tc) +
+              (0.50f + 0.42f * pval (tc) +
                0.14f * (1.0f - std::abs (sval (cross_frac)))) *
-              (1.0f - 0.16f * pval (midrib) - 0.08f * pval (vein_line)));
+              (1.0f - 0.22f * pval (midrib) - 0.11f * pval (vein_line)));
             const scale_factor_t fold =
-              as_s (sval (cross_frac) >= 0.0f ? 0.36f : -0.36f);
+              as_s (sval (cross_frac) >= 0.0f ? 0.47f : -0.47f);
             const scale_factor_t lnx = as_s (std::clamp (
               sval (tilt_x) + (-sval (sa) * sval (fold) +
                                sval (ca) * (pval (tc) - 0.45f) * 0.28f),
@@ -522,21 +522,21 @@ namespace moppe::render {
         proportion_t ao;
       };
       std::vector<LeafSite> leaves;
-      leaves.reserve (64);
+      leaves.reserve (180);
 
-      const int branches = fell ? 7 : 6;
+      const int branches = fell ? 9 : 8;
       for (int b = 0; b < branches; ++b) {
         const proportion_t frac =
-          as_p (0.12f + 0.72f * (float (b) / float (branches - 1)));
+          as_p (0.08f + 0.75f * (float (b) / float (branches - 1)));
         const scale_factor_t side = as_s ((b & 1) == 0 ? 1.0f : -1.0f);
         const AtlasPoint root = main_pt (frac);
         const proportion_t reach =
-          as_p ((fell ? 0.25f : 0.30f) *
+          as_p ((fell ? 0.275f : 0.326f) *
                 (0.68f + 0.44f * sin (pval (frac) * half_turn)) *
                 sval (rng.range_s (as_s (0.85f), as_s (1.15f))));
         const radians_t b_ang =
           (0.5f * PI -
-           sval (side) * (0.64f + 0.34f * pval (rng.next_share ()))) *
+           sval (side) * (0.68f + 0.39f * pval (rng.next_share ()))) *
           u::rad;
         const AtlasPoint mid {
           as_p (pval (root.u) + cos (b_ang) * pval (reach) * 0.55f),
@@ -560,10 +560,10 @@ namespace moppe::render {
                      clamp_p (0.78f + 0.14f * pval (frac)),
                      as_p (0.90f));
 
-        const int count = fell ? 6 : 5;
+        const int count = fell ? 7 : 6;
         for (int k = 0; k < count; ++k) {
           const proportion_t u =
-            as_p (0.20f + 0.80f * (float (k) / float (count - 1)));
+            as_p (0.16f + 0.84f * (float (k) / float (count - 1)));
           const blend_weight_t seg_w =
             (pval (u) < 0.5f ? pval (u) * 2.0f : (pval (u) - 0.5f) * 2.0f) *
             blend_weight[one];
@@ -575,23 +575,39 @@ namespace moppe::render {
           const scale_factor_t lside = as_s ((k & 1) == 0 ? 1.0f : -1.0f);
           const radians_t lang =
             (pval (u) < 0.5f ? b_ang : tip_ang) +
-            (sval (lside) * (0.52f + 0.44f * pval (rng.next_share ())) +
+            (sval (lside) * (0.58f + 0.58f * pval (rng.next_share ())) +
              (pval (rng.next_share ()) - 0.5f) * 0.34f) *
               u::rad;
-          const proportion_t llen =
-            as_p ((fell ? 0.102f : 0.118f) *
-                  (0.76f + 0.48f * pval (rng.next_share ())) *
-                  (1.06f - 0.26f * pval (u)));
-          const proportion_t lwid = llen * (fell ? 0.84f : 0.72f);
+          // A short spur carries a fan of two or three leaves. The gaps
+          // between spurs keep the branch legible after minification.
+          const proportion_t spur =
+            as_p (0.024f + 0.055f * pval (rng.next_share ()));
+          const AtlasPoint bud { as_p (pval (lp.u) + cos (lang) * pval (spur)),
+                                 as_p (pval (lp.v) +
+                                       sin (lang) * pval (spur)) };
           const proportion_t dist_edge =
-            as_p (std::hypot (pval (lp.u) - 0.5f, pval (lp.v) - 0.48f));
-          const proportion_t ao = clamp_p (
-            std::clamp (0.48f + 0.92f * pval (dist_edge), 0.44f, 0.99f));
-          leaves.push_back ({ lp, lang, llen, lwid, ao });
+            as_p (std::hypot (pval (bud.u) - 0.50f, pval (bud.v) - 0.48f));
+          const proportion_t ao = clamp_p (0.43f + 1.06f * pval (dist_edge));
+          c.draw_twig (lp, bud, as_p (0.0025f), as_p (0.0014f), ao, ao);
+          const bool pair = (k + b) % 4 == 1;
+          for (int l = -1; l <= 1; ++l) {
+            if (l == 0 && pair)
+              continue;
+            const radians_t leaf_ang =
+              lang + (float (l) * (pair ? 0.61f : 1.05f) +
+                      (pval (rng.next_share ()) - 0.5f) * 0.34f) *
+                       u::rad;
+            const proportion_t len =
+              as_p ((fell ? 0.055f : 0.064f) *
+                    (0.76f + 0.50f * pval (rng.next_share ())) *
+                    (l == 0 ? 1.08f : 0.94f));
+            leaves.push_back (
+              { bud, leaf_ang, len, len * (fell ? 0.80f : 0.67f), ao });
+          }
         }
       }
 
-      const int stem_leaves = fell ? 11 : 9;
+      const int stem_leaves = fell ? 14 : 12;
       for (int k = 0; k < stem_leaves; ++k) {
         const proportion_t t =
           as_p (0.14f + 0.84f * (float (k) / float (stem_leaves - 1)));
@@ -604,9 +620,9 @@ namespace moppe::render {
               : sval (lside) * (0.46f + 0.58f * pval (rng.next_share ())))) *
           u::rad;
         const proportion_t llen =
-          as_p ((fell ? 0.100f : 0.120f) *
+          as_p ((fell ? 0.057f : 0.066f) *
                 (0.76f + 0.44f * pval (rng.next_share ())));
-        const proportion_t lwid = llen * (fell ? 0.84f : 0.72f);
+        const proportion_t lwid = llen * (fell ? 0.80f : 0.67f);
         leaves.push_back (
           { pt, lang, llen, lwid, clamp_p (0.46f + 0.46f * pval (t)) });
       }
@@ -679,7 +695,7 @@ namespace moppe::render {
               c.draw_needle (s,
                              nang,
                              nl,
-                             as_p (pass == 0 ? 0.0082f : 0.0068f),
+                             as_p (pass == 0 ? 0.0076f : 0.0064f),
                              shade,
                              hue,
                              ao,
@@ -692,17 +708,17 @@ namespace moppe::render {
       constexpr int lat_pairs = 7;
       for (int p = 0; p < lat_pairs; ++p) {
         const proportion_t t =
-          as_p (0.09f + 0.77f * (float (p) / float (lat_pairs - 1)));
+          as_p (0.07f + 0.79f * (float (p) / float (lat_pairs - 1)));
         const AtlasPoint root = spine_pt (t);
         const scale_factor_t env =
           as_s (sin ((0.18f + 0.76f * pval (t)) * half_turn));
         for (const scale_factor_t side : { as_s (-1.0f), unit_s }) {
           const proportion_t len =
             as_p ((0.15f + 0.28f * sval (env)) *
-                  (0.82f + 0.34f * pval (rng.next_share ())));
+                  (0.69f + 0.51f * pval (rng.next_share ())));
           const radians_t ang =
             (0.5f * PI -
-             sval (side) * (0.66f + 0.28f * (1.0f - pval (t)) +
+             sval (side) * (0.61f + 0.41f * (1.0f - pval (t)) +
                             (pval (rng.next_share ()) - 0.5f) * 0.20f)) *
             u::rad;
           const AtlasPoint tip {
@@ -764,7 +780,10 @@ namespace moppe::render {
         proportion_t ao;
       };
       std::vector<Rosette> rosettes;
+      // Each shoot ends in an open fork. Offset the younger, lateral
+      // tuft so that sky shows between sprays even in the middle mips.
       constexpr int forks = 7;
+      rosettes.reserve (forks * 3);
       for (int i = 0; i < forks; ++i) {
         const scale_factor_t u =
           as_s ((float (i) + 0.5f) / float (forks) - 0.5f);
@@ -796,13 +815,26 @@ namespace moppe::render {
         rosettes.push_back (
           { tip,
             ang,
-            as_p (0.135f + 0.045f * pval (rng.next_share ())),
+            as_p (0.095f + 0.048f * pval (rng.next_share ())),
             clamp_p (0.66f + 0.24f * (pval (tip.v) - 0.20f)) });
+        const radians_t lateral = ang + ((i & 1) ? 0.76f : -0.76f) * u::rad;
+        const proportion_t len =
+          reach * (0.24f + 0.20f * pval (rng.next_share ()));
+        const AtlasPoint bud {
+          clamp_p (pval (mid.u) + cos (lateral) * pval (len)),
+          clamp_p (pval (mid.v) + sin (lateral) * pval (len))
+        };
+        c.draw_twig (
+          mid, bud, as_p (0.0040f), as_p (0.0026f), as_p (0.62f), as_p (0.82f));
+        rosettes.push_back ({ bud,
+                              lateral,
+                              as_p (0.080f + 0.045f * pval (rng.next_share ())),
+                              clamp_p (0.62f + 0.22f * pval (bud.v)) });
         if ((i & 1) == 0) {
           rosettes.push_back (
             { mid,
               ang + ((i == 2 ? 0.55f : -0.55f) * u::rad),
-              as_p (0.105f + 0.03f * pval (rng.next_share ())),
+              as_p (0.077f + 0.04f * pval (rng.next_share ())),
               clamp_p (0.56f + 0.18f * (pval (mid.v) - 0.15f)) });
         }
       }
@@ -813,17 +845,17 @@ namespace moppe::render {
         [] (const Rosette& a, const Rosette& b) { return a.ao < b.ao; });
       for (const Rosette& r : rosettes) {
         for (int layer = 0; layer < 2; ++layer) {
-          const int needles = layer == 0 ? 22 : 18;
+          const int needles = layer == 0 ? 19 : 16;
           for (int k = 0; k < needles; ++k) {
             const scale_factor_t f =
               as_s ((float (k) + 0.5f) / float (needles) - 0.5f);
             const radians_t nang =
               r.dir +
-              (sval (f) * 3.95f + (pval (rng.next_share ()) - 0.5f) * 0.24f) *
+              (sval (f) * 3.45f + (pval (rng.next_share ()) - 0.5f) * 0.24f) *
                 u::rad;
             const proportion_t nl =
               as_p (pval (r.radius) * (layer == 0 ? 0.88f : 1.04f) *
-                    (0.70f + 0.44f * pval (rng.next_share ())));
+                    (0.61f + 0.58f * pval (rng.next_share ())));
             const proportion_t shade =
               clamp_p ((layer == 0 ? 0.52f : 0.88f) +
                        (pval (rng.next_share ()) - 0.5f) * 0.18f);
