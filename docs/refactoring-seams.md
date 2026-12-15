@@ -178,8 +178,8 @@ and hydrology analysis, the single main-thread completed-world handoff, and
 renderer activation, then writes a screenshot (seed `123` unless overridden by
 `MOPPE_SEED`).
 
-Pressing `N` in play regenerates the world through the same path: while the
-second candidate builds, the first active world and its session remain owned and
+Confirming **New world** after pressing `N` in play follows the same path.
+While the second candidate builds, the first active world and its session stay
 valid. At activation, the old session releases its terrain borrows before the
 old world retires, and a fresh session binds to the completed world. Generation
 is intentionally single-flight rather than cancellable asynchronous

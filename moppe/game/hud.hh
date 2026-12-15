@@ -23,6 +23,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace moppe {
@@ -330,18 +331,12 @@ namespace moppe {
                            points_t width,
                            points_t height);
 
-      // Asks whether to quit (Esc in play): the frame veiled, the question
-      // in the middle, and the keys that answer it.
-      void draw_quit_question (render::DrawList& dl,
-                               render::TextList& text,
-                               points_t width,
-                               points_t height) const;
-
       void draw_action_wheel (render::DrawList& dl,
                               render::TextList& text,
                               points_t width,
                               points_t height,
-                              const ActionWheel& wheel) const;
+                              const ActionWheel& wheel,
+                              bool online = false) const;
 
       // What the multiplayer menu (J in play) shows: current world, transport
       // status, inline address/room field, any error or mismatch notice, and
@@ -432,6 +427,19 @@ namespace moppe {
       }
 
     private:
+      void
+      menu_label (render::TextList& text,
+                  points_t x,
+                  points_t y,
+                  std::string_view words,
+                  points_t size,
+                  points_t limit,
+                  DisplayColor colour,
+                  magnitude_t tracking = {},
+                  render::TextAlign align = render::TextAlign::Center) const;
+      void draw_controls (render::TextList& text,
+                          const ActionWheel& wheel,
+                          const ActionWheel::GuideLayout& layout) const;
       struct Shape;
 
       void draw_gauge (render::TextList& text,

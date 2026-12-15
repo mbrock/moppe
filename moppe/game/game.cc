@@ -163,7 +163,7 @@ namespace moppe {
         if (delta != platform::wheel_travel_t {}) {
           auto& wheel = m_heads_up.wheel;
           const int step = delta > platform::wheel_travel_t {} ? -1 : 1;
-          if (wheel.page () == ActionWheel::gear)
+          if (!wheel.fleet ())
             wheel.advance (step);
           else
             wheel.change_page (step);
@@ -410,6 +410,10 @@ namespace moppe {
           finish_wheel ();
         else
           m_heads_up.wheel.tick (dt);
+        // Keep processing UI and the capture clock. A shared world
+        // continues to run even while one player reads the controls.
+        if (m_heads_up.wheel.menu_open () && !m_company.link)
+          return;
       }
       if (m_heads_up.map.open ())
         m_live_input.clear_arrows ();
@@ -868,19 +872,39 @@ namespace moppe {
       if (!m_renderer)
         return false;
       const auto safe = platform::safe_insets ();
-      const auto layout = ActionWheel::layout (
-        m_renderer->width_pts () * 1.f * u::pt - safe.left - safe.right,
-        m_renderer->height_pts () * 1.f * u::pt - safe.top - safe.bottom);
-      return m_heads_up.wheel.point (layout, x - safe.left, y - safe.top, tap);
+      const auto w =
+        m_renderer->width_pts () * 1.f * u::pt - safe.left - safe.right;
+      const auto h =
+        m_renderer->height_pts () * 1.f * u::pt - safe.top - safe.bottom;
+      auto& wheel = m_heads_up.wheel;
+      x -= safe.left;
+      y -= safe.top;
+      if (wheel.page () == ActionWheel::guide) {
+        return tap && wheel.guide_point (wheel.guide_layout (w, h), x, y);
+      }
+      return wheel.point (wheel.layout (w, h), x, y, tap);
     }
 
     void MoppeGame::finish_wheel (std::optional<WheelAction> action) {
+      if (m_heads_up.wheel.navigate (action))
+        return;
       m_heads_up.wheel.close ();
       m_live_input.clear ();
       sync_pointer_capture ();
       if (!action)
         return;
       switch (action->kind) {
+      case WheelAction::resume:
+      case WheelAction::controls:
+      case WheelAction::back:
+        break;
+      case WheelAction::quit:
+        m_capture.finish_video ();
+        platform::request_quit ();
+        break;
+      case WheelAction::new_world:
+        regenerate_world ();
+        break;
       case WheelAction::vehicle:
         m_heads_up.last_machine = action->machine;
         if (logic ().m_on_moon && action->machine != Machine::nasa_shuttle)
@@ -920,6 +944,38 @@ namespace moppe {
       auto& wheel = m_heads_up.wheel;
       wheel.controller (pad);
       const bool gear = wheel.page () == ActionWheel::gear;
+      if (wheel.menu_open ()) {
+        if (k == Key::Escape || k == Key::Backspace ||
+            (pad && k == Key::Mount)) {
+          finish_wheel ();
+        } else if (k == Key::Enter || k == Key::Space || k == Key::E ||
+                   k == Key::Mount) {
+          finish_wheel (wheel.selected ());
+        } else if (k == Key::Tab || (!pad && k == Key::R) ||
+                   (pad && k == Key::T)) {
+          wheel.advance (1);
+        } else if (pad && k == Key::R) {
+          wheel.advance (-1);
+        } else {
+          const bool left = k == Key::Left || k == Key::A;
+          const bool right = k == Key::Right || k == Key::D;
+          const bool up = k == Key::Up || k == Key::W;
+          const bool down = k == Key::Down || k == Key::S;
+          if (!(up || left || right || down))
+            return;
+          if (wheel.page () == ActionWheel::menu)
+            wheel.advance ((up      ? 0
+                            : right ? 1
+                            : down  ? 2
+                                    : 3) -
+                           wheel.index ());
+          else if (wheel.page () == ActionWheel::confirm && (left || right))
+            wheel.advance (int (right) - wheel.index ());
+          else
+            wheel.advance (up || left ? -1 : 1);
+        }
+        return;
+      }
       if (k == Key::Escape || k == Key::Cheat || (pad && k == Key::Mount) ||
           ((gear || pad) && k == Key::B)) {
         finish_wheel ();
@@ -1131,18 +1187,6 @@ namespace moppe {
           m_capture.toggle_clip ();
         return;
       }
-      // Esc in play asks whether to quit: Esc again quits, and any
-      // other key goes back to the game (its releases still count, so
-      // nothing stays held).
-      if (m_heads_up.quit_asked && down) {
-        m_heads_up.quit_asked = false;
-        if (k == Key::Escape) {
-          m_capture.finish_video ();
-          platform::request_quit ();
-        }
-        return;
-      }
-
       if (m_opening.active ()) {
         if (k == Key::Escape && down) {
           m_capture.finish_video ();
@@ -1307,28 +1351,26 @@ namespace moppe {
         return;
       }
 
-      // M unfolds the map, looks closer, and folds it away; Esc folds
-      // it away too, and with it folded asks whether to quit.
-      if (k == Key::M && down && m_ready) {
-        m_heads_up.map.turn ();
+      // The topmost screen owns Escape. Close the map before opening
+      // the main menu, and never replace a world on one stray key.
+      if (down && (k == Key::M || (k == Key::Escape && map.open ()))) {
+        if (k == Key::M)
+          map.turn ();
+        else
+          map.show (MapSheet::View::Closed);
         m_heads_up.map_pointer.reset ();
         m_heads_up.map_dragging = false;
         sync_pointer_capture ();
         return;
       }
-      if (k == Key::Escape && down) {
-        if (m_heads_up.map.open ()) {
-          m_heads_up.map.show (MapSheet::View::Closed);
-          m_heads_up.map_pointer.reset ();
-          m_heads_up.map_dragging = false;
-          sync_pointer_capture ();
-        } else
-          m_heads_up.quit_asked = true;
-        return;
-      }
-
-      if (k == Key::N && down && m_ready) {
-        regenerate_world ();
+      if (down && (k == Key::Escape || (k == Key::N && !map.open ()))) {
+        auto& wheel = m_heads_up.wheel;
+        wheel.main_menu (pad);
+        if (k == Key::N)
+          wheel.navigate (WheelAction::new_world);
+        session ().clear_controls ();
+        m_live_input.clear ();
+        sync_pointer_capture ();
         return;
       }
 

@@ -67,8 +67,8 @@ logical step per rendered frame.
 
 A completed-world handoff retires the old session before its old generated
 world, then constructs a fresh session against the new world. In particular,
-pressing `N` begins a new world session rather than carrying a player, score,
-or effect history across incompatible terrain. A `GameState` checkpoint is
+confirming **New world** after pressing `N` starts a fresh session with
+its own player, score and effect history. A `GameState` checkpoint is
 therefore portable between sessions prepared against the same world, not
 between generated worlds.
 

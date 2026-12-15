@@ -8,9 +8,9 @@ northern countryside to explore and a dirt bike with jump jets.
 
 ![The Björkö ferry approaching the railway lift bridge](screenshots/lift-bridge.jpg)
 
-Use `WASD` to move and the mouse to look around. Press `F` to get on the
-bike, `Space` to boost and `E` in midair to open the hang glider. The bike
-comes with you.
+Use `WASD` to move and the mouse or arrow keys to look around. Press
+`F` to get on the bike, `Space` to boost and `E` in midair to open the
+hang glider. The bike comes with you. Press `Esc` for the menu and controls.
 
 <p>
   <img width="49%" src="screenshots/jump.jpg" alt="Jump jets firing under the dirt bike">

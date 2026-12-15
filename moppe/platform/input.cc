@@ -94,6 +94,7 @@ namespace moppe::platform {
     edge (11, r.left_trigger > 0.4f * proportion[one]);
     edge (12, r.left_click);
     edge (13, r.right_click);
+    edge (14, r.menu);
     return controls;
   }
 
@@ -157,6 +158,7 @@ namespace moppe::platform {
       { "P", Key::Screenshot },
       { "V", Key::Record },
       { "`", Key::Cheat },
+      { "§", Key::Cheat },
     };
     const auto found = keys.find (name);
     return found == keys.end () ? Key::Unknown : found->second;

@@ -64,6 +64,7 @@ namespace moppe::platform {
         r.y = button_down (pad.buttonY);
         r.left_click = button_down (pad.leftThumbstickButton);
         r.right_click = button_down (pad.rightThumbstickButton);
+        r.menu = button_down (pad.buttonMenu);
         r.left_shoulder = button_down (pad.leftShoulder);
         r.right_shoulder = button_down (pad.rightShoulder);
         read_dpad (pad.dpad, r);

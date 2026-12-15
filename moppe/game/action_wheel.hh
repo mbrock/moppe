@@ -6,10 +6,23 @@
 #include <array>
 
 namespace moppe::game {
-  // A wedge can name a machine in the fleet or an action on foot.
+  // A wedge can name a machine, an action on foot or a menu item.
   // Neither the layout nor its input handling performs that action.
   struct WheelAction {
-    enum Kind { vehicle, skates, boots, pogo, station, ferry, lake } kind;
+    enum Kind {
+      vehicle,
+      skates,
+      boots,
+      pogo,
+      station,
+      ferry,
+      lake,
+      resume,
+      controls,
+      quit,
+      new_world,
+      back
+    } kind;
     Machine machine = Machine::bike;
     constexpr WheelAction (Kind k) : kind (k) {}
     constexpr WheelAction (Machine m) : kind (vehicle), machine (m) {}
@@ -18,7 +31,7 @@ namespace moppe::game {
 
   class ActionWheel {
   public:
-    enum Page { road, work, travel, gear };
+    enum Page { road, work, travel, gear, menu, guide, confirm };
     struct Layout {
       points_t x, y, radius;
       points_t tab_x (int i) const {
@@ -30,7 +43,40 @@ namespace moppe::game {
     };
     static Layout layout (points_t width, points_t height);
     static const char* title (Page page);
+    // The vehicle tabs, in fleet wheel order.
     static constexpr int page_count = 3;
+
+    // The guide uses the wheel's focus and buttons. Stack the two
+    // columns in portrait and share the tab rectangles with hit testing.
+    struct GuideLayout {
+      points_t x, y, em;
+      bool portrait;
+      points_t tab_x (int i) const {
+        return x + (i - 1) * (portrait ? 6.7f : 8.f) * em;
+      }
+      points_t tab_y () const {
+        return y - (portrait ? 17.4f : 8.3f) * em;
+      }
+      points_t footer_y () const {
+        return y + (portrait ? 18.65f : 10.1f) * em;
+      }
+      points_t back_x () const {
+        return x + 3.65f * em;
+      }
+    };
+    static GuideLayout guide_layout (points_t width, points_t height);
+    enum Chapter { basics, outdoors, gamepad, chapter_count };
+    void main_menu (bool pad);
+    bool menu_open () const {
+      return m_open && (m_page == menu || m_page == guide || m_page == confirm);
+    }
+    bool fleet () const {
+      return m_page == road || m_page == work || m_page == travel;
+    }
+    // Returns true if the choice (or Back) opened another page. Only
+    // actions that leave the menu may reach the game.
+    bool navigate (std::optional<WheelAction> choice);
+    bool guide_point (const GuideLayout&, points_t x, points_t y);
 
     void equipment (bool skating, bool pad = false);
     struct Destinations {
@@ -85,6 +131,7 @@ namespace moppe::game {
     bool m_armed = false;
     Page m_page = road;
     int m_index = 0;
+    int m_parent = 0;
     proportion_t m_emphasis {};
   };
 }

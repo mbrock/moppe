@@ -27,6 +27,7 @@ namespace moppe::platform {
     bool dpad_left = false, dpad_right = false;
     bool dpad_up = false, dpad_down = false;
     bool left_click = false, right_click = false;
+    bool menu = false;
   };
 
   // A stick axis past its dead zone, rescaled so the edge of the dead zone
@@ -62,11 +63,11 @@ namespace moppe::platform {
     void edge (int index, bool down);
 
     Game& m_game;
-    static constexpr Key gamepad_keys[] = { Key::E,   Key::Restart, Key::Mount,
-                                            Key::Tab, Key::Left,    Key::Right,
-                                            Key::Up,  Key::Down,    Key::Space,
-                                            Key::R,   Key::T,       Key::Shift,
-                                            Key::B,   Key::Cheat };
+    static constexpr Key gamepad_keys[] = {
+      Key::E,     Key::Restart, Key::Mount, Key::Tab,   Key::Left,
+      Key::Right, Key::Up,      Key::Down,  Key::Space, Key::R,
+      Key::T,     Key::Shift,   Key::B,     Key::Cheat, Key::Escape
+    };
     bool m_buttons[std::size (gamepad_keys)] {};
   };
 

@@ -393,11 +393,23 @@ build, test, and change the code; read this when working on a feature.
   air, and dims with the light (`Hud::draw_chart`, filled by
   `add_chart` in heads_up.cc). The sheet is painted while the world
   loads.
+- Press `Esc` in play or the controller's Menu button for the main wheel.
+  Point up to resume, right for Controls, left for a new world or down to
+  quit. Click a wedge or use the arrow keys, WASD, D-pad or left stick
+  and confirm with Enter, Space or controller A. Esc, right-click or
+  controller B goes back one level. The wheel pauses a solo game. In a
+  multiplayer session it says **Online** and the world keeps running.
+  - Controls opens on Basics or Controller according to the last input.
+    Click a tab, scroll, or use A/D, the arrows or bumpers to turn pages.
+    The Outdoors page covers the camp and vehicle shortcuts.
+  - New world and Quit both ask first and start on Back. `N` goes
+    straight to the new world question. To exercise the menu in a capture,
+    use `tools/record /tmp/keys.mp4 play --seconds 4 --control 'tap Escape'
+    'wait 1' 'tap Right' 'wait .4' 'tap Enter'`.
 - The map: `M` unfolds a sheet of the whole world over the view, `M`
   again looks closer at the 1.8 km round the walker, and a third (or
   `Esc`) folds it away; a small `M Map` keycap beside the chart says
-  so. With the map folded, `Esc` asks whether to quit (`Esc` again
-  quits, any other key plays on; `Hud::draw_quit_question`). It is painted once per world on the CPU
+  so. It is painted once per world on the CPU
   (`moppe/game/relief_map.*`: relief shaded from the north-west, forest
   green, brown contours every 10 m, water, rivers by their catchments,
   a kilometre grid, the trail in red dashes) and set on paper with a
@@ -408,7 +420,7 @@ build, test, and change the code; read this when working on a feature.
   `Enter` teleports you to the highlighted result, `Tab` sets a waypoint
   there, and `Esc` cancels the search. You can type `a` for å or ä and
   `o` for ö.
-- Press `` ` `` (the key under Esc) for the vehicle wheel on foot, on a
+- Press `§` or `` ` `` (the key under Esc) for the vehicle wheel on foot, on a
   pogo stick or in a vehicle. `A` and `D` switch between Road & trail,
   Work and Travel. Use `W` and `S` or the arrow keys to pick a silhouette.
   `Space`, `Enter`, `E` or `F` takes you to the highlighted machine.

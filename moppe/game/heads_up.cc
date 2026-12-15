@@ -2201,7 +2201,19 @@ namespace moppe::game {
       r.height_pts () - (int)in_points (safe_insets.top + safe_insets.bottom);
     const points_t width = static_cast<float> (hud_width) * u::pt;
     const points_t height = static_cast<float> (hud_height) * u::pt;
-    if (visibility.cinematic_hud) {
+    // An open menu must remain usable even during the bus flyover or
+    // with scenery-only capture switches enabled.
+    if (wheel.menu_open () || (visibility.game_hud && wheel.open ())) {
+      hud.draw_action_wheel (
+        dl, text, width, height, wheel, w.company.link != nullptr);
+      if (wheel.page () != ActionWheel::guide)
+        hud.offer ("Space",
+                   wheel.page () == ActionWheel::gear ? "Equip" : "Choose");
+      hud.offer ("R", "Next");
+      if (wheel.fleet ())
+        hud.offer ("Tab", "Group");
+      hud.offer ("Escape", "Back");
+    } else if (visibility.cinematic_hud) {
       if (w.air_mail_time) {
         const auto t = seconds_value (*w.air_mail_time);
         const auto alpha =
@@ -2240,14 +2252,6 @@ namespace moppe::game {
         dl, text, hud.font (), width, height, w.terminal_context);
     } else if (visibility.game_hud && multiplayer_open) {
       hud.draw_multiplayer_menu (dl, text, width, height, multiplayer_view (w));
-    } else if (visibility.game_hud && wheel.open ()) {
-      hud.draw_action_wheel (dl, text, width, height, wheel);
-      const bool gear = wheel.page () == ActionWheel::gear;
-      hud.offer ("Space", gear ? "Equip" : "Choose");
-      hud.offer ("R", "Next");
-      if (!gear)
-        hud.offer ("Tab", "Group");
-      hud.offer ("Escape", "Back");
     } else if (visibility.game_hud) {
       HudState hud_state = hud_state_for (frame.hud);
       add_basket_readings (hud_state, w);
@@ -2274,12 +2278,12 @@ namespace moppe::game {
       if (w.phone) {
         hud_state.phone_open = w.phone->visible ();
         hud_state.phone_unread = w.phone->unread_count ();
-        if (!map.open () && !quit_asked)
+        if (!map.open ())
           hud.offer ("C", w.phone->open () ? "Close phone" : "Phone");
       }
       hud.draw (dl, text, hud_state, width, height);
       const auto way = w.session.logic ().m_doing.way;
-      if (!map.open () && !quit_asked &&
+      if (!map.open () &&
           (way == Doing::Way::foot || way == Doing::Way::driving ||
            way == Doing::Way::pogo))
         hud.offer ("`", "Vehicles");
@@ -2313,10 +2317,9 @@ namespace moppe::game {
                           frame.hud.subject_position,
                           frame.hud.subject_heading);
       }
-      if (w.phone && !map.open () && !quit_asked &&
-          !(w.terminal && w.terminal->open ()))
+      if (w.phone && !map.open () && !(w.terminal && w.terminal->open ()))
         w.phone->draw (dl, text, hud.font (), width, height, w.phone_context);
-      if (w.terminal && !map.open () && !quit_asked) {
+      if (w.terminal && !map.open ()) {
         if (w.terminal->open ()) {
           w.terminal->draw (
             dl, text, hud.font (), width, height, w.terminal_context);
@@ -2332,8 +2335,8 @@ namespace moppe::game {
       }
       if (map.open ())
         draw_map (r, w, marks, hud_width, hud_height);
-      if (quit_asked)
-        hud.draw_quit_question (dl, text, width, height);
+      if (!map.open () && !(w.phone && w.phone->open ()))
+        hud.offer ("Escape", "Menu");
     }
     hud.publish_offers ();
     text.translate (in_points (safe_insets.left), in_points (safe_insets.top));

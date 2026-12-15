@@ -7,6 +7,10 @@
 namespace moppe::game {
   namespace wheel_detail {
     using enum Machine;
+    constexpr WheelAction main_items[] { WheelAction::resume,
+                                         WheelAction::controls,
+                                         WheelAction::quit,
+                                         WheelAction::new_world };
     // Wheel order is spatial. Fleet order is part of the network protocol.
     constexpr WheelAction pages[ActionWheel::page_count][8] {
       { bike,
@@ -65,6 +69,16 @@ namespace moppe::game {
       return "Ferry";
     case lake:
       return "Skating lake";
+    case resume:
+      return "Resume";
+    case controls:
+      return "Controls";
+    case quit:
+      return "Quit";
+    case new_world:
+      return "New world";
+    case back:
+      return "Back";
     }
     return "";
   }
@@ -79,6 +93,12 @@ namespace moppe::game {
       return "Travel";
     case gear:
       return "Equipment";
+    case menu:
+      return "Moppe";
+    case guide:
+      return "Controls";
+    case confirm:
+      return "Confirm";
     }
     return "";
   }
@@ -87,6 +107,58 @@ namespace moppe::game {
     const auto radius =
       std::min ({ width * .405f, height * .36f, 230.f * u::pt });
     return { width * .5f, height * .5f, radius };
+  }
+
+  ActionWheel::GuideLayout ActionWheel::guide_layout (points_t w, points_t h) {
+    const bool portrait = h > 1.16f * w;
+    const auto em =
+      portrait ? std::min (w / 23.f, h / 44.f) : std::min (w / 44.f, h / 26.f);
+    return { .5f * w, .5f * h, std::min (em, 25.f * u::pt), portrait };
+  }
+
+  void ActionWheel::main_menu (bool pad) {
+    *this = {};
+    m_open = true;
+    m_page = menu;
+    m_pad = pad;
+  }
+
+  bool ActionWheel::navigate (std::optional<WheelAction> choice) {
+    if (m_page == menu) {
+      if (!choice || choice->kind == WheelAction::resume)
+        return false;
+      // A shortcut such as N can enter a submenu directly.
+      for (int i = 0; i < count (); ++i)
+        if (action (i).kind == choice->kind)
+          m_parent = i;
+      m_page = choice->kind == WheelAction::controls ? guide : confirm;
+      // Start on Back, never the destructive action. A held stick
+      // must return to the hub before it can move the selection.
+      m_index = m_page == guide && m_pad ? gamepad : 0;
+    } else if (m_page == guide || m_page == confirm) {
+      if (choice && choice->kind != WheelAction::back)
+        return false;
+      m_page = menu;
+      m_index = m_parent;
+    } else {
+      return false;
+    }
+    m_armed = false;
+    m_emphasis = {};
+    return true;
+  }
+
+  bool ActionWheel::guide_point (const GuideLayout& l, points_t x, points_t y) {
+    if (abs (y - l.tab_y ()) > 1.03f * l.em)
+      return abs (x - l.back_x ()) < 3.36f * l.em &&
+             abs (y - l.footer_y ()) < .95f * l.em;
+    for (int i = 0; i < chapter_count; ++i)
+      if (abs (x - l.tab_x (i)) <= (l.portrait ? 3.2f : 3.82f) * l.em) {
+        focus (i);
+        m_pad = false;
+        break;
+      }
+    return false;
   }
 
   void ActionWheel::equipment (bool skating, bool pad) {
@@ -114,7 +186,11 @@ namespace moppe::game {
   }
 
   int ActionWheel::count () const {
-    if (m_page == gear)
+    if (m_page == menu)
+      return std::size (wheel_detail::main_items);
+    if (m_page == guide)
+      return chapter_count;
+    if (m_page == gear || m_page == confirm)
       return 2;
     if (m_page == travel)
       return 7 + int (m_available.ferry) + int (m_available.lake);
@@ -122,6 +198,13 @@ namespace moppe::game {
   }
 
   WheelAction ActionWheel::action (int i) const {
+    if (m_page == menu)
+      return wheel_detail::main_items[i];
+    if (m_page == guide)
+      return WheelAction::back;
+    if (m_page == confirm)
+      return i == 0 ? WheelAction (WheelAction::back)
+                    : wheel_detail::main_items[m_parent];
     // Append the lake after the ferry, or in its place in a world
     // without one. Never leave a disabled destination in the ring.
     if (m_page == travel && m_available.lake && i == count () - 1)
@@ -135,7 +218,7 @@ namespace moppe::game {
 
   radians_t ActionWheel::angle (int i) const {
     const auto start =
-      m_page == gear ? wheel_detail::pi : .5f * wheel_detail::pi;
+      count () == 2 ? wheel_detail::pi : .5f * wheel_detail::pi;
     return start - (2.f * i / count ()) * wheel_detail::pi;
   }
 
@@ -151,7 +234,7 @@ namespace moppe::game {
   }
 
   void ActionWheel::change_page (int step) {
-    if (m_page == gear)
+    if (!fleet ())
       return;
     m_page = static_cast<Page> (
       (static_cast<int> (m_page) + step % page_count + page_count) %
@@ -180,6 +263,13 @@ namespace moppe::game {
     if (!m_armed || !(amount > .48f * control_signal[one]))
       return;
     m_pad = true;
+    if (m_page == guide) {
+      if (abs (right) > .48f * control_signal[one]) {
+        advance (right > 0.f ? 1 : -1);
+        m_armed = false;
+      }
+      return;
+    }
     aim (
       std::atan2 (up.numerical_value_in (one), right.numerical_value_in (one)) *
         u::rad,
@@ -189,7 +279,9 @@ namespace moppe::game {
   bool
   ActionWheel::point (const Layout& layout, points_t x, points_t y, bool tap) {
     const auto r = layout.radius;
-    if (m_page != gear && tap && abs (y - layout.tab_y ()) < .101f * r) {
+    if (m_page == guide)
+      return false;
+    if (fleet () && tap && abs (y - layout.tab_y ()) < .101f * r) {
       for (int p = 0; p < page_count; ++p) {
         if (abs (x - layout.tab_x (p)) < .35f * r) {
           change_page (p - static_cast<int> (m_page));
@@ -202,6 +294,8 @@ namespace moppe::game {
     const auto dx = x - layout.x, dy = layout.y - y;
     const auto dist = hypot (dx, dy);
     if (dist < .46f * r || dist > 1.066f * r || r <= points_t {})
+      return false;
+    if (m_page == confirm && abs (dx) < .035f * r)
       return false;
     m_pad = false;
     aim (std::atan2 (points_value (dy), points_value (dx)) * u::rad,

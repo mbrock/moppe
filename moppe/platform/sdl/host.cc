@@ -97,6 +97,8 @@ namespace {
       break;
     }
     switch (key.key) {
+    case 0x00a7: // §, including ISO layouts where the scancode differs.
+      return Key::Cheat;
     case SDLK_P:
       return Key::Screenshot;
     case SDLK_V:
@@ -206,6 +208,7 @@ namespace {
       r.y = held (SDL_GAMEPAD_BUTTON_NORTH);
       r.left_click = held (SDL_GAMEPAD_BUTTON_LEFT_STICK);
       r.right_click = held (SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+      r.menu = held (SDL_GAMEPAD_BUTTON_START);
       r.left_shoulder = held (SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
       r.right_shoulder = held (SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
       r.dpad_left = held (SDL_GAMEPAD_BUTTON_DPAD_LEFT);

@@ -97,5 +97,5 @@ and capture:
 tools/capture-game /tmp/moppe-smoke.png
 ```
 
-`N` in play regenerates the world, which exercises the same ownership
+Press `N` in play and confirm **New world** to exercise the same ownership
 transition.

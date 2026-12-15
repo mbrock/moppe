@@ -105,8 +105,6 @@ namespace moppe::game {
     std::optional<std::pair<points_t, points_t>> map_pointer;
     bool map_dragging = false;
     points_t map_drag_travel = 0.0f * u::pt;
-    // Esc in play has asked whether to quit (Hud::draw_quit_question).
-    bool quit_asked = false;
     ActionWheel wheel;
     bool using_gamepad = false;
     Machine last_machine = Machine::bike;

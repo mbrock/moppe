@@ -349,6 +349,80 @@ MOPPE_TEST (action_wheel_ignores_held_sticks_and_retains_a_choice_in_the_hub) {
   MOPPE_CHECK (!wheel.open ());
 }
 
+MOPPE_TEST (main_menu_protects_the_current_world_and_remembers_focus) {
+  using namespace game;
+  ActionWheel wheel;
+  wheel.main_menu (false);
+  MOPPE_CHECK (wheel.menu_open () && wheel.count () == 4);
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::resume);
+  MOPPE_CHECK (!wheel.navigate (wheel.selected ()));
+  const auto full = 1.f * control_signal[one];
+  for (auto action : { WheelAction::quit, WheelAction::new_world }) {
+    wheel.stick ({}, {});
+    if (action == WheelAction::quit)
+      wheel.stick ({}, -full);
+    else
+      wheel.stick (-full, {});
+    MOPPE_CHECK (wheel.selected ().kind == action);
+    MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+    MOPPE_CHECK (wheel.page () == ActionWheel::confirm);
+    wheel.stick (full, {});
+    MOPPE_CHECK (wheel.selected ().kind == WheelAction::back);
+    MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+    MOPPE_CHECK (wheel.selected ().kind == action);
+    MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+    wheel.stick ({}, {});
+    wheel.stick (full, {});
+    MOPPE_CHECK (wheel.selected ().kind == action);
+    MOPPE_CHECK (!wheel.navigate (wheel.selected ()));
+    MOPPE_CHECK (wheel.navigate (std::nullopt));
+  }
+  // The keyboard shortcut arrives without first aiming at a wedge.
+  wheel.main_menu (false);
+  MOPPE_CHECK (wheel.navigate (WheelAction::new_world));
+  MOPPE_CHECK (wheel.action (1).kind == WheelAction::new_world);
+  MOPPE_CHECK (wheel.navigate (std::nullopt));
+  MOPPE_CHECK (!wheel.navigate (std::nullopt));
+  wheel.close ();
+  MOPPE_CHECK (!wheel.menu_open ());
+}
+
+MOPPE_TEST (controls_guide_follows_the_device_and_screen_orientation) {
+  using namespace game;
+  ActionWheel wheel;
+  const auto full = 1.f * control_signal[one];
+  wheel.main_menu (true);
+  wheel.stick ({}, {});
+  wheel.stick (full, {});
+  MOPPE_CHECK (wheel.selected ().kind == WheelAction::controls);
+  MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+  MOPPE_CHECK (wheel.page () == ActionWheel::guide);
+  MOPPE_CHECK (wheel.index () == ActionWheel::gamepad);
+  wheel.stick ({}, {});
+  for (int i = 0; i < 10; ++i)
+    wheel.stick (full, {});
+  MOPPE_CHECK (wheel.index () == ActionWheel::basics);
+  MOPPE_CHECK (wheel.navigate (std::nullopt));
+  for (bool tall : { false, true }) {
+    const auto w = (tall ? 390.f : 1024.f) * u::pt;
+    const auto h = (tall ? 844.f : 540.f) * u::pt;
+    const auto l = wheel.layout (w, h);
+    MOPPE_CHECK (wheel.point (l, l.x + .7f * l.radius, l.y, true));
+    MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+    MOPPE_CHECK (wheel.index () == ActionWheel::basics);
+    const auto guide = wheel.guide_layout (w, h);
+    MOPPE_CHECK (guide.portrait == tall);
+    for (int i = 0; i < ActionWheel::chapter_count; ++i) {
+      MOPPE_CHECK (!wheel.guide_point (guide, guide.tab_x (i), guide.tab_y ()));
+      MOPPE_CHECK (wheel.index () == i);
+    }
+    MOPPE_CHECK (wheel.guide_point (guide, guide.back_x (), guide.footer_y ()));
+    MOPPE_CHECK (wheel.navigate (wheel.selected ()));
+    MOPPE_CHECK (wheel.selected ().kind == WheelAction::controls);
+  }
+  MOPPE_CHECK (platform::key_named ("§") == platform::Key::Cheat);
+}
+
 MOPPE_TEST (gamepad_stick_clicks_and_dpad_send_one_edge_and_release_cleanly) {
   using namespace platform;
   struct Host : Game {
@@ -367,11 +441,12 @@ MOPPE_TEST (gamepad_stick_clicks_and_dpad_send_one_edge_and_release_cleanly) {
   GamepadReading reading;
   reading.left_click = true;
   reading.right_click = true;
+  reading.menu = true;
   reading.dpad_right = true;
   const auto state = pad.map (reading);
   pad.map (reading);
   MOPPE_CHECK (state.dpad && state.steer == 1.f * control_signal[one]);
-  const std::vector<Key> keys { Key::Right, Key::B, Key::Cheat };
+  const std::vector<Key> keys { Key::Right, Key::B, Key::Cheat, Key::Escape };
   MOPPE_CHECK (game.pressed == keys);
   pad.release ();
   MOPPE_CHECK (game.released == keys);
