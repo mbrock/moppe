@@ -40,6 +40,8 @@ namespace moppe::mov {
       // A step up onto a rock snaps the feet; the presented body eases
       // through the difference instead of teleporting.
       meters_t step_offset {};
+      // Lost fraction of a horizontal step, carried into the next one.
+      displacement_t travel_remainder {};
     };
 
     static constexpr meters_t radius = 0.3f * u::m;

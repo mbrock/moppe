@@ -63,6 +63,38 @@ namespace {
   }
 }
 
+MOPPE_TEST (a_raised_bank_lifts_the_walker_in_place) {
+  const meters_t centre = 30.f * u::m;
+  const grade_t incline = .19f * grade[one];
+  const auto surface = walker_test_ground ([&] (float x, float) {
+    return 3.f +
+           meters_value (x * u::m - centre) * incline.numerical_value_in (one);
+  });
+  mov::Character body;
+  body.spawn (position (Vec3 (30, 2, 40)));
+  body.step (seconds (walker_test_step), {}, surface, nullptr);
+  MOPPE_CHECK (body.grounded ());
+  MOPPE_CHECK_NEAR (position_value (body.position ())[0], 30.f, .001f);
+  MOPPE_CHECK_NEAR (position_value (body.position ())[1], 3.f, .001f);
+}
+
+MOPPE_TEST (a_shallow_diagonal_walk_keeps_its_heading_at_the_far_shore) {
+  const auto surface = walker_test_ground ([] (float, float) { return 0.f; });
+  const mov::CharacterIntent intent { .wish_velocity =
+                                        velocity (Vec3 (1.63f, 0.f, .23f)) };
+  const auto walk = [&] (position_t at) {
+    mov::Character body;
+    body.spawn (at);
+    for (int i = 0; i < 5 * 120; ++i)
+      body.step (seconds (walker_test_step), intent, surface, nullptr);
+    return plan (body.position ()) - plan (at);
+  };
+  const plan_displacement_t near = walk (position (Vec3 (10, 0, 10)));
+  const plan_displacement_t far = walk (position (Vec3 (55610, 0, 77352)));
+  MOPPE_CHECK (z_of (near) > 1.f * u::m);
+  MOPPE_CHECK (length (near - far) < .006f * u::m);
+}
+
 MOPPE_TEST (walker_walks_and_runs_on_the_ground_deterministically) {
   const map::SurfaceGeometry surface =
     walker_test_ground ([] (float x, float) { return 10.0f + 0.2f * x; });

@@ -183,9 +183,16 @@ namespace moppe::mov {
     // Box3D's mover loop: gather the planes the capsule touches, solve the
     // displacement that honours them, sweep it so nothing tunnels, repeat
     // from where it stopped.
+    // At 77 km the smallest step in a coordinate is almost 8 mm. A
+    // slightly diagonal walk can lose its sideways component every tick
+    // and miss a doorway. Compensate only for rounding the target, never
+    // for motion that a wall, terrain or the contact solver rejects.
+    const displacement_t request = delta + m_state.travel_remainder;
     const position_t target =
-      feet + quantity_cast<isq::position_vector> (delta);
-    const meters_t reach = delta.magnitude () + plane_margin;
+      feet + quantity_cast<isq::position_vector> (request);
+    const displacement_t rounded = target - feet;
+    m_state.travel_remainder = horizontal (request - rounded);
+    const meters_t reach = rounded.magnitude () + plane_margin;
     CollisionPlaneBuffer planes;
     for (int iteration = 0; iteration < 4; ++iteration) {
       m_planes.clear ();
@@ -378,6 +385,16 @@ namespace moppe::mov {
     }
 
     const bool was_grounded = s.grounded;
+    if (was_grounded) {
+      // A refined tile or a newly graded terrace may lift the ground
+      // between spawning and the first contact. Raise an embedded body
+      // vertically before solving wall planes. Projecting that penetration
+      // onto a shallow bank's horizontal normal can throw the walker metres
+      // sideways. Only recover at the old footprint, never ahead of a step.
+      const meters_t floor = terrain_height (surface, plan (feet));
+      if (floor > height_of (feet) + step_height)
+        position_value (feet)[1] = meters_value (floor);
+    }
     const position_t before = feet;
     slide (feet, v * dt, was_grounded, surface, obstacles);
 
