@@ -190,6 +190,11 @@ build, test, and change the code; read this when working on a feature.
   ground, and `T` near it puts it out; it throws sparks and smoke and
   lights what stands round it (the renderer's one point light,
   `FrameParams::lamp_*`). The camp is `GameLogicState::m_camp`.
+- Picking a mushroom bends the hiker down and carries the cap into
+  the basket. Edible caps in reach take priority over fly agarics. A
+  warning never blocks a hammock or other nearby action. Picking a cap
+  or landing a fish briefly shows its field-guide illustration. The
+  twelve plates in `game/field_guide.cc` come from the in-game models.
 - Supper: on foot within a couple of steps of a burning fire (one's
   own or the other player's) with mushrooms in the basket, `E` sets a
   pan of up to four on the hearth's stones (`Camp::pan`); they fry in

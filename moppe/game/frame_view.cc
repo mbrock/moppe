@@ -566,6 +566,13 @@ namespace moppe::game {
       result.actors.walker->canteen =
         canteen_pose (logic.m_canteen, logic.m_total_time);
       result.actors.walker->holding_phone = logic.m_holding_phone;
+      const Basket& basket = logic.m_basket;
+      if (!basket.last_egg && !basket.last_refused &&
+          basket.used < basket.picked.size () && !logic.m_camp.resting)
+        result.actors.walker->pick_age = std::clamp (
+          seconds_between (logic.m_total_time, basket.last_reach_time),
+          seconds_t {},
+          WalkerPose::pick_time);
     }
     if (result.actors.walker && input.session.hauling ())
       result.actors.walker->rope_end = input.session.rope_end ();

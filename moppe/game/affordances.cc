@@ -101,13 +101,18 @@ namespace moppe::game {
           return;
         }
 
-        const std::optional<std::uint32_t> mushroom =
-          mushroom_at_hand (session, around);
+        // The pan takes precedence over plants growing through the fire.
+        // Leave warnings for fly agarics until we've checked every usable
+        // object. A red cap beside a hammock used to lock its owner out.
+        const Supper supper =
+          on_foot ? supper_at_hand (session, around) : Supper::none;
+        const auto cap = supper == Supper::none
+                           ? mushroom_at_hand (session, around)
+                           : std::nullopt;
+        const bool mushroom =
+          cap && mushroom_edible (around.mushrooms->site (*cap).kind);
         const std::optional<std::size_t> nest =
           on_foot && !mushroom ? egg_at_hand (session, around) : std::nullopt;
-        const Supper supper = on_foot && !mushroom
-                                ? supper_at_hand (session, around)
-                                : Supper::none;
         const bool by_hammock = on_foot && beside_hammock (session);
         const std::optional<PlaceRest> bench =
           on_foot && !mushroom && !by_hammock ? bench_at_hand (session, around)
@@ -126,11 +131,8 @@ namespace moppe::game {
             : std::nullopt;
 
         if (mushroom)
-          list.push_back ({ .verb = Verb::pick,
-                            .button = Button::use,
-                            .refused = !mushroom_edible (
-                              around.mushrooms->site (*mushroom).kind),
-                            .object = *mushroom });
+          list.push_back (
+            { .verb = Verb::pick, .button = Button::use, .object = *cap });
         if (supper != Supper::none)
           list.push_back ({ .verb = Verb::cook,
                             .button = Button::use,
@@ -205,6 +207,11 @@ namespace moppe::game {
         if (angling && !line_out (line) && free_hands &&
             water_ahead (session, around))
           list.push_back ({ .verb = Verb::cast, .button = Button::use });
+        else if (free_hands && cap)
+          list.push_back ({ .verb = Verb::pick,
+                            .button = Button::use,
+                            .refused = true,
+                            .object = *cap });
       }
 
       // What the machines afford.

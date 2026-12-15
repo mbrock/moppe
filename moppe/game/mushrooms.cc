@@ -90,6 +90,9 @@ namespace moppe::game {
       direction_t north;
       meters_t height;
       doneness_t cooked;
+      MushroomKind kind;
+      std::uint32_t seed;
+      bool close = false;
     };
 
     // A colour as the pan leaves it: browned, then charred.
@@ -141,7 +144,9 @@ namespace moppe::game {
                .east = east,
                .north = north,
                .height = mushroom_height (site),
-               .cooked = site.cooked };
+               .cooked = site.cooked,
+               .kind = site.kind,
+               .seed = site.seed };
     }
 
     // The outward normal of a profile segment, in (radius, height).
@@ -186,8 +191,17 @@ namespace moppe::game {
         }
         normals[i] = n;
       }
-      constexpr int max_sides = 24;
+      // Only a specimen seen in the pan or the guide gets individual
+      // folds. Whole forest tiles keep their small radial meshes.
+      constexpr int max_sides = 48;
+      if (frame.close)
+        sides = max_sides;
       assert (sides <= max_sides);
+      const bool fluted = frame.kind == MushroomKind::chanterelle ||
+                          frame.kind == MushroomKind::funnel_chanterelle;
+      const radians_t phase = mushroom_tau * hash_lane (frame.seed, 4);
+      std::array<meters_t, max_sides + 1> curl {};
+      std::array<scale_factor_t, max_sides + 1> fleck {};
       std::array<radians_t, max_sides + 1> angles {};
       std::array<direction_t, max_sides + 1> ways {};
       for (int side = 0; side <= sides; ++side) {
@@ -195,6 +209,13 @@ namespace moppe::game {
           mushroom_tau * static_cast<float> (side) / static_cast<float> (sides);
         ways[side] = frame.east * libm::cos (angles[side]) +
                      frame.north * libm::sin (angles[side]);
+        const radians_t a = angles[side];
+        curl[side] =
+          frame.height * (fluted ? .072f : .012f) *
+          (libm::sin (3 * a + phase) + .38f * libm::sin (7 * a - phase));
+        fleck[side] = (.94f + .07f * libm::cos (5 * a + phase) +
+                       .09f * hash_lane (frame.seed, side % sides)) *
+                      scale_factor[one];
       }
       std::array<DisplayColor, max_profile> colours {};
       std::array<std::array<position_t, max_sides + 1>, max_profile> pts {};
@@ -203,13 +224,28 @@ namespace moppe::game {
         colours[i] = seared (profile[i].colour, frame.cooked);
         const meters_t h =
           quantity_cast<isq::length> (frame.height * profile[i].height);
-        const displacement_t lift = along (frame.up, h);
+        const proportion_t edge =
+          std::clamp ((profile[i].radius.numerical_value_in (one) - .13f) *
+                        2.8f,
+                      0.f,
+                      1.f) *
+          proportion[one];
         const auto axial_part =
           frame.up * normals[i].axial.numerical_value_in (one);
         for (int side = 0; side <= sides; ++side) {
           const meters_t r = quantity_cast<isq::length> (
             frame.height * profile[i].radius * wobble (i, angles[side]));
-          pts[i][side] = shift (frame.base, along (ways[side], r) + lift);
+          const bool spotted = frame.kind == MushroomKind::fly_agaric;
+          const meters_t wave =
+            spotted ? meters_t {} : curl[side] * edge.numerical_value_in (one);
+          const auto lift = along (frame.up, h + wave);
+          const auto bend = along (
+            frame.east,
+            frame.height * (spotted ? 0.f : .042f) *
+              libm::sin (3.4f * profile[i].height.numerical_value_in (one) *
+                         u::rad));
+          pts[i][side] =
+            shift (frame.base, along (ways[side], r) + lift + bend);
           const auto raw =
             ways[side] * normals[i].radial.numerical_value_in (one) +
             axial_part;
@@ -220,7 +256,9 @@ namespace moppe::game {
         }
       }
       const auto emit = [&] (std::size_t i, int side) {
-        list.color (colours[i]);
+        const bool gill = frame.close && side % 2 && fluted && i >= 2 && i <= 4;
+        list.color (
+          scale_display (colours[i], gill ? .73f * fleck[side] : fleck[side]));
         list.normal (nrms[i][side]);
         list.vertex (pts[i][side]);
       };
@@ -234,6 +272,33 @@ namespace moppe::game {
           emit (i + 1, next);
           emit (i, next);
         }
+
+      if (!frame.close || frame.kind == MushroomKind::porcini)
+        return;
+      // The ridges run out to the curled lip. The skirt of the agaric
+      // hangs clear of the gills, which end at its stem.
+      const std::size_t first = fluted ? 2 : 8;
+      const std::size_t last = fluted ? 4 : 9;
+      for (int j = 0; j < sides; j += 2) {
+        const auto ridge = [&] (std::size_t i, bool high) {
+          const auto normal = nrms[i][j];
+          const auto lip = (pts[i][j + 1] - pts[i][j]) * .37f;
+          const meters_t raised = frame.height * (fluted ? .023f : .016f);
+          const auto tip = shift (pts[i][j], along (normal, raised));
+          list.normal (normal);
+          list.color (scale_display (
+            colours[i], (high ? 1.12f : .79f) * scale_factor[one]));
+          list.vertex (high ? tip : pts[i][j] + lip);
+        };
+        for (auto i = first; i < last; ++i) {
+          ridge (i, false);
+          ridge (i, true);
+          ridge (i + 1, true);
+          ridge (i, false);
+          ridge (i + 1, true);
+          ridge (i + 1, false);
+        }
+      }
     }
 
     const auto circular = [] (std::size_t, radians_t) {
@@ -249,9 +314,17 @@ namespace moppe::game {
       const DisplayColor pale (0.98f, 0.76f, 0.30f);
       const DisplayColor deep (0.90f, 0.56f, 0.08f);
       const ProfilePoint profile[] = {
-        { 0.10f, -0.05f, pale }, { 0.10f, 0.25f, pale }, { 0.15f, 0.52f, pale },
-        { 0.30f, 0.80f, pale },  { 0.50f, 0.93f, gold }, { 0.54f, 0.88f, deep },
-        { 0.50f, 0.97f, gold },  { 0.30f, 0.99f, gold }, { 0.00f, 0.90f, deep },
+        { 0.08f, -0.025f, { .62f, .34f, .065f } },
+        { 0.095f, 0.22f, pale },
+        { 0.145f, 0.52f, pale },
+        { 0.27f, 0.71f, pale },
+        { 0.465f, 0.86f, gold },
+        { 0.538f, 0.895f, deep },
+        { 0.55f, 0.96f, gold },
+        { 0.48f, 1.00f, { 1.f, .78f, .17f } },
+        { 0.27f, 0.92f, gold },
+        { 0.13f, .84f, deep },
+        { 0.00f, 0.78f, { .62f, .31f, .03f } },
       };
       const radians_t phase = mushroom_tau * hash_lane (seed, 11);
       // Waves round the rim.
@@ -276,10 +349,16 @@ namespace moppe::game {
       const DisplayColor under (0.52f, 0.48f, 0.42f);
       const DisplayColor brown (0.26f, 0.18f, 0.11f);
       const ProfilePoint profile[] = {
-        { 0.07f, -0.05f, stem }, { 0.07f, 0.55f, stem },
-        { 0.17f, 0.80f, under }, { 0.38f, 0.97f, under },
-        { 0.42f, 0.96f, brown }, { 0.34f, 0.99f, brown },
-        { 0.12f, 0.80f, brown }, { 0.00f, 0.60f, brown },
+        { 0.047f, -.015f, { .48f, .27f, .046f } },
+        { .067f, .41f, stem },
+        { .084f, .60f, stem },
+        { .17f, .78f, under },
+        { .35f, .922f, { .68f, .60f, .48f } },
+        { .43f, .955f, { .54f, .36f, .18f } },
+        { .39f, 1.005f, { .67f, .46f, .29f } },
+        { .23f, .94f, { .39f, .24f, .13f } },
+        { .074f, .76f, brown },
+        { 0.f, .54f, { .13f, .065f, .02f } },
       };
       const radians_t phase = mushroom_tau * hash_lane (seed, 11);
       revolve (list, frame, profile, 10, [&] (std::size_t i, radians_t angle) {
@@ -305,12 +384,20 @@ namespace moppe::game {
                                 0.23f + tint.numerical_value_in (one),
                                 0.10f);
       const ProfilePoint profile[] = {
-        { 0.17f, -0.05f, stem },  { 0.24f, 0.18f, stem },
-        { 0.22f, 0.42f, stem },   { 0.17f, 0.60f, stem },
-        { 0.20f, 0.62f, sponge }, { 0.42f, 0.65f, sponge },
-        { 0.46f, 0.71f, cap },    { 0.44f, 0.84f, cap },
-        { 0.33f, 0.96f, crown },  { 0.17f, 1.02f, crown },
-        { 0.00f, 1.04f, crown },
+        { .081f, -.036f, { .42f, .245f, .12f } },
+        { .199f, .042f, stem },
+        { .226f, .22f, { .93f, .86f, .69f } },
+        { .206f, .405f, stem },
+        { .157f, .58f, { .67f, .48f, .28f } },
+        { .18f, .632f, sponge },
+        { .36f, .58f, sponge },
+        { .46f, .64f, { .98f, .84f, .55f } },
+        { .498f, .692f, { .83f, .52f, .245f } },
+        { .497f, .766f, { .61f, .335f, .137f } },
+        { .45f, .878f, cap },
+        { .329f, .978f, crown },
+        { .152f, 1.035f, cap },
+        { 0.f, 1.042f, cap },
       };
       revolve (list, frame, profile, 14, circular);
     }
@@ -335,19 +422,35 @@ namespace moppe::game {
       revolve (list, frame, profile, 16, circular);
 
       // The warts: little white flecks lying on the cap.
-      const int warts = 10 + static_cast<int> (8.0f * hash_lane (seed, 13));
+      const int warts = frame.close ? 38 : 17;
       for (int k = 0; k < warts; ++k) {
         const std::uint32_t wart = lattice_hash (seed, 0x77a7u, k);
-        const radians_t angle = mushroom_tau * hash_lane (wart, 0);
+        const radians_t angle = k * 2.39996f * u::rad +
+                                mushroom_tau * hash_lane (seed, 5) +
+                                .39f * hash_lane (wart, 0) * u::rad;
         // Along the cap from crown to rim, sampled between its profile
         // points.
         const proportion_t along_cap =
-          std::sqrt (hash_lane (wart, 1)) * proportion[one];
+          std::sqrt ((k + .42f) / warts) * proportion[one];
         const meters_t r =
           frame.height * (0.40f * along_cap.numerical_value_in (one));
-        const meters_t h =
-          frame.height * (1.03f - 0.17f * along_cap.numerical_value_in (one) *
-                                    along_cap.numerical_value_in (one));
+        const meters_t h = [&] {
+          // Trace the rolled profile itself. An analytic dome would
+          // bury most of the white flecks inside this flattish cap.
+          std::size_t i = 12;
+          const auto frac = .4f * along_cap.numerical_value_in (one);
+          while (i > 10 && profile[i].radius.numerical_value_in (one) < frac)
+            --i;
+          const auto& a = profile[i + 1];
+          const auto& b = profile[i];
+          const proportion_t t =
+            ((frac - a.radius.numerical_value_in (one)) /
+             (b.radius - a.radius).numerical_value_in (one)) *
+            proportion[one];
+          return frame.height * std::lerp (a.height.numerical_value_in (one),
+                                           b.height.numerical_value_in (one),
+                                           t.numerical_value_in (one));
+        }();
         const direction_t way =
           frame.east * libm::cos (angle) + frame.north * libm::sin (angle);
         const direction_t normal = unit_direction (normalized (
@@ -357,13 +460,13 @@ namespace moppe::game {
         const position_t centre =
           shift (frame.base,
                  along (way, r) + along (frame.up, h) +
-                   along (normal, frame.height * 0.006f));
+                   along (normal, frame.height * 0.003f));
         const direction_t tangent = unit_direction (
           normalized (cross (direction_value (normal), direction_value (way))));
         const direction_t bitangent = unit_direction (
           cross (direction_value (tangent), direction_value (normal)));
         const meters_t size =
-          frame.height * (0.025f + 0.025f * hash_lane (wart, 2));
+          frame.height * (0.018f + 0.025f * hash_lane (wart, 2));
         list.color (white);
         list.normal (normal);
         constexpr int corners = 5;
@@ -655,8 +758,14 @@ namespace moppe::game {
 
   void draw_mushroom (render::DrawList& list,
                       const MushroomSite& site,
-                      const position_t& at) {
-    row (site.kind).draw (list, mushroom_frame (site, at), site.seed);
+                      const position_t& at,
+                      bool close) {
+    list.push ();
+    list.translate (at);
+    auto frame = mushroom_frame (site, {});
+    frame.close = close;
+    row (site.kind).draw (list, frame, site.seed);
+    list.pop ();
   }
 
   void draw_mushroom (render::DrawList& list, const MushroomSite& site) {
@@ -1142,8 +1251,12 @@ namespace moppe::game {
           // Close at hand, or in front of the walker.
           if (ahead < -0.2f * scale_factor[one] && distance > 0.8f * u::m)
             continue;
+          // A poisonous cap can warn us, but never hide a pickable
+          // neighbour. Keep distance and facing decisive within each group.
           const meters_t score =
-            distance - 0.8f * ahead.numerical_value_in (one) * u::m;
+            distance - 0.8f * ahead.numerical_value_in (one) * u::m +
+            (mushroom_edible (site (index).kind) ? meters_t {}
+                                                 : 2 * pick_reach);
           if (score < best_score) {
             best_score = score;
             best = index;

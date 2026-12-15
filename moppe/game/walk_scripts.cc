@@ -513,7 +513,7 @@ namespace moppe::game {
         next ();
       break;
     case 7:
-      // E picks a mushroom first if one is at hand; press until lying.
+      // E picks an edible mushroom first if one is at hand.
       if (s.session.logic ().m_camp.resting)
         next ();
       else if (fmod (waited, 0.9f * u::s) < interval + 1e-4f * u::s &&
@@ -598,7 +598,7 @@ namespace moppe::game {
         input.look_yaw =
           (since < 1.2f * u::s ? PI / 1.2f : 0.0f) * u::rad / u::s * interval;
         input.drive =
-          since > 1.2f * u::s && since < 3.4f * u::s ? ahead : still;
+          since > 1.2f * u::s && since < 2.45f * u::s ? ahead : still;
         input.look_pitch =
           turn_within (-0.55f * u::rad - s.session.logic ().m_look_pitch,
                        1.0f * u::rad / u::s,
@@ -771,6 +771,13 @@ namespace moppe::game {
       const position_t feet = walker.position ();
       const auto target =
         s.mushrooms.nearest (feet, 60.0f * u::m, m_state.forage_refused);
+      // The supper walk heads straight for food. The forage walk also
+      // shows what happens when trying to pick a fly agaric.
+      if (script == "supper" && target &&
+          !mushroom_edible (s.mushrooms.site (*target).kind)) {
+        m_state.forage_refused.push_back (*target);
+        return input;
+      }
       if (target) {
         const position_t base = s.mushrooms.base_near (*target, feet);
         // Look yaw turns to the right.
@@ -780,16 +787,18 @@ namespace moppe::game {
           turn_within (-0.6f * u::rad - s.session.logic ().m_look_pitch,
                        1.0f * u::rad / u::s,
                        interval);
+        const auto cap = s.mushrooms.within_reach (feet, walker.heading ());
         const bool reachable =
-          s.mushrooms.within_reach (feet, walker.heading ()) == target;
+          cap &&
+          (cap == target || mushroom_edible (s.mushrooms.site (*cap).kind));
         const control_signal_t pace = 0.3f + 0.3f / u::m * reading.distance;
         input.drive =
           !reachable && reading.ahead > 0.7f ? std::min (ahead, pace) : still;
         const seconds_t beat = fmod (t, 0.9f * u::s);
         if (reachable && beat < interval + 1e-4f * u::s) {
           input.use = true;
-          if (!mushroom_edible (s.mushrooms.site (*target).kind))
-            m_state.forage_refused.push_back (*target);
+          if (!mushroom_edible (s.mushrooms.site (*cap).kind))
+            m_state.forage_refused.push_back (*cap);
         }
       }
       return input;

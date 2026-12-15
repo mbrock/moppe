@@ -701,6 +701,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/lift_bridge.cc
   moppe/game/alpine_city.cc
   moppe/game/train_model.cc
+  moppe/game/field_guide.cc
 )
 if(APPLE)
   list(APPEND MOPPE_SCENE_SOURCES moppe/game/companion_relay_apple.mm)

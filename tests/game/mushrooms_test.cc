@@ -52,6 +52,19 @@ MOPPE_TEST (a_walker_reaches_for_the_mushroom_in_front) {
                               20.0f * u::m) == 2u);
 }
 
+MOPPE_TEST (a_warning_does_not_hide_an_edible_cap_in_reach) {
+  MushroomPlan plan;
+  plan.sites.push_back (mushroom_at (100, 100.1f, MushroomKind::fly_agaric));
+  plan.sites.push_back (mushroom_at (100, 101.8f, MushroomKind::porcini));
+  MushroomPatch patch;
+  patch.rebuild (std::move (plan));
+  const auto feet = position (Vec3 (100, 10, 100));
+  const auto ahead = unit_direction (Vec3 (0, 0, 1));
+  MOPPE_CHECK (patch.within_reach (feet, ahead) == 1u);
+  patch.take (1);
+  MOPPE_CHECK (patch.within_reach (feet, ahead) == 0u);
+}
+
 MOPPE_TEST (mushrooms_past_the_worlds_seam_are_reached_from_beyond_it) {
   MushroomPlan plan;
   plan.period = spatial_extent_in_metres (Vec3 (200.0f, 0.0f, 200.0f));

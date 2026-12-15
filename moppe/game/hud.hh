@@ -6,6 +6,7 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/doing.hh>
+#include <moppe/game/field_guide.hh>
 #include <moppe/game/game_clock.hh>
 #include <moppe/game/map_vectors.hh>
 #include <moppe/game/place_kind.hh>
@@ -114,9 +115,11 @@ namespace moppe {
       const char* reached_name = nullptr;
       seconds_t reached_age = 100.0f * u::s;
       bool reached_refused = false;
+      std::optional<MushroomKind> reached_kind;
       // How many fish are in the creel, and the last one landed or
       // lost, said for a moment afterwards.
       int fish_total = 0;
+      std::optional<Fish> caught;
       const char* catch_note = nullptr;
       seconds_t catch_age = 100.0f * u::s;
       // What a keyboard needs no prompt for, said for a host that offers
@@ -447,7 +450,17 @@ namespace moppe {
                        seconds_t dt,
                        points_t width,
                        points_t height);
-      void draw_basket (render::TextList& text,
+      void draw_find (render::DrawList& dl,
+                      render::TextList& text,
+                      int plate,
+                      std::string name,
+                      const std::string& note,
+                      bool warning,
+                      opacity_t alpha,
+                      points_t width,
+                      points_t height) const;
+      void draw_basket (render::DrawList& dl,
+                        render::TextList& text,
                         const HudState& state,
                         seconds_t dt,
                         points_t width,
@@ -507,6 +520,7 @@ namespace moppe {
                         points_t softness = 1.0f * u::pt) const;
 
       std::unique_ptr<render::Font> m_font;
+      render::TexturePtr m_guide;
       render::GlyphSetPtr m_shapes;
       std::unique_ptr<Shape> m_shape;
 

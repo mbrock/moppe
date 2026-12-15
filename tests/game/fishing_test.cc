@@ -1,11 +1,73 @@
+#include <moppe/game/field_guide.hh>
 #include <moppe/game/fishing.hh>
 
 #include <cmath>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 using namespace moppe;
 using namespace moppe::game;
+
+MOPPE_TEST (
+  the_field_guide_prints_every_fish_and_mushroom_clear_of_its_neighbours) {
+  struct Proof : test::RecordingRenderer {
+    int printed = 0;
+    render::TexturePtr create_texture (const render::TextureDesc& d,
+                                       const void* data) override {
+      using Book = FieldGuide;
+      MOPPE_CHECK (d.width == Book::cols * Book::width);
+      MOPPE_CHECK (d.height == Book::rows * Book::height);
+      const auto* pixels = static_cast<const render::PackedRgba8*> (data);
+      for (int i = 0; i < fish_kind_count + mushroom_kind_count; ++i) {
+        const auto* image = pixels + i % Book::cols * Book::width +
+                            i / Book::cols * d.width * Book::height;
+        int filled = 0;
+        bool touching = false;
+        for (int y = 0; y < Book::height; ++y)
+          for (int x = 0; x < Book::width; ++x) {
+            if (image[y * d.width + x].a == 0)
+              continue;
+            ++filled;
+            if (x == 0 || y == 0 || x == Book::width - 1 ||
+                y == Book::height - 1)
+              touching = true;
+          }
+        MOPPE_CHECK (!touching);
+        MOPPE_CHECK (filled > 3500);
+        ++printed;
+      }
+      return {};
+    }
+  } proof;
+  FieldGuide::print (proof);
+  MOPPE_CHECK (proof.printed == fish_kind_count + mushroom_kind_count);
+}
+
+MOPPE_TEST (fish_keep_their_shape_far_from_the_origin) {
+  for (int i = 0; i < fish_kind_count; ++i) {
+    const auto at = position (Vec3 (63102, 15, 78945));
+    render::DrawList dl;
+    dl.clear (at);
+    dl.begin (render::Prim::Triangles);
+    draw_fish (
+      dl,
+      Fish { .kind = static_cast<FishKind> (i), .length = .20f * u::m },
+      at,
+      unit_direction (Vec3 (1, 0, 0)),
+      unit_direction (Vec3 (0, 1, 0)),
+      1.f * scale_factor[one],
+      .9f * wriggle[one]);
+    dl.end ();
+    MOPPE_CHECK (dl.vertices ().size () > 1000u);
+    MOPPE_CHECK (dl.vertices ().size () < 9000u);
+    for (const auto& v : dl.vertices ()) {
+      MOPPE_CHECK (v.px >= 0.f && v.px < .36f);
+      MOPPE_CHECK (std::abs (v.py) < .10f && std::abs (v.pz) < .10f);
+      MOPPE_CHECK (std::isfinite (v.nx + v.ny + v.nz));
+    }
+  }
+}
 
 MOPPE_TEST (the_water_decides_what_bites) {
   bool running_trout = false, sea_cod = false;

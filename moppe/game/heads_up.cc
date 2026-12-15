@@ -858,6 +858,7 @@ namespace moppe::game {
       if (creel.last_lost) {
         m_prompts.catch_note = "It got away.";
       } else {
+        state.caught = creel.last;
         const bool vowel =
           !name.empty () && std::string_view ("AEIOUaeiou").find (name[0]) !=
                               std::string_view::npos;
@@ -1311,6 +1312,8 @@ namespace moppe::game {
     state.reached_age =
       seconds_between (w.session.logic ().m_total_time, basket.last_reach_time);
     state.reached_refused = basket.last_refused;
+    if (!basket.last_egg)
+      state.reached_kind = basket.last_kind;
   }
 
   namespace {

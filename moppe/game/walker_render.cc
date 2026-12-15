@@ -575,7 +575,11 @@ namespace moppe::game {
     figure::draw (draw, k, outfit);
     const bool filtering = k.canteen && k.canteen->cartridge.has_value ();
     if (!basket.empty () && !walker.swimming && !walker.hose && !filtering)
-      draw_basket (draw, basket_frame (k), basket);
+      draw_basket (draw,
+                   basket_frame (k),
+                   walker.pick_age < WalkerPose::pick_time
+                     ? basket.first (basket.size () - 1)
+                     : basket);
     if (walker.rope_end)
       draw_rope (draw, hand_grip (k, 1), *local.rope_end);
     if (walker.rod)
@@ -591,9 +595,38 @@ namespace moppe::game {
     draw.pop ();
   }
 
-  position_t
-  basket_rim (const WalkerPose& walker, seconds_t time, Footing footing) {
-    return basket_frame (pose_avatar (walker, time, true, footing)).rim;
+  void render_pick (render::DrawList& draw,
+                    const WalkerPose& walker,
+                    seconds_t time,
+                    MushroomSite cap,
+                    const position_t& base,
+                    Footing footing) {
+    // Let the walker bend first. The cap meets the hand, travels with
+    // it and tumbles into the basket over the last quarter second.
+    const seconds_t age = walker.pick_age;
+    const proportion_t pluck = band (.19f * u::s, .34f * u::s, age);
+    const proportion_t drop = band (.54f * u::s, WalkerPose::pick_time, age);
+    const auto k = pose_avatar (walker, time, true, footing);
+    const auto b = basket_frame (k);
+    const position_t hand =
+      hand_grip (k, 1) - shift (along (b.up, .068f * u::m));
+    position_t at =
+      base + shift ((hand - base) * pluck.numerical_value_in (one));
+    const radians_t arc = 3.141593f * u::rad * drop.numerical_value_in (one);
+    const meters_t rise = .20f * u::m * libm::sin (arc) -
+                          .115f * u::m * drop.numerical_value_in (one);
+    at +=
+      shift ((b.rim - at) * drop.numerical_value_in (one) + along (b.up, rise));
+    cap.scale *= 1.f - .5f * pluck.numerical_value_in (one);
+    cap.yaw +=
+      (1.2f * pluck + 2.3f * drop).numerical_value_in (one) * heading[u::rad];
+    cap.lean += .94f * drop.numerical_value_in (one) * inclination[u::rad];
+    draw.state (render::DrawState ());
+    draw.lit (true);
+    draw.fogged (true);
+    draw.begin (render::Prim::Triangles);
+    draw_mushroom (draw, cap, at);
+    draw.end ();
   }
 
   void render_basket (render::DrawList& draw,
@@ -609,7 +642,11 @@ namespace moppe::game {
       return;
     }
     if (!basket.empty () && !(k.canteen && k.canteen->cartridge))
-      draw_basket (draw, basket_frame (k), basket);
+      draw_basket (draw,
+                   basket_frame (k),
+                   walker.pick_age < WalkerPose::pick_time
+                     ? basket.first (basket.size () - 1)
+                     : basket);
     if (walker.rod)
       draw_rod (draw, k, *walker.rod, time);
   }

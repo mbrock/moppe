@@ -3,6 +3,7 @@
 #include <moppe/gfx/signal.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace moppe::game {
@@ -232,7 +233,7 @@ namespace moppe::game {
       const DisplayColor golden (0.66f, 0.44f, 0.20f);
       const DisplayColor burnt (0.09f, 0.07f, 0.06f);
       const proportion_t brown =
-        0.8f * clamp_share (done.numerical_value_in (one));
+        0.59f * clamp_share (done.numerical_value_in (one));
       const proportion_t charred =
         clamp_share (done.numerical_value_in (one) - 1.0f);
       const DisplayColor c = mix_display (
@@ -580,7 +581,7 @@ namespace moppe::game {
     position_t points[pieces + 1];
     for (int i = 0; i <= pieces; ++i) {
       const proportion_t s = static_cast<float> (i) / pieces * proportion[one];
-      const float sv = s.numerical_value_in (one);
+      const auto sv = s.numerical_value_in (one);
       points[i] = butt + shift (along (rod_way, rod_length * sv)) +
                   shift (along (toward, bent * sv * sv));
     }
@@ -625,7 +626,7 @@ namespace moppe::game {
       (0.08f * (1.0f - rod.tight.numerical_value_in (one)) + 0.005f) * span;
     for (int i = 0; i <= stretch; ++i) {
       const proportion_t s = static_cast<float> (i) / stretch * proportion[one];
-      const float sv = s.numerical_value_in (one);
+      const auto sv = s.numerical_value_in (one);
       line[i] = mix (tip, end, s) -
                 shift (along (world_up, sag * 4.0f * sv * (1.0f - sv)));
     }
@@ -691,174 +692,348 @@ namespace moppe::game {
       unit_or (square_off (back_way, ahead),
                unit_of (square_off (back_fallback, ahead)));
     const direction_t side = unit_of (cross (ahead, back));
-    const meters_t body =
-      fish.length * size_scale.numerical_value_in (one) * 0.84f;
-    const meters_t depth = fish.length * size_scale.numerical_value_in (one) *
-                           look.depth.numerical_value_in (one);
-    const meters_t width = depth * 0.42f;
-
-    // The spine, wriggling more toward the tail.
-    const auto spine = [&] (proportion_t u) {
-      return mouth + shift (along (ahead, body * u.numerical_value_in (one))) +
-             shift (along (side,
-                           0.10f * body * wriggle_q.numerical_value_in (one) *
-                             std::pow (u.numerical_value_in (one), 1.6f)));
+    // Build in the fish's frame. At a bank 40 km from the origin a
+    // world-space pupil or fin ray can be smaller than a float's ulp.
+    dl.push ();
+    dl.mult (Mat4::basis (direction_value (ahead),
+                          direction_value (back),
+                          direction_value (side),
+                          position_value (mouth)));
+    const meters_t fork_length =
+      fish.length * size_scale.numerical_value_in (one);
+    const meters_t body = fork_length * 0.835f;
+    const meters_t depth =
+      0.5f * fork_length * look.depth.numerical_value_in (one);
+    const bool pike = fish.kind == FishKind::pike;
+    const bool cod = fish.kind == FishKind::cod;
+    const bool silver =
+      fish.kind == FishKind::herring || fish.kind == FishKind::roach;
+    const meters_t width = depth * (pike || cod ? 0.61f
+                                    : silver    ? 0.38f
+                                                : 0.47f);
+    const auto flex = 0.09f * body * wriggle_q.numerical_value_in (one);
+    const auto point = [&] (auto x, auto y, auto z) {
+      return displacement (x * body, y * depth, z * width + x * x * flex);
     };
-    // Its section's half height and half width, blunt at the nose and
-    // narrowing to the tail's root.
-    const auto girth = [&] (proportion_t u) {
-      const scale_factor_t swell =
-        (std::sqrt (std::max (u.numerical_value_in (one), 0.0f)) *
-         std::pow (std::max (1.0f - u.numerical_value_in (one), 0.0f), 0.6f) /
-         0.469f) *
-        scale_factor[one];
-      return (0.14f + 0.86f * swell.numerical_value_in (one) *
-                        (1.0f - 0.1f * u.numerical_value_in (one))) *
-             scale_factor[one];
+    const auto dye = [] (DisplayColor a, DisplayColor b, auto weight) {
+      return mix_display (
+        a, b, std::clamp (weight, 0.f, 1.f) * blend_weight[one]);
     };
-    constexpr int rings = 10;
-    constexpr int sides = 10;
-    const auto colour_at = [&] (proportion_t u,
-                                radians_t a,
-                                const direction_t& n) {
-      const scale_factor_t upness =
-        dot (n, back).numerical_value_in (one) * scale_factor[one];
-      const proportion_t back_mix =
-        band (-0.35f * scale_factor[one], 0.45f * scale_factor[one], upness);
-      DisplayColor c =
-        mix_display (look.belly,
-                     look.back,
-                     back_mix.numerical_value_in (one) * blend_weight[one]);
-      if (look.bars && upness > -0.2f * scale_factor[one] &&
-          libm::sin (u.numerical_value_in (one) * pi * 11.0f) > 0.45f &&
-          u > 0.15f * proportion[one] && u < 0.9f * proportion[one])
-        c = mix_display (
-          c, DisplayColor (0.08f, 0.10f, 0.05f), 0.6f * blend_weight[one]);
-      if ((look.spots || look.pale_spots) && u > 0.12f * proportion[one] &&
-          upness > -0.3f * scale_factor[one]) {
-        const auto cell =
-          static_cast<std::uint32_t> (u.numerical_value_in (one) * 23.0f) *
-            31U +
-          static_cast<std::uint32_t> (radians_value ((a + pi) * 3.0f));
-        if (hash_lane (fish.seed + cell, 7) < 0.28f)
-          c = mix_display (c,
-                           look.pale_spots ? DisplayColor (0.85f, 0.82f, 0.62f)
-                                           : DisplayColor (0.10f, 0.07f, 0.05f),
-                           0.55f * blend_weight[one]);
-      }
-      return cook (c, cooked);
+    const auto paint = [&] (DisplayColor c) { dl.color (cook (c, cooked)); };
+    const DisplayColor dark (0.055f, 0.072f, 0.068f);
+    const DisplayColor pearl (1.f, .96f, .82f);
+    const auto flank = look.bars ? DisplayColor (.65f, .69f, .25f)
+                       : pike    ? DisplayColor (.45f, .52f, .22f)
+                       : fish.kind == FishKind::arctic_char
+                         ? DisplayColor (.35f, .48f, .51f)
+                         : dye (look.back, look.belly, silver ? .67f : .45f);
+    const auto sheen = dye (flank, pearl, .35f);
+    // Stations from lips to caudal peduncle. The lower jaw leads on a
+    // pike, while a perch's forehead rises sharply into a high back.
+    constexpr int rings = 20;
+    constexpr int sides = 16;
+    constexpr std::array outline { .10f, .43f, .60f, .72f, .81f, .88f, .94f,
+                                   .98f, 1.f,  1.f,  .98f, .94f, .88f, .80f,
+                                   .72f, .62f, .51f, .41f, .32f, .27f, .28f };
+    constexpr std::array long_jaw { .13f, .24f, .29f, .38f, .57f, .74f, .83f,
+                                    .92f, .98f, 1.f,  1.f,  .98f, .96f, .93f,
+                                    .89f, .84f, .75f, .61f, .47f, .39f, .41f };
+    const auto& profile = pike ? long_jaw : outline;
+    const auto size = [&] (auto x) {
+      const auto station = std::clamp (x * rings, 0.f, 1.f * rings);
+      const int i = std::min (int (station), rings - 1);
+      return std::lerp (profile[i], profile[i + 1], station - i);
     };
-    proportion_t ring_u[rings + 1];
-    position_t ring_center[rings + 1];
-    scale_factor_t ring_girth[rings + 1];
-    for (int r = 0; r <= rings; ++r) {
-      ring_u[r] = static_cast<float> (r) / rings * proportion[one];
-      ring_center[r] = spine (ring_u[r]);
-      ring_girth[r] = girth (ring_u[r]);
-    }
-    radians_t side_angle[sides + 1];
-    scale_factor_t side_cos[sides + 1];
-    scale_factor_t side_sin[sides + 1];
-    for (int s = 0; s <= sides; ++s) {
-      side_angle[s] = tau * s / sides;
-      side_cos[s] = libm::cos (side_angle[s]) * scale_factor[one];
-      side_sin[s] = libm::sin (side_angle[s]) * scale_factor[one];
-    }
-    position_t ring_pos[rings + 1][sides + 1];
-    direction_t ring_norm[rings + 1][sides + 1];
-    for (int r = 0; r <= rings; ++r) {
-      const proportion_t u = ring_u[r];
-      const scale_factor_t g = ring_girth[r];
-      for (int s = 0; s <= sides; ++s) {
-        const scale_factor_t c = side_cos[s];
-        const scale_factor_t sn = side_sin[s];
-        ring_norm[r][s] = unit_or (
-          side * (c.numerical_value_in (one) / meters_value (width)) +
-            back * (sn.numerical_value_in (one) / meters_value (depth)) -
-            ahead * (0.6f * (0.5f - u.numerical_value_in (one))),
-          back);
-        ring_pos[r][s] = ring_center[r] +
-                         shift (along (side,
-                                       c.numerical_value_in (one) * width *
-                                         g.numerical_value_in (one))) +
-                         shift (along (back,
-                                       sn.numerical_value_in (one) * depth *
-                                         g.numerical_value_in (one)));
-      }
-    }
-    for (int r = 0; r < rings; ++r) {
-      for (int s = 0; s < sides; ++s) {
-        const auto put = [&] (int rr, int ss) {
-          dl.color (colour_at (ring_u[rr], side_angle[ss], ring_norm[rr][ss]));
-          dl.normal (ring_norm[rr][ss]);
-          dl.vertex (ring_pos[rr][ss]);
+    const auto rise = [&] (auto x) {
+      return (look.bars ? .19f : .085f) * std::sin (x * 4.7f) -
+             (pike ? .19f : .08f) * std::max (0.f, 1.f - 4.f * x);
+    };
+    const auto beam = [&] (auto x) {
+      return size (x) * (1.09f - .37f * x) *
+             (x > .7f ? 1.f - .9f * (x - .7f) : 1.f);
+    };
+    const auto surface = [&] (auto x, auto y, int hand, auto lift) {
+      const auto h = (y - rise (x)) / size (x);
+      return point (
+        x,
+        y,
+        hand * (beam (x) * std::sqrt (std::max (0.f, 1.f - h * h)) + lift));
+    };
+    struct Skin {
+      displacement_t at {};
+      direction_t normal {};
+      DisplayColor color;
+    };
+    const auto emit = [&] (const Skin& v) {
+      dl.normal (v.normal);
+      dl.color (v.color);
+      dl.vertex (v.at);
+    };
+    const auto raw = cooked < 1.f * doneness[one];
+    dl.material (.08f, raw ? .31f : .44f, raw ? .34f : .12f);
+    std::array<Skin, sides> last {}, row {};
+    for (int i = 0; i <= rings; ++i) {
+      const auto x = 1.f * i / rings;
+      for (int j = 0; j < sides; ++j) {
+        const auto angle = tau * j / sides;
+        const auto y = libm::sin (angle), z = libm::cos (angle);
+        const auto rim = [&] (auto station) {
+          return point (
+            station, rise (station) + y * size (station), z * beam (station));
         };
-        put (r, s);
-        put (r + 1, s);
-        put (r + 1, s + 1);
-        put (r, s);
-        put (r + 1, s + 1);
-        put (r, s + 1);
+        const auto around = displacement (
+          meters_t {}, depth * size (x) * z, -width * beam (x) * y);
+        const auto tangent = rim (x + .03f) - rim (x - .03f);
+        const auto n = unit_or (cross (tangent, around), north);
+        auto c = dye (look.belly, flank, (y + .62f) * 2.f);
+        c = dye (c, look.back, (y - .08f) * 1.38f);
+        c = dye (c, dark, .47f * std::max (0.f, y * 4.f - 3.f));
+        if (j == 0 || j == sides / 2)
+          c = dye (c, sheen, .64f);
+        if (j == 1 || j == sides / 2 - 1)
+          c = dye (c, pearl, silver ? .43f : .14f);
+        if (i < 5)
+          c = dye (c, look.back, .19f);
+        if (look.bars && i >= 5 && i <= 18 && (i - 5) % 3 == 0)
+          c = dye (c, dark, .9f * std::clamp ((y + .48f) * 2.4f, 0.f, 1.f));
+        if (cooked > .25f * doneness[one] && (i == 6 || i == 9 || i == 12) &&
+            std::abs (y) < .8f)
+          c = dye (c, pearl, .7f * (cooked.numerical_value_in (one) - .25f));
+        row[j] = { rim (x), n, cook (c, cooked) };
       }
+      if (i > 0) {
+        for (int j = 0; j < sides; ++j) {
+          const int k = (j + 1) % sides;
+          emit (last[j]);
+          emit (row[j]);
+          emit (row[k]);
+          emit (last[j]);
+          emit (row[k]);
+          emit (last[k]);
+        }
+      }
+      if (i == 0 || i == rings) {
+        paint (i == 0 ? dark : look.fin);
+        dl.normal (i == 0 ? -east : east);
+        for (int j = 0; j < sides; ++j) {
+          dl.vertex (point (x, rise (x), 0.f));
+          dl.vertex (row[j].at);
+          dl.vertex (row[(j + 1) % sides].at);
+        }
+      }
+      last.swap (row);
     }
-    // The tail, forked, and the fins on the back.
-    dl.color (cook (look.fin, cooked));
-    const auto fin =
-      [&] (const position_t& a, const position_t& b, const position_t& c) {
-        dl.normal (side);
-        dl.vertex (a);
-        dl.vertex (b);
-        dl.vertex (c);
+
+    // A fin is a fan of rays with a scalloped web. Colour the ribs
+    // separately so their stripes survive even on the end of the line.
+    const auto fan =
+      [&] (auto root, auto edge, int rays, DisplayColor c, int hand = 1) {
+        const auto ray = [&] (int i, bool tip) {
+          const auto v = .5f * i / rays;
+          const auto shade = i % 2 ? .77f : 1.12f;
+          const auto color =
+            tip ? dye (c, pearl, .14f) : dye (c, look.back, .44f);
+          paint (scale_display (color, shade * scale_factor[one]));
+          dl.normal (unit_direction (normalized (Vec3 (.08f, .13f, hand))));
+          const auto a = root (v);
+          dl.vertex (tip ? a + (edge (v) - a) * (i % 2 ? .96f : 1.f) : a);
+        };
+        for (int i = 0; i < 2 * rays; ++i) {
+          ray (i, false);
+          ray (i, true);
+          ray (i + 1, true);
+          ray (i, false);
+          ray (i + 1, true);
+          ray (i + 1, false);
+        }
       };
-    const position_t root = spine (1.0f * proportion[one]);
-    const direction_t tail_along = unit_or (
-      spine (1.0f * proportion[one]) - spine (0.9f * proportion[one]), ahead);
-    const meters_t tail = 0.30f * body;
-    const position_t fork = root + shift (along (tail_along, tail * 0.7f));
-    fin (root,
-         root + shift (along (tail_along, tail)) +
-           shift (along (back, 0.55f * depth)),
-         fork);
-    fin (root,
-         fork,
-         root + shift (along (tail_along, tail)) -
-           shift (along (back, 0.55f * depth)));
-    const scale_factor_t sail = (look.sail ? 1.0f : 0.45f) * scale_factor[one];
-    fin (spine (0.35f * proportion[one]) + shift (along (back, 0.45f * depth)),
-         spine (0.40f * proportion[one]) +
-           shift (along (
-             back, depth * (0.5f + 0.5f * sail.numerical_value_in (one)))),
-         spine ((look.sail ? 0.70f : 0.62f) * proportion[one]) +
-           shift (along (back, 0.40f * depth)));
-    // Pectorals by the gills.
-    const auto aside =
-      [&] (const direction_t& way, meters_t by, scale_factor_t more) {
-        return shift (along (way, by) * more.numerical_value_in (one));
+    dl.material (.025f, .47f, .09f);
+    const auto tail = [&] (auto v) {
+      const auto h = 2.f * v - 1.f, a = std::abs (h);
+      const auto fork = cod ? -.04f : silver ? .115f : .068f;
+      return point (1.196f + a * a * fork - .022f * a,
+                    h * (pike ? 1.66f : 1.03f),
+                    .04f * h);
+    };
+    fan (
+      [&] (auto v) {
+        return point (.975f, .48f * (v - .5f) + rise (1.f), 0.f);
+      },
+      tail,
+      12,
+      look.fin);
+    const auto dorsal =
+      [&] (auto start, auto end, auto height, int rays, DisplayColor web) {
+        const auto root = [&] (auto v) {
+          const auto x = std::lerp (start, end, v);
+          return point (
+            x, rise (x) + std::copysign (size (x) * .84f, height), 0.f);
+        };
+        fan (
+          root,
+          [&] (auto v) {
+            const auto x = std::lerp (start, end, v);
+            const auto tall = std::pow (1.f - v, look.sail ? .28f : .72f);
+            return point (x + .065f + .035f * v,
+                          rise (x) + std::copysign (size (x), height) +
+                            height * tall,
+                          .035f * v);
+          },
+          rays,
+          web);
       };
-    for (const int hand : { 1, -1 }) {
-      const scale_factor_t sign = static_cast<float> (hand) * scale_factor[one];
-      fin (spine (0.22f * proportion[one]) + aside (side, width, 0.8f * sign) -
-             shift (along (back * 0.1f, depth)),
-           spine (0.36f * proportion[one]) + aside (side, width, 1.9f * sign) -
-             shift (along (back * 0.35f, depth)),
-           spine (0.30f * proportion[one]) + aside (side, width, 0.8f * sign) -
-             shift (along (back * 0.3f, depth)));
+    if (cod) {
+      dorsal (.27f, .41f, .59f, 6, look.fin);
+      dorsal (.47f, .65f, .42f, 7, look.fin);
+      dorsal (.71f, .89f, .40f, 6, look.fin);
+      dorsal (.49f, .65f, -.41f, 6, look.fin);
+    } else if (pike) {
+      dorsal (.72f, .91f, .92f, 8, look.fin);
+    } else if (look.bars) {
+      dorsal (.29f, .55f, .71f, 9, look.back);
+      dorsal (.59f, .76f, .41f, 6, look.fin);
+    } else {
+      dorsal (look.sail ? .27f : .43f,
+              look.sail ? .71f : .62f,
+              look.sail ? 1.05f : .55f,
+              9,
+              look.fin);
+      if (!silver)
+        dorsal (.80f, .84f, .22f, 3, look.fin);
     }
-    // An eye each side.
-    dl.color (0.04f, 0.04f, 0.04f);
-    for (const int hand : { 1, -1 }) {
-      const scale_factor_t sign = static_cast<float> (hand) * scale_factor[one];
-      const position_t eye = spine (0.09f * proportion[one]) +
-                             aside (side, width, 0.75f * sign) +
-                             shift (along (back, 0.22f * depth));
-      const meters_t e = 0.10f * depth + 0.004f * u::m;
-      dl.normal (side * sign.numerical_value_in (one));
-      dl.vertex (eye + shift (along (back, e)));
-      dl.vertex (eye + shift (along (ahead, e)));
-      dl.vertex (eye - shift (along (back, e)));
-      dl.vertex (eye + shift (along (back, e)));
-      dl.vertex (eye - shift (along (back, e)));
-      dl.vertex (eye - shift (along (ahead, e)));
+    dorsal (.71f, .86f, pike ? -.82f : -.44f, 7, look.fin);
+    // Scale flecks, the gill cover and eyes follow the skin, including
+    // the bend of a hooked fish. Both sides are visible in a swing.
+    const auto radius = (depth / body).numerical_value_in (one);
+    const auto gill = pike ? .29f : .226f;
+    const auto eye = pike ? .179f : .123f;
+    for (const int hand : { -1, 1 }) {
+      dl.normal (north * hand);
+      const auto disc =
+        [&] (auto x, auto y, auto r, auto lift, DisplayColor c, int sides) {
+          paint (c);
+          const auto edge = [&] (int i) {
+            const auto a = tau * i / sides;
+            return surface (x + radius * r * libm::cos (a),
+                            y + r * libm::sin (a),
+                            hand,
+                            lift);
+          };
+          const auto centre = surface (x, y, hand, lift + .025f);
+          for (int i = 0; i < sides; ++i) {
+            dl.vertex (centre);
+            dl.vertex (edge (i));
+            dl.vertex (edge (i + 1));
+          }
+        };
+      if (look.spots || look.pale_spots) {
+        for (int i = 0; i < (pike ? 39 : 28); ++i) {
+          const auto seed = fish.seed + i * 19u;
+          const auto x = gill + .04f + .56f * hash_lane (seed, 4);
+          const auto y =
+            rise (x) + size (x) * (hash_lane (seed, 5) * 1.15f - .43f);
+          const auto r = .042f + .049f * hash_lane (seed, 6);
+          const bool red = fish.kind == FishKind::brown_trout && i % 4 == 1;
+          if (red)
+            disc (x, y, r * 1.52f, .034f, pearl, 7);
+          disc (x,
+                y,
+                r,
+                .047f,
+                red               ? DisplayColor (.92f, .19f, .065f)
+                : look.pale_spots ? pearl
+                                  : dark,
+                6);
+        }
+      }
+      const auto stripe = [&] (auto curve, DisplayColor c, int steps) {
+        paint (c);
+        for (int i = 0; i < steps; ++i) {
+          const auto a = 1.f * i / steps, b = 1.f * (i + 1) / steps;
+          dl.vertex (curve (a, 0));
+          dl.vertex (curve (b, 0));
+          dl.vertex (curve (b, 1));
+          dl.vertex (curve (a, 0));
+          dl.vertex (curve (b, 1));
+          dl.vertex (curve (a, 1));
+        }
+      };
+      // A silver lateral line down each flank, bending over the fin.
+      stripe (
+        [&] (auto v, int rim) {
+          const auto x = gill + (.978f - gill) * v;
+          return surface (x,
+                          rise (x) +
+                            (.17f - .16f * v + (cod ? .061f : .026f) * rim) *
+                              size (x),
+                          hand,
+                          .015f);
+        },
+        dye (flank, pearl, cod ? .95f : .64f),
+        18);
+      for (int i = 0; i < 2; ++i)
+        stripe (
+          [&] (auto v, int rim) {
+            const auto y = .64f - 1.19f * v;
+            return surface (gill - .026f * y - .132f * y * y -
+                              .012f * (i + rim),
+                            y,
+                            hand,
+                            .044f);
+          },
+          i ? sheen : dye (look.back, dark, .72f),
+          10);
+      stripe (
+        [&] (auto v, int rim) {
+          const auto x = .002f + v * (pike ? .173f : .108f);
+          return surface (x,
+                          rise (x) - (.086f + .042f * rim) * size (x) - .1f * v,
+                          hand,
+                          .026f);
+        },
+        dark,
+        7);
+      const auto iris = fish.kind == FishKind::roach
+                          ? DisplayColor (1.f, .31f, .08f)
+                          : DisplayColor (.99f, .77f, .26f);
+      disc (eye, .228f, .197f, .060f, dark, 14);
+      disc (eye, .228f, .155f, .078f, iris, 14);
+      disc (eye - .003f, .228f, .103f, .098f, dark, 12);
+      disc (eye - .04f * radius, .271f, .037f, .132f, pearl, 7);
+      // A swept pectoral and a shorter lower fin.
+      fan (
+        [&] (auto v) {
+          return surface (gill + .01f * v, -.13f - .21f * v, hand, .026f);
+        },
+        [&] (auto v) {
+          return point (gill + .128f + .035f * std::sin (v * 3.14f),
+                        -.29f - .36f * v,
+                        hand * 1.33f);
+        },
+        6,
+        look.fin,
+        hand);
+      fan (
+        [&] (auto v) {
+          return point (.40f + .065f * v, rise (.4f) - .78f, hand * .44f);
+        },
+        [&] (auto v) {
+          return point (
+            .51f + .068f * v, rise (.4f) - 1.34f + .14f * v, hand * .69f);
+        },
+        4,
+        look.fin,
+        hand);
     }
+    if (cod) {
+      const auto chin = point (.092f, -.48f, 0.f);
+      paint (look.belly);
+      dl.normal (north);
+      dl.vertex (chin);
+      dl.vertex (point (.105f, -.46f, 0.f));
+      dl.vertex (point (.118f, -.94f, 0.f));
+    }
+    dl.plain ();
+    dl.pop ();
   }
 }

@@ -995,7 +995,7 @@ namespace moppe::game {
       lying.lean_toward =
         radians_value (around + 1.9f * u::rad) * heading[u::rad];
       lying.cooked = cooked;
-      draw_mushroom (dl, lying, at);
+      draw_mushroom (dl, lying, at, true);
     }
     dl.end ();
     dl.state (render::DrawState ());

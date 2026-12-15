@@ -787,10 +787,24 @@ namespace moppe::game {
             complement (ease (.065f * u::s, .16f * u::s, walker.airborne)));
     const blend_weight_t resting =
       scaled (complement (gait), complement (tuck));
-    const auto adjust =
-      walker.hose || walker.rod || walker.rope_end || walker.holding_phone
-        ? proportion_t {}
-        : walker.adjusting_pack;
+    // Settle into a squat with both soles still planted. On the run
+    // the same reach shortens to a passing stoop.
+    const auto picking = !walker.hose && !walker.rod && !walker.rope_end &&
+                         !walker.holding_phone && !walker.canteen &&
+                         walker.pick_age < WalkerPose::pick_time;
+    const auto reach =
+      picking
+        ? scaled (ease (0.f * u::s, .30f * u::s, walker.pick_age),
+                  ease (WalkerPose::pick_time, .54f * u::s, walker.pick_age),
+                  complement (air))
+        : blend_weight_t {};
+    const auto stoop = scaled (reach,
+                               ease (.68f * u::s, .35f * u::s, walker.pick_age),
+                               complement (.69f * moving));
+    const auto adjust = picking || walker.hose || walker.rod ||
+                            walker.rope_end || walker.holding_phone
+                          ? proportion_t {}
+                          : walker.adjusting_pack;
     const auto take_strap = ease (0.f * part, .77f * part, adjust);
     const auto hoist = ease (.73f * part, 1.f * part, adjust);
     const proportion_t phase = walker.stride_phase;
@@ -1134,6 +1148,10 @@ namespace moppe::game {
       at_height (plan (pelvis_plan),
                  mix (height, y_of (walker.position) + 0.94f * u::m, tuck));
 
+    k.pelvis = moved (k.pelvis,
+                      along (up, scaled (-.37f * u::m, stoop)) +
+                        along (forward, scaled (-.14f * u::m, stoop)));
+
     // Keep moving through the apex. How far the leg comes forward
     // follows the travel direction, so a backward takeoff doesn't
     // have to swap the two knees in mid-air.
@@ -1197,6 +1215,7 @@ namespace moppe::game {
       stepping);
     const radians_t lean =
       0.036f * u::rad - .17f * inertia + scaled (.075f * u::rad, hoist) +
+      scaled (.94f * u::rad, stoop) +
       scaled (mix (0.05f * u::rad, 0.275f * u::rad, running), moving, drive) +
       scaled (.138f * u::rad * scalar_value (timing.incline), moving, drive) +
       scaled (.15f * u::rad, tuck, complement (rise)) +
@@ -1243,7 +1262,8 @@ namespace moppe::game {
     const radians_t nod =
       std::clamp<radians_t> (
         walker.look_pitch * 0.6f, -0.5f * u::rad, 0.45f * u::rad) -
-      lean * 0.24f - scaled (.195f * u::rad, take_strap) +
+      lean * 0.24f - scaled (.195f * u::rad, take_strap) -
+      scaled (.36f * u::rad, reach) +
       scaled ((.034f + .012f * scalar_value (breath)) * u::rad, resting);
     const radians_t glance =
       scaled (.12f * u::rad, take_strap) +
@@ -1368,6 +1388,32 @@ namespace moppe::game {
       k.relax[1] += scaled (.19f * blend_weight[one], take_strap);
     }
 
+    if (reach > blend_weight_t {}) {
+      const auto lift = ease (.34f * u::s, .62f * u::s, walker.pick_age);
+      // Reach past the knee, then draw the cap across the chest.
+      const auto grip =
+        moved (k.shoulder[1],
+               along (forward, mix (.24f * u::m, .36f * u::m, lift)) +
+                 along (right, mix (.09f * u::m, -.34f * u::m, lift)) -
+                 along (up, mix (.55f * u::m, .24f * u::m, lift)));
+      grasp (k,
+             1,
+             grip,
+             { tilted (-up, forward, .45f * u::rad), right },
+             direction_value (right) - direction_value (forward) * .6f,
+             reach);
+      // The basket stays level and above the moss.
+      const auto handle =
+        moved (k.shoulder[0],
+               along (forward, .11f * u::m) - along (right, .19f * u::m) -
+                 along (up, .32f * u::m));
+      grasp (k,
+             0,
+             handle,
+             { -up, -right },
+             -direction_value (right) - direction_value (forward),
+             stoop);
+    }
     hold_equipment (k, walker, chest_right, time);
     return k;
   }

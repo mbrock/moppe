@@ -69,7 +69,8 @@ namespace moppe::game {
   // picking animation pass their own world-space `at`.
   void draw_mushroom (render::DrawList& list,
                       const MushroomSite& site,
-                      const position_t& at);
+                      const position_t& at,
+                      bool close = false);
   void draw_mushroom (render::DrawList& list, const MushroomSite& site);
 
   // The planned mushrooms on the ground: meshes built tile by tile as the

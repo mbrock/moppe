@@ -2,6 +2,7 @@
 #include <moppe/render/renderer.hh>
 
 #include <moppe/environment.hh>
+#include <moppe/game/fishing.hh>
 #include <moppe/terrain/torus.hh>
 
 #if defined(__APPLE__)
@@ -1113,6 +1114,7 @@ namespace moppe {
     }
 
     void Hud::load (render::Renderer& renderer) {
+      m_guide = FieldGuide::print (renderer);
       try {
         m_font = render::Font::load (renderer, "fonts/Geomini-Regular.ttf");
       } catch (const std::exception& error) {
@@ -1516,7 +1518,79 @@ namespace moppe {
       }
     }
 
-    void Hud::draw_basket (render::TextList& text,
+    // The latest find has a moment in the corner. Keep the centre
+    // free to follow the line and to see what else is underfoot.
+    void Hud::draw_find (DrawList& dl,
+                         render::TextList& text,
+                         int plate,
+                         std::string name,
+                         const std::string& note,
+                         bool warning,
+                         opacity_t alpha,
+                         points_t width,
+                         points_t height) const {
+      if (!m_guide || name.empty ())
+        return;
+      const auto size =
+        std::min ({ 214.f * u::pt, .39f * height, .41f * width });
+      const auto cx = width - .61f * size;
+      const auto cy =
+        .432f * size - size * .046f * (1.f - opacity_value (alpha));
+      const auto ink = DisplayColor (.99f, .972f, .87f);
+      const auto gold = warning ? DisplayColor (1.f, .50f, .32f)
+                                : DisplayColor (1.f, .795f, .43f);
+      const auto dark = DisplayColor (.035f, .09f, .094f);
+      const auto pt = [&] (auto x, auto y) {
+        dl.vertex (points_value (cx + size * x), points_value (cy + size * y));
+      };
+      hud_state (dl);
+      constexpr int steps = 80;
+      const auto at = [&] (int i, auto r, auto y) {
+        const auto angle = 2.f * PI * i / steps;
+        pt (r * std::cos (angle), y + r * std::sin (angle));
+      };
+      dl.begin (render::Prim::TriangleFan);
+      dl.color (dark, opacity_value (.94f * alpha));
+      pt (0.f, .091f);
+      for (int i = 0; i <= steps; ++i)
+        at (i, .37f, .091f);
+      dl.end ();
+      dl.begin (render::Prim::TriangleStrip);
+      for (int i = 0; i <= steps; ++i) {
+        dl.color (dark, opacity_value (.94f * alpha));
+        at (i, .367f, .091f);
+        dl.color (dark, 0.f);
+        at (i, .40f, .091f);
+      }
+      dl.end ();
+      dl.begin (render::Prim::TriangleStrip);
+      dl.color (gold, opacity_value (.79f * alpha));
+      for (int i = 0; i <= steps; ++i) {
+        at (i, .349f, .091f);
+        at (i, .354f, .091f);
+      }
+      dl.end ();
+      const bool fish = plate < fish_kind_count;
+      const auto span =
+        (fish ? 1.f : .811f) * size * (.91f + .09f * opacity_value (alpha));
+      FieldGuide::draw (
+        dl, *m_guide, plate, cx, cy - .021f * size, span, alpha);
+      dl.state (render::DrawState ());
+      name[0] =
+        static_cast<char> (std::toupper (static_cast<unsigned char> (name[0])));
+      TextStyle style;
+      style.size = points_value (size) * (name.size () > 13 ? .058f : .087f);
+      style.alpha = opacity_value (alpha);
+      tint (style, ink);
+      draw_shaded (text, cx, cy + .281f * size, name, style, TextAlign::Center);
+      style.size = points_value (size) * .063f;
+      style.tracking = .06f;
+      tint (style, gold);
+      draw_shaded (text, cx, cy + .368f * size, note, style, TextAlign::Center);
+    }
+
+    void Hud::draw_basket (render::DrawList& dl,
+                           render::TextList& text,
                            const HudState& st,
                            seconds_t dt,
                            points_t width,
@@ -1538,7 +1612,17 @@ namespace moppe {
       // A pick is celebrated for a moment just above the prompt.
       const opacity_t fresh =
         said (st.reached_age, 0.12f * u::s, 1.4f * u::s, 0.8f * u::s);
-      if (fresh > unseen && st.reached_name) {
+      if (fresh > unseen && st.reached_name && st.reached_kind && m_guide) {
+        draw_find (dl,
+                   text,
+                   FieldGuide::plate (*st.reached_kind),
+                   st.reached_name,
+                   st.reached_refused ? "Poisonous" : "Picked",
+                   st.reached_refused,
+                   ease (fresh),
+                   width,
+                   height);
+      } else if (fresh > unseen && st.reached_name) {
         TextStyle cheer;
         cheer.size = st.reached_refused ? 15.0f : 21.0f;
         tint (cheer, ink);
@@ -1570,7 +1654,20 @@ namespace moppe {
       // A fish landed, or lost, where a pick is celebrated.
       const opacity_t caught =
         said (st.catch_age, 0.2f * u::s, 3.0f * u::s, 1.0f * u::s);
-      if (caught > unseen && st.catch_note) {
+      if (caught > unseen && st.caught && m_guide &&
+          st.catch_age < st.reached_age) {
+        const auto cm = std::lround (meters_value (st.caught->length) * 100.f);
+        draw_find (dl,
+                   text,
+                   FieldGuide::plate (st.caught->kind),
+                   fish_name (st.caught->kind),
+                   std::to_string (cm) + " cm",
+                   false,
+                   ease (caught),
+                   width,
+                   height);
+      } else if (caught > unseen && st.catch_note &&
+                 st.catch_age < st.reached_age) {
         TextStyle word;
         word.size = 21.0f;
         tint (word, ink);
@@ -2940,7 +3037,7 @@ namespace moppe {
       if (!st.phone_open) {
         draw_waymarks (text, st, dt, width, height);
         draw_gauge (text, st, dt, width, height);
-        draw_basket (text, st, dt, width, height);
+        draw_basket (dl, text, st, dt, width, height);
         draw_canteen (dl, text, st, width, height);
       }
       draw_clock (text, st, dt, width, height);

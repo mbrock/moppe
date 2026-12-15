@@ -22,9 +22,13 @@ namespace moppe::game {
                       Footing footing = {},
                       BlobShadow* shadow = nullptr);
 
-  // Destination of a mushroom rising into the moving basket.
-  position_t
-  basket_rim (const WalkerPose& walker, seconds_t time, Footing footing = {});
+  // One cap leaving the moss and dropping into the basket.
+  void render_pick (render::DrawList& draw,
+                    const WalkerPose& walker,
+                    seconds_t time,
+                    MushroomSite cap,
+                    const position_t& base,
+                    Footing footing);
 
   // The basket alone, where the walker's hand holds it: what a walker
   // seeing through their own eyes finds when looking down.

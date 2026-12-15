@@ -470,36 +470,16 @@ namespace moppe {
                       logic ().m_nests,
                       frame.camera.position,
                       m_places.layout.period);
-      // The mushroom just picked rises from the moss into the basket.
-      if (actors.walker && !basket.picked.empty () && !basket.last_refused &&
+      if (actors.walker && actors.walker->pick_age < WalkerPose::pick_time &&
+          !m_basket_contents.empty () && !basket.picked.empty () &&
           m_mushrooms.has_site (basket.picked.back ())) {
-        const seconds_t age =
-          seconds_between (logic ().m_total_time, basket.last_reach_time);
-        constexpr seconds_t rise_time = 0.45f * u::s;
-        if (age >= 0.0f * u::s && age < rise_time) {
-          const proportion_t t =
-            (age / rise_time).numerical_value_in (one) * proportion[one];
-          MushroomSite rising = m_mushrooms.site (basket.picked.back ());
-          position_t rising_base = m_mushrooms.base_near (
-            basket.picked.back (), actors.walker->position);
-          const position_t to =
-            basket_rim (*actors.walker,
-                        frame.lighting.time,
-                        { &surface (), &world_ground ().trunks });
-          const meters_t arc =
-            0.35f * libm::sin (PI * t.numerical_value_in (one) * u::rad) * u::m;
-          rising_base += quantity_cast<isq::position_vector> (
-            (to - rising_base) * t.numerical_value_in (one) +
-            displacement (0.0f * u::m, arc, 0.0f * u::m));
-          rising.scale *= 1.0f - 0.5f * t.numerical_value_in (one);
-          rising.yaw += 3.0f * t.numerical_value_in (one) * heading[u::rad];
-          m_world_dl.state (render::DrawState ());
-          m_world_dl.lit (true);
-          m_world_dl.fogged (true);
-          m_world_dl.begin (render::Prim::Triangles);
-          draw_mushroom (m_world_dl, rising, rising_base);
-          m_world_dl.end ();
-        }
+        render_pick (m_world_dl,
+                     *actors.walker,
+                     frame.lighting.time,
+                     m_basket_contents.back (),
+                     m_mushrooms.base_near (basket.picked.back (),
+                                            actors.walker->position),
+                     { &surface (), &world_ground ().trunks });
       }
       if (m_air_mail)
         m_air_mail->draw (
