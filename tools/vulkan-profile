@@ -92,6 +92,12 @@ def capture(args, scratch):
     for key in ("MOPPE_DEMO", "MOPPE_WALK", "MOPPE_WALK_CAMERA"):
         env.pop(key, None)
     env.update(SCENES[args.scene])
+    env.pop("MOPPE_VULKAN_PROBE", None)
+    if args.shader:
+        import vulkan_shader
+        probe, shader = vulkan_shader.prepare(
+            root, game.parent, scratch, args.shader, args.lines)
+        env["MOPPE_VULKAN_PROBE"] = str(probe)
     run = subprocess.run([game, "--windowed", "--inactive", "--window-size",
                           args.size, "--seed", "123", "--render-scale", "0.5",
                           "--screenshot", shot], env=env, text=True,
@@ -107,6 +113,11 @@ def capture(args, scratch):
         report, events = analyze(stream, count)
     report.update(gpu=gpu, scene=args.scene, size=args.size, render_scale=.5,
                   breakdown=args.breakdown)
+    if args.shader:
+        print("Instrumented shader: pass timings include probe overhead.")
+        serials = sorted({e["args"]["frame"] for e in events})
+        vulkan_shader.summarize(probe, shader, serials)
+        report["shader"] = shader
     args.out.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(shot, args.out / "capture.png")
     with (args.out / "trace.json").open("w") as out:
@@ -128,7 +139,11 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=int, default=5)
     parser.add_argument("--breakdown", action="store_true",
                         help="split the main scene into subsystem passes")
+    parser.add_argument("--shader", help="probe a stage, e.g. water.vertex")
+    parser.add_argument("--lines", type=int, nargs="+", help="Luv source lines")
     args = parser.parse_args()
+    if bool(args.shader) != bool(args.lines):
+        parser.error("use --shader and --lines together")
     if not 1 <= args.seconds <= 120:
         parser.error("--seconds must be between 1 and 120")
     with tempfile.TemporaryDirectory() as tmp:

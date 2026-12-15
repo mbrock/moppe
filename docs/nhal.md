@@ -659,6 +659,44 @@ lock and may require replay. Avoid changing card-wide clock settings for
 RGP on the shared worker. Use RenderDoc for draw inspection or Tracy for
 CPU correlation; neither is required for the pass budget.
 
+### Time a Luv expression on RADV
+
+Start with a pass budget, then choose a stage from `build/nhal-world/`
+and expression lines in its `.json` source file. For example:
+
+```sh
+nix develop -c tools/vulkan-profile /tmp/shore ride --breakdown \
+  --shader water.vertex --lines 236 237 241 278
+```
+
+`luv-shaderc --spirv-lines` maps SPIR-V results to Lisp forms. Generated
+expressions inherit the abstraction call site. The tool checks that the
+module matches the build without debug records, brackets the first through
+last result for each selected line, validates the temporary module and
+substitutes it for this run only. Pick up to 63 disjoint spans. A span
+can include nested expressions and other lines. Try a narrower expression
+if a line spans branches without a common start or has no mapped result.
+
+Read `shader.regions` in `profile.json`. Line 0 measures an empty pair of
+device clock reads at entry. One active lane per wave (Vulkan subgroup)
+records elapsed ticks, wave count and active lane count at the end of each
+span. Counts are totals over measured frames. The terminal shows counts per
+frame and mean ticks per wave. This needs `VK_KHR_shader_clock`, subgroup
+arithmetic and storage atomics in the chosen stage.
+
+On chapel at `628cb600`, 407,122 of 1,262,143 water vertex invocations per
+ride frame reached `coarse-shore-level` (line 241). It measured 480 ticks
+per wave (487 when probed alone), versus 73 for ground height, 30 for the
+sheet and 3 for the wet-cell test. Check the eight neighbor comparisons
+first: the lowered span contains 510 `OpImageFetch` instructions across
+alternative paths. `static_ops` counts instructions in the module, not
+fetches executed by a vertex.
+
+Use this to choose experiments. The clock includes stalls and scheduling,
+waves overlap, and the driver can move work across clock reads. Probes can
+change optimization and pass times. Never add ticks to estimate frame time
+or treat them as instruction samples. Verify any saving without probes.
+
 ## The WebGPU device
 
 `moppe/nhal/webgpu/` is NHAL on WebGPU, through Dawn's `webgpu.h` as

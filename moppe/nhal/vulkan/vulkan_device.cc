@@ -46,6 +46,9 @@ namespace moppe::nhal {
     constexpr std::uint32_t max_bindings = 16;
     constexpr std::uint32_t play_timestamps = 64;
     constexpr std::uint32_t profile_timestamps = 256;
+    // tools/vulkan_shader.py: 64 probes, four uints each, at binding 15.
+    constexpr std::uint32_t probe_bytes = 64 * 16;
+    constexpr std::uint32_t probe_binding = 15;
     // luv-shaderc's bases for each family within set 0.
     constexpr std::uint32_t texture_base = 16;
     constexpr std::uint32_t storage_texture_base = 32;
@@ -159,6 +162,7 @@ namespace moppe::nhal {
       VkDescriptorSetLayout set = VK_NULL_HANDLE;
       VkPipelineLayout pipeline = VK_NULL_HANDLE;
       std::vector<Resource> resources; // the pushed ones, samplers aside
+      bool probed = false;
     };
 
     struct VkPipelineRow {
@@ -212,6 +216,12 @@ namespace moppe::nhal {
           m_profile << m_timestamp_bits << '\t' << m_ms_per_tick << '\n';
           // The optional scene breakdown can exceed 32 passes.
           m_timestamp_limit = profile_timestamps;
+          if (const char* probe = moppe::environment ("MOPPE_VULKAN_PROBE")) {
+            m_probe_path = probe;
+            m_probe_stage = m_probe_path.substr (m_probe_path.rfind ('/') + 1);
+            m_probe_results.exceptions (std::ios::failbit | std::ios::badbit);
+            m_probe_results.open (m_probe_path + ".bin", std::ios::binary);
+          }
         }
         create_device ();
         create_frames ();
@@ -687,6 +697,8 @@ namespace moppe::nhal {
                     arena_tag,
                     arena_capacity,
                     0 };
+        if (m_probe_results.is_open ())
+          std::memset (allocate (probe_bytes, 256).data, 0, probe_bytes);
         m_current_backbuffer = m_backbuffers[m_image_index];
         frame.labels.clear ();
         frame.timestamps = 0;
@@ -1007,6 +1019,17 @@ namespace moppe::nhal {
       void end_frame () override {
         Frame& frame = m_frames[m_slot];
         VkTextureRow& back = m_textures[m_current_backbuffer];
+        if (m_probe_results.is_open ()) {
+          VkMemoryBarrier2 host { VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+          host.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+          host.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
+          host.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+          host.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+          VkDependencyInfo dep { VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+          dep.memoryBarrierCount = 1;
+          dep.pMemoryBarriers = &host;
+          vkCmdPipelineBarrier2 (m_cb, &dep);
+        }
         if (m_capture_request)
           encode_capture (back);
         if (m_surface)
@@ -1090,6 +1113,8 @@ namespace moppe::nhal {
         // The SDL host drains the device but leaves it alive at exit.
         if (m_profile.is_open ())
           m_profile.flush ();
+        if (m_probe_results.is_open ())
+          m_probe_results.flush ();
       }
 
       FrameTiming next_frame_timing () const override {
@@ -1329,6 +1354,15 @@ namespace moppe::nhal {
         };
         if (m_surface)
           extensions.push_back (VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+        VkPhysicalDeviceShaderClockFeaturesKHR clocks {
+          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CLOCK_FEATURES_KHR
+        };
+        if (m_probe_results.is_open ()) {
+          extensions.push_back (VK_KHR_SHADER_CLOCK_EXTENSION_NAME);
+          clocks.shaderDeviceClock = VK_TRUE;
+          clocks.pNext = want.pNext;
+          want.pNext = &clocks;
+        }
         VkPhysicalDevicePresentId2FeaturesKHR want_id2 {
           VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR
         };
@@ -1991,6 +2025,15 @@ namespace moppe::nhal {
             layout->resources.push_back (r);
           bindings.push_back (b);
         }
+        if (!m_probe_stage.empty () &&
+            m_probe_stage.starts_with (std::string (program.name) + ".")) {
+          for (const auto& b : bindings)
+            if (b.binding == probe_binding)
+              throw std::runtime_error ("Shader already uses probe binding");
+          bindings.push_back ({ probe_binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                1, VK_SHADER_STAGE_ALL, nullptr });
+          layout->probed = true;
+        }
         VkDescriptorSetLayoutCreateInfo set {
           VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
         };
@@ -2023,6 +2066,20 @@ namespace moppe::nhal {
         };
         info.codeSize = code.spirv.size_bytes ();
         info.pCode = code.spirv.data ();
+        std::vector<std::uint32_t> instrumented;
+        if (!m_probe_stage.empty () &&
+            m_probe_stage == std::string (program->name) + "." + stage + ".spv") {
+          std::ifstream input (m_probe_path, std::ios::binary | std::ios::ate);
+          const auto bytes = input.tellg ();
+          if (bytes < 20 || bytes % 4)
+            throw std::runtime_error ("Invalid shader probe module");
+          instrumented.resize (bytes / 4);
+          input.seekg (0);
+          if (!input.read (reinterpret_cast<char*> (instrumented.data ()), bytes))
+            throw std::runtime_error ("Cannot read shader probe module");
+          info.pCode = instrumented.data ();
+          info.codeSize = bytes;
+        }
         VkShaderModule module;
         check (vkCreateShaderModule (m_device, &info, nullptr, &module),
                "shader module");
@@ -2105,6 +2162,15 @@ namespace moppe::nhal {
               info.imageView = use_texture (handle, storage);
             w.pImageInfo = &info;
           }
+        }
+        if (layout.probed) {
+          auto& w = writes[count++];
+          w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+          w.dstBinding = probe_binding;
+          w.descriptorCount = 1;
+          w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+          buffers[buffer_count] = { m_frames[m_slot].arena.buffer, 0, probe_bytes };
+          w.pBufferInfo = &buffers[buffer_count];
         }
         if (count)
           m_push_descriptors (
@@ -2236,6 +2302,12 @@ namespace moppe::nhal {
               frame.timestamps < 2)
             continue;
           frame.resolved = true;
+          if (m_probe_results.is_open ()) {
+            m_probe_results.write (
+              reinterpret_cast<const char*> (&frame.serial), sizeof frame.serial);
+            m_probe_results.write (
+              static_cast<const char*> (frame.arena.mapped), probe_bytes);
+          }
           std::array<std::uint64_t, profile_timestamps> ticks;
           if (vkGetQueryPoolResults (m_device,
                                      frame.queries,
@@ -2391,6 +2463,8 @@ namespace moppe::nhal {
       std::uint32_t m_timestamp_bits = 64;
       std::uint32_t m_timestamp_limit = play_timestamps;
       std::ofstream m_profile;
+      std::string m_probe_path, m_probe_stage;
+      std::ofstream m_probe_results;
       double m_ms_per_tick = 1e-6;
       VkDevice m_device = VK_NULL_HANDLE;
       VkQueue m_queue = VK_NULL_HANDLE;
