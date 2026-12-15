@@ -595,6 +595,11 @@ build, test, and change the code; read this when working on a feature.
     seconds of scratches per player. The network reuses the idle pack
     gesture byte for skating effort and braking. A flag preserves the
     leading foot as the skater turns sideways to stop.
+  - Look down along the blades for trapped air, pressure cracks with a
+    deeper refracted edge and frost collecting downwind. Clear ice mirrors
+    the hills and skater. The frozen sheet stays still as the water flows
+    underneath. Compare the chase view with `MOPPE_WALK_CAMERA=blades`
+    and `MOPPE_WALK_CAMERA=side` on the `skate` recording.
 - To ski, open the vehicle wheel (`§` or the backtick) and select **Ski
   run** on the Travel tab. This finds a natural downhill line in the
   snowfield near the snowmobile, if the world has one. On any snowfield,

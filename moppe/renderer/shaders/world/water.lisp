@@ -310,31 +310,59 @@
           (* (swizzle du :x) (+ k1 (* k3 (swizzle u :y))))
           (* (swizzle du :y) (+ k2 (* k3 (swizzle u :x)))))))
 
-;;; World-space half width of a pressure crack. Conserve its coverage
-;;; as it shrinks below a pixel, fading out on the flat tops of the noise.
-(define-shader-function ice-seam (field frequency width feather)
+;;; A piecewise planar stress field. Its zero contours run straight
+;;; across a plate and kink at the next joint, with none of the fat
+;;; loops of an isocontour of smooth noise. Return stress and gradient.
+(define-shader-function ice-stress (p lane)
+  (let* ((skew (vec2 (+ (swizzle p :x) (* 0.50 (swizzle p :y)))
+                     (* 0.866 (swizzle p :y))))
+         (above (> (dot (fract skew) (vec2 1.0 1.0)) 1.0))
+         (side (if above -1.0 1.0))
+         (i (if above (+ (floor skew) (vec2 1.0 1.0)) (floor skew)))
+         (a (plant-hash (cell-identity i) lane))
+         (b (plant-hash (cell-identity (+ i (vec2 side 0.0))) lane))
+         (c (plant-hash (cell-identity (+ i (vec2 0.0 side))) lane))
+         (gradient (* side (vec2 (- b a) (- c a)))))
+    (vec3 (+ (- a 0.50) (dot gradient (- skew i)))
+          (swizzle gradient :x)
+          (dot gradient (vec2 0.50 0.866)))))
+
+;;; Signed distance to the joint and its coverage normal to the crack.
+;;; Keep long glancing fractures fine instead of blurring across them.
+(define-shader-function ice-joint (field frequency dx dy)
   (let* ((gradient (swizzle field :yz))
          (slope (sqrt (max 0.0001 (dot gradient gradient))))
-         (d (/ (abs (- (swizzle field :x) 0.5))
-               (* frequency (max 0.12 slope))))
-         (radius (+ width feather)))
-    (* (- 1.0 (smoothstep 0.0 radius d))
-       (/ width radius) (smoothstep 0.05 0.23 slope))))
+         (normal (/ gradient slope))
+         (span (+ (abs (dot normal dx)) (abs (dot normal dy))))
+         (d (/ (swizzle field :x) (* frequency (max 0.12 slope)))))
+    (vec3 d (clamp (* 0.50 span) 0.001 0.12)
+          (smoothstep 0.066 0.19 slope))))
 
-;;; Small lenses of trapped air just below the skating surface. Scatter
-;;; one per cell, thin them out into pockets below the wind streaks, and
-;;; lose the individual pearls before they start to glitter in motion.
+(define-shader-function ice-seam (joint width)
+  (let* ((radius (+ width (swizzle joint :y))))
+    (* (- 1.0 (smoothstep 0.0 radius (abs (swizzle joint :x))))
+       (/ width radius) (swizzle joint :z))))
+
+;;; Flattened lenses of air trapped at the freezing front. Each larger
+;;; lens has a fine bright rim and a smaller bubble trailing underneath.
 (define-shader-function frozen-bubbles (xz footprint)
-  (let* ((p (* xz 3.8))
+  (let* ((p (* xz 3.2))
          (cell (cell-identity (floor p)))
          (ab (vec2 (plant-hash cell (uint 102))
                    (plant-hash cell (uint 103))))
-         (offset (- (fract p) (+ (vec2 0.13 0.13) (* ab 0.74))))
+         (offset (- (fract p) (+ (vec2 0.20 0.20) (* ab 0.60))))
          (r (plant-hash cell (uint 104)))
-         (radius (+ 0.023 (* 0.093 r r)))
-         (d (dot offset offset)))
-    (* (- 1.0 (smoothstep 0.0 (* radius radius) d))
-       (- 1.0 (smoothstep 0.009 0.032 footprint)))))
+         (radius (+ 0.023 (* 0.105 r r)))
+         (feather (max 0.01 (* 1.7 footprint)))
+         (d (sqrt (dot offset offset)))
+         (small (- offset (* radius (vec2 1.32 0.62))))
+         (lens (- 1.0 (smoothstep (- radius feather) (+ radius feather) d)))
+         (rim (smoothstep (* radius 0.44) radius d))
+         (second (- 1.0 (smoothstep 0.0 (+ (* radius radius 0.23)
+                                             (* feather feather))
+                                    (dot small small)))))
+    (* (+ (* lens (+ 0.49 (* 0.51 rim))) (* second 0.65))
+       (- 1.0 (smoothstep 0.009 0.037 footprint)))))
 
 ;;; One octave of ripples: the slope of noise at FREQUENCY cycles a metre,
 ;;; its lattice turned by the angle whose cosine and sine are C and S so
@@ -565,10 +593,12 @@
          (water-rise (/ (- (swizzle world :y) (swizzle relief :x))
                         (max 1.0 (swizzle relief :y))))
          (flat-basin (- 1.0 (smoothstep 0.018 0.055 sheet-slope)))
-         (frozen (* (smoothstep 0.58 0.70 water-rise)
-                    (- 1.0 running)
+         ;; A sheet firm enough to skate on at 0.62 relief must already
+         ;; look solid. Thin out at the flowing margin, as the mover does.
+         (frozen (* (smoothstep 0.598 0.622 water-rise)
+                    (- 1.0 (smoothstep 0.08 0.15 speed))
                     flat-basin
-                    (smoothstep 0.06 0.28 depth)))
+                    (smoothstep 0.018 0.15 depth)))
          ;; The pace the eye is shown.  A pool creeps at centimetres a
          ;; second, which the ripples' short cycle would show as nothing at
          ;; all, so the pattern never drifts slower than a stroll; faster
@@ -725,7 +755,12 @@
                             (- 1.0 running)
                             (- 1.0 (smoothstep 1.5 8.0 depth))
                             (sin (* 1.208305 (+ time (swizzle coast :x)))))))
-         (slope (* (+ (swizzle ripples :xy) coast-slope) (- 1.0 frozen)))
+         ;; A frozen sheet stays still, even in strong wind. A slight
+         ;; buckle breaks the reflection at the edges of the plates.
+         (ice-tilt (only-where (> frozen 0.005) (vec2 0.0 0.0)
+                     (* (swizzle (wave-noise (* xz 0.55) (uint 59)) :yz)
+                        0.005 (- 1.0 (smoothstep 0.15 0.75 footprint)))))
+         (slope (mix (+ (swizzle ripples :xy) coast-slope) ice-tilt frozen))
          (n (normalize (vec3 (* -1.0 (+ (swizzle slope :x) (swizzle tilt :x)
                                         (swizzle heave :x)))
                              1.0
@@ -830,7 +865,8 @@
          (tree-albedo (mix (srgb (vec3 0.10 0.19 0.09))
                            (srgb (vec3 0.56 0.38 0.11))
                            tree-warmth))
-         (hill-radiance (* hill-albedo
+         (hill-radiance (* (mix hill-albedo
+                                 (srgb (vec3 0.68 0.76 0.85)) frozen)
                            (+ sky-light
                               (* (swizzle sun-diffuse :xyz) hill-facing
                                  (max (swizzle light :y) 0.0) 0.55))))
@@ -849,23 +885,37 @@
                          (- 1.0 (smoothstep 0.0 0.45 (swizzle mirrored :y))))))
          (beyond (mix (mix (mix sky hill-radiance hill-hit)
                            tree-radiance tree-hit)
-                      bank banked))
+                      bank (* banked (- 1.0 frozen))))
          ;; On screen: march the mirrored ray out in strides that double,
          ;; from a stride as fine as the water's distance allows out past
          ;; three kilometres, until it passes behind the scene,
          ;; then halve the last stride down onto the surface it met.
          ;; Looking steeply down the water reflects too little to be worth
          ;; the march.
-         (worth (smoothstep 0.035 0.06 fresnel))
-         (dither (plant-hash (cell-identity (swizzle fragment :xy)) (uint 71)))
+         ;; Ice reflects appreciably even when looking down into it.
+         (worth (max (smoothstep 0.035 0.06 fresnel)
+                     (* (smoothstep 0.1 0.9 frozen)
+                        (- 1.0 (smoothstep 0.67 0.92 facing)))))
+         ;; In the first few metres, a doubling stride skips the skater's
+         ;; boots and leaves holes between the legs and their reflection.
+         ;; Use short strides on the nearby mirror and let them grow
+         ;; geometrically again beyond the skater.
+         (close-ice (and (> frozen 0.5) (< distance 9.0)))
+         (dither (interleaved-noise (swizzle fragment :xy)))
          (scene-uv-scale (swizzle scene-extent :xy))
          (scene-uv-max (- (vec2 1.0 1.0) (/ (vec2 0.5 0.5) (swizzle temporal :xy))))
          (march
-           (counted-fold (i (if (> worth 0.0) (uint 14) (uint 0))
+           (counted-fold (i (if (> worth 0.0)
+                                (if close-ice (uint 20) (uint 14)) (uint 0))
                           state (vec3 0.0 0.0 0.0)
                           :until (> (swizzle state :z) 0.5))
-             (let* ((reach (* (max 0.4 (* 0.012 distance))
-                              (expt 2.0 (+ (float i) dither))))
+             (let* ((step-no (+ (float i) dither))
+                    (reach (if close-ice
+                               (if (< step-no 10.0)
+                                   (* (+ 0.075 (* 0.023 step-no)) (+ step-no 0.65))
+                                   (* 3.25 (expt 2.0 (- step-no 10.0))))
+                               (* (max 0.4 (* 0.012 distance))
+                                  (expt 2.0 step-no))))
                     (c (* view-proj
                           (vec4 (+ world-rel (* mirrored reach)) 1.0)))
                     (w (max (swizzle c :w) 0.0001))
@@ -893,7 +943,8 @@
                          (< (swizzle march :z) 1.5))
                     1.0 0.0))
          (bracket
-           (counted-fold (j (uint 5) span (swizzle march :xy))
+           (counted-fold (j (if (> found 0.0) (uint 5) (uint 0))
+                          span (swizzle march :xy))
              (let* ((middle (* 0.5 (+ (swizzle span :x) (swizzle span :y))))
                     (c (* view-proj
                           (vec4 (+ world-rel (* mirrored middle)) 1.0)))
@@ -908,13 +959,23 @@
                (if (> scene-z ray-z)
                    (vec2 (swizzle span :x) middle)
                    (vec2 middle (swizzle span :y))))))
-         (met (scene-uv (* view-proj
-                           (vec4 (+ world-rel (* mirrored (swizzle bracket :y)))
-                                 1.0))
-                        (swizzle temporal :zw)))
+         (end-ray (* view-proj
+                     (vec4 (+ world-rel (* mirrored (swizzle bracket :y))) 1.0)))
+         (met (scene-uv end-ray (swizzle temporal :zw)))
+         ;; At the silhouette a ray may first cross behind a boot or an
+         ;; arm long after it left the skater. Thin those streaks out.
+         (confidence
+           (only-where (and close-ice (> found 0.0)) 1.0
+             (let* ((d (swizzle (sample-level beneath-depth nearest-clamp
+                                (* (clamp met (vec2 0.0 0.0) scene-uv-max)
+                                   scene-uv-scale) 0.0) :x))
+                    (gap (- (swizzle end-ray :w)
+                            (/ (swizzle end-ray :z) (max 1e-7 d))))
+                    (size (max 0.15 (* 0.28 (swizzle bracket :y)))))
+               (- 1.0 (smoothstep size (* 2.0 size) gap)))))
          (border (min (min (swizzle met :x) (- 1.0 (swizzle met :x)))
                       (min (swizzle met :y) (- 1.0 (swizzle met :y)))))
-         (trust (* found worth (smoothstep 0.0 0.07 border)))
+         (trust (* found worth confidence (smoothstep 0.0 0.07 border)))
          (seen (swizzle (sample-level beneath linear-clamp
                                       (* (clamp met (vec2 0.0 0.0) scene-uv-max)
                                          scene-uv-scale)
@@ -1157,37 +1218,41 @@
                     (rime (* (smoothstep 0.47 0.92 grain)
                              (mix 0.24 (smoothstep 0.38 0.91
                                        (swizzle streak :x)) near)))
-                    (chip (* 0.002 near (swizzle streak :yz)))
-                    (c-uv (+ (* xz 0.18) (* warp 0.52) chip))
-                    (c-uv2 (+ (* (vec2 (+ (* 0.72 (swizzle xz :x))
-                                          (* -0.69 (swizzle xz :y)))
-                                       (+ (* 0.69 (swizzle xz :x))
-                                          (* 0.72 (swizzle xz :y))))
-                                 0.40)
-                              (* warp 0.42)))
-                    ;; Estimate the distance to the fracture from its
-                    ;; field gradient. A constant threshold in noise space
-                    ;; made broad, painted loops wherever the field flattened.
-                    ;; Keep the fine fractures broken and let the thicker
-                    ;; submerged seam follow the viewer by parallax.
-                    (a (wave-noise c-uv (uint 55)))
-                    (b (wave-noise c-uv2 (uint 56)))
-                    (crack-fade (- 1.0 (smoothstep 0.08 0.64 footprint)))
-                    (feather (min 0.08 (* 0.43 footprint)))
-                    (fracture-a (ice-seam a 0.18 0.012 feather))
-                    (fracture-b (ice-seam b 0.40 0.005 feather))
-                    (broken (smoothstep 0.16 0.72
-                                        (+ (* 0.62 cloud-b)
-                                           (* 0.38 (swizzle warp :y)))))
-                    (surface-crack (* (max (* 0.71 fracture-a)
-                                           (* 0.47 fracture-b broken))
+                    ;; Short offset branches die out as they leave the
+                    ;; stress band. A broken bright lip sits over a dark
+                    ;; face. Displace the deeper edge by the ray *inside*
+                    ;; ice so that the offset stays finite at the horizon.
+                    (chip (+ (* 0.003 near (swizzle streak :yz))
+                             (* 0.005 (swizzle grains :yz))))
+                    (c-uv (+ (* xz 0.16) (* warp 0.46) chip))
+                    (c-uv2 (+ (* wind 0.47) (* warp 0.32) chip))
+                    (dx (swizzle w-dx :xz))
+                    (dy (swizzle w-dy :xz))
+                    (a (ice-stress c-uv (uint 55)))
+                    (b (ice-stress c-uv2 (uint 56)))
+                    (j (ice-joint a 0.16 dx dy))
+                    (k (ice-joint b 0.47 (vec2 (dot dx wx) (dot dx wz))
+                                           (vec2 (dot dy wx) (dot dy wz))))
+                    (crack-fade (- 1.0 (smoothstep 0.065 0.58 footprint)))
+                    (fracture-a (ice-seam j (+ 0.004 (* 0.012 cloud-b))))
+                    (fracture-b (ice-seam k 0.005))
+                    (broken (smoothstep 0.34 0.78
+                              (+ (* 0.64 cloud-b) (* 0.36 grain))))
+                    (branch (+ (* 0.44 broken)
+                               (* 0.56 (- 1.0 (smoothstep 0.04 0.58
+                                                   (abs (swizzle j :x)))))))
+                    (surface-crack (* (max (* 0.79 fracture-a)
+                                           (* 0.61 fracture-b branch))
                                       crack-fade))
                     (inner-shift (* (swizzle view :xz)
-                                    (/ 0.095 (max (abs (swizzle view :y)) 0.25))))
-                    (inner-uv (+ (* (- xz inner-shift) 0.18) (* warp 0.52)))
-                    (inner-crack (* (ice-seam (wave-noise inner-uv (uint 55))
-                                              0.18 0.032 feather)
-                                    crack-fade 0.32))
+                                    (/ 0.126 (sqrt (+ 0.72 (* (swizzle view :y)
+                                                              (swizzle view :y)))))))
+                    (inner-uv (- c-uv (* inner-shift 0.16)))
+                    (inside (ice-joint (ice-stress inner-uv (uint 55)) 0.16 dx dy))
+                    (inner-crack (* (ice-seam inside 0.022) crack-fade 0.42))
+                    (through (* (swizzle j :z) crack-fade
+                                (smoothstep 0.0 0.002
+                                  (* -1.0 (swizzle j :x) (swizzle inside :x)))))
                     ;; Narrow broken shore shelf-ice plates (isflak) hugging
                     ;; only the very shallowest edge (< 0.42 m), leaving clear
                     ;; luminous turquoise mirror ice reaching almost to shore.
@@ -1203,21 +1268,18 @@
                     (shelf-plate (smoothstep 0.78 0.84 shelf-field))
                     (shelf-rim (* (smoothstep 0.72 0.80 shelf-field)
                                   (- 1.0 (smoothstep 0.82 0.89 shelf-field))))
-                    ;; Crisp wind-blown frost streaks over the ice sheet, never
-                    ;; blanketing the turquoise mirror core.
-                    (wind-snow (* (max (smoothstep 0.80 0.90 plate-noise)
-                                       (* 0.21 rime
-                                          (smoothstep 0.38 0.76 plate-noise)))
-                                  (smoothstep 0.10 0.45 depth) 0.75))
+                    ;; Snow collects in the lee of broken edges.
+                    ;; Keep the mirror open between long feathered drifts.
+                    (plume (+ (* 0.63 plate-noise) (* 0.20 grain)
+                              (* 0.10 (swizzle streak :x)) (* 0.07 cloud-b)))
+                    (wind-snow (* (+ (* 0.54 (smoothstep 0.612 0.753 plume))
+                                     (* 0.21 rime (smoothstep 0.32 0.7 plate-noise)))
+                                  (smoothstep 0.10 0.45 depth)))
                     (snow-on-ice (clamp (max shelf-plate wind-snow) 0.0 1.0))
-                    ;; Glassy flat mirror normal on clear ice; wind-carved snow
-                    ;; sastrugi relief on snow-crusted shelf plates so they
-                    ;; blend seamlessly with the surrounding snowbank.
-                    (ice-ripple (* (swizzle (wave-noise (* xz 0.55) (uint 59)) :yz)
-                                   0.004
-                                   (- 1.0 (smoothstep 0.3 1.4 footprint))))
-                    (plate-slope (* (sastrugi-slope xz footprint) snow-on-ice 0.75))
-                    (ice-slope (+ (* ice-ripple (- 1.0 snow-on-ice)) plate-slope))
+                    (plate-slope (only-where (> snow-on-ice 0.025) (vec2 0.0 0.0)
+                                   (* (sastrugi-slope xz footprint) snow-on-ice 0.75)))
+                    (ice-slope (+ ice-tilt plate-slope
+                                  (* near 0.021 rime (swizzle streak :yz))))
                     (ice-n (normalize (vec3 (* -1.0 (swizzle ice-slope :x))
                                             1.0
                                             (* -1.0 (swizzle ice-slope :y)))))
@@ -1231,23 +1293,24 @@
                                  (srgb (vec3 0.52 0.98 1.0)) 1.35))
                     (deep-share (smoothstep 0.18 2.6 depth))
                     (shallow-ice (srgb (vec3 0.06 0.72 0.80)))
-                    (deep-ice (mix (srgb (vec3 0.02 0.22 0.40))
-                                   (srgb (vec3 0.06 0.52 0.72))
+                    (deep-ice (mix (srgb (vec3 0.045 0.18 0.23))
+                                   (srgb (vec3 0.15 0.48 0.53))
                                    ice-cloud))
                     ;; Long scuffed ribbons and small blooms of frost.
                     ;; Reuse the two wind fields that place the shore shelf.
                     (pockets (* (smoothstep 0.29 0.83 plate-a)
                                 (smoothstep 0.33 0.82 plate-b)))
-                    (pearls (only-where (< footprint 0.032) 0.0
-                              (frozen-bubbles (- xz (* 0.16 inner-shift))
+                    (pearls (only-where (< footprint 0.037) 0.0
+                              (frozen-bubbles (- xz (* 0.33 inner-shift))
                                               footprint)))
-                    (frost (+ (* 0.52 pockets)
-                              (* 0.10 rime) (* 0.085 grain)
-                              (* 0.47 pearls (smoothstep 0.26 0.80 grain))))
+                    (frost (+ (* 0.48 pockets)
+                              (* 0.23 rime) (* 0.078 grain)
+                              (* 0.70 pearls (smoothstep 0.22 0.82 grain))))
                     (ice-base (mix (mix shallow-ice deep-ice deep-share)
                                    (srgb (vec3 0.59 0.82 0.87))
                                    (min 0.85 frost)))
-                    (ice-cracked (mix ice-base (srgb (vec3 0.34 0.90 1.0))
+                    (ice-cracked (mix (* ice-base (- 1.0 (* 0.48 through)))
+                                      (srgb (vec3 0.47 0.85 0.88))
                                       inner-crack))
                     (ice-albedo (mix ice-cracked (srgb (vec3 0.96 0.99 1.0))
                                      (clamp (max surface-crack (* 0.95 shelf-rim))
@@ -1333,10 +1396,9 @@
          (alpha (* depth-alpha scene-soft perched-cull))
          ;; The pattern last frame lay upstream by the current's drift.
          (interval (clamp (- time (swizzle relief :z)) 0.0 0.1))
-         (before (+ (- world (* (vec3 (swizzle current :x) 0.0
-                                      (swizzle current :y))
-                                interval))
-                    lag))
+         (before (+ world (* (- 1.0 frozen)
+                             (- lag (* (vec3 (swizzle current :x) 0.0
+                                            (swizzle current :y)) interval)))))
          (then (* previous-view-proj
                   (vec4 (- before (swizzle previous-camera-position :xyz))
                         1.0)))
