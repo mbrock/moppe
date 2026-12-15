@@ -234,9 +234,8 @@ namespace moppe::render {
                                                          unit_scale };
     };
 
-    // Adds 5-6 sculptural 3D arching surface root buttresses aligned with the
-    // lower trunk's flutes, crawling across the soil and diving deep below y=0
-    // so roots grip sloped terrain naturally with zero floating tips.
+    // Deep fins join the bole, then spread half buried in the humus.
+    // The instance shader fits this skirt to the local ground plane.
     void add_root_buttresses (TreeBlueprint& bp,
                               Rng& rng,
                               const position_t& root_origin,
@@ -272,19 +271,19 @@ namespace moppe::render {
         const position_t p1 = offset_point (
           root_origin,
           along (dir, r0 * 1.18f) +
-            make_displacement (0.0f * u::m, start_y * 0.42f, 0.0f * u::m));
+            make_displacement (0.0f * u::m, start_y * 0.35f, 0.0f * u::m));
         const position_t p2 = offset_point (
           root_origin,
           along (dir, len * 0.36f) + along (side, wiggle * 0.35f) +
-            make_displacement (0.0f * u::m, r0 * 0.68f, 0.0f * u::m));
+            make_displacement (0.0f * u::m, r0 * 0.39f, 0.0f * u::m));
         const position_t p3 = offset_point (
           root_origin,
           along (dir, len * 0.66f) + along (side, wiggle * 0.85f) +
-            make_displacement (0.0f * u::m, r0 * 0.24f, 0.0f * u::m));
+            make_displacement (0.0f * u::m, r0 * 0.035f, 0.0f * u::m));
         const position_t p4 = offset_point (
           root_origin,
           along (dir, len * 0.89f) + along (side, wiggle * 0.55f) +
-            make_displacement (0.0f * u::m, -r0 * 0.35f, 0.0f * u::m));
+            make_displacement (0.0f * u::m, -r0 * 0.45f, 0.0f * u::m));
         const position_t p5 = offset_point (
           root_origin,
           along (dir, len * 1.08f) + along (side, wiggle * 0.25f) +

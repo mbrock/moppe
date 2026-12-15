@@ -169,9 +169,11 @@ namespace moppe::mov {
     }
   }
 
-  GroundContact mesh_contact (const map::SurfaceGeometry& surface,
-                              plan_position_t at,
-                              const GroundOffset& offset) {
+  GroundContact mesh_triangle (const map::SurfaceGeometry& surface,
+                               plan_position_t at,
+                               const terrain::FineTerrainSnapshot* fine,
+                               const terrain::RoadSurface* roads,
+                               const GroundOffset& offset) {
     if (!std::isfinite (meters_value (x_of (at))) ||
         !std::isfinite (meters_value (z_of (at))))
       return {};
@@ -179,8 +181,6 @@ namespace moppe::mov {
     // *between* fine texels. Sample those vertices first, then interpolate
     // the strip's triangle (diagonal from +x to +z), not the four texels
     // around the foot. The vertex samples already include earthworks.
-    const auto fine = fine_snapshot (surface);
-    const auto* roads = attached_roads (surface);
     const meters_t dx = surface.domain ().spacing_x () * .25f;
     const meters_t dz = surface.domain ().spacing_z () * .25f;
     const auto cell = [] (meters_t x, meters_t step) {
@@ -195,7 +195,7 @@ namespace moppe::mov {
     }
     const auto vertex = [&] (meters_t vx, meters_t vz) {
       const auto pt = plan_position (vx, vz);
-      auto field = base_elevation (surface, pt, fine.get ());
+      auto field = base_elevation (surface, pt, fine);
       if (offset)
         field += offset (pt);
       return meters_t ((roads ? road_vertex (*roads, pt, field, dx) : field)
@@ -207,6 +207,23 @@ namespace moppe::mov {
     const auto gx = (vertex (x + sx, z) - h) / sx;
     const auto gz = (vertex (x, z + sz) - h) / sz;
     const meters_t height = h + gx * (x_of (at) - x) + gz * (z_of (at) - z);
+    return {
+      height,
+      unit_direction (normalized (
+        Vec3 (-gx.numerical_value_in (one), 1.f, -gz.numerical_value_in (one))))
+    };
+  }
+
+  GroundContact mesh_contact (const map::SurfaceGeometry& surface,
+                              plan_position_t at,
+                              const GroundOffset& offset) {
+    if (!std::isfinite (meters_value (x_of (at))) ||
+        !std::isfinite (meters_value (z_of (at))))
+      return {};
+    const auto* roads = attached_roads (surface);
+    const GroundContact mesh = mesh_triangle (
+      surface, at, fine_snapshot (surface).get (), roads, offset);
+    const meters_t height = mesh.height;
     // Separate surfaces span the triangles below them. Never interpolate
     // a house floor, bridge deck or the edge of a lake into the hillside.
     meters_t top = height;
@@ -234,11 +251,7 @@ namespace moppe::mov {
                unit_direction (ground_normal (surface,
                                               meters_value (x_of (at)),
                                               meters_value (z_of (at)))) };
-    return {
-      height,
-      unit_direction (normalized (
-        Vec3 (-gx.numerical_value_in (one), 1.f, -gz.numerical_value_in (one))))
-    };
+    return mesh;
   }
 
   float ground_height (const map::SurfaceGeometry& surface, float x, float z) {

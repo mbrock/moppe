@@ -3,6 +3,7 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/raster_cache.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/render/tree_archetypes.hh>
 
 #include <moppe/gfx/signal.hh>
@@ -1679,28 +1680,16 @@ namespace moppe::game {
               abs (road.across) < road_clear)
             continue;
 
-          terrain::SurfaceElevation elevation;
-          terrain::TerrainNormal normal;
-          if (fine) {
-            if (const auto fine_h = fine->sample_height (spot)) {
-              elevation = *fine_h;
-              normal = fine->sample_normal (spot).value_or (
-                sample_coarse_normal (surface, c.x, c.z));
-            } else {
-              elevation =
-                PlayStencil (domain, c.x, c.z).sample_elevation (surface);
-              normal = sample_coarse_normal (surface, c.x, c.z);
-            }
-          } else {
-            elevation =
-              PlayStencil (domain, c.x, c.z).sample_elevation (surface);
-            normal = sample_coarse_normal (surface, c.x, c.z);
-          }
-
-          const position_t pos = position (
-            Vec3 (c.x.numerical_value_in (u::m),
-                  elevation.delta_from_zero ().numerical_value_in (u::m),
-                  c.z.numerical_value_in (u::m)));
+          // Stand on the rendered triangle. The refined height texels
+          // lie between its vertices, sometimes a whole root above them.
+          // Keep the worker's snapshot for both height and slope.
+          const mov::GroundContact patch = mov::mesh_triangle (
+            surface, spot, fine, road.found ? &roads : nullptr);
+          const terrain::SurfaceElevation elevation =
+            terrain::surface_elevation_point (patch.height);
+          const terrain::TerrainNormal normal =
+            direction_value (patch.normal) * terrain::terrain_normal[one];
+          const position_t pos = at_height (spot, patch.height);
           // Reject sites that turned too steep (sheer canyon cliffs) or sit
           // in/beside an actual water body (where water_level stands above
           // coarse ground) after fine refinement.

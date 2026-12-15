@@ -713,9 +713,17 @@ MOPPE_TEST (avatar_support_resamples_streamed_tiles_at_mesh_vertices) {
   const auto expected = .5f * vertex (512, 512) + .25f * vertex (516, 512) +
                         .25f * vertex (512, 516);
   mov::attach_refinement (surface, &cache);
+  const auto snapshot = cache.snapshot ();
   const auto support = mov::mesh_contact (surface, feet);
   const auto physics = mov::ground_height (surface, 513.f, 513.f);
   mov::attach_refinement (surface, nullptr);
+  // A forest worker may finish this patch after a different refinement
+  // has been attached, or after the window moved away from the tree.
+  const auto root =
+    mov::mesh_triangle (surface, feet, snapshot.get (), nullptr);
+  MOPPE_CHECK (root.height == support.height);
+  MOPPE_CHECK (dot (direction_value (root.normal),
+                    direction_value (support.normal)) > .99999f);
   MOPPE_CHECK_NEAR (
     meters_value (support.height), meters_value (expected), .0001f);
   MOPPE_CHECK (abs (support.height - coarse.height) > .001f * u::m);

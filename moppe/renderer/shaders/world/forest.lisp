@@ -163,7 +163,7 @@
 ;;; botanical archetype (tree_archetypes.cc) into the world with its own yaw,
 ;;; lean, height, crown width, trunk girth, and ecological state.
 (define-shader-struct tree-frame
-  (root :vec3) (up :vec3) (right :vec3) (forward :vec3)
+  (root :vec3) (up :vec3) (right :vec3) (shear :vec3)
   (height :float) (crown-radius :float) (trunk-radius :float)
   (closure :float) (seed :uint) (kind :uint))
 
@@ -189,11 +189,17 @@
          (cy (cos yaw))
          (sy (sin yaw))
          (right (+ (* right0 cy) (* fwd0 sy)))
-         (forward (- (* fwd0 cy) (* right0 sy)))
+         ;; The slope of the soil relative to the tree's leaning frame.
+         ;; Encode this in place of the redundant forward vector, so both
+         ;; shadow and colour follow the bank without a texture fetch.
+         (tilt (- (/ (swizzle up :xz) (swizzle up :y))
+                  (/ (swizzle up-radius :xz)
+                     (max 0.6 (swizzle up-radius :y)))))
+         (shear (vec3 (swizzle tilt :x) 0.0 (swizzle tilt :y)))
          (height (swizzle root-height :w))
          (closure (smoothstep 0.12 0.42 (swizzle ecology :z))))
     (make-tree-frame
-     :root root :up up :right right :forward forward
+     :root root :up up :right right :shear shear
      :height height
      :crown-radius (* (swizzle up-radius :w) crown-scale
                       (if pine 1.22 (if snag 0.78 1.0)))
@@ -478,8 +484,8 @@
                  (v0 (vec4 root height))
                  (v1 (vec4 (tree-frame-right tf) (tree-frame-crown-radius tf)))
                  (v2 (vec4 (tree-frame-up tf) r-trunk))
-                 (v3-1 (vec4 (tree-frame-forward tf) cl1))
-                 (v3-2 (vec4 (tree-frame-forward tf) cl2))
+                 (v3-1 (vec4 (tree-frame-shear tf) cl1))
+                 (v3-2 (vec4 (tree-frame-shear tf) cl2))
                  (conifer (= kind (uint 1)))
                  (pine (= kind (uint 2)))
                  (moisture (swizzle ecology :y))
@@ -594,6 +600,12 @@
           (* -1.0 (+ (* 0.15 (abs gust) lean) (* 0.10 (abs bough) shake)))
           (+ (* 0.53 gust lean) (* (- (* 0.47 bough) (* 0.38 flick)) shake)))))
 
+;;; Fade the correction out before the boughs, keeping the tree's own
+;;; lean above the buttress. Its inverse transpose fixes the bark normals.
+(define-shader-function root-shear (i3 trunk height)
+  (* (swizzle i3 :xyz)
+     (if trunk (- 1.0 (smoothstep 0.18 1.45 height)) 0.0)))
+
 (define-shader forest-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -629,7 +641,7 @@
          (crown-radius (swizzle i1 :w))
          (up (swizzle i2 :xyz))
          (r-trunk (swizzle i2 :w))
-         (forward (swizzle i3 :xyz))
+         (forward (cross3 right up))
          (closure-lift (unpack-closure-lift (swizzle i3 :w)))
          (lod-fade (unpack-lod-fade (swizzle i3 :w)))
          (tree-kind (uint (+ (swizzle i4 :w) 0.5)))
@@ -649,13 +661,16 @@
                            (* (- 1.0 y-pos) y-pos closure-lift)
                            0.0)))
          (r-scale (if is-trunk r-trunk crown-radius))
-         (local (+ (* right (* (swizzle v0 :x) r-scale))
-                   (* up (* y-frac height))
-                   (* forward (* (swizzle v0 :z) r-scale))))
+         (offset (+ (* right (* (swizzle v0 :x) r-scale))
+                    (* up (* y-frac height))
+                    (* forward (* (swizzle v0 :z) r-scale))))
+         (shear (root-shear i3 is-trunk (* y-frac height)))
+         (local (+ offset (vec3 0.0 (dot offset shear) 0.0)))
          (point (+ root local))
-         (n-world (normalize (+ (* right (swizzle v1 :x))
-                                (* up (swizzle v1 :y))
-                                (* forward (swizzle v1 :z)))))
+         (n-local (+ (* right (swizzle v1 :x))
+                     (* up (swizzle v1 :y))
+                     (* forward (swizzle v1 :z))))
+         (n-world (normalize (- n-local (* shear (swizzle n-local :y)))))
          (rise (clamp y-frac 0.0 1.0))
          (clump-seed (if is-card
                          (clamp (- (swizzle v0 :w) 1.0) 0.0 1.0)
@@ -774,6 +789,28 @@
                (vec3 birch-upper birch-dx birch-dy)))))
     (mix birch-pack deep-pack rough)))
 
+;;; Weathering across the root collar in metres from the trunk. Blend
+;;; slices of grain up the stem, including the vertical derivative. A
+;;; continuous volume lets the pattern cross forks without stretching
+;;; along the projection axis or swimming on the far side of the world.
+(define-shader-function grain-slice (xz y)
+  (let* ((gap (vec2 43.0 73.0))
+         (q (+ xz (* gap (floor y))))
+         (f (fract y))
+         (a (value-noise-gradient q))
+         (b (value-noise-gradient (+ q gap)))
+         (sample (mix a b (smoothstep 0.0 1.0 f)))
+         (dy (* (- (swizzle b :x) (swizzle a :x)) 6.0 f (- 1.0 f))))
+    (vec4 (swizzle sample :y) dy (swizzle sample :z) (swizzle sample :x))))
+
+(define-shader-function root-crust (p)
+  (let* ((xz (swizzle p :xz))
+         (y (swizzle p :y))
+         (grain (grain-slice (* xz 16.0) (* y 4.8)))
+         (chips (grain-slice (* xz 39.0) (* y 30.0))))
+    (+ (* grain (vec4 0.86 0.26 0.86 0.62))
+       (* chips (vec4 0.61 0.47 0.61 0.38)))))
+
 ;;; Wood only. It follows the same fade as the cards attached to it.
 (define-shader forest-wood-fragment
     (:stage :fragment
@@ -828,37 +865,48 @@
                (* (+ (* bark-t (swizzle bd :y))
                      (* bark-b (swizzle bd :z)))
                   (* 0.56 bark-fade)))))
-         (n (normalize (+ n-macro bark-bump)))
+         (detail (* (- 1.0 (smoothstep 2.4 15.0 dist))
+                    (- 1.0 (smoothstep 1.0 2.3 (swizzle bark :y)))))
+         (crust (only-where (> detail 0.001) (vec4 0.0 0.0 0.0 0.5)
+                  (root-crust local-pos)))
+         (plates (* (- (swizzle crust :w) 0.5) detail))
+         (roughness (swizzle crust :xyz))
+         (bump (- roughness (* n-macro (dot roughness n-macro))))
+         (n (normalize (- (+ n-macro bark-bump) (* bump (* detail 0.30)))))
          (moss-side (clamp (+ 0.55 (* -0.45 (dot n-macro light))) 0.0 1.0))
          (root-zone (- 1.0 (smoothstep -0.05 0.90 (swizzle bark :y))))
          (root-top (smoothstep 0.05 0.62 (swizzle n-macro :y)))
          (need-moss (and (> bark-fade 0.01) (or (> root-zone 0.01)
                                                 (> (* furrowed base) 0.01))))
          (moss-patch (only-where need-moss 0.5
-                       (smoothstep 0.30 0.72
-                         (value-noise (* (swizzle world-position :xz) 2.4)))))
+                       (smoothstep 0.33 0.64
+                         (+ (value-noise (* (swizzle world-position :xz) 2.4))
+                            (* 1.18 plates)))))
          (moss-grain (only-where need-moss 1.0
-                       (+ 0.84 (* 0.32 (value-noise
-                                        (* (swizzle world-position :xz) 19.0))))))
+                       (+ 0.68 (* 0.64 (value-noise
+                                        (* (swizzle local-pos :xz) 36.0))))))
          (trunk-moss (* furrowed base (+ 0.45 (* 0.55 moss-side))))
          (root-moss (* root-zone
                        (max (* root-top 0.96) (* 0.48 moss-side))
-                       (+ 0.52 (* 0.48 moss-patch))))
+                       (+ 0.22 (* 0.78 moss-patch))))
          (moss-amt (clamp (max (* 0.74 trunk-moss) (* 0.90 root-moss))
                           0.0 0.92))
-         (birch-base (* (- 1.0 furrowed) (max base (* root-zone 0.90))))
+         (birch-base (* (- 1.0 furrowed)
+                        (smoothstep 0.18 0.95
+                          (- (max base root-zone) (* 0.78 plates)))))
          (soil-contact (- 1.0 (smoothstep -0.05 0.22 (swizzle bark :y))))
          (root-skirt (- 1.0 (smoothstep -0.04 0.72 (swizzle bark :y))))
-         (moss-col (* (mix (srgb (vec3 0.24 0.40 0.11))
-                           (srgb (vec3 0.42 0.58 0.17))
+         (moss-col (* (mix (srgb (vec3 0.30 0.36 0.17))
+                           (srgb (vec3 0.58 0.65 0.23))
                            (* root-top moss-patch))
                       moss-grain))
-         (rooted (mix (mix albedo (srgb (vec3 0.24 0.21 0.18))
-                           (* 0.84 birch-base))
+         (rooted (mix (mix albedo (srgb (vec3 0.29 0.25 0.21))
+                           (* 0.90 birch-base))
                       moss-col moss-amt))
          (earth (mix rooted (srgb (vec3 0.12 0.10 0.07)) (* 0.42 soil-contact)))
          (surface (* earth (mix (swizzle bd :x) 1.0 (* moss-amt 0.50))
-                     (mix 1.0 0.56 (max (* base base 0.75)
+                     (clamp (+ 1.0 (* 0.92 plates)) 0.44 1.65)
+                     (mix 1.0 0.67 (max (* base base 0.75)
                                         (max (* soil-contact 0.92)
                                              (* root-skirt (- 1.0 root-top)
                                                 0.65))))))
@@ -878,9 +926,14 @@
                                         world-position 0.35)))
          (lit (* cascade-lit h-lit))
          (visibility (mix 0.05 1.0 lit))
+         ;; Exposed ridges see more sky than a hollow between roots.
+         (radial (swizzle local-pos :xz))
+         (outward (/ (dot radial (swizzle n-macro :xz))
+                     (sqrt (max 0.0001 (dot radial radial)))))
+         (crease (- 1.0 (smoothstep 0.1 0.83 outward)))
          (root-crevice (* root-skirt
-                          (+ 0.48 (* 0.52 (- 1.0 (clamp (swizzle n-macro :y)
-                                                        0.0 1.0))))))
+                          (+ 0.16 (* 0.69 crease) (* 0.15 soil-contact))
+                          (- 1.0 (* 0.72 root-top))))
          (sun (* (clamp (dot n light) 0.0 1.0) (- 1.0 (* 0.46 root-crevice))))
          (occlusion (* (mix 0.66 0.96 ao) (- 1.0 (* 0.62 root-crevice))))
          (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
@@ -1092,6 +1145,7 @@
          (i0 (buffer-element visible inst))
          (i1 (buffer-element visible (+ inst (uint 1))))
          (i2 (buffer-element visible (+ inst (uint 2))))
+         (i3 (buffer-element visible (+ inst (uint 3))))
          (i4 (buffer-element visible (+ inst (uint 4))))
          (i5 (buffer-element visible (+ inst (uint 5))))
          (root (swizzle i0 :xyz))
@@ -1107,17 +1161,27 @@
          (snag-scale (if (> kind 3.5) 0.58 1.0))
          (radius (* (clamp (max (* trunk-r 6.4) (* crown-r 0.64)) 1.35 3.80)
                     snag-scale))
-         (xz (+ (swizzle root :xz) (* (vec2 u v) radius)))
+         ;; Anchor the dark centre to the same triangle as the buttress.
+         ;; Let the broad outer skirt drape over the neighbouring cells.
+         (offset (* (vec2 u v) radius))
+         (xz (+ (swizzle root :xz) offset))
+         (slope (- (swizzle i3 :xz)
+                   (/ (swizzle i2 :xz) (max 0.6 (swizzle i2 :y)))))
+         (plane (+ (swizzle root :y) (dot slope offset)))
+         (edge (smoothstep 0.18 1.4 (+ (* u u) (* v v))))
          (extent (swizzle size :xy))
          (grid (/ xz (vec2 (swizzle scale :x) (swizzle scale :z))))
-         (ground-y (* (ground-height-between heights fine-heights grid extent)
-                      (swizzle scale :y)))
+         (ground-y (mix plane
+                        (* (ground-height-between heights fine-heights
+                                                  grid extent)
+                           (swizzle scale :y))
+                        edge))
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye (vec3 (swizzle xz :x) ground-y (swizzle xz :y))))
          (dist (sqrt (dot to-eye to-eye)))
          ;; Tiny slope/distance-safe lift above terrain so it sits cleanly over
          ;; the ground while staying behind tree roots, trunks, and boulders.
-         (lift (+ 0.024 (* 0.0014 dist)))
+         (lift (+ 0.014 (* 0.0007 dist)))
          (world (vec3 (swizzle xz :x) (+ ground-y lift) (swizzle xz :y)))
          (here-clip (* view-proj (vec4 (- world eye) 1.0)))
          (then-clip (* previous-view-proj
@@ -1173,7 +1237,7 @@
            ;; Tight dark root-collar crevice contact AO right around the trunk
            ;; and tucked between spreading roots.
            (collar-r (/ (max (- r (* trunk-frac 0.30)) 0.0)
-                        (max (* 0.40 organic) 0.14)))
+                        (max (* 0.49 organic) 0.18)))
            (collar-ao (* (exp (* -1.35 collar-r collar-r))
                          (- 1.0 (smoothstep 0.56 0.96 r))))
            ;; Broader damp mossy-humus & crown-base shadow grounding pool.
@@ -1183,7 +1247,7 @@
            ;; Soft atmospheric clear attenuation using the engine's fog curve
            ;; so distant AO fades gracefully into mist and haze.
            (atm-clear (- 1.0 (distance-fog dist (swizzle fog-color :w))))
-           (strength (* (clamp (+ (* 0.68 collar-ao) (* 0.28 canopy-ao))
+           (strength (* (clamp (+ (* 0.64 collar-ao) (* 0.32 canopy-ao))
                                0.0 0.78)
                         fade atm-clear))
            ;; Deep damp forest-floor peat/moss shadow tint scaled by live
@@ -1241,7 +1305,7 @@
          (crown-radius (swizzle i1 :w))
          (up (swizzle i2 :xyz))
          (r-trunk (swizzle i2 :w))
-         (forward (swizzle i3 :xyz))
+         (forward (cross3 right up))
          (closure-lift (unpack-closure-lift (swizzle i3 :w)))
          (tree-kind (uint (+ (swizzle i4 :w) 0.5)))
          (base (* vertex-index (uint 3)))
@@ -1259,13 +1323,16 @@
                            (* (- 1.0 y-pos) y-pos closure-lift)
                            0.0)))
          (r-scale (if is-trunk r-trunk crown-radius))
-         (local (+ (* right (* (swizzle v0 :x) r-scale))
-                   (* up (* y-frac height))
-                   (* forward (* (swizzle v0 :z) r-scale))))
+         (offset (+ (* right (* (swizzle v0 :x) r-scale))
+                    (* up (* y-frac height))
+                    (* forward (* (swizzle v0 :z) r-scale))))
+         (shear (root-shear i3 is-trunk (* y-frac height)))
+         (local (+ offset (vec3 0.0 (dot offset shear) 0.0)))
          (point (+ root local))
-         (n-world (normalize (+ (* right (swizzle v1 :x))
-                                (* up (swizzle v1 :y))
-                                (* forward (swizzle v1 :z)))))
+         (n-local (+ (* right (swizzle v1 :x))
+                     (* up (swizzle v1 :y))
+                     (* forward (swizzle v1 :z))))
+         (n-world (normalize (- n-local (* shear (swizzle n-local :y)))))
          (rise (clamp y-frac 0.0 1.0))
          (current-rel (+ (- root (swizzle camera-position :xyz)) local))
          (prev-rel (+ (- root (swizzle previous-camera-position :xyz)) local))
@@ -1506,7 +1573,7 @@
          (crown-radius (swizzle i1 :w))
          (up (swizzle i2 :xyz))
          (r-trunk (swizzle i2 :w))
-         (forward (swizzle i3 :xyz))
+         (forward (cross3 right up))
          (closure-lift (unpack-closure-lift (swizzle i3 :w)))
          (base (* vertex-index (uint 3)))
          (v0 (buffer-element archetypes base))
@@ -1519,9 +1586,11 @@
                            (* (- 1.0 y-pos) y-pos closure-lift)
                            0.0)))
          (r-scale (if is-trunk r-trunk crown-radius))
-         (local (+ (* right (* (swizzle v0 :x) r-scale))
-                   (* up (* y-frac height))
-                   (* forward (* (swizzle v0 :z) r-scale))))
+         (offset (+ (* right (* (swizzle v0 :x) r-scale))
+                    (* up (* y-frac height))
+                    (* forward (* (swizzle v0 :z) r-scale))))
+         (shear (root-shear i3 is-trunk (* y-frac height)))
+         (local (+ offset (vec3 0.0 (dot offset shear) 0.0)))
          (point (+ root local))
          (rise (clamp y-frac 0.0 1.0))
          (sway (wind-offset point (* 0.28 (* rise rise))
@@ -1562,7 +1631,7 @@
          (right (swizzle i1 :xyz))
          (crown-radius (swizzle i1 :w))
          (up (swizzle i2 :xyz))
-         (forward (swizzle i3 :xyz))
+         (forward (cross3 right up))
          (kind (uint (+ (swizzle i4 :w) 0.5)))
          (conifer (= kind (uint 1)))
          (pine (= kind (uint 2)))
