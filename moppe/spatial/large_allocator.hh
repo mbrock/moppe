@@ -20,6 +20,8 @@
 #undef near
 #undef far
 #undef pascal
+// winuser.h would rewrite render::DrawState to DrawStateA or DrawStateW.
+#undef DrawState
 // The Windows SDK defines FAR as far. Keep the uppercase qualifier
 // empty for SDK headers and macros used later, including Winsock's FD_SET.
 #undef FAR
