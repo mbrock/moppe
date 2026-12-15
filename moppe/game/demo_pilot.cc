@@ -4,6 +4,7 @@
 #include <moppe/game/demo_pilot.hh>
 
 #include <cmath>
+#include <cstdlib>
 #include <string_view>
 
 namespace moppe::game {
@@ -23,6 +24,20 @@ namespace moppe::game {
              std::string_view (name) != "ferry";
     }();
     return demo;
+  }
+
+  std::optional<meters_t> DemoPilot::road_mark () {
+    static const auto mark = [] () -> std::optional<meters_t> {
+      const char* text = moppe::environment ("MOPPE_DEMO_ROAD");
+      if (!text || !*text)
+        return {};
+      char* end = nullptr;
+      const meters_t at = std::strtof (text, &end) * u::m;
+      if (*end || !std::isfinite (meters_value (at)))
+        return {};
+      return at;
+    }();
+    return mark;
   }
 
   InputFrame DemoPilot::steer (InputFrame input,
@@ -120,6 +135,16 @@ namespace moppe::game {
     }
     const std::optional<Machine> driven =
       driven_machine (session.logic ().m_doing);
+    if (road_mark () && driven &&
+        machine_kind (*driven).medium == Medium::land &&
+        *driven != Machine::snowmobile &&
+        ground.on_road (
+          plan (session.subject_position ()), 1.0f * u::m, true)) {
+      // The usual road assist takes the bends. Don't weave against it.
+      return { .drive = 1.f * control_signal[one],
+               .look_yaw = look_yaw,
+               .look_pitch = look_pitch };
+    }
     if (session.logic ().m_doing == Doing::driving (Machine::helicopter) &&
         (demo_heli_scoop || demo_heli_water)) {
       const position_t hp = session.helicopter ().position ();

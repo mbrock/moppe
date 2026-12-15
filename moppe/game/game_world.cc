@@ -654,6 +654,7 @@ namespace moppe {
           .spawn_position = m_spawn_position,
           .boat_demo = boat_demo,
           .jet_ski_demo = jet_ski_demo,
+          .road = &m_places.bus,
         },
         demo_name ? std::string_view (demo_name) : std::string_view {});
       game::stage_rescue (session (), world_ground ());

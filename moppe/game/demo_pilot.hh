@@ -11,11 +11,16 @@
 #include <moppe/game/parking.hh>
 #include <moppe/game/world_ground.hh>
 
+#include <optional>
+
 namespace moppe::game {
   class DemoPilot {
   public:
     // Whether the launch asked for the demo autopilot.
     static bool active ();
+
+    // For filming land vehicles on the same stretch of road.
+    static std::optional<meters_t> road_mark ();
 
     // This step's controls in place of `input`, whose look the player
     // keeps.

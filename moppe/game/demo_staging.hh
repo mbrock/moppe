@@ -13,6 +13,8 @@
 #include <string_view>
 
 namespace moppe::game {
+  class BusLine;
+
   struct DemoStage {
     GameSession& session;
     WorldGround ground;
@@ -22,6 +24,7 @@ namespace moppe::game {
     position_t spawn_position;
     bool boat_demo = false;
     bool jet_ski_demo = false;
+    const BusLine* road = nullptr;
   };
 
   void stage_demo (const DemoStage& stage, std::string_view demo);

@@ -692,6 +692,12 @@ build, test, and change the code; read this when working on a feature.
   `orbit` for a moving shot. These follow the helicopter even when it
   carries a load. The boat keeps its own wider orbit described below.
   Use `MOPPE_RIDE_CAMERA=helm` for the first-person view on any machine.
+  To compare machines on the same road, try
+  `MOPPE_DEMO_ROAD=580 MOPPE_RIDE_CAMERA=orbit tools/record /tmp/drive.mp4 jeep`.
+  It starts the driver 580 metres along the bus loop and holds the
+  throttle, leaving bends to the usual road assist. The value in metres
+  wraps round the loop. This needs a land vehicle and a world with the
+  bus road. Snowmobiles keep their snowfield.
 - The jeep (`mov::Car` on `jeep_rig`, `moppe/mov/car.*`,
   `models/jeep.blend` from
   `tools/figure/jeep.py`, drawn by `game/jeep_render.*`) waits in the

@@ -1,5 +1,8 @@
+#include <moppe/game/bus.hh>
+#include <moppe/game/demo_pilot.hh>
 #include <moppe/game/demo_staging.hh>
 #include <moppe/game/sling.hh>
+#include <moppe/game/way_back.hh>
 
 #include <algorithm>
 
@@ -350,5 +353,19 @@ namespace moppe::game {
       stage_helicopter (stage);
     else if (demo == "heli_scoop" || demo == "heli_water")
       stage_heli_water (stage, demo == "heli_scoop");
+
+    // An optional repeatable stretch of country road for tracking shots.
+    // Reuse the bus line's formed tread and the rescue placement code.
+    const auto machine = driven_machine (logic.m_doing);
+    const auto mark = DemoPilot::road_mark ();
+    if (!demo.empty () && mark && machine && *machine != Machine::snowmobile &&
+        machine_kind (*machine).medium == Medium::land && stage.road &&
+        stage.road->length () > 0.f * u::m) {
+      const meters_t at = fmod (*mark, stage.road->length ());
+      set_down (session,
+                { .machine = stage.road->point (at),
+                  .heading = stage.road->direction (at) });
+      session.settle_camera (stage.ground.surface ());
+    }
   }
 }
