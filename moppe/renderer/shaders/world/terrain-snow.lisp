@@ -53,6 +53,25 @@
                  2.007874) 1.007874)
           (representation (swizzle snow-window :w)) fade))))
 
+;;; The valley floor and the rolled lip move in opposite directions
+;;; against the view. Take a secant step along the view ray through the
+;;; snow height field. Limit the travel at grazing angles: the steep
+;;; near wall hides the bottom long before a ray can cross both tracks.
+;;; Only displaced texels need the two additional reads.
+(define-shader-abstraction powder-contact (xz normal eye-dir footprint)
+  `(let* ((p ,xz)
+          (h (powder-height p)))
+     (only-where (and (> (abs h) 0.0007) (< ,footprint 0.17))
+         (vec3 p h)
+       (let* ((ratio (/ (swizzle ,normal :y)
+                        (max 0.14 (dot ,normal ,eye-dir))))
+              (along (* (swizzle ,eye-dir :xz) (min 1.68 ratio)
+                        (- 1.0 (smoothstep 0.062 0.17 ,footprint))))
+              (trial (powder-height (+ p (* along h))))
+              (divisor (max 0.76 (- 2.0 (/ trial h))))
+              (hit (+ p (* along (/ h divisor)))))
+         (vec3 hit (powder-height hit))))))
+
 ;;; Coverage before cliffs, water and trails cut into the snowfield.
 (define-shader-function snow-coverage (normal rise support shelter drift edge)
   (let* ((lee (+ (* -0.80 (swizzle normal :z)) (* 0.60 (swizzle normal :x))))
@@ -82,92 +101,111 @@
     (* spot (/ 0.0064 (* width width)) (- 1.0 (smoothstep 0.14 0.42 pixel))
        (smoothstep 0.94 0.997 (dot facet halfway)))))
 
-;;; Wind-carved alpine snow height (sastrugi) for directional self-shadowing:
-;;; elongated wind-packed snow ridges and medium wind-scoured snow dunes.
-(define-shader-function sastrugi-height (xz)
+;;; One field for the wind-packed bed and its flutes. Return height
+;;; and both slopes. The flutes meander with the longer pillows, so
+;;; their gradient must include the change of the warp, too.
+(define-shader-function wind-bed (xz footprint)
   (let* ((wx (vec2 0.86 0.51))
          (wz (vec2 -0.51 0.86))
          (u (dot xz wx))
          (v (dot xz wz))
-         (n-broad (value-noise (vec2 (* u 0.085) (* v 0.27))))
-         (ridge-b (- 1.0 (abs (- (* 2.0 n-broad) 1.0))))
-         (n-mid (value-noise (vec2 (+ (* u 0.24) (* 1.1 n-broad))
-                                   (+ (* v 0.82) 7.3))))
-         (ridge-m (- 1.0 (abs (- (* 2.0 n-mid) 1.0)))))
-    (+ (* 0.54 (* ridge-b ridge-b))
-       (* 0.24 (* ridge-m ridge-m)))))
+         (long (value-noise-gradient (vec2 (* u 0.087) (* v 0.27))))
+         (a (swizzle long :x))
+         (da (* (swizzle long :yz) (vec2 0.087 0.27)))
+         (big (- 1.0 (smoothstep 1.6 4.4 footprint)))
+         (flute (value-noise-gradient
+                  (vec2 (+ (* u 0.235) (* a 0.52))
+                        (+ (* v 0.84) (* a 1.28) 7.3))))
+         (b (swizzle flute :x))
+         (db (+ (* (swizzle flute :yz) (vec2 0.235 0.84))
+                (* da (dot (swizzle flute :yz) (vec2 0.52 1.28)))))
+         (mid (- 1.0 (smoothstep 0.35 1.20 footprint)))
+         ;; Rounded windward ramps and a sharper cut near the crest.
+         (height (+ (* big a (+ 0.37 (* 0.22 a)))
+                    (* mid b (+ 0.065 (* 0.15 b)))))
+         (local (+ (* big da (+ 0.37 (* 0.44 a)))
+                   (* mid db (+ 0.065 (* 0.30 b))))))
+    (vec3 height (+ (* wx (swizzle local :x)) (* wz (swizzle local :y))))))
 
-;;; Wind-carved alpine snow relief (sastrugi): elongated wind-packed snow
-;;; ridges, medium snow-dune flutes, frost-crust ripples, and close granular
-;;; powder crunch, each faded smoothly with pixel footprint.
+;;; Broken rims of refrozen crust, then an irregular grain close up.
+;;; Filter each scale separately before the ridges become a shimmer.
+(define-shader-function snow-crust (xz footprint)
+  (only-where (< footprint 0.28) (vec2 0.0 0.0)
+    (let* ((wx (vec2 0.92 0.39))
+           (wz (vec2 -0.39 0.92))
+           (ripples (value-noise-gradient
+                      (vec2 (+ (* (dot xz wx) 1.05) 13.7)
+                            (+ (* (dot xz wz) 3.40) 4.1))))
+           (fine (* (- 1.0 (smoothstep 0.08 0.28 footprint))
+                    (+ 0.018 (* 0.094 (smoothstep 0.38 0.76
+                                             (swizzle ripples :x))))))
+           (grain (value-noise-gradient (* xz 14.8)))
+           (crunch (- 1.0 (smoothstep 0.018 0.075 footprint))))
+      (+ (* fine (+ (* wx 1.05 (swizzle ripples :y))
+                    (* wz 3.40 (swizzle ripples :z))))
+         (* (swizzle grain :yz) 0.153 crunch)))))
+
 (define-shader-function sastrugi-slope (xz footprint)
-  (let* ((wx (vec2 0.86 0.51))
-         (wz (vec2 -0.51 0.86))
-         (u (dot xz wx))
-         (v (dot xz wz))
-         ;; Broad wind-sculpted sastrugi pillows (~8-14 m long, 3 m across).
-         (g-broad (value-noise-gradient (vec2 (* u 0.085) (* v 0.27))))
-         (f-broad (- 1.0 (smoothstep 1.6 4.4 footprint)))
-         ;; Medium asymmetrical snow-drift flutes (~3 m long, 1 m across).
-         (g-mid (value-noise-gradient (vec2 (+ (* u 0.24) (* 1.1 (swizzle g-broad :x)))
-                                            (+ (* v 0.82) 7.3))))
-         (f-mid (- 1.0 (smoothstep 0.35 1.20 footprint)))
-         ;; Close frost-crust ripples (~0.35 m).
-         (g-fine (value-noise-gradient (vec2 (+ (* u 0.95) 13.7)
-                                             (+ (* v 2.90) 4.1))))
-         (f-fine (- 1.0 (smoothstep 0.08 0.28 footprint)))
-         ;; Foreground granular powder snow crunch (~6-14 cm).
-         (g-crunch (value-noise-gradient (* xz 8.5)))
-         (f-crunch (- 1.0 (smoothstep 0.025 0.10 footprint)))
-         (du (+ (* (swizzle g-broad :y) 0.085 0.56 f-broad)
-                (* (swizzle g-mid :y) 0.24 0.30 f-mid)
-                (* (swizzle g-fine :y) 0.95 0.068 f-fine)))
-         (dv (+ (* (swizzle g-broad :z) 0.27 0.56 f-broad)
-                (* (swizzle g-mid :z) 0.82 0.30 f-mid)
-                (* (swizzle g-fine :z) 2.90 0.068 f-fine))))
-    (+ (* wx du) (* wz dv)
-       (* (swizzle g-crunch :yz) 0.18 f-crunch))))
+  (+ (swizzle (wind-bed xz footprint) :yz) (snow-crust xz footprint)))
 
-;;; The full-resolution slopes of wind-carved sastrugi drifts, snow
-;;; flutes, and pressed ski/belt trenches (with crisp raised berms).
-(define-shader-abstraction snow-detail-slope (xz footprint snow-share powder packed)
-  `(if (> ,snow-share 0.0)
-     (let* ((sastrugi
-              (only-where (> ,snow-share 0.01) (vec2 0.0 0.0)
-                (* (sastrugi-slope ,xz ,footprint) ,snow-share
-                   (- 1.0 (* 0.72 ,packed))))))
-       (+ (* ,snow-share (swizzle (drift-profile ,xz) :yz))
-          sastrugi
-          (* (vec2 1.0 0.36) (swizzle ,powder :y)
-             (- 1.0 (smoothstep 0.15 1.0 ,footprint))
-             (- 1.0 ,packed))
-          (* ,snow-share 14.5
-             (- 1.0 (smoothstep 0.14 0.50 ,footprint))
-             (vec2 (- (powder-height (+ ,xz (vec2 0.04 0.0)))
-                      (powder-height (- ,xz (vec2 0.04 0.0))))
-                   (- (powder-height (+ ,xz (vec2 0.0 0.04)))
-                      (powder-height (- ,xz (vec2 0.0 0.04))))))))
-     (vec2 0.0 0.0)))
+;;; The cut is lit at its displaced position. Sample high enough up the
+;;; sidewall to see the far bank shade the floor across the ski groove.
+(define-shader-abstraction snow-cut (at sun normal footprint)
+  `(let* ((p (swizzle ,at :xy))
+          (h (swizzle ,at :z))
+          (east (powder-height (+ p (vec2 0.056 0.0))))
+          (west (powder-height (- p (vec2 0.056 0.0))))
+          (north (powder-height (+ p (vec2 0.0 0.056))))
+          (south (powder-height (- p (vec2 0.0 0.056))))
+          (slope (* 9.40 (vec2 (- east west) (- north south))))
+          (pocket (smoothstep 0.001 0.025
+                    (- (* 0.25 (+ east west north south)) h)))
+          (blocked
+            (only-where (and (< h -0.001) (> (swizzle ,sun :y) 0.0)) 0.0
+              (let* ((edge (powder-height (+ p (* (swizzle ,sun :xz) 0.133))))
+                     (rise (* 0.133 (/ (max (dot ,sun ,normal) 0.0)
+                                       (max 0.5 (swizzle ,normal :y))))))
+                (smoothstep -0.017 0.035 (- edge h rise))))))
+     (* (vec4 slope pocket blocked)
+        (- 1.0 (smoothstep 0.09 0.34 ,footprint)))))
 
-;;; Two-tap directional sastrugi self-shadowing along the sun vector:
-;;; upwind snow ridges cast crisp cool-blue mini-shadows across troughs.
-(define-shader-function snow-self-shadow (xz footprint snow-share sun packed)
-  (only-where (and (> snow-share 0.05) (< footprint 2.0)
-                 (> (swizzle sun :y) 0.04)) 1.0
-    (let* ((sun-xz (swizzle sun :xz))
-           (sun-horiz (max (sqrt (dot sun-xz sun-xz)) 0.001))
-           (sun-dir (/ sun-xz sun-horiz))
-           (slope-tan (/ (swizzle sun :y) sun-horiz))
-           (h0 (sastrugi-height xz))
-           (h1 (sastrugi-height (+ xz (* sun-dir 0.55))))
-           (h2 (sastrugi-height (+ xz (* sun-dir 1.40))))
-           (occ1 (clamp (* (- (- h1 h0) (* 0.55 slope-tan 0.48)) 3.6)
-                        0.0 1.0))
-           (occ2 (clamp (* (- (- h2 h0) (* 1.40 slope-tan 0.48)) 2.8)
-                        0.0 1.0))
-           (occ (* (max occ1 occ2) (- 1.0 (* 0.72 packed))
-                   (- 1.0 (smoothstep 0.6 2.0 footprint)))))
-      (- 1.0 (* 0.72 occ snow-share)))))
+;;; Evaluate the same field up-sun to find the height above the ray
+;;; from this fluted surface. In high sun the bed cannot occlude itself.
+(define-shader-function snow-self-shadow (xz bed footprint normal sun packed)
+  (let* ((slope (/ (max 0.0 (dot sun normal)) (max 0.50 (swizzle normal :y)))))
+    (only-where (and (< footprint 1.7) (> (swizzle sun :y) 0.035)
+                     (< slope 0.73)) 0.0
+      (let* ((there (+ xz (* (swizzle sun :xz) 0.68)))
+             (other (swizzle (wind-bed there footprint) :x))
+             (rise (- other (swizzle bed :x) (* slope 0.68))))
+        (* (smoothstep -0.032 0.155 rise) (- 1.0 (* 0.72 packed))
+           (- 1.0 (smoothstep 0.55 1.7 footprint))
+           (- 1.0 (smoothstep 0.53 0.73 slope)))))))
+
+;;; XY is the shading slope, Z direct visibility and W the fraction of
+;;; sky still visible from inside a boot print or a cleated belt mark.
+(define-shader-abstraction snow-relief (xz footprint share powder packed
+                                       hit sun normal)
+  `(only-where (> ,share 0.01) (vec4 0.0 0.0 1.0 1.0)
+     (let* ((bed (wind-bed ,xz ,footprint))
+            (drifts (+ (swizzle bed :yz) (snow-crust ,xz ,footprint)))
+            (cut (snow-cut ,hit ,sun ,normal ,footprint))
+            (slope (+ (swizzle (drift-profile ,xz) :yz)
+                      (* drifts (- 1.0 (* 0.78 ,packed)))
+                      (* (vec2 1.0 0.36) (swizzle ,powder :y)
+                         (- 1.0 (smoothstep 0.15 1.0 ,footprint))
+                         (- 1.0 ,packed))
+                      (swizzle cut :xy)))
+            ;; Subtle cool fill in wind hollows survives even under
+            ;; overcast and grades out with the wind surface itself.
+            (hollow (* (- 1.0 (smoothstep 0.060 0.38 (swizzle bed :x)))
+                       (- 1.0 (smoothstep 0.70 2.8 ,footprint))))
+            (occluded (snow-self-shadow ,xz bed ,footprint ,normal ,sun ,packed))
+            (shadow (max (* 0.66 occluded) (* 0.79 (swizzle cut :w)))))
+       (vec4 (* ,share slope)
+             (- 1.0 (* ,share shadow))
+             (- 1.0 (* ,share (+ (* 0.38 (swizzle cut :z))
+                                 (* 0.22 hollow))))))))
 
 ;;; The contribution of individual facets vanishes as the footprint grows.
 (define-shader-function snow-flash (xz footprint snow-share packed direct
@@ -179,9 +217,9 @@
       (let* ((halfway (normalize (+ sun to-eye))))
         (* crystals (+ 0.85 (* 1.6 (- 1.0 (smoothstep 0.1 0.7
                                              (dot shaded to-eye)))))
-           (+ (crystal-glint (* xz 22.0) (* footprint 22.0)
+           (+ (crystal-glint (* xz 26.0) (* footprint 26.0)
                              shaded halfway)
-              (* 0.80 (crystal-glint (* xz 46.0) (* footprint 46.0)
+              (* 1.12 (crystal-glint (* xz 9.40) (* footprint 9.40)
                                      shaded halfway))))))))
 
 ;;; Ambient tint and direct diffuse response of sunlit powder and ski berms.
@@ -190,18 +228,18 @@
   (let* ((snow-wrap (clamp (/ (+ (dot shaded sun) 0.14) 1.14) 0.0 1.0))
          (lambert (mix lambert-base (max (* 0.85 lambert-base) (* 0.95 snow-wrap))
                        (* 0.35 snow-share)))
-         (snow-shadow (* snow-share (- 1.0 (* 0.85 lambert direct))
+         (snow-shadow (* snow-share (- 1.0 (min 1.0 (* 0.85 lambert direct)))
                          (- 1.0 (* 0.75 overcast))))
-         (snow-sky-tint (mix (vec3 1.0 1.0 1.0) (vec3 0.74 0.95 1.22)
+         (snow-sky-tint (mix (vec3 1.0 1.0 1.0) (vec3 1.08 1.038 0.965)
                              snow-shadow))
-         (snow-bounce (+ 1.0 (* 0.22 snow-share)))
-         (snow-sun-gain (+ 0.95 (* 0.78 snow-share)))
-         (berm-lift (* snow-share (smoothstep 0.005 0.042 press) 0.34 direct))
+         (snow-bounce (+ 1.0 (* 0.13 snow-share)))
+         (snow-sun-gain (+ 0.95 (* 0.48 snow-share)))
+         (berm-lift (* snow-share (smoothstep 0.004 0.041 press) 0.255 direct))
          (powder-sheen (* snow-share (- 1.0 packed) direct
                           (expt (max (- 1.0 (max (dot shaded to-eye) 0.0)) 0.0)
                                 3.0)
                           (+ 0.30 (* 0.70 (max (dot (- (vec3 0.0 0.0 0.0) to-eye)
                                                     sun) 0.0)))
-                          0.34)))
+                          0.265)))
     (vec4 (* snow-sky-tint snow-bounce)
           (+ (* snow-sun-gain lambert direct) powder-sheen berm-lift))))

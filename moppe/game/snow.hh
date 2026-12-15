@@ -29,12 +29,14 @@ namespace moppe::game {
       m_last = {};
       m_spray = {};
       m_air.reset ();
+      m_settled = false;
     }
 
   private:
     std::array<std::optional<position_t>, 2> m_last {};
     std::array<meters_t, 2> m_spray {};
     std::optional<plan_position_t> m_air;
+    bool m_settled = false;
   };
 
   // Per-player track memory so local and remote actors press snow alike.
@@ -53,7 +55,8 @@ namespace moppe::game {
                           const position_t& at,
                           direction_t heading,
                           bool contact,
-                          proportion_t cover);
+                          proportion_t cover,
+                          const WalkerPose* walker = nullptr);
 
   // Signed relief relative to untouched powder. Keep only tiles somebody
   // has crossed, independent of the camera. Revisit a tile and the old
@@ -65,11 +68,14 @@ namespace moppe::game {
     static constexpr meters_t depth = 0.16f * u::m;
     using Key = std::array<int, 2>;
     static Key tile_at (plan_position_t at);
+    // Shear moves loose snow across the cut. Positive to the right
+    // of travel, zero for a boot or a wheel pressing straight down.
     void press (plan_position_t from,
                 plan_position_t to,
                 meters_t radius,
                 meters_t sink,
-                meters_t belt_phase = -1.0f * u::m);
+                meters_t belt_phase = -1.0f * u::m,
+                control_signal_t shear = {});
     // Origin is a tile corner; the upload is centred about the camera.
     bool read (Key origin, std::vector<std::uint8_t>& image) const;
     std::uint64_t revision () const {

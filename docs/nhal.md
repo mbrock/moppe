@@ -100,8 +100,16 @@ them.
 
 The terrain and road ribbon share the same snow material in
 `shaders/world/terrain-snow.lisp`. It owns climatic coverage, wind-carved
-drifts, packed tracks, crystal glints and lighting. The ground
-still applies its cliff, shore and tread masks in the usual material order.
+drifts, packed tracks, crystal glints and lighting. The wind bed returns
+height and slope together so the flutes and their shadows agree. The
+ground still applies cliff, shore and tread masks in the usual order.
+The snow mantle lifts the mesh. Only a grid fine enough to resolve a
+groove receives its full vertex displacement. At ordinary world scales
+the fragment stage intersects the view ray with the signed snow pack
+using a bounded secant step. Only displaced texels need the two extra
+samples. The cut walls shade the trough and occlude the sky at the
+displaced position. This avoids an isolated ski track pulling down a
+whole coarse triangle. The pack remains one moving R8 texture.
 The snow-free pipeline experiment and its M5 measurements are recorded in
 [Metal shader profiling](metal-shader-profiling.md#snow-free-terrain-experiment).
 

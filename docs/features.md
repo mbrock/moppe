@@ -614,6 +614,10 @@ build, test, and change the code; read this when working on a feature.
     pole strokes act in `Walker::ski_velocity`. Each player solves a pair
     of edged skis and plants poles from the shared motion. `SkiTrail`
     presses the two grooves and throws powder from the loaded ski.
+    The edges roll a higher bank on the outside of a turn. In a stop
+    or a landing the ski presses under the binding as well. A braking
+    plume travels with the skier before the air slows the fine powder
+    and the heavier chips fall back to the slope.
   - `MOPPE_WALK=ski` starts on foot at the head of the run with live
     controls. `tools/record OUT.mp4 ski` records the gear wheel, a tuck,
     linked turns, a jump and a braking wedge. Set `MOPPE_WALK_CAMERA=side`
@@ -866,9 +870,11 @@ build, test, and change the code; read this when working on a feature.
   runners and Space brakes the track. The steel keels steer only under
   load and scrape on bare ground. On the snowy fells the belt kicks up
   a fan of powder and ice chips, leaving a ribbed trench between two
-  narrow ski cuts. Boots and tyres compress the same snow. The near
-  terrain reads the signed height of each cut and the powder pushed up
-  at its edges; marked tiles stay in session memory outside the view.
+  narrow ski cuts. Boots and tyres compress the same snow. A hiker's
+  footprints follow the heel and toe at each footfall, including other
+  players' steps. The terrain reads the signed height of each cut and
+  the powder pushed up at its edges. Marked tiles stay in session
+  memory outside the view.
   `tools/record OUT.mp4 snowmobile --start 3` films the ride.
 - The jet ski (`moppe/mov/jet_ski.*`, `models/jet_ski.blend` from
   `tools/figure/jet_ski.py`, drawn by `game/jet_ski_render.*`) is a
@@ -1260,8 +1266,13 @@ build, test, and change the code; read this when working on a feature.
   a storm the second evening. The state is `GameLogicState::m_weather`
   and the log says `moppe: weather: rain from 15.1 h`.
   `MOPPE_WEATHER=clear|fair|overcast|mist|drizzle|rain|storm` holds one
-  kind; a held sun keeps the drifting sky. The NHAL renderer draws the mist and the rain (1 a
-  drizzle, more drops up to a downpour at 2.5).
+  kind. A held sun keeps the drifting sky. The NHAL renderer draws the
+  mist and rain, from a drizzle at 1 up to a downpour at 2.5. As the
+  camera climbs, drops give way to snow near the alpine freeze line.
+  Flakes drift in the wind and flutter independently. This is a visual
+  effect and does not change snow depth or traction. Try
+  `MOPPE_WEATHER=storm tools/record /tmp/flurry.mp4 skate` or
+  `MOPPE_WEATHER=rain tools/record /tmp/powder.mp4 ski`.
 - Cloud shadows: the sky's cumulus deck shades the land, the trees, the
   grass, the water, and everything else the sun lights, and the shade
   drifts with the clouds. Each frame a compute pass (`cloud-shadow` in

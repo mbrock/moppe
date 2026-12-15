@@ -118,7 +118,14 @@ namespace moppe::game {
         }
         const proportion_t cover =
           contact ? ground.snow_cover (plan (at)) : 0.0f * proportion[one];
-        press_snow_tracks (snow, peer.snow, mode, at, heading, contact, cover);
+        press_snow_tracks (snow,
+                           peer.snow,
+                           mode,
+                           at,
+                           heading,
+                           contact,
+                           cover,
+                           foot ? &*theirs.walker : nullptr);
       }
     }
   }

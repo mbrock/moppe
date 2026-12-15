@@ -49,11 +49,18 @@ namespace moppe::game {
   }
 
   Footing walker_footing (const WorldGround& ground, const WalkerPose& pose) {
+    // Foot IK and the contact shadow need the visible surface even
+    // without skis. Ice also has traction cover but no powder mantle.
+    const auto at = plan (pose.position);
+    proportion_t snow {};
+    if (!pose.swimming && !pose.runners.skating () &&
+        y_of (pose.position) >
+          ground.world.water_level + .44f * ground.land_relief &&
+        !(ground.water_depth (at) > terrain::ElevationChange {}))
+      snow = ground.snow_cover (at);
     return { .surface = &ground.surface (),
              .obstacles = &ground.trunks,
-             .snow = pose.runners.skiing ()
-                       ? ground.snow_cover (plan (pose.position))
-                       : proportion_t {} };
+             .snow = snow };
   }
 
   void draw_player (render::Renderer& r,

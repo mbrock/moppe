@@ -2,6 +2,7 @@
 #include <moppe/gfx/signal.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace moppe::game {
@@ -36,39 +37,87 @@ namespace moppe::game {
                           hash_lane (n, 1) - 0.35f,
                           hash_lane (n, 2) - 0.5f) *
                     (3.0f * e.style.spread.numerical_value_in (one)));
+        // Chips follow a ballistic arc. The cloud entrains still air,
+        // losing most of its horizontal motion as it opens out.
+        const auto drift = chip ? age : age * (1.f - .39f * phase);
         const displacement_t travel =
-          quantity_cast<isq::displacement> ((e.velocity + scatter) * age);
+          quantity_cast<isq::displacement> ((e.velocity + scatter) * drift);
         const meters_t fall = 0.5f * e.style.downward_acceleration * age * age;
         const position_t centre =
           e.position +
           quantity_cast<isq::position_vector> (
             travel - along (unit_direction (Vec3 (0, 1, 0)), fall));
-        const meters_t radius = e.style.size *
-                                (0.7f + 0.5f * hash_lane (n, 3)) *
-                                (chip ? 1.0f : 0.45f + phase * 1.15f);
-        const proportion_t alpha =
-          (chip ? 0.96f : 0.38f) * (1.0f - phase) * proportion[one];
-        const int sides = chip ? 3 : 8;
+        const auto camera = centre - env.camera_pos;
+        const meters_t size = e.style.size * (.72f + .56f * hash_lane (n, 3)) *
+                              (chip ? 1.f : .53f + phase * 1.21f);
+        const auto depth =
+          dot (direction_value (env.cam_forward), displacement_value (camera)) *
+          u::m;
+        // A chase camera can overtake its own plume. Stop drawing
+        // those puffs before they cover half the screen.
+        if (depth <= .12f * u::m || depth <= 2.25f * size)
+          continue;
+        const meters_t radius = std::min (size, .17f * depth);
+        const auto clear =
+          smoothstep (.12f, .40f, meters_value (depth)) *
+          smoothstep (2.25f, 5.85f, scalar_value (depth / size));
+        const auto spin = hash_lane (n, 4);
         const radians_t angle =
-          (hash_lane (n, 4) * 6.28f + phase * (chip ? 3.6f : 0.45f)) * u::rad;
-        const auto rim = [&] (int j) {
-          const radians_t a = angle + (2.0f * PI * j / sides) * u::rad;
-          const direction_t ray =
-            env.cam_right * libm::cos (a) + env.cam_up * libm::sin (a);
-          dl.normal (unit_direction (
-            normalized (Vec3 (0, 0.92f, 0) + 0.28f * direction_value (ray) +
-                        0.30f * direction_value (env.sun_dir))));
-          dl.color (e.color, chip ? alpha : proportion_t {});
-          dl.vertex (centre +
-                     quantity_cast<isq::position_vector> (along (ray, radius)));
-        };
-        for (int j = 0; j < sides; ++j) {
+          (spin * 6.28f + phase * (chip ? 5.2f : .45f)) * u::rad;
+        const auto up = Vec3 (0, 1, 0);
+        const auto sun = direction_value (env.sun_dir);
+        if (chip) {
+          // A tumbling shard catches the sun with its broad face. One
+          // scalene triangle per chip keeps large landings inexpensive.
+          const auto axis =
+            env.cam_right * libm::cos (angle) + env.cam_up * libm::sin (angle);
+          const auto cross =
+            env.cam_up * libm::cos (angle) - env.cam_right * libm::sin (angle);
+          const auto width = .20f + .65f * std::abs (libm::cos (2.f * angle));
           dl.normal (unit_direction (normalized (
-            Vec3 (0, 0.95f, 0) + 0.35f * direction_value (env.sun_dir))));
+            .58f * up + .16f * sun + .78f * direction_value (axis))));
+          dl.color (e.color, clear * (1.f - phase * phase) * proportion[one]);
+          const auto point = [&] (meters_t x, meters_t y) {
+            dl.vertex (centre + quantity_cast<isq::position_vector> (
+                                  along (axis, x) + along (cross, width * y)));
+          };
+          point (1.2f * radius, {});
+          point (-.44f * radius, .72f * radius);
+          point (-.82f * radius, -.62f * radius);
+          continue;
+        }
+        // Keep a cool, dense core in the lee of each puff, and grade
+        // towards a sunlit rim. Break up the outline as it expands.
+        const auto lit = normalized (up + .47f * sun);
+        const auto inner = unit_direction (normalized (
+          .74f * up - .45f * sun +
+          .34f * direction_value (env.cam_right) * (2.f * spin - 1.f)));
+        const auto alpha =
+          (.49f + .20f * spin) * clear * (1.f - phase) * proportion[one];
+        struct Edge {
+          position_t at;
+          direction_t normal;
+        };
+        std::array<Edge, 7> rim;
+        for (size_t j = 0; j < rim.size (); ++j) {
+          const auto a = angle + (2.f * PI * j / rim.size ()) * u::rad;
+          const auto ray =
+            env.cam_right * libm::cos (a) + env.cam_up * libm::sin (a);
+          const auto reach = radius * (.86f + .35f * hash_lane (n, j + 5));
+          rim[j] = {
+            centre + quantity_cast<isq::position_vector> (along (ray, reach)),
+            unit_direction (normalized (lit + .62f * direction_value (ray)))
+          };
+        }
+        for (size_t j = 0; j < rim.size (); ++j) {
+          dl.normal (inner);
           dl.color (e.color, alpha);
           dl.vertex (centre);
-          rim (j);
-          rim ((j + 1) % sides);
+          dl.color (DisplayColor (1.f, 1.f, 1.f), proportion_t {});
+          for (auto k : { j, (j + 1) % rim.size () }) {
+            dl.normal (rim[k].normal);
+            dl.vertex (rim[k].at);
+          }
         }
       }
     }

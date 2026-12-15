@@ -27,7 +27,9 @@ namespace moppe::game {
                               const position_t& at,
                               direction_t heading,
                               bool contact,
-                              proportion_t cover) {
+                              proportion_t cover,
+                              const WalkerPose* walker,
+                              position_t* heel = nullptr) {
       if (!contact || !(cover >= 0.42f * proportion[one]) ||
           !std::isfinite (cover.numerical_value_in (one)) ||
           !std::isfinite (position_value (at)[0]) ||
@@ -46,9 +48,10 @@ namespace moppe::game {
         trail.mode = mode;
         trail.last = at;
         trail.heading = heading;
+        trail.left = walker && walker->stride_phase >= .5f * proportion[one];
         return meters_t {};
       }
-      if (distance < (foot ? 0.65f : pogo ? 0.35f : 0.06f) * u::m)
+      if (distance < (foot ? .16f : pogo ? .35f : .06f) * u::m)
         return meters_t {};
       const auto offset =
         [] (position_t p, direction_t way, meters_t side, meters_t front) {
@@ -64,20 +67,49 @@ namespace moppe::game {
                               bool belt = false) {
         const auto start = offset (*trail.last, trail.heading, side, front);
         const auto end = offset (at, heading, side, front);
-        snow.press (foot ? offset (at, heading, side, front - 0.15f * u::m)
-                         : start,
+        snow.press (start,
                     end,
                     width,
                     depth * cover.numerical_value_in (one),
                     belt ? trail.distance : -1.0f * u::m);
       };
       const bool sled = driven == Machine::snowmobile;
-      if (foot) {
+      if (foot && !walker) {
+        // A position-only sample has no phase. Keep the alternating
+        // fallback for callers that supply only a heading.
+        if (distance < .65f * u::m)
+          return {};
         trail.left = !trail.left;
-        stamp ((trail.left ? 0.12f : -0.12f) * u::m,
-               0.12f * u::m,
-               0.085f * u::m,
-               0.075f * u::m);
+        const auto side = (trail.left ? -.12f : .12f) * u::m;
+        snow.press (offset (at, heading, side, -.03f * u::m),
+                    offset (at, heading, side, .12f * u::m),
+                    .079f * u::m,
+                    .078f * u::m * cover.numerical_value_in (one));
+      } else if (foot) {
+        // The animation plants the left at phase zero and the right
+        // halfway through. Sample once as the sole rolls flat. This
+        // keeps the prints under the boots when running, backing up
+        // and sidestepping, including at a peer's lower update rate.
+        if (walker->swimming || !walker->grounded)
+          return {};
+        const auto phase = walker->stride_phase.numerical_value_in (one);
+        const bool left = phase < .5f;
+        const auto stance = left ? phase : phase - .5f;
+        if (left == trail.left || !(stance >= .035f && stance < .22f))
+          return {};
+        trail.left = left;
+        auto local = *walker;
+        local.position = {};
+        const auto pose = pose_avatar (local, seconds_t {});
+        const int i = left ? 0 : 1;
+        const auto rear = at + pose.heel[i].delta_from_zero ();
+        const auto sole = pose.toe[i] - pose.heel[i];
+        if (heel)
+          *heel = rear;
+        snow.press (plan (rear + sole * .16f),
+                    plan (rear + sole * .78f),
+                    .079f * u::m,
+                    .078f * u::m * cover.numerical_value_in (one));
       } else if (pogo) {
         stamp (meters_t {}, meters_t {}, 0.09f * u::m, 0.11f * u::m);
       } else if (sled) {
@@ -117,8 +149,10 @@ namespace moppe::game {
                           const position_t& at,
                           direction_t heading,
                           bool contact,
-                          proportion_t cover) {
-    (void)stamp_snow_step (snow, trail, mode, at, heading, contact, cover);
+                          proportion_t cover,
+                          const WalkerPose* walker) {
+    (void)stamp_snow_step (
+      snow, trail, mode, at, heading, contact, cover, walker);
   }
 
   void SkiTrail::cut (const WalkerPose& pose,
@@ -144,6 +178,9 @@ namespace moppe::game {
       scalar_value (pose.stride_speed / (11.f * u::m / u::s)), 0.f, 1.f);
     const auto& way = direction_value (pose.heading);
     const auto right = cross (Vec3 (0, 1, 0), way);
+    const bool settled = pose.stride_speed < .58f * u::m / u::s;
+    const bool planting = landing || (settled && !m_settled);
+    m_settled = settled;
 
     for (int i = 0; i != 2; ++i) {
       // Follow each ski behind the binding. The loaded edge scribes
@@ -153,13 +190,10 @@ namespace moppe::game {
       const position_t at = foot.contact - quantity_cast<isq::position_vector> (
                                              along (foot.sole, .43f * u::m));
       auto& last = m_last[i];
-      if (!last) {
+      if (!last)
         last = at;
-        if (!landing)
-          continue;
-      }
       const meters_t step = length (plan (at) - plan (*last));
-      if (!landing && step < .065f * u::m)
+      if (!planting && step < .065f * u::m)
         continue;
       const position_t from = *last;
       last = at;
@@ -171,10 +205,22 @@ namespace moppe::game {
         landing ? 1.f : std::clamp (-side * edge + brake, 0.f, 1.f);
       const auto pressure =
         cover.numerical_value_in (one) * (.59f + .41f * load);
-      snow.press (plan (from),
-                  landing ? plan (foot.contact) : plan (at),
-                  (.074f + .054f * load) * u::m,
-                  .093f * pressure * u::m);
+      // When the skier lands or stops, the running surface under
+      // the binding presses too. Avoid stamping every frame at rest.
+      const auto end = settled || landing
+                         ? foot.contact + quantity_cast<isq::position_vector> (
+                                            along (foot.sole, .48f * u::m))
+                         : at;
+      const auto tail = settled
+                          ? foot.contact - quantity_cast<isq::position_vector> (
+                                             along (foot.sole, .65f * u::m))
+                          : from;
+      snow.press (plan (tail),
+                  plan (end),
+                  (.072f + .046f * load) * u::m,
+                  .086f * pressure * u::m,
+                  -1.f * u::m,
+                  (side * (.28f + .72f * load)) * control_signal[one]);
 
       // Trigger by distance, independent of the simulation frequency.
       // No clouds while shuffling or on the other side of the map.
@@ -188,31 +234,29 @@ namespace moppe::game {
       m_spray[i] =
         std::clamp (m_spray[i] - spacing, meters_t {}, .5f * spacing);
       const auto force =
-        pressure * (landing ? .94f : pace * (.32f + .68f * load));
+        pressure * (landing ? .94f : pace * (.42f + .58f * load));
       const auto height = powder_layer (cover) (plan (at));
       const auto source =
-        at_height (plan (at), y_of (at) + height + .024f * u::m);
+        at_height (plan (at), y_of (at) + height + .040f * u::m);
       const velocity_t plume =
-        velocity (right * (side * (.57f + 3.25f * force)) +
-                  way * (3.15f * pace - 1.45f * brake) +
-                  Vec3 (0, .76f + 2.37f * force, 0));
+        velocity (right * (side * (.48f + 3.15f * force)) +
+                  Vec3 (0, .86f + 2.44f * force, 0)) +
+        pose.velocity * (landing ? .18f : .41f);
       Dust::Style mist;
       mist.powder = true;
-      mist.size = (.115f + .278f * force) * u::m;
+      mist.size = (.133f + .292f * force) * u::m;
       mist.spread = (.48f + .92f * force) * one;
-      mist.lifetime = (.38f + .37f * force) * u::s;
+      mist.lifetime = (.36f + .28f * force) * u::s;
       mist.downward_acceleration =
         3.6f * isq::acceleration[u::m / pow<2> (u::s)];
       dust->emit (source,
                   plume,
-                  landing        ? 5
-                  : force > .52f ? 2
-                                 : 1,
-                  DisplayColor (.94f, .974f, 1.f),
+                  landing ? 6 : (force > .33f ? 3 : 1),
+                  DisplayColor (.85f, .922f, 1.f),
                   mist);
       if (force > .21f) {
         mist.flake = true;
-        mist.size = (.011f + .019f * force) * u::m;
+        mist.size = (.014f + .020f * force) * u::m;
         mist.downward_acceleration =
           9.81f * isq::acceleration[u::m / pow<2> (u::s)];
         mist.spread *= 1.45f;
@@ -266,8 +310,19 @@ namespace moppe::game {
       .distance = state.m_snow_distance,
       .left = state.m_snow_left,
     };
-    const meters_t distance =
-      stamp_snow_step (state.m_snow, trail, mode, at, heading, contact, cover);
+    std::optional<WalkerPose> boots;
+    if (foot && contact && cover >= .42f * proportion[one])
+      boots = walker_pose (session.walker ());
+    position_t heel = at;
+    const meters_t distance = stamp_snow_step (state.m_snow,
+                                               trail,
+                                               mode,
+                                               at,
+                                               heading,
+                                               contact,
+                                               cover,
+                                               boots ? &*boots : nullptr,
+                                               &heel);
     state.m_snow_last = trail.last;
     state.m_snow_heading = trail.heading;
     state.m_snow_mode = trail.mode;
@@ -289,13 +344,17 @@ namespace moppe::game {
       const meters_t tail =
         driven ? machine_kind (*driven).snow.tail_z : -0.55f * u::m;
       const displacement_t back = along (heading, tail);
-      const position_t source = at + quantity_cast<isq::position_vector> (back);
+      const auto outlet =
+        foot ? heel : at + quantity_cast<isq::position_vector> (back);
+      const auto source = at_height (
+        plan (outlet),
+        y_of (outlet) + powder_layer (cover) (plan (outlet)) + .032f * u::m);
       const auto side =
         (int (meters_value (state.m_snow_distance) * 8.0f) & 1) ? -1.0f : 1.0f;
       Dust::Style mist;
       mist.powder = true;
-      mist.size = (0.09f + (sled ? 0.30f : 0.22f) * vigour) * u::m;
-      mist.lifetime = (0.45f + 0.50f * vigour) * u::s;
+      mist.size = (0.12f + (sled ? 0.35f : 0.22f) * vigour) * u::m;
+      mist.lifetime = (0.37f + 0.43f * vigour) * u::s;
       mist.spread = (0.55f + 0.85f * vigour) * one;
       mist.downward_acceleration =
         3.2f * isq::acceleration[u::m / pow<2> (u::s)];
@@ -307,21 +366,24 @@ namespace moppe::game {
       // The turbulent air behind the tunnel fans fine powder outward, leaving
       // the twin ski ruts and chevron belt track sharp behind the sled.
       const velocity_t wake =
-        sled ? session.fleet ().snowmobile.velocity () * 0.35f : velocity_t {};
+        sled ? session.fleet ().snowmobile.velocity () * 0.57f : velocity_t {};
       session.dust ().emit (source,
                             plume + wake,
                             sled ? 3 : 1,
-                            DisplayColor (1.0f, 1.0f, 1.0f),
+                            DisplayColor (.86f, .935f, 1.0f),
                             mist);
       if (sled) {
-        mist.size = 0.048f * u::m;
-        mist.lifetime = 0.75f * u::s;
+        mist.size = .035f * u::m;
+        mist.lifetime = .61f * u::s;
         mist.flake = true;
         mist.spread = (0.85f + 1.35f * vigour) * one;
         mist.downward_acceleration =
           9.0f * isq::acceleration[u::m / pow<2> (u::s)];
-        session.dust ().emit (
-          source, plume * 1.55f, 6, DisplayColor (1.0f, 1.0f, 1.0f), mist);
+        session.dust ().emit (source,
+                              plume * 1.42f + wake * .74f,
+                              5,
+                              DisplayColor (1.0f, 1.0f, 1.0f),
+                              mist);
       }
     }
   }
@@ -358,7 +420,8 @@ namespace moppe::game {
                         plan_position_t to,
                         meters_t radius,
                         meters_t sink,
-                        meters_t belt_phase) {
+                        meters_t belt_phase,
+                        control_signal_t shear) {
     // Work in metres against texel centres, caching the current tile page so
     // a stamp crossing hundreds of texels hits the map once per touched page.
     constexpr meters_t max_coord = 1.0e6f * u::m;
@@ -371,6 +434,7 @@ namespace moppe::game {
         !std::isfinite (meters_value (radius)) ||
         !std::isfinite (meters_value (sink)) ||
         !std::isfinite (meters_value (belt_phase)) ||
+        !std::isfinite (shear.numerical_value_in (one)) ||
         !(radius >= 0.0f * u::m) || !(radius <= max_radius) ||
         !(sink > 0.0f * u::m) ||
         std::abs (meters_value (x_of (from))) > meters_value (max_coord) ||
@@ -385,7 +449,9 @@ namespace moppe::game {
     const plan_direction_t axis = len > 0.0f * u::m
                                     ? direction_of (delta)
                                     : plan_unit_direction (Vec2 (0.0f, 1.0f));
-    const meters_t reach = radius + 1.6f * spacing;
+    const meters_t reach = radius + 2.75f * spacing;
+    const auto spread = std::clamp (shear.numerical_value_in (one), -1.f, 1.f);
+    const auto cut = std::min (sink, depth);
     const scale_factor_t width =
       (radius / spacing).numerical_value_in (one) * scale_factor[one];
     const scale_factor_t spacing_inv =
@@ -421,30 +487,42 @@ namespace moppe::game {
           continue;
         const scale_factor_t d =
           (dist_m / spacing).numerical_value_in (one) * scale_factor[one];
-        // A hollow with rolled lips. Track cleats bite slightly deeper than
-        // the belt between them at a wavelength the texel grid resolves
-        // cleanly without temporal aliasing.
+        // Compact the centre, shear the edges into soft clods. Pin
+        // the fracturing crust to the world texel, so that a resting
+        // boot cannot churn it and consecutive strokes meet cleanly.
+        const auto grain = unit_hash (lattice_hash (x, z, 0x29386741U));
+        const auto clod = unit_hash (lattice_hash (x, z, 0x72636869U));
+        const auto r = d.numerical_value_in (one);
+        const auto w = width.numerical_value_in (one);
+        const auto edge = r - w + .26f * (grain - .5f);
+        // The lugs leave a herringbone impression through the belt.
         const scale_factor_t rib =
           (belt_phase < meters_t {}
              ? 1.0f
-             : 0.82f +
-                 0.18f * std::cos (meters_value (belt_phase + along_m) * 18.8f +
-                                   d.numerical_value_in (one) * 0.45f)) *
+             : .79f +
+                 .21f * std::cos (meters_value (belt_phase + along_m) * 18.8f +
+                                  r * .84f)) *
           scale_factor[one];
         const scale_factor_t hollow =
-          rib * (1.0f - smoothstep (0.50f * width.numerical_value_in (one),
-                                    width.numerical_value_in (one) + 0.55f,
-                                    d.numerical_value_in (one)));
+          rib * (1.f - smoothstep (-.47f * w, .46f, edge)) *
+          (.96f + .08f * grain);
+        // The outside bank takes snow from the inside bank. Limit
+        // the spreading to the flanks, not the end of each capsule.
+        const auto across = x_of (off) * plan_value (axis).z () -
+                            z_of (off) * plan_value (axis).x ();
+        const auto bank =
+          spread *
+          std::clamp (
+            scalar_value (across / std::max (spacing, radius)), -1.f, 1.f);
+        const auto ridge =
+          std::abs (edge - .70f - .28f * bank - .38f * (clod - .5f));
+        const auto roll = (1.f - smoothstep (.0f, 1.34f, ridge)) *
+                          (.31f + .40f * grain + .22f * clod * clod) *
+                          (1.f + .63f * bank);
         const scale_factor_t lip =
-          (0.56f *
-           (1.0f -
-            smoothstep (0.0f,
-                        1.35f,
-                        std::abs (d.numerical_value_in (one) -
-                                  width.numerical_value_in (one) - 0.55f)))) *
-          scale_factor[one];
+          roll * smoothstep (-.38f, .43f, edge) * scale_factor[one];
         const int displacement =
-          std::lround ((sink / depth).numerical_value_in (one) * 127 *
+          std::lround ((cut / depth).numerical_value_in (one) * 127 *
                        (lip - hollow).numerical_value_in (one));
         if (!displacement)
           continue;

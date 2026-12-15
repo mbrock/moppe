@@ -561,7 +561,14 @@
                                                 (/ (+ grid (vec2 0.5 0.5)) extent) 0.0)))
                       (* (settled-powder rise normal floor)
                          (swizzle (drift-profile ground-xz) :x)))))
-          (press (powder-height ground-xz))
+          ;; Only a fine enough grid can carry the actual grooves. A
+          ;; single sample on a metre-wide triangle otherwise drags a
+          ;; whole hillside down under a boot print. The fragment solves
+          ;; for relief inside the coarser triangles.
+          (pitch (* stride (swizzle scale :x)))
+          (press (only-where (< pitch 0.26) 0.0
+                   (* (powder-height ground-xz)
+                      (- 1.0 (smoothstep 0.06 0.26 pitch)))))
           (position (vec3 (swizzle ground-xz :x)
                           (+ elevation (* (+ mantle press) (- 1.0 road-weight)))
                           (swizzle ground-xz :y)))
@@ -2233,7 +2240,6 @@
                                       (+ wash-height 0.08) above-sea))
                    (smoothstep -0.12 0.0 above-sea)))))
           (wet (max rain (* 0.9 swash)))
-          (press (powder-height xz))
           (powder (dry-ground-powder ,dry))
           (snow-raw (swizzle powder :x))
           ;; Live 3D triplanar cliff strata, vertical fractures, alpine crags,
@@ -2260,7 +2266,11 @@
                           alpine-snow-zone))
           (snow-on-ledge (smoothstep 0.36 0.64 (+ snow-raw ledge-shift)))
           (snow-share (mix snow-raw snow-on-ledge alpine-snow-zone))
-          (packed (* snow-share (smoothstep 0.0 0.13 (- 0.0 press))))
+          (to-eye (/ (- eye world) (max distance 0.0001)))
+          (cut-hit (only-where (> snow-share 0.01) (vec3 xz 0.0)
+                     (powder-contact xz normal to-eye ,footprint)))
+          (press (swizzle cut-hit :z))
+          (packed (* snow-share (smoothstep 0.0 0.105 (- 0.0 press))))
           (field-albedo (max (dry-ground-path-ground ,dry) (vec3 0.0 0.0 0.0)))
           ;; Resolve bitumen and painted lines in metres at the camera pixel.
           ;; Fade to the shared atlas before the near geometry runs out.
@@ -2330,7 +2340,7 @@
                              snow-tint
                              (clamp (* snow-added 1.7) 0.0 1.0)))
           (albedo-base (* (srgb albedo-ledge)
-                          (mix (vec3 1.0 1.0 1.0) (vec3 0.55 0.74 0.94) packed)
+                          (mix (vec3 1.0 1.0 1.0) (vec3 0.63 0.79 0.91) packed)
                           (- 1.0 (* wet (wet-surface-darkening (dry-ground-base-rough ,dry)
                                                       (dry-ground-compaction ,dry))))
                           (- 1.0 (* 0.45 puddle))))
@@ -2393,8 +2403,9 @@
                        grit-slope)
                     planar-w
                     (- 1.0 puddle)))
-          (near-slope
-            (snow-detail-slope xz ,footprint snow-share powder packed))
+          (snow-data (snow-relief xz ,footprint snow-share powder packed
+                                  cut-hit sun normal))
+          (near-slope (swizzle snow-data :xy))
           (rock-dn (* (rock-detail-dn rock-hit)
                       (* rock-env (- 1.0 (* 0.70 snow-share)))
                       (- 1.0 puddle)))
@@ -2411,7 +2422,7 @@
                                                (dot normal sun))
                                             (+ facing 0.35))
                                          -0.75 0.90))))
-          (sastrugi-lit (snow-self-shadow xz ,footprint snow-share sun packed))
+          (sastrugi-lit (swizzle snow-data :z))
           ;; 1-tap directional micro-self-shadowing across continuous ground
           ;; grain under raking sunlight up close.
           (ground-micro-lit
@@ -2455,7 +2466,6 @@
                      ,horizon-lit canopy-far sastrugi-lit ground-micro-lit
                      (mix 0.64 1.0 rock-ao)))
           (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
-          (to-eye (/ (- eye world) (max distance 0.0001)))
           (flash (snow-flash xz ,footprint snow-share packed direct
                              overcast shaded sun to-eye))
           (rock-spark (* (rock-glint xz ,footprint shaded sun to-eye direct
@@ -2488,7 +2498,7 @@
                           (swizzle to-eye :y)))
           (response (snow-light snow-share packed press shaded sun to-eye
                                 lambert-base direct overcast))
-          (surface-ao (* rock-ao micro-ao))
+          (surface-ao (* rock-ao micro-ao (swizzle snow-data :w)))
           (indirect (* (world-sky-indirect (swizzle ambient :xyz)
                                            (swizzle sun-diffuse :xyz) sun
                                            (swizzle sky-sun :xyz) overcast shaded

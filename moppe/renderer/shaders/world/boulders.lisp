@@ -389,13 +389,26 @@
                       moss-mask))
          (bump-fade (- 1.0 (smoothstep 18.0 52.0 dist)))
          (n (normalize (+ n-base (* bump-v bump-fade))))
-         ;; Snow softens the crown with an organic irregular lip.
-         (round (normalize (swizzle crown :xyz)))
-         (cap (* (swizzle crown :w) (smoothstep 0.15 0.38
-                   (+ (* 0.76 (swizzle round :y)) (* 0.24 (swizzle n :y))
-                      (* 0.15 (- patches 0.5))))))
-         (surface (mix surface (vec3 0.86 0.91 0.96) cap))
-         (n (normalize (mix n (normalize (+ round (vec3 0.0 0.45 0.0))) cap)))
+         ;; Snow hangs over the rock with a thin, cool lip. Leave a
+         ;; sliver of shade below it where granite shows through. The
+         ;; fractures and lichen underneath cannot darken the crown.
+         (round (boulder-normal (swizzle crown :xyz) sn))
+         (level (+ (* 0.69 (swizzle round :y)) (* 0.31 (swizzle n :y))
+                   (* 0.18 (- patches 0.5))
+                   (* bump-fade (+ (* 0.091 (- moss-tuft 0.5))
+                                   (* 0.061 (- grain 0.5))))))
+         (settled (swizzle crown :w))
+         (cap (* settled (smoothstep 0.178 0.32 level)))
+         (lip (* settled (smoothstep 0.07 0.185 level)
+                 (- 1.0 (smoothstep 0.21 0.40 level))))
+         (cold (smoothstep 0.25 0.66 level))
+         (drift (+ (mix (vec3 0.57 0.71 0.83) (vec3 0.88 0.929 0.96) cold)
+                   (* (vec3 0.09 0.065 0.035) (- patches 0.5))))
+         (surface (mix (* surface (- 1.0 (* 0.42 lip))) drift cap))
+         (powder-n (normalize (+ round (vec3 0.0 0.48 0.0)
+                                 (* (vec3 mx 0.0 mz) 0.47 bump-fade)
+                                 (* (vec3 gx 0.0 gz) 0.26 bump-fade))))
+         (n (boulder-normal (mix n powder-n cap) sn))
          (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
          (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
          (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
@@ -435,11 +448,14 @@
                         (expt (clamp (- 1.0 (max (dot n view) 0.0)) 0.0 1.0)
                               2.2)
                         moss-mask (- 1.0 cap) visibility 0.34))
-         (crevice-ao (mix 1.0 (- 1.0 (* 0.48 crack)) (- 1.0 moss-mask)))
+         (crevice-ao (- 1.0 (* 0.48 crack (- 1.0 moss-mask) (- 1.0 cap))))
+         (lambert (clamp (dot n light) 0.0 1.0))
+         (response (snow-light cap 0.0 0.0 n light view
+                               lambert visibility overcast))
          (shaded (+ (* surface
-                       (+ (* sun-light (* (clamp (dot n light) 0.0 1.0)
-                                          visibility 0.95 crevice-ao))
-                          (* indirect (mix 0.58 0.96 contact) crevice-ao)
+                       (+ (* sun-light (swizzle response :w) crevice-ao)
+                          (* indirect (mix 0.58 0.96 contact) crevice-ao
+                             (swizzle response :xyz))
                           (lamp-light lamp lamp-color world-position n)))
                     wet-spec mica-glint moss-sheen)))
     (set-output color (vec4 (hazed shaded world-position eye fog-color

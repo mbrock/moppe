@@ -1051,6 +1051,113 @@ MOPPE_TEST (touring_skis_press_independent_tracks_with_breaks_at_jumps) {
   MOPPE_CHECK (dust.state ().next_id == burst.next_id);
 }
 
+MOPPE_TEST (boots_press_at_footfall_even_when_the_network_skips_the_strike) {
+  using namespace moppe;
+  using namespace moppe::game;
+  SnowTrail trail;
+  SnowPack pack;
+  WalkerPose w;
+  w.heading = unit_direction (Vec3 (0, 0, 1));
+  w.stride_speed = 2.f * u::m / u::s;
+  w.velocity = velocity (Vec3 (0, 0, 2));
+  const auto step = [&] (meters_t z, proportion_t cycle) {
+    w.position = at_height (plan_position (4.f * u::m, z), 10.f * u::m);
+    w.stride_phase = cycle;
+    press_snow_tracks (pack,
+                       trail,
+                       Doing::on_foot (),
+                       w.position,
+                       w.heading,
+                       w.grounded,
+                       1.f * proportion[one],
+                       &w);
+  };
+  step (3.f * u::m, .0f * proportion[one]);
+  step (3.2f * u::m, .12f * proportion[one]);
+  MOPPE_CHECK (pack.revision () == 1 && trail.left);
+  step (3.4f * u::m, .19f * proportion[one]);
+  step (3.6f * u::m, .37f * proportion[one]);
+  MOPPE_CHECK (pack.revision () == 1);
+  step (3.94f * u::m, .60f * proportion[one]);
+  MOPPE_CHECK (pack.revision () == 2 && !trail.left);
+  w.grounded = false;
+  step (4.7f * u::m, .07f * proportion[one]);
+  w.grounded = true;
+  step (14.2f * u::m, .60f * proportion[one]);
+  MOPPE_CHECK (pack.revision () == 2);
+}
+
+MOPPE_TEST (ski_bindings_settle_once_even_without_a_run_up) {
+  using namespace moppe;
+  using namespace moppe::game;
+  WalkerPose w;
+  w.runners.kind = Walker::Runners::skis;
+  w.position = position (Vec3 (4, 0, 4));
+  w.heading = unit_direction (Vec3 (0, 0, 1));
+  SkiTrail trail;
+  SnowPack pack;
+  Dust dust;
+  const auto stand = [&] { trail.cut (w, pack, 1.f * proportion[one], &dust); };
+  stand ();
+  MOPPE_CHECK (pack.revision () == 2);
+  std::vector<std::uint8_t> image;
+  MOPPE_CHECK (pack.read ({ 0, 0 }, image));
+  for (int z : { 46, 50, 54 }) {
+    const auto at = [&] (int x) { return image.at (z * SnowPack::pixels + x); };
+    MOPPE_CHECK (at (48) < 112 && at (51) < 112);
+    MOPPE_CHECK (at (49) >= 122 && at (50) >= 122);
+  }
+  for (int i = 0; i < 10; ++i)
+    stand ();
+  MOPPE_CHECK (pack.revision () == 2);
+  MOPPE_CHECK (dust.state ().emissions.empty ());
+}
+
+MOPPE_TEST (an_edged_ski_pushes_a_broken_bank_outside_the_cut) {
+  using namespace moppe;
+  using namespace moppe::game;
+  // A cut along a tile boundary and across the end of another tile.
+  // Read the same crossing twice with the texture window moved.
+  const auto stamp = [] (int side) {
+    SnowPack snow;
+    std::vector<std::uint8_t> first, second;
+    const auto edge = [&] {
+      snow.press (plan_position (5.12f * u::m, 2.f * u::m),
+                  plan_position (5.12f * u::m, 8.f * u::m),
+                  .11f * u::m,
+                  .083f * u::m,
+                  -1.f * u::m,
+                  side * control_signal[one]);
+    };
+    edge ();
+    MOPPE_CHECK (snow.read ({ 0, 0 }, first));
+    edge ();
+    MOPPE_CHECK (snow.read ({ 0, 0 }, second));
+    MOPPE_CHECK (first == second);
+    MOPPE_CHECK (snow.read ({ -1, -1 }, second));
+    int left = 0, right = 0, high = 0, low = 255;
+    for (int z = 29; z <= 95; ++z) {
+      for (int x = 58; x < 70; ++x) {
+        const auto h = first.at (z * SnowPack::pixels + x);
+        MOPPE_CHECK (h == second.at ((z + SnowPack::tile) * SnowPack::pixels +
+                                     x + SnowPack::tile));
+        if (x == 63 || x == 64)
+          MOPPE_CHECK (h < 98);
+        if (h > 128)
+          (x < 64 ? left : right) += h - 128;
+        if (x == (side < 0 ? 61 : 66)) {
+          high = std::max (high, int (h));
+          low = std::min (low, int (h));
+        }
+      }
+    }
+    MOPPE_CHECK (high - low > 9);
+    MOPPE_CHECK (side < 0 ? left > 2 * right : right > 2 * left);
+  };
+  stamp (1);
+  stamp (-1);
+}
+
 MOPPE_TEST (a_snowmobile_packs_two_runners_and_a_belt_only_in_snow) {
   using namespace moppe;
   using namespace moppe::game;

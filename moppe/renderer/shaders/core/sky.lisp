@@ -724,7 +724,7 @@
 ;;; A sea-only, periodic travel-time field (game/shore_surf.cc), sampled at
 ;;; the same lattice sites as the ground but at its own bounded resolution.
 
-;;; -- drizzle ----------------------------------------------------------------
+;;; -- rain and snow ----------------------------------------------------------------
 ;;;
 ;;; A fine rain: streaks in a 44-metre box around the camera, each anchored
 ;;; to the world (so walking through the rain does not drag it along) and
@@ -759,6 +759,28 @@
                              (* (swizzle wrapped :y) two-reach)
                              (* drift 0.4))))))
 
+
+;;; Slow flakes at altitude. Wrap a moving lattice on all three axes,
+;;; then fade before any face of the box can come into view. A common
+;;; gust bends the field and the smaller eddies act on individual flakes.
+;;; The result is a camera-relative centre and a fluttering cross section.
+(define-shader-function flurry (seed eye time speed size)
+  (let* ((seconds (representation time))
+         (phase (* 6.2831853 (tree-hash seed (uint 5))))
+         (tilt (+ phase (* seconds (+ 1.47 (* size 1.88)))))
+         (wind (+ (* 0.73 (sin (* seconds 0.65))) (* 0.24 (sin tilt))))
+         (flutter (+ (* 0.18 (cos (* tilt 1.33))) (* 0.43 (sin (* seconds 0.93)))))
+         (travel (interpret (* speed time)
+                            :quantity :world-position :unit :metre
+                            :character :difference))
+         (move (+ (representation travel) (vec3 wind (* 0.093 (sin tilt)) flutter)))
+         (span (vec3 40.0 28.0 40.0))
+         (anchor (vec3 (tree-hash seed (uint 1)) (tree-hash seed (uint 3))
+                       (tree-hash seed (uint 2))))
+         (wrapped (fract (+ anchor (/ (- move (representation eye)) span))))
+         (local (* span (- wrapped (vec3 0.50 0.50 0.50)))))
+    (vec4 local (+ 0.65 (* 0.35 (cos tilt))))))
+
 (define-shader rain-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -766,7 +788,8 @@
      :outputs ((clip-position :vec4 :built-in :position)
                (shade :vec4 :location 0)
                (here :vec4 :location 1)
-               (then :vec4 :location 2))
+               (then :vec4 :location 2)
+               (flake-uv :vec2 :location 3))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (weather :uniform-block :binding 1 :members #.*rain*)))
   (let* ((seed (+ (* instance-index (uint 2654435761)) (uint 977)))
@@ -776,11 +799,27 @@
                                   :quantity :duration :unit :second))
          (prev-s (assume-quantity (swizzle relief :z)
                                   :quantity :duration :unit :second))
-         (head-raw (drop-position seed eye-m time-s))
-         (head (assume-quantity head-raw :quantity :world-position :unit :metre))
-         (velocity (assume-quantity (vec3 1.19 -7.0 0.48)
-                                    :quantity :velocity
-                                    :unit ((:metre 1) (:second -1))))
+         ;; Mixed precipitation at the alpine freeze line. Stagger the
+         ;; crossover by seed instead of switching an entire cloud at once.
+         (rise (/ (- (swizzle eye :y) (swizzle relief :x))
+                  (max 1.0 (swizzle relief :y))))
+         (limit (+ 0.534 (* 0.076 (tree-hash seed (uint 7)))))
+         (ice (smoothstep limit (+ limit 0.012) rise))
+         (snow (> ice 0.5))
+         (size (tree-hash seed (uint 4)))
+         (gust (+ 1.54 (* 0.43 (tree-hash seed (uint 6)))))
+         (velocity (assume-quantity
+                     (if snow
+                         (vec3 (+ gust (* size 0.30))
+                               (- -0.78 (* size 0.78)) (* gust 0.44))
+                         (vec3 1.19 -7.0 0.48))
+                     :quantity :velocity :unit ((:metre 1) (:second -1))))
+         (flake (only-where snow (vec4 0.0 0.0 0.0 0.0)
+                  (flurry seed eye-m time-s velocity size)))
+         (local (if snow (swizzle flake :xyz)
+                    (- (drop-position seed eye-m time-s) eye)))
+         (head (assume-quantity (+ eye local) :quantity :world-position
+                                :unit :metre))
          (streak-dt (quantity 0.055 :quantity :duration :unit :second))
          (tail (- head
                   (interpret (* velocity streak-dt)
@@ -792,10 +831,12 @@
          (side (if (or (= corner (uint 2)) (= corner (uint 3))
                        (= corner (uint 4)))
                    1.0 -1.0))
-         (to-eye (- eye head-raw))
+         (vertical (if at-tail 1.0 -1.0))
+         (to-eye (* -1.0 local))
          (distance (assume-quantity (sqrt (dot to-eye to-eye))
                                     :quantity :distance :unit :metre))
-         (across (normalize (cross3 (representation velocity) to-eye)))
+         (perp (cross3 (representation velocity) to-eye))
+         (across (/ perp (max 0.0001 (sqrt (dot perp perp)))))
          (width (max (quantity 0.004 :quantity :distance :unit :metre)
                      (* distance 0.0011)))
          (point-p (+ (if at-tail tail head)
@@ -807,8 +848,22 @@
                        (interpret (* velocity (- time-s prev-s))
                                   :quantity :world-position
                                   :unit :metre :character :difference))))
-         (point (representation point-p))
-         (here-clip (* view-proj (vec4 (- point eye) 1.0)))
+         ;; Filter the smallest flakes to about one pixel. Use a
+         ;; camera-facing plane so the shape survives looking skyward.
+         (dist (representation distance))
+         (radius (+ 0.007 (* size size 0.021) (* 0.0016 dist)))
+         (sprite (+ local
+                    (* radius
+                       (+ (* side (normalize (swizzle view-right :xyz)))
+                          (* vertical (+ 0.52 (* 0.67 (swizzle flake :w)))
+                             (normalize (swizzle view-up :xyz)))))))
+         (point (if snow sprite (- (representation point-p) eye)))
+         (here-clip (* view-proj (vec4 point 1.0)))
+         (prev-eye (swizzle previous-camera-position :xyz))
+         (before (if snow
+                     (+ (- eye prev-eye) (- sprite (* (representation velocity)
+                                  (representation (- time-s prev-s)))))
+                     (- previous prev-eye)))
          (near-fade (representation
                      (smoothstep (quantity 0.6 :quantity :distance :unit :metre)
                                  (quantity 3.0 :quantity :distance :unit :metre)
@@ -819,27 +874,37 @@
                         (quantity 14.0 :quantity :distance :unit :metre)
                         (quantity 22.0 :quantity :distance :unit :metre)
                         distance))))
-         (light (+ (* (swizzle ambient :xyz) 1.4)
-                   (* (swizzle sun-diffuse :xyz) 0.25))))
+         (light (+ (* (swizzle ambient :xyz) (if snow 2.45 1.4))
+                   (* (swizzle sun-diffuse :xyz) (if snow 0.84 0.25))))
+         (vertical-fade (- 1.0 (smoothstep 10.0 13.95
+                                             (abs (swizzle local :y)))))
+         (flake-alpha (* (+ 0.43 (* 0.54 size)) vertical-fade
+                         (+ 0.58 (* 0.42 (swizzle flake :w)))
+                         (- 1.0 (smoothstep 11.0 19.8 dist))))
+         (drop-alpha (* 0.22 far-fade (if at-tail 0.15 1.0)))
+         (alpha (* (representation (swizzle rain :x)) near-fade
+                   (if snow flake-alpha drop-alpha)
+                   (abs (- (* 2.0 ice) 1.0)))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
-    (set-output shade (vec4 light (* (representation (swizzle rain :x))
-                                     0.22 near-fade far-fade
-                                     (if at-tail 0.15 1.0))))
+    (set-output shade (vec4 light alpha))
+    (set-output flake-uv (if snow (vec2 side vertical) (vec2 0.0 0.0)))
     (set-output here here-clip)
-    (set-output then
-                (* previous-view-proj
-                   (vec4 (- previous (swizzle previous-camera-position :xyz))
-                         1.0)))))
+    (set-output then (* previous-view-proj (vec4 before 1.0)))))
 
 (define-shader rain-fragment
     (:stage :fragment
      :inputs ((shade :vec4 :location 0)
               (here :vec4 :location 1)
-              (then :vec4 :location 2))
+              (then :vec4 :location 2)
+              (flake-uv :vec2 :location 3))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1)))
-  (let* ((motion-uv (- (clip-uv then) (clip-uv here))))
-    (set-output color shade)
+  (let* ((motion-uv (- (clip-uv then) (clip-uv here)))
+         (shape (- 1.0 (smoothstep 0.024 1.0 (dot flake-uv flake-uv))))
+         (alpha (* (swizzle shade :w) shape)))
+    ;; Transparent corners must not overwrite the mountain's motion.
+    (when (< alpha 0.006) (discard))
+    (set-output color (vec4 (swizzle shade :xyz) alpha))
     (set-output motion motion-uv)))
 
 (define-shader-program rain

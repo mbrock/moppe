@@ -966,11 +966,11 @@ namespace moppe::game {
     // reach. Carry the whole pose to the mesh before solving the legs.
     // Preserve step easing, let go smoothly in flight and never pull
     // someone standing on a rock down into the rock.
+    const auto mantle = powder_layer (footing.snow);
     if (footing.surface) {
       const auto world = footing.origin + walker.position.delta_from_zero ();
       const meters_t land = mov::ground_under (*footing.surface, world);
       const meters_t gap = y_of (world) - land;
-      const auto mantle = powder_layer (footing.snow);
       const auto contact =
         mov::mesh_contact (*footing.surface, plan (world), mantle);
       meters_t rise = contact.height - land;
@@ -1261,7 +1261,8 @@ namespace moppe::game {
         // Probe the neutral sole centre, not the rolling ankle. Its
         // contact plane stays put through heel strike and toe-off.
         const auto world = footing.origin + base_plan.delta_from_zero ();
-        const auto mesh = mov::mesh_contact (*footing.surface, plan (world));
+        const auto mesh =
+          mov::mesh_contact (*footing.surface, plan (world), mantle);
         constexpr meters_t reach = .34f * u::m;
         const meters_t gap = y_of (world) - mesh.height;
         const auto support = mov::Character::probe_objects (
