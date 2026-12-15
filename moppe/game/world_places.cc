@@ -60,7 +60,9 @@ namespace moppe::game {
                          names,
                          layout,
                          ground.place_ground (),
-                         world_seed ^ 0xb05u);
+                         world_seed ^ 0xb05u,
+                         ground.generated.route_graph ().places,
+                         route_names);
     for (const BusStop& stop : bus.stops ())
       layout.clearings.push_back ({ position (terrain::torus_position_value (
                                       stop.shelter.value_or (stop.sign))),

@@ -670,7 +670,10 @@ MOPPE_TEST (bus_line_stitches_route_graph_highway_cycle_and_shelter_lanterns) {
   net.roads.push_back (make_edge (p0, p1));
   net.roads.push_back (make_edge (p1, p2));
   net.roads.push_back (make_edge (p2, p3));
-  net.roads.push_back (make_edge (p3, p0));
+  // A short, reversed link is the only way back to the first junction.
+  const auto corner = p0 + plan_displacement (0.0f * u::m, 30.0f * u::m);
+  net.roads.push_back (make_edge (p3, corner));
+  net.roads.push_back (make_edge (p0, corner));
   net.places.push_back (
     { .kind = terrain::RoadPlace::Kind::Trailhead, .at = p0 });
   net.places.push_back (
@@ -696,7 +699,7 @@ MOPPE_TEST (bus_line_stitches_route_graph_highway_cycle_and_shelter_lanterns) {
   places.period = ground.period;
   const BusLine line = plan_bus_line (net, names, places, ground, 77u);
   MOPPE_CHECK (!line.empty ());
-  MOPPE_CHECK (line.length () > 4500.0f * u::m);
+  MOPPE_CHECK (abs (line.length () - 4800.0f * u::m) < 0.1f * u::m);
   MOPPE_CHECK (line.stops ().size () >= 2);
 
   test::RecordingRenderer renderer;

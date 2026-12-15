@@ -273,6 +273,7 @@ namespace moppe::game {
     BusLine stations (Survey& survey,
                       const WorldGround& ground,
                       const PlacesPlan& places,
+                      const BusLine& bus,
                       terrain::Road line) {
       const int count = line.points.size ();
       const auto period = ground.period ();
@@ -301,7 +302,16 @@ namespace moppe::game {
         const auto [x, y] = survey.index (sign);
         const auto access = survey.cell (x, y).access;
         const meters_t climb = quantity_cast<isq::height> (line.heights[i] - h);
-        const meters_t rural = 20 * abs (climb - track_bed) + 0.1f * access;
+        // Roads and stops share the survey's coarse access field. Once the
+        // track is fixed, favor a short walk to an actual bus stop. The
+        // benefit ends at 600 m and never relaxes the siting constraints.
+        meters_t walk = 600.0f * u::m;
+        for (const auto& stop : bus.stops ())
+          walk = std::min (walk,
+                           length (terrain::torus_offset (
+                             sign, terrain::plan (stop.sign), period)));
+        const meters_t rural = 20 * abs (climb - track_bed) + 0.1f * access +
+                               0.25f * (walk - 600.0f * u::m);
         // A town needs whole blocks of dry, buildable land, not just
         // enough for a flight of stairs on the lip of a ravine.
         meters_t city = rural + 0.5f * access + 2 * (160.0f * u::m - room);
@@ -413,8 +423,8 @@ namespace moppe::game {
         auto track = survey->alignment (ground, peak);
         if (peak >= lowest_peak)
           continue;
-        auto line =
-          rail_route::stations (*survey, ground, places, std::move (track));
+        auto line = rail_route::stations (
+          *survey, ground, places, bus, std::move (track));
         if (line.empty ())
           continue;
         if (peak <= rail_route::target_max)

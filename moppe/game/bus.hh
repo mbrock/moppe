@@ -25,6 +25,10 @@
 #include <string>
 #include <vector>
 
+namespace moppe::terrain {
+  struct RoutePlace;
+}
+
 namespace moppe::game {
   class GameSession;
   struct GameLogicState;
@@ -186,13 +190,16 @@ namespace moppe::game {
   // place it leads toward; one by each farm near it; and more between
   // them wherever they would lie far apart, with names of their own. Each
   // stands where the verge beside it is level and dry, off any bridge.
-  // Empty when the world has no loop. `names` are the network's places'
-  // (place_names.hh); `seed` rolls the stops' own.
-  [[nodiscard]] BusLine plan_bus_line (const terrain::RoadNetwork& network,
-                                       std::span<const std::string> names,
-                                       const PlacesPlan& places,
-                                       const PlaceGround& ground,
-                                       std::uint32_t seed);
+  // Without a winding highway, try a local paved circuit or shuttle.
+  // Settlement names come from the same survey as the fingerposts.
+  [[nodiscard]] BusLine
+  plan_bus_line (const terrain::RoadNetwork& network,
+                 std::span<const std::string> names,
+                 const PlacesPlan& places,
+                 const PlaceGround& ground,
+                 std::uint32_t seed,
+                 std::span<const terrain::RoutePlace> centers = {},
+                 std::span<const std::string> center_names = {});
 
   // A bus as the machines' bumpers meet it (rescue.hh): a row of spheres
   // down its length and its weight, at the copy of the world nearest
