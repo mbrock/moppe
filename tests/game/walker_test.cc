@@ -6,9 +6,11 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <tests/test.hh>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 
@@ -327,6 +329,30 @@ MOPPE_TEST (walker_checkpoint_resumes_the_same_walk) {
   MOPPE_CHECK (length (a - Vec3 (45, 12, 62)) > 10.0f);
 }
 
+MOPPE_TEST (avatar_shifts_weight_without_shuffling_or_snapping_at_rest) {
+  // Follow a full weight shift and the strap adjustment at 60 Hz. With
+  // almost straight legs even a small jump in hip height pops a knee.
+  game::WalkerPose w;
+  const auto rest = game::pose_avatar (w, 0.f * u::s);
+  const auto travel = [] (displacement_t d) { return d.magnitude (); };
+  auto last = rest;
+  meters_t sway {};
+  for (int i = 1; i <= 12 * 60; ++i) {
+    const auto t = i * (1.f / 60) * u::s;
+    w.adjusting_pack = game::pack_adjustment (t);
+    const auto k = game::pose_avatar (w, t);
+    MOPPE_CHECK (y_of (k.pelvis) > .935f * u::m);
+    sway = std::max (sway, abs (x_of (k.pelvis) - x_of (rest.pelvis)));
+    for (int side : { 0, 1 }) {
+      MOPPE_CHECK (travel (k.heel[side] - rest.heel[side]) < .0001f * u::m);
+      MOPPE_CHECK (travel (k.toe[side] - rest.toe[side]) < .0001f * u::m);
+      MOPPE_CHECK (travel (k.knee[side] - last.knee[side]) < .002f * u::m);
+    }
+    last = k;
+  }
+  MOPPE_CHECK (sway > .01f * u::m);
+}
+
 MOPPE_TEST (avatar_plants_its_stance_foot_while_walking) {
   // Between two poses a few steps apart in mid-stance, the planted foot
   // stays put in the world while the body moves on.
@@ -509,6 +535,26 @@ MOPPE_TEST (avatar_run_has_flight_knee_drive_and_smooth_support) {
   }
 }
 
+MOPPE_TEST (avatar_sprint_swings_the_hands_clear_of_the_shirt) {
+  game::WalkerPose w;
+  w.stride_speed = game::Walker::run_speed;
+  w.velocity = velocity (Vec3 (0, 0, speed_value (w.stride_speed)));
+  meters_t least = 2.f * u::m;
+  for (int i = 0; i < 96; ++i) {
+    w.stride_phase = (i / 96.f) * proportion[one];
+    const auto k = game::pose_avatar (w, 0.f * u::s);
+    for (int side : { 0, 1 }) {
+      // The hand can come in towards the centre of the chest at
+      // the front of the swing. Beside the belt it needs more room.
+      for (const auto& p : { k.wrist[side], game::hand_grip (k, side) }) {
+        const auto axis = y_of (p) > y_of (k.waist) ? k.waist : k.pelvis;
+        least = std::min (least, length (plan (p - axis)));
+      }
+    }
+  }
+  MOPPE_CHECK (least > .235f * u::m);
+}
+
 MOPPE_TEST (avatar_pivots_about_the_standing_boot) {
   // A pivot in place and a walking turn. During the flat part of
   // stance the ankle stays still even as the pelvis travels an arc.
@@ -608,6 +654,40 @@ MOPPE_TEST (avatar_follows_both_triangles_across_a_crest_and_hollow) {
     for (const auto& v : draw.vertices ())
       MOPPE_CHECK (v.py > 6.f && v.py < 6.06f);
   }
+}
+
+MOPPE_TEST (avatar_support_resamples_streamed_tiles_at_mesh_vertices) {
+  // The GPU vertices are half a fine texel out of phase with the
+  // height field. A spike ensures all three surfaces differ here.
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    128, 128, spatial_extent_in_metres (Vec3 (2048, 0, 2048))));
+  auto& land = spatial::get<terrain::surface_elevation> (surface);
+  std::ranges::fill (land, terrain::surface_elevation_point (50.f * u::m));
+  spatial::get<terrain::surface_elevation> (
+    surface[terrain::TerrainIndex { 32, 32 }]) =
+    terrain::surface_elevation_point (57.f * u::m);
+  map::rebuild_geometry (surface);
+  const auto feet = plan_position (513.f, 513.f);
+  const auto coarse = mov::mesh_contact (surface, feet);
+  terrain::TileRefinementParameters params;
+  params.steps = terrain::iteration_count (1);
+  terrain::FineTerrainCache cache (surface.domain (), land, params);
+  cache.prime_around (feet, 0);
+  cache.wait_idle ();
+  const auto vertex = [&] (int x, int z) {
+    const auto at = plan_position (x * 1.f * u::m, z * 1.f * u::m);
+    return meters_t (cache.sample_height (at).value ().delta_from_zero ());
+  };
+  const auto expected = .5f * vertex (512, 512) + .25f * vertex (516, 512) +
+                        .25f * vertex (512, 516);
+  mov::attach_refinement (surface, &cache);
+  const auto support = mov::mesh_contact (surface, feet);
+  const auto physics = mov::ground_height (surface, 513.f, 513.f);
+  mov::attach_refinement (surface, nullptr);
+  MOPPE_CHECK_NEAR (
+    meters_value (support.height), meters_value (expected), .0001f);
+  MOPPE_CHECK (abs (support.height - coarse.height) > .001f * u::m);
+  MOPPE_CHECK (abs (support.height - physics * u::m) > .001f * u::m);
 }
 
 MOPPE_TEST (avatar_finds_a_different_support_for_each_boot) {

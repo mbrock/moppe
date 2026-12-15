@@ -164,6 +164,9 @@ namespace moppe::mov {
 
   GroundContact mesh_contact (const map::SurfaceGeometry& surface,
                               plan_position_t at) {
+    if (!std::isfinite (meters_value (x_of (at))) ||
+        !std::isfinite (meters_value (z_of (at))))
+      return {};
     // Near terrain vertices sit every quarter coarse cell. They fall
     // *between* fine texels. Sample those vertices first, then interpolate
     // the strip's triangle (diagonal from +x to +z), not the four texels
