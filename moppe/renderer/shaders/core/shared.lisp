@@ -31,6 +31,7 @@
       (shadow :vec4)               ; strength, a cascade's texel size, and
                                    ; per metre of light depth: near, far
       (sun-view-far :mat4)         ; world to the far cascade's clip
+      (sun-detail :vec4)           ; inset centre and zoom in near UVs
       ;; `sun-direction` is the key light, which at night is the moon.
       ;; These are the sky itself.
       (sky-sun :vec4)              ; toward the sun; w: the stars' turn
@@ -468,12 +469,9 @@
      (step 0.0 (swizzle at :y)) (step (swizzle at :y) 1.0)
      (step 0.0 (swizzle at :z)) (step (swizzle at :z) 1.0)))
 
-;;; The sun's shadow lives in two cascades side by side in one atlas: the
-;;; near one, sharp, over the camera's neighbourhood on the left half, and
-;;; the far one, coarse, reaching out to the haze on the right.  A point
-;;; reads the near cascade inside it and the far one beyond, stippled
-;;; across a band so the change of resolution has no seam, and the far
-;;; one fades out toward its edge so no line marks where shadows end.
+;;; One atlas holds the near and far cascades and a magnified window
+;;; about the camera. All three tiles are the full height of the atlas.
+;;; Select a single set of comparison taps, stippling the seams.
 
 (define-shader-function tree-mix (value)
   (let* ((a (* (logxor value (shift-right value (uint 16))) (uint #x7feb352d)))
@@ -499,43 +497,90 @@
 
 (define-shader-struct sun-place (at :vec4) (trust :float))
 
-;;; Where WORLD falls in the atlas, biased BIAS metres toward the sun:
-;;; (u, v, depth, which), which 1 for the near cascade and 0 for the far;
-;;; and how much of the shadow to trust there, 0 where neither sees.
-;;; NEAR-AT and FAR-AT are its places in the two cascades' maps.
-(define-shader-function sun-cascade-at (near-at far-at world bias shadow)
-  (let* ((near-weight (* (- 1.0 (smoothstep 0.86 0.96 (cascade-edge near-at)))
+;;; Choose one tile. The inset shares the near map's depth but has
+;;; six times the linear resolution. Keep receiver bias in proportion
+;;; to the filter footprint, even for the low afternoon sun.
+(define-shader-function sun-cascade-at (near-at far-at world bias shadow window)
+  (let* ((dither (shadow-dither (* (if (< (cascade-edge near-at) 0.8)
+                                        8.0 1.0) world)))
+         (near-weight (* (- 1.0 (smoothstep 0.86 0.96 (cascade-edge near-at)))
                          (inside-sun-map near-at)))
-         (near (if (> near-weight (shadow-dither world)) 1.0 0.0))
+         (near (if (> near-weight dither) 1.0 0.0))
+         (zoom (swizzle window :zw))
+         (inset (+ (vec2 0.5 0.5)
+                   (* (- (swizzle near-at :xy) (swizzle window :xy)) zoom)))
+         (edge (cascade-edge (vec3 inset 0.0)))
+         (fine (* near (if (> (- 1.0 (smoothstep 0.82 0.97 edge)) dither)
+                           1.0 0.0)))
          ;; A far depth scale of zero says the far cascade is off.
          (far-weight (* (- 1.0 (smoothstep 0.75 0.97 (cascade-edge far-at)))
                         (inside-sun-map far-at)
                         (step 0.0000001 (swizzle shadow :w))))
          (at (mix far-at near-at near))
-         ;; The far cascade's texels are 10x wider than the near cascade's, so
-         ;; give it extra slope-scaled bias against acne on steep snow slopes.
+         (uv (vec2 (* 0.4 (+ (swizzle at :x) (- 1.0 near))) (swizzle at :y)))
+         (tight (vec2 (+ 0.8 (* 0.2 (swizzle inset :x))) (swizzle inset :y)))
          (depth-bias (mix (* (+ (* bias 1.5) 0.5) (swizzle shadow :w))
-                          (* bias (swizzle shadow :z)) near)))
+                          (* bias (swizzle shadow :z)
+                             (mix 1.0 (mix 0.16666667 1.0
+                                           (smoothstep 0.4 1.5 bias)) fine))
+                          near)))
     (make-sun-place
-     :at (vec4 (* 0.5 (+ (swizzle at :x) (- 1.0 near))) (swizzle at :y)
-               (- (swizzle at :z) depth-bias) near)
+     :at (vec4 (mix uv tight fine) (- (swizzle at :z) depth-bias) fine)
      :trust (* (swizzle shadow :x) (mix far-weight 1.0 near)))))
 
-(define-shader-function sun-cascade (world eye bias near-view far-view shadow)
+(define-shader-function sun-cascade (world eye bias near-view far-view shadow
+                                    window)
   (let* ((rel (- world eye)))
     (sun-cascade-at (sun-map-coordinate near-view rel)
-                    (sun-map-coordinate far-view rel) world bias shadow)))
+                    (sun-map-coordinate far-view rel)
+                    world bias shadow window)))
 
-;;; One comparison tap DX, DY texels from a place.  A cascade fills half
-;;; the atlas's width, so its texels are half as wide in u.
+;;; One comparison tap DX, DY texels from a place. A texel is 1/2.5
+;;; as wide in u as in v throughout the atlas.
 (define-shader-function sun-tap-at (place dx dy texel)
   (let* ((at (sun-place-at place)))
-    (vec3 (+ (swizzle at :x) (* 0.5 dx texel)) (+ (swizzle at :y) (* dy texel))
+    (vec3 (+ (swizzle at :x) (* 0.4 dx texel)) (+ (swizzle at :y) (* dy texel))
           (swizzle at :z))))
 
 (define-shader-abstraction shadow-tap (map compare place dx dy)
   `(let* ((tap (sun-tap-at ,place ,dx ,dy (swizzle shadow :y))))
      (sample-compare ,map ,compare (swizzle tap :xy) (swizzle tap :z))))
+
+(define-shader-abstraction shadow-pair (map compare place axis)
+  `(let* ((d ,axis))
+     (* 0.5 (+ (shadow-tap ,map ,compare ,place (swizzle d :x) (swizzle d :y))
+               (shadow-tap ,map ,compare ,place (* -1.0 (swizzle d :x))
+                           (* -1.0 (swizzle d :y)))))))
+
+(define-shader-abstraction shadow-disk (map compare place axis)
+  `(let* ((across (* (vec2 -1.0 1.0) (swizzle ,axis :yx))))
+     (* 0.5 (+ (shadow-pair ,map ,compare ,place ,axis)
+               (shadow-pair ,map ,compare ,place across)))))
+
+;;; Subtract the receiver's visibility from the visibility a few metres
+;;; toward the sun to isolate nearby occluders. Filter the light beyond
+;;; them over a wider disk. Varying the split over the resolve cycle
+;;; opens the penumbra gradually, with no separate blocker search.
+(define-shader-abstraction sun-filter (map compare place spread)
+  `(let* ((at (sun-place-at ,place)))
+     (if (> (swizzle at :w) 0.5)
+         (let* ((grid (/ (* (swizzle at :xy) (vec2 10.0 4.0))
+                         (swizzle shadow :y)))
+                (phase (temporal-ign (floor grid) temporal))
+                (turn (* 3.14159265 phase))
+                (axis (vec2 (cos turn) (sin turn)))
+                (split (+ 1.6 (* 9.0 (fract (+ 0.3 (* phase 3.0))))))
+                (distant (make-sun-place
+                          :at (- at (vec4 0.0 0.0 (* split (swizzle shadow :z))
+                                         0.0))
+                          :trust 1.0))
+                (close (* 0.58 axis))
+                (wide (* (+ 1.4 (* 0.40 split)) axis))
+                (contact (- (shadow-pair ,map ,compare distant close)
+                            (shadow-pair ,map ,compare ,place close))))
+           (* (- 1.0 contact) (shadow-disk ,map ,compare distant wide)))
+         (let* ((base (vec2 ,spread ,spread)))
+           (shadow-disk ,map ,compare ,place base)))))
 
 ;;; -- cloud shadows ------------------------------------------------------
 ;;;
@@ -593,10 +638,9 @@
 (define-shader-function ground-shadow-bias (distance coarse)
   (* coarse (mix 0.065 1.0 (smoothstep 18.0 85.0 distance))))
 
-;;; The fraction of the sun reaching WORLD: four comparison taps SPREAD
-;;; texels apart, already eased to fully lit by the shadow's strength and
-;;; wherever no cascade reaches, and dimmed under the clouds.  BIAS is in
-;;; metres along the light.
+;;; The fraction of sun reaching WORLD. Outside the inset the four
+;;; comparison taps are SPREAD texels apart. BIAS is in metres along
+;;; the light.
 (define-shader-abstraction sun-lit (map compare world bias spread)
   `(* (cloud-lit ,world)
       (sun-lit-cascades ,map ,compare ,world ,bias ,spread)))
@@ -604,41 +648,25 @@
 ;;; As SUN-LIT, without the clouds.
 (define-shader-abstraction sun-lit-cascades (map compare world bias spread)
   `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
-                                  sun-view sun-view-far shadow))
-          (sun-spread ,spread)
-          (sun-taps (* 0.25 (+ (shadow-tap ,map ,compare sun-place
-                                           (* -1.0 sun-spread)
-                                           (* -1.0 sun-spread))
-                               (shadow-tap ,map ,compare sun-place
-                                           sun-spread (* -1.0 sun-spread))
-                               (shadow-tap ,map ,compare sun-place
-                                           (* -1.0 sun-spread) sun-spread)
-                               (shadow-tap ,map ,compare sun-place
-                                           sun-spread sun-spread)))))
+                                  sun-view sun-view-far shadow sun-detail))
+          (sun-taps (only-where (> (sun-place-trust sun-place) 0.0) 1.0
+                      (sun-filter ,map ,compare sun-place ,spread))))
      (mix 1.0 sun-taps (sun-place-trust sun-place))))
 
 ;;; As SUN-LIT, returning (lit, cascade-trust) so distant canopy attenuation
 ;;; can hand off cleanly where the shadow cascades end.
 (define-shader-abstraction sun-lit-with-trust (map compare world bias spread)
   `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
-                                  sun-view sun-view-far shadow))
-          (sun-spread ,spread)
-          (sun-taps (* 0.25 (+ (shadow-tap ,map ,compare sun-place
-                                           (* -1.0 sun-spread)
-                                           (* -1.0 sun-spread))
-                               (shadow-tap ,map ,compare sun-place
-                                           sun-spread (* -1.0 sun-spread))
-                               (shadow-tap ,map ,compare sun-place
-                                           (* -1.0 sun-spread) sun-spread)
-                               (shadow-tap ,map ,compare sun-place
-                                           sun-spread sun-spread))))
+                                  sun-view sun-view-far shadow sun-detail))
+          (sun-taps (only-where (> (sun-place-trust sun-place) 0.0) 1.0
+                      (sun-filter ,map ,compare sun-place ,spread)))
           (sun-trust (sun-place-trust sun-place)))
      (vec2 (* (cloud-lit ,world) (mix 1.0 sun-taps sun-trust)) sun-trust)))
 
 ;;; As SUN-LIT, from a single tap.
 (define-shader-abstraction sun-lit-once (map compare world bias)
   `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
-                                  sun-view sun-view-far shadow)))
+                                  sun-view sun-view-far shadow sun-detail)))
      (* (cloud-lit ,world)
         (mix 1.0 (shadow-tap ,map ,compare sun-place 0.0 0.0)
              (sun-place-trust sun-place)))))
@@ -646,7 +674,7 @@
 ;;; As SUN-LIT-WITH-TRUST, from a single tap for far terrain and fine blades.
 (define-shader-abstraction sun-lit-once-with-trust (map compare world bias)
   `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
-                                  sun-view sun-view-far shadow))
+                                  sun-view sun-view-far shadow sun-detail))
           (sun-trust (sun-place-trust sun-place))
           (sun-tap (shadow-tap ,map ,compare sun-place 0.0 0.0)))
      (vec2 (* (cloud-lit ,world) (mix 1.0 sun-tap sun-trust)) sun-trust)))
@@ -656,7 +684,8 @@
 ;;; the shafts' march does not bind.
 (define-shader-abstraction sun-lit-once-at (map compare near-at far-at world
                                             bias)
-  `(let* ((sun-place (sun-cascade-at ,near-at ,far-at ,world ,bias shadow)))
+  `(let* ((sun-place (sun-cascade-at ,near-at ,far-at ,world ,bias
+                                     shadow sun-detail)))
      (mix 1.0 (shadow-tap ,map ,compare sun-place 0.0 0.0)
           (sun-place-trust sun-place))))
 

@@ -93,6 +93,7 @@ namespace moppe::nhal::core {
 
     void set_sun_shadow (const render::ShadowCascade& near,
                          const render::ShadowCascade& far,
+                         const std::array<float, 4>& window,
                          proportion_t strength);
 
     void swap_scene_color (Texture& other);

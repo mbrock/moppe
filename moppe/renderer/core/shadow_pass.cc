@@ -1,4 +1,4 @@
-// Sun shadow atlas: two cascades side by side in one depth texture,
+// Sun shadow atlas: two cascades and a high-resolution inset,
 // far-cascade reuse across small movements, and opaque mesh casters.
 
 #include <moppe/renderer/core/shadow_pass.hh>
@@ -28,14 +28,14 @@ namespace moppe::nhal::core {
     clear.label = "clear near shadow";
     m_clear = device.create_render_pipeline (clear);
 
-    // The sun's two cascades side by side: near on the left, far on the
-    // right.
-    m_map = device.create_texture ({ 2 * shadow_size,
-                                     shadow_size,
-                                     Format::d32_float,
-                                     usage_depth | usage_sampled,
-                                     1,
-                                     "sun shadow" });
+    // A valid binding on devices running without shadows. Defer the
+    // 40 MiB atlas until a frame actually asks for it.
+    m_empty = device.create_texture ({ 1,
+                                       1,
+                                       Format::d32_float,
+                                       usage_depth | usage_sampled,
+                                       1,
+                                       "no shadows" });
   }
 
   void ShadowPass::begin_shadow_casters () {
@@ -87,20 +87,34 @@ namespace moppe::nhal::core {
     const bool do_refresh = refresh || !m_cached_far;
     const std::size_t cascades = do_refresh ? 2 : 1;
 
+    if (!m_map)
+      m_map = device.create_texture ({ 2 * shadow_size + shadow_inset_width,
+                                       shadow_size,
+                                       Format::d32_float,
+                                       usage_depth | usage_sampled,
+                                       1,
+                                       "sun shadow" });
     RenderPassDesc pass;
     pass.label = "sun shadow";
     pass.depth = {
       m_map, do_refresh ? Load::clear : Load::load, Store::store, 1.0f
     };
     device.begin_render_pass (pass);
-    for (std::size_t c = 0; c < cascades; ++c) {
-      device.set_viewport (
-        float (c * shadow_size), 0, float (shadow_size), float (shadow_size));
+    // Reuse the near cull, its wrap origin and its compacted instances.
+    // The crop changes only the projection into the atlas.
+    auto close = params.cascades[Shadow::near];
+    const auto inset = shadow_inset (close, m_frame.params ().camera_pos);
+    close.focus_light_view_proj = inset.clip * close.focus_light_view_proj;
+    close.light_view_proj = inset.clip * close.light_view_proj;
+    const auto draw = [&] (const render::ShadowCascade& cascade,
+                           std::size_t c,
+                           std::uint32_t x,
+                           std::uint32_t width) {
+      device.set_viewport (float (x), 0, float (width), float (shadow_size));
       if (!do_refresh) {
         device.set_pipeline (m_clear);
         device.draw (3);
       }
-      const render::ShadowCascade& cascade = params.cascades[c];
       shaders::mesh_shadow::Caster caster {};
       caster.light_view = matrix (cascade.focus_light_view_proj);
       caster.focus = lanes (position_value (cascade.focus),
@@ -109,7 +123,16 @@ namespace moppe::nhal::core {
       std::memcpy (caster_block.data, &caster, sizeof caster);
       if (draw_cascade)
         draw_cascade (cascade, c, caster_block);
-    }
+      if (c == Shadow::near)
+        draw_mesh_casters (caster_block,
+                           cascade.focus_light_view_proj,
+                           cascade.focus,
+                           x == 0 ? &close.focus_light_view_proj : nullptr);
+    };
+    for (std::size_t c = 0; c < cascades; ++c)
+      draw (params.cascades[c], c, c * shadow_size, shadow_size);
+
+    draw (close, Shadow::near, 2 * shadow_size, shadow_inset_width);
     device.end_render_pass ();
     m_casters.clear ();
 
@@ -119,13 +142,16 @@ namespace moppe::nhal::core {
       m_far_frame = m_frame.frame_index ();
     }
 
-    m_frame.set_sun_shadow (
-      params.cascades[Shadow::near], *m_cached_far, shadow_strength);
+    m_frame.set_sun_shadow (params.cascades[Shadow::near],
+                            *m_cached_far,
+                            inset.window,
+                            shadow_strength);
   }
 
   void ShadowPass::draw_mesh_casters (const Transient& caster_block,
                                       const Mat4& focus_light,
-                                      const Vec3& focus) {
+                                      const position_t& focus,
+                                      const Mat4* inset) {
     if (m_casters.empty ())
       return;
     Device& device = m_frame.device ();
@@ -133,10 +159,13 @@ namespace moppe::nhal::core {
     device.set_buffer (0, caster_block);
     for (const Caster& c : m_casters) {
       Mat4 rel_model = c.model;
-      rel_model.set (3, 0, c.model.at (3, 0) - focus[0]);
-      rel_model.set (3, 1, c.model.at (3, 1) - focus[1]);
-      rel_model.set (3, 2, c.model.at (3, 2) - focus[2]);
+      for (int i = 0; i < 3; ++i)
+        rel_model.set (3, i, c.model.at (3, i) - position_value (focus)[i]);
       if (!c.mesh->bounds.visible (focus_light * rel_model))
+        continue;
+      if (inset && inside_shadow_inset (*inset * rel_model,
+                                        c.mesh->bounds.centre,
+                                        c.mesh->bounds.half_extent))
         continue;
       shaders::mesh_shadow::Draw draw {};
       draw.model = matrix (rel_model);

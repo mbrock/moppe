@@ -17,7 +17,7 @@ namespace moppe::nhal::core {
     explicit ShadowPass (FrameContext& frame);
 
     Texture map () const {
-      return m_map;
+      return m_map ? m_map : m_empty;
     }
     bool casting () const {
       return m_casting;
@@ -31,10 +31,9 @@ namespace moppe::nhal::core {
 
     bool needs_far_refresh (const render::LocalShadowParams& params) const;
 
-    // Runs the two-cascade shadow render pass, invoking `draw_cascade` for
-    // each active cascade with its viewport already bound and `caster_block`
-    // uploaded at binding 0's layout. Updates FrameContext's sun shadow
-    // matrices when finished.
+    // Invoke draw_cascade once per active tile with its viewport and
+    // caster_block prepared. The inset reuses the near cull and index.
+    // Upload the matrices and inset crop when finished.
     void render_cascades (
       const render::LocalShadowParams& params,
       proportion_t shadow_strength,
@@ -43,13 +42,14 @@ namespace moppe::nhal::core {
                                 std::size_t,
                                 const Transient&)>& draw_cascade);
 
+  private:
     // The lent meshes' opaque runs: what is blended or glows lets the sun
     // through.
     void draw_mesh_casters (const Transient& caster_block,
                             const Mat4& focus_light,
-                            const Vec3& focus);
+                            const position_t& focus,
+                            const Mat4* inset);
 
-  private:
     struct Caster {
       const NhalMesh* mesh;
       Mat4 model;
@@ -60,7 +60,7 @@ namespace moppe::nhal::core {
     std::optional<render::ShadowCascade> m_cached_far;
     direction_t m_cached_sun {};
     std::uint32_t m_far_frame = 0;
-    Texture m_map;
+    Texture m_map, m_empty;
     std::vector<Caster> m_casters;
     bool m_casting = false;
   };

@@ -450,6 +450,7 @@ namespace moppe::nhal::core {
 
   void FrameContext::set_sun_shadow (const render::ShadowCascade& near,
                                      const render::ShadowCascade& far,
+                                     const std::array<float, 4>& window,
                                      proportion_t strength) {
     // Convert focus-relative shadow matrices into camera-relative coordinates
     // using exact small deltas (camera - focus is < 700 m even in 160+ km
@@ -466,6 +467,7 @@ namespace moppe::nhal::core {
       return 1.0f / meters_value (7.75f * r);
     };
     m_frame_values.sun_view = relative (near);
+    m_frame_values.sun_detail = window;
     m_frame_values.sun_view_far = relative (far);
     m_frame_values.shadow = { strength.numerical_value_in (one),
                               1.0f / shadow_size,

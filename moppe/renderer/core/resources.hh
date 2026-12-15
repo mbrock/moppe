@@ -8,6 +8,7 @@
 #include <moppe/render/slug.hh>
 #include <moppe/render/text.hh>
 #include <moppe/render/types.hh>
+#include <moppe/renderer/core/shadow_inset.hh>
 #include <moppe/renderer/nhal_renderer.hh>
 
 #include <world_reflection.hh>
@@ -24,8 +25,6 @@ namespace moppe::nhal::core {
   using FrameBlock = shaders::uber::Frame;
   static_assert (sizeof (FrameBlock) == sizeof (shaders::sky::Frame));
   static_assert (sizeof (FrameBlock) == sizeof (shaders::resolve::Frame));
-
-  constexpr std::uint32_t shadow_size = 2048;
 
   inline plan_extent_t world_period (const spatial_extent_t& extent) {
     return plan (extent_value (extent)) * spatial_extent[u::m];

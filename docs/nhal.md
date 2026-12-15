@@ -213,20 +213,35 @@ their wave envelope, so looking up does not cull the surface with its bed.
 See [forest LOD](forest-lod.md) for the four camera tiers, stand
 rings, continuous canopy and camera routes that cross their boundaries.
 
-The sun has two 2048-texel cascades side by side in a 4096 × 2048 depth
-atlas. The near half refreshes every frame and covers 160 m around the
+The sun has two 2048-texel cascades and a 1024 × 2048 camera inset in a
+5120 × 2048 depth atlas. A device running without shadows binds a single
+texel instead. The near map refreshes every frame and covers 160 m around the
 rider. It draws native terrain, the folded tree silhouettes at 80% of
 their crown radius, and boulders. Projecting the camera frustum along
 the light rays gives two planes that can reject casters whose shadows
 miss the view, while keeping trees behind the camera that shade visible
 ground. Only the near cascade uses those planes because the camera can
-turn before the next far update. The far half covers 1600 m centred
+turn before the next far update. The far map covers 1600 m centred
 700 m ahead. It draws alternate terrain samples and a six-sided double
 cone for each tree with a crown radius over 1.2 m. The renderer reuses
 that map and matrix for up to three frames, refreshing early after a
 large focus or sunlight change. The `distant-shadows` feature controls
 this cascade. `sun-lit` and `sun-lit-once` sample the atlas with biases
 in metres, stipple the seam and fade the outer edge.
+
+The inset crops the near projection about the eye, snapping to its texel
+lattice. It keeps the same light depth and the same culled trees and rocks.
+A 26 mm texel resolves a boot, a tyre or the trim round a window. An opaque
+mesh whose whole projected box lies inside the inset with room for filtering
+can skip the coarser draw. On large worlds both near views clip terrain in
+32-cell patches against the full light volume, including slopes between the
+camera and a low sun.
+
+Within the inset, two close comparisons measure how much light is blocked
+between the surface and a point a few metres toward the sun. Beyond that
+point four taps cover a wider disk. Varying this split over eight jittered
+frames keeps contact shadows tight and casts softer branch shadows on the
+ground. The single-tap path stays in use for distant and fine foliage.
 
 ### Ground cover and falling leaves
 

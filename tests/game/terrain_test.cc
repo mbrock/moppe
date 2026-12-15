@@ -1,5 +1,6 @@
 #include <moppe/environment.hh>
 #include <moppe/game/terrain.hh>
+#include <moppe/renderer/core/shadow_inset.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
@@ -88,6 +89,65 @@ MOPPE_TEST (the_shadow_lattice_turns_about_the_camera_not_the_origin) {
                 .light_view_proj.transform_point (probe)[0];
   const float moved = after - before;
   MOPPE_CHECK_NEAR (moved, std::round (moved), 0.02f);
+}
+
+MOPPE_TEST (the_sun_inset_reuses_near_depth_and_tracks_whole_texels) {
+  game::Terrain terrain;
+  const position_t camera = position (Vec3 (55431, 82, 76901));
+  const auto params = terrain.local_shadow (
+    camera,
+    unit_direction (Vec3 (0, 0, 1)),
+    unit_direction (normalized (Vec3 (-0.8f, 0.18f, 0.3f))),
+    unit_direction (Vec3 (0, 0.866f, -0.5f)));
+  const auto& near = params.cascades[render::LocalShadowParams::near];
+  const auto inset = nhal::core::shadow_inset (near, camera);
+  const Mat4& coarse = near.focus_light_view_proj;
+  const Mat4 detail = inset.clip * coarse;
+  const displacement_t eye = camera - near.focus;
+  const auto origin = detail.transform_point (displacement_value (eye));
+  MOPPE_CHECK (std::abs (origin[0]) <= 6.01f / 1024);
+  MOPPE_CHECK (std::abs (origin[1]) <= 6.01f / 2048);
+  const auto& uv = inset.window;
+  // The fragment shader crops the existing texture coordinates. The
+  // caster crops in clip space with the other vertical convention.
+  for (const displacement_t p : { eye,
+                                  eye + displacement (Vec3 (-3, 5, 6)),
+                                  eye + displacement (Vec3 (2, -2, 1)) }) {
+    const auto a = coarse.transform_point (displacement_value (p));
+    const auto b = detail.transform_point (displacement_value (p));
+    MOPPE_CHECK_NEAR ((0.5f * a[0] + 0.5f - uv[0]) * uv[2], 0.5f * b[0], 1e-6f);
+    MOPPE_CHECK_NEAR (
+      (0.5f - 0.5f * a[1] - uv[1]) * uv[3], -0.5f * b[1], 1e-6f);
+    MOPPE_CHECK_NEAR (b[2], a[2], 1e-7f);
+  }
+  const auto walked = nhal::core::shadow_inset (
+    near, position (Vec3 (55436.7f, 85.25f, 76902.4f)));
+  for (int i = 0; i < 2; ++i) {
+    const pixels_t steps =
+      (walked.window[i] - uv[i]) * nhal::core::shadow_size * u::px;
+    MOPPE_CHECK_NEAR (
+      pixels_value (steps), std::round (pixels_value (steps)), 1e-6f);
+  }
+}
+
+MOPPE_TEST (shadow_patches_cover_the_whole_light_box_and_meshes_its_seam) {
+  using namespace moppe::nhal::core;
+  // Side-lit ground. The depth extent is nearly horizontal, projects
+  // onto x, and is much longer than the width of the window.
+  const Mat4 clip =
+    Mat4::ortho (-14, 14, -28, 28, 1, 501) *
+    Mat4::look_at (Vec3 (350, 0, 40), Vec3 (0, 0, 40), Vec3 (0, 1, 0));
+  const auto x = shadow_span (clip, 0);
+  const auto z = shadow_span (clip, 2);
+  MOPPE_CHECK_NEAR (meters_value (x.from), -151.0f, .001f);
+  MOPPE_CHECK_NEAR (meters_value (x.to), 349.0f, .001f);
+  MOPPE_CHECK_NEAR (meters_value (z.from), 26.0f, .001f);
+  MOPPE_CHECK_NEAR (meters_value (z.to), 54.0f, .001f);
+  const displacement_t size =
+    displacement (1.0f * u::m, 1.0f * u::m, 1.0f * u::m);
+  MOPPE_CHECK (inside_shadow_inset (clip, position (Vec3 (2, 0, 40)), size));
+  MOPPE_CHECK (!inside_shadow_inset (clip, position (Vec3 (2, 0, 51)), size));
+  MOPPE_CHECK (!inside_shadow_inset (clip, position (Vec3 (2, 22, 40)), size));
 }
 
 MOPPE_TEST (terrain_keeps_wet_sheets_in_the_culled_chunk_draws) {

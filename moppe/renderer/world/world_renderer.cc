@@ -297,10 +297,6 @@ namespace moppe::nhal::world {
           cascade, index, caster_block, stand, water);
         if (trees)
           m_forest.draw_shadow_cascade (index, caster_block);
-        if (index == Shadow::near)
-          m_shadow.draw_mesh_casters (caster_block,
-                                      cascade.focus_light_view_proj,
-                                      position_value (cascade.focus));
         if (rocks && index == Shadow::near)
           m_boulders.draw_shadow_cascade (caster_block);
       });

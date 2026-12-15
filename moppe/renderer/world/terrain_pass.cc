@@ -777,6 +777,23 @@ namespace moppe::nhal::world {
                                           : render::TerrainLod::Native)
                            : (large_world ? render::TerrainLod::Native
                                           : render::TerrainLod::Stride2));
+    // A 128-cell chunk can span 2.5 km and contain half a million
+    // triangles. For the near maps split the same index lattice at
+    // patch boundaries. Keep the whole depth of the light volume so a
+    // ridge several patches away still casts at a low sun angle.
+    const bool patch = lod == int (render::TerrainLod::Subdivided);
+    const int cells = patch ? render::terrain_patch_cells : chunk_cells;
+    const int parts = chunk_cells / cells;
+    const auto x_span = core::shadow_span (cascade.focus_light_view_proj, 0);
+    const auto z_span = core::shadow_span (cascade.focus_light_view_proj, 2);
+    const auto misses = [=] (const core::ShadowSpan& span,
+                             meters_t centre,
+                             meters_t size,
+                             int i) {
+      const meters_t step = size / parts;
+      const meters_t start = centre - size * 0.5f + i * step;
+      return start + step < span.from || start > span.to;
+    };
     for (int z = centre_z - reach_z; z <= centre_z + reach_z; ++z)
       for (int x = centre_x - reach_x; x <= centre_x + reach_x; ++x) {
         const meters_t dx = (x + 0.5f) * chunk_width - focus_x;
@@ -786,17 +803,29 @@ namespace moppe::nhal::world {
         const int wrap_x = floor_div (x, chunks_x);
         const int wrap_z = floor_div (z, chunks_z);
         shaders::terrain_shadow::Chunk chunk {};
-        chunk.placement = { float ((x - wrap_x * chunks_x) * chunk_cells),
-                            float ((z - wrap_z * chunks_z) * chunk_cells),
-                            lod_step[lod],
-                            float (lod_verts[lod]) };
         chunk.offset = { meters_value (wrap_x * chunks_x * chunk_width),
                          0,
                          meters_value (wrap_z * chunks_z * chunk_depth),
                          0 };
-        device.set_uniforms (2, chunk);
-        device.draw_indexed (
-          m_chunk_indices[lod], IndexType::uint32, m_chunk_index_count[lod]);
+        for (int j = 0; j < parts; ++j) {
+          if (misses (z_span, dz, chunk_depth, j))
+            continue;
+          for (int i = 0; i < parts; ++i) {
+            if (misses (x_span, dx, chunk_width, i))
+              continue;
+            chunk.placement = {
+              float ((x - wrap_x * chunks_x) * chunk_cells + i * cells),
+              float ((z - wrap_z * chunks_z) * chunk_cells + j * cells),
+              lod_step[lod],
+              float (patch ? patch_verts (lod) : lod_verts[lod])
+            };
+            device.set_uniforms (2, chunk);
+            device.draw_indexed (
+              patch ? m_patch_indices[lod] : m_chunk_indices[lod],
+              IndexType::uint32,
+              patch ? m_patch_index_count[lod] : m_chunk_index_count[lod]);
+          }
+        }
       }
   }
 

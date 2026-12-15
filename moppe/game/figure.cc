@@ -335,9 +335,8 @@ namespace moppe::game::figure {
   }
 
   void cast_shadow (render::Renderer& r, const AvatarSkeleton& k) {
-    // At 16 cm per texel the moving silhouette fits in a dozen small
-    // ellipsoids. Reuse one mesh and never skin the figure a second
-    // time, even when looking out through its eyes.
+    // Reuse one mesh for the articulated silhouette, even in first
+    // person. Include the soles so the shadow reaches the ground.
     static constexpr int shadow_key = 0;
     const auto& sphere = r.cached_resource<render::MeshPtr> (
       &shadow_key, [] (render::Renderer& renderer) {
@@ -375,8 +374,12 @@ namespace moppe::game::figure {
     for (int i = 0; i < 2; ++i) {
       limb (k.hip[i], k.knee[i], .115f * u::m);
       limb (k.knee[i], k.ankle[i], .085f * u::m);
+      const auto axis = k.toe[i] - k.heel[i];
+      const auto instep = k.ankle[i] - (k.heel[i] + .27f * axis);
+      limb (k.heel[i] + .78f * instep + .1f * axis,
+            k.toe[i] + .68f * instep - .1f * axis,
+            .067f * u::m);
       if (k.skis) {
-        const auto axis = k.toe[i] - k.heel[i];
         limb (k.heel[i] - 2.64f * axis, k.toe[i] + 2.89f * axis, .059f * u::m);
       }
       limb (k.shoulder[i], k.elbow[i], .088f * u::m);
