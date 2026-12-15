@@ -57,6 +57,7 @@ namespace moppe::game {
     }
 
   private:
+    struct Builder;
     struct Bridge {
       render::MeshPtr mesh;
       // The mesh's origin, inside the period, at height zero.
