@@ -757,7 +757,7 @@ namespace moppe::game {
       scaled (mix (.12f * u::rad, .18f * u::rad, running), moving) *
         scalar_value (alignment) * libm::cos (cycle_angle);
     const grade_t hip_drop =
-      scaled ((.026f - .018f * scalar_value (sway)) * grade[one], resting) -
+      scaled ((.039f - .016f * scalar_value (sway)) * grade[one], resting) -
       scaled (mix (0.06f * grade[one], 0.03f * grade[one], running), moving) *
         libm::cos (stance_angle);
     const grade_t hip_tilt =
@@ -788,7 +788,7 @@ namespace moppe::game {
     // mid-stance at a run, rides high through a run's flight, shifts over
     // the standing foot, and sinks into a landing.
     meters_t height =
-      ground (walker.position) + 0.94f * u::m -
+      ground (walker.position) + 0.94f * u::m + scaled (.012f * u::m, resting) -
       scaled (mix (.023f * u::m, .044f * u::m, running), moving) -
       scaled (.092f * u::m, hill);
     height += scaled (0.024f * u::m, complement (running), gait) *
@@ -796,7 +796,7 @@ namespace moppe::game {
     height += scaled (0.049f * u::m, running, moving) *
               -libm::cos (2.0f * stance_angle);
     height +=
-      scaled (0.004f * u::m * scalar_value (breath), complement (moving)) -
+      scaled (0.002f * u::m * scalar_value (breath), complement (moving)) -
       walker.landing_dip;
     // Slack in the straps lets the pack keep rising for a fraction of
     // a beat after the shoulders have started down.
@@ -835,7 +835,7 @@ namespace moppe::game {
     const meters_t shift =
       -scaled (0.036f * u::m, gait, complement (running)) *
         libm::cos (stance_angle) +
-      scaled ((-0.027f + 0.019f * scalar_value (sway)) * u::m,
+      scaled ((-0.031f + 0.016f * scalar_value (sway)) * u::m,
               complement (gait));
     const position_t pelvis_plan =
       moved (walker.position, right, shift + 0.33f * u::m * libm::sin (bank));
@@ -846,7 +846,9 @@ namespace moppe::game {
     // Share the correction smoothly: compress a supporting leg's
     // pelvis, but let the recovering boot clear the ground instead.
     constexpr meters_t leg = (size::thigh + size::shin) * .992f;
-    constexpr meters_t feather = .062f * u::m;
+    // A broad transition absorbs a hard footfall. At rest it would
+    // compress both knees into a crouch even on level ground.
+    const meters_t feather = mix (.062f * u::m, .016f * u::m, resting);
     for (int i = 0; i < 2; ++i) {
       const int side = i == 0 ? -1 : 1;
       const displacement_t out = along (body_right, side * size::hip_width);
@@ -982,7 +984,7 @@ namespace moppe::game {
       std::clamp<radians_t> (
         walker.look_pitch * 0.6f, -0.5f * u::rad, 0.45f * u::rad) -
       lean * 0.24f - scaled (.195f * u::rad, take_strap) +
-      scaled (.016f * u::rad * scalar_value (breath), resting);
+      scaled ((.034f + .012f * scalar_value (breath)) * u::rad, resting);
     const radians_t glance =
       scaled (.12f * u::rad, take_strap) +
       scaled (.064f * u::rad * libm::sin (time * (.89f * u::rad / u::s)) *
@@ -1055,11 +1057,15 @@ namespace moppe::game {
         scaled ((.088f - side * .07f) * u::rad, resting) -
         scaled (.78f * u::rad, tuck, running, complement (rise)) +
         swing * (carrying ? .14f : .32f);
+      // Bring the fist towards the midline only once the elbow
+      // passes the hip. Folding in throughout the swing drives the
+      // trailing hand through the shirt and into the backpack.
+      const auto cross_body = ease (-.48f * u::rad, .34f * u::rad, swing);
+      const auto inward = scaled (
+        side * (carrying ? 0.f : .37f) * one, running, moving, cross_body);
       const direction_t across = unit_direction (normalized (
         direction_value (chest_forward) -
-        direction_value (chest_right) *
-          scaled (side * (carrying ? 0.0f : .37f) * one, running, moving)
-            .numerical_value_in (one)));
+        direction_value (chest_right) * inward.numerical_value_in (one)));
       const direction_t ahead = [&] {
         const Vec3& a = direction_value (arm);
         const Vec3& c = direction_value (across);

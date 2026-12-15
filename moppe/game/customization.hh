@@ -61,7 +61,7 @@ namespace moppe::game {
     std::size_t jacket = 0;
     std::size_t trousers = 0;
     std::size_t pack = 0;
-    Neckerchief neckerchief = Neckerchief::Ember;
+    Neckerchief neckerchief = Neckerchief::None;
     Physique physique = Physique::Trail;
     HairStyle hairstyle = HairStyle::Cap;
     FacialHair facial_hair = FacialHair::Beard;

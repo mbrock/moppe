@@ -81,6 +81,7 @@ MOPPE_TEST (customization_avatar_slots_and_fixed_materials) {
 MOPPE_TEST (customization_build_changes_the_fit_but_keeps_hands_and_boots) {
   const auto k = pose_avatar (WalkerPose {}, 0.f * u::s);
   AvatarCustomization style;
+  style.neckerchief = Neckerchief::Ember;
   const figure::ScopedAvatar guard (&style);
   render::DrawList trail;
   figure::draw (trail, k, Outfit::blue_jacket);
@@ -121,6 +122,7 @@ MOPPE_TEST (customization_build_changes_the_fit_but_keeps_hands_and_boots) {
 
 MOPPE_TEST (customization_hides_all_head_variants_and_stows_the_pack) {
   AvatarCustomization a;
+  a.neckerchief = Neckerchief::Ember;
   const figure::ScopedAvatar guard (&a);
   auto k = pose_avatar (WalkerPose {}, 0.f * u::s);
   const auto count = [&] (bool headless) {
@@ -386,7 +388,7 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   MOPPE_CHECK (clothes.avatar.facial_hair == FacialHair::Moustache);
   MOPPE_CHECK (clothes.avatar.hairstyle == HairStyle::Swept);
   MOPPE_CHECK (clothes.avatar.physique == Physique::Lean);
-  MOPPE_CHECK (clothes.avatar.neckerchief == Neckerchief::Spruce);
+  MOPPE_CHECK (clothes.avatar.neckerchief == Neckerchief::Ember);
   tap (Key::Up);
   screen.tick (.8f * u::s);
   FrameView frame {};

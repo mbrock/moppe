@@ -586,10 +586,11 @@ build, test, and change the code; read this when working on a feature.
   Trees are drawn by instanced vertex pulling: a compute pass culls every
   individual and counts each (species, detail tier) class's indirect
   draw, and each class shares one index buffer.
-- The hiker in `models/hiker.blend` keeps Krisjanis's original
-  proportions, blue shirt, navy cap and beard, with rolled sleeves,
-  cargo shorts, hiking boots and a canvas pack. The four builds reshape
-  the rest mesh and clothing around the same 16 bones. The grip and
+- The hiker in `models/hiker.blend` wears Krisjanis's blue shirt, navy
+  cap, cargo shorts, hiking boots and canvas pack. The fitted shirt has
+  rolled sleeves, a split hem and an open collar. Press `Y` to add a
+  neckerchief. The four builds reshape the rest mesh and clothing
+  around the same 16 bones. The grip and
   expression shape keys curl the fingers and move the brows and smile.
   `game/avatar.cc` solves the skeleton and `game/figure.cc` skins the
   visible parts. On foot the first-person camera hides the local body.

@@ -60,6 +60,10 @@ MOPPE_TEST (figure_keeps_facial_detail_far_from_the_origin) {
   // At 36 km, adding a cheek or eyelid to a world coordinate in
   // single precision rounds it to a multiple of almost four mm.
   // Compare the face relative to its first corner in both places.
+  // Enable all pieces that precede the face in the index buffer.
+  game::AvatarCustomization style;
+  style.neckerchief = game::Neckerchief::Ember;
+  const game::figure::ScopedAvatar guard (&style);
   const auto face = [] (const Vec3& at) {
     game::WalkerPose w;
     w.position = position (at);

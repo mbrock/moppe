@@ -58,24 +58,45 @@ namespace moppe::game::figure {
     DisplayColor tint (const Vertex& v, std::string_view paint) {
       const auto [x, y, z] = v.position;
       constexpr DisplayColor white { 1.f, 1.f, 1.f };
+      // Light from the sky reaches the high planes of the collar,
+      // rolled sleeves and cheekbones. Keep the warm reflected shade
+      // under the jaw and in the eye sockets even in diffuse light.
+      // All of this is baked once for each rest vertex at load time.
+      const auto down = std::clamp (-v.normal[1], 0.f, 1.f);
       if (paint == "skin") {
         const auto falloff = [] (float a) { return a * a; };
+        const auto face = z > .075f && y > 1.57f;
         const auto cheeks =
-          z < .07f ? 0.f
-                   : std::exp (-falloff ((std::abs (x) - .047f) / .028f) -
-                               falloff ((y - 1.662f) / .020f));
+          face ? std::exp (-falloff ((std::abs (x) - .047f) / .028f) -
+                           falloff ((y - 1.662f) / .020f))
+               : 0.f;
+        const auto socket =
+          face ? std::exp (-falloff ((std::abs (x) - .034f) / .024f) -
+                           falloff ((y - 1.696f) / .013f))
+               : 0.f;
+        const auto neck =
+          std::exp (-falloff ((y - 1.567f) / .056f) - falloff (x / .084f));
         const auto warmth =
-          std::max ({ cheeks,
-                      .40f * std::exp (-falloff ((y - .51f) / .069f)),
-                      .32f * std::exp (-falloff ((y - 1.17f) / .062f)) });
+          std::max ({ .76f * cheeks,
+                      .51f * std::exp (-falloff ((y - .51f) / .064f)),
+                      .42f * std::exp (-falloff ((y - 1.17f) / .056f)) });
+        const auto warm = mix_display ({ 1.015f, .963f, .89f },
+                                       { 1.08f, .81f, .75f },
+                                       warmth * blend_weight[one]);
+        const auto shade =
+          std::max ({ .85f * socket, .55f * neck, .47f * down });
         return mix_display (
-          white, { 1.07f, .84f, .89f }, warmth * blend_weight[one]);
+          warm, { .69f, .46f, .39f }, shade * blend_weight[one]);
       }
       if (paint == "hair" || paint == "hair_light") {
-        const auto crown =
-          std::clamp ((y - 1.663f) / .16f, 0.f, 1.f) * blend_weight[one];
+        const auto sun =
+          std::clamp ((y - 1.57f) / .16f - .35f * down, 0.f, 1.f) *
+          blend_weight[one];
+        return mix_display ({ .73f, .62f, .58f }, { 1.12f, 1.06f, .98f }, sun);
+      }
+      if (paint == "jacket" || paint == "denim") {
         return mix_display (
-          { .85f, .79f, .79f }, { 1.08f, 1.07f, 1.04f }, crown);
+          white, { .67f, .68f, .78f }, down * blend_weight[one]);
       }
       return white;
     }
