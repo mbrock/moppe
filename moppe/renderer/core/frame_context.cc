@@ -16,7 +16,8 @@ namespace moppe::nhal::core {
                               const WorldShaders& shaders,
                               float scale)
       : m_device (std::move (device)), m_shaders (shaders),
-        m_scale (std::isfinite (scale) && scale > 0.0f ? scale : 1.0f),
+        m_scale ((std::isfinite (scale) && scale > 0.0f ? scale : 1.0f) *
+                 (u::px / u::pt)),
         m_first_vertex_counts (m_device->info ().indices_count_from_first) {
     make_pipelines ();
     const float neutral = 1.0f;
@@ -60,26 +61,35 @@ namespace moppe::nhal::core {
   // so the shade does not swim as the camera moves; and how much shadow
   // to show. A sun near the horizon or under the clouds' own cover (an
   // overcast, already dimmed) shows none.
-  std::array<float, 4> FrameContext::cloud_shadow_grid (
-    const Vec3& camera, const Vec3& key, float cloud_cover) const {
+  std::array<float, 4>
+  FrameContext::cloud_shadow_grid (const render::FrameParams& params) const {
+    const position_t& camera = params.camera_pos;
+    const auto& key = direction_value (params.sun_dir);
     const float rise = std::max (key[1], 0.05f);
-    const float below = cloud_base_metres -
-                        std::clamp (float (camera[1]), 0.0f, cloud_base_metres);
-    const float centre_x = camera[0] + key[0] * below / rise;
-    const float centre_z = camera[2] + key[2] * below / rise;
-    const float cell = cloud_shadow_span_metres / float (cloud_shadow_cells);
-    const float half = 0.5f * cloud_shadow_span_metres;
-    const float corner_x = std::floor ((centre_x - half) / cell) * cell;
-    const float corner_z = std::floor ((centre_z - half) / cell) * cell;
+    const meters_t below =
+      cloud_base - std::clamp (y_of (camera), 0.0f * u::m, cloud_base);
+    const meters_t centre_x = x_of (camera) + key[0] * below / rise;
+    const meters_t centre_z = z_of (camera) + key[2] * below / rise;
+    constexpr meters_t cell = cloud_shadow_span / float (cloud_shadow_cells);
+    const auto corner = [=] (meters_t centre) {
+      const meters_t edge = centre - 0.5f * cloud_shadow_span;
+      return std::floor ((edge / cell).numerical_value_in (one)) * cell;
+    };
     const auto ease = [] (float a, float b, float x) {
       const float t = std::clamp ((x - a) / (b - a), 0.0f, 1.0f);
       return t * t * (3.0f - 2.0f * t);
     };
-    const float strength = m_cloud_shadows
-                             ? ease (0.02f, 0.10f, key[1]) *
-                                 (1.0f - ease (0.62f, 0.92f, cloud_cover))
-                             : 0.0f;
-    return { corner_x, corner_z, 1.0f / cell, strength };
+    const proportion_t strength =
+      (m_cloud_shadows
+         ? ease (0.02f, 0.10f, key[1]) *
+             (1.0f -
+              ease (0.62f, 0.92f, params.cloud_cover.numerical_value_in (one)))
+         : 0.0f) *
+      proportion[one];
+    return { meters_value (corner (centre_x)),
+             meters_value (corner (centre_z)),
+             1.0f / meters_value (cell),
+             strength.numerical_value_in (one) };
   }
 
   void FrameContext::make_pipelines () {
@@ -167,57 +177,8 @@ namespace moppe::nhal::core {
       return false;
     m_world_lighting = lighting;
     const render::Viewport view = viewport_pixels ();
-    const float base_scale = scene_scale (params);
-    const std::uint32_t cap_width =
-      std::max (1u, std::uint32_t (std::lround (view.width * base_scale)));
-    const std::uint32_t cap_height =
-      std::max (1u, std::uint32_t (std::lround (view.height * base_scale)));
-    std::uint32_t min_width = 1u;
-    std::uint32_t min_height = 1u;
-    proportion_t minimum_share = float (render::DynamicResolution::fewest) /
-                                 float (render::DynamicResolution::steps) *
-                                 proportion[one];
-    if (use_temporal_scaler ()) {
-      const float max_scale = m_device->temporal_scale_max ();
-      if (max_scale >= 1.0f &&
-          float (view.width) / float (cap_width) <= max_scale &&
-          float (view.height) / float (cap_height) <= max_scale) {
-        // Stay within MetalFX's max scale so dynamic resolution never drops
-        // out into shader resolve and oscillates back and forth.
-        const auto min_even = [max_scale] (std::uint32_t out,
-                                           std::uint32_t cap) {
-          const std::uint32_t raw =
-            std::uint32_t (std::ceil (double (out) / double (max_scale)));
-          const std::uint32_t even = raw < cap ? ((raw + 1u) & ~1u) : cap;
-          return std::clamp (even, 1u, cap);
-        };
-        min_width = min_even (view.width, cap_width);
-        min_height = min_even (view.height, cap_height);
-        const float share_floor =
-          std::max (float (min_width) / float (cap_width),
-                    float (min_height) / float (cap_height));
-        minimum_share = std::max (minimum_share, share_floor * proportion[one]);
-      }
-    }
-    hold_frame_rate (params, minimum_share);
-    const float dynamic_share =
-      m_dynamic.share ().numerical_value_in (mp_units::one);
-    auto aligned_even = [] (std::uint32_t value, std::uint32_t cap) {
-      if (cap < 2u)
-        return std::clamp (value, 1u, cap);
-      const std::uint32_t clamped = std::clamp (value, 2u, cap);
-      return clamped == cap ? cap : std::max (2u, clamped & ~1u);
-    };
-    const std::uint32_t scene_width =
-      std::max (min_width,
-                aligned_even (std::uint32_t (std::lround (float (cap_width) *
-                                                          dynamic_share)),
-                              cap_width));
-    const std::uint32_t scene_height =
-      std::max (min_height,
-                aligned_even (std::uint32_t (std::lround (float (cap_height) *
-                                                          dynamic_share)),
-                              cap_height));
+    const auto [cap_width, cap_height, scene_width, scene_height] = scene_size (
+      m_dynamic, *m_device, params, view, m_scale, use_temporal_scaler ());
     if (m_width != view.width || m_height != view.height) {
       make_drawable_targets ();
       if (on_drawable_resize)
@@ -231,25 +192,20 @@ namespace moppe::nhal::core {
     m_scene_width = scene_width;
     m_scene_height = scene_height;
     m_params = params;
-    m_scene_open = m_scene_begun = m_scene_closed = m_resolved = m_presented =
-      false;
+    m_phase = Phase::ready;
     const Mat4 view_proj = params.proj * params.view;
     Mat4 view_rot = params.view;
     view_rot.set (3, 0, 0.0f);
     view_rot.set (3, 1, 0.0f);
     view_rot.set (3, 2, 0.0f);
     const Mat4 view_proj_rel = params.proj * view_rot;
-    const Vec3& camera = position_value (params.camera_pos);
-    const Vec3& sun_dir = direction_value (params.sun_dir);
-    const Vec3& sky_sun_dir = direction_value (params.sky_sun_dir);
-    const float time = seconds_value (params.time);
     // A restarted history restarts the jitter sequence too, so a frame's
     // jitter does not hang on how many frames (the loading screen's among
     // them) came before the cut.
     if (m_restart) {
       m_previous_view_proj_rel = view_proj_rel;
-      m_previous_camera = camera;
-      m_previous_time = time;
+      m_previous_camera = params.camera_pos;
+      m_previous_time = params.time;
       m_frame = 0;
     }
     const float proj_x = params.proj.at (0, 0);
@@ -263,18 +219,20 @@ namespace moppe::nhal::core {
     FrameBlock frame {};
     frame.view_proj = matrix (view_proj_rel);
     frame.previous_view_proj = matrix (m_previous_view_proj_rel);
-    frame.camera_position = lanes (camera, time);
-    frame.previous_camera_position = lanes (m_previous_camera, m_previous_time);
-    frame.sun_direction =
-      lanes (sun_dir, params.cloud_cover.numerical_value_in (one));
+    frame.camera_position =
+      lanes (position_value (params.camera_pos), seconds_value (params.time));
+    frame.previous_camera_position = lanes (position_value (m_previous_camera),
+                                            seconds_value (m_previous_time));
+    frame.sun_direction = lanes (direction_value (params.sun_dir),
+                                 params.cloud_cover.numerical_value_in (one));
     frame.sun_diffuse = linear (params.sun_diffuse);
     frame.sun_specular = linear (params.sun_specular);
     frame.ambient = linear (params.ambient);
     frame.fog_color =
       linear (params.clear_color, attenuation_value (params.fog_scale));
-    frame.relief = { lighting.sea_level,
-                     lighting.land_relief,
-                     m_previous_time,
+    frame.relief = { terrain::surface_elevation_value (lighting.sea_level),
+                     lighting.land_relief.numerical_value_in (u::m),
+                     seconds_value (m_previous_time),
                      std::clamp (
                        params.mist.numerical_value_in (one), 0.0f, 1.0f) };
     frame.view_right = lanes (direction_value (params.cam_right) * tan_x);
@@ -292,8 +250,12 @@ namespace moppe::nhal::core {
                            1.0f / float (m_scene_cap_w),
                            1.0f / float (m_scene_cap_h) };
     frame.shadow = { 0, 1.0f / shadow_size, 0, 0 };
-    const Vec3 sky_sun = length2 (sky_sun_dir) > 1e-6f ? sky_sun_dir : sun_dir;
-    frame.sky_sun = lanes (sky_sun, radians_value (params.sky_turn));
+    const direction_t sky_sun =
+      length2 (direction_value (params.sky_sun_dir)) > 1e-6f
+        ? params.sky_sun_dir
+        : params.sun_dir;
+    frame.sky_sun =
+      lanes (direction_value (sky_sun), radians_value (params.sky_turn));
     frame.sky_moon = lanes (direction_value (params.sky_moon_dir),
                             params.moonlight.numerical_value_in (one));
     frame.sky_pole = lanes (direction_value (params.sky_pole));
@@ -301,29 +263,27 @@ namespace moppe::nhal::core {
                         meters_value (params.lamp_reach));
     frame.lamp_color = linear (params.lamp_color);
     frame.world_gi = lighting.world_gi;
-    frame.cloud_shadow = cloud_shadow_grid (
-      camera, sun_dir, params.cloud_cover.numerical_value_in (one));
+    frame.cloud_shadow = cloud_shadow_grid (params);
     m_cloud_slot = (m_cloud_slot + 1u) % std::uint32_t (m_cloud_shade.size ());
     m_frame_values = frame;
     upload_frame ();
 
     m_scene_view_proj = view_proj;
     m_scene_view_proj_rel = view_proj_rel;
-    m_scene_eye = camera;
     m_previous_view_proj_rel = view_proj_rel;
-    m_previous_camera = camera;
-    m_previous_time = time;
+    m_previous_camera = params.camera_pos;
+    m_previous_time = params.time;
     m_restart = false;
     return true;
   }
 
   void FrameContext::open_scene (const char* label) {
-    if (m_scene_open || m_scene_closed)
+    if (scene_open () || scene_closed ())
       return;
     RenderPassDesc pass;
-    pass.label = label ? label : (m_scene_begun ? "scene, resumed" : "scene");
+    pass.label = label ? label : (scene_begun () ? "scene, resumed" : "scene");
     pass.color_count = 2;
-    const Load load = m_scene_begun ? Load::load : Load::clear;
+    const Load load = scene_begun () ? Load::load : Load::clear;
     const auto& fog = m_params.clear_color;
     auto lin = [] (float x) { return std::pow (std::max (x, 0.0f), 2.2f); };
     pass.colors[0] = { m_scene_color,
@@ -335,7 +295,7 @@ namespace moppe::nhal::core {
     m_device->begin_render_pass (pass);
     m_device->set_viewport (
       0.0f, 0.0f, float (m_scene_width), float (m_scene_height));
-    m_scene_open = m_scene_begun = true;
+    m_phase = Phase::open;
   }
 
   bool FrameContext::split_scene_pass (const char* label) {
@@ -343,42 +303,43 @@ namespace moppe::nhal::core {
       const char* v = moppe::environment ("MOPPE_NHAL_SCENE_BREAKDOWN");
       return v && v[0] && v[0] != '0';
     }();
-    if (!enabled || m_scene_closed)
+    if (!enabled || scene_closed ())
       return false;
-    if (m_scene_open) {
+    if (scene_open ()) {
       m_device->end_render_pass ();
-      m_scene_open = false;
+      m_phase = Phase::paused;
     }
     open_scene (label);
     return true;
   }
 
   void FrameContext::pause_scene () {
-    if (!m_scene_begun)
+    if (!scene_begun ())
       open_scene ();
-    if (m_scene_open) {
+    if (scene_open ()) {
       m_device->end_render_pass ();
-      m_scene_open = false;
+      m_phase = Phase::paused;
     }
   }
 
   void
   FrameContext::close_scene (const std::function<void ()>& on_before_close) {
-    if (m_scene_closed)
+    if (scene_closed ())
       return;
     if (on_before_close)
       on_before_close ();
-    if (m_scene_open) {
+    if (scene_open ()) {
       m_device->end_render_pass ();
-      m_scene_open = false;
+      m_phase = Phase::paused;
     }
-    m_scene_closed = true;
+
     build_hzb ();
+    m_phase = Phase::closed;
   }
 
   void FrameContext::reconstruct_scene (
     const std::function<void ()>& on_before_close) {
-    if (m_resolved)
+    if (resolved ())
       return;
     close_scene (on_before_close);
     Texture& previous = m_history[m_frame % 2];
@@ -438,7 +399,7 @@ namespace moppe::nhal::core {
       m_device->end_render_pass ();
     }
     m_image = next;
-    m_resolved = true;
+    m_phase = Phase::resolved;
 
     if (m_params.auto_exposure) {
       m_device->begin_compute_pass ("exposure");
@@ -455,7 +416,7 @@ namespace moppe::nhal::core {
     const std::array<float, 4>& sun_glare,
     const std::function<Texture (const shaders::present::Present&)>& run_bloom,
     Texture bloom_fallback) {
-    if (m_presented)
+    if (presented ())
       return;
     reconstruct_scene (on_before_close);
     shaders::present::Present present {};
@@ -484,28 +445,32 @@ namespace moppe::nhal::core {
     m_device->set_texture (0, m_image);
     m_device->set_texture (1, bloom_tex ? bloom_tex : m_black);
     m_device->draw (3);
-    m_presented = true;
+    m_phase = Phase::presented;
   }
 
-  void FrameContext::set_sun_shadow (const Mat4& near_focus_view,
-                                     const Vec3& near_focus,
-                                     const Mat4& far_focus_view,
-                                     const Vec3& far_focus,
-                                     float strength,
-                                     float near_per_metre,
-                                     float far_per_metre) {
+  void FrameContext::set_sun_shadow (const render::ShadowCascade& near,
+                                     const render::ShadowCascade& far,
+                                     proportion_t strength) {
     // Convert focus-relative shadow matrices into camera-relative coordinates
     // using exact small deltas (camera - focus is < 700 m even in 160+ km
     // worlds), eliminating float32 cancellation on sun shadow lookups.
-    const Mat4 near_cam =
-      near_focus_view * Mat4::translation (m_scene_eye - near_focus);
-    const Mat4 far_cam =
-      far_focus_view * Mat4::translation (m_scene_eye - far_focus);
-    m_frame_values.sun_view = matrix (near_cam);
-    m_frame_values.sun_view_far = matrix (far_cam);
-    m_frame_values.shadow = {
-      strength, 1.0f / shadow_size, near_per_metre, far_per_metre
+    const auto relative = [&] (const render::ShadowCascade& cascade) {
+      const displacement_t delta = m_params.camera_pos - cascade.focus;
+      return matrix (cascade.focus_light_view_proj *
+                     Mat4::translation (displacement_value (delta)));
     };
+    // Normalised light depth per metre: the box runs from a quarter to
+    // eight times the cascade's reach.
+    const auto per_metre = [] (const render::ShadowCascade& cascade) {
+      const meters_t r = std::max (cascade.radius, 1e-3f * u::m);
+      return 1.0f / meters_value (7.75f * r);
+    };
+    m_frame_values.sun_view = relative (near);
+    m_frame_values.sun_view_far = relative (far);
+    m_frame_values.shadow = { strength.numerical_value_in (one),
+                              1.0f / shadow_size,
+                              per_metre (near),
+                              per_metre (far) };
     upload_frame ();
   }
 
@@ -528,26 +493,27 @@ namespace moppe::nhal::core {
     m_device->flush_resources ();
   }
 
-  void FrameContext::set_aspect_limit (float maximum) {
+  void FrameContext::set_aspect_limit (aspect_ratio_t maximum) {
     m_aspect_limit = maximum;
   }
 
   render::Viewport FrameContext::viewport_pixels () const {
-    return render::fit_viewport (m_device->surface_width (),
-                                 m_device->surface_height (),
-                                 m_aspect_limit * aspect_ratio[mp_units::one]);
+    return render::fit_viewport (
+      m_device->surface_width (), m_device->surface_height (), m_aspect_limit);
   }
 
   int FrameContext::width_pts () const {
-    return int (float (viewport_pixels ().width) / m_scale);
+    return int (
+      points_value (float (viewport_pixels ().width) * u::px / m_scale));
   }
 
   int FrameContext::height_pts () const {
-    return int (float (viewport_pixels ().height) / m_scale);
+    return int (
+      points_value (float (viewport_pixels ().height) * u::px / m_scale));
   }
 
   float FrameContext::scale_factor () const {
-    return m_scale;
+    return m_scale.numerical_value_in (u::px / u::pt);
   }
 
   void FrameContext::report_timings () {
@@ -587,7 +553,7 @@ namespace moppe::nhal::core {
   }
 
   void FrameContext::build_hzb () {
-    if (!m_scene_begun || !use_hzb () || !m_hzb.pyramid ||
+    if (!scene_begun () || !use_hzb () || !m_hzb.pyramid ||
         m_scene_width > 4096 || m_scene_height > 2560) {
       m_hzb.valid = false;
       return;
@@ -623,7 +589,7 @@ namespace moppe::nhal::core {
     m_device->end_compute_pass ();
 
     m_hzb.view_proj = m_scene_view_proj_rel;
-    m_hzb.eye = m_scene_eye;
+    m_hzb.eye = m_params.camera_pos;
     m_hzb.cull = { row_length (m_scene_view_proj_rel, 0),
                    row_length (m_scene_view_proj_rel, 1),
                    row_length (m_scene_view_proj_rel, 3),
@@ -639,44 +605,6 @@ namespace moppe::nhal::core {
       return v && std::string_view (v) == "shader";
     }();
     return !forced_shader;
-  }
-
-  float FrameContext::scene_scale (const render::FrameParams& params) const {
-    const float point_relative = 1.0f / std::max (1.0f, m_scale);
-    const render::Viewport view = viewport_pixels ();
-    const double pixels = double (view.width) * view.height;
-    const float affordable =
-      params.scene_megapixel_budget > 0.0f && pixels > 0
-        ? float (std::sqrt (params.scene_megapixel_budget * 1.0e6 / pixels))
-        : 1.0f;
-    const float override_scale =
-      params.render_scale_override.numerical_value_in (one);
-    float scale = params.scene_scale.numerical_value_in (one) *
-                  std::min (point_relative, affordable);
-    if (override_scale > 0.0f)
-      scale = override_scale;
-    // Ordinary full-budget scene scale before dynamic resolution shrinks
-    // the active viewport inside the fixed-capacity scene targets.
-    return std::isfinite (scale) ? std::clamp (scale, 0.25f, 1.0f) : 1.0f;
-  }
-
-  void FrameContext::hold_frame_rate (const render::FrameParams& params,
-                                      proportion_t minimum_share) {
-    const float target = params.frame_rate_target.numerical_value_in (u::Hz);
-    if (!std::isfinite (target) || target <= 0.0f) {
-      m_dynamic = {};
-      return;
-    }
-    double milliseconds = 0;
-    for (const PassTiming& pass : m_device->pass_timings ())
-      milliseconds += pass.milliseconds;
-    const float raw_refresh =
-      float (m_device->next_frame_timing ().refresh_seconds);
-    const float refresh =
-      std::isfinite (raw_refresh) && raw_refresh > 0.0f ? raw_refresh : 0.0f;
-    m_dynamic.observe (seconds (float (milliseconds) * 0.001f),
-                       seconds (std::max (1.0f / target, refresh)),
-                       minimum_share);
   }
 
   void FrameContext::make_drawable_targets () {

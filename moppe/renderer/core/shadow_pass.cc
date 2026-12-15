@@ -77,7 +77,7 @@ namespace moppe::nhal::core {
 
   void ShadowPass::render_cascades (
     const render::LocalShadowParams& params,
-    float shadow_strength,
+    proportion_t shadow_strength,
     bool refresh,
     const std::function<void (const render::ShadowCascade&,
                               std::size_t,
@@ -119,21 +119,8 @@ namespace moppe::nhal::core {
       m_far_frame = m_frame.frame_index ();
     }
 
-    // Normalised light depth per metre, for biases given in metres: a
-    // cascade's box runs from a quarter to eight times its reach.
-    const auto per_metre = [] (const render::ShadowCascade& cascade) {
-      const float r =
-        std::max (cascade.radius.numerical_value_in (u::m), 1e-3f);
-      return 1.0f / (7.75f * r);
-    };
-    const render::ShadowCascade& near = params.cascades[Shadow::near];
-    m_frame.set_sun_shadow (near.focus_light_view_proj,
-                            position_value (near.focus),
-                            m_cached_far->focus_light_view_proj,
-                            position_value (m_cached_far->focus),
-                            shadow_strength,
-                            per_metre (near),
-                            per_metre (*m_cached_far));
+    m_frame.set_sun_shadow (
+      params.cascades[Shadow::near], *m_cached_far, shadow_strength);
   }
 
   void ShadowPass::draw_mesh_casters (const Transient& caster_block,

@@ -4,8 +4,7 @@
 #ifndef MOPPE_RENDERER_CORE_FRAME_CONTEXT_HH
 #define MOPPE_RENDERER_CORE_FRAME_CONTEXT_HH
 
-#include <moppe/render/dynamic_resolution.hh>
-#include <moppe/renderer/core/resources.hh>
+#include <moppe/renderer/core/scene_size.hh>
 
 #include <array>
 #include <cstdint>
@@ -19,8 +18,8 @@ namespace moppe::nhal::core {
   // The cloud-shadow grid's cells a side, its span on the cloud base, and
   // the base's height (CLOUD-LIT and CLOUD-SHADOW-COMPUTE in the shaders).
   inline constexpr std::uint32_t cloud_shadow_cells = 256;
-  inline constexpr float cloud_shadow_span_metres = 32000.0f;
-  inline constexpr float cloud_base_metres = 1350.0f;
+  inline constexpr meters_t cloud_shadow_span = 32000.0f * u::m;
+  inline constexpr meters_t cloud_base = 1350.0f * u::m;
 
   class FrameContext {
   public:
@@ -92,20 +91,16 @@ namespace moppe::nhal::core {
         run_bloom,
       Texture bloom_fallback);
 
-    void set_sun_shadow (const Mat4& near_focus_view,
-                         const Vec3& near_focus,
-                         const Mat4& far_focus_view,
-                         const Vec3& far_focus,
-                         float strength,
-                         float near_per_metre,
-                         float far_per_metre);
+    void set_sun_shadow (const render::ShadowCascade& near,
+                         const render::ShadowCascade& far,
+                         proportion_t strength);
 
     void swap_scene_color (Texture& other);
     void set_image (Texture image);
     void pause_dynamic_resolution ();
 
     void reset_temporal_state ();
-    void set_aspect_limit (float maximum);
+    void set_aspect_limit (aspect_ratio_t maximum);
 
     render::Viewport viewport_pixels () const;
     int width_pts () const;
@@ -131,7 +126,7 @@ namespace moppe::nhal::core {
       return m_scene_view_proj_rel;
     }
     const Vec3& scene_eye () const {
-      return m_scene_eye;
+      return position_value (m_params.camera_pos);
     }
     Vec3 previous_camera () const {
       return { m_frame_values.previous_camera_position[0],
@@ -165,19 +160,19 @@ namespace moppe::nhal::core {
     }
 
     bool scene_open () const {
-      return m_scene_open;
+      return m_phase == Phase::open;
     }
     bool scene_begun () const {
-      return m_scene_begun;
+      return m_phase != Phase::ready;
     }
     bool scene_closed () const {
-      return m_scene_closed;
+      return m_phase >= Phase::closed;
     }
     bool resolved () const {
-      return m_resolved;
+      return m_phase >= Phase::resolved;
     }
     bool presented () const {
-      return m_presented;
+      return m_phase == Phase::presented;
     }
 
     Texture scene_color () const {
@@ -215,7 +210,8 @@ namespace moppe::nhal::core {
     Block hzb_block (bool enable) const {
       Block b {};
       b.hzb_view = matrix (m_hzb.view_proj);
-      b.hzb_eye = lanes (m_hzb.eye, (enable && m_hzb.valid) ? 1.0f : 0.0f);
+      b.hzb_eye = lanes (position_value (m_hzb.eye),
+                         (enable && m_hzb.valid) ? 1.0f : 0.0f);
       b.hzb_cull = m_hzb.cull;
       return b;
     }
@@ -228,30 +224,26 @@ namespace moppe::nhal::core {
       Pipeline build, reduce;
       Buffer pyramid;
       Mat4 view_proj {};
-      Vec3 eye {};
+      position_t eye {};
       std::array<float, 4> cull {};
       bool valid = false;
     };
 
     void make_pipelines ();
-    std::array<float, 4> cloud_shadow_grid (const Vec3& camera,
-                                            const Vec3& key,
-                                            float cloud_cover) const;
+    std::array<float, 4>
+    cloud_shadow_grid (const render::FrameParams& params) const;
     void upload_frame ();
     void build_hzb ();
     bool use_hzb () const;
     bool use_temporal_scaler () const;
-    float scene_scale (const render::FrameParams& params) const;
-    void hold_frame_rate (const render::FrameParams& params,
-                          proportion_t minimum_share);
     void make_drawable_targets ();
     void make_scene_targets (std::uint32_t scene_width,
                              std::uint32_t scene_height);
 
     std::shared_ptr<Device> m_device;
     const WorldShaders& m_shaders;
-    float m_scale;
-    float m_aspect_limit = 0;
+    DisplayScale m_scale;
+    aspect_ratio_t m_aspect_limit {};
     bool m_first_vertex_counts;
 
     Pipeline m_exposure, m_resolve, m_neighbourhood, m_present;
@@ -279,17 +271,16 @@ namespace moppe::nhal::core {
     Mat4 m_previous_view_proj_rel;
     Mat4 m_scene_view_proj;
     Mat4 m_scene_view_proj_rel;
-    Vec3 m_scene_eye;
-    Vec3 m_previous_camera;
+    position_t m_previous_camera {};
     HzbState m_hzb;
-    float m_previous_time = 0;
+    seconds_t m_previous_time {};
     std::uint32_t m_frame = 0;
     std::array<float, 2> m_frame_jitter { 0.0f, 0.0f };
     bool m_frame_reset = true;
     bool m_last_frame_used_fx = false;
     bool m_restart = true;
-    bool m_scene_open = false, m_scene_begun = false, m_scene_closed = false,
-         m_resolved = false, m_presented = false;
+    enum class Phase { ready, open, paused, closed, resolved, presented };
+    Phase m_phase = Phase::ready;
 
     std::map<std::string, double> m_timing_sums;
     int m_timing_frames = 0;

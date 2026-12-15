@@ -291,7 +291,7 @@ namespace moppe::nhal::world {
     const TerrainWaterInfo water = m_water.water_info ();
     m_shadow.render_cascades (
       params,
-      m_terrain.params ().shadow_strength,
+      m_terrain.params ().shadow_strength * proportion[one],
       refresh,
       [&] (const render::ShadowCascade& cascade,
            std::size_t index,
@@ -488,7 +488,7 @@ namespace moppe::nhal::world {
   }
 
   void WorldRenderer::set_aspect_limit (float maximum) {
-    m_frame.set_aspect_limit (maximum);
+    m_frame.set_aspect_limit (maximum * aspect_ratio[one]);
   }
 
   render::Viewport WorldRenderer::viewport_pixels () const {

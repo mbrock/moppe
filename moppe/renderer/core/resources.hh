@@ -100,8 +100,8 @@ namespace moppe::nhal::core {
   // World-supplied global-illumination and elevation metadata bound by the
   // core frame/scene passes; an empty struct falls back to open sky.
   struct WorldLighting {
-    float sea_level = 0.0f;
-    float land_relief = 0.0f;
+    terrain::SurfaceElevation sea_level {};
+    terrain::ElevationChange land_relief {};
     std::array<float, 4> world_gi {};
     Texture sky_gi {};
     Texture horizon_a {};

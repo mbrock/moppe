@@ -37,7 +37,7 @@ namespace moppe::nhal::core {
     // matrices when finished.
     void render_cascades (
       const render::LocalShadowParams& params,
-      float shadow_strength,
+      proportion_t shadow_strength,
       bool refresh,
       const std::function<void (const render::ShadowCascade&,
                                 std::size_t,

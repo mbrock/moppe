@@ -5,6 +5,7 @@
 #define MOPPE_RENDERER_WORLD_TERRAIN_PASS_HH
 
 #include <moppe/renderer/core/shadow_pass.hh>
+#include <moppe/renderer/world/material_cache.hh>
 
 #include <array>
 #include <cstdint>
@@ -163,12 +164,6 @@ namespace moppe::nhal::world {
     }
 
   private:
-    struct CacheLevel {
-      std::int64_t ix = 0, iz = 0;
-      float origin_x = 0.0f, origin_z = 0.0f;
-      bool valid = false;
-    };
-
     bool use_terrain_cache () const;
     void mark_fine_tile_dirty (int slot_x, int slot_z);
     void ensure_terrain_cache ();
@@ -209,12 +204,7 @@ namespace moppe::nhal::world {
     // [0] RGBA8 albedo+rough, [1] RGBA8 dry slope+snow/flute,
     // [2] RGBA8 macro normal+compaction/puddle, [3] RGBA8 grain+canopy.
     std::array<Texture, 4> m_cache_atlas {};
-    std::array<CacheLevel, 5> m_cache_levels {};
-    // World rectangles (x0, z0, x1, z1) whose fine heights changed since the
-    // rings were last painted.
-    std::vector<std::array<float, 4>> m_cache_dirty_rects;
-    bool m_cache_global_valid = false;
-    bool m_cache_dirty = true;
+    MaterialCache m_cache;
     // Ring of snow-relief textures (frames_in_flight + 1) so CPU updates
     // never overwrite shared memory while the GPU still samples an earlier
     // frame's shifted snow window.
@@ -228,7 +218,6 @@ namespace moppe::nhal::world {
     std::uint32_t m_patch_index_count[lod_count] {};
     std::vector<render::ChunkDraw> m_chunks;
     std::vector<std::array<float, 4>> m_chunk_origins;
-    std::vector<std::array<float, 4>> m_cache_strips;
     render::Renderer::RoadSetup m_road_setup {};
     Buffer m_road_rows, m_road_index, m_no_roads;
     // The segments' rows and bucket index on the CPU too, to gather only

@@ -1,0 +1,309 @@
+#pragma once
+
+#include <moppe/gfx/math.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace moppe::nhal::world {
+  // CPU residency for the global material sheet and its five scrolling
+  // rings. Only the output rows use the bake shader's packed layout.
+  class MaterialCache {
+    static std::int64_t floor_div64 (std::int64_t a, std::int64_t b) {
+      const std::int64_t q = a / b;
+      const std::int64_t r = a % b;
+      return r < 0 ? q - 1 : q;
+    }
+    static constexpr std::int64_t cache_ring_side = 510;
+    static constexpr std::int64_t cache_scroll_step = 8;
+    struct Level {
+      std::int64_t ix = 0, iz = 0;
+      meters_t origin_x {}, origin_z {}, span {};
+      bool valid = false;
+    };
+    struct Rect {
+      meters_t x0, z0, x1, z1;
+    };
+    plan_extent_t m_period {};
+    std::array<Level, 5> m_levels {};
+    std::vector<Rect> m_dirty;
+    bool m_global_valid = false;
+    using StripRow = std::array<float, 4>;
+    std::vector<StripRow> m_strips;
+
+    static meters_t span_for (std::size_t level, meters_t period_min) {
+      constexpr std::array<meters_t, 5> spans {
+        20.f * u::m, 100.f * u::m, 400.f * u::m, 1600.f * u::m, 3600.f * u::m
+      };
+      meters_t span = spans[level];
+      if (period_min <= 0.f * u::m)
+        return span;
+      if (period_min >= 20000.f * u::m && level >= 1) {
+        // Stretch the outer rings gently on large worlds, keeping ring 0
+        // at 3.9 cm/texel near the feet.
+        const scale_factor_t macro =
+          std::sqrt ((period_min / (10000.f * u::m)).numerical_value_in (one)) *
+          scale_factor[one];
+        constexpr std::array<float, 5> growth { 1.f, .12f, .45f, .65f, 1.35f };
+        span *= 1.f + growth[level] * (macro.numerical_value_in (one) - 1.f);
+      }
+      return std::max (1e-3f * u::m, std::min (span, period_min * .48f));
+    }
+
+    void push_strip (pixels_t x0,
+                     pixels_t y0,
+                     pixels_t x1,
+                     pixels_t y1,
+                     pixels_t slot_x,
+                     pixels_t slot_y,
+                     pixels_t active,
+                     meters_t footprint,
+                     meters_t origin_x,
+                     meters_t origin_z,
+                     meters_t span,
+                     bool roads) {
+      m_strips.push_back ({ pixels_value (x0),
+                            pixels_value (y0),
+                            pixels_value (x1),
+                            pixels_value (y1) });
+      m_strips.push_back ({ pixels_value (slot_x),
+                            pixels_value (slot_y),
+                            pixels_value (active),
+                            meters_value (footprint) });
+      m_strips.push_back ({ meters_value (origin_x),
+                            meters_value (origin_z),
+                            meters_value (span),
+                            roads ? 1.f : 0.f });
+    }
+
+  public:
+    void set_period (plan_extent_t period) {
+      m_period = period;
+      const meters_t shorter = std::min (x_of (period), z_of (period));
+      for (std::size_t i = 0; i < m_levels.size (); ++i)
+        m_levels[i].span = span_for (i, shorter);
+      invalidate ();
+    }
+
+    void invalidate_rings () {
+      for (auto& level : m_levels)
+        level.valid = false;
+      m_dirty.clear ();
+    }
+    void invalidate () {
+      m_global_valid = false;
+      invalidate_rings ();
+    }
+    void
+    dirty_tile (int tx, int tz, int cells, meters_t cell_x, meters_t cell_z) {
+      m_dirty.push_back ({ (tx - .5f) * cells * cell_x,
+                           (tz - .5f) * cells * cell_z,
+                           (tx + 1.5f) * cells * cell_x,
+                           (tz + 1.5f) * cells * cell_z });
+    }
+    StripRow lookup (std::size_t i) const {
+      const auto& level = m_levels[i];
+      return { meters_value (level.origin_x),
+               meters_value (level.origin_z),
+               meters_value (level.span),
+               1.f / meters_value (level.span) };
+    }
+    struct Update {
+      std::span<const StripRow> strips;
+      bool cold_fill;
+    };
+    Update update (plan_position_t camera) {
+      const meters_t period_x = x_of (m_period), period_z = z_of (m_period);
+      if (!isfinite (x_of (camera)) || !isfinite (z_of (camera)))
+        return {};
+      m_strips.clear ();
+      const bool cold_fill = !m_global_valid;
+      if (cold_fill) {
+        constexpr pixels_t side = 1022.f * u::px;
+        const meters_t footprint =
+          std::max (period_x, period_z) / pixels_value (side);
+        push_strip (0.f * u::px,
+                    1024.f * u::px,
+                    1024.f * u::px,
+                    2048.f * u::px,
+                    0.f * u::px,
+                    1024.f * u::px,
+                    side,
+                    footprint,
+                    {},
+                    {},
+                    {},
+                    false);
+        m_global_valid = true;
+      }
+      constexpr std::array<std::array<int, 2>, 5> cache_level_slots { {
+        { 0, 0 },
+        { 512, 0 },
+        { 0, 512 },
+        { 512, 512 },
+        { 0, 2048 },
+      } };
+      struct Span1D {
+        int a, b;
+      };
+      auto wrap_axis = [] (std::int64_t a0, std::int64_t a1) {
+        std::array<Span1D, 4> out {};
+        int count = 0;
+        const std::int64_t len = a1 - a0;
+        if (len >= cache_ring_side) {
+          out[count++] = { 0, int (cache_ring_side) + 2 };
+          return std::pair (out, count);
+        }
+        auto mod = [] (std::int64_t v) -> int {
+          const std::int64_t r = v % cache_ring_side;
+          return int (r < 0 ? r + cache_ring_side : r);
+        };
+        const int start = mod (a0);
+        const int end = start + int (len);
+        bool touches_zero = false, touches_last = false;
+        if (end <= int (cache_ring_side)) {
+          out[count++] = { start + 1, end + 1 };
+          touches_zero = (start == 0);
+          touches_last = (end == int (cache_ring_side));
+        } else {
+          out[count++] = { start + 1, int (cache_ring_side) + 1 };
+          out[count++] = { 1, end - int (cache_ring_side) + 1 };
+          touches_zero = true;
+          touches_last = true;
+        }
+        // Mirror ring texel 509 to slot pixel 0 and ring texel 0 to pixel 511.
+        if (touches_last)
+          out[count++] = { 0, 1 };
+        if (touches_zero)
+          out[count++] = { int (cache_ring_side) + 1,
+                           int (cache_ring_side) + 2 };
+        return std::pair (out, count);
+      };
+      for (std::size_t i = 0; i < m_levels.size (); ++i) {
+        auto& lvl = m_levels[i];
+        const meters_t span = lvl.span;
+        const meters_t texel = span / float (cache_ring_side);
+        // Keep the division in double even though the shader samples floats.
+        const auto desired = [texel] (meters_t at) {
+          return std::int64_t (
+            std::floor (double (meters_value (at)) / meters_value (texel) -
+                        .5 * cache_ring_side));
+        };
+        const auto desired_ix = desired (x_of (camera));
+        const auto desired_iz = desired (z_of (camera));
+        std::int64_t next_ix = lvl.ix;
+        std::int64_t next_iz = lvl.iz;
+        if (!lvl.valid || std::abs (desired_ix - lvl.ix) >= cache_scroll_step)
+          next_ix =
+            floor_div64 (desired_ix, cache_scroll_step) * cache_scroll_step;
+        if (!lvl.valid || std::abs (desired_iz - lvl.iz) >= cache_scroll_step)
+          next_iz =
+            floor_div64 (desired_iz, cache_scroll_step) * cache_scroll_step;
+        const bool moved = !lvl.valid || next_ix != lvl.ix || next_iz != lvl.iz;
+        if (!moved && m_dirty.empty ())
+          continue;
+
+        const meters_t origin_x =
+          float (double (next_ix) * meters_value (texel)) * u::m;
+        const meters_t origin_z =
+          float (double (next_iz) * meters_value (texel)) * u::m;
+        const pixels_t slot_x = float (cache_level_slots[i][0]) * u::px;
+        const pixels_t slot_y = float (cache_level_slots[i][1]) * u::px;
+        auto emit_rect = [&] (std::int64_t rx0,
+                              std::int64_t rz0,
+                              std::int64_t rx1,
+                              std::int64_t rz1) {
+          if (rx1 <= rx0 || rz1 <= rz0)
+            return;
+          const auto [xs, xn] = wrap_axis (rx0, rx1);
+          const auto [ys, yn] = wrap_axis (rz0, rz1);
+          for (int yi = 0; yi < yn; ++yi)
+            for (int xi = 0; xi < xn; ++xi)
+              push_strip (slot_x + float (xs[xi].a) * u::px,
+                          slot_y + float (ys[yi].a) * u::px,
+                          slot_x + float (xs[xi].b) * u::px,
+                          slot_y + float (ys[yi].b) * u::px,
+                          slot_x,
+                          slot_y,
+                          float (cache_ring_side) * u::px,
+                          texel,
+                          origin_x,
+                          origin_z,
+                          span,
+                          true);
+        };
+
+        const std::int64_t dx = next_ix - lvl.ix;
+        const std::int64_t dz = next_iz - lvl.iz;
+        const bool whole = !lvl.valid || std::abs (dx) >= cache_ring_side ||
+                           std::abs (dz) >= cache_ring_side;
+        if (moved && whole) {
+          push_strip (slot_x,
+                      slot_y,
+                      slot_x + 512.0f * u::px,
+                      slot_y + 512.0f * u::px,
+                      slot_x,
+                      slot_y,
+                      float (cache_ring_side) * u::px,
+                      texel,
+                      origin_x,
+                      origin_z,
+                      span,
+                      true);
+        } else if (moved) {
+          if (dx > 0)
+            emit_rect (lvl.ix + cache_ring_side,
+                       next_iz,
+                       next_ix + cache_ring_side,
+                       next_iz + cache_ring_side);
+          else if (dx < 0)
+            emit_rect (next_ix, next_iz, lvl.ix, next_iz + cache_ring_side);
+
+          const std::int64_t rem_x0 = dx < 0 ? lvl.ix : next_ix;
+          const std::int64_t rem_x1 =
+            dx > 0 ? lvl.ix + cache_ring_side : next_ix + cache_ring_side;
+          if (dz > 0)
+            emit_rect (rem_x0,
+                       lvl.iz + cache_ring_side,
+                       rem_x1,
+                       next_iz + cache_ring_side);
+          else if (dz < 0)
+            emit_rect (rem_x0, next_iz, rem_x1, lvl.iz);
+        }
+
+        // Ground whose fine heights changed since the ring was painted: the
+        // part of each such rectangle the ring holds, in any period's copy.
+        if (!whole) {
+          using WideLength = quantity<u::m, double>;
+          for (const Rect& r : m_dirty)
+            for (int wz = -1; wz <= 1; ++wz)
+              for (int wx = -1; wx <= 1; ++wx) {
+                const WideLength x = wx * WideLength (period_x);
+                const WideLength z = wz * WideLength (period_z);
+                const auto first = [texel] (WideLength at) {
+                  return std::int64_t (
+                    std::floor ((at / texel).numerical_value_in (one)));
+                };
+                const auto last = [texel] (WideLength at) {
+                  return std::int64_t (
+                           std::ceil ((at / texel).numerical_value_in (one))) +
+                         1;
+                };
+                emit_rect (
+                  std::max (next_ix, first (r.x0 + x)),
+                  std::max (next_iz, first (r.z0 + z)),
+                  std::min (next_ix + cache_ring_side, last (r.x1 + x)),
+                  std::min (next_iz + cache_ring_side, last (r.z1 + z)));
+              }
+        }
+        lvl = { next_ix, next_iz, origin_x, origin_z, span, true };
+      }
+      m_dirty.clear ();
+      return { m_strips, cold_fill };
+    }
+  };
+}

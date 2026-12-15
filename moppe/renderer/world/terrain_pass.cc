@@ -22,48 +22,18 @@ namespace moppe::nhal::world {
     constexpr std::uint32_t cache_atlas_width = 1024;
     constexpr std::uint32_t cache_atlas_height = 2560;
     constexpr std::uint32_t terrain_gi_size = 1024;
-    constexpr std::int64_t cache_ring_side = 510;
-    constexpr std::int64_t cache_scroll_step = 8;
-    constexpr float cache_world_side = 1022.0f;
-    // Each ring a few times its inner neighbour's span, so the texel never
-    // grows more than about fivefold from one ring to the next.
-    constexpr std::array<float, 5> cache_level_spans {
-      20.0f, 100.0f, 400.0f, 1600.0f, 3600.0f
-    };
+
+    plan_extent_t terrain_period (const render::TerrainParams& t) {
+      return plan_extent (t.width * t.scale[0] * u::m,
+                          t.height * t.scale[2] * u::m);
+    }
+
+    int cell_index (meters_t at, meters_t step) {
+      return int (std::floor ((at / step).numerical_value_in (one)));
+    }
 
     meters_t ribbon_reach (meters_t cell_spacing) {
       return std::min (110.0f * u::m, cell_spacing * 50);
-    }
-
-    float cache_span_for (std::size_t level, float period_x, float period_z) {
-      const float base = cache_level_spans[level];
-      const float period_min = std::min (period_x, period_z);
-      if (period_min <= 0.0f)
-        return base;
-      float span = base;
-      if (period_min >= 20000.0f && level >= 1) {
-        // Stretch outer rings gently on 20..160 km worlds so distant peaks
-        // stay sharp out to 4..9 km while ring 0 keeps 3.9 cm/texel near feet.
-        const float macro = std::sqrt (period_min / 10000.0f);
-        constexpr std::array<float, 5> growth {
-          1.0f, 0.12f, 0.45f, 0.65f, 1.35f
-        };
-        span = base * (1.0f + growth[level] * (macro - 1.0f));
-      }
-      return std::max (1e-3f, std::min (span, period_min * 0.48f));
-    }
-    constexpr std::array<std::array<int, 2>, 5> cache_level_slots { {
-      { 0, 0 },
-      { 512, 0 },
-      { 0, 512 },
-      { 512, 512 },
-      { 0, 2048 },
-    } };
-
-    std::int64_t floor_div64 (std::int64_t a, std::int64_t b) {
-      const std::int64_t q = a / b;
-      const std::int64_t r = a % b;
-      return r < 0 ? q - 1 : q;
     }
   }
 
@@ -245,7 +215,7 @@ namespace moppe::nhal::world {
     m_have = true;
     m_gi_dirty = true;
     ensure_terrain_gi ();
-    m_cache_dirty = true;
+    m_cache.set_period (terrain_period (params));
     if (use_terrain_cache ())
       ensure_terrain_cache ();
   }
@@ -333,7 +303,7 @@ namespace moppe::nhal::world {
     sheet (m_more_plants, more_plants, "more plants");
     sheet (m_scars, scars, "scars");
     sheet (m_bedrock, bedrock, "bedrock");
-    m_cache_dirty = true;
+    mark_cache_dirty ();
   }
 
   void TerrainPass::set_snow_relief (plan_position_t origin,
@@ -382,9 +352,7 @@ namespace moppe::nhal::world {
         window.window_side != was.window_side) {
       // The window's edge, where the fine field fades into the coarse one,
       // has moved: repaint every ring.
-      for (CacheLevel& lvl : m_cache_levels)
-        lvl.valid = false;
-      m_cache_dirty_rects.clear ();
+      m_cache.invalidate_rings ();
     } else {
       // A tile that became refined, or stopped being, changes the ground
       // over itself and the fringe its neighbours fade across.
@@ -409,13 +377,11 @@ namespace moppe::nhal::world {
       m_fine_window.origin_tx + wrap (slot_x - m_fine_window.origin_tx);
     const int tz =
       m_fine_window.origin_tz + wrap (slot_z - m_fine_window.origin_tz);
-    const float tile = float (m_fine_window.tile_coarse_cells);
-    const float cell_x = m_params.scale[0];
-    const float cell_z = m_params.scale[2];
-    m_cache_dirty_rects.push_back ({ (float (tx) - 0.5f) * tile * cell_x,
-                                     (float (tz) - 0.5f) * tile * cell_z,
-                                     (float (tx) + 1.5f) * tile * cell_x,
-                                     (float (tz) + 1.5f) * tile * cell_z });
+    m_cache.dirty_tile (tx,
+                        tz,
+                        m_fine_window.tile_coarse_cells,
+                        float (m_params.scale[0]) * u::m,
+                        float (m_params.scale[2]) * u::m);
   }
 
   void TerrainPass::upload_fine_terrain_tile (
@@ -533,7 +499,7 @@ namespace moppe::nhal::world {
     m_road_index = device.create_buffer (
       { .size = setup.index.size_bytes (), .label = "road buckets" },
       std::as_bytes (setup.index));
-    m_cache_dirty = true;
+    mark_cache_dirty ();
   }
 
   void TerrainPass::clear_chunks () {
@@ -545,7 +511,7 @@ namespace moppe::nhal::world {
   }
 
   void TerrainPass::mark_cache_dirty () {
-    m_cache_dirty = true;
+    m_cache.invalidate ();
   }
 
   void TerrainPass::bind_roads (int first) {
@@ -610,15 +576,22 @@ namespace moppe::nhal::world {
     m_frame.pause_dynamic_resolution ();
     Device& device = m_frame.device ();
     const auto& p = m_params;
-    const float r_start = std::max ({ 1e-3f, p.scale[0], p.scale[2] });
-    const float period_min =
-      std::min (float (p.width) * p.scale[0], float (p.height) * p.scale[2]);
-    const float r_end = std::max (r_start * 2.0f, 0.42f * period_min);
+    const meters_t r_start =
+      std::max ({ 1e-3f, p.scale[0], p.scale[2] }) * u::m;
+    const plan_extent_t period = terrain_period (p);
+    const meters_t period_min = std::min (x_of (period), z_of (period));
+    const meters_t r_end = std::max (r_start * 2.0f, 0.42f * period_min);
     constexpr int steps = 48;
-    const float r_ratio = std::pow (r_end / r_start, 1.0f / float (steps - 1));
+    const scale_factor_t r_ratio =
+      std::pow ((r_end / r_start).numerical_value_in (one),
+                1.0f / float (steps - 1)) *
+      scale_factor[one];
     shaders::terrain_gi_bake::GiBake bake {};
     bake.dims = { float (p.width), float (p.height), p.scale[0], p.scale[2] };
-    bake.params = { p.scale[1], r_start, r_ratio, float (terrain_gi_size) };
+    bake.params = { p.scale[1],
+                    meters_value (r_start),
+                    r_ratio.numerical_value_in (one),
+                    float (terrain_gi_size) };
     bake.canopy = { 48.0f, canopy_closure ? 1.0f : 0.0f, 0.0f, 0.0f };
     RenderPassDesc pass;
     pass.label = "terrain gi bake";
@@ -643,206 +616,8 @@ namespace moppe::nhal::world {
     if (!m_have || !use_terrain_cache ())
       return;
     ensure_terrain_cache ();
-    if (m_cache_dirty) {
-      m_cache_global_valid = false;
-      for (auto& lvl : m_cache_levels)
-        lvl.valid = false;
-      m_cache_dirty = false;
-    }
-
-    const Vec3 camera = position_value (m_frame.params ().camera_pos);
-    if (!std::isfinite (camera[0]) || !std::isfinite (camera[2]))
-      return;
-    const auto& p = m_params;
-    const float period_x = float (p.width) * p.scale[0];
-    const float period_z = float (p.height) * p.scale[2];
-    auto& strips = m_cache_strips;
-    strips.clear ();
-    auto push_strip = [&] (float x0,
-                           float y0,
-                           float x1,
-                           float y1,
-                           float slot_x,
-                           float slot_y,
-                           float active,
-                           float footprint,
-                           float origin_x,
-                           float origin_z,
-                           float span,
-                           float road_reach) {
-      strips.push_back ({ x0, y0, x1, y1 });
-      strips.push_back ({ slot_x, slot_y, active, footprint });
-      strips.push_back ({ origin_x, origin_z, span, road_reach });
-    };
-
-    const bool cold_fill = !m_cache_global_valid;
-    if (!m_cache_global_valid) {
-      const float global_footprint =
-        std::max (period_x, period_z) / cache_world_side;
-      push_strip (0.0f,
-                  1024.0f,
-                  1024.0f,
-                  2048.0f,
-                  0.0f,
-                  1024.0f,
-                  cache_world_side,
-                  global_footprint,
-                  0.0f,
-                  0.0f,
-                  0.0f,
-                  0.0f);
-      m_cache_global_valid = true;
-    }
-
-    struct Span1D {
-      int a, b;
-    };
-    auto wrap_axis = [] (std::int64_t a0, std::int64_t a1) {
-      std::array<Span1D, 4> out {};
-      int count = 0;
-      const std::int64_t len = a1 - a0;
-      if (len >= cache_ring_side) {
-        out[count++] = { 0, int (cache_ring_side) + 2 };
-        return std::pair (out, count);
-      }
-      auto mod = [] (std::int64_t v) -> int {
-        const std::int64_t r = v % cache_ring_side;
-        return int (r < 0 ? r + cache_ring_side : r);
-      };
-      const int start = mod (a0);
-      const int end = start + int (len);
-      bool touches_zero = false, touches_last = false;
-      if (end <= int (cache_ring_side)) {
-        out[count++] = { start + 1, end + 1 };
-        touches_zero = (start == 0);
-        touches_last = (end == int (cache_ring_side));
-      } else {
-        out[count++] = { start + 1, int (cache_ring_side) + 1 };
-        out[count++] = { 1, end - int (cache_ring_side) + 1 };
-        touches_zero = true;
-        touches_last = true;
-      }
-      // Mirror ring texel 509 to slot pixel 0 and ring texel 0 to pixel 511.
-      if (touches_last)
-        out[count++] = { 0, 1 };
-      if (touches_zero)
-        out[count++] = { int (cache_ring_side) + 1, int (cache_ring_side) + 2 };
-      return std::pair (out, count);
-    };
-
-    for (std::size_t i = 0; i < m_cache_levels.size (); ++i) {
-      auto& lvl = m_cache_levels[i];
-      const float span = cache_span_for (i, period_x, period_z);
-      const float texel = span / float (cache_ring_side);
-      const auto desired_ix = std::int64_t (
-        std::floor (double (camera[0]) / texel - 0.5 * cache_ring_side));
-      const auto desired_iz = std::int64_t (
-        std::floor (double (camera[2]) / texel - 0.5 * cache_ring_side));
-      std::int64_t next_ix = lvl.ix;
-      std::int64_t next_iz = lvl.iz;
-      if (!lvl.valid || std::abs (desired_ix - lvl.ix) >= cache_scroll_step)
-        next_ix =
-          floor_div64 (desired_ix, cache_scroll_step) * cache_scroll_step;
-      if (!lvl.valid || std::abs (desired_iz - lvl.iz) >= cache_scroll_step)
-        next_iz =
-          floor_div64 (desired_iz, cache_scroll_step) * cache_scroll_step;
-      const bool moved = !lvl.valid || next_ix != lvl.ix || next_iz != lvl.iz;
-      if (!moved && m_cache_dirty_rects.empty ())
-        continue;
-
-      const float origin_x = float (double (next_ix) * texel);
-      const float origin_z = float (double (next_iz) * texel);
-      const float slot_x = float (cache_level_slots[i][0]);
-      const float slot_y = float (cache_level_slots[i][1]);
-      auto emit_rect = [&] (std::int64_t rx0,
-                            std::int64_t rz0,
-                            std::int64_t rx1,
-                            std::int64_t rz1) {
-        if (rx1 <= rx0 || rz1 <= rz0)
-          return;
-        const auto [xs, xn] = wrap_axis (rx0, rx1);
-        const auto [ys, yn] = wrap_axis (rz0, rz1);
-        for (int yi = 0; yi < yn; ++yi)
-          for (int xi = 0; xi < xn; ++xi)
-            push_strip (slot_x + float (xs[xi].a),
-                        slot_y + float (ys[yi].a),
-                        slot_x + float (xs[xi].b),
-                        slot_y + float (ys[yi].b),
-                        slot_x,
-                        slot_y,
-                        float (cache_ring_side),
-                        texel,
-                        origin_x,
-                        origin_z,
-                        span,
-                        1.0f);
-      };
-
-      const std::int64_t dx = next_ix - lvl.ix;
-      const std::int64_t dz = next_iz - lvl.iz;
-      const bool whole = !lvl.valid || std::abs (dx) >= cache_ring_side ||
-                         std::abs (dz) >= cache_ring_side;
-      if (moved && whole) {
-        push_strip (slot_x,
-                    slot_y,
-                    slot_x + 512.0f,
-                    slot_y + 512.0f,
-                    slot_x,
-                    slot_y,
-                    float (cache_ring_side),
-                    texel,
-                    origin_x,
-                    origin_z,
-                    span,
-                    1.0f);
-      } else if (moved) {
-        if (dx > 0)
-          emit_rect (lvl.ix + cache_ring_side,
-                     next_iz,
-                     next_ix + cache_ring_side,
-                     next_iz + cache_ring_side);
-        else if (dx < 0)
-          emit_rect (next_ix, next_iz, lvl.ix, next_iz + cache_ring_side);
-
-        const std::int64_t rem_x0 = dx < 0 ? lvl.ix : next_ix;
-        const std::int64_t rem_x1 =
-          dx > 0 ? lvl.ix + cache_ring_side : next_ix + cache_ring_side;
-        if (dz > 0)
-          emit_rect (rem_x0,
-                     lvl.iz + cache_ring_side,
-                     rem_x1,
-                     next_iz + cache_ring_side);
-        else if (dz < 0)
-          emit_rect (rem_x0, next_iz, rem_x1, lvl.iz);
-      }
-
-      // Ground whose fine heights changed since the ring was painted: the
-      // part of each such rectangle the ring holds, in any period's copy.
-      if (!whole)
-        for (const std::array<float, 4>& r : m_cache_dirty_rects)
-          for (int wz = -1; wz <= 1; ++wz)
-            for (int wx = -1; wx <= 1; ++wx) {
-              const double x0 = double (r[0]) + wx * double (period_x);
-              const double z0 = double (r[1]) + wz * double (period_z);
-              const double x1 = double (r[2]) + wx * double (period_x);
-              const double z1 = double (r[3]) + wz * double (period_z);
-              emit_rect (
-                std::max (next_ix, std::int64_t (std::floor (x0 / texel))),
-                std::max (next_iz, std::int64_t (std::floor (z0 / texel))),
-                std::min (next_ix + cache_ring_side,
-                          std::int64_t (std::ceil (x1 / texel)) + 1),
-                std::min (next_iz + cache_ring_side,
-                          std::int64_t (std::ceil (z1 / texel)) + 1));
-            }
-
-      lvl.ix = next_ix;
-      lvl.iz = next_iz;
-      lvl.origin_x = origin_x;
-      lvl.origin_z = origin_z;
-      lvl.valid = true;
-    }
-    m_cache_dirty_rects.clear ();
-
+    const auto [strips, cold_fill] =
+      m_cache.update (plan (m_frame.params ().camera_pos));
     if (strips.empty ())
       return;
 
@@ -863,26 +638,18 @@ namespace moppe::nhal::world {
     bind_ground_textures (stand);
     device.set_texture (2, fine_heights ());
     bind_roads ();
-    device.set_buffer (
-      5, device.upload (std::span<const std::array<float, 4>> (strips)));
+    device.set_buffer (5, device.upload (strips));
     device.draw (6, std::uint32_t (strips.size () / 3));
     device.end_render_pass ();
   }
 
   shaders::terrain::Cache TerrainPass::terrain_cache_block () const {
     shaders::terrain::Cache cache {};
-    const float period_x = float (m_params.width) * m_params.scale[0];
-    const float period_z = float (m_params.height) * m_params.scale[2];
-    auto fill = [&] (std::size_t i) -> std::array<float, 4> {
-      const auto& lvl = m_cache_levels[i];
-      const float span = cache_span_for (i, period_x, period_z);
-      return { lvl.origin_x, lvl.origin_z, span, 1.0f / span };
-    };
-    cache.level0 = fill (0);
-    cache.level1 = fill (1);
-    cache.level2 = fill (2);
-    cache.level3 = fill (3);
-    cache.level4 = fill (4);
+    cache.level0 = m_cache.lookup (0);
+    cache.level1 = m_cache.lookup (1);
+    cache.level2 = m_cache.lookup (2);
+    cache.level3 = m_cache.lookup (3);
+    cache.level4 = m_cache.lookup (4);
     return cache;
   }
 
@@ -895,15 +662,19 @@ namespace moppe::nhal::world {
     m_frame.open_scene ();
     Device& device = m_frame.device ();
     m_chunks.assign (chunks, chunks + count);
-    const Vec3 eye = m_frame.scene_eye ();
+    const position_t& eye = m_frame.params ().camera_pos;
     const auto& t = m_params;
     const auto chunk_d2 = [&] (const render::ChunkDraw& c) {
-      const float x0 = float (c.x0) * t.scale[0] + c.offset_x;
-      const float x1 = float (c.x0 + c.cells) * t.scale[0] + c.offset_x;
-      const float z0 = float (c.z0) * t.scale[2] + c.offset_z;
-      const float z1 = float (c.z0 + c.cells) * t.scale[2] + c.offset_z;
-      const float dx = std::max ({ 0.0f, x0 - eye[0], eye[0] - x1 });
-      const float dz = std::max ({ 0.0f, z0 - eye[2], eye[2] - z1 });
+      const meters_t x0 = (float (c.x0) * t.scale[0] + c.offset_x) * u::m;
+      const meters_t x1 =
+        (float (c.x0 + c.cells) * t.scale[0] + c.offset_x) * u::m;
+      const meters_t z0 = (float (c.z0) * t.scale[2] + c.offset_z) * u::m;
+      const meters_t z1 =
+        (float (c.z0 + c.cells) * t.scale[2] + c.offset_z) * u::m;
+      const meters_t dx =
+        std::max ({ 0.0f * u::m, x0 - x_of (eye), x_of (eye) - x1 });
+      const meters_t dz =
+        std::max ({ 0.0f * u::m, z0 - z_of (eye), z_of (eye) - z1 });
       return dx * dx + dz * dz;
     };
     // Partition into near (Subdivided, < 176 m in 3D) and far (Native+,
@@ -984,7 +755,8 @@ namespace moppe::nhal::world {
                                          const TerrainStandInfo& stand,
                                          const TerrainWaterInfo& water) {
     Device& device = m_frame.device ();
-    const Vec3 focus = position_value (cascade.focus);
+    const meters_t focus_x = x_of (cascade.focus),
+                   focus_z = z_of (cascade.focus);
     device.set_pipeline (m_shadow_pipeline);
     device.set_buffer (0, caster_block);
     device.set_uniforms (1, terrain_block (stand, water));
@@ -993,19 +765,21 @@ namespace moppe::nhal::world {
     const auto& t = m_params;
     const int chunks_x = t.width / chunk_cells;
     const int chunks_z = t.height / chunk_cells;
-    const float chunk_width = chunk_cells * t.scale[0];
-    const float chunk_depth = chunk_cells * t.scale[2];
-    const float reach = cascade.radius.numerical_value_in (u::m);
-    if (!m_have || chunks_x <= 0 || chunks_z <= 0 || chunk_width <= 0.0f ||
-        chunk_depth <= 0.0f || !std::isfinite (focus[0]) ||
-        !std::isfinite (focus[2]) || !std::isfinite (reach) || reach < 0.0f)
+    const meters_t chunk_width = chunk_cells * t.scale[0] * u::m;
+    const meters_t chunk_depth = chunk_cells * t.scale[2] * u::m;
+    const meters_t reach = cascade.radius;
+    if (!m_have || chunks_x <= 0 || chunks_z <= 0 ||
+        chunk_width <= 0.0f * u::m || chunk_depth <= 0.0f * u::m ||
+        !isfinite (focus_x) || !isfinite (focus_z) || !isfinite (reach) ||
+        reach < 0.0f * u::m)
       return;
-    const float draw_reach =
-      reach + 0.5f * std::hypot (chunk_width, chunk_depth);
-    const int centre_x = int (std::floor (focus[0] / chunk_width));
-    const int centre_z = int (std::floor (focus[2] / chunk_depth));
-    const int reach_x = int (std::ceil (reach / chunk_width)) + 1;
-    const int reach_z = int (std::ceil (reach / chunk_depth)) + 1;
+    const meters_t draw_reach = reach + 0.5f * hypot (chunk_width, chunk_depth);
+    const int centre_x = cell_index (focus_x, chunk_width);
+    const int centre_z = cell_index (focus_z, chunk_depth);
+    const int reach_x =
+      int (std::ceil ((reach / chunk_width).numerical_value_in (one))) + 1;
+    const int reach_z =
+      int (std::ceil ((reach / chunk_depth).numerical_value_in (one))) + 1;
     auto floor_div = [] (int v, int d) { return v / d - (v % d < 0 ? 1 : 0); };
     const bool large_world = std::max (t.scale[0], t.scale[2]) > 3.0f;
     const int lod = int (index == render::LocalShadowParams::near
@@ -1015,8 +789,8 @@ namespace moppe::nhal::world {
                                           : render::TerrainLod::Stride2));
     for (int z = centre_z - reach_z; z <= centre_z + reach_z; ++z)
       for (int x = centre_x - reach_x; x <= centre_x + reach_x; ++x) {
-        const float dx = (x + 0.5f) * chunk_width - focus[0];
-        const float dz = (z + 0.5f) * chunk_depth - focus[2];
+        const meters_t dx = (x + 0.5f) * chunk_width - focus_x;
+        const meters_t dz = (z + 0.5f) * chunk_depth - focus_z;
         if (dx * dx + dz * dz > draw_reach * draw_reach)
           continue;
         const int wrap_x = floor_div (x, chunks_x);
@@ -1026,9 +800,10 @@ namespace moppe::nhal::world {
                             float ((z - wrap_z * chunks_z) * chunk_cells),
                             lod_step[lod],
                             float (lod_verts[lod]) };
-        chunk.offset = {
-          wrap_x * chunks_x * chunk_width, 0, wrap_z * chunks_z * chunk_depth, 0
-        };
+        chunk.offset = { meters_value (wrap_x * chunks_x * chunk_width),
+                         0,
+                         meters_value (wrap_z * chunks_z * chunk_depth),
+                         0 };
         device.set_uniforms (2, chunk);
         device.draw_indexed (
           m_chunk_indices[lod], IndexType::uint32, m_chunk_index_count[lod]);
@@ -1118,25 +893,28 @@ namespace moppe::nhal::world {
       m_ribbon_index_count = std::uint32_t (indices.size ());
     }
     const auto& t = m_params;
-    const float period_x = t.width * t.scale[0];
-    const float period_z = t.height * t.scale[2];
-    if (period_x <= 0.0f || period_z <= 0.0f)
+    const plan_extent_t period = terrain_period (t);
+    const meters_t period_x = x_of (period), period_z = z_of (period);
+    if (period_x <= 0.0f * u::m || period_z <= 0.0f * u::m)
       return;
     // Well inside where the finest level begins to morph away.
-    const float reach = meters_value (ribbon_reach (t.scale[0] * u::m));
-    const Vec3 camera = position_value (m_frame.params ().camera_pos);
-    if (!std::isfinite (camera[0]) || !std::isfinite (camera[2]))
+    const meters_t reach = ribbon_reach (t.scale[0] * u::m);
+    const meters_t eye_x = x_of (m_frame.params ().camera_pos);
+    const meters_t eye_z = z_of (m_frame.params ().camera_pos);
+    if (!isfinite (eye_x) || !isfinite (eye_z))
       return;
-    const float cell_x = period_x / float (bx_count);
-    const float cell_z = period_z / float (bz_count);
-    const float cam_x =
-      camera[0] - period_x * std::floor (camera[0] / period_x);
-    const float cam_z =
-      camera[2] - period_z * std::floor (camera[2] / period_z);
-    int x0 = int (std::floor ((cam_x - reach) / cell_x));
-    int x1 = int (std::floor ((cam_x + reach) / cell_x));
-    int z0 = int (std::floor ((cam_z - reach) / cell_z));
-    int z1 = int (std::floor ((cam_z + reach) / cell_z));
+    const meters_t cell_x = period_x / float (bx_count);
+    const meters_t cell_z = period_z / float (bz_count);
+    const meters_t cam_x =
+      eye_x -
+      period_x * std::floor ((eye_x / period_x).numerical_value_in (one));
+    const meters_t cam_z =
+      eye_z -
+      period_z * std::floor ((eye_z / period_z).numerical_value_in (one));
+    int x0 = cell_index (cam_x - reach, cell_x);
+    int x1 = cell_index (cam_x + reach, cell_x);
+    int z0 = cell_index (cam_z - reach, cell_z);
+    int z1 = cell_index (cam_z + reach, cell_z);
     if (x1 - x0 + 1 >= bx_count) {
       x0 = 0;
       x1 = bx_count - 1;
@@ -1176,15 +954,20 @@ namespace moppe::nhal::world {
           // mesh.
           if (kind == 1.0f || kind == 2.0f || kind == 5.0f)
             continue;
-          const float mx = 0.5f * (ax + bx_end);
-          const float mz = 0.5f * (az + bz_end);
-          const float ox = terrain::whole_periods (camera[0] - mx, period_x);
-          const float oz = terrain::whole_periods (camera[2] - mz, period_z);
-          const float half = 0.5f * std::hypot (bx_end - ax, bz_end - az);
-          if (std::hypot (mx + ox - camera[0], mz + oz - camera[2]) >
-              reach + half)
+          const meters_t mx = 0.5f * (ax + bx_end) * u::m;
+          const meters_t mz = 0.5f * (az + bz_end) * u::m;
+          const meters_t ox = terrain::whole_periods (meters_value (eye_x - mx),
+                                                      meters_value (period_x)) *
+                              u::m;
+          const meters_t oz = terrain::whole_periods (meters_value (eye_z - mz),
+                                                      meters_value (period_z)) *
+                              u::m;
+          const meters_t half =
+            0.5f * std::hypot (bx_end - ax, bz_end - az) * u::m;
+          if (hypot (mx + ox - eye_x, mz + oz - eye_z) > reach + half)
             continue;
-          m_ribbon_instances.push_back ({ float (s), ox, oz, 0.0f });
+          m_ribbon_instances.push_back (
+            { float (s), meters_value (ox), meters_value (oz), 0.0f });
         }
       }
     }
@@ -1295,13 +1078,15 @@ namespace moppe::nhal::world {
   core::WorldLighting
   TerrainPass::world_lighting (Texture canopy_closure) const {
     core::WorldLighting lighting {};
-    lighting.sea_level = m_params.sea_level;
-    lighting.land_relief = m_params.land_relief;
-    const float period_x = float (m_params.width) * m_params.scale[0];
-    const float period_z = float (m_params.height) * m_params.scale[2];
+    lighting.sea_level =
+      terrain::surface_elevation_point (m_params.sea_level * u::m);
+    lighting.land_relief =
+      terrain::ElevationChange (m_params.land_relief * u::m);
+    const plan_extent_t period = terrain_period (m_params);
+    const meters_t period_x = x_of (period), period_z = z_of (period);
     lighting.world_gi = {
-      m_have && period_x > 0.0f ? 1.0f / period_x : 0.0f,
-      m_have && period_z > 0.0f ? 1.0f / period_z : 0.0f,
+      m_have && period_x > 0.0f * u::m ? 1.0f / meters_value (period_x) : 0.0f,
+      m_have && period_z > 0.0f * u::m ? 1.0f / meters_value (period_z) : 0.0f,
       m_have ? 1.0f : 0.0f,
       canopy_closure ? 1.0f : 0.0f,
     };
