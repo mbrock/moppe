@@ -2418,27 +2418,41 @@
           (grain-s (dry-ground-grain-strength ,dry))
           (compaction (dry-ground-compaction ,dry))
           (natural-ground (- 1.0 compaction))
-          ;; Sand in the wash and the beds of streams keep their
-          ;; own ripples and cobbles. Litter lies on the dry banks.
-          (dry-detail-w (* natural-ground (- 1.0 snow-share)
-                           (smoothstep 0.33 0.61 (dry-ground-base-rough ,dry))
-                           (- 1.0 (smoothstep 0.62 0.94 compaction))
-                           (- 1.0 (* 0.92 puddle)) (- 1.0 steep)
-                           (- 1.0 (smoothstep 0.036 0.125 ,footprint))))
+          ;; The cache records a smooth finish on the wet bank. Its
+          ;; relief still distinguishes shingle from sand and mud.
+          (close-w (* natural-ground (- 1.0 snow-share)
+                      (- 1.0 (smoothstep 0.62 0.94 compaction))
+                      (- 1.0 (* 0.92 puddle)) (- 1.0 steep)
+                      (- 1.0 (smoothstep 0.036 0.125 ,footprint))))
+          (soil-w (smoothstep 0.33 0.61 (dry-ground-base-rough ,dry)))
+          (dry-detail-w (* close-w soil-w))
+          (wash-w (* close-w (- 1.0 soil-w)
+                     (smoothstep 0.04 0.113 grain-s)
+                     (smoothstep 0.32 1.72 above-sea)
+                     (- 1.0 (smoothstep 0.015 0.059 ,footprint))))
+          (phase (grain-phase local-position eye))
+          (dir (/ (- eye world) (max distance 0.0001)))
           (finish
             (counted-fold (once (if (> dry-detail-w 0.002) (uint 1) (uint 0))
                                 unused
               (make-ground-finish :tint albedo-rock :slope (vec2 0.0 0.0)
                                   :rough-change 0.0 :occlusion 1.0))
-              (close-ground albedo-rock (grain-phase local-position eye)
-                            ,footprint (/ (- eye world) (max distance 0.0001))
-                            micro slab ash (dry-ground-canopy-density ,dry))))
-          (micro-ao (mix 1.0 (ground-finish-occlusion finish) dry-detail-w))
+              (close-ground albedo-rock phase ,footprint dir micro slab ash
+                            (dry-ground-canopy-density ,dry))))
+          (wash
+            (counted-fold (once (if (> wash-w 0.002) (uint 1) (uint 0))
+                                unused
+              (make-ground-finish :tint albedo-rock :slope (vec2 0.0 0.0)
+                                  :rough-change 0.0 :occlusion 1.0))
+              (close-shingle albedo-rock phase ,footprint dir micro)))
+          (micro-ao (mix (mix 1.0 (ground-finish-occlusion finish) dry-detail-w)
+                         (ground-finish-occlusion wash) wash-w))
           (aggregate (+ 1.0 (* compaction 0.13
                                (- (stone-tone (swizzle micro :w)) 0.5)
                                (- 1.0 (smoothstep 0.12 0.65 ,footprint)))))
-          (albedo-peb (* (mix albedo-rock (ground-finish-tint finish)
-                              dry-detail-w)
+          (albedo-peb (* (mix (mix albedo-rock (ground-finish-tint finish)
+                                   dry-detail-w)
+                              (ground-finish-tint wash) wash-w)
                          aggregate))
           (albedo (* albedo-peb
                      (ground-colour-variation metres ,footprint
@@ -2449,7 +2463,8 @@
           ;; bump out on near-vertical cliffs where 3D triplanar rock owns
           ;; the surface so steep canyon walls never show vertical streaks.
           (planar-w (- 1.0 (* 0.88 (smoothstep 0.76 0.46 (swizzle normal :y)))))
-          (grit-slope (* (ground-finish-slope finish) dry-detail-w))
+          (grit-slope (+ (* (ground-finish-slope finish) dry-detail-w)
+                         (* (ground-finish-slope wash) wash-w)))
           (slope (* (+ (dry-ground-dry-slope ,dry)
                        (* (+ grain-s (* 0.024 dry-detail-w))
                           (mix 1.04 1.35 compaction)
@@ -2536,7 +2551,8 @@
                                 (* rock-expose 0.65)))
           (dry-rough-grit
             (clamp (+ dry-rough-cliff
-                      (* dry-detail-w (ground-finish-rough-change finish)))
+                      (* dry-detail-w (ground-finish-rough-change finish))
+                      (* wash-w (ground-finish-rough-change wash)))
                    0.18 0.98))
           (dry-rough (mix dry-rough-grit 0.28 packed))
           (rough (mix (* dry-rough

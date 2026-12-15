@@ -220,8 +220,22 @@
           (stone-light (clamp (+ 1.0 (* 1.34 (- (swizzle rock :x) 0.51))
                                  (* 0.68 grit))
                               0.44 1.68))
-          (crust (mix (* ,base stone-light)
-                      (* powdery (mix 0.78 1.08 stone-light)) lichen))
+          ;; The scoured slab has the same mixture of dark mica,
+          ;; quartz and pink feldspar as the rocks that broke off it.
+          (flecks (only-where (and (> ,stone 0.02) (< ,foot 0.031))
+                    (vec4 0.5 0.5 0.5 0.0)
+                    (sample-level detail linear-repeat
+                                  (+ (ground-tile-uv (turn-uv uv 0.5 -0.375))
+                                     (vec2 0.0 0.5)) (+ lod 0.88))))
+          (fresh (- 1.0 (smoothstep 0.008 0.031 ,foot)))
+          (mica (+ (swizzle flecks :x) (* 0.35 (- (swizzle rock :x) 0.5))))
+          (spark (* (smoothstep 0.61 0.85 mica) fresh))
+          (dark (* (- 1.0 (smoothstep 0.24 0.42 mica)) fresh))
+          (iron (mix (vec3 0.58 0.53 0.42) (vec3 0.62 0.36 0.21)
+                     (smoothstep 0.2 0.84 (swizzle rock :x))))
+          (vein (* (mix (* ,base stone-light) iron (* 0.74 spark))
+                   (- 1.0 (* 0.64 dark))))
+          (crust (mix vein (* powdery (mix 0.78 1.08 stone-light)) lichen))
           (lichen-edge (smoothstep 0.32 0.62 (+ g (* 0.8 grit))))
           (lip (mix crust (vec3 0.104 0.11 0.032) (* 0.82 bevel lichen-edge)))
           (stone-colour (mix lip (* (vec3 0.052 0.045 0.034) stone-light)
@@ -259,7 +273,9 @@
           ;; The top faces of the larger flakes lie flatter than
           ;; the grit between them.
           (slope (mix (* earth-slope 0.46 (- 1.0 (* 0.79 chip)))
-                      (+ (* slab-slope 0.285) (* 0.51 (swizzle crack :xy)))
+                      (+ (* slab-slope 0.29) (* 0.51 (swizzle crack :xy))
+                         (* fresh 0.23
+                            (material-slope flecks (vec2 0.80 -0.60))))
                       ,stone)))
      (make-ground-finish
       :tint (* tint (mix 0.54 1.0 occlusion))
@@ -267,6 +283,61 @@
       :occlusion occlusion
       :rough-change (+ (* 0.24 lichen) (* -0.08 leaf)
                        (* -0.18 chip) (* -0.28 grit (- 1.0 ,stone))))))
+
+;;; At arm's length the gravel in the coarse ground cache has collapsed
+;;; to an average. Recover broad, water-worn faces with finer grit in
+;;; their hollows. The centre tap moves the sample towards the viewer
+;;; on high points. Use a matched gradient without derivatives in this
+;;; non-uniform branch. UV advances three turns every eight metres.
+(define-shader-abstraction close-shingle (base phase foot view grain)
+  `(let* ((d (max 0.0039 (min ,foot 0.025)))
+          (lod (* 1.442695 (log (max 1.0 (* 192.0 ,foot)))))
+          (p0 (* 0.375 ,phase))
+          (lift (* (- (swizzle ,grain :w) 0.42) 0.016
+                   (- 1.0 (smoothstep 0.006 0.024 ,foot))))
+          (p (+ p0 (* (swizzle ,view :xz)
+                      (/ (* lift 0.375) (max 0.5 (abs (swizzle ,view :y)))))))
+          (c (read-grain detail linear-repeat p lod))
+          (u (* 0.375 d))
+          (cx (read-grain detail linear-repeat (+ p (vec2 u 0.0)) lod))
+          (cz (read-grain detail linear-repeat (+ p (vec2 0.0 u)) lod))
+          (fine (read-grain detail linear-repeat
+                            (turn-uv ,phase 0.75 0.375) (+ lod 0.91)))
+          (plate (sample-level detail linear-repeat
+                                (+ (ground-tile-uv (turn-uv ,phase 0.125 0.125))
+                                   (vec2 0.0 0.5)) (max 0.0 (- lod 0.81))))
+          (pebble (swizzle c :w))
+          (age (swizzle c :x))
+          (quartz (swizzle fine :w))
+          ;; Expose individual stones through silt in broken shoals.
+          (stream (read-grain detail linear-repeat (* 0.125 ,phase)
+                              (max 0.0 (- lod 1.54))))
+          (sheet (+ (* 0.58 (swizzle plate :x)) (* 0.42 age)))
+          (island (+ (* 0.41 sheet) (* 0.59 (swizzle stream :x))))
+          (show (smoothstep 0.37 0.76
+                            (+ island (* 0.58 (- pebble 0.48)))))
+          (face (* show (smoothstep 0.24 0.58 (+ pebble (* 0.18 (- age 0.5))))))
+          (tone (stone-tone pebble))
+          (warm (* (smoothstep 0.18 0.63 age)
+                   (- 1.0 (smoothstep 0.54 0.92 tone))))
+          (mineral (mix (vec3 0.97 1.0 1.045) (vec3 1.29 1.06 0.82) warm))
+          (highlight (smoothstep 0.68 0.92 quartz))
+          (colour (* ,base mineral (+ 0.82 (* 0.99 tone))))
+          (silt (* ,base (vec3 1.34 1.08 0.84)
+                   (clamp (+ 1.01 (* 0.61 (- quartz 0.5))
+                             (* 1.83 (- sheet 0.51))) 0.39 1.59)))
+          (chip (mix silt colour face))
+          (glint (* (vec3 0.079 0.071 0.06) highlight
+                    (+ 0.44 (* 0.94 (swizzle stream :w)))))
+          (du (- (swizzle cx :w) pebble))
+          (dv (- (swizzle cz :w) pebble))
+          (slope (* (vec2 du dv) (/ 0.0081 d) show)))
+     (make-ground-finish
+       :tint (+ chip glint)
+       :slope (+ slope (* 0.16 (detail-slope fine *detail-micro*))
+                 (* 0.34 (material-slope plate (vec2 0.707107 0.707107))))
+       :rough-change (* 0.17 (- 1.0 face))
+       :occlusion (mix 0.81 1.0 face))))
 
 ;;; Between metres and kilometres, retain the same patches as the material
 ;;; cache even where one of its outer rings spans many pixels. Anchor the

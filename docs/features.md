@@ -1196,6 +1196,9 @@ build, test, and change the code; read this when working on a feature.
   bigger stones have colliders. Within 32 m the `scree` compute pass
   also settles small fragments on the drawn terrain triangles. These
   ride under the wheels and occupy a fixed 192 KiB per scene.
+  In the first few metres, the same mixture of quartz and mica
+  catches the light on the scoured bedrock below them. Wet banks
+  resolve into loose pebbles and silt, with sand at the coast.
   Running water lays its own
   (`game/river_stones.*`) by what its spate can move, a Shields
   competence of depth times grade: keystone steps and boulders in steep
