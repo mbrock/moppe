@@ -1189,10 +1189,14 @@ build, test, and change the code; read this when working on a feature.
   at about (2760, 1925), and a living sanctuary's pasture lies some 1.3 km
   north of the trailhead.
 - Boulders (`moppe/game/boulders.cc`, the `boulders` program)
-  are planned from the surface fields when a world activates -- talus,
-  scree, shore cobbles, upland erratics -- drawn as faceted flat-shaded
-  rocks, and the larger ones collide; `--graphics-disable boulders` hides
-  them but keeps their colliders. Running water lays its own
+  follow the terrain. Look for talus, scree, shore cobbles, upland
+  erratics and occasional glacial blocks in the thin soil on a wooded
+  knoll. A local mineral field runs through the cleaved faces. Look up
+  close for patches of lichen, moss cushions and dark wet collars. The
+  bigger stones have colliders. Within 32 m the `scree` compute pass
+  also settles small fragments on the drawn terrain triangles. These
+  ride under the wheels and occupy a fixed 192 KiB per scene.
+  Running water lays its own
   (`game/river_stones.*`) by what its spate can move, a Shields
   competence of depth times grade: keystone steps and boulders in steep
   headwaters, cobbles on riffles and on bars inside bends and below

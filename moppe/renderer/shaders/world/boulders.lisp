@@ -1,14 +1,21 @@
 ;;; -- boulders ---------------------------------------------------------------
 ;;;
-;;; As boulders.metal: faceted, flat-shaded lumps of rock, each an
-;;; icosahedron shaped from its seed -- turned, jittered, and cleaved by a
-;;; few planes so broad flat faces break its roundness -- squashed broader
-;;; than tall and settled into the ground.  BOULDER-CULL sorts the visible
-;;; ones into the coarse (12 corners) and fine (every face split in four)
-;;; classes; the shadow view takes them all coarse.  A record is three vec4
-;;; rows: centre and radius; ground normal and moisture; the seed's bits.
-;;; The icosahedron's corners and its faces' corner triples arrive as small
-;;; storage buffers.
+;;; Two icospheres share a continuous sculpt in the rock's local frame.
+;;; The sun takes the coarse mesh, the eye cuts to the 162-vertex mesh
+;;; at fourteen pixels of radius. Record rows are centre and radius,
+;;; ground normal and moisture, then the seed's bits.
+
+;;; One-based rock number, or zero in the padded tail of a tile.
+(define-shader-abstraction rock-address ()
+  `(let* ((lane (swizzle invocation :x))
+         (pooled (> (swizzle mode :y) 0.5))
+         (block (if pooled (* (/ lane (uint 64)) (uint 2)) (uint 0)))
+         (item (mod lane (uint 64)))
+         (active (if pooled
+                     (< item (buffer-element blocks (+ block (uint 1))))
+                     (< lane (uint (swizzle (representation world) :z)))))
+         (index (if pooled (+ (buffer-element blocks block) item) lane)))
+     (if active (+ index (uint 1)) (uint 0))))
 
 (define-shader boulder-cull-compute
     (:stage :compute
@@ -23,15 +30,9 @@
                  (hzb-info :uniform-block :binding 5 :members #.*hzb-cull*)
                  (hzb :storage-buffer :binding 6 :element :float)
                  (blocks :storage-buffer :binding 7 :element :uint)))
-  (let* ((lane (swizzle invocation :x))
-         (pooled (> (swizzle mode :y) 0.5))
-         (block (* (/ lane (uint 64)) (uint 2)))
-         (item (mod lane (uint 64)))
-         (active (if pooled
-                     (< item (buffer-element blocks (+ block (uint 1))))
-                     (< lane (uint (swizzle (representation world) :z)))))
-         (index (if pooled (+ (buffer-element blocks block) item) lane)))
-    (when active
+  (let* ((stone (rock-address))
+         (index (- stone (uint 1))))
+    (when (> stone (uint 0))
       (let* ((rock (buffer-element rocks (* index (uint 3))))
              (radius (swizzle rock :w))
              (centre-of-p (swizzle eye :xyz))
@@ -69,10 +70,113 @@
 (define-shader-program boulder-cull
   :compute boulder-cull-compute)
 
+;;; Scatter fans of broken stone at the base of larger rocks. A parent
+;;; outside the frustum can still contribute fragments. A stable hash
+;;; places them on the actual drawn triangle, even on a steep face.
+(define-shader scree-compute
+    (:stage :compute
+     :workgroup-size (64 1 1)
+     :inputs ((invocation :uvec3 :built-in :global-invocation-id))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (forest :uniform-block :binding 1 :members #.*forest*)
+                 (rocks :storage-buffer :binding 2 :element :vec4)
+                 (chips :storage-buffer :binding 3 :element :vec4
+                        :access :read-write)
+                 (arguments :storage-buffer :binding 4 :element :uint
+                            :access :read-write)
+                 (blocks :storage-buffer :binding 5 :element :uint)
+                 (terrain :uniform-block :binding 6 :members #.*terrain*)
+                 (road-segments :storage-buffer :binding 7 :element :vec4)
+                 (road-index :storage-buffer :binding 8 :element :uint)
+                 (heights :texture-2d :binding 0)
+                 (fine-heights :texture-2d :binding 2)))
+  (let* ((stone (rock-address)))
+    (when (> stone (uint 0))
+      (let* ((row (* (- stone (uint 1)) (uint 3)))
+             (rock (buffer-element rocks row))
+             (radius (swizzle rock :w))
+             (centre (tree-root (swizzle rock :xyz) (swizzle world :xy)
+                                (swizzle eye :xyz)))
+             (v (- centre (swizzle camera-position :xyz)))
+             (altitude (/ (- (swizzle rock :y) (swizzle relief :x))
+                          (max (swizzle relief :y) 1.0))))
+        (when (and (> radius 0.34) (< altitude 0.65)
+                   (< (dot v v) 1024.0))
+          (let* ((reach (+ 0.85 (* 2.4 radius)))
+                 (clip (* view (vec4 centre 1.0)))
+                 (w (swizzle clip :w)))
+            (when (and (> w (* -1.0 reach))
+                       (< (abs (swizzle clip :x))
+                          (+ w (* reach (swizzle cull :x))))
+                       (< (abs (swizzle clip :y))
+                          (+ w (* reach (swizzle cull :y)))))
+              (let* ((id (buffer-element rocks (+ row (uint 2))))
+                     (seed (bit-cast :uint (swizzle id :x)))
+                     (moist (swizzle (buffer-element rocks (+ row (uint 1))) :w))
+                     (bearing (* 6.2831853 (tree-hash seed (uint 51))))
+                     (fans (min 1.0 (* 0.81 radius)))
+                     ;; Reject a whole fan if it could spill onto the tread.
+                     (dist (sqrt (dot v v)))
+                     (xz (swizzle centre :xz))
+                     (found (road-nearest road-segments road-index xz
+                                          (< dist 32.0)))
+                     (rd (road-point road-segments road-index xz found))
+                     (edge (- (abs (road-point-across rd))
+                              (road-point-half-width rd)
+                              (road-point-shoulder rd)))
+                     (clear (or (< (max (road-point-found rd)
+                                       (road-point-deck rd)) 0.5)
+                                (> edge (+ (* radius 1.32) 1.12))))
+                     (n (if clear (uint (+ 11.0 (* 42.0 fans))) (uint 0)))
+                     (buried (- 1.0 (smoothstep 0.51 0.65 altitude))))
+                (let-vars ((i (uint 0)))
+                  (while (< i n)
+                    (let* ((child (tree-mix (+ seed (* (uint 16777619) i))))
+                           (u (tree-hash child (uint 1)))
+                           (v0 (tree-hash child (uint 2)))
+                           (broad (< (mod i (uint 5)) (uint 3)))
+                           (around (+ (* (float i) 2.399963) (* u 0.8)))
+                           (phi (+ bearing (if broad around (* 2.7 (- u 0.5)))))
+                           (offset (+ (* radius (+ 0.85 (* 0.47 v0)))
+                                      (* 0.93 v0 v0)))
+                           (pick (tree-hash child (uint 3)))
+                           (r (* (+ 0.027 (* 0.17 pick pick pick))
+                                 (+ 0.72 (* 0.42 fans)) (- 1.1 (* 0.58 v0))))
+                           (end (min 32.0 (+ 7.0 (* r 200.0))))
+                           (keep (* buried (- 1.0 (smoothstep (* end 0.60)
+                                                              end dist)))))
+                      (when (> (* r keep) 0.011)
+                        (let* ((slot (atomic-add arguments (uint 5) (uint 1))))
+                          (when (< slot (uint (swizzle mode :z)))
+                            (let* ((dst (* slot (uint 3)))
+                                   (xz (+ (swizzle centre :xz)
+                                          (* offset (vec2 (cos phi)
+                                                          (sin phi)))))
+                                   (p (sward-plane xz))
+                                   (normal (normalize
+                                            (vec3 (- 0.0 (swizzle p :y))
+                                                  1.0 (- 0.0 (swizzle p :z)))))
+                                   (y (- (swizzle p :x)
+                                         (* r (- 0.76 (* 0.98 keep))))))
+                              (atomic-add arguments (uint 1) (uint 1))
+                              (set-buffer-element
+                                chips dst (vec4 (swizzle xz :x) y
+                                                (swizzle xz :y) r))
+                              (set-buffer-element
+                                chips (+ dst (uint 1)) (vec4 normal moist))
+                              (set-buffer-element
+                                chips (+ dst (uint 2))
+                                (vec4 (bit-cast :float child) 0.0 0.0 0.0)))))))
+                    (set-var i (+ i (uint 1)))))))))))))
+
+(define-shader-program scree
+  :compute scree-compute)
+
 (define-shader-struct boulder-shape
   (centre :vec3) (up :vec3) (right :vec3) (forward :vec3) (radius :float)
   (stretch :vec3) (turn-x :vec3) (turn-y :vec3) (turn-z :vec3)
   (cleave-0 :vec4) (cleave-1 :vec4) (cleave-2 :vec4) (cleave-3 :vec4)
+  (cleave-4 :vec4)
   (seed :uint))
 
 (define-shader-function rock-direction (seed lane)
@@ -81,21 +185,25 @@
          (s (sqrt (max (- 1.0 (* z z)) 0.0))))
     (vec3 (* s (cos a)) z (* s (sin a)))))
 
+;;; Four widely spaced joints keep their broad faces even after
+;;; tumbling. Leave room for a different bevel on each edge.
 (define-shader-function cleave-plane (seed k)
-  (let* ((n (rock-direction seed (+ (uint 10) (* (uint 2) k))))
-         (flat (normalize (vec3 (swizzle n :x) (* (abs (swizzle n :y)) 0.6)
-                                (swizzle n :z)))))
-    (vec4 flat (+ 0.50 (* 0.22 (tree-hash seed (+ (uint 20) k)))))))
+  (let* ((yaw (* 6.2831853 (tree-hash seed (uint 10))))
+         (angle (+ yaw (* 1.5707963 (float k))
+                   (* 0.67 (tree-hash seed (+ (uint 11) k)))))
+         (tilt (+ 0.02 (* 0.76 (tree-hash seed (+ (uint 14) k)))))
+         (face (normalize (vec3 (cos angle) tilt (sin angle)))))
+    (vec4 face (+ 0.61 (* 0.36 (tree-hash seed (+ (uint 20) k)))))))
 
 ;;; The body: half-way between plumb and the ground normal, turned about its
-;;; own axis, and split along a tilted crown and three flanks.
+;;; own axis, and split along a tilted crown and four flanks.
 (define-shader-function shape-boulder (rock ground identity centre)
   (let* ((seed (bit-cast :uint (swizzle identity :x)))
          (up (normalize (+ (vec3 0.0 1.0 0.0) (swizzle ground :xyz))))
          (yaw (* 6.2831853 (tree-hash seed (uint 1))))
          (heading (vec3 (cos yaw) 0.0 (sin yaw)))
          (right (normalize (- heading (* up (dot heading up)))))
-         (elongation (+ 0.85 (* 0.40 (tree-hash seed (uint 2)))))
+         (elongation (+ 0.77 (* 0.49 (tree-hash seed (uint 2)))))
          (axis (rock-direction seed (uint 4)))
          (angle (* 6.2831853 (tree-hash seed (uint 6))))
          (c (cos angle))
@@ -109,32 +217,33 @@
      :centre centre :up up :right right :forward (cross3 right up)
      :radius (swizzle rock :w)
      :stretch (vec3 elongation
-                    (* 0.7 (+ 0.88 (* 0.24 (tree-hash seed (uint 3)))))
+                    (* 0.7 (+ 0.85 (* 0.39 (tree-hash seed (uint 3)))))
                     (/ 1.0 (sqrt elongation)))
      :turn-x (vec3 (+ (* k x x) c) (+ (* k x y) (* s z)) (- (* k x z) (* s y)))
      :turn-y (vec3 (- (* k x y) (* s z)) (+ (* k y y) c) (+ (* k y z) (* s x)))
      :turn-z (vec3 (+ (* k x z) (* s y)) (- (* k y z) (* s x)) (+ (* k z z) c))
-     :cleave-0 (vec4 (normalize (+ (vec3 0.0 1.0 0.0) (* crown 0.45)))
-                     (+ 0.55 (* 0.20 (tree-hash seed (uint 19)))))
+     :cleave-0 (vec4 (normalize (+ (vec3 0.0 1.0 0.0) (* crown 0.65)))
+                     (+ 0.72 (* 0.23 (tree-hash seed (uint 19)))))
      :cleave-1 (cleave-plane seed (uint 1))
      :cleave-2 (cleave-plane seed (uint 2))
      :cleave-3 (cleave-plane seed (uint 3))
+     :cleave-4 (cleave-plane seed (uint 4))
      :seed seed)))
 
 (define-shader-function cleave-by (p plane)
   (let* ((reach (- (dot p (swizzle plane :xyz)) (swizzle plane :w))))
-    (if (> reach 0.0) (- p (* (swizzle plane :xyz) reach)) p)))
+    (- p (* (swizzle plane :xyz) (max 0.0 reach) 0.963))))
 
 (define-shader-function boulder-cleave (b p)
-  (cleave-by (cleave-by (cleave-by (cleave-by p (boulder-shape-cleave-0 b))
-                                   (boulder-shape-cleave-1 b))
-                        (boulder-shape-cleave-2 b))
-             (boulder-shape-cleave-3 b)))
+  (let* ((a (cleave-by p (boulder-shape-cleave-0 b)))
+         (c (cleave-by a (boulder-shape-cleave-1 b)))
+         (d (cleave-by c (boulder-shape-cleave-2 b)))
+         (e (cleave-by d (boulder-shape-cleave-3 b))))
+    (cleave-by e (boulder-shape-cleave-4 b))))
 
-;;; Continuous 3D craggy granite sculpting on the unit sphere so 320-triangle
-;;; subdivided boulders share watertight sculpted silhouettes with natural
-;;; angular cleavage ledges and weathered asymmetric lobes (zero low-poly
-;;; faceted spikes).
+;;; A rounded block before breaking. At the edges a fourth-power
+;;; surface holds more material than the original sphere. Both meshes
+;;; and the shadow evaluate this same field on their shared directions.
 (define-shader-function boulder-sculpt (b unit)
   (let* ((turned (+ (* (boulder-shape-turn-x b) (swizzle unit :x))
                     (* (boulder-shape-turn-y b) (swizzle unit :y))
@@ -143,13 +252,21 @@
          (p0 (+ (* (swizzle turned :x) 2.3) (* 6.28 (tree-hash seed (uint 41)))))
          (p1 (+ (* (swizzle turned :y) 2.7) (* 6.28 (tree-hash seed (uint 42)))))
          (p2 (+ (* (swizzle turned :z) 2.1) (* 6.28 (tree-hash seed (uint 43)))))
-         ;; Broad asymmetric granite lobes + mid-frequency angular ribs.
-         (lobe (+ (* 0.11 (sin p0) (cos p1))
-                  (* 0.09 (cos p2) (sin (+ p0 p1)))))
-         (crag (* 0.055 (- 1.0 (abs (sin (+ (* p0 2.1) (* p2 1.7)))))
+         (square (* turned turned))
+         (block (/ 1.0 (sqrt (sqrt (dot square square)))))
+         (angular (+ 0.25 (* 0.73 (tree-hash seed (uint 32)))))
+         (lobe (+ (* 0.12 (sin p0) (cos p1))
+                  (* 0.091 (cos p2) (sin (+ p0 p1)))))
+         (crag (* 0.078 (abs (sin (+ (* p0 1.4) (* p2 0.9))))
                   (cos (+ (* p1 2.4) (* p0 1.3)))))
-         (rad (+ 0.96 lobe crag))
-         (p (boulder-cleave b (* turned rad))))
+         (rad (+ (mix 0.998 block angular) lobe crag))
+         (lean (- (tree-hash seed (uint 44)) 0.5))
+         (y (swizzle turned :y))
+         (taper (- 1.06 (* 0.31 (smoothstep -0.36 1.0 y))))
+         (block-p (* turned (vec3 taper 1.0 taper)))
+         (shear (* (vec3 lean 0.0 (- (tree-hash seed (uint 45)) 0.5))
+                   (* 0.55 y)))
+         (p (boulder-cleave b (* (+ block-p shear) rad))))
     (if (< (swizzle p :y) 0.0)
         (vec3 (swizzle p :x) (* (swizzle p :y) 1.65) (swizzle p :z))
         p)))
@@ -176,6 +293,38 @@
 (define-shader-abstraction rock-corner (corners b i)
   `(boulder-corner ,b (swizzle (buffer-element ,corners ,i) :xyz) ,i))
 
+;;; One continuous mineral field through the volume. A 2D
+;;; projection here stretches into long stripes on a matching face.
+(define-shader-function stone-noise (p)
+  (let* ((i (floor p))
+         (f (fract p))
+         (u (* f f (- (vec3 3.0 3.0 3.0) (* 2.0 f))))
+         (a (cell-identity (swizzle i :xz)))
+         (b (+ a (uvec2 (uint 1) (uint 0))))
+         (c (+ a (uvec2 (uint 0) (uint 1))))
+         (d (+ a (uvec2 (uint 1) (uint 1))))
+         (j (uint (int (swizzle i :y))))
+         (k (+ j (uint 1)))
+         (x (swizzle u :x))
+         (z (swizzle u :z)))
+    (mix (mix (mix (plant-hash a j) (plant-hash b j) x)
+              (mix (plant-hash c j) (plant-hash d j) x) z)
+         (mix (mix (plant-hash a k) (plant-hash b k) x)
+              (mix (plant-hash c k) (plant-hash d k) x) z)
+         (swizzle u :y))))
+
+(define-shader-function rock-surface-normal (b unit offset radial)
+  ;; Analytic tangent finite-difference normal on the sculpted rock.
+  (let* ((ref (if (< (abs (swizzle unit :y)) 0.90)
+                  (vec3 0.0 1.0 0.0) (vec3 1.0 0.0 0.0)))
+         (t1 (normalize (cross3 ref unit)))
+         (t2 (normalize (cross3 unit t1)))
+         (eps 0.045)
+         (s1 (boulder-offset b (boulder-sculpt b (normalize (+ unit (* t1 eps))))))
+         (s2 (boulder-offset b (boulder-sculpt b (normalize (+ unit (* t2 eps))))))
+         (raw-n (boulder-normal (cross3 (- s1 offset) (- s2 offset)) radial)))
+    (if (< (dot raw-n radial) 0.0) (* -1.0 raw-n) raw-n)))
+
 (define-shader boulders-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -188,7 +337,9 @@
                (here :vec4 :location 4)
                (then :vec4 :location 5)
                (crown :vec4 :location 6)
-               (smooth-normal :vec3 :location 7))
+               (smooth-normal :vec3 :location 7)
+               (slab :vec4 :location 8)
+               (joint :vec4 :location 9 :interpolation :flat))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (forest :uniform-block :binding 1 :members #.*forest*)
                  (draw :uniform-block :binding 2 :members #.*forest-class*)
@@ -198,7 +349,10 @@
                  (floor-sheet :texture-2d :binding 7)
                  (linear-repeat :sampler :binding 1)))
   (let* ((at (* (+ (uint (swizzle class :x)) instance-index) (uint 2)))
-         (row (* (buffer-element candidates at) (uint 3)))
+         ;; Chips are already compacted. Do not fetch a candidate for them.
+         (index (only-where (< (swizzle class :y) 1.5) instance-index
+                  (buffer-element candidates at)))
+         (row (* index (uint 3)))
          (rock (buffer-element rocks row))
          (ground (buffer-element rocks (+ row (uint 1))))
          (b (shape-boulder rock ground (buffer-element rocks (+ row (uint 2)))
@@ -211,18 +365,12 @@
          (unit (normalize (swizzle (buffer-element corners vertex-index) :xyz)))
          (p (boulder-sculpt b unit))
          (offset (boulder-offset b p))
-         (stone (+ (boulder-shape-centre b) offset))
-         ;; Analytic tangent finite-difference normal on the sculpted rock.
-         (ref (if (< (abs (swizzle unit :y)) 0.90)
-                  (vec3 0.0 1.0 0.0) (vec3 1.0 0.0 0.0)))
-         (t1 (normalize (cross3 ref unit)))
-         (t2 (normalize (cross3 unit t1)))
-         (eps 0.045)
-         (s1 (boulder-offset b (boulder-sculpt b (normalize (+ unit (* t1 eps))))))
-         (s2 (boulder-offset b (boulder-sculpt b (normalize (+ unit (* t2 eps))))))
+         (seed (boulder-shape-seed b))
+         (salt (* (vec3 17.1 21.3 13.6) (tree-hash seed (uint 36))))
+         (stone (+ offset salt))
          (radial (normalize offset))
-         (raw-n (boulder-normal (cross3 (- s1 offset) (- s2 offset)) radial))
-         (sculpt-n (if (< (dot raw-n radial) 0.0) (* -1.0 raw-n) raw-n))
+         (sculpt-n (only-where (= (swizzle class :y) 1.0) radial
+                     (rock-surface-normal b unit offset radial)))
          (altitude (/ (- (swizzle rock :y) (swizzle relief :x))
                       (max (swizzle relief :y) 1.0)))
          (snow (only-where (> altitude 0.50) 0.0
@@ -230,16 +378,17 @@
                    (sample-level floor-sheet linear-repeat
                                  (/ (swizzle rock :xz)
                                     (representation (swizzle world :xy))) 0.0))))
-         ;; Physical 3D velvety moss pillow lift on damp upward-facing caps!
+         ;; A little depth on the moist shelves. The mineral pattern
+         ;; below continues across bare patches of the crown.
          (moist (swizzle ground :w))
-         (moss-patch (value-noise (+ (* (swizzle stone :xz) 1.45)
-                                     (vec2 (* (swizzle stone :y) 0.9)
-                                           (* (swizzle stone :y) 0.7)))))
-         (moss-lift (* (smoothstep 0.28 0.82 (swizzle sculpt-n :y))
-                       (smoothstep 0.25 0.72 (+ (* 0.65 moss-patch)
-                                                (* 0.45 (smoothstep 0.15 0.60 moist))))
-                       (- 1.0 (* 0.85 snow))
-                       (min 0.065 (* 0.055 (swizzle rock :w)))))
+         (moss-patch (only-where (and (= (swizzle class :y) 1.0)
+                                     (> moist 0.15)) 0.0
+                        (stone-noise (* stone 2.7))))
+         (moss-lift (* (smoothstep 0.46 0.94 (swizzle sculpt-n :y))
+                       (smoothstep 0.55 0.84 moss-patch)
+                       (smoothstep 0.15 0.66 moist)
+                       (- 1.0 snow)
+                       (min 0.048 (* 0.048 (swizzle rock :w)))))
          (cap (* snow (smoothstep -0.05 0.64 (swizzle radial :y))
                  (min 0.15 (* 0.20 (swizzle rock :w)))))
          (raised (+ offset
@@ -247,7 +396,6 @@
                        (+ (vec3 0.0 0.82 0.0) (* 0.18 radial)))))
          (rel (+ (- (boulder-shape-centre b) (swizzle camera-position :xyz))
                  raised))
-         (seed (boulder-shape-seed b))
          (hue (- (tree-hash seed (uint 30)) 0.5))
          (value (+ 0.84 (* 0.26 (tree-hash seed (uint 31)))))
          (here-clip (* view-proj
@@ -258,9 +406,11 @@
                                       (- 0.49 (* 0.08 hue)))
                                 value)))
     (set-output moisture moist)
+    (set-output slab (vec4 offset (swizzle rock :w)))
+    (set-output joint (vec4 salt (tree-hash seed (uint 35))))
     (set-output crown (vec4 radial snow))
     (set-output rise (+ (* (swizzle p :y) (swizzle (boulder-shape-stretch b) :y))
-                        0.4))
+                        (if (> (swizzle class :y) 1.5) 0.22 0.4)))
     (set-output smooth-normal sculpt-n)
     (set-output here here-clip)
     (set-output then
@@ -278,7 +428,9 @@
               (here :vec4 :location 4)
               (then :vec4 :location 5)
               (crown :vec4 :location 6)
-              (smooth-normal :vec3 :location 7))
+              (smooth-normal :vec3 :location 7)
+              (slab :vec4 :location 8)
+              (joint :vec4 :location 9 :interpolation :flat))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
@@ -296,99 +448,109 @@
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
          (view (/ to-eye dist))
          (light (swizzle sun-direction :xyz))
-         ;; Blend sculpted vertex normal (76%) with crisp geometric cleavage
-         ;; normal (24%) so boulders look genuinely sculpted, never PS1-faceted.
-         (facet-raw (boulder-normal (cross3 (derivative-x relative)
-                                            (derivative-y relative))
-                                    smooth-normal))
+         (dx (derivative-x relative))
+         (dy (derivative-y relative))
+         (facet-raw (boulder-normal (cross3 dx dy) smooth-normal))
          (facet-n (if (< (dot facet-raw view) 0.0) (* -1.0 facet-raw) facet-raw))
-         (sn0 (normalize smooth-normal))
+         (sn0 (boulder-normal smooth-normal facet-n))
          (sn (if (< (dot sn0 view) 0.0) (* -1.0 sn0) sn0))
-         (n-base (normalize (mix sn facet-n 0.22)))
-         ;; Multi-scale 3D granite strata, fracture crevices, mineral grain,
-         ;; crustose lichen rosettes, and thick velvety cushion moss!
-         (wp world-position)
-         (p-a (+ (* (swizzle wp :xz) 1.55)
-                 (vec2 (* (swizzle wp :y) 0.85) (* (swizzle wp :y) -0.75))))
-         (p-b (+ (* (swizzle wp :xz) 4.8)
-                 (vec2 (* (swizzle wp :y) 3.4) (* (swizzle wp :y) -2.7))))
-         (p-c (+ (* (swizzle wp :xz) 13.5)
-                 (vec2 (* (swizzle wp :y) 10.5) (* (swizzle wp :y) 8.2))))
-         (p-d (+ (* (swizzle wp :xz) 32.0)
-                 (vec2 (* (swizzle wp :y) 26.0) (* (swizzle wp :y) -22.0))))
-         (patches (value-noise p-a))
-         (moss-tuft (value-noise p-b))
-         (grain (value-noise p-c))
-         (speck (value-noise p-d))
-         ;; Granite frost fractures & dark mineral veins.
-         (crack-v (abs (- (value-noise
-                            (vec2 (+ (* (swizzle wp :x) 2.4) (* (swizzle wp :y) 1.8)
-                                     (* 1.6 patches))
-                                  (+ (* (swizzle wp :z) 2.4) (* (swizzle wp :y) -1.5)
-                                     (* 1.4 moss-tuft))))
-                          0.5)))
-         (crack (- 1.0 (smoothstep 0.018 0.085 crack-v)))
-         (damp (smoothstep 0.14 0.58 moisture))
-         ;; Lush Nordic cushion moss blanketing upward-facing tops & damp ledges.
-         (moss-h (+ (* 0.56 patches) (* 0.34 moss-tuft) (* 0.10 grain)
-                    (* 0.44 damp) -0.06))
-         (moss-mask (* (smoothstep 0.24 0.72 (swizzle n-base :y))
-                       (smoothstep 0.30 0.62 moss-h)))
-         ;; Two crustose lichen species on dry exposed granite: silver-sage
-         ;; rosettes and golden-ochre map lichen flecks.
-         (sage-lichen (* (smoothstep 0.28 0.84 (swizzle n-base :y))
-                         (- 1.0 (* 0.85 moss-mask))
-                         (smoothstep 0.52 0.76 (+ (* 0.65 patches)
-                                                  (* 0.35 moss-tuft)))))
-         (gold-lichen (* (smoothstep 0.36 0.88 (swizzle n-base :y))
-                         (- 1.0 (* 0.90 moss-mask))
-                         (smoothstep 0.74 0.88 (+ (* 0.55 moss-tuft)
-                                                  (* 0.45 grain)))))
-         ;; Luminous multi-tone velvety cushion moss: cool emerald hollows
-         ;; rising to warm sunlit golden-olive tufted crowns.
-         (moss-dome (smoothstep 0.22 0.86
-                                (+ (* 0.55 moss-tuft) (* 0.20 speck)
-                                   (* 0.35 (swizzle n-base :y)))))
-         (moss-col (* (mix (srgb (vec3 0.17 0.29 0.09))
-                           (srgb (vec3 0.42 0.56 0.16))
-                           moss-dome)
-                      (+ 0.86 (* 0.28 speck))))
-         ;; Tactile speckled granite (feldspar warmth + dark biotite flecks).
-         (feldspar (mix (vec3 0.88 0.90 0.94) (vec3 1.12 1.06 0.96)
-                        (smoothstep 0.35 0.72 grain)))
-         (biotite (mix 0.74 1.12 (smoothstep 0.22 0.78 speck)))
-         (stone-base (* albedo feldspar biotite
-                        (+ 0.88 (* 0.22 (- patches 0.5)))
-                        (- 1.0 (* 0.54 crack))))
-         (wet-collar (* (smoothstep 0.34 0.74 moisture)
-                        (- 1.0 (smoothstep 0.05 0.44 rise))))
-         ;; Grounded earthy contact AO where boulder nests into moss & soil.
-         (contact (smoothstep -0.05 0.36 rise))
-         (rock-lichen (mix (mix stone-base (srgb (vec3 0.66 0.68 0.60))
-                                (* 0.56 sage-lichen))
-                           (srgb (vec3 0.64 0.60 0.26))
-                           (* 0.48 gold-lichen)))
-         (rock-moss (mix rock-lichen moss-col (* 0.92 moss-mask)))
-         ;; Subtle painterly warm/cool rock & moss variation.
-         (paint-v (- patches 0.5))
-         (painterly (vec3 (+ 1.0 (* 0.12 paint-v))
-                          (+ 1.0 (* 0.04 paint-v))
-                          (- 1.0 (* 0.12 paint-v))))
-         (surface (* rock-moss painterly
-                     (mix 1.0 0.52 (* wet-collar (- 1.0 (* 0.78 moss-mask))))
-                     (mix 0.58 1.0 contact)))
-         ;; True 3D micro-relief normal perturbation: crisp granite fractures
-         ;; & grit on stone, cushioned tufted domes on velvety moss!
-         (eps-b 0.18)
-         (gx (- (value-noise (+ p-c (vec2 eps-b 0.0))) grain))
-         (gz (- (value-noise (+ p-c (vec2 0.0 eps-b))) grain))
-         (mx (- (value-noise (+ p-b (vec2 0.22 0.0))) moss-tuft))
-         (mz (- (value-noise (+ p-b (vec2 0.0 0.22))) moss-tuft))
-         (bump-v (mix (* (vec3 gx (* 0.45 (+ gx gz)) gz) 0.58)
-                      (* (vec3 mx (* 0.30 (+ mx mz)) mz) 0.82)
-                      moss-mask))
-         (bump-fade (- 1.0 (smoothstep 18.0 52.0 dist)))
-         (n (normalize (+ n-base (* bump-v bump-fade))))
+         (n-base (boulder-normal (mix sn facet-n 0.67) sn))
+         (local (swizzle slab :xyz))
+         (radius (swizzle slab :w))
+         (wp (+ local (swizzle joint :xyz)))
+         (seed (swizzle joint :w))
+         (area (sqrt (max (dot dx dx) (dot dy dy))))
+         (detail (- 1.0 (smoothstep 0.004 0.021 area)))
+         (patches (stone-noise (* wp 2.7)))
+         (moss-tuft (stone-noise (* wp 8.2)))
+         (grain (stone-noise (* wp 22.0)))
+         (speck (only-where (> detail 0.001) 0.5
+                  (mix 0.5 (stone-noise (* wp 72.0)) detail)))
+         (chips (only-where (> detail 0.001) 0.5
+                  (mix 0.5 (stone-noise (* wp 162.0)) detail)))
+         ;; An inclined joint, displaced a little where it passes a
+         ;; different mineral. Its edge turns down into the dark seam.
+         (bearing (* 6.2831853 (fract (* seed 4.81))))
+         (slope (mix -1.32 1.45 (fract (* seed 12.79))))
+         (plane (normalize (vec3 (cos bearing) slope (sin bearing))))
+         (vein (+ (dot local plane)
+                  (* radius 0.81 (- (fract (* seed 3.11)) 0.51))
+                  (* 0.041 (- patches 0.5))
+                  (* 0.023 (- moss-tuft 0.5))
+                  (* 0.006 (- grain 0.5))))
+         (gap (abs vein))
+         (exposed (* (smoothstep 0.21 0.55 radius)
+                     (smoothstep 0.09 0.46 (fract (* 5.29 seed)))
+                     (smoothstep 0.14 0.42 moss-tuft)))
+         (crack (* exposed (- 1.0 (smoothstep 0.001 0.011 gap))))
+         (incision (* exposed (- 1.0 (smoothstep 0.0 0.028 gap))))
+         (damp (smoothstep 0.16 0.82 moisture))
+         (upward (swizzle n-base :y))
+         (moss-h (+ (* 0.49 patches) (* 0.27 moss-tuft)
+                    (* 0.24 grain) (* 0.24 (- speck 0.5))
+                    (* 0.142 damp) (* 0.12 (- seed 0.5))))
+         (shelf (smoothstep 0.24 0.80 upward))
+         (moss-mask (* shelf (smoothstep 0.612 0.705 moss-h)
+                       (mix 0.25 1.0 damp)))
+         (moss-dome (smoothstep 0.21 0.87
+                                (+ (* 0.53 moss-tuft) (* 0.38 speck)
+                                   (* 0.23 grain))))
+         (moss-col (* (mix (srgb (vec3 0.15 0.16 0.063))
+                           (srgb (vec3 0.40 0.414 0.149)) moss-dome)
+                      (+ 0.68 (* 0.63 chips))))
+         ;; Granitic light feldspar, ink-dark biotite and amber grains.
+         (feldspar (smoothstep 0.55 0.84 (+ speck (* 0.18 (- grain 0.5)))))
+         (biotite (- 1.0 (smoothstep 0.145 0.416 chips)))
+         (warmth (* (smoothstep 0.35 0.85 moss-tuft)
+                    (smoothstep 0.26 0.67 seed)))
+         (feldspar-col (mix (srgb (vec3 0.88 0.81 0.71))
+                            (srgb (vec3 0.86 0.59 0.38)) warmth))
+         (cool (mix (vec3 1.06 1.01 0.92) (vec3 1.29 1.05 0.89) warmth))
+         (stone-base (* (mix (* albedo cool) feldspar-col
+                              (* 0.62 feldspar))
+                        (- 1.0 (* 0.67 biotite))
+                        (+ 0.85 (* 0.50 (- patches 0.5))
+                           (* 0.57 (- grain 0.5)) (* 0.48 (- speck 0.5)))
+                        (- 1.0 (* 0.79 crack))))
+         ;; Lichen grows on both the sunlit face and the shelves.
+         (scab (stone-noise (+ (* wp 11.6) (vec3 2.3 13.2 49.0))))
+         (lichen (+ (* 0.61 scab) (* 0.28 (- 1.0 moss-tuft))
+                    (* 0.11 grain)
+                    (* 0.19 (- speck 0.5)) (* 0.11 (- chips 0.5))))
+         (colony (* (smoothstep 0.64 0.69 lichen)
+                    (smoothstep -0.64 0.21 upward)
+                    (smoothstep 0.0 0.42 rise)))
+         (crust (- 1.0 (smoothstep 0.66 0.74 lichen)))
+         (lichen-color (mix (srgb (vec3 0.69 0.69 0.54))
+                            (srgb (vec3 0.85 0.64 0.31))
+                            (smoothstep 0.66 0.81 patches)))
+         (rock-lichen (mix stone-base
+                           (* lichen-color (+ 0.72 (* 0.57 crust)
+                                              (* 0.57 (- speck 0.5))))
+                           (* 0.89 colony)))
+         (wet-collar (* (smoothstep 0.34 0.82 moisture)
+                        (- 1.0 (smoothstep 0.06 0.49 rise))))
+         (contact (smoothstep -0.03 0.41 rise))
+         (surface (* (mix rock-lichen moss-col moss-mask)
+                     (mix 1.0 0.44 wet-collar)
+                     (mix 0.36 1.0 contact)))
+         ;; Height in metres. Convert its two screen differences back
+         ;; to a tangent gradient; the determinant can vanish on a
+         ;; silhouette. All differences stay in the local frame.
+         (relief-h (+ (* 0.012 (- patches 0.5)) (* -0.011 incision)
+                      (* 0.004 (- grain 0.5)) (* 0.0012 (- speck 0.5))
+                      (* 0.0007 (- chips 0.5)) (* 0.0018 colony)
+                      (* 0.011 moss-mask)))
+         (tangent-x (cross3 dy n-base))
+         (tangent-y (cross3 n-base dx))
+         (d (dot dx tangent-x))
+         (slope-n (* (+ (* (derivative-x relief-h) tangent-x)
+                        (* (derivative-y relief-h) tangent-y))
+                     (/ d (max 1.0e-18 (* d d)))))
+         (bump-fade (- 1.0 (smoothstep 0.03 0.12 area)))
+         (bump (* slope-n (/ bump-fade
+                             (sqrt (+ 1.0 (* 1.4 (dot slope-n slope-n)))))))
+         (n (boulder-normal (- n-base bump) sn))
          ;; Snow hangs over the rock with a thin, cool lip. Leave a
          ;; sliver of shade below it where granite shows through. The
          ;; fractures and lichen underneath cannot darken the crown.
@@ -405,9 +567,8 @@
          (drift (+ (mix (vec3 0.57 0.71 0.83) (vec3 0.88 0.929 0.96) cold)
                    (* (vec3 0.09 0.065 0.035) (- patches 0.5))))
          (surface (mix (* surface (- 1.0 (* 0.42 lip))) drift cap))
-         (powder-n (normalize (+ round (vec3 0.0 0.48 0.0)
-                                 (* (vec3 mx 0.0 mz) 0.47 bump-fade)
-                                 (* (vec3 gx 0.0 gz) 0.26 bump-fade))))
+         (powder-n (boulder-normal (+ round (vec3 0.0 0.48 0.0)
+                                     (* -0.21 bump)) round))
          (n (boulder-normal (mix n powder-n cap) sn))
          (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
          (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
@@ -433,7 +594,7 @@
                                        lit 0.0))
          ;; Glossy wet riverside sheen, subtle granite quartz/mica sparkle on
          ;; dry sunlit facets, and soft velvety rim glow on sunlit moss cushions.
-         (half-v (normalize (+ light view)))
+         (half-v (boulder-normal (+ light view) light))
          (ndoth (max (dot n half-v) 0.0))
          (wet-spec (* (swizzle sun-specular :xyz)
                       (expt ndoth 54.0)

@@ -40,6 +40,7 @@ namespace moppe::game {
       map::ErosionExposure erosion;
       map::DepositionCover deposition;
       map::ForestCover forest;
+      map::BedrockExposure basement;
       map::SurfaceMoisture moisture;
       map::TrailInfluence trail;
       terrain::HomeBaseInfluence home;
@@ -144,6 +145,7 @@ namespace moppe::game {
         .erosion = read (map::erosion_exposure),
         .deposition = read (map::deposition_cover),
         .forest = read (map::forest_cover),
+        .basement = read (map::bedrock_exposure),
         .moisture = read (map::surface_moisture),
         .trail = read (map::trail_influence),
         .home = read (map::home_base_influence),
@@ -156,7 +158,7 @@ namespace moppe::game {
     // How much loose rock the ground holds, and which story put it there.
     struct Rockiness {
       proportion_t total;
-      proportion_t erratic; // share of the answer owed to high open ground
+      proportion_t erratic; // ice-borne, on the fell or in thin woodland soil
       proportion_t scree;   // share owed to a cliff above
       proportion_t stream;  // share owed to running or standing water nearby
     };
@@ -209,13 +211,34 @@ namespace moppe::game {
       const proportion_t dry = quantity_cast<proportion> (
         std::max ({ talus, scree, erratic }) * (whole - 0.7f * lush));
       const proportion_t rock = std::max (dry, stream);
-      const proportion_t total = quantity_cast<proportion> (
-        (rock + 0.015f * proportion[one]) * (whole - 0.85f * ground.forest));
-      const proportion_t sum =
-        std::max (talus + scree + erratic + stream, 1e-4f * proportion[one]);
+      // Forest cover hides loose talus but not the glacial blocks on
+      // scoured knolls. A thin mantle exposes them among the trees. The
+      // same broad and fine clustering decides the gaps as on the fell.
+      const proportion_t thin =
+        std::max (band (0.025f * map::bedrock_exposure[one],
+                        0.31f * map::bedrock_exposure[one],
+                        ground.basement),
+                  0.46f * band (0.08f * map::erosion_exposure[one],
+                                0.46f * map::erosion_exposure[one],
+                                ground.erosion));
+      const proportion_t blocks = quantity_cast<proportion> (
+        0.068f * thin *
+        band (0.15f * map::forest_cover[one],
+              0.68f * map::forest_cover[one],
+              ground.forest) *
+        (whole - lush) * (whole - band (0.11f, 0.29f, steepness)) *
+        (whole -
+         band (0.36f * proportion[one], 0.55f * proportion[one], altitude)) *
+        band (2.f * u::m, 7.f * u::m, ground.waterline));
+      const proportion_t total =
+        std::max (blocks,
+                  quantity_cast<proportion> ((rock + 0.015f * proportion[one]) *
+                                             (whole - 0.85f * ground.forest)));
+      const proportion_t sum = std::max (
+        talus + scree + erratic + blocks + stream, 1e-4f * proportion[one]);
       return { .total = std::clamp (
                  total, 0.0f * proportion[one], 1.0f * proportion[one]),
-               .erratic = quantity_cast<proportion> (erratic / sum),
+               .erratic = quantity_cast<proportion> ((erratic + blocks) / sum),
                .scree = quantity_cast<proportion> (scree / sum),
                .stream = quantity_cast<proportion> (stream / sum) };
     }
@@ -788,6 +811,7 @@ namespace moppe::game {
         .erosion = generated.reading<map::erosion_exposure> (where),
         .deposition = generated.reading<map::deposition_cover> (where),
         .forest = generated.reading<map::forest_cover> (where),
+        .basement = generated.reading<map::bedrock_exposure> (where),
         .moisture = generated.reading<map::surface_moisture> (where),
         .trail = generated.reading<map::trail_influence> (where),
         .home = generated.reading<map::home_base_influence> (where),

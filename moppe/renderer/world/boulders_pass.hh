@@ -4,6 +4,7 @@
 #define MOPPE_RENDERER_WORLD_BOULDERS_PASS_HH
 
 #include <moppe/renderer/core/shadow_pass.hh>
+#include <moppe/renderer/world/terrain_pass.hh>
 
 #include <array>
 #include <cstddef>
@@ -45,6 +46,11 @@ namespace moppe::nhal::world {
                               bool shadow);
     void dispatch_cull (const RockCullJob& job);
 
+    void dispatch_scree (const RockCullJob& job,
+                         TerrainPass& terrain,
+                         const TerrainStandInfo& stand,
+                         const TerrainWaterInfo& water);
+
     void draw_boulders (Texture terrain_ground);
     void draw_shadow_cascade (const Transient& caster_block);
 
@@ -83,9 +89,11 @@ namespace moppe::nhal::world {
     core::FrameContext& m_frame;
     core::ShadowPass& m_shadow;
 
-    Pipeline m_draw, m_shadow_pipeline, m_cull;
+    Pipeline m_draw, m_shadow_pipeline, m_cull, m_scree;
     Buffer m_records, m_candidates, m_arguments, m_shadow_candidates,
       m_shadow_arguments, m_corners, m_indices;
+    Buffer m_chips, m_chip_arguments;
+    bool m_chips_visible = false;
     std::uint32_t m_count = 0;
     std::uint32_t m_class_capacity = 0;
     plan_extent_t m_period {};

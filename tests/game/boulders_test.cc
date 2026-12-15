@@ -198,6 +198,33 @@ MOPPE_TEST (boulders_follow_rockiness) {
   MOPPE_CHECK (upland > 5 * lowland);
 }
 
+MOPPE_TEST (thin_woodland_soil_exposes_glacial_blocks) {
+  const map::SurfaceGeometry surface = boulder_test_plateau ();
+  map::SurfaceReadings readings = boulder_test_readings (surface);
+  const terrain::WaterSheets water = boulder_test_water (surface);
+  std::ranges::fill (spatial::get<map::forest_cover> (readings),
+                     1.0f * map::forest_cover[mp_units::one]);
+  const auto blocks = [&] {
+    const auto plan =
+      boulder_test_plan (surface, readings, water, 0x9652u, 300.0f);
+    return std::ranges::count_if (plan.sites, [] (const auto& site) {
+      // Dry forest, clear of the lake's separate shore population.
+      return x_of (moppe::plan (site.centre)) < 400.0f * u::m &&
+             site.radius > 1.2f * u::m;
+    });
+  };
+  auto& rock = spatial::get<map::bedrock_exposure> (readings);
+  std::ranges::fill (rock, 0.0f * map::bedrock_exposure[mp_units::one]);
+  const auto soil = blocks ();
+  std::ranges::fill (rock, 0.39f * map::bedrock_exposure[mp_units::one]);
+  const auto exposed = blocks ();
+  MOPPE_CHECK (exposed > soil + 10);
+  MOPPE_CHECK (exposed == blocks ());
+  std::ranges::fill (spatial::get<map::surface_moisture> (readings),
+                     1.0f * map::surface_moisture[mp_units::one]);
+  MOPPE_CHECK (blocks () == soil);
+}
+
 MOPPE_TEST (boulder_landscape_uploads_rocks_and_solid_colliders) {
   const map::SurfaceGeometry surface = boulder_test_plateau ();
   const map::SurfaceReadings readings = boulder_test_readings (surface);

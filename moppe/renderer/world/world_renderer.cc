@@ -218,8 +218,12 @@ namespace moppe::nhal::world {
       if (grass.active)
         m_grass.dispatch_wave0 (
           grass, m_terrain, m_forest, m_water.water_info ());
-      if (rocks.active)
+      if (rocks.active) {
         m_boulders.dispatch_cull (rocks);
+        if (m_terrain.have ())
+          m_boulders.dispatch_scree (
+            rocks, m_terrain, m_forest.stand_info (), m_water.water_info ());
+      }
       if (trees.active)
         m_forest.dispatch_cull_pass (trees, 1);
       if (grass.active)

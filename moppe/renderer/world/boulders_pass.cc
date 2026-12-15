@@ -75,11 +75,16 @@ namespace moppe::nhal::world {
 
     m_cull = device.create_compute_pipeline (
       { &shaders::boulder_cull::program, s.boulder_cull, "boulder culling" });
+    m_scree = device.create_compute_pipeline (
+      { &shaders::scree::program, s.scree, "stone chips" });
   }
 
   void BouldersPass::destroy_boulder_buffers () {
     Device& device = m_frame.device ();
+    m_chips_visible = false;
     for (Buffer* b : { &m_records,
+                       &m_chips,
+                       &m_chip_arguments,
                        &m_candidates,
                        &m_arguments,
                        &m_shadow_candidates,
@@ -259,6 +264,7 @@ namespace moppe::nhal::world {
   }
 
   void BouldersPass::begin_frame () {
+    m_chips_visible = false;
     ++m_frame_serial;
     while (!m_retired_blocks.empty () &&
            m_retired_blocks.front ().ready_frame <= m_frame_serial) {
@@ -364,7 +370,30 @@ namespace moppe::nhal::world {
                    core::row_length (view, 1),
                    core::row_length (view, 3),
                    pixels_value (height) };
-    block.mode = { shadow ? 1.0f : 0.0f, m_streaming ? 1.0f : 0.0f, 0, 0 };
+    // Tiny stones live only around the eye. Keep them out of the streamed
+    // tiles, colliders and shadow casters, with a fixed 192 KiB ceiling.
+    constexpr std::uint32_t chip_limit = 4096;
+    if (!shadow) {
+      // The trailing word counts attempted reservations. The draw itself
+      // counts only successful ones.
+      const std::uint32_t init[6] { 60, 0, 0, 0, 0, 0 };
+      if (!m_chips) {
+        m_chips = device.create_buffer ({ .size = chip_limit * 48u,
+                                          .usage = buffer_storage_write,
+                                          .label = "stone chips" });
+        m_chip_arguments = device.create_buffer (
+          { .size = sizeof init,
+            .usage = buffer_storage_write | buffer_indirect,
+            .label = "stone chip draw" });
+      }
+      device.copy_to_buffer (
+        m_chip_arguments,
+        0,
+        device.upload (std::span<const std::uint32_t> (init)));
+    }
+    block.mode = {
+      shadow ? 1.0f : 0.0f, m_streaming ? 1.0f : 0.0f, float (chip_limit), 0
+    };
     Transient& uniforms = shadow ? m_shadow_block : m_block;
     uniforms = device.allocate (sizeof block);
     std::memcpy (uniforms.data, &block, sizeof block);
@@ -413,6 +442,26 @@ namespace moppe::nhal::world {
     device.dispatch (job.groups);
   }
 
+  void BouldersPass::dispatch_scree (const RockCullJob& job,
+                                     TerrainPass& terrain,
+                                     const TerrainStandInfo& stand,
+                                     const TerrainWaterInfo& water) {
+    Device& device = m_frame.device ();
+    device.set_pipeline (m_scree);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_buffer (1, job.uniforms);
+    device.set_buffer (2, m_records);
+    device.set_buffer (3, m_chips);
+    device.set_buffer (4, m_chip_arguments);
+    device.set_buffer (5, job.ranges);
+    device.set_uniforms (6, terrain.terrain_block (stand, water));
+    terrain.bind_roads (7);
+    device.set_texture (0, terrain.heights ());
+    device.set_texture (2, terrain.fine_heights ());
+    device.dispatch (job.groups);
+    m_chips_visible = true;
+  }
+
   void BouldersPass::draw_boulders (Texture terrain_ground) {
     if (!m_count || !m_block.data || !m_indices)
       return;
@@ -436,6 +485,14 @@ namespace moppe::nhal::world {
                                     IndexType::uint16,
                                     m_arguments,
                                     fine * sizeof (DrawIndexedIndirectArgs));
+    }
+    if (m_chips_visible) {
+      shaders::boulders::Draw draw {};
+      draw.class_ = { 0, 2, 0, 0 };
+      device.set_uniforms (2, draw);
+      device.set_buffer (3, m_chips);
+      device.draw_indexed_indirect (
+        m_indices, IndexType::uint16, m_chip_arguments);
     }
   }
 
