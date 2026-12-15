@@ -25,6 +25,24 @@ namespace moppe {
             .45f * proportion[one]);
     }
 
+    void BlobShadow::under_tyre (render::DrawList& dl,
+                                 const map::SurfaceGeometry& surface,
+                                 const position_t& hub,
+                                 meters_t radius,
+                                 proportion_t weight) {
+      // The wheel bodies are spheres. Their lowest point is vertically
+      // below the hub even as the rider leans or a spring extends.
+      const auto rubber = at_height (plan (hub), y_of (hub) - radius);
+      disc (dl,
+            surface,
+            rubber,
+            radius * 1.21f,
+            radius * .62f,
+            .017f * u::m,
+            .82f * weight,
+            true);
+    }
+
     void BlobShadow::under_walker (render::DrawList& dl,
                                    const map::SurfaceGeometry& surface,
                                    const AvatarSkeleton& pose,

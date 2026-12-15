@@ -6,6 +6,7 @@
 #include <moppe/mov/boat.hh>
 #include <moppe/mov/car.hh>
 #include <moppe/mov/jet_ski.hh>
+#include <moppe/mov/rigid_bike.hh>
 #include <moppe/mov/tractor.hh>
 
 namespace moppe::game {
@@ -15,6 +16,24 @@ namespace moppe::game {
       // A point in a machine's frame: x to the left, y up, z forward.
       displacement_t local (float x, float y, float z) {
         return displacement (Vec3 (x, y, z));
+      }
+
+      Tyres tyres_of (const mov::CarRig& car) {
+        return { displacement (car.front_track, 0.f * u::m, car.axle),
+                 displacement (car.rear_track, 0.f * u::m, -car.axle),
+                 car.wheel_radius,
+                 car.wheel_radius };
+      }
+
+      Tyres tyres_of (const mov::BikeRig& bike) {
+        return { displacement (0.f * u::m,
+                               bike.front_radius () - bike.ride_height (),
+                               bike.half_wheelbase),
+                 displacement (0.f * u::m,
+                               bike.wheel_radius - bike.ride_height (),
+                               -bike.half_wheelbase),
+                 bike.front_radius (),
+                 bike.wheel_radius };
       }
 
       // The bumpers: the motorbike's wheels and rider, the jeep's tub, the
@@ -146,6 +165,7 @@ namespace moppe::game {
                   .elevation = 15.0f * u::deg },
         .undergrowth_parting = 1.15f * u::m,
         .shadow_radius = 2.2f * u::m,
+        .tyres = tyres_of (mov::trail90_rig),
         .mark_height = 1.6f * u::m,
         .bumpers = bike_bumpers,
         .centre = local (0.0f, 0.42f, 0.0f),
@@ -178,6 +198,7 @@ namespace moppe::game {
         .passenger_seat = mov::jeep_rig.passenger_seat (),
         .undergrowth_parting = 1.7f * u::m,
         .shadow_radius = 3.4f * u::m,
+        .tyres = tyres_of (mov::jeep_rig),
         .mark_height = 1.9f * u::m,
         .bumpers = jeep_bumpers,
         .centre = local (0.0f, 0.15f, 0.05f),
@@ -216,6 +237,14 @@ namespace moppe::game {
                   .nearest = 3.0f * u::m },
         .undergrowth_parting = 1.8f * u::m,
         .shadow_radius = 2.8f * u::m,
+        .tyres = { displacement (mov::Tractor::front_track,
+                                 mov::Tractor::front_radius,
+                                 mov::Tractor::front_axle),
+                   displacement (mov::Tractor::rear_track,
+                                 mov::Tractor::rear_radius,
+                                 mov::Tractor::rear_axle),
+                   mov::Tractor::front_radius,
+                   mov::Tractor::rear_radius },
         .map_colour = { 0.70f, 0.12f, 0.08f },
         .mark_height = 2.4f * u::m,
         .driver_mark = 0.8f * u::m,
@@ -260,6 +289,7 @@ namespace moppe::game {
         .passenger_seat = mov::caddy_rig.passenger_seat (),
         .undergrowth_parting = 1.6f * u::m,
         .shadow_radius = 3.6f * u::m,
+        .tyres = tyres_of (mov::caddy_rig),
         .map_colour = { 0.22f, 0.50f, 0.45f },
         .mark_height = 2.0f * u::m,
         .driver_mark = 1.0f * u::m,
@@ -338,6 +368,7 @@ namespace moppe::game {
                   .elevation = 15.0f * u::deg },
         .undergrowth_parting = 0.6f * u::m,
         .shadow_radius = 1.3f * u::m,
+        .tyres = tyres_of (mov::mountain_bike_rig),
         .map_colour = { 0.06f, 0.30f, 0.22f },
         .mark_height = 1.5f * u::m,
         .driver_mark = 1.4f * u::m,
@@ -408,6 +439,7 @@ namespace moppe::game {
                   .elevation = 15.0f * u::deg },
         .undergrowth_parting = 0.8f * u::m,
         .shadow_radius = 2.0f * u::m,
+        .tyres = tyres_of (mov::long_john_rig),
         .map_colour = { 0.58f, 0.575f, 0.57f },
         .mark_height = 1.5f * u::m,
         .driver_mark = 1.4f * u::m,
@@ -508,6 +540,7 @@ namespace moppe::game {
         .passenger_seat = mov::fire_truck_rig.passenger_seat (),
         .undergrowth_parting = 2.4f * u::m,
         .shadow_radius = 4.8f * u::m,
+        .tyres = tyres_of (mov::fire_truck_rig),
         .map_colour = { 0.86f, 0.11f, 0.09f },
         .mark_height = 3.2f * u::m,
         .driver_mark = 3.0f * u::m,
@@ -549,6 +582,7 @@ namespace moppe::game {
         .passenger_seat = mov::pickup_rig.passenger_seat (),
         .undergrowth_parting = 1.9f * u::m,
         .shadow_radius = 3.5f * u::m,
+        .tyres = tyres_of (mov::pickup_rig),
         .map_colour = { 0.10f, 0.36f, 0.78f },
         .mark_height = 2.3f * u::m,
         .driver_mark = 2.1f * u::m,
@@ -589,6 +623,7 @@ namespace moppe::game {
                   .elevation = 18.0f * u::deg },
         .undergrowth_parting = 2.6f * u::m,
         .shadow_radius = 4.6f * u::m,
+        .tyres = tyres_of (mov::harvester_rig),
         .map_colour = { 0.94f, 0.72f, 0.08f },
         .mark_height = 3.3f * u::m,
         .driver_mark = 2.9f * u::m,
@@ -631,6 +666,7 @@ namespace moppe::game {
         .passenger_seat = mov::rally_car_rig.passenger_seat (),
         .undergrowth_parting = 1.85f * u::m,
         .shadow_radius = 3.2f * u::m,
+        .tyres = tyres_of (mov::rally_car_rig),
         .map_colour = { 0.08f, 0.30f, 0.82f },
         .mark_height = 1.9f * u::m,
         .driver_mark = 1.7f * u::m,
@@ -671,6 +707,7 @@ namespace moppe::game {
         .passenger_seat = mov::fire_truck_rig.passenger_seat (),
         .undergrowth_parting = 2.4f * u::m,
         .shadow_radius = 4.8f * u::m,
+        .tyres = tyres_of (mov::fire_truck_rig),
         .map_colour = { 0.14f, 0.56f, 0.24f },
         .mark_height = 3.2f * u::m,
         .driver_mark = 3.0f * u::m,
@@ -709,6 +746,7 @@ namespace moppe::game {
         .passenger_seat = mov::fire_truck_rig.passenger_seat (),
         .undergrowth_parting = 2.5f * u::m,
         .shadow_radius = 5.0f * u::m,
+        .tyres = tyres_of (mov::fire_truck_rig),
         .map_colour = { 0.14f, 0.30f, 0.58f },
         .mark_height = 3.4f * u::m,
         .driver_mark = 3.1f * u::m,
@@ -779,6 +817,7 @@ namespace moppe::game {
         .passenger_seat = mov::fire_truck_rig.passenger_seat (),
         .undergrowth_parting = 2.6f * u::m,
         .shadow_radius = 4.6f * u::m,
+        .tyres = tyres_of (mov::fire_truck_rig),
         .map_colour = { 0.58f, 0.18f, 0.88f },
         .mark_height = 3.2f * u::m,
         .driver_mark = 3.0f * u::m,
@@ -820,6 +859,7 @@ namespace moppe::game {
         .passenger_seat = mov::pickup_rig.passenger_seat (),
         .undergrowth_parting = 2.1f * u::m,
         .shadow_radius = 4.2f * u::m,
+        .tyres = tyres_of (mov::pickup_rig),
         .map_colour = { 0.96f, 0.44f, 0.64f },
         .mark_height = 3.5f * u::m,
         .driver_mark = 2.8f * u::m,
@@ -922,6 +962,7 @@ namespace moppe::game {
         .passenger_seat = mov::police_car_rig.passenger_seat (),
         .undergrowth_parting = 1.95f * u::m,
         .shadow_radius = 3.5f * u::m,
+        .tyres = tyres_of (mov::police_car_rig),
         .map_colour = { 0.10f, 0.26f, 0.78f },
         .mark_height = 2.1f * u::m,
         .driver_mark = 1.9f * u::m,

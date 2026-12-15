@@ -744,6 +744,29 @@ MOPPE_TEST (avatar_casts_contact_shadows_on_the_floor_under_each_boot) {
   MOPPE_CHECK (draw.vertices ().size () == 18);
 }
 
+MOPPE_TEST (tyre_shadows_follow_the_floor_and_leave_it_on_a_jump) {
+  const auto surface = walker_test_ground ([] (float, float) { return 5.f; });
+  mov::attach_floors (surface, [] (plan_position_t) {
+    return terrain::surface_elevation_point (5.3f * u::m);
+  });
+  game::BlobShadow shadow;
+  render::DrawList draw;
+  const auto hub = position (Vec3 (32, 5.7f, 64));
+  const auto tyre = [&] (position_t centre) {
+    shadow.under_tyre (
+      draw, surface, centre, .4f * u::m, 1.f * proportion[one]);
+  };
+  tyre (hub);
+  tyre (at_height (plan (hub), 5.82f * u::m));
+  tyre (at_height (plan (hub), 6.1f * u::m));
+  mov::attach_floors (surface, {});
+  MOPPE_CHECK (draw.runs ().size () == 1);
+  MOPPE_CHECK (draw.vertices ().size () == 12);
+  for (const auto& v : draw.vertices ())
+    MOPPE_CHECK_NEAR (v.py, 5.317f, .001f);
+  MOPPE_CHECK (draw.vertices ()[6].color.a < draw.vertices ()[0].color.a);
+}
+
 MOPPE_TEST (avatar_slow_steps_keep_a_planted_heel) {
   game::WalkerPose w;
   for (const float v : { .2f, .4f, .7f, 1.f, 1.4f, 2.45f }) {

@@ -59,6 +59,13 @@ namespace moppe::game {
     bool tracked = false;
   };
 
+  // Suspension at rest. The two left hubs (mirrored on the right),
+  // or the two hubs down the middle of a bike.
+  struct Tyres {
+    displacement_t front, rear;
+    meters_t front_radius {}, rear_radius {};
+  };
+
   // Side and three-quarter-front framing for MOPPE_RIDE_CAMERA
   // (capture_cameras.cc): how high above the machine's position the camera
   // aims, how far aside or ahead it stands, and how high above the aim
@@ -112,6 +119,7 @@ namespace moppe::game {
     // the soft shadow under it is (none on the water).
     meters_t undergrowth_parting {};
     meters_t shadow_radius {};
+    Tyres tyres {};
     // How high over it its waymark stands, and the waymark over the
     // other player driving it (heads_up.cc).
     DisplayColor map_colour { 0.09f, 0.09f, 0.10f };

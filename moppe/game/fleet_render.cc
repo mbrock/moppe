@@ -17,6 +17,9 @@
 #include <moppe/game/tractor_render.hh>
 #include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/vehicle_render.hh>
+#include <moppe/mov/tractor.hh>
+
+#include <algorithm>
 
 namespace moppe::game {
   namespace {
@@ -28,6 +31,72 @@ namespace moppe::game {
         const auto base =
           owner_slot == 0 ? 0xD000ULL : 0x10000ULL + owner_slot * 0x2000ULL;
         return base + i * 0x100ULL;
+      }
+
+      // Use the spring travel in the snapshot for local and companion
+      // vehicles alike. These quads batch with the existing body shadow.
+      proportion_t contact_weight (const FleetScene& s, position_t at) {
+        const auto distance = (at - s.dl.origin ()).magnitude ();
+        const auto fade = (42.f * u::m - distance) / (16.f * u::m);
+        return std::clamp (scalar_value (fade), 0.f, 1.f) * proportion[one];
+      }
+
+      void tyre (const FleetScene& s,
+                 const Mat4& frame,
+                 displacement_t hub,
+                 meters_t drop,
+                 meters_t radius,
+                 proportion_t weight) {
+        const auto centre = hub - displacement (0.f * u::m, drop, 0.f * u::m);
+        s.blob->under_tyre (
+          s.dl,
+          *s.surface,
+          position (frame.transform_point (displacement_value (centre))),
+          radius,
+          weight);
+      }
+
+      template <class Pose>
+      void contacts (const FleetScene& s, const Tyres& wheels, const Pose& p) {
+        if (wheels.front_radius <= meters_t {})
+          return;
+        const auto weight = contact_weight (s, p.position);
+        if (weight <= 0.f)
+          return;
+        if constexpr (requires { p.scale; })
+          if (p.scale != 1.f * scale_factor[one])
+            return; // A miniature on another vehicle's bed.
+        if constexpr (requires { p.front_wheel_drop; }) {
+          const auto frame = model_mesh::body_frame (p.position,
+                                                     p.render_orientation,
+                                                     p.render_normal) *
+                             Mat4::rotation (p.lean, Vec3 (0, 0, 1));
+          tyre (s,
+                frame,
+                wheels.front,
+                p.front_wheel_drop,
+                wheels.front_radius,
+                weight);
+          tyre (s,
+                frame,
+                wheels.rear,
+                p.rear_wheel_drop,
+                wheels.rear_radius,
+                weight);
+        } else if constexpr (requires { p.wheel_drop; }) {
+          const auto frame =
+            model_mesh::body_frame (p.position, p.forward, p.up);
+          for (int i = 0; i < 4; ++i) {
+            const auto hub = i < 2 ? wheels.front : wheels.rear;
+            const auto x = (i % 2 ? -1.f : 1.f) * x_of (hub);
+            tyre (s,
+                  frame,
+                  displacement (x, y_of (hub), z_of (hub)),
+                  p.wheel_drop[i],
+                  i < 2 ? wheels.front_radius : wheels.rear_radius,
+                  weight);
+          }
+        }
       }
 
       // The trailer's shadow, behind the tractor's own.
@@ -203,14 +272,32 @@ namespace moppe::game {
         return;
       const std::size_t i = static_cast<std::size_t> (m);
       if (scene.blob) {
-        const meters_t radius = machine_kind (m).shadow_radius;
+        const auto& kind = machine_kind (m);
+        const meters_t radius = kind.shadow_radius;
         if (radius > 0.0f * u::m)
           scene.blob->draw (scene.dl, *scene.surface, pose.position, radius);
-        if constexpr (requires { pose.trailer_position; })
+        contacts (scene, kind.tyres, pose);
+        if constexpr (requires { pose.trailer_position; }) {
           scene.blob->draw (scene.dl,
                             *scene.surface,
                             pose.trailer_position,
                             trailer_shadow_radius);
+          const auto weight = contact_weight (scene, pose.trailer_position);
+          if (weight > 0.f) {
+            const auto frame = model_mesh::body_frame (
+              pose.trailer_position, pose.trailer_forward, pose.trailer_up);
+            for (int k = 0; k < 2; ++k) {
+              const auto x = (k ? -1.f : 1.f) * mov::Tractor::trailer_track;
+              constexpr auto tyre_radius = mov::Tractor::trailer_radius;
+              tyre (scene,
+                    frame,
+                    displacement (x, tyre_radius, 0.f * u::m),
+                    pose.trailer_wheel_drop[k],
+                    tyre_radius,
+                    weight);
+            }
+          }
+        }
       }
       const model_mesh::ScopedVehicleStyle vehicle_guard (
         scene.vehicle_style ? &scene.vehicle_style->of (m) : nullptr);

@@ -699,6 +699,9 @@ build, test, and change the code; read this when working on a feature.
   throttle, leaving bends to the usual road assist. The value in metres
   wraps round the loop. This needs a land vehicle and a world with the
   bus road. Snowmobiles keep their snowfield.
+  Nearby tyres cast tight contact shadows on the road. They follow
+  the springs on each wheel, including the tractor's trailer and other
+  players' vehicles. They fade as the tyres lift off and beyond 26 m.
 - The jeep (`mov::Car` on `jeep_rig`, `moppe/mov/car.*`,
   `models/jeep.blend` from
   `tools/figure/jeep.py`, drawn by `game/jeep_render.*`) waits in the

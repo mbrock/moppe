@@ -23,6 +23,13 @@ namespace moppe {
                  const position_t& pos,
                  meters_t radius);
 
+      // A tight patch where the tread meets the road.
+      void under_tyre (render::DrawList& dl,
+                       const map::SurfaceGeometry& surface,
+                       const position_t& hub,
+                       meters_t radius,
+                       proportion_t weight);
+
       // Diffuse shade under the body, tight contact at each end of
       // the boot. All five discs share one texture and one draw run.
       void under_walker (render::DrawList& dl,
