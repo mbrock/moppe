@@ -210,6 +210,8 @@ namespace moppe::nhal::world {
     grass.set_yard_size (sward_params.yard_half_x,
                          sward_params.yard_half_z,
                          sward_params.yard_margin);
+    grass.hearth = core::lanes (position_value (sward_params.hearth),
+                                meters_value (sward_params.hearth_radius));
     m_block = grass;
 
     // The canopy's reach follows the projected height of the whole sward,

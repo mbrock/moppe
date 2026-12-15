@@ -637,7 +637,15 @@ namespace moppe::game {
       if (!peer.snapshot)
         continue;
       rebase_snapshot (*peer.snapshot, subject, period);
-      const CompanionSnapshot& theirs = *peer.snapshot;
+      CompanionSnapshot& theirs = *peer.snapshot;
+      // Peers already send the frying progress. Reconstruct the
+      // automatic turn locally, without another network timer.
+      if (theirs.pan_on && theirs.walker && !theirs.lying_down ())
+        tend_pan (*theirs.walker,
+                  theirs.pan_place,
+                  theirs.pan_yaw,
+                  9.f * u::s * theirs.pan_cooked.numerical_value_in (one),
+                  Pan::auto_turn);
       if (theirs.mode == Doing::on_foot () && theirs.walker &&
           theirs.walker->skate.equipped && !theirs.lying_down ()) {
         peer.snow.last.reset ();
@@ -855,6 +863,9 @@ namespace moppe::game {
         .pan_mushrooms = pan,
         .pan_fish = theirs.pan_has_fish ? &theirs.pan_fish : nullptr,
         .pan_eggs = theirs.pan_eggs,
+        .pan_motion =
+          pan_motion (9.f * u::s * theirs.pan_cooked.numerical_value_in (one),
+                      Pan::auto_turn),
         .walker = draw_walker ? &*theirs.walker : nullptr,
         .basket = basket,
         .glider = theirs.glider ? &*theirs.glider : nullptr,

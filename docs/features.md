@@ -204,7 +204,12 @@ build, test, and change the code; read this when working on a feature.
   (`tools/record OUT.mp4 supper`) forages three, lights a fire, fries,
   and eats. Eggs from a barn's nest boxes (`Basket::eggs`) fry too,
   after a fish and before the mushrooms (`Pan::eggs`), and mend as much
-  as a mushroom each.
+  as a mushroom each. The camera pushes in as the cook sets down the
+  pan. Between 2.8 and 5.35 seconds, tap `E` (pad `A`) to turn the fish,
+  toss the mushrooms or shake the eggs. Leave it and the cook does it
+  automatically. Move, look about or use `Tab` to leave the shot early.
+  The food keeps cooking, so you can return later. In multiplayer
+  companions reconstruct the automatic turn from frying progress.
 - Fishing (`moppe/game/fishing.*`): on foot facing open water at least
   a third of a metre deep within eleven metres, `E` (controller `A`)
   casts a float (`Line`, in `GameLogicState::m_fishing`). It rides the

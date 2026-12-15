@@ -220,6 +220,46 @@ MOPPE_TEST (the_fire_catches_burns_and_dies) {
                0.0f);
 }
 
+MOPPE_TEST (cooking_shot_turns_once_and_releases_when_dismissed) {
+  Pan pan = pan_set_on (position (Vec3 (0, 0, 1.3f)), position_t {});
+  pan.since = play_time (100.);
+  pan.watch_until = play_time (112.);
+  MOPPE_CHECK (pan_focus (pan, pan.since) == proportion_t {});
+  MOPPE_CHECK (pan_focus (pan, play_time (102.)) == 1.f * proportion[one]);
+  MOPPE_CHECK (!can_turn (pan, play_time (102.)));
+  MOPPE_CHECK (can_turn (pan, play_time (103.)));
+  MOPPE_CHECK (!can_turn (pan, play_time (105.4)));
+  pan.turn_at = 3.f * u::s;
+  MOPPE_CHECK (!can_turn (pan, play_time (104.)));
+  MOPPE_CHECK (pan_motion (3.43f * u::s, pan.turn_at).flight > .10f * u::m);
+  const auto settled = pan_motion (4.1f * u::s, pan.turn_at);
+  MOPPE_CHECK (settled.turned == 1.f * proportion[one]);
+  MOPPE_CHECK (settled.flight == meters_t {});
+  MOPPE_CHECK (abs (settled.lift) < .001f * u::m);
+  pan.watch_until = play_time (100.7);
+  const auto early = pan_focus (pan, pan.watch_until);
+  MOPPE_CHECK (early > proportion_t {} && early < 1.f * proportion[one]);
+  MOPPE_CHECK (pan_focus (pan, play_time (101.)) < early);
+  MOPPE_CHECK (pan_focus (pan, play_time (101.6)) == proportion_t {});
+  MOPPE_CHECK (pan_cooked (pan, play_time (109.)) == 1.f * doneness[one]);
+}
+
+MOPPE_TEST (the_cooking_hand_tracks_the_pitch_of_the_pan) {
+  WalkerPose walker;
+  const auto pan = pan_set_on (position (Vec3 (0, 0, 1.3f)), walker.position);
+  for (int i = 0; i < 60; ++i) {
+    const auto age = (4.f + i / 60.f) * u::s;
+    tend_pan (walker, pan.place, pan.yaw, age, 4.f * u::s);
+    const auto pose = pose_avatar (walker, age);
+    const auto reach = hand_grip (pose, 1) - walker.position;
+    MOPPE_CHECK_NEAR (
+      meters_value ((reach - walker.pan_grip).magnitude ()), 0.f, .009f);
+  }
+  walker.heading = -walker.heading;
+  tend_pan (walker, pan.place, pan.yaw, 4.f * u::s, Pan::auto_turn);
+  MOPPE_CHECK (walker.tending == proportion_t {});
+}
+
 MOPPE_TEST (mushrooms_fry_then_keep_then_burn) {
   const Pan pan = [] {
     Pan set =

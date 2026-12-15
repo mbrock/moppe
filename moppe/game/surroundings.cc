@@ -13,6 +13,7 @@
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -360,6 +361,16 @@ namespace moppe::game {
       GameLogicState& logic = session.logic ();
       Camp& camp = logic.m_camp;
       const play_time_t now = logic.m_total_time;
+      // Watching a meal never locks movement or the camera. Once
+      // dismissed it stays dismissed, even upon walking back to eat.
+      if (now < camp.pan.watch_until &&
+          (logic.m_doing != Doing::on_foot () || camp.resting ||
+           input.cycle_camera || input.boost > .1f * proportion[one] ||
+           abs (input.drive) > .08f * control_signal[one] ||
+           abs (input.turn) > .08f * control_signal[one] ||
+           abs (input.look_yaw) + abs (input.look_pitch) > .012f * u::rad ||
+           !beside_pan (session)))
+        camp.pan.watch_until = now;
       scale_factor_t haste = 1.0f * scale_factor[one];
       control_signal_t push = 0.0f * control_signal[one];
       if (logic.m_doing != Doing::on_foot ()) {
@@ -614,7 +625,12 @@ namespace moppe::game {
                                        along (side, -0.5f * u::m) })
       if (abs (ground_at (around, shift (hearth, off)) - ground) > 0.22f * u::m)
         return std::nullopt;
-    return hearth;
+    // Keep the dry, level-ground test on the simulation surface. Seat
+    // the stones and everything they carry on the actual near triangles,
+    // just as we do for the hiker's boots. Only the plan position is
+    // used for reach, including when a companion cooks on this fire.
+    const auto bed = mov::mesh_contact (*around.surface, plan (hearth));
+    return at_height (plan (hearth), bed.height);
   }
 
   std::optional<position_t> fire_at_hand (const GameSession& session,
@@ -660,6 +676,8 @@ namespace moppe::game {
     const Camp& camp = logic.m_camp;
     const Basket& basket = logic.m_basket;
     if (beside_pan (session)) {
+      if (can_turn (camp.pan, logic.m_total_time))
+        return Supper::turn;
       const doneness_t cooked = pan_cooked (camp.pan, logic.m_total_time);
       return cooked < 1.0f * doneness[one]   ? Supper::frying
              : cooked > 1.4f * doneness[one] ? Supper::eat_burnt
@@ -937,6 +955,7 @@ namespace moppe::game {
       Pan pan = pan_set_on (*fire_at_hand (session, around),
                             session.walker ().position ());
       pan.since = now;
+      pan.watch_until = now + 12.0 * si::second;
       pan.next_steam = now + 1.0 * si::second;
       // A fish first, if there is one, and mushrooms beside it.
       Creel& creel = logic.m_fishing.creel;
@@ -963,6 +982,9 @@ namespace moppe::game {
       camp.pan = pan;
       break;
     }
+    case Supper::turn:
+      camp.pan.turn_at = seconds_between (now, camp.pan.since);
+      break;
     case Supper::eat:
     case Supper::eat_burnt:
       // Eating mends the walker, less so what was left to burn.
@@ -973,6 +995,7 @@ namespace moppe::game {
       camp.ate_fish = camp.pan.has_fish;
       camp.ate = camp.pan.fish;
       camp.ate_time = now;
+      camp.pan.watch_until = std::min (camp.pan.watch_until, now);
       camp.pan.on = false;
       logic.m_health = std::min (
         100.0f * health[one],

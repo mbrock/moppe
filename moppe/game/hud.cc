@@ -3033,6 +3033,41 @@ namespace moppe {
       if (m_hidden)
         return;
 
+      if (st.cooking > .52f * proportion[one] && !st.phone_open) {
+        m_last_chart_view.reset ();
+        hud_state (dl);
+        const auto strength = opacity_value (
+          ease (((st.cooking.numerical_value_in (one) - .52f) / .48f) *
+                opacity[one]));
+        const auto fraction =
+          std::clamp (st.frying.numerical_value_in (one), 0.f, 1.f);
+        const points_t half = std::min (107.f * u::pt, .29f * width);
+        const points_t y = height - 31.f * u::pt;
+        dl.begin (render::Prim::Quads);
+        dl.color (.035f, .023f, .015f, .69f * strength);
+        dl.vertex (0, points_value (height));
+        dl.vertex (points_value (width), points_value (height));
+        dl.color (0, 0, 0, 0);
+        dl.vertex (points_value (width), points_value (y - 73.f * u::pt));
+        dl.vertex (0, points_value (y - 73.f * u::pt));
+        dl.end ();
+        const auto progress = [&] (points_t end, points_t thickness) {
+          dl.line (points_value (.5f * width - half),
+                   points_value (y),
+                   points_value (end),
+                   points_value (y),
+                   points_value (thickness));
+        };
+        if (fraction > 0) {
+          dl.color (1, .95f, .83f, .34f * strength);
+          progress (.5f * width + half, 2.f * u::pt);
+          dl.color (1, .77f, .35f, strength);
+          progress (.5f * width + (2.f * fraction - 1.f) * half, 3.f * u::pt);
+        }
+        dl.state (render::DrawState ());
+        draw_prompts (text, st, dt, width, height);
+        return;
+      }
       draw_chart (dl, text, st, dt, width, height);
       if (!st.phone_open) {
         draw_waymarks (text, st, dt, width, height);

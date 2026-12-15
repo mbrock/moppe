@@ -69,16 +69,26 @@ namespace moppe::game {
 
     if (player.hung)
       draw_hammock (dl, player.hammock, player.hammock_load, player.swing);
-    if (player.hearth_laid)
+    // Only build the tiny hardware and oil bubbles near the camera.
+    // The light and flame remain visible from across the lake.
+    if (player.hearth_laid &&
+        (player.hearth - dl.origin ()).magnitude () < 110.f * u::m)
       draw_hearth (dl, player.hearth, player.fire_burn);
-    if (player.pan_on) {
+    if (player.pan_on &&
+        (player.pan_place - dl.origin ()).magnitude () < 58.f * u::m) {
+      // Walking away leaves a pan frying quietly on the stones.
+      const bool attended =
+        player.walker &&
+        (player.walker->position - player.pan_place).magnitude () < pan_reach;
       draw_pan (dl,
                 player.pan_place,
                 player.pan_yaw.numerical_value_in (u::rad) * u::rad,
                 player.pan_mushrooms,
                 player.pan_cooked,
                 player.pan_fish,
-                player.pan_eggs);
+                player.pan_eggs,
+                attended ? player.pan_motion : PanMotion {},
+                time);
     }
 
     if (player.walker && player.place_rest.kind != PlaceRest::Kind::none &&

@@ -14,6 +14,7 @@
     '((window :vec4)               ; first cell x, z, tiles per side, tile m
       (lattice :vec4)              ; 1/step x, 1/step z, height scale, samples
       (habitat :vec4)              ; window reach, density, 0, focal pixels
+      (hearth :vec4)               ; fire ring and trodden radius
       (interaction :vec4)          ; the mover's position, footprint radius
       (stand-field :vec4)          ; have stand, 1 / period x, z, 0
       (bare :vec4)                 ; a floor's middle x, z, its length's x, z
@@ -276,9 +277,11 @@
           (abs (- (* (swizzle d :y) (swizzle axis :x))
                   (* (swizzle d :x) (swizzle axis :y)))))))
 
-(define-shader-function yard-cover (xz house house-size barn barn-size)
+(define-shader-function yard-cover (xz house house-size barn barn-size fire)
   (let* ((zero-m (quantity 0.0 :quantity :distance :unit :metre))
          (eps-m (quantity 0.001 :quantity :distance :unit :metre))
+         (offset (- xz (swizzle fire :xz)))
+         (radius (swizzle fire :w))
          (hl (pad-local xz house))
          (hx (- (assume-quantity (swizzle hl :x)
                                  :quantity :distance :unit :metre)
@@ -298,7 +301,8 @@
          (margin (swizzle barn-size :z))
          (outside-m (interpret (sqrt (+ (* ox ox) (* oy oy)))
                                :quantity :distance :unit :metre)))
-    (* (step 0.0 (representation (max hx hy)))
+    (* (step (* radius radius) (dot offset offset))
+       (step 0.0 (representation (max hx hy)))
        (step 0.0 (representation (max bx by)))
        (if (> margin zero-m)
            (mix 0.12 1.0 (representation
@@ -437,7 +441,7 @@
                                     near-road))
                  (clear (* (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
                            (- 1.0 (swizzle verge :x))
-                           (yard-cover centre bare bare-size yard yard-size)))
+                           (yard-cover centre bare bare-size yard yard-size hearth)))
                  (heather (grass-medium-heather medium))
                  (wanted (* leaf (shoot-detail pixels heather) fade 64.0 clear))
                  (identity (cell-identity cell))
@@ -1561,7 +1565,7 @@
            (faces (road-faces road-segments road-index field-xz
                               (swizzle ground-position :y) road-found))
            (verge (road-verge road-segments road-index field-xz road-found))
-           (open (* (yard-cover field-xz bare bare-size yard yard-size)
+           (open (* (yard-cover field-xz bare bare-size yard yard-size hearth)
                     (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
                     (- 1.0 (swizzle verge :x))))
            ;; Beer-Lambert coverage of the upper leaves this rung owns.
@@ -1774,7 +1778,7 @@
                                         road-found))
                      (verge (road-verge road-segments road-index centre
                                         road-found))
-                     (open (* (yard-cover centre bare bare-size yard yard-size)
+                     (open (* (yard-cover centre bare bare-size yard yard-size hearth)
                               (- 1.0 (max (swizzle faces :x)
                                           (swizzle faces :y)))
                               (- 1.0 (swizzle verge :x))))

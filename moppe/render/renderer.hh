@@ -279,6 +279,9 @@ namespace moppe {
       meters_t yard_half_x = 0.0f * u::m;
       meters_t yard_half_z = 0.0f * u::m;
       meters_t yard_margin = 0.0f * u::m;
+      // The trodden circle of the nearest player's fire ring.
+      position_t hearth {};
+      meters_t hearth_radius {};
     };
 
     // One stable individual, still expressed in physical and bounded domain

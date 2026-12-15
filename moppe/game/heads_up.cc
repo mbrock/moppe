@@ -136,6 +136,10 @@ namespace moppe::game {
           return fish   ? Words { "Fry the fish", "Fish to fry" }
                  : eggs ? Words { "Fry the eggs", "Eggs to fry" }
                         : Words { "Fry the mushrooms", "Mushrooms to fry" };
+        case Supper::turn:
+          return same (fish   ? "Flip the fish"
+                       : eggs ? "Shake the pan"
+                              : "Toss the mushrooms");
         case Supper::frying:
           return same (fish   ? "The fish is frying"
                        : eggs ? "The eggs are frying"
@@ -875,6 +879,11 @@ namespace moppe::game {
   void HeadsUp::add_camp_readings (HudState& state, const HudWorld& w) {
     const Camp& camp = w.session.logic ().m_camp;
     state.resting = camp.resting;
+    const auto now = w.session.logic ().m_total_time;
+    if (!camp.resting && w.session.logic ().m_doing == Doing::on_foot ()) {
+      state.cooking = pan_focus (camp.pan, now);
+      state.frying = pan_cooked (camp.pan, now);
+    }
     state.clock = w.sky.clock;
     if (seconds_between (w.session.logic ().m_total_time, camp.ate_time) <
         6.0f * u::s) {

@@ -606,7 +606,9 @@ namespace moppe::game {
         input.light_fire = press (m_state.supper_since + 4.2f * u::s) > 0.0f &&
                            !s.session.logic ().m_camp.fire;
         input.use = press (7.5f * u::s + m_state.supper_since) > 0.0f ||
-                    press (19.0f * u::s + m_state.supper_since) > 0.0f;
+                    press (11.4f * u::s + m_state.supper_since) > 0.0f ||
+                    (s.session.logic ().m_camp.pan.on &&
+                     press (19.0f * u::s + m_state.supper_since) > 0.0f);
         return input;
       }
       input.look_pitch =
@@ -732,7 +734,7 @@ namespace moppe::game {
       const position_t legs[3] = {
         position (barn.transform_point (Vec3 (-1.0f, 0, 2.6f))),
         position (barn.transform_point (Vec3 (0.0f, 0, 7.0f))),
-        position (barn.transform_point (Vec3 (2.5f, 0, 9.5f))),
+        position (barn.transform_point (Vec3 (-2.4f, 0, 10.1f))),
       };
       if (m_state.egg_leg == 0)
         m_state.egg_leg = 1;
@@ -762,7 +764,8 @@ namespace moppe::game {
         input.light_fire = press (m_state.supper_since + 3.2f * u::s) > 0.0f &&
                            !s.session.logic ().m_camp.fire;
         input.use = press (6.5f * u::s + m_state.supper_since) > 0.0f ||
-                    press (18.0f * u::s + m_state.supper_since) > 0.0f;
+                    (s.session.logic ().m_camp.pan.on &&
+                     press (18.0f * u::s + m_state.supper_since) > 0.0f);
         return input;
       }
       // Walk to the nearest mushroom, turning toward it, and pick it

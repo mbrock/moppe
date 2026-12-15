@@ -111,7 +111,7 @@ namespace moppe::game {
   // What there is to do about supper where the walker stands: fry what
   // the basket and the creel hold on a fire at hand, wait while it
   // fries, or eat it, done or burnt.
-  enum class Supper : std::uint8_t { none, fry, frying, eat, eat_burnt };
+  enum class Supper : std::uint8_t { none, fry, frying, turn, eat, eat_burnt };
   Supper supper_at_hand (const GameSession& session,
                          const Surroundings& around);
   // The beacon a walker stands at, if any.

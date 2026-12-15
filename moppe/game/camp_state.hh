@@ -38,6 +38,10 @@ namespace moppe::game {
     // Eggs from the basket, each taking a mushroom's room.
     int eggs = 0;
     play_time_t next_steam = play_time (0.0);
+    // A turn is optional. The cook handles it if the player just watches.
+    static constexpr seconds_t auto_turn = 5.35f * u::s;
+    seconds_t turn_at = auto_turn;
+    play_time_t watch_until = play_time (-100.0);
   };
 
   // A sanctuary's beacon (game/places.hh): when it was last lit, and

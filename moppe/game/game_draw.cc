@@ -345,13 +345,17 @@ namespace moppe {
             m_pan_contents.push_back (m_mushrooms.site (camp.pan.mushrooms[i]));
       }
 
+      const auto watching = pan_focus (camp.pan, now);
+      const bool over_pan = watching > .94f * proportion[one] &&
+                            actors.active_mode == Doing::on_foot () &&
+                            !camp.resting && !m_customizer.open ();
       const PlayerRenderState local_player {
         .owner_slot = 0,
         .outfit = m_company.outfit,
         .avatar_style = &m_customization.avatar,
         .vehicle_style = &m_customization.vehicle,
-        .headless = helmet,
-        .hide_walker = helmet,
+        .headless = helmet || over_pan,
+        .hide_walker = helmet && !over_pan,
         .fleet = &actors.fleet,
         .riders = riders,
         .equip = &logic ().m_equip,
@@ -373,13 +377,15 @@ namespace moppe {
         .hearth_laid = hearth_laid (camp),
         .hearth = camp.hearth,
         .fire_burn = fire_burn (camp, now),
-        .pan_on = camp.pan.on,
+        .pan_on = camp.pan.on || watching > proportion_t {},
         .pan_place = camp.pan.place,
         .pan_yaw = camp.pan.yaw,
         .pan_cooked = pan_cooked (camp.pan, now),
         .pan_mushrooms = m_pan_contents,
-        .pan_fish = camp.pan.has_fish ? &camp.pan.fish : nullptr,
-        .pan_eggs = camp.pan.eggs,
+        .pan_fish = camp.pan.on && camp.pan.has_fish ? &camp.pan.fish : nullptr,
+        .pan_eggs = camp.pan.on ? camp.pan.eggs : 0,
+        .pan_motion =
+          pan_motion (seconds_between (now, camp.pan.since), camp.pan.turn_at),
         .walker = actors.walker ? &*actors.walker : nullptr,
         .basket = m_basket_contents,
         .glider = actors.glider ? &*actors.glider : nullptr,
@@ -704,6 +710,22 @@ namespace moppe {
                            true,
                            0.35f * u::m,
                            0 * u::m);
+      // Never let a patch of fern or tall grass stick through the pan.
+      // Keep the building masks independent of this small clearing.
+      meters_t nearest_fire = undergrowth.reach;
+      const auto clear_fire = [&] (const position_t& spot) {
+        const auto d = length (plan (spot) - eye);
+        if (d < nearest_fire) {
+          nearest_fire = d;
+          undergrowth.hearth = spot;
+          undergrowth.hearth_radius = 1.14f * u::m;
+        }
+      };
+      if (hearth_laid (logic ().m_camp))
+        clear_fire (logic ().m_camp.hearth);
+      for (const auto& peer : m_company.snapshots ())
+        if (peer.hearth_laid)
+          clear_fire (peer.hearth);
       r.draw_undergrowth (undergrowth);
     }
 

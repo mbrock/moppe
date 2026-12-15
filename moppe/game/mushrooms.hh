@@ -21,6 +21,9 @@ namespace moppe::game {
   // How done a mushroom is over the fire (quantities.hh's doneness).
   using doneness_t = quantity<doneness[one], float>;
 
+  // Height as drawn at unit scale, for fitting a portion in the pan.
+  meters_t mushroom_stature (MushroomKind kind);
+
   // What a walker calls it, singular and plural.
   const char* mushroom_name (MushroomKind kind);
   const char* mushroom_plural (MushroomKind kind);

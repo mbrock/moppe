@@ -8,7 +8,7 @@
 // airborne body (walker, glider, pogo stick, parachute).
 
 #include <moppe/game/blob_shadow.hh>
-#include <moppe/game/camp_state.hh>
+#include <moppe/game/camp.hh>
 #include <moppe/game/customization.hh>
 #include <moppe/game/fire_hose.hh>
 #include <moppe/game/fleet_render.hh>
@@ -67,6 +67,7 @@ namespace moppe::game {
     std::span<const MushroomSite> pan_mushrooms;
     const Fish* pan_fish = nullptr;
     int pan_eggs = 0;
+    PanMotion pan_motion {};
 
     // Active on-foot / airborne / carried-equipment body.
     const WalkerPose* walker = nullptr;

@@ -256,6 +256,9 @@ namespace moppe::game {
     // basket. The inventory itself transfers on the button press.
     static constexpr seconds_t pick_time = .83f * u::s;
     seconds_t pick_age = pick_time;
+    // From the walker's feet to the centre of the moving pan grip.
+    displacement_t pan_grip {};
+    proportion_t tending {}, bite {};
     Walker::Skating skate {};
     inclination_t look_pitch = 0.0f * inclination[u::rad];
     // Hauling: where the rope in the right hand is tied.

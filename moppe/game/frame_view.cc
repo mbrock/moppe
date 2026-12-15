@@ -4,6 +4,7 @@
 #include <moppe/game/fishing.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/weather.hh>
+#include <moppe/gfx/signal.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -11,6 +12,57 @@
 
 namespace moppe::game {
   namespace {
+    // Keep the walk camera running under the shot. Moving away can
+    // dissolve back into that actual view without resetting its spring,
+    // the walker's heading or the chosen first/third person mode.
+    void supper_camera (FrameCamera& camera,
+                        const Pan& pan,
+                        play_time_t now,
+                        proportion_t close) {
+      if (close <= proportion_t {})
+        return;
+      const seconds_t age = seconds_between (now, pan.since);
+      const auto weight = close.numerical_value_in (one);
+      const auto ratio = camera.aspect.numerical_value_in (one);
+      const auto yaw = pan.yaw.numerical_value_in (u::rad) * u::rad;
+      const auto out =
+        unit_direction (Vec3 (libm::cos (yaw), 0, libm::sin (yaw)));
+      const auto across =
+        unit_direction (Vec3 (-libm::sin (yaw), 0, libm::cos (yaw)));
+      const auto up = unit_direction (Vec3 (0, 1, 0));
+      const auto room = std::clamp (.96f / ratio, 1.f, 2.45f);
+      const auto track = along (out, .295f * u::m) +
+                         along (across, .255f * u::m) +
+                         along (up, .461f * u::m);
+      const auto lift = 4.f * weight * (1.f - weight);
+      const auto start = camera.position - pan.place;
+      const auto offset = start * (1.f - weight) + track * (room * weight) +
+                          along (across, .78f * u::m * lift) +
+                          along (up, .37f * u::m * lift);
+      const auto eye = pan.place + quantity_cast<isq::position_vector> (offset);
+      const auto follow = pan_motion (age, pan.turn_at);
+      const auto above =
+        .014f * u::m + .58f * follow.lift + .41f * follow.flight;
+      // Work in the pan frame to keep the slow push steady even tens
+      // of kilometres from the world origin.
+      const auto aim = along (up, above) + along (out, .043f * u::m) - offset;
+      const auto close_dir =
+        direction_of (quantity_cast<isq::displacement> (aim));
+      const auto dir = direction_value (camera.forward) * (1.f - weight) +
+                       direction_value (close_dir) * weight;
+      if (length2 (dir) < 1.e-6f)
+        return;
+      camera.position = eye;
+      camera.forward = unit_direction (normalized (dir));
+      camera.view = Mat4::look_at (Vec3 (),
+                                   direction_value (camera.forward),
+                                   Vec3 (0, 1, 0)) *
+                    Mat4::translation (-position_value (eye));
+      const auto settle = band (1.f * u::s, 8.5f * u::s, age);
+      const auto lens = (49.f - 7.f * settle.numerical_value_in (one)) * u::deg;
+      camera.field_of_view += (lens - camera.field_of_view) * weight;
+    }
+
     // Chase lens opens from 64 deg on foot to 70 deg parked/slow driving and
     // up to 86 deg flat out.
     constexpr degrees_t CHASE_SPEED_WIDENING = 22.0f * u::deg;
@@ -357,6 +409,13 @@ namespace moppe::game {
                                     : gameplay_field_of_view (input);
     result.camera.aspect = std::max (0.01f * aspect_ratio[one], input.aspect);
     result.camera.view = input.selected_camera.view;
+    const proportion_t cooking =
+      !cinematic && logic.m_doing == Doing::on_foot () &&
+          !logic.m_camp.resting && !input.hide_player && !input.reveal_player
+        ? pan_focus (logic.m_camp.pan, logic.m_total_time)
+        : proportion_t {};
+    supper_camera (
+      result.camera, logic.m_camp.pan, logic.m_total_time, cooking);
 
     // Hard landings rotate only the reading of the riding camera.  The camera
     // body stays where simulation placed it, and cinematics/inspection views
@@ -566,6 +625,19 @@ namespace moppe::game {
       result.actors.walker->canteen =
         canteen_pose (logic.m_canteen, logic.m_total_time);
       result.actors.walker->holding_phone = logic.m_holding_phone;
+      const Camp& camp = logic.m_camp;
+      if (camp.pan.on && !camp.resting) {
+        tend_pan (*result.actors.walker,
+                  camp.pan.place,
+                  camp.pan.yaw,
+                  seconds_between (logic.m_total_time, camp.pan.since),
+                  camp.pan.turn_at);
+      } else if (!camp.resting) {
+        const auto since = seconds_between (logic.m_total_time, camp.ate_time);
+        result.actors.walker->bite =
+          quantity_cast<proportion> (band (.11f * u::s, .76f * u::s, since) *
+                                     band (1.59f * u::s, 1.03f * u::s, since));
+      }
       const Basket& basket = logic.m_basket;
       if (!basket.last_egg && !basket.last_refused &&
           basket.used < basket.picked.size () && !logic.m_camp.resting)
@@ -660,6 +732,18 @@ namespace moppe::game {
                                            speed,
                                            subject_distance,
                                            logic.m_look_pitch));
+    if (cooking > .8f * proportion[one] && !input.override_depth_of_field) {
+      const auto range = length (position_value (logic.m_camp.pan.place) -
+                                 position_value (result.camera.position)) *
+                         u::m;
+      result.depth_of_field = {
+        .focus_distance = .668f * range,
+        .max_blur = 10.f * u::pt *
+                    band (.8f * proportion[one], 1.f * proportion[one], cooking)
+                      .numerical_value_in (one),
+        .far_strength = 1.f * proportion[one],
+      };
+    }
     result.motion_blur_amount = cinematic
                                   ? input.cinematic_motion_blur
                                   : motion_blur_for (logic.m_doing, speed);

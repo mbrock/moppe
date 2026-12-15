@@ -542,6 +542,10 @@ namespace moppe::game {
     }
   }
 
+  meters_t mushroom_stature (MushroomKind kind) {
+    return mushroom_height (MushroomSite { .kind = kind });
+  }
+
   const char* mushroom_name (MushroomKind kind) {
     return row (kind).name;
   }

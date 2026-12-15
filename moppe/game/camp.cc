@@ -6,6 +6,7 @@
 #include <moppe/gfx/signal.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numeric>
@@ -874,6 +875,71 @@ namespace moppe::game {
                        quantity_cast<doneness> ((age - keeping) / burning));
   }
 
+  proportion_t pan_focus (const Pan& pan, play_time_t now) {
+    if (pan.watch_until <= pan.since)
+      return {};
+    const auto age =
+      seconds_between (std::min (now, pan.watch_until), pan.since);
+    const auto leaving = seconds_between (now, pan.watch_until);
+    return quantity_cast<proportion> (
+      band (.07f * u::s, 1.31f * u::s, age) *
+      band (.82f * u::s, seconds_t {}, leaving));
+  }
+
+  bool can_turn (const Pan& pan, play_time_t now) {
+    const auto age = seconds_between (now, pan.since);
+    return pan.on && pan.turn_at == Pan::auto_turn && age >= 2.8f * u::s &&
+           age < Pan::auto_turn;
+  }
+
+  PanMotion pan_motion (seconds_t age, seconds_t turn_at) {
+    const seconds_t since = age - turn_at;
+    // A little dip, snap up, then catch the food as it comes down.
+    const auto phase = std::clamp (seconds_value (since) / .94f, 0.f, 1.f);
+    const auto snap = libm::sin (3.141593f * phase * u::rad);
+    const auto takeoff =
+      std::clamp ((seconds_value (since) - .19f) / .48f, 0.f, 1.f);
+    const auto arc = 4.f * takeoff * (1.f - takeoff);
+    const auto set_down =
+      1.f - band (seconds_t {}, .62f * u::s, age).numerical_value_in (one);
+    return { .lift = (.155f * set_down + .047f * snap * snap) * u::m,
+             .flight = .104f * arc * u::m,
+             .pitch =
+               (.18f * set_down - .23f * snap * std::sin (phase * 6.283185f)) *
+               u::rad,
+             .turned = takeoff * proportion[one] };
+  }
+
+  void tend_pan (WalkerPose& walker,
+                 const position_t& place,
+                 heading_t yaw,
+                 seconds_t age,
+                 seconds_t turn_at) {
+    using namespace camp_parts;
+    // The wood grip is 35 cm out along the local +z axis. Follow the
+    // tilt of the pan, even in the middle of a flip. Release it when
+    // walking past, turning away, or cooking from beyond arm's reach.
+    const auto offset = place - walker.position;
+    const auto out = compass (yaw.numerical_value_in (u::rad) * u::rad);
+    const auto facing =
+      dot (direction_value (walker.heading), -direction_value (out)) * one;
+    walker.tending = quantity_cast<proportion> (
+      band (seconds_t {}, .61f * u::s, age) *
+      band (8.95f * u::s, 7.1f * u::s, age) *
+      band (.36f * one, .87f * one, facing) *
+      band (1.36f * u::m,
+            .97f * u::m,
+            length (plan (place) - plan (walker.position))));
+    if (walker.tending <= proportion_t {})
+      return;
+    const auto motion = pan_motion (age, turn_at);
+    const auto c = libm::cos (motion.pitch);
+    const auto s = libm::sin (motion.pitch);
+    walker.pan_grip = quantity_cast<isq::displacement> (
+      offset + along (out, (.35f * c + .065f * s) * u::m) +
+      along (world_up, motion.lift + (.065f * c - .35f * s) * u::m));
+  }
+
   Pan pan_set_on (const position_t& hearth, const position_t& feet) {
     using namespace camp_parts;
     const displacement_t toward = flat (feet - hearth);
@@ -894,110 +960,278 @@ namespace moppe::game {
                  std::span<const MushroomSite> mushrooms,
                  doneness_t cooked,
                  const Fish* fish,
-                 int eggs) {
+                 int eggs,
+                 PanMotion motion,
+                 seconds_t time) {
     using namespace camp_parts;
-    constexpr meters_t radius = 0.17f * u::m;
-    constexpr meters_t wall = 0.045f * u::m;
-    constexpr int rim = 14;
+    // Local to the pan. +z runs down the handle, +x from the head of
+    // the fish to its tail. Even the oil film is stable on a long hike.
+    const direction_t handle = compass (yaw);
+    const auto right = unit_of (cross (world_up, handle));
+    dl.push ();
+    dl.mult (Mat4::basis (direction_value (right),
+                          direction_value (world_up),
+                          direction_value (handle),
+                          position_value (place)));
+    dl.translate (displacement (meters_t {}, motion.lift, meters_t {}));
+    dl.rotate (motion.pitch, east);
     render::DrawState solid;
     solid.cull = false;
     dl.state (solid);
     dl.lit (true);
     dl.fogged (true);
     dl.begin (render::Prim::Triangles);
-    const auto round = [&] (int i, meters_t r, meters_t height) {
-      return place + shift (along (compass (tau * i / rim), r)) +
-             shift (along (world_up, height));
+    // Spun iron, blue-black on the outside, the lip worn bright.
+    constexpr auto steel = DisplayColor (.35f, .37f, .385f);
+    constexpr auto oiled = DisplayColor (.119f, .105f, .084f);
+    constexpr auto iron = DisplayColor (.088f, .101f, .116f);
+    constexpr auto ash = DisplayColor (.47f, .232f, .091f);
+    constexpr auto brass = DisplayColor (.70f, .47f, .215f);
+    struct Section {
+      meters_t r, y;
+      DisplayColor color;
     };
-    constexpr meters_t floor = 0.0f * u::m;
-    // The floor, glistening a little, and the wall round it.
-    dl.color (0.11f, 0.10f, 0.10f);
-    dl.normal (world_up);
-    for (int i = 0; i < rim; ++i) {
-      dl.vertex (place);
-      dl.vertex (round (i + 1, radius, floor));
-      dl.vertex (round (i, radius, floor));
+    constexpr Section profile[] = {
+      { .0f * u::m, .0f * u::m, oiled },
+      { .144f * u::m, .0f * u::m, oiled },
+      { .159f * u::m, .003f * u::m, { .135f, .124f, .11f } },
+      { .17f * u::m, .010f * u::m, iron },
+      { .182f * u::m, .042f * u::m, { .163f, .16f, .157f } },
+      { .183f * u::m, .049f * u::m, steel },
+      { .188f * u::m, .0505f * u::m, { .56f, .55f, .52f } },
+      { .191f * u::m, .047f * u::m, steel },
+      { .190f * u::m, .042f * u::m, iron },
+      { .176f * u::m, .004f * u::m, { .125f, .133f, .141f } },
+      { .16f * u::m, -.008f * u::m, iron },
+      { .0f * u::m, -.008f * u::m, iron },
+    };
+    constexpr int rim = 48;
+    std::array<direction_t, rim + 1> radial;
+    for (int j = 0; j <= rim; ++j)
+      radial[j] = compass (tau * j / rim);
+    for (std::size_t i = 1; i < std::size (profile); ++i) {
+      const auto& a = profile[i - 1];
+      const auto& b = profile[i];
+      if (i <= 2)
+        dl.material (.21f, .31f, .54f);
+      else if (i >= 5 && i <= 8)
+        dl.material (.68f, .29f, .19f);
+      else
+        dl.material (.38f, .51f, .11f);
+      const auto put = [&] (const Section& v, int j) {
+        dl.normal (
+          unit_of (along (world_up, b.r - a.r) - along (radial[j], b.y - a.y)));
+        dl.color (v.color);
+        dl.vertex (along (radial[j], v.r) + along (world_up, v.y));
+      };
+      for (int j = 0; j < rim; ++j) {
+        put (a, j);
+        put (b, j + 1);
+        put (b, j);
+        put (a, j);
+        put (a, j + 1);
+        put (b, j + 1);
+      }
     }
-    dl.color (0.07f, 0.07f, 0.075f);
-    for (int i = 0; i < rim; ++i) {
-      const radians_t a = tau * (i + 0.5f) / rim;
-      dl.normal (
-        unit_of (displacement (Vec3 (libm::cos (a), 0.4f, libm::sin (a)))));
-      dl.vertex (round (i, radius, floor));
-      dl.vertex (round (i + 1, radius, floor));
-      dl.vertex (round (i + 1, radius * 1.1f, wall));
-      dl.vertex (round (i, radius, floor));
-      dl.vertex (round (i + 1, radius * 1.1f, wall));
-      dl.vertex (round (i, radius * 1.1f, wall));
+    const auto at = [] (auto x, auto y, auto z) {
+      return position (Vec3 (x, y, z));
+    };
+    // Two rivets through a forged yoke, a turned ash grip and ferrules.
+    dl.material (.62f, .34f, .15f);
+    for (const int side : { -1, 1 }) {
+      dl.color (steel);
+      tube (dl,
+            at (side * .023f, .033f, .178f),
+            at (side * .006f, .049f, .242f),
+            .0065f * u::m,
+            8);
+      dl.color (brass);
+      tube (dl,
+            at (side * .023f, .031f, .173f),
+            at (side * .023f, .032f, .181f),
+            .008f * u::m,
+            10);
     }
-    const direction_t out = compass (yaw);
+    const auto shaft = [&] (auto z) {
+      return at (0.f, .049f + .145f * (z - .24f), z);
+    };
+    dl.color (ash);
+    dl.material (0.f, .46f, .18f);
+    tube (dl, shaft (.238f), shaft (.449f), .019f * u::m, 12);
+    for (int j = 0; j < 9; ++j) {
+      const auto a = tau * j / 9;
+      const auto grain =
+        shift (along (east, .0182f * u::m * libm::cos (a)) +
+               along (world_up, .0182f * u::m * libm::sin (a)));
+      dl.color (j % 2 ? DisplayColor (.34f, .143f, .053f)
+                      : DisplayColor (.59f, .315f, .114f));
+      tube (dl, shaft (.255f) + grain, shaft (.431f) + grain, .0012f * u::m, 4);
+    }
+    dl.material (.52f, .29f, .16f);
+    dl.color (brass);
+    tube (dl, shaft (.226f), shaft (.251f), .0205f * u::m, 14);
+    tube (dl, shaft (.431f), shaft (.449f), .0205f * u::m, 14);
+    dl.color (iron);
+    for (const int side : { -1, 1 })
+      tube (dl,
+            at (.037f * side, .039f, -.176f),
+            at (.036f * side, .048f, -.215f),
+            .0055f * u::m,
+            8);
     tube (dl,
-          place + shift (along (out, radius * 1.05f)) +
-            shift (along (world_up, wall)),
-          place + shift (along (out, radius + 0.27f * u::m)) +
-            shift (along (world_up, wall + 0.035f * u::m)),
-          0.014f * u::m,
-          6);
-
-    // A fish lies across the pan, square to the handle, and the
-    // mushrooms in what room it leaves.
-    const Vec3& out_v = direction_value (out);
-    const direction_t across =
-      unit_direction (Vec3 (-out_v[2], 0.0f, out_v[0]));
-    if (fish && fish->length > 0.0f * u::m) {
-      const meters_t drawn = 1.5f * fish->length;
-      const scale_factor_t fit =
-        std::min (1.0f * scale_factor[one],
-                  quantity_cast<scale_factor> (2.0f * radius * 1.15f / drawn));
+          at (-.039f, .048f, -.215f),
+          at (.039f, .048f, -.215f),
+          .006f * u::m,
+          8);
+    dl.plain ();
+    // Contact shadows, warm reflections on the oil and little bubbles
+    // that swell, break and form again. Each has a stable place and phase.
+    const auto disc = [&] (position_t centre,
+                           meters_t x,
+                           meters_t z,
+                           DisplayColor inside,
+                           DisplayColor outside,
+                           int n) {
+      dl.normal (world_up);
+      const auto edge = [&] (int i) {
+        const radians_t a = tau * i / n;
+        dl.vertex (centre + shift (along (east, x * libm::cos (a)) +
+                                   along (north, z * libm::sin (a))));
+      };
+      for (int i = 0; i < n; ++i) {
+        dl.color (inside);
+        dl.vertex (centre);
+        dl.color (outside);
+        edge (i + 1);
+        edge (i);
+      }
+    };
+    const auto done = std::clamp (cooked.numerical_value_in (one), 0.f, 1.f);
+    const auto heat =
+      std::min (1.f, 4.f * done) *
+      std::clamp (2.f - cooked.numerical_value_in (one), 0.f, 1.f);
+    const DisplayColor dark (.042f, .029f, .017f);
+    const DisplayColor oil (.193f, .114f, .042f);
+    const DisplayColor butter (.78f, .51f, .183f);
+    const DisplayColor foam (.97f, .856f, .61f);
+    eggs = std::clamp (eggs, 0, Pan::room);
+    const int count = std::min<int> (Pan::room, eggs + mushrooms.size ());
+    const auto slot = [&] (int i) {
+      if (fish)
+        return at (count <= 1 ? 0.f : (i % 2 ? .066f : -.066f), .0038f, .076f);
+      const auto angle = tau * (i + .22f) / std::max (1, count);
+      const auto r = (count < 2 ? .0f : count == 2 ? .062f : .087f) * u::m;
+      return at (0, .0038f, 0) + shift (along (compass (angle), r));
+    };
+    const auto fish_z = count ? -.044f : .0f;
+    dl.material (.21f, .31f, .54f);
+    if (fish)
+      disc (at (0, .001f, fish_z), .149f * u::m, .053f * u::m, dark, oiled, 24);
+    for (int i = 0; i < count; ++i)
+      disc (slot (i) - shift (along (world_up, .0027f * u::m)),
+            .065f * u::m,
+            .061f * u::m,
+            dark,
+            oiled,
+            14);
+    dl.material (.11f, .285f, .43f);
+    const auto clock = seconds_value (time);
+    for (int i = 0; i < 114; ++i) {
+      const auto seed = std::uint32_t (i) * 1543u;
+      const auto a = tau * hash_lane (seed, 1);
+      const meters_t r =
+        (.032f + .107f * std::sqrt (hash_lane (seed, 2))) * u::m;
+      const auto beating =
+        clock * (.82f + 1.24f * hash_lane (seed, 4)) + hash_lane (seed, 5);
+      const auto age = beating - std::floor (beating);
+      const auto pulse = 4.f * age * (1.f - age);
+      const position_t centre =
+        at (0, .0018f, 0) + shift (along (compass (a), r));
+      const meters_t spread = (.0028f + .007f * hash_lane (seed, 3)) * u::m;
+      disc (centre, spread, spread * .68f, oil, oiled, 7);
+      if (pulse * heat < .06f)
+        continue;
+      const auto bud = centre + shift (along (world_up, .00055f * u::m));
+      const meters_t radius = spread * (.18f + .36f * pulse) * heat;
+      disc (bud, radius, .82f * radius, oil, butter, 6);
+      disc (bud + shift (along (world_up, .00035f * u::m) -
+                         along (east, .33f * radius)),
+            .24f * radius,
+            .29f * radius,
+            foam,
+            butter,
+            5);
+    }
+    dl.plain ();
+    const auto rolled = motion.turned.numerical_value_in (one);
+    if (fish && fish->length > 0.f * u::m &&
+        std::isfinite (meters_value (fish->length))) {
+      // A quick half-turn exposes the newly browned side.
+      const meters_t drawn =
+        std::clamp (1.5f * fish->length, .256f * u::m, .298f * u::m);
+      const auto fit =
+        quantity_cast<scale_factor> (drawn / (1.5f * fish->length));
+      const meters_t thick =
+        drawn * (fish->kind == FishKind::perch || fish->kind == FishKind::roach
+                   ? .068f
+                   : .053f);
+      dl.push ();
+      dl.translate (
+        at (0.f, .003f + meters_value (thick + motion.flight), fish_z));
+      dl.rotate ((count ? .018f : .115f) * u::rad, world_up);
+      dl.rotate (pi * rolled, east);
       draw_fish (dl,
                  *fish,
-                 place -
-                   shift (along (across, as_length (0.5f * drawn * fit))) -
-                   shift (along (out, 0.03f * u::m)) +
-                   shift (along (world_up, 0.035f * u::m)),
-                 across,
-                 out * -1.0f,
+                 at (-.52f * meters_value (drawn), 0, 0),
+                 east,
+                 -north,
                  fit,
-                 0.0f * wriggle[one],
+                 .12f * wriggle[one],
                  cooked);
+      dl.pop ();
     }
-    // Eggs broken into the middle, the mushrooms round them.
-    for (int i = 0; i < eggs; ++i) {
-      const radians_t around = tau * (i + 0.25f) / eggs + yaw;
-      position_t at = place + shift (along (world_up, 0.004f * u::m));
-      if (fish)
-        at += shift (along (out, 0.09f * u::m) +
-                     along (across, 0.1f * (i % 2 ? 1.0f : -1.0f) * u::m));
-      else if (eggs > 1)
-        at += shift (along (compass (around), 0.065f * u::m));
+    for (int i = 0; i < eggs && i < count; ++i) {
+      // Keep the yolks sunny side up, even as the whites slide.
+      const auto around = tau * (i + .18f) / std::max (1, eggs);
+      const auto moved =
+        slot (i) + shift (along (compass (around), .10f * motion.flight) +
+                          along (world_up, .18f * motion.flight));
+      dl.material (0.f, .44f, .13f);
       draw_fried_egg (dl,
-                      at,
-                      around + 2.0f * u::rad,
+                      moved,
+                      around + 2.f * u::rad,
                       cooked,
                       static_cast<std::uint32_t> (i * 7919 + 13));
+      dl.plain ();
     }
-    for (std::size_t i = 0; i < mushrooms.size (); ++i) {
-      MushroomSite lying = mushrooms[i];
-      const radians_t around = tau * (i + 0.5f) / mushrooms.size () +
-                               hash_lane (lying.seed, 31) * u::rad;
-      const meters_t out_from_middle = eggs > 0                ? 0.125f * u::m
-                                       : mushrooms.size () > 1 ? 0.07f * u::m
-                                                               : 0.0f * u::m;
-      position_t at = place +
-                      shift (along (compass (around), out_from_middle)) +
-                      shift (along (world_up, 0.03f * u::m));
-      if (fish)
-        at += shift (
-          along (out, 0.09f * u::m) +
-          along (across, 0.11f * ((i + eggs) % 2 ? 1.0f : -1.0f) * u::m));
-      lying.scale = 0.5f * mushrooms[i].scale;
-      lying.lean = 1.3f * inclination[u::rad];
-      lying.lean_toward =
-        radians_value (around + 1.9f * u::rad) * heading[u::rad];
-      lying.cooked = cooked;
-      draw_mushroom (dl, lying, at, true);
+    for (std::size_t i = 0; i < mushrooms.size () && eggs + int (i) < count;
+         ++i) {
+      MushroomSite cap = mushrooms[i];
+      const auto turn =
+        tau * (i + .2f) / std::max<std::size_t> (1, mushrooms.size ()) +
+        (1.46f + .61f * hash_lane (cap.seed, 31)) * u::rad;
+      const auto h =
+        (.097f + .014f * hash_lane (cap.seed, 32)) * (1.f - .13f * done) * u::m;
+      const auto axis = compass (turn);
+      cap.scale = quantity_cast<scale_factor> (h / mushroom_stature (cap.kind));
+      cap.lean = 1.48f * inclination[u::rad];
+      cap.lean_toward = radians_value (turn) * heading[u::rad];
+      cap.cooked = cooked;
+      dl.push ();
+      dl.translate (slot (eggs + int (i)));
+      dl.translate (displacement (meters_t {},
+                                  .411f * h + motion.flight * (.89f + .14f * i),
+                                  meters_t {}));
+      dl.rotate (tau * rolled * (i % 2 ? -1.f : 1.f), east);
+      dl.rotate ((.64f - .22f * i) * rolled * u::rad, world_up);
+      dl.material (.02f, .49f, .145f + .15f * done);
+      draw_mushroom (
+        dl, cap, position_t {} - shift (along (axis, .57f * h)), true);
+      dl.plain ();
+      dl.pop ();
     }
     dl.end ();
+    dl.pop ();
     dl.state (render::DrawState ());
   }
 
@@ -1005,104 +1239,233 @@ namespace moppe::game {
                     const position_t& hearth,
                     proportion_t burn) {
     using namespace camp_parts;
-    const Vec3& centre = position_value (hearth);
-    const auto seed = static_cast<std::uint32_t> (
-      std::lround (centre[0] * 13.0f) * 7919 + std::lround (centre[2] * 13.0f));
-    const auto up_by = [] (meters_t height) {
-      return shift (along (world_up, height));
+    const auto& centre = position_value (hearth);
+    const auto seed = lattice_hash (
+      std::lround (centre[0] * 13.f), std::lround (centre[2] * 13.f), 0x6370u);
+    const auto hot = burn.numerical_value_in (one);
+    const auto up = [] (meters_t h) { return shift (along (world_up, h)); };
+    const auto radial = [] (radians_t a, meters_t r) {
+      return position_t {} + shift (along (compass (a), r));
     };
-    dl.state (render::DrawState ());
+    render::DrawState solid;
+    solid.cull = false;
+    dl.state (solid);
+    dl.push ();
+    dl.translate (hearth);
     dl.lit (true);
     dl.fogged (true);
-
-    // A ring of fieldstones.
-    constexpr int stones = 9;
-    for (int i = 0; i < stones; ++i) {
-      const radians_t around =
-        tau * (i + 0.35f * hash_lane (seed, 10 + i)) / stones;
-      const meters_t size = (0.085f + 0.045f * hash_lane (seed, 30 + i)) * u::m;
-      const proportion_t grey =
-        (0.36f + 0.16f * hash_lane (seed, 50 + i)) * proportion[one];
-      dl.color (grey.numerical_value_in (one),
-                (grey * 0.97f).numerical_value_in (one),
-                (grey * 0.92f).numerical_value_in (one));
-      dl.push ();
-      dl.translate (hearth + shift (along (compass (around), 0.43f * u::m)) +
-                    up_by (size * 0.45f));
-      dl.rotate (tau * hash_lane (seed, 70 + i), 0, 1, 0);
-      dl.scale (1.25f, 0.72f, 0.95f);
-      dl.sphere (size, 7, 5);
-      dl.pop ();
-    }
-
     dl.begin (render::Prim::Triangles);
-    // The bed of ash.
-    constexpr int rim = 14;
-    dl.color (0.10f, 0.095f, 0.09f);
-    dl.normal (world_up);
-    const position_t bed = hearth + up_by (0.02f * u::m);
-    for (int i = 0; i < rim; ++i) {
-      const radians_t a0 = tau * i / rim;
-      const radians_t a1 = tau * (i + 1) / rim;
-      dl.vertex (bed);
-      dl.vertex (bed + shift (along (compass (a1), 0.40f * u::m)));
-      dl.vertex (bed + shift (along (compass (a0), 0.40f * u::m)));
-    }
-    // Split logs leaned together over it, and two laid across the bottom;
-    // they char as the fire takes.
-    const scale_factor_t charred =
-      (1.0f - 0.55f * burn.numerical_value_in (one)) * scale_factor[one];
-    constexpr int logs = 5;
-    for (int i = 0; i < logs; ++i) {
-      const radians_t around =
-        tau * (i + 0.3f * hash_lane (seed, 90 + i)) / logs;
-      const direction_t out = compass (around);
-      const proportion_t bark = (0.20f + 0.08f * hash_lane (seed, 110 + i)) *
-                                charred.numerical_value_in (one) *
-                                proportion[one];
-      dl.color (bark.numerical_value_in (one),
-                (bark * 0.74f).numerical_value_in (one),
-                (bark * 0.52f).numerical_value_in (one));
-      tube (dl,
-            hearth + shift (along (out, 0.29f * u::m)) + up_by (0.05f * u::m),
-            hearth - shift (along (out, 0.07f * u::m)) + up_by (0.40f * u::m),
-            0.042f * u::m,
-            6);
-    }
-    dl.color ((0.17f * charred).numerical_value_in (one),
-              (0.12f * charred).numerical_value_in (one),
-              (0.085f * charred).numerical_value_in (one));
-    tube (dl,
-          hearth + shift (displacement (Vec3 (-0.26f, 0.06f, -0.10f))),
-          hearth + shift (displacement (Vec3 (0.26f, 0.06f, 0.08f))),
-          0.05f * u::m,
-          6);
-    tube (dl,
-          hearth + shift (displacement (Vec3 (-0.08f, 0.07f, 0.25f))),
-          hearth + shift (displacement (Vec3 (0.10f, 0.07f, -0.25f))),
-          0.05f * u::m,
-          6);
-    dl.end ();
-
-    // Embers under the logs glow by their own light.
-    if (burn > 0.03f * proportion[one]) {
-      dl.lit (false);
-      dl.begin (render::Prim::Triangles);
-      dl.color (burn.numerical_value_in (one),
-                as_share (0.36f * burn * burn).numerical_value_in (one),
-                as_share (0.07f * burn * burn).numerical_value_in (one));
-      dl.normal (world_up);
-      const position_t embers = hearth + up_by (0.035f * u::m);
-      for (int i = 0; i < rim; ++i) {
-        const radians_t a0 = tau * i / rim;
-        const radians_t a1 = tau * (i + 1) / rim;
-        dl.vertex (embers);
-        dl.vertex (embers + shift (along (compass (a1), 0.22f * u::m)));
-        dl.vertex (embers + shift (along (compass (a0), 0.22f * u::m)));
+    dl.material (.0f, .88f, .0f);
+    // Flattened split fieldstone with a bruised edge. Give each rock
+    // its own footprint, frost facets, mineral streaks and buried foot.
+    const auto facet = [&] (const position_t& a,
+                            const position_t& b,
+                            const position_t& c,
+                            direction_t expected,
+                            DisplayColor tint) {
+      const auto cross_v =
+        cross (displacement_value (b - a), displacement_value (c - a));
+      auto n = length2 (cross_v) > 1.e-13f ? normalized (cross_v)
+                                           : direction_value (expected);
+      if (dot (n, direction_value (expected)) < 0.f)
+        n = -n;
+      dl.normal (
+        unit_direction (normalized (n + .36f * direction_value (expected))));
+      dl.color (tint);
+      dl.vertex (a);
+      dl.vertex (b);
+      dl.vertex (c);
+    };
+    const auto rock = [&] (position_t place,
+                           radians_t yaw,
+                           meters_t radius,
+                           std::uint32_t key,
+                           DisplayColor tint,
+                           int sides) {
+      std::array<position_t, 10> bottom, waist, top;
+      std::array<direction_t, 10> normals;
+      const auto x = compass (yaw), z = compass (yaw + .5f * pi);
+      const auto flat = .58f + .18f * hash_lane (key, 50);
+      for (int k = 0; k < sides; ++k) {
+        const auto angle = tau * (k + .28f * hash_lane (key, k)) / sides;
+        const auto v = along (x, radius * libm::cos (angle)) +
+                       along (z, radius * flat * libm::sin (angle));
+        const auto size = .85f + .24f * hash_lane (key, 10 + k);
+        const auto rise = .87f + .22f * hash_lane (key, k + 33);
+        normals[k] = unit_of (v);
+        bottom[k] = place + shift (v * (size * .87f)) - up (.56f * radius);
+        waist[k] = place + shift (v * size) + up ((rise - .83f) * radius);
+        top[k] = place +
+                 shift (v * (size * (.52f + .28f * hash_lane (key, k + 22)))) +
+                 up ((rise - .43f) * radius);
       }
-      dl.end ();
+      const auto crown =
+        place + up (.66f * radius) + shift (along (x, .15f * radius));
+      for (int i = 0; i < sides; ++i) {
+        const int j = (i + 1) % sides;
+        const auto v = normals[i];
+        const auto low = scale_display (tint, .47f * scale_factor[one]);
+        const auto shade = scale_display (
+          tint, (.77f + .31f * hash_lane (key, 90 + i)) * scale_factor[one]);
+        facet (bottom[i], bottom[j], waist[i], v, low);
+        facet (waist[i], bottom[j], waist[j], v, low);
+        facet (waist[i], waist[j], top[i], v, shade);
+        facet (top[i], waist[j], top[j], v, shade);
+        facet (top[i],
+               top[j],
+               crown,
+               world_up,
+               mix_display (shade,
+                            DisplayColor (.64f, .60f, .53f),
+                            .27f * blend_weight[one]));
+      }
+    };
+    constexpr int stones = 12;
+    for (int i = 0; i < stones; ++i) {
+      const auto key = seed + 1381u * i;
+      const auto a = tau * (i + .22f * hash_lane (key, 72)) / stones;
+      const meters_t size = (.117f + .029f * hash_lane (key, 71)) * u::m;
+      const auto c = .29f + .14f * hash_lane (key, 70);
+      const auto grey = i % 3 ? DisplayColor (c, c * .995f, c * .957f)
+                              : DisplayColor (c * 1.1f, c * .906f, c * .84f);
+      rock (radial (a, (.427f + .025f * hash_lane (key, 73)) * u::m) +
+              up (.055f * u::m),
+            a + (.42f + .18f * hash_lane (key, 74)) * pi,
+            size,
+            key,
+            grey,
+            8);
+      if (hot > .01f) {
+        rock (radial (a + .24f * u::rad, .524f * u::m) + up (.015f * u::m),
+              a,
+              (.036f + .031f * hash_lane (key, 76)) * u::m,
+              key + 171u,
+              grey,
+              5);
+      }
+    }
+    // A blackened scar, then cinders, each with a hotter core.
+    const auto bed = position_t {} + up (.027f * u::m);
+    constexpr int rim = 28;
+    dl.normal (world_up);
+    for (int i = 0; i < rim; ++i) {
+      const auto a = tau * i / rim;
+      dl.color (.071f, .058f, .049f);
+      dl.vertex (bed);
+      dl.color (.155f, .129f, .102f);
+      dl.vertex (radial (a, .434f * u::m) + up (.014f * u::m));
+      dl.vertex (radial (tau * (i + 1) / rim, .434f * u::m) +
+                 up (.014f * u::m));
+    }
+    dl.plain ();
+    if (hot > .01f) {
+      dl.lit (false);
+      for (int i = 0; i < 84; ++i) {
+        const auto key = seed + i * 499u;
+        const auto a = tau * hash_lane (key, 54);
+        const auto r = std::sqrt (hash_lane (key, 55));
+        const auto c = radial (a, .34f * u::m * r) +
+                       up ((.035f + .042f * hash_lane (key, 56)) * u::m);
+        const auto size = (.016f + .052f * hash_lane (key, 57)) * u::m;
+        const auto glow =
+          hot *
+          std::clamp (1.38f - 1.11f * r + .27f * hash_lane (key, 58), 0.f, 1.f);
+        for (int j = 0; j < 6; ++j) {
+          dl.color (.18f + .82f * glow,
+                    .064f + .45f * glow * glow,
+                    .023f + .047f * glow);
+          dl.vertex (c + up (.39f * size));
+          dl.color (.102f + .32f * glow, .053f, .031f);
+          dl.vertex (c + shift (along (compass (a + tau * j / 6), size)));
+          dl.vertex (c + shift (along (compass (a + tau * (j + 1) / 6), size)));
+        }
+      }
       dl.lit (true);
     }
+
+    // Bark ridges and ember seams on the split logs. The pale end
+    // grain is visible even as the centre burns through to charcoal.
+    const auto log =
+      [&] (position_t a, position_t b, meters_t radius, std::uint32_t key) {
+        const auto axis = unit_of (b - a);
+        const auto across = unit_of (cross (world_up, axis));
+        const auto v = unit_of (cross (axis, across));
+        constexpr int ribs = 10;
+        const auto n = [&] (int i) {
+          return across * libm::cos (tau * i / ribs) +
+                 v * libm::sin (tau * i / ribs);
+        };
+        const auto ray = [&] (int i) {
+          return along (n (i),
+                        radius * (.86f + .21f * hash_lane (key, i % ribs)));
+        };
+        for (int j = 0; j < ribs; ++j) {
+          const auto n0 = n (j), n1 = n (j + 1);
+          const auto p = ray (j), q = ray (j + 1);
+          const auto shade =
+            (.68f + .54f * hash_lane (key, 11 + j)) * (1.f - .46f * hot);
+          const auto bark = scale_display (DisplayColor (.29f, .184f, .115f),
+                                           shade * scale_factor[one]);
+          dl.normal (unit_of (n0 + n1));
+          dl.color (bark);
+          dl.vertex (a + shift (p));
+          dl.vertex (a + shift (q));
+          dl.vertex (b + shift (q));
+          dl.vertex (a + shift (p));
+          dl.vertex (b + shift (p));
+          dl.vertex (b + shift (q));
+          dl.normal (-axis);
+          dl.color (.62f, .397f, .224f);
+          dl.vertex (a);
+          dl.color (.386f, .226f, .122f);
+          dl.vertex (a + shift (p * .82f));
+          dl.vertex (a + shift (q * .82f));
+          dl.color (bark);
+          dl.vertex (a + shift (p * .82f));
+          dl.vertex (a + shift (p));
+          dl.vertex (a + shift (q));
+          dl.vertex (a + shift (p * .82f));
+          dl.vertex (a + shift (q));
+          dl.vertex (a + shift (q * .82f));
+          dl.normal (axis);
+          dl.vertex (b);
+          dl.vertex (b + shift (p));
+          dl.vertex (b + shift (q));
+          if (hot > .03f) {
+            const auto split = a + shift (p * 1.012f);
+            const auto start = .12f + .45f * hash_lane (key, 54 + j);
+            const auto end = .67f + .29f * hash_lane (key, 67 + j);
+            dl.lit (false);
+            dl.color (.16f + .79f * hot, .045f + .27f * hot, .025f);
+            dl.vertex (split + shift ((b - a) * start));
+            dl.vertex (split + shift ((b - a) * end));
+            dl.vertex (split + shift ((b - a) * (.5f * (start + end)) +
+                                      (q - p) * .107f));
+            dl.lit (true);
+          }
+        }
+      };
+    // Keep the outside of the pile low all the way round the stone
+    // ring. A cook can set the pan down from any compass bearing.
+    for (int i = 0; i < 3; ++i) {
+      const auto a = 1.16f * u::rad + i * pi * .3333f;
+      const auto root =
+        radial (a, .289f * u::m) + up ((.049f + .024f * i) * u::m);
+      const auto tip =
+        radial (a + pi, .279f * u::m) + up ((.062f + .021f * i) * u::m);
+      log (root, tip, (.04f + .005f * i) * u::m, seed + i * 47u);
+    }
+    for (int i = 0; i < 4; ++i) {
+      const auto a = tau * (i + .21f) / 4;
+      log (radial (a, .163f * u::m) + up (.097f * u::m),
+           radial (a + 2.86f * u::rad, .052f * u::m) +
+             up ((.295f + .077f * hash_lane (seed, i)) * u::m),
+           (.028f + .014f * hash_lane (seed, 7 + i)) * u::m,
+           seed + i * 163u);
+    }
+    dl.end ();
+    dl.pop ();
+    dl.state (render::DrawState ());
   }
 
   void draw_fire (render::Renderer& renderer,
@@ -1119,7 +1482,7 @@ namespace moppe::game {
     };
     const render::Texture* disc = soft_disc_texture (renderer);
     static render::DrawList dl;
-    dl.clear ();
+    dl.clear (hearth);
     render::DrawState glow;
     glow.blend = true;
     glow.additive = true;
@@ -1139,7 +1502,7 @@ namespace moppe::game {
                   1.0f * u::m,
                   1.0f * u::m,
                   DisplayColor (1.0f, 0.42f, 0.12f),
-                  0.15f * burn);
+                  0.078f * burn);
     flame_sprite (dl,
                   camera,
                   hearth + up_by (0.6f * u::m),
@@ -1147,53 +1510,106 @@ namespace moppe::game {
                   2.3f * u::m,
                   2.3f * u::m,
                   DisplayColor (1.0f, 0.40f, 0.12f),
-                  0.045f * burn);
+                  0.024f * burn);
 
-    // Tongues of flame: each a chain of blobs rising from the logs,
-    // leaning and licking on its own phase, cooling from pale yellow
-    // through orange to a red tip.
-    constexpr int tongues = 4;
-    constexpr int blobs = 6;
-    for (int tongue = 0; tongue < tongues; ++tongue) {
-      const radians_t phase = 1.9f * u::rad * tongue;
-      const float phase_v = radians_value (phase);
-      const radians_t around = tau * tongue / tongues + 0.6f * u::rad;
-      const displacement_t foot =
-        along (compass (around), (tongue == 0 ? 0.0f : 0.11f) * u::m);
-      const scale_factor_t lick =
-        (0.80f + 0.20f * std::sin (clock * (6.1f + tongue) + phase_v) *
-                   std::sin (clock * 3.3f + 2.0f * phase_v)) *
-        scale_factor[one];
-      const meters_t height = (tongue == 0 ? 0.95f : 0.62f) * u::m *
-                              lick.numerical_value_in (one) *
-                              std::pow (burn.numerical_value_in (one), 0.7f);
-      for (int i = 0; i < blobs; ++i) {
-        const proportion_t t = (i + 0.5f) / blobs * proportion[one];
-        const float tv = t.numerical_value_in (one);
-        const displacement_t lean = displacement (
-          Vec3 (0.07f * std::sin (clock * 4.7f + 3.0f * tv + phase_v),
-                0.0f,
-                0.07f * std::sin (clock * 5.9f + 2.2f * tv + 1.7f * phase_v)));
-        const position_t middle = hearth + shift (foot * (1.0f - 0.7f * tv)) +
-                                  up_by (0.12f * u::m + tv * height) +
-                                  shift (lean * tv);
-        const DisplayColor colour =
-          t < 0.30f * proportion[one]   ? DisplayColor (1.0f, 0.88f, 0.55f)
-          : t < 0.65f * proportion[one] ? DisplayColor (1.0f, 0.55f, 0.16f)
-                                        : DisplayColor (0.95f, 0.26f, 0.07f);
-        const proportion_t fade = as_share ((whole - t) * (whole - t));
-        // The lean, doubled, tips the blob off the upright.
-        flame_sprite (
-          dl,
-          camera,
-          middle,
-          unit_direction (normalized (direction_value (world_up) +
-                                      displacement_value (lean) * 2.0f)),
-          0.8f * height / blobs + 0.06f * u::m,
-          (0.035f + 0.11f * (1.0f - 0.7f * tv)) * u::m,
-          colour,
-          as_share ((0.22f * proportion[one] + 0.50f * fade) * burn));
+    // Strips of fire travel upward, with a bright core following each
+    // fold of the cooler envelope. Sample the soft texture across each
+    // strip, leaving its centreline and width free to twist as it rises.
+    const auto to_eye = position_value (camera) - position_value (hearth);
+    const auto side =
+      std::hypot (to_eye[0], to_eye[2]) > .002f
+        ? unit_direction (normalized (Vec3 (to_eye[2], 0, -to_eye[0])))
+        : east;
+    const auto strength = std::pow (burn.numerical_value_in (one), .69f);
+    constexpr int tongues = 11;
+    constexpr int folds = 10;
+    dl.push ();
+    dl.translate (hearth);
+    for (int i = 0; i < tongues; ++i) {
+      const auto phase = (1.493f * i + .37f * i * i) * u::rad;
+      const auto angle = tau * i / tongues;
+      const bool inner = i % 3 == 0;
+      const auto radius = (inner ? .048f : .168f) * u::m;
+      const auto foot = along (compass (angle), radius);
+      const auto wave = time * ((6.8f + .38f * i) * u::rad / u::s) + phase;
+      const auto surge =
+        (.71f + .18f * libm::sin (wave) +
+         .11f * libm::sin (phase * 1.5f + time * 4.29f * u::rad / u::s));
+      const meters_t height = (inner ? .81f : .52f) * u::m * strength * surge;
+      const meters_t spread = (inner ? .144f : .105f) * u::m * strength;
+      const auto slice = [&] (int j) {
+        const auto h = 1.f * j / folds;
+        const auto curl = wave - h * 8.74f * u::rad;
+        const meters_t bend =
+          (.032f + .048f * h) * u::m *
+          (libm::sin (curl) + .44f * libm::cos (1.7f * curl + phase));
+        const auto width =
+          spread * std::pow (1.f - h, .64f) *
+          (.91f + .19f * libm::cos (curl) + .13f * libm::sin (curl * 1.63f));
+        const auto at = foot * (1.f - .71f * h) +
+                        along (world_up, .078f * u::m + h * height) +
+                        along (side, bend * h) +
+                        along (east, .083f * u::m * h * h);
+        const auto edge =
+          (1.f - smoothstep (.64f, 1.f, h)) * smoothstep (0.f, .14f, h);
+        struct Flame {
+          displacement_t at;
+          meters_t width;
+          proportion_t fade;
+          DisplayColor color;
+        };
+        return Flame {
+          at,
+          width,
+          edge * burn,
+          { 1.f, .31f + .46f * (1.f - h) * (1.f - h), .045f + .14f * (1.f - h) }
+        };
+      };
+      auto bottom = slice (0);
+      for (int j = 1; j <= folds; ++j) {
+        const auto top = slice (j);
+        for (int pass = 0; pass < 2; ++pass) {
+          const auto put = [&] (const auto& p, int sign) {
+            dl.color (pass ? DisplayColor (1.f, .88f, .54f) : p.color,
+                      (pass ? .34f * (1.f - (1.f * j / folds)) : .57f) *
+                        p.fade);
+            dl.uv (sign > 0 ? 1 : 0, .50f);
+            dl.vertex (p.at +
+                       along (side, sign * p.width * (pass ? .39f : 1.f)));
+          };
+          put (bottom, -1);
+          put (bottom, 1);
+          put (top, 1);
+          put (top, -1);
+        }
+        bottom = top;
       }
+    }
+    dl.pop ();
+    // Specks breaking away from the embers, swept off in the same
+    // prevailing breeze as the smoke. Stagger lifetimes and launch speeds.
+    for (int i = 0; i < 16; ++i) {
+      const auto a = hash_lane (i, 31) * tau;
+      const auto age =
+        clock * (.52f + .57f * hash_lane (i, 32)) + hash_lane (i, 33);
+      const auto t = age - std::floor (age);
+      const auto offset =
+        along (compass (a), .18f * u::m) +
+        along (world_up,
+               (.15f + t * (.49f + .52f * hash_lane (i, 34))) * u::m *
+                 strength) +
+        along (east,
+               (.24f * t * t + .076f * t * libm::sin (a + t * 7.7f * u::rad)) *
+                 u::m);
+      const auto light = std::sin (3.141593f * t);
+      flame_sprite (dl,
+                    camera,
+                    hearth + shift (offset),
+                    world_up,
+                    (.012f + .009f * light) * u::m,
+                    .0055f * u::m,
+                    DisplayColor (1.f, .54f + .34f * light, .12f),
+                    light * burn);
     }
     // The white heart of it.
     for (int i = 0; i < 2; ++i)
@@ -1204,7 +1620,7 @@ namespace moppe::game {
                     0.12f * u::m,
                     0.085f * u::m,
                     DisplayColor (1.0f, 0.94f, 0.78f),
-                    (0.75f - 0.25f * i) * burn);
+                    (0.54f - 0.18f * i) * burn);
     dl.end ();
     dl.set_texture (nullptr);
     dl.state (render::DrawState ());

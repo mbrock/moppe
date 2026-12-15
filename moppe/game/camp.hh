@@ -120,6 +120,22 @@ namespace moppe::game {
   doneness_t pan_cooked (const Pan& pan, play_time_t now);
   inline constexpr meters_t pan_reach = 2.6f * u::m;
 
+  // A short shot of the meal, with a single chance to turn it by hand.
+  proportion_t pan_focus (const Pan& pan, play_time_t now);
+  bool can_turn (const Pan& pan, play_time_t now);
+
+  struct PanMotion {
+    meters_t lift {}, flight {};
+    radians_t pitch {};
+    proportion_t turned {};
+  };
+  PanMotion pan_motion (seconds_t age, seconds_t turn_at);
+  void tend_pan (WalkerPose& walker,
+                 const position_t& place,
+                 heading_t yaw,
+                 seconds_t age,
+                 seconds_t turn_at);
+
   // Where a cook standing at `feet` sets a pan on the hearth's stones:
   // on their side of the fire, its handle toward them.
   Pan pan_set_on (const position_t& hearth, const position_t& feet);
@@ -133,7 +149,9 @@ namespace moppe::game {
                  std::span<const MushroomSite> mushrooms,
                  doneness_t cooked,
                  const Fish* fish = nullptr,
-                 int eggs = 0);
+                 int eggs = 0,
+                 PanMotion motion = {},
+                 seconds_t time = {});
 
   // The ring of stones, the logs, and the bed of ash and embers.
   void draw_hearth (render::DrawList& dl,

@@ -798,13 +798,26 @@ namespace moppe::game {
                   ease (WalkerPose::pick_time, .54f * u::s, walker.pick_age),
                   complement (air))
         : blend_weight_t {};
-    const auto stoop = scaled (reach,
-                               ease (.68f * u::s, .35f * u::s, walker.pick_age),
-                               complement (.69f * moving));
-    const auto adjust = picking || walker.hose || walker.rod ||
-                            walker.rope_end || walker.holding_phone
-                          ? proportion_t {}
-                          : walker.adjusting_pack;
+    const bool free = !picking && !walker.hose && !walker.rod &&
+                      !walker.rope_end && !walker.holding_phone &&
+                      !walker.canteen;
+    const auto tend = free
+                        ? scaled (ease (0.f * part, 1.f * part, walker.tending),
+                                  complement (moving),
+                                  complement (air))
+                        : blend_weight_t {};
+    const auto bite = free ? scaled (ease (0.f * part, 1.f * part, walker.bite),
+                                     complement (air))
+                           : blend_weight_t {};
+    const auto stoop =
+      std::max (tend,
+                scaled (reach,
+                        ease (.68f * u::s, .35f * u::s, walker.pick_age),
+                        complement (.69f * moving)));
+    const auto adjust =
+      !free || tend > blend_weight_t {} || bite > blend_weight_t {}
+        ? proportion_t {}
+        : walker.adjusting_pack;
     const auto take_strap = ease (0.f * part, .77f * part, adjust);
     const auto hoist = ease (.73f * part, 1.f * part, adjust);
     const proportion_t phase = walker.stride_phase;
@@ -1148,9 +1161,11 @@ namespace moppe::game {
       at_height (plan (pelvis_plan),
                  mix (height, y_of (walker.position) + 0.94f * u::m, tuck));
 
-    k.pelvis = moved (k.pelvis,
-                      along (up, scaled (-.37f * u::m, stoop)) +
-                        along (forward, scaled (-.14f * u::m, stoop)));
+    k.pelvis = moved (
+      k.pelvis,
+      along (up, scaled (-.37f * u::m, stoop) - scaled (.114f * u::m, tend)) +
+        along (forward,
+               scaled (-.14f * u::m, stoop) + scaled (.09f * u::m, tend)));
 
     // Keep moving through the apex. How far the leg comes forward
     // follows the travel direction, so a backward takeoff doesn't
@@ -1181,8 +1196,10 @@ namespace moppe::game {
         pitch[i] =
           mix (pitch[i], (-0.52f + .29f * scalar_value (split)) * u::rad, tuck);
       }
-      const Vec3 pole = direction_value (sole_way[i]) +
-                        direction_value (right) * (side * 0.15f);
+      const Vec3 pole =
+        direction_value (sole_way[i]) +
+        direction_value (right) *
+          (side * (0.15f + .62f * tend.numerical_value_in (one)));
       k.knee[i] = bend (k.hip[i], k.ankle[i], size::thigh, size::shin, pole);
 
       direction_t sole = tilted (sole_way[i], sole_up[i], pitch[i]);
@@ -1215,7 +1232,7 @@ namespace moppe::game {
       stepping);
     const radians_t lean =
       0.036f * u::rad - .17f * inertia + scaled (.075f * u::rad, hoist) +
-      scaled (.94f * u::rad, stoop) +
+      scaled (.94f * u::rad, stoop) + scaled (.11f * u::rad, tend) +
       scaled (mix (0.05f * u::rad, 0.275f * u::rad, running), moving, drive) +
       scaled (.138f * u::rad * scalar_value (timing.incline), moving, drive) +
       scaled (.15f * u::rad, tuck, complement (rise)) +
@@ -1263,7 +1280,8 @@ namespace moppe::game {
       std::clamp<radians_t> (
         walker.look_pitch * 0.6f, -0.5f * u::rad, 0.45f * u::rad) -
       lean * 0.24f - scaled (.195f * u::rad, take_strap) -
-      scaled (.36f * u::rad, reach) +
+      scaled (.36f * u::rad, reach) - scaled (.44f * u::rad, tend) -
+      scaled (.145f * u::rad, bite) +
       scaled ((.034f + .012f * scalar_value (breath)) * u::rad, resting);
     const radians_t glance =
       scaled (.12f * u::rad, take_strap) +
@@ -1388,6 +1406,32 @@ namespace moppe::game {
       k.relax[1] += scaled (.19f * blend_weight[one], take_strap);
     }
 
+    if (tend > blend_weight_t {}) {
+      grasp (k,
+             1,
+             moved (source.position, walker.pan_grip),
+             { tilted (-up, forward, .49f * u::rad), right },
+             direction_value (right) - direction_value (forward) * .63f,
+             tend);
+      // The free hand braces outside the left knee.
+      grasp (
+        k,
+        0,
+        moved (k.knee[0], along (up, .13f * u::m) - along (right, .12f * u::m)),
+        { -up, -right },
+        -direction_value (right) - direction_value (forward),
+        tend);
+    } else if (bite > blend_weight_t {}) {
+      const auto mouth = moved (k.head,
+                                along (k.head_forward, .137f * u::m) -
+                                  along (k.head_up, .043f * u::m));
+      grasp (k,
+             1,
+             mouth,
+             { tilted (up, forward, -.32f * u::rad), right },
+             direction_value (right) * .54f - direction_value (up),
+             bite);
+    }
     if (reach > blend_weight_t {}) {
       const auto lift = ease (.34f * u::s, .62f * u::s, walker.pick_age);
       // Reach past the knee, then draw the cap across the chest.

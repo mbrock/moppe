@@ -120,6 +120,8 @@ namespace moppe {
       // lost, said for a moment afterwards.
       int fish_total = 0;
       std::optional<Fish> caught;
+      proportion_t cooking {};
+      doneness_t frying {};
       const char* catch_note = nullptr;
       seconds_t catch_age = 100.0f * u::s;
       // What a keyboard needs no prompt for, said for a host that offers
