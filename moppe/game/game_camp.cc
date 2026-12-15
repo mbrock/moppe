@@ -581,16 +581,5 @@ namespace moppe {
                .renderer = m_renderer };
     }
 
-    bool MoppeGame::lying_down () const {
-      const Camp& camp = logic ().m_camp;
-      if (logic ().m_doing != Doing::on_foot ())
-        return false;
-      if (camp.place_rest.kind != PlaceRest::Kind::none &&
-          place_rest_load (camp, logic ().m_total_time) >
-            0.5f * proportion[one])
-        return true;
-      return camp.hung && hammock_load (camp, logic ().m_total_time) >
-                            0.5f * proportion[one];
-    }
   }
 }

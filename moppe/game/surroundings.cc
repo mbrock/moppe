@@ -376,6 +376,7 @@ namespace moppe::game {
       if (logic.m_doing != Doing::on_foot ()) {
         if (camp.resting) {
           camp.resting = false;
+          camp.rest_progress = 1.f * proportion[one];
           camp.place_rest.kind = PlaceRest::Kind::none;
           camp.rest_time = now;
         }
@@ -1049,10 +1050,17 @@ namespace moppe::game {
   void lie_down (GameSession& session) {
     GameLogicState& logic = session.logic ();
     Camp& camp = logic.m_camp;
+    camp.rest_progress = hammock_load (camp, logic.m_total_time);
+    const auto side = hammock_across (camp.hammock);
+    const auto eye =
+      session.camera ().position () - hammock_middle (camp.hammock);
+    camp.view_from_other_side =
+      dot (displacement_value (eye), direction_value (side)) < 0.f;
     camp.place_rest.kind = PlaceRest::Kind::none;
     camp.resting = true;
     camp.rest_time = logic.m_total_time;
-    camp.swing_rate += 0.8f * u::rad / u::s;
+    camp.swing_rate +=
+      (camp.view_from_other_side ? .37f : -.37f) * u::rad / u::s;
     camp.gaze_yaw = 0.0f * u::rad;
     camp.gaze_pitch = 1.1f * inclination[u::rad];
   }
@@ -1093,6 +1101,8 @@ namespace moppe::game {
     Camp& camp = logic.m_camp;
     if (logic.m_total_time - camp.rest_time <= 0.8 * si::second)
       return;
+    camp.rest_progress =
+      1.f * proportion[one] - hammock_load (camp, logic.m_total_time);
     camp.resting = false;
     camp.rest_time = logic.m_total_time;
   }

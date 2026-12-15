@@ -4,6 +4,7 @@
 #include <moppe/game/hens.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/mov/ground_contact.hh>
 
 #include <algorithm>
 #include <array>
@@ -187,8 +188,8 @@ namespace moppe::game {
       s.up = -s.down;
       s.side = side * libm::cos (swing) + up * libm::sin (swing);
       s.sag = as_length (span * mix (empty_sag, loaded_sag, load));
-      s.half_width = mix (0.34f * u::m, 0.54f * u::m, load);
-      s.lift = mix (0.08f * u::m, 0.30f * u::m, load);
+      s.half_width = mix (.394f * u::m, .553f * u::m, load);
+      s.lift = mix (.147f * u::m, .317f * u::m, load);
       return s;
     }
 
@@ -397,12 +398,18 @@ namespace moppe::game {
 
   proportion_t hammock_load (const Camp& camp, play_time_t now) {
     using namespace camp_parts;
-    // Getting in or out takes this long.
-    constexpr seconds_t settling = 0.8f * u::s;
+    // Sitting on a bench must not pull the hiker back to a hammock
+    // left hanging elsewhere.
+    if (camp.place_rest.kind != PlaceRest::Kind::none)
+      return {};
+    const auto settling =
+      (camp.resting ? 1.84f : 1.39f) * u::s *
+      (1.f - .77f * camp.rest_progress.numerical_value_in (one));
     const seconds_t since = seconds_between (now, camp.rest_time);
     if (!std::isfinite (seconds_value (since)))
       return camp.resting ? whole : 0.0f * proportion[one];
-    const proportion_t eased = band (0.0f * u::s, settling, since);
+    const auto eased =
+      mix (camp.rest_progress, whole, band (0.0f * u::s, settling, since));
     return camp.resting ? eased : whole - eased;
   }
 
@@ -576,10 +583,18 @@ namespace moppe::game {
   }
 
   void draw_hammock (render::DrawList& dl,
-                     const HammockSite& site,
+                     const HammockSite& world,
                      proportion_t load,
                      radians_t swing) {
     using namespace camp_parts;
+    const auto mid = hammock_middle (world);
+    const auto detail = (mid - dl.origin ()).magnitude () < 29.f * u::m;
+    // Keep the gathered ends and fine piping in a frame at the bed.
+    dl.push ();
+    dl.translate (mid);
+    auto site = world;
+    for (auto& end : site.strap)
+      end -= mid.delta_from_zero ();
     const Shape s = shape_of (site, load, swing);
     render::DrawState both_sides;
     both_sides.cull = false;
@@ -588,21 +603,51 @@ namespace moppe::game {
     dl.fogged (true);
     dl.begin (render::Prim::Triangles);
 
-    // The cloth: madder canvas with two unbleached stripes and a darker
-    // hem.
-    constexpr int along = 24;
-    constexpr int across = 10;
-    const DisplayColor canvas (0.70f, 0.27f, 0.16f);
-    const DisplayColor stripe (0.88f, 0.80f, 0.62f);
-    const DisplayColor hem (0.46f, 0.17f, 0.11f);
-    position_t grid[along + 1][across + 1];
+    // The long warp stripes narrow into the whippings. Use extra
+    // columns at the selvage, where the canvas folds under tension.
+    constexpr auto rust = DisplayColor (.730f, .294f, .158f);
+    constexpr auto red = DisplayColor (.655f, .222f, .121f);
+    constexpr auto wine = DisplayColor (.414f, .123f, .086f);
+    constexpr auto cream = DisplayColor (.966f, .854f, .623f);
+    constexpr auto gold = DisplayColor (.944f, .593f, .201f);
+    constexpr auto pine = DisplayColor (.079f, .271f, .264f);
+    constexpr auto hem = DisplayColor (.061f, .156f, .156f);
+    constexpr auto rope = DisplayColor (.789f, .687f, .472f);
+    constexpr auto bronze = DisplayColor (.845f, .521f, .206f);
+    constexpr int rows = 32, columns = 36;
+    constexpr std::array widths { 0.f,   .086f, .168f, .251f, .318f,
+                                  .376f, .441f, .498f, .558f, .585f,
+                                  .631f, .655f, .723f, .772f, .849f,
+                                  .884f, .932f, .969f, 1.f };
+    constexpr std::array stripe { rust, rust, rust, rust,  red,  red,
+                                  wine, red,  gold, cream, red,  pine,
+                                  pine, pine, gold, cream, pine, hem };
+    static_assert (widths.size () == columns / 2 + 1 &&
+                   stripe.size () == columns / 2);
+    const int along = detail ? rows : 12;
+    const int across = detail ? columns : 10;
+    dl.material (0.f, .86f, .04f);
+    position_t grid[rows + 1][columns + 1];
     for (int i = 0; i <= along; ++i) {
-      const proportion_t u = static_cast<float> (i) / along * proportion[one];
-      for (int j = 0; j <= across; ++j)
+      const auto lengthwise = static_cast<float> (i) / along;
+      const auto bell = std::max (0.f, libm::sin (pi * lengthwise));
+      const auto fold = .009f + .038f * (1.f - bell);
+      for (int j = 0; j <= across; ++j) {
+        const auto half = j - across / 2;
+        const auto x = detail
+                         ? widths[std::abs (half)] * (half < 0 ? -1.f : 1.f)
+                         : 2.f * j / across - 1.f;
+        const auto ripple =
+          libm::sin ((x * 33.f + 1.47f * bell) * u::rad) +
+          .47f * libm::sin ((x * 16.f - 8.3f * lengthwise) * u::rad);
+        const auto fullness = .245f + .755f * x * x;
+        const auto height = fold * fullness * ripple * std::sqrt (bell) * u::m;
         grid[i][j] =
-          s.cloth (u, (2.0f * j / across - 1.0f) * span_coordinate[one]);
+          s.cloth (lengthwise * proportion[one], x * span_coordinate[one]) +
+          shift (moppe::along (s.up, height));
+      }
     }
-    direction_t normals[along + 1][across + 1];
+    direction_t normals[rows + 1][columns + 1];
     for (int i = 0; i <= along; ++i)
       for (int j = 0; j <= across; ++j) {
         const displacement_t du =
@@ -619,9 +664,11 @@ namespace moppe::game {
         }
       }
     for (int j = 0; j < across; ++j) {
-      dl.color (j == 0 || j == across - 1   ? hem
-                : j == 2 || j == across - 3 ? stripe
-                                            : canvas);
+      const int lane = j < across / 2 ? across / 2 - 1 - j : j - across / 2;
+      dl.color (detail      ? stripe[lane]
+                : lane == 4 ? pine
+                : lane == 3 ? cream
+                            : rust);
       for (int i = 0; i < along; ++i) {
         const auto put = [&] (int a, int b) {
           dl.normal (normals[a][b]);
@@ -636,16 +683,120 @@ namespace moppe::game {
       }
     }
 
-    // The lines from the gathered ends to the bark, and the webbing round
-    // each trunk.
-    constexpr meters_t line = 0.011f * u::m;
-    dl.color (0.78f, 0.70f, 0.52f);
-    tube (dl,
-          s.hang[0],
-          s.cloth (0.0f * proportion[one], 0.0f * span_coordinate[one]),
-          line,
-          5);
-    tube (dl, s.cloth (whole, 0.0f * span_coordinate[one]), s.hang[1], line, 5);
+    if (detail) {
+      // Rolled edges support the cloth. Tighten them to the two eyes.
+      dl.color (gold);
+      for (int j : { 0, across })
+        for (int i = 0; i < along; ++i)
+          tube (dl, grid[i][j], grid[i + 1][j], .006f * u::m, 5);
+    }
+
+    // A small travel pillow. A softly tufted top, a boxed edge sewn
+    // into the canvas and two bands of ticking on the short ends.
+    const auto span = std::max (.25f * u::m, length_of (s.run));
+    const auto rest =
+      .46f * proportion[one] +
+      std::min (.263f * proportion[one], as_share (.722f * u::m / span));
+    const auto centre = s.centre (rest);
+    const auto normal = s.normal (rest);
+    const auto axis = s.tangent (rest);
+    constexpr int stitches = 12;
+    const auto pillow_point = [&] (int i, int j) {
+      const auto x = 2.f * i / stitches - 1.f;
+      const auto y = 2.f * j / stitches - 1.f;
+      const auto loft = std::max (.0f, (1.f - x * x) * (1.f - y * y));
+      const auto crown = .035f + .052f * std::sqrt (loft) -
+                         .019f * load.numerical_value_in (one) * loft * loft +
+                         .039f * y * y;
+      return centre +
+             shift (
+               moppe::along (axis, .147f * x * (1.f - .19f * y * y) * u::m) +
+               moppe::along (s.side, .231f * y * (1.f - .074f * x * x) * u::m) +
+               moppe::along (normal, crown * u::m));
+    };
+    const int stride = detail ? 1 : 3;
+    for (int j = 0; j < stitches; j += stride) {
+      const auto tint = j == 1 || j == 10  ? gold
+                        : j == 2 || j == 9 ? pine
+                                           : cream;
+      for (int i = 0; i < stitches; i += stride) {
+        const auto put = [&] (int a, int b, bool bottom) {
+          const auto x = (2.f * a / stitches - 1.f);
+          const auto y = (2.f * b / stitches - 1.f);
+          dl.color (bottom ? wine : tint);
+          dl.normal (unit_of (normal * (bottom ? -1.f : 1.f) +
+                              axis * (.54f * x) + s.side * (.32f * y)));
+          dl.vertex (
+            pillow_point (a, b) -
+            shift (moppe::along (normal, bottom ? .031f * u::m : meters_t {})));
+        };
+        put (i, j, false);
+        put (i + stride, j, false);
+        put (i + stride, j + stride, false);
+        put (i, j, false);
+        put (i + stride, j + stride, false);
+        put (i, j + stride, false);
+        const auto seam = [&] (int a, int b, int c, int d) {
+          put (a, b, false);
+          put (c, d, false);
+          put (c, d, true);
+          put (c, d, true);
+          put (a, b, true);
+          put (a, b, false);
+        };
+        if (i == 0 || i + stride == stitches) {
+          const int k = i == 0 ? 0 : stitches;
+          seam (k, j, k, j + stride);
+        }
+        if (j == 0 || j + stride == stitches) {
+          const int k = j == 0 ? 0 : stitches;
+          seam (i, k, i + stride, k);
+        }
+      }
+    }
+
+    // Short bridles, bronze snap hooks and several turns of cord
+    // around the gathered ends, then the main line to each tree.
+    for (int end = 0; end < 2; ++end) {
+      const auto knot = grid[end ? along : 0][across / 2];
+      const auto run = s.hang[end] - knot;
+      if (length_of (run) < .02f * u::m)
+        continue;
+      const auto dir = unit_of (run);
+      const auto at = [&] (auto f) { return knot + shift (run * f); };
+      dl.color (rope);
+      tube (dl, knot, s.hang[end], .011f * u::m, 7);
+      if (!detail)
+        continue;
+      const auto row = end ? along - 1 : 1;
+      for (int j : { 1, across / 2, across - 1 }) {
+        dl.color (pine);
+        tube (dl, grid[row][j], at (.087f), .012f * u::m, 6);
+      }
+      for (int k = 0; k < 6; ++k) {
+        dl.color (k == 1 || k == 4 ? cream : gold);
+        tube (dl,
+              at (k * .015f),
+              at ((k + 1) * .015f),
+              (.023f + .002f * (k % 2)) * u::m,
+              8);
+      }
+      dl.material (.61f, .31f, .165f);
+      const auto hook = [&] (int i) {
+        const auto a = tau * i / 12;
+        return at (.16f) +
+               shift (moppe::along (dir, .048f * u::m * libm::cos (a)) +
+                      moppe::along (s.up, .027f * u::m * libm::sin (a)));
+      };
+      for (int j = 0; j < 12; ++j) {
+        dl.color (j >= 7 && j <= 9 ? cream : bronze);
+        tube (dl, hook (j), hook (j + 1), .0075f * u::m, 6);
+      }
+      dl.plain ();
+      dl.color (hem);
+      tube (dl, at (.88f), at (1.f), .019f * u::m, 8);
+    }
+    dl.plain ();
     dl.color (0.17f, 0.16f, 0.15f);
     for (int end = 0; end < 2; ++end) {
       constexpr int sides = 14;
@@ -670,13 +821,14 @@ namespace moppe::game {
       }
     }
     dl.end ();
+    dl.pop ();
     dl.state (render::DrawState ());
   }
 
-  AvatarSkeleton pose_resting (const HammockSite& site,
-                               radians_t swing,
-                               const direction_t& gaze,
-                               seconds_t time) {
+  static HoldPose sleeper (const HammockSite& site,
+                           radians_t swing,
+                           const direction_t& gaze,
+                           seconds_t time) {
     using namespace camp_parts;
     const Shape s = shape_of (site, whole, swing);
     const meters_t span = length_of (s.run);
@@ -719,7 +871,162 @@ namespace moppe::game {
     const direction_t to_head = s.tangent (at - cross_ankles);
     hold.sole = unit_of (at_feet * 0.82f - to_head * 0.57f);
     hold.instep = unit_of (to_head * 0.82f + at_feet * 0.57f);
-    return pose_holding (hold);
+    return hold;
+  }
+
+  AvatarSkeleton pose_resting (const HammockSite& site,
+                               radians_t swing,
+                               const direction_t& gaze,
+                               seconds_t time) {
+    auto body = pose_holding (sleeper (site, swing, gaze, time));
+    body.eyes_closed = 1.f * blend_weight[one];
+    return body;
+  }
+
+  AvatarSkeleton pose_settling (const HammockSite& site,
+                                radians_t swing,
+                                const direction_t& gaze,
+                                seconds_t time,
+                                const WalkerPose& walker,
+                                proportion_t load,
+                                Footing footing) {
+    using namespace camp_parts;
+    // Turn with the back to the bed, sit on the hem, then brace with
+    // both palms while swinging the boots up one at a time. Solve IK
+    // after moving the targets so no limb stretches between poses.
+    const auto across = hammock_across (site);
+    const auto way = hammock_along (site);
+    const auto middle = hammock_middle (site);
+    const auto entry = dot (displacement_value (walker.position - middle),
+                            direction_value (across)) < 0.f
+                         ? -across
+                         : across;
+    const auto luggage =
+      middle + shift (along (way, .655f * u::m) + along (entry, .756f * u::m));
+    const auto ground =
+      footing.surface
+        ? mov::mesh_contact (*footing.surface, plan (luggage)).height
+        : height_of (walker.position);
+    const auto base = at_height (plan (luggage), ground + .284f * u::m);
+    const auto parked = unit_of (-entry + way * .37f);
+    if (load >= whole) {
+      auto body = pose_resting (site, swing, gaze, time);
+      body.loose_pack = AvatarSkeleton::Pack { base, parked, world_up };
+      return body;
+    }
+    const auto standing = pose_avatar (walker, time, false, footing);
+    if (load <= proportion_t {})
+      return standing;
+    const auto s = shape_of (site, load, swing);
+    const auto lying = sleeper (site, swing, gaze, time);
+    const auto stage = [load] (auto start, auto end) {
+      return band (start * proportion[one], end * proportion[one], load);
+    };
+    const auto arc = [] (proportion_t phase) {
+      const auto t = phase.numerical_value_in (one);
+      return 4.f * t * (1.f - t);
+    };
+    const auto sit = stage (.015f, .43f);
+    const auto swivel = stage (.33f, .82f);
+    const auto recline = stage (.46f, .997f);
+    const auto seated = unit_of (entry - way * .46f);
+    // Take the short arc in yaw, even arriving facing exactly into
+    // the hammock. A linear blend of opposing headings would flip.
+    const auto turn = [] (direction_t a, direction_t b, proportion_t t) {
+      const auto v = direction_value (a);
+      const auto w = direction_value (b);
+      const auto angle =
+        std::atan2 (v[0] * w[2] - v[2] * w[0], dot (v, w)) * u::rad;
+      return compass (std::atan2 (v[2], v[0]) * u::rad +
+                      angle * t.numerical_value_in (one));
+    };
+    const auto level =
+      turn (turn (standing.forward, seated, stage (0.f, .35f)), -way, swivel);
+    const auto seat =
+      s.centre (.477f * proportion[one]) +
+      shift (along (entry, .206f * u::m) + along (s.up, .148f * u::m));
+    HoldPose h;
+    h.pelvis =
+      mix (mix (standing.pelvis, seat, sit), lying.pelvis, stage (.36f, .87f)) +
+      shift (along (world_up, .064f * u::m * arc (swivel)));
+    h.wearing_pack = load < .131f * proportion[one];
+    h.facing = unit_of (mix (level, lying.facing, recline));
+    h.up = unit_of (square_off (mix (world_up, lying.up, recline), h.facing));
+    const auto right = unit_of (cross (h.up, h.facing));
+    h.lean = mix ((.036f + .255f * arc (sit)) * u::rad, lying.lean, recline);
+    h.sole = unit_of (mix (level, lying.sole, swivel));
+    h.instep =
+      unit_of (square_off (mix (world_up, lying.instep, swivel), h.sole));
+    // Swing the bag around the shoulder on the side nearest the head
+    // of the bed. Its roll reaches the ground just as the hand lets go.
+    const auto lower = stage (.046f, .436f);
+    const auto loose = stage (.031f, .237f);
+    const auto back = h.pelvis + shift (along (h.up, .275f * u::m) -
+                                        along (level, .26f * u::m));
+    const auto centre = mix (back, base, lower) +
+                        shift (along (way, .185f * u::m * arc (lower)) +
+                               along (entry, .132f * u::m * arc (lower)));
+    const auto bag_face = turn (level, parked, loose);
+    const auto tip = (.195f * arc (lower)) * u::rad;
+    const auto bag_up = world_up * libm::cos (tip) + bag_face * libm::sin (tip);
+    const auto bag_front =
+      bag_face * libm::cos (tip) - world_up * libm::sin (tip);
+    const auto lifting_hand =
+      dot (direction_value (way),
+           direction_value (unit_of (cross (world_up, seated)))) > 0.f
+        ? 1
+        : 0;
+    const auto strap = centre + shift (along (bag_up, .232f * u::m));
+    const auto looking = unit_of (level - world_up * .26f);
+    h.gaze = mix (mix (direction_value (standing.head_forward),
+                       direction_value (looking),
+                       stage (0.f, .14f)),
+                  lying.gaze,
+                  stage (.49f, .96f));
+    h.head_up = mix (direction_value (world_up), lying.head_up, recline);
+    for (int i = 0; i < 2; ++i) {
+      const auto sign = i ? 1.f : -1.f;
+      const auto outside = right * sign;
+      const auto delay = i * .075f;
+      const auto step = stage (.017f + delay, .36f + delay);
+      const auto lift = stage (.365f + delay, .832f + delay);
+      const auto foot = seat + shift (along (entry, .453f * u::m) +
+                                      along (outside, .119f * u::m) -
+                                      along (world_up, .748f * u::m));
+      const auto planted =
+        at_height (plan (foot),
+                   std::max (height_of (standing.ankle[i]), height_of (foot)));
+      h.ankle[i] =
+        mix (mix (standing.ankle[i], planted, step), lying.ankle[i], lift) +
+        shift (
+          along (world_up, (.107f * arc (step) + .49f * arc (lift)) * u::m) +
+          along (entry, .19f * u::m * arc (lift)));
+      h.knee_pole[i] =
+        direction_value (level + outside * .2f + world_up * arc (lift));
+      h.knee_pole[i] = mix (h.knee_pole[i], lying.knee_pole[i], lift);
+
+      const auto brace = stage (.04f, .41f);
+      const auto release = stage (.53f + delay, .911f + delay);
+      const auto edge = h.pelvis + shift (along (outside, .345f * u::m) +
+                                          along (world_up, .052f * u::m) -
+                                          along (level, .072f * u::m));
+      h.wrist[i] =
+        mix (mix (standing.wrist[i], edge, brace), lying.wrist[i], release) +
+        shift (along (world_up, .123f * u::m * arc (release)));
+      if (i == lifting_hand) {
+        const auto carry =
+          as_share (stage (.04f, .179f) * (whole - stage (.322f, .46f)));
+        h.wrist[i] = mix (h.wrist[i], strap, carry);
+      }
+      h.elbow_pole[i] = mix (
+        direction_value (outside - level * .48f), lying.elbow_pole[i], release);
+      h.relax[i] = mix (standing.relax[i], lying.relax[i], brace);
+    }
+    auto body = pose_holding (h);
+    body.eyes_closed =
+      stage (.88f, .995f).numerical_value_in (one) * blend_weight[one];
+    body.loose_pack = AvatarSkeleton::Pack { centre, bag_front, bag_up };
+    return body;
   }
 
   AvatarSkeleton pose_place_rest (const PlaceRest& rest,

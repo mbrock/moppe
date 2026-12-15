@@ -43,6 +43,7 @@ namespace moppe::game {
     // from, and how far through its steps it is.
     struct Camp {
       std::optional<HammockSite> site;
+      bool wake = false;
       float side = 1.0f;
       int step = 0;
       seconds_t since = 0.0f * u::s;

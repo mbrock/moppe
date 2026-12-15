@@ -391,7 +391,9 @@ namespace moppe::game {
 
   void WalkScripts::stage_camp (const ScriptStage& s) {
     const char* walk = moppe::environment ("MOPPE_WALK");
-    if (!walk || std::string_view (walk) != "camp" ||
+    if (!walk ||
+        (std::string_view (walk) != "camp" &&
+         std::string_view (walk) != "camp-wake") ||
         s.session.logic ().m_doing != Doing::on_foot ())
       return;
     const std::vector<mov::Trunk> near =
@@ -404,6 +406,7 @@ namespace moppe::game {
                    "would take a hammock\n";
       return;
     }
+    m_state.camp.wake = std::string_view (walk) == "camp-wake";
     const HammockSite& site = *m_state.camp.site;
     const position_t middle = hammock_middle (site);
     const direction_t across = hammock_across (site);
@@ -521,6 +524,11 @@ namespace moppe::game {
         input.use = true;
       break;
     default:
+      if (script.wake && waited > 4.7f * u::s) {
+        input.use = s.session.logic ().m_camp.resting;
+        input.look_pitch = radians_t {};
+        break;
+      }
       // Lying there: after a look from outside, through their eyes,
       // gaze wandering a little over the sky.
       if (script.step == 8 && waited > 5.0f * u::s &&
@@ -578,7 +586,7 @@ namespace moppe::game {
       input.drive = t > 14.0f * u::s && t < 30.0f * u::s ? ahead : still;
       return input;
     }
-    if (script == "camp")
+    if (script == "camp" || script == "camp-wake")
       return camp (s, interval);
     if (script == "swim") {
       input.drive = t > 1.5f * u::s && t < 21.0f * u::s ? ahead : still;

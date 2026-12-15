@@ -169,8 +169,21 @@ namespace moppe {
                       places_period (),
                       0,
                       true);
-      if (actors.walker && !actors.walker->swimming && !lying_down () &&
-          logic ().m_camp.place_rest.kind == PlaceRest::Kind::none) {
+      const auto& camp = logic ().m_camp;
+      const auto load = hammock_load (camp, logic ().m_total_time);
+      if (actors.walker && camp.hung && load > .001f * proportion[one]) {
+        figure::cast_shadow (
+          r,
+          pose_settling (
+            camp.hammock,
+            camp.swing,
+            resting_gaze (camp.hammock, camp.gaze_yaw, camp.gaze_pitch),
+            frame.lighting.time,
+            *actors.walker,
+            load,
+            { &surface (), &m_trunk_field }));
+      } else if (actors.walker && !actors.walker->swimming &&
+                 camp.place_rest.kind == PlaceRest::Kind::none) {
         const Basket& basket = logic ().m_basket;
         figure::cast_shadow (r,
                              pose_avatar (*actors.walker,
@@ -349,13 +362,18 @@ namespace moppe {
       const bool over_pan = watching > .94f * proportion[one] &&
                             actors.active_mode == Doing::on_foot () &&
                             !camp.resting && !m_customizer.open ();
+      // When the cook is almost on top of the fire the camera can be
+      // looking through their legs. Keep an unobstructed view of supper.
+      const bool in_the_way = over_pan && actors.walker &&
+                              length (plan (actors.walker->position) -
+                                      plan (camp.pan.place)) < .56f * u::m;
       const PlayerRenderState local_player {
         .owner_slot = 0,
         .outfit = m_company.outfit,
         .avatar_style = &m_customization.avatar,
         .vehicle_style = &m_customization.vehicle,
         .headless = helmet || over_pan,
-        .hide_walker = helmet && !over_pan,
+        .hide_walker = (helmet && !over_pan) || in_the_way,
         .fleet = &actors.fleet,
         .riders = riders,
         .equip = &logic ().m_equip,
@@ -371,7 +389,6 @@ namespace moppe {
         .swing = camp.swing,
         .gaze_yaw = camp.gaze_yaw,
         .gaze_pitch = camp.gaze_pitch,
-        .lying_down = lying_down (),
         .place_rest = camp.place_rest,
         .place_rest_load = place_rest_load (camp, now),
         .hearth_laid = hearth_laid (camp),

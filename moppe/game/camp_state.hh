@@ -72,6 +72,9 @@ namespace moppe::game {
     bool resting = false;
     // When the hiker last lay down or got up.
     play_time_t rest_time = play_time (-100.0);
+    // Fraction of the transition already complete if it was reversed.
+    proportion_t rest_progress {};
+    bool view_from_other_side = false;
     // Active convivial bench or vindskydd shelter rest (when not in hammock).
     PlaceRest place_rest;
     // Set when inspecting a Trailhead kiosk; consumed by MoppeGame to unfold

@@ -55,6 +55,19 @@ namespace moppe {
             .05f * u::m,
             .48f * proportion[one],
             true);
+      if (pose.loose_pack) {
+        const auto base = pose.loose_pack->centre -
+                          quantity_cast<isq::position_vector> (
+                            along (pose.loose_pack->up, .283f * u::m));
+        disc (dl,
+              surface,
+              base,
+              .404f * u::m,
+              .43f * u::m,
+              .02f * u::m,
+              .71f * proportion[one],
+              true);
+      }
       for (int i = 0; i < 2; ++i) {
         // Fade separately as the boot rocks over the heel, lifts,
         // and finally leaves the ground at the toe.

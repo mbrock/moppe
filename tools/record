@@ -55,6 +55,8 @@
 #                                                  (MOPPE_WALK=bus-ride)
 #   camp      hang the hammock, light a fire, lie down at dusk and watch
 #             the night go by                          (MOPPE_WALK=camp)
+#   camp-wake the same walk, then get back up in daylight
+#                                                   (MOPPE_WALK=camp-wake)
 #   opening   the opening titles
 #   flight    a drone flyover sweeping across the world's planned landmarks
 #             (trail, river valley, waterfall or lake, saddle, peak, arrival)
@@ -206,6 +208,9 @@ case $scene in
   haul) stage MOPPE_WALK=haul MOPPE_WALK_CAMERA=front; : "${seconds:=16}" ;;
   bump) stage MOPPE_WALK=bump; : "${seconds:=13}" ;;
   bus) stage MOPPE_WALK=bus-ride MOPPE_WALK_CAMERA=chase; : "${seconds:=45}" ;;
+  camp-wake)
+    stage MOPPE_WALK=camp-wake MOPPE_WALK_CAMERA=chase MOPPE_CLOCK=15.4
+    : "${seconds:=25}" ;;
   camp)
     stage MOPPE_WALK=camp MOPPE_WALK_CAMERA=chase MOPPE_CLOCK=17.3
     : "${seconds:=75}" ;;

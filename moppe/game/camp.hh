@@ -92,6 +92,16 @@ namespace moppe::game {
                                const direction_t& gaze,
                                seconds_t time);
 
+  // The same load drives getting in, the weight in the cloth and
+  // getting back up. Both the local player and visitors use it.
+  AvatarSkeleton pose_settling (const HammockSite& site,
+                                radians_t swing,
+                                const direction_t& gaze,
+                                seconds_t time,
+                                const WalkerPose& walker,
+                                proportion_t load,
+                                Footing footing = {});
+
   // The hiker seated calmly on a convivial bench facing the vista, or reclined
   // on a vindskydd sleeping deck looking out over the campfire.
   AvatarSkeleton pose_place_rest (const PlaceRest& rest,

@@ -143,32 +143,38 @@ namespace moppe::game {
       eye = resting_eye (camp.hammock, camp.swing);
       toward = resting_gaze (camp.hammock, camp.gaze_yaw, camp.gaze_pitch);
     } else {
-      const position_t subject = position (
-        position_value (hammock_middle (camp.hammock)) - Vec3 (0, 0.45f, 0));
-      const radians_t around = (radians_value (camp.gaze_yaw) + 0.45f) * u::rad;
-      eye = position (
-        position_value (subject) +
-        (direction_value (hammock_across (camp.hammock)) *
-           std::cos (radians_value (around)) +
-         direction_value (hammock_along (camp.hammock)) *
-           std::sin (radians_value (around))) *
-          3.7f +
-        Vec3 (0,
-              0.75f +
-                1.2f * (1.1f - camp.gaze_pitch.numerical_value_in (u::rad)),
-              0));
-      position_value (eye)[1] = std::max (
-        static_cast<float> (position_value (eye)[1]),
-        terrain::surface_elevation_value (ground.elevation (plan (eye))) +
-          0.4f);
+      // Stay on the side from which we climbed in. Crossing to a
+      // fixed side could run the lens through the hiker and the grass.
+      const position_t mid = hammock_middle (camp.hammock);
+      const meters_t span =
+        (camp.hammock.strap[1] - camp.hammock.strap[0]).magnitude ();
+      const direction_t up = unit_direction (Vec3 (0, 1, 0));
+      const position_t subject =
+        mid + camera_shift (along (up, .375f * u::m - span * .20f));
+      const auto side = camp.view_from_other_side ? -1.f : 1.f;
+      const auto around = camp.gaze_yaw + .384f * u::rad;
+      const auto distance = 2.98f * u::m;
+      const auto rise =
+        (.88f + 1.24f * (1.1f - camp.gaze_pitch.numerical_value_in (u::rad))) *
+        u::m;
+      const auto orbit =
+        hammock_across (camp.hammock) * (side * libm::cos (around)) +
+        hammock_along (camp.hammock) * libm::sin (around);
+      eye = subject + camera_shift (along (orbit, distance) + along (up, rise));
+      eye = at_height (plan (eye),
+                       std::max (y_of (eye),
+                                 terrain::surface_elevation_value (
+                                   ground.elevation (plan (eye))) *
+                                     u::m +
+                                   .5f * u::m));
       toward = direction_of (subject - eye);
     }
-    const position_t at =
-      from + camera_shift ((eye - from) * load.numerical_value_in (one));
-    const direction_t gaze = unit_direction (
-      normalized (direction_value (looking) +
-                  (direction_value (toward) - direction_value (looking)) *
-                    load.numerical_value_in (one)));
+    const auto weight = load.numerical_value_in (one);
+    const position_t at = from + camera_shift ((eye - from) * weight);
+    const auto view = direction_value (looking) * (1.f - weight) +
+                      direction_value (toward) * weight;
+    const direction_t gaze =
+      length2 (view) > 1e-6f ? unit_direction (normalized (view)) : toward;
     camera_place (camera, at, at + camera_shift (along (gaze, 10.0f * u::m)));
   }
 

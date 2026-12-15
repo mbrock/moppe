@@ -851,7 +851,6 @@ namespace moppe::game {
         .swing = theirs.swing,
         .gaze_yaw = theirs.gaze_yaw,
         .gaze_pitch = theirs.gaze_pitch,
-        .lying_down = theirs.lying_down (),
         .hearth_laid = theirs.hearth_laid,
         .hearth = theirs.hearth,
         .fire_burn = theirs.fire_burn,
@@ -883,10 +882,23 @@ namespace moppe::game {
                                     const WorldGround& ground) const {
     for (const CompanionSnapshot& theirs : active) {
       cast_fleet (r, caster_dl, theirs.fleet, &theirs.equip, &cascade);
-      if (theirs.walker && !theirs.lying_down () &&
-          !theirs.mode.on_transit () && !theirs.walker->swimming &&
+      if (!theirs.walker || theirs.mode.on_transit () ||
+          theirs.walker->swimming ||
           length (plan (theirs.walker->position) -
-                  plan (frame.camera.position)) < 70.f * u::m)
+                  plan (frame.camera.position)) >= 70.f * u::m)
+        continue;
+      if (theirs.hung && theirs.hammock_load > .001f * proportion[one])
+        figure::cast_shadow (
+          r,
+          pose_settling (
+            theirs.hammock,
+            theirs.swing,
+            resting_gaze (theirs.hammock, theirs.gaze_yaw, theirs.gaze_pitch),
+            frame.lighting.time,
+            *theirs.walker,
+            theirs.hammock_load,
+            { &ground.surface (), &ground.trunks }));
+      else
         figure::cast_shadow (
           r,
           pose_avatar (*theirs.walker,

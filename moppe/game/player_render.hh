@@ -54,7 +54,6 @@ namespace moppe::game {
     radians_t swing = 0.0f * u::rad;
     radians_t gaze_yaw = 0.0f * u::rad;
     inclination_t gaze_pitch = 1.1f * inclination[u::rad];
-    bool lying_down = false;
     PlaceRest place_rest {};
     proportion_t place_rest_load = 0.0f * proportion[one];
     bool hearth_laid = false;

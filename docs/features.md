@@ -186,7 +186,10 @@ build, test, and change the code; read this when working on a feature.
   seconds the hours run forty times as fast (one every three seconds; the
   clock shows over the prompt) until you get up -- holding `S` keeps them
   at their ordinary pace. `Tab` gives a view from outside that the mouse
-  walks round. `T` lights a fire a step ahead on dry, fairly level
+  walks round. The hiker slips off the pack, sits, swings the boots over
+  the hem and lies back. Getting up reverses this, even midway through
+  settling in. The fabric, pillow and hiker share the same swing.
+  `T` lights a fire a step ahead on dry, fairly level
   ground, and `T` near it puts it out; it throws sparks and smoke and
   lights what stands round it (the renderer's one point light,
   `FrameParams::lamp_*`). The camp is `GameLogicState::m_camp`.
@@ -248,7 +251,8 @@ build, test, and change the code; read this when working on a feature.
   its way from one to the next; `camp` starts by the nearest pair of
   hammock trees under open sky, hangs the hammock, lights a fire, lies
   down, and after a look from outside watches the sky through the
-  sleeper's eyes; `haul` hauls the tractor, marked stuck, away on a rope;
+  sleeper's eyes. `camp-wake` keeps the outside view and gets back
+  up after a short rest. `haul` hauls the tractor, marked stuck, away on a rope;
   `bump` drives the jeep into the tractor's side twice; `turn`, also
   `tools/record OUT.mp4 turn`, looks round standing, steps round, spins
   twice round, and swings sharply walking and running);
@@ -463,7 +467,7 @@ build, test, and change the code; read this when working on a feature.
   to an H.264 MP4 -- `tools/record /tmp/camp.mp4 camp` is the camp at dusk
   through to morning. Scenes are `play` (the default: on foot at the
   trailhead, no opening), `ride`, `forest`, `glide`, `walk`, `gait`, `forage`,
-  `camp`, `haul`, `bump`, `eggs`, `barn`, `opening`, `flight` (a
+  `camp`, `camp-wake`, `haul`, `bump`, `eggs`, `barn`, `opening`, `flight` (a
   canopy-cleared drone tour through the trailhead, peak sanctuary, saddle,
   lake, summit, waterfall, river valley, and arrival, paced to `--seconds`
   or 120 s by default and ending when the drone lands), and `river` (a

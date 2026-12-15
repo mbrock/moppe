@@ -362,7 +362,12 @@ namespace moppe::game::figure {
           k.head + quantity_cast<isq::position_vector> (
                      along (k.head_up, .084f * u::m)),
           .132f * u::m);
-    if (k.wearing_pack) {
+    if (k.loose_pack) {
+      const auto& p = *k.loose_pack;
+      const auto half =
+        quantity_cast<isq::position_vector> (along (p.up, .172f * u::m));
+      limb (p.centre - half, p.centre + half, .19f * u::m);
+    } else if (k.wearing_pack) {
       const auto back = quantity_cast<isq::position_vector> (
         along (k.chest_forward, -.23f * u::m));
       limb (k.waist + back, k.neck + back, .194f * u::m);
@@ -496,7 +501,8 @@ namespace moppe::game::figure {
                  bool pack,
                  bool skates,
                  bool helmet,
-                 bool all = false) {
+                 bool all = false,
+                 bool loose = false) {
       namespace model = hiker_model;
       const auto head_piece = [&] (const model_mesh::Mesh& part, bool show) {
         return !headless && !helmet && (show || all) ? &part : nullptr;
@@ -515,8 +521,8 @@ namespace moppe::game::figure {
         &model::arms,
         &model::legs,
         !skates || all ? &model::boots : nullptr,
-        pack ? &model::pack : nullptr,
-        pack ? &model::tabs : nullptr,
+        pack || loose ? &model::pack : nullptr,
+        pack || loose ? &model::tabs : nullptr,
         head_piece (model::face, true),
         head_piece (model::eyes, true),
         head_piece (model::pupils, true),
@@ -575,6 +581,16 @@ namespace moppe::game::figure {
                            &Motion::x,
                            &Motion::y);
       pack.offset += direction_value (k.chest_up) * meters_value (k.pack_lift);
+      if (k.loose_pack) {
+        // Keep the original customised pack, material runs and motion
+        // indices while the hiker slips out of the shoulder straps.
+        const auto& loose = *k.loose_pack;
+        pack.z = direction_value (loose.forward);
+        pack.y = direction_value (loose.up);
+        pack.x = cross (pack.y, pack.z);
+        pack.offset = position_value (loose.centre) - origin -
+                      pack.turn (Vec3 (0, 1.237f, -.26f));
+      }
       const Motion tabs = pivot (
         pack, Vec3 (0, 1.383f, -.364f), k.strap_swing, &Motion::y, &Motion::z);
       const auto pull = moves[chest].turn (Vec3 (.25f, -1.0f, .54f) *
@@ -881,14 +897,19 @@ namespace moppe::game::figure {
     static thread_local std::vector<render::Vertex> packed;
     packed.resize (mesh.vertices.size ());
     const auto& ids = k.skates ? mesh.skate_paints : mesh.paint_ids;
-    const auto visible = pieces (
-      style, active_headless, k.wearing_pack, k.skates, k.full_face_helmet);
+    const auto visible = pieces (style,
+                                 active_headless,
+                                 k.wearing_pack,
+                                 k.skates,
+                                 k.full_face_helmet,
+                                 false,
+                                 k.loose_pack.has_value ());
     dl.push ();
     dl.translate (k.pelvis);
     deform (k,
             style.physique,
             visible,
-            eye_blink (time),
+            std::max (eye_blink (time), k.eyes_closed),
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
               const auto id = ids[i];
               const auto colour = paints[id], wash = mesh.tints[i];

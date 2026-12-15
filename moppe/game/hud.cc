@@ -1095,6 +1095,7 @@ namespace moppe {
       std::array<SlugGlyph, 10> wedge;
       std::array<SlugGlyph, WheelAction::back + 1> actions;
       SlugGlyph page, tall_page, cap, skyline;
+      SlugGlyph clock_face, sun, moon;
       SlugGlyph tab, selection, gear_hints, fleet_hints;
       // The chart's, in units of its radius: the bezel round it, the
       // hairline rim over the picture's edge, and the bezel's ticks.
@@ -1207,6 +1208,22 @@ namespace moppe {
       }
       m_shape->key = add ({ rounded_rect (1.55f, 1.55f, 0.32f, false),
                             rounded_rect (1.43f, 1.43f, 0.26f, true) });
+      {
+        m_shape->clock_face =
+          add ({ rounded_rect (6.48f, 2.06f, 1.03f, false) });
+        std::vector<OutlineContour> rays { disc (.55f) };
+        for (int i = 0; i < 8; ++i) {
+          const auto centre = polar (.86f, i * full_turn / 8);
+          Pen ray ({ centre.x + .112f, centre.y });
+          ray.arc (centre.x, centre.y, .112f, radians_t {}, full_turn);
+          rays.push_back (ray.close ());
+        }
+        m_shape->sun = add (std::move (rays));
+        Pen crescent (polar (.93f, 1.46f * u::rad));
+        crescent.arc (0, 0, .93f, 1.46f * u::rad, 4.65f * u::rad);
+        crescent.bend ({ -.28f, -.34f }, polar (.93f, 1.46f * u::rad));
+        m_shape->moon = add ({ crescent.close () });
+      }
       m_shape->wide_key = add ({ rounded_rect (3.4f, 1.55f, 0.32f, false),
                                  rounded_rect (3.28f, 1.43f, 0.26f, true) });
       m_shape->bezel =
@@ -1779,15 +1796,46 @@ namespace moppe {
       char reading[8];
       std::snprintf (
         reading, sizeof reading, "%02d:%02d", minutes / 60, minutes % 60);
+      const auto cx = .5f * width;
+      const auto cy = height - 96.f * u::pt;
+      if (m_shape) {
+        const auto day = std::clamp (
+          (st.chart.daylight.numerical_value_in (one) - .07f) * 2.2f, 0.f, 1.f);
+        const auto icon = cx - 29.5f * u::pt;
+        place_shape (text,
+                     m_shape->clock_face,
+                     cx,
+                     cy,
+                     15.f * u::pt,
+                     {},
+                     { .045f, .087f, .103f },
+                     .69f * alpha);
+        place_shape (text,
+                     m_shape->sun,
+                     icon,
+                     cy,
+                     10.1f * u::pt,
+                     {},
+                     { 1.f, .776f, .28f },
+                     day * alpha);
+        place_shape (text,
+                     m_shape->moon,
+                     icon,
+                     cy,
+                     10.3f * u::pt,
+                     {},
+                     { .85f, .91f, 1.f },
+                     (1.f - day) * alpha);
+      }
       TextStyle hour;
       hour.size = 17.0f;
       tint (hour, ink);
-      hour.alpha = opacity_value (0.72f * alpha);
+      hour.alpha = opacity_value (.965f * alpha);
       hour.tracking = 0.06f;
       hour.tabular_figures = true;
       draw_shaded (text,
-                   0.5f * width,
-                   height - 92.0f * u::pt,
+                   cx + 10.f * u::pt,
+                   cy + 6.f * u::pt,
                    reading,
                    hour,
                    TextAlign::Center);
@@ -3069,7 +3117,7 @@ namespace moppe {
         return;
       }
       draw_chart (dl, text, st, dt, width, height);
-      if (!st.phone_open) {
+      if (!st.phone_open && !st.resting) {
         draw_waymarks (text, st, dt, width, height);
         draw_gauge (text, st, dt, width, height);
         draw_basket (dl, text, st, dt, width, height);
@@ -3199,7 +3247,7 @@ namespace moppe {
                 { "E", "Lie down or get up" },
                 { "E", "Pick mushrooms or eggs" },
                 { "E", "Cast, then strike on a bite" },
-                { "E", "Cook or eat by the fire" },
+                { "E", "Cook, flip or eat by the fire" },
               } },
             { "RIDES & SHORTCUTS",
               {

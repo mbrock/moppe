@@ -53,6 +53,7 @@ namespace moppe::game {
     radians_t scarf_pitch {}, scarf_sway {};
     meters_t eyes_aside {};
     blend_weight_t focus {};
+    blend_weight_t eyes_closed {};
     // Zero for a closed grip, one for an open swimming stroke.
     blend_weight_t relax[2] {};
 
@@ -71,6 +72,13 @@ namespace moppe::game {
     position_t wrist[2] {};
     std::optional<HandPose> hand[2];
     std::optional<CanteenFrame> canteen;
+    // A pack being lifted off the shoulders or standing on its roll.
+    struct Pack {
+      position_t centre {};
+      direction_t forward;
+      direction_t up;
+    };
+    std::optional<Pack> loose_pack;
     bool wearing_pack = true;
     bool skates = false;
     bool full_face_helmet = false;

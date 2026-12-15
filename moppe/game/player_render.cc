@@ -13,6 +13,7 @@
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/mov/ground_contact.hh>
 
 namespace moppe::game {
   namespace {
@@ -67,7 +68,9 @@ namespace moppe::game {
     if (player.fire_hose && player.fire_hose->active ())
       player.fire_hose->draw (dl, player.fire_hose_spraying);
 
-    if (player.hung)
+    if (player.hung &&
+        (hammock_middle (player.hammock) - dl.origin ()).magnitude () <
+          185.f * u::m)
       draw_hammock (dl, player.hammock, player.hammock_load, player.swing);
     // Only build the tiny hardware and oil bubbles near the camera.
     // The light and flame remain visible from across the lake.
@@ -114,26 +117,29 @@ namespace moppe::game {
                          u::m);
       render_basket_set_down (
         dl, floor, player.place_rest.forward, player.basket);
-    } else if (player.walker && player.lying_down && player.hung) {
-      figure::draw (
-        dl,
-        pose_resting (
-          player.hammock,
-          player.swing,
-          resting_gaze (player.hammock, player.gaze_yaw, player.gaze_pitch),
-          time),
-        player.outfit);
-      const direction_t across = hammock_across (player.hammock);
-      const direction_t way = hammock_along (player.hammock);
-      const position_t beside =
-        hammock_middle (player.hammock) +
-        quantity_cast<isq::position_vector> (along (across, 0.75f * u::m) -
-                                             along (way, 0.5f * u::m));
-      const position_t floor = at_height (
-        plan (beside),
-        terrain::surface_elevation_value (ground.elevation (plan (beside))) *
-          u::m);
-      render_basket_set_down (dl, floor, way, player.basket);
+    } else if (player.walker && player.hung &&
+               player.hammock_load > .001f * proportion[one]) {
+      const auto pose = pose_settling (
+        player.hammock,
+        player.swing,
+        resting_gaze (player.hammock, player.gaze_yaw, player.gaze_pitch),
+        time,
+        *player.walker,
+        player.hammock_load,
+        { &surface, &ground.trunks });
+      blob.under_walker (dl, surface, pose);
+      figure::draw (dl, pose, player.outfit);
+      if (!player.basket.empty ()) {
+        const direction_t across = hammock_across (player.hammock);
+        const direction_t way = hammock_along (player.hammock);
+        const position_t beside =
+          hammock_middle (player.hammock) +
+          quantity_cast<isq::position_vector> (along (across, .75f * u::m) -
+                                               along (way, .5f * u::m));
+        const position_t floor = at_height (
+          plan (beside), mov::mesh_contact (surface, plan (beside)).height);
+        render_basket_set_down (dl, floor, way, player.basket);
+      }
     } else if (player.walker && !player.hide_walker) {
       render_walker (dl,
                      *player.walker,

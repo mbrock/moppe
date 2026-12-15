@@ -1,6 +1,10 @@
+#include <moppe/game/affordances.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/fishing.hh>
+#include <moppe/game/game_session.hh>
 #include <moppe/game/mushrooms.hh>
+#include <moppe/game/surroundings.hh>
+#include <moppe/map/surface.hh>
 
 #include <tests/test.hh>
 
@@ -172,6 +176,89 @@ MOPPE_TEST (a_sleeper_lies_in_the_sag_of_the_cloth) {
                           position_value (lying.pelvis)[2]) > 0.1f);
 }
 
+MOPPE_TEST (hammock_entry_keeps_the_limbs_whole_from_either_side) {
+  const std::vector trees { camp_test_birch (100.f, 100.f),
+                            camp_test_birch (104.f, 100.f) };
+  const auto site =
+    *hammock_site_at (trees, position (Vec3 (102, 10, 100)), camp_test_level);
+  const auto gaze = unit_direction (Vec3 (0, 1, 0));
+  for (const int side : { -1, 1 }) {
+    WalkerPose walker;
+    walker.position = position (Vec3 (102, 10, 100 + .86f * side));
+    for (int i = 0; i < 8; ++i) {
+      const auto a = .785398f * i * u::rad;
+      walker.heading = unit_direction (Vec3 (libm::cos (a), 0, libm::sin (a)));
+      auto prev = pose_avatar (walker, {});
+      for (int sample = 0; sample <= 180; ++sample) {
+        const auto load = sample / 180.f * proportion[one];
+        const auto body =
+          pose_settling (site, .18f * u::rad, gaze, {}, walker, load);
+        MOPPE_CHECK ((body.head - prev.head).magnitude () < .08f * u::m);
+        MOPPE_CHECK ((body.pelvis - prev.pelvis).magnitude () < .044f * u::m);
+        for (int j = 0; j < 2; ++j) {
+          MOPPE_CHECK_NEAR (
+            meters_value ((body.knee[j] - body.hip[j]).magnitude ()),
+            .45f,
+            .001f);
+          MOPPE_CHECK_NEAR (
+            meters_value ((body.wrist[j] - body.elbow[j]).magnitude ()),
+            .27f,
+            .001f);
+          MOPPE_CHECK ((body.ankle[j] - prev.ankle[j]).magnitude () <
+                       .075f * u::m);
+          MOPPE_CHECK ((body.elbow[j] - prev.elbow[j]).magnitude () <
+                       .115f * u::m);
+        }
+        if (body.loose_pack && prev.loose_pack) {
+          MOPPE_CHECK (
+            (body.loose_pack->centre - prev.loose_pack->centre).magnitude () <
+            .065f * u::m);
+          MOPPE_CHECK (dot (direction_value (body.loose_pack->forward),
+                            direction_value (prev.loose_pack->forward)) > .90f);
+        }
+        prev = body;
+      }
+      MOPPE_CHECK (prev.loose_pack && !prev.wearing_pack);
+      MOPPE_CHECK (prev.eyes_closed == 1.f * blend_weight[one]);
+      MOPPE_CHECK_NEAR (
+        position_value (prev.loose_pack->centre)[1], 10.284f, .002f);
+    }
+  }
+}
+
+MOPPE_TEST (getting_up_midway_preserves_the_load_on_the_hammock) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  auto& camp = session.logic ().m_camp;
+  camp.hung = true;
+  auto& now = session.logic ().m_total_time;
+  now = play_time (10.);
+  lie_down (session);
+  now = play_time (10.91);
+  const auto halfway = hammock_load (camp, now);
+  MOPPE_CHECK (halfway > .4f * proportion[one] &&
+               halfway < .6f * proportion[one]);
+  get_up (session);
+  MOPPE_CHECK (!camp.resting);
+  MOPPE_CHECK_NEAR (hammock_load (camp, now).numerical_value_in (one),
+                    halfway.numerical_value_in (one),
+                    .00001f);
+  now = play_time (11.24);
+  const auto rising = hammock_load (camp, now);
+  MOPPE_CHECK (rising < halfway && rising > proportion_t {});
+  lie_down (session);
+  MOPPE_CHECK (hammock_load (camp, now) == rising);
+  MOPPE_CHECK (hammock_load (camp, play_time (13.5)) == 1.f * proportion[one]);
+  camp.place_rest.kind = PlaceRest::Kind::bench;
+  MOPPE_CHECK (hammock_load (camp, play_time (14.)) == proportion_t {});
+}
+
 MOPPE_TEST (the_fire_catches_burns_and_dies) {
   Camp camp;
   MOPPE_CHECK (fire_burn (camp, play_time (10.0)).numerical_value_in (one) ==
@@ -258,6 +345,62 @@ MOPPE_TEST (the_cooking_hand_tracks_the_pitch_of_the_pan) {
   walker.heading = -walker.heading;
   tend_pan (walker, pan.place, pan.yaw, 4.f * u::s, Pan::auto_turn);
   MOPPE_CHECK (walker.tending == proportion_t {});
+}
+
+MOPPE_TEST (a_companions_fire_cooks_one_meal_even_if_the_camera_leaves) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  session.walker ().spawn (position (Vec3 (123, 0, 190)),
+                           unit_direction (Vec3 (0, 0, 1)));
+  auto& state = session.logic ();
+  auto& camp = state.m_camp;
+  auto& now = state.m_total_time;
+  state.m_health = 10.f * health[one];
+  state.m_fishing.creel.fish.push_back ({ .kind = FishKind::perch });
+  state.m_basket.eggs = 1;
+  state.m_basket.picked = { 7, 15 };
+  CompanionSnapshot peer;
+  peer.hearth_laid = true;
+  peer.hearth = position (Vec3 (123, 0, 191.3f));
+  peer.fire_burn = 1.f * proportion[one];
+  const Surroundings around { .world = &world,
+                              .surface = &surface,
+                              .companions = { &peer, 1 } };
+  const auto use = [&] {
+    InputFrame press { .use = true };
+    press_buttons (session, surface, &around, press);
+    MOPPE_CHECK (!press.use);
+  };
+  now = play_time (10.);
+  MOPPE_CHECK (supper_at_hand (session, around) == Supper::fry);
+  use ();
+  MOPPE_CHECK (camp.pan.on && !camp.fire && camp.pan.has_fish);
+  MOPPE_CHECK (camp.pan.eggs == 1 && camp.pan.count == 1);
+  MOPPE_CHECK (state.m_fishing.creel.kept () == 0 && state.m_basket.eggs == 0);
+  MOPPE_CHECK (state.m_basket.used == 1);
+  now = play_time (13.38);
+  MOPPE_CHECK (supper_at_hand (session, around) == Supper::turn);
+  use ();
+  MOPPE_CHECK_NEAR (seconds_value (camp.pan.turn_at), 3.38f, .001f);
+  MOPPE_CHECK (supper_at_hand (session, around) == Supper::frying);
+  InputFrame leave { .drive = 1.f * control_signal[one] };
+  tend_by_hand (session, around, leave, .016f * u::s);
+  MOPPE_CHECK (leave.drive == 1.f * control_signal[one]);
+  now = play_time (14.5);
+  MOPPE_CHECK (pan_focus (camp.pan, now) == proportion_t {});
+  now = play_time (19.1);
+  MOPPE_CHECK (supper_at_hand (session, around) == Supper::eat);
+  use ();
+  MOPPE_CHECK (!camp.pan.on && camp.ate_fish && camp.ate_eggs == 1);
+  MOPPE_CHECK (state.m_health == 90.f * health[one]);
+  MOPPE_CHECK (state.m_basket.used == 1);
+  MOPPE_CHECK (supper_at_hand (session, around) == Supper::fry);
 }
 
 MOPPE_TEST (mushrooms_fry_then_keep_then_burn) {
