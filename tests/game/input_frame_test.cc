@@ -133,6 +133,78 @@ MOPPE_TEST (input_frame_adapter_turns_the_head_at_the_stick_rate) {
   MOPPE_CHECK_NEAR (radians_value (frame.look_yaw), 0.0f, 0.0f);
 }
 
+MOPPE_TEST (keyboard_arrows_look_while_wasd_moves) {
+  using platform::Key;
+  game::InputFrameAdapter input;
+  input.key (Key::Left, true);
+  input.key (Key::Up, true);
+  const auto step = .1f * u::s;
+  const auto first = input.take_frame (step);
+  MOPPE_CHECK (first.drive == 0.f && first.turn == 0.f);
+  MOPPE_CHECK (first.look_yaw < 0.f * u::rad);
+  MOPPE_CHECK (first.look_pitch > 0.f * u::rad);
+
+  // The key stays held across ticks, including a controller poll.
+  input.controls ({});
+  input.key (Key::D, true);
+  input.key (Key::W, true);
+  const auto moving = input.take_frame (2 * step);
+  MOPPE_CHECK (moving.drive == 1.f * control_signal[one]);
+  MOPPE_CHECK (moving.turn == 1.f * control_signal[one]);
+  MOPPE_CHECK (moving.look_yaw == 2 * first.look_yaw);
+  MOPPE_CHECK (moving.look_pitch == 2 * first.look_pitch);
+
+  // Opposites cancel, then releasing one restores the other.
+  input.key (Key::Right, true);
+  input.key (Key::Down, true);
+  const auto still = input.take_frame (step);
+  MOPPE_CHECK (still.look_yaw == radians_t {});
+  MOPPE_CHECK (still.look_pitch == radians_t {});
+  input.key (Key::Left, false);
+  input.key (Key::Up, false);
+  const auto opposite = input.take_frame (step);
+  MOPPE_CHECK (opposite.look_yaw == -first.look_yaw);
+  MOPPE_CHECK (opposite.look_pitch == -first.look_pitch);
+
+  input.key (Key::Right, false);
+  input.key (Key::Down, false);
+  const auto released = input.take_frame (step);
+  MOPPE_CHECK (released.look_yaw == radians_t {});
+  MOPPE_CHECK (released.look_pitch == radians_t {});
+  MOPPE_CHECK (released.turn == moving.turn && released.drive == moving.drive);
+}
+
+MOPPE_TEST (arrow_look_coexists_with_mouse_stick_and_dpad) {
+  using platform::Key;
+  game::InputFrameAdapter input;
+  const auto step = .1f * u::s;
+  // D-pad arrows reach the menus, with movement in the analog state.
+  input.controls ({ .drive = 1.f * control_signal[one], .dpad = true });
+  input.key (Key::Up, true, true);
+  const auto pad = input.take_frame (step);
+  MOPPE_CHECK (pad.drive == 1.f * control_signal[one]);
+  MOPPE_CHECK (pad.look_pitch == radians_t {});
+  input.key (Key::Up, true);
+  input.key (Key::Up, false, true);
+  input.controls ({ .look_x = .5f * control_signal[one] });
+  input.look (display_points (0.f), display_points (-10.f));
+  const auto mixed = input.take_frame (step);
+  MOPPE_CHECK_NEAR (radians_value (mixed.look_yaw),
+                    radians_value (.5f * step * input.look_yaw_rate),
+                    1e-6f);
+  MOPPE_CHECK_NEAR (radians_value (mixed.look_pitch),
+                    radians_value (step * input.look_pitch_rate) + .035f,
+                    1e-6f);
+
+  input.clear_arrows ();
+  const auto map = input.take_frame (step);
+  MOPPE_CHECK (map.look_pitch == radians_t {} &&
+               map.look_yaw == mixed.look_yaw);
+  input.key (Key::Left, true);
+  input.clear ();
+  MOPPE_CHECK (input.take_frame (step).look_yaw == radians_t {});
+}
+
 MOPPE_TEST (right_stick_looks_through_a_round_dead_zone) {
   const auto signal = [] (float value) { return value * control_signal[one]; };
   control_signal_t x = signal (1), y = signal (1);

@@ -330,6 +330,7 @@ namespace moppe {
       void revive ();
       void sync_pointer_capture () const;
       bool wheel_point (points_t x, points_t y, bool tap);
+      void handle_key (platform::Key k, bool down, bool pad);
       void wheel_key (platform::Key key, bool pad);
       void finish_wheel (std::optional<WheelAction> action = {});
       bool m_release_stick = false;

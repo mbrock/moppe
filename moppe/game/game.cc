@@ -411,6 +411,8 @@ namespace moppe {
         else
           m_heads_up.wheel.tick (dt);
       }
+      if (m_heads_up.map.open ())
+        m_live_input.clear_arrows ();
       InputFrame input = m_live_input.take_frame (dt);
 
       // The companion's pose clock counts only time the world was stepped
@@ -949,17 +951,7 @@ namespace moppe {
     }
 
     void MoppeGame::gamepad_key (platform::Key k, bool down) {
-      if (m_ready && m_heads_up.wheel.open ()) {
-        if (down)
-          wheel_key (k, true);
-        return;
-      }
-      key (k, down);
-      if (down) {
-        m_heads_up.using_gamepad = true;
-        if (m_ready && m_heads_up.wheel.open ())
-          m_heads_up.wheel.controller (true);
-      }
+      handle_key (k, down, true);
     }
 
     void MoppeGame::controls (const platform::ControlState& state) {
@@ -987,9 +979,13 @@ namespace moppe {
     }
 
     void MoppeGame::key (platform::Key k, bool down) {
+      handle_key (k, down, false);
+    }
+
+    void MoppeGame::handle_key (platform::Key k, bool down, bool pad) {
       using platform::Key;
       if (down)
-        m_heads_up.using_gamepad = false;
+        m_heads_up.using_gamepad = pad;
 
       if (!m_ready) {
         if (k == Key::Space && down)
@@ -1017,7 +1013,7 @@ namespace moppe {
       auto& map = m_heads_up.map;
       if (auto& search = map.search) {
         if (!down)
-          m_live_input.key (k, down);
+          m_live_input.key (k, down, pad);
         else if (k == Key::Escape)
           close_map_search ();
         else if (k == Key::Backspace)
@@ -1048,7 +1044,7 @@ namespace moppe {
       // it (radar scope, world control, interactive shell, or Snake!).
       if (m_terminal.open ()) {
         if (!down) {
-          m_live_input.key (k, down);
+          m_live_input.key (k, down, pad);
           return;
         }
         const TerminalAction act =
@@ -1061,7 +1057,7 @@ namespace moppe {
       // Backspace, Up/Down, and Esc to the phone and swallow game hotkeys.
       if (m_phone.open ()) {
         if (!down) {
-          m_live_input.key (k, down);
+          m_live_input.key (k, down, pad);
           return;
         }
         const std::optional<PhoneSendEvent> sent =
@@ -1079,7 +1075,7 @@ namespace moppe {
       // regular hotkeys so characters never toggle diagnostics or capture.
       if (m_heads_up.multiplayer_open && m_heads_up.multiplayer_editing) {
         if (!down) {
-          m_live_input.key (k, down);
+          m_live_input.key (k, down, pad);
           return;
         }
         if (k == Key::Escape) {
@@ -1108,7 +1104,7 @@ namespace moppe {
       if (m_heads_up.wheel.open () && k != Key::Screenshot &&
           k != Key::Record) {
         if (down)
-          wheel_key (k, false);
+          wheel_key (k, pad);
         return;
       }
 
@@ -1226,7 +1222,7 @@ namespace moppe {
       }
       if (m_heads_up.multiplayer_open) {
         if (!down) {
-          m_live_input.key (k, down);
+          m_live_input.key (k, down, pad);
           return;
         }
         const int choice = m_heads_up.multiplayer_choice;
@@ -1285,6 +1281,7 @@ namespace moppe {
               .value_or (m_heads_up.last_machine),
             { .ferry = !m_places.lift.ferry ().empty (),
               .lake = m_heads_up.skating_lake.has_value () });
+        m_heads_up.wheel.controller (pad);
         m_live_input.clear ();
         sync_pointer_capture ();
         return;
@@ -1335,7 +1332,7 @@ namespace moppe {
         return;
       }
 
-      m_live_input.key (k, down);
+      m_live_input.key (k, down, pad);
     }
 
     void MoppeGame::text_input (const char* utf8) {

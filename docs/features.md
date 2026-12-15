@@ -133,12 +133,13 @@ build, test, and change the code; read this when working on a feature.
   broad hiker with swept copper hair, sunglasses and a honey-coloured
   neckerchief beside a red pickup.
 - Play begins behind the hiker, on foot beside the bike and facing the
-  open bays of the trailhead garage. The mouse looks around (`L` releases
-  it), `W`/`S` walk, `A`/`D` strafe,
+  open bays of the trailhead garage. Look around with the mouse or hold
+  the arrow keys to turn and tilt the view. The arrows also work while
+  riding and when `L` releases the mouse. `W`/`S` walk, `A`/`D` strafe,
   `Shift` runs and `Space` jumps. `Tab` or `F5` cycles through chase,
   front and first person. `F` near a vehicle gets in or out. Walking
   and riding each remember their last camera.
-  The look and the way the walker goes turn with the mouse at once
+  The gaze and walking direction turn together
   (`Walker::heading`). The head leads the chest round, and beyond
   about seventy degrees the feet step round too. During a fast spin
   the feet keep turning the same way. Under way the body turns at a

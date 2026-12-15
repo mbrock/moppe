@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 97.2,
       "files": 103,
-      "typed": 5573,
+      "typed": 5574,
       "raw_float": 52,
       "raw_vector": 109,
       "escapes": 2967
@@ -124,10 +124,10 @@
     "Tests": {
       "share": 58.5,
       "files": 101,
-      "typed": 1566,
+      "typed": 1568,
       "raw_float": 882,
       "raw_vector": 229,
-      "escapes": 2058
+      "escapes": 2062
     },
     "Vehicles & on-foot body": {
       "share": 90.0,

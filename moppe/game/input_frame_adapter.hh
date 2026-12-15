@@ -31,7 +31,11 @@ namespace moppe::game {
       m_look_pitch -= 0.0035f * dy.numerical_value_in (display_point) * u::rad;
     }
 
-    void key (platform::Key key, bool down) {
+    void clear_arrows () {
+      m_arrows = {};
+    }
+
+    void key (platform::Key key, bool down, bool pad = false) {
       using platform::Key;
       const control_signal_t value = (down ? 1.0f : 0.0f) * control_signal[one];
       const proportion_t pressed = (down ? 1.0f : 0.0f) * proportion[one];
@@ -69,25 +73,37 @@ namespace moppe::game {
         return;
       }
 
+      // The D-pad sends arrow events for menus. Its movement already
+      // comes through controls (), independently of keyboard look.
       const bool arrow = key == Key::Left || key == Key::Right ||
                          key == Key::Up || key == Key::Down;
+      if (arrow && pad)
+        return;
       if (down && !arrow)
         record_mount_combo (key);
 
       switch (key) {
       case Key::Left:
+        m_arrows.left = down;
+        break;
+      case Key::Right:
+        m_arrows.right = down;
+        break;
+      case Key::Up:
+        m_arrows.up = down;
+        break;
+      case Key::Down:
+        m_arrows.down = down;
+        break;
       case Key::A:
         m_keys.turn = -value;
         break;
-      case Key::Right:
       case Key::D:
         m_keys.turn = value;
         break;
-      case Key::Up:
       case Key::W:
         m_keys.drive = value;
         break;
-      case Key::Down:
       case Key::S:
         m_keys.drive = -value;
         break;
@@ -139,16 +155,23 @@ namespace moppe::game {
       }
     }
 
-    // A held look stick turns the head at up to these rates over the
-    // `dt` the frame covers.
+    // The arrows and look stick turn the head at these rates, independent
+    // of keyboard repeat and frame rate.
     static constexpr radians_per_second_t look_yaw_rate = 3.2f * u::rad / u::s;
     static constexpr radians_per_second_t look_pitch_rate =
       2.0f * u::rad / u::s;
 
     InputFrame take_frame (seconds_t dt = seconds_t {}) {
       InputFrame frame = m_analog;
-      m_look_yaw += look_yaw_rate * input_value (m_look_rate_x) * dt;
-      m_look_pitch += look_pitch_rate * input_value (m_look_rate_y) * dt;
+      const auto axis =
+        [] (bool positive, bool negative, control_signal_t stick) {
+          return std::clamp (
+            input_value (stick) + (positive - negative), -1.f, 1.f);
+        };
+      m_look_yaw += look_yaw_rate *
+                    axis (m_arrows.right, m_arrows.left, m_look_rate_x) * dt;
+      m_look_pitch +=
+        look_pitch_rate * axis (m_arrows.up, m_arrows.down, m_look_rate_y) * dt;
       if (std::abs (input_value (m_keys.turn)) >
           std::abs (input_value (frame.turn)))
         frame.turn = m_keys.turn;
@@ -183,6 +206,7 @@ namespace moppe::game {
     void clear () {
       m_analog = {};
       m_keys = {};
+      clear_arrows ();
       m_use = false;
       m_use_held = false;
       m_toggle_mount = false;
@@ -216,6 +240,9 @@ namespace moppe::game {
 
     InputFrame m_analog;
     InputFrame m_keys;
+    struct Arrows {
+      bool left = false, right = false, up = false, down = false;
+    } m_arrows;
     bool m_use = false;
     bool m_use_held = false;
     bool m_toggle_mount = false;

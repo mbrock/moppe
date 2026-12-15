@@ -283,8 +283,9 @@ hammock and fire.
 You start on foot beside the bike, facing the garage. Press `Y` to change
 your hiker or vehicle in **Avatar & Ride**.
 
-- **Move & look:** `W` `A` `S` `D` and mouse (`L` releases the cursor; `Tab`
-  cycles chase, front, and first-person views).
+- **Move and look** with `W` `A` `S` `D` for movement and the mouse or
+  arrow keys to look around. `L` releases the cursor. `Tab` cycles chase,
+  front and first-person views.
 - **Jump, boost, flare, or climb:** `Space` (`Shift` runs on foot, skids the
   rear wheel on bikes, and descends in the helicopter).
 - **Ice skating** — Pick the skate icon under Travel on the vehicle wheel
