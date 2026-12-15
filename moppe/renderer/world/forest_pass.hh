@@ -32,8 +32,6 @@ namespace moppe::nhal::world {
   constexpr std::uint32_t far_tree_indices = 36;
   // Indices of the 5x5 terrain-conforming root-contact AO grounding skirt.
   constexpr std::uint32_t root_ao_indices = 96;
-  // Indices per 4x4x4 voxel brick front-3-face prism (6 triangles, 7 vertices).
-  constexpr std::uint32_t brick_prism_indices = 18;
   // Two triangles per column in a 4x4 distant stand.
   constexpr std::uint32_t stand_crown_indices = 16 * 6;
   // Maximum active stand records per frame
@@ -127,7 +125,7 @@ namespace moppe::nhal::world {
     }
 
     void ensure_draw_resources ();
-    void ensure_crown_atlas ();
+    void build_crown_relief ();
     void ensure_foliage_atlas ();
     void destroy_forest_buffers ();
     float sample_stand_closure (const Vec3& root, float fallback) const;
@@ -168,27 +166,25 @@ namespace moppe::nhal::world {
 
     core::FrameContext& m_frame;
     core::ShadowPass& m_shadow;
+    const bool m_all_tiles;
 
     detail::ForestGrid m_grid;
     Buffer m_classified;
     std::size_t m_scratch_capacity = 0;
     std::array<std::size_t, 3> m_capacity {}, m_lanes {};
 
-    Pipeline m_draw, m_draw_wood, m_draw_opaque, m_draw_handoff, m_draw_bricks,
-      m_root_ao, m_cull, m_shadow_pipeline, m_far_shadow, m_leaves, m_canopy,
-      m_canopy_macro, m_stand_cull, m_draw_stand_bricks;
-    Buffer m_far_indices, m_root_ao_indices, m_brick_indices;
+    Pipeline m_draw, m_draw_wood, m_draw_opaque, m_draw_handoff, m_root_ao,
+      m_cull, m_shadow_pipeline, m_far_shadow, m_leaves, m_canopy_macro,
+      m_stand_cull, m_draw_stand_bricks;
+    Buffer m_far_indices, m_root_ao_indices, m_stand_indices;
     Buffer m_records, m_candidates, m_visible, m_arguments, m_vertices,
-      m_indices, m_brick_headers, m_brick_cells, m_brick_tree_headers,
-      m_brick_map, m_stand_bricks, m_stand_arguments;
+      m_indices, m_stand_bricks, m_stand_arguments;
     bool m_stand_active = false;
     std::uint32_t m_count = 0;
     std::uint32_t m_class_first[forest_classes] {};
     std::uint32_t m_class_count[forest_classes] {};
     std::uint32_t m_hero_card_first[forest_shadow_classes] {};
     std::uint32_t m_hero_card_count[forest_shadow_classes] {};
-    std::uint32_t m_brick_coarse_tree[forest_shadow_classes] {};
-    std::uint32_t m_brick_fine_tree[forest_shadow_classes] {};
     Transient m_block;
     Transient m_tile_coverage;
     bool m_first_upload = true;
@@ -196,7 +192,7 @@ namespace moppe::nhal::world {
       m_shadow_arguments;
     std::array<Transient, 2> m_shadow_block;
     Texture m_closure, m_canopy_species, m_litter;
-    Texture m_crown_tile_a, m_crown_tile_b, m_crown_profiles;
+    Texture m_crown_relief, m_crown_profiles;
     Texture m_foliage_atlas, m_foliage_normal;
     std::vector<std::uint8_t> m_closure_r;
     std::uint32_t m_closure_size = 0;
@@ -204,8 +200,7 @@ namespace moppe::nhal::world {
     std::array<std::uint8_t, stand_grid_side * stand_grid_side>
       m_stand_max_grid {};
     bool m_has_far_canopy = false;
-    std::vector<std::pair<float, std::uint32_t>> m_canopy_order,
-      m_canopy_macro_order;
+    std::vector<std::pair<float, std::uint32_t>> m_canopy_macro_order;
     std::array<float, 2> m_stand_inverse_period {};
     std::vector<std::uint32_t> m_slot_of_instance;
     std::unordered_map<std::uint32_t, std::uint32_t> m_slot_of_tree_id;

@@ -84,13 +84,11 @@ namespace moppe::render {
       }
 
       scale_factor_t range_s (scale_factor_t lo, scale_factor_t hi) noexcept {
-        const float t = pval (next_share ());
-        return (sval (lo) + (sval (hi) - sval (lo)) * t) * scale_factor[one];
+        return lo + (hi - lo) * pval (next_share ());
       }
 
       proportion_t range_p (proportion_t lo, proportion_t hi) noexcept {
-        const float t = pval (next_share ());
-        return (pval (lo) + (pval (hi) - pval (lo)) * t) * proportion[one];
+        return lo + (hi - lo) * pval (next_share ());
       }
 
       radians_t range_rad (radians_t lo, radians_t hi) noexcept {

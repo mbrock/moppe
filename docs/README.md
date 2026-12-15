@@ -27,8 +27,8 @@
   fiat objects, substances and qualities, processes, populations, and what
   makes a representation faithful. A vocabulary, not a specification.
 - `working-practices.md` — development and verification practices.
-- `forest-lod.md` — the conifer continuous-LOD system: principles,
-  mechanisms, discovered constraints, instruments, and performance state.
+- `forest-lod.md` — camera tiers, streaming, stand rings and distant
+  canopy, followed by the historical Metal renderer notes.
 - `forest-density-and-aggregates.md` — design intent for dense stands, the
   aggregate far field, and the grass handoff.
 - `foliage-voxel-lod.md` — 2026-12-09 design note on pop-free forest and

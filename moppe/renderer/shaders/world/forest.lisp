@@ -46,7 +46,7 @@
 
 ;;; Camera tiers, fine to coarse: 3 wood + botanical cards, 2 folded
 ;;; boughs, 1 reduced branch fans, 0 the same fans dissolving into
-;;; the distant stand. MOPPE_FOREST_BRICKS can force other assignments.
+;;; the distant stand.
 (define-shader-abstraction forest-draw-tiers ()
   `(uint ,(+ (first (tree-step :tree-tiers)) 1)))
 
@@ -326,7 +326,7 @@
           ;; The far cascade's texels are a metre and a half: a sapling's
           ;; crown is under one and casts nothing there.  Camera trees stay
           ;; full-size until FAR-FOREST-HANDOFF completes their stochastic
-          ;; transfer to the 3D volumetric far-field canopy.
+          ;; transfer to the distant stand.
           (when (and inside
                      (or (and shadow
                               (if (< (swizzle mode :x) 1.5)
@@ -436,7 +436,7 @@
                  (dist (max (sqrt (dot to-eye to-eye)) 0.6))
                  (pixel (swizzle mode :z))
                  ;; Keep 3D trees at true full height and crown radius right
-                 ;; through the stochastic handoff to the volumetric far canopy
+                 ;; through the stochastic handoff to the distant stand
                  ;; (never shrinking crowns into miniature spikes).
                  ;; Keep trunks solid out to 280 m so upper crowns never float
                  ;; detached; only apply stochastic thinning in the far field.

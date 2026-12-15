@@ -48,9 +48,9 @@
          (cz (bit-cast :uint (int (swizzle origin :y))))
          (seed (tree-mix (logxor (* cx (uint #x7feb352d))
                                  (* cz (uint #x846ca68b)))))
-         (jit (vec2 (voxel-u8 seed (uint 0)) (voxel-u8 seed (uint 8))))
+         (jit (vec2 (byte-of seed (uint 0)) (byte-of seed (uint 8))))
          (centre (+ origin (+ (vec2 0.1 0.1) (* jit 3.8)))))
-    (vec4 centre (voxel-u8 seed (uint 16)) (voxel-u8 seed (uint 24)))))
+    (vec4 centre (byte-of seed (uint 16)) (byte-of seed (uint 24)))))
 
 ;;; Adjacent octaves evaluate this on the very same parent. The width
 ;;; fits inside the 256x256 rings even at the maximum focal distance.

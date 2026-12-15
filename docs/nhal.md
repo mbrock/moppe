@@ -202,74 +202,8 @@ their wave envelope, so looking up does not cull the surface with its bed.
 
 ### Forest detail and shadows
 
-The GPU chooses between individual trees, groups of crowns and a
-continuous canopy. [The forest route](../tools/forest.shots) exercises
-the transitions on a pullback, a dive, a cut to another valley and a
-flight across the treeline. The geometry lives in
-`render/tree_archetypes.cc`. The [crown route](../tools/crowns.shots)
-looks across the autumn forest from just above the trees. The first
-descent reveals changes in the outlines against the distant canopy.
-The selection, lighting and transitions
-live in `shaders/world/forest.lisp`, `forest_bricks.lisp`,
-`stand_bricks.lisp` and `far_canopy.lisp`.
-
-`forest-cull` groups visible trees into indirect draws by species (5),
-variant (3) and camera tier (4). The projected size of the tree and a
-stable variation from its ID stagger the transitions. Two adjacent
-tiers can draw the same tree with complementary pixel coverage. The
-first instance always fits. Extra instances reserve space in the
-remaining capacity of the visible buffer. If that space runs out,
-each remaining tree draws once at its nearer match.
-
-* Tier 3 draws trunks and branches followed by cutout leaf and needle
-  sprays. The wind settles before the handoff so the shapes line up.
-* Tier 2 folds the same sprays into two-sided triangles, reusing their
-  vertices with a simpler stem. The core of each spray's texture
-  breaks up the outline while the crown is large enough on screen.
-* Tiers 1 and 0 share one reduced index list. For each bough the
-  mesh builder chooses one or two triangles from that bough's tips
-  to approximate its projected area along all three axes. This keeps
-  the view from overhead as well as both side views. Tier 0 dissolves
-  into the stand. A typical 4.2 m crown transfers between 8.6 and
-  4.4 scene pixels across. The distance
-  limits keep the end inside the streaming radius on a large display
-  and keep a band of individual trees on a small one.
-
-The stand samples the world's vegetation and height fields on nested
-16, 32 and 64 m grids. Each 64-byte record describes 16 columns of
-overlapping crowns. Each column keeps a species, a top height in
-sixteenths of the local height range and four occupancy bits for
-self-shadowing. The height is relative to the fitted slope. Water
-rejection uses the ground at the sample. The coarser grids retain a
-subset of the finer sample positions, and adjacent grids compute the
-same transition at their shared parent. A continuous canopy takes over
-at the outer edge. These are representative groups. An individual
-streamed tree has no guaranteed counterpart in the stand.
-
-Each column draws two triangles. At startup `render/crown_atlas.cc`
-projects the folded boughs from the side and above. Four views of
-each stand species share a 256 × 256 texture. Each view records the
-silhouette and the exposure of the outer sprays, premultiplied by
-coverage so the colour holds at small sizes. Four levels down to
-8 × 8 per view cost 340 KiB in total. The stand blends between side
-and overhead views as the camera climbs. The inner ring extends the
-same geometry down to the ground for visible trunks.
-
-The two cullers read the same 32 × 32 table of tile availability.
-It indexes unwrapped coordinates around the eye, even across a map
-seam. Unloaded tiles keep their stand. Resident clearings can retire
-it. A camera jump outside the resident window primes the foreground
-out to 288 m while the other arrivals fade in over 18 frames. Normal
-motion retains the regular streaming budget. A terrain refinement that
-replaces an existing tile does not restart this fade.
-
-The default `MOPPE_FOREST_BRICKS=off` skips the individual voxel
-bake and its GPU resources. For comparisons, `far` restores the
-4 × 8 × 4 voxel trees in tiers 1 and 0, `fine` also substitutes
-8 × 16 × 8 voxel trees for the folded boughs and `only` forces
-voxels up close too. `MOPPE_STAND_BRICKS=off` selects the
-older ray-marched canopy. `only` isolates the three stand grids by
-disabling the outer continuous layer.
+See [forest LOD](forest-lod.md) for the four camera tiers, stand
+rings, continuous canopy and camera routes that cross their boundaries.
 
 The sun has two 2048-texel cascades side by side in a 4096 × 2048 depth
 atlas. The near half refreshes every frame and covers 160 m around the

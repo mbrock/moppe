@@ -93,9 +93,12 @@ MOPPE_TEST (global_forest_sites_leave_materialized_clearings_empty) {
 
 MOPPE_TEST (global_forest_population_has_a_periodic_hard_core) {
   using namespace moppe;
-  constexpr float period = 160.0f;
+  constexpr meters_t period = 160.0f * u::m;
   map::SurfaceGeometry surface = map::SurfaceGeometry (terrain::TerrainDomain (
-    65, 65, spatial_extent_in_metres (Vec3 (period, 0, period))));
+    65,
+    65,
+    spatial_extent_in_metres (
+      Vec3 (meters_value (period), 0, meters_value (period)))));
   std::ranges::fill (
     spatial::get<terrain::surface_elevation> (surface),
     terrain::surface_elevation_point (0.42f * 180.0f * mp_units::si::metre));
@@ -109,14 +112,14 @@ MOPPE_TEST (global_forest_population_has_a_periodic_hard_core) {
   MOPPE_CHECK (plan.sites.size () > 700);
   for (std::size_t i = 0; i < plan.sites.size (); ++i)
     for (std::size_t j = i + 1; j < plan.sites.size (); ++j) {
-      const Vec3 a = position_value (plan.sites[i].position);
-      const Vec3 b = position_value (plan.sites[j].position);
-      const float dx = std::abs (a[0] - b[0]);
-      const float dz = std::abs (a[2] - b[2]);
-      const float periodic_x = std::min (dx, period - dx);
-      const float periodic_z = std::min (dz, period - dz);
+      const displacement_t delta =
+        plan.sites[i].position - plan.sites[j].position;
+      const meters_t dx = mp_units::abs (x_of (delta));
+      const meters_t dz = mp_units::abs (z_of (delta));
+      const meters_t periodic_x = std::min (dx, period - dx);
+      const meters_t periodic_z = std::min (dz, period - dz);
       MOPPE_CHECK (periodic_x * periodic_x + periodic_z * periodic_z >=
-                   4.0f - 1e-4f);
+                   (4.0f - 1e-4f) * u::m * u::m);
     }
 }
 

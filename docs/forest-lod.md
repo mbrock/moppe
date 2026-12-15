@@ -1,13 +1,95 @@
 # Forest LOD: continuous organisms into a continuous stand
 
-This is the historical record of the September 2026 conifer and stand
-system. The Metal bough forest described here was removed in October.
-See [the current forest renderer](nhal.md#forest-detail-and-shadows)
-for the Luv shaders and how to reproduce the camera moves. The
-population argument is in
+The GPU chooses between individual trees, groups of crowns and a
+continuous canopy. [The forest route](../tools/forest.shots) exercises
+the transitions on a pullback, a dive, a cut to another valley and a
+flight across the treeline. The geometry lives in
+`render/tree_archetypes.cc`. The [crown route](../tools/crowns.shots)
+looks across the autumn forest from just above the trees. The first
+descent reveals changes in the outlines against the distant canopy.
+[ForestPass](../moppe/renderer/world/forest_pass.cc) runs one sequence
+of camera draws. The individual voxel experiment and the intermediate
+ray-marched canopy are retired. The occupancy masks in the stand still
+describe how groups of crowns shade one another.
+
+## Individual trees share geometry
+
+`forest-cull` groups visible trees into indirect draws by species (5),
+variant (3) and camera tier (4). The projected size of the tree and a
+stable variation from its ID stagger the transitions. Two adjacent
+tiers can draw the same tree with complementary pixel coverage. The
+first instance always fits. Extra instances reserve space in the
+remaining capacity of the visible buffer. If that space runs out,
+each remaining tree draws once at its nearer match.
+
+* Tier 3 draws trunks and branches followed by cutout leaf and needle
+  sprays. The wind settles before the handoff so the shapes line up.
+* Tier 2 folds the same sprays into two-sided triangles, reusing their
+  vertices with a simpler stem. The core of each spray's texture
+  breaks up the outline while the crown is large enough on screen.
+* Tiers 1 and 0 share one reduced index list. For each bough the
+  mesh builder chooses one or two triangles from that bough's tips
+  to approximate its projected area along all three axes. This keeps
+  the view from overhead as well as both side views. Tier 0 dissolves
+  into the stand. A typical 4.2 m crown transfers between 8.6 and
+  4.4 scene pixels across. [The shader](../moppe/renderer/shaders/world/forest.lisp)
+  clamps the start to 338–660 m and the end to 550–1020 m to keep
+  the transition inside the streaming radius across display sizes.
+
+Nearby trees also draw a ground-hugging root contact skirt. The sun
+uses folded boughs nearby and double cones farther out. These are
+[shadow casters](nhal.md#forest-detail-and-shadows), separate from the
+camera's choice of detail.
+
+## Stand rings cover missing tiles and distant trees
+
+The [stand culler](../moppe/renderer/shaders/world/stand_bricks.lisp)
+samples the world's vegetation and height fields on nested
+16, 32 and 64 m grids. Each 64-byte record describes 16 columns of
+overlapping crowns. Each column keeps a species, a top height in
+sixteenths of the local height range and four occupancy bits for
+self-shadowing. The height is relative to the fitted slope. Water
+rejection uses the ground at the sample. The coarser grids retain a
+subset of the finer sample positions, and adjacent grids compute the
+same transition at their shared parent. A continuous canopy takes over
+at the outer edge. These are representative groups. An individual
+streamed tree has no guaranteed counterpart in the stand.
+
+Each column draws two triangles. At startup `render/crown_atlas.cc`
+projects the folded boughs from the side and above. Four views of
+each stand species share a 256 × 256 texture. Each view records the
+silhouette and the exposure of the outer sprays, premultiplied by
+coverage so the colour holds at small sizes. Four levels down to
+8 × 8 per view cost 340 KiB in total. The stand blends between side
+and overhead views as the camera climbs. The inner ring extends the
+same geometry down to the ground for visible trunks.
+
+The two cullers read the same 32 × 32 table of tile availability.
+It indexes unwrapped coordinates around the eye, even across a map
+seam. Unloaded tiles keep their stand. Resident clearings can retire
+it. A camera jump outside the resident window primes the foreground
+out to 288 m while the other arrivals fade in over 18 frames. Normal
+motion retains the regular streaming budget. A terrain refinement that
+replaces an existing tile does not restart this fade.
+
+## The outer ring dissolves into a continuous canopy
+
+The outer radius is 5.3 times the scene focal scale, clamped to
+1870–7600 m. Across the last 16% of that radius, the stand and
+[macro canopy](../moppe/renderer/shaders/world/far_canopy.lisp) use
+complementary pixel masks. The canopy follows the same triangles and
+morph as the terrain beneath it so the ground cannot cut through it
+as detail changes. A repeating 128 m tile supplies crown normals,
+ambient occlusion and smoothed height. The stand rasters supply local
+density, height and species mix.
+
+## Historical Metal renderer (September 2026)
+
+The Metal bough forest described below was removed in October.
+For the population argument see
 [forest density and aggregates](forest-density-and-aggregates.md).
 
-## The bet
+### The bet
 
 No individual tree mesh exists in CPU or GPU memory. Every frame, the object
 stage chooses each organism's detail from its projected size and the mesh
@@ -29,7 +111,7 @@ the camera is still, stability of every generation input becomes a discipline
 instead of a given, and ray tracing would need per-frame
 acceleration-structure rebuilds.
 
-## Principles, each learned the hard way
+### Principles, each learned the hard way
 
 1. **Transitions finish while the tree is small in the frame.** The bough
    ramp saturates by ninety projected scene pixels -- about a tenth of the
@@ -68,7 +150,7 @@ acceleration-structure rebuilds.
    (`forest_lod_threshold`) staggers every boundary so a stand never
    crosses one on the same frame.
 
-## Mechanisms
+### Mechanisms
 
 - Projected size comes from the centre's clamped view depth, not endpoint
   projection (endpoints collapse discontinuously when root or tip crosses
@@ -193,7 +275,7 @@ acceleration-structure rebuilds.
   receiver-side approximation, not a claim that the depth map stores canopy
   optical depth.
 
-## Constraints discovered
+### Constraints discovered
 
 - **Metal's 16 KB mesh-output ceiling faults silently.** Two hero boughs
   per meshlet (234 vertices at 80-byte varyings) corrupted the pass with
@@ -209,7 +291,7 @@ acceleration-structure rebuilds.
   chosen gameplay frame. Shader sources and line tables are embedded in
   the metallib for source-level attribution.
 
-## Instruments, and what each can and cannot verify
+### Instruments, and what each can and cannot verify
 
 - The tree studio, `tools/tree-lod-atlas`, and the `MOPPE_GLIDE` gazetteer
   glide that were instruments here have been removed from the tree (see git
@@ -223,7 +305,7 @@ acceleration-structure rebuilds.
   are the only valid judges of motion. The atlas catches structural
   regressions in one glance; an FPS counter happily measures corruption.
 
-## Performance state (August 2026, M2 Pro)
+### Performance state (August 2026, M2 Pro)
 
 Keep two output paths distinct. The earlier implementation sequence was
 measured at 1280x720, native linear output and 4x MSAA: the forest fell from
@@ -327,7 +409,7 @@ are attribution evidence, not a frame-budget speedup claim. Production stills
 also exposed the honest remaining defects: close stations still read as a
 stylized comb of triangles, and closed forest interiors remain too dark.
 
-## Performance state (September 2026, M5)
+### Performance state (September 2026, M5)
 
 Measured on a 10-core M5 at a 1200x740 scene (2400x1480 temporal drawable).
 On a laptop sharing its GPU with other applications, the ordinary 32-case
@@ -391,4 +473,3 @@ volume in aerial views; hero boughs, which cannot pair in one meshlet under
 the 16 KB output ceiling; forest fragment shading, about 0.4 ms on the
 forest floor; and unresolved parents, stems, and broadleaf lobes, which
 still build every vertex independently.
-
