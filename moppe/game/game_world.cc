@@ -514,6 +514,8 @@ namespace moppe {
       scatter_boulders ();
       log_memory_phase ("activate.boulders");
       const char* opening_choice = moppe::environment ("MOPPE_OPENING");
+      const bool show_opening = opening_choice && *opening_choice &&
+                                std::string_view (opening_choice) != "none";
       const bool flight_opening =
         opening_choice && (std::string_view (opening_choice) == "flight" ||
                            std::string_view (opening_choice) == "river");
@@ -603,7 +605,17 @@ namespace moppe {
           // discard its bail-out hop before showing the player.
           Walker& walker = session ().walker ();
           const plan_position_t spot = plan (walker.position ());
-          walker.spawn (world_ground ().on_ground (spot), walker.heading ());
+          // Keep the parked bike in reach, and face the open vehicle
+          // bays instead of the rear wall of the fire station.
+          const auto& garage = m_places.base.vehicle_garage;
+          direction_t heading = walker.heading ();
+          if (garage.valid && !walk_name && !demo_name && !show_opening) {
+            const auto across = plan (garage.at) - spot;
+            if (length (across) > 1.f * u::m)
+              heading =
+                unit_direction (lift (plan_value (direction_of (across))));
+          }
+          walker.spawn (world_ground ().on_ground (spot), heading);
           session ().set_mode (Doing::on_foot ());
           session ().start_on_foot ();
           session ().settle_camera (surface ());
@@ -858,7 +870,7 @@ namespace moppe {
       }
       // The mouse looks around during play; M unfolds the map and frees it.
       sync_pointer_capture ();
-      if (!flight_opening)
+      if (show_opening && !flight_opening)
         m_opening.plan (generated_world (),
                         world_ground (),
                         m_sky.sky (),
@@ -891,7 +903,7 @@ namespace moppe {
 
       // A screenshot plays a shot list it names (MOPPE_OPENING=file),
       // so that a still can be taken from any pose the grammar writes.
-      const char* list = moppe::environment ("MOPPE_OPENING");
+      const char* list = opening_choice;
       std::error_code opening_ec;
       const bool posed = list &&
                          std::filesystem::is_regular_file (list, opening_ec) &&
@@ -904,11 +916,6 @@ namespace moppe {
         customizer_env && std::string_view (customizer_env) != "0" &&
         std::string_view (customizer_env) != "off" &&
         std::string_view (customizer_env) != "none";
-      const bool disabled_customizer =
-        customizer_env && (std::string_view (customizer_env) == "0" ||
-                           std::string_view (customizer_env) == "off" ||
-                           std::string_view (customizer_env) == "none");
-      const bool opening_none = list && std::string_view (list) == "none";
 
       if (moppe::environment ("MOPPE_CUSTOMIZER_DEMO")) {
         // A second hiker and a red metallic pickup for captures, including
@@ -943,14 +950,14 @@ namespace moppe {
         start_air_mail ();
       } else if (forced_cutscene) {
         start_rescue_cutscene ();
-      } else if (forced_customizer || (!posed && !automated && !opening_none &&
-                                       !disabled_customizer)) {
+      } else if (forced_customizer) {
         const CustomizerScreen::Tab initial_tab =
           (customizer_env && std::string_view (customizer_env) == "vehicle")
             ? CustomizerScreen::Tab::Vehicle
             : CustomizerScreen::Tab::Avatar;
         open_customizer (true, initial_tab);
-      } else if (posed || (!automated && !m_skip_cinematic_requested)) {
+      } else if (show_opening &&
+                 (posed || (!automated && !m_skip_cinematic_requested))) {
         m_opening.start (session (), surface (), m_sky);
         m_live_input.clear ();
       }

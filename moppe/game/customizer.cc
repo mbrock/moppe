@@ -455,6 +455,7 @@ namespace moppe::game {
     m_dragging = false;
 
     m_previous_mode = session.logic ().m_doing;
+    m_previous_walker = session.walker ().state ();
     m_had_previous_vehicle = false;
     if (!startup) {
       if (const std::optional<Machine> driven =
@@ -534,11 +535,16 @@ namespace moppe::game {
       session.settle_camera (ground.generated.surface ());
       return;
     }
-    m_staged_machine.reset ();
-    m_saved_state = std::monostate {};
-    if (m_had_previous_vehicle && chosen == m_initial_vehicle) {
-      session.set_mode (Doing::driving (chosen));
+    // The preview borrows both the hiker and the machine. Trying on
+    // clothes must not move either of them out of the world.
+    if (chosen == m_initial_vehicle &&
+        (m_had_previous_vehicle || m_previous_mode == Doing::on_foot ())) {
+      restore_staged (session);
+      session.walker ().restore (m_previous_walker);
+      session.set_mode (m_previous_mode);
     } else {
+      m_staged_machine.reset ();
+      m_saved_state = std::monostate {};
       session.set_mode (Doing::on_foot ());
       const displacement_t delta =
         quantity_cast<isq::displacement> (m_vehicle_pos - m_hiker_pos);

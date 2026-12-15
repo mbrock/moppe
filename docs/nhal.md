@@ -493,7 +493,7 @@ Worker threads do not report to this log. Tracy builds keep Tracy zones.
 For comparisons, set `MOPPE_HITCH_MS=5` before launch. On desktop set
 `MOPPE_BAKED_WORLD` to the same baked directory and `MOPPE_CONTROL_FILE`
 to a fresh path. Keep a complete log per launch. Compare a fresh install
-and a relaunch separately. Once the customizer has been visible for six
+and a relaunch separately. Once the hiker has been visible for six
 seconds, send the rescue route. It enters the rescue, skips after one
 second, drives for 20 seconds with steering and boost, then dismounts
 and runs for 15 seconds. Wait for `remote up Shift` before collecting
@@ -508,7 +508,7 @@ tools/frame-hitches rescue /tmp/rescue.log
 
 On desktop, substitute `--control "$MOPPE_CONTROL_FILE"` for `--xbox`.
 Try entering after just one second to catch work left from startup.
-The `opening` route sends only Enter. Let the rescue finish on its own.
+The `opening` route sends only `5`. Let the rescue finish on its own.
 
 For flight, start with `MOPPE_OPENING=none MOPPE_DEMO=nasa_shuttle`.
 Send `shuttle` four seconds after the first world frame for a 43-second

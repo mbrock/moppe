@@ -102,19 +102,11 @@ namespace moppe {
                                     world_ground (),
                                     m_customization.vehicle.starting_vehicle);
       if (action.finished) {
-        const bool was_startup =
-          m_customizer.is_startup () && !m_rescue_cutscene_played;
         m_customizer.finish (session (), world_ground (), m_customization);
         logic ().m_customization = m_customization;
         sync_pointer_capture ();
         m_live_input.clear ();
         m_teleport_cut = true;
-        const char* cs = moppe::environment ("MOPPE_CUTSCENE");
-        const bool suppressed = cs && (std::string_view (cs) == "0" ||
-                                       std::string_view (cs) == "off" ||
-                                       std::string_view (cs) == "none");
-        if (was_startup && !suppressed && m_places.base.garage.valid)
-          start_rescue_cutscene ();
       }
     }
 
@@ -1026,7 +1018,7 @@ namespace moppe {
         return;
       }
 
-      // 5 replays the 5-act Fire Rescue cutscene anytime during play!
+      // 5 starts Fire Rescue on demand.
       if (k == Key::Five && down && !m_heads_up.multiplayer_open &&
           !m_heads_up.cheat_open && !m_heads_up.map.open ()) {
         start_rescue_cutscene ();
@@ -1375,7 +1367,6 @@ namespace moppe {
     void MoppeGame::start_rescue_cutscene () {
       if (!m_ready)
         return;
-      m_rescue_cutscene_played = true;
       m_opening.stop ();
       m_way_back.stop ();
       m_heads_up.cheat_open = false;
@@ -1471,7 +1462,6 @@ namespace moppe {
       m_customizer.abort (session ());
       m_air_mail.reset ();
       m_rescue_cutscene.stop ();
-      m_rescue_cutscene_played = false;
       close_phone ();
       m_phone.reset_for_new_world ();
       close_terminal ();

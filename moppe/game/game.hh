@@ -361,7 +361,6 @@ namespace moppe {
       OpeningDirector m_opening;
       std::optional<AirMail> m_air_mail;
       RescueCutscene m_rescue_cutscene;
-      bool m_rescue_cutscene_played = false;
       seconds_t m_chimney_smoke_clock = 0.0f * u::s;
       seconds_t m_drive_fall_cooldown = 12.0f * u::s;
       WayBack m_way_back;

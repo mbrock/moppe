@@ -25,8 +25,10 @@ namespace moppe::game {
     MOPPE_PROFILE_ZONE ("startup.plan_opening");
     m_shots.clear ();
     const char* choice = moppe::environment ("MOPPE_OPENING");
-    if (choice && std::string_view (choice) == "none")
+    if (!choice || !*choice || std::string_view (choice) == "none")
       return;
+    if (std::string_view (choice) == "default")
+      choice = nullptr;
     const bool flight = choice && std::string_view (choice) == "flight";
     const auto flight_trees = [&] () {
       std::vector<RiverFlightTree> trees;

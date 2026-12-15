@@ -358,6 +358,7 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   session.walker ().spawn (base, sun);
   CustomizerScreen screen;
   PlayerCustomization clothes;
+  const auto parked = session.pickup ().position ();
   screen.begin (session, ground, sun, clothes, false);
   const position_t stand = session.walker ().position ();
   MOPPE_CHECK (length (plan (stand - base)) > 2.f * u::m);
@@ -398,7 +399,12 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   MOPPE_CHECK (tap (Key::Tab).tab_changed);
   screen.tick (.8f * u::s);
   MOPPE_CHECK (screen.focus (lens ()).far_strength < .01f * proportion[one]);
-  screen.abort (session);
+  screen.finish (session, ground, clothes);
+  MOPPE_CHECK (session.walker ().position () == base);
+  MOPPE_CHECK (session.walker ().heading () == sun);
+  MOPPE_CHECK (session.pickup ().position () == parked);
+  MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
+  MOPPE_CHECK (clothes.avatar.eyewear == Eyewear::Glasses);
 }
 
 MOPPE_TEST (pickup_carries_jeep_in_bed_load_and_unload) {

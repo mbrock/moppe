@@ -60,7 +60,7 @@ simulation seams.
 - Four hiker builds with interchangeable hair, facial hair, glasses and
   neckerchiefs. Individual foot placement, running and jumping, articulated
   grips, and responsive pack and cloth motion work in companion play too.
-- Startup avatar creator and live vehicle customizer, camp/foraging/fishing
+- On-demand avatar creator and live vehicle customizer, camp/foraging/fishing
   and three-step water-filter canteen, farms/sanctuaries/landings/wayside
   stops with 3-tier-LOD wildlife and livestock, map teleportation, in-game
   smartphone chat, and multiplayer (protocol v33 syncing fleet, all twelve

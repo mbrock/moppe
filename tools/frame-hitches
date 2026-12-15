@@ -9,7 +9,7 @@ import subprocess
 import time
 
 
-RESCUE = """tap Enter
+RESCUE = """tap 5
 wait 1
 tap Space
 wait 2
@@ -48,7 +48,7 @@ stick off"""
 
 SCRIPTS = {
     "rescue": RESCUE,
-    "opening": "tap Enter",
+    "opening": "tap 5",
     "shuttle": SHUTTLE.format(9),
     "long-shuttle": SHUTTLE.format(110),
 }
@@ -62,11 +62,11 @@ def summarize(path, route, limit):
     # threshold, so report both observations and the turn numbers they span.
     if route == "rescue":
         markers = {
-            "tap Enter": "enter", "tap Space": "skip", "hold W 5": "drive",
+            "tap 5": "enter", "tap Space": "skip", "hold W 5": "drive",
             "tap F": "run", "up Shift": "end",
         }
     elif route == "opening":
-        markers = {"tap Enter": "opening"}
+        markers = {"tap 5": "opening"}
     elif route == "plane":
         markers = {}
     else:
@@ -90,7 +90,11 @@ def summarize(path, route, limit):
                 rescue.append(line.split()[-1])
             if route == "opening" and line.strip() == "moppe: remote tap Space":
                 raise ValueError("the opening was skipped")
-            if command and line.strip() == "moppe: remote " + command:
+            # Older captures started the rescue by accepting the creator.
+            remote = line.strip().removeprefix("moppe: remote ")
+            if remote == "tap Enter":
+                remote = "tap 5"
+            if command and remote == command:
                 stage = next_stage
                 command, next_stage = next(actions, (None, None))
                 if stage == "end":
@@ -107,7 +111,7 @@ def summarize(path, route, limit):
             if stage == "loading":
                 # finish_loading prints "world ready" inside the loading turn.
                 first = turn + 1
-                stage = "menu" if route in ("rescue", "opening") else "warmup"
+                stage = "warmup"
                 continue
             if turn == first:
                 groups["first"].append((turn, ms))

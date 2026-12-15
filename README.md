@@ -274,6 +274,9 @@ PlayStation, MFi) use the left stick to move/steer, right stick to look, `B`
 to mount/dismount, `A` to jump/interact, `X` for camera, and shoulders for
 hammock and fire.
 
+You start on foot beside the bike, facing the garage. Press `Y` to change
+your hiker or vehicle in **Avatar & Ride**.
+
 - **Move & look:** `W` `A` `S` `D` and mouse (`L` releases the cursor; `Tab`
   cycles chase, front, and first-person views).
 - **Jump, boost, flare, or climb:** `Space` (`Shift` runs on foot, skids the

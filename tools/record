@@ -197,7 +197,7 @@ case $scene in
   camp)
     stage MOPPE_WALK=camp MOPPE_WALK_CAMERA=chase MOPPE_CLOCK=17.3
     : "${seconds:=75}" ;;
-  opening) : "${seconds:=34}" ;;
+  opening) stage MOPPE_OPENING=default; : "${seconds:=34}" ;;
   flight)
     # Automated scenic drone flyover over trail, river valley, waterfall,
     # lake, saddle, peak sanctuary, summit, and arrival. Paced to the

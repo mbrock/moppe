@@ -3,6 +3,7 @@
 
 #include <moppe/game/customization.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/walker.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/car.hh>
 #include <moppe/mov/helicopter.hh>
@@ -21,9 +22,8 @@ namespace moppe::game {
   class GameSession;
   class Hud;
 
-  // Interactive startup Avatar Creator & Vehicle Customizer with a live 3D
-  // showcase camera. Opens automatically after world load on interactive runs
-  // (or on demand with MOPPE_CUSTOMIZER=1 / pressing Y during play).
+  // Live 3D showcase opened with Y during play. Captures can go
+  // straight to the showcase with MOPPE_CUSTOMIZER=1.
   class CustomizerScreen {
   public:
     enum class Tab { Avatar, Vehicle };
@@ -38,10 +38,6 @@ namespace moppe::game {
 
     bool open () const noexcept {
       return m_open;
-    }
-
-    bool is_startup () const noexcept {
-      return m_startup;
     }
 
     Tab tab () const noexcept {
@@ -156,6 +152,7 @@ namespace moppe::game {
     // mode prior to opening mid-game.
     std::optional<Machine> m_staged_machine;
     SavedMachineState m_saved_state {};
+    Walker::State m_previous_walker {};
     Doing m_previous_mode = Doing::on_foot ();
     Machine m_initial_vehicle = Machine::pickup;
     bool m_had_previous_vehicle = false;

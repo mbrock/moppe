@@ -123,10 +123,11 @@ build, test, and change the code; read this when working on a feature.
   hangs the hammock and the right lights the fire. The D-pad navigates
   Terrain Lab. Xbox, PlayStation, and compatible MFi controllers use this
   layout.
-- The interactive game opens on **Avatar & Ride**. Press `Y` in play to
-  reopen it. Use up and down to pick a row, left and right to change it,
-  `R` for a random look, `Tab` to switch to the vehicle, and Enter to
-  start. Drag the picture to orbit. Skin, hair, cap, facial hair and
+- Press `Y` in play to open **Avatar & Ride**. Use up and down to pick
+  a row, left and right to change it, `R` for a random look, `Tab` to
+  switch to the vehicle and Enter to finish. Changing just the hiker
+  leaves the player and vehicle where they were. Drag the picture to
+  orbit. Skin, hair, cap, facial hair and
   eyewear bring the camera close. The backpack turns the hiker round.
   Choosing a cap colour puts the cap on. The eight outfit palettes leave
   the build, hairstyle, facial hair, neckerchief and glasses alone.
@@ -135,8 +136,9 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_CUSTOMIZER=off` skips it. `MOPPE_CUSTOMIZER_DEMO=1` stages a
   broad hiker with swept copper hair, sunglasses and a honey-coloured
   neckerchief beside a red pickup.
-- The player starts on foot, looking through the hiker's eyes. The
-  mouse looks around (`L` releases it), `W`/`S` walk, `A`/`D` strafe,
+- Play begins behind the hiker, on foot beside the bike and facing the
+  open bays of the trailhead garage. The mouse looks around (`L` releases
+  it), `W`/`S` walk, `A`/`D` strafe,
   `Shift` runs and `Space` jumps. `Tab` or `F5` cycles through chase,
   front and first person. `F` near a vehicle gets in or out. Walking
   and riding each remember their last camera.
@@ -146,7 +148,9 @@ build, test, and change the code; read this when working on a feature.
   the feet keep turning the same way. Under way the body turns at a
   bounded rate and banks into the turn (`Walker::facing`).
   `gait_timing` shares a distance-based stride between simulation and
-  animation. Each boot finds its own support on the ground or a step.
+  animation. Each boot finds its own support on the near terrain triangle,
+  a floor, ice or a step. The pose is solved around the player so even
+  small breathing movements survive far from the map origin.
   At a walk the sole rolls from heel to toe. At a run both feet leave
   the ground between contacts, the heel folds up early and the arms
   pump opposite the knees. Jumping keeps the lead leg, opens out on
@@ -488,7 +492,8 @@ build, test, and change the code; read this when working on a feature.
   hours of the day they show; `film/` (in `nix develop .#film`) cuts
   them together under an arc of the sky carrying the sun and the moon
   by the hour: `cargo run --release -- render -o moppe-day.mp4`.
-- The opening is authored: `data/opening.txt` lists a few held shots of the
+- Set `MOPPE_OPENING=default` or record the `opening` scene to play
+  the optional reel. `data/opening.txt` lists a few held shots of the
   original 5 km world (seed 123, 2048 samples, play), each drifting gently
   (`push`/`truck`/`rise` metres, `pan`/`tilt`/`zoom` degrees, a breathing
   `sway`), joined by cuts or a dip through black (`fade`), with the title
@@ -508,6 +513,8 @@ build, test, and change the code; read this when working on a feature.
   the sea (`plan_river_flight` in `game/cinematic_flight.*`, low over
   open water and clear of the crowns where trees stand by it), and
   `MOPPE_OPENING=none` begins in play. `Space` skips.
+- Press `5` during play to start Fire Rescue. For a capture, set
+  `MOPPE_CUTSCENE=fire`. Space skips the scene.
 - Air Mail (`moppe/game/air_mail.*`): press `6` during play on Earth for a
   twelve-second cutscene. A saucer drops its cargo and dives to catch it.
   The heading and cargo (ice cream truck, police car or monster truck)

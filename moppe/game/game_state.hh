@@ -79,11 +79,10 @@ namespace moppe::game {
     meters_t m_snow_distance {};
     bool m_snow_left = false;
     Doing m_doing;
-    // Each way of getting about keeps the view last chosen for it: first-person
-    // on foot so the landscape fills the frame, and chase behind vehicles,
-    // cycling freely with Tab.
+    // Start behind the hiker. Walking and riding each remember the
+    // last view chosen with Tab.
     CamMode m_cam_mode = CAM_CHASE;
-    CamMode m_foot_cam = CAM_HELMET;
+    CamMode m_foot_cam = CAM_CHASE;
     CamMode m_ride_cam = CAM_CHASE;
     // Gaze above (positive) or below the walker's horizon; from
     // outside, looking up lowers the camera and looking down lifts it.

@@ -766,31 +766,30 @@ MOPPE_TEST (walking_and_riding_each_keep_their_own_view) {
   };
   const game::GameLogicState& logic = session.logic ();
 
-  // The game begins on foot in first-person; mounting the bike switches to
-  // the chase view behind it.
+  // The game starts on foot in chase view. The bike also starts in chase.
   session.start_on_foot ();
   MOPPE_CHECK (logic.m_doing == game::Doing::on_foot ());
-  MOPPE_CHECK (logic.m_cam_mode == game::CAM_HELMET);
+  MOPPE_CHECK (logic.m_cam_mode == game::CAM_CHASE);
 
   press (&game::InputFrame::toggle_mount);
   MOPPE_CHECK (logic.m_doing == game::Doing::driving (game::Machine::bike));
   MOPPE_CHECK (logic.m_cam_mode == game::CAM_CHASE);
 
-  // Stepping off returns to their eyes; a view chosen on foot is kept for
-  // the next time they walk, and the bike's for the next ride.
-  press (&game::InputFrame::toggle_mount);
-  MOPPE_CHECK (logic.m_doing == game::Doing::on_foot ());
-  MOPPE_CHECK (logic.m_cam_mode == game::CAM_HELMET);
-  press (&game::InputFrame::cycle_camera);
-  MOPPE_CHECK (logic.m_cam_mode == game::CAM_CHASE);
-  press (&game::InputFrame::toggle_mount);
-  MOPPE_CHECK (logic.m_cam_mode == game::CAM_CHASE);
-  press (&game::InputFrame::cycle_camera);
-  press (&game::InputFrame::cycle_camera);
-  MOPPE_CHECK (logic.m_cam_mode == game::CAM_HELMET);
+  // Pick front view while walking, then first person on the bike.
+  // Mounting and dismounting must restore the two choices independently.
   press (&game::InputFrame::toggle_mount);
   MOPPE_CHECK (logic.m_doing == game::Doing::on_foot ());
   MOPPE_CHECK (logic.m_cam_mode == game::CAM_CHASE);
+  press (&game::InputFrame::cycle_camera);
+  MOPPE_CHECK (logic.m_cam_mode == game::CAM_FRONT);
+  press (&game::InputFrame::toggle_mount);
+  MOPPE_CHECK (logic.m_cam_mode == game::CAM_CHASE);
+  press (&game::InputFrame::cycle_camera);
+  press (&game::InputFrame::cycle_camera);
+  MOPPE_CHECK (logic.m_cam_mode == game::CAM_HELMET);
+  press (&game::InputFrame::toggle_mount);
+  MOPPE_CHECK (logic.m_doing == game::Doing::on_foot ());
+  MOPPE_CHECK (logic.m_cam_mode == game::CAM_FRONT);
   press (&game::InputFrame::toggle_mount);
   MOPPE_CHECK (logic.m_doing == game::Doing::driving (game::Machine::bike));
   MOPPE_CHECK (logic.m_cam_mode == game::CAM_HELMET);
