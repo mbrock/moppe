@@ -605,15 +605,23 @@ namespace moppe {
           // discard its bail-out hop before showing the player.
           Walker& walker = session ().walker ();
           const plan_position_t spot = plan (walker.position ());
-          // Keep the parked bike in reach, and face the open vehicle
-          // bays instead of the rear wall of the fire station.
-          const auto& garage = m_places.base.vehicle_garage;
           direction_t heading = walker.heading ();
-          if (garage.valid && !walk_name && !demo_name && !show_opening) {
-            const auto across = plan (garage.at) - spot;
-            if (length (across) > 1.f * u::m)
-              heading =
-                unit_direction (lift (plan_value (direction_of (across))));
+          if (!walk_name && !demo_name && !show_opening) {
+            // The respawn height leaves the bike in midair, right
+            // between the chase camera and the hiker. Let its wheels
+            // settle before the first frame without advancing play.
+            auto& bike = session ().bike ();
+            bike.set_parked (true);
+            bike.update (.9f * u::s);
+            bike.pop_impact ();
+            bike.pop_fall_drop ();
+            const auto& garage = m_places.base.vehicle_garage;
+            if (garage.valid) {
+              const auto across = plan (garage.at) - spot;
+              if (length (across) > 1.f * u::m)
+                heading =
+                  unit_direction (lift (plan_value (direction_of (across))));
+            }
           }
           walker.spawn (world_ground ().on_ground (spot), heading);
           session ().set_mode (Doing::on_foot ());
