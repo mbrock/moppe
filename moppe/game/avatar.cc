@@ -2,6 +2,8 @@
 
 #include <moppe/game/fishing.hh>
 #include <moppe/game/walker.hh>
+#include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/ground_contact.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -448,13 +450,14 @@ namespace moppe::game {
     return moved (k.wrist[i], palm (k.hand[i] ? *k.hand[i] : free_hand (k, i)));
   }
 
-  AvatarSkeleton pose_avatar (const WalkerPose& walker,
+  AvatarSkeleton pose_avatar (const WalkerPose& source,
                               seconds_t time,
                               bool carrying_basket,
                               Footing footing) {
     using namespace avatar_pose;
     namespace size = avatar_size;
     AvatarSkeleton k;
+    auto walker = source;
 
     const direction_t up = unit_direction (Vec3 (0, 1, 0));
     const direction_t forward =
@@ -463,6 +466,25 @@ namespace moppe::game {
 
     if (walker.swimming)
       return swim (walker, up, forward, right);
+
+    // The capsule follows the continuous field. A rendered triangle
+    // can bridge a dip or cut through a crest by more than a boot's
+    // reach. Carry the whole pose to the mesh before solving the legs.
+    // Preserve step easing, let go smoothly in flight and never pull
+    // someone standing on a rock down into the rock.
+    if (footing.surface) {
+      const auto world = footing.origin + walker.position.delta_from_zero ();
+      const meters_t land = mov::ground_under (*footing.surface, world);
+      const meters_t gap = y_of (world) - land;
+      const auto contact = mov::mesh_contact (*footing.surface, plan (world));
+      const meters_t rise = contact.height - land;
+      const auto follow = walker.grounded
+                            ? ease (.15f * u::m, .01f * u::m, gap)
+                            : ease (1.5f * u::m, .05f * u::m, gap);
+      const meters_t lift =
+        std::max (scaled (rise, follow), rise - std::max (gap, meters_t {}));
+      walker.position = moved (walker.position, up, lift);
+    }
 
     // Gait weights: how much the body moves at all, how much of that is a
     // run, how much it steps round on the spot, and how far into the air
@@ -693,16 +715,24 @@ namespace moppe::game {
       if (footing.surface && walker.grounded) {
         // Probe the neutral sole centre, not the rolling ankle. Its
         // contact plane stays put through heel strike and toe-off.
-        const auto support = mov::Character::probe (base_plan,
-                                                    .34f * u::m,
-                                                    *footing.surface,
-                                                    footing.obstacles,
-                                                    .09f * u::m);
+        const auto world = footing.origin + base_plan.delta_from_zero ();
+        const auto mesh = mov::mesh_contact (*footing.surface, plan (world));
+        constexpr meters_t reach = .34f * u::m;
+        const meters_t gap = y_of (world) - mesh.height;
+        const auto support = mov::Character::probe_objects (
+          world,
+          reach,
+          footing.obstacles,
+          .09f * u::m,
+          { gap <= reach && gap >= -mov::Character::step_height,
+            mesh.height,
+            mesh.normal });
         if (support.found && mov::Character::walkable (support.normal)) {
           // Follow the step with the planted boot while the pelvis
           // eases up. A swinging boot only needs to clear the lip.
-          floor += scaled (support.height - floor, complement (free_foot[i]));
-          floor = std::max (floor, support.height - raise);
+          const meters_t contact = support.height - y_of (footing.origin);
+          floor += scaled (contact - floor, complement (free_foot[i]));
+          floor = std::max (floor, contact - raise);
           sole_up[i] = blend_dir (support.normal, ground_normal, free_foot[i]);
         }
       }
@@ -905,7 +935,7 @@ namespace moppe::game {
       stepping);
     const radians_t lean =
       0.036f * u::rad - .17f * inertia + scaled (.075f * u::rad, hoist) +
-      scaled (mix (0.05f * u::rad, 0.245f * u::rad, running), moving, drive) +
+      scaled (mix (0.05f * u::rad, 0.275f * u::rad, running), moving, drive) +
       scaled (.138f * u::rad * scalar_value (timing.incline), moving, drive) +
       scaled (.15f * u::rad, tuck, complement (rise)) +
       scaled (0.23f * u::rad,

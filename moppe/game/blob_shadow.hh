@@ -27,7 +27,8 @@ namespace moppe {
       // the boot. All five discs share one texture and one draw run.
       void under_walker (render::DrawList& dl,
                          const map::SurfaceGeometry& surface,
-                         const AvatarSkeleton& pose);
+                         const AvatarSkeleton& pose,
+                         position_t origin = {});
 
     private:
       void disc (render::DrawList& dl,
@@ -36,7 +37,8 @@ namespace moppe {
                  meters_t radius,
                  meters_t reach,
                  meters_t lift,
-                 proportion_t shade);
+                 proportion_t shade,
+                 bool on_mesh = false);
 
       const render::Texture* m_tex = nullptr;
     };

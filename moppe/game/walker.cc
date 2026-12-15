@@ -92,9 +92,12 @@ namespace moppe {
       // At walking-stick speeds shorten the stride itself rather than
       // scaling a long travel arc after measuring the phase. Otherwise
       // the standing foot is dragged forward under the walker.
+      // At a sprint take quicker steps once the legs reach their
+      // comfortable span, especially while shuffling sideways.
       const meters_t length =
-        std::min (.15f * u::m + 1.05f * u::s * speed,
-                  1.12f * u::m + .23f * u::s * speed + .27f * u::s * running);
+        std::min ({ .15f * u::m + 1.05f * u::s * speed,
+                    1.12f * u::m + .23f * u::s * speed + .27f * u::s * running,
+                    3.10f * u::m });
       // The component of the grade in the direction of travel matters:
       // crossing a hillside need not shorten the stride like climbing it.
       const magnitude_t rise =

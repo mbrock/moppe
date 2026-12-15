@@ -556,18 +556,30 @@ namespace moppe::game {
                       Outfit outfit,
                       Footing footing,
                       BlobShadow* shadow) {
+    // A breath moves the chest by less than a float step on a large
+    // map. Solve the whole chain near zero, including the hand props.
+    // Apply the one world translation to the camera-relative matrix.
+    auto local = walker;
+    local.position = {};
+    if (local.rope_end)
+      *local.rope_end -= walker.position.delta_from_zero ();
+    if (local.rod)
+      local.rod->water -= walker.position.delta_from_zero ();
+    footing.origin = walker.position;
     const AvatarSkeleton k =
-      pose_avatar (walker, time, !basket.empty (), footing);
+      pose_avatar (local, time, !basket.empty (), footing);
     if (footing.surface && shadow && !walker.swimming)
-      shadow->under_walker (draw, *footing.surface, k);
+      shadow->under_walker (draw, *footing.surface, k, walker.position);
+    draw.push ();
+    draw.translate (walker.position);
     figure::draw (draw, k, outfit);
     const bool filtering = k.canteen && k.canteen->cartridge.has_value ();
     if (!basket.empty () && !walker.swimming && !walker.hose && !filtering)
       draw_basket (draw, basket_frame (k), basket);
     if (walker.rope_end)
-      draw_rope (draw, hand_grip (k, 1), *walker.rope_end);
+      draw_rope (draw, hand_grip (k, 1), *local.rope_end);
     if (walker.rod)
-      draw_rod (draw, k, *walker.rod, time);
+      draw_rod (draw, k, *local.rod, time);
     if (walker.hose)
       draw_fire_nozzle (
         draw, hand_grip (k, 0), walker.hose->aim, walker.hose->spraying);
@@ -576,6 +588,7 @@ namespace moppe::game {
     if (walker.holding_phone && !walker.swimming && !walker.hose &&
         !walker.rod && !walker.rope_end)
       draw_phone (draw, k);
+    draw.pop ();
   }
 
   position_t

@@ -786,8 +786,15 @@ namespace moppe::game::figure {
     const seconds_t time = stream ? stream->m_clock : seconds_t {};
     if (stream)
       stream->m_clock += 1.91f * u::s;
-    if (stream && !stream->m_renderer.in_scene (k.pelvis, 1.65f * u::m))
-      return;
+    if (stream) {
+      // The walker is posed about zero and translated on the stack.
+      // Riders may already supply world joints.
+      const auto centre =
+        position (position_value (dl.origin ()) +
+                  dl.matrix ().transform_point (position_value (k.pelvis)));
+      if (!stream->m_renderer.in_scene (centre, 1.65f * u::m))
+        return;
+    }
     const auto base_colours = colours ();
     const auto names = colour_names ();
     // Each outfit's paints, looked up by name once.

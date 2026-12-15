@@ -2,6 +2,7 @@
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/ground_contact.hh>
 
 #include <algorithm>
 
@@ -26,14 +27,16 @@ namespace moppe {
 
     void BlobShadow::under_walker (render::DrawList& dl,
                                    const map::SurfaceGeometry& surface,
-                                   const AvatarSkeleton& pose) {
+                                   const AvatarSkeleton& pose,
+                                   position_t origin) {
       disc (dl,
             surface,
-            pose.pelvis,
+            origin + pose.pelvis.delta_from_zero (),
             .81f * u::m,
             4.f * u::m,
             .05f * u::m,
-            .48f * proportion[one]);
+            .48f * proportion[one],
+            true);
       for (int i = 0; i < 2; ++i) {
         // Fade separately as the boot rocks over the heel, lifts,
         // and finally leaves the ground at the toe.
@@ -41,11 +44,13 @@ namespace moppe {
         for (const auto t : { .14f, .8f })
           disc (dl,
                 surface,
-                pose.heel[i] + quantity_cast<isq::position_vector> (axis * t),
+                origin + pose.heel[i].delta_from_zero () +
+                  quantity_cast<isq::position_vector> (axis * t),
                 .182f * u::m,
                 .19f * u::m,
                 .018f * u::m,
-                .64f * proportion[one]);
+                .64f * proportion[one],
+                true);
       }
     }
 
@@ -55,10 +60,14 @@ namespace moppe {
                            meters_t radius,
                            meters_t reach,
                            meters_t lift,
-                           proportion_t shade) {
+                           proportion_t shade,
+                           bool on_mesh) {
       // Use the surface the boots actually stand on. A refined tile,
       // embankment or floor can sit well above the base height field.
-      const meters_t gy = mov::ground_under (surface, pos);
+      const auto mesh = on_mesh ? mov::mesh_contact (surface, plan (pos))
+                                : mov::GroundContact {};
+      const meters_t gy =
+        on_mesh ? mesh.height : mov::ground_under (surface, pos);
       const meters_t h = position_value (pos)[1] * u::m - gy;
       if (h > reach || h < -2.0f * u::m)
         return; // too high to matter (or underground somehow)
@@ -73,7 +82,8 @@ namespace moppe {
       // disc lies flat on slopes
       const auto& p = position_value (pos);
       const direction_t n =
-        unit_direction (mov::ground_normal (surface, p[0], p[2]));
+        on_mesh ? mesh.normal
+                : unit_direction (mov::ground_normal (surface, p[0], p[2]));
       const direction_t t1 = [&] {
         const Vec3 across = cross (direction_value (n), Vec3 (1, 0, 0));
         return unit_direction (normalized (

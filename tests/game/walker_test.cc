@@ -4,6 +4,7 @@
 #include <moppe/game/walker.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/trunk_field.hh>
 
 #include <tests/test.hh>
@@ -561,6 +562,51 @@ MOPPE_TEST (avatar_side_steps_clear_the_other_foot) {
           MOPPE_CHECK (y_of (p.heel[0]) > y_of (p.toe[0]) + .04f * u::m);
       }
     }
+  }
+}
+
+MOPPE_TEST (avatar_follows_both_triangles_across_a_crest_and_hollow) {
+  // A 16 m cell with one high or low corner. Near vertices are 4 m
+  // apart, with the shared edge running from (20,16) to (16,20).
+  for (const int sign : { -1, 1 }) {
+    map::SurfaceGeometry surface (terrain::TerrainDomain (
+      8, 8, spatial_extent_in_metres (Vec3 (128, 0, 128))));
+    auto& land = spatial::get<terrain::surface_elevation> (surface);
+    std::ranges::fill (land, terrain::surface_elevation_point (6.f * u::m));
+    spatial::get<terrain::surface_elevation> (
+      surface[terrain::TerrainIndex { 2, 2 }]) =
+      terrain::surface_elevation_point ((6.f + sign * 32.f) * u::m);
+    map::rebuild_geometry (surface);
+    const auto near = mov::mesh_contact (surface, plan_position (17.5f, 17.5f));
+    const auto far = mov::mesh_contact (surface, plan_position (19.f, 19.f));
+    MOPPE_CHECK_NEAR (meters_value (near.height), 6.f, .0001f);
+    MOPPE_CHECK_NEAR (meters_value (far.height), 6.f + sign, .0001f);
+    MOPPE_CHECK_NEAR (direction_value (far.normal)[0], -.408248f * sign, .001f);
+    MOPPE_CHECK_NEAR (direction_value (far.normal)[2], -.408248f * sign, .001f);
+    const auto wrapped =
+      mov::mesh_contact (surface, plan_position (-109.f, 147.f));
+    MOPPE_CHECK_NEAR (meters_value (wrapped.height), 6.f + sign, .0001f);
+    const auto h = mov::ground_height (surface, 17.5f, 17.5f);
+    MOPPE_CHECK_NEAR (h, 6.f + sign * .28125f, .0001f);
+    game::WalkerPose w;
+    const auto origin = position (Vec3 (17.5f, h, 17.5f));
+    const auto k =
+      game::pose_avatar (w, 0.f * u::s, false, { &surface, nullptr, origin });
+    const auto flat = game::pose_avatar (w, 0.f * u::s);
+    MOPPE_CHECK_NEAR (
+      h + meters_value (y_of (k.pelvis) - y_of (flat.pelvis)), 6.f, .001f);
+    for (int i = 0; i < 2; ++i) {
+      MOPPE_CHECK_NEAR (
+        h + meters_value (y_of (k.heel[i]) - y_of (flat.heel[i])), 6.f, .001f);
+      MOPPE_CHECK_NEAR (
+        h + meters_value (y_of (k.toe[i]) - y_of (flat.toe[i])), 6.f, .001f);
+    }
+    game::BlobShadow shadow;
+    render::DrawList draw;
+    shadow.under_walker (draw, surface, k, origin);
+    MOPPE_CHECK (draw.vertices ().size () == 30);
+    for (const auto& v : draw.vertices ())
+      MOPPE_CHECK (v.py > 6.f && v.py < 6.06f);
   }
 }
 

@@ -86,7 +86,7 @@ namespace moppe {
     class Walker {
     public:
       static constexpr speed_t walk_speed = 2.45f * u::m / u::s;
-      static constexpr speed_t run_speed = 5.4f * u::m / u::s;
+      static constexpr speed_t run_speed = 5.7f * u::m / u::s;
       static constexpr speed_t wade_speed = 1.55f * u::m / u::s; // knee deep
       static constexpr meters_t eye_height = 1.62f * u::m;
 

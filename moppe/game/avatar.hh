@@ -150,6 +150,9 @@ namespace moppe::game {
   struct Footing {
     const map::SurfaceGeometry* surface = nullptr;
     const mov::TrunkField* obstacles = nullptr;
+    // The animation can be solved in a frame centred on the walker.
+    // Probe the terrain in world space and bring the support back.
+    position_t origin {};
   };
 
   // Procedural animation: idle breathing, a walk that becomes a run with

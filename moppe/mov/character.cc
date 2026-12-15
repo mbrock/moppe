@@ -123,6 +123,14 @@ namespace moppe::mov {
       support.height = ground;
       support.normal = terrain_slope_normal (surface, plan (feet));
     }
+    return probe_objects (feet, reach_down, obstacles, foot, support);
+  }
+
+  Character::Support Character::probe_objects (const position_t& feet,
+                                               meters_t reach_down,
+                                               const TrunkField* obstacles,
+                                               meters_t foot,
+                                               Support support) {
     if (!obstacles)
       return support;
 

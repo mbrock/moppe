@@ -1,4 +1,6 @@
+#include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/ground_patch.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/torus.hh>
@@ -126,6 +128,104 @@ namespace moppe::mov {
         h = ice;
     }
     return terrain::surface_elevation_value (h) * u::m;
+  }
+
+  namespace {
+    // Match terrain-road-height in the near field. The mesh is cut
+    // below the road ribbon, with at least 1.45 cells of verge.
+    terrain::SurfaceElevation road_vertex (const terrain::RoadSurface& roads,
+                                           plan_position_t at,
+                                           terrain::SurfaceElevation field,
+                                           meters_t cell) {
+      const auto road = roads.nearest (at);
+      if (!road.found || road.bridge || road.kind != terrain::Road::Kind::Road)
+        return field;
+      const meters_t half = road.half_width;
+      const meters_t tread = half + road.shoulder;
+      const meters_t across = abs (road.across);
+      const auto hold = [across] (meters_t a, meters_t b) {
+        return 1.f - band (a, b, across).numerical_value_in (one);
+      };
+      const auto weight = hold (
+        tread, tread + std::max (terrain::RoadSurface::blend, 1.45f * cell));
+      const meters_t cut = road.paved
+                             ? std::min (1.f * u::m, .12f * cell) *
+                                 hold (half - .3f * u::m, half + .7f * cell)
+                             : meters_t {};
+      const meters_t sink =
+        weight *
+        (cut + .05f * u::m * hold (half - 1.f * u::m, half - .4f * u::m));
+      const meters_t camber =
+        roads.formation ().crown.numerical_value_in (one) *
+        std::min (across, half);
+      return field + (road.centre - camber - sink - field) * weight;
+    }
+  }
+
+  GroundContact mesh_contact (const map::SurfaceGeometry& surface,
+                              plan_position_t at) {
+    // Near terrain vertices sit every quarter coarse cell. They fall
+    // *between* fine texels. Sample those vertices first, then interpolate
+    // the strip's triangle (diagonal from +x to +z), not the four texels
+    // around the foot. The vertex samples already include earthworks.
+    const auto fine = fine_snapshot (surface);
+    const auto* roads = attached_roads (surface);
+    const meters_t dx = surface.domain ().spacing_x () * .25f;
+    const meters_t dz = surface.domain ().spacing_z () * .25f;
+    const auto cell = [] (meters_t x, meters_t step) {
+      return std::floor ((x / step).numerical_value_in (one)) * step;
+    };
+    meters_t x = cell (x_of (at), dx);
+    meters_t z = cell (z_of (at), dz);
+    const bool upper = (x_of (at) - x) / dx + (z_of (at) - z) / dz > 1.f * one;
+    if (upper) {
+      x += dx;
+      z += dz;
+    }
+    const auto vertex = [&] (meters_t vx, meters_t vz) {
+      const auto pt = plan_position (vx, vz);
+      const auto field = base_elevation (surface, pt, fine.get ());
+      return meters_t ((roads ? road_vertex (*roads, pt, field, dx) : field)
+                         .delta_from_zero ());
+    };
+    const meters_t h = vertex (x, z);
+    const meters_t sx = upper ? -dx : dx;
+    const meters_t sz = upper ? -dz : dz;
+    const auto gx = (vertex (x + sx, z) - h) / sx;
+    const auto gz = (vertex (x, z + sz) - h) / sz;
+    const meters_t height = h + gx * (x_of (at) - x) + gz * (z_of (at) - z);
+    // Separate surfaces span the triangles below them. Never interpolate
+    // a house floor, bridge deck or the edge of a lake into the hillside.
+    meters_t top = height;
+    if (roads) {
+      const auto road = roads->nearest (at);
+      if (road.found &&
+          (road.bridge ||
+           (road.kind == terrain::Road::Kind::Road &&
+            abs (road.across) <= road.half_width + road.shoulder))) {
+        const auto ribbon =
+          roads->ground (at, terrain::surface_elevation_point (height));
+        top = std::max (top, meters_t (ribbon.delta_from_zero ()));
+      }
+    }
+    if (&surface == floors_surface && the_floors)
+      if (const auto floor = the_floors (at))
+        top = std::max (top, meters_t (floor->delta_from_zero ()));
+    if (&surface == ice_surface && the_ice) {
+      const meters_t ice (the_ice (at).delta_from_zero ());
+      if (ice >= top)
+        return { ice };
+    }
+    if (top > height)
+      return { top,
+               unit_direction (ground_normal (surface,
+                                              meters_value (x_of (at)),
+                                              meters_value (z_of (at)))) };
+    return {
+      height,
+      unit_direction (normalized (
+        Vec3 (-gx.numerical_value_in (one), 1.f, -gz.numerical_value_in (one))))
+    };
   }
 
   float ground_height (const map::SurfaceGeometry& surface, float x, float z) {

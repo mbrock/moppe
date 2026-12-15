@@ -7,6 +7,7 @@
 #include <moppe/game/pickup_model.hh>
 #include <moppe/game/pickup_render.hh>
 #include <moppe/game/vehicle_render.hh>
+#include <moppe/game/walker_render.hh>
 #include <moppe/gfx/mat4.hh>
 
 #include <tests/recording_renderer.hh>
@@ -81,6 +82,36 @@ MOPPE_TEST (figure_keeps_facial_detail_far_from_the_origin) {
   MOPPE_CHECK (!near.empty () && near.size () == far.size ());
   for (std::size_t i = 1; i < near.size (); ++i)
     MOPPE_CHECK (length ((near[i] - near[0]) - (far[i] - far[0])) < 1e-5f);
+}
+
+MOPPE_TEST (figure_idle_keeps_submillimetre_motion_at_the_trailhead) {
+  // At the edge of an 80 km world the entire breath is about one
+  // float step. Compare the moving arms, pack and head in camera space,
+  // including the shoulder strap adjustment, not just a single frame.
+  game::WalkerPose w;
+  w.heading = unit_direction (Vec3 (.6f, 0, .8f));
+  render::DrawList close, distant;
+  const auto capture = [&] (render::DrawList& dl, Vec3 at, seconds_t time) {
+    w.position = position (at);
+    dl.clear (position (at + Vec3 (0, 1, 3)));
+    game::render_walker (dl, w, time);
+  };
+  meters_t worst {};
+  for (int i = 0; i < 80; ++i) {
+    const auto time = (.1f * i) * u::s;
+    w.adjusting_pack = game::pack_adjustment (time);
+    capture (close, Vec3 (), time);
+    capture (distant, Vec3 (36726, 900, 35508), time);
+    MOPPE_CHECK (!close.empty () &&
+                 close.vertices ().size () == distant.vertices ().size ());
+    for (std::size_t j = 0; j < close.vertices ().size (); j += 31) {
+      const auto& a = close.vertices ()[j];
+      const auto& b = distant.vertices ()[j];
+      const auto gap = Vec3 (a.px - b.px, a.py - b.py, a.pz - b.pz);
+      worst = std::max (worst, length (gap) * u::m);
+    }
+  }
+  MOPPE_CHECK_NEAR (meters_value (worst), 0.f, .0001f);
 }
 
 MOPPE_TEST (figure_skin_never_tears_through_a_stride) {

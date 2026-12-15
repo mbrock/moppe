@@ -102,6 +102,14 @@ namespace moppe::mov {
                           const TrunkField* obstacles,
                           meters_t foot = 0.18f * u::m);
 
+    // Resolve a foot on a known surface against nearby solid objects.
+    // Animation can supply its own triangle in place of the height field.
+    static Support probe_objects (const position_t& feet,
+                                  meters_t reach_down,
+                                  const TrunkField* obstacles,
+                                  meters_t foot,
+                                  Support support);
+
   private:
     void slide (position_t& feet,
                 const displacement_t& delta,
