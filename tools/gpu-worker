@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Consume sealed requests from a private runner worktree. No listening port."""
+
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import jwt
+from gpu_queue import TERMINAL, Queue
+
+ISSUER = "https://ampcode.com/api/workload-identity"
+KEYS = jwt.PyJWKClient(ISSUER + "/jwks.json", timeout=10)
+STATE = Path.home() / ".local/state/moppe-gpu"
+SPOOL = Path(".amp/in/gpu")
+OUT = SPOOL / "out"
+ID = r"[0-9a-f]{32}"
+
+
+def authenticate(path):
+    data = subprocess.check_output(
+        [
+            "openssl",
+            "cms",
+            "-decrypt",
+            "-binary",
+            "-inform",
+            "DER",
+            "-inkey",
+            STATE / "key.pem",
+            "-in",
+            path,
+        ],
+        stderr=subprocess.DEVNULL,
+    )
+    proof, body = data.split(b"\n", 1)
+    audience = "urn:moppe:gpu:chapel:" + hashlib.sha256(body).hexdigest()
+    key = KEYS.get_signing_key_from_jwt(proof.decode()).key
+    claims = jwt.decode(
+        proof,
+        key,
+        algorithms=["RS256"],
+        issuer=ISSUER,
+        audience=audience,
+        options={"require": ["exp", "thread_id"]},
+    )
+    if (
+        claims.get("project_id") != os.environ["GPU_PROJECT"]
+        or claims.get("user_id") != os.environ["GPU_USER"]
+        or claims.get("thread_non_owner_can_influence") is not False
+        or claims.get("token_use") != "exchanged"
+    ):
+        raise ValueError("untrusted orb")
+    request = json.loads(body)
+    if request["nonce"] != path.stem or not re.fullmatch(ID, request["ticket"]):
+        raise ValueError("invalid ticket")
+    return claims["thread_id"], request
+
+
+def respond(queue, owner, req):
+    ticket = req["ticket"]
+    if req["action"] == "record":
+        if (
+            ticket != req["nonce"]
+            or not re.fullmatch("[a-f0-9]{40}", req["base"])
+            or not re.fullmatch("[a-z][a-z0-9_-]{0,40}", req["scene"])
+            or type(req["seconds"]) is not int
+            or not 1 <= req["seconds"] <= 120
+            or req["size"] not in ("640x360", "1280x720", "1920x1080")
+        ):
+            raise ValueError("invalid recording")
+        patch = base64.b64decode(req["patch"], validate=True)
+        spec = {k: req[k] for k in ("base", "scene", "seconds", "size")}
+        spec["sha256"] = hashlib.sha256(patch).hexdigest()
+        job = queue.submit(owner, ticket, spec, patch)
+        # The ticket itself appears in the inventory. Only a fresh signed
+        # get request receives metadata or file names.
+        return {"id": ticket, "state": job["state"]}
+    if req["action"] == "cancel":
+        return queue.cancel(owner, ticket)
+    if req["action"] != "get":
+        raise ValueError("unknown request")
+    with queue.changed:
+        job = queue.lookup(owner, ticket).copy()
+    if job["state"] in TERMINAL:
+        folder = queue.root / ticket
+        job["files"] = []
+        for name in ("capture.log", "result/capture.png", "result/capture.mp4"):
+            src = folder / name
+            if name.startswith("result/") and job["state"] != "done":
+                continue
+            if src.parent.is_symlink() or not src.is_file() or src.is_symlink():
+                continue
+            dest = OUT / (req["nonce"] + src.suffix)
+            shutil.copyfile(src, dest)
+            job["files"].append(str(dest))
+    return job
+
+
+def publish(path, obj):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj) + "\n")
+    tmp.replace(path)
+
+
+def main():
+    os.umask(0o077)
+    base = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    queue = Queue(STATE / "jobs", ["tools/gpu-capture"])
+    thread = threading.Thread(target=queue.run, daemon=True)
+    thread.start()
+    while thread.is_alive():
+        incoming = (SPOOL / "in").glob("*.der")
+        for path in sorted(incoming, key=lambda p: p.lstat().st_mtime_ns):
+            if not re.fullmatch(ID, path.stem):
+                continue
+            info = path.lstat()
+            if time.time() - info.st_mtime < 1:
+                continue
+            try:
+                if not stat.S_ISREG(info.st_mode) or info.st_size > 4194304:
+                    raise ValueError("invalid file")
+                reply = respond(queue, *authenticate(path))
+            except (
+                jwt.PyJWTError,
+                subprocess.CalledProcessError,
+                ValueError,
+                TypeError,
+                KeyError,
+            ):
+                reply = {"error": "invalid request or ticket unavailable"}
+            publish(OUT / (path.stem + ".json"), reply)
+            path.unlink()
+        with queue.changed:
+            active = [
+                {k: job[k] for k in ("id", "state", "submitted")}
+                for job in queue.active()
+            ]
+        publish(
+            SPOOL / "queue.json",
+            {
+                "host": "chapel",
+                "backend": "Vulkan",
+                "base": base,
+                "device": os.environ["GPU_DEVICE"],
+                "updated": time.time(),
+                "jobs": active,
+            },
+        )
+        for path in OUT.iterdir():
+            if time.time() - path.stat().st_mtime > 600:
+                path.unlink()
+        time.sleep(1)
+    raise SystemExit("capture thread stopped")
+
+
+if __name__ == "__main__":
+    main()

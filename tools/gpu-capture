@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Record one queued capture on this machine's GPU, in a sandbox.
+#
+#   tools/gpu-capture JOB_DIR BASE_SHA SCENE SECONDS SIZE
+#
+# Run from the worker's checkout, whose build/ is the game built at its
+# HEAD. JOB_DIR (absolute) holds changes.patch, `git diff --binary` against
+# BASE_SHA and possibly empty; the capture is written to
+# JOB_DIR/result/capture.mp4 and its contact sheet to capture.png, and the
+# game's log (with its "NHAL renderer on Vulkan (...)" line) to stdout.
+#
+# The game runs under bubblewrap with no network, a cleared environment,
+# /nix, the GPU and the system's Vulkan drivers, and nothing of $HOME but
+# the world cache, seen through an overlay whose writes are thrown away.
+# A clean HEAD runs the checkout's build read-only. Anything else is staged
+# from `git archive BASE_SHA` with the patch applied and built inside the
+# sandbox, in a tmpfs at the checkout's own path, so it vanishes with the
+# sandbox however the job ends: when the base is HEAD the checkout's build
+# seeds it and only what the patch touches recompiles.
+#
+# Toolchain and state come from MOPPE_GPU_STATE (~/.local/state/moppe-gpu):
+# devenv.sh (`nix print-dev-env` of the checkout) and cache/ (a world
+# cache). bwrap and git come from PATH.
+set -euo pipefail
+
+if [[ $# -ne 5 ]]; then
+  sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0" >&2
+  exit 2
+fi
+job=$1 base=$2 scene=$3 seconds=$4 size=$5
+[[ $job == /* && -d $job && ! -L $job ]] ||
+  { echo "gpu-capture: bad job directory" >&2; exit 2; }
+[[ $base =~ ^[0-9a-f]{40}$ && $scene =~ ^[a-z][a-z0-9_-]{0,40}$ &&
+   $seconds =~ ^[1-9][0-9]{0,2}$ && $size =~ ^[1-9][0-9]{1,3}x[1-9][0-9]{1,3}$ ]] ||
+  { echo "gpu-capture: bad arguments" >&2; exit 2; }
+patch=$job/changes.patch
+[[ -f $patch && ! -L $patch ]] ||
+  { echo "gpu-capture: no changes.patch" >&2; exit 2; }
+
+repo=$(pwd -P)
+state=${MOPPE_GPU_STATE:-$HOME/.local/state/moppe-gpu}
+[[ -f $state/devenv.sh && -d $state/cache ]] ||
+  { echo "gpu-capture: no devenv.sh or cache/ in $state" >&2; exit 1; }
+result=$job/result
+rm -rf -- "$result"
+mkdir -m 700 -- "$result"
+
+# A base the checkout lacks comes anonymously from the public repository.
+if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+  git fetch --quiet --no-write-fetch-head https://github.com/mbrock/moppe \
+    "$base"
+fi
+head=$(git rev-parse HEAD)
+
+sandbox=(
+  bwrap --unshare-all --die-with-parent --new-session --clearenv
+  --ro-bind /nix/store /nix/store
+  --ro-bind /run/opengl-driver /run/opengl-driver
+  --ro-bind /usr/bin/env /usr/bin/env
+  --ro-bind /bin/sh /bin/sh
+  --dev /dev --dev-bind /dev/dri /dev/dri
+  --proc /proc --ro-bind /sys /sys
+  --size $((1 << 30)) --tmpfs /tmp
+  --overlay-src "$state/cache" --tmp-overlay /cache
+  --ro-bind "$state/devenv.sh" /env/devenv.sh
+  --ro-bind "$patch" /env/changes.patch
+  --bind "$result" /out
+  --setenv HOME /tmp/home
+  --setenv TMPDIR /tmp
+  --setenv MOPPE_CACHE_DIR /cache
+  --setenv SDL_VIDEO_DRIVER offscreen
+  --setenv MOPPE_RECORD_SHELL 1
+  --setenv GPU_SCENE "$scene"
+  --setenv GPU_SECONDS "$seconds"
+  --setenv GPU_SIZE "$size"
+)
+
+# The development shell, minus gamescope: tools/record then runs the game
+# in SDL's offscreen window, which keeps the game's own log lines.
+prelude='set -euo pipefail
+source /env/devenv.sh
+PATH=$(tr : "\n" <<<"$PATH" | grep -v -- -gamescope- | paste -sd:)
+export PATH
+unset VK_DRIVER_FILES VK_ICD_FILENAMES
+record () {
+  tools/record /out/capture.mp4 "$GPU_SCENE" --seconds "$GPU_SECONDS" \
+    --size "$GPU_SIZE" --sheet
+}'
+
+# The tracked tree of the base is staged in every case, so untracked files
+# in the checkout never reach the sandbox. A clean HEAD runs the
+# checkout's build read-only; with changes on HEAD that build is copied in
+# (git archive dates files to the commit, so only what the patch touches is
+# newer than its objects); any other base is configured from scratch with
+# mp-units from the checkout's build, offline.
+built=
+[[ $base == "$head" ]] && git diff --quiet HEAD -- && [[ -x build/moppe ]] &&
+  built=1
+if [[ -n $built && ! -s $patch ]]; then
+  echo "gpu-capture: $base as built"
+  build=(--ro-bind "$repo/build" "$repo/build")
+  steps=record
+else
+  if [[ -n $built ]]; then
+    echo "gpu-capture: $base with changes, rebuilding on the checkout's build"
+    build=(--ro-bind "$repo/build" /env/build)
+  else
+    echo "gpu-capture: $base with changes, building from scratch"
+    build=(--ro-bind "$repo/build/_deps/mp-units-src" /env/mp-units)
+  fi
+  steps='if [[ -s /env/changes.patch ]]; then
+  "$GIT" apply --whitespace=nowarn /env/changes.patch
+fi
+if [[ -d /env/build ]]; then
+  cp -a /env/build build
+else
+  cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
+    -DFETCHCONTENT_SOURCE_DIR_MP-UNITS=/env/mp-units | sed -n "/rror/p"
+fi
+cmake --build build --target moppe | sed "/^\[/d"
+record'
+fi
+git archive --format=tar "$base" |
+  "${sandbox[@]}" --size $((12 << 30)) --tmpfs "$repo" "${build[@]}" \
+    --chdir "$repo" --setenv GIT "$(readlink -f "$(command -v git)")" \
+    "$(readlink -f "$(command -v bash)")" -c "$prelude
+tar -x --no-same-owner
+$steps"

@@ -143,6 +143,9 @@
   `uname`; on Linux, no `/dev/dri/renderD*` or a `VK_DRIVER_FILES` naming
   `lvp_icd` means the CPU, and the game's first line says for certain
   (`moppe: NHAL renderer on Vulkan (llvmpipe ...)`).
+- For video from an orb, check [chapel's GPU queue](docs/gpu.md) before
+  recording on the CPU. Use Amp file transfers from the current thread.
+  No new runner thread or push is needed.
 - On the CPU, frames are dear: a 640x360 still of the cached default world
   takes about half a minute, a 1280x720 one about a minute, and two
   seconds of 640x360 video nearly two minutes, so a scene's default

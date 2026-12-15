@@ -31,6 +31,8 @@ jobs:
           fi
       - name: Check typed-quantity ratchet
         run: python3 tools/units-report --check
+      - name: Check GPU ticket handoff
+        run: python3 tools/gpu_queue_test.py
       - name: Select Mesa's CPU Vulkan driver
         run: |
           mesa=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#mesa)

@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Prepare one sealed request for the chapel worker. See docs/gpu.md."""
+
+import argparse
+import base64
+import hashlib
+import json
+import re
+import secrets
+import subprocess
+import time
+from pathlib import Path
+
+
+def output(*args, **kwargs):
+    return subprocess.check_output(args, **kwargs)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("list")
+    record = sub.add_parser("record")
+    record.add_argument("scene", nargs="?", default="play")
+    record.add_argument("--seconds", type=int, default=5)
+    record.add_argument(
+        "--size", default="1280x720", choices=["640x360", "1280x720", "1920x1080"]
+    )
+    record.add_argument("--base", help="override the worker's warm build ref")
+    for action in ("get", "cancel"):
+        sub.add_parser(action).add_argument("ticket")
+    args = parser.parse_args()
+    root = Path(".amp/in/orb-backup/gpu")
+    path = root / "queue.json"
+    if args.action == "list":
+        if not path.exists():
+            parser.error(f"download .amp/in/gpu/queue.json to {path} first")
+        info = json.loads(path.read_text())
+        print(info["host"], info["backend"], info["device"])
+        if abs(time.time() - info["updated"]) > 60:
+            parser.error("stale heartbeat; refresh queue.json or check worker")
+        for position, job in enumerate(info["jobs"], 1):
+            print(position, job["state"], job["id"])
+        if not info["jobs"]:
+            print("idle")
+        return
+    cert = root / "worker.pem"
+    if not cert.exists():
+        parser.error(f"download the worker certificate to {cert} first")
+    nonce = secrets.token_hex(16)
+    request = {"action": args.action, "nonce": nonce}
+    if args.action == "record":
+        if not 1 <= args.seconds <= 120:
+            parser.error("choose between 1 and 120 seconds")
+        ref = args.base or "origin/master"
+        if not args.base and path.exists():
+            warm = json.loads(path.read_text()).get("base", "")
+            if re.fullmatch("[a-f0-9]{40}", warm) and not subprocess.call(
+                ["git", "merge-base", "--is-ancestor", warm, "HEAD"],
+                stderr=subprocess.DEVNULL,
+            ):
+                ref = warm
+        base = output("git", "merge-base", "HEAD", ref).decode().strip()
+        patch = output(
+            "git", "diff", "--binary", "--no-ext-diff", "--no-textconv", base, "--"
+        )
+        if patch:
+            print(output("git", "apply", "--stat", input=patch).decode())
+        request.update(
+            ticket=nonce,
+            base=base,
+            scene=args.scene,
+            seconds=args.seconds,
+            size=args.size,
+            patch=base64.b64encode(patch).decode(),
+        )
+    else:
+        if not re.fullmatch("[a-f0-9]{32}", args.ticket):
+            parser.error("expected a 32-digit hex ticket")
+        request.update(ticket=args.ticket)
+    body = json.dumps(request).encode()
+    audience = "urn:moppe:gpu:chapel:" + hashlib.sha256(body).hexdigest()
+    proof = output("amp", "orb", "id-token", "--audience", audience).strip()
+    sealed = output(
+        "openssl",
+        "cms",
+        "-encrypt",
+        "-binary",
+        "-aes-256-cbc",
+        "-outform",
+        "DER",
+        str(cert),
+        input=proof + b"\n" + body,
+    )
+    if len(sealed) > 4 * 1024 * 1024:
+        parser.error(
+            "request exceeds Amp’s 4 MiB upload limit; try --base origin/master"
+        )
+    path = root / f"{nonce}.der"
+    path.write_bytes(sealed)
+    print(f"ticket {request['ticket']}\nupload {path} to .amp/in/gpu/in/{path.name}")
+    print(f"reply .amp/in/gpu/out/{nonce}.json")
+
+
+if __name__ == "__main__":
+    main()
