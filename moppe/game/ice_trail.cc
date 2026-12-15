@@ -124,7 +124,7 @@ namespace moppe::game {
   }
 
   void IceTrail::cut (const WalkerPose& pose, play_time_t now, Dust& dust) {
-    if (!pose.grounded || !pose.skate.equipped || pose.swimming ||
+    if (!pose.grounded || !pose.runners.skating () || pose.swimming ||
         !(pose.stride_speed > .22f * u::m / u::s)) {
       lift ();
       return;
@@ -142,7 +142,7 @@ namespace moppe::game {
       unit_direction (cross (Vec3 (0, 1, 0), direction_value (pose.heading)));
     const auto pace =
       std::min (1.f, scalar_value (pose.stride_speed / (5.f * u::m / u::s)));
-    const auto stop = pose.skate.brake.numerical_value_in (one);
+    const auto stop = pose.runners.brake.numerical_value_in (one);
     const auto bank = edge.numerical_value_in (one);
     for (int i = 0; i != 2; ++i) {
       auto& last = m_last[i];
@@ -179,9 +179,9 @@ namespace moppe::game {
               pose.heading,
               right,
               pressure,
-              (side * (1.f - stop) - .47f * pose.skate.stop_side () * stop) *
+              (side * (1.f - stop) - .47f * pose.runners.stop_side () * stop) *
                 control_signal[one],
-              pose.skate.brake);
+              pose.runners.brake);
           }
         }
       }

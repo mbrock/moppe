@@ -1,6 +1,7 @@
 #include <moppe/game/avatar.hh>
 
 #include <moppe/game/fishing.hh>
+#include <moppe/game/snow.hh>
 #include <moppe/game/walker.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
@@ -447,15 +448,20 @@ namespace moppe::game {
       const auto up = unit_direction (Vec3 (0, 1, 0));
       const auto forward =
         flat_direction (w.heading, unit_direction (Vec3 (0, 0, 1)));
-      const auto air = scaled (
-        ease (seconds_t {}, .17f * u::s, w.airborne),
-        ease (-5.f * u::m / u::s, -1.3f * u::m / u::s, w.vertical_speed));
+      const auto relative =
+        w.runners.skiing ()
+          ? w.vertical_speed -
+              mov::Character::slope_speed (w.velocity, w.ground_normal)
+          : w.vertical_speed;
+      const auto air =
+        scaled (ease (seconds_t {}, .17f * u::s, w.airborne),
+                ease (-5.f * u::m / u::s, -1.3f * u::m / u::s, relative));
       const auto speed = ease (speed_t {}, 9.5f * u::m / u::s, w.stride_speed);
       const auto brake = scaled (
-        ease (0.f * proportion[one], 1.f * proportion[one], w.skate.brake),
+        ease (0.f * proportion[one], 1.f * proportion[one], w.runners.brake),
         complement (air));
       const auto push = scaled (
-        ease (0.f * proportion[one], 1.f * proportion[one], w.skate.push),
+        ease (0.f * proportion[one], 1.f * proportion[one], w.runners.push),
         complement (air),
         complement (brake),
         ease (speed_t {}, 1.2f * u::m / u::s, w.stride_speed));
@@ -472,11 +478,11 @@ namespace moppe::game {
                scaled (PI2 * u::rad, w.stride_phase) };
     }
 
-    SkateBlades blades (const WalkerPose& w, const Stroke& s) {
+    RunnerContacts blades (const WalkerPose& w, const Stroke& s) {
       constexpr auto part = proportion[one];
       const auto edge = s.edge.numerical_value_in (one);
-      const auto stop = w.skate.stop_side ();
-      SkateBlades result;
+      const auto stop = w.runners.stop_side ();
+      RunnerContacts result;
       for (int i = 0; i != 2; ++i) {
         const int side = i ? 1 : -1;
         const auto phase = fmod (w.stride_phase + i * .5f * part, 1.f * part);
@@ -580,12 +586,236 @@ namespace moppe::game {
           mix (.31f * blend_weight[one], .69f * blend_weight[one], open);
     }
 
+    // The ski and its groove use the same contact frame. Roll about
+    // the loaded edge, opening the tails into a wedge on the brakes.
+    Stroke skiing_stroke (const WalkerPose& w) {
+      auto s = stroke (w);
+      const auto normal =
+        direction_value (w.ground_normal)[1] > .50f ? w.ground_normal : s.up;
+      s.up = blend_dir (normal, s.up, s.air);
+      s.forward = project_onto_plane (s.forward, s.up);
+      s.right = cross_dir (s.up, s.forward);
+      // Alternate the kick and pole plant on flats. Both skis settle
+      // parallel as the slope takes over and the arms fold into a tuck.
+      s.push = scaled (
+        s.push, ease (8.5f * u::m / u::s, 4.f * u::m / u::s, w.stride_speed));
+      return s;
+    }
+
+    RunnerContacts ski_edges (const WalkerPose& w, const Stroke& s) {
+      RunnerContacts feet;
+      const auto edge = s.edge.numerical_value_in (one);
+      for (int i = 0; i < 2; ++i) {
+        const int side = i ? 1 : -1;
+        const auto sweep = side * libm::cos (s.cycle);
+        const auto kick = scaled (.225f * u::m, s.push) * sweep;
+        const auto lead = .093f * edge * side * u::m;
+        const auto width = .138f * u::m + .051f * std::abs (edge) * u::m +
+                           scaled (.177f * u::m, s.brake) +
+                           scaled (.057f * u::m, s.air);
+        const auto yaw = side * (scaled (-.196f * u::rad, s.brake) +
+                                 scaled (.066f * u::rad, s.push) +
+                                 scaled (.045f * u::rad, s.air));
+        const auto roll =
+          .41f * edge * u::rad - side * scaled (.23f * u::rad, s.brake);
+        const auto sole = tilted (s.forward, s.right, yaw);
+        const auto across = cross_dir (s.up, sole);
+        const auto rise = .051f * std::abs (libm::sin (roll)) * u::m;
+        const auto tip = scaled ((.118f + .038f * side) * u::rad, s.air);
+        feet[i] = { moved (w.position,
+                           along (s.right, side * width) +
+                             along (s.forward, lead + kick) +
+                             along (s.up, rise)),
+                    tilted (sole, s.up, tip),
+                    tilted (tilted (s.up, sole, -tip), across, roll),
+                    w.grounded };
+      }
+      return feet;
+    }
+
+    void ski_arm (AvatarSkeleton& k,
+                  const WalkerPose& w,
+                  const Stroke& s,
+                  int i,
+                  blend_weight_t tuck,
+                  bool carrying) {
+      const auto side = i ? 1 : -1;
+      const auto outside = i ? s.right : -s.right;
+      const auto edge = s.edge.numerical_value_in (one) * side;
+      const auto open =
+        std::max ({ s.air,
+                    s.brake,
+                    ease (.03f * one, 1.f * one, std::abs (edge) * one) });
+      const auto swing = -side * libm::cos (s.cycle - .22f * u::rad);
+      const auto retrieve = -side * libm::sin (s.cycle - .22f * u::rad);
+      const auto stroke = scaled (s.push, complement (open));
+      // Hands come together just below the chin in the tuck. In a
+      // carve the inside arm reaches into the turn for balance.
+      const auto width = .115f * u::m - scaled (.207f * u::m, tuck) +
+                         scaled (.19f * u::m, open) + .064f * edge * u::m;
+      const auto reach = .295f * u::m + scaled (.303f * u::m, stroke) * swing -
+                         scaled (.135f * u::m, open);
+      const auto drop =
+        .365f * u::m - scaled (.252f * u::m, tuck) -
+        scaled (.133f * u::m, stroke) * (swing - .53f * retrieve) -
+        scaled (.133f * u::m, open) + .114f * edge * u::m;
+      const auto goal = moved (
+        k.shoulder[i],
+        carrying ? along (outside, .194f * u::m) - along (s.up, .56f * u::m)
+                 : along (outside, width) + along (s.forward, reach) -
+                     along (s.up, drop));
+      const auto grip = tilted (s.forward, s.up, -.16f * u::rad);
+      grasp (k,
+             i,
+             goal,
+             { grip, outside },
+             direction_value (outside) *
+                 (.8f - .43f * tuck.numerical_value_in (one)) -
+               direction_value (s.up) - direction_value (s.forward) * .68f);
+      if (carrying || w.hose || w.canteen ||
+          (i && (w.rod || w.holding_phone || w.rope_end)))
+        return;
+
+      // A fixed-length pole. At the plant, place the tip on the local
+      // snow plane. During the return sweep lift the basket clear.
+      const auto high =
+        dot (position_value (hand_grip (k, i)) - position_value (w.position),
+             direction_value (s.up)) *
+        u::m;
+      const auto plant =
+        scaled (stroke, ease (-.34f * one, .64f * one, retrieve * one));
+      const auto trail = .83f * u::rad + scaled (.48f * u::rad, tuck) +
+                         scaled (.28f * u::rad, s.air) -
+                         scaled (.45f * u::rad, stroke) * swing;
+      const auto room =
+        std::clamp (scalar_value (high / pole_reach), .08f, 1.f);
+      const radians_t touch = std::acos (room) * u::rad;
+      const auto angle = mix (std::max (touch, trail), touch, plant);
+      const auto outward = .124f * u::rad + scaled (.215f * u::rad, open) +
+                           scaled (.188f * u::rad, tuck);
+      k.ski_pole[i] =
+        tilted (-s.up, tilted (-s.forward, outside, outward), angle);
+    }
+
+    AvatarSkeleton skiing (const WalkerPose& w, seconds_t time, bool basket) {
+      namespace size = avatar_size;
+      const auto s = skiing_stroke (w);
+      const auto feet = ski_edges (w, s);
+      const auto edge = s.edge.numerical_value_in (one);
+      const auto banking = ease (.06f * one, 1.f * one, std::abs (edge) * one);
+      const auto tuck =
+        scaled (ease (proportion_t {}, 1.f * proportion[one], w.runners.tuck),
+                complement (.72f * banking),
+                complement (s.brake),
+                complement (s.air));
+      const auto swing = libm::cos (s.cycle);
+      const auto load = libm::sin (2.f * s.cycle);
+      const auto breath = libm::sin (time * (1.85f * u::rad / u::s));
+      const auto bank = .34f * edge * u::rad;
+      const auto lean = .16f * u::rad + scaled (.25f * u::rad, s.speed) +
+                        scaled (.64f * u::rad, tuck) +
+                        scaled (.23f * u::rad, s.air) -
+                        scaled (.18f * u::rad, s.brake) +
+                        scaled ((.115f + .075f * load) * u::rad, s.push);
+      const auto hips = moved (
+        w.position,
+        along (s.right,
+               .225f * edge * u::m + scaled (.051f * u::m, s.push) * swing) -
+          along (s.forward,
+                 .053f * u::m + scaled (.071f * u::m, s.speed) +
+                   scaled (.086f * u::m, tuck) +
+                   scaled (.072f * u::m, s.brake)));
+      auto rise =
+        .933f * u::m - scaled (.136f * u::m, s.speed) -
+        scaled (.152f * u::m, tuck) - scaled (.107f * u::m, banking) -
+        scaled (.087f * u::m, s.brake) - scaled (.142f * u::m, s.air) -
+        scaled ((.046f + .023f * load) * u::m, s.push) - w.landing_dip;
+
+      AvatarSkeleton k;
+      k.skis = true;
+      k.up = tilted (s.up, s.right, .43f * bank);
+      k.right = cross_dir (k.up, s.forward);
+      k.forward = cross_dir (k.right, k.up);
+      // Lower the hips on the support normal before bending either leg.
+      for (int i = 0; i < 2; ++i) {
+        k.ankle[i] = moved (
+          feet[i].contact, feet[i].instep, size::ankle_height + ski_base);
+        const auto at = moved (hips, k.right, (i ? 1 : -1) * size::hip_width);
+        const auto delta = k.ankle[i] - at;
+        const auto high =
+          dot (displacement_value (delta), direction_value (s.up)) * u::m;
+        const auto span =
+          (delta - quantity_cast<isq::position_vector> (along (s.up, high)))
+            .magnitude ();
+        constexpr meters_t reach = .974f * (size::thigh + size::shin);
+        rise = std::min (
+          rise,
+          high + sqrt (std::max (0.f * u::m2, reach * reach - span * span)));
+      }
+      k.pelvis = moved (hips, s.up, rise);
+      const auto twist =
+        scaled (.18f * u::rad, s.push) * swing + .12f * edge * u::rad;
+      const auto face = tilted (s.forward, s.right, twist);
+      const auto plumb = blend_dir (
+        s.up, unit_direction (Vec3 (0, 1, 0)), .55f * blend_weight[one]);
+      const auto front = project_onto_plane (face, plumb);
+      k.chest_up =
+        tilted (tilted (plumb, cross_dir (plumb, front), bank), front, lean);
+      const auto across = cross_dir (k.chest_up, face);
+      k.chest_forward = cross_dir (across, k.chest_up);
+      k.waist = moved (k.pelvis, k.up, .10f * u::m);
+      k.chest = moved (k.waist, k.chest_up, (.27f + .0035f * breath) * u::m);
+      k.neck = moved (k.chest, k.chest_up, .20f * u::m);
+      const auto gaze =
+        tilted (s.forward,
+                s.right,
+                .21f * edge * u::rad +
+                  .83f * std::tanh (radians_value (w.look_aside)) * u::rad);
+      const auto nod = std::clamp<radians_t> (
+                         w.look_pitch * .6f, -.40f * u::rad, .40f * u::rad) -
+                       .092f * lean;
+      k.head_forward = tilted (gaze, s.up, nod);
+      k.head_up = project_onto_plane (tilted (plumb, s.right, .33f * bank),
+                                      k.head_forward);
+      k.head = moved (
+        moved (k.neck, k.head_up, .15f * u::m), k.head_forward, .013f * u::m);
+      k.scarf_pitch = std::max (
+        radians_t {}, w.cloth_pitch + scaled (.82f * u::rad, s.speed));
+      k.scarf_sway = w.cloth_sway - .6f * bank;
+      k.pack_roll = -.29f * bank;
+      k.pack_lift = scaled ((.015f - .009f * load) * u::m, s.push);
+      k.strap_swing = std::max (
+        radians_t {}, -.59f * w.cloth_pitch + scaled (.32f * u::rad, s.speed));
+      k.focus = .75f * s.speed;
+      for (int i = 0; i < 2; ++i) {
+        const int side = i ? 1 : -1;
+        k.hip[i] = moved (k.pelvis, k.right, side * size::hip_width);
+        k.knee[i] =
+          bend (k.hip[i],
+                k.ankle[i],
+                size::thigh,
+                size::shin,
+                direction_value (feet[i].sole) +
+                  direction_value (s.right) * (.18f * side + .64f * edge));
+        const auto mid =
+          moved (k.ankle[i], feet[i].instep, -size::ankle_height);
+        k.heel[i] = moved (mid, feet[i].sole, -.07f * u::m);
+        k.toe[i] = moved (mid, feet[i].sole, .19f * u::m);
+        k.shoulder[i] = moved (moved (k.neck, k.chest_up, -.07f * u::m),
+                               across,
+                               side * size::shoulder_width);
+        ski_arm (k, w, s, i, tuck, basket && !i);
+      }
+      hold_equipment (k, w, across, time);
+      return k;
+    }
+
     AvatarSkeleton skating (const WalkerPose& w, seconds_t time, bool basket) {
       namespace size = avatar_size;
       const auto s = stroke (w);
       const auto feet = blades (w, s);
       const auto edge = s.edge.numerical_value_in (one);
-      const auto stop = w.skate.stop_side ();
+      const auto stop = w.runners.stop_side ();
       const auto drift =
         scaled (libm::sin (s.cycle + .52f * u::rad) * one, s.push);
       const auto swing =
@@ -687,7 +917,11 @@ namespace moppe::game {
     }
   }
 
-  SkateBlades skate_blades (const WalkerPose& walker) {
+  RunnerContacts ski_contacts (const WalkerPose& walker) {
+    return avatar_pose::ski_edges (walker, avatar_pose::skiing_stroke (walker));
+  }
+
+  RunnerContacts skate_blades (const WalkerPose& walker) {
     return avatar_pose::blades (walker, avatar_pose::stroke (walker));
   }
 
@@ -724,7 +958,7 @@ namespace moppe::game {
 
     if (walker.swimming)
       return swim (walker, up, forward, right);
-    if (walker.skate.equipped)
+    if (walker.runners.skating ())
       return skating (walker, time, carrying_basket);
 
     // The capsule follows the continuous field. A rendered triangle
@@ -736,8 +970,29 @@ namespace moppe::game {
       const auto world = footing.origin + walker.position.delta_from_zero ();
       const meters_t land = mov::ground_under (*footing.surface, world);
       const meters_t gap = y_of (world) - land;
-      const auto contact = mov::mesh_contact (*footing.surface, plan (world));
-      const meters_t rise = contact.height - land;
+      const auto mantle = powder_layer (footing.snow);
+      const auto contact =
+        mov::mesh_contact (*footing.surface, plan (world), mantle);
+      meters_t rise = contact.height - land;
+      if (walker.runners.skiing () &&
+          direction_value (contact.normal)[1] > .55f) {
+        // A rigid ski bridges a dip. Fit a chord through the front and
+        // rear running surfaces, supporting the binding over a crest.
+        const auto axis = project_onto_plane (forward, contact.normal);
+        constexpr meters_t span = .68f * u::m;
+        const auto tip = [&] (int end) {
+          const auto at = plan (moved (world, axis, end * span));
+          return mov::mesh_contact (*footing.surface, at, mantle).height;
+        };
+        const meters_t front = tip (1), rear = tip (-1);
+        const meters_t dip = (front + rear) * .5f - contact.height;
+        rise += std::clamp (dip, meters_t {}, .12f * u::m);
+        const auto dy = (front - rear) / (2 * span);
+        const auto axis_y = direction_value (axis)[1];
+        const auto pitch =
+          std::clamp (dy.numerical_value_in (one) - axis_y, -.20f, .20f);
+        walker.ground_normal = tilted (contact.normal, axis, -pitch * u::rad);
+      }
       const auto follow = walker.grounded
                             ? ease (.15f * u::m, .01f * u::m, gap)
                             : ease (1.5f * u::m, .05f * u::m, gap);
@@ -745,6 +1000,9 @@ namespace moppe::game {
         std::max (scaled (rise, follow), rise - std::max (gap, meters_t {}));
       walker.position = moved (walker.position, up, lift);
     }
+
+    if (walker.runners.skiing ())
+      return skiing (walker, time, carrying_basket);
 
     // Gait weights: how much the body moves at all, how much of that is a
     // run, how much it steps round on the spot, and how far into the air

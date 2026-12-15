@@ -93,6 +93,9 @@ namespace moppe::game {
     proportion_t fire_burn = 0.0f * proportion[one];
   };
 
+  // Share the walker's actual support between the figure and its caster.
+  Footing walker_footing (const WorldGround& ground, const WalkerPose& pose);
+
   // Draws one player's solid world geometry (fleet, equipment, camp, tools,
   // and active avatar) into `dl` and `r`.
   void draw_player (render::Renderer& r,

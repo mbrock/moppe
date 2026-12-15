@@ -1000,7 +1000,7 @@ MOPPE_TEST (skates_push_coast_carve_and_brake_without_reversing) {
   lake.go (1.f);
   const auto glide = w.state ().stride_speed;
   MOPPE_CHECK (glide > .81f * sprint && glide < sprint);
-  MOPPE_CHECK (w.state ().skate.push < .001f * proportion[one]);
+  MOPPE_CHECK (w.state ().runners.push < .001f * proportion[one]);
   const auto before = w.state ();
   w.set_strafe (sig (1));
   lake.go (.64f);
@@ -1036,12 +1036,12 @@ MOPPE_TEST (skating_stops_finish_the_carve_even_when_looking_back) {
     w.set_walk (sig (-1));
     lake.go (.14f);
     const bool left = turn < radians_per_second_t {};
-    MOPPE_CHECK (w.state ().skate.stop_left == left);
+    MOPPE_CHECK (w.state ().runners.stop_left == left);
     w.set_strafe (sig (-direction));
     w.turn_by (direction * -1.7f * u::rad);
     lake.go (.29f);
-    MOPPE_CHECK (w.state ().skate.stop_left == left);
-    MOPPE_CHECK (w.state ().skate.brake > .95f * proportion[one]);
+    MOPPE_CHECK (w.state ().runners.stop_left == left);
+    MOPPE_CHECK (w.state ().runners.brake > .95f * proportion[one]);
   }
 }
 
@@ -1069,7 +1069,8 @@ MOPPE_TEST (skating_jumps_keep_momentum_without_steering_in_flight) {
 MOPPE_TEST (skating_elbows_fold_forward_even_on_the_back_swing) {
   using namespace game;
   WalkerPose w;
-  w.skate = { .equipped = true, .push = 1.f * proportion[one] };
+  w.runners = { .kind = game::Walker::Runners::skates,
+                .push = 1.f * proportion[one] };
   for (int pace : { 2, 6, 9, 13 }) {
     w.stride_speed = pace * 1.f * u::m / u::s;
     std::optional<AvatarSkeleton> previous;
@@ -1093,7 +1094,8 @@ MOPPE_TEST (skating_elbows_fold_forward_even_on_the_back_swing) {
 
 MOPPE_TEST (skating_stroke_keeps_the_loaded_runner_on_the_ice) {
   game::WalkerPose w;
-  w.skate = { .equipped = true, .push = 1.f * proportion[one] };
+  w.runners = { .kind = game::Walker::Runners::skates,
+                .push = 1.f * proportion[one] };
   w.stride_speed = 10.f * u::m / u::s;
   for (int direction : { -1, 0, 1 }) {
     w.turn_speed = direction * .9f * u::rad / u::s;
@@ -1125,11 +1127,11 @@ MOPPE_TEST (skating_stroke_keeps_the_loaded_runner_on_the_ice) {
     }
     MOPPE_CHECK (lifted[0] > 28 && lifted[1] > 28);
   }
-  w.skate.push = {};
-  w.skate.brake = 1.f * proportion[one];
+  w.runners.push = {};
+  w.runners.brake = 1.f * proportion[one];
   const auto blades = game::skate_blades (w);
   MOPPE_CHECK (blades[0].down && blades[1].down);
-  w.skate.stop_left = true;
+  w.runners.stop_left = true;
   const auto mirror = game::skate_blades (w);
   for (int i = 0; i != 2; ++i) {
     MOPPE_CHECK (direction_value (blades[i].sole)[0] > .89f);
@@ -1142,7 +1144,7 @@ MOPPE_TEST (blade_traces_break_at_jumps_teleports_and_lift_off) {
   game::IceTrail trail;
   game::Dust dust;
   game::WalkerPose p;
-  p.skate.equipped = true;
+  p.runners.kind = game::Walker::Runners::skates;
   p.stride_speed = 8.f * u::m / u::s;
   auto place = [&] (float z, double t) {
     p.position = position (Vec3 (14, 5, z));
@@ -1163,7 +1165,7 @@ MOPPE_TEST (blade_traces_break_at_jumps_teleports_and_lift_off) {
   MOPPE_CHECK (!dust.state ().emissions.empty ());
   const auto count = dust.state ().emissions.size ();
   p.turn_speed = {};
-  p.skate.brake = 1.f * proportion[one];
+  p.runners.brake = 1.f * proportion[one];
   place (41.65f, .35);
   MOPPE_CHECK (dust.state ().emissions.size () > count);
   trail.lift ();
@@ -1172,4 +1174,122 @@ MOPPE_TEST (blade_traces_break_at_jumps_teleports_and_lift_off) {
   trail.draw (dl, game::play_time (.45));
   MOPPE_CHECK (!dl.empty ());
   MOPPE_CHECK (!trail.visible (game::play_time (7.0)));
+}
+
+namespace {
+  struct SkiSlope {
+    map::SurfaceGeometry snow;
+    game::WorldParams world = walker_test_world ();
+    game::Walker player;
+    explicit SkiSlope (grade_t slope = {})
+        : snow (walker_test_ground ([=] (float x, float) {
+            return 30.f - (x - 26.f) * slope.numerical_value_in (one);
+          })) {
+      player.spawn (position (Vec3 (26, 30, 64)), aim (1, 0, 0));
+      go (.1f * u::s);
+    }
+    void go (seconds_t time, proportion_t cover = 1.f * proportion[one]) {
+      for (int i = 0; i < std::lround (seconds_value (time) / walker_test_step);
+           ++i)
+        player.update (seconds (walker_test_step),
+                       snow,
+                       world,
+                       nullptr,
+                       nullptr,
+                       0.,
+                       {},
+                       1.f * scale_factor[one],
+                       cover);
+    }
+    bool equip () {
+      return player.put_on_skis (snow, 1.f * proportion[one]);
+    }
+  };
+}
+
+MOPPE_TEST (skis_gain_speed_downhill_climb_on_momentum_and_carve) {
+  SkiSlope down (.32f * grade[one]);
+  auto& w = down.player;
+  MOPPE_CHECK (!w.put_on_skis (down.snow, .15f * proportion[one]));
+  MOPPE_CHECK (down.equip () && w.skiing () && !w.skating ());
+  down.go (3.f * u::s);
+  const auto coast = w.state ().stride_speed;
+  MOPPE_CHECK (coast > 6.f * u::m / u::s);
+  const auto checkpoint = w.state ();
+  down.go (2.f * u::s);
+  const auto upright = w.state ().stride_speed;
+  MOPPE_CHECK (upright > coast);
+  w.restore (checkpoint);
+  w.set_run (true);
+  down.go (2.f * u::s);
+  MOPPE_CHECK (w.state ().stride_speed > upright);
+  MOPPE_CHECK (w.state ().runners.tuck > .97f * proportion[one]);
+  w.set_strafe (sig (1));
+  down.go (.95f * u::s);
+  MOPPE_CHECK (abs (w.state ().turn_speed) > .52f * u::rad / u::s);
+  MOPPE_CHECK (abs (z_of (w.position ()) - 64.f * u::m) > 2.1f * u::m);
+  w.set_walk (sig (-1));
+  w.set_strafe ({});
+  down.go (2.6f * u::s);
+  MOPPE_CHECK (w.state ().stride_speed < .01f * u::m / u::s);
+  MOPPE_CHECK (w.state ().runners.brake > .99f * proportion[one]);
+
+  SkiSlope up (-.32f * grade[one]);
+  auto uphill = up.player.state ();
+  uphill.body.velocity = velocity (Vec3 (9, 0, 0));
+  up.player.restore (uphill);
+  MOPPE_CHECK (up.equip ());
+  up.go (1.f * u::s);
+  MOPPE_CHECK (up.player.state ().stride_speed > 4.f * u::m / u::s);
+  MOPPE_CHECK (up.player.state ().stride_speed < 6.5f * u::m / u::s);
+}
+
+MOPPE_TEST (ski_jump_is_measured_above_the_slope_even_when_descending_fast) {
+  using namespace game;
+  const grade_t slope = .34f * grade[one];
+  SkiSlope down (slope);
+  auto& w = down.player;
+  auto state = w.state ();
+  state.body.velocity = velocity (Vec3 (18, 0, 0));
+  w.restore (state);
+  MOPPE_CHECK (down.equip ());
+  w.jump ();
+  down.go (.33f * u::s);
+  const meters_t height = y_of (w.position ());
+  const meters_t base = mov::ground_under (down.snow, w.position ());
+  MOPPE_CHECK (height - base > .75f * u::m);
+  MOPPE_CHECK (height - base < 1.15f * u::m);
+  MOPPE_CHECK (w.skiing () && !w.grounded ());
+  down.go (.5f * u::s);
+  MOPPE_CHECK (w.grounded ());
+  MOPPE_CHECK (w.state ().body.landing_speed < 6.f * u::m / u::s);
+  MOPPE_CHECK (w.state ().stride_speed > 17.f * u::m / u::s);
+}
+
+MOPPE_TEST (touring_skis_push_jump_and_cross_only_short_bare_patches) {
+  SkatingLake lake;
+  MOPPE_CHECK (!lake.skater.put_on_skis (lake.surface, 1.f * proportion[one]));
+  SkiSlope flat;
+  auto& w = flat.player;
+  MOPPE_CHECK (flat.equip ());
+  flat.go (.3f * u::s);
+  MOPPE_CHECK (w.state ().stride_speed < .03f * u::m / u::s);
+  w.set_walk (sig (1));
+  flat.go (2.f * u::s);
+  const auto launch = w.state ().stride_speed;
+  MOPPE_CHECK (launch > 4.5f * u::m / u::s);
+  w.jump ();
+  w.set_walk ({});
+  flat.go (.25f * u::s, 0.f * proportion[one]);
+  MOPPE_CHECK (!w.grounded () && w.skiing ());
+  MOPPE_CHECK (abs (w.state ().stride_speed - launch) < .3f * u::m / u::s);
+  flat.go (1.3f * u::s);
+  MOPPE_CHECK (w.grounded () && w.skiing ());
+  flat.go (.24f * u::s, 0.f * proportion[one]);
+  MOPPE_CHECK (w.skiing ());
+  flat.go (.2f * u::s, 1.f * proportion[one]);
+  flat.go (.43f * u::s, 0.f * proportion[one]);
+  MOPPE_CHECK (w.skiing ());
+  flat.go (.2f * u::s, 0.f * proportion[one]);
+  MOPPE_CHECK (!w.on_runners ());
 }

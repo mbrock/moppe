@@ -12,8 +12,24 @@
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/game/world_ground.hh>
 
 namespace moppe::game {
+  std::optional<WheelAction::Kind> winter_gear (const GameSession& session,
+                                                const WorldGround& ground) {
+    if (session.logic ().m_on_moon || !session.can_mount_pogo ())
+      return std::nullopt;
+    const auto& walker = session.walker ();
+    if (walker.on_runners ())
+      return WheelAction::boots;
+    if (walker.can_skate (ground.surface ()))
+      return WheelAction::skates;
+    if (walker.can_ski (ground.surface (),
+                        ground.snow_cover (plan (walker.position ()))))
+      return WheelAction::skis;
+    return std::nullopt;
+  }
+
   namespace {
     // Kept in a namespace of its own: the engine is a unity build.
     namespace affording {

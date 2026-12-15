@@ -97,12 +97,26 @@ namespace moppe {
         radians_t angle {};
         radians_per_second_t rate {};
       };
-      struct Skating {
-        bool equipped = false;
+      struct Runners {
+        enum Kind { boots, skates, skis };
+        Kind kind = boots;
         proportion_t push {};
         proportion_t brake {};
         bool stop_left = false;
 
+        proportion_t tuck {};
+        // Brief gaps in the snow slow the skis but need no gear change.
+        seconds_t bare {};
+
+        bool equipped () const {
+          return kind != boots;
+        }
+        bool skiing () const {
+          return kind == skis;
+        }
+        bool skating () const {
+          return kind == skates;
+        }
         int stop_side () const {
           return stop_left ? -1 : 1;
         }
@@ -135,7 +149,7 @@ namespace moppe {
         Swing cloth_pitch {}, cloth_sway {};
         seconds_t idle {};
         proportion_t adjusting_pack {};
-        Skating skate {};
+        Runners runners {};
       };
 
       Walker ();
@@ -149,13 +163,22 @@ namespace moppe {
       void
       spawn (position_t pos, const direction_t& heading, velocity_t velocity);
 
-      bool skating () const {
-        return m_skate.equipped;
+      bool on_runners () const {
+        return m_runners.equipped ();
       }
+      bool skating () const {
+        return m_runners.skating ();
+      }
+      bool skiing () const {
+        return m_runners.skiing ();
+      }
+      bool can_ski (const map::SurfaceGeometry& surface,
+                    proportion_t snow) const;
+      bool put_on_skis (const map::SurfaceGeometry& surface, proportion_t snow);
       bool can_skate (const map::SurfaceGeometry& surface) const;
       bool put_on_skates (const map::SurfaceGeometry& surface);
-      void remove_skates () {
-        m_skate = {};
+      void stow_runners () {
+        m_runners = {};
       }
 
       void set_turn (control_signal_t t) {
@@ -200,7 +223,8 @@ namespace moppe {
                    terrain::WaterView water = nullptr,
                    double time = 0.0,
                    control_signal_t swim_lift = {},
-                   scale_factor_t gravity_scale = 1.0f * scale_factor[one]);
+                   scale_factor_t gravity_scale = 1.0f * scale_factor[one],
+                   proportion_t snow = {});
 
       position_t position () const {
         return m_body.position ();
@@ -247,6 +271,7 @@ namespace moppe {
 
     private:
       velocity_t skate_velocity (seconds_t dt);
+      velocity_t ski_velocity (seconds_t dt, proportion_t snow);
       void swing_cloth (seconds_t dt,
                         const velocity_t& delta,
                         radians_per_second_t turn_change);
@@ -267,7 +292,7 @@ namespace moppe {
       Swing m_cloth_pitch {}, m_cloth_sway {};
       seconds_t m_idle {};
       proportion_t m_adjusting_pack {};
-      Skating m_skate {};
+      Runners m_runners {};
       position_t m_tether;
       meters_t m_tether_shortest {};
       meters_t m_tether_longest {};

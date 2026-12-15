@@ -35,7 +35,8 @@ namespace moppe {
       void under_walker (render::DrawList& dl,
                          const map::SurfaceGeometry& surface,
                          const AvatarSkeleton& pose,
-                         position_t origin = {});
+                         position_t origin = {},
+                         proportion_t snow = {});
 
     private:
       void disc (render::DrawList& dl,
@@ -45,7 +46,9 @@ namespace moppe {
                  meters_t reach,
                  meters_t lift,
                  proportion_t shade,
-                 bool on_mesh = false);
+                 bool on_mesh = false,
+                 proportion_t snow = {},
+                 const direction_t* ski = nullptr);
 
       const render::Texture* m_tex = nullptr;
     };

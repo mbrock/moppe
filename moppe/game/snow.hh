@@ -3,6 +3,7 @@
 
 #include <moppe/game/doing.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/mov/ground_contact.hh>
 
 #include <array>
 #include <map>
@@ -10,8 +11,31 @@
 #include <vector>
 
 namespace moppe::game {
+  // Vertex height of the wind-deposited layer, before compression.
+  mov::GroundOffset powder_layer (proportion_t cover);
+
   class GameSession;
   class SnowPack;
+  class Dust;
+  struct WalkerPose;
+
+  class SkiTrail {
+  public:
+    void cut (const WalkerPose& pose,
+              SnowPack& snow,
+              proportion_t cover,
+              Dust* dust);
+    void lift () {
+      m_last = {};
+      m_spray = {};
+      m_air.reset ();
+    }
+
+  private:
+    std::array<std::optional<position_t>, 2> m_last {};
+    std::array<meters_t, 2> m_spray {};
+    std::optional<plan_position_t> m_air;
+  };
 
   // Per-player track memory so local and remote actors press snow alike.
   struct SnowTrail {

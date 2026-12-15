@@ -267,6 +267,14 @@ namespace moppe::mov {
                              static_cast<int> (planes.size ()))));
   }
 
+  speed_t Character::slope_speed (velocity_t v, direction_t normal) {
+    if (!walkable (normal))
+      return {};
+    const auto& n = direction_value (normal);
+    const auto& travel = velocity_value (v);
+    return -(travel[0] * n[0] + travel[2] * n[2]) / n[1] * u::m / u::s;
+  }
+
   void Character::step (seconds_t dt,
                         const CharacterIntent& intent,
                         const map::SurfaceGeometry& surface,
@@ -310,7 +318,8 @@ namespace moppe::mov {
       const speed_t uphill =
         -dot (velocity_value (wish), direction_value (downhill)) *
         (u::m / u::s);
-      if (uphill > still && length2 (velocity_value (wish)) > 0.0f) {
+      if (!intent.sliding && uphill > still &&
+          length2 (velocity_value (wish)) > 0.0f) {
         const proportion_t incline =
           quantity_cast<proportion> (uphill / wish.magnitude ());
         wish *=
@@ -353,8 +362,13 @@ namespace moppe::mov {
         g_scale < full_jump_gravity
           ? (base_jump_scale + gravity_share.numerical_value_in (one) * g_scale)
           : 1.0f * scale_factor[one];
-      velocity_value (v)[1] =
-        speed_value (jump_speed) * jump_scale.numerical_value_in (one);
+      // Sliding stores horizontal velocity on the ground. Restore
+      // the missing tangent component when the skis leave the plane.
+      // Otherwise the same hop grows to several metres downhill.
+      const speed_t takeoff =
+        intent.sliding ? slope_speed (v, s.ground_normal) : speed_t {};
+      velocity_value (v)[1] = speed_value (
+        takeoff + jump_speed * jump_scale.numerical_value_in (one));
       s.grounded = false;
       s.coyote = 0.0f * u::s;
       s.jump_buffer = 0.0f * u::s;
@@ -418,11 +432,15 @@ namespace moppe::mov {
         s.grounded = false;
         s.coyote = coyote_time;
         s.airborne_time = 0.0f * u::s;
-        velocity_value (v)[1] = std::min<float> (velocity_value (v)[1], 0.0f);
+        velocity_value (v)[1] =
+          intent.sliding ? speed_value (slope_speed (v, s.ground_normal))
+                         : std::min<float> (velocity_value (v)[1], 0.0f);
       }
     } else if (!jumped && climb_of (v) <= still && walkable &&
                support.height >= height_of (feet) - 1e-4f * u::m) {
-      s.landing_speed = -climb_of (v);
+      const speed_t slope =
+        intent.sliding ? slope_speed (v, support.normal) : speed_t {};
+      s.landing_speed = std::max (still, slope - climb_of (v));
       s.since_landing = 0.0f * u::s;
       s.grounded = true;
       s.ground_normal = support.normal;

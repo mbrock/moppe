@@ -10,8 +10,8 @@
 #include <array>
 
 namespace moppe::game::hiker_model {
-  inline constexpr model_mesh::Mesh body { "hiker", 0u,     13145u,
-                                           0u,      23926u, false };
+  inline constexpr model_mesh::Mesh body { "hiker", 0u,     16173u,
+                                           0u,      27758u, false };
 
   inline constexpr model_mesh::Mesh clothes { "hiker", 0u,    1042u,
                                               0u,      1590u, false };
@@ -61,6 +61,8 @@ namespace moppe::game::hiker_model {
                                              19910u,  120u,   false };
   inline constexpr model_mesh::Mesh skates { "hiker", 11045u, 2100u,
                                              20030u,  3896u,  false };
+  inline constexpr model_mesh::Mesh skis { "hiker", 13145u, 3028u,
+                                           23926u,  3832u,  false };
 
   inline constexpr std::array<figure::Frame, figure::bone_count> rest_frames { {
     // pelvis

@@ -8,6 +8,7 @@
 // not pressed, and every machine reads them its own way
 // (game/machine_controls.hh).
 
+#include <moppe/game/action_wheel.hh>
 #include <moppe/game/machine.hh>
 #include <moppe/map/surface.hh>
 
@@ -19,6 +20,9 @@ namespace moppe::game {
   class GameSession;
   struct InputFrame;
   struct Surroundings;
+  struct WorldGround;
+  std::optional<WheelAction::Kind> winter_gear (const GameSession& session,
+                                                const WorldGround& ground);
 
   // The game's few buttons, whatever the host calls them.
   enum class Button : std::uint8_t { use, mount, hammock, fire, pogo };

@@ -423,9 +423,8 @@ namespace moppe {
 
       if (m_heads_up.wheel.open ()) {
         if (m_heads_up.wheel.page () == ActionWheel::gear &&
-            (!session ().can_mount_pogo () ||
-             (!session ().walker ().skating () &&
-              !session ().walker ().can_skate (active_surface ()))))
+            winter_gear (session (), world_ground ()) !=
+              m_heads_up.wheel.action (0).kind)
           finish_wheel ();
         else
           m_heads_up.wheel.tick (dt);
@@ -594,7 +593,10 @@ namespace moppe {
       static const char* walk_script = moppe::environment ("MOPPE_WALK");
       // A walk script drives (the bump script drives the jeep too, and
       // boat-fish the boat), or else the demo autopilot (demo_pilot.hh).
+      // The winter starts only position the walker. Exercise the
+      // real controls (including the gear wheel) on both surfaces.
       if (walk_script && std::string_view (walk_script) != "ice" &&
+          std::string_view (walk_script) != "ski" &&
           (logic ().m_doing == Doing::on_foot () ||
            std::string_view (walk_script) == "bump" ||
            std::string_view (walk_script) == "boat-fish"))
@@ -947,12 +949,31 @@ namespace moppe {
           teleport_from_map (plan (*lake));
         }
         break;
+      case WheelAction::ski_run:
+        if (const auto& run = m_heads_up.ski_run) {
+          if (logic ().m_on_moon)
+            return_to_earth ();
+          session ().set_mode (Doing::on_foot ());
+          teleport_from_map (plan (run->start));
+          auto& skier = session ().walker ();
+          skier.spawn (skier.position (), run->downhill);
+          session ().settle_camera (surface ());
+        }
+        break;
+      case WheelAction::skis:
+        if (session ().can_mount_pogo ()) {
+          auto& skier = session ().walker ();
+          skier.put_on_skis (
+            active_surface (),
+            world_ground ().snow_cover (plan (skier.position ())));
+        }
+        break;
       case WheelAction::skates:
         if (session ().can_mount_pogo ())
           session ().walker ().put_on_skates (active_surface ());
         break;
       case WheelAction::boots:
-        session ().walker ().remove_skates ();
+        session ().walker ().stow_runners ();
         break;
       case WheelAction::pogo:
         mount_pogo (session ());
@@ -1342,25 +1363,25 @@ namespace moppe {
       }
 
       const Doing::Way way = logic ().m_doing.way;
-      const bool ice_gear =
-        k == Key::B && down && session ().can_mount_pogo () &&
-        (session ().walker ().skating () ||
-         session ().walker ().can_skate (active_surface ()));
+      const auto gear = k == Key::B && down
+                          ? winter_gear (session (), world_ground ())
+                          : std::nullopt;
       const bool vehicles =
         k == Key::Cheat && down &&
         (way == Doing::Way::foot || way == Doing::Way::driving ||
          way == Doing::Way::pogo);
-      if ((ice_gear || vehicles) && (map.open () || m_way_back.active ()))
+      if ((gear || vehicles) && (map.open () || m_way_back.active ()))
         return;
-      if (ice_gear || vehicles) {
-        if (ice_gear)
-          m_heads_up.wheel.equipment (session ().walker ().skating ());
+      if (gear || vehicles) {
+        if (gear)
+          m_heads_up.wheel.equipment (*gear);
         else
           m_heads_up.wheel.vehicles (
             driven_machine (logic ().m_doing)
               .value_or (m_heads_up.last_machine),
             { .ferry = !m_places.lift.ferry ().empty (),
-              .lake = m_heads_up.skating_lake.has_value () });
+              .lake = m_heads_up.skating_lake.has_value (),
+              .ski_run = m_heads_up.ski_run.has_value () });
         m_heads_up.wheel.controller (pad);
         m_live_input.clear ();
         sync_pointer_capture ();

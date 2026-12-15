@@ -211,7 +211,7 @@ namespace moppe {
       const auto across = unit_direction (cross (Vec3 (0, 1, 0), f));
       const bool large =
         vehicle || passenger_in (peer.mode) || peer.mode.on_transit ();
-      const bool gliding = peer.walker && peer.walker->skate.equipped;
+      const bool gliding = peer.walker && peer.walker->runners.equipped ();
       const auto offset =
         large ? along (across, 4.8f * u::m) - along (ahead, 2.f * u::m)
               : along (across, 2.45f * u::m) +

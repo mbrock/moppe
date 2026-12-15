@@ -140,7 +140,7 @@ namespace moppe {
       bool can_light_fire = false;
       bool can_douse_fire = false;
       bool can_mount_pogo = false;
-      bool ice_gear = false;
+      bool winter_gear = false;
       bool using_gamepad = false;
       // Additional button offers from active affordances (vehicle equipment,
       // water bucket, fire hose, etc.) exposed to touch hosts via

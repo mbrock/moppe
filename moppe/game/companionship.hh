@@ -64,6 +64,7 @@ namespace moppe::game {
     HeliBucket heli_bucket;
     SnowTrail snow {};
     IceTrail ice_trail;
+    SkiTrail ski_trail;
     clock_time_t hours = clock_time (-1.0);
     play_time_t last_play_time = play_time (0.0);
     std::uint32_t last_chat_seq = 0;

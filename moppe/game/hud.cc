@@ -331,6 +331,25 @@ namespace moppe {
           outlines.push_back (pen.close ());
         };
         switch (kind) {
+        case WheelAction::skis: {
+          // A pair seen from the side with upturned shovels and a pole.
+          for (const auto dy : { -7.f, -.5f }) {
+            Pen ski ({ -11, dy });
+            ski.line ({ 8, dy });
+            ski.bend ({ 12, dy }, { 12, dy + 4.4f });
+            ski.bend ({ 10, dy + 2.25f }, { 7, dy + 2.25f });
+            ski.line ({ 2, dy + 2.25f });
+            ski.line ({ 2, dy + 4.f });
+            ski.line ({ -4, dy + 4.f });
+            ski.line ({ -4, dy + 2.25f });
+            ski.line ({ -11, dy + 2.25f });
+            outlines.push_back (ski.close ());
+          }
+          add ({ { -10, 6 }, { 9, 6 }, { 9, 7.3f }, { -10, 7.3f } });
+          add ({ { -11, 5.4f }, { -6, 5.4f }, { -6, 8 }, { -11, 8 } });
+          add ({ { 6, 4.7f }, { 7.4f, 4.7f }, { 7.4f, 8.7f }, { 6, 8.7f } });
+          break;
+        }
         case WheelAction::skates:
         case WheelAction::boots: {
           // A tall cuff, three lace notches and a rolled toe.
@@ -1092,7 +1111,7 @@ namespace moppe {
       SlugGlyph key;
       SlugGlyph wide_key;
       std::array<SlugGlyph, machine_count> vehicles;
-      std::array<SlugGlyph, 10> wedge;
+      std::array<SlugGlyph, 11> wedge;
       std::array<SlugGlyph, WheelAction::back + 1> actions;
       SlugGlyph page, tall_page, cap, skyline;
       SlugGlyph roster_row;
@@ -1165,7 +1184,7 @@ namespace moppe {
         m_shape->arrow = add ({ pen.close () });
       }
       m_shape->shade = add ({ disc (1.0f) });
-      for (int n : { 2, 4, 7, 8, 9 })
+      for (int n : { 2, 4, 7, 8, 9, 10 })
         m_shape->wedge[n] = add ({ wheel_slice (n) });
       m_shape->gear_hints = add ({ rounded_rect (1.f, .111f, .0555f, false) });
       m_shape->fleet_hints = add ({ rounded_rect (1.f, .079f, .0395f, false) });
@@ -1204,7 +1223,7 @@ namespace moppe {
           add ({ ridge.close (), lake.close (), glint.close (), sun.close () });
       }
       for (int i = WheelAction::skates; i <= WheelAction::back; ++i)
-        if (i != WheelAction::lake)
+        if (i != WheelAction::lake && i != WheelAction::ski_run)
           m_shape->actions[i] =
             add (action_outline (static_cast<WheelAction::Kind> (i)));
       {
@@ -2847,7 +2866,7 @@ namespace moppe {
       else if (st.can_light_fire)
         offer (fire_key, "Light a fire");
       if (st.can_mount_pogo)
-        offer (pogo_key, st.ice_gear ? "Change gear" : "Pogo stick");
+        offer (pogo_key, st.winter_gear ? "Change gear" : "Pogo stick");
 
       const bool wanted = !action.empty ();
       if (wanted) {
@@ -3229,7 +3248,7 @@ namespace moppe {
               {
                 { "WASD", "Move or steer" },
                 { "Arrows", "Look around (or use mouse)" },
-                { "Shift", "Run or skate faster" },
+                { "Shift", "Run, sprint or tuck" },
                 { "Space", "Jump, boost or brake" },
                 { "F", "Get in or out" },
                 { "E", "Use, pick up or interact" },
@@ -3250,8 +3269,8 @@ namespace moppe {
         { "Outdoors",
           { { "CAMP & TRAIL",
               {
-                { "B", "Pogo stick or ice skates" },
-                { "S", "Brake on skates" },
+                { "B", "Pogo, skates or skis" },
+                { "S", "Brake on skates or skis" },
                 { "T", "Light or put out a fire" },
                 { "R", "Hammock between two trees" },
                 { "E", "Lie down or get up" },
@@ -3284,7 +3303,7 @@ namespace moppe {
               } },
             { "GEAR & MENUS",
               {
-                { "LS click", "Pogo stick or ice skates" },
+                { "LS click", "Pogo, skates or skis" },
                 { "RS click", "Vehicle wheel" },
                 { "LB", "Hang or pack the hammock" },
                 { "RB", "Light or put out a fire" },
@@ -3467,7 +3486,9 @@ namespace moppe {
             ? m_shape->vehicles[static_cast<int> (item.machine)]
             : m_shape
                 ->actions[item.kind == WheelAction::lake ? WheelAction::skates
-                                                         : item.kind];
+                          : item.kind == WheelAction::ski_run
+                            ? WheelAction::skis
+                            : item.kind];
         const auto scale =
           r *
           (gear   ? .0165f
@@ -3475,7 +3496,10 @@ namespace moppe {
                   : .0125f) *
           (on ? 1.f + .08f * lift.numerical_value_in (one) : 1.f);
         const auto tilt =
-          item.kind == WheelAction::pogo ? -.27f * u::rad : radians_t {};
+          item.kind == WheelAction::pogo ? -.27f * u::rad
+          : item.kind == WheelAction::skis || item.kind == WheelAction::ski_run
+            ? .49f * u::rad
+            : radians_t {};
         place_shape (text,
                      symbol,
                      x,
@@ -3513,7 +3537,8 @@ namespace moppe {
       const auto selected = wheel.selected ();
       const bool transit = selected.kind == WheelAction::station ||
                            selected.kind == WheelAction::ferry ||
-                           selected.kind == WheelAction::lake;
+                           selected.kind == WheelAction::lake ||
+                           selected.kind == WheelAction::ski_run;
       if (confirm) {
         const bool quit = wheel.action (1).kind == WheelAction::quit;
         menu_label (text,

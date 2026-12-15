@@ -375,6 +375,10 @@ namespace moppe::game::figure {
     for (int i = 0; i < 2; ++i) {
       limb (k.hip[i], k.knee[i], .115f * u::m);
       limb (k.knee[i], k.ankle[i], .085f * u::m);
+      if (k.skis) {
+        const auto axis = k.toe[i] - k.heel[i];
+        limb (k.heel[i] - 2.64f * axis, k.toe[i] + 2.89f * axis, .059f * u::m);
+      }
       limb (k.shoulder[i], k.elbow[i], .088f * u::m);
       limb (k.elbow[i], hand_grip (k, i), .065f * u::m);
     }
@@ -500,6 +504,7 @@ namespace moppe::game::figure {
                  bool headless,
                  bool pack,
                  bool skates,
+                 bool skis,
                  bool helmet,
                  bool all = false,
                  bool loose = false) {
@@ -520,7 +525,7 @@ namespace moppe::game::figure {
         scarf ? &model::tails : nullptr,
         &model::arms,
         &model::legs,
-        !skates || all ? &model::boots : nullptr,
+        (!skates && !skis) || all ? &model::boots : nullptr,
         pack || loose ? &model::pack : nullptr,
         pack || loose ? &model::tabs : nullptr,
         head_piece (model::face, true),
@@ -537,7 +542,8 @@ namespace moppe::game::figure {
         head_piece (model::bun, look.hairstyle == HairStyle::Tied),
         head_piece (model::frames, look.eyewear != Eyewear::None),
         head_piece (model::lenses, look.eyewear == Eyewear::Shades),
-        skates || all ? &model::skates : nullptr
+        skates || all ? &model::skates : nullptr,
+        skis || all ? &model::skis : nullptr
       };
     }
 
@@ -669,7 +675,7 @@ namespace moppe::game::figure {
     normals.resize (points.size ());
     deform (k,
             Physique::Trail,
-            pieces ({}, false, true, false, false, true),
+            pieces ({}, false, true, false, false, false, true),
             {},
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
               points[i] = position_value (k.pelvis) + p;
@@ -896,11 +902,12 @@ namespace moppe::game::figure {
     // so every face using a vertex agrees on its paint.
     static thread_local std::vector<render::Vertex> packed;
     packed.resize (mesh.vertices.size ());
-    const auto& ids = k.skates ? mesh.skate_paints : mesh.paint_ids;
+    const auto& ids = k.skates || k.skis ? mesh.skate_paints : mesh.paint_ids;
     const auto visible = pieces (style,
                                  active_headless,
                                  k.wearing_pack,
                                  k.skates,
+                                 k.skis,
                                  k.full_face_helmet,
                                  false,
                                  k.loose_pack.has_value ());
@@ -942,7 +949,12 @@ namespace moppe::game::figure {
           runs[count - 1].count += part->triangle_count * 3;
         }
       }
-      if (stream->m_renderer.draw_deformed ({ packed,
+      // Skates and skis occupy the end of the stream. Omit
+      // unused trailing vertices without reindexing any visible part.
+      const auto end = k.skis     ? mesh.vertices.size ()
+                       : k.skates ? hiker_model::skis.first_vertex
+                                  : hiker_model::skates.first_vertex;
+      if (stream->m_renderer.draw_deformed ({ std::span (packed).first (end),
                                               mesh.corners,
                                               std::span (runs).first (count),
                                               dl.origin (),

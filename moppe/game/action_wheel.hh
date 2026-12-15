@@ -12,11 +12,13 @@ namespace moppe::game {
     enum Kind {
       vehicle,
       skates,
+      skis,
       boots,
       pogo,
       station,
       ferry,
       lake,
+      ski_run,
       resume,
       controls,
       quit,
@@ -78,10 +80,11 @@ namespace moppe::game {
     bool navigate (std::optional<WheelAction> choice);
     bool guide_point (const GuideLayout&, points_t x, points_t y);
 
-    void equipment (bool skating, bool pad = false);
+    void equipment (WheelAction::Kind gear, bool pad = false);
     struct Destinations {
       bool ferry = false;
       bool lake = false;
+      bool ski_run = false;
     };
     void vehicles (Machine initial, Destinations available);
     void close () {
@@ -127,7 +130,7 @@ namespace moppe::game {
     bool m_open = false;
     bool m_pad = false;
     Destinations m_available;
-    bool m_skating = false;
+    WheelAction::Kind m_gear = WheelAction::skates;
     bool m_armed = false;
     Page m_page = road;
     int m_index = 0;

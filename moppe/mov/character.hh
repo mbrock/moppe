@@ -14,6 +14,7 @@ namespace moppe::mov {
     velocity_t wish_velocity {};
     bool jump = false;
     bool swimming = false; // seek the whole velocity, without gravity
+    bool sliding = false;  // gravity along the slope is already in the wish
   };
 
   // A person-sized kinematic capsule moved with Box3D's mover planes. The
@@ -59,6 +60,9 @@ namespace moppe::mov {
     static constexpr metres_per_second_squared_t gravity =
       15.0f * u::m / pow<2> (u::s);
     static constexpr speed_t jump_speed = 5.4f * u::m / u::s;
+    // The vertical speed implied by following a plane with normal n
+    // at this horizontal velocity. Also used for the in-flight pose.
+    static speed_t slope_speed (velocity_t v, direction_t n);
 
     void spawn (position_t feet);
     // Arrives in the air and already moving -- off a bike, out of a

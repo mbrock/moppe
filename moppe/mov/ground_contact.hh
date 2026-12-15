@@ -3,6 +3,8 @@
 
 #include <moppe/map/surface.hh>
 
+#include <functional>
+
 namespace moppe::mov {
   struct GroundContact {
     meters_t height {};
@@ -11,8 +13,12 @@ namespace moppe::mov {
 
   // Presentation only. Sample the near terrain triangle with the same
   // attached roads, floors and ice as the collision field.
+  // A layer such as snow must shift the triangle's three vertices,
+  // before interpolating height and computing the surface normal.
+  using GroundOffset = std::function<meters_t (plan_position_t)>;
   GroundContact mesh_contact (const map::SurfaceGeometry& surface,
-                              plan_position_t at);
+                              plan_position_t at,
+                              const GroundOffset& offset = {});
 }
 
 #endif

@@ -43,7 +43,7 @@ INFLUENCES = 4
 GROUPS = ("clothes", "harness", "kerchief", "tails", "arms", "legs",
           "boots", "pack", "tabs", "face", "eyes", "pupils", "fingers", "expression",
           "beard", "moustache",
-          "goatee", "cap", "crop", "quiff", "bun", "frames", "lenses", "skates")
+          "goatee", "cap", "crop", "quiff", "bun", "frames", "lenses", "skates", "skis")
 SHAPES = {"fingers": "Grip", "expression": "Focus"}
 
 
@@ -287,7 +287,7 @@ def main():
     ao_arr[lo:hi] = visibility(positions[lo:hi], normals[lo:hi],
                                [tuple(v-lo for v in t) for t in packed])
     # Shoes occupy the same space. Never bake one into the other.
-    for name in ("boots", "skates"):
+    for name in ("boots", "skates", "skis"):
         lo, first, hi, end = ranges[name]
         ao_arr[lo:hi] = visibility(positions[lo:hi], normals[lo:hi],
                                    [tuple(v-lo for v in t)

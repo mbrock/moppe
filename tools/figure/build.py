@@ -775,6 +775,113 @@ def skate(build, side, tag):
                 "steel")
 
 
+def touring_ski(build, side, tag):
+    """Cambered touring ski, cable binding and moulded two-buckle boot.
+
+    The foot frame owns the whole assembly. The base under the boot is
+    42 mm below its sole, matching ski_base in avatar.hh. The curved tips
+    turn up and narrow, the tail has a small rise for backing out.
+    """
+    x = .11 * side
+
+    def put(name, cage, colour, bevel=0, bone="foot"):
+        obj = build.part(f"tour_{name}.{tag}", cage, colour, [f"{bone}.{tag}"],
+                         levels=0, bevel=bevel)
+        obj["hiker_group"] = "skis"
+        obj.hide_render = True
+        obj.hide_set(True)
+
+    def shell(name, rows, colour, sides=12, power=.66):
+        put(name, profile([(y, x, z, w, d) for y, z, w, d in rows],
+                          sides, power), colour)
+
+    def box(name, dx, y, z, width, height, depth, colour, bevel=.002):
+        put(name, slab(V((x+dx, y, z)), (width, height, depth)),
+            colour, bevel)
+
+    # Longitudinal stations: distance, half-width, lift, core thickness.
+    # A shallow camber disappears under the weight of the skier.
+    shape = [
+        (-.792, .039, .035, .006), (-.784, .053, .029, .007),
+        (-.736, .059, .012, .008), (-.664, .059, .002, .009),
+        (-.59, .058, .0, .011), (-.45, .055, .0, .012),
+        (-.26, .051, .0, .014), (-.10, .049, .0, .017),
+        (.22, .050, .0, .017), (.36, .053, .0, .015),
+        (.54, .058, .0, .013), (.66, .062, .0, .011),
+        (.78, .066, .002, .010), (.845, .068, .010, .009),
+        (.91, .067, .031, .008), (.96, .059, .062, .007),
+        (.996, .042, .099, .006), (1.013, .020, .123, .006),
+        (1.016, .006, .128, .006),
+    ]
+
+    def strip(name, colour, rows):
+        cage = Cage()
+        for z, low, high, width in rows:
+            n = len(cage.verts)
+            for dx, y in ((-width, low), (width, low),
+                          (width, high), (-width, high)):
+                cage.verts.append(V((x + dx, y-.042, z)))
+            if n:
+                for i in range(4):
+                    a, b = n + i, n + (i + 1) % 4
+                    cage.faces.append([a-4, b-4, b, a])
+        cage.faces += [[3, 2, 1, 0], list(range(n, n+4))]
+        put(name, crease(cage, lambda i: i % 4 if i < n else i), colour)
+
+    strip("edge", "steel", [(z, h, h+.003, w)
+                             for z, w, h, _ in shape])
+    strip("base", "carbon", [(z, h+.0002, h+.0031, w-.004)
+                             for z, w, h, _ in shape])
+    strip("sidewall", "lace", [(z, h+.0029, h+t, w-.001)
+                                 for z, w, h, t in shape])
+    strip("deck", "carbon", [(z, h+t-.001, h+t+.002, w-.002)
+                              for z, w, h, t in shape])
+    # Enamel graphics following the rocker. The single broken stripe
+    # reads even at chase distance, from the front and from behind.
+    for i, (start, end, colour, fraction) in enumerate([
+        (0, 3, "lace", .88), (3, 4, "ivory", .88), (4, 5, "ice_blue", .88),
+        (5, 6, "ice_blue", .29), (9, 10, "ice_blue", .29),
+        (10, 12, "ice_blue", .88), (12, 13, "ivory", .88),
+        (13, 17, "lace", .88),
+    ]):
+        strip(f"flash.{i}", colour,
+              [(z, h+t+.0015, h+t+.003, w*fraction)
+               for z, w, h, t in shape[start:end+1]])
+
+    # Raise the sole on a rail, with a bright toe lock, heel lever,
+    # two open jaws and a steel pivot on the outside of each cuff.
+    box("rail", 0, -.014, .04, .037, .011, .196, "graphite", .005)
+    for n, z, colour in [("heel", -.127, "carbon"),
+                         ("toe", .207, "nylon")]:
+        box(n, 0, .006, z, .043, .026, .035, colour, .008)
+        box(n+"_lock", 0, .033, z, .030, .006, .029, "lace")
+    box("lever", 0, .050, -.146, .025, .017, .011, "steel")
+    for d in (-1, 1):
+        box(f"claw.{d}", .042*d, .021, .190, .009, .019, .026, "steel")
+        box(f"pin.{d}", .061*d, .105, -.003, .005, .012, .012, "steel")
+    shell("tread", [(-.004, .052, .061, .139), (.003, .052, .067, .143),
+                    (.020, .052, .067, .144)], "carbon")
+    shell("shell", [(.017, .052, .068, .142), (.043, .050, .068, .144),
+                    (.076, .040, .064, .129), (.095, .013, .064, .097),
+                    (.120, .004, .062, .075)], "nylon", 14)
+    shell("cuff", [(.085, .002, .066, .082), (.14, .011, .068, .083),
+                   (.211, .025, .071, .078), (.225, .029, .070, .075)],
+          "graphite")
+    shell("liner", [(.205, .019, .066, .077), (.237, .017, .067, .073),
+                    (.248, .012, .052, .060)], "merino")
+    for i, (y, z, w, d) in enumerate([(.078, .041, .066, .132),
+                                      (.15, .014, .071, .085),
+                                      (.194, .024, .072, .082)]):
+        shell(f"strap.{i}", [(y-.009, z, w, d), (y+.009, z, w, d)],
+              "lace" if i == 2 else "carbon", 12)
+        box(f"lever.{i}", side*.051, y, z+.052, .016, .007, .029, "steel")
+    put("gaiter", profile([(.180, x, -.01, .056, .064),
+                           (.225, x, -.01, .061, .063),
+                           (.292, x, -.01, .052, .057)]), "merino", bone="shin")
+    put("band", profile([(.254, x, -.01, .058, .064),
+                         (.272, x, -.01, .057, .063)]), "lace", bone="shin")
+
+
 def lower_body(build):
     # A close-fitting yoke joins both legs. Leave the leg cuffs free of
     # the knee so a high step never stretches the pocket across the joint.
@@ -885,6 +992,7 @@ def lower_body(build):
         ]), "jacket_dark", [shin])
 
         skate(build, s, tag)
+        touring_ski(build, s, tag)
         # Ankle boots with a raised toe box, contrasting welt, tread,
         # bellows tongue and crossed laces. Sole matches the IK pivots.
         x = .11*s

@@ -106,6 +106,61 @@ namespace moppe::game {
     return lake;
   }
 
+  std::optional<WorldGround::SkiRun>
+  WorldGround::ski_run (position_t snowfield) const {
+    // The parking search has already found a substantial snowfield.
+    // Score lines through it by useful length, fall and room to turn.
+    // Keep the search local even on an 80 km map.
+    constexpr meters_t step = 18.f * u::m;
+    const auto powder = [&] (plan_position_t p) {
+      return water_depth (p) <= terrain::ElevationChange {} &&
+             snow_cover (p) > .42f * proportion[one];
+    };
+    std::optional<SkiRun> best;
+    meters_t best_score {};
+    for (int j = -14; j <= 14; ++j)
+      for (int i = -14; i <= 14; ++i) {
+        if (!i && !j)
+          continue;
+        const auto start = plan_position (x_of (snowfield) + (i * 68.f) * u::m,
+                                          z_of (snowfield) + (j * 68.f) * u::m);
+        if (!powder (start) || !open (start, 3.f * u::m, 1.65f * u::m))
+          continue;
+        const meters_t top (elevation (start).delta_from_zero ());
+        for (int k = 0; k < 12; ++k) {
+          const auto angle = k * (PI / 6.f) * u::rad;
+          const auto x = libm::cos (angle), z = libm::sin (angle);
+          const auto way = plan_unit_direction (Vec2 (x, z));
+          const auto side =
+            along (plan_unit_direction (Vec2 (z, -x)), 18.f * u::m);
+          auto last = top;
+          meters_t score {};
+          for (int n = 1; n <= 23; ++n) {
+            const auto at = start + along (way, n * step);
+            if (!powder (at))
+              break;
+            const meters_t h (elevation (at).delta_from_zero ());
+            const auto fall = last - h;
+            if (fall < -1.3f * u::m || fall > 9.f * u::m ||
+                (n <= 3 && fall < .5f * u::m))
+              break;
+            if (n <= 5 && !open (at, 2.f * u::m, 1.45f * u::m))
+              break;
+            last = h;
+            const bool broad = powder (at + side) && powder (at - side);
+            score += (broad ? 3.2f : 1.2f) * u::m +
+                     std::min (5.f * u::m, fall) * (n < 7 ? 2.2f : 1.f);
+            if (n >= 5 && score > best_score) {
+              best_score = score;
+              best =
+                SkiRun { on_ground (start), unit_direction (Vec3 (x, 0, z)) };
+            }
+          }
+        }
+      }
+    return best;
+  }
+
   proportion_t WorldGround::snow_cover (const plan_position_t& at) const {
     if (water_depth (at) > terrain::ElevationChange {})
       return frozen_water (at) ? 0.90f * proportion[one] : proportion_t {};

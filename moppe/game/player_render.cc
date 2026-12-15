@@ -48,6 +48,14 @@ namespace moppe::game {
     return at;
   }
 
+  Footing walker_footing (const WorldGround& ground, const WalkerPose& pose) {
+    return { .surface = &ground.surface (),
+             .obstacles = &ground.trunks,
+             .snow = pose.runners.skiing ()
+                       ? ground.snow_cover (plan (pose.position))
+                       : proportion_t {} };
+  }
+
   void draw_player (render::Renderer& r,
                     render::DrawList& dl,
                     seconds_t time,
@@ -160,7 +168,7 @@ namespace moppe::game {
                      time,
                      player.basket,
                      player.outfit,
-                     { &surface, &ground.trunks },
+                     walker_footing (ground, *player.walker),
                      &blob);
     }
 

@@ -29,6 +29,7 @@
 #   long_john the autopilot on the Long John       (MOPPE_DEMO=long_john)
 #   walk      a walk, a run, and two jumps             (MOPPE_WALK=tour)
 #   gait      walk, run, leap, turn and brake on open ground (MOPPE_WALK=gait)
+#   ski       a snowy descent with poles, turns, a jump and a stop
 #   skate     equip skates, sprint, carve, brake and jump (MOPPE_WALK=ice)
 #   swim      tread water, swim out, dive and resurface (MOPPE_WALK=swim)
 #   turn      looking round standing, stepping round, a quick spin, and
@@ -185,6 +186,18 @@ case $scene in
   long_john) stage MOPPE_DEMO=long_john; : "${seconds:=20}" ;;
   walk) stage MOPPE_WALK=tour MOPPE_WALK_CAMERA=chase; : "${seconds:=16}" ;;
   gait) stage MOPPE_WALK=gait MOPPE_WALK_CAMERA=side; : "${seconds:=13}" ;;
+  ski)
+    stage MOPPE_WALK=ski MOPPE_WALK_CAMERA=chase
+    : "${seconds:=17}"
+    if [[ ${#control[@]} -eq 0 ]]; then
+      control=('wait 0.3' 'tap B' 'wait 0.85' 'tap Space' 'wait 0.25'
+               'down W' 'wait 2.8' 'down Shift' 'wait 2.3'
+               'down D' 'wait .58' 'up D' 'wait .4'
+               'down A' 'wait 1.24' 'up A' 'wait .35'
+               'down D' 'wait .75' 'up D' 'wait 1.1' 'tap Space'
+               'wait 1.45' 'up W' 'up Shift' 'wait .65'
+               'down S' 'wait 3.6' 'up S')
+    fi ;;
   skate)
     stage MOPPE_WALK=ice MOPPE_WALK_CAMERA=chase
     : "${seconds:=13}"

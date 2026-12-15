@@ -17,7 +17,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 35;
+      constexpr std::uint8_t wire_version = 36;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -48,7 +48,7 @@ namespace moppe::game {
       constexpr std::uint32_t has_wildfires = 1u << 26;
       constexpr std::uint32_t walker_holding_phone = 1u << 27;
       constexpr std::uint32_t has_chat = 1u << 28;
-      constexpr std::uint32_t walker_skating = 1u << 29;
+      constexpr std::uint32_t walker_on_runners = 1u << 29;
       constexpr std::uint32_t walker_stop_left = 1u << 30;
       constexpr std::uint32_t has_activity = 1u << 31;
 
@@ -56,13 +56,15 @@ namespace moppe::game {
       constexpr std::uint8_t picking = 1u << 0;
       constexpr std::uint8_t eating = 1u << 1;
       constexpr std::uint8_t resting = 1u << 2;
+      constexpr std::uint8_t skiing = 1u << 3;
 
       std::uint8_t activities (const CompanionSnapshot& s) {
         if (!s.walker)
           return 0;
         return (s.walker->pick_age < WalkerPose::pick_time ? picking : 0) |
                (s.walker->bite > proportion_t {} ? eating : 0) |
-               (s.place_rest.kind != PlaceRest::Kind::none ? resting : 0);
+               (s.place_rest.kind != PlaceRest::Kind::none ? resting : 0) |
+               (s.walker->runners.skiing () ? skiing : 0);
       }
 
       constexpr FixedScale q_scale (scale_factor_t enc, scale_factor_t dec) {
@@ -134,8 +136,9 @@ namespace moppe::game {
                bit (s.walker.has_value (), has_walker) |
                bit (s.walker && s.walker->grounded, walker_grounded) |
                bit (s.walker && s.walker->swimming, walker_swimming) |
-               bit (s.walker && s.walker->skate.equipped, walker_skating) |
-               bit (s.walker && s.walker->skate.stop_left, walker_stop_left) |
+               bit (s.walker && s.walker->runners.equipped (),
+                    walker_on_runners) |
+               bit (s.walker && s.walker->runners.stop_left, walker_stop_left) |
                bit (s.walker && s.walker->rope_end, walker_has_rope) |
                bit (s.walker && s.walker->rod, walker_has_rod) |
                bit (s.helm_rod.has_value (), has_helm_rod) |
@@ -582,10 +585,9 @@ namespace moppe::game {
           q_scale (200.f * scale_factor[one], .005f * scale_factor[one]);
         io.template fixed<std::int8_t> (w.cloth_pitch, angle_q);
         io.template fixed<std::int8_t> (w.cloth_sway, angle_q);
-        // The idle pack tug never runs on skates. Share its one byte
-        // with two 4-bit animation weights when the skate flag is set.
-        // Old readers ignore the flag and still see a valid foot pose.
-        if (flags & walker_skating) {
+        // The idle pack tug never runs on skis or skates. Share its
+        // byte with two 4-bit animation weights on runners.
+        if (flags & walker_on_runners) {
           std::uint8_t action = 0;
           if constexpr (io.is_writer) {
             const auto nibble = [] (proportion_t p) {
@@ -594,15 +596,15 @@ namespace moppe::game {
                 return 0;
               return int (std::lround (15.f * std::clamp (value, 0.f, 1.f)));
             };
-            action = static_cast<std::uint8_t> (nibble (w.skate.push) |
-                                                (nibble (w.skate.brake) << 4));
+            action = static_cast<std::uint8_t> (
+              nibble (w.runners.push) | (nibble (w.runners.brake) << 4));
           }
           io.field (action);
           if constexpr (io.is_reader) {
-            w.skate = { true,
-                        ((action & 15) / 15.f) * proportion[one],
-                        ((action >> 4) / 15.f) * proportion[one],
-                        (flags & walker_stop_left) != 0 };
+            w.runners = { Walker::Runners::skates,
+                          ((action & 15) / 15.f) * proportion[one],
+                          ((action >> 4) / 15.f) * proportion[one],
+                          (flags & walker_stop_left) != 0 };
             w.adjusting_pack = {};
           }
         } else
@@ -639,9 +641,16 @@ namespace moppe::game {
         if constexpr (io.is_writer)
           flags = activities (s);
         io.field (flags);
-        if (!s.walker || (flags & ~(picking | eating | resting))) {
+        if (!s.walker || (flags & ~(picking | eating | resting | skiing))) {
           io.spoil ();
           return;
+        }
+        if (flags & skiing) {
+          if constexpr (io.is_reader) {
+            io.check (s.walker->runners.equipped ());
+            s.walker->runners.kind = Walker::Runners::skis;
+          }
+          io.unit_u8 (s.walker->runners.tuck);
         }
         if (flags & picking)
           io.template fixed<std::uint8_t> (

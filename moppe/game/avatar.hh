@@ -81,18 +81,23 @@ namespace moppe::game {
     std::optional<Pack> loose_pack;
     bool wearing_pack = true;
     bool skates = false;
+    bool skis = false;
+    std::optional<direction_t> ski_pole[2];
     bool full_face_helmet = false;
   };
 
   // The distance from the boot sole to the rocker in the hiker mesh.
+  inline constexpr meters_t ski_base = .042f * u::m;
   inline constexpr meters_t skate_runner = .077f * u::m;
-  struct SkateBlade {
+  struct RunnerContact {
     position_t contact {};
     direction_t sole {}, instep {};
     bool down = false;
   };
-  using SkateBlades = std::array<SkateBlade, 2>;
-  SkateBlades skate_blades (const WalkerPose& walker);
+  using RunnerContacts = std::array<RunnerContact, 2>;
+  inline constexpr meters_t pole_reach = 1.16f * u::m;
+  RunnerContacts ski_contacts (const WalkerPose& walker);
+  RunnerContacts skate_blades (const WalkerPose& walker);
 
   // Inside the curled fingers, even when IK limits the arm's reach.
   position_t hand_grip (const AvatarSkeleton& k, int i);
@@ -174,6 +179,7 @@ namespace moppe::game {
     // The animation can be solved in a frame centred on the walker.
     // Probe the terrain in world space and bring the support back.
     position_t origin {};
+    proportion_t snow {};
   };
 
   // Procedural animation: idle breathing, a walk that becomes a run with

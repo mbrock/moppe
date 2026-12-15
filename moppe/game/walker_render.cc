@@ -259,6 +259,91 @@ namespace moppe::game {
       dl.state (render::DrawState ());
     }
 
+    // One continuous tapered shaft, from a cork grip through two
+    // telescoping tubes to the powder basket and carbide point. The
+    // grip follows the curled fingers even at the limit of the reach.
+    void draw_poles (render::DrawList& dl, const AvatarSkeleton& k) {
+      constexpr DisplayColor black (.057f, .083f, .116f);
+      constexpr DisplayColor alloy (.62f, .69f, .75f);
+      constexpr DisplayColor orange (.99f, .42f, .08f);
+      constexpr DisplayColor blue (.08f, .54f, .71f);
+      constexpr DisplayColor cork (.78f, .53f, .28f);
+      constexpr int sides = 8;
+      render::DrawState solid;
+      solid.cull = false;
+      dl.state (solid);
+      dl.lit (true);
+      dl.fogged (true);
+      dl.begin (render::Prim::Triangles);
+      for (int i = 0; i < 2; ++i) {
+        if (!k.ski_pole[i])
+          continue;
+        const auto axis = *k.ski_pole[i];
+        const auto grip = hand_grip (k, i);
+        const auto x = normalized (
+          cross (direction_value (axis), direction_value (k.right)));
+        const auto y = cross (direction_value (axis), x);
+        std::array<direction_t, sides> rim;
+        for (int j = 0; j < sides; ++j) {
+          const auto a = basket_tau * (j / static_cast<float> (sides));
+          rim[j] = unit_direction (x * libm::cos (a) + y * libm::sin (a));
+        }
+        meters_t from = -.093f * u::m;
+        meters_t radius {};
+        const auto ring = [&] (meters_t to, meters_t size, DisplayColor paint) {
+          dl.color (paint);
+          const auto a = grip + shift (along (axis, from));
+          const auto b = grip + shift (along (axis, to));
+          const auto slope = to - from;
+          const auto taper = radius - size;
+          for (int j = 0; j < sides; ++j) {
+            const auto v = rim[j], u = rim[(j + 1) % sides];
+            const auto normal = [&] (direction_t out) {
+              return direction_of (along (out, slope) + along (axis, taper));
+            };
+            const auto p = a + shift (along (v, radius));
+            const auto q = a + shift (along (u, radius));
+            const auto r = b + shift (along (u, size));
+            const auto s = b + shift (along (v, size));
+            const auto nv = normal (v), nu = normal (u);
+            dl.normal (nv);
+            dl.vertex (p);
+            dl.normal (nu);
+            dl.vertex (q);
+            dl.vertex (r);
+            dl.normal (nv);
+            dl.vertex (p);
+            dl.normal (nu);
+            dl.vertex (r);
+            dl.normal (nv);
+            dl.vertex (s);
+          }
+          from = to;
+          radius = size;
+        };
+        ring (-.084f * u::m, .027f * u::m, orange);
+        ring (-.066f * u::m, .025f * u::m, black);
+        ring (-.054f * u::m, .017f * u::m, cork);
+        ring (.065f * u::m, .0165f * u::m, cork);
+        ring (.083f * u::m, .022f * u::m, black);
+        ring (.101f * u::m, .0115f * u::m, black);
+        ring (.152f * u::m, .011f * u::m, orange);
+        ring (.342f * u::m, .0105f * u::m, blue);
+        ring (.479f * u::m, .010f * u::m, black);
+        ring (.523f * u::m, .012f * u::m, orange);
+        ring (.55f * u::m, .008f * u::m, black);
+        ring (pole_reach - .15f * u::m, .007f * u::m, alloy);
+        ring (pole_reach - .104f * u::m, .012f * u::m, black);
+        ring (pole_reach - .082f * u::m, .055f * u::m, black);
+        ring (pole_reach - .073f * u::m, .058f * u::m, orange);
+        ring (pole_reach - .069f * u::m, .012f * u::m, black);
+        ring (pole_reach - .025f * u::m, .009f * u::m, black);
+        ring (pole_reach, meters_t {}, alloy);
+      }
+      dl.end ();
+      dl.state (render::DrawState ());
+    }
+
     void draw_basket (render::DrawList& dl,
                       const BasketFrame& b,
                       std::span<const MushroomSite> basket) {
@@ -569,10 +654,13 @@ namespace moppe::game {
     const AvatarSkeleton k =
       pose_avatar (local, time, !basket.empty (), footing);
     if (footing.surface && shadow && !walker.swimming)
-      shadow->under_walker (draw, *footing.surface, k, walker.position);
+      shadow->under_walker (
+        draw, *footing.surface, k, walker.position, footing.snow);
     draw.push ();
     draw.translate (walker.position);
     figure::draw (draw, k, outfit);
+    if (k.skis)
+      draw_poles (draw, k);
     const bool filtering = k.canteen && k.canteen->cartridge.has_value ();
     if (!basket.empty () && !walker.swimming && !walker.hose && !filtering)
       draw_basket (draw,
@@ -636,6 +724,8 @@ namespace moppe::game {
     if (walker.swimming)
       return;
     const AvatarSkeleton k = pose_avatar (walker, time, !basket.empty ());
+    if (k.skis)
+      draw_poles (draw, k);
     if (walker.hose) {
       draw_fire_nozzle (
         draw, hand_grip (k, 0), walker.hose->aim, walker.hose->spraying);

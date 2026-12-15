@@ -170,7 +170,8 @@ namespace moppe::mov {
   }
 
   GroundContact mesh_contact (const map::SurfaceGeometry& surface,
-                              plan_position_t at) {
+                              plan_position_t at,
+                              const GroundOffset& offset) {
     if (!std::isfinite (meters_value (x_of (at))) ||
         !std::isfinite (meters_value (z_of (at))))
       return {};
@@ -194,7 +195,9 @@ namespace moppe::mov {
     }
     const auto vertex = [&] (meters_t vx, meters_t vz) {
       const auto pt = plan_position (vx, vz);
-      const auto field = base_elevation (surface, pt, fine.get ());
+      auto field = base_elevation (surface, pt, fine.get ());
+      if (offset)
+        field += offset (pt);
       return meters_t ((roads ? road_vertex (*roads, pt, field, dx) : field)
                          .delta_from_zero ());
     };

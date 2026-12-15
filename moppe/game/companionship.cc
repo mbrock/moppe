@@ -746,16 +746,28 @@ namespace moppe::game {
                   theirs.pan_yaw,
                   Pan::frying * theirs.pan_cooked.numerical_value_in (one),
                   theirs.pan_turn);
-      if (theirs.mode == Doing::on_foot () && theirs.walker &&
-          theirs.walker->skate.equipped && !theirs.lying_down ()) {
+      const auto* walker = theirs.mode == Doing::on_foot () && theirs.walker &&
+                               !theirs.lying_down ()
+                             ? &*theirs.walker
+                             : nullptr;
+      if (walker && (walker->runners.skating () || walker->runners.skiing ())) {
         peer.snow.last.reset ();
-        if (length (plan (theirs.walker->position) - plan (subject)) <
-            70.f * u::m)
+        const auto at = plan (walker->position);
+        const bool near = length (at - plan (subject)) < 70.f * u::m;
+        if (walker->runners.skiing ())
+          peer.ski_trail.cut (*walker,
+                              session.logic ().m_snow,
+                              ground.snow_cover (at),
+                              near ? &session.dust () : nullptr);
+        else
+          peer.ski_trail.lift ();
+        if (walker->runners.skating () && near)
           peer.ice_trail.cut (
-            *theirs.walker, session.logic ().m_total_time, session.dust ());
+            *walker, session.logic ().m_total_time, session.dust ());
         else
           peer.ice_trail.lift ();
       } else {
+        peer.ski_trail.lift ();
         peer.ice_trail.lift ();
         companionship_parts::stamp_peer_snow (
           peer, theirs, session.logic ().m_snow, ground);
@@ -1019,7 +1031,7 @@ namespace moppe::game {
           pose_avatar (*theirs.walker,
                        frame.lighting.time,
                        theirs.pick_used < theirs.pick_count,
-                       { &ground.surface (), &ground.trunks }));
+                       walker_footing (ground, *theirs.walker)));
     }
   }
 

@@ -330,6 +330,7 @@ MOPPE_TEST (figure_stream_preserves_every_visible_corner) {
   struct Recorder : test::RecordingRenderer {
     render::DrawList reference;
     std::uint64_t last = 0;
+    std::size_t upload_size = 0;
     bool visible = true;
     bool in_scene (position_t, meters_t) const override {
       return visible;
@@ -338,7 +339,7 @@ MOPPE_TEST (figure_stream_preserves_every_visible_corner) {
                         std::uint64_t id) override {
       MOPPE_CHECK (id && visible);
       last = id;
-      MOPPE_CHECK (mesh.vertices.size () == figure::vertices ().size ());
+      MOPPE_CHECK (mesh.vertices.size () == upload_size);
       MOPPE_CHECK (mesh.runs.size () <= 6);
       const auto& expected = reference.vertices ();
       // The upload retains its numbering even with a first-person cut.
@@ -370,6 +371,11 @@ MOPPE_TEST (figure_stream_preserves_every_visible_corner) {
     style.randomize (13 + i);
     k.wearing_pack = (i & 1) != 0;
     k.full_face_helmet = (i & 2) != 0;
+    k.skis = i % 4 == 2;
+    k.skates = i % 4 == 1;
+    r.upload_size = k.skis     ? figure::vertices ().size ()
+                    : k.skates ? hiker_model::skis.first_vertex
+                               : hiker_model::skates.first_vertex;
     const figure::ScopedHeadless camera (i % 3 == 0);
     r.reference.clear (w.position);
     figure::draw (r.reference, k);
@@ -537,7 +543,8 @@ MOPPE_TEST (the_caddy_speedometer_sweeps_the_dial_with_ground_speed) {
 MOPPE_TEST (skate_steel_meets_the_ice_in_a_stride_turn_and_stop) {
   using namespace game;
   WalkerPose w;
-  w.skate = { .equipped = true, .push = 1.f * proportion[one] };
+  w.runners = { .kind = game::Walker::Runners::skates,
+                .push = 1.f * proportion[one] };
   w.stride_speed = 10.f * u::m / u::s;
   std::vector<Vec3> points, normals;
   const auto& shoes = hiker_model::skates;
@@ -545,8 +552,8 @@ MOPPE_TEST (skate_steel_meets_the_ice_in_a_stride_turn_and_stop) {
   // Check Blender's actual skinned rocker and the IK ground contacts
   // together. A boot slipping a centimetre up the rig reads as hovering.
   for (int step = 0; step != 35; ++step) {
-    w.skate.stop_left = step == 34;
-    w.skate.brake = (step >= 33 ? 1.f : 0.f) * proportion[one];
+    w.runners.stop_left = step == 34;
+    w.runners.brake = (step >= 33 ? 1.f : 0.f) * proportion[one];
     w.stride_phase = (step % 16) / 16.f * proportion[one];
     w.turn_speed = (step < 16 ? 0.f : 1.f) * u::rad / u::s;
     const auto k = pose_avatar (w, 0.f * u::s);
@@ -566,6 +573,47 @@ MOPPE_TEST (skate_steel_meets_the_ice_in_a_stride_turn_and_stop) {
     for (int i = 0; i != 2; ++i)
       if (blades[i].down)
         MOPPE_CHECK (abs (low[i]) < .002f * u::m);
+  }
+}
+
+MOPPE_TEST (both_ski_edges_and_the_pole_baskets_follow_the_support_plane) {
+  using namespace game;
+  WalkerPose w;
+  w.runners.kind = Walker::Runners::skis;
+  w.ground_normal = unit_direction (normalized (Vec3 (.18f, 1, .32f)));
+  std::vector<Vec3> points, normals;
+  const auto& skis = hiker_model::skis;
+  const auto vertices = figure::vertices ();
+  const auto up = direction_value (w.ground_normal);
+  for (int frame = 0; frame < 36; ++frame) {
+    w.stride_speed = (frame < 16 ? 3.f : 14.f) * u::m / u::s;
+    w.runners.push = (frame < 16 ? 1.f : 0.f) * proportion[one];
+    w.runners.tuck = (frame >= 16 && frame < 20 ? 1.f : 0.f) * proportion[one];
+    w.runners.brake = (frame > 31 ? 1.f : 0.f) * proportion[one];
+    w.stride_phase = (frame % 16) / 16.f * proportion[one];
+    w.turn_speed = (frame < 20 ? 0.f : frame < 26 ? 1.f : -1.f) * u::rad / u::s;
+    const auto k = pose_avatar (w, 0.f * u::s);
+    MOPPE_CHECK (k.skis && !k.skates);
+    figure::skin (k, points, normals);
+    std::array<meters_t, 2> low { 1.f * u::m, 1.f * u::m };
+    for (auto v = skis.first_vertex; v < skis.first_vertex + skis.vertex_count;
+         ++v) {
+      const auto i = vertices[v].bone[0] - figure::foot;
+      // The gaiter and reflective band follow the lower leg.
+      if (vertices[v].bone[0] == figure::shin ||
+          vertices[v].bone[0] == figure::shin + 1)
+        continue;
+      MOPPE_CHECK (i == 0 || i == 1);
+      const meters_t h = dot (points[v], up) * u::m;
+      low[i] = std::min (low[i], h);
+    }
+    for (int i = 0; i != 2; ++i) {
+      MOPPE_CHECK_NEAR (meters_value (low[i]), 0.f, .006f);
+      MOPPE_CHECK (k.ski_pole[i].has_value ());
+      const auto tip = hand_grip (k, i) + quantity_cast<isq::position_vector> (
+                                            along (*k.ski_pole[i], pole_reach));
+      MOPPE_CHECK (dot (position_value (tip), up) > -.003f);
+    }
   }
 }
 

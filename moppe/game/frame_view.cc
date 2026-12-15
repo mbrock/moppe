@@ -390,7 +390,7 @@ namespace moppe::game {
       .cloth_pitch = state.cloth_pitch.angle,
       .cloth_sway = state.cloth_sway.angle,
       .adjusting_pack = state.adjusting_pack,
-      .skate = state.skate,
+      .runners = state.runners,
       .look_pitch = look_pitch,
     };
   }

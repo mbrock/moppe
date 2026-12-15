@@ -109,6 +109,7 @@ namespace moppe::game {
     bool using_gamepad = false;
     Machine last_machine = Machine::bike;
     std::optional<position_t> skating_lake;
+    std::optional<WorldGround::SkiRun> ski_run;
     // J in play opens the multiplayer menu (Hud::draw_multiplayer_menu).
     bool multiplayer_open = false;
     bool multiplayer_from_menu = false;

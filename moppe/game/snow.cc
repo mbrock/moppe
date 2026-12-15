@@ -1,3 +1,4 @@
+#include <moppe/game/avatar.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/snow.hh>
@@ -120,12 +121,124 @@ namespace moppe::game {
     (void)stamp_snow_step (snow, trail, mode, at, heading, contact, cover);
   }
 
+  void SkiTrail::cut (const WalkerPose& pose,
+                      SnowPack& snow,
+                      proportion_t cover,
+                      Dust* dust) {
+    if (!pose.grounded || pose.swimming || !pose.runners.skiing () ||
+        !(cover >= .36f * proportion[one])) {
+      lift ();
+      if (pose.runners.skiing () && !pose.swimming &&
+          pose.airborne > .16f * u::s)
+        m_air = plan (pose.position);
+      return;
+    }
+    const auto feet = ski_contacts (pose);
+    const bool landing =
+      m_air && length (*m_air - plan (pose.position)) < 3.8f * u::m;
+    m_air.reset ();
+    const auto edge =
+      skate_edge (pose.stride_speed, pose.turn_speed).numerical_value_in (one);
+    const auto brake = pose.runners.brake.numerical_value_in (one);
+    const auto pace = std::clamp (
+      scalar_value (pose.stride_speed / (11.f * u::m / u::s)), 0.f, 1.f);
+    const auto& way = direction_value (pose.heading);
+    const auto right = cross (Vec3 (0, 1, 0), way);
+
+    for (int i = 0; i != 2; ++i) {
+      // Follow each ski behind the binding. The loaded edge scribes
+      // deeper outside the turn and both tails sweep out in a wedge.
+      const int side = i ? 1 : -1;
+      const auto& foot = feet[i];
+      const position_t at = foot.contact - quantity_cast<isq::position_vector> (
+                                             along (foot.sole, .43f * u::m));
+      auto& last = m_last[i];
+      if (!last) {
+        last = at;
+        if (!landing)
+          continue;
+      }
+      const meters_t step = length (plan (at) - plan (*last));
+      if (!landing && step < .065f * u::m)
+        continue;
+      const position_t from = *last;
+      last = at;
+      if (!(step < 3.8f * u::m)) {
+        m_spray[i] = {};
+        continue;
+      }
+      const auto load =
+        landing ? 1.f : std::clamp (-side * edge + brake, 0.f, 1.f);
+      const auto pressure =
+        cover.numerical_value_in (one) * (.59f + .41f * load);
+      snow.press (plan (from),
+                  landing ? plan (foot.contact) : plan (at),
+                  (.074f + .054f * load) * u::m,
+                  .093f * pressure * u::m);
+
+      // Trigger by distance, independent of the simulation frequency.
+      // No clouds while shuffling or on the other side of the map.
+      m_spray[i] += step;
+      // Space the plume out at speed as well. A braking pair should
+      // leave room in the shared particle pool for a second skier.
+      const meters_t spacing = std::max ((.43f - .23f * load) * u::m,
+                                         pose.stride_speed * .043f * u::s);
+      if (!dust || (!landing && (pace < .13f || m_spray[i] < spacing)))
+        continue;
+      m_spray[i] =
+        std::clamp (m_spray[i] - spacing, meters_t {}, .5f * spacing);
+      const auto force =
+        pressure * (landing ? .94f : pace * (.32f + .68f * load));
+      const auto height = powder_layer (cover) (plan (at));
+      const auto source =
+        at_height (plan (at), y_of (at) + height + .024f * u::m);
+      const velocity_t plume =
+        velocity (right * (side * (.57f + 3.25f * force)) +
+                  way * (3.15f * pace - 1.45f * brake) +
+                  Vec3 (0, .76f + 2.37f * force, 0));
+      Dust::Style mist;
+      mist.powder = true;
+      mist.size = (.115f + .278f * force) * u::m;
+      mist.spread = (.48f + .92f * force) * one;
+      mist.lifetime = (.38f + .37f * force) * u::s;
+      mist.downward_acceleration =
+        3.6f * isq::acceleration[u::m / pow<2> (u::s)];
+      dust->emit (source,
+                  plume,
+                  landing        ? 5
+                  : force > .52f ? 2
+                                 : 1,
+                  DisplayColor (.94f, .974f, 1.f),
+                  mist);
+      if (force > .21f) {
+        mist.flake = true;
+        mist.size = (.011f + .019f * force) * u::m;
+        mist.downward_acceleration =
+          9.81f * isq::acceleration[u::m / pow<2> (u::s)];
+        mist.spread *= 1.45f;
+        dust->emit (source,
+                    1.25f * plume,
+                    landing ? 9 : int (2 + 3 * force),
+                    DisplayColor (1.f, 1.f, 1.f),
+                    mist);
+      }
+    }
+  }
+
   void disturb_snow (GameSession& session, proportion_t cover) {
     auto& state = session.logic ();
     const auto mode = state.m_doing;
     const auto driven = driven_machine (mode);
     const bool foot = mode == Doing::on_foot ();
     const bool pogo = mode == Doing::pogoing ();
+    if (foot && session.walker ().skiing ()) {
+      state.m_snow_last.reset ();
+      state.m_ice_trail.lift ();
+      state.m_ski_trail.cut (
+        walker_pose (session.walker ()), state.m_snow, cover, &session.dust ());
+      return;
+    }
+    state.m_ski_trail.lift ();
     if (foot && session.walker ().skating ()) {
       state.m_snow_last.reset ();
       state.m_ice_trail.cut (
@@ -211,6 +324,22 @@ namespace moppe::game {
           source, plume * 1.55f, 6, DisplayColor (1.0f, 1.0f, 1.0f), mist);
       }
     }
+  }
+
+  mov::GroundOffset powder_layer (proportion_t cover) {
+    if (!(cover > proportion_t {}))
+      return {};
+    return [cover] (plan_position_t at) -> meters_t {
+      // Match drift-profile in terrain-snow.lisp at the actual mesh vertices.
+      const auto x = meters_value (x_of (at));
+      const auto z = meters_value (z_of (at));
+      const auto phase =
+        .86f * x + .32f * z + 1.65f * std::sin (-.14f * x + .31f * z);
+      const auto crest =
+        .50f + .34f * std::sin (phase) + .16f * std::sin (.18f * x - .09f * z);
+      return (.035f + .14f * crest * crest) * u::m *
+             cover.numerical_value_in (one);
+    };
   }
 
   SnowPack::Key SnowPack::tile_at (plan_position_t at) {

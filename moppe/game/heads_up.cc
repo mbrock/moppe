@@ -591,17 +591,17 @@ namespace moppe::game {
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     }
-    // Give the ice a discoverable action. Once moving, leave the view
+    // Offer winter gear at rest. Once moving, leave the view
     // clear. Touch hosts still offer the gear button during a glide.
     const auto& walker = w.session.walker ();
     state.using_gamepad = using_gamepad;
-    state.ice_gear =
-      w.session.can_mount_pogo () &&
-      (walker.skating () || walker.can_skate (*w.around.surface));
-    if (state.ice_gear && !state.prompt_keyed && walker.grounded () &&
+    const auto gear = winter_gear (w.session, w.ground);
+    state.winter_gear = gear.has_value ();
+    if (gear && !state.prompt_keyed && walker.grounded () &&
         walker.state ().stride_speed < .28f * u::m / u::s) {
       state.prompt_key = Button::pogo;
-      state.prompt_keyed = walker.skating () ? "Change gear" : "Ice skates";
+      state.prompt_keyed =
+        walker.on_runners () ? "Change gear" : WheelAction (*gear).name ();
       state.prompt_unkeyed = state.prompt_keyed;
     }
     // What the fire, hammock, and vehicle-equipment keys do without a prompt
@@ -1522,6 +1522,11 @@ namespace moppe::game {
                          .position = on_map (*skating_lake),
                          .colour = DisplayColor (.12f, .52f, .73f),
                          .name = "Ice skating lake" });
+    if (ski_run)
+      marks.push_back ({ .kind = Mark::Kind::Place,
+                         .position = on_map (ski_run->start),
+                         .colour = DisplayColor (.18f, .43f, .68f),
+                         .name = "Ski run" });
     if (w.base) {
       if (w.base->runway.valid) {
         const position_t mid =
@@ -2054,8 +2059,9 @@ namespace moppe::game {
       line.activity = travel_label (guest.mode);
       if (guest.lying_down () || guest.place_rest_load > .5f * proportion[one])
         line.activity = "Resting";
-      else if (guest.walker && guest.walker->skate.equipped)
-        line.activity = "Ice skating";
+      else if (guest.walker && guest.walker->runners.equipped ())
+        line.activity =
+          guest.walker->runners.skiing () ? "Skiing" : "Ice skating";
       else if (guest.walker && guest.walker->swimming)
         line.activity = "Swimming";
       else if ((guest.walker && guest.walker->rod) || guest.helm_rod)

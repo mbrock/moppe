@@ -292,41 +292,45 @@ MOPPE_TEST (action_wheel_has_one_wedge_per_machine_and_respects_the_ferry) {
     MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::vehicle);
     MOPPE_CHECK (wheel.selected ().machine == machine);
   }
-  for (bool lake : { true, false }) {
-    for (bool ferry : { true, false }) {
-      wheel.vehicles (game::Machine::bike, { .ferry = ferry, .lake = lake });
-      int machines = 0, stations = 0, ferries = 0, lakes = 0;
-      for (int page = 0; page < game::ActionWheel::page_count; ++page) {
-        const auto layout = wheel.layout (416.f * u::pt, 720.f * u::pt);
-        for (int i = 0; i < wheel.count (); ++i) {
-          const auto a = wheel.angle (i);
+  for (bool run : { true, false })
+    for (bool lake : { true, false }) {
+      for (bool ferry : { true, false }) {
+        wheel.vehicles (game::Machine::bike,
+                        { .ferry = ferry, .lake = lake, .ski_run = run });
+        int machines = 0, stations = 0, ferries = 0, lakes = 0, runs = 0;
+        for (int page = 0; page < game::ActionWheel::page_count; ++page) {
+          const auto layout = wheel.layout (416.f * u::pt, 720.f * u::pt);
+          for (int i = 0; i < wheel.count (); ++i) {
+            const auto a = wheel.angle (i);
+            MOPPE_CHECK (
+              wheel.point (layout,
+                           layout.x + .74f * layout.radius * libm::cos (a),
+                           layout.y - .74f * layout.radius * libm::sin (a),
+                           true));
+            MOPPE_CHECK (wheel.index () == i);
+            const auto& kind = wheel.selected ().kind;
+            machines += kind == game::WheelAction::vehicle;
+            stations += kind == game::WheelAction::station;
+            ferries += kind == game::WheelAction::ferry;
+            lakes += kind == game::WheelAction::lake;
+            runs += kind == game::WheelAction::ski_run;
+          }
+          const int next = (wheel.page () + 1) % game::ActionWheel::page_count;
           MOPPE_CHECK (
-            wheel.point (layout,
-                         layout.x + .74f * layout.radius * libm::cos (a),
-                         layout.y - .74f * layout.radius * libm::sin (a),
-                         true));
-          MOPPE_CHECK (wheel.index () == i);
-          const auto& kind = wheel.selected ().kind;
-          machines += kind == game::WheelAction::vehicle;
-          stations += kind == game::WheelAction::station;
-          ferries += kind == game::WheelAction::ferry;
-          lakes += kind == game::WheelAction::lake;
+            !wheel.point (layout, layout.tab_x (next), layout.tab_y (), true));
+          MOPPE_CHECK (wheel.page () == next);
         }
-        const int next = (wheel.page () + 1) % game::ActionWheel::page_count;
-        MOPPE_CHECK (
-          !wheel.point (layout, layout.tab_x (next), layout.tab_y (), true));
-        MOPPE_CHECK (wheel.page () == next);
+        MOPPE_CHECK (machines == game::machine_count);
+        MOPPE_CHECK (stations == 1 && ferries == (ferry ? 1 : 0));
+        MOPPE_CHECK (lakes == (lake ? 1 : 0));
+        MOPPE_CHECK (runs == (run ? 1 : 0));
       }
-      MOPPE_CHECK (machines == game::machine_count);
-      MOPPE_CHECK (stations == 1 && ferries == (ferry ? 1 : 0));
-      MOPPE_CHECK (lakes == (lake ? 1 : 0));
     }
-  }
 }
 
 MOPPE_TEST (action_wheel_ignores_held_sticks_and_retains_a_choice_in_the_hub) {
   game::ActionWheel wheel;
-  wheel.equipment (false, true);
+  wheel.equipment (game::WheelAction::skates, true);
   const auto full = 1.f * control_signal[one];
   MOPPE_CHECK (wheel.open () && wheel.controller ());
   wheel.stick (full, {});
@@ -340,7 +344,9 @@ MOPPE_TEST (action_wheel_ignores_held_sticks_and_retains_a_choice_in_the_hub) {
   MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::pogo);
   wheel.stick ({}, {});
   MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::pogo);
-  wheel.equipment (true);
+  wheel.equipment (game::WheelAction::skis);
+  MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::skis);
+  wheel.equipment (game::WheelAction::boots);
   MOPPE_CHECK (wheel.selected ().kind == game::WheelAction::boots);
   const auto view = wheel.layout (850.f * u::pt, 440.f * u::pt);
   MOPPE_CHECK (!wheel.point (view, view.x, view.y, true));

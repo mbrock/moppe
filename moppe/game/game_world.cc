@@ -660,6 +660,20 @@ namespace moppe {
         demo_name ? std::string_view (demo_name) : std::string_view {});
       game::stage_rescue (session (), world_ground ());
       m_heads_up.skating_lake = world_ground ().skating_lake ();
+      m_heads_up.ski_run =
+        world_ground ().ski_run (session ().snowmobile ().position ());
+      if (walk_name && std::string_view (walk_name) == "ski") {
+        if (const auto& run = m_heads_up.ski_run) {
+          session ().walker ().spawn (run->start, run->downhill);
+          session ().start_on_foot ();
+          session ().settle_camera (surface ());
+          std::cerr << "moppe: ski run at " << meters_value (x_of (run->start))
+                    << ' ' << meters_value (y_of (run->start)) << ' '
+                    << meters_value (z_of (run->start)) << std::endl;
+        } else {
+          std::cerr << "moppe: no ski run in this world" << std::endl;
+        }
+      }
       if (walk_name && std::string_view (walk_name) == "ice") {
         if (auto lake = m_heads_up.skating_lake) {
           session ().walker ().spawn (*lake, unit_direction (Vec3 (0, 0, 1)));

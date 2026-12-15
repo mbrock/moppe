@@ -75,6 +75,7 @@ namespace moppe::game {
     Controls m_controls;
     SnowPack m_snow;
     IceTrail m_ice_trail;
+    SkiTrail m_ski_trail;
     std::optional<position_t> m_snow_last;
     direction_t m_snow_heading {};
     Doing m_snow_mode;

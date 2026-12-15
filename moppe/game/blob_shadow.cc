@@ -1,5 +1,6 @@
 #include <moppe/game/avatar.hh>
 #include <moppe/game/blob_shadow.hh>
+#include <moppe/game/snow.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
@@ -46,7 +47,8 @@ namespace moppe {
     void BlobShadow::under_walker (render::DrawList& dl,
                                    const map::SurfaceGeometry& surface,
                                    const AvatarSkeleton& pose,
-                                   position_t origin) {
+                                   position_t origin,
+                                   proportion_t snow) {
       disc (dl,
             surface,
             origin + pose.pelvis.delta_from_zero (),
@@ -54,7 +56,8 @@ namespace moppe {
             4.f * u::m,
             .05f * u::m,
             .48f * proportion[one],
-            true);
+            true,
+            snow);
       if (pose.loose_pack) {
         const auto base = pose.loose_pack->centre -
                           quantity_cast<isq::position_vector> (
@@ -72,6 +75,23 @@ namespace moppe {
         // Fade separately as the boot rocks over the heel, lifts,
         // and finally leaves the ground at the toe.
         const auto axis = pose.toe[i] - pose.heel[i];
+        if (pose.skis) {
+          const auto along_ski =
+            unit_direction (normalized (displacement_value (axis)));
+          const auto centre = origin + pose.heel[i].delta_from_zero () +
+                              quantity_cast<isq::position_vector> (axis * .63f);
+          disc (dl,
+                surface,
+                centre,
+                .117f * u::m,
+                .27f * u::m,
+                .014f * u::m,
+                .78f * proportion[one],
+                true,
+                snow,
+                &along_ski);
+          continue;
+        }
         for (const auto t : { .14f, .8f })
           disc (dl,
                 surface,
@@ -81,7 +101,8 @@ namespace moppe {
                 .19f * u::m,
                 .018f * u::m,
                 .64f * proportion[one],
-                true);
+                true,
+                snow);
       }
     }
 
@@ -92,11 +113,14 @@ namespace moppe {
                            meters_t reach,
                            meters_t lift,
                            proportion_t shade,
-                           bool on_mesh) {
+                           bool on_mesh,
+                           proportion_t snow,
+                           const direction_t* ski) {
       // Use the surface the boots actually stand on. A refined tile,
       // embankment or floor can sit well above the base height field.
-      const auto mesh = on_mesh ? mov::mesh_contact (surface, plan (pos))
-                                : mov::GroundContact {};
+      const auto mesh =
+        on_mesh ? mov::mesh_contact (surface, plan (pos), powder_layer (snow))
+                : mov::GroundContact {};
       const meters_t gy =
         on_mesh ? mesh.height : mov::ground_under (surface, pos);
       const meters_t h = position_value (pos)[1] * u::m - gy;
@@ -116,7 +140,8 @@ namespace moppe {
         on_mesh ? mesh.normal
                 : unit_direction (mov::ground_normal (surface, p[0], p[2]));
       const direction_t t1 = [&] {
-        const Vec3 across = cross (direction_value (n), Vec3 (1, 0, 0));
+        const Vec3 across = cross (
+          direction_value (n), ski ? direction_value (*ski) : Vec3 (1, 0, 0));
         return unit_direction (normalized (
           length2 (across) < 0.01f ? cross (direction_value (n), Vec3 (0, 0, 1))
                                    : across));
@@ -124,6 +149,7 @@ namespace moppe {
       const direction_t t2 =
         unit_direction (cross (direction_value (n), direction_value (t1)));
 
+      const meters_t extent = ski ? .98f * u::m : r;
       const position_t c =
         at_height (plan (pos), gy) +
         quantity_cast<isq::position_vector> (along (n, lift));
@@ -143,13 +169,13 @@ namespace moppe {
                 shade * fade.numerical_value_in (one));
       dl.begin (render::Prim::Quads);
       dl.uv (0, 0);
-      dl.vertex (c - offset (t1, r) - offset (t2, r));
+      dl.vertex (c - offset (t1, r) - offset (t2, extent));
       dl.uv (1, 0);
-      dl.vertex (c + offset (t1, r) - offset (t2, r));
+      dl.vertex (c + offset (t1, r) - offset (t2, extent));
       dl.uv (1, 1);
-      dl.vertex (c + offset (t1, r) + offset (t2, r));
+      dl.vertex (c + offset (t1, r) + offset (t2, extent));
       dl.uv (0, 1);
-      dl.vertex (c - offset (t1, r) + offset (t2, r));
+      dl.vertex (c - offset (t1, r) + offset (t2, extent));
       dl.end ();
 
       dl.set_texture (0);

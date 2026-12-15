@@ -436,7 +436,7 @@ namespace moppe::game {
           (logic.m_haul.active ? 0.6f : 1.0f) * scale_factor[one];
         session.walker ().set_walk (
           burden.numerical_value_in (one) *
-          (k.go > 0.0f * control_signal[one] || session.walker ().skating ()
+          (k.go > 0.0f * control_signal[one] || session.walker ().on_runners ()
              ? k.go
              : k.go * 0.6f));
         if (pressed)
@@ -582,7 +582,7 @@ namespace moppe::game {
     const bool on_foot = mode == Doing::on_foot ();
     m_logic.m_doing = mode;
     if (!on_foot)
-      m_walker.remove_skates ();
+      m_walker.stow_runners ();
     if (mode != Doing::on_foot () && mode != Doing::pogoing ()) {
       m_logic.m_fire_hose = false;
       m_logic.m_fire_hose_spraying = false;
@@ -804,7 +804,9 @@ namespace moppe::game {
                                 trunks,
                                 water,
                                 seconds_into_play (logic.m_total_time),
-                                logic.m_controls.lift);
+                                logic.m_controls.lift,
+                                1.f * scale_factor[one],
+                                ground.snow);
     if (logic.m_doing == Doing::pogoing ())
       advance_pogo (world, surface, session, dt, trunks, ground, water);
     if (logic.m_doing == Doing::parachuting ()) {

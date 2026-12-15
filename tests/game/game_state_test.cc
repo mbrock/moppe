@@ -1,4 +1,5 @@
 #include <moppe/game/equipment_step.hh>
+#include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame_adapter.hh>
@@ -991,6 +992,63 @@ MOPPE_TEST (the_tractor_is_driven_off_and_climbed_down_from) {
   const Vec3 apart = position_value (session.walker ().position ()) -
                      position_value (session.tractor ().position ());
   MOPPE_CHECK (length (apart) < 3.0f);
+}
+
+MOPPE_TEST (touring_skis_press_independent_tracks_with_breaks_at_jumps) {
+  using namespace moppe;
+  using namespace moppe::game;
+  WalkerPose w;
+  w.runners.kind = Walker::Runners::skis;
+  w.stride_speed = 12.f * u::m / u::s;
+  SkiTrail trail;
+  SnowPack snow;
+  Dust dust;
+  const auto advance = [&] (meters_t z) {
+    w.position = at_height (plan_position (4.f * u::m, z), .0f * u::m);
+    trail.cut (w, snow, 1.f * proportion[one], &dust);
+  };
+  advance (3.f * u::m);
+  advance (4.f * u::m);
+  const auto moved = snow.revision ();
+  MOPPE_CHECK (moved == 2);
+  advance (4.f * u::m);
+  MOPPE_CHECK (snow.revision () == moved);
+  w.grounded = false;
+  advance (5.f * u::m);
+  w.grounded = true;
+  advance (6.f * u::m);
+  MOPPE_CHECK (snow.revision () == moved);
+  w.runners.brake = 1.f * proportion[one];
+  advance (7.f * u::m);
+  advance (27.f * u::m);
+  MOPPE_CHECK (snow.revision () == moved + 2);
+  std::vector<std::uint8_t> image;
+  MOPPE_CHECK (snow.read ({ 0, 0 }, image));
+  const auto height = [&] (int x, int z) {
+    return image.at (z * SnowPack::pixels + x);
+  };
+  MOPPE_CHECK (height (48, 38) < 112 && height (51, 38) < 112);
+  MOPPE_CHECK (height (49, 38) >= 125 && height (50, 38) >= 125);
+  for (int x = 42; x < 58; ++x)
+    MOPPE_CHECK (height (x, 60) == 128 && height (x, 130) == 128);
+  MOPPE_CHECK (
+    std::ranges::any_of (dust.state ().emissions, [] (const auto& e) {
+      return e.style.powder && e.style.flake;
+    }));
+  dust.update (2.f * u::s);
+  w.grounded = false;
+  w.airborne = .56f * u::s;
+  advance (33.f * u::m);
+  w.grounded = true;
+  w.airborne = {};
+  advance (33.4f * u::m);
+  MOPPE_CHECK (snow.revision () == moved + 4);
+  const auto burst = dust.state ();
+  MOPPE_CHECK (burst.emissions.size () == 4);
+  for (const auto& e : burst.emissions)
+    MOPPE_CHECK (e.style.powder && y_of (e.position) > .035f * u::m);
+  advance (33.4f * u::m);
+  MOPPE_CHECK (dust.state ().next_id == burst.next_id);
 }
 
 MOPPE_TEST (a_snowmobile_packs_two_runners_and_a_belt_only_in_snow) {

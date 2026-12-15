@@ -738,16 +738,19 @@ namespace moppe::game {
       if (a.pick_count == b.pick_count &&
           a.walker->pick_age <= b.walker->pick_age)
         walker.pick_age = mix (a.walker->pick_age, b.walker->pick_age, within);
-      if (a.walker->skate.equipped && b.walker->skate.equipped) {
-        walker.skate.push =
-          mix (a.walker->skate.push, b.walker->skate.push, within);
+      if (a.walker->runners.equipped () &&
+          a.walker->runners.kind == b.walker->runners.kind) {
+        walker.runners.tuck =
+          mix (a.walker->runners.tuck, b.walker->runners.tuck, within);
+        walker.runners.push =
+          mix (a.walker->runners.push, b.walker->runners.push, within);
         // Blend signed pressure through zero across opposite stops.
-        const auto& from = a.walker->skate;
-        const auto& to = b.walker->skate;
+        const auto& from = a.walker->runners;
+        const auto& to = b.walker->runners;
         const auto pressure = mix (
           from.stop_side () * from.brake, to.stop_side () * to.brake, within);
-        walker.skate.brake = abs (pressure);
-        walker.skate.stop_left = pressure < proportion_t {};
+        walker.runners.brake = abs (pressure);
+        walker.runners.stop_left = pressure < proportion_t {};
       }
       walker.look_pitch =
         mix (a.walker->look_pitch, b.walker->look_pitch, within);

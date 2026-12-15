@@ -192,13 +192,13 @@ namespace moppe {
                                               frame.lighting.time));
       } else if (actors.walker && !actors.walker->swimming) {
         const Basket& basket = logic ().m_basket;
-        figure::cast_shadow (r,
-                             pose_avatar (*actors.walker,
-                                          m_customizer.open ()
-                                            ? m_customizer.preview_time ()
+        figure::cast_shadow (
+          r,
+          pose_avatar (*actors.walker,
+                       m_customizer.open () ? m_customizer.preview_time ()
                                             : frame.lighting.time,
-                                          basket.used < basket.picked.size (),
-                                          { &surface (), &m_trunk_field }));
+                       basket.used < basket.picked.size (),
+                       walker_footing (world_ground (), *actors.walker)));
       }
       m_company.cast_shadows (r, m_caster_dl, cascade, frame, world_ground ());
       r.end_shadow_casters ();
@@ -830,16 +830,17 @@ namespace moppe {
       const auto now = logic ().m_total_time;
       if (visibility.vehicle_effects &&
           (logic ().m_snow.revision () || logic ().m_ice_trail.visible (now) ||
-           (actors.walker && actors.walker->skate.equipped) ||
+           (actors.walker && actors.walker->runners.skating ()) ||
            std::ranges::any_of (m_company.peers, [now] (const RemotePeer& p) {
              return p.ice_trail.visible (now) ||
                     (p.snapshot && p.snapshot->walker &&
-                     p.snapshot->walker->skate.equipped);
+                     p.snapshot->walker->runners.skating ());
            }))) {
         m_world_dl.clear (frame.camera.position);
         const auto ice = [&] (const IceTrail& trail, const WalkerPose* w) {
           trail.draw (m_world_dl, now);
-          if (w && w->skate.equipped && r.in_scene (w->position, 2.f * u::m))
+          if (w && w->runners.skating () &&
+              r.in_scene (w->position, 2.f * u::m))
             if (const auto level = mov::ice_height_at (surface (), w->position))
               draw_skate_shadow (m_world_dl, *w, *level);
         };

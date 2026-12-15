@@ -59,6 +59,10 @@ namespace moppe::game {
       return machine_labels[static_cast<int> (machine)];
     case skates:
       return "Ice skates";
+    case skis:
+      return "Touring skis";
+    case ski_run:
+      return "Ski run";
     case boots:
       return "Hiking boots";
     case pogo:
@@ -161,11 +165,11 @@ namespace moppe::game {
     return false;
   }
 
-  void ActionWheel::equipment (bool skating, bool pad) {
+  void ActionWheel::equipment (WheelAction::Kind choice, bool pad) {
     *this = {};
     m_open = true;
     m_page = gear;
-    m_skating = skating;
+    m_gear = choice;
     m_pad = pad;
   }
 
@@ -193,7 +197,8 @@ namespace moppe::game {
     if (m_page == gear || m_page == confirm)
       return 2;
     if (m_page == travel)
-      return 7 + int (m_available.ferry) + int (m_available.lake);
+      return 7 + int (m_available.ferry) + int (m_available.lake) +
+             int (m_available.ski_run);
     return 8;
   }
 
@@ -205,15 +210,16 @@ namespace moppe::game {
     if (m_page == confirm)
       return i == 0 ? WheelAction (WheelAction::back)
                     : wheel_detail::main_items[m_parent];
-    // Append the lake after the ferry, or in its place in a world
-    // without one. Never leave a disabled destination in the ring.
-    if (m_page == travel && m_available.lake && i == count () - 1)
-      return WheelAction::lake;
+    // Pack optional destinations directly after the station.
+    if (m_page == travel && i >= 7 + int (m_available.ferry))
+      return m_available.lake && i == 7 + int (m_available.ferry)
+               ? WheelAction::lake
+               : WheelAction::ski_run;
     if (m_page != gear)
       return wheel_detail::pages[m_page][i];
     if (i == 1)
       return WheelAction::pogo;
-    return m_skating ? WheelAction::boots : WheelAction::skates;
+    return m_gear;
   }
 
   radians_t ActionWheel::angle (int i) const {

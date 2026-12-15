@@ -58,6 +58,14 @@ namespace moppe::game {
     // capture scripts. Empty in worlds without skateable water.
     std::optional<position_t> skating_lake () const;
 
+    struct SkiRun {
+      position_t start;
+      direction_t downhill;
+    };
+    // A broad, descending line near the snowmobile, without a lake or a
+    // cliff under the first turn. This only finds terrain, never edits it.
+    std::optional<SkiRun> ski_run (position_t snowfield) const;
+
     // How deeply snow covers dry ground (or snow-patched alpine lake ice) at
     // `at` (0..1), matching the terrain shader's snow-reach: altitude, NNE-E
     // leeward drift, concave basin shelter, broad slope support, and trails.

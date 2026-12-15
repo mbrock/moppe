@@ -595,9 +595,27 @@ build, test, and change the code; read this when working on a feature.
     seconds of scratches per player. The network reuses the idle pack
     gesture byte for skating effort and braking. A flag preserves the
     leading foot as the skater turns sideways to stop.
+- To ski, open the vehicle wheel (`§` or the backtick) and select **Ski
+  run** on the Travel tab. This finds a natural downhill line in the
+  snowfield near the snowmobile, if the world has one. On any snowfield,
+  press `B` (left stick click on a controller) and choose Touring skis.
+  Open the same wheel to step back into boots or take out the pogo stick.
+  - Push with `W`, turn with `A` and `D` or the look direction, tuck with
+    `Shift` and jump with `Space`. Pull back with `S` to spread the tails and
+    brake. The left stick steers, pushes and brakes. Use the same triggers
+    as for sprinting and jumping. Glide over short gaps in the snow.
+    A longer bare patch or arrival on a frozen lake puts the skis away.
+  - The downhill component of gravity, air resistance, edge grip and
+    pole strokes act in `Walker::ski_velocity`. Each player solves a pair
+    of edged skis and plants poles from the shared motion. `SkiTrail`
+    presses the two grooves and throws powder from the loaded ski.
+  - `MOPPE_WALK=ski` starts on foot at the head of the run with live
+    controls. `tools/record OUT.mp4 ski` records the gear wheel, a tuck,
+    linked turns, a jump and a braking wedge. Set `MOPPE_WALK_CAMERA=side`
+    for a profile view.
 - Pogo stick (`moppe/mov/pogo.*`, `moppe/game/pogo_render.*`). On foot
   outside water and camp, press `B` to hop on, then `B` or `F` to put it
-  away (`Doing::pogoing ()`). On ice, choose it on the equipment wheel.
+  away (`Doing::pogoing ()`). On snow or ice, choose it on the equipment wheel.
   Touching down compresses its exposed 3D coil spring before launching back
   into the air; moving with `W`/`A`/`S`/`D` bounds faster than running, and
   holding `Space` pumps consecutive bounces into comically high super-boings
@@ -1205,7 +1223,7 @@ build, test, and change the code; read this when working on a feature.
   choose with the stick or D-pad, meet with A, ride with Y, pin with X
   and leave with B. The selected friend stays selected as the roster changes.
   Each player simulates their own body and fleet and sends compact delta-masked snapshots thirty times a
-  second (wire version 35, keeping packets under 1,200 B), while peers render
+  second (wire version 36, keeping packets under 1,200 B), while peers render
   each other a moment behind (`CompanionTrack`, ~60 ms on a steady link) across
   torus seams — including hikers, the whole fleet, tractor trailers, helicopter
   slings, fishing rods, hauling ropes, campfires, frying pans (with fish and
