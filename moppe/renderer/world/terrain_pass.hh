@@ -60,6 +60,7 @@ namespace moppe::nhal::world {
     Texture shore_surf {};
     Texture still {};
     std::array<float, 2> shore_size {};
+    Texture flow {};
   };
 
   class TerrainPass {

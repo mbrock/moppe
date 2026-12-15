@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 
 namespace moppe::render {
@@ -998,23 +999,274 @@ namespace moppe::render {
                   one_p,
                   3u);
       }
+
+      // The reference plane of these plants is the water, not the bed.
+      // Let the open seam reach all the way to the petiole. Raised veins
+      // radiate from it, dipping back to a bronze rim on the water.
+      void lily_pad (position_t centre,
+                     meters_t radius,
+                     radians_t turn,
+                     bool copper) {
+        const auto top = unit_direction (Vec3 (0, 1, 0));
+        const auto middle =
+          copper ? rgb (0.49f, 0.43f, 0.16f) : rgb (0.46f, 0.53f, 0.21f);
+        const auto edge =
+          copper ? rgb (0.64f, 0.48f, 0.18f) : rgb (0.51f, 0.57f, 0.21f);
+        const auto vein =
+          copper ? rgb (0.65f, 0.53f, 0.22f) : rgb (0.58f, 0.66f, 0.26f);
+        const auto centre_id =
+          emit (centre, top, 0.81f * proportion[one], middle, zero_p, 4);
+        // The flex lane holds rib distance on a pad. Wave motion and
+        // contact with the player move the whole rosette together.
+        lib.vertices[centre_id].color_flex[3] = 0.0f;
+        constexpr int rays = 24;
+        std::array<std::uint32_t, rays + 1> rib, rim, edge_id;
+        for (int j = 0; j <= rays; ++j) {
+          const auto a =
+            0.105f * u::rad + (tau - 0.21f * u::rad) * (float (j) / rays);
+          const auto ray = horiz_dir (turn + a);
+          const meters_t length =
+            radius * (1.0f - 0.14f * cos (a) - 0.08f * cos (a * 2.0f) +
+                      0.025f * sin (a * 5.0f) + 0.022f * cos (a * 7.0f));
+          const auto rise = radius * (0.043f + 0.026f * cos (a * 3.0f));
+          const auto n =
+            safe_dir (Vec3 (0, 1, 0) + direction_value (ray) * 0.12f);
+          const auto lift = j % 2 == 0 ? 1.0f : 0.65f;
+          rib[j] = emit (
+            shift_pt (centre,
+                      along (ray, 0.58f * length) + along (top, rise * lift)),
+            n,
+            one_p,
+            j % 2 == 0 ? vein : middle,
+            zero_p,
+            4);
+          rim[j] = emit (
+            shift_pt (centre, along (ray, length) + along (top, rise * 0.17f)),
+            n,
+            one_p,
+            edge,
+            zero_p,
+            4);
+          const auto fold =
+            along (ray, 1.032f * length) - along (top, 0.008f * u::m);
+          edge_id[j] = emit (shift_pt (centre, fold),
+                             n,
+                             0.53f * proportion[one],
+                             rgb (0.24f, 0.16f, 0.052f),
+                             zero_p,
+                             4);
+          const auto stripe = j % 2 == 0 ? 0.0f : 1.0f;
+          for (const auto id : { rib[j], rim[j], edge_id[j] })
+            lib.vertices[id].color_flex[3] = stripe;
+          if (j > 0) {
+            quad (rim[j], rim[j - 1], edge_id[j], edge_id[j - 1]);
+            tri (centre_id, rib[j], rib[j - 1]);
+            quad (rib[j], rib[j - 1], rim[j], rim[j - 1]);
+            if (j % 3 == 0)
+              outline (centre_id, rim[j], rim[j - 3]);
+          }
+        }
+      }
+
+      void build_water_lily (bool flowering) {
+        m_flex_height = 4.0f * u::m;
+        // Two offset whorls. Keep the centre open for the flower.
+        for (int i = 0; i < 6; ++i) {
+          const auto a = 2.4f * float (i) * u::rad;
+          const meters_t span = (0.103f + 0.034f * i) * u::m;
+          const meters_t y = (0.003f + 0.0008f * (6 - i)) * u::m;
+          const auto p = shift_pt (make_pt (0 * u::m, y, 0 * u::m),
+                                   along (horiz_dir (a), span));
+          lily_pad (p,
+                    (0.083f + 0.023f * sin (a) + 0.003f * i) * u::m,
+                    a + half_turn + 0.52f * sin (a * 3.0f) * u::rad,
+                    i == 3 || (flowering && i == 5));
+        }
+        if (!flowering)
+          return;
+        const auto head = make_pt (0 * u::m, 0.019f * u::m, 0 * u::m);
+        add_stem (
+          { make_pt (0.063f * u::m, -0.37f * u::m, -0.046f * u::m), head },
+          0.008f * u::m,
+          0.015f * u::m,
+          4,
+          rgb (0.22f, 0.27f, 0.12f),
+          rgb (0.43f, 0.46f, 0.05f),
+          zero_p);
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        for (int ring = 0; ring < 2; ++ring) {
+          for (int j = 0; j < 8; ++j) {
+            const auto a = (float (j) + ring * 0.5f) * tau / 8.0f;
+            const auto radial = horiz_dir (a);
+            const auto axis = safe_dir (direction_value (radial) +
+                                        Vec3 (0, ring ? 1.28f : 0.48f, 0));
+            add_curved_petal (shift_pt (head, along (radial, 0.009f * u::m)),
+                              axis,
+                              up,
+                              (ring ? 0.054f : 0.076f) * u::m,
+                              0.035f * u::m,
+                              0.003f * u::m,
+                              0.002f * u::m,
+                              0.006f * u::m,
+                              0.48f * scale_factor[one],
+                              zero_p,
+                              rgb (0.98f, 0.76f, 0.24f),
+                              rgb (1.0f, 0.99f, 0.87f),
+                              zero_p,
+                              2u);
+          }
+        }
+        add_dome (head,
+                  up,
+                  0.018f * u::m,
+                  0.021f * u::m,
+                  9,
+                  rgb (0.83f, 0.42f, 0.02f),
+                  rgb (1.0f, 0.79f, 0.08f),
+                  zero_p,
+                  3u);
+      }
+
+      // A jointed reed blade bends out from the culm, then over under
+      // its own weight. The low detail draw keeps the arch and tip.
+      void reed_blade (position_t base,
+                       radians_t heading,
+                       meters_t reach,
+                       meters_t rise,
+                       meters_t droop,
+                       meters_t width,
+                       ColorRgb low,
+                       ColorRgb high,
+                       bool plume) {
+        const auto dir = horiz_dir (heading);
+        const auto side = horiz_dir (heading + half_turn * 0.5f);
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        constexpr int arch = 8;
+        const int steps = plume ? 4 : arch;
+        std::array<std::uint32_t, arch + 1> left, mid, right;
+        for (int j = 0; j <= steps; ++j) {
+          const auto t = float (j) / float (steps);
+          const auto p = shift_pt (base,
+                                   along (dir, reach * t * t) +
+                                     along (up, (rise - droop * t * t) * t));
+          const auto s = sin (half_turn * t);
+          const meters_t w = width * (0.82f * s + 0.49f * (1.0f - t) + 0.02f);
+          const auto n = safe_dir (
+            direction_value (up) * meters_value (reach * t * 2.0f) -
+            direction_value (dir) * meters_value (rise - 3.0f * droop * t * t));
+          const auto tint = mix_rgb (low, high, t * blend_weight[one]);
+          const auto ao = (0.76f + t * 0.24f) * proportion[one];
+          const auto part = plume ? 6u : 5u;
+          const auto fold = direction_value (side) * (0.48f - 0.72f * t);
+          left[j] = emit (shift_pt (p, along (side, -w)),
+                          safe_dir (direction_value (n) + fold),
+                          ao,
+                          tint,
+                          one_p,
+                          part);
+          right[j] = emit (shift_pt (p, along (side, w)),
+                           safe_dir (direction_value (n) - fold),
+                           ao,
+                           tint,
+                           one_p,
+                           part);
+          if (!plume)
+            mid[j] = emit (shift_pt (p, along (n, -w * 0.25f)),
+                           n,
+                           ao,
+                           mix_rgb (tint, high, 0.32f * blend_weight[one]),
+                           one_p,
+                           part);
+          if (j == 0)
+            continue;
+          if (plume)
+            quad (left[j - 1], right[j - 1], left[j], right[j]);
+          else {
+            quad (left[j - 1], mid[j - 1], left[j], mid[j]);
+            quad (mid[j - 1], right[j - 1], mid[j], right[j]);
+          }
+        }
+        if (plume)
+          outline (left[1], right[1], left[steps]);
+        else {
+          outline_quad (left[0], right[0], left[4], right[4]);
+          outline (left[4], right[4], left[arch]);
+        }
+      }
+
+      void build_reeds () {
+        m_flex_height = 1.18f * u::m;
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        const auto straw = rgb (0.76f, 0.64f, 0.32f);
+        const auto shadow = rgb (0.23f, 0.29f, 0.085f);
+        const auto leaf = rgb (0.67f, 0.70f, 0.25f);
+        const auto gold = rgb (0.99f, 0.86f, 0.58f);
+        for (int i = 0; i < 6; ++i) {
+          const auto a = float (i) * 2.40f * u::rad;
+          const auto dir = horiz_dir (a);
+          const auto base =
+            shift_pt (make_pt (0.0f * u::m, 0.0f * u::m, 0.0f * u::m),
+                      along (dir, (0.054f + 0.047f * i) * u::m));
+          const auto height = (1.0f + 0.21f * cos (a * 1.8f)) * u::m;
+          const auto at = [&] (float t) {
+            return shift_pt (
+              base, along (up, height * t) + along (dir, height * 0.145f * t));
+          };
+          const auto top = at (1.0f);
+          // Keep the stalk below water until it intersects the bed.
+          add_stem ({ at (-0.68f), at (0.45f), top },
+                    0.009f * u::m,
+                    0.005f * u::m,
+                    4,
+                    shadow,
+                    straw,
+                    one_p);
+          for (int j = 0; j < 4; ++j) {
+            const auto b = a + j * 2.95f * u::rad;
+            reed_blade (at (j * 0.23f - 0.04f),
+                        b,
+                        (0.30f - 0.018f * j) * u::m,
+                        height * 0.77f,
+                        (0.66f + 0.14f * cos (b)) * u::m,
+                        0.015f * u::m,
+                        rgb (0.40f, 0.45f, 0.10f),
+                        j == 3 && i % 2 == 0 ? straw : leaf,
+                        false);
+          }
+          if (i % 2 == 0) {
+            for (int k = 0; k < 9; ++k)
+              reed_blade (at (0.934f + k * 0.009f),
+                          a + 1.96f * cos (float (k) * 2.4f * u::rad) * u::rad,
+                          (0.048f + 0.028f * cos (k * 1.4f * u::rad)) * u::m,
+                          (0.14f + 0.013f * k) * u::m,
+                          0.029f * u::m,
+                          0.0075f * u::m,
+                          rgb (0.75f, 0.55f, 0.24f),
+                          gold,
+                          true);
+          }
+        }
+      }
     };
   }
 
   FlowerMeshLibrary build_flower_meshes () {
     FlowerMeshLibrary lib {};
-    lib.vertices.reserve (2200);
-    lib.indices.reserve (11000);
+    lib.vertices.reserve (6500);
+    lib.indices.reserve (32000);
     flower_detail::FlowerBuilder b { lib };
 
-    auto record = [&] (FlowerSpecies sp, auto&& fn) {
+    auto record = [&] (auto sp, auto&& fn) {
+      constexpr bool wet = std::is_same_v<decltype (sp), WaterPlant>;
+      constexpr auto base = wet ? flower_slice_count : 0u;
+      constexpr auto count = wet ? water_plant_count : flower_species_count;
       const std::uint32_t first = std::uint32_t (lib.indices.size ());
       b.m_outline.clear ();
       fn ();
-      lib.slices[std::size_t (sp)] = {
+      lib.slices[base + std::size_t (sp)] = {
         first, std::uint32_t (lib.indices.size ()) - first
       };
-      lib.slices[flower_species_count + std::size_t (sp)] = {
+      lib.slices[base + count + std::size_t (sp)] = {
         std::uint32_t (lib.indices.size ()), std::uint32_t (b.m_outline.size ())
       };
       lib.indices.insert (
@@ -1026,6 +1278,9 @@ namespace moppe::render {
     record (FlowerSpecies::Harebell, [&] () { b.build_harebell (); });
     record (FlowerSpecies::RedCampion, [&] () { b.build_red_campion (); });
     record (FlowerSpecies::WoodAnemone, [&] () { b.build_wood_anemone (); });
+    record (WaterPlant::Reeds, [&] () { b.build_reeds (); });
+    record (WaterPlant::Lily, [&] () { b.build_water_lily (false); });
+    record (WaterPlant::LilyInBloom, [&] () { b.build_water_lily (true); });
     return lib;
   }
 }

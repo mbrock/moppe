@@ -137,7 +137,9 @@ namespace moppe::nhal::world {
   }
 
   TerrainWaterInfo WaterPass::water_info () const {
-    return { m_levels, m_shore_surf, m_still, m_shore_size };
+    return {
+      m_levels, m_shore_surf, m_still, m_shore_size, m_flow ? m_flow : m_still
+    };
   }
 
   shaders::water::Sea WaterPass::sea_block (double time) {

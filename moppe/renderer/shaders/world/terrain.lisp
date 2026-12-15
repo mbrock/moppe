@@ -69,6 +69,41 @@
       (+ v11 (* (- 1.0 (swizzle f :y)) (- v10 v11))
          (* (- 1.0 (swizzle f :x)) (- v01 v11)))))
 
+;;; Shared by the water surface, dry grass and aquatic plants.
+(define-shader-abstraction sheet-at (sheet cell size)
+  `(swizzle (texel-load ,sheet (uvec2 (wrap ,cell ,size))) :xy))
+
+;;; Both lanes of the water sheet, bilinear inside a source cell.
+(define-shader-abstraction sheet-between (sheet grid size)
+  `(let* ((between-size ,size)
+          (between-grid ,grid)
+          (between-cell (floor between-grid))
+          (between-f (fract between-grid)))
+     (mix (mix (sheet-at ,sheet between-cell between-size)
+               (sheet-at ,sheet (+ between-cell (vec2 1.0 0.0)) between-size)
+               (swizzle between-f :x))
+          (mix (sheet-at ,sheet (+ between-cell (vec2 0.0 1.0)) between-size)
+               (sheet-at ,sheet (+ between-cell (vec2 1.0 1.0)) between-size)
+               (swizzle between-f :x))
+          (swizzle between-f :y))))
+
+;;; Whether the sheet stands over the coarse ground at a sample.  Dry
+;;; samples carry the coarse ground's own height, so where the fine terrain
+;;; near the camera dips below the coarse one the sheet would stand over
+;;; dry hollows; water may show only beside a sample that is truly wet.
+(define-shader-abstraction sheet-wet (heights sheet cell size)
+  `(> (swizzle (sheet-at ,sheet ,cell ,size) :x)
+      (height-at ,heights ,cell ,size)))
+
+;;; Whether any corner of the source cell holding GRID is wet.
+(define-shader-abstraction wet-cell (heights sheet grid size)
+  `(let* ((wc-size ,size)
+          (wc-cell (floor ,grid)))
+     (or (or (sheet-wet ,heights ,sheet wc-cell wc-size)
+             (sheet-wet ,heights ,sheet (+ wc-cell (vec2 1.0 0.0)) wc-size))
+         (or (sheet-wet ,heights ,sheet (+ wc-cell (vec2 0.0 1.0)) wc-size)
+             (sheet-wet ,heights ,sheet (+ wc-cell (vec2 1.0 1.0)) wc-size)))))
+
 (define-shader-function field-uv (xz lattice)
   (/ (* xz (swizzle lattice :xy)) (swizzle lattice :w)))
 

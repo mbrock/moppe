@@ -830,7 +830,8 @@ set(MOPPE_NHAL_WORLD_SHADER_MODULES
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/stand_bricks.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/grass.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/boulders.lisp
-  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/water.lisp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/water.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/water-plants.lisp)
 # The world programs are the define-shader-program forms across the renderer's
 # core/ and world/ Lisp shader modules (loaded by world.lisp): a form with a
 # :compute stage is a compute program, one with a :fragment stage is drawn,

@@ -36,6 +36,7 @@ namespace moppe::nhal::world {
     std::uint32_t tile_groups = 0;
     std::uint32_t sward_groups = 0;
     std::uint32_t flower_groups = 0;
+    std::uint32_t bank_groups = 0;
     bool active = false;
   };
 
@@ -76,15 +77,15 @@ namespace moppe::nhal::world {
 
     Pipeline m_blades, m_cutouts, m_tiles_pipeline, m_sward,
       m_sward_cells_pipeline, m_sward_patches_pipeline, m_flower_cull_pipeline,
-      m_flowers;
+      m_bank_pipeline, m_flowers;
     Buffer m_sward_marks, m_sward_patches, m_sward_arguments, m_sward_indices;
     shaders::grass::Grass m_sward_block {};
     Buffer m_tiles, m_tile_data, m_arguments, m_indices;
     Buffer m_flower_instances, m_flower_arguments, m_flower_vertices,
       m_flower_indices;
-    std::array<render::FlowerMeshSlice, render::flower_slice_count>
+    std::array<render::FlowerMeshSlice, render::botanical_slice_count>
       m_flower_slices {};
-    shaders::grass::Grass m_flower_block {};
+    shaders::grass::Grass m_flower_block {}, m_bank_block {};
     render::UndergrowthParams m_params {};
     shaders::grass::Grass m_block {};
     bool m_wanted = false, m_culled = false;

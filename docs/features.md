@@ -851,7 +851,13 @@ build, test, and change the code; read this when working on a feature.
   walker wades, and the wake lies on what is drawn (`still_water_at` is
   the level without them). They scale by the sheet's wave lane squared
   and die over the last four metres of depth, so lakes stay all but
-  calm and rivers flat. The boat is moored on the nearest open shore
+  calm and rivers flat. In the shallows, reeds follow the waterline and
+  lily pads grow in patches on the still side of the current, with white
+  blooms among the leaves. They part around the player. Their positions
+  come from the same water, flow and detailed ground as the shore, with
+  the two levels of each plant sharing one set of vertices. Look from the
+  bank or from the boat with `MOPPE_BOAT=lake`.
+  The boat is moored on the nearest open shore
   of the sea (`MOPPE_BOAT=lake` takes the nearest big lake instead). It draws a Kelvin wake, a
   rooster tail, and bow spray; `MOPPE_DEMO=boat` (`tools/record OUT.mp4
   boat`) has the autopilot take it out (companion wire version 9),

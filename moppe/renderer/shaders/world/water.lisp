@@ -30,40 +30,6 @@
 ;;; water's motion is the current's, so the temporal resolve follows the
 ;;; streaming pattern.
 
-(define-shader-abstraction sheet-at (sheet cell size)
-  `(swizzle (texel-load ,sheet (uvec2 (wrap ,cell ,size))) :xy))
-
-;;; Both lanes of the water sheet, bilinear inside a source cell.
-(define-shader-abstraction sheet-between (sheet grid size)
-  `(let* ((between-size ,size)
-          (between-grid ,grid)
-          (between-cell (floor between-grid))
-          (between-f (fract between-grid)))
-     (mix (mix (sheet-at ,sheet between-cell between-size)
-               (sheet-at ,sheet (+ between-cell (vec2 1.0 0.0)) between-size)
-               (swizzle between-f :x))
-          (mix (sheet-at ,sheet (+ between-cell (vec2 0.0 1.0)) between-size)
-               (sheet-at ,sheet (+ between-cell (vec2 1.0 1.0)) between-size)
-               (swizzle between-f :x))
-          (swizzle between-f :y))))
-
-;;; Whether the sheet stands over the coarse ground at a sample.  Dry
-;;; samples carry the coarse ground's own height, so where the fine terrain
-;;; near the camera dips below the coarse one the sheet would stand over
-;;; dry hollows; water may show only beside a sample that is truly wet.
-(define-shader-abstraction sheet-wet (heights sheet cell size)
-  `(> (swizzle (sheet-at ,sheet ,cell ,size) :x)
-      (height-at ,heights ,cell ,size)))
-
-;;; Whether any corner of the source cell holding GRID is wet.
-(define-shader-abstraction wet-cell (heights sheet grid size)
-  `(let* ((wc-size ,size)
-          (wc-cell (floor ,grid)))
-     (or (or (sheet-wet ,heights ,sheet wc-cell wc-size)
-             (sheet-wet ,heights ,sheet (+ wc-cell (vec2 1.0 0.0)) wc-size))
-         (or (sheet-wet ,heights ,sheet (+ wc-cell (vec2 0.0 1.0)) wc-size)
-             (sheet-wet ,heights ,sheet (+ wc-cell (vec2 1.0 1.0)) wc-size)))))
-
 ;;; The water level's rise across a sample, x and z, in the heights' units.
 (define-shader-abstraction sheet-rise (sheet cell size)
   `(vec2 (- (swizzle (sheet-at ,sheet (+ ,cell (vec2 1.0 0.0)) ,size) :x)
@@ -737,7 +703,12 @@
          ;; A gentle breeze ripples even calm river pools so autumn canopy
          ;; reflections shimmer in horizontal golden streaks; fast reaches
          ;; grow livelier before they break.
-         (wind-strength (+ 0.015 (* 0.038 gusts) (* 0.10 swell)))
+         ;; A protected bay carries fine wavelets with long quiet
+         ;; stretches between them. The sea retains its full wind.
+         (inland (* (- 1.0 (smoothstep 0.16 0.70 waves)) (- 1.0 running)))
+         (calm (* inland (mix 0.99 0.55 (smoothstep 0.6 4.5 depth))))
+         (wind-strength (* (+ 0.015 (* 0.038 gusts) (* 0.10 swell))
+                           (- 1.0 (* 0.74 calm))))
          (flow-strength (+ (mix 0.072 0.165 lively) (* 0.30 rapids)))
          (ripples (+ (ripple-weight still (* wind-strength
                                              (- 1.0 (* 0.65 running))))
@@ -883,7 +854,9 @@
                          (mix 0.22 0.60 running))
                       (* 0.70 closure-here
                          (- 1.0 (smoothstep 0.0 0.45 (swizzle mirrored :y))))))
-         (beyond (mix (mix (mix sky hill-radiance hill-hit)
+         (soft-sky (mix sky (* (swizzle fog-color :xyz) 1.08)
+                        (* 0.28 calm (- 1.0 frozen))))
+         (beyond (mix (mix (mix soft-sky hill-radiance hill-hit)
                            tree-radiance tree-hit)
                       bank (* banked (- 1.0 frozen))))
          ;; On screen: march the mirrored ray out in strides that double,

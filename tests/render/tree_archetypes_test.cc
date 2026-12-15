@@ -350,3 +350,44 @@ MOPPE_TEST (distant_flowers_keep_the_same_heads_and_wind_samples) {
     MOPPE_CHECK (distant < 1.15f * detailed);
   }
 }
+
+MOPPE_TEST (water_plants_keep_their_waterline_and_landmarks_at_distance) {
+  const auto lib = render::build_flower_meshes ();
+  for (const auto species : { render::WaterPlant::Reeds,
+                              render::WaterPlant::Lily,
+                              render::WaterPlant::LilyInBloom }) {
+    const auto i = render::flower_slice_count + std::uint32_t (species);
+    const auto full = lib.slices[i];
+    const auto distant = lib.slices[i + render::water_plant_count];
+    MOPPE_CHECK (full.index_count % 3 == 0);
+    MOPPE_CHECK (distant.index_count % 3 == 0);
+    MOPPE_CHECK (full.index_count <= 1600u * 3);
+    MOPPE_CHECK (distant.index_count <= 192u * 3);
+    MOPPE_CHECK (distant.index_count * 5 < full.index_count);
+    for (const auto slice : { full, distant }) {
+      meters_t bottom = 10.0f * u::m;
+      meters_t top = -10.0f * u::m;
+      bool petals = false, pads = false, plumes = false;
+      for (std::uint32_t k = 0; k < slice.index_count; ++k) {
+        const auto id = lib.indices.at (slice.first_index + k);
+        const auto& v = lib.vertices.at (id);
+        const auto y = v.pos_part[1] * u::m;
+        if (v.pos_part[3] == 4.0f) {
+          MOPPE_CHECK (y >= -0.01f * u::m && y < 0.02f * u::m);
+          pads = true;
+        }
+        petals |= v.pos_part[3] == 2.0f;
+        plumes |= v.pos_part[3] == 6.0f;
+        bottom = std::min (bottom, y);
+        top = std::max (top, y);
+      }
+      const bool rush = species == render::WaterPlant::Reeds;
+      MOPPE_CHECK (plumes == rush && pads != rush);
+      MOPPE_CHECK (petals == (species == render::WaterPlant::LilyInBloom));
+      if (rush) {
+        MOPPE_CHECK (bottom < -0.50f * u::m);
+        MOPPE_CHECK (top > 1.0f * u::m);
+      }
+    }
+  }
+}

@@ -369,6 +369,17 @@
      (vec3 (+ (swizzle h :x) (dot phase delta))
            (swizzle slope :x) (swizzle slope :y))))
 
+;;; The coarse shore lane is a habitat estimate. A fine depression
+;;; flooded by an actual sheet must not sprout daisies under water.
+(define-shader-abstraction dry-shoots (xz y)
+  `(let* ((site (* ,xz (swizzle lattice :xy)))
+          (extent (swizzle size :xy))
+          (level (* (swizzle (sheet-between water-levels site extent) :x)
+                    (swizzle scale :y))))
+     (only-where (and (> level ,y) (wet-cell heights water-levels site extent))
+         1.0
+       (- 1.0 (smoothstep 0.0 0.054 (- level ,y))))))
+
 (define-shader grass-tiles-compute
     (:stage :compute
      :workgroup-size (64 1 1)
@@ -394,6 +405,7 @@
                  (more-plants :texture-2d :binding 4)
                  (scars :texture-2d :binding 11)
                  (bedrock :texture-2d :binding 12)
+                 (water-levels :texture-2d :binding 14)
                  (closure :texture-2d :binding 9)
                  (litter :texture-2d :binding 10)
                  (linear-repeat :sampler :binding 1)))
@@ -476,7 +488,8 @@
                  ;; Nothing roots on a road's bared batters, or its tread.
                  (faces (road-faces road-segments road-index centre height
                                     near-road))
-                 (clear (* (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
+                 (clear (* (dry-shoots centre height)
+                           (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
                            (- 1.0 (swizzle verge :x))
                            (yard-cover centre bare bare-size yard yard-size hearth)))
                  (heather (grass-medium-heather medium))
@@ -576,9 +589,25 @@
          (dy (* -0.26 surge surge lean)))
     (vec3 dx dy dz)))
 
-(define-shader-function blade-sway (spine root bend flutter time)
-  (let* ((g (wind-gust (swizzle root :xz) time)))
-    (blade-sway-gust root bend flutter time (swizzle g :x) (swizzle g :y))))
+;;; One gust per plant and frame. Keep the two 16-byte instance rows:
+;;; each slope component takes nine bits, surge nine and eddy six.
+;;; These integers are exact in float32. At full flex the angular
+;;; quantisation moves a reed tip by less than half a millimetre.
+(define-shader-function shoot-wind (xz time slope)
+  (let* ((g (wind-gust xz time))
+         (tilt (floor (+ 255.5 (* 255.0 (clamp slope -1.0 1.0)))))
+         (wind (floor (+ 0.5 (* 500.0 (swizzle g :x)))))
+         (eddy (floor (+ 31.5 (* 250.0 (swizzle g :y))))))
+    (+ (* 32768.0 tilt) (* 64.0 wind) eddy)))
+
+(define-shader-function shoot-tilt (packed)
+  (- (/ (floor (/ packed 32768.0)) 255.0) 1.0))
+
+(define-shader-function shoot-sway (root flex time packed)
+  (let* ((wind (* 512.0 (fract (/ packed 32768.0))))
+         (surge (* (floor wind) 0.002))
+         (eddy (* (- (* 64.0 (fract wind)) 31.0) 0.004)))
+    (blade-sway-gust root (* 0.42 flex) (* 0.14 flex) time surge eddy)))
 
 (define-shader grass-vertex
     (:stage :vertex
@@ -1743,6 +1772,12 @@
 (define-shader-abstraction flower-limit ()
   `(uint 8192))
 
+;;; One five-word draw per slice, then independent reservation
+;;; counters. The first ten draws belong to wildflowers, the last six
+;;; to water plants. Match FlowerDraws in grass_pass.cc.
+(define-shader-abstraction botanical-counters ()
+  `(uint 80))
+
 (define-shader flower-cull-compute
     (:stage :compute
      :workgroup-size (64 1 1)
@@ -1765,6 +1800,7 @@
                  (more-plants :texture-2d :binding 4)
                  (scars :texture-2d :binding 11)
                  (bedrock :texture-2d :binding 12)
+                 (water-levels :texture-2d :binding 14)
                  (closure :texture-2d :binding 9)
                  (litter :texture-2d :binding 10)
                  (linear-repeat :sampler :binding 1)))
@@ -1853,7 +1889,8 @@
                                      (- 1.0 heather)))
                      (use-anem (and (> anem-pres 0.14)
                                     (> anem-pres (* meadow-pres 1.15))))
-                     (pres (* open (if use-anem anem-pres meadow-pres)))
+                     (pres (* open (if use-anem anem-pres meadow-pres)
+                              (dry-shoots centre h)))
                      (sp (if use-anem (uint 4)
                              (min (uint (+ (flower-drift-species drift) 0.5))
                                   (uint 3))))
@@ -1889,7 +1926,7 @@
                                    ;; for the indirect draw, even if a
                                    ;; single species fills its whole pool.
                                    (slot (atomic-add arguments
-                                                     (+ (uint 50) slice)
+                                                     (+ (botanical-counters) slice)
                                                      (uint 1))))
                               (when (< slot (flower-limit))
                                 (let* ((jitter (vec2 (plant-hash fid (uint 2))
@@ -1913,12 +1950,22 @@
                                           flower-size))
                                   (set-buffer-element
                                     instances (+ dst (uint 1))
-                                    (vec4 yaw (swizzle g-norm :x)
-                                          (swizzle g-norm :z) hv)))))))
+                                    (vec4 yaw
+                                          (shoot-wind pxz
+                                            (swizzle camera-position :w)
+                                            (swizzle g-norm :x))
+                                          (shoot-wind pxz (swizzle relief :z)
+                                            (swizzle g-norm :z))
+                                          hv)))))))
                         (set-var i (+ i (uint 1)))))))))))))))
 
 (define-shader-program flower-cull
   :compute flower-cull-compute)
+
+(define-shader-function pad-bob (seed time)
+  (let* ((motion (+ (* seed 6.2831853) (* time 1.23))))
+    (vec3 (* 0.008 (sin motion)) (* 0.0013 (cos (* 1.74 motion)))
+          (* 0.006 (cos motion)))))
 
 (define-shader flower-vertex
     (:stage :vertex
@@ -1928,7 +1975,7 @@
                (world-position :vec3 :location 0)
                (surface-normal :vec3 :location 1)
                (albedo :vec3 :location 2)
-               (part-ao :vec2 :location 3)
+               (part-ao :vec4 :location 3)
                (here :vec4 :location 4)
                (then :vec4 :location 5))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
@@ -1944,8 +1991,8 @@
          (root (swizzle i0 :xyz))
          (scale (swizzle i0 :w))
          (yaw (swizzle i1 :x))
-         (gx (swizzle i1 :y))
-         (gz (swizzle i1 :z))
+         (gx (shoot-tilt (swizzle i1 :y)))
+         (gz (shoot-tilt (swizzle i1 :z)))
          (hue-v (swizzle i1 :w))
          (vbase (* vertex-index (uint 3)))
          (v0 (buffer-element meshes vbase))
@@ -1956,7 +2003,9 @@
          (ln (swizzle v1 :xyz))
          (ao (swizzle v1 :w))
          (col0 (swizzle v2 :xyz))
-         (flex (swizzle v2 :w))
+         (pad (and (> part 3.5) (< part 4.5)))
+         (floating (> (swizzle class :y) 0.5))
+         (flex (if floating 0.0 (swizzle v2 :w)))
          (cy (cos yaw))
          (sy (sin yaw))
          (rx (- (* (swizzle lp :x) cy) (* (swizzle lp :z) sy)))
@@ -1967,7 +2016,7 @@
          (ly (swizzle lp :y))
          (lean-x (* (+ (* gx 0.28) (* (- hue-v 0.5) 0.16)) ly))
          (lean-z (* (+ (* gz 0.28) (* (- (fract (* hue-v 7.13)) 0.5) 0.16)) ly))
-         (rest (+ root (vec3 (+ rx lean-x) ly (+ rz lean-z))))
+         (offset (vec3 (+ rx lean-x) ly (+ rz lean-z)))
          ;; Mover footsteps part flowers smoothly just like grass blades.
          (from-mover (- (swizzle root :xz) (swizzle interaction :xz)))
          (mover-d (sqrt (dot from-mover from-mover)))
@@ -1976,34 +2025,45 @@
                    (* (- 1.0 (smoothstep (* 0.18 m-rad) m-rad mover-d)) flex)
                    0.0))
          (away (/ from-mover (max mover-d 0.08)))
-         (parted (+ rest (vec3 (* (swizzle away :x) 0.34 push)
-                               (* -0.45 ly push)
-                               (* (swizzle away :y) 0.34 push))))
-         (bend (* 0.42 flex))
-         (flutter (* 0.14 flex))
-         (current (+ parted (blade-sway parted root bend flutter
-                                        (swizzle camera-position :w))))
-         (previous (+ parted (blade-sway parted root bend flutter
-                                         (swizzle relief :z))))
+         (separation (if (and floating (> m-rad 0.0))
+                         (* 0.42 (- 1.0 (smoothstep 0.0 m-rad mover-d))) 0.0))
+         (parted (+ offset
+                    (vec3 (* (swizzle away :x) (+ (* 0.34 push) separation))
+                          (* -0.45 ly push)
+                          (* (swizzle away :y) (+ (* 0.34 push) separation)))))
+         (now (swizzle camera-position :w))
+         (last (swizzle relief :z))
+         (now-offset (+ parted
+                        (if floating (pad-bob hue-v now)
+                            (shoot-sway root flex now (swizzle i1 :y)))))
+         (then-offset (+ parted
+                         (if floating (pad-bob hue-v last)
+                             (shoot-sway root flex last (swizzle i1 :z)))))
+         (current (+ root now-offset))
          (n-world (normalize (vec3 rnx (swizzle ln :y) rnz)))
          ;; Subtle per-blossom colour & luminance variety.
-         (tint-var (if (> part 1.5)
+         (tint-var
+           (if (> part 3.5)
+               (mix (vec3 0.86 0.94 0.94) (vec3 1.16 1.04 0.80) hue-v)
+             (if (> part 1.5)
                        (vec3 (+ 0.94 (* 0.12 hue-v))
                              (+ 0.95 (* 0.10 (fract (* hue-v 3.7))))
                              (+ 0.93 (* 0.14 (fract (* hue-v 5.3)))))
                        (vec3 (+ 0.92 (* 0.16 hue-v)) 1.0
-                             (+ 0.92 (* 0.14 (- 1.0 hue-v))))))
+                             (+ 0.92 (* 0.14 (- 1.0 hue-v)))))))
          (here-clip (* view-proj
-                       (vec4 (- current (swizzle camera-position :xyz)) 1.0))))
+                       (vec4 (+ (- root (swizzle camera-position :xyz))
+                                now-offset) 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output world-position current)
     (set-output surface-normal n-world)
     (set-output albedo (srgb (* col0 tint-var)))
-    (set-output part-ao (vec2 part ao))
+    (set-output part-ao (vec4 part ao (if pad (swizzle v2 :w) 0.0) hue-v))
     (set-output here here-clip)
     (set-output then
                 (* previous-view-proj
-                   (vec4 (- previous (swizzle previous-camera-position :xyz))
+                   (vec4 (+ (- root (swizzle previous-camera-position :xyz))
+                            then-offset)
                          1.0)))))
 
 (define-shader flower-fragment
@@ -2011,7 +2071,7 @@
      :inputs ((world-position :vec3 :location 0)
               (surface-normal :vec3 :location 1)
               (albedo :vec3 :location 2)
-              (part-ao :vec2 :location 3)
+              (part-ao :vec4 :location 3)
               (here :vec4 :location 4)
               (then :vec4 :location 5))
      :outputs ((color :vec4 :location 0)
@@ -2038,13 +2098,31 @@
          (part (swizzle part-ao :x))
          (ao (swizzle part-ao :y))
          (is-petal (and (> part 1.5) (< part 2.5)))
-         (is-disc (> part 2.5))
+         (is-disc (and (> part 2.5) (< part 3.5)))
+         (is-pad (and (> part 3.5) (< part 4.5)))
+         (reed (> part 4.5))
          ;; Fine floret micro-grain on golden flower discs up close.
          (disc-grain (if is-disc
                          (+ 0.82 (* 0.34 (value-noise
                                           (* (swizzle world-position :xz) 210.0))))
                          1.0))
-         (base-col (* albedo disc-grain))
+         ;; A slim network of raised veins and last summer's copper
+         ;; flecks. Back off the sub-centimetre pattern before it aliases.
+         (pad-col (only-where is-pad albedo
+                    (let* ((rib (swizzle part-ao :z))
+                           (seed (swizzle part-ao :w))
+                           (detail (- 1.0 (smoothstep 1.5 6.0 dist)))
+                           (fleck (value-noise (* (swizzle world-position :xz)
+                                                112.0)))
+                           (bronze (smoothstep 0.60 0.91 seed))
+                           (veins (- 1.0 (smoothstep 0.0 0.12 rib)))
+                           (freckle (smoothstep 0.68 0.86 fleck))
+                           (mottle (+ 0.92 (* 0.16 fleck) (* 0.22 veins)
+                                      (* -0.21 freckle)))
+                           (tint (mix (vec3 1.0 1.0 1.0)
+                                      (vec3 1.12 0.78 0.65) bronze)))
+                      (* albedo tint (mix 1.0 mottle detail)))))
+         (base-col (* pad-col disc-grain))
          (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
          (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
          (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
@@ -2067,18 +2145,19 @@
                                   (swizzle world-gi :w) h-lit opp-h
                                   bounce-albedo cast 0.0))
          ;; Soft wrapped diffuse on delicate translucent petals.
-         (ndotl (if is-petal
+         (ndotl (if (or is-petal reed)
                     (clamp (/ (+ (dot n l) 0.24) 1.24) 0.0 1.0)
                     (clamp (dot n l) 0.0 1.0)))
          ;; Silky backlit subsurface glow through thin flower petals!
          (toward (clamp (dot view l) 0.0 1.0))
          (back-n (clamp (/ (+ (dot (* -1.0 n) l) 0.35) 1.35) 0.0 1.0))
-         (sss (if is-petal
+         (sss (if (or is-petal reed)
                   (* (vec3 (sqrt (swizzle base-col :x))
                            (sqrt (swizzle base-col :y))
                            (sqrt (swizzle base-col :z)))
                      sun-light
-                     (* cast ao (+ (* 0.58 (expt toward 2.4))
+                     (* cast ao (if reed 0.82 1.0)
+                                (+ (* 0.58 (expt toward 2.4))
                                    (* 0.24 back-n))))
                   (vec3 0.0 0.0 0.0)))
          ;; Delicate waxy sheen on cupped petals (buttercup & daisy highlights).
@@ -2088,10 +2167,22 @@
                       (* cast ao 0.16
                          (expt (clamp (dot n half-v) 0.0 1.0) 28.0)))
                    (vec3 0.0 0.0 0.0)))
+         ;; The wax film reflects skylight even when a leaf is in
+         ;; shade. Keep the flash grazing the lifted rim tight.
+         (wax (only-where is-pad (vec3 0.0 0.0 0.0)
+                (let* ((grazing (- 1.0 (clamp (dot n to-eye) 0.0 1.0)))
+                       (flash (expt (max 0.0 (dot n half-v)) 86.0)))
+                  (+ (* (swizzle ambient :xyz) ao
+                        (+ 0.028 (* 0.22 grazing grazing grazing)))
+                     (* (swizzle sun-specular :xyz) cast ao 0.39 flash)))))
          (lit (+ (* base-col (+ (* sky ao)
                                 (* sun-light (* ndotl cast ao))
                                 (lamp-light lamp lamp-color world-position n)))
-                 sss spec)))
+                 ;; Both sides of a culm catch the sky. A loose
+                 ;; seed head is lit around its whole circumference.
+                 (* (if reed (if (> part 5.5) 0.54 0.25) 0.0)
+                    base-col (+ sky (* sun-light cast)))
+                 sss spec wax)))
     (set-output color (vec4 (hazed lit world-position eye fog-color
                                    (swizzle sky-sun :xyz) relief)
                             1.0))
