@@ -349,20 +349,54 @@
        (ripple-octave xz 4.90 0.96 -0.28 (uint 14) footprint)
        (+ 0.16 (* 0.50 chop)))))
 
+;;; Isotropic little pores. The three nearest vertices of the triangle
+;;; each carry a smooth, compact disc that goes to zero at the opposite
+;;; edge. There is no horizontal or vertical ledge in a line of bubbles.
+(define-shader-function foam-disc (corner p lane)
+  (let* ((d (- p corner))
+         (r (vec2 (- (swizzle d :x) (* 0.5 (swizzle d :y)))
+                  (* 0.8660254 (swizzle d :y))))
+         (k (max 0.0 (- 0.75 (dot r r))))
+         (v (- (plant-hash (cell-identity corner) lane) 0.5)))
+    (* v k k k)))
+
+(define-shader-function foam-froth (point lane)
+  (let* ((p (vec2 (+ (swizzle point :x) (* 0.5773503 (swizzle point :y)))
+                  (* 1.1547005 (swizzle point :y))))
+         (a (floor p))
+         (ab (+ a (vec2 1.0 1.0)))
+         (split (fract p))
+         (c (+ a (if (> (swizzle split :x) (swizzle split :y))
+                     (vec2 1.0 0.0) (vec2 0.0 1.0)))))
+    (* 2.85 (+ (foam-disc a p lane) (foam-disc ab p lane)
+               (foam-disc c p lane)))))
+
 ;;; The broken white of the foam: noise, 0 to 1, whose middle contours are
 ;;; the lace that foam first gathers along (X).  The broad noise also makes
 ;;; a low billow: Y its height, ZW its analytic gradient, filtered to flat
 ;;; before it becomes subpixel.  Coverage has its own mean-coverage fade.
 (define-shader-function foam-pattern (xz footprint)
   (let* ((broad (wave-noise (* xz 1.5) (uint 21)))
-         (fine (wave-noise (* xz 3.8) (uint 22)))
-         (froth (wave-noise (* xz 7.8) (uint 23)))
+         ;; Fold the finer scales around the billows. Opposed
+         ;; rotations keep the lace off the axes of the noise grid.
+         (fold (+ xz (* 0.058 (swizzle broad :yz))))
+         (turned (vec2 (dot fold (vec2 0.81 -0.59))
+                       (dot fold (vec2 0.59 0.81))))
+         (fine (wave-noise (* turned 4.1) (uint 22)))
+         (froth (foam-froth (+ (* fold 10.1) (* (swizzle fine :yz) 0.27))
+                             (uint 23)))
+         (fizz (only-where (< footprint 0.035) 0.0
+                (* (foam-froth (* turned 25.0) (uint 70))
+                   (- 1.0 (smoothstep 0.012 0.035 footprint)))))
          (resolved (- 1.0 (smoothstep 0.25 0.6 (* 1.3 footprint)))))
-    (vec4 (+ (* 0.48 (swizzle broad :x))
+    (vec4 (+ (* 0.37 (swizzle broad :x))
              (* 0.32 (swizzle fine :x))
-             (* 0.20 (swizzle froth :x)))
+             (* 0.31 (+ 0.5 froth)) (* 0.32 fizz))
           (+ 0.5 (* resolved (- (swizzle broad :x) 0.5)))
-          (* (swizzle broad :yz) (* 1.3 resolved)))))
+          (* (+ (swizzle broad :yz)
+                (* 0.82 (vec2 (dot (swizzle fine :yz) (vec2 0.81 0.59))
+                              (dot (swizzle fine :yz) (vec2 -0.59 0.81))))
+                (* (vec2 -1.6 1.1) fizz)) (* 2.2 resolved)))))
 
 ;;; How much of a place foam covers, from how much the water there sheds
 ;;; (SOURCE) and the foam's noise: organic aerated froth along middle contours
@@ -377,7 +411,8 @@
          (threshold (- 0.80 (* 0.40 amount)))
          (blotched (* (smoothstep threshold (+ threshold 0.16) pattern)
                       (smoothstep 0.32 0.58 amount))))
-    (* (max laced blotched) (mix 0.55 0.95 amount))))
+    (* (smoothstep 0.002 0.11 source)
+       (max laced blotched) (mix 0.51 0.94 amount))))
 
 ;;; White water drawn out along the current, at a heading of ANGLE radians.
 ;;; Turning the world's coordinates by an angle that varies from place to
@@ -552,8 +587,21 @@
          ;; water moves at its own pace.  The current already runs as the
          ;; root of the depth at each sample; between samples the last of
          ;; the shallows lags a little.
-         (current (* downstream (max speed 0.3)
-                     (mix 0.6 1.0 (smoothstep 0.02 0.25 depth))))
+         ;; The shore field points down the travel-time gradient.
+         ;; Carry the foam with the arriving water, then draw it back
+         ;; more slowly, before the next breaker catches it.
+         (coast (only-where (and (> swell 0.8) (< depth 8.0))
+                    (vec4 0.0 0.0 0.0 0.0) (shore-field xz)))
+         (coast-mask (sqrt (dot (swizzle coast :zw) (swizzle coast :zw))))
+         (coast-gate (* coast-mask (smoothstep 0.8 0.97 swell)
+                        (- 1.0 running)))
+         (coast-wave (shore-cycle (swizzle coast :x) time))
+         (runup (* (swizzle coast :zw) (- 1.0 running)
+                   (smoothstep 0.8 0.97 swell)
+                   (- 1.0 (smoothstep 0.8 3.2 depth))))
+         (current (+ (* downstream (max speed 0.3)
+                        (mix 0.6 1.0 (smoothstep 0.02 0.25 depth)))
+                     (* runup (+ 0.22 (* 0.61 (swizzle coast-wave :x))))))
          ;; Any genuinely flowing stream descending a noticeable grade breaks
          ;; into directional riffles and aerated rapids rather than looking
          ;; like a tilted sheet of flat lake glass.
@@ -604,9 +652,18 @@
                                     (uint 49)) :x))
          (gust-fbm (+ (* 0.52 g-n0) (* 0.32 g-n1) (* 0.16 g-n2)))
          (gusts (mix 0.38 1.22 (smoothstep 0.28 0.76 gust-fbm)))
+         ;; The short wind lines still glitter in the lee of the
+         ;; longer waves. Retire their variance above a few cm.
+         (catspaw
+           (only-where (and (> swell 0.12) (< footprint 0.045))
+               (vec3 0.0 0.0 0.0)
+             (ripple-weight
+               (ripple-octave (+ xz (* (vec2 -0.17 0.14) time))
+                              14.7 0.67 -0.74 (uint 78) footprint)
+               (* 0.29 swell (- 1.0 (smoothstep 0.025 0.045 footprint))))))
          (still
            (only-where (< running 1.0) (vec3 0.0 0.0 0.0)
-             (+ (ripple-octave (- xz (* wind time)) 1.10 0.80 0.60
+             (+ catspaw (ripple-octave (- xz (* wind time)) 1.10 0.80 0.60
                                (uint 41) footprint)
                 (ripple-weight
                   (ripple-octave (+ xz (* (vec2 0.17 -0.36) time))
@@ -686,9 +743,9 @@
          ;; grow livelier before they break.
          ;; A protected bay carries fine wavelets with long quiet
          ;; stretches between them. The sea retains its full wind.
-         (inland (* (- 1.0 (smoothstep 0.16 0.70 waves)) (- 1.0 running)))
+         (inland (* (- 1.0 (smoothstep 0.16 0.70 swell)) (- 1.0 running)))
          (calm (* inland (mix 0.99 0.55 (smoothstep 0.6 4.5 depth))))
-         (wind-strength (* (+ 0.015 (* 0.038 gusts) (* 0.10 swell))
+         (wind-strength (* (+ 0.015 (* 0.038 gusts) (* 0.079 swell))
                            (- 1.0 (* 0.74 calm))))
          (flow-strength (+ (mix 0.072 0.165 lively) (* 0.30 rapids)))
          (ripples (+ (ripple-weight still (* wind-strength
@@ -697,13 +754,9 @@
          ;; Long fronts follow the depth-timed coast, not one wind bearing
          ;; through every bay. This is a small normal ripple and a foam
          ;; source, never a second displacement/buoyancy model.
-         (coast (shore-field xz))
-         (coast-mask (sqrt (dot (swizzle coast :zw) (swizzle coast :zw))))
-         (coast-gate (* coast-mask (smoothstep 0.8 0.97 swell)
-                        (- 1.0 running)))
-         (coast-wave (shore-cycle (swizzle coast :x) time))
+         (roll (+ 1.0 (* 0.74 (swizzle coast-wave :x))))
          (coast-slope (* (swizzle coast :zw)
-                         (* 0.065 (smoothstep 0.8 0.97 swell)
+                         (* 0.135 roll (smoothstep 0.8 0.97 swell)
                             (- 1.0 running)
                             (- 1.0 (smoothstep 1.5 8.0 depth))
                             (sin (* 1.208305 (+ time (swizzle coast :x)))))))
@@ -835,8 +888,12 @@
                          (mix 0.22 0.60 running))
                       (* 0.70 closure-here
                          (- 1.0 (smoothstep 0.0 0.45 (swizzle mirrored :y))))))
+         ;; A duller sky in sheltered water and a soft, hazy band
+         ;; as the wind ripples disappear into the distant sea.
          (soft-sky (mix sky (* (swizzle fog-color :xyz) 1.08)
-                        (* 0.28 calm (- 1.0 frozen))))
+                        (* (- 1.0 frozen)
+                           (max (* 0.28 calm) (* 0.39 swell
+                                (smoothstep 0.1 2.0 footprint))))))
          (beyond (mix (mix (mix soft-sky hill-radiance hill-hit)
                            tree-radiance tree-hit)
                       bank (* banked (- 1.0 frozen))))
@@ -972,8 +1029,8 @@
          (extinction (water-extinction running rapids))
          (through (exp (* extinction (- 0.0 below))))
          (lit-through (exp (* extinction (- 0.0 path))))
-         (tint (mix (srgb (vec3 0.05 0.10 0.075)) (srgb (vec3 0.09 0.12 0.08))
-                    running))
+         (tint (mix (srgb (vec3 0.05 0.10 0.075))
+                    (srgb (vec3 0.13 0.135 0.086)) (max running inland)))
          (body (* (mix tint (srgb (vec3 0.30 0.36 0.34)) (* 0.6 rapids))
                   (+ sky-light (* sun-light (max (swizzle light :y) 0.0)))))
          (scattered (* body (- (vec3 1.0 1.0 1.0) through)))
@@ -1020,11 +1077,24 @@
          (reach (+ 0.07 (* 0.06 (mix (sin (+ (* time 1.1) (* 9.0 stagger)))
                                      shore-crest open-sea))
                    (* 0.12 open-sea (max shore-crest 0.0))))
-         (lap (* (- 1.0 (smoothstep 0.01 reach depth)) (- 1.0 running)
-                 (+ 0.3 (* 0.4 swell))))
+         ;; The true bed is triangulated. At grazing angles a tiny
+         ;; difference from the analytic depth moves a waterline by
+         ;; metres. Let the moving fringe follow the actual contact.
+         (wash-depth (min depth (* below (max 0.08 (abs (swizzle view :y))))))
+         (rim (- 1.0 (smoothstep 0.0 0.16 wash-depth)))
+         (shore-grain (only-where (and (> rim 0.0) (< footprint 0.2))
+                         0.5
+                        (swizzle (wave-noise (* xz 2.1) (uint 73)) :x)))
+         (lacy-edge (* 0.025 rim (- 1.0 frozen) (- 1.0 shore-grain)))
+         (lap (* (- 1.0 (smoothstep 0.008 (max 0.02 reach)
+                                    (+ wash-depth lacy-edge))) (- 1.0 running)
+                 (+ 0.23 (* 0.48 swell))))
+         ;; Keep a dense, broken lip on the crest, a thinner film
+         ;; following it and clear water in the trough.
          (surf (* open-sea (- 1.0 running)
                   (- 1.0 (smoothstep 0.4 3.0 depth))
-                  (smoothstep 0.1 0.7 shore-crest) 0.75))
+                  (+ (* 0.63 (smoothstep 0.44 0.92 shore-crest))
+                     (* 0.22 coast-gate (swizzle coast-wave :y)))))
          (whitecap (* open-sea (smoothstep 0.6 0.95 crest) 0.35))
          (source (* (clamp (max (max (max (churn descent) trail)
                                      (max fringe lap))
@@ -1111,7 +1181,7 @@
          ;; A few centimetres of relief, only on thick foam, and a little
          ;; shade in the hollows.  Its analytic gradient remains legal
          ;; inside the flow branch and dies away with the footprint.
-         (foam-slope (* (swizzle foam-detail :zw) 0.06 foam-dense crisp))
+         (foam-slope (* (swizzle foam-detail :zw) 0.10 foam-dense crisp))
          (foam-normal (normalize (- n (vec3 (swizzle foam-slope :x) 0.0
                                             (swizzle foam-slope :y)))))
          (foam-crease (- 1.0 (* 0.14 foam-dense crisp
@@ -1347,7 +1417,10 @@
                            (mix 1.0 (- 1.0 (smoothstep 0.10 0.24 sheet-slope))
                                 shallow-smear)
                            1.0))
-         (alpha (* depth-alpha scene-soft perched-cull))
+         (damp-rim (mix 1.0
+                        (smoothstep 0.0 (+ 0.035 (* 2.5 lacy-edge)) wash-depth)
+                        (* open-sea (- 1.0 running))))
+         (alpha (* depth-alpha scene-soft damp-rim perched-cull))
          ;; The pattern last frame lay upstream by the current's drift.
          (interval (clamp (- time (swizzle relief :z)) 0.0 0.1))
          (before (+ world (* (- 1.0 frozen)

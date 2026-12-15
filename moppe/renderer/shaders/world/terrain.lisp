@@ -1723,15 +1723,26 @@
 ;;; The direction's length carries the coastal/coherence mask, not a unit
 ;;; vector across a headland's conflicting arrivals. This shapes materials
 ;;; only: the shared CPU/GPU Gerstner surface remains the physical water.
+;;; One texel spans 156 m in an 80 km world. With eight fractional
+;;; filter bits a breaker would step 61 cm at a time. Interpolate the
+;;; arrival times in float before evaluating the wave phase. Keep the
+;;; same periodic node centres for the wash on land and the wet side.
 (define-shader-abstraction shore-field (xz)
   `(only-where (> (swizzle size :z) 0.0) (vec4 0.0 0.0 0.0 0.0)
-     (sample-level shore-surf linear-repeat
-                    (+ (/ ,xz (* (swizzle size :xy)
-                                  (vec2 (swizzle scale :x)
-                                        (swizzle scale :z))))
-                       (/ (vec2 0.5 0.5) (max (swizzle size :zw)
-                                              (vec2 1.0 1.0))))
-                    0.0)))
+     (let* ((surf-size (swizzle size :zw))
+            (pitch (vec2 (swizzle scale :x) (swizzle scale :z)))
+            (grid (* ,xz (/ surf-size (* (swizzle size :xy) pitch))))
+            (lo (floor grid))
+            (f (fract grid))
+            (a (uvec2 (wrap lo surf-size)))
+            (b (uvec2 (wrap (+ lo (vec2 1.0 1.0)) surf-size)))
+            (ab (uvec2 (swizzle b :x) (swizzle a :y)))
+            (ba (uvec2 (swizzle a :x) (swizzle b :y))))
+       (mix (mix (texel-load shore-surf a) (texel-load shore-surf ab)
+                 (swizzle f :x))
+            (mix (texel-load shore-surf ba) (texel-load shore-surf b)
+                 (swizzle f :x))
+            (swizzle f :y)))))
 
 ;;; Positive travel time offshore, negative on land: time + travel sends
 ;;; the fronts toward the shore, slowing with sqrt(g * depth). The second
@@ -2245,7 +2256,7 @@
           (rain (swizzle road-batter :z))
           ;; Even in fair weather, only flat damp trail hollows hold subtle
           ;; moisture; rain fills flat depressions naturally.
-          (puddle (* (max rain 0.14) (dry-ground-puddle-pot ,dry)))
+          (rain-pool (* (max rain 0.14) (dry-ground-puddle-pot ,dry)))
           ;; The sea leaves a dark film on its low shore. Its footprint is
           ;; coarse, so actual elevation confines it to the last half metre
           ;; above water, and the original sheet excludes nearby freshwater.
@@ -2274,6 +2285,14 @@
                    (- 1.0 (smoothstep (- wash-height 0.12)
                                       (+ wash-height 0.08) above-sea))
                    (smoothstep -0.12 0.0 above-sea)))))
+          ;; A retreating sheet briefly polishes the sand. The
+          ;; dark wet band is wider and dries more slowly than this
+          ;; thin sky reflection right at the foot of the beach.
+          (polish (* 0.80 swash
+                     (- 1.0 (smoothstep 0.01 0.22 above-sea))
+                     (smoothstep 0.94 0.997 (swizzle normal :y))
+                     (smoothstep 0.32 0.94 swash)))
+          (puddle (max rain-pool polish))
           (wet (max rain (* 0.9 swash)))
           (powder (dry-ground-powder ,dry))
           (snow-raw (swizzle powder :x))
