@@ -99,18 +99,19 @@ ground and the grass medium both call, so blades turn with the ground under
 them.
 
 The terrain and road ribbon share the same snow material in
-`shaders/terrain-snow.lisp`. It owns climatic coverage, wind-carved drifts,
-packed tracks, crystal glints and the response to sun and sky. The ground
+`shaders/world/terrain-snow.lisp`. It owns climatic coverage, wind-carved
+drifts, packed tracks, crystal glints and lighting. The ground
 still applies its cliff, shore and tread masks in the usual material order.
 The snow-free pipeline experiment and its M5 measurements are recorded in
 [Metal shader profiling](metal-shader-profiling.md#snow-free-terrain-experiment).
 
 Both the terrain and the near road ribbons read their static dry surface
 (biomes, geology, road surfacing, earthwork batters, macro normals, snow
-coverage, wetness darkening, pothole potential and fine-grain slope
-strength) from a shared world-space material cache (`terrain-bake` in
-`world.lisp`). Four 1024×2560 RGBA8 attachments pack five scrolling 512×512
-toroidal rings (spanning 20, 100, 400, 1600 and 3600 m on a 10 km world,
+coverage, wetness darkening, puddle potential, fine-grain slope strength
+and the share of exposed ash or granite) from a shared world-space material
+cache (`terrain-bake` in `world/terrain.lisp`). Four 1024×2560 RGBA8
+attachments pack five scrolling 512×512 toroidal rings (spanning
+20, 100, 400, 1600 and 3600 m on a 10 km world,
 stretched on larger ones; each with 510 active texels and a 1-texel wrap
 border) around one periodic 1024×1024 global world tile (1022 active texels
 plus border). A ring's texels that span several pixels are read through a
@@ -123,18 +124,28 @@ rain, coastal swash, vehicle snow tracks, shadows, lighting and haze. Set
 comparisons. The renderer creates only the selected terrain and road
 pipelines at startup. Test both settings after changing either family.
 
-Everything finer than the terrain's samples comes from one 512-texel tiling
-sheet made at start-up (`render/ground_detail.hh`): grain, that grain's
-slope, and a cellular mosaic of stones. A fragment reads it at four scales,
-2.7 to 700 metres a tile, each a whole number of tiles across the world and
-turned by its own lattice step; the grain mottles colour and moves every
-boundary, the slope tilts the lit normal so raking light finds relief, and
-the mosaic is pebbles, flagstones, and dry tufts. The sheet has no mipmaps:
-nothing in it is finer than eight texels, and each scale fades to the
-sheet's mean as a pixel grows past its finest wavelength. Those four
-fetches replaced about a dozen evaluations of sine-hashed value noise at
-the same GPU time (the scene pass on an M2 Pro at 1600x900: 2.90 ms against
-2.85 on bare fell).
+The close surface shares one generated material atlas with the grass
+(`render/ground_detail.hh` and `shaders/world/ground-detail.lisp`). A
+1152-square linear RGBA8 texture holds four 512-square tiles, each with
+32 texels of wrapping border. The last of seven mip levels puts the seam
+exactly on texel centres. One more level would blend adjacent materials.
+The atlas takes 6.75 MiB including mips. Its tiles hold
+
+- grain, its slope and a mosaic of stones, read at four scales from 2.7
+  to 700 metres a tile, each turned by a different integer lattice step
+- soil height, the two differences of that height and a mat of short leaves
+- folded mineral bands, their slopes and colonies of lichen
+- separate masks for fallen birch leaves, straw, chips and contact shade.
+
+The coarse fields decide which material wins. At boot height the remaining
+layers resolve at the pixel footprint. Interpolating eye-relative positions
+before adding the phase keeps millimetre detail stable on the 80 km map.
+A single bounded parallax step seats the litter in the soil. The ash and
+granite shares occupy the negative and positive halves of the fourth byte
+of the slope attachment. Wind grooves are reconstructed on visible snow.
+Granite joints use the same coordinates for broad staining in the cache
+and narrow bevels on screen. None of this changes the collision surface.
+Both meshes use the same filtered patches when the camera pulls back.
 
 Water is designed afresh rather than ported from the old renderer.
 `draw_ocean` first copies the opaque scene's colour and depth out

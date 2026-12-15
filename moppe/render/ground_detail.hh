@@ -18,8 +18,7 @@ namespace moppe::render {
   //        between `stone_floor` and 1, rounding off over its shoulders
   //        to 0 in the seams
   //
-  // Nothing in it is finer than eight texels across, so a reader may fade
-  // a scale out by its footprint instead of needing mipmaps.
+  // This is the upper left tile of the filtered material atlas below.
   struct GroundDetail {
     // Texels a side; cells a side of the stone mosaic; the least tone a
     // stone's face has.
@@ -32,6 +31,22 @@ namespace moppe::render {
   };
 
   GroundDetail make_ground_detail ();
+
+  // One binding for both the terrain and the plants. Each periodic tile
+  // owns its border through mip 6, even under trilinear filtering.
+  //
+  //   grain and stone mosaic | soil height, slopes and root mat
+  //   granite and lichen     | birch leaves, straw, chips and contact shade
+  struct GroundAtlas {
+    static constexpr int border = 32;
+    static constexpr int stride = GroundDetail::size + 2 * border;
+    static constexpr int size = 2 * stride;
+    static constexpr int levels = 7;
+
+    std::vector<std::uint8_t> pixels;
+  };
+
+  GroundAtlas make_ground_atlas ();
 }
 
 #endif

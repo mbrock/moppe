@@ -242,4 +242,254 @@ namespace moppe::render {
       }
     return detail;
   }
+
+  namespace {
+    constexpr int ground_side = GroundDetail::size;
+    constexpr int ground_pixels = ground_side * ground_side;
+    // Stamps take two nine-bit coordinates from each hash.
+    static_assert (ground_side == 512);
+    constexpr unsigned ground_mask = ground_side - 1;
+
+    // Integer texel coordinates wrap before a feature touches the tile.
+    // Neighbours, centroids and all stamps therefore cross the repeat.
+    std::size_t ground_texel (int x, int y) {
+      return std::size_t (detail_wrap (y, ground_side)) * ground_side +
+             detail_wrap (x, ground_side);
+    }
+
+    using GroundTile = std::vector<std::uint8_t>;
+
+    // Put the continuous slope of the very same height field into GB.
+    // The pair is biased so averaging four texels also averages the
+    // normal's tilt. A holds the surface-specific pigment.
+    void bake_slopes (GroundTile& tile) {
+      const auto read = [&] (int x, int y) {
+        return int (tile[4 * ground_texel (x, y)]);
+      };
+      for (int y = 0; y < ground_side; ++y)
+        for (int x = 0; x < ground_side; ++x) {
+          const auto offset = 4 * ground_texel (x, y);
+          const auto du = read (x + 1, y) - read (x - 1, y);
+          const auto dv = read (x, y + 1) - read (x, y - 1);
+          tile[offset + 1] = std::uint8_t (std::clamp (128 + du, 0, 255));
+          tile[offset + 2] = std::uint8_t (std::clamp (128 + dv, 0, 255));
+        }
+    }
+
+    // Work in the detail lattice's texels. The same gradient sheet makes
+    // two very different reliefs. Stretched, slightly folded octaves of
+    // parallel mineral bands for the rock, and short grains, packed clods
+    // and deep pores in the earth. The two rotate separately on the land.
+    void ground_tiles (const GroundTile& noise,
+                       GroundTile& earth,
+                       GroundTile& slab) {
+      const auto signal = [&] (int x, int y) {
+        return (int (noise[4 * ground_texel (x, y)]) - 128) / 255.0f;
+      };
+      for (int y = 0; y < ground_side; ++y)
+        for (int x = 0; x < ground_side; ++x) {
+          const auto at = ground_texel (x, y);
+          const auto silt = signal (3 * y, 3 * x);
+          const auto crumbs = signal (7 * x - y, 7 * y + x);
+          const auto dust =
+            detail_unit (detail_hash (x, y, 331)).numerical_value_in (one) -
+            0.5f;
+          const auto pore = std::abs (signal (x + 5 * y, y - 5 * x));
+          const auto clod = std::min (0.50f, 0.87f * pore + 0.28f * silt);
+          earth[4 * at] = detail_byte (0.29f + 0.71f * clod + 0.28f * crumbs +
+                                       0.22f * dust + 0.2f * signal (x, y));
+
+          const auto warp = int (16.0f * signal (x, y));
+          const auto band = signal (x, 5 * y + warp);
+          const auto flake = signal (3 * x, 14 * y + warp * 2);
+          const auto scratch = signal (x, 26 * y + warp * 3);
+          slab[4 * at] = detail_byte (0.51f + 0.34f * band + 0.24f * flake +
+                                      0.17f * scratch + 0.22f * dust +
+                                      0.27f * signal (x - y, x + y));
+        }
+    }
+
+    // Bent, overlapping leaves of the low mat. A rosette is a handful
+    // of tapered strokes in texel space. Draw from a dim centre to the
+    // tips that catch the light; preserve that coverage for the mips.
+    void root_mat (GroundTile& earth) {
+      for (int root = 0; root < 780; ++root) {
+        const auto seed = detail_hash (root, 91, 13);
+        const int ox = int (seed & ground_mask);
+        const int oy = int ((seed >> 9) & ground_mask);
+        const auto size = 0.65f + float (seed >> 18) / 24576.0f;
+        const auto& lean = detail_directions[detail_hash (root, 93, 2) & 15u];
+        for (int stem = 0; stem < 15; ++stem) {
+          const auto h = detail_hash (root, stem, 368);
+          const auto& d = detail_directions[h & 15u];
+          const auto reach = size * (5.0f + float ((h >> 4) & 255u) / 24.0f);
+          const auto bend = reach * (float ((h >> 12) & 255u) / 360.0f - 0.36f);
+          const auto value = 0.48f + float (h >> 20) / 8192.0f;
+          const int steps = int (reach * 1.6f);
+          for (int i = 0; i <= steps; ++i) {
+            const auto t = float (i) / steps;
+            const auto along = reach * t;
+            const auto arc = bend * t * t;
+            const auto x = ox + d[0] * along - d[1] * arc + lean[0] * t * 3.0f;
+            const auto y = oy + d[1] * along + d[0] * arc + lean[1] * t * 3.0f;
+            const auto radius = (0.32f + 2.3f * t * (1.0f - t)) * size;
+            const int cx = int (std::lround (x));
+            const int cy = int (std::lround (y));
+            for (int v = cy - 1; v <= cy + 1; ++v)
+              for (int u = cx - 1; u <= cx + 1; ++u) {
+                const auto dx = x - u;
+                const auto dy = y - v;
+                const auto dist = std::sqrt (dx * dx + dy * dy);
+                const auto cover =
+                  std::clamp (0.5f + radius - dist, 0.0f, 1.0f);
+                const auto tip =
+                  detail_byte (cover * value * (0.36f + 0.64f * t));
+                auto& at = earth[4 * ground_texel (u, v) + 3];
+                at = std::max (at, tip);
+              }
+          }
+        }
+      }
+    }
+
+    // Lichen colonies spread out from a few centres. Lobes overlap round
+    // a darker, older core. A second octave of fraying follows the stone.
+    void lichen_rosettes (const GroundTile& noise, GroundTile& slab) {
+      for (int colony = 0; colony < 27; ++colony) {
+        const auto seed = detail_hash (colony, 71, 0);
+        const int cx = int (seed & ground_mask);
+        const int cy = int ((seed >> 9) & ground_mask);
+        const int radius = 4 + int ((seed >> 18) % 17);
+        for (int lobe = 0; lobe < 20; ++lobe) {
+          const auto h = detail_hash (colony, lobe, 73);
+          const auto& d = detail_directions[h & 15u];
+          const auto reach = radius * float ((h >> 4) & 255u) / 256.0f;
+          const int ox = cx + int (d[0] * reach);
+          const int oy = cy + int (d[1] * reach);
+          const int r = 2 + int ((h >> 12) % (radius / 2));
+          for (int y = -r - 2; y <= r + 2; ++y)
+            for (int x = -r - 2; x <= r + 2; ++x) {
+              const auto at = ground_texel (ox + x, oy + y);
+              const auto fray =
+                noise[4 * ground_texel (12 * (ox + x), 12 * (oy + y))] / 84.0f;
+              const auto inside =
+                r - std::sqrt (float (x * x + y * y)) + fray - 1.0f;
+              const auto age = std::min (1.0f, reach / radius);
+              const auto pore =
+                float (
+                  noise[4 * ground_texel (5 * (ox + x), 5 * (oy + y)) + 3]) /
+                255.0f;
+              auto& value = slab[4 * at + 3];
+              value =
+                std::max (value,
+                          detail_byte ((0.34f + 0.42f * age + 0.28f * pore) *
+                                       std::clamp (inside, 0.0f, 1.0f)));
+            }
+        }
+      }
+      for (int i = 0; i < ground_pixels; ++i)
+        slab[4 * i] =
+          std::uint8_t (std::min (255, slab[4 * i] + slab[4 * i + 3] / 5));
+    }
+
+    enum class Scatter { Leaf, Straw, Chip };
+
+    // Coverage and contact shade travel together down the mip chain.
+    // Pale folded birch leaves, bent stalks and angular shale fragments
+    // have independent silhouettes and can take different local colours.
+    void scatter_layer (GroundTile& debris, Scatter kind, int count) {
+      const auto channel = static_cast<unsigned> (kind);
+      for (int i = 0; i < count; ++i) {
+        const auto h = detail_hash (i, channel, 241);
+        const auto variation = detail_hash (i, channel, 367);
+        const auto& d = detail_directions[h & 15u];
+        const int cx = int ((h >> 4) & ground_mask);
+        const int cy = int ((h >> 13) & ground_mask);
+        const auto f = detail_unit (variation).numerical_value_in (one);
+        const auto tone = 0.45f + 0.55f * float (h >> 22) / 1024.0f;
+        // Most fragments are grit. A few have enough of a flat
+        // face left for the sunlight to pick out a bevel.
+        const auto radius =
+          kind == Scatter::Chip ? 0.85f + 8.7f * f * f * f : 3.2f + 7.3f * f;
+        const auto width = kind == Scatter::Straw
+                             ? 0.25f + 0.34f * tone
+                             : radius * (0.27f + 0.4f * tone);
+        const int reach = int (radius) + 3;
+        for (int y = -reach; y <= reach; ++y)
+          for (int x = -reach; x <= reach; ++x) {
+            const auto u = (x * d[0] + y * d[1]) / radius;
+            const auto v = (y * d[0] - x * d[1]);
+            auto light = tone;
+            auto edge = (1.0f - std::abs (u)) * radius;
+            if (kind == Scatter::Leaf) {
+              // An off-centre midrib, pointed tip and a broader heel.
+              const auto rib = std::abs (v + u * u * 0.85f);
+              const auto taper =
+                std::min (0.91f - 0.91f * u, 1.38f * (1.0f - u * u));
+              const auto serration = ((x + 2 * y) & 3) * 0.17f;
+              edge = std::min (edge, width * taper - rib - serration);
+              light *= rib < 0.48f ? 1.3f : (v < 0.0f ? 0.78f : 1.0f);
+            } else if (kind == Scatter::Straw) {
+              const auto arch = u * u * (1.8f * tone - 0.48f);
+              edge = std::min (edge, width - std::abs (v - arch));
+            } else {
+              // A clipped corner, a bevel, then a different plane.
+              const auto flank = std::abs (v / width + 0.27f * u);
+              edge = std::min (
+                edge,
+                width * std::min (1.0f - flank, 1.48f - flank - std::abs (u)));
+              light *= 0.78f + 0.18f * u + (edge < 0.82f ? 0.29f : 0.0f);
+              if (v > width * (0.25f - 0.72f * u))
+                light *= 0.73f;
+            }
+            if (edge < -1.7f)
+              continue;
+            const auto at = ground_texel (cx + x, cy + y);
+            auto* p = &debris[4 * at];
+            const auto cover = std::clamp (edge + 0.5f, 0.0f, 1.0f);
+            p[channel] = std::max (p[channel], detail_byte (cover * light));
+            const auto toe = kind == Scatter::Straw ? 0.55f + 0.58f * edge
+                                                    : 0.86f + 0.55f * edge;
+            p[3] = std::max (p[3], detail_byte ((1.0f - cover) * toe));
+          }
+      }
+    }
+
+    void atlas_quadrant (GroundAtlas& atlas,
+                         const GroundTile& tile,
+                         int col,
+                         int row) {
+      constexpr int side = GroundAtlas::stride;
+      constexpr int pad = GroundAtlas::border;
+      for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x) {
+          const auto source = ground_texel (x - pad, y - pad);
+          const auto dest =
+            (y + row * side) * GroundAtlas::size + x + col * side;
+          std::copy_n (
+            tile.data () + 4 * source, 4, atlas.pixels.data () + 4 * dest);
+        }
+    }
+  }
+
+  GroundAtlas make_ground_atlas () {
+    const auto detail = make_ground_detail ();
+    GroundAtlas atlas;
+    atlas.pixels.resize (4 * GroundAtlas::size * GroundAtlas::size);
+    atlas_quadrant (atlas, detail.pixels, 0, 0);
+    GroundTile earth (4 * ground_pixels), slab (4 * ground_pixels);
+    ground_tiles (detail.pixels, earth, slab);
+    root_mat (earth);
+    lichen_rosettes (detail.pixels, slab);
+    bake_slopes (earth);
+    bake_slopes (slab);
+    atlas_quadrant (atlas, earth, 1, 0);
+    atlas_quadrant (atlas, slab, 0, 1);
+    GroundTile debris (4 * ground_pixels);
+    scatter_layer (debris, Scatter::Leaf, 55);
+    scatter_layer (debris, Scatter::Straw, 2080);
+    scatter_layer (debris, Scatter::Chip, 875);
+    atlas_quadrant (atlas, debris, 1, 1);
+    return atlas;
+  }
 }

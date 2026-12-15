@@ -1086,7 +1086,7 @@ build, test, and change the code; read this when working on a feature.
   walker steps across dry, and wading -- slower the deeper, pushed by
   the current -- and riding through rivers are held back
   (`water_surface_at` in walker.hh).
-- The ground (`ground-surface` in world.lisp; docs/nhal.md) is surfaced
+- The ground (`ground-surface` in world/terrain.lisp) is surfaced
   from the world's fields: turf, heath and stony fell above it, forest
   litter, soil, cobbles, sand along the water and silt on its bed, bedded
   rock, the trail, and snow on the highest level ground. There the powder
@@ -1094,9 +1094,16 @@ build, test, and change the code; read this when working on a feature.
   boulders, leaving their cleaved sides exposed. Small ice facets glint
   in direct sunlight, fading into the sheen as they get too small to
   resolve. Neither the snow nor its tracks rewrite the generated land.
-  The underlying grain is read at four scales from one generated
-  tiling sheet (`moppe/render/ground_detail.hh`: grain, its slope, a
-  mosaic of stones), which also tilts the lit normal.
+  At walking height look for individual birch leaves and straw on the
+  moss, dark earth under its lip, chalky lichen in granite fissures and
+  pale ash flecked with charcoal after fire. The [material atlas](nhal.md)
+  follows these transitions out into the hills. For a walking view use
+  `MOPPE_WALK_CAMERA=eyes tools/record /tmp/ground.mp4 gait`.
+  [A 34-second route](../tools/landscape.shots) covers the forest floor,
+  a granite slab, a burn scar, a limestone ridge, flowering heath and the
+  flight from one crown out over the forest on the default 80 km map.
+  Its header gives the command. Repeat with `--render-scale 0.35` after
+  `--` to expose popping, shimmer and changes of colour with distance.
 - Multiplayer (`moppe/game/companion.hh`, `moppe/game/companion_transport.*`,
   `moppe/game/companion_link.*`): up to eight players (one local + up to seven
   companions) share one world. `--multiplayer` (`MOPPE_MULTIPLAYER=1`)

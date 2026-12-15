@@ -1,0 +1,18 @@
+# A fixed route for material, vegetation and distance comparisons.
+# MOPPE_OPENING="$PWD/tools/landscape.shots" MOPPE_HUD=none \
+#   MOPPE_WEATHER=clear MOPPE_DAY=0 tools/record /tmp/land.mp4 opening \
+#   --clock 10.6 --seconds 34 -- --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+
+# 0 to 16 s. Check that the marks nearest the camera travel with the ground.
+shot moss eye 36711.8 127.85 35537.35 heading -95 pitch -31 hold 4 push .6
+shot slab eye 37129 117.5 34277.5 heading 22 pitch -26 hold 4 truck 4 sway 0
+shot fire eye 36233.4 162.38 35994.15 heading 11 pitch -15 hold 4 truck 7
+shot fell eye 36026 207 35410 heading 86 pitch -14 hold 4 push 12 sway 0
+
+# 16 to 21 s. Look down through the flowering tops into the next stand.
+shot ling eye 37402.4 120.9 35488.3 heading 158 pitch -14 hold 5 push 14 rise 3
+
+# 21 to 34 s. Follow the outline of one crown, then fly over the stands.
+shot crown eye 36721 153 35565 heading 28 pitch -11 hold 6 push -147 rise 5
+shot canopy eye 36721 512 35565 heading 50 pitch -27 hold 7 push 795 rise 9

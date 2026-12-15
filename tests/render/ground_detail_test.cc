@@ -1,12 +1,16 @@
 #include <moppe/render/ground_detail.hh>
+#include <moppe/render/texture_mips.hh>
 
 #include <tests/test.hh>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 
 namespace {
   using namespace moppe;
+  using render::GroundAtlas;
   using render::GroundDetail;
 
   constexpr int detail_size = GroundDetail::size;
@@ -99,4 +103,72 @@ MOPPE_TEST (ground_detail_stones_are_flat_faces_between_dark_seams) {
   MOPPE_CHECK (double (faces) / count > 0.2);
   MOPPE_CHECK (double (seams) / count > 0.03);
   MOPPE_CHECK (double (seams) / count < 0.3);
+}
+
+MOPPE_TEST (ground_atlas_wraps_each_material_at_every_sampled_mip) {
+  const auto atlas = render::make_ground_atlas ();
+  constexpr auto size = GroundAtlas::size;
+  MOPPE_CHECK (atlas.pixels.size () == size * size * 4);
+  const auto mips = render::build_rgba_mips (size, size, atlas.pixels, false);
+  for (int level = 0; level < GroundAtlas::levels; ++level) {
+    const auto& pixels = level == 0 ? atlas.pixels : mips[level - 1];
+    const int stride = GroundAtlas::stride >> level;
+    const int period = detail_size >> level;
+    // At level six the two half-texel gutters meet exactly at
+    // texel centres. One more level would leak adjacent materials.
+    MOPPE_CHECK (stride > period);
+    const auto pixel = [&] (int x, int y) {
+      return pixels.data () + 4 * (y * (size >> level) + x);
+    };
+    for (int tile = 0; tile < 4; ++tile) {
+      const int x = (tile % 2) * stride;
+      const int y = (tile / 2) * stride;
+      for (int i = 0; i < stride; ++i)
+        for (int j = 0; j < stride - period; ++j) {
+          const auto* col = pixel (x + j, y + i);
+          const auto* row = pixel (x + i, y + j);
+          MOPPE_CHECK (
+            std::equal (col, col + 4, pixel (x + j + period, y + i)));
+          MOPPE_CHECK (
+            std::equal (row, row + 4, pixel (x + i, y + j + period)));
+        }
+    }
+  }
+}
+
+MOPPE_TEST (ground_atlas_relief_matches_the_height_and_litter_is_sparse) {
+  const auto atlas = render::make_ground_atlas ();
+  const auto pixel = [&] (int tile, int x, int y) {
+    const int u = x + GroundAtlas::border + (tile % 2) * GroundAtlas::stride;
+    const int v = y + GroundAtlas::border + (tile / 2) * GroundAtlas::stride;
+    return atlas.pixels.data () + 4 * (v * GroundAtlas::size + u);
+  };
+  std::array<int, 4> coverage {};
+  int low_mat = 0, lichen = 0;
+  std::array<int, 2> relief {};
+  for (int y = 0; y < detail_size; ++y)
+    for (int x = 0; x < detail_size; ++x) {
+      for (int tile : { 1, 2 }) {
+        const auto* p = pixel (tile, x, y);
+        const int du = *pixel (tile, x + 1, y) - *pixel (tile, x - 1, y);
+        const int dv = *pixel (tile, x, y + 1) - *pixel (tile, x, y - 1);
+        MOPPE_CHECK (p[1] == std::clamp (128 + du, 0, 255));
+        MOPPE_CHECK (p[2] == std::clamp (128 + dv, 0, 255));
+        relief[tile - 1] += std::abs (du) + std::abs (dv);
+      }
+      low_mat += pixel (1, x, y)[3] > 48;
+      lichen += pixel (2, x, y)[3] > 48;
+      for (int c = 0; c < 4; ++c)
+        coverage[c] += pixel (3, x, y)[c] > 48;
+    }
+  constexpr int pixels = detail_size * detail_size;
+  for (int mask : coverage) {
+    MOPPE_CHECK (mask > pixels / 1000);
+    MOPPE_CHECK (mask < pixels / 3);
+  }
+  // A continuous mat broken by bare patches versus isolated colonies.
+  MOPPE_CHECK (low_mat > pixels / 4 && low_mat < 2 * pixels / 3);
+  MOPPE_CHECK (lichen > pixels / 100 && lichen < pixels / 6);
+  MOPPE_CHECK (relief[0] > relief[1]);
+  MOPPE_CHECK (relief[1] > 5 * pixels);
 }

@@ -12,7 +12,6 @@
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <string_view>
 
@@ -154,16 +153,15 @@ namespace moppe::nhal::world {
     fine_blit.label = "fine terrain tile blit";
     m_fine_blit = device.create_render_pipeline (fine_blit);
 
-    const render::GroundDetail detail = render::make_ground_detail ();
-    constexpr auto side = render::GroundDetail::size;
-    constexpr std::uint32_t mip_count = std::bit_width (unsigned (side));
+    const render::GroundAtlas detail = render::make_ground_atlas ();
+    constexpr auto side = render::GroundAtlas::size;
     const TextureDesc sheet { side,
                               side,
                               Format::rgba8_unorm,
                               usage_sampled,
                               1,
                               "ground detail",
-                              mip_count };
+                              render::GroundAtlas::levels };
     m_detail = device.create_texture (sheet);
     core::upload_rgba (device, m_detail, sheet, detail.pixels);
   }

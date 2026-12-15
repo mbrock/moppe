@@ -819,6 +819,7 @@ set(MOPPE_NHAL_WORLD_SHADER_MODULES
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/text.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/post.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/terrain-snow.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/ground-detail.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/terrain.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/gi.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/forest.lisp

@@ -569,7 +569,7 @@
                       (vec4 (- position (swizzle camera-position :xyz)) 1.0))))
      (set-output clip-position (clip current (swizzle temporal :zw)))
      (set-output world position)
-     (set-output surface-normal normal)
+     (set-output local-position (- position (swizzle camera-position :xyz)))
      (set-output field-uv (/ grid extent))
      (set-output here current)
      (set-output then
@@ -583,7 +583,7 @@
               (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
                (world :vec3 :location 0)
-               (surface-normal :vec3 :location 1)
+               (local-position :vec3 :location 1)
                (field-uv :vec2 :location 2)
                (here :vec4 :location 3)
                (then :vec4 :location 4))
@@ -606,7 +606,7 @@
      :inputs ((vertex-index :uint :built-in :vertex-index))
      :outputs ((clip-position :vec4 :built-in :position)
                (world :vec3 :location 0)
-               (surface-normal :vec3 :location 1)
+               (local-position :vec3 :location 1)
                (field-uv :vec2 :location 2)
                (here :vec4 :location 3)
                (then :vec4 :location 4))
@@ -628,7 +628,7 @@
               (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
                (world :vec3 :location 0)
-               (surface-normal :vec3 :location 1)
+               (local-position :vec3 :location 1)
                (field-uv :vec2 :location 2)
                (here :vec4 :location 3)
                (then :vec4 :location 4))
@@ -657,79 +657,6 @@
           (vec2 (swizzle (sample-level ,closure ,sampler stand-uv 0.0) :x)
                 (swizzle (sample-level ,litter ,sampler stand-uv 0.0) :x))
           ,have)))
-
-;;; -- the ground's detail ---------------------------------------------------
-;;;
-;;; Below the terrain's own samples the ground is read from one small tiling
-;;; sheet (render/ground_detail.hh): grain, the slope of that grain, and a
-;;; mosaic of stones.  A fragment reads it at four scales, each a whole
-;;; number of tiles across the world so the world's seam stays shut, and
-;;; each turned by a different lattice step so the scales never line up.
-;;; Across a world five kilometres wide:
-;;;
-;;;   micro    2.7 m a tile   grain from 4 cm, pebbles of 8 cm
-;;;   meso     17 m           hummocks from 27 cm, stones of half a metre
-;;;   macro    110 m          patches from 1.7 m
-;;;   region   700 m          drifts from 11 m
-;;;
-;;; The sheet has no mipmaps and needs none: nothing in it is finer than
-;;; eight texels, and a scale fades to the sheet's mean as its finest
-;;; wavelength nears the width of a pixel.  Four fetches so stand in for
-;;; the dozen evaluations of noise the ground would otherwise ask for, and
-;;; stay exact far from the origin, where a sine hash grows coarse.
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  ;; Tiles across the world along x and along z; a scale's count is the
-  ;; step's length.
-  (defparameter *detail-micro* '(1851.0 0.0))
-  (defparameter *detail-meso* '(263.0 129.0))
-  (defparameter *detail-macro* '(40.0 21.0))
-  (defparameter *detail-region* '(6.0 4.0))
-  (defun detail-tiles (lattice)
-    (sqrt (+ (* (first lattice) (first lattice))
-             (* (second lattice) (second lattice))))))
-
-;;; Integer multiple of the 5 km reference lattice so ground grain and stones
-;;; keep their physical size in metres on 10..160 km worlds while keeping the
-;;; periodic torus seam shut.
-(define-shader-function detail-world-scale (extent)
-  (max 1.0 (floor (+ (/ extent 5000.0) 0.5))))
-
-(define-shader-function turn-uv (uv a b)
-  (vec2 (- (* a (swizzle uv :x)) (* b (swizzle uv :y)))
-        (+ (* b (swizzle uv :x)) (* a (swizzle uv :y)))))
-
-(define-shader-abstraction read-detail (sheet sampler uv lattice extent
-                                        footprint)
-  (let ((a (first (symbol-value lattice)))
-        (b (second (symbol-value lattice)))
-        (tiles (detail-tiles (symbol-value lattice))))
-    ;; The 512-texel tile stores several octaves in each channel. Sample
-    ;; their filtered mean over the pixel's footprint at this scale.
-    `(let* ((rd-scale (detail-world-scale ,extent)))
-       (sample-level ,sheet ,sampler (* (turn-uv ,uv ,a ,b) rd-scale)
-                     (* 1.442695
-                        (log (max 1.0 (/ (* ,footprint ,(* tiles 512.0)
-                                            rd-scale)
-                                         ,extent))))))))
-
-;;; The relief's slope along the world's x and z at one root-mean-square a
-;;; unit, from a read at that lattice step.
-(define-shader-abstraction detail-slope (texel lattice)
-  (let* ((a (first (symbol-value lattice)))
-         (b (second (symbol-value lattice)))
-         (tiles (detail-tiles (symbol-value lattice))))
-    `(let* ((slope-uv (* (- (* (swizzle ,texel :yz) 2.0) (vec2 1.0 1.0))
-                         ,(/ 4.0 tiles))))
-       (vec2 (+ (* ,a (swizzle slope-uv :x)) (* ,b (swizzle slope-uv :y)))
-             (- (* ,a (swizzle slope-uv :y)) (* ,b (swizzle slope-uv :x)))))))
-
-;;; A stone's face (1) against its seams (0), and its own tone, 0 to 1.
-(define-shader-function stone-face (stone)
-  (smoothstep 0.10 0.34 stone))
-
-(define-shader-function stone-tone (stone)
-  (clamp (/ (- stone 0.4) 0.6) 0.0 1.0))
 
 ;;; -- the heath --------------------------------------------------------------
 ;;;
@@ -797,8 +724,8 @@
 ;;; mean.
 (define-shader-abstraction read-heath (sheet sampler uv)
   (flet ((grain (lattice)
-           `(swizzle (sample-level ,sheet ,sampler
-                                   (turn-uv heath-uv ,(first lattice)
+           `(swizzle (read-grain ,sheet ,sampler
+                                  (turn-uv heath-uv ,(first lattice)
                                             ,(second lattice))
                                    0.0)
                      :x)))
@@ -838,7 +765,8 @@
   (powder :vec2)                   ; snow share, windward drift slope
   (relief :float)                  ; how steep its relief is, as a slope
   (rough :float)                   ; its roughness, as a Principled BSDF's
-  (extra-slope :vec2)              ; granite/alvar joint bevels & sand ripples
+  (substrate :float)               ; ash -1, soil 0, granite +1
+  (extra-slope :vec2)              ; alvar bevels and sand ripples
   (cobble-mask :float))            ; pebble/cobble bed micro-relief mask
 
 ;;; The shore lane as metres from the waterline, negative under water.
@@ -846,43 +774,8 @@
   (* (- (* lane 2.0) 1.0) 8.0))
 
 (define-shader-function turf-colour (lush grazed)
-  (mix (mix (vec3 0.46 0.41 0.19) (vec3 0.23 0.34 0.125) lush)
-       (vec3 0.44 0.42 0.20) (* 0.5 grazed)))
-
-;;; Crisp individual fallen autumn leaves on two rotated cellular lattices
-;;; (pointed birch/aspen leaf silhouettes in warm ochre, russet, and chestnut).
-;;; Returns rgb = leaf tint (display space), a = leaf coverage mask.
-(define-shader-function fallen-leaf-layer (xz scale lane)
-  (let* ((p (* xz scale))
-         (cell (floor p))
-         (f (- (fract p) (vec2 0.5 0.5)))
-         (id (cell-identity cell))
-         (ox (* 0.34 (- (plant-hash id lane) 0.5)))
-         (oz (* 0.34 (- (plant-hash id (+ lane (uint 1))) 0.5)))
-         (ang (* 6.2831853 (plant-hash id (+ lane (uint 2)))))
-         (ca (cos ang))
-         (sa (sin ang))
-         (d (- f (vec2 ox oz)))
-         (lx (+ (* ca (swizzle d :x)) (* sa (swizzle d :y))))
-         (ly (- (* ca (swizzle d :y)) (* sa (swizzle d :x))))
-         ;; Pointed birch-leaf taper: broader near base, tapering to a crisp tip.
-         (taper (+ 1.0 (* 1.65 (clamp lx -0.25 0.30))))
-         (wy (* ly taper))
-         (r2 (+ (* lx lx 3.2) (* wy wy 9.2)))
-         (shape (- 1.0 (smoothstep 0.022 0.038 r2)))
-         (present (step 0.44 (plant-hash id (+ lane (uint 3)))))
-         (hue (plant-hash id (+ lane (uint 4))))
-         (vein (+ 0.88 (* 0.20 (smoothstep 0.0 0.035 (abs ly)))))
-         (tint (* (mix (mix (vec3 0.72 0.48 0.14) (vec3 0.62 0.25 0.09)
-                            (smoothstep 0.18 0.68 hue))
-                       (vec3 0.36 0.18 0.09)
-                       (smoothstep 0.66 0.96 hue))
-                  vein)))
-    (vec4 tint (* shape present))))
-
-(define-shader-function shade-fill (visibility overcast)
-  (mix (mix (vec3 0.88 0.95 1.07) (vec3 0.97 0.98 0.99) overcast)
-       (vec3 1.0 1.0 1.0) visibility))
+  (mix (mix (vec3 0.49 0.43 0.27) (vec3 0.345 0.375 0.195) lush)
+       (vec3 0.47 0.44 0.26) (* 0.5 grazed)))
 
 ;;; LAND is moisture, erosion, deposition, forest cover; FLOOR is the
 ;;; signed shore lane, snow support, trail, home base; STAND the canopy's
@@ -905,9 +798,9 @@
          ;; ragged from across a valley and from a step away.
          (edge (+ (* 0.45 (- patch 0.5)) (* 0.35 (- fleck 0.5))
                   (* 0.20 (- grain 0.5))))
-         (mottle (* (+ 0.88 (* 0.24 fleck))
-                    (mix 0.86 1.08 (smoothstep 0.30 0.70 grain))
-                    (+ 0.93 (* 0.14 patch))))
+         (mottle (* (+ 0.92 (* 0.16 fleck))
+                    (mix 0.94 1.06 (smoothstep 0.28 0.72 grain))
+                    (+ 0.91 (* 0.18 patch))))
          (shore (shore-metres (swizzle floor :x)))
          (sunk (smoothstep 0.0 0.5 (* -1.0 shore)))
 
@@ -927,11 +820,7 @@
                      (smoothstep 0.74 0.80 (stone-tone pebble))))
          (pale-pebble (mix (vec3 0.47 0.46 0.45) (vec3 0.66 0.64 0.58)
                            (smoothstep 0.80 1.0 (stone-tone pebble))))
-         ;; What grows is strewn with specks: dark sprigs in the grain's
-         ;; hollows, and the mosaic's palest cell in eight a dry tuft.
          (sprig (- 1.0 (smoothstep 0.17 0.27 grain)))
-         (tuft (* (stone-face pebble)
-                  (smoothstep 0.86 0.92 (stone-tone pebble))))
          (flagged (* (stone-face block)
                      (smoothstep 0.76 0.82 (stone-tone block))))
          (flagstone (mix (vec3 0.43 0.43 0.44) (vec3 0.58 0.56 0.52)
@@ -991,7 +880,7 @@
          ;; gold, the higher the sooner.
          (turned (smoothstep 0.28 0.68 (+ rise (* 0.25 (- drift 0.5)))))
          ;; Crimson comes leaf by leaf, so it is broken by the grain.
-         (bilberry (mix (mix (vec3 0.28 0.37 0.15) (vec3 0.42 0.30 0.15)
+         (bilberry (mix (mix (vec3 0.32 0.37 0.18) (vec3 0.42 0.30 0.15)
                              (* 0.6 turned))
                         (mix (vec3 0.50 0.15 0.11) (vec3 0.36 0.10 0.10) grain)
                         (* turned (smoothstep 0.35 0.65 fleck)
@@ -1008,30 +897,36 @@
          (sedge (mix (vec3 0.62 0.60 0.30) (vec3 0.48 0.50 0.24) grain))
          ;; Sphagnum: hummocks, ochre and green and rust red, and black water
          ;; standing in the hollows between them.
-         (sphagnum (mix (mix (vec3 0.58 0.57 0.24) (vec3 0.44 0.50 0.20)
-                             (smoothstep 0.3 0.7 grain))
-                        (vec3 0.56 0.25 0.16)
-                        (band (+ fleck (* 0.5 (- patch 0.5))) 0.64)))
-         (bog-pool (* (smoothstep 0.35 0.75 sphagnum-share)
-                      (- 1.0 (smoothstep 0.24 0.34
-                                         (+ grain (* 0.6 (- fleck 0.5)))))))
-         (bog (mix sphagnum (vec3 0.09 0.08 0.06) (* 0.9 bog-pool)))
-         ;; Alvar: broad, sun-bleached Ordovician limestone slabs ("clints")
-         ;; split by wandering orthogonal karst grikes where dry calcareous
-         ;; turf, thyme, and earth take root. Computed analytically in world
-         ;; metres so the flat slabs stay crisp without low-res mosaic tiling.
-         (ka-signed (- (fract (+ (* 0.36 (dot (swizzle world :xz)
-                                              (vec2 0.86 0.51)))
-                                 (* 0.28 patch) (* 0.10 fleck)))
-                       0.5))
-         (kb-signed (- (fract (+ (* 0.26 (dot (swizzle world :xz)
-                                              (vec2 -0.46 0.89)))
-                                 (* 0.32 drift) (* 0.12 fleck)))
-                       0.5))
+         (hummock (+ (* 0.49 fleck) (* 0.31 grain) (* 0.20 patch)))
+         (peat (mix (vec3 0.398 0.367 0.32) (vec3 0.51 0.466 0.383)
+                    (smoothstep 0.20 0.68 (+ grain (* 0.20 (- patch 0.5))))))
+         (sphagnum (mix (mix (vec3 0.346 0.403 0.212) (vec3 0.51 0.508 0.262)
+                             (smoothstep 0.35 0.76 grain))
+                        (vec3 0.50 0.405 0.245)
+                        (band (+ fleck (* 0.55 (- patch 0.5))) 0.70)))
+         (bog-pool (* (smoothstep 0.76 0.96 sphagnum-share)
+                      (- 1.0 (smoothstep 0.18 0.27 hummock))))
+         (peat-mat (band hummock 0.46))
+         (peat-rim (* (- 1.0 peat-mat) (smoothstep 0.37 0.46 hummock)))
+         (bog (mix (mix (* peat (- 1.0 (* 0.21 peat-rim))) sphagnum peat-mat)
+                   (vec3 0.16 0.135 0.115) bog-pool))
+         ;; Limestone pavement. Sets of fissures turn and break off.
+         ;; Fade them when the footprint spans much of a slab. Taking
+         ;; derivatives before wrapping keeps a phase seam invisible.
+         (ka (+ (dot (swizzle world :xz) (vec2 0.2948 0.1662))
+                (* 0.76 patch) (* 0.12 fleck)))
+         (kb (+ (dot (swizzle world :xz) (vec2 -0.0848 0.2266))
+                (* 0.84 drift) (* -0.49 patch) (* 0.13 fleck)))
+         (ka-signed (- (fract ka) 0.5))
+         (kb-signed (- (fract kb) 0.5))
          (ka-dist (abs ka-signed))
          (kb-dist (abs kb-signed))
-         (ka-open (smoothstep 0.28 0.68 fleck))
-         (kb-open (smoothstep 0.34 0.74 patch))
+         (ka-size (max (abs (derivative-x ka)) (abs (derivative-y ka))))
+         (kb-size (max (abs (derivative-x kb)) (abs (derivative-y kb))))
+         (ka-open (* (smoothstep 0.41 0.72 (+ fleck (* 0.32 (- drift 0.5))))
+                     (- 1.0 (smoothstep 0.05 0.30 ka-size))))
+         (kb-open (* (smoothstep 0.32 0.61 (+ patch (* 0.57 (- 0.5 fleck))))
+                     (- 1.0 (smoothstep 0.05 0.30 kb-size))))
          (alvar-grike (max (* (- 1.0 (smoothstep 0.014 0.052 ka-dist)) ka-open)
                            (* (- 1.0 (smoothstep 0.012 0.044 kb-dist)) kb-open)))
          (alvar-grike-halo
@@ -1045,8 +940,8 @@
                       (smoothstep 0.010 0.032 kb-dist)
                       (- 1.0 (smoothstep 0.032 0.072 kb-dist))
                       kb-open 0.22))
-         (alvar-joint-raw (+ (* (vec2 0.86 0.51) ka-bevel)
-                             (* (vec2 -0.46 0.89) kb-bevel)))
+         (alvar-joint-raw (+ (* (vec2 0.87 0.49) ka-bevel)
+                             (* (vec2 -0.35 0.94) kb-bevel)))
          (alvar-slab-base
            (* (mix (vec3 0.62 0.61 0.56) (vec3 0.76 0.74 0.68)
                    (smoothstep 0.22 0.78 (+ (* 0.55 patch) (* 0.30 drift)
@@ -1058,18 +953,26 @@
                             (* 0.42 (smoothstep 0.82 0.94
                                                 (+ (* 0.65 fleck)
                                                    (* 0.35 grain))))))
-         (alvar-turf-col (* (mix (vec3 0.48 0.49 0.26) (vec3 0.59 0.54 0.31)
-                                 (smoothstep 0.25 0.75 (+ (* 0.6 fleck)
-                                                          (* 0.4 grain))))
+         ;; Soil gathers at the seams. The thin green rim holds water
+         ;; below dry, straw-coloured cushions. Leave a few joints open
+         ;; among the slabs, with a dark line at the toe of the turf.
+         (alvar-bed (+ patch (* 0.54 (- fleck 0.5)) (* 0.22 (- grain 0.5))
+                       (* 0.095 alvar-grike-halo) (* -0.06 alvar-grike)))
+         (alvar-turf (band alvar-bed 0.50))
+         (alvar-fringe (* (smoothstep 0.34 0.48 alvar-bed)
+                          (- 1.0 (smoothstep 0.48 0.59 alvar-bed))))
+         (dry-sward (smoothstep 0.38 0.76
+                                (+ (* 0.62 fleck) (* 0.38 grain)
+                                   (* -0.24 alvar-grike-halo))))
+         (alvar-turf-col (* (mix (vec3 0.32 0.36 0.14)
+                                 (vec3 0.56 0.49 0.246) dry-sward)
                             (- 1.0 (* 0.18 sprig))))
-         (grike-fill (mix (vec3 0.38 0.36 0.28) alvar-turf-col
+         (grike-fill (mix (vec3 0.245 0.218 0.16) alvar-turf-col
                           (smoothstep 0.35 0.70 patch)))
-         (pavement (mix (* alvar-lichen (- 1.0 (* 0.12 alvar-grike-halo)))
-                        grike-fill (* 0.88 alvar-grike)))
-         (alvar-turf (band (+ patch (* 0.55 (- fleck 0.5))
-                              (* 0.18 (- grain 0.5)))
-                           0.48))
-         (alvar (mix pavement alvar-turf-col alvar-turf))
+         (pavement (mix (* alvar-lichen (- 1.0 (* 0.21 alvar-grike-halo)))
+                        grike-fill (* 0.94 alvar-grike)))
+         (alvar (* (mix pavement alvar-turf-col alvar-turf)
+                   (- 1.0 (* 0.137 alvar-fringe))))
          ;; The spring fen: brown moss gone vivid green in the hard water,
          ;; sedge, the glossy leaves of marsh marigold, and the seep's
          ;; runnels, stained ochre where the spring's iron settles out.
@@ -1107,12 +1010,12 @@
          ;; Fireweed on the ground something opened: its leaves gone
          ;; crimson for the autumn, and its seed blowing white from the
          ;; split pods.
-         (fireweed (mix (mix (vec3 0.34 0.11 0.11) (vec3 0.50 0.18 0.13) grain)
+         (fireweed (mix (mix (vec3 0.36 0.22 0.16) (vec3 0.51 0.30 0.19) grain)
                         (vec3 0.80 0.78 0.74)
                         (* 0.7 (smoothstep 0.76 0.92 fleck))))
          (opened (mix field-layer fireweed
-                      (* (smoothstep 0.05 0.45 (+ (swizzle scars :x)
-                                                  (* 0.4 edge)))
+                      (* (smoothstep 0.10 0.54 (+ (swizzle scars :x)
+                                                  (* 0.30 edge)))
                          (mix 0.55 1.0 sprig))))
          (fell (clamp (+ heather-share dwarf-share) 0.0 1.0))
 
@@ -1124,52 +1027,44 @@
                        0.55))
          (upland (mix opened scree barren))
 
-         ;; Under closed canopy: needle litter, and velvety moss where damp.
-         (litter (mix (* (mix (vec3 0.33 0.25 0.15) (vec3 0.21 0.29 0.12)
-                              (band (+ fleck (* 0.35 (- moisture 0.45)))
-                                    0.52))
-                         (- 1.0 (* 0.26 sprig)))
-                      (vec3 0.52 0.40 0.23) (* 0.6 tuft)))
-         (litter-cover (band (+ (swizzle stand :x) (* 0.6 edge)) 0.66))
-         (forest-floor (mix upland litter litter-cover))
-         ;; Fallen birch leaves carpet the ground beneath turned groves,
-         ;; with individual crisp golden/amber/russet leaf flecks on top.
-         (leaf-a (fallen-leaf-layer (swizzle world :xz) 3.4 (uint 41)))
-         (leaf-b (fallen-leaf-layer
-                   (vec2 (+ (* 0.80 (swizzle world :x))
-                            (* -0.60 (swizzle world :z)))
-                         (+ (* 0.60 (swizzle world :x))
-                            (* 0.80 (swizzle world :z))))
-                   5.2 (uint 53)))
-         (leaf-fleck-w (clamp (+ (swizzle leaf-a :w)
-                                 (* 0.85 (swizzle leaf-b :w)))
-                              0.0 1.0))
-         (leaf-fleck-col (if (> (swizzle leaf-a :w) (swizzle leaf-b :w))
-                             (swizzle leaf-a :xyz)
-                             (swizzle leaf-b :xyz)))
+         ;; A raised mat over the ochre mineral soil. Break its edge at
+         ;; the hollows in the relief, with a shadow under the lip. These
+         ;; same hollows turn to paths of exposed earth in open turf.
+         (mat (+ (* 0.54 fleck) (* 0.28 grain) (* 0.18 patch)
+                 (* 0.15 (- moisture 0.42))))
+         (lip (band mat 0.43))
+         (rim (* (- 1.0 lip) (smoothstep 0.32 0.43 mat)))
+         (humus (mix (vec3 0.372 0.32 0.25) (vec3 0.53 0.459 0.366)
+                     (smoothstep 0.22 0.66 (+ patch (* 0.30 (- grain 0.5))))))
+         (moss (mix (vec3 0.30 0.325 0.15) (vec3 0.47 0.465 0.21)
+                    (smoothstep 0.37 0.77 (+ grain (* 0.36 (- fleck 0.5))))))
+         (litter (mix (* humus (- 1.0 (* 0.22 rim))) moss lip))
+         (litter-cover (band (+ (swizzle stand :x) (* 0.42 edge)) 0.56))
+         (worn (* (- 1.0 (smoothstep 0.25 0.38 mat))
+                  (- 1.0 (smoothstep 0.08 0.48
+                                     (+ fell barren fen-cover alvar-cover
+                                        sphagnum-share lichen-share)))))
+         (forest-floor (mix (mix upland humus (* 0.82 worn))
+                            litter litter-cover))
+         ;; Cache the autumn wash under turned groves. Individual
+         ;; leaves are drawn at the camera footprint in CLOSE-GROUND.
          (leaves-cover (band (+ (swizzle stand :y) (* 0.60 edge)) 0.24))
-         (leaves-wash (mix forest-floor
-                           (mix (vec3 0.66 0.47 0.18) (vec3 0.54 0.31 0.13)
-                                grain)
-                           (* 0.72 leaves-cover)))
-         (leaves (mix leaves-wash leaf-fleck-col
-                      (* leaf-fleck-w
-                         (clamp (+ (* 0.92 (smoothstep 0.04 0.38
-                                                       (swizzle stand :y)))
-                                   (* 0.35 (swizzle stand :x)))
-                                0.0 0.92))))
+         (leaves (mix forest-floor
+                      (mix (vec3 0.62 0.485 0.27) (vec3 0.51 0.35 0.20) grain)
+                      (* 0.64 leaves-cover)))
 
          ;; A burn lies dark charcoal-brown for its first years, with pale
          ;; mineral ash and weathered char grain rather than pitch-black crush.
+         (burn (band (+ (swizzle scars :z) (* 0.54 edge)) 0.55))
+         (ash (smoothstep 0.47 0.69 (+ (* 0.56 fleck) (* 0.27 grain)
+                                        (* 0.17 patch))))
+         (coal (mix (vec3 0.223 0.196 0.172) (vec3 0.345 0.29 0.238) patch))
          (charred (mix leaves
-                       (mix (vec3 0.17 0.15 0.135) (vec3 0.34 0.32 0.29)
-                            (smoothstep 0.52 0.82 (+ (* 0.65 fleck)
-                                                     (* 0.35 grain))))
-                       (* 0.85 (band (+ (swizzle scars :z) (* 0.6 edge)) 0.55))))
+                       (mix coal (vec3 0.46 0.43 0.40) ash) burn))
          ;; Bilberry holds the half-shade under the conifers too.
          (understory (mix charred bilberry
                       (* 0.8 (band (+ bilberry-share (* 0.5 edge)) 0.30)
-                         (swizzle stand :x))))
+                         (swizzle stand :x) (- 1.0 burn))))
 
          ;; Bare soil where erosion strips a slope, with the odd stone in
          ;; it; cobbles in the channels.
@@ -1183,53 +1078,29 @@
          ;; scratched along the way the ice went, split by dark joints,
          ;; and crusted with lichen -- grey rosettes, the yellow-green of
          ;; map lichen, black rock tripe.
-         (striae (sin (+ (* 11.0 (dot (swizzle world :xz) (vec2 0.8 0.6)))
-                         (* 3.0 grain))))
-         (granite (* (mix (vec3 0.53 0.45 0.40) (vec3 0.70 0.61 0.54)
-                          (smoothstep 0.25 0.80 (+ patch (* 0.3 drift))))
-                     (mix 0.86 1.08 grain)
-                     (+ 0.97 (* 0.03 striae))))
-         ;; Two sets of joints, near square to each other, a few metres
-         ;; apart, wandering a little; the frost has opened some of them
-         ;; and left others hairlines.
-         (ja-signed (- (fract (+ (* 0.19 (dot (swizzle world :xz)
-                                              (vec2 0.94 0.34)))
-                                 (* 0.35 patch)))
-                       0.5))
-         (jb-signed (- (fract (+ (* 0.13 (dot (swizzle world :xz)
-                                              (vec2 -0.30 0.95)))
-                                 (* 0.45 drift) (* 0.15 fleck)))
-                       0.5))
-         (joint-a (abs ja-signed))
-         (joint-b (abs jb-signed))
-         (ja-open (smoothstep 0.35 0.60 fleck))
-         (jb-open (smoothstep 0.45 0.70 patch))
-         (opened-joint (max (* (- 1.0 (smoothstep 0.006 0.018 joint-a)) ja-open)
-                            (* (- 1.0 (smoothstep 0.005 0.015 joint-b)) jb-open)))
-         (joint-halo (max (* (- 1.0 (smoothstep 0.014 0.055 joint-a)) ja-open)
-                          (* (- 1.0 (smoothstep 0.012 0.048 joint-b)) jb-open)))
-         (ja-bevel (* (- (* 2.0 (step 0.0 ja-signed)) 1.0)
-                      (smoothstep 0.004 0.015 joint-a)
-                      (- 1.0 (smoothstep 0.015 0.045 joint-a))
-                      ja-open 0.52))
-         (jb-bevel (* (- (* 2.0 (step 0.0 jb-signed)) 1.0)
-                      (smoothstep 0.004 0.013 joint-b)
-                      (- 1.0 (smoothstep 0.013 0.040 joint-b))
-                      jb-open 0.48))
-         (joint-slope (+ (* (vec2 0.94 0.34) ja-bevel)
-                         (* (vec2 -0.30 0.95) jb-bevel)))
-         ;; Lichen crusts the rock: grey rosettes most, the yellow-green of
-         ;; map lichen in small spots, black rock tripe here and there.
-         (grey-lichen (* 0.70 (smoothstep 0.58 0.78 fleck)))
-         (map-lichen (* 0.72 (smoothstep 0.90 0.95 (+ fleck (* 0.3 grain)))))
-         (tripe-lichen (* 0.60 (smoothstep 0.90 0.95 (stone-tone pebble))))
-         (lichen-crust (clamp (+ grey-lichen map-lichen tripe-lichen) 0.0 1.0))
-         (crusted (mix (mix granite (vec3 0.66 0.66 0.61) grey-lichen)
-                       (vec3 0.60 0.62 0.36) map-lichen))
-         (lichened (mix crusted (vec3 0.12 0.11 0.10) tripe-lichen))
-         (jointed (mix (* lichened (- 1.0 (* 0.22 joint-halo)))
-                       (vec3 0.13 0.11 0.10) (* 0.90 opened-joint)))
-         (bare-rock (band (+ rock-share (* 0.45 edge)) 0.45))
+         (granite (mix (vec3 0.463 0.426 0.398) (vec3 0.635 0.555 0.508)
+                       (smoothstep 0.20 0.80 (+ patch (* 0.22 (- drift 0.5))))))
+         (crack (granite-joints (swizzle world :xz) patch drift fleck grain))
+         (width (abs (swizzle crack :xy)))
+         (opened-joint
+           (max (* (- 1.0 (smoothstep 0.008 0.055 (swizzle width :x)))
+                   (swizzle crack :z))
+                (* (- 1.0 (smoothstep 0.012 0.062 (swizzle width :y)))
+                   (swizzle crack :w))))
+         (joint-halo
+           (max (* (- 1.0 (smoothstep 0.02 0.14 (swizzle width :x)))
+                   (swizzle crack :z))
+                (* (- 1.0 (smoothstep 0.03 0.16 (swizzle width :y)))
+                   (swizzle crack :w))))
+         ;; A little soil collects in fractures. The shaded cores
+         ;; stay thin while their shoulders catch the raking sun.
+         (joint-moss (* joint-halo (smoothstep 0.56 0.75
+                                               (+ fleck (* 0.26 grain)))))
+         (lip-rock (mix granite (vec3 0.30 0.315 0.15) (* 0.30 joint-moss)))
+         (jointed (mix (* lip-rock (- 1.0 (* 0.12 joint-halo)))
+                       (vec3 0.21 0.195 0.15) (* 0.48 opened-joint)))
+         (bare-rock (band (+ rock-share (* 0.50 edge)
+                             (* -0.12 (- mat 0.50))) 0.45))
          (scoured (mix soil jointed bare-rock))
          (channel (- 1.0 (smoothstep 2.0 6.0 (abs shore))))
          (channel-cobbles (band (+ (* (swizzle land :z) channel) (* 0.7 edge))
@@ -1319,17 +1190,7 @@
                                 (smoothstep 0.25 0.75 fleck))
                            (* pale-pebble (vec3 1.04 0.96 0.82))
                            (* 0.45 pebbled)))
-         (trodden-raw (mix rocky trail-earth trail-w))
-         ;; Scatter crisp fallen autumn leaves onto trails and damp riverbanks
-         ;; beneath wooded canopies so footpaths feel woven into the forest.
-         (trail-leaves (* leaf-fleck-w
-                          (max trail-w (* 0.75 bank-margin))
-                          (- 1.0 sunk) (- 1.0 cliff)
-                          (clamp (+ (* 0.95 (smoothstep 0.03 0.32
-                                                        (swizzle stand :y)))
-                                    (* 0.45 (swizzle stand :x)))
-                                 0.0 0.88)))
-         (trodden (mix trodden-raw leaf-fleck-col (* 0.85 trail-leaves)))
+         (trodden (mix rocky trail-earth trail-w))
 
          ;; Snow lies where the ground is level enough to hold it, deeper
          ;; the higher it is and in wind-sheltered leeward cirques and
@@ -1364,8 +1225,6 @@
                        (* 2.5 fleck)))
          (sand-ripple-slope (* (vec2 0.78 0.62) (cos ripple-ph) 0.055
                                sand-ripple-w))
-         (granite-joint-slope (* joint-slope bare-rock (- 1.0 cliff)
-                                 (- 1.0 snow)))
          ;; Only exposed bare limestone pavement gets karst grike bevels —
          ;; never the turf, moss, fallen birch leaves, or soil covering it.
          (alvar-exposed (* alvar-cover (- 1.0 alvar-turf) (- 1.0 fen-cover)
@@ -1375,15 +1234,27 @@
          (alvar-joint-slope (* alvar-joint-raw alvar-exposed))
          ;; Only sandy shores and snow lie smooth; cobble beds stay tactile.
          (smooth (max snow sand-ripple-w))
-         (granite-rough (mix (mix 0.60 0.76 grain) 0.90
-                             (max lichen-crust opened-joint))))
+         (cushion (* (max litter-cover
+                          (band (+ sphagnum-share (* 0.5 edge)) 0.30))
+                     (- 1.0 leaves-cover) (- 1.0 burn) (- 1.0 bare-rock)
+                     (- 1.0 bog-pool)))
+         (cushion-edge (* (smoothstep 0.30 0.46 hummock)
+                          (- 1.0 (smoothstep 0.46 0.61 hummock))))
+         (granite-rough (mix 0.62 0.91 (max joint-moss opened-joint)))
+         (exposed (* (- 1.0 trail-w) (- 1.0 cliff) (- 1.0 strand-band)
+                     (- 1.0 channel-cobbles) (- 1.0 snow)))
+         (mat-slope (* (+ (* 0.06 (detail-slope meso *detail-meso*))
+                          (* 0.14 (detail-slope micro *detail-micro*)))
+                       cushion-edge exposed cushion)))
+
     (make-ground-surface
+     :substrate (* exposed (mix (- 0.0 burn) 1.0 bare-rock))
      :powder (vec2 snow (* snow (swizzle wind-snow :y)))
      :albedo (* (mix snowy (* snowy (vec3 0.62 0.60 0.56)) swash)
                 (mix mottle 1.0 (max (* 0.65 smooth) (* 0.98 snow))))
      :relief (+ 0.15 (* 0.06 fell) (* 0.20 stony) (* 0.16 cobble-cover)
                 (* -0.09 smooth) (* -0.04 alvar-exposed) (* -0.08 bog-pool)
-                (* -0.02 bare-rock) (* -0.06 fen-cover))
+                (* -0.11 bare-rock exposed) (* -0.06 fen-cover))
      ;; Turf, litter, and soil scatter all they do not take in; rock is
      ;; crystalline yet broken by chalky lichen; fresh snow lies powdery,
      ;; and whatever water lies on wets it smooth.
@@ -1391,10 +1262,10 @@
                                           0.84 alvar-exposed)
                                      granite-rough bare-rock)
                                 0.60 snow)
-                           0.22 (* swash (- 1.0 sunk)))
+                           0.22 swash)
                       0.08 bog-pool)
                  0.12 (* runnel fen-cover))
-     :extra-slope (+ granite-joint-slope alvar-joint-slope sand-ripple-slope)
+     :extra-slope (+ alvar-joint-slope sand-ripple-slope mat-slope)
      :cobble-mask (clamp (+ cobble-cover (* 0.45 barren (- 1.0 cliff)
                                             (- 1.0 snow)))
                          0.0 1.0))))
@@ -1818,8 +1689,8 @@
 ;;;
 ;;; Static ground and road material properties (biomes, geology, roads,
 ;;; earthwork, asphalt, macro normals, snow coverage, wet darkening, puddle
-;;; potential, and fine-grain slope strength) are baked into a four-attachment
-;;; 1024x2560 atlas:
+;;; potential, grain strength and ash/stone coverage) are baked into a
+;;; four-attachment 1024x2560 atlas:
 ;;;
 ;;;   Local rings 0..4: 512x512 tiles, four in the top (y 0..1024) and the
 ;;;   fifth below the world tile (0, 2048), each holding 510x510 toroidal
@@ -1882,6 +1753,7 @@
   (compaction :float)
   (puddle-pot :float)
   (grain-strength :float)
+  (substrate :float)
   (closure :float)
   (canopy-density :float)
   (canopy-warmth :float))
@@ -2054,9 +1926,7 @@
           (puddle-pot (* level-ground
                          (max (* paved-tread (smoothstep 0.3 0.7 (swizzle look :w)))
                               (* 0.65 trail-hollow))))
-          ;; Separate the fine micro-detail slope strength from the macro/meso
-          ;; relief and asphalt cracks so screen fragments can evaluate micro
-          ;; grain at the live camera pixel's anisotropic footprint.
+          ;; Fine aggregate on the wheel paths follows the rutted road.
           (gravel-share (* tread-share (- 1.0 (road-point-paved road))))
           (profile (only-where (> gravel-share 0.0) (vec4 0.0 0.0 0.0 0.0)
                      (gravel-profile (road-point-along road) road-across
@@ -2088,12 +1958,12 @@
                      (du (* 0.016 (/ (* 1851.0 ds) (max metres 1.0))))
                      (sf0 (stone-face (swizzle micro :w)))
                      (sfx (stone-face
-                            (swizzle (sample-level detail linear-repeat
-                                                   (+ uv0 (vec2 du 0.0)) lod)
+                            (swizzle (read-grain detail linear-repeat
+                                                 (+ uv0 (vec2 du 0.0)) lod)
                                      :w)))
                      (sfz (stone-face
-                            (swizzle (sample-level detail linear-repeat
-                                                   (+ uv0 (vec2 0.0 du)) lod)
+                            (swizzle (read-grain detail linear-repeat
+                                                 (+ uv0 (vec2 0.0 du)) lod)
                                      :w))))
                 (* (vec2 (- sfx sf0) (- sfz sf0)) 0.68 cobble-w))))
           (meso-slope (+ (* 0.95 (detail-slope meso *detail-meso*)
@@ -2119,6 +1989,7 @@
       :compaction compaction
       :puddle-pot puddle-pot
       :grain-strength grain-strength
+      :substrate (* (ground-surface-substrate surface) (- 1.0 road-flat))
       :closure (swizzle stand :x)
       :canopy-density (swizzle canopy-raw :z)
       :canopy-warmth (swizzle canopy-raw :w))))
@@ -2281,91 +2152,6 @@
                        0.0 1.0)))
     (make-rock-detail :dn dn :tone tone :ao ao :ledge ledge)))
 
-;;; Close-up high-detail PBR micro-surface (soil clods, crisp pebbles/humus
-;;; crumbs, cross-hatched pine-needle/root-mat fibres, and fine mineral grit)
-;;; across four anti-aliased octaves.  Returns (sx, sz, albedo-mod, ao).
-(define-shader-function close-ground-grit (xz footprint)
-  (let* ((f0 (- 1.0 (smoothstep 0.12 0.44 footprint)))
-         (f1 (- 1.0 (smoothstep 0.04 0.18 footprint)))
-         (f2 (- 1.0 (smoothstep 0.015 0.075 footprint)))
-         (f3 (- 1.0 (smoothstep 0.005 0.028 footprint)))
-         (g0 (value-noise-gradient (* xz 2.6)))
-         (g1 (only-where (> f1 0.01) (vec3 0.5 0.0 0.0)
-               (value-noise-gradient (+ (* xz 7.8) (vec2 3.4 8.7)))))
-         ;; Ridged clod/pebble crispness on octave 1 for real soil & gravel feel.
-         (r1 (smooth-ridge g1))
-         ;; Cross-hatched anisotropic needle/root-mat fibre strokes on octave 2.
-         (fib-a (only-where (> f2 0.01) (vec3 0.5 0.0 0.0)
-                  (value-noise-gradient
-                    (vec2 (* (+ (* 0.86 (swizzle xz :x))
-                                (* 0.51 (swizzle xz :y))) 12.0)
-                          (* (+ (* -0.51 (swizzle xz :x))
-                                (* 0.86 (swizzle xz :y))) 36.0)))))
-         (fib-b (only-where (> f2 0.01) (vec3 0.5 0.0 0.0)
-                  (value-noise-gradient
-                    (vec2 (* (+ (* -0.42 (swizzle xz :x))
-                                (* 0.91 (swizzle xz :y))) 14.0)
-                          (* (+ (* -0.91 (swizzle xz :x))
-                                (* -0.42 (swizzle xz :y))) 38.0)))))
-         (g3 (only-where (> f3 0.01) (vec3 0.5 0.0 0.0)
-               (value-noise-gradient (+ (* xz 46.0) (vec2 5.7 13.1)))))
-         (fib-slope (+ (* (vec2 (+ (* 0.86 (swizzle fib-a :y))
-                                   (* -0.51 (swizzle fib-a :z)))
-                                (+ (* 0.51 (swizzle fib-a :y))
-                                   (* 0.86 (swizzle fib-a :z)))) 0.18)
-                       (* (vec2 (+ (* -0.42 (swizzle fib-b :y))
-                                   (* -0.91 (swizzle fib-b :z)))
-                                (+ (* 0.91 (swizzle fib-b :y))
-                                   (* -0.42 (swizzle fib-b :z)))) 0.16)))
-         (slope (+ (* (swizzle g0 :yz) 0.42 f0)
-                   (* (swizzle r1 :yz) 0.56 f1)
-                   (* fib-slope 1.25 f2)
-                   (* (swizzle g3 :yz) 0.34 f3)))
-         (fib-v (* 0.5 (+ (swizzle fib-a :x) (swizzle fib-b :x))))
-         (albedo-mod (+ 1.0
-                        (* 0.28 (- (swizzle g0 :x) 0.5) f0)
-                        (* 0.36 (- (swizzle r1 :x) 0.5) f1)
-                        (* 0.34 (- fib-v 0.5) f2)
-                        (* 0.28 (- (swizzle g3 :x) 0.5) f3)))
-         (ao (clamp (- 1.0
-                       (* 0.22 (- 1.0 (smoothstep 0.12 0.58 (swizzle g0 :x))) f0)
-                       (* 0.34 (- 1.0 (smoothstep 0.08 0.52 (swizzle r1 :x))) f1)
-                       (* 0.26 (- 1.0 (smoothstep 0.16 0.54 fib-v)) f2)
-                       (* 0.18 (- 1.0 (smoothstep 0.14 0.50 (swizzle g3 :x))) f3))
-                    0.42 1.0)))
-    (vec4 (swizzle slope :x) (swizzle slope :y) albedo-mod ao)))
-
-;;; Tasteful impressionistic contour-aligned brushwork: subtle warm-ochre
-;;; sunlit strokes and cool sage/indigo shadow strokes woven across meadows,
-;;; forest floors, and hillsides without softening close-up PBR detail.
-(define-shader-function painterly-ground-brush (xz normal distance)
-  (let* ((w-mid (* (smoothstep 2.5 14.0 distance)
-                   (- 1.0 (smoothstep 180.0 480.0 distance))))
-         (w-fine (* (smoothstep 0.6 3.5 distance)
-                    (- 1.0 (smoothstep 16.0 42.0 distance)))))
-    (only-where (or (> w-mid 0.01) (> w-fine 0.01)) (vec3 1.0 1.0 1.0)
-      (let* ((nx (swizzle normal :x))
-             (nz (swizzle normal :z))
-             (slen (sqrt (+ (* nx nx) (* nz nz))))
-             (dir (if (> slen 0.04)
-                      (normalize (+ (/ (vec2 (* -1.0 nz) nx) slen)
-                                    (vec2 0.45 0.30)))
-                      (vec2 0.83 0.56)))
-             (perp (vec2 (* -1.0 (swizzle dir :y)) (swizzle dir :x)))
-             (u (dot xz dir))
-             (v (dot xz perp))
-             (s-mid (only-where (> w-mid 0.01) 0.0
-                      (- (value-noise (vec2 (* u 0.34) (* v 1.25))) 0.5)))
-             (s-fine (only-where (> w-fine 0.01) 0.0
-                       (- (value-noise (vec2 (* u 1.45) (* v 4.90))) 0.5)))
-             (stroke (+ (* s-mid 0.72 w-mid) (* s-fine 0.48 w-fine))))
-        ;; Warm golden-ochre lift on brushstroke crests, cool viridian-slate
-        ;; depth in hollows.
-        (* (vec3 (+ 1.0 (* 0.18 stroke))
-                 (+ 1.0 (* 0.07 stroke))
-                 (- 1.0 (* 0.18 stroke)))
-           (+ 1.0 (* 0.14 stroke)))))))
-
 ;;; Subtle crystalline quartz/mica sparkle on sunlit bare rock up close.
 (define-shader-function rock-glint (xz footprint normal sun to-eye direct
                                     overcast)
@@ -2397,7 +2183,7 @@
                         (log (max 1.0 (/ (* ,footprint (* 1851.0 512.0)
                                             rd-scale)
                                          metres)))))
-          (micro (sample-level detail linear-repeat micro-uv micro-lod))
+          (micro (read-grain detail linear-repeat micro-uv micro-lod))
           (tiles-per-m (/ (* 1851.0 rd-scale) (max metres 1.0)))
           (normal (dry-ground-normal ,dry))
           (sun (swizzle sun-direction :xyz))
@@ -2549,98 +2335,47 @@
           ;; Close-up live PBR micro-albedo, soil/needle/pebble relief, crevice
           ;; AO, and crisp near-field moss/fallen-leaf scatter (replacing blurry
           ;; low-res world-cache texels right at the viewer's feet).
+          (substrate (dry-ground-substrate ,dry))
+          (slab (max 0.0 substrate))
+          (ash (max 0.0 (- 0.0 substrate)))
           (grain-s (dry-ground-grain-strength ,dry))
-          (micro-fade (- 1.0 (smoothstep 0.12 0.65 ,footprint)))
-          (natural-ground (- 1.0 (dry-ground-compaction ,dry)))
-          (dry-detail-w (* natural-ground (- 1.0 (* 0.92 snow-share))
-                           (- 1.0 (* 0.75 puddle))))
-          (grit-hit (only-where (and (< ,footprint 0.44) (> dry-detail-w 0.02))
-                      (vec4 0.0 0.0 1.0 1.0)
-                      (close-ground-grit xz ,footprint)))
-          (micro-ao (mix 1.0 (swizzle grit-hit :w) dry-detail-w))
-          ;; Crisp live micro-litter (fallen golden birch leaves, pebbles, and
-          ;; velvety moss tufts) breaking up smooth cached earth up close.
-          (live-leaf-fade (* (- 1.0 (smoothstep 0.04 0.16 ,footprint))
-                             dry-detail-w
-                             (- 1.0 (* 0.85 steep))))
-          (live-leaves (only-where (> live-leaf-fade 0.02)
-                         (vec4 0.0 0.0 0.0 0.0)
-                         (let* ((la (fallen-leaf-layer xz 4.6 (uint 67)))
-                                (lb (fallen-leaf-layer
-                                      (vec2 (+ (* 0.78 (swizzle xz :x))
-                                               (* -0.62 (swizzle xz :y)))
-                                            (+ (* 0.62 (swizzle xz :x))
-                                               (* 0.78 (swizzle xz :y))))
-                                      7.4 (uint 83)))
-                                (lw (clamp (+ (swizzle la :w)
-                                              (* 0.80 (swizzle lb :w)))
-                                           0.0 1.0))
-                                (lc (if (> (swizzle la :w) (swizzle lb :w))
-                                        (swizzle la :xyz)
-                                        (swizzle lb :xyz)))
-                                (canopy-d (dry-ground-canopy-density ,dry))
-                                (warm-floor (smoothstep 0.02 0.24
-                                              (- (swizzle albedo-rock :x)
-                                                 (swizzle albedo-rock :z))))
-                                (leaf-amt (* lw live-leaf-fade
-                                             (clamp (+ (* 0.72 (smoothstep 0.05 0.35 canopy-d))
-                                                       (* 0.42 warm-floor))
-                                                    0.0 0.82))))
-                           (vec4 lc leaf-amt))))
-          ;; Subtle near-field humus/pebble flecks where soil or path shows.
-          (peb-w (* (- 1.0 (smoothstep 0.02 0.12 ,footprint))
-                    dry-detail-w
-                    (smoothstep 0.42 0.78 (swizzle micro :w))
-                    (- 1.0 (* 0.60 steep))))
-          (chip-tone (+ 1.0 (* (dry-ground-compaction ,dry) micro-fade
-                               0.13 (- (stone-tone (swizzle micro :w)) 0.5))))
-          (micro-tone (* chip-tone (+ 1.0 (* 0.24 (- (swizzle micro :x) 0.5)
-                                   micro-fade dry-detail-w))
-                         (mix 1.0 (swizzle grit-hit :z) dry-detail-w)
-                         (mix 0.68 1.0 micro-ao)))
-          (albedo-pbr (mix (* albedo-rock micro-tone)
-                           (srgb (swizzle live-leaves :xyz))
-                           (swizzle live-leaves :w)))
-          (albedo-peb (mix albedo-pbr
-                           (* albedo-pbr (vec3 1.24 1.20 1.12))
-                           (* 0.38 peb-w)))
-          ;; Tasteful impressionistic contour-aligned brushwork across open
-          ;; slopes, meadows, and woodland floors (subdued on snow & water).
-          (brush-amt (* natural-ground (- 1.0 (* 0.88 snow-share))
-                        (- 1.0 (* 0.85 puddle))
-                        (- 1.0 (* 0.45 steep))))
-          (brush-tint (only-where (and (< distance 480.0) (> brush-amt 0.01))
-                        (vec3 1.0 1.0 1.0)
-                        (painterly-ground-brush xz normal distance)))
-          (albedo-near (* albedo-peb
-                          (mix (vec3 1.0 1.0 1.0) brush-tint brush-amt)))
-          ;; Give open sub-alpine fell hills natural heather/lichen/scree patch
-          ;; texture at long range; forested slopes keep their true shaded
-          ;; forest floor so gaps in the 3D volumetric far-field canopy reveal
-          ;; genuine needle litter, moss, and fallen leaves beneath the crowns.
-          (canopy-mask (smoothstep 0.06 0.52 (dry-ground-canopy-density ,dry)))
-          (fell-far (* (smoothstep 260.0 950.0 distance)
-                       (- 1.0 (smoothstep 14.0 46.0 ,footprint))
-                       (- 1.0 canopy-mask)
-                       (- 1.0 (* 0.85 snow-share))
-                       (- 1.0 (* 0.75 steep))))
-          (fell-mod (only-where (> fell-far 0.02) 1.0
-                      (let* ((f-lo (value-noise (* xz 0.028)))
-                             (f-hi (value-noise (+ (* xz 0.095) (vec2 9.1 4.3)))))
-                        (+ 1.0 (* fell-far
-                                  (+ (* 0.26 (- f-lo 0.5))
-                                     (* 0.22 (- f-hi 0.5))))))))
-          (albedo (* albedo-near fell-mod))
+          (compaction (dry-ground-compaction ,dry))
+          (natural-ground (- 1.0 compaction))
+          ;; Sand in the wash and the beds of streams keep their
+          ;; own ripples and cobbles. Litter lies on the dry banks.
+          (dry-detail-w (* natural-ground (- 1.0 snow-share)
+                           (smoothstep 0.33 0.61 (dry-ground-base-rough ,dry))
+                           (- 1.0 (smoothstep 0.62 0.94 compaction))
+                           (- 1.0 (* 0.92 puddle)) (- 1.0 steep)
+                           (- 1.0 (smoothstep 0.036 0.125 ,footprint))))
+          (finish
+            (counted-fold (once (if (> dry-detail-w 0.002) (uint 1) (uint 0))
+                                unused
+              (make-ground-finish :tint albedo-rock :slope (vec2 0.0 0.0)
+                                  :rough-change 0.0 :occlusion 1.0))
+              (close-ground albedo-rock (grain-phase local-position eye)
+                            ,footprint (/ (- eye world) (max distance 0.0001))
+                            micro slab ash (dry-ground-canopy-density ,dry))))
+          (micro-ao (mix 1.0 (ground-finish-occlusion finish) dry-detail-w))
+          (aggregate (+ 1.0 (* compaction 0.13
+                               (- (stone-tone (swizzle micro :w)) 0.5)
+                               (- 1.0 (smoothstep 0.12 0.65 ,footprint)))))
+          (albedo-peb (* (mix albedo-rock (ground-finish-tint finish)
+                              dry-detail-w)
+                         aggregate))
+          (albedo (* albedo-peb
+                     (ground-colour-variation metres ,footprint
+                         (dry-ground-base-rough ,dry) compaction
+                         (dry-ground-canopy-density ,dry))))
           ;; Still water lies flat; fine micro grain and close organic grit
           ;; evaluate at the camera pixel's true footprint, fading planar XZ
           ;; bump out on near-vertical cliffs where 3D triplanar rock owns
           ;; the surface so steep canyon walls never show vertical streaks.
           (planar-w (- 1.0 (* 0.88 (smoothstep 0.76 0.46 (swizzle normal :y)))))
-          (grit-slope (* (swizzle grit-hit :xy)
-                         (clamp (* (+ grain-s 0.12) 6.2) 0.72 2.15)
-                         dry-detail-w))
+          (grit-slope (* (ground-finish-slope finish) dry-detail-w))
           (slope (* (+ (dry-ground-dry-slope ,dry)
-                       (* (+ grain-s (* 0.05 natural-ground)) 1.35
+                       (* (+ grain-s (* 0.024 dry-detail-w))
+                          (mix 1.04 1.35 compaction)
                           (detail-slope micro *detail-micro*))
                        grit-slope)
                     planar-w
@@ -2675,8 +2410,8 @@
                      (sdir (/ sxz slen))
                      (stan (/ (swizzle sun :y) slen))
                      (off (* sdir 0.11 tiles-per-m))
-                     (msun (sample-level detail linear-repeat (+ micro-uv off)
-                                         micro-lod))
+                     (msun (read-grain detail linear-repeat (+ micro-uv off)
+                                       micro-lod))
                      (h0 (swizzle micro :x))
                      (h1 (swizzle msun :x))
                      (occ (clamp (* (- (- h1 h0) (* 0.06 stan)) 2.8) 0.0 1.0))
@@ -2706,10 +2441,7 @@
                           (clamp (* 2.5 (- 1.0 fog)) 0.0 1.0))
                      ,horizon-lit canopy-far sastrugi-lit ground-micro-lit
                      (mix 0.64 1.0 rock-ao)))
-          ;; Shade is lit by the sky alone: bluer than the sun's light
-          ;; under a clear sky, but only grey under cloud.
           (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
-          (fill (shade-fill direct overcast))
           (to-eye (/ (- eye world) (max distance 0.0001)))
           (flash (snow-flash xz ,footprint snow-share packed direct
                              overcast shaded sun to-eye))
@@ -2725,12 +2457,10 @@
                                         (mix 0.85 1.15
                                              (rock-detail-tone rock-hit))))
                                 (* rock-expose 0.65)))
-          (dry-rough-grit (clamp (+ dry-rough-cliff
-                                    (* -0.32 (- (swizzle grit-hit :z) 1.0)
-                                       dry-detail-w)
-                                    (* 0.16 (- 1.0 micro-ao) dry-detail-w)
-                                    (* -0.22 (swizzle live-leaves :w)))
-                                 0.18 0.98))
+          (dry-rough-grit
+            (clamp (+ dry-rough-cliff
+                      (* dry-detail-w (ground-finish-rough-change finish)))
+                   0.18 0.98))
           (dry-rough (mix dry-rough-grit 0.28 packed))
           (rough (mix (* dry-rough
                          (- 1.0 (* 0.38 wet (smoothstep 0.95 0.62 dry-rough))))
@@ -2763,7 +2493,11 @@
                                        (swizzle world-gi :z)
                                        (swizzle world-gi :w) overcast 0.0)
                        (mix 0.45 1.0 surface-ao)))
-          (diffuse-light (+ (* indirect (swizzle response :xyz))
+          (fill (ground-fill indirect (swizzle sun-diffuse :xyz)
+                             (swizzle sky-sun :y) direct ,horizon-lit
+                             (dry-ground-base-rough ,dry) (swizzle normal :y)
+                             snow-share surface-ao compaction))
+          (diffuse-light (+ (* fill (swizzle response :xyz))
                             (* (swizzle sun-diffuse :xyz)
                                (swizzle response :w))
                             (lamp-light lamp lamp-color world shaded)))
@@ -2891,8 +2625,8 @@
 ;;; Shade ground or road ribbon from the four-attachment 1024x2560 world-space
 ;;; material cache.
 (define-shader-abstraction shade-ground-cached (ribbon-p)
-  `(let* ((across (derivative-x world))
-          (along (derivative-y world))
+  `(let* ((across (derivative-x local-position))
+          (along (derivative-y local-position))
           (footprint (expt (* (dot across across) (dot along along)) 0.25))
           (xz (swizzle world :xz))
           (period (* (swizzle size :xy)
@@ -2945,18 +2679,31 @@
           (m3 (sample-cache-atlas cache-grain uv-fine uv-coarse blend))
           (nxz (vec2 (decode-signed-byte (swizzle m2 :x))
                      (decode-signed-byte (swizzle m2 :y))))
+          ;; Keep asphalt aggregate at the live footprint. Free the
+          ;; fourth slope lane for substrate by evaluating the wind
+          ;; flutes only under visible snow, where they are resolved.
+          (snow (swizzle m1 :z))
+          (flutes
+            (only-where (and (> snow 0.0) (< footprint 1.0)) 0.0
+              (let* ((span (swizzle period :x))
+                     (patch (read-detail detail linear-repeat field-uv
+                                         *detail-macro* span footprint))
+                     (fleck (read-detail detail linear-repeat field-uv
+                                         *detail-meso* span footprint)))
+                (swizzle (snow-tone world (swizzle patch :x)
+                                    (swizzle fleck :x)) :y))))
           (dry (make-dry-ground
                 :path-ground (swizzle m0 :xyz)
                 :base-rough (swizzle m0 :w)
                 :dry-slope (decode-slope (swizzle m1 :xy))
-                :powder (vec2 (swizzle m1 :z)
-                              (* (decode-signed-byte (swizzle m1 :w)) 0.045))
+                :powder (vec2 snow (* snow flutes))
                 :normal (normalize
                          (vec3 (swizzle nxz :x)
                                (sqrt (max 0.0 (- 1.0 (dot nxz nxz))))
                                (swizzle nxz :y)))
                 :compaction (swizzle m2 :z)
                 :puddle-pot (swizzle m2 :w)
+                :substrate (decode-signed-byte (swizzle m1 :w))
                 :grain-strength (* 0.40 (swizzle m3 :x))
                 :closure (swizzle m3 :y)
                 :canopy-density (swizzle m3 :z)
@@ -2990,8 +2737,8 @@
 (define-shader-abstraction shade-ground-live ()
   `(let* ((eye (swizzle camera-position :xyz))
           (distance (sqrt (dot (- world eye) (- world eye))))
-          (across (derivative-x world))
-          (along (derivative-y world))
+          (across (derivative-x local-position))
+          (along (derivative-y local-position))
           (footprint (expt (* (dot across across) (dot along along)) 0.25))
           (dry (eval-dry-ground (swizzle world :xz) (swizzle world :y) field-uv
                                 footprint
@@ -3090,8 +2837,8 @@
                                    (dry-ground-base-rough dry)))
     (set-output slope-powder (vec4 (encode-slope (dry-ground-dry-slope dry))
                                    (swizzle p :x)
-                                   (encode-signed-byte (/ (swizzle p :y)
-                                                          0.045))))
+                                   (encode-signed-byte
+                                    (dry-ground-substrate dry))))
     (set-output normal-wet (vec4 (encode-signed-byte (swizzle n :x))
                                  (encode-signed-byte (swizzle n :z))
                                  (dry-ground-compaction dry)
@@ -3110,7 +2857,7 @@
 (define-shader terrain-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
-              (surface-normal :vec3 :location 1)
+              (local-position :vec3 :location 1)
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
               (then :vec4 :location 4))
@@ -3149,7 +2896,7 @@
 (define-shader terrain-far-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
-              (surface-normal :vec3 :location 1)
+              (local-position :vec3 :location 1)
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
               (then :vec4 :location 4))
@@ -3158,6 +2905,7 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (cache :uniform-block :binding 5 :members #.*ground-cache*)
+                 (detail :texture-2d :binding 3)
                  (cache-albedo :texture-2d :binding 4)
                  (cache-slope :texture-2d :binding 5)
                  (cache-normal :texture-2d :binding 6)
@@ -3170,8 +2918,8 @@
                  (linear-clamp :sampler :binding 0)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((across (derivative-x world))
-         (along (derivative-y world))
+  (let* ((across (derivative-x local-position))
+         (along (derivative-y local-position))
          (footprint (expt (* (dot across across) (dot along along)) 0.25))
          (eye (swizzle camera-position :xyz))
          (distance (sqrt (dot (- world eye) (- world eye))))
@@ -3293,19 +3041,9 @@
                                                 (rock-detail-ao rock-hit)))
                               (* rock-expose 0.92))))
          (canopy-density (swizzle m3 :z))
-         (canopy-mask (smoothstep 0.06 0.52 canopy-density))
-         (fell-far (* (smoothstep 260.0 950.0 distance)
-                      (- 1.0 (smoothstep 14.0 46.0 footprint))
-                      (- 1.0 canopy-mask)
-                      (- 1.0 (* 0.85 snow-share))
-                      (- 1.0 (* 0.75 steep))))
-         (fell-mod (only-where (> fell-far 0.02) 1.0
-                     (let* ((f-lo (value-noise (* xz 0.028)))
-                            (f-hi (value-noise (+ (* xz 0.095) (vec2 9.1 4.3)))))
-                       (+ 1.0 (* fell-far
-                                 (+ (* 0.26 (- f-lo 0.5))
-                                    (* 0.22 (- f-hi 0.5))))))))
-         (albedo (* albedo-rock fell-mod))
+         (albedo (* albedo-rock
+                    (ground-colour-variation (swizzle period :x) footprint
+                        (swizzle m0 :w) (swizzle m2 :z) canopy-density)))
          (planar-w (- 1.0 (* 0.88 (smoothstep 0.76 0.46 (swizzle normal :y)))))
          (slope (* (decode-slope (swizzle m1 :xy)) planar-w (- 1.0 puddle)))
          (rock-dn (* (rock-detail-dn rock-hit)
@@ -3385,7 +3123,11 @@
                                       (swizzle world-gi :z)
                                       (swizzle world-gi :w) overcast 0.0)
                       (mix 0.45 1.0 rock-ao)))
-         (diffuse-light (+ (* indirect (swizzle response :xyz))
+         (fill (ground-fill indirect (swizzle sun-diffuse :xyz)
+                            (swizzle sky-sun :y) direct h-lit (swizzle m0 :w)
+                            (swizzle normal :y) snow-share rock-ao
+                            (swizzle m2 :z)))
+         (diffuse-light (+ (* fill (swizzle response :xyz))
                            (* (swizzle sun-diffuse :xyz)
                               (swizzle response :w))))
          (lit (swizzle (material-light albedo (vec4 0.0 rough 0.0 0.0)
@@ -3417,7 +3159,7 @@
 (define-shader terrain-live-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
-              (surface-normal :vec3 :location 1)
+              (local-position :vec3 :location 1)
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
               (then :vec4 :location 4))
@@ -3594,7 +3336,7 @@
                      (vec4 (- position (swizzle camera-position :xyz)) 1.0))))
     (set-output clip-position (clip current (swizzle temporal :zw)))
     (set-output world position)
-    (set-output surface-normal (vec3 0.0 1.0 0.0))
+    (set-output local-position (- position (swizzle camera-position :xyz)))
     (set-output field-uv (/ xz period))
     (set-output here current)
     (set-output then
@@ -3619,7 +3361,7 @@
               (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
                (world :vec3 :location 0)
-               (surface-normal :vec3 :location 1)
+               (local-position :vec3 :location 1)
                (field-uv :vec2 :location 2)
                (here :vec4 :location 3)
                (then :vec4 :location 4)
@@ -3641,7 +3383,7 @@
               (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
                (world :vec3 :location 0)
-               (surface-normal :vec3 :location 1)
+               (local-position :vec3 :location 1)
                (field-uv :vec2 :location 2)
                (here :vec4 :location 3)
                (then :vec4 :location 4)
@@ -3659,7 +3401,7 @@
 (define-shader road-ribbon-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
-              (surface-normal :vec3 :location 1)
+              (local-position :vec3 :location 1)
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
               (then :vec4 :location 4)
@@ -3698,7 +3440,7 @@
 (define-shader road-ribbon-live-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
-              (surface-normal :vec3 :location 1)
+              (local-position :vec3 :location 1)
               (field-uv :vec2 :location 2)
               (here :vec4 :location 3)
               (then :vec4 :location 4)

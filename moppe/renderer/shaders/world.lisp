@@ -17,6 +17,7 @@
 
 ;; -- Layer B: Moppe Nordic world shaders -----------------------------------
 (load (merge-pathnames "world/terrain-snow.lisp" *load-truename*))
+(load (merge-pathnames "world/ground-detail.lisp" *load-truename*))
 (load (merge-pathnames "world/terrain.lisp" *load-truename*))
 (load (merge-pathnames "world/gi.lisp" *load-truename*))
 (load (merge-pathnames "world/forest.lisp" *load-truename*))
