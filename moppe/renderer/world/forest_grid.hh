@@ -13,6 +13,43 @@
 #include <vector>
 
 namespace moppe::nhal::detail {
+  // Project the camera frustum along the sun's rays. The two sides
+  // of the resulting wedge bound every tree that can cast a visible
+  // shadow, including trees behind the camera. The four corners
+  // suffice because the frustum is convex. If the light looks down
+  // the frustum the projection covers the plane and neither side
+  // clips anything. Pack offsets relative to the cascade focus.
+  using ReceiverPlane = std::array<float, 4>;
+  inline std::array<ReceiverPlane, 2> forest_receiver_planes (
+    const Mat4& camera, const Mat4& sun, const Vec3& focus_from_eye) {
+    const auto row = [] (const Mat4& m, int i) {
+      return Vec3 (m.element (i), m.element (i + 4), m.element (i + 8));
+    };
+    const auto light = cross (row (sun, 0), row (sun, 1));
+    const auto front = row (camera, 3);
+    const auto x = row (camera, 0);
+    const auto y = row (camera, 1);
+    const auto corner = [&] (const Vec3& a, const Vec3& b) {
+      const auto ray = cross (front + a, front + b);
+      return dot (ray, front) < 0 ? -ray : ray;
+    };
+    const std::array rays {
+      corner (x, y), corner (-x, y), corner (x, -y), corner (-x, -y)
+    };
+    std::array<ReceiverPlane, 2> planes {};
+    for (const auto& ray : rays) {
+      const auto axis = cross (light, ray);
+      if (length (axis) < 1e-10f)
+        continue;
+      const bool flip = dot (axis, front) < 0;
+      const auto n = normalized (flip ? -axis : axis);
+      if (std::ranges::all_of (
+            rays, [&] (const auto& r) { return dot (n, r) >= -1e-5f; }))
+        planes[flip] = { n[0], n[1], n[2], dot (n, focus_from_eye) };
+    }
+    return planes;
+  }
+
   // Index into the periodic forest records. Each selected block supplies
   // up to 64 contiguous records to one compute workgroup.
   class ForestGrid {
@@ -111,6 +148,57 @@ namespace moppe::nhal::detail {
       return m_streaming ? m_sparse_tiles.size () : m_tiles.size ();
     }
 
+    // A small periodic table in unwrapped tile coordinates. A view
+    // transfers to the stand within 1020 m, fewer than nine 128 m
+    // tiles in each direction. Both cullers read this same snapshot.
+    static constexpr int coverage_side = 32;
+    using Coverage = std::array<float, coverage_side * coverage_side>;
+
+    bool loaded (int tx, int tz) const {
+      return m_sparse_tiles.contains (tile_key (tx, tz));
+    }
+
+    std::array<float, 2> tile_scale () const {
+      if (!m_streaming || m_period[0] <= 0 || m_period[1] <= 0)
+        return {};
+      return { float (m_dimensions[0]) / m_period[0],
+               float (m_dimensions[1]) / m_period[1] };
+    }
+
+    Coverage update_coverage (const Vec3& eye, std::uint64_t frame) {
+      Coverage result;
+      result.fill (1.0f);
+      const auto scale = tile_scale ();
+      if (scale[0] == 0)
+        return result;
+      const int cx = int (std::floor (eye[0] * scale[0]));
+      const int cz = int (std::floor (eye[2] * scale[1]));
+      constexpr int mask = coverage_side - 1;
+      for (int z = cz - 10; z <= cz + 10; ++z) {
+        const int wz = terrain::wrap_index (z, m_dimensions[1]);
+        for (int x = cx - 10; x <= cx + 10; ++x) {
+          const int wx = terrain::wrap_index (x, m_dimensions[0]);
+          const auto it = m_sparse_tiles.find (tile_key (wx, wz));
+          auto& value = result[(z & mask) * coverage_side + (x & mask)];
+          if (it == m_sparse_tiles.end ())
+            value = 0.0f;
+          else if (const auto start = it->second.arrived; start > 0) {
+            // Foreground tiles are primed on camera jumps. Once
+            // full, stay full even if the camera immediately leaves.
+            const int dx = x - cx;
+            const int dz = z - cz;
+            const auto elapsed = frame - std::min (start, frame);
+            constexpr unsigned fade_frames = 18;
+            if (dx * dx + dz * dz <= 5 || elapsed + 1 >= fade_frames)
+              it->second.arrived = 0;
+            else
+              value = float (elapsed + 1) / fade_frames;
+          }
+        }
+      }
+      return result;
+    }
+
     void set_tile (int tx,
                    int tz,
                    std::span<const Block> blocks,
@@ -118,9 +206,14 @@ namespace moppe::nhal::detail {
                    float low,
                    float high,
                    float bound,
-                   float crown) {
+                   float crown,
+                   std::uint64_t arrived = 0) {
       if (!m_streaming)
         return;
+      if (count && blocks.empty ()) {
+        evict_tile (tx, tz);
+        return;
+      }
       const int wx = terrain::wrap_index (tx, m_dimensions[0]);
       const int wz = terrain::wrap_index (tz, m_dimensions[1]);
       const std::uint64_t key = tile_key (wx, wz);
@@ -130,14 +223,10 @@ namespace moppe::nhal::detail {
         m_resident_trees -= existing->second.count;
         replaced = true;
       }
-      if (!count || blocks.empty ()) {
-        if (replaced) {
-          m_sparse_tiles.erase (existing);
-          recompute_bounds ();
-        }
-        return;
-      }
+      // A loaded clearing deliberately has no trees. It still retires
+      // the stand, unlike a tile that has not arrived yet.
       Tile tile;
+      tile.arrived = arrived;
       tile.count = count;
       tile.blocks.assign (blocks.begin (), blocks.end ());
       tile.low = low;
@@ -148,7 +237,7 @@ namespace moppe::nhal::detail {
       m_resident_trees += count;
       if (replaced) {
         recompute_bounds ();
-      } else {
+      } else if (count) {
         m_low = std::min (m_low, low);
         m_high = std::max (m_high, high);
         m_max_bound = std::max (m_max_bound, bound);
@@ -183,16 +272,16 @@ namespace moppe::nhal::detail {
         return view.element (r) * p[0] + view.element (4 + r) * p[1] +
                view.element (8 + r) * p[2] + view.element (12 + r);
       };
-      if (m_streaming ? m_sparse_tiles.empty () : m_tiles.empty ())
+      if (m_streaming ? !m_resident_trees : m_tiles.empty ())
         return;
       const float rx = row_length (view, 0), ry = row_length (view, 1),
                   rw = row_length (view, 3);
       const float rz = row_length (view, 2);
+      // With a stand the shader transfers every size of tree inside
+      // the same distance. The old four-pixel cutoff could drop an
+      // entire tile of small crowns before their replacements appeared.
       const auto crown_reach = [&] (float crown) {
-        return max_distance > 0.0f
-                 ? std::min (max_distance,
-                             std::max (crown, 4.3f) * ry * height / 4.2f)
-                 : crown * ry * height / 4.f;
+        return max_distance > 0.0f ? max_distance : crown * ry * height / 1.35f;
       };
       const float radius = crown_reach (m_max_crown) + m_max_bound + 1;
       std::array<float, 2> reach { radius, radius };
@@ -338,6 +427,7 @@ namespace moppe::nhal::detail {
 
     struct Tile {
       std::uint32_t first = 0, count = 0;
+      std::uint64_t arrived = 0;
       std::vector<Block> blocks;
       float low = std::numeric_limits<float>::max (), high = -low;
       float bound = 0, crown = 0;

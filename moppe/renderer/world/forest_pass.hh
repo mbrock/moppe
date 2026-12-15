@@ -34,8 +34,9 @@ namespace moppe::nhal::world {
   constexpr std::uint32_t root_ao_indices = 96;
   // Indices per 4x4x4 voxel brick front-3-face prism (6 triangles, 7 vertices).
   constexpr std::uint32_t brick_prism_indices = 18;
-  constexpr std::uint32_t max_bricks_per_tree = 16;
-  // Maximum active terrain-sheared Stand HLOD voxel bricks per frame
+  // Two triangles per column in a 4x4 distant stand.
+  constexpr std::uint32_t stand_crown_indices = 16 * 6;
+  // Maximum active stand records per frame
   // partitioned across 3 front-to-back rings: L1 (24576), L2 (24576), L3
   // (16384).
   constexpr std::uint32_t stand_brick_rings = 3;
@@ -147,6 +148,7 @@ namespace moppe::nhal::world {
 
     struct PendingTileUpload {
       std::uint64_t key = 0;
+      bool fade_in = false;
       int tx = 0;
       int tz = 0;
       std::uint32_t count = 0;
@@ -188,6 +190,8 @@ namespace moppe::nhal::world {
     std::uint32_t m_brick_coarse_tree[forest_shadow_classes] {};
     std::uint32_t m_brick_fine_tree[forest_shadow_classes] {};
     Transient m_block;
+    Transient m_tile_coverage;
+    bool m_first_upload = true;
     std::array<Buffer, 2> m_shadow_candidates, m_shadow_visible,
       m_shadow_arguments;
     std::array<Transient, 2> m_shadow_block;

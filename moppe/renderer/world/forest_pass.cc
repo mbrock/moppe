@@ -20,17 +20,27 @@
 
 namespace moppe::nhal::world {
   namespace {
+    // Append a spare argument for reservations after the draw list.
+    // The camera uses its first word for cross-fade partners, the
+    // stand uses one word per ring. Neither is issued as a draw.
+    constexpr auto camera_arg_slots =
+      2 * forest_classes + forest_shadow_classes + 1;
+    constexpr auto stand_arg_slots = stand_brick_rings + 1;
+    static_assert (sizeof (DrawIndexedIndirectArgs) ==
+                   5 * sizeof (std::uint32_t));
+    static_assert (stand_brick_rings <= 5);
+
     enum class ForestBrickMode : std::uint8_t {
-      off = 0,     // Legacy mesh tiers 0..3
-      far = 1,     // Default: 4x4x4 SGGX voxel bricks for tiers 0 & 1
+      off = 0,     // All mesh tiers, including boughs
+      far = 1,     // Default: boughs, then voxel trees in tiers 1 and 0
       mid_far = 2, // Fine 8x16x8 bricks for tier 2 + coarse for tiers 0 & 1
-      only = 3,    // All trees drawn purely as 4x4x4 SGGX voxel bricks
+      only = 3,    // Voxel trees even at the camera
     };
 
     ForestBrickMode forest_brick_mode () {
       const char* env = moppe::environment ("MOPPE_FOREST_BRICKS");
       if (!env || !*env)
-        return ForestBrickMode::mid_far;
+        return ForestBrickMode::far;
       if (std::strcmp (env, "0") == 0 || std::strcmp (env, "off") == 0)
         return ForestBrickMode::off;
       if (std::strcmp (env, "far") == 0 || std::strcmp (env, "1") == 0)
@@ -39,7 +49,7 @@ namespace moppe::nhal::world {
         return ForestBrickMode::mid_far;
       if (std::strcmp (env, "only") == 0 || std::strcmp (env, "all") == 0)
         return ForestBrickMode::only;
-      return ForestBrickMode::mid_far;
+      return ForestBrickMode::far;
     }
 
     bool tier_uses_bricks (ForestBrickMode mode, std::uint32_t dt) {
@@ -62,8 +72,8 @@ namespace moppe::nhal::world {
 
     enum class StandBrickMode : std::uint8_t {
       off = 0,  // Legacy far_canopy ray-marcher + far_canopy_macro
-      on = 1,   // Default: terrain-sheared 4x4x4 Stand HLOD bricks + macro
-      only = 2, // Stand HLOD bricks only (skip far_canopy_macro for debug)
+      on = 1,   // Overlapping crowns with 4x4x4 occupancy, then macro
+      only = 2, // Skip far_canopy_macro for debugging
     };
 
     StandBrickMode stand_brick_mode () {
@@ -104,7 +114,8 @@ namespace moppe::nhal::world {
     forest_opaque.program = &shaders::forest_opaque::program;
     forest_opaque.vertex = s.forest_opaque[0];
     forest_opaque.fragment = s.forest_opaque[1];
-    forest_opaque.label = "forest opaque";
+    forest_opaque.label = "forest boughs";
+    forest_opaque.cull = Cull::none;
     m_draw_opaque = device.create_render_pipeline (forest_opaque);
 
     RenderPipelineDesc forest_handoff = scene;
@@ -123,26 +134,18 @@ namespace moppe::nhal::world {
     m_draw_bricks = device.create_render_pipeline (bricks);
 
     {
-      // Up to max_bricks_per_tree front-3-face bounding prisms, each a 6-tri
-      // CCW fan around apex vertex 0 (7 vertices, 18 indices per brick).
-      std::array<std::uint16_t, max_bricks_per_tree * brick_prism_indices>
-        prism {};
-      for (std::uint32_t b = 0; b < max_bricks_per_tree; ++b) {
-        const auto base = std::uint16_t (b * 7u);
-        const std::array<std::uint16_t, brick_prism_indices> fan {
-          base, std::uint16_t (base + 1), std::uint16_t (base + 2),
-          base, std::uint16_t (base + 2), std::uint16_t (base + 3),
-          base, std::uint16_t (base + 3), std::uint16_t (base + 4),
-          base, std::uint16_t (base + 4), std::uint16_t (base + 5),
-          base, std::uint16_t (base + 5), std::uint16_t (base + 6),
-          base, std::uint16_t (base + 6), std::uint16_t (base + 1),
-        };
-        std::copy (
-          fan.begin (), fan.end (), prism.begin () + b * brick_prism_indices);
+      // One prism for an individual tree, then one quad per column
+      // in the distant stand. Both draws address vertices from zero.
+      std::array<std::uint16_t, brick_prism_indices + stand_crown_indices>
+        indices { 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 1 };
+      auto out = indices.begin () + brick_prism_indices;
+      for (int i = 0; i < 16; ++i) {
+        for (const int k : { 0, 1, 2, 2, 1, 3 })
+          *out++ = std::uint16_t (i * 4 + k);
       }
       m_brick_indices = device.create_buffer (
-        { .size = sizeof prism, .label = "forest brick prisms" },
-        std::as_bytes (std::span (prism)));
+        { .size = sizeof indices, .label = "forest bricks" },
+        std::as_bytes (std::span (indices)));
     }
 
     RenderPipelineDesc root_ao = scene;
@@ -185,6 +188,7 @@ namespace moppe::nhal::world {
     RenderPipelineDesc tree_caster = caster;
     tree_caster.program = &shaders::forest_shadow::program;
     tree_caster.vertex = s.forest_shadow[0];
+    tree_caster.cull = Cull::none;
     tree_caster.label = "forest shadow";
     m_shadow_pipeline = device.create_render_pipeline (tree_caster);
 
@@ -241,7 +245,7 @@ namespace moppe::nhal::world {
     stand_bricks.program = &shaders::stand_bricks::program;
     stand_bricks.vertex = s.stand_bricks[0];
     stand_bricks.fragment = s.stand_bricks[1];
-    stand_bricks.cull = Cull::back;
+    stand_bricks.cull = Cull::none;
     stand_bricks.label = "stand voxel bricks";
     m_draw_stand_bricks = device.create_render_pipeline (stand_bricks);
 
@@ -250,7 +254,7 @@ namespace moppe::nhal::world {
                               .usage = buffer_storage_write,
                               .label = "stand voxel bricks" });
     m_stand_arguments = device.create_buffer (
-      { .size = stand_brick_rings * sizeof (DrawIndexedIndirectArgs),
+      { .size = stand_arg_slots * sizeof (DrawIndexedIndirectArgs),
         .usage = buffer_storage_write | buffer_indirect,
         .label = "stand brick draws" });
 
@@ -684,8 +688,6 @@ namespace moppe::nhal::world {
       m_candidates = device.create_buffer ({ .size = 4 * forest_classes,
                                              .usage = buffer_storage_write,
                                              .label = "forest class starts" });
-    constexpr std::uint32_t camera_arg_slots =
-      2 * forest_classes + forest_shadow_classes;
     if (!m_arguments)
       m_arguments = device.create_buffer (
         { .size = camera_arg_slots * sizeof (DrawIndexedIndirectArgs),
@@ -712,7 +714,7 @@ namespace moppe::nhal::world {
           const std::uint32_t mesh_tier = dt == 0 ? 0u : dt - 1u;
           const std::uint32_t c = s * forest_draw_tiers + dt;
           const std::uint32_t slice = s * forest_tiers + mesh_tier;
-          const auto& sl = lib.slices[slice];
+          const auto& sl = dt == 2 ? lib.boughs[s] : lib.slices[slice];
           m_class_first[c] = sl.first_index;
           if (dt == 3) {
             m_class_count[c] = sl.wood_index_count;
@@ -980,6 +982,7 @@ namespace moppe::nhal::world {
     Device& device = m_frame.device ();
     destroy_forest_buffers ();
     m_streaming = true;
+    m_first_upload = true;
     const Vec3 p = extent_value (period);
     m_grid.init_streaming (p, tiles_x, tiles_z);
     if (p[0] <= 0.0f || p[2] <= 0.0f)
@@ -1009,9 +1012,15 @@ namespace moppe::nhal::world {
       return;
     const int wx = terrain::wrap_index (tx, dims[0]);
     const int wz = terrain::wrap_index (tz, dims[1]);
+    // Terrain refinement can replace a live tile. Only fade in new
+    // ground, and leave the initial view fully populated.
+    const bool fade_in = !m_first_upload && !m_grid.loaded (wx, wz);
     evict_forest_tile (wx, wz);
-    if (instances.empty ())
+    if (instances.empty ()) {
+      m_grid.set_tile (
+        wx, wz, {}, 0, 0, 0, 0, 0, fade_in ? m_frame_serial + 1 : 0);
       return;
+    }
     const std::uint32_t count = std::uint32_t (instances.size ());
     const std::uint32_t blocks_needed = (count + 63u) / 64u;
     if (m_free_blocks.size () < blocks_needed) {
@@ -1025,6 +1034,7 @@ namespace moppe::nhal::world {
     }
     PendingTileUpload upload;
     upload.key = tile_key (wx, wz);
+    upload.fade_in = fade_in;
     upload.tx = wx;
     upload.tz = wz;
     upload.count = count;
@@ -1087,8 +1097,10 @@ namespace moppe::nhal::world {
       }
     }
     const auto alloc = m_tile_allocations.find (key);
-    if (alloc == m_tile_allocations.end ())
+    if (alloc == m_tile_allocations.end ()) {
+      m_grid.evict_tile (wx, wz);
       return;
+    }
     for (const std::uint32_t id : alloc->second.tree_ids)
       m_slot_of_tree_id.erase (id);
     if (!m_pending_removals.empty ()) {
@@ -1166,13 +1178,24 @@ namespace moppe::nhal::world {
                          upload.low,
                          upload.high,
                          upload.bound,
-                         upload.crown);
+                         upload.crown,
+                         upload.fade_in ? m_frame_serial : 0);
         m_tile_allocations[upload.key] = { std::move (upload.blocks),
                                            std::move (upload.tree_ids) };
         uploaded = true;
       }
       m_count = m_grid.resident_tree_count ();
     }
+    m_first_upload = false;
+    detail::ForestGrid::Coverage coverage;
+    if (m_streaming && m_has_far_canopy &&
+        stand_brick_mode () != StandBrickMode::off &&
+        !moppe::environment ("MOPPE_NO_FAR_CANOPY"))
+      coverage = m_grid.update_coverage (m_frame.scene_eye (), m_frame_serial);
+    else
+      coverage.fill (1.0f);
+    m_tile_coverage =
+      m_frame.device ().upload (std::span<const float> (coverage));
     return uploaded;
   }
 
@@ -1621,10 +1644,18 @@ namespace moppe::nhal::world {
     shaders::forest_cull::Forest forest {};
     forest.view = core::matrix (view);
     forest.set_eye (position (eye));
+    // The far cascade is reusable after the camera turns, so only
+    // clip the near cascade against the current receiver footprint.
+    if (shadow && cascade == render::LocalShadowParams::near) {
+      const auto edges = detail::forest_receiver_planes (
+        m_frame.scene_view_proj_rel (), view, eye - m_frame.scene_eye ());
+      forest.edge_a = edges[0];
+      forest.edge_b = edges[1];
+    }
     const auto& period = m_grid.period ();
-    forest.set_world (plan_extent (period[0] * u::m, period[1] * u::m),
-                      float (m_count),
-                      float (m_count));
+    const auto tiles = m_grid.tile_scale ();
+    forest.set_world (
+      plan_extent (period[0] * u::m, period[1] * u::m), tiles[0], tiles[1]);
     forest.cull = { core::row_length (view, 0),
                     core::row_length (view, 1),
                     core::row_length (view, 3),
@@ -1641,25 +1672,25 @@ namespace moppe::nhal::world {
       return job;
     std::memcpy (block.data, &forest, sizeof forest);
 
-    constexpr std::uint32_t camera_arg_slots =
-      2 * forest_classes + forest_shadow_classes;
     const ForestBrickMode brick_mode = forest_brick_mode ();
     std::array<DrawIndexedIndirectArgs, camera_arg_slots> reset {};
     for (std::uint32_t c = 0; c < forest_classes; ++c) {
-      // The shadow's classes are each species' mesh tier 0 (draw tier 0).
-      const std::uint32_t topology = shadow ? c * forest_draw_tiers : c;
-      if (shadow && cascade == render::LocalShadowParams::far) {
-        reset[c] = { far_tree_indices, 0, 0, 0, 0 };
-      } else if (!shadow && m_brick_tree_headers &&
-                 tier_uses_bricks (brick_mode, c % forest_draw_tiers)) {
-        // Every voxel tree (4x8x4 coarse or 8x16x8 fine) renders inside ONE
-        // single 6-triangle front-3-face bounding prism (18 indices).
-        reset[c] = { brick_prism_indices, 0, 0, 0, 0 };
-      } else if (topology < forest_classes) {
-        reset[c] = {
-          m_class_count[topology], 0, m_class_first[topology], 0, 0
-        };
+      if (shadow) {
+        if (c >= forest_shadow_classes)
+          break;
+        if (cascade == render::LocalShadowParams::far)
+          reset[c] = { far_tree_indices, 0, 0, 0, 0 };
+        else {
+          const auto mid = c * forest_draw_tiers + 2;
+          reset[c] = { m_class_count[mid], 0, m_class_first[mid], 0, 0 };
+        }
+        continue;
       }
+      if (m_brick_tree_headers &&
+          tier_uses_bricks (brick_mode, c % forest_draw_tiers))
+        reset[c] = { brick_prism_indices, 0, 0, 0, 0 };
+      else
+        reset[c] = { m_class_count[c], 0, m_class_first[c], 0, 0 };
       reset[forest_classes + c] = { root_ao_indices, 0, 0, 0, 0 };
     }
     for (std::uint32_t s = 0; s < forest_shadow_classes; ++s)
@@ -1676,7 +1707,12 @@ namespace moppe::nhal::world {
         std::span<const DrawIndexedIndirectArgs> (reset.data (), reset_count)),
       cull_wait);
 
-    const float far_cap = (!shadow && m_canopy_species) ? 1080.0f : 0.0f;
+    // Match the end of far-forest-handoff, including the floor on
+    // low-resolution screens. The grid already adds tile radii.
+    const float far_cap =
+      shadow || !m_canopy_species
+        ? 0.0f
+        : std::clamp ((4.2f / 4.4f) * forest.cull[1] * height, 550.0f, 1020.0f);
     m_grid.visible_blocks (view,
                            eye,
                            height,
@@ -1686,9 +1722,10 @@ namespace moppe::nhal::world {
                            far_cap);
     const std::size_t v = shadow ? cascade + 1 : 0;
     m_lanes[v] = 64 * m_cull_blocks.size ();
-    // Allow 25% headroom for dual-emitted trees in the tier 3<->2 and 2<->1
-    // complementary stochastic cross-fade shells.
-    const std::size_t vis_lanes = m_lanes[v] + (m_lanes[v] >> 2u);
+    // Reserve room for partners only in the camera view. Both
+    // shadow cascades always issue at most one instance per lane.
+    const auto partners = shadow ? 0u : (m_lanes[v] >> 2u);
+    const std::size_t vis_lanes = m_lanes[v] + partners;
     const std::size_t capacity =
       std::max<std::size_t> (4096, ((vis_lanes + 4095) / 4096) * 4096);
     auto reserve = [&] (Buffer& buffer,
@@ -1713,6 +1750,10 @@ namespace moppe::nhal::world {
       return job;
     // Two uint ranks per lane (primary + optional cross-fade partner).
     reserve (m_classified, m_scratch_capacity, 8, "tree classification");
+    // One instance per lane always fits. Extra instances may only
+    // consume the rest of the physical buffer, even for a view full
+    // of trees at exactly the transition distance.
+    forest.mode[3] = float (m_capacity[v] - m_lanes[v]);
     job.forest = forest;
     job.ranges = device.upload (
       std::span<const std::array<std::uint32_t, 2>> (m_cull_blocks));
@@ -1740,6 +1781,7 @@ namespace moppe::nhal::world {
                          m_frame.hzb_block<shaders::forest_cull::HzbInfo> (
                            job.forest.mode[0] < 0.5f));
     device.set_buffer (9, m_frame.hzb_pyramid ());
+    device.set_buffer (10, m_tile_coverage);
     device.dispatch (pass == 1 ? 1 : job.groups);
   }
 
@@ -1754,11 +1796,9 @@ namespace moppe::nhal::world {
       return job;
 
     Device& device = m_frame.device ();
-    const std::array<DrawIndexedIndirectArgs, stand_brick_rings> reset {
-      DrawIndexedIndirectArgs { brick_prism_indices, 0, 0, 0, 0 },
-      DrawIndexedIndirectArgs { brick_prism_indices, 0, 0, 0, 0 },
-      DrawIndexedIndirectArgs { brick_prism_indices, 0, 0, 0, 0 },
-    };
+    std::array<DrawIndexedIndirectArgs, stand_arg_slots> reset {};
+    for (std::size_t i = 0; i < stand_brick_rings; ++i)
+      reset[i] = { stand_crown_indices, 0, brick_prism_indices, 0, 0 };
     constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     device.copy_to_buffer (
       m_stand_arguments,
@@ -1788,10 +1828,11 @@ namespace moppe::nhal::world {
                       ring_origin (eye[2], 16.0f),
                       ring_origin (eye[0], 32.0f),
                       ring_origin (eye[2], 32.0f) };
+    const auto tiles = m_grid.tile_scale ();
     stand.origins_hi = { ring_origin (eye[0], 64.0f),
                          ring_origin (eye[2], 64.0f),
-                         m_stand_inverse_period[0],
-                         m_stand_inverse_period[1] };
+                         tiles[0],
+                         tiles[1] };
 
     job.stand = stand;
     job.active = true;
@@ -1816,6 +1857,7 @@ namespace moppe::nhal::world {
     device.set_buffer (4, m_stand_bricks);
     device.set_buffer (5, m_stand_arguments);
     device.set_buffer (6, m_frame.hzb_pyramid ());
+    device.set_buffer (7, m_tile_coverage);
     device.set_texture (0, terrain.heights ());
     device.set_texture (1, terrain.normals ());
     device.set_texture (
@@ -1834,11 +1876,9 @@ namespace moppe::nhal::world {
       return;
     m_frame.open_scene ();
     Device& device = m_frame.device ();
-    // Draw opaque mid/far tiers (2 then 1, front-to-back) through the
-    // zero-discard FOREST-OPAQUE pipeline so Apple TBDR Hidden Surface Removal
-    // rejects hidden trees and occluded terrain across [96 m .. handoff_start],
-    // then draw tier 3 (near cutouts) and tier 0 (handoff dissolve) with the
-    // full FOREST pipeline.
+    // Tier 3 splits wood from botanical cutouts. Tier 2 normally
+    // uses two-sided folded boughs and tiers 1 and 0 share one
+    // voxel representation, with a dissolve into the stand in 0.
     auto bind_forest_common = [&] () {
       device.set_buffer (0, m_frame.frame_block ());
       device.set_buffer (1, m_block);
@@ -1893,9 +1933,8 @@ namespace moppe::nhal::world {
       }
     };
 
-    // Draw solid hero wood FIRST (opaque, backface-culled, zero discard) so
-    // Apple TBDR HSR and early-Z reject occluded tier 2/1/0 voxel prisms and
-    // background cards behind close trunks and roots.
+    // Draw solid wood before the overlapping foliage so the trunks
+    // can occlude boughs, voxel prisms and cards behind them.
     if (!(have_bricks && tier_uses_bricks (brick_mode, 3u))) {
       m_frame.split_scene_pass ("forest: tier 3 wood");
       device.set_pipeline (m_draw_wood);
@@ -1908,7 +1947,7 @@ namespace moppe::nhal::world {
       bind_bricks_common ();
       draw_brick_tier (2, 0.0f);
     } else {
-      m_frame.split_scene_pass ("forest: tier 2 opaque");
+      m_frame.split_scene_pass ("forest: tier 2 boughs");
       device.set_pipeline (m_draw_opaque);
       bind_forest_common ();
       draw_tier (2);
@@ -1919,10 +1958,9 @@ namespace moppe::nhal::world {
       bind_bricks_common ();
       draw_brick_tier (1, 0.0f);
     } else {
-      if (m_frame.split_scene_pass ("forest: tier 1 opaque")) {
-        device.set_pipeline (m_draw_opaque);
-        bind_forest_common ();
-      }
+      m_frame.split_scene_pass ("forest: tier 1 opaque");
+      device.set_pipeline (m_draw_opaque);
+      bind_forest_common ();
       draw_tier (1);
     }
     if (have_bricks && tier_uses_bricks (brick_mode, 3u)) {
@@ -2049,7 +2087,8 @@ namespace moppe::nhal::world {
     }
 
     // Match far-forest-handoff: below this 3D distance w_far is strictly 0.
-    const float handoff_start = std::min (660.0f, (4.2f * focal_scale) / 8.8f);
+    const float handoff_start =
+      std::clamp ((4.2f / 8.6f) * focal_scale, 338.0f, 660.0f);
     const float near_skip = std::max (0.0f, handoff_start - 64.0f);
     const float near_skip2 = near_skip * near_skip;
     const float max_dy =
@@ -2062,8 +2101,7 @@ namespace moppe::nhal::world {
     // mode hands off across [0.84 * r_out .. r_out] (L3 outer dissolve).
     const float macro_start = 1.5f * focal_scale + 40.0f;
     const float macro_start2 = macro_start * macro_start;
-    const float stand_r_out =
-      std::min (5.3f * std::max (focal_scale, 1.0f), 7600.0f);
+    const float stand_r_out = std::clamp (5.3f * focal_scale, 1870.0f, 7600.0f);
     const float stand_macro_min = std::max (0.0f, 0.84f * stand_r_out - 64.0f);
     const float stand_macro_min2 = stand_macro_min * stand_macro_min;
 

@@ -104,6 +104,65 @@ MOPPE_TEST (tree_archetypes_fit_uint32_with_valid_normals_and_bounds) {
   }
 }
 
+MOPPE_TEST (tree_boughs_preserve_the_same_sprays_and_stems) {
+  const auto lib = render::build_tree_archetypes (3, 3);
+  MOPPE_CHECK (lib.boughs.size () ==
+               render::forest_species_count * lib.variants);
+
+  // The atlas cuts holes in the close sprays. Their opaque triangles
+  // should keep roughly a quarter of the uncut area, across species
+  // and variants, including spruces with different topology.
+  auto area = [&] (TreeArchetypeSlice s, render::TreeSpeciesProfile tree) {
+    auto point = [&] (std::uint32_t k) {
+      auto i = lib.indices.at (s.first_index + k);
+      const auto& v = lib.vertices.at (i);
+      MOPPE_CHECK (v.uv_meta[3] > 2.5f);
+      const auto& p = v.pos_scale;
+      return Vec3 (p[0] * meters_value (tree.reference_crown_radius),
+                   p[1] * meters_value (tree.reference_height),
+                   p[2] * meters_value (tree.reference_crown_radius));
+    };
+    square_meters_t total = 0.0f * u::m * u::m;
+    for (auto k = s.wood_index_count; k < s.index_count; k += 3) {
+      const auto a = point (k);
+      total += 0.5f * length (cross (point (k + 1) - a, point (k + 2) - a)) *
+               u::m * u::m;
+    }
+    return total;
+  };
+
+  for (const auto sp : all_species) {
+    for (std::uint32_t v = 0; v < lib.variants; ++v) {
+      const auto hero = lib.slice_for (sp, v, lib.tiers - 1);
+      const auto stem = lib.slice_for (sp, v, 0);
+      const auto mid = lib.boughs.at (std::size_t (sp) * lib.variants + v);
+      MOPPE_CHECK (mid.index_count % 3 == 0);
+      MOPPE_CHECK (5 * mid.index_count < hero.index_count);
+      MOPPE_CHECK (mid.wood_index_count == stem.wood_index_count);
+      MOPPE_CHECK (mid.index_count >= mid.wood_index_count);
+      const auto begin = lib.indices.begin () + hero.first_index;
+      const auto end = begin + hero.index_count;
+      for (std::uint32_t k = 0; k < mid.index_count; ++k) {
+        const auto i = lib.indices.at (mid.first_index + k);
+        if (k < mid.wood_index_count) {
+          MOPPE_CHECK (i == lib.indices.at (stem.first_index + k));
+        } else {
+          MOPPE_CHECK (std::find (begin, end, i) != end);
+        }
+      }
+      if (sp == ForestSpecies::Snag) {
+        MOPPE_CHECK (mid.index_count == mid.wood_index_count);
+      } else {
+        const auto tree = render::tree_species_profile (sp);
+        const auto card = area (hero, tree);
+        const auto folded = area (mid, tree);
+        MOPPE_CHECK (folded > 0.15f * card);
+        MOPPE_CHECK (folded < 0.35f * card);
+      }
+    }
+  }
+}
+
 MOPPE_TEST (tree_archetypes_compute_volumetric_canopy_occlusion) {
   const TreeArchetypeLibrary lib = render::build_tree_archetypes (3, 3);
   for (const ForestSpecies sp : { ForestSpecies::Broadleaf,

@@ -1,0 +1,20 @@
+# A fixed route through the tree tiers and across the streaming window.
+# MOPPE_OPENING="$PWD/tools/forest.shots" MOPPE_HUD=none \
+#   MOPPE_WEATHER=clear MOPPE_DAY=0 tools/record /tmp/forest.mp4 opening \
+#   --clock 10.6 --seconds 34 -- --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+
+# 0 to 12 s. Keep an eye on outlines against the sky, then on the river.
+shot crown eye 36721 153 35565 heading 28 pitch -11 fov 59 hold 6 push -147 rise 5 sway 0
+shot dive eye 36721 512 35565 heading 50 pitch -27 fov 60 hold 6 push 765 rise 7 sway 0
+
+# 12 to 21 s. Jump beyond the streamed tiles, then skim through the grove.
+shot bank eye 38710.938 320 36816.406 heading 270 pitch -22 fov 46 hold 5 push 160 rise 15 sway 0
+shot edge eye 38710.938 156.4 36816.406 heading 270 pitch -6 fov 46 hold 4 truck 6 rise 4 sway 0
+
+# 21 to 29 s. Watch the shadows, the tips of the spruces and the leaves.
+shot hill eye 39316.406 144.13 36093.75 heading 30 pitch -15 fov 60 hold 4 rise 23 push 38 tilt -32 sway 0
+shot spire eye 37402.35 120.85 35488.25 heading 158 pitch 20 fov 55 hold 4 push 7 rise 4 tilt -13 sway 0
+
+# 29 to 34 s. Looking obliquely across all three scales of distant crowns.
+shot ridge eye 37129 573 34277.5 heading 22 pitch -12 fov 46 hold 5 truck 160 sway 0

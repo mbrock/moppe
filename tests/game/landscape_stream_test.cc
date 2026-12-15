@@ -131,3 +131,46 @@ MOPPE_TEST (streamed_tiles_reject_stale_work_and_keep_near_collisions_live) {
     tick (side, far);
   MOPPE_CHECK (plans == settled);
 }
+
+MOPPE_TEST (a_camera_jump_primes_only_the_missing_foreground) {
+  using namespace moppe;
+  using namespace moppe::game;
+  LandscapeStream<int> stream;
+  constexpr auto side = 4096.f * u::m;
+  stream.reset ({
+    .columns = 32,
+    .rows = 32,
+    .width = side,
+    .depth = side,
+    .visual_load = 512.f * u::m,
+    .visual_evict = 640.f * u::m,
+    .collision_load = 128.f * u::m,
+    .collision_evict = 128.f * u::m,
+    .spawn_collision = 128.f * u::m,
+    .cut_visual = 512.f * u::m,
+    .camera_jump = 192.f * u::m,
+  });
+  const auto player = position (Vec3 (64, 0, 64));
+  const auto remote = position (Vec3 (2112, 0, 2112));
+  mov::TrunkField obstacles;
+  obstacles.set_trunks ({}, plan_extent (side, side));
+  auto tick = [&] (position_t camera) {
+    stream.update (
+      camera,
+      player,
+      nullptr,
+      false,
+      obstacles,
+      nullptr,
+      [] (int, int, auto&, auto*, const auto*) {},
+      [] (int, int, const auto&) {},
+      [] (int, int) {});
+  };
+  tick (player);
+  const auto collisions = stream.collidable ();
+  tick (remote);
+  MOPPE_CHECK (stream.visible () == 9);
+  MOPPE_CHECK (stream.collidable () == collisions);
+  tick (remote);
+  MOPPE_CHECK (stream.visible () == 11);
+}

@@ -1952,6 +1952,7 @@ namespace moppe::game {
       .spawn_collision = spawn_physics_prime_radius,
       .cut_visual = teleport_prime_radius,
       .keep_hosts = true,
+      .camera_jump = 288.0f * u::m,
     });
     update_streaming (renderer, focus, focus, trunk_field, true);
     std::cerr << "moppe: streaming forest: primed " << m_tiles.visible ()

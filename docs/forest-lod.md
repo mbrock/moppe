@@ -1,12 +1,10 @@
 # Forest LOD: continuous organisms into a continuous stand
 
-Status: historical. The bough forest of `forest.metal` described here was
-removed in October 2026; individuals are now the trunk forest
-(`forest_trunks.metal`), drawn by instanced vertex pulling. The stand canopy
-(`forest_canopy.metal`) remains. This was the implementation record of the
-conifer and stand LOD system as of September 2026, and of the principles and
-instruments that shaped it. The population argument and
-remaining work are in
+This is the historical record of the September 2026 conifer and stand
+system. The Metal bough forest described here was removed in October.
+See [the current forest renderer](nhal.md#forest-detail-and-shadows)
+for the Luv shaders and how to reproduce the camera moves. The
+population argument is in
 [forest density and aggregates](forest-density-and-aggregates.md).
 
 ## The bet

@@ -305,8 +305,8 @@
                          (r-hi (if is-wood 0.085 (if (> bx-n (uint 1)) 0.58 0.48)))
                          (r-lo (if is-wood 0.012 0.14))
                          (shape-w (* (if is-wood 0.62 1.10)
-                                     (smoothstep r-hi r-lo r2)))
-                         (tau (* dens 4.5 shape-w sigma dt))
+                                     (- 1.0 (smoothstep r-lo r-hi r2))))
+                         (tau (* dens 3.2 shape-w sigma dt))
                          (trans-next (* trans (exp (* -1.0 tau)))))
                     (if (<= trans-next thresh)
                         (progn

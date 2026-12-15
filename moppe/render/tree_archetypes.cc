@@ -883,16 +883,16 @@ namespace moppe::render {
                            6,
                            8.6f * scale_factor[one]);
 
-      // Eleven spiral whorls ordered by spoke round so coarsest LODs sketch
+      // Spiral whorls ordered by spoke round so coarsest LODs sketch
       // the full spruce spire symmetrically before filling interior spokes.
-      constexpr int whorls = 11;
+      constexpr int whorls = 13;
       const heading_t base_az = rng.next_heading ();
       std::vector<SpruceFrondSpec> sub_fronds;
       sub_fronds.reserve (16);
       int woody_branches = 0;
       for (int round = 0; round < 6; ++round) {
         for (int wh = 0; wh < whorls; ++wh) {
-          const int max_spokes = wh >= 8 ? 4 : (wh >= 4 ? 5 : 6);
+          const int max_spokes = wh >= 10 ? 4 : (wh >= 5 ? 5 : 6);
           if (round >= max_spokes)
             continue;
           const proportion_t wf =
@@ -901,17 +901,17 @@ namespace moppe::render {
             wf.numerical_value_in (one) * blend_weight[one];
           const meters_t y =
             interpolate (bp.crown_y0,
-                         H * 0.885f,
+                         H * 0.909f,
                          share_power (wf, 0.94f).numerical_value_in (one) *
                            blend_weight[one]) +
-            rng.range (-0.015f * H, 0.015f * H);
+            rng.range (-0.026f * H, 0.026f * H);
           const heading_t az =
             base_az + quantity_cast<heading> (
                         float (wh) * 1.18f * u::rad +
                         tau * (float (round) / float (max_spokes)) +
                         rng.range (-0.22f * u::rad, 0.22f * u::rad));
           const float spire =
-            cr::pow (1.0f - 0.84f * wf.numerical_value_in (one), 1.12f) *
+            (1.13f - 0.84f * cr::pow (wf.numerical_value_in (one), 1.31f)) *
             (wh == 0 ? 0.88f : (wh == 1 ? 1.05f : 1.0f));
           const meters_t len =
             R * spire *
@@ -920,17 +920,17 @@ namespace moppe::render {
           const meters_t width =
             len *
             interpolate (
-              0.30f * scale_factor[one], 0.40f * scale_factor[one], w_wf)
+              0.37f * scale_factor[one], 0.55f * scale_factor[one], w_wf)
               .numerical_value_in (one) *
             rng.range (0.86f * scale_factor[one], 1.15f * scale_factor[one])
               .numerical_value_in (one);
           const meters_t thickness =
-            interpolate (0.50f * u::m, 0.22f * u::m, w_wf) *
+            interpolate (0.68f * u::m, 0.38f * u::m, w_wf) *
             (meters_value (H) / 24.0f) *
             rng.range (0.85f * scale_factor[one], 1.15f * scale_factor[one])
               .numerical_value_in (one);
-          const meters_t droop = len * interpolate (0.40f * scale_factor[one],
-                                                    0.09f * scale_factor[one],
+          const meters_t droop = len * interpolate (0.50f * scale_factor[one],
+                                                    0.22f * scale_factor[one],
                                                     w_wf)
                                          .numerical_value_in (one);
           const meters_t upturn = len * interpolate (0.22f * scale_factor[one],
@@ -1011,24 +1011,24 @@ namespace moppe::render {
         bp.fronds.push_back (sf);
 
       // Three stacked narrow feathery leader tufts form a crisp spruce spire.
-      bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.905f, 0.0f * u::m),
-                            R * 0.23f,
-                            H * 0.068f,
-                            R * 0.23f,
+      bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.865f, 0.0f * u::m),
+                            R * 0.30f,
+                            H * 0.080f,
+                            R * 0.30f,
                             0.20f * proportion[one],
                             rng.next_share (),
                             0.84f * proportion[one] });
-      bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.945f, 0.0f * u::m),
-                            R * 0.15f,
-                            H * 0.056f,
-                            R * 0.15f,
+      bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.928f, 0.0f * u::m),
+                            R * 0.172f,
+                            H * 0.064f,
+                            R * 0.172f,
                             0.14f * proportion[one],
                             rng.next_share (),
                             0.90f * proportion[one] });
-      bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.976f, 0.0f * u::m),
-                            R * 0.085f,
-                            H * 0.044f,
-                            R * 0.085f,
+      bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.970f, 0.0f * u::m),
+                            R * 0.081f,
+                            H * 0.037f,
+                            R * 0.081f,
                             0.08f * proportion[one],
                             rng.next_share (),
                             0.96f * proportion[one] });
@@ -1037,7 +1037,7 @@ namespace moppe::render {
       bp.puff_boosts = { 1.28f * scale_factor[one],
                          1.06f * scale_factor[one],
                          unit_scale };
-      bp.frond_counts = { 11,
+      bp.frond_counts = { whorls,
                           std::min (std::size_t (26), main_frond_count),
                           bp.fronds.size () };
       bp.frond_width_boosts = { 1.72f * scale_factor[one],
@@ -1760,6 +1760,7 @@ namespace moppe::render {
       TreeArchetypeLibrary& lib;
       const TreeBlueprint& bp;
       std::vector<position_t> positions;
+      std::vector<std::uint32_t> boughs;
 
       std::uint32_t emit (const position_t& p,
                           const direction_t& normal,
@@ -2652,6 +2653,21 @@ namespace moppe::render {
         tri (b1, t1, t0, out);
         tri (b1, b2, t1, out);
         tri (b2, t2, t1, out);
+
+        // Preserve the leader and the outer tips. A triangle from
+        // midrib to wing covers a quarter of the curved spray. Lower
+        // in the crown pair up the wings, doubling the area of each
+        // survivor. The sun sees the same silhouette as the camera.
+        const bool spire =
+          bp.species == ForestSpecies::Conifer && owner_tag < bp.puffs.size ();
+        if (spire || owner_tag % 3 == 0) {
+          boughs.insert (boughs.end (), { b1, t1, flip_u ? b0 : t2 });
+        } else if (flip_u) {
+          if (clump_seed < 0.5f * proportion[one])
+            boughs.insert (boughs.end (), { b0, b2, t1 });
+          else
+            boughs.insert (boughs.end (), { b1, t0, t2 });
+        }
       }
 
       // Replaces hero-tier broadleaf / pine / fell-birch / spruce-leader puff
@@ -2699,7 +2715,7 @@ namespace moppe::render {
           radians_t pitch = 0.0f * u::rad;
           if (is_spruce) {
             // Pointed upright spire sprays for the spruce leader crown.
-            pitch = rng.range (0.95f * u::rad, 1.38f * u::rad);
+            pitch = rng.range (1.44f * u::rad, 1.56f * u::rad);
           } else if (is_pine) {
             // Layered horizontal umbrella pads plus a couple angled tufts.
             pitch = (k % 3 == 2) ? rng.range (0.58f * u::rad, 1.05f * u::rad)
@@ -2733,7 +2749,7 @@ namespace moppe::render {
 
           const meters_t mean_xz = (rx + rz) * 0.5f;
           const meters_t card_len =
-            (is_spruce ? ry * 2.15f
+            (is_spruce ? ry * 1.81f
                        : (is_pine ? mean_xz * 1.92f : (mean_xz + ry) * 1.02f)) *
             rng.range (0.86f * scale_factor[one], 1.18f * scale_factor[one])
               .numerical_value_in (one);
@@ -2743,10 +2759,13 @@ namespace moppe::render {
             rng.range (0.86f * scale_factor[one], 1.16f * scale_factor[one])
               .numerical_value_in (one);
           const meters_t jitter_r = mean_xz * 0.28f;
-          const meters_t jitter_y = ry * 0.28f;
+          const meters_t jitter_y = ry * (is_spruce ? 0.09f : 0.28f);
+          // Centre the upright sprays on their whorls. Extending
+          // them as far as a birch fan piles all three tips together.
+          const meters_t back = card_len * (is_spruce ? 0.50f : 0.26f);
           const position_t base = offset_point (
             pf.centre,
-            along (along_dir, card_len * -0.26f) +
+            along (along_dir, -back) +
               along (horiz, rng.range (-jitter_r, jitter_r)) +
               make_displacement (
                 0.0f * u::m, rng.range (-jitter_y, jitter_y), 0.0f * u::m));
@@ -2910,6 +2929,11 @@ namespace moppe::render {
               tri (b, d, c, up_out);
             }
           }
+          // A single tapered fan on the arched pad, accompanied by
+          // the hanging wing retained by emit_curved_card.
+          const int end = frond_index % 2 == 0 ? 2 : 0;
+          boughs.insert (boughs.end (),
+                         { grid[end][1], grid[1][0], grid[1][2] });
         }
 
         // 2 & 3. Two angled drooping side curtain sprays giving full vertical
@@ -2952,7 +2976,7 @@ namespace moppe::render {
                             along_d,
                             across_d,
                             cup_d,
-                            width * 0.78f,
+                            width * 0.87f,
                             seg_len * 1.04f,
                             fr.thickness * 0.28f,
                             fr.droop * 0.26f,
@@ -3053,13 +3077,25 @@ namespace moppe::render {
           const std::size_t cls =
             (std::size_t (species) * variants + v) * tiers + t;
           const std::uint32_t first = std::uint32_t (lib.indices.size ());
-          MeshEmitter emitter { lib, blueprint, {} };
+          MeshEmitter emitter { lib, blueprint, {}, {} };
           emitter.positions.resize (lib.vertices.size (), origin_point ());
           const int detail = tiers <= 1 ? 2 : int (t * 2u / (tiers - 1u));
           const std::uint32_t wood_count = emitter.emit_tier (detail);
           lib.slices[cls] = { first,
                               std::uint32_t (lib.indices.size ()) - first,
                               wood_count };
+          if (t + 1 == tiers) {
+            const auto wood = lib.slices[cls - t];
+            auto& reduced = emitter.boughs;
+            const auto trunk = lib.indices.begin () + wood.first_index;
+            reduced.insert (
+              reduced.begin (), trunk, trunk + wood.wood_index_count);
+            lib.boughs.push_back ({ std::uint32_t (lib.indices.size ()),
+                                    std::uint32_t (reduced.size ()),
+                                    wood.wood_index_count });
+            lib.indices.insert (
+              lib.indices.end (), reduced.begin (), reduced.end ());
+          }
         }
       }
     }

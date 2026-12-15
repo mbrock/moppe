@@ -32,6 +32,7 @@ namespace moppe::game {
     meters_t spawn_collision, cut_visual;
     std::uint64_t trunk_prefix = 0;
     bool keep_hosts = false;
+    meters_t camera_jump = 0.0f * u::m;
   };
 
   // Forest and stone use the same toroidal windows. Each keeps separate
@@ -126,6 +127,11 @@ namespace moppe::game {
                           index (z_of (plan (player)), dz, g.rows),
                           fine ? fine->revision : 0 };
       const bool spawn = std::exchange (m_spawn, false);
+      // A scripted camera may cut kilometres away while the player
+      // stays put. Only prime missing foreground when we leave the
+      // resident window. Ordinary motion retains the two-tile budget.
+      const bool jump = g.camera_jump > 0.0f * u::m &&
+                        !m_visual.contains (key (focus.vx, focus.vz));
       if (m_focus != focus) {
         refresh (focus, dx, dz, spawn, fine.get (), obstacles, evict);
         // Initial placement can require a larger collision ring.
@@ -192,7 +198,8 @@ namespace moppe::game {
         const auto& job = m_jobs[end];
         if (spawn || (!defer && published + end - m_cursor < budget) ||
             (job.physics && (cut || job.distance2 <= dx * dx + dz * dz)) ||
-            (cut && job.distance2 <= g.cut_visual * g.cut_visual))
+            (cut && job.distance2 <= g.cut_visual * g.cut_visual) ||
+            (jump && job.distance2 <= g.camera_jump * g.camera_jump))
           continue;
         break;
       }

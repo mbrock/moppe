@@ -200,37 +200,76 @@ using the copied opaque scene where screen-space rays find it, not a
 second scene render. Terrain culling bounds include local wet sheets and
 their wave envelope, so looking up does not cull the surface with its bed.
 
-The trunk forest keeps `forest_trunks.metal`'s trees -- tapered trunks,
-stacked spruce cones, birch clumps on branches, the same twelve (species,
-tier) topologies -- but the GPU chooses them: `forest-cull` tests every
-individual against the view in a compute pass at `begin_frame`, appends it
-to its class's candidate list with an atomic, and counts the class's indexed
-indirect draw, which `draw_forest` issues twelve times. There is no stand
-canopy yet, so closed stands stay individuals until their crowns are four
-pixels across, and the stand closure is approximated by the habitat's canopy
-cover.
+### Forest detail and shadows
 
-The sun's shadow is two 2048-texel cascades side by side in one 4096x2048
-depth atlas. The near half is refreshed each frame. The far half and its
-light matrix are reused for up to three frames, with an early refresh on
-a large focus or sunlight change. On reuse frames a depth-only triangle
-clears the near viewport before its casters draw. The near
-cascade covers the 160 metres around the rider: terrain chunks at native
-detail, then the trees, culled for the sun by the same compute program into
-two classes (each species at its coarsest tier, with a smaller, porous
-crown), then the boulders. The far cascade covers 1600 metres, centred
-700 metres ahead, so shadows reach as far as a glider sees: terrain at
-every second sample, and each tree with a crown over 1.2 metres as a
-six-sided double cone (`forest-far-shadow`), since growing the full tree
-for every vertex of tens of thousands of distant casters cost about 5 ms;
-the cones cost about 1. The `distant-shadows` feature turns the far cascade
-off. The tree geometry is one Luv function returning a struct
-(`tree-vertex-at`), shared by the scene and the near shadow programs as
-`tree_vertex` is in Metal. Every program reads the shadow through
-`sun-lit` (four comparison taps) or `sun-lit-once`, which take the near
-cascade inside it and the far one beyond, stippled across a band so the
-change of resolution leaves no seam, fade the far one out toward its edge,
-and take biases in metres.
+The GPU chooses between individual trees, groups of crowns and a
+continuous canopy. [The forest route](../tools/forest.shots) exercises
+the transitions on a pullback, a dive, a cut to another valley and a
+flight across the treeline. The geometry lives in
+`render/tree_archetypes.cc`. The selection, lighting and transitions
+live in `shaders/world/forest.lisp`, `forest_bricks.lisp`,
+`stand_bricks.lisp` and `far_canopy.lisp`.
+
+`forest-cull` groups visible trees into indirect draws by species (5),
+variant (3) and camera tier (4). The projected size of the tree and a
+stable variation from its ID stagger the transitions. Two adjacent
+tiers can draw the same tree with complementary pixel coverage. The
+first instance always fits. Extra instances reserve space in the
+remaining capacity of the visible buffer. If that space runs out,
+each remaining tree draws once at its nearer match.
+
+* Tier 3 draws trunks and branches followed by cutout leaf and needle
+  sprays. The wind settles before the handoff so the shapes line up.
+* Tier 2 folds the same sprays into two-sided triangles, reusing their
+  vertices with a simpler stem. The area of the surviving triangles
+  accounts for the holes in the close foliage.
+* Tiers 1 and 0 traverse individual 4 × 8 × 4 voxel trees baked from
+  the close geometry. Tier 0 dissolves into the stand. A typical 4.2 m
+  crown transfers between 8.6 and 4.4 scene pixels across. The distance
+  limits keep the end inside the streaming radius on a large display
+  and keep a band of individual trees on a small one.
+
+The stand samples the world's vegetation and height fields on nested
+16, 32 and 64 m grids. Each 64-byte record describes 16 columns of
+overlapping crowns. Each column keeps a species, a top height in
+sixteenths of the local height range and four occupancy bits for
+self-shadowing. The height is relative to the fitted slope. Water
+rejection uses the ground at the sample. The coarser grids retain a
+subset of the finer sample positions, and adjacent grids compute the
+same transition at their shared parent. A continuous canopy takes over
+at the outer edge. These are representative groups. An individual
+streamed tree has no guaranteed counterpart in the stand.
+
+The two cullers read the same 32 × 32 table of tile availability.
+It indexes unwrapped coordinates around the eye, even across a map
+seam. Unloaded tiles keep their stand. Resident clearings can retire
+it. A camera jump outside the resident window primes the foreground
+out to 288 m while the other arrivals fade in over 18 frames. Normal
+motion retains the regular streaming budget. A terrain refinement that
+replaces an existing tile does not restart this fade.
+
+For comparisons, `MOPPE_FOREST_BRICKS=off` forces meshes for individuals,
+`fine` substitutes 8 × 16 × 8 voxel trees for the folded boughs and
+`only` forces voxels up close too. `MOPPE_STAND_BRICKS=off` selects the
+older ray-marched canopy. `only` isolates the three stand grids by
+disabling the outer continuous layer.
+
+The sun has two 2048-texel cascades side by side in a 4096 × 2048 depth
+atlas. The near half refreshes every frame and covers 160 m around the
+rider. It draws native terrain, the folded tree silhouettes at 80% of
+their crown radius, and boulders. Projecting the camera frustum along
+the light rays gives two planes that can reject casters whose shadows
+miss the view, while keeping trees behind the camera that shade visible
+ground. Only the near cascade uses those planes because the camera can
+turn before the next far update. The far half covers 1600 m centred
+700 m ahead. It draws alternate terrain samples and a six-sided double
+cone for each tree with a crown radius over 1.2 m. The renderer reuses
+that map and matrix for up to three frames, refreshing early after a
+large focus or sunlight change. The `distant-shadows` feature controls
+this cascade. `sun-lit` and `sun-lit-once` sample the atlas with biases
+in metres, stipple the seam and fade the outer edge.
+
+### Ground cover and falling leaves
 
 The undergrowth shares habitat fields across three scales. See
 [`tools/undergrowth.shots`](../tools/undergrowth.shots) for six moving
@@ -259,6 +298,14 @@ checks, including a steep departure from the grass and a fire boundary.
   before the atlas gutters run out. The last visible patches retire at
   180 to 1200 m, depending on projected height.
 
+Falling leaves drift and tumble through a window of 64 × 64 cells,
+each 1.2 m wide. The litter field places the leaves beneath autumn
+crowns. They measure 7 to 12.4 cm along the midrib at full size.
+The `leaves` program derives each flight from its cell and the clock
+so crossing a cell boundary leaves the other trajectories intact.
+
+### Other scene and post passes
+
 Bloom is post.metal's: a bright pass at a quarter of the drawable, a
 separable nine-tap Gaussian, added before the tonemap.
 
@@ -280,11 +327,6 @@ grey and lower the sky, dim the sun, and raise the sky's light; the
 renderer lays a valley mist into its haze (below about two fifths of the
 land's relief, thickening with distance) and draws a drizzle of
 world-anchored streaks around the camera.
-
-Falling leaves are leaf_fall.metal's: a window of world-anchored
-1.2-metre cells around the camera, one leaf each, whose fall, drift, and
-tumble are a function of the cell and the time, wherever the fallen-leaf
-raster says gold crowns stand (the `leaves` program, 64 x 64 instances).
 
 Motion blur (`motion-blur`) smears the resolved image along the scene's
 own motion vectors into a target of its own, which the present pass then

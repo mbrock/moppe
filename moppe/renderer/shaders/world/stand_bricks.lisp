@@ -1,18 +1,13 @@
-;;; -- terrain-sheared 4x4x4 SGGX stand HLOD voxel bricks -------------------
+;;; -- distant forest stands ------------------------------------------------
 ;;;
-;;; Real-population far-field forest across 660 m .. 12 km using three nested
-;;; world-snapped toroidal octaves of terrain-sheared 4x4x4 SGGX voxel bricks:
-;;;   L1 (ring 0): 16 m footprint ->  4 m horizontal voxels (0.6 .. 2.4 km)
-;;;   L2 (ring 1): 32 m footprint ->  8 m horizontal voxels (2.2 .. 5.2 km)
-;;;   L3 (ring 2): 64 m footprint -> 16 m horizontal voxels (4.8 .. 12 km)
+;;; Three camera-centred grids of 16, 32 and 64 m stands. Each samples
+;;; ecology, height and species from the world's stand raster. The
+;;; grid partitions the work. Overlapping crowns can grow beyond it.
 ;;;
-;;; Each brick's vertical coordinate is terrain-relative height h = y - g(x,z)
-;;; over the brick's exact least-squares local terrain plane g(u,v) = g0 + gx*u
-;;; + gz*v.  Because subtracting a linear plane keeps every view ray strictly
-;;; affine, standard 12-step Amanatides-Woo 3D DDA works natively inside the
-;;; terrain-conforming sheared prism, with intra-brick 3D sun self-shadowing
-;;; directly from the 64-bit uvec2 occupancy mask and per-column mixed-species
-;;; (spruce / pine / autumn ruska birch) fidelity.  See docs/foliage-voxel-lod.md.
+;;; Store a local terrain plane and a 4x4x4 occupancy mask for light.
+;;; Each column carries a species and two more bits of height. That
+;;; places its crown within 1/16 of the stand's vertical range without
+;;; increasing the 64-byte record.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *stand-cull*
@@ -20,7 +15,7 @@
       (eye :vec4)                  ; camera xyz, w: focal_scale
       (cull :vec4)                 ; |row x|, |row y|, max_bricks, have_stand
       (origins :vec4)              ; L1 origin_x, origin_z, L2 origin_x, origin_z
-      (origins-hi :vec4)))         ; L3 origin_x, origin_z, world_period_x, period_z
+      (origins-hi :vec4)))         ; L3 origin xy, tiles per metre zw
 
   (defparameter *stand-draw*
     '((ring-info :vec4))))         ; x: ring brick base, y: ring capacity
@@ -34,12 +29,40 @@
                                       (* salt (uint #xc2b2ae35)))))))
     (/ (+ (float (logand h (uint #x00ffffff))) 0.5) 16777216.0)))
 
-;;; Single-dispatch 3-ring compute culler & terrain-sheared 4x4x4 brick builder.
-;;; Each surviving brick packs 4 vec4s (64 bytes):
+;;; Nested stratified samples. Every 16 m square chooses a path down
+;;; to one of its sixteen 4 m cells. An 8 m quadrant uses the same
+;;; low bit on each axis, so four child crowns share one exact centre,
+;;; species draw and seed with their parent. Jitter inside the finest
+;;; cell only. The builder and the draw call this with the same corner.
+(define-shader-function stand-anchor (corner size-m)
+  (let* ((block (floor (* corner 0.0625)))
+         (bx (bit-cast :uint (int (swizzle block :x))))
+         (bz (bit-cast :uint (int (swizzle block :y))))
+         (key (tree-mix (logxor (* bx (uint #x9e3779b9))
+                                (* bz (uint #x85ebca6b)))))
+         (path (vec2 (float (logand key (uint 3)))
+                     (float (logand (shift-right key (uint 2)) (uint 3)))))
+         (offset (* (fract (/ (* path 4.0) size-m)) size-m))
+         (origin (+ corner offset))
+         (cx (bit-cast :uint (int (swizzle origin :x))))
+         (cz (bit-cast :uint (int (swizzle origin :y))))
+         (seed (tree-mix (logxor (* cx (uint #x7feb352d))
+                                 (* cz (uint #x846ca68b)))))
+         (jit (vec2 (voxel-u8 seed (uint 0)) (voxel-u8 seed (uint 8))))
+         (centre (+ origin (+ (vec2 0.1 0.1) (* jit 3.8)))))
+    (vec4 centre (voxel-u8 seed (uint 16)) (voxel-u8 seed (uint 24)))))
+
+;;; Adjacent octaves evaluate this on the very same parent. The width
+;;; fits inside the 256x256 rings even at the maximum focal distance.
+(define-shader-function stand-transition (dist radius cx cz)
+  (let* ((stagger (+ 0.95 (* 0.10 (stand-cell-hash cx cz (uint 17)))))
+         (at (* radius stagger)))
+    (smoothstep (* 0.94 at) (* 1.06 at) dist)))
+
 ;;;   b0: (x0, z0, span_m, peak_h_m)
-;;;   b1: (g0, gx, gz, handoff_mode)   ; mode: 1=L1 inner, 0=mid, 2=L3 outer
-;;;   b2: (bits(occ_lo), bits(occ_hi), bits(col_species_2b), bits(col_dens_2b))
-;;;   b3: (birch_share, autumn_val, moisture, mean_dens)
+;;;   b1: (g0, gx, gz, handoff_mode)   ; L1 availability, -1=mid, -2=outer
+;;;   b2: (bits(occ_lo), bits(occ_hi), bits(species), bits(height))
+;;;   b3: (birch_share, autumn_val, moisture, signed_octave_threshold)
 (define-shader stand-brick-cull-compute
     (:stage :compute
      :workgroup-size (8 8 1)
@@ -53,6 +76,7 @@
                  (arguments :storage-buffer :binding 5 :element :uint
                             :access :read-write)
                  (hzb :storage-buffer :binding 6 :element :float)
+                 (loaded :storage-buffer :binding 7 :element :float)
                  (heights :texture-2d :binding 0)
                  (normals :texture-2d :binding 1)
                  (ground :texture-2d :binding 2)
@@ -81,10 +105,10 @@
              ;; Parent integer cell index (2x2 child block shares one parent).
              (px-i (int (floor (* (float cx) 0.5))))
              (pz-i (int (floor (* (float cz) 0.5))))
-             (x0 (* (float cx) span))
-             (z0 (* (float cz) span))
-             (ctr-x (+ x0 (* 0.5 span)))
-             (ctr-z (+ z0 (* 0.5 span)))
+             (grid-x (* (float cx) span))
+             (grid-z (* (float cz) span))
+             (ctr-x (+ grid-x (* 0.5 span)))
+             (ctr-z (+ grid-z (* 0.5 span)))
              (par-span (* span 2.0))
              (par-x (+ (* (float px-i) par-span) (* 0.5 par-span)))
              (par-z (+ (* (float pz-i) par-span) (* 0.5 par-span)))
@@ -98,8 +122,8 @@
              ;; Conservative horizontal outer-reach reject before texture reads.
              ;; (Never reject on horizontal min-r so looking straight down from
              ;; high altitude keeps L2/L3 bricks directly beneath the aircraft.)
-             (r12 (min (* 1.30 focal) 1850.0))
-             (r23 (min (* 2.60 focal) 3750.0))
+             (r12 (clamp (* 1.30 focal) 694.0 1780.0))
+             (r23 (clamp (* 2.60 focal) 1240.0 3580.0))
              (r3m (stand-l3-outer-radius focal))
              (dx-s (- ctr-x (swizzle cam :x)))
              (dz-s (- ctr-z (swizzle cam :z)))
@@ -132,30 +156,30 @@
                      (d-self (max (sqrt (dot (- self-g cam) (- self-g cam)))
                                   1.0))
                      (d-par (max (sqrt (dot (- par-g cam) (- par-g cam))) 1.0))
-                     ;; Exact bit-identical parent-keyed octave partition so
-                     ;; L1 <-> L2 <-> L3 have zero gaps and zero double bricks.
-                     (st-self (+ 0.88 (* 0.24 (stand-cell-hash cx cz (uint 17)))))
-                     (st-par (+ 0.88
-                                (* 0.24 (stand-cell-hash px-i pz-i (uint 17)))))
-                     (t12-par (* r12 st-par))
-                     (t12-self (* r12 st-self))
-                     (t23-par (* r23 st-par))
-                     (t23-self (* r23 st-self))
-                     (w-far-far (far-forest-handoff (+ d-self (* 0.72 span))
-                                                    focal))
+                     (enter (if is-l1 1.0
+                                (stand-transition d-self (if is-l2 r12 r23)
+                                                  cx cz)))
+                     (leave (if (or is-l1 is-l2)
+                                (stand-transition d-par (if is-l1 r12 r23)
+                                                  px-i pz-i)
+                                0.0))
+                     (phase (if (< enter 0.996) (- enter 1.0)
+                                (if (> leave 0.004) (- 1.0 leave) 0.0)))
+                     ;; Where streamed trees are still arriving, keep
+                     ;; the stand as their complementary fallback.
+                     (slot (forest-tile-slot ctr-xz (swizzle origins-hi :zw)))
+                     (ready (buffer-element loaded slot))
                      (in-octave
-                       (if is-l1
-                           (and (> w-far-far 0.004) (< d-par t12-par))
-                           (if is-l2
-                               (and (>= d-self t12-self)
-                                    (< d-par t23-par))
-                               (and (>= d-self t23-self)
-                                    (< d-self (+ r3m 64.0)))))))
+                       (and (> enter 0.004) (< leave 0.996)
+                            (or (< ready 0.996)
+                                (> (+ d-self (* 1.1 span) peak-c)
+                                   (stand-start focal)))
+                            (< d-self (+ r3m 64.0)))))
                 (when in-octave
                   ;; Frustum & HZB occlusion test on conservative brick sphere.
                   ;; stand.view is world-space (scene_view_proj), matching
                   ;; forest_cull's frustum test.
-                  (let* ((rad (+ (* 0.75 span) (* 0.65 peak-c) 6.0))
+                  (let* ((rad (+ (* 0.90 span) (* 0.65 peak-c) 6.0))
                          (clip-p (* view (vec4 self-p 1.0)))
                          (cw (swizzle clip-p :w))
                          (in-frust
@@ -167,8 +191,11 @@
                     (when (and in-frust
                                (not (hzb-occluded self-p rad hzb-view hzb-eye
                                                   hzb-cull hzb)))
-                      ;; Fit exact least-squares local terrain plane from 4 corners.
-                      (let* ((h00 (* (height-between heights
+                      ;; Fit a plane for the roots. Keep each sample's
+                      ;; local departure from it in the crown top.
+                      (let* ((x0 grid-x)
+                             (z0 grid-z)
+                             (h00 (* (height-between heights
                                                      (* (vec2 x0 z0) inv-scale)
                                                      extent)
                                      h-scale))
@@ -201,27 +228,25 @@
                                                 (* 0.55 g-sag) 0.8)
                                              2.8 28.0))
                              (cell-m (* span 0.25))
-                             (sub-mip (if is-l1 0.0 (if is-l2 1.0 2.0)))
-                             (sub-cx0 (* cx (int 4)))
-                             (sub-cz0 (* cz (int 4))))
+                             (sub-mip (if is-l1 0.0 (if is-l2 1.0 2.0))))
                         ;; Populate 4x4x4 occupancy mask + 16-column species &
                         ;; optical density directly from the world's real fields.
                         (let-vars ((occ-lo (uint 0))
                                    (occ-hi (uint 0))
                                    (col-sp (uint 0))
-                                   (col-dn (uint 0))
+                                   (col-height (uint 0))
                                    (sum-dens 0.0)
                                    (sum-birch 0.0)
                                    (sum-aut 0.0)
                                    (sum-moist 0.0)
-                                   (sum-w 0.0)
                                    (col-i (uint 0)))
                           (while (< col-i (uint 16))
                             (let* ((lx (mod col-i (uint 4)))
                                    (lz (/ col-i (uint 4)))
-                                   (wx (+ x0 (* (+ (float lx) 0.5) cell-m)))
-                                   (wz (+ z0 (* (+ (float lz) 0.5) cell-m)))
-                                   (wxz (vec2 wx wz))
+                                   (cell (vec2 (float lx) (float lz)))
+                                   (origin (+ (vec2 x0 z0) (* cell cell-m)))
+                                   (anchor (stand-anchor origin cell-m))
+                                   (wxz (swizzle anchor :xy))
                                    (w-grid (* wxz inv-scale))
                                    (w-fuv (/ (+ w-grid (vec2 0.5 0.5)) extent))
                                    (w-suv (* wxz inv-period))
@@ -236,16 +261,17 @@
                                    (shore-ok (smoothstep 0.35 2.4
                                                          (shore-metres
                                                           (swizzle gt :x))))
-                                   (g-col (+ g0
-                                             (* gx-p (* (+ (float lx) 0.5) 0.25))
-                                             (* gz-p (* (+ (float lz) 0.5) 0.25))))
+                                   ;; Water and ground coincide on dry
+                                   ;; land. Compare at the same sample.
+                                   ;; The fitted plane misses ridge tops.
+                                   (g-col (* (height-between heights w-grid
+                                                             extent)
+                                             h-scale))
                                    (w-col (* (swizzle (sample-level water-levels
                                                                     linear-repeat
                                                                     w-fuv 0.0)
                                                       :x)
                                              h-scale))
-                                   ;; On dry land water_levels equals ground; only
-                                   ;; wet lakes/ocean rise strictly above ground.
                                    (dry-ok (< (- w-col g-col) 0.20))
                                    (road-ok (* (- 1.0 (smoothstep 0.30 0.64
                                                                   (swizzle gt :z)))
@@ -257,14 +283,17 @@
                                             shore-ok road-ok slope-ok))
                                    (mean-h (* (swizzle ct :y) 48.0
                                               (swizzle fields :y)))
-                                   (scx (+ sub-cx0 (int lx)))
-                                   (scz (+ sub-cz0 (int lz)))
+                                   (fine (floor (* wxz 0.25)))
+                                   (scx (int (swizzle fine :x)))
+                                   (scz (int (swizzle fine :y)))
                                    (h-exist (stand-cell-hash scx scz (uint 31)))
                                    (h-top (stand-cell-hash scx scz (uint 53)))
                                    (h-sp (stand-cell-hash scx scz (uint 71)))
                                    ;; Preserve sparse ecotones & clearings while
                                    ;; keeping closed stands dense and continuous.
-                                   (fill-prob (clamp (* dens 1.85) 0.0 1.05))
+                                   (fill-prob (* dens (if is-l1 0.70
+                                                         (if is-l2 0.93
+                                                             1.18))))
                                    (alive (and dry-ok
                                                (> dens 0.035)
                                                (> mean-h 1.2)
@@ -289,15 +318,15 @@
                                                     0.5)
                                                  (uint 3) (uint 1))
                                              (if is-p (uint 2) (uint 0))))
-                                       ;; Natural height variation matching hero
-                                       ;; trees without inflating top voxel slabs.
-                                       (col-h (* mean-h (+ 0.58 (* 0.44 h-top))))
-                                       (h-norm (clamp (/ col-h brick-h)
-                                                      0.12 0.999))
-                                       (top-y (min (uint 3)
-                                                   (uint (floor
-                                                          (clamp (- (* h-norm 4.0) 0.35)
-                                                                 0.0 3.99)))))
+                                       (local (/ (- wxz (vec2 x0 z0)) span))
+                                       (slope (vec2 gx-p gz-p))
+                                       (plane (+ g0 (dot slope local)))
+                                       (tall (+ 0.67 (* 0.59 h-top)))
+                                       (col-h (+ (* mean-h tall)
+                                                 (- g-col plane)))
+                                       (q (* 16.0 (/ col-h brick-h)))
+                                       (code (uint (clamp q 1.0 15.0)))
+                                       (top-y (/ code (uint 4)))
                                        ;; Spruce fills from skirt (y=0) up;
                                        ;; birch/pine lift crowns over understory
                                        ;; while still anchoring in dense stands.
@@ -306,22 +335,18 @@
                                                   (if (or (> dens 0.55)
                                                           (= top-y (uint 0)))
                                                       (uint 0) (uint 1))))
-                                       (dn-q (min (uint 3)
-                                                  (uint (floor (* (clamp dens
-                                                                         0.0 0.99)
-                                                                  4.0)))))
+                                       (detail (mod code (uint 4)))
                                        (shift2 (* col-i (uint 2))))
                                   (set-var col-sp
                                            (logior col-sp
                                                    (shift-left sp-code shift2)))
-                                  (set-var col-dn
-                                           (logior col-dn
-                                                   (shift-left dn-q shift2)))
+                                  (set-var col-height
+                                           (logior col-height
+                                                   (shift-left detail shift2)))
                                   (set-var sum-dens (+ sum-dens dens))
                                   (set-var sum-birch (+ sum-birch (* b-sh dens)))
                                   (set-var sum-aut (+ sum-aut (* aut dens)))
                                   (set-var sum-moist (+ sum-moist (* moist dens)))
-                                  (set-var sum-w (+ sum-w 1.0))
                                   (let-vars ((ly bot-y))
                                     (while (<= ly top-y)
                                       (let* ((bit (+ col-i (* (uint 16) ly))))
@@ -347,14 +372,18 @@
                                                  (if is-l2 (uint 24576)
                                                      (uint 16384))))
                                    (arg-slot (+ (* ring (uint 5)) (uint 1)))
-                                   (slot (atomic-add arguments arg-slot
+                                   ;; Only successful reservations contribute
+                                   ;; to the actual instance count.
+                                   (counter (+ (uint 15) ring))
+                                   (slot (atomic-add arguments counter
                                                      (uint 1))))
                               (when (< slot ring-cap)
-                                (let* ((base (* (+ ring-base slot) (uint 4)))
+                                (let* ((draw (atomic-add arguments arg-slot
+                                                         (uint 1)))
+                                       (base (* (+ ring-base draw) (uint 4)))
                                        (inv-d (/ 1.0 (max sum-dens 0.0001)))
-                                       (inv-w (/ 1.0 (max sum-w 1.0)))
-                                       (h-mode (if is-l1 1.0
-                                                   (if is-l2 0.0 2.0))))
+                                       (h-mode (if is-l1 ready
+                                                   (if is-l2 -1.0 -2.0))))
                                   (set-buffer-element bricks base
                                     (vec4 x0 z0 span brick-h))
                                   (set-buffer-element bricks (+ base (uint 1))
@@ -363,18 +392,21 @@
                                     (vec4 (bit-cast :float occ-lo)
                                           (bit-cast :float occ-hi)
                                           (bit-cast :float col-sp)
-                                          (bit-cast :float col-dn)))
+                                          (bit-cast :float col-height)))
                                   (set-buffer-element bricks (+ base (uint 3))
                                     (vec4 (* sum-birch inv-d)
                                           (* sum-aut inv-d)
                                           (* sum-moist inv-d)
-                                          (* sum-dens inv-w))))))))))))))))))))
+                                          phase)))))))))))))))))))
 
 (define-shader-program stand-brick-cull
   :compute stand-brick-cull-compute)
 
-;;; Emits the 7 vertices (6 triangles, outward CCW) of the 3 camera-facing
-;;; faces of one terrain-sheared Stand HLOD brick prism.
+;;; Project the occupied columns as individual 3D crowns. In the space
+;;; of a unit sphere, a plane through its centre normal to the eye ray
+;;; bounds the silhouette. Transform back through the crown radii. The
+;;; two triangles carry only the footprint. Shading reconstructs the
+;;; front hemisphere and the occupied voxels still shade one another.
 (define-shader stand-brick-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -383,83 +415,75 @@
                (local-pos :vec3 :location 0)
                (local-eye :vec3 :location 1 :interpolation :flat)
                (world-pos :vec3 :location 2)
-               (brick-id :vec4 :location 3 :interpolation :flat))
+               (brick-id :vec4 :location 3 :interpolation :flat)
+               (radii :vec4 :location 4 :interpolation :flat))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (draw :uniform-block :binding 2 :members #.*stand-draw*)
                  (bricks :storage-buffer :binding 4 :element :vec4)))
-  (let* ((ring-base (uint (+ (swizzle ring-info :x) 0.5)))
-         (ring-cap (uint (+ (swizzle ring-info :y) 0.5)))
-         (oob (>= instance-index ring-cap))
-         (brick-idx (+ ring-base (if oob (uint 0) instance-index)))
-         (base (* brick-idx (uint 4)))
+  (let* ((idx (+ (uint (swizzle ring-info :x)) instance-index))
+         (base (* idx (uint 4)))
          (b0 (buffer-element bricks base))
          (b1 (buffer-element bricks (+ base (uint 1))))
-         (x0 (swizzle b0 :x))
-         (z0 (swizzle b0 :y))
-         (span (max (swizzle b0 :z) 1.0))
-         (brick-h (max (swizzle b0 :w) 1.0))
-         (g0 (swizzle b1 :x))
-         (gx (swizzle b1 :y))
-         (gz (swizzle b1 :z))
-         (h-mode (swizzle b1 :w))
+         (b2 (buffer-element bricks (+ base (uint 2))))
+         (occ-lo (bit-cast :uint (swizzle b2 :x)))
+         (occ-hi (bit-cast :uint (swizzle b2 :y)))
+         (col-sp (bit-cast :uint (swizzle b2 :z)))
+         (col-i (/ vertex-index (uint 4)))
+         (lo (shift-right occ-lo col-i))
+         (hi (shift-right occ-hi col-i))
+         (top (if (/= (logand hi (uint 65536)) (uint 0)) 3.0
+                  (if (/= (logand hi (uint 1)) (uint 0)) 2.0
+                      (if (/= (logand lo (uint 65536)) (uint 0)) 1.0
+                          (if (/= (logand lo (uint 1)) (uint 0)) 0.0 -1.0)))))
+         (sp (logand (shift-right col-sp (* col-i (uint 2))) (uint 3)))
+         (spruce (= sp (uint 0)))
+         (pine (= sp (uint 2)))
+         (span (swizzle b0 :z))
+         (lx (mod col-i (uint 4)))
+         (lz (/ col-i (uint 4)))
+         (cell-m (* span 0.25))
+         (corner (+ (swizzle b0 :xy) (* (vec2 (float lx) (float lz)) cell-m)))
+         (anchor (stand-anchor corner cell-m))
+         (xz (swizzle anchor :xy))
+         (local (/ (- xz (swizzle b0 :xy)) span))
+         (ground-y (+ (swizzle b1 :x) (dot (swizzle b1 :yz) local)))
+         (heights (bit-cast :uint (swizzle b2 :w)))
+         (low (logand (shift-right heights (* col-i (uint 2))) (uint 3)))
+         (rise (+ (* top 4.0) (float low) 0.5))
+         (h (max 1.2 (* (swizzle b0 :w) 0.0625 rise)))
+         (rx (* cell-m (+ 0.39 (* 0.34 (swizzle anchor :z)))
+                (if spruce 0.93 (if pine 1.13 1.0))))
+         (ry (max (* h (if spruce 0.40 (if pine 0.20 0.24))) (* rx 0.62)))
+         (axis (vec3 rx ry rx))
+         (centre (vec3 (swizzle xz :x) (+ ground-y (- h ry))
+                       (swizzle xz :y)))
          (eye (swizzle camera-position :xyz))
-         ;; Affine terrain-sheared eye coordinates (eu, ev, ew) in [0, 1]^3.
-         (eu (/ (- (swizzle eye :x) x0) span))
-         (ew (/ (- (swizzle eye :z) z0) span))
-         (g-at-eye (+ g0 (* gx eu) (* gz ew)))
-         (ev (/ (- (swizzle eye :y) g-at-eye) brick-h))
-         (inside (and (> eu 0.0) (< eu 1.0)
-                      (> ev 0.0) (< ev 1.0)
-                      (> ew 0.0) (< ew 1.0)))
-         (sx (if (>= eu 0.5) 1.0 0.0))
-         (sy (if (>= ev 0.5) 1.0 0.0))
-         (sz (if (>= ew 0.5) 1.0 0.0))
-         (os (- 1.0 sx))
-         (oy (- 1.0 sy))
-         (oz (- 1.0 sz))
-         (parity-sum (+ sx sy sz))
-         (odd-flips (or (< parity-sum 0.5)
-                        (and (> parity-sum 1.5) (< parity-sum 2.5))))
-         (corner-id (mod vertex-index (uint 7)))
-         (cid (if (and odd-flips (> corner-id (uint 0)))
-                  (- (uint 7) corner-id)
-                  corner-id))
-         (u-corner
-           (if (= cid (uint 0)) (vec3 sx sy sz)
-               (if (= cid (uint 1)) (vec3 os sy sz)
-                   (if (= cid (uint 2)) (vec3 os oy sz)
-                       (if (= cid (uint 3)) (vec3 sx oy sz)
-                           (if (= cid (uint 4)) (vec3 sx oy oz)
-                               (if (= cid (uint 5)) (vec3 sx sy oz)
-                                   (vec3 os sy oz))))))))
-         (cu (swizzle u-corner :x))
-         (cv (swizzle u-corner :y))
-         (cw (swizzle u-corner :z))
-         (wx (+ x0 (* span cu)))
-         (wz (+ z0 (* span cw)))
-         (wy (+ g0 (* gx cu) (* gz cw) (* brick-h cv)))
-         (world (vec3 wx wy wz))
+         (look (normalize (/ (- eye centre) axis)))
+         (tangent (cross3 (vec3 0.0 1.0 0.0) look))
+         (right (if (> (dot tangent tangent) 0.000001)
+                    (normalize tangent) (vec3 1.0 0.0 0.0)))
+         (up (cross3 look right))
+         (x (if (= (mod vertex-index (uint 2)) (uint 0)) -1.0 1.0))
+         (y (if (< (mod vertex-index (uint 4)) (uint 2)) -1.0 1.0))
+         (p (+ (* x right) (* y up)))
+         (world (+ centre (* axis p)))
          (here-clip (* view-proj (vec4 (- world eye) 1.0))))
-    (set-output clip-position (if (or inside oob)
+    (set-output clip-position (if (< top -0.5)
                                   (vec4 0.0 0.0 2.0 1.0)
                                   (clip here-clip (swizzle temporal :zw))))
-    (set-output local-pos (* u-corner 4.0))
-    (set-output local-eye (* (vec3 eu ev ew) 4.0))
+    (set-output local-pos p)
+    (set-output local-eye look)
     (set-output world-pos world)
-    (set-output brick-id (vec4 (float brick-idx) h-mode span
-                               (stand-cell-hash (int (floor (/ x0 span)))
-                                                (int (floor (/ z0 span)))
-                                                (uint 19))))))
+    (set-output brick-id (vec4 (float idx) (swizzle b1 :w) (float col-i) top))
+    (set-output radii (vec4 rx ry (swizzle anchor :zw)))))
 
-;;; 12-step affine terrain-sheared DDA through 4x4x4 Stand HLOD voxel bricks
-;;; with intra-brick 3D bitmask sun self-shadowing, per-column species ruska,
-;;; SGGX microflake roughness & velvet opposition hotspot.
 (define-shader stand-brick-fragment
     (:stage :fragment
      :inputs ((local-pos :vec3 :location 0)
               (local-eye :vec3 :location 1 :interpolation :flat)
               (world-pos :vec3 :location 2)
               (brick-id :vec4 :location 3 :interpolation :flat)
+              (radii :vec4 :location 4 :interpolation :flat)
               (fragment :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
@@ -481,340 +505,210 @@
          (h-mode (swizzle brick-id :y))
          (focal-scale (frame-focal-scale view-up temporal))
          (dither (temporal-ign px temporal)))
-    ;; L1 inner edge: exact complement of tier 0 tree bricks' retire dissolve.
-    (when (> h-mode 0.5)
-      (when (< h-mode 1.5)
-        (let* ((w-far (far-forest-handoff entry-dist focal-scale)))
-          (when (or (< w-far 0.004)
-                    (and (< w-far 0.996) (< dither (- 1.0 w-far))))
-            (discard))))
-      ;; L3 outer edge: exact stochastic complement of far_canopy_macro fade-in.
-      (when (> h-mode 1.5)
-        (let* ((r-out (stand-l3-outer-radius focal-scale))
-               (w-out (smoothstep (* 0.84 r-out) r-out entry-dist)))
-          (when (and (> w-out 0.004) (>= dither (- 1.0 w-out)))
-            (discard)))))
+    ;; L1 uses the complement of both the individual tree distance
+    ;; fade and the staggered arrival of streamed tiles. L3 uses the
+    ;; complement of the outer canopy.
+    (when (>= h-mode 0.0)
+      (let* ((w-far (far-forest-handoff entry-dist focal-scale)))
+        (when (< dither (min h-mode (- 1.0 w-far)))
+          (discard))))
+    (when (< h-mode -1.5)
+      (let* ((r-out (stand-l3-outer-radius focal-scale))
+             (w-out (smoothstep (* 0.84 r-out) r-out entry-dist)))
+        (when (>= dither (- 1.0 w-out))
+          (discard))))
     (let* ((idx (uint (+ (swizzle brick-id :x) 0.5)))
            (base (* idx (uint 4)))
            (b2 (buffer-element bricks (+ base (uint 2))))
            (occ-lo (bit-cast :uint (swizzle b2 :x)))
            (occ-hi (bit-cast :uint (swizzle b2 :y)))
            (col-sp (bit-cast :uint (swizzle b2 :z)))
-           (col-dn (bit-cast :uint (swizzle b2 :w)))
-           ;; Ray in terrain-sheared [0, 4]^3 space.
-           (raw-d (- local-pos local-eye))
-           (raw-len (max (sqrt (dot raw-d raw-d)) 0.0001))
-           (rd0 (/ raw-d raw-len))
-           (rx0 (swizzle rd0 :x))
-           (ry0 (swizzle rd0 :y))
-           (rz0 (swizzle rd0 :z))
-           (rx (if (> (abs rx0) 0.000001) rx0 (if (>= rx0 0.0) 0.000001 -0.000001)))
-           (ry (if (> (abs ry0) 0.000001) ry0 (if (>= ry0 0.0) 0.000001 -0.000001)))
-           (rz (if (> (abs rz0) 0.000001) rz0 (if (>= rz0 0.0) 0.000001 -0.000001)))
-           (inv-x (/ 1.0 rx))
-           (inv-y (/ 1.0 ry))
-           (inv-z (/ 1.0 rz))
-           (p0 (clamp (+ local-pos (* (vec3 rx ry rz) 0.0005))
-                      (vec3 0.0001 0.0001 0.0001)
-                      (vec3 3.9999 3.9999 3.9999)))
-           (sx (if (>= rx 0.0) 1.0 -1.0))
-           (sy (if (>= ry 0.0) 1.0 -1.0))
-           (sz (if (>= rz 0.0) 1.0 -1.0))
-           (tdx (abs inv-x))
-           (tdy (abs inv-y))
-           (tdz (abs inv-z))
-           (ix0 (floor (swizzle p0 :x)))
-           (iy0 (floor (swizzle p0 :y)))
-           (iz0 (floor (swizzle p0 :z)))
-           (tmx0 (* (- (if (>= rx 0.0) (+ ix0 1.0) ix0) (swizzle p0 :x)) inv-x))
-           (tmy0 (* (- (if (>= ry 0.0) (+ iy0 1.0) iy0) (swizzle p0 :y)) inv-y))
-           (tmz0 (* (- (if (>= rz 0.0) (+ iz0 1.0) iz0) (swizzle p0 :z)) inv-z))
-           (vox-u (temporal-ign (+ px (vec2 53.0 19.0)) temporal))
-           (thresh (clamp (- 1.0 vox-u) 0.001 0.999)))
-      (let-vars ((ix ix0)
-                 (iy iy0)
-                 (iz iz0)
-                 (tmx tmx0)
-                 (tmy tmy0)
-                 (tmz tmz0)
-                 (t-cur 0.0)
-                 (trans 1.0)
-                 (hit-flag 0.0)
-                 (hit-t 0.0)
-                 (hit-ix (uint 0))
-                 (hit-iy (uint 0))
-                 (hit-iz (uint 0))
-                 (dda-iter (uint 0)))
-        (while (and (< dda-iter (uint 12))
-                    (< hit-flag 0.5)
-                    (>= ix 0.0) (< ix 4.0)
-                    (>= iy 0.0) (< iy 4.0)
-                    (>= iz 0.0) (< iz 4.0))
-          (let* ((t-next (min tmx (min tmy tmz)))
-                 (dt (max (- t-next t-cur) 0.0))
-                 (uix (uint ix))
-                 (uiy (uint iy))
-                 (uiz (uint iz))
-                 (col-i (+ uix (* (uint 4) uiz)))
-                 (bit (+ col-i (* (uint 16) uiy)))
-                 (occ-word (if (< bit (uint 32)) occ-lo occ-hi))
-                 (occ-shift (if (< bit (uint 32)) bit (- bit (uint 32))))
-                 (occupied (> (logand (shift-right occ-word occ-shift) (uint 1))
-                              (uint 0))))
-            (when occupied
-              (let* ((dn-q (logand (shift-right col-dn (* col-i (uint 2)))
-                                   (uint 3)))
-                     (dens (+ 0.42 (* (float dn-q) 0.24)))
-                     ;; Check whether the voxel directly above is empty so crown
-                     ;; tops taper into organic rounded domes instead of flat
-                     ;; rectangular slabs.
-                     (above-occ
-                       (if (< uiy (uint 3))
-                           (let* ((abit (+ col-i (* (uint 16) (+ uiy (uint 1)))))
-                                  (aw (if (< abit (uint 32)) occ-lo occ-hi))
-                                  (as (if (< abit (uint 32)) abit (- abit (uint 32)))))
-                             (> (logand (shift-right aw as) (uint 1)) (uint 0)))
-                           (< 1.0 0.0)))
-                     (is-top (not above-occ))
-                     ;; World-locked per-column sub-cell center jitter breaks up
-                     ;; grid alignment with zero camera-motion swimming.
-                     (b-seed (uint (* (swizzle brick-id :w) 65535.0)))
-                     (h-col (tree-mix (+ (* b-seed (uint 29))
-                                         (* col-i (uint 131)))))
-                     (jx (* (- (/ (float (logand h-col (uint 255))) 255.0) 0.5)
-                            0.28))
-                     (jz (* (- (/ (float (logand (shift-right h-col (uint 8))
-                                                 (uint 255)))
-                                  255.0)
-                               0.5)
-                            0.28))
-                     (t-mid (+ t-cur (* 0.5 dt)))
-                     (px-c (- (+ (swizzle p0 :x) (* rx t-mid)) (+ ix 0.5 jx)))
-                     (py-c (clamp (- (+ (swizzle p0 :y) (* ry t-mid)) iy)
-                                  0.0 1.0))
-                     (pz-c (- (+ (swizzle p0 :z) (* rz t-mid)) (+ iz 0.5 jz)))
-                     (r2 (+ (* px-c px-c) (* pz-c pz-c)))
-                     ;; Branchless species-true 3D crown shaping inside DDA:
-                     ;; pointed Norway spruce spires vs lush domed birches/pines.
-                     (is-spruce-f (if (= (logand (shift-right col-sp
-                                                              (* col-i (uint 2)))
-                                                 (uint 3))
-                                         (uint 0))
-                                      1.0 0.0))
-                     (taper (max (- 1.0 (* py-c (mix 0.74 0.94 is-spruce-f)))
-                                 0.05))
-                     (top-r2 (* (mix 0.42 (* 0.34 taper) is-spruce-f) taper))
-                     (side-r2 (mix 0.41
-                                   (* 0.36 (max (- 1.0 (* (float uiy) 0.12)) 0.48))
-                                   is-spruce-f))
-                     (r-cap2 (if is-top top-r2 side-r2))
-                     (lobe-w (smoothstep (* r-cap2 1.25) (* r-cap2 0.22) r2))
-                     (top-w (if is-top (smoothstep 0.98 0.14 py-c) 1.0))
-                     (tau (* dens lobe-w top-w 5.4 dt))
-                     (trans-next (* trans (exp (* -1.0 tau)))))
-                (if (<= trans-next thresh)
-                    (progn
-                      (set-var hit-flag 1.0)
-                      (set-var hit-t t-mid)
-                      (set-var hit-ix uix)
-                      (set-var hit-iy uiy)
-                      (set-var hit-iz uiz))
-                    (set-var trans trans-next))))
-            (when (< hit-flag 0.5)
-              (if (and (<= tmx tmy) (<= tmx tmz))
-                  (progn
-                    (set-var ix (+ ix sx))
-                    (set-var tmx (+ tmx tdx)))
-                  (if (<= tmy tmz)
-                      (progn
-                        (set-var iy (+ iy sy))
-                        (set-var tmy (+ tmy tdy)))
-                      (progn
-                        (set-var iz (+ iz sz))
-                        (set-var tmz (+ tmz tdz)))))
-              (set-var t-cur t-next)))
-          (set-var dda-iter (+ dda-iter (uint 1))))
-        (when (< hit-flag 0.5)
-          (discard))
-        ;; Shade hit voxel with per-column species, intra-brick 3D bitmask
-        ;; sun self-shadowing, SGGX canopy roughness, and unified forest light.
-        (let* ((s-hit (+ 1.0 (/ hit-t raw-len)))
-               (p-hit (+ eye (* entry-rel s-hit)))
-               (b0 (buffer-element bricks base))
-               (b1 (buffer-element bricks (+ base (uint 1))))
-               (b3 (buffer-element bricks (+ base (uint 3))))
-               (col-i (+ hit-ix (* (uint 4) hit-iz)))
-               (sp-code (logand (shift-right col-sp (* col-i (uint 2)))
-                                (uint 3)))
-               (is-birch (or (= sp-code (uint 1)) (= sp-code (uint 3))))
-               (is-gold (= sp-code (uint 3)))
-               (is-pine (= sp-code (uint 2)))
-               (crown-frac (/ (+ (float hit-iy) 0.5) 4.0))
-               (span (swizzle b0 :z))
-               (gx-slope (/ (swizzle b1 :y) (max span 1.0)))
-               (gz-slope (/ (swizzle b1 :z) (max span 1.0)))
-               (g-norm (normalize (vec3 (* -1.0 gx-slope) 1.0
-                                        (* -1.0 gz-slope))))
-               ;; Outward canopy-lobe SGGX normal from voxel position inside
-               ;; its crown column + terrain slope (never blocky cube normals).
-               (p-loc (+ local-pos (* (vec3 rx ry rz) hit-t)))
-               (fx (- (fract (swizzle p-loc :x)) 0.5))
-               (fz (- (fract (swizzle p-loc :z)) 0.5))
-               (lobe-n (normalize (vec3 (* fx 1.45)
-                                        (+ 0.55 (* 0.55 crown-frac))
-                                        (* fz 1.45))))
-               (n (normalize (mix g-norm lobe-n 0.72)))
-               ;; Smooth 2-tap intra-brick 3D sun self-shadowing directly from
-               ;; the 64-bit uvec2 occupancy mask (zero texture fetches).
-               (light (swizzle sun-direction :xyz))
-               (sun-dx (if (> (swizzle light :x) 0.22) (int 1)
-                           (if (< (swizzle light :x) -0.22) (int -1) (int 0))))
-               (sun-dz (if (> (swizzle light :z) 0.22) (int 1)
-                           (if (< (swizzle light :z) -0.22) (int -1) (int 0))))
-               (nx1 (+ (int hit-ix) sun-dx))
-               (ny1 (+ (int hit-iy) (int 1)))
-               (nz1 (+ (int hit-iz) sun-dz))
-               (in-n1 (and (>= nx1 (int 0)) (< nx1 (int 4))
-                           (>= ny1 (int 0)) (< ny1 (int 4))
-                           (>= nz1 (int 0)) (< nz1 (int 4))))
-               (b1-occ
-                 (if in-n1
-                     (let* ((nb (+ (uint nx1)
-                                   (+ (* (uint 4) (uint nz1))
-                                      (* (uint 16) (uint ny1)))))
-                            (nw (if (< nb (uint 32)) occ-lo occ-hi))
-                            (ns (if (< nb (uint 32)) nb (- nb (uint 32)))))
-                       (if (> (logand (shift-right nw ns) (uint 1)) (uint 0))
-                           0.38 0.0))
-                     0.0))
-               (nx2 (+ (int hit-ix) (* (int 2) sun-dx)))
-               (ny2 (+ (int hit-iy) (int 2)))
-               (nz2 (+ (int hit-iz) (* (int 2) sun-dz)))
-               (in-n2 (and (>= nx2 (int 0)) (< nx2 (int 4))
-                           (>= ny2 (int 0)) (< ny2 (int 4))
-                           (>= nz2 (int 0)) (< nz2 (int 4))))
-               (b2-occ
-                 (if in-n2
-                     (let* ((nb (+ (uint nx2)
-                                   (+ (* (uint 4) (uint nz2))
-                                      (* (uint 16) (uint ny2)))))
-                            (nw (if (< nb (uint 32)) occ-lo occ-hi))
-                            (ns (if (< nb (uint 32)) nb (- nb (uint 32)))))
-                       (if (> (logand (shift-right nw ns) (uint 1)) (uint 0))
-                           0.28 0.0))
-                     0.0))
-               (self-lit (clamp (- 1.0 (+ b1-occ b2-occ)) 0.34 1.0))
-               ;; World-anchored per-column ruska & moisture variation.
-               (autumn-val (swizzle b3 :y))
-               (moisture (swizzle b3 :z))
-               (ruska (foliage-ruska-shift p-hit relief))
-               (cell-w (floor (/ (swizzle p-hit :xz) (max (* span 0.25) 1.0))))
-               (h0 (stand-cell-hash (int (swizzle cell-w :x))
-                                    (int (swizzle cell-w :y)) (uint 11)))
-               (h1 (stand-cell-hash (int (swizzle cell-w :x))
-                                    (int (swizzle cell-w :y)) (uint 23)))
-               (h2 (stand-cell-hash (int (swizzle cell-w :x))
-                                    (int (swizzle cell-w :y)) (uint 41)))
-               (hue (- h0 0.5))
-               (shade-base (- 0.92 (* 0.06 h1)))
-               (reach (+ 0.62 (* 0.60 (expt h2 1.7)) (if is-gold 0.16 0.0)))
-               (turn-base (+ (* 1.15 autumn-val) ruska
-                             (* 0.36 (- h1 0.5))
-                             (if is-gold 0.14 -0.06)))
-               (turning (clamp (+ turn-base (* 0.28 (- crown-frac 0.42)))
-                               0.0 1.0))
-               (ripe (* turning reach))
-               (green (vec3 (+ 0.40 (* 0.08 hue))
-                            (+ 0.58 (* 0.05 moisture))
-                            0.21))
-               (leaf (mix green (autumn-leaf ripe)
-                          (clamp (/ ripe 0.25) 0.0 1.0)))
-               (needle (vec3 (+ 0.17 (* 0.05 hue))
-                             (+ 0.34 (* 0.06 moisture))
-                             (+ 0.19 (* 0.02 hue))))
-               (pine-needle (vec3 (+ 0.22 (* 0.04 hue))
-                                  (+ 0.35 (* 0.04 hue))
-                                  0.26))
-               (base-col (if is-birch leaf (if is-pine pine-needle needle)))
-               (shade (+ shade-base (* 0.14 crown-frac)))
-               (tip (* (if is-birch 0.0 1.0)
-                       (smoothstep 0.55 0.95 crown-frac) 0.16))
-               (surface-col (mix (srgb (* base-col shade))
-                                 (* (srgb (* base-col (+ shade 0.08)))
-                                    (vec3 0.96 1.12 0.86))
-                                 tip))
-               ;; Smoothly relax per-column stochastic colours into the exact
-               ;; ecological ensemble mean across L2 (32 m) and L3 (64 m) so
-               ;; distant hills blend invisibly into FAR-CANOPY-MACRO.
-               (coarse-w (* (smoothstep 16.0 64.0 span) 0.74))
-               (px-m (/ (* 2.0 entry-dist) (max focal-scale 1.0)))
-               (b-mean (swizzle b3 :x))
-               (p-mean (* (max (- 1.0 b-mean) 0.0) 0.26))
-               (surface-macro
-                 (only-where (> coarse-w 0.01) surface-col
-                   (canopy-macro-albedo (swizzle p-hit :xz) moisture autumn-val
-                                        b-mean p-mean
-                                        (mix 0.44 0.96 (expt crown-frac 0.65))
-                                        ruska px-m)))
-               (surface (mix surface-col surface-macro coarse-w))
-               (view-w (/ (* -1.0 entry-rel) entry-dist))
-               ;; Velvet opposition effect (hotspot) + height-stratified AO.
-               (cos-phase (dot view-w light))
-               (hotspot (mix 0.85 1.13 (smoothstep -0.35 0.90 cos-phase)))
-               (ao (clamp (mix 0.30 1.0 (expt crown-frac 0.72)) 0.28 1.0))
-               (gi-uv (* (swizzle p-hit :xz) (swizzle world-gi :xy)))
-               (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
-               (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
-               (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
-               (h-lit (horizon-sun-visibility ha hb light (swizzle world-gi :z)
-                                              0.045))
-               (opp-h (horizon-at ha hb (* -1.0 light)))
-               (canopy-info (read-canopy-wall closure linear-repeat gi-uv
-                                              gi-sample world-gi))
-               (cascade-lit (if (< entry-dist 2400.0)
-                                (sun-lit-once shadow-map shadow-compare
-                                              p-hit 2.0)
+           (b3 (buffer-element bricks (+ base (uint 3))))
+           (fade (swizzle b3 :w))
+           (col-i (uint (swizzle brick-id :z)))
+           (hit-ix (mod col-i (uint 4)))
+           (hit-iz (/ col-i (uint 4)))
+           (hit-iy (uint (swizzle brick-id :w)))
+           (r2 (dot local-pos local-pos))
+           (rim (temporal-ign (+ px (vec2 53.0 19.0)) temporal))
+           (sp-code (logand (shift-right col-sp (* col-i (uint 2)))
+                            (uint 3)))
+           (spruce (= sp-code (uint 0)))
+           ;; Break the outline at the scale of branches, in the
+           ;; crown's own frame. Spruce whorls narrow into a leader.
+           ;; Once a crown is only a few pixels wide, integrate the
+           ;; notches into the existing soft coverage instead.
+           (diameter (/ (* focal-scale (swizzle radii :x)) entry-dist))
+           (detail (smoothstep 2.4 6.8 diameter))
+           (front (* local-eye (sqrt (max (- 1.0 r2) 0.0))))
+           (shell (+ local-pos front))
+           (pitch (if spruce (vec3 0.67 4.33 0.82)
+                           (vec3 1.83 2.76 -0.83)))
+           (whorl (fract (+ (dot shell pitch) (swizzle radii :w))))
+           (shoot (fract (+ (dot shell (vec3 -2.42 1.16 2.37))
+                            (swizzle radii :z))))
+           (lobe (* detail (- (+ (* 1.2 (abs (- whorl 0.5)))
+                                  (* 0.8 (abs (- shoot 0.5)))) 0.5)))
+           (taper (* (if spruce (+ 0.79 (* detail 1.16)) 0.14)
+                     (max (swizzle local-pos :y) 0.0)))
+           (edge (+ r2 (* taper (dot (swizzle local-pos :xz)
+                                     (swizzle local-pos :xz)))
+                    (* 0.67 lobe))))
+      (when (or (> edge (+ 0.57 (* 0.47 rim)))
+                (and (> fade 0.001) (>= dither fade))
+                (and (< fade -0.001) (< dither (* -1.0 fade))))
+        (discard))
+      (let* ((axis (swizzle radii :xyx))
+             (p-hit (+ world-pos (* front axis)))
+             (is-birch (or (= sp-code (uint 1)) (= sp-code (uint 3))))
+             (is-gold (= sp-code (uint 3)))
+             (is-pine (= sp-code (uint 2)))
+             (crown-frac (clamp (+ 0.54 (* 0.42 (swizzle shell :y)))
+                                0.1 0.98))
+             (lobe-n (normalize (/ shell axis)))
+             (n (normalize (+ lobe-n (vec3 0.0 0.59 0.0))))
+             ;; Smooth 2-tap intra-brick 3D sun self-shadowing directly from
+             ;; the 64-bit uvec2 occupancy mask (zero texture fetches).
+             (light (swizzle sun-direction :xyz))
+             (sun-dx (if (> (swizzle light :x) 0.22) (int 1)
+                         (if (< (swizzle light :x) -0.22) (int -1) (int 0))))
+             (sun-dz (if (> (swizzle light :z) 0.22) (int 1)
+                         (if (< (swizzle light :z) -0.22) (int -1) (int 0))))
+             (nx1 (+ (int hit-ix) sun-dx))
+             (ny1 (+ (int hit-iy) (int 1)))
+             (nz1 (+ (int hit-iz) sun-dz))
+             (in-n1 (and (>= nx1 (int 0)) (< nx1 (int 4))
+                         (>= ny1 (int 0)) (< ny1 (int 4))
+                         (>= nz1 (int 0)) (< nz1 (int 4))))
+             (b1-occ
+               (if in-n1
+                   (let* ((nb (+ (uint nx1)
+                                 (+ (* (uint 4) (uint nz1))
+                                    (* (uint 16) (uint ny1)))))
+                          (nw (if (< nb (uint 32)) occ-lo occ-hi))
+                          (ns (if (< nb (uint 32)) nb (- nb (uint 32)))))
+                     (if (> (logand (shift-right nw ns) (uint 1)) (uint 0))
+                         0.38 0.0))
+                   0.0))
+             (nx2 (+ (int hit-ix) (* (int 2) sun-dx)))
+             (ny2 (+ (int hit-iy) (int 2)))
+             (nz2 (+ (int hit-iz) (* (int 2) sun-dz)))
+             (in-n2 (and (>= nx2 (int 0)) (< nx2 (int 4))
+                         (>= ny2 (int 0)) (< ny2 (int 4))
+                         (>= nz2 (int 0)) (< nz2 (int 4))))
+             (b2-occ
+               (if in-n2
+                   (let* ((nb (+ (uint nx2)
+                                 (+ (* (uint 4) (uint nz2))
+                                    (* (uint 16) (uint ny2)))))
+                          (nw (if (< nb (uint 32)) occ-lo occ-hi))
+                          (ns (if (< nb (uint 32)) nb (- nb (uint 32)))))
+                     (if (> (logand (shift-right nw ns) (uint 1)) (uint 0))
+                         0.28 0.0))
+                   0.0))
+             (self-lit (clamp (- 1.0 (+ b1-occ b2-occ)) 0.34 1.0))
+             ;; World-anchored per-column ruska & moisture variation.
+             (autumn-val (swizzle b3 :y))
+             (moisture (swizzle b3 :z))
+             (ruska (foliage-ruska-shift p-hit relief))
+             (h0 (swizzle radii :z))
+             (h1 (swizzle radii :w))
+             (h2 (fract (* (+ h1 (* 0.31 h0)) 13.713)))
+             (hue (- h0 0.5))
+             (shade-base (- 0.92 (* 0.06 h1)))
+             (reach (+ 0.62 (* 0.60 (expt h2 1.7)) (if is-gold 0.035 -0.045)))
+             (turn-base (+ (* 1.15 autumn-val) ruska
+                           (* 0.45 (- h1 0.5))
+                           (if is-gold -0.09 -0.18)))
+             (turning (clamp (+ turn-base (* 0.28 (- crown-frac 0.42)))
+                             0.0 1.0))
+             (ripe (* turning reach))
+             (green (vec3 (+ 0.40 (* 0.08 hue))
+                          (+ 0.58 (* 0.05 moisture))
+                          0.21))
+             (leaf (mix green (autumn-leaf ripe)
+                        (clamp (/ ripe 0.25) 0.0 1.0)))
+             (needle (spruce-needles hue moisture))
+             (pine-needle (pine-needles hue moisture))
+             (base-col (if is-birch leaf (if is-pine pine-needle needle)))
+             (shade (+ shade-base (* 0.09 crown-frac) (* -0.21 lobe)))
+             (tip (* (if is-birch 0.0 1.0)
+                     (smoothstep 0.55 0.95 crown-frac) 0.16))
+             (surface-col (mix (srgb (* base-col shade))
+                               (* (srgb (* base-col (+ shade 0.08)))
+                                  (vec3 0.96 1.12 0.86))
+                               tip))
+             ;; Approach the macro colour by projected size, independent
+             ;; of which overlapping grid owns the crown.
+             (px-m (/ (* 2.0 entry-dist) (max focal-scale 1.0)))
+             (coarse-w (* (smoothstep 2.3 9.5 px-m) 0.84))
+             (b-mean (swizzle b3 :x))
+             (p-mean (* (max (- 1.0 b-mean) 0.0) 0.26))
+             (surface-macro
+               (only-where (> coarse-w 0.01) surface-col
+                 (canopy-macro-albedo (swizzle p-hit :xz) moisture autumn-val
+                                      b-mean p-mean
+                                      (mix 0.44 0.96 (expt crown-frac 0.65))
+                                      ruska px-m)))
+             (surface (mix surface-col surface-macro coarse-w))
+             (view-w (/ (* -1.0 entry-rel) entry-dist))
+             ;; Velvet opposition effect (hotspot) + height-stratified AO.
+             (cos-phase (dot view-w light))
+             (hotspot (mix 0.66 0.96 (smoothstep -0.35 0.90 cos-phase)))
+             (ao (clamp (mix 0.30 1.0 (expt crown-frac 0.72)) 0.28 1.0))
+             (gi-uv (* (swizzle p-hit :xz) (swizzle world-gi :xy)))
+             (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+             (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
+             (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
+             (h-lit (horizon-sun-visibility ha hb light (swizzle world-gi :z)
+                                            0.045))
+             (opp-h (horizon-at ha hb (* -1.0 light)))
+             (canopy-info (read-canopy-wall closure linear-repeat gi-uv
+                                            gi-sample world-gi))
+             (cascade-lit (if (< entry-dist 2400.0)
+                              (sun-lit-once shadow-map shadow-compare
+                                            p-hit 2.0)
+                              1.0))
+             (lit (* cascade-lit h-lit self-lit hotspot))
+             (visibility (mix 0.05 1.0 lit))
+             ;; SGGX microflake wrap: conifers softer than broadleafs.
+             (sggx-wrap (if is-birch 0.34 0.46))
+             (sun (* (clamp (/ (+ (dot n light) sggx-wrap)
+                               (+ 1.0 sggx-wrap))
+                            0.0 1.0)
+                     (mix 0.50 1.0 ao)))
+             (occlusion (mix 0.34 1.0 ao))
+             (crown-lift (* ao 0.85))
+             (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
+             (indirect (world-sky-indirect (swizzle ambient :xyz)
+                                           (swizzle sun-diffuse :xyz) light
+                                           (swizzle sky-sun :xyz) overcast n
+                                           gi-sample (swizzle canopy-info :y)
+                                           (swizzle canopy-info :z)
+                                           (swizzle world-gi :z)
+                                           (swizzle world-gi :w) h-lit opp-h
+                                           (default-bounce-albedo p-hit relief)
+                                           lit crown-lift))
+             (sun-light (swizzle sun-diffuse :xyz))
+             (frost (crown-frost p-hit n ao relief))
+             (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
+             (shaded (* surface-lit (+ (* sun-light (* sun visibility
+                                                       (+ 0.98 (* 0.32 frost))))
+                                       (* indirect occlusion
+                                          (mix (vec3 1.0 1.0 1.0)
+                                               (vec3 0.88 0.96 1.12) frost)))))
+             (accent (foliage-accent surface-lit sun-light
+                                     (swizzle ambient :xyz) light view-w n
+                                     visibility ao 1.0 frost 0.0))
+             (here-clip (* view-proj (vec4 (- p-hit eye) 1.0)))
+             (then-clip (* previous-view-proj
+                           (vec4 (- p-hit
+                                    (swizzle previous-camera-position :xyz))
+                                 1.0))))
+        (set-output color (vec4 (hazed (+ shaded accent) p-hit eye
+                                       fog-color (swizzle sky-sun :xyz) relief)
                                 1.0))
-               (lit (* cascade-lit h-lit self-lit hotspot))
-               (visibility (mix 0.05 1.0 lit))
-               ;; SGGX microflake wrap: conifers softer than broadleafs.
-               (sggx-wrap (if is-birch 0.34 0.46))
-               (sun (* (clamp (/ (+ (dot n light) sggx-wrap)
-                                 (+ 1.0 sggx-wrap))
-                              0.0 1.0)
-                       (mix 0.50 1.0 ao)))
-               (occlusion (mix 0.34 1.0 ao))
-               (crown-lift (* ao 0.85))
-               (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
-               (indirect (world-sky-indirect (swizzle ambient :xyz)
-                                             (swizzle sun-diffuse :xyz) light
-                                             (swizzle sky-sun :xyz) overcast n
-                                             gi-sample (swizzle canopy-info :y)
-                                             (swizzle canopy-info :z)
-                                             (swizzle world-gi :z)
-                                             (swizzle world-gi :w) h-lit opp-h
-                                             (default-bounce-albedo p-hit relief)
-                                             lit crown-lift))
-               (sun-light (swizzle sun-diffuse :xyz))
-               (frost (crown-frost p-hit n ao relief))
-               (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
-               (shaded (* surface-lit (+ (* sun-light (* sun visibility
-                                                         (+ 0.98 (* 0.32 frost))))
-                                         (* indirect occlusion
-                                            (mix (vec3 1.0 1.0 1.0)
-                                                 (vec3 0.88 0.96 1.12) frost)))))
-               (accent (foliage-accent surface-lit sun-light
-                                       (swizzle ambient :xyz) light view-w n
-                                       visibility ao 1.0 frost 0.0))
-               (here-clip (* view-proj (vec4 (- p-hit eye) 1.0)))
-               (then-clip (* previous-view-proj
-                             (vec4 (- p-hit
-                                      (swizzle previous-camera-position :xyz))
-                                   1.0))))
-          (set-output color (vec4 (hazed (+ shaded accent) p-hit eye
-                                         fog-color (swizzle sky-sun :xyz) relief)
-                                  1.0))
-          (set-output motion (- (clip-uv then-clip) (clip-uv here-clip))))))))
+        (set-output motion (- (clip-uv then-clip) (clip-uv here-clip)))))))
 
 (define-shader-program stand-bricks
   :vertex stand-brick-vertex

@@ -103,8 +103,8 @@
          (b-hi (birch-linear-sample green-m (+ turn-m 0.22) 1.10 shade-m))
          (e-birch (* (+ b-lo b-mid b-hi) 0.3333333))
          (tip-m (* (smoothstep 0.55 0.95 crown-frac) 0.16))
-         (sp-base (vec3 0.17 (+ 0.34 (* 0.06 moisture)) 0.19))
-         (pn-base (vec3 0.22 0.35 0.26))
+         (sp-base (spruce-needles 0.0 moisture))
+         (pn-base (pine-needles 0.0 moisture))
          (e-spruce (mix (srgb (* sp-base shade-m))
                         (* (srgb (* sp-base (+ shade-m 0.08)))
                            (vec3 0.96 1.12 0.86))
@@ -138,12 +138,8 @@
                     (reach (+ 0.60 (* 0.62 (expt u2 1.75)) (* 0.18 clump-n)))
                     (turn-base (+ (* 1.15 autumn-val) ruska
                                   (* 0.45 (- u3 0.5)) (* 0.26 clump-n) -0.06))
-                    (needle (vec3 (+ 0.17 (* 0.05 hue))
-                                  (+ 0.34 (* 0.06 moisture))
-                                  (+ 0.19 (* 0.02 hue))))
-                    (pine-needle (vec3 (+ 0.22 (* 0.04 hue))
-                                       (+ 0.35 (* 0.04 hue))
-                                       0.26))
+                    (needle (spruce-needles hue moisture))
+                    (pine-needle (pine-needles hue moisture))
                     (green (vec3 (+ 0.40 (* 0.08 hue))
                                  (+ 0.58 (* 0.05 moisture))
                                  0.21))
@@ -171,7 +167,7 @@
 ;;; Shared outer radius (in metres) where Stand HLOD L3 bricks hand off to
 ;;; FAR-CANOPY-MACRO via complementary stochastic dissolve.
 (define-shader-function stand-l3-outer-radius (focal-scale)
-  (min (* 5.3 (max focal-scale 1.0)) 7600.0))
+  (clamp (* 5.3 focal-scale) 1870.0 7600.0))
 
 ;;; Shared vertex stage for both FAR-CANOPY and FAR-CANOPY-MACRO: lifts
 ;;; geomorphed terrain chunks vertically to conservative peak canopy height in

@@ -59,9 +59,9 @@ namespace moppe::render {
   struct TreeArchetypeSlice {
     std::uint32_t first_index = 0;
     std::uint32_t index_count = 0;
-    // Wood (trunk, root buttresses, branches, twigs) is emitted contiguously
-    // before foliage so hero solid wood can draw with backface culling and no
-    // discard while hero botanical cards draw in their own alpha-tested pass.
+    // Trunk, root buttresses, branches and twigs come first so the
+    // solid wood can draw with backface culling before the separate
+    // pass for two-sided botanical cards.
     std::uint32_t wood_index_count = 0;
   };
 
@@ -71,8 +71,12 @@ namespace moppe::render {
     std::uint32_t variants = 0;
     std::uint32_t tiers = 0;
     // Indexed as (species * variants + variant) * tiers + tier, where tier 0
-    // is coarsest (far & near-shadow) and tiers-1 is finest (hero close-up).
+    // is coarsest (far) and tiers-1 is finest (hero close-up).
     std::vector<TreeArchetypeSlice> slices;
+    // One per species and variant. Reuse the stem skeleton and a
+    // folded silhouette of the close sprays for the middle distance
+    // and near shadows. No extra vertices or impostor textures.
+    std::vector<TreeArchetypeSlice> boughs;
 
     TreeArchetypeSlice slice_for (ForestSpecies species,
                                   std::uint32_t variant,

@@ -1,6 +1,9 @@
 # Pop-free forest and foliage LOD: assemblies and voxel bricks
 
-2026-12-09 · Design note / bookmark (not an implemented system or RFC).
+Design note from 2026-12-09. See
+[forest detail and shadows](nhal.md#forest-detail-and-shadows) for
+the implementation and its remaining limitations. The design below
+predates folded boughs, individual voxel trees and the nested stands.
 
 This note records our current thinking on taking Moppe's forest and foliage
 rendering to the ambition level of Nanite Foliage — with a particular focus on

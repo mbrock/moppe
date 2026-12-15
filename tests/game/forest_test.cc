@@ -361,6 +361,112 @@ MOPPE_TEST (streaming_forest_grid_culls_and_evicts_sparse_tiles) {
                after_evict.end ());
 }
 
+MOPPE_TEST (tree_shadow_culling_keeps_every_visible_receiver) {
+  using namespace moppe;
+  const position_t eye = position (Vec3 (0, 0, 0));
+  const direction_t up = unit_direction (Vec3 (0, 1, 0));
+  const displacement_t offset = displacement (Vec3 (-25, 16, 5));
+  const auto proj = Mat4::perspective_reversed (90.f * u::deg, 1, .1f, 5000);
+  const auto camera =
+    proj *
+    Mat4::look_at (position_value (eye), Vec3 (0, 0, 1), direction_value (up));
+  const auto light = Mat4::ortho (-80, 80, -80, 80, -2000, 2000);
+  const auto tests = [&] (direction_t sun) {
+    const auto map = light * Mat4::look_at (direction_value (sun),
+                                            position_value (eye),
+                                            direction_value (up));
+    const auto planes = nhal::detail::forest_receiver_planes (
+      camera, map, displacement_value (offset));
+    return [planes, offset] (displacement_t p) {
+      for (const auto& edge : planes) {
+        const auto n = Vec3 (edge[0], edge[1], edge[2]);
+        if (dot (n, displacement_value (p - offset)) + edge[3] < -1e-3f)
+          return false;
+      }
+      return true;
+    };
+  };
+  // A caster anywhere along a light ray through a visible point
+  // is a candidate, even behind the viewer or on a frustum edge.
+  for (const auto& axis :
+       { Vec3 (9, 2, -7), Vec3 (-7, 5, 1), Vec3 (0, 2, 9), Vec3 (1, 1, 1) }) {
+    const direction_t sun = unit_direction (normalized (axis));
+    const auto keeps = tests (sun);
+    for (const int x : { -1, 0, 1 })
+      for (const int y : { -1, 0, 1 }) {
+        const displacement_t receiver = displacement (Vec3 (x, y, 1) * 35);
+        for (const meters_t reach : { -160.f * u::m, 0.f * u::m, 500.f * u::m })
+          MOPPE_CHECK (keeps (receiver + along (sun, reach)));
+      }
+  }
+  const auto side = tests (unit_direction (Vec3 (1, 0, 0)));
+  MOPPE_CHECK (side (displacement (Vec3 (250, 12, 20))));
+  MOPPE_CHECK (!side (displacement (Vec3 (0, 25, 20))));
+  MOPPE_CHECK (!side (displacement (Vec3 (1, 0, -20))));
+  const auto aligned = tests (unit_direction (Vec3 (0, 0, 1)));
+  MOPPE_CHECK (aligned (displacement (Vec3 (0, 0, -20))));
+}
+
+MOPPE_TEST (forest_coverage_distinguishes_clearings_from_waiting_tiles) {
+  using namespace moppe;
+  using Grid = nhal::detail::ForestGrid;
+  Grid grid;
+  // 625 tiles around the world. The negative neighbour has index
+  // 624 in map space but 31 in the camera's 32-wide lookup table.
+  grid.init_streaming (Vec3 (80000, 0, 80000), 625, 625);
+  const Vec3 eye (2, 46, 5);
+  constexpr int west = Grid::coverage_side - 1;
+  const std::array<Grid::Block, 1> trees { { { 64u, 13u } } };
+  grid.set_tile (624, 0, trees, 13, 1, 25, 16, 3);
+  grid.set_tile (0, 0, {}, 0, 0, 0, 0, 0);
+  const auto initial = grid.update_coverage (eye, 10);
+  MOPPE_CHECK (initial[west] == 1.0f);
+  MOPPE_CHECK (initial[0] == 1.0f);
+  MOPPE_CHECK (initial[1] == 0.0f);
+  MOPPE_CHECK (grid.resident_tree_count () == 13);
+
+  grid.set_tile (4, 0, trees, 13, 1, 25, 16, 3, 11);
+  const auto early = grid.update_coverage (eye, 11);
+  const auto later = grid.update_coverage (eye, 21);
+  const auto ready = grid.update_coverage (eye, 50);
+  MOPPE_CHECK (0.0f < early[4] && early[4] < later[4]);
+  MOPPE_CHECK (later[4] < 1.0f && ready[4] == 1.0f);
+  grid.evict_tile (-1, 0);
+  grid.evict_tile (0, 0);
+  const auto gone = grid.update_coverage (eye, 51);
+  MOPPE_CHECK (gone[west] == 0.0f && gone[0] == 0.0f);
+  MOPPE_CHECK (gone[4] == 1.0f);
+  MOPPE_CHECK (grid.resident_tile_count () == 1u);
+
+  // The camera jumps to a new foreground tile then immediately
+  // backs away. A tree already seen at full strength must stay put.
+  const Vec3 inset (512, 46, 5);
+  grid.set_tile (5, 0, trees, 13, 1, 25, 16, 3, 52);
+  MOPPE_CHECK (grid.update_coverage (inset, 52)[5] == 1.0f);
+  MOPPE_CHECK (grid.update_coverage (eye, 53)[5] == 1.0f);
+
+  // A tree count with no allocated storage is still missing.
+  grid.set_tile (5, 0, {}, 13, 1, 25, 16, 3);
+  MOPPE_CHECK (grid.update_coverage (eye, 54)[5] == 0.0f);
+  MOPPE_CHECK (grid.resident_tree_count () == 13);
+}
+
+MOPPE_TEST (low_resolution_forest_reaches_the_stand_handoff) {
+  using namespace moppe;
+  using Grid = nhal::detail::ForestGrid;
+  Grid grid;
+  grid.init_streaming (Vec3 (4096, 0, 4096), 32, 32);
+  const std::array<Grid::Block, 1> trees { { { 0u, 12u } } };
+  grid.set_tile (0, 4, trees, 12, 10, 25, 16, 2);
+  const Vec3 eye (64, 15, 64);
+  const auto view =
+    Mat4::perspective_reversed (86.f * u::deg, 1.7f, .1f, 5000) *
+    Mat4::look_at (eye, eye + Vec3 (0, 0, 1), Vec3 (0, 1, 0));
+  const auto blocks = grid.visible_blocks (view, eye, 288, false, false, 550);
+  MOPPE_CHECK (blocks.size () == 1);
+  MOPPE_CHECK (blocks.front () == trees[0]);
+}
+
 MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
   using namespace moppe;
   constexpr meters_t period = 256.0f * u::m;
