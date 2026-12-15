@@ -47,47 +47,35 @@ namespace moppe::game {
   // volumetric flames, rising embers, and towering convective smoke plumes.
   class WildfireSystem {
   public:
+    // History and co-op snapshots retain charred trees as well as live ones.
     static constexpr std::size_t max_trees = 256;
-    static constexpr std::size_t initial_outbreaks = 6;
-    static constexpr std::size_t max_daily_outbreaks = 12;
-
-    // Number of new forest fire outbreaks that erupt on day `day_index` (>= 1):
-    // Day 1 -> 3, Day 2 -> 4, Day 3 -> 5, ..., capped at `max_daily_outbreaks`.
-    static constexpr std::size_t daily_outbreak_count (int day_index) noexcept {
-      if (day_index <= 0)
-        return 0;
-      const std::size_t planned = 2u + static_cast<std::size_t> (day_index);
-      return planned < max_daily_outbreaks ? planned : max_daily_outbreaks;
-    }
 
     void clear () {
       m_trees.clear ();
       m_spread_clock = 0.0f * u::s;
       m_spread_cursor = 0;
+      m_spread_limit = max_trees;
       m_extinguished_total = 0;
       m_just_extinguished = false;
-      m_daily_outbreaks = false;
+      m_ambient = false;
       m_current_day = 0;
       m_days_elapsed = 0;
+      m_last_fire_day = 0;
       m_daily_outbreak_notice = 0;
     }
 
-    // Seeds natural forest fire outbreaks in dry wooded stands around the
-    // trailhead, valley, and backcountry, and enables daily escalating
-    // outbreaks as the world clock advances past each midnight.
+    // Find one dry stand within driving distance of the trailhead.
     void seed_outbreaks (const WorldGround& ground,
                          const mov::TrunkField& trunks,
                          const position_t& spawn,
                          std::uint32_t world_seed,
                          clock_time_t day_hours = clock_time (9.0));
 
-    // Ignites escalating new forest fire outbreaks whenever `day_hours` crosses
-    // into a new day (more new fires every day). Returns the number of new
-    // outbreaks started during this call.
+    // At most one new outbreak, after a whole day without an active fire.
+    // Sleeping or advancing the clock never queues missed outbreaks.
     std::size_t advance_day (clock_time_t day_hours,
                              const WorldGround& ground,
-                             const mov::TrunkField& trunks,
-                             const position_t& focus);
+                             const mov::TrunkField& trunks);
 
     // Ignites up to `count` dry forest trees near `near_at` (used for demos
     // and tests; falls back to brush spots if no trunks stand there).
@@ -187,29 +175,22 @@ namespace moppe::game {
                                     const position_t& near_at,
                                     meters_t search_radius,
                                     std::size_t count);
-    bool seed_ring_outbreak (const WorldGround& ground,
-                             const mov::TrunkField& trunks,
-                             const position_t& center,
-                             meters_t min_dist,
-                             meters_t max_dist,
-                             meters_t min_separation,
-                             std::size_t target_trees,
-                             std::size_t min_trees,
-                             std::uint32_t seed_salt,
-                             meters_t* out_dist = nullptr,
-                             std::size_t* out_ignited = nullptr);
+    bool seed_stand (const WorldGround& ground, const mov::TrunkField& trunks);
     void prune_extinguished (std::size_t slots_needed);
+    void check_extinguished (std::size_t previous_total);
 
     std::vector<BurningTree> m_trees;
     seconds_t m_spread_clock = 0.0f * u::s;
     std::size_t m_spread_cursor = 0;
+    std::size_t m_spread_limit = max_trees;
     std::size_t m_extinguished_total = 0;
     bool m_just_extinguished = false;
-    bool m_daily_outbreaks = false;
+    bool m_ambient = false;
     position_t m_anchor {};
     std::uint32_t m_world_seed = 0;
     int m_current_day = 0;
     int m_days_elapsed = 0;
+    int m_last_fire_day = 0;
     std::size_t m_daily_outbreak_notice = 0;
   };
 }

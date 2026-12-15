@@ -626,8 +626,8 @@ namespace moppe::game {
     } else if (ctx.wildfire_count > 0) {
       if (ctx.wildfire_clusters > 1)
         greet = "Hey! I count " + std::to_string (ctx.wildfire_clusters) +
-                " forest fires burning across the valley -- and more break "
-                "out every day! Grab the fire truck or helicopter!";
+                " forest fires across the valley. You can find them on "
+                "the map and take the fire truck or helicopter.";
       else
         greet = "Hey! I spotted smoke rising in the forest -- grab the fire "
                 "truck or helicopter if you want to help put it out!";
@@ -1025,8 +1025,8 @@ namespace moppe::game {
       if (ctx.wildfire_count > 0) {
         if (ctx.wildfire_clusters > 1)
           return "There are " + std::to_string (ctx.wildfire_clusters) +
-                 " forest fires burning right now, and more break out each "
-                 "new day! Grab the fire truck cannon (E), unwind the hose, "
+                 " forest fires marked on the map. Grab the fire truck "
+                 "cannon (E), unwind the hose, "
                  "or dip the helicopter bucket in a lake.";
         return "There's still an active forest fire burning! Grab the fire "
                "truck cannon (E), unwind the hose, or dip the helicopter "

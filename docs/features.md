@@ -1171,7 +1171,12 @@ build, test, and change the code; read this when working on a feature.
   forest stands (`TrunkField`), burning with charred soot rings, glowing coal
   beds, multi-tiered licking flames, spiraling embers, towering convective
   smoke columns, and flickering orange firelight, and spread downwind to dry
-  neighboring trees while marked on the map and compass. Driving the fire
+  neighboring trees while marked on the map and compass. Ordinary play
+  starts with at most one fire in the woods beyond the trailhead. Up to
+  four trees catch at first. The fire can spread to one more tree every
+  12 seconds, up to 12 trees in all, including those already put out.
+  Once the last flame goes out, at least one full day passes before
+  another fire can start. Skipping time never stacks up fires. Driving the fire
   truck, hold `E` (or controller `A`) to fire the roof water cannon and aim
   with the mouse: ballistic water packets arc with gravity, air drag, and wind
   drift, breaking into foaming spray, glistening droplets, and billowing white

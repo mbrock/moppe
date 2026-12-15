@@ -218,12 +218,16 @@ namespace moppe::game {
                                                   std::size_t count) {
     using namespace wildfire_parts;
     const plan_extent_t period = ground.period ();
+    const plan_position_t origin = plan (near_at);
     std::vector<mov::Trunk> candidates = trunks.gather (near_at, search_radius);
     std::erase_if (candidates, [&] (const mov::Trunk& trunk) {
+      // TrunkField returns whole cells. Keep even a sparse ignition in
+      // one small patch that the crew can reach from a single stop.
+      const auto d = terrain::torus_offset (plan (trunk.root), origin, period);
       return trunk.height < 6.0f * u::m || trunk.radius > 0.85f * u::m ||
+             dot (d, d) > search_radius * search_radius ||
              !dry_forest_spot (ground, trunk.root);
     });
-    const plan_position_t origin = plan (near_at);
     std::ranges::sort (
       candidates, [&] (const mov::Trunk& a, const mov::Trunk& b) {
         const plan_displacement_t da =
@@ -317,46 +321,32 @@ namespace moppe::game {
     });
   }
 
-  bool WildfireSystem::seed_ring_outbreak (const WorldGround& ground,
-                                           const mov::TrunkField& trunks,
-                                           const position_t& center,
-                                           meters_t min_dist,
-                                           meters_t max_dist,
-                                           meters_t min_separation,
-                                           std::size_t target_trees,
-                                           std::size_t min_trees,
-                                           std::uint32_t seed_salt,
-                                           meters_t* out_dist,
-                                           std::size_t* out_ignited) {
+  bool WildfireSystem::seed_stand (const WorldGround& ground,
+                                   const mov::TrunkField& trunks) {
     using namespace wildfire_parts;
-    const plan_extent_t period = ground.period ();
-    const meters_t cap = max_ring_reach (period);
-    const meters_t hi = std::min (max_dist, cap);
-    const meters_t lo = std::min (min_dist, hi * 0.72f);
-    const meters_t sep = std::min (min_separation, cap * 0.45f);
-    const std::vector<WildfireCluster> existing = active_clusters (period);
-    const auto far_enough = [&] (const position_t& p, meters_t required) {
-      for (const WildfireCluster& c : existing) {
-        const plan_displacement_t d =
-          terrain::torus_offset (plan (p), plan (c.center), period);
-        if (length (d) < required)
-          return false;
-      }
-      return true;
-    };
+    // Keep an incident small enough for a single crew. The limit includes
+    // trees already put out, so working the hose really reduces the fire.
+    constexpr std::size_t stand_size = 12;
+    prune_extinguished (stand_size);
+    const auto before = m_trees.size ();
+    m_spread_limit = std::min (max_trees, before + stand_size);
+    m_spread_cursor = before;
+    m_spread_clock = 0.0f * u::s;
 
+    // Peers search around their shared trailhead. The first ring fits
+    // the forest primed at spawn. The closer one gives the usual, smaller
+    // set of streamed trunks a chance on later days.
+    const meters_t cap = max_ring_reach (ground.period ());
     const meters_t search_r = std::min (36.0f * u::m, cap * 0.35f);
-    const meters_t wide_lo = std::min (140.0f * u::m, cap * 0.20f);
+    const auto salt = 12u + 37u * static_cast<std::uint32_t> (m_days_elapsed);
     for (int pass = 0; pass < 3; ++pass) {
-      const meters_t band_lo = pass < 2 ? lo : wide_lo;
-      const meters_t band_hi = pass < 2 ? hi : cap;
-      const meters_t req_sep =
-        pass == 0 ? sep
-                  : (pass == 1 ? sep * 0.45f : std::min (95.0f * u::m, sep));
-      const int probes = pass < 2 ? 24 : 48;
+      const meters_t hi = std::min (cap, (pass < 2 ? 860.f : 420.f) * u::m);
+      const meters_t lo =
+        std::min (hi * 0.72f, (pass < 2 ? 500.f : 260.f) * u::m);
+      constexpr int probes = 24;
       for (int k = 0; k < probes; ++k) {
         const std::uint32_t lane =
-          seed_salt * 97u + static_cast<std::uint32_t> (pass * 67 + k);
+          salt * 97u + static_cast<std::uint32_t> (pass * 67 + k);
         const radians_t a =
           (PI2 *
            (static_cast<float> (k) +
@@ -364,37 +354,30 @@ namespace moppe::game {
            static_cast<float> (probes)) *
           u::rad;
         const meters_t dist =
-          band_lo +
-          (band_hi - band_lo) *
+          lo +
+          (hi - lo) *
             hash_share (m_world_seed, lane + 503u).numerical_value_in (one);
         const plan_position_t p =
-          plan (center) +
+          plan (m_anchor) +
           plan_displacement (dist * libm::cos (a), dist * libm::sin (a));
         const position_t probe =
           terrain::at_elevation (p, ground.elevation (p));
-        if (!dry_forest_spot (ground, probe) || !far_enough (probe, req_sep))
+        if (!dry_forest_spot (ground, probe))
           continue;
-        const std::size_t before = m_trees.size ();
-        const std::size_t got =
-          ignite_trunks_only (ground, trunks, probe, search_r, target_trees);
-        if (got >= min_trees) {
-          if (out_dist)
-            *out_dist = dist;
-          if (out_ignited)
-            *out_ignited = got;
-          return true;
-        }
-        // Roll back sparse 1-2 tree probes on the first pass so we prefer real
-        // dense stands; accept them on later passes.
-        if (pass == 0 && got > 0)
+        const auto got =
+          ignite_trunks_only (ground, trunks, probe, search_r, 4);
+        if (!got)
+          continue;
+        // Prefer a grove on the first pass. An isolated tree will do if
+        // there is little dry forest nearby.
+        if (pass == 0 && got < 3) {
           m_trees.resize (before);
-        else if (got > 0) {
-          if (out_dist)
-            *out_dist = dist;
-          if (out_ignited)
-            *out_ignited = got;
-          return true;
+          continue;
         }
+        std::cerr << "moppe: wildfire: day " << m_days_elapsed << " — "
+                  << std::lround (meters_value (dist)) << " m from trailhead ("
+                  << got << " trees)\n";
+        return true;
       }
     }
     return false;
@@ -405,115 +388,37 @@ namespace moppe::game {
                                        const position_t& spawn,
                                        std::uint32_t world_seed,
                                        clock_time_t day_hours) {
-    using namespace wildfire_parts;
     clear ();
     m_anchor = spawn;
     m_world_seed = world_seed;
-    m_current_day = day_number_of (day_hours);
-    m_days_elapsed = 0;
-    m_daily_outbreaks = true;
-
-    struct RingSpec {
-      meters_t min_dist;
-      meters_t max_dist;
-      meters_t min_sep;
-      std::size_t target_trees;
-      std::size_t min_trees;
-      const char* label;
-    };
-    const RingSpec rings[initial_outbreaks] = {
-      { 145.0f * u::m, 260.0f * u::m, 160.0f * u::m, 5, 3, "near trailhead" },
-      { 250.0f * u::m, 440.0f * u::m, 200.0f * u::m, 5, 3, "nearby ridge" },
-      { 500.0f * u::m, 860.0f * u::m, 280.0f * u::m, 6, 3, "mid-valley" },
-      { 720.0f * u::m, 1200.0f * u::m, 340.0f * u::m, 6, 3, "valley" },
-      { 1150.0f * u::m, 1850.0f * u::m, 420.0f * u::m, 6, 3, "backcountry" },
-      { 1650.0f * u::m, 2550.0f * u::m, 500.0f * u::m, 6, 3, "far woods" },
-    };
-
-    std::size_t seeded = 0;
-    for (std::size_t r = 0; r < initial_outbreaks; ++r) {
-      meters_t dist = 0.0f * u::m;
-      std::size_t got = 0;
-      if (seed_ring_outbreak (ground,
-                              trunks,
-                              spawn,
-                              rings[r].min_dist,
-                              rings[r].max_dist,
-                              rings[r].min_sep,
-                              rings[r].target_trees,
-                              rings[r].min_trees,
-                              10u + static_cast<std::uint32_t> (r),
-                              &dist,
-                              &got)) {
-        ++seeded;
-        std::cerr << "moppe: wildfire: " << rings[r].label << " fire "
-                  << std::lround (meters_value (dist)) << " m from trailhead ("
-                  << got << " trees)\n";
-      }
-    }
-    if (seeded > 0)
-      std::cerr << "moppe: wildfire: day 0 — " << seeded
-                << " forest fires burning (" << active_count () << " trees)\n";
+    m_current_day = wildfire_parts::day_number_of (day_hours);
+    m_ambient = true;
+    seed_stand (ground, trunks);
   }
 
   std::size_t WildfireSystem::advance_day (clock_time_t day_hours,
                                            const WorldGround& ground,
-                                           const mov::TrunkField& trunks,
-                                           const position_t& focus) {
-    using namespace wildfire_parts;
-    if (!m_daily_outbreaks)
+                                           const mov::TrunkField& trunks) {
+    if (!m_ambient)
       return 0;
-    const int target_day = day_number_of (day_hours);
+    const int target_day = wildfire_parts::day_number_of (day_hours);
     if (target_day <= m_current_day)
       return 0;
-
-    std::size_t total_new = 0;
-    for (int guard = 0; m_current_day < target_day && guard < 14; ++guard) {
-      ++m_current_day;
-      ++m_days_elapsed;
-      const std::size_t planned = daily_outbreak_count (m_days_elapsed);
-      const std::size_t trees_per_fire =
-        5u + std::min<std::size_t> (
-               4u, static_cast<std::size_t> (m_days_elapsed / 2));
-      prune_extinguished (planned * trees_per_fire);
-
-      std::size_t started_today = 0;
-      for (std::size_t k = 0; k < planned; ++k) {
-        if (m_trees.size () >= max_trees)
-          break;
-        // First outbreak each day lights up within sight of the player; later
-        // ones fan across the valley and backcountry.
-        const bool near_player = (k == 0);
-        const position_t origin = near_player ? focus : m_anchor;
-        const meters_t lo =
-          near_player ? 180.0f * u::m
-                      : (260.0f + 220.0f * static_cast<float> (k % 5)) * u::m;
-        const meters_t hi =
-          near_player ? 620.0f * u::m
-                      : (680.0f + 460.0f * static_cast<float> (k % 5)) * u::m;
-        const meters_t sep = near_player ? 150.0f * u::m : 220.0f * u::m;
-        const std::uint32_t salt =
-          1000u + static_cast<std::uint32_t> (m_days_elapsed * 37) +
-          static_cast<std::uint32_t> (k);
-        if (seed_ring_outbreak (
-              ground, trunks, origin, lo, hi, sep, trees_per_fire, 2, salt)) {
-          ++started_today;
-        }
-      }
-      total_new += started_today;
-      if (started_today > 0) {
-        const std::size_t clusters = active_clusters (ground.period ()).size ();
-        std::cerr << "moppe: wildfire: day " << m_days_elapsed << " — "
-                  << started_today
-                  << (started_today == 1 ? " new forest fire broke out ("
-                                         : " new forest fires broke out (")
-                  << clusters << " active fires, " << active_count ()
-                  << " burning trees)\n";
-      }
-    }
+    m_days_elapsed += target_day - m_current_day;
     m_current_day = target_day;
-    m_daily_outbreak_notice += total_new;
-    return total_new;
+    if (active_count () || m_days_elapsed - m_last_fire_day < 2)
+      return 0;
+    if (!seed_stand (ground, trunks))
+      return 0;
+    ++m_daily_outbreak_notice;
+    return 1;
+  }
+
+  void WildfireSystem::check_extinguished (std::size_t previous_total) {
+    if (previous_total != m_extinguished_total && active_count () == 0) {
+      m_last_fire_day = m_days_elapsed;
+      m_just_extinguished = true;
+    }
   }
 
   void WildfireSystem::step (seconds_t dt,
@@ -524,7 +429,7 @@ namespace moppe::game {
     if (m_trees.empty () || !std::isfinite (seconds_value (dt)) ||
         dt <= 0.0f * u::s)
       return;
-    const std::size_t active_before = active_count ();
+    const auto extinguished_before = m_extinguished_total;
     const plan_extent_t period = ground.period ();
     const scale_factor_t dt_s = seconds_value (dt) * scale_factor[one];
 
@@ -578,15 +483,19 @@ namespace moppe::game {
     }
 
     m_spread_clock += dt;
-    if (m_spread_clock >= 3.5f * u::s && m_trees.size () < max_trees) {
+    // A crew has time to reach an ambient fire while it is still growing.
+    // The staged rescues keep their faster spread for the camera.
+    const seconds_t interval = (m_ambient ? 12.0f : 3.5f) * u::s;
+    if (m_spread_clock >= interval && m_trees.size () < m_spread_limit) {
       m_spread_clock = 0.0f * u::s;
-      const direction_t wind = wind_direction (time);
-      const Vec3& wv = direction_value (wind);
+      const plan_direction_t wind =
+        plan_unit_direction (plan (direction_value (wind_direction (time))));
       const std::size_t current_n = m_trees.size ();
       const std::size_t checks = std::min<std::size_t> (current_n, 20u);
+      const std::size_t spread_cap = m_ambient ? 1u : 4u;
       std::size_t spread_added = 0;
-      for (std::size_t step = 0;
-           step < checks && spread_added < 4u && m_trees.size () < max_trees;
+      for (std::size_t step = 0; step < checks && spread_added < spread_cap &&
+                                 m_trees.size () < m_spread_limit;
            ++step) {
         const std::size_t idx = (m_spread_cursor + step) % current_n;
         const BurningTree& src = m_trees[idx];
@@ -606,13 +515,10 @@ namespace moppe::game {
           const meters_t dist = length (offset);
           if (dist < 2.2f * u::m || dist > 15.0f * u::m)
             continue;
-          const Vec2 ov = plan_value (offset);
-          const scale_factor_t downwind =
-            ((ov.x () * wv[0] + ov.z () * wv[2]) / meters_value (dist)) *
-            scale_factor[one];
-          const meters_t reach =
-            (downwind > 0.0f * scale_factor[one] ? 14.5f : 8.5f) * u::m *
-            src.intensity.numerical_value_in (one);
+          const meters_t downwind =
+            quantity_cast<isq::length> (dot (offset, wind));
+          const meters_t reach = (downwind > 0.0f * u::m ? 14.5f : 8.5f) *
+                                 u::m * src.intensity.numerical_value_in (one);
           if (dist > reach)
             continue;
           const std::uint32_t seed = tree_seed_for (cand.root);
@@ -637,8 +543,7 @@ namespace moppe::game {
         m_spread_cursor = (m_spread_cursor + checks) % current_n;
     }
 
-    if (active_before > 0 && active_count () == 0)
-      m_just_extinguished = true;
+    check_extinguished (extinguished_before);
   }
 
   proportion_t WildfireSystem::douse (const position_t& impact,
@@ -654,6 +559,7 @@ namespace moppe::game {
         !std::isfinite (position_value (impact)[1]) ||
         !std::isfinite (position_value (impact)[2]))
       return peak_steam;
+    const auto extinguished_before = m_extinguished_total;
     const plan_position_t imp_plan = plan (impact);
     const meters_t imp_y = position_value (impact)[1] * u::m;
     for (BurningTree& tree : m_trees) {
@@ -687,6 +593,7 @@ namespace moppe::game {
         }
       }
     }
+    check_extinguished (extinguished_before);
     return peak_steam;
   }
 
@@ -762,7 +669,7 @@ namespace moppe::game {
     using namespace wildfire_parts;
     if (remote.empty ())
       return;
-    const std::size_t active_before = active_count ();
+    const auto extinguished_before = m_extinguished_total;
     constexpr square_meters_t match_r2 = (2.2f * u::m) * (2.2f * u::m);
 
     for (const WildfireTreeSnapshot& incoming : remote) {
@@ -866,8 +773,7 @@ namespace moppe::game {
       });
     }
 
-    if (active_before > 0 && active_count () == 0)
-      m_just_extinguished = true;
+    check_extinguished (extinguished_before);
   }
 
   void WildfireSystem::light_scene (FrameView& frame,

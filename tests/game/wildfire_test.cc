@@ -139,12 +139,14 @@ MOPPE_TEST (
   const WorldGround ground = fix.ground ();
 
   WildfireSystem fire;
+  // Only the centre trunk lies within four metres, even though its
+  // neighbours share a broad-phase cell.
   const std::size_t started =
     fire.ignite_near (ground,
                       fix.trunks,
                       position (Vec3 (100.0f, 80.0f, 124.0f)),
                       4.0f * u::m,
-                      1);
+                      4);
   MOPPE_CHECK (started == 1);
   MOPPE_CHECK (fire.active_count () == 1);
 
@@ -678,10 +680,9 @@ MOPPE_TEST (machine_kind_carries_snow_and_capture_camera_data) {
   MOPPE_CHECK (hv.capture_camera.aim_height >= 1.5f * u::m);
 }
 
-MOPPE_TEST (wildfire_seeds_multiple_outbreaks_and_escalates_each_day) {
-  // Build a larger wooded valley (2 km square) with scattered dry groves so
-  // initial seeding and multiple days of escalating outbreaks all find real
-  // forest stands to ignite.
+MOPPE_TEST (wildfire_waits_for_a_quiet_day_and_never_queues_outbreaks) {
+  // Real stands throughout a 2 km valley, so an absence of fires cannot
+  // be due to a lack of suitable trees.
   WorldParams params;
   params.resolution = 32;
   params.map_size = spatial_extent_in_metres (Vec3 (2000, 2000, 2000));
@@ -746,54 +747,111 @@ MOPPE_TEST (wildfire_seeds_multiple_outbreaks_and_escalates_each_day) {
   };
   const position_t spawn = position (Vec3 (1000.0f, 80.0f, 1000.0f));
 
-  // Verify daily outbreak count strictly increases day by day.
-  MOPPE_CHECK (WildfireSystem::daily_outbreak_count (0) == 0);
-  MOPPE_CHECK (WildfireSystem::daily_outbreak_count (1) <
-               WildfireSystem::daily_outbreak_count (2));
-  MOPPE_CHECK (WildfireSystem::daily_outbreak_count (2) <
-               WildfireSystem::daily_outbreak_count (3));
-
   WildfireSystem fire;
   fire.seed_outbreaks (ground, trunks, spawn, 42u, clock_time (9.0));
-  const std::size_t day0_clusters = fire.active_clusters (period).size ();
-  const std::size_t day0_trees = fire.active_count ();
-  MOPPE_CHECK (day0_clusters >= 4);
-  MOPPE_CHECK (day0_trees >= 18);
+  MOPPE_CHECK (fire.active_clusters (period).size () == 1);
+  MOPPE_CHECK (fire.active_count () == 4);
+  MOPPE_CHECK (fire.take_new_outbreaks_notice () == 0);
 
-  // Staying on day 0 does not ignite new daily fires.
-  MOPPE_CHECK (fire.advance_day (clock_time (23.5), ground, trunks, spawn) ==
-               0);
+  // The initial stand is reachable from home, away from the garage.
+  for (const BurningTree& tree : fire.trees ()) {
+    const meters_t dist = length (plan (tree.root) - plan (spawn));
+    MOPPE_CHECK (dist > 450.0f * u::m && dist < 910.0f * u::m);
+  }
+  MOPPE_CHECK (fire.advance_day (clock_time (23.5), ground, trunks) == 0);
   MOPPE_CHECK (fire.days_elapsed () == 0);
 
-  // Day 1 dawns: new forest fires erupt across the valley.
-  const std::size_t day1_new =
-    fire.advance_day (clock_time (25.0), ground, trunks, spawn);
-  MOPPE_CHECK (day1_new == WildfireSystem::daily_outbreak_count (1));
-  MOPPE_CHECK (fire.take_new_outbreaks_notice () == day1_new);
+  // Leave the fire burning across three midnights. No new stands light.
+  MOPPE_CHECK (fire.advance_day (clock_time (25.0), ground, trunks) == 0);
+  MOPPE_CHECK (fire.advance_day (clock_time (73.0), ground, trunks) == 0);
+  MOPPE_CHECK (fire.active_count () == 4);
   MOPPE_CHECK (fire.take_new_outbreaks_notice () == 0);
-  const std::size_t day1_trees = fire.active_count ();
-  MOPPE_CHECK (day1_trees > day0_trees);
 
-  // Day 2 dawns: even more forest fires break out than on day 1.
-  const std::size_t day2_new =
-    fire.advance_day (clock_time (49.0), ground, trunks, spawn);
-  MOPPE_CHECK (day2_new == WildfireSystem::daily_outbreak_count (2));
-  MOPPE_CHECK (day2_new > day1_new);
-  const std::size_t day2_trees = fire.active_count ();
-  MOPPE_CHECK (day2_trees > day1_trees);
+  WildfireSystem peer = fire;
+  const auto burning = fire.snapshot ();
+  for (const auto& tree : fire.trees ())
+    fire.douse (tree.root, 1.0f * u::m, 1.0f * proportion[one], period);
+  MOPPE_CHECK (fire.active_count () == 0);
+  MOPPE_CHECK (fire.take_extinguished_notice ());
+  MOPPE_CHECK (!fire.take_extinguished_notice ());
 
-  // Day 3 dawns: still more forest fires than on day 2.
-  const std::size_t day3_new =
-    fire.advance_day (clock_time (73.0), ground, trunks, spawn);
-  MOPPE_CHECK (day3_new == WildfireSystem::daily_outbreak_count (3));
-  MOPPE_CHECK (day3_new > day2_new);
-  MOPPE_CHECK (fire.active_count () > day2_trees);
-  MOPPE_CHECK (fire.days_elapsed () == 3);
+  // A peer that learned of the last water hit gets the same quiet day.
+  // Delayed packets from before the hit cannot relight those trees.
+  peer.merge_remote (fire.snapshot (), period);
+  peer.merge_remote (burning, period);
+  for (auto* system : { &fire, &peer }) {
+    MOPPE_CHECK (system->active_count () == 0);
+    MOPPE_CHECK (system->advance_day (clock_time (97.0), ground, trunks) == 0);
+    MOPPE_CHECK (system->take_new_outbreaks_notice () == 0);
+    MOPPE_CHECK (system->advance_day (clock_time (121.0), ground, trunks) == 1);
+    MOPPE_CHECK (system->days_elapsed () == 5);
+    MOPPE_CHECK (system->active_clusters (period).size () == 1);
+    MOPPE_CHECK (system->take_new_outbreaks_notice () == 1);
+    MOPPE_CHECK (system->take_new_outbreaks_notice () == 0);
+  }
+  MOPPE_CHECK (fire.trees ().back ().seed == peer.trees ().back ().seed);
 
-  // Isolated clear() + ignite_near() disables automatic daily escalation.
+  // Skip several weeks, then re-read the same time and wind it back.
+  for (const auto& tree : fire.trees ())
+    fire.douse (tree.root, 1.0f * u::m, 1.0f * proportion[one], period);
+  MOPPE_CHECK (fire.advance_day (clock_time (720.0), ground, trunks) == 1);
+  MOPPE_CHECK (fire.advance_day (clock_time (720.0), ground, trunks) == 0);
+  MOPPE_CHECK (fire.advance_day (clock_time (24.0), ground, trunks) == 0);
+  MOPPE_CHECK (fire.days_elapsed () == 30);
+  MOPPE_CHECK (fire.active_clusters (period).size () == 1);
+  MOPPE_CHECK (fire.take_new_outbreaks_notice () == 1);
+
+  // Scripted rescues clear the ambient schedule.
   fire.clear ();
-  MOPPE_CHECK (fire.advance_day (clock_time (120.0), ground, trunks, spawn) ==
-               0);
+  MOPPE_CHECK (fire.advance_day (clock_time (120.0), ground, trunks) == 0);
+}
+
+MOPPE_TEST (wildfire_one_crew_can_contain_an_ambient_fire_in_dense_forest) {
+  DryForestFixture fix;
+  const WorldGround ground = fix.ground ();
+  const auto period = ground.period ();
+  // Cover the dry western half with trees well inside flame reach.
+  std::vector<mov::Trunk> trees;
+  for (int z = 5; z < 320; z += 5)
+    for (int x = 5; x <= 160; x += 5)
+      trees.push_back ({
+        .root = position (Vec3 (x, 80.0f, z)),
+        .axis = unit_direction (Vec3 (0, 1, 0)),
+        .height = 15.0f * u::m,
+        .radius = 0.24f * u::m,
+        .clear = 3.2f * u::m,
+      });
+  fix.trunks.set_trunks (std::move (trees), period);
+  WildfireSystem fire;
+  fire.seed_outbreaks (
+    ground, fix.trunks, position (Vec3 (80.0f, 80.0f, 160.0f)), 42u);
+  seconds_t t {};
+  auto run = [&] (int seconds) {
+    for (int step = 0; step < 2 * seconds; ++step) {
+      t += 0.5f * u::s;
+      fire.step (0.5f * u::s, t, ground, fix.trunks);
+    }
+  };
+  run (11);
+  MOPPE_CHECK (fire.active_count () == 4);
+  run (1);
+  MOPPE_CHECK (fire.active_count () == 5);
+  run (180);
+  MOPPE_CHECK (fire.active_count () == 12);
+  MOPPE_CHECK (fire.active_clusters (period).size () == 1);
+
+  // Dousing all but the last tree leaves one target, even after a pause.
+  for (std::size_t i = 1; i < fire.trees ().size (); ++i)
+    fire.douse (
+      fire.trees ()[i].root, 1.0f * u::m, 1.0f * proportion[one], period);
+  run (90);
+  MOPPE_CHECK (fire.active_count () == 1);
+  MOPPE_CHECK (!fire.take_extinguished_notice ());
+  fire.douse (
+    fire.trees ().front ().root, 1.0f * u::m, 1.0f * proportion[one], period);
+  run (90);
+  MOPPE_CHECK (fire.active_count () == 0);
+  MOPPE_CHECK (fire.take_extinguished_notice ());
 }
 
 MOPPE_TEST (renderer_cached_texture_shares_per_renderer_and_releases) {
