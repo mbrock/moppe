@@ -39,6 +39,15 @@
     {
       "version": 14,
       "profile": "play",
+      "resolution": 2048,
+      "seed": 123,
+      "file": "land-v14-play-2048-123-58ea071c.arrows",
+      "url": "https://github.com/mbrock/moppe/releases/download/land-v14/land-v14-play-2048-123-58ea071c.arrows.tar.zst",
+      "sha256": "d7b9e5b8d123eafa7cb259cea03ee4c6423636c25e0b53e6d9082ae4b7281310"
+    },
+    {
+      "version": 14,
+      "profile": "play",
       "resolution": 4096,
       "seed": 123,
       "file": "land-v14-play-4096-123-58ea071c.arrows",
