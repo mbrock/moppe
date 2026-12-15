@@ -6,7 +6,7 @@ northern countryside to explore and a dirt bike with jump jets.
 **[Play in your browser](https://mbrock.github.io/moppe/)** (WebGPU) ·
 **[Download for macOS, Linux, Steam Deck or Windows](https://github.com/mbrock/moppe/releases)**
 
-![The Björkö ferry approaching the railway lift bridge](screenshots/lift-bridge.jpg)
+![Sunrise through the birches at the water’s edge](screenshots/sunrise.jpg)
 
 Use `WASD` to move and the mouse or arrow keys to look around. Press
 `F` to get on the bike, `Space` to boost and `E` in midair to open the
@@ -17,13 +17,26 @@ hang glider. The bike comes with you. Press `Esc` for the menu and controls.
   <img width="49%" src="screenshots/ripa.jpg" alt="The Ripa 440 cutting tracks in the snow">
 </p>
 
-Press `M` for the map. Look for the snowmobile up in the mountains, take
-the train from Sundköping to Ålstad or catch the ferry to Björkön.
+The key below `Esc` opens the vehicle wheel. On foot, press `Q` to scan
+for mushrooms or a pair of trees just far enough apart for a hammock.
+
+<p>
+  <img width="49%" src="screenshots/wheel.jpg" alt="The radial vehicle menu">
+  <img width="49%" src="screenshots/scan.jpg" alt="Scanning the woods for mushrooms">
+</p>
+
+Press `M` in the game or [open the full 80 × 80 km map](screenshots/map.jpg?raw=true).
+
+[![The peaks south of Högsäter](screenshots/map-detail.jpg)](screenshots/map.jpg?raw=true)
+
+Take the train from Sundköping to Ålstad or catch the ferry to Björkön.
 
 <p>
   <img width="49%" src="screenshots/sundkoping.jpg" alt="Sundköping from above the clock tower">
   <img width="49%" src="screenshots/train.jpg" alt="Waiting on the platform at Sundköping Central">
 </p>
+
+![The Björkö ferry approaching the railway lift bridge](screenshots/lift-bridge.jpg)
 
 Lost? Press `G` to get to the nearest bus stop. The yellow bus goes all
 the way around the world.
@@ -36,6 +49,15 @@ the way around the world.
   <img width="32%" src="screenshots/vehicles/ferry.jpg" alt="Björkö ferry">
   <img width="32%" src="screenshots/vehicles/ice_cream_truck.jpg" alt="Ice cream truck">
 </p>
+
+<p>
+  <img width="49%" src="screenshots/skate.jpg" alt="Two skaters crossing a frozen lake">
+  <img width="49%" src="screenshots/river.jpg" alt="A moonlit run downriver in the skiff">
+  <img width="49%" src="screenshots/flowers.jpg" alt="Wildflowers in the morning sun">
+  <img width="49%" src="screenshots/water.jpg" alt="Morning light on the water">
+</p>
+
+![24 hours in a hammock by the campfire](screenshots/camp.webp)
 
 [More things to try](docs/features.md) · [Blender models](models/) ·
 [How we build them](tools/figure/)
