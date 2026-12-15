@@ -407,9 +407,36 @@ namespace moppe::nhal::world {
     if (m_streaming) {
       m_cull_blocks.clear ();
       m_cull_blocks.reserve (m_tile_allocations.size () * 4u);
-      for (const auto& [key, alloc] : m_tile_allocations)
+      // A fan fits in one workgroup. Expand only the tiles within reach,
+      // including a margin for satellites crossing a tile boundary.
+      const auto near_axis =
+        [] (meters_t at, meters_t period, int n, std::uint32_t tile) {
+          const meters_t step = period / float (n);
+          const meters_t centre = (float (tile) + 0.5f) * step;
+          return abs (terrain::minimum_image_delta (centre - at, period)) <
+                 step * 0.5f + 38.0f * u::m;
+        };
+      m_near_blocks.clear ();
+      for (const auto& [key, alloc] : m_tile_allocations) {
         m_cull_blocks.insert (
           m_cull_blocks.end (), alloc.ranges.begin (), alloc.ranges.end ());
+        if (!shadow &&
+            near_axis (x_of (eye),
+                       x_of (m_period),
+                       m_dimensions[0],
+                       std::uint32_t (key >> 32)) &&
+            near_axis (z_of (eye),
+                       z_of (m_period),
+                       m_dimensions[1],
+                       std::uint32_t (key)))
+          m_near_blocks.insert (
+            m_near_blocks.end (), alloc.ranges.begin (), alloc.ranges.end ());
+      }
+      if (!m_near_blocks.empty ()) {
+        job.scree_groups = std::uint32_t (m_near_blocks.size ());
+        job.scree_ranges = device.upload (
+          std::span<const std::array<std::uint32_t, 2>> (m_near_blocks));
+      }
       if (m_cull_blocks.empty ())
         return job;
       job.ranges = device.upload (
@@ -419,6 +446,8 @@ namespace moppe::nhal::world {
       const std::array<std::uint32_t, 2> dummy { 0u, 0u };
       job.ranges = device.upload (std::span<const std::uint32_t> (dummy));
       job.groups = (m_count + 63) / 64;
+      job.scree_groups = job.groups;
+      job.scree_ranges = job.ranges;
     }
     job.uniforms = uniforms;
     job.candidates = shadow ? m_shadow_candidates : m_candidates;
@@ -446,6 +475,8 @@ namespace moppe::nhal::world {
                                      TerrainPass& terrain,
                                      const TerrainStandInfo& stand,
                                      const TerrainWaterInfo& water) {
+    if (!job.scree_groups)
+      return;
     Device& device = m_frame.device ();
     device.set_pipeline (m_scree);
     device.set_buffer (0, m_frame.frame_block ());
@@ -453,12 +484,12 @@ namespace moppe::nhal::world {
     device.set_buffer (2, m_records);
     device.set_buffer (3, m_chips);
     device.set_buffer (4, m_chip_arguments);
-    device.set_buffer (5, job.ranges);
+    device.set_buffer (5, job.scree_ranges);
     device.set_uniforms (6, terrain.terrain_block (stand, water));
     terrain.bind_roads (7);
     device.set_texture (0, terrain.heights ());
     device.set_texture (2, terrain.fine_heights ());
-    device.dispatch (job.groups);
+    device.dispatch (64, job.scree_groups);
     m_chips_visible = true;
   }
 

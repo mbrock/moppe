@@ -17,10 +17,10 @@
 namespace moppe::nhal::world {
   struct RockCullJob {
     Transient uniforms {};
-    Transient ranges {};
+    Transient ranges {}, scree_ranges {};
     Buffer candidates {};
     Buffer arguments {};
-    std::uint32_t groups = 0;
+    std::uint32_t groups = 0, scree_groups = 0;
     bool shadow = false;
     bool active = false;
   };
@@ -107,7 +107,7 @@ namespace moppe::nhal::world {
     std::deque<RetiredBlock> m_retired_blocks;
     std::unordered_map<std::uint64_t, TileAllocation> m_tile_allocations;
     std::deque<PendingTileUpload> m_pending_uploads;
-    std::vector<std::array<std::uint32_t, 2>> m_cull_blocks;
+    std::vector<std::array<std::uint32_t, 2>> m_cull_blocks, m_near_blocks;
   };
 }
 
