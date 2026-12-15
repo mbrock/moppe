@@ -4,6 +4,8 @@
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/helicopter_model.hh>
+#include <moppe/game/helicopter_render.hh>
 #include <moppe/game/hiker_model.hh>
 #include <moppe/game/mountain_bike_model.hh>
 #include <moppe/game/pickup_model.hh>
@@ -563,4 +565,66 @@ MOPPE_TEST (skate_steel_meets_the_ice_in_a_stride_turn_and_stop) {
       if (blades[i].down)
         MOPPE_CHECK (abs (low[i]) < .002f * u::m);
   }
+}
+
+MOPPE_TEST (the_helicopter_crew_and_instruments_follow_the_aircraft) {
+  using namespace game;
+  namespace m = helicopter_model;
+  struct Cabin : test::RecordingRenderer {
+    int m_count = 0;
+    meters_t m_stick = 1.f * u::m;
+    meters_t m_collective = 1.f * u::m;
+    direction_t m_sky {};
+    direction_t m_north {};
+    bool draw_deformed (const render::DeformedMesh& mesh,
+                        std::uint64_t) override {
+      if (++m_count == 1) {
+        const auto& fingers = hiker_model::fingers;
+        for (const auto& v : mesh.vertices.subspan (fingers.first_vertex,
+                                                    fingers.vertex_count)) {
+          const auto p = displacement (Vec3 (v.px, v.py, v.pz));
+          m_stick =
+            std::min (m_stick, (p - displacement (m::stick_grip)).magnitude ());
+          m_collective = std::min (
+            m_collective, (p - displacement (m::collective_grip)).magnitude ());
+        }
+      }
+      return true;
+    }
+    void draw_mesh (const render::Mesh&,
+                    const Mat4& t,
+                    std::uint64_t slot) override {
+      if (slot == 5)
+        m_sky = unit_direction (t.transform_vector (Vec3 (0, 1, 0)));
+      if (slot == 6)
+        m_north = unit_direction (
+          t.transform_vector (normalized (m::panel_up - m::gyro)));
+    }
+  } r;
+  const figure::ScopedStream local (r, 0);
+  render::DrawList out;
+  const FleetScene scene { .r = r, .dl = out };
+  const Riders crew { .driver = Outfit::blue_jacket,
+                      .passenger = Outfit::rust_jacket };
+  render_helicopter (scene, {}, crew, 0);
+  MOPPE_CHECK (r.m_count == 2);
+  MOPPE_CHECK (r.m_stick < .042f * u::m);
+  MOPPE_CHECK (r.m_collective < .042f * u::m);
+  const direction_t high = direction_of (displacement (m::panel_up - m::gyro));
+  MOPPE_CHECK_NEAR (
+    dot (direction_value (high), direction_value (r.m_sky)), 1.f, .001f);
+  MOPPE_CHECK_NEAR (
+    dot (direction_value (high), direction_value (r.m_north)), -1.f, .001f);
+  // Due east the north needle must lie across the panel, pointing left.
+  HelicopterPose east;
+  east.forward = unit_direction (Vec3 (1, 0, 0));
+  render_helicopter (scene, east, {}, 0);
+  MOPPE_CHECK_NEAR (direction_value (r.m_north)[2], -1.f, .001f);
+  // Banking draws the globe's blue pole towards the raised side.
+  HelicopterPose bank;
+  bank.up = unit_direction (Vec3 (-.6f, .8f, 0.f));
+  render_helicopter (scene, bank, {}, 0);
+  const direction_t port = unit_direction (Vec3 (.8f, .6f, 0.f));
+  MOPPE_CHECK_NEAR (
+    dot (direction_value (port), direction_value (r.m_sky)), .6f, .001f);
 }

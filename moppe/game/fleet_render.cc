@@ -114,7 +114,6 @@ namespace moppe::game {
           render_jeep (s.r, s.dl, pose, riders, base);
       }
 
-      // Its pilot and passenger sit behind tinted glass, not drawn.
       void draw (const FleetScene& s,
                  Machine machine,
                  const HelicopterPose& pose,
@@ -142,7 +141,7 @@ namespace moppe::game {
           render_plane (s, pose, who, equip.plane, base);
           return;
         }
-        render_helicopter (s.r, pose, base);
+        render_helicopter (s, pose, who, base);
       }
 
       void draw (const FleetScene& s,

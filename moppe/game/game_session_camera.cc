@@ -207,6 +207,10 @@ namespace moppe::game {
       rig.elevation = view.elevation;
       if (machine_kind (machine).medium != Medium::air)
         break;
+      // Look through the helicopter's screen as its nose dips. A level
+      // chase heading here would be looking up through the cabin roof.
+      if (machine == Machine::helicopter && m_logic.m_cam_mode == CAM_HELMET)
+        break;
       // Behind the way it heads, level, whatever its nose is doing.
       const plan_displacement_t flat =
         plan_displacement (direction_value (rig.ahead)[0] * u::m,
@@ -303,7 +307,11 @@ namespace moppe::game {
       // Carry the eye with the machine's travel so speed does not drag it
       // behind the rider's head; absorb vertical suspension chatter more
       // softly than horizontal motion.
-      if (m_logic.m_doing.way == Doing::Way::driving) {
+      if (m_logic.m_doing == Doing::driving (Machine::helicopter)) {
+        // Keep the eye on the seat through the bank. Chasing it when
+        // flying fast can put the instrument panel behind the camera.
+        m_logic.m_fp_eye = rig.eye;
+      } else if (m_logic.m_doing.way == Doing::Way::driving) {
         m_logic.m_fp_eye +=
           quantity_cast<isq::position_vector> (rig.velocity * dt);
         const blend_weight_t horiz = smoothing_alpha (30.0f / u::s, dt);

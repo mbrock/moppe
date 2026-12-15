@@ -117,7 +117,7 @@ country bus in post-coach yellow that stops at the trailhead.
 </p>
 <p align="center">
   <img src="screenshots/vehicles/helicopter.png" width="32%"
-       alt="The red helicopter">
+       alt="SE-MOP, the red mountain rescue helicopter with white and gold stripes">
   <img src="screenshots/vehicles/jeep.png" width="32%"
        alt="The army jeep">
   <img src="screenshots/vehicles/caddy.png" width="32%"

@@ -147,7 +147,8 @@ namespace moppe::game {
 
   void AirMail::draw (const FleetScene& scene) const {
     const auto frame = shot ();
-    render_helicopter (scene.r, frame.helicopter, 0xA10000);
+    render_helicopter (
+      scene, frame.helicopter, { .driver = Outfit::ochre_jacket }, 0xA10000);
     if (frame.sling)
       render_sling (scene.dl, *frame.sling);
     switch (cargo) {

@@ -839,6 +839,20 @@ MOPPE_TEST (the_helicopter_is_boarded_flown_and_left_only_near_the_ground) {
                10.0f);
   MOPPE_CHECK (!session.can_step_out_of_helicopter ());
 
+  // Through the windscreen, follow the nose through a dive. The chase
+  // camera still follows the horizontal heading from behind.
+  session.logic ().m_cam_mode = game::CAM_HELMET;
+  run ({ .drive = 1.f * control_signal[one] }, 1.f);
+  const auto nose = session.helicopter ().forward ();
+  MOPPE_CHECK (direction_value (nose)[1] < -.06f);
+  const auto pilot = session.camera_rig ();
+  MOPPE_CHECK_NEAR (
+    dot (direction_value (nose), direction_value (pilot.ahead)), 1.f, .001f);
+  MOPPE_CHECK ((pilot.eye - logic.m_fp_eye).magnitude () < .01f * u::m);
+  session.logic ().m_cam_mode = game::CAM_CHASE;
+  MOPPE_CHECK_NEAR (
+    direction_value (session.camera_rig ().ahead)[1], 0.f, .001f);
+
   // Shift brings it down, and on the ground F steps out cleanly.
   run ({ .run = true }, 25.0f);
   MOPPE_CHECK (session.helicopter ().grounded ());

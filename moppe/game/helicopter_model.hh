@@ -7,19 +7,42 @@
 #include <moppe/game/model_mesh.hh>
 
 namespace moppe::game::helicopter_model {
+  inline constexpr unsigned body_slots[] { 2, 5 };
+  inline constexpr model_mesh::PaintSlots repaint { body_slots, {} };
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "helicopter", 0u,    5188u,
-                                           0u,           9740u, false };
-  inline constexpr model_mesh::Mesh main_rotor { "helicopter", 5188u, 512u,
-                                                 9740u,        992u,  false };
-  inline constexpr model_mesh::Mesh tail_rotor { "helicopter", 5700u, 158u,
-                                                 10732u,       296u,  false };
+  inline constexpr model_mesh::Mesh body { "helicopter", 0u,    22039u,  0u,
+                                           34886u,       false, &repaint };
+  inline constexpr model_mesh::Mesh compass { "helicopter", 22039u, 82u,
+                                              34886u,       66u,    false,
+                                              &repaint };
+  inline constexpr model_mesh::Mesh cyclic { "helicopter", 22121u, 96u,
+                                             34952u,       176u,   false,
+                                             &repaint };
+  inline constexpr model_mesh::Mesh horizon { "helicopter", 22217u, 576u,
+                                              35128u,       1020u,  false,
+                                              &repaint };
+  inline constexpr model_mesh::Mesh main_rotor { "helicopter", 22793u, 1590u,
+                                                 36148u,       2052u,  false,
+                                                 &repaint };
+  inline constexpr model_mesh::Mesh tail_rotor { "helicopter", 24383u, 296u,
+                                                 38200u,       480u,   false,
+                                                 &repaint };
 
   // Points in model space.
-  inline const Vec3 beacon (0.0f, 2.42f, -0.95f);
+  inline const Vec3 beacon (0.0f, 2.456f, -0.991f);
+  inline const Vec3 collective_grip (-0.046f, 1.073f, 0.357f);
+  inline const Vec3 compass_pin (-0.157f, 1.2851f, 1.1783f);
+  inline const Vec3 crew_left (0.457f, 0.761f, 0.869f);
+  inline const Vec3 crew_right (0.203f, 0.761f, 0.869f);
+  inline const Vec3 gyro (-0.317f, 1.266f, 1.2235f);
+  inline const Vec3 panel_up (-0.317f, 2.2099f, 1.5539f);
+  inline const Vec3 pilot_left (-0.203f, 0.761f, 0.869f);
+  inline const Vec3 pilot_right (-0.457f, 0.761f, 0.869f);
   inline const Vec3 rotor_hub (0.0f, 2.68f, 0.0f);
   inline const Vec3 seat_passenger (0.33f, 0.92f, 0.1f);
   inline const Vec3 seat_pilot (-0.33f, 0.92f, 0.1f);
+  inline const Vec3 stick_grip (-0.36f, 1.217f, 0.466f);
+  inline const Vec3 stick_pivot (-0.331f, 0.714f, 0.585f);
   inline const Vec3 tail_hub (0.3f, 1.86f, -5.95f);
 }
 

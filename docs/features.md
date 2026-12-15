@@ -878,7 +878,11 @@ build, test, and change the code; read this when working on a feature.
   stands on a pad of its own a few hundred metres from the trailhead,
   the levellest open ground there, raised where it can be, with no
   tree within reach of its rotor (`park_helicopter` in
-  game_machines.cc).
+  game_machines.cc). The rescue helicopter has a three-bladed rotor,
+  a glazed cabin for two and controls linked to the pilot's hands.
+  In first person the view follows the nose through a bank. The attitude
+  indicator shows pitch and roll, and the red end of the compass points
+  north, even with the HUD hidden. The other gauges are decorative.
   On foot, `F` beside it takes the pilot's seat; the rotor spools up for
   a few seconds before it will lift. `W`/`S` fly ahead and back, `A`/`D`
   turn, `Space` (right trigger) climbs, and `Shift` (or holding `E`,
