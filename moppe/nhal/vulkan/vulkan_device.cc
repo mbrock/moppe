@@ -2030,8 +2030,11 @@ namespace moppe::nhal {
           for (const auto& b : bindings)
             if (b.binding == probe_binding)
               throw std::runtime_error ("Shader already uses probe binding");
-          bindings.push_back ({ probe_binding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                1, VK_SHADER_STAGE_ALL, nullptr });
+          bindings.push_back ({ probe_binding,
+                                VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                1,
+                                VK_SHADER_STAGE_ALL,
+                                nullptr });
           layout->probed = true;
         }
         VkDescriptorSetLayoutCreateInfo set {
@@ -2068,14 +2071,16 @@ namespace moppe::nhal {
         info.pCode = code.spirv.data ();
         std::vector<std::uint32_t> instrumented;
         if (!m_probe_stage.empty () &&
-            m_probe_stage == std::string (program->name) + "." + stage + ".spv") {
+            m_probe_stage ==
+              std::string (program->name) + "." + stage + ".spv") {
           std::ifstream input (m_probe_path, std::ios::binary | std::ios::ate);
           const auto bytes = input.tellg ();
           if (bytes < 20 || bytes % 4)
             throw std::runtime_error ("Invalid shader probe module");
           instrumented.resize (bytes / 4);
           input.seekg (0);
-          if (!input.read (reinterpret_cast<char*> (instrumented.data ()), bytes))
+          if (!input.read (reinterpret_cast<char*> (instrumented.data ()),
+                           bytes))
             throw std::runtime_error ("Cannot read shader probe module");
           info.pCode = instrumented.data ();
           info.codeSize = bytes;
@@ -2169,7 +2174,9 @@ namespace moppe::nhal {
           w.dstBinding = probe_binding;
           w.descriptorCount = 1;
           w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-          buffers[buffer_count] = { m_frames[m_slot].arena.buffer, 0, probe_bytes };
+          buffers[buffer_count] = { m_frames[m_slot].arena.buffer,
+                                    0,
+                                    probe_bytes };
           w.pBufferInfo = &buffers[buffer_count];
         }
         if (count)
@@ -2304,7 +2311,8 @@ namespace moppe::nhal {
           frame.resolved = true;
           if (m_probe_results.is_open ()) {
             m_probe_results.write (
-              reinterpret_cast<const char*> (&frame.serial), sizeof frame.serial);
+              reinterpret_cast<const char*> (&frame.serial),
+              sizeof frame.serial);
             m_probe_results.write (
               static_cast<const char*> (frame.arena.mapped), probe_bytes);
           }
