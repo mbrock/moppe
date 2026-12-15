@@ -666,7 +666,7 @@ and expression lines in its `.json` source file. For example:
 
 ```sh
 nix develop -c tools/vulkan-profile /tmp/shore ride --breakdown \
-  --shader water.vertex --lines 236 237 241 278
+  --shader water.vertex --lines 183 184 188 225
 ```
 
 `luv-shaderc --spirv-lines` maps SPIR-V results to Lisp forms. Generated
@@ -684,13 +684,12 @@ span. Counts are totals over measured frames. The terminal shows counts per
 frame and mean ticks per wave. This needs `VK_KHR_shader_clock`, subgroup
 arithmetic and storage atomics in the chosen stage.
 
-On chapel at `628cb600`, 407,122 of 1,262,143 water vertex invocations per
-ride frame reached `coarse-shore-level` (line 241). It measured 480 ticks
-per wave (487 when probed alone), versus 73 for ground height, 30 for the
-sheet and 3 for the wet-cell test. Check the eight neighbor comparisons
-first: the lowered span contains 510 `OpImageFetch` instructions across
-alternative paths. `static_ops` counts instructions in the module, not
-fetches executed by a vertex.
+For example, on chapel 407,122 of 1,262,143 water vertex invocations per
+ride frame reached `coarse-shore-level`. Probing that call alone measured
+501 ticks per wave at `ed7ed519` and 87 after moving the minimum outside
+the wet-neighbor test. Its `OpImageFetch` count fell from 510 to 16.
+`static_ops` counts instructions across alternative paths in the module,
+not fetches executed by a vertex.
 
 Use this to choose experiments. The clock includes stalls and scheduling,
 waves overlap, and the driver can move work across clock reads. Probes can

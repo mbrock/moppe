@@ -135,41 +135,22 @@
 ;;; Clamping such a dry vertex down to the lowest wet neighbor on the same
 ;;; coarse step keeps shore triangles flat at water level instead of lifting
 ;;; them up adjacent cliffs and hillsides.
+(define-shader-function shore-candidate (water ground fallback)
+  (if (> water ground) water fallback))
+
+;;; A dry neighbor contributes the original ceiling. Keep the running minimum
+;;; outside the conditional so lowering never duplicates the preceding taps.
 (define-shader-abstraction coarse-shore-level (heights sheet grid extent
                                                stride fallback)
-  `(let* ((csl-best ,fallback)
-          (csl-n0 (+ ,grid (vec2 (- 0.0 ,stride) 0.0)))
-          (csl-w0 (swizzle (sheet-at ,sheet csl-n0 ,extent) :x))
-          (csl-h0 (height-at ,heights csl-n0 ,extent))
-          (csl-best (if (> csl-w0 csl-h0) (min csl-best csl-w0) csl-best))
-          (csl-n1 (+ ,grid (vec2 ,stride 0.0)))
-          (csl-w1 (swizzle (sheet-at ,sheet csl-n1 ,extent) :x))
-          (csl-h1 (height-at ,heights csl-n1 ,extent))
-          (csl-best (if (> csl-w1 csl-h1) (min csl-best csl-w1) csl-best))
-          (csl-n2 (+ ,grid (vec2 0.0 (- 0.0 ,stride))))
-          (csl-w2 (swizzle (sheet-at ,sheet csl-n2 ,extent) :x))
-          (csl-h2 (height-at ,heights csl-n2 ,extent))
-          (csl-best (if (> csl-w2 csl-h2) (min csl-best csl-w2) csl-best))
-          (csl-n3 (+ ,grid (vec2 0.0 ,stride)))
-          (csl-w3 (swizzle (sheet-at ,sheet csl-n3 ,extent) :x))
-          (csl-h3 (height-at ,heights csl-n3 ,extent))
-          (csl-best (if (> csl-w3 csl-h3) (min csl-best csl-w3) csl-best))
-          (csl-n4 (+ ,grid (vec2 (- 0.0 ,stride) (- 0.0 ,stride))))
-          (csl-w4 (swizzle (sheet-at ,sheet csl-n4 ,extent) :x))
-          (csl-h4 (height-at ,heights csl-n4 ,extent))
-          (csl-best (if (> csl-w4 csl-h4) (min csl-best csl-w4) csl-best))
-          (csl-n5 (+ ,grid (vec2 ,stride (- 0.0 ,stride))))
-          (csl-w5 (swizzle (sheet-at ,sheet csl-n5 ,extent) :x))
-          (csl-h5 (height-at ,heights csl-n5 ,extent))
-          (csl-best (if (> csl-w5 csl-h5) (min csl-best csl-w5) csl-best))
-          (csl-n6 (+ ,grid (vec2 (- 0.0 ,stride) ,stride)))
-          (csl-w6 (swizzle (sheet-at ,sheet csl-n6 ,extent) :x))
-          (csl-h6 (height-at ,heights csl-n6 ,extent))
-          (csl-best (if (> csl-w6 csl-h6) (min csl-best csl-w6) csl-best))
-          (csl-n7 (+ ,grid (vec2 ,stride ,stride)))
-          (csl-w7 (swizzle (sheet-at ,sheet csl-n7 ,extent) :x))
-          (csl-h7 (height-at ,heights csl-n7 ,extent)))
-     (if (> csl-w7 csl-h7) (min csl-best csl-w7) csl-best)))
+  (flet ((tap (x z)
+           `(let* ((cell (+ ,grid (* ,stride (vec2 ,x ,z)))))
+              (shore-candidate (swizzle (sheet-at ,sheet cell ,extent) :x)
+                               (height-at ,heights cell ,extent) ,fallback))))
+    `(min ,fallback
+          (min (min (min ,(tap -1.0 0.0) ,(tap 1.0 0.0))
+                    (min ,(tap 0.0 -1.0) ,(tap 0.0 1.0)))
+               (min (min ,(tap -1.0 -1.0) ,(tap 1.0 -1.0))
+                    (min ,(tap -1.0 1.0) ,(tap 1.0 1.0)))))))
 
 (define-shader water-vertex
     (:stage :vertex
