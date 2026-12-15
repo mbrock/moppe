@@ -94,6 +94,9 @@ let
         "-DBUILD_TESTING=OFF"
         "-DMOPPE_WINDOWS_DESKTOP=ON"
         "-DMOPPE_VULKAN_DYNAMIC=ON"
+        # Neither SDL nor Moppe uses C++ modules. Zig's Clang has no
+        # clang-scan-deps for CMake to run on SDL_gameinput.cpp.
+        "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF"
         "-DCMAKE_EXE_LINKER_FLAGS=-s"
         "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
         "-DFETCHCONTENT_SOURCE_DIR_MP-UNITS=${sources.mp-units}"
