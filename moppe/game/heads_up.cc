@@ -249,9 +249,6 @@ namespace moppe::game {
         case Machine::ice_cream_truck:
           on = equip.ice_cream_truck.lights_on;
           break;
-        case Machine::ufo:
-          on = equip.ufo.lights_on;
-          break;
         case Machine::police_car:
           on = equip.police_car.lights_on;
           break;
@@ -279,20 +276,12 @@ namespace moppe::game {
         return { "Run compactor", "Compactor" };
       case Verb::timber_crane:
         return { "Timber crane", "Timber crane" };
-      case Verb::x_wing_fire:
-        return { "Fire lasers", "Fire lasers" };
-      case Verb::x_wing_foils:
-        return same (w.session.logic ().m_equip.x_wing.attack_position
-                       ? "Close S-foils"
-                       : "Lock S-foils");
       case Verb::plane_smoke:
         return { "Skywriting smoke", "Sky smoke" };
       case Verb::monster_nitro:
         return { "Nitro flames", "Nitro" };
       case Verb::ice_cream_party:
         return { "Ice cream party", "Party" };
-      case Verb::ufo_beam:
-        return { "Tractor beam", "Tractor beam" };
       case Verb::shuttle_burn:
         return { "Main engines", "RS-25 burn" };
       case Verb::shuttle_bay:
@@ -474,14 +463,6 @@ namespace moppe::game {
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     } else if (!state.prompt_keyed &&
-               w.session.logic ().m_doing == Doing::driving (Machine::x_wing)) {
-      m_prompts.keyed =
-        "Hold to fire lasers  (Space: climb, Shift: descend, R: S-foils)";
-      m_prompts.unkeyed = "Fire lasers";
-      state.prompt_key = Button::use;
-      state.prompt_keyed = m_prompts.keyed.c_str ();
-      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
-    } else if (!state.prompt_keyed &&
                w.session.logic ().m_doing == Doing::driving (Machine::plane)) {
       m_prompts.keyed =
         "Hold for sky smoke  (Space: climb, Shift: descend, R: lights)";
@@ -511,14 +492,6 @@ namespace moppe::game {
                  Doing::driving (Machine::ice_cream_truck)) {
       m_prompts.keyed = "Hold for confetti party  (R: fairy lights)";
       m_prompts.unkeyed = "Party confetti";
-      state.prompt_key = Button::use;
-      state.prompt_keyed = m_prompts.keyed.c_str ();
-      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
-    } else if (!state.prompt_keyed &&
-               w.session.logic ().m_doing == Doing::driving (Machine::ufo)) {
-      m_prompts.keyed =
-        "Hold for tractor beam  (Space: climb, Shift: descend, R: disco)";
-      m_prompts.unkeyed = "Tractor beam";
       state.prompt_key = Button::use;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
@@ -698,12 +671,9 @@ namespace moppe::game {
       case Verb::rally_turbo:
       case Verb::garbage_compact:
       case Verb::timber_crane:
-      case Verb::x_wing_fire:
-      case Verb::x_wing_foils:
       case Verb::plane_smoke:
       case Verb::monster_nitro:
       case Verb::ice_cream_party:
-      case Verb::ufo_beam:
       case Verb::shuttle_burn:
       case Verb::shuttle_bay:
       case Verb::shuttle_chute:
@@ -1492,101 +1462,22 @@ namespace moppe::game {
           .colour = figure::jacket_colour (peer.outfit, dark),
           .name = single_peer ? "companion" : outfit_name (peer.outfit) });
     }
-    struct MachineMark {
-      Machine machine;
-      Mark::Kind kind;
-      DisplayColor colour;
-      const char* name;
-    };
-    const std::array<MachineMark, machine_count> machine_marks { {
-      { Machine::bike, Mark::Kind::Bike, dark, "bike" },
-      { Machine::jeep, Mark::Kind::Jeep, dark, "jeep" },
-      { Machine::tractor,
-        Mark::Kind::Jeep,
-        { 0.70f, 0.12f, 0.08f },
-        "tractor" },
-      { Machine::caddy, Mark::Kind::Jeep, { 0.22f, 0.50f, 0.45f }, "Caddy" },
-      { Machine::mountain_bike,
-        Mark::Kind::Bike,
-        { 0.06f, 0.30f, 0.22f },
-        "mountainbike" },
-      { Machine::long_john,
-        Mark::Kind::Bike,
-        { 0.58f, 0.575f, 0.57f },
-        "Long John" },
-      { Machine::helicopter,
-        Mark::Kind::Jeep,
-        { 0.20f, 0.30f, 0.20f },
-        "helicopter" },
-      { Machine::boat, Mark::Kind::Jeep, { 0.62f, 0.48f, 0.30f }, "boat" },
-      { Machine::jet_ski,
-        Mark::Kind::Jeep,
-        { 0.04f, 0.56f, 0.58f },
-        "jet ski" },
-      { Machine::snowmobile,
-        Mark::Kind::Jeep,
-        { 0.82f, 0.27f, 0.09f },
-        "snowmobile" },
-      { Machine::fire_truck,
-        Mark::Kind::Jeep,
-        { 0.86f, 0.11f, 0.09f },
-        "fire truck" },
-      { Machine::pickup, Mark::Kind::Jeep, { 0.10f, 0.36f, 0.78f }, "pickup" },
-      { Machine::harvester,
-        Mark::Kind::Jeep,
-        { 0.94f, 0.72f, 0.08f },
-        "forest machine" },
-      { Machine::rally_car,
-        Mark::Kind::Jeep,
-        { 0.08f, 0.30f, 0.82f },
-        "rally car" },
-      { Machine::police_car,
-        Mark::Kind::Jeep,
-        { 0.10f, 0.26f, 0.78f },
-        "police car" },
-      { Machine::garbage_truck,
-        Mark::Kind::Jeep,
-        { 0.14f, 0.56f, 0.24f },
-        "garbage truck" },
-      { Machine::timber_truck,
-        Mark::Kind::Jeep,
-        { 0.14f, 0.30f, 0.58f },
-        "timber truck" },
-      { Machine::x_wing,
-        Mark::Kind::Jeep,
-        { 0.86f, 0.14f, 0.14f },
-        "Lego X-Wing" },
-      { Machine::plane, Mark::Kind::Jeep, { 0.94f, 0.24f, 0.18f }, "plane" },
-      { Machine::monster_truck,
-        Mark::Kind::Jeep,
-        { 0.58f, 0.18f, 0.88f },
-        "monster truck" },
-      { Machine::ice_cream_truck,
-        Mark::Kind::Jeep,
-        { 0.96f, 0.44f, 0.64f },
-        "ice cream truck" },
-      { Machine::spaceship,
-        Mark::Kind::Jeep,
-        { 0.95f, 0.53f, 0.18f },
-        "survey shuttle" },
-      { Machine::ufo, Mark::Kind::Jeep, { 0.14f, 0.92f, 0.82f }, "UFO" },
-      { Machine::nasa_shuttle,
-        Mark::Kind::Jeep,
-        { 0.10f, 0.34f, 0.78f },
-        "NASA Space Shuttle" },
-    } };
-    for (const MachineMark& entry : machine_marks) {
-      if (driven_machine (mode) == entry.machine ||
-          (entry.machine == Machine::bike && w.session.can_drop_bike ()) ||
-          (entry.machine == Machine::jeep && w.session.jeep_in_pickup ()))
-        continue;
-      const position_t pos = w.session.machine_body (entry.machine).position;
-      marks.push_back ({ .kind = entry.kind,
-                         .position = on_map (pos),
-                         .colour = entry.colour,
-                         .name = entry.name,
-                         .at_depot = parked_at_depot (pos) });
-    }
+    for_each_machine (w.session.fleet (), [&] (Machine m, const auto& body) {
+      if (driven_machine (mode) == m ||
+          (m == Machine::bike && w.session.can_drop_bike ()) ||
+          (m == Machine::jeep && w.session.jeep_in_pickup ()))
+        return;
+      const auto& kind = machine_kind (m);
+      const position_t pos = body.position ();
+      const bool bike = m == Machine::bike || kind.pedalled;
+      const std::string_view name = kind.name;
+      marks.push_back (
+        { .kind = bike ? Mark::Kind::Bike : Mark::Kind::Jeep,
+          .position = on_map (pos),
+          .colour = kind.map_colour,
+          .name = name.starts_with ("the ") ? kind.name + 4 : kind.name,
+          .at_depot = parked_at_depot (pos) });
+    });
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (

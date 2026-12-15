@@ -68,7 +68,6 @@ namespace moppe::game {
     void park_harvester (const ParkingLot& lot) const;
     void park_rally_car (const ParkingLot& lot) const;
     void park_timber_truck (const ParkingLot& lot) const;
-    void park_x_wing (const ParkingLot& lot) const;
     void park_plane (const ParkingLot& lot) const;
     void park_monster_truck (const ParkingLot& lot) const;
     void park_spaceship (const ParkingLot& lot) const;
@@ -77,7 +76,6 @@ namespace moppe::game {
     // landmark (everything except the bike, watercraft, survey shuttle, and
     // NASA Space Shuttle).
     void park_land_and_air (const ParkingLot& lot);
-    void park_ufo (const ParkingLot& lot) const;
 
     // The mountainbike is left at the top of the trail's nearest climb,
     // the highest point of it within a kilometre or so, off the tread and

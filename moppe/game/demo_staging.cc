@@ -293,11 +293,6 @@ namespace moppe::game {
       logic.m_equip.timber_truck.lights_on = true;
       logic.m_equip.timber_truck.log_count = 7;
       logic.m_cam_mode = CAM_CHASE;
-    } else if (demo == "x_wing") {
-      session.set_mode (Doing::driving (Machine::x_wing));
-      logic.m_equip.x_wing.attack_position = true;
-      logic.m_equip.x_wing.wings_open = 1.0f * proportion[one];
-      logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "plane") {
       session.set_mode (Doing::driving (Machine::plane));
       logic.m_equip.plane.lights_on = true;
@@ -320,12 +315,6 @@ namespace moppe::game {
                demo == "nasa_shuttle_pad" || demo == "nasa_shuttle_bay") {
       session.set_mode (Doing::driving (Machine::nasa_shuttle));
       logic.m_equip.nasa_shuttle.lights_on = true;
-      logic.m_cam_mode = CAM_CHASE;
-    } else if (demo == "ufo") {
-      session.set_mode (Doing::driving (Machine::ufo));
-      logic.m_equip.ufo.lights_on = true;
-      logic.m_equip.ufo.beam_on = true;
-      logic.m_equip.ufo.beam_power = 1.0f * proportion[one];
       logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "water_filter") {
       stage_water_filter (stage);

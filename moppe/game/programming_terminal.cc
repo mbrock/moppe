@@ -986,7 +986,7 @@ namespace moppe::game {
       push_shell ("  status           - live world, weather & radar telemetry",
                   text_muted);
       push_shell (
-        "  scan [filter]    - sweep radar (e.g. scan ufo, scan moose)",
+        "  scan [filter]    - sweep radar (e.g. scan plane, scan moose)",
         text_muted);
       push_shell ("  track <name>     - lock rooftop radar & HUD onto target",
                   text_muted);
@@ -1070,7 +1070,7 @@ namespace moppe::game {
 
     if (verb == "track" || verb == "lock") {
       if (arg_low.empty ()) {
-        push_shell ("Usage: track <name>  (e.g. track ufo, track moose)",
+        push_shell ("Usage: track <name>  (e.g. track plane, track moose)",
                     accent_amber);
         return act;
       }

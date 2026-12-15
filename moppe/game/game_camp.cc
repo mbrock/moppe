@@ -264,11 +264,9 @@ namespace moppe {
           flying_type ? "Aircraft / spacecraft transponder"
                       : (water_type ? "Watercraft beacon" : "Ground vehicle");
         const DisplayColor col =
-          m == Machine::ufo
-            ? DisplayColor (0.20f, 0.98f, 0.88f)
-            : (flying_type ? DisplayColor (0.36f, 0.84f, 1.00f)
-                           : (water_type ? DisplayColor (0.28f, 0.78f, 0.96f)
-                                         : DisplayColor (0.48f, 0.90f, 1.00f)));
+          flying_type  ? DisplayColor (0.36f, 0.84f, 1.00f)
+          : water_type ? DisplayColor (0.28f, 0.78f, 0.96f)
+                       : DisplayColor (0.48f, 0.90f, 1.00f);
         add_contact ("machine:" + std::to_string (i),
                      label,
                      detail,

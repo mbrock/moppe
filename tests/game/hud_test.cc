@@ -64,51 +64,59 @@ namespace {
 MOPPE_TEST (waymarks_whose_markers_would_meet_share_one) {
   // Boxes 40 wide: centres 45 apart leave a 5-point gap, which joins;
   // 47 apart leave 7, which does not.
-  MOPPE_CHECK (
-    grouped ({ at (Mark::Bike, 100, 100), at (Mark::Jeep, 145, 100) }) ==
-    std::vector<unsigned> { 3 });
-  MOPPE_CHECK (
-    grouped ({ at (Mark::Bike, 100, 100), at (Mark::Jeep, 147, 100) }) ==
-    (std::vector<unsigned> { 1, 2 }));
+  MOPPE_CHECK (grouped ({ at (Mark::of (game::Machine::bike), 100, 100),
+                          at (Mark::of (game::Machine::jeep), 145, 100) }) ==
+               std::vector<unsigned> { 3 });
+  MOPPE_CHECK (grouped ({ at (Mark::of (game::Machine::bike), 100, 100),
+                          at (Mark::of (game::Machine::jeep), 147, 100) }) ==
+               (std::vector<unsigned> { 1, 2 }));
   // The other player and a place join machines just as machines do.
   MOPPE_CHECK (grouped ({ at (Mark::Companion, 100, 100),
                           at (Mark::Place, 100, 120),
-                          at (Mark::Boat, 500, 100) }) ==
+                          at (Mark::of (game::Machine::boat), 500, 100) }) ==
                (std::vector<unsigned> { 3, 4 }));
   // A mark in view and one pinned to the edge point different ways, and
   // a faded-out mark is not drawn at all.
   MOPPE_CHECK (
-    grouped ({ at (Mark::Bike, 100, 100), at (Mark::Jeep, 100, 100, false) }) ==
+    grouped ({ at (Mark::of (game::Machine::bike), 100, 100),
+               at (Mark::of (game::Machine::jeep), 100, 100, false) }) ==
     (std::vector<unsigned> { 1, 2 }));
-  auto faded = at (Mark::Jeep, 100, 100);
+  auto faded = at (Mark::of (game::Machine::jeep), 100, 100);
   faded.alpha = 0.0f * opacity[one];
-  MOPPE_CHECK (grouped ({ at (Mark::Bike, 100, 100), faded }) ==
-               std::vector<unsigned> { 1 });
+  MOPPE_CHECK (grouped ({ at (Mark::of (game::Machine::bike), 100, 100),
+                          faded }) == std::vector<unsigned> { 1 });
 }
 
 MOPPE_TEST (waymark_groups_grow_until_no_two_markers_meet) {
   // The third's marker keeps 20 points clear of either of the first
   // two's alone, but the wider marker of the pair they make reaches it.
-  MOPPE_CHECK (grouped ({ at (Mark::Bike, 0, 0),
-                          at (Mark::Jeep, 0, 30),
-                          at (Mark::Tractor, 60, 15),
-                          at (Mark::Caddy, 400, 0) }) ==
+  MOPPE_CHECK (grouped ({ at (Mark::of (game::Machine::bike), 0, 0),
+                          at (Mark::of (game::Machine::jeep), 0, 30),
+                          at (Mark::of (game::Machine::tractor), 60, 15),
+                          at (Mark::of (game::Machine::caddy), 400, 0) }) ==
                (std::vector<unsigned> { 7, 8 }));
 }
 
 MOPPE_TEST (waymark_groups_part_only_past_a_wider_gap) {
   // 20 points apart: alone they stay apart, but a group they formed
   // last frame holds; at 31 it lets go.
-  const std::vector<Mark> close { at (Mark::Bike, 0, 0),
-                                  at (Mark::Jeep, 60, 0) };
+  const std::vector<Mark> close { at (Mark::of (game::Machine::bike), 0, 0),
+                                  at (Mark::of (game::Machine::jeep), 60, 0) };
   MOPPE_CHECK (grouped (close) == (std::vector<unsigned> { 1, 2 }));
-  MOPPE_CHECK (grouped (close, { Mark::Bike | Mark::Jeep | Mark::Boat }) ==
-               std::vector<unsigned> { 3 });
-  MOPPE_CHECK (grouped ({ at (Mark::Bike, 0, 0), at (Mark::Jeep, 71, 0) },
-                        { Mark::Bike | Mark::Jeep }) ==
+  MOPPE_CHECK (
+    grouped (close,
+             { Mark::of (game::Machine::bike) | Mark::of (game::Machine::jeep) |
+               Mark::of (game::Machine::boat) }) ==
+    std::vector<unsigned> { 3 });
+  MOPPE_CHECK (grouped ({ at (Mark::of (game::Machine::bike), 0, 0),
+                          at (Mark::of (game::Machine::jeep), 71, 0) },
+                        { Mark::of (game::Machine::bike) |
+                          Mark::of (game::Machine::jeep) }) ==
                (std::vector<unsigned> { 1, 2 }));
   // Being together with someone else does not count.
-  MOPPE_CHECK (grouped (close, { Mark::Bike | Mark::Boat }) ==
+  MOPPE_CHECK (grouped (close,
+                        { Mark::of (game::Machine::bike) |
+                          Mark::of (game::Machine::boat) }) ==
                (std::vector<unsigned> { 1, 2 }));
 }
 
@@ -117,7 +125,8 @@ MOPPE_TEST (hud_guards_overlong_waymarks_and_unloaded_draw_paths) {
   std::vector<Mark> many;
   many.reserve (36);
   for (int i = 0; i < 36; ++i)
-    many.push_back (at (Mark::Bike, static_cast<float> (i) * 100.0f, 0.0f));
+    many.push_back (at (
+      Mark::of (game::Machine::bike), static_cast<float> (i) * 100.0f, 0.0f));
   const auto groups = game::group_waymarks (
     many,
     [&] (unsigned group) {

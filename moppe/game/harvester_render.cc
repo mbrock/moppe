@@ -487,14 +487,11 @@ namespace moppe::game {
       return;
 
     // Twin alternating rotating amber forestry warning beacons.
-    const float raw_phase = seconds_value (time) * 1.65f;
-    const float sweep_l = 0.5f + 0.5f * std::sin (raw_phase * 6.2831853f);
-    const float sweep_r =
-      0.5f + 0.5f * std::sin ((raw_phase + 0.5f) * 6.2831853f);
-    const proportion_t amber_l =
-      (0.22f + 0.78f * sweep_l * sweep_l) * proportion[one];
-    const proportion_t amber_r =
-      (0.22f + 0.78f * sweep_r * sweep_r) * proportion[one];
+    const radians_t phase = time * (1.65f * PI2 * u::rad / u::s);
+    const auto amber = [] (radians_t angle) {
+      const magnitude_t sweep = (0.5f + 0.5f * libm::sin (angle)) * one;
+      return (0.22f + 0.78f * scalar_value (sweep * sweep)) * proportion[one];
+    };
 
     const render::Texture* disc = soft_disc_texture (renderer);
     static render::DrawList dl;
@@ -511,8 +508,9 @@ namespace moppe::game {
     dl.begin (render::Prim::Quads);
 
     const Mat4 frame = machine_frame (pose);
-    const auto draw_amber = [&] (const Vec3& local_pt, proportion_t k) {
-      const position_t at = position (frame.transform_point (local_pt));
+    const auto draw_amber = [&] (displacement_t local_pt, proportion_t k) {
+      const position_t at =
+        position (frame.transform_point (displacement_value (local_pt)));
       const meters_t core_r =
         (0.22f + 0.20f * k.numerical_value_in (one)) * u::m;
       const meters_t bloom_r =
@@ -522,8 +520,8 @@ namespace moppe::game {
       emit_halo (
         dl, camera, at, bloom_r, DisplayColor (1.0f, 0.48f, 0.04f), 0.32f * k);
     };
-    draw_amber (m::beacon, amber_l);
-    draw_amber (m::beacon_r, amber_r);
+    draw_amber (displacement (m::beacon), amber (phase));
+    draw_amber (displacement (m::beacon_r), amber (phase + PI * u::rad));
 
     // Bright LED forestry roof work floodlights illuminating the crane work
     // area.

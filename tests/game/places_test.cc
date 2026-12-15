@@ -881,7 +881,6 @@ MOPPE_TEST (trailhead_base_anchors_thematic_homes_to_route_graph) {
   MOPPE_CHECK (base.runway.valid);
   MOPPE_CHECK (base.has_logging_spot);
   MOPPE_CHECK (base.has_monster_spot);
-  MOPPE_CHECK (base.has_x_wing_spot);
   // Runway stays clear of the RouteGraph Village square.
   const meters_t rw_to_village =
     hypot (plan (base.runway.start) - routes.places[0].at);

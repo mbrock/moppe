@@ -468,16 +468,12 @@ namespace moppe::game {
       target.garbage_truck = incoming.garbage_truck;
     if (mask & (1u << static_cast<unsigned> (Machine::timber_truck)))
       target.timber_truck = incoming.timber_truck;
-    if (mask & (1u << static_cast<unsigned> (Machine::x_wing)))
-      target.x_wing = incoming.x_wing;
     if (mask & (1u << static_cast<unsigned> (Machine::plane)))
       target.plane = incoming.plane;
     if (mask & (1u << static_cast<unsigned> (Machine::monster_truck)))
       target.monster_truck = incoming.monster_truck;
     if (mask & (1u << static_cast<unsigned> (Machine::ice_cream_truck)))
       target.ice_cream_truck = incoming.ice_cream_truck;
-    if (mask & (1u << static_cast<unsigned> (Machine::ufo)))
-      target.ufo = incoming.ufo;
     if (mask & (1u << static_cast<unsigned> (Machine::nasa_shuttle)))
       target.nasa_shuttle = incoming.nasa_shuttle;
     if (mask & (1u << static_cast<unsigned> (Machine::police_car)))
@@ -523,10 +519,6 @@ namespace moppe::game {
         angle_diff (a.timber_truck.crane_yaw, b.timber_truck.crane_yaw) ||
         angle_diff (a.timber_truck.boom_pitch, b.timber_truck.boom_pitch))
       mask |= bit (Machine::timber_truck);
-    if (a.x_wing.attack_position != b.x_wing.attack_position ||
-        prop_diff (a.x_wing.wings_open, b.x_wing.wings_open) ||
-        a.x_wing.bolts.size () != b.x_wing.bolts.size ())
-      mask |= bit (Machine::x_wing);
     if (a.plane.lights_on != b.plane.lights_on ||
         a.plane.smoke_on != b.plane.smoke_on ||
         angle_diff (a.plane.prop_angle, b.plane.prop_angle) ||
@@ -539,10 +531,6 @@ namespace moppe::game {
         a.ice_cream_truck.party_on != b.ice_cream_truck.party_on ||
         angle_diff (a.ice_cream_truck.cone_spin, b.ice_cream_truck.cone_spin))
       mask |= bit (Machine::ice_cream_truck);
-    if (a.ufo.lights_on != b.ufo.lights_on || a.ufo.beam_on != b.ufo.beam_on ||
-        angle_diff (a.ufo.rim_angle, b.ufo.rim_angle) ||
-        prop_diff (a.ufo.beam_power, b.ufo.beam_power))
-      mask |= bit (Machine::ufo);
     if (a.nasa_shuttle.bay_doors_open != b.nasa_shuttle.bay_doors_open ||
         a.nasa_shuttle.main_burn != b.nasa_shuttle.main_burn ||
         a.nasa_shuttle.lights_on != b.nasa_shuttle.lights_on ||
@@ -781,18 +769,12 @@ namespace moppe::game {
       a.equip.timber_truck.crane_yaw, b.equip.timber_truck.crane_yaw, within);
     result.equip.timber_truck.boom_pitch = mix (
       a.equip.timber_truck.boom_pitch, b.equip.timber_truck.boom_pitch, within);
-    result.equip.x_wing.wings_open =
-      mix (a.equip.x_wing.wings_open, b.equip.x_wing.wings_open, within);
     result.equip.plane.prop_angle =
       mix_angle (a.equip.plane.prop_angle, b.equip.plane.prop_angle, t);
     result.equip.plane.prop_blur =
       mix (a.equip.plane.prop_blur, b.equip.plane.prop_blur, within);
     result.equip.ice_cream_truck.cone_spin = mix_angle (
       a.equip.ice_cream_truck.cone_spin, b.equip.ice_cream_truck.cone_spin, t);
-    result.equip.ufo.rim_angle =
-      mix_angle (a.equip.ufo.rim_angle, b.equip.ufo.rim_angle, t);
-    result.equip.ufo.beam_power =
-      mix (a.equip.ufo.beam_power, b.equip.ufo.beam_power, within);
     result.equip.nasa_shuttle.bay_doors = mix (
       a.equip.nasa_shuttle.bay_doors, b.equip.nasa_shuttle.bay_doors, within);
     result.equip.nasa_shuttle.gear_down = mix (

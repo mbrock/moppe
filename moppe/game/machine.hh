@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_MACHINE_HH
 #define MOPPE_GAME_MACHINE_HH
 
+#include <moppe/color.hh>
 #include <moppe/gfx/math.hh>
 
 #include <array>
@@ -9,36 +10,19 @@
 #include <span>
 
 namespace moppe::game {
-  // The machines a player has, one of each (game/fleet.hh). Their order
-  // is only a name's: the fleet steps them in its own.
   enum class Machine : std::uint8_t {
-    bike,
-    jeep,
-    tractor,
-    caddy,
-    helicopter,
-    mountain_bike,
-    boat,
-    long_john,
-    jet_ski,
-    snowmobile,
-    fire_truck,
-    pickup,
-    harvester,
-    rally_car,
-    garbage_truck,
-    timber_truck,
-    x_wing,
-    plane,
-    monster_truck,
-    ice_cream_truck,
-    ufo,
-    spaceship,
-    nasa_shuttle,
-    police_car
+#define MOPPE_MACHINE(name, ...) name,
+#include <moppe/game/machines.inc>
+#undef MOPPE_MACHINE
   };
-  inline constexpr int machine_count =
-    static_cast<int> (Machine::police_car) + 1;
+
+  inline constexpr const char* machine_labels[] = {
+#define MOPPE_MACHINE(name, body, label, ...) label,
+#include <moppe/game/machines.inc>
+#undef MOPPE_MACHINE
+  };
+  inline constexpr int machine_count = std::size (machine_labels);
+  static_assert (machine_count < 32, "Companion masks use 1u << machine_count");
 
   // One of a machine's spheres, in its frame: x to the left, y up, z
   // forward, from the point its position() names.
@@ -85,6 +69,14 @@ namespace moppe::game {
     meters_t eye_lift = 0.5f * u::m;
   };
 
+  // Dust thrown up by sliding wheels, in puffs per m/s of lateral speed.
+  struct SlideDust {
+    displacement_t offset;
+    speed_t threshold;
+    scale_factor_t rate;
+    scale_factor_t max_count;
+  };
+
   // Everything the game knows of a kind of machine that is not its
   // physics (the mov classes) or its drawing: what it is called and
   // what its controls do, where one gets in and out, how the view
@@ -122,6 +114,7 @@ namespace moppe::game {
     meters_t shadow_radius {};
     // How high over it its waymark stands, and the waymark over the
     // other player driving it (heads_up.cc).
+    DisplayColor map_colour { 0.09f, 0.09f, 0.10f };
     meters_t mark_height {};
     meters_t driver_mark {};
     std::span<const Bumper> bumpers;
@@ -137,6 +130,7 @@ namespace moppe::game {
     // The bumpers of what it tows (the tractor's trailer), in the towed
     // body's frame.
     std::span<const Bumper> towed_bumpers;
+    std::optional<SlideDust> slide;
     SnowFootprint snow {};
     CaptureFraming capture_camera {};
   };

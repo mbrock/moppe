@@ -47,8 +47,7 @@ build, test, and change the code; read this when working on a feature.
   hamlets and roads (service vehicles without a safe stop share a row
   outside the trailhead), harvester and timber truck at a forest landing,
   bush plane and helicopter at a remote graded valley **airfield** (runway +
-  helipad), monster truck in an open highland bowl, LEGO X-Wing in a secluded
-  mossy forest clearing, UFO on a high ridge/sanctuary clearing, survey
+  helipad), monster truck in an open highland bowl, survey
   shuttle at its remote **launch site**, and a **NASA Space Shuttle
   Orbiter**, Discovery at 0.45 scale (`tools/figure/nasa_shuttle.py`,
   lofted like the police car; its doors, arm, rudder, elevons, and gear
@@ -95,14 +94,9 @@ build, test, and change the code; read this when working on a feature.
   `Space` spins the soft-serve cone on its roof faster and pops confetti
   from it. `MOPPE_DEMO=monster_truck` and `MOPPE_DEMO=ice_cream_truck`
   start at their wheels; `MOPPE_RIDE_CAMERA=front` frames either.
-- The fleet's other flying machines, all flown as `mov::Helicopter`, are
-  Blender models too: the Lego X-Wing (`tools/figure/x_wing.py`: bevelled
-  bricks with real studs, four S-foils exported apart and turned open
-  about their hinges, the cannons' muzzles and engines' nozzles as
-  points), the bush plane (`plane.py`, its fuselage lofted like the
-  police car's, a separate propeller), and the UFO (`ufo.py`, turned
-  from one profile, its ring of rim lamps a separate assembly).
-  `MOPPE_DEMO=x_wing`, `plane`, and `ufo` start at their controls.
+- `MOPPE_DEMO=plane` starts at the controls of the bush plane. It flies as
+  `mov::Helicopter`. Its Blender model (`tools/figure/plane.py`) has a
+  lofted fuselage and a separate propeller.
 - Bay stripes are cut into the 5-bay trailhead garage's level concrete slab
   and apron. Both trailhead garages have recessed glazed windows, folded sheet
   roofing, gutters, and solid wall/lintel/roof colliders. Their siding
@@ -516,7 +510,7 @@ build, test, and change the code; read this when working on a feature.
 - Press `5` during play to start Fire Rescue. For a capture, set
   `MOPPE_CUTSCENE=fire`. Space skips the scene.
 - Air Mail (`moppe/game/air_mail.*`): press `6` during play on Earth for a
-  twelve-second cutscene. A saucer drops its cargo and dives to catch it.
+  twelve-second cutscene. A helicopter drops its cargo and dives to catch it.
   The heading and cargo (ice cream truck, police car or monster truck)
   vary on each run. Space, Enter or Esc returns to play immediately.
   Capture a repeatable flight with `MOPPE_CUTSCENE=airmail

@@ -268,7 +268,7 @@ namespace moppe {
       // Side-on silhouettes, 24 by 18 points. The bicycle's open diamond,
       // the motorbike's tank, the tractor's big rear wheel, and the
       // helicopter's rotor must read without words or colour.
-      std::vector<OutlineContour> vehicle_outline (unsigned vehicle) {
+      std::vector<OutlineContour> vehicle_outline (Machine vehicle) {
         std::vector<OutlineContour> outlines;
         const auto polygon = [&] (std::initializer_list<OutlinePoint> points) {
           Pen pen (*points.begin ());
@@ -297,9 +297,8 @@ namespace moppe {
             outlines.push_back (std::move (contour));
           }
         };
-        using Mark = HudState::Waymark;
         switch (vehicle) {
-        case Mark::Bike:
+        case Machine::bike:
           wheel (-7, -4, 4, 1.5f);
           wheel (7, -4, 4, 1.5f);
           stroke ({ -7, -4 }, { -2, 0 }, 1.8f);
@@ -308,7 +307,7 @@ namespace moppe {
           polygon ({ { -6, 0 }, { 1, -1 }, { 4, 2 }, { 1, 4 }, { -3, 3 } });
           stroke ({ -8, 4 }, { -2, 4 }, 2.2f);
           break;
-        case Mark::MountainBike:
+        case Machine::mountain_bike:
           wheel (-7, -4, 4, 1.3f);
           wheel (7, -4, 4, 1.3f);
           stroke ({ -7, -4 }, { -3, 3 }, 1.5f);
@@ -321,7 +320,7 @@ namespace moppe {
           stroke ({ -5, 5 }, { -1, 5 }, 1.8f);
           stroke ({ -3, 5 }, { -3, 3 }, 1.5f);
           break;
-        case Mark::Jeep:
+        case Machine::jeep:
           wheel (-7, -5, 3.2f, 1.8f);
           wheel (7, -5, 3.2f, 1.8f);
           polygon ({ { -11, -3 },
@@ -336,7 +335,7 @@ namespace moppe {
           polygon ({ { -7, 2 }, { -7, 5 }, { -3, 5 }, { -3, 2 } });
           polygon ({ { -1, 2 }, { -1, 5 }, { 2, 5 }, { 3, 2 } });
           break;
-        case Mark::Caddy:
+        case Machine::caddy:
           wheel (-7, -5, 3, 1.6f);
           wheel (7, -5, 3, 1.6f);
           polygon ({ { -12, -3 },
@@ -349,7 +348,7 @@ namespace moppe {
                      { -12, 0 } });
           polygon ({ { 0, 1 }, { 1, 4 }, { 4, 4 }, { 6, 1 } });
           break;
-        case Mark::Tractor:
+        case Machine::tractor:
           wheel (-6, -3, 5.3f, 2.7f);
           wheel (8, -5, 3.2f, 1.8f);
           polygon ({ { -2, -3 },
@@ -363,7 +362,7 @@ namespace moppe {
           stroke ({ -1, 1 }, { 1, 5 }, 1.5f);
           stroke ({ -1, 5 }, { 3, 5 }, 1.5f);
           break;
-        case Mark::Helicopter:
+        case Machine::helicopter:
           polygon ({ { -4, -2 },
                      { 7, -2 },
                      { 10, 0 },
@@ -379,7 +378,7 @@ namespace moppe {
           stroke ({ 5, -2 }, { 6, -5 }, 1.5f);
           stroke ({ -6, -5 }, { 10, -5 }, 1.7f);
           break;
-        case Mark::LongJohn:
+        case Machine::long_john:
           // The big wheel behind, the box low between, the small wheel
           // ahead, and the saddle and bars over the back.
           wheel (-9, -3, 4, 1.3f);
@@ -392,13 +391,13 @@ namespace moppe {
           stroke ({ -3, 6 }, { 1, 6 }, 1.5f);
           stroke ({ 8, -1 }, { 10, -4 }, 1.4f);
           break;
-        case Mark::Boat:
+        case Machine::boat:
           polygon ({ { -9, 0 }, { 12, 2 }, { 8, -5 }, { -6, -5 } });
           stroke ({ -9, 2 }, { 12, 4 }, 1.4f);
           polygon ({ { -7, 3 }, { -2, 3 }, { -2, 7 }, { -7, 7 } });
           stroke ({ -5, 4 }, { -11, -7 }, 1.4f);
           break;
-        case Mark::Snowmobile:
+        case Machine::snowmobile:
           polygon ({ { -10, 0 },
                      { 11, 1 },
                      { 5, 6 },
@@ -410,7 +409,7 @@ namespace moppe {
           stroke ({ 3, -4 }, { 12, -4 }, 1.6f);
           stroke ({ 12, -4 }, { 14, -2 }, 1.5f);
           break;
-        case Mark::FireTruck:
+        case Machine::fire_truck:
           // Forward-control cab, rear tank box, roof ladder, and twin wheels.
           polygon ({ { -12, -1 },
                      { 12, -1 },
@@ -423,7 +422,7 @@ namespace moppe {
           wheel (-7, -3.5f, 3.3f, 1.8f);
           wheel (7, -3.5f, 3.3f, 1.8f);
           break;
-        case Mark::Pickup:
+        case Machine::pickup:
           // Classic open-bed 4x4 pickup: bonnet, extended cab, open cargo bed,
           // roll bar behind the cab, and big all-terrain tyres.
           polygon ({ { -12, -1 },
@@ -439,7 +438,7 @@ namespace moppe {
           wheel (-7, -3.2f, 3.4f, 1.8f);
           wheel (7, -3.2f, 3.4f, 1.8f);
           break;
-        case Mark::Harvester:
+        case Machine::harvester:
           // Nordic forest harvester: sloped rear engine hood, high panoramic
           // cab, arched hydraulic forestry crane & hanging head, massive tyres.
           polygon ({ { -11, -1 },
@@ -455,7 +454,7 @@ namespace moppe {
           wheel (-6.5f, -3.4f, 4.0f, 2.0f);
           wheel (3.5f, -3.4f, 4.0f, 2.0f);
           break;
-        case Mark::RallyCar:
+        case Machine::rally_car:
           // Wide-body Group B rally coupe: low sloped nose, rally light pod,
           // fastback roof, big rear wing spoiler, and gravel wheels.
           polygon ({ { -12, -1 },
@@ -472,7 +471,7 @@ namespace moppe {
           wheel (-7.2f, -2.8f, 3.1f, 1.7f);
           wheel (7.2f, -2.8f, 3.1f, 1.7f);
           break;
-        case Mark::PoliceCar:
+        case Machine::police_car:
           // A long estate: sloped bonnet, raked windshield, the roof run
           // straight back to an upright tailgate, and the light bar on top.
           polygon ({ { -12.5f, -1 },
@@ -486,7 +485,7 @@ namespace moppe {
           wheel (-7.6f, -2.8f, 3.1f, 1.7f);
           wheel (7.6f, -2.8f, 3.1f, 1.7f);
           break;
-        case Mark::GarbageTruck:
+        case Machine::garbage_truck:
           // Forward cab + tall compactor box + sloped rear hopper.
           polygon ({ { -12, -1 },
                      { 12, -1 },
@@ -499,7 +498,7 @@ namespace moppe {
           wheel (-7.5f, -3.0f, 3.4f, 1.8f);
           wheel (7.8f, -3.0f, 3.4f, 1.8f);
           break;
-        case Mark::TimberTruck:
+        case Machine::timber_truck:
           // Logging cab + flatbed with vertical timber stakes & logs + rear
           // crane arm.
           polygon ({ { -12, -1 },
@@ -515,21 +514,7 @@ namespace moppe {
           wheel (-7.5f, -3.0f, 3.4f, 1.8f);
           wheel (7.8f, -3.0f, 3.4f, 1.8f);
           break;
-        case Mark::XWing:
-          // Brick-built X-Wing starfighter silhouette: sleek nose, cockpit,
-          // X-foils, and wingtip laser cannons.
-          polygon ({ { -9, -1.5f },
-                     { 14, -0.5f },
-                     { 14, 1.2f },
-                     { 3, 3.2f },
-                     { -2, 3.2f },
-                     { -9, 2.2f } });
-          stroke ({ -7, 1.5f }, { -11, 8.5f }, 2.2f);
-          stroke ({ -7, -0.8f }, { -11, -7.8f }, 2.2f);
-          stroke ({ -11, 8.5f }, { -3, 8.5f }, 1.3f);
-          stroke ({ -11, -7.8f }, { -3, -7.8f }, 1.3f);
-          break;
-        case Mark::Plane:
+        case Machine::plane:
           // High-wing bush propeller plane silhouette: fuselage, tailfin,
           // high wing, nose propeller, and tundra wheel.
           polygon ({ { -12, 0.5f },
@@ -544,7 +529,7 @@ namespace moppe {
           stroke ({ 12.2f, -4.0f }, { 12.2f, 7.0f }, 1.6f);
           wheel (3.5f, -3.5f, 2.8f, 1.4f);
           break;
-        case Mark::MonsterTruck:
+        case Machine::monster_truck:
           // Tall lifted pickup cab riding on two giant oversized wheels!
           polygon ({ { -11, 2.0f },
                      { 11, 2.0f },
@@ -557,7 +542,7 @@ namespace moppe {
           wheel (-7.0f, -2.6f, 5.2f, 2.4f);
           wheel (7.0f, -2.6f, 5.2f, 2.4f);
           break;
-        case Mark::IceCreamTruck:
+        case Machine::ice_cream_truck:
           // Boxy ice cream van topped with a giant cone silhouette!
           polygon (
             { { -11, -1.0f }, { 11, -1.0f }, { 11, 6.2f }, { -11, 6.2f } });
@@ -565,7 +550,7 @@ namespace moppe {
           wheel (-6.8f, -3.0f, 3.2f, 1.6f);
           wheel (6.8f, -3.0f, 3.2f, 1.6f);
           break;
-        case Mark::Spaceship:
+        case Machine::spaceship:
           polygon ({ { 0, 12 },
                      { 3, 5 },
                      { 12, -6 },
@@ -577,7 +562,7 @@ namespace moppe {
                      { -12, -6 },
                      { -3, 5 } });
           break;
-        case Mark::NasaShuttle:
+        case Machine::nasa_shuttle:
           // Iconic NASA Space Shuttle double-delta orbiter silhouette.
           polygon ({ { 0, 12.5f },
                      { 2.2f, 9.5f },
@@ -595,20 +580,7 @@ namespace moppe {
                      { -2.8f, 4.0f },
                      { -2.2f, 9.5f } });
           break;
-        case Mark::Ufo:
-          // Classic flying saucer disc with glass dome on top!
-          polygon ({ { -13, 0.0f },
-                     { -6, 3.2f },
-                     { 6, 3.2f },
-                     { 13, 0.0f },
-                     { 6, -3.0f },
-                     { -6, -3.0f } });
-          polygon ({ { -5.5f, 3.2f },
-                     { -3.2f, 7.6f },
-                     { 3.2f, 7.6f },
-                     { 5.5f, 3.2f } });
-          break;
-        case Mark::JetSki:
+        case Machine::jet_ski:
           // A short deep hull with a raked bow, the cowl rising to the
           // bars, and the saddle behind it.
           polygon ({ { -10, 0 }, { 11, 1 }, { 6, -5 }, { -8, -5 } });
@@ -924,7 +896,7 @@ namespace moppe {
       m_shape->tick = add ({ capsule (1.045f, 1.085f, 0.0085f) });
       m_shape->major_tick = add ({ capsule (1.035f, 1.125f, 0.011f) });
       for (unsigned i = 0; i < m_shape->vehicles.size (); ++i)
-        m_shape->vehicles[i] = add (vehicle_outline (1u << i));
+        m_shape->vehicles[i] = add (vehicle_outline (static_cast<Machine> (i)));
       m_shapes = renderer.create_glyph_set (builder.data ());
     }
 

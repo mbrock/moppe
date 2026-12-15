@@ -26,8 +26,8 @@ namespace {
       ctx.mushroom_count = 180;
 
       ctx.contacts.push_back (RadarContact {
-        .id = "machine:ufo",
-        .name = "UFO",
+        .id = "machine:plane",
+        .name = "Plane",
         .detail = "Aircraft / spacecraft transponder",
         .category = RadarCategory::vehicles,
         .world_position = position (Vec3 (800.0f, 42.0f, -600.0f)),
@@ -156,25 +156,26 @@ MOPPE_TEST (radar_lock_dish_aim_and_discovery_on_arrival) {
   term.open_view (ProgrammingTerminal::Tab::radar, ctx);
   MOPPE_CHECK (term.open ());
 
-  const TerminalAction lock_act = term.lock_contact_by_id ("machine:ufo", ctx);
+  const TerminalAction lock_act =
+    term.lock_contact_by_id ("machine:plane", ctx);
   MOPPE_CHECK (lock_act.trigger_radar_pulse);
   MOPPE_CHECK (lock_act.set_map_waypoint.has_value ());
   MOPPE_CHECK (term.track ().active);
-  MOPPE_CHECK (term.track ().name == "UFO");
+  MOPPE_CHECK (term.track ().name == "Plane");
   MOPPE_CHECK (term.dish_command ().locked_world_bearing.has_value ());
   MOPPE_CHECK (
     std::abs (
       term.dish_command ().locked_world_bearing->numerical_value_in (u::deg) -
       53.13f) < 0.6f);
 
-  // Close terminal and travel to the UFO -> discovery logged!
+  // Close terminal and travel to the Plane -> discovery logged!
   term.close ();
   ctx.player_position = position (Vec3 (795.0f, 42.0f, -595.0f));
   term.tick (0.05f * u::s, ctx);
   MOPPE_CHECK (!term.track ().active);
   MOPPE_CHECK (term.discovered_count () == 1);
-  MOPPE_CHECK (term.is_discovered ("machine:ufo"));
-  MOPPE_CHECK (term.track ().last_found_name == "UFO");
+  MOPPE_CHECK (term.is_discovered ("machine:plane"));
+  MOPPE_CHECK (term.track ().last_found_name == "Plane");
   MOPPE_CHECK (term.track ().found_banner_age < 1.0f * u::s);
 }
 
@@ -184,7 +185,8 @@ MOPPE_TEST (computer_shell_commands_and_controls) {
   TerminalContext ctx = sample_terminal_context ();
   term.open_view (ProgrammingTerminal::Tab::shell, ctx);
 
-  const TerminalAction scan_act = term.execute_shell_command ("scan ufo", ctx);
+  const TerminalAction scan_act =
+    term.execute_shell_command ("scan plane", ctx);
   MOPPE_CHECK (scan_act.trigger_radar_pulse);
 
   const TerminalAction track_act =

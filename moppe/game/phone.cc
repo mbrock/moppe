@@ -1057,8 +1057,6 @@ namespace moppe::game {
                    "truck",
                    "heli",
                    "plane",
-                   "ufo",
-                   "x-wing",
                    "boat",
                    "bus",
                    "race",

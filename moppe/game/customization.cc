@@ -340,57 +340,8 @@ namespace moppe::game {
     }
 
     const char* vehicle_label (Machine machine) noexcept {
-      switch (machine) {
-      case Machine::pickup:
-        return "Pickup";
-      case Machine::harvester:
-        return "Forest Machine";
-      case Machine::rally_car:
-        return "Rally Car";
-      case Machine::police_car:
-        return "Police Car";
-      case Machine::bike:
-        return "Trail Bike";
-      case Machine::jeep:
-        return "Jeep";
-      case Machine::caddy:
-        return "Caddy";
-      case Machine::fire_truck:
-        return "Fire Truck";
-      case Machine::mountain_bike:
-        return "Mountain Bike";
-      case Machine::long_john:
-        return "Long John";
-      case Machine::snowmobile:
-        return "Snowmobile";
-      case Machine::tractor:
-        return "Tractor";
-      case Machine::helicopter:
-        return "Helicopter";
-      case Machine::boat:
-        return "Boat";
-      case Machine::jet_ski:
-        return "Jet Ski";
-      case Machine::garbage_truck:
-        return "Garbage Truck";
-      case Machine::timber_truck:
-        return "Timber Truck";
-      case Machine::x_wing:
-        return "Lego X-Wing";
-      case Machine::plane:
-        return "Plane";
-      case Machine::monster_truck:
-        return "Monster Truck";
-      case Machine::ice_cream_truck:
-        return "Ice Cream Truck";
-      case Machine::spaceship:
-        return "Survey Shuttle";
-      case Machine::nasa_shuttle:
-        return "NASA Space Shuttle";
-      case Machine::ufo:
-        return "UFO";
-      }
-      return "Vehicle";
+      const auto index = static_cast<unsigned> (machine);
+      return index < machine_count ? machine_labels[index] : "Vehicle";
     }
 
     std::span<const SwatchOption> vehicle_paints () noexcept {

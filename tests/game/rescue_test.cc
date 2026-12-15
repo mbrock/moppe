@@ -582,12 +582,12 @@ MOPPE_TEST (air_mail_drops_and_recovers_its_cargo_above_the_water) {
   const auto initial = flight.shot ();
   flight.time = 5.5f * u::s;
   const auto falling = flight.shot ();
-  MOPPE_CHECK (falling.lights.beam_power == 0.0f * proportion[one]);
+  MOPPE_CHECK (!falling.sling);
   MOPPE_CHECK (direction_value (falling.load.up)[1] < -0.9f);
   MOPPE_CHECK (y_of (falling.load.position) < y_of (initial.load.position));
   flight.time = 7.5f * u::s;
   const auto caught = flight.shot ();
-  MOPPE_CHECK (caught.lights.beam_power == 1.0f * proportion[one]);
+  MOPPE_CHECK (caught.sling.has_value ());
   MOPPE_CHECK (y_of (caught.load.position) > fix.params.water_level);
   MOPPE_CHECK (direction_value (caught.load.up)[1] > 0.9f);
   flight.time = 11.0f * u::s;

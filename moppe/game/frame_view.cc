@@ -797,9 +797,7 @@ namespace moppe::game {
         ramp = { 28.0f * kmh_unit, 55.0f * kmh_unit, 0.42f * share_unit };
         break;
       case Machine::helicopter:
-      case Machine::x_wing:
       case Machine::plane:
-      case Machine::ufo:
       case Machine::spaceship:
       case Machine::nasa_shuttle:
         ramp = { 80.0f * kmh_unit, 210.0f * kmh_unit, 0.48f * share_unit };

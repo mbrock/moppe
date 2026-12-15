@@ -646,7 +646,6 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
                                   unit_direction (Vec3 (1.0f, 0.0f, 0.0f)));
   session.timber_truck ().place (spawn,
                                  unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
-  session.x_wing ().place (spawn, unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
   session.plane ().place (base.runway.plane_spot, base.runway.forward);
 
   // Fire truck parks inside the garage bay; helicopter parks on the helipad;
@@ -687,18 +686,8 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
     session, grab, false, 0.016f * u::s, wg, fx.trunks, sys);
   MOPPE_CHECK (hv.held_tree.has_value ());
 
-  // Exercise LEGO X-Wing S-foils and laser cannon fire!
-  session.set_mode (Doing::driving (Machine::x_wing));
   InputFrame fire {};
   fire.use_held = true;
-  for (int i = 0; i < 30; ++i)
-    step_vehicle_equipment (
-      session, fire, false, 0.016f * u::s, wg, fx.trunks, sys);
-  MOPPE_CHECK (session.logic ().m_equip.x_wing.attack_position);
-  MOPPE_CHECK (session.logic ().m_equip.x_wing.wings_open >
-               0.5f * proportion[one]);
-  MOPPE_CHECK (!session.logic ().m_equip.x_wing.bolts.empty ());
-
   // Exercise Garbage Truck compactor & Timber Truck crane!
   session.set_mode (Doing::driving (Machine::garbage_truck));
   step_vehicle_equipment (
@@ -746,11 +735,10 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
   MOPPE_CHECK (session.logic ().m_equip.plane.prop_angle > 1.0f * u::rad);
   MOPPE_CHECK (!session.logic ().m_equip.plane.smoke.empty ());
 
-  // Exercise Monster Truck nitro, Ice Cream Truck confetti, and UFO beam!
+  // Exercise Monster Truck nitro and Ice Cream Truck confetti!
   session.monster_truck ().place (base.monster_spot, base.monster_forward);
   session.ice_cream_truck ().place (spawn,
                                     unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
-  session.ufo ().place (base.ufo_spot, base.ufo_forward);
 
   session.set_mode (Doing::driving (Machine::monster_truck));
   step_vehicle_equipment (
@@ -762,13 +750,6 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
     step_vehicle_equipment (
       session, fire, false, 0.05f * u::s, wg, fx.trunks, sys);
   MOPPE_CHECK (!session.logic ().m_equip.ice_cream_truck.sparks.empty ());
-
-  session.set_mode (Doing::driving (Machine::ufo));
-  for (int i = 0; i < 10; ++i)
-    step_vehicle_equipment (
-      session, fire, false, 0.05f * u::s, wg, fx.trunks, sys);
-  MOPPE_CHECK (session.logic ().m_equip.ufo.beam_power >
-               0.5f * proportion[one]);
 }
 
 MOPPE_TEST (rescue_cutscene_plays_all_five_acts_and_extinguishes_fire) {
@@ -858,9 +839,7 @@ MOPPE_TEST (air_machines_never_trigger_ground_stuck_heave) {
   const direction_t north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
 
   for (const Machine craft : { Machine::helicopter,
-                               Machine::x_wing,
                                Machine::plane,
-                               Machine::ufo,
                                Machine::spaceship,
                                Machine::nasa_shuttle }) {
     visit (session.fleet (), craft, [&] (Machine, auto& body) {
@@ -892,8 +871,8 @@ MOPPE_TEST (all_air_machines_report_airborne_step_out_and_bailout_hop) {
   const position_t pad = position (Vec3 (320.0f, 80.0f, 320.0f));
   const direction_t north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
 
-  session.ufo ().place (pad, north);
-  session.set_mode (Doing::driving (Machine::ufo));
+  session.plane ().place (pad, north);
+  session.set_mode (Doing::driving (Machine::plane));
   MOPPE_CHECK (session.can_step_out_of_aircraft ());
 
   // Spool up and climb well above ground: stepping out now counts as an
@@ -919,9 +898,9 @@ MOPPE_TEST (all_air_machines_report_airborne_step_out_and_bailout_hop) {
                           GroundCover {},
                           terrain::WaterView {});
   }
-  MOPPE_CHECK (session.ufo ().altitude () > 5.0f * u::m);
+  MOPPE_CHECK (session.plane ().altitude () > 5.0f * u::m);
   MOPPE_CHECK (!session.can_step_out_of_aircraft ());
-  const velocity_t craft_vel = session.ufo ().velocity ();
+  const velocity_t craft_vel = session.plane ().velocity ();
   InputFrame bail {};
   bail.toggle_mount = true;
   advance_game_session (fx.params,
@@ -946,10 +925,10 @@ MOPPE_TEST (aircraft_camera_levels_ahead_and_demo_pilot_skips_car_brakes) {
   const position_t pad = position (Vec3 (320.0f, 80.0f, 320.0f));
   const direction_t north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
 
-  // Flying an X-Wing forward pitches its nose down, yet camera_rig().ahead
+  // Flying a plane forward pitches its nose down, yet camera_rig().ahead
   // stays horizontal just like the helicopter's.
-  session.x_wing ().place (pad, north);
-  session.set_mode (Doing::driving (Machine::x_wing));
+  session.plane ().place (pad, north);
+  session.set_mode (Doing::driving (Machine::plane));
   for (int i = 0; i < 250; ++i)
     advance_game_session (fx.params,
                           surface,
@@ -971,7 +950,7 @@ MOPPE_TEST (aircraft_camera_levels_ahead_and_demo_pilot_skips_car_brakes) {
                           &fx.trunks,
                           GroundCover {},
                           terrain::WaterView {});
-  MOPPE_CHECK (std::abs (direction_value (session.x_wing ().forward ())[1]) >
+  MOPPE_CHECK (std::abs (direction_value (session.plane ().forward ())[1]) >
                0.02f);
   MOPPE_CHECK (std::abs (direction_value (session.camera_rig ().ahead)[1]) <
                1e-4f);
@@ -983,10 +962,10 @@ MOPPE_TEST (aircraft_camera_levels_ahead_and_demo_pilot_skips_car_brakes) {
   Parking parking;
   WorldGround ground { fx.params, fx.generated, fx.trunks };
 
-  session.set_mode (Doing::driving (Machine::x_wing));
-  const InputFrame xwing_climb = pilot.steer (
+  session.set_mode (Doing::driving (Machine::plane));
+  const InputFrame plane_climb = pilot.steer (
     InputFrame {}, session, parking, ground, 6.0f * u::s, 0.016f * u::s);
-  MOPPE_CHECK (xwing_climb.boost > 0.5f * proportion[one]);
+  MOPPE_CHECK (plane_climb.boost > 0.5f * proportion[one]);
 
   session.set_mode (Doing::driving (Machine::bike));
   const InputFrame bike_boost = pilot.steer (
@@ -1052,9 +1031,7 @@ MOPPE_TEST (teleport_keeps_all_aircraft_hovering_when_airborne) {
     terrain::surface_elevation_value (ground.elevation (dest)) * u::m;
 
   for (const Machine craft : { Machine::helicopter,
-                               Machine::x_wing,
                                Machine::plane,
-                               Machine::ufo,
                                Machine::spaceship,
                                Machine::nasa_shuttle }) {
     const position_t airborne = position (Vec3 (320.0f, 120.0f, 320.0f));

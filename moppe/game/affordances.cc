@@ -302,23 +302,21 @@ namespace moppe::game {
           Verb use;
           Verb hammock;
         };
-        static constexpr std::array<EquipBinding, 11> equip_bindings { {
+        static constexpr EquipBinding equip_bindings[] = {
           { Machine::fire_truck, Verb::water_cannon, Verb::toggle_lights },
           { Machine::rally_car, Verb::rally_turbo, Verb::toggle_lights },
           { Machine::garbage_truck,
             Verb::garbage_compact,
             Verb::toggle_lights },
           { Machine::timber_truck, Verb::timber_crane, Verb::toggle_lights },
-          { Machine::x_wing, Verb::x_wing_fire, Verb::x_wing_foils },
           { Machine::plane, Verb::plane_smoke, Verb::toggle_lights },
           { Machine::police_car, Verb::police_beacons, Verb::toggle_lights },
           { Machine::monster_truck, Verb::monster_nitro, Verb::toggle_lights },
           { Machine::ice_cream_truck,
             Verb::ice_cream_party,
             Verb::toggle_lights },
-          { Machine::ufo, Verb::ufo_beam, Verb::toggle_lights },
           { Machine::nasa_shuttle, Verb::shuttle_burn, Verb::shuttle_bay },
-        } };
+        };
         if (const std::optional<Machine> driven = driven_machine (doing)) {
           for (const EquipBinding& b : equip_bindings) {
             if (b.machine != *driven)
@@ -629,18 +627,12 @@ namespace moppe::game {
     case Verb::rally_turbo:
     case Verb::garbage_compact:
     case Verb::timber_crane:
-    case Verb::x_wing_fire:
     case Verb::plane_smoke:
     case Verb::monster_nitro:
     case Verb::ice_cream_party:
-    case Verb::ufo_beam:
     case Verb::shuttle_burn:
       // Continuous hold actions driven by InputFrame::use_held in
       // step_vehicle_equipment.
-      return;
-    case Verb::x_wing_foils:
-      session.logic ().m_equip.x_wing.attack_position =
-        !session.logic ().m_equip.x_wing.attack_position;
       return;
     case Verb::shuttle_bay:
       session.logic ().m_equip.nasa_shuttle.bay_doors_open =
@@ -697,10 +689,6 @@ namespace moppe::game {
       case Machine::ice_cream_truck:
         session.logic ().m_equip.ice_cream_truck.lights_on =
           !session.logic ().m_equip.ice_cream_truck.lights_on;
-        return;
-      case Machine::ufo:
-        session.logic ().m_equip.ufo.lights_on =
-          !session.logic ().m_equip.ufo.lights_on;
         return;
       case Machine::police_car:
         session.logic ().m_equip.police_car.lights_on =

@@ -43,16 +43,16 @@ simulation seams.
   DXIL, and WGSL): reversed-Z jittered scene rendering, temporal resolve,
   shadow cascades, GPU-culled instanced forest/boulders/grass, optical
   water, bloom, tonemapping, and Slug vector text.
-- Full 24-machine vehicle fleet and on-foot play: walking, motorcycle, jeep,
+- Vehicle fleet and on-foot play: walking, motorcycle, jeep,
   tractor and trailer, caddy, mountain bike, Long John cargo bike, boat, jet
   ski, snowmobile, hang-glider, parachute, pogo stick, helicopter (vehicle
   sling and firefighting water bucket), fire truck (water cannon, handheld
   fire hose, spreading wildfires), 4x4 pickup (carrying the jeep), 6-wheel
   forest harvester (hydraulic crane, tree felling, log hauling), rally car
   (turbo and light pod), Swedish police car (Volvo 850 with blue lights),
-  garbage truck (hydraulic compactor), Swedish timber truck, brick-built
-  X-Wing starfighter, bush propeller plane (with asphalt runway), monster
-  truck, ice cream truck, flying saucer UFO, survey shuttle (with launchpad),
+  garbage truck (hydraulic compactor), Swedish timber truck,
+  bush propeller plane (with asphalt runway), monster truck,
+  ice cream truck, survey shuttle (with launchpad),
   NASA Space Shuttle Orbiter (with LC-39A pad and stratospheric sky), and
   scheduled rural bus circuit, staged around a trailhead base with a fire
   station garage, walkable Swedish cottage, helipad, runway, fleet depot, and

@@ -1302,118 +1302,6 @@ namespace moppe::game {
         plan.monster_forward =
           level_dir (position_value (spawn) - position_value (*m_at));
         plan.has_monster_spot = true;
-        remote_avoid.push_back ({ *m_at, 90.0f * u::m });
-      }
-    }
-
-    {
-      const meters_t xw_min =
-        span >= 3000.0f * u::m ? 380.0f * u::m : 70.0f * u::m;
-      const meters_t xw_max = span >= 3000.0f * u::m
-                                ? 1850.0f * u::m
-                                : std::max (170.0f * u::m, span * 0.34f);
-      std::vector<position_t> glade_anchors;
-      if (routes)
-        for (const terrain::RoutePlace& rp : routes->places)
-          if (rp.kind == terrain::PlaceKind::Campsite ||
-              rp.kind == terrain::PlaceKind::Trailhead)
-            glade_anchors.push_back (at_height (rp.at, m0));
-      // Secluded woodland clearing (Dagobah vibes!).
-      std::optional<position_t> xw_at =
-        find_anchored_pad (ground,
-                           water_sheet,
-                           places,
-                           routes,
-                           spawn,
-                           glade_anchors,
-                           xw_min,
-                           xw_max,
-                           44.0f * u::m,
-                           110.0f * u::m,
-                           7.5f * u::m,
-                           remote_avoid,
-                           -0.8f * scale_factor[one]);
-      if (!xw_at)
-        xw_at = find_remote_pad (ground,
-                                 water_sheet,
-                                 places,
-                                 routes,
-                                 spawn,
-                                 xw_min,
-                                 xw_max,
-                                 7.5f * u::m,
-                                 remote_avoid,
-                                 xw_min + 0.5f * (xw_max - xw_min),
-                                 -0.8f * scale_factor[one]);
-      if (xw_at) {
-        plan.x_wing_spot = *xw_at;
-        plan.x_wing_forward = fwd;
-        plan.has_x_wing_spot = true;
-        remote_avoid.push_back ({ *xw_at, 90.0f * u::m });
-      }
-    }
-
-    {
-      // UFO: dramatic high clearing near a peak sanctuary or RouteGraph
-      // Summit if one exists, else a high ridge well away from spawn.
-      std::optional<position_t> ufo_at;
-      std::vector<std::pair<position_t, meters_t>> peaks;
-      if (places)
-        for (const Sanctuary& s : places->sanctuaries)
-          peaks.push_back ({ s.centre, s.wall_radius + 24.0f * u::m });
-      if (routes)
-        for (const terrain::RoutePlace& rp : routes->places)
-          if (rp.kind == terrain::PlaceKind::Summit ||
-              rp.kind == terrain::PlaceKind::Sanctuary)
-            peaks.push_back ({ at_height (rp.at, m0), 34.0f * u::m });
-      if (!peaks.empty ()) {
-        terrain::SurfaceElevation best_h =
-          terrain::surface_elevation_point (-1e6f * u::m);
-        for (const auto& [peak_at, ring_r] : peaks) {
-          for (int k = 0; k < 12; ++k) {
-            const radians_t a = tau * (static_cast<float> (k) / 12.0f);
-            const direction_t dir =
-              unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-            const position_t cand_raw = ahead (peak_at, dir, ring_r);
-            const position_t cand = terrain::at_elevation (
-              moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
-            if (!dry_footprint (
-                  ground, water_sheet, cand, 7.0f * u::m, 1.2f * u::m))
-              continue;
-            if (footprint_relief (ground, cand, 6.0f * u::m) > 2.2f * u::m)
-              continue;
-            const terrain::SurfaceElevation h =
-              ground.ground (moppe::plan (cand));
-            if (h > best_h) {
-              best_h = h;
-              ufo_at = cand;
-            }
-          }
-        }
-      }
-      if (!ufo_at) {
-        const meters_t u_min =
-          span >= 3000.0f * u::m ? 500.0f * u::m : 75.0f * u::m;
-        const meters_t u_max = span >= 3000.0f * u::m
-                                 ? 2100.0f * u::m
-                                 : std::max (190.0f * u::m, span * 0.36f);
-        ufo_at = find_remote_pad (ground,
-                                  water_sheet,
-                                  places,
-                                  routes,
-                                  spawn,
-                                  u_min,
-                                  u_max,
-                                  7.5f * u::m,
-                                  remote_avoid,
-                                  u_min + 0.55f * (u_max - u_min),
-                                  0.7f * scale_factor[one]);
-      }
-      if (ufo_at) {
-        plan.ufo_spot = *ufo_at;
-        plan.ufo_forward =
-          level_dir (position_value (spawn) - position_value (*ufo_at));
-        plan.has_ufo_spot = true;
       }
     }
 
@@ -1511,10 +1399,6 @@ namespace moppe::game {
       places.clearings.push_back ({ base.timber_spot, 10.0f * u::m });
     if (base.has_monster_spot)
       places.clearings.push_back ({ base.monster_spot, 14.0f * u::m });
-    if (base.has_x_wing_spot)
-      places.clearings.push_back ({ base.x_wing_spot, 12.5f * u::m });
-    if (base.has_ufo_spot)
-      places.clearings.push_back ({ base.ufo_spot, 12.5f * u::m });
   }
 
   std::optional<terrain::SurfaceElevation>

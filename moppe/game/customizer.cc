@@ -225,11 +225,9 @@ namespace moppe::game {
       case Machine::tractor:
       case Machine::garbage_truck:
       case Machine::timber_truck:
-      case Machine::x_wing:
       case Machine::plane:
       case Machine::monster_truck:
       case Machine::ice_cream_truck:
-      case Machine::ufo:
       case Machine::spaceship:
         return 9.2f * u::m;
       case Machine::nasa_shuttle:
@@ -256,11 +254,9 @@ namespace moppe::game {
       case Machine::tractor:
       case Machine::garbage_truck:
       case Machine::timber_truck:
-      case Machine::x_wing:
       case Machine::plane:
       case Machine::monster_truck:
       case Machine::ice_cream_truck:
-      case Machine::ufo:
       case Machine::spaceship:
         return 3.5f * u::m;
       case Machine::nasa_shuttle:

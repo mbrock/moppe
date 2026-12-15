@@ -255,9 +255,7 @@ namespace moppe::game {
       // what runs on foot (or the held deploy key, a controller's A).
       const proportion_t climb = input.boost;
       const bool use_is_equip =
-        session.logic ().m_doing == Doing::driving (Machine::x_wing) ||
         session.logic ().m_doing == Doing::driving (Machine::plane) ||
-        session.logic ().m_doing == Doing::driving (Machine::ufo) ||
         session.logic ().m_doing == Doing::driving (Machine::nasa_shuttle);
       const bool descend = input.run || (!use_is_equip && input.use_held);
       const bool shuttle_burn =
@@ -473,53 +471,9 @@ namespace moppe::game {
   GameSession::GameSession (const WorldParams& world,
                             const map::SurfaceGeometry& surface)
       : m_fleet {
-          .bike = mov::Vehicle (world.spawn_position (),
-                                45 * u::deg,
-                                surface,
-                                1800 * u::N,
-                                5.2f * u::kW,
-                                175 * u::kg),
-          // A rider of 80 kg on 15 kg of bike, putting down some 750 W
-          // at most and 320 N at the tyre.
-          .mountain_bike = mov::Vehicle (mountain_bike_stand (world),
-                                         45 * u::deg,
-                                         surface,
-                                         320 * u::N,
-                                         750 * u::W,
-                                         95 * u::kg,
-                                         mov::mountain_bike_rig),
-          // A rider of 80 kg on 35 kg of bike with its hub motor,
-          // pedalling with the motor's help: some 600 W at most and
-          // 420 N at the tyre.
-          .long_john = mov::Vehicle (long_john_stand (world),
-                                     45 * u::deg,
-                                     surface,
-                                     420 * u::N,
-                                     600 * u::W,
-                                     115 * u::kg,
-                                     mov::long_john_rig),
-          .jeep = mov::Car (surface, mov::jeep_rig),
-          .helicopter = mov::Helicopter (surface),
-          .tractor = mov::Tractor (surface),
-          .caddy = mov::Car (surface, mov::caddy_rig),
-          .boat = mov::Boat (surface),
-          .jet_ski = mov::JetSki (surface),
-          .snowmobile = mov::Car (surface, mov::snowmobile_rig),
-          .fire_truck = mov::Car (surface, mov::fire_truck_rig),
-          .pickup = mov::Car (surface, mov::pickup_rig),
-          .harvester = mov::Car (surface, mov::harvester_rig),
-          .rally_car = mov::Car (surface, mov::rally_car_rig),
-          .garbage_truck = mov::Car (surface, mov::fire_truck_rig),
-          .timber_truck = mov::Car (surface, mov::fire_truck_rig),
-          .x_wing = mov::Helicopter (surface),
-          .plane = mov::Helicopter (surface),
-          .monster_truck = mov::Car (surface, mov::fire_truck_rig),
-          .ice_cream_truck = mov::Car (surface, mov::pickup_rig),
-          .ufo = mov::Helicopter (surface),
-          .spaceship = mov::Helicopter (surface),
-          .nasa_shuttle =
-            mov::Helicopter (surface, mov::FlightProfile::nasa_shuttle),
-          .police_car = mov::Car (surface, mov::police_car_rig),
+#define MOPPE_MACHINE(name, body, label, ...) .name = mov::body (__VA_ARGS__),
+#include <moppe/game/machines.inc>
+#undef MOPPE_MACHINE
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {
@@ -801,14 +755,10 @@ namespace moppe::game {
     const auto level_at = [&] (const position_t& at) {
       return session_detail::water_at (world, surface, water, logic, at);
     };
-    session.bike ().set_water_level (level_at (session.bike ().position ()));
-    session.bike ().set_trunks (trunks);
-    mov::Vehicle& mountain_bike = session.mountain_bike ();
-    mountain_bike.set_water_level (level_at (mountain_bike.position ()));
-    mountain_bike.set_trunks (trunks);
-    mov::Vehicle& long_john = session.long_john ();
-    long_john.set_water_level (level_at (long_john.position ()));
-    long_john.set_trunks (trunks);
+    for_each_body<mov::Vehicle> (session.fleet (), [&] (Machine, auto& bike) {
+      bike.set_water_level (level_at (bike.position ()));
+      bike.set_trunks (trunks);
+    });
 
     session_detail::update_boat_landing (world, surface, session, water);
 
@@ -836,15 +786,13 @@ namespace moppe::game {
           finish_glide (session);
       }
     }
-    // The mountainbike stands where it was left too.
-    mountain_bike.set_parked (
-      logic.m_doing != Doing::driving (Machine::mountain_bike) &&
-      !session_detail::is_hauled (session, Machine::mountain_bike));
-    mountain_bike.update (dt);
-    long_john.set_parked (
-      logic.m_doing != Doing::driving (Machine::long_john) &&
-      !session_detail::is_hauled (session, Machine::long_john));
-    long_john.update (dt);
+    for_each_body<mov::Vehicle> (session.fleet (), [&] (Machine m, auto& bike) {
+      if (m == Machine::bike)
+        return;
+      bike.set_parked (logic.m_doing != Doing::driving (m) &&
+                       !session_detail::is_hauled (session, m));
+      bike.update (dt);
+    });
     if (logic.m_doing == Doing::on_foot ())
       session.walker ().update (dt,
                                 surface,

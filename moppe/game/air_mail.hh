@@ -2,7 +2,6 @@
 #define MOPPE_GAME_AIR_MAIL_HH
 
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/vehicle_equip.hh>
 
 namespace moppe::render {
   class Renderer;
@@ -12,7 +11,7 @@ namespace moppe::game {
   struct WorldGround;
   struct FleetScene;
 
-  // A passing saucer loses its load. Both actors are scenery, so skipping
+  // A helicopter loses its load. Both actors are scenery, so skipping
   // even in mid-drop leaves the player's fleet and physics untouched.
   struct AirMail {
     enum class Cargo { IceCream, Police, Monster };
@@ -25,9 +24,9 @@ namespace moppe::game {
 
     struct Shot {
       FrameCameraReading camera;
-      HelicopterPose saucer;
+      HelicopterPose helicopter;
       CarPose load;
-      UfoEquip lights;
+      std::optional<SlingPose> sling;
     };
 
     static AirMail plan_flight (const WorldGround& ground,

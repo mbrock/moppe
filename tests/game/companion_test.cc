@@ -1757,11 +1757,9 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   const std::uint32_t special_mask =
     (1u << static_cast<unsigned> (Machine::garbage_truck)) |
     (1u << static_cast<unsigned> (Machine::timber_truck)) |
-    (1u << static_cast<unsigned> (Machine::x_wing)) |
     (1u << static_cast<unsigned> (Machine::plane)) |
     (1u << static_cast<unsigned> (Machine::monster_truck)) |
     (1u << static_cast<unsigned> (Machine::ice_cream_truck)) |
-    (1u << static_cast<unsigned> (Machine::ufo)) |
     (1u << static_cast<unsigned> (Machine::nasa_shuttle));
   src.fleet_mask = special_mask;
 
@@ -1777,8 +1775,6 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
     .boom_pitch = -0.31f * u::rad,
     .log_count = 9,
   };
-  src.equip.x_wing.attack_position = true;
-  src.equip.x_wing.wings_open = 0.88f * proportion[one];
   src.equip.plane.lights_on = false;
   src.equip.plane.smoke_on = true;
   src.equip.plane.prop_angle = 2.3f * u::rad;
@@ -1787,10 +1783,6 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   src.equip.ice_cream_truck.lights_on = true;
   src.equip.ice_cream_truck.party_on = true;
   src.equip.ice_cream_truck.cone_spin = 1.9f * u::rad;
-  src.equip.ufo.lights_on = false;
-  src.equip.ufo.beam_on = true;
-  src.equip.ufo.rim_angle = 4.1f * u::rad;
-  src.equip.ufo.beam_power = 0.92f * proportion[one];
   src.equip.nasa_shuttle.bay_doors_open = true;
   src.equip.nasa_shuttle.main_burn = true;
   src.equip.nasa_shuttle.lights_on = false;
@@ -1823,10 +1815,6 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
     radians_value (merged.timber_truck.boom_pitch), -0.31f, 1e-3f);
   MOPPE_CHECK (merged.timber_truck.log_count == 9u);
 
-  MOPPE_CHECK (merged.x_wing.attack_position);
-  MOPPE_CHECK_NEAR (
-    merged.x_wing.wings_open.numerical_value_in (one), 0.88f, 1e-4f);
-
   MOPPE_CHECK (!merged.plane.lights_on);
   MOPPE_CHECK (merged.plane.smoke_on);
   MOPPE_CHECK_NEAR (radians_value (merged.plane.prop_angle), 2.3f, 1e-4f);
@@ -1840,12 +1828,6 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   MOPPE_CHECK (merged.ice_cream_truck.party_on);
   MOPPE_CHECK_NEAR (
     radians_value (merged.ice_cream_truck.cone_spin), 1.9f, 1e-4f);
-
-  MOPPE_CHECK (!merged.ufo.lights_on);
-  MOPPE_CHECK (merged.ufo.beam_on);
-  MOPPE_CHECK_NEAR (radians_value (merged.ufo.rim_angle), 4.1f, 1e-4f);
-  MOPPE_CHECK_NEAR (
-    merged.ufo.beam_power.numerical_value_in (one), 0.92f, 1e-4f);
 
   MOPPE_CHECK (merged.nasa_shuttle.bay_doors_open);
   MOPPE_CHECK (merged.nasa_shuttle.main_burn);
@@ -1918,14 +1900,11 @@ MOPPE_TEST (changed_equip_mask_detects_all_special_vehicles) {
              [] (FleetEquip& e) { e.garbage_truck.compacting = true; });
   check_bit (Machine::timber_truck,
              [] (FleetEquip& e) { e.timber_truck.log_count = 3; });
-  check_bit (Machine::x_wing,
-             [] (FleetEquip& e) { e.x_wing.attack_position = true; });
   check_bit (Machine::plane, [] (FleetEquip& e) { e.plane.smoke_on = true; });
   check_bit (Machine::monster_truck,
              [] (FleetEquip& e) { e.monster_truck.nitro = true; });
   check_bit (Machine::ice_cream_truck,
              [] (FleetEquip& e) { e.ice_cream_truck.party_on = true; });
-  check_bit (Machine::ufo, [] (FleetEquip& e) { e.ufo.beam_on = true; });
   check_bit (Machine::nasa_shuttle,
              [] (FleetEquip& e) { e.nasa_shuttle.bay_doors_open = true; });
 }
@@ -1937,16 +1916,10 @@ MOPPE_TEST (blend_interpolates_all_special_vehicle_equipment) {
   b.equip.garbage_truck.compactor_phase = 0.8f * proportion[one];
   a.equip.timber_truck.crane_yaw = -0.4f * u::rad;
   b.equip.timber_truck.crane_yaw = 0.6f * u::rad;
-  a.equip.x_wing.wings_open = 0.0f * proportion[one];
-  b.equip.x_wing.wings_open = 1.0f * proportion[one];
   a.equip.plane.prop_angle = (PI2 - 0.2f) * u::rad;
   b.equip.plane.prop_angle = 0.2f * u::rad;
   a.equip.ice_cream_truck.cone_spin = 1.0f * u::rad;
   b.equip.ice_cream_truck.cone_spin = 2.0f * u::rad;
-  a.equip.ufo.rim_angle = 0.5f * u::rad;
-  b.equip.ufo.rim_angle = 1.5f * u::rad;
-  a.equip.ufo.beam_power = 0.0f * proportion[one];
-  b.equip.ufo.beam_power = 1.0f * proportion[one];
   a.equip.nasa_shuttle.bay_doors = 0.0f * proportion[one];
   b.equip.nasa_shuttle.bay_doors = 1.0f * proportion[one];
   a.equip.nasa_shuttle.elevon_pitch = -0.2f * u::rad;
@@ -1959,8 +1932,6 @@ MOPPE_TEST (blend_interpolates_all_special_vehicle_equipment) {
     1e-4f);
   MOPPE_CHECK_NEAR (
     radians_value (mid.equip.timber_truck.crane_yaw), 0.1f, 1e-4f);
-  MOPPE_CHECK_NEAR (
-    mid.equip.x_wing.wings_open.numerical_value_in (one), 0.5f, 1e-4f);
   // Prop angle wraps across 0 rather than swinging backward through PI.
   MOPPE_CHECK_NEAR (
     std::remainder (radians_value (mid.equip.plane.prop_angle), PI2),
@@ -1968,9 +1939,6 @@ MOPPE_TEST (blend_interpolates_all_special_vehicle_equipment) {
     1e-4f);
   MOPPE_CHECK_NEAR (
     radians_value (mid.equip.ice_cream_truck.cone_spin), 1.5f, 1e-4f);
-  MOPPE_CHECK_NEAR (radians_value (mid.equip.ufo.rim_angle), 1.0f, 1e-4f);
-  MOPPE_CHECK_NEAR (
-    mid.equip.ufo.beam_power.numerical_value_in (one), 0.5f, 1e-4f);
   MOPPE_CHECK_NEAR (
     mid.equip.nasa_shuttle.bay_doors.numerical_value_in (one), 0.5f, 1e-4f);
   MOPPE_CHECK_NEAR (

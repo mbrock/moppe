@@ -114,23 +114,6 @@ namespace moppe::game {
     seconds_t crane_recovery {};
   };
 
-  // One glowing red laser bolt fired from the LEGO X-Wing's wingtip cannons.
-  struct LaserBolt {
-    position_t position {};
-    velocity_t velocity {};
-    seconds_t age = 0.0f * u::s;
-    seconds_t lifetime = 1.4f * u::s;
-  };
-
-  // S-foil wing opening, thruster glow, and laser fire state of the brick-built
-  // LEGO X-Wing Starfighter.
-  struct XWingEquip {
-    proportion_t wings_open = 0.0f * proportion[one];
-    bool attack_position = false;
-    seconds_t fire_cooldown = 0.0f * u::s;
-    std::vector<LaserBolt> bolts;
-  };
-
   // One billowing skywriting smoke puff trailing behind the bush plane.
   struct PlaneSmokePuff {
     position_t position {};
@@ -172,14 +155,6 @@ namespace moppe::game {
     radians_t cone_spin = 0.0f * u::rad;
     seconds_t spark_timer = 0.0f * u::s;
     std::vector<ConfettiSpark> sparks;
-  };
-
-  // Rim spin, neon disco lights, and glowing tractor beam of the Flying Saucer.
-  struct UfoEquip {
-    radians_t rim_angle = 0.0f * u::rad;
-    bool lights_on = true;
-    bool beam_on = false;
-    proportion_t beam_power = 0.0f * proportion[one];
   };
 
   // One billowing launchpad steam-suppression or high-altitude exhaust puff
@@ -233,11 +208,9 @@ namespace moppe::game {
     RallyCarEquip rally_car {};
     GarbageTruckEquip garbage_truck {};
     TimberTruckEquip timber_truck {};
-    XWingEquip x_wing {};
     PlaneEquip plane {};
     MonsterTruckEquip monster_truck {};
     IceCreamTruckEquip ice_cream_truck {};
-    UfoEquip ufo {};
     NasaShuttleEquip nasa_shuttle {};
     PoliceCarEquip police_car {};
   };

@@ -597,51 +597,6 @@ namespace moppe::game {
     }
 
     void
-    step_x_wing (GameSession& session, const InputFrame& input, seconds_t dt) {
-      GameLogicState& state = session.logic ();
-      XWingEquip& equip = state.m_equip.x_wing;
-      const mov::Helicopter& xwing = session.x_wing ();
-      const bool flying = state.m_doing == Doing::driving (Machine::x_wing);
-
-      // Automatically split the 4 LEGO S-foils into X attack position in flight
-      // or whenever toggled with R!
-      const bool want_open = equip.attack_position ||
-                             (flying && !xwing.grounded ()) ||
-                             xwing.rotor () > 0.65f * proportion[one];
-      approach (equip.wings_open,
-                (want_open ? 1.0f : 0.0f) * proportion[one],
-                3.6f / u::s,
-                dt);
-
-      equip.fire_cooldown = std::max (0.0f * u::s, equip.fire_cooldown - dt);
-      if (flying && input.use_held && equip.fire_cooldown <= 0.0f * u::s) {
-        equip.fire_cooldown = 0.22f * u::s;
-        equip.attack_position = true;
-        const direction_t fwd = xwing.forward ();
-        const velocity_t bolt_vel =
-          xwing.velocity () + velocity (direction_value (fwd) * 115.0f);
-        for (const displacement_t& tip : x_wing_muzzles (equip.wings_open)) {
-          const position_t muzzle = xwing.point (tip);
-          equip.bolts.push_back (LaserBolt {
-            .position = muzzle,
-            .velocity = bolt_vel,
-            .age = 0.0f * u::s,
-            .lifetime = 1.3f * u::s,
-          });
-        }
-        trim_oldest (equip.bolts, 64);
-      }
-
-      for (LaserBolt& b : equip.bolts) {
-        b.age += dt;
-        b.position =
-          b.position + quantity_cast<isq::position_vector> (b.velocity * dt);
-      }
-      std::erase_if (equip.bolts,
-                     [] (const LaserBolt& b) { return b.age >= b.lifetime; });
-    }
-
-    void
     step_plane (GameSession& session, const InputFrame& input, seconds_t dt) {
       GameLogicState& state = session.logic ();
       PlaneEquip& equip = state.m_equip.plane;
@@ -759,23 +714,6 @@ namespace moppe::game {
       std::erase_if (equip.sparks, [] (const ConfettiSpark& sp) {
         return sp.age >= sp.lifetime;
       });
-    }
-
-    void
-    step_ufo (GameSession& session, const InputFrame& input, seconds_t dt) {
-      GameLogicState& state = session.logic ();
-      UfoEquip& equip = state.m_equip.ufo;
-      const bool flying = state.m_doing == Doing::driving (Machine::ufo);
-      equip.beam_on = flying && input.use_held;
-      const radians_per_second_t rim_rate =
-        (equip.beam_on ? 5.5f : (flying ? 2.6f : 0.8f)) * (u::rad / u::s);
-      equip.rim_angle =
-        std::fmod (radians_value (equip.rim_angle + rim_rate * dt), PI2) *
-        u::rad;
-      approach (equip.beam_power,
-                (equip.beam_on ? 1.0f : 0.0f) * proportion[one],
-                5.5f / u::s,
-                dt);
     }
 
     void step_nasa_shuttle (GameSession& session,
@@ -1150,11 +1088,9 @@ namespace moppe::game {
     step_rally_car (session, input, dt, demo_mode);
     step_garbage_truck (session, input, dt);
     step_timber_truck (session, input, dt, total_time, ground);
-    step_x_wing (session, input, dt);
     step_plane (session, input, dt);
     step_monster_truck (session, input, dt);
     step_ice_cream_truck (session, input, dt, total_time);
-    step_ufo (session, input, dt);
     step_nasa_shuttle (session, input, dt, total_time);
     step_heli_bucket (session, dt, total_time, ground, systems);
     result.wildfire_extinguished = systems.wildfire.take_extinguished_notice ();

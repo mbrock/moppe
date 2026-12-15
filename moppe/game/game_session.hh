@@ -68,25 +68,16 @@ namespace moppe::game {
       return m_fleet;
     }
 
-    mov::Vehicle& bike () noexcept {
-      return m_fleet.bike;
-    }
-    const mov::Vehicle& bike () const noexcept {
-      return m_fleet.bike;
-    }
+#define MOPPE_MACHINE(name, body, ...)                                         \
+  mov::body& name () noexcept {                                                \
+    return m_fleet.name;                                                       \
+  }                                                                            \
+  const mov::body& name () const noexcept {                                    \
+    return m_fleet.name;                                                       \
+  }
+#include <moppe/game/machines.inc>
+#undef MOPPE_MACHINE
 
-    mov::Vehicle& mountain_bike () noexcept {
-      return m_fleet.mountain_bike;
-    }
-    const mov::Vehicle& mountain_bike () const noexcept {
-      return m_fleet.mountain_bike;
-    }
-    mov::Vehicle& long_john () noexcept {
-      return m_fleet.long_john;
-    }
-    const mov::Vehicle& long_john () const noexcept {
-      return m_fleet.long_john;
-    }
     // The bike being ridden, the motocross, the mountainbike, or the Long
     // John, or the motocross when none is.
     mov::Vehicle& ridden_bike () noexcept {
@@ -102,127 +93,6 @@ namespace moppe::game {
              : m_logic.m_doing == Doing::driving (Machine::long_john)
                ? m_fleet.long_john
                : m_fleet.bike;
-    }
-
-    mov::Car& jeep () noexcept {
-      return m_fleet.jeep;
-    }
-    const mov::Car& jeep () const noexcept {
-      return m_fleet.jeep;
-    }
-
-    mov::Car& fire_truck () noexcept {
-      return m_fleet.fire_truck;
-    }
-    const mov::Car& fire_truck () const noexcept {
-      return m_fleet.fire_truck;
-    }
-    mov::Car& pickup () noexcept {
-      return m_fleet.pickup;
-    }
-    const mov::Car& pickup () const noexcept {
-      return m_fleet.pickup;
-    }
-    mov::Car& harvester () noexcept {
-      return m_fleet.harvester;
-    }
-    const mov::Car& harvester () const noexcept {
-      return m_fleet.harvester;
-    }
-    mov::Car& rally_car () noexcept {
-      return m_fleet.rally_car;
-    }
-    const mov::Car& rally_car () const noexcept {
-      return m_fleet.rally_car;
-    }
-    mov::Car& garbage_truck () noexcept {
-      return m_fleet.garbage_truck;
-    }
-    const mov::Car& garbage_truck () const noexcept {
-      return m_fleet.garbage_truck;
-    }
-    mov::Car& timber_truck () noexcept {
-      return m_fleet.timber_truck;
-    }
-    const mov::Car& timber_truck () const noexcept {
-      return m_fleet.timber_truck;
-    }
-    mov::Helicopter& x_wing () noexcept {
-      return m_fleet.x_wing;
-    }
-    const mov::Helicopter& x_wing () const noexcept {
-      return m_fleet.x_wing;
-    }
-    mov::Helicopter& plane () noexcept {
-      return m_fleet.plane;
-    }
-    const mov::Helicopter& plane () const noexcept {
-      return m_fleet.plane;
-    }
-    mov::Car& monster_truck () noexcept {
-      return m_fleet.monster_truck;
-    }
-    const mov::Car& monster_truck () const noexcept {
-      return m_fleet.monster_truck;
-    }
-    mov::Car& ice_cream_truck () noexcept {
-      return m_fleet.ice_cream_truck;
-    }
-    const mov::Car& ice_cream_truck () const noexcept {
-      return m_fleet.ice_cream_truck;
-    }
-    mov::Helicopter& ufo () noexcept {
-      return m_fleet.ufo;
-    }
-    const mov::Helicopter& ufo () const noexcept {
-      return m_fleet.ufo;
-    }
-    mov::Helicopter& nasa_shuttle () noexcept {
-      return m_fleet.nasa_shuttle;
-    }
-    const mov::Helicopter& nasa_shuttle () const noexcept {
-      return m_fleet.nasa_shuttle;
-    }
-    mov::Car& police_car () noexcept {
-      return m_fleet.police_car;
-    }
-    const mov::Car& police_car () const noexcept {
-      return m_fleet.police_car;
-    }
-
-    mov::Helicopter& helicopter () noexcept {
-      return m_fleet.helicopter;
-    }
-    const mov::Helicopter& helicopter () const noexcept {
-      return m_fleet.helicopter;
-    }
-
-    mov::Tractor& tractor () noexcept {
-      return m_fleet.tractor;
-    }
-    const mov::Tractor& tractor () const noexcept {
-      return m_fleet.tractor;
-    }
-
-    mov::Car& caddy () noexcept {
-      return m_fleet.caddy;
-    }
-    const mov::Car& caddy () const noexcept {
-      return m_fleet.caddy;
-    }
-
-    mov::Boat& boat () noexcept {
-      return m_fleet.boat;
-    }
-    const mov::Boat& boat () const noexcept {
-      return m_fleet.boat;
-    }
-
-    mov::JetSki& jet_ski () noexcept {
-      return m_fleet.jet_ski;
-    }
-    const mov::JetSki& jet_ski () const noexcept {
-      return m_fleet.jet_ski;
     }
 
     mov::Glider& glider () noexcept {

@@ -514,7 +514,7 @@ For flight, start with `MOPPE_OPENING=none MOPPE_DEMO=nasa_shuttle`.
 Send `shuttle` four seconds after the first world frame for a 43-second
 flight with two banks, or `long-shuttle` for another 101 seconds at
 full throttle. Both routes end with `remote stick off`. For the
-autopilot, launch with `MOPPE_DEMO=plane` or `MOPPE_DEMO=x_wing` and
+autopilot, launch with `MOPPE_DEMO=plane` and
 leave the controls alone for 55 seconds. Analyze either with
 `tools/frame-hitches plane BEFORE.log AFTER.log`. It sets aside the
 first 480 turns after loading for takeoff.

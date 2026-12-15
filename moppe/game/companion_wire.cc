@@ -17,7 +17,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 33;
+      constexpr std::uint8_t wire_version = 34;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -80,60 +80,12 @@ namespace moppe::game {
 
       // What the player is doing, one byte on the wire.
       constexpr Doing doing_bytes[] = {
-        Doing::driving (Machine::bike),
-        Doing::on_foot (),
-        Doing::gliding (),
-        Doing::driving (Machine::jeep),
-        Doing::riding_along (Machine::jeep),
-        Doing::driving (Machine::helicopter),
-        Doing::driving (Machine::tractor),
-        Doing::driving (Machine::caddy),
-        Doing::driving (Machine::mountain_bike),
-        Doing::driving (Machine::boat),
-        Doing::driving (Machine::long_john),
-        Doing::driving (Machine::jet_ski),
-        Doing::on_the_bus (),
-        Doing::riding_along (Machine::bike),
-        Doing::riding_along (Machine::tractor),
-        Doing::riding_along (Machine::caddy),
-        Doing::riding_along (Machine::helicopter),
-        Doing::riding_along (Machine::mountain_bike),
-        Doing::riding_along (Machine::boat),
-        Doing::riding_along (Machine::long_john),
-        Doing::riding_along (Machine::jet_ski),
-        Doing::driving (Machine::snowmobile),
-        Doing::riding_along (Machine::snowmobile),
-        Doing::pogoing (),
-        Doing::parachuting (),
-        Doing::driving (Machine::fire_truck),
-        Doing::riding_along (Machine::fire_truck),
-        Doing::driving (Machine::pickup),
-        Doing::riding_along (Machine::pickup),
-        Doing::driving (Machine::harvester),
-        Doing::riding_along (Machine::harvester),
-        Doing::driving (Machine::rally_car),
-        Doing::riding_along (Machine::rally_car),
-        Doing::driving (Machine::garbage_truck),
-        Doing::riding_along (Machine::garbage_truck),
-        Doing::driving (Machine::timber_truck),
-        Doing::riding_along (Machine::timber_truck),
-        Doing::driving (Machine::x_wing),
-        Doing::riding_along (Machine::x_wing),
-        Doing::driving (Machine::plane),
-        Doing::riding_along (Machine::plane),
-        Doing::driving (Machine::monster_truck),
-        Doing::riding_along (Machine::monster_truck),
-        Doing::driving (Machine::ice_cream_truck),
-        Doing::riding_along (Machine::ice_cream_truck),
-        Doing::driving (Machine::ufo),
-        Doing::riding_along (Machine::ufo),
-        Doing::driving (Machine::spaceship),
-        Doing::riding_along (Machine::spaceship),
-        Doing::driving (Machine::nasa_shuttle),
-        Doing::riding_along (Machine::nasa_shuttle),
-        Doing::driving (Machine::police_car),
-        Doing::riding_along (Machine::police_car),
-        Doing::on_the_train (),
+#define MOPPE_MACHINE(name, ...)                                               \
+  Doing::driving (Machine::name), Doing::riding_along (Machine::name),
+#include <moppe/game/machines.inc>
+#undef MOPPE_MACHINE
+        Doing::on_foot (),      Doing::gliding (),     Doing::on_the_bus (),
+        Doing::pogoing (),      Doing::parachuting (), Doing::on_the_train (),
         Doing::on_the_ferry (),
       };
 
@@ -532,11 +484,6 @@ namespace moppe::game {
             tt.log_count = logs;
           }
         }
-        if (mask & (1u << static_cast<unsigned> (Machine::x_wing))) {
-          auto& xw = equip.x_wing;
-          io.bit_flags (xw.attack_position);
-          io.clamped (xw.wings_open, unit_lo, unit_hi);
-        }
         if (mask & (1u << static_cast<unsigned> (Machine::plane))) {
           auto& pl = equip.plane;
           io.bit_flags (pl.lights_on, pl.smoke_on);
@@ -551,12 +498,6 @@ namespace moppe::game {
           auto& ic = equip.ice_cream_truck;
           io.bit_flags (ic.lights_on, ic.party_on);
           io.field (ic.cone_spin);
-        }
-        if (mask & (1u << static_cast<unsigned> (Machine::ufo))) {
-          auto& ufo = equip.ufo;
-          io.bit_flags (ufo.lights_on, ufo.beam_on);
-          io.field (ufo.rim_angle);
-          io.clamped (ufo.beam_power, unit_lo, unit_hi);
         }
         if (mask & (1u << static_cast<unsigned> (Machine::nasa_shuttle))) {
           auto& ns = equip.nasa_shuttle;

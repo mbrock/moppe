@@ -205,11 +205,6 @@ namespace moppe::game {
                                      player.equip->timber_truck,
                                      frame.camera.position,
                                      frame.lighting.time);
-        render_x_wing_glows (r,
-                             player.fleet->x_wing,
-                             player.equip->x_wing,
-                             frame.camera.position,
-                             frame.lighting.time);
         render_plane_glows (r,
                             player.fleet->plane,
                             player.equip->plane,
@@ -225,11 +220,6 @@ namespace moppe::game {
                                       player.equip->ice_cream_truck,
                                       frame.camera.position,
                                       frame.lighting.time);
-        render_ufo_glows (r,
-                          player.fleet->ufo,
-                          player.equip->ufo,
-                          frame.camera.position,
-                          frame.lighting.time);
         render_nasa_shuttle_glows (r,
                                    player.fleet->nasa_shuttle,
                                    player.equip->nasa_shuttle,

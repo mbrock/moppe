@@ -726,10 +726,11 @@ namespace moppe::game {
       if (speed > 8.0f * u::m / u::s)
         drive = (ahead < 0.5f * near ? 0.3f : 0.6f) * control_signal[one];
     }
-    const Vec3& h = direction_value (heading);
-    const Vec3& w = direction_value (want);
-    const Vec3 right (-h[2], 0.0f, h[0]);
-    const radians_t bearing = std::atan2 (dot (w, right), dot (w, h)) * u::rad;
+    const direction_t right = -left_of (heading);
+    const radians_t bearing =
+      std::atan2 (dot (want, right).numerical_value_in (one),
+                  dot (want, heading).numerical_value_in (one)) *
+      u::rad;
     return {
       .turn = std::clamp (2.2f * radians_value (bearing), -1.0f, 1.0f) *
               control_signal[one],
@@ -899,11 +900,9 @@ namespace moppe::game {
            lot.session.police_car ().position (),
            lot.session.garbage_truck ().position (),
            lot.session.timber_truck ().position (),
-           lot.session.x_wing ().position (),
            lot.session.plane ().position (),
            lot.session.monster_truck ().position (),
            lot.session.ice_cream_truck ().position (),
-           lot.session.ufo ().position (),
            lot.session.long_john ().position (),
            lot.session.mountain_bike ().position () }) {
       const plan_displacement_t apart =
@@ -1073,28 +1072,6 @@ namespace moppe::game {
     report_parked (lot, "timber truck", at, "at the forest edge");
   }
 
-  void Parking::park_x_wing (const ParkingLot& lot) const {
-    lot.session.x_wing ().set_trunks (&lot.trunks);
-    if (lot.base && lot.base->has_x_wing_spot) {
-      lot.session.x_wing ().place (lot.base->x_wing_spot,
-                                   lot.base->x_wing_forward);
-      report_parked (lot,
-                     "Lego X-Wing",
-                     lot.base->x_wing_spot,
-                     "in a secluded mossy forest clearing");
-      return;
-    }
-    const auto [heading, side] = bike_frame (lot);
-    const direction_t facing = toward (heading, -side, 0.15f);
-    const position_t seed = moved (
-      moved (lot.session.bike ().position (), along (side, -24.0f * u::m)),
-      along (heading, -36.0f * u::m));
-    const position_t at = open_ground_clear_of_base (
-      lot, seed, 5.2f * u::m, 1.0f * u::m, 95.0f * u::m);
-    lot.session.x_wing ().place (at, facing);
-    report_parked (lot, "Lego X-Wing", at, "ready for takeoff");
-  }
-
   void Parking::park_plane (const ParkingLot& lot) const {
     lot.session.plane ().set_trunks (&lot.trunks);
     if (lot.base && lot.base->runway.valid) {
@@ -1139,25 +1116,6 @@ namespace moppe::game {
     report_parked (lot, "monster truck", at, "ready to crush");
   }
 
-  void Parking::park_ufo (const ParkingLot& lot) const {
-    lot.session.ufo ().set_trunks (&lot.trunks);
-    if (lot.base && lot.base->has_ufo_spot) {
-      lot.session.ufo ().place (lot.base->ufo_spot, lot.base->ufo_forward);
-      report_parked (
-        lot, "UFO", lot.base->ufo_spot, "landed on a high ridge clearing");
-      return;
-    }
-    const auto [heading, side] = bike_frame (lot);
-    const direction_t facing = toward (heading, side, 0.25f);
-    const position_t seed = moved (
-      moved (lot.session.bike ().position (), along (side, 22.0f * u::m)),
-      along (heading, -42.0f * u::m));
-    const position_t at = open_ground_clear_of_base (
-      lot, seed, 5.2f * u::m, 1.0f * u::m, 95.0f * u::m);
-    lot.session.ufo ().place (at, facing);
-    report_parked (lot, "UFO", at, "hovered in from orbit");
-  }
-
   void Parking::park_spaceship (const ParkingLot& lot) const {
     auto& shuttle = lot.session.fleet ().spaceship;
     shuttle.set_trunks (&lot.trunks);
@@ -1193,8 +1151,6 @@ namespace moppe::game {
     park_harvester (lot);
     park_timber_truck (lot);
     park_monster_truck (lot);
-    park_x_wing (lot);
-    park_ufo (lot);
 
     // The three service vehicles share a row outside the trailhead when
     // there are too few village stops or safe pull-outs along the roads.

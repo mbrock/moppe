@@ -1,6 +1,9 @@
 #include <moppe/game/air_mail.hh>
+#include <moppe/game/caddy_render.hh>
+#include <moppe/game/helicopter_render.hh>
 #include <moppe/game/opening.hh>
 #include <moppe/game/police_car_render.hh>
+#include <moppe/game/sling.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/world_ground.hh>
 
@@ -81,14 +84,31 @@ namespace moppe::game {
     load.wheel_spin = seconds_value (time) * 4.0f * u::rad;
     const auto lag =
       ease (4.0f * u::s, 1.65f * u::s) - ease (5.65f * u::s, 0.95f * u::s);
-    HelicopterPose saucer;
-    saucer.forward = course;
-    saucer.position = at (run, 0.0f * u::m, y + (8.5f + 12.0f * lag) * u::m);
-    UfoEquip lights;
-    lights.rim_angle = seconds_value (time) * 3.5f * u::rad;
-    lights.beam_power = (1.0f - ease (3.85f * u::s, 0.15f * u::s) +
-                         ease (6.25f * u::s, 0.25f * u::s)) *
-                        proportion[one];
+    const Machine machine = cargo == Cargo::Police ? Machine::police_car
+                            : cargo == Cargo::Monster
+                              ? Machine::monster_truck
+                              : Machine::ice_cream_truck;
+    const auto& kind = machine_kind (machine);
+    HelicopterPose helicopter;
+    helicopter.forward = course;
+    helicopter.position = at (run,
+                              0.0f * u::m,
+                              y + sling_line + y_of (kind.ring) -
+                                y_of (sling_hook ()) + 12.0f * lag * u::m);
+    helicopter.rotor = time * (35.0f * u::rad / u::s);
+    helicopter.tail = 4.0f * helicopter.rotor;
+    std::optional<SlingPose> sling;
+    if (time < 4.0f * u::s || time >= 6.9f * u::s) {
+      const MachineBody body { machine, load.position, load.forward, load.up };
+      sling.emplace ();
+      sling->hook =
+        MachineBody { Machine::helicopter, helicopter.position, course }.point (
+          sling_hook ());
+      sling->ring = body.point (kind.ring);
+      for (std::size_t i = 0; i < kind.legs.size (); ++i)
+        sling->legs[i] = body.point (kind.legs[i]);
+      sling->taut = true;
+    }
 
     // Keep the camera on the same side of the flight line across cuts.
     const int index = shot_index ();
@@ -120,14 +140,16 @@ namespace moppe::game {
                                       position_value (target),
                                       direction_value (up)),
                .field_of_view = lens },
-             saucer,
+             helicopter,
              load,
-             lights };
+             sling };
   }
 
   void AirMail::draw (const FleetScene& scene) const {
     const auto frame = shot ();
-    render_ufo (scene, frame.saucer, {}, frame.lights, 0xA10000);
+    render_helicopter (scene.r, frame.helicopter, 0xA10000);
+    if (frame.sling)
+      render_sling (scene.dl, *frame.sling);
     switch (cargo) {
     case Cargo::IceCream:
       render_ice_cream_truck (scene, frame.load, {}, {}, 0xA11000);
@@ -143,7 +165,6 @@ namespace moppe::game {
 
   void AirMail::glow (render::Renderer& r, const position_t& eye) const {
     const auto frame = shot ();
-    render_ufo_glows (r, frame.saucer, frame.lights, eye, time);
     switch (cargo) {
     case Cargo::IceCream:
       render_ice_cream_truck_glows (r, frame.load, {}, eye, time);
