@@ -158,11 +158,20 @@
 (define-shader-function boulder-corner (b unit i)
   (boulder-sculpt b unit))
 
-(define-shader-function boulder-world (b p)
+;;; Differentiate in the stone's own frame. Near the outer edge of
+;;; an 80 km map, adding a radius to the centre first can make two
+;;; samples identical. A zero normal then poisons the temporal history.
+(define-shader-function boulder-offset (b p)
   (let* ((local (* p (boulder-shape-stretch b) (boulder-shape-radius b))))
-    (+ (boulder-shape-centre b) (* (boulder-shape-right b) (swizzle local :x))
+    (+ (* (boulder-shape-right b) (swizzle local :x))
        (* (boulder-shape-up b) (swizzle local :y))
        (* (boulder-shape-forward b) (swizzle local :z)))))
+
+(define-shader-function boulder-world (b p)
+  (+ (boulder-shape-centre b) (boulder-offset b p)))
+
+(define-shader-function boulder-normal (v fallback)
+  (if (> (dot v v) 1.0e-20) (normalize v) fallback))
 
 (define-shader-abstraction rock-corner (corners b i)
   `(boulder-corner ,b (swizzle (buffer-element ,corners ,i) :xyz) ,i))
@@ -172,7 +181,7 @@
      :inputs ((vertex-index :uint :built-in :vertex-index)
               (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
-               (world-position :vec3 :location 0)
+               (relative :vec3 :location 0)
                (albedo :vec3 :location 1 :interpolation :flat)
                (moisture :float :location 2 :interpolation :flat)
                (rise :float :location 3)
@@ -201,17 +210,18 @@
          ;; boulders; vertices 0..11 are the coarse icosahedron corners.
          (unit (normalize (swizzle (buffer-element corners vertex-index) :xyz)))
          (p (boulder-sculpt b unit))
-         (stone (boulder-world b p))
+         (offset (boulder-offset b p))
+         (stone (+ (boulder-shape-centre b) offset))
          ;; Analytic tangent finite-difference normal on the sculpted rock.
          (ref (if (< (abs (swizzle unit :y)) 0.90)
                   (vec3 0.0 1.0 0.0) (vec3 1.0 0.0 0.0)))
          (t1 (normalize (cross3 ref unit)))
          (t2 (normalize (cross3 unit t1)))
          (eps 0.045)
-         (s1 (boulder-world b (boulder-sculpt b (normalize (+ unit (* t1 eps))))))
-         (s2 (boulder-world b (boulder-sculpt b (normalize (+ unit (* t2 eps))))))
-         (raw-n (normalize (cross3 (- s1 stone) (- s2 stone))))
-         (radial (normalize (- stone (boulder-shape-centre b))))
+         (s1 (boulder-offset b (boulder-sculpt b (normalize (+ unit (* t1 eps))))))
+         (s2 (boulder-offset b (boulder-sculpt b (normalize (+ unit (* t2 eps))))))
+         (radial (normalize offset))
+         (raw-n (boulder-normal (cross3 (- s1 offset) (- s2 offset)) radial))
          (sculpt-n (if (< (dot raw-n radial) 0.0) (* -1.0 raw-n) raw-n))
          (altitude (/ (- (swizzle rock :y) (swizzle relief :x))
                       (max (swizzle relief :y) 1.0)))
@@ -232,16 +242,18 @@
                        (min 0.065 (* 0.055 (swizzle rock :w)))))
          (cap (* snow (smoothstep -0.05 0.64 (swizzle radial :y))
                  (min 0.15 (* 0.20 (swizzle rock :w)))))
-         (point (+ stone
-                   (* (+ cap moss-lift)
-                      (+ (vec3 0.0 0.82 0.0) (* 0.18 radial)))))
+         (raised (+ offset
+                    (* (+ cap moss-lift)
+                       (+ (vec3 0.0 0.82 0.0) (* 0.18 radial)))))
+         (rel (+ (- (boulder-shape-centre b) (swizzle camera-position :xyz))
+                 raised))
          (seed (boulder-shape-seed b))
          (hue (- (tree-hash seed (uint 30)) 0.5))
          (value (+ 0.84 (* 0.26 (tree-hash seed (uint 31)))))
          (here-clip (* view-proj
-                       (vec4 (- point (swizzle camera-position :xyz)) 1.0))))
+                       (vec4 rel 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
-    (set-output world-position point)
+    (set-output relative rel)
     (set-output albedo (srgb (* (vec3 (+ 0.54 (* 0.08 hue)) 0.52
                                       (- 0.49 (* 0.08 hue)))
                                 value)))
@@ -253,12 +265,13 @@
     (set-output here here-clip)
     (set-output then
                 (* previous-view-proj
-                   (vec4 (- point (swizzle previous-camera-position :xyz))
-                         1.0)))))
+                   (vec4 (+ (- (boulder-shape-centre b)
+                               (swizzle previous-camera-position :xyz))
+                            raised) 1.0)))))
 
 (define-shader boulders-fragment
     (:stage :fragment
-     :inputs ((world-position :vec3 :location 0)
+     :inputs ((relative :vec3 :location 0)
               (albedo :vec3 :location 1 :interpolation :flat)
               (moisture :float :location 2 :interpolation :flat)
               (rise :float :location 3)
@@ -278,14 +291,16 @@
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
   (let* ((eye (swizzle camera-position :xyz))
-         (to-eye (- eye world-position))
+         (world-position (+ eye relative))
+         (to-eye (* -1.0 relative))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
          (view (/ to-eye dist))
          (light (swizzle sun-direction :xyz))
          ;; Blend sculpted vertex normal (76%) with crisp geometric cleavage
          ;; normal (24%) so boulders look genuinely sculpted, never PS1-faceted.
-         (facet-raw (normalize (cross3 (derivative-x world-position)
-                                       (derivative-y world-position))))
+         (facet-raw (boulder-normal (cross3 (derivative-x relative)
+                                            (derivative-y relative))
+                                    smooth-normal))
          (facet-n (if (< (dot facet-raw view) 0.0) (* -1.0 facet-raw) facet-raw))
          (sn0 (normalize smooth-normal))
          (sn (if (< (dot sn0 view) 0.0) (* -1.0 sn0) sn0))
