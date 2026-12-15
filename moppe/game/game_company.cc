@@ -88,9 +88,9 @@ namespace moppe {
       const direction_t heading = session ().bike ().forward ();
       const direction_t side =
         unit_direction (cross (Vec3 (0, 1, 0), direction_value (heading)));
-      session ().walker ().spawn (
-        place + quantity_cast<isq::position_vector> (along (side, 1.8f * u::m)),
-        heading);
+      const auto at = plan (place + quantity_cast<isq::position_vector> (
+                                      along (side, 1.8f * u::m)));
+      session ().walker ().spawn (world_ground ().on_ground (at), heading);
       logic ().m_fp_eye = session ().walker ().eye_position ();
       m_opening.reaim (session (), surface ());
     }

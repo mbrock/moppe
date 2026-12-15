@@ -10,9 +10,53 @@
 #include <array>
 
 namespace moppe::game::hiker_model {
-  inline constexpr model_mesh::Mesh body {
-    "hiker", 0u, 8424u, 0u, 16568u, false
-  };
+  inline constexpr model_mesh::Mesh body { "hiker", 0u,     10003u,
+                                           0u,      18922u, false };
+
+  inline constexpr model_mesh::Mesh clothes { "hiker", 0u,    899u,
+                                              0u,      1646u, false };
+  inline constexpr model_mesh::Mesh harness { "hiker", 899u, 294u,
+                                              1646u,   552u, false };
+  inline constexpr model_mesh::Mesh kerchief { "hiker", 1193u, 152u,
+                                               2198u,   292u,  false };
+  inline constexpr model_mesh::Mesh tails { "hiker", 1345u, 112u,
+                                            2490u,   212u,  false };
+  inline constexpr model_mesh::Mesh arms { "hiker", 1457u, 944u,
+                                           2702u,   1804u, false };
+  inline constexpr model_mesh::Mesh legs { "hiker", 2401u, 1932u,
+                                           4506u,   3660u, false };
+  inline constexpr model_mesh::Mesh pack { "hiker", 4333u, 1160u,
+                                           8166u,   2180u, false };
+  inline constexpr model_mesh::Mesh tabs { "hiker", 5493u, 60u,
+                                           10346u,  112u,  false };
+  inline constexpr model_mesh::Mesh face { "hiker", 5553u, 1396u,
+                                           10458u,  2656u, false };
+  inline constexpr model_mesh::Mesh eyes { "hiker", 6949u, 140u,
+                                           13114u,  264u,  false };
+  inline constexpr model_mesh::Mesh pupils { "hiker", 7089u, 252u,
+                                             13378u,  480u,  false };
+  inline constexpr model_mesh::Mesh fingers { "hiker", 7341u, 416u,
+                                              13858u,  792u,  false };
+  inline constexpr model_mesh::Mesh expression { "hiker", 7757u, 162u,
+                                                 14650u,  304u,  false };
+  inline constexpr model_mesh::Mesh beard { "hiker", 7919u, 396u,
+                                            14954u,  748u,  false };
+  inline constexpr model_mesh::Mesh moustache { "hiker", 8315u, 60u,
+                                                15702u,  112u,  false };
+  inline constexpr model_mesh::Mesh goatee { "hiker", 8375u, 72u,
+                                             15814u,  140u,  false };
+  inline constexpr model_mesh::Mesh cap { "hiker", 8447u, 274u,
+                                          15954u,  520u,  false };
+  inline constexpr model_mesh::Mesh crop { "hiker", 8721u, 216u,
+                                           16474u,  408u,  false };
+  inline constexpr model_mesh::Mesh quiff { "hiker", 8937u, 348u,
+                                            16882u,  668u,  false };
+  inline constexpr model_mesh::Mesh bun { "hiker", 9285u, 320u,
+                                          17550u,  612u,  false };
+  inline constexpr model_mesh::Mesh frames { "hiker", 9605u, 334u,
+                                             18162u,  640u,  false };
+  inline constexpr model_mesh::Mesh lenses { "hiker", 9939u, 64u,
+                                             18802u,  120u,  false };
 
   inline constexpr std::array<figure::Frame, figure::bone_count> rest_frames { {
     // pelvis
@@ -97,11 +141,14 @@ namespace moppe::game::hiker_model {
       { 0.9932f, 0.114f, -0.0257f } },
   } };
 
-  inline constexpr std::array<const char*, 19> palette_names {
-    "sandal", "skin",   "bedroll",   "cap_dark",    "hair",
-    "buckle", "button", "cap",       "jacket_dark", "eye",
-    "glint",  "jacket", "pack_dark", "nose",        "pack",
-    "strap",  "sole",   "denim",     "denim_dark",
+  inline constexpr std::array<const char*, 34> palette_names {
+    "strap",        "buckle",   "leather",     "button",        "jacket_dark",
+    "jacket",       "skin",     "wool",        "kerchief_dark", "kerchief",
+    "ivory",        "lace",     "ink",         "sole",          "denim",
+    "denim_dark",   "welt",     "pack",        "pack_dark",     "bedroll",
+    "bedroll_dark", "nose",     "skin_shadow", "hair",          "hair_light",
+    "lip",          "freckle",  "eye",         "glint",         "iris",
+    "hair_dark",    "cap_dark", "cap",         "lens",
   };
 }
 

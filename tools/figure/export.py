@@ -4,10 +4,11 @@
 
 Evaluates every mesh parented to the rig with its modifiers (subdivision,
 bevels) in the rig's rest pose, and writes compressed Arrow IPC bundles under
-data/models/hiker/{vertices,triangles,paints,skin}.arrows in the game's frame
+data/models/hiker/{vertices,triangles,paints,skin,shapes}.arrows in the game's frame
 (x right, y up, z forward): each vertex with its smooth normal and up to four
 bone weights, triangles with a paint index, and the palette as display colours.
-Writes the 16 bone rest frames, material names, and assembly slice to the tiny
+The shapes bundle holds the matching closed hand and focused face vertices.
+Writes the 16 bone rest frames, material names, and assembly slices to the tiny
 header-only moppe/game/hiker_model.hh. The game skins by mapping every rest
 frame onto the frame it builds from the posed skeleton; see game/figure.hh.
 """
@@ -17,6 +18,8 @@ import os
 import struct
 
 import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 import moppe_export
 import numpy as np
 import pyarrow as pa
@@ -35,8 +38,43 @@ BONES = [
 ]
 INFLUENCES = 4
 
-# Principled BSDF defaults matching export_model.py.
-SURFACE_DEFAULTS = (0.0, 0.8, 0.0, 0.03, 0.0, 1.5, 0.0, 0.0)
+# Contiguous runs allow a cap or a beard to come off without per-face
+# visibility tests. The names double as C++ identifiers.
+GROUPS = ("clothes", "harness", "kerchief", "tails", "arms", "legs",
+          "pack", "tabs", "face", "eyes", "pupils", "fingers", "expression",
+          "beard", "moustache",
+          "goatee", "cap", "crop", "quiff", "bun", "frames", "lenses")
+SHAPES = {"fingers": "Grip", "expression": "Focus"}
+
+
+def visibility(positions, normals, triangles):
+    """Short-range ambient visibility in the bind pose.
+
+    Keep the reach short enough that e.g. the hands beside the thighs
+    don't leave a shadow on the shorts when the arms swing away.
+    """
+    tree = BVHTree.FromPolygons(positions, triangles, all_triangles=True)
+    rays = 32
+    reach = .072
+    samples = []
+    for i in range(rays):
+        angle = math.pi * (3 - math.sqrt(5)) * i
+        r = math.sqrt((i+.5) / rays)
+        samples.append((r*math.cos(angle), r*math.sin(angle),
+                        math.sqrt(1-r*r)))
+    values = []
+    for p, n in zip(positions, normals):
+        n = Vector(n)
+        x = n.orthogonal().normalized()
+        y = n.cross(x)
+        origin = Vector(p) + .0015*n
+        shade = 0
+        for a, b, c in samples:
+            distance = tree.ray_cast(origin, x*a+y*b+n*c, reach)[3]
+            if distance is not None:
+                shade += (1-distance/reach)**2
+        values.append(1 - .85*shade/rays)
+    return np.array(values, dtype=np.float32)
 
 
 def game(v):
@@ -133,9 +171,6 @@ def make_skin_batch(bones, weights):
 def main():
     rig = bpy.data.objects["hiker_rig"]
     rig.data.pose_position = "REST"
-    graph = bpy.context.evaluated_depsgraph_get()
-    graph.update()
-
     palette = []
     positions = []
     normals = []
@@ -143,9 +178,38 @@ def main():
     bone_weights = []
     corners = []
     paint_ids = []
+
+    def group(obj):
+        return obj.get("hiker_group", "clothes")
+
+    ranges = {}
     parts = sorted((o for o in rig.children if o.type == "MESH"),
-                   key=lambda o: o.name)
+                   key=lambda o: (GROUPS.index(group(o)), o.name))
+    # Include wardrobe pieces hidden in the editor. Evaluate the two
+    # shape keys separately from the basis, in identical vertex order.
+    keys = [(o, o.data.shape_keys.key_blocks[SHAPES[group(o)]])
+            for o in parts if group(o) in SHAPES]
     for obj in parts:
+        obj.hide_set(False)
+    for obj, key in keys:
+        key.value = 1.0
+    graph = bpy.context.evaluated_depsgraph_get()
+    graph.update()
+    shape_positions, shape_normals = [], []
+    for obj, key in keys:
+        evaluated = obj.evaluated_get(graph)
+        mesh = evaluated.to_mesh()
+        to_rig = rig.matrix_world.inverted() @ obj.matrix_world
+        turn = to_rig.to_3x3()
+        for v in mesh.vertices:
+            shape_positions.append(game(to_rig @ v.co))
+            shape_normals.append(game((turn @ v.normal).normalized()))
+        evaluated.to_mesh_clear()
+    for obj, key in keys:
+        key.value = 0.0
+    graph.update()
+    for obj in parts:
+        ranges.setdefault(group(obj), [len(positions), len(corners)])
         evaluated = obj.evaluated_get(graph)
         mesh = evaluated.to_mesh()
         to_rig = rig.matrix_world.inverted() @ obj.matrix_world
@@ -170,15 +234,32 @@ def main():
             bone_indices.append([b for _, b in weights])
             bone_weights.append([w for w, _ in weights])
         mesh.calc_loop_triangles()
+        # Runtime packs one colour per skinned vertex. Split seams on
+        # multi-material objects while retaining the smooth normal.
+        owners = {}
+        splits = {}
         for t in mesh.loop_triangles:
             mat = mesh.materials[t.material_index]
             colour = tuple(round(to_display(c), 4)
                            for c in mat.diffuse_color[:3])
             if (mat.name, colour) not in palette:
                 palette.append((mat.name, colour))
-            corners.append((base + t.vertices[0], base + t.vertices[1],
-                            base + t.vertices[2]))
-            paint_ids.append(palette.index((mat.name, colour)))
+            paint = palette.index((mat.name, colour))
+            triangle = []
+            for local in t.vertices:
+                index = base + local
+                if owners.setdefault(index, paint) != paint:
+                    key = (index, paint)
+                    if key not in splits:
+                        splits[key] = len(positions)
+                        for stream in (positions, normals, bone_indices,
+                                       bone_weights):
+                            stream.append(stream[index])
+                    index = splits[key]
+                triangle.append(index)
+            corners.append(tuple(triangle))
+            paint_ids.append(paint)
+        ranges[group(obj)][2:] = [len(positions), len(corners)]
         evaluated.to_mesh_clear()
     rig.data.pose_position = "POSE"
 
@@ -195,9 +276,27 @@ def main():
 
     pos_arr = np.ascontiguousarray(positions, dtype=np.float32).reshape(-1, 3)
     norm_arr = np.ascontiguousarray(normals, dtype=np.float32).reshape(-1, 3)
-    ao_arr = np.ones(len(positions), dtype=np.float32)
+    # Optional pieces must not leave shadows on the face or shirt.
+    # The bag still casts on its own pockets and the webbing.
+    fixed = [t for name in ("clothes", "arms", "legs", "face", "eyes",
+                             "pupils", "fingers", "expression")
+             for t in corners[ranges[name][1]:ranges[name][3]]]
+    ao_arr = visibility(positions, normals, fixed)
+    lo, hi = ranges["pack"][0], ranges["tabs"][2]
+    packed = corners[ranges["pack"][1]:ranges["tabs"][3]]
+    ao_arr[lo:hi] = visibility(positions[lo:hi], normals[lo:hi],
+                               [tuple(v-lo for v in t) for t in packed])
     write_arrows(os.path.join(OUT_DIR, "vertices.arrows"),
                  moppe_export.vertices(pos_arr, norm_arr, ao_arr))
+
+    lo, hi = ranges["fingers"][0], ranges["expression"][2]
+    if len(shape_positions) != hi - lo:
+        raise SystemExit("shape keys require matching single-material runs")
+    write_arrows(os.path.join(OUT_DIR, "shapes.arrows"),
+                 moppe_export.vertices(
+                     np.ascontiguousarray(shape_positions, dtype=np.float32),
+                     np.ascontiguousarray(shape_normals, dtype=np.float32),
+                     ao_arr[lo:hi]))
 
     corners_arr = np.ascontiguousarray(corners, dtype=np.uint16).reshape(-1, 3)
     paints_arr = np.ascontiguousarray(paint_ids, dtype=np.uint8).reshape(-1)
@@ -207,8 +306,13 @@ def main():
     colours_arr = np.ascontiguousarray(
         [c for _, c in palette], dtype=np.float32).reshape(-1, 3)
     unlit_arr = np.zeros(len(palette), dtype=np.uint8)
-    bsdf = [np.full(len(palette), default, dtype=np.float32)
-            for default in SURFACE_DEFAULTS]
+    inputs = [bpy.data.materials[name].node_tree.nodes["Principled BSDF"].inputs
+              for name, _ in palette]
+    bsdf = [np.array([shader[key].default_value for shader in inputs],
+                     dtype=np.float32)
+            for key in ("Metallic", "Roughness", "Coat Weight",
+                        "Coat Roughness", "Transmission Weight", "IOR",
+                        "Sheen Weight", "Emission Strength")]
     write_arrows(os.path.join(OUT_DIR, "paints.arrows"),
                  moppe_export.paints(colours_arr, unlit_arr, *bsdf))
 
@@ -240,6 +344,12 @@ def main():
         "  inline constexpr std::array<figure::Frame, figure::bone_count>"
         " rest_frames { {",
     ]
+    slices = []
+    for name in GROUPS:
+        v, t, end_v, end_t = ranges[name]
+        slices.append(f'  inline constexpr model_mesh::Mesh {name} {{ '
+                      f'"hiker", {v}u, {end_v-v}u, {t}u, {end_t-t}u, false }};')
+    hh[-2:-2] = [""] + slices
     for name, (o, x, y, z) in zip(BONES, frames):
         hh.append(f"    // {name}")
         hh.append(f"    {{ {triple(o)},")

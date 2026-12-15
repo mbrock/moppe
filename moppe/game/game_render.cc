@@ -62,6 +62,8 @@ namespace moppe {
         m_places.light_barn (frame);
         m_wildfire.light_scene (frame, frame.lighting.time, places_period ());
       }
+      if (m_customizer.open ())
+        m_customizer.stage_preview (frame);
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
       FrameWorkers::Batch batch (m_stream_workers);

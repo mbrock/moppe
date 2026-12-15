@@ -1313,8 +1313,17 @@ namespace moppe {
           input.capture_field_of_view = c->field_of_view;
         }
       } else if (m_customizer.open () && !cinematic) {
-        input.selected_camera =
-          m_customizer.camera (session (), world_ground (), m_customization);
+        const auto insets = platform::safe_insets ();
+        const points_t width =
+          static_cast<float> (m_renderer->width_pts ()) * u::pt - insets.left -
+          insets.right;
+        const points_t height =
+          static_cast<float> (m_renderer->height_pts ()) * u::pt - insets.top -
+          insets.bottom;
+        input.selected_camera = m_customizer.camera (
+          session (), world_ground (), m_customization, width, height);
+        input.override_depth_of_field =
+          m_customizer.focus (input.selected_camera);
         input.scene = FrameSceneMode::Gameplay;
         input.reveal_player = true;
         input.capture_field_of_view = input.selected_camera.field_of_view;

@@ -283,7 +283,7 @@ namespace moppe::game {
       .lean = -0.05f * u::rad,
       .sole_tilt = 0.40f * grade[one],
       .knee_ahead = 0.56f * scale_factor[one],
-      .knee_out = 0.14f * scale_factor[one],
+      .knee_out = 0.35f * scale_factor[one],
     };
 
     const HarvesterMeshes& meshes = model_mesh::styled_cache<HarvesterMeshes> (

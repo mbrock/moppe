@@ -113,7 +113,8 @@ namespace moppe::mov {
   Character::Support Character::probe (const position_t& feet,
                                        meters_t reach_down,
                                        const map::SurfaceGeometry& surface,
-                                       const TrunkField* obstacles) const {
+                                       const TrunkField* obstacles,
+                                       meters_t foot) {
     Support support;
     const meters_t ground = terrain_height (surface, plan (feet));
     if (ground <= height_of (feet) + step_height &&
@@ -128,7 +129,6 @@ namespace moppe::mov {
     // A rock's top is found by a narrow sphere dropped from step height:
     // narrower than the capsule, so a body is not held up by a flank it is
     // merely brushing.
-    constexpr meters_t foot = 0.18f * u::m;
     const position_t from =
       feet + quantity_cast<isq::position_vector> (displacement (
                Vec3 (0.0f, meters_value (step_height + foot), 0.0f)));
@@ -323,7 +323,8 @@ namespace moppe::mov {
       s.grounded = false;
       s.coyote = 0.0f * u::s;
       s.jump_buffer = 0.0f * u::s;
-      s.airborne_time = 0.0f * u::s;
+      // This substep already travels at the launch velocity.
+      s.airborne_time = dt;
       jumped = true;
     }
 

@@ -689,10 +689,11 @@ namespace moppe::game {
       0.006f * u::m * std::sin (seconds_value (time) * 1.3f);
 
     HoldPose hold;
+    hold.wearing_pack = false;
+    hold.relax[0] = hold.relax[1] = .82f * blend_weight[one];
     hold.facing = facing;
     hold.up = headward;
-    // High enough in the cloth that the pack on their back stays in it.
-    hold.pelvis = s.centre (at) + shift (along (s.normal (at), 0.21f * u::m));
+    hold.pelvis = s.centre (at) + shift (along (s.normal (at), 0.14f * u::m));
     hold.lean = 0.16f * u::rad;
     // The head rests back; it turns only part of the way after the eyes.
     hold.gaze = direction_value (unit_of (facing + unit_of (gaze) * 0.7f));
@@ -741,6 +742,8 @@ namespace moppe::game {
       0.006f * u::m * std::sin (seconds_value (time) * 1.2f);
 
     HoldPose hold;
+    hold.wearing_pack = false;
+    hold.relax[0] = hold.relax[1] = .82f * blend_weight[one];
     if (rest.kind == PlaceRest::Kind::bench) {
       hold.facing = fwd;
       hold.up = world_up;
@@ -760,8 +763,8 @@ namespace moppe::game {
                         shift (along (right, s * 0.14f * u::m));
         hold.knee_pole[i] = direction_value (fwd + right * (s * 0.18f));
       }
-      hold.sole = -world_up;
-      hold.instep = fwd;
+      hold.sole = fwd;
+      hold.instep = world_up;
     } else {
       // Reclined comfortably on the timber vindskydd sleeping deck, propped to
       // watch the hearth fire and peak vista ahead.

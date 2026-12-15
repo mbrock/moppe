@@ -82,14 +82,14 @@ namespace moppe::game {
           shift (hold.pelvis,
                  along (facing, 0.42f * u::m) + along (left, 0.16f * u::m) +
                    along (up, 0.08f * u::m));
-        const position_t hand[2] = { grip, knee };
+        hold.grasp (0, grip, { facing, up });
+        hold.wrist[1] = shift (knee, along (facing, -.09f * u::m));
+        if (!rod)
+          hold.relax[1] = .73f * blend_weight[one];
         for (int i = 0; i < 2; ++i) {
           const scale_factor_t side =
             (i == 0 ? -1.0f : 1.0f) * scale_factor[one];
           const float s = side.numerical_value_in (one);
-          const position_t shoulder = held_shoulder (hold, i);
-          const direction_t reach = direction_of (hand[i] - shoulder);
-          hold.wrist[i] = shift (hand[i], along (reach, -0.07f * u::m));
           hold.elbow_pole[i] = direction_value (left) * s -
                                direction_value (up) * 0.6f -
                                direction_value (facing) * 0.2f;
@@ -151,12 +151,13 @@ namespace moppe::game {
                      along (left, s * 0.13f * u::m) + along (up, 0.07f * u::m));
           const position_t shoulder = held_shoulder (hold, i);
           const direction_t reach = direction_of (knee - shoulder);
-          hold.wrist[i] = shift (knee, along (reach, -0.07f * u::m));
+          hold.wrist[i] = shift (knee, along (reach, -0.09f * u::m));
+          hold.relax[i] = .73f * blend_weight[one];
           hold.elbow_pole[i] =
             direction_value (left) * s - direction_value (up) * 0.5f;
           hold.ankle[i] =
             shift (position (frame.transform_point (
-                     boat_model::seat_fore + Vec3 (s * -0.12f, 0.0f, 0.45f) -
+                     boat_model::seat_fore + Vec3 (s * 0.12f, 0.0f, 0.45f) -
                      Vec3 (0.0f,
                            boat_model::seat_fore[1] - boat_model::foot_left[1],
                            0.0f))),

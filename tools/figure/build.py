@@ -1,17 +1,18 @@
 """Builds models/hiker.blend: the walking figure, modelled and rigged.
 
-He is dressed and proportioned after a photogrammetry scan of Krisjanis
-(measured, not imported): his shirt, shorts, sandals, cap, and beard.
+The original hiker's measurements and palette with a tailored trail
+shirt, cargo shorts, boots and canvas pack. Keep the rig consistent with
+the game so every vehicle can use the same poses.
 
 Run headless (or `make figure-model`):
 
     Blender -b --factory-startup --python tools/figure/build.py
 
 Each part is its own object: a coarse cage -- mostly lofts, rings of
-control points swept along a path -- smoothed by a Subdivision Surface
-modifier, shaded smooth, weighted to the rig, and deformed by an Armature
-modifier. Nothing is applied, so every part stays editable by hand in
-Blender; tools/figure/export.py evaluates the modifiers when it exports.
+control points swept along a path -- shaded smooth, weighted to the rig,
+and deformed by an Armature modifier. Shape keys curl the fingers and
+change the brow and smile. Every part stays editable in Blender.
+tools/figure/export.py evaluates the modifiers when it exports.
 
 Parts are authored in the game's frame (x right, y up, z forward, metres,
 feet on y = 0) and converted to Blender's (z up, facing -y) on the way in.
@@ -23,7 +24,7 @@ for the limbs.
 
 Skin weights are inverse powers of the distance from each cage vertex to
 the bones a part may follow, so a sleeve bends smoothly at the elbow and
-the jacket twists along the spine. Rebuilding from this script discards
+the shirt twists along the spine. Rebuilding from this script discards
 hand edits to the .blend.
 """
 
@@ -33,9 +34,10 @@ import sys
 
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(__file__))
-from shapes import blender, loft, blob, slab, material  # noqa: E402
+from shapes import Cage, blender, loft, blob, slab, material  # noqa: E402
 from shapes import segment_distance  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -100,42 +102,70 @@ for s, tag in TAGS:
 SEGMENTS = {name: (head, tail) for name, _, head, tail, _ in BONES}
 
 # Palette, display-referred like the game's DisplayColor. Materials store
-# the linear equivalent; the exporter converts back. He is dressed as the
-# scan of Krisjanis has him: a pale blue button-down shirt, its sleeves
-# long, denim shorts, sandals, and a navy cap over sandy hair and a short
-# beard. The names the green outfit repaints (game/figure.cc) stay.
+# the linear equivalent. Keep the colour slots used by the wardrobe in
+# game/figure.cc and game/customization.cc.
 PALETTE = {
     "jacket": (0.50, 0.62, 0.78),
     "jacket_dark": (0.40, 0.51, 0.67),
     "button": (0.90, 0.90, 0.86),
-    "denim": (0.22, 0.33, 0.52),
-    "denim_dark": (0.16, 0.25, 0.41),
-    "sandal": (0.16, 0.15, 0.14),
-    "sole": (0.62, 0.58, 0.50),
+    "denim": (.19, .25, .36),
+    "denim_dark": (.14, .18, .27),
+    "ivory": (1.0, .94, .82),
+    "lip": (.36, .12, .09),
+    "skin_shadow": (.68, .39, .28),
+    "freckle": (.73, .48, .32),
+    "hair_dark": (.34, .21, .14),
+    "hair_light": (.73, .55, .34),
+    "leather": (.34, .2, .14),
+    "wool": (.88, .8, .66),
+    "lace": (.99, .46, .10),
+    "kerchief": (.87, .28, .12),
+    "kerchief_dark": (.63, .18, .09),
+    "welt": (.62, .39, .22),
+    "sole": (.18, .14, .13),
     "cap": (0.17, 0.21, 0.32),
     "cap_dark": (0.12, 0.15, 0.24),
     "skin": (0.88, 0.68, 0.55),
     "nose": (0.88, 0.62, 0.52),
     "hair": (0.62, 0.47, 0.31),
-    "eye": (0.06, 0.05, 0.05),
+    "ink": (.115, .142, .20),
+    "eye": (.078, .050, .047),
+    "iris": (.17, .35, .39),
+    "lens": (.13, .22, .28),
     "glint": (1.0, 1.0, 1.0),
     "pack": (0.40, 0.42, 0.25),
     "pack_dark": (0.30, 0.32, 0.19),
     "strap": (0.22, 0.17, 0.12),
-    "buckle": (0.66, 0.63, 0.57),
+    "buckle": (.89, .66, .35),
+    "bedroll_dark": (.48, .2, .08),
     "bedroll": (0.72, 0.34, 0.15),
 }
+
+
+def finish(name, colour):
+    if name == "buckle":
+        return material(name, colour, metallic=.76, roughness=.32)
+    if name == "lens":
+        return material(name, colour, metallic=.52, roughness=.16, coat=.9)
+    if name in ("eye", "iris", "glint"):
+        return material(name, colour, roughness=.23, coat=.3)
+    if name in ("leather", "welt", "strap"):
+        return material(name, colour, roughness=.52)
+    if name.startswith(("skin", "nose", "lip", "freckle")):
+        return material(name, colour, roughness=.68)
+    return material(name, colour, roughness=.88, sheen=.16)
 
 
 class Builder:
     def __init__(self, rig, collection):
         self.rig = rig
         self.collection = collection
-        self.materials = {name: material(name, colour)
+        self.group = "clothes"
+        self.materials = {name: finish(name, colour)
                           for name, colour in PALETTE.items()}
 
     def part(self, name, cage, colour, bones, levels=1, bevel=0.0,
-             sharpness=6.0):
+             sharpness=6.0, blend=None):
         """Makes `cage` an object of one colour, weighted to `bones`."""
         mesh = bpy.data.meshes.new(name)
         mesh.from_pydata([tuple(blender(v)) for v in cage.verts], [],
@@ -147,6 +177,7 @@ class Builder:
         obj = bpy.data.objects.new(name, mesh)
         self.collection.objects.link(obj)
         obj.parent = self.rig
+        obj["hiker_group"] = self.group
         if bevel > 0:
             mod = obj.modifiers.new("bevel", "BEVEL")
             mod.width = bevel
@@ -164,10 +195,14 @@ class Builder:
             if len(bones) == 1:
                 groups[bones[0]].add([i], 1.0, "REPLACE")
                 continue
-            d = {b: max(segment_distance(v, *SEGMENTS[b]), 1e-4)
-                 for b in bones}
-            near = min(d.values())
-            w = {b: (near / d[b]) ** sharpness for b in bones}
+            if blend is not None:
+                t = blend(v)
+                w = {bones[0]: 1-t, bones[1]: t}
+            else:
+                d = {b: max(segment_distance(v, *SEGMENTS[b]), 1e-4)
+                     for b in bones}
+                near = min(d.values())
+                w = {b: (near / d[b]) ** sharpness for b in bones}
             total = sum(w.values())
             for b, x in w.items():
                 if x / total > 0.02:
@@ -175,315 +210,892 @@ class Builder:
         return obj
 
 
-def model(build):
+def shape(obj, name, verts, preview=0):
+    """One editable shape key for the runtime pose, matching the base cage."""
+    obj.shape_key_add(name="Basis")
+    key = obj.shape_key_add(name=name)
+    for target, v in zip(key.data, verts, strict=True):
+        target.co = blender(v)
+    key.value = preview
+
+
+def profile(rows, sides=12, power=1.0, turn=0):
+    """Horizontal sections (y, x, z, half width, half depth).
+
+    Keep each ring level even at a sudden offset, e.g. under a chin or
+    above the shelf of a calf. Power below one squares off the section.
+    """
+    cage = Cage()
+
+    def curve(t):
+        return math.copysign(abs(t) ** power, t)
+
+    for y, x, z, w, d in rows:
+        base = len(cage.verts)
+        for i in range(sides):
+            a = turn + math.tau * i / sides
+            cage.verts.append(V((x + w * curve(math.cos(a)), y,
+                                 z - d * curve(math.sin(a)))))
+            if base:
+                j, k = base + i, base + (i + 1) % sides
+                cage.faces.append([j - sides, k - sides, k, j])
+    cage.faces.append(list(reversed(range(sides))))
+    cage.faces.append(list(range(base, base + sides)))
+    return cage
+
+
+def patch(centre, right, up, outline, depth=0.002):
+    """Relief on a plane. Outline is counterclockwise in its own frame."""
+    normal = right.cross(up).normalized()
+    cage = Cage()
+    n = len(outline)
+    for h in (-depth, depth):
+        cage.verts.extend(centre + x * right + y * up + normal * h
+                          for x, y in outline)
+    cage.faces = [list(reversed(range(n))), list(range(n, 2 * n))]
+    for j in range(n):
+        k = (j + 1) % n
+        cage.faces.append([j, k, k + n, j + n])
+    return cage
+
+
+def head_model(build):
+    # A squared jaw and sloping forehead. Local dimensions here are mm
+    # relative to the ears, with the eye line just above them.
+    origin = V((0, 1.683, 0.036))
+
+    def point(x, y, z):
+        return origin + V((x, y, z)) * 0.001
+
+    def section(rows, sides=16, power=0.85):
+        return profile([(origin.y + y / 1000, 0, origin.z + z / 1000,
+                         w / 1000, d / 1000) for y, z, w, d in rows],
+                       sides, power)
+
+    def put(name, cage, colour, group="face"):
+        obj = build.part(name, cage, colour, ["head"], levels=0)
+        if name.startswith(("iris.", "pupil.", "glint.")):
+            group = "pupils"
+        if name.startswith(("sclera.", "upper_lid.")):
+            group = "eyes"
+        if name.startswith("brow.") or name in ("smile", "teeth", "lower_lip"):
+            # Pull the inner brow down and soften the smile at speed.
+            group = "expression"
+            focused = []
+            for v in cage.verts:
+                x, y, z = (v - origin) * 1000
+                if name.startswith("brow."):
+                    y += 0.19 * abs(x) - 8.5
+                else:
+                    y -= 6 * (abs(x) / 34)**1.5
+                    if name == "smile":
+                        y = -54 + .47 * (y + 54)
+                    if name == "teeth":
+                        # Close the mouth by lowering the top edge.
+                        # Sliding the teeth back through the lip left
+                        # a single bright speck just before closure.
+                        y = -54 + .03 * (y + 53)
+                        z -= 1
+                    if name == "lower_lip":
+                        y += 3
+                focused.append(point(x, y, z))
+            shape(obj, "Focus", focused)
+        obj["hiker_group"] = group
+        obj.hide_render = group in ("quiff", "crop", "bun", "frames", "lenses",
+                                    "goatee")
+        obj.hide_set(obj.hide_render)
+        return obj
+
+    def oval(name, at, size, colour, sides=8):
+        put(name, blob(point(*at), V(size) * .001, sides, 5), colour)
+
+    def tuft(name, rows, colour, ref=UP, group="face", sides=6):
+        sections = [(point(*p), w / 1000, d / 1000) for p, w, d in rows]
+        return put(name, loft(sections, ref, sides=sides), colour, group)
+
+    build.part("neck", profile([
+        (1.43, 0, -0.003, .088, .078), (1.51, 0, 0, .068, .068),
+        (1.58, 0, .010, .063, .065), (1.66, 0, .023, .074, .076),
+    ]), "skin", ["chest", "head"], levels=0)
+    face = section([
+        (-104, 63, 27, 26), (-96, 46, 51, 53), (-80, 22, 68, 80),
+        (-61, 8, 79, 94), (-39, 3, 83, 98), (-19, 0, 90, 101),
+        (4, -2, 88, 98), (26, -3, 90, 103), (54, -6, 90, 103),
+        (86, -10, 78, 91), (109, -13, 49, 64), (118, -14, 18, 30)
+    ], 28, .84)
+    for v in face.verts:
+        x, y, z = (v - origin) * 1000
+        if z > 65:
+            # A little hollow at the temple and under each brow.
+            v.z -= .006 * math.exp(-((y - 6) / 14) ** 2) * min(abs(x)/32, 1)
+            v.z += .004 * math.exp(-((y+20)/19)**2 - ((abs(x)-48)/20)**2)
+    put("face", face, "skin")
+
+    # Project a few sun freckles directly onto the curved cheek bones.
+    # A shallow dome follows the plane of the skin even at the temples.
+    cheek = BVHTree.FromPolygons(face.verts, face.faces)
+    for i, (x, y, radius) in enumerate((
+            (-58, -14, 1.5), (-51, -19, 1.25), (-42, -14, 1.0),
+            (-34, -22, 1.6), (34, -18, 1.0), (43, -13, 1.5),
+            (48, -19, 1.15), (59, -17, 1.45), (54, -10, .95))):
+        at, normal, _, _ = cheek.ray_cast(point(x, y, 150), -FORWARD)
+        right = UP.cross(normal).normalized()
+        up = normal.cross(right)
+        dot = blob(V((0, 0, 0)), (.001*radius, .001*radius, .001),
+                   6, 3)
+        dot.verts = [at + right*v.x + up*v.y + normal*v.z
+                     for v in dot.verts]
+        put(f"sun.{i}", dot, "freckle")
+
+    # Narrow bridge, angled tip and nostrils, with the skin warmed at
+    # the extremities. The smile remains visible under the moustache.
+    put("nose", section([
+        (-34, 106, 9, 9), (-28, 111, 16, 15), (-19, 111, 14, 16),
+        (0, 98, 11, 14), (26, 91, 13, 10),
+    ], 10), "nose")
+    tuft("smile", [
+        ((-33, -47, 94), 1, 2), ((-25, -51, 99), 3, 3),
+        ((-12, -54, 102), 5, 3), ((4, -54, 103), 6, 3),
+        ((19, -52, 102), 4, 3), ((28, -48, 99), 3, 3),
+        ((34, -44, 94), 1, 2)], "lip")
+    tuft("teeth", [
+        ((-25, -50, 102), .7, 1), ((-14, -52, 105), 2.2, 1.5),
+        ((0, -53, 106), 3, 2), ((14, -52, 105), 2.5, 1.5),
+        ((27, -49, 102), 1, 1)], "ivory")
+    tuft("lower_lip", [
+        ((-21, -54, 99), 1, 2), ((-11, -60, 101), 3, 3),
+        ((3, -62, 102), 3, 3), ((16, -58, 101), 2, 2),
+        ((24, -53, 98), 1, 2)], "nose")
+
+    # Separate beard shell, so the clean-shaven jaw is fully modelled.
+    beard = section([
+        (-119, 68, 29, 34), (-112, 55, 56, 58),
+        (-91, 37, 76, 80), (-70, 32, 82, 79),
+        (-58, 35, 83, 70), (-50, 37, 80, 63)
+    ], 20, .74)
+    for i, v in enumerate(beard.verts):
+        x, y, z = (v - origin) * 1000
+        edge = min(1, abs(x) / 81)
+        v.y += (.028 * edge ** 2 + .020 * max(0, -z / 45)) * (i//20) / 5
+        v.y -= .024 * max(0, 1 - abs(x) / 45) * max(0, z / 103) * (i//20)/5
+    put("beard", beard, "hair", "beard")
+
+    for s, tag in TAGS:
+        def side(name, rows, colour, ref=UP, group="face", sides=6):
+            tuft(f"{name}.{tag}",
+                 [((s*x, y, z), w, d) for x, y, z, w, d in rows],
+                 colour, ref, group, sides)
+
+        oval("ear." + tag, (88*s, -6, -2), (17, 31, 21), "nose")
+        oval("ear_fold." + tag, (99*s, -5, 3), (6, 18, 13), "skin_shadow")
+        oval("tragus." + tag, (98*s, -11, 10), (6, 9, 9), "nose")
+        oval("nostril." + tag, (13*s, -28, 110), (8, 6, 10), "nose")
+        oval("nares." + tag, (11*s, -32, 117), (4, 2, 4), "lip", 6)
+        side("sclera", [(15, 2, 91, 1, 2), (25, 4, 91, 8, 5),
+                        (36, 5, 88, 10, 6), (48, 5, 83, 6, 5),
+                        (54, 6, 80, 1, 2)], "ivory", sides=8)
+        oval("iris." + tag, (34*s, 5, 93), (9.1, 9.5, 4.5), "iris", 12)
+        oval("pupil." + tag, (34*s, 5, 97), (5.8, 6.1, 2.7), "eye", 10)
+        oval("glint." + tag, (34*s-3, 8, 100), (2.1, 2, 1.6), "glint", 8)
+        side("upper_lid", [(14, 2, 92, 1, 1), (23, 11, 94, 2, 2),
+                           (35, 13, 92, 2.6, 2), (48, 11, 86, 2, 2),
+                           (57, 6, 80, 1, 2)], "eye")
+        side("brow", [(14, 27, 100, 3, 3), (22, 30+s, 100, 5, 5),
+                      (39, 31+s*2, 95, 5, 5), (51, 29+s, 87, 4, 5),
+                      (63, 22, 76, 1, 2)], "hair_dark")
+        side("moustache", [(0, -41, 106, 4, 5), (12, -42, 106, 8, 8),
+                           (29, -43, 101, 7, 7), (43, -49, 94, 6, 6),
+                           (49, -55, 90, 1, 1)], "hair", UP, "moustache")
+        side("whiskers", [(78, 7, 33, 12, 9), (82, -16, 29, 17, 9),
+                          (79, -40, 35, 21, 10), (70, -68, 47, 19, 9),
+                          (62, -86, 52, 9, 3)], "hair", FORWARD, "beard")
+        side("jaw", [(65, -44, 58, 12, 4), (64, -63, 70, 16, 8),
+                     (51, -86, 86, 17, 9), (45, -101, 89, 9, 4)],
+             "hair", RIGHT, "beard")
+
+        # Tufts break up the edge of the beard where it catches the
+        # light. Follow the cheeks down and in to the point of the jaw.
+        side("beard_fan", [(70, -44, 71, 6, 3), (64, -64, 86, 13, 7),
+                           (58, -86, 97, 11, 6), (43, -108, 92, 3, 2)],
+             "hair", RIGHT, "beard")
+        side("beard_wave", [(55, -57, 91, 4, 2), (45, -71, 103, 13, 6),
+                            (35, -91, 110, 14, 6), (31, -111, 106, 6, 4),
+                            (24, -120, 94, 1, 1)], "hair", RIGHT, "beard")
+        side("beard_lock", [(28, -69, 103, 2, 1), (21, -77, 111, 11, 4),
+                            (14, -94, 114, 13, 5), (10, -113, 111, 9, 3),
+                            (6, -122 + s*2, 94, 1, 1)], "hair", RIGHT,
+             "beard")
+
+    put("goatee", section([
+        (-117, 82, 12, 13), (-110, 82, 25, 22),
+        (-90, 86, 37, 26), (-77, 89, 33, 22),
+        (-69, 98, 19, 10), (-65, 98, 12, 6)
+    ], 12, .82), "hair", "goatee")
+
+    # The hair envelope follows the skull, receding at the temples.
+    # Lift the foremost rings to form a shallow widow's peak.
+    hair = section([(-23, -4, 76, 86), (-22, -4, 89, 99),
+                    (-9, -5, 95, 109), (38, -7, 99, 114),
+                    (70, -9, 96, 110), (92, -11, 86, 98),
+                    (113, -13, 63, 81), (126, -15, 29, 39),
+                    (128, -15, 9, 12)], 20, .84)
+    for i, v in enumerate(hair.verts[:80]):
+        angle = math.tau*i/20
+        front = -math.sin(angle)
+        ring = i//20
+        lift = (.067, .069, .059, .019)[ring]
+        if front > 0:
+            v.y += front * lift + .005 * math.sin(v.x * 36 + .2)
+        else:
+            v.y += front * (.052, .044, .030, .018)[ring]
+            v.y += .005 * math.cos(angle * 7) * (1-ring/3)
+    put("hair", hair, "hair")
+    for s, tag in TAGS:
+        side("temple", [(60, 46, 68, 13, 10), (78, 35, 57, 19, 13),
+                        (89, 27, 24, 21, 12), (92, 12, 8, 8, 6),
+                        (89, -4, 17, 1, 2)], "hair", sides=8)
+        side("sweep", [(67, 45, 70, 8, 6), (84, 34, 57, 10, 9),
+                       (96, 30, 21, 13, 9), (99, 29, -11, 8, 7),
+                       (96, 35, -37, 1, 1)], "hair_light")
+        # Short locks curve down over the nape, close to the scalp.
+        for i in range(4):
+            path = []
+            for t, y, w, depth, radius in [
+                    (0, 27, 8, 6, .95), (.10, 4, 16, 8, 1),
+                    (.18, -30, 17, 7, .99), (.25, -56, 9, 5, .95),
+                    (.31, -71, 1, 1, .9)]:
+                a = .17 + i*.34 + .07*s - t
+                x = 97*radius*math.sin(a)
+                z = -7 - 111*radius*math.cos(a)
+                path.append((x, y*math.cos(a), z, w, depth))
+            ref = V((s*math.cos(a), 0, math.sin(a)))
+            side(f"lock{i}", path, "hair_light" if i == 2 else "hair", ref)
+
+    # Short, overlapping locks break the hairline of the close crop.
+    # Leave the cap snug against the underlying head of hair.
+    for i, (x, y, z) in enumerate([(-61, 43, 69), (-40, 45, 93),
+                                   (-15, 42, 100), (10, 48, 101),
+                                   (34, 45, 93), (57, 41, 77)]):
+        h = 124 - .009*x*x
+        tuft(f"crop.{i}", [
+            ((x+9, h-9, -42), 8, 8),
+            ((x+9, h, 5), 22, 12),
+            ((x+5, h-12, z*.61), 23, 12),
+            ((x-3, y+28, z*.92), 20, 12),
+            ((x-5, y+10, z), 14, 8),
+            ((x+3, y-2, z), 2, 1)
+        ], "hair_light" if i == 1 else "hair", RIGHT, "crop")
+    tuft("parting", [((-54, 72, 81), 13, 10), ((-24, 72, 99), 17, 10),
+                     ((17, 82, 95), 22, 13), ((52, 94, 60), 21, 12),
+                     ((61, 94, 17), 15, 10), ((45, 105, -55), 2, 2)],
+         "hair", UP, "bun", 8)
+
+    # A side part with a high wave that folds back into the crown.
+    tuft("part", [((-77, 51, 35), 12, 17), ((-58, 68, 61), 31, 32),
+                   ((-24, 85, 73), 40, 32), ((18, 83, 75), 33, 33),
+                   ((55, 69, 60), 29, 23), ((87, 42, 15), 9, 9)],
+         "hair", UP, "quiff", 10)
+    for i, (x, y, reach) in enumerate([(-62, 129, 22), (-42, 143, 28),
+                                       (-16, 149, 30), (11, 141, 27),
+                                       (39, 121, 24), (66, 94, 19)]):
+        tuft(f"quiff.{i}", [
+            ((x+21, y*.44, 71), 10, 9),
+            ((x+9, y*.66, 83-i*2), reach, 24),
+            ((x-7, y*.88, 62-i*3), reach, 24),
+            ((x+2, y, 14-i*4), reach*.87, 18),
+            ((x+26, y-11, -39-i*4), reach*.58, 13),
+            ((x+27, y-36, -75), 2, 2)
+        ], "hair_light" if i in (0, 3) else "hair", RIGHT, "quiff", 8)
+
+    # Tie the hair high to clear the top of the rucksack when looking up.
+    tuft("knot", [((0, 80, -76), 29, 29), ((0, 108, -106), 52, 48),
+                  ((0, 137, -123), 61, 48), ((0, 159, -131), 53, 40),
+                  ((0, 172, -127), 27, 27), ((0, 174, -120), 9, 12)],
+         "hair", RIGHT, "bun", 12)
+    tuft("tie", [((0, 88, -79), 39, 37), ((0, 101, -93), 43, 42)],
+         "lace", RIGHT, "bun", 12)
+    for s, tag in TAGS:
+        side("fringe", [(39, 85, 60, 19, 8), (69, 59, 67, 25, 16),
+                        (87, 26, 44, 19, 15), (90, 2, 41, 12, 11),
+                        (96, -26, 50, 7, 7), (93, -45, 37, 1, 1)],
+             "hair_light", FORWARD, "bun", 8)
+        side("twist", [(5, 151, -89, 18, 14), (26, 162, -102, 20, 15),
+                       (51, 149, -118, 18, 14), (54, 126, -143, 15, 12),
+                       (27, 110, -149, 6, 4)], "hair_light", UP, "bun", 8)
+
+    # The clear and tinted pairs share the same rims and temple arms.
+    tuft("bridge", [((-12, 9, 114), 3, 3), ((0, 13, 118), 3, 3),
+                    ((12, 9, 114), 3, 3)], "ink", UP, "frames")
+    for s, tag in TAGS:
+        centre = point(39*s, 4, 106)
+        across = V((1, 0, -.26*s))
+        def curve(t):
+            return math.copysign(abs(t)**.74, t)
+        rim = [(.029*curve(math.cos(i*math.tau/16)),
+                .020*curve(math.sin(i*math.tau/16))) for i in range(16)]
+        rings = [(centre + across*x + UP*y, .0031, .0032)
+                 for x, y in rim + rim[:1]]
+        put(f"rims.{tag}", loft(rings, FORWARD, sides=6), "ink", "frames")
+        put(f"lens.{tag}", patch(centre, across, UP, rim), "lens", "lenses")
+        side("hinge", [(63, 14, 100, 4, 3), (75, 14, 98, 4, 4),
+                       (82, 14, 84, 4, 3), (94, 17, 30, 4, 3),
+                       (99, 18, -6, 4, 3), (98, 5, -20, 3, 2)],
+             "ink", UP, "frames")
+        put("rivet."+tag, blob(point(s*72, 15, 102), (.004, .003, .002),
+                              6, 4), "buckle", "frames")
+
+    put("cap", section([(38, -8, 107, 123), (51, -8, 109, 125),
+                        (90, -11, 103, 117), (115, -14, 78, 91),
+                        (130, -17, 38, 48), (133, -17, 9, 10)],
+                       16, .91), "cap", "cap")
+    put("band", section([(34, -8, 108, 124), (38, -8, 110, 126),
+                         (48, -8, 110, 126), (50, -8, 108, 124)],
+                        16, .91), "cap_dark", "cap")
+    brim = loft([(point(0, y, z), width / 1000, .005)
+                 for y, z, width in [(47, 43, 75), (53, 91, 92),
+                                     (57, 145, 88), (54, 178, 67),
+                                     (52, 190, 43)]], RIGHT, sides=12,
+                turn=math.pi/12)
+    for v in brim.verts:
+        v.y -= 3.5 * v.x**2
+    put("brim", brim, "cap_dark", "cap")
+    put("cap_stud", blob(point(0, 133, -17), (.013, .006, .013), 8, 4),
+        "cap_dark", "cap")
+    put("adjuster", slab(point(0, 43, -134), (.046, .010, .004)),
+        "strap", "cap")
+    put("adjuster_buckle", slab(point(12, 43, -139), (.012, .012, .003)),
+        "buckle", "cap")
+
+    mark = patch(point(0, 79, 109), RIGHT, V((0, .97, -.29)),
+                 [(-.030, -.013), (-.018, -.013), (0, .004),
+                  (.018, -.013), (.030, -.013), (0, .018)], .004)
+    for v in mark.verts:
+        v.z -= 5.3 * v.x**2
+    put("badge", mark, "ivory", "cap")
+
+
+def lower_body(build):
+    # A close-fitting yoke joins both legs. Leave the leg cuffs free of
+    # the knee so a high step never stretches the pocket across the joint.
+    build.part("seat", profile([
+        (.832, 0, -.024, .128, .087), (.87, 0, -.023, .18, .133),
+        (.935, 0, -.016, .199, .149), (1.002, 0, 0, .178, .124),
+        (1.033, 0, 0, .169, .115)
+    ], 16, .86), "denim", ["pelvis"], levels=0)
+
+    for s, tag in TAGS:
+        def piece(name, cage, colour, bones=None, bevel=0):
+            return build.part(f"{name}.{tag}", cage, colour, bones or [thigh],
+                              levels=0, bevel=bevel)
+
+        thigh, shin, foot = f"thigh.{tag}", f"shin.{tag}", f"foot.{tag}"
+        x = .102 * s
+
+        def leg(rows, sides=12, power=.93):
+            return profile([(y, x + s * dx, z, w, d)
+                            for y, dx, z, w, d in rows], sides, power)
+
+        shorts = leg([
+            (.61, .004, .008, .089, .096), (.63, .004, .007, .09, .098),
+            (.72, .002, .008, .094, .105), (.785, 0, .007, .10, .117),
+            (.811, 0, .006, .099, .115), (.842, 0, 0, .11, .129),
+            (.91, -.004, -.012, .108, .141), (.97, -.01, -.014, .099, .128),
+            (1.004, -.017, -.009, .085, .107),
+        ], 12, .83)
+        for i, v in enumerate(shorts.verts):
+            if 3 <= i//12 <= 5:
+                v.y += s * (v.x-x) * .28 + v.z * .11
+            if i//12 >= 5 and abs(v.x) < .02:
+                v.x = .001 * s
+        # Blend up onto the belt independently of how close the hip
+        # joint is. A high knee must not pull the waistband with it.
+        build.part(f"shorts.{tag}", shorts, "denim", [thigh, "pelvis"],
+                   levels=0, blend=lambda v: min(1, max(0, (v.y-.73)/.22)))
+        piece("short_hem", leg([
+            (.603, .004, .008, .089, .098),
+            (.609, .004, .008, .093, .101),
+            (.638, .004, .007, .093, .102),
+            (.643, .004, .007, .091, .099)
+        ], 12, .83), "denim_dark")
+        front = V((s*.994, 0, .11)).normalized()
+        axes = (UP.cross(front), UP, front)
+        pocket = V((.192*s, .725, .014))
+        piece("cargo", slab(pocket, (.066, .068, .018), axes),
+              "denim", bevel=.009)
+        piece("flap", slab(pocket + UP*.046 + front*.016,
+                           (.068, .023, .009), axes), "denim_dark", bevel=.006)
+        piece("stud", blob(pocket + UP*.04 + front*.026, (.008,)*3, 6, 4),
+              "buckle")
+        piece("calf", leg([
+            (.111, .008, -.008, .042, .049),
+            (.216, .008, -.013, .043, .048),
+            (.278, .004, -.021, .051, .059),
+            (.35, .005, -.023, .065, .077),
+            (.391, .005, -.019, .067, .077),
+            (.43, .003, -.012, .061, .07),
+            (.474, 0, .002, .057, .059),
+            (.502, 0, .007, .064, .071),
+            (.531, 0, .011, .065, .071),
+            (.566, -.002, .006, .071, .079),
+            (.626, -.003, .005, .073, .08),
+            (.663, -.002, .004, .065, .069),
+        ]), "skin", [shin, thigh])
+        piece("sock", leg([
+            (.095, .008, -.006, .048, .052),
+            (.185, .008, -.006, .052, .057),
+            (.196, .008, -.008, .057, .062),
+            (.207, .008, -.01, .051, .057),
+            (.219, .008, -.012, .057, .062),
+            (.243, .008, -.014, .056, .062),
+            (.246, .008, -.014, .05, .055),
+        ]), "wool", [shin])
+        piece("sock_stripe", leg([
+            (.22, .008, -.012, .058, .063),
+            (.229, .008, -.013, .058, .063),
+        ]), "jacket_dark", [shin])
+
+        # Ankle boots with a raised toe box, contrasting welt, tread,
+        # bellows tongue and crossed laces. Sole matches the IK pivots.
+        x = .11*s
+        def boot(name, rows, colour):
+            piece(name, profile([(y, x, z, w, d) for y, z, w, d in rows],
+                                16, .64), colour, [foot])
+
+        boot("sole", [(.003, .054, .061, .141), (.012, .054, .066, .147),
+                      (.024, .054, .067, .147)], "sole")
+        boot("welt", [(.021, .054, .068, .148), (.041, .054, .068, .148),
+                      (.047, .054, .064, .144)], "welt")
+        boot("boot", [(.04, .055, .064, .144), (.064, .055, .064, .141),
+                      (.083, .051, .063, .134), (.094, .034, .061, .116),
+                      (.114, .012, .058, .092), (.143, -.003, .059, .076),
+                      (.172, -.008, .059, .07)], "leather")
+        boot("ankle", [(.143, -.007, .061, .076), (.152, -.007, .067, .076),
+                       (.172, -.007, .066, .074), (.18, -.007, .057, .066)],
+             "sole")
+        piece("tongue", slab(V((x, .143, .068)), (.035, .053, .012),
+                             (RIGHT, V((0, .92, -.39)), V((0, .39, .92)))),
+              "strap", [foot], bevel=.008)
+        piece("pull", slab(V((x, .144, -.081)), (.014, .049, .007)),
+              "welt", [foot], bevel=.005)
+        for i in range(5):
+            piece(f"tread.{i}", slab(V((x, .009, -.054 + i*.054)),
+                                     (.064, .009, .017)), "sole", [foot])
+        for i in range(3):
+            y, z = .111 + .021*i, .106 - .014*i
+            for sign in (-1, 1):
+                piece(f"lace.{i}.{sign}", loft([
+                    (V((x - sign*.047, y-.011, z-.007)), .005, .005),
+                    (V((x, y, z+.012)), .005, .005),
+                    (V((x + sign*.047, y+.011, z-.019)), .005, .005),
+                ], UP, sides=5), "lace", [foot])
+
+
+def shirt_model(build):
+    # The shirt hangs from the shoulders, darts in under the harness,
+    # then flares over the belt. Alternate the direction of the folds.
     part = build.part
-
-    # Bare feet in sandals: a slim foot on a pale sole, a band over the
-    # toes, and a strap round the ankle and under the heel.
-    for s, tag in TAGS:
-        j = SIDES[s]
-        a = j["ankle"]
-        x = a.x
-        foot, shin = f"foot.{tag}", f"shin.{tag}"
-        # The foot's underside sits a little into the sole along its
-        # whole length, the rounded heel and toes too.
-        tread = [
-            (-0.085, 0.044, 0.032, 0.028),
-            (-0.055, 0.058, 0.042, 0.042),
-            (0.01, 0.058, 0.046, 0.038),
-            (0.1, 0.043, 0.05, 0.026),
-            (0.17, 0.034, 0.046, 0.019),
-            (0.2, 0.03, 0.03, 0.014),
-        ]
-        part(f"bare_foot.{tag}", loft([
-            (V((x, y, z)), w, d) for z, y, w, d in tread
-        ], RIGHT, sides=8, turn=math.pi / 8), "skin", [foot])
-        # The sole follows the foot's outline a few millimetres proud of
-        # it, from behind the heel to past the toes; a square section
-        # turned on its corner, which the subdivision rounds.
-        edge = 1 / math.cos(math.pi / 4)
-        part(f"sandal_sole.{tag}", loft([
-            (V((x, 0.012, z)), (w + 0.008) * edge, 0.013 * edge)
-            for z, w in [(-0.093, 0.03), (-0.07, 0.04), (-0.055, 0.042),
-                         (0.01, 0.046), (0.1, 0.05), (0.17, 0.046),
-                         (0.215, 0.03)]
-        ], RIGHT, sides=4, turn=math.pi / 4), "sole", [foot])
-        part(f"toe_strap.{tag}", loft([
-            (V((x, 0.044, 0.095)), 0.054, 0.032),
-            (V((x, 0.044, 0.1)), 0.056, 0.033),
-            (V((x, 0.043, 0.13)), 0.055, 0.03),
-            (V((x, 0.043, 0.135)), 0.053, 0.029),
-        ], RIGHT, sides=8), "sandal", [foot], levels=1)
-        part(f"instep_strap.{tag}", loft([
-            (V((x, 0.057, 0.014)), 0.052, 0.046),
-            (V((x, 0.057, 0.02)), 0.054, 0.048),
-            (V((x, 0.057, 0.042)), 0.052, 0.045),
-            (V((x, 0.057, 0.047)), 0.05, 0.043),
-        ], RIGHT, sides=8), "sandal", [foot], levels=1)
-        part(f"ankle_strap.{tag}", loft([
-            (a + V((0, -0.03, -0.012)), 0.048, 0.054),
-            (a + V((0, -0.012, -0.012)), 0.047, 0.053),
-        ], RIGHT, sides=8), "sandal", [foot, shin], levels=1)
-        # The bare shin and calf, from the ankle up under the shorts.
-        knee = j["knee"]
-        part(f"calf.{tag}", loft([
-            (a + V((0, -0.035, -0.008)), 0.043, 0.046),
-            (a + V((0, 0.055, -0.009)), 0.04, 0.049),
-            (knee + (a - knee) * 0.58, 0.053, 0.061),
-            (knee + (a - knee) * 0.34 + V((0.005 * s, 0, -0.014)), 0.064, 0.074),
-            (knee + (a - knee) * 0.13, 0.056, 0.06),
-            (knee + V((0, 0.0, 0.009)), 0.06, 0.06),
-            (knee + V((0, 0.15, -0.006)), 0.077, 0.084),
-        ], RIGHT, sides=8), "skin",
-            [f"thigh.{tag}", shin, foot], sharpness=8)
-
-    # Denim shorts: one piece over the seat and down both legs to just
-    # above the knee, with a turned-up hem.
-    part("seat", loft([
-        (PELVIS + V((0, -0.13, -0.014)), 0.115, 0.09),
-        (PELVIS + V((0, -0.075, -0.018)), 0.184, 0.138),
-        (PELVIS + V((0, 0.015, -0.016)), 0.19, 0.14),
-        (PELVIS + V((0, 0.08, 0.0)), 0.177, 0.126),
-    ], RIGHT, sides=10), "denim",
-        ["pelvis", "thigh.L", "thigh.R"], sharpness=4)
-    for s, tag in TAGS:
-        j = SIDES[s]
-        hip, knee = j["hip"], j["knee"]
-        part(f"short_leg.{tag}", loft([
-            (hip + V((0, 0.05, -0.013)), 0.103, 0.118),
-            (hip + (knee - hip) * 0.26, 0.101, 0.12),
-            (hip + (knee - hip) * 0.55, 0.09, 0.099),
-            (knee + V((0, 0.109, 0.008)), 0.08, 0.086),
-            (knee + V((0, 0.088, 0.008)), 0.081, 0.085),
-        ], RIGHT, sides=8), "denim",
-            ["pelvis", f"thigh.{tag}"], sharpness=8)
-        part(f"short_hem.{tag}", loft([
-            (knee + V((0, 0.089, 0.008)), 0.082, 0.086),
-            (knee + V((0, 0.097, 0.008)), 0.084, 0.088),
-            (knee + V((0, 0.109, 0.008)), 0.083, 0.087),
-        ], RIGHT, sides=8), "denim_dark", [f"thigh.{tag}"], levels=1)
-
-    # The shirt: a button-down worn out over the shorts, slim, with a
-    # placket of white buttons, two flapped chest pockets, a collar, and
-    # long sleeves to cuffs at the wrist.
-    shirt = loft([
-        (PELVIS + V((0, -0.085, -0.006)), 0.199, 0.143),
-        (PELVIS + V((0, -0.071, -0.006)), 0.2, 0.144),
-        (PELVIS + V((0, 0.035, 0)), 0.193, 0.14),
-        (WAIST + V((0, 0.06, 0)), 0.183, 0.137),
-        (CHEST + V((0, -0.025, 0)), 0.206, 0.15),
-        (CHEST + V((0, 0.08, -0.003)), 0.221, 0.148),
-        (NECK + V((0, -0.068, -0.008)), 0.226, 0.122),
-        (NECK + V((0, -0.043, -0.008)), 0.198, 0.106),
-        (NECK + V((0, -0.012, -0.008)), 0.083, 0.069),
-    ], RIGHT, sides=16)
-    for p in shirt.verts[:32]:  # untucked shirt tails rise over the hips
-        p.y += 0.055 * (p.x / 0.2) ** 2
-    part("jacket", shirt, "jacket", ["pelvis", "spine", "chest"], sharpness=4)
-    part("collar", loft([
-        (NECK + V((0, -0.035, -0.008)), 0.08, 0.07),
-        (NECK + V((0, 0.0, -0.01)), 0.07, 0.064),
-        (NECK + V((0, 0.02, -0.012)), 0.075, 0.068),
-    ], RIGHT, sides=10), "jacket_dark", ["chest"], levels=1)
-    # Follow the front of the cloth rather than hanging a flat strip off it.
-    front = [(0.888, 0.132), (0.925, 0.136), (1.01, 0.137), (1.11, 0.135),
-             (1.21, 0.14), (1.31, 0.146), (1.4, 0.14), (1.455, 0.113)]
-    part("placket", loft([(V((0, y, z)), 0.012, 0.004) for y, z in front],
-                         RIGHT), "jacket_dark", ["pelvis", "spine", "chest"],
-         sharpness=4)
-    for k, (y, z) in enumerate(front[1:-1]):
-        part(f"button.{k}", blob(V((0, y, z + 0.003)), (0.005, 0.005, 0.003),
-                                 6, 4), "button", ["pelvis", "spine", "chest"],
+    trunk = ["pelvis", "spine", "chest"]
+    shirt = profile([
+        (.999, 0, -.004, .174, .124), (1.016, 0, -.004, .176, .128),
+        (1.053, 0, 0, .195, .147), (1.069, 0, 0, .191, .143),
+        (1.082, 0, 0, .179, .129), (1.116, 0, 0, .184, .138),
+        (1.142, 0, 0, .168, .126), (1.194, 0, .001, .179, .133),
+        (1.242, 0, .002, .19, .136), (1.309, 0, .006, .216, .147),
+        (1.38, 0, .004, .232, .151), (1.43, 0, 0, .244, .144),
+        (1.478, 0, -.004, .249, .116), (1.503, 0, -.007, .212, .099),
+        (1.525, 0, -.004, .122, .078), (1.534, 0, 0, .078, .064),
+    ], 20, .87)
+    for i, p in enumerate(shirt.verts):
+        row = i//20
+        if 2 <= row <= 7:
+            p.y += (.13 if row < 5 else -.16) * p.x
+            p.y += .005 * math.sin(22*p.x + 14*p.z)
+        elif row > 11 and p.z > 0:
+            p.y -= max(0, 1-abs(p.x)/.082) * (row-11) * .026
+    part("shirt", shirt, "jacket", trunk, levels=0, sharpness=4)
+    part("belt", profile([
+        (.96, 0, -.008, .197, .149), (.968, 0, -.008, .2, .15),
+        (1.007, 0, -.003, .191, .141), (1.015, 0, -.003, .187, .14)
+    ], 16, .86), "strap", ["pelvis"], levels=0)
+    part("belt_clasp", slab(V((0, .987, .141)), (.039, .024, .009)),
+         "buckle", ["pelvis"], levels=0, bevel=.006)
+    part("belt_tongue", slab(V((0, .987, .151)), (.029, .015, .004)),
+         "leather", ["pelvis"], levels=0)
+    part("undershirt", profile([
+        (1.375, 0, .075, .05, .06), (1.42, 0, .075, .072, .069),
+        (1.476, 0, .043, .059, .062), (1.50, 0, .022, .044, .044)
+    ]), "wool", ["chest"], levels=0)
+    front = [(1.014, .14), (1.05, .149), (1.07, .146),
+             (1.116, .14), (1.14, .13), (1.20, .136), (1.251, .142),
+             (1.31, .155), (1.38, .157), (1.415, .148)]
+    part("placket", loft([(V((0, y, z)), .013, .004) for y, z in front],
+                         RIGHT, sides=6), "jacket_dark", trunk,
+         levels=0, sharpness=4)
+    for k in (1, 3, 5, 7, 9):
+        y, z = front[k]
+        part(f"button.{k}", blob(V((0, y, z+.005)), (.007, .007, .004),
+                                 7, 4), "button", trunk,
              sharpness=4, levels=0)
-    for s, tag in TAGS:
-        part(f"collar_point.{tag}", loft([
-            (NECK + V((0.057 * s, 0.009, 0.019)), 0.021, 0.007),
-            (NECK + V((0.046 * s, -0.014, 0.065)), 0.025, 0.007),
-            (NECK + V((0.053 * s, -0.045, 0.089)), 0.018, 0.006),
-            (NECK + V((0.058 * s, -0.072, 0.115)), 0.003, 0.003),
-        ], RIGHT), "jacket_dark", ["chest"])
-        pocket = CHEST + V((0.087 * s, 0.036, 0.128))
-        normal = V((0.32 * s, 0, 1)).normalized()
-        axes = (UP.cross(normal), UP, normal)
-        part(f"pocket.{tag}", slab(pocket, (0.043, 0.047, 0.006), axes),
-             "jacket", ["chest"], levels=0, bevel=0.006)
-        part(f"pocket_flap.{tag}",
-             slab(pocket + V((0, 0.04, 0.003)), (0.046, 0.012, 0.006), axes),
-             "jacket_dark", ["chest"], levels=0, bevel=0.004)
 
+    collar = profile([
+        (1.475, 0, 0, .108, .096), (1.498, 0, 0, .094, .089),
+        (1.551, 0, -.005, .102, .093), (1.565, 0, -.005, .103, .094),
+    ], 16)
+    # Open at centre front, including the caps.
+    collar.faces = [f for f in collar.faces if len(f) == 4 and
+                    not all(collar.verts[i].z > .059 for i in f)]
+    inner = len(collar.verts)
+    collar.verts.extend(V((x*.92, y, z*.92)) for x, y, z in collar.verts[:])
+    collar.faces += [[i+inner for i in reversed(f)] for f in collar.faces]
+    for i in range(16):
+        j = (i+1) % 16
+        if min(collar.verts[i].z, collar.verts[j].z) <= .059:
+            a, b = 48+i, 48+j
+            collar.faces.append([a, b, b+inner, a+inner])
+    part("collar", collar, "jacket_dark", ["chest"], levels=0)
+    for s, tag in TAGS:
+        part(f"collar_tip.{tag}", loft([
+            (V((s*.083, 1.562, .046)), .026, .009),
+            (V((s*.067, 1.532, .089)), .033, .010),
+            (V((s*.063, 1.483, .125)), .032, .009),
+            (V((s*.071, 1.435, .154)), .004, .006)
+        ], RIGHT, sides=6), "jacket", ["chest"], levels=0)
+        part(f"lapel.{tag}", loft([
+            (V((s*.069, 1.531, .074)), .014, .009),
+            (V((s*.041, 1.473, .123)), .014, .007),
+            (V((0, 1.408, .149)), .012, .006)
+        ], RIGHT, sides=6), "jacket_dark", ["chest"], levels=0)
+
+
+def neckerchief(build):
+    # A bias-cut square rolled up under the collar, tied a little to
+    # one side. The two free tips bend out from under the knot.
+    def cloth(name, path, ref, colour="kerchief", group="kerchief", n=8):
+        cage = loft([(V(p), w, d) for p, w, d in path], ref, sides=n)
+        obj = build.part(name, cage, colour, ["chest"], levels=0)
+        obj["hiker_group"] = group
+
+    cloth("neckerchief", [
+        ((-.024, 1.458, .140), .022, .016),
+        ((-.043, 1.479, .114), .031, .021),
+        ((-.064, 1.512, .067), .030, .021),
+        ((-.079, 1.522, .003), .029, .015),
+        ((-.055, 1.528, -.055), .026, .019),
+        ((0, 1.531, -.068), .025, .019),
+        ((.056, 1.526, -.054), .027, .020),
+        ((.078, 1.522, .006), .028, .016),
+        ((.064, 1.507, .082), .032, .019),
+        ((.032, 1.488, .117), .029, .020),
+        ((-.019, 1.456, .152), .020, .013)
+    ], UP)
+    cloth("kerchief_fold", [
+        ((-.015, 1.469, .156), .009, .008),
+        ((.031, 1.496, .127), .012, .012),
+        ((.055, 1.509, .102), .010, .010),
+        ((.074, 1.523, .067), .003, .005),
+    ], UP, "kerchief_dark", n=6)
+    cloth("knot", [
+        ((-.035, 1.429, .158), .018, .013),
+        ((-.032, 1.434, .159), .026, .021),
+        ((-.028, 1.458, .155), .028, .022),
+        ((-.021, 1.470, .151), .026, .023),
+        ((-.017, 1.473, .149), .021, .016)
+    ], RIGHT)
+    cloth("tail.long", [
+        ((-.033, 1.443, .158), .011, .005),
+        ((-.046, 1.417, .161), .020, .007),
+        ((-.052, 1.397, .163), .026, .006),
+        ((-.050, 1.371, .171), .022, .006),
+        ((-.059, 1.353, .183), .015, .005),
+        ((-.066, 1.339, .187), .002, .003)
+    ], RIGHT, group="tails")
+    cloth("tail.short", [
+        ((-.027, 1.443, .164), .010, .004),
+        ((-.015, 1.425, .170), .015, .007),
+        ((.006, 1.407, .173), .021, .006),
+        ((.023, 1.389, .175), .016, .006),
+        ((.035, 1.383, .179), .002, .003)
+    ], RIGHT, group="tails")
+    cloth("tail.stripe", [
+        ((-.072, 1.369, .172), .002, .003),
+        ((-.057, 1.364, .183), .003, .002),
+        ((-.042, 1.362, .184), .003, .002),
+        ((-.034, 1.359, .178), .002, .002),
+    ], UP, "ivory", "tails", 6)
+
+
+def arms(build):
     for s, tag in TAGS:
         j = SIDES[s]
         sh, el, wr = j["shoulder"], j["elbow"], j["wrist"]
-        along = (wr - el).normalized()
-        upper, fore, hand = f"upper_arm.{tag}", f"forearm.{tag}", \
-            f"hand.{tag}"
-        part(f"sleeve.{tag}", loft([
-            (sh + V((-0.11 * s, -0.023, 0)), 0.078, 0.052),
-            (sh + V((-0.047 * s, -0.016, 0)), 0.093, 0.069),
-            (sh + V((-0.008 * s, -0.045, 0)), 0.09, 0.076),
-            (sh + (el - sh) * 0.48, 0.079, 0.07),
-            (el - (el - sh) * 0.1, 0.061, 0.062),
-            (el + V((0, -0.005, -0.01)), 0.066, 0.065),
-            (el + (wr - el) * 0.33, 0.063, 0.059),
-            (wr - along * 0.071, 0.049, 0.052),
-            (wr - along * 0.04, 0.053, 0.054),
-            (wr - along * 0.018, 0.045, 0.046),
-        ], FORWARD, sides=8), "jacket", ["chest", upper, fore],
-            sharpness=3.5)
-        part(f"cuff.{tag}", loft([
-            (wr - along * 0.05, 0.046, 0.048),
-            (wr - along * 0.025, 0.048, 0.05),
-            (wr - along * 0.005, 0.045, 0.047),
-        ], FORWARD, sides=8), "jacket_dark", [fore], levels=1)
-        # Bare hands: a palm and fingers together, and a thumb forward.
-        part(f"palm.{tag}", loft([
-            (wr - along * 0.01, 0.036, 0.024),
-            (wr + along * 0.045, 0.046, 0.022),
-            (wr + along * 0.089 - RIGHT * (0.006 * s), 0.042, 0.022),
-            (wr + along * 0.115 - RIGHT * (0.016 * s), 0.035, 0.019),
-            (wr + along * 0.12 - RIGHT * (0.027 * s), 0.026, 0.013),
-        ], FORWARD, sides=8), "skin", [hand])
-        thumb = wr + along * 0.035 + FORWARD * 0.03 - RIGHT * (0.01 * s)
-        part(f"thumb.{tag}", loft([
-            (thumb - FORWARD * 0.015, 0.014, 0.013),
-            (thumb + along * 0.03 + FORWARD * 0.008, 0.012, 0.012),
-            (thumb + along * 0.048 + FORWARD * 0.01, 0.007, 0.007),
-        ], FORWARD, sides=6), "skin", [hand])
+        upper, fore, hand = (f"{b}.{tag}" for b in
+                             ("upper_arm", "forearm", "hand"))
 
-    # Head: his own proportions rather than a gnome's -- a longer face
-    # narrowing to the jaw, a straight nose, sandy hair at the sides and
-    # nape, a short beard and moustache, and a navy cap with a short bill.
-    head = NECK + V((0, 0.132, 0.015))
+        def piece(name, cage, colour, bones=None, bevel=0):
+            return build.part(f"{name}.{tag}", cage, colour, bones or [hand],
+                              levels=0, bevel=bevel)
 
-    part("neck", loft([
-        (NECK + V((0, -0.04, 0)), 0.052, 0.05),
-        (head + V((0, -0.05, -0.02)), 0.05, 0.048),
-    ], RIGHT, sides=8), "skin", ["chest", "head"], levels=1)
-    # Cheekbones above a narrower jaw; the short beard follows that same
-    # surface down to the chin rather than hanging under it as a ball.
-    face = loft([
-        (head + V((0, -0.112, 0.033)), 0.038, 0.052),
-        (head + V((0, -0.091, 0.016)), 0.063, 0.076),
-        (head + V((0, -0.059, 0.005)), 0.077, 0.089),
-        (head + V((0, -0.027, 0)), 0.086, 0.098),
-        (head + V((0, 0.013, -0.002)), 0.091, 0.102),
-        (head + V((0, 0.065, -0.006)), 0.09, 0.105),
-        (head + V((0, 0.102, -0.015)), 0.075, 0.086),
-    ], RIGHT, sides=16)
-    # Sweep the beard line up the cheeks toward the ears.
-    for p in face.verts[32:48]:
-        p.y += 0.032 * (abs(p.x) / 0.077) ** 2 - 0.012
-    skull = part("skull", face, "skin", ["head"])
-    skull.data.materials.append(build.materials["hair"])
-    for polygon in skull.data.polygons:
-        centre = sum((face.verts[i] - head for i in polygon.vertices), V()) \
-            / len(polygon.vertices)
-        if polygon.index < 32 and centre.z > -0.011:
-            polygon.material_index = 1
+        down = (el-sh).normalized()
+        along = (wr-el).normalized()
+        across = along.cross(RIGHT).normalized()
+        outward = across.cross(along) * s
+        # The upper arm sits inside the shoulder seam and the cuff
+        # bunches above the elbow. Both move with the humerus.
+        sleeve = loft([
+            (sh-down*.05-RIGHT*(s*.037), .051, .045),
+            (sh-down*.028-RIGHT*(s*.018), .088, .073),
+            (sh+down*.016, .102, .087),
+            (sh+down*.082, .094, .084),
+            (sh+down*.161, .076, .073),
+            (sh+down*.18, .082, .075),
+            (sh+down*.195, .074, .068),
+            (sh+down*.236, .079, .072),
+            (sh+down*.26, .066, .062),
+        ], FORWARD, sides=12)
+        for i, p in enumerate(sleeve.verts):
+            if i//12 <= 2:
+                p.y = (1.502, 1.480, 1.440)[i//12] - .32*(s*p.x-.21)
+            if 4 <= i//12 <= 6:
+                p.y += .32*p.z
+        build.part(f"sleeve.{tag}", sleeve, "jacket",
+                   ["chest", upper], levels=0, sharpness=5)
+        for index, (h, col) in enumerate(((.207, "jacket_dark"),
+                                           (.232, "jacket"))):
+            piece(f"rolled.{index}", loft([
+                (sh + down * (h-.019), .075, .073),
+                (sh + down * (h-.01), .085, .082),
+                (sh + down * (h+.014), .084, .081),
+                (sh + down * (h+.021), .076, .075),
+            ], FORWARD, sides=10), col, [upper])
+        piece("arm", loft([
+            (el - down*.103, .058, .053),
+            (el - down*.052, .062, .057),
+            (el - down*.014-FORWARD*.006, .056, .054),
+            (el + along*.016-FORWARD*.005, .057, .055),
+            (el + along*.064, .062, .056),
+            (el + along*.12, .056, .049),
+            (el + along*.206, .041, .035),
+            (wr - along*.025, .037, .031),
+            (wr, .035, .031),
+            (wr + along*.015, .031, .027),
+            (wr + along*.025, .022, .019),
+            (wr + along*.029, .008, .008),
+        ], FORWARD, sides=10), "skin", [upper, fore])
+
+        # An enamel trail shield on the outside of each sleeve.
+        right, up = -FORWARD*s, -down
+        normal = right.cross(up)
+        badge = sh + down*.09 + normal*.076
+        shield = [(-.038, -.021), (0, -.044), (.038, -.021),
+                  (.038, .022), (0, .042), (-.038, .022)]
+        pine = [(-.004, -.023), (.004, -.023), (.004, -.011),
+                (.018, -.011), (.009, .001), (.014, .001), (0, .020),
+                (-.014, .001), (-.009, .001), (-.018, -.011),
+                (-.004, -.011)]
+        for k, (scale, material) in enumerate(((1, "wool"), (.9, "lace"),
+                                               (.75, "ink"), (1, "ivory"))):
+            relief = patch(badge + normal*.004*k, right*scale, up*scale,
+                           pine if k == 3 else shield, .005)
+            for v in relief.verts:
+                # Tilt and curl the border onto the tapered sleeve.
+                h = (v-badge).dot(up)
+                v += normal * (.11*h - 4.8*v.z**2)
+            piece(f"shield.{k}", relief, material, [upper])
+        if s == -1:
+            centre = wr - along*.046
+            piece("watch_band", loft([
+                (centre - along*.015, .046, .039),
+                (centre + along*.015, .044, .038)
+            ], across, sides=12), "ink", [fore])
+            for i, (radius, col) in enumerate(((.026, "buckle"),
+                                                (.022, "ink"))):
+                p = centre + outward*(.039+.006*i)
+                piece(f"watch.{i}", loft([(p-outward*.005, radius, radius),
+                                         (p+outward*.005, radius, radius)],
+                                        across, sides=12), col, [fore])
+
+        # Curled fingers, stepped knuckles, thenar pad and thumb.
+        def palm(length, width=0, curl=0):
+            return wr + along*length + across*width - outward*curl
+
+        piece("palm", loft([
+            (palm(-.024), .012, .012), (palm(-.015), .029, .023),
+            (palm(-.004), .036, .029), (palm(.017), .041, .030),
+            (palm(.056, 0, .003), .05, .027),
+            (palm(.086, 0, .005), .046, .023),
+            (palm(.096, .006, .011), .037, .017)
+        ], across, sides=10), "skin")
+        for i, width in enumerate((.032, .010, -.012, -.033)):
+            length = (.073, .08, .074, .059)[i]
+            closed = loft([
+                (palm(.071, width, .003), .013, .018),
+                (palm(.086, width, .003), .012, .015),
+                (palm(.081+length*.38, width, .009), .012, .013),
+                (palm(.081+length*.51, width, .020), .011, .012),
+                (palm(.079+length*.54, width, .034), .010, .012),
+                (palm(.068+length*.46, width, .051), .009, .009),
+                (palm(.060+length*.42, width, .054), .006, .006),
+            ], across, sides=6)
+            spread = width * 1.17
+            relaxed = loft([
+                (palm(.071, width, .003), .013, .018),
+                (palm(.086, width, .003), .012, .015),
+                (palm(.08+length*.36, width*1.06, .005), .012, .013),
+                (palm(.08+length*.53, width*1.1, .008), .011, .012),
+                (palm(.08+length*.71, spread, .011+i*.002), .010, .012),
+                (palm(.08+length*.91, spread, .018+i*.004), .009, .009),
+                (palm(.08+length, spread, .024+i*.005), .006, .006)
+            ], across, sides=6)
+            finger = piece(f"finger.{i}", relaxed, "skin")
+            finger["hiker_group"] = "fingers"
+            shape(finger, "Grip", closed.verts, .22)
+
+        closed = loft([
+            (palm(.016, .021, .007), .019, .016),
+            (palm(.047, .035, .023), .019, .018),
+            (palm(.064, .043, .042), .015, .014),
+            (palm(.084, .035, .051), .013, .013),
+            (palm(.091, .027, .054), .007, .008),
+        ], across, sides=8)
+        relaxed = loft([
+            (palm(.016, .021, .007), .019, .016),
+            (palm(.047, .035, .023), .019, .018),
+            (palm(.064, .052, .034), .015, .014),
+            (palm(.085, .064, .04), .013, .013),
+            (palm(.098, .066, .04), .007, .008)
+        ], across, sides=8)
+        thumb = piece("thumb", relaxed, "skin")
+        thumb["hiker_group"] = "fingers"
+        shape(thumb, "Grip", closed.verts, .22)
+
+
+def rucksack(build):
+    # The bag and the roll move as a unit about the top of the harness.
+    def bag(name, cage, colour, bevel=0):
+        obj = build.part(name, cage, colour, ["chest"], levels=0,
+                         bevel=bevel)
+        obj["hiker_group"] = "pack"
+
+    def box(name, at, size, colour, bevel=0):
+        bag(name, slab(V(at), size), colour, bevel)
+
+    bag("bag", profile([
+        (1.102, 0, -.221, .138, .071), (1.119, 0, -.224, .159, .093),
+        (1.207, 0, -.231, .172, .107), (1.271, 0, -.232, .167, .096),
+        (1.38, 0, -.225, .155, .096), (1.441, 0, -.216, .152, .09),
+        (1.48, 0, -.213, .135, .076),
+    ], 16, .55), "pack")
+    box("base", (0, 1.126, -.224), (.163, .033, .101), "pack_dark", .019)
+    box("lid", (0, 1.455, -.225), (.17, .071, .116), "pack_dark", .041)
+    box("lid_edge", (0, 1.407, -.324), (.151, .023, .021), "pack", .012)
+    # A stitched route mark echoes the peak above the cap brim.
+    box("label", (0, 1.458, -.343), (.059, .03, .006), "leather", .005)
+    bag("summit", patch(V((0, 1.458, -.35)), -RIGHT, UP,
+                          [(-.044, -.013), (-.025, -.013), (-.009, .004),
+                           (.009, -.013), (.041, -.013), (.021, .009),
+                           (.012, .002), (-.009, .021)], .003), "wool")
+    box("map_case", (0, 1.223, -.348), (.097, .073, .042), "pack_dark", .019)
+    box("map_flap", (0, 1.263, -.374), (.101, .034, .024), "pack", .016)
+    box("map_tab", (0, 1.235, -.401), (.016, .043, .005), "welt", .004)
+    bag("map_button", blob(V((0, 1.213, -.407)), (.01, .01, .005), 8, 4),
+        "buckle")
+    roll = V((0, 1.027, -.246))
+    bag("bedroll", loft([(roll + RIGHT*x, r, r) for x, r in [
+        (-.202, .065), (-.196, .078), (-.14, .08), (-.11, .073),
+        (0, .079), (.11, .073), (.14, .08), (.196, .078), (.202, .065)
+    ]], UP, sides=14), "bedroll")
+
+    def harness(name, cage, colour, bevel=0):
+        obj = build.part(name, cage, colour, ["chest"], levels=0, bevel=bevel)
+        obj["hiker_group"] = "harness"
+
     for s, tag in TAGS:
-        eye = head + V((0.033 * s, 0.016, 0.089))
-        part(f"eye.{tag}", blob(eye, (0.01, 0.008, 0.006), 8, 5), "eye",
-             ["head"], levels=1)
-        part(f"glint.{tag}", blob(eye + V((0.003 * s, 0.003, 0.005)),
-                                  (0.002, 0.002, 0.0015), 6, 4), "glint",
-             ["head"], levels=1)
-        part(f"brow.{tag}", loft([
-            (eye + V((-0.012 * s, 0.017, 0.004)), 0.006, 0.004),
-            (eye + V((0.014 * s, 0.019, 0.0)), 0.006, 0.004),
-        ], UP, sides=6), "hair", ["head"], levels=1)
-        part(f"ear.{tag}", blob(head + V((0.083 * s, 0.0, -0.005)),
-                                (0.013, 0.028, 0.02), 8, 5), "skin",
-             ["head"], levels=1)
-        part(f"moustache.{tag}", loft([
-            (head + V((0.0, -0.045, 0.098)), 0.012, 0.007),
-            (head + V((0.022 * s, -0.048, 0.093)), 0.013, 0.008),
-            (head + V((0.04 * s, -0.062, 0.078)), 0.007, 0.006),
-        ], UP, sides=6), "hair", ["head"], levels=1)
-    part("nose", loft([
-        (head + V((0, -0.031, 0.096)), 0.019, 0.015),
-        (head + V((0, -0.019, 0.106)), 0.016, 0.022),
-        (head + V((0, 0.003, 0.101)), 0.012, 0.015),
-        (head + V((0, 0.028, 0.09)), 0.011, 0.009),
-    ], RIGHT), "nose", ["head"])
-    part("mouth", loft([
-        (head + V((-0.024, -0.056, 0.085)), 0.002, 0.002),
-        (head + V((0, -0.059, 0.094)), 0.003, 0.002),
-        (head + V((0.024, -0.056, 0.085)), 0.002, 0.002),
-    ], UP), "hair", ["head"])
-    hair = loft([(head + V((0, y, -0.006)), width, depth)
-                 for y, width, depth in [(0, 0.093, 0.108),
-                                         (0.015, 0.095, 0.11),
-                                         (0.052, 0.093, 0.11),
-                                         (0.067, 0.086, 0.102)]], RIGHT, sides=16)
-    for p in hair.verts[:32]:  # a fringe under the bill, long at the nape
-        p.y += 0.46 * (p.z - head.z) - 0.008
-    part("hair", hair, "hair", ["head"])
+        # A visible spiral on the rolled ends.
+        coil = []
+        for i in range(24):
+            angle = .53*i
+            r = .012 + .0021*i
+            p = roll + V((s*.203, r*math.cos(angle), r*math.sin(angle)))
+            coil.append((p, .003, .005))
+        bag("coil."+tag, loft(coil, RIGHT, sides=4), "bedroll_dark")
+        x = .119*s
+        bag("cinch."+tag, loft([
+            (roll+RIGHT*(x+dx), r, r)
+            for dx, r in [(-.017, .077), (-.014, .081),
+                          (.014, .081), (.017, .077)]
+        ], UP, sides=14), "leather")
+        box("loop."+tag, (x, 1.092, -.305), (.015, .048, .012), "leather")
+        box("cinch_buckle."+tag, (x, 1.056, -.324), (.024, .019, .006),
+            "buckle", .003)
+        box("cinch_tip."+tag, (x, 1.056, -.330), (.014, .011, .003), "strap")
+        box("pouch."+tag, (.177*s, 1.227, -.217), (.041, .095, .075),
+            "pack_dark", .019)
+        box("pouch_flap."+tag, (.188*s, 1.294, -.219), (.038, .034, .079),
+            "pack", .017)
+        box("pouch_tab."+tag, (.222*s, 1.264, -.219), (.008, .041, .016),
+            "welt", .006)
+        bag("pouch_stud."+tag, blob(V((.231*s, 1.264, -.219)),
+                                     (.005, .01, .01), 6, 4), "buckle")
+        bag("webbing."+tag, loft([
+            (V((x, y, z)), .024, .009) for y, z in [
+                (1.102, -.296), (1.118, -.32), (1.214, -.336),
+                (1.327, -.321), (1.396, -.35), (1.487, -.345),
+                (1.525, -.303), (1.53, -.195), (1.514, -.144),
+                (1.45, -.115)
+            ]
+        ], RIGHT, sides=4, turn=math.pi/4), "leather")
+        box("buckle."+tag, (x, 1.395, -.356), (.027, .026, .007),
+            "buckle", .004)
+        box("webbing_tip."+tag, (x, 1.395, -.364), (.016, .015, .003), "strap")
+        # Leave the ends free below the brass buckles. The game swings
+        # these pieces about their top edge as the rucksack rebounds.
+        web = loft([
+            (V((x, 1.383, -.364)), .018, .006),
+            (V((x, 1.326, -.371)), .018, .005),
+            (V((x+s*.004, 1.302, -.38)), .018, .005),
+            (V((x+s*.009, 1.254+s*.012, -.391)), .017, .005),
+            (V((x+s*.010, 1.246+s*.012, -.392)), .012, .005)
+        ], RIGHT, sides=6)
+        obj = build.part(f"tab.{tag}", web, "leather", ["chest"], levels=0)
+        obj["hiker_group"] = "tabs"
+        # Strap exits the back padding, loops over the clavicle and
+        # narrows as it goes under the arm.
+        harness("strap."+tag, loft([
+            (V((s*sx, y, z)), w, .015) for sx, y, z, w in [
+                (.105, 1.414, -.162, .039), (.114, 1.495, -.112, .039),
+                (.126, 1.524, -.062, .038), (.131, 1.531, .018, .038),
+                (.135, 1.503, .091, .037), (.138, 1.442, .135, .038),
+                (.136, 1.381, .152, .038), (.127, 1.32, .149, .037),
+                (.129, 1.257, .13, .033), (.15, 1.211, .093, .028),
+                (.18, 1.179, .041, .021), (.184, 1.172, -.025, .02),
+                (.163, 1.17, -.116, .019), (.132, 1.167, -.176, .019)
+            ]
+        ], RIGHT, sides=6), "leather")
+        harness("keeper."+tag, slab(V((.134*s, 1.37, .164)),
+                                     (.033, .022, .007)), "buckle", .004)
+        harness("keeper_inset."+tag, slab(V((.134*s, 1.37, .172)),
+                                           (.022, .012, .003)), "strap")
+    harness("sternum", loft([
+        (V((x, 1.321, z)), .022, .009) for x, z in [
+            (-.145, .153), (-.083, .163), (0, .169),
+            (.083, .163), (.145, .153)
+        ]
+    ], UP, sides=6), "strap")
+    harness("chest_clasp", slab(V((.038, 1.321, .174)), (.026, .023, .009)),
+            "buckle", .004)
+    harness("chest_inset", slab(V((.038, 1.321, .183)), (.015, .014, .003)),
+            "leather")
 
-    part("cap", loft([
-        (head + V((0, 0.04, -0.008)), 0.098, 0.114),
-        (head + V((0, 0.051, -0.008)), 0.099, 0.115),
-        (head + V((0, 0.082, -0.012)), 0.093, 0.109),
-        (head + V((0, 0.1, -0.015)), 0.072, 0.085),
-        (head + V((0, 0.12, -0.02)), 0.04, 0.047),
-        (head + V((0, 0.125, -0.02)), 0.012, 0.012),
-    ], RIGHT, sides=14), "cap", ["head"])
-    part("cap_band", loft([
-        (head + V((0, 0.032, -0.008)), 0.097, 0.112),
-        (head + V((0, 0.039, -0.008)), 0.1, 0.115),
-        (head + V((0, 0.048, -0.008)), 0.1, 0.115),
-    ], RIGHT, sides=14), "cap_dark", ["head"], levels=1)
-    brim = loft([(head + V((0, y, z)), width, 0.006) for y, z, width in
-                 [(0.051, 0.055, 0.072), (0.052, 0.087, 0.081),
-                  (0.044, 0.138, 0.077), (0.038, 0.162, 0.052)]], RIGHT)
-    for p in brim.verts:
-        p.y -= 2.0 * (p.x - head.x) ** 2
-    part("brim", brim, "cap_dark", ["head"])
 
-    # Rucksack: a rounded canvas body, a lid, a front pocket, side
-    # pockets, a bedroll strapped underneath, and straps over the
-    # shoulders with pale buckles.
-    back = CHEST + V((0, -0.03, -0.202))
-    part("pack", slab(back, (0.155, 0.19, 0.085)), "pack", ["chest"],
-         bevel=0.03)
-    part("lid", slab(back + V((0, 0.18, 0.0)), (0.16, 0.045, 0.095)),
-         "pack_dark", ["chest"], bevel=0.02)
-    part("pocket", slab(back + V((0, -0.06, -0.095)), (0.11, 0.085, 0.03)),
-         "pack_dark", ["chest"], bevel=0.015)
-    for s, tag in TAGS:
-        part(f"side_pocket.{tag}",
-             slab(back + V((0.165 * s, -0.07, 0.0)), (0.03, 0.08, 0.06)),
-             "pack_dark", ["chest"], bevel=0.012)
-    roll = back + V((0, -0.255, -0.01))
-    part("bedroll", loft([
-        (roll + V((-0.18, 0, 0)), 0.05, 0.05),
-        (roll + V((-0.17, 0, 0)), 0.065, 0.065),
-        (roll + V((0.17, 0, 0)), 0.065, 0.065),
-        (roll + V((0.18, 0, 0)), 0.05, 0.05),
-    ], UP, sides=10), "bedroll", ["chest"])
-    for s, tag in TAGS:
-        part(f"roll_strap.{tag}", loft([
-            (roll + V((0.1 * s, 0, 0)), 0.071, 0.071),
-            (roll + V((0.112 * s, 0, 0)), 0.072, 0.072),
-            (roll + V((0.125 * s, 0, 0)), 0.071, 0.071),
-        ], UP, sides=10), "strap", ["chest"], levels=1)
-        top = NECK + V((0.1 * s, -0.035, 0.0))
-        part(f"strap.{tag}", loft([
-            (back + V((0.095 * s, 0.14, 0.09)), 0.032, 0.008),
-            (top + V((0, 0.0, -0.08)), 0.032, 0.008),
-            (top + V((0.005 * s, 0.035, 0.0)), 0.029, 0.01),
-            (top + V((0.01 * s, 0.012, 0.084)), 0.029, 0.01),
-            (CHEST + V((0.117 * s, 0.085, 0.142)), 0.029, 0.01),
-            (CHEST + V((0.117 * s, 0.03, 0.145)), 0.029, 0.01),
-            (CHEST + V((0.136 * s, -0.12, 0.123)), 0.027, 0.009),
-            (CHEST + V((0.174 * s, -0.19, 0.087)), 0.024, 0.008),
-            (CHEST + V((0.198 * s, -0.19, 0)), 0.019, 0.008),
-            (back + V((0.15 * s, -0.125, 0.06)), 0.016, 0.006),
-        ], RIGHT, sides=6), "strap", ["chest", "spine"], levels=1,
-             sharpness=4)
-        part(f"buckle.{tag}",
-             slab(CHEST + V((0.127 * s, -0.04, 0.142)),
-                  (0.026, 0.014, 0.007)), "buckle", ["chest"], levels=0,
-             bevel=0.004)
+def model(build):
+    head_model(build)
+    shirt_model(build)
+    neckerchief(build)
+    rucksack(build)
+    build.group = "legs"
+    lower_body(build)
+    build.group = "arms"
+    arms(build)
 
 
 def build():

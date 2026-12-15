@@ -4,7 +4,32 @@
 #include <moppe/game/frame_view.hh>
 #include <moppe/gfx/math.hh>
 
+#include <optional>
+
 namespace moppe::game {
+  // When grasping a bar, the fingers and the back of the hand follow
+  // its turning frame. Free hands follow the forearm.
+  struct HandPose {
+    direction_t fingers;
+    direction_t knuckles;
+  };
+
+  // A short double blink among longer intervals. The renderer offsets
+  // the clock per hiker, including drivers and passengers.
+  blend_weight_t eye_blink (seconds_t time);
+
+  // The bottle and pocket filter share an axis, from base to spout.
+  struct CanteenFrame {
+    position_t base;
+    direction_t axis;
+    direction_t front;
+    std::optional<position_t> cartridge;
+    bool flowing = false;
+
+    static constexpr meters_t spout = .195f * u::m;
+    static constexpr meters_t filter = .28f * u::m;
+  };
+
   // The joints of the walking figure in world space, solved once per frame
   // from the walker's motion. Left and right index 0 and 1.
   struct AvatarSkeleton {
@@ -19,6 +44,17 @@ namespace moppe::game {
     direction_t head_forward = unit_direction (Vec3 (0, 0, 1));
     direction_t head_up = unit_direction (Vec3 (0, 1, 0));
 
+    // Secondary motion in the chest and head frames.
+    meters_t pack_lift {};
+    radians_t pack_roll {};
+    radians_t strap_swing {};
+    meters_t strap_pull {};
+    radians_t scarf_pitch {}, scarf_sway {};
+    meters_t eyes_aside {};
+    blend_weight_t focus {};
+    // Zero for a closed grip, one for an open swimming stroke.
+    blend_weight_t relax[2] {};
+
     position_t pelvis {};
     position_t waist {};
     position_t chest {};
@@ -32,7 +68,13 @@ namespace moppe::game {
     position_t shoulder[2] {};
     position_t elbow[2] {};
     position_t wrist[2] {};
+    std::optional<HandPose> hand[2];
+    std::optional<CanteenFrame> canteen;
+    bool wearing_pack = true;
   };
+
+  // Inside the curled fingers, even when IK limits the arm's reach.
+  position_t hand_grip (const AvatarSkeleton& k, int i);
 
   // Body measurements shared by the pose solver and the mesh.
   namespace avatar_size {
@@ -61,6 +103,13 @@ namespace moppe::game {
     Vec3 gaze { 0, 0, 1 };
     Vec3 head_up { 0, 1, 0 };
     position_t wrist[2] {};
+    std::optional<HandPose> hand[2];
+    blend_weight_t relax[2] {};
+    bool wearing_pack = true;
+
+    // Locate the wrist from the centre of a handhold.
+    void grasp (int i, position_t grip, HandPose pose);
+
     position_t ankle[2] {};
     // The ways the elbows and knees bend toward: leanings, of no
     // particular length.
@@ -69,7 +118,26 @@ namespace moppe::game {
     // The feet's heel-to-toe and instep directions.
     direction_t sole = unit_direction (Vec3 (0, 0, 1));
     direction_t instep = unit_direction (Vec3 (0, 1, 0));
+    radians_t foot_pitch[2] {};
   };
+
+  // Centre the curled hands on a pair of grips and find the least
+  // forward lean that keeps both elbows softly bent.
+  void hold_handlebars (HoldPose& hold,
+                        const position_t (&grip)[2],
+                        radians_t min_lean = 0.0f * u::rad);
+
+  // Follow a wheel with the thumbs inward. Near full lock let the rim
+  // slip through the hands so the arms do not cross through one another.
+  void hold_steering_wheel (HoldPose& hold,
+                            position_t hub,
+                            direction_t column,
+                            meters_t radius,
+                            radians_t turn);
+
+  // The sole and the pedal cage turn together under the ball of the foot.
+  radians_t pedal_pitch (radians_t crank, int side);
+  void foot_on_pedal (HoldPose& hold, int i, position_t pedal, radians_t crank);
 
   AvatarSkeleton pose_holding (const HoldPose& hold);
 
@@ -77,12 +145,22 @@ namespace moppe::game {
   // lets the hands reach.
   position_t held_shoulder (const HoldPose& hold, int side);
 
+  // The animation can also run without terrain, using the single
+  // support plane in a WalkerPose (e.g. a disembodied hand grip).
+  struct Footing {
+    const map::SurfaceGeometry* surface = nullptr;
+    const mov::TrunkField* obstacles = nullptr;
+  };
+
   // Procedural animation: idle breathing, a walk that becomes a run with
   // ground speed, a tucked jump, and knees that take a landing. Feet in
   // stance stay where they were planted, because the stride phase advances
   // by the ground the walker actually covered. `time` drives only idle
   // motion such as breathing.
-  AvatarSkeleton pose_avatar (const WalkerPose& walker, seconds_t time);
+  AvatarSkeleton pose_avatar (const WalkerPose& walker,
+                              seconds_t time,
+                              bool carrying_basket = false,
+                              Footing footing = {});
 }
 
 #endif

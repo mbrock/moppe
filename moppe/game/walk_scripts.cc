@@ -164,7 +164,36 @@ namespace moppe::game {
     const std::string_view script (walk);
     // Where the walker stands, and what they face.
     std::optional<std::pair<position_t, position_t>> stand;
-    if (script == "landing" && s.places.layout.landing) {
+    const bool gait = script == "gait" || script == "gait:pair";
+    if (gait) {
+      // Keep the side camera clear too. At the usual starting spot the
+      // run takes the hiker past a garage and into the pond.
+      for (int ring = 1; ring <= 8 && !stand; ++ring)
+        for (int i = 0; i < 32 && !stand; ++i) {
+          const radians_t a = (PI2 * i / 32.0f) * u::rad;
+          const direction_t out =
+            unit_direction (Vec3 (libm::sin (a), 0, libm::cos (a)));
+          const direction_t way = left_of (out);
+          const position_t start =
+            shift (s.spawn, along (out, (22 + 15 * ring) * u::m));
+          bool clear = true;
+          for (int j = 0; j <= 30; j += 3)
+            if (!s.ground.open (plan (shift (start, along (way, j * u::m))),
+                                4.8f * u::m,
+                                1.65f * u::m)) {
+              clear = false;
+              break;
+            }
+          if (clear) {
+            // A second client can follow a parallel track to check the
+            // companion's clothes and gait without sharing its footprints.
+            const auto lane = script == "gait:pair"
+                                ? shift (start, along (out, 1.35f * u::m))
+                                : start;
+            stand = { lane, shift (lane, along (way, 30.0f * u::m)) };
+          }
+        }
+    } else if (script == "landing" && s.places.layout.landing) {
       // On the strand, looking past the jetty to the skiff beside it.
       const Landing& landing = *s.places.layout.landing;
       const position_t berth_at = landing.berth.point_for (
@@ -342,8 +371,8 @@ namespace moppe::game {
     if (!stand)
       return;
     position_t at = stand->first;
-    at = terrain::at_elevation (plan (at),
-                                s.ground.elevation (plan (at)) + 0.1f * u::m);
+    at = terrain::at_elevation (
+      plan (at), s.ground.elevation (plan (at)) + (gait ? 0.f : .1f) * u::m);
     if (const std::optional<terrain::SurfaceElevation> floor =
           floor_at (s.places.layout, plan (at)))
       at =
@@ -763,6 +792,20 @@ namespace moppe::game {
             m_state.forage_refused.push_back (*target);
         }
       }
+      return input;
+    }
+    if (script == "gait" || script == "gait:pair") {
+      // A single continuous take, with both a running leap and a hop
+      // from rest. Brake from a backstep before coming forward again.
+      input.drive = t < .6f * u::s                          ? still
+                    : t < 6.4f * u::s                       ? ahead
+                    : t >= 10.1f * u::s && t < 10.9f * u::s ? back
+                    : t >= 11.4f * u::s && t < 12.6f * u::s ? ahead
+                                                            : still;
+      input.run = t >= 3.1f * u::s && t < 6.4f * u::s;
+      input.boost = std::max (press (4.65f * u::s), press (9.0f * u::s));
+      if (t >= 7.0f * u::s && t < 8.2f * u::s)
+        input.look_yaw = PI * u::rad / (1.2f * u::s) * interval;
       return input;
     }
     if (script == "walk") {

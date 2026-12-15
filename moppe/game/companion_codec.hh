@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -54,10 +55,8 @@ namespace moppe::game::wire {
 
   template <class Int>
   inline Int pack_scaled (scale_factor_t scaled) {
-    constexpr long lo = std::same_as<Int, std::int16_t> ? -32767L : 0L;
-    constexpr long hi = std::same_as<Int, std::int16_t>   ? 32767L
-                        : std::same_as<Int, std::uint8_t> ? 255L
-                                                          : 65535L;
+    constexpr long hi = std::numeric_limits<Int>::max ();
+    constexpr long lo = std::signed_integral<Int> ? -hi : 0L;
     const scale_factor_t clamped =
       std::isfinite (scaled.numerical_value_in (one))
         ? std::clamp (scaled,
@@ -229,7 +228,7 @@ namespace moppe::game::wire {
       }
     }
 
-    // Fixed-point quantization into `Int` (`uint8_t`, `uint16_t`, `int16_t`).
+    // Fixed-point quantization into a signed or unsigned 8/16 bit field.
     template <class Int, class T, class Q = std::remove_cvref_t<T>>
       requires (Quantity<Q> && std::same_as<typename Q::rep, float> &&
                 access_ok<T>)

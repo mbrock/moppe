@@ -552,7 +552,7 @@ namespace moppe::game {
                  const RodPose& rod,
                  seconds_t time) {
     using namespace fishing_parts;
-    const position_t hand = k.wrist[1];
+    const position_t hand = hand_grip (k, 1);
     // The rod points out over the water the line runs to, which need not
     // be the way the angler faces: one at a boat's helm casts over the
     // side.

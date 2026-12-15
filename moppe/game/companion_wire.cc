@@ -17,7 +17,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 32;
+      constexpr std::uint8_t wire_version = 33;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -291,18 +291,65 @@ namespace moppe::game {
         };
 
       constexpr auto visit_customization = [] (auto& io, auto& custom) {
-        io.clamped_byte (custom.avatar.skin,
-                         customization_palettes::skins ().size ());
-        io.clamped_byte (custom.avatar.hair,
-                         customization_palettes::hairs ().size ());
-        io.clamped_byte (custom.avatar.cap,
-                         customization_palettes::caps ().size ());
-        io.clamped_byte (custom.avatar.jacket,
-                         customization_palettes::jackets ().size ());
-        io.clamped_byte (custom.avatar.trousers,
-                         customization_palettes::trousers ().size ());
-        io.clamped_byte (custom.avatar.pack,
-                         customization_palettes::packs ().size ());
+        // Two swatches per byte. The fourth holds four style choices
+        // in two bits each, leaving room even on a full fleet chunk.
+        auto& a = custom.avatar;
+        const auto swatches = [&] (auto& low, auto& high, auto l, auto h) {
+          std::uint8_t pair = 0;
+          if constexpr (io.is_writer)
+            pair = (low % l.size ()) | ((high % h.size ()) << 4);
+          io.field (pair);
+          if constexpr (io.is_reader) {
+            low = pair & 15;
+            high = pair >> 4;
+            if (low >= l.size () || high >= h.size ())
+              io.spoil ();
+          }
+        };
+        namespace colours = customization_palettes;
+        // The small skin and hair palettes leave two bits for the scarf.
+        static_assert (static_cast<unsigned> (Neckerchief::Count) <= 4);
+        std::uint8_t face = 0;
+        if constexpr (io.is_writer)
+          face = (a.skin % colours::skins ().size ()) |
+                 ((a.hair % colours::hairs ().size ()) << 3) |
+                 (static_cast<unsigned> (a.neckerchief) << 6);
+        io.field (face);
+        if constexpr (io.is_reader) {
+          a.skin = face & 7;
+          a.hair = (face >> 3) & 7;
+          a.neckerchief = static_cast<Neckerchief> (face >> 6);
+          if (a.skin >= colours::skins ().size () ||
+              a.hair >= colours::hairs ().size () ||
+              a.neckerchief >= Neckerchief::Count)
+            io.spoil ();
+        }
+        swatches (a.cap, a.jacket, colours::caps (), colours::jackets ());
+        swatches (a.trousers, a.pack, colours::trousers (), colours::packs ());
+        static_assert (static_cast<unsigned> (Physique::Count) <= 4 &&
+                       static_cast<unsigned> (HairStyle::Count) <= 4 &&
+                       static_cast<unsigned> (FacialHair::Count) <= 4 &&
+                       static_cast<unsigned> (Eyewear::Count) <= 4);
+        std::uint8_t shape = 0;
+        if constexpr (io.is_writer)
+          shape = static_cast<unsigned> (a.physique) |
+                  (static_cast<unsigned> (a.hairstyle) << 2) |
+                  (static_cast<unsigned> (a.facial_hair) << 4) |
+                  (static_cast<unsigned> (a.eyewear) << 6);
+        io.field (shape);
+        if constexpr (io.is_reader) {
+          a.physique = static_cast<Physique> (shape & 3);
+          a.hairstyle = static_cast<HairStyle> ((shape >> 2) & 3);
+          a.facial_hair = static_cast<FacialHair> ((shape >> 4) & 3);
+          a.eyewear = static_cast<Eyewear> (shape >> 6);
+          if (a.physique >= Physique::Count ||
+              a.hairstyle >= HairStyle::Count ||
+              a.facial_hair >= FacialHair::Count ||
+              a.eyewear >= Eyewear::Count) {
+            io.spoil ();
+            return;
+          }
+        }
         const std::size_t max_paint =
           customization_palettes::vehicle_paints ().size ();
         if constexpr (io.is_writer) {
@@ -570,6 +617,12 @@ namespace moppe::game {
                    w.look_pitch,
                    w.look_aside,
                    w.turn_speed);
+        // A 5 mrad step moves the longest loose end by half a millimetre.
+        constexpr auto angle_q =
+          q_scale (200.f * scale_factor[one], .005f * scale_factor[one]);
+        io.template fixed<std::int8_t> (w.cloth_pitch, angle_q);
+        io.template fixed<std::int8_t> (w.cloth_sway, angle_q);
+        io.unit_u8 (w.adjusting_pack);
         if constexpr (io.is_reader) {
           w.grounded = (flags & walker_grounded) != 0;
           w.swimming = (flags & walker_swimming) != 0;

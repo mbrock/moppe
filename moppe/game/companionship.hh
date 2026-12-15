@@ -157,10 +157,12 @@ namespace moppe::game {
                const map::SurfaceGeometry& surface,
                const WorldGround& ground);
 
-    // Shadow casters for every peer's fleet.
+    // Shadow casters for every peer's fleet and nearby walkers.
     void cast_shadows (render::Renderer& r,
                        render::DrawList& caster_dl,
-                       const render::ShadowCascade& cascade) const;
+                       const render::ShadowCascade& cascade,
+                       const FrameView& frame,
+                       const WorldGround& ground) const;
 
     // Additive glows for every peer's bike flames and campfires.
     void draw_glows (render::Renderer& r,

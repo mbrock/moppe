@@ -12,7 +12,7 @@
     "Companion / multiplayer": {
       "share": 98.2,
       "files": 12,
-      "typed": 269,
+      "typed": 271,
       "raw_float": 5,
       "raw_vector": 0,
       "escapes": 114
@@ -28,10 +28,10 @@
     "Forest & flora": {
       "share": 95.7,
       "files": 12,
-      "typed": 1058,
+      "typed": 1063,
       "raw_float": 36,
       "raw_vector": 12,
-      "escapes": 467
+      "escapes": 468
     },
     "Foundations (math & units)": {
       "share": 68.1,
@@ -42,12 +42,12 @@
       "escapes": 98
     },
     "Game logic": {
-      "share": 97.1,
-      "files": 96,
-      "typed": 5503,
+      "share": 97.2,
+      "files": 99,
+      "typed": 5543,
       "raw_float": 51,
       "raw_vector": 111,
-      "escapes": 2943
+      "escapes": 2953
     },
     "HUD & map": {
       "share": 89.1,
@@ -68,7 +68,7 @@
     "Places & camp": {
       "share": 98.1,
       "files": 14,
-      "typed": 1573,
+      "typed": 1577,
       "raw_float": 20,
       "raw_vector": 11,
       "escapes": 664
@@ -82,12 +82,12 @@
       "escapes": 12
     },
     "Renderer & render glue": {
-      "share": 90.5,
-      "files": 95,
-      "typed": 4109,
-      "raw_float": 276,
-      "raw_vector": 156,
-      "escapes": 2412
+      "share": 90.7,
+      "files": 96,
+      "typed": 4088,
+      "raw_float": 266,
+      "raw_vector": 153,
+      "escapes": 2365
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -107,27 +107,27 @@
     },
     "Terrain & world generation": {
       "share": 93.4,
-      "files": 62,
-      "typed": 2659,
+      "files": 63,
+      "typed": 2669,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 775
     },
     "Tests": {
-      "share": 57.1,
+      "share": 57.5,
       "files": 102,
-      "typed": 1452,
-      "raw_float": 877,
-      "raw_vector": 213,
-      "escapes": 1973
+      "typed": 1500,
+      "raw_float": 883,
+      "raw_vector": 225,
+      "escapes": 2025
     },
     "Vehicles & on-foot body": {
-      "share": 89.1,
+      "share": 89.3,
       "files": 54,
-      "typed": 3295,
-      "raw_float": 87,
-      "raw_vector": 318,
-      "escapes": 1247
+      "typed": 3499,
+      "raw_float": 90,
+      "raw_vector": 331,
+      "escapes": 1350
     }
   }
 }

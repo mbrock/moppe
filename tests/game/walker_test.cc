@@ -1,7 +1,9 @@
 #include <moppe/game/avatar.hh>
+#include <moppe/game/blob_shadow.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/walker.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/trunk_field.hh>
 
 #include <tests/test.hh>
@@ -380,7 +382,7 @@ MOPPE_TEST (avatar_rolls_the_stance_foot_over_sloping_ground) {
     const auto pose = game::pose_avatar (walker, 0.0f * u::s);
     const meters_t heel = clearance (pose.heel[0]),
                    toe = clearance (pose.toe[0]);
-    // The rig markers are just inside the sandal. At least one end is
+    // The rig markers are just inside the boot. At least one end is
     // down throughout stance and neither cuts through the hillside.
     MOPPE_CHECK (std::min (heel, toe) >= 0.0f * u::m);
     MOPPE_CHECK (std::min (heel, toe) < 0.02f * u::m);
@@ -464,4 +466,329 @@ MOPPE_TEST (walker_body_follows_the_look_at_a_body_s_pace) {
   const Vec3 v = velocity_value (going.velocity ());
   MOPPE_CHECK (dot (Vec3 (v[0], 0, v[2]), direction_value (going.heading ())) >
                0.9f * length (Vec3 (v[0], 0, v[2])));
+}
+
+MOPPE_TEST (avatar_run_has_flight_knee_drive_and_smooth_support) {
+  game::WalkerPose w;
+  for (const speed_t speed :
+       { game::Walker::walk_speed, game::Walker::run_speed }) {
+    w.stride_speed = speed;
+    w.velocity = velocity (Vec3 (0, 0, speed_value (speed)));
+    int in_flight = 0;
+    meters_t high_heel {}, high_wrist {}, peak_change {}, last {}, previous {};
+    for (int i = 0; i < 122; ++i) {
+      w.stride_phase = (i % 120) / 120.0f * proportion[one];
+      const auto p = game::pose_avatar (w, 0.0f * u::s);
+      high_heel = std::max (high_heel, y_of (p.heel[0]));
+      high_wrist = std::max (high_wrist, y_of (p.wrist[0]));
+      const auto clearance = [&] (int j) {
+        return std::min (y_of (p.heel[j]), y_of (p.toe[j]));
+      };
+      if (std::min (clearance (0), clearance (1)) > .04f * u::m)
+        ++in_flight;
+      // A hard reach clamp used to introduce a second sharp dip as
+      // the free leg reached forward. Check the wrap at heel strike too.
+      const meters_t height = y_of (p.pelvis);
+      if (i >= 2)
+        peak_change =
+          std::max (peak_change, abs (height - 2 * last + previous));
+      previous = last;
+      last = height;
+    }
+    MOPPE_CHECK (peak_change < .005f * u::m);
+    if (speed == game::Walker::walk_speed) {
+      MOPPE_CHECK (in_flight == 0);
+      MOPPE_CHECK (high_heel < .25f * u::m);
+      MOPPE_CHECK (high_wrist < 1.10f * u::m);
+    } else {
+      MOPPE_CHECK (in_flight > 20);
+      MOPPE_CHECK (high_heel > .45f * u::m);
+      MOPPE_CHECK (high_wrist > 1.20f * u::m);
+    }
+  }
+}
+
+MOPPE_TEST (avatar_pivots_about_the_standing_boot) {
+  // A pivot in place and a walking turn. During the flat part of
+  // stance the ankle stays still even as the pelvis travels an arc.
+  for (const speed_t speed : { speed_t {}, game::Walker::walk_speed }) {
+    game::WalkerPose w;
+    w.stride_speed = speed;
+    w.turn_speed = 2.4f * u::rad / u::s;
+    const auto cadence =
+      game::gait_timing (speed,
+                         w.turn_speed,
+                         w.heading,
+                         velocity (Vec3 (0, 0, speed_value (speed))),
+                         w.ground_normal);
+    const auto ankle = [&] (float phase) {
+      const auto angle = w.turn_speed * (phase / cadence.rate);
+      const meters_t radius = speed / w.turn_speed * u::rad;
+      w.position =
+        at_height (plan_position (radius * (1.0f - libm::cos (angle)),
+                                  radius * libm::sin (angle)),
+                   0.0f * u::m);
+      w.heading = unit_direction (game::yawed (Vec3 (0, 0, 1), angle));
+      w.velocity = velocity (direction_value (w.heading) * speed_value (speed));
+      w.stride_phase = phase * proportion[one];
+      return game::pose_avatar (w, 0.0f * u::s).ankle[0];
+    };
+    const position_t start = ankle (.15f);
+    const position_t end = ankle (.27f);
+    MOPPE_CHECK (length (position_value (start) - position_value (end)) <
+                 .002f);
+  }
+}
+
+MOPPE_TEST (avatar_side_steps_clear_the_other_foot) {
+  game::WalkerPose w;
+  for (const speed_t speed :
+       { game::Walker::walk_speed, game::Walker::run_speed }) {
+    w.stride_speed = speed;
+    for (int angle = 0; angle <= 180; angle += 5) {
+      const radians_t bearing = PI * angle / 180.0f * u::rad;
+      w.velocity =
+        velocity (game::yawed (Vec3 (0, 0, speed_value (speed)), bearing));
+      for (int i = 0; i < 60; ++i) {
+        w.stride_phase = i / 60.0f * proportion[one];
+        const auto p = game::pose_avatar (w, 0.0f * u::s);
+        const Vec3 gap =
+          position_value (p.ankle[1]) - position_value (p.ankle[0]);
+        MOPPE_CHECK (length (gap) > .13f);
+        if (angle == 90)
+          MOPPE_CHECK (gap[0] > .12f);
+        if (angle == 180 && i == 0)
+          MOPPE_CHECK (y_of (p.heel[0]) > y_of (p.toe[0]) + .04f * u::m);
+      }
+    }
+  }
+}
+
+MOPPE_TEST (avatar_finds_a_different_support_for_each_boot) {
+  const auto surface = walker_test_ground ([] (float, float) { return 5.0f; });
+  game::WalkerPose w;
+  w.position = position (Vec3 (32, 5, 64));
+  mov::SolidBox step;
+  step.center = position (Vec3 (31.7f, 5.095f, 64));
+  step.half_extents = spatial_extent_in_metres (Vec3 (.3f, .095f, 1));
+  step.walkable_floor = true;
+  mov::TrunkField rocks;
+  rocks.set_trunks ({}, plan_extent (0.0f * u::m, 0.0f * u::m));
+  rocks.append_boxes ({ &step, 1 });
+  rocks.focus (w.position);
+  const auto p =
+    game::pose_avatar (w, 0.0f * u::s, false, { &surface, &rocks });
+  // The left foot is up one stair, the right remains on the trail.
+  MOPPE_CHECK_NEAR (meters_value (y_of (p.ankle[0])), 5.27f, .01f);
+  MOPPE_CHECK_NEAR (meters_value (y_of (p.ankle[1])), 5.08f, .01f);
+  MOPPE_CHECK (z_of (p.knee[0]) > z_of (p.knee[1]) + .10f * u::m);
+  w.grounded = false;
+  w.airborne = .28f * u::s;
+  const auto jump =
+    game::pose_avatar (w, 0.0f * u::s, false, { &surface, &rocks });
+  MOPPE_CHECK (y_of (jump.ankle[0]) > 5.4f * u::m);
+  MOPPE_CHECK (y_of (jump.ankle[1]) > 5.3f * u::m);
+  MOPPE_CHECK (z_of (jump.wrist[0]) > z_of (jump.pelvis) + .20f * u::m);
+}
+
+MOPPE_TEST (avatar_casts_contact_shadows_on_the_floor_under_each_boot) {
+  const auto surface = walker_test_ground ([] (float, float) { return 5.0f; });
+  mov::attach_floors (surface, [] (plan_position_t) {
+    return terrain::surface_elevation_point (5.3f * u::m);
+  });
+  game::WalkerPose w;
+  w.position = position (Vec3 (32, 5.3f, 64));
+  auto k = game::pose_avatar (w, 0.f * u::s, false, { &surface });
+  game::BlobShadow shadow;
+  render::DrawList draw;
+  shadow.under_walker (draw, surface, k);
+  mov::attach_floors (surface, {});
+  MOPPE_CHECK (draw.runs ().size () == 1);
+  MOPPE_CHECK (draw.vertices ().size () == 30);
+  for (const auto& v : draw.vertices ())
+    MOPPE_CHECK (v.py > 5.3f && v.py < 5.36f);
+
+  // The left foot lifts off. Only the body and the right heel and toe
+  // still touch the trail with their shadows.
+  k = game::pose_avatar (w, 0.f * u::s);
+  k.heel[1] = at_height (plan (k.heel[1]), 5.f * u::m);
+  k.toe[1] = at_height (plan (k.toe[1]), 5.f * u::m);
+  draw.clear ();
+  shadow.under_walker (draw, surface, k);
+  MOPPE_CHECK (draw.vertices ().size () == 18);
+}
+
+MOPPE_TEST (avatar_slow_steps_keep_a_planted_heel) {
+  game::WalkerPose w;
+  for (const float v : { .2f, .4f, .7f, 1.f, 1.4f, 2.45f }) {
+    w.stride_speed = v * u::m / u::s;
+    w.velocity = velocity (Vec3 (0, 0, v));
+    const auto gait = game::gait_timing (
+      w.stride_speed, w.turn_speed, w.heading, w.velocity, w.ground_normal);
+    const auto heel = [&] (float phase) {
+      w.position = position (Vec3 (0, 0, meters_value (gait.distance) * phase));
+      w.stride_phase = phase * proportion[one];
+      return game::pose_avatar (w, 0.f * u::s).heel[0];
+    };
+    const position_t planted = heel (.11f);
+    const position_t later = heel (.22f);
+    MOPPE_CHECK (length (plan (later - planted)) < .001f * u::m);
+  }
+}
+
+MOPPE_TEST (avatar_shortens_the_stride_on_a_steep_trail) {
+  game::WalkerPose w;
+  for (const speed_t speed :
+       { game::Walker::walk_speed, game::Walker::run_speed }) {
+    w.stride_speed = speed;
+    w.velocity = velocity (Vec3 (0, 0, speed_value (speed)));
+    const auto distance = [&] {
+      return game::gait_timing (
+               speed, w.turn_speed, w.heading, w.velocity, w.ground_normal)
+        .distance;
+    };
+    w.ground_normal = aim (0, 1, 0);
+    const meters_t flat = distance ();
+    for (const float slope : { -.75f, -.5f, .5f, .75f }) {
+      const auto n = normalized (Vec3 (0, 1, -slope));
+      w.ground_normal = unit_direction (n);
+      MOPPE_CHECK (distance () < .8f * flat);
+      for (int i = 0; i < 80; ++i) {
+        w.stride_phase = (i / 80.f) * proportion[one];
+        const auto k = game::pose_avatar (w, 0.f * u::s);
+        MOPPE_CHECK (y_of (k.pelvis) > .73f * u::m);
+        for (const auto& tip : { k.heel[0], k.toe[0] })
+          MOPPE_CHECK (dot (n, position_value (tip)) > -.005f);
+      }
+    }
+  }
+}
+
+MOPPE_TEST (avatar_brakes_backwards_and_leaps_from_either_leg) {
+  const auto surface = walker_test_ground ([] (float, float) { return 10.f; });
+  const auto world = walker_test_world ();
+  for (const float axis : { -1.f, 1.f }) {
+    game::Walker walker;
+    walker.spawn (position (Vec3 (32, 10, 32)), aim (0, 0, 1));
+    walker.set_walk (sig (axis));
+    walker.set_run (true);
+    walk_for (walker, 1.f, surface, world);
+    auto state = walker.state ();
+    for (int i = -1; i < 16; ++i) {
+      walker.restore (state);
+      if (i < 0)
+        walker.set_walk (sig (0));
+      else
+        walker.jump ();
+      const auto pose = [&] {
+        return game::pose_avatar (game::walker_pose (walker), 0.f * u::s);
+      };
+      auto last = pose ();
+      for (int step = 0; step < 105; ++step) {
+        const auto feet = walker.position ();
+        walker.update (seconds (walker_test_step), surface, world);
+        const auto travel = displacement_value (walker.position () - feet);
+        const auto k = pose ();
+        for (int leg = 0; leg < 2; ++leg) {
+          const auto delta =
+            displacement_value (k.ankle[leg] - last.ankle[leg]);
+          // In particular, changing the leading knee as the vertical
+          // velocity crossed zero used to teleport the trailing foot.
+          MOPPE_CHECK (length (delta) < .15f);
+          if (!walker.grounded () &&
+              abs (y_of (walker.velocity ())) < 1.f * u::m / u::s)
+            MOPPE_CHECK (length (delta - travel) < .045f);
+        }
+        last = k;
+      }
+      state.stride_phase = (i + 1) / 16.f * proportion[one];
+    }
+  }
+}
+
+MOPPE_TEST (walker_loose_cloth_follows_inertia_and_settles_after_braking) {
+  const auto surface = walker_test_ground ([] (float, float) { return 5.f; });
+  const auto world = walker_test_world ();
+  game::Walker w;
+  w.spawn (position (Vec3 (32, 5, 32)), aim (0, 0, 1));
+  w.set_walk (sig (1));
+  w.set_run (true);
+  walk_for (w, .18f, surface, world);
+  MOPPE_CHECK (w.state ().cloth_pitch.angle < -.1f * u::rad);
+  walk_for (w, .8f, surface, world);
+  w.set_walk (sig (0));
+  walk_for (w, .15f, surface, world);
+  const auto brake = w.state ();
+  MOPPE_CHECK (brake.cloth_pitch.angle > .1f * u::rad);
+  w.set_strafe (sig (1));
+  walk_for (w, .12f, surface, world);
+  const auto slide = game::walker_pose (w);
+  MOPPE_CHECK (abs (slide.cloth_sway) > .1f * u::rad);
+  w.restore (brake);
+  w.set_strafe (sig (1));
+  walk_for (w, .12f, surface, world);
+  MOPPE_CHECK (game::walker_pose (w).cloth_sway == slide.cloth_sway);
+  MOPPE_CHECK (game::walker_pose (w).cloth_pitch == slide.cloth_pitch);
+  w.set_strafe (sig (0));
+  walk_for (w, 2.f, surface, world);
+  MOPPE_CHECK (abs (w.state ().cloth_pitch.angle) < .001f * u::rad);
+  MOPPE_CHECK (abs (w.state ().cloth_sway.angle) < .001f * u::rad);
+}
+
+MOPPE_TEST (walker_settles_the_pack_and_can_break_into_a_run) {
+  const auto surface = walker_test_ground ([] (float, float) { return 5.f; });
+  const auto world = walker_test_world ();
+  game::Walker w;
+  w.spawn (position (Vec3 (32, 5, 32)), aim (0, 0, 1));
+  walk_for (w, 5.5f, surface, world);
+  const auto pose = [&] {
+    return game::pose_avatar (game::walker_pose (w), 0.f * u::s);
+  };
+  auto last = pose ();
+  auto peak = w.state ();
+  const auto dt = seconds (walker_test_step);
+  for (int step = 0; step < 240; ++step) {
+    w.update (dt, surface, world);
+    const auto k = pose ();
+    const auto distance =
+      length (displacement_value (k.wrist[1] - last.wrist[1])) * u::m;
+    MOPPE_CHECK (distance < .02f * u::m);
+    if (w.state ().adjusting_pack > peak.adjusting_pack)
+      peak = w.state ();
+    last = k;
+  }
+  MOPPE_CHECK (w.state ().adjusting_pack == proportion_t {});
+  w.restore (peak);
+  const auto carrying = pose ();
+  MOPPE_CHECK (carrying.pack_lift > .03f * u::m);
+  const auto palm = game::hand_grip (carrying, 1);
+  const auto grip = displacement_value (palm - carrying.chest);
+  MOPPE_CHECK (dot (grip, direction_value (carrying.chest_up)) > .04f);
+  MOPPE_CHECK (dot (grip, direction_value (carrying.chest_forward)) > .15f);
+  w.set_walk (sig (1));
+  w.set_run (true);
+  w.update (dt, surface, world);
+  MOPPE_CHECK (game::walker_pose (w).adjusting_pack > .95f * proportion[one]);
+  walk_for (w, .38f, surface, world);
+  MOPPE_CHECK (game::walker_pose (w).adjusting_pack == proportion_t {});
+  MOPPE_CHECK (w.state ().idle == seconds_t {});
+}
+
+MOPPE_TEST (walker_pushes_off_without_delaying_the_jump_control) {
+  const auto surface = walker_test_ground ([] (float, float) { return 5.f; });
+  const auto world = walker_test_world ();
+  game::Walker w;
+  w.spawn (position (Vec3 (32, 5, 32)), aim (0, 0, 1));
+  walk_for (w, .1f, surface, world);
+  const auto start = y_of (w.position ());
+  w.jump ();
+  w.update (seconds (walker_test_step), surface, world);
+  const auto rising = game::walker_pose (w);
+  MOPPE_CHECK (y_of (w.position ()) - start > .04f * u::m);
+  MOPPE_CHECK (y_of (rising.position) > start);
+  MOPPE_CHECK (y_of (rising.position) - start < .01f * u::m);
+  walk_for (w, .325f, surface, world);
+  const auto crest = game::walker_pose (w);
+  MOPPE_CHECK (abs (y_of (crest.position) - y_of (w.position ())) <
+               .001f * u::m);
 }

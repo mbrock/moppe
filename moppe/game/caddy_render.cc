@@ -35,7 +35,7 @@ namespace moppe::game {
       .lean = -0.10f * u::rad,
       .sole_tilt = 0.45f * grade[one],
       .knee_ahead = 0.6f * scale_factor[one],
-      .knee_out = 0.15f * scale_factor[one],
+      .knee_out = 0.7f * scale_factor[one],
     };
     const CarMeshes& meshes = model_mesh::styled_cache<CarMeshes> (
       r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {

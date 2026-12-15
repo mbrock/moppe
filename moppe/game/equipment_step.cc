@@ -168,7 +168,8 @@ namespace moppe::game {
             WalkerPose wp = walker_pose (session.walker (), state.m_look_pitch);
             wp.hose =
               HosePose { .aim = aim, .spraying = state.m_fire_hose_spraying };
-            grip = walker_hose_grip (wp, total_time);
+            grip = walker_hose_grip (
+              wp, total_time, { &ground.surface (), &ground.trunks });
             carrier_vel = session.walker ().velocity ();
           }
           const position_t tail = fire_nozzle_tail (grip, aim);

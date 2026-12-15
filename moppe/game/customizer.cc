@@ -21,8 +21,14 @@ namespace moppe::game {
       }
     };
 
+    constexpr int avatar_rows = 12;
+
     struct PanelLayout {
       Rect panel;
+      bool header = true;
+      // In shorter windows put labels alongside the controls.
+      points_t label_width {};
+      points_t control_top {};
       Rect tab_avatar;
       Rect tab_vehicle;
       points_t content_x = 0.0f * u::pt;
@@ -37,28 +43,30 @@ namespace moppe::game {
                                 points_t height,
                                 CustomizerScreen::Tab tab) noexcept {
       PanelLayout l;
-      const points_t margin = 24.0f * u::pt;
+      l.header = height >= 455.0f * u::pt;
+      const bool compact = height < 694.0f * u::pt;
+      const points_t margin = (compact ? 12.0f : 24.0f) * u::pt;
       const points_t panel_w =
         std::clamp (width * 0.30f, 290.0f * u::pt, 360.0f * u::pt);
       const points_t ideal_h =
-        (tab == CustomizerScreen::Tab::Avatar ? 548.0f : 444.0f) * u::pt;
+        (tab == CustomizerScreen::Tab::Avatar ? 736.0f : 444.0f) * u::pt;
       const points_t max_h = std::max (280.0f * u::pt, height - 2.4f * margin);
       const points_t panel_h = std::min (ideal_h, max_h);
       const points_t panel_y = std::max (margin, 0.5f * (height - panel_h));
 
       l.panel = { margin, panel_y, panel_w, panel_h };
-      const points_t pad = 18.0f * u::pt;
+      const points_t pad = (compact ? 12.0f : 18.0f) * u::pt;
       l.content_x = l.panel.x + pad;
       l.content_w = l.panel.w - 2.0f * pad;
 
-      const points_t tab_y = l.panel.y + 58.0f * u::pt;
-      const points_t tab_h = 30.0f * u::pt;
+      const points_t tab_y = l.panel.y + (l.header ? 58.0f * u::pt : pad);
+      const points_t tab_h = (compact ? 26.0f : 30.0f) * u::pt;
       const points_t tab_gap = 6.0f * u::pt;
       const points_t half_w = 0.5f * (l.content_w - tab_gap);
       l.tab_avatar = { l.content_x, tab_y, half_w, tab_h };
       l.tab_vehicle = { l.content_x + half_w + tab_gap, tab_y, half_w, tab_h };
 
-      const points_t btn_h = 36.0f * u::pt;
+      const points_t btn_h = (compact ? 30.0f : 36.0f) * u::pt;
       const points_t btn_y = l.panel.y + l.panel.h - pad - btn_h;
       const points_t rand_w = std::min (112.0f * u::pt, l.content_w * 0.36f);
       const points_t btn_gap = 8.0f * u::pt;
@@ -68,27 +76,35 @@ namespace moppe::game {
                       l.content_w - rand_w - btn_gap,
                       btn_h };
 
-      l.rows_top = tab_y + tab_h + 16.0f * u::pt;
-      const points_t rows_avail =
-        std::max (120.0f * u::pt, btn_y - l.rows_top - 12.0f * u::pt);
-      const int count = (tab == CustomizerScreen::Tab::Avatar) ? 7 : 4;
+      l.rows_top = tab_y + tab_h + (compact ? 7.0f : 16.0f) * u::pt;
+      const points_t rows_avail = std::max (
+        120.0f * u::pt, btn_y - l.rows_top - (compact ? 6.0f : 12.0f) * u::pt);
+      const int count =
+        (tab == CustomizerScreen::Tab::Avatar) ? avatar_rows : 4;
       l.row_step = rows_avail / static_cast<float> (count);
+      if (compact && tab == CustomizerScreen::Tab::Avatar) {
+        l.label_width = 88.0f * u::pt;
+        l.control_top =
+          std::max (2.0f * u::pt, (l.row_step - 28.0f * u::pt) * .5f);
+      } else {
+        l.control_top = 16.0f * u::pt;
+      }
       return l;
     }
 
     Rect stepper_left_rect (const PanelLayout& l, int row) noexcept {
       const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
-      const points_t h = std::min (28.0f * u::pt, l.row_step - 16.0f * u::pt);
-      return { l.content_x, y + 16.0f * u::pt, 28.0f * u::pt, h };
+      const points_t h =
+        std::min (28.0f * u::pt, l.row_step - l.control_top - 2.0f * u::pt);
+      return {
+        l.content_x + l.label_width, y + l.control_top, 28.0f * u::pt, h
+      };
     }
 
     Rect stepper_right_rect (const PanelLayout& l, int row) noexcept {
-      const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
-      const points_t h = std::min (28.0f * u::pt, l.row_step - 16.0f * u::pt);
-      return { l.content_x + l.content_w - 28.0f * u::pt,
-               y + 16.0f * u::pt,
-               28.0f * u::pt,
-               h };
+      Rect r = stepper_left_rect (l, row);
+      r.x = l.content_x + l.content_w - r.w;
+      return r;
     }
 
     Rect swatch_rect (const PanelLayout& l,
@@ -101,12 +117,13 @@ namespace moppe::game {
         static_cast<float> (count > 1 ? count - 1 : 0) * gap;
       const points_t sw =
         std::min (28.0f * u::pt,
-                  (l.content_w - total_gap) /
+                  (l.content_w - l.label_width - total_gap) /
                     static_cast<float> (std::max<std::size_t> (1, count)));
       const points_t sh =
-        std::clamp (l.row_step - 22.0f * u::pt, 16.0f * u::pt, 24.0f * u::pt);
-      return { l.content_x + static_cast<float> (idx) * (sw + gap),
-               y + 16.0f * u::pt,
+        std::min (24.0f * u::pt, l.row_step - l.control_top - 4.0f * u::pt);
+      return { l.content_x + l.label_width +
+                 static_cast<float> (idx) * (sw + gap),
+               y + l.control_top,
                sw,
                sh };
     }
@@ -253,7 +270,7 @@ namespace moppe::game {
       case Machine::police_car:
       case Machine::jeep:
       case Machine::caddy:
-        return 2.5f * u::m;
+        return 3.15f * u::m;
       default:
         return 1.9f * u::m;
       }
@@ -279,12 +296,59 @@ namespace moppe::game {
                 direction_value (d)[2] * c.numerical_value_in (one)));
     }
 
-    position_t ground_at (const WorldGround& ground,
-                          const plan_position_t& p,
-                          meters_t lift = 0.0f * u::m) {
-      const meters_t y =
-        terrain::surface_elevation_value (ground.elevation (p)) * u::m + lift;
-      return at_height (p, y);
+    // A forest clearing can still contain the garage. Leave room for
+    // the orbit as well as the hiker, including when reopening indoors.
+    position_t showcase_spot (const WorldGround& ground,
+                              position_t base,
+                              direction_t lens) {
+      const auto boxes = ground.trunks.gather_boxes (base, 40.f * u::m);
+      constexpr meters_t orbit = 3.1f * u::m;
+      std::optional<plan_position_t> first_open;
+      const auto outside = [&] (plan_position_t at) {
+        const auto feet = ground.on_ground (at);
+        const auto focus = at_height (at, y_of (feet) + 1.15f * u::m);
+        // A wide vehicle shot backs the lens out through this corridor.
+        // Project both ends onto the box axes and pad by the orbit radius.
+        const auto sight = along (lens, 12.f * u::m);
+        for (const auto& box : boxes) {
+          if (box.walkable_floor)
+            continue;
+          const displacement_t delta = focus - box.center;
+          const auto overlaps = [&] (direction_t axis, int i, meters_t room) {
+            const meters_t a = quantity_cast<isq::length> (dot (delta, axis));
+            const meters_t b =
+              a + quantity_cast<isq::length> (dot (sight, axis));
+            const meters_t extent =
+              extent_value (box.half_extents)[i] * u::m + room;
+            return std::min (a, b) < extent && std::max (a, b) > -extent;
+          };
+          if (overlaps (box.x_axis, 0, orbit) &&
+              overlaps (box.z_axis, 2, orbit) &&
+              overlaps (box.y_axis, 1, 1.1f * u::m))
+            return false;
+        }
+        if (!first_open)
+          first_open = at;
+        // Grading blends into the field over several metres. At this
+        // distance a single triangle can span the whole transition.
+        // Look for natural ground in and around the orbit to keep
+        // both boots clear of the seam.
+        constexpr auto radius = orbit + .8f * u::m;
+        for (int i = 0; i < 8; ++i) {
+          const auto angle = i * .78539816f * u::rad;
+          const auto pt = at + plan_displacement (radius * libm::cos (angle),
+                                                  radius * libm::sin (angle));
+          const auto land = ground.elevation (pt);
+          const auto h = quantity_cast<isq::length> (land.delta_from_zero ());
+          if (abs (h - y_of (ground.on_ground (pt))) > .022f * u::m)
+            return false;
+        }
+        return true;
+      };
+      const auto spot =
+        ground.open_near (plan (base), orbit, 1.f * u::m, 14.f * u::m, outside);
+      return ground.on_ground (spot == plan (base) ? first_open.value_or (spot)
+                                                   : spot);
     }
 
     bool is_starter (Machine m) noexcept {
@@ -296,7 +360,7 @@ namespace moppe::game {
   }
 
   int CustomizerScreen::row_count () const noexcept {
-    return m_tab == Tab::Avatar ? 7 : 4;
+    return m_tab == Tab::Avatar ? avatar_rows : 4;
   }
 
   void CustomizerScreen::restore_staged (GameSession& session) {
@@ -338,8 +402,14 @@ namespace moppe::game {
       quantity_cast<isq::position_vector> (along (cam_right, side)) -
       quantity_cast<isq::position_vector> (along (m_showcase_fwd, back));
     const plan_position_t clear =
-      ground.open_near (plan (ideal), 2.4f * u::m, 1.4f * u::m, 12.0f * u::m);
-    m_vehicle_pos = ground_at (ground, clear);
+      ground.open_near (plan (ideal),
+                        2.4f * u::m,
+                        1.4f * u::m,
+                        12.f * u::m,
+                        [&] (plan_position_t at) {
+                          return length (at - plan (m_hiker_pos)) >= side;
+                        });
+    m_vehicle_pos = ground.on_ground (clear);
     // Angle the vehicle 3/4 toward the camera and hiker.
     m_vehicle_fwd = rotate_y (m_showcase_fwd, 0.56f * u::rad);
 
@@ -355,7 +425,7 @@ namespace moppe::game {
                                         : mov::trail90_rig;
           body.set_heading (direction_value (m_vehicle_fwd));
           body.reset (position_value (
-            ground_at (ground, clear, rig.ride_height () + 0.04f * u::m)));
+            ground.on_ground (clear, rig.ride_height () + 0.04f * u::m)));
         } else if constexpr (requires {
                                body.place (m_vehicle_pos, m_vehicle_fwd);
                              }) {
@@ -378,6 +448,9 @@ namespace moppe::game {
     m_row = 0;
     m_tab_blend = (initial_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
     m_orbit_yaw = 0.0f * u::rad;
+    m_detail = {};
+    m_back_view = {};
+    m_preview_time = {};
     m_orbit_pitch = 0.14f * u::rad;
     m_dragging = false;
 
@@ -406,21 +479,19 @@ namespace moppe::game {
     if (startup) {
       mov::Vehicle& bike = session.bike ();
       const plan_position_t bp = plan (bike.position ());
-      bike.reset (position_value (ground_at (
-        ground, bp, mov::trail90_rig.ride_height () + 0.04f * u::m)));
+      bike.reset (position_value (
+        ground.on_ground (bp, mov::trail90_rig.ride_height () + 0.04f * u::m)));
       const direction_t cam_right = unit_direction (
         cross (Vec3 (0, 1, 0), direction_value (m_showcase_fwd)));
       base =
         base +
         quantity_cast<isq::position_vector> (
-          along (m_showcase_fwd, 6.5f * u::m)) -
-        quantity_cast<isq::position_vector> (along (cam_right, 2.5f * u::m));
+          along (m_showcase_fwd, 5.3f * u::m)) +
+        quantity_cast<isq::position_vector> (along (cam_right, 1.f * u::m));
     }
 
     // Choose a sunlit showcase anchor on open ground.
-    const plan_position_t anchor_plan =
-      ground.open_near (plan (base), 2.2f * u::m, 1.2f * u::m, 14.0f * u::m);
-    m_hiker_pos = ground_at (ground, anchor_plan, 0.04f * u::m);
+    m_hiker_pos = showcase_spot (ground, base, m_showcase_fwd);
 
     // Put the hiker standing visibly on foot for the live 3D preview.
     session.set_mode (Doing::on_foot ());
@@ -453,6 +524,12 @@ namespace moppe::game {
       restore_staged (session);
       session.set_mode (Doing::driving (chosen));
       step_out (session, chosen);
+      // The staged machine has not yet had a physics step. Leave its
+      // door at ground level without inheriting an airborne dismount.
+      auto& walker = session.walker ();
+      walker.spawn (ground.on_ground (plan (walker.position ())),
+                    walker.heading ());
+      session.start_on_foot ();
       session.clear_controls ();
       session.settle_camera (ground.generated.surface ());
       return;
@@ -486,12 +563,78 @@ namespace moppe::game {
   void CustomizerScreen::tick (seconds_t dt) noexcept {
     if (!m_open || !std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
       return;
+    m_preview_time += dt;
     const proportion_t target =
       (m_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
     const proportion_t k =
       std::min (1.0f, 7.5f * seconds_value (dt)) * proportion[one];
+    const bool portrait = m_tab == Tab::Avatar && (m_row == 1 || m_row == 2 ||
+                                                   m_row == 3 || m_row >= 9);
+    const bool pack = m_tab == Tab::Avatar && m_row == 6;
+    const bool collar = m_tab == Tab::Avatar && m_row == 7;
+    const auto detail = (portrait ? 1.f
+                         : collar ? .82f
+                         : pack   ? .52f
+                                  : 0.f) *
+                        proportion[one];
+    m_detail += (detail - m_detail) * k.numerical_value_in (one);
+    const auto step = (2.1f * seconds_value (dt)) * proportion[one];
+    m_back_view = std::clamp (m_back_view + (pack ? step : -step),
+                              0.f * proportion[one],
+                              1.f * proportion[one]);
     m_tab_blend =
       m_tab_blend + (target - m_tab_blend) * k.numerical_value_in (one);
+  }
+
+  void CustomizerScreen::stage_preview (FrameView& frame) const noexcept {
+    if (!frame.actors.walker)
+      return;
+    frame.actors.walker->adjusting_pack =
+      pack_adjustment (m_preview_time + 2.6f * u::s);
+    const auto t = m_back_view.numerical_value_in (one);
+    // Show one sleeve and the side of the pack in the full-length
+    // view. Face the lens for the portrait.
+    frame.actors.walker->heading =
+      rotate_y (m_showcase_fwd,
+                (.29f * (1.f - m_detail.numerical_value_in (one)) +
+                 2.50f * t * t * (3.f - 2.f * t)) *
+                  u::rad);
+
+    // Keep colours readable in shade and after sunset. A small, warm
+    // fill follows the orbit, just above the hiker to camera left.
+    const auto avatar = 1.f - m_tab_blend.numerical_value_in (one);
+    if (avatar < .01f)
+      return;
+    auto& light = frame.lighting;
+    light.lamp_position =
+      m_hiker_pos + quantity_cast<isq::position_vector> (
+                      displacement (Vec3 (0, 1.97f, 0)) -
+                      along (frame.camera.forward, 1.18f * u::m) -
+                      along (frame.camera.right, .64f * u::m));
+    light.lamp_reach = 4.65f * u::m;
+    light.lamp_color = scale_display (DisplayColor (1.f, .95f, .89f),
+                                      avatar * scale_factor[one]);
+  }
+
+  position_t
+  CustomizerScreen::portrait_target (position_t feet) const noexcept {
+    const meters_t height =
+      .92f * u::m + .61f * u::m * m_detail.numerical_value_in (one);
+    return at_height (plan (feet), y_of (feet) + height);
+  }
+
+  FrameDepthOfField
+  CustomizerScreen::focus (const FrameCameraReading& camera) const noexcept {
+    // The lens stays sharp out to 1.85 times its focus distance.
+    // Leave room for a hat brim, ears and the far side of the pack.
+    const auto subject = portrait_target (m_hiker_pos);
+    const meters_t depth = quantity_cast<isq::length> (
+      dot (subject - camera.position, camera.forward));
+    return {
+      .focus_distance = .625f * depth,
+      .max_blur = (9.f + 2.5f * m_detail.numerical_value_in (one)) * u::pt,
+      .far_strength = 1.f * proportion[one] - m_tab_blend,
+    };
   }
 
   void CustomizerScreen::step_row (int delta,
@@ -499,6 +642,13 @@ namespace moppe::game {
                                    Action& act) {
     if (m_tab == Tab::Avatar) {
       AvatarCustomization& a = customization.avatar;
+      const auto step_style = [&]<class E> (E& choice) {
+        choice =
+          static_cast<E> (wrap_step (static_cast<std::size_t> (choice),
+                                     delta,
+                                     static_cast<std::size_t> (E::Count)));
+        act.avatar_changed = true;
+      };
       switch (m_row) {
       case 0: {
         const std::size_t next = wrap_step (a.preset, delta, outfit_count);
@@ -517,6 +667,7 @@ namespace moppe::game {
         act.avatar_changed = true;
         break;
       case 3:
+        a.hairstyle = HairStyle::Cap;
         a.cap =
           wrap_step (a.cap, delta, customization_palettes::caps ().size ());
         act.avatar_changed = true;
@@ -535,6 +686,21 @@ namespace moppe::game {
         a.pack =
           wrap_step (a.pack, delta, customization_palettes::packs ().size ());
         act.avatar_changed = true;
+        break;
+      case 7:
+        step_style (a.neckerchief);
+        break;
+      case 8:
+        step_style (a.physique);
+        break;
+      case 9:
+        step_style (a.hairstyle);
+        break;
+      case 10:
+        step_style (a.facial_hair);
+        break;
+      case 11:
+        step_style (a.eyewear);
         break;
       default:
         break;
@@ -701,15 +867,13 @@ namespace moppe::game {
     }
 
     if (m_tab == Tab::Avatar) {
-      if (stepper_left_rect (l, 0).contains (x, y)) {
-        m_row = 0;
-        step_row (-1, customization, act);
-        return act;
-      }
-      if (stepper_right_rect (l, 0).contains (x, y)) {
-        m_row = 0;
-        step_row (1, customization, act);
-        return act;
+      for (int row : { 0, 7, 8, 9, 10, 11 }) {
+        const bool left = stepper_left_rect (l, row).contains (x, y);
+        if (left || stepper_right_rect (l, row).contains (x, y)) {
+          m_row = row;
+          step_row (left ? -1 : 1, customization, act);
+          return act;
+        }
       }
       const auto check_swatches =
         [&] (int row, std::size_t count, std::size_t& slot) -> bool {
@@ -717,6 +881,8 @@ namespace moppe::game {
           if (swatch_rect (l, row, i, count).contains (x, y)) {
             m_row = row;
             slot = i;
+            if (row == 3)
+              customization.avatar.hairstyle = HairStyle::Cap;
             act.avatar_changed = true;
             return true;
           }
@@ -804,13 +970,13 @@ namespace moppe::game {
   FrameCameraReading
   CustomizerScreen::camera (const GameSession& session,
                             const WorldGround& ground,
-                            const PlayerCustomization& customization) const {
+                            const PlayerCustomization& customization,
+                            points_t width,
+                            points_t height) const {
     const proportion_t blend = m_tab_blend;
     const proportion_t inv_blend = 1.0f * proportion[one] - blend;
     const position_t hiker_at = session.walker ().position ();
-    const position_t avatar_focus =
-      hiker_at + quantity_cast<isq::position_vector> (
-                   displacement (Vec3 (0.0f, 1.02f, 0.0f)));
+    const position_t avatar_focus = portrait_target (hiker_at);
     const position_t vehicle_focus =
       position (position_value (m_vehicle_pos) * 0.78f +
                 position_value (hiker_at) * 0.22f + Vec3 (0.0f, 1.15f, 0.0f));
@@ -818,9 +984,18 @@ namespace moppe::game {
       position_value (avatar_focus) * inv_blend.numerical_value_in (one) +
       position_value (vehicle_focus) * blend.numerical_value_in (one));
 
-    const meters_t avatar_dist = 3.55f * u::m;
+    const meters_t avatar_dist =
+      2.87f * u::m - 1.89f * u::m * m_detail.numerical_value_in (one);
+    // Keep the boots and the near bumper inside the uncovered part
+    // of the view when the control panel takes up half a phone screen.
+    const Rect panel = compute_layout (width, height, m_tab).panel;
+    const points_t edge = panel.x + panel.w;
+    const points_t h = std::max (1.f * u::pt, height);
+    const auto fit =
+      (h / std::max (1.f * u::pt, width - edge)).numerical_value_in (one);
     const meters_t veh_dist =
-      vehicle_showcase_distance (customization.vehicle.starting_vehicle);
+      vehicle_showcase_distance (customization.vehicle.starting_vehicle) *
+      std::clamp (1.43f * fit, 1.14f, 1.55f);
     const meters_t dist = avatar_dist * inv_blend.numerical_value_in (one) +
                           veh_dist * blend.numerical_value_in (one);
 
@@ -829,11 +1004,15 @@ namespace moppe::game {
       unit_direction (direction_value (orbit_dir) * libm::cos (m_orbit_pitch) +
                       Vec3 (0.0f, libm::sin (m_orbit_pitch), 0.0f));
 
-    // Offset look target slightly to camera-left so the hero subject sits
-    // cleanly in the open right 65% of the viewport beside the left panel.
+    // For the 46 degree vertical lens, each half frame is tan(23°)
+    // times the distance to the subject. Centre on the remaining view.
     const direction_t cam_right =
       unit_direction (cross (Vec3 (0, 1, 0), direction_value (orbit_dir)));
-    const meters_t screen_shift = dist * 0.20f;
+    const meters_t screen_shift =
+      dist * std::clamp (libm::tan (23.f * PI / 180.f * u::rad) *
+                           (edge / h).numerical_value_in (one),
+                         .10f,
+                         .37f);
     const position_t target = subject - quantity_cast<isq::position_vector> (
                                           along (cam_right, screen_shift));
     position_t eye =
@@ -908,21 +1087,25 @@ namespace moppe::game {
     stroke_rect (dl, l.panel, 1.0f * u::pt, border_col, 0.16f * opacity[one]);
 
     // Header text.
-    const points_t header_y = l.panel.y + 22.0f * u::pt;
-    hud.draw_shaded (
-      text,
-      l.content_x,
-      header_y,
-      m_startup ? "NEW JOURNEY" : "WORKSHOP",
-      ui_style (
-        9.5f * u::pt, accent, 0.92f * opacity[one], 0.14f * scale_factor[one]));
-    hud.draw_shaded (
-      text,
-      l.content_x,
-      header_y + 24.0f * u::pt,
-      "Avatar & Ride",
-      ui_style (
-        21.0f * u::pt, ivory, 0.98f * opacity[one], 0.01f * scale_factor[one]));
+    if (l.header) {
+      const points_t header_y = l.panel.y + 22.0f * u::pt;
+      hud.draw_shaded (text,
+                       l.content_x,
+                       header_y,
+                       m_startup ? "NEW JOURNEY" : "WORKSHOP",
+                       ui_style (9.5f * u::pt,
+                                 accent,
+                                 0.92f * opacity[one],
+                                 0.14f * scale_factor[one]));
+      hud.draw_shaded (text,
+                       l.content_x,
+                       header_y + 24.0f * u::pt,
+                       "Avatar & Ride",
+                       ui_style (21.0f * u::pt,
+                                 ivory,
+                                 0.98f * opacity[one],
+                                 0.01f * scale_factor[one]));
+    }
 
     // Segmented tabs.
     const auto draw_tab = [&] (const Rect& r, const char* label, bool active) {
@@ -967,15 +1150,20 @@ namespace moppe::game {
         }
         hud.draw_shaded (text,
                          l.content_x,
-                         y + 10.0f * u::pt,
+                         y + (l.label_width > points_t {}
+                                ? l.row_step * .5f + 3.0f * u::pt
+                                : 10.0f * u::pt),
                          label,
                          ui_style (10.5f * u::pt,
                                    focused ? ivory : muted,
                                    (focused ? 0.96f : 0.78f) * opacity[one],
                                    0.06f * scale_factor[one]));
+        if (l.label_width > points_t {} && !(focused && l.header))
+          return;
         hud.draw_shaded (text,
                          l.content_x + l.content_w,
-                         y + 10.0f * u::pt,
+                         l.label_width > points_t {} ? l.panel.y + 22.0f * u::pt
+                                                     : y + 10.0f * u::pt,
                          value,
                          ui_style (11.0f * u::pt,
                                    ivory,
@@ -993,7 +1181,7 @@ namespace moppe::game {
       const Rect right = stepper_right_rect (l, row);
       const Rect mid { left.x + left.w + 4.0f * u::pt,
                        left.y,
-                       l.content_w - 2.0f * left.w - 8.0f * u::pt,
+                       right.x - left.x - left.w - 8.0f * u::pt,
                        left.h };
       fill_rect (
         dl, left, hovered (left) ? pill_hover : pill_bg, 0.90f * opacity[one]);
@@ -1080,10 +1268,39 @@ namespace moppe::game {
       draw_swatches (1, "SKIN", customization_palettes::skins (), a.skin);
       draw_swatches (2, "HAIR", customization_palettes::hairs (), a.hair);
       draw_swatches (3, "CAP", customization_palettes::caps (), a.cap);
-      draw_swatches (4, "JACKET", customization_palettes::jackets (), a.jacket);
+      draw_swatches (4, "SHIRT", customization_palettes::jackets (), a.jacket);
       draw_swatches (
-        5, "TROUSERS", customization_palettes::trousers (), a.trousers);
+        5, "SHORTS", customization_palettes::trousers (), a.trousers);
       draw_swatches (6, "BACKPACK", customization_palettes::packs (), a.pack);
+      const auto choice =
+        [&]<class E, std::size_t N> (int row,
+                                     const char* label,
+                                     E value,
+                                     const std::array<const char*, N>& names) {
+          static_assert (N == static_cast<std::size_t> (E::Count));
+          draw_stepper (
+            row, label, names[static_cast<std::size_t> (value) % N], "");
+        };
+      choice (7,
+              "NECKERCHIEF",
+              a.neckerchief,
+              std::array { "Ember", "Spruce", "Honey", "None" });
+      choice (8,
+              "BUILD",
+              a.physique,
+              std::array { "Trail", "Lean", "Broad", "Stocky" });
+      choice (9,
+              "HAIRSTYLE",
+              a.hairstyle,
+              std::array { "Trail cap", "Swept back", "Cropped", "Top knot" });
+      choice (10,
+              "FACIAL HAIR",
+              a.facial_hair,
+              std::array { "Full beard", "Moustache", "Shaven", "Goatee" });
+      choice (11,
+              "EYEWEAR",
+              a.eyewear,
+              std::array { "None", "Glasses", "Sunglasses" });
     } else {
       const VehicleCustomization& v = customization.vehicle;
       const VehiclePaint& vp = v.active ();
@@ -1194,15 +1411,18 @@ namespace moppe::game {
     const points_t hint_x = l.panel.x + l.panel.w + 24.0f * u::pt;
     const points_t hint_y = height - 18.0f * u::pt;
     if (width - hint_x > 260.0f * u::pt) {
-      hud.draw_shaded (text,
-                       hint_x,
-                       hint_y,
-                       "Drag to rotate   ·   Tab switch   ·   R randomize   ·  "
-                       " Enter start   ·   Y reopen anytime",
-                       ui_style (10.5f * u::pt,
-                                 ivory,
-                                 0.72f * opacity[one],
-                                 0.02f * scale_factor[one]));
+      hud.draw_shaded (
+        text,
+        hint_x,
+        hint_y,
+        width - hint_x > 465.0f * u::pt
+          ? "Drag to rotate   ·   Tab switch   ·   R randomize   ·  "
+            " Enter start   ·   Y reopen anytime"
+          : "Drag to rotate   ·   Tab switch   ·   R randomize",
+        ui_style (10.5f * u::pt,
+                  ivory,
+                  0.72f * opacity[one],
+                  0.02f * scale_factor[one]));
     }
 
     restore_hud_quads (dl);

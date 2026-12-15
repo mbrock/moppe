@@ -12,6 +12,20 @@
 
 namespace moppe {
   namespace game {
+    displacement_t pedal_centre (const displacement_t& bracket,
+                                 const displacement_t& crank_end,
+                                 meters_t outboard,
+                                 radians_t crank,
+                                 int side) {
+      // The right crank points down at zero, opposite the left crank.
+      const displacement_t arm = crank_end - bracket;
+      const displacement_t offset = displacement (
+        x_of (arm) + outboard,
+        y_of (arm) * libm::cos (crank) - z_of (arm) * libm::sin (crank),
+        y_of (arm) * libm::sin (crank) + z_of (arm) * libm::cos (crank));
+      return bracket + (side < 0 ? -offset : offset);
+    }
+
     static degrees_t boost_nozzle_angle (const VehiclePose& vehicle) {
       // The exhaust points opposite the force: backward when boosting
       // forward, straight down at neutral drive, and forward in reverse.
@@ -157,10 +171,8 @@ namespace moppe {
       // The rotation about x carrying offset `from`'s direction to `to`'s,
       // both in the bike's yz plane.
       Mat4 turn_about_x (const displacement_t& from, const displacement_t& to) {
-        const Vec3& f = displacement_value (from);
-        const Vec3& t = displacement_value (to);
-        const radians_t angle =
-          (std::atan2 (t[2], t[1]) - std::atan2 (f[2], f[1])) * u::rad;
+        const radians_t angle = libm::atan2 (z_of (to), y_of (to)) -
+                                libm::atan2 (z_of (from), y_of (from));
         return Mat4::rotation (angle, Vec3 (1, 0, 0));
       }
 
@@ -182,19 +194,13 @@ namespace moppe {
         // The rider's measures: the pelvis above the saddle (less when
         // leaning back) and behind it as far as the lean goes, the eyes
         // below the level and, in a wheelie, below the way ahead, the
-        // arms' reach as a share of their length, how far back the
-        // trunk's search may start, the wrist back from its grip, and the
-        // ankle above and behind the peg.
+        // trunk's rear limit and the ankle above and behind the peg.
         constexpr meters_t seat_rise = 0.1f * u::m;
         constexpr meters_t seat_drop_back = 0.04f * u::m;
         constexpr meters_t seat_slide = 0.2f * u::m;
         constexpr radians_t gaze_down = 0.2f * u::rad;
         constexpr radians_t ahead_down = 0.15f * u::rad;
-        constexpr auto arm_stretch = 0.88f * proportion[one];
         constexpr radians_t lean_back_most = -0.5f * u::rad;
-        constexpr radians_t most_lean = 1.2f * u::rad;
-        constexpr radians_t lean_step = 0.04f * u::rad;
-        constexpr meters_t wrist_short = 0.07f * u::m;
         constexpr meters_t ankle_rise = 0.085f * u::m;
         constexpr meters_t ankle_back = 0.03f * u::m;
 
@@ -268,42 +274,10 @@ namespace moppe {
         hold.sole = unit_direction (facing_vec);
         hold.instep = unit_direction (up_vec);
 
-        // The most upright lean whose shoulders reach the grips, or failing
-        // that, the lean that comes closest.
-        const meters_t reach = meters_t (
-          arm_stretch * (avatar_size::upper_arm + avatar_size::forearm));
-        // Leaning back, the search starts from behind the upright, so the
-        // trunk hangs back as far as straight arms let it.
-        const radians_t start =
-          lean_back_most * back_only.numerical_value_in (one);
-        radians_t best_lean = 0.0f * u::rad;
-        meters_t best_span = 1e9f * u::m;
-        for (radians_t lean = start; lean <= most_lean; lean += lean_step) {
-          hold.lean = lean;
-          const meters_t span =
-            std::max (length (position_value (held_shoulder (hold, 0)) -
-                              position_value (grip[0])),
-                      length (position_value (held_shoulder (hold, 1)) -
-                              position_value (grip[1]))) *
-            u::m;
-          if (span <= reach) {
-            best_lean = lean;
-            break;
-          }
-          if (span < best_span) {
-            best_span = span;
-            best_lean = lean;
-          }
-        }
-        hold.lean = best_lean;
-
+        hold_handlebars (
+          hold, grip, lean_back_most * back_only.numerical_value_in (one));
         for (int i = 0; i < 2; ++i) {
           const int side = i == 0 ? -1 : 1;
-          const position_t shoulder = held_shoulder (hold, i);
-          hold.wrist[i] =
-            position (position_value (grip[i]) -
-                      displacement_value (along (
-                        direction_of (grip[i] - shoulder), wrist_short)));
           hold.elbow_pole[i] =
             right_vec * side - up_vec * 0.3f - facing_vec * 0.3f;
           hold.ankle[i] =

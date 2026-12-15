@@ -57,16 +57,19 @@ simulation seams.
   scheduled rural bus circuit, staged around a trailhead base with a fire
   station garage, walkable Swedish cottage, helipad, runway, fleet depot, and
   five-act Fire Rescue cutscene.
+- Four hiker builds with interchangeable hair, facial hair, glasses and
+  neckerchiefs. Individual foot placement, running and jumping, articulated
+  grips, and responsive pack and cloth motion work in companion play too.
 - Startup avatar creator and live vehicle customizer, camp/foraging/fishing
   and three-step water-filter canteen, farms/sanctuaries/landings/wayside
   stops with 3-tier-LOD wildlife and livestock, map teleportation, in-game
-  smartphone chat, and multiplayer (protocol v32 syncing fleet, all twelve
+  smartphone chat, and multiplayer (protocol v33 syncing fleet, all twelve
   special-vehicle equipment states, firefighting effects, convergent wildfire
   CRDT state, felled trees, smartphone chat, and customization).
 - All 40 Blender models (vehicles, animals, buildings, wayside stops, and the
   rigged hiker) stored as ZSTD-compressed Arrow IPC bundles under
   `data/models/`, deterministic captures, typed-quantity (`tools/units-report`)
-  and memory-footprint (`tools/memory-report`) ratchets, and 655+ focused unit
+  and memory-footprint (`tools/memory-report`) ratchets, and 780+ focused unit
   tests.
 
 ## Current work

@@ -184,14 +184,14 @@ namespace moppe::game {
 
         for (int i = 0; i < 2; ++i) {
           const int sign = i == 0 ? -1 : 1;
-          const meters_t grip_x =
-            (pogo.hose && i == 1) ? 0.14f * u::m : sign * 0.23f * u::m;
           const displacement_t grip =
-            local (grip_x, bar_y + 0.01f * u::m, shaft_z);
+            local (sign * .24f * u::m, bar_y, shaft_z);
           const displacement_t peg =
-            local (sign * 0.16f * u::m, peg_y + 0.08f * u::m, -0.02f * u::m);
-          hold.wrist[i] =
-            position (frame.transform_point (displacement_value (grip)));
+            local (sign * .16f * u::m, peg_y + .108f * u::m, -.04f * u::m);
+          hold.grasp (
+            i,
+            position (frame.transform_point (displacement_value (grip))),
+            { -up, forward });
           hold.elbow_pole[i] = direction_value (right) * (sign * 0.55f) -
                                direction_value (up) * 0.85f -
                                direction_value (forward) * 0.35f;
@@ -210,10 +210,12 @@ namespace moppe::game {
             hold.pelvis +
             quantity_cast<isq::position_vector> (along (up, 0.42f * u::m) +
                                                  along (-right, 0.20f * u::m));
-          hold.wrist[0] = shoulder_r + quantity_cast<isq::position_vector> (
-                                         along (aim, 0.44f * u::m) +
-                                         along (-right, 0.14f * u::m) +
-                                         along (up, -0.04f * u::m));
+          hold.grasp (0,
+                      shoulder_r + quantity_cast<isq::position_vector> (
+                                     along (aim, .44f * u::m) +
+                                     along (-right, .14f * u::m) +
+                                     along (up, -.04f * u::m)),
+                      { aim, -right });
           hold.elbow_pole[0] =
             -direction_value (right) * 0.70f - direction_value (up) * 0.80f;
         }
@@ -392,12 +394,13 @@ namespace moppe::game {
         figure::draw (dl, rider, outfit);
       if (pogo.hose)
         draw_fire_nozzle (
-          dl, rider.wrist[0], pogo.hose->aim, pogo.hose->spraying);
+          dl, hand_grip (rider, 0), pogo.hose->aim, pogo.hose->spraying);
     }
   }
 
   position_t pogo_hose_grip (const PogoPose& pogo, seconds_t time) {
     namespace pr = pogo_render_parts;
-    return pr::pose_pogo_rider (pr::pogo_frame (pogo), pogo, time).wrist[0];
+    return hand_grip (pr::pose_pogo_rider (pr::pogo_frame (pogo), pogo, time),
+                      0);
   }
 }

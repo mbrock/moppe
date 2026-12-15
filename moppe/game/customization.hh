@@ -37,6 +37,19 @@ namespace moppe::game {
   };
   inline constexpr std::size_t rim_style_count = 5;
 
+  // The rig and its contact points stay the same for every build.
+  enum class Physique : std::uint8_t { Trail, Lean, Broad, Stocky, Count };
+  enum class HairStyle : std::uint8_t { Cap, Swept, Cropped, Tied, Count };
+  enum class FacialHair : std::uint8_t {
+    Beard,
+    Moustache,
+    Shaven,
+    Goatee,
+    Count
+  };
+  enum class Neckerchief : std::uint8_t { Ember, Spruce, Honey, None, Count };
+  enum class Eyewear : std::uint8_t { None, Glasses, Shades, Count };
+
   // Custom look for the player's hiker avatar. Each slot indexes into a
   // curated Nordic swatch list; `apply_preset` loads one of the 8 named
   // Moppe outfits while individual slots can be mixed freely afterwards.
@@ -48,6 +61,11 @@ namespace moppe::game {
     std::size_t jacket = 0;
     std::size_t trousers = 0;
     std::size_t pack = 0;
+    Neckerchief neckerchief = Neckerchief::Ember;
+    Physique physique = Physique::Trail;
+    HairStyle hairstyle = HairStyle::Cap;
+    FacialHair facial_hair = FacialHair::Beard;
+    Eyewear eyewear = Eyewear::None;
 
     static AvatarCustomization from_outfit (Outfit outfit) noexcept;
 

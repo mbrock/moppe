@@ -95,9 +95,10 @@ namespace moppe::game {
       const Vec3& v = direction_value (way);
       const Vec3& n = direction_value (normal);
       const Vec3 projected = v - n * dot (n, v);
-      return length2 (projected) > 1e-6f
-               ? unit_direction (normalized (projected))
-               : way;
+      if (length2 (projected) > 1e-6f)
+        return unit_direction (normalized (projected));
+      const Vec3 axis = std::abs (n[1]) < .9f ? Vec3 (0, 1, 0) : Vec3 (1, 0, 0);
+      return unit_direction (normalized (cross (n, axis)));
     }
 
     // Two-bone inverse kinematics: the middle joint of a limb of lengths
@@ -112,12 +113,9 @@ namespace moppe::game {
       meters_t distance = length (displacement_value (reach)) * u::m;
       const meters_t longest = (a + b) * 0.999f;
       const meters_t shortest = abs (a - b) + 0.01f * u::m;
-      if (distance < 1e-5f * u::m) {
-        reach = displacement (0.0f * u::m, -1.0f * u::m, 0.0f * u::m);
-        distance = 1e-5f * u::m;
-      }
-      const direction_t axis = unit_direction (
-        displacement_value (reach) * (1.0f / meters_value (distance)));
+      const direction_t axis = distance < 1e-5f * u::m
+                                 ? unit_direction (Vec3 (0, -1, 0))
+                                 : direction_of (reach);
       distance = std::clamp (distance, shortest, longest);
       target = moved (root, axis, distance);
       const meters_t along_bone =
@@ -128,24 +126,136 @@ namespace moppe::game {
         const Vec3& way = direction_value (axis);
         Vec3 s = pole - way * dot (pole, way);
         if (length2 (s) < 1e-8f)
-          s = Vec3 (0, 0, 1) - way * way[2];
+          s = std::abs (way[0]) < 0.8f ? cross (way, Vec3 (1, 0, 0))
+                                       : cross (way, Vec3 (0, 1, 0));
         return unit_direction (normalized (s));
       }();
       return moved (moved (root, axis, along_bone), side, out);
     }
-  }
 
-  AvatarSkeleton pose_avatar (const WalkerPose& walker, seconds_t time) {
-    using namespace avatar_pose;
-    namespace size = avatar_size;
-    AvatarSkeleton k;
+    // The same anchor on the hand drives both directions of the solve:
+    // wrist to prop for a free reach and handle to wrist for a fixed grip.
+    displacement_t palm (const HandPose& hand) {
+      return along (hand.fingers, .091f * u::m) -
+             along (hand.knuckles, .028f * u::m);
+    }
 
-    const direction_t up = unit_direction (Vec3 (0, 1, 0));
-    const direction_t forward =
-      flat_direction (walker.heading, unit_direction (Vec3 (0, 0, 1)));
-    const direction_t right = cross_dir (up, forward);
+    HandPose free_hand (const AvatarSkeleton& k, int i) {
+      const auto forearm =
+        quantity_cast<isq::displacement> (k.wrist[i] - k.elbow[i]);
+      const auto along_arm = length2 (displacement_value (forearm)) > 1e-8f
+                               ? direction_of (forearm)
+                               : -k.chest_up;
+      const auto side = cross_dir (k.chest_up, k.chest_forward);
+      return { along_arm, project_onto_plane (i ? side : -side, along_arm) };
+    }
 
-    if (walker.swimming) {
+    void grasp (AvatarSkeleton& k,
+                int i,
+                position_t grip,
+                const HandPose& hand,
+                const Vec3& pole,
+                blend_weight_t weight = 1.f * blend_weight[one]) {
+      // Blend the target and elbow pole before IK, so the two arm
+      // lengths stay fixed as the hand reaches for a prop.
+      Vec3 hint = pole;
+      if (weight < 1.f * blend_weight[one]) {
+        const auto free = free_hand (k, i);
+        const auto along = blend_dir (free.fingers, hand.fingers, weight);
+        const auto out = blend_dir (free.knuckles, hand.knuckles, weight);
+        k.hand[i] = HandPose { along, project_onto_plane (out, along) };
+        const auto elbow =
+          position_value (k.elbow[i]) - position_value (k.shoulder[i]);
+        hint = elbow + (pole - elbow) * weight.numerical_value_in (one);
+      } else {
+        k.hand[i] = hand;
+      }
+      k.relax[i] = scaled (k.relax[i], complement (weight));
+      k.wrist[i] = mix (k.wrist[i], moved (grip, -palm (hand)), weight);
+      k.elbow[i] = bend (k.shoulder[i],
+                         k.wrist[i],
+                         avatar_size::upper_arm,
+                         avatar_size::forearm,
+                         hint);
+    }
+
+    void hold_canteen (AvatarSkeleton& k, const CanteenPose& pose) {
+      const auto& up = k.chest_up;
+      const auto& ahead = k.chest_forward;
+      const auto side = cross_dir (up, ahead);
+      const auto belt = [&] (int i) {
+        return moved (k.pelvis,
+                      along (side, (i ? .195f : -.195f) * u::m) +
+                        along (ahead, .105f * u::m) - along (up, .088f * u::m));
+      };
+      k.canteen = CanteenFrame { .base = belt (1), .axis = up, .front = ahead };
+      if (pose.mode == CanteenPose::Mode::carrying)
+        return;
+
+      // A filter lasts longer than a sip. Use the same short reach at
+      // both ends and spend the remaining time holding the prop still.
+      constexpr auto part = proportion[one];
+      const bool drinking = pose.mode == CanteenPose::Mode::drinking;
+      const auto distance =
+        std::min (pose.progress, 1.f * part - pose.progress);
+      const auto t = drinking ? distance : 1.75f * distance;
+      const auto reach = ease (0.f * part, .12f * part, t);
+      const auto lift = ease (.095f * part, .32f * part, t);
+      const auto sip =
+        drinking ? ease (.15f * part, .40f * part, t) : 0.f * blend_weight[one];
+
+      // The mouth is a point in the animated head frame. Lead with the
+      // spout on the way up, then tilt both head and bottle around it.
+      const radians_t nod = mix (-.22f * u::rad, .23f * u::rad, sip);
+      k.head_forward =
+        blend_dir (k.head_forward, tilted (ahead, up, nod), reach);
+      k.head_up = project_onto_plane (
+        blend_dir (k.head_up, tilted (up, ahead, -nod), reach), k.head_forward);
+      k.head = moved (k.neck,
+                      along (k.head_up, .15f * u::m) +
+                        along (k.head_forward, .015f * u::m));
+      k.eyes_aside = scaled (k.eyes_aside, complement (reach));
+      const radians_t angle = scaled (1.72f * u::rad, sip);
+      const auto axis = tilted (up, ahead, -angle);
+      const auto front = tilted (ahead, up, angle);
+      const auto mouth = moved (k.neck,
+                                along (k.head_up, .098f * u::m) +
+                                  along (k.head_forward, .145f * u::m));
+      const auto raised =
+        moved (k.chest,
+               along (ahead, .34f * u::m) - along (up, .14f * u::m) +
+                 along (side, drinking ? .18f * u::m : 0.f * u::m));
+      auto& frame = *k.canteen;
+      frame.base = mix (mix (frame.base, raised, lift),
+                        moved (mouth, axis, -CanteenFrame::spout),
+                        sip);
+      frame.axis = axis;
+      frame.front = front;
+      const auto take =
+        [&] (int i, const position_t& base, meters_t h, meters_t radius) {
+          const auto out = i ? side : -side;
+          const auto grip = moved (base, along (axis, h) + along (out, radius));
+          grasp (k,
+                 i,
+                 grip,
+                 { front, out },
+                 direction_value (out) * .85f - direction_value (up),
+                 reach);
+          k.relax[i] += scaled (.25f * blend_weight[one], reach);
+        };
+      take (1, frame.base, .085f * u::m, .051f * u::m);
+      if (!drinking) {
+        frame.cartridge =
+          mix (belt (0), moved (raised, up, CanteenFrame::filter), lift);
+        frame.flowing = lift == 1.f * blend_weight[one];
+        take (0, *frame.cartridge, .066f * u::m, .032f * u::m);
+      }
+    }
+
+    AvatarSkeleton swim (const WalkerPose& walker,
+                         direction_t up,
+                         direction_t forward,
+                         direction_t right) {
       // Treading water, the hands scull beside the chest. Under way the
       // hips come up, the legs flutter and each hand reaches, pulls down
       // past the hip, then recovers out to the side with a high elbow.
@@ -202,8 +312,157 @@ namespace moppe::game {
                    along (belly, 0.19f * u::m * libm::sin (kick)));
         h.knee_pole[i] = direction_value (belly);
       }
-      return pose_holding (h);
+      auto swimming = pose_holding (h);
+      swimming.relax[0] = swimming.relax[1] = 1.0f * blend_weight[one];
+      swimming.focus = stroke;
+      return swimming;
     }
+
+    // Apply the hand constraints last. Each gesture starts from the
+    // same walking or jumping pose with the shoulders already placed.
+    void hold_equipment (AvatarSkeleton& k,
+                         const WalkerPose& walker,
+                         direction_t chest_right,
+                         seconds_t time) {
+      namespace size = avatar_size;
+      const auto& chest_up = k.chest_up;
+      const auto& chest_forward = k.chest_forward;
+      // Hauling, the right hand holds the rope out toward where it is tied.
+      if (walker.rope_end) {
+        const displacement_t toward =
+          quantity_cast<isq::displacement> (*walker.rope_end - k.shoulder[1]);
+        const meters_t distance = length (displacement_value (toward)) * u::m;
+        const meters_t reach = 0.95f * (size::upper_arm + size::forearm);
+        if (distance > 1e-3f * u::m) {
+          position_t hand = moved (
+            k.shoulder[1],
+            toward *
+              (std::min (distance, reach) / distance).numerical_value_in (one));
+          k.elbow[1] = bend (k.shoulder[1],
+                             hand,
+                             size::upper_arm,
+                             size::forearm,
+                             direction_value (chest_right) * 0.5f -
+                               direction_value (chest_up));
+          k.wrist[1] = hand;
+        }
+      }
+
+      // Fishing, the right hand holds the rod out before the body, or up
+      // by the shoulder as it swings back to cast.
+      if (walker.rod) {
+        position_t hand = rod_hand (k, walker.rod->raise);
+        k.elbow[1] = bend (k.shoulder[1],
+                           hand,
+                           size::upper_arm,
+                           size::forearm,
+                           direction_value (chest_right) * 0.6f -
+                             direction_value (chest_up));
+        k.wrist[1] = hand;
+      }
+
+      // Hold the nozzle to one side so the hose clears the hip.
+      if (walker.hose) {
+        const direction_t aim =
+          unit_direction (normalized (direction_value (walker.hose->aim)));
+        const meters_t buzz =
+          walker.hose->spraying
+            ? 0.004f * libm::sin (time * (52.0f * u::rad / u::s)) * u::m
+            : 0.0f * u::m;
+        const auto across = project_onto_plane (chest_right, aim);
+        const auto grip = moved (k.chest,
+                                 along (chest_forward, .28f * u::m) +
+                                   along (aim, .056f * u::m) -
+                                   along (chest_right, .145f * u::m) +
+                                   along (chest_up, -.046f * u::m + buzz));
+        grasp (k,
+               0,
+               grip,
+               { aim, -across },
+               -direction_value (chest_right) * .65f -
+                 direction_value (chest_up));
+
+        // Cradle the tube ahead of the vertical handle, palm underneath.
+        const auto high = cross_dir (aim, across);
+        const auto tube =
+          moved (hand_grip (k, 0),
+                 along (aim, .115f * u::m) + along (high, .085f * u::m) +
+                   along (across, .032f * u::m));
+        grasp (k,
+               1,
+               tube,
+               { high, across },
+               direction_value (chest_right) * .55f -
+                 direction_value (chest_up));
+        k.relax[1] = .20f * blend_weight[one];
+      }
+
+      if (walker.canteen && !walker.hose &&
+          (walker.canteen->mode == CanteenPose::Mode::carrying ||
+           (!walker.rope_end && !walker.rod && !walker.holding_phone)))
+        hold_canteen (k, *walker.canteen);
+
+      // Checking the smartphone: raise the right hand smoothly in front of the
+      // upper chest and tilt the head gently down toward the glowing screen.
+      if (walker.holding_phone && !walker.hose && !walker.rod &&
+          !walker.rope_end) {
+        const position_t grip = moved (k.chest,
+                                       along (chest_forward, .40f * u::m) +
+                                         along (chest_right, .074f * u::m) +
+                                         along (chest_up, .13f * u::m));
+        grasp (k,
+               1,
+               grip,
+               { tilted (chest_forward, chest_up, .62f * u::rad), chest_right },
+               direction_value (chest_right) * .55f -
+                 direction_value (chest_up) * .90f -
+                 direction_value (chest_forward) * .25f);
+        k.relax[1] = .18f * blend_weight[one];
+        const radians_t phone_nod = -0.26f * u::rad;
+        const direction_t look_fwd =
+          tilted (chest_forward, chest_up, phone_nod);
+        const direction_t look_up =
+          tilted (chest_up, chest_forward, -phone_nod);
+        k.head_forward = look_fwd;
+        k.head_up = look_up;
+        k.head = moved (
+          moved (k.neck, look_up, 0.15f * u::m), look_fwd, 0.015f * u::m);
+      }
+    }
+  }
+
+  blend_weight_t eye_blink (seconds_t time) {
+    using avatar_pose::ease;
+    const seconds_t blink_at = fmod (time, 13.7f * u::s);
+    const auto blink = [blink_at] (seconds_t at) {
+      return ease (.088f * u::s, 0.0f * u::s, abs (blink_at - at));
+    };
+    return .97f * std::max ({ blink (3.28f * u::s),
+                              blink (7.77f * u::s),
+                              blink (8.02f * u::s),
+                              blink (11.f * u::s) });
+  }
+
+  position_t hand_grip (const AvatarSkeleton& k, int i) {
+    using namespace avatar_pose;
+    return moved (k.wrist[i], palm (k.hand[i] ? *k.hand[i] : free_hand (k, i)));
+  }
+
+  AvatarSkeleton pose_avatar (const WalkerPose& walker,
+                              seconds_t time,
+                              bool carrying_basket,
+                              Footing footing) {
+    using namespace avatar_pose;
+    namespace size = avatar_size;
+    AvatarSkeleton k;
+
+    const direction_t up = unit_direction (Vec3 (0, 1, 0));
+    const direction_t forward =
+      flat_direction (walker.heading, unit_direction (Vec3 (0, 0, 1)));
+    const direction_t right = cross_dir (up, forward);
+
+    if (walker.swimming)
+      return swim (walker, up, forward, right);
 
     // Gait weights: how much the body moves at all, how much of that is a
     // run, how much it steps round on the spot, and how far into the air
@@ -212,45 +471,107 @@ namespace moppe::game {
     constexpr auto part = proportion[one];
     const speed_t speed = walker.stride_speed;
     const radians_per_second_t turn = walker.turn_speed;
+    // The smoothed stride still has energy when braking reaches zero.
+    // Close the stance before the velocity loses its direction, also
+    // when a reversal passes through zero in a single frame.
+    const speed_t pace =
+      libm::hypot (x_of (walker.velocity), z_of (walker.velocity));
     const blend_weight_t moving =
-      ease (0.05f * (u::m / u::s), 0.9f * (u::m / u::s), speed);
-    const blend_weight_t running =
-      ease (4.2f * (u::m / u::s), 7.0f * (u::m / u::s), speed);
+      ease (.045f * u::m / u::s, 1.40f * u::m / u::s, std::min (pace, speed));
+    const auto shifting =
+      ease (.015f * u::m / u::s, .46f * u::m / u::s, std::min (pace, speed));
+    const blend_weight_t running = ease (
+      Walker::walk_speed + .2f * u::m / u::s, .86f * Walker::run_speed, speed);
     const blend_weight_t stepping =
-      scaled (ease (0.1f * (u::rad / u::s), 0.9f * (u::rad / u::s), abs (turn)),
+      scaled (ease (0.1f * (u::rad / u::s), 2.2f * (u::rad / u::s), abs (turn)),
               complement (moving));
     const blend_weight_t gait = std::max (moving, stepping);
     const blend_weight_t air =
       walker.grounded ? 0.0f * blend_weight[one]
-                      : ease (0.0f * u::s, 0.15f * u::s, walker.airborne);
+                      : ease (0.0f * u::s,
+                              mix (.205f * u::s, .15f * u::s, moving),
+                              walker.airborne);
+    const blend_weight_t falling =
+      ease (0.0f * (u::m / u::s), -5.0f * (u::m / u::s), walker.vertical_speed);
+    const blend_weight_t tuck = scaled (air, complement (falling));
+    const blend_weight_t rise = ease (
+      0.0f * (u::m / u::s), mov::Character::jump_speed, walker.vertical_speed);
+    const blend_weight_t push_off =
+      walker.grounded
+        ? blend_weight_t {}
+        : scaled (
+            rise,
+            ease (0.f * u::s, .065f * u::s, walker.airborne),
+            complement (ease (.065f * u::s, .16f * u::s, walker.airborne)));
+    const blend_weight_t resting =
+      scaled (complement (gait), complement (tuck));
+    const auto adjust =
+      walker.hose || walker.rod || walker.rope_end || walker.holding_phone
+        ? proportion_t {}
+        : walker.adjusting_pack;
+    const auto take_strap = ease (0.f * part, .77f * part, adjust);
+    const auto hoist = ease (.73f * part, 1.f * part, adjust);
     const proportion_t phase = walker.stride_phase;
     const magnitude_t breath = libm::sin (time * (1.7f * u::rad / u::s)) * one;
     const magnitude_t sway = libm::sin (time * (0.6f * u::rad / u::s)) * one;
 
-    // A walk keeps a foot down most of the cycle; a run touches down for
-    // under a quarter of it and is in flight between. Each foot is planted for
-    // duty times the ground and the turn a cycle covers -- exactly what
-    // the stride phase counts while it is down -- so it stays put.
+    const GaitTiming timing =
+      gait_timing (speed, turn, forward, walker.velocity, walker.ground_normal);
+    const auto hill = scaled (timing.hill, moving);
+    const auto uphill = std::max (0.f * one, timing.incline);
+    const direction_t travel = timing.travel;
+    const magnitude_t alignment =
+      dot (direction_value (travel), direction_value (forward)) * one;
+    const magnitude_t sideways =
+      dot (direction_value (travel), direction_value (right)) * one;
+    const blend_weight_t drive = ease (.15f * one, .85f * one, alignment);
+    const blend_weight_t reverse = ease (-.15f * one, -.85f * one, alignment);
+
+    // Open the hips to walk on the diagonal, leaving the gaze free.
+    // Backing diagonally reverses that twist. Straight across, switch
+    // to short, wide shuffling steps so the boots can pass one another.
+    const radians_t open = scaled (1.23f * u::rad * scalar_value (sideways) *
+                                     scalar_value (alignment),
+                                   moving);
+    const direction_t leg_way = yawed_dir (forward, open);
+    const direction_t leg_side = yawed_dir (right, open);
+    const blend_weight_t lateral = ease (
+      .08f * one,
+      .95f * one,
+      std::abs (dot (direction_value (leg_side), direction_value (travel))) *
+        one);
     const proportion_t walk_duty =
       (0.62f - 0.03f * speed_value (std::min (speed, 3.2f * (u::m / u::s)))) *
       part;
-    const proportion_t duty = mix (walk_duty, 0.23f * part, running);
-    const per_second_t rate = gait_rate (speed, turn);
-    const seconds_t per_cycle = rate > 1e-4f / u::s ? 1.0f / rate : 0.0f * u::s;
-    const meters_t stance = scaled (speed * per_cycle, duty, moving);
-    const radians_t stance_turn = scaled (turn * per_cycle, duty, gait);
-    // A runner lands under the hips and pushes off well behind them.
-    const meters_t back = scaled (0.09f * u::m, running, moving);
+    const proportion_t duty = mix (mix (mix (walk_duty, .50f * part, hill),
+                                        mix (.275f * part, .21f * part, hill),
+                                        running),
+                                   mix (.275f * part, .153f * part, running),
+                                   lateral);
+    const seconds_t per_cycle =
+      timing.rate > 1e-4f / u::s ? 1.0f / timing.rate : 0.0f * u::s;
+    // Finish closing the stance with zero relative velocity. During
+    // braking the filtered cadence can still be high enough to swing
+    // a trailing foot past the standing one in the last frame.
+    const auto braking = ease (speed_t {},
+                               std::max (.84f * speed, .20f * u::m / u::s),
+                               std::min (speed, pace));
+    const meters_t stride = scaled (speed * per_cycle, braking);
+    // Shift the interval uphill. The low foot can push off before
+    // reaching the limit of the leg, even on a steep climb.
+    const meters_t climb =
+      scaled (.18f * u::m * scalar_value (timing.incline), moving);
+
+    const radians_t arc_turn = scaled (turn * per_cycle, gait);
+    // A runner lands under the hips and pushes off behind them.
+    const meters_t back =
+      scaled (mix (.055f * u::m, .115f * u::m, running), moving, drive);
     const meters_t lift =
-      scaled (mix (0.085f * u::m, 0.37f * u::m, running), moving) +
-      scaled (0.07f * u::m, stepping);
-    const meters_t track = mix (0.105f * u::m, 0.068f * u::m, moving);
-    const direction_t travel = [&] {
-      const Vec3& v = velocity_value (walker.velocity);
-      const Vec3 level (v[0], 0.0f, v[2]);
-      return length2 (level) > 0.04f ? unit_direction (normalized (level))
-                                     : forward;
-    }();
+      scaled (.026f * u::m, shifting) +
+      scaled (mix (.038f * u::m, .409f * u::m, running), moving) +
+      scaled (0.065f * u::m, stepping);
+    const meters_t track =
+      mix (.124f * u::m, mix (.075f * u::m, .282f * u::m, lateral), moving);
 
     // Heights on the ground plane the walker stands on.
     const direction_t ground_normal =
@@ -269,78 +590,131 @@ namespace moppe::game {
     // forward and lands toe-up on its heel. A runner's foot kicks up
     // behind, comes through under a high knee, and reaches out to land.
     radians_t pitch[2];
-    direction_t sole_way[2];
+    direction_t sole_way[2], sole_up[2];
     // How much each foot hangs from its shin rather than keeping to the
     // ground: a runner's through the swing.
     blend_weight_t hang[2];
+    blend_weight_t free_foot[2] {};
     for (int i = 0; i < 2; ++i) {
       const int side = i == 0 ? -1 : 1;
       const proportion_t t =
         std::fmod (phase.numerical_value_in (one) + (i == 0 ? 0.0f : 0.5f),
                    1.0f) *
         part;
-      meters_t along_stride {};
-      radians_t yaw {};
+      proportion_t offset {};
       meters_t raise {};
+      const blend_weight_t roll_weight =
+        scaled (std::max (moving, .30f * shifting), complement (.9f * lateral));
       const radians_t strike =
-        scaled (mix (0.22f * u::rad, 0.09f * u::rad, running), gait);
-      const radians_t push =
-        scaled (mix (0.65f * u::rad, 0.88f * u::rad, running), gait);
+        scaled (mix (mix (.22f * u::rad, .065f * u::rad, running),
+                     -.39f * u::rad,
+                     reverse),
+                roll_weight);
+      const radians_t push = scaled (
+        mix (
+          mix (.65f * u::rad, .94f * u::rad, running), -.17f * u::rad, reverse),
+        roll_weight);
       hang[i] = 0.0f * blend_weight[one];
       if (t < duty) {
         const proportion_t u = (t / duty).numerical_value_in (one) * part;
-        const proportion_t centered = 0.5f * part - u;
-        along_stride = scaled (stance, centered) - back;
-        yaw = scaled (stance_turn, centered);
+        offset = duty * .5f - t;
         pitch[i] =
           scaled (strike, complement (ease (0.0f * part, 0.22f * part, u))) -
-          scaled (push, ease (0.52f * part, 1.0f * part, u));
+          scaled (push, ease (0.55f * part, 1.0f * part, u));
       } else {
         const proportion_t u =
           ((t - duty) / (1.0f * part - duty)).numerical_value_in (one) * part;
         const blend_weight_t swung = ease (0.0f * part, 1.0f * part, u);
-        hang[i] = scaled (running,
-                          moving,
-                          ease (0.0f * part, 0.2f * part, u),
-                          complement (ease (0.75f * part, 1.0f * part, u)));
+        free_foot[i] =
+          scaled (std::max (shifting, gait),
+                  ease (0.0f * part, mix (.18f * part, .11f * part, hill), u),
+                  complement (ease (
+                    mix (.69f * part, .83f * part, running), 1.0f * part, u)));
+        const proportion_t recover = .22f * scalar_value (uphill) * part;
+        hang[i] = scaled (
+          running,
+          moving,
+          drive,
+          ease (0.f * part, .23f * part, u),
+          complement (ease (.70f * part - recover, .975f * part - recover, u)));
         const proportion_t swung_mid =
           (swung.numerical_value_in (one) - 0.5f) * part;
-        yaw = scaled (stance_turn, swung_mid);
         // Match the planted foot's backward velocity at both ends. The
         // heel folds up behind the knee early, then reaches low to land.
-        const proportion_t sweep =
-          scaled (1.0f * part - u, ease (0.75f * part, 1.0f * part, u)) -
-          scaled (u, complement (ease (0.0f * part, 0.25f * part, u)));
-        along_stride =
-          scaled (stance,
-                  swung_mid +
-                    sweep *
-                      ((1.0f * part - duty) / duty).numerical_value_in (one)) -
-          back;
+        // Cubic Hermite interpolation with equal endpoint tangents.
+        // The extra sweep peaks outside the support interval, leaving
+        // time for a high knee and for the foot to retract before impact.
+        const proportion_t sweep = u * (1.0f - u.numerical_value_in (one)) *
+                                   (2.0f * u.numerical_value_in (one) - 1.0f);
+        // In a shuffle brake sooner, with the same end velocities.
+        const magnitude_t edge =
+          (2.0f * u.numerical_value_in (one) - 1.0f) * one;
+        const proportion_t tangent =
+          mix (sweep,
+               sweep * scalar_value (edge) * scalar_value (edge),
+               std::max (lateral, hill));
+        offset =
+          scaled (duty, swung_mid) + scaled (1.0f * part - duty, tangent);
         const radians_t arc = scaled (PI * u::rad, u);
         raise = lift * libm::sin (arc) * libm::sin (arc) *
-                (1.0f + 0.65f * libm::cos (arc));
+                (1.0f + 0.74f * libm::cos (arc));
+        raise -= scaled (.61f * raise, running, complement (drive));
         pitch[i] =
           scaled (strike, ease (0.60f * part, 0.94f * part, u)) -
           scaled (push, complement (ease (0.04f * part, 0.55f * part, u)));
       }
-      const displacement_t foot_offset =
-        yawed_disp (along (travel, along_stride) + along (right, side * track),
-                    yaw) +
-        along (forward, scaled (side * 0.035f * u::m, complement (gait)));
-      const position_t base_plan = moved (walker.position, foot_offset);
-      const position_t base = at_height (plan (base_plan), ground (base_plan));
-      // Roll over the heel, then the toe, on the actual ground plane.
-      // Clearance is measured along its normal, not world up.
+      // Travel on a chord through the stance arc. The lateral offset
+      // follows the whole yaw, the displacement to mid-stance half of it.
+      // As the boot rolls the ankle circles a fixed heel or toe.
+      pitch[i] -= scaled (.36f * u::rad, push_off, complement (moving));
       const radians_t roll = pitch[i];
       const meters_t pivot =
         roll > radians_t {} ? 0.085f * u::m : -0.20f * u::m;
+      const meters_t rock = pivot * (libm::cos (roll) - 1.0f) -
+                            size::ankle_height * libm::sin (roll);
+      const radians_t yaw = scaled (arc_turn, offset);
+      const radians_t half = yaw * .5f;
+      const scale_factor_t chord =
+        (abs (half) < .001f * u::rad
+           ? 1.0f
+           : libm::sin (half) / radians_value (half)) *
+        scale_factor[one];
+      const meters_t along_stride =
+        scaled (stride, offset) * chord.numerical_value_in (one);
+      const displacement_t foot_offset =
+        yawed_disp (along (travel, along_stride), half) +
+        yawed_disp (along (leg_side, side * track) + along (leg_way, -back) +
+                      along (travel, climb),
+                    yaw) +
+        along (forward, scaled (side * 0.054f * u::m, complement (gait)));
+      const position_t base_plan = moved (walker.position, foot_offset);
+      meters_t floor = ground (base_plan);
+      sole_up[i] = ground_normal;
+      if (footing.surface && walker.grounded) {
+        // Probe the neutral sole centre, not the rolling ankle. Its
+        // contact plane stays put through heel strike and toe-off.
+        const auto support = mov::Character::probe (base_plan,
+                                                    .34f * u::m,
+                                                    *footing.surface,
+                                                    footing.obstacles,
+                                                    .09f * u::m);
+        if (support.found && mov::Character::walkable (support.normal)) {
+          // Follow the step with the planted boot while the pelvis
+          // eases up. A swinging boot only needs to clear the lip.
+          floor += scaled (support.height - floor, complement (free_foot[i]));
+          floor = std::max (floor, support.height - raise);
+          sole_up[i] = blend_dir (support.normal, ground_normal, free_foot[i]);
+        }
+      }
+      const position_t base = at_height (plan (base_plan), floor);
+      const radians_t turnout = scaled (side * .117f * u::rad, resting);
+      sole_way[i] =
+        project_onto_plane (yawed_dir (leg_way, yaw + turnout), sole_up[i]);
       const meters_t clearance =
         size::ankle_height * libm::cos (roll) + pivot * libm::sin (roll);
-      k.ankle[i] = moved (
-        base, up, raise + clearance / direction_value (ground_normal)[1]);
-      sole_way[i] =
-        project_onto_plane (yawed_dir (forward, yaw), ground_normal);
+      k.ankle[i] = moved (base,
+                          along (up, raise) + along (sole_way[i], rock) +
+                            along (sole_up[i], clearance));
     }
 
     // The pelvis turns forward on the side of the swinging leg, drops a
@@ -349,21 +723,25 @@ namespace moppe::game {
     const radians_t cycle_angle = scaled (PI2 * u::rad, phase);
     const radians_t stance_angle = scaled (PI2 * u::rad, phase - duty * 0.5f);
     const radians_t hip_turn =
-      scaled (mix (0.10f * u::rad, 0.08f * u::rad, running), moving) *
-      libm::cos (cycle_angle);
+      open + scaled (.05f * u::rad, resting) +
+      scaled (mix (.12f * u::rad, .18f * u::rad, running), moving) *
+        scalar_value (alignment) * libm::cos (cycle_angle);
     const grade_t hip_drop =
-      -scaled (mix (0.06f * grade[one], 0.03f * grade[one], running), moving) *
-      libm::cos (stance_angle);
+      scaled ((.026f - .018f * scalar_value (sway)) * grade[one], resting) -
+      scaled (mix (0.06f * grade[one], 0.03f * grade[one], running), moving) *
+        libm::cos (stance_angle);
     const grade_t hip_tilt =
-      0.03f * grade[one] + scaled (0.10f * grade[one], running, moving);
-    const radians_t bank =
-      std::clamp (0.55f *
-                    std::atan (((speed * turn) / (standard_gravity * u::rad))
-                                 .numerical_value_in (one)) *
-                    u::rad,
-                  -0.3f * u::rad,
-                  0.3f * u::rad) *
-      (walker.grounded ? 1.0f : 0.5f);
+      0.015f * grade[one] + scaled (0.13f * grade[one], running, moving, drive);
+    // Ease into a bank under lateral acceleration. A flick of the
+    // mouse can demand a full turn in a frame. The first fraction of
+    // that turn should barely disturb the shoulders.
+    const magnitude_t lateral_g =
+      ((speed * turn) / (standard_gravity * u::rad)).numerical_value_in (one) *
+      one;
+    const magnitude_t curve =
+      (lateral_g * abs (lateral_g)) / (1.0f * one + lateral_g * lateral_g);
+    const radians_t bank = .26f * u::rad * scalar_value (curve) *
+                           (1.f - .5f * tuck.numerical_value_in (one));
     const direction_t hip_ahead = yawed_dir (forward, hip_turn);
     const direction_t hip_side = yawed_dir (right, hip_turn);
     const direction_t body_up = unit_direction (normalized (
@@ -380,44 +758,96 @@ namespace moppe::game {
     // mid-stance at a run, rides high through a run's flight, shifts over
     // the standing foot, and sinks into a landing.
     meters_t height =
-      ground (walker.position) + 0.94f * u::m - scaled (0.05f * u::m, running);
+      ground (walker.position) + 0.94f * u::m -
+      scaled (mix (.023f * u::m, .044f * u::m, running), moving) -
+      scaled (.092f * u::m, hill);
     height += scaled (0.024f * u::m, complement (running), gait) *
               -libm::cos (2.0f * cycle_angle);
-    height +=
-      scaled (0.06f * u::m, running, moving) * -libm::cos (2.0f * stance_angle);
+    height += scaled (0.049f * u::m, running, moving) *
+              -libm::cos (2.0f * stance_angle);
     height +=
       scaled (0.004f * u::m * scalar_value (breath), complement (moving)) -
       walker.landing_dip;
+    // Slack in the straps lets the pack keep rising for a fraction of
+    // a beat after the shoulders have started down.
+    k.pack_lift = scaled (mix (.008f * u::m, .021f * u::m, running),
+                          gait,
+                          complement (tuck)) *
+                    -libm::sin (2.0f * stance_angle - .44f * u::rad) +
+                  scaled (.022f * u::m, tuck, complement (rise)) +
+                  .12f * walker.landing_dip + scaled (.037f * u::m, hoist);
+    // The loaded pack rocks once per pair of steps, but the free
+    // ends of the webbing flick out after each impact. Phase-locking
+    // both keeps their motion continuous across network snapshots.
+    k.pack_roll = scaled (mix (.027f * u::rad, .060f * u::rad, running),
+                          gait,
+                          complement (tuck)) *
+                    libm::sin (stance_angle - .71f * u::rad) -
+                  bank * .19f + scaled (.05f * u::rad, hoist);
+    k.strap_swing =
+      scaled (
+        mix (.105f * u::rad, .31f * u::rad, running), gait, complement (tuck)) *
+        (1.0f + libm::sin (2.0f * stance_angle - .84f * u::rad)) +
+      scaled (.38f * u::rad, tuck) + scaled (.28f * u::rad, hoist) +
+      scaled (.72f * u::rad,
+              ease (0.0f * u::m, .18f * u::m, walker.landing_dip));
+    k.focus = std::max (
+      { scaled (.76f * blend_weight[one], moving, running),
+        scaled (.64f * blend_weight[one], tuck),
+        ease (0.0f * u::m, .18f * u::m, walker.landing_dip),
+        scaled ((.21f - .17f * scalar_value (breath)) * blend_weight[one],
+                resting) });
+    k.eyes_aside =
+      scaled (.002f * u::m, take_strap) +
+      .004f * u::m * std::tanh (radians_value (walker.look_aside) * 2.f) +
+      scaled (.0024f * u::m * libm::sin (time * (1.4f * u::rad / u::s)),
+              resting);
     const meters_t shift =
-      -scaled (0.036f * u::m, moving, complement (running)) *
+      -scaled (0.036f * u::m, gait, complement (running)) *
         libm::cos (stance_angle) +
-      scaled ((-0.019f + 0.009f * scalar_value (sway)) * u::m,
+      scaled ((-0.027f + 0.019f * scalar_value (sway)) * u::m,
               complement (gait));
     const position_t pelvis_plan =
-      moved (walker.position, right, shift + 0.48f * u::m * libm::sin (bank));
+      moved (walker.position, right, shift + 0.33f * u::m * libm::sin (bank));
 
     // Never ask a planted leg for more than it has: the hips drop instead,
     // which is what a long stride does anyway.
-    const meters_t leg = (size::thigh + size::shin) * 0.985f;
+    // A near-straight knee is very sensitive to a hard reach clamp.
+    // Share the correction smoothly: compress a supporting leg's
+    // pelvis, but let the recovering boot clear the ground instead.
+    constexpr meters_t leg = (size::thigh + size::shin) * .992f;
+    constexpr meters_t feather = .062f * u::m;
     for (int i = 0; i < 2; ++i) {
       const int side = i == 0 ? -1 : 1;
       const displacement_t out = along (body_right, side * size::hip_width);
       const plan_displacement_t gap =
         plan (k.ankle[i]) - plan (moved (pelvis_plan, out));
       const meters_t spread = length (gap);
-      if (spread < leg)
-        height = std::min (height,
-                           y_of (k.ankle[i]) - y_of (out) +
-                             sqrt (leg * leg - spread * spread));
+      if (spread < leg) {
+        const meters_t ceiling =
+          y_of (k.ankle[i]) - y_of (out) + sqrt (leg * leg - spread * spread);
+        const meters_t excess = height - ceiling;
+        const meters_t soft = std::max (feather - abs (excess), 0.0f * u::m);
+        const meters_t correction =
+          std::max (0.0f * u::m, excess) + soft * soft / (4.0f * feather);
+        height -= scaled (correction, complement (free_foot[i]));
+        k.ankle[i] = moved (k.ankle[i], up, scaled (correction, free_foot[i]));
+      }
     }
     // Leave the loaded leg smoothly. On the way down, open the legs back
     // into the stride that will take the landing, not a two-footed stop.
-    const blend_weight_t falling =
-      ease (0.0f * (u::m / u::s), -5.0f * (u::m / u::s), walker.vertical_speed);
-    const blend_weight_t tuck = air - scaled (0.92f * air, falling);
+    const magnitude_t lead_leg =
+      std::tanh (3.0f * libm::cos (cycle_angle)) * one;
     k.pelvis =
       at_height (plan (pelvis_plan),
                  mix (height, y_of (walker.position) + 0.94f * u::m, tuck));
+
+    // Keep moving through the apex. How far the leg comes forward
+    // follows the travel direction, so a backward takeoff doesn't
+    // have to swap the two knees in mid-air.
+    const auto crest = std::tanh (speed_value (walker.vertical_speed) / 2.8f);
+    const auto split_stride =
+      lead_leg * mix (.36f * one, alignment, moving).numerical_value_in (one);
 
     // Airborne legs: one knee drawn up and the other trailing on the way
     // up, both reaching for the ground on the way down.
@@ -425,31 +855,37 @@ namespace moppe::game {
       const int side = i == 0 ? -1 : 1;
       k.hip[i] = moved (k.pelvis, body_right, side * size::hip_width);
       if (air > 0.0f * blend_weight[one]) {
-        const magnitude_t split = -side * libm::cos (cycle_angle) * one;
-        const meters_t lead = (0.04f + 0.17f * scalar_value (split)) * u::m;
-        const meters_t drop = (0.62f - 0.12f * scalar_value (split)) * u::m;
+        const magnitude_t split = -side * split_stride;
+        // Don't straighten the trailing leg completely. A little
+        // bend left at the knee lets the heel fold up continuously.
+        const meters_t lead =
+          (-.056f + .342f * scalar_value (split) - .069f * crest) * u::m;
+        const meters_t drop =
+          (.508f - .117f * scalar_value (split) - .038f * crest) * u::m +
+          scaled (.16f * u::m, rise);
         const position_t tucked =
           moved (k.hip[i],
-                 along (forward, mix (lead, lead * 0.3f, falling)) -
-                   along (up, mix (drop, 0.84f * u::m, falling)) +
+                 along (forward, lead) - along (up, drop) +
                    along (right, side * 0.03f * u::m));
         k.ankle[i] = mix (k.ankle[i], tucked, tuck);
-        pitch[i] = mix (
-          pitch[i], -0.45f * u::rad + scaled (0.3f * u::rad, falling), tuck);
+        pitch[i] =
+          mix (pitch[i], (-0.52f + .29f * scalar_value (split)) * u::rad, tuck);
       }
       const Vec3 pole = direction_value (sole_way[i]) +
                         direction_value (right) * (side * 0.15f);
       k.knee[i] = bend (k.hip[i], k.ankle[i], size::thigh, size::shin, pole);
 
-      direction_t sole = tilted (sole_way[i], ground_normal, pitch[i]);
-      direction_t instep = tilted (ground_normal, sole_way[i], -pitch[i]);
+      direction_t sole = tilted (sole_way[i], sole_up[i], pitch[i]);
+      direction_t instep = tilted (sole_up[i], sole_way[i], -pitch[i]);
+      hang[i] = scaled (hang[i], complement (tuck));
       if (hang[i] > 0.0f * blend_weight[one]) {
         // Square to the shin, toes pointed a little.
         const direction_t shin = direction_of (
           quantity_cast<isq::displacement> (k.ankle[i] - k.knee[i]));
         const direction_t square = cross_dir (shin, body_right);
         sole = blend_dir (sole, tilted (square, shin, 0.45f * u::rad), hang[i]);
-        instep = cross_dir (sole, body_right);
+        instep = project_onto_plane (
+          blend_dir (instep, cross_dir (sole, body_right), hang[i]), sole);
       }
       k.heel[i] =
         moved (moved (k.ankle[i], sole, -0.07f * u::m), instep, -0.07f * u::m);
@@ -461,18 +897,37 @@ namespace moppe::game {
     // against the hips and keep level over the dropping hip, and the
     // chest rises with each breath. A look aside turns the head first
     // and then the chest, each as far as it goes.
+    // The hands and the free ends of the cloth trail the same impulse.
+    // The chest counters it to balance the pack over the standing leg.
+    const auto inertia = scaled (walker.cloth_pitch, complement (air));
+    const auto pivot = scaled (
+      .18f * u::rad * std::tanh (turn.numerical_value_in (u::rad / u::s)),
+      stepping);
     const radians_t lean =
-      0.035f * u::rad +
-      scaled (mix (0.06f * u::rad, 0.20f * u::rad, running), moving) +
-      scaled (0.10f * u::rad, air) - scaled (0.03f * u::rad, air, falling);
+      0.036f * u::rad - .17f * inertia + scaled (.075f * u::rad, hoist) +
+      scaled (mix (0.05f * u::rad, 0.245f * u::rad, running), moving, drive) +
+      scaled (.138f * u::rad * scalar_value (timing.incline), moving, drive) +
+      scaled (.15f * u::rad, tuck, complement (rise)) +
+      scaled (0.23f * u::rad,
+              ease (0.0f * u::m, .20f * u::m, walker.landing_dip)) +
+      scaled (.012f * u::rad * scalar_value (breath), complement (gait));
+    // The shirt stops the scarf swinging inward. The webbing on
+    // the back of the pack is free to move in the opposite direction.
+    k.scarf_pitch = std::max (
+      radians_t {}, walker.cloth_pitch + .48f * k.strap_swing + .16f * lean);
+    k.scarf_sway = walker.cloth_sway + 1.8f * k.pack_roll;
+    k.strap_swing =
+      std::max (radians_t {}, k.strap_swing - .7f * walker.cloth_pitch);
     const radians_t head_aside =
       std::tanh (radians_value (walker.look_aside)) * u::rad;
     const radians_t chest_aside =
       0.5f * std::tanh (radians_value (walker.look_aside - head_aside) / 0.5f) *
       u::rad;
     const radians_t twist =
-      -scaled (mix (0.12f * u::rad, 0.20f * u::rad, running), moving) *
-        libm::cos (cycle_angle) +
+      open * .34f - scaled (.081f * u::rad, take_strap) -
+      scaled (.043f * u::rad, resting) -
+      scaled (mix (.14f * u::rad, .24f * u::rad, running), moving) *
+        scalar_value (alignment) * libm::cos (cycle_angle) +
       chest_aside;
     const direction_t turned = yawed_dir (forward, twist);
     const direction_t chest_up = unit_direction (normalized (
@@ -493,11 +948,18 @@ namespace moppe::game {
 
     // The head keeps its eyes on the horizon through the lean and the
     // stride and follows the walker's gaze.
-    const radians_t nod = std::clamp<radians_t> (walker.look_pitch * 0.6f,
-                                                 -0.5f * u::rad,
-                                                 0.45f * u::rad) -
-                          lean * 0.24f;
-    const direction_t gaze = yawed_dir (forward, head_aside + chest_aside);
+    const radians_t nod =
+      std::clamp<radians_t> (
+        walker.look_pitch * 0.6f, -0.5f * u::rad, 0.45f * u::rad) -
+      lean * 0.24f - scaled (.195f * u::rad, take_strap) +
+      scaled (.016f * u::rad * scalar_value (breath), resting);
+    const radians_t glance =
+      scaled (.12f * u::rad, take_strap) +
+      scaled (.064f * u::rad * libm::sin (time * (.89f * u::rad / u::s)) *
+                libm::cos (time * (.37f * u::rad / u::s)),
+              resting);
+    const direction_t gaze =
+      yawed_dir (forward, head_aside + chest_aside + glance);
     const direction_t head_forward = tilted (gaze, up, nod);
     const direction_t head_up = tilted (up, gaze, -nod);
     k.head_forward = head_forward;
@@ -517,18 +979,36 @@ namespace moppe::game {
       k.shoulder[i] = shoulder;
       // The left hand steadies the basket beside the thigh. It doesn't
       // pump up to the chest in lockstep with the free arm.
-      const bool carrying = i == 0;
-      const magnitude_t beat =
-        side * libm::cos (scaled (PI2 * u::rad, phase - 0.045f * part)) * one;
-      const radians_t swing =
-        scaled (mix (0.37f * u::rad, 0.72f * u::rad, running), moving) *
-          scalar_value (beat) * (carrying ? 0.34f : 1.0f) -
-        0.08f * u::rad +
-        scaled (mix (0.42f * u::rad, 0.15f * u::rad, falling), air);
+      const bool carrying = i == 0 && carrying_basket;
+      const radians_t lag = mix (.25f * u::rad, -.13f * u::rad, running);
+      const magnitude_t beat = side * libm::cos (cycle_angle - lag) * one;
+      const radians_t pump =
+        scaled (mix (.39f * u::rad, .79f * u::rad, running), moving) *
+        scalar_value (alignment) * scalar_value (beat);
+      // Drive the arms up together from rest. Running, keep the arm
+      // opposite the leading knee forward, then open out for balance.
+      const radians_t ground_swing =
+        (carrying ? .27f : 1.0f) * (pump + side * pivot + .26f * inertia) -
+        .079f * u::rad + scaled (.10f * u::rad, running, drive) +
+        scaled ((-.074f + side * (.094f + .024f * scalar_value (breath))) *
+                  u::rad,
+                resting);
+      const radians_t reach =
+        mix (.75f * u::rad, .17f * u::rad, moving) +
+        (side * .68f * scalar_value (split_stride) + .21f * crest) * u::rad +
+        scaled (mix (.20f * u::rad, .52f * u::rad, moving), rise);
+      const radians_t swing = mix (ground_swing,
+                                   std::min (reach, 1.13f * u::rad),
+                                   carrying ? .28f * tuck : tuck);
       const radians_t spread =
-        (carrying ? 0.15f : 0.075f) * u::rad +
-        scaled (0.012f * u::rad * scalar_value (breath), complement (moving)) +
-        scaled (mix (0.21f * u::rad, 0.35f * u::rad, falling), air);
+        (carrying ? .36f : .127f) * u::rad +
+        scaled (.18f * u::rad, lateral, moving) +
+        scaled (.12f * u::rad, stepping) +
+        scaled (.11f * u::rad, reverse, running) +
+        scaled (.014f * u::rad * scalar_value (breath), complement (moving)) +
+        scaled ((.52f - .14f * crest) * u::rad, tuck, complement (rise)) +
+        scaled (.20f * u::rad,
+                ease (0.0f * u::m, .16f * u::m, walker.landing_dip));
       const direction_t down = unit_direction (-direction_value (chest_up));
       const direction_t arm = tilted (
         tilted (down, chest_forward, swing), chest_right, side * spread);
@@ -536,16 +1016,20 @@ namespace moppe::game {
       k.elbow[i] = elbow;
 
       const radians_t fold =
-        0.30f * u::rad +
+        .34f * u::rad +
         scaled (
-          mix (0.18f * u::rad, (carrying ? 0.48f : 1.12f) * u::rad, running),
+          mix (.19f * u::rad, (carrying ? .29f : 1.25f) * u::rad, running),
           moving) +
-        scaled (0.32f * u::rad, air) + swing * (carrying ? 0.25f : 0.45f);
-      const direction_t across = unit_direction (
-        normalized (direction_value (chest_forward) -
-                    direction_value (chest_right) *
-                      scaled (side * 0.35f * one, running, moving)
-                        .numerical_value_in (one)));
+        scaled (.16f * u::rad, tuck) +
+        scaled ((carrying ? .0f : .70f) * u::rad, tuck, complement (moving)) +
+        scaled ((.088f - side * .07f) * u::rad, resting) -
+        scaled (.78f * u::rad, tuck, running, complement (rise)) +
+        swing * (carrying ? .14f : .32f);
+      const direction_t across = unit_direction (normalized (
+        direction_value (chest_forward) -
+        direction_value (chest_right) *
+          scaled (side * (carrying ? 0.0f : .37f) * one, running, moving)
+            .numerical_value_in (one)));
       const direction_t ahead = [&] {
         const Vec3& a = direction_value (arm);
         const Vec3& c = direction_value (across);
@@ -553,109 +1037,49 @@ namespace moppe::game {
         return length2 (p) > 1e-6f ? unit_direction (normalized (p))
                                    : chest_forward;
       }();
-      const direction_t forearm = tilted (arm, ahead, fold);
+      // Drive the forearms up off a standing jump, then widen to
+      // catch the landing. The fold stays in the elbow's swing plane.
+      const direction_t tangent = tilted (chest_forward, chest_up, swing);
+      const direction_t bend_way =
+        blend_dir (ahead, tangent, scaled (tuck, complement (moving)));
+      const direction_t forearm = tilted (arm, bend_way, fold);
       k.wrist[i] = moved (elbow, forearm, size::forearm);
+      const bool occupied =
+        walker.hose || carrying ||
+        (i == 1 && (walker.rope_end || walker.rod || walker.holding_phone));
+      if (!occupied)
+        k.relax[i] =
+          mix (.78f * blend_weight[one], .28f * blend_weight[one], running) +
+          scaled (.14f * blend_weight[one], tuck);
     }
 
-    // Hauling, the right hand holds the rope out toward where it is tied.
-    if (walker.rope_end) {
-      const displacement_t toward =
-        quantity_cast<isq::displacement> (*walker.rope_end - k.shoulder[1]);
-      const meters_t distance = length (displacement_value (toward)) * u::m;
-      const meters_t reach = 0.95f * (size::upper_arm + size::forearm);
-      if (distance > 1e-3f * u::m) {
-        position_t hand = moved (
-          k.shoulder[1],
-          toward *
-            (std::min (distance, reach) / distance).numerical_value_in (one));
-        k.elbow[1] = bend (k.shoulder[1],
-                           hand,
-                           size::upper_arm,
-                           size::forearm,
-                           direction_value (chest_right) * 0.5f -
-                             direction_value (chest_up));
-        k.wrist[1] = hand;
-      }
+    if (adjust > 0.f * part) {
+      // Approach the strap from outside the shirt, then pull the
+      // keeper down as the same side of the pack moves up.
+      k.strap_pull = scaled (.027f * u::m, hoist);
+      const auto buckle = moved (
+        k.chest,
+        along (chest_forward,
+               .184f * u::m + scaled (.36f * u::m, complement (take_strap))) +
+          along (chest_right, .145f * u::m) +
+          along (chest_up, .116f * u::m - scaled (.054f * u::m, hoist)));
+      grasp (k,
+             1,
+             buckle,
+             { tilted (-chest_right, chest_up, .38f * u::rad), chest_forward },
+             direction_value (chest_right) * .46f - direction_value (chest_up),
+             take_strap);
+      k.relax[1] += scaled (.19f * blend_weight[one], take_strap);
     }
 
-    // Fishing, the right hand holds the rod out before the body, or up
-    // by the shoulder as it swings back to cast.
-    if (walker.rod) {
-      position_t hand = rod_hand (k, walker.rod->raise);
-      k.elbow[1] = bend (k.shoulder[1],
-                         hand,
-                         size::upper_arm,
-                         size::forearm,
-                         direction_value (chest_right) * 0.6f -
-                           direction_value (chest_up));
-      k.wrist[1] = hand;
-    }
-
-    // Firefighting: two-handed braced stance holding the pistol-grip nozzle
-    // out along the spray aim direction on the right side (index 0,
-    // -chest_right) so the hose sweeps cleanly past the right hip without
-    // clipping the torso.
-    if (walker.hose) {
-      const direction_t aim =
-        unit_direction (normalized (direction_value (walker.hose->aim)));
-      const meters_t buzz =
-        walker.hose->spraying
-          ? 0.004f * libm::sin (time * (52.0f * u::rad / u::s)) * u::m
-          : 0.0f * u::m;
-      const direction_t right_dir =
-        unit_direction (-direction_value (chest_right));
-      const position_t grip =
-        moved (k.chest,
-               along (aim, 0.42f * u::m) + along (right_dir, 0.25f * u::m) +
-                 along (chest_up, -0.08f * u::m + buzz));
-      const position_t fore =
-        moved (grip,
-               along (aim, 0.16f * u::m) + along (right_dir, -0.05f * u::m) +
-                 along (chest_up, 0.04f * u::m));
-      k.wrist[0] = grip;
-      k.elbow[0] = bend (k.shoulder[0],
-                         k.wrist[0],
-                         size::upper_arm,
-                         size::forearm,
-                         -direction_value (chest_right) * 0.65f -
-                           direction_value (chest_up) * 0.85f);
-      k.wrist[1] = fore;
-      k.elbow[1] = bend (k.shoulder[1],
-                         k.wrist[1],
-                         size::upper_arm,
-                         size::forearm,
-                         direction_value (chest_right) * 0.55f -
-                           direction_value (chest_up) * 0.85f);
-    }
-
-    // Checking the smartphone: raise the right hand smoothly in front of the
-    // upper chest and tilt the head gently down toward the glowing screen.
-    if (walker.holding_phone && !walker.swimming && !walker.hose &&
-        !walker.rod && !walker.rope_end) {
-      position_t hand = moved (k.chest,
-                               along (chest_forward, 0.37f * u::m) +
-                                 along (chest_right, 0.04f * u::m) +
-                                 along (chest_up, 0.13f * u::m));
-      k.elbow[1] = bend (k.shoulder[1],
-                         hand,
-                         size::upper_arm,
-                         size::forearm,
-                         direction_value (chest_right) * 0.55f -
-                           direction_value (chest_up) * 0.90f -
-                           direction_value (chest_forward) * 0.25f);
-      k.wrist[1] = hand;
-      const radians_t phone_nod = -0.26f * u::rad;
-      const direction_t look_fwd = tilted (chest_forward, chest_up, phone_nod);
-      const direction_t look_up = tilted (chest_up, chest_forward, -phone_nod);
-      k.head_forward = look_fwd;
-      k.head_up = look_up;
-      k.head =
-        moved (moved (neck, look_up, 0.15f * u::m), look_fwd, 0.015f * u::m);
-    }
+    hold_equipment (k, walker, chest_right, time);
     return k;
   }
 
   namespace {
+    constexpr meters_t waist_rise = 0.10f * u::m;
+    constexpr meters_t shoulder_rise = 0.40f * u::m;
+
     struct Trunk {
       direction_t right, chest_up, chest_forward, chest_right;
       position_t waist, chest, neck;
@@ -665,8 +1089,7 @@ namespace moppe::game {
       const direction_t chest_up = avatar_pose::tilted (h.up, h.facing, h.lean);
       const direction_t chest_forward =
         avatar_pose::tilted (h.facing, h.up, -h.lean);
-      const position_t waist =
-        avatar_pose::moved (h.pelvis, h.up, 0.10f * u::m);
+      const position_t waist = avatar_pose::moved (h.pelvis, h.up, waist_rise);
       return {
         .right = avatar_pose::cross_dir (h.up, h.facing),
         .chest_up = chest_up,
@@ -680,14 +1103,116 @@ namespace moppe::game {
 
     position_t shoulder_of (const Trunk& t, int side) {
       return avatar_pose::moved (
-        avatar_pose::moved (t.neck, t.chest_up, -0.07f * u::m),
+        avatar_pose::moved (t.waist, t.chest_up, shoulder_rise),
         t.chest_right,
         (side == 0 ? -1 : 1) * avatar_size::shoulder_width);
+    }
+
+    void lean_to_reach (HoldPose& h) {
+      using namespace avatar_pose;
+      const direction_t right = cross_dir (h.up, h.facing);
+      // The shoulder sweeps a circle about the waist. Intersect it with
+      // the sphere of arm reach about each wrist. The outboard distance
+      // consumes some reach but does not contribute to the projected arc.
+      constexpr meters_t reach =
+        0.83f * (avatar_size::upper_arm + avatar_size::forearm);
+      const position_t waist = moved (h.pelvis, h.up, waist_rise);
+
+      for (int i = 0; i < 2; ++i) {
+        const position_t pivot =
+          moved (waist, right, (i ? 1 : -1) * avatar_size::shoulder_width);
+        const displacement_t d = h.wrist[i] - pivot;
+        const meters_t f = quantity_cast<isq::length> (dot (d, h.facing));
+        const meters_t v = quantity_cast<isq::length> (dot (d, h.up));
+        const meters_t radius = libm::hypot (f, v);
+        if (radius < 0.001f * u::m)
+          continue;
+        const auto cosine =
+          (dot (d, d) + shoulder_rise * shoulder_rise - reach * reach) /
+          (2.0f * shoulder_rise * radius);
+        const radians_t half_arc =
+          std::acos (
+            std::clamp (cosine.numerical_value_in (one), -1.0f, 1.0f)) *
+          u::rad;
+        h.lean = std::max (h.lean, libm::atan2 (f, v) - half_arc);
+      }
+      h.lean = std::min (h.lean, 1.30f * u::rad);
     }
   }
 
   position_t held_shoulder (const HoldPose& hold, int side) {
     return shoulder_of (hold_trunk (hold), side);
+  }
+
+  void HoldPose::grasp (int i, position_t grip, HandPose pose) {
+    pose.knuckles =
+      avatar_pose::project_onto_plane (pose.knuckles, pose.fingers);
+    hand[i] = pose;
+    wrist[i] = avatar_pose::moved (grip, -avatar_pose::palm (pose));
+    relax[i] = {};
+  }
+
+  void hold_handlebars (HoldPose& h,
+                        const position_t (&grip)[2],
+                        radians_t min_lean) {
+    using namespace avatar_pose;
+    const displacement_t span = grip[1] - grip[0];
+    const Vec3 across =
+      cross (displacement_value (span), direction_value (h.up));
+    const direction_t ahead = length2 (across) > 1e-8f
+                                ? unit_direction (normalized (across))
+                                : h.facing;
+    const direction_t high =
+      length2 (across) > 1e-8f ? cross_dir (ahead, direction_of (span)) : h.up;
+    const HandPose hand { .fingers = tilted (ahead, high, -0.20f * u::rad),
+                          .knuckles = tilted (high, ahead, 0.20f * u::rad) };
+
+    h.lean = min_lean;
+    for (int i = 0; i < 2; ++i)
+      h.grasp (i, grip[i], hand);
+    lean_to_reach (h);
+  }
+
+  void hold_steering_wheel (HoldPose& h,
+                            position_t hub,
+                            direction_t column,
+                            meters_t radius,
+                            radians_t turn) {
+    using namespace avatar_pose;
+    const direction_t right = cross_dir (h.up, h.facing);
+    // Start just above nine and three. Let the rim slip through the
+    // fingers at larger wheel angles, before a wrist reaches a thigh.
+    const radians_t reach =
+      .68f * std::tanh (radians_value (turn) / .68f) * u::rad;
+    const auto top = cross_dir (column, right);
+    for (int i = 0; i < 2; ++i) {
+      const auto outward =
+        tilted (i ? right : -right, top, .26f * u::rad + (i ? reach : -reach));
+      h.grasp (i,
+               moved (hub, outward, radius),
+               { .fingers = column, .knuckles = outward });
+    }
+    lean_to_reach (h);
+  }
+
+  radians_t pedal_pitch (radians_t crank, int side) {
+    // Drop the toes through the bottom of the stroke, then bring the
+    // heel back under the thigh on the recovery.
+    return (-0.12f -
+            side * (0.14f * libm::cos (crank) + 0.11f * libm::sin (crank))) *
+           u::rad;
+  }
+
+  void foot_on_pedal (HoldPose& h, int i, position_t pedal, radians_t crank) {
+    using namespace avatar_pose;
+    const radians_t pitch = pedal_pitch (crank, i ? 1 : -1);
+    h.foot_pitch[i] = pitch;
+    const direction_t sole = tilted (h.sole, h.instep, pitch);
+    const direction_t instep = tilted (h.instep, h.sole, -pitch);
+    h.ankle[i] =
+      moved (pedal,
+             along (instep, avatar_size::ankle_height + 0.008f * u::m) -
+               along (sole, 0.09f * u::m));
   }
 
   AvatarSkeleton pose_holding (const HoldPose& h) {
@@ -696,6 +1221,8 @@ namespace moppe::game {
     namespace size = avatar_size;
     const Trunk t = hold_trunk (h);
     AvatarSkeleton k;
+    k.wearing_pack = h.wearing_pack;
+    k.focus = .37f * blend_weight[one];
     k.forward = h.facing;
     k.right = t.right;
     k.up = h.up;
@@ -720,6 +1247,8 @@ namespace moppe::game {
       const int side = i == 0 ? -1 : 1;
       k.shoulder[i] = shoulder_of (t, i);
       k.wrist[i] = h.wrist[i];
+      k.hand[i] = h.hand[i];
+      k.relax[i] = h.relax[i];
       k.elbow[i] = bend (k.shoulder[i],
                          k.wrist[i],
                          size::upper_arm,
@@ -730,10 +1259,14 @@ namespace moppe::game {
       k.ankle[i] = h.ankle[i];
       k.knee[i] =
         bend (k.hip[i], k.ankle[i], size::thigh, size::shin, h.knee_pole[i]);
+      const direction_t sole =
+        avatar_pose::tilted (h.sole, h.instep, h.foot_pitch[i]);
+      const direction_t instep =
+        avatar_pose::tilted (h.instep, h.sole, -h.foot_pitch[i]);
       k.heel[i] = moved (
-        moved (k.ankle[i], h.sole, -0.07f * u::m), h.instep, -0.07f * u::m);
+        moved (k.ankle[i], sole, -0.07f * u::m), instep, -size::ankle_height);
       k.toe[i] = moved (
-        moved (k.ankle[i], h.sole, 0.19f * u::m), h.instep, -0.07f * u::m);
+        moved (k.ankle[i], sole, 0.19f * u::m), instep, -size::ankle_height);
     }
     return k;
   }

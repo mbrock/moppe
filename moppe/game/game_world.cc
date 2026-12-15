@@ -6,8 +6,8 @@
 #include <moppe/game/cairn.hh>
 #include <moppe/game/demo_staging.hh>
 #include <moppe/game/game.hh>
-#include <moppe/game/model_mesh.hh>
 #include <moppe/game/memory_report.hh>
+#include <moppe/game/model_mesh.hh>
 #include <moppe/game/place_names.hh>
 #include <moppe/game/river_stones.hh>
 #include <moppe/game/seed_memory.hh>
@@ -598,6 +598,12 @@ namespace moppe {
         m_spawn_position = at_height (bp, gy + WorldGround::bike_spawn_height);
         session ().bike ().reset (position_value (m_spawn_position));
         if (!demo_name || walk_name) {
+          // The first step_out chose the spot beside the bike. A bike
+          // freshly reset above the trail still counts as airborne, so
+          // discard its bail-out hop before showing the player.
+          Walker& walker = session ().walker ();
+          const plan_position_t spot = plan (walker.position ());
+          walker.spawn (world_ground ().on_ground (spot), walker.heading ());
           session ().set_mode (Doing::on_foot ());
           session ().start_on_foot ();
           session ().settle_camera (surface ());
@@ -905,8 +911,13 @@ namespace moppe {
       const bool opening_none = list && std::string_view (list) == "none";
 
       if (moppe::environment ("MOPPE_CUSTOMIZER_DEMO")) {
-        // Stage a distinctive custom look (custom jacket/cap/hair + customized
-        // racing-red metallic pickup with gold rims) for visual verification.
+        // A second hiker and a red metallic pickup for captures, including
+        // companion sessions where we want to tell the two players apart.
+        m_customization.avatar.physique = Physique::Broad;
+        m_customization.avatar.hairstyle = HairStyle::Swept;
+        m_customization.avatar.facial_hair = FacialHair::Moustache;
+        m_customization.avatar.neckerchief = Neckerchief::Honey;
+        m_customization.avatar.eyewear = Eyewear::Shades;
         m_customization.avatar.skin = 2;
         m_customization.avatar.hair = 2;
         m_customization.avatar.cap = 2;

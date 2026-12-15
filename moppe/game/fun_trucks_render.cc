@@ -196,7 +196,7 @@ namespace moppe::game {
       .lean = -0.06f * u::rad,
       .sole_tilt = 0.42f * grade[one],
       .knee_ahead = 0.60f * scale_factor[one],
-      .knee_out = 0.12f * scale_factor[one],
+      .knee_out = 0.87f * scale_factor[one],
     };
     struct IceCreamTruckMeshes {
       CarMeshes car;

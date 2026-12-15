@@ -250,6 +250,8 @@ namespace moppe::game {
     // Up positive.
     speed_t vertical_speed = 0.0f * u::m / u::s;
     meters_t landing_dip = 0.0f * u::m;
+    radians_t cloth_pitch {}, cloth_sway {};
+    proportion_t adjusting_pack {};
     inclination_t look_pitch = 0.0f * inclination[u::rad];
     // Hauling: where the rope in the right hand is tied.
     std::optional<position_t> rope_end;

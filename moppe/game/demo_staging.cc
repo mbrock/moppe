@@ -149,11 +149,14 @@ namespace moppe::game {
       GameSession& session = stage.session;
       GameLogicState& logic = session.logic ();
       session.start_on_foot ();
+      const position_t ahead =
+        stage.spawn_position + quantity_cast<isq::position_vector> (along (
+                                 stage.ground.trail_heading (), 3.f * u::m));
       const plan_position_t spot = stage.ground.open_near (
-        plan (stage.spawn_position), 2.0f * u::m, 1.0f * u::m, 12.0f * u::m);
+        plan (ahead), 2.0f * u::m, 1.0f * u::m, 12.0f * u::m);
       const meters_t gy =
         terrain::surface_elevation_value (stage.ground.elevation (spot)) * u::m;
-      session.walker ().spawn (at_height (spot, gy + 0.05f * u::m),
+      session.walker ().spawn (at_height (spot, gy),
                                stage.ground.trail_heading ());
       Canteen& c = logic.m_canteen;
       c.state = Canteen::State::filtering;

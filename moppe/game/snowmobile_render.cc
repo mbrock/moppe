@@ -105,6 +105,7 @@ namespace moppe::game {
       if (!outfit)
         continue;
       HoldPose hold;
+      hold.wearing_pack = passenger || !who.passenger;
       hold.up = hold.instep = pose.up;
       hold.facing = hold.sole = pose.forward;
       const direction_t side = unit_direction (
@@ -116,18 +117,22 @@ namespace moppe::game {
         position (
           frame.transform_point (passenger ? m::passenger_seat : m::seat)) +
         quantity_cast<isq::position_vector> (along (pose.up, 0.09f * u::m));
+      if (!passenger) {
+        const position_t grips[2] = {
+          position (handle.transform_point (m::grip_right - m::column)),
+          position (handle.transform_point (m::grip_left - m::column))
+        };
+        hold_handlebars (hold, grips, hold.lean);
+      }
       for (int i = 0; i < 2; ++i) {
         const position_t foot = position (frame.transform_point (
           passenger ? (i ? m::passenger_foot_left : m::passenger_foot_right)
                     : (i ? m::foot_left : m::foot_right)));
-        const position_t grip = position (
-          passenger ? frame.transform_point (i ? m::passenger_grip_left
-                                               : m::passenger_grip_right)
-                    : handle.transform_point (
-                        (i ? m::grip_left : m::grip_right) - m::column));
-        const direction_t reach = direction_of (grip - held_shoulder (hold, i));
-        hold.wrist[i] = grip - quantity_cast<isq::position_vector> (
-                                 along (reach, 0.07f * u::m));
+        if (passenger) {
+          const position_t grip = position (frame.transform_point (
+            i ? m::passenger_grip_left : m::passenger_grip_right));
+          hold.grasp (i, grip, { -pose.up, i ? side : -side });
+        }
         hold.elbow_pole[i] = direction_value (side) * (i ? 1.0f : -1.0f) -
                              direction_value (pose.up) * 0.5f;
         hold.ankle[i] = foot + quantity_cast<isq::position_vector> (

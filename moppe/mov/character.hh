@@ -88,17 +88,21 @@ namespace moppe::mov {
       return m_state.grounded;
     }
 
-  private:
+    // Also used for the rendered soles, with a narrower probe. This
+    // reads only the given surface and colliders, never the mover state.
     struct Support {
       bool found = false;
       meters_t height {};
       direction_t normal = unit_direction (Vec3 (0, 1, 0));
     };
 
-    Support probe (const position_t& feet,
-                   meters_t reach_down,
-                   const map::SurfaceGeometry& surface,
-                   const TrunkField* obstacles) const;
+    static Support probe (const position_t& feet,
+                          meters_t reach_down,
+                          const map::SurfaceGeometry& surface,
+                          const TrunkField* obstacles,
+                          meters_t foot = 0.18f * u::m);
+
+  private:
     void slide (position_t& feet,
                 const displacement_t& delta,
                 bool grounded,

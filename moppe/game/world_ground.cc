@@ -22,6 +22,12 @@ namespace moppe::game {
       surface (), at_height (at, 0.0f * u::m));
   }
 
+  position_t WorldGround::on_ground (plan_position_t at, meters_t lift) const {
+    const meters_t y =
+      mov::ground_under (surface (), at_height (at, 0.f * u::m));
+    return at_height (at, y + lift);
+  }
+
   terrain::SurfaceElevation
   WorldGround::still_water (const plan_position_t& at) const {
     return terrain::surface_elevation_point (still_water_at (
@@ -108,10 +114,12 @@ namespace moppe::game {
     return true;
   }
 
-  plan_position_t WorldGround::open_near (const plan_position_t& want,
-                                          meters_t room,
-                                          meters_t relief,
-                                          meters_t search) const {
+  plan_position_t WorldGround::open_near (
+    const plan_position_t& want,
+    meters_t room,
+    meters_t relief,
+    meters_t search,
+    const std::function<bool (plan_position_t)>& accept) const {
     for (meters_t r = 0.0f * u::m; r <= search; r += 1.5f * u::m) {
       // The ring's circumference in steps of a metre and a half.
       const int around =
@@ -125,7 +133,7 @@ namespace moppe::game {
           along (plan_unit_direction (Vec2 (std::cos (radians_value (a)),
                                             std::sin (radians_value (a)))),
                  r);
-        if (open (at, room, relief))
+        if (open (at, room, relief) && (!accept || accept (at)))
           return at;
       }
     }

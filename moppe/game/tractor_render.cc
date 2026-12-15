@@ -60,10 +60,9 @@ namespace moppe::game {
       // The hiker on the pan seat, holding the wheel, feet on the plates.
       AvatarSkeleton pose_driver (const TractorPose& tractor,
                                   const Mat4& frame) {
-        // The hips above the seat, the hands short of the grips, and the
+        // The hips above the seat and the
         // ankles above the plates.
         const meters_t hip_rise = 0.09f * u::m;
-        const meters_t grip_short = 0.07f * u::m;
         const meters_t ankle_rise = 0.085f * u::m;
         // Sat up, leaning a little toward the wheel; the soles tipped up
         // to the plates (rise over run), and the knees ahead and out, as
@@ -88,6 +87,7 @@ namespace moppe::game {
         const displacement_t hub = displacement (tractor_model::steering_hub);
 
         HoldPose hold;
+        hold.wearing_pack = false;
         hold.facing = facing;
         hold.up = up;
         hold.pelvis =
@@ -103,23 +103,19 @@ namespace moppe::game {
           direction_value (up) -
           direction_value (facing) * sole_tilt.numerical_value_in (one)));
 
-        const Mat4 wheel = frame *
-                           Mat4::translation (displacement_value (hub)) *
-                           steering_turn (tractor);
-        const position_t grip[2] = {
-          position (wheel.transform_point (displacement_value (
-            displacement (tractor_model::grip_right) - hub))),
-          position (wheel.transform_point (
-            displacement_value (displacement (tractor_model::grip_left) - hub)))
-        };
+        const direction_t column =
+          unit_direction (normalized (frame.transform_vector (
+            tractor_model::steering_column - tractor_model::steering_hub)));
+        hold_steering_wheel (
+          hold,
+          position (frame.transform_point (displacement_value (hub))),
+          column,
+          length (tractor_model::grip_left - tractor_model::grip_right) * 0.5f *
+            u::m,
+          radians_t (steering_ratio * tractor.steer));
         for (int i = 0; i < 2; ++i) {
           const scale_factor_t side =
             (i == 0 ? -1.0f : 1.0f) * scale_factor[one];
-          const position_t shoulder = held_shoulder (hold, i);
-          const direction_t reach = direction_of (
-            quantity_cast<isq::displacement> (grip[i] - shoulder));
-          hold.wrist[i] = grip[i] - quantity_cast<isq::position_vector> (
-                                      along (reach, grip_short));
           hold.elbow_pole[i] =
             direction_value (left) * side.numerical_value_in (one) -
             direction_value (up) * 0.6f - direction_value (facing) * 0.2f;

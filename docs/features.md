@@ -123,23 +123,39 @@ build, test, and change the code; read this when working on a feature.
   hangs the hammock and the right lights the fire. The D-pad navigates
   Terrain Lab. Xbox, PlayStation, and compatible MFi controllers use this
   layout.
-- The game starts on foot beside the parked bike, seen from behind: the
-  mouse looks around (captured; `L` lets it loose), `W`/`S` walk, `A`/`D`
-  strafe, `Shift` runs, `Space` jumps, `Tab` cycles to the view from in
-  front and then through the walker's eyes, and `F` near the bike mounts
-  it (and steps off again). Walking and riding each keep the view last
-  chosen for them with `Tab`.
-  `MOPPE_DEMO` still starts riding.
+- The interactive game opens on **Avatar & Ride**. Press `Y` in play to
+  reopen it. Use up and down to pick a row, left and right to change it,
+  `R` for a random look, `Tab` to switch to the vehicle, and Enter to
+  start. Drag the picture to orbit. Skin, hair, cap, facial hair and
+  eyewear bring the camera close. The backpack turns the hiker round.
+  Choosing a cap colour puts the cap on. The eight outfit palettes leave
+  the build, hairstyle, facial hair, neckerchief and glasses alone.
+  `MOPPE_CUSTOMIZER=1` forces the screen even on a capture run,
+  `MOPPE_CUSTOMIZER=vehicle` opens the other tab and
+  `MOPPE_CUSTOMIZER=off` skips it. `MOPPE_CUSTOMIZER_DEMO=1` stages a
+  broad hiker with swept copper hair, sunglasses and a honey-coloured
+  neckerchief beside a red pickup.
+- The player starts on foot, looking through the hiker's eyes. The
+  mouse looks around (`L` releases it), `W`/`S` walk, `A`/`D` strafe,
+  `Shift` runs and `Space` jumps. `Tab` or `F5` cycles through chase,
+  front and first person. `F` near a vehicle gets in or out. Walking
+  and riding each remember their last camera.
   The look and the way the walker goes turn with the mouse at once
-  (`Walker::heading`); the body comes round after it through the rig
-  (`Walker::facing`, `pose_avatar`): standing, the head and then the
-  chest twist toward the look, and beyond some seventy degrees the feet
-  step round on the spot after it (a fast spin keeps stepping the way
-  it went); under way the body turns at a bounded rate and banks into
-  the turn. Walking, the sandals roll from heel to toe along the slope;
-  running, the heel folds up early and the foot comes back under the body
-  to land. The free arm pumps while the left hand steadies the basket;
-  a jump keeps the lead leg from takeoff. The other player sees the same.
+  (`Walker::heading`). The head leads the chest round, and beyond
+  about seventy degrees the feet step round too. During a fast spin
+  the feet keep turning the same way. Under way the body turns at a
+  bounded rate and banks into the turn (`Walker::facing`).
+  `gait_timing` shares a distance-based stride between simulation and
+  animation. Each boot finds its own support on the ground or a step.
+  At a walk the sole rolls from heel to toe. At a run both feet leave
+  the ground between contacts, the heel folds up early and the arms
+  pump opposite the knees. Jumping keeps the lead leg, opens out on
+  descent and compresses the stance on landing. The pack rides on
+  the shoulders and the neckerchief swings on starting and braking.
+  Stand still for about six seconds (three in the creator) to see the
+  hiker reach for a shoulder strap and pull the pack up. A soft contact
+  shadow follows each boot. With terrain shadows enabled the joints
+  also cast a moving silhouette.
 - Walk into chest-deep water and the hiker starts swimming. Move as on
   foot for a front crawl, or stop to tread water. Hold `Shift` to dive;
   release it to swim level underwater. Hold `Space` to rise (on a
@@ -215,7 +231,7 @@ build, test, and change the code; read this when working on a feature.
   day takes (48; `0` holds the sun still) and `MOPPE_CLOCK=<hours>` the
   hour it starts at (`MOPPE_CLOCK=21.5` for night). 
 - Scripted walks for captures:
-  `MOPPE_WALK=walk|run|jump|tour|turn|forage|camp|haul|bump`
+  `MOPPE_WALK=walk|run|jump|tour|turn|gait|forage|camp|haul|bump`
   starts on foot (even with `MOPPE_DEMO=forest`) and drives a deterministic
   script (`forage` starts beside the mushrooms nearest the spawn and picks
   its way from one to the next; `camp` starts by the nearest pair of
@@ -228,6 +244,12 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_WALK_CAMERA=chase|front|side|eyes` picks the view (`side` locks a
   camera beside the figure to judge the gait). Pair with
   `MOPPE_RIDE_CAPTURE_DIR` for consecutive frames.
+  `tools/record /tmp/gait.mp4 gait --fps 60` films a 13-second side
+  view on open ground with a walk, run, running jump, stop, pivot,
+  standing jump and backstep. Start a second client with
+  `MOPPE_WALK=gait:pair` on the same world to use the next lane.
+  `MOPPE_DEMO=f5_pickup` looks down at the wheel from the driver's seat.
+  `MOPPE_DEMO=water_filter` shows the hands filtering and drinking.
 - Names and fingerposts (`moppe/game/place_names.*`,
   `moppe/game/fingerposts.*`): each place of the road network
   (`terrain::RoadNetwork`) has a Swedish name rolled from the seed and
@@ -411,7 +433,7 @@ build, test, and change the code; read this when working on a feature.
 - Videos: `tools/record OUTPUT.mp4 [SCENE] [OPTIONS]` records the game
   to an H.264 MP4 -- `tools/record /tmp/camp.mp4 camp` is the camp at dusk
   through to morning. Scenes are `play` (the default: on foot at the
-  trailhead, no opening), `ride`, `forest`, `glide`, `walk`, `forage`,
+  trailhead, no opening), `ride`, `forest`, `glide`, `walk`, `gait`, `forage`,
   `camp`, `haul`, `bump`, `eggs`, `barn`, `opening`, `flight` (a
   canopy-cleared drone tour through the trailhead, peak sanctuary, saddle,
   lake, summit, waterfall, river valley, and arrival, paced to `--seconds`
@@ -557,17 +579,20 @@ build, test, and change the code; read this when working on a feature.
   Trees are drawn by instanced vertex pulling: a compute pass culls every
   individual and counts each (species, detail tier) class's indirect
   draw, and each class shares one index buffer.
-- The on-foot hiker is Krisjanis, dressed and proportioned after a
-  photogrammetry scan of him (pale blue button-down, denim shorts,
-  sandals, navy cap, short beard), a rigged model, `models/hiker.blend`: smooth
-  subdivided parts, each a separate object with its modifiers and skin
-  weights, exported to `moppe/game/figure_mesh.cc` (generated; do not
-  edit) and skinned on the CPU from `pose_avatar`'s skeleton
-  (`game/figure.*`). `make figure` re-exports it and renders a pose
-  lineup to `FIGURE_PREVIEW` (default `/tmp/hiker.png`);
-  `make figure-model` regenerates the .blend from
-  `tools/figure/build.py`, discarding hand edits. Bone joints and lengths
-  must match `avatar_size`.
+- The hiker in `models/hiker.blend` keeps Krisjanis's original
+  proportions, blue shirt, navy cap and beard, with rolled sleeves,
+  cargo shorts, hiking boots and a canvas pack. The four builds reshape
+  the rest mesh and clothing around the same 16 bones. The grip and
+  expression shape keys curl the fingers and move the brows and smile.
+  `game/avatar.cc` solves the skeleton and `game/figure.cc` skins the
+  visible parts. On foot the first-person camera hides the local body.
+  In a cab it keeps the arms and lap clear of the near plane.
+  `make figure` exports the editable parts to
+  `data/models/hiker/*.arrows` and the ranges and rest frames to
+  `moppe/game/hiker_model.hh`. It also renders a pose lineup to
+  `FIGURE_PREVIEW` (default `/tmp/hiker.png`). `make figure-model`
+  regenerates the .blend from `tools/figure/build.py`, discarding hand
+  edits. Bone joints and lengths must match `avatar_size`.
 - The bike and glider are modelled the same way, `models/bike.blend` and
   `models/glider.blend` (scripts `tools/figure/bike.py`, `glider.py`), as
   rigid assemblies: empties marked `moppe_mesh` export their children in
@@ -613,9 +638,11 @@ build, test, and change the code; read this when working on a feature.
   their meshes to the sun's near shadow cascade
   (`Renderer::begin_shadow_casters`, the `mesh-shadow` program), so they
   shade the ground and their own insides.
-  Ridden, the bike carries the hiker posed by `pose_holding` (hands on
-  the grips, feet on the pegs), at life size like the bike; the
-  glider's pilot hangs prone at the basebar.
+  `pose_holding` seats the rider. The shoulders lean far enough to
+  keep the bars inside the curled fingers through a turn. On the cycles
+  the boot and pedal pitch together under the ball of the foot. A
+  driver lets the steering rim slip through their hands at full lock.
+  A glider pilot hangs prone at the basebar.
   `MOPPE_DEMO=glide` deploys the wing on the autopilot's first high leap,
   and `MOPPE_RIDE_CAMERA=side|front` locks a capture camera beside or
   ahead of the bike, the glider, or the driven jeep, tractor, or Caddy.
@@ -961,8 +988,8 @@ build, test, and change the code; read this when working on a feature.
   chanterelles under spruce, porcini under both, fly agaric under birch,
   drawn larger than life so they show over the forest floor. On foot,
   `E` (controller `A`; `F` too when the bike is out of reach) picks the
-  one at hand into the basket the hiker carries in their left hand, which
-  fills visibly; fly agaric is poisonous and stays. The picked indices
+  one at hand. The first pick brings out the basket in the left hand.
+  It fills visibly. Fly agaric is poisonous and stays. The picked indices
   live in `GameLogicState::m_basket` (`game/basket.hh`), and the ground
   follows them, meshed in 16 m tiles near the camera.
 - The scan (`moppe/game/scan.*`): on foot, `Q` sends a ring sweeping
@@ -1075,7 +1102,7 @@ build, test, and change the code; read this when working on a feature.
   create or join a relay room, paste an address, inspect connected players and
   world mismatches, or disconnect. Neither player serves: each simulates its
   own body and fleet and sends compact delta-masked snapshots thirty times a
-  second (wire version 20, keeping packets under 1,200 B), while peers render
+  second (wire version 33, keeping packets under 1,200 B), while peers render
   each other a moment behind (`CompanionTrack`, ~60 ms on a steady link) across
   torus seams — including hikers, the whole fleet, tractor trailers, helicopter
   slings, fishing rods, hauling ropes, campfires, frying pans (with fish and
@@ -1084,10 +1111,11 @@ build, test, and change the code; read this when working on a feature.
   of the bus. On meeting, newcomers move only conflicting parked vehicles,
   looking for space beside each vehicle's own landmark, even if the other
   player has already ridden away. Picked mushrooms, beacons, the day clock,
-  and the bus timetable
-  are synchronized. Players are assigned distinct Nordic jacket colours in
-  sorted player-ID order (`game/outfit.hh`, `game/figure.cc`: blue, green,
-  rust, ochre, plum, teal, pine, berry). All players must share the same world
+  and the bus timetable are synchronized. The avatar takes four bytes
+  in a customization update. The walking pose spends one byte on each
+  neckerchief angle and one on the strap adjustment. Peers interpolate
+  stride, velocity, airborne time and gear motion, then pose the same
+  rig against the local ground. Use matching game builds and worlds
   (without `--seed`, multiplayer pins seed 123); mismatched seeds, resolutions,
   or extents are explained on the HUD and in the `J` menu. Two or more games on
   one machine find each other too (subsequent launches take any free UDP port).

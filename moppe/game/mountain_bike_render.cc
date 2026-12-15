@@ -3,6 +3,7 @@
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/mountain_bike_model.hh>
 #include <moppe/game/mountain_bike_render.hh>
+#include <moppe/game/vehicle_render.hh>
 #include <moppe/gfx/mat4.hh>
 
 #include <algorithm>
@@ -19,20 +20,8 @@ namespace moppe::game {
       // tools/figure/mountain_bike.py builds it.
       constexpr meters_t pedal_out = 0.055f * u::m;
 
-      // The rider: the pelvis this far above the saddle, the eyes this far
-      // below the level, the arms reaching this share of their length
-      // before the trunk leans in, the wrist this far back from its grip,
-      // and the ankle above, behind, and inboard of the ball of the foot.
       constexpr meters_t seat_rise = 0.07f * u::m;
       constexpr radians_t gaze_down = 0.25f * u::rad;
-      constexpr auto arm_stretch = 0.9f * proportion[one];
-      constexpr meters_t wrist_short = 0.07f * u::m;
-      constexpr meters_t ankle_rise = 0.07f * u::m;
-      constexpr meters_t ankle_back = 0.08f * u::m;
-      constexpr meters_t ankle_in = 0.03f * u::m;
-      // The leaning search: from upright to the most, in steps.
-      constexpr radians_t most_lean = 1.3f * u::rad;
-      constexpr radians_t lean_step = 0.04f * u::rad;
 
       struct Meshes {
         render::MeshPtr frame;
@@ -91,23 +80,12 @@ namespace moppe::game {
                Mat4::rotation (-bike.fork, direction_value (steering_axis ()));
       }
 
-      // Where each pedal's body is, as an offset in model space: the right
-      // crank down at a crank angle of zero, the left one opposite it.
       displacement_t pedal_at (const VehiclePose& bike, int side) {
-        const displacement_t arm =
-          displacement (model::crank_end - model::bottom_bracket);
-        // The arm turned about x as the crank mesh is turned: the
-        // rotation's entries, lane by lane.
-        const float c = std::cos (radians_value (bike.crank));
-        const float s = std::sin (radians_value (bike.crank));
-        const Vec3& a = displacement_value (arm);
-        displacement_t out =
-          displacement (Vec3 (a[0] + meters_value (pedal_out),
-                              a[1] * c - a[2] * s,
-                              a[1] * s + a[2] * c));
-        if (side < 0)
-          out = -out;
-        return displacement (model::bottom_bracket) + out;
+        return pedal_centre (displacement (model::bottom_bracket),
+                             displacement (model::crank_end),
+                             pedal_out,
+                             bike.crank,
+                             side);
       }
 
       // The hiker in the saddle: hands on the grips, the balls of the feet
@@ -140,50 +118,15 @@ namespace moppe::game {
         hold.sole = facing;
         hold.instep = up;
 
-        // The most upright lean whose shoulders reach the grips, or failing
-        // that, the lean that comes closest.
-        const meters_t reach = meters_t (
-          arm_stretch * (avatar_size::upper_arm + avatar_size::forearm));
-        radians_t best_lean = 0.0f * u::rad;
-        meters_t best_span = 1e9f * u::m;
-        for (radians_t lean = 0.0f * u::rad; lean <= most_lean;
-             lean += lean_step) {
-          hold.lean = lean;
-          const meters_t span =
-            std::max (length (position_value (held_shoulder (hold, 0)) -
-                              position_value (grip[0])),
-                      length (position_value (held_shoulder (hold, 1)) -
-                              position_value (grip[1]))) *
-            u::m;
-          if (span <= reach) {
-            best_lean = lean;
-            break;
-          }
-          if (span < best_span) {
-            best_span = span;
-            best_lean = lean;
-          }
-        }
-        hold.lean = best_lean;
-
+        hold_handlebars (hold, grip);
         for (int i = 0; i < 2; ++i) {
           const int side = i == 0 ? -1 : 1;
-          const position_t shoulder = held_shoulder (hold, i);
-          hold.wrist[i] =
-            position (position_value (grip[i]) -
-                      displacement_value (along (
-                        direction_of (grip[i] - shoulder), wrist_short)));
           hold.elbow_pole[i] = direction_value (right) * side -
                                direction_value (up) * 0.4f -
                                direction_value (facing) * 0.2f;
-          // The ankle stands above and behind the ball of the foot.
-          const position_t pedal = position (frame.transform_point (
-            displacement_value (pedal_at (bike, i == 0 ? -1 : 1))));
-          hold.ankle[i] =
-            position (position_value (pedal) -
-                      displacement_value (along (right, side * ankle_in)) +
-                      displacement_value (along (up, ankle_rise)) -
-                      displacement_value (along (facing, ankle_back)));
+          const position_t pedal = position (
+            frame.transform_point (displacement_value (pedal_at (bike, side))));
+          foot_on_pedal (hold, i, pedal, bike.crank);
           hold.knee_pole[i] = direction_value (facing) +
                               direction_value (up) * 0.2f +
                               direction_value (right) * (side * 0.12f);
@@ -238,14 +181,17 @@ namespace moppe::game {
     draw_part (*m.wheel,
                steering * Mat4::translation (displacement_value (axle)) * spin);
 
-    // The crank turns about the bottom bracket; each pedal stays level
-    // on the end of its arm.
+    // A rider rolls each pedal under the boot.
     draw_part (*m.crank,
                frame * Mat4::translation (model::bottom_bracket) *
                  Mat4::rotation (bike.crank, direction_value (x_axis)));
-    for (int side : { -1, 1 })
+    for (int side : { -1, 1 }) {
+      const radians_t pitch =
+        rider ? pedal_pitch (bike.crank, side) : 0.0f * u::rad;
       draw_part (
         *m.pedal,
-        frame * Mat4::translation (displacement_value (pedal_at (bike, side))));
+        frame * Mat4::translation (displacement_value (pedal_at (bike, side))) *
+          Mat4::rotation (-pitch, direction_value (x_axis)));
+    }
   }
 }

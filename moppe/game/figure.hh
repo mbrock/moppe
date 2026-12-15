@@ -12,6 +12,10 @@
 #include <span>
 #include <vector>
 
+namespace moppe::render {
+  class Renderer;
+}
+
 namespace moppe::game {
   struct AvatarCustomization;
 }
@@ -79,8 +83,27 @@ namespace moppe::game::figure {
   DisplayColor jacket_colour (Outfit outfit,
                               DisplayColor fallback = { 0.24f, 0.72f, 0.44f });
 
-  // Temporarily overrides figure::draw on the current thread with a custom
-  // avatar palette (used when drawing the local player, cleared for peers).
+  // During a player draw the renderer can stream each posed vertex
+  // once and reuse the rig's triangle indices. Keep each player's
+  // motion history independent of the surrounding world draw list.
+  struct ScopedStream {
+    ScopedStream (render::Renderer& renderer,
+                  std::uint32_t slot,
+                  seconds_t time = {}) noexcept;
+    ~ScopedStream ();
+    ScopedStream (const ScopedStream&) = delete;
+    ScopedStream& operator= (const ScopedStream&) = delete;
+
+  private:
+    friend void draw (render::DrawList&, const AvatarSkeleton&, Outfit);
+    render::Renderer& m_renderer;
+    std::uint64_t m_next;
+    seconds_t m_clock;
+    ScopedStream* m_previous;
+  };
+
+  // Draw this player's build, hair and outfit for the duration of a
+  // local or companion pass. Pass null to use the figure's own outfit.
   struct ScopedAvatar {
     explicit ScopedAvatar (const AvatarCustomization* style) noexcept;
     ~ScopedAvatar () noexcept;
@@ -91,9 +114,9 @@ namespace moppe::game::figure {
     const AvatarCustomization* m_previous;
   };
 
-  // Temporarily omits head/cap/hair/face triangles on the current thread so
-  // the local player's own torso, arms, hands, and legs remain visible in
-  // first-person (CAM_HELMET) without clipping the eye camera.
+  // Keep the local player's sleeves, hands and lap in first person.
+  // Omit everything the eye camera can pass through, including the
+  // shirt collar, harness, pack and neckerchief.
   struct ScopedHeadless {
     explicit ScopedHeadless (bool headless) noexcept;
     ~ScopedHeadless () noexcept;
@@ -103,6 +126,9 @@ namespace moppe::game::figure {
   private:
     bool m_previous;
   };
+
+  // Articulated sun occluders for the near shadow cascade.
+  void cast_shadow (render::Renderer& renderer, const AvatarSkeleton& k);
 
   // Skins the figure to `k` and draws it as smooth-shaded triangles,
   // dressed in `outfit` (or the active ScopedAvatar when set).

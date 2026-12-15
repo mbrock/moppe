@@ -53,8 +53,8 @@ namespace moppe::game {
     } };
 
     constexpr std::array<SwatchOption, 8> trouser_swatches { {
-      { "Classic Denim", { 0.22f, 0.33f, 0.52f } },
-      { "Dark Indigo", { 0.20f, 0.25f, 0.36f } },
+      { "Trail Navy", { 0.21f, 0.27f, 0.37f } },
+      { "Indigo", { 0.30f, 0.34f, 0.49f } },
       { "Moss Cargo", { 0.38f, 0.42f, 0.30f } },
       { "Sand Khaki", { 0.62f, 0.56f, 0.44f } },
       { "Warm Bark", { 0.44f, 0.33f, 0.24f } },
@@ -73,6 +73,14 @@ namespace moppe::game {
       { "Lingonberry", { 0.56f, 0.22f, 0.28f } },
       { "Birch Sage", { 0.48f, 0.54f, 0.42f } },
     } };
+
+    // The companion packet assigns three bits each to skin and hair,
+    // four to every fabric colour (see visit_customization).
+    static_assert (skin_swatches.size () <= 8 && hair_swatches.size () <= 8);
+    static_assert (cap_swatches.size () <= 16 &&
+                   jacket_swatches.size () <= 16 &&
+                   trouser_swatches.size () <= 16 &&
+                   pack_swatches.size () <= 16);
 
     constexpr std::array<DisplayColor, 8> bedroll_accents { {
       { 0.72f, 0.34f, 0.15f },
@@ -129,8 +137,8 @@ namespace moppe::game {
     DisplayColor warm_nose (DisplayColor skin) noexcept {
       return {
         std::clamp (skin.red, 0.0f, 1.0f),
-        std::clamp (skin.green * 0.91f, 0.0f, 1.0f),
-        std::clamp (skin.blue * 0.94f, 0.0f, 1.0f),
+        std::clamp (skin.green * 0.95f, 0.0f, 1.0f),
+        std::clamp (skin.blue * 0.97f, 0.0f, 1.0f),
       };
     }
 
@@ -196,6 +204,14 @@ namespace moppe::game {
     jacket = next_hash (s) % jacket_swatches.size ();
     trousers = next_hash (s) % trouser_swatches.size ();
     pack = next_hash (s) % pack_swatches.size ();
+    const auto pick = [&]<class E> (E& slot) {
+      slot = static_cast<E> (next_hash (s) % static_cast<unsigned> (E::Count));
+    };
+    pick (physique);
+    pick (hairstyle);
+    pick (facial_hair);
+    pick (eyewear);
+    pick (neckerchief);
     preset = static_cast<std::size_t> (nearest_outfit ());
   }
 
@@ -216,10 +232,28 @@ namespace moppe::game {
     const DisplayColor bedroll_c =
       bedroll_accents[pack % bedroll_accents.size ()];
 
+    if (slot == "kerchief" || slot == "kerchief_dark") {
+      const auto cloth =
+        neckerchief == Neckerchief::Honey    ? DisplayColor (.92f, .66f, .17f)
+        : neckerchief == Neckerchief::Spruce ? DisplayColor (.12f, .48f, .44f)
+                                             : DisplayColor (.87f, .28f, .12f);
+      return slot == "kerchief" ? cloth
+                                : shade (cloth, .71f * scale_factor[one]);
+    }
     if (slot == "skin")
       return skin_c;
     if (slot == "nose")
       return warm_nose (skin_c);
+    if (slot == "freckle")
+      return shade (warm_nose (skin_c), .76f * scale_factor[one]);
+    if (slot == "skin_shadow")
+      return shade (warm_nose (skin_c), 0.72f * scale_factor[one]);
+    if (slot == "hair_dark")
+      return shade (hair_c, 0.56f * scale_factor[one]);
+    if (slot == "hair_light")
+      return shade (hair_c, 1.14f * scale_factor[one]);
+    if (slot == "bedroll_dark")
+      return shade (bedroll_c, 0.64f * scale_factor[one]);
     if (slot == "hair")
       return hair_c;
     if (slot == "cap")

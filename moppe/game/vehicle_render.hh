@@ -8,6 +8,14 @@
 
 namespace moppe {
   namespace game {
+    // A pedal, measured from the bike origin. Both the pedal cage and
+    // the foot target follow this path, even when the bike leans.
+    displacement_t pedal_centre (const displacement_t& bracket,
+                                 const displacement_t& crank_end,
+                                 meters_t outboard,
+                                 radians_t crank,
+                                 int side);
+
     // The drawing half of the old Vehicle::render, split out so the
     // simulation stays renderer-free.  Reads one immutable vehicle pose;
     // the bike's rigid assemblies (models/bike.blend) are baked meshes

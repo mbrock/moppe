@@ -352,6 +352,77 @@ MOPPE_TEST (a_companion_rounds_the_corners_between_snapshots) {
     1e-4f);
 }
 
+MOPPE_TEST (companion_blends_the_run_and_jump_in_progress) {
+  CompanionSnapshot a = companion_test_walker (0.0f, 0.0);
+  CompanionSnapshot b = companion_test_walker (0.5f, 0.1);
+  a.walker->velocity = velocity (Vec3 (0, 0.5f, 4));
+  b.walker->velocity = velocity (Vec3 (1, -0.5f, 5));
+  a.walker->stride_speed = 4.0f * u::m / u::s;
+  b.walker->stride_speed = 5.0f * u::m / u::s;
+  a.walker->cloth_pitch = -.4f * u::rad;
+  b.walker->cloth_pitch = .6f * u::rad;
+  b.walker->cloth_sway = -.4f * u::rad;
+  b.walker->adjusting_pack = .8f * proportion[one];
+  a.walker->airborne = 0.45f * u::s;
+  b.walker->airborne = 0.55f * u::s;
+  a.walker->vertical_speed = 0.5f * u::m / u::s;
+  b.walker->vertical_speed = -0.5f * u::m / u::s;
+  a.walker->grounded = b.walker->grounded = false;
+  a.walker->canteen = CanteenPose { .mode = CanteenPose::Mode::drinking,
+                                    .progress = .1f * proportion[one] };
+  b.walker->canteen = CanteenPose { .mode = CanteenPose::Mode::drinking,
+                                    .progress = .2f * proportion[one] };
+  const auto seen = blend (a, b, 0.5f * blend_weight[one]);
+  const WalkerPose& pose = *seen.walker;
+  MOPPE_CHECK_NEAR (speed_value (pose.stride_speed), 4.5f, 1e-5f);
+  MOPPE_CHECK_NEAR (radians_value (pose.cloth_pitch), .1f, 1e-5f);
+  MOPPE_CHECK_NEAR (radians_value (pose.cloth_sway), -.2f, 1e-5f);
+  MOPPE_CHECK_NEAR (pose.adjusting_pack.numerical_value_in (one), .4f, 1e-5f);
+  MOPPE_CHECK_NEAR (
+    pose.canteen->progress.numerical_value_in (one), .15f, 1e-5f);
+  MOPPE_CHECK_NEAR (velocity_value (pose.velocity)[0], .5f, 1e-5f);
+  MOPPE_CHECK_NEAR (seconds_value (pose.airborne), .5f, 1e-5f);
+  MOPPE_CHECK_NEAR (speed_value (pose.vertical_speed), 0.0f, 1e-5f);
+}
+
+MOPPE_TEST (companion_wire_preserves_every_hiker_style_in_four_bytes) {
+  CompanionSnapshot sent = companion_test_walker (12.5f, 4.0);
+  sent.fleet_mask = 0;
+  const auto bare_size = encode (sent).size ();
+  sent.customization.emplace ();
+  auto& a = sent.customization->avatar;
+  a.skin = customization_palettes::skins ().size () - 1;
+  a.hair = customization_palettes::hairs ().size () - 1;
+  a.cap = customization_palettes::caps ().size () - 1;
+  a.jacket = customization_palettes::jackets ().size () - 1;
+  a.trousers = customization_palettes::trousers ().size () - 1;
+  a.pack = customization_palettes::packs ().size () - 1;
+  sent.walker->cloth_pitch = -.311f * u::rad;
+  sent.walker->cloth_sway = .512f * u::rad;
+  sent.walker->adjusting_pack = .85f * proportion[one];
+  for (int i = 0; i < 1024; ++i) {
+    a.neckerchief = static_cast<Neckerchief> (i >> 8);
+    a.physique = static_cast<Physique> (i & 3);
+    a.hairstyle = static_cast<HairStyle> ((i >> 2) & 3);
+    a.facial_hair = static_cast<FacialHair> ((i >> 4) & 3);
+    a.eyewear = static_cast<Eyewear> ((i >> 6) & 3);
+    if (a.eyewear >= Eyewear::Count)
+      continue;
+    const auto packet = encode (sent);
+    // Four avatar bytes followed by a zero count of vehicle overrides.
+    MOPPE_CHECK (packet.size () == bare_size + 5);
+    const auto got = decode (packet);
+    MOPPE_CHECK (got && got->customization && got->customization->avatar == a);
+    MOPPE_CHECK (got->walker &&
+                 abs (got->walker->adjusting_pack -
+                      sent.walker->adjusting_pack) < .002f * proportion[one] &&
+                 abs (got->walker->cloth_pitch - sent.walker->cloth_pitch) <
+                   .0026f * u::rad &&
+                 abs (got->walker->cloth_sway - sent.walker->cloth_sway) <
+                   .0026f * u::rad);
+  }
+}
+
 MOPPE_TEST (a_companion_does_not_slide_across_a_leap) {
   const CompanionSnapshot here = companion_test_walker (0.0f, 0.0);
   CompanionSnapshot there = companion_test_walker (500.0f, 0.1);
@@ -828,6 +899,10 @@ MOPPE_TEST (v27_equipment_tools_customization_felled_and_chunked_sync) {
   custom.avatar.skin = 2;
   custom.avatar.hair = 3;
   custom.avatar.jacket = 4;
+  custom.avatar.physique = Physique::Stocky;
+  custom.avatar.hairstyle = HairStyle::Tied;
+  custom.avatar.facial_hair = FacialHair::Goatee;
+  custom.avatar.eyewear = Eyewear::Shades;
   custom.vehicle.paints[static_cast<std::size_t> (Machine::pickup)].paint = 3;
   custom.vehicle.paints[static_cast<std::size_t> (Machine::pickup)].finish =
     PaintFinish::Metallic;
@@ -865,7 +940,7 @@ MOPPE_TEST (v27_equipment_tools_customization_felled_and_chunked_sync) {
     got->heli_bucket->fill.numerical_value_in (one), 0.85f, 0.01f);
   MOPPE_CHECK (got->felled.size () == 1 && got->felled[0].tree_index == 9001u);
   MOPPE_CHECK (got->customization.has_value ());
-  MOPPE_CHECK (got->customization->avatar.jacket == 4);
+  MOPPE_CHECK (got->customization->avatar == custom.avatar);
   MOPPE_CHECK (got->customization->vehicle.of (Machine::pickup).paint == 3 &&
                got->customization->vehicle.of (Machine::pickup).finish ==
                  PaintFinish::Metallic &&
@@ -895,7 +970,7 @@ MOPPE_TEST (v27_equipment_tools_customization_felled_and_chunked_sync) {
     MOPPE_CHECK (arrived[0].equip.harvester.bunk_logs.size () == 2);
     MOPPE_CHECK (arrived[0].equip.rally_car.turbo);
     MOPPE_CHECK (arrived[0].customization.has_value () &&
-                 arrived[0].customization->avatar.jacket == 4);
+                 arrived[0].customization->avatar == custom.avatar);
     MOPPE_CHECK (arrived[0].felled.size () == 1 &&
                  arrived[0].felled[0].tree_index == 9001u);
   }
@@ -1659,7 +1734,13 @@ MOPPE_TEST (corrupt_snapshot_fields_and_oversized_counts_are_refused) {
     custom.vehicle.paints[0].paint = 1;
     base.customization = custom;
     std::vector<std::uint8_t> bytes = encode (base);
-    // Customization is at the very end: 6 avatar bytes + count(1) + 3 bytes.
+    // Four avatar bytes, the override count, then one three-byte paint.
+    auto bad_style = bytes;
+    bad_style[bytes.size () - 5] |= 0xc0u; // eyewear 3 is reserved
+    MOPPE_CHECK (!decode (bad_style));
+    auto bad_swatch = bytes;
+    bad_swatch[bytes.size () - 8] |= 7u;
+    MOPPE_CHECK (!decode (bad_swatch));
     std::vector<std::uint8_t> bad_fin = bytes;
     bad_fin.back () = 0xF0u; // finish = 15 >= paint_finish_count
     MOPPE_CHECK (!decode (bad_fin));

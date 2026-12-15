@@ -6,6 +6,7 @@
 #include <moppe/game/figure.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
+#include <moppe/game/hiker_model.hh>
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/pickup_model.hh>
@@ -15,8 +16,10 @@
 #include <moppe/terrain/water_view.hh>
 #include <moppe/terrain/world_recipe.hh>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 namespace {
   using namespace moppe;
@@ -64,7 +67,7 @@ MOPPE_TEST (customization_avatar_slots_and_fixed_materials) {
   MOPPE_CHECK (actual_jacket_dark.red < actual_jacket.red);
   MOPPE_CHECK (custom.nearest_outfit () == Outfit::berry_jacket);
 
-  // Fixed materials (eyes, glint, sandals, buckles) must stay untouched.
+  // Fixed materials (eyes, glint, leather, buckles) must stay untouched.
   MOPPE_CHECK (
     near_color (custom.paint_for ("eye", fallback), fallback, tight));
   MOPPE_CHECK (
@@ -72,7 +75,84 @@ MOPPE_TEST (customization_avatar_slots_and_fixed_materials) {
   MOPPE_CHECK (
     near_color (custom.paint_for ("buckle", fallback), fallback, tight));
   MOPPE_CHECK (
-    near_color (custom.paint_for ("sandal", fallback), fallback, tight));
+    near_color (custom.paint_for ("leather", fallback), fallback, tight));
+}
+
+MOPPE_TEST (customization_build_changes_the_fit_but_keeps_hands_and_boots) {
+  const auto k = pose_avatar (WalkerPose {}, 0.f * u::s);
+  AvatarCustomization style;
+  const figure::ScopedAvatar guard (&style);
+  render::DrawList trail;
+  figure::draw (trail, k, Outfit::blue_jacket);
+  const auto& base = trail.vertices ();
+  for (const auto build :
+       { Physique::Lean, Physique::Broad, Physique::Stocky }) {
+    style.physique = build;
+    render::DrawList dl;
+    figure::draw (dl, k, Outfit::blue_jacket);
+    const auto& v = dl.vertices ();
+    MOPPE_CHECK (v.size () == base.size ());
+    std::size_t changed = 0, hand = 0, boot = 0;
+    // Up to the first optional beard, the fully equipped hiker uses
+    // the source mesh's exact corner order.
+    const auto triangles = figure::triangles ();
+    const auto vertices = figure::vertices ();
+    const auto count = hiker_model::beard.first_triangle * 3;
+    MOPPE_CHECK (v.size () >= count);
+    for (std::size_t i = 0; i < count; ++i) {
+      const auto& a = base[i];
+      const auto& b = v[i];
+      const float delta = length (Vec3 (a.px - b.px, a.py - b.py, a.pz - b.pz));
+      if (delta > .01f)
+        ++changed;
+      const auto bone = vertices[triangles[i / 3].vertex[i % 3]].bone[0];
+      if (bone == figure::foot || bone == figure::foot + 1) {
+        ++boot;
+        MOPPE_CHECK (delta < .0001f);
+      }
+      if (bone == figure::hand || bone == figure::hand + 1) {
+        ++hand;
+        MOPPE_CHECK (delta < .0001f);
+      }
+    }
+    MOPPE_CHECK (boot > 100 && hand > 100 && changed > 1000);
+  }
+}
+
+MOPPE_TEST (customization_hides_all_head_variants_and_stows_the_pack) {
+  AvatarCustomization a;
+  const figure::ScopedAvatar guard (&a);
+  auto k = pose_avatar (WalkerPose {}, 0.f * u::s);
+  const auto count = [&] (bool headless) {
+    const figure::ScopedHeadless view (headless);
+    render::DrawList dl;
+    figure::draw (dl, k, Outfit::blue_jacket);
+    return dl.vertices ().size ();
+  };
+  const auto body = count (true);
+  a.hairstyle = HairStyle::Cropped;
+  a.facial_hair = FacialHair::Shaven;
+  const auto plain = count (false);
+  for (auto style : { HairStyle::Cap, HairStyle::Swept, HairStyle::Tied }) {
+    a.hairstyle = style;
+    a.eyewear = Eyewear::Shades;
+    a.facial_hair = FacialHair::Goatee;
+    MOPPE_CHECK (count (true) == body);
+    MOPPE_CHECK (count (false) > plain);
+  }
+  const auto full = count (false);
+  k.wearing_pack = false;
+  MOPPE_CHECK (count (false) < full);
+  const auto seated = count (false);
+  MOPPE_CHECK (count (true) == body);
+  a.neckerchief = Neckerchief::None;
+  MOPPE_CHECK (count (false) < seated);
+  MOPPE_CHECK (count (true) == body);
+  // Only the lap and arms may enter a first-person cab view.
+  const auto limbs = hiker_model::arms.triangle_count +
+                     hiker_model::legs.triangle_count +
+                     hiker_model::fingers.triangle_count;
+  MOPPE_CHECK (body == limbs * 3);
 }
 
 MOPPE_TEST (customization_scoped_avatar_nesting) {
@@ -210,11 +290,115 @@ MOPPE_TEST (customization_randomize_produces_valid_indices) {
                  customization_palettes::trousers ().size ());
     MOPPE_CHECK (pc.avatar.pack < customization_palettes::packs ().size ());
 
+    MOPPE_CHECK (pc.avatar.physique < Physique::Count);
+    MOPPE_CHECK (pc.avatar.hairstyle < HairStyle::Count);
+    MOPPE_CHECK (pc.avatar.facial_hair < FacialHair::Count);
+    MOPPE_CHECK (pc.avatar.eyewear < Eyewear::Count);
+    MOPPE_CHECK (pc.avatar.neckerchief < Neckerchief::Count);
+
     pc.vehicle.randomize (seed * 37u);
     MOPPE_CHECK (pc.vehicle.active ().paint <
                  customization_palettes::vehicle_paints ().size ());
     MOPPE_CHECK (pc.vehicle.active ().paint != 0u);
   }
+}
+
+MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
+  WorldParams params;
+  params.resolution = 32;
+  params.map_size = spatial_extent_in_metres (Vec3 (320, 320, 320));
+  params.water_level = 50.0f * u::m;
+  const terrain::WorldRecipe recipe =
+    terrain::make_world_recipe (params.map_size,
+                                params.resolution,
+                                terrain::Seed { 99u },
+                                params.water_level,
+                                terrain::TerrainGenerationProfile::Smoke);
+  const terrain::TerrainDomain domain (
+    params.resolution, params.resolution, params.map_size);
+  map::SurfaceGeometry surface (domain);
+  auto& elev = spatial::get<terrain::surface_elevation> (surface);
+  std::ranges::fill (elev, terrain::surface_elevation_point (80.0f * u::m));
+  map::rebuild_geometry (surface);
+  terrain::WaterSheets water (domain);
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
+                     terrain::surface_elevation_point (50.0f * u::m));
+  map::SurfaceReadings readings (domain);
+  terrain::TrailNetwork trails { .domain = domain,
+                                 .use = terrain::TrailUseMap (domain) };
+  Hydrology hydro {
+    terrain::FloodField { .surface = terrain::FloodSurface (domain) },
+    terrain::LakeCensus {},
+    terrain::DrainageGraph { .readings = terrain::DrainageReadings (domain) },
+    terrain::RiverNetwork {}
+  };
+  GeneratedWorld generated (params,
+                            recipe,
+                            std::move (surface),
+                            std::move (hydro),
+                            std::move (water),
+                            std::move (trails),
+                            std::move (readings),
+                            terrain::RoadNetwork {},
+                            ForestPlan {});
+
+  // At the player's original position the hiker fits, but the
+  // camera would back through a wall when switching to the vehicle.
+  mov::TrunkField trunks;
+  trunks.set_trunks ({}, plan_extent (320.f * u::m, 320.f * u::m));
+  mov::SolidBox wall;
+  wall.center = position (Vec3 (131, 81.5f, 135));
+  wall.half_extents = spatial_extent_in_metres (Vec3 (5, 1.5f, .1f));
+  trunks.append_boxes ({ &wall, 1 });
+  WorldGround ground { params, generated, trunks };
+  GameSession session (params, generated.surface ());
+  session.set_mode (Doing::on_foot ());
+  const auto base = position (Vec3 (128, 80, 128));
+  const auto sun = unit_direction (Vec3 (0, 0, 1));
+  session.walker ().spawn (base, sun);
+  CustomizerScreen screen;
+  PlayerCustomization clothes;
+  screen.begin (session, ground, sun, clothes, false);
+  const position_t stand = session.walker ().position ();
+  MOPPE_CHECK (length (plan (stand - base)) > 2.f * u::m);
+  const auto lens = [&] {
+    return screen.camera (
+      session, ground, clothes, 640.f * u::pt, 360.f * u::pt);
+  };
+  const auto full = lens ();
+  const auto tap = [&] (platform::Key key) {
+    return screen.handle_key (key, true, clothes);
+  };
+  using platform::Key;
+  // Wrap to the portrait controls and step back to the full-length
+  // ones. The turn to show the pack belongs to the preview alone.
+  for (int i = 0; i < 5; ++i) {
+    tap (Key::Up);
+    MOPPE_CHECK (tap (Key::Right).avatar_changed);
+    if (i == 0) {
+      screen.tick (.8f * u::s);
+      MOPPE_CHECK (screen.focus (lens ()).focus_distance <
+                   .5f * screen.focus (full).focus_distance);
+    }
+  }
+  MOPPE_CHECK (clothes.avatar.eyewear == Eyewear::Glasses);
+  MOPPE_CHECK (clothes.avatar.facial_hair == FacialHair::Moustache);
+  MOPPE_CHECK (clothes.avatar.hairstyle == HairStyle::Swept);
+  MOPPE_CHECK (clothes.avatar.physique == Physique::Lean);
+  MOPPE_CHECK (clothes.avatar.neckerchief == Neckerchief::Spruce);
+  tap (Key::Up);
+  screen.tick (.8f * u::s);
+  FrameView frame {};
+  frame.actors.walker = walker_pose (session.walker ());
+  const auto original = session.walker ().heading ();
+  screen.stage_preview (frame);
+  MOPPE_CHECK (dot (direction_value (original),
+                    direction_value (frame.actors.walker->heading)) < -.75f);
+  MOPPE_CHECK (session.walker ().heading () == original);
+  MOPPE_CHECK (tap (Key::Tab).tab_changed);
+  screen.tick (.8f * u::s);
+  MOPPE_CHECK (screen.focus (lens ()).far_strength < .01f * proportion[one]);
+  screen.abort (session);
 }
 
 MOPPE_TEST (pickup_carries_jeep_in_bed_load_and_unload) {
@@ -382,7 +566,7 @@ MOPPE_TEST (f5_cycles_camera_and_headless_keeps_body_visible) {
     figure::draw (dl_headless, skel, Outfit::blue_jacket);
   }
 
-  // Headless mode drops head/cap/hair triangles while keeping the body intact.
+  // The cab view keeps arms and legs, free of the collar and headgear.
   MOPPE_CHECK (!dl_headless.vertices ().empty ());
   MOPPE_CHECK (dl_headless.vertices ().size () < dl_full.vertices ().size ());
 

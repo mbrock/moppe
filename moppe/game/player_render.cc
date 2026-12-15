@@ -40,6 +40,7 @@ namespace moppe::game {
                     const map::SurfaceGeometry& surface,
                     const WorldGround& ground,
                     const PlayerRenderState& player) {
+    const figure::ScopedStream stream (r, player.owner_slot, time);
     const figure::ScopedAvatar avatar_guard (player.avatar_style);
     const figure::ScopedHeadless headless_guard (player.headless);
 
@@ -124,12 +125,13 @@ namespace moppe::game {
           u::m);
       render_basket_set_down (dl, floor, way, player.basket);
     } else if (player.walker && !player.hide_walker) {
-      blob.draw (dl,
-                 surface,
-                 player.walker->position + quantity_cast<isq::position_vector> (
-                                             displacement (Vec3 (0, 0.5f, 0))),
-                 0.8f * u::m);
-      render_walker (dl, *player.walker, time, player.basket, player.outfit);
+      render_walker (dl,
+                     *player.walker,
+                     time,
+                     player.basket,
+                     player.outfit,
+                     { &surface, &ground.trunks },
+                     &blob);
     }
 
     if (player.glider) {

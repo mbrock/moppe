@@ -717,10 +717,24 @@ namespace moppe::game {
       walker.heading = mix_direction (a.walker->heading, b.walker->heading, t);
       walker.ground_normal =
         mix_direction (a.walker->ground_normal, b.walker->ground_normal, t);
+      walker.velocity = mix (a.walker->velocity, b.walker->velocity, within);
+      walker.stride_speed =
+        mix (a.walker->stride_speed, b.walker->stride_speed, within);
+      if (!a.walker->grounded && !b.walker->grounded) {
+        walker.airborne = mix (a.walker->airborne, b.walker->airborne, within);
+        walker.vertical_speed =
+          mix (a.walker->vertical_speed, b.walker->vertical_speed, within);
+      }
       walker.stride_phase =
         mix_phase (a.walker->stride_phase, b.walker->stride_phase, t);
       walker.landing_dip =
         mix (a.walker->landing_dip, b.walker->landing_dip, within);
+      walker.cloth_pitch =
+        mix (a.walker->cloth_pitch, b.walker->cloth_pitch, within);
+      walker.cloth_sway =
+        mix (a.walker->cloth_sway, b.walker->cloth_sway, within);
+      walker.adjusting_pack =
+        mix (a.walker->adjusting_pack, b.walker->adjusting_pack, within);
       walker.look_pitch =
         mix (a.walker->look_pitch, b.walker->look_pitch, within);
       walker.look_aside =
@@ -732,6 +746,10 @@ namespace moppe::game {
         *walker.rope_end = position (mix (position_value (*a.walker->rope_end),
                                           position_value (*b.walker->rope_end),
                                           within));
+      if (a.walker->canteen && b.walker->canteen &&
+          a.walker->canteen->mode == b.walker->canteen->mode)
+        walker.canteen->progress = mix (
+          a.walker->canteen->progress, b.walker->canteen->progress, within);
       if (a.walker->rod && b.walker->rod)
         mix_rod (*walker.rod, *a.walker->rod, *b.walker->rod, within);
     }

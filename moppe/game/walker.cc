@@ -74,6 +74,60 @@ namespace moppe {
       return speeds[stages - 1];
     }
 
+    GaitTiming gait_timing (speed_t speed,
+                            radians_per_second_t turn,
+                            const direction_t& facing,
+                            const velocity_t& velocity,
+                            const direction_t& ground_normal) {
+      const Vec3& v = velocity_value (velocity);
+      const Vec3 level (v[0], 0.0f, v[2]);
+      const direction_t travel =
+        length2 (level) > 1e-6f ? unit_direction (normalized (level)) : facing;
+      const proportion_t drive =
+        std::clamp (dot (direction_value (travel), direction_value (facing)),
+                    0.0f,
+                    1.0f) *
+        proportion[one];
+      const speed_t running = std::max (speed_t {}, speed - 2.6f * u::m / u::s);
+      // At walking-stick speeds shorten the stride itself rather than
+      // scaling a long travel arc after measuring the phase. Otherwise
+      // the standing foot is dragged forward under the walker.
+      const meters_t length =
+        std::min (.15f * u::m + 1.05f * u::s * speed,
+                  1.12f * u::m + .23f * u::s * speed + .27f * u::s * running);
+      // The component of the grade in the direction of travel matters:
+      // crossing a hillside need not shorten the stride like climbing it.
+      const magnitude_t rise =
+        -dot (direction_value (travel), direction_value (ground_normal)) * one;
+      const magnitude_t incline = rise / sqrt (.09f * one + rise * rise);
+      const blend_weight_t hill =
+        scalar_value (incline * incline) * blend_weight[one];
+      const meters_t distance =
+        std::max (.385f * u::s * speed,
+                  length * (.78f + .22f * drive.numerical_value_in (one)) *
+                    (1.f - .45f * hill.numerical_value_in (one)));
+      // Turning in place, each step covers about 45 degrees. Phase
+      // transfers to distance as soon as the feet are under way.
+      const radians_t turn_cycle = std::min (
+        1.6f * u::rad + speed_value (speed) * .8f * u::rad, 2.65f * u::rad);
+      return { travel,
+               distance,
+               std::max (speed / distance, abs (turn) / turn_cycle),
+               incline,
+               hill };
+    }
+
+    proportion_t pack_adjustment (seconds_t idle) {
+      // The end of the reach tightens the strap. Pause there, then
+      // let the arm take a little longer on the way down.
+      const auto t = fmod (idle, 24.7f * u::s) - 6.4f * u::s;
+      return std::clamp (1.f + seconds_value (t) *
+                                 (t < seconds_t {} ? 1.18f : -1.f),
+                         0.f,
+                         1.f) *
+             proportion[one];
+    }
+
     Walker::Walker ()
         : m_heading (unit_direction (Vec3 (0, 0, 1))), m_turn {}, m_walk {},
           m_strafe {}, m_run (false), m_jump_request (false), m_phase {},
@@ -81,10 +135,11 @@ namespace moppe {
           m_facing (unit_direction (Vec3 (0, 0, 1))) {}
 
     Walker::State Walker::state () const {
-      return { m_body.state (), m_heading, m_turn,         m_walk,
-               m_strafe,        m_run,     m_jump_request, m_phase,
-               m_stride_speed,  m_facing,  m_turn_speed,   m_turning,
-               m_lag,           m_swim };
+      return { m_body.state (), m_heading, m_turn,          m_walk,
+               m_strafe,        m_run,     m_jump_request,  m_phase,
+               m_stride_speed,  m_facing,  m_turn_speed,    m_turning,
+               m_lag,           m_glance,  m_swim,          m_cloth_pitch,
+               m_cloth_sway,    m_idle,    m_adjusting_pack };
     }
 
     void Walker::restore (const State& state) {
@@ -101,7 +156,12 @@ namespace moppe {
       m_turn_speed = state.turn_speed;
       m_turning = state.turning;
       m_lag = state.lag;
+      m_glance = state.glance;
       m_swim = state.swim;
+      m_cloth_pitch = state.cloth_pitch;
+      m_cloth_sway = state.cloth_sway;
+      m_idle = state.idle;
+      m_adjusting_pack = state.adjusting_pack;
     }
 
     void Walker::turn_by (radians_t angle) {
@@ -122,6 +182,11 @@ namespace moppe {
       m_turn_speed = {};
       m_turning = false;
       m_lag = {};
+      m_glance = {};
+      m_cloth_pitch = {};
+      m_cloth_sway = {};
+      m_idle = {};
+      m_adjusting_pack = {};
       m_turn = {};
       m_walk = {};
       m_strafe = {};
@@ -136,6 +201,41 @@ namespace moppe {
                         velocity_t velocity) {
       spawn (pos, heading);
       m_body.spawn (pos, velocity);
+    }
+
+    void Walker::swing_cloth (seconds_t dt,
+                              const velocity_t& delta,
+                              radians_per_second_t turn_change) {
+      // The loose ends of the pack straps and neckerchief lag behind
+      // changes in velocity. Solve a damped pendulum on each axis in
+      // the chest frame. The closed form stays stable on long frames.
+      constexpr per_second_t decay = 4.8f / u::s;
+      constexpr per_second_t frequency = 10.4f / u::s;
+      const radians_t phase = frequency * dt * u::rad;
+      const magnitude_t damp =
+        std::exp (-(decay * dt).numerical_value_in (one)) * one;
+      const magnitude_t c = damp * libm::cos (phase);
+      const seconds_t s = damp * libm::sin (phase) / frequency;
+      const auto swing = [&] (Swing& cloth, radians_per_second_t kick) {
+        const auto v = cloth.rate + .5f * kick;
+        const auto next = cloth.angle * c + (v + decay * cloth.angle) * s;
+        cloth.rate =
+          v * c -
+          (decay * v + (decay * decay + frequency * frequency) * cloth.angle) *
+            s +
+          .5f * kick;
+        cloth.angle = std::clamp (next, -.62f * u::rad, .62f * u::rad);
+        if (cloth.angle != next)
+          cloth.rate = {};
+      };
+      const auto change = velocity_value (delta);
+      const auto& facing = direction_value (m_facing);
+      const auto impulse = [&] (const Vec3& axis) -> radians_per_second_t {
+        return -dot (change, axis) * u::m / u::s / (.34f * u::m) * u::rad;
+      };
+      swing (m_cloth_pitch, impulse (facing + Vec3 (0, .28f, 0)));
+      swing (m_cloth_sway,
+             impulse (Vec3 (facing[2], 0, -facing[0])) - .42f * turn_change);
     }
 
     void Walker::update (seconds_t dt,
@@ -245,6 +345,7 @@ namespace moppe {
             : swim_lift.numerical_value_in (one) * 1.4f * u::m / u::s;
         velocity_value (wish)[1] = speed_value (lift);
       }
+      const velocity_t before = m_body.velocity ();
       m_body.step (dt,
                    { wish, m_jump_request, swimming () },
                    surface,
@@ -301,8 +402,32 @@ namespace moppe {
       Vec3 facing = yawed (direction_value (m_facing), turned);
       facing[1] = 0.0f;
       m_facing = unit_direction (normalized (facing));
-      m_turn_speed = turned / dt;
+      // Keep the instantaneous control response out of the ankle
+      // angles and the bank of the torso, especially at the first and
+      // last frames of a pivot.
+      const auto previous_turn = m_turn_speed;
+      m_turn_speed += (turned / dt - m_turn_speed) *
+                      (1.0f - std::exp (-16.0f * seconds_value (dt)));
+      // Stop an idle gesture promptly but keep the wrist continuous
+      // if the player starts running halfway through.
+      const bool still = grounded () && !under_way &&
+                         step_speed < .08f * u::m / u::s &&
+                         abs (m_turn_speed) < .3f * u::rad / u::s;
+      m_idle = still ? m_idle + dt : seconds_t {};
+      m_adjusting_pack = std::max (
+        pack_adjustment (m_idle),
+        m_adjusting_pack - (3.f * seconds_value (dt)) * proportion[one]);
+      swing_cloth (
+        dt, m_body.velocity () - before, m_turn_speed - previous_turn);
       m_lag = aside - turned;
+      // The instantaneous camera can turn all the way around in one
+      // frame. The neck leads the torso into that turn without snapping.
+      const radians_t glance_step = 11.0f * u::rad / u::s * dt;
+      const radians_t want = std::clamp (m_lag, -2.1f * u::rad, 2.1f * u::rad);
+      m_glance += std::clamp ((want - m_glance) *
+                                (1.0f - std::exp (-19.0f * seconds_value (dt))),
+                              -glance_step,
+                              glance_step);
 
       if (grounded () || swimming ()) {
         if (swimming ()) {
@@ -313,15 +438,51 @@ namespace moppe {
             amount.numerical_value_in (one) * speed - m_stride_speed,
             -change,
             change);
-        } else
-          m_stride_speed = step_speed;
+        } else {
+          // Near the far shore a few mm of position rounding can change
+          // a single step by almost a metre per second. Filter the gait
+          // shape, but keep counting actual distance under the sole.
+          const blend_weight_t follow =
+            (1.0f - std::exp (-23.0f * seconds_value (dt))) * blend_weight[one];
+          m_stride_speed +=
+            (step_speed - m_stride_speed) * follow.numerical_value_in (one);
+        }
+        const GaitTiming gait = gait_timing (m_stride_speed,
+                                             m_turn_speed,
+                                             m_facing,
+                                             m_body.velocity (),
+                                             m_body.state ().ground_normal);
         const per_second_t rate =
-          swimming () ? (0.46f + 0.46f * amount.numerical_value_in (one)) / u::s
-                      : gait_rate (step_speed, m_turn_speed);
+          swimming ()
+            ? (0.46f + 0.46f * amount.numerical_value_in (one)) / u::s
+            : gait.rate + (step_speed - m_stride_speed) / gait.distance;
         m_phase += (dt * rate).numerical_value_in (one) * proportion[one];
-        m_phase -=
-          std::floor (m_phase.numerical_value_in (one)) * proportion[one];
+      } else {
+        const auto age = m_body.state ().airborne_time;
+        if (age < .08f * u::s) {
+          // Carry a little momentum through push-off.
+          const auto gait = gait_timing (m_stride_speed,
+                                         m_turn_speed,
+                                         m_facing,
+                                         m_body.velocity (),
+                                         m_body.state ().ground_normal);
+          m_phase += (dt * gait.rate).numerical_value_in (one) *
+                     std::exp (-32.f * seconds_value (age)) * proportion[one];
+        } else {
+          // Ease into the nearest strike while tucking the legs. Even a
+          // takeoff with both feet level then has a clear leading knee
+          // by the apex and can unfold directly into the next step.
+          const auto strike =
+            .5f * std::round (2.f * m_phase.numerical_value_in (one)) *
+            proportion[one];
+          const auto t =
+            std::min (1.f, seconds_value (age - .08f * u::s) / .16f);
+          m_phase += (strike - m_phase) *
+                     (1.f - std::exp (-10.f * t * t * seconds_value (dt)));
+        }
       }
+      m_phase -=
+        std::floor (m_phase.numerical_value_in (one)) * proportion[one];
     }
 
     meters_t Walker::landing_dip () const {

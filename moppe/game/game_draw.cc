@@ -168,7 +168,18 @@ namespace moppe {
                       places_period (),
                       0,
                       true);
-      m_company.cast_shadows (r, m_caster_dl, cascade);
+      if (actors.walker && !actors.walker->swimming && !lying_down () &&
+          logic ().m_camp.place_rest.kind == PlaceRest::Kind::none) {
+        const Basket& basket = logic ().m_basket;
+        figure::cast_shadow (r,
+                             pose_avatar (*actors.walker,
+                                          m_customizer.open ()
+                                            ? m_customizer.preview_time ()
+                                            : frame.lighting.time,
+                                          basket.used < basket.picked.size (),
+                                          { &surface (), &m_trunk_field }));
+      }
+      m_company.cast_shadows (r, m_caster_dl, cascade, frame, world_ground ());
       r.end_shadow_casters ();
     }
 
@@ -228,11 +239,12 @@ namespace moppe {
     void MoppeGame::draw_actor_layers (render::Renderer& r,
                                        const FrameView& frame) {
       // The world draw list, in the GL build's draw order.
-      m_world_dl.clear ();
+      m_world_dl.clear (frame.camera.position);
       const FrameActors& actors = frame.actors;
 
       if (logic ().m_on_moon) {
         const bool helmet = actors.helmet_camera;
+        const figure::ScopedStream stream (r, 0, frame.lighting.time);
         const figure::ScopedAvatar avatar_guard (&m_customization.avatar);
         const figure::ScopedHeadless headless_guard (helmet);
         FleetRiders riders {};
@@ -255,17 +267,14 @@ namespace moppe {
                                 riders,
                                 0);
         if (actors.walker && !helmet) {
-          m_blob.draw (m_world_dl,
-                       m_lunar_realm.surface (),
-                       actors.walker->position +
-                         quantity_cast<isq::position_vector> (
-                           displacement (Vec3 (0, 0.5f, 0))),
-                       0.8f * u::m);
-          render_walker (m_world_dl,
-                         *actors.walker,
-                         frame.lighting.time,
-                         {},
-                         m_company.outfit);
+          render_walker (
+            m_world_dl,
+            *actors.walker,
+            frame.lighting.time,
+            {},
+            m_company.outfit,
+            { &m_lunar_realm.surface (), &m_lunar_realm.trunks () },
+            &m_blob);
         }
         if (actors.pogo) {
           m_blob.draw (m_world_dl,
@@ -294,9 +303,8 @@ namespace moppe {
                         at, world_ground ().elevation (at));
                     });
 
-      // In first-person (helmet) cam, draw the player's own body headless so
-      // torso, arms, hands, legs, and gear stay visible without clipping the
-      // eye camera.
+      // In first person the driver sees their own hands and knees.
+      // On foot the camera can swing through the whole body.
       const bool helmet = actors.helmet_camera;
       FleetRiders riders {};
       if (const std::optional<Machine> driven =
@@ -379,7 +387,8 @@ namespace moppe {
       };
       draw_player (r,
                    m_world_dl,
-                   frame.lighting.time,
+                   m_customizer.open () ? m_customizer.preview_time ()
+                                        : frame.lighting.time,
                    m_blob,
                    surface (),
                    world_ground (),
@@ -472,13 +481,10 @@ namespace moppe {
           MushroomSite rising = m_mushrooms.site (basket.picked.back ());
           position_t rising_base = m_mushrooms.base_near (
             basket.picked.back (), actors.walker->position);
-          const direction_t heading_dir = unit_direction (
-            normalized (direction_value (actors.walker->heading)));
           const position_t to =
-            actors.walker->position +
-            quantity_cast<isq::position_vector> (
-              along (heading_dir, 0.2f * u::m) +
-              displacement (0.0f * u::m, 0.55f * u::m, 0.0f * u::m));
+            basket_rim (*actors.walker,
+                        frame.lighting.time,
+                        { &surface (), &world_ground ().trunks });
           const meters_t arc =
             0.35f * libm::sin (PI * t.numerical_value_in (one) * u::rad) * u::m;
           rising_base += quantity_cast<isq::position_vector> (

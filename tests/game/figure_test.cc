@@ -1,11 +1,20 @@
 #include <moppe/game/avatar.hh>
+#include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/hiker_model.hh>
+#include <moppe/game/mountain_bike_model.hh>
+#include <moppe/game/pickup_model.hh>
+#include <moppe/game/pickup_render.hh>
+#include <moppe/game/vehicle_render.hh>
+#include <moppe/gfx/mat4.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 using namespace moppe;
 
@@ -44,6 +53,34 @@ MOPPE_TEST (figure_rest_pose_reproduces_the_rest_mesh) {
   game::figure::skin (game::pose_avatar (walker, 0.0f * u::s), points, normals);
   MOPPE_CHECK (points.size () == game::figure::vertices ().size ());
   MOPPE_CHECK (worst_stretch (points) < 1.3f);
+}
+
+MOPPE_TEST (figure_keeps_facial_detail_far_from_the_origin) {
+  // At 36 km, adding a cheek or eyelid to a world coordinate in
+  // single precision rounds it to a multiple of almost four mm.
+  // Compare the face relative to its first corner in both places.
+  const auto face = [] (const Vec3& at) {
+    game::WalkerPose w;
+    w.position = position (at);
+    w.heading = unit_direction (Vec3 (.6f, 0, .8f));
+    render::DrawList dl;
+    dl.clear (position (at + Vec3 (0, 1, 1)));
+    game::figure::draw (dl, game::pose_avatar (w, 0.f * u::s));
+    std::vector<Vec3> result;
+    for (const auto& part : { game::hiker_model::eyes,
+                              game::hiker_model::pupils,
+                              game::hiker_model::expression })
+      for (auto i = 0u; i < part.triangle_count * 3; ++i) {
+        const auto& v = dl.vertices ().at (part.first_triangle * 3 + i);
+        result.emplace_back (v.px, v.py, v.pz);
+      }
+    return result;
+  };
+  const auto near = face (Vec3 (0, 0, 0));
+  const auto far = face (Vec3 (36726, 900, 35508));
+  MOPPE_CHECK (!near.empty () && near.size () == far.size ());
+  for (std::size_t i = 1; i < near.size (); ++i)
+    MOPPE_CHECK (length ((near[i] - near[0]) - (far[i] - far[0])) < 1e-5f);
 }
 
 MOPPE_TEST (figure_skin_never_tears_through_a_stride) {
@@ -106,4 +143,264 @@ MOPPE_TEST (holding_pose_reaches_its_targets_with_true_limbs) {
   std::vector<Vec3> points, normals;
   game::figure::skin (k, points, normals);
   MOPPE_CHECK (worst_stretch (points) < 2.5f);
+}
+
+MOPPE_TEST (holding_pose_handles_coincident_targets_and_parallel_poles) {
+  game::HoldPose h;
+  for (int i = 0; i < 2; ++i) {
+    h.wrist[i] = game::held_shoulder (h, i);
+    h.ankle[i] = position (Vec3 (i ? .1f : -.1f, 0, 0));
+    h.elbow_pole[i] = h.knee_pole[i] = Vec3 (0, -1, 0);
+  }
+  const auto k = game::pose_holding (h);
+  namespace size = game::avatar_size;
+  for (int i = 0; i < 2; ++i) {
+    MOPPE_CHECK_NEAR (
+      apart (k.elbow[i], k.shoulder[i]), meters_value (size::upper_arm), 1e-4f);
+    MOPPE_CHECK_NEAR (
+      apart (k.elbow[i], k.wrist[i]), meters_value (size::forearm), 1e-4f);
+    MOPPE_CHECK_NEAR (
+      apart (k.hip[i], k.knee[i]), meters_value (size::thigh), 1e-4f);
+    MOPPE_CHECK_NEAR (
+      apart (k.knee[i], k.ankle[i]), meters_value (size::shin), 1e-4f);
+  }
+}
+
+namespace {
+  // Point inside the curled fingers in the actual posed hand frame.
+  Vec3 palm_centre (const game::AvatarSkeleton& k, int i) {
+    const auto hand = game::figure::pose (k)[game::figure::hand + i];
+    const Vec3 along (hand.y[0], hand.y[1], hand.y[2]);
+    const Vec3 across (hand.z[0], hand.z[1], hand.z[2]);
+    return position_value (k.wrist[i]) + along * .091f -
+           across * (i ? .028f : -.028f);
+  }
+}
+
+MOPPE_TEST (holding_pose_follows_the_bars_and_pedals_continuously) {
+  namespace bike = game::mountain_bike_model;
+  const Vec3 axis = normalized (bike::steering_top - bike::steering_head);
+  game::HoldPose h;
+  h.pelvis = position (bike::saddle + Vec3 (0, .07f, 0));
+  game::AvatarSkeleton previous;
+  for (int step = -180; step <= 180; ++step) {
+    const radians_t fork = (step * .7f / 180.f) * u::rad;
+    const Mat4 pivot =
+      Mat4::translation (bike::steering_head) * Mat4::rotation (-fork, axis);
+    const position_t grips[2] = {
+      position (pivot.transform_point (bike::grip_left - bike::steering_head)),
+      position (pivot.transform_point (bike::grip_right - bike::steering_head))
+    };
+    game::hold_handlebars (h, grips);
+    const radians_t crank = (step * PI / 180.f) * u::rad;
+    position_t pedals[2];
+    for (int i = 0; i < 2; ++i) {
+      const int side = i ? 1 : -1;
+      h.knee_pole[i] = Vec3 (side * .12f, .2f, 1);
+      h.elbow_pole[i] = Vec3 (side, -.4f, -.2f);
+      const displacement_t offset =
+        game::pedal_centre (displacement (bike::bottom_bracket),
+                            displacement (bike::crank_end),
+                            .055f * u::m,
+                            crank,
+                            side);
+      pedals[i] = position (displacement_value (offset));
+      game::foot_on_pedal (h, i, pedals[i], crank);
+    }
+    const auto k = game::pose_holding (h);
+    for (int i = 0; i < 2; ++i) {
+      MOPPE_CHECK (length (palm_centre (k, i) - position_value (grips[i])) <
+                   1e-4f);
+      // The actual sole must be on the top of the pedal cage.
+      const Vec3 sole =
+        normalized (position_value (k.toe[i]) - position_value (k.heel[i]));
+      const Vec3 ball = position_value (k.heel[i]) + sole * .16f;
+      MOPPE_CHECK_NEAR (
+        length (ball - position_value (pedals[i])), .008f, 1e-4f);
+      if (step > -180) {
+        MOPPE_CHECK (apart (k.shoulder[i], previous.shoulder[i]) < .002f);
+        MOPPE_CHECK (apart (k.elbow[i], previous.elbow[i]) < .003f);
+      }
+    }
+    previous = k;
+  }
+}
+
+MOPPE_TEST (holding_pose_keeps_hands_on_the_rim_at_full_lock) {
+  game::HoldPose h;
+  h.pelvis = position (Vec3 (20, 1, 12));
+  const auto hub = position (Vec3 (20, 1.31f, 12.45f));
+  const auto axis = unit_direction (normalized (Vec3 (0, -.55f, .84f)));
+  for (int n = -24; n <= 24; ++n) {
+    h.lean = 0.0f * u::rad;
+    game::hold_steering_wheel (h, hub, axis, .21f * u::m, n * .1f * u::rad);
+    const auto k = game::pose_holding (h);
+    for (int i = 0; i < 2; ++i) {
+      const auto radius = palm_centre (k, i) - position_value (hub);
+      MOPPE_CHECK_NEAR (length (radius), .21f, 1e-4f);
+      MOPPE_CHECK_NEAR (dot (radius, direction_value (axis)), 0.f, 1e-4f);
+      MOPPE_CHECK (radius[0] * (i ? 1 : -1) > 0.1f);
+    }
+  }
+}
+
+MOPPE_TEST (avatar_reaches_for_a_canteen_and_brings_the_spout_to_the_lips) {
+  using Mode = game::CanteenPose::Mode;
+  game::WalkerPose w;
+  for (const Mode mode : { Mode::filtering, Mode::drinking }) {
+    w.canteen = game::CanteenPose { .mode = mode };
+    auto previous = game::pose_avatar (w, 0.f * u::s);
+    for (int step = 1; step <= 200; ++step) {
+      w.canteen->progress = (step / 200.f) * proportion[one];
+      const auto k = game::pose_avatar (w, 0.f * u::s);
+      MOPPE_CHECK (k.canteen.has_value ());
+      const auto& c = *k.canteen;
+      const auto axis = direction_value (c.axis);
+      const auto side = cross (axis, direction_value (c.front));
+      for (int i = 0; i < 2; ++i) {
+        MOPPE_CHECK (apart (k.wrist[i], previous.wrist[i]) < .06f);
+        MOPPE_CHECK (apart (k.elbow[i], previous.elbow[i]) < .06f);
+        MOPPE_CHECK_NEAR (apart (k.elbow[i], k.wrist[i]), .27f, 1e-4f);
+        MOPPE_CHECK (length (palm_centre (k, i) -
+                             position_value (game::hand_grip (k, i))) < .0001f);
+      }
+      if (step >= 80 && step <= 120) {
+        const auto bottle = position_value (c.base);
+        MOPPE_CHECK (length (palm_centre (k, 1) -
+                             (bottle + axis * .085f + side * .051f)) < .0001f);
+        if (mode == Mode::filtering) {
+          MOPPE_CHECK (c.cartridge && c.flowing);
+          MOPPE_CHECK (length (palm_centre (k, 0) - (bottle + axis * .346f -
+                                                     side * .032f)) < .0001f);
+        } else {
+          const auto lips = position_value (k.neck) +
+                            direction_value (k.head_up) * .098f +
+                            direction_value (k.head_forward) * .145f;
+          MOPPE_CHECK (length (bottle + axis * .195f - lips) < .0001f);
+        }
+      }
+      previous = k;
+    }
+  }
+}
+
+MOPPE_TEST (figure_stream_preserves_every_visible_corner) {
+  using namespace game;
+  struct Recorder : test::RecordingRenderer {
+    render::DrawList reference;
+    std::uint64_t last = 0;
+    bool visible = true;
+    bool in_scene (position_t, meters_t) const override {
+      return visible;
+    }
+    bool draw_deformed (const render::DeformedMesh& mesh,
+                        std::uint64_t id) override {
+      MOPPE_CHECK (id && visible);
+      last = id;
+      MOPPE_CHECK (mesh.vertices.size () == figure::vertices ().size ());
+      MOPPE_CHECK (mesh.runs.size () <= 6);
+      const auto& expected = reference.vertices ();
+      // The upload retains its numbering even with a first-person cut.
+      MOPPE_CHECK (mesh.vertices.size () < expected.size ());
+      MOPPE_CHECK (mesh.vertices.size () * 4 < mesh.indices.size ());
+      std::size_t corner = 0;
+      for (const auto& run : mesh.runs) {
+        MOPPE_CHECK (run.count && run.state == reference.runs ()[0].state);
+        MOPPE_CHECK (run.first + run.count <= mesh.indices.size ());
+        for (const auto index : mesh.indices.subspan (run.first, run.count)) {
+          MOPPE_CHECK (index < mesh.vertices.size ());
+          const auto& v = mesh.vertices[index];
+          MOPPE_CHECK (std::memcmp (&expected.at (corner++), &v, sizeof v) ==
+                       0);
+        }
+      }
+      MOPPE_CHECK (corner == expected.size ());
+      return true;
+    }
+  } r;
+  WalkerPose w;
+  w.position = position (Vec3 (36000, 50, 35000));
+  auto k = pose_avatar (w, 0.f * u::s);
+  AvatarCustomization style;
+  const figure::ScopedAvatar wardrobe (&style);
+  render::DrawList out;
+  std::uint64_t local_id = 0;
+  for (int i = 0; i < 16; ++i) {
+    style.randomize (13 + i);
+    k.wearing_pack = (i & 1) != 0;
+    const figure::ScopedHeadless camera (i % 3 == 0);
+    r.reference.clear (w.position);
+    figure::draw (r.reference, k);
+    out.clear (w.position);
+    const figure::ScopedStream local (r, 0);
+    figure::draw (out, k);
+    MOPPE_CHECK (r.last && (!local_id || r.last == local_id));
+    local_id = r.last;
+    const figure::ScopedStream peer (r, 1);
+    figure::draw (out, k);
+    MOPPE_CHECK (r.last != local_id);
+    r.visible = false;
+    figure::draw (out, k);
+    r.visible = true;
+    MOPPE_CHECK (out.empty ());
+  }
+}
+
+MOPPE_TEST (figure_neckerchief_tips_move_but_the_knot_stays_pinned) {
+  using namespace game;
+  auto k = pose_avatar (WalkerPose {}, 0.f * u::s);
+  std::vector<Vec3> a, b, normals;
+  figure::skin (k, a, normals);
+  k.scarf_pitch = .6f * u::rad;
+  k.scarf_sway = -.4f * u::rad;
+  figure::skin (k, b, normals);
+  const auto flex = [&] (const model_mesh::Mesh& part) {
+    meters_t most {};
+    for (auto v = part.first_vertex; v < part.first_vertex + part.vertex_count;
+         ++v)
+      most = std::max (most, length (b[v] - a[v]) * u::m);
+    return most;
+  };
+  MOPPE_CHECK (flex (hiker_model::kerchief) == meters_t {});
+  MOPPE_CHECK (flex (hiker_model::tails) > .05f * u::m);
+}
+
+MOPPE_TEST (figure_pickup_driver_clears_the_steering_wheel) {
+  // Check the clothed, skinned knees against the rim, not just
+  // the distance between joint centres. This is the view from F5.
+  using namespace game;
+  struct Driver : test::RecordingRenderer {
+    meters_t m_clearance = 10.f * u::m;
+    bool draw_deformed (const render::DeformedMesh& mesh,
+                        std::uint64_t) override {
+      namespace cab = pickup_model;
+      const auto axis = normalized (cab::steering_column - cab::steering_hub);
+      const auto radius =
+        length (cab::grip_left - cab::grip_right) * .5f * u::m;
+      const auto& legs = hiker_model::legs;
+      for (const auto& v :
+           mesh.vertices.subspan (legs.first_vertex, legs.vertex_count)) {
+        const auto p = Vec3 (v.px, v.py, v.pz) - cab::steering_hub;
+        const auto depth = dot (p, axis) * u::m;
+        const auto to_axis = length (p - axis * meters_value (depth)) * u::m;
+        m_clearance =
+          std::min (m_clearance, libm::hypot (depth, to_axis - radius));
+      }
+      return true;
+    }
+  } r;
+  const figure::ScopedStream local (r, 0);
+  const figure::ScopedHeadless camera (true);
+  render::DrawList out;
+  AvatarCustomization style;
+  const figure::ScopedAvatar wardrobe (&style);
+  for (const auto build :
+       { Physique::Trail, Physique::Lean, Physique::Broad, Physique::Stocky }) {
+    style.physique = build;
+    r.m_clearance = 10.f * u::m;
+    render_pickup (r, out, CarPose {}, { .driver = true }, 0);
+    // The steering rim is 34 mm thick.
+    MOPPE_CHECK (r.m_clearance < 1.f * u::m);
+    MOPPE_CHECK (r.m_clearance > .020f * u::m);
+  }
 }

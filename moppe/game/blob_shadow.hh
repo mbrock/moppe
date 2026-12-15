@@ -7,6 +7,8 @@
 
 namespace moppe {
   namespace game {
+    struct AvatarSkeleton;
+
     // A soft dark disc projected on the ground under a vehicle: the
     // classic cheap stand-in for a real cast shadow, and it reads
     // wonderfully -- especially while boosting, when it shrinks and
@@ -21,7 +23,21 @@ namespace moppe {
                  const position_t& pos,
                  meters_t radius);
 
+      // Diffuse shade under the body, tight contact at each end of
+      // the boot. All five discs share one texture and one draw run.
+      void under_walker (render::DrawList& dl,
+                         const map::SurfaceGeometry& surface,
+                         const AvatarSkeleton& pose);
+
     private:
+      void disc (render::DrawList& dl,
+                 const map::SurfaceGeometry& surface,
+                 const position_t& pos,
+                 meters_t radius,
+                 meters_t reach,
+                 meters_t lift,
+                 proportion_t shade);
+
       const render::Texture* m_tex = nullptr;
     };
   }

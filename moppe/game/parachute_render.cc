@@ -107,8 +107,10 @@ namespace moppe::game {
             u::m;
           const displacement_t hand =
             local (sign * 0.30f * u::m, 1.94f * u::m - pull, 0.06f * u::m);
-          hold.wrist[i] =
-            position (frame.transform_point (displacement_value (hand)));
+          hold.grasp (
+            i,
+            position (frame.transform_point (displacement_value (hand))),
+            { up, -forward });
           hold.elbow_pole[i] = direction_value (right) * (sign * 0.85f) +
                                direction_value (forward) * 0.4f;
           // Relaxed dangling legs with gentle breeze sway.

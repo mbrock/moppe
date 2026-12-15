@@ -655,8 +655,11 @@ namespace moppe::game {
           const HosePose hose_pose =
             pogo_hose ? *theirs.pogo->hose : *theirs.walker->hose;
           const position_t grip =
-            pogo_hose ? pogo_hose_grip (*theirs.pogo, sim_time)
-                      : walker_hose_grip (*theirs.walker, sim_time);
+            pogo_hose
+              ? pogo_hose_grip (*theirs.pogo, sim_time)
+              : walker_hose_grip (*theirs.walker,
+                                  sim_time,
+                                  { &ground.surface (), &ground.trunks });
           const position_t tail = fire_nozzle_tail (grip, hose_pose.aim);
           peer.fire_hose.step (
             fx_dt, reel_pos, tail, hose_pose.aim, hose_pose.spraying, ground);
@@ -850,12 +853,24 @@ namespace moppe::game {
     }
   }
 
-  void
-  Companionship::cast_shadows (render::Renderer& r,
-                               render::DrawList& caster_dl,
-                               const render::ShadowCascade& cascade) const {
-    for (const CompanionSnapshot& theirs : active)
+  void Companionship::cast_shadows (render::Renderer& r,
+                                    render::DrawList& caster_dl,
+                                    const render::ShadowCascade& cascade,
+                                    const FrameView& frame,
+                                    const WorldGround& ground) const {
+    for (const CompanionSnapshot& theirs : active) {
       cast_fleet (r, caster_dl, theirs.fleet, &theirs.equip, &cascade);
+      if (theirs.walker && !theirs.lying_down () &&
+          !theirs.mode.on_transit () && !theirs.walker->swimming &&
+          length (plan (theirs.walker->position) -
+                  plan (frame.camera.position)) < 70.f * u::m)
+        figure::cast_shadow (
+          r,
+          pose_avatar (*theirs.walker,
+                       frame.lighting.time,
+                       theirs.pick_used < theirs.pick_count,
+                       { &ground.surface (), &ground.trunks }));
+    }
   }
 
   void Companionship::draw_glows (render::Renderer& r,

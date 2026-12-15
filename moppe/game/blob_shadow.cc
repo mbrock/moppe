@@ -1,5 +1,7 @@
+#include <moppe/game/avatar.hh>
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/sprites.hh>
+#include <moppe/mov/box3d_vec.hh>
 
 #include <algorithm>
 
@@ -13,26 +15,65 @@ namespace moppe {
                            const map::SurfaceGeometry& surface,
                            const position_t& pos,
                            meters_t radius) {
-      const position_t under = at_height (plan (pos), 0.0f * u::m);
-      const meters_t gy =
-        terrain::surface_elevation_value (
-          spatial::sample<terrain::surface_elevation> (surface, under)) *
-        u::m;
+      disc (dl,
+            surface,
+            pos,
+            radius,
+            30.f * u::m,
+            .14f * u::m,
+            .45f * proportion[one]);
+    }
+
+    void BlobShadow::under_walker (render::DrawList& dl,
+                                   const map::SurfaceGeometry& surface,
+                                   const AvatarSkeleton& pose) {
+      disc (dl,
+            surface,
+            pose.pelvis,
+            .81f * u::m,
+            4.f * u::m,
+            .05f * u::m,
+            .48f * proportion[one]);
+      for (int i = 0; i < 2; ++i) {
+        // Fade separately as the boot rocks over the heel, lifts,
+        // and finally leaves the ground at the toe.
+        const auto axis = pose.toe[i] - pose.heel[i];
+        for (const auto t : { .14f, .8f })
+          disc (dl,
+                surface,
+                pose.heel[i] + quantity_cast<isq::position_vector> (axis * t),
+                .182f * u::m,
+                .19f * u::m,
+                .018f * u::m,
+                .64f * proportion[one]);
+      }
+    }
+
+    void BlobShadow::disc (render::DrawList& dl,
+                           const map::SurfaceGeometry& surface,
+                           const position_t& pos,
+                           meters_t radius,
+                           meters_t reach,
+                           meters_t lift,
+                           proportion_t shade) {
+      // Use the surface the boots actually stand on. A refined tile,
+      // embankment or floor can sit well above the base height field.
+      const meters_t gy = mov::ground_under (surface, pos);
       const meters_t h = position_value (pos)[1] * u::m - gy;
-      if (h > 30.0f * u::m || h < -2.0f * u::m)
+      if (h > reach || h < -2.0f * u::m)
         return; // too high to matter (or underground somehow)
 
       const proportion_t fade =
-        (1.0f - meters_value (std::max (0.0f * u::m, h)) / 30.0f) *
+        (1.0f - (std::max (0.0f * u::m, h) / reach).numerical_value_in (one)) *
         proportion[one];
       const meters_t r =
         radius * (1.0f + 0.5f * (1.0f - fade.numerical_value_in (one)));
 
       // Tangent frame from the interpolated ground normal, so the
       // disc lies flat on slopes
+      const auto& p = position_value (pos);
       const direction_t n =
-        unit_direction (map::ground_normal_at (surface, under)
-                          .numerical_value_in (mp_units::one));
+        unit_direction (mov::ground_normal (surface, p[0], p[2]));
       const direction_t t1 = [&] {
         const Vec3 across = cross (direction_value (n), Vec3 (1, 0, 0));
         return unit_direction (normalized (
@@ -44,7 +85,7 @@ namespace moppe {
 
       const position_t c =
         at_height (plan (pos), gy) +
-        quantity_cast<isq::position_vector> (along (n, 0.14f * u::m));
+        quantity_cast<isq::position_vector> (along (n, lift));
       const auto offset = [] (const direction_t& way, meters_t distance) {
         return quantity_cast<isq::position_vector> (along (way, distance));
       };
@@ -57,7 +98,8 @@ namespace moppe {
       dl.lit (false);
       dl.set_texture (m_tex);
 
-      dl.color (DisplayColor (0.0f, 0.0f, 0.0f), 0.45f * fade);
+      dl.color (DisplayColor (0.0f, 0.0f, 0.0f),
+                shade * fade.numerical_value_in (one));
       dl.begin (render::Prim::Quads);
       dl.uv (0, 0);
       dl.vertex (c - offset (t1, r) - offset (t2, r));

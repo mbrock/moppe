@@ -59,6 +59,17 @@ namespace moppe::game {
          session.logic ().m_doing == Doing::driving (Machine::harvester) ||
          session.logic ().m_doing == Doing::driving (Machine::timber_truck)))
       return input;
+    static const bool demo_filter = [] {
+      const char* name = moppe::environment ("MOPPE_DEMO");
+      return name && std::string_view (name) == "water_filter";
+    }();
+    if (demo_filter) {
+      const auto& canteen = session.logic ().m_canteen;
+      const bool ready = canteen.state == Canteen::State::filtered;
+      return { .hang_hammock = ready && total_time >= 1.8f * u::s,
+               .look_yaw = look_yaw,
+               .look_pitch = look_pitch };
+    }
     static const bool demo_phone = [] {
       const char* name = moppe::environment ("MOPPE_DEMO");
       return name && (std::string_view (name) == "phone" ||

@@ -75,6 +75,15 @@ namespace moppe::game {
                         Machine machine);
 
     void tick (seconds_t dt) noexcept;
+    // Only the preview turns its back to show the pack. The simulated
+    // walker and peers keep their normal heading.
+    void stage_preview (FrameView& frame) const noexcept;
+    FrameDepthOfField focus (const FrameCameraReading& camera) const noexcept;
+
+    // The world clock pauses in the workshop. Keep the model breathing.
+    seconds_t preview_time () const noexcept {
+      return m_preview_time;
+    }
 
     Action handle_key (platform::Key key,
                        bool down,
@@ -94,7 +103,9 @@ namespace moppe::game {
     // (Vehicle tab) in the open right side of the frame, clear of the panel.
     FrameCameraReading camera (const GameSession& session,
                                const WorldGround& ground,
-                               const PlayerCustomization& customization) const;
+                               const PlayerCustomization& customization,
+                               points_t width,
+                               points_t height) const;
 
     // Draws the frosted-glass customizer panel and interactive swatches.
     void draw (const Hud& hud,
@@ -111,6 +122,7 @@ namespace moppe::game {
                                            mov::Tractor::State,
                                            mov::Helicopter::State>;
 
+    position_t portrait_target (position_t feet) const noexcept;
     void restore_staged (GameSession& session);
     void save_and_place_vehicle (GameSession& session,
                                  const WorldGround& ground,
@@ -125,6 +137,9 @@ namespace moppe::game {
 
     // Smooth camera framing blend (0 = Avatar focus, 1 = Vehicle focus).
     proportion_t m_tab_blend = 0.0f * proportion[one];
+    proportion_t m_detail {};
+    proportion_t m_back_view {};
+    seconds_t m_preview_time {};
     radians_t m_orbit_yaw = 0.0f * u::rad;
     radians_t m_orbit_pitch = 0.14f * u::rad;
     bool m_dragging = false;

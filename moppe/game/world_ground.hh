@@ -12,6 +12,8 @@
 #include <moppe/game/world.hh>
 #include <moppe/mov/trunk_field.hh>
 
+#include <functional>
+
 namespace moppe::game {
   struct WorldGround {
     const WorldParams& world;
@@ -29,6 +31,10 @@ namespace moppe::game {
 
     // The ground's elevation under `at`.
     terrain::SurfaceElevation elevation (const plan_position_t& at) const;
+
+    // Where a walker stands, including local refinement, roads,
+    // built floors and ice.
+    position_t on_ground (plan_position_t at, meters_t lift = {}) const;
 
     // The ground's elevation everywhere, for what plans on it.
     terrain::ElevationField elevation_field () const {
@@ -58,12 +64,14 @@ namespace moppe::game {
     // no trunk or boulder within reach.
     bool open (const plan_position_t& at, meters_t room, meters_t relief) const;
 
-    // The open ground nearest `want`, looked for out to `search` round
-    // it; `want` itself when there is none.
-    plan_position_t open_near (const plan_position_t& want,
-                               meters_t room,
-                               meters_t relief,
-                               meters_t search = 30.0f * u::m) const;
+    // The nearest open ground that also passes the caller's test.
+    // Fall back to the requested point when none lies within reach.
+    plan_position_t
+    open_near (const plan_position_t& want,
+               meters_t room,
+               meters_t relief,
+               meters_t search = 30.0f * u::m,
+               const std::function<bool (plan_position_t)>& accept = {}) const;
 
     // Whether something `reach` round stands on a cart road's tread (or,
     // with `decks`, under a bridge's deck). The forest and the rocks know

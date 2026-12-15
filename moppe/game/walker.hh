@@ -14,35 +14,22 @@
 
 namespace moppe {
   namespace game {
-    // One gait cycle -- a step with each foot -- covers this much ground at
-    // `speed` metres per second. The walker advances its stride phase by
-    // the ground actually covered over this length, and the avatar plants
-    // each foot for the same distance, so the feet never skate. A run
-    // lengthens its stride faster than a walk does, so that it is not a
-    // walk played quickly.
-    inline meters_t stride_cycle_length (speed_t speed) {
-      constexpr speed_t still = 0.0f * (u::m / u::s);
-      return 1.12f * u::m + 0.23f * u::s * speed +
-             0.15f * u::s * std::max (still, speed - 2.6f * (u::m / u::s));
-    }
+    // The animation and phase counter need the same ground distance
+    // per pair of steps, including shorter side and backward steps.
+    struct GaitTiming {
+      direction_t travel;
+      meters_t distance;
+      per_second_t rate;
+      // The signed and unsigned shares of a climbing gait.
+      magnitude_t incline;
+      blend_weight_t hill;
+    };
 
-    // Turning on the spot, each gait cycle swings the body round this
-    // much: two steps of some forty-five degrees.
-    inline constexpr radians_t turn_cycle_angle = 1.6f * u::rad;
-
-    // Gait cycles a second at ground speed `speed` while the body turns at
-    // `turn`. Under way the ground sets the pace; nearly still, the turn
-    // steps the feet round instead.
-    inline per_second_t gait_rate (speed_t speed, radians_per_second_t turn) {
-      const proportion_t still =
-        (1.0f -
-         std::clamp ((speed / (0.9f * (u::m / u::s))).numerical_value_in (one),
-                     0.0f,
-                     1.0f)) *
-        proportion[one];
-      return speed / stride_cycle_length (speed) +
-             abs (turn) / turn_cycle_angle * still.numerical_value_in (one);
-    }
+    GaitTiming gait_timing (speed_t speed,
+                            radians_per_second_t turn,
+                            const direction_t& facing,
+                            const velocity_t& velocity,
+                            const direction_t& ground_normal);
 
     // `v` turned about the vertical by `angle`, positive toward its right
     // (cross (up, v)).
@@ -90,6 +77,9 @@ namespace moppe {
     // the knees, and hardly more than a shuffle at the chest.
     speed_t wading_speed (meters_t depth);
 
+    // A hand slips under a strap, hoists the pack, then lets go.
+    proportion_t pack_adjustment (seconds_t idle);
+
     // On foot: the rider parked the bike and walks. The body is a
     // mov::Character capsule; the walker turns controls into its intent,
     // keeps the facing, and counts out the stride the avatar animates.
@@ -101,6 +91,10 @@ namespace moppe {
       static constexpr meters_t eye_height = 1.62f * u::m;
 
       enum class Swim { none, surface, submerged };
+      struct Swing {
+        radians_t angle {};
+        radians_per_second_t rate {};
+      };
       struct State {
         mov::Character::State body {};
         direction_t heading = unit_direction (Vec3 (0, 0, 1));
@@ -112,17 +106,23 @@ namespace moppe {
         // Fraction of the current gait cycle; the left foot strikes at
         // zero and the right at one half.
         proportion_t stride_phase {};
-        // Ground speed over the last step, as the feet saw it.
+        // Smoothed ground speed for stride length and pose.
         speed_t stride_speed {};
         // The way the body faces, which comes round after `heading`, how
-        // fast it turned over the last step (positive to the right),
+        // fast it is turning (smoothed, positive to the right),
         // whether it is stepping round on the spot, and how far it has
         // still to come round, counted the way the look went.
         direction_t facing = unit_direction (Vec3 (0, 0, 1));
         radians_per_second_t turn_speed {};
         bool turning {};
         radians_t lag {};
+        // The animated look follows rapid mouse flicks at neck speed.
+        // Steering and the camera still read the live heading.
+        radians_t glance {};
         Swim swim = Swim::none;
+        Swing cloth_pitch {}, cloth_sway {};
+        seconds_t idle {};
+        proportion_t adjusting_pack {};
       };
 
       Walker ();
@@ -224,6 +224,10 @@ namespace moppe {
       position_t eye_position () const;
 
     private:
+      void swing_cloth (seconds_t dt,
+                        const velocity_t& delta,
+                        radians_per_second_t turn_change);
+
       mov::Character m_body;
       direction_t m_heading;
       control_signal_t m_turn, m_walk, m_strafe;
@@ -235,7 +239,11 @@ namespace moppe {
       radians_per_second_t m_turn_speed {};
       bool m_turning = false;
       radians_t m_lag {};
+      radians_t m_glance {};
       Swim m_swim = Swim::none;
+      Swing m_cloth_pitch {}, m_cloth_sway {};
+      seconds_t m_idle {};
+      proportion_t m_adjusting_pack {};
       position_t m_tether;
       meters_t m_tether_shortest {};
       meters_t m_tether_longest {};

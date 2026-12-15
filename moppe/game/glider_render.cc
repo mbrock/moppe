@@ -53,8 +53,6 @@ namespace moppe::game {
     constexpr meters_t legs_trail = 0.84f * u::m;
     constexpr meters_t legs_rise = 0.03f * u::m;
     constexpr meters_t legs_apart = 0.1f * u::m;
-    // A wrist stands this far back from its grip.
-    constexpr meters_t wrist_short = 0.07f * u::m;
 
     // The pilot lies prone in the harness, belly to the ground and head
     // toward the nose, chest lifted to look ahead, hands on the basebar
@@ -73,6 +71,7 @@ namespace moppe::game {
         position (frame.transform_point (glider_model::harness));
 
       HoldPose hold;
+      hold.wearing_pack = false;
       hold.facing = -up;
       hold.up = forward;
       hold.pelvis =
@@ -92,11 +91,7 @@ namespace moppe::game {
       };
       for (int i = 0; i < 2; ++i) {
         const int side = i == 0 ? -1 : 1;
-        const position_t shoulder = held_shoulder (hold, i);
-        const direction_t reach = direction_of (grip[i] - shoulder);
-        hold.wrist[i] =
-          position (position_value (grip[i]) -
-                    displacement_value (along (reach, wrist_short)));
+        hold.grasp (i, grip[i], { -up, forward });
         hold.elbow_pole[i] =
           direction_value (right) * (side * 0.8f) - direction_value (up) * 0.5f;
         hold.ankle[i] =

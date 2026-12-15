@@ -4,6 +4,7 @@
 #include <moppe/game/model_mesh.hh>
 #include <moppe/gfx/mat4.hh>
 
+#include <algorithm>
 #include <cmath>
 
 namespace moppe::game {
@@ -21,11 +22,10 @@ namespace moppe::game {
                            const CarModel& model,
                            const Mat4& frame,
                            bool driving) {
-      // The hips above the seat, the hands short of the grips, and the
+      // The hips above the seat and the
       // ankles above the pedals; the passenger's hands, on their knees,
       // aside, ahead of, and above the hips.
       const meters_t hip_rise = 0.09f * u::m;
-      const meters_t grip_short = 0.07f * u::m;
       const meters_t ankle_rise = 0.085f * u::m;
       const meters_t hand_aside = 0.13f * u::m;
       const meters_t hand_ahead = 0.33f * u::m;
@@ -50,6 +50,7 @@ namespace moppe::game {
         quantity_cast<isq::position_vector> (along (up, hip_rise));
 
       HoldPose hold;
+      hold.wearing_pack = false;
       hold.facing = facing;
       hold.up = up;
       hold.pelvis = pelvis;
@@ -63,24 +64,30 @@ namespace moppe::game {
         direction_value (up) -
         direction_value (facing) * model.sole_tilt.numerical_value_in (one)));
 
-      const Mat4 wheel =
-        frame * Mat4::translation (displacement_value (model.steering_hub)) *
-        steering_turn (car, model);
-      const position_t grip[2] = {
-        position (wheel.transform_point (
-          displacement_value (model.grip_right - model.steering_hub))),
-        position (wheel.transform_point (
-          displacement_value (model.grip_left - model.steering_hub)))
-      };
+      if (driving) {
+        const position_t hub = position (
+          frame.transform_point (displacement_value (model.steering_hub)));
+        const direction_t column =
+          unit_direction (normalized (frame.transform_vector (
+            displacement_value (model.steering_column - model.steering_hub))));
+        const meters_t radius =
+          length (displacement_value (model.grip_left - model.grip_right)) *
+          0.5f * u::m;
+        hold_steering_wheel (hold,
+                             hub,
+                             column,
+                             radius,
+                             radians_t (model.steering_ratio * car.steer));
+      }
+      // Each cab has its own clearance under the rim. Only the
+      // driver needs to open their knees around the column.
+      const auto out = driving
+                         ? model.knee_out
+                         : std::min (model.knee_out, .16f * scale_factor[one]);
       for (int i = 0; i < 2; ++i) {
         const scale_factor_t side = (i == 0 ? -1.0f : 1.0f) * scale_factor[one];
-        if (driving) {
-          const position_t shoulder = held_shoulder (hold, i);
-          const direction_t reach = direction_of (
-            quantity_cast<isq::displacement> (grip[i] - shoulder));
-          hold.wrist[i] = grip[i] - quantity_cast<isq::position_vector> (
-                                      along (reach, grip_short));
-        } else {
+        if (!driving) {
+          hold.relax[i] = .70f * blend_weight[one];
           hold.wrist[i] =
             pelvis +
             quantity_cast<isq::position_vector> (
@@ -97,8 +104,7 @@ namespace moppe::game {
         hold.knee_pole[i] =
           direction_value (up) +
           direction_value (facing) * model.knee_ahead.numerical_value_in (one) +
-          direction_value (left) *
-            (side * model.knee_out).numerical_value_in (one);
+          direction_value (left) * (side * out).numerical_value_in (one);
       }
       return pose_holding (hold);
     }

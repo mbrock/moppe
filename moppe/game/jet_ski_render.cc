@@ -79,7 +79,13 @@ namespace moppe::game {
         hold.pelvis =
           position (frame.transform_point (displacement_value (seat))) +
           quantity_cast<isq::position_vector> (along (hull_up, 0.09f * u::m));
-        hold.lean = 0.40f * u::rad;
+        const position_t grips[2] = {
+          position (
+            bars.transform_point (displacement_value (grip[0] - column))),
+          position (
+            bars.transform_point (displacement_value (grip[1] - column)))
+        };
+        hold_handlebars (hold, grips, 0.40f * u::rad);
         // Looking where the turn goes.
         hold.gaze = normalized (
           direction_value (facing) + direction_value (hull_up) * 0.04f -
@@ -90,12 +96,6 @@ namespace moppe::game {
         for (int i = 0; i < 2; ++i) {
           const scale_factor_t side =
             (i == 0 ? -1.0f : 1.0f) * scale_factor[one];
-          const position_t hand = position (
-            bars.transform_point (displacement_value (grip[i] - column)));
-          const position_t shoulder = held_shoulder (hold, i);
-          const direction_t reach = direction_of (hand - shoulder);
-          hold.wrist[i] = hand - quantity_cast<isq::position_vector> (
-                                   along (reach, 0.07f * u::m));
           hold.elbow_pole[i] =
             direction_value (left) * side.numerical_value_in (one) -
             direction_value (up) * 0.5f - direction_value (facing) * 0.2f;
@@ -186,8 +186,11 @@ namespace moppe::game {
     const Mat4 frame =
       model_mesh::body_frame (ski.position, ski.forward, ski.up);
     const Mat4 bars = bars_frame (ski, frame);
-    if (rider)
-      figure::draw (dl, pose_jet_ski_rider (ski, frame, bars), *rider);
+    if (rider) {
+      auto k = pose_jet_ski_rider (ski, frame, bars);
+      k.wearing_pack = !pillion;
+      figure::draw (dl, k, *rider);
+    }
     if (pillion) {
       const figure::ScopedAvatar pillion_guard (pillion_avatar);
       const figure::ScopedHeadless pillion_head (pillion_headless);
