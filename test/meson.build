@@ -82,7 +82,7 @@ if get_option('tests')
   nxt_test_sources += files('function-ref-test.cpp', 'ai-agent-test.cpp')
   # Wisp test files and the guest compiler are read from the source tree at
   # run time, so editing them needs no rebuild.
-  nxt_test_sources += files('wisp-script-test.cpp')
+  nxt_test_sources += files('wisp-script-test.cpp', 'game-test.cpp')
   nxt_test_cpp_args += [
     '-DNXT_WISP_TEST_DIR="' + meson.current_source_dir() / 'wisp' + '"',
     '-DNXT_WISP_SOURCE_DIR="' + meson.project_source_root() / 'src' / 'wisp' + '"',

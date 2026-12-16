@@ -2,6 +2,8 @@
 
 ontology nxt "https://swa.sh/nxt#"
   class deck
+  class game-point
+  class game-event
   class task
   class pool
   class pool-slot
@@ -30,6 +32,15 @@ ontology nxt "https://swa.sh/nxt#"
   class success-result :subclass-of completion-result
   class cancellation-result :subclass-of completion-result
 
+  property operation
+  property answer
+  property posts
+  property awaits
+  property vetoed
+  property offered
+  property joined
+  property chosen
+  property delivered
   property has-ready
   property has-lifecycle
   property has-parked-phase
@@ -114,6 +125,111 @@ model runtime-model
     selected var lone task
   signature group-stop
   signature group-return
+
+  // One sync point with one exec task, projected from the game. "vetoed"
+  // aggregates the live roster's halts. A point can win through a post or
+  // a wait. Its exec may finish before selection (a delayed request) or
+  // after selection (interruption and drain). Other threads' priorities,
+  // failures, and synchronous generator destruction are covered in C++.
+  // The task can in turn own ordinary wishes and their backend execs.
+  signature game-event
+  signature game-point
+    operation one task
+    answer one game-event
+    posts set game-event
+    awaits set game-event
+    vetoed var set game-event
+    offered var set game-event
+    joined var lone task
+    chosen var lone game-event
+    delivered var lone game-event
+
+  predicate game-start
+    all ([p game-point])
+      == (p offered) (p posts)
+      no (p joined)
+      no (p chosen)
+      no (p delivered)
+
+  predicate game-transitions
+    all ([p game-point])
+      in (p joined) (p operation)
+      in (p joined) (p (prime joined))
+      in (p chosen) (p (prime chosen))
+      in (p delivered) (p (prime delivered))
+      // Choice samples the current offers, waits and vetoes together.
+      (=> (no (p chosen))
+          (block
+            (in (p (prime chosen)) (union (p offered) (p awaits)))
+            (no (intersect (p (prime chosen)) (p vetoed)))))
+      // Completion before choice appends the answer. During interruption
+      // the choice is frozen, and no new offer can escape from cleanup.
+      (=> (block (no (p (prime chosen))) (some (p (prime joined))))
+          (== (p (prime offered)) (union (p offered) (p answer))))
+      (=> (either (some (p (prime chosen))) (no (p (prime joined))))
+          (== (p (prime offered)) (p offered)))
+      (=> (some (p (prime delivered)))
+          (block
+            (some (p joined))
+            (== (p (prime delivered)) (p chosen))))
+
+  predicate game-keeps-offers
+    all ([p game-point])
+      in (p posts) (p offered)
+      (=> (block (some (p joined)) (no (p chosen)))
+          (in (p answer) (p offered)))
+
+  predicate game-drained
+    all ([p game-point])
+      (=> (some (p delivered))
+          (block
+            (== (p joined) (p operation))
+            (== (p delivered) (p chosen))))
+
+  check game-retains-posts-and-results :for ([1 game-point task] [2 game-event]) :trace-length 6
+    assume game-start
+    assume always game-transitions
+    show always game-keeps-offers
+
+  check game-delivery-after-drain :for ([1 game-point task] [2 game-event]) :trace-length 6
+    assume game-start
+    assume always game-transitions
+    show always game-drained
+
+  run game-blocked-result-released :for ([1 game-point task] [2 game-event]) :trace-length 6
+    game-start
+    always game-transitions
+    some ([p game-point])
+      one (p posts)
+      no (intersect (p posts) (p answer))
+      no (p awaits)
+      next-state
+        some (p joined)
+        no (p chosen)
+        in (p answer) (p vetoed)
+        next-state
+          no (p chosen)
+          next-state
+            == (p chosen) (p answer)
+            next-state
+              some (p delivered)
+
+  run game-interrupted-by-wait :for ([1 game-point task] [2 game-event]) :trace-length 6
+    game-start
+    always game-transitions
+    some ([p game-point])
+      no (p posts)
+      one (p awaits)
+      no (intersect (p awaits) (p answer))
+      next-state
+        some (p chosen)
+        no (p joined)
+        next-state
+          no (p joined)
+          next-state
+            some (p joined)
+            next-state
+              == (p delivered) (p awaits)
 
   predicate group-shape
     all ([g fixed-group])

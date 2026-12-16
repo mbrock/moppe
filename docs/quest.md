@@ -33,7 +33,7 @@ don't exist. Maybe the deck is secretly just a buffer. The words are handles
 for moving the furniture, not labels screwed onto it.
 
 So renaming is a normal operation here, and several names have already been
-retired along with the ideas they named (`firm`, `deed`, `game`). Hold the
+retired along with the ideas they named (`firm`, `deed`). Hold the
 vocabulary loosely. If it starts to feel permanent, it has won, and the model
 has stopped moving.
 

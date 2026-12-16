@@ -1,9 +1,9 @@
 # Behavioral threads as occurrent structure {#rt_occurrents}
 
-The runtime's behavioral-programming coordinator, `game<Event>`, has been
-removed, and so have firms and deeds; concurrent work is now a group of ideas
-awaited by a task, run in a pool. This note keeps the ideas those types
-explored and says, where it matters, what the code does now.
+The coordinator is back in @ref rt_game. A behavioral thread is a
+synchronous generator that submits declarations. An exec is a task it can
+start at a declaration. The coordinator and execs run on the same deck.
+Firms and deeds remain historical vocabulary.
 
 This note sits beside @ref rt_holding. It is a place to keep
 one of the stranger and more promising ideas in the runtime model: behavioral
@@ -52,7 +52,7 @@ onto. Some words are purely one or the other (a `—` marks the absent side):
 | `exec` | the backend record and its lifecycle state | the process that realizes the wish |
 | cancellation | — | a stop request followed by cooperative termination and any required drain |
 | `game<Event>` | the game coordinator object | the processual context the b-threads share |
-| b-thread | the `task` value | an occurrent part of the game-process |
+| b-thread | the `bthread<Event>` generator | an occurrent part of the game-process |
 | selected event | — | a shared happening admitted by the context |
 | `post` / `wait` / `halt` | — | modal stances toward the next happening |
 

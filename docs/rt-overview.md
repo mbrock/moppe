@@ -7,6 +7,9 @@ backend called the *wand* (%io_uring, epoll, or kqueue). On top of that sit
 structured concurrency (groups and bounded pools), buffered value and byte
 streams, and the file, HTTP, TLS, and subprocess helpers.
 
+@ref rt_game shows how behavioral threads combine their requests and
+vetoes while ordinary tasks run between decisions.
+
 This page walks through those pieces in the order you meet them when writing a
 program. The class and function pages are the exact reference; @ref rt_holding
 is the essay version, about why the pieces have the shapes they have.

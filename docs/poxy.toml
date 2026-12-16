@@ -26,6 +26,7 @@ paths = [
     '../test',
     'rfcs.md',
     'rt-overview.md',
+    'rt-game.md',
     'rt-pool.md',
     'rt-blocking.md',
     'rt-concurrency-direction.md',
