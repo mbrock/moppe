@@ -137,6 +137,14 @@ namespace moppe::game {
         sheet.copy = "Watch the stars from here. The hours hurry by unless "
                      "you hold S. Get up whenever you like.";
         sheet.detail = "E   Lie down or get up";
+      } else if (const auto* tree = std::get_if<HammockTree> (&subject)) {
+        sheet.section = "SHELTER";
+        sheet.copy = tree->partners.empty ()
+                       ? "No clear span from this trunk. Look for two sturdy "
+                         "trees on level ground with high branches."
+                       : "Choose another marked trunk. Trace the hammock "
+                         "between them, then click to walk over and hang it.";
+        sheet.detail = "2.6 to 6 m between trunks";
       } else {
         sheet.section = "SHELTER";
         sheet.copy = "A pair of trees with room for a hammock. Walk between "
@@ -156,6 +164,9 @@ namespace moppe::game {
         return WheelAction::egg;
       } else if (std::holds_alternative<HammockSite> (subject)) {
         return WheelAction::hammock;
+      } else if (const auto* tree = std::get_if<HammockTree> (&subject)) {
+        if (!tree->partners.empty ())
+          return WheelAction::hammock;
       } else if (std::holds_alternative<FishingSpot> (subject)) {
         return WheelAction::cast_line;
       } else if (const auto* fire = std::get_if<Campfire> (&subject)) {
@@ -174,6 +185,8 @@ namespace moppe::game {
         return "Pick";
       if (action.kind == WheelAction::egg)
         return "Take";
+      if (action.kind == WheelAction::hammock)
+        return "Hang hammock";
       return action.name ();
     }
   }
@@ -189,6 +202,22 @@ namespace moppe::game {
       return "Fishing spot";
     if (std::holds_alternative<Campfire> (subject))
       return "Campfire";
+    if (const auto* tree = std::get_if<HammockTree> (&subject)) {
+      using enum render::ForestSpecies;
+      switch (tree->species) {
+      case Broadleaf:
+        return "Birch";
+      case Pine:
+        return "Scots pine";
+      case Conifer:
+        return "Spruce";
+      case FellBirch:
+        return "Fell birch";
+      case Snag:
+        return "Snag";
+      }
+      return "Tree";
+    }
     if (std::holds_alternative<HammockSite> (subject) ||
         std::holds_alternative<HungBed> (subject))
       return "Hammock";
@@ -297,6 +326,7 @@ namespace moppe::game {
     Pack pack;
     std::optional<Decision> decision;
     nxtui::presentation<ActionSheet, Reply> menu;
+    nxtui::presentation<HammockTree, Reply> trees;
     nxtui::presentation<Subject, Reply> presence;
     runtime::Process process;
 
@@ -346,6 +376,8 @@ namespace moppe::game {
         act
       };
       const auto primary = primary_for (subject);
+      auto* tree = std::get_if<HammockTree> (&subject);
+      bool choose_tree = false;
       const bool self = std::holds_alternative<Backpack> (subject);
       const auto* sign = std::get_if<Signpost> (&subject);
       const auto* guide = sign ? sign->guide.get () : nullptr;
@@ -356,6 +388,21 @@ namespace moppe::game {
       std::size_t item = 0;
       Letter selection = Letter::cork;
       while (!sign || (guide && !guide->ways.empty ())) {
+        if (choose_tree) {
+          // The dial has retired. The same presence lease still owns
+          // the choice in the clearing, including its interruption.
+          auto question = trees.present (std::move (*tree));
+          const auto reply =
+            co_yield Point { .wait = [] (Reply r) { return r.event == gone; },
+                             .exec = question.accept () };
+          if (reply.event == gone) {
+            decision = Decision {};
+            co_return;
+          }
+          const auto& tie = trees.current ()->partners.at (reply.index);
+          decision = Decision { .kind = Decision::hang, .hammock = tie.site };
+          break;
+        }
         ActionSheet sheet;
         std::vector<Command> commands;
         const auto add = [&] (Command cmd,
@@ -544,6 +591,10 @@ namespace moppe::game {
           decision = Decision { Decision::walk };
           break;
         case use:
+          if (tree) {
+            choose_tree = true;
+            continue;
+          }
           decision = Decision { Decision::use };
           break;
         case gear:
@@ -600,6 +651,18 @@ namespace moppe::game {
 
   Sheet Interaction::current () const {
     return m_play ? m_play->menu.current () : nullptr;
+  }
+
+  TreeChoice Interaction::trees () const {
+    return m_play ? m_play->trees.current () : nullptr;
+  }
+
+  bool Interaction::tie (const TreeChoice& seen, int index) {
+    if (!m_play || !seen || index < 0 || index >= int (seen->partners.size ()) ||
+        !m_play->trees.answer (seen, { Play::choose, index }))
+      return false;
+    m_play->process.pump ();
+    return true;
   }
 
   bool Interaction::answer (const Sheet& seen, int index) {

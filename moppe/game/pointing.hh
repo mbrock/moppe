@@ -10,6 +10,7 @@
 
 namespace moppe::game {
   struct WorldGround;
+  struct HammockTree;
 }
 
 namespace moppe::game::pointing_detail {
@@ -49,6 +50,12 @@ namespace moppe::game::pointing_detail {
                          cy - focal * (dot (d, direction_value (up)) / z) };
     }
   };
+
+  // Both the painted preview and the second click hit the marked trunk.
+  int pointed_partner (const Lens& lens,
+                       points_t x,
+                       points_t y,
+                       const HammockTree& tree);
 }
 
 #endif

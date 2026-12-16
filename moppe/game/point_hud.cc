@@ -2,6 +2,116 @@
 #include <moppe/game/pointing.hh>
 
 namespace moppe::game {
+  namespace pointing_detail {
+    // Trace the empty bed on the two trees. Fill the shallow trough
+    // with translucent cloth, then resolve the hems and ropes as fine
+    // curves at display resolution, even under a low scene budget.
+    void hammock_ribbon (HeadsUp& ui,
+                         const Lens& lens,
+                         const HammockSite& site,
+                         opacity_t strength) {
+      const auto outline = hammock_outline (site);
+      using Screen = std::pair<points_t, points_t>;
+      using Row = std::array<Screen, 3>;
+      std::array<Row, std::tuple_size_v<decltype (outline.cloth)>> cloth;
+      for (std::size_t i = 0; i < cloth.size (); ++i)
+        for (int j = 0; j < 3; ++j) {
+          const auto pt = lens.project (outline.cloth[i][j]);
+          if (!pt)
+            return;
+          cloth[i][j] = *pt;
+        }
+      constexpr DisplayColor gold (1.f, .751f, .294f);
+      constexpr DisplayColor thread (1.f, .969f, .809f);
+      constexpr DisplayColor shade (.103f, .076f, .031f);
+      const auto alpha = opacity_value (strength);
+      auto& dl = ui.dl;
+      render::DrawState state;
+      state.blend = true;
+      state.depth_test = state.depth_write = state.cull = false;
+      dl.state (state);
+      dl.lit (false);
+      dl.fogged (false);
+      for (int edge : { 0, 2 }) {
+        dl.begin (render::Prim::TriangleStrip);
+        for (const auto& row : cloth) {
+          dl.color (gold, .68f * alpha);
+          dl.vertex (points_value (row[edge].first),
+                     points_value (row[edge].second));
+          dl.color (DisplayColor (.94f, .326f, .106f), .47f * alpha);
+          dl.vertex (points_value (row[1].first), points_value (row[1].second));
+        }
+        dl.end ();
+      }
+      // Fit each arc through its projected midpoint so the outline
+      // follows the weave in perspective without a faceted silhouette.
+      for (const int j : { 0, 1, 2 })
+        for (std::size_t i = 0; i + 4 < cloth.size (); i += 4) {
+          const auto [x, y] = cloth[i][j];
+          const auto [mx, my] = cloth[i + 2][j];
+          const auto [u, v] = cloth[i + 4][j];
+          ui.curves.add_quadratic (points_value (x),
+                                   points_value (y),
+                                   points_value (2.f * mx - .5f * (x + u)),
+                                   points_value (2.f * my - .5f * (y + v)),
+                                   points_value (u),
+                                   points_value (v),
+                                   j == 1 ? .48f : .91f,
+                                   j == 1 ? .48f : .91f,
+                                   j == 1 ? gold : thread,
+                                   alpha,
+                                   {},
+                                   0, 0, 0,
+                                   shade,
+                                   .48f * alpha,
+                                   .76f);
+        }
+      for (int end : { 0, 1 }) {
+        const auto knot = lens.project (outline.knots[end]);
+        if (!knot)
+          continue;
+        const auto& eye = (end ? cloth.back () : cloth.front ())[1];
+        ui.curves.add_line (points_value (knot->first),
+                            points_value (knot->second),
+                            points_value (eye.first),
+                            points_value (eye.second),
+                            1.f, thread, alpha, {}, 0, 0, 0,
+                            shade, .55f * alpha, 1.f);
+      }
+    }
+
+    void hammock_band (HeadsUp& ui,
+                       const Lens& lens,
+                       const HammockSite& site,
+                       int end,
+                       bool tied) {
+      const auto& at = site.strap[end];
+      const auto pt = lens.project (at);
+      if (!pt)
+        return;
+      const auto d = std::max (.25f * u::m,
+                               (at - lens.camera.position).magnitude ());
+      const auto width = lens.focal * scalar_value (site.girth[end] / d);
+      const auto [x, y] = *pt;
+      const auto w = std::clamp (width + 2.f * u::pt,
+                                 8.f * u::pt,
+                                 40.f * u::pt);
+      const auto ink = tied ? DisplayColor (1.f, .754f, .238f)
+                            : DisplayColor (.613f, 1.f, .902f);
+      const DisplayColor dark (.027f, .118f, .113f);
+      // Two turns of webbing. The end rises where it wraps the bark.
+      for (const auto dy : { -2.1f * u::pt, 2.1f * u::pt })
+        ui.curves.add_quadratic (points_value (x - w),
+                                 points_value (y - .7f * dy),
+                                 points_value (x),
+                                 points_value (y + dy + 3.f * u::pt),
+                                 points_value (x + w),
+                                 points_value (y + dy),
+                                 1.3f, 1.3f, ink, .97f,
+                                 {}, 0, 0, 0, dark, .87f, 1.3f);
+    }
+  }
+
   void MoppeGame::draw_pointer (render::Renderer& r,
                                 const FrameCamera& camera,
                                 points_t margin) {
@@ -14,11 +124,13 @@ namespace moppe::game {
     const bool examining = wheel.sheet () && p.target.has_value ();
     const bool cursor =
       pointing () && p.hovering && !p.orbiting && !ui.using_gamepad;
+    const auto trees = m_interaction.trees ();
     const auto& line = logic ().m_fishing.line;
     const bool bite =
       !examining && line.phase == Line::Phase::biting && !line.from_boat;
     if (!examining &&
-        (!pointing () || (!cursor && !bite && p.path.empty () && !p.lead)))
+        (!pointing () ||
+         (!cursor && !trees && !bite && p.path.empty () && !p.lead)))
       return;
     const Lens lens (camera, r);
     const bool riding = logic ().m_doing.way == Doing::Way::driving;
@@ -26,9 +138,9 @@ namespace moppe::game {
     const bool parked_cursor =
       riding && (p.road || !p.path.empty ()) &&
       hypot (p.x - p.last_x, p.y - p.last_y) < 5.f * u::pt;
-    const auto prompt = cursor ? pointed_prompt () : std::nullopt;
+    const auto prompt = cursor && !trees ? pointed_prompt () : std::nullopt;
     const auto hit = examining ? p.target
-                     : cursor && !prompt && (!parked_cursor || held)
+                     : cursor && !trees && !prompt && (!parked_cursor || held)
                        ? point_target ()
                        : std::nullopt;
     auto& curves = ui.curves;
@@ -38,6 +150,53 @@ namespace moppe::game {
     constexpr DisplayColor cream (1.f, .957f, .754f);
     constexpr DisplayColor amber (1.f, .785f, .303f);
     constexpr DisplayColor shadow (.073f, .051f, .022f);
+    if (trees && !trees->partners.empty ()) {
+      const auto selected =
+        cursor ? pointed_partner (lens, p.x, p.y, *trees) : -1;
+      // A quiet example remains visible while looking for a tree.
+      // Only a highlighted band can commit a choice.
+      const auto& tie = trees->partners[std::max (selected, 0)];
+      const bool ready = selected >= 0;
+      hammock_ribbon (ui, lens, tie.site, (ready ? 1.f : .48f) * opacity[one]);
+      hammock_band (ui, lens, tie.site, 1 - tie.end, true);
+      for (const auto& other : trees->partners)
+        hammock_band (ui, lens, other.site, other.end, ready && &other == &tie);
+
+      std::string label = "Choose a second tree   /   Esc to cancel";
+      if (ready) {
+        const auto span = (tie.site.strap[1] - tie.site.strap[0]).magnitude () -
+                          tie.site.girth[0] - tie.site.girth[1];
+        const auto dm = std::lround (meters_value (span) * 10.f);
+        label = "Click to hang   /   " + std::to_string (dm / 10) + "." +
+                std::to_string (dm % 10) + " m";
+      }
+      if (const auto* font = ui.hud.font ()) {
+        render::TextStyle style;
+        const auto h = std::clamp (lens.cy * .047f, 12.f * u::pt, 18.f * u::pt);
+        style.size = points_value (h);
+        const auto y = margin + 2.2f * h;
+        const auto half = .5f * font->measure (label, style) * u::pt;
+        curves.add_line (points_value (lens.cx - half),
+                         points_value (y),
+                         points_value (lens.cx + half),
+                         points_value (y),
+                         points_value (.97f * h),
+                         DisplayColor (.029f, .093f, .101f), .86f,
+                         {}, 0, 0, 0, ready ? amber : cream, .76f, .9f);
+        ui.hud.draw_shaded (ui.text, lens.cx, y + .34f * h,
+                            label, style, render::TextAlign::Center);
+      }
+      r.draw_hud (ui.dl);
+      r.draw_hud_curves (curves);
+      r.draw_hud_text (ui.text);
+      return;
+    }
+    if (p.target && p.target->item && (!p.path.empty () || p.search.pending ()))
+      if (const auto* site = std::get_if<HammockSite> (&*p.target->item)) {
+        hammock_ribbon (ui, lens, *site, .73f * opacity[one]);
+        r.draw_hud (ui.dl);
+        ui.dl.clear ();
+      }
     const auto stroke = [&] (const auto& a,
                              const auto& b,
                              DisplayColor colour,

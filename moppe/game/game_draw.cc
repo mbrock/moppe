@@ -43,6 +43,7 @@ namespace moppe {
       // A shaft from a scan can pass right through the cook or sleeper.
       // Let the action finish while the same scan continues to age.
       return m_scan.current ().showing (s.m_total_time) &&
+             !m_interaction.trees () &&
              !m_letters.filming () && !s.m_camp.resting &&
              pan_focus (s.m_camp.pan, s.m_total_time) == proportion_t {} &&
              !line_out (s.m_fishing.line);

@@ -37,6 +37,7 @@ namespace moppe::game {
     constexpr meters_t least_height = 5.0f * u::m;
     constexpr meters_t least_girth = 0.07f * u::m;
     constexpr meters_t most_girth = 0.6f * u::m;
+    constexpr meters_t root_span = hammock_most_span + 2.0f * most_girth;
     constexpr meters_t most_step = 0.7f * u::m;
     constexpr meters_t highest_strap = 2.5f * u::m;
     // Its branches must start above the strap and the head of whoever
@@ -413,10 +414,43 @@ namespace moppe::game {
     return camp.resting ? eased : whole - eased;
   }
 
+  std::vector<HammockTie>
+  hammock_partners (std::span<const mov::Trunk> trunks,
+                    std::uint32_t first,
+                    const terrain::ElevationField& ground) {
+    using namespace camp_parts;
+    std::vector<HammockTie> partners;
+    const auto a = std::ranges::find (trunks, first, &mov::Trunk::tree_index);
+    if (first == mov::Trunk::no_tree || a == trunks.end () ||
+        !finite_trunk (*a) || !carries (*a))
+      return partners;
+    for (const auto& b : trunks) {
+      if (b.tree_index == mov::Trunk::no_tree || b.tree_index == first ||
+          !finite_trunk (b))
+        continue;
+      HammockSite site;
+      if (fits (*a, b, trunks, ground, site)) {
+        const int end = height_of (a->root) > height_of (b.root) ? 0 : 1;
+        partners.push_back ({ b, site, end });
+      }
+    }
+    return partners;
+  }
+
+  bool same_hammock_trees (const HammockSite& a, const HammockSite& b) {
+    const auto matches = [&] (int i, int j) {
+      return (a.strap[i] - b.strap[j]).magnitude () < .12f * u::m &&
+             abs (a.girth[i] - b.girth[j]) < .02f * u::m;
+    };
+    return (matches (0, 0) && matches (1, 1)) ||
+           (matches (0, 1) && matches (1, 0));
+  }
+
   std::optional<HammockSite>
   hammock_site_at (std::span<const mov::Trunk> trunks,
                    const position_t& feet,
-                   const terrain::ElevationField& ground) {
+                   const terrain::ElevationField& ground,
+                   const HammockSite* requested) {
     using namespace camp_parts;
     std::optional<HammockSite> best;
     meters_t best_score = std::numeric_limits<float>::infinity () * u::m;
@@ -426,7 +460,7 @@ namespace moppe::game {
         const mov::Trunk& b = trunks[j];
         const displacement_t between = flat (b.root - a.root);
         const square_meters_t apart2 = dot_m2 (between, between);
-        if (apart2 < 1.0f * u::m2 || apart2 > 49.0f * u::m2)
+        if (apart2 < 1.0f * u::m2 || apart2 > root_span * root_span)
           continue;
         // Standing between them: along the middle of the line, and near it.
         const displacement_t to = flat (feet - a.root);
@@ -437,7 +471,8 @@ namespace moppe::game {
         if (off > 1.5f * u::m)
           continue;
         HammockSite site;
-        if (!fits (a, b, trunks, ground, site))
+        if (!fits (a, b, trunks, ground, site) ||
+            (requested && !same_hammock_trees (site, *requested)))
           continue;
         const meters_t score =
           off +
@@ -470,7 +505,7 @@ namespace moppe::game {
     std::ranges::sort (sorted, [] (const mov::Trunk& a, const mov::Trunk& b) {
       return east_of (a.root) < east_of (b.root);
     });
-    constexpr meters_t window = hammock_most_span + 2.0f * most_girth;
+    constexpr meters_t window = root_span;
     // The crown standing over a place: each tree round it by the depth of
     // its crown over its distance, found by a walk through the order from
     // where the place's x falls.
@@ -541,7 +576,7 @@ namespace moppe::game {
     std::ranges::sort (sorted, [] (const mov::Trunk& a, const mov::Trunk& b) {
       return east_of (a.root) < east_of (b.root);
     });
-    constexpr meters_t window = hammock_most_span + 2.0f * most_girth;
+    constexpr meters_t window = root_span;
     struct Found {
       meters_t distance;
       std::size_t a, b;
@@ -580,6 +615,18 @@ namespace moppe::game {
       sites.push_back (f.site);
     }
     return sites;
+  }
+
+  HammockOutline hammock_outline (const HammockSite& site) {
+    using namespace camp_parts;
+    const auto shape = shape_of (site, {}, {});
+    HammockOutline outline { { shape.hang[0], shape.hang[1] } };
+    for (std::size_t i = 0; i < outline.cloth.size (); ++i) {
+      const auto t = float (i) / (outline.cloth.size () - 1) * proportion[one];
+      for (int j = 0; j < 3; ++j)
+        outline.cloth[i][j] = shape.cloth (t, (j - 1.f) * span_coordinate[one]);
+    }
+    return outline;
   }
 
   void draw_hammock (render::DrawList& dl,

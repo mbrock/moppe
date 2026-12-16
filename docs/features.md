@@ -146,8 +146,11 @@ build, test, and change the code; read this when working on a feature.
   Click the float when it dives or click **Strike!** at the bottom.
   Choose **At hand** in the pack to light a fire. Bring fish, eggs or
   mushrooms and click the fire for **Cook**. Click the pan to turn the
-  food, then to eat. Click a hung hammock to lie down. Click again to
-  get up. The on-screen prompts for these actions are buttons too.
+  food, then to eat. Click a bare trunk and choose **Hang hammock**.
+  The first tree wears a gold band. Hover another marked trunk to
+  preview the cloth and its span. Click it to walk over and hang the
+  bed, or right-click to cancel. Click a hung hammock to lie down.
+  Click again to get up. The on-screen prompts are buttons too.
   [Try the cast](adventure.md#a-place-to-stand-and-a-place-to-cast)
   with the staged bank and manual controls.
   **Letters from Signe** offers four little stories to carry with
@@ -245,10 +248,11 @@ build, test, and change the code; read this when working on a feature.
   `W`/`A`/`S`/`D`, `E`, and `F` are QWERTY key positions on every layout
   (on Dvorak, `,` `A` `O` `E`, `.`, and `U`); the other letters go by
   what they type.
-- Camp (`moppe/game/camp.hh`): on foot, standing between two trees 2.6 to
-  5.2 m apart whose trunks are bare to above head height (birches mostly;
-  a spruce keeps its skirts) on nearly level ground, `R` hangs the
-  hammock, and `R` beside it takes it down. `E` beside it lies down and
+- Camp (`moppe/game/camp.hh`). On nearly level ground, find two trees
+  with 2.6 to 6 m between their trunks and bare bark above head height.
+  Birches are a good bet. Spruces tend to keep their low branches.
+  Press `R` between the trees to hang the hammock and `R` beside it
+  to take it down. `E` beside it lies down and
   `E` (or `F`, or `Space`) gets up; lying there the view looks up through
   the crowns, the mouse looks about, `A`/`D` rock it, and after a few
   seconds the hours run forty times as fast (one every three seconds; the

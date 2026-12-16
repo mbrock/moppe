@@ -348,6 +348,9 @@ namespace moppe {
         m_point.y = y;
         if (button == platform::PointerButton::Primary)
           point_click ();
+        else if (button == platform::PointerButton::Secondary &&
+                 m_interaction.trees ())
+          finish_interaction (false);
         else if (button == platform::PointerButton::Secondary)
           m_point.cancel_route ();
         return;
@@ -930,6 +933,15 @@ namespace moppe {
         if (down)
           wheel_key (k, pad);
         return;
+      }
+
+      if (down && m_interaction.trees ()) {
+        if (k == Key::Escape || k == Key::Backspace) {
+          finish_interaction (false);
+          return;
+        }
+        if (k == Key::Q || k == Key::L || k == Key::M || k == Key::G)
+          m_interaction.withdraw ();
       }
 
       if (k == Key::Q && down && !m_heads_up.multiplayer_open &&

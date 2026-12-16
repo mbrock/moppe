@@ -65,12 +65,64 @@ namespace moppe::game {
       return lit && gap (*lit, at) < .15f * u::m;
     }
 
-    bool same_pair (const HammockSite& a, const HammockSite& b) {
-      for (int i : { 0, 1 })
-        if (gap (a.strap[0], b.strap[i]) < .12f * u::m &&
-            gap (a.strap[1], b.strap[1 - i]) < .12f * u::m)
-          return true;
-      return false;
+    // Closest point on the bare stem to this ray. Deliberately leave
+    // the canopy and the ground between stems free for ordinary walks.
+    struct TrunkPick {
+      meters_t depth;
+      proportion_t miss;
+    };
+
+    std::optional<TrunkPick> pick_trunk (const Lens& lens,
+                                         direction_t ray,
+                                         const mov::Trunk& tree,
+                                         points_t slop) {
+      if (tree.tree_index == mov::Trunk::no_tree)
+        return {};
+      const auto top = std::min (tree.clear, 4.8f * u::m);
+      if (top < .25f * u::m)
+        return {};
+      const auto v = position_value (tree.root) -
+                     position_value (lens.camera.position);
+      const auto& stem = direction_value (tree.axis);
+      const auto& line = direction_value (ray);
+      const auto c = dot (stem, line);
+      const auto up = (c * dot (v, line) - dot (v, stem)) /
+                      std::max (.0001f, 1.f - c * c);
+      const auto along_stem = std::clamp (up * u::m, .25f * u::m, top);
+      const auto to = v + stem * meters_value (along_stem);
+      const auto d = dot (to, line) * u::m;
+      if (d <= .1f * u::m)
+        return {};
+      const auto reach = tree.radius + d * scalar_value (slop / lens.focal);
+      const auto miss = length (to - line * meters_value (d)) * u::m;
+      if (miss > reach)
+        return {};
+      return TrunkPick { d, scalar_value (miss / reach) * proportion[one] };
+    }
+
+    int pointed_partner (const Lens& lens,
+                         points_t x,
+                         points_t y,
+                         const HammockTree& tree) {
+      const auto ray = lens.ray (x, y);
+      auto best = 1.f * proportion[one];
+      int selected = -1;
+      for (std::size_t i = 0; i < tree.partners.size (); ++i) {
+        const auto& partner = tree.partners[i];
+        const auto pick = pick_trunk (lens, ray, partner.tree, 13.f * u::pt);
+        if (pick && pick->miss < best) {
+          best = pick->miss;
+          selected = int (i);
+        }
+      }
+      return selected;
+    }
+
+    std::vector<HammockTie> partners (const WorldGround& ground,
+                                      position_t at,
+                                      std::uint32_t id) {
+      return hammock_partners (
+        ground.trunks.gather (at, 9.f * u::m), id, ground.elevation_field ());
     }
 
     // Sweep the same resident colliders as the walker, following the
@@ -151,7 +203,7 @@ namespace moppe::game {
         PointTarget target { tag->at, tag->item };
         if (const auto* pair = std::get_if<HammockSite> (&*target.item);
             pair && camp.hung) {
-          if (!same_pair (*pair, camp.hammock))
+          if (!same_hammock_trees (*pair, camp.hammock))
             return {};
           target.item = HungBed {};
         }
@@ -346,6 +398,40 @@ namespace moppe::game {
         offer ({ m_places.nests[i].at,
                  NestBox { i, int (logic ().m_nests[i].eggs) } },
                .33f * u::m);
+    if ((!hit || !hit->item) && !camp.hung && !line_out (line) &&
+        !m_point.pull.dragging) {
+      // Only gather cells along the pick. Bearing trees are fairly thin,
+      // so allow a little extra space, less than for the second strap.
+      const auto midway = .5f * depth;
+      const auto stems = ground.trunks.gather (probe (midway),
+                                                midway + 1.f * u::m);
+      const auto walker = session ().subject_position ();
+      const auto sight = dot (position_value (walker) - position_value (eye),
+                              direction_value (lens.ahead)) *
+                         u::m;
+      const auto ahead = dot (direction_value (ray), direction_value (lens.ahead));
+      const mov::Trunk* first = nullptr;
+      auto nearest = depth + .25f * u::m;
+      for (const auto& tree : stems) {
+        const auto pick = pick_trunk (lens, ray, tree, .45f * slop);
+        // The adventure camera parts trunks in front of the walker.
+        if (!pick || pick->depth > nearest ||
+            (ahead > .8f && pick->depth * ahead < sight - .75f * u::m))
+          continue;
+        first = &tree;
+        nearest = pick->depth;
+      }
+      if (first) {
+        auto choices = partners (ground, first->root, first->tree_index);
+        if (!choices.empty ())
+          hit = PointTarget {
+            first->point (1.45f * u::m),
+            HammockTree { first->tree_index,
+                          static_cast<render::ForestSpecies> (first->species),
+                          std::move (choices) }
+          };
+      }
+    }
     return hit;
   }
 
@@ -413,6 +499,29 @@ namespace moppe::game {
                scan_reach + 2.f * u::m;
     }
     const auto& camp = logic ().m_camp;
+    if (const auto* tree = std::get_if<HammockTree> (&item)) {
+      if (camp.hung || camp.resting || line_out (logic ().m_fishing.line))
+        return false;
+      const auto live = pointing_detail::partners (world_ground (),
+                                                   target.at,
+                                                   tree->id);
+      return !live.empty () &&
+             std::ranges::all_of (tree->partners, [&] (const HammockTie& seen) {
+               return std::ranges::any_of (live, [&] (const HammockTie& now) {
+                 return seen.tree.tree_index == now.tree.tree_index &&
+                        same_hammock_trees (seen.site, now.site);
+               });
+             });
+    }
+    if (const auto* site = std::get_if<HammockSite> (&item)) {
+      const auto ground = world_ground ();
+      return !camp.hung && !camp.resting &&
+             hammock_site_at (ground.trunks.gather (target.at, 8.f * u::m),
+                              target.at,
+                              ground.elevation_field (),
+                              site)
+               .has_value ();
+    }
     if (std::holds_alternative<HungBed> (item))
       return camp.hung && !camp.resting &&
              pointing_detail::gap (hammock_middle (camp.hammock), target.at) <
@@ -509,9 +618,18 @@ namespace moppe::game {
     auto& wheel = m_heads_up.wheel;
     auto& p = m_point;
     const bool pad = wheel.controller ();
+    const auto trees = m_interaction.trees ();
     if (!interaction_present ())
       m_interaction.withdraw ();
-    else if (!m_interaction.answer (
+    else if (trees) {
+      if (!accept)
+        m_interaction.withdraw ();
+      else if (!p.view || !m_interaction.tie (
+                            trees,
+                            pointing_detail::pointed_partner (
+                              { *p.view, *m_renderer }, p.x, p.y, *trees)))
+        return;
+    } else if (!m_interaction.answer (
                wheel.sheet (), accept ? wheel.index () : wheel.count () - 1))
       return;
     if (const auto sheet = m_interaction.current ()) {
@@ -520,6 +638,11 @@ namespace moppe::game {
     }
     wheel.close ();
     m_live_input.clear ();
+    if (m_interaction.trees ()) {
+      p.mode = logic ().m_doing;
+      sync_pointer_capture ();
+      return;
+    }
     const auto choice = m_interaction.outcome ().value_or (Decision {});
     switch (choice.kind) {
     case Decision::walk:
@@ -573,6 +696,11 @@ namespace moppe::game {
     case Decision::camp:
       take_offer (choice.act);
       break;
+    case Decision::hang:
+      p.target = PointTarget { hammock_middle (choice.hammock), choice.hammock };
+      p.fast = false;
+      point_route ();
+      break;
     case Decision::carry:
       m_letters.carry (
         choice.letter, choice.reading, logic (), m_heads_up.map.route ());
@@ -608,6 +736,10 @@ namespace moppe::game {
 
   void MoppeGame::point_click () {
     auto& p = m_point;
+    if (m_interaction.trees ()) {
+      finish_interaction (true);
+      return;
+    }
     if (const auto prompt = pointed_prompt ()) {
       if (prompt->action) {
         p.cancel_route ();
@@ -824,8 +956,12 @@ namespace moppe::game {
     const bool postcard =
       m_letters.filming () && m_letters.carried () == Letter::postcard;
     if (manual || (!pointing () && !postcard) || p.mode != logic ().m_doing ||
-        input.cycle_camera)
+        input.cycle_camera || (foot && input.hang_hammock)) {
+      if (m_interaction.trees ())
+        m_interaction.withdraw ();
       p.cancel_route ();
+    } else if (m_interaction.trees () && !interaction_present ())
+      m_interaction.withdraw ();
     if (p.from_dial) {
       const auto& camp = logic ().m_camp;
       const auto now = logic ().m_total_time;
@@ -920,7 +1056,10 @@ namespace moppe::game {
       p.path.clear ();
       return;
     }
-    if (last && action && !fish && gap (goal, here) < 5.f * u::m) {
+    const auto* trees = last && action ? std::get_if<HammockSite> (&*action)
+                                       : nullptr;
+    if (last && action && !fish &&
+        gap (goal, here) < (trees ? 1.15f : 5.f) * u::m) {
       if (!target_present (*p.target)) {
         p.path.clear ();
         return;
@@ -929,20 +1068,20 @@ namespace moppe::game {
       const auto* vehicle = std::get_if<Machine> (&*action);
       const auto* cap = std::get_if<Specimen> (&*action);
       const auto* box = std::get_if<NestBox> (&*action);
-      const auto* trees = std::get_if<HammockSite> (&*action);
-      const auto& site = logic ().m_hammock_at_hand;
-      for (const auto& a : affordances (s, surface (), &around)) {
+      auto directed = around;
+      if (trees)
+        directed.hammock_aim = *trees;
+      for (const auto& a : affordances (s, surface (), &directed)) {
         if ((vehicle && a.verb == V::take && a.machine == *vehicle) ||
             (cap && a.verb == V::pick && a.object == cap->site) ||
             (box && a.verb == V::take_egg && a.object == box->site) ||
-            (a.verb == V::hang_hammock && trees && site &&
-             same_pair (*trees, *site)) ||
+            (a.verb == V::hang_hammock && trees) ||
             camp_offer (*action, p.target->at, a, s, around)) {
           if (a.refused) {
             p.path.clear ();
             return;
           }
-          perform (s, surface (), &around, a);
+          perform (s, surface (), &directed, a);
           p.path.clear ();
           return;
         }

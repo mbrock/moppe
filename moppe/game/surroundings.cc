@@ -115,15 +115,7 @@ namespace moppe::game {
                    position_value (*logic.m_hammock_sought_from)) < 0.3f * 0.3f)
         return;
       logic.m_hammock_sought_from = feet;
-      const std::vector<mov::Trunk> near =
-        around.trunks ? around.trunks->gather (feet, 8.0f * u::m)
-                      : std::vector<mov::Trunk> ();
-      const map::SurfaceGeometry& surface = *around.surface;
-      logic.m_hammock_at_hand =
-        hammock_site_at (near, feet, [&surface] (const plan_position_t& at) {
-          return spatial::sample<terrain::surface_elevation> (
-            surface, at_height (at, 0.0f * u::m));
-        });
+      logic.m_hammock_at_hand = hammock_in_reach (session, around);
     }
 
     // What fries in the pan gives off a little steam, and then smoke.
@@ -457,6 +449,27 @@ namespace moppe::game {
                     const plan_position_t& at) {
     return spatial::sample<terrain::surface_elevation> (
       surface, at_height (at, 0.0f * u::m));
+  }
+
+  std::optional<HammockSite> hammock_in_reach (const GameSession& session,
+                                               const Surroundings& around) {
+    if (!around.surface || !around.trunks)
+      return {};
+    const auto feet = session.walker ().position ();
+    const auto trees = around.trunks->gather (feet, 8.f * u::m);
+    // The trees and scanner stand on refined land when it is present.
+    // A ridge on the coarse map can be above the entire clearing.
+    const auto* fine = mov::attached_refinement (*around.surface);
+    return hammock_site_at (
+      trees,
+      feet,
+      [&] (plan_position_t at) {
+        if (fine)
+          if (const auto height = fine->sample_height (at))
+            return *height;
+        return ground_height_at (*around.surface, at);
+      },
+      around.hammock_aim ? &*around.hammock_aim : nullptr);
   }
 
   bool beside_hammock (const GameSession& session) {
@@ -1049,13 +1062,21 @@ namespace moppe::game {
     tend_line (logic.m_fishing, logic.m_total_time, true);
   }
 
-  void hang_hammock (GameSession& session) {
+  void hang_hammock (GameSession& session, const Surroundings& around) {
     GameLogicState& logic = session.logic ();
-    if (!logic.m_hammock_at_hand)
+    // A harvester can remove either tree even while the walker stands
+    // still. Recheck at the instant a hand reaches for the strap.
+    auto directed = around;
+    if (!directed.hammock_aim)
+      directed.hammock_aim = logic.m_hammock_at_hand;
+    if (!directed.hammock_aim)
+      return;
+    const auto site = hammock_in_reach (session, directed);
+    if (!site)
       return;
     Camp& camp = logic.m_camp;
     camp.hung = true;
-    camp.hammock = *logic.m_hammock_at_hand;
+    camp.hammock = *site;
     camp.swing = 0.0f * u::rad;
     camp.swing_rate = 0.5f * u::rad / u::s;
   }

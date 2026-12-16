@@ -3,8 +3,9 @@
 
 #include <moppe/game/affordances.hh>
 #include <moppe/game/basket.hh>
-#include <moppe/game/camp_state.hh>
+#include <moppe/game/camp.hh>
 #include <moppe/game/letters.hh>
+#include <moppe/render/forest_kinds.hh>
 
 #include <memory>
 #include <optional>
@@ -29,6 +30,12 @@ namespace moppe::game {
   struct Campfire {
     bool provisions;
   };
+  struct HammockTree {
+    std::uint32_t id;
+    render::ForestSpecies species;
+    std::vector<HammockTie> partners;
+  };
+  using TreeChoice = std::shared_ptr<const HammockTree>;
   struct HungBed {};
   struct Backpack {};
   struct Directions;
@@ -41,6 +48,7 @@ namespace moppe::game {
                                Specimen,
                                NestBox,
                                HammockSite,
+                               HammockTree,
                                FishingSpot,
                                Campfire,
                                HungBed,
@@ -75,6 +83,7 @@ namespace moppe::game {
       scan,
       equipment,
       camp,
+      hang,
       carry,
       file,
       pin,
@@ -84,6 +93,7 @@ namespace moppe::game {
     Letter letter = Letter::cork;
     Reading reading = Reading::quiet;
     std::shared_ptr<const PostedRoute> route {};
+    HammockSite hammock {};
   };
 
   class Interaction {
@@ -93,6 +103,9 @@ namespace moppe::game {
 
     void show (Subject subject, Pack pack = {});
     Sheet current () const;
+    // The second question can be painted directly on the trees.
+    TreeChoice trees () const;
+    bool tie (const TreeChoice& seen, int index);
     // A withdrawn or already answered question rejects a stale tap.
     bool answer (const Sheet& seen, int index);
     void withdraw ();

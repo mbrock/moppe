@@ -60,6 +60,9 @@ namespace moppe::game {
     std::optional<clock_time_t> companion_clock;
     // A single, directed cast from the bank. Empty for free fishing.
     std::optional<position_t> cast_aim;
+    // The pair picked in the clearing or by Q. A selection must pass
+    // the same reach and clearance checks as the ordinary R button.
+    std::optional<HammockSite> hammock_aim;
   };
 
   // Lying in the hammock the hours run forty times as fast: one goes by
@@ -87,6 +90,8 @@ namespace moppe::game {
 
   // Within a step of the hung hammock, beside its length.
   bool beside_hammock (const GameSession& session);
+  std::optional<HammockSite> hammock_in_reach (const GameSession& session,
+                                               const Surroundings& around);
   // Nearest convivial ViewBench or Campsite fireside bench within reach.
   std::optional<PlaceRest> bench_at_hand (const GameSession& session,
                                           const Surroundings& around);
@@ -167,7 +172,7 @@ namespace moppe::game {
   void cook (GameSession& session, const Surroundings& around);
   void cast (GameSession& session, const Surroundings& around);
   void tend_line_by_hand (GameSession& session);
-  void hang_hammock (GameSession& session);
+  void hang_hammock (GameSession& session, const Surroundings& around);
   void take_down_hammock (GameSession& session);
   void lie_down (GameSession& session);
   void sit_bench (GameSession& session, const PlaceRest& spot);

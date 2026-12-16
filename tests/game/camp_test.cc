@@ -123,6 +123,106 @@ MOPPE_TEST (the_head_lies_toward_the_higher_root) {
   MOPPE_CHECK_NEAR (direction_value (hammock_along (*site))[0], -1.0f, 1e-5f);
 }
 
+MOPPE_TEST (a_tree_offers_all_clear_spans_and_the_preview_matches_the_bed) {
+  std::vector<mov::Trunk> trees { camp_test_birch (100, 100, 10.1f),
+                                  camp_test_birch (106.1f, 100),
+                                  camp_test_birch (100, 104),
+                                  camp_test_birch (93.5f, 100),
+                                  camp_test_spruce (100, 96) };
+  for (std::size_t i = 0; i < trees.size (); ++i)
+    trees[i].tree_index = std::uint32_t (i);
+  const auto choices = hammock_partners (trees, 0, camp_test_level);
+  MOPPE_CHECK (choices.size () == 2);
+  MOPPE_CHECK (choices[0].tree.tree_index == 1 && choices[0].end == 0);
+  MOPPE_CHECK (choices[1].tree.tree_index == 2);
+  MOPPE_CHECK (hammock_partners (trees, 4, camp_test_level).empty ());
+  MOPPE_CHECK (hammock_partners (trees, 999, camp_test_level).empty ());
+  const auto& site = choices[0].site;
+  const auto middle = hammock_middle (site);
+  const auto scanned = hammock_sites_near (
+    trees, middle, .5f * u::m, camp_test_level);
+  MOPPE_CHECK (scanned.size () == 1);
+  MOPPE_CHECK (same_hammock_trees (site, scanned.front ()));
+  const auto ordinary = hammock_site_at (trees, middle, camp_test_level);
+  MOPPE_CHECK (ordinary && same_hammock_trees (site, *ordinary));
+
+  const auto outline = hammock_outline (site);
+  const auto& seat = outline.cloth[outline.cloth.size () / 2];
+  MOPPE_CHECK (y_of (seat[1]) < y_of (seat[0]));
+  MOPPE_CHECK (y_of (seat[1]) < y_of (middle) - .55f * u::m);
+  MOPPE_CHECK (y_of (seat[1]) > 10.6f * u::m);
+  MOPPE_CHECK ((seat[0] - seat[2]).magnitude () > .75f * u::m);
+  for (const auto& end : { outline.cloth.front (), outline.cloth.back () })
+    MOPPE_CHECK ((end[0] - end[2]).magnitude () < .002f * u::m);
+
+  // A boulder can obstruct the span but cannot serve as a tree.
+  auto boulder = camp_test_birch (103, 100);
+  boulder.height = 1.f * u::m;
+  trees.push_back (boulder);
+  const auto left = hammock_partners (trees, 0, camp_test_level);
+  MOPPE_CHECK (left.size () == 1 && left.front ().tree.tree_index == 2);
+  MOPPE_CHECK (!hammock_site_at (trees, middle, camp_test_level, &site));
+}
+
+MOPPE_TEST (hanging_after_a_walk_rechecks_the_chosen_pair_not_the_nearest) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  std::vector<mov::Trunk> trees { camp_test_birch (100, 100, 0),
+                                  camp_test_birch (106, 100, 0),
+                                  camp_test_birch (103, 97, 0),
+                                  camp_test_birch (103, 103, 0) };
+  for (std::size_t i = 0; i < trees.size (); ++i)
+    trees[i].tree_index = std::uint32_t (i);
+  mov::TrunkField field;
+  field.set_trunks (trees, {});
+  const auto chosen = hammock_partners (trees, 0, [] (plan_position_t) {
+    return terrain::surface_elevation_point (0.f * u::m);
+  });
+  MOPPE_CHECK (!chosen.empty ());
+  const auto& aim = chosen.front ().site;
+  auto& state = session.logic ();
+  Surroundings around { .world = &world,
+                         .surface = &surface,
+                         .trunks = &field };
+  const auto stand = [&] (float z) {
+    session.walker ().spawn (position (Vec3 (103, 0, z)),
+                             unit_direction (Vec3 (0, 0, 1)));
+  };
+  stand (100.5f);
+  state.m_hammock_at_hand = hammock_in_reach (session, around);
+  MOPPE_CHECK (state.m_hammock_at_hand.has_value ());
+  MOPPE_CHECK (!same_hammock_trees (*state.m_hammock_at_hand, aim));
+  state.m_canteen.state = Canteen::State::raw;
+  const auto hang = [&]() -> std::optional<Affordance> {
+    for (const auto& a : affordances (session, surface, &around))
+      if (a.verb == Affordance::Verb::hang_hammock)
+        return a;
+    return {};
+  };
+  MOPPE_CHECK (!hang ()); // R still filters the water.
+  around.hammock_aim = aim;
+  stand (110);
+  MOPPE_CHECK (!hang ());
+  stand (100.5f);
+  const auto offer = hang ();
+  MOPPE_CHECK (offer.has_value ());
+  perform (session, surface, &around, *offer);
+  MOPPE_CHECK (state.m_camp.hung);
+  MOPPE_CHECK (same_hammock_trees (state.m_camp.hammock, aim));
+  MOPPE_CHECK (state.m_canteen.state == Canteen::State::raw);
+  take_down_hammock (session);
+  MOPPE_CHECK (field.remove_tree (1));
+  MOPPE_CHECK (!hang ());
+  perform (session, surface, &around, *offer);
+  MOPPE_CHECK (!state.m_camp.hung);
+}
+
 MOPPE_TEST (the_nearest_site_prefers_open_sky_when_asked) {
   // A pair close by among spruce, and one farther off in the open.
   std::vector<mov::Trunk> trees = { camp_test_birch (100.0f, 100.0f),

@@ -233,6 +233,49 @@ MOPPE_TEST (the_pack_remembers_the_moment_it_was_opened) {
   MOPPE_CHECK (!next.same_offer (turn));
 }
 
+MOPPE_TEST (the_second_tree_is_a_live_question_owned_by_the_first) {
+  using namespace game;
+  HammockTree birch { 17, render::ForestSpecies::Broadleaf, {} };
+  Interaction play;
+  play.show (birch);
+  MOPPE_CHECK (play.current ()->form == ActionSheet::Form::notes);
+  MOPPE_CHECK (!play.trees ());
+  for (int i = 0; i != 2; ++i) {
+    HammockTie tie;
+    tie.tree.tree_index = 32 + i;
+    tie.site.strap[0] = position (Vec3 (0, 1.5f, 20));
+    tie.site.strap[1] = position (Vec3 (4, 1.5f, 20 + i));
+    birch.partners.push_back (tie);
+  }
+  play.show (birch);
+  const auto dial = play.current ();
+  MOPPE_CHECK (dial->title == "Birch");
+  MOPPE_CHECK (dial->options.front ().icon.kind == WheelAction::hammock);
+  MOPPE_CHECK (dial->options.front ().label == "Hang hammock");
+  MOPPE_CHECK (play.answer (dial, 0));
+  const auto first = play.trees ();
+  MOPPE_CHECK (first && !play.current () && !play.outcome ());
+  MOPPE_CHECK (first->id == 17 && first->partners.size () == 2);
+  MOPPE_CHECK (!play.answer (dial, 0));
+  MOPPE_CHECK (!play.tie (first, -1) && !play.tie (first, 2));
+  play.withdraw ();
+  MOPPE_CHECK (!play.trees () && play.outcome ()->kind == Decision::cancel);
+  MOPPE_CHECK (!play.tie (first, 0));
+
+  // Return via the field notes. Even the same choices at the same
+  // location are a new offer, immune to an old click.
+  play.show (birch);
+  MOPPE_CHECK (play.answer (play.current (), 1));
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  const auto next = play.trees ();
+  MOPPE_CHECK (next && !play.tie (first, 1));
+  MOPPE_CHECK (play.tie (next, 1));
+  MOPPE_CHECK (!play.trees () && !play.tie (next, 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::hang);
+  MOPPE_CHECK (same_hammock_trees (play.outcome ()->hammock,
+                                   birch.partners[1].site));
+}
+
 MOPPE_TEST (the_lens_only_leans_around_a_blocked_subject_with_a_clear_sweep) {
   const auto eye = position (Vec3 (31007, 15, 52000));
   const auto target = position (Vec3 (31007, 10.48f, 52007));

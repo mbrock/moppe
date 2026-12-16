@@ -203,7 +203,12 @@ namespace moppe::game {
             list.push_back ({ .verb = Verb::take_down_hammock,
                               .button = Button::hammock,
                               .prompted = false });
-          else if (logic.m_canteen.state == Canteen::State::raw)
+          else if (around.hammock_aim) {
+            // A deliberate pair choice is independent of which camp
+            // action currently owns R, including a filled canteen.
+            if (!logic.m_camp.hung && hammock_in_reach (session, around))
+              list.push_back ({ .verb = Verb::hang_hammock });
+          } else if (logic.m_canteen.state == Canteen::State::raw)
             list.push_back ({ .verb = Verb::filter_water,
                               .button = Button::hammock,
                               .prompted = !beacon });
@@ -586,7 +591,7 @@ namespace moppe::game {
       use_computer (session, ComputerStationKind::radar);
       return;
     case Verb::hang_hammock:
-      hang_hammock (session);
+      hang_hammock (session, *around);
       return;
     case Verb::take_down_hammock:
       take_down_hammock (session);

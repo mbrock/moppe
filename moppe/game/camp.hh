@@ -22,6 +22,7 @@
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/domain.hh>
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <span>
@@ -34,16 +35,33 @@ namespace moppe::game {
 
   // How far apart the bark of two trees may be for the hammock, metres.
   inline constexpr meters_t hammock_least_span = 2.6f * u::m;
-  inline constexpr meters_t hammock_most_span = 5.2f * u::m;
+  inline constexpr meters_t hammock_most_span = 6.0f * u::m;
+
+  // A tree can have several good neighbours. Keep every one here,
+  // even when Q would show just one pair to keep the labels apart.
+  struct HammockTie {
+    mov::Trunk tree;
+    HammockSite site;
+    int end = 0; // the strap on this neighbour, after ordering by height
+  };
+  [[nodiscard]] std::vector<HammockTie>
+  hammock_partners (std::span<const mov::Trunk> trunks,
+                    std::uint32_t first,
+                    const terrain::ElevationField& ground);
+
+  // The head and foot can swap if level trunks arrive in another order.
+  bool same_hammock_trees (const HammockSite& a, const HammockSite& b);
 
   // The pair of trees among `trunks` that someone standing at `feet` is
   // between, if they would take a hammock: the right distance apart, tall
   // and stout enough, their roots nearly level, and nothing standing or
-  // rising between them.
+  // rising between them. With a requested pair, never silently substitute
+  // a nearer one, even if the two lines cross at the walker's feet.
   [[nodiscard]] std::optional<HammockSite>
   hammock_site_at (std::span<const mov::Trunk> trunks,
                    const position_t& feet,
-                   const terrain::ElevationField& ground);
+                   const terrain::ElevationField& ground,
+                   const HammockSite* requested = nullptr);
 
   // The fit pair nearest `near`, wherever its trees stand among `trunks`.
   // `shade` is how much farther off a pair counts for each unit of crown
@@ -84,6 +102,14 @@ namespace moppe::game {
                      const HammockSite& site,
                      proportion_t load,
                      radians_t swing);
+
+  // Cross sections of the empty hammock, from hem to hem. The placement
+  // preview uses the same cloth, sag and gathers as the real bed.
+  struct HammockOutline {
+    position_t knots[2];
+    std::array<std::array<position_t, 3>, 25> cloth;
+  };
+  HammockOutline hammock_outline (const HammockSite& site);
 
   // The hiker lying in it on their back, hands on their belly, looking
   // along `gaze`.

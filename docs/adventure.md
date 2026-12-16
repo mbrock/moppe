@@ -40,6 +40,23 @@ keys below the glass and place the current action beside it.
   actual species and the actions page comes from what is possible here.
   The existing action dispatcher remains responsible for effects.
 
+## Two trees for the night
+
+Point at the bare trunk of a birch or pine and choose **Hang hammock**.
+The first band is gold. Pale bands mark all the trunks that could take
+the other end. Hover a marked tree to see where the straps and fabric
+will hang. Click to send the hiker over, or press Escape or right-click
+to put the hammock away. You can still orbit to see around the trees.
+
+The dial hands the next question to the clearing. The same NXT thread
+owns both. A click can answer only the particular set of trees on offer.
+Q marks just one pair per tree to avoid crowding its labels. Here the
+player can try every clear span from the first trunk, up to 6 m between
+the bark. The preview samples the same sag and gathers as the real bed.
+On arrival the ordinary camp action checks the terrain and both trees
+again. If someone has cut one down, the hiker keeps the hammock in the
+pack even when another pair happens to be closer.
+
 ## A place to stand and a place to cast
 
 Click a patch of open water, then **Cast a line**. The pick ray meets
