@@ -2,8 +2,9 @@
 
 #include "nxtrt/buffer-core.hpp"
 #include "nxtrt/land.hpp"
-#include "nxtrt/deck.hpp"
-#include "nxtrt/task/root.hpp"
+// feed<T> can instantiate out-of-line coroutine bodies even for a
+// synchronous farm. Include the definitions that connect tasks to decks.
+#include "nxtrt/task.hpp"
 #include "nxtrt/alloc_trace.hpp"
 
 #include <algorithm>
