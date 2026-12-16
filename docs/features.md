@@ -345,6 +345,12 @@ build, test, and change the code; read this when working on a feature.
   ground, and `T` near it puts it out; it throws sparks and smoke and
   lights what stands round it (the renderer's one point light,
   `FrameParams::lamp_*`). The camp is `GameLogicState::m_camp`.
+  Seated by a campsite's hot fire, press `T` with a canteen of raw
+  water and the pan off the fire to pour it on the stones. Wait for
+  the sitter to settle and the fire to burn strongly. Steam, sound
+  and the change in breathing begin when water reaches the stones.
+  The canteen empties. Allow nine seconds between pours. Film the
+  whole sequence with `tools/record /tmp/steam.mp4 steam --sound full`.
 - Picking a mushroom bends the hiker down and carries the cap into
   the basket. Edible caps in reach take priority over fly agarics. A
   warning never blocks a hammock or other nearby action. Picking a cap
@@ -422,6 +428,10 @@ build, test, and change the code; read this when working on a feature.
   view on open ground with a walk, run, running jump, stop, pivot,
   standing jump and backstep. Start a second client with
   `MOPPE_WALK=gait:pair` on the same world to use the next lane.
+  Use the [body studies](animation.md) for standing, sprint and recovery,
+  a seat or a passenger-side entry. For the [material studies](model-materials.md),
+  `materials` moves from eyes to backpack and `tailoring` follows a strap
+  from the buckle to the shoulder. Both are `tools/record` scenes.
   `MOPPE_DEMO=f5_pickup` looks down at the wheel from the driver's seat.
   `MOPPE_DEMO=water_filter` shows the hands filtering and drinking.
 - Names and fingerposts (`moppe/game/place_names.*`,

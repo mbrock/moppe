@@ -1,0 +1,175 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pillow>=10.4"]
+# ///
+"""Put the actor's three live signals below an uncut take.
+
+  MOPPE_BODY_REPORT=1 tools/record run.mp4 recovery --sound full 2>run.log
+  tools/reel-body run.mp4 run.log breathing.mp4
+  tools/reel-body --needs camp.mp4 camp.log after-rain.mp4
+
+A row corresponds to an accepted video frame. No interpolation or cycle
+synthesis, even when the editor starts in mid-action. Leave audio intact.
+"""
+import argparse
+from dataclasses import dataclass
+from fractions import Fraction
+import json
+from pathlib import Path
+import math
+import subprocess
+
+from PIL import Image, ImageDraw, ImageFont
+
+
+@dataclass(frozen=True)
+class Sample:
+  t: float
+  way: float
+  breath_phase: float
+  breaths: float
+  air: float
+  depth: float
+  intake: float
+  release: float
+  held: float
+  heart_phase: float
+  bpm: float
+  pulse: float
+  tension: float
+  arousal: float
+  stamina: float
+  fatigue: float
+  hunger: float
+  sauna: float
+  wet: float
+
+
+def read(log):
+  rows = []
+  for i, line in enumerate(log.read_text(errors="replace").splitlines(), 1):
+    if not line.startswith("body "):
+      continue
+    values = [float(s) for s in line.split()[1:]]
+    if len(values) != len(Sample.__annotations__) or not all(
+        math.isfinite(x) for x in values):
+      raise ValueError(f"{log} line {i} has an invalid body sample")
+    rows.append(Sample(*values))
+  return rows
+
+
+def band(width, rate, samples, needs=False):
+  """Plot the actual signal for the last four seconds of picture."""
+  fonts = Path(__file__).resolve().parents[1] / "fonts"
+  scale = max(1, 1800 // width + 1)
+  w = width * scale
+  height = max(2, 2 * round(width * .059))
+  h = height * scale
+  large = ImageFont.truetype(fonts / "Geomini-Regular.ttf", round(h * .31))
+  small = ImageFont.truetype(fonts / "Geomini-SemiBold.ttf", round(h * .123))
+  panels = [
+    ("HEART  ·  BPM", "#ff9477", "pulse", lambda s: f"{s.bpm:.0f}"),
+    ("BREATHS / MIN", "#86d9cc", "air",
+     lambda s: "Held" if s.held else f"{s.breaths:.0f}"),
+    ("TENSION", "#ffcf70", "tension", lambda s: f"{s.tension:.0%}"),
+  ]
+  reserves = [
+    ("STAMINA", "stamina", "#95d4b8"),
+    ("FATIGUE", "fatigue", "#ffae85"),
+    ("HUNGER", "hunger", "#ffd088"),
+    ("SAUNA NEED", "sauna", "#ddac9a"),
+    ("WETNESS", "wet", "#92bddf"),
+  ] if needs else []
+  span = round(4 * rate)
+  extra = 2 * round(height * .22) if needs else 0
+  base = Image.new("RGB", (w, h + extra * scale), "#12252b")
+  draw = ImageDraw.Draw(base)
+  for col, (name, colour, _, _) in enumerate(panels):
+    x = col * w // 3
+    if col:
+      draw.line((x, h * .22, x, h * .78), "#364a4e", scale)
+    draw.text((x + w * .021, h * .309), name, colour, small, anchor="lm")
+    draw.line((x + w * .137, h * .735, x + w * .31, h * .735),
+              "#35474c", scale)
+  if reserves:
+    draw.rectangle((0, h, w, base.height), "#0d1d23")
+  for j, (name, _, colour) in enumerate(reserves):
+    x = j * w / len(reserves)
+    draw.text((x + .021 * w, h * 1.16), name, colour, small, anchor="lm")
+    draw.line((x + .021 * w, 1.31 * h, x + .179 * w, 1.31 * h),
+              "#35474c", round(.025 * h))
+  for i, sample in enumerate(samples):
+    strip = base.copy()
+    draw = ImageDraw.Draw(strip)
+    for col, (_, colour, field, label) in enumerate(panels):
+      x = col * w // 3
+      draw.text((x + w * .021, h * .635), label(sample),
+                "#f3eee1", large, anchor="lm")
+      points = [(x + w * (.31 - .173 * (i - j) / span),
+                 h * (.735 - .48 * getattr(samples[j], field)))
+                for j in range(max(0, i - span), i + 1)]
+      if len(points) > 1:
+        draw.line(points, colour, round(.015 * h), joint="curve")
+      draw.circle(points[-1], radius=.024 * h, fill=colour)
+    for j, (_, field, colour) in enumerate(reserves):
+      x = j * w / len(reserves)
+      value = getattr(sample, field)
+      draw.text((x + .179 * w, h * 1.16), f"{value:.0%}",
+                "#f3eee1", small, anchor="rm")
+      if value > 0:
+        draw.line((x + .021 * w, 1.31 * h, x + (.021 + .158 * value) * w,
+                   1.31 * h), colour, round(.025 * h))
+    yield strip.resize((width, height + extra), Image.Resampling.LANCZOS)
+
+
+def study(take, log, out, needs=False):
+  if out.resolve() in (take.resolve(), log.resolve()):
+    raise ValueError("choose a separate file for the study")
+  probe = subprocess.check_output([
+    "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+    "stream=width,r_frame_rate,nb_frames", "-of", "json", take])
+  info = json.loads(probe)["streams"][0]
+  samples = read(log)
+  if len(samples) != int(info["nb_frames"]) or not samples:
+    raise ValueError(f'{len(samples)} samples for {info["nb_frames"]} frames. '
+                     "Use MOPPE_BODY_REPORT=1 for a single recording.")
+  rate = Fraction(info["r_frame_rate"])
+  frames = band(info["width"], rate, samples, needs)
+  first = next(frames)
+  out.parent.mkdir(parents=True, exist_ok=True)
+  cmd = [
+    "ffmpeg", "-v", "error", "-y", "-i", take, "-f", "rawvideo",
+    "-pix_fmt", "rgb24", "-video_size", f"{first.width}x{first.height}",
+    "-framerate", str(rate), "-i", "-", "-filter_complex",
+    "[0:v][1:v]vstack=shortest=1[v]", "-map", "[v]", "-map", "0:a?",
+    "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p",
+    "-movflags", "+faststart", "-c:a", "copy", out]
+  with subprocess.Popen(cmd, stdin=subprocess.PIPE) as child:
+    with child.stdin as pipe:
+      pipe.write(first.tobytes())
+      for frame in frames:
+        pipe.write(frame.tobytes())
+  if child.returncode:
+    raise subprocess.CalledProcessError(child.returncode, cmd)
+  fields = ["bpm", "breaths", "tension"]
+  if needs:
+    fields.extend(["stamina", "fatigue", "hunger", "sauna", "wet"])
+  for field in fields:
+    values = [getattr(row, field) for row in samples]
+    print(f"{field} at start {values[0]:.2f}, peak {max(values):.2f}, "
+          f"end {values[-1]:.2f}")
+
+
+if __name__ == "__main__":
+  cli = argparse.ArgumentParser(description=__doc__)
+  cli.add_argument("--needs", action="store_true",
+                   help="also show stamina, fatigue, hunger, sauna and wetness")
+  cli.add_argument("take", type=Path)
+  cli.add_argument("log", type=Path)
+  cli.add_argument("out", type=Path)
+  args = cli.parse_args()
+  try:
+    study(args.take, args.log, args.out, args.needs)
+  except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    cli.error(str(error))

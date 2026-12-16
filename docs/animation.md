@@ -64,6 +64,43 @@ effort into the walker before the parked bike clears it. The walker's
 own response takes over from there. A blocked exit leaves the rider on
 the bike. A fresh spawn clears the effort.
 
+The [body simulation](../moppe/game/physiology.cc) runs once per physics
+step. The same breath, pulse and brace continue across a change of seat.
+The [game inputs](../moppe/game/game_session_body.cc) include the load on
+the rider, an approaching vehicle, cold, wetness, shelter and heat. A short
+sprint spends stamina and leaves a slow breath recovery. After a long
+walk, fatigue also slows the release of tension under load. A meal eases
+hunger. Warmth relieves the need for a sauna. A seat supports part of
+the load while the shoulders, wrists and head settle at different times.
+These are animation controls with game time scales.
+
+## See and hear the signals
+
+Record a single native take. `tools/reel-body` draws four seconds of
+history **below** the original frame and copies its audio. The traces
+show the pulse wave, lung fill and tension. A high breathing rate can
+persist while the brace has already dropped. Switch from `--sound full`
+to `--sound body` to hear just the breath and heartbeat.
+
+```sh
+mkdir -p build/motion
+MOPPE_BODY_REPORT=1 tools/record build/motion/run.mp4 recovery \
+  --sound full 2>build/motion/run.log
+tools/reel-body build/motion/run.mp4 build/motion/run.log build/motion/pulse.mp4
+MOPPE_WALK_APPROACH=rain MOPPE_BODY_REPORT=1 \
+  tools/record build/motion/after.mp4 steam --sound full 2>build/motion/after.log
+tools/reel-body --needs build/motion/after.mp4 build/motion/after.log \
+  build/motion/steam.mp4
+tools/reel-feedback --clips build/motion/{pulse,steam}.mp4
+```
+
+`MOPPE_WALK_APPROACH=rain` puts eight simulated minutes of wet uphill
+walking into the body and fabric before a scripted take. It leaves the
+clock, weather, supplies and starting position of the shot unchanged.
+Repeat without the switch to see the same seat and light after a fresh
+start. Use the original log for each take. The recorder writes one row
+per accepted frame, even when starting midway through an action.
+
 ## Cloth studies
 
 Use `MOPPE_HAIR=long MOPPE_CLOAK=rust` on a take. The other cloak choices
@@ -77,7 +114,9 @@ normal play, compliant constraints and collision shapes for the body,
 pack and vehicle. See [XPBD](https://matthias-research.github.io/pages/publications/XPBD.pdf)
 and [Small Steps](https://matthias-research.github.io/pages/publications/smallsteps.pdf).
 Hair and shirt edges use lighter secondary motion. A closed cab stows the
-cape. Teleports and discontinuous time can reset the cloth.
+cape. Teleports and discontinuous time can reset the cloth. Shadow and
+colour draws share one cloth pose. Use the [material moves](model-materials.md)
+to check that the weave and the edge of a shadow stay with a fold.
 
 A single moisture and heat state per wearer drives appearance and motion.
 Swimming saturates the outfit and cuts atmospheric wind. Sun warms the

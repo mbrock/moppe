@@ -336,6 +336,34 @@ time before drawing conclusions. A moving hand or passing tree can win
 the fit. Use the pan rim or another steady edge as a reference and keep
 cuts outside the measured span.
 
+For a jump that looks like a lighting change, use `tools/measure-jitter`.
+It follows a grid of features forwards and backwards over three frames.
+Compare two identically sized takes at the same frame rate. The default
+grid covers the whole image. `--area` takes left, top, right and bottom
+as fractions, and `--blue` selects blue features such as the hiker's shirt.
+
+```sh
+tools/measure-jitter before/needle.mp4 after/needle.mp4 \
+  --span .4 9 --blue --csv build/needle.csv
+tools/measure-jitter before/orbit.mp4 after/orbit.mp4 \
+  --span 2.67 3.55 --area .03 .02 .21 .84
+```
+
+Read the acceleration in pixels per frame squared. If a button and
+the distant trees both jerk, inspect the camera. The two brightness
+readings follow the same tracks. Each measures how far the middle
+frame's brightness departs from its neighbours, in levels out of 255.
+The 7 px disk suppresses fine grain. A peak in the disk reading at a
+steady button can expose a shadow changing shape. The p99 in each row
+describes the most affected one percent of tracks. The summary compares
+these numbers across frames. Check the peak frames for deliberate
+movement or occlusion before attributing a change to the renderer.
+
+Use the [model close-ups](model-materials.md) for a repeatable dolly.
+Check the first half-second separately for a spawn on the wrong surface.
+Repeat with `MOPPE_DAY=0` to separate moving sunlight from a moving
+camera, then with `MOPPE_DAY=48` to let the sun turn during the move.
+
 The adventure shots were staged on the 80 km, 4096-sample play world,
 seed 129, using local Metal terrain. Hardware, bakes and simulation changes
 can move a tree, alter a route or shift a bite. Check the first new takes
