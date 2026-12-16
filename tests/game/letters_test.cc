@@ -335,6 +335,9 @@ MOPPE_TEST (a_postcard_remembers_real_traffic_and_a_bridge_across_the_seam) {
   const auto reply = letters.read ()[card].reply;
   MOPPE_CHECK (reply.contains ("Ulvfors, 02.15"));
   MOPPE_CHECK (reply.contains ("bridge") && reply.contains ("waited"));
+  MOPPE_CHECK (letters.note ().contains ("Ulvfors"));
+  MOPPE_CHECK (letters.caption ().contains ("bridge") &&
+               reply.ends_with (letters.caption ()));
   state.m_total_time = play_time (19.4);
   letters.observe (state, &visit);
   MOPPE_CHECK (!letters.filming () && letters.cut ());

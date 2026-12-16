@@ -508,7 +508,10 @@ namespace moppe::game {
                             : "I found a quiet place to write to you.";
           sign (route->name + ", " + at + ". " + memory,
                 "A postcard from " + route->name + ".");
-          say ("FOR SIGNE   /   " + route->length_label () + "   /   " + at);
+          if (staged)
+            say ("FOR SIGNE   /   " + route->length_label () + "   /   " + at);
+          else
+            say (memory);
           break;
         }
         default:

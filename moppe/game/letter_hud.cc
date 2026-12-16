@@ -149,14 +149,12 @@ namespace moppe::game {
         dl.vertex (0, points_value (to));
         dl.end ();
       };
-    const auto title = [&] (points_t x,
-                            points_t y,
-                            std::string_view words,
-                            points_t size,
-                            opacity_t a,
-                            bool gold,
-                            bool center) {
-      render::TextStyle style {
+    const auto safe = platform::safe_insets ();
+    const auto room = video ? w : w - safe.left - safe.right;
+    if (room <= points_t {})
+      return;
+    const auto style_for = [] (points_t size, opacity_t a, bool gold) {
+      return render::TextStyle {
         .size = points_value (size),
         .red = 1.f,
         .green = gold ? .796f : .959f,
@@ -164,10 +162,19 @@ namespace moppe::game {
         .alpha = opacity_value (a),
         .tracking = gold ? .165f : .014f,
       };
+    };
+    const auto title = [&] (points_t x,
+                            points_t y,
+                            std::string_view words,
+                            points_t size,
+                            opacity_t a,
+                            bool gold,
+                            bool center) {
+      auto style = style_for (size, a, gold);
       const std::string line (words);
       const auto width = ui.hud.font ()->measure (line, style) * u::pt;
-      if (width > .92f * w)
-        style.size *= scalar_value (.92f * w / width);
+      if (width > .92f * room)
+        style.size *= scalar_value (.92f * room / width);
       ui.hud.draw_shaded (ui.text,
                           x,
                           y,
@@ -236,16 +243,63 @@ namespace moppe::game {
       const auto a = fade (age, reading_time);
       if (a <= opacity_t {})
         return;
-      shade ({}, top + 81.f * unit, .82f * a, {});
-      title (.5f * w,
-             top + 23.f * unit,
-             book.finished () ? "REPLY TO SIGNE" : "FROM SIGNE",
-             10.f * unit,
-             a,
-             true,
-             true);
-      title (
-        .5f * w, top + 43.f * unit, book.note (), 15.f * unit, a, false, true);
+      // Light through a canopy can be brighter than the letters. Keep
+      // the shade dense behind both baselines, feathering at the edges
+      // of the note so the rest of the sky stays open.
+      const bool card = letter == Letter::postcard && book.finished ();
+      const auto heading = card               ? book.note ()
+                           : book.finished () ? "REPLY TO SIGNE"
+                                              : "FROM SIGNE";
+      const auto words = card ? book.caption () : book.note ();
+      const auto head = 10.5f * unit;
+      const auto body = 15.5f * unit;
+      const auto& face = *ui.hud.font ();
+      const auto line =
+        std::max (face.measure (heading, style_for (head, a, true)),
+                  face.measure (words, style_for (body, a, false))) *
+        u::pt;
+      const auto middle = safe.left + .5f * room;
+      const auto seal = line + 52.f * unit <= .92f * room;
+      const auto width = line + (seal ? 52.f : 0.f) * unit;
+      const auto half = .5f * width + 15.f * unit;
+      const auto edge = half + 123.f * unit;
+      const auto wash =
+        [&] (points_t y0, points_t y1, opacity_t dark, opacity_t light) {
+          const auto vertex = [&] (points_t x, points_t y, opacity_t alpha) {
+            dl.color (.012f,
+                      .039f,
+                      .044f,
+                      abs (x) > half ? 0.f : opacity_value (alpha));
+            dl.vertex (points_value (middle + x), points_value (y));
+          };
+          dl.begin (render::Prim::Quads);
+          const auto span = [&] (points_t x0, points_t x1) {
+            vertex (x0, y0, dark);
+            vertex (x1, y0, dark);
+            vertex (x1, y1, light);
+            vertex (x0, y1, light);
+          };
+          span (-edge, -half);
+          span (-half, half);
+          span (half, edge);
+          dl.end ();
+        };
+      const auto end = top + 46.f * unit;
+      wash ({}, end, .90f * a, .76f * a);
+      wash (end, end + 37.f * unit, .76f * a, .12f * a);
+      wash (end + 37.f * unit, end + 60.f * unit, .12f * a, {});
+      const auto left = middle - .5f * width;
+      if (seal)
+        Hud::postmark (ui.curves,
+                       letter,
+                       left + 20.f * unit,
+                       top + 30.f * unit,
+                       38.f * unit,
+                       a,
+                       false);
+      const auto x = seal ? left + 52.f * unit : middle;
+      title (x, top + 23.f * unit, heading, head, a, true, !seal);
+      title (x, top + 43.f * unit, words, body, a, false, !seal);
     }
     r.draw_hud_text (ui.text);
     r.draw_hud (dl);

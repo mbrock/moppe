@@ -417,7 +417,8 @@ visit to the world. The letters have no effect on a companion's camera.
   postcard remembers the name, local time, the line printed on the
   map and the traffic and bridges you encountered. Pick another name
   before arriving to change the address. Only the arrival gets a
-  close-up in live play.
+  close-up in live play. The line you wrote appears on arrival, and
+  the full card stays in the pack.
 
 ### How to film the four stories
 

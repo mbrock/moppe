@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 97.6,
       "files": 142,
-      "typed": 6569,
+      "typed": 6581,
       "raw_float": 51,
       "raw_vector": 109,
-      "escapes": 3321
+      "escapes": 3324
     },
     "HUD & map": {
       "share": 91.7,
