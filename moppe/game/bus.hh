@@ -78,6 +78,7 @@ namespace moppe::game {
   struct BusDue {
     bool here = false;
     duration_t wait {};
+    enum class Service { regular, last, closed } service = Service::regular;
   };
 
   class BusLine {
@@ -162,6 +163,10 @@ namespace moppe::game {
 
     // The board at stop `stop` at `now`.
     BusDue due (std::size_t stop, play_time_t now) const;
+    // The crew keeps sailing under the lift after outbound boarding ends.
+    BusDue passenger_due (std::size_t stop,
+                          const GameLogicState& logic,
+                          day_pace_t pace) const;
 
   private:
     // The line: its points, unwrapped, the tread's height at each, and

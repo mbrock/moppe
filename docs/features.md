@@ -28,6 +28,10 @@ build, test, and change the code; read this when working on a feature.
   press `F` to skip the wait in solo play, then `F` to board. `Tab` switches
   between the bow and outside views. Press `F` underway to request the far
   shore, again to stay aboard, or alongside to step off immediately.
+  Sundvik opens at 06:00. Its board marks the last departure that can
+  leave by 18:00. Björkön takes passengers home all night. The crew keeps
+  the same sailing slots under the railway lift even after boarding closes.
+  Try `MOPPE_DEMO=ferry MOPPE_CLOCK=19` with `--world-size 10 --seed 123`.
   She is *Björkö*, a fifties double-ended canal ferry
   (`tools/figure/ferry.py`, `models/ferry.blend`): a white riveted hull
   over a black boot-top, a varnished saloon, a wheelhouse looking both
@@ -167,7 +171,9 @@ build, test, and change the code; read this when working on a feature.
   Drag with the right button or use the arrow keys to orbit. On foot,
   Shift + right drag or a middle drag pans across the clearing. Walk
   a few steps and the view stays put. Click farther away and the
-  camera pulls back to show the way. Scroll for a closer or higher
+  camera pulls back and leads the hiker. A manual composition holds
+  through changes of pace until the hiker reaches the outer margin.
+  Scroll for a closer or higher
   view. Hold the left button on the ground and sweep to guide the
   hiker. Release to walk to the last spot.
   Foreground branches part over the hiker. Tab cycles through cameras,
@@ -187,7 +193,9 @@ build, test, and change the code; read this when working on a feature.
   Release to stop at the last target, even on a road. Click the road
   beside the vehicle for **Stop here**. The rider brakes and moves
   right where there is room. Click the stopped vehicle to step off.
-  Looking around keeps the route. WASD takes over at any time.
+  Looking around keeps the route. WASD or pulling a wheelie takes over
+  immediately. Starting another sweep cancels the old route even if the
+  new gesture begins above the horizon.
   Smaller cars can make a three-point turn. Once you let go of the
   pin they can also reverse to park. They brake for obstacles behind.
   Click a **fingerpost** or select its Q caption on foot. Hover over

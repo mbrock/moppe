@@ -406,6 +406,25 @@ namespace moppe::game {
     return best;
   }
 
+  BusDue BusLine::passenger_due (std::size_t stop,
+                                 const GameLogicState& logic,
+                                 day_pace_t pace) const {
+    auto next = due (stop, bus_time (logic));
+    // Björkön always has a ride home. Only Sundvik closes for the night.
+    if (!ferry () || stop != 0 || empty ())
+      return next;
+    const auto hour =
+      std::fmod (hours_since_midnight (logic.m_day_hours), 24.0);
+    const auto departure =
+      next.wait + (next.here ? duration_t {} : duration_t (m_leave.front ()));
+    const auto daylight = (18.0 - hour) * si::hour;
+    if (hour < 6.0 || hour >= 18.0 || pace * departure > daylight)
+      next.service = BusDue::Service::closed;
+    else if (pace * (departure + m_ferry_round) > daylight)
+      next.service = BusDue::Service::last;
+    return next;
+  }
+
   namespace {
     namespace bus_parts {
       struct PavedEdge {

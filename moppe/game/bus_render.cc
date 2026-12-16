@@ -216,7 +216,11 @@ namespace moppe::game {
     }
   }
 
-  std::string bus_due_words (const BusDue& due, const std::string& name) {
+  std::string bus_due_words (const BusDue& due, const std::string& vehicle) {
+    if (due.service == BusDue::Service::closed)
+      return "Boarding opens at 06:00";
+    const auto& name =
+      due.service == BusDue::Service::last ? "Last ferry" : vehicle;
     const seconds_t wait = due.wait;
     if (due.here)
       return wait < 5.0f * u::s

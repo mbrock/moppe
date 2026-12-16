@@ -1,3 +1,4 @@
+#include <moppe/game/affordances.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/bus_render.hh>
 #include <moppe/game/car_render.hh>
@@ -5,6 +6,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/railway.hh>
+#include <moppe/game/surroundings.hh>
 #include <moppe/map/surface.hh>
 
 #include <tests/recording_renderer.hh>
@@ -185,6 +187,38 @@ MOPPE_TEST (ferry_boards_on_shore_and_returns_under_the_lift) {
   GameSession session (world, surface);
   session.start_on_foot ();
   session.walker ().spawn (shore, east);
+  // On the second day the departure at play time 22 falls exactly at
+  // 18:00. The hull still calls after hours, but boarding has ended.
+  using Service = BusDue::Service;
+  const auto pace = (1.0 / 32) * (si::hour / si::second);
+  const Surroundings around {
+    .world = &world, .surface = &surface, .ferry = &line, .day_pace = pace
+  };
+  auto& state = session.logic ();
+  state.m_total_time = play_time (10);
+  state.m_day_hours = clock_time (24 + 17.625);
+  const auto last = line.passenger_due (0, state, pace);
+  MOPPE_CHECK (last.here && last.service == Service::last);
+  MOPPE_CHECK (bus_due_words (last, "Ferry") ==
+               "Last ferry here, leaves in 12 s");
+  const auto offers = affordances (session, surface, &around);
+  MOPPE_CHECK (!offers.empty () &&
+               offers.front ().verb == Affordance::Verb::board_ferry);
+  state.m_day_hours += .01 * si::hour;
+  const auto closed = line.passenger_due (0, state, pace);
+  MOPPE_CHECK (closed.here && closed.service == Service::closed);
+  MOPPE_CHECK (bus_due_words (closed, "Ferry") == "Boarding opens at 06:00");
+  for (const auto& offer : affordances (session, surface, &around))
+    MOPPE_CHECK (offer.verb != Affordance::Verb::board_ferry &&
+                 offer.verb != Affordance::Verb::wait_ferry);
+  perform (session, surface, &around, offers.front ());
+  MOPPE_CHECK (state.m_doing == Doing::on_foot ());
+  state.m_day_hours = clock_time (48 + 5.999);
+  MOPPE_CHECK (line.passenger_due (0, state, pace).service == Service::closed);
+  MOPPE_CHECK (line.passenger_due (1, state, pace).service == Service::regular);
+  state.m_day_hours = clock_time (48 + 6);
+  MOPPE_CHECK (line.passenger_due (0, state, pace).service == Service::regular);
+  state.m_total_time = play_time (0);
   wait_for_bus (session.logic (), line, 0);
   MOPPE_CHECK (bus_time (session.logic ()) == play_time (5));
   session.logic ().m_total_time = play_time (6);

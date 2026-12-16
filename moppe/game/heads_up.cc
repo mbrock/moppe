@@ -2265,11 +2265,11 @@ namespace moppe::game {
       x = (0.5f + 0.5f * (across / frustum_x).numerical_value_in (one)) * width;
       y = (0.5f - 0.5f * (above / frustum_y).numerical_value_in (one)) * height;
     }
-    const std::string due =
-      bus_due_words (line.due (*stop, bus_time (w.session.logic ())),
-                     line.ferry ()     ? "Ferry"
-                     : line.railway () ? "Train"
-                                       : "Bus");
+    const std::string due = bus_due_words (
+      line.passenger_due (*stop, w.session.logic (), w.around.day_pace),
+      line.ferry ()     ? "Ferry"
+      : line.railway () ? "Train"
+                        : "Bus");
     const auto edge = std::min ({ x, width - x, y, height - y });
     const auto clear = band (0.f * u::pt, 24.f * u::pt, edge);
     const auto note =

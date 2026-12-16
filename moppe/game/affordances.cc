@@ -246,6 +246,36 @@ namespace moppe::game {
                             .object = *cap });
       }
 
+      std::optional<Affordance> at_station (const GameSession& session,
+                                            const Surroundings& around,
+                                            const BusLine& line) {
+        const auto& logic = session.logic ();
+        if (logic.m_doing != Doing::on_foot ())
+          return {};
+        const auto feet = session.walker ().position ();
+        const auto stop =
+          bus_stop_near (line, feet, 4.5f * u::m, line.period ());
+        if (!stop)
+          return {};
+        const auto due = line.passenger_due (*stop, logic, around.day_pace);
+        if (due.service == BusDue::Service::closed)
+          return {};
+        if (auto vehicle =
+              bus_at_hand (line, feet, bus_time (logic), line.period ()))
+          return Affordance { .verb = line.ferry () ? Verb::board_ferry
+                                                    : Verb::board_train,
+                              .button = Button::mount,
+                              .object = static_cast<std::uint32_t> (*vehicle) };
+        // Keep the jetty prompt ahead of fishing during final approach.
+        if (!around.companions.empty () ||
+            (!line.ferry () && due.wait <= 5.0 * si::second))
+          return {};
+        return Affordance { .verb = line.ferry () ? Verb::wait_ferry
+                                                  : Verb::wait_train,
+                            .button = Button::mount,
+                            .object = static_cast<std::uint32_t> (*stop) };
+      }
+
       // What the machines afford.
       void with_machines (std::vector<Affordance>& list,
                           const GameSession& session,
@@ -399,33 +429,8 @@ namespace moppe::game {
               list.push_back (
                 { .verb = ferry ? Verb::leave_ferry : Verb::leave_train,
                   .button = Button::mount });
-            if (doing == Doing::on_foot ()) {
-              const auto feet = session.walker ().position ();
-              if (auto stop =
-                    bus_stop_near (line, feet, 4.5f * u::m, line.period ())) {
-                // The shore also offers fishing and drawing water. Keep
-                // the scheduled service visible while standing at its sign.
-                const auto prompt = ferry ? list.begin () : list.end ();
-                if (auto vehicle = bus_at_hand (
-                      line, feet, bus_time (logic), line.period ()))
-                  list.insert (
-                    prompt,
-                    { .verb = ferry ? Verb::board_ferry : Verb::board_train,
-                      .button = Button::mount,
-                      .object = static_cast<std::uint32_t> (*vehicle) });
-                // A ferry closing on its berth keeps its prompt, so the
-                // jetty's fishing does not take its place for the last
-                // seconds of the approach.
-                else if (around->companions.empty () &&
-                         (ferry || line.due (*stop, bus_time (logic)).wait >
-                                     5.0 * si::second))
-                  list.insert (
-                    prompt,
-                    { .verb = ferry ? Verb::wait_ferry : Verb::wait_train,
-                      .button = Button::mount,
-                      .object = static_cast<std::uint32_t> (*stop) });
-              }
-            }
+            else if (auto offer = at_station (session, *around, line))
+              list.insert (ferry ? list.begin () : list.end (), *offer);
           }
         }
         if (around && around->bus && around->places) {
@@ -812,19 +817,25 @@ namespace moppe::game {
       step_out (session, a.machine);
       return;
     case Verb::wait_ferry:
-      wait_for_bus (session.logic (), *around->ferry, a.object);
-      return;
     case Verb::board_ferry:
-      board_bus (session, *around->ferry, a.object);
+    case Verb::wait_train:
+    case Verb::board_train: {
+      const bool ferry =
+        a.verb == Verb::wait_ferry || a.verb == Verb::board_ferry;
+      const auto* line = ferry ? around->ferry : around->rail;
+      if (!line)
+        return;
+      const auto current = affording::at_station (session, *around, *line);
+      if (!current || !current->same_offer (a))
+        return;
+      if (a.verb == Verb::wait_ferry || a.verb == Verb::wait_train)
+        wait_for_bus (session.logic (), *line, a.object);
+      else
+        board_bus (session, *line, a.object);
       return;
+    }
     case Verb::leave_ferry:
       leave_bus (session, *around->ferry);
-      return;
-    case Verb::wait_train:
-      wait_for_bus (session.logic (), *around->rail, a.object);
-      return;
-    case Verb::board_train:
-      board_bus (session, *around->rail, a.object, 0);
       return;
     case Verb::leave_train:
       leave_bus (session, *around->rail);
