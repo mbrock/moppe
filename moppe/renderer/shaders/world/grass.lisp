@@ -564,11 +564,12 @@
                                                       0.0 1.0)))
                                (vec3 (- (+ bed top) 0.013)
                                      (road-point-slope road)))))
-                         (tint (mix tint (vec3 0.51 0.49 0.204) (* 0.68 strip)))
+                         (tint (mix tint (vec3 0.58 0.525 0.231) (* 0.71 strip)))
                          (tuft-height (mix tuft-height (+ 0.105 (* 0.102 crop))
                                            strip))
                          (field (* (- 1.0 strip) field))
-                         (mound (* (- 1.0 strip) mound))
+                         ;; Occasional tufts of ripe seed heads.
+                         (mound (mix mound (* 0.84 crop) strip))
                          ;; Keep the same five vec4s per tile. The count
                          ;; is integral, leaving its fraction for mound.
                          (count-mound (+ (float shoots) (* 0.5 mound)))

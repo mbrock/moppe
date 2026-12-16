@@ -2254,6 +2254,69 @@
         (* spark 0.18
            (crystal-glint (* xz 34.0) (* footprint 34.0) normal halfway))))))
 
+;;; Loose crushed rock piles either side of the wheel paths. Resolve
+;;; smaller chips than on a water-worn shore, with dust packed up
+;;; against the faces. Sample only on nearby unpaved ribbons. All
+;;; offsets are in the same eight-metre cell as the ground detail.
+(define-shader-abstraction close-gravel (base phase foot grain)
+  `(let* ((d (clamp ,foot 0.003 0.021))
+          (lod (* 1.442695 (log (max 1.0 (* 411.0 ,foot)))))
+          (p (* 0.875 ,phase))
+          (u (* 0.875 d))
+          (chips (read-grain detail linear-repeat p lod))
+          (pebble (swizzle chips :w))
+          (dx (read-grain detail linear-repeat (+ p (vec2 u 0.0)) lod))
+          (dz (read-grain detail linear-repeat (+ p (vec2 0.0 u)) lod))
+          (fines (read-grain detail linear-repeat
+                             (turn-uv ,phase 1.375 0.625) (+ lod 0.95)))
+          (bits (sample-level detail linear-repeat
+                              (+ (ground-tile-uv (turn-uv ,phase 0.25 -0.125))
+                                 (vec2 0.5 0.5)) (max 0.0 (- lod 1.14))))
+          (track (- 1.0 (step 2.3 (swizzle paving :z))))
+          (side (- (swizzle paving :y) (wheel-drift (swizzle paving :x))))
+          (g (swizzle ,grain :x))
+          (rut (abs (- (abs side) (mix 1.20 0.78 track))))
+          (bank (smoothstep 0.09 0.47 (+ rut (* 0.54 (- g 0.5)))))
+          (pile (* bank (- 1.0 (smoothstep 0.86 1.38 rut))))
+          ;; Allow some aggregate to show through the dust in the
+          ;; ruts. At the edges deep turf buries even the larger chips.
+          (spread (swizzle chips :x))
+          (cover (smoothstep 0.012 0.062
+                             (- (swizzle ,base :y) (* 0.90 (swizzle ,base :x)))))
+          (expose (* (- 1.0 (* 0.94 cover))
+                     (smoothstep 0.26 0.78 (+ (* 0.51 spread) (* 0.21 pile)
+                                                (* 0.43 g)))))
+          (chip (+ (* 0.89 pebble) (* 0.33 expose)
+                   (* 0.22 (- (swizzle fines :x) 0.5))))
+          (face (smoothstep 0.76 0.98 chip))
+          (edge (* (smoothstep 0.55 0.75 chip)
+                   (- 1.0 (smoothstep 0.74 0.88 chip))))
+          (tone (stone-tone pebble))
+          (shard (swizzle bits :z))
+          (iron (smoothstep 0.32 0.72 (swizzle chips :x)))
+          (rock (* (mix (vec3 0.084 0.081 0.079) (vec3 0.55 0.53 0.49) tone)
+                   (mix (vec3 0.92 0.97 1.02) (vec3 1.34 1.04 0.82) iron)))
+          (powder (* ,base (vec3 1.17 1.08 1.0)
+                     (clamp (+ 1.0 (* 0.48 (- (swizzle fines :w) 0.49))
+                                    (* 1.15 (- (swizzle fines :x) 0.5))
+                                    (* 0.51 (- spread 0.5)))
+                            0.56 1.68)))
+          (mixing (mix powder rock (* face (mix 0.40 0.84 expose))))
+          (fleck (mix mixing (vec3 0.40 0.37 0.34)
+                      (* 0.80 shard (mix 0.25 1.0 expose))))
+          (leaf (* (swizzle bits :x) (mix 0.22 1.0 bank)))
+          (colour (mix fleck (mix (vec3 0.34 0.12 0.035)
+                                   (vec3 0.76 0.39 0.057) g) leaf))
+          (ao (- 1.0 (* edge expose 0.33) (* 0.41 (swizzle bits :w))))
+          (delta (- (vec2 (swizzle dx :w) (swizzle dz :w))
+                    (vec2 pebble pebble))))
+     (make-ground-finish
+       :tint (* colour ao)
+       :slope (+ (* delta expose (/ 0.0054 d))
+                 (* 0.20 (material-slope fines (vec2 0.9104 0.4138))))
+       :rough-change (* -0.18 face)
+       :occlusion ao)))
+
 ;;; Apply live fine grain, 3D triplanar rock strata, close organic grit relief,
 ;;; weather wetness, coastal swash, vehicle snow tracks, sun shadows, PBR
 ;;; lighting, and atmospheric haze to a DRY-GROUND surface.
@@ -2359,7 +2422,7 @@
                  `(let* ((road-on (swizzle paving :x))
                          (road-side (swizzle paving :y))
                          (road-half (swizzle paving :z))
-                         (share (* (swizzle paving :w)
+                         (share (* (max 0.0 (swizzle paving :w))
                                    (- 1.0 (smoothstep (* 0.41 (swizzle roads :x))
                                                       (* 0.75 (swizzle roads :x))
                                                       distance))
@@ -2451,7 +2514,14 @@
                       (- 1.0 (* 0.92 puddle)) (- 1.0 steep)
                       (- 1.0 (smoothstep 0.036 0.125 ,footprint))))
           (soil-w (smoothstep 0.33 0.61 (dry-ground-base-rough ,dry)))
-          (dry-detail-w (* close-w soil-w))
+          (gravel-w
+            ,(if ribbon-p
+                 `(* (max 0.0 (- 0.0 (swizzle paving :w)))
+                     (- 1.0 (smoothstep 0.015 0.054 ,footprint))
+                     (- 1.0 snow-share) (- 1.0 puddle)
+                     (smoothstep 0.29 0.61 compaction))
+                 0.0))
+          (dry-detail-w (* close-w soil-w (- 1.0 gravel-w)))
           (wash-w (* close-w (- 1.0 soil-w)
                      (smoothstep 0.04 0.113 grain-s)
                      (smoothstep 0.32 1.72 above-sea)
@@ -2465,6 +2535,15 @@
                                   :rough-change 0.0 :occlusion 1.0))
               (close-ground albedo-rock phase ,footprint dir micro slab ash
                             (dry-ground-canopy-density ,dry))))
+          (grit
+            ,(if ribbon-p
+                 `(counted-fold (once (if (> gravel-w 0.002) (uint 1) (uint 0))
+                                      unused
+                       (make-ground-finish :tint albedo-rock
+                                           :slope (vec2 0.0 0.0)
+                                           :rough-change 0.0 :occlusion 1.0))
+                    (close-gravel albedo-rock phase ,footprint micro))
+                 'finish))
           (wash
             (counted-fold (once (if (> wash-w 0.002) (uint 1) (uint 0))
                                 unused
@@ -2473,6 +2552,7 @@
               (close-shingle albedo-rock phase ,footprint dir micro)))
           (micro-ao (mix (mix 1.0 (ground-finish-occlusion finish) dry-detail-w)
                          (ground-finish-occlusion wash) wash-w))
+          (micro-ao (mix micro-ao (ground-finish-occlusion grit) gravel-w))
           (aggregate (+ 1.0 (* compaction 0.13
                                (- (stone-tone (swizzle micro :w)) 0.5)
                                (- 1.0 (smoothstep 0.12 0.65 ,footprint)))))
@@ -2480,6 +2560,7 @@
                                    dry-detail-w)
                               (ground-finish-tint wash) wash-w)
                          aggregate))
+          (albedo-peb (mix albedo-peb (ground-finish-tint grit) gravel-w))
           (albedo (* albedo-peb
                      (ground-colour-variation metres ,footprint
                          (dry-ground-base-rough ,dry) compaction
@@ -2490,7 +2571,8 @@
           ;; the surface so steep canyon walls never show vertical streaks.
           (planar-w (- 1.0 (* 0.88 (smoothstep 0.76 0.46 (swizzle normal :y)))))
           (grit-slope (+ (* (ground-finish-slope finish) dry-detail-w)
-                         (* (ground-finish-slope wash) wash-w)))
+                         (* (ground-finish-slope wash) wash-w)
+                         (* (ground-finish-slope grit) gravel-w)))
           (slope (* (+ (dry-ground-dry-slope ,dry)
                        (* (+ grain-s (* 0.024 dry-detail-w))
                           (mix 1.04 1.35 compaction)
@@ -2578,7 +2660,8 @@
           (dry-rough-grit
             (clamp (+ dry-rough-cliff
                       (* dry-detail-w (ground-finish-rough-change finish))
-                      (* wash-w (ground-finish-rough-change wash)))
+                      (* wash-w (ground-finish-rough-change wash))
+                      (* gravel-w (ground-finish-rough-change grit)))
                    0.18 0.98))
           (dry-rough (mix dry-rough-grit 0.28 packed))
           (rough (mix (* dry-rough
@@ -3465,14 +3548,17 @@
     (set-output lift (mix -1.0 (if paved (max relief 0.01) relief) built))
     ;; Keep a segment's coordinates continuous through its closing mitre.
     ;; At a crossing the shared terrain material takes over the overlap.
+    ;; Positive weight for asphalt, negative for loose aggregate.
     (set-output paving
                 (vec4 (if (= (swizzle found :w) seg)
                           (road-point-along road)
                           (+ (swizzle segment-info :z) (* along-t (sqrt (dot dir dir)))))
                       across inst-half
-                      (if (and (= road-kind 3.0)
-                               (> (dot unit (road-point-dir road)) 0.85))
-                          (* built (road-point-paved road)) 0.0)))))
+                      (if (> (dot unit (road-point-dir road)) 0.85)
+                          (if (= road-kind 3.0)
+                              (* built (road-point-paved road))
+                              (* -1.0 built (- 1.0 (road-point-paved road))))
+                          0.0)))))
 
 (define-shader road-ribbon-vertex
     (:stage :vertex
