@@ -57,6 +57,10 @@ namespace moppe::game {
     switch (kind) {
     case vehicle:
       return machine_labels[static_cast<int> (machine)];
+    case mushroom:
+      return "Mushroom";
+    case egg:
+      return "Egg";
     case skates:
       return "Ice skates";
     case skis:
@@ -97,6 +101,8 @@ namespace moppe::game {
       return "Travel";
     case gear:
       return "Equipment";
+    case interact:
+      return "Interact";
     case menu:
       return "Moppe";
     case guide:
@@ -194,7 +200,7 @@ namespace moppe::game {
       return std::size (wheel_detail::main_items);
     if (m_page == guide)
       return chapter_count;
-    if (m_page == gear || m_page == confirm)
+    if (m_page == gear || m_page == confirm || m_page == interact)
       return 2;
     if (m_page == travel)
       return 7 + int (m_available.ferry) + int (m_available.lake) +
@@ -203,6 +209,8 @@ namespace moppe::game {
   }
 
   WheelAction ActionWheel::action (int i) const {
+    if (m_page == interact)
+      return i == 0 ? m_choice : WheelAction (WheelAction::back);
     if (m_page == menu)
       return wheel_detail::main_items[i];
     if (m_page == guide)

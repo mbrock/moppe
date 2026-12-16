@@ -32,6 +32,7 @@ namespace moppe::game {
     radians_t look_yaw {};
     radians_t look_pitch {};
     bool run = false;
+    bool following_path = false;
   };
 
   inline float input_value (control_signal_t value) {

@@ -432,6 +432,32 @@ namespace moppe {
       bool m_record_key = false;
       // Whether L has handed the mouse back to the desktop during play.
       bool m_pointer_free = false;
+      struct PointTarget {
+        position_t at;
+        std::optional<WheelAction> action;
+        std::uint32_t object = 0;
+      };
+      struct PointPlay {
+        bool enabled = false, reel = false;
+        int cue = 0;
+        position_t cap {}, start {};
+        std::optional<FrameCamera> view;
+        points_t x {}, y {}, last_x {}, last_y {};
+        seconds_t age {}, last_click = -1.f * u::s, idle {}, stalled {};
+        bool fast = false;
+        std::optional<PointTarget> target;
+        std::vector<position_t> path;
+        Doing mode = Doing::on_foot ();
+        meters_t best {};
+      } m_point;
+      bool pointing () const;
+      std::optional<PointTarget> point_target () const;
+      void point_click ();
+      void point_route ();
+      void stage_point_reel ();
+      void point_reel (seconds_t dt);
+      void follow_point (InputFrame&, seconds_t, const Surroundings&);
+      void draw_pointer (render::Renderer&, const FrameCamera&);
       // Cut temporal history on the next rendered frame after an instant map
       // teleport so TAA does not smear across the jump.
       bool m_teleport_cut = false;

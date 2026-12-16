@@ -1,5 +1,6 @@
 #include <moppe/game/chase_camera.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/mov/trunk_field.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -376,6 +377,22 @@ namespace moppe {
         std::max (
           y_of (raw_view),
           lift_needed (surface, raw_view, m_pivot, 0.5f * u::m, 0.25f * u::m)));
+    }
+
+    void ChaseCamera::keep_clear (const mov::TrunkField& obstacles) {
+      // Give branches some room around the lens. Shorten the same boom
+      // as the terrain so it eases back out after passing a trunk.
+      constexpr auto margin = .85f * u::m;
+      const displacement_t boom = m_view - m_pivot;
+      const auto span = magnitude (boom);
+      if (span <= m_nearest)
+        return;
+      const auto free = obstacles.cast_mover (m_pivot, {}, {}, margin, boom);
+      if (free >= 1.f * proportion[one])
+        return;
+      m_boom = std::max (m_nearest, span * free.numerical_value_in (one));
+      m_view = m_pivot + quantity_cast<isq::position_vector> (
+                           boom * scalar_value (m_boom / span));
     }
 
     void ChaseCamera::confine (const Room& room) {

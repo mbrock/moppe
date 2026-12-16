@@ -278,7 +278,27 @@ namespace moppe::game {
                                    seconds_t dt) {
     if (!std::isfinite (seconds_value (dt)) || dt < seconds_t {})
       dt = seconds_t {};
-    const CameraRig rig = camera_rig ();
+    CameraRig rig = camera_rig ();
+    if (orbit && m_logic.m_cam_mode == CAM_CHASE) {
+      const bool walking = m_logic.m_doing == Doing::on_foot ();
+      rig.ahead = *orbit;
+      rig.distance = walking ? 5.6f * u::m : 8.5f * u::m;
+      rig.elevation = walking ? 30.f * u::deg : 27.f * u::deg;
+      if (walking) {
+        // Come down to hand height for the reach, then return the view
+        // to the trail before the next stride.
+        const auto since = seconds_value (seconds_between (
+          m_logic.m_total_time, m_logic.m_basket.last_reach_time));
+        const proportion_t close = smoothstep (0.f, .38f, since) *
+                                   (1.f - smoothstep (1.2f, 2.f, since)) *
+                                   proportion[one];
+        rig.distance -= 2.3f * u::m * close.numerical_value_in (one);
+        rig.pivot -= quantity_cast<isq::position_vector> (
+          displacement (meters_t {},
+                        .57f * u::m * close.numerical_value_in (one),
+                        meters_t {}));
+      }
+    }
     if (m_logic.m_cam_mode == CAM_HELMET) {
       // Ride inside the head, keeping gaze pitch steadier than chassis bounce
       // (vestibulo-ocular reflex) while keeping heading turns crisp.
