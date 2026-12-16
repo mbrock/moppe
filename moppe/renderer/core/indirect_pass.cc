@@ -64,21 +64,33 @@ namespace moppe::nhal::core {
       target (filtered, "diffuse history");
     m_previous = {};
     m_last_frame = 0;
-    if (m_queries) {
-      device.destroy (m_queries);
-      device.destroy (m_hits);
-      m_queries = m_hits = {};
-    }
-  }
-
-  // Allocate on the first useful batch. Loading, sky-only views and
-  // oversized captures may never have one. Use the capacity so dynamic
-  // resolution changes can reuse both buffers.
-  bool IndirectPass::allocate_rays () {
+    // Ray buffers are linear. Their dimensions may change between
+    // dispatches, so retain enough storage across small window resizes.
     const auto cols = (m_frame.scene_cap_w () + 1u) / 2u;
     const auto rows = (m_frame.scene_cap_h () + 1u) / 2u;
     const auto cells = std::min (cols * rows, max_ray_count);
-    const auto bytes = sizeof (std::array<float, 4>) * cells;
+    if (m_queries && cells <= m_ray_capacity && cells * 2 >= m_ray_capacity)
+      return;
+    release_rays ();
+    // Grow in 1 MiB increments across both buffers.
+    constexpr auto batch = 16384u;
+    m_ray_capacity =
+      std::min (max_ray_count, ((cells + batch - 1) / batch) * batch);
+  }
+
+  void IndirectPass::release_rays () {
+    auto& device = m_frame.device ();
+    if (m_queries)
+      device.destroy (m_queries);
+    if (m_hits)
+      device.destroy (m_hits);
+    m_queries = m_hits = {};
+  }
+
+  // Allocate on the first useful batch. Loading, sky-only views and
+  // oversized captures may never have one.
+  bool IndirectPass::allocate_rays () {
+    const auto bytes = sizeof (std::array<float, 4>) * m_ray_capacity;
     auto& device = m_frame.device ();
     try {
       // Origin, direction and the path chosen by the light sampler.
@@ -90,9 +102,7 @@ namespace moppe::nhal::core {
                                        .label = "ray intersections" });
       return true;
     } catch (const std::runtime_error& error) {
-      if (m_queries)
-        device.destroy (m_queries);
-      m_queries = {};
+      release_rays ();
       m_frame.use_terrain_fallback ();
       std::cerr << "moppe: using terrain lighting after ray allocation failed: "
                 << error.what () << '\n';
@@ -121,13 +131,20 @@ namespace moppe::nhal::core {
     m_frame.bind_lights ();
     device.dispatch ((cols + 7u) / 8u, (rows + 7u) / 8u);
     device.end_compute_pass ();
-    return device.trace_rays ({
+    const bool traced = device.trace_rays ({
       .positions = device.upload<float> (mesh.positions ()),
       .triangle_count = std::uint32_t (mesh.size ()),
       .rays = m_queries,
       .hits = m_hits,
       .ray_count = cols * rows,
     });
+    // The initial device-side build can permanently disable ray
+    // queries. Retire this frame's buffers then, not at the next resize.
+    if (!traced && !device.supports_ray_query ()) {
+      release_rays ();
+      m_frame.use_terrain_fallback ();
+    }
+    return traced;
   }
 
   void IndirectPass::apply (const render::OpaqueLighting& params,

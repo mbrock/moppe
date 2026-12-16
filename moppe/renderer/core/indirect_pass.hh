@@ -33,12 +33,14 @@ namespace moppe::nhal::core {
     void apply (const render::OpaqueLighting& params, GroundLight ground);
 
   private:
+    void release_rays ();
     bool allocate_rays ();
     bool intersect (std::uint32_t cols, std::uint32_t rows, Transient settings);
     FrameContext& m_frame;
     ShadowPass& m_shadow;
     Pipeline m_generate;
     Buffer m_queries, m_hits;
+    std::uint32_t m_ray_capacity = 0;
     Pipeline m_gather, m_filter, m_apply;
     Texture m_light;
     Texture m_geometry[2], m_filtered[2];

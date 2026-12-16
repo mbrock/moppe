@@ -910,9 +910,10 @@ opaque scene after ambient occlusion, before water and glass. It works
 at half the scene width and height. The three sources add detail in
 order.
 
-1. **Screen.** For each receiver, four rotated slices through the depth
-   buffer gather the colours of nearby surfaces facing it. Only a
-   newly covered part of the horizon contributes. A soft limit on
+1. **Screen.** For each receiver, both sides of a rotating line
+   gather colours from nearby surfaces facing it. Four depth samples
+   on each side contribute only when they cover a new part of the
+   horizon. The line turns over eight frames. A soft limit on
    highlights keeps a chrome reflection from becoming a second lamp.
 2. **Terrain.** A 128 m square of cached ground, centred on the camera
    and snapped to half-metre cells, records height and outgoing light.

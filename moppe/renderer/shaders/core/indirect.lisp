@@ -35,8 +35,8 @@
 ;;; part. This also stops one long wall contributing once per tap.
 (define-shader-abstraction bounce-slice (axis seed)
   `(let* ((slice
-            (counted-fold (j (uint 5) acc (vec4 0.0 0.0 0.0 0.0))
-              (let* ((u (* 0.2 (+ (float j) ,seed)))
+            (counted-fold (j (uint 4) acc (vec4 0.0 0.0 0.0 0.0))
+              (let* ((u (* 0.25 (+ (float j) ,seed)))
                      (step (+ 1.75 (* u u reach)))
                      (delta (floor (+ (vec2 0.5 0.5) (* ,axis step))))
                      (sample-at (+ centre delta))
@@ -63,9 +63,12 @@
                       (max cover (swizzle acc :w)))))))
      (swizzle slice :xyz)))
 
+;;; Sample both sides of one rotating axis. The neighbouring half-pixels
+;;; and eight temporal phases share the remaining angular coverage.
 (define-shader-abstraction screen-bounce ()
   `(let* ((noise (interleaved-noise (swizzle pixel :xy)))
-          (rotation (* 1.57079633 (fract (+ noise (swizzle gather :w)))))
+          (rotation (* 3.14159265 (fract (+ noise (swizzle gather :w)))))
+          (axis (vec2 (cos rotation) (sin rotation)))
           (span (swizzle view-up :xyz))
           (radius (representation (swizzle planes :z)))
           (radius2 (* radius radius))
@@ -74,13 +77,12 @@
                            (max 0.001 metres)) 6.0 154.0))
           (last-pixel (- (swizzle temporal :xy) (vec2 1.0 1.0)))
           (light
-            (counted-fold (i (uint 4) sum (vec3 0.0 0.0 0.0))
-              (let* ((angle (+ rotation (* (float i) 1.57079633)))
-                     (dir (vec2 (cos angle) (sin angle)))
-                     (seed (+ 0.25 (* 0.65 (fract (+ (* 0.618 (float i))
+            (counted-fold (i (uint 2) sum (vec3 0.0 0.0 0.0))
+              (let* ((dir (* axis (- 1.0 (* 2.0 (float i)))))
+                     (seed (+ 0.14 (* 0.76 (fract (+ (* 0.618 (float i))
                                                     (* noise 5.71)))))))
                 (+ sum (bounce-slice dir seed))))))
-     (* 0.25 light)))
+     (* 0.5 light)))
 
 ;;; A uniform direction on the sphere translated by the surface normal
 ;;; and normalized has the cosine distribution. The two rotations cycle
