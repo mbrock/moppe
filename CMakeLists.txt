@@ -1260,6 +1260,7 @@ endif()
 if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
   add_library(moppe-runtime-checks OBJECT EXCLUDE_FROM_ALL
     tests/test_main.cc tests/runtime/decision_test.cc
+    tests/game/dawn_vote_test.cc
     tests/runtime/process_test.cc tests/render/frames_test.cc)
   target_include_directories(moppe-runtime-checks PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)

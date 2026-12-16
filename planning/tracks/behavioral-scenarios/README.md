@@ -11,6 +11,7 @@ rule now owns it. Keep work-item status in the items, not in the rankings.
 | Who decides whether I still have a seat? | [BHV-003: Passenger arbitration](items/BHV-003-passenger.md) |
 | Can a second fire claim my pan? | [BHV-004: Supper across restore](items/BHV-004-supper.md) |
 | Can I start another world while walking? | [BHV-005: World handoff](items/BHV-005-world-handoff.md) |
+| Can one camper skip the night for both? | [BHV-006: Local dawn vote](items/BHV-006-dawn-vote.md) |
 
 Run `make plan` to validate the graph. In an orb, load the development
 shell and Mesa with `eval "$(~/.local/bin/moppe-devenv)"` before building
