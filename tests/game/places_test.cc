@@ -360,6 +360,9 @@ MOPPE_TEST (the_farmhouse_is_walked_into_through_its_door) {
   const auto walk_at = [&] (float aside) {
     GameSession session (world, surface);
     session.start_on_foot ();
+    // The bare session parks the police car at (66, 66), in the doorway.
+    session.fleet ().police_car.place (position (Vec3 (88, 10, 66)),
+                                       unit_direction (forward));
     const Vec3 from = at + forward * 9.0f + left * aside;
     session.walker ().spawn (position (from), unit_direction (-forward));
     for (int i = 0; i < 60 * 9; ++i)

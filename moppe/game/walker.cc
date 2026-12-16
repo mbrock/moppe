@@ -543,7 +543,7 @@ namespace moppe {
     void Walker::advance (seconds_t dt,
                           const mov::WalkingGround& ground,
                           meters_t depth,
-                          const mov::TrunkField* trunks,
+                          const mov::MoverScene* obstacles,
                           terrain::WaterView water,
                           control_signal_t swim_lift,
                           scale_factor_t gravity_scale,
@@ -664,7 +664,7 @@ namespace moppe {
       m_body.step (dt,
                    { wish, m_jump_request, swimming (), skiing () },
                    ground,
-                   trunks,
+                   obstacles,
                    gravity_scale);
       m_jump_request = false;
 

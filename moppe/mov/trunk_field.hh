@@ -8,6 +8,8 @@
 #include <span>
 #include <vector>
 
+#include <box3d/id.h>
+
 namespace moppe {
   namespace mov {
     // One tree trunk as a collider: a capsule from its root along its axis.
@@ -65,12 +67,50 @@ namespace moppe {
       direction_t normal {}; // away from the obstacle
     };
 
+    // A step's read-only view of the streamed scenery and live machine
+    // shapes. Borrowed worlds must not be stepped or rebuilt during a query.
+    class MoverScene {
+    public:
+      MoverScene (const MoverScene* scenery,
+                  std::span<const b3WorldId> machines)
+          : m_scenery (scenery ? scenery->m_scenery : b3_nullWorldId),
+            m_machines (machines) {}
+
+      void collide_mover (const position_t& origin,
+                          const displacement_t& centre1,
+                          const displacement_t& centre2,
+                          meters_t radius,
+                          std::vector<MoverPlane>& planes) const;
+
+      // Only the overhead lens can pass through foreground vegetation.
+      enum class Sweep { body, lens };
+      [[nodiscard]] proportion_t cast_mover (const position_t& origin,
+                                             const displacement_t& centre1,
+                                             const displacement_t& centre2,
+                                             meters_t radius,
+                                             const displacement_t& translation,
+                                             Sweep sweep = Sweep::body) const;
+
+      // Ignore initial overlaps: the mover planes resolve those.
+      [[nodiscard]] GroundHit cast_down (const position_t& centre,
+                                         meters_t radius,
+                                         meters_t distance) const;
+
+    protected:
+      MoverScene () = default;
+      b3WorldId m_scenery {};
+
+    private:
+      std::span<const b3WorldId> m_machines;
+      void query (Sweep sweep, auto visit) const;
+    };
+
     // The trunks of a periodic forest as Box3D static capsules. The forest is
     // far too large to keep resident, so the world holds only the trunks in
     // cells near a focus, wrapped toward it, and streams cells as the focus
     // moves. Queries use Box3D's mover planes; callers keep their own
     // dynamics and decide how a contact feels.
-    class TrunkField {
+    class TrunkField : public MoverScene {
     public:
       TrunkField ();
       ~TrunkField ();
@@ -125,34 +165,6 @@ namespace moppe {
       // moved to its periodic copy nearest the centre.
       [[nodiscard]] std::vector<SolidBox>
       gather_boxes (const position_t& centre, meters_t reach) const;
-      // Appends the planes between a capsule (hemisphere centres relative to
-      // `origin`) and the resident obstacles it touches, in a canonical
-      // order that does not depend on how cells were streamed in.
-      void collide_mover (const position_t& origin,
-                          const displacement_t& centre1,
-                          const displacement_t& centre2,
-                          meters_t radius,
-                          std::vector<MoverPlane>& planes) const;
-
-      // The overhead lens parts foreground vegetation in the renderer.
-      // Keep that exception local to its sweep. Feet and wheels still
-      // meet every trunk.
-      enum class Sweep { body, lens };
-
-      // The fraction of `translation` the capsule can sweep before it meets
-      // an obstacle; one when the way is clear.
-      [[nodiscard]] proportion_t cast_mover (const position_t& origin,
-                                             const displacement_t& centre1,
-                                             const displacement_t& centre2,
-                                             meters_t radius,
-                                             const displacement_t& translation,
-                                             Sweep sweep = Sweep::body) const;
-
-      // Sweeps a sphere from `centre` down by `distance`. Obstacles the
-      // sphere already overlaps are ignored; the mover planes resolve those.
-      [[nodiscard]] GroundHit cast_down (const position_t& centre,
-                                         meters_t radius,
-                                         meters_t distance) const;
 
       // Counts changes to the boxes, so a body holding copies from
       // gather_boxes knows when to take them again.

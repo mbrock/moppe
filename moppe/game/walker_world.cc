@@ -6,7 +6,7 @@ namespace moppe::game {
   void Walker::update (seconds_t dt,
                        const map::SurfaceGeometry& surface,
                        const WorldParams& world,
-                       const mov::TrunkField* trunks,
+                       const mov::MoverScene* obstacles,
                        terrain::WaterView water,
                        double time,
                        control_signal_t swim_lift,
@@ -19,7 +19,8 @@ namespace moppe::game {
       dry_world ? -10.0f * u::m
                 : water_surface_at (world, surface, water, feet, time) -
                     position_value (feet)[1] * u::m;
-    advance (dt, surface, depth, trunks, water, swim_lift, gravity_scale, snow);
+    advance (
+      dt, surface, depth, obstacles, water, swim_lift, gravity_scale, snow);
   }
 
   AvatarSkeleton pose_avatar (const WalkerPose& source,

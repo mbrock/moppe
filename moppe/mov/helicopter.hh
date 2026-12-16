@@ -80,6 +80,7 @@ namespace moppe::mov {
     // Moves it rigidly in the plane without disturbing its motion or sleep.
     void shift (plan_displacement_t delta);
     void set_trunks (const TrunkField* trunks);
+    b3WorldId collision_world () const;
 
     // Ahead (positive) or back, -1..1; turn right (positive) or left;
     // climb (positive) or descend; optional main-engine rocket burn 0..1.

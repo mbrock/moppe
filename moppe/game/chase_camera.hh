@@ -38,6 +38,10 @@ namespace moppe {
         radians_t orbit_pitch {};
         bool is_uninitialized {};
         bool snap {};
+        // The part of each pivot offset lost rounding to world coordinates.
+        displacement_t position_remainder {};
+        displacement_t target_remainder {};
+        displacement_t view_remainder {};
       };
 
       ChaseCamera (degrees_t pitch_offset, meters_t distance)
@@ -90,10 +94,13 @@ namespace moppe {
       }
 
       State state () const {
-        return { m_position,
-                 m_target,
+        const auto eye = world (m_position);
+        const auto target = world (m_target);
+        const auto view = world (m_view);
+        return { eye,
+                 target,
                  m_pivot,
-                 m_view,
+                 view,
                  m_avg_orientation,
                  m_ahead,
                  m_position_velocity,
@@ -103,14 +110,17 @@ namespace moppe {
                  m_orbit_yaw,
                  m_orbit_pitch,
                  m_is_uninitialized,
-                 m_snap };
+                 m_snap,
+                 m_position - local (eye),
+                 m_target - local (target),
+                 m_view - local (view) };
       }
 
       void restore (const State& state) {
-        m_position = state.position;
-        m_target = state.target;
         m_pivot = state.pivot;
-        m_view = state.view;
+        m_position = local (state.position) + state.position_remainder;
+        m_target = local (state.target) + state.target_remainder;
+        m_view = local (state.view) + state.view_remainder;
         m_avg_orientation = state.avg_orientation;
         m_ahead = state.ahead;
         m_position_velocity = state.position_velocity;
@@ -129,18 +139,18 @@ namespace moppe {
       // `below` and over it otherwise, so the lens is never half in.
       void hold_off_water (meters_t level, bool below) {
         constexpr meters_t clear = 0.35f * u::m;
-        const meters_t height =
-          static_cast<float> (position_value (m_view)[1]) * u::m;
-        m_view = at_height (plan (m_view),
-                            below ? std::min (height, level - clear)
-                                  : std::max (height, level + clear));
+        const meters_t water = level - y_of (m_pivot);
+        m_view = displacement (x_of (m_view),
+                               below ? std::min (y_of (m_view), water - clear)
+                                     : std::max (y_of (m_view), water + clear),
+                               z_of (m_view));
       }
 
       void place (position_t eye, position_t target) {
-        m_position = eye;
+        m_pivot = target;
+        m_position = local (eye);
         m_view = m_position;
-        m_target = target;
-        m_pivot = m_target;
+        m_target = {};
         m_position_velocity = moppe::velocity (Vec3 ());
         m_target_velocity = moppe::velocity (Vec3 ());
         m_is_uninitialized = false;
@@ -165,20 +175,32 @@ namespace moppe {
       void confine (const Room& room);
 
       Mat4 view_matrix () const {
-        return Mat4::look_at (
-          position_value (m_view), position_value (m_target), Vec3 (0, 1, 0));
+        return Mat4::look_at (Vec3 (),
+                              displacement_value (m_target - m_view),
+                              Vec3 (0, 1, 0)) *
+               Mat4::translation (-position_value (position ()));
       }
 
       position_t position () const {
-        return m_view;
+        return world (m_view);
       }
 
       direction_t forward () const {
         return unit_direction (
-          normalized (position_value (m_target) - position_value (m_view)));
+          normalized (displacement_value (m_target - m_view)));
       }
 
     private:
+      position_t world (displacement_t offset) const {
+        return m_pivot + quantity_cast<isq::position_vector> (offset);
+      }
+
+      displacement_t local (position_t point) const {
+        return quantity_cast<isq::displacement> (point - m_pivot);
+      }
+
+      void floor_target (const map::SurfaceGeometry& surface);
+
       radians_t m_pitch_offset;
       meters_t m_distance;
       meters_t m_nearest;
@@ -186,10 +208,12 @@ namespace moppe {
       // The far end of the boom as the spring carries it, the point it
       // looks at, the subject point it swings about, and the camera as
       // shown, drawn in along the boom out of the ground.
-      position_t m_position;
-      position_t m_target;
-      position_t m_pivot;
-      position_t m_view;
+      // Keep offsets from the pivot so even sub-millimetre spring and
+      // orbit steps accumulate far from the world's origin.
+      displacement_t m_position {};
+      displacement_t m_target {};
+      position_t m_pivot {};
+      displacement_t m_view {};
       direction_t m_avg_orientation;
       displacement_t m_ahead;
       velocity_t m_position_velocity;

@@ -130,7 +130,7 @@ namespace moppe::mov {
   Character::Support Character::probe (const position_t& feet,
                                        meters_t reach_down,
                                        const WalkingGround& surface,
-                                       const TrunkField* obstacles,
+                                       const MoverScene* obstacles,
                                        meters_t foot) {
     Support support;
     const meters_t ground = surface.height (plan (feet));
@@ -145,7 +145,7 @@ namespace moppe::mov {
 
   Character::Support Character::probe_objects (const position_t& feet,
                                                meters_t reach_down,
-                                               const TrunkField* obstacles,
+                                               const MoverScene* obstacles,
                                                meters_t foot,
                                                Support support) {
     if (!obstacles)
@@ -172,7 +172,7 @@ namespace moppe::mov {
                          const displacement_t& delta,
                          bool grounded,
                          const WalkingGround& surface,
-                         const TrunkField* obstacles) {
+                         const MoverScene* obstacles) {
     // Box3D's mover loop: gather the planes the capsule touches, solve the
     // displacement that honours them, sweep it so nothing tunnels, repeat
     // from where it stopped.
@@ -278,7 +278,7 @@ namespace moppe::mov {
   void Character::step (seconds_t dt,
                         const CharacterIntent& intent,
                         const WalkingGround& surface,
-                        const TrunkField* obstacles,
+                        const MoverScene* obstacles,
                         scale_factor_t gravity_scale) {
     if (!std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
       return;

@@ -88,7 +88,7 @@ namespace moppe::mov {
 
     void update (seconds_t dt,
                  const map::SurfaceGeometry& surface,
-                 const TrunkField* obstacles = nullptr,
+                 const MoverScene* obstacles = nullptr,
                  scale_factor_t gravity_scale = 1.0f * scale_factor[one]);
 
     State state () const {
@@ -151,11 +151,11 @@ namespace moppe::mov {
     Support probe (const position_t& tip,
                    meters_t reach_down,
                    const map::SurfaceGeometry& surface,
-                   const TrunkField* obstacles) const;
+                   const MoverScene* obstacles) const;
     void slide (position_t& tip,
                 const displacement_t& delta,
                 const map::SurfaceGeometry& surface,
-                const TrunkField* obstacles);
+                const MoverScene* obstacles);
 
     State m_state;
     control_signal_t m_turn {};

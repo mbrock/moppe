@@ -21,22 +21,21 @@ namespace moppe {
       // damps against `reference`, the velocity the value should keep
       // when it has arrived: a spring that moves with the subject does
       // not trail behind it in proportion to its speed.
-      void spring (position_t& value,
+      void spring (displacement_t& value,
                    velocity_t& velocity,
-                   position_t target,
+                   displacement_t target,
                    velocity_t reference,
                    frequency_t frequency,
                    damping_ratio_t zeta,
                    seconds_t dt) {
         const frequency_t omega = PI2 * frequency;
-        const displacement_t error =
-          quantity_cast<isq::displacement> (target - value);
+        const displacement_t error = target - value;
         const acceleration_t acceleration = quantity_cast<isq::acceleration> (
           error * omega * omega -
           (velocity - reference) *
             (2.0f * zeta.numerical_value_in (one) * omega));
         velocity += quantity_cast<isq::velocity> (acceleration * dt);
-        value += quantity_cast<isq::position_vector> (velocity * dt);
+        value += quantity_cast<isq::displacement> (velocity * dt);
       }
 
       meters_t ground (const map::SurfaceGeometry& surface,
@@ -74,19 +73,19 @@ namespace moppe {
         }
         return needed;
       }
+    }
 
-      // Keeps the look point out of the slope as look-ahead carries it
-      // across rolling terrain.
-      void floor_target (const map::SurfaceGeometry& surface,
-                         position_t& target,
-                         velocity_t& velocity) {
-        const meters_t floor = 0.35f * u::m + ground (surface, target);
-        if (y_of (target) < floor) {
-          target = at_height (plan (target), floor);
-          if (y_of (velocity) < 0.0f * (u::m / u::s))
-            velocity = moppe::velocity (
-              x_of (velocity), 0.0f * (u::m / u::s), z_of (velocity));
-        }
+    // Keeps the look point out of the slope as look-ahead carries it
+    // across rolling terrain.
+    void ChaseCamera::floor_target (const map::SurfaceGeometry& surface) {
+      const meters_t floor =
+        0.35f * u::m + ground (surface, world (m_target)) - y_of (m_pivot);
+      if (y_of (m_target) < floor) {
+        m_target = displacement (x_of (m_target), floor, z_of (m_target));
+        if (y_of (m_target_velocity) < 0.0f * (u::m / u::s))
+          m_target_velocity = moppe::velocity (x_of (m_target_velocity),
+                                               0.0f * (u::m / u::s),
+                                               z_of (m_target_velocity));
       }
     }
 
@@ -105,17 +104,14 @@ namespace moppe {
           direction_value (m_avg_orientation), direction_value (up), angle));
         if (m_is_uninitialized)
           return;
-        const displacement_t offset =
-          quantity_cast<isq::displacement> (m_position - m_target);
+        const displacement_t offset = m_position - m_target;
         m_position =
           m_target +
-          quantity_cast<isq::position_vector> (
-            displacement (Quaternion::rotate (
-              displacement_value (offset), direction_value (up), angle)));
+          displacement (Quaternion::rotate (
+            displacement_value (offset), direction_value (up), angle));
       }
       if (pitch != 0.0f * u::rad && !m_is_uninitialized) {
-        const displacement_t offset =
-          quantity_cast<isq::displacement> (m_position - m_target);
+        const displacement_t offset = m_position - m_target;
         // The same right axis update() raises the camera about.
         const displacement_t back_flat =
           displacement (-x_of (offset), 0.0f * u::m, -z_of (offset));
@@ -126,9 +122,8 @@ namespace moppe {
         const direction_t right = unit_direction (normalized (right_raw));
         m_position =
           m_target +
-          quantity_cast<isq::position_vector> (
-            displacement (Quaternion::rotate (
-              displacement_value (offset), direction_value (right), pitch)));
+          displacement (Quaternion::rotate (
+            displacement_value (offset), direction_value (right), pitch));
       }
     }
 
@@ -176,6 +171,13 @@ namespace moppe {
         linear_vector_interpolate (direction_value (m_avg_orientation),
                                    direction_value (orientation),
                                    alpha)));
+      // Rebase both springs without moving their world positions. Their
+      // velocities stay in world space, as do the damping references.
+      if (!reset) {
+        const displacement_t travel = local (position);
+        m_position -= travel;
+        m_target -= travel;
+      }
       m_pivot = position;
 
       // Sit behind the heading, tilted up from the horizon by the pitch
@@ -224,13 +226,9 @@ namespace moppe {
       // which sinks in the frame and leaves the sky above it.
       const meters_t lift =
         0.3f * m_distance * smoothstep (0.0f, 0.7f, -radians_value (elevation));
-      const position_t want_target =
-        position + quantity_cast<isq::position_vector> (m_ahead) +
-        quantity_cast<isq::position_vector> (
-          displacement (0.0f * u::m, lift, 0.0f * u::m));
-      const position_t want_position =
-        position +
-        quantity_cast<isq::position_vector> (along (dir, m_distance));
+      const displacement_t want_target =
+        m_ahead + displacement (0.0f * u::m, lift, 0.0f * u::m);
+      const displacement_t want_position = along (dir, m_distance);
       if (reset) {
         m_target = want_target;
         m_position = want_position;
@@ -280,16 +278,16 @@ namespace moppe {
       m_speed += speed_t ((magnitude (velocity) - m_speed) *
                           smoothing_alpha (6.0f / u::s, dt));
 
-      const plan_displacement_t horiz_offset =
-        plan (m_position) - plan (position);
+      const plan_displacement_t horiz_offset = plan (m_position);
       const meters_t horiz = hypot (x_of (horiz_offset), z_of (horiz_offset));
       const meters_t max_len = m_distance + SPEED_REACH * m_speed;
       if (horiz > max_len) {
         const proportion_t scale =
           (max_len / horiz).numerical_value_in (one) * proportion[one];
-        m_position = at_height (plan (position) +
-                                  horiz_offset * scale.numerical_value_in (one),
-                                y_of (m_position));
+        m_position =
+          displacement (x_of (m_position) * scale.numerical_value_in (one),
+                        y_of (m_position),
+                        z_of (m_position) * scale.numerical_value_in (one));
         // Moving away from the subject, not merely moving, is stopped.
         const direction_t outward = unit_direction (
           Vec3 ((x_of (horiz_offset) / horiz).numerical_value_in (one),
@@ -311,10 +309,9 @@ namespace moppe {
       const seconds_t safe_dt =
         std::isfinite (seconds_value (dt)) && dt >= 0.0f * u::s ? dt
                                                                 : 0.0f * u::s;
-      floor_target (surface, m_target, m_target_velocity);
+      floor_target (surface);
 
-      const displacement_t boom =
-        quantity_cast<isq::displacement> (m_position - m_pivot);
+      const displacement_t boom = m_position;
       const meters_t span = magnitude (boom);
       if (!(span >= 1e-4f * u::m) || !std::isfinite (meters_value (span))) {
         m_view = m_position;
@@ -333,8 +330,7 @@ namespace moppe {
       for (int i = 1; i <= taps; ++i) {
         const proportion_t t =
           (static_cast<float> (i) / taps) * proportion[one];
-        const position_t tap = m_pivot + quantity_cast<isq::position_vector> (
-                                           boom * t.numerical_value_in (one));
+        const position_t tap = world (boom * t.numerical_value_in (one));
         const meters_t margin = pivot_margin + (0.5f * u::m - pivot_margin) *
                                                  t.numerical_value_in (one);
         const meters_t above = y_of (tap) - ground (surface, tap) - margin;
@@ -369,14 +365,12 @@ namespace moppe {
 
       // Drawn in as near as it may come and still in the ground, or with
       // a ridge in the way, the camera lifts clear.
-      const position_t raw_view =
-        m_pivot + quantity_cast<isq::position_vector> (
-                    boom * (boom_length / span).numerical_value_in (one));
-      m_view = at_height (
-        plan (raw_view),
-        std::max (
-          y_of (raw_view),
-          lift_needed (surface, raw_view, m_pivot, 0.5f * u::m, 0.25f * u::m)));
+      m_view = boom * (boom_length / span).numerical_value_in (one);
+      const meters_t floor =
+        lift_needed (surface, position (), m_pivot, 0.5f * u::m, 0.25f * u::m) -
+        y_of (m_pivot);
+      if (y_of (m_view) < floor)
+        m_view = displacement (x_of (m_view), floor, z_of (m_view));
     }
 
     void ChaseCamera::keep_clear (const mov::TrunkField& obstacles) {
@@ -384,7 +378,7 @@ namespace moppe {
       // move the ground under it. The canopy window opens in the forest
       // shader. Solid obstacles still shorten the boom.
       constexpr auto margin = .85f * u::m;
-      const displacement_t boom = m_view - m_pivot;
+      const displacement_t boom = m_view;
       const auto span = magnitude (boom);
       if (span <= m_nearest)
         return;
@@ -393,22 +387,19 @@ namespace moppe {
       if (free >= 1.f * proportion[one])
         return;
       m_boom = std::max (m_nearest, span * free.numerical_value_in (one));
-      m_view = m_pivot + quantity_cast<isq::position_vector> (
-                           boom * scalar_value (m_boom / span));
+      m_view = boom * scalar_value (m_boom / span);
     }
 
     void ChaseCamera::confine (const Room& room) {
       const direction_t z = unit_direction (
         cross (direction_value (room.x), Vec3 (0.0f, 1.0f, 0.0f)));
-      const auto local = [&] (const position_t& p) {
-        const displacement_t d =
-          quantity_cast<isq::displacement> (p - room.centre);
+      const auto room_axes = [&] (displacement_t d) {
         return displacement (
           dot (displacement_value (d), direction_value (room.x)) * u::m,
           y_of (d),
           dot (displacement_value (d), direction_value (z)) * u::m);
       };
-      const displacement_t pivot = local (m_pivot);
+      const displacement_t pivot = room_axes (-local (room.centre));
       if (abs (x_of (pivot)) > room.half_x ||
           abs (z_of (pivot)) > room.half_z ||
           y_of (pivot) < room.floor - 0.5f * u::m ||
@@ -416,8 +407,8 @@ namespace moppe {
         return;
       // Along the boom from the subject to the first wall, a hand's
       // breadth short of it.
-      const displacement_t view = local (m_view);
-      const displacement_t boom = view - pivot;
+      const displacement_t boom = room_axes (m_view);
+      const displacement_t view = pivot + boom;
       constexpr meters_t margin = 0.15f * u::m;
       proportion_t t = 1.0f * proportion[one];
       const auto stop = [&] (meters_t from, meters_t step, meters_t bound) {
@@ -445,22 +436,18 @@ namespace moppe {
                       proportion[one]));
       if (t >= 1.0f * proportion[one])
         return;
-      const displacement_t in = pivot + boom * t.numerical_value_in (one);
-      m_view =
-        room.centre + quantity_cast<isq::position_vector> (
-                        along (room.x, x_of (in)) +
-                        displacement (0.0f * u::m, y_of (in), 0.0f * u::m) +
-                        along (z, z_of (in)));
+      m_view *= t.numerical_value_in (one);
       m_boom = magnitude (boom) * t.numerical_value_in (one);
     }
 
     void ChaseCamera::keep_above (const map::SurfaceGeometry& surface) {
-      floor_target (surface, m_target, m_target_velocity);
-      m_view = at_height (
-        plan (m_view),
-        std::max (
-          y_of (m_view),
-          lift_needed (surface, m_view, m_target, 2.2f * u::m, 0.3f * u::m)));
+      floor_target (surface);
+      const meters_t floor =
+        lift_needed (
+          surface, position (), world (m_target), 2.2f * u::m, 0.3f * u::m) -
+        y_of (m_pivot);
+      if (y_of (m_view) < floor)
+        m_view = displacement (x_of (m_view), floor, z_of (m_view));
       m_position = m_view;
     }
   }

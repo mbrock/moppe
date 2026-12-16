@@ -670,8 +670,10 @@ namespace moppe::terrain {
     // sample_coarse_bicubic centres the subcells on each coarse sample.
     FineCoord fine_coord (meters_t at, meters_t spacing) noexcept {
       constexpr auto factor = FineTerrainSnapshot::factor;
+      // Promote before division so whole laps don't round away part of
+      // the subcell fraction before we wrap.
       const auto coarse =
-        static_cast<double> ((at / spacing).numerical_value_in (one));
+        (mp_units::value_cast<double> (at) / spacing).numerical_value_in (one);
       return (coarse * factor + 0.5 * (factor - 1)) * scale_factor[one];
     }
   }

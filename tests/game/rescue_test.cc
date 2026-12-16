@@ -134,6 +134,24 @@ MOPPE_TEST (machines_that_meet_are_knocked_apart_by_their_masses) {
   MOPPE_CHECK (game::find_bumps (std::array { broken, bike }).empty ());
 }
 
+MOPPE_TEST (a_two_millimetre_bumper_overlap_survives_a_lap) {
+  using namespace moppe;
+  const std::array nose { game::Bumper { displacement (Vec3 (0, 0, .001f)),
+                                         1.f * u::m } };
+  for (meters_t z : { 0.f * u::m, -80000.f * u::m, 80000.f * u::m }) {
+    game::MachineBody a, b;
+    a.position = at_height (plan_position (0.f * u::m, z), 0.f * u::m);
+    b.position =
+      at_height (plan_position (0.f * u::m, z + 2.f * u::m), 0.f * u::m);
+    b.forward = unit_direction (Vec3 (0, 0, -1));
+    a.bumpers = b.bumpers = nose;
+    const auto bumps = game::find_bumps (std::array { a, b });
+    MOPPE_CHECK (bumps.size () == 1);
+    // 2 mm at 4/s, shared by two 1 kg bodies.
+    MOPPE_CHECK_NEAR (impulse_value (bumps.front ().impulse)[2], -.004f, 1e-6f);
+  }
+}
+
 MOPPE_TEST (a_machine_that_gets_nowhere_on_the_throttle_is_stuck) {
   using namespace moppe;
 
@@ -391,6 +409,55 @@ MOPPE_TEST (a_jet_ski_run_up_on_the_land_is_dragged_back_by_its_bow_eye) {
   // Walking off, it slides after on its keel.
   run ({ .drive = 1.0f * control_signal[one] }, 8.0f);
   MOPPE_CHECK ((position_value (ski.position ()) - start)[2] > 6.0f);
+}
+
+MOPPE_TEST (a_foot_probe_sees_the_jeep_but_not_its_private_ground) {
+  using namespace moppe;
+  const Ground ground = rescue_ground ([] (float, float) { return 10.0f; });
+  mov::Car jeep (ground.surface, mov::jeep_rig);
+  jeep.place (position (Vec3 (100, 0, 150)), unit_direction (Vec3 (0, 0, 1)));
+  const std::array rigs { jeep.collision_world () };
+  const mov::MoverScene machines (nullptr, rigs);
+  const auto probe = [] (const mov::MoverScene& scene, position_t from) {
+    return scene.cast_down (from, .18f * u::m, 5.f * u::m);
+  };
+  const auto above = position (Vec3 (100, 14, 150));
+  const auto roof = probe (machines, above);
+  MOPPE_CHECK (roof.hit && y_of (roof.point) > 11.5f * u::m);
+  MOPPE_CHECK (!probe (machines, position (Vec3 (105, 14, 150))).hit);
+
+  mov::TrunkField field;
+  mov::SolidBox deck;
+  deck.center = position (Vec3 (100, 13, 150));
+  deck.half_extents = spatial_extent_in_metres (Vec3 (2, .1f, 2));
+  field.append_boxes (std::span (&deck, 1));
+  field.focus (above);
+  const auto top = probe (mov::MoverScene (&field, rigs), above);
+  MOPPE_CHECK (top.hit && y_of (top.point) > 13.f * u::m);
+}
+
+MOPPE_TEST (walking_meets_the_jeep_across_a_world_seam) {
+  using namespace moppe;
+  const Ground ground = rescue_ground ([] (float, float) { return 10.0f; });
+  for (meters_t seam : { 0.f * u::m, 80000.f * u::m, -80000.f * u::m }) {
+    game::GameSession session (ground.world, ground.surface);
+    Runner run { ground, session };
+    session.start_on_foot ();
+    const auto forward = unit_direction (Vec3 (0, 0, 1));
+    const meters_t period = ground.surface.domain ().period_z ();
+    session.jeep ().place (
+      at_height (plan_position (100.f * u::m, seam + period), 0.f * u::m),
+      forward);
+    session.walker ().spawn (
+      at_height (plan_position (100.f * u::m, seam - 6.f * u::m), 10.f * u::m),
+      forward);
+    run ({ .drive = 1.f * control_signal[one] }, 3.f);
+    const meters_t stop = z_of (session.walker ().position ()) - seam;
+    MOPPE_CHECK (stop > -3.f * u::m && stop < -1.f * u::m);
+    run ({ .toggle_mount = true }, 0.1f);
+    MOPPE_CHECK (session.logic ().m_doing ==
+                 game::Doing::driving (game::Machine::jeep));
+  }
 }
 
 MOPPE_TEST (the_jeep_bumps_the_tractor_out_of_its_way) {
