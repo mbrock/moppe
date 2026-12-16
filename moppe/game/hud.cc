@@ -129,8 +129,10 @@ namespace moppe {
         bool compact;
       };
 
-      ChartPlacement
-      chart_placement (points_t width, points_t height, bool aside) {
+      ChartPlacement chart_placement (points_t width,
+                                      points_t height,
+                                      bool aside,
+                                      bool touch) {
         const points_t share =
           points_t (chart_share * std::min (width, height));
         const auto r = std::min ({ std::clamp (share, chart_least, chart_most),
@@ -142,7 +144,7 @@ namespace moppe {
         const auto foot = compact ? 34.f * u::pt : chart_margin;
         return { r,
                  outer,
-                 aside ? width - margin - outer : margin + outer,
+                 aside && !touch ? width - margin - outer : margin + outer,
                  aside ? margin + outer + 16.f * u::pt : height - foot - outer,
                  compact };
       }
@@ -2588,7 +2590,7 @@ namespace moppe {
 
     HudBox Hud::chart_bounds (points_t width, points_t height) const {
       const bool aside = m_diagnostics || m_host_offers;
-      const auto chart = chart_placement (width, height, aside);
+      const auto chart = chart_placement (width, height, aside, m_host_offers);
       const auto half =
         chart.compact ? std::max (chart.outer, 65.f * u::pt) : chart.outer;
       const auto legend =
@@ -2639,10 +2641,11 @@ namespace moppe {
       if (alpha <= unseen || !chart.picture || !m_font || !m_shape)
         return;
 
-      // The lower left, balancing the gauge; or the upper right where the
-      // diagnostics' trail map, or a touch screen's thumb, has that corner.
+      // Lower left in play, upper right beside diagnostics. A touch
+      // screen keeps its chart above the stick and away from the keys.
       const bool aside = m_diagnostics || m_host_offers;
-      const auto placement = chart_placement (width, height, aside);
+      const auto placement =
+        chart_placement (width, height, aside, m_host_offers);
       const points_t r = placement.radius, outer = placement.outer;
       const points_t cx = placement.x, cy = placement.y;
       const points_per_metre_t scale = r / m_chart_reach;

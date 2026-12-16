@@ -132,7 +132,8 @@ namespace moppe {
       m_point.y = y;
       // Window creation can centre the pointer on the opening actor.
       // Let the first deliberate move or tap in play reveal a label.
-      m_point.hovering = m_ready;
+      const bool touch = platform::touch_controls ();
+      m_point.hovering = m_ready && !touch;
       if (dx != points_t {} || dy != points_t {})
         m_heads_up.using_gamepad = false;
       if (m_ready && m_heads_up.multiplayer_open) {
@@ -177,7 +178,8 @@ namespace moppe {
                                         y - safe_insets.top);
         return;
       }
-      if (m_ready && (!pointer_free () || (pointing () && m_point.orbiting)) &&
+      if (m_ready &&
+          (!pointer_free () || (pointing () && (m_point.orbiting || touch))) &&
           !m_heads_up.map.open ())
         m_live_input.look (dx, dy);
     }

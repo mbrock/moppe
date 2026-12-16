@@ -158,12 +158,14 @@
     };
 
     // What the game offers, a line each: the key's character code and the
-    // words. Space is the thumb's own button; the others stack above it,
-    // the prompt's nearest the thumb. A button outlives a change of words,
-    // and one no longer offered lets go of its key.
+    // words. Keep actions closest to Space, the travel and menu keys
+    // above. A button survives a label change. When an offer ends,
+    // release even a key whose finger is still down.
     const thumb = key('key thumb', controls, ' ');
     thumb.hidden = true;
     const offers = element('offers', controls);
+    const tools = element('tools', controls);
+    const shortcuts = new Set(['C', '`', '\x1b']);
     const offered = new Map();
     Module['moppeOffers'] = (lines) => {
       const wanted = new Map();
@@ -187,14 +189,16 @@
         }
       let place = 0;
       for (const [character, words] of wanted) {
-        if (!offered.has(character))
-          offered.set(character, key('key offer', offers, character));
+        if (!offered.has(character)) {
+          const group = shortcuts.has(character) ? tools : offers;
+          offered.set(character, key('key offer', group, character));
+        }
         const button = offered.get(character);
         button.textContent = words;
         button.style.order = place++;
       }
     };
-    const view = key('key view', controls, '\t');
+    const view = key('key view', tools, '\t');
     view.textContent = 'View';
 
     // Where the browser can fill the screen, a button asks it to, and to
@@ -210,7 +214,7 @@
                   matchMedia('(display-mode: fullscreen)').matches;
     if ((document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
         enter && leave) {
-      const full = element('key full', controls, 'Full');
+      const full = element('key full', tools, 'Full');
       full.addEventListener('click', () => {
         if (filling())
           leave.call(document);
@@ -224,7 +228,7 @@
           full.textContent = filling() ? 'Exit' : 'Full';
         });
     } else if (!alone && navigator.standalone === false) {
-      const full = element('key full', controls, 'Full');
+      const full = element('key full', tools, 'Full');
       const how = element('how', controls,
         'For the whole screen: Share, then Add to Home Screen, ' +
         'and open Moppe from there.');
@@ -238,8 +242,11 @@
     // A mouse takes the page back for itself; the next finger returns them.
     // The game leaves its keyed prompts to the buttons while they show.
     const show = (shown) => {
+      if (Module['moppeTouching'] === shown)
+        return;
       controls.hidden = !shown;
       Module['moppeTouching'] = shown;
+      send('active');
     };
     controls.addEventListener('pointermove', (event) => {
       if (event.pointerType === 'mouse')

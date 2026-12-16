@@ -246,11 +246,23 @@ namespace {
 }
 
 #ifdef __EMSCRIPTEN__
+namespace {
+  // A direct camera still wants the mouse when the next input is a
+  // mouse. Locking it during a tap redirects the next finger to a
+  // different button (or to the stick).
+  bool mouse_requested = false;
+}
+
 // A phone's page draws its own controls over the canvas and reads the
 // fingers on them (moppe/platform/web/touch.js), as the iOS host does;
 // these are what it calls. Its buttons are what the game offers to do
 // (platform::offer_actions), and a key goes by its character there.
 extern "C" {
+EMSCRIPTEN_KEEPALIVE void moppe_touch_active () {
+  if (touched_game)
+    moppe::platform::set_pointer_captured (mouse_requested);
+}
+
 EMSCRIPTEN_KEEPALIVE void moppe_touch_key (int character, int down) {
   const Key key = moppe::platform::touch_key (character);
   if (touched_game && key != Key::Unknown)
@@ -712,6 +724,10 @@ namespace moppe::platform {
   }
 
   void set_pointer_captured (bool captured) {
+#ifdef __EMSCRIPTEN__
+    mouse_requested = captured;
+    captured = captured && !touch_controls ();
+#endif
     if (active_window)
       SDL_SetWindowRelativeMouseMode (active_window, captured);
   }

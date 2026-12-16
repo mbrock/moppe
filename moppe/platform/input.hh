@@ -83,6 +83,10 @@ namespace moppe::platform {
     std::string action;
   };
 
+  // Whether the page has put its touch controls over the canvas.
+  // Read at launch and again when a finger takes over from the mouse.
+  bool touch_controls ();
+
   // Tells the host what there is to do, each frame. A host that draws its
   // own buttons for them -- a phone's page (web/touch.js) -- answers true,
   // and the HUD then leaves the keyed prompts to it.

@@ -145,8 +145,12 @@ The host is the desktop's. A browser's loop is the page's, so
 and returns, and the game lives on after `main` (`moppe/game/main.cc`).
 SDL's window fills the document and follows the browser window's size, at
 the display's pixel density; SDL maps the keyboard by key position, as on
-the desktop, and captures the pointer once the page has been clicked or a
-key pressed. Its gamepad support is compiled in but has not been tried.
+the desktop. With a mouse or trackpad the game starts in the
+[raised view](adventure.md). Click to walk, read a sign or ride,
+hold and drag to steer, use the middle button to orbit and press **L**
+for direct control. A page that opens with touch controls keeps its
+usual chase camera. A finger on the right can still turn the view when
+touch takes over from a mouse. The gamepad code is compiled in.
 
 ## On a phone
 
@@ -164,10 +168,11 @@ again. The stick and the look are the iPhone host's:
   mushrooms, Begin), and beside it what a keyboard needs no prompt for --
   what `Space` does here (Jump, Boost, Brake, Flare), getting off the bike
   or out of the jeep, taking the hammock down, lighting a fire or putting
-  it out. `Space`'s is the round button under the right thumb; the others
-  stack above it, the prompt's nearest. Each presses its key, so the game
-  knows nothing of buttons, and while the page shows them the HUD leaves
-  its keyed prompts out.
+  it out. The round button under the right thumb presses `Space`.
+  Contextual actions sit above it, wrapping into a second column on
+  a short screen. Phone, Vehicles and Menu sit with the view controls
+  at the top right. The chart moves to the top left, clear of the stick.
+  Each button presses its key and the HUD leaves the key prompts out.
 - `View` cycles the camera (`Tab`), and `Full`, where the browser can fill
   the screen, does that and asks it to hold the screen sideways. An
   iPhone's Safari has no fullscreen for a page, only for a video; there
@@ -177,8 +182,10 @@ again. The stick and the look are the iPhone host's:
   clear of the thumb's button (`thumb_room` in `moppe/game/hud.cc`).
 
 The page calls the host for each (`moppe_touch_key`, `moppe_touch_stick`,
-`moppe_touch_look` in `moppe/platform/sdl/host.cc`), which hands them to
-the game as it does a gamepad's. The page also forbids its own scrolling,
+`moppe_touch_look` in `moppe/platform/sdl/host.cc`). On a hybrid device
+`moppe_touch_active` releases the mouse while the buttons are visible.
+Even in direct control, closing a menu must leave subsequent taps on those
+buttons. The page also forbids its own scrolling,
 zooming, and selecting, covers the whole screen (`viewport-fit=cover`),
 and measures the notch and home bar, which the HUD and the buttons stay
 inside (`platform::safe_insets`). Added to an iPhone's home screen it opens

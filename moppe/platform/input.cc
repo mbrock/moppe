@@ -222,9 +222,16 @@ namespace moppe::platform {
       told = lines;
       EM_ASM ({ Module['moppeOffers'](UTF8ToString ($0)); }, lines.c_str ());
     }
-    return EM_ASM_INT ({ return Module['moppeTouching'] ? 1 : 0; }) != 0;
 #else
     (void)offers;
+#endif
+    return touch_controls ();
+  }
+
+  bool touch_controls () {
+#ifdef __EMSCRIPTEN__
+    return EM_ASM_INT ({ return Module['moppeTouching'] ? 1 : 0; }) != 0;
+#else
     return false;
 #endif
   }

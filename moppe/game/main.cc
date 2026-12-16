@@ -8,6 +8,7 @@
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/seed_memory.hh>
 #include <moppe/game/world_loading.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 
@@ -57,8 +58,8 @@ int main (int argc, char** argv) {
   options.world.resolution = 1024;
   options.seed = 123;
   options.world_cache.mode = game::WorldCacheMode::Disabled;
-  // The page's canvas fills the page; the page itself goes fullscreen
-  // (touch.js), not the game.
+  // The page owns fullscreen and supplies twin sticks on a touch screen.
+  options.point_controls = !platform::touch_controls ();
   options.config.fullscreen = false;
 #endif
   // A package carrying a host-baked world starts in that world by default;

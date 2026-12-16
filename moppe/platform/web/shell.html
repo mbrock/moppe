@@ -59,6 +59,14 @@
         inset: 0;
         z-index: 5;
         touch-action: none;
+        --gap: clamp(6px, 1.8vmin, 10px);
+        --edge: clamp(10px, 4vmin, 22px);
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--gap);
+        padding: calc(var(--top) + 10px) calc(var(--right) + var(--edge))
+                 calc(var(--bottom) + var(--edge)) calc(var(--left) + var(--edge));
       }
 
       #touch[hidden] {
@@ -116,55 +124,73 @@
       }
 
       #touch .key {
+        position: static;
+        flex: none;
         display: flex;
         align-items: center;
         justify-content: center;
-        width: var(--size);
-        height: var(--size);
-        right: calc(var(--right) + var(--x));
-        bottom: calc(var(--bottom) + var(--y));
-        color: rgba(var(--ink), 0.8);
+        color: #fff3d4;
+        background: rgba(15, 34, 36, 0.76);
+        border: 1px solid rgba(241, 195, 115, .65);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.13), 0 2px 6px #10171440;
         font: 600 13px ui-sans-serif, system-ui, sans-serif;
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
         touch-action: none;
-      }
-
-      #touch .key.held {
-        background: rgba(var(--ink), 0.3);
-      }
-
-      /* Space under the right thumb, and above it what else there is to
-         do just now, in words. */
-      #touch .thumb {
-        --size: 78px;
-        --x: 22px;
-        --y: 28px;
-      }
-
-      #touch .offers {
-        position: absolute;
-        right: calc(var(--right) + 22px);
-        bottom: calc(var(--bottom) + 122px);
-        display: flex;
-        flex-direction: column-reverse;
-        align-items: flex-end;
-        gap: 10px;
-        pointer-events: none;
-      }
-
-      #touch .offer {
-        position: static;
-        width: auto;
-        height: 40px;
-        padding: 0 16px;
-        border-radius: 20px;
-        background: rgba(8, 16, 13, 0.35);
-        font-size: 14px;
-        white-space: nowrap;
         pointer-events: auto;
       }
 
+      #touch .key.held {
+        background: #f3bb64;
+        color: #15292b;
+        text-shadow: none;
+      }
+
+      #touch .thumb {
+        z-index: 1;
+        grid-row: 3;
+        justify-self: end;
+        width: clamp(58px, 19vmin, 78px);
+        aspect-ratio: 1;
+        font-size: 14px;
+        border-width: 2px;
+        background: radial-gradient(at 40% 15%, #45594bcc, #0d2525ed);
+      }
+
+      /* Let empty space carry a drag to the look and stick zones. */
+      #touch .tools,
+      #touch .offers {
+        z-index: 1;
+        display: flex;
+        gap: var(--gap);
+        align-content: flex-start;
+        pointer-events: none;
+      }
+
+      #touch .tools {
+        grid-row: 1;
+        justify-self: end;
+        max-width: calc(100% - clamp(110px, 40vmin, 182px));
+        flex-flow: row-reverse wrap;
+      }
+
+      #touch .offers {
+        grid-row: 2;
+        min-height: 0;
+        flex-flow: column-reverse wrap-reverse;
+        align-items: flex-start;
+      }
+
+      #touch .offer {
+        min-width: 44px;
+        min-height: 42px;
+        max-width: min(45vw, 190px);
+        padding: 4px 14px;
+        text-align: center;
+        border-radius: 22px;
+      }
+
       #touch .how {
+        z-index: 2;
         position: absolute;
         left: calc(var(--left) + 78px);
         top: calc(var(--top) + 12px);
@@ -182,21 +208,13 @@
         display: none;
       }
 
-      #touch .view,
-      #touch .full {
-        --size: 44px;
-        bottom: auto;
-        top: calc(var(--top) + 12px);
-        font-size: 11px;
-      }
-
-      #touch .view {
-        --x: 22px;
-      }
-
-      #touch .full {
-        right: auto;
-        left: calc(var(--left) + 22px);
+      #touch .tools .key {
+        height: 44px;
+        min-width: 44px;
+        max-width: 100%;
+        padding: 0 12px;
+        font-size: 12px;
+        border-radius: 22px;
       }
     </style>
   </head>
