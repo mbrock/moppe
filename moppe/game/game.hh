@@ -472,14 +472,14 @@ namespace moppe {
         std::optional<FrameCamera> view;
         std::optional<FrameCameraReading> from_dial;
         points_t x {}, y {}, last_x {}, last_y {};
-        seconds_t age {}, last_click = -1.f * u::s, idle {}, stalled {};
+        seconds_t age {}, last_click = -1.f * u::s, idle {};
         bool fast = false;
         std::optional<PointTarget> target;
         LocalRoute::Path path;
         LocalRoute search;
         RideBarriers walls;
         Doing mode = Doing::on_foot ();
-        meters_t best {};
+        RouteProgress progress;
         RidePull pull;
         RideSteering steering;
         std::optional<RoadRide> road;
@@ -494,6 +494,7 @@ namespace moppe {
           pull.release ();
           road.reset ();
           lead.reset ();
+          progress = {};
           steering = {};
           waiting = braking = false;
           blocked = {};

@@ -12,7 +12,6 @@ namespace moppe::game {
   namespace pointing_detail {
     constexpr auto focus_time = .395f * u::s;
     constexpr auto horizon = 55.f * u::m;
-    constexpr auto far_cost = 1000.f * u::m;
 
     meters_t gap (position_t a, position_t b) {
       return length (plan (a) - plan (b));
@@ -773,8 +772,7 @@ namespace moppe::game {
         p.path.clear ();
       p.search.begin (start, end, radius, reach);
     }
-    p.best = pointing_detail::far_cost;
-    p.stalled = {};
+    p.progress = {};
   }
 
   void MoppeGame::advance_route () {
@@ -795,8 +793,7 @@ namespace moppe::game {
       p.road.reset ();
       p.braking = p.mode != Doing::on_foot () && !p.pull.dragging;
     }
-    p.best = pointing_detail::far_cost;
-    p.stalled = {};
+    p.progress = {};
   }
 
   void MoppeGame::follow_point (InputFrame& input,
@@ -894,13 +891,7 @@ namespace moppe::game {
     if (p.path.empty ())
       return;
     const auto dist = gap (here, p.path.back ());
-    constexpr auto progress = .1f * u::m;
-    constexpr auto timeout = 2.5f * u::s;
-    p.stalled += dt;
-    if (dist + progress < p.best) {
-      p.best = dist;
-      p.stalled = {};
-    } else if (p.stalled > timeout) {
+    if (p.progress.stalled (dist, dt)) {
       p.path.clear ();
       return;
     }
@@ -965,7 +956,7 @@ namespace moppe::game {
     if (dist <= arrive) {
       if (!last || !action) {
         p.path.pop_back ();
-        p.best = far_cost;
+        p.progress = {};
       }
     } else if (abs (angle) < .65f * u::rad) {
       input.drive = 1.f * control_signal[one];
@@ -1049,7 +1040,7 @@ namespace moppe::game {
                   speed < 1.7f * u::m / u::s;
       if (p.waiting)
         request.cruise = {};
-      p.blocked = p.stalled = {};
+      p.blocked = p.progress.idle = {};
     };
     const auto aim_at = [&] (position_t goal) {
       return gap (goal, here) > .05f * u::m
@@ -1084,7 +1075,7 @@ namespace moppe::game {
         if (lane.across > p.road->half_width + 7.f * u::m ||
             p.blocked > 2.8f * u::s)
           p.cancel_route ();
-        else if (!p.steering.drive (input, plan, speed, dt)) {
+        else if (!p.steering.drive (input, plan, speed, dt, p.mode.machine)) {
           p.cancel_route ();
           p.braking = true;
         }
@@ -1095,7 +1086,7 @@ namespace moppe::game {
       std::clamp (speed * .32f * u::s, 1.3f * u::m, 3.2f * u::m);
     while (p.path.size () > 1 && gap (here, p.path.back ()) < bend) {
       p.path.pop_back ();
-      p.best = far_cost;
+      p.progress = {};
     }
     if (p.path.empty ()) {
       if (p.pull.dragging || p.search.pending ()) {
@@ -1108,11 +1099,10 @@ namespace moppe::game {
       return;
     }
     const auto distance = gap (here, p.path.back ());
-    if (distance + .1f * u::m < p.best) {
-      p.best = distance;
-      p.stalled = {};
-    } else if ((p.stalled += dt) > 2.5f * u::s) {
+    const auto angle = aim_at (p.path.back ());
+    if (p.progress.stalled (distance, dt, angle, speed)) {
       p.cancel_route ();
+      p.braking = true;
       return;
     }
     // Give the rider a longer tether as the cursor moves farther away.
@@ -1124,12 +1114,12 @@ namespace moppe::game {
                                           : 7.4f) *
                          u::m / u::s;
     const auto last = p.path.size () == 1;
-    RideAim aim { .angle = aim_at (p.path.back ()),
+    RideAim aim { .angle = angle,
                   .range = distance,
                   .cruise = last ? pace : std::min (pace, 5.2f * u::m / u::s),
                   .stopping = last && !p.road && !p.pull.dragging };
     give_way (aim, plan (p.path.back ()));
-    if (!p.steering.drive (input, aim, speed, dt)) {
+    if (!p.steering.drive (input, aim, speed, dt, p.mode.machine)) {
       p.braking = !p.search.pending ();
       p.path.clear ();
       p.steering = {};

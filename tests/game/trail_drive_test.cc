@@ -1,6 +1,8 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/local_route.hh>
+#include <moppe/game/machine_controls.hh>
 #include <moppe/game/trail_drive.hh>
+#include <moppe/game/walker.hh>
 
 #include <tests/test.hh>
 
@@ -146,13 +148,94 @@ MOPPE_TEST (an_anchor_brakes_without_throwing_the_machine_into_reverse) {
                 .range = 2.f * u::m,
                 .cruise = 12.f * u::m / u::s,
                 .stopping = true };
-  MOPPE_CHECK (steering.drive (input, aim, 8.f * u::m / u::s, dt));
+  MOPPE_CHECK (
+    steering.drive (input, aim, 8.f * u::m / u::s, dt, Machine::bike));
   MOPPE_CHECK (input.drive < control_signal_t {} && input.following_path);
   MOPPE_CHECK (input_value (input.turn) > 0 && input_value (input.turn) < .1f);
   aim.range = .8f * u::m;
   input = {};
-  MOPPE_CHECK (!steering.drive (input, aim, 1.f * u::m / u::s, dt));
+  MOPPE_CHECK (
+    !steering.drive (input, aim, 1.f * u::m / u::s, dt, Machine::bike));
   MOPPE_CHECK (!input.following_path);
+}
+
+MOPPE_TEST (a_rider_can_slow_and_turn_without_a_false_stall) {
+  using namespace game;
+  RouteProgress moving;
+  constexpr auto dt = .25f * u::s;
+  for (int i = 0; i < 24; ++i) {
+    // At first the bike is still travelling away from the destination.
+    const auto speed = std::max (3, 15 - i * 2) * u::m / u::s;
+    const auto error =
+      std::max (0.f, 3.1f - .22f * std::max (0, i - 7)) * u::rad;
+    MOPPE_CHECK (!moving.stalled (10.f * u::m, dt, error, speed));
+  }
+  // Rocking against an obstacle cannot keep the command alive.
+  for (int i = 0; i < 12; ++i) {
+    const auto angle = (i % 2 ? 1.f : -1.f) * u::rad;
+    MOPPE_CHECK (moving.stalled (9.f * u::m, dt, angle) == (i == 11));
+  }
+}
+
+MOPPE_TEST (the_motocross_turns_back_and_stops_at_a_pin_on_its_tyres) {
+  using namespace moppe::tests::ride;
+  map::SurfaceGeometry surface (
+    TerrainDomain (128, 128, spatial_extent_in_metres (Vec3 (256, 0, 256))));
+  for (std::size_t z = 0; z < 128; ++z)
+    for (std::size_t x = 0; x < 128; ++x)
+      spatial::get<surface_elevation> (surface[TerrainIndex { x, z }]) =
+        surface_elevation_point (10.f * u::m);
+  map::rebuild_geometry (surface);
+  constexpr auto step = 1.f * u::s / 60.f;
+  for (const auto offset : { plan_displacement (3.f * u::m, -16.f * u::m),
+                             plan_displacement (-3.f * u::m, meters_t {}) }) {
+    mov::Vehicle bike (at_height (place (100), 10.f * u::m),
+                       0 * u::deg,
+                       surface,
+                       1800 * u::N,
+                       5.2f * u::kW,
+                       175 * u::kg);
+    const auto speed = [&] {
+      return length (velocity_value (bike.velocity ())) * u::m / u::s;
+    };
+    for (int i = 0; i < 60; ++i)
+      bike.update (step);
+    bike.set_thrust (1.f * control_signal[one]);
+    for (int i = 0; i < 240 && speed () < 11.f * u::m / u::s; ++i)
+      bike.update (step);
+    MOPPE_CHECK (speed () >= 11.f * u::m / u::s);
+    const auto target = plan (bike.position ()) + offset;
+    RideSteering bars;
+    RouteProgress progress;
+    bool stopped = false;
+    for (int i = 0; i < 9 * 60; ++i) {
+      InputFrame input;
+      if (!stopped) {
+        const auto aim = at_height (target, y_of (bike.position ()));
+        const auto range = length (target - plan (bike.position ()));
+        const auto angle =
+          range < .05f * u::m
+            ? radians_t {}
+            : -yaw_between (bike.forward (),
+                            direction_of (aim - bike.position ()));
+        MOPPE_CHECK (!progress.stalled (range, step, angle, speed ()));
+        const RideAim pin { .angle = angle,
+                            .range = range,
+                            .cruise = 7.4f * u::m / u::s,
+                            .stopping = true };
+        stopped = !bars.drive (input, pin, speed (), step, Machine::bike);
+      }
+      drive (bike,
+             Machine::bike,
+             { .turn = input.turn, .go = input.drive, .skid = stopped },
+             false);
+      bike.update (step);
+      MOPPE_CHECK (direction_value (bike.up ())[1] > .7f);
+    }
+    MOPPE_CHECK (stopped);
+    MOPPE_CHECK (length (target - plan (bike.position ())) < 1.6f * u::m);
+    MOPPE_CHECK (speed () < .25f * u::m / u::s);
+  }
 }
 
 MOPPE_TEST (detours_share_work_between_ticks_and_every_chord_is_clear) {

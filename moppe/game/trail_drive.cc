@@ -500,17 +500,45 @@ namespace moppe::game {
     return limit;
   }
 
+  bool RouteProgress::stalled (meters_t range,
+                               seconds_t dt,
+                               radians_t angle,
+                               speed_t speed) {
+    // Count each improvement only once. A stuck wheel oscillating left
+    // and right cannot keep the route alive. On foot only range changes.
+    const auto error = abs (angle);
+    const bool turning = error + .16f * u::rad < aligned;
+    const bool slowing = speed + 1.f * u::m / u::s < slowest;
+    if (turning || slowing)
+      aligned = error;
+    if (slowing)
+      slowest = speed;
+    if (turning || slowing || range + .1f * u::m < nearest) {
+      nearest = range;
+      idle = {};
+    } else
+      idle += dt;
+    return idle > 2.5f * u::s;
+  }
+
   bool RideSteering::drive (InputFrame& input,
                             const RideAim& aim,
                             speed_t speed,
-                            seconds_t dt) {
+                            seconds_t dt,
+                            Machine machine) {
     constexpr auto rolling = 1.5f * u::m / u::s;
     constexpr auto stop = 1.2f * u::m;
     constexpr auto braking = 3.25f * u::m / u::s / u::s;
     if (aim.stopping && aim.range < stop && speed < rolling)
       return false;
-    const auto angle = radians_value (aim.angle);
-    const auto corner = (aim.road ? 3.35f : 2.9f) * u::m / u::s;
+    auto angle = radians_value (aim.angle);
+    // Straight behind, a few centimetres of movement can flip the sign
+    // of atan2. Keep the chosen direction while the target is astern.
+    if (std::abs (angle) > 2.58f && angle * input_value (turn) < -.05f)
+      angle = -angle;
+    const auto bike =
+      machine == Machine::bike || machine_kind (machine).pedalled;
+    const auto corner = (bike ? 3.15f : aim.road ? 3.35f : 2.9f) * u::m / u::s;
     const auto tight = smoothstep (.105f, .74f, std::abs (angle));
     auto wanted =
       aim.cruise + (std::min (corner, aim.cruise) - aim.cruise) * tight;
@@ -519,11 +547,20 @@ namespace moppe::game {
         sqrt (2.f * braking * std::max (meters_t {}, aim.range - stop));
       wanted = std::min (wanted, limit);
     }
-    const auto steer =
-      std::clamp (angle * (aim.road ? 2.4f : 1.87f), -1.f, 1.f);
+    // Ease the handlebars into a U-turn as the tyres slow down. A
+    // gentle correction still gets enough lock to follow a bend. Going
+    // straight to full lock under hard braking can pitch a bike over.
+    auto lock = 1.f * control_signal[one];
+    if (bike) {
+      const auto ratio = scalar_value (corner / std::max (speed, corner));
+      const auto sharp = smoothstep (.55f, 1.55f, std::abs (angle));
+      lock *= .84f * std::lerp (std::sqrt (ratio), ratio * ratio, sharp);
+    }
+    const auto steer = std::clamp (
+      (angle * (aim.road ? 2.4f : 1.87f)) * control_signal[one], -lock, lock);
     const auto blend =
       smoothing_alpha (11.f / u::s, dt).numerical_value_in (one);
-    turn += (steer * control_signal[one] - turn) * blend;
+    turn += (steer - turn) * blend;
     input.following_path = true;
     input.turn = turn;
     // Below walking pace the same control would select reverse.

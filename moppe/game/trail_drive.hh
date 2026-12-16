@@ -111,9 +111,26 @@ namespace moppe::game {
                                         plan_position_t aim,
                                         speed_t speed);
 
+  // Track progress towards one waypoint. Turning back can initially
+  // increase the remaining distance, especially while braking.
+  struct RouteProgress {
+    seconds_t idle {};
+    meters_t nearest = 1000.f * u::m;
+    radians_t aligned = PI * u::rad;
+    speed_t slowest = 100.f * u::m / u::s;
+    bool stalled (meters_t range,
+                  seconds_t dt,
+                  radians_t angle = {},
+                  speed_t speed = {});
+  };
+
   struct RideSteering {
     control_signal_t turn {};
-    bool drive (InputFrame&, const RideAim&, speed_t speed, seconds_t dt);
+    bool drive (InputFrame&,
+                const RideAim&,
+                speed_t speed,
+                seconds_t dt,
+                Machine machine);
   };
 }
 

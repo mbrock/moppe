@@ -107,6 +107,9 @@ over with a stick or WASD. Right-click hands back the bars and coasts.
   keeps the manual lane assist from adding another steering command.
   At walking speed the bike's reverse and brake share a control, so
   arrival uses its separate rear brake. Cars hold their brake instead.
+  For a tight turn the rider sheds speed before committing the bars.
+  Braking and turning towards a pin count as progress while distance
+  is increasing. Rocking in place against a trunk still times out.
   Positions, slips, skids and collisions still come from simulation.
 
 The raised camera parts trunks and foliage between the lens and the
