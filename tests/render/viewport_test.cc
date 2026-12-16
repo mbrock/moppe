@@ -1,5 +1,6 @@
 #include <moppe/nhal/presentation.hh>
 #include <moppe/nhal/table.hh>
+#include <moppe/platform/sdl/window_size.hh>
 #include <moppe/render/viewport.hh>
 
 #include <tests/test.hh>
@@ -13,6 +14,56 @@ namespace {
   // Sixteen wide for every nine high.
   constexpr moppe::aspect_ratio_t wide =
     16.0f / 9.0f * moppe::aspect_ratio[mp_units::one];
+}
+
+MOPPE_TEST (the_point_grid_follows_display_moves_and_not_a_scene_scale) {
+  using namespace moppe;
+  using platform::sdl::drawable;
+  using render::px_per_pt;
+  const auto screen = [] (render::DisplayScale dpr) {
+    return platform::sdl::WindowSize { 843, 389, 0, 0, dpr };
+  };
+  const auto two = 2.f * px_per_pt;
+  const auto initial = drawable (screen (3.f * px_per_pt), two);
+  MOPPE_CHECK (initial.width == 1686 && initial.height == 778);
+  const auto device = initial.magnification (1686);
+  for (const render::DisplayScale dpr : { 1.f * px_per_pt,
+                                          1.25f * px_per_pt,
+                                          1.5f * px_per_pt,
+                                          two,
+                                          2.5f * px_per_pt,
+                                          3.f * px_per_pt }) {
+    const auto now = drawable (screen (dpr), two, device);
+    MOPPE_CHECK (now.density == std::min (two, dpr));
+    MOPPE_CHECK (render::point_extent (now.width, now.density) == 843);
+    MOPPE_CHECK (render::point_extent (now.height, now.density) == 389);
+  }
+  const auto same =
+    drawable ({ 1686, 778, 1686, 778, 1.f * px_per_pt }, two, device);
+  MOPPE_CHECK (same.width == initial.width && same.height == initial.height);
+  MOPPE_CHECK (render::point_extent (same.width, same.density) == 1686);
+}
+
+MOPPE_TEST (a_device_can_choose_its_own_surface_and_keep_window_points) {
+  using namespace moppe;
+  using platform::sdl::drawable;
+  using render::px_per_pt;
+  const auto one_x = 1.f * px_per_pt;
+  const auto first = drawable ({ 1920, 1080, 1920, 1080, one_x }, {});
+  const auto second =
+    drawable ({ 1280, 720, 1280, 720, one_x }, {}, first.magnification (3840));
+  MOPPE_CHECK (second.width == 2560 && second.height == 1440);
+  MOPPE_CHECK (render::point_extent (second.width, second.density) == 1280);
+  const auto hidden =
+    drawable ({ 0,
+                0,
+                0,
+                0,
+                render::valid_density (
+                  std::numeric_limits<float>::quiet_NaN () * px_per_pt) },
+              {});
+  MOPPE_CHECK (hidden.width == 1 && hidden.height == 1);
+  MOPPE_CHECK (hidden.density == one_x);
 }
 
 MOPPE_TEST (viewport_centres_the_play_area_without_rendering_the_sides) {

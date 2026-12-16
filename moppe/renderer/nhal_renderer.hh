@@ -5,6 +5,7 @@
 #define MOPPE_NHAL_RENDERER_HH
 
 #include <moppe/nhal/nhal.hh>
+#include <moppe/render/display_scale.hh>
 #include <moppe/render/renderer.hh>
 
 #include <memory>
@@ -40,6 +41,8 @@ namespace moppe::nhal {
   class SurfaceRenderer : public render::Renderer {
   public:
     virtual void resize_surface (std::uint32_t width, std::uint32_t height) = 0;
+    // The logical size can change while the swapchain stays the same.
+    virtual void set_display_scale (render::DisplayScale density) = 0;
     virtual void finish_frames () = 0;
   };
 

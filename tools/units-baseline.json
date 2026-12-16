@@ -52,18 +52,18 @@
     "HUD & map": {
       "share": 90.1,
       "files": 11,
-      "typed": 1691,
+      "typed": 1692,
       "raw_float": 177,
       "raw_vector": 8,
       "escapes": 607
     },
     "NHAL renderer": {
-      "share": 57.3,
+      "share": 57.6,
       "files": 34,
-      "typed": 395,
+      "typed": 399,
       "raw_float": 257,
       "raw_vector": 37,
-      "escapes": 251
+      "escapes": 249
     },
     "Other game code": {
       "share": null,
@@ -91,11 +91,11 @@
     },
     "Renderer & render glue": {
       "share": 91.3,
-      "files": 100,
-      "typed": 4138,
+      "files": 101,
+      "typed": 4147,
       "raw_float": 257,
       "raw_vector": 137,
-      "escapes": 2216
+      "escapes": 2218
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 60.7,
       "files": 111,
-      "typed": 1734,
+      "typed": 1736,
       "raw_float": 892,
       "raw_vector": 233,
       "escapes": 2151

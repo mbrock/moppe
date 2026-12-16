@@ -1,10 +1,11 @@
 #pragma once
 
+#include <moppe/render/display_scale.hh>
 #include <moppe/render/dynamic_resolution.hh>
 #include <moppe/renderer/core/resources.hh>
 
 namespace moppe::nhal::core {
-  using DisplayScale = quantity<u::px / u::pt, float>;
+  using render::DisplayScale;
 
   // The full scene allocation and the active rectangle inside it. Only the
   // latter follows GPU load, so a change of step never reallocates targets.

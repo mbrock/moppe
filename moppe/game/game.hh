@@ -74,6 +74,7 @@ namespace moppe {
       // -- lifecycle ---------------------------------------------------
 
       void setup (render::Renderer& r, int, int) override;
+      void resize (int, int) override;
 
       GameSession& session () noexcept {
         return *m_session;

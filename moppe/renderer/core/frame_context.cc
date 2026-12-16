@@ -16,8 +16,7 @@ namespace moppe::nhal::core {
                               const WorldShaders& shaders,
                               float scale)
       : m_device (std::move (device)), m_queue (*m_device), m_shaders (shaders),
-        m_scale ((std::isfinite (scale) && scale > 0.0f ? scale : 1.0f) *
-                 (u::px / u::pt)),
+        m_scale (render::valid_density (scale * render::px_per_pt)),
         m_first_vertex_counts (m_device->info ().indices_count_from_first) {
     make_pipelines ();
     const std::array neutral { 1.0f, 0.0f };
@@ -526,14 +525,16 @@ namespace moppe::nhal::core {
       m_device->surface_width (), m_device->surface_height (), m_aspect_limit);
   }
 
+  void FrameContext::set_display_scale (DisplayScale density) {
+    m_scale = render::valid_density (density);
+  }
+
   int FrameContext::width_pts () const {
-    return int (
-      points_value (float (viewport_pixels ().width) * u::px / m_scale));
+    return render::point_extent (viewport_pixels ().width, m_scale);
   }
 
   int FrameContext::height_pts () const {
-    return int (
-      points_value (float (viewport_pixels ().height) * u::px / m_scale));
+    return render::point_extent (viewport_pixels ().height, m_scale);
   }
 
   float FrameContext::scale_factor () const {

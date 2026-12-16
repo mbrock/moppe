@@ -1,5 +1,6 @@
 #include <moppe/render/text.hh>
 #include <moppe/render/truetype.hh>
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <cmath>
@@ -133,6 +134,34 @@ MOPPE_TEST (font_draws_nothing_without_an_uploaded_glyph_set) {
   const float end = font.draw (list, 10.0f, 20.0f, "Ride", style);
   MOPPE_CHECK (list.empty ());
   MOPPE_CHECK_NEAR (end, 10.0f, 0.0f);
+}
+
+MOPPE_TEST (slug_tracks_the_display_grid_without_another_upload) {
+  struct Display : test::RecordingRenderer {
+    int uploads = 0;
+    render::GlyphSetPtr
+    create_glyph_set (const render::SlugGlyphData&) override {
+      ++uploads;
+      return std::make_shared<render::GlyphSet> ();
+    }
+  } display;
+
+  Font font (geomini (), U"R");
+  font.upload (display);
+  render::TextList text;
+  auto write = [&] { font.draw (text, 10.37f, 20.62f, "R", {}); };
+  write ();
+  font.align_to (2.f * render::px_per_pt);
+  write ();
+  font.align_to (1.f * render::px_per_pt);
+  write ();
+  MOPPE_CHECK (display.uploads == 1 && text.runs ().size () == 1);
+  MOPPE_CHECK (text.quads ().size () == 3);
+  const auto& q = text.quads ();
+  MOPPE_CHECK (q[0].origin[0] == 10.f && q[0].origin[1] == 21.f);
+  MOPPE_CHECK (q[1].origin[0] == 10.5f && q[1].origin[1] == 20.5f);
+  MOPPE_CHECK (q[2].origin[0] == 10.f && q[2].origin[1] == 21.f);
+  MOPPE_CHECK (q[1].axis_x[0] == q[0].axis_x[0]);
 }
 
 MOPPE_TEST (text_list_groups_runs_by_glyph_set) {

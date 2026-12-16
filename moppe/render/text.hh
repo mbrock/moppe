@@ -1,6 +1,7 @@
 #ifndef MOPPE_RENDER_TEXT_HH
 #define MOPPE_RENDER_TEXT_HH
 
+#include <moppe/render/display_scale.hh>
 #include <moppe/render/slug.hh>
 #include <moppe/render/truetype.hh>
 #include <moppe/render/types.hh>
@@ -111,6 +112,11 @@ namespace moppe {
       static std::u32string_view latin_repertoire ();
 
       void upload (Renderer& renderer);
+      // Re-snap future lines on a different display. The glyphs themselves
+      // are outlines and stay uploaded.
+      void align_to (DisplayScale density) {
+        m_density = valid_density (density);
+      }
 
       bool ok () const {
         return (bool)m_glyph_set;
@@ -170,7 +176,7 @@ namespace moppe {
       std::unordered_map<char32_t, Entry> m_entries;
       Entry m_notdef;
       float m_digit_advance = 0.0f; // em
-      float m_pixels_per_point = 0.0f;
+      DisplayScale m_density = 1.f * px_per_pt;
       GlyphSetPtr m_glyph_set;
     };
 

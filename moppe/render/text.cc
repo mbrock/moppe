@@ -176,7 +176,7 @@ namespace moppe {
 
     void Font::upload (Renderer& renderer) {
       m_glyph_set = renderer.create_glyph_set (m_builder.data ());
-      m_pixels_per_point = renderer.scale_factor ();
+      align_to (renderer.scale_factor () * px_per_pt);
     }
 
     const Font::Entry& Font::entry (char32_t codepoint) const {
@@ -257,10 +257,8 @@ namespace moppe {
       // Slug needs no hinting, but a baseline and starting edge on whole
       // device pixels keep horizontal stems and the line's left edge from
       // straddling two pixel rows.
-      if (m_pixels_per_point > 0.0f) {
-        x = std::round (x * m_pixels_per_point) / m_pixels_per_point;
-        y = std::round (y * m_pixels_per_point) / m_pixels_per_point;
-      }
+      x = points_value (align_to_pixel (display_points (x), m_density));
+      y = points_value (align_to_pixel (display_points (y), m_density));
 
       const float em = style.size / m_face.units_per_em ();
       const Entry* previous = nullptr;

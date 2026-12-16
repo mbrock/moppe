@@ -9,6 +9,7 @@
 #include <moppe/platform/input.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/platform/sdl/sdl.hh>
+#include <moppe/platform/sdl/window_size.hh>
 #include <moppe/profile.hh>
 #include <moppe/renderer/nhal_renderer.hh>
 
@@ -240,9 +241,6 @@ namespace {
     }
   };
 
-  void pixel_size (SDL_Window* window, int& width, int& height) {
-    SDL_GetWindowSizeInPixels (window, &width, &height);
-  }
 }
 
 #ifdef __EMSCRIPTEN__
@@ -325,41 +323,20 @@ namespace moppe::platform {
                                     SDL_GetError ());
         active_window = m_window;
 
-        int width = 0, height = 0, pixels_wide = 0, pixels_high = 0;
-        SDL_GetWindowSize (m_window, &width, &height);
-        pixel_size (m_window, pixels_wide, pixels_high);
-#ifdef __EMSCRIPTEN__
-        const float density = float (emscripten_get_device_pixel_ratio ());
-#else
-        const float density = SDL_GetWindowPixelDensity (m_window);
-#endif
-        // MOPPE_PIXELDENSITY is the most pixels a point's width may be
-        // drawn with: a phone's three make a drawable its GPU labours to
-        // fill, and two are hard to tell from them (the page asks for
-        // that, web/pre.js). The window's pixels are then stretched over.
-        float drawn = 1.0f;
         if (const char* most = moppe::environment ("MOPPE_PIXELDENSITY"))
-          if (const float cap = float (std::atof (most));
-              std::isfinite (cap) && cap > 0 && std::isfinite (density) &&
-              density > cap)
-            drawn = cap / density;
-        auto device = sdl::create_device (
-          m_window,
-          std::uint32_t (std::max<long> (1, std::lround (pixels_wide * drawn))),
-          std::uint32_t (
-            std::max<long> (1, std::lround (pixels_high * drawn))));
-        // The device may choose its own drawable (the Xbox's is 4K behind a
-        // 1080p window); the HUD's points follow the window, and resizes
-        // keep the device's ratio to the window's pixels. A browser's
-        // canvas has no size until the page lays it out (nor ever, in a
-        // tab not yet shown), only the display's density.
-        const float scale = width > 0 && device->surface_width () > 0
-                              ? float (device->surface_width ()) / float (width)
-                            : density > 0 ? density * drawn
-                                          : 1.0f;
-        m_oversample = pixels_wide > 0 ? float (device->surface_width ()) /
-                                           float (pixels_wide)
-                                       : drawn;
+          if (const float cap = std::strtof (most, nullptr);
+              std::isfinite (cap) && cap > 0.f)
+            m_density_limit = cap * render::px_per_pt;
+        const auto initial = window_size ();
+        const auto request = sdl::drawable (initial, m_density_limit);
+        auto device =
+          sdl::create_device (m_window, request.width, request.height);
+        // Keep a device's own choice (4K behind a 1080p window on Xbox).
+        // A browser tab need not have a size yet.
+        if (initial.width > 0)
+          m_oversample = request.magnification (device->surface_width ());
+        const auto scale = request.density.numerical_value_in (u::px / u::pt) *
+                           m_oversample.numerical_value_in (one);
         std::cerr << "moppe: NHAL on " << device->info ().backend << ", "
                   << device->info ().adapter << ", " << device->surface_width ()
                   << "x" << device->surface_height () << " pixels at " << scale
@@ -421,6 +398,11 @@ namespace moppe::platform {
         ControlState held_controls;
         {
           profile::SlowZone events_zone ("host.events");
+#ifdef __EMSCRIPTEN__
+          // Dragging a tab between displays need not resize the CSS box.
+          if (pixel_density () != m_last_density)
+            resize_window ();
+#endif
           SDL_Event event;
           while (SDL_PollEvent (&event))
             handle (event);
@@ -485,6 +467,43 @@ namespace moppe::platform {
       }
 
     private:
+#ifdef __EMSCRIPTEN__
+      static render::DisplayScale pixel_density () {
+        return render::valid_density (
+          float (emscripten_get_device_pixel_ratio ()) * render::px_per_pt);
+      }
+#endif
+
+      sdl::WindowSize window_size () {
+        sdl::WindowSize size {};
+        SDL_GetWindowSize (m_window, &size.width, &size.height);
+#ifdef __EMSCRIPTEN__
+        // SDL caches the browser density at the last window resize.
+        size.density = m_last_density = pixel_density ();
+#else
+        SDL_GetWindowSizeInPixels (
+          m_window, &size.pixels_wide, &size.pixels_high);
+        size.density = render::valid_density (
+          SDL_GetWindowPixelDensity (m_window) * render::px_per_pt);
+#endif
+        return size;
+      }
+
+      void resize_window () {
+        // Read a consistent pair. Queued pixel and point size events can
+        // describe different intermediate steps of a single display move.
+        const auto window = window_size ();
+        if (window.width <= 0 || window.height <= 0)
+          return;
+        const auto draw = sdl::drawable (window, m_density_limit, m_oversample);
+        if (draw.width != m_device->surface_width () ||
+            draw.height != m_device->surface_height ())
+          m_renderer->resize_surface (draw.width, draw.height);
+        m_renderer->set_display_scale (draw.density);
+        size_view ();
+        m_game.resize (m_renderer->width_pts (), m_renderer->height_pts ());
+      }
+
       void size_view () {
 #ifndef __EMSCRIPTEN__
         // Spend an ultrawide display's pixels on a sharper central view,
@@ -529,20 +548,16 @@ namespace moppe::platform {
         case SDL_EVENT_QUIT:
           quitting = true;
           break;
-        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
         case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
           display_changed ();
           break;
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+          display_changed ();
+          [[fallthrough]];
+        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+        case SDL_EVENT_WINDOW_RESIZED:
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-          if (event.window.data1 <= 0 || event.window.data2 <= 0)
-            break;
-          m_renderer->resize_surface (
-            std::uint32_t (std::max<long> (
-              1, std::lround (event.window.data1 * m_oversample))),
-            std::uint32_t (std::max<long> (
-              1, std::lround (event.window.data2 * m_oversample))));
-          size_view ();
-          m_game.resize (m_renderer->width_pts (), m_renderer->height_pts ());
+          resize_window ();
           break;
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
@@ -653,7 +668,11 @@ namespace moppe::platform {
       SDL_Window* m_window = nullptr;
       nhal::Device* m_device = nullptr;
       nhal::SurfaceRenderer* m_renderer = nullptr;
-      float m_oversample = 1.0f;
+      scale_factor_t m_oversample = 1.f * scale_factor[one];
+      render::DisplayScale m_density_limit {};
+#ifdef __EMSCRIPTEN__
+      render::DisplayScale m_last_density {};
+#endif
       Pad m_pad;
       Held m_held;
       std::unique_ptr<RemoteControl> m_remote;

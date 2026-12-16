@@ -337,6 +337,10 @@ namespace moppe {
       // is up.  A missing font leaves the overlay blank rather than
       // stopping the game.
       void load (render::Renderer& renderer);
+      void align_to (render::DisplayScale density) {
+        if (m_font)
+          m_font->align_to (density);
+      }
 
       void draw (render::DrawList& dl,
                  render::TextList& text,

@@ -78,6 +78,12 @@ namespace moppe {
       m_studio.start (m_capture.keeping_pace ());
     }
 
+    void MoppeGame::resize (int, int) {
+      if (m_renderer)
+        m_heads_up.hud.align_to (m_renderer->scale_factor () *
+                                 render::px_per_pt);
+    }
+
     void MoppeGame::sync_pointer_capture () const {
       platform::set_pointer_captured (
         !pointer_free () && !m_heads_up.map.open () &&

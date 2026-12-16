@@ -112,6 +112,7 @@ namespace moppe::nhal::core {
     void set_aspect_limit (aspect_ratio_t maximum);
 
     render::Viewport viewport_pixels () const;
+    void set_display_scale (DisplayScale density);
     int width_pts () const;
     int height_pts () const;
     float scale_factor () const;

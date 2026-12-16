@@ -229,6 +229,9 @@ MOPPE_VIDEO_HEIGHT=1080 tools/record /tmp/point.mp4 point \
 Look at the marks on the rim, the small focus leader and the stems of
 the lettering. Then try `Q` in the clearing and open a named find.
 The labels should stay inside the frame and go away behind other menus.
+Keep a dial open while moving the window between 1× and 2× displays.
+At a fixed window size in points the bike, the lettering and the hit
+regions should hold their positions. Try a fractional browser zoom too.
 
 Remote controls `point X Y`, `click X Y`, `press X Y` and `release X Y`
 use absolute display points. For example, on the default desktop start

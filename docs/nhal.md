@@ -448,12 +448,19 @@ recordings, benchmarks, and an explicit render scale.
 ## The desktop host
 
 macOS and Linux run the same host, `moppe/platform/sdl/`: an SDL3 window,
-sized in points, whose pixels are the drawable, with the keyboard, the
-captured mouse, and the first gamepad driving the game (`host.cc`), and the
-platform services (`services.cc`). The device is the only per-platform part
-(`sdl.hh`): `device_metal.mm` makes a Metal 4 device on the layer of an SDL
-Metal view, in extended linear sRGB for EDR, and `device_vulkan.cc` a Vulkan
-device on the window's surface.
+sized in points. The keyboard, pointer and first gamepad drive the game in
+`host.cc`. Platform services live in `services.cc`. On macOS,
+`device_metal.mm` makes a Metal 4 device on the layer of an SDL Metal view
+in extended linear sRGB for EDR. On Linux, `device_vulkan.cc` creates a
+Vulkan device on the window's surface.
+
+A display move can change the number of drawable pixels under a point.
+The host reads the current window size and backing size together and
+reapplies any `MOPPE_PIXELDENSITY` ceiling. It keeps the device's own
+multiplier separate. The renderer updates its point grid even when the
+swapchain dimensions happen to stay the same. Slug snaps new baselines
+to that grid with the original outlines. The scene can still run at a
+fraction of the drawable, independently of UI resolution.
 
 Desktop fullscreen limits the play area to 16:9, centred with black side
 bars on a wider display. The scene, temporal history, and postprocessing
