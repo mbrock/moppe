@@ -9,7 +9,9 @@ available. A manual run only qualifies the builds.
 Use an annotated version tag to give players release notes. The workflow
 checks that the signed feed and stapled ZIP agree, the Windows binary
 matches its archived copy, Linux has its launcher and executable, and the
-browser package contains the right commit and tag. It then writes SHA-256
+browser package contains the right commit and tag. It also checks for the
+route survey in all four games and the 80 km land in each desktop build.
+It then writes SHA-256
 checksums for every download. To check a published set, use the matching
 checkout and a new folder for the files.
 
@@ -17,7 +19,9 @@ checkout and a new folder for the files.
 tag=$(git describe --exact-match --tags HEAD)
 folder=$(mktemp -d)
 gh release download "$tag" --dir "$folder"
-python3 scripts/check-release.py "$folder" "$tag" "$(git rev-parse HEAD)" --verify
+land=$(tools/fetch-land --name-only 4096 play 123 80)
+python3 scripts/check-release.py "$folder" "$tag" "$(git rev-parse HEAD)" \
+  --verify --desktop-land "$land" --require-routes
 ```
 
 The Mac job builds an Apple Silicon app with embedded

@@ -68,7 +68,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(AppleClang|Clang)$")
   add_compile_options($<$<CONFIG:Debug>:-gline-tables-only>)
 endif()
 
-set(MOPPE_VERSION "0.14.0" CACHE STRING "Moppe release version")
+set(MOPPE_VERSION "0.14.1" CACHE STRING "Moppe release version")
 set(MOPPE_BUILD_NUMBER "1" CACHE STRING "Moppe release build number")
 option(MOPPE_XBOX_GAME
   "On Windows, build the game for Xbox rather than the headless core probe"
@@ -1628,7 +1628,9 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       list(APPEND assets "${file}=${name}")
     endforeach()
     if(MOPPE_LANDS_DIR)
-      file(GLOB lands CONFIGURE_DEPENDS ${MOPPE_LANDS_DIR}/land-*.arrows)
+      file(GLOB lands CONFIGURE_DEPENDS
+        ${MOPPE_LANDS_DIR}/land-*.arrows
+        ${MOPPE_LANDS_DIR}/land-*.arrows.routes)
       foreach(land ${lands})
         cmake_path(GET land FILENAME name)
         list(APPEND assets "${land}=worlds/${name}")
@@ -1826,7 +1828,7 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       install(DIRECTORY fonts textures data DESTINATION share/moppe)
       if(MOPPE_LANDS_DIR)
         install(DIRECTORY ${MOPPE_LANDS_DIR}/ DESTINATION share/moppe/worlds
-          FILES_MATCHING PATTERN "land-*.arrows")
+          FILES_MATCHING PATTERN "land-*.arrows" PATTERN "land-*.arrows.routes")
       endif()
     endif()
   endif()
@@ -2101,7 +2103,7 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
     endif()
     if(MOPPE_LANDS_DIR)
       install(DIRECTORY ${MOPPE_LANDS_DIR}/ DESTINATION share/moppe-xbox/worlds
-        FILES_MATCHING PATTERN "land-*.arrows")
+        FILES_MATCHING PATTERN "land-*.arrows" PATTERN "land-*.arrows.routes")
     endif()
   else()
     add_executable(moppe-core-xbox WIN32

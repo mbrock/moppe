@@ -23,7 +23,7 @@ async function record() {
   // Only scene settings belong in a URL, never local paths or credentials.
   for (const key of `ANIMAL_CAMERA CLOCK CRUISE_INTRO CRUISE_MACHINE CUSTOMIZER
       DAY DEMO DEMO_POST DEMO_ROAD DEMO_SEGMENT FLYOVER_SECONDS HUD OPENING
-      POINT REEL_CUES RIDE_CAMERA RIDE_CAMERA_ANGLE STORY STORY_TAKE VIDEO_START
+      POINT REEL_CUES RIDE_CAMERA RIDE_CAMERA_ANGLE ROUTE_GRAPH STORY STORY_TAKE VIDEO_START
       WALK WALK_CAMERA WALK_START_ONLY WEATHER`.split(/\s+/)) {
     const name = 'MOPPE_' + key;
     if (env[name]) url.searchParams.set(name, env[name]);

@@ -236,6 +236,9 @@
     // can say otherwise.
     if (matchMedia('(pointer: coarse) and (hover: none)').matches)
       ENV['MOPPE_PIXELDENSITY'] = '2';
+    // Give the compact browser world the same rideable network as the
+    // desktop. Its route survey is packaged next to the land.
+    ENV['MOPPE_ROUTE_GRAPH'] = '1';
     for (const [name, value] of query)
       if (name.startsWith('MOPPE_'))
         ENV[name] = value;

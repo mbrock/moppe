@@ -54,8 +54,8 @@ runs:
         "$RUNNER_TEMP/emsdk/emsdk" install "$EMSCRIPTEN_VERSION"
         "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSCRIPTEN_VERSION"
 
-    # The page carries its world's land, which only the terrain code
-    # changes: a land baked for the same code is used again.
+    # The land and route survey travel together. The game component
+    # controls the recipe, route planner inputs and survey format.
     - name: Find a baked land
       id: land
       uses: actions/cache@v4
@@ -64,6 +64,7 @@ runs:
         key: >-
           land-1024-play-123-${{ hashFiles('moppe/terrain/**',
           'moppe/map/**', 'moppe/spatial/**', 'moppe/game/land.*', 'moppe/game/world.hh',
+          'moppe/game/generated_world.*', 'moppe/game/world_cache.*', 'tools/bake-land',
           'moppe/*.hh', 'third_party/core-math/**', 'CMakeLists.txt',
           'flake.lock') }}
 
@@ -74,7 +75,7 @@ runs:
         mkdir -p build-web/land-cache
         nix develop --command env \
           MOPPE_LAND_DIR="$PWD/build-web/land-cache" \
-          tools/bake-land 1024 play 123
+          tools/bake-land --routes 1024 play 123
 
     - name: Build the page
       shell: bash
@@ -89,4 +90,7 @@ runs:
         # The land baked above or restored from the cache: baking here,
         # outside Nix, would configure the baker with the runner's own
         # compiler, which lacks SDL's X11 and Wayland headers.
-        make web WEB_LAND="$(ls build-web/land-cache/land-*.arrows)"
+        land="$(ls build-web/land-cache/land-*.arrows)"
+        test -s "$land.routes"
+        make web WEB_LAND="$land"
+        grep -Fq "worlds/$(basename "$land").routes" build-web/moppe.js

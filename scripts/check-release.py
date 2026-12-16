@@ -35,20 +35,22 @@ def digest(stream):
     return h.hexdigest()
 
 
-def check_land(stream, land, platform):
+def check_land(stream, files, platform):
     # pack-assets stores the relative file names in the executable even
     # when the actual land is compressed. Keep enough overlap for a path
     # straddling a chunk boundary in an archive.
-    if land is None:
+    missing = {f"worlds/{name}\0".encode() for name in files}
+    if not missing:
         return
-    marker = f"worlds/{land}\0".encode()
+    overlap = max(map(len, missing)) - 1
     tail = b""
     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
         window = tail + chunk
-        if marker in window:
+        missing = {marker for marker in missing if marker not in window}
+        if not missing:
             return
-        tail = window[-len(marker):]
-    raise ValueError(f"{platform} executable lacks {land}")
+        tail = window[-overlap:]
+    raise ValueError(f"{platform} executable lacks {sorted(missing)}")
 
 
 def check_mac(folder, tag, land):
@@ -91,7 +93,8 @@ def check_archives(folder, windows_digest, land):
             check_land(exe, land, "Linux")
 
 
-def check(folder, tag, commit, *, verify=False, desktop_land=None):
+def check(folder, tag, commit, *, verify=False, desktop_land=None,
+          require_routes=False):
     require({p.name for p in folder.iterdir()} == ASSETS | {"SHA256SUMS"},
             "Incomplete or unexpected downloads")
     hashes = {}
@@ -106,8 +109,17 @@ def check(folder, tag, commit, *, verify=False, desktop_land=None):
     # The signing job hashed the stapled bundle before transport.
     expected = manifest if verify else lines[MAC]
     require(checksums.read_text() == expected, "Download checksum mismatch")
-    check_mac(folder, tag, desktop_land)
-    check_archives(folder, hashes[WINDOWS + ".exe"], desktop_land)
+    files = [desktop_land] if desktop_land else []
+    if require_routes:
+        require(desktop_land, "Need a desktop land to check its survey")
+        files.append(desktop_land + ".routes")
+        with zipfile.ZipFile(folder / WEB) as web:
+            scripts = [p for p in web.namelist() if p.endswith("/moppe.js")]
+            require(len(scripts) == 1 and
+                    b".arrows.routes" in web.read(scripts[0]),
+                    "Browser download lacks its route survey")
+    check_mac(folder, tag, files)
+    check_archives(folder, hashes[WINDOWS + ".exe"], files)
     subprocess.run([ROOT / "tools/package-web", "--verify", folder / WEB,
                     "--commit", commit, "--version", tag], check=True)
     if not verify:
@@ -124,6 +136,8 @@ if __name__ == "__main__":
                         help="Check an already published set without writing")
     parser.add_argument("--desktop-land",
                         help="Require this embedded land in every desktop game")
+    parser.add_argument("--require-routes", action="store_true",
+                        help="Check all four games for a packaged route survey")
     args = parser.parse_args()
     check(args.folder, args.tag, args.commit, verify=args.verify,
-          desktop_land=args.desktop_land)
+          desktop_land=args.desktop_land, require_routes=args.require_routes)

@@ -35,9 +35,9 @@ make web-serve
 ```
 
 and open <http://localhost:8080>. `make web` only builds: it bakes the
-page's land with the native baker (`tools/bake-land 1024 play 123`, into
-`build-web/land-cache/`, which keeps every land baked), puts that one land
-alone in `build-web/lands/`, configures `build-web/` with `emcmake cmake`,
+page's land and route survey with the native baker
+(`tools/bake-land --routes 1024 play 123`, into `build-web/land-cache/`),
+puts that pair in `build-web/lands/`, configures `build-web/` with `emcmake cmake`,
 and builds the `moppe` target into `build-web/moppe.html` with its `.js`,
 `.wasm`, and `.data` (the textures, the faces, the opening, and the land).
 The face is cut down for the page to what the
@@ -137,12 +137,17 @@ tile a frame itself, which stalls play while the window fills.
 ## The world
 
 The page builds the world anew on every visit. It skips the finished-world
-cache. Its default world is the 1024-sample Play world,
-seed 123, whose land (the geology's output, docs/land.md) is in the page's
-package: land is the same on every platform (docs/determinism.md), so the
-build bakes natively what the browser would have generated. Land is a
-fifth the download a finished world would be (14 MB against 83 MB,
-compressed), and finishing it is most of those nine seconds.
+cache. The default 10 km world uses the 1024-sample Play terrain and seed
+123. The build packs the [land](land.md) and its route survey. Both are
+made by the same native code used at play time. The survey adds about
+175 KiB before compression.
+
+The browser requests the full road planner even on this smaller map.
+The original short-world planner only found footpaths here. The full
+network lets the rider follow roads, take bridges and choose destinations
+at signposts. Look for `moppe: route survey:` in the console. Without the
+survey, the game computes the same routes locally. For comparison,
+`?MOPPE_ROUTE_GRAPH=0` selects the old small-world layout.
 
 Another seed or resolution (`?args=--seed+7`) is generated in the page from
 nothing, on its one thread: minutes with the page standing still, a way to
@@ -342,7 +347,7 @@ For the same shot on Vulkan (Linux) or Metal (Mac), match the browser's
 land. The recorder defaults to seed 123 unless the scene or caller sets it.
 
 ```sh
-tools/record scan-native.mp4 scan --size 640x360 -- \
+MOPPE_ROUTE_GRAPH=1 tools/record scan-native.mp4 scan --size 640x360 -- \
   --graphics-quality low --world-size 10 --terrain-resolution 1024
 ```
 

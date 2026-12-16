@@ -185,17 +185,21 @@ xbox:
 # page carries its world's land, baked here, so a visit need not generate it.
 # Lands are baked into build-web/land-cache, kept between builds, and the
 # page packs build-web/lands, which holds only the land this build reads.
-# WEB_LAND names a land already baked, which skips the baker.
+# WEB_LAND names a land already baked, which skips the baker. With no
+# companion survey the same network is planned at launch.
 # The publisher can keep a private, disposable build tree.
 WEB_BUILD_DIR ?= $(CURDIR)/build-web
 web:
 	mkdir -p "$(WEB_BUILD_DIR)/land-cache" "$(WEB_BUILD_DIR)/lands"
 	set -e; land=$${WEB_LAND:-$$(MOPPE_LAND_DIR="$(WEB_BUILD_DIR)/land-cache" \
-		./tools/bake-land 1024 play 123)}; \
+		./tools/bake-land --routes 1024 play 123)}; \
 	lands="$(WEB_BUILD_DIR)/lands"; target="$$lands/$$(basename "$$land")"; \
 	cmp -s "$$land" "$$target" || cp "$$land" "$$target"; \
-	for old in "$$lands"/land-*.arrows; do \
-		[ "$$old" = "$$target" ] || rm -f "$$old"; \
+	if [ -s "$$land.routes" ]; then \
+		cmp -s "$$land.routes" "$$target.routes" || cp "$$land.routes" "$$target.routes"; \
+	else rm -f "$$target.routes"; fi; \
+	for old in "$$lands"/land-*.arrows "$$lands"/land-*.arrows.routes; do \
+		[ "$$old" = "$$target" ] || [ "$$old" = "$$target.routes" ] || rm -f "$$old"; \
 	done
 	@[ -f "$(WEB_BUILD_DIR)/build.ninja" ] || $(WEB_CONFIGURE)
 	cmake --build "$(WEB_BUILD_DIR)" --target moppe

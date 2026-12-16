@@ -267,7 +267,7 @@ the machine withdraws the old offer.
   when a footpath, gap or abandoned stretch breaks the connection. The
   remaining distance on foot is measured as the crow flies. Check the
   ground before setting off, especially across a river.
-* **Show on map** frames* **Show on map** frames the player, line and destination together,
+* **Show on map** frames the player, line and destination together,
   even across the seam. The route stays on the small chart. Solid gold
   follows roads, dashes follow paths, and short dots cross abandoned
   or missing links. A new pin replaces the old line.

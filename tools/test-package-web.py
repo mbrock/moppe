@@ -166,6 +166,8 @@ mkdir -p "$MOPPE_BAKE_BUILD_DIR"
 [[ ! -e "$MOPPE_BAKE_BUILD_DIR/stale-ninja" ]] || exit 1
 file="$MOPPE_LAND_DIR/land-baked.arrows"
 echo land > "$file"
+[[ "$1" == --routes ]] || exit 1
+echo survey > "$file.routes"
 echo "$file"''')
         script(tools / "cmake", '''
 if [[ "$1" = -B ]]; then
@@ -173,6 +175,7 @@ if [[ "$1" = -B ]]; then
 else
   [[ "$1" = --build && ! -e "$2/stale-ninja" && ! -e broken ]] || exit 1
   [[ -f "$2/lands/land-baked.arrows" ]] || exit 1
+  [[ -s "$2/lands/land-baked.arrows.routes" ]] || exit 1
   cp "$FIXTURE"/* "$2/"
 fi''')
         env = dict(os.environ, MOPPE_WEB_ROOT=str(site), FIXTURE=str(self.build),
@@ -202,11 +205,16 @@ fi''')
         lands = cache / "wasm/lands"
         (lands / "land-baked.arrows").write_text("stale")
         (lands / "land-old.arrows").touch()
+        (lands / "land-old.arrows.routes").touch()
+        (lands / "land-baked.arrows.routes").write_text("stale")
         (root / "tip").write_text("b" * 40)
         second = run(3)
         self.assertNotEqual(first, second)
         self.assertEqual((lands / "land-baked.arrows").read_text(), "land\n")
         self.assertFalse((lands / "land-old.arrows").exists())
+        self.assertFalse((lands / "land-old.arrows.routes").exists())
+        self.assertEqual((lands / "land-baked.arrows.routes").read_text(),
+                         "survey\n")
         (cache / "wasm/stale-ninja").touch()
         (root / "tip").write_text("c" * 40)
         third = run(5)

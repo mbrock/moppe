@@ -47,12 +47,12 @@ trap 'rm -rf -- "$stage"' EXIT
 build() {
   local bake land
   bake=(env "MOPPE_LAND_DIR=$root/build-web/land-cache"
-        "MOPPE_BAKE_BUILD_DIR=$cache/native" tools/bake-land 1024 play 123)
+        "MOPPE_BAKE_BUILD_DIR=$cache/native" tools/bake-land --routes 1024 play 123)
   if command -v nix >/dev/null; then
     bake=(nix develop --command "${bake[@]}")
   fi
   land="$("${bake[@]}")" || return 1
-  [[ -f "$land" ]] || return 1
+  [[ -s "$land" && -s "$land.routes" ]] || return 1
   make web "WEB_BUILD_DIR=$cache/wasm" "WEB_LAND=$land" || return 1
   tools/package-web "$cache/wasm" "$stage/site" --commit "$commit" \
     > "$stage/release"
