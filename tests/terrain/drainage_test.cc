@@ -88,6 +88,34 @@ MOPPE_TEST (d8_drainage_keeps_tie_order_across_both_seams) {
   MOPPE_CHECK (dry.contributing_area_at (flat) == domain.cell_area ());
 }
 
+MOPPE_TEST (dry_drainage_accumulates_signed_zero_contours_in_cell_order) {
+  // The eight equal-height neighbours of a sink receive different areas
+  // from the outer ring. Summing them out of order changes the last bit.
+  constexpr std::size_t width = 64;
+  const TerrainDomain domain (width, width, 0.6f * u::m, 0.8f * u::m);
+  ElevationMap terrain (domain);
+  auto& h = moppe::spatial::get<surface_elevation> (terrain);
+  std::ranges::fill (h, surface_elevation_point (1.0f * u::m));
+  constexpr std::size_t sink = 32 * width + 32;
+  h[sink] = surface_elevation_point (-1.0f * u::m);
+  constexpr std::array ring { sink - width - 1, sink - width,
+                              sink - width + 1, sink - 1,
+                              sink + 1,         sink + width - 1,
+                              sink + width,     sink + width + 1 };
+  for (const bool negative : { false, true }) {
+    for (const auto i : ring)
+      h[i] = surface_elevation_point (
+        ((i == ring.front ()) == negative ? -0.0f : 0.0f) * u::m);
+    const DrainageGraph dry = analyze_drainage (terrain);
+    auto expected = domain.cell_area ();
+    for (const auto i : ring) {
+      MOPPE_CHECK (dry.receiver[i] == sink);
+      expected += dry.contributing_area_at (i);
+    }
+    MOPPE_CHECK (dry.contributing_area_at (sink) == expected);
+  }
+}
+
 MOPPE_TEST (wet_drainage_carries_a_catchment_across_a_lake) {
   const std::array heights { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 4.f, 2.f, 3.f,
                              0.f, 0.f, 5.f, 1.f, 4.f, 0.f, 0.f, 6.f, 5.f,

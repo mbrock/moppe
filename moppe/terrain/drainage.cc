@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <functional>
 #include <numeric>
@@ -89,6 +90,53 @@ namespace moppe::terrain {
           }
         }
       });
+    }
+
+    std::uint32_t downhill_key (SurfaceElevation elevation) {
+      // Ascending unsigned keys give descending IEEE 754 heights. Negative
+      // numbers already have that order. Reverse the positive magnitudes,
+      // keeping both signs of zero at the end of the nonnegative range.
+      const auto bits =
+        std::bit_cast<std::uint32_t> (surface_elevation_value (elevation));
+      constexpr std::uint32_t sign = 1u << 31;
+      return bits > sign ? bits : ~(bits | sign);
+    }
+
+    void order_downhill (std::span<const SurfaceElevation> elevations,
+                         spatial::LargeVector<std::uint32_t>& order) {
+      // Skip the radix tables for small grids. Keep the comparison path
+      // for representations without ordered magnitude bits.
+      if (order.size () < 4096 || !std::numeric_limits<float>::is_iec559 ||
+          std::ranges::any_of (elevations, [] (SurfaceElevation value) {
+            return std::isnan (surface_elevation_value (value));
+          })) {
+        std::stable_sort (
+          order.begin (), order.end (), [&] (std::uint32_t a, std::uint32_t b) {
+            return elevations[a] > elevations[b];
+          });
+        return;
+      }
+
+      // Count all four bytes in one pass. Stable scatter from the least
+      // significant byte preserves row-major order within a contour.
+      std::array<std::array<std::uint32_t, 256>, 4> bins {};
+      for (SurfaceElevation value : elevations) {
+        auto key = downhill_key (value);
+        for (auto& counts : bins) {
+          ++counts[key & 255];
+          key >>= 8;
+        }
+      }
+      spatial::LargeVector<std::uint32_t> next (order.size ());
+      unsigned shift = 0;
+      for (auto& counts : bins) {
+        std::exclusive_scan (
+          counts.begin (), counts.end (), counts.begin (), 0u);
+        for (const auto i : order)
+          next[counts[(downhill_key (elevations[i]) >> shift) & 255]++] = i;
+        order.swap (next);
+        shift += 8;
+      }
     }
 
     meters_t receiver_distance (std::uint32_t cell,
@@ -452,10 +500,7 @@ namespace moppe::terrain {
     // confluences. The cell IDs already index the elevation column.
     spatial::LargeVector<std::uint32_t> order (count);
     std::iota (order.begin (), order.end (), 0u);
-    std::stable_sort (
-      order.begin (), order.end (), [&] (std::uint32_t a, std::uint32_t b) {
-        return elevations[a] > elevations[b];
-      });
+    order_downhill (elevations, order);
 
     const ContributingArea cell_area =
       quantity_cast<contributing_area> (domain.cell_area ());
