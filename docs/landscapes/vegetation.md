@@ -2,8 +2,16 @@
 
 Use the southern Baltic lowlands for orchard, oak pasture and hazel.
 Follow the road uphill into boreal forest and finally birch scrub. The
-photographs below are landscape cues, not identifications of specimens.
-Numbers link to local photographs, with [credits and licences](README.md).
+linked photographs show habitats. See [credits and licences](README.md).
+
+![Spreading oak, rose hedge and flowering orchard above; a ribbon of sea buckthorn below junipers and pines on the Baltic shore](farm-and-strand.jpg)
+
+*Generated composition study, not a photograph or a game capture.* At the
+farm, compare the space under the oak with the gaps between apple crowns.
+On the strand, follow the bare strip above the waves. The orange fruit
+should read as a few connected patches, with dark junipers farther back.
+
+## Farm edges and the Baltic strand
 
 | Plant | Where to look | Spring → summer → autumn → winter |
 | --- | --- | --- |
@@ -14,6 +22,24 @@ Numbers link to local photographs, with [credits and licences](README.md).
 | Hazel (*Corylus avellana*) | [Woodland mouths](photos/51-18115755.jpg) on rich fresh mineral soil, sheltered low slopes in broken shade. Several straight rods rise from one stool. | Dangling yellow catkins before leaves, broad overlapping green fans, nuts and yellow leaves, then fine bare rods. |
 | Dog rose (*Rosa canina* group) | Rough sunny pasture edges and [fence bends](photos/35-162969533.jpg), dry to fresh soil outside the mown shoulder. | Red shoots, pink five-petalled flowers over arching canes, scarlet hips, thorny bare loops with lingering hips. |
 
+## From the lakeshore to the fell
+
+| Plant | Where to look | Spring → summer → autumn → winter |
+| --- | --- | --- |
+| Black alder and willow | [Sheltered banks](photos/46-78894099.jpg), outlet mud and wet ditches. Alder can stand over flooded roots; look for low willow fans in the open, not along the surf. | Catkins before leaf-out, deep green alder beside paler willow, green alder leaves falling beside yellow willow, dark clustered trunks and fine reddish shoots. |
+| Common reed and sedges | [Shallow bays](photos/79-18115754.jpg) and [wet meadow seams](photos/65-83308215.jpg). Reeds form offshore tongues in still water; sedge tussocks trace the damp hollow uphill. | Green spears through last year's straw, dense blades, purple then buff plumes on reeds, broken straw above ice. |
+| Silver birch and downy birch | Sunny road cuts and abandoned fields on mineral ground for silver birch; wetter hollows and peat edges for downy birch. | A pale green veil over white trunks, dangling fine branchlets especially on silver birch, quick yellow turn, black tracery and white bark in [low light](photos/53-116597692.jpg). |
+| Norway spruce | Cool sheltered slopes on fresh, deeper soil. Close the canopy over [mossy shade](photos/49-134641740.jpg) but break it at bog pools and exposed summits. | Lime tips, dark drooping skirts, hanging brown cones, layered snow shelves on the boughs. |
+| Scots pine | [Shore rock](photos/84-107144464.jpg), dry sand ridges and thin acidic till. Repeat as stunted, widely spaced stems on peat. | Upright candles, sparse blue-green plates on orange upper trunks, older inner needles yellow, evergreen tufts above open snow. |
+| Bilberry and lingonberry | Bilberry carpets fresh acidic forest in broken shade; [lingonberry](photos/77-152061224.jpg) takes brighter dry hummocks. | Bell flowers, blue berries on soft green shoots versus red on glossy leaves, bilberry reddens and drops its leaves, lingonberry stays green. |
+| Heather, lichens and sphagnum | Heather and pale reindeer lichens on [dry knolls](photos/75-152061235.jpg); sphagnum in bog hollows. Keep the contrast across just a few metres. | Brown heather tips green up, late purple spikes fade to rust. Lichen stays pale; wet moss swells in green or claret cushions and shows through thawing snow. |
+| Mountain birch and dwarf birch | At the windy treeline, crooked multi-stem trees give way to knee-high mats on open heath. Leave exposed crests to rock and lichen. | Late buds, small round leaves, bands of gold and copper, then bent stems emerging from drifts. |
+
+For species photographs compare the [Finnish NatureGate plant guide](https://luontoportti.com/en/)
+and the [European Atlas of Forest Tree Species](https://forest.jrc.ec.europa.eu/en/european-atlas/).
+The seasons above are art direction. The forest currently colours trees by
+an autumn elevation band rather than simulating a calendar of flowering.
+
 ## The canopy and ground layer use different maps
 
 `map/surface.cc` combines soil water, depth, rock, aspect, elevation,
@@ -22,6 +48,20 @@ cover, habitat, groves, burns, trails and home use before neighbours
 compete for space. Surviving trees still have to clear roads, buildings,
 steep triangles and water. Spruce, pine, birch and fell birch compete by
 abundance; pioneers favour birch. A snag is a separate fire outcome.
+
+In `plan_forest_tile`, apple and oak can take a live broadleaf site on
+fresh low ground away from bogs, exposed rock and steep north faces.
+`apple_placement.hh` gets first choice on grazed meadow edges (draw 32).
+`oak_placement.hh` favours grazing and verges (draw 33). Keep these draws
+independent of the spacing and age draws. The tree threads bind their
+render forms in their own headers. Neither rule changes the baked surface
+or the proportions in the distant stand raster.
+
+A kept farmhouse also proposes a garden tree beside it and two rows of
+three behind it, 8 m apart. These slots compete across tile seams even
+where grazing removed the canopy. Road, water, clearing and ground tests
+can leave gaps. Farm IDs follow the two random IDs per forest cell, so
+cutting an apple does not remove a neighbouring wild tree on reload.
 
 Understorey uses the flower pass in `renderer/shaders/world/grass.lisp`.
 `shrub-beds.lisp` returns juniper, hazel and rose in that order;
