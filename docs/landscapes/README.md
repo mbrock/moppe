@@ -1,5 +1,8 @@
 # Landscape references
 
+For in-game comparisons of one view under different skies, see the
+[light and weather gallery](../light/README.md).
+
 Open [index.html](index.html) from a local checkout in a browser.
 No server or build is needed. Choose a photograph and compare it with
 an existing game view or a local screenshot. Press `P` in Moppe to save

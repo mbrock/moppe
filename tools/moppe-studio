@@ -96,7 +96,7 @@ def main():
   p_sky.add_argument("--clock", type=float, help="Hour of day 0..24")
   p_sky.add_argument(
       "--weather",
-      choices=["clear", "fair", "mist", "overcast", "rain", "storm", "auto"],
+      choices=["clear", "fair", "mist", "overcast", "drizzle", "rain", "storm", "auto"],
   )
   p_sky.add_argument("--mist", type=float)
   p_sky.add_argument("--clouds", type=float)
