@@ -195,9 +195,16 @@ namespace moppe::game {
       auto footing = walker_footing (ground, walker);
       footing.origin = walker.position;
       const auto local = local_walker (walker, walker.position);
-      const auto pose = performance && performance->handling ()
-                          ? pose_sauna_performance (local, time, *performance)
-                          : pose_avatar (local, time, basket, footing);
+      const bool handling = performance && performance->handling ();
+      auto pose = handling ? pose_sauna_performance (local, time, *performance)
+                           : pose_avatar (local, time, basket, footing);
+      // The visible free walker leaves the bag on its peg. Cast it at
+      // that same position even between two gestures.
+      if (!handling)
+        if (const auto hook = sauna_hook ({}, performance)) {
+          pose.wearing_pack = false;
+          pose.loose_pack = hook;
+        }
       figure::cast_shadow (r, pose, walker.position, time);
     }
   }
@@ -216,6 +223,7 @@ namespace moppe::game {
     bool indoors = false, seated = false;
     if (player.walker) {
       wearer = player.walker->position;
+      indoors = player.indoors;
     } else if (player.fleet) {
       for (std::size_t i = 0; i < player.riders.size (); ++i) {
         if (!player.riders[i].driver)

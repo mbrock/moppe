@@ -48,6 +48,9 @@ MOPPE_TEST (stove_actions_keep_contact_without_sinking_through_the_floor) {
                        .dip = {},
                        .water = {} };
   WalkerPose w;
+  w.body.active = true;
+  w.body.depth = .72f * blend_weight[one];
+  w.body.breath = .61f * blend_weight[one];
   w.position = position (displacement_value (a.feet));
   w.heading = direction_of (at::hearth_aim - a.feet);
   for (auto choice :
@@ -58,6 +61,7 @@ MOPPE_TEST (stove_actions_keep_contact_without_sinking_through_the_floor) {
          t += .04f * u::s) {
       a.stove.age = t;
       const auto pose = pose_sauna_performance (w, t, a);
+      MOPPE_CHECK (pose.body.active && pose.body.breath == w.body.breath);
       const auto base = pose_on_ground (w, t, false, nullptr);
       const auto palm =
         position (displacement_value (stove_motion (a.stove).grip));

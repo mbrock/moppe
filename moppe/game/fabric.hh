@@ -9,6 +9,9 @@ namespace moppe::game::figure {
     proportion_t sun {};
     velocity_t wind {};
     proportion_t hearth {};
+    // Free vapour from a hot pour. Unlike rain it condenses most
+    // readily on cool fabric and slows evaporation.
+    proportion_t vapour {};
   };
 
   struct Fabric {

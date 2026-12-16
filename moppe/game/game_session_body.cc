@@ -49,6 +49,50 @@ namespace moppe::game::session_detail {
       }
     }
 
+    // Visit clocks move with play even when the shared stove runs fast.
+    // Sample the air where the walker is, never the camera cutaway.
+    void bathhouse (const GameLogicState& logic,
+                    BodyDrive& d,
+                    figure::Exposure& sky) {
+      const auto& room = logic.m_sauna;
+      if (room.climbing ()) {
+        // The ladder positions the feet directly, bypassing stride speed.
+        d.moving = true;
+        d.effort =
+          (room.ladder == SaunaRoom::Traverse::up ? .52f : .28f) * full;
+        d.load = .36f * full;
+      } else if (room.busy ()) {
+        d.effort = std::max (d.effort, .16f * full);
+        d.load = std::max (d.load, .30f * full);
+      }
+      if (room.area != SaunaArea::hot)
+        return;
+
+      // The bather steps up to a warmer layer. Fresh vapour is first
+      // at the stove. Only what rises reaches the upper bench.
+      const auto& camp = logic.m_camp;
+      const auto seat = camp.place_rest.transfer == PlaceRest::Transfer::ledge
+                          ? place_rest_load (camp, logic.m_total_time)
+                          : proportion_t {};
+      const auto high =
+        band (.33f * full, .82f * full, seat).numerical_value_in (one);
+      const auto& heat = room.heat;
+      const auto air = heat.air + (heat.bench - heat.air) * high;
+      sky.vapour = std::min (full,
+                             heat.humidity * (.48f + .52f * high) +
+                               heat.steam * (.78f * (1.f - high)));
+      sky.hearth = std::min (
+        full,
+        share ((air - sauna_celsius (19.f)).in (u::K), delta<u::K> (40.f)) +
+          .37f * sky.vapour);
+      d.cold =
+        share ((sauna_celsius (14.f) - air).in (u::K), delta<u::K> (28.f));
+      // Hot boards retain their benefit even after the last ladle
+      // has cooled the stones. A splash on cold rock does nothing.
+      d.sauna = (room.seated && high > .9f && air >= sauna_celsius (55.f)) ||
+                (sky.vapour > .12f * full && air >= sauna_celsius (22.f));
+    }
+
     velocity_t motion_of (const GameSession& session) {
       const auto& logic = session.logic ();
       switch (logic.m_doing.way) {
@@ -188,8 +232,9 @@ namespace moppe::game::session_detail {
     const auto& camp = logic.m_camp;
     const bool walking = mode == Doing::on_foot ();
     const bool swimming = walking && s.walker ().swimming ();
+    const bool inside = walking && !logic.m_on_moon && logic.m_sauna.under_roof;
     const bool sheltered =
-      mode.on_transit () ||
+      inside || mode.on_transit () ||
       ((mode.way == Doing::Way::driving || mode.way == Doing::Way::passenger) &&
        enclosed_cab (mode.machine)) ||
       (camp.resting && camp.place_rest.kind == PlaceRest::Kind::shelter);
@@ -207,15 +252,18 @@ namespace moppe::game::session_detail {
                              logic.m_cloudiness.numerical_value_in (one) * full,
                              WildfireSystem::wind_direction (time));
     }
-    if (walking && camp.fire) {
+    auto drive = activity (s, motion);
+    if (inside)
+      bathhouse (logic, drive, sky);
+    else if (walking && camp.fire) {
       const auto near =
         share (4.f * u::m - (camp.hearth - at).magnitude (), 2.8f * u::m);
       sky.hearth =
         near * fire_burn (camp, logic.m_total_time).numerical_value_in (one);
     }
     logic.m_fabric.step (dt, sky, sheltered ? velocity_t {} : motion, swimming);
-    auto drive = activity (s, motion);
-    drive.sauna = walking && in_steam (camp, logic.m_total_time);
+    if (walking && !inside)
+      drive.sauna = in_steam (camp, logic.m_total_time);
     if (!logic.m_on_moon && !sheltered) {
       drive.cold = std::max (
         ground.snow, .55f * share (y_of (at) - 800.f * u::m, 1200.f * u::m));

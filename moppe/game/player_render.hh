@@ -61,6 +61,7 @@ namespace moppe::game {
     const VehicleCustomization* vehicle_style = nullptr;
     bool headless = false;
     bool hide_walker = false;
+    bool indoors = false;
 
     const FleetPoses* fleet = nullptr;
     FleetRiders riders {};

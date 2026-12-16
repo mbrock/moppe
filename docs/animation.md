@@ -101,6 +101,26 @@ Repeat without the switch to see the same seat and light after a fresh
 start. Use the original log for each take. The recorder writes one row
 per accepted frame, even when starting midway through an action.
 
+The longer `sauna` scene uses the actual bathhouse by the lake. Record
+the cold start with the live stereo mix to see why the first splash
+does so little. The upper bench heats faster than the floor. A hot
+pour dampens the shirt near the stones first. As the vapour reaches
+the bench, breathing and tension respond. Cloth retains heat after the
+walker leaves. The changing room and loft shelter the walker from
+rain and wind but have no separate air simulation.
+
+```sh
+MOPPE_WALK_APPROACH=rain MOPPE_BODY_REPORT=1 MOPPE_CLOTH_REPORT=1 \
+  MOPPE_SAUNA_COLD=1 MOPPE_SAUNA_PROFILE=1 \
+  tools/record build/motion/sauna.mp4 sauna --audio 2>build/motion/sauna.log
+tools/reel-body --needs build/motion/sauna.mp4 build/motion/sauna.log \
+  build/motion/lakeside.mp4
+```
+
+In multiplayer, the local camera can see a guest hang a pack or take
+a seat. Those actions also stow the guest's cloak. Guests between
+actions do not transmit their location inside the room or fabric heat.
+
 ## Cloth studies
 
 Use `MOPPE_HAIR=long MOPPE_CLOAK=rust` on a take. The other cloak choices

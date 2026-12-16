@@ -37,6 +37,9 @@ MOPPE_TEST (sauna_throw_follows_the_handle_with_planted_boots) {
     .water = {}
   };
   WalkerPose w;
+  w.body.active = true;
+  w.body.depth = .72f * blend_weight[one];
+  w.body.breath = .61f * blend_weight[one];
   w.position = site.world (a.feet);
   w.heading = direction_of (
     quantity_cast<isq::displacement> (site.world (at::aim) - w.position));
@@ -45,6 +48,7 @@ MOPPE_TEST (sauna_throw_follows_the_handle_with_planted_boots) {
     for (int tick = 38; tick <= 231; tick += 4) {
       a.dip = (.01f * tick) * u::s;
       const auto pose = pose_sauna_performance (w, a.dip, a);
+      MOPPE_CHECK (pose.body.active && pose.body.breath == w.body.breath);
       const auto base = pose_on_ground (w, a.dip, false, nullptr);
       const auto rigid = sauna_ladle (a.dip, a.water);
       const auto grip =

@@ -76,16 +76,23 @@ namespace moppe::game::figure {
                        (sun * .18f + fire * .35f) / u::s,
                        (.053f + .070f * wet + .042f * flow) / u::s);
     const auto mean_heat = ((heat + warmth) * .5f).numerical_value_in (one);
-    const auto evaporation =
-      (.006f + .013f * flow + .044f * mean_heat) * (1.f - .92f * rain) / u::s;
-    saturation = exchange (saturation, dt, rain * .115f / u::s, evaporation);
+    const auto vapour =
+      std::clamp (sky.vapour.numerical_value_in (one), 0.f, 1.f);
+    const auto mist = vapour * (1.f - .68f * mean_heat);
+    const auto evaporation = (.006f + .013f * flow + .044f * mean_heat) *
+                             (1.f - .92f * rain) * (1.f - .88f * vapour) / u::s;
+    saturation = exchange (
+      saturation, dt, (rain * .115f + mist * .065f) / u::s, evaporation);
     // Rain beads up on the surface before soaking through. After a
     // swim gravity sheds most drops in a few seconds. Speed, sun and
     // a nearby fire shorten that interval further.
     const auto runoff =
       (.26f + .11f * flow + .12f * mean_heat + .19f * fire) / u::s;
     surface_water =
-      exchange (surface_water, dt, rain * (.96f + .68f * rain) / u::s, runoff);
+      exchange (surface_water,
+                dt,
+                (rain * (.96f + .68f * rain) + .24f * mist) / u::s,
+                runoff);
   }
 
   ScopedWeather::ScopedWeather (Wardrobe& owners,

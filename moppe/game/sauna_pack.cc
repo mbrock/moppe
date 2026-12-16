@@ -117,6 +117,7 @@ namespace moppe::game {
     const auto& Y = direction_value (up);
     const auto& Z = direction_value (z);
     HoldPose h;
+    h.body = base.body;
     h.facing = dir (direction_value (base.forward) * (1.f - strap) +
                     (X + Z * (.14f * reach - .25f * tug)) * strap);
     h.lean =

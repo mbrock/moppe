@@ -232,7 +232,8 @@ namespace moppe {
                                                  time,
                                                  actors.walker->position,
                                                  actors.walker->swimming,
-                                                 false,
+                                                 !actors.preview_time &&
+                                                   logic ().m_sauna.under_roof,
                                                  false);
           const auto& basket = logic ().m_basket;
           const auto pour = sauna_performance (
@@ -434,6 +435,7 @@ namespace moppe {
         .vehicle_style = &m_customization.vehicle,
         .headless = helmet || over_pan,
         .hide_walker = (helmet && !over_pan) || in_the_way,
+        .indoors = !actors.preview_time && logic ().m_sauna.under_roof,
         .fleet = &actors.fleet,
         .riders = riders,
         .equip = &logic ().m_equip,

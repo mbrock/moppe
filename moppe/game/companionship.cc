@@ -47,6 +47,14 @@ namespace moppe::game {
         };
       }
 
+      bool bathing (const CompanionSnapshot& guest,
+                    const SaunaPerformance* action) {
+        using enum PlaceRest::Transfer;
+        const auto where = guest.place_rest.transfer;
+        return action || ((where == ledge || where == futon) &&
+                          guest.place_rest_load > proportion_t {});
+      }
+
       direction_t safe_left (const direction_t& up,
                              const direction_t& forward) {
         const direction_t raw = unit_direction (
@@ -1101,6 +1109,7 @@ namespace moppe::game {
         theirs.walker.has_value () &&
         (theirs.lying_down () || !theirs.mode.on_transit ());
 
+      const auto* bath = sauna_cast.performing (peer.player);
       PlayerRenderState state {
         .owner_slot = peer.slot,
         .outfit = peer.outfit,
@@ -1108,6 +1117,7 @@ namespace moppe::game {
         .vehicle_style =
           peer.customization ? &peer.customization->vehicle : nullptr,
         .headless = false,
+        .indoors = companionship_parts::bathing (theirs, bath),
         .fleet = &theirs.fleet,
         .riders = riders,
         .equip = &theirs.equip,
@@ -1135,7 +1145,7 @@ namespace moppe::game {
           pan_motion (Pan::frying * theirs.pan_cooked.numerical_value_in (one),
                       theirs.pan_turn),
         .walker = draw_walker ? &*theirs.walker : nullptr,
-        .performance = sauna_cast.performing (peer.player),
+        .performance = bath,
         .basket = basket,
         .pick_base = draw_walker
                        ? pick_origin (mushrooms, *theirs.walker, visible)
@@ -1173,19 +1183,21 @@ namespace moppe::game {
       if (!theirs.walker || theirs.mode.on_transit () ||
           theirs.walker->swimming || !near (theirs.walker->position))
         continue;
-      const figure::ScopedGarments clothing (peer.slot,
-                                             frame.lighting.time,
-                                             theirs.walker->position,
-                                             false,
-                                             false,
-                                             false);
+      const auto* bath = sauna_cast.performing (peer.player);
+      const figure::ScopedGarments clothing (
+        peer.slot,
+        frame.lighting.time,
+        theirs.walker->position,
+        false,
+        companionship_parts::bathing (theirs, bath),
+        false);
       cast_player_shadow (r,
                           frame.lighting.time,
                           ground,
                           *theirs.walker,
                           theirs.pick_used < theirs.pick_count,
                           companionship_parts::player_rest (theirs),
-                          sauna_cast.performing (peer.player));
+                          bath);
     }
   }
 

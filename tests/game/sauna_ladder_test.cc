@@ -51,6 +51,9 @@ MOPPE_TEST (sauna_ladder_plants_each_arch_and_holds_a_rail) {
   namespace ld = sauna_ladder;
   const SaunaSite hut { .forward = unit_direction (Vec3 (0, 0, 1)) };
   WalkerPose w;
+  w.body.active = true;
+  w.body.depth = .72f * blend_weight[one];
+  w.body.breath = .61f * blend_weight[one];
   w.heading = unit_direction (Vec3 (-1, 0, 0));
   const auto pose_at = [&] (seconds_t t) {
     const auto progress = scalar_value (t / ld::duration) * proportion[one];
@@ -62,6 +65,7 @@ MOPPE_TEST (sauna_ladder_plants_each_arch_and_holds_a_rail) {
   for (int n = 1; n <= 292; ++n) {
     const auto t = n * .02f * u::s;
     const auto pose = pose_at (t);
+    MOPPE_CHECK (pose.body.active && pose.body.breath == w.body.breath);
     const auto roof = 4.02f * u::m + .70f * (2.40f * u::m - x_of (pose.head));
     MOPPE_CHECK (y_of (pose.head) + .17f * u::m < roof);
     bool supported = false;

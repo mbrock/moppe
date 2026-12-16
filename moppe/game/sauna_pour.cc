@@ -216,6 +216,7 @@ namespace moppe::game {
         cabin.world (Vec3 (libm::sin (yaw), 0, -libm::cos (yaw)));
       const auto turn = direction_blend (settle);
       HoldPose h;
+      h.body = base.body;
       h.facing = turn (base.forward, face);
       h.lean = (.035f + (.905f + .34f * low) * settle) * u::rad;
       h.sole = base.forward;
@@ -314,6 +315,7 @@ namespace moppe::game {
     const Cabin cabin (pour.lake);
     const auto mix_dir = direction_blend (grasp);
     HoldPose h;
+    h.body = base.body;
     h.facing =
       mix_dir (base.forward, cabin.world (Vec3 (-.17f + 1.21f * swing, 0, -1)));
     const auto side =

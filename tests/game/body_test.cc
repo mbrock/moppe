@@ -88,6 +88,81 @@ namespace moppe::game::body_tests {
     MOPPE_CHECK (replay.pulse == recovered.pulse);
   }
 
+  MOPPE_TEST (the_sauna_roof_blocks_rain_but_the_bench_catches_rising_steam) {
+    Walk w;
+    auto& room = w.state.m_sauna;
+    auto& cloth = w.state.m_fabric;
+    auto& body = w.state.m_body;
+    const auto wait = [&] (int frames) {
+      for (int i = 0; i < frames; ++i) {
+        room.heat.advance (dt);
+        session_detail::advance_body (w.s, dt, {}, {});
+      }
+    };
+    w.state.m_weather.rain = 1.f * scale_factor[one];
+    room.under_roof = true;
+    room.area = SaunaArea::hot;
+    MOPPE_CHECK (room.heat.apply (SaunaAction::pour));
+    wait (240);
+    MOPPE_CHECK (cloth.surface_water == blend_weight_t {});
+    MOPPE_CHECK (cloth.warmth == blend_weight_t {});
+
+    body.step (60.f * u::s, { .cold = 1.f * proportion[one] });
+    MOPPE_CHECK (room.heat.apply (SaunaAction::light));
+    room.heat.advance (60.f * u::s);
+    MOPPE_CHECK (room.heat.ready ());
+    MOPPE_CHECK (room.heat.apply (SaunaAction::pour));
+    const auto before = w.s.state ();
+    wait (30);
+    const auto mist = cloth.surface_water;
+    MOPPE_CHECK (mist > .025f * full);
+
+    w.s.restore (before);
+    auto& camp = w.state.m_camp;
+    room.seated = camp.resting = true;
+    camp.place_rest.kind = PlaceRest::Kind::bench;
+    camp.place_rest.transfer = PlaceRest::Transfer::ledge;
+    wait (30);
+    MOPPE_CHECK (cloth.surface_water < .33f * mist);
+    wait (660);
+    MOPPE_CHECK (cloth.surface_water > .08f * full);
+    MOPPE_CHECK (cloth.warmth > .6f * full);
+    const auto bath = body.pose ();
+    MOPPE_CHECK (bath.sauna_need <
+                 .30f * before.logic.m_body.pose ().sauna_need);
+    const auto damp = cloth.saturation;
+    room.area = SaunaArea::loft;
+    room.seated = camp.resting = false;
+    wait (120);
+    MOPPE_CHECK (cloth.saturation < damp);
+    MOPPE_CHECK (cloth.warmth > .45f * full);
+    room.under_roof = false;
+    room.area = SaunaArea::outside;
+    wait (120);
+    MOPPE_CHECK (cloth.saturation > damp);
+  }
+
+  MOPPE_TEST (the_ladder_loads_the_body_and_a_hung_pack_cannot_be_tugged) {
+    Walk w;
+    auto& room = w.state.m_sauna;
+    room.under_roof = true;
+    room.area = SaunaArea::lobby;
+    auto walker = w.s.walker ().state ();
+    walker.adjusting_pack = 1.f * proportion[one];
+    w.s.walker ().restore (walker);
+    MOPPE_CHECK (on_foot_pose (w.s, dt).adjusting_pack ==
+                 walker.adjusting_pack);
+    MOPPE_CHECK (room.pack.hang (0));
+    room.pack.advance (SaunaPack::duration);
+    MOPPE_CHECK (on_foot_pose (w.s, dt).adjusting_pack == proportion_t {});
+    MOPPE_CHECK (room.climb (true));
+    for (int i = 0; i < 300; ++i)
+      session_detail::advance_body (w.s, dt, {}, {});
+    const auto effort = w.state.m_body.pose ();
+    MOPPE_CHECK (effort.tension > .16f * full);
+    MOPPE_CHECK (effort.depth > .33f * full);
+  }
+
   MOPPE_TEST (the_body_braces_for_a_near_pass_but_not_a_departure) {
     Walk w;
     const auto alarm = [&] (speed_t rate, meters_t elevation, int side = 1) {

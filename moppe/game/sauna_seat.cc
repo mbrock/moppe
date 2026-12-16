@@ -86,7 +86,7 @@ namespace moppe::game {
       const auto recline = bed ? stage (488, 943) : 0.f;
       const auto sleep = bed ? stage (837, 1000) : 0.f;
       const auto carry = bed ? stage (0, 390) : stage (0, 595);
-      const auto breath = std::sin (seconds_value (time) * 1.16f);
+      const auto breath = scalar_value (breathing_wave (walker.body, time));
       const auto tilt = 1.485f * recline * u::rad;
       const auto cosine = libm::cos (tilt), sine = libm::sin (tilt);
       const auto seated = pose_place_rest (rest, yaw, pitch, time, walker.body);
@@ -222,7 +222,7 @@ namespace moppe::game {
                                    seconds_t time,
                                    const SaunaPerformance* action) {
     if (!rest.animated ())
-      return pose_place_rest (rest, gaze_yaw, gaze_pitch, time);
+      return pose_place_rest (rest, gaze_yaw, gaze_pitch, time, walker.body);
     if (rest.transfer != PlaceRest::Transfer::ledge)
       return settle_by_lake (
         rest, walker, load, gaze_yaw, gaze_pitch, time, action);

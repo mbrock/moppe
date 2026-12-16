@@ -169,6 +169,7 @@ namespace moppe::game::sauna_ladder {
         const auto& Z = direction_value (z);
         const auto& Y = direction_value (up);
         HoldPose h;
+        h.body = rest.body;
         h.facing = dir (direction_value (rest.forward) * (1.f - cross) +
                         (-X + Z * (.036f * weight_shift)) * cross);
         const auto lift_handle = stage (2580, 2880) - stage (3090, 3500);

@@ -370,6 +370,10 @@ namespace moppe::game {
     const auto& logic = session.logic ();
     WalkerPose pose = walker_pose (session.walker (), logic.m_look_pitch);
     pose.body = logic.m_body.pose ();
+    // The straps are hanging across the room or in the hiker's hands.
+    // Suppress a scheduled tug in both the local and shared walking pose.
+    if (logic.m_sauna.pack.assigned () || logic.m_sauna.busy ())
+      pose.adjusting_pack = {};
     if (logic.m_fire_hose)
       pose.hose = HosePose { .aim = logic.m_fire_hose_aim,
                              .spraying = logic.m_fire_hose_spraying };

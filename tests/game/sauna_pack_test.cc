@@ -33,6 +33,9 @@ MOPPE_TEST (sauna_pack_keeps_boots_planted_and_stays_put_during_pour) {
       SaunaPack::hook (i) - displacement (.11f * u::m, .294f * u::m, {}));
     for (const auto miss : { -.06f * u::m, .06f * u::m }) {
       WalkerPose w;
+      w.body.active = true;
+      w.body.depth = .72f * blend_weight[one];
+      w.body.breath = .61f * blend_weight[one];
       w.position =
         hut.world (SaunaPack::stance (i) + displacement (miss, {}, -miss));
       w.heading = unit_direction (Vec3 (0, 0, -1));
@@ -44,6 +47,7 @@ MOPPE_TEST (sauna_pack_keeps_boots_planted_and_stays_put_during_pour) {
         const auto action = sauna_performance (hut, room, w, period);
         MOPPE_CHECK (action.has_value ());
         const auto pose = pose_sauna_performance (w, time, *action);
+        MOPPE_CHECK (pose.body.active && pose.body.breath == w.body.breath);
         const auto base = pose_on_ground (w, time, false, nullptr);
         for (int arm = 0; arm < 2; ++arm) {
           MOPPE_CHECK ((pose.toe[arm] - base.toe[arm]).magnitude () <
