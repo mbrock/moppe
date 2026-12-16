@@ -10,6 +10,7 @@
 
 namespace moppe::render {
   class DrawList;
+  class Texture;
 }
 
 namespace moppe::game {
@@ -44,7 +45,10 @@ namespace moppe::game {
     Cloth& operator= (Cloth&&) noexcept;
     void reset ();
     void step (const AvatarSkeleton& pose, const ClothInput& input);
-    void draw (render::DrawList& dl, DisplayColor color) const;
+    void draw (render::DrawList& dl,
+               DisplayColor color,
+               const render::Texture* atlas = nullptr,
+               const AvatarSkeleton* wearer = nullptr) const;
 
     // Double-sided cloak, available only while worn. The offsets are
     // relative to the hips and valid until the next step. Indices are

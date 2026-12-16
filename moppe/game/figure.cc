@@ -888,7 +888,9 @@ namespace moppe::game::figure {
 
         // A rounded lip catches the locks on the canvas. Let them
         // fall onto the lid, slide over it, then bend over the edge.
-        const meters_t lid = (cloak ? .249f : shell ? .229f : .216f) * u::m;
+        // Include the rise over the carry loop and the radius of a
+        // lock. Otherwise the tips can disappear below the yoke.
+        const meters_t lid = (cloak ? .2835f : shell ? .229f : .216f) * u::m;
         const auto rim =
           chest - along (k.chest_forward, (bag ? .32f : .18f) * u::m) +
           along (k.chest_up, bag ? lid + k.pack_lift : .158f * u::m);
@@ -1173,7 +1175,11 @@ namespace moppe::game::figure {
         &Motion::x);
       // Rotate the gaze around each eyeball. A sideways translation
       // can push the catchlight out through the closed upper lid.
-      const auto glance = libm::atan2 (k.eyes_aside, .020f * u::m);
+      // Looking aside, following a moving point and glancing at the
+      // pack can coincide. Limit their sum to the sealed lid arc.
+      const auto excursion =
+        std::clamp (k.eyes_aside, -.008f * u::m, .008f * u::m);
+      const auto glance = libm::atan2 (excursion, .020f * u::m);
       const auto c = libm::cos (glance), s = libm::sin (glance);
       const auto turn = [c, s] (const Vec3& v) {
         return Vec3 (c * v[0] + s * v[2], v[1], c * v[2] - s * v[0]);
@@ -1660,7 +1666,8 @@ namespace moppe::game::figure {
     const AvatarCustomization standard {};
     const auto& style = active_avatar ? *active_avatar : standard;
     AvatarSkeleton k = pose;
-    apply_garments (dl, k, style, id, active_headless);
+    apply_garments (
+      dl, k, style, id, active_headless, stream ? stream->m_detail : nullptr);
     const auto base_colours = colours ();
     const auto names = colour_names ();
     // Each outfit's paints, looked up by name once.

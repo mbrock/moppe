@@ -12,13 +12,13 @@
 
 namespace moppe::game::hiker_model {
   inline constexpr model_mesh::Mesh body {
-    "hiker", 0u, 54884u, 0u, 83572u, true
+    "hiker", 0u, 54914u, 0u, 83576u, true
   };
 
   // Right eye rotation centre in the rest pose. Mirror x for left.
   inline constexpr meters_t eye_x = 0.026f * u::m;
   inline constexpr meters_t eye_y = 1.693f * u::m;
-  inline constexpr meters_t eye_z = 0.096f * u::m;
+  inline constexpr meters_t eye_z = 0.0993f * u::m;
 
   inline constexpr model_mesh::Mesh clothes { "hiker", 0u,     6772u,
                                               0u,      11446u, true };
@@ -48,36 +48,36 @@ namespace moppe::game::hiker_model {
                                            47166u,  1352u,  true };
   inline constexpr model_mesh::Mesh fingers { "hiker", 30063u, 774u,
                                               48518u,  1368u,  true };
-  inline constexpr model_mesh::Mesh expression { "hiker", 30837u, 348u,
-                                                 49886u,  488u,   true };
-  inline constexpr model_mesh::Mesh jaw { "hiker", 31185u, 4204u,
-                                          50374u,  8304u,  true };
-  inline constexpr model_mesh::Mesh beard { "hiker", 35389u, 4672u,
-                                            58678u,  4506u,  true };
-  inline constexpr model_mesh::Mesh moustache { "hiker", 40061u, 462u,
-                                                63184u,  520u,   true };
-  inline constexpr model_mesh::Mesh goatee { "hiker", 40523u, 134u,
-                                             63704u,  188u,   true };
-  inline constexpr model_mesh::Mesh cap { "hiker", 40657u, 5984u,
-                                          63892u,  7832u,  true };
-  inline constexpr model_mesh::Mesh crop { "hiker", 46641u, 324u,
-                                           71724u,  408u,   true };
-  inline constexpr model_mesh::Mesh quiff { "hiker", 46965u, 506u,
-                                            72132u,  668u,   true };
-  inline constexpr model_mesh::Mesh bun { "hiker", 47471u, 458u,
-                                          72800u,  612u,   true };
-  inline constexpr model_mesh::Mesh long_hair { "hiker", 47929u, 592u,
-                                                73412u,  776u,   true };
-  inline constexpr model_mesh::Mesh tresses { "hiker", 48521u, 623u,
-                                              74188u,  896u,   true };
-  inline constexpr model_mesh::Mesh frames { "hiker", 49144u, 334u,
-                                             75084u,  640u,   true };
-  inline constexpr model_mesh::Mesh lenses { "hiker", 49478u, 64u,
-                                             75724u,  120u,   true };
-  inline constexpr model_mesh::Mesh skates { "hiker", 49542u, 2206u,
-                                             75844u,  3896u,  true };
-  inline constexpr model_mesh::Mesh skis { "hiker", 51748u, 3136u,
-                                           79740u,  3832u,  true };
+  inline constexpr model_mesh::Mesh expression { "hiker", 30837u, 412u,
+                                                 49886u,  536u,   true };
+  inline constexpr model_mesh::Mesh jaw { "hiker", 31249u, 4164u,
+                                          50422u,  8232u,  true };
+  inline constexpr model_mesh::Mesh beard { "hiker", 35413u, 4672u,
+                                            58654u,  4506u,  true };
+  inline constexpr model_mesh::Mesh moustache { "hiker", 40085u, 468u,
+                                                63160u,  548u,   true };
+  inline constexpr model_mesh::Mesh goatee { "hiker", 40553u, 134u,
+                                             63708u,  188u,   true };
+  inline constexpr model_mesh::Mesh cap { "hiker", 40687u, 5984u,
+                                          63896u,  7832u,  true };
+  inline constexpr model_mesh::Mesh crop { "hiker", 46671u, 324u,
+                                           71728u,  408u,   true };
+  inline constexpr model_mesh::Mesh quiff { "hiker", 46995u, 506u,
+                                            72136u,  668u,   true };
+  inline constexpr model_mesh::Mesh bun { "hiker", 47501u, 458u,
+                                          72804u,  612u,   true };
+  inline constexpr model_mesh::Mesh long_hair { "hiker", 47959u, 592u,
+                                                73416u,  776u,   true };
+  inline constexpr model_mesh::Mesh tresses { "hiker", 48551u, 623u,
+                                              74192u,  896u,   true };
+  inline constexpr model_mesh::Mesh frames { "hiker", 49174u, 334u,
+                                             75088u,  640u,   true };
+  inline constexpr model_mesh::Mesh lenses { "hiker", 49508u, 64u,
+                                             75728u,  120u,   true };
+  inline constexpr model_mesh::Mesh skates { "hiker", 49572u, 2206u,
+                                             75848u,  3896u,  true };
+  inline constexpr model_mesh::Mesh skis { "hiker", 51778u, 3136u,
+                                           79744u,  3832u,  true };
   struct Contact {
     const model_mesh::Mesh *active, *receiver;
   };

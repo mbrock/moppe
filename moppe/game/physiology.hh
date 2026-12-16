@@ -76,9 +76,9 @@ namespace moppe::game {
     // its actual, delayed effect. Independent of draw and breath RNG.
     std::uint32_t m_balance_seed = 0x72657374;
     seconds_t m_pressure {}, m_tolerance {};
-    control_signal_t m_support_goal {}, m_force {}, m_lean_goal {};
+    control_signal_t m_support_goal {}, m_force {}, m_lean_goal {}, m_lean {};
     seconds_t m_dwell {};
-    radians_t m_fixation {}, m_pitch {}, m_orient {};
+    radians_t m_fixation {}, m_pitch {}, m_orient {}, m_nod {};
 
     void advance (seconds_t dt, const BodyDrive& drive);
     void breathe (seconds_t dt, bool held, proportion_t rest);

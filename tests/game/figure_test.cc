@@ -100,6 +100,24 @@ MOPPE_TEST (figure_keeps_facial_detail_far_from_the_origin) {
     MOPPE_CHECK (length ((near[i] - near[0]) - (far[i] - far[0])) < 1e-5f);
 }
 
+MOPPE_TEST (the_lid_covers_combinations_of_glance_and_head_turn) {
+  namespace model = game::hiker_model;
+  auto k = game::pose_avatar (game::WalkerPose {}, 0.f * u::s);
+  k.eyes_closed = 1.f * blend_weight[one];
+  std::vector<Vec3> limit, farther, normals;
+  for (const int side : { -1, 1 }) {
+    k.eyes_aside = side * .008f * u::m;
+    game::figure::skin (k, limit, normals);
+    k.eyes_aside = side * .0105f * u::m;
+    game::figure::skin (k, farther, normals);
+    const auto& pupils = model::pupils;
+    for (auto i = pupils.first_vertex;
+         i < pupils.first_vertex + pupils.vertex_count;
+         ++i)
+      MOPPE_CHECK (length2 (limit[i] - farther[i]) < 1e-12f);
+  }
+}
+
 MOPPE_TEST (figure_closes_the_lids_and_carries_the_beard_with_the_jaw) {
   // The actual shape runs in the exported mesh. Blinking must leave
   // the gaze intact. A spoon lowers the jaw under the same head pose.

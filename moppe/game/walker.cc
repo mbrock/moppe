@@ -139,9 +139,10 @@ namespace moppe {
         constexpr speed_t idle_speed = .08f * u::m / u::s;
         constexpr radians_per_second_t idle_turn = .3f * u::rad / u::s;
         constexpr seconds_t period = 24.7f * u::s;
-        constexpr seconds_t tighten_at = 6.4f * u::s;
-        constexpr per_second_t reach = 1.18f / u::s;
-        constexpr per_second_t lower = 1.f / u::s;
+        constexpr seconds_t tighten_at = 6.28f * u::s;
+        constexpr seconds_t hold = .14f * u::s;
+        constexpr per_second_t reach = 1.f / u::s;
+        constexpr per_second_t lower = .905f / u::s;
         constexpr per_second_t interrupt = 3.f / u::s;
       }
 
@@ -286,8 +287,9 @@ namespace moppe {
       // The end of the reach tightens the strap. Pause there, then
       // let the arm take a little longer on the way down.
       const auto t = fmod (idle, pack::period) - pack::tighten_at;
-      const auto rate = t < seconds_t {} ? pack::reach : -pack::lower;
-      return std::clamp (1.f + scalar_value (t * rate), 0.f, 1.f) *
+      const auto away = std::max (seconds_t {}, abs (t) - .5f * pack::hold);
+      const auto rate = t < seconds_t {} ? pack::reach : pack::lower;
+      return std::clamp (1.f - scalar_value (away * rate), 0.f, 1.f) *
              proportion[one];
     }
 

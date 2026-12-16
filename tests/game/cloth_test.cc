@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 using namespace moppe;
 
@@ -66,6 +67,66 @@ MOPPE_TEST (cloak_pins_follow_the_shoulders_and_reset_on_a_cut) {
   render::DrawList dl;
   cloth.draw (dl, {});
   MOPPE_CHECK (dl.vertices ().empty ());
+}
+
+MOPPE_TEST (the_cloak_weave_follows_the_cut_through_a_wet_gust) {
+  using D = render::SurfaceDetail;
+  auto k = cloth_rig ();
+  game::Cloth cloth;
+  game::ClothInput in { .cloak = true, .backpack = true };
+  render::Texture atlas;
+  const DisplayColor saffron { .96f, .58f, .095f };
+  render::DrawList dry, wet, plain;
+  cloth.step (k, in);
+  cloth.draw (dry, saffron, &atlas, &k);
+  MOPPE_CHECK (dry.runs ().size () == 1 && dry.runs ()[0].texture == &atlas);
+  bool canvas = false, twill = false;
+  const auto& d = dry.vertices ();
+  for (std::size_t i = 0; i < d.size (); i += 3) {
+    const auto& a = d[i];
+    const auto& b = d[i + 1];
+    const auto& c = d[i + 2];
+    const auto kind = static_cast<D> (a.flutter);
+    canvas |= kind == D::Canvas;
+    twill |= kind == D::Twill;
+    MOPPE_CHECK (a.flutter == b.flutter && b.flutter == c.flutter);
+    // The thin bound rim needs its own nondegenerate UVs too.
+    const auto area = (b.u - a.u) * (c.v - a.v) - (b.v - a.v) * (c.u - a.u);
+    MOPPE_CHECK (std::abs (area) > .001f);
+    const auto span =
+      length (Vec3 (a.px - b.px, a.py - b.py, a.pz - b.pz)) * u::m;
+    const auto cut =
+      std::hypot (b.u - a.u, b.v - a.v) * render::surface_period (kind);
+    MOPPE_CHECK (span > .45f * cut && span < 1.65f * cut);
+  }
+  MOPPE_CHECK (canvas && twill);
+
+  in.wind = velocity (Vec3 (5, 0, -6));
+  in.wetness = k.wetness = 1.f * blend_weight[one];
+  k.surface_water = 1.f * blend_weight[one];
+  for (int i = 1; i <= 18; ++i) {
+    in.time = (i / 60.f) * u::s;
+    cloth.step (k, in);
+  }
+  cloth.draw (wet, saffron, &atlas, &k);
+  cloth.draw (plain, saffron);
+  MOPPE_CHECK (wet.vertices ().size () == d.size ());
+  MOPPE_CHECK (plain.vertices ().size () == d.size ());
+  MOPPE_CHECK (plain.runs ().size () == 1 && !plain.runs ()[0].texture);
+  bool moved = false;
+  for (std::size_t i = 0; i < d.size (); ++i) {
+    const auto& w = wet.vertices ()[i];
+    const auto& p = plain.vertices ()[i];
+    moved |= std::abs (w.pz - d[i].pz) > .10f;
+    MOPPE_CHECK (w.u == d[i].u && w.v == d[i].v);
+    MOPPE_CHECK (d[i].lit == 2 && w.lit > 128);
+    MOPPE_CHECK (w.surface.a > 128 && w.color.r < d[i].color.r);
+    MOPPE_CHECK (w.surface.coat > d[i].surface.coat);
+    MOPPE_CHECK (w.surface.roughness < d[i].surface.roughness);
+    MOPPE_CHECK (p.px == w.px && p.py == w.py && p.pz == w.pz);
+    MOPPE_CHECK (p.lit == 1 && !p.flutter && p.surface.a == w.surface.a);
+  }
+  MOPPE_CHECK (moved);
 }
 
 MOPPE_TEST (cloak_responds_to_wind_and_a_wet_hem_streams_less) {

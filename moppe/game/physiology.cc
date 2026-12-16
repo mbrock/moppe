@@ -300,7 +300,10 @@ namespace moppe::game {
     // of the ribs (Hodges et al., PMID 12021811). Let the trunk yield
     // rather than rigidly following the pelvis (PMCID PMC3074502).
     const auto ribs = share (m_pose.breath) - .41f * share (m_pose.depth);
-    const auto lean = scaled (m_lean_goal, whole - ready) +
+    // Let a new resting point build up before the trunk follows.
+    // The breathing cycle already has a continuous onset.
+    m_lean = approach (m_lean, m_lean_goal, dt, .113f * u::s);
+    const auto lean = scaled (m_lean, whole - ready) +
                       scaled (.37f * side, ready) - scaled (.62f * side, ribs) +
                       scaled (.19f * side, share (p.adjustment));
     p.fore = approach (p.fore, mov::clamp_control (lean), dt, .41f * u::s);
@@ -331,7 +334,10 @@ namespace moppe::game {
     p.attention = approach (p.attention, target, dt, .029f * u::s);
     m_orient = approach (m_orient, p.attention, dt, .094f * u::s);
     p.head_turn = approach (p.head_turn, .80f * m_orient, dt, .115f * u::s);
-    p.head_pitch = approach (p.head_pitch, m_pitch, dt, .215f * u::s);
+    // The vertical turn needs the same ease-in as the horizontal one.
+    // A single pole lets the chin start at maximum speed on a new look.
+    m_nod = approach (m_nod, m_pitch, dt, .086f * u::s);
+    p.head_pitch = approach (p.head_pitch, m_nod, dt, .139f * u::s);
     p.chest_turn =
       approach (p.chest_turn, .32f * p.head_turn, dt, .286f * u::s);
   }
