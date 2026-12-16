@@ -575,3 +575,62 @@ MOPPE_TEST (the_wheels_cross_the_drawn_bank_on_both_cut_and_fill) {
     mov::attach_roads (surface, nullptr);
   }
 }
+
+MOPPE_TEST (the_bank_is_cut_only_under_triangles_that_reach_the_deck) {
+  // A five metre mesh step. The last planks run at a slant, just
+  // beyond a road sample high enough to push soil through the deck.
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    16, 16, spatial_extent_in_metres (Vec3 (320, 0, 320))));
+  terrain::RoadNetwork network;
+  auto& road = network.roads.emplace_back ();
+  road.tier = terrain::WayTier::CountryRoad;
+  for (int i = -4; i <= 4; ++i) {
+    road.points.push_back (plan_position (161.f + i * 10.f, 159.f - i * 5.f));
+    road.heights.push_back (terrain::surface_elevation_point (20.f * u::m));
+  }
+  road.bridges = { { .first = 4, .last = 7 } };
+  const terrain::RoadSurface roads (network,
+                                    plan_extent (320.f * u::m, 320.f * u::m));
+  mov::attach_roads (surface, &roads);
+  const auto field = [&] (meters_t y) {
+    std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
+                       terrain::surface_elevation_point (y));
+    map::rebuild_geometry (surface);
+  };
+  const auto mesh = [&] (plan_position_t pt) {
+    return mov::mesh_triangle (surface, pt, nullptr, &roads).height;
+  };
+  field (21.5f * u::m);
+  terrain::RoadSurface::DeckClearance deck;
+  const auto behind = plan_position (160.f, 160.f);
+  MOPPE_CHECK (!roads.nearest (behind, &deck).bridge);
+  MOPPE_CHECK (deck.beyond < 5.f * u::m);
+  MOPPE_CHECK (mesh (behind) < 19.9f * u::m);
+  for (const meters_t side : { -2.35f * u::m, 0.f * u::m, 2.35f * u::m }) {
+    const auto at =
+      plan_position (161.5f * u::m + .5f * side, 158.75f * u::m + side);
+    const auto pt = plan_value (at);
+    MOPPE_CHECK (roads.nearest (at).bridge);
+    MOPPE_CHECK (mesh (at) < 20.f * u::m);
+    MOPPE_CHECK_NEAR (
+      mov::ground_height (surface, pt.x (), pt.z ()), 20.f, .001f);
+    MOPPE_CHECK (mov::mesh_contact (surface, at).height == 20.f * u::m);
+  }
+  // Beside the rails, the actual bank and the feet stay together.
+  for (const meters_t side : { -3.1f * u::m, 3.1f * u::m }) {
+    const auto at =
+      plan_position (170.f * u::m + .5f * side, 154.5f * u::m + side);
+    const auto pt = plan_value (at);
+    MOPPE_CHECK (roads.nearest (at).bridge);
+    MOPPE_CHECK_NEAR (mov::ground_height (surface, pt.x (), pt.z ()),
+                      meters_value (mesh (at)),
+                      .001f);
+  }
+  const auto dry = plan_position (150.f, 165.f);
+  MOPPE_CHECK (!roads.nearest (dry, &deck).bridge);
+  MOPPE_CHECK (deck.beyond >= 5.f * u::m);
+  MOPPE_CHECK (mesh (dry) > 19.90f * u::m);
+  field (12.f * u::m);
+  MOPPE_CHECK (mesh (plan_position (175.f, 150.f)) == 12.f * u::m);
+  mov::attach_roads (surface, nullptr);
+}

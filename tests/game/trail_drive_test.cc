@@ -351,3 +351,54 @@ MOPPE_TEST (matching_a_leader_only_on_the_riders_own_line) {
   other.position = position (Vec3 (25, 0, 100));
   MOPPE_CHECK (!limit ());
 }
+
+MOPPE_TEST (the_parapet_opens_only_at_a_level_junction) {
+  using namespace moppe::tests::ride;
+  for (const bool overpass : { false, true }) {
+    RoadNetwork roads;
+    auto wide = lane ({ place (30), place (90) });
+    wide.tier = WayTier::CountryRoad;
+    wide.bridges = { { .first = 0, .last = 1 } };
+    auto branch = lane ({ place (60, 35), place (60, 64) });
+    branch.tier = WayTier::ForestTrack;
+    branch.bridges = wide.bridges;
+    if (overpass)
+      branch.heights.assign (2, surface_elevation_point (16.f * u::m));
+    roads.roads = { wide, branch };
+    const RoadSurface surface (roads, period);
+    MOPPE_CHECK (!surface.shared_deck (1, 0));
+    const auto rails = surface.parapets (0, 0);
+    MOPPE_CHECK (rails.size () == (overpass ? 2 : 3));
+    RideBarriers walls;
+    walls.gather (surface, period, place (60));
+    constexpr auto radius = .94f * u::m;
+    // Both arms are open at the level meeting. The rail opposite
+    // the junction and the stretches further along remain solid.
+    MOPPE_CHECK (walls.clear (place (60, 45), place (60), radius) != overpass);
+    MOPPE_CHECK (walls.clear (place (40), place (80), radius) != overpass);
+    MOPPE_CHECK (!walls.clear (place (60), place (60, 75), radius));
+    MOPPE_CHECK (!walls.clear (place (48), place (48, 55), radius));
+    MOPPE_CHECK (!walls.clear (place (72), place (72, 55), radius));
+  }
+}
+
+MOPPE_TEST (one_track_on_an_island_between_two_bridges_shares_both) {
+  using namespace moppe::tests::ride;
+  RoadNetwork roads;
+  auto wide = lane (
+    { place (5), place (20), place (43), place (57), place (80), place (95) });
+  wide.tier = WayTier::Highway;
+  wide.bridges = { { .first = 1, .last = 2 }, { .first = 3, .last = 4 } };
+  auto track = lane ({ place (24, 65), place (50, 65), place (76, 65) });
+  track.tier = WayTier::ForestTrack;
+  track.bridges = { { .first = 0, .last = 2 } };
+  roads.roads = { track, wide };
+  const RoadSurface surface (roads, period);
+  MOPPE_CHECK (surface.shared_deck (0, 0));
+  MOPPE_CHECK (surface.nearest (place (50)).paved);
+  MOPPE_CHECK (surface.nearest (place (40)).bridge);
+  MOPPE_CHECK (surface.nearest (place (60)).bridge);
+  RideBarriers walls;
+  walls.gather (surface, period, place (50));
+  MOPPE_CHECK (walls.clear (place (18, 66), place (82, 66), .94f * u::m));
+}

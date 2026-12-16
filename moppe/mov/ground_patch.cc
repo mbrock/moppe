@@ -160,9 +160,12 @@ namespace moppe::mov {
       // shoulder, the rendered bank spans at least 1.45 mesh cells.
       // On a large world that can lift it metres above the source field.
       // Seat the same road section on the triangle under the wheels.
-      if (road.found && !road.bridge &&
-          road.kind == terrain::Road::Kind::Road &&
-          abs (road.across) > road.half_width + road.shoulder) {
+      const auto edge_of_tread =
+        road.bridge ? terrain::bridge_deck_half_width (
+                        road.tier, the_roads->formation ().deck_half_width)
+                    : road.half_width + road.shoulder;
+      if (road.found && road.kind == terrain::Road::Kind::Road &&
+          abs (road.across) > edge_of_tread) {
         const auto bank =
           read_triangle (surface, at, fine, the_roads, {}, cache).height;
         // Leave the road index continuously at its finite search radius.
@@ -194,8 +197,9 @@ namespace moppe::mov {
                                            plan_position_t at,
                                            terrain::SurfaceElevation field,
                                            meters_t cell) {
-      const auto road = roads.nearest (at);
-      if (!road.found || road.bridge || road.kind != terrain::Road::Kind::Road)
+      terrain::RoadSurface::DeckClearance deck;
+      const auto road = roads.nearest (at, &deck);
+      if (!road.found || road.kind != terrain::Road::Kind::Road)
         return field;
       const meters_t half = road.half_width;
       const meters_t tread = half + road.shoulder;
@@ -203,6 +207,18 @@ namespace moppe::mov {
       const auto hold = [across] (meters_t a, meters_t b) {
         return 1.f - band (a, b, across).numerical_value_in (one);
       };
+      const auto under_deck = [&] (terrain::SurfaceElevation bank) {
+        if (deck.beyond >= cell)
+          return bank;
+        // Match the near mesh's clearance even on the last triangle
+        // before the planks. Lower the bank, never fill the river.
+        const auto under = deck.height - .26f * u::m;
+        const auto fade = band (.72f * cell, cell, deck.beyond);
+        return bank + (std::min (bank, under) - bank) *
+                        (1.f - fade.numerical_value_in (one));
+      };
+      if (road.bridge)
+        return under_deck (field);
       const auto weight = hold (
         tread, tread + std::max (terrain::RoadSurface::blend, 1.45f * cell));
       const meters_t cut = road.paved
@@ -215,7 +231,8 @@ namespace moppe::mov {
       const meters_t camber =
         roads.formation ().crown.numerical_value_in (one) *
         std::min (across, half);
-      return field + (road.centre - camber - sink - field) * weight;
+      return under_deck (field +
+                         (road.centre - camber - sink - field) * weight);
     }
   }
 
@@ -703,14 +720,19 @@ namespace moppe::mov {
         meters_value (half + 0.12f * u::m),
         { to_b3 (mid - moppe::along (y, 0.25f * u::m)), turn });
       b3CreateHullShape (m_ground, &ground, &deck.base);
-      for (const int side : { -1, 1 }) {
+      for (const auto& edge : the_roads->parapets (s)) {
+        const auto from = edge.first.numerical_value_in (one);
+        const auto to = edge.last.numerical_value_in (one);
+        const auto half_run = .5f * (to - from) * span_len + .35f * u::m;
         const position_t wall_at =
           mid_world +
           quantity_cast<isq::position_vector> (
+            moppe::along (x, .5f * (from + to - 1.f) * span_len) +
             moppe::along (y, 0.55f * u::m) +
-            moppe::along (z, static_cast<float> (side) * (half + 0.3f * u::m)));
+            moppe::along (
+              z, static_cast<float> (edge.side) * (half + 0.3f * u::m)));
         const b3BoxHull wall = b3MakeTransformedBoxHull (
-          meters_value (hl), 0.55f, 0.08f, { to_b3 (wall_at), turn });
+          meters_value (half_run), 0.55f, 0.08f, { to_b3 (wall_at), turn });
         b3CreateHullShape (obstacles (), &rail, &wall.base);
       }
     }

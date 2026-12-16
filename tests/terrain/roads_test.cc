@@ -1231,3 +1231,58 @@ MOPPE_TEST (tiered_bridges_match_way_tier_deck_widths) {
                0.25f * u::m);
   MOPPE_CHECK (sample (150.0f * u::m, 301.15f * u::m) == bed);
 }
+
+MOPPE_TEST (a_reverse_route_uses_the_same_bridge_across_the_world_seam) {
+  Road main { .kind = Road::Kind::Road, .tier = WayTier::Highway };
+  for (int x = 440; x <= 560; x += 10) {
+    main.points.push_back (plan_position (x * u::m, 100.f * u::m));
+    main.heights.push_back (elevation (22.f));
+  }
+  main.bridges.push_back ({ .first = 4, .last = 8 });
+  Road track { .kind = Road::Kind::Road, .tier = WayTier::ForestTrack };
+  // The track follows the highway but has a longer, higher bridge,
+  // with different endpoints and segment spacing on both banks.
+  for (int x = 60; x >= -60; x -= 30) {
+    track.points.push_back (plan_position (x * u::m, 101.f * u::m));
+    track.heights.push_back (elevation (24.f));
+  }
+  track.bridges.push_back ({ .first = 1, .last = 3 });
+  for (const std::size_t wide : { 0u, 1u }) {
+    RoadNetwork network;
+    network.roads = { main, track };
+    if (wide)
+      std::swap (network.roads[0], network.roads[1]);
+    const RoadSurface surface (network, square (500.f));
+    MOPPE_CHECK (surface.shared_deck (1 - wide, 1));
+    MOPPE_CHECK (!surface.shared_deck (wide, 4));
+    const auto here = plan_position (497.f, 101.f);
+    const auto on = surface.nearest (here);
+    MOPPE_CHECK (on.bridge && on.tier == WayTier::Highway);
+    const auto link = surface.link (on);
+    MOPPE_CHECK (link && link->road == wide && link->first == 5);
+    MOPPE_CHECK_NEAR (ground_at (surface, -3.f, 101.f, 20.f), 22.f, .001f);
+    MOPPE_CHECK (surface.nearest (plan_position (25.f, 101.f)).paved);
+    const auto decks = surface.bridge_segments_near (here, 40.f * u::m);
+    MOPPE_CHECK (decks.size () == 4);
+    for (auto s : decks)
+      MOPPE_CHECK (surface.deck (s, here).half_width == 4.2f * u::m);
+  }
+  const auto independent = [&] (std::vector<plan_position_t> line) {
+    RoadNetwork network;
+    track.points = std::move (line);
+    track.heights.assign (track.points.size (), elevation (24.f));
+    track.bridges = { { .first = 0,
+                        .last = static_cast<std::uint32_t> (
+                          track.points.size () - 1) } };
+    network.roads = { main, track };
+    const RoadSurface surface (network, square (500.f));
+    return !surface.shared_deck (1, 0) && !surface.shared_deck (0, 4);
+  };
+  MOPPE_CHECK (independent (
+    { plan_position (-25.f, 107.f), plan_position (25.f, 107.f) }));
+  MOPPE_CHECK (
+    independent ({ plan_position (0.f, 97.f), plan_position (0.f, 103.f) }));
+  MOPPE_CHECK (independent ({ plan_position (25.f, 101.f),
+                              plan_position (0.f, 101.f),
+                              plan_position (-25.f, 110.f) }));
+}

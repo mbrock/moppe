@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -376,7 +377,17 @@ namespace moppe::terrain {
       return m_formation;
     }
 
-    RoadSample nearest (plan_position_t at) const;
+    // The nearest deck can influence a ground triangle even when a
+    // different segment owns its corner. Collect both in one bucket
+    // walk. Beyond is zero on the span, increasing out from its ends
+    // and the sides of its shoulders in units of triangle reach.
+    // Compare with one mesh step to tell whether this vertex matters.
+    struct DeckClearance {
+      meters_t beyond = std::numeric_limits<float>::max () * u::m;
+      SurfaceElevation height {};
+    };
+    RoadSample nearest (plan_position_t at,
+                        DeckClearance* deck = nullptr) const;
 
     // Original polyline and the indices [first, first+1] on it.
     // Turning circles have no through route.
@@ -384,6 +395,10 @@ namespace moppe::terrain {
       std::size_t road, first;
     };
     std::optional<Link> link (const RoadSample& sample) const;
+
+    // This itinerary crosses on another road's bridge. It has no second
+    // structure or parapets of its own.
+    bool shared_deck (std::size_t road, std::size_t first) const;
 
     // The ground's height at a point, given the height field's there.
     SurfaceElevation ground (plan_position_t at, SurfaceElevation field) const;
@@ -433,6 +448,16 @@ namespace moppe::terrain {
     };
     Deck deck (std::uint32_t segment, plan_position_t here) const;
 
+    // Uninterrupted pieces of each parapet, with the same openings
+    // for the timber, steering and collision at a bridge junction.
+    struct Parapet {
+      int side = 0;
+      blend_weight_t first {}, last = 1.f * blend_weight[one];
+    };
+    std::span<const Parapet> parapets (std::uint32_t segment) const;
+    std::span<const Parapet> parapets (std::size_t road,
+                                       std::size_t first) const;
+
     // Guardrail spans in buckets overlapping the square `half_extent` around
     // `centre`, deduplicated and in ascending order.
     std::vector<GuardrailSpan>
@@ -442,7 +467,7 @@ namespace moppe::terrain {
     // segment, (ax, az, bx, bz), (height at a, at b, distance along at a, 0
     // country road, 1 trail/footpath, 2 a bridge's deck, 3 paved/highway,
     // 4 forest track, or 5 faint path), and (the tangents of half the bends
-    // at a and at b, positive turning left, segment half-width, segment
+    // at a and at b, positive turning left, road or deck half-width, segment
     // shoulder); and per bucket, row by row, the offset into the entries
     // (which follow the buckets) and their count, then the entries.
     static constexpr std::size_t rows_per_segment = 3;
@@ -488,6 +513,18 @@ namespace moppe::terrain {
       WayTier tier;
     };
     std::vector<Run> m_road_ends;
+    std::vector<bool> m_shared;
+    struct Junction {
+      std::uint32_t segment;
+      std::vector<Parapet> rails;
+    };
+    std::vector<Junction> m_junctions;
+    void cut_parapets ();
+    std::size_t bucket_at (plan_position_t wrapped) const;
+    void
+    share_crossings (const RoadNetwork& network,
+                     const std::vector<std::vector<std::uint32_t>>& buckets,
+                     const std::vector<bool>& paved);
     WayTier deck_tier (std::uint32_t segment) const;
     std::vector<Guardrail> m_guardrails;
     std::vector<GuardrailSpan> m_guardrail_spans;

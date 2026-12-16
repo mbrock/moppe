@@ -187,9 +187,12 @@ namespace moppe::game {
         continue;
       const auto tangent = direction_of (v);
       const auto overlap = along (tangent, .35f * u::m);
-      for (const auto side : { -half, half }) {
-        const auto start = a + keep_right (tangent, side);
-        m_spans.push_back ({ start - overlap, start + v + overlap });
+      for (const auto& rail : surface.parapets (segment)) {
+        const auto start =
+          a + keep_right (tangent, static_cast<float> (rail.side) * half);
+        m_spans.push_back (
+          { start + v * rail.first.numerical_value_in (one) - overlap,
+            start + v * rail.last.numerical_value_in (one) + overlap });
       }
     }
   }

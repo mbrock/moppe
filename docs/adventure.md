@@ -118,6 +118,25 @@ The tyre samples in a patch share four recent corners. On a bridge,
 `RoadSurface::deck` gives the solid slab and steering walls the width
 of that particular deck. Over open water the rider steps out and swims.
 
+Two routes may use the same bridge, possibly in opposite directions.
+Keep their original road and point indices for navigation. Build one
+set of planks, rails and colliders if the whole crossing fits on the
+other road and follows its line. Where a second deck joins partway
+across a span, `RoadSurface::parapets` gives the remaining lengths
+of each rail. The rider and the collision step see the same opening
+as the timber builder. An overpass keeps both rails.
+
+Use `MOPPE_DEMO_SEGMENT=road:point` with `cruise` to begin on a
+particular edge in network order. These rides exercise the bridge
+joins on the 80 km, 4096 world. The first is a highway also used by a
+track. The next two enter the same timber junction from either side.
+
+```sh
+MOPPE_DEMO_SEGMENT=89:144 tools/record /tmp/deck.mp4 cruise -- --seed 123
+MOPPE_DEMO_SEGMENT=291:3 tools/record /tmp/track.mp4 cruise -- --seed 129
+MOPPE_DEMO_SEGMENT=214:6 tools/record /tmp/arm.mp4 cruise --seconds 26 -- --seed 129
+```
+
 Use `tools/record /tmp/sweep.mp4 sweep` to try the transfer from tarmac
 to heath, or `MOPPE_CRUISE_MACHINE=jeep tools/record /tmp/bend.mp4 cruise`.
 Both accept `MOPPE_DEMO_ROAD` in metres along the bus loop. The heath

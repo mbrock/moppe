@@ -320,9 +320,14 @@
     (clamp (/ (- on cut-a) (max span 1.0e-6)) 0.0 1.0)))
 
 ;;; The nearest segment to XZ within the bucket's reach, a built road before
-;;; any footpath: (rank, 0, 0, index), the index negative where there is
-;;; none, or where WANT says not to look.
+;;; any footpath. The index is negative when there's no match. Only the
+;;; terrain mesh needs the distance beyond the nearest deck and its height
+;;; in the middle lanes. A triangle can overlap the deck even when some
+;;; other segment wins at a vertex. See RoadSurface::nearest.
 (define-shader-abstraction road-nearest (segments index xz want)
+  `(road-search ,segments ,index ,xz ,want nil))
+
+(define-shader-abstraction road-search (segments index xz want cutting)
   `(let* ((road-period (* (swizzle size :xy)
                           (vec2 (swizzle scale :x) (swizzle scale :z))))
           (road-p (- ,xz (* road-period (floor (/ ,xz road-period)))))
@@ -342,7 +347,7 @@
                           (min (buffer-element ,index (+ road-slot (uint 1)))
                                (uint 64))
                           (uint 0))))
-     (counted-fold (k road-count best (vec4 1.0e6 0.0 0.0 -1.0))
+     (counted-fold (k road-count best (vec4 1.0e6 1.0e6 0.0 -1.0))
        (let* ((s (buffer-element ,index (+ road-offset k)))
               (ends (buffer-element ,segments (* s (uint 3))))
               (more (buffer-element ,segments (+ (* s (uint 3)) (uint 1))))
@@ -377,12 +382,39 @@
                          (lo (min 0.0 (* lat (swizzle span :x))))
                          (hi (- len2 (min 0.0 (* lat (swizzle span :y))))))
                     (if (and (>= lon lo) (<= lon hi)
-                             (<= dist (+ (swizzle span :z) (swizzle span :w))))
+                             (<= dist (if (= kind 2.0) (swizzle span :z)
+                                          (+ (swizzle span :z) (swizzle span :w)))))
                         (if (= kind 2.0) 24.0 12.0) 0.0))))
               (rank (- (+ dist (* 40.0 is-path) far-pen) priority)))
-         (if (< rank (swizzle best :x))
-             (vec4 rank 0.0 0.0 (float s))
-             best)))))
+         ,(if cutting
+              `(let* ((deck
+                        (only-where (and (= kind 2.0) (<= dist 11.5))
+                            (swizzle best :yz)
+                          (let* ((span (buffer-element ,segments
+                                           (+ (* s (uint 3)) (uint 2))))
+                                 (dx (swizzle dir :x))
+                                 (dz (swizzle dir :y))
+                                 ;; Six adjacent triangles with edges in x, z
+                                 ;; and the (+x,-z) diagonal. Project one cell
+                                 ;; along and across the span.
+                                 (span-xy (max (max (abs dx) (abs dz)) 1.0e-6))
+                                 (past (max 0.0 (max (- 0.0 lon) (- lon len2))))
+                                 (side (- (abs (- (* dx (swizzle pa :y))
+                                                  (* dz (swizzle pa :x))))
+                                          (* (sqrt len2) (+ (swizzle span :z)
+                                                            (swizzle span :w)))))
+                                 (beyond
+                                   (max (/ past (max span-xy (abs (- dx dz))))
+                                        (/ side (max span-xy (abs (+ dx dz)))))))
+                            (if (< beyond (swizzle best :y))
+                                (vec2 beyond (mix (swizzle more :x)
+                                                  (swizzle more :y) at-t))
+                                (swizzle best :yz))))))
+                 (vec4 (min rank (swizzle best :x)) deck
+                       (if (< rank (swizzle best :x)) (float s) (swizzle best :w))))
+              '(if (< rank (swizzle best :x))
+                   (vec4 rank 0.0 0.0 (float s))
+                   best))))))
 
 (define-shader-struct road-point
   (found :float)                   ; 1 on a road or footpath's reach, else 0;
@@ -414,7 +446,7 @@
           (rp-half (if (> (swizzle rp-bends :z) 0.0)
                        (swizzle rp-bends :z)
                        (swizzle road-shape :x)))
-          (rp-shoulder (if (> (swizzle rp-bends :w) 0.0)
+          (rp-shoulder (if (or (= rp-kind 2.0) (> (swizzle rp-bends :w) 0.0))
                            (swizzle rp-bends :w)
                            (swizzle road-shape :y)))
           (rp-pa (vec2 (road-seam (- (swizzle rp-p :x) (swizzle rp-ends :x))
@@ -488,8 +520,8 @@
 
 ;;; Unoccupied buckets and native-or-coarser draws use the field directly.
 (define-shader-abstraction terrain-road-height ()
-  `(let* ((road-found (road-nearest road-segments road-index ground-xz
-                                    (< stride 1.0))))
+  `(let* ((road-found (road-search road-segments road-index ground-xz
+                                   (< stride 1.0) t)))
      (if (>= (swizzle road-found :w) 0.0)
          (let* ((road (road-point road-segments road-index ground-xz road-found))
                 (seg-shape (vec4 (road-point-half-width road)
@@ -536,8 +568,16 @@
                                           (- 1.0 near-bed))
                                        (- 0.0 road-sink))
                                     (swizzle scale :y))
-                                 road-weight)))
-           (vec2 own-height road-weight))
+                                 road-weight))
+                ;; Refinement may raise a bank through the last planks.
+                ;; Match road_vertex at the abutment. Only cut, never fill.
+                (clip-deck (- 1.0 (smoothstep (* 0.72 cell-metres)
+                                            cell-metres
+                                            (swizzle road-found :y))))
+                (under-deck (/ (- (swizzle road-found :z) 0.26)
+                               (swizzle scale :y))))
+           (vec2 (mix own-height (min own-height under-deck) clip-deck)
+                 road-weight))
          (vec2 field-height 0.0))))
 
 (define-shader-abstraction terrain-vertex-body (level)
@@ -3533,7 +3573,20 @@
                       (land-t (smoothstep 0.35 (+ blend 0.30) out)))
                  (mix tread (- bank 0.06) land-t))
                (+ tread (if paved 0.0 edge-tuck))))
-         (position (vec3 (swizzle xz :x) seated (swizzle xz :y)))
+         ;; Exactly on the shared mitre, the deck wins the road query.
+         ;; Its zero 'built' would otherwise discard almost the entire
+         ;; last row of the approach. Keep that row, level with the deck.
+         ;; A separate road passing under the span must still disappear.
+         (abutting (and (> (road-point-deck road) 0.5)
+                        (or (= along-t 0.0) (= along-t 1.0))
+                        (<= (abs across) inst-span)
+                        (< (abs (- (road-point-centre road)
+                                   (mix (swizzle segment-info :x)
+                                        (swizzle segment-info :y) along-t)))
+                           0.20)))
+         (position (vec3 (swizzle xz :x)
+                         (if abutting (road-point-centre road) seated)
+                         (swizzle xz :y)))
          (current (* view-proj
                      (vec4 (- position (swizzle camera-position :xyz)) 1.0))))
     (set-output clip-position (clip current (swizzle temporal :zw)))
@@ -3545,7 +3598,8 @@
                 (* previous-view-proj
                    (vec4 (- position (swizzle previous-camera-position :xyz))
                          1.0)))
-    (set-output lift (mix -1.0 (if paved (max relief 0.01) relief) built))
+    (set-output lift (if abutting 0.01
+                         (mix -1.0 (if paved (max relief 0.01) relief) built)))
     ;; Keep a segment's coordinates continuous through its closing mitre.
     ;; At a crossing the shared terrain material takes over the overlap.
     ;; Positive weight for asphalt, negative for loose aggregate.
@@ -3554,11 +3608,12 @@
                           (road-point-along road)
                           (+ (swizzle segment-info :z) (* along-t (sqrt (dot dir dir)))))
                       across inst-half
-                      (if (> (dot unit (road-point-dir road)) 0.85)
-                          (if (= road-kind 3.0)
-                              (* built (road-point-paved road))
-                              (* -1.0 built (- 1.0 (road-point-paved road))))
-                          0.0)))))
+                      (if abutting (if (= road-kind 3.0) 1.0 -1.0)
+                          (if (> (dot unit (road-point-dir road)) 0.85)
+                              (if (= road-kind 3.0)
+                                  (* built (road-point-paved road))
+                                  (* -1.0 built (- 1.0 (road-point-paved road))))
+                              0.0))))))
 
 (define-shader road-ribbon-vertex
     (:stage :vertex

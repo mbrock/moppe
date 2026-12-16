@@ -3,6 +3,7 @@
 #include <moppe/game/tiled_texture.hh>
 
 #include <moppe/gfx/mat4.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -141,7 +142,8 @@ namespace moppe::game {
                displacement_t p1,
                displacement_t p2,
                displacement_t p3,
-               const direction_t& facing) {
+               const direction_t& facing,
+               const scale_factor_t* stock = nullptr) {
       // The corners' cross product, square metres: its way is the normal.
       Vec3 n =
         cross (displacement_value (p1 - p0), displacement_value (p3 - p0));
@@ -152,12 +154,23 @@ namespace moppe::game {
       if (length2 (n) < 1e-12f)
         return;
       dl.normal (unit_direction (normalized (n)));
-      dl.vertex (p0);
-      dl.vertex (p1);
-      dl.vertex (p2);
-      dl.vertex (p0);
-      dl.vertex (p2);
-      dl.vertex (p3);
+      const auto a = stock ? length (displacement_value (p1 - p0)) : 0.f;
+      const auto b = stock ? length (displacement_value (p3 - p0)) : 0.f;
+      const auto vertex = [&] (displacement_t at, int i, int j) {
+        if (stock) {
+          const auto cut = stock->numerical_value_in (one);
+          const auto x = .5f * i * a, y = .5f * j * b;
+          dl.uv (7.f * cut + (a < b ? x : y) / 1.14f,
+                 13.f * cut + (a < b ? y : x) / 2.45f);
+        }
+        dl.vertex (at);
+      };
+      vertex (p0, -1, -1);
+      vertex (p1, 1, -1);
+      vertex (p2, 1, 1);
+      vertex (p0, -1, -1);
+      vertex (p2, 1, 1);
+      vertex (p3, -1, 1);
     }
 
     // A beam from `a` to `b`, `half` across and `depth` high.
@@ -254,7 +267,8 @@ namespace moppe::game {
       return false;
     }
 
-    void add_spans (const terrain::Road& road,
+    void add_spans (std::size_t index,
+                    const terrain::Road& road,
                     terrain::WayTier eff_tier,
                     bool is_foot) {
       const bool is_highway = eff_tier == terrain::WayTier::Highway;
@@ -264,7 +278,8 @@ namespace moppe::game {
       for (const terrain::RoadBridge& bridge : road.bridges) {
         const std::size_t first = bridge.first;
         const std::size_t last = bridge.last;
-        if (last <= first || last >= road.points.size () ||
+        if (road_surface.shared_deck (index, first) || last <= first ||
+            last >= road.points.size () ||
             road.heights.size () != road.points.size ())
           continue;
         // The road's points are raw storage (roads.hh): each becomes a
@@ -341,42 +356,56 @@ namespace moppe::game {
           const direction_t deck_up = unit_direction (
             cross (direction_value (side), direction_value (u)));
 
+          const auto edges = road_surface.parapets (index, k - 1);
           // Long structural members sharing cross-sections at each station.
           const auto timber = [&] (meters_t offset,
                                    meters_t y,
                                    meters_t width,
                                    meters_t depth,
                                    DisplayColor colour,
-                                   scale_factor_t shade) {
+                                   scale_factor_t shade,
+                                   terrain::RoadSurface::Parapet part = {},
+                                   bool grain = false) {
             const auto corner = [&] (bool end, int x, int z) {
-              return (end ? b : a) +
-                     along (end ? sb : sa, offset + float (x) * width) +
-                     along (up, y + float (z) * depth);
+              const auto d = offset + float (x) * width;
+              const auto t = end ? part.last : part.first;
+              const auto p =
+                t == blend_weight_t {} ? a + along (sa, d)
+                : t == 1.f * blend_weight[one]
+                  ? b + along (sb, d)
+                  : between (a + along (sa, d), b + along (sb, d), t);
+              return p + along (up, y + float (z) * depth);
             };
-            dl.color (scale_display (colour, shade));
+            auto& list = grain ? deck : dl;
+            const auto* stock = grain ? &shade : nullptr;
+            list.color (scale_display (colour, shade));
             for (const int sign : { -1, 1 }) {
-              quad (dl,
+              quad (list,
                     corner (false, -1, sign),
                     corner (true, -1, sign),
                     corner (true, 1, sign),
                     corner (false, 1, sign),
-                    sign > 0 ? up : -up);
-              quad (dl,
+                    sign > 0 ? up : -up,
+                    stock);
+              quad (list,
                     corner (false, sign, -1),
                     corner (true, sign, -1),
                     corner (true, sign, 1),
                     corner (false, sign, 1),
-                    sign > 0 ? side : -side);
+                    sign > 0 ? side : -side,
+                    stock);
             }
             for (const bool end : { false, true }) {
-              if (end ? k != last : k != first + 1)
+              if (end ? k != last && part.last == 1.f * blend_weight[one]
+                      : k != first + 1 && part.first == blend_weight_t {})
                 continue;
-              quad (dl,
+              quad (list,
                     corner (end, -1, -1),
                     corner (end, -1, 1),
                     corner (end, 1, 1),
                     corner (end, 1, -1),
-                    end ? u : -u);
+                    end ? u : -u,
+                    stock);
             }
           };
 
@@ -429,12 +458,16 @@ namespace moppe::game {
                       0.44f * u::m,
                       bridge_steel,
                       1.0f * scale_factor[one]);
+            }
+            for (const auto& part : edges) {
+              const auto sign = part.side;
               timber (static_cast<float> (sign) * (half + 0.24f * u::m),
                       0.02f * u::m,
                       0.22f * u::m,
                       0.24f * u::m,
                       concrete,
-                      0.95f * scale_factor[one]);
+                      0.95f * scale_factor[one],
+                      part);
               const meters_t edge =
                 static_cast<float> (sign) * (half + 0.34f * u::m);
               timber (edge,
@@ -442,38 +475,50 @@ namespace moppe::game {
                       0.055f * u::m,
                       0.055f * u::m,
                       parapet_steel,
-                      1.0f * scale_factor[one]);
+                      1.0f * scale_factor[one],
+                      part);
               timber (edge,
                       0.60f * u::m,
                       0.045f * u::m,
                       0.07f * u::m,
                       parapet_steel,
-                      0.92f * scale_factor[one]);
+                      0.92f * scale_factor[one],
+                      part);
             }
           } else {
             // Timber deck planks across CountryRoad, ForestTrack, or Trail.
+            // At a fork let the narrower planks slide just under the
+            // wider road's planks so their top faces do not flicker.
+            const auto joined =
+              edges.size () != 2 ||
+              std::ranges::any_of (edges, [] (const auto& part) {
+                return part.first != blend_weight_t {} ||
+                       part.last != 1.f * blend_weight[one];
+              });
+            const auto drop = is_track && joined ? .016f * u::m : meters_t {};
             const meters_t plank_step = is_track ? 0.44f * u::m : 0.36f * u::m;
             const int planks =
               std::max (1,
                         static_cast<int> (meters_value (run) /
                                           meters_value (plank_step)));
+            // Cut every board between the same two mitres as the kerbs.
+            // Square boards on a bend overlap on the inside and leave a
+            // wedge of daylight on the outside.
+            const auto inset = std::min (
+              .2f, (.008f * u::m * planks / run).numerical_value_in (one));
+            const auto depth = (is_track ? .055f : .04f) * u::m;
             for (int p = 0; p < planks; ++p) {
-              const blend_weight_t t =
-                (static_cast<float> (p) + 0.5f) / planks * blend_weight[one];
-              const displacement_t c =
-                between (a, b, t) -
-                along (deck_up, (is_track ? 0.055f : 0.04f) * u::m);
-              box (deck,
-                   c,
-                   u,
-                   side,
-                   deck_up,
-                   0.5f * run / static_cast<float> (planks) - 0.015f * u::m,
-                   half + (is_foot ? 0.08f : 0.15f) * u::m,
-                   (is_track ? 0.055f : 0.04f) * u::m,
-                   is_track ? heartwood : plank,
-                   shade_of (0.88f, 0.24f, jitter (++seed)),
-                   true);
+              const auto begin = (static_cast<float> (p) + inset) / planks;
+              const auto end = (static_cast<float> (p + 1) - inset) / planks;
+              timber (meters_t {},
+                      -depth - drop,
+                      half + (is_foot ? .08f : .15f) * u::m,
+                      depth,
+                      is_track ? heartwood : plank,
+                      shade_of (.88f, .24f, jitter (++seed)),
+                      { .first = begin * blend_weight[one],
+                        .last = end * blend_weight[one] },
+                      true);
             }
             const meters_t stringer_off =
               is_foot ? 0.46f * u::m : (is_track ? 1.15f * u::m : 1.5f * u::m);
@@ -484,13 +529,17 @@ namespace moppe::game {
                       (is_foot ? 0.18f : 0.30f) * u::m,
                       tarred,
                       1.0f * scale_factor[one]);
+            }
+            for (const auto& part : edges) {
+              const auto sign = part.side;
               if (!is_foot)
                 timber (static_cast<float> (sign) * (half + 0.12f * u::m),
                         0.10f * u::m,
                         0.12f * u::m,
                         (is_track ? 0.14f : 0.10f) * u::m,
                         is_track ? tarred : rail,
-                        0.9f * scale_factor[one]);
+                        0.9f * scale_factor[one],
+                        part);
               // CountryRoad gets dual railings; Trail gets a single rustic
               // handrail on +side; ForestTrack stays open with wheel kerbs.
               if (!is_track && (!is_foot || sign > 0)) {
@@ -501,13 +550,15 @@ namespace moppe::game {
                         0.05f * u::m,
                         0.06f * u::m,
                         rail,
-                        1.0f * scale_factor[one]);
+                        1.0f * scale_factor[one],
+                        part);
                 timber (edge,
                         0.55f * u::m,
                         0.04f * u::m,
                         0.045f * u::m,
                         rail,
-                        0.92f * scale_factor[one]);
+                        0.92f * scale_factor[one],
+                        part);
               }
             }
           }
@@ -524,7 +575,11 @@ namespace moppe::game {
                 blend_weight[one];
               const displacement_t c = between (a, b, t);
               for (const int sign : { -1, 1 }) {
-                if (is_foot && sign < 0)
+                if ((is_foot && sign < 0) ||
+                    std::ranges::none_of (edges, [&] (const auto& part) {
+                      return part.side == sign && t >= part.first &&
+                             t <= part.last;
+                    }))
                   continue;
                 const meters_t edge_off =
                   half +
@@ -1331,7 +1386,6 @@ namespace moppe::game {
 
     void add_culverts (const terrain::Road& road, terrain::WayTier eff_tier) {
       const terrain::TierSpec& spec = terrain::tier_spec (eff_tier);
-      const meters_t toe_min = spec.half_width + spec.shoulder + 0.65f * u::m;
       for (const terrain::RoadCulvert& c : road.culverts) {
         if (c.at >= road.points.size () || c.diameter < 0.2f * u::m)
           continue;
@@ -1347,6 +1401,12 @@ namespace moppe::game {
           Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
         const plan_position_t origin_p = road.points[c.at];
         const plan_position_t centre = into_period (origin_p, out.m_period);
+        // A track can end at a wider road. Its outlet and the back of
+        // its masonry must clear both shoulders there.
+        const auto lane = road_surface.nearest (origin_p);
+        const auto tread = std::max (spec.half_width + spec.shoulder,
+                                     lane.half_width + lane.shoulder);
+        const meters_t toe_min = tread + .65f * u::m;
         const meters_t road_y = road_ground (origin_p);
         const meters_t inv_y =
           terrain::surface_elevation_value (c.invert) * u::m;
@@ -1388,7 +1448,12 @@ namespace moppe::game {
               origin_p +
               plan_displacement (fs * direction_value (side)[0] * probe_off,
                                  fs * direction_value (side)[2] * probe_off);
-            const meters_t gy = road_ground (probe_p);
+            // The broad near-field triangles can carry a bank well past
+            // the nominal verge. Find daylight on the same triangles as
+            // the wheel contact, before any fine tiles have streamed in.
+            const meters_t gy =
+              mov::mesh_triangle (surface, probe_p, nullptr, &road_surface)
+                .height;
             if (gy < best_gy) {
               best_gy = gy;
               toe_off = probe_off;
@@ -1415,9 +1480,8 @@ namespace moppe::game {
             logged_toe = toe_off;
             logged_sgn = sgn;
           }
-          // Granite masonry headwall anchored 2.2 m back into the fill so it
-          // retains the earthen embankment cleanly from every viewing angle.
-          constexpr meters_t wall_depth = 2.20f * u::m;
+          const auto wall_depth =
+            std::min (.58f * diam + .22f * u::m, toe_off - tread - .12f * u::m);
           const meters_t wall_mid_off = toe_off - 0.5f * wall_depth;
           const int courses = 4;
           const meters_t course_h = (wall_top - wall_bot) / courses;
@@ -1435,19 +1499,30 @@ namespace moppe::game {
                  stone,
                  shade_of (0.82f, 0.16f, jitter (++seed)));
           }
-          // Overhanging weathered granite coping slab along the headwall
-          // crest.
-          box (dl,
-               along (side, fs * (wall_mid_off + 0.04f * u::m)) +
-                 along (up, wall_top + 0.055f * u::m),
-               dir,
-               side,
-               up,
-               wall_hw + 0.08f * u::m,
-               0.5f * wall_depth + 0.07f * u::m,
-               0.055f * u::m,
-               stone,
-               0.94f * scale_factor[one]);
+          // Separate capstones. The lip throws a narrow shadow on the
+          // face. Use local variation so the other bridges keep their
+          // sequence of timber cuts.
+          const auto lip = .06f * u::m;
+          const auto width = wall_hw + lip;
+          const int blocks = diam > 1.2f * u::m ? 5 : 3;
+          const auto size = 2.f * width / blocks;
+          for (int k = 0; k < blocks; ++k) {
+            const auto variation = jitter (seed * 71u + k);
+            const auto thick =
+              (.12f + .035f * variation.numerical_value_in (one)) * u::m;
+            box (dl,
+                 along (side, fs * (wall_mid_off + .025f * u::m)) +
+                   along (dir, (static_cast<float> (k) + .5f) * size - width) +
+                   along (up, wall_top + .5f * thick),
+                 dir,
+                 side,
+                 up,
+                 .5f * size - .009f * u::m,
+                 .5f * wall_depth + lip,
+                 .5f * thick,
+                 { .535f, .458f, .37f },
+                 shade_of (.74f, .31f, variation));
+          }
           // Low granite cheek wing-walls framing the stream mouth.
           const meters_t wing_top = local_inv + 0.68f * diam;
           const meters_t wing_hh = 0.5f * (wing_top - wall_bot);
@@ -1574,10 +1649,10 @@ namespace moppe::game {
       return t == terrain::WayTier::Trail || t == terrain::WayTier::FaintPath;
     }
 
-    void add_road (const terrain::Road& road) {
+    void add_road (std::size_t index, const terrain::Road& road) {
       const auto eff_tier = tier (road);
       const bool is_foot = trail (road);
-      add_spans (road, eff_tier, is_foot);
+      add_spans (index, road, eff_tier, is_foot);
       if (road.points.size () < 2)
         return;
       if (is_foot && stream_water)
@@ -1619,8 +1694,8 @@ namespace moppe::game {
     if (!m_timber && !roads.roads.empty ())
       m_timber = load_tiled_tga (renderer, "textures/weathered-timber.tga");
     Builder builder { *this, renderer, surface, road_surface, stream_water };
-    for (const auto& road : roads.roads)
-      builder.add_road (road);
+    for (std::size_t i = 0; i < roads.roads.size (); ++i)
+      builder.add_road (i, roads.roads[i]);
     builder.report ();
     add_guardrails (road_surface);
   }

@@ -58,7 +58,7 @@ namespace moppe::game {
       "No clearing near an edible mushroom for point reel");
   }
 
-  // A real journey on the bus loop. Only the starting pose is staged.
+  // A real journey on a road. Only the starting pose is staged.
   // Once the click lands the normal rider controls own every tick.
   void MoppeGame::stage_cruise () {
     auto& p = m_point;
@@ -83,6 +83,34 @@ namespace moppe::game {
       const auto ground = destination_ground (feet);
       at = ground.on_ground (feet);
       p.start = anchor_of (ground.on_ground (board->at), Signpost {});
+    } else if (const auto* mark = environment ("MOPPE_DEMO_SEGMENT")) {
+      // A repeatable approach to a particular bend or bridge. Indices
+      // address the current world's RoadNetwork, like RoadSurface::link.
+      const auto& lines = generated_world ().roads ().roads;
+      const auto end = mark + std::string_view (mark).size ();
+      std::size_t road {}, first {};
+      const auto [colon, a] = std::from_chars (mark, end, road);
+      if (a != std::errc {} || colon == end || *colon != ':' ||
+          road >= lines.size ())
+        throw std::runtime_error ("Expected MOPPE_DEMO_SEGMENT=road:point");
+      const auto& line = lines[road];
+      const auto [pos, b] = std::from_chars (colon + 1, end, first);
+      if (b != std::errc {} || pos != end ||
+          line.kind != terrain::Road::Kind::Road || line.points.size () < 2 ||
+          first >= line.points.size () - 1)
+        throw std::runtime_error ("Unknown road segment for cruise");
+      const auto start = line.points[first];
+      const auto delta = line.points[first + 1] - start;
+      const auto length = hypot (delta);
+      if (length < .1f * u::m)
+        throw std::runtime_error ("Empty road segment for cruise");
+      const auto ground = destination_ground (start);
+      heading = unit_direction (normalized (
+        Vec3 (meters_value (x_of (delta)), 0.f, meters_value (z_of (delta)))));
+      at = ground.on_ground (start);
+      const auto pull =
+        std::min (.78f, (14.f * u::m / length).numerical_value_in (one));
+      p.start = ground.on_ground (start + delta * pull);
     } else {
       const auto& road = m_places.bus;
       if (road.length () <= meters_t {})

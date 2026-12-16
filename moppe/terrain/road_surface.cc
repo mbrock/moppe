@@ -209,6 +209,7 @@ namespace moppe::terrain {
                           const auto& kind_of,
                           meters_t seg_half_width,
                           meters_t seg_shoulder,
+                          WayTier tier,
                           bool closed) {
       const std::size_t n = points.size ();
       if (n < 2)
@@ -264,14 +265,22 @@ namespace moppe::terrain {
           height (i) - (deck_at (i + 1 == n && wraps ? 1 : i + 1) ? depth : 0);
         m_rows.push_back ({ h0, h1, meters_value (along), kind });
         const Vec2 cur = plan_value (step);
+        const auto half =
+          kind == deck_row
+            ? bridge_deck_half_width (tier, m_formation.deck_half_width)
+            : seg_half_width;
+        const auto shoulder =
+          kind == deck_row
+            ? std::max (meters_t {}, seg_half_width + seg_shoulder - half)
+            : seg_shoulder;
         m_rows.push_back ({ i > 1   ? bend (step_vec (i - 1), cur)
                             : wraps ? bend (step_vec (n - 1), cur)
                                     : 0.0f,
                             i + 1 < n ? bend (cur, step_vec (i + 1))
                             : wraps   ? bend (cur, step_vec (1))
                                       : 0.0f,
-                            meters_value (seg_half_width),
-                            meters_value (seg_shoulder) });
+                            meters_value (half),
+                            meters_value (shoulder) });
         along += length;
         const int x0 = cell (std::min (x_of (a), x_of (b)) - reach, cell_x);
         const int x1 = cell (std::max (x_of (a), x_of (b)) + reach, cell_x);
@@ -322,6 +331,7 @@ namespace moppe::terrain {
         },
         hw,
         sh,
+        road.tier,
         road.loop);
       m_road_ends.push_back (
         { static_cast<std::uint32_t> (m_rows.size () / rows_per_segment),
@@ -341,18 +351,36 @@ namespace moppe::terrain {
           },
           hw,
           sh,
+          road.tier,
           true);
       }
     m_segment_count = m_rows.size () / rows_per_segment;
+    if (m_has_bridges)
+      share_crossings (network, buckets, paved);
     m_index.reserve (2 * buckets.size ());
     std::uint32_t offset = static_cast<std::uint32_t> (2 * buckets.size ());
-    for (const auto& bucket : buckets) {
+    for (auto& bucket : buckets) {
+      // Keep row numbers stable for route links. The CPU and GPU share
+      // this same compact index of the surfaces that are actually built.
+      if (!m_shared.empty () && !bucket.empty ())
+        std::erase_if (bucket, [&] (auto s) { return m_shared[s]; });
       m_index.push_back (offset);
       m_index.push_back (static_cast<std::uint32_t> (bucket.size ()));
       offset += static_cast<std::uint32_t> (bucket.size ());
     }
     for (const auto& bucket : buckets)
       m_index.insert (m_index.end (), bucket.begin (), bucket.end ());
+    if (m_has_bridges)
+      cut_parapets ();
+  }
+
+  std::size_t RoadSurface::bucket_at (plan_position_t wrapped) const {
+    const auto index = [] (meters_t at, meters_t size, int count) {
+      const auto i = static_cast<int> ((at / size).numerical_value_in (one));
+      return static_cast<std::size_t> (std::clamp (i, 0, count - 1));
+    };
+    return index (z_of (wrapped), bucket_z (), m_buckets_z) * m_buckets_x +
+           index (x_of (wrapped), bucket_x (), m_buckets_x);
   }
 
   std::optional<RoadSurface::Link>
@@ -386,24 +414,21 @@ namespace moppe::terrain {
                                      m_formation.deck_half_width) };
   }
 
-  RoadSample RoadSurface::nearest (plan_position_t at) const {
+  RoadSample RoadSurface::nearest (plan_position_t at,
+                                   DeckClearance* deck) const {
     RoadSample best;
+    if (deck)
+      *deck = {};
     if (empty () || !std::isfinite (meters_value (x_of (at))) ||
         !std::isfinite (meters_value (z_of (at))))
       return best;
     // Per body per frame: the search runs on the rows' own floats.
     const Vec2& period = plan_value (m_period);
-    const Vec2& wrapped = plan_value (into_period (at, m_period));
+    const auto here = into_period (at, m_period);
+    const auto wrapped = plan_value (here);
     const float x = wrapped.x ();
     const float z = wrapped.z ();
-    const std::size_t bucket =
-      static_cast<std::size_t> (
-        std::clamp (static_cast<int> (z / meters_value (bucket_z ())),
-                    0,
-                    m_buckets_z - 1)) *
-        m_buckets_x +
-      static_cast<std::size_t> (std::clamp (
-        static_cast<int> (x / meters_value (bucket_x ())), 0, m_buckets_x - 1));
+    const auto bucket = bucket_at (here);
     const std::uint32_t offset = m_index[2 * bucket];
     const std::uint32_t count = m_index[2 * bucket + 1];
     // A route may retrace another in either direction. On their shared
@@ -433,14 +458,32 @@ namespace moppe::terrain {
       const meters_t distance = cr::hypot (px - dx * t, pz - dz * t) * u::m;
       if (distance > reach)
         continue;
+      const square_meters_t lateral = (dx * pz - dz * px) * u::m * u::m;
+      if (deck && kind == 2.0f && length2 > zero) {
+        // A terrain vertex is shared by six triangles. Its neighbours
+        // are one step away along x, z and the (+x,-z) diagonal.
+        // Project those three steps onto each axis of the span.
+        const meters_t span = std::max (std::abs (dx), std::abs (dz)) * u::m;
+        const square_meters_t past =
+          std::max ({ -longitudinal, longitudinal - length2, zero });
+        const meters_t length =
+          std::sqrt (length2.numerical_value_in (u::m * u::m)) * u::m;
+        const square_meters_t side =
+          abs (lateral) - length * ((seg_hw + seg_sh) * u::m);
+        const meters_t beyond =
+          std::max (past / std::max (span, std::abs (dx - dz) * u::m),
+                    side / std::max (span, std::abs (dx + dz) * u::m));
+        if (beyond < deck->beyond)
+          *deck = { beyond,
+                    surface_elevation_point ((ha + (hb - ha) * t) * u::m) };
+      }
       const bool road = kind != 1.0f && kind != 5.0f;
       // Fill the outside of each bend to its mitre. Square ends
       // alone would give a wedge of the road back to the dirt track.
-      const square_meters_t lateral = (dx * pz - dz * px) * u::m * u::m;
       const bool inside =
         longitudinal >= std::min (zero, lateral * bend_a) &&
         longitudinal <= length2 - std::min (zero, lateral * bend_b) &&
-        distance <= (seg_hw + seg_sh) * u::m;
+        distance <= (kind == 2.f ? seg_hw : seg_hw + seg_sh) * u::m;
       const meters_t priority = (!inside        ? 0.0f
                                  : kind == 2.0f ? 24.0f
                                  : kind == 3.0f ? 12.0f
@@ -459,7 +502,8 @@ namespace moppe::terrain {
       best.bridge = kind == 2.0f;
       best.paved = kind == 3.0f;
       best.half_width = seg_hw > 0.0f ? seg_hw * u::m : m_formation.half_width;
-      best.shoulder = seg_sh > 0.0f ? seg_sh * u::m : m_formation.shoulder;
+      best.shoulder =
+        seg_sh > 0.0f || best.bridge ? seg_sh * u::m : m_formation.shoulder;
       best.tier = kind == 5.0f                      ? WayTier::FaintPath
                   : kind == 1.0f                    ? WayTier::Trail
                   : kind == 4.0f                    ? WayTier::ForestTrack
@@ -495,13 +539,13 @@ namespace moppe::terrain {
       return field;
     const meters_t d = abs (sample.across);
     const SurfaceElevation centre = sample.centre;
-    // The deck is level across, out to its kerbs; beyond them, and under
-    // it, is the field. A bank that stands above the deck's end is its
-    // abutment.
+    // The deck is level across to its kerbs. Terrain refinement can
+    // raise the field at the abutments. The mesh cuts it back under the
+    // planks, so never ride that field through the deck.
     if (sample.bridge) {
       const meters_t deck_half =
         bridge_deck_half_width (sample.tier, m_formation.deck_half_width);
-      return d <= deck_half ? std::max (centre, field) : field;
+      return d <= deck_half ? centre : field;
     }
     if (sample.kind != Road::Kind::Road)
       return field;

@@ -376,7 +376,13 @@ build, test, and change the code; read this when working on a feature.
   follow the field under the guardrail feet. Up close, the asphalt grain,
   patches and highway paint resolve in road coordinates. Gravel ruts share
   a profile with their shading and roughness, and forest tracks keep
-  their grassy crowns.
+  their grassy crowns. At a bridge, the nearest road and the deck
+  over each triangle can differ. The mesh checks both in one bucket
+  lookup, keeping the bank below the planks without filling the river.
+  The approach finishes at the height of the deck. Overlapping routes
+  can share one bridge or meet through gaps in the parapets.
+  [Adventure view](adventure.md#one-gesture-one-steering-owner) has
+  recording commands for each case.
 - The loop and the bus (`moppe/game/bus.*`): the planner searches two
   copies of the lattice joined at the seam for the cheaper way round
   the world. A doubled approach from the landing or trailhead becomes

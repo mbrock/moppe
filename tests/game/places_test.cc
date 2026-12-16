@@ -514,6 +514,9 @@ MOPPE_TEST (tiered_bridges_bog_boardwalks_and_roadside_craft_build_meshes) {
       terrain::Road::Kind::Road, terrain::WayTier::CountryRoad, 600.0f * u::m),
     make_way (
       terrain::Road::Kind::Road, terrain::WayTier::ForestTrack, 900.0f * u::m),
+    // The track on top of the highway shares its structure and rails.
+    make_way (
+      terrain::Road::Kind::Road, terrain::WayTier::ForestTrack, 301.0f * u::m),
     make_way (
       terrain::Road::Kind::Footpath, terrain::WayTier::Trail, 1200.0f * u::m),
   };
