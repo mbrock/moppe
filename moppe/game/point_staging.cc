@@ -394,7 +394,9 @@ namespace moppe::game {
         const auto edge =
           (libm::cos (angle) + .58f * libm::sin (angle)) > 0.f ? -.25f : .25f;
         std::tie (x, y) =
-          wheel.project (angle + edge * u::rad, .714f * wheel.radius);
+          wheel.paired ()
+            ? wheel.project (angle - (1.9f * edge) * u::rad, .8f * wheel.radius)
+            : wheel.project (angle + edge * u::rad, .714f * wheel.radius);
       } else {
         const auto target = terrain::nearest_image (
           m_places.sauna->world (here), lens.camera.position, places_period ());

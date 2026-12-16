@@ -161,9 +161,12 @@ build, test, and change the code; read this when working on a feature.
   The destination glows gold. Moving a gamepad or switching to mouse
   look hides the needle.
   Click a vehicle, mushroom or nest with eggs. The camera turns and
-  zooms in. The hover name clears as the action wheel opens. Its centre
-  names the highlighted action. Choose the top icon to walk over
-  and act, the glasses for field notes or the footprints to walk there
+  zooms in. The hover name clears when the action wheel opens. A pair
+  of choices shows both names. Larger wheels name the highlighted action
+  in the centre. Arrows or the D-pad select by direction. On a wheel with
+  more than four actions, press again to move one step farther around
+  the rim. Choose the top icon to walk over and act, the glasses for field
+  notes or the footprints to walk there
   without acting. A poisonous mushroom only offers inspection and a
   walk. Right-click backs out. WASD takes over on the move.
   Click the hiker or press `I` on foot to open the pack. Check the
@@ -625,7 +628,9 @@ build, test, and change the code; read this when working on a feature.
   Click a wedge to go straight there, or scroll to change groups.
   `T` goes to the station and `B` to the ferry where available.
   `Esc`, right-click or the wheel key cancels. The same control handles
-  equipment (`ActionWheel` and `Hud::draw_action_wheel`). On a controller
+  equipment (`ActionWheel` and `Hud::draw_action_wheel`). A pair of
+  equipment choices appears above the hiker. Select the icon or the
+  name, or press left or right and confirm. On a controller
   a held steering input must first return to centre to select a wedge.
   The controls stop driving the machine until the stick centres again.
 - `make run` builds and launches the desktop game fullscreen. The default

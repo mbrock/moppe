@@ -104,6 +104,11 @@ namespace moppe::game {
       return m_sheet && m_sheet->form != ActionSheet::Form::dial;
     }
     struct Layout : render::Dial {
+      // A zero hub joins two half circles with a strip of the same
+      // height. The renderer and hit test both use ratio for the ends.
+      bool paired () const {
+        return divisions == 2 && boss == proportion_t {};
+      }
       points_t tab_x (int i) const {
         return x + (i - 1) * 0.73f * radius;
       }
@@ -203,6 +208,8 @@ namespace moppe::game {
     // HUD angles turn counterclockwise, zero at three o'clock.
     radians_t angle (int i) const;
     void advance (int step);
+    enum class Arrow { up, right, down, left };
+    void arrow (Arrow direction);
     void change_page (int step);
     void stick (control_signal_t right, control_signal_t up);
     // Hover selects. A tap inside the ring confirms the highlighted

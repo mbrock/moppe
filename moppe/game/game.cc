@@ -767,18 +767,11 @@ namespace moppe {
           const bool down = k == Key::Down || k == Key::S;
           if (!(up || left || right || down))
             return;
-          if (wheel.reading ())
-            wheel.advance (up || left ? -1 : 1);
-          else if (target || wheel.page () == ActionWheel::menu)
-            wheel.advance ((up      ? 0
-                            : right ? 1
-                            : down  ? 2
-                                    : 3) -
-                           wheel.index ());
-          else if (wheel.page () == ActionWheel::confirm && (left || right))
-            wheel.advance (int (right) - wheel.index ());
-          else
-            wheel.advance (up || left ? -1 : 1);
+          using Arrow = ActionWheel::Arrow;
+          wheel.arrow (up      ? Arrow::up
+                       : right ? Arrow::right
+                       : down  ? Arrow::down
+                               : Arrow::left);
         }
         return;
       }
@@ -795,8 +788,8 @@ namespace moppe {
         wheel.advance (1);
       } else if (gear && (k == Key::Left || k == Key::A || k == Key::Right ||
                           k == Key::D)) {
-        const int to = k == Key::Right || k == Key::D ? 1 : 0;
-        wheel.advance (to - wheel.index ());
+        wheel.arrow (k == Key::Right || k == Key::D ? ActionWheel::Arrow::right
+                                                    : ActionWheel::Arrow::left);
       } else if (k == Key::Left) {
         wheel.advance (-1);
       } else if (k == Key::Right) {

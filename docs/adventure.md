@@ -355,9 +355,17 @@ nearest point on the rim. The road stripe uses quadratic arcs along the
 lane with a shared end plane at each join so translucent light cannot
 pile up at the knots.
 
-The dial's surface, bevel and glint are evaluated in the display pass.
-The projected rim, Slug glyphs, controller angles and inverse mouse hit
-test share `render::Dial`. NXT lays out the notes in `notebook.cc`,
+Opening an action menu clears the hover name. The display pass draws
+a translucent field and one short stroke along the chosen edge. The
+projected rim, Slug glyphs, controller angles and inverse mouse hit test
+share `render::Dial`. A pair of choices shares two rounded ends. Each
+half shows its own verb, and the same left and right inputs select it.
+A confirmation keeps the question in the centre of a full wheel.
+In the sauna the camera holds the room. The menu tries both sides of
+the clicked fixture and the spaces above and below it, keeping the
+fixture and hiker clear. It stays put while the pointer moves.
+
+NXT lays out the notes in `notebook.cc`,
 using the actual Slug metrics. Its painted rows define the pointer hit
 regions. Use display points for layout and physical pixels for coverage.
 A useful regression check on a 2× display is
@@ -367,7 +375,7 @@ MOPPE_VIDEO_HEIGHT=1080 tools/record /tmp/point.mp4 point \
   --size 960x540 --seconds 14 -- --render-scale 0.33
 ```
 
-Look at the marks on the rim, the small focus leader and the stems of
+Look at the selection stroke, the small focus leader and the stems of
 the lettering. Then try `Q` in the clearing and open a named find.
 The labels should stay inside the frame and go away behind other menus.
 Keep a dial open while moving the window between 1× and 2× displays.

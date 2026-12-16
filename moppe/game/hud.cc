@@ -4021,7 +4021,8 @@ namespace moppe {
                                  points_t height,
                                  const ActionWheel& wheel,
                                  bool online) const {
-      if (wheel.page () != ActionWheel::interact) {
+      if (wheel.page () != ActionWheel::interact &&
+          wheel.page () != ActionWheel::gear) {
         hud_state (dl);
         dl.color (.012f, .036f, .041f, wheel.menu_open () ? .352f : .179f);
         dl.begin (render::Prim::Quads);
@@ -4054,12 +4055,16 @@ namespace moppe {
       const bool menu = wheel.menu_open ();
       const bool confirm = wheel.page () == ActionWheel::confirm;
       const bool tabs = wheel.fleet ();
+      const bool paired = layout.paired ();
       const auto lift = wheel.emphasis ().numerical_value_in (one);
       for (int i = 0; i < wheel.count (); ++i) {
         const auto a = wheel.angle (i);
         const auto item = wheel.action (i);
         const bool on = i == wheel.index ();
-        const auto [x, y] = layout.project (a, r * (menu ? .698f : .709f));
+        const auto [x, y] = layout.project (a,
+                                            r * (paired ? .471f
+                                                 : menu ? .698f
+                                                        : .709f));
         const auto& symbol =
           item.kind == WheelAction::vehicle
             ? m_shape->vehicles[static_cast<int> (item.machine)]
@@ -4082,7 +4087,7 @@ namespace moppe {
           : item.kind == WheelAction::skis || item.kind == WheelAction::ski_run
             ? .49f * u::rad
             : radians_t {};
-        const auto base = menu ? y - .052f * r : y;
+        const auto base = paired ? y - .101f * r : menu ? y - .052f * r : y;
         const auto raised = on ? lift * .008f * r : points_t {};
         const auto ink =
           item.kind == WheelAction::blanket ? DisplayColor (1.f, .62f, .52f)
@@ -4097,7 +4102,18 @@ namespace moppe {
                      tilt,
                      ink,
                      on ? opaque : .848f * opaque);
-        if (menu)
+        if (paired) {
+          const std::string_view verb =
+            interact ? std::string_view (wheel.sheet ()->options.at (i).label)
+                     : std::string_view (item.name ());
+          menu_label (text,
+                      x,
+                      y + .141f * r,
+                      verb,
+                      std::min (19.f * u::pt, .145f * r),
+                      .807f * r,
+                      on ? lit : paper);
+        } else if (menu)
           menu_label (text,
                       x,
                       y + .12f * r,
@@ -4216,16 +4232,14 @@ namespace moppe {
                     .57f * r,
                     sun,
                     .185f * one);
-      } else if (interact) {
+      } else if (!paired && interact) {
         const auto& verb = wheel.sheet ()->options.at (wheel.index ()).label;
         centre_type (verb, std::min (21.f * u::pt, .166f * r), .795f * r);
-        if (!wheel.controller ())
-          return;
-      } else {
+      } else if (!paired) {
         centre_type (
           selected.name (), std::min (22.f * u::pt, .138f * r), .728f * r);
       }
-      if (m_host_offers)
+      if (m_host_offers || (interact && !wheel.controller ()))
         return;
       // At small view sizes keep the icon ring clear of the controls.
       const bool pad = wheel.controller ();
@@ -4253,18 +4267,24 @@ namespace moppe {
       for (int i = 0; i < 4; ++i)
         if (tabs || main || i != 1)
           span += keyed_width (hints[i].first, hints[i].second, words) + space;
-      const auto scale = std::min (1.f, scalar_value (.89f * width / span));
+      const auto bar = span + 2.45f * words.size * u::pt;
+      const auto scale = std::min (1.f, scalar_value (.943f * width / bar));
       words.size *= scale;
-      const auto baseline = cy + 1.236f * r;
+      // Switching from a mouse to the stick can reveal the hints
+      // beneath a menu that opened hard against the edge of the room.
+      const auto margin = .517f * bar * scale;
+      const auto middle = std::clamp (cx, margin, width - margin);
+      const auto baseline =
+        cy + (layout.ratio.numerical_value_in (one) + .249f) * r;
       place_shape (text,
                    tabs || main ? m_shape->fleet_hints : m_shape->gear_hints,
-                   cx,
+                   middle,
                    baseline - .5f * m_font->cap_height (words.size) * u::pt,
-                   span * scale + 2.45f * words.size * u::pt,
+                   bar * scale,
                    {},
                    dark,
                    .82f * opaque);
-      auto x = cx - .5f * span * scale;
+      auto x = middle - .5f * span * scale;
       for (int i = 0; i < 4; ++i) {
         if (!tabs && !main && i == 1)
           continue;

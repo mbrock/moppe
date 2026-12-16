@@ -234,7 +234,7 @@ namespace moppe {
         if (m_point.focusing > seconds_t {})
           z = std::max (z, depth (m_point.subject));
         params.sight_depth = std::max (meters_t {}, z - .18f * u::m);
-        // The glint on the dial casts a warm patch onto the object.
+        // Lift the focused object a little in low light.
         // Leave an existing campfire's local light alone.
         if (m_point.focusing > seconds_t {} &&
             params.lamp_reach <= meters_t {}) {
@@ -384,14 +384,21 @@ namespace moppe {
           const auto resting =
             !p.hovering || hypot (p.x - p.last_x, p.y - p.last_y) < 5.f * u::pt;
           const bool coast = resting && p.road && p.road->joined && p.lead &&
-                             !p.pull.held && !p.stopping && !p.braking &&
-                             !overlay_open () && !m_heads_up.map.expanded ();
+                             !p.pull.held && !p.stopping && !p.braking;
+          // A menu tap is distinct from the last pathfinding click.
+          // Let its pointer rest while sitting or sleeping. Deliberate
+          // movement to another fixture keeps its hover and pointer.
+          const bool sitting =
+            logic ().m_sauna.seated &&
+            hypot (p.x - p.tap_x, p.y - p.tap_y) < 3.f * u::pt;
+          const bool idle = (coast || sitting) && !overlay_open () &&
+                            !m_heads_up.map.expanded ();
           append_tap (cursors, p.tap_x, p.tap_y, p.tap_age);
           append_cursor (cursors,
                          tip->x,
                          tip->y,
                          m_cursor_cue,
-                         coast ? p.age - p.mouse_time : seconds_t {});
+                         idle ? p.age - p.mouse_time : seconds_t {});
           if (!cursors.empty ())
             r.draw_hud_curves (cursors);
         }

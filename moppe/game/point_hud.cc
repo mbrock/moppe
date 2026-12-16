@@ -273,8 +273,9 @@ namespace moppe::game {
     const bool handling = room.busy () || room.intent != SaunaIntent::none;
     // A click can leave the pointer over an unrelated fixture after
     // the camera settles. Show its name only once the player moves there.
-    const bool quiet = (handling || room.under_roof) && !p.pull.dragging &&
-                       hypot (p.x - p.last_x, p.y - p.last_y) < 3.f * u::pt &&
+    const bool quiet = (handling || room.under_roof || room.seated) &&
+                       !p.pull.dragging &&
+                       hypot (p.x - p.tap_x, p.y - p.tap_y) < 3.f * u::pt &&
                        p.age - p.mouse_time > .315f * u::s;
     const bool cursor = pointing () && p.hovering && !p.orbiting &&
                         !ui.using_gamepad &&
@@ -825,7 +826,7 @@ namespace moppe::game {
         ring (hit->at, .43f * u::m, false, true);
       }
       // The named hover gives way to the verb when its wheel opens.
-      if (!examining && (!tag || !tag->named))
+      if (!wheel.open () && (!tag || !tag->named))
         if (const auto pt = lens.project (anchor_of (hit->at, item)))
           caption (pt->first, pt->second, 2.f * lens.cx, name_of (item), amber);
     } else if (hit && !held && !bite) {

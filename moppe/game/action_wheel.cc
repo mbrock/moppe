@@ -154,13 +154,24 @@ namespace moppe::game {
   ActionWheel::Layout ActionWheel::layout (points_t w, points_t h) const {
     const bool near = m_page == interact;
     const bool tall = h > w;
+    // With just two choices the hub would contain a redundant caption.
+    // Keep the stick directions and give each side its own line of type.
+    // The full circle stays for confirmations, which need the question.
+    const bool paired = (near || m_page == gear) && count () == 2;
     const auto r =
-      near ? std::min ({ w * .265f, h * .161f + 8.f * u::pt, 154.f * u::pt })
-           : std::min ({ w * .343f, h * .266f + 7.f * u::pt, 204.f * u::pt });
+      paired ? std::min ({ w * .355f, h * .144f + 36.f * u::pt, 154.f * u::pt })
+      : near ? std::min ({ w * .265f, h * .161f + 8.f * u::pt, 154.f * u::pt })
+             : std::min ({ w * .343f, h * .266f + 7.f * u::pt, 204.f * u::pt });
     // Preserve a clear view of the clicked object. Keep the centre
     // fixed as the pointer crosses the ring, even if the camera moves.
     auto x = .5f * w;
     auto y = .49f * h;
+    if (m_page == gear) {
+      // Leave the hiker and the snow underfoot visible. Budget space
+      // below the choices for the keyboard or controller line too.
+      y = std::max (.57f * r, std::min (.293f * h, .40f * h - .72f * r));
+    }
+    const auto cap = paired ? .386f : 1.f;
     if (near) {
       y = (tall ? .272f : .433f) * h;
       if (!tall)
@@ -172,14 +183,21 @@ namespace moppe::game {
         const auto side = px < .5f * w ? 1.f : -1.f;
         const auto rise = py < .5f * h ? 1.f : -1.f;
         auto best = -r;
+        // A paired menu has straight sides between two round ends.
+        // Measure clearance to that centre line instead of a bounding box.
+        const auto clearance = [&] (points_t dx, points_t dy) {
+          const auto run = (1.f - cap) * r;
+          return run + hypot (std::max (abs (dx) - run, points_t {}), dy);
+        };
         const auto try_at = [&] (points_t a, points_t b) {
           a = std::clamp (a, 1.10f * r, w - 1.10f * r);
-          b = std::clamp (b, 1.13f * r, h - 1.35f * r);
-          const auto clear = std::min (hypot (a - px, b - py), 1.43f * r);
+          b = std::clamp (b, (cap + .13f) * r, h - (cap + .35f) * r);
+          const auto clear = std::min (clearance (a - px, b - py), 1.43f * r);
           const auto space =
-            m_actor ? std::min (hypot (a - m_actor->first, b - m_actor->second),
-                                1.57f * r)
-                    : points_t {};
+            m_actor
+              ? std::min (clearance (a - m_actor->first, b - m_actor->second),
+                          1.57f * r)
+              : points_t {};
           const auto score = 4 * clear + space;
           if (score > best) {
             best = score;
@@ -189,8 +207,8 @@ namespace moppe::game {
         };
         try_at (px + side * 1.47f * r, py - .24f * r);
         try_at (px - side * 1.47f * r, py - .24f * r);
-        try_at (px, py + rise * 1.47f * r);
-        try_at (px, py - rise * 1.47f * r);
+        try_at (px, py + rise * (cap + .47f) * r);
+        try_at (px, py - rise * (cap + .47f) * r);
       }
     }
     const auto t = std::clamp (scalar_value (m_age / (.188f * u::s)), 0.f, 1.f);
@@ -198,9 +216,12 @@ namespace moppe::game {
     return { { x,
                y + .026f * r * ease,
                r * (1.f - .056f * ease),
-               (.987f - .04f * ease) * proportion[one],
-               .009f * proportion[one],
-               (near ? .454f : .422f) * proportion[one],
+               (paired ? cap : .987f - .04f * ease) * proportion[one],
+               (paired ? 0.f : .009f) * proportion[one],
+               (paired ? 0.f
+                : near ? .454f
+                       : .422f) *
+                 proportion[one],
                angle (m_index),
                count (),
                m_emphasis } };
@@ -351,6 +372,28 @@ namespace moppe::game {
     focus ((m_index + step % n + n) % n);
   }
 
+  void ActionWheel::arrow (Arrow direction) {
+    using enum Arrow;
+    if (!m_open)
+      return;
+    const auto n = count ();
+    const bool sideways = direction == left || direction == right;
+    if (reading () || m_page == guide || fleet () || (n == 2 && !sideways)) {
+      advance (direction == left || direction == up ? -1 : 1);
+    } else if (n == 2) {
+      // The first choice is on the left. In larger menus it is on top.
+      focus (direction == left ? 0 : 1);
+    } else {
+      // Map a quarter turn to the nearest visible wedge. On a crowded
+      // wheel take one step towards it so diagonal options remain reachable.
+      const auto target = (int (direction) * n + 2) / 4 % n;
+      if (n <= 4 || m_index == target)
+        focus (target);
+      else
+        advance ((target - m_index + n) % n <= n / 2 ? 1 : -1);
+    }
+  }
+
   void ActionWheel::change_page (int step) {
     if (!fleet ())
       return;
@@ -412,6 +455,14 @@ namespace moppe::game {
         if (abs (x - layout.tab_x (p)) < .35f * r)
           return { Hit::fleet_tab, p };
       return {};
+    }
+    if (layout.paired ()) {
+      const auto dx = x - layout.x;
+      const auto cap = layout.ratio.numerical_value_in (one) * r;
+      const auto end = std::max (points_t {}, abs (dx) - (r - cap));
+      if (abs (dx) < .024f * r || hypot (end, y - layout.y) > cap)
+        return {};
+      return { Hit::option, dx < points_t {} ? 0 : 1 };
     }
     const auto [dx, dy] = layout.unproject (x, y);
     const auto dist = hypot (dx, dy);

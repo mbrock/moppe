@@ -125,6 +125,123 @@ MOPPE_TEST (a_fixture_leaves_the_player_and_pointer_in_view) {
   MOPPE_CHECK (next.x < 615.f * u::pt);
 }
 
+MOPPE_TEST (two_actions_share_a_short_menu_with_two_legible_targets) {
+  using namespace game;
+  using W = WheelAction;
+  auto sheet = std::make_shared<ActionSheet> ();
+  sheet->options = { { W::ladder, "Climb down" }, { W::back, "Back" } };
+  ActionWheel wheel;
+  for (const bool gear : { false, true }) {
+    if (gear)
+      wheel.equipment (W::skis);
+    else
+      wheel.offer (sheet);
+
+    for (const auto& [width, height] : { std::pair { 320, 320 },
+                                         { 390, 844 },
+                                         { 844, 390 },
+                                         { 1440, 900 },
+                                         { 2560, 1440 } }) {
+      const auto w = float (width) * u::pt;
+      const auto h = float (height) * u::pt;
+      for (int i = 0; i <= 6; ++i)
+        for (int j = 0; j <= 6; ++j) {
+          const auto x = w * i / 6;
+          const auto y = h * j / 6;
+          wheel.beside (x, y);
+          const auto l = wheel.layout (w, h);
+          const auto r = l.radius;
+          const auto cap = r * l.ratio.numerical_value_in (one);
+          MOPPE_CHECK (l.paired ());
+          MOPPE_CHECK (l.x >= r && l.x + r <= w);
+          MOPPE_CHECK (l.y >= cap && l.y + cap <= h);
+          MOPPE_CHECK (cap >= 23.f * u::pt && 2.f * cap < .23f * h);
+          if (gear)
+            MOPPE_CHECK (l.y + cap + .31f * r < .416f * h);
+          else
+            MOPPE_CHECK (!wheel.hit (l, x, y));
+          MOPPE_CHECK (!wheel.hit (l, l.x, l.y));
+          for (int k = 0; k < 2; ++k) {
+            const auto side = k ? 1.f : -1.f;
+            const auto inside = [&] (points_t across, points_t down) {
+              const auto tap = wheel.hit (l, l.x + across * side, l.y + down);
+              return tap.kind == ActionWheel::Hit::option && tap.index == k;
+            };
+            // Both the icon and the far corners of its text take the tap.
+            MOPPE_CHECK (inside (.47f * r, -.26f * cap));
+            MOPPE_CHECK (inside (.07f * r, .4f * cap));
+            MOPPE_CHECK (inside (.875f * r, .4f * cap));
+            MOPPE_CHECK (inside (.985f * r, {}));
+            MOPPE_CHECK (!inside (.985f * r, -.75f * cap));
+            MOPPE_CHECK (!inside (.3f * r, 1.05f * cap));
+          }
+        }
+      wheel.tick (.2f * u::s);
+    }
+  }
+
+  wheel.main_menu (true);
+  MOPPE_CHECK (wheel.navigate (W::quit));
+  const auto confirm = wheel.layout (800.f * u::pt, 600.f * u::pt);
+  MOPPE_CHECK (!confirm.paired () && wheel.selected ().kind == W::back);
+  MOPPE_CHECK (!wheel.hit (confirm, confirm.x, confirm.y));
+}
+
+MOPPE_TEST (a_tap_on_any_letter_of_a_paired_verb_chooses_that_action) {
+  using namespace game;
+  struct Letters : test::RecordingRenderer {
+    render::GlyphSetPtr
+    create_glyph_set (const render::SlugGlyphData&) override {
+      return std::make_shared<render::GlyphSet> ();
+    }
+  } renderer;
+  Hud hud;
+  hud.load (renderer);
+  auto sheet = std::make_shared<ActionSheet> ();
+  sheet->options = { { WheelAction::ladder, "Climb down" },
+                     { WheelAction::back, "Back" } };
+
+  for (auto scale : { 1.f, 1.5f, 2.f }) {
+    hud.align_to (scale * render::px_per_pt);
+    for (const auto& [w, h] :
+         { std::pair { 390, 844 }, { 640, 360 }, { 1440, 900 } }) {
+      ActionWheel wheel;
+      wheel.offer (sheet);
+      const auto width = float (w) * u::pt;
+      const auto height = float (h) * u::pt;
+      for (int selected : { 0, 1 }) {
+        render::DrawList dl;
+        render::TextList text;
+        hud.draw_action_wheel (dl, text, width, height, wheel);
+        const auto l = wheel.layout (width, height);
+        int letters[2] {};
+        // Slug retains the exact bounds, even at fractional density.
+        for (const auto& q : text.quads ()) {
+          if (q.origin[1] <= points_value (l.y))
+            continue;
+          const auto i = q.origin[0] < points_value (l.x) ? 0 : 1;
+          ++letters[i];
+          for (auto u : { q.bounds[0], q.bounds[2] })
+            for (auto v : { q.bounds[1], q.bounds[3] }) {
+              const auto at = [&] (int axis) {
+                return (q.origin[axis] + q.axis_x[axis] * u +
+                        q.axis_y[axis] * v) *
+                       u::pt;
+              };
+              auto hit = wheel.hit (l, at (0), at (1));
+              MOPPE_CHECK (hit.kind == ActionWheel::Hit::option &&
+                           hit.index == i);
+            }
+        }
+        MOPPE_CHECK (letters[0] >= 9 && letters[1] >= 4);
+        MOPPE_CHECK (wheel.index () == selected);
+        wheel.advance (1);
+        wheel.tick (.2f * u::s);
+      }
+    }
+  }
+}
+
 MOPPE_TEST (pack_pages_are_live_questions_with_one_terminal_action) {
   using namespace game;
   using V = Affordance::Verb;

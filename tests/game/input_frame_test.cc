@@ -5,11 +5,13 @@
 
 #include <tests/test.hh>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -414,6 +416,56 @@ MOPPE_TEST (action_wheel_ignores_held_sticks_and_retains_a_choice_in_the_hub) {
   MOPPE_CHECK (!wheel.point (view, view.x + view.radius * 1.3f, view.y, true));
   wheel.close ();
   MOPPE_CHECK (!wheel.open ());
+}
+
+MOPPE_TEST (dpad_follows_the_choices_at_the_door_and_the_woodpile) {
+  using namespace game;
+  using A = ActionWheel::Arrow;
+  using W = WheelAction;
+  ActionWheel wheel;
+  auto wood = std::make_shared<ActionSheet> ();
+  wood->options = { { W::log, "Split wood" }, { W::back, "Back" } };
+  wheel.offer (wood, true);
+  wheel.arrow (A::right);
+  MOPPE_CHECK (wheel.selected ().kind == W::back);
+  wheel.arrow (A::left);
+  wheel.arrow (A::left);
+  MOPPE_CHECK (wheel.selected ().kind == W::log);
+
+  auto door = std::make_shared<ActionSheet> ();
+  door->options = { { W::sauna, "Go inside" },
+                    { W::door, "Open door" },
+                    { W::back, "Back" } };
+  wheel.offer (door, true);
+  wheel.arrow (A::left);
+  MOPPE_CHECK (wheel.selected ().kind == W::back);
+  wheel.arrow (A::right);
+  MOPPE_CHECK (wheel.selected ().kind == W::door);
+  wheel.arrow (A::up);
+  MOPPE_CHECK (wheel.selected ().kind == W::sauna);
+}
+
+MOPPE_TEST (every_wedge_can_be_reached_with_just_the_dpad) {
+  using namespace game;
+  using A = ActionWheel::Arrow;
+  for (int n = 2; n <= 12; ++n) {
+    auto sheet = std::make_shared<ActionSheet> ();
+    sheet->options.assign (n, { WheelAction::chair, "Sit" });
+    ActionWheel wheel;
+    wheel.offer (sheet, true);
+    for (int start = 0; start < n; ++start) {
+      // Visit each reachable highlight, without the stick or bumpers.
+      std::vector<int> seen { start };
+      for (std::size_t j = 0; j < seen.size (); ++j)
+        for (auto key : { A::up, A::right, A::down, A::left }) {
+          wheel.advance (seen[j] - wheel.index ());
+          wheel.arrow (key);
+          if (std::ranges::find (seen, wheel.index ()) == seen.end ())
+            seen.push_back (wheel.index ());
+        }
+      MOPPE_CHECK (int (seen.size ()) == n);
+    }
+  }
 }
 
 MOPPE_TEST (main_menu_protects_the_current_world_and_remembers_focus) {
