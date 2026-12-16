@@ -1625,9 +1625,6 @@ namespace moppe::game {
     };
 
     const terrain::RoadSurface& roads = generated.road_surface ();
-    const terrain::RoadFormation& road_form = roads.formation ();
-    const meters_t road_clear =
-      road_form.half_width + road_form.shoulder + 0.6f * u::m;
 
     for (int gz = gz_begin; gz < gz_end; ++gz) {
       for (int gx = gx_begin; gx < gx_end; ++gx) {
@@ -1676,9 +1673,24 @@ namespace moppe::game {
 
           const plan_position_t spot = plan_position (c.x, c.z);
           const terrain::RoadSample road = roads.nearest (spot);
-          if (road.found && road.kind == terrain::Road::Kind::Road &&
-              abs (road.across) < road_clear)
-            continue;
+          // A forest track opens a narrower corridor than a country
+          // road. Keep the actual deck, shoulder and walking line free.
+          // Thin after the spacing test so reclaiming the verge never
+          // moves existing trees or changes their network identities.
+          meters_t margin = terrain::RoadSurface::reach;
+          if (road.found) {
+            const meters_t tread = road.half_width + road.shoulder;
+            const meters_t edge =
+              road.bridge
+                ? std::max (tread,
+                            terrain::bridge_deck_half_width (
+                              road.tier, roads.formation ().deck_half_width))
+                : tread;
+            margin = abs (road.across) - edge;
+            const bool path = road.kind == terrain::Road::Kind::Footpath;
+            if (margin < (path ? 0.25f : 0.60f) * u::m)
+              continue;
+          }
 
           // Stand on the rendered triangle. The refined height texels
           // lie between its vertices, sometimes a whole root above them.
@@ -1764,6 +1776,17 @@ namespace moppe::game {
             site.form = ForestForm::Snag;
           } else {
             site.age = stream_age_from_identity (c.identity, c.recovery);
+            // After a cut, the first trees to return on the bright
+            // strip along the track are mostly young. Let the old
+            // canopy from farther back still reach over it.
+            if (road.found && road.tier == terrain::WayTier::ForestTrack &&
+                !road.bridge && margin < 2.10f * u::m) {
+              const proportion_t draw = stream_draw (c.identity, 31);
+              if (draw < 0.57f * proportion[one])
+                site.age = ForestAge::Sapling;
+              else if (draw < 0.86f * proportion[one])
+                site.age = ForestAge::Young;
+            }
             const std::array<proportion_t, 4> shares {
               c.spruce, c.pine, c.birch, c.fell
             };
@@ -1829,6 +1852,19 @@ namespace moppe::game {
           }
 
           render::ForestInstance inst = present (site);
+          // A spruce carries live limbs almost to the ground. Grow
+          // smaller trees on the cleared shoulder. Let older ones
+          // stand a little taller, keeping the same low-branch limit.
+          if (road.found && road.tier == terrain::WayTier::ForestTrack &&
+              inst.species == ForestForm::Conifer) {
+            const meters_t room = 0.78f * (margin + 0.47f * u::m);
+            if (inst.crown_radius > room) {
+              inst.height = std::min (
+                inst.height,
+                room * (site.age == ForestAge::Sapling ? 5.26f : 6.40f));
+              inst.crown_radius = room;
+            }
+          }
           inst.id = c.tree_id;
           if (inst.species == render::ForestSpecies::Broadleaf ||
               inst.species == render::ForestSpecies::FellBirch)

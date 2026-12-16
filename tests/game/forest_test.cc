@@ -521,6 +521,16 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
                                  .use = terrain::TrailUseMap::unallocated (
                                    surface.domain ()) };
   terrain::RoadNetwork roads;
+  const auto lane = [&] (terrain::WayTier tier, meters_t z) {
+    terrain::Road road { .kind = terrain::Road::Kind::Road, .tier = tier };
+    for (int k = 0; k <= 4; ++k) {
+      road.points.push_back (plan_position (64.0f * k * u::m, z));
+      road.heights.push_back (terrain::surface_elevation_point (80.0f * u::m));
+    }
+    roads.roads.push_back (std::move (road));
+  };
+  lane (terrain::WayTier::ForestTrack, 62.0f * u::m);
+  lane (terrain::WayTier::Highway, 180.0f * u::m);
   game::ForestPlan empty_plan;
   empty_plan.period = extent;
   game::WorldParams params;
@@ -665,6 +675,22 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
   }
   MOPPE_CHECK (all_trees.size () > 300u);
   MOPPE_CHECK (trunk_field.trunk_count () == all_trees.size ());
+
+  // The two verges have different widths. The old fixed 4.35 m
+  // clearing kept trees too far back along tracks, but left some
+  // standing on the highway shoulder.
+  bool reclaimed = false;
+  for (const auto& tree : all_trees) {
+    const auto road = generated.road_surface ().nearest (plan (tree.root));
+    if (!road.found)
+      continue;
+    const auto edge = road.half_width + road.shoulder;
+    MOPPE_CHECK (abs (road.across) >= edge + 0.6f * u::m);
+    if (road.tier == terrain::WayTier::ForestTrack &&
+        abs (road.across) < 4.35f * u::m)
+      reclaimed = true;
+  }
+  MOPPE_CHECK (reclaimed);
 
   // The aerial mixture should match the visible area of the individual
   // crowns, including the wider pine silhouette and species opacity.
