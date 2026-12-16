@@ -940,15 +940,19 @@ MOPPE_TEST (the_lighting_normal_crosses_a_road_crest_and_stops_at_a_deck) {
   const auto read = [] (std::uint32_t word) {
     return (float (word & 65535) - 32768.f) / 32767.f;
   };
+  // The approach beds the gravel into the bank over its last 20 m.
+  // Lighting grades must follow the altered ramp, never the level deck.
+  const auto correction = number (RoadSurface::gravel / (20.f * u::m));
+  const auto approach = -.04f - correction;
   MOPPE_CHECK_NEAR (read (left), .06f, .00003f);
   MOPPE_CHECK ((left >> 16) == (right & 65535));
-  MOPPE_CHECK_NEAR (read (right), .01f, .00003f);
-  MOPPE_CHECK_NEAR (read (right >> 16), -.04f, .00003f);
+  MOPPE_CHECK_NEAR (read (right), (.06f + approach) / 2.f, .00003f);
+  MOPPE_CHECK_NEAR (read (right >> 16), approach, .00003f);
   MOPPE_CHECK (read (deck) == 0.f && read (deck >> 16) == 0.f);
-  MOPPE_CHECK_NEAR (read (ramp), .05f, .00003f);
+  MOPPE_CHECK_NEAR (read (ramp), .05f + correction, .00003f);
   // Contact follows the actual height profile right to the joint.
   for (const auto& [x, slope] :
-       { std::pair { 979.f, .06f }, std::pair { 981.f, -.04f } }) {
+       { std::pair { 979.f, .06f }, std::pair { 981.f, approach } }) {
     const auto at = surface.nearest (plan_position (x, 50.f));
     MOPPE_CHECK (at.found && !at.bridge);
     MOPPE_CHECK_NEAR (number (at.grade), slope, .00003f);
@@ -1456,5 +1460,51 @@ MOPPE_TEST (the_whole_road_follows_the_arc_between_survey_stations) {
         surface_elevation_value (at.centre), 100.f + angle * .05f, .002f);
       last = at;
     }
+  }
+}
+
+MOPPE_TEST (gravel_wheels_follow_the_ruts_and_the_raised_shoulder) {
+  for (const auto tier : { WayTier::CountryRoad, WayTier::ForestTrack }) {
+    Road road { .kind = Road::Kind::Road, .tier = tier };
+    for (int x = 20; x <= 100; x += 4) {
+      road.points.push_back (plan_position (x * u::m, 50.f * u::m));
+      road.heights.push_back (elevation (10.f));
+    }
+    road.bridges.push_back ({ .first = 12, .last = 15 });
+    RoadNetwork network;
+    network.roads.push_back (std::move (road));
+    const RoadSurface surface (network, square (160.f));
+    const bool track = tier == WayTier::ForestTrack;
+    const auto top = (track ? 0.015f : 0.030f) * u::m;
+    const auto depth = (track ? 0.014f : 0.026f) * u::m;
+    const auto offset = (track ? 0.78f : 1.2f) * u::m;
+    const auto half = tier_spec (tier).half_width;
+    const auto shoulder = tier_spec (tier).shoulder;
+    const auto station = 40.f * u::m;
+    const auto sample = [&] (meters_t x, meters_t z) {
+      return surface.ground (plan_position (x, 50.f * u::m + z),
+                             elevation (8.f));
+    };
+    const auto layer = [&] (meters_t z) {
+      const auto crown = number (surface.formation ().crown);
+      return sample (station, z) - elevation (10.f) +
+             crown * std::min (half, abs (z));
+    };
+    constexpr auto mm = 0.001f * u::m;
+    MOPPE_CHECK (abs (layer ({}) - top) < mm);
+    for (const auto side : { -1, 1 }) {
+      // Both wheels follow the drift, cut into the same wearing course
+      // and leave loose material between the tread and the verge.
+      auto bottom = layer ({});
+      for (int i = -20; i <= 20; ++i)
+        bottom = std::min (bottom, layer (side * offset + i * 0.01f * u::m));
+      MOPPE_CHECK (abs (bottom - (top - depth)) < mm);
+      const auto excess = layer (side * half) - top;
+      MOPPE_CHECK (abs (excess - (track ? 0.f : 0.019f) * u::m) < mm);
+      MOPPE_CHECK (abs (layer (side * (half + shoulder))) < mm);
+    }
+    for (auto x : { 68.f * u::m, 80.f * u::m })
+      MOPPE_CHECK (abs (sample (x - 10 * mm, {}) - sample (x + 10 * mm, {})) <
+                   mm);
   }
 }

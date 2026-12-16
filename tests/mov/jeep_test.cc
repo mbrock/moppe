@@ -552,27 +552,43 @@ MOPPE_TEST (the_wheels_cross_the_drawn_bank_on_both_cut_and_fill) {
     map::rebuild_geometry (surface);
     terrain::RoadNetwork network;
     auto& line = network.roads.emplace_back ();
-    line.tier = terrain::WayTier::Highway;
     for (int x = 70; x <= 250; x += 5) {
       line.points.push_back (plan_position (x * u::m, 160.f * u::m));
       line.heights.push_back (terrain::surface_elevation_point (20.f * u::m));
     }
-    const terrain::RoadSurface roads (network, plan_extent (period, period));
-    mov::attach_roads (surface, &roads);
-    for (const float side : { -1.f, 1.f }) {
-      for (const float x : { 161.f, 164.f }) {
-        const auto z = 160.f + side * 7.5f;
-        const auto tyre = mov::ground_height (surface, x, z) * u::m;
-        const auto bank = mov::mesh_contact (surface, plan_position (x, z));
-        MOPPE_CHECK (abs (bank.height - field) > 1.f * u::m);
-        MOPPE_CHECK (abs (tyre - bank.height) < .001f * u::m);
+    using enum terrain::WayTier;
+    for (const auto tier : { Highway, CountryRoad, ForestTrack }) {
+      line.tier = tier;
+      const terrain::RoadSurface roads (network, plan_extent (period, period));
+      mov::attach_roads (surface, &roads);
+      // Probe the actual terrain vertex before laying the ribbon. At
+      // this spacing the shader cuts 60 cm under the wider roadbeds,
+      // in addition to the 5 cm clearance common to all three treads.
+      const auto centre = plan_position (160.f * u::m, 160.f * u::m);
+      const auto bed = mov::mesh_triangle (surface, centre, nullptr, &roads);
+      const auto expected = (tier == ForestTrack ? 19.95f : 19.35f) * u::m;
+      MOPPE_CHECK (abs (bed.height - expected) < .001f * u::m);
+      for (const float side : { -1.f, 1.f }) {
+        for (const float x : { 161.f, 164.f }) {
+          const auto z = 160.f + side * 7.5f;
+          const auto tyre = mov::ground_height (surface, x, z) * u::m;
+          const auto bank = mov::mesh_contact (surface, plan_position (x, z));
+          MOPPE_CHECK (abs (bank.height - field) > 1.f * u::m);
+          MOPPE_CHECK (abs (tyre - bank.height) < .001f * u::m);
+        }
       }
+      const auto tread = (tier == Highway       ? 20.145f
+                          : tier == CountryRoad ? 20.030f
+                                                : 20.015f) *
+                         u::m;
+      MOPPE_CHECK_NEAR (mov::ground_height (surface, 160.f, 160.f),
+                        meters_value (tread),
+                        .001f);
+      MOPPE_CHECK_NEAR (mov::ground_height (surface, 160.f, 188.f),
+                        meters_value (field),
+                        .001f);
+      mov::attach_roads (surface, nullptr);
     }
-    MOPPE_CHECK_NEAR (
-      mov::ground_height (surface, 160.f, 160.f), 20.145f, .001f);
-    MOPPE_CHECK_NEAR (
-      mov::ground_height (surface, 160.f, 188.f), meters_value (field), .001f);
-    mov::attach_roads (surface, nullptr);
   }
 }
 
@@ -626,10 +642,15 @@ MOPPE_TEST (the_bank_is_cut_only_under_triangles_that_reach_the_deck) {
                       meters_value (mesh (at)),
                       .001f);
   }
-  const auto dry = plan_position (150.f, 165.f);
-  MOPPE_CHECK (!roads.nearest (dry, &deck).bridge);
+  // The approach itself is excavated below the gravel. Test the
+  // exposed dry bank outside its shoulder, still above the deck.
+  MOPPE_CHECK (mov::ground_height (surface, 150.f, 165.f) > 19.90f);
+  const auto dry = plan_position (155.f * u::m, 170.f * u::m);
+  const auto bank = roads.nearest (dry, &deck);
+  MOPPE_CHECK (bank.found && !bank.bridge);
+  MOPPE_CHECK (abs (bank.across) > bank.half_width + bank.shoulder);
   MOPPE_CHECK (deck.beyond >= 5.f * u::m);
-  MOPPE_CHECK (mesh (dry) > 19.90f * u::m);
+  MOPPE_CHECK (mesh (dry) > 20.f * u::m);
   field (12.f * u::m);
   MOPPE_CHECK (mesh (plan_position (175.f, 150.f)) == 12.f * u::m);
   mov::attach_roads (surface, nullptr);

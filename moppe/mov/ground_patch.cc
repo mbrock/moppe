@@ -221,10 +221,12 @@ namespace moppe::mov {
         return under_deck (field);
       const auto weight = hold (
         tread, tread + std::max (terrain::RoadSurface::blend, 1.45f * cell));
-      const meters_t cut = road.paved
-                             ? std::min (1.f * u::m, .12f * cell) *
-                                 hold (half - .3f * u::m, half + .7f * cell)
-                             : meters_t {};
+      // Both country gravel and paved roads extend their ribbon over
+      // the excavated bank. Narrow forest tracks stop at the shoulder.
+      const meters_t cut = road.tier == terrain::WayTier::ForestTrack
+                             ? meters_t {}
+                             : std::min (1.f * u::m, .12f * cell) *
+                                 hold (half - .3f * u::m, half + .7f * cell);
       const meters_t sink =
         weight *
         (cut + .05f * u::m * hold (half - 1.f * u::m, half - .4f * u::m));

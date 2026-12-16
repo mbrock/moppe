@@ -18,6 +18,30 @@ namespace moppe::terrain {
       return t * t * (3.0f - 2.0f * t);
     }
 
+    // See gravel-profile and wheel-drift in terrain.lisp. The centre
+    // of each rut follows the same station along a bend as its shading.
+    // Leave the raised outer windrow off grassy forest tracks.
+    meters_t gravel_section (const RoadSample& sample) {
+      const bool track = sample.tier == WayTier::ForestTrack;
+      const meters_t d = abs (sample.across);
+      const meters_t edge = d - sample.half_width;
+      const meters_t layer =
+        track ? 0.5f * RoadSurface::gravel
+              : RoadSurface::gravel +
+                  0.019f * u::m * road_smoothstep (-0.5f * u::m, {}, edge);
+      const auto apron = 1.f - road_smoothstep ({}, sample.shoulder, edge);
+      const meters_t wheel = (track ? 0.78f : 1.2f) * u::m;
+      // Outside the rut plus the maximum drift the profile is constant.
+      if (abs (d - wheel) >= 0.67f * u::m)
+        return layer * apron;
+      const auto station = meters_value (sample.along);
+      const meters_t drift = 0.13f * u::m * cr::sin (station * 0.11f) +
+                             0.058f * u::m * cr::sin (1.7f + station * 0.27f);
+      const auto delta = abs (abs (sample.across - drift) - wheel);
+      const auto rut = 1.f - road_smoothstep ({}, 0.48f * u::m, delta);
+      return layer * apron - (track ? 0.014f : 0.026f) * u::m * rut;
+    }
+
     // How far along a segment a point lies, 0 at its start to 1 at its
     // end, measured between the mitres at its ends: `on` metres along it
     // from its start and `aside` metres to its left, on a segment `length`
@@ -321,14 +345,17 @@ namespace moppe::terrain {
                             plan_value (a).z (),
                             plan_value (b).x (),
                             plan_value (b).z () });
-        // Bed the approach into the bank so the finished pavement meets
+        // Bed the approach into the bank so the finished surface meets
         // the deck at its existing elevation. Both render and wheel queries
         // interpolate these same formation heights between the mitres.
         const auto deck_at = [&] (std::size_t next) {
-          return kind == paved_row && next > 0 && next < n &&
-                 kind_of (next) == deck_row;
+          return (kind == paved_row || kind == road_row || kind == track_row) &&
+                 next > 0 && next < n && kind_of (next) == deck_row;
         };
-        const auto depth = meters_value (asphalt + pavement_base);
+        const auto depth =
+          meters_value (kind == paved_row   ? asphalt + pavement_base
+                        : kind == track_row ? 0.5f * gravel
+                                            : gravel);
         const auto h0 = height (i - 1) -
                         (deck_at (i == 1 && wraps ? n - 1 : i - 1) ? depth : 0);
         const auto h1 =
@@ -652,16 +679,13 @@ namespace moppe::terrain {
       return field;
     const meters_t half = sample.half_width;
     const meters_t tread = half + sample.shoulder;
-    const meters_t gravel_lift =
-      sample.tier == WayTier::ForestTrack ? 0.5f * gravel : gravel;
     const meters_t surfacing =
       sample.paved
         ? pavement_base * (1.0f - road_smoothstep (
                                     0.05f * u::m, sample.shoulder, d - half)) +
             asphalt *
               (1.0f - road_smoothstep (-0.055f * u::m, 0.055f * u::m, d - half))
-        : gravel_lift * (1.0f - road_smoothstep (
-                                  half - 0.3f * u::m, half + 0.6f * u::m, d));
+        : gravel_section (sample);
     const SurfaceElevation road =
       centre - m_formation.crown.numerical_value_in (one) * std::min (d, half) +
       surfacing;
