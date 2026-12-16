@@ -4,18 +4,18 @@
     "Checkpoints & caches": {
       "share": 99.4,
       "files": 5,
-      "typed": 161,
+      "typed": 162,
       "raw_float": 1,
       "raw_vector": 0,
-      "escapes": 37
+      "escapes": 40
     },
     "Companion / multiplayer": {
-      "share": 98.3,
+      "share": 98.4,
       "files": 12,
-      "typed": 284,
+      "typed": 301,
       "raw_float": 5,
       "raw_vector": 0,
-      "escapes": 121
+      "escapes": 122
     },
     "Developer tools & site": {
       "share": 72.8,
@@ -43,24 +43,24 @@
     },
     "Game logic": {
       "share": 97.8,
-      "files": 155,
-      "typed": 7052,
-      "raw_float": 54,
-      "raw_vector": 107,
-      "escapes": 3497
+      "files": 180,
+      "typed": 7612,
+      "raw_float": 60,
+      "raw_vector": 111,
+      "escapes": 3765
     },
     "HUD & map": {
       "share": 91.7,
       "files": 20,
-      "typed": 1960,
+      "typed": 1972,
       "raw_float": 170,
       "raw_vector": 8,
-      "escapes": 625
+      "escapes": 635
     },
     "NHAL renderer": {
       "share": 62.9,
       "files": 40,
-      "typed": 489,
+      "typed": 490,
       "raw_float": 260,
       "raw_vector": 29,
       "escapes": 269
@@ -76,10 +76,10 @@
     "Places & camp": {
       "share": 98.5,
       "files": 14,
-      "typed": 1740,
+      "typed": 1741,
       "raw_float": 18,
       "raw_vector": 9,
-      "escapes": 720
+      "escapes": 725
     },
     "Platform game interface": {
       "share": 93.8,
@@ -92,10 +92,10 @@
     "Renderer & render glue": {
       "share": 91.9,
       "files": 108,
-      "typed": 4385,
+      "typed": 4390,
       "raw_float": 257,
       "raw_vector": 128,
-      "escapes": 2284
+      "escapes": 2288
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -122,12 +122,12 @@
       "escapes": 833
     },
     "Tests": {
-      "share": 64.8,
-      "files": 134,
-      "typed": 2132,
+      "share": 65.7,
+      "files": 144,
+      "typed": 2213,
       "raw_float": 910,
       "raw_vector": 247,
-      "escapes": 2340
+      "escapes": 2353
     },
     "Vehicles & on-foot body": {
       "share": 91.0,

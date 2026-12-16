@@ -497,8 +497,15 @@ namespace moppe::game {
       if (view == "orbit")
         film_time += interval;
       const radians_t angle = start + 0.42f * u::rad / u::s * film_time;
-      const meters_t lift = std::max (framing.eye_lift, away * 0.15f);
-      const auto eye = at + along (ride_offset (heading, angle), away) +
+      // Pull the orbit out to keep the wingtips in a tall picture.
+      static const auto distance = [] {
+        const auto* raw = moppe::environment ("MOPPE_RIDE_CAMERA_DISTANCE");
+        const auto d = raw ? std::strtof (raw, nullptr) : 0.f;
+        return ((d >= 1.f && d <= 250.f) ? d : 0.f) * u::m;
+      }();
+      const auto radius = distance > meters_t {} ? distance : away;
+      const meters_t lift = std::max (framing.eye_lift, radius * 0.15f);
+      const auto eye = at + along (ride_offset (heading, angle), radius) +
                        displacement (meters_t {}, lift, meters_t {});
       session.camera ().place_about (base, eye, at);
       session.camera ().keep_above (ground.surface ());

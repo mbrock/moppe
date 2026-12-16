@@ -320,7 +320,14 @@ build, test, and change the code; read this when working on a feature.
   and hides the UI. Use `MOPPE_SAUNA_COLD=1` for the whole heating sequence,
   `MOPPE_SAUNA_PROFILE=1` for a side view, `MOPPE_SAUNA_LOFT=1` to stay
   the night (`only` skips the bath), or `MOPPE_SAUNA_COOL=1` to linger on
-  the porch afterwards.
+  the porch afterwards. With `MOPPE_SAUNA_COOL=only` the hiker walks
+  straight to a chair. Use `left` or `right` instead of `only` to choose
+  the chair for each player in a shared take. For a dolly shot set `MOPPE_SAUNA_DOLLY` to two
+  comma-separated marks. Each gives seconds since the start of the visit,
+  eye XYZ, target XYZ (metres from the cabin origin) and vertical lens angle
+  in degrees. For example, try
+  `MOPPE_SAUNA_DOLLY=2,-1.2,1.22,7.38,-2.62,1.03,2.7,30,15,-2.42,1.12,5.08,-3.39,.94,2.89,29`.
+  The camera holds before and after the marks.
 - Camp (`moppe/game/camp.hh`). On nearly level ground, find two trees
   with 2.6 to 6 m between their trunks and bare bark above head height.
   Birches are a good bet. Spruces tend to keep their low branches.
@@ -994,7 +1001,9 @@ build, test, and change the code; read this when working on a feature.
   ahead of the bike, the glider, or the driven jeep, tractor, or Caddy.
   For a closer look at a vehicle, use `MOPPE_RIDE_CAMERA=detail` with
   `MOPPE_RIDE_CAMERA_ANGLE=125` (degrees around from behind). Use
-  `orbit` for a moving shot. These follow the helicopter even when it
+  `orbit` for a moving shot. With either, `MOPPE_RIDE_CAMERA_DISTANCE`
+  sets the boom in metres, e.g. 32 to frame a plane in portrait.
+  These follow the helicopter even when it
   carries a load. The boat keeps its own wider orbit described below.
   Use `MOPPE_RIDE_CAMERA=helm` for the first-person view on any machine.
   To compare machines on the same road, try

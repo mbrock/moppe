@@ -1,4 +1,5 @@
 #include <moppe/game/interaction.hh>
+#include <moppe/game/sauna_dolly.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_room.hh>
 #include <moppe/game/sauna_site.hh>
@@ -236,4 +237,19 @@ MOPPE_TEST (sauna_each_salvaged_seat_has_a_distinct_action) {
   room.seated = room.on_porch = false;
   room.frame (4.f * u::s);
   MOPPE_CHECK (room.veranda == proportion_t {});
+}
+
+MOPPE_TEST (sauna_dolly_respects_marks_and_avoids_vertical_singularities) {
+  const auto dolly =
+    SaunaDolly::parse ("1,-3,1,7,-2,1,2,30,5,-2,2,5,-3,1,2,34");
+  MOPPE_CHECK (dolly.has_value ());
+  MOPPE_CHECK (dolly->at (0.f * u::s).eye == dolly->from.camera.eye);
+  MOPPE_CHECK (dolly->at (9.f * u::s).focus == dolly->to.camera.focus);
+  const auto mid = dolly->at (3.f * u::s);
+  MOPPE_CHECK_NEAR (meters_value (z_of (mid.eye)), 6.f, .001f);
+  MOPPE_CHECK (mid.lens == 32.f * u::deg);
+  MOPPE_CHECK (!SaunaDolly::parse (nullptr));
+  MOPPE_CHECK (!SaunaDolly::parse ("1,-3"));
+  MOPPE_CHECK (!SaunaDolly::parse ("0,0,1,3,0,0,0,30,1,0,1,-3,0,0,0,30"));
+  MOPPE_CHECK (!SaunaDolly::parse ("2,0,1,3,0,0,0,30,2,0,1,2,0,0,0,30"));
 }

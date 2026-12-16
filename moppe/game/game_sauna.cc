@@ -1,6 +1,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/bastu_loft_model.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/sauna_dolly.hh>
 #include <moppe/game/sauna_fx.hh>
 #include <moppe/game/sauna_ladder.hh>
 #include <moppe/game/sauna_peers.hh>
@@ -138,6 +139,14 @@ namespace moppe::game {
     room.view = 1.f * proportion[one];
     room.inside = {};
     if (film) {
+      if (const auto* cool = environment ("MOPPE_SAUNA_COOL"); cool) {
+        const std::string_view side (cool);
+        if (side == "only" || side == "left" || side == "right") {
+          room.beat = SaunaRoom::Beat::cooling;
+          choose_sauna (side == "right" ? SaunaIntent::right_seat
+                                        : SaunaIntent::left_seat);
+        }
+      }
       // The first take comes back to a real fire laid a game half-hour
       // earlier. The "cold" take keeps the starter charge unlit.
       if (!room.cold) {
@@ -795,7 +804,7 @@ namespace moppe::game {
     // the field at the subject continuous, including in the middle of
     // the move. Interpolating two lens angles here swells the doorway.
     const auto close = room.film ? push : .59f * push;
-    const auto shot = sauna_lens (
+    auto shot = sauna_lens (
       { .inside = a * proportion[one],
         .approach = move * proportion[one],
         .push = close * proportion[one],
@@ -807,6 +816,12 @@ namespace moppe::game {
         .upstairs = room.upstairs,
         .profile = room.profile,
         .aspect = input.aspect });
+    if (room.film) {
+      static const auto dolly =
+        SaunaDolly::parse (environment ("MOPPE_SAUNA_DOLLY"));
+      if (dolly)
+        shot = dolly->at (room.visit);
+    }
     const auto view = shot.eye;
     const auto look = shot.focus;
     const auto shift = oriented (hut, view);
