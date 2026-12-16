@@ -5,6 +5,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/rail_route.hh>
+#include <moppe/game/structure_shading.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/readings.hh>
@@ -156,7 +157,8 @@ namespace moppe::game {
 
   void WorldPlaces::build (render::Renderer* renderer,
                            const WorldGround& ground,
-                           const TrunkGatherer& gather_trunks) {
+                           const TrunkGatherer& gather_trunks,
+                           StructureShading* shading) {
     MOPPE_PROFILE_ZONE ("startup.build_places");
     const PlaceGround placed = ground.place_ground ();
     place_camps (
@@ -185,8 +187,10 @@ namespace moppe::game {
       return;
     const auto fitted = ground.structure_ground ();
     fit_sanctuaries (layout, fitted);
-    landscape.rebuild (*renderer, layout, fitted);
-    base_landscape.rebuild (*renderer, base, fitted);
+    landscape.rebuild (*renderer, layout, fitted, shading);
+    base_landscape.rebuild (*renderer, base, fitted, shading);
+    if (shading)
+      shading->start ();
     convivial_landscape.rebuild (
       *renderer, convivial, ground.generated.route_graph (), fitted);
     bus_view.rebuild (*renderer, bus, layout.period);

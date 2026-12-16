@@ -713,6 +713,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/train_model.cc
   moppe/game/field_guide.cc
   moppe/game/trail_drive.cc
+  moppe/game/structure_shading.cc
 )
 if(APPLE)
   list(APPEND MOPPE_SCENE_SOURCES moppe/game/companion_relay_apple.mm)

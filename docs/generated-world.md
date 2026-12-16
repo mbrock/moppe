@@ -100,6 +100,16 @@ the same plan inline. The application installs the completed layout and
 uploads terrain, water and surface readings in separate steps. Some
 individual steps can still take several display frames.
 
+[Structure shading](../moppe/game/structure_shading.cc) begins once the
+halls and sanctuary walls have been recorded. Their geometry and
+colliders are already known. While the owner builds the other sites
+and places the actors, one worker takes the assemblies in order. The
+existing ambient occlusion sampler splits each assembly across cores.
+Texture handles remain opaque. The owner takes a completed prefix each
+turn, uploads indexed meshes and reports the share installed. Cancelling
+joins the current assembly and drops the rest. In a single-threaded
+browser one assembly fits into each turn of this stage.
+
 The loader may use its own headless compute device. Only the main thread
 touches the display queue and the active game. The map pass draws directly
 into the display target with Slug lettering and compass strokes at native

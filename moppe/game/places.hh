@@ -41,6 +41,8 @@
 #include <vector>
 
 namespace moppe::game {
+  class StructureShading;
+
   // What the planner reads of the world.
   struct PlaceGround {
     // The ground's elevation at a point, roads and all.
@@ -242,7 +244,8 @@ namespace moppe::game {
   public:
     void rebuild (render::Renderer& renderer,
                   const PlacesPlan& plan,
-                  const PlaceGround& ground);
+                  const PlaceGround& ground,
+                  StructureShading* shading = nullptr);
 
     void poll_shading (render::Renderer& renderer);
     // Keep nearby changes synchronous. Distant walls can be fitted to
@@ -339,7 +342,8 @@ namespace moppe::game {
     void record_summit (render::Renderer& renderer,
                         const Sanctuary& s,
                         const PlaceGround& ground,
-                        Summit& summit);
+                        Summit& summit,
+                        StructureShading* shading = nullptr);
     void collect_summit_colliders ();
     struct LitHouse {
       position_t origin {};

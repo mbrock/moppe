@@ -5,6 +5,7 @@
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/model_mesh.hh>
+#include <moppe/game/structure_shading.hh>
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/platform/platform.hh>
@@ -4624,7 +4625,8 @@ namespace moppe::game {
 
   void TrailheadBaseLandscape::rebuild (render::Renderer& renderer,
                                         const TrailheadBasePlan& plan,
-                                        const PlaceGround& ground) {
+                                        const PlaceGround& ground,
+                                        StructureShading* shading) {
     using namespace trailhead_render_parts;
     clear ();
     m_plan = plan;
@@ -4648,6 +4650,19 @@ namespace moppe::game {
       dl.fogged (true);
     };
 
+    const auto shade = [&] (render::MeshPtr& target,
+                            render::DrawList& dl,
+                            meters_t reach,
+                            const char* cache) {
+      StructureShading::record (
+        renderer,
+        shading,
+        std::move (dl),
+        reach,
+        platform::cache_path (cache),
+        [&target] (render::MeshPtr mesh) { target = std::move (mesh); });
+    };
+
     if (m_plan.garage.valid) {
       render::DrawList dl;
       record_lit (dl);
@@ -4656,10 +4671,7 @@ namespace moppe::game {
       record_garage (dl, m_plan.garage, m_materials);
       dl.pop ();
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (12.0f * u::m,
-                                 platform::cache_path ("ao-garage.bin"));
-      dl.batch_static_materials ();
-      m_garage_mesh = renderer.create_mesh (dl);
+      shade (m_garage_mesh, dl, 12.0f * u::m, "ao-garage.bin");
       add_garage_colliders (m_plan.garage, m_colliders, m_box_colliders);
     }
 
@@ -4679,10 +4691,7 @@ namespace moppe::game {
                              m_box_colliders);
       dl.pop ();
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (14.0f * u::m,
-                                 platform::cache_path ("ao-depot.bin"));
-      dl.batch_static_materials ();
-      m_vehicle_garage_mesh = renderer.create_mesh (dl);
+      shade (m_vehicle_garage_mesh, dl, 14.0f * u::m, "ao-depot.bin");
     }
 
     if (m_plan.launch_site.valid) {
@@ -4696,10 +4705,7 @@ namespace moppe::game {
                           m_box_colliders,
                           ground);
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (12.0f * u::m,
-                                 platform::cache_path ("ao-launch.bin"));
-      dl.batch_static_materials ();
-      m_launch_site_mesh = renderer.create_mesh (dl);
+      shade (m_launch_site_mesh, dl, 12.0f * u::m, "ao-launch.bin");
     }
 
     if (m_plan.nasa_site.valid) {
@@ -4713,10 +4719,7 @@ namespace moppe::game {
                         m_box_colliders,
                         ground);
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (16.0f * u::m,
-                                 platform::cache_path ("ao-nasa.bin"));
-      dl.batch_static_materials ();
-      m_nasa_site_mesh = renderer.create_mesh (dl);
+      shade (m_nasa_site_mesh, dl, 16.0f * u::m, "ao-nasa.bin");
     }
 
     if (m_plan.house.valid) {
@@ -4761,10 +4764,7 @@ namespace moppe::game {
                       m_materials.aggregate.get ());
       dl.pop ();
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (1.0f * u::m,
-                                 platform::cache_path ("ao-helipad.bin"));
-      dl.batch_static_materials ();
-      m_helipad_mesh = renderer.create_mesh (dl);
+      shade (m_helipad_mesh, dl, 1.0f * u::m, "ao-helipad.bin");
       add_helipad_colliders (m_plan.helipad, m_colliders, m_box_colliders);
     }
 
@@ -4780,10 +4780,7 @@ namespace moppe::game {
                      m_materials.aggregate.get ());
       dl.pop ();
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (1.4f * u::m,
-                                 platform::cache_path ("ao-runway.bin"));
-      dl.batch_static_materials ();
-      m_runway_mesh = renderer.create_mesh (dl);
+      shade (m_runway_mesh, dl, 1.4f * u::m, "ao-runway.bin");
     }
   }
 

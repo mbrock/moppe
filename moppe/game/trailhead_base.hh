@@ -31,6 +31,8 @@
 #include <vector>
 
 namespace moppe::game {
+  class StructureShading;
+
   struct GaragePlan {
     position_t at {};
     direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
@@ -238,7 +240,8 @@ namespace moppe::game {
 
     void rebuild (render::Renderer& renderer,
                   const TrailheadBasePlan& plan,
-                  const PlaceGround& ground);
+                  const PlaceGround& ground,
+                  StructureShading* shading = nullptr);
 
     void clear () {
       m_garage_mesh.reset ();

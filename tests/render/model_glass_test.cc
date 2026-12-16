@@ -31,15 +31,18 @@
 #include <moppe/game/rooster_model.hh>
 #include <moppe/game/sheep_model.hh>
 #include <moppe/game/snowmobile_model.hh>
+#include <moppe/game/structure_shading.hh>
 #include <moppe/game/timber_truck_model.hh>
 #include <moppe/game/tractor_model.hh>
 #include <moppe/game/trailer_model.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <array>
 #include <cstring>
 #include <filesystem>
+#include <thread>
 
 namespace {
   using namespace moppe;
@@ -307,13 +310,8 @@ MOPPE_TEST (exported_animals_provide_coarser_lod_tiers) {
   game::model_mesh::clear_cache ();
 }
 
-// Both the open hangar and the glazed clerestory use this retained-mesh
-// bake. The floor sees an opaque roof from below and sky through glass.
-MOPPE_TEST (static_ambient_bake_distinguishes_a_roof_from_glazing) {
-  const auto slot =
-    std::filesystem::temp_directory_path () / "moppe-test-roof-occlusion.bin";
-  std::filesystem::remove (slot);
-  for (bool glass : { false, true }) {
+namespace {
+  render::DrawList test_roof (bool glass) {
     render::DrawList dl;
     dl.material (0, 0.8f, 0);
     dl.lit (true);
@@ -333,6 +331,18 @@ MOPPE_TEST (static_ambient_bake_distinguishes_a_roof_from_glazing) {
     dl.vertex (4, 1, 4);
     dl.vertex (4, 1, -4);
     dl.end ();
+    return dl;
+  }
+}
+
+// Both the open hangar and the glazed clerestory use this retained-mesh
+// bake. The floor sees an opaque roof from below and sky through glass.
+MOPPE_TEST (static_ambient_bake_distinguishes_a_roof_from_glazing) {
+  const auto slot =
+    std::filesystem::temp_directory_path () / "moppe-test-roof-occlusion.bin";
+  std::filesystem::remove (slot);
+  for (bool glass : { false, true }) {
+    auto dl = test_roof (glass);
     auto expected = dl;
     expected.bake_ambient_occlusion (8.0f * u::m);
     // Cold, warm and truncated slots must all agree. The second roof
@@ -351,6 +361,62 @@ MOPPE_TEST (static_ambient_bake_distinguishes_a_roof_from_glazing) {
     MOPPE_CHECK (dl.vertices ().back ().wind == 0);
   }
   std::filesystem::remove (slot);
+}
+
+MOPPE_TEST (arrival_shading_installs_complete_meshes_only_on_the_owner) {
+  struct Walls : test::RecordingRenderer {
+    std::vector<render::IndexedMesh> meshes;
+    render::MeshPtr
+    create_indexed_mesh (const render::IndexedMesh& mesh) override {
+      meshes.push_back (mesh);
+      return std::make_shared<render::Mesh> ();
+    }
+  } renderer;
+  const auto owner = std::this_thread::get_id ();
+  std::size_t delivered = 0;
+  const auto fill = [&] (game::StructureShading& batch) {
+    for (std::size_t i = 0; i < 10; ++i)
+      game::StructureShading::record (renderer,
+                                      &batch,
+                                      test_roof (i % 2),
+                                      8.f * u::m,
+                                      {},
+                                      [&, i] (render::MeshPtr mesh) {
+                                        MOPPE_CHECK (
+                                          std::this_thread::get_id () == owner);
+                                        MOPPE_CHECK (mesh && delivered == i);
+                                        ++delivered;
+                                      });
+    batch.start ();
+  };
+  {
+    game::StructureShading abandoned;
+    fill (abandoned);
+    // Interrupt a whole batch before acknowledging any uploads.
+  }
+  MOPPE_CHECK (!delivered && renderer.meshes.empty ());
+  game::StructureShading live;
+  fill (live);
+  MOPPE_CHECK (live.progress () == proportion_t {});
+  live.poll (renderer);
+  MOPPE_CHECK (live.poll (renderer, true));
+  MOPPE_CHECK (live.poll (renderer));
+  MOPPE_CHECK (live.progress () == 1.f * proportion[one]);
+  MOPPE_CHECK (delivered == 10 && renderer.meshes.size () == 10);
+  for (std::size_t i = 0; i < renderer.meshes.size (); ++i) {
+    auto dl = test_roof (i % 2);
+    dl.bake_ambient_occlusion (8.f * u::m);
+    dl.batch_static_materials ();
+    const auto expected = render::index_mesh (dl);
+    const auto& mesh = renderer.meshes[i];
+    MOPPE_CHECK (mesh.indices == expected.indices);
+    MOPPE_CHECK (mesh.vertices.size () == expected.vertices.size ());
+    MOPPE_CHECK (mesh.runs.size () == expected.runs.size ());
+    for (std::size_t j = 0; j < mesh.vertices.size (); ++j)
+      MOPPE_CHECK (std::memcmp (&mesh.vertices[j],
+                                &expected.vertices.at (j),
+                                sizeof (render::Vertex)) == 0);
+  }
 }
 
 // The standing mill and its ruin have the same raised stone footing.

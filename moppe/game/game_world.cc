@@ -11,6 +11,7 @@
 #include <moppe/game/place_names.hh>
 #include <moppe/game/river_stones.hh>
 #include <moppe/game/seed_memory.hh>
+#include <moppe/game/structure_shading.hh>
 #include <moppe/game/surface_presentation.hh>
 #include <moppe/game/water_presentation.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -482,6 +483,7 @@ namespace moppe {
       struct Stage {
         const char* title;
         const char* detail;
+        std::optional<proportion_t> progress;
       };
       enum Reply { proceed };
       nxtui::presentation<Stage, Reply> caption;
@@ -502,8 +504,10 @@ namespace moppe {
         }
       }
 
-      nxtrt::task<void> announce (const char* title, const char* detail) {
-        auto offer = caption.present ({ title, detail });
+      nxtrt::task<void> announce (const char* title,
+                                  const char* detail,
+                                  std::optional<proportion_t> progress = {}) {
+        auto offer = caption.present ({ title, detail, progress });
         co_await offer.accept ();
       }
 
@@ -516,7 +520,7 @@ namespace moppe {
         const auto stage = caption.current ();
         if (!stage)
           throw std::logic_error ("no pending world setup stage");
-        loading.report (stage->title, stage->detail);
+        loading.report (stage->title, stage->detail, stage->progress);
         return true;
       }
     };
@@ -700,11 +704,16 @@ namespace moppe {
       log_memory_phase ("activate.mushrooms");
       co_await m_arrival->announce ("Raising the roofs",
                                     "Setting houses on their foundations");
-      m_places.build (m_renderer,
-                      world_ground (),
-                      [this] (const position_t& near, meters_t reach) {
-                        return m_forest.gather_trunks (near, reach);
-                      });
+      // Only the recorded geometry goes to the lighting worker. The
+      // colliders are already complete when the animals come out.
+      StructureShading shading;
+      m_places.build (
+        m_renderer,
+        world_ground (),
+        [this] (const position_t& near, meters_t reach) {
+          return m_forest.gather_trunks (near, reach);
+        },
+        &shading);
       if (m_renderer)
         settle_obstacles (true);
       log_memory_phase ("activate.places_and_obstacles");
@@ -1058,6 +1067,11 @@ namespace moppe {
                         session (),
                         m_home_base_position,
                         m_spawn_position);
+      if (m_renderer)
+        while (!shading.poll (r, !m_loading.surveying ()))
+          co_await m_arrival->announce ("Light and shadow",
+                                        "Under the eaves and along the walls",
+                                        shading.progress ());
       remember_seed (world (),
                      recipe ().generation_profile (),
                      static_cast<int> (recipe ().seed ().value));

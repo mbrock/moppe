@@ -28,6 +28,8 @@
 #include <vector>
 
 namespace moppe::game {
+  class StructureShading;
+
   // One plan for a whole region. A worker builds this value against
   // the read-only ground. It contains neither a session nor live meshes.
   // Lift and city only acquire GPU resources later, in WorldPlaces::build.
@@ -65,7 +67,8 @@ namespace moppe::game {
       std::function<std::vector<mov::Trunk> (const position_t&, meters_t)>;
     void build (render::Renderer* renderer,
                 const WorldGround& ground,
-                const TrunkGatherer& gather_trunks = {});
+                const TrunkGatherer& gather_trunks = {},
+                StructureShading* shading = nullptr);
 
     void settle_sites (render::Renderer& renderer,
                        const WorldGround& ground,

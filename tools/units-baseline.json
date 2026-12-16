@@ -43,8 +43,8 @@
     },
     "Game logic": {
       "share": 97.4,
-      "files": 120,
-      "typed": 5970,
+      "files": 122,
+      "typed": 5974,
       "raw_float": 50,
       "raw_vector": 109,
       "escapes": 3080
@@ -67,7 +67,7 @@
     },
     "Other game code": {
       "share": null,
-      "files": 2,
+      "files": 3,
       "typed": 0,
       "raw_float": 0,
       "raw_vector": 0,
@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 91.2,
       "files": 99,
-      "typed": 4102,
+      "typed": 4103,
       "raw_float": 257,
       "raw_vector": 137,
       "escapes": 2202
@@ -116,7 +116,7 @@
     "Terrain & world generation": {
       "share": 93.7,
       "files": 68,
-      "typed": 2779,
+      "typed": 2781,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 812

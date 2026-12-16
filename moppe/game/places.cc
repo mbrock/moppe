@@ -6,6 +6,7 @@
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/place_kind.hh>
+#include <moppe/game/structure_shading.hh>
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
@@ -2202,7 +2203,8 @@ namespace moppe::game {
 
   void PlacesLandscape::rebuild (render::Renderer& renderer,
                                  const PlacesPlan& plan,
-                                 const PlaceGround& ground) {
+                                 const PlaceGround& ground,
+                                 StructureShading* shading) {
     using namespace places_parts;
     m_pieces.clear ();
     m_lit_houses.clear ();
@@ -2297,7 +2299,7 @@ namespace moppe::game {
       seed += 2;
       m_pieces.emplace_back ();
       m_beacons.push_back (s.hearth);
-      record_summit (renderer, s, ground, summit);
+      record_summit (renderer, s, ground, summit, shading);
     }
     const auto record_lit = [] (render::DrawList& dl) {
       render::DrawState solid;
@@ -2562,7 +2564,8 @@ namespace moppe::game {
   void PlacesLandscape::record_summit (render::Renderer& renderer,
                                        const Sanctuary& s,
                                        const PlaceGround& ground,
-                                       Summit& summit) {
+                                       Summit& summit,
+                                       StructureShading* shading) {
     summit.colliders.clear ();
     auto dl = summit_masonry (
       s, ground, summit.seed, m_fieldstone.get (), summit.colliders);
@@ -2572,15 +2575,24 @@ namespace moppe::game {
 #else
     constexpr bool shade_later = false;
 #endif
-    if (!shade_later)
-      dl->bake_ambient_occlusion (
+    if (!shade_later) {
+      // More pieces may follow this one before publication. Keep the
+      // index, never a reference into the growing vector.
+      StructureShading::record (
+        renderer,
+        shading,
+        std::move (*dl),
         1.15f * u::m,
         platform::cache_path ("ao-summit-" + std::to_string (summit.piece) +
-                              ".bin"));
-    dl->batch_static_materials ();
-    piece.mesh = renderer.create_mesh (*dl);
-    if (shade_later)
+                              ".bin"),
+        [this, i = summit.piece] (render::MeshPtr mesh) {
+          m_pieces[i].mesh = std::move (mesh);
+        });
+    } else {
+      dl->batch_static_materials ();
+      piece.mesh = renderer.create_mesh (*dl);
       summit.pending = std::move (dl);
+    }
     piece.origin = s.centre;
     piece.reach = 4000 * u::m;
     if (!shade_later)
