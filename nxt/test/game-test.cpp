@@ -385,6 +385,27 @@ static suite game_tests{
                 co_await game.run();
                 expect(recovered && seen == events{2});
             };
+            "running failure beats a simultaneous interrupting wait"_test =
+                []() -> task<void> {
+                nxtrt::game<int> game;
+                events seen;
+                game.add([]() -> thread { co_yield 4; }, 10);
+                game.add([&]() -> thread {
+                    try {
+                        co_yield point{
+                            .wait = [](int v) { return v == 4; },
+                            .exec = fail()};
+                        expect(false);
+                    } catch (const std::runtime_error &) {
+                        seen.push_back(-1);
+                    }
+                    seen.push_back(co_yield point{.wait = [](int v) {
+                        return v == 4;
+                    }});
+                });
+                co_await game.run();
+                expect(seen == events{-1, 4});
+            };
             "uncaught errors close siblings"_test = []() -> task<void> {
                 nxtrt::game<int> game;
                 int closed = 0;

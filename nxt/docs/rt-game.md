@@ -71,7 +71,11 @@ parked. For a game with only synchronous rules, `deck::sync_wait` suffices.
 * The highest priority with an eligible request wins. Larger integers
   come first, ties follow registration order, and earlier posts at a
   point precede its delayed result. Priority orders available choices.
-  Use an explicit veto to wait for a future result.
+  Use an explicit veto to wait for a future result. For a strict preference
+  for quality when both are eligible, put the full result on a separate
+  higher-priority rule and let each producer wait for the other choice.
+* A running exec failure already observed at the start of a turn is
+  delivered before selecting an interrupting event in that turn.
 * Everyone who requested an equal event or whose `wait` accepted it gets
   the same decision. Use copyable events with value equality. The game
   fixes this audience before any participant runs again.
@@ -88,6 +92,9 @@ before any rule receives the event. An operation that completes successfully
 during interruption has missed the decision. A cleanup error escapes the
 game. Use cooperative, cancellable tasks and keep irreversible effects such
 as presenting an image in a rule **after** it wins authorization.
+
+An event can carry a @ref rt_buffer_groups loan. If a device still reads
+the data after a decision, give its retirement tracker a separate copy.
 
 With all requests vetoed or absent the game sleeps on completion links.
 When no exec remains it closes the generators. A stop request or uncaught

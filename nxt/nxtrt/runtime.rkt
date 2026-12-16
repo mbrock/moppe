@@ -2,6 +2,8 @@
 
 ontology nxt "https://swa.sh/nxt#"
   class deck
+  class buffer-range
+  class buffer-holder
   class game-point
   class game-event
   class task
@@ -32,6 +34,8 @@ ontology nxt "https://swa.sh/nxt#"
   class success-result :subclass-of completion-result
   class cancellation-result :subclass-of completion-result
 
+  property writing
+  property reading
   property operation
   property answer
   property posts
@@ -125,6 +129,70 @@ model runtime-model
     selected var lone task
   signature group-stop
   signature group-return
+
+  // A range's owner holds either one writer or a set of immutable reads.
+  // A pending post and a device submission can each retain a separate
+  // read. Moving a handle does not change this projection. A release to
+  // empty ends the incarnation, so another writer needs a later turn.
+  signature buffer-range
+    writing var lone buffer-holder
+    reading var set buffer-holder
+  signature buffer-holder
+
+  predicate ranges-start-free
+    all ([r buffer-range])
+      no (r writing)
+      no (r reading)
+
+  predicate range-transitions
+    all ([r buffer-range])
+      // An unchanged writer stays exclusive. A new writer may take
+      // only an empty slot. The last read is released before slot reuse.
+      (=> (some (r (prime writing)))
+          (block
+            (no (r reading))
+            (in (r writing) (r (prime writing)))))
+      // Create readers only by sealing a writer or copying a live loan.
+      (=> (some (r (prime reading)))
+          (block
+            (no (r (prime writing)))
+            (some (union (r reading) (r writing)))))
+
+  predicate range-exclusive
+    all ([r buffer-range])
+      (=> (some (r writing)) (no (r reading)))
+
+  predicate range-quarantined
+    all ([r buffer-range])
+      (=> (some (r reading)) (no (r (prime writing))))
+
+  check writer-excludes-readers :for ([1 buffer-range] [2 buffer-holder]) :trace-length 6
+    assume ranges-start-free
+    assume always range-transitions
+    show always range-exclusive
+
+  check only-reuse-after-last-read :for ([1 buffer-range] [2 buffer-holder]) :trace-length 6
+    assume ranges-start-free
+    assume always range-transitions
+    show always range-quarantined
+
+  run reuse-after-event-and-device :for ([1 buffer-range] [2 buffer-holder]) :trace-length 7
+    ranges-start-free
+    always range-transitions
+    some ([r buffer-range] [a buffer-holder] [b buffer-holder])
+      no (intersect a b)
+      next-state
+        one (r writing)
+        next-state
+          == (r reading) (union a b)
+          next-state
+            == (r reading) b
+            next-state
+              no (r reading)
+              no (r writing)
+              next-state
+                one (r writing)
+
 
   // One sync point with one exec task, projected from the game. "vetoed"
   // aggregates the live roster's halts. A point can win through a post or

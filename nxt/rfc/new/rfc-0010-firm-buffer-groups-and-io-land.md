@@ -4,7 +4,9 @@ Status: new
 
 ## Implementation status
 
-Firm-owned I/O buffer groups and storage-selecting wishes remain proposals.
+[Buffer groups](../../docs/rt-buffer-groups.md) now support a caller-owned
+set of equal ranges with exclusive writers and shared read loans. Firm-owned
+I/O buffer groups and storage-selecting wishes remain proposals.
 The [bounded pool](../../docs/rt-pool.md) adds explicit borrowed admission and
 result land, not an I/O buffer group or a total memory budget. Its known slot
 capacity is distinct from coroutine frame allocation, upstream recipe storage,
