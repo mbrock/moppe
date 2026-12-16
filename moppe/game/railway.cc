@@ -371,7 +371,9 @@ namespace moppe::game {
         const auto at = moppe::plan (mid);
         const auto root = terrain::at_elevation (at, ground.elevation (at));
         const auto rise = y_of (mid) - y_of (root);
-        const bool bridge = rise > 8.f * m || ground.water_depth (at) > m0 ||
+        constexpr meters_t pier_cap_depth = 2.25f * m;
+        const bool room_for_pier = rise > pier_cap_depth;
+        const bool bridge = room_for_pier || ground.water_depth (at) > m0 ||
                             ground.on_road (at, 5.0f * m, true);
         if (bridge) {
           beam (m0, -.68f * m, 4.5f * m, .35f * m, stone);
@@ -390,25 +392,13 @@ namespace moppe::game {
                       steel);
           }
         } else {
-          // Shoulder and grassed batter. Extend the toe into the terrain
-          // so the bank closes against the hillside on the downhill side.
+          // Keep the low bed within the ballast footprint. The terrain
+          // can fall away on either side or give way to a street.
           beam (m0,
                 -rise - 1.0f * m,
                 4.0f * m,
                 rise + .66f * m,
                 DisplayColor (.4f, .35f, .29f));
-          for (int side : { -1, 1 }) {
-            const auto toe = 2.0f * m + rise * 1.5f;
-            const auto z = (half + .14f * m) * side;
-            dl.begin (render::Prim::Quads);
-            dl.normal (unit_direction (normalized (Vec3 (side, 1.5f, 0))));
-            dl.color (DisplayColor (.42f, .44f, .29f));
-            dl.vertex (displacement (side * 2.f * m, -.35f * m, -z));
-            dl.vertex (displacement (side * 2.f * m, -.35f * m, z));
-            dl.vertex (displacement (side * toe, -rise - 1.f * m, z));
-            dl.vertex (displacement (side * toe, -rise - 1.f * m, -z));
-            dl.end ();
-          }
         }
         // Contact wire at the pantograph shoe. The lift span is a dead
         // section; the train coasts between the two abutments.
@@ -451,7 +441,7 @@ namespace moppe::game {
         }
         beam (
           m0, -.38f * m, 4.f * m, .14f * m, DisplayColor (.34f, .31f, .29f));
-        if (bridge && rise > 2.25f * m && s - last_pier >= 22.0f * m &&
+        if (room_for_pier && s - last_pier >= 22.0f * m &&
             !ground.on_road (at, 7.0f * m, true)) {
           last_pier = s;
           emit_box (dl,
@@ -464,7 +454,7 @@ namespace moppe::game {
                     stone);
           emit_box (dl,
                     -1.92f * m,
-                    -2.25f * m,
+                    -pier_cap_depth,
                     -1.12f * m,
                     1.92f * m,
                     -1.49f * m,
