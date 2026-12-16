@@ -3,13 +3,13 @@
 
 #include <moppe/terrain/benchmark_memory.hh>
 #include <moppe/terrain/drainage.hh>
+#include <moppe/terrain/elevation_hash.hh>
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/local_evolution.hh>
 #include <moppe/terrain/river.hh>
 #include <moppe/terrain/world_recipe.hh>
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -259,24 +259,6 @@ namespace {
               << (lower_grade.numerical_value_in (one) * 100.0f) << "%\n";
   }
 
-  std::uint64_t height_hash (const moppe::map::SurfaceGeometry& surface) {
-    // FNV-1a over the exact float representation makes benchmark output a
-    // cheap numerical-regression ledger as well as a timing record.
-    std::uint64_t hash = 14695981039346656037ull;
-    const std::size_t count = surface.domain ().size ();
-    const auto& elevations =
-      moppe::spatial::get<moppe::terrain::surface_elevation> (surface);
-    for (std::size_t cell = 0; cell < count; ++cell) {
-      std::uint32_t bits = std::bit_cast<std::uint32_t> (
-        moppe::terrain::surface_elevation_value (elevations[cell]));
-      for (int byte = 0; byte < 4; ++byte) {
-        hash ^= bits & 0xffu;
-        hash *= 1099511628211ull;
-        bits >>= 8;
-      }
-    }
-    return hash;
-  }
 }
 
 int main (int argc, char** argv) {
@@ -369,7 +351,8 @@ int main (int argc, char** argv) {
         << std::fixed << std::setprecision (3)
         << elapsed.numerical_value_in (si::milli<si::second>) << ","
         << benchmark::peak_rss_mib () << ',' << std::hex
-        << height_hash (surface) << std::dec << ','
+        << elevation_hash (spatial::get<surface_elevation> (surface))
+        << std::dec << ','
         << report.tectonic_uplift.numerical_value_in (u::m * u::m * u::m) << ','
         << report.exported_sediment.numerical_value_in (u::m * u::m * u::m)
         << ',' << report.balance_error.numerical_value_in (u::m * u::m * u::m)

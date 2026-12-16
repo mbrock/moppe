@@ -28,7 +28,10 @@ namespace moppe::flight {
     Scene (const Scene&) = delete;
     Scene& operator= (const Scene&) = delete;
 
-    void draw (const View& view);
+    void install (Tiles&& tiles);
+    void draw (const View& view,
+               nhal::Texture chart = {},
+               proportion_t opacity = 0.0f * proportion[one]);
     Drawing stats () const {
       return m_stats;
     }
@@ -39,7 +42,7 @@ namespace moppe::flight {
     nhal::Device& m_device;
     Tiles m_tiles;
     Drawing m_stats;
-    nhal::Pipeline m_ground, m_light, m_lake, m_sky;
+    nhal::Pipeline m_ground, m_light, m_lake, m_sky, m_reveal;
     nhal::Buffer m_atlas, m_indices;
     nhal::Texture m_weather, m_shadows, m_depth, m_mirror, m_mirror_depth;
     std::uint32_t m_width = 0, m_height = 0;

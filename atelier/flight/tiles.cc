@@ -1,8 +1,12 @@
 #include <atelier/flight/tiles.hh>
 
+#include <moppe/parallel.hh>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <exception>
+#include <stdexcept>
 #include <utility>
 
 namespace moppe::flight {
@@ -104,13 +108,35 @@ namespace moppe::flight {
         }
       }
     }
-    m_job = std::async (std::launch::async,
-                        [field = m_field, work = std::move (missing)] {
-                          std::vector<Upload> result (work.size ());
-                          for (std::size_t i = 0; i < work.size (); ++i)
-                            sample_tile (field, work[i], result[i]);
-                          return result;
-                        });
+    m_job = std::async (
+      std::launch::async, [field = m_field, work = std::move (missing)] {
+        std::vector<Upload> result (work.size ());
+        std::vector<std::exception_ptr> failures (work.size ());
+        parallel_chunks (
+          work.size (), 8, [&] (std::size_t begin, std::size_t end) {
+            try {
+              for (std::size_t i = begin; i < end; ++i)
+                sample_tile (field, work[i], result[i]);
+            } catch (...) {
+              failures[begin] = std::current_exception ();
+            }
+          });
+        for (const auto& error : failures)
+          if (error)
+            std::rethrow_exception (error);
+        return result;
+      });
+  }
+
+  void Tiles::prime (plan_position_t eye) {
+    if (m_current || m_job.valid ())
+      throw std::logic_error ("Flight tiles already started");
+    request (layout (eye));
+  }
+
+  bool Tiles::ready () const {
+    return m_job.valid () && m_job.wait_for (std::chrono::seconds (0)) ==
+                               std::future_status::ready;
   }
 
   void Tiles::install () {

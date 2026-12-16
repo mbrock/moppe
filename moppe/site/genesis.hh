@@ -45,6 +45,9 @@ namespace moppe::site {
     scale_factor_t exaggeration = 1.0f * scale_factor[one];
     // Drifting clouds and cloud shadows.
     seconds_f64_t seconds = 0.0 * u::s;
+    // The flight camera measures yaw from +Z with +X to the right.
+    bool positive_z = false;
+    meters_t contour = 20.0f * u::m;
   };
 
   // Where the website's scroll puts the view: PROGRESS from 0, straight
@@ -76,7 +79,11 @@ namespace moppe::site {
     bool render (const GenesisView& view, blend_weight_t mix);
 
     // Record into a lease already held by the host.
-    void record (const GenesisView& view, blend_weight_t mix);
+    void record (const GenesisView& view,
+                 blend_weight_t mix,
+                 nhal::Texture target = {});
+    // A long-lived host can drop the multisampled targets after loading.
+    void release_targets ();
 
   private:
     void make_targets ();

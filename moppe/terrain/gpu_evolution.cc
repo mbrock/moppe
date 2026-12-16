@@ -454,7 +454,7 @@ namespace moppe::terrain {
         if (!gpu.begin_frame ())
           throw std::runtime_error ("NHAL: compute frame unavailable");
 
-        const Transient lith_slice =
+        Transient lith_slice =
           gpu.upload (std::span<const Lith> (&packed_lith, 1));
 
         gpu.begin_compute_pass ("orogeny");
@@ -553,6 +553,23 @@ namespace moppe::terrain {
           glacial_melt_ready = true;
         }
 
+        // The glacial block above is finished with its frame-local
+        // parameters. Only lithology needs a new upload on each split.
+        // The persistent height and flow buffers stay on the same queue.
+        const bool interactive = progress.interactive && n >= 1024 * 1024;
+        auto split = [&] (const char* name) {
+          if (!interactive)
+            return;
+          gpu.end_compute_pass ();
+          gpu.end_frame ();
+          if (!gpu.begin_frame ())
+            throw std::runtime_error ("NHAL: compute frame unavailable");
+          lith_slice = gpu.upload (std::span<const Lith> (&packed_lith, 1));
+          gpu.begin_compute_pass (name);
+        };
+        if (glacial_melt_ready)
+          split ("orogeny.receivers");
+
         auto run = [&] (Pipeline pl,
                         std::initializer_list<Buffer> args,
                         std::uint32_t count,
@@ -615,6 +632,7 @@ namespace moppe::terrain {
         run (pipe.orogeny_borders, { src, ocean, basin, border, meta }, n);
         run (pipe.orogeny_grids, { meta, dispatch_args }, 2, 64, 0);
 
+        split ("orogeny.saddles");
         for (std::uint32_t r = 0; r < levels; ++r) {
           sparse (pipe.orogeny_reset_choices, { minima, best, meta }, 0);
           sparse (pipe.orogeny_saddles,
@@ -633,6 +651,7 @@ namespace moppe::terrain {
           run (pipe.orogeny_next_merge, { meta, dispatch_args }, 1, 1);
         }
 
+        split ("orogeny.donors");
         run (pipe.orogeny_donors, { parent, first, sibling }, n);
         run (pipe.orogeny_clear_buckets, { meta, dispatch_args }, 2, 64, 0);
         Buffer rake_src = nodes, rake_dst = mirror;
@@ -642,6 +661,7 @@ namespace moppe::terrain {
              n);
         run (pipe.orogeny_grids, { meta, dispatch_args }, 1, 64, 0);
 
+        split ("orogeny.rake");
         for (std::uint32_t r = 0; r < 3 * levels + 2; ++r) {
           const std::uint32_t a = r % 2u;
           const std::uint32_t b = 1u - a;
@@ -656,6 +676,7 @@ namespace moppe::terrain {
           std::swap (active, next);
         }
 
+        split ("orogeny.catchments");
         run (pipe.orogeny_catchments, { first, rake_src, area }, n);
         run (
           pipe.orogeny_clear_buckets, { meta, dispatch_args }, levels, 64, 0);
@@ -666,11 +687,18 @@ namespace moppe::terrain {
         run (pipe.orogeny_grids, { meta, dispatch_args }, levels, 64, 0);
         run (pipe.orogeny_bin_chains, { topo, up, meta, ends }, n);
 
-        for (std::uint32_t k = levels; k > 0; --k)
+        split ("orogeny.incise");
+        for (std::uint32_t k = levels; k > 0; --k) {
+          // Most chains drain a small area. Spacing the boundaries
+          // geometrically keeps the dense low orders responsive.
+          if (std::has_single_bit (k))
+            split ("orogeny.incise");
           sparse_lith (pipe.orogeny_incise,
                        { topo, up, ends, meta, h, uplift, material, flow },
                        k - 1);
+        }
 
+        split ("orogeny.transport");
         if (glacial_melt_ready) {
           run (pipe.orogeny_inject_melt, { ocean, temp, flow, budget }, n);
           p.creep_p[3] = 1.0f;
@@ -678,11 +706,15 @@ namespace moppe::terrain {
           p.creep_p[3] = 0.0f;
         }
 
-        for (std::uint32_t k = 0; k < levels; ++k)
+        for (std::uint32_t k = 0; k < levels; ++k) {
+          if (std::has_single_bit (k))
+            split ("orogeny.transport");
           sparse_lith (pipe.orogeny_transport,
                        { topo, ends, meta, flow, h, uplift, material, budget },
                        k);
+        }
 
+        split ("orogeny.creep");
         const bool use_lith_mobility =
           model.lithology.enabled &&
           model.lithology.limestone_thickness > 0.0f * u::m;
@@ -727,8 +759,8 @@ namespace moppe::terrain {
 
         gpu.end_compute_pass ();
         gpu.end_frame ();
-        if (progress)
-          progress (s + 1, total, d, h);
+        if (progress.step)
+          progress.step (s + 1, total, d, h);
       }
 
       std::uint32_t invalid = 0;

@@ -139,9 +139,7 @@ namespace moppe::site {
 
   Genesis::~Genesis () {
     m_device.wait_idle ();
-    for (nhal::Texture t : { m_color, m_depth })
-      if (t)
-        m_device.destroy (t);
+    release_targets ();
     m_device.destroy (m_samples);
     m_device.destroy (m_indices);
     m_device.destroy (m_terrain);
@@ -156,10 +154,16 @@ namespace moppe::site {
     m_dirty = true;
   }
 
-  void Genesis::make_targets () {
+  void Genesis::release_targets () {
     for (nhal::Texture t : { m_color, m_depth })
       if (t)
         m_device.destroy (t);
+    m_width = m_height = 0;
+    m_color = m_depth = {};
+  }
+
+  void Genesis::make_targets () {
+    release_targets ();
     m_width = m_device.surface_width ();
     m_height = m_device.surface_height ();
     m_color = m_device.create_texture ({ m_width,
@@ -183,7 +187,9 @@ namespace moppe::site {
     return true;
   }
 
-  void Genesis::record (const GenesisView& view, blend_weight_t mix) {
+  void Genesis::record (const GenesisView& view,
+                        blend_weight_t mix,
+                        nhal::Texture target) {
     if (m_width != m_device.surface_width () ||
         m_height != m_device.surface_height ())
       make_targets ();
@@ -204,14 +210,15 @@ namespace moppe::site {
                                     1.56f * inclination[si::radian])
                           .numerical_value_in (si::radian);
     const float heading = view.heading.numerical_value_in (si::radian);
-    const direction_t forward =
-      unit_direction (Vec3 (std::cos (pitch) * std::sin (heading),
-                            -std::sin (pitch),
-                            -std::cos (pitch) * std::cos (heading)));
+    const auto handedness = view.positive_z ? -1.0f : 1.0f;
+    const direction_t forward = unit_direction (
+      Vec3 (std::cos (pitch) * std::sin (heading),
+            -std::sin (pitch),
+            -handedness * std::cos (pitch) * std::cos (heading)));
     const direction_t right =
-      unit (cross (direction_value (forward), Vec3 (0.0f, 1.0f, 0.0f)));
+      unit (cross (direction_value (forward), Vec3 (0.0f, handedness, 0.0f)));
     const direction_t up = unit_direction (
-      cross (direction_value (right), direction_value (forward)));
+      cross (direction_value (right), direction_value (forward)) * handedness);
     const position_t eye = view.target - quantity_cast<isq::position_vector> (
                                            along (forward, view.distance));
     // The frustum's half-extents at unit distance.
@@ -243,7 +250,7 @@ namespace moppe::site {
                    view.wire.numerical_value_in (one),
                    view.land.numerical_value_in (one) };
     frame.water = { terrain::surface_elevation_value (m_sea_level),
-                    20.0f,
+                    meters_value (view.contour),
                     std::clamp (
                       mix, 0.0f * blend_weight[one], 1.0f * blend_weight[one])
                       .numerical_value_in (one),
@@ -263,7 +270,7 @@ namespace moppe::site {
                        .load = nhal::Load::clear,
                        .store = nhal::Store::discard,
                        .clear = paper,
-                       .resolve = m_device.backbuffer () };
+                       .resolve = target ? target : m_device.backbuffer () };
     pass.color_count = 1;
     pass.depth = { .texture = m_depth };
     pass.label = "genesis";

@@ -53,10 +53,11 @@ namespace moppe::map {
   initialize_terrain (SurfaceGeometry& surface,
                       terrain::Seed seed,
                       meters_t water_datum,
-                      const terrain::GeologicalProgress& progress) {
+                      const terrain::GeologicalProgress& progress,
+                      std::stop_token stop) {
     MOPPE_PROFILE_ZONE ("terrain.initialize");
     terrain::GeologicalSections geology =
-      terrain::generate_geology (surface.domain (), seed, progress);
+      terrain::generate_geology (surface.domain (), seed, progress, stop);
     std::vector<meters_per_julian_year_t> uplift;
     uplift.reserve (geology.size ());
     for (const terrain::TerrainIndex site : spatial::sites (surface)) {

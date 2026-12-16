@@ -59,6 +59,9 @@ namespace moppe::flight {
   class Tiles {
   public:
     explicit Tiles (terrain::ElevationField field);
+    // Warm a fresh cover while a survey is still being displayed.
+    void prime (plan_position_t eye);
+    bool ready () const;
     std::span<const Upload> follow (plan_position_t eye, bool synchronous);
     std::span<const Patch> patches () const {
       return m_visible;

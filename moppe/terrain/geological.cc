@@ -1,5 +1,6 @@
 #include <moppe/correct_math.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/parallel.hh>
 #include <moppe/terrain/geological.hh>
 
 #include <moppe/terrain/noise.hh>
@@ -134,7 +135,8 @@ namespace moppe::terrain {
 
   GeologicalSections generate_geology (TerrainDomain domain,
                                        Seed seed,
-                                       const GeologicalProgress& progress) {
+                                       const GeologicalProgress& progress,
+                                       std::stop_token stop) {
     GeologicalSections result (std::move (domain));
     auto& continent_column = spatial::get<continent_shape> (result);
     auto& uplift_column = spatial::get<uplift_weight> (result);
@@ -186,7 +188,7 @@ namespace moppe::terrain {
       for (;;) {
         const std::size_t row =
           next_row.fetch_add (1, std::memory_order_relaxed);
-        if (row >= height)
+        if (row >= height || stop.stop_requested ())
           break;
         const proportion_t v = static_cast<float> (row) * inv_height;
         for (std::size_t column = 0; column < width; ++column) {
@@ -383,8 +385,8 @@ namespace moppe::terrain {
 
     const std::size_t hardware_threads =
       std::max (1u, std::thread::hardware_concurrency ());
-    const std::size_t available_threads =
-      hardware_threads > 1 ? hardware_threads - 1 : 1;
+    const std::size_t available_threads = std::min (
+      parallel_width (), hardware_threads > 1 ? hardware_threads - 1 : 1);
     const std::size_t worker_count =
       result.size () < 65536 ? 1 : std::min (height, available_threads);
     if (worker_count == 1) {
@@ -397,6 +399,8 @@ namespace moppe::terrain {
       generate_rows ();
     }
 
+    if (stop.stop_requested ())
+      throw std::runtime_error ("Geological survey stopped");
     return result;
   }
 }

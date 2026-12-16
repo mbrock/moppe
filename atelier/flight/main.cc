@@ -1,6 +1,8 @@
 #include <atelier/flight/frames.hh>
+#include <atelier/flight/preview.hh>
 #include <atelier/flight/scene.hh>
 #include <atelier/flight/surface.hh>
+#include <atelier/flight/timing.hh>
 
 #include <algorithm>
 #include <charconv>
@@ -9,7 +11,9 @@
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -26,7 +30,10 @@ namespace moppe::flight {
       std::uint32_t frames = 0;
       seconds_t start = 0.0f * u::s;
       seconds_t step = (1.0f / 60) * u::s;
-      bool help = false, trace = false;
+      Recipe recipe;
+      int era = -1;
+      bool help = false, trace = false, grow = false, preview = true;
+      bool descent = false;
     };
 
     template <class T>
@@ -53,7 +60,28 @@ namespace moppe::flight {
           o.capture = value ();
         else if (arg == "--land")
           o.land = value ();
-        else if (arg == "--frames")
+        else if (arg == "--grow")
+          o.grow = true;
+        else if (arg == "--descent") {
+          o.grow = true;
+          o.descent = true;
+        } else if (arg == "--no-preview") {
+          o.grow = true;
+          o.preview = false;
+        } else if (arg == "--seed") {
+          o.grow = true;
+          o.recipe.seed = terrain::Seed { number (
+            value (), 0u, std::numeric_limits<std::uint32_t>::max ()) };
+        } else if (arg == "--world-size") {
+          o.grow = true;
+          o.recipe.period = (1000.0f * number (value (), 1.0f, 100.0f)) * u::m;
+        } else if (arg == "--resolution") {
+          o.grow = true;
+          o.recipe.resolution = number (value (), 128, 4096);
+        } else if (arg == "--era") {
+          o.grow = true;
+          o.era = number (value (), 0, 40);
+        } else if (arg == "--frames")
           o.frames = number (value (), 1u, 10000000u);
         else if (arg == "--limit")
           o.window.limit = number (value (), 1u, 3u);
@@ -75,7 +103,15 @@ namespace moppe::flight {
         else
           throw std::invalid_argument ("Unknown option " + std::string (arg));
       }
-      if (!o.capture.empty () && !o.frames)
+      if (!o.land.empty () && o.grow)
+        throw std::invalid_argument ("Choose either --land or --grow");
+      if (!o.preview && (o.era >= 0 || o.descent))
+        throw std::invalid_argument ("--era and --descent require the preview");
+      if (o.era >= 0 && o.descent)
+        throw std::invalid_argument ("Choose either --descent or --era");
+      if (o.grow)
+        o.recipe.backend = terrain::local_evolution_backend ();
+      if ((!o.capture.empty () || o.era >= 0) && !o.frames)
         o.frames = 1;
       return o;
     }
@@ -160,7 +196,11 @@ namespace moppe::flight {
             m_field (options.land.empty () ? valley ()
                                            : load_land (options.land)),
             m_scene (device, m_field),
-            m_view (tour (options.start, !options.land.empty ())) {}
+            m_view (tour (options.start, !options.land.empty ())),
+            m_recipe (options.recipe) {
+        if (options.grow)
+          grow ();
+      }
 
       nhal::FrameProgress progress () const override {
         return m_device.frame_progress ().value ();
@@ -171,25 +211,154 @@ namespace moppe::flight {
       bool acquire () override {
         return m_device.begin_frame ();
       }
-      void record (Frame f) override {
-        if (m_options.frames) {
-          m_view = tour (m_options.start +
-                           m_options.step * static_cast<float> (f.serial - 1),
-                         !m_options.land.empty ());
-          // Stream during the run, then settle the final sample so a
-          // capture is repeatable regardless of worker or GPU timing.
-          m_view.synchronous = f.serial == m_options.frames;
+      void grow () {
+        m_recipe.backend = terrain::local_evolution_backend ();
+        if (m_generated)
+          ++m_recipe.seed.value;
+        m_started = Clock::now ();
+        m_growth = std::make_unique<Formation> (
+          m_recipe, m_options.preview, m_options.era);
+        if (m_options.preview) {
+          if (!m_preview)
+            m_preview = std::make_unique<Preview> (m_device, m_recipe);
         }
-        // Keep a minimum clearance even when flying into a steep wall.
-        const auto at = plan (m_view.eye);
-        const auto ground =
-          terrain::surface_elevation_value (m_field (at)) * u::m;
-        m_view.eye =
-          at_height (at,
-                     std::max (y_of (m_view.eye),
-                               std::max (ground, m_view.sea) + 7.0f * u::m));
-        m_scene.draw (m_view);
-        if (!m_options.capture.empty () && f.serial == m_options.frames) {
+        m_arrival = tour (m_options.start, true);
+        m_staged.reset ();
+        m_display = 0.0f * proportion[one];
+        m_elapsed = 0.0f * u::s;
+        m_seen = m_previews = 0;
+        m_skip = false;
+        m_reported = false;
+      }
+
+      bool growing () const {
+        return bool (m_growth);
+      }
+
+      bool finished () const {
+        return m_options.frames && m_shots >= m_options.frames;
+      }
+
+      std::string label () const {
+        if (!m_growth)
+          return std::to_string (drawing ().patches) + " patches";
+        const auto maps = m_growth->history ();
+        if (maps.empty ())
+          return "Surveying seed " + std::to_string (m_recipe.seed.value);
+        return "Orogeny  " + std::to_string (maps.back ().step) + " / " +
+               std::to_string (maps.back ().total);
+      }
+
+      void depart () {
+        m_growth.reset ();
+        m_fade.reset ();
+        if (m_preview)
+          m_preview->release ();
+        std::cerr << "flight_ms=" << elapsed_ms () << '\n';
+      }
+
+      bool update (seconds_t dt) {
+        if (!m_growth)
+          return true;
+        if (m_fade) {
+          *m_fade += dt;
+          if (m_skip || *m_fade >= dissolve)
+            depart ();
+          return true;
+        }
+        m_growth->poll ();
+        m_elapsed += dt;
+        const auto maps = m_growth->history ();
+        if (m_options.trace && maps.size () != m_seen) {
+          for (std::size_t i = m_seen; i < maps.size (); ++i)
+            std::cerr << "map step=" << maps[i].step << "/" << maps[i].total
+                      << " samples=" << maps[i].heights.size ()
+                      << " at=" << elapsed_ms () << "ms\n";
+          m_seen = maps.size ();
+        }
+        const World world = m_growth->result ();
+        if (world && !m_reported) {
+          m_reported = true;
+          std::cerr << "world seed=" << m_recipe.seed.value
+                    << " size=" << m_recipe.resolution
+                    << " backend=" << terrain::backend_name (m_recipe.backend)
+                    << " geology_ms=" << seconds_value (world->geology) * 1000
+                    << " evolution_ms="
+                    << seconds_value (world->evolution) * 1000
+                    << " ready_ms=" << elapsed_ms () << " maps=" << maps.size ()
+                    << " preview_frames=" << m_previews
+                    << " height_hash=" << std::hex << world->fingerprint
+                    << std::dec << '\n';
+          clearance (m_arrival, world->field);
+          if (m_options.era < 0) {
+            m_staged.emplace (world->field);
+            m_staged->prime (plan (m_arrival.eye));
+          }
+        }
+        if (!maps.empty ()) {
+          const auto available =
+            static_cast<float> (maps.back ().step) / maps.back ().total;
+          const auto current = m_display.numerical_value_in (one);
+          const auto speed = std::max (0.25f, (available - current) * 2.4f);
+          m_display =
+            std::min (available, current + speed * seconds_value (dt)) *
+            proportion[one];
+          if (world && m_options.era >= 0)
+            m_display = static_cast<float> (m_options.era) /
+                        maps.back ().total * proportion[one];
+        }
+        const bool skip = m_skip || !m_options.preview ||
+                          (m_options.frames && !m_options.descent);
+        if (m_staged && m_staged->ready () &&
+            (skip || m_display >= 1.0f * proportion[one])) {
+          m_field = world->field;
+          m_scene.install (std::move (*m_staged));
+          m_staged.reset ();
+          m_free = m_paused = false;
+          m_generated = true;
+          m_view = m_arrival;
+          if (skip)
+            depart ();
+          else
+            m_fade = 0.0f * u::s;
+          return true;
+        }
+        return !maps.empty ();
+      }
+
+      void record (Frame) override {
+        if (m_fade) {
+          const auto image =
+            m_preview->snapshot (m_growth->history (), m_arrival, m_elapsed);
+          const auto t = (*m_fade / dissolve).numerical_value_in (one);
+          m_scene.draw (
+            m_arrival, image, (1 - t * t * (3 - 2 * t)) * proportion[one]);
+          return;
+        }
+        const bool specimen =
+          m_growth && m_options.era >= 0 && m_growth->result ();
+        if (m_growth) {
+          const auto time =
+            specimen
+              ? m_options.start + m_options.step * static_cast<float> (m_shots)
+              : m_elapsed;
+          m_preview->draw (m_growth->history (), m_display, m_arrival, time);
+          ++m_previews;
+          if (!specimen)
+            return;
+        } else {
+          if (m_options.frames) {
+            m_view = tour (m_options.start +
+                             m_options.step * static_cast<float> (m_shots),
+                           from_land ());
+            // Settle the final sample regardless of worker or GPU timing.
+            m_view.synchronous = m_shots + 1 == m_options.frames;
+          }
+          clearance (m_view, m_field);
+          m_scene.draw (m_view);
+        }
+        ++m_shots;
+        if (!m_options.capture.empty () && finished ()) {
           m_receipt = std::make_shared<Receipt> ();
           m_device.capture_frame (
             [receipt = m_receipt,
@@ -226,14 +395,21 @@ namespace moppe::flight {
               return false;
             if (key >= SDLK_1 && key <= SDLK_3)
               size.limit = 1 + key - SDLK_1;
+            if (key == SDLK_G && !m_growth)
+              grow ();
+            if (m_growth) {
+              if (key == SDLK_SPACE)
+                m_skip = true;
+              continue;
+            }
             if (key == SDLK_SPACE)
               m_paused = !m_paused;
             if (key == SDLK_R) {
-              m_view = tour (m_options.start, !m_options.land.empty ());
+              m_view = tour (m_options.start, from_land ());
               m_free = m_paused = false;
             }
           }
-          if (e.type == SDL_EVENT_MOUSE_MOTION &&
+          if (!m_growth && e.type == SDL_EVENT_MOUSE_MOTION &&
               (e.motion.state & SDL_BUTTON_LMASK)) {
             m_free = true;
             m_view.yaw += e.motion.xrel * 0.003f * heading[u::rad];
@@ -245,7 +421,7 @@ namespace moppe::flight {
           SDL_GetWindowSizeInPixels (window, &w, &h);
         size.width = std::max (0, w);
         size.height = std::max (0, h);
-        if (!w || !h)
+        if (!w || !h || m_growth)
           return true;
 
         const auto* keys = SDL_GetKeyboardState (nullptr);
@@ -259,7 +435,7 @@ namespace moppe::flight {
         if (!m_paused)
           m_view.time += dt;
         if (!m_free) {
-          m_view = tour (m_view.time, !m_options.land.empty ());
+          m_view = tour (m_view.time, from_land ());
           return true;
         }
         const auto angle = 1.45f * seconds_value (dt);
@@ -290,6 +466,26 @@ namespace moppe::flight {
       }
 
     private:
+      static void clearance (View& view, const terrain::ElevationField& field) {
+        const auto at = plan (view.eye);
+        const auto ground =
+          terrain::surface_elevation_value (field (at)) * u::m;
+        view.eye =
+          at_height (at,
+                     std::max (y_of (view.eye),
+                               std::max (ground, view.sea) + 7.0f * u::m));
+      }
+
+      bool from_land () const {
+        return m_generated || !m_options.land.empty ();
+      }
+
+      double elapsed_ms () const {
+        return std::chrono::duration<double, std::milli> (Clock::now () -
+                                                          m_started)
+          .count ();
+      }
+
       struct Receipt {
         std::exception_ptr failure;
         bool saved = false;
@@ -300,6 +496,19 @@ namespace moppe::flight {
       terrain::ElevationField m_field;
       Scene m_scene;
       View m_view;
+      Recipe m_recipe;
+      std::unique_ptr<Formation> m_growth;
+      std::unique_ptr<Preview> m_preview;
+      std::optional<Tiles> m_staged;
+      View m_arrival {};
+      Clock::time_point m_started {};
+      static constexpr seconds_t dissolve = 0.38f * u::s;
+      std::optional<seconds_t> m_fade;
+      seconds_t m_elapsed {};
+      proportion_t m_display {};
+      std::size_t m_seen = 0, m_previews = 0;
+      std::uint64_t m_shots = 0;
+      bool m_skip = false, m_generated = false, m_reported = false;
       std::shared_ptr<Receipt> m_receipt;
       bool m_free = false, m_paused = false;
     };
@@ -308,10 +517,13 @@ namespace moppe::flight {
       if (options.help) {
         std::cout << "atelier-flight [--land FILE.arrows] [--size WxH] "
                      "[--limit 1|2|3] [--start SEC]\n"
+                     "  [--grow [--seed N] [--resolution N] [--world-size KM]\n"
+                     "    [--era 0..40 | --no-preview | --descent]]\n"
                      "  [--frames N] [--step SEC] [--capture OUTPUT.png] "
                      "[--trace]\n"
                      "WASD fly, Q/E lower/raise, Shift boost, arrows or drag "
-                     "to look.\nSpace pauses time, R restarts the tour, "
+                     "to look.\nG grows a new world, Space pauses time "
+                     "or skips the descent.\nR restarts the tour, "
                      "1/2/3 set the frame limit, Esc exits.\n";
         return 0;
       }
@@ -342,7 +554,10 @@ namespace moppe::flight {
         target, adapter.frames_in_flight, options.trace ? trace : nullptr);
       auto last = Clock::now ();
       auto last_submission = last;
+      Cadence cadence;
+      bool survey = target.growing ();
       auto title = last;
+      auto next_map = last;
       Surface::run ([&] {
         const auto now = Clock::now ();
         const auto dt = seconds (
@@ -350,9 +565,28 @@ namespace moppe::flight {
         last = now;
         if (window && !target.input (window.get (), size, dt))
           return false;
+        if (!target.update (dt)) {
+          SDL_Delay (1);
+          last_submission = Clock::now ();
+          return true;
+        }
+        // The survey shares a GPU with the solver. Limit its offers
+        // while allowing input and completed work to make progress.
+        if (target.growing () && now < next_map) {
+          SDL_Delay (1);
+          return true;
+        }
         if (frames.pump (size)) {
+          if (target.growing ())
+            next_map = now + std::chrono::microseconds (16667);
+          if (survey != target.growing ()) {
+            cadence.report (survey ? "survey" : "flight");
+            cadence.reset ();
+            survey = target.growing ();
+          }
+          cadence.submit ();
           last_submission = now;
-          if (options.frames && frames.counts ().submitted >= options.frames)
+          if (target.finished ())
             return false;
         } else if (!size.width || !size.height) {
           SDL_Delay (40);
@@ -368,8 +602,7 @@ namespace moppe::flight {
         }
         if (window && now - title > std::chrono::milliseconds (400)) {
           const auto label = "Moppe  /  Flight Atelier     ·     " +
-                             std::to_string (target.drawing ().patches) +
-                             " patches     ·     " +
+                             target.label () + "     ·     " +
                              std::to_string (size.limit) + " in flight max";
           SDL_SetWindowTitle (window.get (), label.c_str ());
           title = now;
@@ -377,6 +610,7 @@ namespace moppe::flight {
         return true;
       });
       frames.finish ();
+      cadence.report (survey ? "survey" : "flight");
       const auto counts = frames.counts ();
       const auto drawing = target.drawing ();
       std::cerr << "submitted=" << counts.submitted

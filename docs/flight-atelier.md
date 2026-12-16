@@ -3,7 +3,7 @@
 `make flight` builds and runs a separate desktop app. On Linux, enter
 `nix develop` first. The ordinary Moppe entry point stays in place. The
 atelier links NHAL, SDL and small pieces of the project directly. Editing
-the four flight shaders recompiles the embedded stages and relinks this
+the flight shaders recompiles the embedded stages and relinks this
 app without building the world renderer or any generated vehicle models.
 
 Fly the valley with **WASD**, **Q/E** for down/up, **Shift** to accelerate,
@@ -24,6 +24,75 @@ and advances by `--step` seconds per submission (default 1/60).
 `--capture` saves the last frame as a PNG with SDL 3.4 or newer. It
 implies a one-frame run when used alone. A detached CAMetalLayer on Metal
 still acquires drawables. Vulkan uses the device's offscreen images.
+
+## Watch the ground form
+
+Press **G**. A survey of seed 123 turns into a contour map, then a relief
+model, then the landscape at the beginning of the tour. Press **G** again
+after landing to raise the next seed. **Space** skips the remaining camera
+move once the world and first set of pages are ready. **Esc** also works
+during generation.
+
+```sh
+make flight FLIGHT_ARGS="--grow --resolution 2048 --seed 123"
+./build/atelier-flight --resolution 512 --era 16 --capture /tmp/relief.png
+./build/atelier-flight --grow --descent --frames 60 --capture /tmp/flight.png
+MOPPE_OROGENY=cpu MOPPE_THREADS=4 ./build/atelier-flight --resolution 128 --frames 5
+```
+
+* `--seed`, `--resolution` and `--world-size` (kilometres) imply `--grow`.
+  The default is 2048 samples on a side over ten kilometres. Use powers
+  of two from 128 to 4096. `--land` reads an existing world instead.
+* The solver honours `MOPPE_OROGENY=cpu|gpu|gpu-multigrid`. Use small
+  lattices for the CPU reference. Local GPU and multigrid results have
+  their own fingerprints. Use the same backend and parameters to compare
+  runs. The tour uses the finished elevation column before road and river
+  shaping, settlements, plants and the rest of Moppe's world construction.
+* Scripted frames start at the first flight view, regardless of how many
+  frames generation took. `--descent` plays the whole move before the
+  scripted frames. `--era N` inspects one actual survey or evolution step
+  from 0 to 40. It runs the solver through completion and holds that view.
+  `--no-preview` disables the sketch, readbacks and interactive scheduling
+  for a timing control.
+* Compare `height_hash` with `terrain-orogeny-benchmark 512 123 40 1 gpu`
+  for a 512-square run. `ready_ms` measures through delivery of the world.
+  `flight_ms` includes the first tile batch and any camera move. Survey
+  and flight intervals measure time between host submissions, including
+  stalls, over up to the last 4096 intervals. They exclude the first
+  frame and do not measure display refresh.
+
+### Who waits for whom?
+
+[Formation](../atelier/flight/formation.cc) is a second behavioral game.
+Its first rule starts a small survey of the same seed. A second rule
+accepts intermediate surfaces. Both hold off publication of the finished
+world until their last report, even when the host missed several updates
+between polls. The solver's result stays posted through that veto. Pressing
+quit stops and joins the workers before releasing any borrowed storage.
+
+The host alone runs each deck. Two NXT blocking workers take the sketch
+and the full solver. Geology and terrain page batches split their own
+independent work across cores. A worker only offers immutable results. It
+never drives a deck, owns a drawable or uses the foreground command queue.
+The [frame game](../atelier/flight/frames.cc) continues to own all
+presentation, including while the preview is on screen.
+
+[Terrain generation](../atelier/flight/raise.cc) calls the same seeded
+geology and stream-power code as the game. For a GPU run, the solver owns
+a separate headless device. It reduces selected steps with the glacial
+downsampling kernel on that same queue. Only the small map is read back
+at an intermediate step. Large interactive steps break at pass and
+drainage-order boundaries to give graphics a chance to run. Transient
+parameters are re-uploaded after each split. The ordinary baker keeps
+its batch schedule.
+
+The [buffer group](buffer-ownership.md) holds at most sixteen 256-square
+height fields, 4 MiB in total. The first map samples the same geology at
+the preview resolution. Later maps come from completed evolution steps.
+The vertex shader interpolates two received maps. The camera can lag
+the solver and never extrapolates an unseen step. The final field moves
+to independent storage, so the survey and all its loans can disappear
+while the flight continues.
 
 ## What makes the fourth frame legal?
 

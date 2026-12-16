@@ -10,7 +10,7 @@ namespace moppe::terrain {
 #include <orogeny_stages_msl.inc>
 
     nhal::StageCode msl (const char* code) {
-      return { code, {} };
+      return { .msl = code };
     }
   }
 

@@ -16,17 +16,20 @@ target_link_libraries(flight-core PUBLIC mp-units::mp-units
 target_compile_options(flight-core PRIVATE -Wall -Wextra)
 
 if(TARGET moppe-tests)
-  set(flight_tests tests/atelier/flight_test.cc tests/atelier/tiles_test.cc)
+  set(flight_tests tests/atelier/flight_test.cc tests/atelier/tiles_test.cc
+    tests/atelier/formation_test.cc)
   add_executable(atelier-flight-tests EXCLUDE_FROM_ALL
     tests/test_main.cc ${flight_tests})
-  target_link_libraries(atelier-flight-tests PRIVATE flight-core)
+  target_link_libraries(atelier-flight-tests PRIVATE flight-formation)
   target_sources(moppe-tests PRIVATE ${flight_tests})
-  target_link_libraries(moppe-tests PRIVATE flight-core)
+  target_link_libraries(moppe-tests PRIVATE flight-formation)
 endif()
 
 # Only the part of world building that raises and erodes the ground.
 # These kernels are independent of the interactive rules and their tests.
 add_library(flight-formation STATIC EXCLUDE_FROM_ALL
+  atelier/flight/formation.cc
+  atelier/flight/raise.cc
   moppe/map/formation.cc
   moppe/terrain/drainage.cc
   moppe/terrain/fractional_drainage.cc
@@ -40,6 +43,9 @@ add_library(flight-formation STATIC EXCLUDE_FROM_ALL
   ${MOPPE_LOCAL_EVOLUTION_SOURCES})
 target_link_libraries(flight-formation PUBLIC flight-core moppe-nhal-device
   PRIVATE core-math)
+target_include_directories(flight-formation PRIVATE
+  ${MOPPE_NHAL_OROGENY} ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
+target_compile_options(flight-formation PRIVATE -Wall -Wextra)
 add_dependencies(flight-formation ${MOPPE_OROGENY_TARGET})
 set_target_properties(flight-formation PROPERTIES UNITY_BUILD OFF)
 
@@ -49,7 +55,7 @@ set(flight_gen ${CMAKE_CURRENT_BINARY_DIR}/flight-shaders)
 list(GET MOPPE_SDL_SHADERS 0 flight_language)
 list(GET MOPPE_SDL_SHADERS 1 flight_suffix)
 add_library(flight-scene STATIC EXCLUDE_FROM_ALL
-  atelier/flight/scene.cc atelier/flight/shaders.cc
+  atelier/flight/scene.cc atelier/flight/shaders.cc atelier/flight/preview.cc
   moppe/site/genesis.cc)
 target_compile_options(flight-scene PRIVATE -Wall -Wextra)
 target_include_directories(flight-scene PRIVATE ${flight_gen}
@@ -89,7 +95,8 @@ endfunction()
 
 flight_bundle(flight atelier/flight/flight.lisp
   alpine.vertex alpine.fragment alpine_sun.vertex
-  inlet.vertex inlet.fragment vault.vertex vault.fragment)
+  inlet.vertex inlet.fragment vault.vertex vault.fragment
+  reveal.vertex reveal.fragment)
 flight_bundle(genesis moppe/site/shaders/genesis.lisp
   genesis_terrain.vertex genesis_terrain.fragment
   genesis_sky.vertex genesis_sky.fragment)

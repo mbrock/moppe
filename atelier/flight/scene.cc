@@ -7,6 +7,7 @@
 #include <alpine.hh>
 #include <alpine_sun.hh>
 #include <inlet.hh>
+#include <reveal.hh>
 #include <vault.hh>
 
 #include <algorithm>
@@ -195,6 +196,10 @@ namespace moppe::flight {
     m_lake = build (nhal::shaders::inlet::program, code.lake);
     desc.depth_write = false;
     m_sky = build (nhal::shaders::vault::program, code.sky);
+    desc.blend[0] = Blend::alpha;
+    desc.depth_compare = CompareOp::always;
+    m_reveal = build (nhal::shaders::reveal::program, code.reveal);
+    desc.blend[0] = Blend::none;
     desc.color_count = 0;
     desc.depth_write = true;
     desc.depth_compare = CompareOp::less_equal;
@@ -222,7 +227,7 @@ namespace moppe::flight {
         m_device.destroy (texture);
     for (auto buffer : { m_indices, m_atlas })
       m_device.destroy (buffer);
-    for (auto pipeline : { m_light, m_ground, m_lake, m_sky })
+    for (auto pipeline : { m_light, m_ground, m_lake, m_sky, m_reveal })
       m_device.destroy (pipeline);
   }
 
@@ -250,7 +255,12 @@ namespace moppe::flight {
     m_height = h;
   }
 
-  void Scene::draw (const View& view) {
+  void Scene::install (Tiles&& tiles) {
+    m_tiles = std::move (tiles);
+    m_stats = {};
+  }
+
+  void Scene::draw (const View& view, Texture chart, proportion_t opacity) {
     resize ();
     auto& d = m_device;
     const auto eye = plan (view.eye);
@@ -333,6 +343,14 @@ namespace moppe::flight {
       }
       d.set_pipeline (m_sky);
       d.draw (3);
+      if (!reflected && chart) {
+        nhal::shaders::reveal::Reveal reveal {};
+        reveal.set_opacity (opacity);
+        d.set_pipeline (m_reveal);
+        d.set_uniforms (0, reveal);
+        d.set_texture (0, chart);
+        d.draw (3);
+      }
       d.end_render_pass ();
     };
     if (water.count)

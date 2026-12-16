@@ -276,3 +276,21 @@
     (set-output color (vec4 (aerial rgb offset light) 1.0))))
 
 (define-shader-program inlet :vertex inlet-vertex :fragment inlet-fragment)
+
+;;; At the end of the survey both projections have reached the same lens
+;;; and pose. Let the full resolution material and shadows come through.
+(define-shader reveal-fragment
+    (:stage :fragment
+     :inputs ((ndc :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((reveal :uniform-block :binding 0
+                  :members ((opacity :vec4 :components
+                             ((:x :quantity :proportion :unit :one)))))
+                 (chart :texture-2d :binding 0)
+                 (linear-clamp :sampler :binding 0)))
+  (let* ((uv (+ (vec2 0.5 0.5) (* ndc (vec2 0.5 -0.5))))
+         (ink (sample chart linear-clamp uv)))
+    (set-output color (vec4 (swizzle ink :rgb)
+                             (representation (swizzle opacity :x))))))
+
+(define-shader-program reveal :vertex vault-vertex :fragment reveal-fragment)

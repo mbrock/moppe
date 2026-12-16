@@ -29,6 +29,7 @@ namespace moppe::flight {
       { stage (alpine_sun_vertex) },
       { stage (inlet_vertex), stage (inlet_fragment) },
       { stage (vault_vertex), stage (vault_fragment) },
+      { stage (reveal_vertex), stage (reveal_fragment) },
       { stage (genesis_terrain_vertex),
         stage (genesis_terrain_fragment),
         stage (genesis_sky_vertex),

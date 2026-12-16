@@ -25,10 +25,16 @@ namespace moppe::terrain {
   // geological step has been submitted. The height buffer is borrowed
   // until return. A preview may enqueue reads on this same device before
   // the solver reuses it. The domain can change between multigrid levels.
-  using GpuEvolutionProgress = std::function<void (std::uint32_t completed,
-                                                   std::uint32_t total,
-                                                   const TerrainDomain& domain,
-                                                   nhal::Buffer heights)>;
+  struct GpuEvolutionProgress {
+    std::function<void (std::uint32_t completed,
+                        std::uint32_t total,
+                        const TerrainDomain& domain,
+                        nhal::Buffer heights)>
+      step;
+    // Allow a foreground queue to run between expensive passes of a
+    // large step. Batch generation keeps the original submission layout.
+    bool interactive = false;
+  };
 
   // Runs the portable FastFlow orogeny solver on `device` with `shaders`.
   LocalEvolutionBudget

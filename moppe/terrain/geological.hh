@@ -5,6 +5,7 @@
 #include <moppe/terrain/domain.hh>
 
 #include <functional>
+#include <stop_token>
 
 namespace moppe::terrain {
   using ContinentShape = quantity<continent_shape[one], float>;
@@ -16,7 +17,8 @@ namespace moppe::terrain {
 
   GeologicalSections generate_geology (TerrainDomain domain,
                                        Seed seed,
-                                       const GeologicalProgress& progress = {});
+                                       const GeologicalProgress& progress = {},
+                                       std::stop_token stop = {});
 }
 
 #endif

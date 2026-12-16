@@ -18,12 +18,12 @@
       "escapes": 120
     },
     "Developer tools & site": {
-      "share": 70.4,
-      "files": 70,
-      "typed": 753,
-      "raw_float": 260,
+      "share": 71.7,
+      "files": 78,
+      "typed": 806,
+      "raw_float": 262,
       "raw_vector": 56,
-      "escapes": 472
+      "escapes": 486
     },
     "Forest & flora": {
       "share": 95.8,
@@ -115,15 +115,15 @@
     },
     "Terrain & world generation": {
       "share": 93.5,
-      "files": 63,
-      "typed": 2712,
+      "files": 65,
+      "typed": 2713,
       "raw_float": 143,
       "raw_vector": 45,
-      "escapes": 783
+      "escapes": 784
     },
     "Tests": {
       "share": 59.4,
-      "files": 103,
+      "files": 104,
       "typed": 1641,
       "raw_float": 889,
       "raw_vector": 232,

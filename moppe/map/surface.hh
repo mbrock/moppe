@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -131,7 +132,8 @@ namespace moppe::map {
   initialize_terrain (SurfaceGeometry& surface,
                       terrain::Seed seed,
                       meters_t water_datum,
-                      const terrain::GeologicalProgress& progress = {});
+                      const terrain::GeologicalProgress& progress = {},
+                      std::stop_token stop = {});
 
   // Evolve the initialized physical elevations in place.
   terrain::StreamPowerEvolutionReport
