@@ -14,6 +14,10 @@
 #include <sstream>
 #include <string_view>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 namespace moppe::game {
   FrameCapture::FrameCapture (std::string screenshot_path)
       : m_screenshot_path (std::move (screenshot_path)) {}
@@ -69,6 +73,14 @@ namespace moppe::game {
   }
 
   void FrameCapture::after_frame (bool still_taken) {
+#ifdef __EMSCRIPTEN__
+    // Read the canvas after submission, before the browser composites it.
+    if (m_video_plan && m_video_plan->path == "canvas") {
+      EM_ASM (
+        { globalThis['moppeFrame'](Module['canvas'], $0); },
+        m_video_render_frame - 1);
+    }
+#endif
     if (!still_taken)
       return;
     m_screenshot_path.clear ();
@@ -115,6 +127,10 @@ namespace moppe::game {
       static_cast<int> (std::lround (seconds_value (plan.start) * 60.0f));
     if (index < first)
       return;
+#ifdef __EMSCRIPTEN__
+    if (plan.path == "canvas")
+      return;
+#endif
     if (index == first)
       m_video.begin (plan.path, plan.fps, plan.height);
     // A video of a drone flight (`flight` or `river`) is over when the flight

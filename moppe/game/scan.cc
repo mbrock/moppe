@@ -455,13 +455,12 @@ namespace moppe::game {
     return nullptr;
   }
 
-  bool Scanner::marked (Machine machine) const {
-    // At the edges a readable label and the older off-screen cue can
-    // both fit on screen. Give a clickable label priority there too.
-    return std::ranges::any_of (m_tags, [machine] (const ScanTag& tag) {
-      auto* shown = std::get_if<Machine> (&tag.item);
-      return shown && *shown == machine;
-    });
+  const ScanTag* Scanner::mark (Machine machine) const {
+    for (const auto& tag : m_tags)
+      if (auto* shown = std::get_if<Machine> (&tag.item);
+          shown && *shown == machine)
+        return &tag;
+    return nullptr;
   }
 
   void Scanner::captions (render::Renderer& r,

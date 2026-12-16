@@ -1201,7 +1201,7 @@ namespace moppe::game {
       if (state.waymark_count > before) {
         auto& mark = state.waymarks[before];
         if (state.scanning_vehicles && w.point_scan &&
-            (mark.in_view || w.point_scan->marked (machine)))
+            (mark.in_view || w.point_scan->mark (machine)))
           --state.waymark_count;
         else
           mark.alpha *= strength.numerical_value_in (one);

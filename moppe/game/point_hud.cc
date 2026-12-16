@@ -755,13 +755,18 @@ namespace moppe::game {
       }
     } else if (hit && hit->item) {
       const auto& item = *hit->item;
+      // Hovering the vehicle itself can miss its raised scan label.
+      // Keep the hover name only when the scan left a bare diamond.
+      const auto* machine = std::get_if<Machine> (&item);
+      const auto* tag = machine ? m_scan.mark (*machine) : nullptr;
       if (std::holds_alternative<FishingSpot> (item) ||
           std::holds_alternative<Scoop> (item)) {
         ring (hit->at, .24f * u::m, true, true);
         ring (hit->at, .43f * u::m, false, true);
       }
       const auto at = examining ? p.subject : anchor_of (hit->at, item);
-      if (const auto pt = lens.project (at)) {
+      if (const auto pt = lens.project (at);
+          pt && (examining || !tag || !tag->named)) {
         const auto name = name_of (item);
         auto room = 2.f * lens.cx;
         if (examining && lens.cx > lens.cy) {

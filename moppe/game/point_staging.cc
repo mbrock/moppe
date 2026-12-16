@@ -322,13 +322,19 @@ namespace moppe::game {
       }
     }
     const auto left = cues[p.cue] - p.age;
-    if (left > .85f * u::s)
+    constexpr auto aim = .68f * u::s;
+    constexpr auto settle = .12f * u::s;
+    if (!p.cue && !p.hovering)
+      pointer_move (.76f * lens.cx, 1.24f * lens.cy, {}, {});
+    if (left > aim)
       return;
-    const auto blend =
-      smoothing_alpha (10.f / u::s, dt).numerical_value_in (one);
-    pointer_move (p.x + (x - p.x) * blend, p.y + (y - p.y) * blend, {}, {});
+    // Ease out of rest and arrive before pressing. Take a share of the
+    // remaining gap so a moving subject can still be tracked to the tip.
+    const auto before = band (settle, aim, left + dt);
+    const auto remaining = left > settle ? band (settle, aim, left) / before
+                                         : 0.f * dimensionless[one];
+    pointer_move (lerp (x, p.x, remaining), lerp (y, p.y, remaining), {}, {});
     if (left <= seconds_t {}) {
-      pointer_move (x, y, {}, {});
       pointer_button (platform::PointerButton::Primary, true, x, y);
       pointer_button (platform::PointerButton::Primary, false, x, y);
       std::cerr << "point cue " << p.cue << " basket "

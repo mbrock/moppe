@@ -476,11 +476,16 @@ namespace moppe::game {
         // a bright half-cycle even if the driver only taps a key.
         const bool continuing =
           machine == logic.m_signal_machine && now < logic.m_signal_until;
-        if (signals.left || signals.right) {
-          if (!continuing || signals.left != logic.m_signals.left)
+        const bool turning = signals.left || signals.right;
+        const auto lit = logic.signals ();
+        if (turning) {
+          if (!continuing)
             logic.m_signal_start = now;
           logic.m_signal_until = now + 1.2 * u::s;
-        } else if (continuing) {
+        }
+        // Change sides only between flashes. Countersteering must not
+        // throw the amber pool across the road in a single frame.
+        if (continuing && (!turning || lit.left || lit.right)) {
           signals.left = logic.m_signals.left;
           signals.right = logic.m_signals.right;
         }
