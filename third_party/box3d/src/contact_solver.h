@@ -6,6 +6,14 @@
 #include "math_internal.h"
 #include "solver.h"
 
+// This is used to make a contact point fully rigid with no push out for a time of impact.
+// It behaves like a speculative contact point that is slightly offset.
+#define B3_TOI_RIGID_SEPARATION ( 0.01f * B3_LINEAR_SLOP )
+
+// This is used in combination with B3_TOI_RIGID_SEPARATION to avoid making a deeper contact point rigid in a
+// secondary TOI (inner sphere fallback or second triangle). These deeper contact points need the push out.
+#define B3_TOI_RIGID_SEPARATION_LIMIT ( -B3_MESH_REST_OFFSET - B3_LINEAR_SLOP )
+
 typedef struct b3ManifoldConstraintPoint
 {
 	b3Vec3 rA, rB;
@@ -62,13 +70,6 @@ void b3SolveContacts_Overflow( b3StepContext* context );
 void b3ApplyRestitution_Overflow( b3StepContext* context );
 void b3StoreImpulses_Overflow( b3StepContext* context );
 
-void b3PrepareContacts_Mesh( b3SolverBlock block, b3StepContext* context );
-void b3WarmStartContacts_Mesh( b3SolverBlock block, b3StepContext* context );
-void b3PushContacts_Mesh( b3SolverBlock block, b3StepContext* context );
-void b3SolveContacts_Mesh( b3SolverBlock block, b3StepContext* context );
-void b3ApplyRestitution_Mesh( b3SolverBlock block, b3StepContext* context );
-void b3StoreImpulses_Mesh( b3SolverBlock block, b3StepContext* context, int workerIndex );
-
 void b3PrepareContacts_Convex( b3SolverBlock block, b3StepContext* context );
 void b3WarmStartContacts_Convex( b3SolverBlock block, b3StepContext* context );
 void b3PushContacts_Convex( b3SolverBlock block, b3StepContext* context );
@@ -91,3 +92,30 @@ void b3SolveContacts_ConvexW8( b3SolverBlock block, b3StepContext* context );
 void b3ApplyRestitution_ConvexW8( b3SolverBlock block, b3StepContext* context );
 void b3StoreImpulses_ConvexW8( b3SolverBlock block, b3StepContext* context, int workerIndex );
 int b3GetWideContactConstraintByteCountW8( void );
+
+void b3PrepareContacts_MeshWide( b3SolverBlock block, b3StepContext* context );
+void b3WarmStartContacts_MeshWide( b3SolverBlock block, b3StepContext* context );
+void b3PushContacts_MeshWide( b3SolverBlock block, b3StepContext* context );
+void b3SolveContacts_MeshWide( b3SolverBlock block, b3StepContext* context );
+void b3ApplyRestitution_MeshWide( b3SolverBlock block, b3StepContext* context );
+void b3StoreImpulses_MeshWide( b3SolverBlock block, b3StepContext* context, int workerIndex );
+int b3GetWideMeshConstraintByteCount( int simdWidth );
+int b3GetWideMeshManifoldByteCount( int simdWidth );
+
+void b3PrepareContacts_MeshWideW4( b3SolverBlock block, b3StepContext* context );
+void b3WarmStartContacts_MeshWideW4( b3SolverBlock block, b3StepContext* context );
+void b3PushContacts_MeshWideW4( b3SolverBlock block, b3StepContext* context );
+void b3SolveContacts_MeshWideW4( b3SolverBlock block, b3StepContext* context );
+void b3ApplyRestitution_MeshWideW4( b3SolverBlock block, b3StepContext* context );
+void b3StoreImpulses_MeshWideW4( b3SolverBlock block, b3StepContext* context, int workerIndex );
+int b3GetWideMeshConstraintByteCountW4( void );
+int b3GetWideMeshManifoldByteCountW4( void );
+
+void b3PrepareContacts_MeshWideW8( b3SolverBlock block, b3StepContext* context );
+void b3WarmStartContacts_MeshWideW8( b3SolverBlock block, b3StepContext* context );
+void b3PushContacts_MeshWideW8( b3SolverBlock block, b3StepContext* context );
+void b3SolveContacts_MeshWideW8( b3SolverBlock block, b3StepContext* context );
+void b3ApplyRestitution_MeshWideW8( b3SolverBlock block, b3StepContext* context );
+void b3StoreImpulses_MeshWideW8( b3SolverBlock block, b3StepContext* context, int workerIndex );
+int b3GetWideMeshConstraintByteCountW8( void );
+int b3GetWideMeshManifoldByteCountW8( void );
