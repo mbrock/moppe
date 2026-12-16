@@ -34,6 +34,8 @@ namespace moppe::game {
     // publication stays with the worker until playback can take it.
     SurveyImage previous, image;
     render::Survey view;
+    SurveyChart roads;
+    opacity_t ink {};
   };
 
   // The finished-world cache directory this package carries, or empty when

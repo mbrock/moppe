@@ -1,0 +1,36 @@
+#ifndef MOPPE_GAME_MAP_VECTORS_INK_HH
+#define MOPPE_GAME_MAP_VECTORS_INK_HH
+
+#include <moppe/gfx/math.hh>
+#include <moppe/render/curves.hh>
+
+#include <vector>
+
+// The sheet and the rising relief use different projections. After
+// projection their roads are the same stroke in logical display points.
+namespace moppe::game::map_vec {
+  struct ScreenPt {
+    points_t x {};
+    points_t y {};
+    points_t hw {};
+  };
+
+  std::vector<ScreenPt>
+  decimate_screen_polyline (const std::vector<ScreenPt>&, bool, points_t);
+  void smooth_screen_polyline (std::vector<ScreenPt>&, bool, int);
+  void emit_spline_curves (render::CurveList& out,
+                           const std::vector<ScreenPt>& pts,
+                           bool closed,
+                           DisplayColor fill,
+                           opacity_t fill_alpha,
+                           const render::CurveClip& clip,
+                           points_t width_add = 0.0f * u::pt,
+                           points_t dash_period = 0.0f * u::pt,
+                           points_t dash_on = 0.0f * u::pt,
+                           points_t dash_phase0 = 0.0f * u::pt,
+                           DisplayColor casing = {},
+                           opacity_t casing_alpha = 0.0f * opacity[one],
+                           points_t casing_extra = 0.0f * u::pt);
+}
+
+#endif

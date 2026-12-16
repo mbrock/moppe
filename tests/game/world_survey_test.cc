@@ -1,3 +1,4 @@
+#include <moppe/game/place_names.hh>
 #include <moppe/game/world_survey.hh>
 
 #include <tests/test.hh>
@@ -111,4 +112,63 @@ MOPPE_TEST (survey_relief_does_not_overshoot_a_rising_mountain) {
   const meters_t model = ((1.f - weight) * 5.f + weight * 1200.f) * u::m *
                          relief.gain.numerical_value_in (one);
   MOPPE_CHECK_NEAR (meters_value (model), 170.f, .001f);
+}
+
+MOPPE_TEST (the_survey_pin_lands_on_the_drawn_triangles_at_the_seam) {
+  using terrain::surface_elevation_point;
+  const std::array heights { surface_elevation_point (0.f * u::m),
+                             surface_elevation_point (40.f * u::m),
+                             surface_elevation_point (60.f * u::m),
+                             surface_elevation_point (100.f * u::m) };
+  const render::Survey v { .before = heights,
+                           .after = heights,
+                           .side = 2,
+                           .sea_level = surface_elevation_point (20.f * u::m) };
+  // Sea at vertex zero. The diagonal runs from 40 to 60.
+  MOPPE_CHECK_NEAR (
+    meters_value (v.elevation (plan_position (625, 625))), 35.f, .001f);
+  MOPPE_CHECK_NEAR (
+    meters_value (v.elevation (plan_position (1875, 1875))), 75.f, .001f);
+  MOPPE_CHECK_NEAR (
+    meters_value (v.elevation (plan_position (-625, 2500))), 70.f, .001f);
+  MOPPE_CHECK (v.elevation (plan_position (5500, -4500)) ==
+               v.elevation (plan_position (500, 500)));
+}
+
+MOPPE_TEST (the_relief_finds_the_signed_trailhead_of_its_own_world) {
+  using namespace moppe::tests::survey;
+  WorldSurvey survey (recipe ());
+  terrain::RoadNetwork net;
+  net.places.push_back ({ .kind = terrain::RoadPlace::Kind::Trailhead,
+                          .at = plan_position (10040, 3500) });
+  terrain::Road road;
+  road.loop = true;
+  road.points = { plan_position (9980, 3500),
+                  plan_position (10002, 3500),
+                  plan_position (10040, 3500) };
+  net.roads.push_back (road);
+  road.kind = terrain::Road::Kind::Footpath;
+  net.roads.push_back (road);
+  road.kind = terrain::Road::Kind::Road;
+  road.abandoned = 2.f * astronomy::Julian_year;
+  net.roads.push_back (road);
+  auto chart = survey.trace (net);
+  MOPPE_CHECK (chart->name == name_places (net, 123).front ());
+  MOPPE_CHECK (chart->lines.size () == 1 && chart->lines.front ().main);
+  MOPPE_CHECK (chart->lines.front ().points.back () ==
+               plan_position (5020, 1750));
+  MOPPE_CHECK (chart->home == plan_position (20, 1750));
+  SurveyPlayback playback;
+  const auto surface = sheet (survey, 1100, Source::surface);
+  auto start = playback.frame (surface, {}, chart.get ());
+  MOPPE_CHECK (playback.ink == opacity_t {});
+  auto v = start;
+  for (int i = 1; i <= 80; ++i)
+    v = playback.frame (surface, i * .05f * u::s, chart.get ());
+  MOPPE_CHECK (v.centre == *chart->home);
+  MOPPE_CHECK (playback.ink == 1.f * opacity[one]);
+  MOPPE_CHECK_NEAR (meters_value (y_of (v.target ())),
+                    meters_value (v.elevation (*chart->home)),
+                    .001f);
+  MOPPE_CHECK (v.distance < start.distance);
 }

@@ -1,6 +1,8 @@
 #include <moppe/game/heads_up.hh>
+#include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/world_loading.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -9,6 +11,164 @@
 
 namespace moppe::game {
   namespace {
+    // Project the same exaggerated triangles the relief pass draws.
+    // Roads are sparse and already thinned in model metres. Keep the
+    // lettering and hairline casings in native display points.
+    void road_plate (render::CurveList& ink,
+                     render::TextList& text,
+                     const Hud& hud,
+                     const LoadingStatus& loading,
+                     points_t width,
+                     points_t height,
+                     points_t unit,
+                     points_t bottom) {
+      if (!loading.roads || loading.ink <= opacity_t {} || !loading.view.side)
+        return;
+      const auto& view = loading.view;
+      const auto& roads = *loading.roads;
+      const auto lens = render::survey_axes (
+        view.target (), view.bearing, view.tilt, view.distance);
+      const points_t focal =
+        .5f * height / std::tan (.5f * view.fov.numerical_value_in (u::rad));
+      const auto extent = plan_extent (view.width, view.width);
+      using Point = std::pair<points_t, points_t>;
+      const auto on_plate = [&] (plan_position_t p) -> std::optional<Point> {
+        const auto d = position_value (at_height (p, view.elevation (p))) -
+                       position_value (lens.eye);
+        const auto depth = dot (d, direction_value (lens.forward));
+        if (depth <= 2.f)
+          return {};
+        return Point {
+          .5f * width + focal * (dot (d, direction_value (lens.right)) / depth),
+          .5f * height - focal * (dot (d, direction_value (lens.up)) / depth)
+        };
+      };
+      const auto alpha = opacity_value (loading.ink);
+      const DisplayColor dark (.071f, .103f, .106f);
+      const DisplayColor ivory (1.f, .95f, .76f);
+      const DisplayColor amber (1.f, .745f, .33f);
+      // Paint all the casings first, so joins and crossings are open.
+      render::CurveList fills;
+      std::vector<map_vec::ScreenPt> run;
+      for (const auto& road : roads.lines) {
+        const auto flush = [&] {
+          if (run.size () >= 2) {
+            auto pts =
+              map_vec::decimate_screen_polyline (run, false, 2.4f * unit);
+            map_vec::smooth_screen_polyline (pts, false, 1);
+            map_vec::emit_spline_curves (
+              ink, pts, false, dark, .60f * loading.ink, {}, .6f * unit);
+            map_vec::emit_spline_curves (fills,
+                                         pts,
+                                         false,
+                                         road.main ? amber : ivory,
+                                         (road.main ? .99f : .89f) *
+                                           loading.ink,
+                                         {});
+          }
+          run.clear ();
+        };
+        const points_t stroke = (road.main ? .84f : .49f) * unit;
+        std::optional<Point> previous;
+        plan_position_t last {};
+        for (const auto& p : road.points) {
+          const auto here = terrain::nearest_image (p, view.centre, extent);
+          const auto point = on_plate (here);
+          if (point && previous &&
+              abs (x_of (here - last)) <= .5f * view.width &&
+              abs (z_of (here - last)) <= .5f * view.width) {
+            const auto [x, y] = *previous;
+            const auto [u, v] = *point;
+            const auto margin = 3.f * unit;
+            if (std::min (x, u) <= width + margin &&
+                std::max (x, u) >= -margin &&
+                std::min (y, v) <= height + margin &&
+                std::max (y, v) >= -margin) {
+              if (run.empty ())
+                run.push_back ({ x, y, stroke });
+              run.push_back ({ u, v, stroke });
+            } else
+              flush ();
+          } else
+            flush ();
+          previous = point;
+          last = here;
+        }
+        flush ();
+      }
+      ink.append (fills);
+
+      if (!roads.home || !hud.font ())
+        return;
+      const auto centre = on_plate (*roads.home);
+      if (!centre)
+        return;
+      const auto [x, y] = *centre;
+      render::TextStyle style {
+        .size = points_value (std::max (11.f * u::pt, 14.5f * unit)),
+        .red = 1.f,
+        .green = .98f,
+        .blue = .87f,
+        .alpha = alpha,
+        .tracking = .045f,
+      };
+      const auto span = .5f * hud.font ()->measure (roads.name, style) * u::pt;
+      if (x < span + 8.f * unit || x > width - span - 8.f * unit ||
+          y < 46.f * unit || y > bottom - 14.f * unit)
+        return;
+      // A survey nail and the name on the road signs in the game.
+      const auto line = [&] (points_t a,
+                             points_t b,
+                             points_t c,
+                             points_t d,
+                             points_t radius,
+                             DisplayColor color) {
+        ink.add_line (points_value (x + a),
+                      points_value (y + b),
+                      points_value (x + c),
+                      points_value (y + d),
+                      points_value (radius),
+                      color,
+                      alpha,
+                      {},
+                      0,
+                      0,
+                      0,
+                      dark,
+                      .69f * alpha,
+                      points_value (.94f * unit));
+      };
+      line ({}, -19.f * unit, {}, {}, .95f * unit, ivory);
+      line (-.01f * unit, {}, .01f * unit, {}, 5.1f * unit, ivory);
+      line (-.01f * unit,
+            {},
+            .01f * unit,
+            {},
+            3.f * unit,
+            DisplayColor (.92f, .25f, .095f));
+      // A dark stroke behind the letters keeps fine lines from running
+      // through them, even as the lens orbits across the roads.
+      const auto baseline = y - 25.f * unit;
+      const auto size = style.size * u::pt;
+      const auto mid = points_value (baseline - .34f * size);
+      ink.add_line (points_value (x - span),
+                    mid,
+                    points_value (x + span),
+                    mid,
+                    points_value (.72f * size),
+                    dark,
+                    .87f * alpha,
+                    {},
+                    0,
+                    0,
+                    0,
+                    amber,
+                    .66f * alpha,
+                    points_value (.67f * unit));
+      hud.draw_shaded (
+        text, x, baseline, roads.name, style, render::TextAlign::Center);
+    }
+
     // Place north just as the survey lens projects it at the centre
     // of the map, including the foreshortening of a pitched view.
     void compass (render::CurveList& ink,
@@ -117,6 +277,9 @@ namespace moppe::game {
         dl.end ();
       };
     const auto horizon = base - 34.f * g;
+    road_plate (curves, text, hud, loading, w, h, g, horizon);
+    renderer.draw_hud_curves (curves);
+    curves.clear ();
     const auto dark = .71f * opacity[one];
     shade (base - 155.f * g, horizon, {}, dark);
     shade (horizon, h, dark, .91f * opacity[one]);

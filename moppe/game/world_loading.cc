@@ -95,6 +95,7 @@ namespace moppe::game {
       std::vector<LoadingEvent> events;
       std::unique_ptr<GeneratedWorld> completed_world;
       SurveyImage image;
+      SurveyChart roads;
     };
 
     void reset (const terrain::WorldRecipe& recipe, bool show_survey) {
@@ -135,6 +136,14 @@ namespace moppe::game {
         const std::lock_guard lock (mutex);
         shared.image = std::move (image);
       }
+    }
+
+    void trace (const terrain::RoadNetwork& network) {
+      if (!survey)
+        return;
+      auto roads = survey->trace (network);
+      const std::lock_guard lock (mutex);
+      shared.roads = std::move (roads);
     }
 
     void publish_completed (std::unique_ptr<GeneratedWorld> world) {
@@ -342,6 +351,7 @@ namespace moppe::game {
               job.params, recipe, bundled, cache_load_mode, preview_surface)) {
           std::cerr << "moppe: world cache: bundled=" << bundled << " in "
                     << seconds_value (state.elapsed ()) << " s" << std::endl;
+          state.trace (world->roads ());
           state.publish_completed (std::move (world));
           return;
         }
@@ -413,6 +423,7 @@ namespace moppe::game {
                                     preview_surface)) {
           world->set_evolution_backend (backend);
           std::cerr << "moppe: world cache: local=" << world_cache << std::endl;
+          state.trace (world->roads ());
           state.report ("Reading the saved world",
                         "Reusing terrain, water, routes, and forest plan");
           state.publish_completed (std::move (world));
@@ -476,6 +487,7 @@ namespace moppe::game {
       terrain::RouteGraph route_graph;
       auto [roads, use] =
         form_world_roads (surface, recipe, trails, &build_cache, &route_graph);
+      state.trace (roads);
       log_memory_phase ("gen.roads");
       Hydrology hydrology = analyze_hydrology (
         surface,
@@ -640,6 +652,7 @@ namespace moppe::game {
     m_playback = {};
     const std::lock_guard lock (m_state->mutex);
     m_state->shared.image.reset ();
+    m_state->shared.roads.reset ();
   }
 
   LoadingStatus WorldLoading::status () {
@@ -649,8 +662,10 @@ namespace moppe::game {
     // Copying a third map here while a blend is in progress could
     // deprive the worker of the slot needed for its final surface.
     const auto now = state.elapsed ();
-    const auto view = m_surveying ? m_playback.frame (state.shared.image, now)
-                                  : render::Survey {};
+    const auto view =
+      m_surveying
+        ? m_playback.frame (state.shared.image, now, state.shared.roads.get ())
+        : render::Survey {};
     return {
       .title = state.shared.title,
       .detail = state.shared.detail,
@@ -661,6 +676,8 @@ namespace moppe::game {
       .previous = m_playback.from,
       .image = m_playback.to,
       .view = view,
+      .roads = state.shared.roads,
+      .ink = m_playback.ink,
     };
   }
 }

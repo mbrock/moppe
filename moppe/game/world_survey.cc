@@ -1,5 +1,8 @@
 #include <moppe/game/world_survey.hh>
 
+#include <moppe/game/place_names.hh>
+#include <moppe/terrain/torus.hh>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -72,6 +75,49 @@ namespace moppe::game {
     });
   }
 
+  SurveyChart WorldSurvey::trace (const terrain::RoadNetwork& network) const {
+    // Drop footpaths, ruins and most of the redundant samples on long
+    // straights. The original points remain in the world for driving.
+    const auto& recipe = m_bank->recipe;
+    const auto period =
+      terrain::TerrainDomain (side (), side (), recipe.extent ()).period_x ();
+    const auto scale = scalar_value (render::Survey::width / period);
+    const auto project = [scale] (plan_position_t p) {
+      return plan_position (x_of (p) * scale, z_of (p) * scale);
+    };
+    constexpr auto width = render::Survey::width;
+    const auto dimensions = plan_extent (width, width);
+    auto chart = std::make_shared<SurveyRoads> ();
+    for (std::size_t i = 0; i < network.places.size (); ++i) {
+      const auto& place = network.places[i];
+      if (place.kind != terrain::RoadPlace::Kind::Trailhead)
+        continue;
+      chart->home = terrain::wrap (project (place.at), dimensions);
+      chart->name = name_places (network, recipe.seed ().value)[i];
+      break;
+    }
+    for (const auto& road : network.roads) {
+      if (road.kind != terrain::Road::Kind::Road || road.abandoned > age_t {} ||
+          road.points.size () < 2)
+        continue;
+      const bool main = road.loop || road.tier == terrain::WayTier::Highway;
+      auto a = project (road.points.front ());
+      SurveyRoads::Line line { { a }, main };
+      for (std::size_t i = 1; i < road.points.size (); ++i) {
+        const auto b = project (road.points[i]);
+        const auto d = b - a;
+        if (i + 1 < road.points.size () && dot (d, d) < 70.f * u::m2)
+          continue;
+        if (b != a)
+          line.points.push_back (b);
+        a = b;
+      }
+      if (line.points.size () > 1)
+        chart->lines.push_back (std::move (line));
+    }
+    return chart;
+  }
+
   SurveyImage WorldSurvey::surface (const map::SurfaceGeometry& s) const {
     return record (SurveyMap::Source::surface, [&] (auto out) {
       terrain::reduce_elevations (spatial::get<terrain::surface_elevation> (s),
@@ -107,7 +153,8 @@ namespace moppe::game {
   }
 
   render::Survey SurveyPlayback::frame (const SurveyImage& image,
-                                        seconds_t now) {
+                                        seconds_t now,
+                                        const SurveyRoads* chart) {
     const auto weight = follow (image, now);
     if (!to)
       return {};
@@ -126,18 +173,39 @@ namespace moppe::game {
     drift += std::clamp (now - last_frame, seconds_t {}, .064f * u::s);
     last_frame = now;
     const auto t = seconds_value (drift);
-    return { .before = from->heights,
-             .after = to->heights,
-             .side = to->side,
-             .revision = revision,
-             .sea_level = sea,
-             .before_gain = gain (from),
-             .after_gain = gain (to),
-             .contour = 20.f * u::m,
-             .bearing = (.14f + .036f * t) * heading[si::radian],
-             .tilt = (1.24f - .5f * (1.f - std::exp (-.26f * t))) *
-                     inclination[si::radian],
-             .weight = weight,
-             .elapsed = now };
+    render::Survey view { .before = from->heights,
+                          .after = to->heights,
+                          .side = to->side,
+                          .revision = revision,
+                          .sea_level = sea,
+                          .before_gain = gain (from),
+                          .after_gain = gain (to),
+                          .contour = 20.f * u::m,
+                          .bearing = (.14f + .036f * t) * heading[si::radian],
+                          .tilt = (1.24f - .5f * (1.f - std::exp (-.26f * t))) *
+                                  inclination[si::radian],
+                          .weight = weight,
+                          .elapsed = now };
+    if (chart && to->source == SurveyMap::Source::surface) {
+      if (!found)
+        found = drift;
+      const auto age = drift - *found;
+      const auto settle = [age] (seconds_t duration) {
+        const auto t = std::clamp (scalar_value (age / duration), 0.f, 1.f);
+        return t * t * (3.f - 2.f * t);
+      };
+      ink = settle (.63f * u::s) * opacity[one];
+      if (chart->home) {
+        const auto d = *chart->home - view.centre;
+        const auto reach = hypot (x_of (d), z_of (d));
+        const auto t = settle (.94f * u::s + reach / (1540.f * u::m / u::s));
+        view.centre = view.centre + d * t;
+        const auto ground =
+          view.elevation (*chart->home) - view.relief ().level (view.sea_level);
+        view.aim_above_sea += (ground - view.aim_above_sea) * t;
+        view.distance -= 430.f * u::m * t;
+      }
+    }
+    return view;
   }
 }

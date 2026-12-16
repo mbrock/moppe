@@ -44,6 +44,13 @@ have been read. The sketch is labelled separately and the progress line
 reports actual work. The last plate comes from the full-size terrain.
 Gameplay waits for the single completed world.
 
+Once the builder has the road network it publishes a compact chart
+of active roads. The camera settles over the seed's named trailhead.
+The stroke and the terrain use the same camera axes. The map projects
+its marks onto the two triangles of each visible cell, including the
+ocean clamp, height blend and wrapped copies. It then uses the map
+sheet's smooth Slug splines at display resolution.
+
 The publisher has four slots of at most 256² elevations (1 MiB total).
 Two can be visible, one waiting and one being filled. The viewer selects
 its pair under the progress lock. A newer plate can replace a waiting one

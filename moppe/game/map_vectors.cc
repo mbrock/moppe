@@ -1,4 +1,6 @@
 #include <moppe/game/map_vectors.hh>
+
+#include <moppe/game/map_vectors_ink.hh>
 #include <moppe/profile.hh>
 
 #include <algorithm>
@@ -72,12 +74,6 @@ namespace moppe::game {
     meters_t view_padding (const MapViewTransform& v) {
       return 0.08f * std::max (v.span_x, v.span_z) + 120.0f * u::m;
     }
-
-    struct ScreenPt {
-      points_t x {};
-      points_t y {};
-      points_t hw {};
-    };
 
     ScreenPt project (const MapViewTransform& v,
                       meters_t dx,
@@ -173,13 +169,13 @@ namespace moppe::game {
                              DisplayColor fill,
                              opacity_t fill_alpha,
                              const render::CurveClip& clip,
-                             points_t width_add = 0.0f * u::pt,
-                             points_t dash_period = 0.0f * u::pt,
-                             points_t dash_on = 0.0f * u::pt,
-                             points_t dash_phase0 = 0.0f * u::pt,
-                             DisplayColor casing = {},
-                             opacity_t casing_alpha = 0.0f * opacity[one],
-                             points_t casing_extra = 0.0f * u::pt) {
+                             points_t width_add,
+                             points_t dash_period,
+                             points_t dash_on,
+                             points_t dash_phase0,
+                             DisplayColor casing,
+                             opacity_t casing_alpha,
+                             points_t casing_extra) {
       const std::size_t n = pts.size ();
       if (n < 2)
         return;

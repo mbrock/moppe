@@ -185,7 +185,7 @@ namespace moppe::nhal::world {
     const auto viewport = m_frame.viewport_pixels ();
     // Scale each region to a 5 km wide model. The contour interval
     // and all source heights remain in world metres.
-    constexpr meters_t period = 5000.f * u::m;
+    constexpr meters_t period = render::Survey::width;
     if (!m_survey || m_survey_side != survey.side) {
       const auto& s = m_frame.shaders ();
       const site::GenesisShaders code { s.genesis_terrain[0],
@@ -212,9 +212,9 @@ namespace moppe::nhal::world {
     view.exaggeration = relief.gain;
     view.heading = survey.bearing;
     view.pitch = survey.tilt;
-    view.target = at_height (plan_position (period / 2.f, period / 2.f),
-                             relief.level (survey.sea_level) + 86.f * u::m);
-    view.distance = 2440.f * u::m;
+    view.target = survey.target ();
+    view.distance = survey.distance;
+    view.fov_y = render::Survey::fov;
     view.contour = survey.contour;
     view.seconds = survey.elapsed;
     m_survey->record (view, relief.weight, {}, viewport);
