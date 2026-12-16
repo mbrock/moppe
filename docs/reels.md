@@ -195,6 +195,31 @@ tools/reel film/adventure.toml --cut day --rescore \
   --audio build/adventure/day.wav
 ```
 
+## Compare the same shot with and without mesh rays
+
+On a ray-query device, use the same build and world for both takes.
+Keep the camera, clock, render scale and reconstruction settings fixed.
+
+```sh
+for light in terrain mesh; do
+  tools/reel film/homeward.toml --layout tall --lighting "$light" \
+    --work "build/compare-$light" --takes supper --fresh || break
+done
+```
+
+Look at the fire ring just below the pan at 12.3 seconds. Terrain lighting
+already gathers light from the screen and surrounding ground. Mesh queries
+add nearby opaque objects and tree trunks to those tests. The beams in the
+mist and the shafts of sunlight are separate effects.
+
+`--lighting` overrides the lighting of every selected take and checks the
+renderer log before accepting a new or cached recording. A request for
+`mesh` fails if the device selects terrain. A short shot or an empty sky
+can have no timed queries. The editor warns in that case. To check for
+work actually submitted, look for `ray queries=` in the take's GPU timings.
+Keep the logs with the movies and repeat the flag during `--edit-only`.
+Omitting the flag keeps the shot list's original settings and fallbacks.
+
 ## Write another shot list
 
 Copy the TOML to a new name. The filename chooses the default work folder.

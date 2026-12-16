@@ -1,5 +1,5 @@
 """Test the shot list, cache and actual video pipe without the game."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 reel = runpy.run_path(str(Path(__file__).with_name("reel")))
 timeline = reel["timeline"]
@@ -82,6 +83,57 @@ class ReelTest(unittest.TestCase):
     self.assertEqual(list(reel["short_shots"](changes, shots)),
                      [(2, "pan", 304), (49, "pan", 398), (93, "cork", 143)])
     self.assertFalse(list(reel["short_shots"]([12] * 100, shots)))
+
+  def test_lighting_override_keeps_the_same_camera_and_script(self):
+    self.book["take"]["sign"]["env"] = {"GI": "trace"}
+    original, script = recipe(self.book, "sign", "tall")
+    for mode, gi in (("mesh", "trace"), ("terrain", "terrain")):
+      env, args = recipe(self.book, "sign", "tall", mode)
+      self.assertEqual(env, dict(original, GI=gi, NHAL_TIMINGS="1"))
+      self.assertEqual(args, script)
+    self.assertEqual(recipe(self.book, "sign", "tall"), [original, script])
+
+  def test_mesh_rejects_a_fallback_and_preserves_a_good_take(self):
+    with tempfile.TemporaryDirectory() as temp, redirect_stdout(io.StringIO()):
+      work = Path(temp)
+      directory = work / "tall"
+      directory.mkdir()
+      video = directory / "sign.mp4"
+      video.write_bytes(b"old movie")
+      receipt = video.with_suffix(".json")
+      receipt.write_text(json.dumps(recipe(self.book, "sign", "tall", "mesh")))
+      log = video.with_suffix(".log")
+      opt = SimpleNamespace(lighting="mesh", fresh=False, edit_only=True)
+      record = reel["record"]
+      with self.assertRaisesRegex(ValueError, "no lighting report"):
+        record(work, self.book, "sign", "tall", opt)
+      fallback = "moppe: bounce lighting terrain\n"
+      log.write_text(fallback)
+      with self.assertRaisesRegex(ValueError, "got terrain"):
+        record(work, self.book, "sign", "tall", opt)
+      selected = "moppe: bounce lighting mesh\n"
+      log.write_text(selected)
+      with redirect_stderr(io.StringIO()) as warning:
+        reel["check_lighting"](log, "mesh")
+      self.assertIn("no timed ray queries", warning.getvalue())
+      log.write_text(selected + "NHAL: disabling unavailable Vulkan ray queries")
+      with self.assertRaisesRegex(ValueError, "lost ray query support"):
+        reel["check_lighting"](log, "mesh")
+      good = selected + "moppe: NHAL GPU ms: ray queries=0.1 total=8\n"
+      log.write_text(good)
+
+      def recapture(args, **kw):
+        self.assertEqual(kw["env"]["MOPPE_GI"], "trace")
+        kw["stdout"].write(fallback)
+        return subprocess.CompletedProcess(args, 0)
+
+      opt.fresh, opt.edit_only = True, False
+      with patch.object(subprocess, "run", recapture):
+        with self.assertRaisesRegex(RuntimeError, "got terrain"):
+          record(work, self.book, "sign", "tall", opt)
+      self.assertEqual(video.read_bytes(), b"old movie")
+      self.assertEqual(log.read_text(), good)
+      self.assertEqual(video.with_suffix(".failed.log").read_text(), fallback)
 
   def test_input_belongs_to_window_and_cache_belongs_to_take(self):
     for layout, click, height in (("tall", "216 402", "1536"),

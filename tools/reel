@@ -140,11 +140,13 @@ def pointer_script(commands, reference, window):
   return result
 
 
-def recipe(book, name, layout):
+def recipe(book, name, layout, lighting=None):
   take = book["take"][name]
   window, _, height = SIZES[layout]
   env = {**book.get("env", {}), "VIDEO_HEIGHT": str(height),
          **take.get("env", {})}
+  if lighting:
+    env.update(GI="trace" if lighting == "mesh" else lighting, NHAL_TIMINGS="1")
   args = [take.get("scene", name), "--seconds", str(take["seconds"]),
           "--clock", str(take["clock"]), "--size", window, "--fps", str(FPS)]
   if "start" in take:
@@ -232,12 +234,36 @@ def check_edit(path, layout, shots):
     *FFMPEG, "-i", path, "-map", "0:a", "-c", "copy", "-f", "hash", "-"])
 
 
+def check_lighting(log, lighting):
+  """The GI setting is a request. Only the renderer knows the chosen path."""
+  if not lighting:
+    return
+  lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
+  prefix = "moppe: bounce lighting "
+  paths = {s.removeprefix(prefix).strip() for s in lines
+           if s.startswith(prefix)}
+  if paths != {lighting}:
+    actual = ", ".join(sorted(paths)) or "no lighting report"
+    raise ValueError(f"{log.stem}: requested {lighting}, got {actual}")
+  if lighting == "mesh":
+    failures = ("ray queries unavailable",
+                "disabling unavailable Vulkan ray queries",
+                "using terrain lighting after ray allocation failed")
+    if any(message in s for message in failures for s in lines):
+      raise ValueError(f"{log.stem}: renderer lost ray query support")
+    if not any(" ray queries=" in s for s in lines):
+      # Short clips can end before the first timing sample. A camera
+      # facing open sky can also have no geometry to intersect.
+      print(f"{log.stem}: mesh enabled, no timed ray queries", file=sys.stderr)
+
+
 def record(work, book, name, layout, options):
   directory = work / layout
   directory.mkdir(parents=True, exist_ok=True)
   video = directory / (name + ".mp4")
   receipt = video.with_suffix(".json")
-  switches, args = recipe(book, name, layout)
+  log = video.with_suffix(".log")
+  switches, args = recipe(book, name, layout, options.lighting)
   signature = [switches, args]
   # Save the camera moves as well as the file name. A new lens, control
   # script or light invalidates just this source, a trim invalidates none.
@@ -246,6 +272,7 @@ def record(work, book, name, layout, options):
   count = frames(book["take"][name]["seconds"])
   if (not options.fresh and video.is_file() and receipt.is_file() and
       json.loads(receipt.read_text()) == signature):
+    check_lighting(log, options.lighting)
     check_video(video, layout, count)
     return video
   if options.edit_only:
@@ -256,16 +283,28 @@ def record(work, book, name, layout, options):
          or k in ("MOPPE_BUILD_DIR", "MOPPE_CACHE_DIR", "MOPPE_FFMPEG",
                   "MOPPE_ASSETS", "MOPPE_LANDS_DIR")}
   env.update({"MOPPE_" + k: str(v) for k, v in switches.items()})
-  log = video.with_suffix(".log")
   with tempfile.TemporaryDirectory(dir=directory) as tmp:
     new = Path(tmp) / video.name
-    with log.open("w") as out:
+    # A failed retake must not change the lighting evidence for a
+    # previously verified clip.
+    pending = Path(tmp) / log.name if video.exists() else log
+    with pending.open("w") as out:
       run = subprocess.run([ROOT / "tools/record", new, *args], cwd=ROOT,
                            env=env, stdout=out, stderr=subprocess.STDOUT)
-    if run.returncode:
-      raise RuntimeError(f"recording failed, see {log}")
-    check_video(new, layout, count)
+    try:
+      if run.returncode:
+        raise RuntimeError("recording failed")
+      check_lighting(pending, options.lighting)
+      check_video(new, layout, count)
+    except (ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+      failed = log
+      if pending != log:
+        failed = video.with_suffix(".failed.log")
+        pending.replace(failed)
+      raise RuntimeError(f"{error}, see {failed}") from error
     new.replace(video)
+    if pending != log:
+      pending.replace(log)
     receipt.write_text(json.dumps(signature) + "\n")
   return video
 
@@ -468,6 +507,8 @@ def main():
                                formatter_class=argparse.RawTextHelpFormatter)
   ap.add_argument("book", type=Path)
   ap.add_argument("--layout", choices=["both", *SIZES], default="both")
+  ap.add_argument("--lighting", choices=["terrain", "mesh"],
+                  help="override all takes and verify the renderer's choice")
   ap.add_argument("--work", type=Path, help="override build/<book>")
   ap.add_argument("--titles", type=Path,
                   help="opening credits layer made with tools/reel-titles")
@@ -490,6 +531,9 @@ def main():
   reuse.add_argument("--fresh", action="store_true", help="replace footage")
   reuse.add_argument("--edit-only", action="store_true", help="never run Moppe")
   opt = ap.parse_args()
+  if opt.lighting and (opt.review or opt.check or opt.rescore or opt.plan
+                       or opt.share_mb is not None):
+    ap.error("--lighting applies to recording or editing source takes")
   if opt.titles and (opt.layout == "both" or opt.takes or opt.rescore
                      or opt.share_mb is not None or opt.review or opt.check):
     ap.error("--titles needs a single --layout and a full edit")
