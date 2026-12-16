@@ -1,0 +1,16 @@
+# Behavioral scenarios
+
+[RFC-0007](../../rfcs/0007-behavioral-scenarios.md) ranks decisions at the
+start of this track. Follow a requirement through its tests to see which
+rule now owns it. Keep work-item status in the items, not in the rankings.
+
+| Player question | Experiment |
+| --- | --- |
+| What does the map button do when I open a route? | [BHV-001: One road decision](items/BHV-001-fingerpost.md) |
+| Can a postcard keep steering after I take over? | [BHV-002: Steering authority](items/BHV-002-steering.md) |
+| Who decides whether I still have a seat? | [BHV-003: Passenger arbitration](items/BHV-003-passenger.md) |
+| Can a second fire claim my pan? | [BHV-004: Supper across restore](items/BHV-004-supper.md) |
+
+Run `make plan` to validate the graph. In an orb, load the development
+shell and Mesa with `eval "$(~/.local/bin/moppe-devenv)"` before building
+`moppe-tests`. Run the named cases in each item, then the full suite.

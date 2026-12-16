@@ -1,6 +1,8 @@
 # RFC-0007: Behavioral scenarios across the engine
 
-Status: proposed. Baseline: `e86186cf`, 16 December 2026.
+Status: accepted for incremental experiments. Baseline: `e86186cf`,
+16 December 2026. See the [work items](../tracks/behavioral-scenarios/README.md)
+for subsequent migrations. Scheduler and language extensions remain proposals.
 
 ## Decision
 
@@ -255,8 +257,8 @@ crossing. Deleting the story must leave the ferry timetable untouched.
 
 ## How to pick this up again
 
-On acceptance, create a [planning track](../README.md) for the fingerpost
-experiment. Record implementation progress in its work items. Revisit the
+Record implementation progress in the [planning track](../tracks/behavioral-scenarios/README.md).
+Revisit the
 baseline when ownership changes: name the decision, the old and new owners,
 one removed branch, the new independent rule and a counterexample test.
 Count decisions explained and duplicate policies retired, not `co_yield`s.
