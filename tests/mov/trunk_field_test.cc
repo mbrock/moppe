@@ -53,6 +53,26 @@ MOPPE_TEST (trunk_field_wraps_trunks_toward_the_focus) {
   MOPPE_CHECK (!canonical.hit);
 }
 
+MOPPE_TEST (a_thin_wall_keeps_its_faces_across_the_world_seam) {
+  const auto cast = [] (meters_t wall_z, meters_t eye_z) {
+    mov::TrunkField field;
+    field.set_trunks ({}, plan_extent (80000.f * u::m, 80000.f * u::m));
+    mov::SolidBox wall;
+    wall.center = at_height (plan_position (10.f * u::m, wall_z), 1.f * u::m);
+    wall.half_extents = spatial_extent_in_metres (Vec3 (2, 1, .05f));
+    field.append_boxes (std::span (&wall, 1));
+    const auto eye = at_height (plan_position (10.f * u::m, eye_z), 1.f * u::m);
+    field.focus (eye);
+    return field
+      .cast_mover (eye, {}, {}, .3f * u::m, displacement (Vec3 (0, 0, 2)))
+      .numerical_value_in (one);
+  };
+  const auto near = cast (15.f * u::m, 14.f * u::m);
+  MOPPE_CHECK_NEAR (near, .325f, .005f);
+  MOPPE_CHECK_NEAR (cast (79999.f * u::m, 79998.f * u::m), near, .0001f);
+  MOPPE_CHECK_NEAR (cast (79999.f * u::m, -2.f * u::m), near, .0001f);
+}
+
 MOPPE_TEST (trunk_field_removes_empty_dynamic_cell_body_on_harvest) {
   mov::TrunkField field;
   field.set_trunks ({}, plan_extent (1000.0f * u::m, 1000.0f * u::m));

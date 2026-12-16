@@ -274,7 +274,7 @@ MOPPE_TEST (a_tractor_on_its_back_is_set_on_its_wheels_again) {
                  unit_direction (Vec3 (0, 0, 1)));
   // Turned half round about its length, and lifted clear.
   mov::Tractor::State upset = tractor.state ();
-  const Vec3 centre = upset.chassis.position + Vec3 (0, 2.5f, 0);
+  const auto centre = upset.chassis.position + Vec3 (0, 2.5f, 0);
   const std::array<float, 4> rolled { 0.0f, 0.0f, 1.0f, 0.0f };
   const auto roll = [&] (mov::RigidBodyState& body) {
     const Vec3 arm = body.position - upset.chassis.position;

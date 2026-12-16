@@ -72,6 +72,14 @@ its own player, score and effect history. A `GameState` checkpoint is
 therefore portable between sessions prepared against the same world, not
 between generated worlds.
 
+Machines keep absolute body positions in double precision, including in
+`RigidBodyState` checkpoints. At 79 km two adjacent floats are almost
+8 mm apart. Rounding each tick or on restore can erase slow motion. Move
+the whole rig between torus images in double precision and take differences
+before rounding to local float vectors. Box3D keeps the solver, velocities
+and shape vertices in float, so terrain patches and obstacle cells each
+have a nearby origin. The map and presented poses still use `position_t`.
+
 The rigid bike (`mov::RigidBike`) owns a private, single-threaded Box3D
 world. Its checkpoint, `Vehicle::State::rigid`, holds the three bodies'
 poses and velocities about their centres of mass, the ground patch origin,

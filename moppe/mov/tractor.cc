@@ -500,7 +500,7 @@ namespace moppe::mov {
     }
 
     Vec3 point (const Vec3& local) const {
-      return from_b3 (b3Body_GetPosition (chassis)) + axis (local);
+      return from_b3 (b3Body_GetWorldPoint (chassis, to_b3 (local)));
     }
 
     Vec3 trailer_axis (const Vec3& local) const {
@@ -509,7 +509,7 @@ namespace moppe::mov {
     }
 
     Vec3 trailer_point (const Vec3& local) const {
-      return from_b3 (b3Body_GetPosition (trailer)) + trailer_axis (local);
+      return from_b3 (b3Body_GetWorldPoint (trailer, to_b3 (local)));
     }
 
     // The standing pose at `at`, its origin level with the highest
@@ -530,7 +530,7 @@ namespace moppe::mov {
       State s = kept;
       s.chassis = { centre, rotation, Vec3 (), Vec3 () };
       for (int wheel = 0; wheel < wheel_count; ++wheel)
-        s.wheels[wheel] = { centre +
+        s.wheels[wheel] = { s.chassis.position +
                               rotated (rotation, tractor_rig::axle_of (wheel)),
                             rotation,
                             Vec3 (),
@@ -564,7 +564,8 @@ namespace moppe::mov {
       s.trailer = { origin, tilt, Vec3 (), Vec3 () };
       for (int wheel = 0; wheel < trailer_wheel_count; ++wheel)
         s.trailer_wheels[wheel] = {
-          origin + rotated (tilt, tractor_rig::trailer_axle_of (wheel)),
+          s.trailer.position +
+            rotated (tilt, tractor_rig::trailer_axle_of (wheel)),
           tilt,
           Vec3 (),
           Vec3 ()
@@ -786,7 +787,8 @@ namespace moppe::mov {
     s.trailer.position = s.trailer.position + by;
     for (RigidBodyState& wheel : s.trailer_wheels)
       wheel.position = wheel.position + by;
-    m.patch.origin_for (s.chassis.position, s.ground_column, s.ground_row);
+    m.patch.origin_for (
+      s.chassis.position.rounded (), s.ground_column, s.ground_row);
     m.build (s);
   }
 
@@ -874,7 +876,7 @@ namespace moppe::mov {
       length2 (position_value (at) - m.point (Vec3 (0.0f, 0.78f, 0.0f)));
     b3Body_ApplyLinearImpulse (towed ? m.trailer : m.chassis,
                                to_b3 (impulse_value (impulse)),
-                               to_b3 (at),
+                               world_point (at),
                                true);
   }
 
@@ -894,10 +896,9 @@ namespace moppe::mov {
     if (wheel < 0 || wheel >= wheel_count)
       return 0.0f * u::m;
     const Impl& m = *m_impl;
-    const Vec3 at = from_b3 (b3Body_GetPosition (m.wheels[wheel]));
-    return dot (at - m.point (tractor_rig::axle_of (wheel)),
-                m.axis (Vec3 (0, -1, 0))) *
-           u::m;
+    const auto at =
+      b3Body_GetLocalPoint (m.chassis, b3Body_GetPosition (m.wheels[wheel]));
+    return (tractor_rig::axle_of (wheel)[1] - at.y) * u::m;
   }
 
   radians_t Tractor::steer () const {
@@ -932,10 +933,9 @@ namespace moppe::mov {
     if (wheel < 0 || wheel >= trailer_wheel_count)
       return 0.0f * u::m;
     const Impl& m = *m_impl;
-    const Vec3 at = from_b3 (b3Body_GetPosition (m.trailer_wheels[wheel]));
-    return dot (at - m.trailer_point (tractor_rig::trailer_axle_of (wheel)),
-                m.trailer_axis (Vec3 (0, -1, 0))) *
-           u::m;
+    const auto at = b3Body_GetLocalPoint (
+      m.trailer, b3Body_GetPosition (m.trailer_wheels[wheel]));
+    return (tractor_rig::trailer_axle_of (wheel)[1] - at.y) * u::m;
   }
 
   radians_t Tractor::trailer_spin () const {

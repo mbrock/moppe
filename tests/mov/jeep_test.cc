@@ -175,7 +175,7 @@ MOPPE_TEST (a_jeep_on_its_back_is_set_on_its_wheels_again) {
   jeep.place (position (Vec3 (100, 0, 100)), unit_direction (Vec3 (0, 0, 1)));
   // Turned half round about its length, and lifted clear.
   mov::Car::State upset = jeep.state ();
-  const Vec3 centre = upset.chassis.position + Vec3 (0, 1.5f, 0);
+  const auto centre = upset.chassis.position + Vec3 (0, 1.5f, 0);
   const std::array<float, 4> rolled { 0.0f, 0.0f, 1.0f, 0.0f };
   for (mov::RigidBodyState& wheel : upset.wheels) {
     const Vec3 arm = wheel.position - upset.chassis.position;
@@ -365,12 +365,12 @@ MOPPE_TEST (guardrail_colliders_match_rail_height_on_both_sides_of_road) {
   filter.maskBits = params.obstacle_bit;
   const meters_t rail_y = 12.0f * u::m + terrain::RoadSurface::guardrail_height;
   for (const int dir_x : { -1, 1 }) {
-    const b3Vec3 low_origin { 160.0f,
-                              meters_value (rail_y - 0.35f * u::m),
+    const b3Pos low_origin { 160.0f,
+                             meters_value (rail_y - 0.35f * u::m),
+                             160.0f };
+    const b3Pos high_origin { 160.0f,
+                              meters_value (rail_y + 0.50f * u::m),
                               160.0f };
-    const b3Vec3 high_origin { 160.0f,
-                               meters_value (rail_y + 0.50f * u::m),
-                               160.0f };
     const b3Vec3 cast { static_cast<float> (dir_x) * 8.0f, 0.0f, 0.0f };
     const b3RayResult low_hit =
       b3World_CastRayClosest (world, low_origin, cast, filter);

@@ -244,7 +244,7 @@ namespace moppe::mov {
     }
 
     Vec3 point (const Vec3& local) const {
-      return from_b3 (b3Body_GetPosition (chassis)) + axis (local);
+      return from_b3 (b3Body_GetWorldPoint (chassis, to_b3 (local)));
     }
 
     // The standing pose at `at`, level with the highest ground under any
@@ -263,7 +263,7 @@ namespace moppe::mov {
       State s = kept;
       s.chassis = { centre, rotation, Vec3 (), Vec3 () };
       for (int wheel = 0; wheel < wheel_count; ++wheel)
-        s.wheels[wheel] = { centre +
+        s.wheels[wheel] = { s.chassis.position +
                               rotated (rotation, car_rig::axle_of (rig, wheel)),
                             rotation,
                             {},
@@ -491,7 +491,8 @@ namespace moppe::mov {
     s.chassis.position = s.chassis.position + by;
     for (RigidBodyState& wheel : s.wheels)
       wheel.position = wheel.position + by;
-    m.patch.origin_for (s.chassis.position, s.ground_column, s.ground_row);
+    m.patch.origin_for (
+      s.chassis.position.rounded (), s.ground_column, s.ground_row);
     m.build (s);
   }
 
@@ -579,7 +580,7 @@ namespace moppe::mov {
     m.kept.asleep = false;
     m.kept.still = seconds_t {};
     b3Body_ApplyLinearImpulse (
-      m.chassis, to_b3 (impulse_value (impulse)), to_b3 (at), true);
+      m.chassis, to_b3 (impulse_value (impulse)), world_point (at), true);
   }
 
   position_t Car::point (const displacement_t& local) const {
@@ -598,10 +599,9 @@ namespace moppe::mov {
     if (wheel < 0 || wheel >= wheel_count)
       return 0.0f * u::m;
     const Impl& m = *m_impl;
-    const Vec3 at = from_b3 (b3Body_GetPosition (m.wheels[wheel]));
-    return dot (at - m.point (car_rig::axle_of (m.rig, wheel)),
-                m.axis (Vec3 (0, -1, 0))) *
-           u::m;
+    const auto at =
+      b3Body_GetLocalPoint (m.chassis, b3Body_GetPosition (m.wheels[wheel]));
+    return (car_rig::axle_of (m.rig, wheel)[1] - at.y) * u::m;
   }
 
   radians_t Car::steer () const {

@@ -153,6 +153,9 @@ file(GLOB BOX3D_SOURCES CONFIGURE_DEPENDS
   ${CMAKE_CURRENT_SOURCE_DIR}/third_party/box3d/src/*.c)
 add_library(box3d STATIC ${BOX3D_SOURCES})
 add_library(box3d::box3d ALIAS box3d)
+# World positions cross the library ABI. Keep local vectors and the solver
+# in float, but integrate even sub-millimetre motion out at the map edge.
+target_compile_definitions(box3d PUBLIC BOX3D_DOUBLE_PRECISION)
 target_include_directories(box3d
   SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/box3d/include
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/box3d/src)

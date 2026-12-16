@@ -178,7 +178,7 @@ MOPPE_TEST (a_caddy_on_its_back_is_set_on_its_wheels_again) {
   caddy.place (position (Vec3 (100, 0, 100)), unit_direction (Vec3 (0, 0, 1)));
   // Turned half round about its length, and lifted clear.
   mov::Car::State upset = caddy.state ();
-  const Vec3 centre = upset.chassis.position + Vec3 (0, 1.5f, 0);
+  const auto centre = upset.chassis.position + Vec3 (0, 1.5f, 0);
   const std::array<float, 4> rolled { 0.0f, 0.0f, 1.0f, 0.0f };
   for (mov::RigidBodyState& wheel : upset.wheels) {
     const Vec3 arm = wheel.position - upset.chassis.position;
