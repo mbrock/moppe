@@ -200,11 +200,23 @@ Python 3.11 or newer, FFmpeg and ffprobe.
    optional 15-second level check. Allow microphone access in the browser.
    The input selector lists devices after permission. Headphones help
    keep the music out of the microphone. The slider changes film volume.
-2. Click **Record & play** and talk. **Space** pauses only the picture and
+2. Click **Record & play** and talk. With **Follow my voice** on, the
+   picture and music slow smoothly and the music gets quieter. A long
+   comment holds the current frame. The film rolls again after a quiet
+   beat. The microphone always runs at normal speed. The recording badge
+   shows the speed and when a shot is held. During a hold, **Space** plays
+   through the rest of that thought. A manual pause stays paused.
+3. Use **Mic settings** to adjust the threshold, time to pause (2.2 s)
+   and quiet interval (1.15 s). In **Check mic**, put the white tick
+   above room noise and below your speaking level. Choose optional
+   browser noise suppression before recording. This is a volume gate.
+   Sustained background sounds and loud music from speakers can trigger
+   it. These choices survive **New pass** in the same tab.
+4. **Space** pauses only the picture and
    music. **J** and **L** seek five seconds, arrows step a frame, **F**
    toggles full screen and **M** drops a bookmark. Scrub or change cuts
    as often as you like. A red timer shows how long the mic has been on.
-3. Click **Finish & save**, then **Watch reaction** or **Listen to mic**.
+5. Click **Finish & save**, then **Watch reaction** or **Listen to mic**.
    The mic stops automatically 30 seconds after the film ends, or after
    a 30-minute pass. **New pass** keeps the old one.
 
@@ -216,10 +228,12 @@ go into `DIR/feedback/`. Keep personal recordings out of distribution
 archives.
 
 - `mic.wav` is the isolated microphone. The browser requests echo
-  cancellation and leaves automatic gain and noise suppression off.
+  cancellation and leaves automatic gain and noise suppression off by
+  default. The level check uses the same audio path as recording.
 - `events.jsonl` records microphone sample offsets, frame numbers, cuts,
   views and transport changes. `index.json` lists the moments worth
-  jumping to, including the original take and its source frame.
+  jumping to, including the original take, its source frame and voice
+  holds. Listen to the recording alongside those frames to review it.
 - `edit.json` and `films/` preserve the edit as reviewed. Local hard links
   keep the old files when `tools/reel` replaces its exports.
 - `replay.mp4` pairs the mic with the movie frames the player presented.
@@ -232,6 +246,7 @@ To rebuild a replay, including after an interrupted pass, run
 directory. A closed tab can lose the last unsent chunk. Use
 `--no-open` to print the local URL and `--port N` to choose a port.
 Run `python3 tools/reel_feedback_test.py` to check the recorder and
-replay with generated frames and no microphone.
+replay with generated frames and no microphone. Run
+`node --test tools/reel-pace-test.mjs` to test the volume logic.
 
 Run `python3 tools/reel_test.py` to check the editor without opening a game.

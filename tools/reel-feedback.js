@@ -1,10 +1,32 @@
+import { VoicePace } from './mic.js';
+
 const $ = id => document.getElementById(id);
 const { fps, films } = await (await fetch('edit')).json();
 const wide = $('wide'), tall = $('tall'), seek = $('seek'), mode = $('mode');
 const record = $('record'), device = $('device'), meter = $('meter');
+const follow = $('follow'), suppress = $('suppress'), threshold = $('threshold');
+const pace = new VoicePace();
+// Keep settings for another pass in this tab. The random room URL and
+// the audio itself never go into browser storage.
+for (const el of [follow, suppress, threshold, $('delay'), $('quiet')]) {
+  const key = 'moppe.' + el.id;
+  const box = el.type === 'checkbox';
+  try {
+    const saved = sessionStorage.getItem(key);
+    if (box && saved != null) el.checked = saved === 'true';
+    else if (saved && (el === threshold ||
+                       [...el.options].some(o => o.value === saved)))
+      el.value = saved;
+  } catch {} // Playback still works with storage disabled.
+  el.addEventListener('change', () => {
+    try { sessionStorage.setItem(key, box ? el.checked : el.value); }
+    catch {}
+  });
+}
 const rate = 48000;
 let film, frame = 0, pendingSeek = false, running = false, animation;
 let mic, pass, checking, stopping = false, endTimer, lastSound = .45;
+let voiceHeld = false, speed = 1;
 const second = t => Math.max(0, Math.floor(t));
 const time = t => Math.floor(second(t) / 60) + ':' +
   String(second(t) % 60).padStart(2, '0');
@@ -35,6 +57,8 @@ function log(action, n = frame, at) {
   const e = { sample: at ?? clock(), cut: film.cut, mode: mode.value,
               frame: Math.max(0, Math.min(n, film.frames - 1)), action,
               playing: running && !pendingSeek };
+  if (speed !== 1) e.speed = speed;
+  if (voiceHeld) e.voice = true;
   pass.events.push(e);
   if (action === 'mark') {
     pass.marks.push(e);
@@ -72,7 +96,34 @@ function move() {
   animation = requestAnimationFrame(move);
 }
 
-function pause() {
+function liveStatus() {
+  if (!pass || pass.closed || stopping || wide.ended) return;
+  status(voiceHeld ? 'Take your time · Resumes after a quiet beat' :
+    !running ? 'Mic live · Space resumes the film' :
+    follow.checked ? 'Listening for volume · Space takes over' :
+    'Mic live · Space pauses only the film');
+}
+
+function setSpeed(value) {
+  const next = Math.round(value * 100) / 100;
+  if (speed === next) return;
+  speed = next;
+  // Both framings follow the same clock, including in Compare mode.
+  // Pause via the transport rather than setting a zero playback rate.
+  wide.playbackRate = tall.playbackRate = speed || 1;
+  wide.volume = +$('volume').value * speed;
+  $('speed').textContent = speed === 1 ? '' :
+    speed === 0 ? 'Holding' : speed.toFixed(2) + '×';
+}
+
+function resetPace(override = false) {
+  pace.reset(override);
+  voiceHeld = false;
+  setSpeed(1);
+}
+
+function pause(automatic = false) {
+  if (!automatic) resetPace();
   cancelAnimationFrame(animation);
   wide.pause();
   tall.pause();
@@ -80,25 +131,29 @@ function pause() {
   playIcon();
   if (wide.readyState && !pendingSeek) show(Math.floor(wide.currentTime * fps));
   log('pause');
+  liveStatus();
 }
 
 function jump(n) {
   clearTimeout(endTimer);
+  resetPace();
   pendingSeek = true;
   show(n);
   wide.currentTime = tall.currentTime = (frame + .1) / fps;
   log('seek');
-  if (pass && !pass.closed) status('Mic live · Space pauses only the film.');
+  liveStatus();
 }
 
-async function play() {
+async function play(automatic = false) {
   clearTimeout(endTimer);
-  if (wide.ended || frame === film.frames - 1) jump(0);
+  if (!automatic) resetPace(voiceHeld);
+  if (!automatic && (wide.ended || frame === film.frames - 1)) jump(0);
   try {
     await Promise.all([wide.play(), tall.play()]);
     if (wide.paused) return;
     running = true;
     log('play');
+    liveStatus();
     playIcon();
     cancelAnimationFrame(animation);
     move();
@@ -109,6 +164,33 @@ async function play() {
     }
   }
 }
+
+// A manual pause, cut, seek or end always owns the transport. Pressing
+// Play in a voice hold lets the rest of that thought run at full speed.
+function listen(db, dt) {
+  if (!follow.checked || stopping || wide.ended || pendingSeek ||
+      (!running && !voiceHeld)) return;
+  const next = pace.update(db, dt, +threshold.value, +$('delay').value,
+                           +$('quiet').value);
+  setSpeed(next);
+  if (next === 0 && !voiceHeld) {
+    voiceHeld = true;
+    pause(true);
+  } else if (next > 0 && voiceHeld) {
+    voiceHeld = false;
+    play(true);
+  }
+}
+follow.onchange = () => {
+  follow.blur();
+  const resume = voiceHeld;
+  resetPace();
+  if (resume) play();
+  if (!pass) status(follow.checked ?
+    'Speak to slow the film · Space takes over · Mic only' :
+    'Space pauses only the film · Mic only');
+  else liveStatus();
+};
 
 function choose(item) {
   if (film === item) return;
@@ -179,13 +261,13 @@ $('mark').onclick = () => log('mark');
 seek.oninput = () => jump(+seek.value);
 function volume(value) {
   if (value) lastSound = value;
-  wide.volume = value;
+  wide.volume = value * speed;
   $('volume').value = value;
   $('waves').style.opacity = value ? 1 : 0;
   $('sound').setAttribute('aria-label', value ? 'Mute film' : 'Unmute film');
 }
 $('volume').oninput = () => volume(+$('volume').value);
-$('sound').onclick = () => volume(wide.volume ? 0 : lastSound);
+$('sound').onclick = () => volume(+$('volume').value ? 0 : lastSound);
 volume(lastSound);
 
 async function post(path, body) {
@@ -239,11 +321,24 @@ function fallback(p) {
   message('Save both files before leaving this page. The local server lost connection.');
 }
 
-function level(peak) {
-  const percent = Math.max(0, Math.min(100, 100 + 2 * 20 * Math.log10(peak || 1e-6)));
+const percentFor = db => Math.max(0, Math.min(100, 100 + db * 100 / 60));
+threshold.oninput = () => {
+  $('db').textContent = threshold.value + ' dB';
+  meter.style.setProperty('--gate', percentFor(+threshold.value) + '%');
+};
+threshold.oninput();
+$('settings').ontoggle = () => {
+  $('panel').hidden = !$('settings').open;
+  $('settings').querySelector('summary').blur();
+  if ($('settings').open) $('panel').scrollIntoView({block: 'nearest'});
+};
+for (const el of [$('delay'), $('quiet')]) el.onchange = () => el.blur();
+function level(peak, db) {
+  const percent = percentFor(db);
   meter.setAttribute('aria-valuenow', Math.round(percent));
   meter.firstElementChild.style.width = percent + '%';
-  meter.firstElementChild.style.background = peak > .97 ? '#ff7261' : '#9bdfb8';
+  meter.firstElementChild.style.background = peak > .97 ? '#ff7261' :
+    db >= +threshold.value ? '#9bdfb8' : '#a4b2ad';
 }
 
 function release() {
@@ -273,7 +368,7 @@ async function devices() {
 
 function controls(busy) {
   record.disabled = busy;
-  $('test').disabled = device.disabled = busy || !!pass;
+  $('test').disabled = device.disabled = suppress.disabled = busy || !!pass;
 }
 
 async function openMic() {
@@ -285,7 +380,7 @@ async function openMic() {
     stream = await navigator.mediaDevices.getUserMedia({video: false, audio: {
       deviceId: device.value ? {exact:device.value} : undefined,
       channelCount: 1, echoCancellation: true, autoGainControl: false,
-      noiseSuppression: false
+      noiseSuppression: suppress.checked
     }});
     await context.audioWorklet.addModule('mic.js');
     const node = new AudioWorkletNode(context, 'commentary', {
@@ -301,9 +396,11 @@ async function openMic() {
     meter.hidden = false;
     await devices();
     node.port.onmessage = ({ data }) => {
+      if (mic?.node !== node) return;
       if (data.peak != null) {
-        level(data.peak);
+        level(data.peak, data.db);
         if (pass?.origin != null && !pass.closed) {
+          listen(data.db, data.dt);
           $('elapsed').textContent = time(clock() / rate);
           if (data.peak > .004) pass.lastSignal = clock();
           if (clock() - pass.lastSignal > rate * 8 && !$('message').textContent)
@@ -345,7 +442,7 @@ async function checkMic() {
   try {
     await openMic();
     $('test').textContent = 'Stop check';
-    status('Level check only · No audio saved · Stops after 15s');
+  status('Level check · Speak above the white mark · No audio saved');
     checking = setTimeout(stopCheck, 15000);
   } catch (e) { failed(e); }
   controls(false);
@@ -353,6 +450,10 @@ async function checkMic() {
 $('test').onclick = () => mic ? stopCheck() : checkMic();
 device.onchange = () => {
   device.blur();
+  if (mic) { stopCheck(); checkMic(); }
+};
+suppress.onchange = () => {
+  suppress.blur();
   if (mic) { stopCheck(); checkMic(); }
 };
 
@@ -373,12 +474,12 @@ async function start() {
     $('test').hidden = true;
     record.classList.add('live');
     label('Finish & save');
-    status('Mic live · Space pauses only the film · Finish stops the mic.');
+    liveStatus();
     controls(false);
     // A timeupdate can trail a frame callback. Don't put the playhead
     // back one frame every quarter second in the recorded timeline.
     if (!wide.requestVideoFrameCallback)
-      pass.timer = setInterval(() => log('tick'), 250);
+      pass.timer = setInterval(() => log('tick'), 67);
     pass.limit = setTimeout(finish, 30 * 60 * 1000);
     if (!running) await play();
   } catch (e) { failed(e); }
@@ -416,6 +517,8 @@ async function finish() {
   await Promise.race([done, new Promise(resolve => setTimeout(resolve, 1000))]);
   pass.closed = true;
   release();
+  $('settings').open = false;
+  $('panel').hidden = true;
   $('badge').hidden = $('mark').hidden = record.hidden = $('inputs').hidden = true;
   status('Mic off · Saving…');
   send(new Int16Array(0), true);
@@ -439,6 +542,9 @@ window.addEventListener('pagehide', release);
 document.onkeydown = e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.target.tagName === 'SELECT') return;
   const key = e.key.toLowerCase();
+  if (key.startsWith('arrow') && e.target === threshold) return;
+  if (key === ' ' && (e.target.type === 'checkbox' ||
+                      e.target.tagName === 'SUMMARY')) return;
   if (key === ' ') { e.preventDefault(); if (!e.repeat) $('play').click(); }
   if (key === 'm' && !e.repeat && pass && !pass.closed) log('mark');
   if (key === 'j' || key === 'l') jump(frame + (key === 'j' ? -5 : 5) * fps);

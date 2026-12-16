@@ -34,8 +34,13 @@ def check_event(event, data):
       type(event.get("frame")) is not int or
       not 0 <= event["frame"] < film["frames"]):
     raise ValueError("invalid position or note")
+  speed = event.get("speed", 1)
+  if (type(speed) not in (int, float) or not 0 <= speed <= 1 or
+      (speed == 0 and event["playing"]) or
+      type(event.get("voice", False)) is not bool):
+    raise ValueError("invalid playback speed or hold")
   return {k: event[k] for k in ("action", "cut", "frame", "mode", "sample",
-                                "playing")}
+                                "playing", "speed", "voice") if k in event}
 
 
 class Timeline:
@@ -54,7 +59,8 @@ class Timeline:
     if event["playing"] and event["action"] not in ("picture", "wait"):
       # Estimate sub-tick motion. Never interpolate across a jump, stall
       # or change of film, even if it happens in the next few frames.
-      advance = (sample - event["sample"]) * self.fps / RATE
+      advance = ((sample - event["sample"]) * self.fps / RATE *
+                 event.get("speed", 1))
       if i + 1 < len(self.events):
         nxt = self.events[i + 1]
         delta = nxt["frame"] - frame
@@ -73,6 +79,8 @@ class Timeline:
     original = first + (frame - start) * stride
     return dict(cut=film["cut"], title=film["title"], mode=event["mode"],
                 frame=frame, time=frame / self.fps, playing=event["playing"],
+                speed=event.get("speed", 1) if event["playing"] else 0,
+                voice=event.get("voice", False),
                 shot=i + 1, take=take, source_frame=original,
                 source=original / self.fps)
 
@@ -169,7 +177,11 @@ def replay(folder):
   out = folder / "replay.tmp.mp4"
   encoder = [os.getenv("MOPPE_FFMPEG", "ffmpeg"), "-y", "-loglevel", "error",
              "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size",
-             f"{w}x{h}", "-framerate", str(fps), "-i", "-", "-i",
+             f"{w}x{h}", "-framerate", str(fps),
+             # A raw pipe loses the original colour tags. Tell the encoder
+             # the decoded samples are already 709 to avoid a second matrix.
+             "-colorspace", "bt709", "-color_range", "tv",
+             "-color_primaries", "bt709", "-color_trc", "bt709", "-i", "-", "-i",
              folder / "mic.wav", "-map", "0:v", "-map", "1:a", "-c:v",
              "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "18",
              "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace",

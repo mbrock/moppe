@@ -54,6 +54,20 @@ class FeedbackTest(unittest.TestCase):
     self.assertEqual(t.location(RATE)["frame"], 12)
     self.assertEqual(t.location(2 * RATE)["frame"], 13)
 
+  def test_voice_pacing_without_frame_callbacks(self):
+    events = [dict(event(0, 0, "play"), speed=.4),
+              dict(event(1, 12, "pause", False), speed=0, voice=True),
+              dict(event(4, 12, "play"), speed=.6)]
+    t = Timeline(DATA, [check_event(e, DATA) for e in events])
+    self.assertEqual(t.location(RATE // 2)["frame"], 6)
+    held = t.location(3 * RATE)
+    self.assertTrue(held["voice"])
+    self.assertEqual((held["frame"], held["speed"]), (12, 0))
+    self.assertEqual(t.location(9 * RATE // 2)["frame"], 21)
+    for speed in [0, -1, 2, float("nan"), True, ".5"]:
+      with self.assertRaises(ValueError):
+        check_event(dict(event(0, 1), speed=speed), DATA)
+
   def test_only_the_shown_films_and_valid_positions(self):
     for e in (event(0, 30), event(-1, 0), event(0, 5, cut="../file"),
               event(0, 1, mode="missing"), event(0, 1.5), None):
