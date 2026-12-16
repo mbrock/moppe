@@ -1192,6 +1192,10 @@ namespace moppe {
       m.recentre_ground ();
     }
 
+    b3WorldId RigidBike::collision_world () const {
+      return m_impl->world;
+    }
+
     void RigidBike::set_trunks (const TrunkField* trunks) {
       Impl& m = *m_impl;
       if (trunks == m.trunks)

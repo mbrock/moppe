@@ -74,7 +74,7 @@ namespace moppe::mov {
     void step (seconds_t dt,
                const CharacterIntent& intent,
                const WalkingGround& surface,
-               const TrunkField* obstacles,
+               const MoverScene* obstacles,
                scale_factor_t gravity_scale = 1.0f * scale_factor[one]);
 
     State state () const {
@@ -105,14 +105,14 @@ namespace moppe::mov {
     static Support probe (const position_t& feet,
                           meters_t reach_down,
                           const WalkingGround& surface,
-                          const TrunkField* obstacles,
+                          const MoverScene* obstacles,
                           meters_t foot = 0.18f * u::m);
 
     // Resolve a foot on a known surface against nearby solid objects.
     // Animation can supply its own triangle in place of the height field.
     static Support probe_objects (const position_t& feet,
                                   meters_t reach_down,
-                                  const TrunkField* obstacles,
+                                  const MoverScene* obstacles,
                                   meters_t foot,
                                   Support support);
 
@@ -121,7 +121,7 @@ namespace moppe::mov {
                 const displacement_t& delta,
                 bool grounded,
                 const WalkingGround& surface,
-                const TrunkField* obstacles);
+                const MoverScene* obstacles);
 
     State m_state;
     // Scratch for the planes of the current step; never part of the state.

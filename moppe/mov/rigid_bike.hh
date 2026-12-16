@@ -443,6 +443,7 @@ namespace moppe {
       // Trunk colliders come from the field around the ground patch. A new
       // field rebuilds the world so its bodies stay in canonical order.
       void set_trunks (const TrunkField* trunks);
+      b3WorldId collision_world () const;
 
       void step (const RigidBikeControls& controls, seconds_t dt);
 

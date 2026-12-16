@@ -176,6 +176,9 @@ namespace moppe {
       void set_trunks (const TrunkField* trunks) {
         m_rigid->set_trunks (trunks);
       }
+      b3WorldId collision_world () const {
+        return m_rigid->collision_world ();
+      }
 
       // What a glider's wing does to the bike hanging from it over the next
       // update: the acceleration the air gives the whole weight, and the

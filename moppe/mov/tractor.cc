@@ -792,6 +792,10 @@ namespace moppe::mov {
     m.build (s);
   }
 
+  b3WorldId Tractor::collision_world () const {
+    return m_impl->world;
+  }
+
   void Tractor::set_trunks (const TrunkField* trunks) {
     Impl& m = *m_impl;
     if (trunks == m.trunks)

@@ -105,6 +105,7 @@ namespace moppe::mov {
     // The obstacles its chassis meets; rebuilt into its world when the
     // field changes.
     void set_trunks (const TrunkField* trunks);
+    b3WorldId collision_world () const;
 
     // Forward (positive) or back, -1..1; right (positive) or left.
     void set_drive (control_signal_t drive);

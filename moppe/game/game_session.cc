@@ -9,6 +9,7 @@
 #include <moppe/terrain/roads.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -361,14 +362,14 @@ namespace moppe::game {
                        const map::SurfaceGeometry& surface,
                        GameSession& session,
                        seconds_t dt,
-                       const mov::TrunkField* trunks,
+                       const mov::MoverScene* obstacles,
                        const GroundCover& ground,
                        terrain::WaterView water,
                        scale_factor_t gravity_scale = 1.0f *
                                                       scale_factor[one]) {
       GameLogicState& logic = session.logic ();
       mov::Pogo& pogo = session.pogo ();
-      pogo.update (dt, surface, trunks, gravity_scale);
+      pogo.update (dt, surface, obstacles, gravity_scale);
       const Vec3& pv = velocity_value (pogo.velocity ());
       logic.m_odometer += std::hypot (pv[0], pv[2]) * seconds_value (dt) * u::m;
       const meters_t tip_depth =
@@ -728,11 +729,13 @@ namespace moppe::game {
           }
         }
       }
+      const std::array lunar_machines { shuttle.collision_world () };
+      const mov::MoverScene lunar_scene (trunks, lunar_machines);
       if (logic.m_doing == Doing::on_foot ()) {
         session.walker ().update (dt,
                                   surface,
                                   world,
-                                  trunks,
+                                  &lunar_scene,
                                   nullptr,
                                   seconds_into_play (logic.m_total_time),
                                   logic.m_controls.lift,
@@ -746,7 +749,7 @@ namespace moppe::game {
                       surface,
                       session,
                       dt,
-                      trunks,
+                      &lunar_scene,
                       ground,
                       terrain::WaterView {},
                       LunarRealm::lunar_gravity_scale);
@@ -799,18 +802,31 @@ namespace moppe::game {
                        !session_detail::is_hauled (session, m));
       bike.update (dt);
     });
-    if (logic.m_doing == Doing::on_foot ())
-      session.walker ().update (dt,
-                                surface,
-                                world,
-                                trunks,
-                                water,
-                                seconds_into_play (logic.m_total_time),
-                                logic.m_controls.lift,
-                                1.f * scale_factor[one],
-                                ground.snow);
-    if (logic.m_doing == Doing::pogoing ())
-      advance_pogo (world, surface, session, dt, trunks, ground, water);
+    if (logic.m_doing == Doing::on_foot () ||
+        logic.m_doing == Doing::pogoing ()) {
+      // recenter_fleet keeps parked machines in the player's copy. Take
+      // their live shapes only until advance_fleet can rebuild the rigs.
+      std::array<b3WorldId, machine_count> machines {};
+      for_each_machine (
+        session.fleet (), [&] (Machine m, const Drivable auto& body) {
+          if (logic.m_jeep_in_pickup && m == Machine::jeep)
+            return;
+          machines[static_cast<int> (m)] = body.collision_world ();
+        });
+      const mov::MoverScene scene (trunks, machines);
+      if (logic.m_doing == Doing::on_foot ())
+        session.walker ().update (dt,
+                                  surface,
+                                  world,
+                                  &scene,
+                                  water,
+                                  seconds_into_play (logic.m_total_time),
+                                  logic.m_controls.lift,
+                                  1.f * scale_factor[one],
+                                  ground.snow);
+      else
+        advance_pogo (world, surface, session, dt, &scene, ground, water);
+    }
     if (logic.m_doing == Doing::parachuting ()) {
       mov::Parachute& chute = session.parachute ();
       const meters_t wlevel = level_at (chute.position ());

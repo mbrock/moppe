@@ -258,7 +258,9 @@ namespace moppe {
       }
     };
 
-    TrunkField::TrunkField () : m_impl (std::make_unique<Impl> ()) {}
+    TrunkField::TrunkField () : m_impl (std::make_unique<Impl> ()) {
+      m_scenery = m_impl->world;
+    }
     TrunkField::~TrunkField () = default;
 
     void TrunkField::set_trunks (std::vector<Trunk> trunks,
@@ -629,13 +631,26 @@ namespace moppe {
       return gathered;
     }
 
-    void TrunkField::collide_mover (const position_t& origin,
+    void MoverScene::query (Sweep sweep, auto visit) const {
+      auto filter = b3DefaultQueryFilter ();
+      if (sweep == Sweep::lens)
+        filter.maskBits &= ~forest_category;
+      if (B3_IS_NON_NULL (m_scenery))
+        visit (m_scenery, filter);
+      // All rigs put wheels on bit 4 and hulls on bit 8. Never query
+      // their private copies of the ground and streamed obstacles.
+      filter.maskBits = 4 | 8;
+      for (const auto world : m_machines)
+        if (B3_IS_NON_NULL (world))
+          visit (world, filter);
+    }
+
+    void MoverScene::collide_mover (const position_t& origin,
                                     const displacement_t& centre1,
                                     const displacement_t& centre2,
                                     meters_t radius,
                                     std::vector<MoverPlane>& planes) const {
-      if (m_impl->resident.empty () || !(radius > 0.0f * u::m) ||
-          !std::isfinite (meters_value (radius)) ||
+      if (!(radius > 0.0f * u::m) || !std::isfinite (meters_value (radius)) ||
           !finite_b3 (to_b3 (origin)) || !finite_b3 (to_b3 (centre1)) ||
           !finite_b3 (to_b3 (centre2)))
         return;
@@ -644,12 +659,14 @@ namespace moppe {
       mover.center2 = to_b3 (displacement_value (centre2));
       mover.radius = meters_value (radius);
       const std::size_t first = planes.size ();
-      b3World_CollideMover (m_impl->world,
-                            world_point (origin),
-                            &mover,
-                            b3DefaultQueryFilter (),
-                            gather_mover_plane,
-                            &planes);
+      query (Sweep::body, [&] (b3WorldId world, b3QueryFilter filter) {
+        b3World_CollideMover (world,
+                              world_point (origin),
+                              &mover,
+                              filter,
+                              gather_mover_plane,
+                              &planes);
+      });
       // The broadphase reports shapes in tree order, which depends on the
       // streaming history; the plane solver is order-sensitive, so a replay
       // must see the same planes in the same order.
@@ -668,14 +685,13 @@ namespace moppe {
                  });
     }
 
-    proportion_t TrunkField::cast_mover (const position_t& origin,
+    proportion_t MoverScene::cast_mover (const position_t& origin,
                                          const displacement_t& centre1,
                                          const displacement_t& centre2,
                                          meters_t radius,
                                          const displacement_t& translation,
                                          Sweep sweep) const {
-      if (m_impl->resident.empty () || !(radius > 0.0f * u::m) ||
-          !std::isfinite (meters_value (radius)) ||
+      if (!(radius > 0.0f * u::m) || !std::isfinite (meters_value (radius)) ||
           !finite_b3 (to_b3 (origin)) || !finite_b3 (to_b3 (centre1)) ||
           !finite_b3 (to_b3 (centre2)) || !finite_b3 (to_b3 (translation)))
         return 1.0f * proportion[one];
@@ -683,28 +699,31 @@ namespace moppe {
       mover.center1 = to_b3 (displacement_value (centre1));
       mover.center2 = to_b3 (displacement_value (centre2));
       mover.radius = meters_value (radius);
-      auto filter = b3DefaultQueryFilter ();
-      if (sweep == Sweep::lens)
-        filter.maskBits &= ~forest_category;
-      return b3World_CastMover (m_impl->world,
-                                world_point (origin),
-                                &mover,
-                                to_b3 (displacement_value (translation)),
-                                filter,
-                                nullptr,
-                                nullptr) *
-             proportion[one];
+      proportion_t free = 1.f * proportion[one];
+      query (sweep, [&] (b3WorldId world, b3QueryFilter filter) {
+        free =
+          std::min (free,
+                    b3World_CastMover (world,
+                                       world_point (origin),
+                                       &mover,
+                                       to_b3 (displacement_value (translation)),
+                                       filter,
+                                       nullptr,
+                                       nullptr) *
+                      proportion[one]);
+      });
+      return free;
     }
 
-    GroundHit TrunkField::cast_down (const position_t& centre,
+    GroundHit MoverScene::cast_down (const position_t& centre,
                                      meters_t radius,
                                      meters_t distance) const {
       struct Closest {
         GroundHit hit;
         proportion_t fraction = 2.0f * proportion[one];
       } closest;
-      if (m_impl->resident.empty () || !(radius > 0.0f * u::m) ||
-          !std::isfinite (meters_value (radius)) || !(distance > 0.0f * u::m) ||
+      if (!(radius > 0.0f * u::m) || !std::isfinite (meters_value (radius)) ||
+          !(distance > 0.0f * u::m) ||
           !std::isfinite (meters_value (distance)) ||
           !finite_b3 (to_b3 (centre)))
         return closest.hit;
@@ -734,13 +753,15 @@ namespace moppe {
         }
         return fraction;
       };
-      b3World_CastShape (m_impl->world,
-                         world_point (centre),
-                         &proxy,
-                         b3Vec3 { 0.0f, -meters_value (distance), 0.0f },
-                         b3DefaultQueryFilter (),
-                         keep,
-                         &closest);
+      query (Sweep::body, [&] (b3WorldId world, b3QueryFilter filter) {
+        b3World_CastShape (world,
+                           world_point (centre),
+                           &proxy,
+                           b3Vec3 { 0.0f, -meters_value (distance), 0.0f },
+                           filter,
+                           keep,
+                           &closest);
+      });
       return closest.hit;
     }
 

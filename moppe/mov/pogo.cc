@@ -116,7 +116,7 @@ namespace moppe::mov {
   Pogo::Support Pogo::probe (const position_t& tip,
                              meters_t reach_down,
                              const map::SurfaceGeometry& surface,
-                             const TrunkField* obstacles) const {
+                             const MoverScene* obstacles) const {
     using namespace pogo_parts;
     Support support;
     const meters_t ground = terrain_height (surface, plan (tip));
@@ -146,7 +146,7 @@ namespace moppe::mov {
   void Pogo::slide (position_t& tip,
                     const displacement_t& delta,
                     const map::SurfaceGeometry& surface,
-                    const TrunkField* obstacles) {
+                    const MoverScene* obstacles) {
     using namespace pogo_parts;
     const position_t target = tip + quantity_cast<isq::position_vector> (delta);
     const meters_t reach = delta.magnitude () + 0.05f * u::m;
@@ -211,7 +211,7 @@ namespace moppe::mov {
 
   void Pogo::update (seconds_t dt,
                      const map::SurfaceGeometry& surface,
-                     const TrunkField* obstacles,
+                     const MoverScene* obstacles,
                      scale_factor_t gravity_scale) {
     using namespace pogo_parts;
     State& s = m_state;

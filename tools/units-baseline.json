@@ -122,20 +122,20 @@
       "escapes": 833
     },
     "Tests": {
-      "share": 61.0,
+      "share": 61.2,
       "files": 111,
-      "typed": 1761,
+      "typed": 1775,
       "raw_float": 893,
       "raw_vector": 234,
-      "escapes": 2158
+      "escapes": 2163
     },
     "Vehicles & on-foot body": {
-      "share": 90.4,
+      "share": 90.5,
       "files": 56,
-      "typed": 3903,
+      "typed": 3914,
       "raw_float": 92,
-      "raw_vector": 324,
-      "escapes": 1458
+      "raw_vector": 320,
+      "escapes": 1451
     }
   }
 }

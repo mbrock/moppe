@@ -1115,6 +1115,12 @@ build, test, and change the code; read this when working on a feature.
   tractor. The other player sees it, its driver, and the trailer
   (companion wire version 15); `MOPPE_DEMO=tractor` (`tools/record
   OUT.mp4 tractor`) has the autopilot drive it.
+- Walking and pogoing use the same capsule sweeps, contact planes and
+  foot probes against scenery and the local fleet (`mov::MoverScene`).
+  They meet the machines' actual Box3D hulls and wheels, including the
+  tractor's trailer, without meeting the copies of the ground in each
+  rig. On the Moon only the shuttle is present. This contact is one-way:
+  the walker doesn't shove the machine or ride along on its roof.
 - Getting unstuck (`moppe/game/rescue.*`): each machine stands in a
   Box3D world of its own, so they meet as a few spheres each instead,
   and machines that meet -- the other player's too -- are knocked apart
