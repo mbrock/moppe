@@ -99,8 +99,11 @@ world, `MoppeGame`:
 5. destroys the retired world.
 
 [Arrival](../moppe/game/game_world.cc) presents a stage at each handoff
-through an NXT coroutine. The host can redraw the relief, quit or resize
-between stages. Native builds compute the village and railway layout in
+through an NXT coroutine. The host swaps worlds after acknowledging the
+first caption and before resuming the coroutine. Retiring a walker, trip
+or letter can run its own NXT deck, which cannot happen inside another
+deck's turn. The host can redraw the relief, quit or resize between stages.
+Native builds compute the village and railway layout in
 parallel with the water crossings. The coroutine owns the future and joins
 it before releasing the world, even when interrupted. Threadless hosts run
 the same plan inline. Bog boardwalks wait for the layout. Their planks

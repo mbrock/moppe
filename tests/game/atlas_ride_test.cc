@@ -3,6 +3,7 @@
 #include <moppe/game/surroundings.hh>
 
 #include <tests/game/road_fixture.hh>
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <chrono>
@@ -42,6 +43,43 @@ namespace moppe::platform {
 }
 
 namespace moppe::test {
+#ifndef __APPLE__
+  // The synchronous test host above completes generation before returning
+  // to the menu. Apple's completion needs a running main dispatch queue.
+  MOPPE_TEST (new_world_retires_the_previous_walk_before_arrival) {
+    using namespace game;
+    using platform::Key;
+    RecordingRenderer renderer;
+    LaunchOptions options;
+    options.world_cache.mode = WorldCacheMode::Disabled;
+    options.screenshot_path = "unused.png"; // Do not persist a player seed.
+    const auto recipe = terrain::make_world_recipe (
+      spatial_extent_in_metres (Vec3 (1024, 256, 1024)),
+      128,
+      terrain::Seed { 91 },
+      10.f * u::m,
+      terrain::TerrainGenerationProfile::Smoke);
+    auto app = std::make_unique<MoppeGame> (options, recipe);
+    app->setup (renderer, 640, 360);
+    app->render_loading (renderer);
+    MOPPE_CHECK (!app->loading ());
+    app->session ().start_on_foot ();
+    app->tick_simulation (1.f * u::s / 120.f);
+    for (auto key : { Key::N, Key::Right, Key::Enter }) {
+      app->key (key, true);
+      app->key (key, false);
+    }
+    MOPPE_CHECK (app->loading ());
+    app->render_loading (renderer);
+    MOPPE_CHECK (!app->loading ());
+    MOPPE_CHECK (app->generated_world ().recipe ().seed () ==
+                 terrain::next_seed (recipe.seed ()));
+    const auto before = app->logic ().m_total_time;
+    app->tick_simulation (1.f * u::s / 120.f);
+    MOPPE_CHECK (app->logic ().m_total_time > before);
+  }
+#endif
+
   MOPPE_TEST (the_jeep_takes_its_turn_while_the_atlas_is_open) {
     using namespace game;
     const auto point = [] (int x, int z) {

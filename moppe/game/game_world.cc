@@ -522,14 +522,14 @@ namespace moppe {
       };
       enum Reply { proceed };
       nxtui::presentation<Stage, Reply> caption;
+      std::unique_ptr<GeneratedWorld> pending;
       runtime::Process process;
 
       Arrival (MoppeGame& game,
                render::Renderer& renderer,
                std::unique_ptr<GeneratedWorld> world)
-          : process ([&] {
-              return game.finish_loading (renderer, std::move (world));
-            }) {}
+          : pending (std::move (world)),
+            process ([&] { return game.finish_loading (renderer); }) {}
 
       nxtrt::task<void> announce (const char* title,
                                   const char* detail,
@@ -568,6 +568,11 @@ namespace moppe {
         auto& caption = m_arrival->caption;
         if (!caption.answer (caption.current (), Arrival::proceed))
           throw std::logic_error ("world setup already resumed");
+        // Retiring the old walker, letters and trip can pump their own
+        // decks. Swap worlds on the host after the first caption, before
+        // resuming setup on the arrival deck.
+        if (m_arrival->pending)
+          activate_completed_world (std::move (m_arrival->pending));
         if (!m_arrival->pump (*this))
           m_arrival.reset ();
         if (m_loading.surveying ())
@@ -575,12 +580,9 @@ namespace moppe {
       }
     }
 
-    nxtrt::task<void>
-    MoppeGame::finish_loading (render::Renderer& r,
-                               std::unique_ptr<GeneratedWorld> completed) {
+    nxtrt::task<void> MoppeGame::finish_loading (render::Renderer& r) {
       co_await m_arrival->announce ("Finding a trailhead",
                                     "Reading the water and the slopes");
-      activate_completed_world (std::move (completed));
       m_company_world_tag = generated_world ().world_tag ();
       const WorldSummary summary = this_world_summary ();
       std::cerr << "moppe: world: seed=" << summary.seed << ' '

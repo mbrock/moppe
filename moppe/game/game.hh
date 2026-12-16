@@ -223,9 +223,7 @@ namespace moppe {
       void begin_arrival (render::Renderer& r,
                           std::unique_ptr<GeneratedWorld> completed);
       void advance_arrival ();
-      nxtrt::task<void>
-      finish_loading (render::Renderer& r,
-                      std::unique_ptr<GeneratedWorld> completed);
+      nxtrt::task<void> finish_loading (render::Renderer& r);
 
       void upload_world_terrain (render::Renderer& r);
       std::uint64_t upload_fine_terrain (render::Renderer& r, bool prime);

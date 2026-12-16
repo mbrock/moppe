@@ -462,14 +462,16 @@ namespace moppe::game {
         evolve_terrain (backend, state, recipe, surface);
         world_cache = local_path (world_cache_file);
         quantize_land (surface);
-        state.report ("Saving the land",
-                      "Keeping this expensive result for the next launch");
-        try {
-          save_land (surface, saved_land ());
-          std::cerr << "moppe: land saved: " << saved_land () << std::endl;
-        } catch (const std::exception& error) {
-          std::cerr << "moppe: warning: land cache save failed: "
-                    << error.what () << std::endl;
+        if (const auto path = saved_land (); !path.empty ()) {
+          state.report ("Saving the land",
+                        "Keeping this expensive result for the next launch");
+          try {
+            save_land (surface, path);
+            std::cerr << "moppe: land saved: " << path << std::endl;
+          } catch (const std::exception& error) {
+            std::cerr << "moppe: warning: land cache save failed: "
+                      << error.what () << std::endl;
+          }
         }
       }
 
