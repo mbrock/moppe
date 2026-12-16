@@ -2,7 +2,9 @@
 
 #include <moppe/game/bike_model.hh>
 #include <moppe/game/caddy_model.hh>
+#include <moppe/game/caddy_render.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/garments.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/vehicle_render.hh>
@@ -882,25 +884,78 @@ namespace moppe::game {
     }
   }
 
+  namespace boarding {
+    // Whichever pass requests the pose first needs the same contacts.
+    void with_seat (const FleetPoses& fleet,
+                    Machine machine,
+                    const BoardingFigure* step,
+                    auto show) {
+      if (machine == Machine::bike) {
+        const auto obstacles = motocross_obstacles (fleet.bike);
+        const figure::ScopedSeat seat (obstacles, !step || step->seated);
+        show ();
+      } else if (machine == Machine::caddy && step) {
+        const auto obstacles = caddy_obstacles (fleet.caddy, step->side);
+        // A closed cab stows the cloak. As soon as the driver is out,
+        // the open door protects the fabric from passing through it.
+        const figure::ScopedSeat seat (
+          std::span (obstacles).first (step->seated ? 0 : obstacles.size ()),
+          false);
+        show ();
+      } else {
+        show ();
+      }
+    }
+  }
+
+  void draw_boarding (render::DrawList& dl,
+                      const FleetPoses& fleet,
+                      const BoardingFigure& step,
+                      Outfit outfit) {
+    boarding::with_seat (fleet, step.machine, &step, [&] {
+      figure::draw (dl, step.local, outfit);
+    });
+  }
+
   void cast_rider_shadow (render::Renderer& r,
                           seconds_t time,
                           const FleetPoses& fleet,
                           Machine machine,
-                          const BoardingFigure* transfer) {
-    if (transfer) {
-      figure::cast_shadow (r, transfer->local, transfer->origin, time);
-      if (transfer->helmet)
-        render_bike_helmet (r, *transfer->helmet, transfer->origin, 0);
+                          const BoardingFigure* transfer,
+                          std::uint32_t slot) {
+    if (!transfer && !boarding::supported (machine))
       return;
-    }
-    if (!boarding::supported (machine))
-      return;
-    const auto origin = visit (
-      fleet, machine, [] (Machine, const auto& p) { return p.position; });
-    const auto pose = boarding::seat (fleet, machine, time, {});
-    figure::cast_shadow (r, pose, origin, time);
-    if (machine == Machine::bike)
-      render_bike_helmet (r, helmet_on_head (pose), origin, 0);
+    const auto origin = transfer
+                          ? transfer->origin
+                          : visit (fleet, machine, [] (Machine, const auto& p) {
+                              return p.position;
+                            });
+    const figure::ScopedGarments clothing (slot,
+                                           time,
+                                           origin,
+                                           false,
+                                           !transfer && enclosed_cab (machine),
+                                           !transfer);
+    boarding::with_seat (fleet, machine, transfer, [&] {
+      if (transfer) {
+        figure::cast_shadow (r, transfer->local, origin, time);
+        if (transfer->helmet)
+          render_bike_helmet (r, *transfer->helmet, origin, 0);
+      } else if (machine == Machine::caddy) {
+        // render_car dresses the driver before turning the whole cab.
+        // Match those axes or we will rotate the same hair swing twice.
+        const auto& car = fleet.caddy;
+        const auto frame =
+          model_mesh::body_frame ({}, car.forward, car.up) *
+          Mat4::scaling (Vec3 (1, 1, 1) * car.scale.numerical_value_in (one));
+        figure::cast_shadow (r, caddy_driver (car), origin, time, frame);
+      } else {
+        const auto pose = boarding::seat (fleet, machine, time, {});
+        figure::cast_shadow (r, pose, origin, time);
+        if (machine == Machine::bike)
+          render_bike_helmet (r, helmet_on_head (pose), origin, 0);
+      }
+    });
   }
 
   void BoardingMotion::update (FrameActors& actors,

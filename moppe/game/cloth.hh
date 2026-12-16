@@ -4,6 +4,7 @@
 #include <moppe/color.hh>
 #include <moppe/gfx/math.hh>
 
+#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -44,6 +45,16 @@ namespace moppe::game {
     void reset ();
     void step (const AvatarSkeleton& pose, const ClothInput& input);
     void draw (render::DrawList& dl, DisplayColor color) const;
+
+    // Double-sided cloak, available only while worn. The offsets are
+    // relative to the hips and valid until the next step. Indices are
+    // shared by all wearers, with permanent storage for the renderer.
+    struct Surface {
+      position_t root;
+      std::span<const displacement_t> offsets;
+      std::span<const std::uint16_t> corners;
+    };
+    Surface surface () const;
 
     // Displacements from the skinned rest shape, in world axes.
     displacement_t hair () const;

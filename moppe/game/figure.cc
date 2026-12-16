@@ -1,6 +1,7 @@
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/figure_detail.hh>
+#include <moppe/game/garments.hh>
 #include <moppe/game/hiker_model.hh>
 #include <moppe/game/model_bundle.hh>
 #include <moppe/gfx/mat4.hh>
@@ -1426,6 +1427,15 @@ namespace moppe::game::figure {
     thread_local const AvatarCustomization* active_avatar = nullptr;
     thread_local bool active_headless = false;
     thread_local ScopedStream* active_stream = nullptr;
+    thread_local unsigned avatar_depth = 0;
+
+    constexpr std::uint64_t body_id (std::uint32_t slot) {
+      return 0x4849000000000000ULL + (std::uint64_t (slot) << 8);
+    }
+
+    seconds_t body_clock (std::uint32_t slot, seconds_t time) {
+      return time + (slot % 13) * 2.71f * u::s;
+    }
   }
 
   ScopedStream::ScopedStream (render::Renderer& r,
@@ -1438,10 +1448,8 @@ namespace moppe::game::figure {
   ScopedStream::ScopedStream (render::DeformedRenderer& r,
                               std::uint32_t slot,
                               seconds_t time) noexcept
-      : m_renderer (r),
-        m_next (0x4849000000000000ULL + (std::uint64_t (slot) << 8)),
-        m_clock (time + (slot % 13) * 2.71f * u::s),
-        m_previous (active_stream) {
+      : m_renderer (r), m_base (body_id (slot)),
+        m_clock (body_clock (slot, time)), m_previous (active_stream) {
     active_stream = this;
   }
 
@@ -1452,9 +1460,11 @@ namespace moppe::game::figure {
   ScopedAvatar::ScopedAvatar (const AvatarCustomization* style) noexcept
       : m_previous (active_avatar) {
     active_avatar = style;
+    ++avatar_depth;
   }
 
   ScopedAvatar::~ScopedAvatar () noexcept {
+    --avatar_depth;
     active_avatar = m_previous;
   }
 
@@ -1488,13 +1498,19 @@ namespace moppe::game::figure {
   void cast_shadow (render::Renderer& r,
                     const AvatarSkeleton& k,
                     position_t origin,
-                    seconds_t time) {
+                    seconds_t time,
+                    const Mat4& basis) {
     // At a few millimetres per shadow texel an ellipsoid covering the
     // torso can cast a moving stripe *on* the shirt. In a tight shot
     // the sun gets the actual opaque parts of the posed mesh, including
     // a cap brim and the gap under a strap. No colours or normals cross
     // the bus. The normal view and the ray-query budget keep their proxies.
-    const auto centre = origin + k.pelvis.delta_from_zero ();
+    const auto model = [&] (position_t p) {
+      return basis * Mat4::translation (position_value (p));
+    };
+    const auto centre =
+      origin + position (basis.transform_point (position_value (k.pelvis)))
+                 .delta_from_zero ();
     auto* fine = r.deformed_caster (centre);
     if (fine) {
       const auto& mesh = loaded_hiker ();
@@ -1509,8 +1525,29 @@ namespace moppe::game::figure {
                                    false,
                                    k.loose_pack.has_value ());
       static thread_local std::vector<std::array<float, 3>> xyz;
-      xyz.resize (mesh.vertices.size ());
-      deform (k,
+      const auto slot = ScopedGarments::owner ();
+      time = body_clock (slot, time);
+      auto dressed = k;
+      const auto* cloak = fit_garments (dressed, style, origin, body_id (slot));
+      const auto panel = cloak ? cloak->surface () : Cloth::Surface {};
+      xyz.resize (std::max (mesh.vertices.size (), panel.offsets.size ()));
+      bool trace_cloak = false;
+      if (!panel.corners.empty ()) {
+        // Borrow the rig's scratch space. The caster retains only the
+        // immutable indices, so the body may overwrite xyz immediately.
+        for (std::size_t i = 0; i < panel.offsets.size (); ++i) {
+          const auto& p = displacement_value (panel.offsets[i]);
+          xyz[i] = { p[0], p[1], p[2] };
+        }
+        render::DrawList::Run run {};
+        run.count = static_cast<std::uint32_t> (panel.corners.size ());
+        trace_cloak =
+          fine->silhouette ({ std::span (xyz).first (panel.offsets.size ()),
+                              panel.corners,
+                              std::span (&run, 1),
+                              { model (panel.root), origin } });
+      }
+      deform (dressed,
               style,
               visible,
               std::max (eye_blink (time, k.body.fatigue), k.eyes_closed),
@@ -1530,11 +1567,11 @@ namespace moppe::game::figure {
           runs[count++].first = first;
         runs[count - 1].count += part->triangle_count * 3;
       }
-      if (!fine->silhouette (
-            { std::span (xyz).first (end),
-              mesh.corners,
-              std::span (runs).first (count),
-              { Mat4::translation (position_value (k.pelvis)), origin } }))
+      if (!fine->silhouette ({ std::span (xyz).first (end),
+                               mesh.corners,
+                               std::span (runs).first (count),
+                               { model (k.pelvis), origin } }) &&
+          !trace_cloak)
         return;
     }
 
@@ -1554,6 +1591,7 @@ namespace moppe::game::figure {
         frame (a, displacement_value (delta), direction_value (k.forward));
       const meters_t extent = .5f * delta.magnitude () + .74f * radius;
       const auto local =
+        basis *
         Mat4::basis (vec (axes.x) * meters_value (radius),
                      vec (axes.y) * meters_value (extent),
                      vec (axes.z) * meters_value (radius),
@@ -1597,12 +1635,19 @@ namespace moppe::game::figure {
 
   void draw (render::DrawList& dl, const AvatarSkeleton& pose, Outfit outfit) {
     auto* stream = active_stream;
-    const auto id = stream ? stream->m_next++ : 0;
-    // Two occupants share a machine and its clock. Offset the second
-    // even when the first is out of shot.
-    const seconds_t time = stream ? stream->m_clock : seconds_t {};
-    if (stream)
-      stream->m_clock += 1.91f * u::s;
+    // A passenger's nested style may draw first during boarding. Reserve
+    // slot zero for the primary wearer in both the sun and colour passes.
+    std::uint32_t occupant = 0;
+    if (stream) {
+      if (avatar_depth > 1 || stream->m_primary)
+        occupant = stream->m_next++;
+      else
+        stream->m_primary = true;
+    }
+    const auto id =
+      stream ? stream->m_base + occupant : body_id (ScopedGarments::owner ());
+    const seconds_t time =
+      stream ? stream->m_clock + occupant * 1.91f * u::s : seconds_t {};
     if (stream) {
       // The walker is posed about zero and translated on the stack.
       // Riders may already supply world joints.

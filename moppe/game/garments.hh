@@ -8,7 +8,17 @@
 #include <map>
 #include <optional>
 
+namespace moppe::game {
+  struct AvatarCustomization;
+}
+
 namespace moppe::game::figure {
+  struct GarmentMotion {
+    Cloth cloth;
+    std::uint64_t frame = 0;
+    seconds_t time {};
+  };
+
   // Presentation history belongs to this game, not a process-wide cache.
   // Keep the dressing mirror separate from the live player.
   struct OutfitState {
@@ -16,12 +26,13 @@ namespace moppe::game::figure {
     seconds_t time {};
     bool started = false;
     std::optional<position_t> previous;
-    std::map<std::uint64_t, Cloth> bodies;
+    std::map<std::uint64_t, GarmentMotion> bodies;
   };
 
   struct Wardrobe {
     std::map<std::uint32_t, OutfitState> actors;
     OutfitState mirror;
+    std::uint64_t frame = 0;
   };
 
   struct ScopedWeather {
@@ -55,6 +66,8 @@ namespace moppe::game::figure {
     ScopedGarments (const ScopedGarments&) = delete;
     ScopedGarments& operator= (const ScopedGarments&) = delete;
 
+    static std::uint32_t owner ();
+    std::uint32_t slot;
     OutfitState* state = nullptr;
     velocity_t wind {};
     bool swimming, indoors, seated;
@@ -62,6 +75,13 @@ namespace moppe::game::figure {
   private:
     const ScopedGarments* m_previous;
   };
+
+  // Both the sun and the camera can be the first to see the wearer.
+  // Read motion into the skeleton and return the cloak if deployed.
+  const Cloth* fit_garments (AvatarSkeleton& k,
+                             const AvatarCustomization& style,
+                             position_t origin,
+                             std::uint64_t id);
 }
 
 #endif

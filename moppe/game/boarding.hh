@@ -2,11 +2,14 @@
 #define MOPPE_GAME_BOARDING_HH
 
 #include <moppe/game/avatar.hh>
+#include <moppe/game/outfit.hh>
 
+#include <cstdint>
 #include <optional>
 
 namespace moppe::render {
   class Renderer;
+  class DrawList;
 }
 
 namespace moppe::game {
@@ -45,13 +48,19 @@ namespace moppe::game {
     bool seated;
   };
 
+  void draw_boarding (render::DrawList& dl,
+                      const FleetPoses& fleet,
+                      const BoardingFigure& step,
+                      Outfit outfit);
+
   // The same rider casts through the transfer and while seated,
   // including when the view is from inside the helmet.
   void cast_rider_shadow (render::Renderer& r,
                           seconds_t time,
                           const FleetPoses& fleet,
                           Machine machine,
-                          const BoardingFigure* transfer = nullptr);
+                          const BoardingFigure* transfer = nullptr,
+                          std::uint32_t slot = 0);
 
   // Presentation only. Controls and physics change hands on the same
   // tick as before. Both the actor and shadow passes use this reading.

@@ -324,12 +324,31 @@ namespace moppe {
         return;
       }
       {
-        MOPPE_PROFILE_ZONE ("frame.world");
-        draw_world_layers (r, frame);
-      }
-      {
-        MOPPE_PROFILE_ZONE ("frame.actors");
-        draw_actor_layers (r, frame);
+        // The sun may see the wearer first. Share one wardrobe frame
+        // through caster collection and the subsequent colour pass.
+        std::optional<figure::ScopedWeather> weather;
+        if (!on_moon) {
+          const auto& light = frame.lighting;
+          const auto sky = figure::exposure_at (
+            light.time,
+            light.rain,
+            std::max (0.f, direction_value (light.sky_sun)[1]) *
+              proportion[one],
+            light.cloudiness.numerical_value_in (one) * proportion[one],
+            WildfireSystem::wind_direction (light.time));
+          weather.emplace (m_wardrobe,
+                           sky,
+                           frame.actors.preview_time.has_value (),
+                           &logic ().m_fabric);
+        }
+        {
+          MOPPE_PROFILE_ZONE ("frame.world");
+          draw_world_layers (r, frame);
+        }
+        {
+          MOPPE_PROFILE_ZONE ("frame.actors");
+          draw_actor_layers (r, frame);
+        }
       }
       {
         MOPPE_PROFILE_ZONE ("frame.undergrowth");

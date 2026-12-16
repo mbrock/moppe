@@ -3,6 +3,7 @@
 #include <moppe/game/figure_detail.hh>
 #include <moppe/game/garments.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <cmath>
@@ -152,4 +153,110 @@ MOPPE_TEST (swimming_mirror_repeats_and_closed_cabs_keep_separate_exposures) {
   MOPPE_CHECK (player.state->fabric.saturation == wet);
   const ScopedGarments rewind (0, 0.f * u::s, here, false, false, false);
   MOPPE_CHECK (rewind.state->fabric.saturation == blend_weight_t {});
+}
+
+MOPPE_TEST (the_sun_and_camera_share_one_moving_wardrobe) {
+  using namespace game;
+  struct Lens : test::RecordingRenderer, render::DeformedCaster {
+    std::vector<Vec3> corners;
+    position_t anchor;
+    int skins = 0;
+    bool close = false;
+    bool visible = true;
+    bool in_scene (position_t, meters_t) const override {
+      return visible;
+    }
+    render::DeformedCaster* deformed_caster (position_t) override {
+      return close ? this : nullptr;
+    }
+    bool silhouette (const render::ShadowSkin& skin) override {
+      ++skins;
+      const auto relative = skin.model.relative_to (position_value (anchor));
+      for (const auto& run : skin.runs) {
+        MOPPE_CHECK (run.first + run.count <= skin.indices.size ());
+        for (auto index : skin.indices.subspan (run.first, run.count)) {
+          MOPPE_CHECK (index < skin.positions.size ());
+          const auto& p = skin.positions[index];
+          corners.push_back (
+            relative.transform_point (Vec3 (p[0], p[1], p[2])));
+        }
+      }
+      return false;
+    }
+    void ray_proxy (const render::Mesh&,
+                    const render::MeshTransform&) override {
+      MOPPE_CHECK (false);
+    }
+  } r;
+  AvatarCustomization style;
+  style.cloak = Cloak::Saffron;
+  style.hairstyle = HairStyle::Long;
+  figure::Wardrobe wardrobe;
+  const figure::Exposure gust { .rain = .5f * scale_factor[one],
+                                .wind = velocity (Vec3 (5, 0, -4)) };
+  constexpr std::uint32_t slot = 3;
+  const figure::ScopedAvatar owner (&style);
+  render::DrawList visible;
+  for (int i = 0; i < 7; ++i) {
+    const figure::ScopedWeather sky (wardrobe, gust, false);
+    const auto time = (.05f * i) * u::s;
+    const auto k = pose_avatar (WalkerPose {}, time);
+    r.anchor = position (Vec3 (71426, 17, 69407 + .12f * i));
+    r.close = i > 0;
+    r.skins = 0;
+    r.corners.clear ();
+    const bool indoors = i == 6;
+    const auto basis =
+      indoors ? Mat4::rotation (.84f * u::rad, Vec3 (0, 1, 0)) : Mat4 {};
+    {
+      const figure::ScopedGarments gear (
+        slot, time, r.anchor, false, indoors, indoors);
+      figure::cast_shadow (r, k, r.anchor, time, basis);
+    }
+    auto& outfit = wardrobe.actors.at (slot);
+    if (!r.close) {
+      MOPPE_CHECK (outfit.bodies.empty ());
+      continue;
+    }
+    MOPPE_CHECK (r.skins == (indoors ? 1 : 2));
+    MOPPE_CHECK (outfit.bodies.size () == 1);
+    const auto& motion = outfit.bodies.begin ()->second;
+    const auto& cloth = motion.cloth;
+    const auto panel = cloth.surface ();
+    MOPPE_CHECK (panel.corners.empty () == indoors);
+    MOPPE_CHECK (panel.offsets.empty () == indoors);
+    if (i == 5) {
+      MOPPE_CHECK (cloth.hair ().magnitude () > .001f * u::m);
+      MOPPE_CHECK (cloth.hem ().magnitude () > .001f * u::m);
+      for (int side : { 0, 1 })
+        MOPPE_CHECK (cloth.cuff (side).magnitude () > .0001f * u::m);
+    }
+    const auto wet = outfit.fabric.saturation;
+    const figure::ScopedStream stream (
+      static_cast<render::DeformedRenderer&> (r), slot, time);
+    const figure::ScopedGarments gear (
+      slot, time, r.anchor, false, indoors, indoors);
+    visible.clear (r.anchor);
+    visible.translate (r.anchor);
+    visible.mult (basis);
+    if (i == 4) {
+      // A seated guest may be submitted before the boarding driver,
+      // even when the guest is culled in the camera pass.
+      const figure::ScopedAvatar passenger (nullptr);
+      r.visible = false;
+      figure::draw (visible, k);
+      r.visible = true;
+    }
+    figure::draw (visible, k);
+    MOPPE_CHECK (outfit.bodies.size () == 1);
+    MOPPE_CHECK (outfit.fabric.saturation == wet);
+    MOPPE_CHECK (motion.frame == wardrobe.frame);
+    MOPPE_CHECK (motion.time == time);
+    MOPPE_CHECK (r.corners.size () == visible.vertices ().size ());
+    std::size_t corner = 0;
+    for (const auto& v : visible.vertices ()) {
+      const auto delta = r.corners.at (corner++) - Vec3 (v.px, v.py, v.pz);
+      MOPPE_CHECK (length (delta) < .00001f);
+    }
+  }
 }
