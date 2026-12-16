@@ -159,7 +159,7 @@ jobs:
       - name: Fetch the land
         run: |
           export MOPPE_LAND_DIR="$RUNNER_TEMP/lands"
-          tools/fetch-land || tools/bake-land
+          tools/fetch-land 4096 play 123 80 || tools/bake-land 4096 play 123 80
       # The last build directory saved on master: CMake's probes and the
       # SDL it fetched and compiled carry over, while everything from the
       # checkout, newer than its objects, is compiled again.
@@ -249,7 +249,10 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Check downloads and write checksums
-        run: python3 scripts/check-release.py dist "$GITHUB_REF_NAME" "$GITHUB_SHA"
+        run: |
+          land="$(tools/fetch-land --name-only 4096 play 123 80)"
+          python3 scripts/check-release.py dist "$GITHUB_REF_NAME" \
+            "$GITHUB_SHA" --desktop-land "$land"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

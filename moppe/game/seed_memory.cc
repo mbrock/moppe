@@ -30,13 +30,33 @@ namespace moppe::game {
       output << seed << '\n';
   }
 
+  int select_launch_seed (const WorldParams& world,
+                          terrain::TerrainGenerationProfile profile,
+                          int saved,
+                          int fresh) {
+    if (saved >= 0)
+      return saved;
+    // The distributed land uses the same seed as multiplayer and
+    // captures. Check the recipe hash, including extent and water level,
+    // before preferring it to a new world.
+    constexpr int start = 123;
+    const auto recipe = terrain::make_world_recipe (world.map_size,
+                                                    world.resolution,
+                                                    terrain::Seed { start },
+                                                    world.water_level,
+                                                    profile);
+    const auto asset = "worlds/" + land_file_name (recipe);
+    return platform::has_asset (asset) ? start : fresh;
+  }
+
   int remembered_seed (const WorldParams& world,
                        terrain::TerrainGenerationProfile profile) {
     std::ifstream input (last_seed_path (world, profile));
     int seed = -1;
-    if (input >> seed && seed >= 0)
-      return seed;
-    return static_cast<int> (::time (0) & 0x7fffffff);
+    if (!(input >> seed))
+      seed = -1;
+    return select_launch_seed (
+      world, profile, seed, static_cast<int> (::time (0) & 0x7fffffff));
   }
 
   void prune_obsolete_terrain_caches () {

@@ -209,6 +209,9 @@ namespace moppe {
     // executable/source directory for loose development builds.
     std::string asset_path (const std::string& relative);
 
+    // Probe the package without unpacking a large embedded asset.
+    bool has_asset (const std::string& relative);
+
     // Stable for one linked executable and different when any byte of that
     // executable changes. Cache paths live in the platform's user cache root.
     std::string executable_build_id ();

@@ -10,6 +10,11 @@ namespace moppe::platform {
     return {};
   }
 
+  bool has_asset (const std::string& relative) {
+    std::error_code error;
+    return std::filesystem::is_regular_file (asset_path (relative), error);
+  }
+
   std::string asset_path (const std::string& relative) {
     if (const char* base = environment ("MOPPE_ASSETS")) {
       const auto path = std::filesystem::path (base) / relative;

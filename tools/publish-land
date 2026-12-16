@@ -3,7 +3,8 @@
 # release (creating the release if need be), and records it in lands.json,
 # which tools/fetch-land and the Nix packages read.
 #
-#   tools/publish-land [RESOLUTION [PROFILE [SEED]]]   (default 4096 play 123)
+#   tools/publish-land [RESOLUTION [PROFILE [SEED [KM]]]]
+#                                    (default 4096 play 123 10)
 #
 # Commit lands.json afterwards. Needs gh (authenticated) and zstd.
 
@@ -13,12 +14,20 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 resolution="${1:-4096}"
 profile="${2:-play}"
 seed="${3:-123}"
+km="$(python3 -I - "${4:-10}" <<'EOF'
+import math, sys
+km = float(sys.argv[1])
+if not math.isfinite(km) or km <= 0:
+    sys.exit("Expected a positive extent in kilometres")
+print(int(km) if km.is_integer() else km)
+EOF
+)"
 repository="${MOPPE_LAND_REPOSITORY:-mbrock/moppe}"
 version="$(sed -n 's/.*LAND_VERSION = \([0-9]*\);.*/\1/p' \
   "$root/moppe/game/land.hh")"
 tag="land-v$version"
 
-land="$("$root/tools/bake-land" "$resolution" "$profile" "$seed")"
+land="$("$root/tools/bake-land" "$resolution" "$profile" "$seed" "$km")"
 file="$(basename "$land")"
 
 work="$(mktemp -d)"
@@ -38,27 +47,26 @@ if ! gh release view "$tag" --repo "$repository" > /dev/null 2>&1; then
 (moppe/game/land.hh): the canonical CPU bake for each \
 recipe. tools/fetch-land downloads it; lands.json lists it."
 fi
-gh release upload "$tag" "$archive" --repo "$repository" --clobber
+# A published URL must keep serving the bytes pinned by older releases.
+gh release upload "$tag" "$archive" --repo "$repository"
 url="https://github.com/$repository/releases/download/$tag/$file.tar.zst"
 
 python3 -I - "$root/lands.json" "$version" "$profile" "$resolution" "$seed" \
-  "$file" "$url" "$sha256" <<'EOF'
+  "$km" "$file" "$url" "$sha256" <<'EOF'
 import json, sys
-path, version, profile, resolution, seed, file, url, sha256 = sys.argv[1:]
+path, version, profile, resolution, seed, km, file, url, sha256 = sys.argv[1:]
 try:
     manifest = json.load(open(path))
 except FileNotFoundError:
     manifest = {"lands": []}
-key = (int(version), profile, int(resolution), int(seed))
-lands = [land for land in manifest["lands"]
-         if (land["version"], land["profile"], land["resolution"],
-             land["seed"]) != key]
-lands.append({"version": int(version), "profile": profile,
-              "resolution": int(resolution), "seed": int(seed),
-              "file": file, "url": url, "sha256": sha256})
-lands.sort(key=lambda land: (land["version"], land["profile"],
-                             land["resolution"], land["seed"]))
-manifest["lands"] = lands
+def key(land):
+    return (land["version"], land["profile"], land["resolution"],
+            land["seed"], land.get("km", 10))
+entry = {"version": int(version), "profile": profile,
+         "resolution": int(resolution), "seed": int(seed), "km": json.loads(km),
+         "file": file, "url": url, "sha256": sha256}
+lands = [land for land in manifest["lands"] if key(land) != key(entry)]
+manifest["lands"] = sorted([*lands, entry], key=key)
 with open(path, "w") as out:
     json.dump(manifest, out, indent=2)
     out.write("\n")

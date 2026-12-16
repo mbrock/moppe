@@ -110,6 +110,13 @@ namespace moppe::platform {
 #include MOPPE_EMBEDDED_ASSETS
 #pragma clang diagnostic pop
 
+    const EmbeddedAsset* embedded_asset (const std::string& relative) {
+      for (const auto& asset : embedded_assets)
+        if (relative == asset.name)
+          return &asset;
+      return nullptr;
+    }
+
     std::string unpack (const EmbeddedAsset& asset) {
       std::string bytes (asset.original_size, '\0');
       const std::size_t size =
@@ -137,11 +144,8 @@ namespace moppe::platform {
     // folders go when this one is made.
     std::string embedded_asset_path (const std::string& relative) {
       namespace fs = std::filesystem;
-      const auto found = std::ranges::find_if (
-        embedded_assets, [&relative] (const EmbeddedAsset& asset) {
-          return relative == asset.name;
-        });
-      if (found == std::end (embedded_assets))
+      const auto* found = embedded_asset (relative);
+      if (!found)
         return {};
       static std::mutex mutex;
       const std::lock_guard lock (mutex);
@@ -184,6 +188,15 @@ namespace moppe::platform {
       return path.string ();
     }
 #endif
+  }
+
+  bool has_asset (const std::string& relative) {
+#ifdef MOPPE_EMBEDDED_ASSETS
+    if (embedded_asset (relative))
+      return true;
+#endif
+    std::error_code error;
+    return std::filesystem::is_regular_file (asset_path (relative), error);
   }
 
   std::string asset_path (const std::string& relative) {

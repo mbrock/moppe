@@ -1,7 +1,7 @@
 // Generates a recipe's land (moppe/game/land.hh) as the game would and writes
 // it into a directory under its file name, which it prints:
 //
-//   land-bake OUTPUT_DIRECTORY [RESOLUTION [PROFILE [SEED]]]
+//   land-bake OUTPUT_DIRECTORY [RESOLUTION [PROFILE [SEED [KM]]]]
 //
 // tools/bake-land and tools/publish-land drive it.
 

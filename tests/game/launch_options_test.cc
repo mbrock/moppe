@@ -1,8 +1,14 @@
 #include <moppe/environment.hh>
+#include <moppe/game/land.hh>
 #include <moppe/game/launch_options.hh>
+#include <moppe/game/seed_memory.hh>
 
 #include <tests/test.hh>
 
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,6 +34,50 @@ namespace {
     MOPPE_CHECK (parse (std::move (arguments), options, error));
     return options;
   }
+}
+
+MOPPE_TEST (first_launch_prefers_only_the_packaged_recipe) {
+  constexpr int fresh = 8102;
+  const auto options = parsed ({});
+  const auto profile = options.generation_profile;
+  const auto& world = options.world;
+  MOPPE_CHECK (options.seed < 0);
+  MOPPE_CHECK (extent_value (world.map_size)[0] == 80000.0f);
+  MOPPE_CHECK (world.resolution == 4096);
+
+  // The host may have its own assets. Never touch the player's cache.
+  struct Assets {
+    std::filesystem::path root;
+    std::optional<std::string> previous;
+    ~Assets () {
+      set_environment ("MOPPE_ASSETS", previous ? previous->c_str () : nullptr);
+      std::error_code error;
+      std::filesystem::remove_all (root, error);
+    }
+  };
+  const auto stamp = std::chrono::steady_clock::now ().time_since_epoch ();
+  Assets assets {
+    std::filesystem::temp_directory_path () /
+      ("moppe-land-" + std::to_string (stamp.count ())),
+    {},
+  };
+  if (const char* base = environment ("MOPPE_ASSETS"))
+    assets.previous = base;
+  std::filesystem::create_directories (assets.root / "worlds");
+  set_environment ("MOPPE_ASSETS", assets.root.string ().c_str ());
+  const auto file = game::land_file_name (
+    game::make_launch_recipe (parsed ({ "--seed", "123" })));
+  std::ofstream (assets.root / "worlds" / file) << "marker";
+
+  MOPPE_CHECK (game::select_launch_seed (world, profile, -1, fresh) == 123);
+  MOPPE_CHECK (game::select_launch_seed (world, profile, 0, fresh) == 0);
+  MOPPE_CHECK (game::select_launch_seed (world, profile, 722, fresh) == 722);
+  auto other = world;
+  other.water_level += 1.f * u::m;
+  MOPPE_CHECK (game::select_launch_seed (other, profile, -1, fresh) == fresh);
+  const auto small = parsed ({ "--world-size", "12" });
+  MOPPE_CHECK (game::select_launch_seed (small.world, profile, -1, fresh) ==
+               fresh);
 }
 
 MOPPE_TEST (cinematic_adds_light_to_the_high_preset) {

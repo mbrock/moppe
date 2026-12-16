@@ -23,6 +23,12 @@ namespace moppe {
       return ::stat (p.c_str (), &st) == 0;
     }
 
+    bool has_asset (const std::string& relative) {
+      struct stat st;
+      return ::stat (asset_path (relative).c_str (), &st) == 0 &&
+             S_ISREG (st.st_mode);
+    }
+
     std::string asset_path (const std::string& relative) {
       // 1. Explicit override for development.
       if (const char* base = ::getenv ("MOPPE_ASSETS")) {

@@ -35,11 +35,29 @@ def digest(stream):
     return h.hexdigest()
 
 
-def check_mac(folder, tag):
+def check_land(stream, land, platform):
+    # pack-assets stores the relative file names in the executable even
+    # when the actual land is compressed. Keep enough overlap for a path
+    # straddling a chunk boundary in an archive.
+    if land is None:
+        return
+    marker = f"worlds/{land}\0".encode()
+    tail = b""
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        window = tail + chunk
+        if marker in window:
+            return
+        tail = window[-len(marker):]
+    raise ValueError(f"{platform} executable lacks {land}")
+
+
+def check_mac(folder, tag, land):
     archive = folder / MAC
     with zipfile.ZipFile(archive) as mac:
         info = plistlib.loads(mac.read("moppe.app/Contents/Info.plist"))
         require(mac.testzip() is None, "Mac ZIP checksum failure")
+        with mac.open("moppe.app/Contents/MacOS/" + info["CFBundleExecutable"]) as exe:
+            check_land(exe, land, "Mac")
     item = ET.parse(folder / "appcast.xml").find("./channel/item")
     require(item is not None, "Missing Sparkle update")
     require(item.findtext(SPARKLE + "shortVersionString")
@@ -56,20 +74,24 @@ def check_mac(folder, tag):
             "Feed does not point to this Mac ZIP")
 
 
-def check_archives(folder, windows_digest):
+def check_archives(folder, windows_digest, land):
     with zipfile.ZipFile(folder / f"{WINDOWS}.zip") as zip_file:
         with zip_file.open("moppe/moppe.exe") as exe:
             require(digest(exe) == windows_digest,
                     "Windows download differs from zipped executable")
         require(zip_file.testzip() is None, "Windows ZIP checksum failure")
+        with (folder / f"{WINDOWS}.exe").open("rb") as exe:
+            check_land(exe, land, "Windows")
     with tarfile.open(folder / LINUX, "r:gz") as linux:
         for name in ("moppe/moppe", "moppe/bin/moppe"):
             file = linux.getmember(name)
             require(file.isfile() and file.size and file.mode & 0o111,
                     f"Missing executable in Linux download: {name}")
+        with linux.extractfile("moppe/bin/moppe") as exe:
+            check_land(exe, land, "Linux")
 
 
-def check(folder, tag, commit, *, verify=False):
+def check(folder, tag, commit, *, verify=False, desktop_land=None):
     require({p.name for p in folder.iterdir()} == ASSETS | {"SHA256SUMS"},
             "Incomplete or unexpected downloads")
     hashes = {}
@@ -84,8 +106,8 @@ def check(folder, tag, commit, *, verify=False):
     # The signing job hashed the stapled bundle before transport.
     expected = manifest if verify else lines[MAC]
     require(checksums.read_text() == expected, "Download checksum mismatch")
-    check_mac(folder, tag)
-    check_archives(folder, hashes[WINDOWS + ".exe"])
+    check_mac(folder, tag, desktop_land)
+    check_archives(folder, hashes[WINDOWS + ".exe"], desktop_land)
     subprocess.run([ROOT / "tools/package-web", "--verify", folder / WEB,
                     "--commit", commit, "--version", tag], check=True)
     if not verify:
@@ -100,5 +122,8 @@ if __name__ == "__main__":
     parser.add_argument("commit")
     parser.add_argument("--verify", action="store_true",
                         help="Check an already published set without writing")
+    parser.add_argument("--desktop-land",
+                        help="Require this embedded land in every desktop game")
     args = parser.parse_args()
-    check(args.folder, args.tag, args.commit, verify=args.verify)
+    check(args.folder, args.tag, args.commit, verify=args.verify,
+          desktop_land=args.desktop_land)

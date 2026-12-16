@@ -9,17 +9,21 @@ lakes, drainage, rivers, readings, the forest plan) follows from the land in
 seconds. For the historical 5 km, 2048-sample world on an M2 Pro the land takes about 56 s
 to make; the rest takes about 7.
 
+On first launch the desktop game looks for the packaged seed 123 with
+the requested extent, resolution, water level and profile. Looking up
+an embedded file by name leaves unpacking to the loading screen. An
+explicit seed or a remembered world takes precedence. Without matching
+land or a saved seed, the game chooses a fresh world. Create New World
+continues to choose a new seed.
+
 Shared land is baked by the deterministic CPU reference. A local GPU can
 evolve its own terrain on a cache miss. See [the determinism
 contract](determinism.md). The game looks for these sources in order.
 
-1. land packaged with the game, in its `worlds/` folder (`MOPPE_LANDS_DIR`
-   at configure time; the Nix packages fill it from `lands.json`), or
-   built into its executable: a release (`MOPPE_EMBED_ASSETS`) carries the
-   assets and the land compressed inside it (`tools/pack-assets`: the
-   default land's 33.6 MB as 20.7, its columns delta coded before zstd),
-   and unpacks each into the cache's `assets/<build>/` the first time it
-   is asked for;
+1. land packaged with the game in `worlds/` (`MOPPE_LANDS_DIR` at configure
+   time) or built into its executable. Release builds with
+   `MOPPE_EMBED_ASSETS` store the land compressed by `tools/pack-assets`
+   and unpack each requested file into the cache's `assets/<build>/`.
 2. land in its cache folder (`~/Library/Caches/Moppe` on the Mac,
    `~/.cache/moppe` on Linux), downloaded by `tools/fetch-land`, baked by
    `tools/bake-land`, or saved by an earlier launch;
@@ -131,16 +135,29 @@ running reaches from five in a hundred to two.
 
 ## Sharing it
 
+The fourth argument is the width in kilometres, the same as the game's
+`--world-size`. Desktop play starts at 80 km. The tools keep their original
+10 km default so existing capture scripts still get the same landscape.
+
 ```bash
-tools/fetch-land                 # download the default world's land
-tools/bake-land 2048 play 7      # bake another recipe's into the cache
-tools/publish-land 2048 play 7   # bake, upload to the land-vN release
+tools/fetch-land 4096 play 123 80    # the desktop starting world
+tools/fetch-land                     # 4096 play 123 at 10 km
+tools/bake-land 2048 play 7 80       # bake another seed into the cache
+tools/publish-land 2048 play 7 80    # bake and upload to the land-vN release
 ```
 
 `tools/publish-land` uploads `<file>.tar.zst` to the repository's `land-vN`
-GitHub release (creating it if need be) and records the URL and sha256 in
-`lands.json`; commit that. `tools/fetch-land` and the Nix packages
-(`moppe/game/lands.nix`) fetch by that hash.
+GitHub release and records the URL, SHA-256 and numeric `km` in
+`lands.json`. Commit that file after publishing. The tool refuses to
+overwrite an existing release asset because older builds pin its digest.
+Entries without `km` retain the 10 km default. Width is part of the lookup
+alongside version, profile, resolution and seed. The recipe hash in the
+filename already includes the extent, so the two widths can coexist in one
+cache. The Nix packages (`moppe/game/lands.nix`) include every entry for
+the current `LAND_VERSION`.
+
+Run `python3 tools/test-land.py` to exercise selection and publication
+against temporary local archives.
 
 ## Checked
 

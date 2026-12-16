@@ -3,7 +3,8 @@
 # folder, so the game starts from it instead of generating it, and prints
 # its path.
 #
-#   tools/fetch-land [RESOLUTION [PROFILE [SEED]]]   (default 4096 play 123)
+#   tools/fetch-land [--name-only] [RESOLUTION [PROFILE [SEED [KM]]]]
+#                                  (default 4096 play 123 10)
 #
 # Published land comes from the CPU baker. It exits non-zero when nothing
 # is published for the recipe. MOPPE_LAND_DIR overrides the folder.
@@ -11,9 +12,15 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+name_only=false
+if [[ ${1:-} == --name-only ]]; then
+  name_only=true
+  shift
+fi
 resolution="${1:-4096}"
 profile="${2:-play}"
 seed="${3:-123}"
+km="${4:-10}"
 if [[ "$(uname)" == Darwin ]]; then
   default_store="$HOME/Library/Caches/Moppe"
 else
@@ -24,22 +31,27 @@ version="$(sed -n 's/.*LAND_VERSION = \([0-9]*\);.*/\1/p' \
   "$root/moppe/game/land.hh")"
 
 entry="$(python3 -I - "$root/lands.json" "$version" "$profile" \
-  "$resolution" "$seed" <<'EOF'
+  "$resolution" "$seed" "$km" <<'EOF'
 import json, sys
-path, version, profile, resolution, seed = sys.argv[1:]
+path, version, profile, resolution, seed, km = sys.argv[1:]
+key = (int(version), profile, int(resolution), int(seed), float(km))
 for land in json.load(open(path))["lands"]:
-    if (land["version"], land["profile"], land["resolution"], land["seed"]) == \
-       (int(version), profile, int(resolution), int(seed)):
+    if (land["version"], land["profile"], land["resolution"],
+            land["seed"], land.get("km", 10)) == key:
         print(land["file"], land["url"], land["sha256"])
         break
 EOF
 )"
 if [[ -z "$entry" ]]; then
-  echo "No land v$version is published for $profile $resolution seed $seed;" \
+  echo "No land v$version for $profile $resolution seed $seed at $km km;" \
     "the game will generate it." >&2
   exit 1
 fi
 read -r file url sha256 <<<"$entry"
+if [[ $name_only == true ]]; then
+  echo "$file"
+  exit 0
+fi
 
 if [[ -f "$store/$file" ]]; then
   echo "Already have $store/$file" >&2

@@ -35,6 +35,8 @@ jobs:
           fi
       - name: Check typed-quantity ratchet
         run: python3 tools/units-report --check
+      - name: Check land selection and publication
+        run: python3 tools/test-land.py
       - name: Check GPU ticket handoff
         run: python3 tools/gpu_queue_test.py
       - name: Select Mesa's CPU Vulkan driver

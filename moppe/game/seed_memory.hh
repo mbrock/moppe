@@ -12,7 +12,14 @@ namespace moppe::game {
                       terrain::TerrainGenerationProfile profile,
                       int seed);
 
-  // Falls back to the clock when nothing is remembered for this key.
+  // Preserve a saved seed, then try the land shipped for this exact
+  // recipe, falling back to a fresh seed for an unpackaged world.
+  int select_launch_seed (const WorldParams& world,
+                          terrain::TerrainGenerationProfile profile,
+                          int saved,
+                          int fresh);
+
+  // Called only when the launch has not already selected a seed.
   int remembered_seed (const WorldParams& world,
                        terrain::TerrainGenerationProfile profile);
 

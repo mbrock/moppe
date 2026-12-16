@@ -802,8 +802,8 @@ build, test, and change the code; read this when working on a feature.
   - Finished worlds load from and save to a stable cache keyed by the
   complete world recipe. Beneath it, the land (the geology's output,
   docs/land.md) comes from the package's `worlds/`, the cache, or is
-  generated and saved; `tools/fetch-land` downloads the published
-  default land (`lands.json`), and `tools/publish-land` shares one.
+  generated and saved. `tools/fetch-land 4096 play 123 80` downloads the
+  published desktop land (`lands.json`), and `tools/publish-land` shares one.
   - [Cinematic lighting](nhal.md#cinematic-lighting) adds reflected
     colour and local shadows. Try a bike headlamp on a forest verge
     after sunset, or watch the light from the fire on the pan.
