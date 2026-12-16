@@ -150,16 +150,9 @@ namespace moppe {
       std::array<ShadowCascade, 2> cascades;
     };
 
-    // Sun-shaft raymarch through the camera-local shadow map. The caller
-    // supplies the shaken camera basis with the frustum half-extents folded
-    // into the right/up vectors, so the backend reconstructs a view ray per
-    // pixel without inverting any matrix. Directions are unit-length basis
-    // vectors; the measurable quantities keep their units to the boundary.
+    // Both light shafts and occlusion use the same camera rays as the
+    // scene, including landing shake and changes of lens.
     struct LightShaftParams {
-      position_t camera_pos;
-      direction_t forward; // unit view direction
-      Vec3 right_span;     // right * tan(fov/2) * aspect
-      Vec3 up_span;        // up * tan(fov/2)
       direction_t sun_dir; // toward the sun
       DisplayColor sun_color;
       magnitude_t strength = 1.0f * one;
@@ -176,14 +169,8 @@ namespace moppe {
       proportion_t shade;
     };
 
-    // Screen-space ambient occlusion over the stored scene depth. The same
-    // shaken camera basis as the sun shafts reconstructs positions; the
-    // near and far planes linearize the reversed-Z depth.
+    // Ambient occlusion on opaque surfaces before water and glass.
     struct GtaoParams {
-      position_t camera_pos;
-      direction_t forward; // unit view direction
-      Vec3 right_span;     // right * tan(fov/2) * aspect
-      Vec3 up_span;        // up * tan(fov/2)
       magnitude_t strength = 1.0f * one;
       meters_t radius = 1.6f * u::m;
       meters_t near_plane = camera_near_m * u::m;
@@ -297,20 +284,17 @@ namespace moppe {
       scale_factor_t density = 1.0f * scale_factor[one];
       position_t interaction_position {};
       meters_t interaction_radius = 0.0f * u::m;
-      // A floor the grass keeps out from under (a house that can be walked
-      // into): its middle, the horizontal unit vector along its length,
-      // and its half length and half width; none while both are zero.
-      position_t bare_centre {};
-      direction_t bare_along = unit_direction (Vec3 (1, 0, 0));
-      meters_t bare_half_x = 0.0f * u::m;
-      meters_t bare_half_z = 0.0f * u::m;
-      // A barn's floor, as above, and how far round it its yard is
-      // trodden, the grass short and sparse.
-      position_t yard_centre {};
-      direction_t yard_along = unit_direction (Vec3 (1, 0, 0));
-      meters_t yard_half_x = 0.0f * u::m;
-      meters_t yard_half_z = 0.0f * u::m;
-      meters_t yard_margin = 0.0f * u::m;
+      // Independent building footprints. No vegetation under a floor,
+      // shorter sparser grass in its optional trodden margin.
+      struct Floor {
+        position_t centre {};
+        direction_t along = unit_direction (Vec3 (1, 0, 0));
+        meters_t half_x {};
+        meters_t half_z {};
+        meters_t margin {};
+      };
+      static constexpr std::size_t floor_count = 3;
+      std::array<Floor, floor_count> floors {};
       // The trodden circle of the nearest player's fire ring.
       position_t hearth {};
       meters_t hearth_radius {};

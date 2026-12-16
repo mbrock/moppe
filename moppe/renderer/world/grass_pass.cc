@@ -210,10 +210,6 @@ namespace moppe::nhal::world {
                           meters_value (cell) };
     };
     const render::UndergrowthParams& sward_params = m_params;
-    const Vec3& bare_centre = position_value (sward_params.bare_centre);
-    const Vec3& bare_along = direction_value (sward_params.bare_along);
-    const Vec3& yard_centre = position_value (sward_params.yard_centre);
-    const Vec3& yard_along = direction_value (sward_params.yard_along);
     shaders::grass::Grass grass {};
     grass.window = window (radius, tile_m, side);
     grass.lattice = {
@@ -224,16 +220,18 @@ namespace moppe::nhal::world {
                       0,
                       pixels_value (focal) };
     grass.stand_field = forest.stand_field ();
-    grass.bare = {
-      bare_centre[0], bare_centre[2], bare_along[0], bare_along[2]
+    const auto axes = [] (const render::UndergrowthParams::Floor& floor) {
+      const auto& centre = position_value (floor.centre);
+      const auto& along = direction_value (floor.along);
+      return std::array { centre[0], centre[2], along[0], along[2] };
     };
-    grass.set_bare_size (sward_params.bare_half_x, sward_params.bare_half_z);
-    grass.yard = {
-      yard_centre[0], yard_centre[2], yard_along[0], yard_along[2]
-    };
-    grass.set_yard_size (sward_params.yard_half_x,
-                         sward_params.yard_half_z,
-                         sward_params.yard_margin);
+    const auto& [a, b, c] = sward_params.floors;
+    grass.floor_a = axes (a);
+    grass.floor_b = axes (b);
+    grass.floor_c = axes (c);
+    grass.set_size_a (a.half_x, a.half_z, a.margin);
+    grass.set_size_b (b.half_x, b.half_z, b.margin);
+    grass.set_size_c (c.half_x, c.half_z, c.margin);
     grass.hearth = core::lanes (position_value (sward_params.hearth),
                                 meters_value (sward_params.hearth_radius));
     // The culls reuse the mover lanes for the side-plane margins.

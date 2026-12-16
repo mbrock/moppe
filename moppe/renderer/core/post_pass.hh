@@ -52,10 +52,7 @@ namespace moppe::nhal::core {
     }
 
   private:
-    shaders::gtao::Post post_block (const position_t& eye,
-                                    const direction_t& forward,
-                                    const Vec3& right,
-                                    const Vec3& up) const;
+    shaders::gtao::Post post_block () const;
 
     FrameContext& m_frame;
     ShadowPass& m_shadow;

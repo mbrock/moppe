@@ -83,6 +83,7 @@ namespace moppe::game {
 
   struct PlayerGlowState {
     std::uint32_t owner_slot = 0;
+    std::optional<Machine> driven;
     bool show_bike_flames = false;
     const FleetPoses* fleet = nullptr;
     const FleetEquip* equip = nullptr;
