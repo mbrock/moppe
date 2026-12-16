@@ -92,17 +92,19 @@ namespace moppe::game {
         const auto depth = along * cosine - rise * sine;
         const auto up = along * sine + rise * cosine;
         const auto lens = aperture.numerical_value_in (one);
-        const auto x = across / ((wide ? .73f : .48f) * lens *
-                                 aspect.numerical_value_in (one));
+        // On a portrait screen leave the spring room to catch a runner.
+        const auto ratio = aspect.numerical_value_in (one);
+        const auto side = .48f + .08f * smoothstep (.6f, 1.3f, ratio);
+        const auto x = across / ((wide ? .73f : side) * lens * ratio);
         const auto bottom = std::clamp (
           .62f - scalar_value (1.08f * u::m / distance), .24f, .43f);
         const auto y = abs (up) / (lens * (up > meters_t {}
-                                             ? (wide ? .64f : .45f)
-                                             : bottom * (wide ? 1.24f : .84f)));
+                                             ? (wide ? .64f : .54f)
+                                             : bottom * (wide ? 1.24f : 1.f)));
         // A low look can project a long stretch of road into one
         // small patch. The physical limit keeps the view local there.
         const auto reach = std::max (std::max (x, y) - depth,
-                                     magnitude (d) / (wide ? 1.13f : .78f));
+                                     magnitude (d) / (wide ? 1.13f : .91f));
         return scalar_value (reach / distance) * scale_factor[one];
       }
     };
@@ -196,14 +198,14 @@ namespace moppe::game {
       if (r.crossing)
         r.composed = false;
     }
-    const bool manual = intent.looking || intent.framing ||
-                        intent.pan != plan_displacement_t {} ||
-                        intent.zoom != r.zoom;
+    const bool reframing = intent.framing ||
+                           intent.pan != plan_displacement_t {} ||
+                           intent.zoom != r.zoom;
     r.zoom = intent.zoom;
-    if (manual) {
+    if (intent.looking || reframing) {
       r.framed_speed = speed;
       r.composed = true;
-    } else if (abs (speed - r.framed_speed) > 3.3f * u::m / u::s)
+    } else if (!a.walking && abs (speed - r.framed_speed) > 3.3f * u::m / u::s)
       r.composed = false;
 
     if (a.walking && intent.pan != plan_displacement_t {}) {
@@ -226,7 +228,7 @@ namespace moppe::game {
       .far = far,
       // After crossing a margin, stay with the walker until they slow.
       // Testing the same edge again would hitch on every other stride.
-      .rest = intent.framing || intent.busy || !rolling ||
+      .rest = reframing || intent.busy || !rolling ||
               (speed <= .32f * u::m / u::s && (r.composed || edge <= .56f)),
       .outside = r.composed
                    ? stage.extent (to_actor, true) > 1.004f * scale_factor[one]
@@ -240,12 +242,12 @@ namespace moppe::game {
       drive ? smoothstep (3.f, 19.f, motion) : smoothstep (3.f, 9.5f, motion);
     const auto horizon =
       action == Shot::travel
-        ? smoothstep (.31f, 1.75f, scalar_value (distance / a.distance))
+        ? smoothstep (.31f, 1.45f, scalar_value (distance / a.distance))
         : 0.f;
     const auto open =
       drive
         ? (glance ? 0.f : .19f * pace)
-        : std::max (.20f * horizon, action == Shot::still ? 0.f : .27f * pace);
+        : std::max (.24f * horizon, action == Shot::still ? 0.f : .27f * pace);
     const auto width = (1.f + open) * scale_factor[one];
     if (!r.composed && !intent.busy)
       r.width +=
@@ -268,18 +270,27 @@ namespace moppe::game {
 
     // Ease the first step into a journey. Follow the intention of the
     // click, not every little obstacle-avoidance turn on the way there.
-    auto lead = displacement_t (planar * (.20f * u::s));
+    auto lead = displacement_t (planar * ((.12f + .10f * pace) * u::s));
     if (action == Shot::travel) {
+      const auto reach = (.36f + .10f * pace) * a.distance;
       const auto ahead =
-        range * std::min (.41f, scalar_value (.36f * a.distance / distance));
+        range * std::min (.41f, scalar_value (reach / distance));
       lead = displacement (x_of (ahead), {}, z_of (ahead));
     }
+    // The walker ends up opposite the lead. Reserve the outside margin
+    // even on a narrow screen or when running away from the lens.
+    const auto size = stage.extent (-lead, true).numerical_value_in (one);
+    if (size > .85f)
+      lead *= .85f / size;
     const auto urgency = smoothstep (.78f, 1.36f, edge);
     const auto rate = (3.4f + 6.f * urgency) / u::s;
+    // Carry the anchor with the walker before easing the remaining gap.
+    // Otherwise the filter's lag eats the lookahead at a steady stride.
+    const auto stride = displacement_t (planar * dt);
+    auto travel = stride + (to_actor - stride + lead) * smooth (rate);
     // At a margin the gap can be several metres. Let the lens gain
     // on the actor at half a boom per second rather than swallowing
     // that entire gap at the response rate for small corrections.
-    auto travel = (to_actor + lead) * smooth (rate);
     const auto limit = (speed + .49f * a.distance / u::s) * dt;
     const auto span = magnitude (travel);
     if (span > limit)

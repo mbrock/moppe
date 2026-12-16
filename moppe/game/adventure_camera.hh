@@ -10,7 +10,10 @@ namespace moppe::game {
   // Point play sends intent before the step. The camera reads the actor
   // after the step, so neither a route nor an input event has to outlive it.
   struct AdventureIntent {
+    // Final ground pin, not the next turn of the route.
     std::optional<position_t> destination;
+    // Pan is a one-step delta. Zoom is the requested setting; the
+    // frame's distance already includes the rig's smoothed zoom.
     plan_displacement_t pan {};
     scale_factor_t zoom = 1.f * scale_factor[one];
     aspect_ratio_t aspect = 1.6f * aspect_ratio[one];

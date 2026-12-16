@@ -56,6 +56,63 @@ MOPPE_TEST (adventure_camera_short_walk_keeps_the_entire_shot_still) {
   MOPPE_CHECK (c.rig.position () == eye);
 }
 
+MOPPE_TEST (adventure_camera_holds_a_clearing_then_opens_for_a_longer_click) {
+  Clearing c;
+  const auto held = c.tick ();
+  const auto eye = c.rig.position ();
+  c.intent.destination = position (Vec3 (103.3f, 10, 100));
+  c.actor.velocity = velocity (Vec3 (2.2f, 0, 0));
+  for (int i = 1; i <= 90; ++i) {
+    c.actor.pivot = position (Vec3 (100 + 3.3f * i / 90, 11.35f, 100));
+    MOPPE_CHECK (c.tick ().pivot == held.pivot);
+    MOPPE_CHECK (c.rig.position () == eye);
+  }
+  // A click one boom away opens the view before the next stride.
+  c.actor.velocity = {};
+  c.intent.destination = position (Vec3 (109.5f, 10, 100));
+  const auto open = c.tick (120);
+  MOPPE_CHECK (open.width > 1.14f * scale_factor[one]);
+  MOPPE_CHECK (x_of (open.pivot - c.actor.pivot) > 1.5f * u::m);
+}
+
+MOPPE_TEST (adventure_camera_steady_stride_leads_instead_of_trailing) {
+  const auto lead = [] (speed_t speed) {
+    Clearing c;
+    auto view = c.tick ();
+    c.actor.velocity = velocity (speed, {}, {});
+    for (int i = 1; i <= 240; ++i) {
+      const auto x = 100.f * u::m + speed * seconds (i / 60.f);
+      c.actor.pivot =
+        at_height (plan_position (x, 100.f * u::m), 11.35f * u::m);
+      view = c.tick ();
+    }
+    return x_of (view.pivot - c.actor.pivot);
+  };
+  const auto walk = lead (2.5f * u::m / u::s);
+  const auto run = lead (5.7f * u::m / u::s);
+  MOPPE_CHECK (walk > .2f * u::m && walk < .4f * u::m);
+  MOPPE_CHECK (run > walk + .45f * u::m && run < 1.1f * u::m);
+}
+
+MOPPE_TEST (adventure_camera_zoom_holds_through_a_change_of_pace) {
+  Clearing c;
+  c.tick ();
+  c.intent.destination = position (Vec3 (125, 10, 100));
+  c.actor.velocity = velocity (Vec3 (5.7f, 0, 0));
+  game::AdventureView moving;
+  for (int i = 1; i <= 60; ++i) {
+    c.actor.pivot = position (Vec3 (100 + .095f * i, 11.35f, 100));
+    moving = c.tick ();
+  }
+  c.intent.zoom = 1.2f * scale_factor[one];
+  c.actor.pivot = position (Vec3 (105.795f, 11.35f, 100));
+  MOPPE_CHECK (c.tick ().pivot == moving.pivot);
+  c.actor.velocity = {};
+  const auto held = c.tick (90);
+  MOPPE_CHECK (held.pivot == moving.pivot);
+  MOPPE_CHECK (held.width == moving.width);
+}
+
 MOPPE_TEST (adventure_camera_committed_walk_looks_to_the_far_pin) {
   Clearing c;
   const auto start = c.tick ();
