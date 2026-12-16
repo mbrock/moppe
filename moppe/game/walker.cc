@@ -54,6 +54,26 @@ namespace moppe {
         constexpr auto low_cadence = .76f / u::s;
         constexpr auto high_cadence = 1.24f / u::s;
 
+        // Cross the flats before loading the other edge. A quick
+        // correction costs less speed than holding a deep carve.
+        radians_t carve (control_signal_t& edge,
+                         radians_t demand,
+                         radians_t limit,
+                         per_second_t response,
+                         seconds_t dt) {
+          constexpr per_second_t transfer = 13.f / u::s;
+          constexpr control_signal_t full = 1.f * control_signal[one];
+          const auto target = std::clamp (
+            quantity_cast<control_signal> (
+              demand * (1.f - std::exp (-scalar_value (response * dt))) /
+              limit),
+            -full,
+            full);
+          const auto step = quantity_cast<control_signal> (transfer * dt);
+          edge += std::clamp (target - edge, -step, step);
+          return limit * edge.numerical_value_in (one);
+        }
+
         speed_t pace (const velocity_t& v) {
           return libm::hypot (x_of (v), z_of (v));
         }
@@ -442,12 +462,9 @@ namespace moppe {
       turn_by (m_strafe.numerical_value_in (one) * .90f * limit * dt);
       const auto travel = skate::travel (v, m_heading);
       const auto demand = yaw_between (travel, m_heading);
-      const radians_t bent = std::clamp (
-        demand * (1.f - std::exp (-scalar_value (skate::edge_response * dt))),
-        -limit * dt,
-        limit * dt);
+      const radians_t bent = skate::carve (
+        m_runners.edge, demand, limit * dt, skate::edge_response, dt);
       const auto next = unit_direction (yawed (direction_value (travel), bent));
-      const magnitude_t edge = abs (bent / (limit * dt));
       const auto gas = std::clamp (m_walk.numerical_value_in (one), 0.f, 1.f);
       const auto brake =
         std::clamp (-m_walk.numerical_value_in (one), 0.f, 1.f);
@@ -475,9 +492,10 @@ namespace moppe {
         (m_run ? skate::sprint : skate::power) *
         (gas * pressure *
          std::max (0.f, 1.f - scalar_value (fraction * fraction)));
+      const auto edge = m_runners.edge.numerical_value_in (one);
       const auto resistance =
         skate::friction + speed * speed * skate::drag +
-        skate::carve_loss * scalar_value (edge * edge) +
+        skate::carve_loss * edge * edge +
         skate::stop * m_runners.brake.numerical_value_in (one);
       const auto glide =
         std::max (speed_t {}, speed + (thrust - resistance) * dt);
@@ -514,13 +532,13 @@ namespace moppe {
       const radians_per_second_t limit = grip / std::max (slow, speed) * u::rad;
       turn_by (m_strafe.numerical_value_in (one) * .93f * limit * dt);
       const auto travel = skate::travel (velocity (), m_heading);
-      const auto angle =
-        std::clamp (yaw_between (travel, m_heading) *
-                      (1.f - std::exp (-scalar_value (7.4f / u::s * dt))),
-                    -limit * dt,
-                    limit * dt);
+      const auto angle = skate::carve (m_runners.edge,
+                                       yaw_between (travel, m_heading),
+                                       limit * dt,
+                                       7.4f / u::s,
+                                       dt);
       const auto way = yawed (direction_value (travel), angle);
-      const auto edge = scalar_value (angle / (limit * dt));
+      const auto edge = m_runners.edge.numerical_value_in (one);
 
       // The mover stores horizontal velocity. Project gravity onto
       // the supporting plane, then along the skis. A traverse can hold

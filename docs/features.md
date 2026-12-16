@@ -762,7 +762,9 @@ build, test, and change the code; read this when working on a feature.
   - Push with `W`, turn with `A` and `D` or the look direction, tuck with
     `Shift` and jump with `Space`. Pull back with `S` to spread the tails and
     brake. The left stick steers, pushes and brakes. Use the same triggers
-    as for sprinting and jumping. Glide over short gaps in the snow.
+    as for sprinting and jumping. The skis carry their slope speed off
+    a sharp crest. Jump up to 120 ms late or 140 ms before landing.
+    Glide over short gaps in the snow.
     A longer bare patch or arrival on a frozen lake puts the skis away.
   - The downhill component of gravity, air resistance, edge grip and
     pole strokes act in `Walker::ski_velocity`. Each player solves a pair
@@ -1094,6 +1096,9 @@ build, test, and change the code; read this when working on a feature.
   and the steering wheel, with points for the axle ends, the driver's
   seat, grips, and pedals, the 42 passenger seats, the door, the step,
   the lamps, and the blank destination sign.
+- On the MX 17, tap `Space` to spring off the suspension and hold for
+  jet thrust. Both bikes allow the same late and early jumps as skis.
+  Holding the trigger through a landing never requests another hop.
 - Skids, on both bikes: riding, `Shift` (the controller's left trigger)
   stamps on the rear brake. The rear wheel locks, its tyre's grip drops
   to a sliding friction, and the bars swing the tail out about the

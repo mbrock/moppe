@@ -28,6 +28,8 @@ namespace moppe {
         constexpr proportion_t boost_emergency_level = 0.18f * proportion[one];
         constexpr proportion_t boost_dead_zone = 0.001f * proportion[one];
         constexpr proportion_t air_recharge_share = 0.35f * proportion[one];
+        constexpr seconds_t hop_buffer = .14f * u::s;
+        constexpr seconds_t crest_grace = .12f * u::s;
 
         // Only a sustained flight counts as a landing for impact feedback.
         constexpr seconds_t landing_airtime = 0.25f * u::s;
@@ -103,6 +105,9 @@ namespace moppe {
       state.boost_level = m_boost_level;
       state.boost_charge = m_boost_charge;
       state.boost_recharge_delay = m_boost_recharge_delay;
+      state.hop = m_hop;
+      state.hop_buffer = m_hop_buffer;
+      state.coyote = m_coyote;
       state.water_level = m_water_level;
       state.airborne_time = m_airborne_time;
       state.impact = m_impact;
@@ -126,6 +131,9 @@ namespace moppe {
       m_boost_level = state.boost_level;
       m_boost_charge = state.boost_charge;
       m_boost_recharge_delay = state.boost_recharge_delay;
+      m_hop = state.hop;
+      m_hop_buffer = state.hop_buffer;
+      m_coyote = state.coyote;
       m_water_level = state.water_level;
       m_airborne_time = state.airborne_time;
       m_impact = state.impact;
@@ -159,6 +167,8 @@ namespace moppe {
       m_boost_level = {};
       m_boost_charge = 1.0f * proportion[one];
       m_boost_recharge_delay = {};
+      m_hop = {};
+      m_hop_buffer = m_coyote = {};
       m_boost_flight = false;
       m_impact = {};
       m_rigid->place (
@@ -231,6 +241,13 @@ namespace moppe {
       });
     }
 
+    void Vehicle::hop (speed_t speed) {
+      if (std::isfinite (speed_value (speed)) && speed > speed_t {}) {
+        m_hop = speed;
+        m_hop_buffer = vehicle_rig::hop_buffer;
+      }
+    }
+
     void Vehicle::prepare (seconds_t h) {
       m_yaw += radians_t ((m_yaw_target - m_yaw) *
                           smoothing_alpha (vehicle_rig::steering_smoothing, h));
@@ -261,8 +278,18 @@ namespace moppe {
       controls.parked = m_parked;
       controls.skid = m_skid;
       controls.wheelie = m_wheelie;
-      controls.hop = m_hop;
-      m_hop = {};
+      if (m_parked || m_hung) {
+        m_hop_buffer = m_coyote = {};
+      } else {
+        if (grounded ())
+          m_coyote = vehicle_rig::crest_grace;
+        if (m_hop_buffer > seconds_t {} && m_coyote > seconds_t {}) {
+          controls.hop = m_hop;
+          m_hop_buffer = m_coyote = {};
+        }
+        m_hop_buffer = std::max (seconds_t {}, m_hop_buffer - h);
+        m_coyote = std::max (seconds_t {}, m_coyote - h);
+      }
       if (m_hung) {
         controls.throttle = {};
         controls.steer = radians_t {};

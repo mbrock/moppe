@@ -26,6 +26,9 @@ namespace moppe::mov {
     // A grounded body follows ground falling away by this much per step
     // instead of launching off every crest.
     constexpr meters_t snap_reach = 0.35f * u::m;
+    // A ski can follow ripples, but not a lip falling away faster
+    // than the legs can extend. Measure against the incoming tangent.
+    constexpr speed_t ski_extension = 1.6f * u::m / u::s;
     // Feet that rise or fall this much more than the ground's slope
     // predicts stepped onto or off something; the slope itself needs no
     // easing.
@@ -423,7 +426,12 @@ namespace moppe::mov {
 
     const bool walkable = support.found && Character::walkable (support.normal);
     if (was_grounded) {
-      if (walkable) {
+      const speed_t launch =
+        intent.sliding ? slope_speed (v, s.ground_normal) : still;
+      const auto tangent = height_of (before) + launch * dt;
+      const bool crest = intent.sliding && walkable &&
+                         tangent - support.height > ski_extension * dt;
+      if (walkable && !crest) {
         const Vec3& n = direction_value (s.ground_normal);
         const displacement_t moved = feet - before;
         const meters_t predicted =
@@ -442,9 +450,12 @@ namespace moppe::mov {
         s.grounded = false;
         s.coyote = coyote_time;
         s.airborne_time = 0.0f * u::s;
-        velocity_value (v)[1] =
-          intent.sliding ? speed_value (slope_speed (v, s.ground_normal))
-                         : std::min<float> (velocity_value (v)[1], 0.0f);
+        if (intent.sliding) {
+          position_value (feet)[1] = meters_value (tangent);
+          velocity_value (v)[1] = speed_value (launch);
+        } else {
+          velocity_value (v)[1] = std::min<float> (velocity_value (v)[1], 0.0f);
+        }
       }
     } else if (!jumped && climb_of (v) <= still && walkable &&
                support.height >= height_of (feet) - 1e-4f * u::m) {

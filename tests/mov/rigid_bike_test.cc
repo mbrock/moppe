@@ -88,6 +88,38 @@ MOPPE_TEST (rigid_bike_settles_on_its_suspension) {
   MOPPE_CHECK (direction_value (bike.up ())[1] > 0.99f);
 }
 
+MOPPE_TEST (bike_takeoff_accepts_one_press_either_side_of_contact) {
+  const auto surface = rigid_test_surface (flat);
+  auto bike = rigid_bike (surface, Vec3 (50, 0, 50));
+  bike.update (1.f * u::s);
+  bike.set_boost (1.f * proportion[one], {});
+  for (int i = 0; i < 60 && bike.grounded (); ++i)
+    bike.update (tick);
+  bike.update (6 * tick);
+  bike.set_boost ({}, {});
+  MOPPE_CHECK (!bike.grounded ());
+  const speed_t before = y_of (bike.velocity ());
+  bike.hop (1.9f * u::m / u::s);
+  bike.update (tick);
+  MOPPE_CHECK (y_of (bike.velocity ()) > before + 1.5f * u::m / u::s);
+  const speed_t after = y_of (bike.velocity ());
+  bike.hop (1.9f * u::m / u::s);
+  bike.update (tick);
+  MOPPE_CHECK (y_of (bike.velocity ()) < after);
+
+  auto falling = bike.state ();
+  for (int i = 0; i < 240 && !bike.grounded (); ++i) {
+    falling = bike.state ();
+    bike.update (tick);
+  }
+  MOPPE_CHECK (bike.grounded ());
+  MOPPE_CHECK (bike.state ().hop_buffer == seconds_t {});
+  bike.restore (falling);
+  bike.hop (1.9f * u::m / u::s);
+  bike.update (6 * tick);
+  MOPPE_CHECK (y_of (bike.velocity ()) > 1.f * u::m / u::s);
+}
+
 MOPPE_TEST (rigid_bike_throttle_drives_it_forward_upright) {
   const map::SurfaceGeometry surface = rigid_test_surface (flat);
   mov::Vehicle bike = rigid_bike (surface, Vec3 (50, 0, 50));

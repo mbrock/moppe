@@ -1324,6 +1324,24 @@ MOPPE_TEST (skis_gain_speed_downhill_climb_on_momentum_and_carve) {
   MOPPE_CHECK (up.player.state ().stride_speed < 6.5f * u::m / u::s);
 }
 
+MOPPE_TEST (skis_release_over_a_walkable_lip_and_allow_a_late_jump) {
+  SkiSlope lip;
+  lip.snow = walker_test_ground ([] (float x, float) {
+    constexpr grade_t descent = .42f * grade[one];
+    return 30.f - descent.numerical_value_in (one) * std::max (0.f, x - 28.f);
+  });
+  auto state = lip.player.state ();
+  state.body.velocity = velocity (Vec3 (16, 0, 0));
+  lip.player.restore (state);
+  MOPPE_CHECK (lip.equip ());
+  lip.go (.18f * u::s);
+  MOPPE_CHECK (!lip.player.grounded ());
+  lip.player.jump ();
+  lip.go (.02f * u::s);
+  MOPPE_CHECK (y_of (lip.player.velocity ()) > 1.f * u::m / u::s);
+  MOPPE_CHECK (x_of (lip.player.velocity ()) > 15.f * u::m / u::s);
+}
+
 MOPPE_TEST (ski_jump_is_measured_above_the_slope_even_when_descending_fast) {
   using namespace game;
   const grade_t slope = .34f * grade[one];

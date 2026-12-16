@@ -108,6 +108,7 @@ namespace moppe {
         proportion_t tuck {};
         // Brief gaps in the snow slow the skis but need no gear change.
         seconds_t bare {};
+        control_signal_t edge {};
 
         bool equipped () const {
           return kind != boots;

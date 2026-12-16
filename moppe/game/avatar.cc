@@ -361,6 +361,13 @@ namespace moppe::game {
           ease<radians_t> (.55f * u::rad, 1.12f * u::rad, rod.raise);
         const auto rest = complement (back);
         const auto breath = libm::sin (time * (1.7f * u::rad / u::s));
+        // The elbow hangs against the ribs until the line loads up.
+        const auto slack =
+          scaled (rest,
+                  complement (lift),
+                  complement (ease (
+                    .0f * proportion[one], .6f * proportion[one], rod.tight)));
+        k.relax[1] = .24f * slack;
         auto hand =
           moved (rod_hand (k, rod.raise),
                  along (chest_forward, scaled (-.075f * u::m, rest)) -
@@ -373,7 +380,9 @@ namespace moppe::game {
                            size::upper_arm,
                            size::forearm,
                            direction_value (chest_right) * .33f -
-                             direction_value (chest_up));
+                             direction_value (chest_up) -
+                             direction_value (chest_forward) *
+                               (.38f * slack.numerical_value_in (one)));
         k.wrist[1] = hand;
         // The basket and canteen already occupy the free hand. Otherwise
         // brace against the spool and wind in, releasing to lift the rod.
@@ -1568,10 +1577,15 @@ namespace moppe::game {
         scalar_value (alignment) * libm::cos (cycle_angle) +
       chest_aside;
     const direction_t turned = yawed_dir (forward, twist);
+    // Counterbalance the loaded hip and let the rod shoulder settle.
+    const auto list = scaled ((.073f + .037f * scalar_value (sway)) * u::rad,
+                              fishing,
+                              complement (pull));
     const direction_t chest_up = unit_direction (normalized (
       direction_value (up) + direction_value (turned) * libm::tan (lean) +
       direction_value (yawed_dir (right, twist)) *
-        (radians_value (bank) + 0.3f * hip_drop.numerical_value_in (one))));
+        (radians_value (bank - list) +
+         0.3f * hip_drop.numerical_value_in (one))));
     const direction_t chest_right = cross_dir (chest_up, turned);
     const direction_t chest_forward = cross_dir (chest_right, chest_up);
     const position_t waist = moved (k.pelvis, body_up, 0.10f * u::m);

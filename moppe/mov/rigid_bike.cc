@@ -668,13 +668,14 @@ namespace moppe {
                       &pivot);
           // Directional tyre carving: sphere colliders have isotropic
           // friction, so without a lateral bite assist fast turns wash
-          // sideways. While actively steering and rolling (not skidding),
-          // rotate ground-plane velocity smoothly toward the heading while
-          // strictly conserving its speed.
+          // sideways. Keep carving as grip returns after a slide, even
+          // with the bars straight, rather than scrubbing off that speed.
           const proportion_t grip_share =
             (1.0f - slide.numerical_value_in (one)) * proportion[one];
+          const bool recovering =
+            skid > skid_goal && slide > bike_rig::carve_grip;
           if (!controls.parked &&
-              abs (controls.steer) > bike_rig::carve_steer &&
+              (abs (controls.steer) > bike_rig::carve_steer || recovering) &&
               grip_share > bike_rig::carve_grip && vf > bike_rig::carve_speed) {
             const Vec3 projected =
               forward - ground_normal * dot (forward, ground_normal);
@@ -1032,8 +1033,16 @@ namespace moppe {
 
         // A hop springs the whole bike up off its wheels, the nose lifting
         // first.
-        if (controls.hop > speed_t {} && grounded) {
-          const b3Vec3 kick = to_b3 (world_up * speed_value (controls.hop));
+        if (controls.hop > speed_t {}) {
+          // A buffered press meets the wheels before the chassis has
+          // stopped falling. Absorb the closing speed, not the downhill
+          // run, and leave hard impacts to the suspension.
+          constexpr speed_t absorb = 4.f * u::m / u::s;
+          const speed_t closing = -dot (v, ground_normal) * u::m / u::s;
+          const auto lift =
+            grounded ? std::clamp (closing, speed_t {}, absorb) : speed_t {};
+          const b3Vec3 kick =
+            to_b3 (world_up * speed_value (controls.hop + lift));
           for (const b3BodyId body : { chassis, front, rear })
             b3Body_SetLinearVelocity (
               body, b3Add (b3Body_GetLinearVelocity (body), kick));

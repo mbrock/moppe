@@ -744,6 +744,18 @@ MOPPE_TEST (motocross_steering_carries_both_hands_and_the_helmet_looks_ahead) {
     const auto axle = bike_model::front_axle - bike_model::steering_head;
     MOPPE_CHECK (length (r.m_bars.transform_vector (axle) - axle) < .001f);
   }
+  bike.fork = {};
+  bike.boost_level = 1.f * proportion[one];
+  MOPPE_CHECK (length (ride (far, {}) - rest) < .0001f);
+  bike.rider_lean = 1.f * control_signal[one];
+  for (const auto angle : { 89.f, 90.f, 91.f }) {
+    const radians_t pitch = angle * u::deg;
+    bike.render_orientation =
+      unit_direction (Vec3 (0, sin (pitch), cos (pitch)));
+    bike.render_normal = unit_direction (Vec3 (0, cos (pitch), -sin (pitch)));
+    ride (far, {});
+    MOPPE_CHECK (r.m_helmet.at (2, 2) > .97f);
+  }
 }
 
 MOPPE_TEST (the_jeep_holds_the_wheel_precisely_on_a_distant_road) {

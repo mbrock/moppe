@@ -38,6 +38,9 @@ namespace moppe {
         proportion_t boost_level {};
         proportion_t boost_charge {};
         seconds_t boost_recharge_delay {};
+        speed_t hop {};
+        seconds_t hop_buffer {};
+        seconds_t coyote {};
         meters_t water_level {};
         seconds_t airborne_time {};
         speed_t impact {};
@@ -141,13 +144,9 @@ namespace moppe {
       radians_t pitch () const {
         return m_rigid->pitch ();
       }
-      // Springs the bike up off the ground by `speed` over its next
-      // update: a bunny hop. Only a bike on its wheels hops.
-      void hop (speed_t speed) {
-        if (grounded () && std::isfinite (speed_value (speed)) &&
-            speed > 0.0f * (u::m / u::s))
-          m_hop = speed;
-      }
+      // One press springs the bike off its wheels, even just either
+      // side of contact. Holding the trigger only meters the jets.
+      void hop (speed_t speed);
       // Where a pedalled bike's crank has turned to, radians in [0, 2pi):
       // round at a steady cadence through the gears while the rider
       // pedals, and still while they freewheel.
@@ -336,8 +335,9 @@ namespace moppe {
       control_signal_t m_skid {};
       control_signal_t m_wheelie {};
       radians_t m_crank {};
-      // Set by hop() for the next update only, never restored.
       speed_t m_hop {};
+      seconds_t m_hop_buffer {};
+      seconds_t m_coyote {};
       // Set afresh by the session each step of a glide, never restored.
       bool m_hung = false;
       Hang m_hang {};

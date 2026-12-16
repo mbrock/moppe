@@ -276,8 +276,8 @@ namespace moppe {
                                   facing_vec * libm::sin (rear));
 
         // Unweight the saddle as both wheels extend over a crest. The
-        // arms fold into a landing. Use the same suspension and jet pose
-        // on peers, with no second animation clock or key-edge pop.
+        // arms fold into a landing. Follow the springs rather than the
+        // instantaneous jet switch, which jumps the whole skeleton.
         const meters_t travel =
           (vehicle.front_wheel_drop + vehicle.rear_wheel_drop) * 0.5f;
         const auto ease = [] (magnitude_t fraction) {
@@ -287,12 +287,17 @@ namespace moppe {
         const blend_weight_t light =
           ease ((travel - 0.004f * u::m) / (0.055f * u::m));
         const blend_weight_t impact = ease (-travel / (0.11f * u::m));
-        const blend_weight_t lift =
-          planted * (0.78f * light.numerical_value_in (one) +
-                     0.22f * vehicle.boost_level.numerical_value_in (one));
+        const blend_weight_t lift = planted * light.numerical_value_in (one);
+        // Move forward over the tank as the rear squats under power;
+        // brace back on the pegs when the fork dives under braking.
+        const meters_t brace =
+          seated * std::clamp (.42f * (vehicle.rear_wheel_drop -
+                                       vehicle.front_wheel_drop),
+                               -.055f * u::m,
+                               .055f * u::m);
         const meters_t rise = seat_rise + meters_t (0.13f * u::m * lift) -
                               meters_t (seat_drop_back * back_only);
-        const auto slide = meters_t (seat_slide * back) -
+        const auto slide = brace + meters_t (seat_slide * back) -
                            meters_t (.035f * u::m * lift) -
                            .031f * turn * turn * u::m;
         const auto shift = along (right, -.044f * turn * u::m);
@@ -307,18 +312,17 @@ namespace moppe {
         const auto target =
           facing_vec * libm::cos (look) - horizon * libm::sin (look);
         hold.gaze = target * libm::cos (dip) - hold.head_up * libm::sin (dip);
-        // The way ahead on the level, if the bike faces any way but up.
-        const auto world_up = unit_direction (Vec3 (0, 1, 0));
-        const auto level =
-          facing_vec - direction_value (world_up) * facing_vec[1];
-        if (posture > 0.0f * blend_weight[one] && length2 (level) > 1e-4f) {
+        // Pitch back down in the fork plane. Projecting the forward
+        // axis onto the horizon flips the helmet at vertical.
+        if (posture > blend_weight_t {}) {
+          const auto pitch = rearing + ahead_down;
           const auto ahead =
-            normalized (level) * libm::cos (ahead_down) -
-            direction_value (world_up) * libm::sin (ahead_down);
+            facing_vec * libm::cos (pitch) - up_vec * libm::sin (pitch);
+          const auto crown =
+            up_vec * libm::cos (pitch) + facing_vec * libm::sin (pitch);
           const auto w = posture.numerical_value_in (one);
           hold.gaze = normalized (hold.gaze + (ahead - hold.gaze) * w);
-          hold.head_up = normalized (
-            hold.head_up + (direction_value (world_up) - hold.head_up) * w);
+          hold.head_up = normalized (hold.head_up + (crown - hold.head_up) * w);
         }
         hold.sole = unit_direction (facing_vec);
         hold.instep = unit_direction (up_vec);

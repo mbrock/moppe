@@ -62,6 +62,8 @@ namespace moppe::game {
     bike.set_skid ((k.skid ? 1 : 0) * control_signal[one]);
     switch (machine) {
     case Machine::bike:
+      if (pressed)
+        bike.hop (1.9f * u::m / u::s);
       bike.set_boost (k.boost, k.go);
       bike.set_wheelie ((k.wheelie ? 1 : 0) * control_signal[one]);
       break;

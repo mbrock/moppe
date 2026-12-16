@@ -1096,9 +1096,17 @@ namespace moppe::game {
 
       const auto brace = stage (.04f, .41f);
       const auto release = stage (.57f + .5f * delay, .937f + .5f * delay);
-      const auto edge = h.pelvis + shift (along (outside, .345f * u::m) +
-                                          along (world_up, .052f * u::m) -
-                                          along (level, .072f * u::m));
+      // Follow the turning shoulder until seated, then brace on the
+      // near hem. Let go before the swivel takes it behind the elbow.
+      const auto hem = dot (direction_value (entry), direction_value (s.side));
+      const auto cloth =
+        s.cloth ((i == lifting_hand ? .62f : .36f) * proportion[one],
+                 hem * span_coordinate[one]) +
+        shift (along (s.up, .068f * u::m));
+      const auto hip = h.pelvis + shift (along (outside, .345f * u::m) +
+                                         along (world_up, .052f * u::m) -
+                                         along (level, .072f * u::m));
+      const auto edge = mix (hip, cloth, as_share (sit * stage (.69f, .48f)));
       h.wrist[i] =
         mix (mix (standing.wrist[i], edge, brace), lying.wrist[i], release) +
         shift (along (world_up, .123f * u::m * arc (release)));
@@ -1108,7 +1116,10 @@ namespace moppe::game {
       }
       h.elbow_pole[i] = mix (
         direction_value (outside - level * .48f), lying.elbow_pole[i], release);
-      h.relax[i] = mix (standing.relax[i], lying.relax[i], brace);
+      h.relax[i] =
+        mix (mix (standing.relax[i], .18f * blend_weight[one], brace),
+             lying.relax[i],
+             release);
     }
     auto body = pose_holding (h);
     body.eyes_closed =
