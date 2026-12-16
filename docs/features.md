@@ -1367,7 +1367,12 @@ build, test, and change the code; read this when working on a feature.
   field grows patches of low, fruiting canes with red lingonberries
   on the drier rises. They displace the taller grass. The flower pass
   keeps their leaves on the same stems as the fruit drops below a
-  couple of pixels. Curling birch leaves and broken twigs lie on the
+  couple of pixels. Look for blue-green juniper mats and spires on dry
+  open heath, hazel poles fanning from one stool in broken shade on
+  fresh lowland soil, and the arching canes and red hips of dog rose
+  in sunny rough grass. These [shrubs](landscapes/vegetation.md) share
+  the flower pass's wind and bend aside as you walk through them.
+  Curling birch leaves and broken twigs lie on the
   slope of the ground triangle at their centre. The tree cover and
   the litter sheet choose where they gather. From further away the
   forest floor carries the same colours. In open sun, look across the

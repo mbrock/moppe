@@ -28,10 +28,10 @@
     "Forest & flora": {
       "share": 95.8,
       "files": 12,
-      "typed": 1087,
+      "typed": 1091,
       "raw_float": 36,
       "raw_vector": 12,
-      "escapes": 475
+      "escapes": 479
     },
     "Foundations (math & units)": {
       "share": 68.1,
@@ -43,11 +43,11 @@
     },
     "Game logic": {
       "share": 97.7,
-      "files": 148,
-      "typed": 6819,
+      "files": 150,
+      "typed": 6840,
       "raw_float": 51,
       "raw_vector": 107,
-      "escapes": 3456
+      "escapes": 3457
     },
     "HUD & map": {
       "share": 91.7,
@@ -90,12 +90,12 @@
       "escapes": 13
     },
     "Renderer & render glue": {
-      "share": 91.6,
+      "share": 91.7,
       "files": 103,
-      "typed": 4197,
+      "typed": 4243,
       "raw_float": 255,
       "raw_vector": 128,
-      "escapes": 2213
+      "escapes": 2221
     },
     "Rivers, water & sediment": {
       "share": 98.6,

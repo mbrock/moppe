@@ -301,12 +301,14 @@ MOPPE_TEST (flower_meshes_are_deterministic_and_botanically_valid) {
     MOPPE_CHECK (ao >= 0.40f * proportion[one] &&
                  ao <= 1.001f * proportion[one]);
   }
-  for (std::uint32_t sp = 0; sp < render::flower_species_count; ++sp) {
+  for (std::uint32_t sp = 0; sp < render::botanical_slice_count; ++sp) {
     const render::FlowerMeshSlice s = a.slices[sp];
-    MOPPE_CHECK (s.index_count >= 180u);
+    MOPPE_CHECK (s.index_count > 0);
+    if (sp < render::flower_species_count)
+      MOPPE_CHECK (s.index_count >= 180u);
     MOPPE_CHECK (s.index_count % 3u == 0u);
     for (std::uint32_t k = 0; k < s.index_count; ++k)
-      MOPPE_CHECK (a.indices[s.first_index + k] < a.vertices.size ());
+      MOPPE_CHECK (a.indices.at (s.first_index + k) < a.vertices.size ());
   }
 }
 
