@@ -1560,3 +1560,84 @@ MOPPE_TEST (gravel_wheels_follow_the_ruts_and_the_raised_shoulder) {
                    mm);
   }
 }
+
+MOPPE_TEST (a_rising_side_road_meets_the_whole_paved_width) {
+  // The spur joins in the middle of a segment, across the period's
+  // seam. A shared point alone leaves a step at the outside shoulder.
+  Road main { .tier = WayTier::Highway };
+  main.points = { plan_position (220.f, 128.f), plan_position (292.f, 128.f) };
+  main.heights = { elevation (50), elevation (50) };
+  for (const auto dir :
+       { Vec2 (0.f, 1.f), Vec2 (.8f, .6f), Vec2 (.96f, .28f) }) {
+    Road spur { .tier = WayTier::CountryRoad };
+    spur.points = { plan_position (0.f, 128.f),
+                    plan_position (64.f * dir.x (), 128.f + 64.f * dir.z ()) };
+    spur.heights = { elevation (50), elevation (56.4f) };
+    for (bool reverse : { false, true }) {
+      if (reverse) {
+        std::ranges::reverse (spur.points);
+        std::ranges::reverse (spur.heights);
+      }
+      RoadNetwork network;
+      network.roads = { main, spur };
+      const RoadSurface surface (network, square (256.f));
+      network.roads = { spur };
+      const RoadSurface sole (network, square (256.f));
+      constexpr auto step = .05f * u::m;
+      for (const auto across : { -1.25f * u::m, 0.f * u::m, 1.25f * u::m }) {
+        const auto top = [&] (meters_t along) {
+          const auto at =
+            plan_position (along * dir.x () - across * dir.z (),
+                           128.f * u::m + along * dir.z () + across * dir.x ());
+          const auto height = surface.ground (at, elevation (43));
+          if (along >= 58.f * u::m)
+            MOPPE_CHECK (height == sole.ground (at, elevation (43)));
+          return height;
+        };
+        auto previous = top (meters_t {});
+        grade_t slope {};
+        for (int i = 1; i <= 1200; ++i) {
+          const auto height = top (step * i);
+          const meters_t rise =
+            quantity_cast<mp_units::isq::length> (height - previous);
+          const auto now = quantity_cast<grade> (rise / step);
+          MOPPE_CHECK (abs (now) < .24f * grade[one]);
+          if (i > 1)
+            MOPPE_CHECK (abs (now - slope) < .025f * grade[one]);
+          previous = height;
+          slope = now;
+        }
+      }
+      const auto top = ground_at (surface, 0, 128, 43);
+      MOPPE_CHECK (top == ground_at (surface, 256, 128, 43));
+      MOPPE_CHECK (top > ground_at (surface, 0, 126, 43));
+      MOPPE_CHECK (ground_at (surface, 0, 120, 43) == 43.f);
+    }
+  }
+}
+
+MOPPE_TEST (junctions_do_not_overwrite_a_deck_or_a_separate_level) {
+  Road main { .tier = WayTier::Highway };
+  main.points = { plan_position (60.f, 100.f), plan_position (140.f, 100.f) };
+  main.heights = { elevation (50), elevation (50) };
+  Road spur { .tier = WayTier::CountryRoad };
+  spur.points = { plan_position (100.f, 100.f),
+                  plan_position (100.f, 112.f),
+                  plan_position (100.f, 118.f) };
+  spur.heights = { elevation (50), elevation (51), elevation (51) };
+  spur.bridges = { { .first = 1, .last = 2 } };
+  RoadNetwork network;
+  network.roads = { main, spur };
+  const RoadSurface surface (network, square (256.f));
+  network.roads = { spur };
+  const RoadSurface bank (network, square (256.f));
+  for (const auto z : { 111.5f, 112.f, 114.f, 117.f })
+    MOPPE_CHECK (ground_at (surface, 100, z, 43) ==
+                 ground_at (bank, 100, z, 43));
+  main.heights = { elevation (59), elevation (59) };
+  network.roads = { main, spur };
+  const RoadSurface crossing (network, square (256.f));
+  for (const auto z : { 106.f, 107.f, 110.f })
+    MOPPE_CHECK (ground_at (crossing, 100, z, 43) ==
+                 ground_at (bank, 100, z, 43));
+}

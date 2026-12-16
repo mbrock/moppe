@@ -10,6 +10,19 @@
 
 namespace moppe::terrain {
   namespace {
+    // Segment kinds as segment_rows () gives them.
+    constexpr float road_row = 0.0f, footpath_row = 1.0f, deck_row = 2.0f,
+                    paved_row = 3.0f, track_row = 4.0f, faint_row = 5.0f;
+
+    // Signed pairs for lighting grades, junction axes and grades.
+    std::uint32_t pack_slopes (grade_t x, grade_t z) {
+      const auto half = [] (grade_t slope) {
+        const auto v = std::clamp (slope.numerical_value_in (one), -1.f, 1.f);
+        return std::uint32_t (32768 + std::lround (32767 * v));
+      };
+      return half (x) | (half (z) << 16);
+    }
+
     float road_smoothstep (meters_t low, meters_t high, meters_t value) {
       const float t = std::clamp (
         ((value - low) / (high - low)).numerical_value_in (mp_units::one),
@@ -280,7 +293,7 @@ namespace moppe::terrain {
     // across the seam.
     std::vector<std::vector<std::uint32_t>> buckets (
       static_cast<std::size_t> (m_buckets_x) * m_buckets_z);
-    // Each bucket points past the per-segment paint and lighting data.
+    // Each bucket points past the per-segment paint, light and apron data.
     const std::size_t directory = 2 * buckets.size ();
     m_index.resize (directory);
     const meters_t cell_x = bucket_x ();
@@ -292,9 +305,6 @@ namespace moppe::terrain {
     };
     // One line of segments: its points, their heights (or none), each
     // segment's kind, and its per-tier half-width and shoulder.
-    // The kinds as segment_rows () gives them.
-    constexpr float road_row = 0.0f, footpath_row = 1.0f, deck_row = 2.0f,
-                    paved_row = 3.0f, track_row = 4.0f, faint_row = 5.0f;
     std::vector<grade_t> slopes;
     const auto lay = [&] (std::span<const plan_position_t> points,
                           std::span<const SurfaceElevation> heights,
@@ -398,11 +408,6 @@ namespace moppe::terrain {
       // Keep the exact planes for contact and shadows. For lighting,
       // both faces at a crest share a tangent. Stop at a bridge or a
       // change of surface. Never read a neighbouring road's stations.
-      const auto pack = [] (grade_t slope) {
-        const auto rise =
-          std::clamp (slope.numerical_value_in (one), -1.f, 1.f);
-        return std::uint32_t (32768 + std::lround (rise * 32767));
-      };
       const auto last = n - 2;
       for (std::size_t edge = 0; edge <= last; ++edge) {
         const auto here = slopes[edge];
@@ -416,7 +421,8 @@ namespace moppe::terrain {
                        : wraps     ? joint (0)
                                    : here;
         m_index.push_back (centimetres);
-        m_index.push_back (pack (a) | (pack (b) << 16));
+        m_index.push_back (pack_slopes (a, b));
+        m_index.push_back (0);
       }
     };
     const std::vector<bool> paved = paved_roads (network);
@@ -497,6 +503,7 @@ namespace moppe::terrain {
       m_index.insert (m_index.end (), bucket.begin (), bucket.end ());
     if (m_has_bridges)
       cut_parapets ();
+    fit_aprons (network);
   }
 
   std::size_t RoadSurface::bucket_at (plan_position_t wrapped) const {
@@ -606,6 +613,333 @@ namespace moppe::terrain {
       a = b;
       sa = sb;
       start = t;
+    }
+  }
+
+  namespace {
+    // A soft change of grade. Near zero, a parabola with a horizontal
+    // tangent; away from the join, nearly |p|. See apron-ramp in terrain.lisp.
+    meters_t apron_ramp (meters_t p, meters_t span) {
+      return p * (meters_value (p) /
+                  cr::hypot (meters_value (p), meters_value (span)));
+    }
+
+    meters_t apron_fall (meters_t s, meters_t half) {
+      const auto rim = cr::hypot (meters_value (s), .15f) * u::m - .15f * u::m;
+      const auto cap = cr::hypot (meters_value (rim - half), .20f) * u::m;
+      return .5f * (rim + half - cap);
+    }
+
+    constexpr std::size_t apron_words = 5;
+    using Apron = std::array<std::uint32_t, apron_words>;
+
+    meters_t apron_depth (float kind) {
+      if (kind == paved_row)
+        return RoadSurface::asphalt + RoadSurface::pavement_base;
+      return (kind == track_row ? .5f : 1.f) * RoadSurface::gravel;
+    }
+  }
+
+  // The solver pins the centre of a junction. At the edge of a wide
+  // highway two grades can already differ by a metre. Share one crowned
+  // apron across the overlap, keeping the winning segment for navigation
+  // and paint. Both the ribbon and contact use this small packed survey.
+  void RoadSurface::fit_aprons (const RoadNetwork& network) {
+    struct Arm {
+      std::uint32_t edge;
+      int step;
+      plan_direction_t axis;
+      meters_t half, tread, layer;
+      plan_displacement_t goal {};
+      meters_t rise {};
+    };
+    const auto first = [&] (std::size_t road) {
+      return road == 0 ? 0u : m_road_ends[road - 1].end;
+    };
+    const auto built = [] (auto kind) {
+      return kind == road_row || kind == paved_row || kind == track_row;
+    };
+    const auto base = 2 * m_buckets_x * m_buckets_z;
+    std::vector<bool> used (2 * m_segment_count);
+    std::vector<Arm> arms;
+    for (std::size_t road = 0; road < network.roads.size (); ++road) {
+      const auto& line = network.roads[road];
+      if (line.kind != Road::Kind::Road || line.points.size () < 2 ||
+          line.loop || line.heights.size () != line.points.size ())
+        continue;
+      for (const bool back : { false, true }) {
+        const auto ref = back ? first (road + 1) - 1 : first (road);
+        const auto anchor = 2 * ref + back;
+        if (used[anchor] || !built (m_rows[rows_per_segment * ref + 1][3]))
+          continue;
+        const auto point = into_period (
+          back ? line.points.back () : line.points.front (), m_period);
+        const auto h = m_rows[rows_per_segment * ref + 1][back] * u::m;
+        const auto local = [&] (auto x, auto z) {
+          return torus_offset (point, plan_position (x, z), m_period);
+        };
+        // Require an actual join in plan AND elevation. The through
+        // road can go through the pin without a station of its own.
+        const auto bucket = 2 * bucket_at (point);
+        arms.clear ();
+        bool deck = false;
+        for (std::uint32_t k = 0; k < m_index[bucket + 1]; ++k) {
+          const auto s = m_index[m_index[bucket] + k];
+          if (s >= first (network.roads.size ()))
+            continue;
+          const auto& [ax, az, bx, bz] = m_rows[rows_per_segment * s];
+          const auto& [ha, hb, along_a, kind] =
+            m_rows[rows_per_segment * s + 1];
+          if (kind != deck_row && !built (kind))
+            continue;
+          const auto a = local (ax, az);
+          const auto chord = plan_position (bx, bz) - plan_position (ax, az);
+          const auto len = hypot (chord);
+          if (len < .01f * u::m)
+            continue;
+          const auto d = direction_of (chord);
+          const auto t = std::clamp (
+            -dot (plan_value (d), plan_value (a)) * u::m, meters_t {}, len);
+          const auto y = ha * u::m + (hb - ha) * u::m * scalar_value (t / len);
+          if (hypot (a + along (d, t)) > .06f * u::m ||
+              abs (y - h) > .12f * u::m)
+            continue;
+          if (kind == deck_row) {
+            deck = true;
+            break;
+          }
+          const auto& row = m_rows[rows_per_segment * s + 2];
+          for (int step : { 1, -1 }) {
+            if ((step == 1 ? len - t : t) <= .06f * u::m)
+              continue;
+            if ((step == 1 ? t : len - t) < .06f * u::m)
+              used[2 * s + (step < 0)] = true;
+            const auto axis = d * float (step);
+            if (std::ranges::any_of (arms, [&] (const Arm& old) {
+                  return dot (plan_value (old.axis), plan_value (axis)) >
+                         .9995f;
+                }))
+              continue;
+            arms.push_back ({ s,
+                              step,
+                              axis,
+                              row[2] * u::m,
+                              (row[2] + row[3]) * u::m,
+                              apron_depth (kind) });
+          }
+        }
+        if (deck || arms.size () < 2)
+          continue;
+        // The broadest straight-through pair supplies the crowned spine.
+        // Reach at least the outside corner of the two widest shoulders.
+        auto score = -10.f;
+        meters_t radius {};
+        std::size_t left = 0, right = 1;
+        for (std::size_t i = 0; i < arms.size (); ++i)
+          for (std::size_t j = 0; j < i; ++j) {
+            const auto& a = arms[i];
+            const auto& b = arms[j];
+            const auto cosine = dot (plan_value (a.axis), plan_value (b.axis));
+            const auto asphalt_arms =
+              int (a.layer > gravel) + int (b.layer > gravel);
+            const auto rank = -cosine + .32f * asphalt_arms +
+                              .04f * meters_value (a.half + b.half);
+            if (rank > score) {
+              score = rank;
+              left = i;
+              right = j;
+            }
+            const auto sine =
+              std::sqrt (std::max (.04f, 1.f - cosine * cosine));
+            const auto corner =
+              cosine > -.3f ? hypot (plan_displacement (
+                                a.tread, (b.tread + cosine * a.tread) / sine))
+                            : std::max (a.tread, b.tread);
+            radius = std::max (radius, corner);
+          }
+        // Acute forks need a longer overlap and a longer runout.
+        radius = std::min (29.f * u::m, radius + .5f * u::m);
+        auto outer = radius + std::max (9.f * u::m, .75f * radius);
+
+        // Visit successive stations away from the join. A short approach
+        // may bend several times before it clears the other road's verge.
+        const auto traverse = [&] (const Arm& arm, auto visit) {
+          const auto run =
+            std::ranges::upper_bound (m_road_ends, arm.edge, {}, &Run::end);
+          const auto lo = first (run - m_road_ends.begin ());
+          for (auto s = arm.edge; s >= lo && s < run->end; s += arm.step) {
+            const auto& [ax, az, bx, bz] = m_rows[rows_per_segment * s];
+            const auto near = arm.step > 0 ? local (ax, az) : local (bx, bz);
+            if (s != arm.edge && hypot (near) > outer + 7.f * u::m)
+              break;
+            if (!visit (s, near))
+              break;
+          }
+        };
+        // A deck has an exact height and a separate collision slab.
+        // Leave the last metre of its bank and the span untouched.
+        for (const auto& arm : arms)
+          traverse (arm, [&] (auto s, auto v) {
+            if (built (m_rows[rows_per_segment * s + 1][3]))
+              return true;
+            outer = std::min (outer, hypot (v) - 1.f * u::m);
+            return false;
+          });
+        if (outer < 5.f * u::m)
+          continue;
+        radius = std::min (radius, outer * .62f);
+
+        // Fit to the real heights in the middle of the transition. A
+        // short lead alone can face uphill on a downhill approach.
+        const auto& a = arms[left];
+        const auto& b = arms[right];
+        const auto half =
+          std::clamp (std::max (a.half, b.half), .1f * u::m, 15.f * u::m);
+        const auto finish = std::max (a.layer, b.layer);
+        const auto fit = radius + .46f * (outer - radius);
+        for (auto& arm : arms)
+          traverse (arm, [&] (auto s, auto v) {
+            const auto& [ax, az, bx, bz] = m_rows[rows_per_segment * s];
+            const auto& [ha, hb, along_a, kind] =
+              m_rows[rows_per_segment * s + 1];
+            if (!built (kind))
+              return false;
+            const auto to = arm.step > 0 ? local (bx, bz) : local (ax, az);
+            const auto len = hypot (to);
+            const auto start = s == arm.edge ? meters_t {} : hypot (v);
+            const auto t =
+              std::clamp (scalar_value ((fit - start) /
+                                        std::max (.01f * u::m, len - start)),
+                          0.f,
+                          1.f);
+            const auto y = s == arm.edge ? h : (arm.step > 0 ? ha : hb) * u::m;
+            arm.goal += (to - arm.goal) * t;
+            arm.rise = y - h + t * ((arm.step > 0 ? hb : ha) * u::m - y) +
+                       arm.layer - finish;
+            return len < fit;
+          });
+        const auto axis =
+          normalized (plan_value (a.axis) - plan_value (b.axis));
+        const auto station = [&] (const Arm& arm) {
+          return dot (axis, plan_value (arm.goal)) * u::m;
+        };
+        const auto side = [&] (const Arm& arm) {
+          return axis.x () * z_of (arm.goal) - axis.z () * x_of (arm.goal);
+        };
+        const auto profile = [&] (const Arm& arm) {
+          return arm.rise + m_formation.crown.numerical_value_in (one) *
+                              apron_fall (side (arm), half);
+        };
+        const auto ga = quantity_cast<grade> (
+          profile (a) / std::max (.5f * u::m, station (a)));
+        const auto gb = quantity_cast<grade> (
+          profile (b) / std::max (.5f * u::m, -station (b)));
+        const auto tilt = .5f * (ga - gb);
+        const auto curve = .5f * (ga + gb);
+        std::array<grade_t, 2> fan {};
+        for (const auto& arm : arms) {
+          if (&arm == &a || &arm == &b)
+            continue;
+          const auto t = station (arm);
+          const auto s = side (arm);
+          const auto rise =
+            profile (arm) - tilt.numerical_value_in (one) * t -
+            curve.numerical_value_in (one) * apron_ramp (t, 3.f * u::m);
+          const auto q = std::max (meters_t {}, abs (s) - .35f * half);
+          const auto run = std::max (2.f * u::m, apron_ramp (q, half));
+          fan[s > meters_t {}] = std::clamp (quantity_cast<grade> (rise / run),
+                                             -.24f * grade[one],
+                                             .24f * grade[one]);
+        }
+
+        // 10 bits each for runout (1/16 m), overlap (1/32 m), half-width
+        // (1/64 m) and two bits for the finish. See road-apron in terrain.lisp.
+        const auto shape =
+          (std::uint32_t (std::round (16 * meters_value (outer))) << 22) |
+          (std::uint32_t (std::round (32 * meters_value (radius))) << 12) |
+          (std::uint32_t (std::round (64 * meters_value (half))) << 2) |
+          (finish > gravel   ? 1u
+           : finish < gravel ? 2u
+                             : 0u);
+        const Apron record { anchor,
+                             pack_slopes (axis.x () * grade[one],
+                                          axis.z () * grade[one]),
+                             pack_slopes (tilt, curve),
+                             pack_slopes (fan[0], fan[1]),
+                             shape };
+        const auto begin = std::uint32_t (m_index.size ());
+        m_index.push_back (1);
+        m_index.insert (m_index.end (), record.begin (), record.end ());
+        for (const auto& arm : arms)
+          traverse (arm, [&] (std::uint32_t s, auto) {
+            if (!built (m_rows[rows_per_segment * s + 1][3]))
+              return false;
+            auto& word = m_index[base + words_per_segment * s + 2];
+            if (word == begin || (word && m_index[word + 1] == anchor))
+              return true;
+            if (!word) {
+              word = begin;
+            } else {
+              // Short connectors can have a junction at each end.
+              const auto old = word;
+              const auto n = m_index[old];
+              word = std::uint32_t (m_index.size ());
+              m_index.push_back (n + 1);
+              m_index.insert (m_index.end (), record.begin (), record.end ());
+              for (std::size_t k = 1; k <= record.size () * n; ++k)
+                m_index.push_back (m_index[old + k]);
+            }
+            return true;
+          });
+      }
+    }
+  }
+
+  void RoadSurface::apply_apron (RoadSample& lane,
+                                 plan_position_t here,
+                                 std::uint32_t link) const {
+    const auto unpack = [] (std::uint32_t pair) {
+      return Vec2 ((float (pair & 65535) - 32768.f) / 32767.f,
+                   (float (pair >> 16) - 32768.f) / 32767.f);
+    };
+    const auto d = abs (lane.across);
+    const auto tread = lane.half_width + lane.shoulder;
+    if (d >= tread + blend)
+      return;
+    for (std::uint32_t k = 0; k < m_index[link]; ++k) {
+      const auto* row = m_index.data () + link + 1 + apron_words * k;
+      const auto ref = row[0] / 2;
+      const auto back = row[0] % 2;
+      const auto& line = m_rows[rows_per_segment * ref];
+      const auto pin = plan_position (line[2 * back], line[2 * back + 1]);
+      const auto offset = torus_offset (pin, here, m_period);
+      const auto reach = float ((row[4] >> 12) & 1023) / 32.f * u::m;
+      const auto outer = float (row[4] >> 22) / 16.f * u::m;
+      const auto r = hypot (offset);
+      if (r >= outer)
+        continue;
+      const auto amount = (1.f - road_smoothstep (reach, outer, r)) *
+                          (1.f - road_smoothstep (tread, tread + blend, d));
+      const auto axis = unpack (row[1]);
+      const auto slopes = unpack (row[2]);
+      const auto fan = unpack (row[3]);
+      const auto half = float ((row[4] >> 2) & 1023) / 64.f * u::m;
+      const auto depth = row[4] % 4 == 1   ? asphalt + pavement_base
+                         : row[4] % 4 == 2 ? .5f * gravel
+                                           : gravel;
+      const auto t = dot (axis, plan_value (offset)) * u::m;
+      const auto s = axis.x () * z_of (offset) - axis.z () * x_of (offset);
+      const auto q = std::max (meters_t {}, abs (s) - .35f * half);
+      const auto side = s > meters_t {} ? fan.z () : fan.x ();
+      const auto crown = m_formation.crown.numerical_value_in (one);
+      const auto height =
+        m_rows[rows_per_segment * ref + 1][back] * u::m + depth +
+        slopes.x () * t + slopes.z () * apron_ramp (t, 3.f * u::m) +
+        side * apron_ramp (q, half) - crown * apron_fall (s, half);
+      // Correct the formation underneath the finish so both tyre and
+      // terrain contact retain the existing crown, verge and ditch logic.
+      const auto top = meters_t (tread_height (lane).delta_from_zero ());
+      lane.centre += (height - top) * amount;
     }
   }
 
@@ -723,12 +1057,35 @@ namespace moppe::terrain {
       best.centre = surface_elevation_point ((ha + (hb - ha) * share) * u::m);
       best.grade = (length > 0.0f ? (hb - ha) / length : 0.0f) * grade[one];
     }
+    if (best.found && !best.bridge && best.kind == Road::Kind::Road) {
+      const auto link = m_index[2 * m_buckets_x * m_buckets_z +
+                                words_per_segment * best.segment + 2];
+      if (link)
+        apply_apron (best, here, link);
+    }
     return best;
   }
 
   SurfaceElevation RoadSurface::ground (plan_position_t at,
                                         SurfaceElevation field) const {
     return section (nearest (at), field);
+  }
+
+  SurfaceElevation RoadSurface::tread_height (const RoadSample& sample) const {
+    const auto d = abs (sample.across);
+    const auto half = sample.half_width;
+    const auto centre = sample.centre;
+    const meters_t surfacing =
+      sample.paved
+        ? pavement_base * (1.0f - road_smoothstep (
+                                    0.05f * u::m, sample.shoulder, d - half)) +
+            asphalt *
+              (1.0f - road_smoothstep (-0.055f * u::m, 0.055f * u::m, d - half))
+        : gravel_section (sample);
+    const SurfaceElevation road =
+      centre - m_formation.crown.numerical_value_in (one) * std::min (d, half) +
+      surfacing;
+    return road;
   }
 
   SurfaceElevation RoadSurface::section (const RoadSample& sample,
@@ -749,16 +1106,7 @@ namespace moppe::terrain {
       return field;
     const meters_t half = sample.half_width;
     const meters_t tread = half + sample.shoulder;
-    const meters_t surfacing =
-      sample.paved
-        ? pavement_base * (1.0f - road_smoothstep (
-                                    0.05f * u::m, sample.shoulder, d - half)) +
-            asphalt *
-              (1.0f - road_smoothstep (-0.055f * u::m, 0.055f * u::m, d - half))
-        : gravel_section (sample);
-    const SurfaceElevation road =
-      centre - m_formation.crown.numerical_value_in (one) * std::min (d, half) +
-      surfacing;
+    const SurfaceElevation road = tread_height (sample);
     const float weight = 1.0f - road_smoothstep (tread, tread + blend, d);
     return field + (road - field) * weight;
   }

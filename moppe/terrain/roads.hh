@@ -309,6 +309,8 @@ namespace moppe::terrain {
     meters_t shoulder = 0.75f * u::m;
     meters_t across {};
     meters_t along {};
+    // Centre of the formation including any local junction adjustment.
+    // The survey station and grade still belong to the selected road.
     SurfaceElevation centre {};
     grade_t grade {};
     // Winning segment in RoadSurface. Keep the identity as well as the
@@ -487,12 +489,14 @@ namespace moppe::terrain {
     // 4 forest track, or 5 faint path), and (the tangents of half the bends
     // at a and at b, positive turning left, road or deck half-width, segment
     // shoulder); and per bucket, row by row, the offset into the entries
-    // and their count. Two words per segment follow the directory.
+    // and their count. Three words per segment follow the directory.
     // The first gives the road's length in centimetres, zero for rings.
     // The second packs the lighting grades at its ends (low half first,
-    // biased by 32768 and scaled by 32767). Then come the bucket entries.
+    // biased by 32768 and scaled by 32767). The third is zero or an
+    // offset to a list of junctions (count, then five words each) after
+    // the bucket entries. See fit_aprons and terrain.lisp's road-apron.
     static constexpr std::size_t rows_per_segment = 3;
-    static constexpr std::size_t words_per_segment = 2;
+    static constexpr std::size_t words_per_segment = 3;
 
     std::span<const std::array<float, 4>> segment_rows () const noexcept {
       return m_rows;
@@ -541,6 +545,9 @@ namespace moppe::terrain {
       std::vector<Parapet> rails;
     };
     std::vector<Junction> m_junctions;
+    SurfaceElevation tread_height (const RoadSample& lane) const;
+    void fit_aprons (const RoadNetwork&);
+    void apply_apron (RoadSample&, plan_position_t, std::uint32_t) const;
     void cut_parapets ();
     std::size_t bucket_at (plan_position_t wrapped) const;
     void
