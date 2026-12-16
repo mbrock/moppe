@@ -1,0 +1,177 @@
+[
+  {
+    "hash": "sha256-ntDdzPGaxYR21Qn6RLm81I7si1EqxyKRXvwZw3286Bk=",
+    "packages": {
+      "at-exp-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/at-exp-lib.zip"
+  },
+  {
+    "hash": "sha256-gR0aKy+j2x6pVUPdOFlpfsKqlmoE7+FhARc7NqHUSVI=",
+    "packages": {
+      "compatibility-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/compatibility-lib.zip"
+  },
+  {
+    "hash": "sha256-1IC7HNEb3ucvpkMGWKgjIcHdBDdwEv0zPuwbcGtDIgY=",
+    "packages": {
+      "compiler-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/compiler-lib.zip"
+  },
+  {
+    "hash": "sha256-qMM7q7CeWlZg4RbePqf+DLbCINyaEyPjs5VtXjUK8EQ=",
+    "packages": {
+      "errortrace-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/errortrace-lib.zip"
+  },
+  {
+    "hash": "sha256-96OLwbkCPZnh05VJO/tC++7tsIm7KfAZ9Q1Dzq8jfU0=",
+    "packages": {
+      "net-cookies-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/net-cookies-lib.zip"
+  },
+  {
+    "hash": "sha256-fevyRpLRSHlq23T2fxlHUcQPRaK1v1AQyXvOeRosb0k=",
+    "packages": {
+      "net-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/net-lib.zip"
+  },
+  {
+    "hash": "sha256-uBKEUb2xbaMCyc8tCHAezV7LP3Y7ylH2RWAV75iiJuY=",
+    "packages": {
+      "option-contract-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/option-contract-lib.zip"
+  },
+  {
+    "hash": "sha256-iebct8tPwwpepXBTErlFQ+xkzx9yxw3UgKuWDG3q9z0=",
+    "packages": {
+      "parser-tools-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/parser-tools-lib.zip"
+  },
+  {
+    "hash": "sha256-vDiWyO2eKF7sJG9rSRgPID9TcHfvUseOo+Kh+FHHsI8=",
+    "packages": {
+      "pconvert-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/pconvert-lib.zip"
+  },
+  {
+    "hash": "sha256-ya+imXR5qATBPc0+RfcRoyew36dDQa1N0LoaLvbKMX0=",
+    "packages": {
+      "rackunit-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/rackunit-lib.zip"
+  },
+  {
+    "hash": "sha256-Is8i4EKz8cw0XxRSepY0TgMHbx6XVjYYmUWR+VyJ4Gk=",
+    "packages": {
+      "sandbox-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/sandbox-lib.zip"
+  },
+  {
+    "hash": "sha256-Ju6jMZflWqcpgGnbyqj5yceQByN7hYGZhi3uUCxt7oU=",
+    "packages": {
+      "scheme-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/scheme-lib.zip"
+  },
+  {
+    "hash": "sha256-pczpg1JgcwdY3QKD79zPE8iYaE5DauFk+erVDlSfbLo=",
+    "packages": {
+      "scribble-text-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/scribble-text-lib.zip"
+  },
+  {
+    "hash": "sha256-Vs7yPL3GOUZZYSDugQr5e3XfI817ZXmEL4zFzdfrR8s=",
+    "packages": {
+      "source-syntax": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/source-syntax.zip"
+  },
+  {
+    "hash": "sha256-n6+c7VvaK+KpvaTmlSvTVpsWzmtDaXo9oHtn2Fcbr6g=",
+    "packages": {
+      "srfi-lite-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/srfi-lite-lib.zip"
+  },
+  {
+    "hash": "sha256-DT9nltT1qxCiQcwdoDZHaZe7vBny4zudgJCfVLQn5Qs=",
+    "packages": {
+      "string-constants-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/string-constants-lib.zip"
+  },
+  {
+    "hash": "sha256-cM+fyTBPE8nOeX9cv0Wq3uH7dADcrhx0QXD/vOAFr6I=",
+    "packages": {
+      "syntax-color-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/syntax-color-lib.zip"
+  },
+  {
+    "hash": "sha256-tnOmGzrcqz3wIwbX532BWhrsTZpjF8AaLKDkF6YV8LU=",
+    "packages": {
+      "testing-util-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/testing-util-lib.zip"
+  },
+  {
+    "hash": "sha256-31LrXsT77z5NRgQp0BVaKzosq4kBu475OJ8CIiwtstQ=",
+    "packages": {
+      "typed-racket-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/typed-racket-lib.zip"
+  },
+  {
+    "hash": "sha256-zkW/T9NWovC5IUUBMuR+rKiqcaUy/HHPrtWR5GN9pGA=",
+    "packages": {
+      "web-server-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/web-server-lib.zip"
+  },
+  {
+    "hash": "sha256-Za/3IfNKW4mfkeHvKn4TIduKjOd9oxGTLOgCLzHmV+g=",
+    "packages": {
+      "zo-lib": "."
+    },
+    "url": "https://download.racket-lang.org/releases/9.3/pkgs/zo-lib.zip"
+  },
+  {
+    "hash": "sha256-8bGjhNs8LQOmZysv/GvNKAahKfgnP9V9HECg0IYEGpM=",
+    "packages": {
+      "predicates": "."
+    },
+    "url": "https://github.com/jackfirth/predicates/archive/0c0baa3c6871ae39c9b94af1591331d30fced968.tar.gz"
+  },
+  {
+    "hash": "sha256-00A4fPrg/Mv8OljC8JvghB/scd7xFAP0d/tvBMUcDgo=",
+    "packages": {
+      "syntax-classes-lib": "syntax-classes-lib"
+    },
+    "url": "https://github.com/lexi-lambda/syntax-classes/archive/4d64d35259d69ee8d5c90f475fe777c66d54c8fd.tar.gz"
+  },
+  {
+    "hash": "sha256-and0y3rBjXwmgaEwwXzJOTgX/wCSY0uUfB3+U4JLTrk=",
+    "packages": {
+      "br-parser-tools-lib": "br-parser-tools-lib"
+    },
+    "url": "https://gitlab.com/mbutterick/br-parser-tools/-/archive/95b7c69cf9d660a51abf4742378b9adb7100d25a/br-parser-tools-95b7c69cf9d660a51abf4742378b9adb7100d25a.tar.gz"
+  },
+  {
+    "hash": "sha256-NJctskWDoBNRdBMDklALkMAPKT4A7on8pu6X3Q6NheE=",
+    "packages": {
+      "brag-lib": "brag-lib"
+    },
+    "url": "https://gitlab.com/mbutterick/brag/-/archive/30cbf95e6a717e71fb8bda6b15a7253aed36115a/brag-30cbf95e6a717e71fb8bda6b15a7253aed36115a.tar.gz"
+  }
+]

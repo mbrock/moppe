@@ -1,0 +1,40 @@
+/build/
+/compile_commands.json
+/.cache/
+/img/
+/shots/
+/traces/
+/tmp/
+/sanitizer-logs/
+/fonts/
+/docs/html/
+/docs/xml/
+/docs/generated/
+/ring/
+/ring.pdf
+.idea/
+.env
+/node_modules/
+compiled/
+__pycache__/
+
+# Meson fallback downloads created by optional subprojects. The checked-in
+# wraps/vendor trees stay visible, but configure-time downloads should not.
+/subprojects/apache-arrow-nanoarrow-*/
+/subprojects/aws-lc-*/
+/subprojects/flatcc-*/
+/subprojects/flatcc.wrap
+/subprojects/packagecache/*
+!/subprojects/packagecache/utf8proc-2.10.0.tar.gz
+!/subprojects/packagecache/utf8proc_2.10.0-1_patch.zip
+
+# Project-local Racket bytecode cache (see NXT_RACKET_CACHE_DIR in the Makefile).
+/.racket/
+
+# Nix
+/result
+/result-*
+/.direnv/
+
+# Orb portal registrations are local to each machine/thread.
+/.amp/portals/*

@@ -1,0 +1,105 @@
+# A game of behavioral threads {#rt_game}
+
+A game is a task that makes one decision at a time with a group of
+coroutines. Each coroutine is a small rule. It runs up to a `co_yield`,
+states its requests, interests and vetoes, and gets the chosen event back.
+A rule that needs time can run an ordinary NXT task while it waits.
+
+Here a preview is usable right away. A second rule gives the full image
+two milliseconds to arrive. If it arrives in time we cancel the timer.
+If time runs out the preview wins and we stop the read.
+
+```cpp
+#include <nxtrt/game.hpp>
+using namespace std::chrono_literals;
+
+enum class event { preview, full, deadline };
+using point = nxtrt::sync_spec<event>;
+using rule = nxtrt::bthread<event>;
+
+nxtrt::task<event> deadline()
+{
+    co_await nxtrt::op::timeout::after(2ms);
+    co_return event::deadline;
+}
+
+rule grace_period()
+{
+    co_yield point{
+        .wait = [](event e) { return e == event::full; },
+        .halt = [](event e) { return e == event::preview; },
+        .exec = deadline(),
+    };
+}
+
+rule choose(nxtrt::task<event> read, event & shown)
+{
+    shown = co_yield point{
+        .post = {event::preview},
+        .exec = std::move(read),
+    };
+}
+
+nxtrt::task<event> show(nxtrt::task<event> read)
+{
+    auto shown = event::preview;
+    nxtrt::game<event> g;
+    g.add(choose(std::move(read), shown));
+    g.add(grace_period());
+    co_await g.run();
+    co_return shown;
+}
+```
+
+The read returns `event::full` on success. Run `show` on a deck whose wand
+supports timers. The deck continues to run other tasks while the game is
+parked. For a game with only synchronous rules, `deck::sync_wait` suffices.
+
+## A turn
+
+* `run()` takes the current roster. On the first turn every rule runs to
+  its first declaration or finishes. Later only the participants in the
+  last decision run again. A plain `co_yield e` requests one event.
+* `post` lists requests in preference order. `wait` accepts a decision
+  without requesting it. Any participant can veto a candidate through
+  `halt`. Keep both predicates pure.
+* `exec` is a fresh, lazy `task<Event>`. The game starts it on the current
+  deck and gives it an initial turn even if an immediate post can win.
+  Success appends a request at that same point. It stays there through
+  vetoes and unrelated turns. Failure abandons the declaration and throws
+  through its `co_yield`. The rule can catch it and declare again.
+* The highest priority with an eligible request wins. Larger integers
+  come first, ties follow registration order, and earlier posts at a
+  point precede its delayed result. Priority orders available choices.
+  Use an explicit veto to wait for a future result.
+* Everyone who requested an equal event or whose `wait` accepted it gets
+  the same decision. Use copyable events with value equality. The game
+  fixes this audience before any participant runs again.
+
+## Ownership
+
+Give `add` a named generator call or a factory. In the factory form the
+game retains the callable for the generator's lifetime. Use a named
+function for the exec, especially when it takes parameters. A coroutine
+created by invoking a temporary capturing lambda can dangle.
+
+An interrupted exec gets a stop request. All matched execs finish cleanup
+before any rule receives the event. An operation that completes successfully
+during interruption has missed the decision. A cleanup error escapes the
+game. Use cooperative, cancellable tasks and keep irreversible effects such
+as presenting an image in a rule **after** it wins authorization.
+
+With all requests vetoed or absent the game sleeps on completion links.
+When no exec remains it closes the generators. A stop request or uncaught
+failure stops and joins the remaining work, then destroys the generators.
+Local RAII guards do synchronous, nonthrowing cleanup. Put asynchronous
+cleanup inside the exec. Multiple failures travel as an `exception_group`
+with the original failure first. As with other NXT tasks, drive a stopped
+game to completion before destroying its owner.
+
+This restores the earlier NXT `game` with the delayed requests and
+interruption semantics of [lessrest/bthreads](https://github.com/lessrest/bthreads).
+The C++ generator can only yield declarations. All asynchronous suspension
+lives in its exec task. The bounded model in `nxtrt/runtime.rkt` covers
+retention of offers and joining before delivery. The behavioral suite in
+`test/game-test.cpp` also exercises scheduling, failure, and cancellation.

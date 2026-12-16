@@ -1,0 +1,36 @@
+option('demo', type : 'boolean', value : true,
+  description : 'Build bundled demo binaries')
+
+option('tests', type : 'boolean', value : true,
+  description : 'Build and register tests')
+
+option('default_wand', type : 'combo', value : 'auto',
+  choices : ['auto', 'epoll', 'uring', 'kqueue', 'iocp'],
+  description : 'Default Wand backend (auto: epoll on Fil-C, io_uring on other Linux, kqueue on BSD/macOS, IOCP on Windows/UWP)')
+
+option('wisp_tool', type : 'boolean', value : true,
+  description : 'Build the Wisp console and timer host')
+
+option('wisp_boot_compression', type : 'boolean', value : true,
+  description : 'Compress the embedded Wisp boot tape with zlib')
+
+option('llm_tool', type : 'boolean', value : true,
+  description : 'Build the nxtllm tool')
+
+option('dev', type : 'boolean', value : true,
+  description : 'Build the nxt-dev multi-command developer binary')
+
+option('benchmarks', type : 'boolean', value : false,
+  description : 'Build benchmark executables')
+
+option('wisp_profile', type : 'boolean', value : false,
+  description : 'Compile opt-in Wisp semantic profiling hooks (not for baseline timings)')
+
+option('cares', type : 'feature', value : 'auto',
+  description : 'Use system c-ares for DNS when available')
+
+option('cpptrace', type : 'feature', value : 'disabled',
+  description : 'Use cpptrace for rich exception stack traces')
+
+option('sdl_ui', type : 'feature', value : 'auto',
+  description : 'Build the standalone SDL3/SDL3_ttf graphical UI and agent-chat sample')

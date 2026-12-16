@@ -1,0 +1,857 @@
+;; -*- mode: wisp; fill-column: 64; -*-
+;; C++ port baseline: mbrock/wisp 223535633179cdf2a49391820bdab16a5db5bf4e.
+;; Definition/compiler diagnostics are omitted. Default host stream fallbacks
+;; signal a condition instead of performing implicit process I/O.
+;;
+;; This file is part of Wisp.
+;;
+;; Wisp is free software: you can redistribute it and/or modify
+;; it under the terms of the GNU Affero General Public License
+;; as published by the Free Software Foundation, either version
+;; 3 of the License, or (at your option) any later version.
+;;
+;; Wisp is distributed in the hope that it will be useful, but
+;; WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+;; GNU Affero General Public License for more details.
+;;
+;; You should have received a copy of the GNU Affero General
+;; Public License along with Wisp. If not, see
+;; <https://www.gnu.org/licenses/>.
+;;
+
+
+
+;;; DEFUN, DEFMACRO, DEFVAR
+
+(set-symbol-function!
+ 'DEFUN
+ (%macro-fn
+  (name args &rest body)
+  (list 'set-symbol-function! (list 'quote name)
+        (list '%fn name args (prognify body)))))
+
+(set-symbol-function!
+ 'DEFMACRO
+ (%macro-fn
+  (name args &rest body)
+  (list 'set-symbol-function! (list 'quote name)
+        (list '%macro-fn args (prognify body)))))
+
+(defmacro defvar (var val)
+  (list 'set-symbol-value! (list 'quote var) val))
+
+
+
+;;; Backquote
+
+(defvar *bq-quote* '#:bq-quote)
+(defvar *bq-list* '#:bq-list)
+(defvar *bq-append* '#:bq-append)
+
+(defun bq-completely-process (x)
+  (let ((raw-result (bq-process x)))
+    (bq-remove-tokens raw-result)))
+
+(defun bq-loop (p q)
+  (if (atom? p)
+      (cons *bq-append*
+            (reverse-append q (list (list *bq-quote* p))))
+      (cond ((eq? (head p) 'unquote)
+             (if (null (tail (tail p)))
+                 (cons *bq-append*
+                       (reverse-append q (list (head (tail p)))))
+                 (error "malformed ,")))
+            ((eq? (head p) 'unquote-splicing)
+             (error "dotted ,@"))
+            (t
+             (bq-loop (tail p)
+                      (cons (bracket (head p)) q))))))
+
+(defun bq-process (x)
+  (cond ((atom? x)
+         (list *bq-quote* x))
+        ((eq? (head x) 'backquote)
+         (bq-process (bq-completely-process (head (tail x)))))
+        ((eq? (head x) 'unquote)
+         (head (tail x)))
+        ((eq? (head x) 'unquote-splicing)
+         (error ",@ after `"))
+        (t (bq-loop x nil))))
+
+(defun bracket (x)
+  (cond ((atom? x)
+         (list *bq-list* (bq-process x)))
+        ((eq? (head x) 'unquote)
+         (list *bq-list* (head (tail x))))
+        ((eq? (head x) 'unquote-splicing)
+         (head (tail x)))
+        (t (list *bq-list* (bq-process x)))))
+
+(defun maptree (fn x)
+  (if (atom? x)
+      (call fn x)
+      (let ((a (call fn (head x)))
+            (d (maptree fn (tail x))))
+        (if (and (eq? a (head x))
+                 (eq? d (tail x)))
+            x
+            (cons a d)))))
+
+(defun bq-remove-tokens (x)
+  (cond ((eq? x *bq-list*) 'list)
+        ((eq? x *bq-append*) 'append)
+        ((eq? x *bq-quote*) 'quote)
+        ((atom? x) x)
+        (t (maptree #'bq-remove-tokens x))))
+
+(defmacro backquote (x)
+  (bq-completely-process x))
+
+
+
+;;; Standard library
+
+(defun not (x)
+  (if x nil t))
+
+(defun atom? (x)
+  (not (eq? 'cons (type-of x))))
+
+;; As in Common Lisp, a clause's body is an implicit DO, and a
+;; clause with only a test returns the test's value.
+(defun %cond (clauses)
+  (if (nil? clauses) nil
+      (let ((x (head clauses)))
+        (if (nil? (tail x))
+            (let ((value (fresh-symbol!)))
+              (list 'let (list (list value (head x)))
+                    (list 'if value value (%cond (tail clauses)))))
+            (list 'if
+                  (head x)
+                  (prognify (tail x))
+                  (%cond (tail clauses)))))))
+
+(defmacro cond (&rest clauses)
+  (%cond clauses))
+
+(defmacro and-2 (x y)
+  (list 'if x y x))
+
+(defmacro or-2 (x y)
+  (list 'if x x y))
+
+(defun nil? (x)
+  (eq? x nil))
+
+(defun last (xs)
+  (if (nil? xs) nil
+      (if (nil? (tail xs)) xs
+          (last (tail xs)))))
+
+(defun second (xs)
+  (head (tail xs)))
+
+(defun reduce-loop (f x xs)
+  (cond ((nil? xs) x)
+        ((nil? (tail xs))
+         (call f x (head xs)))
+        (t
+         (reduce-loop f
+                      (call f x (head xs))
+                      (tail xs)))))
+
+(defun reduce (f xs init)
+  ;; TODO: version that ignores init when (length xs) is 2
+  (reduce-loop f init xs))
+
+(defun append-2 (xs ys)
+  (if (nil? xs) ys
+      (cons (head xs)
+            (append (tail xs) ys))))
+
+(defun append (&rest xss)
+  (reduce #'append-2 xss '()))
+
+(defmacro and (&rest xs)
+  (reduce #'and-2 xs t))
+
+(defmacro or (&rest xs)
+  (reduce #'or-2 xs nil))
+
+(defun snoc (x y)
+  (cons y x))
+
+(defun reverse (list)
+  (reduce #'snoc list nil))
+
+(defun reverse-append (list tail)
+  (reduce #'snoc list tail))
+
+(defmacro fn (params &rest body)
+  `(%fn nil ,params ,(prognify body)))
+
+(defun for-each (xs f)
+  (if (nil? xs) nil
+      (do
+        (call f (head xs))
+        (for-each (tail xs) f))))
+
+(defmacro when (test &rest body)
+  `(if ,test ,(prognify body) nil))
+
+(defun pair? (x)
+  (eq? 'cons (type-of x)))
+
+
+
+;;; * Macroexpansion
+;;;
+;;; We define a code walker that can expand macros recursively.
+;;;
+;;; Recursive macros may emit themselves, even in multiple branches.
+;;; Share a finite expansion budget across the whole walk, including
+;;; reentrant expansion by FN or a macro's helper functions. When it
+;;; runs out, leave ordinary macro forms for the runtime evaluator.
+
+(defvar *macroexpand-limit* 256)
+(set-symbol-dynamic! '*macroexpand-limit* t)
+(defvar *macroexpand-budget* nil)
+(set-symbol-dynamic! '*macroexpand-budget* t)
+
+(defun iterative-fixpoint (f x)
+  (let ((y (call f x)))
+    (if (eq? x y) x
+      (iterative-fixpoint f y))))
+
+(defun macroexpand-1x (form)
+  (if (pair? form)
+      (let ((callee (head form)))
+        (if (symbol? callee)
+            (let ((function (symbol-function callee)))
+              (let ((function-type (type-of function)))
+                (cond ((and (eq? function-type 'function)
+                            (not (jet-ctl? function)))
+                       (maptree #'macroexpand-1x form))
+                      ((eq? function-type 'macro)
+                       (apply function (tail form)))
+                      (t form))))
+            form))
+      form))
+
+(defun macroexpand (form)
+  (iterative-fixpoint #'macroexpand-1x form))
+
+(defun macroexpand-completely (form)
+  (if *macroexpand-budget*
+      (macroexpand-recursively form)
+      (call-with-binding '*macroexpand-budget* *macroexpand-limit*
+        (%fn nil () (macroexpand-recursively form)))))
+
+(defun macroexpand-recursively (form)
+  (if (nil? *macroexpand-budget*)
+      (macroexpand-completely form)
+    (if (or (atom? form) (< *macroexpand-budget* 1)) form
+      (let ((head (head form)))
+        (cond
+          ((or (eq? head 'if)
+               (eq? head 'do))
+           (maptree #'macroexpand-completely form))
+          ((eq? head 'let)
+           (let ((bindings (second form))
+                 (body (tail (tail form))))
+             (let ((bindings-expansion
+                     (maptree
+                      (fn (binding)
+                        (let ((x (macroexpand-completely
+                                  (head (tail binding)))))
+                          (if (eq? x (head (tail binding)))
+                              binding
+                              (list (head binding) x))))
+                      bindings))
+                   (body-expansion
+                     (maptree #'macroexpand-completely body)))
+               (if (and (eq? bindings bindings-expansion)
+                        (eq? body body-expansion))
+                   form
+                   (cons 'let (cons bindings-expansion body-expansion))))))
+          ((or (eq? head 'quote) (eq? head 'function)) form)
+          ((eq? head '%fn)
+           (let ((name (second form))
+                 (params (head (tail (tail form))))
+                 (body (head (last form))))
+             (let ((body-expansion
+                     (macroexpand-completely body)))
+               (if (eq? body body-expansion)
+                   form
+                   (list '%fn name params body-expansion)))))
+          ((eq? head '%macro-fn)
+           (let ((params (second form))
+                 (body (head (last form))))
+             (let ((body-expansion (macroexpand-completely body)))
+               (if (eq? body body-expansion)
+                   form
+                   (list '%macro-fn params body-expansion)))))
+          (t
+           (if (symbol? head)
+               (let ((function (symbol-function head)))
+                 (cond
+                   ((eq? (type-of function) 'macro)
+                    (do
+                      (%set! '*macroexpand-budget* (- *macroexpand-budget* 1))
+                      (macroexpand-completely (macroexpand-1 form))))
+                   ((jet-ctl? function) form)
+                   (t
+                    ;; Only arguments are expressions; the head is a name.
+                    (let ((args (maptree #'macroexpand-completely (tail form))))
+                      (if (eq? args (tail form)) form
+                        (cons head args))))))
+               form)))))))
+
+;;; Now we redefine DEFUN to use macroexpansion.
+(defmacro defun (name args &rest body)
+  (let ((expanded-body
+          (macroexpand-completely
+           (prognify body))))
+    `(set-symbol-function! ',name (%fn ,name ,args ,expanded-body))))
+
+;;; We can also mutate the code of a function or macro.
+(defun compile! (function)
+  (set-code! function (macroexpand-completely (code function))))
+
+;;; Now we can go back and compile everything in the package.
+(defun compile-many! (package)
+  (for-each (reverse (package-symbols package))
+    (fn (symbol)
+      (let ((function (symbol-function symbol)))
+        (when (and function
+                   (not (jet? function)))
+          (compile! function))))))
+
+(compile-many! (find-package "WISP"))
+
+;; Bootstrap the walker with the simple FN above before making FN
+;; eager. Its own callbacks are now %FN forms, so constructing them
+;; does not recursively invoke the walker.
+(defmacro fn (params &rest body)
+  (list '%fn nil params (macroexpand-completely (prognify body))))
+
+
+
+(defmacro defvar (var val)
+  `(set-symbol-value! ',var ,val))
+
+(defmacro defun-noexpand (name args &rest body)
+  `(set-symbol-function! ',name (%fn ,name ,args ,(prognify body))))
+
+(defun list? (x)
+  (or (pair? x) (nil? x)))
+
+(defun string? (x)
+  (eq? 'string (type-of x)))
+
+(defun integer? (x)
+  (eq? 'integer (type-of x)))
+
+(defun vector? (x)
+  (eq? 'vector (type-of x)))
+
+(defun equal? (x y)
+  (if (eq? x y) t
+    (let ((xt (type-of x))
+          (yt (type-of y)))
+      (if (not (eq? xt yt))
+          nil
+        (if (eq? xt 'cons)
+            (equal-lists? x y)
+          (if (eq? xt 'string)
+              (string-equal? x y)
+            (eq? x y)))))))
+
+(defun equal-lists? (x y)
+  (if (eq? x nil)
+      (eq? y nil)
+      (if (eq? y nil)
+          nil
+          (if (equal? (head x) (head y))
+              (equal-lists? (tail x) (tail y))
+              nil))))
+
+(defun map (f xs)
+  (if (nil? xs) nil
+      (cons (call f (head xs))
+            (map f (tail xs)))))
+
+(defun third (xs)
+  (head (tail (tail xs))))
+
+(defun length-aux (xs n)
+  (if (nil? xs) n
+      (length-aux (tail xs) (+ n 1))))
+
+(defun length (xs)
+  (length-aux xs 0))
+
+(defun remove-if (f xs)
+  (if (nil? xs) nil
+      (if (call f (head xs))
+          (remove-if f (tail xs))
+          (cons (head xs) (remove-if f (tail xs))))))
+
+(defun some? (f xs)
+  (if (nil? xs) nil
+      (or (call f (head xs))
+          (some? f (tail xs)))))
+
+(defun butlast (xs)
+  (if (nil? xs) nil
+      (if (nil? (tail xs)) nil
+          (cons (head xs)
+                (butlast (tail xs))))))
+
+(defmacro unless (test &rest body)
+  `(if ,test nil ,(prognify body)))
+
+(defun %case->cond (thing clauses)
+  (if (nil? clauses) nil
+      (cons `((eq? ,thing ',(head (head clauses)))
+              ,(prognify (tail (head clauses))))
+            (%case->cond thing (tail clauses)))))
+
+(defmacro ecase (thing &rest clauses)
+  (let ((thing-variable (fresh-symbol!)))
+    `(let ((,thing-variable ,thing))
+       (cond
+         ,@(%case->cond thing-variable clauses)
+         (t (error 'case-fail ,thing-variable))))))
+
+(defmacro set! (var val)
+  (list '%set! (list 'quote var) val))
+
+(defmacro assert (x)
+  `(if ,x nil (error ',x)))
+
+(defmacro returning (x &rest body)
+  (let ((x-var (fresh-symbol!)))
+    `(let ((,x-var ,x))
+       (do ,@body ,x-var))))
+
+(defmacro with-trace (&rest body)
+  `(do
+     (wtf t)
+     (returning ,(prognify body)
+       (wtf nil))))
+
+(defun %let* (clauses body)
+  (if (nil? clauses)
+      body
+      (let ((var (head (head clauses)))
+            (exp (second (head clauses))))
+        `(let ((,var ,exp))
+           ,(%let* (tail clauses) body)))))
+
+(defmacro let* (clauses &rest body)
+  (%let* clauses (prognify body)))
+
+(defun fix (f)
+  (call f f))
+
+(defun vector-for-each (xs f)
+  (%vector-for-each xs f 0))
+
+(defun %vector-for-each (xs f i)
+  (when (< i (vector-length xs))
+    (call f (vector-get xs i))
+    (%vector-for-each xs f (+ i 1))))
+
+(defun vector-for-each-backwards (xs f)
+  (%vector-for-each xs f (vector-length xs) nil))
+
+(defun %vector-for-each-backwards (xs f i)
+  (when (< i (vector-length xs))
+    (call f (vector-get xs i))
+    (%vector-for-each xs f (+ i 1))))
+
+
+
+;;; * Utilities for delimited continuation control
+
+;; A private identity sentinel must be collectible, not interned.
+(defun send-or-invoke (tag value function)
+  (let* ((default (cons nil nil))
+         (result (send-with-default! tag value default)))
+    (if (eq? result default)
+        (call function value)
+        result)))
+
+(defun send-to-or-invoke (continuation tag value function)
+  (let* ((default (cons nil nil))
+         (result (send-to-with-default! continuation tag value default)))
+    (if (eq? result default)
+        (call function value)
+        result)))
+
+;; Conditions are records whose type names them. (error 'name details...)
+;; signals #S(NAME details...), (error record) signals that record, such as
+;; a DEFSTRUCT instance, and anything else signals #S(ERROR arguments...).
+(defun %condition (xs)
+  (cond ((and (record? (head xs)) (nil? (tail xs))) (head xs))
+        ((and (head xs) (symbol? (head xs))) (apply #'record xs))
+        (t (apply #'record (cons 'error xs)))))
+
+(defun error (&rest xs)
+  (send-or-invoke 'error (%condition xs) #'unhandled-error))
+
+(defun nonlocal-error! (continuation &rest xs)
+  (send-to-or-invoke continuation 'error (%condition xs) #'unhandled-error))
+
+(defun call-with-effect-handler (tag thunk handler)
+  (call-with-prompt tag thunk
+    (fn (request continuation)
+      (call handler request
+        (fn (value)
+          (call-with-effect-handler
+           tag
+           (fn () (call continuation value))
+           handler))
+        (fn (&rest errors)
+          (call-with-effect-handler
+           tag
+           (fn ()
+             (apply #'nonlocal-error!
+                    (cons continuation errors)))
+           handler))))))
+
+(defun send! (tag &optional value)
+  (send-or-invoke tag value
+                  (fn (x)
+                    (error 'prompt-tag-missing tag))))
+
+(defmacro handle (body clause)
+  (let ((tag-name (head clause))
+        (handler-args (head (tail clause)))
+        (handler-body (tail (tail clause))))
+    `(call-with-prompt ',tag-name
+         (fn () ,body)
+       (fn ,handler-args ,@handler-body))))
+
+(defmacro try (body clause)
+  (let ((catch (head clause))
+        (handler-args (head (tail clause)))
+        (handler-body (tail (tail clause))))
+    `(call-with-prompt 'error
+         (fn () ,body)
+       (fn ,handler-args ,@handler-body))))
+
+(defmacro defparameter (parameter value)
+  `(do (defvar ,parameter ,value)
+       (set-symbol-dynamic! ',parameter t)))
+
+(defun %binding (clauses body)
+  (if (nil? clauses) `(do ,@body)
+    (let ((clause (head clauses)))
+      `(call-with-binding ',(head clause) ,(second clause)
+                          (fn ()
+                            ,(%binding (tail clauses) body))))))
+
+(defmacro binding (clauses &rest body)
+  (%binding clauses body))
+
+
+
+(defun split-string (string separator &optional acc)
+  (let ((idx (string-search string separator)))
+    (if idx
+        (split-string
+         (string-slice string
+                        (+ idx (string-length separator))
+                        (string-length string))
+         separator
+         (cons (string-slice string 0 idx) acc))
+        (reverse (cons string acc)))))
+
+(defun join-strings (separator strings)
+  (cond ((nil? strings) "")
+        ((nil? (tail strings)) (head strings))
+        (t (string-append (head strings)
+                          separator
+                          (join-strings separator (tail strings))))))
+
+(defun string-nth (s i)
+  (string-slice s i (+ i 1)))
+
+(defun string-repeat (c n)
+  (if (eq? n 0) ""
+    (string-append c
+                   (string-repeat c (- n 1)))))
+
+(defun string-pad-left (s n x)
+  (string-append (string-repeat x (- n (string-length s))) s))
+
+(defun radixify (alphabet m i)
+  (if (< i m)
+      (string-nth alphabet i)
+    (string-append
+     (radixify alphabet m (/ i m))
+     (string-nth alphabet (mod i m)))))
+
+(defun %list-from-vector (v i acc)
+  (if (eq? (vector-length v) i)
+      (reverse acc)
+    (%list-from-vector v (+ i 1) (cons (vector-get v i) acc))))
+
+(defun list-from-vector (v)
+  (%list-from-vector v 0 ()))
+
+(defun vector-each (vector function)
+  (vector-each-loop vector function 0))
+
+(defun vector-each-loop (vector function i)
+  (when (< i (vector-length vector))
+    (call function (vector-get vector i))
+    (vector-each-loop vector function (+ i 1))))
+
+(defun %vector-element-bindings (vector names)
+  (let ((i 0))
+    (map (fn (name)
+           (returning `(,name (vector-get ,vector ,i))
+             (set! i (+ i 1)))) names)))
+
+(defmacro with-vector-elements (vector names &rest body)
+  (let (($vector (fresh-symbol!)))
+    `(let ((,$vector ,vector))
+       (let ,(%vector-element-bindings $vector names)
+         ,(prognify body)))))
+
+(defun remove (list element)
+  (if (nil? list) nil
+    (let ((head (head list)))
+      (if (equal? head element)
+          (tail list)
+        (cons head (remove (tail list) element))))))
+
+(defun find (list predicate)
+  (if (nil? list)
+      nil
+    (let ((x (head list)))
+      (if (call predicate x)
+          (cons x nil)
+        (find (tail list) predicate)))))
+
+(defun includes? (list item)
+  (find list (fn (x) (equal? x item))))
+
+(defun find-result (list predicate)
+  (if (nil? list)
+      nil
+    (let* ((x (head list))
+           (result (call predicate x)))
+      (if result
+          (cons x result)
+        (find-result (tail list) predicate)))))
+
+(defun filter (list predicate &optional acc)
+  (if (nil? list)
+      (reverse acc)
+    (let* ((x (head list))
+           (next-acc (if (call predicate x)
+                         (cons x acc)
+                       acc)))
+      (filter (tail list) predicate next-acc))))
+
+(defun %defpackage-clause (pkg-sym clause)
+  (ecase (head clause)
+    (:use `(package-set-uses!
+            ,pkg-sym
+            (list ,@(map (fn (name)
+                           `(find-package ,(symbol-name name)))
+                         (tail clause)))))))
+
+(defun %%defpackage (name clauses)
+  (let ((pkg-sym (fresh-symbol!)))
+    `(let ((,pkg-sym (%defpackage ,(symbol-name name))))
+       (do ,@(map (fn (clause)
+                    (%defpackage-clause pkg-sym clause))
+                  clauses)))))
+
+(defmacro defpackage (name &rest clauses)
+  (%%defpackage name clauses))
+
+
+;;; * Stream effects
+
+;; Host adapters may bind handlers for :STDIN/:STDOUT/:STDERR, or replace
+;; these fallback closures. A portable machine has no implicit host authority.
+(defvar %host-write
+  (fn (&rest strings)
+    (error 'host-io-unavailable :stdout (cons 'write strings))))
+(defvar %host-write-error
+  (fn (&rest strings)
+    (error 'host-io-unavailable :stderr (cons 'write strings))))
+(defvar %host-read-line
+  (fn () (error 'host-io-unavailable :stdin '(read-line))))
+(defvar %host-read-from-stdin
+  (fn () (error 'host-io-unavailable :stdin '(read))))
+(defvar %host-read-bytes
+  (fn (n) (error 'host-io-unavailable :stdin (list 'read-bytes n))))
+
+(defparameter *standard-input* :stdin)
+(defparameter *standard-output* :stdout)
+(defparameter *error-output* :stderr)
+
+(defun %perform-stream-effect
+    (stream host-stream request host-handler)
+  (if (eq? stream host-stream)
+      (send-or-invoke stream request host-handler)
+    (send! stream request)))
+
+(defun %host-input-effect (request)
+  (let ((operation (head request)))
+    (cond
+      ((eq? operation 'read)
+       (call %host-read-from-stdin))
+      ((eq? operation 'read-line)
+       (call %host-read-line))
+      ((eq? operation 'read-bytes)
+       (call %host-read-bytes (second request)))
+      (t
+       (error 'unknown-input-effect request)))))
+
+(defun %host-output-effect (request)
+  (if (eq? (head request) 'write)
+      (apply %host-write (tail request))
+    (error 'unknown-output-effect request)))
+
+(defun %host-error-output-effect (request)
+  (if (eq? (head request) 'write)
+      (apply %host-write-error (tail request))
+    (error 'unknown-output-effect request)))
+
+(defun %input-effect (stream request)
+  (%perform-stream-effect
+   stream :stdin request #'%host-input-effect))
+
+(defun %output-effect (stream request)
+  (cond
+    ((eq? stream :stdout)
+     (send-or-invoke stream request #'%host-output-effect))
+    ((eq? stream :stderr)
+     (send-or-invoke stream request #'%host-error-output-effect))
+    (t
+     (send! stream request))))
+
+(defun write-to (stream &rest strings)
+  (%output-effect stream (cons 'write strings)))
+
+(defun write (&rest strings)
+  (%output-effect *standard-output* (cons 'write strings)))
+
+(defun print (x &optional stream)
+  (write-to (or stream *standard-output*)
+            (print-to-string x)
+            "\n")
+  x)
+
+(defun write-error (&rest strings)
+  (%output-effect *error-output* (cons 'write strings)))
+
+(defun read-line (&optional stream)
+  (%input-effect (or stream *standard-input*) '(read-line)))
+
+(defun read-from-stdin ()
+  (%input-effect :stdin '(read)))
+
+(defun read-bytes (n &optional stream)
+  (%input-effect (or stream *standard-input*)
+                 (list 'read-bytes n)))
+
+;; Named streams additionally retain a source path and the last form's
+;; location for loader diagnostics. Existing three-field streams still work.
+(defun string-input-stream (string &optional path)
+  (if path
+      (vector 'string-input-stream 0 string path (string-append path ":1:1"))
+    (vector 'string-input-stream 0 string)))
+
+(defun string-input-stream? (x)
+  (and (vector? x)
+       (eq? 'string-input-stream (vector-get x 0))))
+
+(defun read (&optional stream eof-thunk)
+  (let* ((it (or stream *standard-input*))
+         (result
+           (cond
+             ((string-input-stream? it)
+              (read-from-string-stream! it))
+             ((eq? 'function (type-of it))
+              (call it))
+             (t
+              (%input-effect it '(read))))))
+    (if result (head result)
+      (call eof-thunk))))
+
+;;; Structures
+
+;; (defstruct point x (y 0)) defines the descriptor <point>, a constructor
+;; (make-point x &optional y), the predicate point?, accessors point-x and
+;; point-y, and setters set-point-x! and set-point-y!. A slot written as
+;; (name default) and every slot after it are optional; NIL means the
+;; default. Instances are records typed by the descriptor
+;; #S(STRUCT-TYPE POINT (X Y)), so TYPE-OF says POINT and they print as
+;; #S(POINT :X 1 :Y 0). Redefining a struct with the same slots keeps its
+;; descriptor, so instances made before a reload still belong to it.
+
+(defun %struct-symbol (name &rest parts)
+  (intern (apply #'string-append
+                 (map (fn (part) (if (symbol? part) (symbol-name part) part))
+                      parts))
+          (symbol-package name)))
+
+(defun %struct-type (old name slots)
+  (if (and (record? old)
+           (eq? (record-type old) 'struct-type)
+           (equal? (record-get old 1) slots))
+      old
+    (record 'struct-type name slots)))
+
+(defun %struct-check (x type)
+  (if (and (record? x) (eq? (record-type x) type))
+      x
+    (error 'type-mismatch (record-get type 0) x)))
+
+(defun %struct-slot-name (slot)
+  (if (pair? slot) (head slot) slot))
+
+(defun %struct-parameters (slots optional)
+  (cond ((nil? slots) nil)
+        ((and (pair? (head slots)) (not optional))
+         (cons '&optional (%struct-parameters slots t)))
+        (t (cons (%struct-slot-name (head slots))
+                 (%struct-parameters (tail slots) optional)))))
+
+(defun %struct-initial-value (slot)
+  (if (pair? slot)
+      `(if (nil? ,(head slot)) ,(second slot) ,(head slot))
+    slot))
+
+(defun %struct-accessors (name type slots index)
+  (if (nil? slots) nil
+    (let ((slot (%struct-slot-name (head slots))))
+      `((defun ,(%struct-symbol name name "-" slot) (instance)
+          (record-get (%struct-check instance ,type) ,index))
+        (defun ,(%struct-symbol name "SET-" name "-" slot "!") (instance value)
+          (record-set! (%struct-check instance ,type) ,index value))
+        ,@(%struct-accessors name type (tail slots) (+ index 1))))))
+
+(defmacro defstruct (name &rest slots)
+  (let ((type (%struct-symbol name "<" name ">")))
+    `(do
+       (defvar ,type
+         (%struct-type (try ,type (catch (e k) nil))
+                       ',name ',(map #'%struct-slot-name slots)))
+       (defun ,(%struct-symbol name "MAKE-" name)
+           ,(%struct-parameters slots nil)
+         (record ,type ,@(map #'%struct-initial-value slots)))
+       (defun ,(%struct-symbol name name "?") (x)
+         (and (record? x) (eq? (record-type x) ,type)))
+       ,@(%struct-accessors name type slots 0)
+       ',name)))
