@@ -96,6 +96,26 @@ def pointer_script(commands, reference, window):
   result = []
   for command in commands:
     words = command.split()
+    if words and words[0] == "orbit":
+      if position is None or len(words) != 5:
+        raise ValueError("orbit needs a pointer, then DX DY TICKS SECONDS")
+      dx, dy, ticks, seconds = map(float, words[1:])
+      if not all(map(math.isfinite, (dx, dy, ticks, seconds))):
+        raise ValueError("invalid orbit")
+      # Look is relative, in display points, on both layouts. The cursor
+      # stays put while the secondary button is down. Ease the total
+      # travel and send only its difference at each simulation frame.
+      at = "%.3f %.3f" % position
+      result.append(f"press {at} right")
+      before = 0
+      for u, _ in pointer_path((0, 0), [((1, 0), frames(seconds))]):
+        step = u - before
+        if ticks:
+          result.append(f"scroll {at} {ticks*step:.9f}")
+        result += [f"look {dx*step:.9f} {dy*step:.9f}", f"wait {1/FPS:.12f}"]
+        before = u
+      result.append(f"release {at} right")
+      continue
     if not words or words[0] not in ("point", "press", "release", "click",
                                      "scroll", "glide"):
       result.append(command)

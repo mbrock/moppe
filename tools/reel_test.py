@@ -53,6 +53,27 @@ class ReelTest(unittest.TestCase):
       with self.assertRaises(ValueError):
         script(bad, None, "960x540")
 
+  def test_orbit_preserves_turn_and_wheel_travel(self):
+    script = reel["pointer_script"]
+    for window in ("960x540", "432x768"):
+      commands = script(["point 320 180", "orbit 250 -48 3.5 .4"],
+                        "640x360", window)
+      anchor = commands[0].removeprefix("point ")
+      self.assertEqual(commands[1], f"press {anchor} right")
+      self.assertEqual(commands[-1], f"release {anchor} right")
+      turns = [list(map(float, s.split()[1:])) for s in commands
+               if s.startswith("look ")]
+      self.assertEqual(len(turns), 12)
+      self.assertAlmostEqual(sum(x for x, _ in turns), 250)
+      self.assertAlmostEqual(sum(y for _, y in turns), -48)
+      self.assertLess(turns[0][0], turns[5][0])
+      self.assertAlmostEqual(sum(float(s.split()[-1]) for s in commands
+                                 if s.startswith("scroll ")), 3.5)
+    for bad in (["orbit 1 1 1 1"], ["point 0 0", "orbit 0 0 0 0"],
+                ["point 0 0", "orbit nan 1 1 2"]):
+      with self.assertRaises(ValueError):
+        script(bad, None, "960x540")
+
   def test_a_camera_cut_two_frames_inside_a_trim(self):
     changes = [2] * 100
     for frame in (2, 24, 49, 50, 93):
