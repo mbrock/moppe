@@ -72,6 +72,45 @@ footer { margin-top: 90px; border-top: 1px solid var(--rule) }
 .play span { font: 1.35em/1 system-ui }
 #watch { box-shadow: inset 0 0 0 1px #ffffffaa; background: #13201944 }
 #watch:hover { background: #ffffff30 }
+.lighting {
+  display: inline-flex;
+  align-items: center;
+  gap: .6em;
+  min-height: 44px;
+  margin-top: .55em;
+  font-size: clamp(16px, 1.15vw, 19px);
+  text-shadow: 0 1px 5px #07160f;
+  cursor: pointer;
+}
+.lighting[hidden] { display: none }
+.lighting input {
+  appearance: none;
+  cursor: inherit;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid #ffffff99;
+  width: 40px;
+  border-radius: 20px;
+  background: #11241899;
+}
+.lighting input::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.lighting input:checked { background: var(--sun); border-color: var(--sun) }
+.lighting input:checked::before { transform: translateX(17px); background: var(--ink) }
+.lighting input:focus-visible { outline: 2px solid white; outline-offset: 3px }
+@media (prefers-reduced-motion: no-preference) {
+  .lighting input::before { transition: transform .16s ease }
+}
+@media (forced-colors: active) {
+  .lighting input { appearance: auto; width: auto }
+  .lighting input::before { display: none }
+}
 dialog { border: none; padding: 0; background: none; color: white; width: min(92vw, 1280px) }
 dialog::backdrop { background: #030a07ed }
 dialog form { text-align: right; font-size: 30px }
