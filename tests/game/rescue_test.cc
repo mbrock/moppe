@@ -15,6 +15,7 @@
 #include <moppe/terrain/torus.hh>
 #include <moppe/terrain/world_recipe.hh>
 
+#include <tests/game/road_fixture.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
@@ -537,95 +538,6 @@ MOPPE_TEST (the_jeep_bumps_the_trailer_aside) {
   MOPPE_CHECK (direction_value (session.tractor ().trailer_up ())[1] > 0.99f);
 }
 
-namespace {
-  struct WayBackFixture {
-    game::WorldParams params;
-    game::GeneratedWorld generated;
-    mov::TrunkField trunks;
-    meters_t relief = 200.0f * u::m;
-
-    WayBackFixture (const std::function<meters_t (float, float)>& height,
-                    meters_t map_span,
-                    int resolution,
-                    meters_t water_level,
-                    meters_t land_relief,
-                    terrain::RoadNetwork roads = {})
-        : params (make_params (map_span, resolution, water_level)),
-          generated (
-            make_world (params, height, water_level, std::move (roads))),
-          relief (land_relief) {}
-
-    game::WorldGround ground () const {
-      return {
-        .world = params,
-        .generated = generated,
-        .trunks = trunks,
-        .land_relief = relief,
-      };
-    }
-
-  private:
-    static game::WorldParams
-    make_params (meters_t span, int resolution, meters_t water_level) {
-      game::WorldParams p;
-      p.resolution = resolution;
-      p.map_size = spatial_extent_in_metres (
-        Vec3 (meters_value (span), meters_value (span), meters_value (span)));
-      p.water_level = water_level;
-      return p;
-    }
-
-    static game::GeneratedWorld
-    make_world (const game::WorldParams& p,
-                const std::function<meters_t (float, float)>& height,
-                meters_t water_level,
-                terrain::RoadNetwork roads) {
-      const terrain::WorldRecipe recipe =
-        terrain::make_world_recipe (p.map_size,
-                                    p.resolution,
-                                    terrain::Seed { 91u },
-                                    p.water_level,
-                                    terrain::TerrainGenerationProfile::Smoke);
-      const terrain::TerrainDomain domain (
-        p.resolution, p.resolution, p.map_size);
-      map::SurfaceGeometry surface (domain);
-      auto& elev = spatial::get<terrain::surface_elevation> (surface);
-      for (int row = 0; row < domain.height (); ++row)
-        for (int col = 0; col < domain.width (); ++col) {
-          const float x =
-            static_cast<float> (col) * meters_value (domain.spacing_x ());
-          const float z =
-            static_cast<float> (row) * meters_value (domain.spacing_z ());
-          elev[static_cast<std::size_t> (row * domain.width () + col)] =
-            terrain::surface_elevation_point (height (x, z));
-        }
-      map::rebuild_geometry (surface);
-      terrain::WaterSheets water (domain);
-      std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
-                         terrain::surface_elevation_point (water_level));
-      map::SurfaceReadings readings (domain);
-      terrain::TrailNetwork trails { .domain = domain,
-                                     .use = terrain::TrailUseMap (domain) };
-      game::Hydrology hydro {
-        terrain::FloodField { .surface = terrain::FloodSurface (domain) },
-        terrain::LakeCensus {},
-        terrain::DrainageGraph { .readings =
-                                   terrain::DrainageReadings (domain) },
-        terrain::RiverNetwork {}
-      };
-      return game::GeneratedWorld (p,
-                                   recipe,
-                                   std::move (surface),
-                                   std::move (hydro),
-                                   std::move (water),
-                                   std::move (trails),
-                                   std::move (readings),
-                                   std::move (roads),
-                                   game::ForestPlan {});
-    }
-  };
-}
-
 MOPPE_TEST (stopped_rider_steps_onto_the_verge_and_stays_there) {
   terrain::RoadNetwork roads;
   const auto h = terrain::surface_elevation_point (80.f * u::m);
@@ -633,12 +545,12 @@ MOPPE_TEST (stopped_rider_steps_onto_the_verge_and_stays_there) {
     { .points = { plan_position (160.f, 100.f), plan_position (160.f, 220.f) },
       .heights = { h, h },
       .tier = terrain::WayTier::Highway });
-  WayBackFixture fix ([] (float, float) { return 80.f * u::m; },
-                      320.f * u::m,
-                      32,
-                      50.f * u::m,
-                      100.f * u::m,
-                      std::move (roads));
+  test::RoadFixture fix ([] (float, float) { return 80.f * u::m; },
+                         320.f * u::m,
+                         32,
+                         50.f * u::m,
+                         100.f * u::m,
+                         std::move (roads));
   const auto ground = fix.ground ();
   const auto& surface = fix.generated.surface ();
   mov::attach_roads (surface, &fix.generated.road_surface ());
@@ -683,11 +595,11 @@ MOPPE_TEST (stopped_rider_steps_onto_the_verge_and_stays_there) {
 }
 
 MOPPE_TEST (a_trapped_rider_retains_the_manual_bailout) {
-  WayBackFixture fix ([] (float, float) { return 80.f * u::m; },
-                      320.f * u::m,
-                      32,
-                      50.f * u::m,
-                      100.f * u::m);
+  test::RoadFixture fix ([] (float, float) { return 80.f * u::m; },
+                         320.f * u::m,
+                         32,
+                         50.f * u::m,
+                         100.f * u::m);
   const auto ground = fix.ground ();
   game::GameSession session (fix.params, fix.generated.surface ());
   constexpr auto bike = game::Machine::bike;
@@ -712,11 +624,11 @@ MOPPE_TEST (a_trapped_rider_retains_the_manual_bailout) {
 }
 
 MOPPE_TEST (air_mail_drops_and_recovers_its_cargo_above_the_water) {
-  WayBackFixture fix ([] (float, float) { return 12.0f * u::m; },
-                      400.0f * u::m,
-                      40,
-                      50.0f * u::m,
-                      100.0f * u::m);
+  test::RoadFixture fix ([] (float, float) { return 12.0f * u::m; },
+                         400.0f * u::m,
+                         40,
+                         50.0f * u::m,
+                         100.0f * u::m);
   const position_t player = position (Vec3 (200, 50, 200));
   const auto plan = [&] (unsigned seed) {
     return game::AirMail::plan_flight (fix.ground (), player, seed);
@@ -743,7 +655,7 @@ MOPPE_TEST (air_mail_drops_and_recovers_its_cargo_above_the_water) {
 
 MOPPE_TEST (beached_boat_rescues_to_open_water_and_avoids_companions) {
   // West half is dry land (80 m), east half is a 10 m deep bay (water at 50 m).
-  WayBackFixture fix (
+  test::RoadFixture fix (
     [] (float x, float) { return (x >= 180.0f ? 40.0f : 80.0f) * u::m; },
     400.0f * u::m,
     40,
@@ -783,7 +695,7 @@ MOPPE_TEST (beached_boat_rescues_to_open_water_and_avoids_companions) {
 MOPPE_TEST (snowmobile_rescues_off_bare_ground_onto_nearest_snowfield) {
   // Low bare ground west (x < 320 m), broad snowy alpine plateau east
   // (elevation 250 m over 50 m water with 200 m land relief -> high snow).
-  WayBackFixture fix (
+  test::RoadFixture fix (
     [] (float x, float) { return (x >= 320.0f ? 250.0f : 70.0f) * u::m; },
     640.0f * u::m,
     64,
@@ -815,11 +727,11 @@ MOPPE_TEST (snowmobile_rescues_off_bare_ground_onto_nearest_snowfield) {
 }
 
 MOPPE_TEST (helicopter_rescues_to_clear_pad_away_from_trunks_and_peers) {
-  WayBackFixture fix ([] (float, float) { return 80.0f * u::m; },
-                      320.0f * u::m,
-                      32,
-                      50.0f * u::m,
-                      100.0f * u::m);
+  test::RoadFixture fix ([] (float, float) { return 80.0f * u::m; },
+                         320.0f * u::m,
+                         32,
+                         50.0f * u::m,
+                         100.0f * u::m);
   std::vector<mov::Trunk> trees;
   for (int i = -2; i <= 2; ++i)
     for (int j = -2; j <= 2; ++j)
@@ -904,12 +816,12 @@ MOPPE_TEST (map_travel_uses_the_deck_at_a_crossing_and_water_beyond_it) {
       .heights = { deck, deck },
       .bridges = { { .first = 0, .last = 1 } },
       .tier = terrain::WayTier::Highway });
-  WayBackFixture fix ([] (float, float) { return 40.f * u::m; },
-                      320.f * u::m,
-                      32,
-                      50.f * u::m,
-                      100.f * u::m,
-                      std::move (roads));
+  test::RoadFixture fix ([] (float, float) { return 40.f * u::m; },
+                         320.f * u::m,
+                         32,
+                         50.f * u::m,
+                         100.f * u::m,
+                         std::move (roads));
   const auto ground = fix.ground ();
   const auto& surface = fix.generated.surface ();
   mov::attach_roads (surface, &fix.generated.road_surface ());
@@ -932,7 +844,7 @@ MOPPE_TEST (map_travel_uses_the_deck_at_a_crossing_and_water_beyond_it) {
 
 MOPPE_TEST (map_teleport_moves_walker_pickup_helicopter_and_boat_cleanly) {
   // West half dry land (80 m), east half open 10 m deep lake (water at 50 m).
-  WayBackFixture fix (
+  test::RoadFixture fix (
     [] (float x, float) { return (x >= 160.0f ? 40.0f : 80.0f) * u::m; },
     320.0f * u::m,
     32,

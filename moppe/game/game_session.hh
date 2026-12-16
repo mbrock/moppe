@@ -218,6 +218,7 @@ namespace moppe::game {
     CameraRig camera_rig () const;
     // In point play the hiker can turn without swinging the boom.
     std::optional<direction_t> orbit;
+    degrees_t orbit_lower {};
     scale_factor_t orbit_zoom = 1.f * scale_factor[one];
     // Moves the camera the way the current view follows the player over
     // `dt`; a following camera reset beforehand stands straight at its

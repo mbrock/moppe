@@ -1,9 +1,10 @@
 #ifndef MOPPE_GAME_TRAIL_DRIVE_HH
 #define MOPPE_GAME_TRAIL_DRIVE_HH
 
+#include <moppe/game/directions.hh>
 #include <moppe/game/input_frame.hh>
-#include <moppe/terrain/roads.hh>
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <span>
@@ -26,6 +27,16 @@ namespace moppe::game {
     std::vector<Span> m_spans;
   };
 
+  // The same samples the rider reads to brake before a bend. Positions are
+  // in travel order on the selected lane, even across a map seam. Only
+  // the last interval may be shorter than the regular station spacing.
+  struct RoadGuide {
+    static constexpr auto stride = 4.f * u::m;
+    static constexpr std::size_t capacity = 19;
+    std::array<plan_position_t, capacity> at {};
+    std::size_t count = 0;
+  };
+
   // A small local window on the particular road we clicked. The selected
   // polyline stays put even at a junction or where another road retraces
   // it. At a loop seam every returned point is in the rider's image.
@@ -36,6 +47,10 @@ namespace moppe::game {
     meters_t lateral {}; // positive right in the requested direction
     meters_t end {};
     speed_t cruise {};
+    RoadGuide guide;
+
+    // At a distance along this lane, clamped to the preview's limits.
+    plan_position_t ahead (meters_t distance) const;
   };
 
   enum class Machine : std::uint8_t;
@@ -65,7 +80,12 @@ namespace moppe::game {
     control_signal_t m_lock {};
   };
 
-  struct PostedRoute;
+  struct RideReadout {
+    using Turn = PostedRoute::Turn;
+    meters_t remaining {};
+    // Distance from the rider. The point is on the unwrapped route.
+    std::optional<PostedRoute::Junction> next {};
+  };
 
   struct RoadRide {
     std::size_t road = 0;
@@ -83,6 +103,10 @@ namespace moppe::game {
     static std::optional<RoadRide>
     from_post (std::shared_ptr<const PostedRoute> route, plan_extent_t period);
 
+    // A finite itinerary excludes the approach and final walk. Before
+    // joining, the steering cursor's look-ahead is not distance covered.
+    [[nodiscard]] std::optional<RideReadout> readout () const;
+
     static bool selectable (const terrain::RoadSample& sample);
     static std::optional<RoadRide> choose (const terrain::RoadNetwork&,
                                            const terrain::RoadSurface&,
@@ -93,6 +117,10 @@ namespace moppe::game {
     plan_position_t entry (const terrain::RoadNetwork&,
                            plan_extent_t period,
                            plan_position_t here) const;
+    // Hover begins on the selected stretch, without first joining it.
+    RoadGuide preview_lane (const terrain::RoadNetwork&,
+                            plan_extent_t period,
+                            plan_position_t here) const;
     // A long rail may require several short approaches along the verge.
     plan_position_t approach (const terrain::RoadNetwork&,
                               plan_extent_t period,
@@ -186,8 +214,14 @@ namespace moppe::game {
   // the turning circle, first make room to come in nose first.
   class ParkAtPin {
   public:
-    std::optional<ParkingMove>
-    advance (Machine machine, const RideAim& aim, speed_t speed);
+    std::optional<ParkingMove> advance (Machine machine,
+                                        const RideAim& aim,
+                                        speed_t speed,
+                                        bool joining = false);
+
+    bool manoeuvring () const {
+      return m_phase != Phase::enter && m_phase != Phase::done;
+    }
 
   private:
     enum class Phase { enter, brake, reverse, line_up, stop, done };

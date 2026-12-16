@@ -1,12 +1,12 @@
 #include <moppe/game/trail_drive.hh>
 
-#include <moppe/game/directions.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 #include <box3d/math_functions.h>
 
@@ -124,31 +124,38 @@ namespace moppe::game {
                : meters_t {};
     }
 
-    void cross_section (RoadRide& ride, std::size_t edge) {
+    std::pair<meters_t, meters_t> cross_section (const RoadRide& ride,
+                                                 std::size_t edge) {
       if (!ride.route)
-        return;
+        return { ride.half_width, ride.lane };
       const auto& road = ride.route->sections[edge];
-      ride.half_width = road.tier == terrain::WayTier::Count
-                          ? terrain::RoadFormation {}.half_width
-                          : terrain::tier_spec (road.tier).half_width;
-      ride.lane = lane_width (ride.half_width, road.paved);
+      const auto width = road.tier == terrain::WayTier::Count
+                           ? terrain::RoadFormation {}.half_width
+                           : terrain::tier_spec (road.tier).half_width;
+      return { width, lane_width (width, road.paved) };
     }
 
     // Look far enough ahead to roll off before a curve, rather than
     // braking once the handlebars are already turning. Estimate curvature
     // from chords, which smooths the individual vertices of a gravel track.
-    void preview (Cursor c, bool forward, RoadLead& lead) {
+    void preview (Cursor c, const RoadRide& ride, RoadLead& lead) {
       constexpr auto grip = 3.35f * u::m / u::s / u::s;
       constexpr auto slow = 2.8f * u::m / u::s / u::s;
-      constexpr auto stride = 4.f * u::m;
+      constexpr auto stride = RoadGuide::stride;
       auto prev = lead.centre;
       auto last = lead.way;
       lead.end = {};
-      for (int i = 0; i < 18; ++i) {
-        const auto step = c.move (stride, forward);
+      auto& guide = lead.guide;
+      guide.at[0] = prev;
+      guide.count = 1;
+      std::array<meters_t, RoadGuide::capacity> lanes { ride.lane };
+      while (guide.count < RoadGuide::capacity) {
+        const auto step = c.move (stride, ride.forward);
         if (step < epsilon)
           break;
         const auto p = c.near (prev);
+        lanes[guide.count] = cross_section (ride, c.edge).second;
+        guide.at[guide.count++] = p;
         if (length (p - prev) > epsilon) {
           const auto way = direction_of (p - prev);
           const auto bend = length (plan_value (way) - plan_value (last));
@@ -165,7 +172,35 @@ namespace moppe::game {
         if (step < stride)
           break;
       }
+      // Form the lane from centred secants. Offsetting each adjacent
+      // edge independently would put a kink at every survey station.
+      prev = guide.at[0];
+      for (std::size_t i = 0; i < guide.count; ++i) {
+        const auto next = std::min (i + 1, guide.count - 1);
+        const auto chord = guide.at[next] - prev;
+        prev = guide.at[i];
+        if (lanes[i] > meters_t {})
+          guide.at[i] += keep_right (
+            length (chord) > epsilon ? direction_of (chord) : lead.way,
+            lanes[i]);
+      }
     }
+  }
+
+  plan_position_t RoadLead::ahead (meters_t distance) const {
+    if (!guide.count)
+      return centre;
+    if (distance <= meters_t {})
+      return guide.at[0];
+    if (distance >= end || guide.count == 1)
+      return guide.at[guide.count - 1];
+    constexpr auto stride = RoadGuide::stride;
+    const auto i = std::min (std::size_t (scalar_value (distance / stride)),
+                             guide.count - 2);
+    const auto before = float (i) * stride;
+    const auto span = std::min (stride, end - before);
+    const auto t = scalar_value ((distance - before) / span);
+    return guide.at[i] + (guide.at[i + 1] - guide.at[i]) * t;
   }
 
   void RideBarriers::gather (const terrain::RoadSurface& surface,
@@ -288,8 +323,40 @@ namespace moppe::game {
     RoadRide ride { .first = c.edge,
                     .offset = c.s,
                     .route = std::move (route) };
-    riding::cross_section (ride, c.edge);
+    std::tie (ride.half_width, ride.lane) =
+      riding::cross_section (ride, c.edge);
     return ride;
+  }
+
+  std::optional<RideReadout> RoadRide::readout () const {
+    if (!route || first >= route->sections.size ())
+      return {};
+    const auto& sections = route->sections;
+    const auto total = sections.back ().end;
+    const auto start = first ? sections[first - 1].end : meters_t {};
+    const auto at = joined
+                      ? std::clamp (start + offset, start, sections[first].end)
+                    : forward ? meters_t {}
+                              : total;
+    RideReadout out { .remaining = forward ? total - at : at };
+    const auto& turns = route->junctions;
+    using Junction = PostedRoute::Junction;
+    if (forward) {
+      auto next = std::ranges::upper_bound (turns, at, {}, &Junction::distance);
+      if (next != turns.end ()) {
+        out.next = *next;
+        out.next->distance -= at;
+      }
+    } else {
+      auto next = std::ranges::lower_bound (turns, at, {}, &Junction::distance);
+      if (next != turns.begin ()) {
+        using Turn = PostedRoute::Turn;
+        out.next = *--next;
+        out.next->distance = at - next->distance;
+        out.next->turn = next->turn == Turn::right ? Turn::left : Turn::right;
+      }
+    }
+    return out;
   }
 
   plan_position_t RoadRide::entry (const terrain::RoadNetwork& network,
@@ -299,6 +366,20 @@ namespace moppe::game {
       route ? route->line : network.roads[road], first, offset, period
     };
     return c.near (here) + riding::keep_right (c.tangent (forward), lane);
+  }
+
+  RoadGuide RoadRide::preview_lane (const terrain::RoadNetwork& network,
+                                    plan_extent_t period,
+                                    plan_position_t here) const {
+    if (!route && road >= network.roads.size ())
+      return {};
+    const auto& line = route ? route->line : network.roads[road];
+    if (first + 1 >= line.points.size ())
+      return {};
+    const riding::Cursor c { line, first, offset, period };
+    RoadLead lead { .centre = c.near (here), .way = c.tangent (forward) };
+    riding::preview (c, *this, lead);
+    return lead.guide;
   }
 
   plan_position_t RoadRide::approach (const terrain::RoadNetwork& network,
@@ -379,7 +460,7 @@ namespace moppe::game {
       return {};
     Cursor c { line, first, offset, period };
     const auto across = c.closest (here, joined ? 12.f * u::m : horizon);
-    cross_section (*this, c.edge);
+    std::tie (half_width, lane) = cross_section (*this, c.edge);
     if (!joined && (across > half_width + 1.15f * u::m ||
                     !walls.clear (here, c.near (here), .25f * u::m)))
       return {};
@@ -396,7 +477,7 @@ namespace moppe::game {
     const auto& d = plan_value (lead.way);
     lead.lateral =
       dot (plan_value (here - lead.centre), Vec2 (-d.z (), d.x ())) * u::m;
-    preview (c, forward, lead);
+    preview (c, *this, lead);
     const auto look =
       std::clamp (speed * .68f * u::s + 1.8f * u::m, 4.25f * u::m, 12.f * u::m);
     c.move (look, forward);

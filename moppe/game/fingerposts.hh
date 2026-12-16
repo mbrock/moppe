@@ -28,6 +28,8 @@ namespace moppe::game {
       plan_position_t from, to;
       std::size_t first, past;
       bool reverse;
+      // In stored road order. A reversed leg enters at b instead of a.
+      bool fork_at_a = false, fork_at_b = false;
     };
 
     struct Board {
@@ -65,6 +67,33 @@ namespace moppe::game {
     }
   };
 
+  // Survey junctions are shared by the timber, the map and the rider.
+  // Keep the cuts, not another copy of the world's polylines. A click
+  // can split any edge at a fractional station without editing this graph.
+  struct PostGraph {
+    struct Edge {
+      std::size_t a = 0, b = 0;
+      meters_t length {};
+      Fingerpost::Leg leg {};
+      plan_direction_t a_way = plan_unit_direction (Vec2 (1.f, 0.f));
+      plan_direction_t b_way = plan_unit_direction (Vec2 (1.f, 0.f));
+    };
+    std::vector<Edge> edges;
+    std::vector<std::vector<std::size_t>> touching;
+
+    struct Paths {
+      // First edge leaving a post, last edge before a destination.
+      std::vector<std::size_t> by, previous;
+      std::vector<meters_t> metres;
+    };
+    struct Start {
+      std::size_t node;
+      meters_t metres;
+    };
+    Paths paths (std::span<const Start> starts,
+                 const terrain::RoadNetwork* driving = nullptr) const;
+  };
+
   // Reads the network as a graph -- cut where a way's end meets another
   // way (the planner lays each new way from or to an old one, so that is
   // where they all meet) and where each place lies on it -- and
@@ -76,7 +105,8 @@ namespace moppe::game {
   [[nodiscard]] std::vector<Fingerpost>
   plan_fingerposts (const terrain::RoadNetwork& network,
                     plan_extent_t period,
-                    const terrain::RouteGraph* routes = nullptr);
+                    const terrain::RouteGraph* routes = nullptr,
+                    PostGraph* graph = nullptr);
 
   // A board's distance as a Swedish signpost gives it: metres to the
   // nearest ten under a kilometre ("320 m"), and beyond, kilometres as a
@@ -127,6 +157,10 @@ namespace moppe::game {
                plan_extent_t period,
                const terrain::RouteGraph* routes = nullptr);
 
+    const PostGraph& graph () const {
+      return m_graph;
+    }
+
     std::span<const Fingerpost> posts () const {
       return m_posts;
     }
@@ -146,6 +180,7 @@ namespace moppe::game {
     void cast_shadow (render::Renderer& r) const;
 
   private:
+    PostGraph m_graph;
     std::vector<Fingerpost> m_posts;
     std::vector<FingerpostSigns::Timber> m_timber;
     // The ground each post was made standing on. The ground near the

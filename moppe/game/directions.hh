@@ -4,12 +4,24 @@
 #include <moppe/terrain/roads.hh>
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace moppe::game {
   struct Fingerpost;
+  struct PostGraph;
+
+  inline bool hiking_path (const terrain::Road& road) {
+    return road.kind == terrain::Road::Kind::Footpath ||
+           road.tier == terrain::WayTier::Trail ||
+           road.tier == terrain::WayTier::FaintPath;
+  }
+
+  inline bool road_for_driving (const terrain::Road& road) {
+    return !hiking_path (road) && road.abandoned <= age_t {};
+  }
 
   // A board is expanded only while someone is reading its post. The
   // chosen line can outlive that reading, in a map or a driver's hands.
@@ -20,20 +32,35 @@ namespace moppe::game {
       bool abandoned;
       bool gap;
       bool paved;
+      meters_t end {}; // distance along the traced line to its far end
+    };
+    enum class Turn { left, right };
+    struct Junction {
+      Turn turn;
+      meters_t distance {};
+      plan_position_t at {};
     };
     std::string name;
     meters_t distance {};
+    // Straight-line distance from the last safe road point to the pin.
+    meters_t walk {};
     plan_position_t place {};
     plan_direction_t bearing = plan_unit_direction (Vec2 (1.f, 0.f));
     // Unwrapped from the junction, in travel order. Sections[i] runs
     // from points[i] to points[i+1], also at a turn between two roads.
     terrain::Road line;
     std::vector<Section> sections;
+    // In travel order, with distances measured from the first point.
+    std::vector<Junction> junctions;
     bool trail = false, abandoned = false, broken = false;
     std::size_t bridges = 0;
 
     bool rideable () const {
       return !trail && !abandoned && !broken && !sections.empty ();
+    }
+
+    bool finishes_on_foot () const {
+      return walk > 30.f * u::m;
     }
 
     struct Bounds {
@@ -46,6 +73,9 @@ namespace moppe::game {
     std::string compass () const;
     std::string surface () const;
     std::string description () const;
+    std::string ride_label () const;
+    std::string last_stretch () const;
+    bool detour = false;
   };
 
   struct Directions {
@@ -54,12 +84,40 @@ namespace moppe::game {
     bool riding = false;
   };
 
+  // A pin can be useful on foot, on a mountain or across a lake even
+  // when the road network has no route there.
+  struct DrivePlan {
+    enum Status { found, already_here, off_network, no_road, disconnected };
+    Status status = no_road;
+    Directions::Way route;
+    const char* explanation () const;
+  };
+
+  // A map tap hits a drivable road within the given radius, in the
+  // same image as the tap. Connectivity still belongs to plan_drive.
+  [[nodiscard]] std::optional<plan_position_t>
+  snap_road (const PostGraph&,
+             const terrain::RoadNetwork&,
+             plan_extent_t period,
+             plan_position_t at,
+             meters_t radius);
+
+  DrivePlan plan_drive (const PostGraph&,
+                        const terrain::RoadNetwork&,
+                        plan_extent_t period,
+                        plan_position_t rider,
+                        plan_position_t destination,
+                        std::string name,
+                        bool detour = false);
+
   std::shared_ptr<const Directions>
   read_post (const Fingerpost&,
              const terrain::RoadNetwork&,
              std::span<const std::string> names,
              plan_extent_t period,
-             bool riding);
+             bool riding,
+             const PostGraph* graph = nullptr,
+             plan_position_t rider = {});
 }
 
 #endif

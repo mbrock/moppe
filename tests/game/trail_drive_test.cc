@@ -1,4 +1,6 @@
 #include <moppe/game/bus.hh>
+#include <moppe/game/directions.hh>
+#include <moppe/game/fingerposts.hh>
 #include <moppe/game/local_route.hh>
 #include <moppe/game/machine_controls.hh>
 #include <moppe/game/trail_drive.hh>
@@ -7,6 +9,7 @@
 #include <tests/test.hh>
 
 #include <cmath>
+#include <memory>
 
 using namespace moppe;
 
@@ -51,6 +54,11 @@ MOPPE_TEST (a_click_follows_the_chosen_road_through_a_crossing) {
   auto ride = RoadRide::choose (
     roads, surface, period, place (37, 71), east, place (48, 65));
   MOPPE_CHECK (ride && ride->road == 1 && ride->forward);
+  const auto hinted = ride->preview_lane (roads, period, place (37, 71));
+  MOPPE_CHECK (hinted.count == 14);
+  MOPPE_CHECK (hinted.at[0] == place (48));
+  MOPPE_CHECK (hinted.at[hinted.count - 1] == place (100));
+  MOPPE_CHECK (!ride->joined);
   MOPPE_CHECK (!ride->follow (roads, period, place (40, 72), pace, false));
   MOPPE_CHECK (!ride->joined);
   auto start = ride->follow (roads, period, place (44, 66), pace, false);
@@ -62,6 +70,12 @@ MOPPE_TEST (a_click_follows_the_chosen_road_through_a_crossing) {
     MOPPE_CHECK (x_of (guide->aim) > x * u::m);
     MOPPE_CHECK_NEAR (meters_value (z_of (guide->aim)), 64.f, .02f);
     MOPPE_CHECK_NEAR (meters_value (guide->end), 100.f - x, .03f);
+    MOPPE_CHECK (guide->guide.at[guide->guide.count - 1] == place (100));
+    MOPPE_CHECK (guide->ahead (-1.f * u::m) == guide->guide.at[0]);
+    MOPPE_CHECK (guide->ahead (60.f * u::m) == place (100));
+    // Include the last, often shortened, interval.
+    const auto near_end = guide->ahead (guide->end - .5f * u::m);
+    MOPPE_CHECK_NEAR (meters_value (x_of (near_end)), 99.5f, .01f);
   }
   MOPPE_CHECK (!RoadRide::choose (
     roads, surface, period, place (45), east, place (45, 70)));
@@ -84,6 +98,9 @@ MOPPE_TEST (a_clicked_loop_crosses_the_world_seam_either_way) {
   auto next =
     RoadRide::choose (roads, surface, period, place (251), east, place (12));
   MOPPE_CHECK (next && next->forward);
+  const auto across = next->preview_lane (roads, period, place (251));
+  MOPPE_CHECK (across.count == RoadGuide::capacity);
+  MOPPE_CHECK (x_of (across.at[0]) > 256.f * u::m);
   for (int x = 251; x < 272; ++x) {
     const auto guide =
       next->follow (roads, period, place (x % 256), pace, true);
@@ -91,6 +108,12 @@ MOPPE_TEST (a_clicked_loop_crosses_the_world_seam_either_way) {
     MOPPE_CHECK (x_of (guide->aim) > ((x % 256) + 4.f) * u::m);
     MOPPE_CHECK (guide->cruise > 13.f * u::m / u::s);
     MOPPE_CHECK (z_of (guide->aim) > 65.f * u::m);
+    const auto& lit = guide->guide;
+    for (std::size_t i = 1; i < lit.count; ++i) {
+      MOPPE_CHECK (z_of (lit.at[i]) > 65.f * u::m);
+      MOPPE_CHECK_NEAR (
+        meters_value (x_of (lit.at[i]) - x_of (lit.at[i - 1])), 4.f, .01f);
+    }
   }
   auto back =
     RoadRide::choose (roads, surface, period, place (10), east, place (251));
@@ -101,6 +124,10 @@ MOPPE_TEST (a_clicked_loop_crosses_the_world_seam_either_way) {
     MOPPE_CHECK (guide && guide->end > 60.f * u::m);
     MOPPE_CHECK (x_of (guide->aim) < ((x % 256) - 4.f) * u::m);
     MOPPE_CHECK (z_of (guide->aim) < 63.f * u::m);
+    const auto& lit = guide->guide;
+    MOPPE_CHECK (lit.count == RoadGuide::capacity);
+    MOPPE_CHECK (x_of (lit.at[lit.count - 1]) < x_of (lit.at[0]) - 71.f * u::m);
+    MOPPE_CHECK (z_of (lit.at[lit.count - 1]) < 63.f * u::m);
   }
 }
 
@@ -130,6 +157,137 @@ MOPPE_TEST (take_the_bend_on_the_deck_but_leave_the_footpath_alone) {
   MOPPE_CHECK (approach && bend && enter);
   MOPPE_CHECK (approach->cruise > bend->cruise && bend->cruise > enter->cruise);
   MOPPE_CHECK (z_of (enter->aim) > 65.f * u::m);
+}
+
+MOPPE_TEST (the_lit_lane_keeps_a_posted_turn_and_finishes_on_the_track) {
+  using namespace moppe::tests::ride;
+  auto route = std::make_shared<PostedRoute> ();
+  route->line = lane ({ place (30), place (62), place (62, 92) });
+  route->sections = { { .tier = WayTier::Highway, .paved = true },
+                      { .tier = WayTier::CountryRoad, .paved = false } };
+  const auto ride = RoadRide::from_post (route, period);
+  MOPPE_CHECK (ride.has_value ());
+  const auto guide = ride->preview_lane ({}, period, place (30));
+  MOPPE_CHECK (guide.count > 8);
+  MOPPE_CHECK (z_of (guide.at[0]) > 65.f * u::m);
+  MOPPE_CHECK (x_of (guide.at[7]) == 62.f * u::m);
+  MOPPE_CHECK (z_of (guide.at[7]) > 64.f * u::m);
+  MOPPE_CHECK (guide.at[guide.count - 1] == place (62, 92));
+}
+
+MOPPE_TEST (the_navigator_follows_a_finite_route_across_a_seam) {
+  using namespace moppe::tests::ride;
+  const auto world = plan_extent (1000.f * u::m, 1000.f * u::m);
+  RoadNetwork roads;
+  roads.roads = { lane ({ place (900, 400), place (1260, 400) }),
+                  lane ({ place (60, 400), place (60, 760) }) };
+  PostGraph graph;
+  (void)plan_fingerposts (roads, world, nullptr, &graph);
+  const auto ride_to = [&] (auto a, auto b) {
+    const auto plan = plan_drive (graph, roads, world, a, b, "Backen");
+    return RoadRide::from_post (plan.route, world);
+  };
+  auto ride = ride_to (place (920, 400), place (100, 640));
+  MOPPE_CHECK (ride && ride->route->finishes_on_foot ());
+  auto info = ride->readout ();
+  MOPPE_CHECK (info && info->next);
+  // Exclude the last 40 m walk. Steering looks 11 m ahead before joining.
+  MOPPE_CHECK_NEAR (meters_value (info->remaining), 380.f, .02f);
+  MOPPE_CHECK_NEAR (meters_value (info->next->distance), 140.f, .02f);
+  MOPPE_CHECK (info->next->turn == RideReadout::Turn::right);
+  for (int x = 920; x < 1060; x += 10) {
+    MOPPE_CHECK (ride->follow (roads, world, place (x % 1000, 400), pace, false)
+                   .has_value ());
+    info = ride->readout ();
+    MOPPE_CHECK (info && info->next);
+    MOPPE_CHECK_NEAR (meters_value (info->remaining), 1300.f - x, .02f);
+    MOPPE_CHECK_NEAR (meters_value (info->next->distance), 1060.f - x, .02f);
+    MOPPE_CHECK_NEAR (meters_value (x_of (info->next->at)), 1060.f, .02f);
+  }
+  for (int z : { 400, 410, 420 })
+    MOPPE_CHECK (
+      ride->follow (roads, world, place (60, z), pace, false).has_value ());
+  MOPPE_CHECK (!ride->readout ()->next);
+  ride->forward = false;
+  info = ride->readout ();
+  MOPPE_CHECK (info && info->next &&
+               info->next->turn == RideReadout::Turn::left);
+  MOPPE_CHECK_NEAR (meters_value (info->next->distance), 20.f, .02f);
+  MOPPE_CHECK_NEAR (meters_value (info->remaining), 160.f, .02f);
+
+  // The graph can also build the return ride out of reversed survey legs.
+  const auto back = ride_to (place (60, 640), place (920, 400));
+  MOPPE_CHECK (back && back->readout () && back->readout ()->next);
+  MOPPE_CHECK (back->readout ()->next->turn == RideReadout::Turn::left);
+  MOPPE_CHECK_NEAR (
+    meters_value (back->readout ()->next->distance), 240.f, .02f);
+  MOPPE_CHECK (!RoadRide {}.readout ());
+}
+
+MOPPE_TEST (only_a_choice_of_drivable_exits_counts_as_a_turn) {
+  using namespace moppe::tests::ride;
+  const auto world = plan_extent (1000.f * u::m, 1000.f * u::m);
+  RoadNetwork roads;
+  roads.roads = {
+    lane ({ place (200, 100), place (200, 400), place (300, 400) }),
+    lane ({ place (300, 400), place (500, 400), place (700, 400) }),
+    lane ({ place (360, 480), place (500, 400) }),
+    lane ({ place (200, 400), place (130, 500) })
+  };
+  roads.roads.back ().kind = Road::Kind::Footpath;
+  PostGraph graph;
+  (void)plan_fingerposts (roads, world, nullptr, &graph);
+  const auto towards = [&] (plan_position_t to) {
+    const auto plan =
+      plan_drive (graph, roads, world, place (200, 150), to, "Byn");
+    auto ride = RoadRide::from_post (plan.route, world);
+    MOPPE_CHECK (ride && ride->readout ());
+    return *ride->readout ();
+  };
+  // Pass the ninety-degree bend, the footpath and a change of road.
+  // Take the sharp right fork, even though its road was surveyed backwards.
+  const auto turn = towards (place (360, 480));
+  MOPPE_CHECK (turn.next && turn.next->turn == RideReadout::Turn::right);
+  MOPPE_CHECK_NEAR (meters_value (turn.next->distance), 550.f, .02f);
+  MOPPE_CHECK (!towards (place (700, 400)).next);
+}
+
+MOPPE_TEST (the_only_junction_on_a_closed_road_offers_both_directions) {
+  using namespace moppe::tests::ride;
+  const auto world = plan_extent (1000.f * u::m, 1000.f * u::m);
+  RoadNetwork roads;
+  auto loop = lane (
+    { place (0, 500), place (300, 500), place (700, 500), place (1000, 500) });
+  loop.loop = true;
+  roads.roads = { loop, lane ({ place (0, 200), place (0, 500) }) };
+  PostGraph graph;
+  (void)plan_fingerposts (roads, world, nullptr, &graph);
+  using Turn = RideReadout::Turn;
+  for (int x : { -100, 100 }) {
+    const auto plan =
+      plan_drive (graph, roads, world, place (0, 350), place (x, 500), "Å");
+    const auto ride = RoadRide::from_post (plan.route, world);
+    MOPPE_CHECK (ride && ride->readout () && ride->readout ()->next);
+    const auto next = *ride->readout ()->next;
+    MOPPE_CHECK (next.turn == (x < 0 ? Turn::right : Turn::left));
+    MOPPE_CHECK_NEAR (meters_value (next.distance), 150.f, .02f);
+  }
+}
+
+MOPPE_TEST (a_map_tap_snaps_to_a_drivable_road_inside_its_radius) {
+  using namespace moppe::tests::ride;
+  const auto world = plan_extent (1000.f * u::m, 1000.f * u::m);
+  RoadNetwork roads;
+  roads.roads = { lane ({ place (850, 400), place (1150, 400) }),
+                  lane ({ place (15, 400), place (15, 610) }) };
+  roads.roads.back ().kind = Road::Kind::Footpath;
+  PostGraph graph;
+  (void)plan_fingerposts (roads, world, nullptr, &graph);
+  const auto here = place (15, 405);
+  const auto hit = snap_road (graph, roads, world, here, 5.f * u::m);
+  MOPPE_CHECK (hit && *hit == place (15, 400));
+  MOPPE_CHECK (!snap_road (graph, roads, world, here, 4.f * u::m));
+  MOPPE_CHECK (!snap_road ({}, roads, world, here, 5.f * u::m));
 }
 
 MOPPE_TEST (a_held_road_click_only_changes_its_mind_on_a_real_drag) {
@@ -243,7 +401,7 @@ MOPPE_TEST (the_motocross_turns_back_and_stops_at_a_pin_on_its_tyres) {
   }
 }
 
-MOPPE_TEST (the_jeep_makes_a_three_point_turn_inside_the_highway) {
+static void check_highway_turn (direction_t heading, bool moving) {
   using namespace moppe::tests::ride;
   const auto surface = practice_ground ();
   RoadNetwork roads;
@@ -253,18 +411,19 @@ MOPPE_TEST (the_jeep_makes_a_three_point_turn_inside_the_highway) {
   const RoadSurface asphalt (roads, period);
   constexpr auto step = 1.f * u::s / 60.f;
   mov::Car jeep (surface, mov::jeep_rig);
-  jeep.place (at_height (place (100, 96), 10.f * u::m),
-              unit_direction (Vec3 (0, 0, 1)));
+  jeep.place (at_height (place (moving ? 100 : 102, 96), 10.f * u::m), heading);
   jeep.set_parked (false);
   for (int i = 0; i < 60; ++i)
     jeep.update (step, -20.f * u::m);
   const auto speed = [&] {
     return length (velocity_value (jeep.velocity ())) * u::m / u::s;
   };
-  jeep.set_drive (1.f * control_signal[one]);
-  for (int i = 0; i < 300 && speed () < 11.f * u::m / u::s; ++i)
-    jeep.update (step, -20.f * u::m);
-  MOPPE_CHECK (speed () >= 11.f * u::m / u::s);
+  if (moving) {
+    jeep.set_drive (1.f * control_signal[one]);
+    for (int i = 0; i < 300 && speed () < 11.f * u::m / u::s; ++i)
+      jeep.update (step, -20.f * u::m);
+    MOPPE_CHECK (speed () >= 11.f * u::m / u::s);
+  }
   auto ride = RoadRide::choose (roads,
                                 asphalt,
                                 period,
@@ -318,6 +477,20 @@ MOPPE_TEST (the_jeep_makes_a_three_point_turn_inside_the_highway) {
                     (102.f * u::m + ride->lane)) < .4f * u::m);
 }
 
+MOPPE_TEST (the_jeep_makes_a_three_point_turn_inside_the_highway) {
+  check_highway_turn (unit_direction (Vec3 (0, 0, 1)), true);
+}
+
+MOPPE_TEST (a_parked_jeep_can_join_an_oblique_lane_either_way) {
+  // The angle at the Tallstugan sign in seed 129. A plain forward arc
+  // takes the car over the edge of the road before it can line up.
+  for (const float side : { -1.f, 1.f }) {
+    check_highway_turn (
+      unit_direction (normalized (Vec3 (.744f * side, 0, .669f))), false);
+    check_highway_turn (unit_direction (Vec3 (side, 0, 0)), false);
+  }
+}
+
 MOPPE_TEST (a_car_checks_the_way_behind_before_reversing_to_a_pin) {
   using namespace moppe::tests::ride;
   ParkAtPin parking;
@@ -345,6 +518,26 @@ MOPPE_TEST (a_car_checks_the_way_behind_before_reversing_to_a_pin) {
   pin.stopping = true;
   MOPPE_CHECK (!parking.advance (Machine::bike, pin, {}));
   MOPPE_CHECK (!parking.advance (Machine::tractor, pin, {}));
+}
+
+MOPPE_TEST (a_jeep_facing_away_lines_up_before_joining_the_road) {
+  using namespace moppe::tests::ride;
+  ParkAtPin parking;
+  RideAim entry { .angle = 2.67f * u::rad,
+                  .range = 12.f * u::m,
+                  .cruise = pace };
+  MOPPE_CHECK (!parking.advance (Machine::jeep, entry, {}));
+  MOPPE_CHECK (!parking.advance (Machine::jeep, entry, pace, true));
+  MOPPE_CHECK (!parking.manoeuvring ());
+  const auto backing = parking.advance (Machine::jeep, entry, {}, true);
+  MOPPE_CHECK (backing && backing->reverse && parking.manoeuvring ());
+  MOPPE_CHECK (backing->turn < control_signal_t {});
+  entry.angle = .64f * u::rad;
+  const auto stop =
+    parking.advance (Machine::jeep, entry, 1.8f * u::m / u::s, true);
+  MOPPE_CHECK (stop && stop->pace == speed_t {} && parking.manoeuvring ());
+  MOPPE_CHECK (!parking.advance (Machine::jeep, entry, {}, true));
+  MOPPE_CHECK (!parking.manoeuvring ());
 }
 
 MOPPE_TEST (detours_share_work_between_ticks_and_every_chord_is_clear) {

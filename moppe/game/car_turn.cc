@@ -60,29 +60,50 @@ namespace moppe::game {
     if (m_phase == Phase::done)
       return {};
     const auto& d = plan_value (lane.way);
-    const auto error =
-      abs (yaw_between (heading, unit_direction (Vec3 (d.x (), 0, d.z ()))));
+    const auto yaw =
+      -yaw_between (heading, unit_direction (Vec3 (d.x (), 0, d.z ())));
+    const auto error = abs (yaw);
     if (m_phase == Phase::enter) {
-      // Only a new road choice can request an about-turn. Don't try
-      // to reverse through an ordinary bend or a junction later on.
-      if (!car (machine) || error < 2.35f * u::rad ||
-          lane.across > 4.2f * u::m || lane.end < 3.f * u::m) {
+      // Only consider a manoeuvre on joining. A later bend or junction
+      // must never suddenly ask a moving driver to reverse.
+      if (!car (machine) || lane.across > 4.2f * u::m ||
+          lane.end < 3.f * u::m) {
         m_phase = Phase::done;
         return {};
       }
-      m_lock = (lane.lateral > .15f * u::m ? 1.f : -1.f) * control_signal[one];
+      // A parked car can face across a bridge. A forward arc would
+      // carry its centre R (1 - cos yaw) towards the opposite rail.
+      // Reserve room for the wheels, using the full-lock turning radius
+      // of these short cars (about 1.6 times the wheelbase).
+      const auto direct = std::copysign (1.f, radians_value (yaw));
+      const auto& tyres = machine_kind (machine).tyres;
+      const auto radius = 1.6f * (z_of (tyres.front) - z_of (tyres.rear));
+      const auto travel = radius * (1.f - std::cos (radians_value (error)));
+      const auto room = 1.65f * u::m + direct * lane.lateral;
+      const bool tight = speed < 1.5f * u::m / u::s &&
+                         lane.across < 2.2f * u::m && travel > room &&
+                         error > .68f * u::rad;
+      if (!tight && error < 2.14f * u::rad) {
+        m_phase = Phase::done;
+        return {};
+      }
+      // Use the short way round. Only when pointed almost straight
+      // back does the driver's side of the road decide which way.
+      const auto inward = lane.lateral > .15f * u::m ? 1.f : -1.f;
+      m_lock = (error > 2.76f * u::rad ? inward : direct) * control_signal[one];
       m_phase = Phase::across;
     }
-    // Turn roughly a third of the way on each lock. Stop sooner when
-    // starting off centre. Wait for the tyres before selecting reverse.
+    // Make room behind us even if we started right against the verge.
+    // Wait for the tyres before selecting reverse and again before drive.
     const auto across = -input_value (m_lock) * lane.lateral;
     if (m_phase == Phase::across &&
-        (error < 2.14f * u::rad || across > 1.36f * u::m))
+        ((error < 2.14f * u::rad && across >= .35f * u::m) ||
+         across > 1.36f * u::m))
       m_phase = Phase::brake;
     if (m_phase == Phase::brake && speed < rest)
       m_phase = Phase::reverse;
     if (m_phase == Phase::reverse &&
-        (error < 1.32f * u::rad || across < -1.4f * u::m))
+        (error < .77f * u::rad || across < -1.4f * u::m))
       m_phase = Phase::stop;
     if (m_phase == Phase::stop && speed < rest) {
       m_phase = Phase::done;
@@ -96,10 +117,12 @@ namespace moppe::game {
     return ParkingMove { turn, brake ? speed_t {} : pace, back };
   }
 
-  std::optional<ParkingMove>
-  ParkAtPin::advance (Machine machine, const RideAim& aim, speed_t speed) {
+  std::optional<ParkingMove> ParkAtPin::advance (Machine machine,
+                                                 const RideAim& aim,
+                                                 speed_t speed,
+                                                 bool joining) {
     using namespace parking;
-    if (!aim.stopping || aim.road || aim.arrived (speed)) {
+    if ((!aim.stopping && !joining) || aim.road || aim.arrived (speed)) {
       m_phase = Phase::enter;
       return {};
     }
@@ -110,7 +133,12 @@ namespace moppe::game {
     // For a constant-radius turn the chord to a pin at angle a is
     // 2 R sin(a). Inside that circle the pin will pass us on the side.
     if (m_phase == Phase::enter) {
-      const bool behind = error > 1.85f * u::rad && aim.range < 11.f * u::m;
+      // The entry is a little way up the road. When parked facing
+      // away, line up first to avoid a large loop across the verge.
+      const auto limit = (joining ? 16.f : 11.f) * u::m;
+      const bool behind = error > 1.85f * u::rad && aim.range < limit;
+      if (joining && (!behind || speed > 1.5f * u::m / u::s))
+        return {};
       if (!behind && (error < .45f * u::rad || aim.range >= 7.5f * u::m * sine))
         return {};
       m_phase = Phase::brake;
@@ -123,9 +151,10 @@ namespace moppe::game {
       // lock these cars turn on roughly twice their wheelbase.
       const auto& tyres = machine_kind (machine).tyres;
       const auto wheelbase = z_of (tyres.front) - z_of (tyres.rear);
-      m_phase = error > 2.36f * u::rad && aim.range > 4.2f * wheelbase * sine
-                  ? Phase::reverse
-                  : Phase::line_up;
+      // Only a parking place can be approached tail first.
+      const bool back_in = !joining && error > 2.36f * u::rad &&
+                           aim.range > 4.2f * wheelbase * sine;
+      m_phase = back_in ? Phase::reverse : Phase::line_up;
     }
     if (m_phase == Phase::reverse && error >= 1.3f * u::rad) {
       const auto lock = std::min (1.f, 2.f * (PI - radians_value (error)));
@@ -134,7 +163,8 @@ namespace moppe::game {
                            std::min (forward, aim.stopping_speed ()),
                            true };
     }
-    if (m_phase == Phase::line_up && error > .43f * u::rad &&
+    const auto aligned = (joining ? .75f : .43f) * u::rad;
+    if (m_phase == Phase::line_up && error > aligned &&
         input_value (m_lock) * aim.angle > radians_t {})
       return ParkingMove { -m_lock, backward, true };
     m_phase = Phase::stop;

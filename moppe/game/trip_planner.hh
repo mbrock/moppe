@@ -1,0 +1,49 @@
+#ifndef MOPPE_GAME_TRIP_PLANNER_HH
+#define MOPPE_GAME_TRIP_PLANNER_HH
+
+#include <moppe/game/directions.hh>
+#include <moppe/game/doing.hh>
+
+#include <memory>
+#include <optional>
+
+namespace moppe::game {
+  // A proposal belongs to a pin and a seat. A road accepted earlier
+  // keeps guiding its vehicle while this one is being considered.
+  struct Destination {
+    plan_position_t at, from;
+    std::string name;
+    std::optional<Machine> vehicle;
+    DrivePlan plan;
+  };
+
+  using RoutePreview = std::shared_ptr<const Destination>;
+
+  class TripPlanner {
+  public:
+    TripPlanner ();
+    ~TripPlanner ();
+
+    // No named pin means no invitation. A phone tracker, for example,
+    // moves a passive marker every simulation tick.
+    void update (const PostGraph& graph,
+                 const terrain::RoadNetwork& roads,
+                 plan_extent_t period,
+                 plan_position_t here,
+                 Doing mode,
+                 const std::optional<plan_position_t>& pin,
+                 const std::string& name,
+                 bool refresh = false);
+
+    RoutePreview current () const;
+    enum class Answer { ride, remove };
+    bool reply (const RoutePreview& seen, Answer);
+    void withdraw ();
+
+  private:
+    struct Play;
+    std::unique_ptr<Play> m_play;
+  };
+}
+
+#endif

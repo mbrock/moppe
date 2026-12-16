@@ -1,3 +1,4 @@
+#include <moppe/game/directions.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -70,19 +71,52 @@ namespace moppe::game {
       plan_position_t point {};
     };
 
-    struct PostEdge {
-      std::size_t a = 0, b = 0;
-      meters_t length {};
-      Fingerpost::Leg leg {};
-      // Away from each end.
-      plan_direction_t a_way = plan_unit_direction (Vec2 (1.0f, 0.0f));
-      plan_direction_t b_way = plan_unit_direction (Vec2 (1.0f, 0.0f));
-    };
+    using PostEdge = PostGraph::Edge;
+  }
+
+  PostGraph::Paths
+  PostGraph::paths (std::span<const Start> starts,
+                    const terrain::RoadNetwork* driving) const {
+    const auto nodes = touching.size ();
+    Paths paths;
+    const auto unset = edges.size ();
+    paths.by.resize (nodes, unset);
+    paths.previous.resize (nodes, unset);
+    paths.metres.resize (nodes, k_infinite);
+    using Entry = std::pair<meters_t, std::size_t>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+    for (const auto& [node, cost] : starts) {
+      if (cost < paths.metres[node]) {
+        paths.metres[node] = cost;
+        open.emplace (cost, node);
+      }
+    }
+    while (!open.empty ()) {
+      const auto [reached, node] = open.top ();
+      open.pop ();
+      if (reached > paths.metres[node])
+        continue;
+      for (const auto e : touching[node]) {
+        const auto& edge = edges[e];
+        if (driving && !road_for_driving (driving->roads[edge.leg.road]))
+          continue;
+        const auto next = edge.a == node ? edge.b : edge.a;
+        const auto further = reached + edge.length;
+        if (further < paths.metres[next]) {
+          paths.metres[next] = further;
+          paths.by[next] = paths.by[node] == unset ? e : paths.by[node];
+          paths.previous[next] = e;
+          open.emplace (further, next);
+        }
+      }
+    }
+    return paths;
   }
 
   std::vector<Fingerpost> plan_fingerposts (const terrain::RoadNetwork& network,
                                             plan_extent_t period,
-                                            const terrain::RouteGraph* routes) {
+                                            const terrain::RouteGraph* routes,
+                                            PostGraph* keep) {
     const auto distance = [&] (const plan_position_t& a,
                                const plan_position_t& b) {
       return reach_of (terrain::torus_offset (b, a, period));
@@ -292,7 +326,11 @@ namespace moppe::game {
     const std::size_t nodes = node_cut.size ();
 
     // The stretches of way between consecutive cuts.
-    std::vector<PostEdge> edges;
+    PostGraph graph;
+    auto& edges = graph.edges;
+    // A closed road with just one cut is still rideable. It cannot
+    // direct a traveller away from its own junction on a sign.
+    std::vector<PostEdge> loops;
     for (std::size_t r = 0; r < lines.size (); ++r) {
       std::vector<std::pair<float, std::size_t>> along;
       for (std::size_t i = 0; i < cuts.size (); ++i)
@@ -303,8 +341,6 @@ namespace moppe::game {
       for (std::size_t k = 0; k + 1 < along.size (); ++k) {
         const auto [from, a] = along[k];
         const auto [to, b] = along[k + 1];
-        if (a == b)
-          continue;
         PostEdge edge { a,
                         b,
                         metres_at (line, to) - metres_at (line, from),
@@ -314,6 +350,11 @@ namespace moppe::game {
                           std::size_t (from) + 1,
                           std::size_t (std::ceil (to)),
                           false } };
+        if (a == b) {
+          if (keep && edge.length > .25f * u::m)
+            loops.push_back (edge);
+          continue;
+        }
         // The way's heading some fifteen metres in from each end.
         const auto heading = [&] (float start, float sign) {
           const meters_t s = metres_at (line, start);
@@ -338,11 +379,30 @@ namespace moppe::game {
         edges.push_back (edge);
       }
     }
-    std::vector<std::vector<std::size_t>> touching (nodes);
+    graph.touching.resize (nodes);
+    auto& touching = graph.touching;
     for (std::size_t e = 0; e < edges.size (); ++e) {
       touching[edges[e].a].push_back (e);
       touching[edges[e].b].push_back (e);
     }
+
+    // Only a choice between drivable exits merits a driving instruction.
+    // Count both ends of a closed road, even at its only junction.
+    std::vector<unsigned> arms (nodes);
+    const auto count_arms = [&] (const PostEdge& edge) {
+      if (road_for_driving (network.roads[edge.leg.road])) {
+        ++arms[edge.a];
+        ++arms[edge.b];
+      }
+    };
+    std::ranges::for_each (edges, count_arms);
+    std::ranges::for_each (loops, count_arms);
+    const auto mark_forks = [&] (PostEdge& edge) {
+      edge.leg.fork_at_a = arms[edge.a] >= 3;
+      edge.leg.fork_at_b = arms[edge.b] >= 3;
+    };
+    std::ranges::for_each (edges, mark_forks);
+    std::ranges::for_each (loops, mark_forks);
 
     std::vector<std::size_t> place_node (targets.size (),
                                          static_cast<std::size_t> (-1));
@@ -373,31 +433,8 @@ namespace moppe::game {
         continue;
 
       // The shortest ways out from here, and which arm each leaves by.
-      std::vector<meters_t> metres (nodes, k_infinite);
-      std::vector<std::size_t> by (nodes, static_cast<std::size_t> (-1));
-      // 'by' gives the first turn. Keep the last too, so just the
-      // destinations painted on the wood can retrace the same search.
-      std::vector<std::size_t> previous (nodes);
-      using Entry = std::pair<meters_t, std::size_t>;
-      std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-      metres[n] = meters_t::zero ();
-      open.push ({ meters_t::zero (), n });
-      while (!open.empty ()) {
-        const auto [reached, node] = open.top ();
-        open.pop ();
-        if (reached > metres[node])
-          continue;
-        for (const std::size_t e : touching[node]) {
-          const std::size_t next = edges[e].a == node ? edges[e].b : edges[e].a;
-          const meters_t further = reached + edges[e].length;
-          if (further < metres[next]) {
-            metres[next] = further;
-            by[next] = node == n ? e : by[node];
-            previous[next] = e;
-            open.push ({ further, next });
-          }
-        }
-      }
+      const std::array start { PostGraph::Start { n, {} } };
+      const auto [by, previous, metres] = graph.paths (start);
 
       Fingerpost post;
       post.junction = here.point;
@@ -467,6 +504,13 @@ namespace moppe::game {
       post.at = post_wrap (
         here.point + along (out, std::min (off, 11.0f * u::m)), period);
       posts.push_back (std::move (post));
+    }
+    if (keep) {
+      for (const auto& loop : loops) {
+        touching[loop.a].push_back (edges.size ());
+        edges.push_back (loop);
+      }
+      *keep = std::move (graph);
     }
     return posts;
   }
@@ -909,7 +953,7 @@ namespace moppe::game {
   void RoadSigns::plan (const terrain::RoadNetwork& network,
                         plan_extent_t period,
                         const terrain::RouteGraph* routes) {
-    m_posts = plan_fingerposts (network, period, routes);
+    m_posts = plan_fingerposts (network, period, routes, &m_graph);
     std::cerr << "moppe: fingerposts: " << m_posts.size () << '\n';
     m_made = false;
     m_timber.clear ();

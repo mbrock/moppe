@@ -2,6 +2,7 @@
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/place_names.hh>
 #include <moppe/game/trail_drive.hh>
+#include <moppe/game/trip_planner.hh>
 
 #include <tests/test.hh>
 
@@ -258,4 +259,153 @@ MOPPE_TEST (directions_keep_old_trails_and_missing_links_on_the_map_only) {
   MOPPE_CHECK ((*it)->broken);
   MOPPE_CHECK ((*it)->length_label () == "1,0 km");
   MOPPE_CHECK (!game::RoadRide::from_post (*it, period));
+}
+
+MOPPE_TEST (map_rides_start_and_end_at_arbitrary_stations_on_a_dirt_road) {
+  auto roads = tee ();
+  roads.roads[0].tier = terrain::WayTier::ForestTrack;
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  game::PostGraph graph;
+  (void)game::plan_fingerposts (roads, period, nullptr, &graph);
+  const auto ride = [&] (float from, float to) {
+    const auto plan = game::plan_drive (graph,
+                                        roads,
+                                        period,
+                                        plan_position (from, 502.f),
+                                        plan_position (to, 501.f),
+                                        "Liden");
+    MOPPE_CHECK (plan.route && plan.route->rideable ());
+    const auto& route = *plan.route;
+    MOPPE_CHECK (route.ride_label () == "Ride to Liden");
+    MOPPE_CHECK (route.surface () == "Forest track");
+    MOPPE_CHECK_NEAR (
+      meters_value (route.distance), std::abs (to - from), .03f);
+    const auto& line = route.line.points;
+    MOPPE_CHECK_NEAR (plan_value (line.front ()).x (), from, .01f);
+    MOPPE_CHECK_NEAR (plan_value (line.back ()).x (), to, .01f);
+    MOPPE_CHECK (route.sections.size () + 1 == line.size ());
+    MOPPE_CHECK (game::RoadRide::from_post (plan.route, period).has_value ());
+  };
+  ride (223, 782);
+  ride (782, 223);
+  ride (467, 421);
+  ride (655, 684);
+  const auto trail = game::plan_drive (graph,
+                                       roads,
+                                       period,
+                                       plan_position (213, 501),
+                                       plan_position (500, 411),
+                                       "Kojan");
+  MOPPE_CHECK (trail.route && trail.route->rideable ());
+  MOPPE_CHECK_NEAR (meters_value (trail.route->walk), 89.f, .01f);
+  MOPPE_CHECK (trail.route->ride_label () == "Ride near Kojan");
+  MOPPE_CHECK (trail.route->last_stretch ().find ("on foot") !=
+               std::string::npos);
+}
+
+MOPPE_TEST (a_map_route_finds_the_gravel_detour_around_a_shorter_footpath) {
+  const auto period = plan_extent (2000.f * u::m, 2000.f * u::m);
+  terrain::RoadNetwork roads;
+  const auto a = plan_position (300, 100);
+  const auto b = plan_position (800, 100);
+  const auto way = [&] (std::initializer_list<plan_position_t> ps) -> Road& {
+    auto& line = roads.roads.emplace_back ();
+    line.tier = terrain::WayTier::CountryRoad;
+    line.points = ps;
+    return line;
+  };
+  way ({ plan_position (100, 100), a });
+  way ({ a, b }).kind = Road::Kind::Footpath;
+  way ({ a, plan_position (300, 300), plan_position (800, 300), b });
+  way ({ b, plan_position (900, 100) });
+  game::PostGraph graph;
+  const auto start = plan_position (200, 101);
+  const auto end = plan_position (850, 102);
+  const auto plan = [&] {
+    (void)game::plan_fingerposts (roads, period, nullptr, &graph);
+    return game::plan_drive (graph, roads, period, start, end, "Ulvfors");
+  };
+  const auto route = plan ().route;
+  MOPPE_CHECK (route && route->rideable ());
+  MOPPE_CHECK_NEAR (meters_value (route->distance), 1050.f, .04f);
+  MOPPE_CHECK (route->line.points.size () == 6);
+  roads.roads[2].abandoned = 10.f * astronomy::Julian_year;
+  MOPPE_CHECK (plan ().status == game::DrivePlan::disconnected);
+  MOPPE_CHECK (!plan ().route);
+  MOPPE_CHECK (
+    game::plan_drive (graph, roads, period, start, start, "Here").status ==
+    game::DrivePlan::already_here);
+  MOPPE_CHECK (game::plan_drive (
+                 graph, roads, period, plan_position (500, 700), end, "Far")
+                 .status == game::DrivePlan::off_network);
+}
+
+MOPPE_TEST (a_map_ride_wraps_via_the_short_side_of_a_closed_road) {
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  terrain::RoadNetwork roads;
+  auto& loop = roads.roads.emplace_back ();
+  loop.loop = true;
+  for (int i = 0; i <= 20; ++i)
+    loop.points.push_back (plan_position (i * 50.f, 500.f));
+  game::PostGraph graph;
+  (void)game::plan_fingerposts (roads, period, nullptr, &graph);
+  for (const int sign : { -1, 1 }) {
+    const auto ride = game::plan_drive (graph,
+                                        roads,
+                                        period,
+                                        plan_position (sign * 20.f, 500),
+                                        plan_position (-sign * 32.f, 500),
+                                        "Å");
+    MOPPE_CHECK (ride.route && ride.route->rideable ());
+    MOPPE_CHECK_NEAR (meters_value (ride.route->distance), 52.f, .015f);
+    MOPPE_CHECK (ride.route->line.points.size () == 3);
+    const auto d =
+      ride.route->line.points.back () - ride.route->line.points.front ();
+    MOPPE_CHECK_NEAR (meters_value (x_of (d)), -sign * 52.f, .015f);
+  }
+}
+
+MOPPE_TEST (a_pin_keeps_its_name_but_the_ride_belongs_to_the_current_vehicle) {
+  using namespace game;
+  using Answer = TripPlanner::Answer;
+  const auto roads = tee ();
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  PostGraph graph;
+  (void)plan_fingerposts (roads, period, nullptr, &graph);
+  const auto place = plan_position (860, 500);
+  TripPlanner trip;
+  const auto update =
+    [&] (Doing seat, plan_position_t here, bool refresh = false) {
+      trip.update (graph, roads, period, here, seat, place, "Gråstad", refresh);
+      return trip.current ();
+    };
+  const auto garage = plan_position (249, 503);
+  const auto foot = update (Doing::on_foot (), garage);
+  MOPPE_CHECK (foot && foot->name == "Gråstad" && !foot->vehicle);
+  MOPPE_CHECK (!trip.reply (foot, Answer::ride));
+  const auto bike = update (Doing::driving (Machine::bike), garage);
+  MOPPE_CHECK (bike && bike->plan.route && bike != foot);
+  MOPPE_CHECK (!trip.reply (foot, Answer::remove));
+  MOPPE_CHECK (bike->plan.route->ride_label () == "Ride to Gråstad");
+  const auto jeep = Doing::driving (Machine::jeep);
+  const auto car = update (jeep, garage);
+  MOPPE_CHECK (car && car != bike && car->name == bike->name);
+  MOPPE_CHECK (!trip.reply (bike, Answer::ride));
+  const auto moved = plan_position (680, 501);
+  MOPPE_CHECK (update (jeep, moved) == car);
+  const auto next = update (jeep, moved, true);
+  MOPPE_CHECK (next != car && next->plan.route);
+  MOPPE_CHECK_NEAR (meters_value (next->plan.route->distance), 180.f, .01f);
+  MOPPE_CHECK (!trip.reply (car, Answer::ride));
+  MOPPE_CHECK (trip.reply (next, Answer::ride));
+  MOPPE_CHECK (!trip.current () && !trip.reply (next, Answer::ride));
+  const auto away = update (jeep, plan_position (420, 830));
+  MOPPE_CHECK (away && !away->plan.route);
+  MOPPE_CHECK (!trip.reply (away, Answer::ride));
+  MOPPE_CHECK (trip.reply (away, Answer::remove));
+  MOPPE_CHECK (!trip.current ());
+  const auto returned = update (jeep, garage);
+  trip.update (graph, roads, period, garage, jeep, place, {});
+  MOPPE_CHECK (!trip.current ());
+  MOPPE_CHECK (!trip.reply (returned, Answer::ride));
 }
