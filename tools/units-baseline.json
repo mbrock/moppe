@@ -124,15 +124,15 @@
     "Tests": {
       "share": 63.4,
       "files": 124,
-      "typed": 1968,
+      "typed": 1970,
       "raw_float": 901,
       "raw_vector": 234,
-      "escapes": 2255
+      "escapes": 2256
     },
     "Vehicles & on-foot body": {
       "share": 90.7,
       "files": 59,
-      "typed": 3987,
+      "typed": 3986,
       "raw_float": 92,
       "raw_vector": 319,
       "escapes": 1439
