@@ -8,7 +8,8 @@ structured concurrency (groups and bounded pools), buffered value and byte
 streams, and the file, HTTP, TLS, and subprocess helpers.
 
 @ref rt_game shows how behavioral threads combine their requests and
-vetoes while ordinary tasks run between decisions.
+vetoes while ordinary tasks run between decisions. @ref rt_buffer_groups
+shows how a result can stay alive across decisions and device reads.
 
 This page walks through those pieces in the order you meet them when writing a
 program. The class and function pages are the exact reference; @ref rt_holding
