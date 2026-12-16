@@ -20,6 +20,7 @@ namespace moppe::game {
   class GameSession;
   struct InputFrame;
   struct Surroundings;
+  enum class Supper : std::uint8_t;
   struct WorldGround;
   std::optional<WheelAction::Kind> winter_gear (const GameSession& session,
                                                 const WorldGround& ground);
@@ -139,6 +140,10 @@ namespace moppe::game {
   std::vector<Affordance> affordances (const GameSession& session,
                                        const map::SurfaceGeometry& terrain,
                                        const Surroundings* around);
+
+  // The prompt and a distant player looking at the same pan see the
+  // same moment, including the brief chance to turn the food.
+  Affordance cooking_offer (Supper supper);
 
   // Does it. The one switch on Verb that acts.
   void perform (GameSession& session,

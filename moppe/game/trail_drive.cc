@@ -411,6 +411,69 @@ namespace moppe::game {
     return lead;
   }
 
+  RideTap ride_tap (bool on_vehicle,
+                    bool navigating,
+                    meters_t distance,
+                    speed_t speed) {
+    if (navigating || speed > .42f * u::m / u::s)
+      return on_vehicle || distance < 4.8f * u::m ? RideTap::stop : RideTap::go;
+    return on_vehicle ? RideTap::get_off : RideTap::go;
+  }
+
+  meters_t RideStop::clearance (Machine machine) {
+    const auto& kind = machine_kind (machine);
+    auto width = .45f * u::m;
+    for (const auto& b : kind.bumpers)
+      width = std::max (width, abs (x_of (b.centre)) + b.radius);
+    for (const auto& b : kind.towed_bumpers)
+      width = std::max (width, abs (x_of (b.centre)) + b.radius);
+    return width + .28f * u::m;
+  }
+
+  plan_position_t RideStop::aim (const RoadRide& ride,
+                                 const RoadLead& lead,
+                                 Machine machine,
+                                 bool deck) const {
+    // Stay on the hard surface. A narrow bridge, a rail, a blocked
+    // shoulder or a very short stop calls for braking in the lane.
+    const auto chord = lead.aim - lead.centre;
+    const auto look = length (chord);
+    if (look < .1f * u::m)
+      return lead.aim;
+    auto target = lead.lateral;
+    if (can_shift && !deck) {
+      // Prefer the right as in RoadRide::follow. When we're already
+      // well to the left never swerve across the opposite lane.
+      const auto room =
+        std::max (meters_t {}, ride.half_width - clearance (machine));
+      const auto edge = lead.lateral < -.65f * u::m ? -room : room;
+      const auto reach = look * .16f;
+      target += std::clamp (edge - target, -reach, reach);
+    }
+    return lead.aim +
+           riding::keep_right (direction_of (chord), target - ride.lane);
+  }
+
+  bool RideStop::slow (InputFrame& input,
+                       speed_t forward,
+                       seconds_t dt,
+                       bool obstructed) {
+    elapsed += dt;
+    // The throttle control starts reversing below walking pace. Pass
+    // the last couple of metres to the machine's dedicated brake.
+    if (forward < 1.94f * u::m / u::s)
+      return false;
+    constexpr auto rate = 3.35f * u::m / u::s / u::s;
+    const auto planned = std::max (speed_t {}, initial - rate * elapsed);
+    const auto error = speed_value (forward - planned);
+    const auto ease = smoothstep (0.f, .32f, seconds_value (elapsed));
+    const auto effort = std::clamp (.36f + .38f * error, .07f, .94f);
+    input.following_path = true;
+    input.drive =
+      -(obstructed ? 1.f : effort * (.32f + .68f * ease)) * control_signal[one];
+    return true;
+  }
+
   void RidePull::press (points_t px, points_t py) {
     *this = { .held = true, .x = px, .y = py };
   }

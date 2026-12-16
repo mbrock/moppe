@@ -142,11 +142,13 @@ build, test, and change the code; read this when working on a feature.
   walk. Right-click backs out. WASD takes over on the move.
   Click the hiker or press `I` on foot to open the pack. Check the
   basket, creel, canteen and gear, scan or choose an action at hand.
-  Click open water for a cast. The hiker walks to a bank if needed.
+  Click open water for **Cast here** or **Fill canteen**. The hiker
+  walks to a bank if needed. Shallows can still fill an empty bottle.
   Click the float when it dives or click **Strike!** at the bottom.
   Choose **At hand** in the pack to light a fire. Bring fish, eggs or
-  mushrooms and click the fire for **Cook**. Click the pan to turn the
-  food, then to eat. Click a bare trunk and choose **Hang hammock**.
+  mushrooms and click a fire or lit beacon for **Cook**. Click the pan
+  to turn the food, then to eat. From farther away, inspect the meal
+  or walk back to the pan. Click a bare trunk and choose **Hang hammock**.
   The first tree wears a gold band. Hover another marked trunk to
   preview the cloth and its span. Click it to walk over and hang the
   bed, or right-click to cancel. Click a hung hammock to lie down.
@@ -157,8 +159,9 @@ build, test, and change the code; read this when working on a feature.
   or without close-ups. Your actions write the reply. Try
   `tools/record OUT.mp4 cork`, `pan`, `dawn` or `postcard` for the films.
   See [Letters from Signe](adventure.md#letters-from-signe).
-  Hold the middle button and drag or use the arrow
-  keys to orbit. Scroll to move between a close chase and a high view.
+  Drag with the right or middle button, or use the arrow keys to
+  orbit. Hold the left button on the ground and sweep to guide the
+  hiker. Release to walk to the last spot. Scroll to move between a close chase and a high view.
   Foreground branches part over the hiker. Tab cycles through cameras,
   and L switches between point controls and mouse look. `MOPPE_POINT=0`
   starts with mouse look. Staged walks and rides keep their scripted
@@ -173,8 +176,10 @@ build, test, and change the code; read this when working on a feature.
   over the ground to keep riding toward a moving target. Pull farther
   away to accelerate. A brass pin marks the target. Gold dots show
   the checked route and pale dots trace a turn still being tested.
-  Release to stop at the last target, even on a road. Right-click
-  cancels and coasts. WASD takes over even while the button is down.
+  Release to stop at the last target, even on a road. Click the road
+  beside the vehicle for **Stop here**. The rider brakes and moves
+  right where there is room. Click the stopped vehicle to step off.
+  Looking around keeps the route. WASD takes over at any time.
   Smaller cars can make a three-point turn. Once you let go of the
   pin they can also reverse to park. They brake for obstacles behind.
   Click a **fingerpost** or select its Q caption on foot. Each board

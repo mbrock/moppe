@@ -17,6 +17,33 @@ namespace moppe::game {
     }
   }
 
+  std::vector<MachineBody> MoppeGame::visiting_traffic () const {
+    auto traffic = m_company.strangers;
+    for (const BusPose& bus : m_places.bus.where (bus_time (logic ())))
+      traffic.push_back (
+        bus_body (bus, session ().subject_position (), m_places.layout.period));
+    return traffic;
+  }
+
+  void MoppeGame::add_parked (std::vector<MachineBody>& traffic) const {
+    const auto here = session ().subject_position ();
+    const auto period = world_ground ().period ();
+    for (int i = 0; i < machine_count; ++i) {
+      const auto m = static_cast<Machine> (i);
+      if (m == logic ().m_doing.machine ||
+          (m == Machine::jeep && logic ().m_jeep_in_pickup))
+        continue;
+      auto body = session ().machine_body (m);
+      body.position = terrain::nearest_image (body.position, here, period);
+      if (length (plan (body.position) - plan (here)) > 96.f * u::m)
+        continue;
+      if (body.towing)
+        body.towed_position =
+          terrain::nearest_image (body.towed_position, here, period);
+      traffic.push_back (body);
+    }
+  }
+
   PlayPlan MoppeGame::play_plan () const {
     // The winter starts only place the walker. Bump and boat-fish
     // continue to supply controls on the machines they stage.
@@ -302,12 +329,18 @@ namespace moppe::game {
     const AnimalGround animals = m_places.animal_ground (world_ground ());
     const Surroundings around = surroundings (&animals);
     // Ours bump into the other player's machines and into the buses.
-    std::vector<MachineBody> strangers = m_company.strangers;
-    for (const BusPose& bus : m_places.bus.where (bus_time (logic ())))
-      strangers.push_back (
-        bus_body (bus, session ().subject_position (), m_places.layout.period));
-    if (m_point.enabled)
+    auto strangers = visiting_traffic ();
+    if (m_point.enabled) {
+      // The collision step already adds the local fleet. Give the
+      // driver the same obstacles without colliding any pair twice.
+      const auto visitors = strangers.size ();
+      if (logic ().m_doing.way == Doing::Way::driving &&
+          (m_point.road || m_point.stopping || m_point.pull.held ||
+           !m_point.path.empty () || m_point.search.pending ()))
+        add_parked (strangers);
       follow_point (input, dt, around, strangers);
+      strangers.resize (visitors);
+    }
     const bool was_holding_hose = logic ().m_fire_hose;
     if (was_holding_hose && logic ().m_doing == Doing::on_foot ())
       session ().walker ().tether (

@@ -6,6 +6,7 @@
 #include <moppe/game/focus.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/pointing.hh>
+#include <moppe/game/step_out.hh>
 #include <moppe/profile.hh>
 
 namespace moppe::game {
@@ -50,6 +51,52 @@ namespace moppe::game {
       return {};
     }
 
+    // Trace back from the selected water to its near bank. The walker
+    // stands on the dry side and reaches into the same patch of water.
+    // Even a long click out on the lake can fill the canteen.
+    std::optional<Scoop> fill_at_bank (const WorldGround& ground,
+                                       position_t feet,
+                                       position_t water) {
+      const auto to = plan (feet) - plan (water);
+      const auto distance = length (to);
+      if (distance < .1f * u::m)
+        return {};
+      const auto way = direction_of (to);
+      auto wet = water;
+      constexpr auto step = .45f * u::m;
+      for (auto r = step; r < distance + step; r += step) {
+        const auto spot = plan (water) + along (way, std::min (distance, r));
+        const auto bank = ground.on_ground (spot);
+        const auto level =
+          terrain::surface_elevation_value (ground.still_water (spot)) * u::m;
+        if (ground.frozen_water (spot))
+          return {};
+        if (level - y_of (bank) >= min_scoop_depth) {
+          wet = at_height (spot, level);
+          continue;
+        }
+        if (gap (feet, wet) <= max_scoop_reach - .3f * u::m)
+          return Scoop { feet, wet };
+        // Leave the last step on land. A very narrow island can have
+        // water immediately behind it, so check the footing again.
+        const auto back = spot + along (way, .8f * u::m);
+        const auto stand = ground.on_ground (back);
+        if (y_of (stand) >=
+            terrain::surface_elevation_value (ground.still_water (back)) * u::m)
+          return Scoop { stand, wet };
+        return Scoop { bank, wet };
+      }
+      return {};
+    }
+
+    std::optional<position_t> stand_at_bank (const Subject& item) {
+      if (const auto* spot = std::get_if<FishingSpot> (&item))
+        return spot->bank;
+      if (const auto* scoop = std::get_if<Scoop> (&item))
+        return scoop->bank;
+      return {};
+    }
+
     bool camp_offer (const Subject& item,
                      position_t at,
                      const Affordance& a,
@@ -81,13 +128,13 @@ namespace moppe::game {
       const auto top = std::min (tree.clear, 4.8f * u::m);
       if (top < .25f * u::m)
         return {};
-      const auto v = position_value (tree.root) -
-                     position_value (lens.camera.position);
+      const auto v =
+        position_value (tree.root) - position_value (lens.camera.position);
       const auto& stem = direction_value (tree.axis);
       const auto& line = direction_value (ray);
       const auto c = dot (stem, line);
-      const auto up = (c * dot (v, line) - dot (v, stem)) /
-                      std::max (.0001f, 1.f - c * c);
+      const auto up =
+        (c * dot (v, line) - dot (v, stem)) / std::max (.0001f, 1.f - c * c);
       const auto along_stem = std::clamp (up * u::m, .25f * u::m, top);
       const auto to = v + stem * meters_value (along_stem);
       const auto d = dot (to, line) * u::m;
@@ -118,9 +165,8 @@ namespace moppe::game {
       return selected;
     }
 
-    std::vector<HammockTie> partners (const WorldGround& ground,
-                                      position_t at,
-                                      std::uint32_t id) {
+    std::vector<HammockTie>
+    partners (const WorldGround& ground, position_t at, std::uint32_t id) {
       return hammock_partners (
         ground.trunks.gather (at, 9.f * u::m), id, ground.elevation_field ());
     }
@@ -198,7 +244,7 @@ namespace moppe::game {
     const bool foot = state.m_doing == Doing::on_foot ();
     const auto& camp = state.m_camp;
     const auto& line = state.m_fishing.line;
-    if (foot && !camp.resting) {
+    if (foot && !camp.resting && !m_point.pull.dragging) {
       if (const auto* tag = m_scan.pick (m_point.x, m_point.y)) {
         PointTarget target { tag->at, tag->item };
         if (const auto* pair = std::get_if<HammockSite> (&*target.item);
@@ -242,21 +288,39 @@ namespace moppe::game {
       hit = PointTarget { probe (depth), {} };
       break;
     }
+    if (m_point.pull.dragging) {
+      // The gesture already belongs to locomotion. A passing tree,
+      // sign, fishing spot or rider cannot claim the release.
+      if (!hit)
+        hit = PointTarget { ground.on_ground (plan (probe (horizon))), {} };
+      return hit;
+    }
     if (foot && hit) {
       const auto mark = plan (hit->at);
       const auto level =
         terrain::surface_elevation_value (ground.still_water (mark)) * u::m;
       // The road deck and the ice sheet are both solid underfoot.
-      if (level - y_of (ground.on_ground (mark)) >= fishing_depth &&
-          !ground.frozen_water (mark)) {
+      const auto depth_here = level - y_of (ground.on_ground (mark));
+      if (depth_here >= min_scoop_depth && !ground.frozen_water (mark)) {
         const auto aim = at_height (mark, level);
         // A ray into open water isn't a move to the bottom. Keep the
         // depth for picking boats and floats even with no bank in reach.
-        hit.reset ();
+        if (depth_here >= fishing_depth)
+          hit.reset ();
         const auto& walker = session ().walker ();
-        if (!line_out (line) && !camp.resting && !walker.swimming ())
-          if (auto cast = fishing_bank (ground, walker.position (), aim))
+        if (!line_out (line) && !camp.resting && !walker.swimming ()) {
+          const auto fill = state.m_canteen.state == Canteen::State::empty
+                              ? fill_at_bank (ground, walker.position (), aim)
+                              : std::nullopt;
+          auto cast = depth_here >= fishing_depth
+                        ? fishing_bank (ground, walker.position (), aim)
+                        : std::nullopt;
+          if (cast) {
+            cast->fill = fill;
             hit = PointTarget { aim, *cast };
+          } else if (fill)
+            hit = PointTarget { fill->water, *fill };
+        }
       }
     }
     // A small screen-space allowance makes even a single cap selectable.
@@ -282,7 +346,7 @@ namespace moppe::game {
         hit = target;
       }
     };
-    if (!camp.resting && !m_point.pull.dragging) {
+    if (!camp.resting) {
       // Each plank points out sideways from the post. Test the actual
       // dimensions of the wood, always in the player's current image.
       const auto timber = m_signs.timber ();
@@ -311,10 +375,29 @@ namespace moppe::game {
       }
     }
     if (!foot) {
-      // Keep pulling toward the horizon if a crest takes the cursor off
-      // the ground. A click in the sky does not start a journey.
-      if (!hit && m_point.pull.dragging)
-        hit = PointTarget { ground.on_ground (plan (probe (horizon))), {} };
+      // A low camera can put the ground behind the helmet many metres
+      // away. Include the driver and vehicle in the stop target itself.
+      const auto body = session ().machine_body (state.m_doing.machine);
+      const auto& kind = machine_kind (body.machine);
+      const auto here =
+        terrain::nearest_image (body.position, eye, ground.period ());
+      const auto moving = m_point.road || !m_point.path.empty () ||
+                          m_point.search.pending () || m_point.stopping;
+      const speed_t speed = session ().subject_speed_kmh ();
+      const PointTarget seat { .at = here,
+                               .ride = ride_tap (true, moving, {}, speed) };
+      const auto offer_part = [&] (displacement_t local, meters_t radius) {
+        offer (
+          seat,
+          radius,
+          terrain::nearest_image (body.point (local), eye, ground.period ()));
+      };
+      offer_part (kind.view.eye, .38f * u::m);
+      offer_part (kind.view.eye * .56f, .52f * u::m);
+      for (const auto& bumper : kind.bumpers)
+        offer_part (bumper.centre, bumper.radius);
+      if (hit && !hit->item && hit->ride == RideTap::go)
+        hit->ride = ride_tap (false, moving, gap (hit->at, here), speed);
       return hit;
     }
     // A moving prop uses the live, painted offer. Do not pause a bite
@@ -336,9 +419,14 @@ namespace moppe::game {
       return hit && hit->in_hand ? hit : std::nullopt;
     }
     if (camp.pan.on) {
-      instant (offset (camp.pan.place, displacement (Vec3 (0, .48f, 0))),
-               .48f * u::m,
-               Affordance::Verb::cook);
+      const auto centre =
+        offset (camp.pan.place, displacement (Vec3 (0, .48f, 0)));
+      if (beside_pan (session ()))
+        instant (centre, .48f * u::m, Affordance::Verb::cook);
+      else
+        offer ({ camp.pan.place, inspect_pan (camp.pan, state.m_total_time) },
+               .55f * u::m,
+               centre);
     }
     if ((line.phase == Line::Phase::waiting ||
          line.phase == Line::Phase::biting) &&
@@ -359,16 +447,23 @@ namespace moppe::game {
       const bool food = state.m_basket.used < state.m_basket.picked.size () ||
                         state.m_basket.eggs > 0 ||
                         state.m_fishing.creel.kept () > 0;
-      const auto hearth = [&] (position_t at, proportion_t burn) {
+      const auto hearth = [&] (position_t at,
+                               proportion_t burn,
+                               std::optional<std::size_t> beacon = {}) {
         if (burn <= .5f * proportion[one])
           return;
-        const Campfire fire { food };
+        const Campfire fire { food, beacon };
         offer ({ at, fire }, .64f * u::m, anchor_of (at, fire));
       };
       hearth (camp.hearth, fire_burn (camp, state.m_total_time));
       for (const auto& peer : surroundings ().companions)
         if (peer.hearth_laid)
           hearth (peer.hearth, peer.fire_burn);
+      const auto& sites = m_places.layout.sanctuaries;
+      for (std::size_t i = 0;
+           i < sites.size () && i < state.m_beacon_burn.size ();
+           ++i)
+        hearth (sites[i].hearth, state.m_beacon_burn[i], i);
     }
     const auto self = offset (session ().walker ().position (),
                               displacement (Vec3 (0, 1.15f, 0)));
@@ -398,18 +493,18 @@ namespace moppe::game {
         offer ({ m_places.nests[i].at,
                  NestBox { i, int (logic ().m_nests[i].eggs) } },
                .33f * u::m);
-    if ((!hit || !hit->item) && !camp.hung && !line_out (line) &&
-        !m_point.pull.dragging) {
+    if ((!hit || !hit->item) && !camp.hung && !line_out (line)) {
       // Only gather cells along the pick. Bearing trees are fairly thin,
       // so allow a little extra space, less than for the second strap.
       const auto midway = .5f * depth;
-      const auto stems = ground.trunks.gather (probe (midway),
-                                                midway + 1.f * u::m);
+      const auto stems =
+        ground.trunks.gather (probe (midway), midway + 1.f * u::m);
       const auto walker = session ().subject_position ();
       const auto sight = dot (position_value (walker) - position_value (eye),
                               direction_value (lens.ahead)) *
                          u::m;
-      const auto ahead = dot (direction_value (ray), direction_value (lens.ahead));
+      const auto ahead =
+        dot (direction_value (ray), direction_value (lens.ahead));
       const mov::Trunk* first = nullptr;
       auto nearest = depth + .25f * u::m;
       for (const auto& tree : stems) {
@@ -424,12 +519,11 @@ namespace moppe::game {
       if (first) {
         auto choices = partners (ground, first->root, first->tree_index);
         if (!choices.empty ())
-          hit = PointTarget {
-            first->point (1.45f * u::m),
-            HammockTree { first->tree_index,
-                          static_cast<render::ForestSpecies> (first->species),
-                          std::move (choices) }
-          };
+          hit = PointTarget { first->point (1.45f * u::m),
+                              HammockTree { first->tree_index,
+                                            static_cast<render::ForestSpecies> (
+                                              first->species),
+                                            std::move (choices) } };
       }
     }
     return hit;
@@ -502,9 +596,8 @@ namespace moppe::game {
     if (const auto* tree = std::get_if<HammockTree> (&item)) {
       if (camp.hung || camp.resting || line_out (logic ().m_fishing.line))
         return false;
-      const auto live = pointing_detail::partners (world_ground (),
-                                                   target.at,
-                                                   tree->id);
+      const auto live =
+        pointing_detail::partners (world_ground (), target.at, tree->id);
       return !live.empty () &&
              std::ranges::all_of (tree->partners, [&] (const HammockTie& seen) {
                return std::ranges::any_of (live, [&] (const HammockTie& now) {
@@ -526,11 +619,20 @@ namespace moppe::game {
       return camp.hung && !camp.resting &&
              pointing_detail::gap (hammock_middle (camp.hammock), target.at) <
                .15f * u::m;
-    if (std::holds_alternative<Campfire> (item)) {
+    if (const auto* meal = std::get_if<CookingPan> (&item))
+      return camp.pan.on && !camp.resting && meal->placed == camp.pan.since &&
+             pointing_detail::gap (camp.pan.place, target.at) < .15f * u::m;
+    if (const auto* fire = std::get_if<Campfire> (&item)) {
       const auto lit = [&] (position_t at, proportion_t burn) {
         return burn > .5f * proportion[one] &&
                pointing_detail::gap (at, target.at) < .15f * u::m;
       };
+      if (fire->beacon) {
+        const auto i = *fire->beacon;
+        const auto& sites = m_places.layout.sanctuaries;
+        return i < sites.size () && i < logic ().m_beacon_burn.size () &&
+               lit (sites[i].hearth, logic ().m_beacon_burn[i]);
+      }
       if (lit (camp.hearth, fire_burn (camp, logic ().m_total_time)))
         return true;
       for (const auto& peer : surroundings ().companions)
@@ -538,7 +640,10 @@ namespace moppe::game {
           return true;
       return false;
     }
-    if (std::holds_alternative<FishingSpot> (item))
+    if (std::holds_alternative<Scoop> (item) &&
+        logic ().m_canteen.state != Canteen::State::empty)
+      return false;
+    if (pointing_detail::stand_at_bank (item))
       return !line_out (logic ().m_fishing.line) && !camp.resting &&
              !world_ground ().frozen_water (plan (target.at));
     if (const auto* cap = std::get_if<Specimen> (&item))
@@ -594,7 +699,9 @@ namespace moppe::game {
         !(std::holds_alternative<HungBed> (*target.item) ||
           std::holds_alternative<Campfire> (*target.item)))
       return false;
-    const auto around = surroundings ();
+    auto around = surroundings ();
+    if (std::holds_alternative<Campfire> (*target.item))
+      around.hearth_aim = target.at;
     auto& s = session ();
     for (const auto& a : affordances (s, surface (), &around)) {
       if (!pointing_detail::camp_offer (*target.item, target.at, a, s, around))
@@ -630,7 +737,7 @@ namespace moppe::game {
                               { *p.view, *m_renderer }, p.x, p.y, *trees)))
         return;
     } else if (!m_interaction.answer (
-               wheel.sheet (), accept ? wheel.index () : wheel.count () - 1))
+                 wheel.sheet (), accept ? wheel.index () : wheel.count () - 1))
       return;
     if (const auto sheet = m_interaction.current ()) {
       wheel.offer (sheet, pad);
@@ -645,14 +752,24 @@ namespace moppe::game {
     }
     const auto choice = m_interaction.outcome ().value_or (Decision {});
     switch (choice.kind) {
+    case Decision::fill:
+      if (p.target && p.target->item)
+        if (const auto* spot = std::get_if<FishingSpot> (&*p.target->item);
+            spot && spot->fill) {
+          p.target = PointTarget { spot->fill->water, *spot->fill };
+          if (target_present (*p.target))
+            point_route ();
+        }
+      break;
     case Decision::walk:
     case Decision::use:
       if (p.target) {
         if (choice.kind == Decision::use && begin_camp_view (*p.target))
           break;
         if (choice.kind == Decision::walk && p.target->item) {
-          if (const auto* spot = std::get_if<FishingSpot> (&*p.target->item))
-            p.target->at = spot->bank;
+          if (const auto bank =
+                pointing_detail::stand_at_bank (*p.target->item))
+            p.target->at = *bank;
           p.target->item.reset ();
         }
         point_route ();
@@ -697,7 +814,8 @@ namespace moppe::game {
       take_offer (choice.act);
       break;
     case Decision::hang:
-      p.target = PointTarget { hammock_middle (choice.hammock), choice.hammock };
+      p.target =
+        PointTarget { hammock_middle (choice.hammock), choice.hammock };
       p.fast = false;
       point_route ();
       break;
@@ -720,7 +838,17 @@ namespace moppe::game {
     const auto around = surroundings ();
     for (const auto& a : affordances (session (), surface (), &around))
       if (a.same_offer (offered)) {
-        perform (session (), surface (), &around, a);
+        if (a.verb == Affordance::Verb::step_out) {
+          auto traffic = visiting_traffic ();
+          add_parked (traffic);
+          if (!step_out_safely (
+                session (), a.machine, world_ground (), traffic)) {
+            m_point.mode = logic ().m_doing;
+            m_point.braking = true;
+            m_point.exit_blocked_until = m_point.age + 2.4f * u::s;
+          }
+        } else
+          perform (session (), surface (), &around, a);
         return;
       }
   }
@@ -747,6 +875,20 @@ namespace moppe::game {
       }
       return;
     }
+    auto hit = point_target ();
+    if (hit && hit->ride != RideTap::go) {
+      if (hit->ride == RideTap::stop) {
+        stop_ride ();
+      } else {
+        const auto machine = logic ().m_doing.machine;
+        p.cancel_route ();
+        take_offer ({ .verb = Affordance::Verb::step_out,
+                      .button = Button::mount,
+                      .prompted = false,
+                      .machine = machine });
+      }
+      return;
+    }
     // A second tap changes the pace, even if the moving camera now
     // puts a different part of the world under the pointer.
     constexpr auto double_time = .42f * u::s;
@@ -756,15 +898,13 @@ namespace moppe::game {
         !p.target->item && p.age - p.last_click <= double_time &&
         hypot (p.x - p.last_x, p.y - p.last_y) <= slop) {
       p.fast = true;
-      if (!foot)
-        p.pull.press (p.x, p.y);
+      p.pull.press (p.x, p.y);
       p.last_click = p.age;
       return;
     }
-    auto hit = point_target ();
     if (!hit) {
       // The gesture can still sweep down from the horizon.
-      if (!foot) {
+      if (!logic ().m_camp.resting) {
         p.mode = logic ().m_doing;
         p.pull.press (p.x, p.y);
       }
@@ -835,8 +975,8 @@ namespace moppe::game {
     p.last_click = p.age;
     p.last_x = p.x;
     p.last_y = p.y;
+    p.pull.press (p.x, p.y);
     if (!foot) {
-      p.pull.press (p.x, p.y);
       p.mode = logic ().m_doing;
       const auto& world = generated_world ();
       const auto ground = world_ground ();
@@ -884,8 +1024,9 @@ namespace moppe::game {
         p.target->at = ground.on_ground (entry);
       }
     }
-    const auto* spot = action ? std::get_if<FishingSpot> (&*action) : nullptr;
-    const auto end = spot ? spot->bank : ground.on_ground (plan (p.target->at));
+    const auto bank =
+      action ? pointing_detail::stand_at_bank (*action) : std::nullopt;
+    const auto end = bank ? *bank : ground.on_ground (plan (p.target->at));
     p.search.cancel ();
     p.braking = false;
     if (pointing_detail::gap (start, end) <= reach ||
@@ -989,7 +1130,7 @@ namespace moppe::game {
       auto pan = input.look_yaw;
       input.look_yaw = {};
       constexpr auto hold = 1.8f * u::s;
-      if (pan != radians_t {})
+      if (pan != radians_t {} || p.orbiting)
         p.idle = {};
       else if (p.idle > hold && !foot &&
                s.subject_speed_kmh () > 3.f * u::km / u::h)
@@ -1000,6 +1141,11 @@ namespace moppe::game {
       if (manual && foot)
         s.walker ().turn_by (-yaw_between (heading, *s.orbit));
     }
+    p.pull.update (p.x, p.y, p.road.has_value (), dt);
+    if (p.pull.dragging) {
+      p.braking = false;
+      pull_target (false);
+    }
     if (p.search.pending ())
       advance_route ();
     if (!foot && examining && p.mode == logic ().m_doing)
@@ -1007,7 +1153,9 @@ namespace moppe::game {
     if (p.focusing > .24f * u::s && !p.braking)
       return;
     if (!foot) {
-      if (p.pull.held || p.road || p.search.pending () || !p.path.empty ())
+      if (p.stopping)
+        slow_ride (input, dt, traffic);
+      else if (p.pull.held || p.road || p.search.pending () || !p.path.empty ())
         steer_ride (input, dt, traffic);
       if (p.braking || p.waiting) {
         // Below walking pace S selects reverse. Hold the machine's
@@ -1029,11 +1177,10 @@ namespace moppe::game {
     }
     const bool last = p.path.size () == 1;
     const auto& action = p.target->item;
-    const auto* fish =
-      last && action ? std::get_if<FishingSpot> (&*action) : nullptr;
-    const bool ready = fish && dist <= .32f * u::m;
+    const auto bank = last && action ? stand_at_bank (*action) : std::nullopt;
+    const bool ready = bank && dist <= .32f * u::m;
     const auto goal =
-      last && action && (!fish || ready) ? p.target->at : p.path.back ();
+      last && action && (!bank || ready) ? p.target->at : p.path.back ();
     const auto toward = goal - here;
     const auto angle = gap (goal, here) > .01f * u::m
                          ? -yaw_between (heading, direction_of (toward))
@@ -1047,18 +1194,20 @@ namespace moppe::game {
       if (abs (angle) > .066f * u::rad)
         return;
       auto directed = around;
-      directed.cast_aim = p.target->at;
+      const auto fill = std::holds_alternative<Scoop> (*action);
+      using V = Affordance::Verb;
+      (fill ? directed.scoop_aim : directed.cast_aim) = p.target->at;
       for (const auto& a : affordances (s, surface (), &directed))
-        if (a.verb == Affordance::Verb::cast && !a.refused) {
+        if (a.verb == (fill ? V::take_water : V::cast) && !a.refused) {
           perform (s, surface (), &directed, a);
           break;
         }
       p.path.clear ();
       return;
     }
-    const auto* trees = last && action ? std::get_if<HammockSite> (&*action)
-                                       : nullptr;
-    if (last && action && !fish &&
+    const auto* trees =
+      last && action ? std::get_if<HammockSite> (&*action) : nullptr;
+    if (last && action && !bank &&
         gap (goal, here) < (trees ? 1.15f : 5.f) * u::m) {
       if (!target_present (*p.target)) {
         p.path.clear ();
@@ -1068,15 +1217,26 @@ namespace moppe::game {
       const auto* vehicle = std::get_if<Machine> (&*action);
       const auto* cap = std::get_if<Specimen> (&*action);
       const auto* box = std::get_if<NestBox> (&*action);
+      const auto* meal = std::get_if<CookingPan> (&*action);
       auto directed = around;
       if (trees)
         directed.hammock_aim = *trees;
+      if (std::holds_alternative<Campfire> (*action))
+        directed.hearth_aim = p.target->at;
       for (const auto& a : affordances (s, surface (), &directed)) {
+        if (meal && a.verb == V::cook) {
+          // A toss that expired during the walk must never turn into
+          // eating. Stop beside the pan and leave the new prompt live.
+          if (a.same_offer (meal->action))
+            perform (s, surface (), &directed, a);
+          p.path.clear ();
+          return;
+        }
         if ((vehicle && a.verb == V::take && a.machine == *vehicle) ||
             (cap && a.verb == V::pick && a.object == cap->site) ||
             (box && a.verb == V::take_egg && a.object == box->site) ||
             (a.verb == V::hang_hammock && trees) ||
-            camp_offer (*action, p.target->at, a, s, around)) {
+            camp_offer (*action, p.target->at, a, s, directed)) {
           if (a.refused) {
             p.path.clear ();
             return;
@@ -1132,6 +1292,7 @@ namespace moppe::game {
     }
     p.road.reset ();
     p.lead.reset ();
+    p.stopping.reset ();
     if (const auto hit = point_target ()) {
       // Tiny cursor shifts while stationary mustn't continually restart
       // an obstructed route which needs more than one planning interval.
@@ -1148,6 +1309,103 @@ namespace moppe::game {
     p.pull.until_plan = .045f * u::s;
   }
 
+  void MoppeGame::stop_ride () {
+    auto& p = m_point;
+    if (p.stopping)
+      return;
+    auto& s = session ();
+    const auto here = plan (s.subject_position ());
+    const auto ground = world_ground ();
+    const auto& world = ground.generated;
+    // Forget the destination (including a posted itinerary) but keep a
+    // tangent under the wheels to follow while they slow. Project the
+    // current heading, never steer back towards the tap.
+    const auto turn = p.steering.turn;
+    p.cancel_route ();
+    p.mode = logic ().m_doing;
+    p.steering.turn = turn;
+    p.target.reset ();
+    p.last_click = -1.f * u::s;
+    p.fast = false;
+    p.stopping = RideStop { .initial = s.subject_speed_kmh () };
+    p.road = RoadRide::choose (world.roads (),
+                               world.road_surface (),
+                               ground.period (),
+                               here,
+                               s.subject_heading (),
+                               here);
+    if (p.road)
+      p.walls.gather (world.road_surface (), ground.period (), here);
+  }
+
+  void MoppeGame::slow_ride (InputFrame& input,
+                             seconds_t dt,
+                             std::span<const MachineBody> traffic) {
+    auto& p = m_point;
+    auto& s = session ();
+    auto& stop = *p.stopping;
+    const auto machine = p.mode.machine;
+    const auto body = s.machine_body (machine);
+    const auto here = plan (body.position);
+    const auto forward =
+      dot (velocity_value (body.velocity), direction_value (body.forward)) *
+      u::m / u::s;
+    const speed_t speed = s.subject_speed_kmh ();
+    const auto blocked = [&] (plan_position_t to) {
+      const auto limit =
+        traffic_limit (traffic, machine, body.position, to, speed);
+      return limit && *limit < speed;
+    };
+    const auto velocity = plan (velocity_value (body.velocity));
+    // Cover the actual sweep, including off-road stops and cars that
+    // are sliding at an angle to the direction of their front wheels.
+    bool urgent = blocked (
+      here + plan_displacement (velocity.x () * u::m, velocity.z () * u::m));
+    if (p.road && forward > 1.94f * u::m / u::s) {
+      const auto ground = world_ground ();
+      const auto& world = ground.generated;
+      auto lane = p.road->follow (
+        world.roads (), ground.period (), here, speed, false, p.walls);
+      if (lane && lane->across < p.road->half_width + .25f * u::m &&
+          dot (plan_value (lane->way), plan (direction_value (body.forward))) >
+            .8f) {
+        const auto& surface = world.road_surface ();
+        const auto deck =
+          surface.nearest (here).bridge || surface.nearest (lane->aim).bridge;
+        auto aim = stop.aim (*p.road, *lane, machine, deck);
+        if (stop.can_shift && !deck) {
+          const auto margin = RideStop::clearance (machine);
+          if (!p.walls.clear (here, aim, margin) || blocked (aim) ||
+              !pointing_detail::clear (ground,
+                                       ground.on_ground (here),
+                                       ground.on_ground (aim),
+                                       margin)) {
+            stop.can_shift = false;
+            aim = stop.aim (*p.road, *lane, machine, deck);
+          }
+        }
+        urgent |= blocked (aim);
+        const auto toward =
+          at_height (aim, y_of (body.position)) - body.position;
+        if (length (aim - here) > .3f * u::m) {
+          const auto angle = -yaw_between (body.forward, direction_of (toward));
+          if (abs (angle) < .68f * u::rad)
+            p.steering.drive (input,
+                              { .angle = angle, .cruise = speed, .road = true },
+                              speed,
+                              dt,
+                              machine);
+        }
+      } else {
+        p.road.reset ();
+      }
+    }
+    if (!stop.slow (input, forward, dt, urgent)) {
+      p.cancel_route ();
+      p.braking = true;
+    }
+  }
+
   void MoppeGame::steer_ride (InputFrame& input,
                               seconds_t dt,
                               std::span<const MachineBody> traffic) {
@@ -1157,11 +1415,6 @@ namespace moppe::game {
     auto& s = session ();
     const auto here = s.subject_position ();
     const speed_t speed = s.subject_speed_kmh ();
-    p.pull.update (p.x, p.y, p.road.has_value (), dt);
-    if (p.pull.dragging) {
-      p.braking = false;
-      pull_target (false);
-    }
     const auto stopped = p.waiting;
     p.waiting = false;
     const auto give_way = [&] (speed_t& pace, plan_position_t to) {

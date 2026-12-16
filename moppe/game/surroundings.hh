@@ -63,6 +63,9 @@ namespace moppe::game {
     // The pair picked in the clearing or by Q. A selection must pass
     // the same reach and clearance checks as the ordinary R button.
     std::optional<HammockSite> hammock_aim;
+    // At the water's edge or between two nearby fires, keep the exact
+    // source chosen by the player. Empty for an ordinary button press.
+    std::optional<position_t> scoop_aim, hearth_aim;
   };
 
   // Lying in the hammock the hours run forty times as fast: one goes by
@@ -119,6 +122,7 @@ namespace moppe::game {
   // the basket and the creel hold on a fire at hand, wait while it
   // fries, or eat it, done or burnt.
   enum class Supper : std::uint8_t { none, fry, frying, turn, eat, eat_burnt };
+  Supper supper_in_pan (const Pan& pan, play_time_t now);
   Supper supper_at_hand (const GameSession& session,
                          const Surroundings& around);
   // The beacon a walker stands at, if any.
@@ -141,6 +145,8 @@ namespace moppe::game {
   // the long-tail.
   std::optional<FishingWater> water_ahead (const GameSession& session,
                                            const Surroundings& around);
+  inline constexpr meters_t min_scoop_depth = .06f * u::m;
+  inline constexpr meters_t max_scoop_reach = 4.2f * u::m;
   // Open water within arm's reach of the walker (0..4.2 m ahead) to fill the
   // canteen from a lake, river, stream, or shore.
   std::optional<Waters> drinking_water_at_hand (const GameSession& session,

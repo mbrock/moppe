@@ -37,6 +37,7 @@ namespace moppe::game {
       approach,
       hammock,
       cast_line,
+      canteen,
       skillet,
       rest,
       pack,

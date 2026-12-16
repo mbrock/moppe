@@ -506,6 +506,46 @@ MOPPE_TEST (a_companions_fire_cooks_one_meal_even_if_the_camera_leaves) {
   MOPPE_CHECK (supper_at_hand (session, around) == Supper::fry);
 }
 
+MOPPE_TEST (a_chosen_beacon_cannot_silently_change_to_another_cooks_fire) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  session.walker ().spawn (position (Vec3 (123, 0, 190)),
+                           unit_direction (Vec3 (0, 0, 1)));
+  auto& state = session.logic ();
+  state.m_basket.eggs = 1;
+  state.m_beacon_burn = { 1.f * proportion[one] };
+  state.m_beacons.resize (1);
+  PlacesPlan places;
+  places.sanctuaries.resize (1);
+  const auto beacon = position (Vec3 (123, 0, 192));
+  places.sanctuaries[0].hearth = beacon;
+  CompanionSnapshot peer;
+  peer.hearth_laid = true;
+  peer.hearth = position (Vec3 (122, 0, 190));
+  peer.fire_burn = 1.f * proportion[one];
+  Surroundings around { .world = &world,
+                         .surface = &surface,
+                         .places = &places,
+                         .companions = { &peer, 1 } };
+  MOPPE_CHECK (fire_at_hand (session, around) == peer.hearth);
+  around.hearth_aim = beacon;
+  MOPPE_CHECK (fire_at_hand (session, around) == beacon);
+  state.m_beacon_burn[0] = {};
+  MOPPE_CHECK (!fire_at_hand (session, around));
+  cook (session, around);
+  MOPPE_CHECK (!state.m_camp.pan.on && state.m_basket.eggs == 1);
+  state.m_beacon_burn[0] = 1.f * proportion[one];
+  cook (session, around);
+  MOPPE_CHECK (state.m_camp.pan.on && state.m_camp.pan.eggs == 1);
+  MOPPE_CHECK ((state.m_camp.pan.place - beacon).magnitude () < 1.f * u::m);
+}
+
 MOPPE_TEST (mushrooms_fry_then_keep_then_burn) {
   const Pan pan = [] {
     Pan set =
@@ -620,6 +660,73 @@ MOPPE_TEST (camp_fishing_and_mushrooms_guard_degenerate_inputs) {
                         std::numeric_limits<float>::quiet_NaN () * u::m,
                         camp_test_level)
       .empty ());
+}
+
+MOPPE_TEST (a_bank_preserves_the_picked_water_even_with_a_crowded_shore) {
+  using V = Affordance::Verb;
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  terrain::WaterSheets water (surface.domain ());
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
+                     terrain::surface_elevation_point (2.f * u::m));
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.water_level = 1.f * u::m;
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  session.walker ().spawn (position (Vec3 (123, 3, 190)),
+                           unit_direction (Vec3 (0, 0, 1)));
+  auto& state = session.logic ();
+  state.m_camp.hung = true;
+  auto& site = state.m_camp.hammock;
+  site.strap[0] = position (Vec3 (121, 4, 191));
+  site.strap[1] = position (Vec3 (125, 4, 191));
+  MushroomPlan caps;
+  MushroomSite cap;
+  cap.base = terrain::torus_position (Vec3 (123, 3, 191));
+  cap.kind = MushroomKind::porcini;
+  caps.sites.push_back (cap);
+  MushroomPatch patch;
+  patch.rebuild (std::move (caps));
+  Surroundings around { .world = &world,
+                         .surface = &surface,
+                         .water = &water,
+                         .mushrooms = &patch };
+  const auto offer = [&] (V action) -> std::optional<Affordance> {
+    for (const auto& a : affordances (session, surface, &around))
+      if (a.verb == action && !a.refused)
+        return a;
+    return {};
+  };
+  // E still picks the cap and R packs the bed. The sleeping fabric,
+  // fishing water and canteen are also addressable directly.
+  MOPPE_CHECK (offer (V::pick) && offer (V::pick)->prompted);
+  MOPPE_CHECK (offer (V::lie_down) && !offer (V::lie_down)->prompted);
+  MOPPE_CHECK (offer (V::take_down_hammock).has_value ());
+  MOPPE_CHECK (!offer (V::take_water) && !offer (V::cast));
+  around.cast_aim = position (Vec3 (123, 2, 198));
+  MOPPE_CHECK (offer (V::cast).has_value ());
+  around.cast_aim.reset ();
+  for (const auto z : { 188.f, 194.5f }) {
+    around.scoop_aim = position (Vec3 (123, 2, z));
+    MOPPE_CHECK (!offer (V::take_water));
+  }
+  around.scoop_aim = position (Vec3 (123, 2, 192));
+  const auto scoop = offer (V::take_water);
+  MOPPE_CHECK (scoop && !scoop->button);
+  mov::attach_floors (surface, [] (plan_position_t) {
+    return terrain::surface_elevation_point (2.1f * u::m);
+  });
+  perform (session, surface, &around, *scoop);
+  mov::attach_floors (surface, {});
+  MOPPE_CHECK (state.m_canteen.state == Canteen::State::empty);
+  perform (session, surface, &around, *scoop);
+  MOPPE_CHECK (state.m_canteen.state == Canteen::State::raw);
+  MOPPE_CHECK (state.m_canteen.source == Waters::still);
+  MOPPE_CHECK (!offer (V::take_water));
+  MOPPE_CHECK (state.m_camp.hung && state.m_basket.picked.empty ());
 }
 
 MOPPE_TEST (an_aimed_cast_checks_the_stand_and_hits_the_chosen_patch) {

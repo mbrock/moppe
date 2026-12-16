@@ -61,7 +61,9 @@ namespace moppe::game {
                                    j == 1 ? gold : thread,
                                    alpha,
                                    {},
-                                   0, 0, 0,
+                                   0,
+                                   0,
+                                   0,
                                    shade,
                                    .48f * alpha,
                                    .76f);
@@ -75,8 +77,16 @@ namespace moppe::game {
                             points_value (knot->second),
                             points_value (eye.first),
                             points_value (eye.second),
-                            1.f, thread, alpha, {}, 0, 0, 0,
-                            shade, .55f * alpha, 1.f);
+                            1.f,
+                            thread,
+                            alpha,
+                            {},
+                            0,
+                            0,
+                            0,
+                            shade,
+                            .55f * alpha,
+                            1.f);
       }
     }
 
@@ -89,13 +99,12 @@ namespace moppe::game {
       const auto pt = lens.project (at);
       if (!pt)
         return;
-      const auto d = std::max (.25f * u::m,
-                               (at - lens.camera.position).magnitude ());
+      const auto d =
+        std::max (.25f * u::m, (at - lens.camera.position).magnitude ());
       const auto width = lens.focal * scalar_value (site.girth[end] / d);
       const auto [x, y] = *pt;
-      const auto w = std::clamp (width + 2.f * u::pt,
-                                 8.f * u::pt,
-                                 40.f * u::pt);
+      const auto w =
+        std::clamp (width + 2.f * u::pt, 8.f * u::pt, 40.f * u::pt);
       const auto ink = tied ? DisplayColor (1.f, .754f, .238f)
                             : DisplayColor (.613f, 1.f, .902f);
       const DisplayColor dark (.027f, .118f, .113f);
@@ -107,8 +116,17 @@ namespace moppe::game {
                                  points_value (y + dy + 3.f * u::pt),
                                  points_value (x + w),
                                  points_value (y + dy),
-                                 1.3f, 1.3f, ink, .97f,
-                                 {}, 0, 0, 0, dark, .87f, 1.3f);
+                                 1.3f,
+                                 1.3f,
+                                 ink,
+                                 .97f,
+                                 {},
+                                 0,
+                                 0,
+                                 0,
+                                 dark,
+                                 .87f,
+                                 1.3f);
     }
   }
 
@@ -122,23 +140,24 @@ namespace moppe::game {
     if (wheel.reading () || p.from_dial)
       return;
     const bool examining = wheel.sheet () && p.target.has_value ();
-    const bool cursor =
-      pointing () && p.hovering && !p.orbiting && !ui.using_gamepad;
+    const bool cursor = pointing () && p.hovering && !p.orbiting &&
+                        !ui.using_gamepad &&
+                        (p.pull.dragging || !ui.on_chart (p.x, p.y));
     const auto trees = m_interaction.trees ();
     const auto& line = logic ().m_fishing.line;
     const bool bite =
       !examining && line.phase == Line::Phase::biting && !line.from_boat;
-    if (!examining &&
-        (!pointing () ||
-         (!cursor && !trees && !bite && p.path.empty () && !p.lead)))
+    if (!examining && (!pointing () || (!cursor && !trees && !bite &&
+                                        p.path.empty () && !p.lead)))
       return;
     const Lens lens (camera, r);
     const bool riding = logic ().m_doing.way == Doing::Way::driving;
-    const bool held = riding && p.pull.dragging;
+    const bool held = p.pull.dragging;
     const bool parked_cursor =
-      riding && (p.road || !p.path.empty ()) &&
+      riding && !p.stopping && (p.road || !p.path.empty ()) &&
       hypot (p.x - p.last_x, p.y - p.last_y) < 5.f * u::pt;
-    const auto prompt = cursor && !trees ? pointed_prompt () : std::nullopt;
+    const auto prompt =
+      cursor && !trees && !held ? pointed_prompt () : std::nullopt;
     const auto hit = examining ? p.target
                      : cursor && !trees && !prompt && (!parked_cursor || held)
                        ? point_target ()
@@ -163,32 +182,44 @@ namespace moppe::game {
         hammock_band (ui, lens, other.site, other.end, ready && &other == &tie);
 
       std::string label = "Choose a second tree   /   Esc to cancel";
-      if (ready) {
-        const auto span = (tie.site.strap[1] - tie.site.strap[0]).magnitude () -
-                          tie.site.girth[0] - tie.site.girth[1];
-        const auto dm = std::lround (meters_value (span) * 10.f);
-        label = "Click to hang   /   " + std::to_string (dm / 10) + "." +
-                std::to_string (dm % 10) + " m";
-      }
+      if (ready)
+        label = "Click to hang   /   " + hammock_span_label (tie.site);
       if (const auto* font = ui.hud.font ()) {
         render::TextStyle style;
-        const auto h = std::clamp (lens.cy * .047f, 12.f * u::pt, 18.f * u::pt);
+        const auto h = std::clamp (std::min (lens.cy * .051f, lens.cx * .079f),
+                                   12.f * u::pt,
+                                   18.f * u::pt);
         style.size = points_value (h);
-        const auto y = margin + 2.2f * h;
+        // Distant straps sit at the top of the frame. Leave that
+        // space open and keep the prompt clear of the hands below.
+        const auto y = 1.53f * lens.cy;
         const auto half = .5f * font->measure (label, style) * u::pt;
         curves.add_line (points_value (lens.cx - half),
                          points_value (y),
                          points_value (lens.cx + half),
                          points_value (y),
                          points_value (.97f * h),
-                         DisplayColor (.029f, .093f, .101f), .86f,
-                         {}, 0, 0, 0, ready ? amber : cream, .76f, .9f);
-        ui.hud.draw_shaded (ui.text, lens.cx, y + .34f * h,
-                            label, style, render::TextAlign::Center);
+                         DisplayColor (.029f, .093f, .101f),
+                         .86f,
+                         {},
+                         0,
+                         0,
+                         0,
+                         ready ? amber : cream,
+                         .76f,
+                         .9f);
+        ui.hud.draw_shaded (ui.text,
+                            lens.cx,
+                            y + .34f * h,
+                            label,
+                            style,
+                            render::TextAlign::Center);
       }
       r.draw_hud (ui.dl);
+      ui.dl.clear ();
       r.draw_hud_curves (curves);
       r.draw_hud_text (ui.text);
+      r.draw_hud (ui.dl);
       return;
     }
     if (p.target && p.target->item && (!p.path.empty () || p.search.pending ()))
@@ -318,7 +349,8 @@ namespace moppe::game {
     const auto confirmed =
       !p.path.empty () && !p.search.pending () &&
       (!tip || gap (p.path.front (), hit->at) < 2.f * u::m);
-    if (riding && (!p.path.empty () || (tip && p.search.pending ()))) {
+    if ((riding || held) &&
+        (!p.path.empty () || (tip && p.search.pending ()))) {
       // The moving dots reveal the first bend of the planned route, so
       // sweeping past a tree lets the rider see which side was chosen.
       const auto start = plan (session ().subject_position ());
@@ -375,7 +407,7 @@ namespace moppe::game {
       if (age < pulse)
         ring (p.path.front (), .2f * u::m + age * (2.8f * u::m / u::s), true);
     }
-    if (!examining && m_scan.pick (p.x, p.y)) {
+    if (!examining && !held && m_scan.pick (p.x, p.y)) {
       if (!curves.empty ())
         r.draw_hud_curves (curves);
       return;
@@ -388,7 +420,19 @@ namespace moppe::game {
       ring (line.bobber, (.39f + .38f * phase) * u::m, false, true);
       ring (line.bobber, (.29f - .09f * phase) * u::m, true, true);
     }
-    if (hit && hit->in_hand) {
+    if (hit && hit->ride != RideTap::go) {
+      // The stop affordance belongs under the pointer. The camera may
+      // put the ground hit a long way behind the driver.
+      const auto name = p.age < p.exit_blocked_until ? "No room to get out"
+                        : hit->ride == RideTap::get_off
+                          ? machine_kind (logic ().m_doing.machine).leave
+                        : p.stopping || p.braking ? "Stopping"
+                                                  : "Stop here";
+      const auto box = ui.hud.callout (
+        p.x, p.y, 2.f * lens.cx, 2.f * lens.cy, name, "", false, margin);
+      ui.hud.draw_callout (
+        curves, ui.text, box, name, "", amber, 1.f * opacity[one]);
+    } else if (hit && hit->in_hand) {
       if (marked && !bite && hit->in_hand->verb != Affordance::Verb::cook) {
         using V = Affordance::Verb;
         ring (hit->at,
@@ -398,7 +442,8 @@ namespace moppe::game {
       }
     } else if (hit && hit->item) {
       const auto& item = *hit->item;
-      if (std::holds_alternative<FishingSpot> (item)) {
+      if (std::holds_alternative<FishingSpot> (item) ||
+          std::holds_alternative<Scoop> (item)) {
         ring (hit->at, .24f * u::m, true, true);
         ring (hit->at, .43f * u::m, false, true);
       }

@@ -43,8 +43,8 @@ namespace moppe {
       // A shaft from a scan can pass right through the cook or sleeper.
       // Let the action finish while the same scan continues to age.
       return m_scan.current ().showing (s.m_total_time) &&
-             !m_interaction.trees () &&
-             !m_letters.filming () && !s.m_camp.resting &&
+             !m_interaction.trees () && !m_letters.filming () &&
+             !s.m_camp.resting &&
              pan_focus (s.m_camp.pan, s.m_total_time) == proportion_t {} &&
              !line_out (s.m_fishing.line);
     }
@@ -54,7 +54,8 @@ namespace moppe {
         frame.camera, point_view (), !frame.actors.helmet_camera, {}
       };
       if (pointing () && m_point.hovering && !m_point.orbiting &&
-          !m_heads_up.using_gamepad)
+          !m_point.pull.dragging && !m_heads_up.using_gamepad &&
+          !m_heads_up.on_chart (m_point.x, m_point.y))
         view.pointer.emplace (m_point.x, m_point.y);
       // Keep the pulse in depth-tested world light. Resolve its captions
       // with the display HUD, so TAA and scene scaling cannot blur them.

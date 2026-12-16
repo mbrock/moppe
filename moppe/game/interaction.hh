@@ -24,12 +24,25 @@ namespace moppe::game {
     std::uint32_t site;
     int eggs;
   };
+  struct Scoop {
+    position_t bank;
+    position_t water;
+  };
   struct FishingSpot {
     position_t bank;
+    std::optional<Scoop> fill {};
   };
   struct Campfire {
     bool provisions;
+    std::optional<std::size_t> beacon {};
   };
+  struct CookingPan {
+    play_time_t placed;
+    Affordance action;
+    std::optional<FishKind> fish;
+    int eggs, mushrooms;
+  };
+  CookingPan inspect_pan (const Pan& pan, play_time_t now);
   struct HammockTree {
     std::uint32_t id;
     render::ForestSpecies species;
@@ -50,12 +63,17 @@ namespace moppe::game {
                                HammockSite,
                                HammockTree,
                                FishingSpot,
+                               Scoop,
                                Campfire,
+                               CookingPan,
                                HungBed,
                                Backpack,
                                Signpost>;
 
   std::string name_of (const Subject& subject);
+  // The actual clear distance from knot to knot, shared by Q, the
+  // second-tree preview and field notes.
+  std::string hammock_span_label (const HammockSite& site);
   position_t anchor_of (position_t at, const Subject& subject);
 
   struct Pack {
@@ -84,6 +102,7 @@ namespace moppe::game {
       equipment,
       camp,
       hang,
+      fill,
       carry,
       file,
       pin,

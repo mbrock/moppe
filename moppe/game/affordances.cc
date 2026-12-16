@@ -155,18 +155,8 @@ namespace moppe::game {
         if (mushroom)
           list.push_back (
             { .verb = Verb::pick, .button = Button::use, .object = *cap });
-        if (supper != Supper::none) {
-          using M = Affordance::Moment;
-          const auto step = supper == Supper::turn        ? M::turn
-                            : supper == Supper::frying    ? M::busy
-                            : supper == Supper::eat       ? M::eat
-                            : supper == Supper::eat_burnt ? M::burnt
-                                                          : M::ordinary;
-          list.push_back ({ .verb = Verb::cook,
-                            .button = Button::use,
-                            .refused = supper == Supper::frying,
-                            .moment = step });
-        }
+        if (supper != Supper::none)
+          list.push_back (cooking_offer (supper));
         if (on_foot) {
           // The camp's prompts, one at a time: a beacon to light, the
           // hammock to lie in or to hang, a fire to light by it.
@@ -174,10 +164,12 @@ namespace moppe::game {
           const bool beacon = fire.verb == Verb::tend_beacon && fire.prompted;
           if (beacon)
             list.push_back (fire);
-          if (by_hammock && !mushroom)
+          // A cap still wins the E press. A deliberate click on the
+          // fabric can settle the hiker even with mushrooms underneath.
+          if (by_hammock)
             list.push_back ({ .verb = Verb::lie_down,
                               .button = Button::use,
-                              .prompted = !beacon });
+                              .prompted = !beacon && !mushroom });
           if (bench)
             list.push_back ({ .verb = Verb::sit_bench,
                               .button = Button::use,
@@ -199,7 +191,11 @@ namespace moppe::game {
               .button = Button::use,
               .prompted = !beacon,
             });
-          if (by_hammock)
+          if (around.scoop_aim) {
+            if (logic.m_canteen.state == Canteen::State::empty &&
+                drinking_water_at_hand (session, around))
+              list.push_back ({ .verb = Verb::take_water });
+          } else if (by_hammock)
             list.push_back ({ .verb = Verb::take_down_hammock,
                               .button = Button::hammock,
                               .prompted = false });
@@ -239,7 +235,8 @@ namespace moppe::game {
           afloat ? boat_drifting (session, around)
                  : on_foot && !mushroom && !nest && supper == Supper::none &&
                      !by_hammock && !bench && !shelter && !kiosk && !computer;
-        if (angling && !line_out (line) && free_hands &&
+        if (angling && !line_out (line) &&
+            (free_hands || (on_foot && around.cast_aim)) &&
             water_ahead (session, around))
           list.push_back ({ .verb = Verb::cast, .button = Button::use });
         else if (free_hands && cap)
@@ -485,6 +482,19 @@ namespace moppe::game {
           list.push_back ({ .verb = Verb::stuck });
       }
     }
+  }
+
+  Affordance cooking_offer (Supper supper) {
+    using M = Affordance::Moment;
+    const auto step = supper == Supper::turn        ? M::turn
+                      : supper == Supper::frying    ? M::busy
+                      : supper == Supper::eat       ? M::eat
+                      : supper == Supper::eat_burnt ? M::burnt
+                                                    : M::ordinary;
+    return { .verb = Affordance::Verb::cook,
+             .button = Button::use,
+             .refused = supper == Supper::frying || supper == Supper::none,
+             .moment = step };
   }
 
   std::vector<Affordance> affordances (const GameSession& session,

@@ -135,6 +135,8 @@ namespace moppe {
       m_point.hovering = m_ready && !touch;
       if (dx != points_t {} || dy != points_t {})
         m_heads_up.using_gamepad = false;
+      if (m_point.orbiting)
+        m_point.orbit_travel += hypot (dx, dy);
       if (m_ready && m_heads_up.multiplayer_open) {
         if (dx != points_t {} || dy != points_t {})
           multiplayer_point (x, y, false);
@@ -255,10 +257,15 @@ namespace moppe {
         m_point.view.reset ();
         return;
       }
-      if (button == platform::PointerButton::Middle) {
-        m_point.orbiting = down && m_ready && pointing ();
-        if (m_point.orbiting)
-          return;
+      // A glance never gives up the route. Decide on release whether
+      // the player backed out of a tree pick or just looked around.
+      if (m_point.orbiting && !down && button == m_point.orbit_button) {
+        m_point.orbiting = false;
+        if (button == platform::PointerButton::Secondary &&
+            m_point.orbit_travel < 5.f * u::pt && pointing () &&
+            m_interaction.trees ())
+          finish_interaction (false);
+        return;
       }
       if (m_ready && m_heads_up.multiplayer_open) {
         if (down && button == platform::PointerButton::Secondary)
@@ -346,13 +353,17 @@ namespace moppe {
         m_point.hovering = true;
         m_point.x = x;
         m_point.y = y;
-        if (button == platform::PointerButton::Primary)
-          point_click ();
-        else if (button == platform::PointerButton::Secondary &&
-                 m_interaction.trees ())
-          finish_interaction (false);
-        else if (button == platform::PointerButton::Secondary)
-          m_point.cancel_route ();
+        if (button == platform::PointerButton::Primary) {
+          if (m_heads_up.on_chart (x, y))
+            handle_key (platform::Key::M, true, false);
+          else
+            point_click ();
+        } else if (button == platform::PointerButton::Secondary ||
+                   button == platform::PointerButton::Middle) {
+          m_point.orbit_button = button;
+          m_point.orbit_travel = {};
+          m_point.orbiting = true;
+        }
         return;
       }
       if (m_ready && !logic ().m_game_over && !m_opening.active () &&
@@ -603,6 +614,7 @@ namespace moppe {
       case WheelAction::pack:
       case WheelAction::hammock:
       case WheelAction::cast_line:
+      case WheelAction::canteen:
       case WheelAction::skillet:
       case WheelAction::rest:
       case WheelAction::row:

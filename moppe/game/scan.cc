@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <iostream>
 #include <numbers>
 
@@ -525,12 +524,8 @@ namespace moppe::game {
         continue;
       const auto mark = scan_mark_point (find);
       if (find.kind == ScanFind::Kind::hammock) {
-        const auto span =
-          length (plan (find.hammock.strap[0]) - plan (find.hammock.strap[1]));
-        char buffer[40];
-        std::snprintf (
-          buffer, sizeof buffer, "%.1f m apart  /  ", meters_value (span));
-        offer (find.hammock, find.at, mark, k_camp_ink, shown, {}, buffer);
+        const auto span = hammock_span_label (find.hammock) + " span  /  ";
+        offer (find.hammock, find.at, mark, k_camp_ink, shown, {}, span);
       } else if (!find.sites.empty ()) {
         const auto id = find.sites.front ();
         auto name = find.count > 1 ? std::to_string (find.count) + " " +

@@ -67,6 +67,8 @@ namespace moppe::game {
       return "Hang";
     case cast_line:
       return "Cast here";
+    case canteen:
+      return "Fill canteen";
     case skillet:
       return "Cook";
     case rest:

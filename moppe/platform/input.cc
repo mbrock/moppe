@@ -335,6 +335,10 @@ namespace moppe::platform {
         if (off)
           m_game.controls ({});
       });
+    } else if (verb == "text") {
+      std::string input;
+      if (std::getline (words >> std::ws, input) && !input.empty ())
+        later (at, [this, input] { m_game.text_input (input.c_str ()); });
     } else if (verb == "env" && words >> name) {
       std::string value;
       words >> value;

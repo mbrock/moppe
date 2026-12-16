@@ -108,6 +108,27 @@ namespace moppe::game {
                                     const RideBarriers& walls = {});
   };
 
+  // A tap on the machine has a different meaning once it has stopped.
+  // Hover and click make the same decision, in metres at every zoom.
+  enum class RideTap { go, stop, get_off };
+  RideTap
+  ride_tap (bool on_vehicle, bool navigating, meters_t distance, speed_t speed);
+
+  // A stop borrows the current road only to steer. No target behind
+  // the bike, no U-turn, no throttle to reach an exact parking place.
+  struct RideStop {
+    speed_t initial {};
+    seconds_t elapsed {};
+    bool can_shift = true;
+    static meters_t clearance (Machine machine);
+    plan_position_t aim (const RoadRide& ride,
+                         const RoadLead& lead,
+                         Machine machine,
+                         bool deck) const;
+    bool
+    slow (InputFrame& input, speed_t forward, seconds_t dt, bool obstructed);
+  };
+
   // One gesture begins as a tap. Moving a few points or staying down on
   // the ground pulls the target along under the mouse. A road tap can be
   // held without leaving the lane until the player actually drags.

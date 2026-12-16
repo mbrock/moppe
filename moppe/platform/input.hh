@@ -114,6 +114,7 @@ namespace moppe::platform {
   //                             button for a press, release or click
   //   scroll X Y TICKS    roll the wheel at the given interface point
   //   look DX DY          turn the view as a mouse would, in points
+  //   text WORDS          enter UTF-8 text in the current field
   //   wait SECONDS        later commands start that much later
   //   env NAME VALUE      sets a moppe::environment switch (VALUE "-"
   //                       clears it), e.g. renderer probes

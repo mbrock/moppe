@@ -348,3 +348,17 @@ MOPPE_TEST (the_stop_label_clears_a_letter_without_moving_the_stop) {
     MOPPE_CHECK (note.line_y >= plain.line_y);
   }
 }
+
+MOPPE_TEST (only_the_visible_corner_chart_intercepts_a_walk_or_ride) {
+  game::MapViewTransform view;
+  view.screen_cx = 90.f * u::pt;
+  view.screen_cy = 360.f * u::pt;
+  view.span_x = 500.f * u::m;
+  view.scale = .24f * u::pt / u::m;
+  MOPPE_CHECK (view.within_chart (90.f * u::pt, 360.f * u::pt));
+  MOPPE_CHECK (view.within_chart (90.f * u::pt, 419.f * u::pt));
+  MOPPE_CHECK (!view.within_chart (90.f * u::pt, 421.f * u::pt));
+  MOPPE_CHECK (!view.within_chart (140.f * u::pt, 410.f * u::pt));
+  view.alpha = .05f * opacity[one];
+  MOPPE_CHECK (!view.within_chart (90.f * u::pt, 360.f * u::pt));
+}

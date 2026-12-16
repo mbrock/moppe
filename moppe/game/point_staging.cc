@@ -127,7 +127,7 @@ namespace moppe::game {
       p.start = road.point (from + 13.f * u::m);
     }
     const auto* vehicle = environment ("MOPPE_CRUISE_MACHINE");
-    const auto foot = board && vehicle && std::string_view (vehicle) == "foot";
+    const auto foot = vehicle && std::string_view (vehicle) == "foot";
     const auto machine = [&] () {
       if (!vehicle || foot)
         return Machine::bike;
@@ -179,6 +179,7 @@ namespace moppe::game {
       generated_world ().road_surface ().nearest (plan (here));
     std::cerr << "cruise " << seconds_value (p.age) << " "
               << (p.waiting          ? "yield"
+                  : p.stopping       ? "stopping"
                   : p.braking        ? "brake"
                   : p.lead           ? "lane"
                   : p.road           ? "join"

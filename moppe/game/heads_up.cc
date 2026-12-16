@@ -2226,6 +2226,14 @@ namespace moppe::game {
     return hit;
   }
 
+  bool HeadsUp::on_chart (points_t x, points_t y) const {
+    const auto& chart = hud.last_chart_view ();
+    if (!chart || hud.hidden () || map.open ())
+      return false;
+    const auto inset = platform::safe_insets ();
+    return chart->within_chart (x - inset.left, y - inset.top);
+  }
+
   void HeadsUp::draw (render::Renderer& r,
                       const HudWorld& w,
                       const OpeningDirector& opening,

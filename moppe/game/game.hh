@@ -483,10 +483,13 @@ namespace moppe {
         std::optional<Subject> item;
         // A short-lived offer on a prop, e.g. a tug on the float.
         std::optional<Affordance> in_hand;
+        RideTap ride = RideTap::go;
       };
       struct PointPlay {
         bool enabled = false, reel = false, cruise = false;
         bool orbiting = false, hovering = false, released = false;
+        platform::PointerButton orbit_button {};
+        points_t orbit_travel {};
         scale_factor_t zoom = 1.f * scale_factor[one];
         int cue = 0;
         position_t cap {}, start {}, subject {};
@@ -508,7 +511,8 @@ namespace moppe {
         RideSteering steering;
         std::optional<RoadRide> road;
         std::optional<RoadLead> lead;
-        seconds_t blocked {};
+        std::optional<RideStop> stopping;
+        seconds_t blocked {}, exit_blocked_until {};
         bool braking = false, waiting = false;
         void cancel_route () {
           from_dial.reset ();
@@ -518,10 +522,11 @@ namespace moppe {
           pull.release ();
           road.reset ();
           lead.reset ();
+          stopping.reset ();
           progress = {};
           steering = {};
           waiting = braking = false;
-          blocked = {};
+          blocked = exit_blocked_until = {};
         }
       } m_point;
       Interaction m_interaction;
@@ -547,6 +552,10 @@ namespace moppe {
       bool begin_camp_view (const PointTarget&);
       void point_route ();
       void advance_route ();
+      std::vector<MachineBody> visiting_traffic () const;
+      void add_parked (std::vector<MachineBody>& traffic) const;
+      void stop_ride ();
+      void slow_ride (InputFrame&, seconds_t, std::span<const MachineBody>);
       void steer_ride (InputFrame&, seconds_t, std::span<const MachineBody>);
       void pull_target (bool final);
       void release_ride (points_t x, points_t y);

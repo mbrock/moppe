@@ -657,6 +657,9 @@ namespace moppe::game {
     std::optional<position_t> found;
     square_meters_t nearest = 2.4f * 2.4f * u::m2;
     const auto consider = [&] (const position_t& hearth, proportion_t burn) {
+      if (around.hearth_aim &&
+          plan_distance (*around.hearth_aim, hearth) >= .15f * u::m)
+        return;
       const square_meters_t dist2 = plan_distance2 (feet, hearth);
       if (burn > 0.5f * proportion[one] && dist2 < nearest) {
         nearest = dist2;
@@ -684,19 +687,24 @@ namespace moppe::game {
            pan_reach * pan_reach;
   }
 
+  Supper supper_in_pan (const Pan& pan, play_time_t now) {
+    if (!pan.on)
+      return Supper::none;
+    if (can_turn (pan, now))
+      return Supper::turn;
+    const doneness_t cooked = pan_cooked (pan, now);
+    return cooked < 1.f * doneness[one]   ? Supper::frying
+           : cooked > 1.4f * doneness[one] ? Supper::eat_burnt
+                                           : Supper::eat;
+  }
+
   Supper supper_at_hand (const GameSession& session,
                          const Surroundings& around) {
     const GameLogicState& logic = session.logic ();
     const Camp& camp = logic.m_camp;
     const Basket& basket = logic.m_basket;
-    if (beside_pan (session)) {
-      if (can_turn (camp.pan, logic.m_total_time))
-        return Supper::turn;
-      const doneness_t cooked = pan_cooked (camp.pan, logic.m_total_time);
-      return cooked < 1.0f * doneness[one]   ? Supper::frying
-             : cooked > 1.4f * doneness[one] ? Supper::eat_burnt
-                                             : Supper::eat;
-    }
+    if (beside_pan (session))
+      return supper_in_pan (camp.pan, logic.m_total_time);
     if (!camp.pan.on &&
         (basket.used < basket.picked.size () || basket.eggs > 0 ||
          logic.m_fishing.creel.kept () > 0) &&
@@ -844,19 +852,13 @@ namespace moppe::game {
                                 ? direction_of (level_ahead)
                                 : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     const meters_t sea = around.world->water_level;
-    constexpr meters_t min_scoop_depth = 0.06f * u::m;
-    constexpr meters_t max_scoop_reach = 4.2f * u::m;
-    constexpr meters_t scoop_step = 0.4f * u::m;
-    for (meters_t reach = 0.0f * u::m; reach <= max_scoop_reach;
-         reach += scoop_step) {
-      const position_t at =
-        feet + quantity_cast<isq::position_vector> (along (ahead, reach));
-      const meters_t ground = ground_at (around, at);
+    const auto sample = [&] (position_t at) -> std::optional<Waters> {
+      const meters_t ground = mov::ground_under (*around.surface, at);
       const meters_t level =
         still_water_at (*around.world, *around.surface, around.water, at);
       if (level - ground < min_scoop_depth ||
           mov::on_frozen_ice (*around.surface, at))
-        continue;
+        return {};
       const position_t where = at_height (plan (at), 0.0f * u::m);
       const meters_t sheet =
         terrain::surface_elevation_value (
@@ -868,7 +870,21 @@ namespace moppe::game {
         return flow > 0.15f * (u::m / u::s) ? Waters::running : Waters::still;
       }
       return Waters::sea;
+    };
+    if (around.scoop_aim) {
+      const auto at = at_height (plan (*around.scoop_aim), y_of (feet));
+      const auto away = plan_distance (at, feet);
+      if (away > max_scoop_reach ||
+          (away > .1f * u::m &&
+           dot (ahead, direction_of (at - feet)).numerical_value_in (one) <
+             .99f))
+        return {};
+      return sample (at);
     }
+    for (auto reach = 0.f * u::m; reach <= max_scoop_reach;
+         reach += .4f * u::m)
+      if (const auto source = sample (shift (feet, along (ahead, reach))))
+        return source;
     return std::nullopt;
   }
 

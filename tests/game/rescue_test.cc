@@ -5,6 +5,7 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/game/rescue.hh>
+#include <moppe/game/step_out.hh>
 #include <moppe/game/way_back.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/map/surface.hh>
@@ -634,6 +635,88 @@ namespace {
                                    game::ForestPlan {});
     }
   };
+}
+
+MOPPE_TEST (stopped_rider_steps_onto_the_verge_and_stays_there) {
+  terrain::RoadNetwork roads;
+  const auto h = terrain::surface_elevation_point (80.f * u::m);
+  roads.roads.push_back (
+    { .points = { plan_position (160.f, 100.f), plan_position (160.f, 220.f) },
+      .heights = { h, h },
+      .tier = terrain::WayTier::Highway });
+  WayBackFixture fix ([] (float, float) { return 80.f * u::m; },
+                      320.f * u::m,
+                      32,
+                      50.f * u::m,
+                      100.f * u::m,
+                      std::move (roads));
+  const auto ground = fix.ground ();
+  const auto& surface = fix.generated.surface ();
+  mov::attach_roads (surface, &fix.generated.road_surface ());
+  game::GameSession session (fix.params, surface);
+  constexpr auto bike = game::Machine::bike;
+  session.set_mode (game::Doing::driving (bike));
+  session.bike ().reset (Vec3 (158.35f, 80.4f, 160.f));
+  session.bike ().set_heading (Vec3 (0, 0, 1));
+  const auto here = session.subject_position ();
+  const auto verge = game::step_out_landing (session, bike, ground);
+  MOPPE_CHECK (verge && x_of (*verge) < x_of (here) - 1.f * u::m);
+
+  // A fast peer passes the door between now and the end of the step.
+  auto passing = jeep_at (Vec3 (156.55f, 80.f, 150.f), Vec3 (0, 0, 20));
+  passing.ours = false;
+  const auto left =
+    game::step_out_landing (session, bike, ground, { &passing, 1 });
+  MOPPE_CHECK (left && x_of (*left) > x_of (here) + 1.f * u::m);
+
+  // The tractor itself stands well clear. Its trailer does not.
+  game::MachineBody tractor;
+  tractor.machine = game::Machine::tractor;
+  tractor.position = position (Vec3 (160.f, 80.f, 164.f));
+  tractor.towing = true;
+  tractor.towed_position = position (Vec3 (160.f, 80.f, 160.f));
+  const game::MachineBody both[] = { passing, tractor };
+  MOPPE_CHECK (!game::step_out_safely (session, bike, ground, both));
+  MOPPE_CHECK (session.logic ().m_doing == game::Doing::driving (bike));
+  MOPPE_CHECK (session.subject_position () == here);
+  MOPPE_CHECK (game::step_out_safely (session, bike, ground, { &tractor, 1 }));
+  MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
+  MOPPE_CHECK (!game::step_out_safely (session, bike, ground));
+  for (int i = 0; i < 30; ++i)
+    game::advance_game_session (
+      fix.params, surface, session, {}, seconds (1.f / 60));
+  MOPPE_CHECK (verge && length (plan (session.subject_position () - *verge)) <
+                          .1f * u::m);
+  mov::attach_roads (surface, nullptr);
+}
+
+MOPPE_TEST (a_trapped_rider_retains_the_manual_bailout) {
+  WayBackFixture fix ([] (float, float) { return 80.f * u::m; },
+                      320.f * u::m,
+                      32,
+                      50.f * u::m,
+                      100.f * u::m);
+  const auto ground = fix.ground ();
+  game::GameSession session (fix.params, fix.generated.surface ());
+  constexpr auto bike = game::Machine::bike;
+  session.set_mode (game::Doing::driving (bike));
+  session.bike ().reset (Vec3 (160.f, 80.4f, 160.f));
+  session.bike ().set_heading (Vec3 (0, 0, 1));
+  fix.trunks.set_trunks ({}, ground.period ());
+  mov::SolidBox wall;
+  wall.half_extents = spatial_extent_in_metres (Vec3 (.1f, 1.f, 2.f));
+  wall.center = position (Vec3 (161.f, 81.f, 160.f));
+  fix.trunks.append_boxes ({ &wall, 1 });
+  fix.trunks.focus (session.subject_position ());
+  const auto right = game::step_out_landing (session, bike, ground);
+  MOPPE_CHECK (right && x_of (*right) < 159.f * u::m);
+  wall.center = position (Vec3 (159.f, 81.f, 160.f));
+  fix.trunks.append_boxes ({ &wall, 1 });
+  fix.trunks.focus (session.subject_position ());
+  MOPPE_CHECK (!game::step_out_safely (session, bike, ground));
+  game::step_out (session, bike);
+  MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
+  MOPPE_CHECK (x_of (session.subject_position ()) > 161.f * u::m);
 }
 
 MOPPE_TEST (air_mail_drops_and_recovers_its_cargo_above_the_water) {

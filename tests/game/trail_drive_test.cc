@@ -594,3 +594,65 @@ MOPPE_TEST (one_track_on_an_island_between_two_bridges_shares_both) {
   walls.gather (surface, period, place (50));
   MOPPE_CHECK (walls.clear (place (18, 66), place (82, 66), .94f * u::m));
 }
+
+MOPPE_TEST (tapping_the_road_by_your_wheels_stops_before_getting_off) {
+  using namespace moppe::tests::ride;
+  const auto near = 3.f * u::m;
+  const auto far = 9.f * u::m;
+  MOPPE_CHECK (ride_tap (false, true, near, pace) == RideTap::stop);
+  MOPPE_CHECK (ride_tap (false, true, far, pace) == RideTap::go);
+  MOPPE_CHECK (ride_tap (false, false, near, pace) == RideTap::stop);
+  MOPPE_CHECK (ride_tap (true, false, far, pace) == RideTap::stop);
+  // A driver waiting for a bus can still call off their route.
+  MOPPE_CHECK (ride_tap (true, true, {}, {}) == RideTap::stop);
+  MOPPE_CHECK (ride_tap (true, false, {}, {}) == RideTap::get_off);
+  MOPPE_CHECK (ride_tap (false, false, near, {}) == RideTap::go);
+}
+
+MOPPE_TEST (pulling_over_reserves_room_for_the_whole_machine) {
+  using namespace moppe::tests::ride;
+  const auto road = RoadRide { .half_width = 4.f * u::m, .lane = 1.6f * u::m };
+  const auto lane = RoadLead { .centre = place (20),
+                               .aim = place (30),
+                               .way = plan_unit_direction (Vec2 (1, 0)),
+                               .lateral = road.lane };
+  RideStop stop { .initial = pace };
+  for (const auto m : { Machine::bike, Machine::jeep, Machine::tractor }) {
+    const auto aim = stop.aim (road, lane, m, false);
+    const auto to_edge = z_of (aim - lane.aim) + road.lane;
+    MOPPE_CHECK (to_edge > road.lane);
+    MOPPE_CHECK (to_edge + RideStop::clearance (m) <=
+                 road.half_width + .001f * u::m);
+    MOPPE_CHECK (length (stop.aim (road, lane, m, true) - lane.aim) ==
+                 meters_t {});
+    auto west = lane;
+    west.aim = place (10);
+    MOPPE_CHECK (z_of (stop.aim (road, west, m, false)) < z_of (west.aim));
+    auto other = lane;
+    other.lateral = -1.f * u::m;
+    MOPPE_CHECK (z_of (stop.aim (road, other, m, false)) <
+                 z_of (lane.aim) - road.lane);
+  }
+  stop.can_shift = false;
+  MOPPE_CHECK (length (stop.aim (road, lane, Machine::bike, false) -
+                       lane.aim) == meters_t {});
+}
+
+MOPPE_TEST (a_stop_feathers_both_brakes_and_never_asks_for_reverse) {
+  using namespace moppe::tests::ride;
+  RideStop stop { .initial = pace };
+  auto dt = .1f * u::s;
+  InputFrame input;
+  MOPPE_CHECK (stop.slow (input, pace, dt, false));
+  const auto first = input.drive;
+  MOPPE_CHECK (first < control_signal_t {} && input.following_path);
+  MOPPE_CHECK (stop.slow (input, pace, dt, false));
+  MOPPE_CHECK (input.drive < first);
+  MOPPE_CHECK (stop.slow (input, pace, dt, true));
+  MOPPE_CHECK (input.drive == -1.f * control_signal[one]);
+  for (const auto speed : { -2.f, 0.f, 1.f, 1.6f }) {
+    input = {};
+    MOPPE_CHECK (!stop.slow (input, speed * u::m / u::s, dt, false));
+    MOPPE_CHECK (input.drive == control_signal_t {});
+  }
+}

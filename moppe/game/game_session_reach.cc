@@ -2,9 +2,16 @@
 // forces, and mode/mount/equipment transitions for GameSession.
 
 #include <moppe/game/game_session_internal.hh>
+#include <moppe/game/step_out.hh>
+#include <moppe/game/trail_drive.hh>
+#include <moppe/game/world_ground.hh>
+#include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/character.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace moppe::game {
   namespace {
@@ -284,16 +291,148 @@ namespace moppe::game {
     get_in (session, machine);
   }
 
+  namespace {
+    // Test the whole interval it takes to stand, including a fast bus
+    // that starts and ends clear. A trailer has its own frame.
+    bool exit_occupied (position_t feet,
+                        plan_extent_t period,
+                        std::span<const MachineBody> traffic) {
+      for (const auto& other : traffic) {
+        const auto sweep = plan (quantity_cast<isq::displacement> (
+          other.velocity * (.9f * u::s)));
+        const auto square = dot (sweep, sweep);
+        const auto touches = [&] (const MachineBody& body, const Bumper& b) {
+          const auto centre = body.point (b.centre);
+          const auto height = y_of (centre) - y_of (feet);
+          if (height < -b.radius || height > mov::Character::height + b.radius)
+            return false;
+          auto delta =
+            terrain::torus_offset (plan (feet), plan (centre), period);
+          if (square > .0001f * u::m2) {
+            const auto time = -dot (delta, sweep) / square;
+            delta += sweep * std::clamp (time.numerical_value_in (one), 0.f, 1.f);
+          }
+          return length (delta) <
+                 b.radius + mov::Character::radius + .17f * u::m;
+        };
+        const auto& kind = machine_kind (other.machine);
+        for (const auto& b :
+             other.bumpers.empty () ? kind.bumpers : other.bumpers)
+          if (touches (other, b))
+            return true;
+        if (other.towing) {
+          MachineBody trailer;
+          trailer.position = other.towed_position;
+          trailer.up = other.towed_up;
+          trailer.forward = other.towed_forward;
+          for (const auto& b : kind.towed_bumpers)
+            if (touches (trailer, b))
+              return true;
+        }
+      }
+      return false;
+    }
+  }
+
+  std::optional<position_t>
+  step_out_landing (const GameSession& session,
+                    Machine machine,
+                    const WorldGround& ground,
+                    std::span<const MachineBody> traffic) {
+    const auto& kind = machine_kind (machine);
+    if (session.logic ().m_doing != Doing::driving (machine) ||
+        kind.medium != Medium::land || !kind.step_out ||
+        ride_tap (true, false, {}, session.subject_speed_kmh ()) !=
+          RideTap::get_off)
+      return {};
+    const auto body = session.machine_body (machine);
+    const auto here = plan (body.position);
+    const auto floor = ground.on_ground (here);
+    using mov::Character;
+    if (abs (y_of (body.position) - y_of (floor)) > Character::height)
+      return {};
+    const auto& roads = ground.generated.road_surface ();
+    RideBarriers walls;
+    walls.gather (roads, ground.period (), here);
+    // Include the actual hull and wheels at the destination so the first
+    // walking tick cannot push the hiker back into passing traffic.
+    const auto rig = visit (session.fleet (), machine,
+                            [] (Machine, const Drivable auto& vehicle) {
+                              return vehicle.collision_world ();
+                            });
+    const mov::MoverScene scene (&ground.trunks, { &rig, 1 });
+    constexpr auto radius = Character::radius + .06f * u::m;
+    const auto low = displacement (meters_t {}, radius, meters_t {});
+    const auto high =
+      displacement (meters_t {}, Character::height - radius, meters_t {});
+    std::vector<mov::MoverPlane> planes;
+    const auto clear = [&] (position_t feet) {
+      const auto to = plan (feet);
+      if (!walls.clear (here, to, radius) ||
+          exit_occupied (feet, ground.period (), traffic))
+        return false;
+      auto last = floor;
+      const auto stride = Character::step_height;
+      const auto count = (length (to - here) / stride).numerical_value_in (one);
+      const auto steps = std::max (1, int (std::ceil (count)));
+      for (int i = 1; i <= steps; ++i) {
+        const auto p = here + (to - here) * (float (i) / steps);
+        const auto next = ground.on_ground (p);
+        if (abs (y_of (next) - y_of (last)) > stride ||
+            (ground.still_water (p) > terrain::surface_elevation_point (
+               y_of (next) + .1f * u::m) &&
+             !mov::on_frozen_ice (ground.surface (), next)) ||
+            ground.trunks.cast_mover (last, low, high, radius, next - last) <
+              1.f * proportion[one])
+          return false;
+        last = next;
+      }
+      const auto normal = mov::ground_normal (
+        ground.surface (), meters_value (x_of (to)), meters_value (z_of (to)));
+      if (Character::too_steep (unit_direction (normal)))
+        return false;
+      planes.clear ();
+      scene.collide_mover (feet, low, high, radius, planes);
+      return std::ranges::none_of (
+        planes, [] (const auto& p) { return p.depth > meters_t {}; });
+    };
+
+    // Local +X is left. Keep the driver's usual side away from roads.
+    // When pulled over, prefer the verge on our side of the centre line.
+    const auto offset = *kind.step_out;
+    std::optional<position_t> best;
+    meters_t room {};
+    for (const auto side : { x_of (offset), -x_of (offset) }) {
+      const auto door = displacement (side, y_of (offset), z_of (offset));
+      const auto feet = ground.on_ground (plan (body.point (door)));
+      const auto road = roads.nearest (plan (feet));
+      const auto gap = road.found && road.kind == terrain::Road::Kind::Road
+                         ? abs (road.across) - road.half_width
+                         : 10.f * u::m;
+      if ((!best || gap > room + .1f * u::m) && clear (feet)) {
+        room = gap;
+        best = feet;
+      }
+    }
+    return best;
+  }
+
   // Out of `machine` and onto the feet, where its kind says
   // (MachineKind::step_out), letting go of everything. Bailing out mid-air
   // from a helicopter or airborne machine gives a clean hop clear of it.
-  void step_out (GameSession& session, Machine machine) {
+  static void leave_machine (GameSession& session,
+                             Machine machine,
+                             std::optional<position_t> landing) {
     GameLogicState& logic = session.logic ();
     const MachineKind& kind = machine_kind (machine);
     const bool air_bail =
       kind.medium == Medium::air && !session.can_step_out_of_aircraft ();
     drive (session.fleet (), machine, Controls {}, false);
     visit (session.fleet (), machine, [&] (Machine, const Drivable auto& b) {
+      if (landing) {
+        session.walker ().spawn (*landing, b.forward ());
+        return;
+      }
       const position_t at =
         kind.step_out ? b.point (*kind.step_out) : session.boat_landing ();
       // Off the water's machines one steps with half their way on.
@@ -313,7 +452,22 @@ namespace moppe::game {
       session.walker ().spawn (at, b.forward (), vel);
     });
     session.set_mode (Doing::on_foot ());
-    session_detail::steer (session, logic.m_controls);
+    session_detail::steer (session, landing ? Controls {} : logic.m_controls);
+  }
+
+  void step_out (GameSession& session, Machine machine) {
+    leave_machine (session, machine, {});
+  }
+
+  bool step_out_safely (GameSession& session,
+                        Machine machine,
+                        const WorldGround& ground,
+                        std::span<const MachineBody> traffic) {
+    const auto landing = step_out_landing (session, machine, ground, traffic);
+    if (!landing)
+      return false;
+    leave_machine (session, machine, landing);
+    return true;
   }
 
   // The line goes on as long as it is: no slack, and none too little.

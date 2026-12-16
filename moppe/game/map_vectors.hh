@@ -37,6 +37,14 @@ namespace moppe::game {
     // True when showing the full [0, period) sheet with periodic wrap copies.
     bool whole_world = false;
     opacity_t alpha = 1.0f * opacity[one];
+
+    // The corner map's glass is a circle. Its transparent corners and
+    // a chart fading away should leave the world underneath clickable.
+    bool within_chart (points_t x, points_t y) const {
+      return !whole_world && alpha > .15f * opacity[one] &&
+             scale > decltype (scale) {} &&
+             hypot (x - screen_cx, y - screen_cy) <= .5f * span_x * scale;
+    }
   };
 
   // One candidate inline elevation figure along an index contour line.

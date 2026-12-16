@@ -107,6 +107,7 @@ namespace moppe::game {
     Hud hud;
     // The last label drawn in the safe area, in absolute display points.
     std::optional<Hud::PromptHit> prompt_hit () const;
+    bool on_chart (points_t x, points_t y) const;
     MapSheet map;
     // Latest pointer position in display points (for the unfolded map's hover
     // target crosshair and right-click teleport).

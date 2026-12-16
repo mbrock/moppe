@@ -233,6 +233,66 @@ MOPPE_TEST (the_pack_remembers_the_moment_it_was_opened) {
   MOPPE_CHECK (!next.same_offer (turn));
 }
 
+MOPPE_TEST (the_canteen_still_works_on_a_bank_too_shallow_to_cast) {
+  using namespace game;
+  const Scoop fill { position (Vec3 (0, 0, 2)), position (Vec3 (0, 0, 4)) };
+  const FishingSpot lake { position (Vec3 (0, 0, 3)), fill };
+  Interaction play;
+  play.show (lake);
+  const auto dial = play.current ();
+  MOPPE_CHECK (dial->options[0].icon.kind == WheelAction::cast_line);
+  MOPPE_CHECK (dial->options[1].icon.kind == WheelAction::canteen);
+  MOPPE_CHECK (play.answer (dial, 2));
+  const auto notes = play.current ();
+  MOPPE_CHECK (!play.answer (dial, 0));
+  MOPPE_CHECK (play.answer (notes, 1));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::fill);
+  play.show (lake);
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::use);
+  play.show (fill);
+  MOPPE_CHECK (play.current ()->options[0].icon.kind == WheelAction::canteen);
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::use);
+}
+
+MOPPE_TEST (a_pan_preserves_the_meal_and_the_moment_the_cook_chose) {
+  using namespace game;
+  using M = Affordance::Moment;
+  const Pan pan { .on = true,
+                  .since = play_time (10),
+                  .count = 1,
+                  .has_fish = true,
+                  .fish = { .kind = FishKind::perch },
+                  .eggs = 1 };
+  const auto busy = inspect_pan (pan, play_time (11));
+  const auto toss = inspect_pan (pan, play_time (13.38));
+  const auto done = inspect_pan (pan, play_time (20));
+  const auto burnt = inspect_pan (pan, play_time (90));
+  MOPPE_CHECK (busy.action.moment == M::busy && busy.action.refused);
+  MOPPE_CHECK (toss.action.moment == M::turn);
+  MOPPE_CHECK (done.action.moment == M::eat);
+  MOPPE_CHECK (burnt.action.moment == M::burnt);
+  MOPPE_CHECK (!done.action.same_offer (toss.action));
+  MOPPE_CHECK (!done.action.same_offer (burnt.action));
+  Interaction play;
+  play.show (Campfire { true, 0 });
+  MOPPE_CHECK (play.current ()->title == "Beacon");
+  MOPPE_CHECK (play.current ()->options.front ().icon.kind ==
+               WheelAction::skillet);
+  play.show (toss);
+  const auto dial = play.current ();
+  MOPPE_CHECK (dial->options.front ().label == "Turn the pan");
+  MOPPE_CHECK (play.answer (dial, 1));
+  const auto notes = play.current ();
+  MOPPE_CHECK (notes->plate && notes->detail.contains ("Perch"));
+  MOPPE_CHECK (notes->detail.contains ("1 egg"));
+  MOPPE_CHECK (notes->detail.contains ("1 mushroom"));
+  play.show (done);
+  MOPPE_CHECK (!play.answer (notes, 0));
+  MOPPE_CHECK (play.current ()->options.front ().label == "Eat supper");
+}
+
 MOPPE_TEST (the_second_tree_is_a_live_question_owned_by_the_first) {
   using namespace game;
   HammockTree birch { 17, render::ForestSpecies::Broadleaf, {} };
@@ -245,8 +305,14 @@ MOPPE_TEST (the_second_tree_is_a_live_question_owned_by_the_first) {
     tie.tree.tree_index = 32 + i;
     tie.site.strap[0] = position (Vec3 (0, 1.5f, 20));
     tie.site.strap[1] = position (Vec3 (4, 1.5f, 20 + i));
+    tie.site.girth[0] = tie.site.girth[1] = .12f * u::m;
     birch.partners.push_back (tie);
   }
+  const auto& marked = birch.partners.front ().site;
+  MOPPE_CHECK (hammock_span_label (marked) == "3.8 m");
+  play.show (marked);
+  MOPPE_CHECK (play.answer (play.current (), 1));
+  MOPPE_CHECK (play.current ()->detail.contains ("3.8 m span"));
   play.show (birch);
   const auto dial = play.current ();
   MOPPE_CHECK (dial->title == "Birch");

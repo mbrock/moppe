@@ -361,6 +361,31 @@ namespace moppe {
           outlines.push_back (wave.close ());
           break;
         }
+        case WheelAction::canteen: {
+          // A field flask with a drop cut out of its enamel.
+          add ({ { -4.4f, 9.2f },
+                 { -4.4f, 12.1f },
+                 { 4.4f, 12.1f },
+                 { 4.4f, 9.2f } });
+          Pen flask ({ -3.4f, 7.8f });
+          flask.line ({ 3.4f, 7.8f });
+          flask.line ({ 3.4f, 6.1f });
+          flask.bend ({ 8.6f, 5.2f }, { 8.6f, -.3f });
+          flask.line ({ 8.6f, -6.5f });
+          flask.bend ({ 8.6f, -11.2f }, { 4.f, -11.2f });
+          flask.line ({ -4.f, -11.2f });
+          flask.bend ({ -8.6f, -11.2f }, { -8.6f, -6.5f });
+          flask.line ({ -8.6f, -.3f });
+          flask.bend ({ -8.6f, 5.2f }, { -3.4f, 6.1f });
+          outlines.push_back (flask.close ());
+          Pen drop ({ 0, 3.9f });
+          drop.bend ({ -4.1f, -1.7f }, { -4.1f, -3.8f });
+          drop.bend ({ -4.1f, -7.7f }, { 0, -7.7f });
+          drop.bend ({ 4.1f, -7.7f }, { 4.1f, -3.8f });
+          drop.bend ({ 4.1f, -1.7f }, { 0, 3.9f });
+          outlines.push_back (drop.close ());
+          break;
+        }
         case WheelAction::skillet: {
           Pen pan ({ -13, -1 });
           pan.line ({ 5, -1 });
@@ -3609,11 +3634,11 @@ namespace moppe {
                 { "L", "Switch to point controls" },
                 { "Click", "Walk to a spot" },
                 { "Twice", "Run there" },
-                { "Middle", "Drag to orbit" },
+                { "Right", "Drag to look around" },
                 { "Wheel", "Pull back or move closer" },
                 { "Q", "Click a name after a scan" },
                 { "I", "Open your backpack" },
-                { "Right", "Back out or cancel a walk" },
+                { "Hold", "Guide the hiker" },
               } },
             { "ON WHEELS",
               {
@@ -3623,7 +3648,7 @@ namespace moppe {
                 { "Hold", "Pull toward the cursor" },
                 { "Drag", "Steer across open ground" },
                 { "Let go", "Stop at the last target" },
-                { "Right", "Cancel and coast" },
+                { "Nearby", "Pull over and stop" },
                 { "WASD", "Take the controls" },
               } } } },
         { "Outdoors",

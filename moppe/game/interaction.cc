@@ -5,6 +5,7 @@
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/mushrooms.hh>
+#include <moppe/game/surroundings.hh>
 #include <moppe/game/world_ground.hh>
 
 #include <algorithm>
@@ -120,11 +121,40 @@ namespace moppe::game {
         sheet.detail = nest->eggs == 1
                          ? "One egg in the nest"
                          : std::to_string (nest->eggs) + " eggs in the nest";
-      } else if (std::holds_alternative<FishingSpot> (subject)) {
+      } else if (const auto* spot = std::get_if<FishingSpot> (&subject)) {
         sheet.section = "AT THE WATER";
         sheet.copy = "Leave the bait out until the red float ducks under. "
                      "Click the float while the fish is biting to strike.";
-        sheet.detail = "E   Strike or reel in";
+        sheet.detail = spot->fill ? "Or fill the canteen at the bank"
+                                  : "E   Strike or reel in";
+      } else if (std::holds_alternative<Scoop> (subject)) {
+        sheet.section = "AT THE WATER";
+        sheet.copy = "Walk to the water's edge with an empty canteen. "
+                     "Filter the water in your pack before drinking.";
+        sheet.detail = "R   Fill, filter or drink";
+      } else if (const auto* meal = std::get_if<CookingPan> (&subject)) {
+        using M = Affordance::Moment;
+        sheet.section = "SUPPER";
+        if (meal->fish) {
+          sheet.detail = first_capital (fish_name (*meal->fish));
+          sheet.plate = FieldGuide::plate (*meal->fish);
+        }
+        const auto count = [&] (int n, const char* item) {
+          if (!n)
+            return;
+          if (!sheet.detail.empty ())
+            sheet.detail += "   /   ";
+          sheet.detail += std::to_string (n) + " " + item + (n > 1 ? "s" : "");
+        };
+        count (meal->eggs, "egg");
+        count (meal->mushrooms, "mushroom");
+        sheet.copy = meal->action.moment == M::busy
+                       ? "Still frying. Come back to the pan to turn or eat."
+                     : meal->action.moment == M::turn
+                       ? "Time to turn the pan. The cook will toss it soon."
+                     : meal->action.moment == M::burnt
+                       ? "The meal caught on the bottom. You can still eat it."
+                       : "Supper is ready. Eat it before it burns.";
       } else if (const auto* fire = std::get_if<Campfire> (&subject)) {
         sheet.section = "SUPPER";
         sheet.copy = "Lay a pan on the warm stones. Toss the food when it "
@@ -145,11 +175,11 @@ namespace moppe::game {
                        : "Choose another marked trunk. Trace the hammock "
                          "between them, then click to walk over and hang it.";
         sheet.detail = "2.6 to 6 m between trunks";
-      } else {
+      } else if (const auto* pair = std::get_if<HammockSite> (&subject)) {
         sheet.section = "SHELTER";
         sheet.copy = "A pair of trees with room for a hammock. Walk between "
                      "the trunks to hang it, then lie back under the canopy.";
-        sheet.detail = "R   Hang or pack the hammock";
+        sheet.detail = hammock_span_label (*pair) + " span   /   R   Hang";
       }
       return sheet;
     }
@@ -169,6 +199,10 @@ namespace moppe::game {
           return WheelAction::hammock;
       } else if (std::holds_alternative<FishingSpot> (subject)) {
         return WheelAction::cast_line;
+      } else if (std::holds_alternative<Scoop> (subject)) {
+        return WheelAction::canteen;
+      } else if (std::holds_alternative<CookingPan> (subject)) {
+        return WheelAction::skillet;
       } else if (const auto* fire = std::get_if<Campfire> (&subject)) {
         if (fire->provisions)
           return WheelAction::skillet;
@@ -178,7 +212,12 @@ namespace moppe::game {
       return {};
     }
 
-    std::string primary_word (WheelAction action) {
+    std::string primary_word (WheelAction action, const Subject& subject) {
+      if (const auto* meal = std::get_if<CookingPan> (&subject)) {
+        if (const auto* verb = camp_verb (meal->action))
+          return verb;
+        return "Check pan";
+      }
       if (action.kind == WheelAction::vehicle)
         return machine_kind (action.machine).take;
       if (action.kind == WheelAction::mushroom)
@@ -191,6 +230,21 @@ namespace moppe::game {
     }
   }
 
+  std::string hammock_span_label (const HammockSite& site) {
+    const auto span = (site.strap[1] - site.strap[0]).magnitude () -
+                      site.girth[0] - site.girth[1];
+    const auto dm = std::lround (meters_value (span) * 10.f);
+    return std::to_string (dm / 10) + "." + std::to_string (dm % 10) + " m";
+  }
+
+  CookingPan inspect_pan (const Pan& pan, play_time_t now) {
+    return { pan.since,
+             cooking_offer (supper_in_pan (pan, now)),
+             pan.has_fish ? std::optional { pan.fish.kind } : std::nullopt,
+             pan.eggs,
+             pan.count };
+  }
+
   std::string name_of (const Subject& subject) {
     if (const auto* machine = std::get_if<Machine> (&subject))
       return machine_labels[int (*machine)];
@@ -200,8 +254,12 @@ namespace moppe::game {
       return "Nest box";
     if (std::holds_alternative<FishingSpot> (subject))
       return "Fishing spot";
-    if (std::holds_alternative<Campfire> (subject))
-      return "Campfire";
+    if (std::holds_alternative<Scoop> (subject))
+      return "Water's edge";
+    if (const auto* fire = std::get_if<Campfire> (&subject))
+      return fire->beacon ? "Beacon" : "Campfire";
+    if (std::holds_alternative<CookingPan> (subject))
+      return "Frying pan";
     if (const auto* tree = std::get_if<HammockTree> (&subject)) {
       using enum render::ForestSpecies;
       switch (tree->species) {
@@ -234,7 +292,8 @@ namespace moppe::game {
     if (const auto* m = std::get_if<Machine> (&subject))
       return at + quantity_cast<isq::position_vector> (displacement (
                     Vec3 (0, *m == Machine::bike ? .68f : .45f, 0)));
-    if (std::holds_alternative<Campfire> (subject))
+    if (std::holds_alternative<Campfire> (subject) ||
+        std::holds_alternative<CookingPan> (subject))
       return at + quantity_cast<isq::position_vector> (
                     displacement (Vec3 (0, .45f, 0)));
     return at;
@@ -358,6 +417,7 @@ namespace moppe::game {
         back,
         inspect,
         use,
+        fill,
         walk,
         open_camp,
         browse,
@@ -376,6 +436,8 @@ namespace moppe::game {
         act
       };
       const auto primary = primary_for (subject);
+      const auto* water = std::get_if<FishingSpot> (&subject);
+      const bool bank = water || std::holds_alternative<Scoop> (subject);
       auto* tree = std::get_if<HammockTree> (&subject);
       bool choose_tree = false;
       const bool self = std::holds_alternative<Backpack> (subject);
@@ -414,17 +476,18 @@ namespace moppe::game {
         switch (page) {
         case dial:
           sheet.title = name_of (subject);
-          add (use, primary_word (*primary), *primary);
+          add (use, primary_word (*primary, subject), *primary);
+          if (water && water->fill)
+            add (fill, "Fill canteen", WheelAction::canteen);
           add (inspect, "Inspect", WheelAction::inspect);
-          add (walk,
-               std::holds_alternative<FishingSpot> (subject) ? "Walk to bank"
-                                                             : "Walk",
-               WheelAction::approach);
+          add (walk, bank ? "Walk to bank" : "Walk", WheelAction::approach);
           break;
         case notes:
           sheet = field_notes (subject);
           if (primary)
-            add (use, primary_word (*primary));
+            add (use, primary_word (*primary, subject));
+          if (water && water->fill)
+            add (fill, "Fill canteen");
           add (walk, "Walk over");
           break;
         case boards: {
@@ -589,6 +652,9 @@ namespace moppe::game {
           continue;
         case walk:
           decision = Decision { Decision::walk };
+          break;
+        case fill:
+          decision = Decision { Decision::fill };
           break;
         case use:
           if (tree) {

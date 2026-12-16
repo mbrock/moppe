@@ -95,6 +95,8 @@
 # MOPPE_POINT=1 MOPPE_WALK_CAMERA=chase to try 'click X Y' in points.
 # Try cruise --control 'wait 3' 'scroll 400 225 -5' 'wait 4'
 #   'scroll 400 225 8' to watch the verge at three zoom levels.
+# Map search takes real text events, e.g.
+#   --control 'tap M' 'wait 1' 'tap Enter' 'wait .2' 'text Öster'
 #
 # MOPPE_VIDEO_HEIGHT asks for more lines than the window has points, which
 # a 2x display can give: MOPPE_VIDEO_HEIGHT=1080 with --size 1232x693 is

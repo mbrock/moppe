@@ -37,6 +37,10 @@ MOPPE_TEST (remote_replays_zoom_and_pointer_buttons_in_display_points) {
       m_y = y;
       m_ticks = delta;
     }
+    void text_input (const char* utf8) override {
+      m_text = utf8;
+    }
+    std::string m_text;
     int m_scrolls = 0;
     points_t m_x {}, m_y {};
     platform::wheel_travel_t m_ticks {};
@@ -47,7 +51,8 @@ MOPPE_TEST (remote_replays_zoom_and_pointer_buttons_in_display_points) {
   std::ofstream (file) << "seq 1\nclick 7 11\nwait .5\n"
                           "scroll 1 4\nscroll 4 5 nan\n"
                           "scroll 400 225 -4.5\npress 10 5 middle\n"
-                          "release 20 30 middle\nclick 4 3 right\n";
+                          "release 20 30 middle\nclick 4 3 right\n"
+                          "text Södra Sjön\n";
   platform::RemoteControl remote (game, file.string ());
   remote.poll (platform::host_time (0));
   std::filesystem::remove (file);
@@ -63,6 +68,7 @@ MOPPE_TEST (remote_replays_zoom_and_pointer_buttons_in_display_points) {
     { Button::Secondary, true }, { Button::Secondary, false }
   };
   MOPPE_CHECK (game.m_buttons == expected);
+  MOPPE_CHECK (game.m_text == "Södra Sjön");
 }
 
 MOPPE_TEST (recorded_input_frame_needs_no_platform_event) {

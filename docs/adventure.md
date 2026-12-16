@@ -59,17 +59,23 @@ pack even when another pair happens to be closer.
 
 ## A place to stand and a place to cast
 
-Click a patch of open water, then **Cast a line**. The pick ray meets
+Click a patch of open water, then **Cast here**. The pick ray meets
 the still water surface. The float belongs at that point, while the
 walker's destination is the nearest suitable patch of bank along the
 approach. If already in range, turn and cast from here. If there is no
 dry place in range, there is no fishing offer. The ice and bridge deck
 are still solid ground. The casting check runs again at the bank.
 
+With an empty bottle, **Fill canteen** follows the near bank instead.
+Even water too shallow for the float may be deep enough to scoop from.
+The hiker stops on the bank, turns to the chosen patch and checks depth,
+ice and reach again. Open the pack to filter the water before drinking.
+
 When the float dips, click it or the **Strike!** prompt. The pan and
 hammock also have direct actions. Click the pan to turn the food
 when the time comes, then again to eat. At the hammock click the cloth
-to get up. Clicking the prompt uses the exact Slug bounds drawn for it,
+to lie down or get up, even if a mushroom is within reach.
+Clicking the prompt uses the exact Slug bounds drawn for it,
 with the same display insets as the rest of the HUD. A prompt carries
 the action that was painted. The game checks it again on click. An old
 **Strike!** cannot turn into a fresh cast or reel in the next line.
@@ -77,7 +83,10 @@ the action that was painted. The game checks it again on click. An old
 Press **I** or click the hiker, then **At hand**, for such things as
 lighting a fire, filtering water or packing the hammock. Commands on
 this page use the same check. Keyboard and pad shortcuts stay live
-during play. A companion's fire can cook your supper too.
+during play. Choose a companion's fire or a burning beacon to cook there.
+If you walk away while the food fries, click the pan to check what is in
+it and walk back. If the time to turn it passes on the way, the hiker
+waits beside the pan for you to choose whether to eat.
 
 For a capture with the real input path, `MOPPE_WALK_START_ONLY=1`
 uses a walk's starting position and equipment and leaves the controls
@@ -99,7 +108,11 @@ display points of motion, a held pointer pulls a moving destination
 along under the camera. Releasing pins it. A click on a road acquires
 the actual segment chosen by the road surface and stays attached even
 if the button remains down. Drag to leave, tap off the road or take
-over with a stick or WASD. Right-click hands back the bars and coasts.
+over with a stick or WASD. On foot the same hold and sweep steers
+the hiker. Drag with the right or middle button to orbit without
+giving up the route. A tap on the road beside the vehicle asks it
+to brake and pull right if the shoulder is clear. Click the machine
+once stopped to get out on a clear side.
 
 * `RoadSurface::link` recovers the original road and edge from the
   winning rendered segment. `RoadRide` moves a local cursor on that
