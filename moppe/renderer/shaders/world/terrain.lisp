@@ -468,6 +468,7 @@
   (shoulder :float)                ; segment shoulder width, metres
   (across :float)                  ; metres from the line, signed
   (along :float)                   ; metres along the road
+  (end-distance :vec2)             ; station from each end of this segment
   (dir :vec2)                      ; the way along, a unit vector over xz
   (centre :float)                  ; the line's height, metres
   (slope :vec2))                   ; the tread's rise per metre over xz
@@ -553,6 +554,7 @@
       :shoulder rp-shoulder
       :across rp-across
       :along (+ (swizzle rp-more :z) (* rp-share rp-length))
+      :end-distance (* (vec2 rp-share (- 1.0 rp-share)) rp-length)
       :dir rp-unit
       :centre (mix (swizzle rp-more :x) (swizzle rp-more :y) rp-share)
       :slope (+ (* rp-unit (lit-grade ,index rp-s rp-have rp-share
@@ -630,6 +632,36 @@
   (let* ((station-p (/ p (sqrt (+ (* p p) (* span span))))))
     (vec2 (* p station-p) (* station-p (- 2.0 (* station-p station-p))))))
 
+;;; Taper the approach across the width of the deck. Both bits means
+;;; the whole station is a short earthen link between two decks. The
+;;; two derivatives turn the normal with the top, including at the kerb.
+(define-shader-function bridge-approach (road flags raw)
+  (let* ((dir (road-point-dir road))
+         (side (vec2 (- 0.0 (swizzle dir :y)) (swizzle dir :x)))
+         (across (road-point-across road))
+         (slope (road-point-slope road))
+         (dist (road-point-end-distance road))
+         (start (= flags (uint 1)))
+         (span (clamp (+ (swizzle dist :x) (swizzle dist :y)) 0.01 4.0))
+         (run (if (= flags (uint 3)) 0.0
+                  (clamp (/ (if start (swizzle dist :x) (swizzle dist :y))
+                            span) 0.0 1.0)))
+         (width (max 0.01 (* 0.5 (road-point-shoulder road))))
+         (rim (clamp (- (/ (- (abs across) (road-point-half-width road))
+                            width) 1.0) 0.0 1.0))
+         (flat (- 1.0 (smoothstep 0.0 1.0 run)))
+         (hold (- 1.0 (smoothstep 0.0 1.0 rim)))
+         (w (* flat hold))
+         (layer (if (> (road-point-paved road) 0.5) 0.145
+                    (if (> (road-point-track road) 0.5) 0.015 0.030)))
+         (rise (- (+ (road-point-centre road) layer) raw))
+         (dr (* dir (/ (if start -6.0 6.0) span) run (- 1.0 run) hold))
+         (ds (* side (/ (if (> across 0.0) -6.0 6.0) width)
+                    rim (- 1.0 rim) flat)))
+    (vec4 (* rise w)
+          (+ (mix slope (* dir (dot dir slope)) w) (* rise (+ dr ds)))
+          w)))
+
 ;;; See RoadSurface::apply_apron. The same packed patch belongs to
 ;;; every arm at a junction, even if a different ribbon won the pixel.
 ;;; X adjusts height. YZ is the lit gradient. W fades the old ruts.
@@ -642,22 +674,27 @@
           (across (road-point-across ,road))
           (outer-edge (+ (road-point-half-width ,road)
                           (road-point-shoulder ,road)))
-          (link (only-where (and (> (road-point-found ,road) 0.5)
+          (data (only-where (and (> (road-point-found ,road) 0.5)
                                  (< (road-point-footpath ,road) 0.5)
                                  (< (abs across) (+ outer-edge 1.5)))
                     (uint 0)
                   (buffer-element road-index
                     (+ (road-data (max 0.0 (swizzle ,found :w)))
                        (uint 2))))))
-     (only-where (> link (uint 0)) empty-apron
-       (let* ((period (* (swizzle size :xy)
+     (only-where (> data (uint 0)) empty-apron
+       (let* ((link (logand data (uint 1073741823)))
+              (flags (shift-right data (uint 30)))
+              (period (* (swizzle size :xy)
                          (vec2 (swizzle scale :x) (swizzle scale :z))))
               (wrapped (- ,xz (* period (floor (/ ,xz period)))))
               (raw ,source)
               (edge (clamp (/ (- (abs across) outer-edge) 1.5) 0.0 1.0))
               (hold (- 1.0 (smoothstep 0.0 1.0 edge)))
-              (count (buffer-element road-index link)))
-         (counted-fold (j count before empty-apron)
+              (ramp (only-where (> flags (uint 0)) empty-apron
+                      (bridge-approach ,road flags raw)))
+              (count (only-where (> link (uint 0)) (uint 0)
+                       (buffer-element road-index link))))
+         (counted-fold (j count before ramp)
            (let* ((at (+ link (uint 1) (* (uint 5) j)))
                   (ref (buffer-element road-index at))
                   (rear (= (mod ref (uint 2)) (uint 1)))

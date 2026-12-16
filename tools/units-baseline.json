@@ -108,7 +108,7 @@
     "Roads & trails": {
       "share": 94.8,
       "files": 15,
-      "typed": 2166,
+      "typed": 2170,
       "raw_float": 103,
       "raw_vector": 17,
       "escapes": 469
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 64.1,
       "files": 129,
-      "typed": 2030,
+      "typed": 2033,
       "raw_float": 902,
       "raw_vector": 237,
       "escapes": 2274

@@ -446,17 +446,19 @@ build, test, and change the code; read this when working on a feature.
   tyre and the shader read the same fit from the road index. The joining
   lane's gravel reaches the asphalt across the mown verge.
   Paved ribbons carry 6.5 cm of asphalt over an 8 cm stone base.
-  The base slopes out through the shoulder and the approach meets
-  a bridge at deck height. The near terrain makes room
-  for the ribbon according to its mesh spacing. The ribbon's outer rows
+  The base slopes out through the shoulder. In the last four metres
+  before a bridge, the road crown and wheel ruts ease into the flat
+  cross-section of the deck. A shorter approach uses its full length.
+  The near terrain makes room for the ribbon according to its mesh
+  spacing. The ribbon's outer rows
   follow the field under the guardrail feet. Up close, the asphalt grain,
   patches and highway paint resolve in road coordinates. Gravel ruts share
   a profile with their shading and roughness, and forest tracks keep
   their grassy crowns. At a bridge, the nearest road and the deck
   over each triangle can differ. The mesh checks both in one bucket
   lookup, keeping the bank below the planks without filling the river.
-  The approach finishes at the height of the deck. Overlapping routes
-  can share one bridge or meet through gaps in the parapets.
+  Overlapping routes can share one bridge or meet through gaps in
+  the parapets.
   [Adventure view](adventure.md#one-gesture-one-steering-owner) has
   recording commands for sample roads.
 - The loop and the bus (`moppe/game/bus.*`): the planner searches two

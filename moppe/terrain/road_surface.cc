@@ -14,6 +14,9 @@ namespace moppe::terrain {
     constexpr float road_row = 0.0f, footpath_row = 1.0f, deck_row = 2.0f,
                     paved_row = 3.0f, track_row = 4.0f, faint_row = 5.0f;
 
+    // A segment can meet the level deck at either end or both.
+    constexpr auto deck_start = 1u << 30, deck_end = 1u << 31;
+
     // Signed pairs for lighting grades, junction axes and grades.
     std::uint32_t pack_slopes (grade_t x, grade_t z) {
       const auto half = [] (grade_t slope) {
@@ -306,6 +309,7 @@ namespace moppe::terrain {
     // One line of segments: its points, their heights (or none), each
     // segment's kind, and its per-tier half-width and shoulder.
     std::vector<grade_t> slopes;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> ramps;
     const auto lay = [&] (std::span<const plan_position_t> points,
                           std::span<const SurfaceElevation> heights,
                           const auto& kind_of,
@@ -366,10 +370,13 @@ namespace moppe::terrain {
           meters_value (kind == paved_row   ? asphalt + pavement_base
                         : kind == track_row ? 0.5f * gravel
                                             : gravel);
-        const auto h0 = height (i - 1) -
-                        (deck_at (i == 1 && wraps ? n - 1 : i - 1) ? depth : 0);
-        const auto h1 =
-          height (i) - (deck_at (i + 1 == n && wraps ? 1 : i + 1) ? depth : 0);
+        const bool start = deck_at (i == 1 && wraps ? n - 1 : i - 1);
+        const bool end = deck_at (i + 1 == n && wraps ? 1 : i + 1);
+        if (start || end)
+          ramps.emplace_back (
+            segment, (start ? deck_start : 0u) | (end ? deck_end : 0u));
+        const auto h0 = height (i - 1) - (start ? depth : 0);
+        const auto h1 = height (i) - (end ? depth : 0);
         slopes.push_back (length > meters_t {}
                             ? (h1 - h0) / meters_value (length) * grade[one]
                             : grade_t {});
@@ -504,6 +511,9 @@ namespace moppe::terrain {
     if (m_has_bridges)
       cut_parapets ();
     fit_aprons (network);
+    // Finish the junction lists before sharing the high bits of the link.
+    for (const auto& [segment, flags] : ramps)
+      m_index[directory + segment * words_per_segment + 2] |= flags;
   }
 
   std::size_t RoadSurface::bucket_at (plan_position_t wrapped) const {
@@ -906,6 +916,35 @@ namespace moppe::terrain {
     const auto tread = lane.half_width + lane.shoulder;
     if (d >= tread + blend)
       return;
+    // The survey already beds the middle of the approach into the
+    // planks. Unwind the crown and fill the ruts before the joint too.
+    // Use the same station as the bent, mitred approach, not distance
+    // to the centre of the abutment. See bridge-approach in terrain.lisp.
+    if (link & (deck_start | deck_end)) {
+      const auto i = rows_per_segment * lane.segment;
+      const auto& [ax, az, bx, bz] = m_rows[i];
+      const auto& info = m_rows[i + 1];
+      const auto length = cr::hypot (bx - ax, bz - az) * u::m;
+      const auto on = lane.along - info[2] * u::m;
+      const auto from = (link & deck_start) ? on : length - on;
+      const auto span = std::clamp (length, .01f * u::m, 4.f * u::m);
+      const auto flat = (link & deck_start) && (link & deck_end)
+                          ? 1.f
+                          : 1.f - road_smoothstep ({}, span, from);
+      // Tracks have decks a little wider than the lane. Start draining
+      // again halfway over the shoulder and leave its outer edge alone.
+      const auto half = std::max (.01f * u::m, .5f * lane.shoulder);
+      const auto hold = 1.f - road_smoothstep (lane.half_width + half,
+                                               lane.half_width + 2.f * half,
+                                               d);
+      if (flat * hold > 0.f)
+        lane.centre +=
+          (lane.centre + apron_depth (info[3]) - tread_height (lane)) *
+          (flat * hold);
+      link &= ~(deck_start | deck_end);
+      if (!link)
+        return;
+    }
     for (std::uint32_t k = 0; k < m_index[link]; ++k) {
       const auto* row = m_index.data () + link + 1 + apron_words * k;
       const auto ref = row[0] / 2;

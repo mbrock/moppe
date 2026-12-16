@@ -492,9 +492,10 @@ namespace moppe::terrain {
     // and their count. Three words per segment follow the directory.
     // The first gives the road's length in centimetres, zero for rings.
     // The second packs the lighting grades at its ends (low half first,
-    // biased by 32768 and scaled by 32767). The third is zero or an
-    // offset to a list of junctions (count, then five words each) after
-    // the bucket entries. See fit_aprons and terrain.lisp's road-apron.
+    // biased by 32768 and scaled by 32767). The third flags an approach
+    // to a deck at the start (bit 30) or end (bit 31). Its low 30 bits
+    // are zero or an offset to a list of junctions (count, then five words
+    // each) after the bucket entries. See fit_aprons and road-apron.
     static constexpr std::size_t rows_per_segment = 3;
     static constexpr std::size_t words_per_segment = 3;
 

@@ -511,8 +511,9 @@ MOPPE_TEST (
   MOPPE_CHECK (stone_edge > sample (station, edge + shoulder / 2));
   MOPPE_CHECK (abs (sample (station, edge + shoulder) - formation) < mm);
   for (const auto end : { 44.0f * u::m, 56.0f * u::m })
-    MOPPE_CHECK (abs (sample (end - 0.01f * u::m, 0.0f * u::m) -
-                      sample (end + 0.01f * u::m, 0.0f * u::m)) < mm);
+    for (const auto y : { 0.f * u::m, 1.8f * u::m, -1.8f * u::m, edge - mm })
+      MOPPE_CHECK (abs (sample (end - 0.01f * u::m, y) -
+                        sample (end + 0.01f * u::m, y)) < mm);
 }
 
 // A knoll of the floodplain under a bridge's span stands no higher than
@@ -1640,4 +1641,28 @@ MOPPE_TEST (junctions_do_not_overwrite_a_deck_or_a_separate_level) {
   for (const auto z : { 106.f, 107.f, 110.f })
     MOPPE_CHECK (ground_at (crossing, 100, z, 43) ==
                  ground_at (bank, 100, z, 43));
+}
+
+MOPPE_TEST (ruts_and_crossfall_unwind_before_both_ends_of_a_bridge) {
+  Road road { .tier = WayTier::ForestTrack };
+  for (const auto x : { 10.f, 20.f, 26.f, 27.f, 36.f })
+    road.points.push_back (plan_position (x, 50.f));
+  road.heights.assign (road.points.size (), elevation (12));
+  road.bridges = { { .first = 1, .last = 2 } };
+  RoadNetwork network;
+  network.roads = { road };
+  const RoadSurface surface (network, square (100.f));
+  const auto top = [&] (meters_t x, meters_t z) {
+    return surface.ground (plan_position (x, 50.f * u::m + z), elevation (7));
+  };
+  // A track deck extends past its lane. Even its kerb meets the bank
+  // flush, including when a short span limits the runout to one metre.
+  constexpr auto mm = .001f * u::m;
+  for (const auto x : { 20.f * u::m - mm, 26.f * u::m + mm })
+    for (const auto z :
+         { -.78f * u::m, .78f * u::m, -1.94f * u::m, 1.94f * u::m })
+      MOPPE_CHECK (abs (top (x, z) - elevation (12)) < mm);
+  for (const auto x : { 15.f * u::m, 28.f * u::m })
+    MOPPE_CHECK (top (x, meters_t {}) > top (x, .78f * u::m) + 10.f * mm);
+  MOPPE_CHECK (top (23.f * u::m, 2.f * u::m) == elevation (7));
 }
