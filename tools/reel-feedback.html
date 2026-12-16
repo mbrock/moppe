@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moppe · Commentary room</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face { font-family: Geomini; src: url(type.ttf) }
+:root {
+  color-scheme: dark; font: 15px -apple-system, system-ui, sans-serif;
+  --ink: #f7f3e7; --muted: #a4b2ad; --gold: #ffcd75; --red: #ff7261;
+  --bg: #101716; --line: #33423f; --soft: #202c29;
+}
+* { box-sizing: border-box }
+body { margin: 0; color: var(--ink); background: var(--bg) }
+[hidden] { display: none !important }
+button, select, a, input { font: inherit; color: inherit; accent-color: var(--gold) }
+button, select, a {
+  border: none; background: transparent; padding: 9px 13px;
+  border-radius: 8px; cursor: pointer; white-space: nowrap; text-decoration: none
+}
+button:hover, a:hover, select:hover { background-color: #30413e }
+button:disabled, select:disabled { opacity: .48; cursor: default }
+button:focus-visible, a:focus-visible, select:focus-visible,
+input:focus-visible, summary:focus-visible { outline: 2px solid var(--gold) }
+button, a, .row, label, header, footer { display: flex; align-items: center; gap: 9px }
+header, footer, .between { justify-content: space-between }
+header { gap: 24px; padding: 0 0 14px; flex-wrap: wrap }
+main {
+  width: min(96vw, 1700px, max(840px, (100dvh - 211px) * 1.7778));
+  margin: 18px auto 24px
+}
+#desk { background: var(--bg) }
+#desk:fullscreen { margin: 0 auto; padding: 15px; width: 100%; overflow: auto }
+#desk:fullscreen #screen { height: calc(100dvh - 199px) }
+#desk:fullscreen #brand, #desk:fullscreen .shortcuts { display: none }
+#brand { font: 32px/1 Geomini; letter-spacing: -1.6px; margin-right: 10px }
+#titles { padding: 3px; border-radius: 10px; background: #080f0d }
+#titles button { padding: 8px 13px; font-size: 14px; gap: 12px; font-weight: 500 }
+#titles [aria-pressed=true] { background: var(--soft); color: var(--gold) }
+#titles span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
+#mode, #device { border: 1px solid var(--line); padding-block: 8px; max-width: 24vw }
+#screen {
+  background: #090f0e; position: relative; margin-inline: auto;
+  display: flex; align-items: center; justify-content: center;
+  aspect-ratio: 16/9; width: 100%; max-height: max(45dvh, 100dvh - 211px);
+  border-radius: 10px; overflow: hidden; cursor: pointer
+}
+video { display: block; width: 100%; height: 100%; object-fit: contain; min-width: 0 }
+[data-mode=wide] #tall, [data-mode=tall] #wide { display: none }
+[data-mode=both] #wide { width: 75.96% }
+[data-mode=both] #tall { width: 24.04% }
+#screen[data-mode=tall] { background: #0c1211 }
+#badge {
+  position: absolute; top: 14px; left: 14px; border-radius: 6px;
+  padding: 7px 10px; background: #101716e8; font-size: 13px;
+  color: #ffe3db; pointer-events: none; font-weight: 600
+}
+#badge i, #record i { width: 10px; height: 10px; background: var(--red); border-radius: 50% }
+#record { background: var(--gold); color: #151f1c; font-weight: 650; height: 40px; padding: 0 18px }
+#record:hover { filter: brightness(1.09) }
+#record i { background: #9c3224; width: 11px; height: 11px }
+#record.live { background: var(--red); color: #240e0b }
+#record.live i { border-radius: 2px; background: currentColor }
+.track { width: 100%; position: relative; height: 23px; margin-top: 6px }
+input[type=range] { height: 23px; cursor: pointer; margin: 0 }
+#seek { width: 100%; appearance: none; background: transparent; position: absolute; top: 0 }
+#seek::-webkit-slider-runnable-track {
+  height: 5px; background: linear-gradient(to right, var(--gold) var(--pct), var(--line) var(--pct));
+  border-radius: 9px
+}
+#seek::-webkit-slider-thumb {
+  appearance: none; width: 13px; height: 13px; border-radius: 50%;
+  margin-top: -4px; background: var(--gold)
+}
+#pins { position: absolute; inset: 3px 6px; pointer-events: none }
+#pins i { width: 2px; height: 15px; position: absolute; background: #fff3da }
+svg { height: 19px; width: 19px; flex-shrink: 0; fill: none; stroke: currentColor;
+      stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round }
+#play, .icon { padding: 8px }
+#play { color: var(--gold); justify-content: center; min-width: 37px }
+#play svg { height: 22px; width: 22px }
+#clock, #elapsed { font-variant-numeric: tabular-nums; white-space: nowrap }
+#duration, .dim, .shortcuts, small { color: var(--muted) }
+#source { font: 14px Geomini; color: var(--gold); padding-left: 8px }
+#volume { width: 82px }
+footer { margin-top: 9px; border-top: 1px solid var(--line); padding-top: 12px; gap: 18px }
+footer, #saved, .feedback { flex-wrap: wrap }
+#status, .shortcuts, #device, #test, #mark, #message, #trackName { font-size: 13px }
+#status { line-height: 1.45; color: var(--muted) }
+#message { color: #ffbf9d; margin-block: 8px }
+#test, #mark, #saved a, #again { background: var(--soft) }
+#meter, #meter i { display: block; height: 7px; border-radius: 10px }
+#meter { background: #41504d; width: 72px; overflow: hidden }
+#meter i { background: #9bdfb8; width: 0%; transition: width 70ms linear }
+#saved { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px }
+#replay { background: var(--gold); color: #121b19; font-weight: 650 }
+#markers { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 9px }
+#markers button { font-size: 13px; padding: 6px 10px; color: var(--gold); background: var(--soft) }
+#markers:empty { display: none }
+@media (max-width: 1070px) {
+  header { gap: 8px }
+  .shortcuts { display: none }
+  #brand { font-size: 27px; margin-right: 0 }
+  #titles button { padding: 7px 9px }
+  #record { padding: 0 11px }
+  #device { max-width: 177px }
+  #tools { margin-left: auto }
+  footer { gap: 8px }
+}
+@media (max-width: 760px) {
+  #brand, #volume, #source, #titles span { display: none }
+  main { margin-top: 10px }
+  #titles { width: 100%; justify-content: space-evenly }
+  #titles button { flex-grow: 1; justify-content: center }
+  #tools { width: 100%; justify-content: space-between }
+  #mode { max-width: 138px }
+  #screen[data-mode=tall] { aspect-ratio: 9/16; max-height: 59dvh }
+  #device { max-width: 45vw }
+  .row { gap: 5px }
+  #clock { font-size: 13px }
+}
+</style>
+<main id="desk">
+  <header>
+    <div class="row"><div id="brand">moppe</div>
+      <nav class="row" id="titles" aria-label="Choose a cut"></nav>
+    </div>
+    <div id="tools" class="row">
+      <select id="mode" aria-label="Framing">
+        <option value="wide">Landscape</option>
+        <option value="tall">Portrait</option>
+        <option value="both">Compare</option>
+      </select>
+      <button id="record" disabled><i></i><span>Record &amp; play</span></button>
+    </div>
+  </header>
+  <div id="screen" data-mode="wide">
+    <video id="wide" playsinline preload="auto" aria-label="Landscape"></video>
+    <video id="tall" playsinline muted preload="auto" aria-label="Portrait"></video>
+    <div class="row" id="badge" hidden><i></i> REC <span id="elapsed">0:00</span></div>
+  </div>
+  <div class="track"><input id="seek" type="range" min="0" step="1" value="0"
+    aria-label="Movie frame"><div id="pins"></div></div>
+  <div class="row between">
+    <div class="row">
+      <button id="play" title="Play or pause the film (Space)" aria-label="Play"></button>
+      <button id="back" class="icon" title="Back 5 seconds (J)" aria-label="Back five seconds">
+        <svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/><path d="M14 8.5h-4v3h2a2 2 0 1 1-2 3.2"/></svg>
+      </button>
+      <span id="clock"><span id="position">0:00</span><span id="duration"></span></span>
+      <span id="source"></span>
+    </div>
+    <div class="row">
+      <button id="mark" title="Bookmark this frame (M)" hidden>＋ Mark</button>
+      <button id="sound" class="icon" title="Mute or restore the soundtrack" aria-label="Mute film">
+        <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+      </button>
+      <input id="volume" aria-label="Film volume" type="range" min="0" max="1" step=".01" value=".45">
+      <button class="icon" id="full" title="Full screen (F)" aria-label="Full screen">
+        <svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg>
+      </button>
+    </div>
+  </div>
+  <footer>
+    <div class="row feedback" id="inputs">
+      <select id="device" aria-label="Microphone"><option value="">Default microphone</option></select>
+      <button id="test">Check mic</button>
+      <div id="meter" aria-label="Microphone level" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><i></i></div>
+    </div>
+    <span id="status" role="status">Mic only · Saved on this Mac · Space pauses the film while you talk.</span>
+    <span class="shortcuts">J / L &nbsp; ±5s &nbsp; · &nbsp; M &nbsp; Mark</span>
+  </footer>
+  <div id="message" role="alert" hidden></div>
+  <div class="row" id="saved" hidden>
+    <a id="replay" target="_blank" rel="noopener" hidden>Watch reaction ↗</a>
+    <a id="listen" target="_blank" rel="noopener">Listen to mic ↗</a>
+    <button id="again">New pass</button>
+    <span class="dim" id="trackName"></span>
+  </div>
+  <nav id="markers" aria-label="Bookmarks"></nav>
+</main>
+<script type="module" src="player.js"></script>
+</html>
