@@ -18,6 +18,8 @@
 #include <moppe/game/lift_bridge.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/railway.hh>
+#include <moppe/game/sauna_model.hh>
+#include <moppe/game/sauna_site.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_ground.hh>
 
@@ -42,6 +44,7 @@ namespace moppe::game {
                  std::span<const std::string> route_names = {});
 
     PlacesPlan layout;
+    std::optional<SaunaSite> sauna;
     TrailheadBasePlan base;
     ConvivialPlacesPlan convivial;
     // The grading pads are shared by terrain, rendering and physics.
@@ -129,6 +132,15 @@ namespace moppe::game {
     ConvivialPlacesLandscape convivial_landscape;
     BusView bus_view;
     Railway railway;
+    SaunaModel sauna_model;
+
+    void sauna_obstacles (mov::TrunkField&) const;
+    void barrier (mov::TrunkField&, bool closed) const;
+    void draw_sauna (render::Renderer&,
+                     const FrameView&,
+                     const SaunaRoom&,
+                     bool shadows) const;
+    void light_sauna (FrameView&, const SaunaRoom&) const;
 
   private:
     std::uint64_t m_site_revision = 0;

@@ -11,6 +11,8 @@
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/police_car_render.hh>
 #include <moppe/game/rally_car_render.hh>
+#include <moppe/game/sauna_performance.hh>
+#include <moppe/game/sauna_seat.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/walker_render.hh>
@@ -155,13 +157,25 @@ namespace moppe::game {
                 time);
     }
 
-    if (player.walker && player.place_rest.kind != PlaceRest::Kind::none &&
-        player.place_rest_load > 0.5f * proportion[one]) {
-      figure::draw (
-        dl,
-        pose_place_rest (
-          player.place_rest, player.gaze_yaw, player.gaze_pitch, time),
-        player.outfit);
+    if (player.walker &&
+        show_place_rest (player.place_rest, player.place_rest_load)) {
+      // Use a nearby origin throughout contact, including the first step.
+      auto seat = player.place_rest;
+      auto walker = *player.walker;
+      const auto origin = seat.seat;
+      walker.position -= origin.delta_from_zero ();
+      seat.seat = {};
+      dl.push ();
+      dl.translate (origin);
+      figure::draw (dl,
+                    pose_place_visit (seat,
+                                      walker,
+                                      player.place_rest_load,
+                                      player.gaze_yaw,
+                                      player.gaze_pitch,
+                                      time),
+                    player.outfit);
+      dl.pop ();
       const auto& f = direction_value (player.place_rest.forward);
       const direction_t right = unit_direction (Vec3 (-f[2], 0.0f, f[0]));
       const position_t beside =
@@ -216,6 +230,16 @@ namespace moppe::game {
           plan (beside), mov::mesh_contact (surface, plan (beside)).height);
         render_basket_set_down (dl, floor, way, player.basket);
       }
+    } else if (player.walker && !player.hide_walker && player.performance) {
+      auto local = *player.walker;
+      local.position = {};
+      const auto pose =
+        pose_sauna_performance (local, time, *player.performance);
+      blob.under_walker (dl, surface, pose, player.walker->position);
+      dl.push ();
+      dl.translate (player.walker->position);
+      figure::draw (dl, pose, player.outfit);
+      dl.pop ();
     } else if (player.walker && !player.hide_walker) {
       render_walker (dl,
                      *player.walker,

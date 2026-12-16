@@ -42,6 +42,12 @@ namespace moppe::game {
       rest,
       pack,
       row,
+      sauna,
+      door,
+      flame,
+      log,
+      draft,
+      ladle,
       back
     } kind;
     Machine machine = Machine::bike;
@@ -154,6 +160,7 @@ namespace moppe::game {
       bool ferry = false;
       bool lake = false;
       bool ski_run = false;
+      bool sauna = false;
     };
     void vehicles (Machine initial, Destinations available);
     void close () {

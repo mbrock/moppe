@@ -89,6 +89,18 @@ namespace moppe::game {
       return "Hiking boots";
     case pogo:
       return "Pogo stick";
+    case sauna:
+      return "Wood-fired sauna";
+    case door:
+      return "Door";
+    case flame:
+      return "Light the stove";
+    case log:
+      return "Firewood";
+    case draft:
+      return "Air vent";
+    case ladle:
+      return "Pour water";
     case station:
       return "Central station";
     case ferry:
@@ -251,7 +263,7 @@ namespace moppe::game {
       return 2;
     if (m_page == travel)
       return 7 + int (m_available.ferry) + int (m_available.lake) +
-             int (m_available.ski_run);
+             int (m_available.ski_run) + int (m_available.sauna);
     return 8;
   }
 
@@ -266,6 +278,8 @@ namespace moppe::game {
       return i == 0 ? WheelAction (WheelAction::back)
                     : wheel_detail::main_items[m_parent];
     // Pack optional destinations directly after the station.
+    if (m_page == travel && m_available.sauna && i == count () - 1)
+      return WheelAction::sauna;
     if (m_page == travel && i >= 7 + int (m_available.ferry))
       return m_available.lake && i == 7 + int (m_available.ferry)
                ? WheelAction::lake

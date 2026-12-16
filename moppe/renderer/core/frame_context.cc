@@ -3,6 +3,7 @@
 // pass timings.
 
 #include <moppe/environment.hh>
+#include <moppe/nhal/shader_units.hh>
 #include <moppe/renderer/core/frame_context.hh>
 
 #include <algorithm>
@@ -646,14 +647,28 @@ namespace moppe::nhal::core {
       m_params.bloom ? 1.0f : 0.0f
     };
     present.sun_glare = sun_glare;
+    const auto& room = m_params.cutaway;
+    if (room.amount > 0.0f * proportion[one]) {
+      // The rays start at the actual eye, including its sub-grid remainder.
+      // Only small displacements reach the shader, even on a large map.
+      const displacement_t centre =
+        room.centre - m_params.camera_pos - m_params.eye_residual;
+      const auto& f = direction_value (room.forward);
+      present.set_cutaway (
+        x_of (centre), z_of (centre), room.amount, room.door);
+      present.set_cut_basis (
+        f[0], f[2], render::camera_near_m * u::m, render::camera_far_m * u::m);
+    }
     const Texture bloom_tex =
       m_params.bloom && run_bloom ? run_bloom (present) : bloom_fallback;
     open_display (Load::clear);
     m_device->set_pipeline (m_present);
     m_device->set_uniforms (0, present);
     m_device->set_buffer (1, m_exposure_value);
+    m_device->set_buffer (2, m_frame_block);
     m_device->set_texture (0, m_image);
     m_device->set_texture (1, bloom_tex ? bloom_tex : m_black);
+    m_device->set_texture (2, m_scene_depth);
     m_device->draw (3);
   }
 

@@ -489,7 +489,47 @@ namespace moppe::nhal::core {
         previous = found->second;
       m_current_models[motion_id] = model;
     }
+    if (model.dissolve > proportion_t {}) {
+      if (model.dissolve < 1.f * proportion[one])
+        for (const auto& run : m.runs) {
+          const auto* texture = static_cast<const NhalTexture*> (run.texture);
+          m_covers.push_back (
+            { {},
+              {},
+              m.shared_from_this (),
+              texture ? texture->shared_from_this () : nullptr,
+              run,
+              model,
+              previous });
+        }
+      return;
+    }
     draw_runs ({}, &m, m.runs, model, previous);
+  }
+
+  // Composite a solid assembly over an already lit scene. First find
+  // its nearest skin, otherwise a roof with boards, seams, insulation
+  // and a ceiling fades at four different speeds. While the wall is
+  // dissolving, leave the room's motion and material guides intact.
+  void ScenePass::draw_covers () {
+    if (m_covers.empty ())
+      return;
+    m_frame.open_scene ();
+    for (bool mask : { true, false })
+      for (const GlassRun& g : m_covers) {
+        auto state = g.run.state;
+        if (mask && (state.glass || !state.depth_write))
+          continue;
+        state.depth_write = mask;
+        state.blend = !mask;
+        draw_runs (g.vertices,
+                   g.mesh.get (),
+                   std::span (&g.run, 1),
+                   g.model,
+                   g.previous,
+                   uber (state, mask));
+      }
+    m_covers.clear ();
   }
 
   void ScenePass::draw_model_glass () {
@@ -540,6 +580,7 @@ namespace moppe::nhal::core {
         rain > 0.0f * scale_factor[one])
       m_frame.open_scene ();
     draw_model_glass ();
+    draw_covers ();
     if (rain > 0.0f * scale_factor[one]) {
       // The rain, last in the scene so it falls in front of everything it
       // does not pass behind: 1 is a drizzle, and heavier rain is more
@@ -763,10 +804,10 @@ namespace moppe::nhal::core {
            std::abs (m_frame.params ().proj.at (1, 1));
   }
 
-  Pipeline ScenePass::uber (const render::DrawState& state) {
+  Pipeline ScenePass::uber (const render::DrawState& state, bool mask) {
     const int key = (state.blend ? 1 : 0) | (state.additive ? 2 : 0) |
                     (state.depth_test ? 4 : 0) | (state.depth_write ? 8 : 0) |
-                    (state.cull ? 16 : 0);
+                    (state.cull ? 16 : 0) | (mask ? 32 : 0);
     Pipeline& pipeline = m_uber[key];
     if (pipeline)
       return pipeline;
@@ -781,8 +822,9 @@ namespace moppe::nhal::core {
     desc.blend[0] = state.additive ? Blend::additive
                     : state.blend  ? Blend::alpha
                                    : Blend::none;
+    desc.preserve_color[0] = mask;
     desc.preserve_color[1] =
-      !state.depth_write && (state.blend || state.additive);
+      mask || (!state.depth_write && (state.blend || state.additive));
     desc.depth_format = Format::d32_float;
     desc.depth_compare =
       state.depth_test ? CompareOp::greater_equal : CompareOp::always;
@@ -826,6 +868,7 @@ namespace moppe::nhal::core {
     draw.normal_x = { cof (0, 0), cof (0, 1), cof (0, 2), 0 };
     draw.normal_y = { cof (1, 0), cof (1, 1), cof (1, 2), 0 };
     draw.normal_z = { cof (2, 0), cof (2, 1), cof (2, 2), 0 };
+    draw.normal_z[3] = 1.f - model.dissolve.numerical_value_in (one);
     draw.normal_x[3] = streamed_before ? 1.0f : 0.0f;
     draw.normal_y[3] = !mesh || mesh->wind ? 1.0f : 0.0f;
     const Transient block = device.allocate (sizeof draw);

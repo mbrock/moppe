@@ -456,6 +456,15 @@ namespace moppe {
       BoulderLandscape m_boulders;
       // What stands at the ends of the roads, and what lives there.
       WorldPlaces m_places;
+      void visit_sauna (bool film = false);
+      void step_sauna (InputFrame& input, seconds_t dt);
+      void frame_sauna (FrameViewInput& input) const;
+      bool sauna_key (platform::Key, bool pad);
+      bool tend_sauna (SaunaAction);
+      bool choose_sauna (SaunaIntent);
+      bool sauna_walk (InputFrame&, seconds_t, displacement_t);
+      bool sauna_seat (bool);
+      void draw_sauna_effects_layer (render::Renderer&, const FrameView&);
       MushroomPatch m_mushrooms;
       // Scratch for the basket's contents as drawn.
       std::vector<MushroomSite> m_basket_contents;
@@ -515,6 +524,8 @@ namespace moppe {
         std::optional<Affordance> in_hand;
         RideTap ride = RideTap::go;
       };
+      std::optional<PointTarget>
+      sauna_target (position_t eye, direction_t ray, meters_t depth) const;
       struct PointPlay {
         bool enabled = false, reel = false, cruise = false;
         bool orbiting = false, hovering = false, released = false;

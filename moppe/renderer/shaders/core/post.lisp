@@ -180,7 +180,15 @@
   (defparameter *present*
     '((grade :vec4)                ; exposure bias, 1 when the drawable is
                                    ; 8-bit, seconds, bloom strength
-      (sun-glare :vec4))))         ; the sun's uv, its visibility, aspect
+      (sun-glare :vec4)            ; the sun's uv, its visibility, aspect
+      (cutaway :vec4               ; eye-relative centre XZ, fade, open door
+       :components ((:x :quantity :distance :unit :metre)
+                    (:y :quantity :distance :unit :metre)
+                    (:z :quantity :proportion :unit :one)
+                    (:w :quantity :proportion :unit :one)))
+      (cut-basis :vec4             ; outward XZ, near and far planes
+       :components ((:z :quantity :distance :unit :metre)
+                    (:w :quantity :distance :unit :metre))))))
 
 ;;; Auto-exposure, on the GPU alone: 256 wide taps of the resolved image,
 ;;; log-averaged, ease the stored exposure toward mid-grey -- clamped to
@@ -1189,6 +1197,59 @@
   (vec3 (expt (swizzle c :x) 0.4545454) (expt (swizzle c :y) 0.4545454)
         (expt (swizzle c :z) 0.4545454)))
 
+;;; Let a little colour spill over the threshold and beyond the glazing.
+;;; Penumbra widens out from the jambs and dies away over the landing.
+(define-shader-function cut-spill (x out centre half-width reach)
+  (let* ((spread (+ 0.10 (* out 0.26)))
+         (edge (- (abs (- x centre)) half-width)))
+    (* (- 1.0 (smoothstep (* -1.0 spread) spread edge))
+       (- 1.0 (smoothstep 0.0 reach out)))))
+
+;;; Reconstruct from the actual jittered depth texel. Keep the unnormalised
+;;; ray since view-depth is distance along the optical axis. The axes turn
+;;; with the building, so the floor stays put during an orbit or a zoom.
+(define-shader-abstraction outside-room ()
+  `(let* ((size (swizzle temporal :xy))
+          (shift (* (swizzle temporal :zw) (vec2 0.5 -0.5)))
+          (at (clamp (floor (* (+ uv shift) size)) (vec2 0.0 0.0)
+                     (- size (vec2 1.0 1.0))))
+          (z (swizzle (texel-load scene-depth (uvec2 at)) :x)))
+     (only-where (and (> z 1e-6) (<= z 1.0)) 1.0
+       (let* ((depth (representation
+                      (view-depth z (swizzle cut-basis :z)
+                                    (swizzle cut-basis :w))))
+              (st (- (/ (+ at (vec2 0.5 0.5)) size) shift))
+              (ray (+ (swizzle view-forward :xz)
+                      (* (swizzle view-right :xz)
+                         (- (* 2.0 (swizzle st :x)) 1.0))
+                      (* (swizzle view-up :xz)
+                         (- 1.0 (* 2.0 (swizzle st :y))))))
+              (p (- (* depth ray) (swizzle (representation cutaway) :xy)))
+              (f (swizzle (representation cut-basis) :xy))
+              (x (dot p (vec2 (swizzle f :y) (* -1.0 (swizzle f :x)))))
+              (front (dot p f))
+              (edge (max (- (abs x) 2.40) (- (abs front) 1.90)))
+              (out (max 0.0 (- front 1.90)))
+              (door (clamp (representation (swizzle cutaway :w)) 0.0 1.0))
+              (spill (* (smoothstep 1.78 1.90 front)
+                        (max (* 0.92 door (cut-spill x out 1.50 0.47 3.40))
+                             (* 0.48 (cut-spill x out -0.675 1.325 2.40))))))
+         (* (smoothstep -0.04 0.20 edge) (- 1.0 spill))))))
+
+;;; A small four-tap shoulder around the normal centre sample. Keep the
+;;; interior and HUD sharp; scale the blur with the display, not the
+;;; dynamic resolution of the underlying scene.
+(define-shader-abstraction soften-exterior ()
+  `(let* ((size (swizzle temporal-blend :zw))
+          (r (clamp (* 0.00155 (swizzle size :y)) 1.0 3.5))
+          (a (/ (vec2 r r) size))
+          (b (* a (vec2 1.0 -1.0)))
+          (neighbours (+ (sample-level image linear-clamp (+ uv a) 0.0)
+                         (sample-level image linear-clamp (- uv a) 0.0)
+                         (sample-level image linear-clamp (+ uv b) 0.0)
+                         (sample-level image linear-clamp (- uv b) 0.0))))
+     (mix sharp (* 0.25 (swizzle neighbours :rgb)) (* 0.72 outside))))
+
 ;;; Present: snow-aware adapted HDR exposure, soft HDR bloom, AgX filmic
 ;;; tonemapping, crisp Nordic cool-shadow / clean-white-highlight punch,
 ;;; vibrance, subtle animated grain, and light vignette.
@@ -1198,11 +1259,16 @@
      :outputs ((color :vec4 :location 0))
      :resources ((present :uniform-block :binding 0 :members #.*present*)
                  (exposure :storage-buffer :binding 1 :element :float)
+                 (frame :uniform-block :binding 2 :members #.*frame*)
                  (image :texture-2d :binding 0)
                  (bloom :texture-2d :binding 1)
+                 (scene-depth :depth-texture-2d :binding 2)
                  (linear-clamp :sampler :binding 0)))
   (let* ((adapted (* (buffer-element exposure (uint 0)) (swizzle grade :x)))
-         (lit (swizzle (sample image linear-clamp uv) :rgb))
+         (sharp (swizzle (sample image linear-clamp uv) :rgb))
+         (amount (clamp (representation (swizzle cutaway :z)) 0.0 1.0))
+         (outside (only-where (> amount 0.0) 0.0 (* amount (outside-room))))
+         (lit (only-where (> outside 0.0) sharp (soften-exterior)))
          ;; A crisp solar halo when looking directly toward the sun.
          (from-sun (* (- uv (swizzle sun-glare :xy))
                       (vec2 (swizzle sun-glare :w) 1.0)))
@@ -1244,7 +1310,14 @@
          (speck (* (- grain 0.5)
                    (* 0.016 (- 1.0 (* 0.70 (dot vibrant
                                                 (vec3 0.2126 0.7152 0.0722)))))))
-         (grained (+ vibrant (vec3 speck speck speck)))
+         ;; A cool, low-contrast print of the outside world. Compress
+         ;; after AgX so even bright reflections remain subordinate.
+         (printed (only-where (> outside 0.0) vibrant
+                    (let* ((ink (+ (vec3 0.026 0.038 0.054)
+                                   (* (vec3 0.255 0.298 0.330) luma)
+                                   (* vibrant 0.084))))
+                      (mix vibrant ink outside))))
+         (grained (+ printed (vec3 speck speck speck)))
          (centred (* (- uv (vec2 0.5 0.5)) (vec2 1.0 0.72)))
          (vignette (- 1.0 (* 0.08 (smoothstep 0.24 0.74
                                               (dot centred centred)))))

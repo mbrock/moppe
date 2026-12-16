@@ -114,3 +114,47 @@ joint = np.exp(-(edge/.0055)**2)
 spall = np.exp(-(edge/.014)**2) * np.maximum(0, noise(98, 97))
 save("apron-concrete", 227 + 9*noise(7, 9) + 10*noise(88, 85) -
      75*joint - 48*spall, .002*noise(88, 85) - .010*joint - .006*spall)
+
+# A planed spruce board. Viewed obliquely in grazing lamplight the
+# broad grain should still describe the tree after the small fibres
+# have dropped out of the mip chain. Local knots are closed eyes, with
+# a tail in the grain above and a resin streak below.
+rng = np.random.default_rng(92173)
+bow = .017*noise(4, 3) + .008*noise(11, 5) + .0013*noise(32, 19)
+core = np.zeros_like(u)
+whorl = np.zeros_like(u)
+resin = np.zeros_like(u)
+for x, y, width, length in ((.09, .3, .058, .047), (.53, .42, .067, .055),
+                            (.31, .75, .035, .039), (.84, .92, .048, .04),
+                            (.68, .01, .029, .042)):
+    dx = (u - x + .5) % 1 - .5
+    dy = (v - y + .5) % 1 - .5
+    r = np.hypot((dx - .18*dy)/width, dy/length)
+    bow -= np.tanh((dx - .18*dy)/.022)*width*np.exp(-r*r*.30)
+    core += np.exp(-r*r*5)
+    whorl += np.exp(-r*r*.8)*(.5 + .5*np.cos(23*r))**3
+    resin += np.exp(-((dx-.18*dy)*135)**2 - (dy/.127)**2)
+w = u + bow
+bands = np.cos(2*np.pi*(21*w + .23*noise(7, 3, w, v)))
+growth = np.maximum(0, bands)**4
+strand = noise(108, 8, w, v)
+shake = np.maximum(0, strand-.49)*np.maximum(0, noise(6, 8))
+patina = noise(16, 5, w, v)*12 + noise(4, 3)*10
+height = .002*strand - .0028*growth - .0032*whorl - .018*shake
+save("sauna-spruce", 222 + patina + 17*strand - 48*growth -
+     94*core - 56*whorl + 26*resin - 140*shake, height)
+
+# End grain is never wrapped around the four long faces. A fresh cut
+# across a post shows annular rings, saw marks and radial drying checks.
+x = u - .50 + .016*noise(4, 5)
+y = v - .49 + .019*noise(5, 6)
+radius = np.hypot(x, y)
+late = np.maximum(0, np.cos(2*np.pi*(30*radius + .08*noise(22, 23))))**3
+angle = np.arctan2(y, x)
+fracture = np.zeros_like(u)
+for a in (-2.3, -.75, .8, 1.84):
+    gap = np.abs(np.sin((angle-a)*.5))*radius
+    fracture += np.exp(-(gap/.0031)**2)*np.clip((.46-radius)*9, 0, 1)
+marks = noise(2, 99) + noise(113, 109)
+save("sauna-end", 222 - 51*late - 134*fracture + 12*marks -
+     32*np.exp(-radius*7), .001*marks - .002*late - .008*fracture)

@@ -16,6 +16,7 @@
 #include <moppe/game/parking.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
+#include <moppe/game/sauna_seat.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/wildfire.hh>
@@ -299,6 +300,8 @@ namespace moppe::game {
     mine.gaze_pitch = camp.gaze_pitch;
     mine.place_rest = camp.place_rest;
     mine.place_rest_load = place_rest_load (camp, state.m_total_time);
+    if (state.m_sauna.seated && camp.resting)
+      mine.sauna_pace = state.m_day_haste;
     mine.hearth_laid = hearth_laid (camp);
     mine.hearth = camp.hearth;
     mine.fire_burn = fire_burn (camp, state.m_total_time);
@@ -824,7 +827,8 @@ namespace moppe::game {
                               const WorldGround& ground,
                               bool day_turning,
                               seconds_t interval,
-                              WildfireSystem* wildfire) {
+                              WildfireSystem* wildfire,
+                              const SaunaSite* sauna) {
     if (!link)
       return;
     const link_time_t now = link->now ();
@@ -845,6 +849,9 @@ namespace moppe::game {
         continue;
       rebase_snapshot (*peer.snapshot, subject, period);
       CompanionSnapshot& theirs = *peer.snapshot;
+      if (sauna)
+        theirs.place_rest.stepped =
+          on_sauna_bench (theirs.place_rest, *sauna, period);
       // Solve the grip against the interpolated feet and skillet.
       if (theirs.pan_on && theirs.walker && !theirs.lying_down () &&
           theirs.place_rest.kind == PlaceRest::Kind::none)
@@ -979,7 +986,28 @@ namespace moppe::game {
         std::max (0.0f * u::s, outgoing_chat_hold - interval);
     }
 
-    link->send (std::move (mine), pose_clock);
+    link->send (std::move (mine), pose_clock, &session.logic ().m_sauna);
+  }
+
+  void Companionship::stage_sauna (const std::optional<SaunaSite>& site,
+                                   const SaunaRoom& local,
+                                   plan_extent_t period) {
+    SaunaCast next;
+    if (link && site)
+      for (const auto& peer : peers) {
+        if (!peer.snapshot || peer.snapshot->mode != Doing::on_foot () ||
+            peer.snapshot->place_rest.kind != PlaceRest::Kind::none)
+          continue;
+        SaunaRoom visitor;
+        if (!link->sample_sauna (
+              peer.player, peer.track.picture_time (), visitor))
+          continue;
+        visitor.heat = local.heat;
+        if (const auto pose =
+              sauna_performance (site, visitor, peer.snapshot->walker, period))
+          next.offer (peer.player, *pose, local, sauna_cast);
+      }
+    sauna_cast = next;
   }
 
   void Companionship::draw (render::Renderer& r,
@@ -1091,6 +1119,7 @@ namespace moppe::game {
           pan_motion (Pan::frying * theirs.pan_cooked.numerical_value_in (one),
                       theirs.pan_turn),
         .walker = draw_walker ? &*theirs.walker : nullptr,
+        .performance = sauna_cast.performing (peer.player),
         .basket = basket,
         .pick_base = draw_walker
                        ? pick_origin (mushrooms, *theirs.walker, visible)
@@ -1115,12 +1144,14 @@ namespace moppe::game {
           length (plan (theirs.walker->position) -
                   plan (frame.camera.position)) >= 70.f * u::m)
         continue;
-      if (theirs.place_rest_load > .5f * proportion[one])
+      if (show_place_rest (theirs.place_rest, theirs.place_rest_load))
         figure::cast_shadow (r,
-                             pose_place_rest (theirs.place_rest,
-                                              theirs.gaze_yaw,
-                                              theirs.gaze_pitch,
-                                              frame.lighting.time));
+                             pose_place_visit (theirs.place_rest,
+                                               *theirs.walker,
+                                               theirs.place_rest_load,
+                                               theirs.gaze_yaw,
+                                               theirs.gaze_pitch,
+                                               frame.lighting.time));
       else if (theirs.hung && theirs.hammock_load > .001f * proportion[one])
         figure::cast_shadow (
           r,
@@ -1132,6 +1163,10 @@ namespace moppe::game {
             *theirs.walker,
             theirs.hammock_load,
             { &ground.surface (), &ground.trunks }));
+      else if (const auto* pose = sauna_cast.performing (theirs.player))
+        figure::cast_shadow (
+          r,
+          pose_sauna_performance (*theirs.walker, frame.lighting.time, *pose));
       else
         figure::cast_shadow (
           r,

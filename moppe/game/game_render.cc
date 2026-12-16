@@ -65,6 +65,8 @@ namespace moppe {
       auto input = frame_view_input (aspect.numerical_value_in (one));
       FrameView frame = compose_frame_view (input);
       const bool on_moon = logic ().m_on_moon;
+      m_company.stage_sauna (
+        m_places.sauna, logic ().m_sauna, places_period ());
       const bool teleport_cut = std::exchange (m_teleport_cut, false);
       const bool story_cut = m_letters.cut ();
       if (on_moon || teleport_cut || story_cut ||
@@ -119,6 +121,7 @@ namespace moppe {
         m_company.light_fire (frame);
         m_places.light_beacons (frame, logic ().m_beacon_burn);
         m_places.light_barn (frame);
+        m_places.light_sauna (frame, logic ().m_sauna);
         m_wildfire.light_scene (frame, frame.lighting.time, places_period ());
         if (selected.scene != PlayScene::customizer)
           light_traffic (frame,
@@ -198,6 +201,19 @@ namespace moppe {
                                 selected.scene == PlayScene::opening);
       m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
+      if (!on_moon && m_places.sauna && logic ().m_sauna.revealed ()) {
+        const auto& site = *m_places.sauna;
+        params.cutaway = {
+          .centre = terrain::nearest_image (
+            site.at, frame.camera.position, places_period ()),
+          .forward = site.forward,
+          .amount =
+            smoothstep (
+              .36f, 1.f, logic ().m_sauna.inside.numerical_value_in (one)) *
+            proportion[one],
+          .door = logic ().m_sauna.door
+        };
+      }
       if (selected.scene == PlayScene::letter &&
           frame.depth_of_field.max_blur > points_t {}) {
         params.sight_depth = std::max (

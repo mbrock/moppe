@@ -11,6 +11,8 @@
 #include <moppe/game/grass_floors.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
+#include <moppe/game/sauna_performance.hh>
+#include <moppe/game/sauna_seat.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/vehicle_lights.hh>
 #include <moppe/game/walker_render.hh>
@@ -159,6 +161,8 @@ namespace moppe {
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.landscape.cast_shadows (r, frame.camera.position);
       m_places.base_landscape.cast_shadows (r, frame.camera.position);
+      m_places.draw_sauna (
+        r, frame, m_company.sauna_cast.scene (logic ().m_sauna), true);
       m_signs.cast_shadow (r);
       const FrameActors& actors = frame.actors;
       cast_fleet (r,
@@ -185,6 +189,9 @@ namespace moppe {
                       true);
       const auto& camp = logic ().m_camp;
       const auto load = hammock_load (camp, logic ().m_total_time);
+      const auto sitting = place_rest_load (camp, logic ().m_total_time);
+      const auto pour = sauna_performance (
+        m_places.sauna, logic ().m_sauna, actors.walker, places_period ());
       if (m_boarding.figure) {
         figure::cast_shadow (r, m_boarding.figure->for_shadow ());
       } else if (actors.walker && camp.hung && load > .001f * proportion[one]) {
@@ -198,14 +205,18 @@ namespace moppe {
             *actors.walker,
             load,
             { &surface (), &m_trunk_field }));
-      } else if (actors.walker &&
-                 place_rest_load (camp, logic ().m_total_time) >
-                   .5f * proportion[one]) {
+      } else if (actors.walker && show_place_rest (camp.place_rest, sitting)) {
         figure::cast_shadow (r,
-                             pose_place_rest (camp.place_rest,
-                                              camp.gaze_yaw,
-                                              camp.gaze_pitch,
-                                              frame.lighting.time));
+                             pose_place_visit (camp.place_rest,
+                                               *actors.walker,
+                                               sitting,
+                                               camp.gaze_yaw,
+                                               camp.gaze_pitch,
+                                               frame.lighting.time));
+      } else if (actors.walker && pour) {
+        figure::cast_shadow (
+          r,
+          pose_sauna_performance (*actors.walker, frame.lighting.time, *pour));
       } else if (actors.walker && !actors.walker->swimming) {
         const Basket& basket = logic ().m_basket;
         figure::cast_shadow (
@@ -411,6 +422,8 @@ namespace moppe {
       const bool in_the_way = over_pan && actors.walker &&
                               length (plan (actors.walker->position) -
                                       plan (camp.pan.place)) < .56f * u::m;
+      const auto pour = sauna_performance (
+        m_places.sauna, logic ().m_sauna, actors.walker, places_period ());
       const PlayerRenderState local_player {
         .owner_slot = 0,
         .outfit = m_company.outfit,
@@ -449,6 +462,7 @@ namespace moppe {
           pan_motion (seconds_between (now, camp.pan.since), camp.pan.turn_at),
         .walker =
           actors.walker && !m_boarding.figure ? &*actors.walker : nullptr,
+        .performance = pour ? &*pour : nullptr,
         .basket = m_basket_contents,
         .pick_base =
           actors.walker
@@ -467,6 +481,8 @@ namespace moppe {
                    local_player);
 
       m_places.draw (r, m_world_dl, frame, logic ());
+      m_places.draw_sauna (
+        r, frame, m_company.sauna_cast.scene (logic ().m_sauna), false);
       const auto& garage = m_places.base.vehicle_garage;
       if (garage.valid &&
           length (terrain::torus_offset (plan (garage.at),
@@ -610,6 +626,23 @@ namespace moppe {
       const auto eye = plan (frame.camera.position);
       GrassFloors floors (
         undergrowth, frame.camera.position, m_places.layout.period);
+      if (const auto& hut = m_places.sauna) {
+        floors.add (
+          hut->at, hut->forward, 2.6f * u::m, 2.8f * u::m, {}, .825f * u::m);
+        floors.add (
+          hut->world (displacement (-2.55f * u::m, meters_t {}, 2.96f * u::m)),
+          hut->forward,
+          2.15f * u::m,
+          1.13f * u::m);
+        if (hut->landing > meters_t {})
+          floors.add (hut->world (displacement (sauna_layout::landing_x,
+                                                meters_t {},
+                                                sauna_layout::deck_end +
+                                                  .5f * hut->landing)),
+                      hut->forward,
+                      .82f * u::m,
+                      .5f * hut->landing);
+      }
       const auto stations = m_places.rail.stops ();
       for (std::size_t i = 0; i < stations.size (); ++i) {
         const auto& stop = stations[i];
@@ -978,6 +1011,8 @@ namespace moppe {
                                         const FrameView& frame) {
       const FrameVisibility& visibility = frame.visibility;
 
+      if (!logic ().m_on_moon)
+        draw_sauna_effects_layer (r, frame);
       // Sun shafts march the camera-local shadow map, so the beams carry
       // the same tree and terrain shapes as the ground shadows. Underwater
       // frames get their own grade instead. Both shade the jittered scene,

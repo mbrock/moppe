@@ -279,6 +279,29 @@ namespace moppe::game {
     if (std::holds_alternative<HammockSite> (subject) ||
         std::holds_alternative<HungBed> (subject))
       return "Hammock";
+    if (const auto* room = std::get_if<SaunaOffer> (&subject)) {
+      const auto temperature = [&] {
+        return "  " +
+               std::to_string (
+                 std::lround (sauna_degrees (room->temperature))) +
+               " °C";
+      };
+      switch (room->fixture) {
+      case SaunaOffer::left:
+      case SaunaOffer::right:
+        return "Porch chair";
+      case SaunaOffer::sill:
+        return "Sauna door";
+      case SaunaOffer::block:
+        return "Woodpile";
+      case SaunaOffer::stove:
+        return "Stones" + temperature ();
+      case SaunaOffer::pail:
+        return "Water bucket";
+      case SaunaOffer::bench:
+        return "Upper bench" + temperature ();
+      }
+    }
     if (std::holds_alternative<Signpost> (subject))
       return "Fingerpost";
     return "Backpack";
@@ -412,6 +435,67 @@ namespace moppe::game {
                    !menu.current ()->preview (r.index)->rideable ();
           }
       };
+    }
+
+    ActionSheet::Option sauna_option (SaunaIntent intent) {
+      using enum SaunaIntent;
+      using W = WheelAction;
+      switch (intent) {
+      case enter:
+        return { W::sauna, "Go inside" };
+      case leave:
+        return { W::approach, "Step outside" };
+      case open:
+        return { W::door, "Open the door" };
+      case close:
+        return { W::door, "Close the door" };
+      case light:
+        return { W::flame, "Light the stove" };
+      case feed:
+        return { W::log, "Add a log" };
+      case split:
+        return { W::log, "Split wood" };
+      case bank:
+        return { W::draft, "Dampen the fire" };
+      case draw:
+        return { W::draft, "Open the vent" };
+      case pour:
+        return { W::ladle, "Pour on the stones" };
+      case refill:
+        return { W::canteen, "Refill the bucket" };
+      case sit:
+        return { W::rest, "Sit in the warmth" };
+      case left_seat:
+      case right_seat:
+        return { W::rest, "Sit by the water" };
+      case rise:
+        return { W::approach, "Get up" };
+      case none:
+        return { W::back, "Back" };
+      }
+      return { W::back, "Back" };
+    }
+
+    Thread tend (const SaunaOffer& room) {
+      ActionSheet sheet;
+      sheet.title = name_of (subject);
+      for (unsigned i = 0; i < room.count; ++i)
+        sheet.options.push_back (sauna_option (room.options[i]));
+      sheet.options.push_back (sauna_option (SaunaIntent::none));
+      auto question = menu.present (std::move (sheet));
+      const auto reply =
+        co_yield Point { .wait = [] (Reply r) { return r.event == gone; },
+                         .exec = question.accept () };
+      decision = Decision {};
+      if (reply.event == choose && reply.index >= 0 &&
+          unsigned (reply.index) < room.count)
+        decision = Decision { .kind = Decision::sauna,
+                              .intent = room.options[reply.index] };
+      if (reply.event != gone) {
+        Point finish;
+        finish.post.push_back ({ settled });
+        co_yield std::move (finish);
+      }
     }
 
     Thread consult () {
@@ -758,7 +842,10 @@ namespace moppe::game {
       game.add (watch (), 1);
       if (std::holds_alternative<Signpost> (subject))
         game.add (roads_only ());
-      game.add (consult ());
+      if (const auto* room = std::get_if<SaunaOffer> (&subject))
+        game.add (tend (*room));
+      else
+        game.add (consult ());
       return game.run ();
     }
   };

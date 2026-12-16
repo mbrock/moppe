@@ -68,6 +68,9 @@
 #   trailer   the same drive aimed at the trailer axle
 #   bus       boarding the bus at its first stop and riding it on
 #                                                  (MOPPE_WALK=bus-ride)
+#   sauna     arrive at dusk and pour two ladles on the stones
+#             MOPPE_SAUNA_COLD=1 starts with split logs and a match
+#             MOPPE_SAUNA_COOL=1 ends outside by the water
 #   camp      hang the hammock, light a fire, lie down at dusk and watch
 #             the night go by                          (MOPPE_WALK=camp)
 #   camp-wake the same walk, then get back up in daylight
@@ -214,6 +217,13 @@ case $scene in
   caddy) stage MOPPE_DEMO=caddy; : "${seconds:=20}" ;;
   mountain_bike) stage MOPPE_DEMO=mountain_bike; : "${seconds:=20}" ;;
   long_john) stage MOPPE_DEMO=long_john; : "${seconds:=20}" ;;
+  sauna)
+    stage MOPPE_WALK=sauna MOPPE_HUD=none MOPPE_OPENING=none MOPPE_CLOCK=17.8
+    if [[ -z ${seconds:-} ]]; then
+      seconds=32
+      if [[ -n ${MOPPE_SAUNA_COLD:-} ]]; then seconds=58; fi
+      if [[ -n ${MOPPE_SAUNA_COOL:-} ]]; then seconds=$((seconds + 12)); fi
+    fi ;;
   walk) stage MOPPE_WALK=tour MOPPE_WALK_CAMERA=chase; : "${seconds:=16}" ;;
   gait) stage MOPPE_WALK=gait MOPPE_WALK_CAMERA=side; : "${seconds:=13}" ;;
   gait-road) stage MOPPE_WALK=gait:road MOPPE_WALK_CAMERA=profile; : "${seconds:=13}" ;;

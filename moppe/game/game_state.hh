@@ -14,6 +14,7 @@
 #include <moppe/game/ice_trail.hh>
 #include <moppe/game/machine_controls.hh>
 #include <moppe/game/rescue.hh>
+#include <moppe/game/sauna_room.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/stars.hh>
@@ -154,6 +155,7 @@ namespace moppe::game {
     std::mt19937 m_fx_rng { 7 };
     Basket m_basket;
     Camp m_camp;
+    SaunaRoom m_sauna;
     Canteen m_canteen;
     // The trees the walker stands between that would take the hammock,
     // and where the walker stood when that was worked out.

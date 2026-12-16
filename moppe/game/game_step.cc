@@ -349,6 +349,7 @@ namespace moppe::game {
       follow_point (input, dt, around, strangers);
       strangers.resize (visitors);
     }
+    step_sauna (input, dt);
     const bool was_holding_hose = logic ().m_fire_hose;
     if (was_holding_hose && logic ().m_doing == Doing::on_foot ())
       session ().walker ().tether (

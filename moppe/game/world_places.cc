@@ -87,6 +87,14 @@ namespace moppe::game {
     for (const terrain::GradingPad& pad : city.earthworks ().pads ())
       earthworks.add (pad);
     Railway::plan (rail, layout);
+    sauna = plan_sauna (ground.place_ground (), layout, earthworks, spawn);
+    if (sauna) {
+      const auto& f = direction_value (sauna->forward);
+      std::cerr << "moppe: sauna at " << meters_value (x_of (sauna->at)) << " "
+                << meters_value (y_of (sauna->at)) << " "
+                << meters_value (z_of (sauna->at)) << " facing " << f[0] << " "
+                << f[2] << " pier " << meters_value (sauna->landing) << " m\n";
+    }
     layout.index_footprints ();
     std::cerr << "moppe: railway: " << meters_value (rail.length ()) << " m, "
               << rail.buses () << " trains, " << rail.stops ().size ()
@@ -189,6 +197,8 @@ namespace moppe::game {
     fit_sanctuaries (layout, fitted);
     landscape.rebuild (*renderer, layout, fitted, shading);
     base_landscape.rebuild (*renderer, base, fitted, shading);
+    if (sauna)
+      sauna_model.rebuild (*renderer, shading);
     if (shading)
       shading->start ();
     convivial_landscape.rebuild (

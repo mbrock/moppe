@@ -31,6 +31,8 @@ namespace moppe::game {
                                          const WalkerPose& walker,
                                          std::span<const std::uint32_t> picked);
 
+  struct SaunaPerformance;
+
   struct PlayerRenderState {
     std::uint32_t owner_slot = 0;
     Outfit outfit = Outfit::blue_jacket;
@@ -74,6 +76,7 @@ namespace moppe::game {
 
     // Active on-foot / airborne / carried-equipment body.
     const WalkerPose* walker = nullptr;
+    const SaunaPerformance* performance = nullptr;
     std::span<const MushroomSite> basket;
     std::optional<position_t> pick_base;
     const GliderPose* glider = nullptr;

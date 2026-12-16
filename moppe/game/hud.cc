@@ -667,6 +667,107 @@ namespace moppe {
                  { -1, -5.7f },
                  { -5.5f, -5.7f } });
           break;
+        case WheelAction::sauna: {
+          // A pitched roof, two cedar planks and rising steam.
+          add ({ { -12, .5f },
+                 { -2, 8 },
+                 { 8, .5f },
+                 { 6, -.3f },
+                 { -2, 5.4f },
+                 { -10, -.3f } });
+          add ({ { -10, -1.5f },
+                 { -7.5f, -1.5f },
+                 { -7.5f, -6.5f },
+                 { -4.5f, -6.5f },
+                 { -4.5f, .8f },
+                 { .5f, .8f },
+                 { .5f, -6.5f },
+                 { 3.5f, -6.5f },
+                 { 3.5f, -1.5f },
+                 { 6, -1.5f },
+                 { 6, -9 },
+                 { -10, -9 } });
+          for (const points_t offset : { 6.f * u::pt, 10.f * u::pt }) {
+            const auto x = offset.numerical_value_in (u::pt);
+            Pen curl ({ x, 3 });
+            curl.bend ({ x - 4, 6 }, { x, 10 });
+            curl.bend ({ x - .8f, 7.7f }, { x + .4f, 6 });
+            curl.bend ({ x + 1.5f, 4.5f }, { x, 3 });
+            outlines.push_back (curl.close ());
+          }
+          break;
+        }
+        case WheelAction::flame: {
+          Pen flame ({ -1, 11 });
+          flame.bend ({ 6, 6 }, { 4, 1 });
+          flame.bend ({ 7, 2 }, { 7, 5 });
+          flame.bend ({ 13, -7 }, { 1, -10 });
+          flame.bend ({ 5, -5 }, { 0, -.5f });
+          flame.bend ({ -5, -6 }, { -1, -10 });
+          flame.bend ({ -12, -8 }, { -8, 3 });
+          flame.bend ({ -7, .4f }, { -6, .2f });
+          flame.bend ({ -.3f, 5 }, { -1, 11 });
+          outlines.push_back (flame.close ());
+          break;
+        }
+        case WheelAction::door:
+          add ({ { -9, -9 },
+                 { -9, 10 },
+                 { 7, 10 },
+                 { 7, -9 },
+                 { 5, -9 },
+                 { 5, 8 },
+                 { -7, 8 },
+                 { -7, -9 } });
+          add ({ { -5.8f, 7 },
+                 { 2, 5 },
+                 { 2, .5f },
+                 { -.5f, .5f },
+                 { -.5f, -1.6f },
+                 { 2, -1.6f },
+                 { 2, -10 },
+                 { -5.8f, -8 } });
+          break;
+        case WheelAction::log: {
+          Pen timber ({ -7, 3 });
+          timber.line ({ 6, 9 });
+          timber.bend ({ 13, 9 }, { 11, 0 });
+          timber.line ({ -.8f, -7 });
+          timber.bend ({ .5f, 1 }, { -7, 3 });
+          outlines.push_back (timber.close ());
+          for (const points_t radius : { 5.f * u::pt, 2.f * u::pt }) {
+            const auto r = radius.numerical_value_in (u::pt);
+            Pen ring ({ -6 + r, -3.8f });
+            ring.arc (
+              -6, -3.8f, r, 0.f * u::rad, r > 3 ? full_turn : -full_turn);
+            outlines.push_back (ring.close ());
+          }
+          break;
+        }
+        case WheelAction::draft:
+          for (const auto y : { 4.f, -1.f, -6.f }) {
+            Pen wind ({ -11, y });
+            wind.line ({ 5 + y * .5f, y });
+            wind.bend ({ 10 + y * .5f, y }, { 7 + y * .5f, y + 3.8f });
+            wind.bend ({ 14 + y * .5f, y - 2 }, { 5 + y * .5f, y - 2 });
+            wind.line ({ -11, y });
+            outlines.push_back (wind.close ());
+          }
+          break;
+        case WheelAction::ladle: {
+          Pen bowl ({ -12, 0 });
+          bowl.line ({ -1, 0 });
+          bowl.line ({ 10, 9 });
+          bowl.bend ({ 12, 10 }, { 12, 7 });
+          bowl.line ({ 1, -2 });
+          bowl.bend ({ -6, -12 }, { -12, 0 });
+          outlines.push_back (bowl.close ());
+          Pen drop ({ 5, -1 });
+          drop.bend ({ -.4f, -9 }, { 5, -9 });
+          drop.bend ({ 10.4f, -9 }, { 5, -1 });
+          outlines.push_back (drop.close ());
+          break;
+        }
         case WheelAction::station:
           add ({ { -10, 5 }, { 4, 5 }, { 9, 1 }, { -10, 1 } });
           add ({ { -10, -.5f },
@@ -3980,6 +4081,7 @@ namespace moppe {
       const bool transit = selected.kind == WheelAction::station ||
                            selected.kind == WheelAction::ferry ||
                            selected.kind == WheelAction::lake ||
+                           selected.kind == WheelAction::sauna ||
                            selected.kind == WheelAction::ski_run;
       if (confirm) {
         const bool quit = wheel.action (1).kind == WheelAction::quit;

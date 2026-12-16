@@ -14,6 +14,7 @@
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/outfit.hh>
 #include <moppe/game/rescue.hh>
+#include <moppe/game/sauna_peers.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/water_cannon.hh>
 #include <moppe/mov/trunk_field.hh>
@@ -34,6 +35,7 @@ namespace moppe::game {
   struct HudState;
   struct InputFrame;
   struct WorldGround;
+  struct SaunaSite;
 
   struct PeerChatEvent {
     std::uint64_t player = 0;
@@ -79,6 +81,9 @@ namespace moppe::game {
 
     // Forgets every remote peer (e.g. when switching worlds or disconnecting).
     void forget () {
+      if (link)
+        link->forget_sauna ();
+      sauna_cast = {};
       peers.clear ();
       active.clear ();
       active_outfits.clear ();
@@ -93,6 +98,23 @@ namespace moppe::game {
       outfit = preferred;
       parking_marks = 0;
     }
+
+    bool tend_sauna (Sauna& stove, SaunaAction action) {
+      return link ? link->tend_sauna (stove, action) : stove.apply (action);
+    }
+
+    // Once after hear(). Do not replay local effects on confirmation.
+    std::vector<SaunaAction>
+    share_sauna (Sauna& stove, position_t at, plan_extent_t period) {
+      if (link)
+        return link->share_sauna (stove, at, period);
+      return {};
+    }
+
+    SaunaCast sauna_cast;
+    void stage_sauna (const std::optional<SaunaSite>& site,
+                      const SaunaRoom& local,
+                      plan_extent_t period);
 
     // Queues a phone chat message for transmission on outgoing companion
     // snapshots (re-sent for a few seconds so UDP peers receive it reliably).
@@ -148,7 +170,8 @@ namespace moppe::game {
                  const WorldGround& ground,
                  bool day_turning,
                  seconds_t interval,
-                 WildfireSystem* wildfire = nullptr);
+                 WildfireSystem* wildfire = nullptr,
+                 const SaunaSite* sauna = nullptr);
 
     // Every peer's machines, for ours to bump into: where they stand,
     // and how they move from frame to frame.

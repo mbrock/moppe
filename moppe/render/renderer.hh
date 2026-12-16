@@ -36,6 +36,9 @@ namespace moppe {
     struct MeshTransform {
       Mat4 local;
       position_t origin {};
+      // A solid foreground layer can fade away while it still casts.
+      // Keep glass and surface reflectance independent of this value.
+      proportion_t dissolve {};
 
       Mat4 relative_to (const Vec3& eye) const {
         auto relative = local;
@@ -61,6 +64,15 @@ namespace moppe {
     inline float terrain_shore_metres (float lane) {
       return (2.0f * lane - 1.0f) * terrain_shore_band_metres;
     }
+
+    // Keep an interior in colour while its surroundings recede. The
+    // centre uses the nearest world image to the camera, +Z faces out.
+    struct Cutaway {
+      position_t centre {};
+      direction_t forward = unit_direction (Vec3 (0, 0, 1));
+      proportion_t amount {};
+      proportion_t door {};
+    };
 
     // Per-frame environment.  The view matrix already includes the
     // camera-shake rotation; the right/up/forward basis is derived
@@ -127,6 +139,7 @@ namespace moppe {
       // frames and measure the complete world render.
       bool profile = false;
       displacement_t eye_residual {};
+      Cutaway cutaway {};
 
       // The shaders subtract camera_pos before projecting. Apply only
       // the sub-grid remainder here. The previous projection then

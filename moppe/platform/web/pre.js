@@ -21,7 +21,7 @@
   let lighting;
   const slotLimit = (name) => {
     if (name === 'ao-depot.bin') return 512 * 1024;
-    if (/^ao-(garage|launch|nasa|helipad|runway)\.bin$/.test(name) ||
+    if (/^ao-(garage|launch|nasa|helipad|runway|sauna)\.bin$/.test(name) ||
         /^ao-summit-([0-9]|[12][0-9]|3[01])\.bin$/.test(name))
       return 128 * 1024;
     return 0;

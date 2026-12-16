@@ -67,6 +67,8 @@ namespace moppe::game {
     position_t seat = position (Vec3 ());
     direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     position_t return_spot = position (Vec3 ());
+    // The upper bench has a foot ledge. Peers infer it from the site.
+    bool stepped = false;
   };
 
   // The camp as it stands; part of the session's copyable state.
@@ -155,6 +157,14 @@ namespace moppe::game {
     if (camp.place_rest.kind == PlaceRest::Kind::none)
       return 0.0f * proportion[mp_units::one];
     const seconds_t elapsed = seconds_between (now, camp.rest_time);
+    if (camp.place_rest.stepped) {
+      // The step, weight transfer and sit each have their own easing.
+      const auto phase = camp.resting
+                           ? scalar_value (elapsed / (1.70f * u::s))
+                           : 1.f - camp.rest_progress.numerical_value_in (one) -
+                               scalar_value (elapsed / (1.30f * u::s));
+      return std::clamp (phase, 0.f, 1.f) * proportion[one];
+    }
     const proportion_t t =
       (camp.resting
          ? std::clamp (

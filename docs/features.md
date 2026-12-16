@@ -293,6 +293,18 @@ build, test, and change the code; read this when working on a feature.
   `W`/`A`/`S`/`D`, `E`, and `F` are QWERTY key positions on every layout
   (on Dvorak, `,` `A` `O` `E`, `.`, and `U`); the other letters go by
   what they type.
+- Wood-fired sauna (`moppe/game/sauna*.cc`). Travel with `§` then `H` or
+  choose the sauna in the travel wheel. On the jetty, press `E` or click
+  the door. Click the block to split birch, the stove to light or feed
+  the fire, the pail to pour water, the bench to rest, or either of the
+  old seats on the porch. Watch the thermometer and listen to the stones.
+  A cold stove will swallow water without much steam. Visitors share the
+  fire, wood, water and heat. Hold forward while resting to pass time.
+  `tools/record OUT.mp4 sauna --audio` arrives at a hot stove at dusk.
+  Use `MOPPE_SAUNA_COLD=1` for the whole heating sequence,
+  `MOPPE_SAUNA_PROFILE=1` for a side view, or `MOPPE_SAUNA_COOL=1` to
+  linger on the porch afterwards. For live controls from the same
+  starting point, set `MOPPE_WALK=sauna MOPPE_WALK_START_ONLY=1`.
 - Camp (`moppe/game/camp.hh`). On nearly level ground, find two trees
   with 2.6 to 6 m between their trunks and bare bark above head height.
   Birches are a good bet. Spruces tend to keep their low branches.

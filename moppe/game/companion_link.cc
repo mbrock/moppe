@@ -1,4 +1,5 @@
 #include <moppe/game/companion_link.hh>
+#include <moppe/game/sauna_peers.hh>
 
 #include <algorithm>
 #include <array>
@@ -156,6 +157,10 @@ namespace moppe::game {
       std::optional<PlayerCustomization> last_customization;
       std::uint32_t seen_fleet_mask = 0;
       std::uint32_t parking_marks = 0;
+      std::optional<position_t> on_foot;
+      std::optional<std::uint32_t> sauna_sequence;
+      link_time_t pose_time = link_time (0);
+      std::optional<SaunaHands> hands, prior;
     };
 
     std::unique_ptr<PeerTransport> transport;
@@ -171,6 +176,9 @@ namespace moppe::game {
     link_time_t last_call = link_time (-1e9);
     link_time_t last_intro = link_time (-1e9);
     std::vector<Peer> peers;
+    SaunaPeers sauna;
+    std::uint32_t sauna_sequence = 0;
+    link_time_t hands_due = link_time (-1e9);
     std::vector<PeerEndpoint> introduced;
     // Outgoing fleet delta state.
     FleetPoses last_sent_fleet {};
@@ -318,7 +326,9 @@ namespace moppe::game {
                    : link_impl::calling_interval);
   }
 
-  void CompanionLink::send (CompanionSnapshot snapshot, link_time_t taken) {
+  void CompanionLink::send (CompanionSnapshot snapshot,
+                            link_time_t taken,
+                            const SaunaRoom* room) {
     State& state = *m_state;
     const link_time_t t = state.now ();
     state.expire_peers (t);
@@ -460,6 +470,20 @@ namespace moppe::game {
       transmit (encode (snapshot));
     }
 
+    // A short, repeatable cue, independent of the fleet datagram budget.
+    // Send it after the pose so a late join can use it straight away.
+    if (active && room && (room->pouring () || room->stove.active ())) {
+      if (taken >= state.hands_due) {
+        auto p = SaunaHands::start (*room, taken);
+        p.world = state.world.tag;
+        p.player = state.player;
+        transmit (encode_hands (p));
+        state.hands_due = taken + .16 * u::s;
+      }
+    } else {
+      state.hands_due = taken;
+    }
+
     if (!state.transport->shared_channel ()) {
       state.introduced.clear ();
       if (should_call)
@@ -477,7 +501,42 @@ namespace moppe::game {
     incoming.reserve (64);
     state.transport->receive (incoming, 64);
 
+    state.sauna.incoming.clear ();
     for (const ReceivedDatagram& packet : incoming) {
+      if (packet.bytes.size () >= 4 &&
+          std::memcmp (packet.bytes.data (), "MOPG", 4) == 0) {
+        const auto p = decode_hands (packet.bytes);
+        if (!p || p->world != state.world.tag)
+          continue;
+        auto* peer = state.find_peer (p->player);
+        if (!peer || peer->endpoint != packet.from || !peer->on_foot ||
+            abs (p->began - peer->pose_time) > 4. * u::s ||
+            (peer->hands && p->began <= peer->hands->began + .01 * u::s))
+          continue;
+        // A new stroke can arrive while the track still shows the tail
+        // of the previous one. Neither a repeat nor a late packet restarts it.
+        peer->prior = peer->hands;
+        peer->hands = *p;
+        continue;
+      }
+      // Sauna traffic cannot introduce a peer or keep a stale one alive.
+      if (packet.bytes.size () >= 4 &&
+          std::memcmp (packet.bytes.data (), "MOPS", 4) == 0) {
+        auto p = decode_sauna (packet.bytes);
+        if (!p || p->world != state.world.tag)
+          continue;
+        auto* peer = state.find_peer (p->player);
+        if (!peer || peer->endpoint != packet.from ||
+            peer->seen_fleet_mask != all_machines_mask ||
+            (peer->sauna_sequence &&
+             static_cast<std::int32_t> (p->sequence - *peer->sauna_sequence) <=
+               0))
+          continue;
+        peer->sauna_sequence = p->sequence;
+        p->on_foot = peer->on_foot;
+        state.sauna.incoming.push_back (std::move (*p));
+        continue;
+      }
       // Handle peer mesh introductions on direct UDP links.
       std::uint32_t intro_world = 0;
       std::vector<PeerEndpoint> intro_peers;
@@ -562,10 +621,68 @@ namespace moppe::game {
       peer->seen_fleet_mask |= snapshot->fleet_mask;
       if (peer->seen_fleet_mask != all_machines_mask)
         continue;
+      peer->pose_time = snapshot->sent;
+      peer->on_foot.reset ();
+      if (snapshot->mode == Doing::on_foot () && snapshot->walker &&
+          !snapshot->lying_down ())
+        peer->on_foot = snapshot->place_rest_load > .5f * proportion[one]
+                          ? snapshot->place_rest.seat
+                          : snapshot->walker->position;
       snapshot->fleet = peer->last_fleet;
       snapshot->equip = peer->last_equip;
       snapshot->fleet_mask = all_machines_mask;
       arrived.push_back (std::move (*snapshot));
+    }
+  }
+
+  bool CompanionLink::tend_sauna (Sauna& stove, SaunaAction action) {
+    return m_state->sauna.tend (stove, action, player (), now ());
+  }
+
+  std::vector<SaunaAction> CompanionLink::share_sauna (Sauna& stove,
+                                                       position_t at,
+                                                       plan_extent_t period) {
+    State& s = *m_state;
+    std::vector<SaunaAction> cues;
+    auto p = s.sauna.share (stove,
+                            at,
+                            period,
+                            s.player,
+                            now (),
+                            !s.peers.empty (),
+                            s.find_peer (s.sauna.keeper ()),
+                            cues);
+    if (!p)
+      return cues;
+    p->world = s.world.tag;
+    p->sequence = s.sauna_sequence++;
+    const auto bytes = encode_sauna (*p);
+    if (s.transport->shared_channel ())
+      s.transport->broadcast (bytes);
+    else
+      for (const auto& peer : s.peers)
+        if (p->keeper == s.player || p->keeper == peer.player)
+          s.transport->send_to (peer.endpoint, bytes);
+    return cues;
+  }
+
+  bool CompanionLink::sample_sauna (std::uint64_t player,
+                                    link_time_t picture,
+                                    SaunaRoom& visitor) const {
+    const auto* peer = m_state->find_peer (player);
+    if (!peer || !peer->hands)
+      return false;
+    if (picture < peer->hands->began && peer->prior)
+      return peer->prior->sample (picture, visitor);
+    return peer->hands->sample (picture, visitor);
+  }
+
+  void CompanionLink::forget_sauna () {
+    m_state->sauna = {};
+    m_state->hands_due = link_time (-1e9);
+    for (auto& p : m_state->peers) {
+      p.hands.reset ();
+      p.prior.reset ();
     }
   }
 
@@ -578,6 +695,7 @@ namespace moppe::game {
     state.world = world;
     state.world_set = true;
     state.peers.clear ();
+    forget_sauna ();
     state.introduced.clear ();
     state.elsewhere = false;
     state.elsewhere_info.reset ();

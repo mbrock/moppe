@@ -645,6 +645,11 @@ namespace moppe {
       case WheelAction::skillet:
       case WheelAction::rest:
       case WheelAction::row:
+      case WheelAction::door:
+      case WheelAction::flame:
+      case WheelAction::draft:
+      case WheelAction::log:
+      case WheelAction::ladle:
       case WheelAction::resume:
       case WheelAction::controls:
       case WheelAction::back:
@@ -662,6 +667,9 @@ namespace moppe {
           return_to_earth ();
         take_over (session (), action->machine);
         session ().settle_camera (active_surface ());
+        break;
+      case WheelAction::sauna:
+        visit_sauna ();
         break;
       case WheelAction::station:
         visit_station (m_places.rail);
@@ -787,6 +795,8 @@ namespace moppe {
         wheel.change_page (-1);
       } else if (k == Key::D || k == Key::Tab || (pad && k == Key::T)) {
         wheel.change_page (1);
+      } else if (!gear && k == Key::H && m_places.sauna) {
+        finish_wheel (WheelAction::sauna);
       } else if (!gear && k == Key::T) {
         finish_wheel (WheelAction::station);
       } else if (!gear && k == Key::B && !m_places.lift.ferry ().empty ()) {
@@ -982,6 +992,8 @@ namespace moppe {
         return;
       }
 
+      if (down && !overlay_open () && sauna_key (k, pad))
+        return;
       if (down && m_interaction.trees ()) {
         if (k == Key::Escape || k == Key::Backspace) {
           finish_interaction (false);
@@ -1157,7 +1169,8 @@ namespace moppe {
               .value_or (m_heads_up.last_machine),
             { .ferry = !m_places.lift.ferry ().empty (),
               .lake = m_heads_up.skating_lake.has_value (),
-              .ski_run = m_heads_up.ski_run.has_value () });
+              .ski_run = m_heads_up.ski_run.has_value (),
+              .sauna = m_places.sauna.has_value () });
         m_heads_up.wheel.controller (pad);
         m_live_input.clear ();
         sync_pointer_capture ();
@@ -1406,6 +1419,9 @@ namespace moppe {
         if (m_point.cruise && m_point.intro > seconds_t {})
           frame_cruise (input);
       }
+      if (scene == FrameSceneMode::Gameplay && !logic ().m_on_moon &&
+          (selected == PlayScene::point || selected == PlayScene::field))
+        frame_sauna (input);
       m_studio.apply_view (input);
       return input;
     }

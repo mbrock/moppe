@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -749,9 +750,26 @@ namespace moppe::game {
           mask = s.fleet_mask & all_machines_mask;
         }
         io.fields (flags, mask, s.parking_marks);
-        io.bit_flags (
-          s.signals.brake, s.signals.reverse, s.signals.left, s.signals.right);
+        // The high nibble of v38's signal byte used to be zero. Older
+        // readers consume only its four low bits. Reserve zero for normal
+        // time and quantize the bench's 1..24x range into the other steps.
+        bool q1 {}, q2 {}, q4 {}, q8 {};
+        if constexpr (io.is_writer) {
+          const auto pace = s.sauna_pace.numerical_value_in (one);
+          const auto q =
+            std::isfinite (pace)
+              ? std::lround (std::clamp (pace - 1.f, 0.f, 23.f) * (15.f / 23.f))
+              : 0L;
+          q1 = q & 1;
+          q2 = q & 2;
+          q4 = q & 4;
+          q8 = q & 8;
+        }
+        auto& v = s.signals;
+        io.bit_flags (v.brake, v.reverse, v.left, v.right, q1, q2, q4, q8);
         if constexpr (io.is_reader) {
+          const int q = q1 + 2 * q2 + 4 * q4 + 8 * q8;
+          s.sauna_pace = (1.f + q * (23.f / 15.f)) * scale_factor[one];
           s.fleet_mask = mask;
           io.check (((mask | s.parking_marks) & ~all_machines_mask) == 0);
           if (!io.good ())

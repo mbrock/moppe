@@ -16,5 +16,6 @@ namespace moppe::render {
     // The part of the assembly offset lost when forming the world
     // position. Add it back after subtracting the camera for the lens.
     displacement_t residual {};
+    bool lens = true; // Fixtures and open flames model their own glow.
   };
 }

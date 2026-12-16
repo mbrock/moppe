@@ -109,6 +109,12 @@ namespace moppe {
       std::vector<std::uint32_t> felled;
       const std::vector<CompanionSnapshot> met = m_company.hear (
         m_mushrooms, world, &m_trunk_field, &felled, &m_wildfire, &period);
+      if (m_places.sauna) {
+        auto& room = logic ().m_sauna;
+        for (auto action :
+             m_company.share_sauna (room.heat, m_places.sauna->at, period))
+          room.cue (action);
+      }
       if (m_wildfire.take_extinguished_notice ())
         m_fire_notice_age = 0.0f * u::s;
       for (const std::uint32_t tid : felled) {
@@ -129,7 +135,8 @@ namespace moppe {
                         world_ground (),
                         m_sky.day ().turning,
                         interval,
-                        &m_wildfire);
+                        &m_wildfire,
+                        m_places.sauna ? &*m_places.sauna : nullptr);
     }
 
     void MoppeGame::connect_multiplayer (const std::string& target) {

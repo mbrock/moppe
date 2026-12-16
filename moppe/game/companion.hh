@@ -152,6 +152,7 @@ namespace moppe::game {
     inclination_t gaze_pitch = 1.1f * inclination[si::radian];
     PlaceRest place_rest {};
     proportion_t place_rest_load {};
+    scale_factor_t sauna_pace = 1.f * scale_factor[one];
     bool hearth_laid = false;
     position_t hearth = position (Vec3 ());
     proportion_t fire_burn = 0.0f * proportion[one];
@@ -309,6 +310,18 @@ namespace moppe::game {
     // and what later word corrects is eased rather than jumped.
     std::optional<CompanionSnapshot> advance (link_time_t now,
                                               duration_t elapsed);
+
+    // Intent should not inherit the delay of the picture. A caller can
+    // require a fresher pose than the one still visible on a slow link.
+    const CompanionSnapshot* latest (link_time_t now, duration_t age) const {
+      return !m_snapshots.empty () && now - m_heard < age ? &m_snapshots.back ()
+                                                          : nullptr;
+    }
+
+    // Secondary gestures follow the very same interpolation clock.
+    link_time_t picture_time () const {
+      return m_play;
+    }
 
     void clear ();
 

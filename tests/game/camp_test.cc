@@ -956,3 +956,17 @@ MOPPE_TEST (the_bait_and_the_cursor_use_the_same_refined_riverbed) {
   MOPPE_CHECK (before.has_value () != after.has_value ());
   MOPPE_CHECK (after.has_value () == (level - refined >= fishing_depth));
 }
+
+MOPPE_TEST (place_rest_keeps_each_hand_and_foot_on_its_own_side) {
+  for (auto kind : { PlaceRest::Kind::bench, PlaceRest::Kind::shelter }) {
+    const auto body = pose_place_rest (
+      PlaceRest { .kind = kind }, radians_t {}, inclination_t {}, seconds_t {});
+    for (auto joints : { body.shoulder,
+                         body.elbow,
+                         body.wrist,
+                         body.hip,
+                         body.knee,
+                         body.ankle })
+      MOPPE_CHECK (x_of (joints[0]) < x_of (joints[1]));
+  }
+}

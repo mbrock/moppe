@@ -497,6 +497,8 @@ namespace moppe {
         m_trunk_field.append_trunks (m_places.city.colliders ());
         m_trunk_field.append_trunks (m_places.railway.piers ());
         m_trunk_field.append_boxes (m_places.railway.platforms ());
+        m_places.sauna_obstacles (m_trunk_field);
+        m_places.barrier (m_trunk_field, true);
         return;
       }
       std::vector<mov::Trunk> obstacles;
@@ -649,6 +651,9 @@ namespace moppe {
           plan_position_t pt) -> std::optional<terrain::SurfaceElevation> {
           std::optional<terrain::SurfaceElevation> h =
             floor_at (m_places.layout, pt);
+          if (m_places.sauna)
+            if (const auto sh = m_places.sauna->floor (pt, places_period ()))
+              h = h ? std::max (*h, *sh) : *sh;
           if (const auto bh = base_floor_at (m_places.base, pt))
             h = h ? std::max (*h, *bh) : *bh;
           return h;
@@ -885,6 +890,9 @@ namespace moppe {
       auto stage = script_stage ();
       stage.spawn = script_origin ();
       m_walk.stage (stage);
+      if (const char* walk = environment ("MOPPE_WALK");
+          walk && std::string_view (walk) == "sauna")
+        visit_sauna (!environment ("MOPPE_WALK_START_ONLY"));
       if (demo_name && std::string_view (demo_name) == "train" &&
           m_places.rail.buses ()) {
         visit_station (m_places.rail);

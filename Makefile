@@ -30,7 +30,7 @@ figure-model:
 # MODELS_REBUILD=1 first regenerates the .blend files from their scripts
 # (discarding hand edits).
 models:
-	for m in bike glider jeep helicopter tractor trailer caddy mountain_bike boat long_john jet_ski snowmobile farm city wayside bus ferry fire_truck pickup harvester rally_car police_car garbage_truck timber_truck monster_truck ice_cream_truck spaceship nasa_shuttle plane; do \
+	for m in bike glider jeep helicopter tractor trailer caddy mountain_bike boat long_john jet_ski snowmobile farm city wayside bastu bus ferry fire_truck pickup harvester rally_car police_car garbage_truck timber_truck monster_truck ice_cream_truck spaceship nasa_shuttle plane; do \
 	  if [ -n "$(MODELS_REBUILD)" ]; then \
 	    $(BLENDER) -b --factory-startup --python tools/figure/$$m.py; fi; \
 	  $(BLENDER) -b models/$$m.blend --python tools/figure/export_model.py \

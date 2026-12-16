@@ -360,6 +360,8 @@ namespace moppe::game {
     dl.set_texture (mesh_primitives::glow_disc (renderer));
     dl.begin (render::Prim::Quads);
     for (const auto& l : frame.lighting.lights) {
+      if (!l.lens)
+        continue;
       const displacement_t delta =
         quantity_cast<isq::displacement> (eye - l.source) - l.residual;
       const auto distance = delta.magnitude ();

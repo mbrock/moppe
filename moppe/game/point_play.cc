@@ -329,6 +329,21 @@ namespace moppe::game {
         hit = PointTarget { ground.on_ground (plan (probe (horizon))), {} };
       return hit;
     }
+    if (foot && m_places.sauna) {
+      if (auto fixture = sauna_target (eye, ray, depth))
+        return fixture;
+      // The window and the missing wall are not shortcuts to the world
+      // beyond. Limit ground gestures to the room until we step outside.
+      if (state.m_sauna.under_roof) {
+        if (!hit || camp.resting)
+          return {};
+        const auto local = m_places.sauna->local (hit->at, ground.period ());
+        return abs (x_of (local)) < sauna_layout::half_width &&
+                   abs (z_of (local)) < sauna_layout::half_depth
+                 ? hit
+                 : std::nullopt;
+      }
+    }
     if (foot && hit) {
       const auto mark = plan (hit->at);
       const auto level =
@@ -622,6 +637,17 @@ namespace moppe::game {
     if (!target.item)
       return true;
     const auto& item = *target.item;
+    if (const auto* spot = std::get_if<SaunaOffer> (&item)) {
+      if (!m_places.sauna || logic ().m_on_moon)
+        return false;
+      const auto& room = logic ().m_sauna;
+      const auto live =
+        sauna_offer (spot->fixture, room.heat, room.under_roof, room.seated);
+      const auto local = m_places.sauna->local (
+        session ().walker ().position (), places_period ());
+      return local.magnitude () <= 15.f * u::m && spot->count == live.count &&
+             spot->options == live.options;
+    }
     if (const auto* sign = std::get_if<Signpost> (&item)) {
       if (sign->guide &&
           sign->guide->riding != (logic ().m_doing != Doing::on_foot ()))
@@ -809,6 +835,11 @@ namespace moppe::game {
     }
     const auto choice = m_interaction.outcome ().value_or (Decision {});
     switch (choice.kind) {
+    case Decision::sauna:
+      if (p.target && p.target->item &&
+          std::holds_alternative<SaunaOffer> (*p.target->item))
+        choose_sauna (choice.intent);
+      break;
     case Decision::fill:
       if (p.target && p.target->item)
         if (const auto* spot = std::get_if<FishingSpot> (&*p.target->item);
@@ -925,6 +956,7 @@ namespace moppe::game {
       return;
     }
     auto hit = point_target ();
+    logic ().m_sauna.intent = SaunaIntent::none;
     if (hit && hit->ride != RideTap::go) {
       if (hit->ride == RideTap::stop) {
         stop_ride ();

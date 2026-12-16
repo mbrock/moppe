@@ -1139,10 +1139,10 @@ namespace moppe::game {
         ? unit_direction (normalized (Vec3 (f_raw[0], 0.0f, f_raw[2])))
         : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     const direction_t right = unit_direction (
-      Vec3 (-direction_value (fwd)[2], 0.0f, direction_value (fwd)[0]));
+      Vec3 (direction_value (fwd)[2], 0.0f, -direction_value (fwd)[0]));
     const radians_t pitch = gaze_pitch.numerical_value_in (u::rad) * u::rad;
     const direction_t gaze =
-      unit_of ((fwd * libm::cos (gaze_yaw) + right * libm::sin (gaze_yaw)) *
+      unit_of ((fwd * libm::cos (gaze_yaw) - right * libm::sin (gaze_yaw)) *
                  libm::cos (pitch) +
                world_up * libm::sin (pitch));
     const meters_t breath =

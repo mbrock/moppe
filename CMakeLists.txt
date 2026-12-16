@@ -771,6 +771,17 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/boarding.cc
   moppe/game/sky_clock.cc
   moppe/game/terrain.cc
+  moppe/game/sauna.cc
+  moppe/game/sauna_room.cc
+  moppe/game/sauna_visit.cc
+  moppe/game/sauna_site.cc
+  moppe/game/sauna_model.cc
+  moppe/game/sauna_fx.cc
+  moppe/game/sauna_pour.cc
+  moppe/game/sauna_seat.cc
+  moppe/game/sauna_view.cc
+  moppe/game/sauna_peers.cc
+  moppe/game/sauna_stove.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
@@ -796,6 +807,7 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/walk_scripts.cc
   moppe/game/seed_memory.cc
   moppe/game/world_loading.cc
+  moppe/game/game_sauna.cc
 )
 
 set(MOPPE_APPLE_COMMON_SOURCES
@@ -1384,6 +1396,14 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/world_survey_test.cc
     tests/game/atlas_ride_test.cc
     tests/game/atmosphere_test.cc
+    tests/game/sauna_test.cc
+    tests/game/sauna_site_test.cc
+    tests/game/sauna_pour_test.cc
+    tests/game/sauna_seat_test.cc
+    tests/game/sauna_fx_test.cc
+    tests/game/sauna_peers_test.cc
+    tests/game/sauna_room_test.cc
+    tests/game/sauna_stove_test.cc
   )
   # The atlas smoke test drives the application shell on a synthetic world.
   # Keep the host stubs and game.hh out of the other tests' unity batches.

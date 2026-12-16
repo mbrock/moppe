@@ -424,9 +424,19 @@ namespace moppe::game {
         input = {};
         input.cycle_camera = cycle;
       } else {
-        if (camp.place_rest.kind != PlaceRest::Kind::none &&
-            seconds_between (now, camp.rest_time) > 0.65f * u::s)
-          camp.place_rest.kind = PlaceRest::Kind::none;
+        if (camp.place_rest.kind != PlaceRest::Kind::none) {
+          if (camp.place_rest.stepped) {
+            if (place_rest_load (camp, now) > proportion_t {}) {
+              const bool cycle = input.cycle_camera;
+              input = {};
+              input.cycle_camera = cycle;
+            } else {
+              camp.place_rest = {};
+              camp.rest_progress = 1.f * proportion[one];
+            }
+          } else if (seconds_between (now, camp.rest_time) > .65f * u::s)
+            camp.place_rest.kind = PlaceRest::Kind::none;
+        }
         seek_hammock_site (session, around);
       }
       // The hammock is a pendulum, damped more when no one is in it.
@@ -1154,8 +1164,12 @@ namespace moppe::game {
     Camp& camp = logic.m_camp;
     if (logic.m_total_time - camp.rest_time <= 0.8 * si::second)
       return;
-    camp.rest_progress =
-      1.f * proportion[one] - hammock_load (camp, logic.m_total_time);
+    const auto now = logic.m_total_time;
+    const auto load =
+      camp.place_rest.kind == PlaceRest::Kind::bench && camp.place_rest.stepped
+        ? place_rest_load (camp, now)
+        : hammock_load (camp, now);
+    camp.rest_progress = 1.f * proportion[one] - load;
     camp.resting = false;
     camp.rest_time = logic.m_total_time;
   }

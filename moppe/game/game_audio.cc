@@ -21,6 +21,26 @@ namespace moppe::game {
       };
     };
 
+    if (const auto& site = m_places.sauna) {
+      const auto& room = logic ().m_sauna;
+      const auto& heat = room.heat;
+      scene.sauna = {
+        .stove = source (site->world (sauna_layout::firebox), 12.f * u::m),
+        .door = source (site->world (sauna_layout::handle), 12.f * u::m),
+        .block = source (site->world (sauna_layout::block), 18.f * u::m),
+        .fire = heat.flame,
+        .embers = heat.embers,
+        .heat =
+          smoothstep (20.f, 85.f, sauna_degrees (heat.air)) * proportion[one],
+        .room = room.inside * (1.f - .58f * room.door.numerical_value_in (one)),
+        .steam = heat.hiss,
+        .water_age = room.splash,
+        .door_age = room.latch,
+        .split_age = room.split,
+        .load_age = room.load,
+        .opening = heat.door_open,
+      };
+    }
     constexpr auto radius = 16.f * u::m;
     // Five close, low spruce skirts shelter as much as a dozen high crowns.
     constexpr auto skirt = .22f * proportion[one];

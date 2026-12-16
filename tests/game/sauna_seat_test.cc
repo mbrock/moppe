@@ -1,0 +1,90 @@
+#include <moppe/game/avatar.hh>
+#include <moppe/game/sauna_model.hh>
+#include <moppe/game/sauna_seat.hh>
+#include <moppe/game/sauna_site.hh>
+#include <tests/test.hh>
+
+using namespace moppe;
+using namespace moppe::game;
+
+MOPPE_TEST (sauna_bench_is_recognised_across_a_seam) {
+  const SaunaSite hut { .at = position (Vec3 (499.f, 3.f, -499.f)),
+                        .forward = unit_direction (Vec3 (1, 0, 0)) };
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  PlaceRest visit {
+    .kind = PlaceRest::Kind::bench,
+    .seat = hut.world (displacement (
+      .0f * u::m, sauna_layout::step_height, z_of (sauna_layout::bench))),
+    .forward = hut.forward
+  };
+  visit.seat += position (Vec3 (-1000, 0, 1000)).delta_from_zero ();
+  MOPPE_CHECK (on_sauna_bench (visit, hut, period));
+  visit.seat += position (Vec3 (0, 0, 10)).delta_from_zero ();
+  MOPPE_CHECK (!on_sauna_bench (visit, hut, period));
+  const auto start = .12f * proportion[one];
+  MOPPE_CHECK (!show_place_rest (visit, start));
+  visit.stepped = true;
+  MOPPE_CHECK (show_place_rest (visit, start));
+  MOPPE_CHECK (!show_place_rest (visit, {}));
+}
+
+MOPPE_TEST (sauna_bench_can_reverse_midway_down) {
+  Camp camp;
+  camp.place_rest.kind = PlaceRest::Kind::bench;
+  camp.place_rest.stepped = true;
+  camp.resting = true;
+  camp.rest_time = play_time (10.);
+  const auto now = play_time (10.91);
+  const auto load = place_rest_load (camp, now);
+  MOPPE_CHECK (load > .50f * proportion[one] && load < .60f * proportion[one]);
+  camp.rest_progress = 1.f * proportion[one] - load;
+  camp.resting = false;
+  camp.rest_time = now;
+  MOPPE_CHECK (place_rest_load (camp, now) == load);
+  const auto rising = place_rest_load (camp, play_time (11.4));
+  MOPPE_CHECK (rising > proportion_t {} && rising < load);
+  MOPPE_CHECK (place_rest_load (camp, play_time (11.7)) == proportion_t {});
+}
+
+MOPPE_TEST (sauna_step_clears_the_ledge_and_transfers_weight_between_boots) {
+  namespace at = sauna_layout;
+  const auto seat = position (Vec3 (0, .455f, -1.34f));
+  const PlaceRest rest { .kind = PlaceRest::Kind::bench,
+                         .seat = seat,
+                         .stepped = true };
+  for (const auto miss : { -.06f, .06f }) {
+    WalkerPose walker;
+    walker.position = position (Vec3 (miss, 0, .105f + miss));
+    walker.heading = rest.forward;
+    const auto at_phase = [&] (int n) {
+      return pose_place_visit (
+        rest, walker, (n * .01f) * proportion[one], {}, {}, (n * .017f) * u::s);
+    };
+    auto prev = at_phase (0);
+    for (int n = 1; n <= 100; ++n) {
+      const auto pose = at_phase (n);
+      auto support = 1.f * u::m;
+      for (int i = 0; i < 2; ++i) {
+        const auto leg = (pose.hip[i] - pose.ankle[i]).magnitude ();
+        MOPPE_CHECK (leg <=
+                     avatar_size::thigh + avatar_size::shin + .001f * u::m);
+        MOPPE_CHECK ((pose.knee[i] - prev.knee[i]).magnitude () < .07f * u::m);
+        MOPPE_CHECK ((pose.elbow[i] - prev.elbow[i]).magnitude () <
+                     .07f * u::m);
+        for (auto sole : { pose.heel[i], pose.toe[i] }) {
+          const auto deck =
+            z_of (sole) < -.385f * u::m ? at::step_height : meters_t {};
+          const auto gap = y_of (sole) - deck;
+          MOPPE_CHECK (gap > -.005f * u::m);
+          support = std::min (support, gap);
+        }
+      }
+      MOPPE_CHECK (support < .02f * u::m);
+      prev = pose;
+    }
+    MOPPE_CHECK (y_of (prev.pelvis) > at::seat_height);
+    MOPPE_CHECK (x_of (prev.wrist[0]) < x_of (prev.wrist[1]));
+    for (auto foot : prev.toe)
+      MOPPE_CHECK (abs (y_of (foot) - at::step_height) < .02f * u::m);
+  }
+}

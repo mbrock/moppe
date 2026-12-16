@@ -355,6 +355,11 @@
     (* power fade fade (+ (max 0.0 (- 0.25 cosine)) sheen))))
 
 (define-shader-abstraction lamp-light (lamp tint point normal)
+  `(lamp-light-on ,lamp ,tint ,point ,normal (swizzle light-grid :w)))
+
+;;; A local film of water and the weather can both supply sheen.
+;;; Reuse the same grid walk for terrain, foliage and finished timber.
+(define-shader-abstraction lamp-light-on (lamp tint point normal wet)
   `(+ (fire-light ,lamp ,tint ,point ,normal)
       (let* ((lg-side (swizzle light-grid :x))
              (lg-eye (- (swizzle camera-position :xyz) ,point))
@@ -376,7 +381,7 @@
                      (delta (- (* -1.0 lg-eye) (swizzle source :xyz))))
                 (+ fill (* (swizzle rgb :xyz)
                            (local-fill delta source axis ,normal (normalize lg-eye)
-                                       (swizzle light-grid :w)))))))))))
+                                       ,wet))))))))))
 
 ;;; Haze warmed toward the sun and faintly blue away from it.
 (define-shader-function warmed-fog (fog-color view sun)

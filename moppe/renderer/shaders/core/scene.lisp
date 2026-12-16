@@ -57,7 +57,7 @@
                                    ; w 1 where last frame's vertices are
                                    ; bound beside these
       (normal-y :vec4)             ; w 1 for meshes with wind or streamed lists
-      (normal-z :vec4))))
+      (normal-z :vec4))))           ; w: optical coverage of the shell
 
 (define-shader uber-vertex
     (:stage :vertex
@@ -71,7 +71,7 @@
                (here :vec4 :location 5)
                (then :vec4 :location 6)
                (made :vec4 :location 7)
-               (finish-extra :vec2 :location 8))        ; coat roughness, AO
+               (finish-extra :vec3 :location 8)) ; coat roughness, AO, coverage
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (vertices :storage-buffer :binding 1 :element :uint)
                  (draw :uniform-block :binding 2 :members #.*draw*)
@@ -129,9 +129,9 @@
                                        (byte-of packed (uint 16.0))))
                            (byte-of packed (uint 24.0))))
     (set-output finish-extra
-                (vec2 (/ (float (logand (shift-right flags (uint 9))
+                (vec3 (/ (float (logand (shift-right flags (uint 9))
                                         (uint 127))) 127.0)
-                      ao))
+                      ao (swizzle normal-z :w)))
     ;; Bit 8 carries fog. Lit values above 1 carry wear;
     ;; lit above 1 is a weathered film, worn (lit - 2) / 253, which the
     ;; fourth lane carries as one more than its wear.
@@ -211,6 +211,26 @@
          (dv (/ tv (max (sqrt (dot tv tv)) 0.00000001))))
     (normalize (- (- n (* du (swizzle slopes :x))) (* dv (swizzle slopes :y))))))
 
+;;; A single finite warm source projects onto the film over a wet board,
+;;; a varnished seat or window glass. Broaden the lobe with the apparent
+;;; size of the emitter. Filter the grain's normals in the same footprint
+;;; as the solar highlight. The glint is the colour of the light itself.
+(define-shader-function lamp-glint (source tint p normal eye coat width)
+  (let* ((toward (- (swizzle source :xyz) p))
+         (r (swizzle source :w))
+         (d2 (dot toward toward)))
+    (only-where (and (> coat 0.035) (< d2 (* r r))) (vec3 0.0 0.0 0.0)
+      (let* ((light (/ toward (sqrt (max d2 0.0001))))
+             (facing (max (dot normal light) 0.0))
+             (outward (- (* normal (* 2.0 facing)) light))
+             (miss (- 1.0 (min 1.0 (dot eye outward))))
+             (a2 (+ 0.009 (* width width 0.36) (/ 0.012 (+ d2 0.05))))
+             (tail (+ 1.0 (/ miss a2)))
+             (radial (max 0.0 (- 1.0 (/ d2 (max 0.0001 (* r r))))))
+             (spec (/ (* 0.17 coat facing radial radial)
+                      (* (+ 1.0 d2) a2 tail tail))))
+        (* spec (swizzle tint :xyz))))))
+
 (define-shader-abstraction surface-motion (motion base normal roughness
                                           &optional (metal 0.0))
   (if *writing-guides*
@@ -230,7 +250,7 @@
               (here :vec4 :location 5)
               (then :vec4 :location 6)
               (made :vec4 :location 7)
-              (finish-extra :vec2 :location 8))
+              (finish-extra :vec3 :location 8))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
@@ -316,9 +336,14 @@
          (sky-open (world-sky-open gi-sample (swizzle canopy-info :y)
                                    (swizzle world-gi :z)
                                    (swizzle world-gi :w) overcast 0.0))
+         (coat-width (min 1.0 (sqrt (+ (* coat-roughness coat-roughness)
+                                        variance))))
+         (varnish (* (swizzle finish :z) (step 0.5 (swizzle made :w))))
+         (film (max (swizzle light-grid :w)
+                    (* varnish (- 1.0 (smoothstep 0.16 0.54 coat-width)))))
          (diffuse-light (+ (* indirect (mix 0.18 1.0 ao))
                            (* sun-light lambert)
-                           (lamp-light lamp lamp-color world n)))
+                           (lamp-light-on lamp lamp-color world n film)))
          (sky-rim (* albedo (* (vec3 0.025 0.04 0.065) sky-open
                                (* rim (- 1.0 (* 0.75 foliage))))))
          (plain (+ (* albedo diffuse-light)
@@ -340,9 +365,7 @@
                                         (mix 0.30 1.0 sky-open)
                                         (mix 0.15 1.0 ao))
                                      (swizzle base :w)
-                                     (min 1.0 (sqrt (+ (* coat-roughness
-                                                         coat-roughness)
-                                                      variance)))))
+                                     coat-width))
          ;; See-through, it lets through what its tint and its mirror do
          ;; not stop: drawn blended, the more opaque the more it reflects.
          (clear (* is-material (step (swizzle base :w) 0.99)))
@@ -353,7 +376,9 @@
                        clear))
          ;; Blended as src-alpha over what lies behind, the reflection
          ;; must come out undimmed by its own opacity.
-         (made-lit (swizzle made-light :xyz))
+         (made-lit (+ (swizzle made-light :xyz)
+                      (lamp-glint lamp lamp-color world n eye
+                                  varnish coat-width)))
          (through (/ made-lit (max opacity 0.05)))
          (lit (mix plain through is-material))
          (shaded (mix albedo lit (swizzle shading :x)))
@@ -364,9 +389,10 @@
     (when (> stippled 0.5)
       (when (<= (swizzle base :w) threshold)
         (discard)))
-    (set-output color (vec4 fogged (max (mix (swizzle base :w) opacity
-                                              is-material)
-                                         stippled)))
+    (set-output color
+                (vec4 fogged (* (swizzle finish-extra :z)
+                                (max (mix (swizzle base :w) opacity
+                                          is-material) stippled))))
     (surface-motion (- (clip-uv then) (clip-uv here))
                     albedo n (mix 0.71 (swizzle finish :y) is-material)
                     (* is-material (swizzle finish :x)))))

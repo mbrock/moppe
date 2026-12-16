@@ -5,6 +5,7 @@
 #include <moppe/game/basket.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/letters.hh>
+#include <moppe/game/sauna_visit.hh>
 #include <moppe/render/forest_kinds.hh>
 
 #include <memory>
@@ -68,7 +69,8 @@ namespace moppe::game {
                                CookingPan,
                                HungBed,
                                Backpack,
-                               Signpost>;
+                               Signpost,
+                               SaunaOffer>;
 
   std::string name_of (const Subject& subject);
   // The actual clear distance from knot to knot, shared by Q, the
@@ -106,6 +108,7 @@ namespace moppe::game {
       carry,
       file,
       pin,
+      sauna,
       ride
     } kind = cancel;
     Affordance act {};
@@ -113,6 +116,7 @@ namespace moppe::game {
     Reading reading = Reading::quiet;
     std::shared_ptr<const PostedRoute> route {};
     HammockSite hammock {};
+    SaunaIntent intent = SaunaIntent::none;
   };
 
   class Interaction {

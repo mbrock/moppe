@@ -9,6 +9,7 @@
 
 #include <moppe/game/companion.hh>
 #include <moppe/game/companion_transport.hh>
+#include <moppe/game/sauna.hh>
 
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +20,8 @@
 #include <vector>
 
 namespace moppe::game {
+  struct SaunaRoom;
+
   class CompanionLink {
   public:
     static constexpr std::uint16_t default_port = 27960;
@@ -59,12 +62,23 @@ namespace moppe::game {
 
     // Stamps the snapshot with this player, the next sequence number,
     // world metadata, and `taken`, packs its fleet mask, and sends it.
-    void send (CompanionSnapshot snapshot, link_time_t taken);
+    void send (CompanionSnapshot snapshot,
+               link_time_t taken,
+               const SaunaRoom* room = nullptr);
 
     // Every complete snapshot that has arrived from any peer in this world
     // since the last call, in arrival order, each newer than the last taken
     // from that peer.
     void receive (std::vector<CompanionSnapshot>& arrived);
+
+    // A companion side channel for the shared bathhouse. A local action
+    // returns immediately. Only newly accepted remote actions become cues.
+    bool tend_sauna (Sauna&, SaunaAction);
+    std::vector<SaunaAction> share_sauna (Sauna&, position_t, plan_extent_t);
+    bool sample_sauna (std::uint64_t player,
+                       link_time_t picture,
+                       SaunaRoom& visitor) const;
+    void forget_sauna ();
 
     // The world this game stands in. Changing worlds clears peers and
     // flushes buffered packets from the previous world.
