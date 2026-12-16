@@ -38,6 +38,10 @@
 #   point     click to walk, gather a mushroom and ride off-road
 #   cruise    click from the grass onto the highway and follow the bends
 #   sweep     leave cruise, drag a target across the heath, take the bars
+#   cork      Signe's letters I. Let the first fish go
+#   pan       Signe's letters II. A dent in the ceiling
+#   dawn      Signe's letters III. Sleep between two trees until sunrise
+#             MOPPE_STORY_TAKE=alternate for other choices
 #   supper    picking three, frying them on a fire, and eating
 #                                                      (MOPPE_WALK=supper)
 #   eggs      three eggs from a barn's nest boxes, out through its doors,
@@ -245,6 +249,25 @@ case $scene in
         'wait .6' 'up W')
     fi ;;
   animals) stage MOPPE_WALK=animals MOPPE_ANIMAL_CAMERA=6; : "${seconds:=36}" ;;
+  cork|pan|dawn)
+    stage MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_STORY="$scene" \
+      MOPPE_WALK_CAMERA=chase MOPPE_WEATHER=clear
+    case $scene in
+      cork) stage MOPPE_WALK=fish MOPPE_CLOCK=15.5
+        if [[ ${MOPPE_STORY_TAKE:-} == alternate ]]; then
+          : "${seconds:=24}"
+        else
+          : "${seconds:=36}"
+        fi ;;
+      pan) stage MOPPE_WALK=supper MOPPE_CLOCK=16.4
+        : "${seconds:=23}" ;;
+      dawn) stage MOPPE_WALK=camp MOPPE_CLOCK=16.78 MOPPE_DAY=10
+        if [[ ${MOPPE_STORY_TAKE:-} == alternate ]]; then
+          : "${seconds:=25}"
+        else
+          : "${seconds:=35}"
+        fi ;;
+    esac ;;
   supper) stage MOPPE_WALK=supper; : "${seconds:=50}" ;;
   eggs) stage MOPPE_WALK=eggs; : "${seconds:=45}" ;;
   barn) stage MOPPE_WALK=barn; : "${seconds:=20}" ;;

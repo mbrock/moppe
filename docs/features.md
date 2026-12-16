@@ -142,6 +142,10 @@ build, test, and change the code; read this when working on a feature.
   walk. Right-click backs out. WASD takes over on the move.
   Click the hiker or press `I` on foot to open the pack. Check the
   basket, creel, canteen and gear, scan or choose an action at hand.
+  **Letters from Signe** offers three little stories to carry with
+  or without close-ups. Your actions write the reply. Try
+  `tools/record OUT.mp4 cork`, `pan` or `dawn` for the staged films.
+  See [Letters from Signe](adventure.md#letters-from-signe).
   Hold the middle button and drag or use the arrow
   keys to orbit. Scroll to move between a close chase and a high view.
   Foreground branches part over the hiker. Tab cycles through cameras,

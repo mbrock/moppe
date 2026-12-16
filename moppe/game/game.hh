@@ -476,6 +476,10 @@ namespace moppe {
         }
       } m_point;
       Interaction m_interaction;
+      Letters m_letters;
+      void stage_letter ();
+      void frame_letter (FrameViewInput& input) const;
+      void draw_letter (render::Renderer& r);
       bool target_present (const PointTarget&) const;
       void open_pack (bool pad);
       void finish_interaction (bool accept);

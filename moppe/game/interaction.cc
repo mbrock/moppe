@@ -274,7 +274,7 @@ namespace moppe::game {
     }
 
     Thread consult () {
-      enum Page { dial, notes, pack_list, provisions, camp };
+      enum Page { dial, notes, pack_list, provisions, camp, post, letter };
       enum Command {
         back,
         inspect,
@@ -285,12 +285,18 @@ namespace moppe::game {
         next,
         gear,
         pulse,
+        open_post,
+        unfold,
+        follow,
+        film,
+        file,
         act
       };
       const auto primary = primary_for (subject);
       const bool self = std::holds_alternative<Backpack> (subject);
       Page page = self ? pack_list : primary ? dial : notes;
       std::size_t item = 0;
+      Letter selection = Letter::cork;
       for (;;) {
         ActionSheet sheet;
         std::vector<Command> commands;
@@ -326,7 +332,40 @@ namespace moppe::game {
           if (!pack.actions.empty ())
             add (open_camp, "At hand");
           add (pulse, "Scan the clearing");
+          if (pack.letters)
+            add (open_post, "Letters from Signe");
           break;
+        case post:
+          sheet.form = ActionSheet::Form::pack;
+          sheet.section = "BACKPACK   /   LETTERS";
+          sheet.title = "From Signe";
+          sheet.copy = "Three letters folded into the lining of your pack.";
+          for (const auto& page : *pack.letters) {
+            add (unfold,
+                 std::string (page.title) + (page.carried ? "   /   In hand"
+                                             : !page.reply.empty ()
+                                               ? "   /   Answered"
+                                               : ""));
+          }
+          break;
+        case letter: {
+          const auto& page = pack.letters->at (int (selection));
+          sheet.form = ActionSheet::Form::pack;
+          sheet.section = "FROM SIGNE   /   " +
+                          std::to_string (int (selection) + 1) + " OF 3";
+          sheet.title = page.title;
+          sheet.copy = page.text;
+          sheet.letter = selection;
+          sheet.reply = page.reply;
+          sheet.detail = page.next;
+          if (page.carried)
+            add (file, "Put the letter back");
+          else {
+            add (film, "Carry with close-ups");
+            add (follow, "Carry without close-ups");
+          }
+          break;
+        }
         case provisions: {
           const auto& held = pack.items.at (item);
           sheet.form = ActionSheet::Form::pack;
@@ -364,7 +403,11 @@ namespace moppe::game {
             page = dial;
             continue;
           }
-          if (page == camp || page == provisions) {
+          if (page == letter) {
+            page = post;
+            continue;
+          }
+          if (page == camp || page == provisions || page == post) {
             page = pack_list;
             continue;
           }
@@ -393,6 +436,24 @@ namespace moppe::game {
           break;
         case pulse:
           decision = Decision { Decision::scan };
+          break;
+        case open_post:
+          page = post;
+          continue;
+        case unfold:
+          selection = static_cast<Letter> (reply.index);
+          page = letter;
+          continue;
+        case file:
+          decision = Decision { Decision::file };
+          break;
+        case follow:
+        case film:
+          decision = Decision { .kind = Decision::carry,
+                                .letter = selection,
+                                .reading = commands[reply.index] == film
+                                             ? Reading::close_ups
+                                             : Reading::quiet };
           break;
         case act:
           decision = Decision { Decision::camp, pack.actions.at (reply.index) };

@@ -200,3 +200,49 @@ MOPPE_TEST (fishing_guards_nan_time_length_and_scale) {
   MOPPE_CHECK (!tend_line (fishing, nan_t, true));
   MOPPE_CHECK (!rod_pose (fishing.line, nan_t, 0.0f * u::s).has_value ());
 }
+
+MOPPE_TEST (fishing_rings_follow_the_water_only_while_the_line_is_out) {
+  render::DrawList dl;
+  RodPose rod;
+  const auto level = 178.f * u::m;
+  rod.water = position (Vec3 (25122, 178, 40450));
+  const auto draw = [&] {
+    dl.clear (rod.water);
+    draw_fishing_rings (dl, rod, level, 31.7f * u::s);
+    return !dl.vertices ().empty ();
+  };
+  MOPPE_CHECK (draw ());
+  for (const auto& v : dl.vertices ()) {
+    MOPPE_CHECK (std::isfinite (v.px) && std::isfinite (v.py) &&
+                 std::isfinite (v.pz));
+  }
+  rod.arc = .45f * u::m;
+  MOPPE_CHECK (!draw ());
+  rod.arc = {};
+  rod.fish_on = true;
+  MOPPE_CHECK (draw ());
+  rod.out = {};
+  MOPPE_CHECK (!draw ());
+  rod.out = 1.f * proportion[one];
+  rod.water = position (Vec3 (25122, 178.6f, 40450));
+  MOPPE_CHECK (!draw ());
+}
+
+MOPPE_TEST (a_landed_fish_and_the_lens_share_the_solved_line_end) {
+  WalkerPose walker {};
+  Line line;
+  line.phase = Line::Phase::landed;
+  line.bobber = position (Vec3 (2.1f, 0, .4f));
+  line.since = play_time (0);
+  for (const auto age : { 0.f, .31f, .8f, 1.4f, 2.5f }) {
+    const auto clock = age * u::s;
+    walker.rod = rod_pose (line, play_time (age), clock);
+    const auto skeleton = pose_avatar (walker, clock);
+    const auto hook = line_end (skeleton, *walker.rod);
+    MOPPE_CHECK (std::isfinite (meters_value (y_of (hook))));
+    if (age == 0.f)
+      MOPPE_CHECK ((hook - line.bobber).magnitude () < .001f * u::m);
+    if (age > 1.35f)
+      MOPPE_CHECK (y_of (hook) > 1.f * u::m);
+  }
+}

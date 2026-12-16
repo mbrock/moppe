@@ -22,6 +22,8 @@ namespace moppe::game {
     constexpr Rgba8 gold (245, 188, 94);
     constexpr Rgba8 metal (173, 132, 72);
     constexpr Rgba8 ink (23, 45, 50);
+    constexpr Rgba8 rust (137, 56, 23);
+    constexpr Rgba8 linen (249, 235, 201);
 
     DisplayColor tint (Rgba8 color) {
       return { color.r () / 255.f, color.g () / 255.f, color.b () / 255.f };
@@ -137,6 +139,7 @@ namespace moppe::game {
 
   void Hud::draw_sheet (render::DrawList& dl,
                         render::TextList& text,
+                        render::CurveList& curves,
                         points_t w,
                         points_t h,
                         const ActionWheel& wheel) {
@@ -154,28 +157,41 @@ namespace moppe::game {
 
     SlugMetrics metrics (*m_font);
     ui::Rect plate {};
-    const auto header =
-      ui::column (.13 * ln,
-                  ui::text (sheet.section, ui::fg (gold) | ui::faint),
-                  ui::text (sheet.title, ui::fg (vellum) | ui::bold));
-    const auto body =
-      ui::column (.43 * ln,
-                  ui::row (.31 * ch,
-                           ui::grow_width (header),
-                           Plate { plate, sheet.plate.has_value () }),
-                  ui::text (sheet.copy, ui::fg (cream)),
-                  ui::text (sheet.detail, ui::fg (gold) | ui::faint),
-                  ui::space ({}, .03 * ln),
-                  ui::column (.153 * ln, std::move (buttons)));
-    const auto layout = ui::border (
-      metal,
-      ui::padding (ui::Insets::symmetric (1.93 * ch, .96 * ln), body),
-      .088 * ch);
+    const auto letter = sheet.letter.has_value ();
+    const auto accent = letter ? rust : gold;
+    const auto header = ui::column (
+      .13 * ln,
+      ui::text (sheet.section, ui::fg (accent) | ui::faint),
+      ui::text (sheet.title, ui::fg (letter ? ink : vellum) | ui::bold));
+    const auto words = ui::text (sheet.copy, ui::fg (letter ? ink : cream));
     constexpr auto width = 34.8 * ch;
-    ui::Frame scratch;
-    ui::Context context { metrics, scratch, {}, {}, {} };
-    const auto height = layout.measure (context, width).height.min;
-    auto frame = ui::paint (layout, metrics, { width, height });
+    const auto paint = [&] (const auto& message) {
+      const auto body = ui::column (
+        .43 * ln,
+        ui::row (.31 * ch,
+                 ui::grow_width (header),
+                 Plate { plate, letter || sheet.plate.has_value () }),
+        message,
+        ui::text (sheet.detail, ui::fg (accent) | ui::faint),
+        ui::space ({}, .03 * ln),
+        ui::column (.153 * ln, std::move (buttons)));
+      const auto layout = ui::border (
+        metal,
+        ui::padding (ui::Insets::symmetric (1.93 * ch, .96 * ln), body),
+        .088 * ch);
+      ui::Frame scratch;
+      ui::Context context { metrics, scratch, {}, {}, {} };
+      const auto height = layout.measure (context, width).height.min;
+      return ui::paint (layout, metrics, { width, height });
+    };
+    const auto frame =
+      sheet.reply.empty ()
+        ? paint (words)
+        : paint (ui::column (.28 * ln,
+                             words,
+                             ui::text ("YOUR REPLY", ui::fg (rust) | ui::faint),
+                             ui::text (sheet.reply, ui::fg (ink))));
+    const auto height = frame.size.h;
     const bool pack = sheet.form == ActionSheet::Form::pack;
     const bool portrait = h > w;
     const auto available = (portrait ? .89f : pack ? .53f : .45f) * w;
@@ -234,7 +250,13 @@ namespace moppe::game {
           .96f * full);
     fill (
       x0 - margin, y0 - margin, x0 - 3.f * pt, y1 + margin, gold, .7f * full);
-    fill (x0, y0, x1, y1, ink, .91f * full);
+    if (letter) {
+      fill (x0, y0, x1, y1, linen, full);
+      const auto fold = y0 + (y1 - y0) * .34f;
+      fill (x0, fold - 1.65f * pt, x1, fold, metal, .095f * full);
+      fill (x0, fold, x1, fold + 1.2f * pt, Rgba8 (255, 255, 245), .5f * full);
+    } else
+      fill (x0, y0, x1, y1, ink, .91f * full);
     for (const auto& op : frame.operations) {
       if (const auto* box = std::get_if<ui::FillRect> (&op)) {
         const auto [l, t, r, b] = page.edges (box->clip);
@@ -265,7 +287,16 @@ namespace moppe::game {
       }
     }
     dl.end ();
-    if (sheet.plate && m_guide && !plate.empty ()) {
+    if (letter && !plate.empty ()) {
+      const auto [l, t, right, b] = page.edges (plate);
+      postmark (curves,
+                *sheet.letter,
+                .5f * (l + right),
+                .5f * (t + b),
+                .92f * std::min (right - l, b - t),
+                full,
+                true);
+    } else if (sheet.plate && m_guide && !plate.empty ()) {
       const auto [l, t, r, b] = page.edges (plate);
       FieldGuide::draw (
         dl, *m_guide, *sheet.plate, .5f * (l + r), .5f * (t + b), r - l, full);

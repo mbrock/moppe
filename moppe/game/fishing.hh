@@ -76,12 +76,22 @@ namespace moppe::game {
   // from the shoulders `k` stands with.
   position_t rod_hand (const AvatarSkeleton& k, radians_t raise);
 
+  // The attachment shared by the rendered line and a camera tracking a
+  // landed fish. In the coordinate frame of the posed avatar.
+  position_t line_end (const AvatarSkeleton& k, const RodPose& rod);
+
   // The rod in the posed figure's right hand, the line, and the float or
   // the fish on its end, recorded as triangles.
   void draw_rod (render::DrawList& dl,
                  const AvatarSkeleton& k,
                  const RodPose& rod,
                  seconds_t time);
+
+  // Crest and trough, drawn over the water with the wakes.
+  void draw_fishing_rings (render::DrawList& dl,
+                           const RodPose& rod,
+                           meters_t level,
+                           seconds_t time);
 
   // A fish, its mouth at `mouth`, its body running along `along` to its
   // tail, its back toward `back`; `scale` multiplies its length as drawn,

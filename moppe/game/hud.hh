@@ -338,8 +338,16 @@ namespace moppe {
                            points_t width,
                            points_t height);
 
+      static void postmark (render::CurveList& ink,
+                            Letter letter,
+                            points_t cx,
+                            points_t cy,
+                            points_t size,
+                            opacity_t alpha,
+                            bool paper);
       void draw_sheet (render::DrawList&,
                        render::TextList&,
+                       render::CurveList&,
                        points_t,
                        points_t,
                        const ActionWheel&);

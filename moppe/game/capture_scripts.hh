@@ -153,6 +153,9 @@ namespace moppe::game {
     // out over it; landing|sanctuary|farm and the like on foot at the
     // landing's jetty, a sanctuary's gate, or a farm, facing it.
     void stage (const ScriptStage& s);
+    void small_supper () {
+      m_supper_for_one = true;
+    }
 
     // A deterministic on-foot script: "walk", "run", and "jump" hold one
     // gait, "tour" stands, walks, runs, jumps twice from the run, and
@@ -173,6 +176,7 @@ namespace moppe::game {
     InputFrame camp (const ScriptStage& s, seconds_t interval);
 
     WalkScriptState m_state;
+    bool m_supper_for_one = false;
   };
 }
 

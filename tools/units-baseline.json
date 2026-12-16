@@ -42,17 +42,17 @@
       "escapes": 98
     },
     "Game logic": {
-      "share": 97.3,
-      "files": 116,
-      "typed": 5835,
+      "share": 97.4,
+      "files": 120,
+      "typed": 5937,
       "raw_float": 50,
       "raw_vector": 109,
-      "escapes": 3037
+      "escapes": 3076
     },
     "HUD & map": {
       "share": 89.9,
       "files": 10,
-      "typed": 1648,
+      "typed": 1652,
       "raw_float": 177,
       "raw_vector": 8,
       "escapes": 597
@@ -79,7 +79,7 @@
       "typed": 1663,
       "raw_float": 18,
       "raw_vector": 9,
-      "escapes": 687
+      "escapes": 688
     },
     "Platform game interface": {
       "share": 91.1,
@@ -122,12 +122,12 @@
       "escapes": 784
     },
     "Tests": {
-      "share": 59.7,
-      "files": 107,
-      "typed": 1665,
+      "share": 59.8,
+      "files": 108,
+      "typed": 1667,
       "raw_float": 890,
       "raw_vector": 232,
-      "escapes": 2123
+      "escapes": 2124
     },
     "Vehicles & on-foot body": {
       "share": 90.3,

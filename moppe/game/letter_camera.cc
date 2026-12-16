@@ -1,0 +1,330 @@
+#include <moppe/environment.hh>
+#include <moppe/game/camp.hh>
+#include <moppe/game/fishing.hh>
+#include <moppe/game/game.hh>
+#include <moppe/gfx/signal.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <string_view>
+
+namespace moppe::game {
+  void MoppeGame::stage_letter () {
+    const auto* story = environment ("MOPPE_STORY");
+    const auto* walk = environment ("MOPPE_WALK");
+    if (!story || !walk)
+      return;
+    const auto name = std::string_view (story);
+    const auto stage = std::string_view (walk);
+    const auto* take = environment ("MOPPE_STORY_TAKE");
+    const auto mode = take && std::string_view (take) == "alternate"
+                        ? Reading::alternate
+                        : Reading::reel;
+    if (name == "cork" && stage == "fish")
+      m_letters.carry (Letter::cork, mode, logic ());
+    if (name == "pan" && stage == "supper") {
+      m_walk.small_supper ();
+      m_letters.carry (Letter::pan, mode, logic ());
+    }
+    if (name == "dawn" && stage == "camp")
+      m_letters.carry (Letter::dawn, mode, logic ());
+  }
+
+  namespace letter_camera {
+    // All tracks live in a subject's own frame in metres. Looking at a
+    // hook or a pan at a fraction of a metre needs the same precision as
+    // posing the walker. Only the eye needs to go back into map space.
+    struct Track {
+      position_t origin;
+      direction_t out;
+      displacement_t
+      at (meters_t side, meters_t rise, meters_t along_out) const {
+        const auto axis = direction_value (out);
+        const auto across = unit_direction (Vec3 (axis[2], 0, -axis[0]));
+        return along (out, along_out) + along (across, side) +
+               along (unit_direction (Vec3 (0, 1, 0)), rise);
+      }
+    };
+
+    // Match the solver and hand prop used by render_walker.
+    position_t catch_at (const GameSession& session, Footing footing) {
+      auto time =
+        seconds (float (seconds_into_play (session.logic ().m_total_time)));
+      auto local = on_foot_pose (session, time);
+      const auto root = local.position;
+      if (!local.rod)
+        return root;
+      local.position = {};
+      local.rod->water -= root.delta_from_zero ();
+      footing.origin = root;
+      const auto avatar = pose_avatar (
+        local, time, session.logic ().m_basket.total () > 0, footing);
+      return line_end (avatar, *local.rod) + root.delta_from_zero ();
+    }
+  }
+
+  void MoppeGame::frame_letter (FrameViewInput& input) const {
+    using namespace letter_camera;
+    using enum Letters::Shot;
+    const auto& walker = session ().walker ();
+    const auto& fire = logic ().m_camp;
+    const auto& pan = fire.pan;
+    const auto& line = logic ().m_fishing.line;
+    const auto now = logic ().m_total_time;
+    const auto t = m_letters.age ();
+    const auto phase = [t] (seconds_t length) {
+      return band (seconds_t {}, length, t).numerical_value_in (one);
+    };
+    const auto scene = world_ground ();
+    Track track { walker.position (), walker.heading () };
+    const auto run = [&] (displacement_t eye,
+                          displacement_t focus,
+                          degrees_t vertical,
+                          points_t iris,
+                          meters_t rack = meters_t {}) {
+      auto pos = track.origin + quantity_cast<isq::position_vector> (eye);
+      const auto low = scene.on_ground (plan (pos), .16f * u::m);
+      const auto lift = std::max (meters_t {}, y_of (low) - y_of (pos));
+      if (lift > meters_t {}) {
+        pos = low;
+        eye += track.at ({}, lift, {});
+      }
+      const auto look = focus - eye;
+      auto& camera = input.selected_camera;
+      camera.position = pos;
+      camera.forward = direction_of (look);
+      const auto forward = direction_value (camera.forward);
+      camera.view = Mat4::look_at (Vec3 (), forward, Vec3 (0, 1, 0)) *
+                    Mat4::translation (-position_value (pos));
+      // Leave space for the action on a narrow phone.
+      const auto room =
+        std::clamp (1.25f / input.aspect.numerical_value_in (one), 1.f, 1.65f);
+      camera.field_of_view = std::min (90.f * u::deg, room * vertical);
+      input.override_depth_of_field = FrameDepthOfField {
+        .focus_distance = std::max (.25f * u::m, look.magnitude () + rack),
+        .max_blur = iris,
+        .near_strength = .82f * proportion[one],
+        .far_strength = .93f * proportion[one],
+      };
+    };
+    // Keep the live actor pass, including contact shadows, foliage
+    // displacement, spray and the actual fire. Only the lens is ours.
+    input.scene = FrameSceneMode::Gameplay;
+    input.hide_hud = true;
+    input.reveal_player = true;
+    const auto shot = m_letters.shot ();
+    switch (shot) {
+    case bank: {
+      const auto w = phase (2.43f * u::s);
+      run (track.at (
+             (-7.f + 1.8f * w) * u::m, (2.3f - .8f * w) * u::m, 4.f * u::m),
+           track.at ({}, .86f * u::m, 1.7f * u::m),
+           35.f * u::deg,
+           4.f * u::pt);
+      break;
+    }
+    case cast:
+      run (track.at (-5.53f * u::m, 1.82f * u::m, 1.47f * u::m),
+           track.at ({}, 1.75f * u::m, 1.6f * u::m),
+           52.f * u::deg,
+           4.f * u::pt);
+      break;
+    case wait: {
+      const auto w = phase (10.f * u::s);
+      run (track.at ((3.55f - 2.8f * w) * u::m,
+                     (.55f + .8f * w) * u::m,
+                     (7.5f - 3.35f * w) * u::m),
+           track.at (.35f * u::m, 1.31f * u::m, .43f * u::m),
+           (23.f - 2.f * w) * u::deg,
+           8.f * u::pt);
+      break;
+    }
+    case bobber: {
+      track.origin = line.bobber;
+      const auto w = phase (4.f * u::s);
+      run (track.at (
+             .34f * u::m, (.43f - .2f * w) * u::m, (-1.45f + .4f * w) * u::m),
+           track.at (.075f * u::m, .032f * u::m, {}),
+           24.f * u::deg,
+           13.f * u::pt,
+           -.05f * u::m);
+      break;
+    }
+    case missed: {
+      const auto w = phase (9.f * u::s);
+      run (track.at ((-.61f - 1.06f * w) * u::m,
+                     (1.74f + 1.34f * w) * u::m,
+                     -1.78f * u::m),
+           track.at (.32f * u::m, (1.47f - .65f * w) * u::m, 1.19f * u::m),
+           (39.f + 11.f * w) * u::deg,
+           6.f * u::pt,
+           (-1.4f + 5.2f * w) * u::m);
+      break;
+    }
+    case hooked: {
+      const auto w = phase (play_seconds (line.fish));
+      const auto splash = fish_in_water (line, now);
+      const auto end =
+        quantity_cast<isq::displacement> (splash - walker.position ());
+      run (track.at (
+             (8.82f - 3.09f * w) * u::m, (1.7f - .87f * w) * u::m, 3.4f * u::m),
+           end * .48f + track.at ({}, 1.13f * u::m, {}),
+           (48.f + 7.f * w) * u::deg,
+           5.f * u::pt);
+      break;
+    }
+    case landed: {
+      // Let the fish clear the water before closing in. Following the
+      // hook through the full lift moves a camera several metres in half
+      // a second and sweeps it straight into the branches overhead.
+      const auto w =
+        band (.83f * u::s, 2.19f * u::s, t).numerical_value_in (one);
+      const auto hook = catch_at (
+        session (), { .surface = &surface (), .obstacles = &m_trunk_field });
+      const auto end = quantity_cast<isq::displacement> (hook - track.origin);
+      const auto wide = track.at (-2.82f * u::m, 1.99f * u::m, 4.36f * u::m);
+      const auto close =
+        end + track.at (-.69f * u::m, .23f * u::m, .76f * u::m);
+      const auto raise = track.at (.1f * u::m, 1.97f * u::m, 1.67f * u::m);
+      const auto prize =
+        end + track.at (.054f * u::m, -.55f * line.fish.length, {});
+      run (wide + (close - wide) * w,
+           raise + (prize - raise) * w,
+           (55.f - 30.f * w) * u::deg,
+           (6.f + 5.f * w) * u::pt,
+           -.05f * u::m);
+      break;
+    }
+    case shore:
+      run (track.at (6.f * u::m, 2.18f * u::m, 6.4f * u::m),
+           track.at ({}, 1.f * u::m, 2.2f * u::m),
+           35.f * u::deg,
+           4.f * u::pt);
+      break;
+    case clearing:
+      run (
+        track.at (3.f * u::m, (1.5f - phase (2.3f * u::s)) * u::m, 3.f * u::m),
+        track.at ({}, .93f * u::m, .48f * u::m),
+        40.f * u::deg,
+        6.f * u::pt);
+      break;
+    case gathering: {
+      const auto w = phase (3.f * u::s);
+      run (track.at (2.32f * u::m, (.53f + .55f * w) * u::m, 1.3f * u::m),
+           track.at ({}, (.83f + .24f * w) * u::m, .26f * u::m),
+           48.f * u::deg,
+           8.f * u::pt);
+      break;
+    }
+    case flame: {
+      track.origin = fire.hearth;
+      const auto w = phase (3.4f * u::s);
+      run (track.at (
+             (1.05f - .81f * w) * u::m, (.32f + .35f * w) * u::m, 2.24f * u::m),
+           track.at ({}, .73f * u::m, -.39f * u::m),
+           49.f * u::deg,
+           9.f * u::pt,
+           (-.42f + .82f * w) * u::m);
+      break;
+    }
+    case skillet:
+    case toss:
+    case serve: {
+      const auto yaw = pan.yaw.numerical_value_in (u::rad) * u::rad;
+      track = { pan.place,
+                unit_direction (Vec3 (libm::cos (yaw), 0, libm::sin (yaw))) };
+      const auto motion =
+        pan_motion (seconds_between (now, pan.since), pan.turn_at);
+      const auto lift =
+        .015f * u::m + .63f * motion.lift + .46f * motion.flight;
+      const auto aim = track.at ({}, lift, .025f * u::m);
+      if (shot == skillet) {
+        const auto w = phase (4.35f * u::s);
+        run (track.at ((.7f - .39f * w) * u::m, .47f * u::m, .33f * u::m),
+             aim,
+             42.f * u::deg,
+             10.f * u::pt,
+             -.08f * u::m);
+      } else if (shot == toss) {
+        const auto w = phase (5.f * u::s);
+        run (track.at (
+               -.64f * u::m, (.23f + .42f * w) * u::m, (.24f - .6f * w) * u::m),
+             aim,
+             48.f * u::deg,
+             10.f * u::pt,
+             -.065f * u::m);
+      } else
+        run (track.at (.25f * u::m, .59f * u::m, -.17f * u::m),
+             aim,
+             38.f * u::deg,
+             9.f * u::pt);
+      break;
+    }
+    case supper:
+      run (track.at (-1.46f * u::m, 1.45f * u::m, 1.5f * u::m),
+           track.at ({}, 1.46f * u::m, .05f * u::m),
+           26.f * u::deg,
+           10.f * u::pt,
+           -.16f * u::m);
+      break;
+    case birches:
+      run (track.at (-2.4f * u::m, 1.72f * u::m, -3.4f * u::m),
+           track.at ({}, .97f * u::m, 1.4f * u::m),
+           43.f * u::deg,
+           5.f * u::pt);
+      break;
+    case hung:
+    case sparks:
+    case rest:
+    case sky:
+    case sunrise:
+    case awake: {
+      const auto& site = fire.hammock;
+      track = { hammock_middle (site), hammock_across (site) };
+      if (fire.fire && dot (direction_value (track.out),
+                            position_value (fire.hearth) -
+                              position_value (track.origin)) < 0.f)
+        track.out = -track.out;
+      if (shot == hung) {
+        run (track.at (-3.3f * u::m, .6f * u::m, -5.3f * u::m),
+             track.at ({}, -.42f * u::m, 1.4f * u::m),
+             36.f * u::deg,
+             5.f * u::pt);
+      } else if (shot == sparks) {
+        const auto w = phase (6.4f * u::s);
+        run (track.at ((3.25f - 2.33f * w) * u::m,
+                       (.19f + .66f * w) * u::m,
+                       (7.5f - .52f * w) * u::m),
+             track.at ({}, -.79f * u::m, 1.93f * u::m),
+             38.f * u::deg,
+             7.f * u::pt,
+             (-1.52f + 2.9f * w) * u::m);
+      } else if (shot == sky) {
+        const auto w = phase (5.f * u::s);
+        run (track.at ({}, {}, .52f * u::m),
+             track.at ((-3.f + 5.f * w) * u::m, 8.5f * u::m, -3.6f * u::m),
+             73.f * u::deg,
+             0.f * u::pt);
+      } else if (shot == sunrise || shot == awake) {
+        const auto w = shot == sunrise ? 0.f : phase (3.85f * u::s);
+        run (track.at ((-4.2f - .78f * w) * u::m,
+                       (1.7f + 2.25f * w) * u::m,
+                       (6.68f + 1.9f * w) * u::m),
+             track.at ({}, -.46f * u::m, 1.27f * u::m),
+             38.f * u::deg,
+             4.f * u::pt);
+      } else {
+        const auto w = phase (6.5f * u::s);
+        run (track.at ((-.97f + 1.7f * w) * u::m,
+                       (.15f - .33f * w) * u::m,
+                       (3.f - .63f * w) * u::m),
+             track.at ({}, -.38f * u::m, {}),
+             43.f * u::deg,
+             7.f * u::pt);
+      }
+      break;
+    }
+    }
+    input.capture_field_of_view = input.selected_camera.field_of_view;
+  }
+}

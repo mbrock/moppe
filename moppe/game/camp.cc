@@ -1801,7 +1801,12 @@ namespace moppe::game {
     dl.set_texture (disc);
     dl.begin (render::Prim::Quads);
 
-    // The warm air round the fire, for the bloom to take up.
+    // The distant halo is two camera-facing discs. When the lens is
+    // inside the halo these planes would slice through the pan and the
+    // cook. Let the physical light and bloom carry the close view.
+    const auto air =
+      burn * band (1.05f * u::m, 3.3f * u::m, length_of (camera - hearth))
+               .numerical_value_in (one);
     flame_sprite (dl,
                   camera,
                   hearth + up_by (0.45f * u::m),
@@ -1809,7 +1814,7 @@ namespace moppe::game {
                   1.0f * u::m,
                   1.0f * u::m,
                   DisplayColor (1.0f, 0.42f, 0.12f),
-                  0.078f * burn);
+                  0.078f * air);
     flame_sprite (dl,
                   camera,
                   hearth + up_by (0.6f * u::m),
@@ -1817,7 +1822,7 @@ namespace moppe::game {
                   2.3f * u::m,
                   2.3f * u::m,
                   DisplayColor (1.0f, 0.40f, 0.12f),
-                  0.024f * burn);
+                  0.024f * air);
 
     // Strips of fire travel upward, with a bright core following each
     // fold of the cooler envelope. Sample the soft texture across each

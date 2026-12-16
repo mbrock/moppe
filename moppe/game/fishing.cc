@@ -112,38 +112,90 @@ namespace moppe::game {
       }
     }
 
-    // A small ball of `radius` at `centre`, its upper half in `top` and
-    // its lower in `bottom`: the float.
-    void ball (render::DrawList& dl,
-               const position_t& centre,
-               meters_t radius,
-               DisplayColor top,
-               DisplayColor bottom) {
-      constexpr int rings = 6;
-      constexpr int sides = 8;
-      const auto at = [&] (int ring, int side) {
-        const radians_t polar = pi * ring / rings;
-        const radians_t around = tau * side / sides;
-        return unit_direction (Vec3 (libm::sin (polar) * libm::cos (around),
-                                     libm::cos (polar),
-                                     libm::sin (polar) * libm::sin (around)));
+    // Turn the cork on its axis. A fine ochre lip separates the
+    // red lacquer from the ivory belly. Keep the two high-contrast
+    // bands legible from the bank, even when the pin is subpixel.
+    void draw_float (render::DrawList& dl,
+                     position_t end,
+                     direction_t right,
+                     seconds_t time,
+                     proportion_t pull) {
+      constexpr DisplayColor red (.94f, .18f, .073f);
+      constexpr DisplayColor scarlet (1.f, .31f, .14f);
+      constexpr DisplayColor bone (.98f, .914f, .69f);
+      constexpr DisplayColor ink (.12f, .08f, .067f);
+      constexpr DisplayColor lip (.97f, .64f, .21f);
+      struct Course {
+        meters_t above, radius;
+        DisplayColor tint;
       };
-      for (int r = 0; r < rings; ++r) {
-        dl.color (r < rings / 2 ? top : bottom);
-        for (int s = 0; s < sides; ++s) {
-          const direction_t n00 = at (r, s), n01 = at (r, s + 1);
-          const direction_t n10 = at (r + 1, s), n11 = at (r + 1, s + 1);
-          const auto put = [&] (const direction_t& n) {
-            dl.normal (n);
-            dl.vertex (centre + shift (along (n, radius)));
-          };
-          put (n00);
-          put (n10);
-          put (n11);
-          put (n00);
-          put (n11);
-          put (n01);
+      constexpr Course profile[] = {
+        { -.047f * u::m, .002f * u::m, ink },
+        { -.035f * u::m, .016f * u::m, bone },
+        { -.017f * u::m, .041f * u::m, bone },
+        { .004f * u::m, .054f * u::m, bone },
+        { .021f * u::m, .058f * u::m, ink },
+        { .025f * u::m, .058f * u::m, lip },
+        { .029f * u::m, .058f * u::m, red },
+        { .044f * u::m, .056f * u::m, red },
+        { .063f * u::m, .046f * u::m, red },
+        { .077f * u::m, .027f * u::m, red },
+        { .082f * u::m, .015f * u::m, ink },
+        { .085f * u::m, .011f * u::m, lip },
+        { .09f * u::m, .009f * u::m, ink },
+        { .112f * u::m, .006f * u::m, bone },
+        { .125f * u::m, .006f * u::m, ink },
+        { .133f * u::m, .006f * u::m, scarlet },
+        { .166f * u::m, .007f * u::m, scarlet },
+        { .171f * u::m, meters_t {}, scarlet },
+      };
+      const auto lean = .092f * std::sin (seconds_value (time) * 2.71f) +
+                        .33f * pull.numerical_value_in (one);
+      const auto axis = unit_of (world_up + right * lean);
+      const auto side = unit_of (cross (axis, right));
+      const auto across = unit_of (cross (side, axis));
+      constexpr int sides = 18;
+      struct Vertex {
+        position_t p;
+        direction_t normal;
+      };
+      std::array<Vertex, sides> last, row;
+      std::array<direction_t, sides> rays;
+      for (int j = 0; j < sides; ++j) {
+        const auto angle = tau * j / sides;
+        rays[j] =
+          unit_of (across * libm::cos (angle) + side * libm::sin (angle));
+      }
+      for (int i = 0; i < int (std::size (profile)); ++i) {
+        const auto& p = profile[i];
+        const auto& a = profile[std::max (0, i - 1)];
+        const auto& b =
+          profile[std::min (int (std::size (profile)) - 1, i + 1)];
+        const auto centre = end + shift (along (axis, p.above));
+        for (int j = 0; j < sides; ++j) {
+          const auto way = rays[j];
+          const auto normal =
+            along (way, b.above - a.above) - along (axis, b.radius - a.radius);
+          row[j] = { centre + shift (along (way, p.radius)),
+                     direction_of (normal) };
         }
+        if (i) {
+          dl.color (profile[i - 1].tint);
+          const auto put = [&] (const Vertex& v) {
+            dl.normal (v.normal);
+            dl.vertex (v.p);
+          };
+          for (int j = 0; j < sides; ++j) {
+            const auto next = (j + 1) % sides;
+            put (last[j]);
+            put (last[next]);
+            put (row[j]);
+            put (row[j]);
+            put (last[next]);
+            put (row[next]);
+          }
+        }
+        last = row;
       }
     }
 
@@ -548,29 +600,46 @@ namespace moppe::game {
            shift (along (chest_right, 0.04f * u::m));
   }
 
+  namespace fishing_parts {
+    struct Tackle {
+      position_t hand;
+      direction_t ahead, right, rod_way;
+      position_t butt, straight_tip, end;
+    };
+    Tackle tackle (const AvatarSkeleton& k, const RodPose& rod) {
+      const position_t hand = hand_grip (k, 1);
+      // The rod points out over the water the line runs to, which need not
+      // be the way the angler faces: one at a boat's helm casts over the
+      // side.
+      const direction_t ahead =
+        unit_or (flat (rod.water - hand), unit_or (flat (k.forward), north));
+      const direction_t right = unit_or (cross (world_up, ahead), east);
+      const direction_t rod_way =
+        unit_of (ahead * libm::cos (rod.raise) +
+                 world_up * libm::sin (rod.raise) + right * 0.10f);
+      const position_t butt = hand - shift (along (rod_way, rod_butt));
+      const position_t straight_tip =
+        hand + shift (along (rod_way, rod_length - rod_butt));
+      const position_t hang =
+        straight_tip - shift (along (world_up, 0.45f * u::m));
+      const position_t water_end =
+        rod.water + shift (along (world_up, rod.arc));
+      const position_t end = mix (hang, water_end, rod.out);
+      return { hand, ahead, right, rod_way, butt, straight_tip, end };
+    }
+  }
+
+  position_t line_end (const AvatarSkeleton& k, const RodPose& rod) {
+    return fishing_parts::tackle (k, rod).end;
+  }
+
   void draw_rod (render::DrawList& dl,
                  const AvatarSkeleton& k,
                  const RodPose& rod,
                  seconds_t time) {
     using namespace fishing_parts;
-    const position_t hand = hand_grip (k, 1);
-    // The rod points out over the water the line runs to, which need not
-    // be the way the angler faces: one at a boat's helm casts over the
-    // side.
-    const direction_t ahead =
-      unit_or (flat (rod.water - hand), unit_or (flat (k.forward), north));
-    const direction_t right = unit_or (cross (world_up, ahead), east);
-    const direction_t rod_way =
-      unit_of (ahead * libm::cos (rod.raise) +
-               world_up * libm::sin (rod.raise) + right * 0.10f);
-    const position_t butt = hand - shift (along (rod_way, rod_butt));
-    const position_t straight_tip =
-      hand + shift (along (rod_way, rod_length - rod_butt));
-    const position_t hang =
-      straight_tip - shift (along (world_up, 0.45f * u::m));
-    const position_t water_end = rod.water + shift (along (world_up, rod.arc));
-    const position_t end = mix (hang, water_end, rod.out);
-
+    const auto [hand, ahead, right, rod_way, butt, straight_tip, end] =
+      tackle (k, rod);
     // The rod bends toward what pulls it, and droops a little anyway.
     const displacement_t pull =
       square_off<displacement_t> (end - straight_tip, rod_way);
@@ -631,7 +700,7 @@ namespace moppe::game {
                 shift (along (world_up, sag * 4.0f * sv * (1.0f - sv)));
     }
     dl.color (0.86f, 0.88f, 0.84f);
-    strand (dl, line, stretch + 1, 0.006f * u::m, 4);
+    strand (dl, line, stretch + 1, 0.003f * u::m, 4);
 
     if (rod.fish_on) {
       // Out of the water it hangs from its mouth; in it, it heads away.
@@ -649,20 +718,79 @@ namespace moppe::game {
                  1.0f * scale_factor[one],
                  rod.wriggle);
     } else {
-      // The float: red over white, with a little stem.
-      const position_t bob = end + shift (along (world_up, 0.04f * u::m));
-      ball (dl,
-            bob,
-            0.065f * u::m,
-            DisplayColor (0.90f, 0.12f, 0.08f),
-            DisplayColor (0.92f, 0.92f, 0.88f));
-      dl.color (0.90f, 0.12f, 0.08f);
-      const position_t stem[2] = {
-        bob, bob + shift (along (world_up, 0.11f * u::m))
-      };
-      strand (dl, stem, 2, 0.008f * u::m, 4);
+      draw_float (dl, end, right, time, rod.tight);
     }
-    (void)time;
+    dl.end ();
+    dl.state (render::DrawState ());
+  }
+
+  void draw_fishing_rings (render::DrawList& dl,
+                           const RodPose& rod,
+                           meters_t level,
+                           seconds_t time) {
+    using namespace fishing_parts;
+    // The local and remote rods already agree on the end of the line.
+    // A completely wound-in float, a cast in the air or a landed fish
+    // can't stir the water.
+    if (rod.out < .98f * proportion[one] || rod.arc > .01f * u::m ||
+        abs (y_of (rod.water) - level) > .25f * u::m)
+      return;
+    const auto centre = at_height (plan (rod.water), level + .008f * u::m);
+    const auto pull = rod.fish_on ? 1.f : rod.tight.numerical_value_in (one);
+    const auto clock = seconds_value (time);
+    render::DrawState state;
+    state.blend = true;
+    state.cull = state.depth_write = false;
+    dl.state (state);
+    dl.lit (true);
+    dl.fogged (true);
+    dl.normal (world_up);
+    dl.begin (render::Prim::Quads);
+    // Opposite faces of a capillary wave. Break up both highlights
+    // along the circumference, letting the underlying reflection through.
+    constexpr int steps = 42;
+    for (int ring = 0; ring < 3; ++ring) {
+      const auto beat = clock * .56f + ring / 3.f;
+      const auto age = beat - std::floor (beat);
+      const auto fade = std::min (1.f, age * 10.f) * (1.f - age);
+      const auto crest = (.063f + age * (.485f + .3f * pull)) * u::m;
+      const auto width = (.006f + .008f * age + .006f * pull) * u::m;
+      struct Point {
+        position_t inside, rim, outside;
+        opacity_t glint;
+      };
+      const auto edge = [&] (int j) {
+        const auto angle = tau * j / steps;
+        const auto wave = 6.f * angle + (1.3f * clock + ring) * u::rad;
+        const auto along_wave =
+          unit_direction (Vec3 (libm::cos (angle), 0.f, libm::sin (angle)));
+        const auto r = crest * (1.f + .023f * libm::sin (wave));
+        const auto hit = .65f + .35f * libm::cos (wave - 4.f * angle);
+        return Point { centre + shift (along (along_wave, r - width)),
+                       centre + shift (along (along_wave, r)),
+                       centre + shift (along (along_wave, r + width)),
+                       (.4f + .27f * pull) * hit * hit * fade * opacity[one] };
+      };
+      const auto put = [&] (position_t p, DisplayColor tint, opacity_t a) {
+        dl.color (tint, opacity_value (a));
+        dl.vertex (p);
+      };
+      auto a = edge (0);
+      for (int j = 1; j <= steps; ++j) {
+        const auto b = edge (j);
+        constexpr DisplayColor shade (.07f, .14f, .19f);
+        constexpr DisplayColor light (.86f, .958f, 1.f);
+        put (a.inside, shade, {});
+        put (b.inside, shade, {});
+        put (b.rim, shade, b.glint);
+        put (a.rim, shade, a.glint);
+        put (a.rim, light, a.glint);
+        put (b.rim, light, b.glint);
+        put (b.outside, light, {});
+        put (a.outside, light, {});
+        a = b;
+      }
+    }
     dl.end ();
     dl.state (render::DrawState ());
   }

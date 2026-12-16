@@ -2230,10 +2230,12 @@ namespace moppe::game {
     const points_t height = static_cast<float> (hud_height) * u::pt;
     // An open menu must remain usable even during the bus flyover or
     // with scenery-only capture switches enabled.
+    const bool reading = wheel.reading () && visibility.game_hud;
     if (wheel.menu_open () || (visibility.game_hud && wheel.open ())) {
-      if (wheel.reading ())
-        hud.draw_sheet (dl, text, width, height, wheel);
-      else
+      if (reading) {
+        curves.clear ();
+        hud.draw_sheet (dl, text, curves, width, height, wheel);
+      } else
         hud.draw_action_wheel (
           dl, text, width, height, wheel, w.company.link != nullptr);
       if (!wheel.reading () && wheel.page () != ActionWheel::guide) {
@@ -2387,5 +2389,10 @@ namespace moppe::game {
     // also the final post-chain composite into the drawable.
     r.draw_hud_text (text);
     r.draw_hud (dl);
+    if (reading && !curves.empty ()) {
+      curves.translate (in_points (safe_insets.left),
+                        in_points (safe_insets.top));
+      r.draw_hud_curves (curves);
+    }
   }
 }

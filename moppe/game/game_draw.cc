@@ -4,6 +4,7 @@
 
 #include <moppe/game/animal_render.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/fishing.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/player_render.hh>
@@ -372,9 +373,7 @@ namespace moppe {
       }
 
       const auto watching = pan_focus (camp.pan, now);
-      const bool over_pan = watching > .94f * proportion[one] &&
-                            actors.active_mode == Doing::on_foot () &&
-                            !camp.resting && !m_customizer.open ();
+      const bool over_pan = actors.over_pan && !m_customizer.open ();
       // When the cook is almost on top of the fire the camera can be
       // looking through their legs. Keep an unobstructed view of supper.
       const bool in_the_way = over_pan && actors.walker &&
@@ -1005,6 +1004,24 @@ namespace moppe {
         return water_surface_at (
           world (), surface (), sheets, at, seconds_value (time));
       };
+      bool fishing = false;
+      const auto float_rings = [&] (const auto& actor) {
+        const auto& rod = actor.walker ? actor.walker->rod : actor.helm_rod;
+        if (!rod || !r.in_scene (rod->water, 1.f * u::m) ||
+            (rod->water - frame.camera.position).magnitude () > 28.f * u::m)
+          return;
+        if (!fishing) {
+          m_world_dl.clear (frame.camera.position);
+          fishing = true;
+        }
+        draw_fishing_rings (m_world_dl, *rod, level (rod->water), time);
+      };
+      float_rings (frame.actors);
+      for (const auto& peer : m_company.peers)
+        if (peer.snapshot)
+          float_rings (*peer.snapshot);
+      if (fishing && !m_world_dl.empty ())
+        r.draw_list (m_world_dl);
       const std::vector<BoatWakes::PeerCraft> crafts = m_company.peer_crafts ();
       m_wakes.draw (
         r,

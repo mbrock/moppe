@@ -102,3 +102,67 @@ tools/record /tmp/scan.mp4 play --size 960x540 --seconds 8 \
 This checks input, layout and the actual camera. For a world-independent
 test of interruption and stale choices see
 [interaction_test.cc](../tests/game/interaction_test.cc).
+
+## Letters from Signe
+
+Open the backpack with **I** or click the hiker. Read one of the
+letters and choose whether to carry it with brief close-ups. The
+first line under the letter tells you where to begin. Carrying a
+different letter or putting one back ends the current reading. Look,
+move or tap to leave a close-up. The tap belongs to the picture and
+cannot send the hiker walking. A reply stays with the pack for this
+visit to the world. The letters have no effect on a companion's camera.
+
+* **The red float.** At an open bank, face the water and cast with
+  **E**. Take the first bite with **E**, or leave the line out and
+  wait for another one. The reply records the fish that actually
+  reached your creel.
+* **The black pan.** Gather food. Light a fire on level ground with
+  **T** and cook over it with **E**. Turn the food when prompted or
+  leave the cook to it. Then eat with **E**. A burnt supper gets its
+  own ending.
+* **Between two trees.** Look for hammock sites with **Q**, hang
+  the hammock with **R** and lie down with **E**. The letter
+  notices sunrise while you are in the hammock. Get up with **E**
+  whenever you like.
+
+### How to film the three stories
+
+```sh
+tools/record /tmp/float.mp4 cork
+tools/record /tmp/supper.mp4 pan
+tools/record /tmp/trees.mp4 dawn
+MOPPE_STORY_TAKE=alternate tools/record /tmp/first-bite.mp4 cork
+```
+
+The same alternate switch leaves the toss to the cook or wakes the
+hiker early. The lengths suit the default start. A different world
+can have a different walk to the first mushroom, pair of trees or
+bank. Adjust `--seconds` to suit. For full resolution at 2×, set
+`MOPPE_VIDEO_HEIGHT=1080` and use `--size 960x540`.
+
+### Where to put a new beat
+
+The [correspondence](../moppe/game/letters.cc) runs on its own NXT
+deck. A witness offers one pending observation at a time. Only changes
+in the relevant facts of the simulation advance it. The letter can
+wait indefinitely while the player goes elsewhere. The backpack
+takes a snapshot, so the page you opened remains readable if the
+world advances while you read.
+
+The staged actor is optional. For instance, the angler requests a
+strike at a bite. Another b-thread can veto it until the first fish
+escapes. Losing that fish also interrupts the strike request, so the
+actor cannot pull up an empty line when the veto lifts. Omit just
+that rule for the other take. Only a staged performance can generate
+a button press. In normal play even the impatient angler can finish
+the letter.
+
+[Camera tracks](../moppe/game/letter_camera.cc) follow the real
+subjects. The rod and lens share a hook position. The pan and lens
+share the toss. Cuts reset temporal history without re-priming terrain
+streaming. Normal actor rendering keeps spray, shadows, grass
+movement, smoke and fire. The [postmarks](../moppe/game/letter_hud.cc)
+on paper and in the titles use the same curves in display points.
+See [letters_test.cc](../tests/game/letters_test.cc) for alternate
+outcomes and cancellation while the strike is blocked.

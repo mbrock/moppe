@@ -680,6 +680,9 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/hud.cc
   moppe/game/action_wheel.cc
   moppe/game/interaction.cc
+  moppe/game/letters.cc
+  moppe/game/letter_camera.cc
+  moppe/game/letter_hud.cc
   moppe/game/notebook.cc
   moppe/game/map_sheet.cc
   moppe/game/map_vectors.cc
@@ -783,7 +786,8 @@ endfunction()
 # the implementation files that use them.
 add_library(moppe-nxt STATIC nxt/src/nxtrt/format.cpp)
 target_include_directories(moppe-nxt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
-set_source_files_properties(moppe/game/interaction.cc moppe/game/notebook.cc
+set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
+  moppe/game/notebook.cc
   PROPERTIES
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src"
   SKIP_UNITY_BUILD_INCLUSION ON)
@@ -1207,6 +1211,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/mov/pogo_parachute_test.cc
     tests/game/input_frame_test.cc
     tests/game/interaction_test.cc
+    tests/game/letters_test.cc
     tests/game/launch_options_test.cc
     tests/game/simulation_clock_test.cc
     tests/game/chase_camera_test.cc

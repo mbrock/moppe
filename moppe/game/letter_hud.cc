@@ -1,0 +1,219 @@
+#include <moppe/game/game.hh>
+#include <moppe/gfx/signal.hh>
+
+#include <algorithm>
+#include <cmath>
+
+namespace moppe::game {
+  // The lens and the notebook share the same little 40-unit woodcut.
+  void Hud::postmark (render::CurveList& ink,
+                      Letter letter,
+                      points_t cx,
+                      points_t cy,
+                      points_t size,
+                      opacity_t alpha,
+                      bool on_paper) {
+    const auto brass = on_paper ? DisplayColor (.49f, .31f, .18f)
+                                : DisplayColor (1.f, .792f, .439f);
+    const auto paper = on_paper ? DisplayColor (.08f, .21f, .23f)
+                                : DisplayColor (1.f, .937f, .786f);
+    const auto red = on_paper ? DisplayColor (.68f, .19f, .08f)
+                              : DisplayColor (.986f, .31f, .129f);
+    const auto g = size / 40.f;
+    const auto curve = [&] (points_t x0,
+                            points_t y0,
+                            points_t mx,
+                            points_t my,
+                            points_t x1,
+                            points_t y1,
+                            points_t half,
+                            DisplayColor tint) {
+      ink.add_quadratic (points_value (cx + x0),
+                         points_value (cy + y0),
+                         points_value (cx + mx),
+                         points_value (cy + my),
+                         points_value (cx + x1),
+                         points_value (cy + y1),
+                         points_value (half),
+                         points_value (half),
+                         tint,
+                         opacity_value (alpha));
+    };
+    for (int i = 0; i < 8; ++i) {
+      const auto a = i * .78539816f;
+      const auto b = a + .755f;
+      const auto c = (a + b) * .5f;
+      curve (18.f * g * std::cos (a),
+             18.f * g * std::sin (a),
+             19.36f * g * std::cos (c),
+             19.36f * g * std::sin (c),
+             18.f * g * std::cos (b),
+             18.f * g * std::sin (b),
+             .54f * g,
+             brass);
+    }
+    switch (letter) {
+    case Letter::cork:
+      curve (-2 * g, 6 * g, {}, -2 * g, 2 * g, -10 * g, .72f * g, paper);
+      curve (
+        -.6f * g, .4f * g, -.4f * g, -.8f * g, {}, -2.15f * g, 3.2f * g, red);
+      curve (-10 * g, 5 * g, -8 * g, 4 * g, -5 * g, 5 * g, .76f * g, paper);
+      curve (2 * g, 5 * g, 6 * g, 4 * g, 10 * g, 5 * g, .76f * g, paper);
+      curve (-6 * g, 9 * g, -.5f * g, 10 * g, 5 * g, 9 * g, .51f * g, brass);
+      break;
+    case Letter::pan:
+      curve (-10 * g, -1 * g, -8 * g, 3 * g, 5 * g, -1 * g, 1.24f * g, paper);
+      curve (4 * g, -1 * g, 8 * g, -3 * g, 12 * g, -6 * g, .84f * g, brass);
+      curve (-5 * g, -4 * g, -7 * g, -6 * g, -4 * g, -9 * g, .7f * g, paper);
+      curve ({}, -4 * g, -2 * g, -6 * g, 1 * g, -9 * g, .7f * g, paper);
+      curve (-5 * g, 9 * g, -4 * g, 5 * g, -2 * g, 4 * g, 1.1f * g, red);
+      curve ({}, 9 * g, {}, 7 * g, 3 * g, 5 * g, 1.1f * g, red);
+      break;
+    case Letter::dawn:
+      curve (-11 * g, -1 * g, 1 * g, 12 * g, 11 * g, -1 * g, 1.26f * g, paper);
+      curve (-9 * g, -9 * g, -10 * g, {}, -10 * g, 7 * g, .85f * g, brass);
+      curve (9 * g, -9 * g, 10 * g, {}, 10 * g, 7 * g, .85f * g, brass);
+      curve (-4 * g, -1 * g, {}, -10 * g, 4 * g, -1 * g, 1.12f * g, red);
+      curve ({}, -8 * g, {}, -10 * g, {}, -12 * g, .57f * g, paper);
+      break;
+    }
+  }
+
+  void MoppeGame::draw_letter (render::Renderer& r) {
+    auto& ui = m_heads_up;
+    const auto& book = m_letters;
+    const auto video = book.reel ();
+    const auto letter = *book.carried ();
+    const auto age = book.note_age ();
+    if (!ui.hud.font () || (!video && age >= 4.7f * u::s))
+      return;
+    const auto w = r.width_pts () * 1.f * u::pt;
+    const auto h = r.height_pts () * 1.f * u::pt;
+    const auto unit =
+      std::clamp (std::min (w / 800.f, h / 485.f), .69f * u::pt, 1.85f * u::pt);
+    constexpr auto opaque = 1.f * opacity[one];
+    const auto fade = [=] (seconds_t t, seconds_t end) {
+      return opaque * (band (seconds_t {}, .38f * u::s, t) *
+                       band (end, end - .56f * u::s, t))
+                        .numerical_value_in (one);
+    };
+    ui.text.clear ();
+    ui.dl.clear ();
+    ui.curves.clear ();
+    auto& dl = ui.dl;
+    render::DrawState state;
+    state.depth_test = state.depth_write = state.cull = false;
+    state.blend = true;
+    dl.state (state);
+    dl.lit (false);
+    dl.fogged (false);
+    const auto shade =
+      [&] (points_t from, points_t to, opacity_t a, opacity_t b) {
+        dl.begin (render::Prim::Quads);
+        dl.color (.012f, .026f, .028f, opacity_value (a));
+        dl.vertex (0, points_value (from));
+        dl.vertex (points_value (w), points_value (from));
+        dl.color (.012f, .026f, .028f, opacity_value (b));
+        dl.vertex (points_value (w), points_value (to));
+        dl.vertex (0, points_value (to));
+        dl.end ();
+      };
+    const auto title = [&] (points_t x,
+                            points_t y,
+                            std::string_view words,
+                            points_t size,
+                            opacity_t a,
+                            bool gold,
+                            bool center) {
+      render::TextStyle style {
+        .size = points_value (size),
+        .red = 1.f,
+        .green = gold ? .796f : .959f,
+        .blue = gold ? .488f : .859f,
+        .alpha = opacity_value (a),
+        .tracking = gold ? .165f : .014f,
+      };
+      const std::string line (words);
+      const auto width = ui.hud.font ()->measure (line, style) * u::pt;
+      if (width > .92f * w)
+        style.size *= scalar_value (.92f * w / width);
+      ui.hud.draw_shaded (ui.text,
+                          x,
+                          y,
+                          line,
+                          style,
+                          center ? render::TextAlign::Center
+                                 : render::TextAlign::Left);
+    };
+
+    if (video) {
+      const auto bar = .061f * h;
+      shade ({}, bar, opaque, opaque);
+      shade (h - bar, h, opaque, opaque);
+      const auto opening = fade (book.elapsed (), 3.06f * u::s);
+      if (opening > opacity_t {}) {
+        const auto left = .062f * w;
+        const auto h0 = h - bar - (46.f + 5.f * opacity_value (opening)) * unit;
+        shade (h - bar - 136.f * unit, h - bar, {}, .79f * opening);
+        Hud::postmark (ui.curves,
+                       letter,
+                       left + 23.f * unit,
+                       h0,
+                       46.f * unit,
+                       opening,
+                       false);
+        const auto label = left + 59.f * unit;
+        static constexpr const char* number[] = {
+          "LETTERS FROM SIGNE   /   I",
+          "LETTERS FROM SIGNE   /   II",
+          "LETTERS FROM SIGNE   /   III",
+        };
+        title (label,
+               h0 - 8.f * unit,
+               number[int (letter)],
+               10.1f * unit,
+               opening,
+               true,
+               false);
+        title (label,
+               h0 + 20.f * unit,
+               book.title (),
+               28.7f * unit,
+               opening,
+               false,
+               false);
+      } else if (!book.caption ().empty ()) {
+        const auto a =
+          std::min (fade (book.caption_age (), 4.95f * u::s),
+                    fade (book.elapsed () - 3.06f * u::s, 900.f * u::s));
+        if (a > opacity_t {}) {
+          shade (h - bar - 93.f * unit, h - bar, {}, .65f * a);
+          title (.5f * w,
+                 h - bar - 21.f * unit,
+                 book.caption (),
+                 17.f * unit,
+                 a,
+                 false,
+                 true);
+        }
+      }
+    } else {
+      const auto a = fade (age, 4.7f * u::s);
+      if (a <= opacity_t {})
+        return;
+      shade ({}, 81.f * unit, .72f * a, {});
+      title (.5f * w,
+             23.f * unit,
+             book.finished () ? "REPLY TO SIGNE" : "FROM SIGNE",
+             10.f * unit,
+             a,
+             true,
+             true);
+      title (.5f * w, 43.f * unit, book.note (), 15.f * unit, a, false, true);
+    }
+    r.draw_hud_text (ui.text);
+    r.draw_hud (dl);
+    if (!ui.curves.empty ())
+      r.draw_hud_curves (ui.curves);
+  }
+}

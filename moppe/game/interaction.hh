@@ -4,6 +4,7 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/basket.hh>
 #include <moppe/game/camp_state.hh>
+#include <moppe/game/letters.hh>
 
 #include <memory>
 #include <optional>
@@ -38,6 +39,7 @@ namespace moppe::game {
     std::string contents, water, gear;
     std::vector<Affordance> actions;
     bool winter = false;
+    std::optional<LetterBox> letters;
   };
   Pack pack_for (const GameSession& session,
                  const WorldGround& ground,
@@ -46,8 +48,19 @@ namespace moppe::game {
   // The host can act on exactly one terminal choice. Only the game
   // session may decide whether it can still be performed on arrival.
   struct Decision {
-    enum Kind { cancel, use, walk, scan, equipment, camp } kind = cancel;
+    enum Kind {
+      cancel,
+      use,
+      walk,
+      scan,
+      equipment,
+      camp,
+      carry,
+      file
+    } kind = cancel;
     Affordance act {};
+    Letter letter = Letter::cork;
+    Reading reading = Reading::quiet;
   };
 
   class Interaction {

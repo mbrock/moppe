@@ -128,3 +128,40 @@ MOPPE_TEST (a_close_up_reframes_at_the_same_camera_position) {
     MOPPE_CHECK_NEAR (meters_value (shot.lens.focus_distance), depth, .001f);
   }
 }
+
+MOPPE_TEST (letters_can_be_read_pocketed_and_reopened_without_stale_answers) {
+  using namespace game;
+  Interaction play;
+  Letters book;
+  Pack held;
+  held.letters = book.read ();
+  play.show (Backpack {}, held);
+  const auto answer = [&] (int option) {
+    MOPPE_CHECK (play.answer (play.current (), option));
+  };
+  answer (1);
+  const auto mail = play.current ();
+  answer (2);
+  const auto opened = play.current ();
+  MOPPE_CHECK (opened->letter == Letter::dawn);
+  MOPPE_CHECK (opened->reply.empty ());
+  answer (2);
+  MOPPE_CHECK (play.current () != mail);
+  MOPPE_CHECK (!play.answer (opened, 0));
+  answer (0);
+  answer (1);
+  MOPPE_CHECK (play.outcome ()->kind == Decision::carry);
+  MOPPE_CHECK (play.outcome ()->letter == Letter::cork);
+  MOPPE_CHECK (play.outcome ()->reading == Reading::quiet);
+
+  auto& page = held.letters->at (int (Letter::pan));
+  page.reply = "Still warm.";
+  page.carried = true;
+  play.show (Backpack {}, held);
+  answer (1);
+  answer (1);
+  MOPPE_CHECK (play.current ()->letter == Letter::pan);
+  MOPPE_CHECK (play.current ()->reply == page.reply);
+  answer (0);
+  MOPPE_CHECK (play.outcome ()->kind == Decision::file);
+}

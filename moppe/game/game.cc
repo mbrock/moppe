@@ -199,6 +199,9 @@ namespace moppe {
         }
         return;
       }
+      if (m_ready && m_letters.filming () &&
+          delta != platform::wheel_travel_t {})
+        m_letters.dismiss ();
       if (m_ready && pointing ()) {
         const auto ticks =
           std::clamp (delta.numerical_value_in (one), -8.f, 8.f);
@@ -239,6 +242,13 @@ namespace moppe {
       if (!down && button == platform::PointerButton::Primary &&
           m_point.pull.held) {
         release_ride (x, y);
+        return;
+      }
+      if (down && m_ready && m_letters.filming () && !m_letters.reel ()) {
+        // The player tapped a film frame. Do not project that same tap
+        // through a different lens or start an unintended walk.
+        m_letters.dismiss ();
+        m_point.view.reset ();
         return;
       }
       if (button == platform::PointerButton::Middle) {
@@ -491,6 +501,12 @@ namespace moppe {
       if (m_heads_up.map.open ())
         m_live_input.clear_arrows ();
       InputFrame input = m_live_input.take_frame (dt);
+      // Only a player's gesture can dismiss a glimpse. Scripted gaze
+      // levelling and the orbit controller can also change the frame.
+      const bool looking = input.cycle_camera || input.leave_cinematic ||
+                           input.look_pitch != radians_t {} ||
+                           input.look_yaw != radians_t {} ||
+                           std::abs (input_value (input.drive)) > .1f;
 
       // The companion's pose clock counts only time the world was stepped
       // by, at the step it was stepped by.
@@ -657,6 +673,8 @@ namespace moppe {
       else if (DemoPilot::active ())
         input = m_demo.steer (
           input, session (), m_parking, world_ground (), total_time, dt);
+      if (m_letters.reel ())
+        m_letters.direct (logic (), input);
       // While the way back flies, play's controls rest, and over its top
       // the player is set down at the rescue spot.
       if (m_way_back.active ()) {
@@ -697,6 +715,12 @@ namespace moppe {
                               generated_world ().water_view (),
                               strangers,
                               &around);
+      if (m_letters.carried ()) {
+        m_letters.observe (logic ());
+        if (looking || m_heads_up.wheel.open () || m_heads_up.map.open () ||
+            m_phone.open () || m_way_back.active ())
+          m_letters.dismiss ();
+      }
       if (logic ().m_game_over)
         close_map_search ();
       if (advance.say_ouchies)
@@ -1186,6 +1210,12 @@ namespace moppe {
         return;
       }
 
+      if (down && m_letters.filming () && !m_letters.reel () &&
+          k != Key::Screenshot && k != Key::Record) {
+        m_letters.dismiss ();
+        if (k == Key::Escape)
+          return;
+      }
       // In great pain, only R (ride again) and ESC work.
       if (logic ().m_game_over) {
         if ((k == Key::R || k == Key::Restart) && down)
@@ -1668,6 +1698,9 @@ namespace moppe {
         input.cinematic_motion_blur = m_way_back.motion_blur ();
         input.reveal_player = true;
         input.capture_field_of_view = std::nullopt;
+      } else if (m_letters.filming () && scene == FrameSceneMode::Gameplay &&
+                 !m_studio.camera_active () && !logic ().m_on_moon) {
+        frame_letter (input);
       } else if (scene == FrameSceneMode::Gameplay && point_view () &&
                  !m_studio.camera_active ()) {
         point_focus (input);

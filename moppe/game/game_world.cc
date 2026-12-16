@@ -170,6 +170,8 @@ namespace moppe {
             return level;
           });
       }
+      m_letters.reset ();
+      m_walk = {};
       m_session = std::make_unique<GameSession> (world (), surface ());
       retired_session.reset ();
       retired_world.reset ();
@@ -688,6 +690,7 @@ namespace moppe {
         }
       }
       m_walk.stage (script_stage ());
+      stage_letter ();
       if (demo_name && std::string_view (demo_name) == "train" &&
           m_places.rail.buses ()) {
         visit_station (m_places.rail);

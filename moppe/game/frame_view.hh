@@ -287,6 +287,8 @@ namespace moppe::game {
     Doing active_mode = Doing::driving (Machine::bike);
     CamMode camera_mode = CAM_CHASE;
     bool helmet_camera = false;
+    // The pan can still be in the scene after the lens cuts to the cook.
+    bool over_pan = false;
   };
 
   // Renderer-free readings for the compact driving HUD. They deliberately

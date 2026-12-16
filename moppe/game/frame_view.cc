@@ -641,6 +641,7 @@ namespace moppe::game {
         eye - at_height (plan (feet), y_of (feet) + y);
       inside_body = dot (offset, offset) < pow<2> (.70f * u::m);
     }
+    result.actors.over_pan = cooking > .94f * proportion[one];
     result.actors.helmet_camera =
       input.hide_player ||
       (!input.reveal_player && (logic.m_cam_mode == CAM_HELMET || inside_body));

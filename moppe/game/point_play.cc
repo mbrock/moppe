@@ -80,8 +80,8 @@ namespace moppe::game {
 
   bool MoppeGame::pointing () const {
     return point_view () && !m_opening.active () && !logic ().m_game_over &&
-           !m_rescue_cutscene.active () && !m_air_mail &&
-           !m_way_back.active () && !m_heads_up.map.open () &&
+           !m_letters.filming () && !m_rescue_cutscene.active () &&
+           !m_air_mail && !m_way_back.active () && !m_heads_up.map.open () &&
            !m_heads_up.wheel.open () && !m_customizer.open () &&
            !m_heads_up.multiplayer_open && !m_phone.open () &&
            !m_terminal.open () && !m_studio.camera_active ();
@@ -229,8 +229,11 @@ namespace moppe::game {
     p.target.reset ();
     p.orbiting = false;
     m_live_input.clear ();
-    m_interaction.show (
-      Backpack {}, pack_for (session (), world_ground (), surroundings ()));
+    p.hovering = false;
+    m_letters.dismiss ();
+    auto pack = pack_for (session (), world_ground (), surroundings ());
+    pack.letters = m_letters.read ();
+    m_interaction.show (Backpack {}, std::move (pack));
     m_heads_up.wheel.offer (m_interaction.current (), pad);
     sync_pointer_capture ();
   }
@@ -281,6 +284,12 @@ namespace moppe::game {
         }
       break;
     }
+    case Decision::carry:
+      m_letters.carry (choice.letter, choice.reading, logic ());
+      break;
+    case Decision::file:
+      m_letters.put_back ();
+      break;
     case Decision::cancel:
       break;
     }

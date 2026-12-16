@@ -68,8 +68,9 @@ namespace moppe {
       // only smear into it.
       FrameWorkers::Batch batch (m_stream_workers);
       const bool teleport_cut = std::exchange (m_teleport_cut, false);
+      const bool story_cut = m_letters.cut ();
       if (m_opening.take_cut () || m_rescue_cutscene.take_cut () ||
-          teleport_cut)
+          teleport_cut || story_cut)
         r.reset_temporal_state ();
       if (!on_moon) {
         // The rescue camera can stream while the script drives. Returning
@@ -132,9 +133,14 @@ namespace moppe {
                                 m_opening.active ());
       m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
-      if (point_view () && !m_opening.active () && !m_way_back.active () &&
-          !m_customizer.open () && !m_studio.camera_active () &&
-          !m_rescue_cutscene.active () && !m_air_mail) {
+      if (m_letters.filming () && frame.depth_of_field.max_blur > points_t {} &&
+          !m_studio.camera_active ()) {
+        params.sight_depth = std::max (
+          meters_t {}, frame.depth_of_field.focus_distance - .18f * u::m);
+      } else if (point_view () && !m_opening.active () &&
+                 !m_way_back.active () && !m_customizer.open () &&
+                 !m_studio.camera_active () && !m_rescue_cutscene.active () &&
+                 !m_air_mail) {
         const auto depth = [&] (position_t at) {
           return dot (position_value (at) -
                         position_value (frame.camera.position),
@@ -231,6 +237,16 @@ namespace moppe {
             logic ().m_doing == Doing::on_foot ())
           draw_scan (r, frame);
         m_heads_up.draw (r, hud_world (), m_opening, frame);
+        if (m_letters.carried () && !m_heads_up.wheel.open () &&
+            !m_heads_up.map.open () && !m_heads_up.multiplayer_open &&
+            !m_phone.open () && !m_customizer.open () && !m_terminal.open () &&
+            !m_studio.camera_active () && !m_air_mail && !m_opening.active () &&
+            !m_rescue_cutscene.active () && !m_way_back.active () &&
+            !logic ().m_on_moon &&
+            (m_letters.reel () ||
+             (!m_heads_up.hud.hidden () &&
+              (m_letters.filming () || frame.visibility.game_hud))))
+          draw_letter (r);
         if (m_point.enabled) {
           m_point.view = frame.camera;
           if (frame.visibility.game_hud &&

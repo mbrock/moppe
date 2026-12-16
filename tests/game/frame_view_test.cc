@@ -270,6 +270,24 @@ MOPPE_TEST (a_chase_camera_pushed_into_the_pack_keeps_the_shadow_pose) {
   MOPPE_CHECK (!game::compose_frame_view (input).actors.helmet_camera);
 }
 
+MOPPE_TEST (a_cut_back_to_the_cook_restores_the_whole_figure) {
+  FrameFixture fixture;
+  auto& session = fixture.running ();
+  session.logic ().m_doing = game::Doing::on_foot ();
+  session.walker ().spawn (position (Vec3 (60, 10, 60)),
+                           unit_direction (Vec3 (1, 0, 0)));
+  auto& pan = session.logic ().m_camp.pan;
+  pan.place = position (Vec3 (61, 10, 60));
+  pan.since = game::play_time (8);
+  pan.watch_until = game::play_time (12.45);
+  auto input = gameplay_input (fixture);
+  MOPPE_CHECK (game::compose_frame_view (input).actors.over_pan);
+  input.reveal_player = true;
+  const auto cut = game::compose_frame_view (input);
+  MOPPE_CHECK (cut.actors.walker.has_value ());
+  MOPPE_CHECK (!cut.actors.over_pan && !cut.actors.helmet_camera);
+}
+
 MOPPE_TEST (frame_view_actor_snapshots_survive_session_mutation) {
   FrameFixture fixture;
   game::GameSession& session = fixture.running ();

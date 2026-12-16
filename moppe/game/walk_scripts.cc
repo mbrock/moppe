@@ -760,11 +760,16 @@ namespace moppe::game {
       // "supper" forages three mushrooms, walks a few steps on,
       // lights a fire, fries them, and eats.
       if (script == "supper" && m_state.supper_since < 0.0f * u::s &&
-          s.session.logic ().m_basket.total () >= 3)
+          s.session.logic ().m_basket.total () >= (m_supper_for_one ? 1 : 3))
         m_state.supper_since = t;
       if (m_state.supper_since >= 0.0f * u::s) {
         const seconds_t since = t - m_state.supper_since;
-        input.drive = since < 2.5f * u::s ? ahead : still;
+        // Give the hand time to lift the first cap clear of the moss.
+        input.drive =
+          (m_supper_for_one ? since >= 1.08f * u::s && since < 1.8f * u::s
+                            : since < 2.5f * u::s)
+            ? ahead
+            : still;
         input.look_pitch =
           turn_within (-0.55f * u::rad - s.session.logic ().m_look_pitch,
                        1.0f * u::rad / u::s,
