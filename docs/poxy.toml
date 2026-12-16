@@ -27,6 +27,7 @@ paths = [
     'rfcs.md',
     'rt-overview.md',
     'rt-game.md',
+    'rt-buffer-groups.md',
     'rt-pool.md',
     'rt-blocking.md',
     'rt-concurrency-direction.md',
