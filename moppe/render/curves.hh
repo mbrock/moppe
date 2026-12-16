@@ -18,8 +18,13 @@ namespace moppe::render {
     float fill[4] = {};
     // Row 3: optional outer halo/casing colour (r, g, b, a); a == 0 disables.
     float casing[4] = {};
-    // Row 4: x = casing_extra_width (pts), y = dash_period (pts, <= 0 solid),
+    // Row 4: x = casing_extra_width (pts), y = dash_period (0 solid),
     //        z = dash_on (pts), w = dash_phase (pts).
+    // For light, x is the falloff radius. Negative y selects the
+    // profile and joins. z and w give the strength at the ends.
+    // The closed ellipse (-5) packs its centre and glint direction
+    // into p01, its major direction and two radii into p2w. z and w
+    // in the style then hold the pen width and highlight strength.
     float style[4] = {};
     // Row 5: clip region in HUD points:
     //   clip[3] >= 0: axis-aligned rect (min_x, min_y, max_x, max_y).
@@ -109,6 +114,84 @@ namespace moppe::render {
       m_curves.push_back (c);
     }
 
+    // A soft penumbra evaluated from the very same closest point as
+    // the sharp core. Adjacent spans of a spline share an end plane.
+    enum class Join { round, start, end, both };
+    void add_glow (float x0,
+                   float y0,
+                   float x1,
+                   float y1,
+                   float x2,
+                   float y2,
+                   float half_w0,
+                   float half_w1,
+                   DisplayColor fill,
+                   float fill_alpha,
+                   DisplayColor halo,
+                   float halo_alpha,
+                   float radius,
+                   const CurveClip& clip = {},
+                   float alpha0 = 1.f,
+                   float alpha1 = 1.f,
+                   Join join = Join::round) {
+      add_quadratic (x0,
+                     y0,
+                     x1,
+                     y1,
+                     x2,
+                     y2,
+                     half_w0,
+                     half_w1,
+                     fill,
+                     fill_alpha,
+                     clip,
+                     -1.f - float (join),
+                     alpha0,
+                     alpha1,
+                     halo,
+                     halo_alpha,
+                     radius);
+    }
+
+    // An entire projected ring is one stroke. Unit direction vectors
+    // are in the same display frame (y down) as the centre.
+    void add_ellipse (float cx,
+                      float cy,
+                      float ux,
+                      float uy,
+                      float major,
+                      float minor,
+                      float half_width,
+                      DisplayColor fill,
+                      float fill_alpha,
+                      DisplayColor halo,
+                      float halo_alpha,
+                      float radius,
+                      float light_x,
+                      float light_y,
+                      float highlight,
+                      const CurveClip& clip = {}) {
+      if (!(major > 0.f && minor > 0.f))
+        return;
+      add_quadratic (cx,
+                     cy,
+                     light_x,
+                     light_y,
+                     ux,
+                     uy,
+                     major,
+                     minor,
+                     fill,
+                     fill_alpha,
+                     clip,
+                     -5.f,
+                     half_width,
+                     highlight,
+                     halo,
+                     halo_alpha,
+                     radius);
+    }
+
     void add_line (float x0,
                    float y0,
                    float x1,
@@ -148,10 +231,12 @@ namespace moppe::render {
       for (BezierCurve& c : m_curves) {
         c.p01[0] += dx;
         c.p01[1] += dy;
-        c.p01[2] += dx;
-        c.p01[3] += dy;
-        c.p2w[0] += dx;
-        c.p2w[1] += dy;
+        if (c.style[1] != -5.f) {
+          c.p01[2] += dx;
+          c.p01[3] += dy;
+          c.p2w[0] += dx;
+          c.p2w[1] += dy;
+        }
         c.clip[0] += dx;
         c.clip[1] += dy;
         if (c.clip[3] >= 0.0f) {

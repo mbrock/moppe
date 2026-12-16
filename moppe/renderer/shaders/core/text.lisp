@@ -404,6 +404,49 @@
                     (vec2 (sqrt d1) t1)
                     (vec2 (sqrt d2) t2))))))))
 
+;;; A first-order distance from the equation of the ellipse leaves
+;;; rectangular streaks beyond the ends of nearly edge-on rings.
+;;; Instead find a closest point. For radii a >= b and p in the first
+;;; quadrant, the condition that p - nearest is normal to the rim gives
+;;; q = (a*x/(s + a*a - b*b), b*y/s), with nearest = radii * q.
+;;; Start at the lower bound on s from each component <= 1. Newton on
+;;; 1/length(q) - 1 converges towards the unit circle from below.
+(define-shader-function ellipse-step (s diff p)
+  (let* ((den (vec2 (+ diff s) s))
+         (q (/ p den))
+         (r2 (dot q q))
+         (slope (dot q (/ q den)))
+         (step (/ (* (- (sqrt r2) 1.0) r2) (max 0.0000000001 slope))))
+    (+ s (max 0.0 step))))
+
+(define-shader-function ellipse-distance (pos center axis radii sun)
+  (let* ((other (vec2 (- 0.0 (swizzle axis :y)) (swizzle axis :x)))
+         (p (- pos center))
+         (x (dot p axis))
+         (y (dot p other))
+         (local (vec2 (abs x) (abs y)))
+         (rp (* radii local))
+         (r2 (* radii radii))
+         (diff (max 0.0 (- (swizzle r2 :x) (swizzle r2 :y))))
+         (s (max 0.000001 (max (- (swizzle rp :x) diff) (swizzle rp :y))))
+         (s1 (ellipse-step s diff rp))
+         (s2 (ellipse-step s1 diff rp))
+         (s3 (ellipse-step s2 diff rp))
+         (s4 (ellipse-step s3 diff rp))
+         (s5 (ellipse-step s4 diff rp))
+         ;; Reconstruct the second component on the unit circle, even on
+         ;; the symmetry axis where s and y both tend to zero.
+         (u (min 1.0 (/ (swizzle rp :x) (+ s5 diff))))
+         (v (sqrt (max 0.0 (- 1.0 (* u u)))))
+         (delta (- local (* radii (vec2 u v))))
+         (d (sqrt (dot delta delta)))
+         ;; Keep the glint in screen space as the major axis turns.
+         (radial (+ (* axis (if (< x 0.0) (- 0.0 u) u))
+                    (* other (if (< y 0.0) (- 0.0 v) v))))
+         (shine (clamp (dot radial sun) 0.0 1.0))
+         (peak (* shine shine shine shine)))
+    (vec2 d (* peak peak peak))))
+
 (define-shader hud-bezier-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
@@ -429,11 +472,20 @@
          (p1 (swizzle p01 :zw))
          (p2 (swizzle p2w :xy))
          (pixels-per-point (max (swizzle output :y) 0.5))
-         (max-hw (+ (max (swizzle p2w :z) (swizzle p2w :w))
+         (ellipse (= (swizzle style :y) -5.0))
+         (max-hw (+ (if ellipse (swizzle style :z)
+                        (max (swizzle p2w :z) (swizzle p2w :w)))
                     (max (swizzle style :x) 0.0)))
-         (pad (+ max-hw (/ 2.0 pixels-per-point)))
-         (raw-lo (- (min (min p0 p1) p2) (vec2 pad pad)))
-         (raw-hi (+ (max (max p0 p1) p2) (vec2 pad pad)))
+         (pad (+ max-hw (if ellipse 0.52 0.0) (/ 2.0 pixels-per-point)))
+         (bounds (if ellipse
+                     (let* ((u (* p2 (swizzle p2w :z)))
+                            (v (* (swizzle p2 :yx) (swizzle p2w :w))))
+                       (sqrt (+ (* u u) (* v v))))
+                     (vec2 0.0 0.0)))
+         (raw-lo (- (if ellipse (- p0 bounds) (min (min p0 p1) p2))
+                    (vec2 pad pad)))
+         (raw-hi (+ (if ellipse (+ p0 bounds) (max (max p0 p1) p2))
+                    (vec2 pad pad)))
          (c-pad (/ 1.5 pixels-per-point))
          (rect-clip (>= (swizzle clip-box :w) 0.0))
          (clip-lo (if rect-clip
@@ -488,11 +540,17 @@
     (let* ((p0 (swizzle v-p01 :xy))
            (p1 (swizzle v-p01 :zw))
            (p2 (swizzle v-p2w :xy))
-           (dt (quad-bezier-dist pos p0 p1 p2))
+           (dash-period (swizzle v-style :y))
+           (ellipse (= dash-period -5.0))
+           (dt (if ellipse
+                   (ellipse-distance pos p0 p2 (swizzle v-p2w :zw) p1)
+                   (quad-bezier-dist pos p0 p1 p2)))
            (dist (swizzle dt :x))
            (tt (swizzle dt :y))
-           (hw (mix (swizzle v-p2w :z) (swizzle v-p2w :w) tt))
-           (dash-period (swizzle v-style :y))
+           (shine (if ellipse (* tt (swizzle v-style :w)) 0.0))
+           (hw (if ellipse
+                   (+ (swizzle v-style :z) (* 0.52 shine))
+                   (mix (swizzle v-p2w :z) (swizzle v-p2w :w) tt)))
            (eff-dist
              (if (> dash-period 0.001)
                  (let* ((q0 (mix p0 p1 tt))
@@ -521,18 +579,43 @@
            (has-case (and (> case-extra 0.001)
                           (> (swizzle v-casing :w) 0.001)))
            (case-hw (+ hw case-extra))
+           ;; Negative dash periods select the luminous pen. Evaluate
+           ;; the core and its soft shoulder at the same closest point.
+           ;; The compact quartic has zero slope at both boundaries.
+           (glow (< dash-period -0.5))
            (case-cov (if has-case
-                         (- 1.0 (smoothstep (- case-hw (* 0.5 aa))
-                                            (+ case-hw (* 0.5 aa))
-                                            eff-dist))
+                         (if glow
+                             (let* ((d (clamp (/ (- eff-dist hw) case-extra)
+                                             0.0 1.0))
+                                    (k (- 1.0 d)))
+                               (* k k k (+ 1.0 (* 3.0 d))))
+                             (- 1.0 (smoothstep (- case-hw (* 0.5 aa))
+                                                (+ case-hw (* 0.5 aa))
+                                                eff-dist)))
                          0.0))
-           (a-core (* (swizzle v-fill :w) core-cov))
-           (a-case (* (swizzle v-casing :w) case-cov))
+           (power (if (and glow (not ellipse))
+                      (mix (swizzle v-style :z) (swizzle v-style :w) tt)
+                      1.0))
+           (a-core (* power (swizzle v-fill :w) core-cov))
+           (a-case (* power (min 1.0 (+ (swizzle v-casing :w) (* 0.35 shine)))
+                      case-cov))
            (out-a (+ a-core (* a-case (- 1.0 a-core))))
            (final-a (* out-a clip-cov)))
       (when (<= final-a 0.001)
         (discard))
-      (let* ((out-rgb (/ (+ (* (swizzle v-fill :xyz) a-core)
+      ;; Adjacent spans own opposite halves of one end plane. In
+      ;; particular, the soft light must not make beads at each knot.
+      ;; Trim only the cap. A tight bend can cross its own end plane.
+      (when (and (< dash-period -1.5) (not ellipse))
+        (when (and (<= tt 0.0001)
+                   (or (= dash-period -2.0) (= dash-period -4.0))
+                   (< (dot (- pos p0) (- p1 p0)) 0.0))
+          (discard))
+        (when (and (>= tt 0.9999) (<= dash-period -3.0)
+                   (>= (dot (- pos p2) (- p2 p1)) 0.0))
+          (discard)))
+      (let* ((core (mix (swizzle v-fill :xyz) (vec3 1.0 1.0 0.976) shine))
+             (out-rgb (/ (+ (* core a-core)
                             (* (swizzle v-casing :xyz)
                                (* a-case (- 1.0 a-core))))
                          (max out-a 0.0001))))

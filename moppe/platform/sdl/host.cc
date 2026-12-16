@@ -8,6 +8,7 @@
 #include <moppe/platform/frame_clock.hh>
 #include <moppe/platform/input.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/platform/sdl/cursor.hh>
 #include <moppe/platform/sdl/sdl.hh>
 #include <moppe/platform/sdl/window_size.hh>
 #include <moppe/profile.hh>
@@ -305,6 +306,8 @@ namespace moppe::platform {
         if (!SDL_Init (SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
           throw std::runtime_error (std::string ("SDL_Init: ") +
                                     SDL_GetError ());
+        m_automated = config.capture_frames || !config.activate;
+        m_mouse = SDL_HasMouse ();
         // Automated runs leave the active app in front.
         if (!config.activate)
           SDL_SetHint (SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
@@ -357,6 +360,7 @@ namespace moppe::platform {
         size_view ();
         m_game.setup (
           *m_renderer, m_renderer->width_pts (), m_renderer->height_pts ());
+        m_automated |= m_game.script_seconds ().has_value ();
         touched_game = &m_game;
 
         // MOPPE_CONTROL_FILE names a remote-control file (input.hh).
@@ -379,6 +383,7 @@ namespace moppe::platform {
       }
 
       ~Host () {
+        hide_system_cursor (false);
         if (m_device) {
           try {
             m_device->wait_idle ();
@@ -420,6 +425,8 @@ namespace moppe::platform {
               std::chrono::duration<double> (now - m_start).count ()));
           else if (*script >= host_time (0.0))
             m_remote->poll (*script);
+          if (auto at = m_remote->take_cursor ())
+            m_staged = at;
         }
         if (m_remote && m_remote->controls ())
           m_game.controls (*m_remote->controls ());
@@ -460,6 +467,7 @@ namespace moppe::platform {
           profile::SlowZone tick_zone ("host.tick");
           m_game.tick (seconds (float (safe_dt)));
         }
+        sync_cursor ();
         m_game.render (*m_renderer);
         sdl::frame_rendered ();
         if (m_report_fps)
@@ -512,9 +520,15 @@ namespace moppe::platform {
           (SDL_GetWindowFlags (m_window) & SDL_WINDOW_FULLSCREEN) != 0;
         m_renderer->set_aspect_limit (fullscreen ? 16.0f / 9.0f : 0.0f);
 #endif
-        float x = 0, y = 0;
-        SDL_GetMouseState (&x, &y);
-        remember_pointer (x, y);
+        sample_mouse ();
+      }
+
+      void sample_mouse () {
+        if (!m_automated && SDL_GetMouseFocus () == m_window) {
+          float x = 0, y = 0;
+          SDL_GetMouseState (&x, &y);
+          remember_pointer (x, y);
+        }
       }
 
       void remember_pointer (float x, float y) {
@@ -526,6 +540,34 @@ namespace moppe::platform {
           std::isfinite (raw_scale) && raw_scale > 0.0f ? raw_scale : 1.0f;
         m_pointer_x = display_points (x - float (view.x) / scale);
         m_pointer_y = display_points (y - float (view.y) / scale);
+      }
+
+      void hide_system_cursor (bool hide) {
+        if (hide != m_hidden && (hide ? SDL_HideCursor () : SDL_ShowCursor ()))
+          m_hidden = hide;
+      }
+
+      void sync_cursor () {
+        const sdl::CursorView view {
+          .width = display_points (m_renderer->width_pts ()),
+          .height = display_points (m_renderer->height_pts ()),
+          .draws = m_game.draws_cursor (),
+          .relative = SDL_GetWindowRelativeMouseMode (m_window),
+          .focused = !m_automated && SDL_GetKeyboardFocus () == m_window &&
+                     SDL_GetMouseFocus () == m_window,
+          .automated = m_automated,
+          .using_mouse = m_mouse && !touch_controls ()
+        };
+        const auto cursor =
+          view.choose ({ m_pointer_x, m_pointer_y }, m_staged);
+        hide_system_cursor (cursor.hide_system);
+        m_game.cursor_position (cursor.tip);
+      }
+
+      void use_mouse (bool mouse) {
+        m_mouse = mouse;
+        if (!m_automated)
+          m_staged.reset ();
       }
 
       void display_changed () {
@@ -544,6 +586,15 @@ namespace moppe::platform {
       }
 
       void handle (const SDL_Event& event) {
+        // A control file owns an automated run from its first event, even
+        // during an initial wait. Never mix a real press (or its later
+        // release on focus loss) with a staged drag of the same button.
+        if (m_automated && m_remote &&
+            (event.type == SDL_EVENT_MOUSE_MOTION ||
+             event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+             event.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+             event.type == SDL_EVENT_MOUSE_WHEEL))
+          return;
         switch (event.type) {
         case SDL_EVENT_QUIT:
           quitting = true;
@@ -566,6 +617,13 @@ namespace moppe::platform {
           break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
           m_held.release (m_game, m_pointer_x, m_pointer_y);
+          [[fallthrough]];
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+          hide_system_cursor (false);
+          break;
+        case SDL_EVENT_WINDOW_MOUSE_ENTER:
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+          sample_mouse ();
           break;
         case SDL_EVENT_TEXT_INPUT:
           if (text_input_active && event.text.text)
@@ -601,7 +659,15 @@ namespace moppe::platform {
           m_game.key (k, down);
           break;
         }
+        case SDL_EVENT_FINGER_DOWN:
+          use_mouse (false);
+          break;
+        case SDL_EVENT_MOUSE_REMOVED:
+          if (!SDL_HasMouse ())
+            use_mouse (false);
+          break;
         case SDL_EVENT_MOUSE_MOTION:
+          use_mouse (event.motion.which != SDL_TOUCH_MOUSEID);
           remember_pointer (event.motion.x, event.motion.y);
           if (std::isfinite (event.motion.xrel) &&
               std::isfinite (event.motion.yrel))
@@ -612,6 +678,7 @@ namespace moppe::platform {
           break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
+          use_mouse (event.button.which != SDL_TOUCH_MOUSEID);
           const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
           const Uint8 pressed = event.button.button;
           if (pressed != SDL_BUTTON_LEFT && pressed != SDL_BUTTON_RIGHT &&
@@ -630,6 +697,7 @@ namespace moppe::platform {
           break;
         }
         case SDL_EVENT_MOUSE_WHEEL:
+          use_mouse (event.wheel.which != SDL_TOUCH_MOUSEID);
           if (std::isfinite (event.wheel.y))
             m_game.pointer_scroll (m_pointer_x,
                                    m_pointer_y,
@@ -640,6 +708,16 @@ namespace moppe::platform {
           break;
         case SDL_EVENT_GAMEPAD_REMOVED:
           m_pad.removed (event.gdevice.which);
+          if (!m_pad.connected () && SDL_HasMouse ())
+            use_mouse (true);
+          break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+          use_mouse (false);
+          break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+          // A controller resting on a desk still reports stick noise.
+          if (std::abs (int (event.gaxis.value)) > 9000)
+            use_mouse (false);
           break;
         default:
           break;
@@ -677,6 +755,8 @@ namespace moppe::platform {
       Held m_held;
       std::unique_ptr<RemoteControl> m_remote;
       points_t m_pointer_x {}, m_pointer_y {};
+      std::optional<CursorPosition> m_staged;
+      bool m_automated = false, m_mouse = false, m_hidden = false;
       FrameClock m_frame_clock;
       bool m_announced_display = false;
       std::chrono::steady_clock::time_point m_next_loading_frame {};

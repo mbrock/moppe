@@ -133,6 +133,14 @@ namespace moppe::platform {
     // Reads the file now and then and runs what is due at `now`.
     void poll (host_time_t now);
 
+    // Only an absolute command stages a cursor. The host keeps this
+    // position until the real mouse takes over, even on a headless capture.
+    std::optional<CursorPosition> take_cursor () {
+      auto at = m_cursor;
+      m_cursor.reset ();
+      return at;
+    }
+
   private:
     void read (host_time_t now);
     void schedule (const std::string& verb,
@@ -148,6 +156,7 @@ namespace moppe::platform {
     std::multimap<host_time_t, std::function<void ()>> m_timeline;
     bool m_stick = false;
     ControlState m_controls {};
+    std::optional<CursorPosition> m_cursor;
   };
 }
 

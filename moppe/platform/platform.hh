@@ -99,6 +99,10 @@ namespace moppe {
 
     enum class PointerButton { Primary, Secondary, Middle };
 
+    struct CursorPosition {
+      points_t x {}, y {};
+    };
+
     // Implemented by the game; driven by the per-OS run loop.
     //
     // Lifecycle: setup() must return quickly -- long world generation
@@ -137,6 +141,13 @@ namespace moppe {
       virtual void controls (const ControlState& state) {
         (void)state;
       }
+      // Opt in to drawing a screen cursor. Immediately before rendering the
+      // host supplies the hotspot, or no position for capture, lost focus,
+      // touch and gamepad play. This never generates synthetic motion.
+      virtual bool draws_cursor () const {
+        return false;
+      }
+      virtual void cursor_position (std::optional<CursorPosition>) {}
       virtual void
       pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
         (void)x;

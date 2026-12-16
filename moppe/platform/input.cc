@@ -361,8 +361,10 @@ namespace moppe::platform {
         wheel_travel_t delta {};
         if (!read (delta))
           return;
-        later (at,
-               [this, x, y, delta] { m_game.pointer_scroll (x, y, delta); });
+        later (at, [this, x, y, delta] {
+          m_cursor = CursorPosition { x, y };
+          m_game.pointer_scroll (x, y, delta);
+        });
         return;
       }
       PointerButton button = PointerButton::Primary;
@@ -379,6 +381,7 @@ namespace moppe::platform {
           m_game.pointer_move ({}, {}, x, y);
           return;
         }
+        m_cursor = CursorPosition { x, y };
         m_game.pointer_move (x, y, {}, {});
         if (verb == "click" || verb == "press")
           m_game.pointer_button (button, true, x, y);
