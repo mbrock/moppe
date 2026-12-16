@@ -98,6 +98,14 @@ buffers, uses zero non-zero buffer offsets, separates indirect dispatch
 arguments from atomic counters, and compacts work lists in workgroup shared
 memory without wave/subgroup intrinsics.
 
+For a 4096² world a dense pass needs 131,072 workgroups. Some devices
+limit each axis to 65,535 groups. The host and the shader that schedules
+sparse river lists both fold longer dispatches into rows of 8192 cells.
+Each kernel recovers the linear cell index and skips padding at the end.
+The small bucket test checks the GPU writer at the boundary. To exercise
+a partially filled row, run
+`build/terrain-orogeny-benchmark --extent-km 80 2897 123 2 1 gpu`.
+
 The backend boundary takes a typed surface, an uplift field and the same
 geological parameters as the CPU. It commits all four land fields after
 successful completion. A device error restores the CPU path on the original

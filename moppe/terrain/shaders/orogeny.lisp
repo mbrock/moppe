@@ -141,6 +141,11 @@
 (define-shader-abstraction meta-cursor-base () '(uint 64))
 (define-shader-abstraction meta-invalid-slot () '(uint 96))
 
+;;; grid_for in gpu_evolution.cc and the indirect bucket grids below
+;;; both wrap at 8192 invocations per row for oversized dispatches.
+(define-shader-function terrain-index (id)
+  (+ (swizzle id :x) (ash (swizzle id :y) 13)))
+
 (define-shader-function periodic-neighbor (i dx dz width height)
   (let* ((w (int width))
          (h (int height))
@@ -290,7 +295,7 @@
                        :access :read-write)
                  (dispatch-args :storage-buffer :binding 2 :element :uint
                                 :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (count (bit-cast :uint (swizzle grid :z)))
          (from-slot (bit-cast :uint (swizzle slots :y))))
     (when (< i count)
@@ -312,14 +317,20 @@
                  (meta :storage-buffer :binding 1 :element :uint)
                  (dispatch-args :storage-buffer :binding 2 :element :uint
                                 :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (count (bit-cast :uint (swizzle grid :z)))
          (from-slot (bit-cast :uint (swizzle slots :y))))
     (when (< i count)
       (let* ((slot (+ from-slot i))
-             (n (buffer-element meta slot)))
-        (set-buffer-element dispatch-args (* slot (uint 4))
-                            (/ (+ n (uint 127)) (uint 128)))))))
+             (base (* slot (uint 4)))
+             (n (buffer-element meta slot))
+             (groups (/ (+ n (uint 127)) (uint 128)))
+             (wide (> groups (uint 65535))))
+        (set-buffer-element dispatch-args base
+                            (if wide (uint 64) groups))
+        (set-buffer-element dispatch-args (+ base (uint 1))
+                            (if wide (/ (+ groups (uint 63)) (uint 64))
+                                (uint 1)))))))
 
 (define-shader-program orogeny-grids
   :compute orogeny-grids-compute)
@@ -357,7 +368,7 @@
                        :access :read-write)
                  (budget :storage-buffer :binding 7 :element orogeny-budget
                          :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (width (bit-cast :uint (swizzle grid :x)))
          (height (bit-cast :uint (swizzle grid :y)))
          (count (bit-cast :uint (swizzle grid :z)))
@@ -413,7 +424,7 @@
                  (src :storage-buffer :binding 1 :element :uint)
                  (dst :storage-buffer :binding 2 :element :uint
                       :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (count (bit-cast :uint (swizzle grid :z))))
     (when (< i count)
       (let-vars ((j (buffer-element src i))
@@ -446,7 +457,7 @@
                          :access :read-write)
                  (meta :storage-buffer :binding 5 :element :uint
                        :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (width (bit-cast :uint (swizzle grid :x)))
          (height (bit-cast :uint (swizzle grid :y)))
          (count (bit-cast :uint (swizzle grid :z))))
@@ -479,7 +490,7 @@
                  (best :storage-buffer :binding 2 :element :uint
                        :access :read-write)
                  (meta :storage-buffer :binding 3 :element :uint)))
-  (let* ((tid (swizzle gid :x)))
+  (let* ((tid (terrain-index gid)))
     (when (< tid (buffer-element meta (uint 0)))
       (set-buffer-element best (buffer-element minima tid) (u-none)))))
 
@@ -514,7 +525,7 @@
                        :access :read-write)
                  (border :storage-buffer :binding 5 :element :uint)
                  (meta :storage-buffer :binding 6 :element :uint)))
-  (let* ((tid (swizzle gid :x))
+  (let* ((tid (terrain-index gid))
          (width (bit-cast :uint (swizzle grid :x)))
          (height-n (bit-cast :uint (swizzle grid :y))))
     (when (< tid (buffer-element meta (uint 1)))
@@ -550,7 +561,7 @@
                  (parent :storage-buffer :binding 6 :element :uint
                          :access :read-write)
                  (meta :storage-buffer :binding 7 :element :uint)))
-  (let* ((tid (swizzle gid :x))
+  (let* ((tid (terrain-index gid))
          (width (bit-cast :uint (swizzle grid :x)))
          (height-n (bit-cast :uint (swizzle grid :y))))
     (when (< tid (buffer-element meta (uint 0)))
@@ -592,7 +603,7 @@
                  (dst :storage-buffer :binding 3 :element :uint
                       :access :read-write)
                  (meta :storage-buffer :binding 4 :element :uint)))
-  (let* ((tid (swizzle gid :x)))
+  (let* ((tid (terrain-index gid)))
     (when (< tid (buffer-element meta (uint 0)))
       (let* ((i (buffer-element minima tid)))
         (let-vars ((j (buffer-element src i))
@@ -618,7 +629,7 @@
                        :access :read-write)
                  (meta :storage-buffer :binding 4 :element :uint
                        :access :read-write)))
-  (let* ((tid (swizzle gid :x)))
+  (let* ((tid (terrain-index gid)))
     (when (< tid (buffer-element meta (uint 0)))
       (let* ((i (buffer-element minima tid))
              (r (buffer-element merge i)))
@@ -637,7 +648,7 @@
                        :access :read-write)
                  (dispatch-args :storage-buffer :binding 2 :element :uint
                                 :access :read-write)))
-  (when (= (swizzle gid :x) (uint 0))
+  (when (= (terrain-index gid) (uint 0))
     (let* ((remaining (atomic-exchange meta (uint 2) (uint 0))))
       (when (= remaining (uint 0))
         (set-buffer-element dispatch-args (uint 0) (uint 0))
@@ -663,7 +674,7 @@
                           :access :read-write)
                  (sibling :storage-buffer :binding 3 :element :uint
                           :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (width (bit-cast :uint (swizzle grid :x)))
          (height-n (bit-cast :uint (swizzle grid :y)))
          (count (bit-cast :uint (swizzle grid :z))))
@@ -701,7 +712,7 @@
                          :access :read-write)
                  (meta :storage-buffer :binding 6 :element :uint
                        :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (count (bit-cast :uint (swizzle grid :z))))
     (let-vars ((keep nil))
       (when (< i count)
@@ -740,7 +751,7 @@
                          :access :read-write)
                  (meta :storage-buffer :binding 5 :element :uint
                        :access :read-write)))
-  (let* ((tid (swizzle gid :x))
+  (let* ((tid (terrain-index gid))
          (from-slot (bit-cast :uint (swizzle slots :y)))
          (to-slot (bit-cast :uint (swizzle slots :z)))
          (live (< tid (buffer-element meta from-slot))))
@@ -769,7 +780,7 @@
                  (nodes :storage-buffer :binding 2 :element :uvec4)
                  (area :storage-buffer :binding 3 :element :uint
                        :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (count (bit-cast :uint (swizzle grid :z))))
     (when (< i count)
       (let* ((child (buffer-element first-c i)))
@@ -801,7 +812,7 @@
                  (ocean :storage-buffer :binding 7 :element :uint)
                  (topo :storage-buffer :binding 8 :element :uvec4
                        :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (count (bit-cast :uint (swizzle grid :z))))
     (when (< i count)
       (let* ((pi (buffer-element parent i))
@@ -834,7 +845,7 @@
      :resources ((params :uniform-block :binding 0 :members #.*orogeny-params*)
                  (meta :storage-buffer :binding 1 :element :uint
                        :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (levels (bit-cast :uint (swizzle slots :w))))
     (when (< i levels)
       (let-vars ((sum (uint 0)) (k (uint 0)))
@@ -857,7 +868,7 @@
                        :access :read-write)
                  (ends :storage-buffer :binding 4 :element :uvec2
                        :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (count (bit-cast :uint (swizzle grid :z))))
     (when (< i count)
       (let* ((ti (buffer-element topo i))
@@ -1057,7 +1068,7 @@
                  (material :storage-buffer :binding 8 :element :vec4)
                  (flow :storage-buffer :binding 9 :element :vec4
                        :access :read-write)))
-  (let* ((tid (swizzle gid :x))
+  (let* ((tid (terrain-index gid))
          (lvl (bit-cast :uint (swizzle slots :x))))
     (when (< tid (buffer-element meta lvl))
       (let* ((width (bit-cast :uint (swizzle grid :x)))
@@ -1192,7 +1203,7 @@
                            :access :read-write)
                  (budget :storage-buffer :binding 9 :element orogeny-budget
                          :access :read-write)))
-  (let* ((tid (swizzle gid :x))
+  (let* ((tid (terrain-index gid))
          (lvl (bit-cast :uint (swizzle slots :x))))
     (when (< tid (buffer-element meta lvl))
       (let* ((width (bit-cast :uint (swizzle grid :x)))
@@ -1337,7 +1348,7 @@
                  (material :storage-buffer :binding 4 :element :vec4)
                  (mob :storage-buffer :binding 5 :element :float
                       :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (width (bit-cast :uint (swizzle grid :x)))
          (height-n (bit-cast :uint (swizzle grid :y)))
          (count (bit-cast :uint (swizzle grid :z)))
@@ -1412,7 +1423,7 @@
                  (material :storage-buffer :binding 4 :element :vec4
                            :access :read-write)
                  (mob :storage-buffer :binding 5 :element :float)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (width (bit-cast :uint (swizzle grid :x)))
          (height-n (bit-cast :uint (swizzle grid :y)))
          (count (bit-cast :uint (swizzle grid :z)))
@@ -1503,7 +1514,7 @@
                  (h :storage-buffer :binding 1 :element :float)
                  (g-z :storage-buffer :binding 2 :element :float
                       :access :read-write)))
-  (let* ((c (swizzle gid :x))
+  (let* ((c (terrain-index gid))
          (fine-w (bit-cast :uint (swizzle ice-dims :x)))
          (fine-h (bit-cast :uint (swizzle ice-dims :y)))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
@@ -1537,7 +1548,7 @@
                  (g-ela :storage-buffer :binding 2 :element :float
                         :element-quantity :surface-elevation :element-unit :metre
                         :access :read-write)))
-  (let* ((c (swizzle gid :x))
+  (let* ((c (terrain-index gid))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
          (gz (bit-cast :uint (swizzle ice-dims :w)))
          (coarse-n (* gx gz)))
@@ -1584,7 +1595,7 @@
                  (h-out :storage-buffer :binding 4 :element :float
                         :element-quantity :ice-thickness :element-unit :metre
                         :access :read-write)))
-  (let* ((c (swizzle gid :x))
+  (let* ((c (terrain-index gid))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
          (gz (bit-cast :uint (swizzle ice-dims :w)))
          (coarse-n (* gx gz)))
@@ -1700,7 +1711,7 @@
                          :access :read-write)
                  (g-vel :storage-buffer :binding 5 :element :vec4
                         :access :read-write)))
-  (let* ((c (swizzle gid :x))
+  (let* ((c (terrain-index gid))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
          (gz (bit-cast :uint (swizzle ice-dims :w)))
          (coarse-n (* gx gz)))
@@ -1856,7 +1867,7 @@
                         :access :read-write)
                  (g-weight :storage-buffer :binding 8 :element :float
                            :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (fine-w (bit-cast :uint (swizzle ice-dims :x)))
          (fine-h (bit-cast :uint (swizzle ice-dims :y)))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
@@ -2005,7 +2016,7 @@
                  (g-dep :storage-buffer :binding 3 :element :float
                         :element-quantity :sediment-depth :element-unit :metre
                         :access :read-write)))
-  (let* ((c (swizzle gid :x))
+  (let* ((c (terrain-index gid))
          (fine-w (bit-cast :uint (swizzle ice-dims :x)))
          (fine-h (bit-cast :uint (swizzle ice-dims :y)))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
@@ -2050,7 +2061,7 @@
                  (g-dep :storage-buffer :binding 5 :element :float
                         :element-quantity :sediment-depth :element-unit :metre
                         :access :read-write)))
-  (let* ((c (swizzle gid :x))
+  (let* ((c (terrain-index gid))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
          (gz (bit-cast :uint (swizzle ice-dims :w)))
          (coarse-n (* gx gz)))
@@ -2113,7 +2124,7 @@
                  (g-melt :storage-buffer :binding 7 :element :float
                          :element-quantity :sediment-depth :element-unit :metre
                          :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (fine-w (bit-cast :uint (swizzle ice-dims :x)))
          (fine-h (bit-cast :uint (swizzle ice-dims :y)))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
@@ -2209,7 +2220,7 @@
                  (material :storage-buffer :binding 4 :element :vec4
                            :access :read-write)
                  (g-weight :storage-buffer :binding 5 :element :float)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (fine-w (bit-cast :uint (swizzle ice-dims :x)))
          (fine-h (bit-cast :uint (swizzle ice-dims :y)))
          (count (* fine-w fine-h))
@@ -2257,7 +2268,7 @@
                        :access :read-write)
                  (budget :storage-buffer :binding 4 :element orogeny-budget
                          :access :read-write)))
-  (let* ((i (swizzle gid :x))
+  (let* ((i (terrain-index gid))
          (count (bit-cast :uint (swizzle grid :z))))
     (when (< i count)
       (let* ((melt (buffer-element g-melt i))

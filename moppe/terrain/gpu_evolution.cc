@@ -59,8 +59,32 @@ namespace moppe::terrain {
       return std::bit_cast<float> (value);
     }
 
-    std::uint32_t groups_for (std::uint32_t count, std::uint32_t size) {
-      return (count + size - 1u) / size;
+    // A 4096-square field needs 131,072 groups. Vulkan and D3D12 can
+    // cap each axis at 65,535. Keep short lists flat and fold long ones
+    // into rows of 8192 lanes, as in orogeny-grids and terrain-index.
+    struct Grid {
+      std::uint32_t x, y;
+    };
+
+    constexpr Grid grid_for (std::uint32_t count,
+                             std::uint32_t size = group_size) {
+      const auto groups = (count + size - 1u) / size;
+      if (groups <= 65535u)
+        return { groups, 1u };
+      const auto row = 8192u / size;
+      return { row, (groups + row - 1u) / row };
+    }
+
+    static_assert (grid_for (65535u * group_size).x == 65535);
+    static_assert (grid_for (65535u * group_size + 1).y == 1024);
+    static_assert (grid_for (4096 * 4096).y == 2048);
+    static_assert (grid_for (1u << 26).y <= 65535);
+
+    void dispatch (Device& gpu,
+                   std::uint32_t count,
+                   std::uint32_t size = group_size) {
+      const auto [x, y] = grid_for (count, size);
+      gpu.dispatch (x, y);
     }
 
     Lith pack_lithology (const Lithology& lith) {
@@ -304,7 +328,7 @@ namespace moppe::terrain {
           gpu.set_uniforms (0, params);
           gpu.set_buffer (1, h);
           gpu.set_buffer (2, raster);
-          gpu.dispatch (groups_for (side * side, group_size));
+          dispatch (gpu, side * side);
           gpu.end_compute_pass ();
           gpu.end_frame ();
           gpu.read_buffer (raster, 0, std::as_writable_bytes (out));
@@ -459,7 +483,7 @@ namespace moppe::terrain {
             gpu.set_uniforms (0, ip);
             gpu.set_buffer (1, h);
             gpu.set_buffer (2, g_z);
-            gpu.dispatch (groups_for (coarse_n, group_size));
+            dispatch (gpu, coarse_n);
             gpu.end_compute_pass ();
             gpu.end_frame ();
 
@@ -521,7 +545,7 @@ namespace moppe::terrain {
             std::uint32_t binding = 1;
             for (Buffer arg : args)
               gpu.set_buffer (binding++, arg);
-            gpu.dispatch (groups_for (count, group_size));
+            dispatch (gpu, count);
           };
 
           const GlacialSubsteps schedule = glacial_sia_schedule (ice_grid);
@@ -549,7 +573,7 @@ namespace moppe::terrain {
           gpu.set_buffer (6, material);
           gpu.set_buffer (7, best);
           gpu.set_buffer (8, merge);
-          gpu.dispatch (groups_for (n, group_size));
+          dispatch (gpu, n);
 
           run_ice (pipe.orogeny_ice_debris_gather,
                    ip_slice,
@@ -616,7 +640,7 @@ namespace moppe::terrain {
           std::uint32_t binding = 1;
           for (Buffer arg : args)
             gpu.set_buffer (binding++, arg);
-          gpu.dispatch (groups_for (count, wg));
+          dispatch (gpu, count, wg);
         };
 
         auto sparse = [&] (Pipeline pl,
@@ -781,7 +805,7 @@ namespace moppe::terrain {
             gpu.set_buffer (3, uplift);
             gpu.set_buffer (4, material);
             gpu.set_buffer (5, best);
-            gpu.dispatch (groups_for (n, group_size));
+            dispatch (gpu, n);
           }
         }
         for (std::uint32_t k = 0; k < sweeps; ++k) {

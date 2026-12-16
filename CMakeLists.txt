@@ -1395,7 +1395,9 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
       PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
   endif()
   if(MOPPE_OROGENY_BACKEND)
+    target_sources(moppe-tests PRIVATE tests/terrain/orogeny_dispatch_test.cc)
     set_source_files_properties(tests/render/shader_units_test.cc
+      tests/terrain/orogeny_dispatch_test.cc
       PROPERTIES
         SKIP_UNITY_BUILD_INCLUSION ON
         INCLUDE_DIRECTORIES "${MOPPE_NHAL_OROGENY}"
