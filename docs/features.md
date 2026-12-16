@@ -204,8 +204,8 @@ build, test, and change the code; read this when working on a feature.
   distance left on foot from the last reachable road. You can also
   open a name for details or choose **Show on map** to keep the route
   and pin. Use the arrow keys, scroll wheel or stick to browse. WASD
-  takes over. The rider gives way to buses and other players and resumes
-  when the lane clears.
+  takes over. The rider gives way to buses, other players and animals
+  crossing the trail. When the lane clears, the rider resumes the route.
   Picks reach 55 m from the camera. Detours use local collision and
   terrain samples, so a tight turn, a bog or a steep slope may still
   need manual steering. See [Adventure view](adventure.md).

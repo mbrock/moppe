@@ -1460,7 +1460,13 @@ namespace moppe::game {
     const speed_t speed = s.subject_speed_kmh ();
     const auto blocked = [&] (plan_position_t to) {
       const auto limit =
-        traffic_limit (traffic, machine, body.position, to, speed);
+        traffic_limit (traffic,
+                       machine,
+                       body.position,
+                       to,
+                       speed,
+                       {},
+                       { s.animals ().animals (), places_period () });
       return limit && *limit < speed;
     };
     const auto velocity = plan (velocity_value (body.velocity));
@@ -1528,7 +1534,13 @@ namespace moppe::game {
                                plan_position_t to,
                                std::optional<TrafficLane> lane = {}) {
       const auto headway =
-        traffic_limit (traffic, p.mode.machine, here, to, speed, lane);
+        traffic_limit (traffic,
+                       p.mode.machine,
+                       here,
+                       to,
+                       speed,
+                       lane,
+                       { s.animals ().animals (), places_period () });
       if (!headway || *headway >= pace)
         return;
       pace = *headway;

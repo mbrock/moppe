@@ -1,3 +1,4 @@
+#include <moppe/game/animals.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/directions.hh>
 #include <moppe/game/fingerposts.hh>
@@ -718,6 +719,59 @@ MOPPE_TEST (rider_waits_for_a_crossing_bus_then_resumes_on_the_same_line) {
   bus.forward = unit_direction (Vec3 (0, 0, 1));
   bus.speed = 3.f * u::m / u::s;
   MOPPE_CHECK (limit (5.f * u::m / u::s) == bus.speed);
+}
+
+MOPPE_TEST (a_deer_crossing_the_seam_holds_the_rider_until_the_lane_clears) {
+  using namespace game;
+  const auto period = plan_extent (800.f * u::m, 800.f * u::m);
+  const auto here = position (Vec3 (800, 20, 20));
+  const auto aim = plan_position (820, 20);
+  Animal deer { .species = Species::roe_deer,
+                .position = position (Vec3 (10, 20, 14)),
+                .speed = 5.f * u::m / u::s };
+  const auto limit = [&] (speed_t speed) {
+    return traffic_limit ({},
+                          Machine::bike,
+                          here,
+                          aim,
+                          speed,
+                          {},
+                          { std::span (&deer, 1), period });
+  };
+  // The rider is heading east. The deer is six metres off the track
+  // but will reach it in 1.2 s, just as the bike covers the ten metres.
+  const auto pace = 8.f * u::m / u::s;
+  const auto crossing = limit (pace);
+  MOPPE_CHECK (crossing && *crossing < pace);
+  RideSteering rider;
+  const auto drive = [&] (speed_t speed) {
+    InputFrame input;
+    const RideAim route { .range = 20.f * u::m,
+                          .cruise = limit (speed).value_or (pace),
+                          .road = true };
+    MOPPE_CHECK (
+      rider.drive (input, route, speed, 1.f * u::s / 120.f, Machine::bike));
+    MOPPE_CHECK (input.following_path);
+    return input.drive;
+  };
+  MOPPE_CHECK (drive (pace) < control_signal_t {});
+  deer.position = position (Vec3 (10, 20, 26));
+  MOPPE_CHECK (!limit (pace));
+  deer.speed = {};
+  deer.position = position (Vec3 (3, 20, 20));
+  MOPPE_CHECK (limit ({}) == speed_t {});
+  for (int i = 0; i < 360; ++i)
+    MOPPE_CHECK (drive ({}) == control_signal_t {});
+  deer.position = position (Vec3 (3, 20, 27));
+  MOPPE_CHECK (drive ({}) > control_signal_t {});
+  deer.position = position (Vec3 (3, 20, 20));
+  deer.indoors = true;
+  MOPPE_CHECK (!limit ({}));
+  deer.indoors = false;
+  deer.position = position (Vec3 (3, 12, 20));
+  MOPPE_CHECK (!limit ({}));
+  deer.position = position (Vec3 (797, 20, 20));
+  MOPPE_CHECK (!limit ({}));
 }
 
 MOPPE_TEST (a_steering_correction_does_not_put_the_next_lane_in_our_way) {

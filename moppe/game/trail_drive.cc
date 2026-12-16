@@ -1,5 +1,6 @@
 #include <moppe/game/trail_drive.hh>
 
+#include <moppe/game/animals.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/terrain/torus.hh>
@@ -616,7 +617,8 @@ namespace moppe::game {
                                         position_t here,
                                         plan_position_t aim,
                                         speed_t speed,
-                                        std::optional<TrafficLane> lane) {
+                                        std::optional<TrafficLane> lane,
+                                        AnimalCrossings crossings) {
     constexpr auto braking = 3.f * u::m / u::s / u::s;
     const auto target = aim - plan (here);
     if (length (target) < .05f * u::m)
@@ -633,6 +635,59 @@ namespace moppe::game {
                                      12.f * u::m,
                                      68.f * u::m);
     std::optional<speed_t> limit;
+    const auto yield_to = [&] (meters_t ahead,
+                               meters_t across,
+                               meters_t radius,
+                               speed_t pace,
+                               speed_t lateral,
+                               meters_t margin) {
+      if (!(ahead > .05f * u::m && ahead < horizon))
+        return;
+      const auto room = width + radius + margin;
+      // Check the interval around contact, not a single sample that can
+      // miss a passing bus or a deer bounding across the track.
+      const auto closing = std::max (speed - pace, 2.f * u::m / u::s);
+      const auto dist = ahead - nose - radius;
+      const auto enter = std::clamp (dist / closing, seconds_t {}, 2.f * u::s);
+      const auto leave = std::clamp (
+        (ahead + nose + radius) / closing, seconds_t {}, 2.4f * u::s);
+      const auto a = across + lateral * enter;
+      const auto b = across + lateral * leave;
+      if (abs (across) > room &&
+          (std::min (a, b) > room || std::max (a, b) < -room))
+        return;
+      const auto same_way = abs (lateral) < .32f * abs (pace);
+      const auto leader = same_way ? std::max (speed_t {}, pace) : speed_t {};
+      const auto gap = dist - 2.15f * u::m - .42f * u::s * speed;
+      const speed_t safe =
+        sqrt (leader * leader + 2.f * braking * std::max (meters_t {}, gap));
+      if (!limit || safe < *limit)
+        limit = safe;
+    };
+    for (const auto& animal : crossings.animals) {
+      if (animal.indoors ||
+          abs (y_of (animal.position) - y_of (here)) > 3.f * u::m)
+        continue;
+      const auto delta = terrain::torus_offset (
+        plan (here), plan (animal.position), crossings.period);
+      const auto ahead = dot (axis, plan_value (delta)) * u::m;
+      if (ahead <= meters_t {} || ahead >= horizon)
+        continue;
+      const auto across = dot (side, plan_value (delta)) * u::m;
+      const auto radius = .5f * traits (animal.species).length;
+      constexpr auto clearance = 1.f * u::m;
+      if (abs (across) >
+          width + radius + clearance + animal.speed * 2.4f * u::s)
+        continue;
+      const auto facing = plan_unit_direction (
+        Vec2 (libm::sin (animal.heading), libm::cos (animal.heading)));
+      yield_to (ahead,
+                across,
+                radius,
+                dot (axis, plan_value (facing)) * animal.speed,
+                dot (side, plan_value (facing)) * animal.speed,
+                clearance);
+    }
     for (const auto& body : others) {
       if (length (plan (body.position) - plan (here)) > horizon + 16.f * u::m)
         continue;
@@ -682,33 +737,9 @@ namespace moppe::game {
           return;
         const auto relative = plan_value (plan (centre) - plan (here));
         const auto ahead = dot (axis, relative) * u::m;
-        if (!(ahead > .05f * u::m && ahead < horizon))
-          return;
         const auto across =
           dot (right, plan_value (plan (centre) - track)) * u::m;
-        const auto room = width + radius + margin;
-        // Look through a crossing, too. Check the interval around
-        // contact, not a single sample that can miss a passing bus.
-        const auto closing = std::max (speed - pace, 2.f * u::m / u::s);
-        const auto dist = ahead - nose - radius;
-        const auto enter =
-          std::clamp (dist / closing, seconds_t {}, 2.f * u::s);
-        const auto leave = std::clamp (
-          (ahead + nose + radius) / closing, seconds_t {}, 2.4f * u::s);
-        const auto a = across + lateral * enter;
-        const auto b = across + lateral * leave;
-        if (abs (across) > room &&
-            (std::min (a, b) > room || std::max (a, b) < -room))
-          return;
-        // Let crossing traffic clear the whole lane before setting
-        // off. A vehicle in our lane may itself be rolling forward.
-        const auto same_way = abs (lateral) < .32f * abs (pace);
-        const auto leader = same_way ? std::max (speed_t {}, pace) : speed_t {};
-        const auto gap = dist - 2.15f * u::m - .42f * u::s * speed;
-        const speed_t safe =
-          sqrt (leader * leader + 2.f * braking * std::max (meters_t {}, gap));
-        if (!limit || safe < *limit)
-          limit = safe;
+        yield_to (ahead, across, radius, pace, lateral, margin);
       };
       const auto& kind = machine_kind (body.machine);
       for (const auto& b : body.bumpers.empty () ? kind.bumpers : body.bumpers)

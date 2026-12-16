@@ -188,6 +188,12 @@ namespace moppe::game {
     plan_extent_t period;
   };
 
+  struct Animal;
+  struct AnimalCrossings {
+    std::span<const Animal> animals;
+    plan_extent_t period;
+  };
+
   // Return a lower speed only if the rider's way is occupied. These
   // are the same nearby bodies the simulation is about to step.
   std::optional<speed_t> traffic_limit (std::span<const MachineBody> others,
@@ -195,7 +201,8 @@ namespace moppe::game {
                                         position_t here,
                                         plan_position_t aim,
                                         speed_t speed,
-                                        std::optional<TrafficLane> lane = {});
+                                        std::optional<TrafficLane> lane = {},
+                                        AnimalCrossings crossings = {});
 
   // Track progress towards one waypoint. Turning back can initially
   // increase the remaining distance, especially while braking.
