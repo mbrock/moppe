@@ -619,14 +619,28 @@ namespace moppe::game {
       displacement (direction_value (session.subject_heading ())),
       unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
 
-    const meters_t ground_y =
-      terrain::surface_elevation_value (ground.elevation (target)) * u::m;
+    // A pick can be on a constructed surface, including a bridge over
+    // open water. Test and place on the same support the tyres will meet.
+    const meters_t ground_y = y_of (ground.on_ground (target));
     const meters_t water_y =
       terrain::surface_elevation_value (ground.still_water (target)) * u::m;
     const meters_t depth = water_y - ground_y;
     const bool frozen = ground.frozen_water (target);
     const bool open_water = depth > 0.35f * u::m && !frozen;
     const meters_t top_y = std::max (ground_y, water_y);
+    const auto road = ground.generated.road_surface ().nearest (target);
+    const bool deck =
+      road.found && road.bridge &&
+      abs (road.across) <=
+        terrain::bridge_deck_half_width (
+          road.tier,
+          ground.generated.road_surface ().formation ().deck_half_width);
+    const auto land = [&] (meters_t room, meters_t relief, meters_t range) {
+      // The dry-land search rejects water under a bridge or ice sheet.
+      if (frozen || deck)
+        return at_height (target, top_y);
+      return ground.on_ground (ground.open_near (target, room, relief, range));
+    };
 
     const Doing doing = logic.m_doing;
     if (doing == Doing::gliding ()) {
@@ -652,16 +666,9 @@ namespace moppe::game {
         session.set_mode (Doing::on_foot ());
         session.walker ().spawn (at_height (target, water_y), heading);
       } else {
-        const plan_position_t spot =
-          frozen
-            ? target
-            : ground.open_near (target, 1.0f * u::m, 2.0f * u::m, 8.0f * u::m);
-        const meters_t surf_y =
-          frozen
-            ? water_y
-            : terrain::surface_elevation_value (ground.elevation (spot)) * u::m;
-        session.pogo ().spawn (at_height (spot, surf_y + 0.30f * u::m),
-                               heading);
+        const auto spot = land (1.0f * u::m, 2.0f * u::m, 8.0f * u::m);
+        session.pogo ().spawn (
+          wb::moved (spot, along (wb::upward (), .30f * u::m)), heading);
       }
       return;
     }
@@ -688,16 +695,7 @@ namespace moppe::game {
             logic.m_trouble[static_cast<std::size_t> (m)] =
               Trouble { .anchor = hover };
           } else {
-            const plan_position_t spot =
-              frozen ? target
-                     : ground.open_near (
-                         target, 4.5f * u::m, 1.4f * u::m, 22.0f * u::m);
-            const meters_t surf_y =
-              frozen
-                ? water_y
-                : terrain::surface_elevation_value (ground.elevation (spot)) *
-                    u::m;
-            const position_t at = at_height (spot, surf_y);
+            const auto at = land (4.5f * u::m, 1.4f * u::m, 22.0f * u::m);
             craft.place (at, heading);
             logic.m_trouble[static_cast<std::size_t> (m)] =
               Trouble { .anchor = at };
@@ -719,19 +717,11 @@ namespace moppe::game {
           };
           set_down (session, place);
         } else {
-          const plan_position_t spot =
-            frozen ? target
-                   : ground.open_near (
-                       target, 1.0f * u::m, 2.0f * u::m, 10.0f * u::m);
-          const meters_t surf_y =
-            frozen
-              ? water_y
-              : terrain::surface_elevation_value (ground.elevation (spot)) *
-                  u::m;
+          const auto spot = land (1.0f * u::m, 2.0f * u::m, 10.0f * u::m);
           step_out (session, *driven);
           session.set_mode (Doing::on_foot ());
-          session.walker ().spawn (at_height (spot, surf_y + 0.08f * u::m),
-                                   heading);
+          session.walker ().spawn (
+            wb::moved (spot, along (wb::upward (), .08f * u::m)), heading);
         }
         return;
       }
@@ -743,17 +733,10 @@ namespace moppe::game {
         session.walker ().spawn (at_height (target, water_y), heading);
         return;
       }
-      const plan_position_t spot =
-        frozen
-          ? target
-          : ground.open_near (target, 3.2f * u::m, 1.6f * u::m, 18.0f * u::m);
-      const meters_t surf_y =
-        frozen
-          ? water_y
-          : terrain::surface_elevation_value (ground.elevation (spot)) * u::m;
+      const auto spot = land (3.2f * u::m, 1.6f * u::m, 18.0f * u::m);
       RoadsidePlace place {
-        .machine = at_height (spot, surf_y),
-        .feet = at_height (spot, surf_y + 0.08f * u::m),
+        .machine = spot,
+        .feet = wb::moved (spot, along (wb::upward (), .08f * u::m)),
         .heading = heading,
         .destination = "map",
       };
@@ -766,16 +749,9 @@ namespace moppe::game {
     if (open_water) {
       session.walker ().spawn (at_height (target, water_y), heading);
     } else {
-      const plan_position_t spot =
-        frozen
-          ? target
-          : ground.open_near (target, 0.9f * u::m, 2.5f * u::m, 8.0f * u::m);
-      const meters_t surf_y =
-        frozen
-          ? water_y
-          : terrain::surface_elevation_value (ground.elevation (spot)) * u::m;
-      session.walker ().spawn (at_height (spot, surf_y + 0.08f * u::m),
-                               heading);
+      const auto spot = land (0.9f * u::m, 2.5f * u::m, 8.0f * u::m);
+      session.walker ().spawn (
+        wb::moved (spot, along (wb::upward (), .08f * u::m)), heading);
     }
   }
 

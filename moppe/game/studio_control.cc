@@ -1180,7 +1180,7 @@ namespace moppe::game {
         static_cast<float> (*x) * u::m, static_cast<float> (*z) * u::m);
       game.m_opening.stop ();
       m_camera.reset ();
-      teleport_to (game.session (), game.world_ground (), dest);
+      game.travel_to (dest);
       if (const auto hdg = get_num (req, "heading_deg")) {
         const direction_t fwd =
           dir_from_angles (static_cast<float> (*hdg) * u::deg, 0.0f * u::deg);

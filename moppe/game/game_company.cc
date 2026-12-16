@@ -225,9 +225,8 @@ namespace moppe {
       state.m_camp.pan.watch_until = play_time (-100.);
       state.m_look_yaw = {};
       state.m_look_pitch = {};
-      m_way_back.stop ();
       // Map travel releases the line, hose and rope, and finds open ground.
-      teleport_to (session (), world_ground (), plan (next));
+      travel_to (plan (next));
       if (ride) {
         take_seat (session (), peer, *vehicle);
       } else {

@@ -101,6 +101,12 @@ over with a stick or WASD. Right-click hands back the bars and coasts.
   arrival uses its separate rear brake. Cars hold their brake instead.
   Positions, slips, skids and collisions still come from simulation.
 
+Map travel, joining a friend and the cruise recording all request the
+arrival tiles before placing anyone. The first tyre contact uses the
+same refined terrain and built floors as the picture. On a bridge a
+land machine arrives on the deck. Over open water the rider steps out
+and swims.
+
 Use `tools/record /tmp/sweep.mp4 sweep` to try the transfer from tarmac
 to heath, or `MOPPE_CRUISE_MACHINE=jeep tools/record /tmp/bend.mp4 cruise`.
 Both accept `MOPPE_DEMO_ROAD` in metres along the bus loop. The

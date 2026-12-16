@@ -407,10 +407,23 @@ namespace moppe {
       }
     }
 
-    void MoppeGame::teleport_from_map (plan_position_t target) {
+    WorldGround MoppeGame::destination_ground (plan_position_t at) {
+      // Establish the landing tile before choosing heights or rebuilding
+      // any wheel contacts. Waiting for the camera to arrive can strand a
+      // freshly placed machine under a rising patch of ground.
+      if (m_fine_terrain)
+        m_fine_terrain->prime_around (at, 1);
+      return world_ground ();
+    }
+
+    void MoppeGame::travel_to (plan_position_t target) {
       m_way_back.stop ();
       m_point.cancel_route ();
-      teleport_to (session (), world_ground (), target);
+      teleport_to (session (), destination_ground (target), target);
+    }
+
+    void MoppeGame::teleport_from_map (plan_position_t target) {
+      travel_to (target);
       if (logic ().m_heli_bucket) {
         const mov::Helicopter& heli = session ().helicopter ();
         m_heli_bucket.place (heli.point (sling_hook ()),
@@ -684,7 +697,19 @@ namespace moppe {
       if (m_way_back.active ()) {
         input = InputFrame {};
         if (m_way_back.tick (dt)) {
-          set_down (session (), m_way_back.place ());
+          auto spot = m_way_back.place ();
+          // The flight was planned from afar. Sample its final contact
+          // point again now that we have arrived.
+          if (!spot.water_level) {
+            if (arrives_on_foot (session (), spot)) {
+              const auto at = plan (spot.feet);
+              spot.feet = destination_ground (at).on_ground (at, .1f * u::m);
+            } else {
+              const auto at = plan (spot.machine);
+              spot.machine = destination_ground (at).on_ground (at);
+            }
+          }
+          set_down (session (), spot);
           session ().settle_camera (surface ());
         }
         if (!m_way_back.active () && m_company.peers.empty () &&
@@ -1785,8 +1810,11 @@ namespace moppe {
       session ().set_mode (Doing::on_foot ());
       const auto& stop = line.stops ().front ();
       const auto v = direction_value (stop.forward);
+      const auto sign = position (terrain::torus_position_value (stop.sign));
+      const auto ground =
+        destination_ground (plan (sign)).on_ground (plan (sign));
       session ().walker ().spawn (
-        position (terrain::torus_position_value (stop.sign)),
+        y_of (sign) >= y_of (ground) ? sign : ground,
         line.ferry ()
           ? stop.forward
           : unit_direction (normalized (v - Vec3 (v[2], 0, -v[0]) * .39f)));

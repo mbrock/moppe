@@ -67,14 +67,13 @@ namespace moppe::game {
       throw std::runtime_error ("No road loop for cruise");
     const auto from =
       fmod (DemoPilot::road_mark ().value_or (850.f * u::m), road.length ());
-    const auto ground = world_ground ();
     const auto centre = road.point (from);
     const auto heading = road.direction (from);
     const auto side =
       unit_direction (cross (direction_value (heading), Vec3 (0, 1, 0)));
     const auto verge =
       pointing_detail::offset (centre, along (side, 7.5f * u::m));
-    auto at = ground.on_ground (plan (verge));
+    const auto at = destination_ground (plan (verge)).on_ground (plan (verge));
     const auto* vehicle = environment ("MOPPE_CRUISE_MACHINE");
     const auto machine = vehicle && std::string_view (vehicle) == "jeep"
                            ? Machine::jeep

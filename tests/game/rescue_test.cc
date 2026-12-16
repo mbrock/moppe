@@ -8,6 +8,7 @@
 #include <moppe/game/way_back.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/helicopter.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/terrain/torus.hh>
@@ -490,9 +491,11 @@ namespace {
                     meters_t map_span,
                     int resolution,
                     meters_t water_level,
-                    meters_t land_relief)
+                    meters_t land_relief,
+                    terrain::RoadNetwork roads = {})
         : params (make_params (map_span, resolution, water_level)),
-          generated (make_world (params, height, water_level)),
+          generated (
+            make_world (params, height, water_level, std::move (roads))),
           relief (land_relief) {}
 
     game::WorldGround ground () const {
@@ -518,7 +521,8 @@ namespace {
     static game::GeneratedWorld
     make_world (const game::WorldParams& p,
                 const std::function<meters_t (float, float)>& height,
-                meters_t water_level) {
+                meters_t water_level,
+                terrain::RoadNetwork roads) {
       const terrain::WorldRecipe recipe =
         terrain::make_world_recipe (p.map_size,
                                     p.resolution,
@@ -559,7 +563,7 @@ namespace {
                                    std::move (water),
                                    std::move (trails),
                                    std::move (readings),
-                                   terrain::RoadNetwork {},
+                                   std::move (roads),
                                    game::ForestPlan {});
     }
   };
@@ -748,6 +752,40 @@ MOPPE_TEST (map_sheet_pick_inverts_whole_and_near_views) {
     MOPPE_CHECK_NEAR (meters_value (x_of (*near_east)), 6850.0f, 5.0f);
     MOPPE_CHECK_NEAR (meters_value (z_of (*near_east)), 6280.0f, 5.0f);
   }
+}
+
+MOPPE_TEST (map_travel_uses_the_deck_at_a_crossing_and_water_beyond_it) {
+  terrain::RoadNetwork roads;
+  const auto deck = terrain::surface_elevation_point (55.f * u::m);
+  roads.roads.push_back (
+    { .points = { plan_position (100.f, 160.f), plan_position (220.f, 160.f) },
+      .heights = { deck, deck },
+      .bridges = { { .first = 0, .last = 1 } },
+      .tier = terrain::WayTier::Highway });
+  WayBackFixture fix ([] (float, float) { return 40.f * u::m; },
+                      320.f * u::m,
+                      32,
+                      50.f * u::m,
+                      100.f * u::m,
+                      std::move (roads));
+  const auto ground = fix.ground ();
+  const auto& surface = fix.generated.surface ();
+  mov::attach_roads (surface, &fix.generated.road_surface ());
+  game::GameSession session (fix.params, surface);
+  const auto span = plan_position (160.f, 160.f);
+  const auto bike = game::Doing::driving (game::Machine::bike);
+  session.set_mode (bike);
+  game::teleport_to (session, ground, span);
+  MOPPE_CHECK (session.logic ().m_doing == bike);
+  MOPPE_CHECK (y_of (session.bike ().position ()) > 55.f * u::m);
+  game::teleport_to (session, ground, plan_position (160.f, 181.f));
+  MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
+  MOPPE_CHECK_NEAR (
+    meters_value (y_of (session.walker ().position ())), 50.f, .05f);
+  game::teleport_to (session, ground, span);
+  MOPPE_CHECK_NEAR (
+    meters_value (y_of (session.walker ().position ())), 55.08f, .05f);
+  mov::attach_roads (surface, nullptr);
 }
 
 MOPPE_TEST (map_teleport_moves_walker_pickup_helicopter_and_boat_cleanly) {

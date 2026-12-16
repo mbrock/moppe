@@ -175,6 +175,10 @@ namespace moppe {
         return { world (), generated_world (), m_trunk_field, m_land_relief };
       }
 
+      // Far travel must see the same resident ground as the first frame.
+      WorldGround destination_ground (plan_position_t at);
+      void travel_to (plan_position_t target);
+
       ParkingLot parking_lot () {
         return { session (),    world_ground (),  m_places.layout,
                  m_trunk_field, m_spawn_position, &m_places.base };
