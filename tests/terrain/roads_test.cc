@@ -1423,3 +1423,38 @@ MOPPE_TEST (a_reverse_route_uses_the_same_bridge_across_the_world_seam) {
                               plan_position (0.f, 101.f),
                               plan_position (-25.f, 110.f) }));
 }
+
+// A highway sampled every twelve degrees, across the map seam. The
+// shoulders, wheel contact and paint should turn together even halfway
+// between stations, where the survey chord cuts 28 cm off the bend.
+MOPPE_TEST (the_whole_road_follows_the_arc_between_survey_stations) {
+  constexpr auto r = 52.f;
+  const auto point = [=] (float degrees, float aside) {
+    const auto angle = degrees * .01745329252f;
+    return plan_position (1000.f + (r - aside) * std::sin (angle),
+                          550.f - (r - aside) * std::cos (angle));
+  };
+  Road road { .kind = Road::Kind::Road, .tier = WayTier::Highway };
+  for (int i = -4; i <= 4; ++i) {
+    road.points.push_back (point (i * 12.f, 0.f));
+    road.heights.push_back (elevation (100.f + .6f * i));
+  }
+  RoadNetwork net;
+  net.roads.push_back (road);
+  const RoadSurface surface (net, square (1000.f));
+  for (const auto offset : { -3.8f, 0.f, 3.8f }) {
+    auto last = surface.nearest (point (-32.25f, offset));
+    for (int i = -128; i <= 128; ++i) {
+      const auto angle = i * .25f;
+      const auto at = surface.nearest (point (angle, offset));
+      MOPPE_CHECK (at.found && at.paved);
+      MOPPE_CHECK_NEAR (meters_value (at.across), offset, .004f);
+      MOPPE_CHECK (at.along > last.along);
+      MOPPE_CHECK (length (plan_value (at.direction) -
+                           plan_value (last.direction)) < .007f);
+      MOPPE_CHECK_NEAR (
+        surface_elevation_value (at.centre), 100.f + angle * .05f, .002f);
+      last = at;
+    }
+  }
+}

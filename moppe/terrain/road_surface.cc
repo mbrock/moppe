@@ -46,6 +46,70 @@ namespace moppe::terrain {
                : 0.0f;
     }
 
+    // A Hermite span through the two survey stations. In the chord's
+    // own frame its end slopes are -tan(a/2) and tan(b/2), so adjoining
+    // spans share a tangent. Only ease ordinary bends, never a deck, a
+    // short turning pad or a sharp corner. The last bound keeps even a
+    // one-sided bend within half a metre of the original formation.
+    // See road-arc and road-coordinates in terrain.lisp.
+    struct Sweep {
+      meters_t outward;
+      grade_t slope;
+    };
+
+    struct RoadBend {
+      grade_t start, finish;
+
+      bool rounded (meters_t length) const {
+        const auto bend = std::max (abs (start), abs (finish));
+        return bend > .0005f * grade[one] && bend < .18f * grade[one] &&
+               length >= 2.25f * u::m &&
+               length * bend.numerical_value_in (one) < 2.f * u::m;
+      }
+
+      Sweep arc (meters_t length, blend_weight_t station) const {
+        const auto t = station.numerical_value_in (one);
+        const auto bend = start + (finish - start) * t;
+        const auto bow = t * (1.f - t);
+        return { length * (-bow * bend.numerical_value_in (one)),
+                 (2.f * t - 1.f) * bend - bow * (finish - start) };
+      }
+
+      // Start at the section between the signed mitres. A projection on
+      // that section's tangent takes us to the nearest point of the bow.
+      // Keep the distance to the endpoint past an open road's last row.
+      blend_weight_t station (RoadSample& sample,
+                              meters_t on,
+                              meters_t side,
+                              meters_t length) const {
+        const auto span =
+          std::max (.25f * length,
+                    length - side * (start + finish).numerical_value_in (one));
+        const auto initial =
+          (on - side * start.numerical_value_in (one)) / span;
+        const auto t = std::clamp (initial.numerical_value_in (one), 0.f, 1.f);
+        const auto first = arc (length, t * blend_weight[one]);
+        const auto k = first.slope.numerical_value_in (one);
+        const auto advance =
+          (on - length * t + (side - first.outward) * k) / (1.f + k * k);
+        const auto u = std::clamp (
+          t + (advance / length).numerical_value_in (one), 0.f, 1.f);
+        const auto section = arc (length, u * blend_weight[one]);
+        const auto slope = section.slope.numerical_value_in (one);
+        const auto& d = plan_value (sample.direction);
+        const auto f = Vec2 (d.x () - slope * d.z (), d.z () + slope * d.x ());
+        sample.direction =
+          plan_unit_direction (f / std::sqrt (1.f + slope * slope));
+        const auto across = side - section.outward;
+        sample.across =
+          std::copysign (
+            cr::hypot (meters_value (on - length * u), meters_value (across)),
+            meters_value (across)) *
+          u::m;
+        return u * blend_weight[one];
+      }
+    };
+
     // A coordinate brought into [0, period) as the road surface always
     // has: `value - period * floor (value / period)` (not quite
     // wrap_coordinate, whose product is the other way round and which
@@ -550,11 +614,14 @@ namespace moppe::terrain {
       best.across = std::copysign (meters_value (distance),
                                    lateral.numerical_value_in (u::m * u::m)) *
                     u::m;
-      const float share = mitred ((px * way_x + pz * way_z) * u::m,
-                                  (way_x * pz - way_z * px) * u::m,
-                                  length * u::m,
-                                  bend_a,
-                                  bend_b);
+      const auto on = (px * way_x + pz * way_z) * u::m;
+      const auto side = (way_x * pz - way_z * px) * u::m;
+      const auto run = length * u::m;
+      const RoadBend bend { bend_a * grade[one], bend_b * grade[one] };
+      const auto share =
+        road && !best.bridge && bend.rounded (run)
+          ? bend.station (best, on, side, run).numerical_value_in (one)
+          : mitred (on, side, run, bend_a, bend_b);
       best.along = (along_a + share * length) * u::m;
       best.centre = surface_elevation_point ((ha + (hb - ha) * share) * u::m);
       best.grade = (length > 0.0f ? (hb - ha) / length : 0.0f) * grade[one];

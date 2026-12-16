@@ -319,6 +319,46 @@
          (span (max (- length cut-a cut-b) (* 0.1 length))))
     (clamp (/ (- on cut-a) (max span 1.0e-6)) 0.0 1.0)))
 
+;;; Ease the resampled survey line without growing the segment buffers.
+;;; The cubic passes through both stations. Its derivative at either end
+;;; is the bisector of the two chords. This is the same frame used by
+;;; RoadSurface::nearest, the near ribbon, field, grass and shadow.
+(define-shader-function road-can-bow (len bends kind)
+  (let* ((bend (max (abs (swizzle bends :x)) (abs (swizzle bends :y)))))
+    (and (or (= kind 0.0) (= kind 3.0) (= kind 4.0))
+         (> bend 0.0005) (< bend 0.18) (>= len 2.25) (< (* bend len) 2.0))))
+
+(define-shader-function road-arc (len bends fraction)
+  (let* ((a (swizzle bends :x))
+         (b (swizzle bends :y))
+         (bend (mix a b fraction))
+         (bow (* fraction (- 1.0 fraction))))
+    (vec2 (* -1.0 len bow bend)
+          (- (* (- (* 2.0 fraction) 1.0) bend) (* bow (- b a))))))
+
+;;; Refine a station between the two mitres by projecting on its tangent.
+;;; Past either end keep measuring to that endpoint, not an infinite line.
+(define-shader-function road-coordinates (on side len bends kind)
+  (let* ((curved (road-can-bow len bends kind))
+         (share (if curved
+                    (let* ((a (swizzle bends :x))
+                           (span (max (* 0.25 len)
+                                      (- len (* side (+ a (swizzle bends :y))))))
+                           (s (clamp (/ (- on (* side a)) span) 0.0 1.0))
+                           (first (road-arc len bends s))
+                           (k (swizzle first :y))
+                           (advance (/ (+ (- on (* len s))
+                                          (* (- side (swizzle first :x)) k))
+                                       (+ 1.0 (* k k)))))
+                      (clamp (+ s (/ advance len)) 0.0 1.0))
+                    (road-mitred on side len bends)))
+         (arc (if curved (road-arc len bends share) (vec2 0.0 0.0)))
+         (x (- on (if curved (* len share) (clamp on 0.0 len))))
+         (y (- side (swizzle arc :x))))
+    (vec3 share (* (- (* 2.0 (step 0.0 y)) 1.0)
+                   (sqrt (+ (* x x) (* y y))))
+          (swizzle arc :y))))
+
 ;;; The nearest segment to XZ within the bucket's reach, a built road before
 ;;; any footpath. The index is negative when there's no match. Only the
 ;;; terrain mesh needs the distance beyond the nearest deck and its height
@@ -475,22 +515,17 @@
                                   (swizzle rp-period :y))))
           (rp-dir (- (swizzle rp-ends :zw) (swizzle rp-ends :xy)))
           (rp-length (sqrt (max (dot rp-dir rp-dir) 1.0e-6)))
-          (rp-unit (/ rp-dir rp-length))
-          (rp-t (clamp (/ (dot rp-pa rp-unit) rp-length) 0.0 1.0))
-          (rp-off (- rp-pa (* rp-dir rp-t)))
-          ;; How far from the segment, to the left of it or the right:
-          ;; past its end that is the distance from the end, so a road
-          ;; ends rounded where it ends and no further on.
-          (rp-side (- (* (swizzle rp-unit :x) (swizzle rp-off :y))
-                      (* (swizzle rp-unit :y) (swizzle rp-off :x))))
-          (rp-across (* (- (* 2.0 (step 0.0 rp-side)) 1.0)
-                        (sqrt (dot rp-off rp-off))))
-          ;; Along the segment between its mitres, for the height.
-          (rp-share (road-mitred
-                     (dot rp-pa rp-unit)
-                     (- (* (swizzle rp-unit :x) (swizzle rp-pa :y))
-                        (* (swizzle rp-unit :y) (swizzle rp-pa :x)))
-                     rp-length (swizzle rp-bends :xy)))
+          (rp-chord (/ rp-dir rp-length))
+          (rp-normal (vec2 (- 0.0 (swizzle rp-chord :y))
+                           (swizzle rp-chord :x)))
+          (rp-coords (road-coordinates (dot rp-pa rp-chord)
+                                       (dot rp-pa rp-normal) rp-length
+                                       (swizzle rp-bends :xy) rp-kind))
+          (rp-share (swizzle rp-coords :x))
+          (rp-across (swizzle rp-coords :y))
+          (rp-k (swizzle rp-coords :z))
+          (rp-unit (/ (+ rp-chord (* rp-normal rp-k))
+                      (sqrt (+ 1.0 (* rp-k rp-k)))))
           (rp-grade (/ (- (swizzle rp-more :y) (swizzle rp-more :x))
                        rp-length))
           ;; Left of the way along, the side +across measures.
@@ -1591,7 +1626,7 @@
   `(* 0.01 (float (buffer-element ,index (road-data ,segment)))))
 
 (define-shader-function pavement-color (along across half-width look micro meso
-                                        edge-width run)
+                                        edge-width run paint-on paint-pixel)
   (let* ((d (abs across))
          (grain (swizzle micro :x))
          (fleck (swizzle meso :x))
@@ -1645,18 +1680,25 @@
          (painted (if (> run 0.0)
                       (smoothstep 7.0 9.0 (min along (- run along))) 1.0))
          (is-highway (* painted (smoothstep 3.5 3.9 half-width)))
-         (dash-phase (fract (/ along 9.0)))
-         (dash-on (* (smoothstep 0.02 0.05 dash-phase)
-                     (- 1.0 (smoothstep 0.32 0.35 dash-phase))))
-         (center-stripe (* is-highway dash-on
-                           (line-cover d 0.075 (max edge-width 0.03))))
-         (edge-stripe (* is-highway
-                         (line-cover (abs (- d (- half-width 0.32)))
-                                     0.065 (max edge-width 0.03))))
-         (paint-fade (* (- 1.0 (smoothstep 0.20 0.65 edge-width))
-                        (- 1.0 (swizzle look :w))
-                        (mix 0.62 0.86 (value-noise (* on 0.4)))))
-         (paint-mask (* (max center-stripe (* 0.75 edge-stripe)) paint-fade))
+         ;; Coverage of the actual stripe, not the wider symbol used
+         ;; for the road itself. A pixel can cover a metre down a lane
+         ;; yet only centimetres across it. Keep those filters separate.
+         (across-px (max 0.0025 (swizzle paint-pixel :y)))
+         (along-px (max 0.004 (swizzle paint-pixel :x)))
+         (dash (abs (- (* 9.0 (fract (/ paint-on 9.0))) 1.75)))
+         (ends (mix (road-cover dash 1.50 along-px) 0.33333
+                    (smoothstep 0.75 2.6 along-px)))
+         (center-stripe (* ends (road-cover d 0.075 across-px)))
+         (edge-stripe (road-cover (abs (- d (- half-width 0.32)))
+                                  0.060 across-px))
+         ;; Flakes break away where the mineral aggregate shows through.
+         ;; Retain broad weathering after individual chips stop resolving.
+         (scuff (mix 0.70 0.97 (value-noise (* on (vec2 0.42 2.8)))))
+         (pit (* (smoothstep 0.60 0.87 (+ grain (* 0.16 fleck)))
+                 (- 1.0 (smoothstep 0.02 0.095 edge-width))))
+         (paint-fade (* is-highway (- 1.0 (smoothstep 0.12 0.42 across-px))
+                        (- 1.0 (swizzle look :w)) scuff (- 1.0 (* 0.61 pit))))
+         (paint-mask (* (max center-stripe (* 0.86 edge-stripe)) paint-fade))
          ;; Millimetre-scale chips in the binder. Filter to their mean
          ;; before they become subpixel, including at a grazing angle.
          (chips (* (resolved 44.0 edge-width)
@@ -1693,7 +1735,8 @@
          (gravel (mix gravel grass (* (mix 0.94 0.58 far) sod)))
          (tar (only-where (> paved 0.0) gravel
                 (pavement-color along across half-width look micro meso
-                                edge-width run)))
+                                edge-width run along
+                                (vec2 edge-width edge-width))))
          ;; Exposed crushed stone under the cut asphalt face. The narrow
          ;; shaded seam belongs at the foot of the lip, not at the grass.
          (seam (line-cover (abs (- d (+ half-width 0.06))) 0.05 edge-width))
@@ -2501,6 +2544,9 @@
                  `(let* ((road-on (swizzle paving :x))
                          (road-side (swizzle paving :y))
                          (road-half (swizzle paving :z))
+                         (stripe (vec2 (swizzle run-info :y) road-side))
+                         (pixel (abs (derivative-x stripe)))
+                         (pixel (* 0.47 (+ pixel (abs (derivative-y stripe)))))
                          (share (* (max 0.0 (swizzle paving :w))
                                    (- 1.0 (smoothstep (* 0.41 (swizzle roads :x))
                                                       (* 0.75 (swizzle roads :x))
@@ -2518,7 +2564,8 @@
                                (pavement-color road-on road-side road-half look
                                                micro meso
                                                (max (* 0.75 ,footprint) 0.003)
-                                               run-length)))))
+                                               (swizzle run-info :x)
+                                               (swizzle stripe :x) pixel)))))
                     (mix field-albedo precise share))
                  'field-albedo))
           ;; Suppress stretched planar vegetation bleed on near-vertical walls
@@ -3577,14 +3624,21 @@
          (dir (- finish start))
          (unit (/ dir (sqrt (max (dot dir dir) 1.0e-12))))
          (left (vec2 (* -1.0 (swizzle unit :y)) (swizzle unit :x)))
-         ;; Bisectors at either end from RoadSurface's half-bend tangents,
-         ;; which already wrap closed loops and turning rings across their seam.
-         (left-a (normalize (+ left (* unit (swizzle bends :x)))))
-         (left-b (normalize (- left (* unit (swizzle bends :y)))))
-         (mitre (normalize (mix left-a left-b along-t)))
-         (xz (+ start (* dir along-t)
-                (* mitre (/ across (max (dot mitre left) 0.5)))
-                (swizzle inst :yz)))
+         ;; Sweep each section normal to the arc. On an exceptional
+         ;; tight pad or straight deck keep the square mitre footprint.
+         (len (sqrt (max (dot dir dir) 1.0e-12)))
+         (curved (road-can-bow len (swizzle bends :xy) road-kind))
+         (arc (if curved (road-arc len (swizzle bends :xy) along-t)
+                         (vec2 0.0 0.0)))
+         (normal (if curved
+                     (normalize (- left (* unit (swizzle arc :y))))
+                     (let* ((a (normalize (+ left (* unit (swizzle bends :x)))))
+                            (b (normalize (- left (* unit (swizzle bends :y)))))
+                            (mitre (normalize (mix a b along-t))))
+                       (/ mitre (max (dot mitre left) 0.5)))))
+         (local (+ (* dir along-t) (* left (swizzle arc :x))
+                   (* normal across)))
+         (xz (+ start local (swizzle inst :yz)))
          (found (road-nearest road-segments road-index xz (>= seg 0.0)))
          (road (road-point road-segments road-index xz found))
          (seg-shape (vec4 (road-point-half-width road)
@@ -3643,7 +3697,12 @@
     ;; Keep a segment's coordinates continuous through its closing mitre.
     ;; At a crossing the shared terrain material takes over the overlap.
     ;; Positive weight for asphalt, negative for loose aggregate.
-    (set-output run-length (road-run road-index seg))
+    ;; Keep a local unwrapped dash coordinate. A 300 km odometer
+    ;; cannot measure the pixel footprint of the end of a stripe.
+    (set-output run-info
+                (vec2 (road-run road-index seg)
+                      (+ (* 9.0 (fract (/ (swizzle segment-info :z) 9.0)))
+                         (* along-t len))))
     (set-output paving
                 (vec4 (if (= (swizzle found :w) seg)
                           (road-point-along road)
@@ -3668,7 +3727,7 @@
                (then :vec4 :location 4)
                (lift :float :location 5)
                (paving :vec4 :location 6)
-               (run-length :float :location 7))
+               (run-info :vec2 :location 7))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (ribbon :uniform-block :binding 2 :members #.*ribbon*)
@@ -3691,7 +3750,7 @@
                (then :vec4 :location 4)
                (lift :float :location 5)
                (paving :vec4 :location 6)
-               (run-length :float :location 7))
+               (run-info :vec2 :location 7))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (ribbon :uniform-block :binding 2 :members #.*ribbon*)
@@ -3710,7 +3769,7 @@
               (then :vec4 :location 4)
               (lift :float :location 5)
               (paving :vec4 :location 6)
-              (run-length :float :location 7))
+              (run-info :vec2 :location 7))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
@@ -3750,7 +3809,7 @@
               (then :vec4 :location 4)
               (lift :float :location 5)
               (paving :vec4 :location 6)
-              (run-length :float :location 7))
+              (run-info :vec2 :location 7))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
