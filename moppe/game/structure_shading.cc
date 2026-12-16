@@ -25,8 +25,7 @@ namespace moppe::game {
     // Slots never move. Destroying a worker also drops its outstanding
     // callback, before the bake it borrows can go away.
     struct Slot {
-      worker_handle handle =
-        emscripten_create_worker ("moppe-refine-worker.js");
+      worker_handle handle = -1;
       Bake* waiting = nullptr;
       std::size_t part = 0;
       seconds_f64_t sent {};
@@ -36,7 +35,8 @@ namespace moppe::game {
       Slot (const Slot&) = delete;
       Slot& operator= (const Slot&) = delete;
       ~Slot () {
-        emscripten_destroy_worker (handle);
+        if (handle >= 0)
+          emscripten_destroy_worker (handle);
       }
     };
 
@@ -80,6 +80,9 @@ namespace moppe::game {
             ++next;
             continue;
           }
+          // A complete cache hit never needs a worker or its Wasm heap.
+          if (slot.handle < 0)
+            slot.handle = emscripten_create_worker ("moppe-refine-worker.js");
           slot.waiting = task.get ();
           slot.part = piece++;
           slot.sent = now;
@@ -136,6 +139,15 @@ namespace moppe::game {
       else
         job.source.bake_ambient_occlusion (
           job.reach, job.slot, m_phase == Phase::arrival);
+#if MOPPE_THREADLESS
+      // Only a completed bake has written the slot. Neither in-flight
+      // pieces nor dynamic refits belong in the static building cache.
+      if (m_phase == Phase::arrival && (!completed || completed->pieces ()))
+        EM_ASM (
+          { Module['moppeShadeFile'](UTF8ToString ($0), $1, true); },
+          job.slot.c_str (),
+          job.source.vertices ().size ());
+#endif
       auto source = std::move (job.source);
       if (environment ("MOPPE_SHADE_REPORT")) {
         std::uint64_t hash = 0xcbf29ce484222325ULL;
@@ -162,14 +174,26 @@ namespace moppe::game {
     if (std::exchange (m_started, true))
       throw std::logic_error ("shading batch started twice");
 #if MOPPE_THREADLESS
+    // Seed MEMFS only with files already available. Occlusion checks the
+    // mesh and sampling key before it trusts any darkness bytes.
+    if (m_phase == Phase::arrival)
+      for (const auto& job : m_jobs)
+        EM_ASM (
+          { Module['moppeShadeFile'](UTF8ToString ($0), $1, false); },
+          job.slot.c_str (),
+          job.source.vertices ().size ());
     const int cores =
       EM_ASM_INT ({ return (navigator.hardwareConcurrency | 0) || 4; });
     const auto* cap = environment ("MOPPE_SHADE_WORKERS");
     const int count =
       cap ? std::clamp (std::atoi (cap), 0, 4) : std::clamp (cores - 1, 1, 4);
-    if (count && !m_jobs.empty ())
+    if (count && !m_jobs.empty ()) {
       m_workers = std::make_unique<Workers> (
         m_jobs.size (), m_phase == Phase::arrival ? count : 1);
+      // Let the first probes travel while the page parks the fleet.
+      if (m_phase == Phase::arrival && !m_workers->dispatch (m_jobs))
+        m_workers.reset ();
+    }
 #else
     // Each bake already shares ray queries across the available cores.
     // Give them one driver so a village cannot spawn N thread pools.

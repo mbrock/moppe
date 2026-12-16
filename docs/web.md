@@ -92,8 +92,19 @@ surface samples. Every ray can hit the entire building, even when the
 large depot is split four ways. Workers send back one byte per sample.
 The page rejects partial and duplicate replies. Only a complete bake
 can update a cache entry or the mesh. The page installs the buildings
-in order and keeps showing the terrain. During play a single worker
-lights the new stonework when a summit changes height.
+in order and keeps showing the terrain. The first batch can start while
+the game parks vehicles. During play a single worker lights the new
+stonework when a summit changes height.
+
+The browser can reuse static building lighting between visits. On startup
+it reads the latest result for each building from the origin's
+`moppe-lighting` IndexedDB store in parallel with loading the game.
+Only complete, intact slots with a matching geometry and sampling key can
+skip a bake. If the read is late or storage is unavailable, the workers
+start as usual. A fully cached arrival launches no lighting workers.
+The store keeps only named slots with a checksum, mesh key and one byte
+per vertex. It holds at most 5.125 MiB of these files and contains no
+player, save or world state.
 
 Use `?MOPPE_SHADE_WORKERS=0` for the local path. It can stall the
 display for several seconds at the depot. The page also uses that
@@ -117,8 +128,8 @@ tile a frame itself, which stalls play while the window fills.
 
 ## The world
 
-A page keeps nothing between visits, so it does not save or look for a
-finished-world cache, and its default world is the 1024-sample Play world,
+The page builds the world anew on every visit. It skips the finished-world
+cache. Its default world is the 1024-sample Play world,
 seed 123, whose land (the geology's output, docs/land.md) is in the page's
 package: land is the same on every platform (docs/determinism.md), so the
 build bakes natively what the browser would have generated. Land is a
@@ -131,8 +142,8 @@ try something rather than a way to play. The memory starts at half a
 gigabyte, which the default world stays within, and can grow to
 WebAssembly's four.
 
-The cache folder is in memory. Screenshots (`P`) are written into the
-page's in-memory file system and go no further yet.
+The cache folder is in memory. Only the static lighting files described
+above are copied to browser storage. Screenshots (`P`) stay in memory.
 
 ## The page
 

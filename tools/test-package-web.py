@@ -94,6 +94,10 @@ class WebRelease(unittest.TestCase):
         entry = TOOLS / "web-host/test-entry.mjs"
         subprocess.run(["node", entry, site], check=True)
 
+    def test_static_light_cache(self):
+        test = TOOLS / "web-host/test-shades.mjs"
+        subprocess.run(["node", test], check=True)
+
     def test_publisher_recovers(self):
         # Use the real Makefile, publisher and packager with local stand-ins
         # for Git, the baker and the compiler. Include spaces in every path.

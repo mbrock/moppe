@@ -13,6 +13,73 @@
   Module['arguments'] =
     (query.get('args') || '').split(/\s+/).filter((word) => word.length);
 
+  // Keep the latest static lighting per building, independently of the
+  // release URL. Each file has an eight-byte geometry and sampling key
+  // checked in DrawList::Occlusion, then one darkness byte per vertex.
+  // Start the read now. Nothing in startup waits for browser storage.
+  const shades = new Map();
+  let lighting;
+  const slotLimit = (name) => {
+    if (name === 'ao-depot.bin') return 512 * 1024;
+    if (/^ao-(garage|launch|nasa|helipad|runway)\.bin$/.test(name) ||
+        /^ao-summit-([0-9]|[12][0-9]|3[01])\.bin$/.test(name))
+      return 128 * 1024;
+    return 0;
+  };
+  const checksum = (bytes) => {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < bytes.length; i++)
+      hash = Math.imul(hash ^ bytes[i], 0x01000193);
+    return hash;
+  };
+  try {
+    const open = indexedDB.open('moppe-lighting', 1);
+    open.onerror = (event) => event.preventDefault();
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore('shades', { keyPath: 'name' });
+    };
+    open.onsuccess = () => {
+      const db = lighting = open.result;
+      db.onerror = (event) => event.preventDefault();
+      db.onversionchange = () => { db.close(); lighting = null; };
+      db.onclose = () => { lighting = null; };
+      try {
+        const read = db.transaction('shades').objectStore('shades').getAll();
+        read.onsuccess = () => {
+          for (const row of read.result) {
+            if (!row) continue;
+            const { name, bytes, hash } = row;
+            if (typeof name === 'string' && !shades.has(name) &&
+                bytes instanceof Uint8Array && bytes.length > 8 &&
+                bytes.length <= slotLimit(name) && checksum(bytes) === hash)
+              shades.set(name, bytes);
+          }
+        };
+      } catch {} // Private browsing or a database already closing.
+    };
+  } catch {} // Storage disabled. The workers still compute the same lighting.
+
+  Module['moppeShadeFile'] = (path, vertices, save) => {
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    const size = vertices + 8;
+    if (!lighting || !vertices || size > slotLimit(name)) return;
+    try {
+      const old = shades.get(name);
+      if (!save) {
+        if (old?.length === size && !FS.analyzePath(path).exists)
+          FS.writeFile(path, old);
+        return;
+      }
+      const bytes = FS.readFile(path);
+      if (bytes.length !== size) return;
+      if (old?.length === size &&
+          bytes.subarray(0, 8).every((v, i) => v === old[i])) return;
+      const write = lighting.transaction('shades', 'readwrite');
+      write.objectStore('shades').put({ name, bytes, hash: checksum(bytes) });
+      shades.set(name, bytes);
+    } catch {} // A missing file, unavailable store or full quota is a miss.
+  };
+
   // Shows `message` over the canvas, for failures the player should see.
   Module['moppeFail'] = (message) => {
     console.error(message);
