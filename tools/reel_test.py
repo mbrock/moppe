@@ -66,6 +66,20 @@ class ReelTest(unittest.TestCase):
       self.assertNotEqual(recipe(self.book, "evening", layout),
                           [switches, args])
 
+  def test_a_drag_flows_through_marks_and_lands_on_the_button(self):
+    path = reel["pointer_script"](
+      ["press 30 20", "glide 60 14 .3 90 18 .3 106 18 .2",
+       "release 106 18"], None, "160x90")
+    self.assertEqual(len(path), 2 + 24*2)
+    points = [list(map(float, s.split()[1:])) for s in path[2:-1:2]]
+    self.assertEqual(points[8], [60, 14])
+    self.assertEqual(points[-1], [106, 18])
+    self.assertGreater(points[9][0] - points[7][0], 6)
+    self.assertTrue(all(14 <= y <= 20 for _, y in points))
+    for bad in ["glide 60 30 .5 20", "glide 5 5 .4 60 5 0"]:
+      with self.assertRaises(ValueError):
+        reel["pointer_script"](["point 10 5", bad], None, "160x90")
+
   @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
                        "needs FFmpeg and ffprobe")
   def test_delivery_and_new_soundtrack(self):

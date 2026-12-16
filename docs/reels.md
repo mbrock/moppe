@@ -144,6 +144,18 @@ The editor converts marks from that window to each camera's view.
 `["point 320 180", "glide 350 150 .7", "click 350 150"]` eases the
 cursor over 21 frames before the click. Use `press` and `release` to
 drag along the same curve. A glide needs an earlier pointer mark.
+For a sweep, put several marks in one glide. Each triple gives the next
+point and the seconds to reach it. The cursor moves through the middle
+marks and comes to rest at the end. Split a glide in two to let it
+stop partway, for instance to read a label.
+
+```toml
+control_window = "640x360"
+control = [
+  "press 380 155", "glide 362 121 .4 324 110 .3 284 140 .5",
+  "release 284 140", "wait 1",
+]
+```
 
 ## Directing a road trip
 
