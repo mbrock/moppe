@@ -21,6 +21,43 @@ namespace {
   }
 }
 
+// At 79 km a float steps by 7.8 mm. Give both cameras exactly the same
+// pivot steps, but much smaller orbit and spring steps between them.
+MOPPE_TEST (chase_camera_tracks_small_motion_far_from_origin) {
+  const auto surface = level_ground ();
+  game::ChaseCamera near (12 * u::deg, 3.8f * u::m);
+  game::ChaseCamera far (12 * u::deg, 3.8f * u::m);
+  const seconds_t dt = seconds (1.f / 120.f);
+  const displacement_t shift = displacement (Vec3 (79000, 0, 79000));
+  for (int i = 0; i < 240; ++i) {
+    const position_t pivot = position (Vec3 (100 + (i / 4) / 128.f, 12, 100));
+    const auto step = [&] (game::ChaseCamera& camera, position_t point) {
+      camera.aim (i * 0.0003f * u::rad, i * 0.0001f * u::rad);
+      camera.update (point,
+                     unit_direction (Vec3 (0, 0, 1)),
+                     velocity (Vec3 (120.f / 512.f, 0, 0)),
+                     dt);
+      camera.limit (surface, dt);
+    };
+    step (near, pivot);
+    step (far, pivot + quantity_cast<isq::position_vector> (shift));
+    if (i == 120) {
+      const auto checkpoint = far.state ();
+      far.restore (near.state ());
+      far.restore (checkpoint);
+    }
+    MOPPE_CHECK (length (direction_value (near.forward ()) -
+                         direction_value (far.forward ())) < 1e-6f);
+    const position_t expected =
+      near.position () + quantity_cast<isq::position_vector> (shift);
+    MOPPE_CHECK ((expected - far.position ()).magnitude () < 0.01f * u::m);
+    for (int axis = 0; axis < 3; ++axis)
+      MOPPE_CHECK_NEAR (far.view_matrix ().at (axis, 2),
+                        -direction_value (near.forward ())[axis],
+                        1e-6f);
+  }
+}
+
 // Looking aside at speed, the camera stands beside the machine, not
 // dragged round behind it by the speed.
 MOPPE_TEST (chase_camera_looks_aside_at_speed) {

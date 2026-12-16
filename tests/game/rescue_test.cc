@@ -134,6 +134,24 @@ MOPPE_TEST (machines_that_meet_are_knocked_apart_by_their_masses) {
   MOPPE_CHECK (game::find_bumps (std::array { broken, bike }).empty ());
 }
 
+MOPPE_TEST (a_two_millimetre_bumper_overlap_survives_a_lap) {
+  using namespace moppe;
+  const std::array nose { game::Bumper { displacement (Vec3 (0, 0, .001f)),
+                                         1.f * u::m } };
+  for (meters_t z : { 0.f * u::m, -80000.f * u::m, 80000.f * u::m }) {
+    game::MachineBody a, b;
+    a.position = at_height (plan_position (0.f * u::m, z), 0.f * u::m);
+    b.position =
+      at_height (plan_position (0.f * u::m, z + 2.f * u::m), 0.f * u::m);
+    b.forward = unit_direction (Vec3 (0, 0, -1));
+    a.bumpers = b.bumpers = nose;
+    const auto bumps = game::find_bumps (std::array { a, b });
+    MOPPE_CHECK (bumps.size () == 1);
+    // 2 mm at 4/s, shared by two 1 kg bodies.
+    MOPPE_CHECK_NEAR (impulse_value (bumps.front ().impulse)[2], -.004f, 1e-6f);
+  }
+}
+
 MOPPE_TEST (a_machine_that_gets_nowhere_on_the_throttle_is_stuck) {
   using namespace moppe;
 

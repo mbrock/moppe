@@ -35,25 +35,30 @@ namespace moppe::game {
       constexpr metres_per_second_squared_t rope_lift = 0.3f * standard_gravity;
       // The stretch over which the rope comes taut.
       constexpr meters_t rope_taking_up = 0.15f * u::m;
+
+      displacement_t
+      body_offset (direction_t up, direction_t forward, displacement_t local) {
+        const auto left = unit_direction (
+          normalized (cross (direction_value (up), direction_value (forward))));
+        return along (left, x_of (local)) + along (up, y_of (local)) +
+               along (forward, z_of (local));
+      }
     }
   }
 
   using namespace rescue_rig;
 
   position_t MachineBody::point (const displacement_t& local) const {
-    const Vec3& l = displacement_value (local);
-    const Vec3& u = direction_value (up);
-    const Vec3& f = direction_value (forward);
-    const Vec3 left = normalized (cross (u, f));
-    return moppe::position (position_value (position) + left * l[0] + u * l[1] +
-                            f * l[2]);
+    return position + quantity_cast<isq::position_vector> (
+                        body_offset (up, forward, local));
   }
 
   namespace {
     namespace rescue_rig {
-      // A bumper in the world, and the weight behind it.
+      // Keep the offset from the machine until after measuring contact.
+      // Adding it to a world position first costs millimetres per bumper.
       struct Placed {
-        position_t centre {};
+        displacement_t offset {};
         meters_t radius {};
         kilograms_t mass = 1.0f * u::kg;
       };
@@ -83,26 +88,22 @@ namespace moppe::game {
           return out;
 
         const MachineKind& shape = machine_kind (body.machine);
-        const auto add = [&] (const position_t& centre,
+        const auto add = [&] (const displacement_t& offset,
                               meters_t radius,
                               kilograms_t mass) -> bool {
-          if (!vec_finite (position_value (centre)) ||
-              !std::isfinite (meters_value (radius)))
-            return false;
-          const meters_t extent =
-            quantity_cast<isq::displacement> (centre - body.position)
-              .magnitude () +
-            radius;
+          const meters_t extent = offset.magnitude () + radius;
           if (!std::isfinite (meters_value (extent)))
             return false;
           out.reach = std::max (out.reach, extent);
-          placed.push_back ({ centre, radius, mass });
+          placed.push_back ({ offset, radius, mass });
           return true;
         };
 
         for (const Bumper& p :
              body.bumpers.empty () ? shape.bumpers : body.bumpers)
-          if (!add (body.point (p.centre), p.radius, body.mass)) {
+          if (!add (body_offset (body.up, body.forward, p.centre),
+                    p.radius,
+                    body.mass)) {
             placed.resize (out.begin);
             return out;
           }
@@ -114,17 +115,12 @@ namespace moppe::game {
             placed.resize (out.begin);
             return out;
           }
-          const direction_t left = unit_direction (
-            normalized (cross (direction_value (body.towed_up),
-                               direction_value (body.towed_forward))));
+          const displacement_t trailer = body.towed_position - body.position;
           for (const Bumper& p : shape.towed_bumpers) {
-            const position_t centre =
-              body.towed_position +
-              quantity_cast<isq::position_vector> (
-                along (left, x_of (p.centre)) +
-                along (body.towed_up, y_of (p.centre)) +
-                along (body.towed_forward, z_of (p.centre)));
-            if (!add (centre, p.radius, body.towed_mass)) {
+            const displacement_t offset =
+              trailer +
+              body_offset (body.towed_up, body.towed_forward, p.centre);
+            if (!add (offset, p.radius, body.towed_mass)) {
               placed.resize (out.begin);
               return out;
             }
@@ -174,8 +170,7 @@ namespace moppe::game {
           const Placed& p = placed[pi];
           for (std::size_t qi = sb.begin; qi < sb.end; ++qi) {
             const Placed& q = placed[qi];
-            const displacement_t apart =
-              quantity_cast<isq::displacement> (p.centre - q.centre);
+            const displacement_t apart = span + (p.offset - q.offset);
             const meters_t distance =
               length (displacement_value (apart)) * u::m;
             const meters_t overlap = p.radius + q.radius - distance;
@@ -188,8 +183,9 @@ namespace moppe::game {
                        ? unit_direction (displacement_value (apart) *
                                          (1.0f / meters_value (distance)))
                        : unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-            at = q.centre + quantity_cast<isq::position_vector> (
-                              along (normal, q.radius - 0.5f * overlap));
+            at = b.position +
+                 quantity_cast<isq::position_vector> (
+                   q.offset + along (normal, q.radius - 0.5f * overlap));
           }
         }
         if (deepest <= 0.0f * u::m)

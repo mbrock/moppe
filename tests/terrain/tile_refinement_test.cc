@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <numbers>
 #include <vector>
 
@@ -463,6 +464,28 @@ MOPPE_TEST (tile_refinement_experiment_2_ground_truth_fidelity) {
   MOPPE_CHECK (refined_rmse < bicubic_rmse);
   MOPPE_CHECK (refined_rmse < 1.0f * u::m);
   MOPPE_CHECK (channel_offset < 5.0f * u::m);
+}
+
+MOPPE_TEST (fine_height_keeps_subcell_fraction_across_an_80km_lap) {
+  const meters_t spacing = 80000.f * u::m / 4096.f;
+  FineTerrainSnapshot fine (TerrainDomain (4096, 4096, spacing, spacing));
+  fine.tiles_x = fine.tiles_z = 64;
+  fine.window_x = fine.window_z = FineTerrainSnapshot::window_tiles;
+  fine.has_origin = true;
+  constexpr auto side = FineTerrainSnapshot::tile_fine;
+  auto heights = std::make_shared<std::vector<SurfaceElevation>> (
+    side * side, surface_elevation_point (0.f * u::m));
+  for (std::size_t row = 0; row < side; ++row)
+    (*heights)[row * side + 2] = surface_elevation_point (1.f * u::m);
+  fine.slots[0] = { .tx = 0, .tz = 0, .heights = heights };
+
+  // The seam is halfway between columns 1 and 2. One metre west
+  // subtracts 16384 / 80000 of a fine cell from that fraction.
+  for (meters_t x : { -1.f * u::m, 79999.f * u::m }) {
+    const auto height = fine.sample_height (plan_position (x, 0.f * u::m));
+    MOPPE_CHECK (height.has_value ());
+    MOPPE_CHECK_NEAR (surface_elevation_value (*height), 0.2952f, 1e-6f);
+  }
 }
 
 MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
