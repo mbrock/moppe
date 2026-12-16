@@ -119,6 +119,10 @@ once stopped to get out on a clear side.
   polyline through crossings, wrapped coordinates and bridge decks.
   It keeps right on wide paved roads and estimates the safe speed
   from chords ahead. A dead end is a stop. A loop continues.
+  The amber line under the pointer previews the selected lane. Once
+  riding, it traces the same 4 m samples used to look ahead for bends.
+  The chevrons slide farther up the road in a low view to stay clear
+  of the vehicle. The line dims when the camera turns to the scenery.
 * A rail can stand between the rider and the chosen lane. On each
   approach, `RideBarriers` gathers nearby spans and bridge parapets
   once into the rider's image of the world. The rider looks for a gap
@@ -141,15 +145,30 @@ once stopped to get out on a clear side.
   Braking and turning towards a pin count as progress while distance
   is increasing. Rocking in place against a trunk still times out.
   Positions, slips, skids and collisions still come from simulation.
-* A car can make a three-point turn on choosing the other direction.
-  `ThreePointTurn` checks the car's angle and offset from the centre
-  line and waits for the wheels to stop at each gear change.
+* On joining a road, `ThreePointTurn` checks whether a parked car
+  facing across the lane can turn in the available space. It estimates
+  the sideways travel of a full-lock turn from the wheelbase and
+  heading. When the car needs to reverse it leaves room behind first
+  and waits for the wheels to stop at each change of direction.
   `ParkAtPin` recognises close targets inside the turning circle and
   judges the reverse approach by wheelbase. It can back to the pin
-  or make room to come in nose first. This only happens once the
-  button is up. Both moves check the path of travel for barriers,
+  or make room to come in nose first. A car facing away from a nearby
+  entry can also back up to line up with the road. Steering takes over
+  when the car has stopped, even if its tail reached the road earlier.
+  This only happens once the button is up. Both moves check for barriers,
   traffic and terrain, even when the pin is in the other direction.
   A blocked sweep stops the car. A stick or WASD overrides every phase.
+
+After three seconds of steady cruising,
+[`CruiseCamera`](../moppe/game/cruise_camera.cc) looks down the lane
+four times a second. It samples both sides for
+visible water and changes in elevation, testing the space behind the
+rider for the camera and the view ahead for trees. The NXT rules
+prefer a river crossing to a more distant view, keep the chosen side
+through brief gaps and allow a stretch of ordinary riding between
+views. The chase camera eases round and back on the same rig. A bend,
+traffic or the end of the route calls it back to the road. Orbit or
+zoom to take the view back at once. The rider keeps following the lane.
 
 The raised camera parts trunks and foliage between the lens and the
 rider. A tree passing behind the rider leaves the camera at the same
@@ -216,15 +235,20 @@ search. The saved directions take one vertex range per leg, plus the
 exact points where it starts and ends. A click on a board, its tip or a
 Q label expands just that post into the player's notebook.
 
-The board order follows the timber. First comes the nearest destination
-along each arm, then the second. The selected board's compass traces the
-actual bends from the ivory starting point to the red pin. On the detail
-page the first change of surface and any bridge count come from the
-same legs. The NXT question, its answer, the driver and the map can
-share one immutable line. Going back restores the selected row. Losing
-the machine or the post withdraws the question.
+The list follows the order on the timber. On a bike or in a car, the
+post initially highlights the first ride that gets all the way there.
+If every ride ends in a walk, it favours the shortest walk. Hover,
+scroll, or move the stick to compare destinations. The map eases out
+from the player and frames the selected route. Click its **Ride to**
+button to leave directly, or open the board for details. Returning from
+the detail page restores the selection. Changing the board or leaving
+the machine withdraws the old offer.
 
-* **Show on map** frames the player, line and destination together,
+* **Ride near** shows how far the destination lies from a reachable road
+  when a footpath, gap or abandoned stretch breaks the connection. The
+  remaining distance on foot is measured as the crow flies. Check the
+  ground before setting off, especially across a river.
+* **Show on map** frames* **Show on map** frames the player, line and destination together,
   even across the seam. The route stays on the small chart. Solid gold
   follows roads, dashes follow paths, and short dots cross abandoned
   or missing links. A new pin replaces the old line.
@@ -251,6 +275,37 @@ the projected post and sends ordinary key events. Try
 `MOPPE_DEMO_POST` chooses a different post by planning order, and
 `--control` overrides the selection sequence.
 
+## A destination from the map
+
+Click the corner chart or press `M`. Scroll over the enlarged chart to
+zoom and drag to pan. A single tap on a printed town name or symbol
+uses the place the cartographer labelled. A tap on open ground captures
+the world point under the pointer at press time. The camera can keep
+moving during the click. A tap within the width of the road ink can
+snap to a surveyed driving edge. The gold button accepts that journey.
+
+In this view `Enter` unfolds the atlas. Press `Enter` again to search.
+Type part of a name, step between results with the arrows and press
+`Enter` to frame the route. Use `Tab` to place the pin without recentering.
+Press `M` or `Escape` to fold the atlas back into the corner. A right
+click on the atlas is the developer shortcut to travel there instantly.
+
+[TripPlanner](../moppe/game/trip_planner.cc) publishes one NXT question
+to both views. The world can withdraw it when the pin changes or the
+rider gets off. Getting on a bike can turn a pin made on foot into a
+drive. A reply is valid only for the offer the player saw. When the bike
+has moved more than three metres during the preview, the game resolves
+a new route from its current position before taking the controls.
+[PlayDirector](../moppe/game/play_director.cc) lets the driver continue
+while the player reads the map. A stop request or manual steering still
+takes priority.
+
+The folded chart faces along the vehicle. On a planned drive it shows
+the road distance remaining. Near a fork it indicates the next turn.
+The surveyed route stores cumulative lengths and turns at drivable
+junctions. The driver looks up the next one from the current segment
+and offset. An ordinary bend gets the stripe on the road alone.
+
 ## Project at the end of the frame
 
 `close_up` rotates the lens and changes focal length around the same eye.
@@ -264,6 +319,19 @@ Scene blur follows that subject. The glow of a scan belongs in scene
 lighting. The name, menu and cursor belong in the HUD after the temporal
 resolve and tonemap. They follow projected world points without inheriting
 scene jitter, exposure, depth of field or internal render resolution.
+
+The SDL host gives the game a hotspot in display points and hides the
+system pointer inside the active viewport. The compass needle comes
+last, after the screen insets. It disappears for mouse look, touch and
+controller play. An inactive recording uses only staged pointer events.
+
+The ring takes four ground readings across the hit point. On water its
+plane stays level. [Project the circle](../moppe/game/ground_marks.cc)
+through the unjittered camera and send its ellipse to the HUD curve
+pass. The core, soft falloff and moving highlight all use the same
+nearest point on the rim. The road stripe uses quadratic arcs along the
+lane with a shared end plane at each join so translucent light cannot
+pile up at the knots.
 
 The dial's surface, bevel and glint are evaluated in the display pass.
 The projected rim, Slug glyphs, controller angles and inverse mouse hit

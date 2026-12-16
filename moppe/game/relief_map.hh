@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_RELIEF_MAP_HH
 #define MOPPE_GAME_RELIEF_MAP_HH
 
+#include <moppe/color.hh>
 #include <moppe/game/raster_files.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/terrain/drainage.hh>
@@ -49,12 +50,22 @@ namespace moppe::game {
   // directly onto the relief sheet at scale.
   struct MapStructures {
     struct Footprint {
-      enum class Kind { Building, Runway, Pad, Pier };
+      enum class Kind {
+        Building,
+        Runway,
+        Pad,
+        Pier,
+        Platform,
+        Helipad,
+        Town,
+        Paving
+      };
       plan_position_t center = plan_position (0.0f, 0.0f);
       plan_direction_t forward = plan_unit_direction (Vec2 (0.0f, 1.0f));
       meters_t half_width = 0.0f * u::m;
       meters_t half_length = 0.0f * u::m;
       Kind kind = Kind::Building;
+      DisplayColor material {}; // Roofs and paving of the station towns.
     };
 
     std::vector<Footprint> footprints;

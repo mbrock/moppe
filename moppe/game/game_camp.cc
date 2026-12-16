@@ -151,7 +151,10 @@ namespace moppe {
                .terminal = &m_terminal,
                .terminal_context =
                  m_terminal.open () ? terminal_context () : TerminalContext {},
-               .fire_notice_age = m_fire_notice_age };
+               .fire_notice_age = m_fire_notice_age,
+               .ride = m_point.road ? &*m_point.road : nullptr,
+               .lead = m_point.lead ? &*m_point.lead : nullptr,
+               .waiting = m_point.waiting };
     }
 
     TerminalContext MoppeGame::terminal_context () const {

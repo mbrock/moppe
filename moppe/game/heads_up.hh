@@ -11,6 +11,7 @@
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/map_sheet.hh>
+#include <moppe/game/navigator.hh>
 #include <moppe/game/phone.hh>
 #include <moppe/game/programming_terminal.hh>
 #include <moppe/game/rally_car_render.hh>
@@ -20,6 +21,7 @@
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
 
+#include <cstdint>
 #include <future>
 #include <span>
 #include <string>
@@ -35,6 +37,7 @@ namespace moppe::game {
   class Scan;
   class Scanner;
   struct TrailheadBasePlan;
+  struct WorldLayout;
   struct PlayerCustomization;
   struct SkyReading;
 
@@ -73,6 +76,9 @@ namespace moppe::game {
     TerminalContext terminal_context {};
     seconds_t fire_notice_age = 100.0f * u::s;
     points_t caption_top {};
+    const RoadRide* ride = nullptr;
+    const RoadLead* lead = nullptr;
+    bool waiting = false;
   };
 
   struct LoadingStatus;
@@ -93,9 +99,7 @@ namespace moppe::game {
     // over the view (M) and the chart in the HUD's corner.
     void paint_map (render::Renderer& r,
                     const GeneratedWorld& world,
-                    const PlacesPlan* places = nullptr,
-                    const TrailheadBasePlan* base = nullptr,
-                    const BusLine* rail = nullptr);
+                    const WorldLayout& sites);
 
     // Retire the local map painter before releasing its source world.
     void forget_map ();
@@ -109,10 +113,11 @@ namespace moppe::game {
     std::optional<Hud::PromptHit> prompt_hit () const;
     bool on_chart (points_t x, points_t y) const;
     MapSheet map;
-    // Latest pointer position in display points (for the unfolded map's hover
-    // target crosshair and right-click teleport).
+    Navigator navigator;
+    // Last absolute pointer in the atlas, for the terrain readout.
     std::optional<std::pair<points_t, points_t>> map_pointer;
     bool map_dragging = false;
+    std::optional<Navigator::Pick> map_press;
     points_t map_drag_travel = 0.0f * u::pt;
     ActionWheel wheel;
     bool using_gamepad = false;
@@ -138,7 +143,15 @@ namespace moppe::game {
     plan_position_t m_paint_center = plan_position (0.0f, 0.0f);
     meters_t m_paint_span = 0.0f * u::m;
 #endif
-    MapContourCache m_contours;
+    // The survey stays put as the cursor, search, pins and routes move.
+    // Retain one projection in local points, before safe-area translation.
+    struct AtlasInk {
+      std::optional<MapViewTransform> camera;
+      std::optional<std::uint64_t> refinement;
+      render::CurveList curves;
+      std::vector<ContourLabel> labels;
+      MapContourCache contours;
+    } m_atlas_ink;
     MapCurveBounds m_curve_bounds;
     MapStructures m_map_structures;
 

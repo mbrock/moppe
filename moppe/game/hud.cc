@@ -1520,78 +1520,124 @@ namespace moppe {
                             const Callout& c,
                             const std::string& title,
                             const std::string& detail,
-                            DisplayColor ink,
-                            opacity_t alpha,
-                            bool named,
-                            bool hovered) const {
-      if (!m_shape || !m_font || alpha <= unseen)
+                            CalloutStyle style) const {
+      const auto [ink, alpha, named, hovered, pin] = style;
+      if (!m_font || alpha <= unseen)
         return;
-      constexpr DisplayColor backing (.105f, .058f, .031f);
+      constexpr DisplayColor backing (.029f, .092f, .103f);
       const auto bright =
-        mix_display (ink, white, (hovered ? .82f : .49f) * blend_weight[one]);
+        mix_display (ink, white, (hovered ? .86f : .68f) * blend_weight[one]);
+      const auto strength = opacity_value (alpha);
+      const auto em = points_value (c.em);
+      const auto x = points_value (c.x), y = points_value (c.y);
       if (named) {
-        const auto join = c.label[c.left ? 2 : 0];
-        const auto end = c.label[c.left ? 0 : 2];
-        const auto stroke = [&] (points_t x0,
-                                 points_t y0,
-                                 points_t x1,
-                                 points_t y1,
-                                 points_t weight) {
-          curves.add_line (points_value (x0),
-                           points_value (y0),
-                           points_value (x1),
-                           points_value (y1),
-                           points_value (weight),
-                           ink,
-                           opacity_value (alpha),
+        const auto join = points_value (c.label[c.left ? 2 : 0]);
+        const auto end = points_value (c.label[c.left ? 0 : 2]);
+        const auto line = points_value (c.line_y);
+        const auto centre = line - .71f * em;
+        // A pool of shade stays local to the type, leaving the view
+        // open between the caption and the thing it points to.
+        curves.add_glow (points_value (c.label[0]) + .29f * em,
+                         centre,
+                         .5f * (join + end),
+                         centre,
+                         points_value (c.label[2]) - .29f * em,
+                         centre,
+                         .56f * em,
+                         .56f * em,
+                         backing,
+                         (hovered ? .87f : .48f) * strength,
+                         backing,
+                         .41f * strength,
+                         (hovered ? .23f : .71f) * em);
+        // The leader lifts smoothly into a tapered underline. Leave
+        // the cursor a few points of negative space at the near end.
+        const auto elbow = x + .28f * (join - x);
+        const auto dx = elbow - x, dy = line - y;
+        const auto r =
+          pin ? 0.f
+              : std::min (.44f, 4.f / std::max (.1f, std::hypot (dx, dy)));
+        const auto weight = (hovered ? .066f : .042f) * em;
+        using Join = render::CurveList::Join;
+        for (int layer = 0; layer < 2; ++layer) {
+          const auto pen = layer ? 0.f : .53f;
+          const auto colour = layer ? ink : backing;
+          const auto glow = (layer ? .35f : .24f) * strength;
+          const auto power = (layer ? .99f : .71f) * strength;
+          curves.add_glow (x + dx * r,
+                           y + dy * r,
+                           elbow,
+                           line,
+                           join,
+                           line,
+                           weight * .58f + pen,
+                           weight + pen,
+                           colour,
+                           power,
+                           colour,
+                           glow,
+                           layer ? 3.6f : 2.3f,
                            {},
-                           0,
-                           0,
-                           0,
-                           backing,
-                           .59f * opacity_value (alpha),
-                           .56f);
-        };
-        if (hovered) {
-          const auto y = c.line_y - .70f * c.em;
-          curves.add_line (points_value (c.label[0] + .25f * c.em),
-                           points_value (y),
-                           points_value (c.label[2] - .25f * c.em),
-                           points_value (y),
-                           points_value (.65f * c.em),
-                           DisplayColor (.054f, .103f, .107f),
-                           .90f * opacity_value (alpha));
+                           .82f,
+                           1.f,
+                           Join::end);
+          curves.add_glow (join,
+                           line,
+                           .5f * (join + end),
+                           line,
+                           end,
+                           line,
+                           weight + pen,
+                           .16f + pen,
+                           colour,
+                           power,
+                           colour,
+                           glow,
+                           layer ? 3.6f : 2.3f,
+                           {},
+                           1.f,
+                           .28f,
+                           Join::start);
         }
-        stroke (c.x, c.y, join, c.line_y, (hovered ? .059f : .038f) * c.em);
-        stroke (
-          join, c.line_y, end, c.line_y, (hovered ? .061f : .029f) * c.em);
         TextStyle caption;
-        caption.size = points_value (c.em);
-        caption.alpha = opacity_value (alpha);
+        caption.size = em;
+        caption.alpha = strength;
         tint (caption, bright);
-        const auto x = c.label[0] + .18f * c.em;
-        draw_shaded (text, x, c.line_y - .35f * c.em, title, caption);
+        const auto start = c.label[0] + .18f * c.em;
+        draw_shaded (text, start, c.line_y - .35f * c.em, title, caption);
         if (!detail.empty ()) {
           caption.size *= .76f;
           tint (caption, ink);
-          draw_shaded (text, x, c.line_y + .91f * c.em, detail, caption);
+          draw_shaded (text, start, c.line_y + .91f * c.em, detail, caption);
         }
       }
-      const auto size = (hovered ? .53f : named ? .383f : .273f) * c.em;
-      place_shape (text,
-                   m_shape->shade,
-                   c.x,
-                   c.y,
-                   1.02f * size,
-                   {},
-                   backing,
-                   .67f * alpha,
-                   .46f * size);
-      place_shape (text, m_shape->diamond, c.x, c.y, size, {}, bright, alpha);
-      place_shape (
-        text, m_shape->diamond, c.x, c.y, .76f * size, {}, backing, alpha);
-      place_shape (
-        text, m_shape->diamond, c.x, c.y, .51f * size, {}, ink, alpha);
+      if (!pin)
+        return;
+      // The same little glass setting as the pointer. The dark edge
+      // separates the glint from bright water and snow.
+      const auto radius = (hovered ? .29f : named ? .218f : .156f) * em;
+      curves.add_glow (x,
+                       y,
+                       x,
+                       y,
+                       x,
+                       y,
+                       radius + .77f,
+                       radius + .77f,
+                       backing,
+                       .94f * strength,
+                       ink,
+                       strength * (hovered ? .77f : .45f),
+                       .38f * em);
+      curves.add_line (x, y, x, y, radius, ink, strength);
+      const auto off = radius * .31f;
+      curves.add_line (x - off,
+                       y - off,
+                       x - .71f * off,
+                       y - 1.09f * off,
+                       .39f * radius,
+                       white,
+                       .93f * strength);
     }
 
     void Hud::draw_shaded (render::TextList& text,
@@ -1630,7 +1676,8 @@ namespace moppe {
       auto extent = keyed_width (key, action, words);
       auto y = height - std::clamp (.10f * height, 30.f * u::pt, 54.f * u::pt);
       auto x = .5f * (width - extent);
-      if (m_last_chart_view && !m_diagnostics && !m_host_offers) {
+      if ((m_last_chart_view || m_navigator) && !m_diagnostics &&
+          !m_host_offers) {
         const auto left = chart_bounds (width, height)[2] + 8.f * u::pt;
         auto right = width - 11.f * u::pt;
         if (ease (m_gauge_alpha) > unseen)
@@ -2240,7 +2287,8 @@ namespace moppe {
 
       // The chart, its heading and map key own their corner.
       const bool aside = m_diagnostics || m_host_offers;
-      const bool charted = st.chart.picture && m_chart_alpha > unseen;
+      const bool charted =
+        m_navigator || (st.chart.picture && m_chart_alpha > unseen);
       const auto corner = chart_bounds (width, height);
 
       // One marker for a group of marks: a pointer, and beside it a
@@ -2614,6 +2662,8 @@ namespace moppe {
     }
 
     HudBox Hud::chart_bounds (points_t width, points_t height) const {
+      if (m_navigator)
+        return *m_navigator;
       const bool aside = m_diagnostics || m_host_offers;
       const auto chart = chart_placement (width, height, aside, m_host_offers);
       const auto half =
@@ -3507,7 +3557,8 @@ namespace moppe {
         draw_prompts (text, st, dt, width, height);
         return;
       }
-      draw_chart (dl, text, st, dt, width, height);
+      if (!m_navigator)
+        draw_chart (dl, text, st, dt, width, height);
       if (!st.phone_open)
         draw_prompts (text, st, dt, width, height);
       if (!st.phone_open && !st.resting) {
@@ -3621,8 +3672,8 @@ namespace moppe {
               {
                 { "§ / `", "Choose a vehicle" },
                 { "G", "Go to the nearest bus stop" },
-                { "M", "Map, zoom in, close" },
-                { "Enter", "Search the open map" },
+                { "M", "Expand or fold the map" },
+                { "Enter", "Open atlas, then search" },
                 { "Q", "Scan and inspect nearby" },
                 { "Y", "Avatar & Ride" },
                 { "C / I", "Phone or backpack" },

@@ -125,6 +125,18 @@ namespace moppe {
       }
     }
 
+    bool MoppeGame::draws_cursor () const {
+      return m_ready && (pointer_free () || overlay_open ());
+    }
+
+    void MoppeGame::cursor_position (
+      std::optional<platform::CursorPosition> position) {
+      // The OS can take the pointer back without a last motion event.
+      if (m_cursor && !position)
+        m_point.hovering = false;
+      m_cursor = position;
+    }
+
     void
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
       m_point.x = x;
@@ -143,7 +155,14 @@ namespace moppe {
         return;
       }
       if (m_ready && m_heads_up.wheel.open ()) {
-        wheel_point (x, y, false);
+        m_heads_up.wheel.point (wheel_hit (x, y), false);
+        return;
+      }
+      if (m_ready && m_heads_up.map.expanded () && m_heads_up.map_dragging &&
+          !m_point.orbiting) {
+        const auto safe = platform::safe_insets ();
+        m_heads_up.map_drag_travel += hypot (dx, dy);
+        m_heads_up.navigator.drag (x - safe.left, y - safe.top, dx, dy);
         return;
       }
       if (m_ready && m_heads_up.map.open ()) {
@@ -157,8 +176,13 @@ namespace moppe {
           const points_t height =
             static_cast<float> (m_renderer->height_pts ()) * u::pt -
             (safe_insets.top + safe_insets.bottom);
-          m_heads_up.map.pan_by (
-            dx, dy, width, height, session ().subject_position ());
+          m_heads_up.map.drag_at (x - safe_insets.left,
+                                  y - safe_insets.top,
+                                  dx,
+                                  dy,
+                                  width,
+                                  height,
+                                  session ().subject_position ());
         }
         return;
       }
@@ -208,9 +232,17 @@ namespace moppe {
       if (m_ready && m_letters.filming () &&
           delta != platform::wheel_travel_t {})
         m_letters.dismiss ();
+      if (m_ready && m_heads_up.map.expanded () && m_heads_up.on_chart (x, y) &&
+          !dialog_open ()) {
+        const auto safe = platform::safe_insets ();
+        m_heads_up.navigator.scroll (
+          x - safe.left, y - safe.top, delta.numerical_value_in (one));
+        return;
+      }
       if (m_ready && pointing ()) {
         const auto ticks =
           std::clamp (delta.numerical_value_in (one), -8.f, 8.f);
+        m_point.idle = {};
         m_point.zoom = std::clamp (m_point.zoom * std::exp (-.13f * ticks),
                                    .66f * scale_factor[one],
                                    2.4f * scale_factor[one]);
@@ -277,9 +309,13 @@ namespace moppe {
       if (m_ready && m_heads_up.wheel.open ()) {
         if (down && button == platform::PointerButton::Secondary)
           finish_wheel ();
-        else if (down && button == platform::PointerButton::Primary &&
-                 wheel_point (x, y, true))
-          finish_wheel (m_heads_up.wheel.selected ());
+        else if (down && button == platform::PointerButton::Primary) {
+          const auto hit = wheel_hit (x, y);
+          if (hit.kind == ActionWheel::Hit::depart)
+            finish_interaction (true, true);
+          else if (m_heads_up.wheel.point (hit, true))
+            finish_wheel (m_heads_up.wheel.selected ());
+        }
         return;
       }
       if (m_ready && m_heads_up.map.open ())
@@ -349,53 +385,20 @@ namespace moppe {
       }
       if (m_heads_up.map.search)
         return;
+      if (m_ready && !logic ().m_game_over && !m_opening.active () &&
+          m_renderer && map_button (button, down, x, y))
+        return;
       if (down && m_ready && pointing ()) {
         m_point.hovering = true;
         m_point.x = x;
         m_point.y = y;
         if (button == platform::PointerButton::Primary) {
-          if (m_heads_up.on_chart (x, y))
-            handle_key (platform::Key::M, true, false);
-          else
-            point_click ();
+          point_click ();
         } else if (button == platform::PointerButton::Secondary ||
                    button == platform::PointerButton::Middle) {
           m_point.orbit_button = button;
           m_point.orbit_travel = {};
           m_point.orbiting = true;
-        }
-        return;
-      }
-      if (m_ready && !logic ().m_game_over && !m_opening.active () &&
-          m_renderer && m_heads_up.map.open () &&
-          button == platform::PointerButton::Primary) {
-        const platform::Insets safe_insets = platform::safe_insets ();
-        const points_t width =
-          static_cast<float> (m_renderer->width_pts ()) * u::pt -
-          (safe_insets.left + safe_insets.right);
-        const points_t height =
-          static_cast<float> (m_renderer->height_pts ()) * u::pt -
-          (safe_insets.top + safe_insets.bottom);
-        const points_t hx = x - safe_insets.left;
-        const points_t hy = y - safe_insets.top;
-        if (down) {
-          m_heads_up.map_dragging = true;
-          m_heads_up.map_drag_travel = 0.0f * u::pt;
-        } else {
-          const bool was_click = m_heads_up.map_dragging &&
-                                 m_heads_up.map_drag_travel < 6.0f * u::pt;
-          m_heads_up.map_dragging = false;
-          if (was_click) {
-            if (const std::optional<plan_position_t> picked =
-                  m_heads_up.map.pick (
-                    hx, hy, width, height, session ().subject_position ())) {
-              const auto [_, active_span] = m_heads_up.map.active_region (
-                plan (session ().subject_position ()));
-              const meters_t clear_r =
-                std::clamp (active_span * 0.022f, 20.0f * u::m, 900.0f * u::m);
-              m_heads_up.map.toggle_waypoint (*picked, clear_r);
-            }
-          }
         }
         return;
       }
@@ -575,23 +578,26 @@ namespace moppe {
       return m_capture.script_seconds (m_ready && !m_opening.active ());
     }
 
-    bool MoppeGame::wheel_point (points_t x, points_t y, bool tap) {
-      if (!m_renderer)
-        return false;
+    ActionWheel::Hit MoppeGame::wheel_hit (points_t x, points_t y) const {
+      if (!m_renderer || m_heads_up.multiplayer_open)
+        return {};
       const auto safe = platform::safe_insets ();
+      x -= safe.left;
+      y -= safe.top;
+      const auto& wheel = m_heads_up.wheel;
+      const auto& nav = m_heads_up.navigator;
+      if (nav.offers (wheel.sheet (), wheel.index ()) &&
+          nav.hit (x, y) == Navigator::Hit::depart)
+        return { ActionWheel::Hit::depart };
+      if (wheel.reading ())
+        return m_heads_up.hud.sheet_hit (wheel, x, y);
       const auto w =
         m_renderer->width_pts () * 1.f * u::pt - safe.left - safe.right;
       const auto h =
         m_renderer->height_pts () * 1.f * u::pt - safe.top - safe.bottom;
-      auto& wheel = m_heads_up.wheel;
-      x -= safe.left;
-      y -= safe.top;
-      if (wheel.reading ())
-        return m_heads_up.hud.sheet_point (wheel, x, y, tap);
-      if (wheel.page () == ActionWheel::guide) {
-        return tap && wheel.guide_point (wheel.guide_layout (w, h), x, y);
-      }
-      return wheel.point (wheel.layout (w, h), x, y, tap);
+      if (wheel.page () == ActionWheel::guide)
+        return wheel.hit (wheel.guide_layout (w, h), x, y);
+      return wheel.hit (wheel.layout (w, h), x, y);
     }
 
     void MoppeGame::finish_wheel (std::optional<WheelAction> action) {
@@ -688,6 +694,12 @@ namespace moppe {
       wheel.controller (pad);
       const bool gear = wheel.page () == ActionWheel::gear;
       const bool target = wheel.page () == ActionWheel::interact;
+      if (target && wheel.reading () &&
+          wheel.sheet ()->preview (wheel.index ()) && !wheel.sheet ()->route &&
+          k == Key::Space) {
+        finish_interaction (true, true);
+        return;
+      }
       if (target && k == Key::I && !pad) {
         m_interaction.withdraw ();
         wheel.close ();
@@ -858,12 +870,18 @@ namespace moppe {
                 .point_for (terrain::world_plan_origin,
                             plan (session ().subject_position ()),
                             map.period ());
-            if (k == Key::Enter)
-              teleport_from_map (target);
-            else {
-              map.set_waypoint (target);
-              close_map_search ();
+            if (k == Key::Enter) {
+              mark_destination (target, match->mark.name);
+              const auto& preview = m_heads_up.navigator.draft;
+              if (preview && preview->plan.route)
+                map.show_route (preview->from, *preview->plan.route);
+              else
+                map.focus (target, 1650.f * u::m);
+            } else {
+              map.set_waypoint (target, match->mark.name);
+              update_destination (true);
             }
+            close_map_search ();
           }
         }
         return;
@@ -1157,6 +1175,16 @@ namespace moppe {
         return;
       }
 
+      // M enlarges the navigator. Enter unfolds the atlas. Pressing
+      // either M or Escape there returns to the corner first.
+      if (down && k == Key::Enter && map.expanded () && !dialog_open ()) {
+        map.show (MapSheet::View::Whole);
+        m_heads_up.map_dragging = false;
+        m_heads_up.map_pointer.reset ();
+        sync_pointer_capture ();
+        return;
+      }
+
       if (down && k == Key::Enter && map.open () && map.painted () &&
           !logic ().m_on_moon) {
         map.search = MapSheet::Search {};
@@ -1168,12 +1196,14 @@ namespace moppe {
 
       // The topmost screen owns Escape. Close the map before opening
       // the main menu, and never replace a world on one stray key.
-      if (down && (k == Key::M || (k == Key::Escape && map.open ()))) {
-        m_point.cancel_route ();
-        if (k == Key::M)
-          map.turn ();
-        else
-          map.show (MapSheet::View::Closed);
+      if (down && (k == Key::M ||
+                   (k == Key::Escape && (map.open () || map.expanded ())))) {
+        if (m_point.pull.held)
+          release_ride (m_point.x, m_point.y);
+        m_point.orbiting = false;
+        map.turn ();
+        if (map.expanded ())
+          update_destination (true);
         m_heads_up.map_pointer.reset ();
         m_heads_up.map_dragging = false;
         sync_pointer_capture ();

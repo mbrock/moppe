@@ -350,6 +350,11 @@ namespace moppe {
 
       // Bounds shared by waymarks, scanner labels and keyed prompts.
       HudBox chart_bounds (points_t width, points_t height) const;
+      void reserve_chart (std::optional<HudBox> chart) {
+        m_navigator = chart;
+        if (chart)
+          m_last_chart_view.reset ();
+      }
 
       // View transform of the corner minimap drawn in the most recent `draw`,
       // for layering analytic quadratic Bézier roads, rivers, and trails
@@ -377,7 +382,7 @@ namespace moppe {
                        points_t,
                        points_t,
                        const ActionWheel&);
-      bool sheet_point (ActionWheel&, points_t, points_t, bool tap) const;
+      ActionWheel::Hit sheet_hit (const ActionWheel&, points_t, points_t) const;
       void draw_action_wheel (render::DrawList& dl,
                               render::TextList& text,
                               points_t width,
@@ -490,15 +495,19 @@ namespace moppe {
                        const std::string& detail,
                        bool focus,
                        points_t margin = {}) const;
+      struct CalloutStyle {
+        DisplayColor ink;
+        opacity_t alpha;
+        bool named = true;
+        bool hovered = false;
+        bool pin = true;
+      };
       void draw_callout (render::CurveList& curves,
                          render::TextList& text,
                          const Callout& box,
                          const std::string& title,
                          const std::string& detail,
-                         DisplayColor ink,
-                         opacity_t alpha,
-                         bool named = true,
-                         bool hovered = false) const;
+                         CalloutStyle style) const;
 
       // Text with a soft shade beneath it, so light lettering stays
       // legible over snow and sky alike.
@@ -641,6 +650,7 @@ namespace moppe {
       // widens with speed;
       opacity_t m_chart_alpha = 0.0f * opacity[one];
       meters_t m_chart_reach = 0.0f * u::m;
+      std::optional<HudBox> m_navigator;
       std::optional<MapViewTransform> m_last_chart_view;
       // The waymarks' markers, each a set of HudState::Waymark::who and
       // how far it has faded in: those of this frame come up and those

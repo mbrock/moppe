@@ -12,6 +12,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace moppe::game {
@@ -113,6 +114,37 @@ namespace moppe::game {
       const float n0 = n00 + (n10 - n00) * tx;
       const float n1 = n01 + (n11 - n01) * tx;
       return share (n0 + (n1 - n0) * ratio (z.t));
+    }
+
+    // Break the wash with small, uneven clusters of ink. Two offset
+    // lobes avoid a regular scatter of round bumps at walking scale.
+    scale_factor_t canopy_stipple (const NoiseAxis& x,
+                                   const NoiseAxis& z,
+                                   blend_weight_t detail) {
+      const auto seed = hash_cell (x.i0, z.i0, 491u);
+      const auto jitter = [seed] (int shift) {
+        return share (float ((seed >> shift) & 255) / 255.f);
+      };
+      const auto radius = share (.13f) + .115f * jitter (16);
+      const auto local = [&] (blend_weight_t at, int shift) {
+        const auto room = share (.5f) - 1.35f * radius;
+        const auto c =
+          share (.5f) + room * (2.f * ratio (jitter (shift)) - 1.f);
+        return share ((ratio (at) - ratio (c)) / ratio (radius));
+      };
+      const auto dx = local (x.t, 0), dz = local (z.t, 8);
+      const auto dot = [] (proportion_t a, proportion_t b) {
+        return smooth (
+          share (1.f), share (.09f), share (ratio (a * a + b * b)));
+      };
+      const auto twig = dot (1.7f * (dx + share ((seed & 1) ? .65f : -.65f)),
+                             1.7f * (dz + share ((seed & 2) ? .48f : -.48f)));
+      const auto shade = std::max (dot (dx, dz), .78f * twig);
+      const auto sun = dot (dx + share (.29f), dz + share (.29f));
+      const auto intensity =
+        ratio (detail) * std::clamp (ratio (jitter (24)) - .17f, 0.f, .8f);
+      return (1.f + intensity * (.078f * ratio (sun) - .165f * ratio (shade))) *
+             scale_factor[one];
     }
 
     // Luminous Swiss/Nordic topographic palette (after Imhof & Lantmäteriet):
@@ -681,6 +713,62 @@ namespace moppe::game {
       return kept;
     }
 
+    // At the closest scales a 20 m world cell can occupy hundreds of
+    // texels. Sample its corners once. Water and all live habitat fields
+    // use this same bilinear stencil, including across the world seam.
+    struct SurveyPoint {
+      ElevationChange depth {};
+      MapEcologySample cover;
+    };
+
+    struct SurveyCell {
+      const SurveyPoint* north;
+      const SurveyPoint* south;
+      blend_weight_t x, z;
+
+      auto bilinear (auto a, auto b, auto c, auto d) const {
+        const auto n = a + (b - a) * ratio (x);
+        const auto s = c + (d - c) * ratio (x);
+        return n + (s - n) * ratio (z);
+      }
+
+      MapEcologySample ecology () const {
+        using E = MapEcologySample;
+        const auto read = [&] (auto field) {
+          return bilinear (north[0].cover.*field,
+                           north[1].cover.*field,
+                           south[0].cover.*field,
+                           south[1].cover.*field);
+        };
+        return { read (&E::forest),     read (&E::spruce),
+                 read (&E::pine),       read (&E::birch),
+                 read (&E::fell_birch), read (&E::dwarf_birch),
+                 read (&E::sphagnum),   read (&E::lichen),
+                 read (&E::grazing),    read (&E::erosion),
+                 read (&E::wetness),    read (&E::snow_support),
+                 read (&E::burn) };
+      }
+
+      ElevationChange depth () const {
+        return bilinear (
+          north[0].depth, north[1].depth, south[0].depth, south[1].depth);
+      }
+
+      // The derivative of *signed* water depth over one pixel. Taking a
+      // central difference at the coarser hillshade spacing misses narrow
+      // banks and makes a one-pixel shoreline flicker in and out.
+      ElevationChange depth_change (scale_factor_t sx,
+                                    scale_factor_t sz) const {
+        const auto a = north[0].depth;
+        const auto b = north[1].depth;
+        const auto c = south[0].depth;
+        const auto d = south[1].depth;
+        const auto cross = (d - c) - (b - a);
+        return hypot (((b - a) + cross * ratio (z)) * ratio (sx),
+                      ((c - a) + cross * ratio (x)) * ratio (sz));
+      }
+    };
+
     struct SheetSpec {
       plan_position_t center = plan_position (0.0f, 0.0f);
       meters_t span_x = 0.0f * u::m;
@@ -1071,6 +1159,10 @@ namespace moppe::game {
                   continue;
                 using Kind = MapStructures::Footprint::Kind;
                 switch (fp.kind) {
+                case Kind::Paving:
+                  pad_layer.fill_oriented_rect (cx, cz, fwd, hw, hl);
+                  break;
+                case Kind::Town:
                 case Kind::Building: {
                   const pixels_t bhw = std::max (hw, 1.25f * pen);
                   const pixels_t bhl = std::max (hl, 1.45f * pen);
@@ -1096,6 +1188,7 @@ namespace moppe::game {
                                         2.4f * pen);
                   break;
                 }
+                case Kind::Helipad:
                 case Kind::Pad: {
                   const pixels_t pr = std::max (std::max (hw, hl), 2.1f * pen);
                   pad_layer.fill_disc (cx, cz, pr);
@@ -1104,6 +1197,7 @@ namespace moppe::game {
                       cx, cz, pr * 0.76f, std::max (0.4f * pen, pr * 0.62f));
                   break;
                 }
+                case Kind::Platform:
                 case Kind::Pier: {
                   const pixels_t phw = std::max (hw, 0.75f * pen);
                   const pixels_t phl = std::max (hl, 1.8f * pen);
@@ -1147,7 +1241,7 @@ namespace moppe::game {
         MOPPE_PROFILE_ZONE ("startup.lookup_relief");
         cache.files = spec.files;
         // Bump when changing the base map's shading or sampling.
-        constexpr std::uint64_t version = 1;
+        constexpr std::uint64_t version = 2;
         cache.key = {
           version,
           static_cast<std::uint64_t> (size),
@@ -1183,11 +1277,20 @@ namespace moppe::game {
                                      : 1000.0f * u::m;
 
       const bool use_bicubic = metres < 0.95f * std::max (spacing_x, spacing_z);
-      const auto fine =
-        spec.fine_terrain ? spec.fine_terrain->snapshot () : nullptr;
       const meters_t step_m = use_bicubic
                                 ? std::max (metres, 0.25f * spacing_x)
                                 : 0.75f * std::max (metres, spacing_x);
+      auto fine = spec.fine_terrain ? spec.fine_terrain->snapshot () : nullptr;
+      if (fine) {
+        // A map can be centred far from the player and the refinement
+        // window. Check the whole hillshade footprint before attempting
+        // five fine lookups per texel, including both slope taps.
+        const auto first = plan_position (origin_x - step_m, origin_z - step_m);
+        const auto last = plan_position (origin_x + span_x + step_m,
+                                         origin_z + span_z + step_m);
+        if (!fine->height_revision (first, last).mask)
+          fine.reset ();
+      }
       const scale_factor_t sx = ratio (step_m / spacing_x) * scale_factor[one];
       const scale_factor_t sz = ratio (step_m / spacing_z) * scale_factor[one];
 
@@ -1233,12 +1336,26 @@ namespace moppe::game {
       }
 
       // Seamless periodic micro-noise cell counts (physically scaled in m).
-      const auto noise_cells = [] (meters_t lap, meters_t feature) {
+      const auto woodland_detail = spec.regional
+                                     ? smooth (4.1f * u::m, 1.4f * u::m, metres)
+                                     : weight (0.f);
+      // Mire hachures are chart symbols. At street scale their 25 m
+      // dashes would be wider than houses. On the country sheet they
+      // alias to single dots. Keep the wash at either extreme.
+      const auto mire_detail =
+        std::min (smooth (1.1f * u::m, 2.7f * u::m, metres),
+                  smooth (8.5f * u::m, 4.f * u::m, metres));
+      const auto noise_cells = [&] (meters_t lap, meters_t feature) {
         return static_cast<std::uint32_t> (
-          std::clamp<long> (std::lround (ratio (lap / feature)), 8, 4096));
+          std::clamp<long> (std::lround (ratio (lap / feature)),
+                            8,
+                            spec.regional ? 16384 : 4096));
       };
-      const std::uint32_t crown_nx = noise_cells (period_x, 11.0f * u::m);
-      const std::uint32_t crown_nz = noise_cells (period_z, 11.0f * u::m);
+      // The broad sheet limits high frequency grain. On an 80 km
+      // local survey the same cap made each crown almost 20 m across.
+      const auto crown = (spec.regional ? 8.5f : 11.f) * u::m;
+      const std::uint32_t crown_nx = noise_cells (period_x, crown);
+      const std::uint32_t crown_nz = noise_cells (period_z, crown);
       const std::uint32_t stand_nx = noise_cells (period_x, 38.0f * u::m);
       const std::uint32_t stand_nz = noise_cells (period_z, 38.0f * u::m);
       const std::uint32_t macro_nx = noise_cells (period_x, 160.0f * u::m);
@@ -1302,6 +1419,54 @@ namespace moppe::game {
         grid_x[col] =
           spec.options.include_grid ? grid (x_m, metres_x) : weight (0.0f);
       }
+
+      // The play fields and water share the terrain grid. Only expand
+      // the part visible on this page, and only when appreciably smaller
+      // than the raster. Keep export-size and dense grids on the direct
+      // path so a zoomed-out page never needs a second world-sized buffer.
+      const auto step_x = ratio (metres_x / spacing_x) * scale_factor[one];
+      const auto step_z = ratio (metres_z / spacing_z) * scale_factor[one];
+      const auto columns_x =
+        std::size_t (std::ceil (ratio (span_x / spacing_x))) + 2;
+      const auto rows_z =
+        std::size_t (std::ceil (ratio (span_z / spacing_z))) + 2;
+      const auto first_x = x_center.empty () ? 0u : x_center.front ().i0;
+      const auto first_z =
+        wrap_axis (ratio ((origin_z + .5f * metres_z) / spacing_z), height).i0;
+      std::vector<SurveyPoint> survey;
+      if (spec.regional && spec.water_view && *spec.water_view &&
+          columns_x <= 512 && rows_z <= 512 &&
+          columns_x * rows_z <= sheet_size * sheet_size / 3) {
+        survey.resize (columns_x * rows_z);
+        parallel_chunks (rows_z, 12, [&] (std::size_t lo, std::size_t hi) {
+          for (auto iz = lo; iz < hi; ++iz) {
+            const auto z = (first_z + iz) % height;
+            for (std::size_t ix = 0; ix < columns_x; ++ix) {
+              const auto x = (first_x + ix) % width;
+              const auto at =
+                plan_position (float (x) * spacing_x, float (z) * spacing_z);
+              auto& point = survey[iz * columns_x + ix];
+              point.depth =
+                spec.water_view->sample<terrain::surface_elevation> (
+                  at_height (at, 0.f * u::m)) -
+                elevation (ground.values[z * width + x]);
+              if (spec.ecology_fn)
+                point.cover = (*spec.ecology_fn) (at);
+            }
+          }
+        });
+      }
+      const auto surveyed_cell = [&] (AxisTap x,
+                                      AxisTap z) -> std::optional<SurveyCell> {
+        if (survey.empty ())
+          return {};
+        const auto col = x.i0 + (x.i0 < first_x ? width : 0) - first_x;
+        const auto row = z.i0 + (z.i0 < first_z ? height : 0) - first_z;
+        if (col + 1 >= columns_x || row + 1 >= rows_z)
+          return {};
+        const auto north = survey.data () + row * columns_x + col;
+        return SurveyCell { north, north + columns_x, x.t, z.t };
+      };
 
       // On the square 2x base sheet each slope sample is the next
       // pixel's centre. Require identical wrapped taps (including their
@@ -1437,6 +1602,7 @@ namespace moppe::game {
               const AxisTap xc = x_center[col];
               const AxisTap xe = x_east[col];
               const AxisTap xw = x_west[col];
+              const auto cell = surveyed_cell (xc, zc);
               const SurfaceElevation h =
                 reuse ? middle[col + 1] : sample_ground (x_m, z_m, xc, zc);
               const SurfaceElevation h_east =
@@ -1569,7 +1735,8 @@ namespace moppe::game {
                   open = mix (open, burn_scar, weight (0.55f * ratio (burn)));
               } else if (spec.ecology_fn) {
                 const MapEcologySample eco =
-                  (*spec.ecology_fn) (plan_position (x_m, z_m));
+                  cell ? cell->ecology ()
+                       : (*spec.ecology_fn) (plan_position (x_m, z_m));
                 cover = eco.forest;
                 cover_ready = true;
                 spruce_a = eco.spruce;
@@ -1666,21 +1833,31 @@ namespace moppe::game {
                                       fell_birch_tint.blue * ratio (w_fell)) /
                                        ratio (w_sum));
 
-                // Delicate Swiss-print canopy grain (never fights typography).
+                // At walking scale the stipple carries most of the detail.
+                // Keep the diagonal light on the wash sufficiently quiet
+                // that the crown lattice cannot compete with the contours.
+                const auto light = spec.regional ? .05f : .14f;
                 const scale_factor_t crown_lift =
                   std::clamp (1.0f +
-                                (ratio (crown_n) - ratio (crown_se)) * 0.14f +
+                                (ratio (crown_n) - ratio (crown_se)) * light +
                                 (ratio (crown_n) - 0.5f) * 0.06f +
                                 (ratio (stand_n) - 0.5f) * 0.06f,
                               0.93f,
                               1.06f) *
                   scale_factor[one];
                 canopy = scale_tint (canopy, crown_lift);
-                color = mix (open, canopy, 0.88f * wooded);
+                if (woodland_detail > weight (.002f))
+                  canopy = scale_tint (
+                    canopy,
+                    canopy_stipple (x_crown[col], z_crown, woodland_detail));
+                color = mix (open,
+                             canopy,
+                             (.88f + .065f * ratio (woodland_detail)) * wooded);
               }
 
               // Subtle Nordic wetland mire-tuft texture on open bogs.
-              if (bog_a > share (0.28f) && wooded < weight (0.45f)) {
+              if (mire_detail > weight (.002f) && bog_a > share (.28f) &&
+                  wooded < weight (.45f)) {
                 const scale_factor_t bog_band =
                   std::sin (meters_value (z_m) * 0.34f +
                             ratio (stand_n) * 3.1f) *
@@ -1689,12 +1866,12 @@ namespace moppe::game {
                   std::sin (meters_value (x_m) * 0.12f +
                             ratio (macro_n) * 6.0f) *
                   scale_factor[one];
-                if (bog_band > 0.80f * scale_factor[one] &&
-                    bog_dash > 0.05f * scale_factor[one])
-                  color = mix (
-                    color,
-                    mire_hatch_ink,
-                    weight (0.28f * ratio (bog_a) * (1.0f - ratio (wooded))));
+                if (bog_band > .87f * scale_factor[one] &&
+                    bog_dash > .33f * scale_factor[one])
+                  color = mix (color,
+                               mire_hatch_ink,
+                               weight (.19f * ratio (mire_detail) *
+                                       ratio (bog_a) * (1.f - ratio (wooded))));
               }
 
               // ---- 2. Sculpted granite/limestone cliffs & talus scree ----
@@ -1759,14 +1936,32 @@ namespace moppe::game {
                     at_height (plan_position (xm, zm), 0.0f * u::m));
                 return elevation (level.sample_at (xt, zt));
               };
-              const SurfaceElevation water_level =
-                sample_water (x_m, z_m, xc, zc);
               const SurfaceElevation coarse_h =
                 elevation (ground.sample_at (xc, zc));
+              const SurfaceElevation water_level =
+                cell ? coarse_h + cell->depth ()
+                     : sample_water (x_m, z_m, xc, zc);
               const ElevationChange depth = water_level - coarse_h;
               pixels_t shore = 0.0f * u::px;
               blend_weight_t wet = weight (0.0f);
-              if (depth > 0.12f * u::m) {
+              // Cover both sides of the actual bank. Only cells with
+              // some water get a shoreline, since a dry flat has equal
+              // ground and water levels, hence also zero depth.
+              constexpr auto film = .008f * u::m;
+              const auto bank = [&] (ElevationChange change) {
+                shore =
+                  pixels ((depth - film) /
+                          std::max (change, ElevationChange (.003f * u::m)));
+                wet = smooth (-.78f * u::px, .78f * u::px, shore);
+              };
+              if (cell) {
+                if (std::max ({ cell->north[0].depth,
+                                cell->north[1].depth,
+                                cell->south[0].depth,
+                                cell->south[1].depth }) > film)
+                  bank (cell->depth_change (step_x, step_z));
+              } else if (depth > 0.12f * u::m ||
+                         (spec.regional && abs (depth) > .0005f * u::m)) {
                 const ElevationChange d_east =
                   sample_water (x_m + step_m, z_m, xe, zc) -
                   elevation (ground.sample_at (xe, zc));
@@ -1779,14 +1974,20 @@ namespace moppe::game {
                 const ElevationChange d_north =
                   sample_water (x_m, z_m - step_m, xc, zn) -
                   elevation (ground.sample_at (xc, zn));
-                const terrain::slope_t depth_slope =
-                  std::max (ratio (hypot (d_east - d_west, d_south - d_north) /
-                                   (2.0f * step_m)) *
-                              terrain::terrain_slope[one],
-                            0.02f * terrain::terrain_slope[one]);
-                shore =
-                  pixels ((depth - 0.06f * u::m) / (depth_slope * metres));
-                wet = weight (coverage (0.5f * u::px + shore));
+                const auto slope_depth =
+                  hypot (d_east - d_west, d_south - d_north) / (2.0f * step_m);
+                if (spec.regional) {
+                  if (std::max ({ depth, d_east, d_west, d_south, d_north }) >
+                      film)
+                    bank (ElevationChange (ratio (slope_depth) * metres));
+                } else {
+                  // The overview generalises the shallowest streams into
+                  // vector strokes at its much coarser scale.
+                  const auto slope = std::max (ratio (slope_depth), .02f) *
+                                     terrain::terrain_slope[one];
+                  shore = pixels ((depth - .06f * u::m) / (slope * metres));
+                  wet = weight (coverage (.5f * u::px + shore));
+                }
               }
 
               // Gentle sandy/pebble coast & lakeshore rim right above water.
@@ -1978,11 +2179,15 @@ namespace moppe::game {
                 }
 
                 color = mix (color, wash, wet);
-                color =
-                  mix (color,
-                       shore_ink,
-                       weight (0.76f * coverage (0.42f * pen + 0.5f * u::px -
-                                                 abs (shore))));
+                const auto edge =
+                  spec.regional
+                    ? .38f *
+                        (weight (1.f) - smooth (0.f * u::px,
+                                                .48f * pen + .58f * u::px,
+                                                abs (shore - .36f * u::px)))
+                    : weight (0.76f * coverage (0.42f * pen + 0.5f * u::px -
+                                                abs (shore)));
+                color = mix (color, shore_ink, edge);
               }
 
               // ---- 8. Rivers, subtle grid, ways, and built structures ----

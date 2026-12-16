@@ -373,7 +373,7 @@ namespace moppe::game {
   // different lifetimes. Opening a page replaces the first. Losing the
   // object interrupts whichever page is up, including a subpage.
   struct Interaction::Play {
-    enum Event { choose, gone, settled };
+    enum Event { choose, depart, gone, settled };
     struct Reply {
       Event event;
       int index = -1;
@@ -494,7 +494,25 @@ namespace moppe::game {
           sheet.form = ActionSheet::Form::notes;
           sheet.section = "AT THE CROSSROADS";
           sheet.title = "Fingerpost";
+          sheet.riding = guide->riding;
           const auto end = std::min (start + page_size, guide->ways.size ());
+          // Keep the order on the post. Start on a ride all the way
+          // there, or on the shortest walk from a road if none exist.
+          // Returning from a preview always restores the actual choice.
+          if (sheet.riding && !chosen) {
+            const PostedRoute* best = nullptr;
+            for (auto i = start; i < end; ++i) {
+              const auto& way = *guide->ways[i];
+              if (way.rideable () && (!best || way.walk < best->walk)) {
+                best = &way;
+                sheet.focus = int (i - start);
+                if (!way.finishes_on_foot ())
+                  break;
+              }
+            }
+          }
+          sheet.copy = sheet.riding ? "Choose a place to see the route."
+                                    : "Mark a place to ride there later.";
           for (auto index = start; index < end; ++index) {
             const auto& way = guide->ways[index];
             if (chosen == way)
@@ -511,14 +529,19 @@ namespace moppe::game {
           sheet.form = ActionSheet::Form::notes;
           sheet.title = chosen->name;
           sheet.route = chosen;
+          sheet.riding = guide->riding;
           sheet.section =
             chosen->compass () + "   /   " + chosen->length_label ();
           sheet.copy = chosen->description ();
+          if (chosen->finishes_on_foot ())
+            sheet.copy += " " + chosen->last_stretch () + ".";
+          if (!guide->riding && chosen->rideable ())
+            sheet.copy += " Get on a bike or in a car to ride there.";
           if (chosen->bridges)
             sheet.detail = std::to_string (chosen->bridges) +
                            (chosen->bridges == 1 ? " BRIDGE" : " BRIDGES");
           if (guide->riding && chosen->rideable ())
-            add (ride, "Ride to " + chosen->name);
+            add (ride, chosen->ride_label ());
           add (pin, "Show on map");
           break;
         case pack_list:
@@ -600,6 +623,16 @@ namespace moppe::game {
         if (reply.event == gone) {
           decision = Decision {};
           co_return;
+        }
+        // The large control on the navigator answers the very same
+        // live question as the list. An old preview dies with its page.
+        if (reply.event == depart && guide) {
+          const auto way = menu.current ()->preview (reply.index);
+          decision = Decision { .kind = guide->riding && way->rideable ()
+                                          ? Decision::ride
+                                          : Decision::pin,
+                                .route = way };
+          break;
         }
         switch (commands.at (reply.index)) {
         case back:
@@ -724,7 +757,8 @@ namespace moppe::game {
   }
 
   bool Interaction::tie (const TreeChoice& seen, int index) {
-    if (!m_play || !seen || index < 0 || index >= int (seen->partners.size ()) ||
+    if (!m_play || !seen || index < 0 ||
+        index >= int (seen->partners.size ()) ||
         !m_play->trees.answer (seen, { Play::choose, index }))
       return false;
     m_play->process.pump ();
@@ -734,6 +768,14 @@ namespace moppe::game {
   bool Interaction::answer (const Sheet& seen, int index) {
     if (!m_play || !seen || index < 0 || index >= int (seen->options.size ()) ||
         !m_play->menu.answer (seen, { Play::choose, index }))
+      return false;
+    m_play->process.pump ();
+    return true;
+  }
+
+  bool Interaction::depart (const Sheet& seen, int index) {
+    if (!m_play || !seen || !seen->preview (index) ||
+        !m_play->menu.answer (seen, { Play::depart, index }))
       return false;
     m_play->process.pump ();
     return true;

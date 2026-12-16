@@ -609,16 +609,19 @@ namespace moppe::game {
         continue;
       if (tag.named)
         ++names;
-      hud.draw_callout (m_curves,
-                        m_text,
-                        tag.bounds,
-                        s.name,
-                        s.detail,
-                        s.ink,
-                        tag.named ? s.alpha : .73f * s.alpha,
-                        tag.named,
-                        s.alpha > .21f * opacity[one] &&
-                          under (tag, tag.named));
+      hud.draw_callout (
+        m_curves,
+        m_text,
+        tag.bounds,
+        s.name,
+        s.detail,
+        { .ink = s.ink,
+          .alpha = tag.named ? s.alpha : .73f * s.alpha,
+          .named = tag.named,
+          .hovered = s.alpha > .21f * opacity[one] && under (tag, tag.named),
+          .pin = !view.pointer || hypot (view.pointer->first - tag.bounds.x,
+                                         view.pointer->second - tag.bounds.y) >
+                                    .49f * tag.bounds.em });
       if (s.alpha > .21f * opacity[one])
         m_tags.push_back (tag);
     }

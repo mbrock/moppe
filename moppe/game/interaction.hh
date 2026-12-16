@@ -127,6 +127,8 @@ namespace moppe::game {
     bool tie (const TreeChoice& seen, int index);
     // A withdrawn or already answered question rejects a stale tap.
     bool answer (const Sheet& seen, int index);
+    // The navigator can act directly on a visible board.
+    bool depart (const Sheet& seen, int index);
     void withdraw ();
     std::optional<Decision> outcome () const;
 

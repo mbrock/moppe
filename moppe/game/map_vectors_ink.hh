@@ -6,9 +6,23 @@
 
 #include <vector>
 
+namespace moppe::render {
+  class DrawList;
+}
+
+namespace moppe::game {
+  struct MapViewTransform;
+  struct MapStructures;
+}
+
 // The sheet and the rising relief use different projections. After
 // projection their roads are the same stroke in logical display points.
 namespace moppe::game::map_vec {
+  // Under the analytic roads, whose casings extend beyond the kerb.
+  void draw_paving (render::DrawList& dl,
+                    const MapViewTransform& view,
+                    const MapStructures& sites);
+
   struct ScreenPt {
     points_t x {};
     points_t y {};

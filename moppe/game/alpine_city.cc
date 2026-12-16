@@ -16,6 +16,16 @@ namespace moppe::game {
   namespace {
     namespace quarters {
       const auto up = unit_direction (Vec3 (0, 1, 0));
+      constexpr bool lane (int x, int z) {
+        return x < -8 || x >= 8 || z >= 8;
+      }
+
+      constexpr DisplayColor stone (bool alstad) {
+        return alstad ? DisplayColor (.56f, .57f, .59f)
+                      : DisplayColor (.65f, .59f, .51f);
+      }
+      constexpr DisplayColor asphalt (.33f, .33f, .34f);
+
       struct Design {
         model_mesh::Mesh full, distant;
         meters_t cornice;
@@ -604,6 +614,75 @@ namespace moppe::game {
         collider.root.point_for (terrain::torus_origin, m_period)));
   }
 
+  std::vector<AlpineCity::Footprint> AlpineCity::footprints () const {
+    using namespace quarters;
+    // The tiles, copper and slate of tools/figure/city.py. The church
+    // has a narrower nave. Every other house fills a 12 by 10 m lot.
+    constexpr DisplayColor tile (.710f, .325f, .212f);
+    constexpr DisplayColor copper (.282f, .580f, .545f);
+    constexpr DisplayColor slate (.302f, .325f, .380f);
+    std::vector<Footprint> result;
+    result.reserve (8 * m_plots.size ());
+    // The survey lays one-metre stones in row order, leaving holes
+    // for the railway, water and roads. Join identical horizontal runs
+    // in successive rows once so the atlas draws a few panels per lot.
+    struct Course {
+      int x0, x1, z0, z1;
+      bool road;
+    };
+    std::vector<Course> pavement;
+    for (const auto& plot : m_plots) {
+      pavement.clear ();
+      const auto& flags = plot.flags;
+      for (std::size_t n = 0; n < flags.size ();) {
+        const auto x0 = flags[n].x, z = flags[n].z;
+        const auto road = lane (x0, z);
+        auto x1 = x0;
+        do {
+          ++x1;
+          ++n;
+        } while (n < flags.size () && flags[n].z == z && flags[n].x == x1 &&
+                 lane (x1, z) == road);
+        const auto above =
+          std::ranges::find_if (pavement, [&] (const Course& p) {
+            return p.z1 == z && p.x0 == x0 && p.x1 == x1 && p.road == road;
+          });
+        if (above != pavement.end ())
+          ++above->z1;
+        else
+          pavement.push_back ({ x0, x1, z, z + 1, road });
+      }
+      const auto left = unit_direction (
+        cross (direction_value (up), direction_value (plot.front)));
+      for (const auto& p : pavement) {
+        const auto at =
+          moppe::plan (plot.at) +
+          moppe::plan (along (left, .5f * (p.x0 + p.x1) * u::m)) +
+          moppe::plan (along (plot.front, .5f * (p.z0 + p.z1) * u::m));
+        result.push_back ({ at,
+                            plot.front,
+                            plan_extent (.5f * (p.x1 - p.x0) * u::m,
+                                         .5f * (p.z1 - p.z0) * u::m),
+                            p.road ? asphalt : stone (plot.alstad),
+                            true });
+      }
+    }
+    for (const auto& plot : m_plots) {
+      const auto i = plot.design;
+      if (i >= square)
+        continue;
+      const auto material =
+        i == saffron || i == sea || i == cream || i == guild          ? tile
+        : i == brick || i == mansard || i == jugend || i == warehouse ? slate
+                                                                      : copper;
+      const auto half =
+        plan_extent ((i == church ? 4.f : 6.f) * u::m, 5.f * u::m);
+      result.push_back (
+        { moppe::plan (plot.at), plot.front, half, material, false });
+    }
+    return result;
+  }
+
   void AlpineCity::rebuild (render::Renderer& renderer) {
     m_designs.clear ();
     if (m_plots.empty ())
@@ -628,8 +707,7 @@ namespace moppe::game {
       dl.lit (true);
       dl.fogged (true);
       dl.begin (render::Prim::Quads);
-      const auto stone = plot.alstad ? DisplayColor (.56f, .57f, .59f)
-                                     : DisplayColor (.65f, .59f, .51f);
+      const auto stone = quarters::stone (plot.alstad);
       const auto inlay = plot.alstad ? DisplayColor (.33f, .38f, .43f)
                                      : DisplayColor (.55f, .34f, .27f);
       for (const auto& [x, z, levels] : plot.flags) {
@@ -638,12 +716,12 @@ namespace moppe::game {
           meters_value (a + b - c - d), 2, meters_value (a + d - b - c))));
         const int side = x < 0 ? -x - 1 : x;
         const int depth = z < 0 ? -z - 1 : z;
-        const bool road = side >= 8 || z >= 8;
+        const bool road = quarters::lane (x, z);
         const bool border =
           plot.design == quarters::square && std::max (side, depth) == 5;
         const bool diamond =
           plot.design == quarters::square && side + depth == 3;
-        const auto surface = road ? DisplayColor (.33f, .33f, .34f)
+        const auto surface = road                ? quarters::asphalt
                              : border || diamond ? inlay
                                                  : stone;
         // Bevel the gutter down to the lane rather than drawing a raised

@@ -27,6 +27,25 @@ namespace moppe::game::test {
     MOPPE_CHECK (director.read (state).pilot == Pilot::paused);
   }
 
+  MOPPE_TEST (the_map_borrows_the_pointer_while_the_rider_keeps_the_bars) {
+    PlayDirector director;
+    PlayState state { .pointing = true };
+    MOPPE_CHECK (director.read (state).pointing ());
+    state.reading_map = true;
+    const auto reading = director.read (state);
+    MOPPE_CHECK (!reading.pointing ());
+    MOPPE_CHECK (reading.guiding ());
+    MOPPE_CHECK (reading.pilot == Pilot::player);
+    state.dialog = true;
+    MOPPE_CHECK (!director.read (state).guiding ());
+    state.dialog = false;
+    state.rescue = true;
+    MOPPE_CHECK (!director.read (state).guiding ());
+    state.rescue = false;
+    state.reading_map = false;
+    MOPPE_CHECK (director.read (state).pointing ());
+  }
+
   MOPPE_TEST (play_director_resumes_the_next_live_scene_after_a_cut) {
     PlayDirector director;
     PlayState state { .air_mail = true,

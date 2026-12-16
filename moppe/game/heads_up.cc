@@ -14,10 +14,12 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/heads_up.hh>
 #include <moppe/game/lunar_realm.hh>
+#include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/scan.hh>
 #include <moppe/game/trailhead_base.hh>
+#include <moppe/game/world_places.hh>
 #include <moppe/game/world_rasters.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -1306,8 +1308,10 @@ namespace moppe::game {
   }
 
   namespace {
-    MapStructures collect_map_structures (const PlacesPlan* places,
-                                          const TrailheadBasePlan* base) {
+    MapStructures collect_map_structures (const WorldLayout& sites) {
+      const auto& places = sites.layout;
+      const auto& base = sites.base;
+      const auto& rail = sites.rail;
       MapStructures out;
       const auto plan_dir = [] (direction_t d) {
         const Vec3 v = direction_value (d);
@@ -1316,20 +1320,12 @@ namespace moppe::game {
                                               : Vec2 (0.0f, 1.0f));
       };
       const auto add_building = [&] (const Building& b) {
-        meters_t hw = 4.6f * u::m;
-        meters_t hl = 3.5f * u::m;
-        if (b.kind == Building::Kind::barn) {
-          hw = barn_inside_half_x + 0.5f * u::m;
-          hl = barn_inside_half_z + 0.5f * u::m;
-        } else if (b.kind == Building::Kind::mill) {
-          hw = 3.8f * u::m;
-          hl = 3.2f * u::m;
-        }
+        const auto half = footing_half_size (b.kind);
         out.footprints.push_back ({
           .center = plan (b.at),
           .forward = plan_dir (b.forward),
-          .half_width = hw,
-          .half_length = hl,
+          .half_width = x_of (half),
+          .half_length = z_of (half),
           .kind = MapStructures::Footprint::Kind::Building,
         });
       };
@@ -1347,68 +1343,94 @@ namespace moppe::game {
           .kind = MapStructures::Footprint::Kind::Pier,
         });
       };
-      if (places) {
-        for (const Farm& farm : places->farms)
-          for (const Building& b : farm.buildings)
-            add_building (b);
-        if (places->landing)
-          add_jetty (places->landing->jetty);
-        for (const Jetty& stage : places->stages)
-          add_jetty (stage);
+      for (const Farm& farm : places.farms)
+        for (const Building& b : farm.buildings)
+          add_building (b);
+      if (places.landing)
+        add_jetty (places.landing->jetty);
+      for (const Jetty& stage : places.stages)
+        add_jetty (stage);
+      if (base.garage.valid)
+        out.footprints.push_back ({
+          .center = plan (base.garage.at),
+          .forward = plan_dir (base.garage.forward),
+          .half_width = garage_half_width,
+          .half_length = garage_half_depth,
+          .kind = MapStructures::Footprint::Kind::Building,
+        });
+      if (base.vehicle_garage.valid)
+        out.footprints.push_back ({
+          .center = plan (base.vehicle_garage.at),
+          .forward = plan_dir (base.vehicle_garage.forward),
+          .half_width = vehicle_garage_half_width,
+          .half_length = vehicle_garage_half_depth,
+          .kind = MapStructures::Footprint::Kind::Building,
+        });
+      if (base.launch_site.valid)
+        out.footprints.push_back ({
+          .center = plan (base.launch_site.at),
+          .forward = plan_dir (base.launch_site.forward),
+          .half_width = base.launch_site.half_extent,
+          .half_length = base.launch_site.half_extent,
+          .kind = MapStructures::Footprint::Kind::Pad,
+        });
+      if (base.nasa_site.valid)
+        out.footprints.push_back ({
+          .center = plan (base.nasa_site.at),
+          .forward = plan_dir (base.nasa_site.forward),
+          .half_width = base.nasa_site.half_extent,
+          .half_length = base.nasa_site.half_extent,
+          .kind = MapStructures::Footprint::Kind::Pad,
+        });
+      if (base.house.valid)
+        add_building (base.house.building);
+      if (base.runway.valid) {
+        const plan_direction_t dir = plan_dir (base.runway.forward);
+        out.footprints.push_back ({
+          .center =
+            plan (base.runway.start) + along (dir, 0.5f * base.runway.length),
+          .forward = dir,
+          .half_width = base.runway.half_width,
+          .half_length = 0.5f * base.runway.length,
+          .kind = MapStructures::Footprint::Kind::Runway,
+        });
       }
-      if (base) {
-        if (base->garage.valid)
+      if (base.helipad.valid)
+        out.footprints.push_back ({
+          .center = plan (base.helipad.at),
+          .half_width = base.helipad.radius,
+          .half_length = base.helipad.radius,
+          .kind = MapStructures::Footprint::Kind::Helipad,
+        });
+      using Kind = MapStructures::Footprint::Kind;
+      for (const auto& lot : sites.city.footprints ())
+        out.footprints.push_back ({
+          .center = lot.center,
+          .forward = plan_dir (lot.front),
+          .half_width = x_of (lot.half_size),
+          .half_length = z_of (lot.half_size),
+          .kind = lot.paving ? Kind::Paving : Kind::Town,
+          .material = lot.material,
+        });
+      if (!rail.empty ()) {
+        for (meters_t s {}; s < rail.length (); s += 12.f * u::m)
+          out.railway.push_back (plan (rail.point (s)));
+        out.railway.push_back (plan (rail.point (rail.length ())));
+        // The boarding platform in railway.cc runs from -37 m to +25 m
+        // along the line. Its centre sits 5.3 m left of the track.
+        for (const auto& stop : rail.stops ()) {
+          const auto f = plan_dir (stop.forward);
+          const auto left = plan_unit_direction (
+            Vec2 (plan_value (f).z (), -plan_value (f).x ()));
           out.footprints.push_back ({
-            .center = plan (base->garage.at),
-            .forward = plan_dir (base->garage.forward),
-            .half_width = garage_half_width,
-            .half_length = garage_half_depth,
-            .kind = MapStructures::Footprint::Kind::Building,
-          });
-        if (base->vehicle_garage.valid)
-          out.footprints.push_back ({
-            .center = plan (base->vehicle_garage.at),
-            .forward = plan_dir (base->vehicle_garage.forward),
-            .half_width = vehicle_garage_half_width,
-            .half_length = vehicle_garage_half_depth,
-            .kind = MapStructures::Footprint::Kind::Building,
-          });
-        if (base->launch_site.valid)
-          out.footprints.push_back ({
-            .center = plan (base->launch_site.at),
-            .forward = plan_dir (base->launch_site.forward),
-            .half_width = base->launch_site.half_extent,
-            .half_length = base->launch_site.half_extent,
-            .kind = MapStructures::Footprint::Kind::Pad,
-          });
-        if (base->nasa_site.valid)
-          out.footprints.push_back ({
-            .center = plan (base->nasa_site.at),
-            .forward = plan_dir (base->nasa_site.forward),
-            .half_width = base->nasa_site.half_extent,
-            .half_length = base->nasa_site.half_extent,
-            .kind = MapStructures::Footprint::Kind::Pad,
-          });
-        if (base->house.valid)
-          add_building (base->house.building);
-        if (base->runway.valid) {
-          const plan_direction_t dir = plan_dir (base->runway.forward);
-          out.footprints.push_back ({
-            .center = plan (base->runway.start) +
-                      along (dir, 0.5f * base->runway.length),
-            .forward = dir,
-            .half_width = base->runway.half_width,
-            .half_length = 0.5f * base->runway.length,
-            .kind = MapStructures::Footprint::Kind::Runway,
+            .center = plan (rail.point (stop.along)) +
+                      along (left, 5.3f * u::m) - along (f, 6.f * u::m),
+            .forward = f,
+            .half_width = 3.5f * u::m,
+            .half_length = 31.f * u::m,
+            .kind = MapStructures::Footprint::Kind::Platform,
           });
         }
-        if (base->helipad.valid)
-          out.footprints.push_back ({
-            .center = plan (base->helipad.at),
-            .half_width = base->helipad.radius,
-            .half_length = base->helipad.radius,
-            .kind = MapStructures::Footprint::Kind::Pad,
-          });
       }
       return out;
     }
@@ -1416,17 +1438,10 @@ namespace moppe::game {
 
   void HeadsUp::paint_map (render::Renderer& r,
                            const GeneratedWorld& world,
-                           const PlacesPlan* places,
-                           const TrailheadBasePlan* base,
-                           const BusLine* rail) {
+                           const WorldLayout& sites) {
     MOPPE_PROFILE_ZONE ("startup.paint_map");
-    m_map_structures = collect_map_structures (places, base);
-    if (rail && !rail->empty ()) {
-      for (meters_t s {}; s < rail->length (); s += 12.0f * u::m)
-        m_map_structures.railway.push_back (plan (rail->point (s)));
-      m_map_structures.railway.push_back (plan (rail->point (rail->length ())));
-    }
-    m_contours.clear ();
+    m_map_structures = collect_map_structures (sites);
+    m_atlas_ink = {};
     m_curve_bounds.build (world.rivers (), world.roads ());
     map.set (r, base_relief (world, world_raster_files ("relief.bin")));
   }
@@ -1465,12 +1480,13 @@ namespace moppe::game {
                        .colour = dark,
                        .name = "" });
     if (const auto& wp = map.waypoint ()) {
-      marks.push_back (
-        { .kind = Mark::Kind::Waypoint,
-          .position = on_map (at_height (*wp, 0.0f * u::m)),
-          .colour = DisplayColor (0.76f, 0.14f, 0.11f),
-          .name = map.route () ? map.route ()->name.c_str () : "waypoint",
-          .keep_bearing = true });
+      marks.push_back ({ .kind = Mark::Kind::Waypoint,
+                         .position = on_map (at_height (*wp, 0.0f * u::m)),
+                         .colour = DisplayColor (0.76f, 0.14f, 0.11f),
+                         .name = map.waypoint_name ().empty ()
+                                   ? "waypoint"
+                                   : map.waypoint_name ().c_str (),
+                         .keep_bearing = true });
     }
     const std::uint64_t my_id = w.company.link ? w.company.link->player () : 0;
     const bool single_peer = w.company.peers.size () <= 1;
@@ -1677,9 +1693,10 @@ namespace moppe::game {
     m_local_paint = {};
     m_paint_span = 0.0f * u::m;
 #endif
-    m_contours.clear ();
+    m_atlas_ink = {};
     m_curve_bounds = {};
     m_map_structures = {};
+    navigator = {};
     map.forget ();
   }
 
@@ -1693,47 +1710,55 @@ namespace moppe::game {
     const meters_t period_z = plan_value (period).z () * u::m;
     if (period_x <= 0.0f * u::m || period_z <= 0.0f * u::m)
       return;
-    const auto [focus_center, focus_span] = map.active_region (subject);
-    constexpr meters_t large_world_threshold = 15000.0f * u::m;
-    const bool zoomed_open =
-      map.open () && focus_span < 0.75f * std::min (period_x, period_z);
-    if (std::max (period_x, period_z) <= large_world_threshold && !zoomed_open)
-      return;
-
-    // The local texture must cover the view. A wider view always draws
-    // the base sheet, and no repaint can supply more than the cap.
-    constexpr meters_t max_span = 5600.0f * u::m;
-    if (focus_span > max_span)
-      return;
-    const meters_t local_span =
-      std::clamp (focus_span * 1.55f, 1600.0f * u::m, max_span);
-    const meters_t recenter_limit = 0.14f * local_span;
-    const auto wrap_delta = [] (meters_t d, meters_t p) {
-      d -= p * std::floor ((d / p).numerical_value_in (one));
-      if (d > 0.5f * p)
-        d -= p;
-      return d;
-    };
+    auto [focus_center, focus_span] = map.active_region (subject);
+    if (map.expanded () && navigator.bounds ().width () > points_t {}) {
+      focus_center = navigator.view ().center;
+      focus_span = 2.f * navigator.view ().reach ();
+    }
 #ifndef __EMSCRIPTEN__
+    // Only one painter at a time. Drain it even if the player has since
+    // zoomed out to the base sheet, but never upload an obsolete picture.
+    std::optional<MapSheet::LocalPicture> finished;
     if (m_local_paint.valid ()) {
       if (m_local_paint.wait_for (std::chrono::seconds (0)) !=
           std::future_status::ready)
         return;
-      map.set_local (r, m_local_paint.get (), m_paint_center, m_paint_span);
+      finished = m_local_paint.get ();
     }
 #endif
-    const bool span_mismatch =
-      map.local_span () < std::min (focus_span * 1.04f, max_span) ||
-      map.local_span () > local_span * 1.85f;
-    const bool needs_bake =
-      !map.local_picture () || span_mismatch ||
-      mp_units::abs (wrap_delta (
-        x_of (focus_center) - x_of (map.local_center ()), period_x)) >
-        recenter_limit ||
-      mp_units::abs (wrap_delta (
-        z_of (focus_center) - z_of (map.local_center ()), period_z)) >
-        recenter_limit;
-    if (!needs_bake)
+    constexpr meters_t large_world_threshold = 15000.0f * u::m;
+    const bool zoomed_open = (map.open () || map.expanded ()) &&
+                             focus_span < 0.75f * std::min (period_x, period_z);
+    if (std::max (period_x, period_z) <= large_world_threshold && !zoomed_open)
+      return;
+
+    // Both the painter and draw_ground must account for the longer
+    // reach of the far corners when the survey plane is inclined.
+    constexpr auto max_span = 5600.f * u::m;
+    const auto needed =
+      map.open () ? 2.f * MapSheet::atlas_reach (focus_span) : focus_span;
+    if (needed <= meters_t {} || needed > max_span)
+      return;
+    const auto target = map.open ()
+                          ? std::max (1.86f * focus_span, 1.18f * needed)
+                          : 1.55f * focus_span;
+    const auto local_span =
+      std::clamp (target, (map.open () ? 520.f : 1600.f) * u::m, max_span);
+    const auto covers = [&] (plan_position_t center, meters_t span) {
+      if (span < std::min (1.04f * needed, max_span) ||
+          span > 1.85f * local_span)
+        return false;
+      const auto d = terrain::torus_offset (center, focus_center, period);
+      const auto margin = std::min (.14f * local_span, .5f * (span - needed));
+      return std::max (abs (x_of (d)), abs (z_of (d))) <= margin;
+    };
+#ifndef __EMSCRIPTEN__
+    if (finished && covers (m_paint_center, m_paint_span)) {
+      map.set_local (r, std::move (*finished), m_paint_center, m_paint_span);
+      return;
+    }
+#endif
+    if (map.local_picture () && covers (map.local_center (), map.local_span ()))
       return;
 
     MOPPE_PROFILE_ZONE ("hud.update_local_map");
@@ -1876,12 +1901,46 @@ namespace moppe::game {
     dl.translate (safe_x, safe_y, 0);
     const points_t width = static_cast<float> (width_pts) * u::pt;
     const points_t height = static_cast<float> (height_pts) * u::pt;
+    map.prepare_relief (w.world.surface (),
+                        w.world.water_view (),
+                        w.ground.world.water_level,
+                        plan (w.session.subject_position ()));
+    const auto view = map.draw_base (dl, marks, width, height);
+    if (!view)
+      return;
     std::optional<MapSheet::Hover> hover;
     if (map_pointer) {
       const points_t hx = map_pointer->first - safe_insets.left;
       const points_t hy = map_pointer->second - safe_insets.top;
-      if (const std::optional<plan_position_t> picked =
+      if (auto picked =
             map.pick (hx, hy, width, height, w.session.subject_position ())) {
+        // Read the bounds painted for the previous input frame, just
+        // as a click does. Name, elevation and distance all refer to
+        // the place, even at the far end of its printed name.
+        const char* nearest_name = nullptr;
+        if (const auto* label = navigator.targets.find (hx, hy)) {
+          *picked = label->at.point_for (
+            terrain::world_plan_origin, *picked, map.period ());
+          nearest_name = label->name.c_str ();
+        } else {
+          // A moving bus or a parked bike can have a useful name with
+          // no label. Measure the radius on the inclined map itself.
+          auto best = 6.f * u::pt;
+          for (const auto& m : marks) {
+            if (!m.name || !*m.name)
+              continue;
+            const auto place = terrain::plan (m.position)
+                                 .point_for (terrain::world_plan_origin,
+                                             view->center,
+                                             view->period);
+            const auto symbol = view->project (place);
+            const auto d = hypot (hx - symbol.x, hy - symbol.y);
+            if (d < best) {
+              best = d;
+              nearest_name = m.name;
+            }
+          }
+        }
         const meters_t ground_y =
           terrain::surface_elevation_value (w.ground.elevation (*picked)) *
           u::m;
@@ -1942,27 +2001,6 @@ namespace moppe::game {
           dist_str = dbuf;
         }
 
-        // Identify the closest mark right under the pointer (including parked
-        // depot machines when inspecting the local sheet).
-        const auto [_, active_span] =
-          map.active_region (plan (w.session.subject_position ()));
-        const meters_t hit_radius =
-          std::clamp (active_span * 0.011f, 12.0f * u::m, 450.0f * u::m);
-        meters_t best_d = hit_radius;
-        const char* nearest_name = nullptr;
-        const position_t picked_pos = at_height (*picked, 0.0f * u::m);
-        for (const MapSheet::Mark& m : marks) {
-          if (!m.name || !m.name[0])
-            continue;
-          const position_t mp = m.position.point_for (
-            terrain::world_origin, picked_pos, map.period ());
-          const meters_t d = length (plan (mp) - *picked);
-          if (d < best_d) {
-            best_d = d;
-            nearest_name = m.name;
-          }
-        }
-
         std::string elev =
           open_water
             ? "water " + std::to_string (depth_m) + " m deep"
@@ -1976,58 +2014,94 @@ namespace moppe::game {
       }
     }
 
-    // Stage 1: Backdrop, archival paper, and luminous relief base texture.
-    const std::optional<MapViewTransform> view =
-      map.draw_base (dl, marks, width, height);
-    if (!view)
-      return;
+    // The survey's one-metre slabs stop at the physical road edge.
+    // The printed casing is wider. Lay the town wash under that ink.
+    const auto sheet_layer = [&] {
+      render::DrawState st;
+      st.blend = true;
+      st.depth_test = false;
+      st.depth_write = false;
+      st.cull = false;
+      dl.state (st);
+      dl.lit (false);
+      dl.fogged (false);
+    };
+    sheet_layer ();
+    map_vec::draw_paving (dl, *view, m_map_structures);
     r.draw_hud (dl);
     dl.clear ();
     dl.translate (safe_x, safe_y, 0);
 
     // Stage 2: Analytic GPU quadratic Bézier contours, grid, rivers, roads,
     // footpaths, dashed trail, and sanctuary sightlines.
-    std::vector<ContourLabel> contour_labels;
-    const terrain::FineTerrainCache* fine =
-      mov::attached_refinement (w.world.surface ());
-    m_contours.emit (
-      curves,
-      contour_labels,
-      *view,
-      w.world.surface (),
-      w.world.water_view (),
-      terrain::surface_elevation_point (w.world.params ().water_level),
-      map.highest_above_sea (),
-      fine);
-    emit_map_curves (
-      curves, *view, w.world.rivers (), w.world.trails (), w.world.roads ());
-    if (const auto& route = map.route ())
+    auto& ink = m_atlas_ink;
+    // Wider sheets have no contours and do not depend on terrain streaming.
+    const auto* fine = view->span_x <= MapContourCache::max_span
+                         ? mov::attached_refinement (w.world.surface ())
+                         : nullptr;
+    const auto revision =
+      fine ? std::optional (fine->revision ()) : std::nullopt;
+    if (!ink.camera || !ink.camera->same_projection (*view) ||
+        ink.refinement != revision) {
+      ink.curves.clear ();
+      ink.labels.clear ();
+      ink.contours.emit (
+        ink.curves,
+        ink.labels,
+        *view,
+        w.world.surface (),
+        w.world.water_view (),
+        terrain::surface_elevation_point (w.world.params ().water_level),
+        map.highest_above_sea (),
+        fine);
+      emit_map_curves (ink.curves,
+                       *view,
+                       w.world.rivers (),
+                       w.world.trails (),
+                       w.world.roads (),
+                       true,
+                       true,
+                       &m_curve_bounds);
+      ink.camera = *view;
+      ink.refinement = revision;
+    }
+    curves.append (ink.curves);
+    const auto route = navigator.draft && navigator.draft->vehicle
+                         ? navigator.draft->plan.route
+                         : map.route ();
+    if (route)
       emit_posted_route (curves, *view, *route);
     curves.translate (safe_x, safe_y);
     r.draw_hud_curves (curves);
 
     // Stage 3: Crisp scale-true structures, sanctuaries, neatline border,
     // summits, contour figures, symbols, labels, footer, and compass rose.
-    render::DrawState st;
-    st.blend = true;
-    st.depth_test = false;
-    st.depth_write = false;
-    st.cull = false;
-    dl.state (st);
-    dl.lit (false);
-    dl.fogged (false);
+    sheet_layer ();
     draw_map_structures (
       dl, *view, &m_map_structures, w.world.roads (), &w.world.route_graph ());
     map.draw_overlay (dl,
                       text,
                       hud.font (),
                       marks,
-                      contour_labels,
+                      ink.labels,
                       "MOPPE  \u00b7  SEED " +
                         std::to_string (w.world.recipe ().seed ().value),
                       width,
                       height,
-                      hover);
+                      hover,
+                      &navigator.targets);
+    if (hud.font ()) {
+      // The HUD composites its text after all triangles. Complete the
+      // paper first so names cannot appear through the controls.
+      text.translate (safe_x, safe_y);
+      r.draw_hud_text (text);
+      r.draw_hud (dl);
+      dl.clear ();
+      dl.translate (safe_x, safe_y, 0);
+      text.clear ();
+      navigator.atlas (
+        dl, text, map.names (*hud.font ()), *view, map.search.has_value ());
+    }
   }
 
   Hud::MultiplayerView HeadsUp::multiplayer_view (const HudWorld& w) const {
@@ -2210,8 +2284,12 @@ namespace moppe::game {
           mark.alpha *= 1.f - opacity_value (alpha);
       }
     }
-    hud.draw_callout (
-      curves, text, note, at.name, due, DisplayColor (1.f, .84f, .34f), alpha);
+    hud.draw_callout (curves,
+                      text,
+                      note,
+                      at.name,
+                      due,
+                      { DisplayColor (1.f, .84f, .34f), alpha });
   }
 
   std::optional<Hud::PromptHit> HeadsUp::prompt_hit () const {
@@ -2227,6 +2305,12 @@ namespace moppe::game {
   }
 
   bool HeadsUp::on_chart (points_t x, points_t y) const {
+    if (!hud.hidden () && !map.open ()) {
+      const auto safe = platform::safe_insets ();
+      if (navigator.hit (x - safe.left, y - safe.top) !=
+          Navigator::Hit::outside)
+        return true;
+    }
     const auto& chart = hud.last_chart_view ();
     if (!chart || hud.hidden () || map.open ())
       return false;
@@ -2257,9 +2341,73 @@ namespace moppe::game {
     const points_t height = static_cast<float> (hud_height) * u::pt;
     // An open menu must remain usable even during the bus flyover or
     // with scenery-only capture switches enabled.
-    const bool reading = wheel.reading () && visibility.game_hud;
+    const auto& mode = w.session.logic ().m_doing;
+    const bool driving = mode.way == Doing::Way::driving &&
+                         machine_kind (mode.machine).medium == Medium::land;
+    const auto reading = wheel.reading () && visibility.game_hud;
+    const Navigator::Frame guide {
+      .width = width,
+      .height = height,
+      .here = plan (frame.hud.subject_position),
+      .ahead = plan_unit_direction (
+        plan (direction_value (frame.hud.subject_heading))),
+      .speed = w.session.subject_speed_kmh (),
+      .dt = frame.hud.frame_time,
+      .driving = driving,
+      .expanded = map.expanded (),
+      .touch = platform::touch_controls (),
+      .diagnostics = hud.diagnostics (),
+      .page = reading ? wheel.sheet () : nullptr,
+      .choice = reading ? wheel.index () : 0,
+      .ride = w.ride,
+      .lead = w.lead,
+      .waiting = w.waiting
+    };
+    const bool navigating =
+      visibility.game_hud && map.painted () && !map.open () &&
+      !w.session.logic ().m_on_moon && !w.session.logic ().m_camp.resting &&
+      !multiplayer_open && !(w.terminal && w.terminal->open ()) &&
+      !(w.customizer && w.customizer->open ()) && !w.air_mail_time &&
+      (reading ||
+       (!wheel.open () && !hud.hidden () && !(w.phone && w.phone->open ()))) &&
+      navigator.frame (guide, map.period ());
+    hud.reserve_chart ({});
+    if (navigating) {
+      const auto b = navigator.bounds ();
+      hud.reserve_chart (HudBox { b.left, b.top, b.right, b.bottom });
+    } else if (!map.open ())
+      navigator.hide ();
+
+    const auto draw_navigator = [&] (std::span<const MapSheet::Mark> marks) {
+      if (!hud.font ())
+        return;
+      navigator.relief (w);
+      navigator.backdrop (dl, map);
+      const auto& view = navigator.view ();
+      r.draw_hud (dl);
+      dl.clear ();
+      dl.translate (
+        in_points (safe_insets.left), in_points (safe_insets.top), 0);
+      curves.clear ();
+      emit_map_curves (curves,
+                       view,
+                       w.world.rivers (),
+                       w.world.trails (),
+                       w.world.roads (),
+                       false,
+                       false,
+                       &m_curve_bounds);
+      navigator.ink (curves, map, guide);
+      curves.translate (in_points (safe_insets.left),
+                        in_points (safe_insets.top));
+      r.draw_hud_curves (curves);
+      curves.clear ();
+      navigator.overlay (dl, text, map.names (*hud.font ()), map, guide, marks);
+    };
     if (wheel.menu_open () || (visibility.game_hud && wheel.open ())) {
       if (reading) {
+        if (navigating)
+          draw_navigator (map_marks (w, {}));
         curves.clear ();
         hud.draw_sheet (dl, text, curves, width, height, wheel);
       } else
@@ -2351,7 +2499,7 @@ namespace moppe::game {
         (!on_moon && (map.picture () || map.painted ()))
           ? map_marks (w, fires)
           : std::vector<MapSheet::Mark> {};
-      if (!on_moon)
+      if (!on_moon && !navigating)
         add_chart (hud_state, frame, marks);
       if (w.phone) {
         hud_state.phone_open = w.phone->visible ();
@@ -2366,7 +2514,9 @@ namespace moppe::game {
            way == Doing::Way::pogo))
         hud.offer ("`", "Vehicles");
       if (!map.open () && !on_moon) {
-        if (const auto& chart_view = hud.last_chart_view ()) {
+        if (navigating)
+          draw_navigator (marks);
+        else if (const auto& chart_view = hud.last_chart_view ()) {
           // Layer analytic quadratic Bézier rivers, roads, footpaths, and
           // trails directly over the circular minimap relief before the Slug
           // compass bezel, pins, and player chevron are drawn on top.

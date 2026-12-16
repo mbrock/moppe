@@ -397,7 +397,8 @@ MOPPE_TEST (portrait_directions_leave_the_fingerpost_in_view) {
       // Check the painted rows still own their taps after fitting.
       int rows = 0;
       for (int y = 0; y < h; ++y)
-        if (hud.sheet_point (wheel, .5f * w * u::pt, y * u::pt, true) &&
+        if (wheel.point (hud.sheet_hit (wheel, .5f * w * u::pt, y * u::pt),
+                         true) &&
             wheel.index () == rows)
           ++rows;
       MOPPE_CHECK (rows == int (play.current ()->options.size ()));
@@ -422,10 +423,41 @@ MOPPE_TEST (fingerpost_offers_only_an_unbroken_road_to_the_rider) {
   auto trail = std::make_shared<PostedRoute> (*road);
   trail->trail = true;
   trail->name = "Örntoppen";
+  book->riding = true;
+  book->ways = { trail, road };
+  play.show (Signpost { 7, book });
+  const auto opening = play.current ();
+  MOPPE_CHECK (opening->focus == 1 && opening->options[0].board == trail);
+  MOPPE_CHECK (play.depart (opening, opening->focus));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::ride);
+  auto partial = std::make_shared<PostedRoute> (*road);
+  partial->walk = 911.f * u::m;
+  partial->name = "Aspfallet";
+  book->ways = { trail, partial, road };
+  play.show (Signpost { 7, book });
+  MOPPE_CHECK (play.current ()->focus == 2);
+  MOPPE_CHECK (play.answer (play.current (), 1));
+  MOPPE_CHECK (play.current ()->options.front ().label ==
+               "Ride near Aspfallet");
+  MOPPE_CHECK (play.answer (play.current (), 2));
+  MOPPE_CHECK (play.current ()->focus == 1);
+  MOPPE_CHECK (play.depart (play.current (), 1));
+  MOPPE_CHECK (play.outcome ()->route == partial);
   book->ways.assign (6, trail);
   book->ways.push_back (road);
-  book->riding = true;
   book->ways[1] = std::make_shared<PostedRoute> (*trail);
+  play.show (Signpost { 7, book });
+  const auto trail_map = play.current ();
+  MOPPE_CHECK (!play.depart (trail_map, 6));
+  MOPPE_CHECK (play.depart (trail_map, 1));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::pin);
+  MOPPE_CHECK (play.outcome ()->route == book->ways[1]);
+  play.show (Signpost { 7, book });
+  MOPPE_CHECK (!play.depart (trail_map, 0));
+  MOPPE_CHECK (play.answer (play.current (), 6));
+  MOPPE_CHECK (play.depart (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::ride);
+  MOPPE_CHECK (play.outcome ()->route == road);
   play.show (Signpost { 7, book });
   const auto boards = play.current ();
   MOPPE_CHECK (boards && boards->options.size () == 8);

@@ -20,6 +20,8 @@ namespace moppe::game {
     bool studio = false;
     bool script = false;
     bool demo = false;
+    bool dialog = false;
+    bool reading_map = false;
     bool operator== (const PlayState&) const = default;
   };
 
@@ -37,9 +39,22 @@ namespace moppe::game {
 
   enum class Pilot { player, walk, demo, coast, paused };
 
+  enum class Hands { world, map, dialog };
+
   struct PlayPlan {
     PlayScene scene;
     Pilot pilot;
+    Hands hands = Hands::world;
+
+    // Reading transfers the pointer, but an existing driver still
+    // owns the bars. A modal interaction takes both.
+    bool guiding () const {
+      return scene == PlayScene::point && hands != Hands::dialog;
+    }
+
+    bool pointing () const {
+      return guiding () && hands == Hands::world;
+    }
 
     // A letter borrows the lens while the player keeps moving.
     bool in_field () const {

@@ -26,6 +26,16 @@ namespace moppe::game {
     void draw_water (render::Renderer& renderer,
                      const position_t& camera) const;
 
+    // Physical lots in drawing order, with the stone under the roofs.
+    struct Footprint {
+      plan_position_t center;
+      direction_t front;
+      plan_extent_t half_size;
+      DisplayColor material;
+      bool paving;
+    };
+    std::vector<Footprint> footprints () const;
+
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
     }

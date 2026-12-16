@@ -77,13 +77,15 @@ namespace moppe::game {
         }
         if (gap (feet, wet) <= max_scoop_reach - .3f * u::m)
           return Scoop { feet, wet };
-        // Leave the last step on land. A very narrow island can have
-        // water immediately behind it, so check the footing again.
-        const auto back = spot + along (way, .8f * u::m);
-        const auto stand = ground.on_ground (back);
-        if (y_of (stand) >=
-            terrain::surface_elevation_value (ground.still_water (back)) * u::m)
-          return Scoop { stand, wet };
+        // Leave enough dry ground to slow down. On a narrow spit
+        // there can be water just behind the first strip of land.
+        for (const auto margin : { 2.2f * u::m, .8f * u::m }) {
+          const auto back = spot + along (way, margin);
+          const auto stand = ground.on_ground (back);
+          const auto water = ground.still_water (back);
+          if (y_of (stand) >= terrain::surface_elevation_value (water) * u::m)
+            return Scoop { stand, wet };
+        }
         return Scoop { bank, wet };
       }
       return {};
@@ -226,14 +228,15 @@ namespace moppe::game {
   }
 
   bool MoppeGame::pointer_free () const {
+    if (m_ready && m_heads_up.map.expanded ())
+      return true;
     if (!m_ready || !m_point.enabled)
       return m_pointer_free;
     return point_view () || m_point.released;
   }
 
   bool MoppeGame::pointing () const {
-    return m_ready && !logic ().m_game_over && !overlay_open () &&
-           play_plan ().scene == PlayScene::point;
+    return m_ready && !logic ().m_game_over && play_plan ().pointing ();
   }
 
   std::optional<MoppeGame::PointTarget> MoppeGame::point_target () const {
@@ -434,14 +437,14 @@ namespace moppe::game {
       instant (line.bobber, .43f * u::m, Affordance::Verb::tend_line);
     if (hit && hit->in_hand)
       return hit;
-    if (camp.hung) {
-      const auto seat = offset (hammock_middle (camp.hammock),
-                                displacement (Vec3 (0, -.52f, 0)));
-      const auto along_bed = hammock_along (camp.hammock);
-      for (int i = -2; i <= 2; ++i)
-        offer ({ seat, HungBed {} },
-               .51f * u::m,
-               offset (seat, along (along_bed, i * .47f * u::m)));
+    if (camp.hung && gap (eye, hammock_middle (camp.hammock)) < horizon) {
+      // Pick the actual sagging cloth, including the gathers at a
+      // long span's ends. A flat line through the middle misses both.
+      const auto bed = hammock_outline (camp.hammock);
+      const auto seat = bed.cloth[bed.cloth.size () / 2][1];
+      for (std::size_t row = 0; row < bed.cloth.size (); row += 2)
+        for (const auto& at : bed.cloth[row])
+          offer ({ seat, HungBed {} }, .22f * u::m, at);
     }
     if (!camp.pan.on) {
       const bool food = state.m_basket.used < state.m_basket.picked.size () ||
@@ -481,6 +484,12 @@ namespace moppe::game {
         for (const auto& bumper : kind.bumpers)
           offer (door, bumper.radius, near (body.point (bumper.centre)));
       });
+    // A cap under the cloth or behind a pan can be closer to the
+    // centre of this ray than the visible object in front of it.
+    if (hit && hit->item &&
+        (std::holds_alternative<HungBed> (*hit->item) ||
+         std::holds_alternative<CookingPan> (*hit->item)))
+      return hit;
     for (auto i : m_mushrooms.within (eye, horizon))
       offer ({ offset (m_mushrooms.base_near (i, eye),
                        displacement (Vec3 (0, .14f, 0))),
@@ -721,7 +730,7 @@ namespace moppe::game {
     return false;
   }
 
-  void MoppeGame::finish_interaction (bool accept) {
+  void MoppeGame::finish_interaction (bool accept, bool depart) {
     auto& wheel = m_heads_up.wheel;
     auto& p = m_point;
     const bool pad = wheel.controller ();
@@ -735,6 +744,9 @@ namespace moppe::game {
                             trees,
                             pointing_detail::pointed_partner (
                               { *p.view, *m_renderer }, p.x, p.y, *trees)))
+        return;
+    } else if (depart) {
+      if (!m_interaction.depart (wheel.sheet (), wheel.index ()))
         return;
     } else if (!m_interaction.answer (
                  wheel.sheet (), accept ? wheel.index () : wheel.count () - 1))
@@ -777,31 +789,23 @@ namespace moppe::game {
       break;
     case Decision::ride:
     case Decision::pin:
-      m_heads_up.map.set_route (choice.route);
       if (p.cruise && choice.kind == Decision::ride) {
         const auto* story = environment ("MOPPE_STORY");
         if (story && std::string_view (story) == "postcard")
           m_letters.carry (Letter::postcard, Reading::reel, logic ());
       }
+      if (choice.kind == Decision::ride) {
+        ride_to (choice.route);
+        break;
+      }
+      m_heads_up.map.set_route (choice.route);
+      update_destination (true);
       m_letters.address (choice.route);
       p.hovering = false;
       p.target.reset ();
-      if (choice.kind == Decision::pin) {
-        m_heads_up.map.show_route (plan (session ().subject_position ()));
-        m_heads_up.map_pointer.reset ();
-        m_heads_up.map_dragging = false;
-      } else if (choice.route && logic ().m_doing != Doing::on_foot ()) {
-        const auto ground = world_ground ();
-        p.cancel_route ();
-        p.road = RoadRide::from_post (choice.route, ground.period ());
-        if (p.road) {
-          const auto first = choice.route->line.points.front ();
-          p.target = PointTarget { ground.on_ground (first), {} };
-          p.last_click = -1.f * u::s;
-          p.fast = false;
-          point_route ();
-        }
-      }
+      m_heads_up.map.show_route (plan (session ().subject_position ()));
+      m_heads_up.map_pointer.reset ();
+      m_heads_up.map_dragging = false;
       break;
     case Decision::scan:
       start_scan (duration_t {});
@@ -925,7 +929,9 @@ namespace moppe::game {
                                  generated_world ().roads (),
                                  m_sign_names,
                                  world_ground ().period (),
-                                 !foot);
+                                 !foot,
+                                 &m_signs.graph (),
+                                 plan (session ().subject_position ()));
         if (sign->guide->ways.empty ())
           return;
         p.mode = logic ().m_doing;
@@ -1096,8 +1102,9 @@ namespace moppe::game {
     // lens. Keep the driver's route and brake while the picture runs.
     const bool postcard =
       m_letters.filming () && m_letters.carried () == Letter::postcard;
-    if (manual || (!pointing () && !postcard) || p.mode != logic ().m_doing ||
-        input.cycle_camera || (foot && input.hang_hammock)) {
+    if (manual || (!play_plan ().guiding () && !postcard) ||
+        p.mode != logic ().m_doing || input.cycle_camera ||
+        (foot && input.hang_hammock)) {
       if (m_interaction.trees ())
         m_interaction.withdraw ();
       p.cancel_route ();
@@ -1118,6 +1125,23 @@ namespace moppe::game {
       p.released = p.orbiting = false;
       sync_pointer_capture ();
     }
+    const auto vista = p.vistas.update (
+      world_ground (),
+      { .at = here,
+        .heading = heading,
+        .speed = s.subject_speed_kmh (),
+        .zoom = p.zoom,
+        .road = p.road ? &*p.road : nullptr,
+        .lead = p.lead ? &*p.lead : nullptr,
+        .enabled = orbit && !foot && pointing () && !postcard && !p.reel &&
+                   !m_heads_up.map.expanded (),
+        .manual = manual || p.orbiting || input.look_yaw != radians_t {} ||
+                  input.look_pitch != radians_t {},
+        .busy = examining || p.pull.held || p.search.pending () || p.stopping ||
+                p.braking || p.waiting || p.focusing > seconds_t {},
+        .turn = p.steering.turn },
+      dt);
+    s.orbit_lower = vista.lower;
     if (!orbit) {
       s.orbit.reset ();
     } else {
@@ -1130,11 +1154,11 @@ namespace moppe::game {
       auto pan = input.look_yaw;
       input.look_yaw = {};
       constexpr auto hold = 1.8f * u::s;
-      if (pan != radians_t {} || p.orbiting)
+      if (pan != radians_t {} || input.look_pitch != radians_t {} || p.orbiting)
         p.idle = {};
       else if (p.idle > hold && !foot &&
                s.subject_speed_kmh () > 3.f * u::km / u::h)
-        pan = -yaw_between (*s.orbit, heading) *
+        pan = -(yaw_between (*s.orbit, heading) + vista.yaw) *
               smoothing_alpha (1.6f / u::s, dt).numerical_value_in (one);
       *s.orbit =
         unit_direction (normalized (yawed (direction_value (*s.orbit), -pan)));
@@ -1461,7 +1485,9 @@ namespace moppe::game {
     if (p.road && p.road->beside && !p.search.pending () && !p.path.empty () &&
         gap (here, p.path.front ()) < 8.f * u::m)
       point_route ();
-    if (p.road) {
+    // Let a reversing car finish lining up and stop before the lane
+    // controller can take over, even if its tail is on the tarmac.
+    if (p.road && !p.steering.parking.manoeuvring ()) {
       const auto ground = world_ground ();
       p.lead = p.road->follow (ground.generated.roads (),
                                ground.period (),
@@ -1539,7 +1565,9 @@ namespace moppe::game {
                   .stopping = last && !p.road && !p.pull.dragging };
     // Never switch into reverse while a hand is pulling the tether.
     if (!p.pull.held) {
-      if (auto move = p.steering.parking.advance (p.mode.machine, aim, speed)) {
+      const bool joining = last && p.road && !p.road->beside;
+      if (auto move =
+            p.steering.parking.advance (p.mode.machine, aim, speed, joining)) {
         park (*move);
         return;
       }

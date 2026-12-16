@@ -688,6 +688,8 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/vehicle_render.cc
   moppe/game/vehicle_lights.cc
   moppe/game/customizer.cc
+  moppe/game/cursor.cc
+  moppe/game/ground_marks.cc
   moppe/game/hud.cc
   moppe/game/action_wheel.cc
   moppe/game/interaction.cc
@@ -699,6 +701,8 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/world_survey.cc
   moppe/game/map_sheet.cc
   moppe/game/map_vectors.cc
+  moppe/game/map_ground.cc
+  moppe/game/navigator.cc
   moppe/game/forest.cc
   moppe/game/boulders.cc
   moppe/game/river_stones.cc
@@ -752,6 +756,7 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/frame_capture.cc
   moppe/game/game.cc
   moppe/game/game_camp.cc
+  moppe/game/game_map.cc
   moppe/game/game_company.cc
   moppe/game/game_draw.cc
   moppe/game/game_render.cc
@@ -1264,6 +1269,8 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/game_state_test.cc
     tests/game/play_director_test.cc
     tests/game/cruise_camera_test.cc
+    tests/game/cursor_test.cc
+    tests/game/ground_marks_test.cc
     tests/game/land_test.cc
     tests/game/relief_map_test.cc
     tests/game/fingerposts_test.cc

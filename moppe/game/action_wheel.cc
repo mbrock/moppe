@@ -201,17 +201,19 @@ namespace moppe::game {
     return true;
   }
 
-  bool ActionWheel::guide_point (const GuideLayout& l, points_t x, points_t y) {
+  ActionWheel::Hit
+  ActionWheel::hit (const GuideLayout& l, points_t x, points_t y) const {
+    if (!m_open || m_page != guide || l.em <= points_t {})
+      return {};
+    if (abs (x - l.back_x ()) < 3.36f * l.em &&
+        abs (y - l.footer_y ()) < .95f * l.em)
+      return { Hit::back };
     if (abs (y - l.tab_y ()) > 1.03f * l.em)
-      return abs (x - l.back_x ()) < 3.36f * l.em &&
-             abs (y - l.footer_y ()) < .95f * l.em;
+      return {};
     for (int i = 0; i < chapter_count; ++i)
-      if (abs (x - l.tab_x (i)) <= (l.portrait ? 2.48f : 3.82f) * l.em) {
-        focus (i);
-        m_pad = false;
-        break;
-      }
-    return false;
+      if (abs (x - l.tab_x (i)) <= (l.portrait ? 2.48f : 3.82f) * l.em)
+        return { Hit::chapter, i };
+    return {};
   }
 
   void ActionWheel::equipment (WheelAction::Kind choice, bool pad) {
@@ -302,16 +304,18 @@ namespace moppe::game {
     m_emphasis = {};
   }
 
-  void ActionWheel::aim (radians_t direction, radians_t margin) {
+  int ActionWheel::aimed_index (radians_t direction, radians_t margin) const {
     // Staying in a wedge gets a little more room than entering it.
     const auto turn = 2.f * wheel_detail::pi;
     const auto offset =
       std::remainder (radians_value (angle (m_index) - direction),
                       radians_value (turn)) *
       u::rad;
-    const auto step = turn / count ();
-    if (abs (offset) > step * .5f + margin)
-      advance (int (std::round (scalar_value (offset / step))));
+    const auto n = count ();
+    const auto step = turn / n;
+    if (abs (offset) <= step * .5f + margin)
+      return m_index;
+    return (m_index + int (std::round (scalar_value (offset / step))) + n) % n;
   }
 
   void ActionWheel::stick (control_signal_t right, control_signal_t up) {
@@ -336,40 +340,58 @@ namespace moppe::game {
       }
       return;
     }
-    aim (
-      std::atan2 (up.numerical_value_in (one), right.numerical_value_in (one)) *
-        u::rad,
-      .060f * u::rad);
+    const auto angle =
+      std::atan2 (up.numerical_value_in (one), right.numerical_value_in (one));
+    focus (aimed_index (angle * u::rad, .060f * u::rad));
   }
 
-  bool
-  ActionWheel::point (const Layout& layout, points_t x, points_t y, bool tap) {
+  ActionWheel::Hit
+  ActionWheel::hit (const Layout& layout, points_t x, points_t y) const {
     const auto r = layout.radius;
-    if (m_page == guide)
-      return false;
-    if (fleet () && tap && abs (y - layout.tab_y ()) < .101f * r) {
-      for (int p = 0; p < page_count; ++p) {
-        if (abs (x - layout.tab_x (p)) < .35f * r) {
-          change_page (p - static_cast<int> (m_page));
-          m_pad = false;
-          break;
-        }
-      }
-      return false;
+    if (!m_open || reading () || m_page == guide || r <= points_t {})
+      return {};
+    if (fleet () && abs (y - layout.tab_y ()) < .101f * r) {
+      for (int p = 0; p < page_count; ++p)
+        if (abs (x - layout.tab_x (p)) < .35f * r)
+          return { Hit::fleet_tab, p };
+      return {};
     }
-    if (r <= points_t {})
-      return false;
     const auto [dx, dy] = layout.unproject (x, y);
     const auto dist = hypot (dx, dy);
     if (dist < (layout.boss.numerical_value_in (one) + .018f) * r ||
         dist > 1.013f * r)
-      return false;
+      return {};
     if (m_page == confirm && abs (dx) < .035f * r)
+      return {};
+    const auto angle = std::atan2 (points_value (dy), points_value (dx));
+    return { Hit::option, aimed_index (angle * u::rad, {}) };
+  }
+
+  bool ActionWheel::point (Hit target, bool tap) {
+    switch (target.kind) {
+    case Hit::option:
+      m_pad = false;
+      focus (target.index);
+      return tap;
+    case Hit::fleet_tab:
+      if (tap) {
+        change_page (target.index - int (m_page));
+        m_pad = false;
+      }
       return false;
-    m_pad = false;
-    aim (std::atan2 (points_value (dy), points_value (dx)) * u::rad,
-         radians_t {});
-    return tap;
+    case Hit::chapter:
+      if (tap) {
+        focus (target.index);
+        m_pad = false;
+      }
+      return false;
+    case Hit::back:
+      return tap;
+    case Hit::none:
+    case Hit::depart: // The route belongs to the navigator.
+      return false;
+    }
+    return false;
   }
 
   void ActionWheel::tick (seconds_t dt) {

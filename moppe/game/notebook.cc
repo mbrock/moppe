@@ -449,20 +449,15 @@ namespace moppe::game {
     dl.color (1, 1, 1, 1);
   }
 
-  bool Hud::sheet_point (ActionWheel& wheel,
-                         points_t x,
-                         points_t y,
-                         bool tap) const {
+  ActionWheel::Hit
+  Hud::sheet_hit (const ActionWheel& wheel, points_t x, points_t y) const {
     if (!wheel.reading () || wheel.sheet () != m_page.lock ())
-      return false;
+      return {};
     for (int i = 0; i < int (m_buttons.size ()); ++i) {
       const auto [l, t, r, b] = m_buttons[i];
-      if (x >= l && x < r && y >= t && y < b) {
-        wheel.controller (false);
-        wheel.advance (i - wheel.index ());
-        return tap;
-      }
+      if (x >= l && x < r && y >= t && y < b)
+        return { ActionWheel::Hit::option, i };
     }
-    return false;
+    return {};
   }
 }

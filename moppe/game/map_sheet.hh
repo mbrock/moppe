@@ -11,12 +11,14 @@
 #include <moppe/render/texture_mips.hh>
 #include <moppe/terrain/torus.hh>
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace moppe::render {
   class Renderer;
@@ -25,14 +27,12 @@ namespace moppe::render {
 namespace moppe::game {
   struct PostedRoute;
 
-  // The map unfolded over the view: the painted sheet (relief_map.hh) on
-  // paper with a neatline, kilometre figures, a scale, and what moves on it
-  // -- the walker, the vehicles, the camp, the buses and their stops. The first
-  // press shows the whole world, the next a stretch round the walker, the third
-  // folds it away.
+  // One map at three sizes. The navigator stays in the corner,
+  // leaving the road and its controls live. Only the atlas fills
+  // the view and owns every pointer gesture.
   class MapSheet {
   public:
-    enum class View { Closed, Whole, Near };
+    enum class View { Closed, Navigator, Whole, Near };
 
     // Something to find on the sheet. The first is the walker, whom the
     // near view keeps in the middle.
@@ -81,6 +81,21 @@ namespace moppe::game {
       }
     };
 
+    // The label can be much wider than its symbol. Remember the
+    // rectangles that survived decluttering, in the coordinates that
+    // were actually drawn. Own the names beyond this frame's marks.
+    struct Targets {
+      using Box = std::array<points_t, 4>;
+      struct Place {
+        Box box;
+        terrain::torus_plan_position_t at;
+        std::string name;
+      };
+      std::vector<Place> visible;
+      void add (const Mark& mark, const Box& box);
+      const Place* find (points_t x, points_t y) const;
+    };
+
     struct Search {
       std::string query;
       int choice = 0;
@@ -101,8 +116,13 @@ namespace moppe::game {
       return m_view;
     }
 
+    // Only the atlas is a full-screen overlay.
     bool open () const noexcept {
-      return m_view != View::Closed;
+      return m_view == View::Whole || m_view == View::Near;
+    }
+
+    bool expanded () const noexcept {
+      return m_view == View::Navigator;
     }
 
     void show (View view) noexcept {
@@ -111,15 +131,13 @@ namespace moppe::game {
     }
 
     void turn () noexcept {
-      m_view = m_view == View::Closed  ? View::Whole
-               : m_view == View::Whole ? View::Near
-                                       : View::Closed;
-      reset_camera ();
+      show (expanded () ? View::Closed : View::Navigator);
     }
 
     void reset_camera () noexcept {
       m_custom_span = 0.0f * u::m;
       m_has_custom_center = false;
+      m_grab.reset ();
     }
 
     // Zooms smoothly around screen point `(x, y)` (relative to safe area),
@@ -131,31 +149,41 @@ namespace moppe::game {
                   const position_t& reference,
                   float wheel_delta);
 
-    // Pans the unfolded sheet by `(dx, dy)` display points.
-    void pan_by (points_t dx,
-                 points_t dy,
-                 points_t width,
-                 points_t height,
-                 const position_t& reference);
+    // The map tilts at close range. Follow the point actually grabbed.
+    void drag_at (points_t x,
+                  points_t y,
+                  points_t dx,
+                  points_t dy,
+                  points_t width,
+                  points_t height,
+                  const position_t& reference);
 
     // Sets a waypoint pin at `at`, or clears it if clicking near the current
     // waypoint.
     void toggle_waypoint (plan_position_t at, meters_t clear_radius);
 
-    void set_waypoint (plan_position_t at) noexcept {
+    void set_waypoint (plan_position_t at, std::string name = {}) noexcept {
       m_route.reset ();
       m_waypoint = at;
+      m_waypoint_name = std::move (name);
     }
 
     void clear_waypoint () noexcept {
       m_route.reset ();
       m_waypoint.reset ();
+      m_waypoint_name.clear ();
+    }
+
+    const std::string& waypoint_name () const noexcept {
+      return m_waypoint_name;
     }
 
     void set_route (std::shared_ptr<const PostedRoute> route);
 
     // Include the player, path and pin in one unwrapped view.
     void show_route (plan_position_t here);
+    void show_route (plan_position_t here, const PostedRoute& route);
+    void focus (plan_position_t center, meters_t span);
 
     const std::shared_ptr<const PostedRoute>& route () const noexcept {
       return m_route;
@@ -168,6 +196,13 @@ namespace moppe::game {
     // Current viewed center and span in metres (for streaming the local sheet).
     std::pair<plan_position_t, meters_t>
     active_region (plan_position_t subject) const noexcept;
+
+    // Radius of ground needed to cover the inclined square sheet.
+    static meters_t atlas_reach (meters_t span);
+
+    const render::Font& names (const render::Font& fallback) const {
+      return m_names && m_names->ok () ? *m_names : fallback;
+    }
 
     bool painted () const noexcept {
       return static_cast<bool> (m_texture);
@@ -245,6 +280,15 @@ namespace moppe::game {
       std::string note;
     };
 
+    void prepare_relief (const map::SurfaceGeometry& surface,
+                         const terrain::WaterView& water,
+                         meters_t sea,
+                         plan_position_t subject);
+
+    // Drape the survey colours over the local height field. Also used
+    // by the heading-up navigator and by the directions at a post.
+    void draw_ground (render::DrawList& dl, const MapViewTransform& view) const;
+
     // Stage 1: backdrop, archival paper sheet, and shaded-relief base texture;
     // returns the view transform so GPU analytic Bézier layers can draw cleanly
     // above the relief and below the neatline, symbols, and typography.
@@ -264,7 +308,8 @@ namespace moppe::game {
                        const std::string& title,
                        points_t width,
                        points_t height,
-                       const std::optional<Hover>& hover = std::nullopt) const;
+                       const std::optional<Hover>& hover = std::nullopt,
+                       Targets* targets = nullptr) const;
 
     void draw (render::DrawList& shapes,
                render::TextList& text,
@@ -276,8 +321,24 @@ namespace moppe::game {
                const std::optional<Hover>& hover = std::nullopt) const;
 
   private:
+    struct Grab {
+      plan_position_t at;
+      points_t x, y, side;
+    };
+    void reposition (points_t x,
+                     points_t y,
+                     points_t dx,
+                     points_t dy,
+                     points_t width,
+                     points_t height,
+                     const position_t& reference,
+                     float wheel_delta);
+    void align_grab ();
+    std::optional<Grab> m_grab;
     View m_view = View::Closed;
     ReliefMap m_sheet;
+    MapReliefCache m_relief;
+    std::unique_ptr<render::Font> m_names;
     render::TexturePtr m_texture;
     render::TexturePtr m_local_texture;
     plan_position_t m_local_center = plan_position (0.0f, 0.0f);
@@ -287,6 +348,7 @@ namespace moppe::game {
     plan_position_t m_custom_center = plan_position (0.0f, 0.0f);
     bool m_has_custom_center = false;
     std::optional<plan_position_t> m_waypoint;
+    std::string m_waypoint_name;
     std::shared_ptr<const PostedRoute> m_route;
   };
 }

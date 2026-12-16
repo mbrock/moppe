@@ -1,8 +1,135 @@
 #include <moppe/game/game.hh>
+#include <moppe/game/ground_marks.hh>
 #include <moppe/game/pointing.hh>
+#include <moppe/gfx/signal.hh>
 
 namespace moppe::game {
   namespace pointing_detail {
+    // Trace the driver's lane on the actual road crown or bridge deck.
+    // Fit a continuous series of tapered strokes in display points.
+    void lane_ribbon (render::CurveList& curves,
+                      const Lens& lens,
+                      const WorldGround& ground,
+                      const MachineBody& body,
+                      const RoadGuide& guide,
+                      opacity_t strength,
+                      bool hover,
+                      seconds_t clock) {
+      if (guide.count < 3)
+        return;
+      const auto eye = lens.camera.position;
+      const auto helmet =
+        lens.project (body.point (machine_kind (body.machine).view.eye));
+      const auto range =
+        std::max (1.f * u::m, (body.position - eye).magnitude ());
+      const auto keep = std::clamp (
+        lens.focal * scalar_value (RideStop::clearance (body.machine) / range),
+        9.f * u::pt,
+        68.f * u::pt);
+      struct Mark {
+        points_t x, y, width;
+        opacity_t alpha;
+      };
+      std::array<Mark, RoadGuide::capacity> marks {};
+      std::size_t count = 0;
+      const auto beat = fmod (clock, 3.8f * u::s);
+      const auto crest = (14.f * u::m / u::s) * beat - 8.f * u::m;
+      for (std::size_t i = 0; i < guide.count; ++i) {
+        const auto distance = float (i) * RoadGuide::stride;
+        if (hover && distance > 32.f * u::m)
+          break;
+        const auto p = guide.at[i];
+        const auto at = ground.on_ground (p, .06f * u::m);
+        const auto pt = lens.project (at);
+        if (!pt || abs (pt->first - lens.cx) > 1.2f * lens.cx ||
+            abs (pt->second - lens.cy) > 1.2f * lens.cy)
+          break;
+        const auto [x, y] = *pt;
+        const auto reach = length (p - plan (body.position));
+        auto fade = smoothstep (
+          hover ? 1.8f : 3.5f, hover ? 5.f : 10.f, meters_value (reach));
+        fade *= 1.f - smoothstep (hover ? 11.f : 29.f,
+                                  hover ? 30.f : 68.f,
+                                  meters_value (distance));
+        if (helmet) {
+          const auto gap = hypot (x - helmet->first, y - helmet->second);
+          fade *= smoothstep (.72f, 1.25f, scalar_value (gap / keep));
+        }
+        // A projected stroke has no scene depth. Hide it past a crest
+        // or a tree instead of drawing over the foreground.
+        if (fade > .01f) {
+          if (ground.trunks.cast_mover (eye, {}, {}, .09f * u::m, at - eye) <
+              1.f * proportion[one])
+            fade = 0.f;
+          if (distance > 12.f * u::m)
+            for (const auto t : { .58f, .84f }) {
+              const auto along = plan (eye) + (p - plan (eye)) * t;
+              const auto ray = y_of (eye) + (y_of (at) - y_of (eye)) * t;
+              const auto gap = ray - y_of (ground.on_ground (along));
+              fade *= smoothstep (-.1f, .12f, meters_value (gap));
+            }
+        }
+        const auto span = (at - eye).magnitude ();
+        const auto radius =
+          std::clamp (lens.focal * scalar_value (.064f * u::m / span),
+                      .42f * u::pt,
+                      1.45f * u::pt);
+        const auto light =
+          1.f - smoothstep (0.f, 8.f, meters_value (abs (distance - crest)));
+        fade *= .92f + .08f * light;
+        marks[count++] = {
+          x, y, radius * (.53f + .47f * fade + .24f * light), strength * fade
+        };
+      }
+      // A warm band of light catches up with the steering mark every
+      // few seconds. Interpolate the ends of adjoining spans so neither
+      // the light nor the road's perspective reveals the sample spacing.
+      using Join = render::CurveList::Join;
+      constexpr DisplayColor core (1.f, .868f, .479f);
+      constexpr DisplayColor gold (1.f, .575f, .082f);
+      constexpr DisplayColor shade (.132f, .071f, .027f);
+      if (count < 3)
+        return;
+      marks.front ().alpha = {};
+      marks[count - 1].alpha = {};
+      for (int layer = 0; layer < 2; ++layer) {
+        for (std::size_t i = 1; i + 1 < count; ++i) {
+          const auto& a = marks[i - 1];
+          const auto& m = marks[i];
+          const auto& b = marks[i + 1];
+          const auto a0 = opacity_value ((a.alpha + m.alpha) * .5f);
+          const auto a1 = opacity_value ((m.alpha + b.alpha) * .5f);
+          if (std::max (a0, a1) < .01f)
+            continue;
+          const auto w0 = points_value ((a.width + m.width) * .5f);
+          const auto w1 = points_value ((m.width + b.width) * .5f);
+          const bool first = i == 1, last = i + 2 == count;
+          const auto join = first && last ? Join::round
+                            : first       ? Join::end
+                            : last        ? Join::start
+                                          : Join::both;
+          const auto pen = layer ? 0.f : .53f;
+          curves.add_glow (points_value ((a.x + m.x) * .5f),
+                           points_value ((a.y + m.y) * .5f),
+                           points_value (m.x),
+                           points_value (m.y),
+                           points_value ((m.x + b.x) * .5f),
+                           points_value ((m.y + b.y) * .5f),
+                           w0 + pen,
+                           w1 + pen,
+                           layer ? core : shade,
+                           layer ? 1.f : .58f,
+                           layer ? gold : shade,
+                           layer ? .51f : .28f,
+                           layer ? 5.2f : 2.4f,
+                           {},
+                           first ? 0.f : a0,
+                           last ? 0.f : a1,
+                           join);
+        }
+      }
+    }
+
     // Trace the empty bed on the two trees. Fill the shallow trough
     // with translucent cloth, then resolve the hems and ropes as fine
     // curves at display resolution, even under a low scene budget.
@@ -162,6 +289,15 @@ namespace moppe::game {
                      : cursor && !trees && !prompt && (!parked_cursor || held)
                        ? point_target ()
                        : std::nullopt;
+    if (cursor && !held) {
+      if ((hit && hit->in_hand && hit->in_hand->refused) ||
+          (hit && hit->ride != RideTap::go && p.age < p.exit_blocked_until))
+        m_cursor_cue = CursorCue::blocked;
+      else if ((hit &&
+                (hit->item || hit->in_hand || hit->ride != RideTap::go)) ||
+               (prompt && prompt->action))
+        m_cursor_cue = CursorCue::choose;
+    }
     auto& curves = ui.curves;
     curves.clear ();
     ui.text.clear ();
@@ -176,6 +312,8 @@ namespace moppe::game {
       // Only a highlighted band can commit a choice.
       const auto& tie = trees->partners[std::max (selected, 0)];
       const bool ready = selected >= 0;
+      if (ready)
+        m_cursor_cue = CursorCue::choose;
       hammock_ribbon (ui, lens, tie.site, (ready ? 1.f : .48f) * opacity[one]);
       hammock_band (ui, lens, tie.site, 1 - tie.end, true);
       for (const auto& other : trees->partners)
@@ -261,88 +399,215 @@ namespace moppe::game {
               .91f * opacity[one]);
     }
     const auto ground = world_ground ();
-    // Flat on the hillside at the destination, above the ground only
-    // by the width of the chalk. The stroke itself is at display scale.
-    const auto ring =
-      [&] (position_t at, meters_t radius, bool gold, bool level = false) {
-        constexpr int sides = 32;
-        auto prev = lens.project (at);
-        for (int i = 0; i <= sides; ++i) {
-          const auto a = 6.2831853f * i / sides;
-          const auto pt = plan (at) + plan_displacement (radius * std::cos (a),
-                                                         radius * std::sin (a));
-          const auto next = lens.project (level ? at_height (pt, y_of (at))
-                                                : ground.on_ground (pt));
-          if (prev && next && i && i % 8)
-            stroke (*prev,
-                    *next,
-                    gold ? amber : cream,
-                    (gold ? 1.74f : 1.12f) * u::pt,
-                    (gold ? 1.f : .86f) * opacity[one]);
-          prev = next;
-        }
+    // A small local plane through the hit follows the slope without
+    // tracing terrain grid edges. Four centred readings smooth across
+    // the tyre ruts. Fishing ripples always use the water plane.
+    const auto ring = [&] (position_t at,
+                           meters_t radius,
+                           bool gold,
+                           bool level = false,
+                           opacity_t alpha = 1.f * opacity[one]) {
+      const auto rise = [&] (plan_displacement_t step) {
+        if (level)
+          return meters_t {};
+        const auto hi = y_of (ground.on_ground (plan (at) + step));
+        const auto lo = y_of (ground.on_ground (plan (at) - step));
+        return std::clamp ((hi - lo) * .5f, -.86f * radius, .86f * radius);
       };
-    // The string ends on the ground, while the little brass pin stands
-    // above it in display points. It stays pickable in a wide view even
-    // when the entire tyre track is narrower than a pixel.
+      const auto dx = rise (plan_displacement (radius, {}));
+      const auto dz = rise (plan_displacement ({}, radius));
+      const auto shape = project_ring (
+        lens, at, displacement (radius, dx, {}), displacement ({}, dz, radius));
+      if (!shape || shape->major < 1.f * u::pt)
+        return;
+      const auto angle = shape->angle.numerical_value_in (u::rad);
+      const auto ux = std::cos (angle), uy = std::sin (angle);
+      const auto major = points_value (shape->major);
+      const auto minor =
+        std::min (major, std::max (1.15f, points_value (shape->minor)));
+      const auto x = points_value (shape->x), y = points_value (shape->y);
+      const auto phase = scalar_value (p.age / (1.f * u::s)) * 1.64f;
+      const auto light_x = std::cos (phase), light_y = std::sin (phase);
+      const auto fade = opacity_value (alpha);
+      const auto width = gold ? .96f : .69f;
+      constexpr DisplayColor fire (1.f, .557f, .103f);
+      constexpr DisplayColor hot (1.f, .867f, .441f);
+      // A sliver of dark under the core keeps the light legible on snow.
+      curves.add_ellipse (x,
+                          y,
+                          ux,
+                          uy,
+                          major,
+                          minor,
+                          width + .61f,
+                          shadow,
+                          .55f * fade,
+                          shadow,
+                          .33f * fade,
+                          2.3f,
+                          light_x,
+                          light_y,
+                          0.f);
+      curves.add_ellipse (x,
+                          y,
+                          ux,
+                          uy,
+                          major,
+                          minor,
+                          width,
+                          gold ? hot : cream,
+                          .98f * fade,
+                          gold ? fire : amber,
+                          (gold ? .59f : .41f) * fade,
+                          gold ? 6.4f : 4.7f,
+                          light_x,
+                          light_y,
+                          .86f * fade);
+    };
+    // Mark the point the hand is pulling towards. In a high view
+    // keep the landing circle readable without changing what it hits.
     const auto footing = [&] (position_t at) {
       const auto range =
         quantity_cast<isq::displacement> (at - camera.position).magnitude ();
-      return std::clamp (scalar_value (8.f * u::pt / lens.focal) * range,
-                         .58f * u::m,
-                         1.65f * u::m);
+      return std::clamp (scalar_value (13.f * u::pt / lens.focal) * range,
+                         .46f * u::m,
+                         1.74f * u::m);
     };
     const auto pin = [&] (position_t at, bool live) {
       const auto button = lens.project (at);
       if (!button)
         return;
-      const auto [x, y] = *button;
+      const auto x = points_value (button->first);
+      const auto y = points_value (button->second);
       const auto ink = live ? amber : cream;
-      const auto alpha = (live ? 1.f : .78f) * opacity[one];
-      const auto centre = y - 11.5f * u::pt;
-      const auto top = std::pair { x, centre - 4.5f * u::pt };
-      const auto left = std::pair { x - 3.6f * u::pt, centre };
-      const auto bottom = std::pair { x, centre + 4.5f * u::pt };
-      const auto right = std::pair { x + 3.6f * u::pt, centre };
-      stroke (bottom, *button, ink, 1.3f * u::pt, alpha);
-      stroke (bottom, left, ink, 1.65f * u::pt, alpha);
-      stroke (bottom, right, ink, 1.65f * u::pt, alpha);
-      stroke (right, top, cream, 1.65f * u::pt, alpha);
-      stroke (left, top, cream, 1.65f * u::pt, alpha);
-      if (live)
-        stroke (std::pair { x, centre - 1.1f * u::pt },
-                std::pair { x, centre + 1.1f * u::pt },
-                amber,
-                2.8f * u::pt,
-                alpha);
+      const auto alpha = live ? 1.f : .78f;
+      // A suspended glass bead. The small highlight and tapered thread
+      // share the cursor's fold, with a clear view of the point below.
+      curves.add_glow (x,
+                       y - 1.f,
+                       x,
+                       y - 6.f,
+                       x,
+                       y - 12.f,
+                       .28f,
+                       .87f,
+                       cream,
+                       alpha,
+                       ink,
+                       .6f * alpha,
+                       3.5f);
+      curves.add_glow (x,
+                       y - 13.f,
+                       x,
+                       y - 13.f,
+                       x,
+                       y - 13.f,
+                       3.8f,
+                       3.8f,
+                       shadow,
+                       .92f,
+                       ink,
+                       .64f * alpha,
+                       6.f);
+      curves.add_line (x, y - 13.f, x, y - 13.f, 2.8f, ink, alpha);
+      curves.add_line (x - .9f,
+                       y - 13.9f,
+                       x - .5f,
+                       y - 14.2f,
+                       1.03f,
+                       DisplayColor (1.f, 1.f, .947f),
+                       alpha);
     };
     const auto arrows =
       [&] (plan_position_t tip, plan_direction_t way, opacity_t alpha) {
         const auto& d = plan_value (way);
         const auto wing = plan_unit_direction (Vec2 (-d.z (), d.x ()));
-        // Two little chevrons in perspective, each foot on the actual
-        // tread. Only the line weight and the glint live in display points.
+        // Two swept chevrons. Each wing narrows at its tip and joins
+        // the other along a common tangent above the road crown.
         for (int i = 0; i < 2; ++i) {
-          const auto apex = tip - along (way, i * .86f * u::m);
-          const auto centre = apex - along (way, .54f * u::m);
-          if (const auto point = lens.project (ground.on_ground (apex))) {
-            for (int side : { -1, 1 }) {
-              const auto corner = centre + along (wing, side * .56f * u::m);
-              if (const auto arm = lens.project (ground.on_ground (corner)))
-                stroke (*arm,
-                        *point,
-                        i ? amber : cream,
-                        (i ? 1.65f : 2.2f) * u::pt,
-                        alpha);
+          const auto apex = tip - along (way, i * .87f * u::m);
+          const auto centre = apex - along (way, .65f * u::m);
+          const auto top = ground.on_ground (apex, .063f * u::m);
+          const auto point = lens.project (top);
+          if (!point ||
+              ground.trunks.cast_mover (
+                camera.position, {}, {}, .09f * u::m, top - camera.position) <
+                1.f * proportion[one])
+            continue;
+          const auto [x, y] = *point;
+          const auto across = along (wing, .22f * u::m);
+          const auto mid = lens.project (
+            offset (top, displacement (x_of (across), {}, z_of (across))));
+          if (!mid)
+            continue;
+          const auto dx = mid->first - x;
+          const auto dy = mid->second - y;
+          if (hypot (dx, dy) < .17f * u::pt)
+            continue;
+          for (int layer = 0; layer < 2; ++layer) {
+            for (float side : { -1.f, 1.f }) {
+              const auto end = centre + along (wing, side * .69f * u::m);
+              const auto a = lens.project (ground.on_ground (end, .06f * u::m));
+              if (!a)
+                continue;
+              const auto pad = layer ? 0.f : .68f;
+              using Join = render::CurveList::Join;
+              const auto light = i ? amber : cream;
+              // Opposite winding gives the two halves complementary
+              // coverage even when the tip lands exactly on a pixel.
+              const auto ax = points_value (a->first);
+              const auto ay = points_value (a->second);
+              const auto bx = points_value (x);
+              const auto by = points_value (y);
+              const auto end_w = .37f + pad;
+              const auto tip_w = (i ? 1.18f : 1.52f) + pad;
+              const bool left = side < 0.f;
+              curves.add_glow (left ? ax : bx,
+                               left ? ay : by,
+                               points_value (x + side * dx),
+                               points_value (y + side * dy),
+                               left ? bx : ax,
+                               left ? by : ay,
+                               left ? end_w : tip_w,
+                               left ? tip_w : end_w,
+                               layer ? light : shadow,
+                               opacity_value (alpha) * (layer ? 1.f : .76f),
+                               layer ? amber : shadow,
+                               opacity_value (alpha) * (layer ? .61f : .45f),
+                               layer ? 4.7f : 2.4f,
+                               {},
+                               1.f,
+                               1.f,
+                               left ? Join::end : Join::start);
             }
           }
         }
       };
     if (p.lead) {
       const auto& lane = *p.lead;
-      if (length (lane.aim - lane.centre) > 1.9f * u::m) {
-        const auto way = direction_of (lane.aim - lane.centre);
-        arrows (lane.aim, way, .86f * opacity[one]);
+      const auto aside = smoothstep (
+        2.f, 8.f, session ().orbit_lower.numerical_value_in (u::deg));
+      const auto strength = (1.f - .58f * aside) * opacity[one];
+      lane_ribbon (curves,
+                   lens,
+                   ground,
+                   session ().machine_body (p.mode.machine),
+                   lane.guide,
+                   .95f * strength,
+                   false,
+                   p.age);
+      if (lane.end > 1.9f * u::m) {
+        // The steering target can hide under the roll bar at a low
+        // angle. Slide the chevrons up the lane as the camera comes in.
+        const auto zoom = session ().orbit_zoom.numerical_value_in (one);
+        const auto tight = 1.f - smoothstep (.66f, .98f, zoom);
+        const auto reach =
+          std::max (6.f * u::m, length (lane.aim - lane.centre));
+        const auto look = std::min (lane.end, reach + 6.f * u::m * tight);
+        const auto tip = lane.ahead (look);
+        const auto tangent = tip - lane.ahead (look - 1.5f * u::m);
+        if (length (tangent) > .1f * u::m)
+          arrows (tip, direction_of (tangent), .9f * strength);
       }
     }
     const auto tip = held && hit;
@@ -376,15 +641,40 @@ namespace moppe::game {
             continue;
           if (const auto dot = lens.project (ground.on_ground (pt))) {
             const auto tail = pt - along (direction, .094f * u::m);
-            if (const auto a = lens.project (ground.on_ground (tail)))
-              stroke (*a,
-                      *dot,
-                      testing ? cream : amber,
-                      (testing ? 1.28f : 1.95f) * u::pt,
-                      (testing ? .6f
-                       : held  ? .82f
-                               : .52f) *
-                        opacity[one]);
+            if (const auto a = lens.project (ground.on_ground (tail))) {
+              const auto x0 = points_value (a->first);
+              const auto y0 = points_value (a->second);
+              const auto x1 = points_value (dot->first);
+              const auto y1 = points_value (dot->second);
+              const auto fade = testing ? .65f : held ? .96f : .81f;
+              const auto ink = testing ? cream : amber;
+              curves.add_glow (x0,
+                               y0,
+                               .5f * (x0 + x1),
+                               .5f * (y0 + y1),
+                               x1,
+                               y1,
+                               .84f,
+                               1.79f,
+                               shadow,
+                               .58f * fade,
+                               shadow,
+                               .22f * fade,
+                               1.6f);
+              curves.add_glow (x0,
+                               y0,
+                               .5f * (x0 + x1),
+                               .5f * (y0 + y1),
+                               x1,
+                               y1,
+                               .31f,
+                               testing ? .84f : 1.22f,
+                               ink,
+                               fade,
+                               ink,
+                               .51f * fade,
+                               4.f);
+            }
           }
         }
         carry -= length_on_ground;
@@ -404,8 +694,14 @@ namespace moppe::game {
             true);
       constexpr auto pulse = .38f * u::s;
       const auto age = p.age - p.last_click;
-      if (age < pulse)
-        ring (p.path.front (), .2f * u::m + age * (2.8f * u::m / u::s), true);
+      if (age < pulse) {
+        const auto t = scalar_value (age / pulse);
+        ring (p.path.front (),
+              .2f * u::m + age * (2.8f * u::m / u::s),
+              true,
+              false,
+              (1.f - smoothstep (.42f, 1.f, t)) * opacity[one]);
+      }
     }
     if (!examining && !held && m_scan.pick (p.x, p.y)) {
       if (!curves.empty ())
@@ -420,6 +716,23 @@ namespace moppe::game {
       ring (line.bobber, (.39f + .38f * phase) * u::m, false, true);
       ring (line.bobber, (.29f - .09f * phase) * u::m, true, true);
     }
+    const auto caption = [&] (points_t x,
+                              points_t y,
+                              points_t width,
+                              const std::string& title,
+                              DisplayColor ink) {
+      const auto box = ui.hud.callout (
+        x, y, width, 2.f * lens.cy, title, "", examining, margin);
+      const auto gap = hypot (x - p.x, y - p.y);
+      ui.hud.draw_callout (curves,
+                           ui.text,
+                           box,
+                           title,
+                           "",
+                           { .ink = ink,
+                             .alpha = 1.f * opacity[one],
+                             .pin = !cursor || gap > .49f * box.em });
+    };
     if (hit && hit->ride != RideTap::go) {
       // The stop affordance belongs under the pointer. The camera may
       // put the ground hit a long way behind the driver.
@@ -428,13 +741,13 @@ namespace moppe::game {
                           ? machine_kind (logic ().m_doing.machine).leave
                         : p.stopping || p.braking ? "Stopping"
                                                   : "Stop here";
-      const auto box = ui.hud.callout (
-        p.x, p.y, 2.f * lens.cx, 2.f * lens.cy, name, "", false, margin);
-      ui.hud.draw_callout (
-        curves, ui.text, box, name, "", amber, 1.f * opacity[one]);
+      caption (p.x, p.y, 2.f * lens.cx, name, amber);
     } else if (hit && hit->in_hand) {
-      if (marked && !bite && hit->in_hand->verb != Affordance::Verb::cook) {
-        using V = Affordance::Verb;
+      using V = Affordance::Verb;
+      // The sleeper and the pan are already framed in close-up. The
+      // prompt underline gives feedback without drawing across either.
+      if (marked && !bite && hit->in_hand->verb != V::cook &&
+          hit->in_hand->verb != V::get_up) {
         ring (hit->at,
               (hit->in_hand->verb == V::tend_line ? .29f : .38f) * u::m,
               true,
@@ -455,16 +768,7 @@ namespace moppe::game {
           const auto dial = wheel.layout (lens.cx * 2.f, lens.cy * 2.f);
           room = dial.x - 1.05f * dial.radius;
         }
-        const auto box = ui.hud.callout (pt->first,
-                                         pt->second,
-                                         room,
-                                         2.f * lens.cy,
-                                         name,
-                                         "",
-                                         examining,
-                                         margin);
-        ui.hud.draw_callout (
-          curves, ui.text, box, name, "", amber, 1.f * opacity[one]);
+        caption (pt->first, pt->second, room, name, amber);
       }
     } else if (hit && !held && !bite) {
       const auto road =
@@ -481,25 +785,49 @@ namespace moppe::game {
                                             session ().subject_heading (),
                                             plan (hit->at));
         if (line) {
+          m_cursor_cue = CursorCue::choose;
           const auto entry = line->entry (net, ground.period (), here);
           const auto way = line->forward ? road.direction : -road.direction;
+          const auto same = p.lead && p.road && !p.road->route &&
+                            p.road->road == line->road &&
+                            p.road->forward == line->forward;
+          if (!same)
+            lane_ribbon (curves,
+                         lens,
+                         ground,
+                         session ().machine_body (logic ().m_doing.machine),
+                         line->preview_lane (net, ground.period (), here),
+                         .98f * opacity[one],
+                         true,
+                         p.age);
           arrows (entry + along (way, .66f * u::m), way, 1.f * opacity[one]);
           if (const auto pt = lens.project (hit->at)) {
             const auto name = road.bridge ? "Cross bridge" : "Follow road";
-            const auto box = ui.hud.callout (pt->first,
-                                             pt->second,
-                                             2.f * lens.cx,
-                                             2.f * lens.cy,
-                                             name,
-                                             "",
-                                             false,
-                                             margin);
-            ui.hud.draw_callout (
-              curves, ui.text, box, name, "", cream, 1.f * opacity[one]);
+            caption (pt->first, pt->second, 2.f * lens.cx, name, cream);
           }
         }
       } else {
-        ring (hit->at, .277f * u::m, false);
+        // The confirmed mark is often under a stationary mouse after a
+        // click. Let that single ring carry the arrival pulse.
+        const auto goal = p.target && p.search.pending () ? &p.target->at
+                          : !p.path.empty ()              ? &p.path.front ()
+                                                          : nullptr;
+        const auto target = goal ? lens.project (*goal) : std::nullopt;
+        const auto range =
+          quantity_cast<isq::displacement> (hit->at - camera.position)
+            .magnitude ();
+        const auto radius =
+          std::clamp (scalar_value (12.6f * u::pt / lens.focal) * range,
+                      .21f * u::m,
+                      1.44f * u::m);
+        const auto fade =
+          target ? smoothstep (6.f,
+                               25.f,
+                               points_value (hypot (target->first - p.x,
+                                                    target->second - p.y)))
+                 : 1.f;
+        if (fade > .01f)
+          ring (hit->at, radius, false, false, fade * opacity[one]);
       }
     }
     if (!curves.empty ())

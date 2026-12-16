@@ -67,6 +67,14 @@ namespace moppe::game {
     std::shared_ptr<const PostedRoute> route {};
     std::vector<Option> options;
     int focus = 0;
+    bool riding = false;
+
+    std::shared_ptr<const PostedRoute> preview (int index) const {
+      if (route)
+        return route;
+      return index >= 0 && index < int (options.size ()) ? options[index].board
+                                                         : nullptr;
+    }
   };
   using Sheet = std::shared_ptr<const ActionSheet>;
 
@@ -124,7 +132,22 @@ namespace moppe::game {
     // Returns true if the choice (or Back) opened another page. Only
     // actions that leave the menu may reach the game.
     bool navigate (std::optional<WheelAction> choice);
-    bool guide_point (const GuideLayout&, points_t x, points_t y);
+
+    // The cursor asks the same question as a tap, without moving focus
+    // or choosing a chapter. A hit is used only against its current page.
+    struct Hit {
+      enum Kind { none, option, fleet_tab, chapter, back, depart } kind = none;
+      int index = 0;
+      explicit operator bool () const {
+        return kind != none;
+      }
+    };
+    Hit hit (const Layout&, points_t x, points_t y) const;
+    Hit hit (const GuideLayout&, points_t x, points_t y) const;
+    bool point (Hit, bool tap);
+    bool guide_point (const GuideLayout& l, points_t x, points_t y) {
+      return point (hit (l, x, y), true);
+    }
 
     void equipment (WheelAction::Kind gear, bool pad = false);
     struct Destinations {
@@ -168,7 +191,9 @@ namespace moppe::game {
     void stick (control_signal_t right, control_signal_t up);
     // Hover selects. A tap inside the ring confirms the highlighted
     // action. A tap on a tab switches group without taking a vehicle.
-    bool point (const Layout& layout, points_t x, points_t y, bool tap);
+    bool point (const Layout& l, points_t x, points_t y, bool tap) {
+      return point (hit (l, x, y), tap);
+    }
     void tick (seconds_t dt);
     proportion_t emphasis () const {
       return m_emphasis;
@@ -176,7 +201,7 @@ namespace moppe::game {
 
   private:
     void focus (int i);
-    void aim (radians_t direction, radians_t margin);
+    int aimed_index (radians_t direction, radians_t margin) const;
 
     bool m_open = false;
     bool m_pad = false;

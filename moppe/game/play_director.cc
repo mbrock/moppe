@@ -7,6 +7,7 @@ namespace moppe::game {
   namespace {
     using Scene = runtime::Decision<PlayState, PlayScene>;
     using Controls = runtime::Decision<PlayState, Pilot>;
+    using Focus = runtime::Decision<PlayState, Hands>;
 
     template <class Action>
     auto claim (Action action, bool PlayState::* active = nullptr) ->
@@ -46,6 +47,15 @@ namespace moppe::game {
       return game;
     }
 
+    Focus::Game focus () {
+      Focus::Game game;
+      game.add (claim (Hands::dialog, &PlayState::menu));
+      game.add (claim (Hands::dialog, &PlayState::dialog));
+      game.add (claim (Hands::map, &PlayState::reading_map));
+      game.add (claim (Hands::world));
+      return game;
+    }
+
     Controls::Rule shared_clock () {
       for (;;) {
         const auto state = std::get<PlayState> (co_yield Controls::begin ());
@@ -71,6 +81,7 @@ namespace moppe::game {
   struct PlayDirector::Rules {
     Scene scene { scenes () };
     Controls pilot { controls () };
+    Focus hands { focus () };
     std::optional<PlayState> last;
     PlayPlan plan {};
   };
@@ -83,7 +94,9 @@ namespace moppe::game {
     // step, camera, HUD and pointer until one of those values changes.
     auto& r = *m_rules;
     if (r.last != state) {
-      r.plan = { r.scene.choose (state), r.pilot.choose (state) };
+      r.plan = { r.scene.choose (state),
+                 r.pilot.choose (state),
+                 r.hands.choose (state) };
       r.last = state;
     }
     return r.plan;

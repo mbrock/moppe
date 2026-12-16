@@ -103,6 +103,7 @@ namespace moppe {
         throw std::logic_error ("no completed world to activate");
 
       close_map_search ();
+      m_trips.withdraw ();
       m_heads_up.forget_map ();
       // Keep the outgoing session and world alive until the new session has
       // bound to the completed world. The session owns every direct
@@ -655,11 +656,7 @@ namespace moppe {
       // The chart in the HUD's corner wants the map from the first frame of
       // play. Paint it before terrain upload so its temporary ink layers do
       // not overlap with Metal terrain texture staging.
-      m_heads_up.paint_map (r,
-                            generated_world (),
-                            &m_places.layout,
-                            &m_places.base,
-                            &m_places.rail);
+      m_heads_up.paint_map (r, generated_world (), m_places);
       log_memory_phase ("activate.after_paint_map");
       const auto present_land = [this] {
         return m_arrival->announce ("Unfolding the land",

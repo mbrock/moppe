@@ -1,6 +1,8 @@
 #include <moppe/game/map_vectors.hh>
 
 #include <moppe/game/directions.hh>
+#include <moppe/game/map_clipping.hh>
+#include <moppe/game/map_grid.hh>
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/profile.hh>
 
@@ -10,7 +12,6 @@
 #include <cstdint>
 #include <functional>
 #include <numbers>
-#include <unordered_map>
 #include <utility>
 
 namespace moppe::game {
@@ -73,16 +74,17 @@ namespace moppe::game {
     }
 
     meters_t view_padding (const MapViewTransform& v) {
-      return 0.08f * std::max (v.span_x, v.span_z) + 120.0f * u::m;
+      const auto size = std::max (v.span_x, v.span_z);
+      const auto beyond = v.reach () - .5f * size;
+      return beyond + .08f * size + 120.f * u::m;
     }
 
     ScreenPt project (const MapViewTransform& v,
                       meters_t dx,
                       meters_t dz,
                       points_t hw = 0.0f * u::pt) {
-      return { v.screen_cx + dx * v.right_x + dz * v.right_z,
-               v.screen_cy + dx * v.down_x + dz * v.down_z,
-               hw };
+      const auto p = v.project (dx, dz);
+      return { p.x, p.y, hw * p.magnification.numerical_value_in (one) };
     }
 
     points_t seg_length (const ScreenPt& a, const ScreenPt& b) {
@@ -187,28 +189,50 @@ namespace moppe::game {
       const float cex = points_value (casing_extra);
       points_t along = dash_phase0;
 
+      // A quadratic lies in the convex hull of its three points. The
+      // shader clips the same hull after upload. Reject empty instances
+      // here too, using its most generous antialias pad (0.5 px per pt).
+      const auto* v = clip.v;
+      const bool disc = v[3] < 0.f;
+      const auto left = (disc ? v[0] - v[2] : v[0]) * u::pt;
+      const auto top = (disc ? v[1] - v[2] : v[1]) * u::pt;
+      const auto right = (disc ? v[0] + v[2] : v[2]) * u::pt;
+      const auto bottom = (disc ? v[1] + v[2] : v[3]) * u::pt;
+      const auto fringe =
+        7.f * u::pt + width_add + std::max (casing_extra, points_t {});
+      const auto stroke =
+        [&] (const ScreenPt& a, const ScreenPt& b, const ScreenPt& c) {
+          const auto pad = std::max (a.hw, c.hw) + fringe;
+          if (std::max ({ a.x, b.x, c.x }) + pad >= left &&
+              std::min ({ a.x, b.x, c.x }) - pad <= right &&
+              std::max ({ a.y, b.y, c.y }) + pad >= top &&
+              std::min ({ a.y, b.y, c.y }) - pad <= bottom)
+            out.add_quadratic (points_value (a.x),
+                               points_value (a.y),
+                               points_value (b.x),
+                               points_value (b.y),
+                               points_value (c.x),
+                               points_value (c.y),
+                               points_value (a.hw + width_add),
+                               points_value (c.hw + width_add),
+                               fill,
+                               fa,
+                               clip,
+                               dp,
+                               don,
+                               points_value (along),
+                               casing,
+                               ca,
+                               cex);
+          // Even a clipped segment carries phase to the next visible dash.
+          if (dp > 0.f)
+            along += bezier_length (a, b, c);
+        };
+
       if (n == 2) {
-        const ScreenPt& a = pts[0];
-        const ScreenPt& b = pts[1];
-        const points_t w0 = a.hw + width_add;
-        const points_t w1 = b.hw + width_add;
-        out.add_quadratic (points_value (a.x),
-                           points_value (a.y),
-                           0.5f * points_value (a.x + b.x),
-                           0.5f * points_value (a.y + b.y),
-                           points_value (b.x),
-                           points_value (b.y),
-                           points_value (w0),
-                           points_value (w1),
-                           fill,
-                           fa,
-                           clip,
-                           dp,
-                           don,
-                           points_value (along),
-                           casing,
-                           ca,
-                           cex);
+        const auto& a = pts[0];
+        const auto& b = pts[1];
+        stroke (a, { .5f * (a.x + b.x), .5f * (a.y + b.y), {} }, b);
         return;
       }
 
@@ -223,24 +247,7 @@ namespace moppe::game {
           const ScreenPt c { 0.5f * (cur.x + next.x),
                              0.5f * (cur.y + next.y),
                              0.5f * (cur.hw + next.hw) };
-          out.add_quadratic (points_value (a.x),
-                             points_value (a.y),
-                             points_value (cur.x),
-                             points_value (cur.y),
-                             points_value (c.x),
-                             points_value (c.y),
-                             points_value (a.hw + width_add),
-                             points_value (c.hw + width_add),
-                             fill,
-                             fa,
-                             clip,
-                             dp,
-                             don,
-                             points_value (along),
-                             casing,
-                             ca,
-                             cex);
-          along += bezier_length (a, cur, c);
+          stroke (a, cur, c);
         }
         return;
       }
@@ -257,24 +264,7 @@ namespace moppe::game {
                                       : ScreenPt { 0.5f * (cur.x + next.x),
                                                    0.5f * (cur.y + next.y),
                                                    0.5f * (cur.hw + next.hw) };
-        out.add_quadratic (points_value (a.x),
-                           points_value (a.y),
-                           points_value (cur.x),
-                           points_value (cur.y),
-                           points_value (c.x),
-                           points_value (c.y),
-                           points_value (a.hw + width_add),
-                           points_value (c.hw + width_add),
-                           fill,
-                           fa,
-                           clip,
-                           dp,
-                           don,
-                           points_value (along),
-                           casing,
-                           ca,
-                           cex);
-        along += bezier_length (a, cur, c);
+        stroke (a, cur, c);
       }
     }
 
@@ -458,38 +448,255 @@ namespace moppe::game {
         row_val (iz - 1), row_val (iz), row_val (iz + 1), row_val (iz + 2), tz);
     }
 
-    // Marching-squares edge key uniquely identifying an interpolated vertex on
-    // a grid edge: horizontal edge (col, row, 0) or vertical edge (col, row,
-    // 1).
-    std::uint64_t edge_key (int col, int row, int dir) {
-      return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (col))
-              << 33) |
-             (static_cast<std::uint64_t> (static_cast<std::uint32_t> (row))
-              << 1) |
-             static_cast<std::uint64_t> (dir & 1);
-    }
+    // Keep every corner in the same world copy as its centre until
+    // projection. A runway with its centre outside the frame can still
+    // cross the entire sheet. The ink shares the relief mesh's clipper.
+    struct StructureInk {
+      using Vertex = map_ground::Vertex;
+      render::DrawList& dl;
+      const MapViewTransform& view;
 
-    void draw_oriented_rect (render::DrawList& dl,
-                             points_t cx,
-                             points_t cy,
-                             const plan_direction_t& fwd,
-                             points_t hw,
-                             points_t hl) {
-      const float fx = plan_value (fwd).x ();
-      const float fy = plan_value (fwd).z ();
-      const float rx = -fy;
-      const float ry = fx;
-      dl.begin (render::Prim::Quads);
-      dl.vertex (points_value (cx + fx * hl + rx * hw),
-                 points_value (cy + fy * hl + ry * hw));
-      dl.vertex (points_value (cx + fx * hl - rx * hw),
-                 points_value (cy + fy * hl - ry * hw));
-      dl.vertex (points_value (cx - fx * hl - rx * hw),
-                 points_value (cy - fy * hl - ry * hw));
-      dl.vertex (points_value (cx - fx * hl + rx * hw),
-                 points_value (cy - fy * hl + ry * hw));
-      dl.end ();
-    }
+      Vertex project_at (const plan_displacement_t& d) const {
+        const auto p = view.project (x_of (d), z_of (d));
+        return { points_value (p.x), points_value (p.y), 0.f, 0.f };
+      }
+
+      void fill (DisplayColor ink, float alpha = 1.f) const {
+        dl.color (ink, opacity_value (view.alpha) * alpha);
+      }
+
+      void quad (Vertex a, Vertex b, Vertex c, Vertex d) const {
+        map_ground::Face f { { a, b, c, d }, 4 };
+        const auto& clip = view.clip;
+        if (clip.v[3] < 0.f) {
+          for (int i = 0; i < f.count; ++i)
+            if (std::hypot (f.p[i].x - clip.v[0], f.p[i].y - clip.v[1]) >
+                clip.v[2])
+              return;
+        } else {
+          f.crop (clip);
+        }
+        for (int i = 2; i < f.count; ++i) {
+          dl.vertex (f.p[0].x, f.p[0].y);
+          dl.vertex (f.p[i - 1].x, f.p[i - 1].y);
+          dl.vertex (f.p[i].x, f.p[i].y);
+        }
+      }
+
+      void stroke (Vertex a, Vertex b, points_t width) const {
+        const auto dx = b.x - a.x, dy = b.y - a.y;
+        const auto len = std::hypot (dx, dy);
+        if (len < .001f)
+          return;
+        const auto half = .5f * points_value (width) / len;
+        const auto edge = [&] (Vertex p, float sign) {
+          p.x -= sign * dy * half;
+          p.y += sign * dx * half;
+          return p;
+        };
+        quad (edge (a, -1), edge (b, -1), edge (b, 1), edge (a, 1));
+      }
+
+      void railway (std::span<const plan_position_t> line,
+                    meters_t reach) const {
+        if (line.empty ())
+          return;
+        // A 12 m sample is only a fraction of a point on the country
+        // sheet. Skip up to half a point of track between projections.
+        const auto stride = 12.f * u::m * view.scale;
+        const std::size_t skip =
+          std::clamp (int (std::ceil (ratio (.5f * u::pt / stride))), 1, 16);
+        const auto step_limit = float (skip) * 13.f * u::m;
+        const auto weight =
+          std::clamp (stride * .6f, .95f * u::pt, 2.4f * u::pt);
+        const auto beat =
+          std::max (1, int (std::ceil (ratio (3.f * u::pt / stride))));
+        auto prev = wrap_delta (line.front () - view.center, view.period);
+        for (std::size_t i = 0; i + 1 < line.size ();) {
+          const auto from = i;
+          i = std::min (i + skip, line.size () - 1);
+          const auto start = prev;
+          prev = wrap_delta (line[i] - view.center, view.period);
+          if (std::max (abs (x_of (start)), abs (z_of (start))) >
+              reach + step_limit)
+            continue;
+          // Use physical intervals. Projected gaps grow with lens tilt.
+          const auto step = wrap_delta (line[i] - line[from], view.period);
+          const auto draw = [&] (const plan_displacement_t& d) {
+            const auto a = project_at (d);
+            const auto b = project_at (d + step);
+            fill ({ .41f, .14f, .12f });
+            stroke (a, b, weight);
+            if (weight > 1.3f * u::pt && (i / beat) % 2) {
+              fill (marking_ink);
+              stroke (a, b, weight * .47f);
+            }
+          };
+          draw (start);
+          // Both ends of a crossing are visible on the country sheet.
+          if (view.whole_world && length (prev - start) > step_limit)
+            draw (prev - step);
+        }
+      }
+
+      void footprint (const MapStructures::Footprint& fp,
+                      meters_t reach) const {
+        using Kind = MapStructures::Footprint::Kind;
+        const auto center = wrap_delta (fp.center - view.center, view.period);
+        if (std::max (abs (x_of (center)), abs (z_of (center))) >
+            reach + fp.half_width + fp.half_length)
+          return;
+        const auto mid = view.project (x_of (center), z_of (center));
+        const auto scale = view.scale * ratio (mid.magnification);
+        const auto f = plan_value (fp.forward);
+        const auto right = plan_unit_direction (Vec2 (-f.z (), f.x ()));
+        const auto pt = 1.f * u::pt / scale;
+        const auto at = [&] (meters_t x, meters_t z) {
+          return project_at (center + along (right, x) + along (fp.forward, z));
+        };
+        const auto panel = [&] (meters_t x0,
+                                meters_t z0,
+                                meters_t x1,
+                                meters_t z1,
+                                bool shadow = false) {
+          const auto corner = [&] (meters_t x, meters_t z) {
+            auto p = at (x, z);
+            if (shadow) {
+              p.x += .85f;
+              p.y += 1.05f;
+            }
+            return p;
+          };
+          quad (
+            corner (x0, z0), corner (x1, z0), corner (x1, z1), corner (x0, z1));
+        };
+        const auto hw = fp.half_width, hl = fp.half_length;
+        const meters_t zero {};
+        switch (fp.kind) {
+        case Kind::Paving: {
+          const auto shade =
+            mix_display (fp.material, marking_ink, .52f * blend_weight[one]);
+          const auto fade = std::clamp (
+            ratio ((2000.f * u::m - view.span_x) / (1200.f * u::m)), 0.f, 1.f);
+          fill (shade, .9f * fade);
+          panel (-hw, -hl, hw, hl);
+          break;
+        }
+        case Kind::Town:
+        case Kind::Building: {
+          // A country house is a useful landmark even as a tiny symbol.
+          // Keep the gaps between adjoining townhouses at physical scale.
+          const auto town = fp.kind == Kind::Town;
+          if (town ? std::min (hw, hl) < .6f * pt
+                   : view.span_x > 18000.f * u::m)
+            return;
+          const auto w = town ? hw : std::max (hw, 1.5f * pt);
+          const auto l = town ? hl : std::max (hl, 1.8f * pt);
+          if (!town || std::min (w, l) > 2.f * pt) {
+            fill (building_shadow_ink, .43f);
+            panel (-w, -l, w, l, true);
+          }
+          fill (town ? scale_display (fp.material, .82f * scale_factor[one])
+                     : building_roof_ink);
+          panel (-w, -l, w, l);
+          if (std::min (w, l) < 3.2f * pt)
+            return;
+          // One sunlit pitch and a thin ridge along the longer wall.
+          const auto x = w - .65f * pt, z = l - .65f * pt;
+          const auto roof =
+            town ? fp.material : DisplayColor (.77f, .32f, .19f);
+          const auto ridge =
+            mix_display (roof, marking_ink, .49f * blend_weight[one]);
+          fill (roof);
+          if (w >= l) {
+            panel (-x, f.x () + f.z () > 0.f ? -z : z, x, zero);
+            fill (ridge);
+            stroke (at (-x, zero), at (x, zero), .65f * u::pt);
+          } else {
+            panel (f.x () - f.z () > 0.f ? -x : x, -z, zero, z);
+            fill (ridge);
+            stroke (at (zero, -z), at (zero, z), .65f * u::pt);
+          }
+          break;
+        }
+        case Kind::Runway: {
+          const auto w = std::max (hw, 2.f * pt);
+          const auto l = std::max (hl, 6.5f * pt);
+          const auto n = std::clamp (int (ratio (l / (5.f * pt))), 1, 24);
+          const auto step = 2.f * l / n;
+          for (int i = 0; i < n; ++i) {
+            const auto z = -l + step * i;
+            fill (tarmac_ink);
+            panel (-w, z, w, z + step);
+            fill (marking_ink);
+            stroke (at (zero, z + step * .22f),
+                    at (zero, z + step * .78f),
+                    .8f * u::pt);
+          }
+          if (w >= 6.f * pt)
+            for (int end : { -1, 1 })
+              for (int i : { -3, -2, -1, 1, 2, 3 })
+                panel ((i - .30f) * .22f * w,
+                       end * (l - .13f * w),
+                       (i + .30f) * .22f * w,
+                       end * (l - .66f * w));
+          break;
+        }
+        case Kind::Pad:
+        case Kind::Helipad: {
+          const auto radius = std::max ({ hw, hl, 2.4f * pt });
+          const auto center_point = at (zero, zero);
+          auto prev = at (radius, zero);
+          auto ring = at (radius * .72f, zero);
+          constexpr int sides = 32;
+          for (int i = 1; i <= sides; ++i) {
+            const auto t = 2.f * std::numbers::pi_v<float> * i / sides;
+            const auto x = std::cos (t) * radius, z = std::sin (t) * radius;
+            const auto p = at (x, z);
+            const auto q = at (.72f * x, .72f * z);
+            fill (fp.kind == Kind::Helipad ? tarmac_ink : concrete_pad_ink);
+            quad (center_point, prev, p, center_point);
+            if (radius >= 3.f * pt) {
+              fill (marking_ink);
+              stroke (ring, q, .85f * u::pt);
+            }
+            prev = p;
+            ring = q;
+          }
+          if (fp.kind == Kind::Helipad && radius >= 6.f * pt) {
+            for (int side : { -1, 1 })
+              panel (side * .19f * radius,
+                     -.38f * radius,
+                     side * .34f * radius,
+                     .38f * radius);
+            panel (
+              -.20f * radius, -.07f * radius, .20f * radius, .07f * radius);
+          }
+          break;
+        }
+        case Kind::Platform:
+        case Kind::Pier: {
+          if (fp.kind == Kind::Platform && hl < 2.4f * pt)
+            return;
+          const auto w = std::max (hw, 1.f * pt);
+          const auto l = std::max (hl, 2.2f * pt);
+          fill (fp.kind == Kind::Platform ? tarmac_ink : pier_ink);
+          panel (-w, -l, w, l);
+          if (w >= 2.2f * pt) {
+            const auto x = w - .75f * pt, z = l - .75f * pt;
+            fill (fp.kind == Kind::Platform ? concrete_pad_ink
+                                            : DisplayColor (.78f, .58f, .36f));
+            panel (-x, -z, x, z);
+            if (fp.kind == Kind::Platform) {
+              fill ({ 1.f, .82f, .27f });
+              panel (x - 1.2f * pt, -z, x, z);
+            }
+          }
+          break;
+        }
+        }
+      }
+    };
 
     void draw_disc (render::DrawList& dl,
                     points_t cx,
@@ -532,12 +739,25 @@ namespace moppe::game {
 
     bool inside_clip (const render::CurveClip& clip, points_t x, points_t y) {
       if (clip.v[3] >= 0.0f)
-        return x >= clip.v[0] * u::pt && x <= clip.v[2] * u::pt &&
-               y >= clip.v[1] * u::pt && y <= clip.v[3] * u::pt;
+        return x >= (clip.v[0] + 7.f) * u::pt &&
+               x <= (clip.v[2] - 7.f) * u::pt &&
+               y >= (clip.v[1] + 7.f) * u::pt && y <= (clip.v[3] - 7.f) * u::pt;
       const points_t dx = x - clip.v[0] * u::pt;
       const points_t dy = y - clip.v[1] * u::pt;
-      return hypot (dx, dy) <= clip.v[2] * u::pt;
+      return hypot (dx, dy) <= (clip.v[2] - 7.f) * u::pt;
     }
+  }
+
+  bool MapViewTransform::same_projection (const MapViewTransform& v) const {
+    return center == v.center && period == v.period && span_x == v.span_x &&
+           span_z == v.span_z && screen_cx == v.screen_cx &&
+           screen_cy == v.screen_cy && right_x == v.right_x &&
+           right_z == v.right_z && down_x == v.down_x && down_z == v.down_z &&
+           scale == v.scale && whole_world == v.whole_world &&
+           alpha == v.alpha && navigator == v.navigator && focus == v.focus &&
+           rise == v.rise && run == v.run && relief == v.relief &&
+           origin_level == v.origin_level &&
+           std::ranges::equal (clip.v, v.clip.v);
   }
 
   void MapContourCache::clear () noexcept {
@@ -573,7 +793,7 @@ namespace moppe::game {
                               terrain::ElevationChange highest_above_sea,
                               const terrain::FineTerrainCache* fine_terrain) {
     using namespace map_vec;
-    if (view.whole_world || view.span_x > 6500.0f * u::m ||
+    if (view.whole_world || view.span_x > max_span ||
         view.span_x <= 0.0f * u::m)
       return;
 
@@ -581,7 +801,7 @@ namespace moppe::game {
       interval_for_span (view.span_x, highest_above_sea);
     const auto fine = fine_terrain ? fine_terrain->snapshot () : nullptr;
     const bool has_fine = fine != nullptr;
-    const std::uint64_t fine_rev = fine_terrain ? fine_terrain->revision () : 0;
+    const std::uint64_t fine_rev = fine ? fine->revision : 0;
 
     const meters_t drift =
       m_span > 0.0f * u::m
@@ -618,7 +838,7 @@ namespace moppe::game {
       // small pans reuse the cache seamlessly without clipping edges.
       constexpr int cells = 128;
       constexpr int verts = cells + 1;
-      const meters_t extract_span = 1.18f * std::max (view.span_x, view.span_z);
+      const meters_t extract_span = 2.36f * view.reach ();
       const meters_t step = extract_span / static_cast<float> (cells);
       const meters_t x0 = x_of (view.center) - 0.5f * extract_span;
       const meters_t z0 = z_of (view.center) - 0.5f * extract_span;
@@ -692,11 +912,44 @@ namespace moppe::game {
           ? std::max (1, (last_level - first_level) / max_levels)
           : 1;
 
-      struct EdgePt {
-        plan_position_t pos;
+      if (last_level < first_level)
+        return;
+
+      // Most cells cross only one or two contours. Bin each cell at
+      // the levels it straddles, preserving row order within each band,
+      // rather than walking all 16,384 cells again for every level.
+      static_assert (verts * verts <= 65536);
+      std::vector<std::vector<std::uint16_t>> bands (
+        1 + (last_level - first_level) / level_stride);
+      const auto below = [&] (ElevationChange h) {
+        return static_cast<int> (std::floor (ratio (h / interval)));
       };
-      std::unordered_map<std::uint64_t, std::size_t> key_to_node;
-      std::vector<EdgePt> nodes;
+      for (int r = 0; r < cells; ++r)
+        for (int c = 0; c < cells; ++c) {
+          const auto i = r * verts + c;
+          const auto j = i + verts;
+          if (!(dry[i] | dry[i + 1] | dry[j] | dry[j + 1]))
+            continue;
+          const auto [low, high] =
+            std::minmax ({ above[i], above[i + 1], above[j], above[j + 1] });
+          // Equality belongs to the high side of a marching square.
+          const auto top = std::min (last_level, below (high));
+          const auto start = std::max (0, below (low) + 1 - first_level);
+          for (int k = (start + level_stride - 1) / level_stride;
+               first_level + k * level_stride <= top;
+               ++k)
+            bands[k].push_back (static_cast<std::uint16_t> (i));
+        }
+
+      // Each lattice vertex owns the edge to its right and below. A
+      // level stamp lets adjacent cells share nodes without hashing
+      // endpoints or clearing the lookup table for every isoline.
+      struct Edge {
+        int level = 0;
+        int node = 0;
+      };
+      std::vector<Edge> edges (2 * verts * verts);
+      std::vector<plan_position_t> nodes;
       std::vector<std::array<int, 2>> adj;
 
       for (int lvl = first_level; lvl <= last_level; lvl += level_stride) {
@@ -704,7 +957,6 @@ namespace moppe::game {
         const bool is_index = (lvl % 5) == 0;
         const bool on_snow = iso > 0.64f * relief;
 
-        key_to_node.clear ();
         nodes.clear ();
         adj.clear ();
 
@@ -717,22 +969,20 @@ namespace moppe::game {
                                   meters_t bx,
                                   meters_t bz,
                                   ElevationChange vb) -> int {
-          const std::uint64_t k = edge_key (col, row, dir);
-          const auto it = key_to_node.find (k);
-          if (it != key_to_node.end ())
-            return static_cast<int> (it->second);
+          auto& edge = edges[2 * (row * verts + col) + dir];
+          if (edge.level == lvl)
+            return edge.node;
           const ElevationChange denom = vb - va;
           const proportion_t t =
             (mp_units::abs (denom) > 1e-6f * u::m
                ? std::clamp (ratio ((iso - va) / denom), 0.02f, 0.98f)
                : 0.5f) *
             proportion[one];
-          const std::size_t id = nodes.size ();
-          nodes.push_back ({ plan_position (ax + (bx - ax) * ratio (t),
-                                            az + (bz - az) * ratio (t)) });
+          edge = { lvl, static_cast<int> (nodes.size ()) };
+          nodes.push_back (plan_position (ax + (bx - ax) * ratio (t),
+                                          az + (bz - az) * ratio (t)));
           adj.push_back ({ -1, -1 });
-          key_to_node.emplace (k, id);
-          return static_cast<int> (id);
+          return edge.node;
         };
 
         auto link_nodes = [&] (int a, int b) {
@@ -748,92 +998,84 @@ namespace moppe::game {
           push (b, a);
         };
 
-        for (int r = 0; r < cells; ++r) {
+        for (const int i00 : bands[(lvl - first_level) / level_stride]) {
+          const int r = i00 / verts, c = i00 % verts;
           const meters_t zr = z0 + static_cast<float> (r) * step;
           const meters_t zr1 = zr + step;
-          const std::size_t row0 = static_cast<std::size_t> (r) * verts;
-          const std::size_t row1 = row0 + verts;
-          for (int c = 0; c < cells; ++c) {
-            const std::size_t i00 = row0 + static_cast<std::size_t> (c);
-            const std::size_t i10 = i00 + 1;
-            const std::size_t i01 = row1 + static_cast<std::size_t> (c);
-            const std::size_t i11 = i01 + 1;
-            if (!(dry[i00] | dry[i10] | dry[i01] | dry[i11]))
-              continue;
-            const ElevationChange v00 = above[i00];
-            const ElevationChange v10 = above[i10];
-            const ElevationChange v11 = above[i11];
-            const ElevationChange v01 = above[i01];
-            const int mask = ((v00 >= iso) ? 1 : 0) | ((v10 >= iso) ? 2 : 0) |
-                             ((v11 >= iso) ? 4 : 0) | ((v01 >= iso) ? 8 : 0);
-            if (mask == 0 || mask == 15)
-              continue;
+          const int i10 = i00 + 1, i01 = i00 + verts, i11 = i01 + 1;
+          const ElevationChange v00 = above[i00];
+          const ElevationChange v10 = above[i10];
+          const ElevationChange v11 = above[i11];
+          const ElevationChange v01 = above[i01];
+          const int mask = ((v00 >= iso) ? 1 : 0) | ((v10 >= iso) ? 2 : 0) |
+                           ((v11 >= iso) ? 4 : 0) | ((v01 >= iso) ? 8 : 0);
+          if (mask == 0 || mask == 15)
+            continue;
 
-            const meters_t xc = x0 + static_cast<float> (c) * step;
-            const meters_t xc1 = xc + step;
-            auto top = [&] () {
-              return get_edge_node (c, r, 0, xc, zr, v00, xc1, zr, v10);
-            };
-            auto right = [&] () {
-              return get_edge_node (c + 1, r, 1, xc1, zr, v10, xc1, zr1, v11);
-            };
-            auto bottom = [&] () {
-              return get_edge_node (c, r + 1, 0, xc, zr1, v01, xc1, zr1, v11);
-            };
-            auto left = [&] () {
-              return get_edge_node (c, r, 1, xc, zr, v00, xc, zr1, v01);
-            };
+          const meters_t xc = x0 + static_cast<float> (c) * step;
+          const meters_t xc1 = xc + step;
+          auto top = [&] () {
+            return get_edge_node (c, r, 0, xc, zr, v00, xc1, zr, v10);
+          };
+          auto right = [&] () {
+            return get_edge_node (c + 1, r, 1, xc1, zr, v10, xc1, zr1, v11);
+          };
+          auto bottom = [&] () {
+            return get_edge_node (c, r + 1, 0, xc, zr1, v01, xc1, zr1, v11);
+          };
+          auto left = [&] () {
+            return get_edge_node (c, r, 1, xc, zr, v00, xc, zr1, v01);
+          };
 
-            switch (mask) {
-            case 1:
-            case 14:
-              link_nodes (left (), top ());
-              break;
-            case 2:
-            case 13:
-              link_nodes (top (), right ());
-              break;
-            case 3:
-            case 12:
-              link_nodes (left (), right ());
-              break;
-            case 4:
-            case 11:
-              link_nodes (right (), bottom ());
-              break;
-            case 5: {
-              const ElevationChange mid = 0.25f * (v00 + v10 + v11 + v01);
-              if (mid >= iso) {
-                link_nodes (left (), bottom ());
-                link_nodes (top (), right ());
-              } else {
-                link_nodes (left (), top ());
-                link_nodes (right (), bottom ());
-              }
-              break;
-            }
-            case 6:
-            case 9:
-              link_nodes (top (), bottom ());
-              break;
-            case 7:
-            case 8:
+          switch (mask) {
+          case 1:
+          case 14:
+            link_nodes (left (), top ());
+            break;
+          case 2:
+          case 13:
+            link_nodes (top (), right ());
+            break;
+          case 3:
+          case 12:
+            link_nodes (left (), right ());
+            break;
+          case 4:
+          case 11:
+            link_nodes (right (), bottom ());
+            break;
+          case 5: {
+            const ElevationChange mid = 0.25f * (v00 + v10 + v11 + v01);
+            if (mid >= iso) {
               link_nodes (left (), bottom ());
-              break;
-            case 10: {
-              const ElevationChange mid = 0.25f * (v00 + v10 + v11 + v01);
-              if (mid >= iso) {
-                link_nodes (left (), top ());
-                link_nodes (right (), bottom ());
-              } else {
-                link_nodes (left (), bottom ());
-                link_nodes (top (), right ());
-              }
-              break;
+              link_nodes (top (), right ());
+            } else {
+              link_nodes (left (), top ());
+              link_nodes (right (), bottom ());
             }
-            default:
-              break;
+            break;
+          }
+          case 6:
+          case 9:
+            link_nodes (top (), bottom ());
+            break;
+          case 7:
+          case 8:
+            link_nodes (left (), bottom ());
+            break;
+          case 10: {
+            const ElevationChange mid = 0.25f * (v00 + v10 + v11 + v01);
+            if (mid >= iso) {
+              link_nodes (left (), top ());
+              link_nodes (right (), bottom ());
+            } else {
+              link_nodes (left (), bottom ());
+              link_nodes (top (), right ());
             }
+            break;
+          }
+          default:
+            break;
           }
         }
 
@@ -850,7 +1092,7 @@ namespace moppe::game {
           int cur = start;
           while (cur >= 0 && !visited[cur]) {
             visited[cur] = 1;
-            line.points.push_back (nodes[cur].pos);
+            line.points.push_back (nodes[cur]);
             int next = -1;
             if (adj[cur][0] >= 0 && adj[cur][0] != prev)
               next = adj[cur][0];
@@ -928,19 +1170,31 @@ namespace moppe::game {
       return box;
     };
     reaches.clear ();
-    for (const auto& reach : rivers.reaches)
-      reaches.push_back (bounds (reach.alignment.points,
-                                 [] (const auto& p) { return p.place; }));
+    reaches.reserve (rivers.reaches.size ());
+    for (const auto& reach : rivers.reaches) {
+      // At overview scales most tributaries are too small to draw.
+      // Reject them without paging through their entire alignments.
+      square_meters_t peak {};
+      const auto box = bounds (reach.alignment.points, [&] (const auto& p) {
+        peak = std::max (peak, p.contributing_area);
+        return p.place;
+      });
+      reaches.push_back ({ box, peak });
+    }
     ways.clear ();
     for (const auto& road : roads.roads)
       ways.push_back (bounds (road.points, std::identity {}));
   }
 
   bool MapCurveBounds::Box::outside (const MapViewTransform& view) const {
+    return outside (view, map_vec::view_padding (view));
+  }
+
+  bool MapCurveBounds::Box::outside (const MapViewTransform& view,
+                                     meters_t pad) const {
     if (view.whole_world)
       return false;
     const auto d = map_vec::wrap_delta (center - view.center, view.period);
-    const auto pad = map_vec::view_padding (view);
     // Across half a lap the shortest segment can leave the raw bounds.
     // In that axis let the exact per-segment test decide.
     const auto misses =
@@ -1047,65 +1301,22 @@ namespace moppe::game {
                                                                      : 1;
     const int way_smooth_passes = view.span_x <= 5000.0f * u::m ? 3 : 1;
 
-    // 1. Subtle coordinate grid hairlines (north-up survey sheet only).
-    if (include_grid) {
-      const meters_t kilometre = 1000.0f * u::m;
-      meters_t grid_step = kilometre;
-      if (view.span_x <= 1200.0f * u::m)
-        grid_step = 250.0f * u::m;
-      else if (view.span_x <= 2600.0f * u::m)
-        grid_step = 500.0f * u::m;
-      else if (view.span_x <= 14000.0f * u::m)
-        grid_step = 1000.0f * u::m;
-      else if (view.span_x <= 32000.0f * u::m)
-        grid_step = 2000.0f * u::m;
-      else if (view.span_x <= 60000.0f * u::m)
-        grid_step = 5000.0f * u::m;
-      else
-        grid_step = 10000.0f * u::m;
-
-      const meters_t west = x_of (view.center) - 0.5f * view.span_x;
-      const meters_t north = z_of (view.center) - 0.5f * view.span_z;
-      const float g_alpha = opacity_value (0.18f * view.alpha);
-      const float hw = 0.28f;
-
-      const int first_x =
-        static_cast<int> (std::ceil (ratio (west / grid_step)));
-      const int last_x = static_cast<int> (
-        std::floor (ratio ((west + view.span_x) / grid_step)));
-      for (int i = first_x; i <= last_x; ++i) {
-        const meters_t dx =
-          static_cast<float> (i) * grid_step - x_of (view.center);
-        const ScreenPt a = project (view, dx, -0.5f * view.span_z);
-        const ScreenPt b = project (view, dx, 0.5f * view.span_z);
-        curves.add_line (points_value (a.x),
-                         points_value (a.y),
-                         points_value (b.x),
-                         points_value (b.y),
-                         hw,
-                         grid_ink,
-                         g_alpha,
-                         view.clip);
-      }
-      const int first_z =
-        static_cast<int> (std::ceil (ratio (north / grid_step)));
-      const int last_z = static_cast<int> (
-        std::floor (ratio ((north + view.span_z) / grid_step)));
-      for (int i = first_z; i <= last_z; ++i) {
-        const meters_t dz =
-          static_cast<float> (i) * grid_step - z_of (view.center);
-        const ScreenPt a = project (view, -0.5f * view.span_x, dz);
-        const ScreenPt b = project (view, 0.5f * view.span_x, dz);
-        curves.add_line (points_value (a.x),
-                         points_value (a.y),
-                         points_value (b.x),
-                         points_value (b.y),
-                         hw,
-                         grid_ink,
-                         g_alpha,
-                         view.clip);
-      }
-    }
+    if (include_grid)
+      map_grid::each_line (view,
+                           [&] (bool,
+                                int,
+                                meters_t,
+                                const map_grid::Line& line,
+                                const map_grid::Line&) {
+                             curves.add_line (points_value (line.a.x),
+                                              points_value (line.a.y),
+                                              points_value (line.b.x),
+                                              points_value (line.b.y),
+                                              .28f,
+                                              grid_ink,
+                                              opacity_value (.18f * view.alpha),
+                                              view.clip);
+                           });
 
     // 2. Rivers: tapered analytic quadratic Béziers with two-pass bank casing
     // so every confluence blends seamlessly.
@@ -1118,18 +1329,25 @@ namespace moppe::game {
       std::max (0.65f, ratio ((view.span_x * view.span_z) / ordinary_area));
     const square_meters_t min_area = least_area * area_scale;
 
+    // The relief already carries the flooded area. Keep the centreline
+    // fine enough to read a crossing even on a compact route preview.
+    // Drainage area distinguishes tributaries from the main channel.
     const auto river_half = [&] (square_meters_t area) {
-      const float base = 0.55f + 0.65f * zoom_t;
-      const float extra = (0.26f + 0.34f * zoom_t) *
-                          std::log2 (std::max (1.0f, ratio (area / min_area)));
-      return std::clamp (base + extra, 0.50f, 3.6f) * u::pt;
+      const auto orders = std::log2 (std::max (1.f, ratio (area / min_area)));
+      const auto fine = .42f + .18f * zoom_t;
+      const auto broad = 1.18f + .68f * zoom_t;
+      return std::min (fine + (.115f + .105f * zoom_t) * orders, broad) * u::pt;
     };
 
     std::vector<plan_position_t> reach_pts;
     std::vector<points_t> reach_hw;
+    // Unprojecting the four corners is a property of the lens, shared
+    // by the tens of thousands of reaches on a single sheet.
+    const auto padding = view_padding (view);
     for (std::size_t k = 0; k < rivers.reaches.size (); ++k) {
       if (bounds && k < bounds->reaches.size () &&
-          bounds->reaches[k].outside (view))
+          (bounds->reaches[k].peak_area < min_area ||
+           bounds->reaches[k].outside (view, padding)))
         continue;
       const auto& reach = rivers.reaches[k];
       const auto& pts = reach.alignment.points;
@@ -1137,14 +1355,6 @@ namespace moppe::game {
         continue;
       reach_pts.clear ();
       reach_hw.clear ();
-      bool any_above = false;
-      for (const auto& pt : pts) {
-        if (pt.contributing_area >= min_area)
-          any_above = true;
-      }
-      if (!any_above)
-        continue;
-
       // Split reach into sub-runs that meet the area threshold.
       std::size_t i = 0;
       while (i < pts.size ()) {
@@ -1178,14 +1388,14 @@ namespace moppe::game {
                                 simp,
                                 closed,
                                 river_bank_ink,
-                                0.58f * view.alpha,
+                                .40f * view.alpha,
                                 view.clip,
-                                (0.35f + 0.18f * zoom_t) * u::pt);
+                                (.19f + .10f * zoom_t) * u::pt);
             emit_spline_curves (river_cores,
                                 simp,
                                 closed,
                                 river_ink,
-                                0.94f * view.alpha,
+                                (.82f - .12f * zoom_t) * view.alpha,
                                 view.clip);
           });
       }
@@ -1228,18 +1438,26 @@ namespace moppe::game {
     render::CurveList road_fills;
     render::CurveList highway_casings;
     render::CurveList highway_fills;
-    const points_t highway_fill_hw = (1.05f + 0.92f * zoom_t) * u::pt;
-    const points_t highway_case_hw = (1.68f + 1.18f * zoom_t) * u::pt;
-    const points_t road_fill_hw = (0.78f + 0.72f * zoom_t) * u::pt;
-    const points_t road_case_hw = (1.32f + 0.96f * zoom_t) * u::pt;
-    const points_t track_fill_hw = (0.56f + 0.45f * zoom_t) * u::pt;
-    const points_t track_case_hw = (0.94f + 0.62f * zoom_t) * u::pt;
+    // Broaden the ink with the real pavement at street scale.
+    // The navigator trades the footpath hierarchy for a visible lane.
+    const auto weight = view.navigator ? 1.24f : 1.f;
+    const auto highway_fill_hw = std::max (
+      weight * (1.05f + .92f * zoom_t) * u::pt, 3.65f * u::m * view.scale);
+    const auto highway_case_hw =
+      highway_fill_hw + (.63f + .26f * zoom_t) * u::pt;
+    const auto road_fill_hw = std::max (weight * (.78f + .72f * zoom_t) * u::pt,
+                                        2.8f * u::m * view.scale);
+    const auto road_case_hw = road_fill_hw + (.54f + .24f * zoom_t) * u::pt;
+    const auto track_fill_hw = std::max (
+      weight * (.56f + .45f * zoom_t) * u::pt, 1.65f * u::m * view.scale);
+    const auto track_case_hw = track_fill_hw + (.38f + .17f * zoom_t) * u::pt;
     const points_t trail_hw = (0.54f + 0.30f * zoom_t) * u::pt;
     const points_t footpath_hw = (0.44f + 0.22f * zoom_t) * u::pt;
     const points_t old_road_hw = (0.65f + 0.35f * zoom_t) * u::pt;
 
     for (std::size_t k = 0; k < roads.roads.size (); ++k) {
-      if (bounds && k < bounds->ways.size () && bounds->ways[k].outside (view))
+      if (bounds && k < bounds->ways.size () &&
+          bounds->ways[k].outside (view, padding))
         continue;
       const auto& road = roads.roads[k];
       if (road.points.size () < 2)
@@ -1404,6 +1622,20 @@ namespace moppe::game {
     }
   }
 
+  void map_vec::draw_paving (render::DrawList& dl,
+                             const MapViewTransform& view,
+                             const MapStructures& sites) {
+    if (view.span_x >= 2000.f * u::m || view.scale <= decltype (view.scale) {})
+      return;
+    const auto reach = view.reach ();
+    const StructureInk ink { dl, view };
+    dl.begin (render::Prim::Triangles);
+    for (const auto& fp : sites.footprints)
+      if (fp.kind == MapStructures::Footprint::Kind::Paving)
+        ink.footprint (fp, reach);
+    dl.end ();
+  }
+
   void draw_map_structures (render::DrawList& dl,
                             const MapViewTransform& view,
                             const MapStructures* structures,
@@ -1448,89 +1680,15 @@ namespace moppe::game {
 
     const opacity_t a = view.alpha;
 
-    if (structures && !structures->railway.empty ()) {
-      points_t x {}, y {};
-      bool visible = false;
-      for (std::size_t i = 0; i < structures->railway.size (); ++i) {
-        const auto ax = x, ay = y;
-        const bool last = visible;
-        visible = place_pt (structures->railway[i], x, y);
-        // A sheet edge breaks the stroke, including the wrap at a seam.
-        if (!last || !visible ||
-            hypot (x - ax, y - ay) > 13.0f * u::m * view.scale)
-          continue;
-        dl.color (DisplayColor (.45f, .09f, .08f), opacity_value (a));
-        dl.line (points_value (ax),
-                 points_value (ay),
-                 points_value (x),
-                 points_value (y),
-                 2.3f);
-        if (i % 2) {
-          dl.color (marking_ink, opacity_value (a));
-          dl.line (points_value (ax),
-                   points_value (ay),
-                   points_value (x),
-                   points_value (y),
-                   1.0f);
-        }
-      }
-    }
-    if (structures && !structures->footprints.empty ()) {
-      const bool show_small_buildings = view.span_x <= 18000.0f * u::m;
-      for (const MapStructures::Footprint& fp : structures->footprints) {
-        using Kind = MapStructures::Footprint::Kind;
-        if (!show_small_buildings && fp.kind == Kind::Building)
-          continue;
-        points_t cx {}, cy {};
-        if (!place_pt (fp.center, cx, cy))
-          continue;
-        const plan_direction_t dir = screen_dir (fp.forward);
-        const points_t hw = fp.half_width * view.scale;
-        const points_t hl = fp.half_length * view.scale;
-        switch (fp.kind) {
-        case Kind::Building: {
-          const points_t bhw = std::max (hw, 1.5f * u::pt);
-          const points_t bhl = std::max (hl, 1.8f * u::pt);
-          dl.color (building_shadow_ink, opacity_value (0.42f * a));
-          draw_oriented_rect (
-            dl, cx + 0.9f * u::pt, cy + 1.0f * u::pt, dir, bhw, bhl);
-          dl.color (building_roof_ink, opacity_value (0.96f * a));
-          draw_oriented_rect (dl, cx, cy, dir, bhw, bhl);
-          break;
-        }
-        case Kind::Runway: {
-          const points_t rhw = std::max (hw, 2.0f * u::pt);
-          const points_t rhl = std::max (hl, 6.5f * u::pt);
-          dl.color (tarmac_ink, opacity_value (0.96f * a));
-          draw_oriented_rect (dl, cx, cy, dir, rhw, rhl);
-          dl.color (marking_ink, opacity_value (0.88f * a));
-          const points_t line_hl = std::max (0.0f * u::pt, rhl - 1.8f * u::pt);
-          dl.line (points_value (cx - plan_value (dir).x () * line_hl),
-                   points_value (cy - plan_value (dir).z () * line_hl),
-                   points_value (cx + plan_value (dir).x () * line_hl),
-                   points_value (cy + plan_value (dir).z () * line_hl),
-                   0.65f);
-          break;
-        }
-        case Kind::Pad: {
-          const points_t pr = std::max (std::max (hw, hl), 2.4f * u::pt);
-          dl.color (concrete_pad_ink, opacity_value (0.95f * a));
-          draw_disc (dl, cx, cy, pr);
-          if (pr >= 3.0f * u::pt) {
-            dl.color (marking_ink, opacity_value (0.88f * a));
-            draw_ring (dl, cx, cy, pr * 0.68f, 0.75f * u::pt);
-          }
-          break;
-        }
-        case Kind::Pier: {
-          const points_t phw = std::max (hw, 1.0f * u::pt);
-          const points_t phl = std::max (hl, 2.2f * u::pt);
-          dl.color (pier_ink, opacity_value (0.95f * a));
-          draw_oriented_rect (dl, cx, cy, dir, phw, phl);
-          break;
-        }
-        }
-      }
+    if (structures && view.scale > decltype (view.scale) {}) {
+      const auto reach = view.reach () + 10.f * u::pt / view.scale;
+      const StructureInk ink { dl, view };
+      dl.begin (render::Prim::Triangles);
+      ink.railway (structures->railway, reach);
+      for (const auto& fp : structures->footprints)
+        if (fp.kind != MapStructures::Footprint::Kind::Paving)
+          ink.footprint (fp, reach);
+      dl.end ();
     }
 
     // Crisp surveyor triangulation triangles for peak sanctuaries.

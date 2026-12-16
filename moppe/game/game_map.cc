@@ -1,0 +1,184 @@
+#include <moppe/game/game.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace moppe::game {
+  void MoppeGame::mark_destination (plan_position_t at, std::string name) {
+    auto& map = m_heads_up.map;
+    const auto from = plan (session ().subject_position ());
+    at = terrain::nearest_image (at, from, map.period ());
+    map.set_waypoint (at, name.empty () ? "Pinned spot" : std::move (name));
+    update_destination (true);
+  }
+
+  void MoppeGame::update_destination (bool refresh) {
+    auto& nav = m_heads_up.navigator;
+    const auto& map = m_heads_up.map;
+    const auto& road = m_point.road;
+    if (!map.waypoint () || map.waypoint_name ().empty () ||
+        (road && road->route && road->route == map.route ())) {
+      m_trips.withdraw ();
+      nav.draft.reset ();
+      return;
+    }
+    m_trips.update (m_signs.graph (),
+                    generated_world ().roads (),
+                    map.period (),
+                    plan (session ().subject_position ()),
+                    logic ().m_doing,
+                    map.waypoint (),
+                    map.waypoint_name (),
+                    refresh);
+    nav.draft = m_trips.current ();
+  }
+
+  bool MoppeGame::ride_to (Directions::Way route) {
+    const auto mode = logic ().m_doing;
+    if (mode.way != Doing::Way::driving ||
+        machine_kind (mode.machine).medium != Medium::land)
+      return false;
+    const auto ground = world_ground ();
+    auto ride = RoadRide::from_post (route, ground.period ());
+    if (!ride)
+      return false;
+    // A drive requested in the atlas also works from mouse look. It
+    // starts in the view where the player can take the bars or stop.
+    auto& p = m_point;
+    p.enabled = m_pointer_free = true;
+    p.hovering = p.orbiting = p.released = false;
+    p.cancel_route ();
+    p.road = std::move (ride);
+    const auto first = route->line.points.front ();
+    p.target = PointTarget { ground.on_ground (first), {} };
+    p.last_click = -1.f * u::s;
+    p.fast = false;
+    logic ().m_cam_mode = CAM_CHASE;
+    m_live_input.clear ();
+    m_heads_up.map.set_route (route);
+    update_destination ();
+    m_heads_up.navigator.follow ();
+    m_heads_up.map.show (MapSheet::View::Closed);
+    m_heads_up.map_pointer.reset ();
+    m_heads_up.map_dragging = false;
+    m_letters.address (route);
+    point_route ();
+    sync_pointer_capture ();
+    return true;
+  }
+
+  void MoppeGame::accept_destination () {
+    const auto seen = m_heads_up.navigator.shown ();
+    update_destination ();
+    if (!m_trips.reply (seen, TripPlanner::Answer::ride))
+      return;
+    auto route = seen->plan.route;
+    const auto from = plan (session ().subject_position ());
+    const auto period = world_ground ().period ();
+    if (length (terrain::torus_offset (seen->from, from, period)) >
+        3.f * u::m) {
+      // A junction can pass while the player studies the map. Refresh
+      // at the real position before replacing that driver.
+      route = plan_drive (m_signs.graph (),
+                          generated_world ().roads (),
+                          period,
+                          from,
+                          seen->at,
+                          seen->name)
+                .route;
+    }
+    if (!route || !ride_to (std::move (route)))
+      update_destination (true);
+  }
+
+  bool MoppeGame::map_button (platform::PointerButton button,
+                              bool down,
+                              points_t x,
+                              points_t y) {
+    using Button = platform::PointerButton;
+    using Hit = Navigator::Hit;
+    auto& ui = m_heads_up;
+    auto& nav = ui.navigator;
+    const auto& map = ui.map;
+    const auto safe = platform::safe_insets ();
+    const auto sx = x - safe.left, sy = y - safe.top;
+    if (button != Button::Primary)
+      return false;
+    const auto hit = nav.hit (sx, sy);
+    if (down && hit != Hit::outside && (map.open () || map.expanded ())) {
+      switch (hit) {
+      case Hit::collapse:
+        handle_key (platform::Key::M, true, false);
+        return true;
+      case Hit::maximize:
+        handle_key (platform::Key::Enter, true, false);
+        return true;
+      case Hit::center:
+        nav.follow ();
+        return true;
+      case Hit::dismiss:
+        update_destination ();
+        if (m_trips.reply (nav.shown (), TripPlanner::Answer::remove)) {
+          ui.map.clear_waypoint ();
+          nav.draft.reset ();
+        }
+        return true;
+      case Hit::accept:
+        accept_destination ();
+        return true;
+      case Hit::frame:
+        return true;
+      default:
+        break;
+      }
+    }
+    if (map.open () ||
+        (map.expanded () && (hit == Hit::ground || ui.map_dragging))) {
+      if (down) {
+        ui.map_dragging = true;
+        ui.map_drag_travel = {};
+        ui.map_press = nav.pick (map, sx, sy);
+        // A stroke on a large map covers real ground on either side
+        // of a road. Snap within a few *visible* points, never a town
+        // or a deliberate pin further into the woods.
+        if (ui.map_press && ui.map_press->name.empty () &&
+            !ui.map_press->remove &&
+            logic ().m_doing.way == Doing::Way::driving) {
+          const auto& view = nav.view ();
+          const auto radius =
+            std::clamp (12.f * u::pt / view.scale, 2.f * u::m, 600.f * u::m);
+          const auto lane = snap_road (m_signs.graph (),
+                                       generated_world ().roads (),
+                                       map.period (),
+                                       ui.map_press->at,
+                                       radius);
+          if (lane) {
+            const auto ink = view.project (*lane);
+            if (hypot (sx - ink.x, sy - ink.y) < 5.2f * u::pt)
+              ui.map_press->at = *lane;
+          }
+        }
+      } else {
+        const auto click = ui.map_dragging && ui.map_drag_travel < 6.f * u::pt;
+        ui.map_dragging = false;
+        const auto place = std::exchange (ui.map_press, std::nullopt);
+        if (click && place) {
+          if (place->remove) {
+            ui.map.clear_waypoint ();
+            update_destination ();
+          } else {
+            mark_destination (place->at, place->name);
+          }
+        }
+      }
+      return true;
+    }
+    if (down && !map.open () && ui.on_chart (x, y)) {
+      if (!map.expanded ())
+        handle_key (platform::Key::M, true, false);
+      return true;
+    }
+    return false;
+  }
+}

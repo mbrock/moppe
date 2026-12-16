@@ -63,13 +63,18 @@ namespace moppe::game {
         .script = !walk.empty () && walk != "ice" && walk != "ski" &&
                   (logic ().m_doing == Doing::on_foot () || walk == "bump" ||
                    walk == "trailer" || walk == "boat-fish"),
-        .demo = DemoPilot::active () });
+        .demo = DemoPilot::active (),
+        .dialog = dialog_open (),
+        .reading_map = m_heads_up.map.open () });
   }
 
   bool MoppeGame::overlay_open () const {
-    return m_heads_up.map.open () || m_heads_up.wheel.open () ||
-           m_customizer.open () || m_heads_up.multiplayer_open ||
-           m_phone.open () || m_terminal.open ();
+    return m_heads_up.map.open () || dialog_open ();
+  }
+
+  bool MoppeGame::dialog_open () const {
+    return m_heads_up.wheel.open () || m_customizer.open () ||
+           m_heads_up.multiplayer_open || m_phone.open () || m_terminal.open ();
   }
 
   void MoppeGame::tick (seconds_t interval) {
@@ -358,6 +363,7 @@ namespace moppe::game {
                             &around);
     observe_letter (looking);
     handle_session_result (advance);
+    update_destination ();
     step_equipment (input, dt, was_holding_hose);
     tick_falling_tree (dt);
     finish_camera (dt);

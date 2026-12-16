@@ -16,6 +16,8 @@
 #include <moppe/game/bridge_render.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/companionship.hh>
+#include <moppe/game/cruise_camera.hh>
+#include <moppe/game/cursor.hh>
 #include <moppe/game/customizer.hh>
 #include <moppe/game/demo_pilot.hh>
 #include <moppe/game/fingerposts.hh>
@@ -125,6 +127,8 @@ namespace moppe {
       void return_to_earth ();
       void check_lunar_transfer (const InputFrame& input, seconds_t dt);
 
+      bool draws_cursor () const override;
+      void cursor_position (std::optional<platform::CursorPosition>) override;
       void
       pointer_move (points_t x, points_t y, points_t dx, points_t dy) override;
       void pointer_button (platform::PointerButton button,
@@ -245,6 +249,15 @@ namespace moppe {
       void multiplayer_point (points_t x, points_t y, bool click);
       void step_multiplayer (int delta);
       void close_map_search ();
+      void mark_destination (plan_position_t at, std::string name);
+      bool ride_to (Directions::Way route);
+      TripPlanner m_trips;
+      void update_destination (bool refresh = false);
+      void accept_destination ();
+      bool map_button (platform::PointerButton button,
+                       bool down,
+                       points_t x,
+                       points_t y);
       void teleport_from_map (plan_position_t target);
       void close_phone ();
       PhoneContext phone_context () const;
@@ -262,6 +275,7 @@ namespace moppe {
       void tick (seconds_t interval) override;
 
       PlayPlan play_plan () const;
+      bool dialog_open () const;
       bool overlay_open () const;
       void tick_simulation (seconds_t interval);
       void tick_wheel (seconds_t dt);
@@ -372,7 +386,7 @@ namespace moppe {
 
       void revive ();
       void sync_pointer_capture () const;
-      bool wheel_point (points_t x, points_t y, bool tap);
+      ActionWheel::Hit wheel_hit (points_t x, points_t y) const;
       void handle_key (platform::Key k, bool down, bool pad);
       void wheel_key (platform::Key key, bool pad);
       void finish_wheel (std::optional<WheelAction> action = {});
@@ -478,6 +492,8 @@ namespace moppe {
       // L remembers the control preference even on a flight or a switch
       // to first person. Those views temporarily take the pointer.
       bool m_pointer_free = false;
+      std::optional<platform::CursorPosition> m_cursor;
+      CursorCue m_cursor_cue = CursorCue::point;
       struct PointTarget {
         position_t at;
         std::optional<Subject> item;
@@ -509,6 +525,7 @@ namespace moppe {
         RouteProgress progress;
         RidePull pull;
         RideSteering steering;
+        CruiseCamera vistas;
         std::optional<RoadRide> road;
         std::optional<RoadLead> lead;
         std::optional<RideStop> stopping;
@@ -538,7 +555,7 @@ namespace moppe {
       bool target_present (const PointTarget&) const;
       bool interaction_present () const;
       void open_pack (bool pad);
-      void finish_interaction (bool accept);
+      void finish_interaction (bool accept, bool depart = false);
       bool can_point () const;
       void point_focus (FrameViewInput& input) const;
       bool point_view () const;

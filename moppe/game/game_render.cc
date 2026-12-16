@@ -260,11 +260,48 @@ namespace moppe {
         m_heads_up.draw (r, hud, m_opening, frame);
         if (letter)
           draw_letter (r, top);
+        auto tip = m_cursor;
+        if (!tip && m_point.hovering &&
+            (m_point.reel || (m_point.cruise && !m_point.cue)))
+          tip = platform::CursorPosition { m_point.x, m_point.y };
+        const bool drag = m_heads_up.map_dragging || m_point.pull.dragging;
+        const auto chart_action = [&] () {
+          if (!tip || m_heads_up.map.search)
+            return false;
+          const auto& nav = m_heads_up.navigator;
+          const auto safe = platform::safe_insets ();
+          const auto x = tip->x - safe.left, y = tip->y - safe.top;
+          using Hit = Navigator::Hit;
+          const auto hit = nav.hit (x, y);
+          if (hit == Hit::ground || hit == Hit::outside)
+            return m_heads_up.map.open () || m_heads_up.map.expanded ()
+                     ? nav.targets.find (x, y) != nullptr
+                     : m_heads_up.on_chart (tip->x, tip->y);
+          return hit != Hit::frame;
+        };
+        const bool action = chart_action ();
+        m_cursor_cue = drag     ? CursorCue::drag
+                       : action ? CursorCue::choose
+                                : CursorCue::point;
         if (m_point.enabled) {
           m_point.view = frame.camera;
           if (frame.visibility.game_hud &&
               (!m_heads_up.hud.hidden () || m_heads_up.wheel.open ()))
             draw_pointer (r, frame.camera, top + hud.caption_top);
+        }
+        // Last in the native drawable. The hotspot includes the safe
+        // insets already, even with a reduced scene render scale.
+        if (tip && !m_point.orbiting && draws_cursor () &&
+            (overlay_open () ||
+             (frame.visibility.game_hud && !m_heads_up.hud.hidden ()))) {
+          // A modal dial owns the pointer even above an actionable landmark.
+          if (m_heads_up.wheel.open ())
+            m_cursor_cue =
+              wheel_hit (tip->x, tip->y) ? CursorCue::choose : CursorCue::point;
+          auto& cursors = m_heads_up.curves;
+          cursors.clear ();
+          append_cursor (cursors, tip->x, tip->y, m_cursor_cue);
+          r.draw_hud_curves (cursors);
         }
       }
       {

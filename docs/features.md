@@ -11,7 +11,8 @@ build, test, and change the code; read this when working on a feature.
   to keep spans within 12 m of the ground or water, taking a detour where
   possible. Deep valleys can require taller spans to keep grades within 4%.
   Switchback stairs connect the platforms to the street.
-  On the map (`M`), press `Enter` and type `alstad` to find the other city.
+  Press `M` to expand the map, `Enter` for the atlas, then `Enter` again
+  and type `alstad` to find the other city.
   `Tab` sets a waypoint there and `Enter` takes you there directly.
   Stand under the platform canopy and press `F` to skip to the last five
   seconds of the wait in solo play. `F` boards during the 12-second stop.
@@ -132,9 +133,12 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_CUSTOMIZER=off` skips it. `MOPPE_CUSTOMIZER_DEMO=1` stages a
   broad hiker with swept copper hair, sunglasses and a honey-coloured
   neckerchief beside a red pickup.
-- Desktop play opens in the raised point-and-click view. A pale
-  ring follows the mouse across the ground. Click to walk or drive,
-  double-click to run or drive faster. Gold marks the destination.
+- Desktop play opens in the raised point-and-click view. Aim with the
+  tip of the compass needle. Its centre turns gold over actions and
+  red when an action is blocked. A pale ring follows the slope under
+  the mouse. Click to walk or drive, double-click to run or drive faster.
+  The destination glows gold. Moving a gamepad or switching to mouse
+  look hides the needle.
   Click a vehicle, mushroom or nest with eggs. The lens turns and
   zooms in beside a small brass dial. Choose the top icon to walk over
   and act, the glasses for field notes or the footprints to walk there
@@ -182,13 +186,14 @@ build, test, and change the code; read this when working on a feature.
   Looking around keeps the route. WASD takes over at any time.
   Smaller cars can make a three-point turn. Once you let go of the
   pin they can also reverse to park. They brake for obstacles behind.
-  Click a **fingerpost** or select its Q caption on foot. Each board
-  shows a bearing, surface, distance and a north-up sketch of its route.
-  Choose **Show on map** to frame the route and keep its destination
-  pinned. Left-click the pin to clear it. On a land vehicle, choose
-  **Ride to** for a continuous road. Use the arrow keys, scroll wheel or
-  stick to browse. WASD still rides away. The rider gives way to buses
-  and other players and resumes when the lane clears.
+  Click a **fingerpost** or select its Q caption on foot. Hover over
+  each place to see the route on the map. The gold **Ride to** button
+  sets off straight away on a land vehicle. **Ride near** gives the
+  distance left on foot from the last reachable road. You can also
+  open a name for details or choose **Show on map** to keep the route
+  and pin. Use the arrow keys, scroll wheel or stick to browse. WASD
+  takes over. The rider gives way to buses and other players and resumes
+  when the lane clears.
   Picks reach 55 m from the camera. Detours use local collision and
   terrain samples, so a tight turn, a bog or a steep slope may still
   need manual steering. See [Adventure view](adventure.md).
@@ -519,20 +524,22 @@ build, test, and change the code; read this when working on a feature.
     straight to the new world question. To exercise the menu in a capture,
     use `tools/record /tmp/keys.mp4 play --seconds 4 --control 'tap Escape'
     'wait 1' 'tap Right' 'wait .4' 'tap Enter'`.
-- The map: `M` unfolds a sheet of the whole world over the view, `M`
-  again looks closer at the 1.8 km round the walker, and a third (or
-  `Esc`) folds it away; a small `M Map` keycap beside the chart says
-  so. It is painted once per world on the CPU
-  (`moppe/game/relief_map.*`: relief shaded from the north-west, forest
-  green, brown contours every 10 m, water, rivers by their catchments,
-  a kilometre grid, the trail in red dashes) and set on paper with a
-  scale, spot heights, and marks for the walker, the fleet, companions,
-  camp and the trailhead (`moppe/game/map_sheet.*`).
-  In either map view, press `Enter` and type part of a name such as
-  `airfield` or `fire truck`. Use the up and down arrows to browse matches.
-  `Enter` teleports you to the highlighted result, `Tab` sets a waypoint
-  there, and `Esc` cancels the search. You can type `a` for å or ä and
-  `o` for ö.
+- Press `M` or click the little chart to expand it in the corner.
+  The road stays in view. Click a place name or a spot on the map for
+  directions. Drag to pan, scroll over the map to zoom and click the
+  arrow to follow the rider again. The corner button or `Enter` opens
+  the atlas. Press `M` or `Esc` to fold it back one step at a time.
+  Viewing the map and previewing a new route let the current ride
+  continue. Choose the gold button to change destination. A pin set on
+  foot gets driving directions when you mount a land vehicle.
+  - Close views tilt into the landscape. Roads, rivers, railways and
+    buildings follow the relief. On a planned ride the chart shows the
+    remaining distance by road and the next turn near a junction.
+  - In the atlas, press `Enter` and type part of a name such as
+    `airfield` or `fire truck`. Browse with up and down. `Enter` previews
+    the route or centres the result. `Tab` sets the pin without moving the
+    map. `Esc` cancels the search. Use `a` for å or ä and `o` for ö.
+    Right-clicking the atlas still teleports the player.
 - Press `§` or `` ` `` (the key under Esc) for the vehicle wheel on foot, on a
   pogo stick or in a vehicle. `A` and `D` switch between Road & trail,
   Work and Travel. Use `W` and `S` or the arrow keys to pick a silhouette.
@@ -831,6 +838,8 @@ build, test, and change the code; read this when working on a feature.
   a crest once it comes into sight. Stopped buses keep their beams low.
   Try `MOPPE_WEATHER=mist tools/record OUT.mp4 caddy --clock 21.5` or add
   `MOPPE_RIDE_CAMERA=front` to watch the beams from ahead.
+  As the sun comes up, light reflected from the road fades while
+  the lamp faces stay visible. Mist and rain keep more of the glow.
   Surfaces look up nearby lamps in 16 m cells. The half-resolution shafts
   pass samples the stretch of each beam between the eye and the visible
   surface. Lamps don't cast their own shadows.

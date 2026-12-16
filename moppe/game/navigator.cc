@@ -1,0 +1,953 @@
+#include <moppe/game/navigator.hh>
+
+#include <moppe/game/generated_world.hh>
+#include <moppe/game/heads_up.hh>
+#include <moppe/game/map_vectors_ink.hh>
+#include <moppe/game/trail_drive.hh>
+#include <moppe/gfx/signal.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <numbers>
+
+namespace moppe::game {
+  namespace navigation {
+    using namespace mp_units;
+    using Hit = Navigator::Hit;
+    using render::TextAlign;
+
+    constexpr auto smallest_span = 115.f * u::m;
+
+    ChartBox around (points_t x, points_t y, points_t radius) {
+      return { x - radius, y - radius, x + radius, y + radius };
+    }
+
+    auto corners (ChartBox box) {
+      return render::CurveClip::rect (points_value (box.left),
+                                      points_value (box.top),
+                                      points_value (box.right),
+                                      points_value (box.bottom));
+    }
+
+    MapViewTransform camera (ChartBox glass,
+                             plan_position_t center,
+                             plan_extent_t period,
+                             meters_t span,
+                             radians_t heading,
+                             proportion_t tilt,
+                             proportion_t anchor) {
+      const auto dx = std::sin (radians_value (heading));
+      const auto dz = -std::cos (radians_value (heading));
+      const auto scale = glass.width () / span;
+      MapViewTransform view { .center = center,
+                              .period = period,
+                              .span_x = span,
+                              .span_z = glass.height () / scale,
+                              .screen_cx = glass.x (),
+                              .screen_cy =
+                                glass.top + glass.height () *
+                                              anchor.numerical_value_in (one),
+                              .right_x = -dz * scale,
+                              .right_z = dx * scale,
+                              .down_x = -dx * scale,
+                              .down_z = -dz * scale,
+                              .scale = scale,
+                              .clip = corners (glass),
+                              .navigator = true };
+      view.tilt (tilt.numerical_value_in (one) * .74f *
+                 inclination[si::radian]);
+      return view;
+    }
+  }
+
+  void Navigator::clear_controls () {
+    m_maximize = m_collapse = m_follow = m_choose = m_dismiss = {};
+    m_presented.reset ();
+  }
+
+  void Navigator::hide () {
+    m_grab.reset ();
+    clear_controls ();
+    m_visible = m_atlas = false;
+    m_bounds = m_glass = {};
+    m_board.reset ();
+    m_page.reset ();
+  }
+
+  void Navigator::follow () {
+    m_grab.reset ();
+    m_center.reset ();
+    m_span = {};
+  }
+
+  void Navigator::scroll (points_t x, points_t y, float ticks) {
+    if (!m_expanded || !m_visible || !std::isfinite (ticks) ||
+        !m_glass.contains (x, y) || ticks == 0.f)
+      return;
+    const auto limit = x_of (m_view.period);
+    const auto factor = std::pow (.84f, std::clamp (ticks, -6.f, 6.f));
+    // Several wheel ticks can arrive before the next painted frame.
+    const auto start = m_grab ? m_span : m_view.span_x;
+    m_span = std::clamp (
+      start * factor, std::min (limit, navigation::smallest_span), limit);
+    m_grab = Grab { m_view.pick (x, y), x, y };
+    m_center = m_view.center;
+  }
+
+  void Navigator::drag (points_t x, points_t y, points_t dx, points_t dy) {
+    if (!m_expanded || !m_visible || !std::isfinite (points_value (x - dx)) ||
+        !std::isfinite (points_value (y - dy)))
+      return;
+    const auto sx = std::clamp (x, m_glass.left, m_glass.right);
+    const auto sy = std::clamp (y, m_glass.top, m_glass.bottom);
+    if (!m_grab) {
+      m_span = m_view.span_x;
+      m_center = m_view.center;
+      m_grab = Grab { m_view.pick (sx - dx, sy - dy), sx, sy };
+    } else {
+      m_grab->x = sx;
+      m_grab->y = sy;
+    }
+  }
+
+  Navigator::Hit Navigator::hit (points_t x, points_t y) const {
+    if (m_collapse.contains (x, y))
+      return Hit::collapse;
+    if (m_maximize.contains (x, y))
+      return Hit::maximize;
+    if (m_follow.contains (x, y))
+      return Hit::center;
+    if (m_choose.contains (x, y))
+      return m_board ? Hit::depart : Hit::accept;
+    if (m_dismiss.contains (x, y))
+      return Hit::dismiss;
+    if (m_atlas && m_bounds.contains (x, y))
+      return Hit::frame;
+    if (!m_visible || !m_bounds.contains (x, y))
+      return Hit::outside;
+    if (!m_expanded && !m_board)
+      return Hit::expand;
+    if (m_glass.contains (x, y) && !m_board)
+      return Hit::ground;
+    return Hit::frame;
+  }
+
+  std::optional<Navigator::Pick>
+  Navigator::pick (const MapSheet& sheet, points_t x, points_t y) const {
+    const auto& c = m_view.clip.v;
+    if (m_view.scale <= decltype (m_view.scale) {} || x < c[0] * u::pt ||
+        y < c[1] * u::pt || x > c[2] * u::pt || y > c[3] * u::pt)
+      return {};
+    if (sheet.waypoint ()) {
+      const auto p = m_view.project (*sheet.waypoint ());
+      if (hypot (x - p.x, y - p.y) <= 9.f * u::pt)
+        return Pick { *sheet.waypoint (), {}, true };
+    }
+    if (const auto* label = targets.find (x, y))
+      return Pick { label->at.point_for (
+                      terrain::world_plan_origin, m_view.center, m_view.period),
+                    label->name };
+    return Pick { m_view.pick (x, y), {} };
+  }
+
+  bool Navigator::offers (const Sheet& page, int choice) const {
+    return page && m_page.lock () == page && m_index == choice && m_board &&
+           page->preview (choice) == m_board;
+  }
+
+  bool Navigator::frame (const Frame& f, plan_extent_t period) {
+    using namespace navigation;
+    const auto w = f.width, h = f.height;
+    const auto board = f.page ? f.page->preview (f.choice) : nullptr;
+    const auto limit = std::min (x_of (period), z_of (period));
+    if (w < 170.f * u::pt || h < 190.f * u::pt || limit <= meters_t {} ||
+        (f.page && !board)) {
+      hide ();
+      return false;
+    }
+    const auto dt = std::clamp (f.dt, seconds_t {}, .10f * u::s);
+    const auto ease =
+      smoothing_alpha (12.f / u::s, dt).numerical_value_in (one);
+    const bool starting = !m_visible && !m_atlas;
+    const auto opening = f.expanded || board;
+    if (opening)
+      m_unfold += (1.f * proportion[one] - m_unfold) * ease;
+    else {
+      m_unfold *= 1.f - ease;
+      follow ();
+    }
+    if (!f.driving && !opening && m_unfold < .02f * proportion[one]) {
+      hide ();
+      return false;
+    }
+    const auto t = m_unfold.numerical_value_in (one);
+    m_visible = true;
+    m_expanded = f.expanded;
+    m_atlas = false;
+    m_page = f.page;
+    m_index = f.choice;
+    const auto had_board = bool (m_board);
+    m_board = board;
+    clear_controls ();
+
+    // The corner grows inward. Keep the centre of the road clear,
+    // including on small laptops and beside the touch controls.
+    const auto pad = std::clamp (.025f * h, 8.f * u::pt, 22.f * u::pt);
+    const auto small = std::min ({ .30f * w, .39f * h, 235.f * u::pt });
+    const auto big = std::min ({ .39f * w, .65f * h, 480.f * u::pt });
+    const auto portrait = h > w;
+    const auto large = portrait ? std::min (w - 2 * pad, .48f * h) : big;
+    const auto width = small + t * (large - small);
+    const auto height = (.73f + .11f * t) * width;
+    const auto bottom = f.touch ? pad + height + 12.f * u::pt : h - pad;
+    const auto left = f.diagnostics && !f.touch ? w - width - pad : pad;
+    m_bounds = { left, bottom - height, left + width, bottom };
+    if (board) {
+      const auto width = portrait
+                           ? std::min (.89f * w, .64f * h)
+                           : std::min ({ .407f * w, .73f * h, 512.f * u::pt });
+      const auto height = portrait ? std::min (.31f * h, .78f * width)
+                                   : std::min (.81f * h, .97f * width);
+      const auto cx = portrait ? .5f * w : .248f * w;
+      const auto floor = portrait ? .972f * h : .50f * h + .5f * height;
+      m_bounds = { cx - .5f * width, floor - height, cx + .5f * width, floor };
+    }
+    const auto frame =
+      m_bounds.width () < 220.f * u::pt ? 3.f * u::pt : 4.f * u::pt;
+    m_glass = m_bounds.inset (frame);
+    if (board || (draft && f.expanded))
+      m_glass.bottom -=
+        std::clamp (.25f * m_glass.height (), 45.f * u::pt, 76.f * u::pt);
+    if (m_glass.width () < 50.f * u::pt || m_glass.height () < 40.f * u::pt) {
+      hide ();
+      return false;
+    }
+
+    const auto pace = smoothstep (1.f, 22.f, speed_value (f.speed));
+    const auto ordinary = (f.driving ? 165.f + 112.f * pace : 315.f) * u::m;
+    auto span = ordinary + (895.f * u::m - ordinary) * t;
+    auto center = f.here;
+    const auto aim = plan_value (f.ahead);
+    const auto course =
+      f.driving ? std::atan2 (aim.x (), -aim.z ()) * u::rad : radians_t {};
+    if (!m_center || board) {
+      const auto yaw = board ? radians_t {} : course;
+      const auto delta = std::remainder (radians_value (yaw - m_yaw),
+                                         2.f * std::numbers::pi_v<float>);
+      m_yaw =
+        starting || board || had_board ? yaw : m_yaw + delta * ease * u::rad;
+    }
+    if (m_center) {
+      center = *m_center;
+      span = m_span;
+    }
+    if (board && !board->line.points.empty ()) {
+      const auto& line = board->line.points;
+      auto box = board->bounds ();
+      box.include (terrain::nearest_image (f.here, line.front (), period));
+      box.include (terrain::nearest_image (board->place, line.back (), period));
+      const auto aspect = scalar_value (m_glass.width () / m_glass.height ());
+      const auto target = box.middle ();
+      span = std::max ({ 215.f * u::m,
+                         1.28f * (box.right - box.left),
+                         1.42f * aspect * (box.bottom - box.top) });
+      // Open on the junction, then fit the chosen road. Interpolate
+      // scale in octaves, so a change from 300 m to 15 km stays legible.
+      const auto before = had_board ? m_view.center : f.here;
+      const auto distance = terrain::torus_offset (before, target, period);
+      center = before + distance * ease;
+      const auto start = had_board ? m_view.span_x : ordinary;
+      span = start * std::pow (scalar_value (span / start), ease);
+    }
+    span = std::clamp (span, std::min (limit, smallest_span), limit);
+    const auto tilt =
+      board ? 0.f
+            : (f.driving ? 1.f : .53f) * (1.f - .38f * t) *
+                (1.f - smoothstep (900.f, 3100.f, meters_value (span)));
+    const auto anchor = !board && f.driving ? .705f - .135f * t : .5f;
+    m_view = camera (m_glass,
+                     center,
+                     period,
+                     span,
+                     m_yaw,
+                     tilt * proportion[one],
+                     anchor * proportion[one]);
+    // Place the anchor on the new survey plane first. This centres
+    // the next relief patch correctly even across large scale changes.
+    if (board)
+      m_grab.reset ();
+    if (m_grab) {
+      m_view.center_on (m_grab->at, m_grab->x, m_grab->y);
+      m_center = m_view.center;
+      if (m_view.focus <= meters_t {})
+        m_grab.reset ();
+    }
+    return true;
+  }
+
+  void Navigator::relief (const HudWorld& w) {
+    if (m_view.focus <= meters_t {})
+      return;
+    m_relief.update (w.world.surface (),
+                     w.world.water_view (),
+                     w.ground.world.water_level,
+                     m_view.center,
+                     m_view.reach (),
+                     m_view.period);
+    m_view.relief = m_relief.patch;
+    if (m_grab) {
+      m_view.center_on (m_grab->at, m_grab->x, m_grab->y);
+      m_center = m_view.center;
+      m_grab.reset ();
+    } else {
+      m_view.origin_level = m_relief.patch->level (m_view.center);
+    }
+  }
+
+  namespace navigation {
+    constexpr DisplayColor tar { .045f, .117f, .137f };
+    constexpr DisplayColor night { .014f, .054f, .061f };
+    constexpr DisplayColor sea { .085f, .216f, .222f };
+    constexpr DisplayColor gold { 1.f, .728f, .294f };
+    constexpr DisplayColor brass { .887f, .716f, .437f };
+    constexpr DisplayColor paper { 1.f, .979f, .898f };
+    constexpr DisplayColor pale { .81f, .876f, .82f };
+    constexpr DisplayColor red { .857f, .233f, .134f };
+
+    void begin (render::DrawList& dl) {
+      render::DrawState state;
+      state.blend = true;
+      state.depth_test = state.depth_write = state.cull = false;
+      dl.state (state);
+      dl.lit (false);
+      dl.fogged (false);
+    }
+
+    void end (render::DrawList& dl) {
+      dl.state (render::DrawState {});
+      dl.lit (true);
+      dl.fogged (true);
+      dl.color (1, 1, 1, 1);
+    }
+
+    std::string distance (meters_t d) {
+      char buffer[48];
+      const auto m = meters_value (d);
+      if (m >= 1000.f)
+        std::snprintf (buffer, sizeof buffer, "%.1f km", m / 1000.f);
+      else
+        std::snprintf (buffer, sizeof buffer, "%d m", int (std::lround (m)));
+      return buffer;
+    }
+
+    // Only the surveyed forks in a chosen journey get a direction.
+    // The warm stripe itself handles ordinary bends and free cruising.
+    struct TurnBadge {
+      ChartBox box;
+      bool left;
+      meters_t distance;
+    };
+    std::optional<TurnBadge> turn_badge (ChartBox glass,
+                                         const Navigator::Frame& f) {
+      if (!f.ride || !f.ride->joined || f.waiting ||
+          glass.width () < 136.f * u::pt || glass.height () < 83.f * u::pt)
+        return {};
+      const auto read = f.ride->readout ();
+      if (!read || !read->next || read->next->distance > 215.f * u::m)
+        return {};
+      const auto pt =
+        std::clamp (
+          scalar_value (glass.width () / (223.f * u::pt)), .83f, 1.16f) *
+        u::pt;
+      return TurnBadge { { glass.x () - 39.f * pt,
+                           glass.top + 5.f * pt,
+                           glass.x () + 39.f * pt,
+                           glass.top + 31.f * pt },
+                         read->next->turn == RideReadout::Turn::left,
+                         read->next->distance };
+    }
+
+    void draw_turn (render::CurveList& curves, const TurnBadge& turn) {
+      const auto& box = turn.box;
+      const auto unit = points_value (box.height ()) / 26.f;
+      const auto x = points_value (box.left);
+      const auto y = points_value (box.y ());
+      curves.add_line (x + 13.f * unit,
+                       y,
+                       x + 65.f * unit,
+                       y,
+                       13.f * unit,
+                       tar,
+                       .97f,
+                       {},
+                       0,
+                       0,
+                       0,
+                       paper,
+                       .83f,
+                       .8f * unit);
+      const auto sign = turn.left ? -1.f : 1.f;
+      const auto u = [&] (float d) { return x + (16.f + d * sign) * unit; };
+      const auto v = [&] (float d) { return y + d * unit; };
+      const auto weight = 1.56f * unit;
+      curves.add_quadratic (u (-4),
+                            v (6),
+                            u (-4),
+                            v (-3),
+                            u (1),
+                            v (-3),
+                            weight,
+                            weight,
+                            gold,
+                            1.f);
+      curves.add_line (u (1), v (-3), u (6), v (-3), weight, gold, 1.f);
+      for (int side : { -1, 1 })
+        curves.add_line (
+          u (6), v (-3), u (2), v (-3 + side * 4), weight, gold, 1.f);
+    }
+
+    // Display-point primitives. Use a single fan around the edge so
+    // translucent enamel never darkens where two pieces join.
+    struct Pen {
+      render::DrawList& dl;
+      void vertex (points_t x, points_t y) const {
+        dl.vertex (points_value (x), points_value (y));
+      }
+      void line (points_t x,
+                 points_t y,
+                 points_t a,
+                 points_t b,
+                 points_t width,
+                 DisplayColor col) const {
+        dl.color (col);
+        dl.line (points_value (x),
+                 points_value (y),
+                 points_value (a),
+                 points_value (b),
+                 points_value (width));
+      }
+      void pill (ChartBox box,
+                 points_t radius,
+                 DisplayColor col,
+                 float alpha = 1.f) const {
+        const auto r =
+          std::min ({ radius, box.width () * .5f, box.height () * .5f });
+        dl.color (col, alpha);
+        dl.begin (render::Prim::TriangleFan);
+        vertex (box.x (), box.y ());
+        for (int i = 0; i < 4; ++i) {
+          const auto cx = i == 0 || i == 3 ? box.right - r : box.left + r;
+          const auto cy = i < 2 ? box.bottom - r : box.top + r;
+          for (int k = 0; k <= 6; ++k) {
+            const auto theta = (i * 6 + k) * (std::numbers::pi_v<float> / 12.f);
+            vertex (cx + r * std::cos (theta), cy + r * std::sin (theta));
+          }
+        }
+        vertex (box.right, box.bottom - r);
+        dl.end ();
+      }
+      void disk (points_t x,
+                 points_t y,
+                 points_t r,
+                 DisplayColor col,
+                 float alpha = 1.f) const {
+        pill (around (x, y, r), r, col, alpha);
+      }
+      void frame (ChartBox bounds) const {
+        auto shadow = bounds;
+        shadow.top += 4.f * u::pt;
+        shadow.bottom += 4.f * u::pt;
+        for (int i = 6; i > 0; --i)
+          pill (
+            shadow.inset (-1.6f * i * u::pt), (6.f + i) * u::pt, night, .066f);
+        pill (bounds.inset (-1.1f * u::pt), 6.3f * u::pt, night, .86f);
+        pill (bounds, 5.f * u::pt, brass, .94f);
+        pill (bounds.inset (.8f * u::pt), 4.6f * u::pt, tar);
+      }
+
+      void arrow (points_t x,
+                  points_t y,
+                  points_t r,
+                  radians_t yaw,
+                  DisplayColor fill,
+                  DisplayColor edge) const {
+        const auto sn = std::sin (radians_value (yaw));
+        const auto cs = std::cos (radians_value (yaw));
+        const auto shape = [&] (points_t a, DisplayColor c) {
+          const auto v = [&] (float u, float w) {
+            vertex (x + a * (u * cs - w * sn), y + a * (w * cs + u * sn));
+          };
+          dl.color (c);
+          dl.begin (render::Prim::Triangles);
+          for (int side : { -1, 1 }) {
+            v (0.f, -1.03f);
+            v (.68f * side, .71f);
+            v (0.f, .42f);
+          }
+          dl.end ();
+        };
+        shape (r + 3.1f * u::pt, edge);
+        shape (r, fill);
+      }
+
+      void corners (ChartBox b, bool inward) const {
+        pill (b, 5.f * u::pt, tar, .94f);
+        for (int s : { -1, 1 }) {
+          const auto d = s * (inward ? 2.f : 6.f) * u::pt;
+          const auto length = s * (inward ? 5.f : -5.f) * u::pt;
+          const auto x = b.x () + d, y = b.y () - d;
+          line (x, y, x + length, y, 1.8f * u::pt, paper);
+          line (x, y - .85f * u::pt, x, y - length, 1.8f * u::pt, paper);
+        }
+      }
+    };
+
+    struct Type {
+      render::TextList& text;
+      const render::Font& font;
+      render::TextStyle style (points_t size, DisplayColor c) const {
+        return { .size = points_value (size),
+                 .red = c.red,
+                 .green = c.green,
+                 .blue = c.blue };
+      }
+      points_t width (std::string_view word, points_t size) const {
+        return font.measure (word, style (size, paper)) * u::pt;
+      }
+      void label (points_t x,
+                  points_t y,
+                  std::string_view word,
+                  points_t size,
+                  DisplayColor c,
+                  points_t limit,
+                  TextAlign align = TextAlign::Center) const {
+        if (word.empty () || limit <= points_t {})
+          return;
+        auto s = style (size, c);
+        const auto length = font.measure (word, s);
+        if (length > points_value (limit))
+          s.size *= points_value (limit) / length;
+        font.draw (text,
+                   points_value (x),
+                   points_value (y) + .5f * font.cap_height (s.size),
+                   word,
+                   s,
+                   align);
+      }
+    };
+  }
+
+  void Navigator::backdrop (render::DrawList& dl, const MapSheet& sheet) const {
+    navigation::begin (dl);
+    navigation::Pen { dl }.frame (m_bounds);
+    sheet.draw_ground (dl, m_view);
+    navigation::end (dl);
+  }
+
+  void Navigator::ink (render::CurveList& curves,
+                       const MapSheet& sheet,
+                       const Frame& frame) const {
+    const auto route = m_board ? m_board
+                       : draft && draft->vehicle && m_expanded
+                         ? draft->plan.route
+                       : frame.ride && frame.ride->route ? frame.ride->route
+                                                         : sheet.route ();
+    if (route)
+      emit_posted_route (curves, m_view, *route);
+    if (frame.lead && !m_board && (!draft || !m_expanded) && !route) {
+      const auto& lane = frame.lead->guide;
+      std::vector<map_vec::ScreenPt> points;
+      points.reserve (lane.count);
+      for (std::size_t i = 0; i < lane.count; ++i) {
+        const auto p = m_view.project (lane.at[i]);
+        points.push_back ({ p.x, p.y, 1.95f * u::pt });
+      }
+      if (points.size () > 1) {
+        map_vec::emit_spline_curves (curves,
+                                     points,
+                                     false,
+                                     navigation::tar,
+                                     .94f * opacity[one],
+                                     m_view.clip,
+                                     1.13f * u::pt);
+        map_vec::emit_spline_curves (curves,
+                                     points,
+                                     false,
+                                     navigation::gold,
+                                     1.f * opacity[one],
+                                     m_view.clip);
+      }
+    }
+    if (!m_board && (!draft || !m_expanded))
+      if (auto turn = navigation::turn_badge (m_glass, frame))
+        navigation::draw_turn (curves, *turn);
+  }
+
+  void Navigator::actions (render::DrawList& dl,
+                           render::TextList& text,
+                           const render::Font& font,
+                           ChartBox space,
+                           const PostedRoute* board,
+                           bool riding) {
+    using namespace navigation;
+    const auto* route = board   ? board
+                        : draft ? draft->plan.route.get ()
+                                : nullptr;
+    if (!board && !draft)
+      return;
+    if (!board)
+      m_presented = draft;
+    Pen pen { dl };
+    Type type { text, font };
+    const auto pt =
+      std::clamp (std::min (scalar_value (space.height () / (64.f * u::pt)),
+                            scalar_value (space.width () / (265.f * u::pt))),
+                  .65f,
+                  1.22f) *
+      u::pt;
+    const auto can_ride = riding && route && route->rideable ();
+    const auto title = can_ride ? route->ride_label ()
+                       : board  ? "Mark " + board->name + " on map"
+                                : draft->name;
+    const auto detail = [&] () -> std::string {
+      if (!board && !riding)
+        return "Get on a bike or in a car to ride";
+      if (!board && !route)
+        return draft->plan.explanation ();
+      if (!riding)
+        return route->rideable () ? "On foot  /  Get on a bike to ride"
+                                  : route->length_label () + " on foot";
+      if (!route->rideable ())
+        return route->surface () + "  /  No connecting road";
+      return route->length_label () + "  /  " + route->last_stretch ();
+    }();
+    const auto action = board || can_ride;
+    const auto edge = space.right - (board ? 0.f : 34.f) * pt;
+    const auto width = edge - space.left;
+    type.label (space.left + .5f * width,
+                space.top + 11.5f * pt,
+                detail,
+                11.8f * pt,
+                pale,
+                width - 10.f * pt);
+    ChartBox button { space.left + 3.f * pt,
+                      space.top + 22.f * pt,
+                      edge - 3.f * pt,
+                      space.bottom - 3.f * pt };
+    if (action) {
+      m_choose = button;
+      pen.pill (button, 4.f * pt, can_ride ? gold : paper);
+      const auto x = button.right - 15.f * pt, y = button.y ();
+      for (int sign : { -1, 1 })
+        pen.line (
+          x - 2.f * pt, y + sign * 5.f * pt, x + 3.f * pt, y, 2.f * pt, tar);
+      type.label (button.x () - 3.f * pt,
+                  y,
+                  title,
+                  15.2f * pt,
+                  tar,
+                  button.width () - 39.f * pt);
+    } else {
+      type.label (button.x (),
+                  button.y (),
+                  title,
+                  14.f * pt,
+                  paper,
+                  button.width () - 8.f * pt);
+    }
+    if (!board) {
+      m_dismiss = around (space.right - 16.f * pt, space.y (), 15.f * pt);
+      pen.pill (m_dismiss, 4.f * pt, sea);
+      for (const int s : { -1, 1 }) {
+        const auto x = m_dismiss.x (), y = m_dismiss.y ();
+        pen.line (x - 5.f * pt,
+                  y - s * 5.f * pt,
+                  x + 5.f * pt,
+                  y + s * 5.f * pt,
+                  1.4f * pt,
+                  paper);
+      }
+    }
+  }
+
+  void Navigator::atlas (render::DrawList& dl,
+                         render::TextList& text,
+                         const render::Font& font,
+                         const MapViewTransform& view,
+                         bool searching) {
+    using namespace navigation;
+    hide ();
+    m_atlas = true;
+    if (searching)
+      return;
+    begin (dl);
+    m_view = view;
+    const auto& c = view.clip.v;
+    const auto left = c[0] * u::pt, top = c[1] * u::pt;
+    const auto right = c[2] * u::pt, bottom = c[3] * u::pt;
+    m_collapse = around (left + 19.f * u::pt, top + 19.f * u::pt, 14.f * u::pt);
+    Pen pen { dl };
+    pen.corners (m_collapse, true);
+    if (draft) {
+      // Slip the ticket beside the map whenever there is room. On
+      // narrow screens keep it inside, opposite the selected pin.
+      const bool beside = left >= 253.f * u::pt;
+      const auto width = beside
+                           ? std::min (318.f * u::pt, left - 54.f * u::pt)
+                           : std::min (318.f * u::pt, .94f * (right - left));
+      const auto h = std::clamp (.22f * width, 48.f * u::pt, 70.f * u::pt);
+      const auto x =
+        beside ? right + 36.f * u::pt : view.screen_cx - .5f * width;
+      const auto y = beside ? .5f * (top + bottom - h)
+                     : view.project (draft->at).y >= bottom - h - 28.f * u::pt
+                       ? top + 39.f * u::pt
+                       : bottom - h - 12.f * u::pt;
+      m_bounds = { x, y, x + width, y + h };
+      pen.frame (m_bounds);
+      actions (dl,
+               text,
+               font,
+               m_bounds.inset (3.f * u::pt),
+               nullptr,
+               draft->vehicle.has_value ());
+    }
+    end (dl);
+  }
+
+  void Navigator::overlay (render::DrawList& dl,
+                           render::TextList& text,
+                           const render::Font& font,
+                           const MapSheet& sheet,
+                           const Frame& f,
+                           std::span<const MapSheet::Mark> marks) {
+    using namespace navigation;
+    begin (dl);
+    Pen pen { dl };
+    Type type { text, font };
+    const auto g = m_glass;
+    const auto small = g.width () < 220.f * u::pt;
+    const auto pt =
+      std::clamp (scalar_value (g.width () / (265.f * u::pt)), .76f, 1.19f) *
+      u::pt;
+    const auto player = m_view.project (f.here);
+    const auto pinned = m_board               ? std::optional { m_board->place }
+                        : draft && m_expanded ? std::optional { draft->at }
+                                              : sheet.waypoint ();
+    const auto pin =
+      pinned ? std::optional { m_view.project (*pinned) } : std::nullopt;
+    std::vector<ChartBox> labels;
+    labels.push_back (around (player.x, player.y, 13.f * pt));
+    if (pin)
+      labels.push_back (around (pin->x, pin->y, 12.f * pt));
+    const auto turn =
+      !m_board && (!draft || !m_expanded) ? turn_badge (g, f) : std::nullopt;
+    if (turn) {
+      const auto& box = turn->box;
+      labels.push_back (box.inset (-3.f * pt));
+      const auto u = box.height () / 26.f;
+      const auto text =
+        turn->distance < 7.f * moppe::u::m
+          ? "Now"
+          : distance (std::round (meters_value (turn->distance) / 5.f) *
+                      (5.f * moppe::u::m));
+      type.label (box.x () + 10.f * u,
+                  box.y (),
+                  text,
+                  13.f * u,
+                  paper,
+                  box.width () - 36.f * u);
+    }
+
+    // North turns with the paper. Keep it separate from the rider's
+    // chevron, which indicates the actual heading even during an orbit.
+    const auto x = g.left + 17.f * pt, y = g.top + 17.f * pt;
+    pen.disk (x, y, 13.f * pt, tar, .94f);
+    const auto theta = -m_yaw;
+    const auto xn = std::sin (radians_value (theta));
+    const auto yn = -std::cos (radians_value (theta));
+    pen.arrow (
+      x + 3.4f * pt * xn, y + 3.4f * pt * yn, 5.9f * pt, theta, red, tar);
+    type.label (
+      x - 5.7f * pt * xn, y - 5.7f * pt * yn, "N", 8.6f * pt, paper, 12.f * pt);
+    labels.push_back (around (x, y, 16.f * pt));
+
+    if (!m_board) {
+      const auto r = 13.f * pt;
+      const auto corner = around (g.right - 17.f * pt, y, r);
+      if (f.expanded) {
+        m_maximize = corner;
+        pen.corners (corner, false);
+        m_collapse = around (corner.x (), corner.bottom + 17.f * pt, r);
+        pen.pill (m_collapse, 5.f * pt, tar, .94f);
+        pen.line (m_collapse.x () - 6.f * pt,
+                  m_collapse.y (),
+                  m_collapse.x () + 6.f * pt,
+                  m_collapse.y (),
+                  2.f * pt,
+                  paper);
+        if (m_center) {
+          m_follow = around (corner.x (), m_collapse.bottom + 17.f * pt, r);
+          pen.pill (m_follow, 5.f * pt, tar, .94f);
+          pen.arrow (m_follow.x (), m_follow.y (), 6.7f * pt, {}, gold, tar);
+          labels.push_back (m_follow);
+        }
+        labels.push_back (m_collapse);
+      } else {
+        pen.pill (corner, 5.f * pt, tar, .92f);
+        pen.line (corner.x () - 6.f * pt,
+                  y,
+                  corner.x () + 6.f * pt,
+                  y,
+                  1.6f * pt,
+                  paper);
+        pen.line (corner.x (),
+                  y - 6.f * pt,
+                  corner.x (),
+                  y + 6.f * pt,
+                  1.6f * pt,
+                  paper);
+      }
+      labels.push_back (corner);
+    }
+
+    // Give named places a short, outline-backed line of their own.
+    // Nearby companions always survive the fleet filter.
+    targets.visible.clear ();
+    int n = 0;
+    for (const auto& m : marks) {
+      using Kind = MapSheet::Mark::Kind;
+      const auto p = m_view.project (
+        plan_position (terrain::x_of (terrain::plan (m.position)),
+                       terrain::z_of (terrain::plan (m.position))));
+      if (!g.inset (6.f * pt).contains (p.x, p.y))
+        continue;
+      if (m.kind == Kind::Companion) {
+        pen.disk (p.x, p.y, 5.f * pt, tar);
+        pen.disk (p.x, p.y, 3.8f * pt, m.colour);
+      }
+      if ((!m.named () && m.kind != Kind::RoutePlace) || !m.name || !*m.name ||
+          n >= (small ? 1 : 5) ||
+          (m.max_span > meters_t {} && m.max_span < m_view.span_x))
+        continue;
+      const auto size = 10.9f * pt;
+      const auto width = type.width (m.name, size);
+      const auto ax = p.x + 5.2f * pt;
+      if (ax + width >= g.right - 4.f * pt || p.y < g.top + 10.f * pt ||
+          p.y > g.bottom - 33.f * pt)
+        continue;
+      const ChartBox label {
+        p.x - 3.f * pt, p.y - 8.f * pt, ax + width + 4.f * pt, p.y + 8.f * pt
+      };
+      if (std::ranges::any_of (labels, [&] (const auto& b) {
+            return b.left < label.right && b.right > label.left &&
+                   b.top < label.bottom && b.bottom > label.top;
+          }))
+        continue;
+      labels.push_back (label);
+      targets.add (m, { label.left, label.top, label.right, label.bottom });
+      pen.disk (p.x, p.y, 3.3f * pt, paper);
+      pen.disk (p.x, p.y, 2.1f * pt, tar);
+      for (const auto d : { -1, 1 }) {
+        type.label (
+          ax + d * .8f * pt, p.y, m.name, size, paper, width, TextAlign::Left);
+        type.label (
+          ax, p.y + d * .8f * pt, m.name, size, paper, width, TextAlign::Left);
+      }
+      type.label (ax, p.y, m.name, size, tar, width, TextAlign::Left);
+      ++n;
+    }
+    if (pin) {
+      const auto d = g.inset (10.f * pt);
+      // A distant destination sits on its bearing from the rider,
+      // never on top of north, the map buttons or the caption.
+      const auto origin_x = g.contains (player.x, player.y) ? player.x : g.x ();
+      const auto origin_y = g.contains (player.x, player.y) ? player.y : g.y ();
+      const auto dx = pin->x - origin_x, dy = pin->y - origin_y;
+      auto t = 1.f;
+      const auto intersect = [&] (points_t distance, points_t axis) {
+        if (abs (axis) > .01f * u::pt)
+          t = std::min (t, scalar_value (distance / axis));
+      };
+      const auto base =
+        !m_board && (!draft || !m_expanded) ? d.bottom - 22.f * pt : d.bottom;
+      intersect ((dx < points_t {} ? d.left : d.right) - origin_x, dx);
+      intersect ((dy < points_t {} ? d.top + 5.f * pt : base) - origin_y, dy);
+      auto a = std::clamp (origin_x + t * dx, d.left, d.right);
+      auto b = std::clamp (origin_y + t * dy, d.top + 5.f * pt, d.bottom);
+      if (a < g.left + 37.f * pt && b < g.top + 40.f * pt)
+        a = g.left + 38.f * pt;
+      if (!m_board && a > g.right - 37.f * pt &&
+          b < g.top + (m_center     ? 106.f
+                       : f.expanded ? 75.f
+                                    : 43.f) *
+                        pt)
+        a = g.right - 38.f * pt;
+      if (turn && turn->box.inset (-11.f * pt).contains (a, b - 5.f * pt))
+        b = turn->box.bottom + 14.f * pt;
+      pen.line (a, b, a, b - 5.f * pt, 2.f * pt, tar);
+      pen.disk (a, b - 5.f * pt, 7.3f * pt, paper);
+      pen.disk (a, b - 5.f * pt, 6.f * pt, red);
+      pen.disk (a, b - 5.f * pt, 2.f * pt, paper);
+    }
+    if (g.inset (9.f * pt).contains (player.x, player.y)) {
+      const auto angle =
+        std::atan2 (plan_value (f.ahead).x (), -plan_value (f.ahead).z ()) *
+          u::rad -
+        m_yaw;
+      pen.disk (player.x, player.y, 13.f * pt, tar, .17f);
+      pen.arrow (player.x, player.y, 10.f * pt, angle, tar, paper);
+      pen.arrow (player.x, player.y, 6.f * pt, angle, gold, tar);
+    }
+    // A compact readout, anchored to the edge of the glass.
+    const auto* active = f.ride ? f.ride->route.get () : nullptr;
+    std::string caption;
+    if (!m_board && (!draft || !m_expanded)) {
+      if (f.waiting)
+        caption = "Giving way";
+      else if (active) {
+        caption = active->name;
+        if (const auto read = f.ride->readout ()) {
+          const auto metres = meters_value (read->remaining);
+          const auto left = metres > 45.f ? std::round (metres / 10.f) * 10.f
+                                          : std::round (metres);
+          caption += "   " + distance (left * u::m);
+        }
+      } else if (f.expanded)
+        caption = f.driving ? "Choose a destination" : "Click to place a pin";
+      else if (f.ride)
+        caption = "Following road";
+      else if (draft && draft->plan.route)
+        caption = "M   " + draft->plan.route->ride_label ();
+      else if (draft && draft->plan.status == DrivePlan::already_here)
+        caption = "At " + draft->name;
+      else if (f.driving)
+        caption = "M   Map";
+    }
+    if (!caption.empty ()) {
+      const auto size = std::max (10.4f * u::pt, 11.8f * pt);
+      const auto width = std::min (g.width () - 16.f * pt,
+                                   type.width (caption, size) + 22.f * pt);
+      ChartBox strip { g.x () - .5f * width,
+                       g.bottom - 24.f * pt,
+                       g.x () + .5f * width,
+                       g.bottom - 4.f * pt };
+      pen.pill (strip, 9.f * pt, tar, .93f);
+      type.label (
+        strip.x (), strip.y (), caption, size, paper, width - 11.f * pt);
+    }
+    if (m_board || (draft && f.expanded)) {
+      const ChartBox area {
+        g.left, g.bottom, g.right, m_bounds.bottom - 2.f * pt
+      };
+      actions (dl,
+               text,
+               font,
+               area,
+               m_board.get (),
+               m_board ? f.page->riding : f.driving);
+    }
+    end (dl);
+  }
+}

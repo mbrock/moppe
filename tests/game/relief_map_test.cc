@@ -1,7 +1,10 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/generated_world.hh>
+#include <moppe/game/map_grid.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/game/map_vectors.hh>
+#include <moppe/game/map_vectors_ink.hh>
+#include <moppe/game/navigator.hh>
 #include <moppe/game/relief_map.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/render/texture_mips.hh>
@@ -11,6 +14,7 @@
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -232,6 +236,73 @@ MOPPE_TEST (relief_map_scales_stream_ink_threshold_on_macro_sheets) {
   MOPPE_CHECK (peak_blue_over_red (macro, 188) > 40);
 }
 
+MOPPE_TEST (regional_map_tracks_oblique_shores_across_the_world_seam) {
+  // A 5% lakeshore crosses the torus seam. A fixed depth cutoff would
+  // displace its bank inland or out to sea by several texels at this scale.
+  constexpr auto size = 256;
+  constexpr auto spacing = 20.f * u::m;
+  constexpr auto span = 200.f * u::m;
+  const terrain::TerrainDomain domain (32, 32, spacing, spacing);
+  map::SurfaceGeometry surface (domain);
+  terrain::WaterSheets water (domain);
+  const terrain::TrailNetwork trails { .domain = domain,
+                                       .use = terrain::TrailUseMap (domain) };
+  auto& ground = spatial::get<terrain::surface_elevation> (surface);
+  auto& levels = spatial::get<terrain::surface_elevation> (water);
+  const auto sea = terrain::surface_elevation_point (50.f * u::m);
+  const auto lake = terrain::surface_elevation_point (80.f * u::m);
+  constexpr auto bank = .37f * grade[one];
+  for (int z = -16; z < 16; ++z)
+    for (int x = -16; x < 16; ++x) {
+      const auto i = ((z + 32) % 32) * 32 + ((x + 32) % 32);
+      ground[i] = lake + .05f * (x * spacing + .37f * z * spacing);
+      levels[i] = lake;
+    }
+  const terrain::RuntimeWater compact (water, ground);
+  const game::MapEcologySampler bare = [] (plan_position_t) {
+    return game::MapEcologySample {};
+  };
+  const auto paint = [&] (terrain::WaterView source, meters_t center) {
+    return game::paint_relief_region (surface,
+                                      {},
+                                      source,
+                                      {},
+                                      trails,
+                                      {},
+                                      sea,
+                                      plan_position (center, center),
+                                      span,
+                                      size,
+                                      300.f * u::m,
+                                      nullptr,
+                                      nullptr,
+                                      { false, false, false },
+                                      &bare);
+  };
+  const auto sheet = paint (compact, 0.f * u::m);
+  MOPPE_CHECK (sheet.rgba == paint (&water, domain.period_x ()).rgba);
+  int blended_rows = 0;
+  for (int y = 0; y < size; ++y) {
+    const auto exact =
+      .5f * size - bank.numerical_value_in (one) * (y + .5f - .5f * size);
+    auto east = 0;
+    bool blended = false;
+    for (int x = 0; x < size; ++x) {
+      const auto cell = 4 * (y * size + x);
+      const int blue = int (sheet.rgba[cell + 2]) - int (sheet.rgba[cell]);
+      if (blue > 20)
+        east = x + 1;
+      if (std::abs (x + .5f - exact) < 2 && blue > -20 && blue < 45)
+        blended = true;
+    }
+    MOPPE_CHECK_NEAR (east, exact, 1.1f);
+    if (blended)
+      ++blended_rows;
+  }
+  // A hard threshold would go straight from blue to sand in every row.
+  MOPPE_CHECK (blended_rows > size / 3);
+}
+
 MOPPE_TEST (relief_map_paints_structure_footprints_deterministically) {
   const meters_t side = 1000.0f * u::m;
   const terrain::TerrainDomain domain (16, 16, side / 16.0f, side / 16.0f);
@@ -400,6 +471,401 @@ MOPPE_TEST (map_search_ranks_names_and_cycles_through_matches) {
   search.append ("sundkoping");
   match = search.find (marks);
   MOPPE_CHECK (match && match->mark.kind == Mark::Kind::Station);
+  const Mark neighbours[] = {
+    { .kind = Mark::Kind::Place, .name = "Aspkullen" },
+    { .kind = Mark::Kind::Place, .name = "Åsberget" },
+    { .kind = Mark::Kind::Place, .name = "Äspen" },
+  };
+  search = {};
+  search.append ("Ås");
+  match = search.find (neighbours);
+  MOPPE_CHECK (match && match->count == 1);
+  MOPPE_CHECK (std::string_view (match->mark.name) == "Åsberget");
+  search = {};
+  search.append ("as");
+  match = search.find (neighbours);
+  MOPPE_CHECK (match && match->count == 3);
+}
+
+namespace {
+  // Keep the actual Geomini outlines and metrics. Only the texture and
+  // glyph uploads are stand-ins, so these exercise the shipped layout.
+  struct LetteringRenderer : test::RecordingRenderer {
+    render::GlyphSetPtr face;
+
+    render::TexturePtr create_texture (const render::TextureDesc&,
+                                       const void*) override {
+      return std::make_shared<render::Texture> ();
+    }
+
+    render::GlyphSetPtr
+    create_glyph_set (const render::SlugGlyphData&) override {
+      face = std::make_shared<render::GlyphSet> ();
+      return face;
+    }
+  };
+
+  struct LetteringSheet {
+    LetteringRenderer renderer;
+    std::unique_ptr<render::Font> regular =
+      render::Font::load (renderer, "fonts/Geomini-Regular.ttf");
+    render::GlyphSetPtr regular_face = renderer.face;
+    game::MapSheet sheet;
+
+    LetteringSheet () {
+      game::ReliefMap data;
+      data.size = 16;
+      data.rgba.assign (16u * 16u * 4u, 255u);
+      data.period = plan_extent (80000.f * u::m, 80000.f * u::m);
+      data.highest_above_sea = 300.f * u::m;
+      sheet.set (renderer, std::move (data));
+      sheet.show (game::MapSheet::View::Whole);
+    }
+  };
+}
+
+MOPPE_TEST (visible_place_names_are_real_targets_even_across_a_seam) {
+  LetteringSheet page;
+  using Mark = game::MapSheet::Mark;
+  const auto point = terrain::torus_position (Vec3 (32, 0, 40000));
+  auto name = std::string { "Sundköpings centralstation" };
+  const Mark marks[] = {
+    { .kind = Mark::Kind::Walker,
+      .position = terrain::torus_position (Vec3 (79843, 0, 40000)) },
+    { .kind = Mark::Kind::Station, .position = point, .name = name.c_str () },
+    { .kind = Mark::Kind::Bus, .position = point, .name = "Bus" }
+  };
+  page.sheet.focus (plan_position (79980, 40000), 1360.f * u::m);
+  render::DrawList dl;
+  render::TextList text;
+  game::Navigator nav;
+  const auto w = 1200.f * u::pt, h = 860.f * u::pt;
+  const auto view = page.sheet.draw_base (dl, marks, w, h);
+  MOPPE_CHECK (view.has_value ());
+  page.sheet.draw_overlay (
+    dl, text, page.regular.get (), marks, {}, "Atlas", w, h, {}, &nav.targets);
+  nav.atlas (dl, text, *page.regular, *view, false);
+  // Symbol and label only. A bus passing the same spot is not a
+  // destination, and the frame may outlive the string behind Mark.
+  MOPPE_CHECK (nav.targets.visible.size () == 2);
+  name.clear ();
+  const auto& box = nav.targets.visible.back ().box;
+  const auto x = box[2] - 4.f * u::pt;
+  const auto y = .5f * (box[1] + box[3]);
+  const auto click = nav.pick (page.sheet, x, y);
+  MOPPE_CHECK (click && click->name == "Sundköpings centralstation");
+  MOPPE_CHECK_NEAR (meters_value (x_of (click->at)), 80032.f, .01f);
+  MOPPE_CHECK_NEAR (meters_value (z_of (click->at)), 40000.f, .01f);
+  MOPPE_CHECK (!nav.pick (page.sheet, {}, {}));
+  page.sheet.set_waypoint (click->at, click->name);
+  const auto pin = view->project (click->at);
+  const auto second = nav.pick (page.sheet, pin.x, pin.y);
+  MOPPE_CHECK (second && second->remove);
+  page.sheet.draw_overlay (
+    dl, text, page.regular.get (), {}, {}, "Atlas", w, h, {}, &nav.targets);
+  MOPPE_CHECK (nav.targets.visible.empty ());
+}
+
+MOPPE_TEST (map_sheet_town_survives_duplicate_stops_and_passing_fleet) {
+  LetteringSheet page;
+  using Mark = game::MapSheet::Mark;
+  const auto here = terrain::torus_position (Vec3 (40000, 0, 40000));
+  const Mark marks[] = {
+    { .kind = Mark::Kind::Station, .position = here, .name = "Ås Central" },
+    { .kind = Mark::Kind::RoutePlace, .position = here, .name = "Ås" },
+    { .kind = Mark::Kind::BusStop, .position = here, .name = "Ås" },
+    { .kind = Mark::Kind::Bus, .position = here, .name = "Bus" },
+    { .kind = Mark::Kind::Bike, .position = here, .name = "Bike" }
+  };
+  const auto outline = [&] (std::size_t count) {
+    render::DrawList dl;
+    render::TextList text;
+    page.sheet.draw_overlay (dl,
+                             text,
+                             page.regular.get (),
+                             std::span (marks).first (count),
+                             {},
+                             "Atlas",
+                             960.f * u::pt,
+                             540.f * u::pt);
+    std::vector<std::pair<float, float>> halo;
+    for (const auto& run : text.runs ())
+      for (const auto& q :
+           std::span (text.quads ()).subspan (run.first, run.count))
+        if (q.origin[3] > 1.f) {
+          MOPPE_CHECK (run.glyphs != page.regular_face);
+          halo.emplace_back (q.origin[0], q.origin[1]);
+        }
+    return halo;
+  };
+  const auto alone = outline (1);
+  MOPPE_CHECK (!alone.empty ());
+  MOPPE_CHECK (outline (std::size (marks)) == alone);
+  // On the local sheet the station name is spelled out in full.
+  page.sheet.show (game::MapSheet::View::Near);
+  MOPPE_CHECK (outline (1).size () > alone.size ());
+}
+
+MOPPE_TEST (map_sheet_search_hover_and_long_names_fit_narrow_displays) {
+  LetteringSheet page;
+  using Mark = game::MapSheet::Mark;
+  const Mark marks[] = {
+    { .kind = Mark::Kind::Walker },
+    { .kind = Mark::Kind::Station,
+      .position = terrain::torus_position (Vec3 (68000, 0, 68000)),
+      .name = "Östergårdens fjällstation långt norr om Åsberget" }
+  };
+  constexpr auto title = "ÅNGERMANLAND   ·   TOPOGRAFISK KARTA   123456789";
+  for (const auto& [w, h] : { std::pair { 192, 270 },
+                              { 320, 640 },
+                              { 426, 780 },
+                              { 960, 540 },
+                              { 1280, 720 } }) {
+    const auto width = float (w) * u::pt;
+    const auto height = float (h) * u::pt;
+    const game::MapSheet::Hover cursor {
+      .x = .5f * width,
+      .y = .5f * height,
+      .note = "Östergårdens fjällstation  ·  1234 m   98.6 km away"
+    };
+    for (int i = 0; i < 4; ++i) {
+      page.sheet.show (i < 2 ? game::MapSheet::View::Whole
+                             : game::MapSheet::View::Near);
+      page.sheet.search.reset ();
+      if (i >= 2)
+        page.sheet.search.emplace ().append (
+          i == 2 ? "Öster" : "ÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖ");
+      render::DrawList dl;
+      render::TextList text;
+      page.sheet.draw_overlay (dl,
+                               text,
+                               page.regular.get (),
+                               marks,
+                               {},
+                               title,
+                               width,
+                               height,
+                               i == 1 ? std::optional (cursor) : std::nullopt);
+      MOPPE_CHECK (!text.empty ());
+      for (const auto& q : text.quads ())
+        for (auto u : { q.bounds[0], q.bounds[2] })
+          for (auto v : { q.bounds[1], q.bounds[3] }) {
+            const auto corner = [&] (int axis) {
+              return q.origin[axis] + q.axis_x[axis] * u + q.axis_y[axis] * v;
+            };
+            MOPPE_CHECK (corner (0) >= 0 && corner (0) <= w);
+            MOPPE_CHECK (corner (1) >= 0 && corner (1) <= h);
+          }
+    }
+  }
+  render::DrawList dl;
+  render::TextList text;
+  page.sheet.draw_overlay (
+    dl, text, nullptr, marks, {}, title, 320.f * u::pt, 640.f * u::pt);
+  MOPPE_CHECK (text.empty () && !dl.state ().blend && dl.state ().depth_test);
+}
+
+MOPPE_TEST (map_sheet_inclined_grid_meets_its_graduations_on_each_edge) {
+  game::MapViewTransform view;
+  view.center = plan_position (79980, 30025);
+  view.period = plan_extent (80000.f * u::m, 80000.f * u::m);
+  view.span_x = view.span_z = 368.f * u::m;
+  view.screen_cx = view.screen_cy = 200.f * u::pt;
+  view.right_x = view.down_z = view.scale = 400.f * u::pt / view.span_x;
+  view.tilt (.62f * inclination[si::radian]);
+  int eastings = 0, northings = 0;
+  game::map_grid::each_line (
+    view,
+    [&] (bool east,
+         int i,
+         meters_t step,
+         const game::map_grid::Line& line,
+         const game::map_grid::Line& next) {
+      if (east) {
+        MOPPE_CHECK_NEAR (points_value (line.a.y), 0.f, .01f);
+        MOPPE_CHECK_NEAR (points_value (line.b.y), 400.f, .01f);
+        MOPPE_CHECK (next.a.x - line.a.x < next.b.x - line.b.x);
+        ++eastings;
+      } else {
+        MOPPE_CHECK_NEAR (points_value (line.a.y - line.b.y), 0.f, .01f);
+        ++northings;
+      }
+      for (const auto point : { line.a, line.b }) {
+        const auto place = view.pick (point.x, point.y);
+        const auto value = east ? x_of (place) : z_of (place);
+        MOPPE_CHECK_NEAR (meters_value (value - i * step), 0.f, .02f);
+      }
+    });
+  MOPPE_CHECK (eastings >= 4 && northings >= 4);
+}
+
+MOPPE_TEST (map_sheet_projection_cache_tracks_panning_and_ground_coverage) {
+  LetteringSheet page;
+  for (auto span : { 165.f, 820.f, 1800.f, 5400.f }) {
+    page.sheet.focus (plan_position (22100, 39100), span * u::m);
+    render::DrawList dl;
+    const auto view =
+      page.sheet.draw_base (dl, {}, 426.f * u::pt, 780.f * u::pt);
+    MOPPE_CHECK (view.has_value ());
+    MOPPE_CHECK_NEAR (meters_value (game::MapSheet::atlas_reach (span * u::m)),
+                      meters_value (view->reach ()),
+                      .005f);
+    auto other = *view;
+    MOPPE_CHECK (other.same_projection (*view));
+    other.center += plan_displacement (.01f * u::m, 0.f * u::m);
+    MOPPE_CHECK (!other.same_projection (*view));
+    other = *view;
+    other.clip.v[3] -= 1.f;
+    MOPPE_CHECK (!other.same_projection (*view));
+    other = *view;
+    other.relief = std::make_shared<game::MapRelief> ();
+    MOPPE_CHECK (!other.same_projection (*view));
+  }
+}
+
+MOPPE_TEST (map_sheet_zoom_in_out_and_drag_keep_an_off_centre_hill) {
+  // The target lies well above and to the right of the lens centre.
+  // Its elevation changes between coarse and fine relief meshes.
+  const auto lap = 8000.f * u::m;
+  const terrain::TerrainDomain domain (128, 128, lap / 128.f, lap / 128.f);
+  map::SurfaceGeometry surface (domain);
+  auto& elev = spatial::get<terrain::surface_elevation> (surface);
+  for (int j = 0; j < 128; ++j)
+    for (int i = 0; i < 128; ++i) {
+      const auto dx = (i - 80) / 8.f;
+      const auto dz = (j - 50) / 8.f;
+      elev[j * 128 + i] = terrain::surface_elevation_point (
+        180.f * std::exp (-(dx * dx + dz * dz)) * u::m);
+    }
+
+  LetteringRenderer renderer;
+  game::ReliefMap data;
+  data.size = 16;
+  data.rgba.assign (16u * 16u * 4u, 255u);
+  data.period = plan_extent (lap, lap);
+  game::MapSheet sheet;
+  sheet.set (renderer, std::move (data));
+  const auto ref = position (Vec3 (4000, 0, 4000));
+  sheet.focus (plan (ref), 3800.f * u::m);
+  const auto w = 1280.f * u::pt, h = 800.f * u::pt;
+  auto x = 820.f * u::pt, y = 158.f * u::pt;
+  const auto pin = sheet.pick (x, y, w, h, ref);
+  MOPPE_CHECK (pin.has_value ());
+  const auto check_anchor = [&] {
+    sheet.prepare_relief (surface, {}, {}, plan (ref));
+    render::DrawList dl;
+    const auto camera = sheet.draw_base (dl, {}, w, h);
+    MOPPE_CHECK (camera.has_value ());
+    const auto p = camera->project (*pin);
+    MOPPE_CHECK_NEAR (points_value (p.x - x), 0.f, .15f);
+    MOPPE_CHECK_NEAR (points_value (p.y - y), 0.f, .15f);
+    const auto picked = sheet.pick (x, y, w, h, ref);
+    MOPPE_CHECK (picked.has_value () && length (*pin - *picked) < .1f * u::m);
+  };
+  for (const auto delta : { 4.f, 4.f, 4.f, 3.f, -3.f, -4.f, -4.f, -4.f }) {
+    sheet.zoom_at (x, y, w, h, ref, delta);
+    check_anchor ();
+    if (delta == 3.f) {
+      const auto dx = -74.f * u::pt, dy = 118.f * u::pt;
+      x += dx;
+      y += dy;
+      sheet.drag_at (x, y, dx, dy, w, h, ref);
+      check_anchor ();
+    }
+  }
+}
+
+MOPPE_TEST (map_navigator_off_centre_zoom_turns_and_tilts_under_the_pointer) {
+  game::Navigator nav;
+  const game::Navigator::Frame frame {
+    .width = 1280.f * u::pt,
+    .height = 800.f * u::pt,
+    .here = plan_position (79980, 41000),
+    .ahead = plan_unit_direction (Vec2 (.6f, -.8f)),
+    .dt = .1f * u::s,
+    .driving = true,
+    .expanded = true,
+  };
+  const auto lap = plan_extent (80000.f * u::m, 80000.f * u::m);
+  for (int i = 0; i < 16; ++i)
+    MOPPE_CHECK (nav.frame (frame, lap));
+  const auto x = nav.view ().screen_cx + 124.f * u::pt;
+  const auto y = nav.view ().screen_cy - 115.f * u::pt;
+  const auto at = nav.view ().pick (x, y);
+  const auto span = nav.view ().span_x;
+  for (const int step : { -1, 1 }) {
+    // One gesture can include several events before drawing.
+    nav.scroll (x, y, 4.f * step);
+    nav.scroll (x, y, 4.f * step);
+    MOPPE_CHECK (nav.frame (frame, lap));
+    MOPPE_CHECK ((nav.view ().focus > meters_t {}) == (step > 0));
+    const auto point = nav.view ().project (at);
+    MOPPE_CHECK_NEAR (points_value (point.x - x), 0.f, .05f);
+    MOPPE_CHECK_NEAR (points_value (point.y - y), 0.f, .05f);
+  }
+  MOPPE_CHECK_NEAR (meters_value (nav.view ().span_x - span), 0.f, .01f);
+  const auto dx = 12.f * u::pt, dy = 20.f * u::pt;
+  nav.drag (x + dx, y + dy, dx, dy);
+  nav.drag (x + 2 * dx, y + 2 * dy, dx, dy);
+  MOPPE_CHECK (nav.frame (frame, lap));
+  const auto dragged = nav.view ().project (at);
+  MOPPE_CHECK_NEAR (points_value (dragged.x - x - 2 * dx), 0.f, .05f);
+  MOPPE_CHECK_NEAR (points_value (dragged.y - y - 2 * dy), 0.f, .05f);
+}
+
+MOPPE_TEST (map_camera_resolves_a_ray_across_a_steep_bank) {
+  game::MapViewTransform view;
+  view.center = plan_position (9950, 5000);
+  view.period = plan_extent (10000.f * u::m, 10000.f * u::m);
+  view.span_x = view.span_z = 200.f * u::m;
+  view.screen_cx = view.screen_cy = 200.f * u::pt;
+  view.right_x = view.down_z = view.scale = 2.f * u::pt / u::m;
+  auto relief = std::make_shared<game::MapRelief> ();
+  relief->center = view.center;
+  relief->period = view.period;
+  relief->cell = 5.f * u::m;
+  for (int i = 0; i < relief->side * relief->side; ++i)
+    relief->heights[i] = (32 - i / relief->side) * 9.f * u::m;
+  view.tilt (.62f * inclination[si::radian], relief);
+  const auto place = view.pick (310.f * u::pt, 173.f * u::pt);
+  const auto hit = view.project (place);
+  MOPPE_CHECK_NEAR (points_value (hit.x), 310.f, .03f);
+  MOPPE_CHECK_NEAR (points_value (hit.y), 173.f, .03f);
+  view.center_on (place, 300.f * u::pt, 231.f * u::pt);
+  const auto moved = view.project (place);
+  MOPPE_CHECK_NEAR (points_value (moved.x), 300.f, .03f);
+  MOPPE_CHECK_NEAR (points_value (moved.y), 231.f, .03f);
+}
+
+MOPPE_TEST (map_culling_preserves_the_phase_of_a_clipped_trail) {
+  constexpr auto lap = 10000.f * u::m;
+  const terrain::TerrainDomain domain (16, 16, lap / 16.f, lap / 16.f);
+  const terrain::TrailNetwork trails { .domain = domain,
+                                       .use = terrain::TrailUseMap (domain) };
+  terrain::RoadNetwork roads;
+  auto& road = roads.roads.emplace_back ();
+  road.kind = terrain::Road::Kind::Footpath;
+  road.tier = terrain::WayTier::Trail;
+  for (int i = 0; i <= 20; ++i)
+    road.points.push_back (plan_position (50.f * i, 500.f));
+  game::MapViewTransform view {};
+  view.center = plan_position (500, 500);
+  view.period = plan_extent (lap, lap);
+  view.span_x = view.span_z = 1000.f * u::m;
+  view.screen_cx = view.screen_cy = 500.f * u::pt;
+  view.right_x = view.down_z = view.scale = 1.f * u::pt / u::m;
+  render::CurveList all, part;
+  view.clip = render::CurveClip::rect (0, 0, 1000, 1000);
+  game::emit_map_curves (all, view, {}, trails, roads, false, false);
+  view.clip = render::CurveClip::circle (500, 500, 100);
+  game::emit_map_curves (part, view, {}, trails, roads, false, false);
+  MOPPE_CHECK (!part.empty () && part.size () < all.size () / 2);
+  for (const auto& stroke : part.curves ()) {
+    MOPPE_CHECK (stroke.style[1] > 0.f && stroke.style[3] > 0.f);
+    MOPPE_CHECK (std::ranges::any_of (all.curves (), [&] (const auto& full) {
+      return full.p01[0] == stroke.p01[0] && full.style[3] == stroke.style[3];
+    }));
+  }
 }
 
 MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
@@ -416,6 +882,13 @@ MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
   data.period = plan_extent (10000.0f * u::m, 10000.0f * u::m);
   data.highest_above_sea = 300.0f * u::m;
   sheet.set (renderer, std::move (data));
+  sheet.turn ();
+  MOPPE_CHECK (sheet.expanded () && !sheet.open ());
+  sheet.turn ();
+  MOPPE_CHECK (!sheet.expanded () && !sheet.open ());
+  sheet.show (game::MapSheet::View::Whole);
+  sheet.turn ();
+  MOPPE_CHECK (sheet.expanded () && !sheet.open ());
   sheet.show (game::MapSheet::View::Whole);
 
   const position_t ref = position (Vec3 (5000.0f, 0.0f, 5000.0f));
@@ -423,7 +896,7 @@ MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
   const points_t h = 800.0f * u::pt;
   const auto [c0, span0] =
     sheet.active_region (plan_position (5000.0f * u::m, 5000.0f * u::m));
-  MOPPE_CHECK (span0 == 1800.0f * u::m);
+  MOPPE_CHECK (span0 == 10000.0f * u::m);
   (void)c0;
 
   // Zooming in around screen centre reduces the active region span.
@@ -434,7 +907,7 @@ MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
   MOPPE_CHECK (span1 >= 500.0f * u::m);
 
   // Panning shifts the active center smoothly.
-  sheet.pan_by (80.0f * u::pt, -40.0f * u::pt, w, h, ref);
+  sheet.drag_at (w * .5f, h * .5f, 80.f * u::pt, -40.f * u::pt, w, h, ref);
   const auto [c2, span2] =
     sheet.active_region (plan_position (5000.0f * u::m, 5000.0f * u::m));
   MOPPE_CHECK (span2 == span1);
@@ -483,6 +956,141 @@ MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
   MOPPE_CHECK (dl.state ().depth_test);
 }
 
+MOPPE_TEST (map_structures_clip_at_sheet_edge_without_centre_rejection) {
+  game::MapViewTransform view;
+  view.center = plan_position (1000, 1000);
+  view.period = plan_extent (2000.f * u::m, 2000.f * u::m);
+  view.span_x = view.span_z = 200.f * u::m;
+  view.screen_cx = 220.f * u::pt;
+  view.screen_cy = 230.f * u::pt;
+  view.right_x = view.down_z = view.scale = 2.f * u::pt / u::m;
+  view.clip = render::CurveClip::rect (20, 30, 420, 430);
+
+  using Kind = game::MapStructures::Footprint::Kind;
+  for (const auto kind : { Kind::Building,
+                           Kind::Town,
+                           Kind::Paving,
+                           Kind::Pier,
+                           Kind::Runway,
+                           Kind::Platform,
+                           Kind::Pad,
+                           Kind::Helipad }) {
+    game::MapStructures structures;
+    // The centre is ten points off the page. Only the far edge is visible.
+    structures.footprints.push_back ({
+      .center = plan_position (895, 1000),
+      .half_width = 12.f * u::m,
+      .half_length = 12.f * u::m,
+      .kind = kind,
+    });
+    render::DrawList dl;
+    game::draw_map_structures (dl, view, &structures, {});
+    if (kind == Kind::Paving) {
+      MOPPE_CHECK (dl.vertices ().empty ());
+      game::map_vec::draw_paving (dl, view, structures);
+    }
+    MOPPE_CHECK (!dl.vertices ().empty ());
+    bool touches_frame = false;
+    for (const auto& p : dl.vertices ()) {
+      MOPPE_CHECK (p.px >= 20.f && p.px <= 36.f);
+      MOPPE_CHECK (p.py >= 204.f && p.py <= 256.f);
+      touches_frame |= p.px == 20.f;
+    }
+    MOPPE_CHECK (touches_frame);
+  }
+  game::MapStructures line;
+  line.railway = { plan_position (1095, 1000), plan_position (1107, 1000) };
+  render::DrawList dl;
+  game::draw_map_structures (dl, view, &line, {});
+  MOPPE_CHECK (!dl.vertices ().empty ());
+  for (const auto& p : dl.vertices ())
+    MOPPE_CHECK (p.px >= 410.f && p.px <= 420.f);
+}
+
+MOPPE_TEST (map_structures_keep_both_sides_of_an_overview_rail_crossing) {
+  game::MapViewTransform view;
+  view.center = plan_position (40000, 40000);
+  view.period = plan_extent (80000.f * u::m, 80000.f * u::m);
+  view.span_x = view.span_z = 80000.f * u::m;
+  view.screen_cx = view.screen_cy = 200.f * u::pt;
+  view.right_x = view.down_z = view.scale = 400.f * u::pt / view.span_x;
+  view.clip = render::CurveClip::rect (0, 0, 400, 400);
+  view.whole_world = true;
+  game::MapStructures sites;
+  for (int i = 0; i < 16; ++i)
+    sites.railway.push_back (plan_position ((79950 + 12 * i) % 80000, 40000));
+  // The town at the centre is smaller than a point at country scale.
+  sites.footprints.push_back ({
+    .center = view.center,
+    .half_width = 6.f * u::m,
+    .half_length = 5.f * u::m,
+    .kind = game::MapStructures::Footprint::Kind::Town,
+  });
+  render::DrawList dl;
+  game::draw_map_structures (dl, view, &sites, {});
+  bool left = false, right = false;
+  for (const auto& p : dl.vertices ()) {
+    MOPPE_CHECK (p.px < 1.f || p.px > 399.f);
+    left |= p.px == 0.f;
+    right |= p.px == 400.f;
+  }
+  MOPPE_CHECK (left && right);
+  // No triangle stretches across the whole country.
+  for (std::size_t i = 0; i + 2 < dl.vertices ().size (); i += 3)
+    for (const auto j : { 1, 2 })
+      MOPPE_CHECK (std::abs (dl.vertices ()[i].px - dl.vertices ()[i + j].px) <
+                   1.f);
+}
+
+MOPPE_TEST (map_structures_share_the_tilted_relief_and_wrap_across_the_seam) {
+  game::MapViewTransform view;
+  view.center = plan_position (9950, 5000);
+  view.period = plan_extent (10000.f * u::m, 10000.f * u::m);
+  view.span_x = view.span_z = 200.f * u::m;
+  view.screen_cx = view.screen_cy = 200.f * u::pt;
+  view.right_x = view.down_z = view.scale = 2.f * u::pt / u::m;
+  view.clip = render::CurveClip::rect (0, 0, 400, 400);
+  auto relief = std::make_shared<game::MapRelief> ();
+  relief->center = view.center;
+  relief->period = view.period;
+  relief->cell = 5.f * u::m;
+  for (int i = 0; i < relief->side * relief->side; ++i)
+    relief->heights[i] = (i / relief->side) * .75f * u::m;
+  view.tilt (.62f * inclination[si::radian], relief);
+
+  game::MapStructures structures;
+  structures.footprints.push_back ({
+    .center = plan_position (5, 5030),
+    .half_width = 9.f * u::m,
+    .half_length = 19.f * u::m,
+  });
+  render::DrawList dl;
+  game::draw_map_structures (dl, view, &structures, {});
+  for (int x : { 46, 64 })
+    for (int z : { 11, 49 }) {
+      const auto corner = view.project (x * u::m, z * u::m);
+      MOPPE_CHECK (std::ranges::any_of (dl.vertices (), [&] (const auto& p) {
+        return std::abs (p.px - points_value (corner.x)) < .01f &&
+               std::abs (p.py - points_value (corner.y)) < .01f;
+      }));
+    }
+
+  // This 12 m section appears longer than 13 m at the central scale.
+  // It previously disappeared as the camera tilted towards the track.
+  dl.clear ();
+  structures.footprints.clear ();
+  structures.railway = { plan_position (9994, 5075), plan_position (6, 5075) };
+  const auto a = view.project (structures.railway[0]);
+  const auto b = view.project (structures.railway[1]);
+  MOPPE_CHECK (b.x - a.x > 13.f * u::m * view.scale);
+  game::draw_map_structures (dl, view, &structures, {});
+  MOPPE_CHECK (!dl.vertices ().empty ());
+  for (const auto& p : dl.vertices ()) {
+    MOPPE_CHECK (p.px >= points_value (a.x) - .01f);
+    MOPPE_CHECK (p.px <= points_value (b.x) + .01f);
+  }
+}
+
 MOPPE_TEST (map_vectors_break_antipodal_seam_and_guard_sightlines) {
   const meters_t period = 10000.0f * u::m;
   game::MapViewTransform view {};
@@ -526,6 +1134,49 @@ MOPPE_TEST (map_vectors_break_antipodal_seam_and_guard_sightlines) {
       hypot ((c.p2w[0] - c.p01[0]) * u::pt, (c.p2w[1] - c.p01[1]) * u::pt);
     MOPPE_CHECK (span < 120.0f * u::pt);
   }
+}
+
+MOPPE_TEST (map_crossing_keeps_the_highway_readable_above_tributaries) {
+  constexpr auto lap = 80000.f * u::m;
+  const terrain::TerrainDomain domain (16, 16, lap / 16.f, lap / 16.f);
+  const terrain::TrailNetwork trails { .domain = domain,
+                                       .use = terrain::TrailUseMap (domain) };
+  terrain::RoadNetwork roads;
+  auto& road = roads.roads.emplace_back ();
+  road.kind = terrain::Road::Kind::Road;
+  road.tier = terrain::WayTier::Highway;
+  road.points = { plan_position (-300.f, 0.f), plan_position (300.f, 0.f) };
+  terrain::RiverNetwork rivers;
+  rivers.minimum_area = terrain::visible_river_minimum_area ();
+  auto& reach = rivers.reaches.emplace_back ();
+  reach.alignment.points = { { .place = plan_position (0.f, -300.f) },
+                             { .place = plan_position (0.f, 300.f) } };
+  game::MapViewTransform view {};
+  view.period = plan_extent (lap, lap);
+  view.screen_cx = view.screen_cy = 200.f * u::pt;
+  const auto widest = [&] (const terrain::RiverNetwork& streams,
+                           const terrain::RoadNetwork& ways) {
+    render::CurveList curves;
+    game::emit_map_curves (curves, view, streams, trails, ways, false, false);
+    auto width = points_t {};
+    for (const auto& stroke : curves.curves ())
+      width = std::max (width, std::max (stroke.p2w[2], stroke.p2w[3]) * u::pt);
+    return width;
+  };
+  for (auto span : { 1800.f * u::m, 11000.f * u::m })
+    for (bool navigator : { false, true }) {
+      view.navigator = navigator;
+      view.span_x = view.span_z = span;
+      view.right_x = view.down_z = view.scale = 400.f * u::pt / span;
+      for (auto& point : reach.alignment.points)
+        point.contributing_area = 2.f * rivers.minimum_area;
+      const auto brook = widest (rivers, {});
+      for (auto& point : reach.alignment.points)
+        point.contributing_area = 4096.f * rivers.minimum_area;
+      const auto river = widest (rivers, {});
+      MOPPE_CHECK (brook > points_t {} && brook < river);
+      MOPPE_CHECK (river < widest ({}, roads));
+    }
 }
 
 MOPPE_TEST (map_bounds_preserve_local_curves_across_wraps) {

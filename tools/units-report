@@ -152,7 +152,10 @@ AREAS = (
         "moppe/game/disturbance*")),
     ("HUD & map", (
         "moppe/game/hud*", "moppe/game/heads_up*", "moppe/game/relief_map*",
-        "moppe/game/map_sheet*", "moppe/game/map_vectors*")),
+        "moppe/game/map_*.hh", "moppe/game/map_sheet.cc",
+        "moppe/game/map_vectors.cc", "moppe/game/map_ground.cc",
+        "moppe/game/cursor*", "moppe/game/ground_marks*",
+        "moppe/game/navigator*")),
     ("Companion / multiplayer", (
         "moppe/game/companion*", "moppe/game/game_company.cc")),
     ("Terrain & world generation", (
