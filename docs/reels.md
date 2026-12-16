@@ -364,6 +364,22 @@ Check the first half-second separately for a spawn on the wrong surface.
 Repeat with `MOPPE_DAY=0` to separate moving sunlight from a moving
 camera, then with `MOPPE_DAY=48` to let the sun turn during the move.
 
+On a locked camera, look for a pulse tied to the renderer's eight
+subpixel offsets. A normal-speed 30 fps take samples every second
+simulation frame. A pixel with a repeating four-frame cycle may
+therefore be reacting to which side of an edge a depth test saw.
+
+```sh
+tools/measure-jitter still.mp4 --span 1 4 --period 4 --area .09 .23 .33 .48
+```
+
+The period test groups the same screen pixels by their place in each
+cycle. Swing is the range of those average brightnesses, in levels out
+of 255. The summary includes the strongest pixel's coordinates and how
+much of its variance the cycle explains. Restrict it to a still patch.
+It ignores any trailing incomplete cycle and runs alongside motion
+tracking. At 60 fps try `--period 8`.
+
 The adventure shots were staged on the 80 km, 4096-sample play world,
 seed 129, using local Metal terrain. Hardware, bakes and simulation changes
 can move a tree, alter a route or shift a bite. Check the first new takes

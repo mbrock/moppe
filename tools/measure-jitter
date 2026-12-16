@@ -7,6 +7,7 @@
 
   tools/measure-jitter before.mp4 after.mp4 --span .4 8.9 --blue --csv run.csv
   tools/measure-jitter walk.mp4 --area .2 0 .75 1
+  tools/measure-jitter still.mp4 --period 4 --area .09 .23 .33 .48
 
 Follow a grid of image details from each frame to both neighbours. Reject
 tracks that miss their start by half a pixel on the trip back. The jump is
@@ -25,6 +26,12 @@ Trim cuts and start-up frames. Actor movement, exposure changes, compression
 and occlusions can all give spikes. Flat areas usually cannot be tracked.
 Read the peaks alongside the picture. For a faster centre-only camera
 estimate use tools/reel-motion.
+
+On a stationary background, --period N groups pixels by frame number
+modulo N over complete cycles. Compare the brightest phase mean with the
+darkest at each sampled point. A large swing that explains most of the
+variation is a useful signature of periodic flicker. This test stays at
+fixed screen coordinates and uses all colours, independently of --blue.
 """
 import argparse
 from contextlib import ExitStack
@@ -77,6 +84,51 @@ fields = ['frame', 'time_s', 'tracks', 'dx_px', 'dy_px', 'jump_px',
           'pixel_p95', 'pixel_p99', 'disk_p95', 'disk_p99', 'disk_over6_pct']
 
 
+class Phases:
+  """Bounded memory, no need to retain a movie to check a jitter cycle."""
+
+  def __init__(self, period):
+    self.period = period
+    self.count = 0
+
+  def begin(self, width, height, area, frames):
+    self.cycles = frames // self.period
+    if self.cycles < 3:
+      raise ValueError(f"need three complete cycles of {self.period} frames")
+    left, top, right, bottom = area
+    self.x, self.y = int(left * width), int(top * height)
+    w, h = round(right * width) - self.x, round(bottom * height) - self.y
+    if min(w, h) <= 0:
+      raise ValueError("the phase area must contain a pixel")
+    # Keep the accumulators near 32 MiB even for long periods at 4K.
+    self.step = max(1, int(np.ceil(np.sqrt(w*h*(self.period+1)/4_000_000))))
+    self.box = np.s_[self.y:self.y+h:self.step, self.x:self.x+w:self.step]
+    shape = (len(range(0, h, self.step)), len(range(0, w, self.step)))
+    self.sums = np.zeros((self.period, *shape), np.float64)
+    self.squares = np.zeros(shape, np.float64)
+
+  def add(self, grey):
+    if self.count >= self.cycles * self.period:
+      return
+    frame = grey[self.box].astype(np.float64)
+    self.sums[self.count % self.period] += frame
+    self.squares += frame * frame
+    self.count += 1
+
+  def report(self):
+    self.sums /= self.cycles
+    swing = np.ptp(self.sums, axis=0)
+    p95, p99 = np.percentile(swing, [95, 99])
+    y, x = np.unravel_index(swing.argmax(), swing.shape)
+    wave = self.sums[:, y, x]
+    total = self.squares[y, x] / self.count - wave.mean()**2
+    share = min(1., wave.var()/total) if total > 0 else 0.
+    at = (self.x + x*self.step, self.y + y*self.step)
+    print(f"  period {self.period} × {self.cycles} cycles, stride {self.step} px"
+          f"  swing p95 {p95:.2f}  p99 {p99:.2f}  peak {swing[y,x]:.2f}"
+          f" at ({at[0]}, {at[1]}), explains {share:.1%} there")
+
+
 def triple(before, now, after, grid, blue):
   p = points(now, grid, blue)
   if len(p) < 10:
@@ -95,7 +147,7 @@ def triple(before, now, after, grid, blue):
   return count, dx, dy, jump, *pixel, *disk, 100 * np.mean(diff[:, 1] > 6)
 
 
-def measure(video, fps, options):
+def measure(video, fps, options, phases=None):
   w = int(video.get(cv.CAP_PROP_FRAME_WIDTH))
   h = int(video.get(cv.CAP_PROP_FRAME_HEIGHT))
   total = int(video.get(cv.CAP_PROP_FRAME_COUNT))
@@ -107,6 +159,8 @@ def measure(video, fps, options):
   x0, y0, x1, y1 = options.area
   if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
     raise ValueError("area must be left top right bottom, fractions in [0,1]")
+  if phases:
+    phases.begin(w, h, options.area, stop - first)
   y, x = np.mgrid[8:h-3:8, 8:w-3:8]
   keep = (x > w * x0) & (x < w * x1) & (y > h * y0) & (y < h * y1)
   grid = np.column_stack((x[keep], y[keep]))
@@ -118,6 +172,8 @@ def measure(video, fps, options):
     if not ok:
       raise ValueError(f"cannot decode frame {index}")
     frames.append(samples(image))
+    if phases:
+      phases.add(frames[-1][0])
     if len(frames) == 3:
       yield index - 1, (index - 1) / fps, *triple(*frames, grid, options.blue)
       frames.pop(0)
@@ -131,7 +187,8 @@ def report(path, options, writer):
       raise ValueError(f"cannot open {path}")
     w, h = video.get(cv.CAP_PROP_FRAME_WIDTH), video.get(cv.CAP_PROP_FRAME_HEIGHT)
     print(f"{path}  {w:g}×{h:g} at {fps:g} fps", flush=True)
-    rows = list(measure(video, fps, options))
+    phases = Phases(options.period) if options.period else None
+    rows = list(measure(video, fps, options, phases))
   finally:
     video.release()
   if writer:
@@ -139,6 +196,11 @@ def report(path, options, writer):
       data = [round(float(n), 6) if np.isfinite(n) else '' for n in values]
       writer.writerow([path, frame, round(at, 6), tracks, *data])
   tracked = [row for row in rows if row[2] >= 10]
+  if phases:
+    phases.report()
+    if not tracked:
+      print("  no frames with enough detail for motion tracking")
+      return
   if not tracked:
     raise ValueError(f"{path} has insufficient trackable detail in this area")
   print(f"  {len(tracked)}/{len(rows)} frames with at least 10 tracks")
@@ -162,9 +224,13 @@ def main():
                       help='track inside this rectangle, in fractions of the frame')
   parser.add_argument('--blue', action='store_true',
                       help='track blue pixels, e.g. the default walking jacket')
+  parser.add_argument('--period', type=int, metavar='N',
+                      help='also test a fixed area for an N-frame pulse')
   parser.add_argument('--csv', type=Path,
                       help='write one row per middle frame, blanks for lost tracks')
   options = parser.parse_args()
+  if options.period is not None and options.period < 2:
+    parser.error("period must be at least two frames")
   cv.setNumThreads(3)
   with ExitStack() as stack:
     writer = None
