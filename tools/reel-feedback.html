@@ -35,7 +35,8 @@ main {
 #desk:fullscreen #screen { height: calc(100dvh - 199px) }
 #desk:fullscreen #brand, #desk:fullscreen .shortcuts { display: none }
 #brand { font: 32px/1 Geomini; letter-spacing: -1.6px; margin-right: 10px }
-#titles { padding: 3px; border-radius: 10px; background: #080f0d }
+#titles { padding: 3px; border-radius: 10px; background: #080f0d; flex-wrap: wrap }
+#titles button { max-width: 85vw; white-space: normal; overflow-wrap: anywhere }
 #titles button { padding: 8px 13px; font-size: 14px; gap: 12px; font-weight: 500 }
 #titles [aria-pressed=true] { background: var(--soft); color: var(--gold) }
 #titles span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
@@ -139,7 +140,7 @@ footer, #saved, .feedback { flex-wrap: wrap }
   #titles button { flex-grow: 1; justify-content: center }
   #tools { width: 100%; justify-content: space-between }
   #mode { max-width: 138px }
-  #screen[data-mode=tall] { aspect-ratio: 9/16; max-height: 56dvh }
+  #screen[data-mode=tall], #screen.portrait { aspect-ratio: 9/16; max-height: 56dvh }
   #device { max-width: 45vw }
   .row { gap: 5px }
   #clock { font-size: 13px }

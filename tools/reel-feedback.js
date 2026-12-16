@@ -1,7 +1,7 @@
 import { VoicePace } from './mic.js';
 
 const $ = id => document.getElementById(id);
-const { fps, films } = await (await fetch('edit')).json();
+const { fps, films, clips } = await (await fetch('edit')).json();
 const wide = $('wide'), tall = $('tall'), seek = $('seek'), mode = $('mode');
 const record = $('record'), device = $('device'), meter = $('meter');
 const follow = $('follow'), suppress = $('suppress'), threshold = $('threshold');
@@ -44,7 +44,8 @@ function show(n) {
   $('position').textContent = time(wide.ended ? film.frames / fps : frame / fps);
   const i = film.shots.findLastIndex(([start]) => start <= frame);
   const [start, take, first, stride] = film.shots[i];
-  $('source').textContent = 'Shot ' + String(i + 1).padStart(2, '0') + ' · ' + take;
+  $('source').textContent = clips ? 'Frame ' + frame :
+    'Shot ' + String(i + 1).padStart(2, '0') + ' · ' + take;
   $('source').title = 'Source ' + ((first + (frame - start) * stride) / fps).toFixed(2) + 's';
 }
 
@@ -90,7 +91,7 @@ function playIcon() {
 function move() {
   if (!running) return;
   const t = wide.currentTime;
-  if (!pendingSeek && Math.abs(tall.currentTime - t) > .085 && !tall.seeking)
+  if (!clips && !pendingSeek && Math.abs(tall.currentTime - t) > .085 && !tall.seeking)
     tall.currentTime = t;
   if (!pendingSeek) show(Math.floor(t * fps));
   animation = requestAnimationFrame(move);
@@ -139,7 +140,8 @@ function jump(n) {
   resetPace();
   pendingSeek = true;
   show(n);
-  wide.currentTime = tall.currentTime = (frame + .1) / fps;
+  wide.currentTime = (frame + .1) / fps;
+  if (!clips) tall.currentTime = (frame + .1) / fps;
   log('seek');
   liveStatus();
 }
@@ -149,7 +151,8 @@ async function play(automatic = false) {
   if (!automatic) resetPace(voiceHeld);
   if (!automatic && (wide.ended || frame === film.frames - 1)) jump(0);
   try {
-    await Promise.all([wide.play(), tall.play()]);
+    if (clips) await wide.play();
+    else await Promise.all([wide.play(), tall.play()]);
     if (wide.paused) return;
     running = true;
     log('play');
@@ -200,8 +203,11 @@ function choose(item) {
   film = item;
   for (const el of $('titles').children)
     el.setAttribute('aria-pressed', el.dataset.cut === film.cut);
-  wide.src = film.wide;
-  tall.src = film.tall;
+  wide.src = encodeURIComponent(film.wide);
+  if (clips) {
+    wide.setAttribute('aria-label', film.title);
+    $('screen').classList.toggle('portrait', film.portrait);
+  } else tall.src = encodeURIComponent(film.tall);
   seek.max = film.frames - 1;
   $('duration').textContent = ' / ' + time(film.frames / fps);
   show(0);
@@ -250,7 +256,10 @@ function framing() {
   log('mode');
 }
 mode.onchange = () => { framing(); mode.blur(); };
-if (matchMedia('(max-width: 720px)').matches) mode.value = 'tall';
+if (clips) {
+  mode.value = 'wide';
+  mode.hidden = true;
+} else if (matchMedia('(max-width: 720px)').matches) mode.value = 'tall';
 framing();
 choose(films[0]);
 $('play').onclick = $('screen').onclick = () => running ? pause() : play();

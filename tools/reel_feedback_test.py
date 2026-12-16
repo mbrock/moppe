@@ -11,10 +11,11 @@ import tempfile
 import threading
 import unittest
 from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 import wave
 
-from reel_feedback import RATE, Timeline, check_event, dump, replay
+from reel_feedback import RATE, Timeline, check_event, clip_info, dump, replay
 
 server = runpy.run_path(str(Path(__file__).with_name("reel-feedback")))
 DATA = dict(fps=30, films=[
@@ -31,6 +32,69 @@ def event(t, frame, action="picture", playing=True, cut="trip", mode="wide"):
 
 
 class FeedbackTest(unittest.TestCase):
+  @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
+                       "needs FFmpeg and ffprobe")
+  def test_native_takes_preserve_framing_rate_and_filenames(self):
+    with tempfile.TemporaryDirectory() as temp:
+      folder = Path(temp)
+      films = folder / "films"
+      films.mkdir()
+      tall = films / "turn #1.mp4"
+      wide = films / "run.mp4"
+      fast = films / "quick.mp4"
+      for path, size, fps in [(tall, "90x160", 30), (wide, "160x90", 30),
+                              (fast, "160x90", 60)]:
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        f"color=blue:s={size}:r={fps}", "-frames:v", "9",
+                        "-c:v", "libx264", path], check=True)
+      clips = server["clip_data"]
+      self.assertEqual(clips([fast])["fps"], 60)
+      for files in ([tall, tall], [tall, fast], [wide, folder / tall.name]):
+        with self.assertRaises(ValueError):
+          clips(files)
+      data = clips([tall, wide])
+      self.assertEqual([f["portrait"] for f in data["films"]], [True, False])
+      self.assertNotIn("tall", data["films"][0])
+      with server["screening"](films, data) as room:
+        self.assertEqual(room.movies, {tall.name, wide.name})
+        thread = threading.Thread(target=room.serve_forever)
+        thread.start()
+        try:
+          url = "http://" + room.address + room.prefix + quote(tall.name)
+          with urlopen(url, timeout=5) as f:
+            self.assertEqual(f.read(), tall.read_bytes())
+        finally:
+          room.shutdown()
+          thread.join()
+      with self.assertRaises(ValueError):
+        check_event(event(0, 0, cut=tall.name, mode="both"), data)
+      dump(folder / "edit.json", data)
+      first = check_event(event(0, 2, cut=tall.name), data)
+      (folder / "events.jsonl").write_text(json.dumps(first) + "\n")
+      with wave.open(str(folder / "mic.wav"), "wb") as w:
+        w.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+        w.writeframes(bytes(2 * RATE // 5))
+      replay(folder)
+      self.assertEqual(clip_info(folder / "replay.mp4"), (30, 6, 720, 1280))
+      # Pair matching frames from two directories. Replacing the result
+      # must leave an earlier review's hard link undisturbed.
+      compare = runpy.run_path(str(Path(__file__).with_name("reel-compare")))
+      newer = folder / "new.mp4"
+      shutil.copyfile(wide, newer)
+      pair = folder / "pair.mp4"
+      for args in [(wide, fast, None), (wide, tall, None), (wide, newer, (2, 10))]:
+        with self.assertRaises(ValueError):
+          compare["compare"](pair, *args)
+      filters = subprocess.check_output(
+        ["ffmpeg", "-hide_banner", "-filters"], text=True)
+      if "drawtext" in filters:
+        compare["compare"](pair, wide, newer, (1, 7), square=True)
+        original = films / "saved.mp4"
+        original.hardlink_to(pair)
+        compare["compare"](pair, wide, newer)
+        self.assertEqual(clip_info(original), (30, 6, 180, 130))
+        self.assertEqual(clip_info(pair), (30, 9, 320, 130))
+
   def test_pause_backwards_seek_cut_and_source_speed(self):
     timeline = Timeline(DATA, [
       event(0, 0, "start"), event(.5, 15), event(.6, 18, "pause", False),

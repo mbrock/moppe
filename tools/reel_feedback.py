@@ -13,6 +13,25 @@ ACTIONS = ("picture", "start", "tick", "seek", "play", "pause", "wait",
            "mode", "cut", "mark", "end", "finish")
 
 
+def clip_info(path):
+  """The native frame counter for one tools/record take."""
+  info = subprocess.check_output([
+    os.getenv("MOPPE_FFPROBE", "ffprobe"), "-v", "error", "-select_streams",
+    "v:0", "-show_entries", "stream=nb_frames,avg_frame_rate,r_frame_rate,"
+    "width,height", "-of", "json", path])
+  streams = json.loads(info)["streams"]
+  if not streams:
+    raise ValueError(f"missing video in {path.name}")
+  video = streams[0]
+  rate = video["avg_frame_rate"]
+  if rate not in ("30/1", "60/1") or rate != video["r_frame_rate"]:
+    raise ValueError(f"{path.name} needs a constant frame rate, 30 or 60 fps")
+  count = int(video.get("nb_frames", "0"))
+  if count <= 0:
+    raise ValueError(f"missing frame count in {path.name}")
+  return int(rate.split("/")[0]), count, video["width"], video["height"]
+
+
 def write(path, data):
   temp = path.with_suffix(path.suffix + ".tmp")
   temp.write_text(data, encoding="utf-8")
@@ -29,6 +48,7 @@ def check_event(event, data):
   kind = event.get("action")
   film = next((f for f in data["films"] if f["cut"] == event.get("cut")), None)
   if (not film or kind not in ACTIONS or event.get("mode") not in MODES or
+      (data.get("clips") and event["mode"] != "wide") or
       type(event.get("playing")) is not bool or
       type(event.get("sample")) is not int or event["sample"] < 0 or
       type(event.get("frame")) is not int or
@@ -171,7 +191,8 @@ def replay(folder):
   if not samples:
     raise ValueError("no microphone samples to replay")
   fps = timeline.fps
-  tall = all(e["mode"] == "tall" for e in timeline.events)
+  tall = all(e["mode"] == "tall" or timeline.films[e["cut"]].get("portrait")
+             for e in timeline.events)
   w, h = (720, 1280) if tall else (1280, 720)
   source = Frames(folder / "films", timeline, w, h)
   out = folder / "replay.tmp.mp4"
