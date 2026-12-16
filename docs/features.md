@@ -1374,6 +1374,11 @@ build, test, and change the code; read this when working on a feature.
   grass at head height. Wind bends ripening seed heads in waves, and
   patches of willow run through the wetter hollows. The grass shader
   samples the same thickets for the distant sward and the near canes.
+  On open sand and shingle just above the wash, look for sea buckthorn.
+  The narrow leaves flash silver underneath. At the autumn equinox some
+  have turned straw yellow and a few bushes have shed their leaves.
+  Orange berries hug the older wood of female shoots, below the thorns.
+  From farther away each bunch becomes a strip through the same fruit.
   Where heather leads, ling stands
   in the grass system as knee-high cushions with peaty gaps between
   them (shoots stiff, olive below, faded mauve, rust, or silver at the

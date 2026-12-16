@@ -25,8 +25,13 @@ namespace moppe::render {
   inline constexpr std::uint32_t water_plant_count = 3;
   inline constexpr auto woodland_start =
     flower_slice_count + 2 * water_plant_count;
-  enum class Shrub : std::uint8_t { Bilberry, Lingonberry, Willow };
-  inline constexpr std::uint32_t shrub_count = 3;
+  enum class Shrub : std::uint8_t {
+    Bilberry,
+    Lingonberry,
+    Willow,
+    SeaBuckthorn
+  };
+  inline constexpr std::uint32_t shrub_count = 4;
   inline constexpr auto fallen_start = woodland_start + 2 * shrub_count;
   enum class Fallen : std::uint8_t { Branch, Leaves };
   inline constexpr auto botanical_slice_count = fallen_start + 2;

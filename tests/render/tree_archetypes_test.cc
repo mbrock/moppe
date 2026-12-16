@@ -393,15 +393,18 @@ MOPPE_TEST (water_plants_keep_their_waterline_and_landmarks_at_distance) {
   }
 }
 
-MOPPE_TEST (berry_canopies_keep_leaf_tips_and_shed_subpixel_fruit) {
+MOPPE_TEST (berry_canopies_keep_leaf_tips_and_only_large_fruit_clusters) {
   const auto lib = render::build_flower_meshes ();
-  for (auto species : { render::Shrub::Bilberry, render::Shrub::Lingonberry }) {
+  for (auto species : { render::Shrub::Bilberry,
+                        render::Shrub::Lingonberry,
+                        render::Shrub::SeaBuckthorn }) {
+    const bool strand = species == render::Shrub::SeaBuckthorn;
     const auto i = render::woodland_start + std::uint32_t (species);
     const auto full = lib.slices[i];
     const auto distant = lib.slices[i + render::shrub_count];
     MOPPE_CHECK (full.index_count % 3 == 0 && distant.index_count % 3 == 0);
-    MOPPE_CHECK (full.index_count < 1900 * 3);
-    MOPPE_CHECK (distant.index_count < 240 * 3);
+    MOPPE_CHECK (full.index_count < (strand ? 10000u : 1900u) * 3);
+    MOPPE_CHECK (distant.index_count < (strand ? 1600u : 240u) * 3);
     std::vector<bool> used (lib.vertices.size ());
     meters_t top = -1.f * u::m;
     for (auto slice : { full, distant }) {
@@ -424,9 +427,9 @@ MOPPE_TEST (berry_canopies_keep_leaf_tips_and_shed_subpixel_fruit) {
           MOPPE_CHECK (y > 0.06f * u::m);
         }
       }
-      MOPPE_CHECK (fruit == (slice.first_index == full.first_index));
+      MOPPE_CHECK (fruit == (strand || slice.first_index == full.first_index));
       MOPPE_CHECK (lowest < 0.f * u::m && highest > 0.15f * u::m);
-      if (fruit)
+      if (slice.first_index == full.first_index)
         top = highest;
       else
         MOPPE_CHECK (highest + 0.01f * u::m >= top);

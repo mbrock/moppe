@@ -1950,9 +1950,9 @@
 
 ;;; One five-word draw per slice, then independent reservation
 ;;; counters. Wildflowers occupy ten draws, water plants six, shrubs
-;;; six and fallen material two. Match FlowerDraws in grass_pass.cc.
+;;; eight and fallen material two. Match FlowerDraws in grass_pass.cc.
 (define-shader-abstraction botanical-counters ()
-  `(uint 120))
+  `(uint 130))
 
 (define-shader flower-cull-compute
     (:stage :compute
@@ -2064,6 +2064,14 @@
                      (use-anem (and (> anem-pres 0.14)
                                     (> anem-pres (* meadow-pres 1.15))))
                      (ground-cover (* open (dry-shoots centre h)))
+                     (strand (* ground-cover (- 1.0 snow-here)
+                                (step 0.001 (swizzle habitat :y))
+                                (- 1.0 (smoothstep 0.04 0.32 (swizzle verge :y)))
+                                (- 1.0 (smoothstep 0.41 0.94 (swizzle flr :z)))
+                                (- 1.0 (smoothstep 0.16 0.58 (swizzle flr :w)))
+                                (sea-buckthorn-bed centre (- h (swizzle relief :x))
+                                  (shore-metres (swizzle flr :x)) g-norm wet canopy
+                                  (grass-medium-soil medium) (swizzle land :z))))
                      (pres (* ground-cover
                               (if use-anem anem-pres meadow-pres)))
                      (duff (* ground-cover (step 0.001 (swizzle habitat :y))
@@ -2104,7 +2112,7 @@
                                               distance))))
                 (when (and (> fade 0.0)
                            (or (and (> duff 0.02) (< distance 12.0))
-                               (> bed 0.02) (> osier 0.085)
+                               (> bed 0.02) (> osier 0.085) (> strand 0.02)
                                (and (> pres 0.08) (> pixels 0.25))))
                   (let* ((cid (cell-identity cell))
                          (chance (* pres (if use-anem 0.95 1.15)))
@@ -2122,6 +2130,9 @@
                         (let* ((fid (uvec2 (+ uc (* i (uint 374761393)))
                                            (+ vc (* i (uint 668265263)))))
                                (fallen (= i (uint 3)))
+                               (thorn (and (= i (uint 0))
+                                           (< (plant-hash fid (uint 13))
+                                              (* 0.52 strand))))
                                (stool (and (= i (uint 0))
                                            (> osier 0.085)
                                            (< (plant-hash fid (uint 12))
@@ -2130,11 +2141,12 @@
                                (vigor (plant-hash fid (uint 4)))
                                ;; The last few shoots shorten into the
                                ;; sward before leaving its mesh window.
-                               (growth (* (+ 0.56 (* 0.72 osier) (* 0.26 wet)
-                                             (* 0.51 vigor))
+                               (growth (* (if thorn (+ 0.66 (* 0.73 vigor))
+                                              (+ 0.56 (* 0.72 osier) (* 0.26 wet)
+                                                 (* 0.51 vigor)))
                                           (+ 0.14 (* 0.86 fade))))
                                (flower-size
-                                 (if stool growth
+                                 (if (or thorn stool) growth
                                      (if fallen
                                          (+ 0.48 (* 1.12 vigor))
                                          (+ (if bush 0.92 0.78)
@@ -2146,7 +2158,7 @@
                                             (smoothstep 0.36 1.02 px)))))
                           (when (if fallen
                                     (< (plant-hash fid (uint 7)) debris)
-                                    (or stool
+                                    (or thorn stool
                                         (and (or bush
                                                  (and (> pres 0.08)
                                                       (< (plant-hash fid
@@ -2164,14 +2176,15 @@
                                                (plant-hash fid (uint 11))) 0.14))
                                    (live (if bush
                                              (+ (if red (uint 17) (uint 16))
-                                                (if close (uint 0) (uint 3)))
+                                                (if close (uint 0) (uint 4)))
                                              (if fine sp (+ sp (uint 5)))))
-                                   (woody (if (< distance
-                                                   (* growth (+ 6.0 (* 5.0 lod))))
-                                              (uint 18) (uint 21)))
+                                   (woody (+ (if thorn (uint 19) (uint 18))
+                                             (if (< distance
+                                                    (* growth (+ 6.0 (* 5.0 lod))))
+                                                 (uint 0) (uint 4))))
                                    (slice (if fallen
-                                              (if twig (uint 22) (uint 23))
-                                              (if stool woody live)))
+                                              (if twig (uint 24) (uint 25))
+                                              (if (or thorn stool) woody live)))
                                    ;; Count only successful reservations
                                    ;; for the indirect draw, even if a
                                    ;; single species fills its whole pool.
@@ -2251,11 +2264,15 @@
          (v0 (buffer-element meshes vbase))
          (v1 (buffer-element meshes (+ vbase (uint 1))))
          (v2 (buffer-element meshes (+ vbase (uint 2))))
-         (fallen (>= sp (uint 22)))
-         (stretch (if fallen
+         (fallen (>= sp (uint 24)))
+         (thorn (or (= sp (uint 19)) (= sp (uint 23))))
+         (stretch (if thorn
+                      (vec3 (+ 0.83 (* 0.36 hue-v)) 1.0
+                            (+ 0.79 (* 0.42 (fract (* 5.7 hue-v)))))
+                    (if fallen
                       (vec3 (+ 0.78 (* 0.58 hue-v)) 1.0
                             (if (< hue-v 0.5) -0.78 1.0))
-                      (vec3 1.0 1.0 1.0)))
+                      (vec3 1.0 1.0 1.0))))
          (lp (* (swizzle v0 :xyz) scale stretch))
          (part (swizzle v0 :w))
          (ln (/ (swizzle v1 :xyz) stretch))
@@ -2330,18 +2347,26 @@
          ;; stages of copper and ochre from plant to plant.
          (rust (and (> part 6.5) (< part 7.5)
                     (> (swizzle col0 :x) (swizzle col0 :y))))
-         (pigment (if rust
+         ;; At the autumn equinox the earliest bushes are already bare.
+         ;; Fruit stays on the female wood after the leaves fall.
+         (spent (and thorn shrub-leaf (> hue-v 0.93)))
+         (male (and thorn (> part 7.5) (< (fract (* hue-v 7.13)) 0.16)))
+         (pigment (if (and thorn shrub-leaf)
+                      (mix (vec3 0.90 1.0 1.02) (vec3 1.22 1.01 0.56)
+                           (smoothstep 0.65 0.93 hue-v))
+                    (if rust
                       (mix (vec3 0.72 1.63 1.12) (vec3 1.06 0.80 0.88)
                            (smoothstep 0.25 0.84 hue-v))
-                      tint-var))
+                      tint-var)))
          (here-clip (* view-proj
                        (vec4 (+ (- root (swizzle camera-position :xyz))
                                 now-offset) 1.0))))
-    (set-output clip-position (clip here-clip (swizzle temporal :zw)))
+    (set-output clip-position (if (or spent male) (vec4 0.0 0.0 -1.0 1.0)
+                                  (clip here-clip (swizzle temporal :zw))))
     (set-output world-position current)
     (set-output surface-normal n-world)
     (set-output albedo (srgb (* col0 pigment)))
-    (set-output part-ao (vec4 part ao local))
+    (set-output part-ao (vec4 (if (and thorn shrub-leaf) 7.25 part) ao local))
     (set-output here here-clip)
     (set-output then
                 (* previous-view-proj
@@ -2435,7 +2460,9 @@
                             (+ (* albedo glow)
                                (* (vec3 0.47 0.44 0.156) vein))
                             detail))))
-         (base-col (* leaf-col disc-grain))
+         (silver (and leaf (> part 7.125) (> (dot n0 view) 0.0)))
+         (base-col (* (if silver (mix leaf-col (vec3 0.61 0.67 0.60) 0.48)
+                          leaf-col) disc-grain))
          (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
          (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
          (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
@@ -2509,4 +2536,3 @@
 (define-shader-program flowers-guided
   :vertex flower-vertex
   :fragment flower-fragment-guided)
-

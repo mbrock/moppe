@@ -1617,6 +1617,210 @@ namespace moppe::render {
         }
       }
 
+      // A narrow blade folded along its pale midrib. Rolling each blade
+      // exposes alternating flashes of the scaly silver underside.
+      void buckthorn_leaf (position_t bud,
+                           radians_t yaw,
+                           meters_t span,
+                           grade_t lift) {
+        const auto axis = horiz_dir (yaw);
+        const auto side = horiz_dir (yaw + half_turn * 0.5f);
+        const Vec3 up (0, 1, 0);
+        const auto roll = sin (yaw * 2.36f) * grade[one];
+        const auto silver =
+          (0.48f + 0.44f * cos (1.71f * yaw)) * blend_weight[one];
+        const auto tint = mix_rgb (
+          rgb (0.27f, 0.45f, 0.33f), rgb (0.72f, 0.80f, 0.73f), silver);
+        const auto vertex = [&] (proportion_t phase, int flank) {
+          const auto t = phase.numerical_value_in (one);
+          const auto width = span * 0.109f;
+          const auto arch = span * (lift.numerical_value_in (one) * t +
+                                    0.15f * sin (half_turn * t));
+          const auto curl = width * (roll.numerical_value_in (one) * flank +
+                                     0.43f * std::abs (flank));
+          const auto p =
+            shift_pt (bud,
+                      along (axis, span * t) + along (side, width * flank) +
+                        along (unit_direction (up), arch + curl));
+          const auto n =
+            safe_dir (up -
+                      direction_value (axis) * (lift.numerical_value_in (one) +
+                                                0.47f * cos (half_turn * t)) -
+                      direction_value (side) *
+                        (roll.numerical_value_in (one) + 0.43f * flank));
+          const auto col = mix_rgb (tint,
+                                    rgb (0.88f, 0.91f, 0.74f),
+                                    (0.19f * t + (flank == 0 ? 0.13f : 0.f)) *
+                                      blend_weight[one]);
+          return leaf_vertex (p,
+                              n,
+                              (0.56f + 0.43f * t) * proportion[one],
+                              col,
+                              phase,
+                              float (flank) * scale_factor[one]);
+        };
+        const auto base = vertex (zero_p, 0);
+        const auto rib = vertex (0.52f * proportion[one], 0);
+        const auto tip = vertex (one_p, 0);
+        for (int flank : { -1, 1 }) {
+          const auto heel = vertex (0.31f * proportion[one], flank);
+          const auto lip = vertex (0.71f * proportion[one], flank);
+          tri (base, heel, rib);
+          tri (rib, heel, lip);
+          tri (rib, lip, tip);
+          outline (base, flank < 0 ? heel : lip, tip);
+        }
+      }
+
+      // Berries clasp last year's wood. The darker attachment and tiny
+      // brown style sit on opposite ends of the amber oval.
+      std::uint32_t buckthorn_fruit (position_t bud,
+                                     direction_t axis,
+                                     meters_t radius,
+                                     blend_weight_t gold) {
+        const auto out = direction_value (axis);
+        const auto right =
+          direction_value (safe_dir (cross (out, Vec3 (0, 1, 0))));
+        const auto up = cross (out, right);
+        const auto centre = shift_pt (bud, along (axis, radius * 1.38f));
+        const auto amber =
+          mix_rgb (rgb (0.96f, 0.31f, 0.025f), rgb (1.f, 0.69f, 0.078f), gold);
+        const auto base = emit (bud,
+                                safe_dir (-1.f * out),
+                                0.54f * proportion[one],
+                                rgb (0.63f, 0.19f, 0.04f),
+                                one_p,
+                                8);
+        const auto eye = emit (shift_pt (centre, along (axis, radius * 1.23f)),
+                               axis,
+                               one_p,
+                               rgb (0.24f, 0.12f, 0.04f),
+                               one_p,
+                               8);
+        constexpr int sides = 5;
+        std::array<std::uint32_t, sides> belly, rim;
+        for (int i = 0; i < sides; ++i) {
+          const auto a = tau * (float (i) / sides);
+          const auto spoke = right * cos (a) + up * sin (a);
+          belly[i] =
+            emit (shift_pt (centre, along (unit_direction (spoke), radius)),
+                  unit_direction (spoke),
+                  0.89f * proportion[one],
+                  amber,
+                  one_p,
+                  8);
+          rim[i] =
+            emit (shift_pt (centre,
+                            along (axis, radius * 1.04f) +
+                              along (unit_direction (spoke), radius * 0.46f)),
+                  safe_dir (out + spoke * 0.61f),
+                  one_p,
+                  amber,
+                  one_p,
+                  8);
+        }
+        for (int i = 0; i < sides; ++i) {
+          const int j = (i + 1) % sides;
+          tri (base, belly[j], belly[i]);
+          quad (belly[i], belly[j], rim[i], rim[j]);
+          tri (rim[i], rim[j], eye);
+        }
+        return rim[2];
+      }
+
+      void build_sea_buckthorn () {
+        m_flex_height = 1.45f * u::m;
+        const auto root = make_pt (0.f * u::m, -0.064f * u::m, 0.f * u::m);
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        const auto bark = rgb (0.24f, 0.19f, 0.15f);
+        const auto twig = rgb (0.49f, 0.38f, 0.25f);
+        constexpr auto spiral = 2.39996f * u::rad;
+        for (int i = 0; i < 9; ++i) {
+          const auto yaw = spiral * i;
+          const auto out = horiz_dir (yaw);
+          const auto side = horiz_dir (yaw + half_turn * 0.5f);
+          const auto height = (0.81f - 0.047f * i + 0.12f * sin (yaw)) * u::m;
+          const auto reach = (0.061f + 0.054f * i) * u::m;
+          const auto knee = shift_pt (
+            root, along (out, reach * 0.66f) + along (up, height * 0.43f));
+          const auto fork = shift_pt (root,
+                                      along (out, reach) + along (up, height) +
+                                        along (side, 0.053f * u::m));
+          add_stem ({ root, knee, fork },
+                    0.019f * u::m,
+                    0.005f * u::m,
+                    5,
+                    bark,
+                    twig,
+                    one_p);
+          for (int j = 0; j < 4; ++j) {
+            const auto a = yaw + (j - 1.5f) * 1.21f * u::rad;
+            const auto start =
+              shift_pt (knee, diff_pt (knee, fork) * (j / 3.f));
+            const auto elbow =
+              shift_pt (start,
+                        along (horiz_dir (a), 0.14f * u::m) +
+                          along (up, (0.089f + 0.037f * j) * u::m));
+            const auto tip =
+              shift_pt (elbow,
+                        along (horiz_dir (a + 0.51f * u::rad), 0.079f * u::m) +
+                          along (up, (0.19f + 0.067f * cos (a)) * u::m));
+            add_stem ({ start, elbow, tip },
+                      0.005f * u::m,
+                      0.0005f * u::m,
+                      4,
+                      bark,
+                      twig,
+                      one_p,
+                      true);
+            const auto thorn =
+              shift_pt (elbow,
+                        along (horiz_dir (a - 0.76f * u::rad), 0.067f * u::m) +
+                          along (up, 0.034f * u::m));
+            add_stem ({ elbow, thorn },
+                      0.0037f * u::m,
+                      0.0001f * u::m,
+                      3,
+                      twig,
+                      bark,
+                      one_p,
+                      true);
+            for (int k = 0; k < 15; ++k) {
+              const auto az = a + spiral * k;
+              const auto bud =
+                k < 4
+                  ? shift_pt (start,
+                              diff_pt (start, elbow) * (0.32f + 0.19f * k))
+                  : shift_pt (elbow, diff_pt (elbow, tip) * (0.09f * (k - 4)));
+              buckthorn_leaf (bud,
+                              az,
+                              (0.091f + 0.019f * sin (az * 1.6f)) * u::m,
+                              (0.04f + 0.055f * k + 0.39f * cos (az * 1.31f)) *
+                                grade[one]);
+            }
+            if ((i + j) % 3 == 0)
+              continue;
+            // At a distance keep the orange band around the shoot as a
+            // single twisting strip through the outer shoulders of the fruit.
+            std::array<std::uint32_t, 12> bunch;
+            for (int k = 0; k < int (bunch.size ()); ++k) {
+              const auto az = a + spiral * k;
+              const auto bud =
+                shift_pt (start, diff_pt (start, elbow) * (0.42f + k * 0.041f));
+              const auto axis = safe_dir (direction_value (horiz_dir (az)) -
+                                          Vec3 (0, 0.45f * cos (az - a), 0));
+              bunch[k] = buckthorn_fruit (bud,
+                                          axis,
+                                          (0.010f + 0.0015f * cos (az)) * u::m,
+                                          (0.48f + 0.45f * sin (1.34f * az)) *
+                                            blend_weight[one]);
+              if (k >= 2)
+                outline (bunch[k - 2], bunch[k - 1], bunch[k]);
+            }
+          }
+        }
+      }
+
       // Work on the local tangent plane. The broken ends are lighter
       // than the outside of the twig and the fork sits off the ground.
       void fallen_branch () {
@@ -1787,6 +1991,7 @@ namespace moppe::render {
     record (Shrub::Bilberry, [&] () { b.build_berry_bush (false); });
     record (Shrub::Lingonberry, [&] () { b.build_berry_bush (true); });
     record (Shrub::Willow, [&] () { b.build_willow (); });
+    record (Shrub::SeaBuckthorn, [&] () { b.build_sea_buckthorn (); });
     // Twigs and leaves have a single close range. At a distance the
     // terrain keeps its own texture of needle litter, twigs and leaves.
     auto fallen = [&] (Fallen kind, auto draw) {
