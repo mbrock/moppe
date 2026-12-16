@@ -17,16 +17,18 @@
 
 namespace moppe::game::figure {
   namespace {
-    static_assert (hiker_model::fingers.first_vertex +
-                     hiker_model::fingers.vertex_count ==
-                   hiker_model::expression.first_vertex);
-    struct ShapeVertex {
+    // Contiguous keyed runs in the same order as the base mesh.
+    constexpr auto shape_begin = hiker_model::lids.first_vertex;
+    constexpr auto shape_end =
+      hiker_model::goatee.first_vertex + hiker_model::goatee.vertex_count;
+
+    struct ShapeDelta {
       std::array<float, 3> position;
       std::array<float, 3> normal;
     };
 
     struct LoadedHiker {
-      std::vector<ShapeVertex> shapes;
+      std::vector<ShapeDelta> shapes;
       std::vector<std::uint16_t> corners;
       std::vector<std::uint8_t> paint_ids;
       std::vector<std::uint8_t> skate_paints;
@@ -71,6 +73,10 @@ namespace moppe::game::figure {
           face ? std::exp (-falloff ((std::abs (x) - .047f) / .028f) -
                            falloff ((y - 1.662f) / .020f))
                : 0.f;
+        const auto nose =
+          face
+            ? std::exp (-falloff (x / .016f) - falloff ((y - 1.656f) / .014f))
+            : 0.f;
         const auto socket =
           face ? std::exp (-falloff ((std::abs (x) - .034f) / .024f) -
                            falloff ((y - 1.696f) / .013f))
@@ -79,6 +85,7 @@ namespace moppe::game::figure {
           std::exp (-falloff ((y - 1.567f) / .056f) - falloff (x / .084f));
         const auto warmth =
           std::max ({ .76f * cheeks,
+                      .58f * nose,
                       .51f * std::exp (-falloff ((y - .51f) / .064f)),
                       .42f * std::exp (-falloff ((y - 1.17f) / .056f)) });
         const auto warm = mix_display ({ 1.015f, .963f, .89f },
@@ -122,22 +129,6 @@ namespace moppe::game::figure {
             tris.size () != hiker_model::body.triangle_count)
           throw std::runtime_error ("hiker bundle disagrees with model");
         LoadedHiker out;
-        // Each shape key covers only its own run of vertices. Nothing
-        // changes the index buffer or duplicates a triangle at runtime.
-        const auto shapes =
-          read_hiker_bundle<model_mesh::VertexBundle> ("shapes");
-        if (shapes.size () != hiker_model::fingers.vertex_count +
-                                hiker_model::expression.vertex_count)
-          throw std::runtime_error (
-            "hiker shape key size disagrees with model");
-        const auto& points = spatial::get<model_mesh::vertex_position> (shapes);
-        const auto& dirs = spatial::get<model_mesh::vertex_normal> (shapes);
-        out.shapes.resize (shapes.size ());
-        for (std::size_t i = 0; i < shapes.size (); ++i) {
-          const auto& p = points[i].numerical_value_ref_in (u::m);
-          const auto& n = dirs[i].numerical_value_ref_in (one);
-          out.shapes[i] = { { p[0], p[1], p[2] }, { n[0], n[1], n[2] } };
-        }
         const auto& ao = spatial::get<model_mesh::ambient_occlusion> (verts);
         out.paint_ids.resize (verts.size ());
         out.occlusion.reserve (verts.size ());
@@ -172,6 +163,26 @@ namespace moppe::game::figure {
           v.weight[1] = w1[i].numerical_value_in (one);
           v.weight[2] = w2[i].numerical_value_in (one);
           v.weight[3] = w3[i].numerical_value_in (one);
+        }
+
+        // Store offsets from the original mesh. Adding them to a fitted
+        // face keeps its chosen jaw width as the mouth opens.
+        const auto shapes =
+          read_hiker_bundle<model_mesh::VertexBundle> ("shapes");
+        if (shapes.size () != shape_end - shape_begin)
+          throw std::runtime_error (
+            "hiker shape key size disagrees with model");
+        const auto& points = spatial::get<model_mesh::vertex_position> (shapes);
+        const auto& dirs = spatial::get<model_mesh::vertex_normal> (shapes);
+        out.shapes.resize (shapes.size ());
+        for (std::size_t i = 0; i < shapes.size (); ++i) {
+          const auto& p = points[i].numerical_value_ref_in (u::m);
+          const auto& n = dirs[i].numerical_value_ref_in (one);
+          const auto& rest = out.vertices[shape_begin + i];
+          for (int d = 0; d < 3; ++d) {
+            out.shapes[i].position[d] = p[d] - rest.position[d];
+            out.shapes[i].normal[d] = n[d] - rest.normal[d];
+          }
         }
 
         const auto& ca = spatial::get<model_mesh::corner_a> (tris);
@@ -534,8 +545,10 @@ namespace moppe::game::figure {
         head_piece (model::face, true),
         head_piece (model::eyes, true),
         head_piece (model::pupils, true),
+        head_piece (model::lids, true),
         &model::fingers,
         head_piece (model::expression, true),
+        head_piece (model::jaw, true),
         head_piece (model::beard, look.facial_hair == FacialHair::Beard),
         head_piece (model::moustache, look.facial_hair != FacialHair::Shaven),
         head_piece (model::goatee, look.facial_hair == FacialHair::Goatee),
@@ -579,7 +592,7 @@ namespace moppe::game::figure {
       for (int b = 0; b < bone_count; ++b) {
         // Stay relative to the pelvis through blending. The recording
         // matrix takes it straight into camera space without rounding
-        // eyelids and teeth to the nearest few millimetres.
+        // eyelids and lips to the nearest few millimetres.
         Frame local = posed[b];
         local.origin = arr (vec (local.origin) - origin);
         moves[b] = motion (rest ()[b], local);
@@ -613,9 +626,24 @@ namespace moppe::game::figure {
         -k.scarf_sway,
         &Motion::y,
         &Motion::x);
+      // Rotate the gaze around each eyeball. A sideways translation
+      // can push the catchlight out through the closed upper lid.
+      const auto glance = libm::atan2 (k.eyes_aside, .020f * u::m);
+      const auto c = libm::cos (glance), s = libm::sin (glance);
+      const auto turn = [c, s] (const Vec3& v) {
+        return Vec3 (c * v[0] + s * v[2], v[1], c * v[2] - s * v[0]);
+      };
       for (const auto* part : parts) {
         if (!part)
           continue;
+        blend_weight_t weight {};
+        if (part == &model::lids)
+          weight = blink;
+        else if (part == &model::expression)
+          weight = k.focus;
+        else if (part->first_vertex >= model::jaw.first_vertex &&
+                 part->first_vertex < shape_end)
+          weight = k.mouth_open;
         const Motion* attached = part == &model::pack   ? &pack
                                  : part == &model::tabs ? &tabs
                                                         : nullptr;
@@ -624,20 +652,18 @@ namespace moppe::game::figure {
           const Vertex& v = verts[i];
           Vec3 p = vec (v.position);
           Vec3 n = vec (v.normal);
-          if (part == &model::eyes || part == &model::pupils) {
-            if (part == &model::pupils) {
-              p[0] += meters_value (k.eyes_aside);
-              p[2] -= std::copysign (.29f, p[0]) * meters_value (k.eyes_aside);
-            }
-            p[1] += (1.685f - p[1]) * blink.numerical_value_in (one);
-          } else if (part == &model::fingers || part == &model::expression) {
-            const blend_weight_t t =
+          if (part == &model::pupils) {
+            const Vec3 centre (std::copysign (.026f, p[0]), 0, .111f);
+            p = centre + turn (p - centre);
+            n = turn (n);
+          } else if (part == &model::fingers || weight > blend_weight_t {}) {
+            const auto t =
               part == &model::fingers
-                ? 1.0f * blend_weight[one] - k.relax[v.bone[0] == hand ? 0 : 1]
-                : k.focus;
-            const auto& target = shapes[i - model::fingers.first_vertex];
-            p += (vec (target.position) - p) * t.numerical_value_in (one);
-            n += (vec (target.normal) - n) * t.numerical_value_in (one);
+                ? 1.f * blend_weight[one] - k.relax[v.bone[0] == hand ? 0 : 1]
+                : weight;
+            const auto& delta = shapes[i - shape_begin];
+            p += vec (delta.position) * t.numerical_value_in (one);
+            n += vec (delta.normal) * t.numerical_value_in (one);
           }
           const Motion& first = attached ? *attached : moves[v.bone[0]];
           Vec3 point = first.apply (p), normal = first.turn (n);
@@ -679,7 +705,7 @@ namespace moppe::game::figure {
     deform (k,
             Physique::Trail,
             pieces ({}, false, true, false, false, false, true),
-            {},
+            k.eyes_closed,
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
               points[i] = position_value (k.pelvis) + p;
               normals[i] = n;

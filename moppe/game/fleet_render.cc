@@ -1,5 +1,7 @@
+#include <moppe/game/boarding.hh>
 #include <moppe/game/boat_render.hh>
 #include <moppe/game/caddy_render.hh>
+#include <moppe/game/figure.hh>
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/harvester_render.hh>
@@ -117,6 +119,10 @@ namespace moppe::game {
                           who.driver.value_or (Outfit::blue_jacket),
                           who.from_the_seat,
                           s.time);
+          if (!who.driver && !who.boarding && s.blob &&
+              pose.scale == 1.f * scale_factor[one])
+            render_bike_helmet (
+              s.r, helmet_on_saddle (pose), pose.position, base);
           return;
         case Machine::mountain_bike:
           render_mountain_bike (s.r, s.dl, pose, who.driver, base);
@@ -302,7 +308,27 @@ namespace moppe::game {
       }
       const model_mesh::ScopedVehicleStyle vehicle_guard (
         scene.vehicle_style ? &scene.vehicle_style->of (m) : nullptr);
-      draw (scene, m, pose, riders[i], motion_base_for (owner_slot, i));
+      const auto motion = motion_base_for (owner_slot, i);
+      const auto& who = riders[i];
+      if (who.boarding && who.driver) {
+        // A single, continuous driver, including the frame when
+        // controls pass to the vehicle. Keep any passenger seated.
+        auto seated = who;
+        seated.driver.reset ();
+        draw (scene, m, pose, seated, motion);
+        if (scene.blob && scene.surface)
+          scene.blob->under_walker (
+            scene.dl, *scene.surface, who.boarding->local, pose.position);
+        scene.dl.push ();
+        scene.dl.translate (pose.position);
+        figure::draw (scene.dl, who.boarding->local, *who.driver);
+        scene.dl.pop ();
+        if (who.boarding->helmet)
+          render_bike_helmet (
+            scene.r, *who.boarding->helmet, pose.position, motion);
+      } else {
+        draw (scene, m, pose, who, motion);
+      }
     });
   }
 

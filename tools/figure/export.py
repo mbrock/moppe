@@ -7,7 +7,7 @@ bevels) in the rig's rest pose, and writes compressed Arrow IPC bundles under
 data/models/hiker/{vertices,triangles,paints,skin,shapes}.arrows in the game's frame
 (x right, y up, z forward): each vertex with its smooth normal and up to four
 bone weights, triangles with a paint index, and the palette as display colours.
-The shapes bundle holds the matching closed hand and focused face vertices.
+The shapes bundle holds the blink, grip, focused expression and open jaw.
 Writes the 16 bone rest frames, material names, and assembly slices to the tiny
 header-only moppe/game/hiker_model.hh. The game skins by mapping every rest
 frame onto the frame it builds from the posed skeleton; see game/figure.hh.
@@ -41,10 +41,11 @@ INFLUENCES = 4
 # Contiguous runs allow a cap or a beard to come off without per-face
 # visibility tests. The names double as C++ identifiers.
 GROUPS = ("clothes", "harness", "kerchief", "tails", "arms", "legs",
-          "boots", "pack", "tabs", "face", "eyes", "pupils", "fingers", "expression",
-          "beard", "moustache",
+          "boots", "pack", "tabs", "face", "eyes", "pupils",
+          "lids", "fingers", "expression", "jaw", "beard", "moustache",
           "goatee", "cap", "crop", "quiff", "bun", "frames", "lenses", "skates", "skis")
-SHAPES = {"fingers": "Grip", "expression": "Focus"}
+SHAPES = {"lids": "Blink", "fingers": "Grip", "expression": "Focus",
+          "jaw": "Bite", "beard": "Bite", "moustache": "Bite", "goatee": "Bite"}
 
 
 def visibility(positions, normals, triangles):
@@ -185,7 +186,7 @@ def main():
     ranges = {}
     parts = sorted((o for o in rig.children if o.type == "MESH"),
                    key=lambda o: (GROUPS.index(group(o)), o.name))
-    # Include wardrobe pieces hidden in the editor. Evaluate the two
+    # Include wardrobe pieces hidden in the editor. Evaluate the
     # shape keys separately from the basis, in identical vertex order.
     keys = [(o, o.data.shape_keys.key_blocks[SHAPES[group(o)]])
             for o in parts if group(o) in SHAPES]
@@ -279,7 +280,7 @@ def main():
     # Optional pieces must not leave shadows on the face or shirt.
     # The bag still casts on its own pockets and the webbing.
     fixed = [t for name in ("clothes", "arms", "legs", "face", "eyes",
-                             "pupils", "fingers", "expression")
+                             "pupils", "lids", "fingers", "expression", "jaw")
              for t in corners[ranges[name][1]:ranges[name][3]]]
     ao_arr = visibility(positions, normals, fixed)
     lo, hi = ranges["pack"][0], ranges["tabs"][2]
@@ -295,7 +296,7 @@ def main():
     write_arrows(os.path.join(OUT_DIR, "vertices.arrows"),
                  moppe_export.vertices(pos_arr, norm_arr, ao_arr))
 
-    lo, hi = ranges["fingers"][0], ranges["expression"][2]
+    lo, hi = ranges["lids"][0], ranges["goatee"][2]
     if len(shape_positions) != hi - lo:
         raise SystemExit("shape keys require matching single-material runs")
     write_arrows(os.path.join(OUT_DIR, "shapes.arrows"),

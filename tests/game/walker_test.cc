@@ -527,6 +527,49 @@ MOPPE_TEST (walker_body_follows_the_look_at_a_body_s_pace) {
                0.9f * length (Vec3 (v[0], 0, v[2])));
 }
 
+MOPPE_TEST (walker_turns_without_crossing_knees_or_whipping_the_head) {
+  const auto surface = walker_test_ground ([] (float, float) { return 5.f; });
+  const auto world = walker_test_world ();
+  // Reverse the look partway through a step. The knees used to pass
+  // through one another and the head would turn well past the target.
+  for (const int steps : { 210, 238, 254 }) {
+    game::Walker w;
+    w.spawn (position (Vec3 (48, 5, 48)), aim (0, 0, 1));
+    const auto dt = seconds (walker_test_step);
+    w.set_walk (sig (1));
+    for (int i = 0; i < steps; ++i)
+      w.update (dt, surface, world);
+    const auto pose = [&] {
+      return game::pose_avatar (game::walker_pose (w), 0.f * u::s);
+    };
+    auto last = pose ();
+    w.turn_by (2.9f * u::rad);
+    for (int i = 0; i < 120; ++i) {
+      w.update (dt, surface, world);
+      const auto k = pose ();
+      const auto yaw = game::yaw_between (last.head_forward, k.head_forward);
+      MOPPE_CHECK (abs (yaw) < 11.f * u::rad / u::s * dt);
+      MOPPE_CHECK ((k.knee[0] - k.knee[1]).magnitude () > .15f * u::m);
+      if (i > 55)
+        MOPPE_CHECK (abs (game::yaw_between (k.head_forward, w.heading ())) <
+                     .09f * u::rad);
+      last = k;
+    }
+  }
+}
+
+MOPPE_TEST (avatar_accepts_a_clip_starting_before_the_first_strike) {
+  game::WalkerPose w;
+  w.stride_speed = game::Walker::walk_speed;
+  w.velocity = velocity (Vec3 (0, 0, speed_value (w.stride_speed)));
+  w.stride_phase = -.125f * proportion[one];
+  const auto lead = game::pose_avatar (w, 0.f * u::s);
+  w.stride_phase += 1.f * proportion[one];
+  const auto loop = game::pose_avatar (w, 0.f * u::s);
+  MOPPE_CHECK ((lead.pelvis - loop.pelvis).magnitude () < .001f * u::m);
+  MOPPE_CHECK ((lead.toe[0] - loop.toe[0]).magnitude () < .001f * u::m);
+}
+
 MOPPE_TEST (avatar_run_has_flight_knee_drive_and_smooth_support) {
   game::WalkerPose w;
   for (const speed_t speed :
@@ -535,6 +578,7 @@ MOPPE_TEST (avatar_run_has_flight_knee_drive_and_smooth_support) {
     w.velocity = velocity (Vec3 (0, 0, speed_value (speed)));
     int in_flight = 0;
     meters_t high_heel {}, high_wrist {}, peak_change {}, last {}, previous {};
+    meters_t last_head {}, head_travel {}, hip_travel {}, peak_step {};
     for (int i = 0; i < 122; ++i) {
       w.stride_phase = (i % 120) / 120.0f * proportion[one];
       const auto p = game::pose_avatar (w, 0.0f * u::s);
@@ -548,6 +592,12 @@ MOPPE_TEST (avatar_run_has_flight_knee_drive_and_smooth_support) {
       // A hard reach clamp used to introduce a second sharp dip as
       // the free leg reached forward. Check the wrap at heel strike too.
       const meters_t height = y_of (p.pelvis);
+      if (i > 0) {
+        head_travel += abs (y_of (p.head) - last_head);
+        hip_travel += abs (height - last);
+        peak_step = std::max (peak_step, abs (height - last));
+      }
+      last_head = y_of (p.head);
       if (i >= 2)
         peak_change =
           std::max (peak_change, abs (height - 2 * last + previous));
@@ -555,15 +605,52 @@ MOPPE_TEST (avatar_run_has_flight_knee_drive_and_smooth_support) {
       last = height;
     }
     MOPPE_CHECK (peak_change < .005f * u::m);
+    // The neck absorbs part of each step. A rushing dip before
+    // touchdown still reads as a jolt even if interpolated smoothly.
+    MOPPE_CHECK (head_travel < .92f * hip_travel);
+    const auto cadence = game::gait_timing (
+      speed, w.turn_speed, w.heading, w.velocity, w.ground_normal);
+    const speed_t peak_rise = peak_step * 120.f * cadence.rate;
     if (speed == game::Walker::walk_speed) {
+      MOPPE_CHECK (peak_rise < .8f * u::m / u::s);
       MOPPE_CHECK (in_flight == 0);
       MOPPE_CHECK (high_heel < .25f * u::m);
       MOPPE_CHECK (high_wrist < 1.10f * u::m);
     } else {
+      MOPPE_CHECK (peak_rise < 1.35f * u::m / u::s);
       MOPPE_CHECK (in_flight > 20);
       MOPPE_CHECK (high_heel > .45f * u::m);
       MOPPE_CHECK (high_wrist > 1.20f * u::m);
     }
+  }
+}
+
+MOPPE_TEST (avatar_releases_the_knee_once_at_toe_off) {
+  // Follow the loaded leg through push-off and early recovery. It can
+  // extend, then fold, but a second extension kicks the knee backwards.
+  for (const speed_t speed :
+       { game::Walker::walk_speed, game::Walker::run_speed }) {
+    game::WalkerPose w;
+    w.stride_speed = speed;
+    w.velocity = velocity (Vec3 (0, 0, speed_value (speed)));
+    const auto span = [&] (proportion_t phase) -> meters_t {
+      w.stride_phase = phase;
+      const auto k = game::pose_avatar (w, 0.f * u::s);
+      return (k.hip[0] - k.ankle[0]).magnitude ();
+    };
+    const bool walk = speed == game::Walker::walk_speed;
+    const auto start = (walk ? .34f : .10f) * proportion[one];
+    const auto end = (walk ? .75f : .43f) * proportion[one];
+    const meters_t first = span (start);
+    meters_t last = first, longest = first, total {};
+    for (int i = 1; i <= 96; ++i) {
+      const meters_t reach = span (start + (end - start) * (i / 96.f));
+      total += abs (reach - last);
+      longest = std::max (longest, reach);
+      last = reach;
+    }
+    const meters_t single_push = (longest - first) + (longest - last);
+    MOPPE_CHECK (total - single_push < .023f * u::m);
   }
 }
 

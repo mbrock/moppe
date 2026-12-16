@@ -30,6 +30,8 @@
 #   long_john the autopilot on the Long John       (MOPPE_DEMO=long_john)
 #   walk      a walk, a run, and two jumps             (MOPPE_WALK=tour)
 #   gait      walk, run, leap, turn and brake on open ground (MOPPE_WALK=gait)
+#   gait-road same on a clear stretch of road, with both feet visible
+#   turn-road pivots and turns from a fixed bearing on the same road
 #   ski       a snowy descent with poles, turns, a jump and a stop
 #   skate     equip skates, sprint, carve, brake and jump (MOPPE_WALK=ice)
 #   swim      tread water, swim out, dive and resurface (MOPPE_WALK=swim)
@@ -211,6 +213,8 @@ case $scene in
   long_john) stage MOPPE_DEMO=long_john; : "${seconds:=20}" ;;
   walk) stage MOPPE_WALK=tour MOPPE_WALK_CAMERA=chase; : "${seconds:=16}" ;;
   gait) stage MOPPE_WALK=gait MOPPE_WALK_CAMERA=side; : "${seconds:=13}" ;;
+  gait-road) stage MOPPE_WALK=gait:road MOPPE_WALK_CAMERA=profile; : "${seconds:=13}" ;;
+  turn-road) stage MOPPE_WALK=turn:road MOPPE_WALK_CAMERA=tripod; : "${seconds:=20}" ;;
   ski)
     stage MOPPE_WALK=ski MOPPE_WALK_CAMERA=chase
     : "${seconds:=17}"

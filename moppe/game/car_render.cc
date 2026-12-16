@@ -95,7 +95,8 @@ namespace moppe::game {
             quantity_cast<isq::position_vector> (along (up, hand_rise));
         }
         hold.elbow_pole[i] =
-          direction_value (left) * side.numerical_value_in (one) -
+          direction_value (left) * side.numerical_value_in (one) *
+            model.elbow_out.numerical_value_in (one) -
           direction_value (up) * 0.6f - direction_value (facing) * 0.2f;
         hold.ankle[i] =
           position (displacement_value (foot[i])) +
@@ -131,6 +132,10 @@ namespace moppe::game {
              Mat4::scaling (Vec3 (1, 1, 1) *
                             car.scale.numerical_value_in (one));
     }
+  }
+
+  AvatarSkeleton seated_driver (const CarPose& car, const CarModel& model) {
+    return seated (car, model, true);
   }
 
   void seat_car_passenger (render::DrawList& dl,
@@ -178,11 +183,14 @@ namespace moppe::game {
       r.draw_mesh_at (mesh, { transform, car.position }, ++motion_part);
     };
     const auto draw_parts = [&] (const std::vector<CarMeshes::Part>& parts) {
-      for (const CarMeshes::Part& part : parts)
-        draw_part (*part.mesh,
-                   part.hinge ? frame * Mat4::translation (
-                                          displacement_value (*part.hinge))
-                              : frame);
+      for (const CarMeshes::Part& part : parts) {
+        Mat4 at = frame;
+        if (part.hinge)
+          at = frame * Mat4::translation (displacement_value (*part.hinge));
+        if (part.door_side * car.door > radians_t {})
+          at = at * Mat4::rotation (-car.door, Vec3 (0, 1, 0));
+        draw_part (*part.mesh, at);
+      }
     };
     draw_parts (meshes.body);
     draw_part (*meshes.steering_wheel,

@@ -60,6 +60,8 @@ namespace moppe::game {
     meters_t eyes_aside {};
     blend_weight_t focus {};
     blend_weight_t eyes_closed {};
+    // Part the lips and lower the jaw as food or the spout approaches.
+    blend_weight_t mouth_open {};
     // Zero for a closed grip, one for an open swimming stroke.
     blend_weight_t relax[2] {};
 
@@ -187,6 +189,8 @@ namespace moppe::game {
     // Probe the terrain in world space and bring the support back.
     position_t origin {};
     proportion_t snow {};
+    // Depth of the swimmer's feet below still water, before localising.
+    meters_t immersion {};
   };
 
   // Procedural animation: idle breathing, a walk that becomes a run with
@@ -199,7 +203,8 @@ namespace moppe::game {
                                  bool carrying_basket,
                                  const mov::WalkingGround* terrain,
                                  position_t origin = {},
-                                 const mov::TrunkField* obstacles = nullptr);
+                                 const mov::TrunkField* obstacles = nullptr,
+                                 meters_t immersion = {});
 
   AvatarSkeleton pose_avatar (const WalkerPose& walker,
                               seconds_t time,

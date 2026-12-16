@@ -228,6 +228,44 @@ MOPPE_TEST (fishing_rings_follow_the_water_only_while_the_line_is_out) {
   MOPPE_CHECK (!draw ());
 }
 
+MOPPE_TEST (a_cast_starts_at_the_relaxed_hand_and_keeps_both_boots_down) {
+  WalkerPose w;
+  Line line;
+  line.phase = Line::Phase::casting;
+  line.since = play_time (0);
+  line.aim = position (Vec3 (0, 0, 8));
+  const auto idle = pose_avatar (w, {});
+  auto last = idle;
+  bool raised = false, followed = false;
+  for (int tick = 0; tick <= 216; ++tick) {
+    const auto t = (tick / 240.f) * u::s;
+    w.rod = rod_pose (line, play_time (seconds_value (t)), t);
+    const auto k = pose_avatar (w, t);
+    for (int i = 0; i != 2; ++i) {
+      MOPPE_CHECK ((k.wrist[i] - last.wrist[i]).magnitude () < .045f * u::m);
+      MOPPE_CHECK ((k.elbow[i] - last.elbow[i]).magnitude () < .045f * u::m);
+      MOPPE_CHECK ((k.ankle[i] - idle.ankle[i]).magnitude () < .002f * u::m);
+    }
+    MOPPE_CHECK ((k.pelvis - last.pelvis).magnitude () < .012f * u::m);
+    if (y_of (k.wrist[1] - k.shoulder[1]) > .08f * u::m)
+      raised = true;
+    if (raised && z_of (k.wrist[1] - k.shoulder[1]) > .38f * u::m)
+      followed = true;
+    last = k;
+  }
+  MOPPE_CHECK (raised && followed);
+  MOPPE_CHECK (w.rod->out == 1.f * proportion[one]);
+  // The cast and waiting states describe the same pose at touchdown.
+  line.phase = Line::Phase::waiting;
+  line.bobber = line.aim;
+  line.bite_at = play_time (11);
+  w.rod =
+    rod_pose (line, play_time (seconds_value (cast_seconds)), cast_seconds);
+  const auto hold = pose_avatar (w, cast_seconds);
+  for (int i = 0; i != 2; ++i)
+    MOPPE_CHECK ((hold.wrist[i] - last.wrist[i]).magnitude () < .002f * u::m);
+}
+
 MOPPE_TEST (an_angler_watches_the_float_and_winds_in_with_the_free_hand) {
   WalkerPose walker;
   Line line;

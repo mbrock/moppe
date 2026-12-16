@@ -12,6 +12,7 @@
 
 namespace moppe::game {
   struct AvatarCustomization;
+  struct BoardingFigure;
 
   // Who is drawn with a machine: its driver and a passenger beside
   // them, in their outfits, optional passenger avatar customization,
@@ -22,6 +23,7 @@ namespace moppe::game {
     const AvatarCustomization* passenger_avatar = nullptr;
     bool from_the_seat = false;
     bool passenger_headless = false;
+    const BoardingFigure* boarding = nullptr;
   };
   using FleetRiders = std::array<Riders, machine_count>;
 

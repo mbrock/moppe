@@ -12,6 +12,7 @@
 #include <moppe/game/air_mail.hh>
 #include <moppe/game/atmosphere.hh>
 #include <moppe/game/blob_shadow.hh>
+#include <moppe/game/boarding.hh>
 #include <moppe/game/boat_render.hh>
 #include <moppe/game/boulders.hh>
 #include <moppe/game/bridge_render.hh>
@@ -465,6 +466,7 @@ namespace moppe {
       std::vector<BusRider> m_bus_riders;
       // The boats' wakes, ours and the other player's, and their list.
       BoatWakes m_wakes;
+      BoardingMotion m_boarding;
       BlobShadow m_blob;
       mov::TrunkField m_trunk_field;
       LunarRealm m_lunar_realm;

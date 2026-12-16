@@ -52,8 +52,13 @@ namespace moppe::game {
     // Foot IK and the contact shadow need the visible surface even
     // without skis. Ice also has traction cover but no powder mantle.
     const auto at = plan (pose.position);
+    if (pose.swimming)
+      return { .immersion =
+                 terrain::surface_elevation_value (ground.still_water (at)) *
+                   u::m -
+                 y_of (pose.position) };
     proportion_t snow {};
-    if (!pose.swimming && !pose.runners.skating () &&
+    if (!pose.runners.skating () &&
         y_of (pose.position) >
           ground.world.water_level + .44f * ground.land_relief &&
         !(ground.water_depth (at) > terrain::ElevationChange {}))

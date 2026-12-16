@@ -307,7 +307,8 @@ namespace moppe {
         if (const char* view = moppe::environment ("MOPPE_WALK_CAMERA")) {
           const std::string_view name (view);
           if (name == "chase" || name == "side" || name == "blades" ||
-              name == "profile" || name == "quarter" || name == "face")
+              name == "profile" || name == "quarter" || name == "face" ||
+              name == "tripod")
             logic ().m_cam_mode = CAM_CHASE;
           else if (name == "front")
             logic ().m_cam_mode = CAM_FRONT;

@@ -10,6 +10,11 @@
 
 namespace moppe {
   namespace game {
+    void render_bike_helmet (render::Renderer& r,
+                             const Mat4& helmet,
+                             position_t origin,
+                             uint64_t motion_base);
+
     // A pedal, measured from the bike origin. Both the pedal cage and
     // the foot target follow this path, even when the bike leans.
     displacement_t pedal_centre (const displacement_t& bracket,

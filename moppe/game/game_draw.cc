@@ -185,7 +185,9 @@ namespace moppe {
                       true);
       const auto& camp = logic ().m_camp;
       const auto load = hammock_load (camp, logic ().m_total_time);
-      if (actors.walker && camp.hung && load > .001f * proportion[one]) {
+      if (m_boarding.figure) {
+        figure::cast_shadow (r, m_boarding.figure->for_shadow ());
+      } else if (actors.walker && camp.hung && load > .001f * proportion[one]) {
         figure::cast_shadow (
           r,
           pose_settling (
@@ -344,8 +346,11 @@ namespace moppe {
       // On foot the camera can swing through the whole body.
       const bool helmet = actors.helmet_camera;
       FleetRiders riders {};
-      if (const std::optional<Machine> driven =
-            driven_machine (actors.active_mode)) {
+      if (const auto& step = m_boarding.figure) {
+        Riders& who = riders[static_cast<std::size_t> (step->machine)];
+        who.boarding = &*step;
+        who.driver = m_company.outfit;
+      } else if (const auto driven = driven_machine (actors.active_mode)) {
         Riders& who = riders[static_cast<std::size_t> (*driven)];
         who.from_the_seat = helmet;
         who.driver = m_company.outfit;
@@ -424,7 +429,8 @@ namespace moppe {
         .pan_eggs = camp.pan.on ? camp.pan.eggs : 0,
         .pan_motion =
           pan_motion (seconds_between (now, camp.pan.since), camp.pan.turn_at),
-        .walker = actors.walker ? &*actors.walker : nullptr,
+        .walker =
+          actors.walker && !m_boarding.figure ? &*actors.walker : nullptr,
         .basket = m_basket_contents,
         .pick_base =
           actors.walker

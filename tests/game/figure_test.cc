@@ -81,7 +81,9 @@ MOPPE_TEST (figure_keeps_facial_detail_far_from_the_origin) {
     std::vector<Vec3> result;
     for (const auto& part : { game::hiker_model::eyes,
                               game::hiker_model::pupils,
-                              game::hiker_model::expression })
+                              game::hiker_model::lids,
+                              game::hiker_model::expression,
+                              game::hiker_model::jaw })
       for (auto i = 0u; i < part.triangle_count * 3; ++i) {
         const auto& v = dl.vertices ().at (part.first_triangle * 3 + i);
         result.emplace_back (v.px, v.py, v.pz);
@@ -93,6 +95,40 @@ MOPPE_TEST (figure_keeps_facial_detail_far_from_the_origin) {
   MOPPE_CHECK (!near.empty () && near.size () == far.size ());
   for (std::size_t i = 1; i < near.size (); ++i)
     MOPPE_CHECK (length ((near[i] - near[0]) - (far[i] - far[0])) < 1e-5f);
+}
+
+MOPPE_TEST (figure_closes_the_lids_and_carries_the_beard_with_the_jaw) {
+  // The actual shape runs in the exported mesh. Blinking must leave
+  // the gaze intact. A spoon lowers the jaw under the same head pose.
+  namespace model = game::hiker_model;
+  auto k = game::pose_avatar (game::WalkerPose {}, 0.f * u::s);
+  k.eyes_aside = .008f * u::m;
+  std::vector<Vec3> rest, posed, normals;
+  game::figure::skin (k, rest, normals);
+  const auto drop = [&] (const auto& part) {
+    meters_t most {};
+    for (auto i = part.first_vertex; i < part.first_vertex + part.vertex_count;
+         ++i) {
+      const auto shift = rest[i] - posed[i];
+      most = std::max (most, dot (shift, direction_value (k.head_up)) * u::m);
+    }
+    return most;
+  };
+
+  k.eyes_closed = 1.f * blend_weight[one];
+  game::figure::skin (k, posed, normals);
+  MOPPE_CHECK (drop (model::lids) > .007f * u::m);
+  MOPPE_CHECK (drop (model::eyes) == meters_t {});
+  MOPPE_CHECK (drop (model::pupils) == meters_t {});
+  MOPPE_CHECK (drop (model::jaw) == meters_t {});
+
+  k.eyes_closed = {};
+  k.mouth_open = 1.f * blend_weight[one];
+  game::figure::skin (k, posed, normals);
+  MOPPE_CHECK (drop (model::lids) == meters_t {});
+  MOPPE_CHECK (drop (model::jaw) > .010f * u::m);
+  MOPPE_CHECK (drop (model::beard) > .010f * u::m);
+  MOPPE_CHECK (drop (model::goatee) > .010f * u::m);
 }
 
 MOPPE_TEST (figure_idle_keeps_submillimetre_motion_at_the_trailhead) {
