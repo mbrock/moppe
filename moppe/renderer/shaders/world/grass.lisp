@@ -805,7 +805,7 @@
                                        (if seed-stalk 2.06
                                                (if willow 1.50 1.13))))))))
              (far-w (mix 1.0 1.25 (smoothstep 6.0 24.0 distance)))
-             (width (if fern (* 0.113 fern-size)
+             (width (if fern (* 0.104 fern-size)
                         (* scale far-w
                            (if ling 0.033
                                (if willow 0.042
@@ -912,8 +912,8 @@
              (light (mix 0.72 t0 (smoothstep 0.30 0.92
                                                (if ling (* pixels 2.3)
                                                    pixels))))
-             (fern-tint (mix (vec3 0.235 0.289 0.134)
-                             (vec3 0.476 0.492 0.221)
+             (fern-tint (mix (vec3 0.271 0.34 0.145)
+                             (vec3 0.557 0.543 0.218)
                              (clamp (+ (* 0.65 t0)
                                        (* 0.35 (plant-hash clump-id (uint 7))))
                                     0.0 1.0)))
@@ -970,20 +970,30 @@
 
 ;;; Signed inset from the leaf edge and a vein/bell lighting term.
 ;;; Work in the strip's own coordinates so the serrations sway with it.
-(define-shader-function fern-leaflet (uv)
+(define-shader-function fern-leaflet (uv pixels)
   (let* ((u (abs (swizzle uv :x)))
          (v (swizzle uv :y))
          (side (step 0.0 (swizzle uv :x)))
-         (row (+ (* v (+ 11.6 (* v 1.8))) (* side 0.34)))
-         (sweep (* u (+ 0.46 (* u 0.94) (* v 0.46))))
-         (rib (- (fract (- row sweep)) 0.5))
-         (w (* (mix 0.42 0.07 (* u u)) (smoothstep 0.048 0.15 v)
-               (- 1.0 (smoothstep 0.79 1.0 u))))
+         (row (+ (* v (+ 12.5 (* v 3.4))) (* side 0.36)))
+         (sweep (* u (+ 0.42 (* u 0.72) (* v 0.54))))
+         (phase (- row sweep))
+         (rib (- (fract phase) 0.5))
+         ;; Paired lobes sweep forward from each pinna. Fade the
+         ;; secondary cuts first and preserve the mean width beyond.
+         (fine (smoothstep 1.8 5.0 pixels))
+         (fold (fract (+ (* u 6.8) (* (abs rib) -1.32)
+                         (* (floor phase) 0.31) (* side 0.28))))
+         (lobe (smoothstep 0.0 0.26 (min fold (- 1.0 fold))))
+         (lip (+ 1.0 (* fine (- (* 0.53 lobe) 0.367))))
+         (w (* (mix 0.405 0.092 (* u u)) lip
+               (smoothstep 0.065 0.20 v)
+               (- 1.0 (smoothstep 0.77 1.0 u))))
          (leaf (- w (abs rib)))
-         (stem (- (mix 0.08 0.045 v) u))
-         (light (+ 0.84 (* 0.26 u) (* 0.26 rib)
-                   (* 0.21 (- 1.0 (smoothstep 0.0 0.06 (abs rib)))))))
-    (vec2 (max stem leaf) (if (> stem 0.0) 0.78 light))))
+         (stem (- (mix 0.066 0.031 v) u))
+         (midrib (- 1.0 (smoothstep 0.0 0.065 (abs rib))))
+         (light (+ 0.83 (* 0.34 u) (* 0.45 rib) (* 0.33 midrib)
+                   (* fine (- (* 0.19 lobe) 0.137)))))
+    (vec2 (max stem leaf) (if (> stem 0.0) 1.21 light))))
 
 (define-shader-function ling-sprig (uv pixels)
   (let* ((u (abs (swizzle uv :x)))
@@ -1027,7 +1037,7 @@
               (size (blade-pixels (swizzle habitat :w)
                                   (sqrt (dot delta delta))))
               (v (swizzle frond-uv :y))
-              (shape (if (< blade 0.5) (fern-leaflet frond-uv)
+              (shape (if (< blade 0.5) (fern-leaflet frond-uv size)
                          (if (>= v 2.0) (grain-head frond-uv size)
                              (if (>= v 0.0) (ling-sprig frond-uv size)
                                  (vec2 1.0 1.0)))))))
@@ -1783,9 +1793,9 @@
 
 ;;; One five-word draw per slice, then independent reservation
 ;;; counters. Wildflowers occupy ten draws, water plants six, shrubs
-;;; four. Match FlowerDraws in grass_pass.cc.
+;;; four and fallen material two. Match FlowerDraws in grass_pass.cc.
 (define-shader-abstraction botanical-counters ()
-  `(uint 100))
+  `(uint 110))
 
 (define-shader flower-cull-compute
     (:stage :compute
@@ -1901,6 +1911,13 @@
                      (ground-cover (* open (dry-shoots centre h)))
                      (pres (* ground-cover
                               (if use-anem anem-pres meadow-pres)))
+                     (duff (* ground-cover (step 0.001 (swizzle habitat :y))
+                              (- 1.0 snow-here) shore-ok
+                              (- 1.0 (grass-medium-fireweed medium))
+                              (smoothstep 0.78 0.95 (swizzle g-norm :y))
+                              (smoothstep 0.07 0.52 canopy)
+                              (- 1.0 (smoothstep 0.41 0.94 (swizzle flr :z)))
+                              (- 1.0 (smoothstep 0.16 0.58 (swizzle flr :w)))))
                      ;; Metre-scale colonies leave light for anemones
                      ;; and ferns. Drier ridges carry red lingonberries.
                      (bed (* ground-cover (grass-medium-berry medium)
@@ -1928,29 +1945,43 @@
                      (fade (- 1.0 (smoothstep (* 0.75 max-reach) max-reach
                                               distance))))
                 (when (and (> fade 0.0)
-                           (or (> bed 0.02)
+                           (or (and (> duff 0.02) (< distance 12.0))
+                               (> bed 0.02)
                                (and (> pres 0.08) (> pixels 0.25))))
                   (let* ((cid (cell-identity cell))
                          (chance (* pres (if use-anem 0.95 1.15)))
+                         ;; A fourth candidate, independent of living plants,
+                         ;; grows scarcer away from the birch litter sheet.
+                         (leaves (* 0.75 (smoothstep 0.01 0.47
+                                                     (swizzle stand :y))))
+                         (debris (* duff (+ 0.24 leaves)
+                                    (- 1.0 (smoothstep 6.0 12.0 distance))))
+                         (limit (if (> debris 0.0) (uint 4) (uint 3)))
                          (uc (* (swizzle cid :x) (uint 1597334677)))
                          (vc (* (swizzle cid :y) (uint 3812015801))))
                     (let-vars ((i (uint 0)))
-                      (while (< i (uint 3))
+                      (while (< i limit)
                         (let* ((fid (uvec2 (+ uc (* i (uint 374761393)))
                                            (+ vc (* i (uint 668265263)))))
+                               (fallen (= i (uint 3)))
                                (bush (< (plant-hash fid (uint 9)) bed))
-                               (flower-size (+ (if bush 0.92 0.78)
-                                               (* 0.52 (plant-hash fid (uint 4)))))
+                               (vigor (plant-hash fid (uint 4)))
+                               (flower-size (if fallen
+                                                (+ 0.48 (* 1.12 vigor))
+                                                (+ (if bush 0.92 0.78)
+                                                   (* 0.52 vigor))))
                                (px (* pixels flower-size))
                                (keep (* fade
                                         (if bush
                                             bush-keep
                                             (smoothstep 0.36 1.02 px)))))
-                          (when (and (or bush
-                                         (and (> pres 0.08)
-                                              (< (plant-hash fid (uint 1))
-                                                 chance)))
-                                     (< (plant-hash fid (uint 7)) keep))
+                          (when (if fallen
+                                    (< (plant-hash fid (uint 7)) debris)
+                                    (and (or bush
+                                             (and (> pres 0.08)
+                                                  (< (plant-hash fid (uint 1))
+                                                     chance)))
+                                         (< (plant-hash fid (uint 7)) keep)))
                             (let* ((lod (plant-hash fid (uint 8)))
                                    (fine (and (> px (+ 4.1 (* 3.2 lod)))
                                               (< distance
@@ -1958,10 +1989,15 @@
                                    (red (< (plant-hash fid (uint 10)) red-share))
                                    (close (and (> bush-px (+ 36.0 (* 32.0 lod)))
                                                (< distance (+ 2.8 (* 2.1 lod)))))
-                                   (slice (if bush
-                                              (+ (if red (uint 17) (uint 16))
-                                                 (if close (uint 0) (uint 2)))
-                                              (if fine sp (+ sp (uint 5)))))
+                                   (twig (< (* (+ 0.24 leaves)
+                                               (plant-hash fid (uint 11))) 0.14))
+                                   (live (if bush
+                                             (+ (if red (uint 17) (uint 16))
+                                                (if close (uint 0) (uint 2)))
+                                             (if fine sp (+ sp (uint 5)))))
+                                   (slice (if fallen
+                                              (if twig (uint 20) (uint 21))
+                                              live))
                                    ;; Count only successful reservations
                                    ;; for the indirect draw, even if a
                                    ;; single species fills its whole pool.
@@ -1974,7 +2010,8 @@
                                        (pxz (+ (* cell tile)
                                                (* (+ (vec2 0.1 0.1)
                                                      (* jitter 0.8)) tile)))
-                                       (py (swizzle (sward-plane pxz) :x))
+                                       (plane (sward-plane pxz))
+                                       (py (swizzle plane :x))
                                        (yaw (* 6.2831853
                                                (plant-hash fid (uint 5))))
                                        (hv (plant-hash fid (uint 6)))
@@ -1990,13 +2027,15 @@
                                           flower-size))
                                   (set-buffer-element
                                     instances (+ dst (uint 1))
-                                    (vec4 yaw
+                                    (if fallen
+                                      (vec4 yaw (swizzle plane :yz) hv)
+                                      (vec4 yaw
                                           (shoot-wind pxz
                                             (swizzle camera-position :w)
                                             (swizzle g-norm :x))
                                           (shoot-wind pxz (swizzle relief :z)
                                             (swizzle g-norm :z))
-                                          hv)))))))
+                                          hv))))))))
                         (set-var i (+ i (uint 1)))))))))))))))
 
 (define-shader-program flower-cull
@@ -2038,14 +2077,19 @@
          (v0 (buffer-element meshes vbase))
          (v1 (buffer-element meshes (+ vbase (uint 1))))
          (v2 (buffer-element meshes (+ vbase (uint 2))))
-         (lp (* (swizzle v0 :xyz) scale))
+         (fallen (>= sp (uint 20)))
+         (stretch (if fallen
+                      (vec3 (+ 0.78 (* 0.58 hue-v)) 1.0
+                            (if (< hue-v 0.5) -0.78 1.0))
+                      (vec3 1.0 1.0 1.0)))
+         (lp (* (swizzle v0 :xyz) scale stretch))
          (part (swizzle v0 :w))
-         (ln (swizzle v1 :xyz))
+         (ln (/ (swizzle v1 :xyz) stretch))
          (ao (swizzle v1 :w))
          (col0 (swizzle v2 :xyz))
          (pad (and (> part 3.5) (< part 4.5)))
          (floating (> (swizzle class :y) 0.5))
-         (flex (if floating 0.0 (swizzle v2 :w)))
+         (flex (if (or floating fallen) 0.0 (swizzle v2 :w)))
          (cy (cos yaw))
          (sy (sin yaw))
          (rx (- (* (swizzle lp :x) cy) (* (swizzle lp :z) sy)))
@@ -2056,7 +2100,11 @@
          (ly (swizzle lp :y))
          (lean-x (* (+ (* gx 0.28) (* (- hue-v 0.5) 0.16)) ly))
          (lean-z (* (+ (* gz 0.28) (* (- (fract (* hue-v 7.13)) 0.5) 0.16)) ly))
-         (offset (vec3 (+ rx lean-x) ly (+ rz lean-z)))
+         ;; Deadwood and the curled edges of leaves hug the actual
+         ;; triangle. Their instance uses the wind lanes for its slope.
+         (along-plane (dot (vec2 rx rz) (swizzle i1 :yz)))
+         (offset (if fallen (vec3 rx (+ ly along-plane) rz)
+                     (vec3 (+ rx lean-x) ly (+ rz lean-z))))
          ;; Mover footsteps part flowers smoothly just like grass blades.
          (from-mover (- (swizzle root :xz) (swizzle interaction :xz)))
          (mover-d (sqrt (dot from-mover from-mover)))
@@ -2080,7 +2128,11 @@
                          (if floating (pad-bob hue-v last)
                              (shoot-sway root flex last (swizzle i1 :z)))))
          (current (+ root now-offset))
-         (n-world (normalize (vec3 rnx (swizzle ln :y) rnz)))
+         (slope (if fallen (swizzle i1 :yz) (vec2 0.0 0.0)))
+         (n-world (normalize (- (vec3 rnx (swizzle ln :y) rnz)
+                                (* (swizzle ln :y)
+                                   (vec3 (swizzle slope :x) 0.0
+                                         (swizzle slope :y))))))
          ;; Subtle per-blossom colour & luminance variety.
          (tint-var
            (if (> part 3.5)
@@ -2150,7 +2202,7 @@
          (is-pad (and (> part 3.5) (< part 4.5)))
          (reed (and (> part 4.5) (< part 6.5)))
          (leaf (and (> part 6.5) (< part 7.5)))
-         (fruit (> part 7.5))
+         (fruit (and (> part 7.5) (< part 8.5)))
          (translucent (or is-petal reed leaf))
          ;; Fine floret micro-grain on golden flower discs up close.
          (disc-grain (if is-disc

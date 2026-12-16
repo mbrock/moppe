@@ -196,8 +196,12 @@
           ;; fire went through, only mineral chips and charred stems remain.
           (g (swizzle ,grain :x))
           (clump (smoothstep 0.22 0.66 g))
+          ;; Needles and humus collect in sheltered ground between
+          ;; the stones. Out in the open the same straw is sun-bleached.
+          (duff (* (smoothstep 0.08 0.56 ,canopy)
+                   (- 1.0 ,stone) (- 1.0 ,burn)))
           (twig (* (swizzle bits :y) (- 1.0 ,stone)
-                   (+ 0.16 (* 0.83 clump))))
+                   (mix (+ 0.16 (* 0.83 clump)) 1.0 duff)))
           ;; Loose chips sit proud of the clods. Only the finest
           ;; footprints resolve a sharp edge against the soil.
           (chip-face (swizzle bits :z))
@@ -205,7 +209,7 @@
           (high (smoothstep 0.16 0.69
                             (+ chip-face (* 0.35 (- 0.42 (swizzle soil :x))))))
           (chip (* (mix chip-face high sharp) (- 1.0 ,stone)
-                   (- 1.0 (* 0.72 clump))))
+                   (- 1.0 (* 0.72 clump)) (- 1.0 (* 0.67 duff))))
           (leaf (* (swizzle bits :x) (- 1.0 ,burn)
                    (smoothstep 0.19 0.68 (+ (* 0.82 ,canopy) g))))
           (crack (only-where (> ,stone 0.04) (vec4 0.0 0.0 0.0 0.0)
@@ -254,12 +258,17 @@
           (root (* ,base (- 1.0 (* 0.25 moss (- 1.0 tuft)))))
           (pile (mix root (vec3 0.227 0.245 0.062) (* 0.5 tuft)))
           (blade (mix (vec3 0.155 0.185 0.032) (vec3 0.44 0.402 0.117) g))
-          (soil-colour (mix (* pile grain-light) blade (* tuft tip)))
+          (humus (* duff (- 1.0 (smoothstep 0.13 0.64
+                                (+ h (* 0.32 (- g 0.5)) (* 0.26 tip))))))
+          (litter-bed (mix pile (vec3 0.125 0.065 0.027) (* 0.78 humus)))
+          (soil-colour (mix (* litter-bed grain-light)
+                            blade (* tuft tip (- 1.0 humus))))
           (mineral (mix (mix (vec3 0.178 0.152 0.119)
                              (vec3 0.467 0.384 0.274) chip-face)
                         (vec3 0.356 0.319 0.274) ,burn))
-          (stalk (mix (vec3 0.42 0.273 0.107) (vec3 0.018 0.012 0.010)
+          (straw (mix (vec3 0.42 0.273 0.107) (vec3 0.018 0.012 0.010)
                       ,burn))
+          (stalk (mix straw (* (vec3 0.377 0.182 0.068) grain-light) duff))
           (bed (mix (mix (mix soil-colour stone-colour ,stone) mineral chip)
                     stalk (* twig (- 1.0 chip))))
           (tint (mix bed (mix (vec3 0.38 0.126 0.027)

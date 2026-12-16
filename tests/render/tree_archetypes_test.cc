@@ -433,3 +433,25 @@ MOPPE_TEST (berry_canopies_keep_leaf_tips_and_shed_subpixel_fruit) {
     }
   }
 }
+
+MOPPE_TEST (deadfall_lies_in_the_tangent_plane_of_one_sward_cell) {
+  const auto lib = render::build_flower_meshes ();
+  for (auto kind : { render::Fallen::Branch, render::Fallen::Leaves }) {
+    const auto slice = lib.slices[render::fallen_start + std::uint32_t (kind)];
+    MOPPE_CHECK (slice.index_count % 3 == 0);
+    MOPPE_CHECK (slice.index_count > 0 && slice.index_count < 260 * 3);
+    auto lowest = 1.f * u::m;
+    auto tallest = 0.f * u::m;
+    for (std::uint32_t k = 0; k < slice.index_count; ++k) {
+      const auto i = lib.indices.at (slice.first_index + k);
+      const auto& p = lib.vertices.at (i).pos_part;
+      const auto height = p[1] * u::m;
+      lowest = std::min (lowest, height);
+      tallest = std::max (tallest, height);
+      MOPPE_CHECK (std::hypot (p[0], p[2]) * u::m < 0.39f * u::m);
+      MOPPE_CHECK ((p[3] == 9) == (kind == render::Fallen::Leaves));
+    }
+    MOPPE_CHECK (lowest > -0.01f * u::m && lowest < 0.005f * u::m);
+    MOPPE_CHECK (tallest < 0.10f * u::m);
+  }
+}

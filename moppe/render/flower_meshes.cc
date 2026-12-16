@@ -1468,6 +1468,137 @@ namespace moppe::render {
           }
         }
       }
+
+      // Work on the local tangent plane. The broken ends are lighter
+      // than the outside of the twig and the fork sits off the ground.
+      void fallen_branch () {
+        const auto bark = rgb (0.467f, 0.371f, 0.275f);
+        const auto peeled = rgb (0.634f, 0.515f, 0.39f);
+        const auto stick = [&] (const std::vector<position_t>& path,
+                                meters_t base,
+                                meters_t tip,
+                                int sides) {
+          const auto start = std::uint32_t (lib.vertices.size ());
+          add_stem (path, base, tip, sides, bark, peeled, zero_p);
+          for (int end : { 0, 1 }) {
+            const auto k = end ? path.size () - 1 : 0;
+            const auto n =
+              direction_of (diff_pt (path[end ? k - 1 : 1], path[k]));
+            const auto core =
+              emit (path[k], n, one_p, rgb (0.85f, 0.67f, 0.40f), zero_p, 0);
+            const auto ring = std::uint32_t (start + k * sides);
+            for (int j = 0; j < sides; ++j)
+              tri (core, ring + j, ring + (j + 1) % sides);
+          }
+        };
+        const auto a = make_pt (-0.31f * u::m, 0.013f * u::m, -0.096f * u::m);
+        const auto b = make_pt (-0.17f * u::m, 0.015f * u::m, -0.024f * u::m);
+        const auto c = make_pt (-0.09f * u::m, 0.022f * u::m, 0.002f * u::m);
+        const auto d = make_pt (0.074f * u::m, 0.041f * u::m, 0.011f * u::m);
+        const auto e = make_pt (0.23f * u::m, 0.016f * u::m, -0.027f * u::m);
+        stick ({ a,
+                 b,
+                 c,
+                 d,
+                 e,
+                 make_pt (0.284f * u::m, 0.005f * u::m, -0.076f * u::m) },
+               0.016f * u::m,
+               0.005f * u::m,
+               7);
+        const auto f = make_pt (0.018f * u::m, 0.023f * u::m, 0.126f * u::m);
+        stick ({ c, f, make_pt (0.16f * u::m, 0.003f * u::m, 0.235f * u::m) },
+               0.0092f * u::m,
+               0.0027f * u::m,
+               5);
+        stick ({ f, make_pt (0.046f * u::m, 0.014f * u::m, 0.23f * u::m) },
+               0.005f * u::m,
+               0.001f * u::m,
+               4);
+        stick ({ d, make_pt (0.141f * u::m, 0.082f * u::m, -0.072f * u::m) },
+               0.008f * u::m,
+               0.004f * u::m,
+               5);
+        stick ({ b, make_pt (-0.106f * u::m, 0.018f * u::m, -0.103f * u::m) },
+               0.005f * u::m,
+               0.001f * u::m,
+               4);
+      }
+
+      // Last autumn's birch leaves, curled up at the sides with a
+      // crooked petiole and a sunken midrib in contact with the soil.
+      void fallen_leaves () {
+        for (int i = 0; i < 9; ++i) {
+          const radians_t heading = i * 2.39f * u::rad;
+          const radians_t az = 3.2f * sin (heading) * u::rad;
+          const auto forward = horiz_dir (az);
+          const auto side = horiz_dir (az + 0.5f * half_turn);
+          const Vec3 lateral = direction_value (side);
+          const Vec3 up (0, 1, 0);
+          const auto tint = mix_rgb (rgb (0.41f, 0.253f, 0.155f),
+                                     rgb (0.78f, 0.575f, 0.216f),
+                                     (0.54f + 0.42f * cos (heading * 1.72f)) *
+                                       blend_weight[one]);
+          const auto base =
+            shift_pt (make_pt (0.f * u::m, 0.003f * u::m, 0.f * u::m),
+                      along (horiz_dir (heading), (0.028f * i) * u::m));
+          const auto span = (0.058f + 0.016f * cos (az * 2.6f)) * u::m;
+          const auto vertex = [&] (scale_factor_t ahead,
+                                   scale_factor_t across,
+                                   grade_t lift,
+                                   proportion_t light) {
+            const auto f = lift.numerical_value_in (one);
+            const auto l = across.numerical_value_in (one);
+            const auto p = shift_pt (
+              base,
+              along (forward, span * ahead.numerical_value_in (one)) +
+                along (side, span * l) + along (unit_direction (up), span * f));
+            const auto n = safe_dir (up - lateral * (1.9f * l) -
+                                     direction_value (forward) * (f * 1.24f));
+            const auto tone =
+              mix_rgb (rgb (0.25f, 0.16f, 0.08f),
+                       tint,
+                       light.numerical_value_in (one) * blend_weight[one]);
+            return emit (p, n, light, tone, zero_p, 9);
+          };
+          const auto centre = vertex (0.46f * scale_factor[one],
+                                      0.f * scale_factor[one],
+                                      0.f * grade[one],
+                                      0.88f * proportion[one]);
+          const auto root = vertex (0.f * scale_factor[one],
+                                    0.f * scale_factor[one],
+                                    0.049f * grade[one],
+                                    0.56f * proportion[one]);
+          const auto tip = vertex (1.f * scale_factor[one],
+                                   0.047f * scale_factor[one],
+                                   0.121f * grade[one],
+                                   0.86f * proportion[one]);
+          const auto tail = vertex (-0.29f * scale_factor[one],
+                                    0.06f * scale_factor[one],
+                                    0.105f * grade[one],
+                                    0.72f * proportion[one]);
+          for (int k : { -1, 1 }) {
+            const auto foot = vertex (-0.03f * scale_factor[one],
+                                      0.025f * k * scale_factor[one],
+                                      0.05f * grade[one],
+                                      0.68f * proportion[one]);
+            tri (root, foot, tail);
+            auto prev = root;
+            for (int j = 0; j < 9; ++j) {
+              const auto t = (j + 1) * 0.094f;
+              const auto tooth = j % 2 == 0 ? 1.f : 0.77f;
+              const auto edge = tooth * sin ((0.15f + t * 0.85f) * half_turn);
+              const auto pt = vertex (
+                t * scale_factor[one],
+                k * 0.364f * edge * scale_factor[one],
+                (0.059f + edge * (0.092f + 0.061f * k * sin (az))) * grade[one],
+                (0.57f + 0.42f * edge) * proportion[one]);
+              tri (centre, prev, pt);
+              prev = pt;
+            }
+            tri (centre, prev, tip);
+          }
+        }
+      }
     };
   }
 
@@ -1507,6 +1638,17 @@ namespace moppe::render {
     record (WaterPlant::LilyInBloom, [&] () { b.build_water_lily (true); });
     record (Shrub::Bilberry, [&] () { b.build_berry_bush (false); });
     record (Shrub::Lingonberry, [&] () { b.build_berry_bush (true); });
+    // Twigs and leaves have a single close range. At a distance the
+    // terrain keeps its own texture of needle litter, twigs and leaves.
+    auto fallen = [&] (Fallen kind, auto draw) {
+      const auto first = std::uint32_t (lib.indices.size ());
+      (b.*draw) ();
+      lib.slices[fallen_start + std::size_t (kind)] = {
+        first, std::uint32_t (lib.indices.size ()) - first
+      };
+    };
+    fallen (Fallen::Branch, &flower_detail::FlowerBuilder::fallen_branch);
+    fallen (Fallen::Leaves, &flower_detail::FlowerBuilder::fallen_leaves);
     return lib;
   }
 }

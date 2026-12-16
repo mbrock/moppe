@@ -1149,7 +1149,10 @@ build, test, and change the code; read this when working on a feature.
   field grows patches of low, fruiting canes with red lingonberries
   on the drier rises. They displace the taller grass. The flower pass
   keeps their leaves on the same stems as the fruit drops below a
-  couple of pixels. Where heather leads, ling stands
+  couple of pixels. Curling birch leaves and broken twigs lie on the
+  slope of the ground triangle at their centre. The tree cover and
+  the litter sheet choose where they gather. From further away the
+  forest floor carries the same colours. Where heather leads, ling stands
   in the grass system as knee-high cushions with peaty gaps between
   them (shoots stiff, olive below, faded mauve, rust, or silver at the
   tip, as at the equinox: the higher, the more gone over), lower on the
