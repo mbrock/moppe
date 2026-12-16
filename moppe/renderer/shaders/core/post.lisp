@@ -190,8 +190,13 @@
     (:stage :compute
      :workgroup-size (256 1 1)
      :inputs ((local :uint :built-in :local-invocation-index))
-     :shared ((brightness :float 256))
-     :resources ((image :texture-2d :binding 0)
+     :shared ((brightness :vec2 256))
+     :resources ((meter :uniform-block :binding 0
+                        :members ((sun-glare :vec4)
+                                  (scene-size :vec4) ; active pixels and jitter
+                                  (aperture :vec4))) ; UV radii, cut, auto
+                 (image :texture-2d :binding 0)
+                 (scene-depth :depth-texture-2d :binding 1)
                  (linear-clamp :sampler :binding 0)
                  (exposure :storage-buffer :binding 1 :element :float
                            :access :read-write)))
@@ -213,22 +218,49 @@
                                                          (swizzle o :y)))
                                              0.0)
                                :rgb))))
-         (luminance (dot c (vec3 0.2126 0.7152 0.0722))))
-    (set-shared-element brightness local (log (max luminance 0.0001)))
+         (luminance (dot c (vec3 0.2126 0.7152 0.0722)))
+         ;; Reuse the same 16x16 group to meter the small patch around
+         ;; the disc. Geometry masks a tap outright. Through gaps the
+         ;; resolved HDR light also accounts for cloud and mist.
+         (offset (- (* uv 2.0) (vec2 1.0 1.0)))
+         (tap (+ (swizzle sun-glare :xy) (* offset (swizzle aperture :xy))))
+         (inside (and (> (swizzle sun-glare :z) 0.0)
+                      (> (swizzle tap :x) 0.0) (< (swizzle tap :x) 1.0)
+                      (> (swizzle tap :y) 0.0) (< (swizzle tap :y) 1.0)))
+         (open (only-where inside 0.0
+                (let* ((size (swizzle scene-size :xy))
+                       (at (+ tap (* (swizzle scene-size :zw) (vec2 0.5 -0.5))))
+                       (px (uvec2 (clamp (* at size) (vec2 0.0 0.0)
+                                         (- size (vec2 1.0 1.0)))))
+                       (z (swizzle (texel-load scene-depth px) :x))
+                       (c0 (swizzle (sample-level image linear-clamp tap 0.0)
+                                    :rgb))
+                       (energy (dot c0 (vec3 0.2126 0.7152 0.0722)))
+                       (weight (- 1.0 (smoothstep 0.12 1.0 (dot offset offset)))))
+                  (if (<= z 0.000001)
+                      (* weight (smoothstep 0.24 2.25 energy)) 0.0)))))
+    (set-shared-element brightness local (vec2 (log (max luminance 0.0001)) open))
     (workgroup-barrier)
     (when (= local (uint 0))
-      (let* ((sum (counted-fold (index (uint 256) total 0.0)
+      (let* ((sum (counted-fold (index (uint 256) total (vec2 0.0 0.0))
                     (+ total (shared-element brightness index))))
-             (average (exp (/ sum 256.0)))
+             ;; 16x16 samples under the radial weight sum to 112.6.
+             ;; Ease out faster when a trunk passes across the sun.
+             (disc (clamp (/ (swizzle sum :y) 112.6) 0.0 1.0))
+             (last (buffer-element exposure (uint 1)))
+             (blend (if (> (swizzle aperture :z) 0.5) 1.0
+                        (if (< disc last) 0.46 0.22)))
+             (average (exp (/ (swizzle sum :x) 256.0)))
              (old (buffer-element exposure (uint 0)))
              ;; Keep sunlit snowfields genuinely HDR-bright white (floor 1.05
              ;; prevents snow metering down to mid-grey) while forests and
              ;; night adapt freely.
              (target (clamp (/ 0.25 average) 1.05 2.15))
              (rate (if (< target old) 0.10 0.04)))
-        (when (> average 0.00015)
-          (set-buffer-element exposure (uint 0)
-                              (+ old (* (- target old) rate))))))))
+        (set-buffer-element exposure (uint 1) (mix last disc blend))
+        (set-buffer-element exposure (uint 0)
+          (if (< (swizzle aperture :w) 0.5) 1.0
+              (if (> average 0.00015) (+ old (* (- target old) rate)) old)))))))
 
 (define-shader-program exposure
   :compute exposure-compute)
@@ -671,8 +703,13 @@
                 (* 12.5663706 (expt (- (+ 1.0 (* g2 g2)) (* 2.0 g2 mu)) 1.5))))
          (phase (+ (* 0.70 p1) (* 0.30 p2)))
          (golden (- 1.0 (smoothstep 0.08 0.42 (swizzle sun-dir :y))))
-         (shaft-tint (* (mix (vec3 1.0 0.99 0.96) (vec3 1.24 0.88 0.58) golden)
-                        (+ 1.0 (* 0.48 golden)))))
+         ;; The strongest amber is in the forward-scattering cone.
+         (afternoon (* (smoothstep 0.73 0.99 mu)
+                       (- 1.0 (smoothstep 0.32 0.72 (swizzle sun-dir :y)))
+                       (smoothstep 0.02 0.17 (swizzle sun-dir :y))))
+         (shaft-tint (* (mix (vec3 1.0 0.99 0.96) (vec3 1.24 0.88 0.58)
+                             (max golden (* 0.88 afternoon)))
+                        (+ 1.0 (* 0.48 golden) (* 0.28 afternoon)))))
     (set-output color (vec4 (* (swizzle shaft-color :xyz) shaft-tint
                                (* phase scatter))
                             depth))))
@@ -1122,9 +1159,10 @@
          ;; A crisp solar halo when looking directly toward the sun.
          (from-sun (* (- uv (swizzle sun-glare :xy))
                       (vec2 (swizzle sun-glare :w) 1.0)))
-         (veil (* (vec3 1.0 0.94 0.82)
-                  (* (exp (* -3.2 (sqrt (dot from-sun from-sun)))) 0.16
-                     (swizzle sun-glare :z))))
+         (disc (buffer-element exposure (uint 1)))
+         (veil (* (vec3 1.0 0.872 0.65)
+                  (* (exp (* -5.7 (sqrt (dot from-sun from-sun)))) 0.232
+                     (swizzle sun-glare :z) disc)))
          (exposed (+ (* lit adapted) (* veil adapted)))
          ;; The bright pass saw the exposed scene, so HDR bloom adds cleanly
          ;; in the same linear units before AgX tonemapping.

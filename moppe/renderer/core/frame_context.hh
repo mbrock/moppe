@@ -81,8 +81,9 @@ namespace moppe::nhal::core {
     // Flushes deferred scene draws, closes the scene pass, and builds HZB.
     void close_scene (const std::function<void ()>& on_before_close);
     // Resolves the jittered scene into the temporal history and updates
-    // auto-exposure.
-    void reconstruct_scene (const std::function<void ()>& on_before_close);
+    // auto-exposure and the fraction of the sun visible to the lens.
+    void reconstruct_scene (const std::function<void ()>& on_before_close,
+                            const std::array<float, 4>& sun_glare);
     // Opens the backbuffer present pass (tonemap + sun glare + bloom).
     void open_present (
       const std::function<void ()>& on_before_close,

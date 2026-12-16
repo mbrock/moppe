@@ -151,9 +151,18 @@
                         (smoothstep 0.02 0.65 (swizzle n :y)))))
          ;; Diffuse transmission through the outer shoots. Keep the
          ;; shaded underside cool and the sun-facing tips warmer.
-         (scatter (* surface sun-light (vec3 1.14 0.96 0.69)
-                     (* (+ 0.081 (* near-fade 0.12)) foliage daylight
-                        (- 1.0 visibility) ao (+ 0.52 (* up-face 0.48)))))
+         ;; A thin outer shoot can be in shadow on the eye side but
+         ;; glow at the tip. Use the same light as the sun shafts.
+         ;; The atlas thins needles at the tip and keeps the midrib
+         ;; and the wood dark. Suppress this lobe under frost.
+         (tips (* near-fade (smoothstep 0.69 1.0 back-dot)
+                  (smoothstep 0.30 0.87 foliage) (- 1.0 frost)))
+         (warmed (mix surface (* (sqrt surface) (vec3 1.0 0.67 0.33))
+                      (* 0.69 tips)))
+         (scatter (* warmed sun-light (vec3 1.14 0.96 0.69)
+                     (* (+ 0.081 (* near-fade 0.12) (* 0.77 tips))
+                        foliage daylight (- 1.0 visibility) ao
+                        (+ 0.52 (* up-face 0.48)))))
          (sky-rim (* surface ambient (vec3 0.75 0.92 1.22)
                      (* foliage ao
                         (+ (* grazing 0.26 up-face)

@@ -425,7 +425,7 @@ namespace moppe::nhal::world {
 
   void WorldRenderer::reconstruct_scene () {
     m_frame.reconstruct_scene (
-      [this] { m_scene.flush_deferred_scene_draws (); });
+      [this] { m_scene.flush_deferred_scene_draws (); }, m_post.sun_glare ());
   }
 
   void WorldRenderer::apply_gtao (const render::GtaoParams& params) {

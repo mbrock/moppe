@@ -20,10 +20,12 @@ namespace moppe::nhal::core {
                  (u::px / u::pt)),
         m_first_vertex_counts (m_device->info ().indices_count_from_first) {
     make_pipelines ();
-    const float neutral = 1.0f;
-    m_exposure_value = m_device->create_buffer (
-      { .size = 4, .usage = buffer_storage_write, .label = "exposure" },
-      std::as_bytes (std::span (&neutral, 1)));
+    const std::array neutral { 1.0f, 0.0f };
+    m_exposure_value =
+      m_device->create_buffer ({ .size = sizeof (neutral),
+                                 .usage = buffer_storage_write,
+                                 .label = "exposure" },
+                               std::as_bytes (std::span (neutral)));
     {
       const std::vector<float> open (cloud_shadow_cells * cloud_shadow_cells,
                                      1.0f);
@@ -338,7 +340,8 @@ namespace moppe::nhal::core {
   }
 
   void FrameContext::reconstruct_scene (
-    const std::function<void ()>& on_before_close) {
+    const std::function<void ()>& on_before_close,
+    const std::array<float, 4>& sun_glare) {
     if (resolved ())
       return;
     close_scene (on_before_close);
@@ -401,10 +404,19 @@ namespace moppe::nhal::core {
     m_image = next;
     m_phase = Phase::resolved;
 
-    if (m_params.auto_exposure) {
+    if (m_params.auto_exposure || sun_glare[2] > 0) {
+      shaders::exposure::Meter meter {};
+      meter.sun_glare = sun_glare;
+      meter.scene_size = m_frame_values.temporal;
+      meter.aperture = { 0.009f * std::abs (m_params.proj.at (0, 0)),
+                         0.009f * std::abs (m_params.proj.at (1, 1)),
+                         float (m_frame_reset),
+                         float (m_params.auto_exposure) };
       m_device->begin_compute_pass ("exposure");
       m_device->set_pipeline (m_exposure);
+      m_device->set_uniforms (0, meter);
       m_device->set_texture (0, m_image);
+      m_device->set_texture (1, m_scene_depth);
       m_device->set_buffer (1, m_exposure_value);
       m_device->dispatch (1);
       m_device->end_compute_pass ();
@@ -418,7 +430,7 @@ namespace moppe::nhal::core {
     Texture bloom_fallback) {
     if (presented ())
       return;
-    reconstruct_scene (on_before_close);
+    reconstruct_scene (on_before_close, sun_glare);
     shaders::present::Present present {};
     present.grade = {
       std::max (m_params.exposure_bias.numerical_value_in (one), 0.01f),
