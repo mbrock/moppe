@@ -39,9 +39,21 @@ namespace moppe::game {
                                terrain::DrainageGraph,
                                terrain::RiverNetwork>;
 
+  // A survey holds only decisions made on the ungraded land. Road beds,
+  // water, forest and the physical trail footprints still use today's code.
+  struct RouteSurvey {
+    terrain::TrailPlan trail;
+    terrain::TrailAlignment alignment;
+    terrain::RouteGraph routes;
+  };
+
+  RouteSurvey survey_routes (const map::SurfaceGeometry& geometry,
+                             const terrain::WorldRecipe& recipe);
+
   // Intermediate analysis carried across trails -> roads -> hydrology ->
   // surface -> disturbance so unchanged fields are not recomputed.
   struct SurfaceBuildCache {
+    std::optional<RouteSurvey> survey;
     std::optional<terrain::FloodField> standing_water;
     std::optional<terrain::LakeCensus> lakes;
     std::optional<terrain::DrainageGraph> drainage;
@@ -271,8 +283,8 @@ namespace moppe::game {
       return m_forest;
     }
 
-    // FNV-1a hash of the recipe identity and finished terrain elevations,
-    // computed on the loading worker so multiplayer can start any time.
+    // FNV-1a of the recipe, finished elevations and road/trail alignments.
+    // Computed on the loading worker so multiplayer can start any time.
     std::uint32_t world_tag () const noexcept {
       return m_world_tag;
     }

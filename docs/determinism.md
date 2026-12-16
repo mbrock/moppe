@@ -49,14 +49,19 @@ Three things differed between platforms, and each has one rule:
    in a fixed order rather than taken from Apple's simd or the standard
    library's three-argument `hypot`, which round differently.
 
-The standard library's algorithms are a fourth hazard that has not bitten
-yet: `std::sort` and `std::nth_element` order equal elements differently in
-libc++ and libstdc++, `std::priority_queue` breaks ties differently, the
-`std::*_distribution` classes are implementation-defined, and unordered
-containers iterate in different orders. Generation code already avoids them
-where order matters (`make_perlin_permutation` draws its own bounded
-integers from `std::mt19937`, which is fully specified); keep comparisons
-total -- break ties by cell index -- when adding a sort or a heap.
+4. Ordering equal scores can change the landscape. On the 80 km Play
+   world with seed 123, libc++ and libstdc++ picked different trailheads
+   first among equally attractive destinations. Each later path could join
+   one of the earlier ones. The two machines produced the same graded
+   elevations but 743 and 757 ways. Breaking ties by place index gives
+   both 740 ways and byte-identical [route surveys](land.md). The multiplayer
+   world tag includes the tier and alignment of each road and path.
+
+Use a total order for `std::sort`, `std::nth_element` and priority queues
+when order matters. Unordered containers also iterate in different orders.
+The `std::*_distribution` classes are implementation-defined, so
+`make_perlin_permutation` draws its own bounded integers from
+`std::mt19937`, which is fully specified.
 
 ## Checking it
 

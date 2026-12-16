@@ -4,10 +4,10 @@
     "Checkpoints & caches": {
       "share": 99.3,
       "files": 5,
-      "typed": 143,
+      "typed": 148,
       "raw_float": 1,
       "raw_vector": 0,
-      "escapes": 36
+      "escapes": 37
     },
     "Companion / multiplayer": {
       "share": 98.3,
@@ -116,7 +116,7 @@
     "Terrain & world generation": {
       "share": 93.8,
       "files": 68,
-      "typed": 2838,
+      "typed": 2844,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 831
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 63.7,
       "files": 127,
-      "typed": 1990,
+      "typed": 1992,
       "raw_float": 902,
       "raw_vector": 234,
       "escapes": 2258

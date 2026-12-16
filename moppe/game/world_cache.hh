@@ -38,6 +38,18 @@ namespace moppe::game {
   // Adjustable recipe fields. Local GPU generation also needs a backend key.
   std::string recipe_cache_identity (const terrain::WorldRecipe& recipe);
 
+  // A small optional companion to a land file. Reject a survey for any
+  // other recipe, version or input terrain and plan normally on a miss.
+  void save_route_survey (const std::string& path,
+                          const terrain::WorldRecipe& recipe,
+                          const map::SurfaceGeometry& land,
+                          const RouteSurvey& survey);
+
+  std::optional<RouteSurvey>
+  try_load_route_survey (const std::string& path,
+                         const terrain::WorldRecipe& recipe,
+                         const map::SurfaceGeometry& land);
+
   // A finished-world cache is a directory of typed Arrow fields plus compact
   // topology. It contains every renderer-free artifact GeneratedWorld owns.
   // An optional observer can copy a preview on the reader's thread

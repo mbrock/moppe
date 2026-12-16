@@ -3882,13 +3882,14 @@ namespace moppe::terrain {
                 k == PlaceKind::LakeOutlet)
               trail_targets.push_back (pi);
           }
-          // Route high-attraction destinations first so secondary destinations
-          // stigmergically merge onto earlier trunk trails.
+          // Later trails can join the trunks we lay first. Break ties by
+          // place index so every standard library grows the same network.
           std::sort (trail_targets.begin (),
                      trail_targets.end (),
                      [&] (std::uint32_t a, std::uint32_t b) {
-                       return graph.places[a].attraction >
-                              graph.places[b].attraction;
+                       const auto lhs = graph.places[a].attraction;
+                       const auto rhs = graph.places[b].attraction;
+                       return lhs != rhs ? lhs > rhs : a < b;
                      });
 
           for (const std::uint32_t pi : trail_targets) {
@@ -4779,6 +4780,10 @@ namespace moppe::terrain {
     return graph;
   }
 
+  static bool default_route_graph (const TerrainDomain& domain) noexcept {
+    return std::max (domain.period_x (), domain.period_z ()) >= 20000.0f * u::m;
+  }
+
   bool wants_convivial_route_graph (const TerrainDomain& domain) noexcept {
     if (const char* env = environment ("MOPPE_ROUTE_GRAPH")) {
       const std::string_view v (env);
@@ -4787,7 +4792,11 @@ namespace moppe::terrain {
       if (v == "1" || v == "true" || v == "on")
         return true;
     }
-    return std::max (domain.period_x (), domain.period_z ()) >= 20000.0f * u::m;
+    return default_route_graph (domain);
+  }
+
+  bool uses_default_route_policy (const TerrainDomain& domain) noexcept {
+    return wants_convivial_route_graph (domain) == default_route_graph (domain);
   }
 
   RoadNetwork to_road_network (const RouteGraph& graph) {

@@ -2,7 +2,7 @@
 # Bakes a recipe's land (moppe/game/land.hh) into the game's cache folder,
 # where the game will find it, and prints its path.
 #
-#   tools/bake-land [RESOLUTION [PROFILE [SEED [KM]]]]
+#   tools/bake-land [--routes] [RESOLUTION [PROFILE [SEED [KM]]]]
 #                                     (default 4096 play 123 10)
 #
 # The CPU baker reuses the exact recipe in the canonical namespace. Overrides: MOPPE_BAKE_BUILD_DIR (the
@@ -11,6 +11,11 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+routes=""
+if [[ "${1:-}" == --routes ]]; then
+  routes=--routes
+  shift
+fi
 resolution="${1:-4096}"
 profile="${2:-play}"
 seed="${3:-123}"
@@ -31,4 +36,4 @@ if [[ ! -f "$build_dir/build.ninja" ]]; then
 fi
 cmake --build "$build_dir" --target land-bake >&2
 echo "Baking the $profile land ($resolution square, seed $seed${km:+, $km km})..." >&2
-"$build_dir/land-bake" "$store" "$resolution" "$profile" "$seed" ${km:+"$km"}
+"$build_dir/land-bake" ${routes:+"$routes"} "$store" "$resolution" "$profile" "$seed" ${km:+"$km"}

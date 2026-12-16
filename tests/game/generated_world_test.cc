@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <random>
 #include <sstream>
 #include <thread>
 #include <type_traits>
@@ -44,7 +45,8 @@ namespace {
   std::unique_ptr<moppe::game::GeneratedWorld>
   build_test_world (const moppe::terrain::WorldRecipe& recipe,
                     const moppe::game::WorldParams& params,
-                    const moppe::game::HydrologyProgress& progress = {}) {
+                    const moppe::game::HydrologyProgress& progress = {},
+                    bool extra_path = false) {
     using namespace moppe;
     map::SurfaceGeometry surface =
       map::SurfaceGeometry (terrain::TerrainDomain (
@@ -59,6 +61,13 @@ namespace {
     trails.earthwork_delta.resize (surface.domain ().size (),
                                    0.0f * terrain::surface_elevation[u::m]);
     auto [roads, use] = game::form_world_roads (surface, recipe, trails);
+    if (extra_path)
+      roads.roads.push_back ({
+        .kind = terrain::Road::Kind::Footpath,
+        .points = { plan_position (10.0f * u::m, 20.0f * u::m),
+                    plan_position (40.0f * u::m, 20.0f * u::m) },
+        .tier = terrain::WayTier::Trail,
+      });
     game::Hydrology hydrology =
       game::analyze_hydrology (surface, recipe, progress);
     auto [water, readings] =
@@ -148,6 +157,83 @@ MOPPE_TEST (generated_world_handoffs_move_the_owner_not_the_world) {
   MOPPE_CHECK (!completed);
   MOPPE_CHECK (active.get () == address);
   MOPPE_CHECK (active->recipe ().seed () == Seed { 72 });
+}
+
+MOPPE_TEST (companions_need_matching_trails_even_on_identical_ground) {
+  const auto recipe = test_world_recipe (
+    spatial_extent_in_metres (Vec3 (640, 650, 640)), 17, terrain::Seed { 91 });
+  const auto first = build_test_world (recipe, {});
+  const auto other = build_test_world (recipe, {}, {}, true);
+  MOPPE_CHECK (spatial::get<terrain::surface_elevation> (first->surface ()) ==
+               spatial::get<terrain::surface_elevation> (other->surface ()));
+  MOPPE_CHECK (first->world_tag () != other->world_tag ());
+}
+
+MOPPE_TEST (surveyed_roads_rebuild_the_same_ground_and_reject_wrong_land) {
+  using namespace moppe::terrain;
+  std::random_device random;
+  const auto file = std::filesystem::temp_directory_path () /
+                    ("moppe-" + std::to_string (random ()) + ".arrows.routes");
+  const auto path = file.string ();
+  constexpr int n = 96;
+  const auto extent = spatial_extent_in_metres (Vec3 (20000, 650, 20000));
+  const auto recipe = test_world_recipe (extent, n, Seed { 123 });
+  const TerrainDomain domain (n, n, extent);
+  map::SurfaceGeometry surface (domain);
+  fill_test_terrain (surface);
+  map::rebuild_geometry (surface);
+  MOPPE_CHECK (!game::try_load_route_survey (path, recipe, surface));
+  const auto original = game::survey_routes (surface, recipe);
+  game::save_route_survey (path, recipe, surface, original);
+  const auto other_seed = test_world_recipe (extent, n, Seed { 124 });
+  MOPPE_CHECK (!game::try_load_route_survey (path, other_seed, surface));
+  auto& elevations = spatial::get<surface_elevation> (surface);
+  const auto first = elevations.front ();
+  elevations.front () = surface_elevation_point (5.0f * u::m);
+  MOPPE_CHECK (!game::try_load_route_survey (path, recipe, surface));
+  elevations.front () = first;
+  game::SurfaceBuildCache cached;
+  cached.survey = game::try_load_route_survey (path, recipe, surface);
+  MOPPE_CHECK (cached.survey.has_value ());
+  MOPPE_CHECK (cached.survey->routes.places == original.routes.places);
+  MOPPE_CHECK (cached.survey->routes.nodes == original.routes.nodes);
+  MOPPE_CHECK (cached.survey->routes.ways == original.routes.ways);
+  MOPPE_CHECK (cached.survey->routes.incident == original.routes.incident);
+  MOPPE_CHECK (cached.survey->trail.circuit == original.trail.circuit);
+  MOPPE_CHECK (cached.survey->alignment == original.alignment);
+
+  std::fstream corrupt (path, std::ios::binary | std::ios::in | std::ios::out);
+  corrupt.seekg (48);
+  const int byte = corrupt.get ();
+  corrupt.seekp (48);
+  corrupt.put (static_cast<char> (byte ^ 1));
+  corrupt.close ();
+  MOPPE_CHECK (!game::try_load_route_survey (path, recipe, surface));
+  game::save_route_survey (path, recipe, surface, original);
+  std::filesystem::resize_file (file, 20);
+  MOPPE_CHECK (!game::try_load_route_survey (path, recipe, surface));
+  std::filesystem::remove (file);
+
+  map::SurfaceGeometry fresh (domain);
+  fill_test_terrain (fresh);
+  map::rebuild_geometry (fresh);
+  game::SurfaceBuildCache live;
+  const auto trails = game::analyze_world_trails (surface, recipe, &cached);
+  const auto planned = game::analyze_world_trails (fresh, recipe, &live);
+  MOPPE_CHECK (trails.alignment == planned.alignment);
+  if (wants_convivial_route_graph (domain)) {
+    const auto [roads, use] =
+      game::form_world_roads (surface, recipe, trails, &cached);
+    MOPPE_CHECK (!cached.survey);
+    const auto [expected, expected_use] =
+      game::form_world_roads (fresh, recipe, planned, &live);
+    MOPPE_CHECK (!roads.roads.empty ());
+    MOPPE_CHECK (roads == expected);
+    MOPPE_CHECK (spatial::get<map::trail_influence> (use) ==
+                 spatial::get<map::trail_influence> (expected_use));
+    MOPPE_CHECK (spatial::get<surface_elevation> (surface) ==
+                 spatial::get<surface_elevation> (fresh));
+  }
 }
 
 MOPPE_TEST (finished_world_cache_round_trips_every_owned_artifact) {

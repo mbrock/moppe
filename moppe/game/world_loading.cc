@@ -352,8 +352,10 @@ namespace moppe::game {
                      std::string_view (opening) == "river"))
           ? WorldCacheLoadMode::Full
           : WorldCacheLoadMode::Play;
+      const terrain::TerrainDomain domain (
+        recipe.resolution (), recipe.resolution (), recipe.extent ());
       if (const std::string bundled = bundled_world_cache ();
-          !bundled.empty ()) {
+          !bundled.empty () && terrain::uses_default_route_policy (domain)) {
         state.report ("Reading the bundled world",
                       "Loading the finished terrain baked into this package");
         if (std::unique_ptr<GeneratedWorld> world = try_load_world_cache (
@@ -440,9 +442,7 @@ namespace moppe::game {
         }
         std::cerr << "moppe: world cache miss: " << world_cache << std::endl;
       }
-      map::SurfaceGeometry surface =
-        map::SurfaceGeometry (terrain::TerrainDomain (
-          recipe.resolution (), recipe.resolution (), recipe.extent ()));
+      map::SurfaceGeometry surface (domain);
 
       const auto saved_land = [&] {
         return land_override ? std::string (land_override)
@@ -493,6 +493,22 @@ namespace moppe::game {
                     "Following the ridges and dry ground");
       co_await turns.receive ();
       SurfaceBuildCache build_cache;
+      if (found != land_paths.end () &&
+          terrain::wants_convivial_route_graph (domain)) {
+        // Embedded files are unpacked individually. Resolve the matching
+        // companion through the same provider as the land that was read.
+        const auto path =
+          !land_override && *found == bundled_land
+            ? platform::asset_path ("worlds/" + land_name + ".routes")
+            : *found + ".routes";
+        build_cache.survey = try_load_route_survey (path, recipe, surface);
+        if (build_cache.survey) {
+          const auto& graph = build_cache.survey->routes;
+          std::cerr << "moppe: route survey: " << graph.places.size ()
+                    << " places, " << graph.ways.size () << " ways from "
+                    << path << std::endl;
+        }
+      }
       terrain::TrailNetwork trails =
         analyze_world_trails (surface, recipe, &build_cache);
       log_memory_phase ("gen.trails");

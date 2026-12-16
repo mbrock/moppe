@@ -180,6 +180,11 @@ namespace moppe::terrain {
   [[nodiscard]] bool
   wants_convivial_route_graph (const TerrainDomain& domain) noexcept;
 
+  // An explicit switch to the other planner needs a separate finished
+  // world cache. Both planners still share the ungraded land.
+  [[nodiscard]] bool
+  uses_default_route_policy (const TerrainDomain& domain) noexcept;
+
   // Plans the full convivial multi-tier RouteGraph over the world torus:
   // latent center readings -> macro hubs & passes -> candidate corridor mesh
   // -> adaptive-conductance & Alexandrian center precipitation -> continental

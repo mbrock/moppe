@@ -70,6 +70,16 @@ namespace moppe::game {
     if (!cache || params.sea_level !=
                     terrain::surface_elevation_point (recipe.water_datum ()))
       return terrain::analyze_trail_network (geometry, params);
+    if (cache->survey) {
+      auto& survey = *cache->survey;
+      cache->standing_water =
+        terrain::analyze_standing_water (geometry, params.sea_level);
+      return terrain::trace_trail_plan (geometry.domain (),
+                                        params,
+                                        *cache->standing_water,
+                                        std::move (survey.trail),
+                                        std::move (survey.alignment));
+    }
     std::optional<terrain::DrainageGraph> dry_drainage;
     std::optional<terrain::FloodField> flood;
     if (parallel_width () > 1) {
@@ -378,6 +388,66 @@ namespace moppe::game {
                             std::move (disturbance)) };
   }
 
+  // The baker and live generation must make exactly the same choices.
+  static terrain::RouteGraph
+  plan_network (const map::SurfaceGeometry& geometry,
+                const terrain::WorldRecipe& recipe,
+                const terrain::TrailNetwork& trails,
+                const terrain::FloodField& standing_water,
+                const terrain::DrainageGraph& drainage,
+                const terrain::RoadGround& road_ground) {
+    const terrain::RiverNetwork no_rivers {};
+    terrain::RouteGraph graph = terrain::plan_route_graph (
+      geometry.domain (),
+      get<terrain::surface_elevation> (geometry),
+      standing_water,
+      drainage,
+      no_rivers,
+      road_ground,
+      terrain::visible_river_minimum_area (),
+      trails.plan.home_base,
+      terrain::surface_elevation_point (recipe.water_datum ()),
+      recipe.seed ().value ^ 0x5d1c0a7bU);
+    std::cerr << "moppe: route-graph: " << graph.places.size () << " places ("
+              << graph.report.macro_places << " macro, "
+              << graph.report.meso_places << " meso, "
+              << graph.report.micro_places << " micro; "
+              << graph.report.emergent_places << " emergent), "
+              << graph.ways.size () << " ways in "
+              << graph.report.total_seconds.numerical_value_in (u::s) << " s"
+              << std::endl;
+    return graph;
+  }
+
+  static terrain::RoadGround
+  road_ground_from (const map::ForestCoverMap& cover,
+                    const map::VegetationMap& vegetation,
+                    const terrain::MoistureMap& moisture) {
+    return { .forest_cover = get<map::forest_cover> (cover),
+             .mire = get<map::sphagnum_abundance> (vegetation),
+             .wetness = get<terrain::soil_wetness> (moisture) };
+  }
+
+  RouteSurvey survey_routes (const map::SurfaceGeometry& geometry,
+                             const terrain::WorldRecipe& recipe) {
+    SurfaceBuildCache cache;
+    auto trails = analyze_world_trails (geometry, recipe, &cache);
+    auto [standing_water, lakes, drainage] =
+      drain_surface (geometry, recipe, {}, std::move (cache.standing_water));
+    auto [moisture, habitat, disturbance, vegetation, cover, context] =
+      read_vegetation (
+        geometry, recipe, trails.use, standing_water, lakes, drainage, true);
+    auto routes = plan_network (geometry,
+                                recipe,
+                                trails,
+                                standing_water,
+                                drainage,
+                                road_ground_from (cover, vegetation, moisture));
+    return { std::move (trails.plan),
+             std::move (trails.alignment),
+             std::move (routes) };
+  }
+
   std::pair<terrain::RoadNetwork, terrain::TrailUseMap>
   form_world_roads (map::SurfaceGeometry& geometry,
                     const terrain::WorldRecipe& recipe,
@@ -399,6 +469,17 @@ namespace moppe::game {
     std::optional<map::VegetationMap> saved_vegetation;
     std::optional<map::VegetationContext> saved_context;
     auto roads = [&] {
+      const auto project = [&] (terrain::RouteGraph graph) {
+        auto network = terrain::to_road_network (graph);
+        if (out_route_graph)
+          *out_route_graph = std::move (graph);
+        return network;
+      };
+      if (cache && cache->survey) {
+        auto surveyed = project (std::move (cache->survey->routes));
+        cache->survey.reset ();
+        return surveyed;
+      }
       auto [moisture, habitat, disturbance, vegetation, cover, context] =
         read_vegetation (geometry,
                          recipe,
@@ -407,36 +488,11 @@ namespace moppe::game {
                          lakes,
                          drainage,
                          cache != nullptr);
-      const terrain::RoadGround road_ground {
-        .forest_cover = get<map::forest_cover> (cover),
-        .mire = get<map::sphagnum_abundance> (vegetation),
-        .wetness = get<terrain::soil_wetness> (moisture),
-      };
+      const auto road_ground = road_ground_from (cover, vegetation, moisture);
       terrain::RoadNetwork planned;
       if (terrain::wants_convivial_route_graph (geometry.domain ())) {
-        const terrain::RiverNetwork no_rivers {};
-        terrain::RouteGraph graph = terrain::plan_route_graph (
-          geometry.domain (),
-          get<terrain::surface_elevation> (geometry),
-          standing_water,
-          drainage,
-          no_rivers,
-          road_ground,
-          terrain::visible_river_minimum_area (),
-          trails.plan.home_base,
-          terrain::surface_elevation_point (recipe.water_datum ()),
-          recipe.seed ().value ^ 0x5d1c0a7bU);
-        std::cerr << "moppe: route-graph: " << graph.places.size ()
-                  << " places (" << graph.report.macro_places << " macro, "
-                  << graph.report.meso_places << " meso, "
-                  << graph.report.micro_places << " micro; "
-                  << graph.report.emergent_places << " emergent), "
-                  << graph.ways.size () << " ways in "
-                  << graph.report.total_seconds.numerical_value_in (u::s)
-                  << " s" << std::endl;
-        planned = terrain::to_road_network (graph);
-        if (out_route_graph)
-          *out_route_graph = std::move (graph);
+        planned = project (plan_network (
+          geometry, recipe, trails, standing_water, drainage, road_ground));
       } else {
         planned = terrain::plan_roads (
           geometry.domain (),
@@ -741,10 +797,19 @@ namespace moppe::game {
         tag ^= static_cast<std::uint8_t> (c);
         tag *= 16777619U;
       }
-      const auto& h = spatial::get<terrain::surface_elevation> (m_surface);
-      for (const auto byte : std::as_bytes (std::span (h))) {
-        tag ^= std::to_integer<std::uint8_t> (byte);
-        tag *= 16777619U;
+      const auto include = [&] (const auto& values) {
+        for (const auto byte : std::as_bytes (std::span (values))) {
+          tag ^= std::to_integer<std::uint8_t> (byte);
+          tag *= 16777619U;
+        }
+      };
+      include (spatial::get<terrain::surface_elevation> (m_surface));
+      // Two surveys can have identical elevations yet different trails,
+      // fingerposts and cover. Do not mix their multiplayer sessions.
+      for (const auto& road : m_roads.roads) {
+        const auto count = static_cast<std::uint32_t> (road.points.size ());
+        include (std::array { count, static_cast<std::uint32_t> (road.tier) });
+        include (road.points);
       }
       m_world_tag = tag;
     }

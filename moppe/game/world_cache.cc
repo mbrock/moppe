@@ -3,15 +3,18 @@
 
 #include <moppe/game/land.hh>
 #include <moppe/game/memory_report.hh>
+#include <moppe/game/raster_cache.hh>
 #include <moppe/parallel.hh>
 
 #include <moppe/spatial/bundle_storage.hh>
 #include <moppe/terrain/domain_storage.hh>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -97,7 +100,9 @@ namespace moppe::game {
     // Version 48 retains the winding highway across RouteGraph junctions.
     // Version 49 prices roads on their actual sites, merges shared links
     // before routing traffic and fits continuous curves through junctions.
-    constexpr std::uint32_t CACHE_VERSION = 49;
+    // Version 50 orders equally attractive trail destinations by site ID.
+    // The chosen trunks change later paths and vegetation on large worlds.
+    constexpr std::uint32_t CACHE_VERSION = 50;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.
@@ -272,11 +277,15 @@ namespace moppe::game {
     class BinaryWriter {
     public:
       explicit BinaryWriter (const std::filesystem::path& path)
-          : m_output (path, std::ios::binary) {
+          : m_file (path, std::ios::binary), m_output (m_file) {
         if (!m_output)
           throw std::runtime_error ("can't write world cache: " +
                                     path.string ());
       }
+
+      explicit BinaryWriter (std::ostream& output) : m_output (output) {}
+      BinaryWriter (const BinaryWriter&) = delete;
+      BinaryWriter& operator= (const BinaryWriter&) = delete;
 
       template <typename Value>
         requires std::is_trivially_copyable_v<Value>
@@ -309,19 +318,24 @@ namespace moppe::game {
       }
 
       void finish () {
-        m_output.close ();
+        m_file.close ();
         if (!m_output)
           throw std::runtime_error ("failed while writing world cache");
       }
 
     private:
-      std::ofstream m_output;
+      std::ofstream m_file;
+      std::ostream& m_output;
     };
 
     class BinaryReader {
     public:
       explicit BinaryReader (const std::filesystem::path& path)
-          : m_input (path, std::ios::binary) {}
+          : m_file (path, std::ios::binary), m_input (m_file) {}
+
+      explicit BinaryReader (std::istream& input) : m_input (input) {}
+      BinaryReader (const BinaryReader&) = delete;
+      BinaryReader& operator= (const BinaryReader&) = delete;
 
       explicit operator bool () const {
         return static_cast<bool> (m_input);
@@ -388,7 +402,8 @@ namespace moppe::game {
       }
 
     private:
-      std::ifstream m_input;
+      std::ifstream m_file;
+      std::istream& m_input;
     };
 
     // The units the file keeps each kind of quantity in.
@@ -709,16 +724,20 @@ namespace moppe::game {
              rivers.body_traversed.size () == bodies;
     }
 
+    void write_trail_plan (BinaryWriter& output,
+                           const terrain::TrailPlan& plan,
+                           const terrain::TrailAlignment& alignment) {
+      output.scalar (plan.home_base.value);
+      output.scalar (plan.scenic_focus.value);
+      output.ids (plan.control_sites);
+      output.ids (plan.circuit);
+      output.quantity (alignment.length, u::m);
+      output.vector<plan_position_t> (alignment.points);
+    }
+
     void write_trails (BinaryWriter& output,
                        const terrain::TrailNetwork& trails) {
-      output.scalar (trails.plan.home_base.value);
-      output.scalar (trails.plan.scenic_focus.value);
-      output.ids (trails.plan.control_sites);
-      output.ids (trails.plan.circuit);
-      output.quantity (trails.alignment.length, u::m);
-      const std::span<const plan_position_t> alignment =
-        trails.alignment.points;
-      output.vector (alignment);
+      write_trail_plan (output, trails.plan, trails.alignment);
       output.quantity (trails.formed_width, u::m);
       // Each change is stored as its float metres.
       static_assert (sizeof (terrain::ElevationChange) == sizeof (float));
@@ -830,9 +849,8 @@ namespace moppe::game {
     constexpr std::array<char, 8> ROUTE_GRAPH_MAGIC { 'M', 'O', 'P', 'R',
                                                       'G', '0', '0', '1' };
 
-    void write_route_graph (const std::filesystem::path& path,
+    void write_route_graph (BinaryWriter& out,
                             const terrain::RouteGraph& graph) {
-      BinaryWriter out (path);
       out.bytes (ROUTE_GRAPH_MAGIC.data (), ROUTE_GRAPH_MAGIC.size ());
       out.scalar (plan_value (graph.period).x ());
       out.scalar (plan_value (graph.period).z ());
@@ -886,15 +904,18 @@ namespace moppe::game {
         out.scalar (a);
         out.scalar (b);
       }
+    }
+
+    void write_route_graph (const std::filesystem::path& path,
+                            const terrain::RouteGraph& graph) {
+      BinaryWriter out (path);
+      write_route_graph (out, graph);
       out.finish ();
     }
 
-    bool read_route_graph (const std::filesystem::path& path,
+    bool read_route_graph (BinaryReader& in,
                            terrain::RouteGraph& graph,
                            std::size_t cells) {
-      BinaryReader in (path);
-      if (!in)
-        return false;
       std::array<char, ROUTE_GRAPH_MAGIC.size ()> magic {};
       if (!in.bytes (magic.data (), magic.size ()) ||
           magic != ROUTE_GRAPH_MAGIC)
@@ -1002,17 +1023,30 @@ namespace moppe::game {
       return true;
     }
 
+    bool read_route_graph (const std::filesystem::path& path,
+                           terrain::RouteGraph& graph,
+                           std::size_t cells) {
+      BinaryReader in (path);
+      return in && read_route_graph (in, graph, cells);
+    }
+
+    bool read_trail_plan (BinaryReader& input,
+                          terrain::TrailPlan& plan,
+                          terrain::TrailAlignment& alignment,
+                          std::size_t cells) {
+      return input.scalar (plan.home_base.value) &&
+             input.scalar (plan.scenic_focus.value) &&
+             input.ids (plan.control_sites, cells) &&
+             input.ids (plan.circuit, cells) &&
+             input.quantity (alignment.length, u::m) &&
+             input.vector (alignment.points, cells * 8);
+    }
+
     bool read_trails (BinaryReader& input,
                       terrain::TrailNetwork& trails,
                       std::size_t cells,
                       bool skip_earthwork = false) {
-      std::vector<plan_position_t>& alignment = trails.alignment.points;
-      if (!input.scalar (trails.plan.home_base.value) ||
-          !input.scalar (trails.plan.scenic_focus.value) ||
-          !input.ids (trails.plan.control_sites, cells) ||
-          !input.ids (trails.plan.circuit, cells) ||
-          !input.quantity (trails.alignment.length, u::m) ||
-          !input.vector (alignment, cells * 8))
+      if (!read_trail_plan (input, trails.plan, trails.alignment, cells))
         return false;
       if (!input.quantity (trails.formed_width, u::m))
         return false;
@@ -1052,6 +1086,125 @@ namespace moppe::game {
       if (first_error)
         std::rethrow_exception (first_error);
     }
+  }
+
+  namespace {
+    constexpr std::array<char, 8> survey_magic { 'M', 'O', 'P', 'S',
+                                                 'U', 'R', '0', '1' };
+    constexpr std::size_t survey_limit = 64 * 1024 * 1024;
+
+    // Fingerprint the four persisted columns. The derived normals and
+    // snow are rebuilt locally. A seed alone cannot distinguish edited land.
+    std::uint64_t survey_input (const map::SurfaceGeometry& land) {
+      return RasterCache::digest (std::array {
+        RasterCache::digest (spatial::get<terrain::surface_elevation> (land)),
+        RasterCache::digest (spatial::get<terrain::sediment_thickness> (land)),
+        RasterCache::digest (spatial::get<map::eroded_surface_material> (land)),
+        RasterCache::digest (
+          spatial::get<map::deposited_surface_material> (land)) });
+    }
+
+    bool fits_land (const RouteSurvey& survey,
+                    const terrain::TerrainDomain& domain) {
+      const auto cell = [&] (terrain::CellIndex site) {
+        return site.value < domain.size ();
+      };
+      // Paths may cross the seam and use an unwrapped chart. Reject
+      // nonfinite or wildly out of range positions before rasterization.
+      const auto point = [&] (const plan_position_t& at) {
+        return abs (x_of (at)) <= 8 * domain.period_x () &&
+               abs (z_of (at)) <= 8 * domain.period_z ();
+      };
+      const auto height = [] (terrain::SurfaceElevation value) {
+        return std::isfinite (terrain::surface_elevation_value (value));
+      };
+      const auto& trail = survey.trail;
+      const auto& graph = survey.routes;
+      if (graph.period !=
+            plan_extent (domain.period_x (), domain.period_z ()) ||
+          !cell (trail.home_base) ||
+          (trail.scenic_focus != terrain::no_cell &&
+           !cell (trail.scenic_focus)) ||
+          !std::ranges::all_of (trail.control_sites, cell) ||
+          !std::ranges::all_of (trail.circuit, cell) ||
+          !isfinite (survey.alignment.length) ||
+          !std::ranges::all_of (survey.alignment.points, point))
+        return false;
+      for (const auto& place : graph.places)
+        if (!point (place.at) || !height (place.height))
+          return false;
+      for (const auto& node : graph.nodes)
+        if (!point (node.at) || !height (node.height))
+          return false;
+      for (const auto& way : graph.ways)
+        if (!isfinite (way.length) ||
+            !std::ranges::all_of (way.points, point) ||
+            !std::ranges::all_of (way.heights, height))
+          return false;
+      return true;
+    }
+  }
+
+  void save_route_survey (const std::string& path,
+                          const terrain::WorldRecipe& recipe,
+                          const map::SurfaceGeometry& land,
+                          const RouteSurvey& survey) {
+    if (!fits_land (survey, land.domain ()))
+      throw std::invalid_argument ("route survey does not fit its land");
+    std::ostringstream stream (std::ios::binary);
+    BinaryWriter out (stream);
+    write_recipe (out, recipe);
+    out.scalar (survey_input (land));
+    write_trail_plan (out, survey.trail, survey.alignment);
+    write_route_graph (out, survey.routes);
+    if (!stream)
+      throw std::runtime_error ("cannot encode route survey");
+    const auto body = std::move (stream).str ();
+    if (body.size () > survey_limit)
+      throw std::runtime_error ("route survey too large");
+    TemporaryCache stage (path);
+    const auto temporary = stage.path () / "routes";
+    BinaryWriter file (temporary);
+    file.bytes (survey_magic.data (), survey_magic.size ());
+    file.scalar (RasterCache::digest (body));
+    file.bytes (body.data (), body.size ());
+    file.finish ();
+    std::filesystem::rename (temporary, path);
+  }
+
+  std::optional<RouteSurvey>
+  try_load_route_survey (const std::string& path,
+                         const terrain::WorldRecipe& recipe,
+                         const map::SurfaceGeometry& land) {
+    // Check the whole file before following any of the variable lengths.
+    std::error_code error;
+    const auto bytes = std::filesystem::file_size (path, error);
+    constexpr auto header = survey_magic.size () + sizeof (std::uint64_t);
+    if (error || bytes <= header || bytes - header > survey_limit)
+      return std::nullopt;
+    BinaryReader file (path);
+    std::array<char, survey_magic.size ()> magic {};
+    std::uint64_t checksum = 0;
+    if (!file.bytes (magic.data (), magic.size ()) || magic != survey_magic ||
+        !file.scalar (checksum))
+      return std::nullopt;
+    std::string body (static_cast<std::size_t> (bytes - header), '\0');
+    if (!file.bytes (body.data (), body.size ()) ||
+        RasterCache::digest (body) != checksum)
+      return std::nullopt;
+    std::istringstream stream (std::move (body), std::ios::binary);
+    BinaryReader in (stream);
+    std::uint64_t key = 0;
+    RouteSurvey survey;
+    const auto cells = land.domain ().size ();
+    if (!read_recipe (in, recipe) || !in.scalar (key) ||
+        key != survey_input (land) ||
+        !read_trail_plan (in, survey.trail, survey.alignment, cells) ||
+        !read_route_graph (in, survey.routes, cells) ||
+        stream.peek () != std::char_traits<char>::eof () ||
+        !fits_land (survey, land.domain ()))
+      return std::nullopt;
+    return survey;
   }
 
   void
@@ -1105,8 +1258,15 @@ namespace moppe::game {
 #else
     const auto key = recipe_cache_identity (recipe);
 #endif
+    const terrain::TerrainDomain domain (
+      recipe.resolution (), recipe.resolution (), recipe.extent ());
+    const auto policy =
+      terrain::uses_default_route_policy (domain)
+        ? ""
+        : (terrain::wants_convivial_route_graph (domain) ? "-network"
+                                                         : "-local");
     return "world-" + cache_namespace + "-v" + std::to_string (STORED_VERSION) +
-           '-' + key + ".world";
+           '-' + key + policy + ".world";
   }
 
   std::unique_ptr<GeneratedWorld>
