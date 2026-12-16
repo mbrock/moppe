@@ -118,14 +118,11 @@ namespace moppe::game {
   void MoppeGame::tick_wheel (seconds_t dt) {
     if (m_heads_up.wheel.open ()) {
       const auto& wheel = m_heads_up.wheel;
-      if (wheel.sheet () && !interaction_present ()) {
-        m_interaction.withdraw ();
-        m_heads_up.wheel.close ();
-        m_point.cancel_route ();
-        sync_pointer_capture ();
-      } else if (m_heads_up.wheel.page () == ActionWheel::gear &&
-                 winter_gear (session (), world_ground ()) !=
-                   m_heads_up.wheel.action (0).kind)
+      if (wheel.sheet () && !interaction_present ())
+        interrupt_sheet ();
+      else if (wheel.page () == ActionWheel::gear &&
+               winter_gear (session (), world_ground ()) !=
+                 wheel.action (0).kind)
         finish_wheel ();
       else
         m_heads_up.wheel.tick (dt);

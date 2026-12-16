@@ -373,7 +373,7 @@ namespace moppe::game {
   // different lifetimes. Opening a page replaces the first. Losing the
   // object interrupts whichever page is up, including a subpage.
   struct Interaction::Play {
-    enum Event { choose, depart, gone, settled };
+    enum Event { choose, depart, gone, settled, offer_ride, map_only };
     struct Reply {
       Event event;
       int index = -1;
@@ -399,6 +399,19 @@ namespace moppe::game {
       auto lease = presence.present (subject);
       co_yield Point { .wait = [] (Reply r) { return r.event == settled; },
                        .exec = lease.accept () };
+    }
+
+    // The board stays live through the election. Its preview identifies
+    // the same road for a shortcut and for opening the detail page.
+    Thread roads_only () {
+      co_yield Point {
+        .wait = [] (Reply r) { return r.event == settled || r.event == gone; },
+        .halt =
+          [this] (Reply r) {
+            return r.event == offer_ride &&
+                   !menu.current ()->preview (r.index)->rideable ();
+          }
+      };
     }
 
     Thread consult () {
@@ -447,6 +460,7 @@ namespace moppe::game {
       constexpr std::size_t page_size = 6;
       std::size_t start = 0;
       Directions::Way chosen;
+      bool can_ride = false;
       std::size_t item = 0;
       Letter selection = Letter::cork;
       while (!sign || (guide && !guide->ways.empty ())) {
@@ -540,7 +554,7 @@ namespace moppe::game {
           if (chosen->bridges)
             sheet.detail = std::to_string (chosen->bridges) +
                            (chosen->bridges == 1 ? " BRIDGE" : " BRIDGES");
-          if (guide->riding && chosen->rideable ())
+          if (can_ride)
             add (ride, chosen->ride_label ());
           add (pin, "Show on map");
           break;
@@ -626,13 +640,20 @@ namespace moppe::game {
         }
         // The large control on the navigator answers the very same
         // live question as the list. An old preview dies with its page.
-        if (reply.event == depart && guide) {
-          const auto way = menu.current ()->preview (reply.index);
-          decision = Decision { .kind = guide->riding && way->rideable ()
-                                          ? Decision::ride
-                                          : Decision::pin,
-                                .route = way };
-          break;
+        if (reply.event == depart || commands.at (reply.index) == read_board) {
+          const auto page = menu.current ();
+          chosen = page->preview (reply.index);
+          Point options;
+          if (page->riding)
+            options.post.push_back ({ offer_ride, reply.index });
+          options.post.push_back ({ map_only });
+          can_ride = (co_yield std::move (options)).event == offer_ride;
+          if (reply.event == depart) {
+            decision =
+              Decision { .kind = can_ride ? Decision::ride : Decision::pin,
+                         .route = chosen };
+            break;
+          }
         }
         switch (commands.at (reply.index)) {
         case back:
@@ -655,7 +676,6 @@ namespace moppe::game {
           decision = Decision {};
           break;
         case read_board:
-          chosen = guide->ways.at (start + reply.index);
           page = route;
           continue;
         case turn_page:
@@ -736,6 +756,8 @@ namespace moppe::game {
     nxtrt::task<void> run () {
       nxtrt::game<Reply> game;
       game.add (watch (), 1);
+      if (std::holds_alternative<Signpost> (subject))
+        game.add (roads_only ());
       game.add (consult ());
       return game.run ();
     }
@@ -774,7 +796,8 @@ namespace moppe::game {
   }
 
   bool Interaction::depart (const Sheet& seen, int index) {
-    if (!m_play || !seen || !seen->preview (index) ||
+    if (!m_play || !seen || index < 0 || index >= int (seen->options.size ()) ||
+        !seen->preview (index) ||
         !m_play->menu.answer (seen, { Play::depart, index }))
       return false;
     m_play->process.pump ();

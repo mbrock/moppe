@@ -8,13 +8,14 @@ namespace moppe::game {
     using Scene = runtime::Decision<PlayState, PlayScene>;
     using Controls = runtime::Decision<PlayState, Pilot>;
     using Focus = runtime::Decision<PlayState, Hands>;
+    using Steering = runtime::Decision<SteeringState, Guidance>;
 
-    template <class Action>
-    auto claim (Action action, bool PlayState::* active = nullptr) ->
-      typename runtime::Decision<PlayState, Action>::Rule {
-      using Turn = runtime::Decision<PlayState, Action>;
+    template <class State = PlayState, class Action>
+    auto claim (Action action, bool State::* active = nullptr) ->
+      typename runtime::Decision<State, Action>::Rule {
+      using Turn = runtime::Decision<State, Action>;
       for (;;) {
-        const auto state = std::get<PlayState> (co_yield Turn::begin ());
+        const auto state = std::get<State> (co_yield Turn::begin ());
         if (!active || state.*active)
           co_yield Turn::offer (action);
       }
@@ -76,6 +77,30 @@ namespace moppe::game {
       game.add (shared_clock ());
       return game;
     }
+
+    Steering::Rule takeover (bool SteeringState::* active) {
+      for (;;) {
+        const auto state =
+          std::get<SteeringState> (co_yield Steering::begin ());
+        if (state.*active)
+          co_yield Steering::veto (
+            [] (const Guidance& g) { return g == Guidance::keep; });
+      }
+    }
+
+    Steering::Game steering () {
+      Steering::Game game;
+      // A postcard borrows only the lens. Neither it nor a future
+      // route owner may outrank a rider taking back the bars.
+      game.add (claim (Guidance::keep, &SteeringState::postcard));
+      game.add (claim (Guidance::keep, &SteeringState::guiding));
+      game.add (claim<SteeringState> (Guidance::cancel));
+      game.add (takeover (&SteeringState::manual));
+      game.add (takeover (&SteeringState::mode_changed));
+      game.add (takeover (&SteeringState::cycle_camera));
+      game.add (takeover (&SteeringState::hang_on_foot));
+      return game;
+    }
   }
 
   struct PlayDirector::Rules {
@@ -84,6 +109,7 @@ namespace moppe::game {
     Focus hands { focus () };
     std::optional<PlayState> last;
     PlayPlan plan {};
+    runtime::CachedDecision<SteeringState, Guidance> bars { steering () };
   };
 
   PlayDirector::PlayDirector () : m_rules (std::make_unique<Rules> ()) {}
@@ -100,5 +126,9 @@ namespace moppe::game {
       r.last = state;
     }
     return r.plan;
+  }
+
+  Guidance PlayDirector::guidance (const SteeringState& state) const {
+    return m_rules->bars.choose (state);
   }
 }

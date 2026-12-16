@@ -41,6 +41,20 @@ namespace moppe::game {
 
   enum class Hands { world, map, dialog };
 
+  // Steering is elected after input is sampled. A look around is not
+  // a takeover, and changes in stick magnitude need no new election.
+  struct SteeringState {
+    bool manual = false;
+    bool mode_changed = false;
+    bool cycle_camera = false;
+    bool hang_on_foot = false;
+    bool postcard = false;
+    bool guiding = false;
+    bool operator== (const SteeringState&) const = default;
+  };
+
+  enum class Guidance { keep, cancel };
+
   struct PlayPlan {
     PlayScene scene;
     Pilot pilot;
@@ -72,6 +86,7 @@ namespace moppe::game {
     PlayDirector ();
     ~PlayDirector ();
     PlayPlan read (const PlayState& state) const;
+    Guidance guidance (const SteeringState& state) const;
 
   private:
     struct Rules;

@@ -973,12 +973,8 @@ namespace moppe {
       // keys and stick browse the directions. WASD still rides away.
       if (down && !pad && m_heads_up.wheel.sheet () &&
           logic ().m_doing != Doing::on_foot () &&
-          (k == Key::W || k == Key::S || k == Key::A || k == Key::D)) {
-        m_interaction.withdraw ();
-        m_heads_up.wheel.close ();
-        m_point.cancel_route ();
-        sync_pointer_capture ();
-      }
+          (k == Key::W || k == Key::S || k == Key::A || k == Key::D))
+        interrupt_sheet ();
       if (m_heads_up.wheel.open () && k != Key::Screenshot &&
           k != Key::Record) {
         if (down)

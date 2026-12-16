@@ -176,6 +176,14 @@ MOPPE_TEST (letters_can_be_read_pocketed_and_reopened_without_stale_answers) {
   MOPPE_CHECK (play.current ()->letter == Letter::postcard);
   MOPPE_CHECK (play.current ()->section.contains ("4 OF 4"));
   MOPPE_CHECK (play.current ()->route == fourth.route);
+  // The navigator says "Mark on map" even when the highlighted row
+  // in the letter says "Carry with close-ups".
+  MOPPE_CHECK (play.depart (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::pin);
+  MOPPE_CHECK (play.outcome ()->route == fourth.route);
+  play.show (Backpack {}, held);
+  answer (1);
+  answer (3);
   answer (0);
   MOPPE_CHECK (play.outcome ()->letter == Letter::postcard);
   MOPPE_CHECK (play.outcome ()->reading == Reading::close_ups);
@@ -454,6 +462,48 @@ MOPPE_TEST (portrait_directions_leave_the_fingerpost_in_view) {
     }
     MOPPE_CHECK (play.answer (play.current (), 0));
   }
+}
+
+MOPPE_TEST (the_navigator_and_the_open_board_agree_until_interrupted) {
+  using namespace game;
+  Interaction play;
+  for (bool riding : { false, true })
+    for (bool trail : { false, true }) {
+      auto way = std::make_shared<PostedRoute> ();
+      way->name = "Ulvfors";
+      way->trail = trail;
+      way->line.points = { plan_position (0, 0), plan_position (10, 0) };
+      way->sections.emplace_back (
+        terrain::WayTier::Highway, false, false, false, true);
+      auto guide = std::make_shared<Directions> ();
+      guide->riding = riding;
+      guide->ways = { way };
+      const Signpost sign { 7, guide };
+      const auto expected = riding && !trail ? Decision::ride : Decision::pin;
+
+      play.show (sign);
+      const auto board = play.current ();
+      MOPPE_CHECK (play.depart (board, 0));
+      play.withdraw ();
+      MOPPE_CHECK (play.outcome ()->kind == expected);
+      MOPPE_CHECK (play.outcome ()->route == way);
+      MOPPE_CHECK (!play.depart (board, 0));
+
+      play.show (sign);
+      MOPPE_CHECK (play.answer (play.current (), 0));
+      const auto detail = play.current ();
+      MOPPE_CHECK (!play.depart (detail, -1));
+      MOPPE_CHECK (!play.depart (detail, int (detail->options.size ())));
+      play.withdraw ();
+      MOPPE_CHECK (!play.depart (detail, 0));
+      MOPPE_CHECK (play.outcome ()->kind == Decision::cancel);
+      play.show (sign);
+      MOPPE_CHECK (play.answer (play.current (), 0));
+      MOPPE_CHECK (!play.depart (detail, 0));
+      MOPPE_CHECK (play.answer (play.current (), 0));
+      MOPPE_CHECK (play.outcome ()->kind == expected);
+      MOPPE_CHECK (play.outcome ()->route == way);
+    }
 }
 
 MOPPE_TEST (fingerpost_offers_only_an_unbroken_road_to_the_rider) {

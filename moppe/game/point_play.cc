@@ -765,14 +765,25 @@ namespace moppe::game {
     return false;
   }
 
+  // Losing the subject and driving away both interrupt the current page.
+  // Unlike an answer, neither consumes the rider's controls.
+  void MoppeGame::interrupt_sheet () {
+    m_interaction.withdraw ();
+    m_heads_up.wheel.close ();
+    m_point.cancel_route ();
+    sync_pointer_capture ();
+  }
+
   void MoppeGame::finish_interaction (bool accept, bool depart) {
     auto& wheel = m_heads_up.wheel;
     auto& p = m_point;
     const bool pad = wheel.controller ();
     const auto trees = m_interaction.trees ();
-    if (!interaction_present ())
+    if (!interaction_present ()) {
+      if (wheel.sheet ())
+        return interrupt_sheet ();
       m_interaction.withdraw ();
-    else if (trees) {
+    } else if (trees) {
       if (!accept)
         m_interaction.withdraw ();
       else if (!p.view || !m_interaction.tie (
@@ -1133,13 +1144,16 @@ namespace moppe::game {
       input.turn != control_signal_t {} || input.drive != control_signal_t {} ||
       input.toggle_mount || input.use ||
       (!foot && (input.run || input.boost > .1f * proportion[one]));
-    // The road film and the brief live arrival shot only borrow the
-    // lens. Keep the driver's route and brake while the picture runs.
     const bool postcard =
       m_letters.filming () && m_letters.carried () == Letter::postcard;
-    if (manual || (!play_plan ().guiding () && !postcard) ||
-        p.mode != logic ().m_doing || input.cycle_camera ||
-        (foot && input.hang_hammock)) {
+    const auto guidance =
+      m_director.guidance ({ .manual = manual,
+                             .mode_changed = p.mode != logic ().m_doing,
+                             .cycle_camera = input.cycle_camera,
+                             .hang_on_foot = foot && input.hang_hammock,
+                             .postcard = postcard,
+                             .guiding = play_plan ().guiding () });
+    if (guidance == Guidance::cancel) {
       if (m_interaction.trees ())
         m_interaction.withdraw ();
       p.cancel_route ();
