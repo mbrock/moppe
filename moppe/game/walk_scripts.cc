@@ -143,6 +143,33 @@ namespace moppe::game {
     stage_camp (s);
     stage_bank (s);
     stage_place (s);
+    // Let the same take start fresh or after walking uphill in rain.
+    // Exercise the real reservoirs without seeking the world, consuming
+    // an item or changing the light, placement or clock of the shot.
+    const auto* approach = environment ("MOPPE_WALK_APPROACH");
+    if (!approach || std::string_view (approach) != "rain" ||
+        !environment ("MOPPE_WALK") ||
+        s.session.logic ().m_doing != Doing::on_foot ())
+      return;
+    auto& logic = s.session.logic ();
+    constexpr auto dt = 1.f * u::s;
+    const auto pace = velocity (speed_t {}, speed_t {}, 1.6f * u::m / u::s);
+    BodyDrive drive { .effort = .58f * proportion[one],
+                      .load = .32f * proportion[one],
+                      .cold = .76f * proportion[one],
+                      .moving = true };
+    for (int i = 0; i < 8 * 60; ++i) {
+      const auto weather =
+        figure::exposure_at (i * dt,
+                             .74f * scale_factor[one],
+                             .12f * proportion[one],
+                             1.f * proportion[one],
+                             unit_direction (Vec3 (0, 0, -1)));
+      logic.m_fabric.step (dt, weather, pace, false);
+      drive.wetness =
+        logic.m_fabric.saturation.numerical_value_in (one) * proportion[one];
+      logic.m_body.step (dt, drive);
+    }
   }
 
   void WalkScripts::stage_bank (const ScriptStage& s) {

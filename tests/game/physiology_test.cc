@@ -267,6 +267,39 @@ namespace moppe::game::physiology_tests {
     MOPPE_CHECK (fire.pose ().sauna_need < body.pose ().sauna_need);
     MOPPE_CHECK (steam.pose ().sauna_need < fire.pose ().sauna_need);
     MOPPE_CHECK (steam.pose ().sauna_need < .06f * strong);
+    MOPPE_CHECK (steam.pose ().tension < fire.pose ().tension);
+    MOPPE_CHECK (fire.pose ().tension < body.pose ().tension);
+  }
+
+  MOPPE_TEST (food_and_sleep_change_tone_at_the_same_load) {
+    // Both wake from the same night. Eating changes the target, but
+    // must not change the current pose or reset either rhythm.
+    Physiology hungry;
+    hungry.sleep (11.f * 60.f * minute);
+    hungry.step (5.f * u::s, {});
+    auto fed = hungry;
+    fed.eat (full);
+    MOPPE_CHECK (fed.pose ().tension == hungry.pose ().tension);
+    MOPPE_CHECK (fed.pose ().heart_phase == hungry.pose ().heart_phase);
+    MOPPE_CHECK (fed.pose ().breath_phase == hungry.pose ().breath_phase);
+    fed.step (4.f * u::s, {});
+    hungry.step (4.f * u::s, {});
+    MOPPE_CHECK (fed.pose ().tension + .015f * strong < hungry.pose ().tension);
+
+    // Two well-fed hikers, one after a long climb. Allow breathing,
+    // alarm and the short reserves to recover before lifting a load.
+    Physiology tired;
+    tired.step (4.f * minute, { .effort = .94f * full });
+    auto rested = tired;
+    rested.sleep (10.f * 60.f * minute);
+    for (auto* wearer : { &tired, &rested }) {
+      wearer->step (90.f * u::s, { .warmth = full, .rest = full });
+      wearer->eat (full);
+      wearer->step (6.f * u::s, { .load = .84f * full });
+    }
+    MOPPE_CHECK (tired.pose ().fatigue > rested.pose ().fatigue);
+    MOPPE_CHECK (tired.pose ().tension >
+                 rested.pose ().tension + .012f * strong);
   }
 
   MOPPE_TEST (body_checkpoint_and_frame_rates_preserve_oscillators) {

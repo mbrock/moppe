@@ -40,6 +40,8 @@
 #   stance    a fixed view of the idle body from head to toe
 #   materials close camera move from the face to the pack, at rest
 #   tailoring close detail of the buckle, stitching and shirt
+#   MOPPE_WALK_APPROACH=rain starts an on-foot study after eight minutes
+#   of effort in rain. The take keeps its own weather and clock.
 #   turn-road pivots and turns from a fixed bearing on the same road
 #   ski       a snowy descent with poles, turns, a jump and a stop
 #   skate     equip skates, sprint, carve, brake and jump (MOPPE_WALK=ice)
