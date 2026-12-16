@@ -17,8 +17,8 @@ namespace moppe::render {
         m_height = height;
       else {
         const auto elapsed = std::clamp (dt, .004f * u::s, .05f * u::s);
-        m_height +=
-          pixels_t ((height - m_height) * smoothing_alpha (8.f / u::s, elapsed));
+        m_height += pixels_t ((height - m_height) *
+                              smoothing_alpha (8.f / u::s, elapsed));
       }
       return .5f * m_height * projection.numerical_value_in (one);
     }

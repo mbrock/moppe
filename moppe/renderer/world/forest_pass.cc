@@ -1661,8 +1661,10 @@ namespace moppe::nhal::world {
     stand.view = core::matrix (view);
     stand.eye = core::lanes (position_value (eye), pixels_value (focal_scale));
     const auto [sx, sy] = core::frustum_radius_scale (view);
-    stand.cull = { sx.numerical_value_in (one), sy.numerical_value_in (one),
-                   float (max_stand_bricks), 1.0f };
+    stand.cull = { sx.numerical_value_in (one),
+                   sy.numerical_value_in (one),
+                   float (max_stand_bricks),
+                   1.0f };
     stand.origins = { ring_origin (x_of (eye), 16.0f * u::m),
                       ring_origin (z_of (eye), 16.0f * u::m),
                       ring_origin (x_of (eye), 32.0f * u::m),

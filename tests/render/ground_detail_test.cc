@@ -106,13 +106,10 @@ MOPPE_TEST (material_cache_texel_phase_survives_scrolls_and_wraps) {
         const auto density = level[2] * u::px / u::m;
         const auto phase = level[axis] * u::px + local * density;
         const auto error = pixels_value (phase - initial[i][axis]);
-        MOPPE_CHECK_NEAR (
-          std::remainder (error, 510.f), 0.f, .0002f);
+        MOPPE_CHECK_NEAR (std::remainder (error, 510.f), 0.f, .0002f);
         // All four cubic taps must fit on both sides of the eye.
-        const auto from_edge =
-          centre * density - origins[int (level[3])][axis];
-        MOPPE_CHECK (from_edge >= 246.f * u::px &&
-                     from_edge <= 264.f * u::px);
+        const auto from_edge = centre * density - origins[int (level[3])][axis];
+        MOPPE_CHECK (from_edge >= 246.f * u::px && from_edge <= 264.f * u::px);
       }
     }
   }

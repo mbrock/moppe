@@ -139,8 +139,8 @@ MOPPE_TEST (a_tree_offers_all_clear_spans_and_the_preview_matches_the_bed) {
   MOPPE_CHECK (hammock_partners (trees, 999, camp_test_level).empty ());
   const auto& site = choices[0].site;
   const auto middle = hammock_middle (site);
-  const auto scanned = hammock_sites_near (
-    trees, middle, .5f * u::m, camp_test_level);
+  const auto scanned =
+    hammock_sites_near (trees, middle, .5f * u::m, camp_test_level);
   MOPPE_CHECK (scanned.size () == 1);
   MOPPE_CHECK (same_hammock_trees (site, scanned.front ()));
   const auto ordinary = hammock_site_at (trees, middle, camp_test_level);
@@ -188,8 +188,8 @@ MOPPE_TEST (hanging_after_a_walk_rechecks_the_chosen_pair_not_the_nearest) {
   const auto& aim = chosen.front ().site;
   auto& state = session.logic ();
   Surroundings around { .world = &world,
-                         .surface = &surface,
-                         .trunks = &field };
+                        .surface = &surface,
+                        .trunks = &field };
   const auto stand = [&] (float z) {
     session.walker ().spawn (position (Vec3 (103, 0, z)),
                              unit_direction (Vec3 (0, 0, 1)));
@@ -199,7 +199,7 @@ MOPPE_TEST (hanging_after_a_walk_rechecks_the_chosen_pair_not_the_nearest) {
   MOPPE_CHECK (state.m_hammock_at_hand.has_value ());
   MOPPE_CHECK (!same_hammock_trees (*state.m_hammock_at_hand, aim));
   state.m_canteen.state = Canteen::State::raw;
-  const auto hang = [&]() -> std::optional<Affordance> {
+  const auto hang = [&] () -> std::optional<Affordance> {
     for (const auto& a : affordances (session, surface, &around))
       if (a.verb == Affordance::Verb::hang_hammock)
         return a;
@@ -530,9 +530,9 @@ MOPPE_TEST (a_chosen_beacon_cannot_silently_change_to_another_cooks_fire) {
   peer.hearth = position (Vec3 (122, 0, 190));
   peer.fire_burn = 1.f * proportion[one];
   Surroundings around { .world = &world,
-                         .surface = &surface,
-                         .places = &places,
-                         .companions = { &peer, 1 } };
+                        .surface = &surface,
+                        .places = &places,
+                        .companions = { &peer, 1 } };
   MOPPE_CHECK (fire_at_hand (session, around) == peer.hearth);
   around.hearth_aim = beacon;
   MOPPE_CHECK (fire_at_hand (session, around) == beacon);
@@ -690,10 +690,9 @@ MOPPE_TEST (a_bank_preserves_the_picked_water_even_with_a_crowded_shore) {
   caps.sites.push_back (cap);
   MushroomPatch patch;
   patch.rebuild (std::move (caps));
-  Surroundings around { .world = &world,
-                         .surface = &surface,
-                         .water = &water,
-                         .mushrooms = &patch };
+  Surroundings around {
+    .world = &world, .surface = &surface, .water = &water, .mushrooms = &patch
+  };
   const auto offer = [&] (V action) -> std::optional<Affordance> {
     for (const auto& a : affordances (session, surface, &around))
       if (a.verb == action && !a.refused)

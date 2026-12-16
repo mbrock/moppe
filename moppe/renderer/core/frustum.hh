@@ -29,13 +29,15 @@ namespace moppe::nhal::core {
   // object depends on the lens (z) and scene height in pixels (w),
   // separately from the conservative side-plane scales (xy).
   inline std::array<float, 4> frustum_cull_lanes (const Mat4& view,
-                                                 pixels_t height) {
+                                                  pixels_t height) {
     const auto [x, y] = frustum_radius_scale (view);
     const scale_factor_t lens =
       length (Vec3 (view.at (0, 1), view.at (1, 1), view.at (2, 1))) *
       scale_factor[one];
-    return { x.numerical_value_in (one), y.numerical_value_in (one),
-             lens.numerical_value_in (one), pixels_value (height) };
+    return { x.numerical_value_in (one),
+             y.numerical_value_in (one),
+             lens.numerical_value_in (one),
+             pixels_value (height) };
   }
 
 }

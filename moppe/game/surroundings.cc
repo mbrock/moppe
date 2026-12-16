@@ -693,7 +693,7 @@ namespace moppe::game {
     if (can_turn (pan, now))
       return Supper::turn;
     const doneness_t cooked = pan_cooked (pan, now);
-    return cooked < 1.f * doneness[one]   ? Supper::frying
+    return cooked < 1.f * doneness[one]    ? Supper::frying
            : cooked > 1.4f * doneness[one] ? Supper::eat_burnt
                                            : Supper::eat;
   }
@@ -881,8 +881,7 @@ namespace moppe::game {
         return {};
       return sample (at);
     }
-    for (auto reach = 0.f * u::m; reach <= max_scoop_reach;
-         reach += .4f * u::m)
+    for (auto reach = 0.f * u::m; reach <= max_scoop_reach; reach += .4f * u::m)
       if (const auto source = sample (shift (feet, along (ahead, reach))))
         return source;
     return std::nullopt;

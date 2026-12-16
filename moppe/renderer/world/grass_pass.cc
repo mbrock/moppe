@@ -95,11 +95,11 @@ namespace moppe::nhal::world {
         std::ceil ((2.0f * radius / cell).numerical_value_in (one)));
     };
     constexpr std::uint32_t shoots = 64, indices_per_shoot = 24;
-    const pixels_t focal = m_lod.focal (
-      float (m_frame.scene_height ()) * u::px,
-      std::abs (params.proj.at (1, 1)) * scale_factor[one],
-      params.time - m_params.time,
-      m_frame.frame_reset ());
+    const pixels_t focal =
+      m_lod.focal (float (m_frame.scene_height ()) * u::px,
+                   std::abs (params.proj.at (1, 1)) * scale_factor[one],
+                   params.time - m_params.time,
+                   m_frame.frame_reset ());
     constexpr meters_t minimum = 1.0f * u::m;
     const meters_t reach = (std::isfinite (meters_value (m_params.reach))
                               ? std::max (m_params.reach, minimum)
@@ -199,9 +199,8 @@ namespace moppe::nhal::world {
     const auto& t = terrain.params ();
     if (t.scale[0] <= 0.0f || t.scale[2] <= 0.0f)
       return {};
-    const auto window = [&] (meters_t reach,
-                              meters_t cell,
-                              std::uint32_t side) {
+    const auto window = [&] (
+                          meters_t reach, meters_t cell, std::uint32_t side) {
       const auto first = [&] (meters_t centre) {
         return std::floor (((centre - reach) / cell).numerical_value_in (one));
       };
