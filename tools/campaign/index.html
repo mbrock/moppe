@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102729">
+  <title>Moppe · Field station</title>
+  <link rel="preload" href="/fonts/Geomini-Regular.ttf" as="font"
+        type="font/ttf" crossorigin>
+  <link rel="preload" href="/fonts/Geomini-SemiBold.ttf" as="font"
+        type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/station.css">
+  <script defer src="/station.js"></script>
+</head>
+<body>
+  <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="compass" viewBox="0 0 48 48">
+      <circle cx="24" cy="24" r="20" stroke-width="3"
+              stroke-dasharray="1.18 2.746" stroke-linecap="butt"/>
+      <path d="M24 2v5m22 17h-5M24 46v-5M2 24h5" stroke-width="2"/>
+      <path d="M24 1l-2.8 7h5.6z" fill="#ef8060" stroke="none"/>
+      <path d="M15 15c12 0 1 17 14 14 5-1 6 1 5 5" stroke-width="2.8"/>
+      <circle cx="15" cy="15" r="3" fill="#ef8060" stroke="none"/>
+      <circle cx="34" cy="34" r="2.3" fill="currentColor"/>
+    </symbol>
+    <symbol id="branch" viewBox="0 0 24 24">
+      <path d="M6 3v12m12-6a9 9 0 0 1-9 9"/>
+      <circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/>
+    </symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24">
+      <path d="M6 4Q6 2 8 3L21 11Q22.5 12 21 13L8 21Q6 22 6 20Z"
+            fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="expand" viewBox="0 0 24 24">
+      <path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>
+    </symbol>
+    <symbol id="close" viewBox="0 0 24 24">
+      <path d="m5 5 14 14M5 19 19 5"/>
+    </symbol>
+    <symbol id="tick" viewBox="0 0 24 24">
+      <path d="m4 12 5 5L20 6"/>
+    </symbol>
+    <symbol id="watch" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>
+    </symbol>
+    <symbol id="warn" viewBox="0 0 24 24">
+      <path d="M12 3 2 20h20L12 3ZM12 10v3m0 3v.1"/>
+    </symbol>
+    <symbol id="out" viewBox="0 0 24 24">
+      <path d="M6 18 18 6M8 6h10v10"/>
+    </symbol>
+  </svg>
+  <header class="mast">
+    <div class="wrap bar">
+      <svg class="compass" aria-hidden="true"><use href="#compass"/></svg>
+      <strong>Moppe</strong>
+      <span class="station">Field station</span>
+      <div class="spacer"></div>
+      <a class="branch" href="#repository" hidden>
+        <svg aria-hidden="true"><use href="#branch"/></svg>
+        <span id="branch-name"></span>
+      </a>
+      <span id="signal" role="status">Connecting</span>
+    </div>
+  </header>
+  <main class="wrap" aria-busy="true">
+    <div class="story">
+      <section id="brief" aria-labelledby="headline">
+        <div class="eyebrow">
+          <span>Field notes</span>
+          <time id="updated"></time>
+        </div>
+        <h1 id="headline">Opening the station…</h1>
+        <p id="now"></p>
+      </section>
+      <section id="gallery" aria-label="Game footage" hidden>
+        <div class="viewer">
+          <div class="screen">
+            <div id="media"></div>
+            <button type="button" class="expand" aria-label="Enlarge viewer"
+                    title="Enlarge viewer">
+              <svg aria-hidden="true"><use href="#expand"/></svg>
+            </button>
+          </div>
+          <div class="legend">
+            <h2 id="media-title" aria-live="polite"></h2>
+            <div class="controls">
+              <button type="button" id="prev" title="Previous"
+                      aria-label="Previous capture">
+                <svg aria-hidden="true"><use href="#chevron"/></svg>
+              </button>
+              <span id="position"></span>
+              <button type="button" id="next" title="Next"
+                      aria-label="Next capture">
+                <svg aria-hidden="true"><use href="#chevron"/></svg>
+              </button>
+            </div>
+          </div>
+          <p id="caption"></p>
+          <div id="strip" role="group" aria-label="Choose a capture"></div>
+        </div>
+      </section>
+      <section id="plan" class="block" aria-labelledby="goal-title">
+        <h2 id="goal-title">The aim</h2>
+        <p id="goal"></p>
+        <h3 id="next-title">Up next</h3>
+        <ol id="upcoming" aria-labelledby="next-title"></ol>
+      </section>
+      <section id="work" class="block" aria-labelledby="work-title">
+        <h2 id="work-title">Recent work</h2>
+        <ul id="recent"></ul>
+      </section>
+    </div>
+    <div class="rail">
+      <section id="team" aria-labelledby="team-title">
+        <h2 id="team-title">In the field</h2>
+        <ul id="people"></ul>
+      </section>
+      <section id="validation" class="block" aria-labelledby="test-title">
+        <h2 id="test-title">Checks</h2>
+        <ul id="checks"></ul>
+      </section>
+      <section id="amp" class="block" aria-labelledby="amp-title">
+        <h2 id="amp-title">From Amp</h2>
+        <h3 id="amp-status"></h3>
+        <p id="amp-detail"></p>
+        <ul id="incoming" aria-label="Incoming commits"></ul>
+        <ul id="threads"></ul>
+      </section>
+      <section id="repository" class="block" aria-labelledby="repo-title">
+        <div class="line">
+          <h2 id="repo-title">Repository</h2>
+          <time id="read-at"></time>
+        </div>
+        <div class="line revision">
+          <svg aria-hidden="true"><use href="#branch"/></svg>
+          <strong id="ref"></strong>
+          <code id="head"></code>
+        </div>
+        <p id="sync"></p>
+        <details>
+          <summary>Commit history</summary>
+          <ul id="history"></ul>
+        </details>
+      </section>
+    </div>
+  </main>
+  <footer class="wrap">
+    <span>Notes updated by the team</span>
+    <span>Dashboard refreshes every 4 seconds</span>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""The local Moppe field station. Run tools/campaign/serve on the host.
+
+Only a visit refreshes upstream and Amp. No scheduler, remote changes to the
+checkout, or project data in the tracked tree. Write the current briefing to
+screenshots/run-campaign/state.json and its captures under media/ beside it.
+"""
+
+import argparse
+import datetime
+import json
+import mimetypes
+import os
+import re
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+APP = Path(__file__).resolve().parent
+ROOT = APP.parent.parent
+JOURNAL = ROOT / "screenshots" / "run-campaign"
+FILES = {"/": APP / "index.html", "/index.html": APP / "index.html",
+         "/station.css": APP / "station.css", "/station.js": APP / "station.js"}
+for face in ("Regular", "SemiBold"):
+    name = "fonts/Geomini-" + face + ".ttf"
+    FILES["/" + name] = ROOT / name
+AMP_ID = re.compile(r"T-[a-fA-F0-9-]{20,48}")
+AMP_LINK = "https://ampcode.com/threads/"
+BRIEF = dict(headline="Moppe", now="Awaiting the first field note.", goal="",
+             people=[], recent=[], next=[], checks=[], media=[], updated=None)
+
+
+def stamp():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(
+        timespec="seconds")
+
+
+def run(*command, timeout=5):
+    return subprocess.run(
+        command, cwd=ROOT, timeout=timeout, check=True, text=True,
+        encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0",
+             "GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=6",
+             "NO_COLOR": "1"}).stdout.strip("\r\n")
+
+
+def amp_threads():
+    # Keep the query fixed. Neither input from a visitor nor unrelated Amp
+    # conversations, snippets or account information belong in the feed.
+    query = "repo:github.com/mbrock/moppe author:me after:14d"
+    rows = json.loads(run("amp", "threads", "search", query,
+                          "--json", "--limit", "6", timeout=18))
+    threads = []
+    for row in rows:
+        key = row.get("id", "")
+        if AMP_ID.fullmatch(key) and row.get("title"):
+            threads.append(dict(title=row["title"][:150],
+                                updated=row["updatedAt"],
+                                href=AMP_LINK + key))
+    return dict(status="Connected", detail="Recent Moppe discussions in Amp.",
+                threads=threads, checked=stamp())
+
+
+def commits(revision, authored, incoming=False, count=8, extra=()):
+    fmt = "%h%x1f%cI%x1f%s%x1f%(trailers:key=Amp-Thread-ID,valueonly)%x1e"
+    raw = run("git", "log", "--no-show-signature", "--abbrev=8",
+              "--format=" + fmt, "-n", str(count), *extra, revision)
+    for record in raw.split("\x1e"):
+        fields = record.strip("\r\n").split("\x1f")
+        if len(fields) != 4:
+            continue
+        key, date, subject, trailer = fields
+        item = dict(id=key, subject=subject, time=date, incoming=incoming,
+                    source="Codex" if key in authored else "Git")
+        thread = trailer.strip().split("/")[-1]
+        if AMP_ID.fullmatch(thread):
+            item.update(source="Amp", href=AMP_LINK + thread)
+        yield item
+
+
+def revision(authored):
+    branch = run("git", "branch", "--show-current") or "detached"
+    head = run("git", "rev-parse", "--short=8", "HEAD")
+    local = list(commits("HEAD", authored))
+    try:
+        split = run("git", "rev-list", "--left-right", "--count",
+                    "HEAD...@{upstream}").split()
+        ahead, behind = map(int, split)
+        other = list(commits("HEAD..@{upstream}", authored, True)) if behind else []
+    except subprocess.SubprocessError:
+        ahead = behind = None
+        other = []
+    # Keep a few confirmed Amp changes visible even after local commits.
+    seen = {c["id"] for c in local + other}
+    amp = [c for c in commits("HEAD", authored, count=3,
+                             extra=("--no-merges", "--grep=^Amp-Thread-ID:"))
+           if c["id"] not in seen and c["source"] == "Amp"]
+    return dict(branch=branch, head=head, ahead=ahead, behind=behind,
+                commits=other + local + amp)
+
+
+class Feed:
+    """Slow network refreshes never block the page, the film or a git build."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.pending = False
+        self.last = self.local = float("-inf")
+        self.git = dict(branch="", head="", commits=[], ahead=None, behind=None)
+        self.network = dict(offline=False, checked=None)
+        self.amp = dict(status="Checking", threads=[], detail="Reading Amp.")
+
+    def refresh(self):
+        try:
+            try:
+                # A normal fetch into the remote tracking ref. Leave the index,
+                # worktree, local branch and FETCH_HEAD untouched.
+                run("git", "fetch", "--quiet", "--no-tags",
+                    "--no-write-fetch-head", "--no-recurse-submodules",
+                    "origin", "master", timeout=25)
+                self.network = dict(offline=False, checked=stamp())
+            except (OSError, subprocess.SubprocessError):
+                self.network = dict(self.network, offline=True)
+            try:
+                self.amp = amp_threads()
+            except (OSError, subprocess.SubprocessError, KeyError, TypeError,
+                    ValueError, AttributeError):
+                self.amp = dict(self.amp, status="Unavailable",
+                                detail="Amp could not be reached.")
+        finally:
+            with self.lock:
+                self.pending = False
+                self.local = float("-inf")
+
+    def snapshot(self):
+        try:
+            state = json.loads((JOURNAL / "state.json").read_text())
+        except (OSError, ValueError):
+            state = BRIEF.copy()
+        authored = state.pop("authored", [])
+        now = time.monotonic()
+        with self.lock:
+            if now - self.last >= 120 and not self.pending:
+                self.last, self.pending = now, True
+                threading.Thread(target=self.refresh, daemon=True).start()
+            if now - self.local >= 6:
+                self.local = now
+                try:
+                    self.git = revision(authored)
+                except (OSError, subprocess.SubprocessError, ValueError):
+                    self.git = dict(self.git, offline=True)
+            state.update(git={**self.network, **self.git}, amp=self.amp)
+        return json.dumps(state, ensure_ascii=False).encode("utf-8")
+
+
+def byte_range(header, size):
+    if not header:
+        return 0, size
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", header)
+    if not match or not any(match.groups()):
+        return None
+    start, end = match.groups()
+    if not start:
+        first, past = max(0, size - int(end)), size
+    else:
+        first, past = int(start), min(size, int(end) + 1) if end else size
+    return (first, past) if first < past else None
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def serve(self, head):
+        hosts = {"127.0.0.1:" + str(self.server.server_port),
+                 "localhost:" + str(self.server.server_port)}
+        if self.headers.get("Host", "") not in hosts:
+            return self.send_error(403)
+        if self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+            if self.headers.get("Sec-Fetch-Dest") != "document":
+                return self.send_error(403)
+        path = urlsplit(self.path).path
+        if path == "/state.json":
+            data = self.server.feed.snapshot()
+            self.write_headers("application/json; charset=utf-8", len(data))
+            if not head:
+                self.wfile.write(data)
+            return
+        file = FILES.get(path)
+        if re.fullmatch(r"/media/[a-zA-Z0-9_-]+\.(jpg|png|mp4|webm|webp)", path):
+            file = JOURNAL / path[1:]
+        if not file or file.is_symlink() or not file.is_file():
+            return self.send_error(404)
+        kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        with file.open("rb") as f:
+            size = os.fstat(f.fileno()).st_size
+            header = self.headers.get("Range")
+            bounds = (byte_range(header, size)
+                      if not header or len(header) < 70 else None)
+            if not bounds:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % size)
+                self.end_headers()
+                return
+            start, end = bounds
+            self.write_headers(kind, end - start,
+                               (start, end - 1, size) if header else None)
+            if not head:
+                f.seek(start)
+                while start < end:
+                    data = f.read(min(end - start, 128 * 1024))
+                    if not data:
+                        break
+                    self.wfile.write(data)
+                    start += len(data)
+
+    def write_headers(self, kind, size, partial=None):
+        self.send_response(206 if partial else 200)
+        if partial:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % partial)
+        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Type", kind)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "object-src 'none'; base-uri 'none'; form-action 'none'; "
+                         "frame-ancestors 'none'; img-src 'self' data:")
+        self.end_headers()
+
+    def do_GET(self):
+        try:
+            self.serve(head=False)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def do_HEAD(self):
+        self.serve(head=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=47823)
+    args = parser.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        server.feed = Feed()
+        print("Moppe field station at http://127.0.0.1:%d/" %
+              server.server_port, flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
