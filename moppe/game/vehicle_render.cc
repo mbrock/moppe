@@ -192,6 +192,66 @@ namespace moppe {
       auto as_move (const displacement_t& offset) {
         return quantity_cast<isq::position_vector> (offset);
       }
+
+      // The swingarm pivots until the rear axle reaches its simulated
+      // height. The tyre and the garment solve must use the same hub.
+      struct RearSuspension {
+        displacement_t axle;
+        Mat4 rotation;
+      };
+
+      RearSuspension rear_suspension (const VehiclePose& bike) {
+        const auto pivot = displacement (bike_model::swingarm_pivot);
+        const auto arm = displacement (bike_model::rear_axle) - pivot;
+        const auto reach = arm.magnitude ();
+        const auto y = std::clamp (
+          y_of (arm) - bike.rear_wheel_drop, -.95f * reach, .95f * reach);
+        const auto z = -sqrt (reach * reach - y * y);
+        const auto swung = displacement (meters_t {}, y, z);
+        return { pivot + swung, turn_about_x (arm, swung) };
+      }
+    }
+
+    std::array<ClothCollider, 8> motocross_obstacles (const VehiclePose& bike) {
+      namespace m = bike_model;
+      const auto frame = vehicle_frame (bike);
+      const auto capsule =
+        [&] (displacement_t a, displacement_t b, meters_t radius) {
+          return ClothCollider {
+            position (frame.transform_point (displacement_value (a))),
+            position (frame.transform_point (displacement_value (b))),
+            radius * bike.scale.numerical_value_in (one)
+          };
+        };
+      const auto yz = [] (meters_t y, meters_t z = {}) {
+        return displacement (meters_t {}, y, z);
+      };
+      // Fit the tapered ribs, rear cowl and tank of tools/figure/bike.py.
+      // The tops of the first two capsules meet the foam and grab strap.
+      const auto seat = displacement (m::saddle) - yz (.113f * u::m);
+      const auto rear =
+        displacement ((m::grab_left + m::grab_right) * .5f) - yz (.066f * u::m);
+      const auto axle = rear_suspension (bike).axle;
+      const auto crown = axle + yz (.222f * u::m);
+      const auto back = axle + yz (.158f * u::m, -.158f * u::m);
+      const auto tank =
+        displacement (m::steering_head) - yz (.026f * u::m, .12f * u::m);
+      return {
+        capsule (seat, rear, .119f * u::m),
+        capsule (rear, yz (.535f * u::m, -.845f * u::m), .101f * u::m),
+        capsule (seat, tank, .14f * u::m),
+        capsule (displacement (m::shock_top),
+                 displacement (m::shock_bottom),
+                 .134f * u::m),
+        capsule (displacement (m::muffler_inlet),
+                 displacement (m::muffler_tip),
+                 .066f * u::m),
+        // The narrow edge of the rolling tyre needs a curved surface.
+        // A sphere the wheel's diameter pushes the hem past both boots.
+        capsule (axle + yz (.14f * u::m, .17f * u::m), crown, .081f * u::m),
+        capsule (crown, back, .081f * u::m),
+        capsule (back, axle + yz (-.021f * u::m, -.221f * u::m), .081f * u::m)
+      };
     }
 
     namespace {
@@ -401,6 +461,8 @@ namespace moppe {
       const Mat4 steering = steering_frame (frame, vehicle.fork);
       if (ridden) {
         const auto rider = pose_rider (vehicle, frame, steering, time);
+        const auto obstacles = motocross_obstacles (vehicle);
+        const figure::ScopedSeat seat (obstacles);
         dl.push ();
         dl.translate (vehicle.position);
         figure::draw (dl, rider, outfit);
@@ -426,25 +488,14 @@ namespace moppe {
       // Suspension: the pose places the frame and says how far each wheel
       // hangs from its rest position, so landings visibly compress the
       // travel.
-      const meters_t wheel_drop = -vehicle.rear_wheel_drop;
       const meters_t fork_drop = -vehicle.front_wheel_drop;
 
-      // The swingarm swings about its pivot until the rear axle sits
-      // `wheel_drop` from rest, carrying the wheel and the shock's foot.
+      // The swingarm carries the wheel and the shock's foot.
       const displacement_t pivot = displacement (bike_model::swingarm_pivot);
-      const displacement_t arm = displacement (bike_model::rear_axle) - pivot;
-      const meters_t reach = length (displacement_value (arm)) * u::m;
-      const meters_t arm_y =
-        std::clamp (displacement_value (arm)[1] * u::m + wheel_drop,
-                    -0.95f * reach,
-                    0.95f * reach);
-      const meters_t arm_z = -sqrt (reach * reach - arm_y * arm_y);
-      const displacement_t swung =
-        displacement (Vec3 (0, meters_value (arm_y), meters_value (arm_z)));
-      const Mat4 swing = turn_about_x (arm, swung);
+      const auto [rear_axle, swing] = rear_suspension (vehicle);
       const Mat4 swingarm = frame * at (pivot) * swing;
       draw_part (*bm.swingarm, swingarm);
-      draw_part (*bm.rear_wheel, frame * at (pivot + swung) * swing * spin);
+      draw_part (*bm.rear_wheel, frame * at (rear_axle) * swing * spin);
 
       // The shock's body hangs from the frame aimed at its foot on the
       // swingarm; the shaft rises from the foot aimed back at the body.

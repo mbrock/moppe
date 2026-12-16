@@ -1478,3 +1478,49 @@ MOPPE_TEST (touring_skis_push_jump_and_cross_only_short_bare_patches) {
   flat.go (.2f * u::s, 0.f * proportion[one]);
   MOPPE_CHECK (!w.on_runners ());
 }
+
+MOPPE_TEST (bracing_survives_a_stop_then_leaves_the_standing_leg_long) {
+  const auto surface = walker_test_ground ([] (float, float) { return 0.f; });
+  const auto world = walker_test_world ();
+  game::Walker w;
+  w.spawn (position (Vec3 (32, 0, 40)), aim (0, 0, 1));
+  w.set_walk (sig (1));
+  w.set_run (true);
+  walk_for (w, 2.f, surface, world);
+  MOPPE_CHECK (w.state ().tension > .7f * proportion[one]);
+  w.set_walk (sig (0));
+  walk_for (w, .44f, surface, world);
+  const auto stopped = w.state ();
+  MOPPE_CHECK (stopped.tension > .4f * proportion[one]);
+  walk_for (w, 3.f, surface, world);
+  MOPPE_CHECK (w.state ().tension < .03f * proportion[one]);
+  w.restore (stopped);
+  MOPPE_CHECK (game::walker_pose (w).tension == stopped.tension);
+
+  // Vary only the muscle tone, not the clock, ground or motion.
+  game::WalkerPose pose;
+  const auto loose = game::pose_avatar (pose, {});
+  pose.tension = 1.f * proportion[one];
+  const auto ready = game::pose_avatar (pose, {});
+  // The right leg bears the load, even at full alert. Compare the
+  // directions of thigh and shin (16 and 7 degrees respectively).
+  // A pelvis height check misses a reversal of the hip tilt.
+  for (const auto* stance : { &loose, &ready }) {
+    for (int i = 0; i < 2; ++i) {
+      const auto thigh = direction_of (stance->knee[i] - stance->hip[i]);
+      const auto shin = direction_of (stance->ankle[i] - stance->knee[i]);
+      MOPPE_CHECK (dot (direction_value (thigh), direction_value (shin)) >
+                   (i == 1 ? .9925f : .9613f));
+    }
+  }
+  MOPPE_CHECK (std::abs (position_value (loose.chest)[2] -
+                         position_value (loose.pelvis)[2]) < .01f);
+  MOPPE_CHECK (loose.relax[0] > ready.relax[0]);
+  MOPPE_CHECK (loose.focus < ready.focus);
+  for (int i = 0; i < 2; ++i) {
+    MOPPE_CHECK ((loose.heel[i] - ready.heel[i]).magnitude () < .0001f * u::m);
+    MOPPE_CHECK ((loose.toe[i] - ready.toe[i]).magnitude () < .0001f * u::m);
+    MOPPE_CHECK (y_of (loose.shoulder[i] - loose.pelvis) <
+                 y_of (ready.shoulder[i] - ready.pelvis));
+  }
+}

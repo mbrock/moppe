@@ -7,9 +7,11 @@
 #include <moppe/render/renderer.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -556,6 +558,10 @@ namespace moppe::game::figure {
         head_piece (model::crop, look.hairstyle == HairStyle::Cropped),
         head_piece (model::quiff, look.hairstyle == HairStyle::Swept),
         head_piece (model::bun, look.hairstyle == HairStyle::Tied),
+        head_piece (model::long_hair, look.hairstyle == HairStyle::Long),
+        !headless && (look.hairstyle == HairStyle::Long || all)
+          ? &model::tresses
+          : nullptr,
         head_piece (model::frames, look.eyewear != Eyewear::None),
         head_piece (model::lenses, look.eyewear == Eyewear::Shades),
         skates || all ? &model::skates : nullptr,
@@ -578,14 +584,170 @@ namespace moppe::game::figure {
       return m;
     }
 
+    // Carry the cross sections in build.py along a curve of fixed
+    // length. The first section exits the tie (or the helmet's neck
+    // roll), while the ends follow the moving tip of the hair.
+    struct HairCurve {
+      static constexpr int sections = 12;
+      std::array<displacement_t, sections + 1> centre;
+      std::array<direction_t, sections + 1> right, forward;
+      blend_weight_t saturation;
+
+      HairCurve (const AvatarSkeleton& k, seconds_t clock, bool cloak)
+          : saturation (k.wetness) {
+        const auto& up = direction_value (k.chest_up);
+        const auto back = -direction_value (k.chest_forward);
+        const auto side =
+          cross (direction_value (k.head_up), direction_value (k.head_forward));
+        const auto neck = quantity_cast<isq::displacement> (k.neck - k.pelvis);
+        const auto chest =
+          quantity_cast<isq::displacement> (k.chest - k.pelvis);
+        const bool shell = k.full_face_helmet;
+        const bool bag = k.wearing_pack && !k.loose_pack;
+        centre[0] = neck + along (k.head_up, (shell ? .045f : .209f) * u::m) -
+                    along (k.head_forward, (shell ? .077f : .084f) * u::m);
+        constexpr meters_t lock_length = .35f * u::m;
+        const auto tip = k.hair_trail - displacement ({}, lock_length, {});
+        const auto pull = tip.magnitude () > .0001f * u::m
+                            ? direction_value (direction_of (tip))
+                            : back;
+
+        // A rounded lip catches the locks on the canvas. Let them
+        // fall onto the lid, slide over it, then bend over the edge.
+        const meters_t lid = (cloak ? .286f : shell ? .266f : .255f) * u::m;
+        const auto rim =
+          chest - along (k.chest_forward, (bag ? .36f : .18f) * u::m) +
+          along (k.chest_up, bag ? lid + k.pack_lift : .158f * u::m);
+        const auto reach = displacement_value (rim - centre[0]);
+        const auto collar = normalized (
+          up * std::max (.02f, dot (reach, back)) - back * dot (reach, up));
+        const auto wind = std::min (
+          1.f, scalar_value (k.hair_trail.magnitude () / lock_length));
+        const auto loose =
+          wind * (1.f - .70f * k.wetness.numerical_value_in (one));
+        const radians_t phase = clock * (10.4f * u::rad / u::s);
+        const meters_t span = shell ? .318f * u::m : lock_length;
+        auto across = side;
+        direction_t down {};
+        for (int i = 0; i <= sections; ++i) {
+          const auto t = static_cast<float> (i) / sections;
+          const auto bend =
+            (shell ? .39f : .63f) * (1.f - t) * (1.f - t) * (1.f - t);
+          auto aim = pull + (back - pull) * bend;
+          // Waves travel out from the fixed root. Damp them as the
+          // locks soak up water, retaining the tip's slower swing.
+          aim +=
+            side * (.16f * loose * t * libm::sin (phase - (9.f * t) * u::rad));
+          aim +=
+            up * (.13f * loose * t * libm::cos (phase - (7.f * t) * u::rad) +
+                  loose * loose * .16f * (1.f - .5f * t));
+          const auto delta = displacement_value (centre[i] - rim);
+          const meters_t edge = dot (delta, back) * u::m;
+          if (edge < .056f * u::m) {
+            const auto force = std::min (
+              1.f, scalar_value ((.056f * u::m - edge) / (.082f * u::m)));
+            const auto arc = std::clamp (
+              scalar_value ((edge + .06f * u::m) / (.09f * u::m)), 0.f, 1.f);
+            const auto support =
+              bag ? normalized (up + back * (2.45f * arc * arc)) : collar;
+            // A crouching rider can bring the tie below the top of
+            // the pack. Push up more firmly from inside the lid.
+            const meters_t gap =
+              bag ? (dot (delta, up) + .049f * arc * arc) * u::m : meters_t {};
+            const auto spring = (gap < meters_t {} ? 28.f : 12.f) / u::m;
+            const auto contact =
+              dot (aim, support) +
+              std::clamp (scalar_value (gap * spring), -.84f, 1.f);
+            aim -= support * (force * std::min (0.f, contact));
+            aim += back * (force * std::max (0.f, .27f - dot (aim, back)));
+          }
+          // Limit the change in tangent over one section. A gust
+          // from behind must not fold the tips back into the neck.
+          aim += back * std::max (0.f, -.08f - dot (aim, back));
+          if (length2 (aim) < 1e-6f)
+            aim = back;
+          if (i) {
+            const auto& from = direction_value (down);
+            const auto turn = normalized (aim) - from;
+            aim = from +
+                  turn * std::min (.64f, .36f / std::max (.1f, length (turn)));
+          }
+          down = unit_direction (normalized (aim));
+          const auto& axis = direction_value (down);
+          // Transport the last transverse axis. Rebuilding each ring
+          // from a fixed up vector would flip a trailing lock end on.
+          across -= axis * dot (across, axis);
+          if (length2 (across) < 1e-6f)
+            across = cross (std::abs (dot (axis, up)) < .9f ? up : back, axis);
+          across = normalized (across);
+          right[i] = unit_direction (across);
+          forward[i] = unit_direction (cross (axis, across));
+          if (i < sections)
+            centre[i + 1] =
+              centre[i] + along (down, span / static_cast<float> (sections));
+        }
+      }
+
+      void bend (displacement_t bind,
+                 direction_t source,
+                 Vec3& out,
+                 Vec3& normal) const {
+        const auto& p = displacement_value (bind);
+        const auto& n = direction_value (source);
+        const auto t = std::clamp ((1.739f - p[1]) / .35f, 0.f, 1.f);
+        const auto u = t * sections;
+        const int i = std::min (sections - 1, static_cast<int> (u));
+        const auto at = [i, u] (const auto& field) {
+          const auto& a = direction_value (field[i]);
+          return a + (direction_value (field[i + 1]) - a) * (u - i);
+        };
+        const auto x = at (right), z = at (forward);
+        const auto& a = displacement_value (centre[i]);
+        const auto axis =
+          a + (displacement_value (centre[i + 1]) - a) * (u - i);
+        const auto bunch = 1.f - .31f * t * saturation.numerical_value_in (one);
+        out = axis + (x * p[0] + z * (p[2] + .094f)) * bunch;
+        normal = x * n[0] + cross (z, x) * n[1] + z * n[2];
+      }
+    };
+
+    // Free edges follow the cloth simulation. Limit inward movement at
+    // the arm and hips and carry the surface normal with the bend.
+    void loose_edge (Vec3& point,
+                     Vec3& normal,
+                     displacement_t anchor,
+                     direction_t axis,
+                     displacement_t drift,
+                     proportion_t along_edge,
+                     meters_t span) {
+      const auto d = point - displacement_value (anchor);
+      const auto& down = direction_value (axis);
+      const auto& pull = displacement_value (drift);
+      const auto radial = d - down * dot (d, down);
+      if (length2 (radial) < 1e-8f)
+        return;
+      const auto out = normalized (radial);
+      const auto delta = pull - out * std::min (0.f, dot (pull, out) + .005f);
+      const auto t = along_edge.numerical_value_in (one);
+      point += delta * (t * t * (3.f - 2.f * t));
+      normal -= down * (dot (normal, delta) * 6.f * t * (1.f - t) /
+                        meters_value (span));
+    }
+
     void deform (const AvatarSkeleton& k,
-                 Physique build,
+                 const AvatarCustomization& look,
                  const auto& parts,
                  blend_weight_t blink,
+                 seconds_t time,
                  auto&& emit) {
       namespace model = hiker_model;
-      const auto verts = cut_for (build);
-      const auto& shapes = loaded_hiker ().shapes;
+      const auto verts = cut_for (look.physique);
+      const auto& mesh = loaded_hiker ();
+      const auto& shapes = mesh.shapes;
+      constexpr meters_t still = .00001f * u::m;
+      const bool moving_hem = k.hem_sway.magnitude () > still;
+      const bool moving_cuffs = k.sleeve_sway[0].magnitude () > still ||
+                                k.sleeve_sway[1].magnitude () > still;
       const auto posed = pose (k);
       const Vec3 origin = position_value (k.pelvis);
       std::array<Motion, bone_count> moves;
@@ -636,6 +798,11 @@ namespace moppe::game::figure {
       for (const auto* part : parts) {
         if (!part)
           continue;
+        std::optional<HairCurve> locks;
+        if (part == &model::tresses &&
+            (look.hairstyle == HairStyle::Long ||
+             k.hair_trail.magnitude () > meters_t {}))
+          locks.emplace (k, time, look.cloak != Cloak::None);
         blend_weight_t weight {};
         if (part == &model::lids)
           weight = blink;
@@ -653,7 +820,9 @@ namespace moppe::game::figure {
           Vec3 p = vec (v.position);
           Vec3 n = vec (v.normal);
           if (part == &model::pupils) {
-            const Vec3 centre (std::copysign (.026f, p[0]), 0, .111f);
+            const auto eye = displacement (
+              std::copysign (.026f, p[0]) * u::m, {}, .111f * u::m);
+            const auto centre = displacement_value (eye);
             p = centre + turn (p - centre);
             n = turn (n);
           } else if (part == &model::fingers || weight > blend_weight_t {}) {
@@ -691,6 +860,33 @@ namespace moppe::game::figure {
             }
             point *= 1.0f / total;
           }
+          if (locks) {
+            locks->bend (displacement (p), unit_direction (n), point, normal);
+          } else if (moving_hem && part == &model::clothes && p[1] < 1.16f) {
+            loose_edge (point,
+                        normal,
+                        {},
+                        unit_direction (-moves[pelvis].y),
+                        k.hem_sway,
+                        std::clamp ((1.16f - p[1]) / .20f, 0.f, 1.f) *
+                          proportion[one],
+                        .20f * u::m);
+          } else if (moving_cuffs && part == &model::arms && p[1] > 1.22f &&
+                     std::string_view (
+                       model::palette_names[mesh.paint_ids[i]]) != "skin") {
+            const int arm = p[0] > 0.f;
+            const auto root =
+              quantity_cast<isq::displacement> (k.shoulder[arm] - k.pelvis);
+            const auto down = unit_direction (vec (posed[upper_arm + arm].y));
+            loose_edge (point,
+                        normal,
+                        root,
+                        down,
+                        k.sleeve_sway[arm],
+                        std::clamp ((1.42f - p[1]) / .15f, 0.f, 1.f) *
+                          proportion[one],
+                        .15f * u::m);
+          }
           emit (i, point, length2 (normal) > 1e-12f ? normalized (normal) : n);
         }
       }
@@ -703,9 +899,10 @@ namespace moppe::game::figure {
     points.resize (vertices ().size ());
     normals.resize (points.size ());
     deform (k,
-            Physique::Trail,
+            AvatarCustomization {},
             pieces ({}, false, true, false, false, false, true),
             k.eyes_closed,
+            {},
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
               points[i] = position_value (k.pelvis) + p;
               normals[i] = n;
@@ -872,7 +1069,7 @@ namespace moppe::game::figure {
     return fallback;
   }
 
-  void draw (render::DrawList& dl, const AvatarSkeleton& k, Outfit outfit) {
+  void draw (render::DrawList& dl, const AvatarSkeleton& pose, Outfit outfit) {
     auto* stream = active_stream;
     const auto id = stream ? stream->m_next++ : 0;
     // Two occupants share a machine and its clock. Offset the second
@@ -885,10 +1082,14 @@ namespace moppe::game::figure {
       // Riders may already supply world joints.
       const auto centre =
         position (position_value (dl.origin ()) +
-                  dl.matrix ().transform_point (position_value (k.pelvis)));
+                  dl.matrix ().transform_point (position_value (pose.pelvis)));
       if (!stream->m_renderer.in_scene (centre, 1.65f * u::m))
         return;
     }
+    const AvatarCustomization standard {};
+    const auto& style = active_avatar ? *active_avatar : standard;
+    AvatarSkeleton k = pose;
+    apply_garments (dl, k, style, id, active_headless);
     const auto base_colours = colours ();
     const auto names = colour_names ();
     // Each outfit's paints, looked up by name once.
@@ -915,11 +1116,44 @@ namespace moppe::game::figure {
       }
       paints_ptr = &cached_paints;
     }
-    const std::vector<DisplayColor>& paints = *paints_ptr;
-
     const auto& mesh = loaded_hiker ();
-    const AvatarCustomization standard {};
-    const auto& style = active_avatar ? *active_avatar : standard;
+    std::span<const DisplayColor> paints = *paints_ptr;
+    std::span<const render::Surface> finishes = mesh.finishes;
+    if (k.wetness > blend_weight_t {}) {
+      // Water fills the spaces between fibres, darkening the dye and
+      // replacing the dry fuzz with a broad, low clear-coat highlight.
+      // Keep the dry wardrobe cache pristine for the next rider.
+      constexpr auto count = hiker_model::palette_names.size ();
+      static thread_local std::array<DisplayColor, count> soaked;
+      static thread_local std::array<render::Surface, count> damp;
+      const auto wet = k.wetness.numerical_value_in (one);
+      for (std::size_t c = 0; c < count; ++c) {
+        soaked[c] = paints[c];
+        damp[c] = finishes[c];
+        const std::string_view key = names[c];
+        const bool hair = key.starts_with ("hair");
+        const bool hide = key == "leather" || key == "strap";
+        if (!hair && !hide && !key.starts_with ("jacket") &&
+            !key.starts_with ("denim") && !key.starts_with ("kerchief") &&
+            !key.starts_with ("cap") && !key.starts_with ("pack") &&
+            !key.starts_with ("bedroll") && key != "wool" && key != "merino" &&
+            key != "lace" && key != "nylon")
+          continue;
+        soaked[c] = mix_display (paints[c],
+                                 {},
+                                 k.wetness * (hair   ? .25f
+                                              : hide ? .18f
+                                                     : .31f));
+        const auto dry = finishes[c];
+        damp[c] =
+          render::Surface::of (dry.metallic / 255.f,
+                               dry.roughness / 255.f * (1.f - .47f * wet),
+                               dry.coat / 255.f + (hair ? .14f : .075f) * wet,
+                               (dry.a & 127) / 127.f * (1.f - .68f * wet));
+      }
+      paints = soaked;
+      finishes = damp;
+    }
     dl.set_texture (nullptr);
     dl.state (render::DrawState ());
     dl.lit (true);
@@ -943,9 +1177,10 @@ namespace moppe::game::figure {
     dl.push ();
     dl.translate (k.pelvis);
     deform (k,
-            style.physique,
+            style,
             visible,
             std::max (eye_blink (time), k.eyes_closed),
+            time,
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
               const auto id = ids[i];
               const auto colour = paints[id], wash = mesh.tints[i];
@@ -955,7 +1190,7 @@ namespace moppe::game::figure {
               dl.normal (n);
               auto& v = packed[i];
               v = dl.pack_vertex (displacement (p));
-              v.surface = mesh.finishes[id];
+              v.surface = finishes[id];
               v.wind = mesh.occlusion[i];
               v.flutter = 0;
             });

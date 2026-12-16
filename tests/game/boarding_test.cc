@@ -1,6 +1,8 @@
+#include <moppe/game/bike_model.hh>
 #include <moppe/game/boarding.hh>
 #include <moppe/game/caddy_model.hh>
 #include <moppe/game/caddy_render.hh>
+#include <moppe/game/vehicle_render.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
@@ -187,6 +189,42 @@ MOPPE_TEST (boarding_reverses_without_restarting_and_stays_local) {
   }
 }
 
+MOPPE_TEST (boarding_cancel_can_land_on_the_other_side_of_the_bike) {
+  using namespace game;
+  for (int stop : { 65, 221 }) {
+    BoardingMotion take;
+    FrameActors actors;
+    WalkerPose walker;
+    walker.position = position (Vec3 (1.8f, -.29f, 0));
+    walker.heading = unit_direction (Vec3 (1, 0, 0));
+    actors.active_mode = Doing::on_foot ();
+    actors.walker = walker;
+    take.update (actors, play_time (0));
+    auto last = pose_avatar (walker, {});
+    for (int n = 0; n < 590; ++n) {
+      if (n == 0) {
+        actors.active_mode = Doing::driving (Machine::bike);
+        actors.walker.reset ();
+      } else if (n == stop) {
+        // A safe landing can be 3.6 m across from the starting point.
+        actors.active_mode = Doing::on_foot ();
+        walker.position = position (Vec3 (-1.8f, -.29f, 0));
+        walker.heading = unit_direction (Vec3 (0, 0, 1));
+        actors.walker = walker;
+      }
+      const auto seconds = n / 240.f;
+      take.update (actors, play_time (seconds));
+      const auto next =
+        take.figure ? take.figure->local : pose_avatar (walker, seconds * u::s);
+      MOPPE_CHECK ((next.pelvis - last.pelvis).magnitude () < .05f * u::m);
+      MOPPE_CHECK ((next.shoulder[0] - last.shoulder[0]).magnitude () <
+                   .07f * u::m);
+      last = next;
+    }
+    MOPPE_CHECK (!take.figure);
+  }
+}
+
 MOPPE_TEST (boarding_does_not_stage_a_bailout_a_cut_or_a_helmet_camera) {
   using namespace game;
   for (int condition = 0; condition < 4; ++condition) {
@@ -204,6 +242,51 @@ MOPPE_TEST (boarding_does_not_stage_a_bailout_a_cut_or_a_helmet_camera) {
       actors.walker->position = position (Vec3 (12, 0, 0));
     take.update (actors, play_time (condition == 3 ? .5 : 1.02));
     MOPPE_CHECK (!take.figure);
+  }
+}
+
+MOPPE_TEST (boarding_camera_rounds_the_roof_and_yields_to_driving_or_aim) {
+  using namespace game;
+  for (int pass = 0; pass < 3; ++pass) {
+    BoardingMotion take;
+    FrameActors actors;
+    auto& car = actors.fleet.caddy;
+    car.position = position (Vec3 (71000, 640, 30200));
+    actors.active_mode = Doing::on_foot ();
+    actors.walker = boarding_checks::beside (1, true);
+    actors.walker->position += car.position.delta_from_zero ();
+    take.update (actors, play_time (0));
+    FrameCameraReading previous;
+    previous.position = position (Vec3 (71000, 642, 30205));
+    previous.forward = unit_direction (Vec3 (0, 0, -1));
+    MOPPE_CHECK (!take.follow (previous, true));
+
+    actors.active_mode = Doing::driving (Machine::caddy);
+    actors.walker.reset ();
+    for (int tick = 0; tick < 160; ++tick) {
+      if (pass == 1 && tick == 6)
+        car.position = position (Vec3 (71000, 640, 30201));
+      take.update (actors, play_time ((1 + tick) / 120.));
+      const auto x = tick < 55 ? 70999.98f : 71000.02f;
+      FrameCameraReading camera;
+      camera.position = position (Vec3 (x, 642, 30195));
+      const auto raw = camera.position;
+      const bool change = take.follow (camera, pass != 2 || tick != 6);
+      if (pass && tick >= 6) {
+        MOPPE_CHECK (!change);
+        MOPPE_CHECK ((camera.position - raw).magnitude () < .001f * u::m);
+      } else {
+        // Even when the chase target passes through a half-turn,
+        // keep the camera moving in the same direction.
+        MOPPE_CHECK ((camera.position - previous.position).magnitude () <
+                     .35f * u::m);
+        MOPPE_CHECK ((camera.position - car.position).magnitude () >
+                     5.f * u::m);
+        MOPPE_CHECK (tick >= 30 || change);
+        MOPPE_CHECK (tick < 150 || !change);
+      }
+      previous = camera;
+    }
   }
 }
 
@@ -238,8 +321,43 @@ MOPPE_TEST (the_caddy_has_separate_hinges_for_panel_and_glass_on_each_side) {
     renderer.m_side = side;
     render::DrawList out;
     CarPose car;
+    const auto closed = caddy_obstacles (car, side);
     car.door = side * 1.1f * u::rad;
+    const auto open = caddy_obstacles (car, side);
+    MOPPE_CHECK ((open[0].b - closed[0].b).magnitude () < .001f * u::m);
+    MOPPE_CHECK ((open[2].a - closed[2].a).magnitude () < .001f * u::m);
+    MOPPE_CHECK (side * position_value (open[2].b)[0] > 1.55f);
     render_caddy (renderer, out, car, {}, 0);
     MOPPE_CHECK (renderer.m_count[0] == 2 && renderer.m_count[1] == 2);
+  }
+}
+
+MOPPE_TEST (motocross_cloth_obstacles_follow_suspension_lean_and_local_origin) {
+  using namespace game;
+  VehiclePose bike;
+  const auto rest = motocross_obstacles (bike);
+  const auto saddle =
+    position_value (rest[0].a)[1] + meters_value (rest[0].radius);
+  MOPPE_CHECK_NEAR (saddle, bike_model::saddle[1], .01f);
+  // The wheel's crown rises with compression, the foam stays put.
+  bike.rear_wheel_drop = -.11f * u::m;
+  const auto bump = motocross_obstacles (bike);
+  MOPPE_CHECK_NEAR (
+    meters_value (y_of (bump[5].b) - y_of (rest[5].b)), .11f, .001f);
+  MOPPE_CHECK ((bump[0].a - rest[0].a).magnitude () < .001f * u::m);
+  // Keep the seat banked with the machine, even at 70 km.
+  bike.position = position (Vec3 (71000, 640, 30200));
+  bike.render_orientation = unit_direction (Vec3 (1, 0, 0));
+  bike.lean = .6f * u::rad;
+  const auto turn = motocross_obstacles (bike);
+  const auto base = position_value (rest[0].a);
+  const auto here = position_value (turn[0].a);
+  MOPPE_CHECK_NEAR (here[0], base[2], .001f);
+  MOPPE_CHECK_NEAR (here[1], base[1] * libm::cos (bike.lean), .001f);
+  MOPPE_CHECK_NEAR (here[2], base[1] * libm::sin (bike.lean), .001f);
+  for (const auto& obstacle : turn) {
+    MOPPE_CHECK ((obstacle.a - position_t {}).magnitude () < 1.2f * u::m);
+    MOPPE_CHECK ((obstacle.b - position_t {}).magnitude () < 1.2f * u::m);
+    MOPPE_CHECK (obstacle.radius > .03f * u::m);
   }
 }

@@ -1,0 +1,60 @@
+# A change of wind. Nine bars at 90 BPM, no dialogue or credits.
+# The same rider climbs out of the pines into the last light on the pass.
+game = ["--seed", "129", "--world-size", "80", "--terrain-resolution", "4096",
+        "--render-scale", "0.78", "--graphics-quality", "high"]
+env = { HUD = "none", WEATHER = "clear", DAY = "0", HAIR = "long" }
+brand = true
+score = "nordan"
+
+[take.undertrees]
+scene = "cruise"
+clock = 17.12
+start = 6.9
+seconds = 4.7
+env = { CRUISE_MACHINE = "bike", DEMO_SEGMENT = "157:36", CRUISE_INTRO = "10" }
+
+[take.windswept]
+scene = "cruise"
+clock = 17.23
+start = 4
+seconds = 6.5
+env = { CRUISE_MACHINE = "bike", DEMO_SEGMENT = "165:18", CRUISE_INTRO = "10", CRUISE_DETAIL = "reverse" }
+
+[take.highpass]
+scene = "cruise"
+clock = 17.59
+start = 3.8
+seconds = 4.2
+env = { CRUISE_MACHINE = "bike", DEMO_SEGMENT = "165:18", CRUISE_INTRO = "10" }
+
+[take.tailwind]
+scene = "cruise"
+clock = 17.75
+start = 4
+seconds = 6.3
+env = { CRUISE_MACHINE = "bike", DEMO_SEGMENT = "165:18", CRUISE_INTRO = "10", CRUISE_DETAIL = "cloak", CLOAK = "rust" }
+
+[take.lastlight]
+scene = "cruise"
+clock = 18.04
+start = 4
+seconds = 4
+env = { CRUISE_MACHINE = "bike", DEMO_SEGMENT = "165:18", CRUISE_INTRO = "10", CRUISE_DETAIL = "reverse", CLOAK = "rust" }
+
+[take.headlamp]
+scene = "cruise"
+clock = 18.15
+start = 9.7
+seconds = 5.2
+env = { CRUISE_MACHINE = "bike", DEMO_SEGMENT = "165:18", CRUISE_INTRO = "9", CLOAK = "rust" }
+
+[cut.nordan]
+title = "Nordan"
+shots = [
+  ["undertrees", 0.63, 4],
+  ["windswept",  0.7,  4],
+  ["highpass",   0.53, 2.666667],
+  ["tailwind",   0.63, 5.333333],
+  ["lastlight",  0.36, 3.333333],
+  ["headlamp",   0.17, 4.666667],
+]

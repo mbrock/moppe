@@ -369,6 +369,7 @@ MOPPE_TEST (companion_blends_the_run_and_jump_in_progress) {
   b.walker->cloth_pitch = .6f * u::rad;
   b.walker->cloth_sway = -.4f * u::rad;
   b.walker->adjusting_pack = .8f * proportion[one];
+  b.walker->tension = .8f * proportion[one];
   a.walker->airborne = 0.45f * u::s;
   b.walker->airborne = 0.55f * u::s;
   a.walker->vertical_speed = 0.5f * u::m / u::s;
@@ -384,6 +385,10 @@ MOPPE_TEST (companion_blends_the_run_and_jump_in_progress) {
   MOPPE_CHECK_NEAR (radians_value (pose.cloth_pitch), .1f, 1e-5f);
   MOPPE_CHECK_NEAR (radians_value (pose.cloth_sway), -.2f, 1e-5f);
   MOPPE_CHECK_NEAR (pose.adjusting_pack.numerical_value_in (one), .4f, 1e-5f);
+  MOPPE_CHECK_NEAR (pose.tension.numerical_value_in (one), .4f, 1e-5f);
+  const auto read = decode (encode (b));
+  MOPPE_CHECK (read && read->walker);
+  MOPPE_CHECK_NEAR (read->walker->tension.numerical_value_in (one), .8f, 1e-5f);
   MOPPE_CHECK_NEAR (
     pose.canteen->progress.numerical_value_in (one), .15f, 1e-5f);
   MOPPE_CHECK_NEAR (velocity_value (pose.velocity)[0], .5f, 1e-5f);
@@ -391,7 +396,8 @@ MOPPE_TEST (companion_blends_the_run_and_jump_in_progress) {
   MOPPE_CHECK_NEAR (speed_value (pose.vertical_speed), 0.0f, 1e-5f);
 }
 
-MOPPE_TEST (companion_wire_preserves_every_hiker_style_in_four_bytes) {
+MOPPE_TEST (
+  companion_wire_preserves_all_styles_with_no_extra_customization_bytes) {
   CompanionSnapshot sent = companion_test_walker (12.5f, 4.0);
   sent.fleet_mask = 0;
   const auto bare_size = encode (sent).size ();
@@ -406,16 +412,17 @@ MOPPE_TEST (companion_wire_preserves_every_hiker_style_in_four_bytes) {
   sent.walker->cloth_pitch = -.311f * u::rad;
   sent.walker->cloth_sway = .512f * u::rad;
   sent.walker->adjusting_pack = .85f * proportion[one];
-  for (int i = 0; i < 1024; ++i) {
-    a.neckerchief = static_cast<Neckerchief> (i >> 8);
+  for (int i = 0; i < 8192; ++i) {
+    a.neckerchief = static_cast<Neckerchief> ((i >> 8) & 3);
     a.physique = static_cast<Physique> (i & 3);
-    a.hairstyle = static_cast<HairStyle> ((i >> 2) & 3);
+    a.hairstyle = static_cast<HairStyle> (((i >> 2) & 3) | ((i >> 8) & 4));
+    a.cloak = static_cast<Cloak> (i >> 11);
     a.facial_hair = static_cast<FacialHair> ((i >> 4) & 3);
     a.eyewear = static_cast<Eyewear> ((i >> 6) & 3);
-    if (a.eyewear >= Eyewear::Count)
+    if (a.eyewear >= Eyewear::Count || a.hairstyle >= HairStyle::Count)
       continue;
     const auto packet = encode (sent);
-    // Four avatar bytes followed by a zero count of vehicle overrides.
+    // Four avatar bytes and the packed count of vehicle overrides.
     MOPPE_CHECK (packet.size () == bare_size + 5);
     const auto got = decode (packet);
     MOPPE_CHECK (got && got->customization && got->customization->avatar == a);

@@ -27,6 +27,7 @@
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/frame_capture.hh>
+#include <moppe/game/garments.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/heads_up.hh>
 #include <moppe/game/heli_bucket.hh>
@@ -467,6 +468,7 @@ namespace moppe {
       // The boats' wakes, ours and the other player's, and their list.
       BoatWakes m_wakes;
       BoardingMotion m_boarding;
+      figure::Wardrobe m_wardrobe;
       BlobShadow m_blob;
       mov::TrunkField m_trunk_field;
       LunarRealm m_lunar_realm;

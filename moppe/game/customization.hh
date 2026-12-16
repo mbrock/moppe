@@ -39,7 +39,15 @@ namespace moppe::game {
 
   // The rig and its contact points stay the same for every build.
   enum class Physique : std::uint8_t { Trail, Lean, Broad, Stocky, Count };
-  enum class HairStyle : std::uint8_t { Cap, Swept, Cropped, Tied, Count };
+  enum class HairStyle : std::uint8_t {
+    Cap,
+    Swept,
+    Cropped,
+    Tied,
+    Long,
+    Count
+  };
+  enum class Cloak : std::uint8_t { None, Pine, Rust, Saffron, Count };
   enum class FacialHair : std::uint8_t {
     Beard,
     Moustache,
@@ -66,6 +74,7 @@ namespace moppe::game {
     HairStyle hairstyle = HairStyle::Cap;
     FacialHair facial_hair = FacialHair::Beard;
     Eyewear eyewear = Eyewear::None;
+    Cloak cloak = Cloak::None;
 
     static AvatarCustomization from_outfit (Outfit outfit) noexcept;
 

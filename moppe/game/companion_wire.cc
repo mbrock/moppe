@@ -17,7 +17,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 37;
+      constexpr std::uint8_t wire_version = 38;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -52,7 +52,8 @@ namespace moppe::game {
       constexpr std::uint32_t walker_stop_left = 1u << 30;
       constexpr std::uint32_t has_activity = 1u << 31;
 
-      // No extra bytes in an ordinary foot or vehicle packet.
+      // The activity byte is absent at rest. Its upper nibble is
+      // the slowly varying shoulder and stance tension.
       constexpr std::uint8_t picking = 1u << 0;
       constexpr std::uint8_t eating = 1u << 1;
       constexpr std::uint8_t resting = 1u << 2;
@@ -61,7 +62,13 @@ namespace moppe::game {
       std::uint8_t activities (const CompanionSnapshot& s) {
         if (!s.walker)
           return 0;
-        return (s.walker->pick_age < WalkerPose::pick_time ? picking : 0) |
+        const auto effort = s.walker->tension.numerical_value_in (one);
+        const auto brace =
+          std::isfinite (effort)
+            ? int (std::lround (15.f * std::clamp (effort, 0.f, 1.f)))
+            : 0;
+        return (brace << 4) |
+               (s.walker->pick_age < WalkerPose::pick_time ? picking : 0) |
                (s.walker->bite > proportion_t {} ? eating : 0) |
                (s.place_rest.kind != PlaceRest::Kind::none ? resting : 0) |
                (s.walker->runners.skiing () ? skiing : 0);
@@ -301,13 +308,14 @@ namespace moppe::game {
         swatches (a.cap, a.jacket, colours::caps (), colours::jackets ());
         swatches (a.trousers, a.pack, colours::trousers (), colours::packs ());
         static_assert (static_cast<unsigned> (Physique::Count) <= 4 &&
-                       static_cast<unsigned> (HairStyle::Count) <= 4 &&
+                       static_cast<unsigned> (HairStyle::Count) <= 8 &&
+                       static_cast<unsigned> (Cloak::Count) <= 4 &&
                        static_cast<unsigned> (FacialHair::Count) <= 4 &&
                        static_cast<unsigned> (Eyewear::Count) <= 4);
         std::uint8_t shape = 0;
         if constexpr (io.is_writer)
           shape = static_cast<unsigned> (a.physique) |
-                  (static_cast<unsigned> (a.hairstyle) << 2) |
+                  ((static_cast<unsigned> (a.hairstyle) & 3) << 2) |
                   (static_cast<unsigned> (a.facial_hair) << 4) |
                   (static_cast<unsigned> (a.eyewear) << 6);
         io.field (shape);
@@ -326,11 +334,17 @@ namespace moppe::game {
         }
         const std::size_t max_paint =
           customization_palettes::vehicle_paints ().size ();
+        // A fleet has fewer than 32 machines. The remaining three bits
+        // carry the long hairstyle and cloak. Ordinary packets stay
+        // byte-for-byte identical and a full fleet still fits.
+        static_assert (machine_count < 32);
         if constexpr (io.is_writer) {
           std::uint8_t count = 0;
           for (int i = 0; i < machine_count; ++i)
             if (custom.vehicle.paints[i].has_visual_override ())
               ++count;
+          count |= (static_cast<unsigned> (a.hairstyle) >> 2) << 5;
+          count |= static_cast<unsigned> (a.cloak) << 6;
           io.field (count);
           for (int i = 0; i < machine_count; ++i) {
             const VehiclePaint& vp = custom.vehicle.paints[i];
@@ -342,7 +356,12 @@ namespace moppe::game {
         } else {
           std::uint8_t count = 0;
           io.field (count);
-          if (!io.good () || count > machine_count) {
+          a.cloak = static_cast<Cloak> (count >> 6);
+          a.hairstyle = static_cast<HairStyle> (
+            static_cast<unsigned> (a.hairstyle) | ((count >> 5 & 1) << 2));
+          count &= 31;
+          if (!io.good () || count > machine_count ||
+              a.hairstyle >= HairStyle::Count || a.cloak >= Cloak::Count) {
             io.spoil ();
             return;
           }
@@ -641,10 +660,12 @@ namespace moppe::game {
         if constexpr (io.is_writer)
           flags = activities (s);
         io.field (flags);
-        if (!s.walker || (flags & ~(picking | eating | resting | skiing))) {
+        if (!s.walker) {
           io.spoil ();
           return;
         }
+        if constexpr (io.is_reader)
+          s.walker->tension = ((flags >> 4) / 15.f) * proportion[one];
         if (flags & skiing) {
           if constexpr (io.is_reader) {
             io.check (s.walker->runners.equipped ());

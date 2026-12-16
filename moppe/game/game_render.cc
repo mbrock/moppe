@@ -61,9 +61,56 @@ namespace moppe {
       const aspect_ratio_t aspect =
         (static_cast<float> (r.width_pts ()) / std::max (1, r.height_pts ())) *
         aspect_ratio[one];
-      FrameView frame =
-        compose_frame_view (frame_view_input (aspect.numerical_value_in (one)));
+      auto input = frame_view_input (aspect.numerical_value_in (one));
+      FrameView frame = compose_frame_view (input);
       const bool on_moon = logic ().m_on_moon;
+      const bool teleport_cut = std::exchange (m_teleport_cut, false);
+      const bool story_cut = m_letters.cut ();
+      if (on_moon || teleport_cut || story_cut ||
+          frame.scene != FrameSceneMode::Gameplay ||
+          selected.scene == PlayScene::customizer) {
+        m_boarding = {};
+      } else {
+        const auto ground = world_ground ();
+        const auto& basket = logic ().m_basket;
+        m_boarding.update (frame.actors,
+                           logic ().m_total_time,
+                           &ground,
+                           basket.used < basket.picked.size ());
+        // Aiming, authored shots and first person keep their own lens.
+        const bool chase = selected.scene == PlayScene::field &&
+                           frame.actors.camera_mode == CAM_CHASE &&
+                           !input.capture_field_of_view && !input.hide_player &&
+                           !input.reveal_player;
+        if (m_boarding.follow (input.selected_camera, chase)) {
+          // Both normal camera endpoints clear the ground, but the
+          // intervening arc can cross the uphill bank of a road cut.
+          auto& eye = input.selected_camera;
+          const auto floor =
+            y_of (ground.on_ground (plan (eye.position))) + .42f * u::m;
+          const auto lift =
+            floor - y_of (eye.position) - y_of (eye.eye_residual);
+          if (lift > meters_t {}) {
+            const auto up = displacement (meters_t {}, lift, meters_t {});
+            const auto origin = m_boarding.figure->origin;
+            const auto offset =
+              quantity_cast<isq::displacement> (eye.position - origin) +
+              eye.eye_residual;
+            eye.forward =
+              direction_of (along (eye.forward, offset.magnitude ()) - up);
+            eye.position = at_height (plan (eye.position), floor);
+            eye.eye_residual = eye_residual (origin, offset + up, eye.position);
+            eye.view = Mat4::look_at (Vec3 (),
+                                      direction_value (eye.forward),
+                                      Vec3 (0, 1, 0)) *
+                       Mat4::translation (-position_value (eye.position));
+          }
+          // Re-evaluate the view-dependent passes only during handoff.
+          const auto door = frame.actors.fleet.caddy.door;
+          frame = compose_frame_view (input);
+          frame.actors.fleet.caddy.door = door;
+        }
+      }
       m_atmosphere.listen (on_moon ? Soundscape {} : soundscape (frame));
       if (on_moon) {
         m_lunar_realm.ensure_meshes (r, m_heads_up.hud.font ());
@@ -86,20 +133,6 @@ namespace moppe {
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
       FrameWorkers::Batch batch (m_stream_workers);
-      const bool teleport_cut = std::exchange (m_teleport_cut, false);
-      const bool story_cut = m_letters.cut ();
-      if (on_moon || teleport_cut || story_cut ||
-          frame.scene != FrameSceneMode::Gameplay ||
-          selected.scene == PlayScene::customizer) {
-        m_boarding = {};
-      } else {
-        const auto ground = world_ground ();
-        const auto& basket = logic ().m_basket;
-        m_boarding.update (frame.actors,
-                           logic ().m_total_time,
-                           &ground,
-                           basket.used < basket.picked.size ());
-      }
       if (m_opening.take_cut () || m_rescue_cutscene.take_cut () ||
           teleport_cut || story_cut)
         r.reset_temporal_state ();

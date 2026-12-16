@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_VEHICLE_RENDER_HH
 #define MOPPE_GAME_VEHICLE_RENDER_HH
 
+#include <moppe/game/cloth.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/outfit.hh>
 #include <moppe/render/draw.hh>
@@ -30,6 +31,10 @@ namespace moppe {
     // The two fork clamps followed by the two grab strap mounts, left
     // then right. The glider can turn independently of the bike it carries.
     std::array<position_t, 4> bike_lift_points (const VehiclePose& bike);
+
+    // Capsules in the same machine-local frame as motocross_rider.
+    // The rear tyre shares the suspension travel of its drawn mesh.
+    std::array<ClothCollider, 8> motocross_obstacles (const VehiclePose& bike);
 
     // The drawing half of the old Vehicle::render, split out so the
     // simulation stays renderer-free.  Reads one immutable vehicle pose;

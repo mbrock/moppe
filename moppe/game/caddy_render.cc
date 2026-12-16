@@ -42,6 +42,36 @@ namespace moppe::game {
     return seated_driver (car, caddy_seats ());
   }
 
+  std::array<ClothCollider, 4> caddy_obstacles (const CarPose& car, int side) {
+    namespace m = caddy_model;
+    const auto body = model_mesh::body_frame ({}, car.forward, car.up);
+    const auto& hinge = side > 0 ? m::hinge_left : m::hinge_right;
+    const auto panel = body * Mat4::translation (hinge) *
+                       Mat4::rotation (-car.door, Vec3 (0, 1, 0));
+    const auto at = [&] (const Mat4& frame,
+                         displacement_t a,
+                         displacement_t b,
+                         meters_t radius) {
+      return ClothCollider {
+        position (frame.transform_point (displacement_value (a))),
+        position (frame.transform_point (displacement_value (b))),
+        radius
+      };
+    };
+    const auto yz = [] (meters_t y, meters_t z = {}) {
+      return displacement (meters_t {}, y, z);
+    };
+    const auto sill = displacement (hinge);
+    const auto jamb = sill - yz ({}, 1.07f * u::m);
+    return {
+      at (body, sill, jamb, .08f * u::m),
+      at (body, jamb, jamb + yz (.95f * u::m), .116f * u::m),
+      at (
+        panel, yz (.16f * u::m), yz (.16f * u::m, -.96f * u::m), .133f * u::m),
+      at (panel, yz (.46f * u::m), yz (.46f * u::m, -.96f * u::m), .136f * u::m)
+    };
+  }
+
   void render_caddy (render::Renderer& r,
                      render::DrawList& dl,
                      const CarPose& caddy,

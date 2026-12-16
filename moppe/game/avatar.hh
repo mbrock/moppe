@@ -62,6 +62,9 @@ namespace moppe::game {
     blend_weight_t eyes_closed {};
     // Part the lips and lower the jaw as food or the spout approaches.
     blend_weight_t mouth_open {};
+    // Dynamics of the outer layers, in the skeleton's local frame.
+    blend_weight_t wetness {};
+    displacement_t hair_trail {}, hem_sway {}, sleeve_sway[2] {};
     // Zero for a closed grip, one for an open swimming stroke.
     blend_weight_t relax[2] {};
 

@@ -559,6 +559,9 @@ MOPPE_TEST (stopped_rider_steps_onto_the_verge_and_stays_there) {
   session.set_mode (game::Doing::driving (bike));
   session.bike ().reset (Vec3 (158.35f, 80.4f, 160.f));
   session.bike ().set_heading (Vec3 (0, 0, 1));
+  auto exiting = session.bike ().state ();
+  exiting.rigid.rider_tension = .7f * proportion[one];
+  session.bike ().restore (exiting);
   const auto here = session.subject_position ();
   const auto verge = game::step_out_landing (session, bike, ground);
   MOPPE_CHECK (verge && x_of (*verge) < x_of (here) - 1.f * u::m);
@@ -585,10 +588,14 @@ MOPPE_TEST (stopped_rider_steps_onto_the_verge_and_stays_there) {
   MOPPE_CHECK (session.subject_position () == here);
   MOPPE_CHECK (game::step_out_safely (session, bike, ground, { &tractor, 1 }));
   MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
+  MOPPE_CHECK (session.walker ().state ().tension == .7f * proportion[one]);
   MOPPE_CHECK (!game::step_out_safely (session, bike, ground));
   for (int i = 0; i < 30; ++i)
     game::advance_game_session (
       fix.params, surface, session, {}, seconds (1.f / 60));
+  const auto residue = session.walker ().state ().tension;
+  MOPPE_CHECK (residue > .2f * proportion[one]);
+  MOPPE_CHECK (residue < .5f * proportion[one]);
   MOPPE_CHECK (verge && length (plan (session.subject_position () - *verge)) <
                           .1f * u::m);
   mov::attach_roads (surface, nullptr);

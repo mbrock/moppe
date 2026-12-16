@@ -307,6 +307,46 @@ class Score(Studio):
     else:
       self.landscape('abe', [8, 7, 6], [8, 6, 6], [7, 4, 0], 'sun')
 
+  def nordan(self, shots, layer):
+    # Nine bars. Let the intake, wind and rustling cloth take the first
+    # half-beat, then bring the high line back down as the sun goes.
+    if layer != 'effects':
+      self.phrase([(.53, 59, 2.4, .72), (2, 64, 1.8, .88),
+                   (3.53, 68, 3.36, 1), (6.54, 66, 1.43, .64)], .086)
+      self.landscape('ca', [5, 7], [3, 5], [0, 3], 'mist')
+      self.lift(2, 71, .047)
+      self.phrase([(0, 71, 2.55, .91), (3, 68, 1.24, .65),
+                   (4.6, 66, 2, .79), (6.55, 64, 1, .61)], .072, 'glass')
+      self.landscape('gb', [8, 8], [7, 7], [5, 6], 'mist')
+      self.lift(3, 64, .057)
+      self.phrase([(0, 68, 2.3, .92), (2.65, 71, .94, .72),
+                   (4, 73, 2.8, 1), (7.5, 71, 1.3, .66),
+                   (9, 68, 2.23, .79)], .069, 'reed')
+      self.landscape('caf', [9, 9, 8], [9, 9, 7], [8, 8, 6], 'race')
+      self.phrase([(0, 66, 2.21, .86), (2.45, 59, 1.2, .52),
+                   (4, 64, 3, 1)], .079, 'glass')
+      for i, note in enumerate((47, 52, 59, 68, 71)):
+        self.nylon(self.now(4) + .043 * i, note, 2.42, .036, .18 * (i - 2))
+      self.landscape('be', [8, 5], [6, 3], [3, 0], 'mist')
+    if layer == 'music':
+      return
+    self.rng = np.random.default_rng(720)
+    self.wind(0, shots[-1].end, .011)
+    # Continuous piston phase under all six cameras. Pull the exhaust
+    # into the distance as the last shot rises above the road.
+    views = []
+    for shot in shots:
+      detail = shot.take.get('env', {}).get('CRUISE_DETAIL')
+      pan = .25 if detail == 'reverse' else -.25
+      gain = .91 if detail else .46
+      views.extend([(shot.start + .18, gain, pan),
+                    (shot.end - .18, .07 if shot is shots[-1] else gain,
+                     -.63 * pan)])
+      if detail:
+        for i in range(2, int(shot.length * 3), 2):
+          self.fabric(shot.start + i / 3, .43, .008, -.72 * pan)
+    self.bike(0, shots[-1].end, True, views, 0, gain=.045)
+
   def play(self):
     self.headlights()
     self.clearing()
@@ -614,10 +654,13 @@ def render(book, cut, path, layer):
     frames += count
   mix = Score(frames / FPS, cut == 'journey',
               book.get('score') == 'homeward', cut == 'utflykt')
-  if layer != 'effects':
-    mix.play()
-  if layer != 'music':
-    mix.effects(shots)
+  if book.get('score') == 'nordan':
+    mix.nordan(shots, layer)
+  else:
+    if layer != 'effects':
+      mix.play()
+    if layer != 'music':
+      mix.effects(shots)
   mix.finish(path, BEAT)
 
 

@@ -1,0 +1,715 @@
+#include <moppe/game/cloth.hh>
+
+#include <moppe/game/avatar.hh>
+#include <moppe/render/draw.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
+
+namespace moppe::game {
+  namespace cloth_sim {
+    constexpr int width = Cloth::columns;
+    constexpr int height = Cloth::rows;
+    constexpr int count = width * height;
+    constexpr int max_contacts = 24;
+    constexpr meters_t lock_length = .35f * u::m;
+    const direction_t down = unit_direction (Vec3 (0, -1, 0));
+
+    displacement_t between (const position_t& a, const position_t& b) {
+      return quantity_cast<isq::displacement> (a - b);
+    }
+
+    displacement_t bounded (displacement_t d, meters_t radius) {
+      const auto length = d.magnitude ();
+      return length > radius ? d * scalar_value (radius / length) : d;
+    }
+
+    template <Quantity Q>
+    direction_t unit (const Q& d, direction_t fallback) {
+      const auto v = d.numerical_value_in (Q::unit);
+      return length2 (v) > 1e-10f ? unit_direction (normalized (v)) : fallback;
+    }
+
+    velocity_t along_speed (direction_t n, speed_t speed) {
+      return quantity_cast<isq::velocity> (n * speed);
+    }
+
+    speed_t component (velocity_t v, direction_t n) {
+      return dot (v, n).numerical_value_in (u::m / u::s) * u::m / u::s;
+    }
+
+    // The pinned yoke follows the shoulder line. The gathers
+    // at the neck open towards a wider, softly scalloped hem. Cut extra
+    // cloth over the rucksack so that it can clear the top and bedroll.
+    displacement_t pattern (int row, int column, bool pack) {
+      const magnitude_t u = (2.f * column / (width - 1) - 1.f) * one;
+      const magnitude_t v = (1.f * row / (height - 1)) * one;
+      const auto square = scalar_value (u * u);
+      const auto sweep = std::min (1.f, row * .25f);
+      const auto skirt = std::clamp ((row - 7) / 9.f, 0.f, 1.f);
+      const radians_t fold =
+        (3.3f * scalar_value (u) + .36f * scalar_value (v)) * PI * u::rad;
+      const auto pleat =
+        (.013f + .023f * scalar_value (v)) * u::m * libm::cos (fold) * sweep;
+      const auto x = (.265f + .034f * std::min (1.f, row * .5f) -
+                      .034f * std::min (1.f, row / 7.f) + .145f * skirt) *
+                     u::m;
+      auto y = (.101f - 1.13f * scalar_value (v)) * u::m;
+      auto back = (.101f + .126f * sweep + .048f * skirt) * u::m;
+      if (pack) {
+        const auto arc = sweep * 1.32f * u::rad;
+        y = (.101f - .093f * sweep * sweep * sweep -
+             .083f * std::max (0, row - 4)) *
+            u::m;
+        back = (.101f + .328f * libm::sin (arc)) * u::m;
+      }
+      // Wrap forward around the sleeve caps, gathering the outer
+      // panels beside the bag before flaring them below the belt.
+      y += square *
+           (-.021f - .085f * sweep + .151f * skirt - .023f * square * square) *
+           u::m;
+      back +=
+        pleat - square *
+                  (.157f + (pack ? .035f : -.053f) * sweep - .067f * skirt) *
+                  u::m;
+      return displacement (x * scalar_value (u), y, -back);
+    }
+
+    struct Capsule {
+      displacement_t a {}, b {};
+      meters_t radius {};
+    };
+
+    // All persistent positions are relative to the hips, in world axes.
+    // Velocities remain inertial. Rebasing does not inject a gust.
+    struct Frame {
+      position_t root {}, origin {};
+      displacement_t shoulders {};
+      direction_t right, up, forward;
+      std::array<displacement_t, 4> ties {};
+      std::array<Capsule, max_contacts> contacts {};
+      int used = 0;
+
+      displacement_t fit (const displacement_t& pattern) const {
+        return shoulders + along (right, x_of (pattern)) +
+               along (up, y_of (pattern)) + along (forward, z_of (pattern));
+      }
+
+      Frame (const AvatarSkeleton& k, const ClothInput& input)
+          : root (k.pelvis), origin (input.origin) {
+        const auto local = [&] (const position_t& p) {
+          return between (p, root);
+        };
+        const auto add =
+          [&] (displacement_t a, displacement_t b, meters_t radius) {
+            if (used < int (contacts.size ()) && radius > meters_t {})
+              contacts[used++] = { a, b, radius };
+          };
+        forward = k.chest_forward;
+        up = k.chest_up;
+        right = unit (cross (up, forward), k.right);
+        shoulders = (local (k.shoulder[0]) + local (k.shoulder[1])) * .5f;
+        const bool shell = k.full_face_helmet;
+        ties[0] = local (k.neck) -
+                  along (k.head_forward, (shell ? .077f : .084f) * u::m) +
+                  along (k.head_up, (shell ? .045f : .209f) * u::m);
+        ties[1] = local (k.waist);
+        for (int i = 0; i < 2; ++i)
+          ties[i + 2] =
+            local (k.shoulder[i]) + between (k.elbow[i], k.shoulder[i]) * .63f;
+        if (!input.cloak)
+          return;
+        add ({}, local (k.chest), .188f * u::m);
+        add (local (k.shoulder[0]), local (k.shoulder[1]), .109f * u::m);
+        if (input.backpack) {
+          // Same chest frame and rolling pack pivot as figure.cc.
+          // Fit the padded lid, pocket flaps, map case and bedroll,
+          // including enough clearance for the edges between particles.
+          const auto spine = unit (between (k.neck, k.chest), up);
+          const auto rib = unit (cross (spine, forward), right);
+          const auto face = unit (cross (rib, spine), forward);
+          const auto c = libm::cos (k.pack_roll);
+          const auto s = libm::sin (k.pack_roll);
+          const auto across = rib * c + spine * s;
+          const auto rise = spine * c - rib * s;
+          const auto pivot = local (k.chest) + along (spine, .15f * u::m) +
+                             along (up, k.pack_lift);
+          const auto lid =
+            pivot - along (rise, .027f * u::m) - along (face, .237f * u::m);
+          const auto top = lid - along (rise, .065f * u::m);
+          const auto low =
+            pivot - along (rise, .453f * u::m) - along (face, .25f * u::m);
+          add (lid - along (across, .126f * u::m),
+               lid + along (across, .126f * u::m),
+               .122f * u::m);
+          for (int side : { -1, 1 }) {
+            const auto pocket = along (across, side * .11f * u::m);
+            add (top + pocket, low + pocket, .145f * u::m);
+          }
+          add (top - along (face, .038f * u::m),
+               low - along (face, .035f * u::m),
+               .154f * u::m);
+          add (low - along (across, .17f * u::m),
+               low + along (across, .17f * u::m),
+               .098f * u::m);
+        }
+        for (int i = 0; i < 2; ++i) {
+          add (local (k.shoulder[i]), local (k.elbow[i]), .083f * u::m);
+          add (local (k.elbow[i]), local (k.wrist[i]), .061f * u::m);
+          add (local (k.hip[i]), local (k.knee[i]), .112f * u::m);
+          add (local (k.knee[i]), local (k.ankle[i]), .078f * u::m);
+        }
+        if ((input.seated || input.riding) && input.obstacles.empty ()) {
+          auto seat = -along (k.up, .172f * u::m);
+          add (seat - along (k.forward, .32f * u::m),
+               seat + along (k.forward, .14f * u::m),
+               .157f * u::m);
+        }
+        for (const auto& c : input.obstacles)
+          add (local (c.a), local (c.b), c.radius);
+      }
+    };
+
+    // The small pieces follow a damped mass at the tie. Solve the
+    // spring implicitly, so a sudden swing of a sleeve stays bounded.
+    struct Trim {
+      displacement_t offset {};
+      velocity_t speed {};
+
+      void follow (seconds_t dt,
+                   velocity_t anchor,
+                   velocity_t wind,
+                   per_second_t frequency,
+                   meters_t limit) {
+        const auto k = frequency * dt;
+        const auto air = (wind - anchor) * scalar_value (2.f / u::s * dt);
+        const auto restore =
+          quantity_cast<isq::velocity> (offset * frequency * frequency * dt);
+        const auto relative = (speed - anchor + air - restore) /
+                              (1.f + scalar_value (k * (1.45f * one + k)));
+        speed = relative + anchor;
+        offset = bounded (
+          offset + quantity_cast<isq::displacement> (relative * dt), limit);
+      }
+
+      void trail (seconds_t dt,
+                  velocity_t anchor,
+                  velocity_t air,
+                  blend_weight_t wet,
+                  bool underwater) {
+        // A pendulum has no radial velocity. Project both position
+        // and speed after integration to prevent length creep.
+        const auto damp = (underwater ? 14.f : 3.8f) / u::s;
+        const auto drag =
+          (underwater ? 7.f : 1.17f - .5f * wet.numerical_value_in (one)) /
+          u::s;
+        velocity_t v =
+          (speed - anchor) * std::exp (-scalar_value (damp * dt)) +
+          (air - speed) * scalar_value (drag * dt) +
+          along_speed (down, standard_gravity * dt * (underwater ? -.1f : 1.f));
+        auto radial = unit (along (down, lock_length) + offset +
+                              quantity_cast<isq::displacement> (v * dt),
+                            down);
+        // The tie resists folding up against the back of the head.
+        // Keep the tip inside a sixty-degree cone around vertical.
+        if (dot (radial, down).numerical_value_in (one) < .5f) {
+          const auto horizontal =
+            unit (radial - down * dot (radial, down).numerical_value_in (one),
+                  unit_direction (Vec3 (0, 0, -1)));
+          radial = down * .5f + horizontal * std::sqrt (.75f);
+          const auto out = horizontal * .5f - down * std::sqrt (.75f);
+          v -= along_speed (out, std::max (component (v, out), speed_t {}));
+        }
+        offset = along (radial, lock_length) - along (down, lock_length);
+        speed = anchor + v - along_speed (radial, component (v, radial));
+      }
+    };
+
+    struct Particle {
+      displacement_t x {};
+      velocity_t v {};
+    };
+
+    struct Link {
+      int a, b;
+      meters_t rest;
+      // Equal mass XPBD, the square is compliance times particle mass.
+      seconds_t softness;
+      meters_t lambda {};
+    };
+
+    struct Panel {
+      static constexpr int yoke_size = 4 * width;
+      std::array<Particle, count> points {};
+      std::array<displacement_t, yoke_size> yoke {};
+      std::array<meters_t, count> reach {};
+      std::vector<Link> links;
+
+      Panel (const Frame& pose, bool pack) {
+        for (int i = 0; i < count; ++i) {
+          const auto cut = pattern (i / width, i % width, pack);
+          points[i].x = pose.fit (cut);
+          if (i < yoke_size)
+            yoke[i] = cut;
+        }
+        links.reserve (count * 6);
+        for (int i = 0; i < count; ++i) {
+          const auto link = [&] (int j, seconds_t softness) {
+            if (i >= width || j >= width)
+              links.push_back (
+                { i, j, (points[i].x - points[j].x).magnitude (), softness });
+          };
+          // Warp, weft, both shear diagonals and softer bending
+          // springs across each pair of neighbouring triangles.
+          if (i >= width) {
+            link (i - width, .00045f * u::s);
+            reach[i] = reach[i - width] + 1.046f * links.back ().rest;
+          }
+          if (i % width)
+            link (i - 1, .00065f * u::s);
+          if (i % width && i >= width) {
+            link (i - width - 1, .003f * u::s);
+            links.push_back (
+              { i - 1,
+                i - width,
+                (points[i - 1].x - points[i - width].x).magnitude (),
+                .003f * u::s });
+          }
+          if (i >= 2 * width)
+            link (i - 2 * width, .012f * u::s);
+          if (i % width >= 2)
+            link (i - 2, .009f * u::s);
+        }
+      }
+
+      direction_t normal (int i, direction_t fallback) const {
+        const int col = i % width;
+        const auto right =
+          points[col < width - 1 ? i + 1 : i].x - points[col ? i - 1 : i].x;
+        const auto down = points[std::min (i + width, count - width + col)].x -
+                          points[std::max (i - width, col)].x;
+        return unit (cross (right, down), fallback);
+      }
+
+      void constrain (Link& link, seconds_t dt) {
+        auto& a = points[link.a].x;
+        auto& b = points[link.b].x;
+        const auto arm = b - a;
+        const meters_t length = arm.magnitude ();
+        if (length < .00001f * u::m)
+          return;
+        const auto alpha = (link.softness / dt) * (link.softness / dt);
+        const int free = int (link.a >= width) + int (link.b >= width);
+        const meters_t dl =
+          (link.rest - length - link.lambda * scalar_value (alpha)) /
+          (free + scalar_value (alpha));
+        link.lambda += dl;
+        const auto correction = arm * scalar_value (dl / length);
+        if (link.a >= width)
+          a -= correction;
+        if (link.b >= width)
+          b += correction;
+      }
+    };
+
+    // The near end of a capsule may be the far end of another. Reapply
+    // contact between constraint sweeps so a seam never pulls through.
+    struct Contact {
+      displacement_t a;
+      direction_t axis;
+      meters_t radius, length;
+
+      void project (displacement_t& p, direction_t back) const {
+        const auto d = p - a;
+        const meters_t t = dot (d, axis).numerical_value_in (u::m) * u::m;
+        const auto delta =
+          d - along (axis, std::clamp (t, meters_t {}, length));
+        if (dot (delta, delta).numerical_value_in (u::m * u::m) <
+            meters_value (radius) * meters_value (radius))
+          p += along (unit (delta, back), radius) - delta;
+      }
+    };
+
+    // Air is sheltered behind the shoulders. Eddies leaving the two
+    // shoulders alternately lift and twist the panel. Convect their
+    // pressure downstream at half the free stream speed. The solver
+    // sees only the air velocity, never a prescribed ripple in the hem.
+    struct Wake {
+      velocity_t lift {}, twist {};
+
+      Wake (const Frame& pose,
+            speed_t headwind,
+            seconds_t time,
+            meters_t distance) {
+        if (headwind <= speed_t {})
+          return;
+        const auto speed = std::min (headwind, 16.f * u::m / u::s);
+        const auto gust =
+          speed * .188f *
+          std::min (1.f, scalar_value (speed / (7.f * u::m / u::s)));
+        const auto lag = distance / std::max (speed * .5f, 2.f * u::m / u::s);
+        const auto t = time - lag;
+        const auto wave = [&] (radians_per_second_t frequency) {
+          return libm::sin (t * frequency);
+        };
+        const auto broad = wave (8.3f * u::rad / u::s);
+        const auto ripple = wave (14.1f * u::rad / u::s);
+        const auto alternating = wave (11.4f * u::rad / u::s);
+        lift = along_speed (pose.up, gust * (.74f * broad + .37f * ripple)) +
+               along_speed (pose.right, gust * .39f * alternating);
+        twist = along_speed (pose.up, gust * .63f * alternating);
+      }
+    };
+
+    void advance (Panel& panel,
+                  const Frame& prev,
+                  const Frame& next,
+                  const ClothInput& input,
+                  const displacement_t& travel,
+                  seconds_t dt,
+                  seconds_t time,
+                  proportion_t t) {
+      auto& points = panel.points;
+      const auto fraction = t.numerical_value_in (one);
+      const auto wet = input.wetness.numerical_value_in (one);
+      const auto water = input.submerged;
+      const auto drag = (water ? 4.5f : .91f - .51f * wet) / u::m;
+      const auto gravity = standard_gravity * (water ? -.16f : 1.f);
+      const velocity_t root_velocity =
+        quantity_cast<isq::velocity> (travel / dt);
+      const speed_t stream = (input.wind - root_velocity).magnitude ();
+      const auto damping =
+        (water ? 9.f : 3.7f + 2.8f * wet) / u::s + stream * (.19f / u::m);
+      const auto inertia = std::exp (-scalar_value (damping * dt));
+      const auto headwind =
+        water ? speed_t {}
+              : component (root_velocity - input.wind, next.forward);
+      std::array<displacement_t, count> old;
+      for (int i = 0; i < count; ++i)
+        old[i] = points[i].x;
+
+      // Pressure is normal to the cloth. A streaming cloak spills the
+      // wind whereas a crosswind can fill it like a sail. Saturate the
+      // impulse against relative air speed even at motorcycle speeds.
+      for (int row = 1; row < height; ++row) {
+        const auto station = row * width;
+        const Wake wake (
+          next, headwind, time, panel.reach[station + width / 2]);
+        for (int col = 0; col < width; ++col) {
+          const auto i = station + col;
+          const direction_t n = panel.normal (i, -next.forward);
+          auto& v = points[i].v;
+          const auto air = input.wind + wake.lift +
+                           wake.twist * (2.f * col / (width - 1) - 1.f);
+          const auto normal_speed = component (air - v, n);
+          const auto flow = scalar_value (normal_speed / (14.f * u::m / u::s));
+          const speed_t incident = normal_speed / std::sqrt (1.f + flow * flow);
+          const auto pressure = drag * abs (incident) * dt;
+          v += along_speed (
+            n, incident * (1.f - std::exp (-scalar_value (pressure))));
+          v += along_speed (down, gravity * dt);
+          v = root_velocity + (v - root_velocity) * inertia;
+        }
+      }
+      for (int i = width; i < count; ++i)
+        points[i].x +=
+          quantity_cast<isq::displacement> (points[i].v * dt) - travel;
+      // Move pins and collision volumes through all the intermediate
+      // poses. Jumping straight to the last pose gives a spurious kick.
+      const auto lerp = [&] (displacement_t a, displacement_t b) {
+        return a + (b - a) * fraction;
+      };
+      std::array<displacement_t, Panel::yoke_size> yoke;
+      for (int i = 0; i < Panel::yoke_size; ++i)
+        yoke[i] = lerp (prev.fit (panel.yoke[i]), next.fit (panel.yoke[i]));
+      for (int i = 0; i < width; ++i)
+        points[i].x = yoke[i];
+      std::array<Contact, max_contacts> contacts;
+      for (int i = 0; i < next.used; ++i) {
+        const auto& b = next.contacts[i];
+        // A vehicle can swap its own contacts for the generic seat
+        // during boarding. Never sweep between unrelated obstacles.
+        const auto& a = prev.used == next.used ? prev.contacts[i] : b;
+        const auto anchor = lerp (a.a, b.a);
+        const auto axis = lerp (a.b, b.b) - anchor;
+        contacts[i] = {
+          anchor, unit (axis, down), b.radius, axis.magnitude ()
+        };
+      }
+
+      for (auto& link : panel.links)
+        link.lambda = {};
+      for (int pass = 0; pass < 5; ++pass) {
+        // Alternate the sweep to keep the weave from biasing one side.
+        if (pass % 2 == 0) {
+          for (auto& link : panel.links)
+            panel.constrain (link, dt);
+        } else {
+          for (auto it = panel.links.rbegin (); it != panel.links.rend (); ++it)
+            panel.constrain (*it, dt);
+        }
+        if (pass % 2 == 0)
+          for (int i = width; i < count; ++i) {
+            // A fast rider can exhaust a short solver budget before
+            // tension reaches the hem. A strip cannot extend further
+            // than the sum of its warp lengths.
+            const auto pin = points[i % width].x;
+            points[i].x = pin + bounded (points[i].x - pin, panel.reach[i]);
+            // A lined yoke fastened to the pack straps has less give
+            // near the collar. Ease out the tether over the bag lid.
+            if (i < Panel::yoke_size && input.backpack) {
+              const int row = i / width;
+              points[i].x =
+                yoke[i] + bounded (points[i].x - yoke[i],
+                                   (.006f + .005f * row * row) * u::m);
+            }
+            for (int j = 0; j < next.used; ++j)
+              contacts[j].project (points[i].x, -next.forward);
+          }
+      }
+      // Recover velocity from the constrained motion, including contact.
+      const speed_t limit = 18.f * u::m / u::s;
+      for (int i = width; i < count; ++i) {
+        const auto relative = bounded (points[i].x - old[i], limit * dt);
+        points[i].v =
+          root_velocity + quantity_cast<isq::velocity> (relative / dt);
+      }
+    }
+  }
+
+  struct Cloth::Simulation {
+    cloth_sim::Frame pose;
+    seconds_t time;
+    velocity_t speed {};
+    blend_weight_t wet;
+    bool backpack;
+    std::array<cloth_sim::Trim, 4> ties {};
+    std::unique_ptr<cloth_sim::Panel> panel;
+
+    Simulation (const cloth_sim::Frame& frame, const ClothInput& input)
+        : pose (frame), time (input.time), wet (input.wetness),
+          backpack (input.backpack) {
+      if (input.cloak) {
+        panel = std::make_unique<cloth_sim::Panel> (frame, backpack);
+        // Seat the cloth against the body before drawing its first frame.
+        for (int i = 0; i < 4; ++i)
+          cloth_sim::advance (*panel,
+                              pose,
+                              pose,
+                              input,
+                              {},
+                              (1.f / 120.f) * u::s,
+                              input.time,
+                              1.f * proportion[one]);
+      }
+    }
+  };
+
+  Cloth::Cloth () = default;
+  Cloth::~Cloth () = default;
+  Cloth::Cloth (Cloth&&) noexcept = default;
+  Cloth& Cloth::operator= (Cloth&&) noexcept = default;
+
+  void Cloth::reset () {
+    m_sim.reset ();
+  }
+
+  void Cloth::step (const AvatarSkeleton& pose, const ClothInput& input) {
+    using namespace cloth_sim;
+    const Frame current (pose, input);
+    const auto elapsed = m_sim ? input.time - m_sim->time : seconds_t {};
+    displacement_t travel {};
+    if (m_sim)
+      travel = between (current.origin, m_sim->pose.origin) +
+               between (current.root, m_sim->pose.root);
+    if (!m_sim || elapsed < seconds_t {} || elapsed > .20f * u::s ||
+        bool (m_sim->panel) != input.cloak ||
+        (input.cloak && m_sim->backpack != input.backpack) ||
+        travel.magnitude () > .6f * u::m + elapsed * (72.f * u::m / u::s)) {
+      m_sim = std::make_unique<Simulation> (current, input);
+      return;
+    }
+    if (elapsed < .00001f * u::s)
+      return;
+    auto& old = m_sim->pose;
+    // A cut to a moving vehicle can introduce an entire cruising speed
+    // in one frame. Carry the cloth with that discontinuity. Ordinary
+    // acceleration still reaches the fabric through its actual pins.
+    const auto speed = quantity_cast<isq::velocity> (travel / elapsed);
+    const auto impulse = speed - m_sim->speed;
+    m_sim->speed = speed;
+    constexpr speed_t limit = 4.f * u::m / u::s;
+    if (impulse.magnitude () > limit) {
+      const auto shift =
+        impulse * (1.f - scalar_value (limit / impulse.magnitude ()));
+      for (auto& tie : m_sim->ties)
+        tie.speed += shift;
+      if (m_sim->panel)
+        for (auto& p : m_sim->panel->points)
+          p.v += shift;
+    }
+    const int steps = std::clamp (
+      int (std::ceil (seconds_value (elapsed) * 120.f - .0001f)), 1, 24);
+    const auto dt = elapsed / steps;
+    for (int s = 1; s <= steps; ++s) {
+      const auto time = input.time - dt * (steps - s);
+      for (int i = 0; i < 4; ++i) {
+        auto& tie = m_sim->ties[i];
+        const auto anchor = quantity_cast<isq::velocity> (
+          (travel + current.ties[i] - old.ties[i]) / elapsed);
+        if (i == 0) {
+          const auto headwind =
+            input.submerged ? speed_t {}
+                            : component (speed - input.wind, current.forward);
+          const Wake wake (current, headwind, time, .24f * u::m);
+          tie.trail (
+            dt, anchor, input.wind + wake.lift, input.wetness, input.submerged);
+        } else
+          tie.follow (dt,
+                      anchor,
+                      input.wind,
+                      (i == 1 ? 32.f : 43.f) / u::s,
+                      (i == 1 ? .05f : .03f) * u::m);
+      }
+      if (m_sim->panel)
+        advance (*m_sim->panel,
+                 old,
+                 current,
+                 input,
+                 travel / steps,
+                 dt,
+                 time,
+                 (float (s) / steps) * proportion[one]);
+    }
+    m_sim->time = input.time;
+    m_sim->wet = input.wetness;
+    old = current;
+  }
+
+  displacement_t Cloth::hair () const {
+    return m_sim ? m_sim->ties[0].offset : displacement_t {};
+  }
+
+  displacement_t Cloth::hem () const {
+    return m_sim ? m_sim->ties[1].offset : displacement_t {};
+  }
+
+  displacement_t Cloth::cuff (int side) const {
+    return m_sim ? m_sim->ties.at (side + 2).offset : displacement_t {};
+  }
+
+  position_t Cloth::point (int row, int column) const {
+    if (!m_sim || !m_sim->panel)
+      return {};
+    return m_sim->pose.root +
+           quantity_cast<isq::position_vector> (
+             m_sim->panel->points.at (row * columns + column).x);
+  }
+
+  void Cloth::draw (render::DrawList& dl, DisplayColor color) const {
+    using namespace cloth_sim;
+    if (!m_sim || !m_sim->panel)
+      return;
+    const auto& panel = *m_sim->panel;
+    const auto wet = m_sim->wet.numerical_value_in (one);
+    const auto lining =
+      mix_display (color, { .10f, .13f, .16f }, .54f * blend_weight[one]);
+    const auto trim =
+      mix_display (color, { .97f, .72f, .34f }, .60f * blend_weight[one]);
+    std::array<direction_t, count> normals;
+    for (int i = 0; i < count; ++i)
+      normals[i] = panel.normal (i, -m_sim->pose.forward);
+    // Two faces of the same woven panel. Fold the lining back around
+    // the perimeter to make the thickness of the bound edge visible.
+    dl.begin (render::Prim::Triangles);
+    const auto put = [&] (int i,
+                          int face,
+                          DisplayColor fabric,
+                          proportion_t toward = {},
+                          const direction_t* edge_normal = nullptr) {
+      const auto row = i / columns;
+      const auto column = i % columns;
+      const auto edge = row == rows - 1 || !column || column == columns - 1;
+      auto n = normals[i] * float (face);
+      const auto thickness = (edge ? .0045f : .002f) * u::m;
+      auto p = panel.points[i].x + along (n, thickness);
+      if (toward != proportion_t {}) {
+        const auto j = i + columns;
+        const auto m = normals[j] * float (face);
+        const auto t = toward.numerical_value_in (one);
+        p += (panel.points[j].x + along (m, .0045f * u::m) - p) * t;
+        n = unit (n + (m - n) * t, n);
+      }
+      const auto depth = (.90f + .10f * row / (rows - 1)) * (1.f - .27f * wet);
+      dl.color (scale_display (fabric, depth * scale_factor[one]));
+      dl.normal (direction_value (edge_normal ? *edge_normal : n));
+      dl.vertex (m_sim->pose.root + quantity_cast<isq::position_vector> (p));
+    };
+    const auto bind = [&] (int a, int b) {
+      const auto outward = unit (
+        cross (panel.points[b].x - panel.points[a].x, normals[a] + normals[b]),
+        normals[a]);
+      put (a, 1, trim, {}, &outward);
+      put (a, -1, trim, {}, &outward);
+      put (b, -1, trim, {}, &outward);
+      put (a, 1, trim, {}, &outward);
+      put (b, -1, trim, {}, &outward);
+      put (b, 1, trim, {}, &outward);
+    };
+    for (int r = 0; r < rows - 1; ++r) {
+      for (int c = 0; c < columns - 1; ++c) {
+        const int a = r * columns + c, b = a + columns;
+        for (int side : { 1, -1 }) {
+          if (r == rows - 2) {
+            // Weave a narrow ochre stripe into the doubled hem.
+            // Subdivide the panel itself so the stripe cannot flicker.
+            proportion_t start {};
+            const auto band = [&] (proportion_t end, DisplayColor dye) {
+              if (side == -1)
+                dye = lining;
+              put (a, side, dye, start);
+              if (side == 1) {
+                put (a + 1, side, dye, start);
+                put (a, side, dye, end);
+                put (a, side, dye, end);
+                put (a + 1, side, dye, start);
+              } else {
+                put (a, side, dye, end);
+                put (a + 1, side, dye, start);
+                put (a + 1, side, dye, start);
+                put (a, side, dye, end);
+              }
+              put (a + 1, side, dye, end);
+              start = end;
+            };
+            band (.62f * proportion[one], color);
+            band (.74f * proportion[one], lining);
+            band (.84f * proportion[one], trim);
+            band (1.f * proportion[one], lining);
+            continue;
+          }
+          const int u = side == 1 ? a + 1 : b;
+          const int v = side == 1 ? b : a + 1;
+          const auto dye = side == 1 ? color : lining;
+          put (a, side, dye);
+          put (u, side, dye);
+          put (v, side, dye);
+          put (v, side, dye);
+          put (u, side, dye);
+          put (b + 1, side, dye);
+        }
+        if (!r)
+          bind (a, a + 1);
+        if (!c)
+          bind (b, a);
+        if (r == rows - 2)
+          bind (b + 1, b);
+        if (c == columns - 2)
+          bind (a + 1, b + 1);
+      }
+    }
+    dl.end ();
+  }
+}

@@ -332,6 +332,24 @@ namespace moppe {
         return;
       }
 
+      // Keep weather independent of where the camera points. Use the same
+      // wind bearing as the smoke and the windsock, stronger in a squall.
+      const auto& light = frame.lighting;
+      const auto clouds = light.cloudiness.numerical_value_in (one);
+      const auto rain = light.rain.numerical_value_in (one);
+      const auto sun = std::max (0.f, direction_value (light.sky_sun)[1]);
+      const auto breeze =
+        (1.7f + 4.8f * rain +
+         .55f * std::sin (seconds_value (light.time) * 1.12f)) *
+        u::m / u::s;
+      const auto air = m_wildfire.wind_direction (light.time);
+      const figure::ScopedWeather weather (
+        m_wardrobe,
+        { .rain = light.rain,
+          .sun = sun * (1.f - .84f * clouds) * proportion[one],
+          .wind = velocity (direction_value (air) * speed_value (breeze)) },
+        actors.preview_time.has_value ());
+
       // Soft blob shadows under the movers.
       draw_home_base_marker (m_world_dl);
       m_signs.draw (r,

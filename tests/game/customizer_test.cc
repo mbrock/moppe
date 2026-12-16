@@ -349,6 +349,7 @@ MOPPE_TEST (customization_randomize_produces_valid_indices) {
     MOPPE_CHECK (pc.avatar.facial_hair < FacialHair::Count);
     MOPPE_CHECK (pc.avatar.eyewear < Eyewear::Count);
     MOPPE_CHECK (pc.avatar.neckerchief < Neckerchief::Count);
+    MOPPE_CHECK (pc.avatar.cloak < Cloak::Count);
 
     pc.vehicle.randomize (seed * 37u);
     MOPPE_CHECK (pc.vehicle.active ().paint <
@@ -442,6 +443,8 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   MOPPE_CHECK (clothes.avatar.physique == Physique::Lean);
   MOPPE_CHECK (clothes.avatar.neckerchief == Neckerchief::Ember);
   tap (Key::Up);
+  MOPPE_CHECK (tap (Key::Right).avatar_changed);
+  MOPPE_CHECK (clothes.avatar.cloak == Cloak::Pine);
   screen.tick (.8f * u::s);
   FrameView frame {};
   frame.actors.walker = walker_pose (session.walker ());

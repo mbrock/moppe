@@ -4,6 +4,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/fire_truck_render.hh>
+#include <moppe/game/garments.hh>
 #include <moppe/game/glider_render.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/parachute_render.hh>
@@ -78,6 +79,32 @@ namespace moppe::game {
     const figure::ScopedStream stream (r, player.owner_slot, time);
     const figure::ScopedAvatar avatar_guard (player.avatar_style);
     const figure::ScopedHeadless headless_guard (player.headless);
+    std::optional<position_t> wearer;
+    bool indoors = false, seated = false;
+    if (player.walker) {
+      wearer = player.walker->position;
+    } else if (player.fleet) {
+      for (std::size_t i = 0; i < player.riders.size (); ++i) {
+        if (!player.riders[i].driver)
+          continue;
+        const auto m = static_cast<Machine> (i);
+        wearer = visit (*player.fleet, m, [] (Machine, const auto& pose) {
+          return pose.position;
+        });
+        seated = !player.riders[i].boarding;
+        indoors = seated && m != Machine::bike && m != Machine::long_john &&
+                  m != Machine::mountain_bike && m != Machine::snowmobile &&
+                  m != Machine::jet_ski && m != Machine::boat;
+        break;
+      }
+    }
+    const figure::ScopedGarments clothing (player.owner_slot,
+                                           time,
+                                           wearer,
+                                           player.walker &&
+                                             player.walker->swimming,
+                                           indoors,
+                                           seated);
 
     if (player.fleet) {
       draw_fleet ({ .r = r,

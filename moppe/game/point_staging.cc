@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <string_view>
 
 namespace moppe::game {
   // Pick a real patch with a clear approach and a clearing beyond it.
@@ -172,10 +173,16 @@ namespace moppe::game {
     const auto elapsed = m_point.age - 4.f * u::s;
     if (elapsed < seconds_t {} || elapsed >= m_point.intro)
       return;
+    static const std::string_view detail = [] {
+      const auto* name = environment ("MOPPE_CRUISE_DETAIL");
+      return std::string_view (name ? name : "");
+    }();
+    const bool cloth = (detail == "cloak" || detail == "reverse") &&
+                       logic ().m_doing == Doing::driving (Machine::bike);
     const auto t = scalar_value (elapsed / m_point.intro);
     const auto rise = smoothstep (0.f, .205f, t);
     const auto swing = smoothstep (.14f, .93f, t);
-    const auto handoff = smoothstep (.7f, 1.f, t);
+    const auto handoff = smoothstep (cloth ? .82f : .7f, 1.f, t);
     const auto tall = input.aspect < 1.f * aspect_ratio[one];
 
     // Use the damped orbit heading so the dolly rides through small
@@ -185,33 +192,44 @@ namespace moppe::game {
     const auto ahead = s.orbit.value_or (s.subject_heading ());
     const auto axis = direction_value (ahead);
     const auto side = unit_direction (Vec3 (axis[2], 0, -axis[0]));
-    const auto angle = .19f + (PI - .19f) * swing;
-    const auto radius =
-      ((tall ? 8.95f : 6.35f) + 5.2f * (1.f - smoothstep (.1f, .46f, t)) +
-       2.6f * smoothstep (.56f, .9f, t)) *
-      u::m;
+    // Let the hem and the hair beneath the helmet fill the picture.
+    // Cross the profile slowly, then settle behind the near shoulder.
+    const auto around = smoothstep (0.f, .91f, t);
+    const auto angle =
+      cloth ? (detail == "reverse" ? -1.f : 1.f) * (1.09f + 1.13f * around)
+            : .19f + (PI - .19f) * swing;
+    const auto radius = cloth ? ((tall ? 3.8f : 2.8f) + .4f * around) * u::m
+                              : ((tall ? 8.95f : 6.35f) +
+                                 5.2f * (1.f - smoothstep (.1f, .46f, t)) +
+                                 2.6f * smoothstep (.56f, .9f, t)) *
+                                  u::m;
     // Keep the dolly and its target in the vehicle frame. Rounding them
     // to separate positions at 70 km makes the helmet skip a few pixels.
     const auto sweep = along (ahead, radius * std::cos (angle)) +
                        along (side, radius * std::sin (angle));
     const auto track = pointing_detail::offset (car, sweep);
     const auto height =
-      (.69f + .55f * rise + 2.1f * smoothstep (.54f, .9f, t)) * u::m;
+      cloth ? (1.10f + .60f * around) * u::m
+            : (.69f + .55f * rise + 2.1f * smoothstep (.54f, .9f, t)) * u::m;
     const auto floor = world_ground ().on_ground (plan (track));
     const auto ground = y_of (floor) - y_of (car);
-    const auto level = ground * (1.f - smoothstep (.22f, .47f, t));
+    const auto level =
+      cloth ? meters_t {} : ground * (1.f - smoothstep (.22f, .47f, t));
     const auto eye =
       displacement (x_of (sweep),
                     std::max (ground + .5f * u::m, level + height),
                     z_of (sweep));
     const auto up = unit_direction (Vec3 (0, 1, 0));
-    const auto look =
-      direction_value (direction_of (along (up, .93f * u::m) - eye));
-    const auto tilted = normalized (look + Vec3 (0, -.273f * (1.f - rise), 0));
+    const auto look = direction_value (
+      direction_of (along (up, (cloth ? .985f : .93f) * u::m) -
+                    along (ahead, (cloth ? .30f : 0.f) * u::m) - eye));
+    const auto tilted =
+      cloth ? look : normalized (look + Vec3 (0, -.273f * (1.f - rise), 0));
 
     auto& camera = input.selected_camera;
     const auto play = gameplay_field_of_view (input);
-    const auto lens = (tall ? 59.f : 34.f) * u::deg;
+    const auto lens =
+      (cloth ? (tall ? 47.f : 33.f) : (tall ? 59.f : 34.f)) * u::deg;
     const auto ray = normalized (tilted * (1.f - handoff) +
                                  direction_value (camera.forward) * handoff);
     const auto chase =

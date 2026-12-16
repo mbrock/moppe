@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string_view>
 
 using namespace moppe;
 
@@ -129,6 +130,86 @@ MOPPE_TEST (figure_closes_the_lids_and_carries_the_beard_with_the_jaw) {
   MOPPE_CHECK (drop (model::jaw) > .010f * u::m);
   MOPPE_CHECK (drop (model::beard) > .010f * u::m);
   MOPPE_CHECK (drop (model::goatee) > .010f * u::m);
+}
+
+MOPPE_TEST (figure_keeps_the_collar_and_hair_tie_pinned_in_wind) {
+  namespace model = game::hiker_model;
+  auto k = game::pose_avatar (game::WalkerPose {}, 0.f * u::s);
+  std::vector<Vec3> rest, posed, normals;
+  game::figure::skin (k, rest, normals);
+  k.hem_sway = displacement (Vec3 (.028f, .01f, 0));
+  k.sleeve_sway[1] = displacement (Vec3 (0, .01f, .024f));
+  k.hair_trail = displacement (Vec3 (.10f, .26f, -.30f));
+  game::figure::skin (k, posed, normals);
+  const auto drift = [&] (const auto& part, auto match) {
+    meters_t most {};
+    for (auto i = part.first_vertex; i < part.first_vertex + part.vertex_count;
+         ++i) {
+      if (match (rest_point (i)))
+        most = std::max (most, length (posed[i] - rest[i]) * u::m);
+      MOPPE_CHECK_NEAR (length (normals[i]), 1.f, .001f);
+    }
+    return most;
+  };
+  const auto all = [] (const Vec3&) { return true; };
+  const auto collar = [] (const Vec3& p) { return p[1] > 1.30f; };
+  const auto left = [] (const Vec3& p) { return p[0] < 0.f; };
+  MOPPE_CHECK (drift (model::clothes, all) > .015f * u::m);
+  MOPPE_CHECK (drift (model::clothes, collar) == meters_t {});
+  MOPPE_CHECK (drift (model::arms, all) > .013f * u::m);
+  MOPPE_CHECK (drift (model::arms, left) == meters_t {});
+  MOPPE_CHECK (drift (model::fingers, all) == meters_t {});
+  MOPPE_CHECK (drift (model::long_hair, all) == meters_t {});
+  MOPPE_CHECK (drift (model::tresses, all) > .10f * u::m);
+}
+
+MOPPE_TEST (figure_long_hair_shows_only_the_tail_under_a_helmet) {
+  namespace model = game::hiker_model;
+  auto k = game::pose_avatar (game::WalkerPose {}, 0.f * u::s);
+  game::AvatarCustomization style;
+  const game::figure::ScopedAvatar wardrobe (&style);
+  const auto corners = [&] (game::HairStyle cut) {
+    render::DrawList dl;
+    style.hairstyle = cut;
+    game::figure::draw (dl, k);
+    return dl.vertices ().size ();
+  };
+  using enum game::HairStyle;
+  MOPPE_CHECK (
+    corners (Long) + model::bun.triangle_count * 3 ==
+    corners (Tied) +
+      (model::long_hair.triangle_count + model::tresses.triangle_count) * 3);
+  k.full_face_helmet = true;
+  MOPPE_CHECK (corners (Long) ==
+               corners (Tied) + model::tresses.triangle_count * 3);
+  const game::figure::ScopedHeadless camera (true);
+  MOPPE_CHECK (corners (Long) == corners (Tied));
+}
+
+MOPPE_TEST (figure_wet_fabric_darkens_without_repainting_the_next_rider) {
+  auto k = game::pose_avatar (game::WalkerPose {}, 0.f * u::s);
+  const auto jacket = [&] {
+    render::DrawList dl;
+    game::figure::draw (dl, k);
+    // Clothes occupy the first draw run. Sample a jacket face
+    // directly, skipping buttons and the folded placket.
+    const auto triangles = game::figure::triangles ();
+    const auto names = game::figure::colour_names ();
+    for (auto i = 0u; i < game::hiker_model::clothes.triangle_count; ++i)
+      if (std::string_view (names[triangles[i].colour]) == "jacket")
+        return dl.vertices ().at (i * 3);
+    return render::Vertex {};
+  };
+  const auto dry = jacket ();
+  k.wetness = 1.f * blend_weight[one];
+  const auto wet = jacket ();
+  MOPPE_CHECK (wet.color.r < dry.color.r);
+  MOPPE_CHECK (wet.surface.roughness < dry.surface.roughness);
+  MOPPE_CHECK (wet.surface.coat > dry.surface.coat);
+  k.wetness = {};
+  const auto again = jacket ();
+  MOPPE_CHECK (again.color.r == dry.color.r);
+  MOPPE_CHECK (again.surface.roughness == dry.surface.roughness);
 }
 
 MOPPE_TEST (figure_idle_keeps_submillimetre_motion_at_the_trailhead) {

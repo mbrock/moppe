@@ -151,6 +151,8 @@ namespace moppe {
         Swing cloth_pitch {}, cloth_sway {};
         seconds_t idle {};
         proportion_t adjusting_pack {};
+        // Fast recruitment and slow release of postural effort.
+        proportion_t tension {};
         Runners runners {};
       };
 
@@ -167,6 +169,12 @@ namespace moppe {
       // feet have braked it.
       void
       spawn (position_t pos, const direction_t& heading, velocity_t velocity);
+
+      // Carry a rider's brace through the first step off the bike.
+      // The usual on-foot response releases it as the body settles.
+      void inherit_brace (proportion_t effort) {
+        m_tension = effort;
+      }
 
       bool on_runners () const {
         return m_runners.equipped ();
@@ -309,6 +317,7 @@ namespace moppe {
       Swing m_cloth_pitch {}, m_cloth_sway {};
       seconds_t m_idle {};
       proportion_t m_adjusting_pack {};
+      proportion_t m_tension {};
       Runners m_runners {};
       position_t m_tether;
       meters_t m_tether_shortest {};

@@ -734,6 +734,7 @@ namespace moppe::game {
         mix (a.walker->cloth_sway, b.walker->cloth_sway, within);
       walker.adjusting_pack =
         mix (a.walker->adjusting_pack, b.walker->adjusting_pack, within);
+      walker.tension = mix (a.walker->tension, b.walker->tension, within);
       walker.bite = mix (a.walker->bite, b.walker->bite, within);
       if (a.pick_count == b.pick_count &&
           a.walker->pick_age <= b.walker->pick_age)

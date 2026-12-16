@@ -1,12 +1,16 @@
 #ifndef MOPPE_GAME_CADDY_RENDER_HH
 #define MOPPE_GAME_CADDY_RENDER_HH
 
+#include <moppe/game/cloth.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/jeep_render.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
 
 namespace moppe::game {
+  // The door, sill and rear jamb nearest the boarding driver.
+  std::array<ClothCollider, 4> caddy_obstacles (const CarPose& car, int side);
+
   // The Caddy (models/caddy.blend) as baked meshes drawn through the
   // renderer: the body, the hardtop, the tailgate shut on its hinge, the
   // glass, each wheel on its spring and the front pair turned with the
