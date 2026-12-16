@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/render/renderer.hh>
+#include <moppe/renderer/core/frustum.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -277,6 +278,7 @@ namespace moppe::nhal::detail {
       const float rx = row_length (view, 0), ry = row_length (view, 1),
                   rw = row_length (view, 3);
       const float rz = row_length (view, 2);
+      const auto [sx, sy] = core::frustum_radius_scale (view);
       // With a stand the shader transfers every size of tree inside
       // the same distance. The old four-pixel cutoff could drop an
       // entire tile of small crowns before their replacements appeared.
@@ -370,9 +372,11 @@ namespace moppe::nhal::detail {
             const auto visible = [&] (const Vec3& p) {
               const float radius = meters_value (tile_radius);
               const float w = clip (3, p);
+              const auto pad_x = radius * sx.numerical_value_in (one);
+              const auto pad_y = radius * sy.numerical_value_in (one);
               if (w + radius * (1 + rw) < 0 ||
-                  std::abs (clip (0, p)) > w + radius * (rx + rw) ||
-                  std::abs (clip (1, p)) > w + radius * (ry + rw))
+                  std::abs (clip (0, p)) > w + pad_x ||
+                  std::abs (clip (1, p)) > w + pad_y)
                 return false;
               if (shadow)
                 return clip (2, p) >= -rz * radius &&

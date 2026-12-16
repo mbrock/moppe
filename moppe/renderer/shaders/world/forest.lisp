@@ -13,7 +13,7 @@
        :components ((:xyz :quantity :world-position :unit :metre)))
       (world :vec4                 ; period xy, tiles per metre zw
        :components ((:xy :quantity :plan-extent :unit :metre)))
-      (cull :vec4)                 ; |row x|, |row y|, |row w|, scene height
+      (cull :vec4)                 ; side plane lengths xy, |row y|, scene height
       (edge-a :vec4)               ; receiver planes in focus space
       (edge-b :vec4)
       (tree-window :vec4)          ; near UV centre and inset zoom
@@ -66,7 +66,7 @@
     (+ root (vec3 (representation shift-x) 0.0 (representation shift-z)))))
 
 ;;; Focal pixel scale (2 * focal_px = scene_h / tan(fov_y / 2)), matching
-;;; forest-cull's cull.y * cull.w identically without extra uniforms.
+;;; forest-cull's cull.z * cull.w identically without extra uniforms.
 (define-shader-function frame-focal-scale (view-up temporal)
   (let* ((u (swizzle view-up :xyz)))
     (/ (swizzle temporal :y) (max (sqrt (dot u u)) 0.0001))))
@@ -349,7 +349,7 @@
                                (+ w (* radius (swizzle cull :y))))))
                (offset (- centre centre-of))
                (distance (max (sqrt (dot offset offset)) 0.6))
-               (focal-scale (* (swizzle cull :y) (swizzle cull :w)))
+               (focal-scale (* (swizzle cull :z) (swizzle cull :w)))
                (scale (/ focal-scale distance))
                (crown-pixels (* crown scale))
                (w-far (far-forest-handoff distance focal-scale)))
@@ -498,7 +498,7 @@
                  (centre (+ root (vec3 0.0 (* 0.52 height) 0.0)))
                  (c-off (- centre centre-of))
                  (c-dist (max (sqrt (dot c-off c-off)) 0.6))
-                 (focal-scale (* (swizzle cull :y) (swizzle cull :w)))
+                 (focal-scale (* (swizzle cull :z) (swizzle cull :w)))
                  (px (* (swizzle up-radius :w) (/ focal-scale c-dist)))
                  (has-xfade (> mark2 (uint 0)))
                  (tile-scale (swizzle (representation world) :zw))
@@ -627,6 +627,12 @@
                     (if pine pine-bark
                         (if fell fell-bark (vec3 0.80 0.78 0.72)))))))))
 
+;;; Settle before the folded boughs take over. Each frame has its own
+;;; fade: the motion vectors must include the camera crossing this band.
+(define-shader-function wind-weight (root camera)
+  (let* ((d (- root (swizzle camera :xyz))))
+    (- 1.0 (smoothstep 60.0 82.0 (sqrt (dot d d))))))
+
 ;;; Wind sways the crown about its base; the trunk only bends near the top.
 (define-shader-function wind-offset (world bend flutter time)
   (let* ((ph (+ (* (swizzle world :x) 0.043) (* (swizzle world :z) 0.051)))
@@ -719,19 +725,16 @@
          (crown-h (if is-card (smoothstep 0.25 0.96 rise) (swizzle v2 :y)))
          (bend (* 0.28 (* rise rise)))
          (flutter (* (swizzle v2 :z) 0.28))
-         ;; Settle before the first boughs take over so the two
-         ;; silhouettes overlap without lateral ghosting.
-         (to-root (- root (swizzle camera-position :xyz)))
-         (wind-fade (- 1.0 (smoothstep 60.0 82.0
-                                      (sqrt (dot to-root to-root)))))
+         (wind-fade (wind-weight root camera-position))
+         (prev-fade (wind-weight root previous-camera-position))
          (sway-now (if (> wind-fade 0.001)
                        (* (wind-offset point bend flutter
                                        (swizzle camera-position :w))
                           wind-fade)
                        (vec3 0.0 0.0 0.0)))
-         (sway-prev (if (> wind-fade 0.001)
+         (sway-prev (if (> prev-fade 0.001)
                         (* (wind-offset point bend flutter (swizzle relief :z))
-                           wind-fade)
+                           prev-fade)
                         (vec3 0.0 0.0 0.0)))
          (current (+ point sway-now))
          (current-rel (+ (- root (swizzle camera-position :xyz))
@@ -825,17 +828,19 @@
                    (* (swizzle line :xyz) (* 0.18 near)))))
     (vec4 slope shade)))
 
-;;; Open a soft window through foreground branches in a raised adventure
-;;; view. Clip w measures distance along the optical axis. Keep the whole
-;;; crown beyond the player and in all shadow passes. The temporal resolve
-;;; integrates coverage just as it does along the botanical LOD boundaries.
-(define-shader-function branch-cutaway (here depth)
+;;; Clear a sightline to the rider. Measure both axes in half-heights:
+;;; a full-width ellipse dissolved roadside trees at the edge of a wide
+;;; screen into conspicuous stipple as they swept past. Keep the clear
+;;; centre and ease in over more depth as the camera pulls back.
+(define-shader-function branch-cutaway (here depth temporal)
   (only-where (< (swizzle here :w) depth) 0.0
     (let* ((z (swizzle here :w))
-           (xy (swizzle here :xy))
+           (aspect (/ (swizzle temporal :x) (max 1.0 (swizzle temporal :y))))
+           (xy (* (swizzle here :xy) (vec2 aspect 1.0)))
+           (ramp (clamp (* 0.12 depth) 0.65 1.65))
            (r2 (/ (dot xy xy) (max (* z z) 0.0001))))
-      (* (smoothstep 0.0 0.65 (- depth z))
-         (- 1.0 (smoothstep 0.23 1.27 r2))))))
+      (* (smoothstep 0.0 ramp (- depth z))
+         (- 1.0 (smoothstep 0.23 0.52 r2))))))
 
 ;;; Wood only. It follows the same fade as the cards attached to it.
 (define-shader forest-wood-fragment
@@ -870,7 +875,8 @@
       (let* ((px (floor (swizzle fragment :xy)))
              (dither (temporal-ign px temporal)))
         (when (or (and (> lod-fade 0.001) (>= dither lod-fade))
-                  (< dither (branch-cutaway here (swizzle view-forward :w))))
+                  (< dither
+                     (branch-cutaway here (swizzle view-forward :w) temporal)))
           (discard))))
     (let* ((species-id (swizzle kind :y))
          (furrowed (min species-id 1.0))
@@ -1000,6 +1006,14 @@
   :vertex forest-vertex
   :fragment forest-wood-fragment)
 
+;;; Use the RMS texture footprint. Rotating a grazing spray in the image
+;;; must not change its mip or make the cutout gain and lose needles.
+;;; A tile spans 256 texels at the base level and eight at level 5.
+(define-shader-function spray-mip (dx dy)
+  (let* ((area (* 0.5 (+ (dot dx dx) (dot dy dy))))
+         (texels2 (max 1.0 (* area 1024.0 1024.0))))
+    (clamp (- (* 0.7213475 (log texels2)) 0.30) 0.0 5.0)))
+
 ;;; Hero botanical foliage spray cards: alpha-tested immediately from the
 ;;; albedo atlas before sampling the normal map, with zero bark/moss/3D-noise
 ;;; register pressure.
@@ -1038,15 +1052,7 @@
          ;; until after alpha cutout rejects empty card pixels.
          (duv-dx (derivative-x bark))
          (duv-dy (derivative-y bark))
-         ;; A grazing spray can be a single pixel wide but dozens of
-         ;; pixels long. Limit how far the short axis can blur the tips.
-         (dx2 (dot duv-dx duv-dx))
-         (dy2 (dot duv-dy duv-dy))
-         (card-step (sqrt (+ (* 0.28 (max dx2 dy2)) (* 0.72 (min dx2 dy2)))))
-         (card-lod (clamp (- (* 1.442695
-                                (log (max (* card-step 1024.0) 1.0)))
-                             0.45)
-                          0.0 5.0))
+         (card-lod (spray-mip duv-dx duv-dy))
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
@@ -1056,7 +1062,8 @@
          (lens-dither (temporal-ign lens-px temporal))
          (card-alb (sample-level foliage-atlas linear-clamp bark card-lod)))
     (when (or (< lens-keep lens-dither)
-              (< lens-dither (branch-cutaway here (swizzle view-forward :w)))
+              (< lens-dither
+                 (branch-cutaway here (swizzle view-forward :w) temporal))
               (and (> lod-fade 0.001) (>= lens-dither lod-fade))
               (< (swizzle card-alb :w) 0.42))
       (discard))
@@ -1208,12 +1215,20 @@
          (edge (smoothstep 0.18 1.4 (+ (* u u) (* v v))))
          (extent (swizzle size :xy))
          (grid (/ xz (vec2 (swizzle scale :x) (swizzle scale :z))))
-         (ground-y (mix plane
-                        (* (ground-height-between heights fine-heights
-                                                  grid extent)
-                           (swizzle scale :y))
-                        edge))
          (eye (swizzle camera-position :xyz))
+         ;; A 3 -> 2 crossfade draws the same tree twice. Only its primary
+         ;; instance owns the contact skirt. Stacking two alpha blends
+         ;; darkens the ground abruptly at either end of the fade.
+         ;; Skip terrain reads beyond the 128 m fade plus the skirt.
+         (to-root (- (swizzle eye :xz) (swizzle root :xz)))
+         (draw-root (and (>= (swizzle i3 :w) 0.0)
+                         (< (dot to-root to-root) (* 134.0 134.0))))
+         (ground-y (only-where draw-root plane
+                     (mix plane
+                          (* (ground-height-between heights fine-heights
+                                                    grid extent)
+                             (swizzle scale :y))
+                          edge)))
          (to-eye (- eye (vec3 (swizzle xz :x) ground-y (swizzle xz :y))))
          (dist (sqrt (dot to-eye to-eye)))
          ;; Tiny slope/distance-safe lift above terrain so it sits cleanly over
@@ -1224,7 +1239,9 @@
          (then-clip (* previous-view-proj
                        (vec4 (- world (swizzle previous-camera-position :xyz))
                              1.0))))
-    (set-output clip-position (clip here-clip (swizzle temporal :zw)))
+    (set-output clip-position (if draw-root
+                                  (clip here-clip (swizzle temporal :zw))
+                                  (vec4 0.0 0.0 2.0 1.0)))
     (set-output world-position world)
     (set-output local-uv (vec2 u v))
     (set-output tree-meta (vec3 (/ (max trunk-r 0.08) (max radius 0.5))
@@ -1426,11 +1443,16 @@
                  (shadow-compare :sampler :binding 3)))
   (let* ((dither (temporal-ign (floor (swizzle fragment :xy)) temporal))
          (weight (swizzle spray :z))
+         ;; A whole folded bough can occupy only a few pixels. Filter
+         ;; its coverage before testing alpha, even on a zoomed-out ride.
+         (uv (swizzle spray :xy))
+         (dx (derivative-x uv))
+         (dy (derivative-y uv))
          (blade (only-where (> weight 0.01) (vec4 0.8 0.5 0.0 1.0)
                   (sample-level foliage-atlas linear-repeat
-                                (swizzle spray :xy) 3.0))))
+                                uv (max 3.0 (spray-mip dx dy))))))
     (when (or (and (> fade 0.001) (>= dither fade))
-              (< dither (branch-cutaway here (swizzle view-forward :w)))
+              (< dither (branch-cutaway here (swizzle view-forward :w) temporal))
               (and (< fade -0.001) (< dither (* -1.0 fade)))
               (< (swizzle blade :w) (* 0.12 weight)))
       (discard))

@@ -2,6 +2,7 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/places.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/forest_grid.hh>
 
 #include <tests/recording_renderer.hh>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <filesystem>
@@ -286,6 +288,36 @@ MOPPE_TEST (open_grown_trees_spread_in_proportion_to_their_species) {
                     1e-5f);
 }
 
+MOPPE_TEST (foliage_spheres_reach_past_the_projected_centre_at_wide_angles) {
+  using namespace moppe;
+  using nhal::core::frustum_radius_scale;
+  auto view = Mat4::perspective_reversed (90.f * u::deg, 2, .1f, 5000);
+  const auto sides = frustum_radius_scale (view);
+  // A 2 m patch centred at (23.5, 0, -10) includes (23, 0, -11.6).
+  // Its centre is 1.75 clip units beyond the right edge. Using just
+  // the projected x radius would reject it as soon as the gap exceeds 1.
+  constexpr auto radius = 2.f * u::m;
+  const auto reach = radius * sides[0].numerical_value_in (one);
+  MOPPE_CHECK (reach > 1.75f * u::m);
+  MOPPE_CHECK (reach < 2.25f * u::m);
+  MOPPE_CHECK_NEAR (sides[1].numerical_value_in (one), std::sqrt (2.f), 1e-5f);
+  const auto lanes = nhal::core::frustum_cull_lanes (view, 900.f * u::px);
+  MOPPE_CHECK (lanes[0] == sides[0].numerical_value_in (one));
+  MOPPE_CHECK (lanes[1] == sides[1].numerical_value_in (one));
+  MOPPE_CHECK_NEAR (lanes[2] * lanes[3], 900.f, 1e-3f);
+
+  // An off-axis lens can have a different normal on either side.
+  for (const float shift : { -.4f, .4f }) {
+    view.set (2, 0, shift);
+    const auto pad = frustum_radius_scale (view)[0].numerical_value_in (one);
+    MOPPE_CHECK_NEAR (pad, std::hypot (.5f, 1.4f), 1e-5f);
+  }
+  // The orthographic sun still gets its original tight bounds.
+  const auto sun = frustum_radius_scale (Mat4::ortho (-8, 8, -4, 4, 0, 100));
+  MOPPE_CHECK_NEAR (sun[0].numerical_value_in (one), .125f, 1e-5f);
+  MOPPE_CHECK_NEAR (sun[1].numerical_value_in (one), .25f, 1e-5f);
+}
+
 MOPPE_TEST (forest_tiles_include_visible_trees_across_periodic_seams) {
   using namespace moppe;
   using Grid = nhal::detail::ForestGrid;
@@ -316,8 +348,8 @@ MOPPE_TEST (forest_tiles_include_visible_trees_across_periodic_seams) {
       }
     }
     MOPPE_CHECK (std::ranges::count (selected, true) < trees.size ());
-    const float rx = Grid::row_length (matrix, 0),
-                ry = Grid::row_length (matrix, 1);
+    const auto [sx, sy] = nhal::core::frustum_radius_scale (matrix);
+    const float ry = Grid::row_length (matrix, 1);
     const float rz = Grid::row_length (matrix, 2);
     unsigned visible = 0;
     for (size_t i = 0; i < trees.size (); ++i) {
@@ -334,8 +366,9 @@ MOPPE_TEST (forest_tiles_include_visible_trees_across_periodic_seams) {
       const meters_t bound = .55f * tree.height + 1.4f * crown;
       const auto radius = meters_value (bound);
       const float w = clip (3);
-      if (w <= -radius || std::abs (clip (0)) >= w + radius * rx ||
-          std::abs (clip (1)) >= w + radius * ry)
+      if (w <= -radius ||
+          std::abs (clip (0)) >= w + radius * sx.numerical_value_in (one) ||
+          std::abs (clip (1)) >= w + radius * sy.numerical_value_in (one))
         continue;
       if (shadow ? (clip (2) < -radius * rz || clip (2) > w + radius * rz)
                  : (crown * ry * 1080 < 4 * length (p - eye) * u::m))

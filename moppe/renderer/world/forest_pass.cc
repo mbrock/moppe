@@ -9,6 +9,7 @@
 #include <moppe/render/crown_atlas.hh>
 #include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/tree_archetypes.hh>
+#include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/forest_pass.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -1504,10 +1505,7 @@ namespace moppe::nhal::world {
     const auto& period = m_grid.period ();
     const auto tiles = m_grid.tile_scale ();
     forest.set_world (period, tiles[0], tiles[1]);
-    forest.cull = { core::row_length (view, 0),
-                    core::row_length (view, 1),
-                    core::row_length (view, 3),
-                    pixels_value (height) };
+    forest.cull = core::frustum_cull_lanes (view, height);
     const auto& vu = m_frame.frame_values ().view_up;
     const Vec3 view_up (vu[0], vu[1], vu[2]);
     const float pixel = shadow ? 0.0f
@@ -1557,7 +1555,7 @@ namespace moppe::nhal::world {
     const meters_t far_cap =
       shadow || !m_canopy_species
         ? 0.0f * u::m
-        : std::clamp ((4.2f / 4.4f) * forest.cull[1] * (u::m / u::px) * height,
+        : std::clamp ((4.2f / 4.4f) * forest.cull[2] * (u::m / u::px) * height,
                       550.f * u::m,
                       1020.f * u::m);
     m_grid.visible_blocks (
@@ -1662,10 +1660,9 @@ namespace moppe::nhal::world {
     shaders::stand_brick_cull::Stand stand {};
     stand.view = core::matrix (view);
     stand.eye = core::lanes (position_value (eye), pixels_value (focal_scale));
-    stand.cull = { core::row_length (view, 0),
-                   core::row_length (view, 1),
-                   float (max_stand_bricks),
-                   1.0f };
+    const auto [sx, sy] = core::frustum_radius_scale (view);
+    stand.cull = { sx.numerical_value_in (one), sy.numerical_value_in (one),
+                   float (max_stand_bricks), 1.0f };
     stand.origins = { ring_origin (x_of (eye), 16.0f * u::m),
                       ring_origin (z_of (eye), 16.0f * u::m),
                       ring_origin (x_of (eye), 32.0f * u::m),

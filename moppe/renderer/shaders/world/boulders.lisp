@@ -48,7 +48,7 @@
                           (< (abs (swizzle clip :y))
                              (+ w (* bound (swizzle cull :y))))))
              (offset (- centre centre-of))
-             (pixels (/ (* radius 0.5 (swizzle cull :y) (swizzle cull :w))
+             (pixels (/ (* radius 0.5 (swizzle cull :z) (swizzle cull :w))
                         (max (sqrt (dot offset offset)) 0.6)))
              (shadow (> (swizzle mode :x) 0.5)))
         (when (and inside

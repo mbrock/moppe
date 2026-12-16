@@ -13,7 +13,7 @@
   (defparameter *stand-cull*
     '((view :mat4)                 ; world-relative view-proj for frustum cull
       (eye :vec4)                  ; camera xyz, w: focal_scale
-      (cull :vec4)                 ; |row x|, |row y|, max_bricks, have_stand
+      (cull :vec4)                 ; side plane lengths xy, max_bricks, have_stand
       (origins :vec4)              ; L1 origin_x, origin_z, L2 origin_x, origin_z
       (origins-hi :vec4)))         ; L3 origin xy, tiles per metre zw
 

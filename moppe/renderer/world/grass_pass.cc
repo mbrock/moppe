@@ -2,6 +2,7 @@
 // the camera, culled into indirect draws, and the blades drawn from them.
 
 #include <moppe/nhal/shader_units.hh>
+#include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/grass_pass.hh>
 
 #include <algorithm>
@@ -36,6 +37,10 @@ namespace moppe::nhal::world {
     grass.vertex = s.grass[0];
     grass.fragment = s.grass[1];
     grass.cull = Cull::none;
+    // Thin strips cover a fraction of a pixel. Use that fraction for
+    // the motion field too, or a passing tip drags the ground with it.
+    grass.blend[0] = Blend::alpha;
+    grass.blend[1] = Blend::alpha;
     grass.label = "grass";
     m_blades = device.create_render_pipeline (grass);
 
@@ -50,7 +55,6 @@ namespace moppe::nhal::world {
     sward.program = &shaders::sward::program;
     sward.vertex = s.sward[0];
     sward.fragment = s.sward[1];
-    sward.blend[0] = Blend::alpha;
     sward.depth_write = false;
     sward.label = "sward canopy";
     m_sward = device.create_render_pipeline (sward);
@@ -67,7 +71,7 @@ namespace moppe::nhal::world {
     m_bank_pipeline = device.create_compute_pipeline (
       { &shaders::water_plants::program, s.water_plants, "water plants" });
 
-    RenderPipelineDesc flowers = grass;
+    RenderPipelineDesc flowers = scene;
     flowers.program = &shaders::flowers::program;
     flowers.vertex = s.flowers[0];
     flowers.fragment = s.flowers[1];
@@ -86,10 +90,16 @@ namespace moppe::nhal::world {
       return {};
     Device& device = m_frame.device ();
     constexpr meters_t tile_m = 0.44f * u::m;
-    const float tile = meters_value (tile_m);
+    const auto cell_count = [] (meters_t radius, meters_t cell) {
+      return std::uint32_t (
+        std::ceil ((2.0f * radius / cell).numerical_value_in (one)));
+    };
     constexpr std::uint32_t shoots = 64, indices_per_shoot = 24;
-    const float focal =
-      0.5f * float (m_frame.scene_height ()) * std::abs (params.proj.at (1, 1));
+    const pixels_t focal = m_lod.focal (
+      float (m_frame.scene_height ()) * u::px,
+      std::abs (params.proj.at (1, 1)) * scale_factor[one],
+      params.time - m_params.time,
+      m_frame.frame_reset ());
     constexpr meters_t minimum = 1.0f * u::m;
     const meters_t reach = (std::isfinite (meters_value (m_params.reach))
                               ? std::max (m_params.reach, minimum)
@@ -98,10 +108,10 @@ namespace moppe::nhal::world {
     // The last heather tips retire at 0.018 * 1.53 * focal / 0.16.
     // The smaller window is strictly outside that limit. Keep the
     // original budget fade in habitat.x.
-    const meters_t radius = std::min (reach, 0.18f * u::m * focal + tile_m);
-    const auto side = std::min (
-      grass_window_side,
-      2u + std::uint32_t (std::ceil (2.0f * meters_value (radius) / tile)));
+    const meters_t radius =
+      std::min (reach, 0.18f * u::m * pixels_value (focal) + tile_m);
+    const auto side =
+      std::min (grass_window_side, 2u + cell_count (radius, tile_m));
     if (!m_tiles) {
       // Opaque draws index tiles. Each live tile can emit up to three
       // rosettes and one tile of flowering shoots to the cutout draws.
@@ -189,24 +199,31 @@ namespace moppe::nhal::world {
     const auto& t = terrain.params ();
     if (t.scale[0] <= 0.0f || t.scale[2] <= 0.0f)
       return {};
-    const Vec3& camera = position_value (params.camera_pos);
+    const auto window = [&] (meters_t reach,
+                              meters_t cell,
+                              std::uint32_t side) {
+      const auto first = [&] (meters_t centre) {
+        return std::floor (((centre - reach) / cell).numerical_value_in (one));
+      };
+      return std::array { first (x_of (params.camera_pos)),
+                          first (z_of (params.camera_pos)),
+                          float (side),
+                          meters_value (cell) };
+    };
     const render::UndergrowthParams& sward_params = m_params;
     const Vec3& bare_centre = position_value (sward_params.bare_centre);
     const Vec3& bare_along = direction_value (sward_params.bare_along);
     const Vec3& yard_centre = position_value (sward_params.yard_centre);
     const Vec3& yard_along = direction_value (sward_params.yard_along);
     shaders::grass::Grass grass {};
-    grass.window = { std::floor ((camera[0] - meters_value (radius)) / tile),
-                     std::floor ((camera[2] - meters_value (radius)) / tile),
-                     float (side),
-                     tile };
+    grass.window = window (radius, tile_m, side);
     grass.lattice = {
       1.0f / t.scale[0], 1.0f / t.scale[2], t.scale[1], float (t.width)
     };
     grass.habitat = { meters_value (reach),
                       sward_params.density.numerical_value_in (one),
-                      0.0f,
-                      focal };
+                      0,
+                      pixels_value (focal) };
     grass.stand_field = forest.stand_field ();
     grass.bare = {
       bare_centre[0], bare_centre[2], bare_along[0], bare_along[2]
@@ -220,26 +237,27 @@ namespace moppe::nhal::world {
                          sward_params.yard_margin);
     grass.hearth = core::lanes (position_value (sward_params.hearth),
                                 meters_value (sward_params.hearth_radius));
+    // The culls reuse the mover lanes for the side-plane margins.
+    // Only the draw calls displace the plants around the mover.
+    const auto [pad_x, pad_y] = core::frustum_radius_scale (view_proj);
+    grass.interaction = {
+      pad_x.numerical_value_in (one), pad_y.numerical_value_in (one), 0, 0
+    };
     m_block = grass;
 
     // The canopy's reach follows the projected height of the whole sward,
     // so looking down from the glider asks the same image-space question
     // as riding.
-    constexpr float patch = 16.0f;
-    const float canopy_reach =
-      std::clamp (0.42f * focal / 0.28f, 180.0f, 1200.0f);
+    constexpr meters_t patch = 16.0f * u::m;
+    const meters_t canopy_reach =
+      std::clamp (0.42f * u::m * pixels_value (focal) / 0.28f,
+                  180.0f * u::m,
+                  1200.0f * u::m);
     const std::uint32_t patches =
-      std::min (std::uint32_t (std::ceil (2.0f * canopy_reach / patch)),
-                sward_window_side);
+      std::min (cell_count (canopy_reach, patch), sward_window_side);
     shaders::grass::Grass sward = grass;
-    sward.window = { std::floor ((camera[0] - canopy_reach) / patch),
-                     std::floor ((camera[2] - canopy_reach) / patch),
-                     float (patches),
-                     patch };
-    sward.habitat[0] = canopy_reach;
-    sward.interaction = {
-      core::row_length (view_proj, 0), core::row_length (view_proj, 1), 0, 0
-    };
+    sward.window = window (canopy_reach, patch, patches);
+    sward.habitat[0] = meters_value (canopy_reach);
     m_sward_block = sward;
 
     std::array<std::uint32_t, grass_total_buckets * 5 + 4> reset {};
@@ -259,20 +277,11 @@ namespace moppe::nhal::world {
     constexpr meters_t flower_tile = 0.65f * u::m;
     // A six-centimetre flower head merges at about half a pixel.
     const meters_t flower_reach =
-      std::clamp (0.12f * focal, 12.0f, 60.0f) * u::m;
+      std::clamp (0.12f * pixels_value (focal), 12.0f, 60.0f) * u::m;
     const auto flower_side = std::min (
-      flower_window_side,
-      2u + std::uint32_t (std::ceil (2.0f * meters_value (flower_reach) /
-                                     meters_value (flower_tile))));
+      flower_window_side, 2u + cell_count (flower_reach, flower_tile));
     shaders::grass::Grass flowers = grass;
-    flowers.window = {
-      std::floor ((camera[0] - meters_value (flower_reach)) /
-                  meters_value (flower_tile)),
-      std::floor ((camera[2] - meters_value (flower_reach)) /
-                  meters_value (flower_tile)),
-      float (flower_side),
-      meters_value (flower_tile),
-    };
+    flowers.window = window (flower_reach, flower_tile, flower_side);
     flowers.habitat[0] = meters_value (flower_reach);
     m_flower_block = flowers;
 
@@ -280,19 +289,10 @@ namespace moppe::nhal::world {
     // flower merges. Bound the lake window to 256 squared cells.
     constexpr meters_t bank_tile = 0.80f * u::m;
     const meters_t bank_reach =
-      std::clamp (0.147f * focal, 20.0f, 90.0f) * u::m;
-    const auto bank_side =
-      2u + std::uint32_t (std::ceil (2.0f * meters_value (bank_reach) /
-                                     meters_value (bank_tile)));
+      std::clamp (0.147f * pixels_value (focal), 20.0f, 90.0f) * u::m;
+    const auto bank_side = 2u + cell_count (bank_reach, bank_tile);
     m_bank_block = grass;
-    m_bank_block.window = {
-      std::floor ((camera[0] - meters_value (bank_reach)) /
-                  meters_value (bank_tile)),
-      std::floor ((camera[2] - meters_value (bank_reach)) /
-                  meters_value (bank_tile)),
-      float (bank_side),
-      meters_value (bank_tile)
-    };
+    m_bank_block.window = window (bank_reach, bank_tile, bank_side);
     m_bank_block.habitat[0] = meters_value (bank_reach);
 
     FlowerDraws flower_reset;

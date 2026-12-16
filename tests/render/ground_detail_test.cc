@@ -1,3 +1,4 @@
+#include <moppe/render/grass_lod.hh>
 #include <moppe/render/ground_detail.hh>
 #include <moppe/render/texture_mips.hh>
 
@@ -20,6 +21,25 @@ namespace {
     const int wy = (y + detail_size) % detail_size;
     return detail.pixels[(std::size_t (wy) * detail_size + wx) * 4 + channel];
   }
+}
+
+MOPPE_TEST (grass_density_eases_resolution_steps_but_follows_the_lens) {
+  render::GrassLod grass;
+  const auto step = seconds (1.f / 60.f);
+  const auto lens = 2.f * scale_factor[one];
+  const auto initial = grass.focal (900.f * u::px, lens, step, false);
+  MOPPE_CHECK (initial == 900.f * u::px);
+  MOPPE_CHECK (grass.focal (900.f * u::px, 2.f * lens, step, false) ==
+               initial * 2.f);
+  auto focal = grass.focal (750.f * u::px, lens, step, false);
+  MOPPE_CHECK (focal < initial && focal > 875.f * u::px);
+  for (int i = 0; i < 40; ++i) {
+    const auto next = grass.focal (750.f * u::px, lens, step, false);
+    MOPPE_CHECK (next <= focal && next >= 750.f * u::px);
+    focal = next;
+  }
+  MOPPE_CHECK_NEAR (pixels_value (focal), 750.f, 1.f);
+  MOPPE_CHECK (grass.focal (900.f * u::px, lens, step, true) == initial);
 }
 
 MOPPE_TEST (ground_detail_is_the_same_sheet_every_time) {

@@ -2,6 +2,7 @@
 // the cull that counts each into its class's indirect draw.
 
 #include <moppe/nhal/shader_units.hh>
+#include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/boulders_pass.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -366,10 +367,7 @@ namespace moppe::nhal::world {
     block.set_world (std::array { x_of (m_period), z_of (m_period) },
                      float (m_count),
                      float (m_class_capacity));
-    block.cull = { core::row_length (view, 0),
-                   core::row_length (view, 1),
-                   core::row_length (view, 3),
-                   pixels_value (height) };
+    block.cull = core::frustum_cull_lanes (view, height);
     // Tiny stones live only around the eye. Keep them out of the streamed
     // tiles, colliders and shadow casters, with a fixed 192 KiB ceiling.
     constexpr std::uint32_t chip_limit = 4096;

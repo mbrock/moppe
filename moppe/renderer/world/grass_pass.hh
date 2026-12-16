@@ -4,6 +4,7 @@
 #define MOPPE_RENDERER_WORLD_GRASS_PASS_HH
 
 #include <moppe/render/flower_meshes.hh>
+#include <moppe/render/grass_lod.hh>
 #include <moppe/renderer/core/frame_context.hh>
 #include <moppe/renderer/world/forest_pass.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
@@ -87,6 +88,7 @@ namespace moppe::nhal::world {
       m_flower_slices {};
     shaders::grass::Grass m_flower_block {}, m_bank_block {};
     render::UndergrowthParams m_params {};
+    render::GrassLod m_lod;
     shaders::grass::Grass m_block {};
     bool m_wanted = false, m_culled = false;
   };
