@@ -23,7 +23,7 @@
       "typed": 853,
       "raw_float": 264,
       "raw_vector": 55,
-      "escapes": 518
+      "escapes": 517
     },
     "Forest & flora": {
       "share": 95.8,
@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 97.6,
       "files": 142,
-      "typed": 6559,
+      "typed": 6562,
       "raw_float": 51,
       "raw_vector": 109,
-      "escapes": 3317
+      "escapes": 3316
     },
     "HUD & map": {
       "share": 91.7,

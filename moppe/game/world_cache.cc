@@ -200,9 +200,10 @@ namespace moppe::game {
           create_missing_directories (parent);
         std::random_device random;
         for (;;) {
-          m_path = destination.string () + ".partial-" +
-                   std::to_string (random ()) + '-' +
-                   std::to_string (random ());
+          // Stay on the same volume for rename. A suffix on the full
+          // recipe can exceed a component limit even with short parents.
+          m_path = parent / (".moppe-partial-" + std::to_string (random ()) +
+                             '-' + std::to_string (random ()));
           std::error_code error;
           if (std::filesystem::create_directory (m_path, error))
             break;
@@ -1095,8 +1096,17 @@ namespace moppe::game {
       return {};
     const std::string cache_namespace =
       config.key.empty () ? "default" : "key-" + config.key;
+#ifdef _WIN32
+    // Allow room for the player's LocalAppData path, the backend suffix
+    // and files inside the folder. The land's short key covers the same
+    // knobs. We still validate the full recipe in topology.bin on read.
+    const auto key =
+      std::filesystem::path (land_file_name (recipe)).stem ().string ();
+#else
+    const auto key = recipe_cache_identity (recipe);
+#endif
     return "world-" + cache_namespace + "-v" + std::to_string (STORED_VERSION) +
-           '-' + recipe_cache_identity (recipe) + ".world";
+           '-' + key + ".world";
   }
 
   std::unique_ptr<GeneratedWorld>

@@ -31,6 +31,7 @@
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <random>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -236,13 +237,15 @@ int main (int argc, char** argv) {
                                                          std::move (roads),
                                                          std::move (forest));
 
-    // The finished world, by the files of its cache.
-    const std::filesystem::path directory =
-      std::filesystem::temp_directory_path () /
-      ("world-fingerprint-" + std::to_string (seed) + "-" +
-       std::to_string (resolution) + "-" +
-       std::to_string (static_cast<int> (meters_value (across))));
-    std::filesystem::remove_all (directory);
+    // Exercise the real cache path on each CI host, including Windows.
+    // Keep parallel probes out of one another's files.
+    std::random_device random;
+    std::filesystem::path root;
+    do {
+      root = std::filesystem::temp_directory_path () /
+             ("world-fingerprint-" + std::to_string (random ()));
+    } while (!std::filesystem::create_directory (root));
+    const auto directory = root / game::world_cache_name (recipe, {});
     game::save_world_cache (*world, directory.string ());
     cost ("world cache saved");
     std::vector<std::filesystem::path> files;
@@ -255,7 +258,7 @@ int main (int argc, char** argv) {
                                      std::istreambuf_iterator<char> ());
       line ("cache " + file.filename ().string (), hash_of (bytes));
     }
-    std::filesystem::remove_all (directory);
+    std::filesystem::remove_all (root);
     return 0;
   } catch (const std::exception& error) {
     std::cerr << "world-fingerprint: " << error.what () << '\n';
