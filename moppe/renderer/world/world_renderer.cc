@@ -456,6 +456,11 @@ namespace moppe::nhal::world {
     m_scene.draw_hud_text (text);
   }
 
+  void WorldRenderer::draw_hud_dial (const render::Dial& dial) {
+    open_present ();
+    m_scene.draw_hud_dial (dial);
+  }
+
   void WorldRenderer::draw_hud_curves (const render::CurveList& curves) {
     m_scene.draw_hud_curves (curves, [this] { open_present (); });
   }

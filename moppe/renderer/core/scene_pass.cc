@@ -72,6 +72,13 @@ namespace moppe::nhal::core {
     hud.blend[0] = Blend::alpha;
     m_hud = device.create_render_pipeline (hud);
 
+    RenderPipelineDesc dial = hud;
+    dial.program = &shaders::dial::program;
+    dial.vertex = s.dial[0];
+    dial.fragment = s.dial[1];
+    dial.label = "enamel compass";
+    m_dial = device.create_render_pipeline (dial);
+
     RenderPipelineDesc text = hud;
     text.program = &shaders::slug_text::program;
     text.vertex = s.slug_text[0];
@@ -616,6 +623,49 @@ namespace moppe::nhal::core {
         device.draw (6, run.count);
       }
     }
+  }
+
+  void ScenePass::draw_hud_dial (const render::Dial& dial) {
+    if (dial.radius <= points_t {})
+      return;
+    Device& device = m_frame.device ();
+    const auto& env = m_frame.params ();
+    const auto& sun = direction_value (env.sun_dir);
+    const auto& sky = direction_value (env.sky_sun_dir);
+    const auto day = std::clamp (.53f + sky[1] * 3.8f, 0.f, 1.f);
+    const auto cloud = env.cloud_cover.numerical_value_in (one);
+    const auto fire = env.lamp_reach > meters_t {} ? (1.f - day) : 0.f;
+    // The light follows the world across the rim. Keep some warm light
+    // on the face even with the sun behind the hiker.
+    const auto key = normalized (
+      Vec3 (.35f + .78f * dot (sun, direction_value (env.cam_right)),
+            -.72f - .25f * dot (sun, direction_value (env.cam_up)),
+            0.f));
+    shaders::dial::Dial u {};
+    u.projection =
+      matrix (Mat4::hud_ortho (m_frame.width_pts (), m_frame.height_pts ()));
+    const auto r = points_value (dial.radius);
+    u.placement = { points_value (dial.x),
+                    points_value (dial.y),
+                    r,
+                    1.f / (r * m_frame.scale_factor ()) };
+    u.relief = { dial.ratio.numerical_value_in (one),
+                 dial.taper.numerical_value_in (one),
+                 dial.boss.numerical_value_in (one),
+                 dial.lift.numerical_value_in (one) };
+    const auto a = radians_value (dial.selected);
+    u.bearing = { std::cos (a),
+                  -std::sin (a),
+                  float (dial.divisions),
+                  seconds_value (env.time) };
+    u.lighting = { key[0], key[1], day, day * (1.f - cloud) };
+    u.finish = { .72f + .28f * day + .22f * fire,
+                 .81f + .19f * day,
+                 1.09f - .1f * day - .14f * fire,
+                 device.surface_format () == Format::rgba16_float ? 1.f : 0.f };
+    device.set_pipeline (m_dial);
+    device.set_uniforms (0, u);
+    device.draw (6, 1);
   }
 
   void ScenePass::draw_hud_text (const render::TextList& text) {

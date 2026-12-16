@@ -105,6 +105,7 @@ namespace moppe::game {
     }
 
     bool has_site (std::uint32_t index) const noexcept;
+    bool is_picked (std::uint32_t index) const;
     const MushroomSite& site (std::uint32_t index) const;
 
     // The mushroom a walker standing at `feet` and facing `heading` would
@@ -160,7 +161,6 @@ namespace moppe::game {
     int tile_z (meters_t z) const;
     TileMesh* mesh_at (const terrain::torus_position_t& at);
 
-    bool is_picked (std::uint32_t index) const;
     // Reconcile just the sites that changed under this forest tile.
     void remove_site (std::uint32_t id);
     void

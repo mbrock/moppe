@@ -31,6 +31,7 @@
 #include <moppe/game/heads_up.hh>
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/input_frame_adapter.hh>
+#include <moppe/game/interaction.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
@@ -435,15 +436,16 @@ namespace moppe {
       bool m_pointer_free = false;
       struct PointTarget {
         position_t at;
-        std::optional<WheelAction> action;
-        std::uint32_t object = 0;
+        std::optional<Subject> item;
       };
       struct PointPlay {
         bool enabled = false, reel = false;
         bool orbiting = false, hovering = false, released = false;
         scale_factor_t zoom = 1.f * scale_factor[one];
         int cue = 0;
-        position_t cap {}, start {};
+        position_t cap {}, start {}, subject {};
+        seconds_t focusing {};
+        scale_factor_t magnification = 1.f * scale_factor[one];
         std::optional<FrameCamera> view;
         points_t x {}, y {}, last_x {}, last_y {};
         seconds_t age {}, last_click = -1.f * u::s, idle {}, stalled {};
@@ -453,7 +455,12 @@ namespace moppe {
         Doing mode = Doing::on_foot ();
         meters_t best {};
       } m_point;
+      Interaction m_interaction;
+      bool target_present (const PointTarget&) const;
+      void open_pack (bool pad);
+      void finish_interaction (bool accept);
       bool can_point () const;
+      void point_focus (FrameViewInput& input) const;
       bool point_view () const;
       bool pointer_free () const;
       bool pointing () const;

@@ -21,6 +21,7 @@ in
     fileset = lib.fileset.unions [
       (root + "/CMakeLists.txt")
       (root + "/moppe")
+      (root + "/nxt/src")
       (root + "/atelier/space.hh")
       (root + "/atelier/tree.hh")
       (root + "/atelier/tree.cc")

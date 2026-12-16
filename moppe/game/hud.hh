@@ -338,6 +338,12 @@ namespace moppe {
                            points_t width,
                            points_t height);
 
+      void draw_sheet (render::DrawList&,
+                       render::TextList&,
+                       points_t,
+                       points_t,
+                       const ActionWheel&);
+      bool sheet_point (ActionWheel&, points_t, points_t, bool tap) const;
       void draw_action_wheel (render::DrawList& dl,
                               render::TextList& text,
                               points_t width,
@@ -433,6 +439,32 @@ namespace moppe {
                             points_t width,
                             points_t height) const;
 
+      // A caption belongs to its world point. Its final type bounds also
+      // describe where a pointer can choose it.
+      struct Callout {
+        points_t x, y, em, line_y;
+        HudBox label;
+        bool left;
+
+        bool contains (points_t px, points_t py, bool named) const;
+        bool overlaps (const Callout& other) const;
+      };
+      Callout callout (points_t x,
+                       points_t y,
+                       points_t width,
+                       points_t height,
+                       const std::string& title,
+                       const std::string& detail,
+                       bool focus) const;
+      void draw_callout (render::CurveList& curves,
+                         render::TextList& text,
+                         const Callout& box,
+                         const std::string& title,
+                         const std::string& detail,
+                         DisplayColor ink,
+                         opacity_t alpha,
+                         bool named = true) const;
+
       // Text with a soft shade beneath it, so light lettering stays
       // legible over snow and sky alike.
       void
@@ -442,6 +474,10 @@ namespace moppe {
                    const std::string& line,
                    const render::TextStyle& style,
                    render::TextAlign align = render::TextAlign::Left) const;
+
+      bool hidden () const {
+        return m_hidden;
+      }
 
       bool diagnostics () const {
         return m_diagnostics;
@@ -549,6 +585,8 @@ namespace moppe {
 
       std::unique_ptr<render::Font> m_font;
       render::TexturePtr m_guide;
+      std::weak_ptr<const ActionSheet> m_page;
+      std::vector<HudBox> m_buttons;
       render::GlyphSetPtr m_shapes;
       std::unique_ptr<Shape> m_shape;
 

@@ -306,6 +306,28 @@ MOPPE_TEST (the_scan_groups_mushrooms_and_lights_them_as_the_ring_passes) {
   MOPPE_CHECK (scan.shown (lone, play_time (52.0) + scan_lit + scan_fade) ==
                0.0f * proportion[one]);
   MOPPE_CHECK (!scan.showing (play_time (50.0 + 60.0)));
+
+  // Another player can pick while a label is visible. Keep the identity
+  // of the next reachable cap and retire the last of the group.
+  patch.take (0);
+  scan.refresh (patch);
+  MOPPE_CHECK (scan.finds ().size () == 3);
+  int remaining = 0;
+  for (const ScanFind& f : scan.finds ()) {
+    if (f.count != 2)
+      continue;
+    ++remaining;
+    MOPPE_CHECK (f.sites.size () == 2);
+    MOPPE_CHECK (f.sites[0] == 2);
+    MOPPE_CHECK (f.sites[1] == 1);
+  }
+  MOPPE_CHECK (remaining == 1);
+  patch.take (1);
+  patch.take (2);
+  scan.refresh (patch);
+  MOPPE_CHECK (scan.finds ().size () == 2);
+  for (const ScanFind& f : scan.finds ())
+    MOPPE_CHECK (f.sites.size () == 1 && f.sites[0] >= 3);
 }
 
 MOPPE_TEST (streaming_mushrooms_and_boulders_preserve_picks_across_eviction) {

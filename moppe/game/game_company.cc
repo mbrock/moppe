@@ -252,6 +252,7 @@ namespace moppe {
 
     void MoppeGame::open_multiplayer_menu () {
       m_heads_up.multiplayer_from_menu = m_heads_up.wheel.menu_open ();
+      m_interaction.withdraw ();
       m_heads_up.wheel.close ();
       m_heads_up.map.show (MapSheet::View::Closed);
       m_heads_up.multiplayer_open = true;

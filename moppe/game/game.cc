@@ -88,6 +88,7 @@ namespace moppe {
         return;
       close_phone ();
       close_terminal ();
+      m_interaction.withdraw ();
       m_heads_up.wheel.close ();
       m_heads_up.multiplayer_open = false;
       close_map_search ();
@@ -458,9 +459,17 @@ namespace moppe {
         return;
 
       if (m_heads_up.wheel.open ()) {
-        if (m_heads_up.wheel.page () == ActionWheel::gear &&
-            winter_gear (session (), world_ground ()) !=
-              m_heads_up.wheel.action (0).kind)
+        const auto& wheel = m_heads_up.wheel;
+        if (wheel.sheet () &&
+            (logic ().m_doing != Doing::on_foot () ||
+             (m_point.target && !target_present (*m_point.target)))) {
+          m_interaction.withdraw ();
+          m_heads_up.wheel.close ();
+          m_point.path.clear ();
+          sync_pointer_capture ();
+        } else if (m_heads_up.wheel.page () == ActionWheel::gear &&
+                   winter_gear (session (), world_ground ()) !=
+                     m_heads_up.wheel.action (0).kind)
           finish_wheel ();
         else
           m_heads_up.wheel.tick (dt);
@@ -942,6 +951,8 @@ namespace moppe {
       auto& wheel = m_heads_up.wheel;
       x -= safe.left;
       y -= safe.top;
+      if (wheel.reading ())
+        return m_heads_up.hud.sheet_point (wheel, x, y, tap);
       if (wheel.page () == ActionWheel::guide) {
         return tap && wheel.guide_point (wheel.guide_layout (w, h), x, y);
       }
@@ -949,6 +960,10 @@ namespace moppe {
     }
 
     void MoppeGame::finish_wheel (std::optional<WheelAction> action) {
+      if (m_heads_up.wheel.sheet ()) {
+        finish_interaction (action.has_value ());
+        return;
+      }
       if (m_heads_up.wheel.navigate (action))
         return;
       m_heads_up.wheel.close ();
@@ -956,14 +971,14 @@ namespace moppe {
       sync_pointer_capture ();
       if (!action)
         return;
-      if (m_heads_up.wheel.page () == ActionWheel::interact) {
-        if (action->kind != WheelAction::back && m_point.target)
-          point_route ();
-        return;
-      }
       switch (action->kind) {
       case WheelAction::mushroom:
       case WheelAction::egg:
+      case WheelAction::inspect:
+      case WheelAction::approach:
+      case WheelAction::pack:
+      case WheelAction::hammock:
+      case WheelAction::row:
       case WheelAction::resume:
       case WheelAction::controls:
       case WheelAction::back:
@@ -1032,14 +1047,20 @@ namespace moppe {
       using platform::Key;
       auto& wheel = m_heads_up.wheel;
       wheel.controller (pad);
-      const bool gear = wheel.page () == ActionWheel::gear ||
-                        wheel.page () == ActionWheel::interact;
-      if (wheel.menu_open ()) {
+      const bool gear = wheel.page () == ActionWheel::gear;
+      const bool target = wheel.page () == ActionWheel::interact;
+      if (target && k == Key::I && !pad) {
+        m_interaction.withdraw ();
+        wheel.close ();
+        sync_pointer_capture ();
+        return;
+      }
+      if (wheel.menu_open () || target) {
         if (wheel.page () == ActionWheel::menu &&
             (k == Key::J || (pad && k == Key::Tab))) {
           open_multiplayer_menu ();
         } else if (k == Key::Escape || k == Key::Backspace ||
-                   (pad && k == Key::Mount)) {
+                   (target && k == Key::B) || (pad && k == Key::Mount)) {
           finish_wheel ();
         } else if (k == Key::Enter || k == Key::Space || k == Key::E ||
                    k == Key::Mount) {
@@ -1056,7 +1077,9 @@ namespace moppe {
           const bool down = k == Key::Down || k == Key::S;
           if (!(up || left || right || down))
             return;
-          if (wheel.page () == ActionWheel::menu)
+          if (wheel.reading ())
+            wheel.advance (up || left ? -1 : 1);
+          else if (target || wheel.page () == ActionWheel::menu)
             wheel.advance ((up      ? 0
                             : right ? 1
                             : down  ? 2
@@ -1411,6 +1434,11 @@ namespace moppe {
       }
 
       const Doing::Way way = logic ().m_doing.way;
+      if (k == Key::I && down && way == Doing::Way::foot && !map.open () &&
+          !m_way_back.active () && !logic ().m_on_moon) {
+        open_pack (pad);
+        return;
+      }
       const auto gear = k == Key::B && down
                           ? winter_gear (session (), world_ground ())
                           : std::nullopt;
@@ -1630,6 +1658,9 @@ namespace moppe {
         input.cinematic_motion_blur = m_way_back.motion_blur ();
         input.reveal_player = true;
         input.capture_field_of_view = std::nullopt;
+      } else if (scene == FrameSceneMode::Gameplay && point_view () &&
+                 !m_studio.camera_active ()) {
+        point_focus (input);
       }
       m_studio.apply_view (input);
       return input;
@@ -1673,6 +1704,7 @@ namespace moppe {
         return;
       m_opening.stop ();
       m_way_back.stop ();
+      m_interaction.withdraw ();
       m_heads_up.wheel.close ();
       m_heads_up.multiplayer_open = false;
       close_phone ();
@@ -1777,6 +1809,8 @@ namespace moppe {
       m_way_back.stop ();
       session ().clear_controls ();
       m_live_input.clear ();
+      m_interaction.withdraw ();
+      m_scan = {};
       m_point = { .enabled = m_point.enabled, .reel = m_point.reel };
       m_ready = false;
       m_skip_cinematic_requested = false;

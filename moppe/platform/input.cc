@@ -139,6 +139,7 @@ namespace moppe::platform {
       { "H", Key::H },
       { "J", Key::J },
       { "L", Key::L },
+      { "I", Key::I },
       { "M", Key::M },
       { "N", Key::N },
       { "R", Key::R },
@@ -334,13 +335,24 @@ namespace moppe::platform {
         moppe::set_environment (name.c_str (),
                                 value == "-" ? nullptr : value.c_str ());
       });
-    } else if (verb == "look") {
-      float dx = 0, dy = 0;
-      words >> dx >> dy;
-      later (at, [this, dx, dy] {
-        constexpr points_t origin {};
-        m_game.pointer_move (
-          origin, origin, dx * display_point, dy * display_point);
+    } else if (verb == "point" || verb == "click" || verb == "press" ||
+               verb == "release" || verb == "look") {
+      // A click on a caption and a held target moving across the
+      // terrain both arrive in the same display points.
+      float px, py;
+      if (!(words >> px >> py) || !std::isfinite (px) || !std::isfinite (py))
+        return;
+      const points_t x = px * display_point, y = py * display_point;
+      later (at, [this, verb, x, y] {
+        if (verb == "look") {
+          m_game.pointer_move ({}, {}, x, y);
+          return;
+        }
+        m_game.pointer_move (x, y, {}, {});
+        if (verb == "click" || verb == "press")
+          m_game.pointer_button (PointerButton::Primary, true, x, y);
+        if (verb == "click" || verb == "release")
+          m_game.pointer_button (PointerButton::Primary, false, x, y);
       });
     } else {
       std::cerr << "moppe: remote cannot " << line << std::endl;

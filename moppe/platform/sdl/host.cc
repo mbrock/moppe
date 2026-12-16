@@ -123,6 +123,8 @@ namespace {
       return Key::R;
     case SDLK_T:
       return Key::T;
+    case SDLK_I:
+      return Key::I;
     case SDLK_Y:
       return Key::Y;
     case SDLK_Q:

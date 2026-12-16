@@ -1186,8 +1186,14 @@ namespace moppe::game {
                    state.scanning_vehicles ? 6.0f * u::m : 24.0f * u::m,
                    pale,
                    120.0f * u::m);
-      if (state.waymark_count > before)
-        state.waymarks[before].alpha *= strength.numerical_value_in (one);
+      if (state.waymark_count > before) {
+        auto& mark = state.waymarks[before];
+        if (state.scanning_vehicles && w.point_scan &&
+            (mark.in_view || w.point_scan->marked (machine)))
+          --state.waymark_count;
+        else
+          mark.alpha *= strength.numerical_value_in (one);
+      }
     }
     const auto fleet =
       std::span (state.waymarks).subspan (first, state.waymark_count - first);
@@ -2225,8 +2231,23 @@ namespace moppe::game {
     // An open menu must remain usable even during the bus flyover or
     // with scenery-only capture switches enabled.
     if (wheel.menu_open () || (visibility.game_hud && wheel.open ())) {
-      hud.draw_action_wheel (
-        dl, text, width, height, wheel, w.company.link != nullptr);
+      if (wheel.reading ())
+        hud.draw_sheet (dl, text, width, height, wheel);
+      else
+        hud.draw_action_wheel (
+          dl, text, width, height, wheel, w.company.link != nullptr);
+      if (!wheel.reading () && wheel.page () != ActionWheel::guide) {
+        // Composite the veil below the metalwork and the Slug lettering
+        // above it. All three are in display points after the scene resolve.
+        if (!dl.empty ()) {
+          r.draw_hud (dl);
+          dl.clear ();
+        }
+        auto dial = wheel.layout (width, height);
+        dial.x += safe_insets.left;
+        dial.y += safe_insets.top;
+        r.draw_hud_dial (dial);
+      }
       if (wheel.page () != ActionWheel::guide)
         hud.offer ("Space",
                    wheel.page () == ActionWheel::gear ? "Equip" : "Choose");

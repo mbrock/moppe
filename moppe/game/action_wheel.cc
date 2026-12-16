@@ -61,6 +61,16 @@ namespace moppe::game {
       return "Mushroom";
     case egg:
       return "Egg";
+    case inspect:
+      return "Inspect";
+    case hammock:
+      return "Hang";
+    case pack:
+      return "Pack";
+    case row:
+      return "";
+    case approach:
+      return "Walk";
     case skates:
       return "Ice skates";
     case skis:
@@ -113,10 +123,24 @@ namespace moppe::game {
     return "";
   }
 
-  ActionWheel::Layout ActionWheel::layout (points_t width, points_t height) {
-    const auto radius =
-      std::min ({ width * .405f, height * .36f, 230.f * u::pt });
-    return { width * .5f, height * .5f, radius };
+  ActionWheel::Layout ActionWheel::layout (points_t w, points_t h) const {
+    const bool near = m_page == interact;
+    const bool tall = h > w;
+    const auto r = near ? std::min ({ w * .312f, h * .212f, 264.f * u::pt })
+                        : std::min ({ w * .392f, h * .342f, 252.f * u::pt });
+    // The foreshortening relaxes as the dial comes to rest. Compute it
+    // here once for drawing, pointer picks, and scripted controls alike.
+    const auto t = std::clamp (scalar_value (m_age / (.29f * u::s)), 0.f, 1.f);
+    const auto drop = (1.f - t) * (1.f - t) * (1.f - 2.3f * t);
+    return { { .5f * w + (near && !tall ? .126f * w : points_t {}),
+               (near ? (tall ? .254f : .415f) : .49f) * h + .09f * r * drop,
+               r * (1.f - .115f * drop),
+               ((near ? .923f : .962f) - .17f * drop) * proportion[one],
+               (near ? .048f : .025f) * proportion[one],
+               (near ? .288f : .389f) * proportion[one],
+               angle (m_index),
+               count (),
+               m_emphasis } };
   }
 
   ActionWheel::GuideLayout ActionWheel::guide_layout (points_t w, points_t h) {
@@ -124,6 +148,16 @@ namespace moppe::game {
     const auto em =
       portrait ? std::min (w / 23.f, h / 44.f) : std::min (w / 44.f, h / 26.f);
     return { .5f * w, .5f * h, std::min (em, 25.f * u::pt), portrait };
+  }
+
+  void ActionWheel::offer (Sheet sheet, bool pad) {
+    *this = {};
+    if (!sheet || sheet->options.empty ())
+      return;
+    m_open = true;
+    m_pad = pad;
+    m_page = interact;
+    m_sheet = std::move (sheet);
   }
 
   void ActionWheel::main_menu (bool pad) {
@@ -200,7 +234,9 @@ namespace moppe::game {
       return std::size (wheel_detail::main_items);
     if (m_page == guide)
       return chapter_count;
-    if (m_page == gear || m_page == confirm || m_page == interact)
+    if (m_page == interact)
+      return m_sheet ? int (m_sheet->options.size ()) : 0;
+    if (m_page == gear || m_page == confirm)
       return 2;
     if (m_page == travel)
       return 7 + int (m_available.ferry) + int (m_available.lake) +
@@ -210,7 +246,7 @@ namespace moppe::game {
 
   WheelAction ActionWheel::action (int i) const {
     if (m_page == interact)
-      return i == 0 ? m_choice : WheelAction (WheelAction::back);
+      return m_sheet ? m_sheet->options.at (i).icon : WheelAction::back;
     if (m_page == menu)
       return wheel_detail::main_items[i];
     if (m_page == guide)
@@ -277,6 +313,13 @@ namespace moppe::game {
     if (!m_armed || !(amount > .48f * control_signal[one]))
       return;
     m_pad = true;
+    if (reading ()) {
+      if (abs (up) > .48f * control_signal[one]) {
+        advance (up > 0.f ? -1 : 1);
+        m_armed = false;
+      }
+      return;
+    }
     if (m_page == guide) {
       if (abs (right) > .48f * control_signal[one]) {
         advance (right > 0.f ? 1 : -1);
@@ -305,9 +348,12 @@ namespace moppe::game {
       }
       return false;
     }
-    const auto dx = x - layout.x, dy = layout.y - y;
+    if (r <= points_t {})
+      return false;
+    const auto [dx, dy] = layout.unproject (x, y);
     const auto dist = hypot (dx, dy);
-    if (dist < .46f * r || dist > 1.066f * r || r <= points_t {})
+    if (dist < (layout.boss.numerical_value_in (one) + .018f) * r ||
+        dist > 1.013f * r)
       return false;
     if (m_page == confirm && abs (dx) < .035f * r)
       return false;
@@ -318,6 +364,7 @@ namespace moppe::game {
   }
 
   void ActionWheel::tick (seconds_t dt) {
+    m_age = std::min (m_age + dt, 1.f * u::s);
     constexpr auto full = 1.f * proportion[one];
     m_emphasis += (full - m_emphasis) *
                   (1.f - std::exp (-scalar_value (dt * (18.f / u::s))));

@@ -1,16 +1,14 @@
 #ifndef MOPPE_GAME_SCAN_HH
 #define MOPPE_GAME_SCAN_HH
 
-// The scan, after Death Stranding's: on foot, `Q` sends a ring sweeping
-// out over the ground from where the walker stands, and whatever it
-// passes lights up for a while with a label standing over it, seen
-// faintly through whatever is in the way -- mushrooms worth picking,
-// fly agaric that is not, and pairs of trees that would take the
-// hammock. The labels are Slug text standing in the world
-// (render::TextList::stand, Renderer::draw_world_labels).
+// Q sends a pulse over the soil. Its glow lives in the world, while
+// captions follow projected anchors in sharp display points. Each may
+// answer for just the object that the scan exposed.
 
 #include <moppe/game/camp.hh>
 #include <moppe/game/game_clock.hh>
+#include <moppe/game/hud.hh>
+#include <moppe/game/interaction.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/mov/trunk_field.hh>
@@ -39,6 +37,9 @@ namespace moppe::game {
     int count = 1;
     MushroomKind mushroom = MushroomKind::chanterelle;
     HammockSite hammock {};
+    // In order of increasing distance when the scan began. Names and
+    // positions can coincide, so preserve the actual ids for picking.
+    std::vector<std::uint32_t> sites;
   };
 
   // The unpicked mushrooms within reach of `origin`, a find for each group
@@ -56,6 +57,7 @@ namespace moppe::game {
                 play_time_t now,
                 std::vector<ScanFind> finds);
 
+    void refresh (const MushroomPatch& mushrooms);
     // Whether anything of it still shows.
     bool showing (play_time_t now) const;
     // How far the ring has gone.
@@ -90,15 +92,6 @@ namespace moppe::game {
                        const position_t& camera,
                        const GroundHeight& ground);
 
-  // The labels: a mark over each find, seen through what stands in front,
-  // and its name and distance from `walker` beside it. `font` sets them;
-  // `marks` is the glyph set make_scan_marks made.
-  struct ScanMarks {
-    render::GlyphSetPtr set;
-    render::SlugGlyph diamond, ring;
-  };
-  [[nodiscard]] ScanMarks make_scan_marks (render::Renderer& renderer);
-
   // The view the labels are laid out for, so that they keep out of one
   // another's way on screen: the nearest are named, and the rest, and
   // any that would cover a nearer one's label, show their mark alone.
@@ -111,13 +104,12 @@ namespace moppe::game {
     points_t width_pts = 1280.0f * u::pt, height_pts = 720.0f * u::pt;
   };
 
-  void draw_scan_labels (render::TextList& text,
-                         const render::Font& font,
-                         const ScanMarks& marks,
-                         const Scan& scan,
-                         play_time_t now,
-                         const position_t& walker,
-                         const ScanView& view);
+  struct ScanTag {
+    Hud::Callout bounds;
+    position_t at;
+    Subject item;
+    bool named;
+  };
 
   // The scan as play keeps it: started at the walker's feet with what is
   // there to find, and drawn over the scene while it shows.
@@ -135,20 +127,31 @@ namespace moppe::game {
       return m_scan;
     }
 
-    // The glow and, once the HUD's `font` is up, the labels as seen in
-    // `view`, named by their distance from `walker`.
-    void draw (render::Renderer& r,
-               const render::Font* font,
-               play_time_t now,
-               const ScanView& view,
-               const position_t& walker,
-               const GroundHeight& ground);
+    void glow (render::Renderer&,
+               play_time_t,
+               const position_t& eye,
+               const GroundHeight&,
+               const MushroomPatch&);
+    void captions (render::Renderer&,
+                   const Hud&,
+                   play_time_t,
+                   const ScanView&,
+                   const GameSession&,
+                   const MushroomPatch&,
+                   const plan_extent_t& period,
+                   bool vehicles);
+    void clear_tags () {
+      m_tags.clear ();
+    }
+    const ScanTag* pick (points_t x, points_t y) const;
+    bool marked (Machine machine) const;
 
   private:
     Scan m_scan;
-    ScanMarks m_marks;
+    std::vector<ScanTag> m_tags;
     render::DrawList m_dl;
     render::TextList m_text;
+    render::CurveList m_curves;
   };
 }
 

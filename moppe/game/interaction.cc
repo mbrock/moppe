@@ -1,0 +1,444 @@
+#include <moppe/game/interaction.hh>
+
+#include <moppe/game/field_guide.hh>
+#include <moppe/game/fishing.hh>
+#include <moppe/game/game_session.hh>
+#include <moppe/game/mushrooms.hh>
+#include <moppe/game/world_ground.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <utility>
+
+#include <nxtui/presentation.hpp>
+
+namespace moppe::game {
+  namespace {
+    std::string first_capital (std::string word) {
+      if (!word.empty () && word[0] >= 'a' && word[0] <= 'z')
+        word[0] += 'A' - 'a';
+      return word;
+    }
+
+    // Only offers the player can actually perform go on the camp page.
+    const char* camp_verb (Affordance::Verb verb) {
+      using enum Affordance::Verb;
+      switch (verb) {
+      case light_fire:
+        return "Light a fire";
+      case douse_fire:
+        return "Put out the fire";
+      case cook:
+        return "Cook over the fire";
+      case hang_hammock:
+        return "Hang the hammock";
+      case take_down_hammock:
+        return "Pack up the hammock";
+      case lie_down:
+        return "Lie down";
+      case take_water:
+        return "Fill the canteen";
+      case filter_water:
+        return "Filter the water";
+      case drink_water:
+        return "Drink from the canteen";
+      case cast:
+        return "Cast a line";
+      case mount_pogo:
+        return "Take out the pogo stick";
+      default:
+        return nullptr;
+      }
+    }
+
+    // The shared field guide is also the vocabulary for Q and the pack.
+    const char* habitat (MushroomKind kind) {
+      using enum MushroomKind;
+      switch (kind) {
+      case porcini:
+        return "Look for a chestnut cap and a pale, thick stem in the moss "
+               "under spruce and birch.";
+      case chanterelle:
+        return "A gold, fluted cap. Look closely at the moss nearby. "
+               "Chanterelles often grow in little groups.";
+      case funnel_chanterelle:
+        return "The dark funnel blends into spruce needles. Its slim yellow "
+               "stem is easier to spot.";
+      case fly_agaric:
+        return "A scarlet cap with white flecks under the birches. "
+               "Poisonous. Leave it where it grows.";
+      }
+      return "";
+    }
+
+    ActionSheet field_notes (const Subject& subject) {
+      ActionSheet sheet { .form = ActionSheet::Form::notes,
+                          .section = "FIELD NOTES",
+                          .title = name_of (subject) };
+      if (const auto* m = std::get_if<Machine> (&subject)) {
+        const auto& kind = machine_kind (*m);
+        sheet.section = kind.medium == Medium::air     ? "AIRCRAFT"
+                        : kind.medium == Medium::water ? "WATERCRAFT"
+                        : kind.pedalled                ? "BICYCLES"
+                                                       : "MOTOR VEHICLES";
+        sheet.copy =
+          kind.medium == Medium::land
+            ? "Click a spot to ride there. Double-click to pick up speed. "
+              "Steer with WASD to take over."
+            : "Climb aboard and take the controls with WASD. "
+              "Use the arrow keys to look around as you travel.";
+        sheet.detail = std::string ("F   ") + kind.take + " when close";
+      } else if (const auto* cap = std::get_if<Specimen> (&subject)) {
+        sheet.section = "WOODLAND FUNGI";
+        sheet.plate = FieldGuide::plate (cap->kind);
+        sheet.copy = habitat (cap->kind);
+        sheet.detail = mushroom_edible (cap->kind)
+                         ? "BASKET   /   Cook at a fire"
+                         : "POISONOUS";
+      } else if (const auto* nest = std::get_if<NestBox> (&subject)) {
+        sheet.section = "FARMYARD";
+        sheet.copy = "Check the straw in the henhouse. A fresh egg can go "
+                     "straight into the pan with your mushrooms.";
+        sheet.detail = nest->eggs == 1
+                         ? "One egg in the nest"
+                         : std::to_string (nest->eggs) + " eggs in the nest";
+      } else {
+        sheet.section = "SHELTER";
+        sheet.copy = "A pair of trees with room for a hammock. Walk between "
+                     "the trunks to hang it, then lie back under the canopy.";
+        sheet.detail = "R   Hang or pack the hammock";
+      }
+      return sheet;
+    }
+
+    std::optional<WheelAction> primary_for (const Subject& subject) {
+      if (const auto* m = std::get_if<Machine> (&subject))
+        return WheelAction (*m);
+      if (const auto* cap = std::get_if<Specimen> (&subject)) {
+        if (mushroom_edible (cap->kind))
+          return WheelAction::mushroom;
+      } else if (std::holds_alternative<NestBox> (subject)) {
+        return WheelAction::egg;
+      } else if (std::holds_alternative<HammockSite> (subject)) {
+        return WheelAction::hammock;
+      }
+      return {};
+    }
+
+    std::string primary_word (WheelAction action) {
+      if (action.kind == WheelAction::vehicle)
+        return machine_kind (action.machine).take;
+      if (action.kind == WheelAction::mushroom)
+        return "Pick";
+      if (action.kind == WheelAction::egg)
+        return "Take";
+      return action.name ();
+    }
+  }
+
+  std::string name_of (const Subject& subject) {
+    if (const auto* machine = std::get_if<Machine> (&subject))
+      return machine_labels[int (*machine)];
+    if (const auto* cap = std::get_if<Specimen> (&subject))
+      return first_capital (mushroom_name (cap->kind));
+    if (std::holds_alternative<NestBox> (subject))
+      return "Nest box";
+    if (std::holds_alternative<HammockSite> (subject))
+      return "Hammock";
+    return "Backpack";
+  }
+
+  position_t anchor_of (position_t at, const Subject& subject) {
+    // Sight the tank, not the origin midway between the hubs.
+    if (const auto* m = std::get_if<Machine> (&subject))
+      return at + quantity_cast<isq::position_vector> (displacement (
+                    Vec3 (0, *m == Machine::bike ? .68f : .45f, 0)));
+    return at;
+  }
+
+  Pack pack_for (const GameSession& session,
+                 const WorldGround& ground,
+                 const Surroundings& around) {
+    const auto& state = session.logic ();
+    const auto& basket = state.m_basket;
+    const auto& creel = state.m_fishing.creel;
+    Pack pack;
+    for (int i = 0; i < mushroom_kind_count; ++i) {
+      if (basket.count[i] <= 0)
+        continue;
+      const auto kind = static_cast<MushroomKind> (i);
+      pack.items.push_back (
+        { first_capital (mushroom_name (kind)),
+          std::to_string (basket.count[i]) + " in the basket",
+          FieldGuide::plate (kind) });
+    }
+    if (basket.eggs)
+      pack.items.push_back (
+        { "Egg", std::to_string (basket.eggs) + " in the basket", -1 });
+    std::array<int, fish_kind_count> fish {};
+    std::array<meters_t, fish_kind_count> longest {};
+    for (std::size_t n = creel.used; n < creel.fish.size (); ++n) {
+      const auto& f = creel.fish[n];
+      const int i = int (f.kind);
+      ++fish[i];
+      longest[i] = std::max (longest[i], f.length);
+    }
+    for (int i = 0; i < fish_kind_count; ++i) {
+      if (!fish[i])
+        continue;
+      const auto kind = static_cast<FishKind> (i);
+      const auto cm = std::lround (meters_value (longest[i]) * 100.f);
+      pack.items.push_back ({ first_capital (fish_name (kind)),
+                              std::to_string (fish[i]) +
+                                " in the creel   /   " + std::to_string (cm) +
+                                " cm" + (fish[i] > 1 ? " longest" : ""),
+                              FieldGuide::plate (kind) });
+    }
+    const auto total = basket.total () + basket.eggs + creel.kept ();
+    pack.contents = total == 0
+                      ? "The basket and creel are empty."
+                      : std::to_string (total) +
+                          (total == 1 ? " ingredient" : " ingredients") +
+                          " for the pan.";
+    using enum Canteen::State;
+    switch (state.m_canteen.state) {
+    case empty:
+      pack.water = "Canteen empty";
+      break;
+    case raw:
+      pack.water = "Water to filter";
+      break;
+    case filtering:
+      pack.water = "Filtering water";
+      break;
+    case filtered:
+      pack.water = "Filtered water";
+      break;
+    }
+    pack.gear = session.walker ().skating ()  ? "Ice skates"
+                : session.walker ().skiing () ? "Touring skis"
+                                              : "Hiking boots";
+    pack.winter = winter_gear (session, ground).has_value ();
+    for (const auto& action : affordances (session, ground.surface (), &around))
+      if (!action.refused && camp_verb (action.verb) &&
+          !(pack.winter && action.verb == Affordance::Verb::mount_pogo))
+        pack.actions.push_back (action);
+    return pack;
+  }
+
+  // The field guide and the world share a game. The two questions have
+  // different lifetimes. Opening a page replaces the first. Losing the
+  // object interrupts whichever page is up, including a subpage.
+  struct Interaction::Play {
+    enum Event { choose, gone, settled };
+    struct Reply {
+      Event event;
+      int index = -1;
+      bool operator== (const Reply&) const = default;
+    };
+    using Thread = nxtrt::bthread<Reply>;
+    using Point = nxtrt::sync_spec<Reply>;
+    Subject subject;
+    Pack pack;
+    std::optional<Decision> decision;
+    nxtui::presentation<ActionSheet, Reply> menu;
+    nxtui::presentation<Subject, Reply> presence;
+    nxtrt::deck deck;
+    nxtrt::root_task<void> root;
+
+    Play (Subject what, Pack held)
+        : subject (std::move (what)), pack (std::move (held)),
+          root (deck, [this] { return run (); }) {
+      root.start ();
+      advance ();
+    }
+
+    ~Play () {
+      if (!root.inner ().done ()) {
+        root.inner ().request_stop ();
+        deck.run_until_idle ();
+      }
+    }
+
+    void advance () {
+      deck.run_until_idle ();
+      if (root.inner ().done ())
+        root.inner ().result ();
+    }
+
+    Thread watch () {
+      auto lease = presence.present (subject);
+      co_yield Point { .wait = [] (Reply r) { return r.event == settled; },
+                       .exec = lease.accept () };
+    }
+
+    Thread consult () {
+      enum Page { dial, notes, pack_list, provisions, camp };
+      enum Command {
+        back,
+        inspect,
+        use,
+        walk,
+        open_camp,
+        browse,
+        next,
+        gear,
+        pulse,
+        act
+      };
+      const auto primary = primary_for (subject);
+      const bool self = std::holds_alternative<Backpack> (subject);
+      Page page = self ? pack_list : primary ? dial : notes;
+      std::size_t item = 0;
+      for (;;) {
+        ActionSheet sheet;
+        std::vector<Command> commands;
+        const auto add = [&] (Command cmd,
+                              std::string name,
+                              WheelAction icon = WheelAction::row) {
+          sheet.options.push_back ({ icon, std::move (name) });
+          commands.push_back (cmd);
+        };
+        switch (page) {
+        case dial:
+          sheet.title = name_of (subject);
+          add (use, primary_word (*primary), *primary);
+          add (inspect, "Inspect", WheelAction::inspect);
+          add (walk, "Walk", WheelAction::approach);
+          break;
+        case notes:
+          sheet = field_notes (subject);
+          if (primary)
+            add (use, primary_word (*primary));
+          add (walk, "Walk over");
+          break;
+        case pack_list:
+          sheet.form = ActionSheet::Form::pack;
+          sheet.section = "TRAIL KIT";
+          sheet.title = "Backpack";
+          sheet.copy = pack.contents;
+          sheet.detail = pack.gear + "   /   " + pack.water;
+          if (!pack.items.empty ())
+            add (browse, "Basket and creel");
+          if (pack.winter)
+            add (gear, "Change equipment");
+          if (!pack.actions.empty ())
+            add (open_camp, "At hand");
+          add (pulse, "Scan the clearing");
+          break;
+        case provisions: {
+          const auto& held = pack.items.at (item);
+          sheet.form = ActionSheet::Form::pack;
+          sheet.section = "PROVISIONS   /   " + std::to_string (item + 1) +
+                          " OF " + std::to_string (pack.items.size ());
+          sheet.title = held.name;
+          sheet.copy = held.detail;
+          if (held.plate >= 0)
+            sheet.plate = held.plate;
+          if (pack.items.size () > 1)
+            add (next, "Next item");
+          break;
+        }
+        case camp:
+          sheet.form = ActionSheet::Form::pack;
+          sheet.section = "TRAIL KIT";
+          sheet.title = "At hand";
+          sheet.copy = pack.contents;
+          for (const auto& action : pack.actions)
+            add (act, camp_verb (action.verb));
+          break;
+        }
+        add (back, "Back", WheelAction::back);
+        auto question = menu.present (std::move (sheet));
+        const auto reply =
+          co_yield Point { .wait = [] (Reply r) { return r.event == gone; },
+                           .exec = question.accept () };
+        if (reply.event == gone) {
+          decision = Decision {};
+          co_return;
+        }
+        switch (commands.at (reply.index)) {
+        case back:
+          if (page == notes && primary) {
+            page = dial;
+            continue;
+          }
+          if (page == camp || page == provisions) {
+            page = pack_list;
+            continue;
+          }
+          decision = Decision {};
+          break;
+        case inspect:
+          page = notes;
+          continue;
+        case open_camp:
+          page = camp;
+          continue;
+        case browse:
+          page = provisions;
+          continue;
+        case next:
+          item = (item + 1) % pack.items.size ();
+          continue;
+        case walk:
+          decision = Decision { Decision::walk };
+          break;
+        case use:
+          decision = Decision { Decision::use };
+          break;
+        case gear:
+          decision = Decision { Decision::equipment };
+          break;
+        case pulse:
+          decision = Decision { Decision::scan };
+          break;
+        case act:
+          decision = Decision { Decision::camp, pack.actions.at (reply.index) };
+          break;
+        }
+        break;
+      }
+      Point finish;
+      finish.post.push_back ({ settled });
+      co_yield std::move (finish);
+    }
+
+    nxtrt::task<void> run () {
+      nxtrt::game<Reply> game;
+      game.add (watch (), 1);
+      game.add (consult ());
+      return game.run ();
+    }
+  };
+
+  Interaction::Interaction () = default;
+  Interaction::~Interaction () = default;
+
+  void Interaction::show (Subject subject, Pack pack) {
+    m_play = std::make_unique<Play> (std::move (subject), std::move (pack));
+  }
+
+  Sheet Interaction::current () const {
+    return m_play ? m_play->menu.current () : nullptr;
+  }
+
+  bool Interaction::answer (const Sheet& seen, int index) {
+    if (!m_play || !seen || index < 0 || index >= int (seen->options.size ()) ||
+        !m_play->menu.answer (seen, { Play::choose, index }))
+      return false;
+    m_play->advance ();
+    return true;
+  }
+
+  void Interaction::withdraw () {
+    if (m_play &&
+        m_play->presence.answer (m_play->presence.current (), { Play::gone }))
+      m_play->advance ();
+  }
+
+  std::optional<Decision> Interaction::outcome () const {
+    return m_play ? m_play->decision : std::nullopt;
+  }
+}

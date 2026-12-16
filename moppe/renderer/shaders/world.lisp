@@ -13,6 +13,7 @@
 (load (merge-pathnames "core/scene.lisp" *load-truename*))
 (load (merge-pathnames "core/hzb.lisp" *load-truename*))
 (load (merge-pathnames "core/text.lisp" *load-truename*))
+(load (merge-pathnames "core/dial.lisp" *load-truename*))
 (load (merge-pathnames "core/post.lisp" *load-truename*))
 
 ;; -- Layer B: Moppe Nordic world shaders -----------------------------------

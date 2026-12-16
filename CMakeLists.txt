@@ -679,6 +679,8 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/customizer.cc
   moppe/game/hud.cc
   moppe/game/action_wheel.cc
+  moppe/game/interaction.cc
+  moppe/game/notebook.cc
   moppe/game/map_sheet.cc
   moppe/game/map_vectors.cc
   moppe/game/forest.cc
@@ -773,6 +775,16 @@ function(moppe_configure_code_target target)
   endif()
 endfunction()
 
+# Only the formatter in NXT's coroutine runtime needs a compiled object.
+# Share it with the atelier. Keep the deck and layout headers local to
+# the implementation files that use them.
+add_library(moppe-nxt STATIC nxt/src/nxtrt/format.cpp)
+target_include_directories(moppe-nxt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
+set_source_files_properties(moppe/game/interaction.cc moppe/game/notebook.cc
+  PROPERTIES
+  INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src"
+  SKIP_UNITY_BUILD_INCLUSION ON)
+
 # The engine, built once: every program links it instead of compiling its
 # sources again.
 add_library(moppe-engine STATIC ${MOPPE_ENGINE_SOURCES} ${MOPPE_LOCAL_EVOLUTION_SOURCES})
@@ -793,6 +805,7 @@ elseif(WIN32)
   target_link_libraries(moppe-engine PRIVATE ws2_32 iphlpapi)
 endif()
 moppe_configure_code_target(moppe-engine PUBLIC)
+target_link_libraries(moppe-engine PRIVATE moppe-nxt)
 if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
   # MSVC's stable_sort needs aligned temporary storage for SIMD values.
   target_compile_definitions(moppe-engine PUBLIC _ENABLE_EXTENDED_ALIGNED_STORAGE)
@@ -825,6 +838,7 @@ set(MOPPE_NHAL_WORLD_SHADER_MODULES
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/scene.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/hzb.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/text.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/dial.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/post.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/terrain-snow.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/ground-detail.lisp
@@ -1189,6 +1203,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/mov/glider_test.cc
     tests/mov/pogo_parachute_test.cc
     tests/game/input_frame_test.cc
+    tests/game/interaction_test.cc
     tests/game/launch_options_test.cc
     tests/game/simulation_clock_test.cc
     tests/game/chase_camera_test.cc

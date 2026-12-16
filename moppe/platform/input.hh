@@ -104,6 +104,8 @@ namespace moppe::platform {
   //   down KEY / up KEY   press or release
   //   stick STEER DRIVE BOOST   analog controls, held until changed;
   //                       "stick off" gives them back to the gamepad
+  //   point X Y / click X Y      hover or click in interface points
+  //   press X Y / release X Y    begin or end a held primary click
   //   look DX DY          turn the view as a mouse would, in points
   //   wait SECONDS        later commands start that much later
   //   env NAME VALUE      sets a moppe::environment switch (VALUE "-"

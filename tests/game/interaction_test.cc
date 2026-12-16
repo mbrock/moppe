@@ -1,0 +1,130 @@
+#include <moppe/game/focus.hh>
+#include <moppe/game/interaction.hh>
+
+#include <tests/test.hh>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace moppe;
+
+MOPPE_TEST (the_world_can_withdraw_an_inspection_without_answering_it) {
+  using namespace game;
+  Interaction play;
+  play.show (Specimen { 12, MushroomKind::porcini });
+  const auto ring = play.current ();
+  MOPPE_CHECK (ring && ring->form == ActionSheet::Form::dial);
+  MOPPE_CHECK (ring->options[0].icon.kind == WheelAction::mushroom);
+  MOPPE_CHECK (play.answer (ring, 1));
+  const auto note = play.current ();
+  MOPPE_CHECK (note && note->plate && note->title == ring->title);
+  MOPPE_CHECK (!play.answer (ring, 0));
+  MOPPE_CHECK (!play.answer (note, -1) && !play.answer (note, 99));
+  play.withdraw ();
+  MOPPE_CHECK (play.outcome ()->kind == Decision::cancel);
+  MOPPE_CHECK (!play.current () && !play.answer (note, 0));
+  play.show (Specimen { 15, MushroomKind::porcini });
+  MOPPE_CHECK (!play.answer (ring, 0));
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (!play.current () && play.outcome ()->kind == Decision::use);
+  play.withdraw ();
+  MOPPE_CHECK (play.outcome ()->kind == Decision::use);
+
+  play.show (Specimen { 12, MushroomKind::fly_agaric });
+  const auto warning = play.current ();
+  MOPPE_CHECK (warning && warning->form == ActionSheet::Form::notes);
+  MOPPE_CHECK (warning->options.size () == 2);
+  MOPPE_CHECK (play.answer (warning, 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::walk);
+}
+
+MOPPE_TEST (one_compass_for_projected_clicks_and_stick_directions) {
+  using namespace game;
+  Interaction play;
+  play.show (Machine::bike);
+  const auto offer = play.current ();
+  ActionWheel wheel;
+  wheel.offer (offer);
+  MOPPE_CHECK (wheel.count () == 4);
+  MOPPE_CHECK (wheel.selected ().machine == Machine::bike);
+  for (int step = 0; step < 15; ++step) {
+    for (bool portrait : { true, false }) {
+      const auto pose = wheel.layout ((portrait ? 390.f : 1680.f) * u::pt,
+                                      (portrait ? 844.f : 945.f) * u::pt);
+      MOPPE_CHECK (!wheel.point (pose, pose.x, pose.y, true));
+      for (int i = 0; i < wheel.count (); ++i) {
+        const auto angle = wheel.angle (i);
+        for (auto off : { -.72f, 0.f, .72f }) {
+          const auto [x, y] =
+            pose.project (angle + off * u::rad, .65f * pose.radius);
+          MOPPE_CHECK (wheel.point (pose, x, y, true));
+          MOPPE_CHECK (wheel.index () == i);
+        }
+        wheel.advance (1);
+        wheel.stick ({}, {});
+        wheel.stick (libm::cos (angle) * control_signal[one],
+                     libm::sin (angle) * control_signal[one]);
+        MOPPE_CHECK (wheel.index () == i);
+      }
+    }
+    wheel.tick (.027f * u::s);
+  }
+  MOPPE_CHECK (play.answer (offer, 1));
+  const auto notes = play.current ();
+  MOPPE_CHECK (notes && notes->form == ActionSheet::Form::notes);
+  MOPPE_CHECK (play.answer (notes, int (notes->options.size ()) - 1));
+  MOPPE_CHECK (play.current () != offer);
+  MOPPE_CHECK (play.answer (play.current (), 2));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::walk);
+}
+
+MOPPE_TEST (pack_pages_are_live_questions_with_one_terminal_action) {
+  using namespace game;
+  using V = Affordance::Verb;
+  Interaction play;
+  Pack held;
+  held.items = { { "Porcini", "One", 9 }, { "Egg", "Three", -1 } };
+  held.actions = { { .verb = V::cook }, { .verb = V::filter_water } };
+  play.show (Backpack {}, held);
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.current ()->title == "Porcini");
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.current ()->title == "Egg");
+  MOPPE_CHECK (play.answer (play.current (), 1));
+  MOPPE_CHECK (play.current ()->title == "Backpack");
+  MOPPE_CHECK (play.answer (play.current (), 1));
+  MOPPE_CHECK (play.current ()->title == "At hand");
+  MOPPE_CHECK (play.answer (play.current (), 1));
+  MOPPE_CHECK (!play.current ());
+  MOPPE_CHECK (play.outcome ()->kind == Decision::camp);
+  MOPPE_CHECK (play.outcome ()->act.verb == V::filter_water);
+}
+
+MOPPE_TEST (a_close_up_reframes_at_the_same_camera_position) {
+  using namespace game;
+  FrameCameraReading eye;
+  eye.position = position (Vec3 (24000, 115, 48000));
+  const auto at = position (Vec3 (24002.5f, 111.5f, 48007.5f));
+  const auto delta = position_value (at) - position_value (eye.position);
+  for (float aspect : { .47f, 1.f, 1.7778f }) {
+    const auto shot = close_up (eye,
+                                at,
+                                aspect * aspect_ratio[one],
+                                2.f * scale_factor[one],
+                                1.f * proportion[one]);
+    const auto& camera = shot.camera;
+    MOPPE_CHECK (camera.position == eye.position);
+    MOPPE_CHECK (camera.field_of_view < eye.field_of_view);
+    const auto& m = camera.view;
+    const auto depth = dot (delta, direction_value (camera.forward));
+    const auto scale =
+      std::tan (camera.field_of_view.numerical_value_in (u::rad) * .5f);
+    const auto x = dot (delta, Vec3 (m.at (0, 0), m.at (1, 0), m.at (2, 0)));
+    const auto y = dot (delta, Vec3 (m.at (0, 1), m.at (1, 1), m.at (2, 1)));
+    MOPPE_CHECK_NEAR (
+      x / (depth * scale * aspect), aspect < 1.f ? 0.f : -.334f, .001f);
+    MOPPE_CHECK_NEAR (
+      y / (depth * scale), aspect < 1.f ? -.345f : .052f, .001f);
+    MOPPE_CHECK_NEAR (meters_value (shot.lens.focus_distance), depth, .001f);
+  }
+}

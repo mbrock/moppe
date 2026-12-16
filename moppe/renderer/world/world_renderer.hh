@@ -125,6 +125,7 @@ namespace moppe::nhal::world {
     apply_depth_of_field (const render::DepthOfFieldParams& params) override;
     void apply_motion_blur (float strength) override;
     void draw_hud_text (const render::TextList& text) override;
+    void draw_hud_dial (const render::Dial& dial) override;
     void draw_hud_curves (const render::CurveList& curves) override;
     void draw_hud (const render::DrawList& list) override;
     void request_screenshot (const std::string& path) override;

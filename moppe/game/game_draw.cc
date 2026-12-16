@@ -54,12 +54,16 @@ namespace moppe {
         .width_pts = static_cast<float> (r.width_pts ()) * u::pt,
         .height_pts = static_cast<float> (r.height_pts ()) * u::pt,
       };
-      m_scan.draw (r,
-                   m_heads_up.hud.font (),
-                   logic ().m_total_time,
-                   view,
-                   session ().walker ().position (),
-                   scan_ground (world_ground ()));
+      // Keep the pulse in depth-tested world light. Resolve its captions
+      // with the display HUD, so TAA and scene scaling cannot blur them.
+      m_scan.captions (r,
+                       m_heads_up.hud,
+                       logic ().m_total_time,
+                       view,
+                       session (),
+                       m_mushrooms,
+                       world_ground ().period (),
+                       point_view ());
     }
 
     render::FrameParams MoppeGame::frame_params_for (const FrameView& frame) {
@@ -951,7 +955,12 @@ namespace moppe {
       m_company.draw_glows (r, frame, visibility.vehicle_effects);
       if (visibility.star_effects)
         session ().stars ().render (r, frame.environment);
-      draw_scan (r, frame);
+      if (m_scan.current ().showing (logic ().m_total_time))
+        m_scan.glow (r,
+                     logic ().m_total_time,
+                     frame.camera.position,
+                     scan_ground (world_ground ()),
+                     m_mushrooms);
     }
 
     void MoppeGame::draw_water_surfaces (render::Renderer& r,

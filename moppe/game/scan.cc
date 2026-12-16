@@ -1,3 +1,4 @@
+#include <moppe/game/game_session.hh>
 #include <moppe/game/scan.hh>
 
 #include <moppe/render/renderer.hh>
@@ -68,28 +69,6 @@ namespace moppe::game {
       return find.at + scan_shift (along (k_up, rise));
     }
 
-    // A closed polygon as Slug lines.
-    render::OutlineContour
-    scan_polygon (std::span<const render::OutlinePoint> at) {
-      render::OutlineContour contour;
-      for (std::size_t i = 0; i < at.size (); ++i)
-        contour.push_back (
-          render::outline_line (at[i], at[(i + 1) % at.size ()]));
-      return contour;
-    }
-
-    render::OutlineContour scan_round (scale_factor_t radius, bool clockwise) {
-      constexpr int sides = 40;
-      constexpr radians_t turn = 2.0f * std::numbers::pi_v<float> * u::rad;
-      std::vector<render::OutlinePoint> at;
-      at.reserve (sides);
-      for (int i = 0; i < sides; ++i) {
-        const radians_t a = (clockwise ? -1.0f : 1.0f) * turn * i / sides;
-        at.push_back ({ radius.numerical_value_in (one) * libm::cos (a),
-                        radius.numerical_value_in (one) * libm::sin (a) });
-      }
-      return scan_polygon (at);
-    }
   }
 
   std::vector<ScanFind> scan_mushrooms (const MushroomPatch& patch,
@@ -120,6 +99,7 @@ namespace moppe::game {
             libm::hypot (x_of (apart), z_of (apart)) < 4.0f * u::m) {
           sums[i] = sums[i] + quantity_cast<isq::displacement> (base - from);
           ++f.count;
+          f.sites.push_back (index);
           f.at = from + scan_shift (sums[i] / static_cast<float> (f.count));
           joined = true;
           break;
@@ -131,7 +111,8 @@ namespace moppe::game {
       find.kind = kind;
       find.at = base;
       find.mushroom = site.kind;
-      finds.push_back (find);
+      find.sites.push_back (index);
+      finds.push_back (std::move (find));
       sums.push_back (quantity_cast<isq::displacement> (base - from));
     }
     return finds;
@@ -155,6 +136,27 @@ namespace moppe::game {
     m_origin = origin;
     m_start = now;
     m_finds = std::move (finds);
+  }
+
+  void Scan::refresh (const MushroomPatch& patch) {
+    std::erase_if (m_finds, [&] (ScanFind& find) {
+      if (find.kind == ScanFind::Kind::hammock)
+        return false;
+      const auto changed = std::erase_if (find.sites, [&] (auto site) {
+        return !patch.has_site (site) || patch.is_picked (site);
+      });
+      if (find.sites.empty ())
+        return true;
+      if (changed) {
+        find.count = int (find.sites.size ());
+        auto offset = displacement_t {};
+        for (auto site : find.sites)
+          offset += quantity_cast<isq::displacement> (
+            patch.base_near (site, m_origin) - m_origin);
+        find.at = m_origin + scan_shift (offset / float (find.count));
+      }
+      return false;
+    });
   }
 
   meters_t Scan::radius (play_time_t now) const {
@@ -312,232 +314,6 @@ namespace moppe::game {
     dl.end ();
   }
 
-  ScanMarks make_scan_marks (render::Renderer& renderer) {
-    render::SlugAtlasBuilder builder;
-    ScanMarks marks;
-    {
-      const render::OutlinePoint outer[] = {
-        { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 }
-      };
-      const render::OutlinePoint inner[] = {
-        { 0, 0.62f }, { -0.62f, 0 }, { 0, -0.62f }, { 0.62f, 0 }
-      };
-      const render::OutlinePoint core[] = {
-        { 0, 0.32f }, { 0.32f, 0 }, { 0, -0.32f }, { -0.32f, 0 }
-      };
-      const render::OutlineContour contours[] = { scan_polygon (outer),
-                                                  scan_polygon (inner),
-                                                  scan_polygon (core) };
-      marks.diamond = builder.add (contours);
-    }
-    {
-      const render::OutlineContour contours[] = {
-        scan_round (1.0f * scale_factor[one], true),
-        scan_round (0.74f * scale_factor[one], false),
-      };
-      marks.ring = builder.add (contours);
-    }
-    marks.set = renderer.create_glyph_set (builder.data ());
-    return marks;
-  }
-
-  void draw_scan_labels (render::TextList& text,
-                         const render::Font& font,
-                         const ScanMarks& marks,
-                         const Scan& scan,
-                         play_time_t now,
-                         const position_t& walker_at,
-                         const ScanView& view) {
-    if (!marks.set || !scan.showing (now) || !(view.width_pts > 0.0f * u::pt) ||
-        !(view.height_pts > 0.0f * u::pt) ||
-        !(view.tan_half_height > 0.0f * scale_factor[one]) ||
-        !std::isfinite (view.width_pts.numerical_value_in (u::pt)) ||
-        !std::isfinite (view.height_pts.numerical_value_in (u::pt)) ||
-        !std::isfinite (view.tan_half_height.numerical_value_in (one)))
-      return;
-    // The finds in sight, nearest the walker first, with where each
-    // falls on screen in points.
-    struct Seen {
-      const ScanFind* find;
-      meters_t away;
-      // Where it falls on screen, in points.
-      points_t x, y;
-    };
-    std::vector<Seen> seen;
-    const aspect_ratio_t aspect =
-      (view.width_pts / std::max (view.height_pts, 1.0f * u::pt))
-        .numerical_value_in (one) *
-      aspect_ratio[one];
-    for (const ScanFind& find : scan.finds ()) {
-      if (scan.shown (find, now) <= 0.0f * proportion[one])
-        continue;
-      const displacement_t rel = scan_mark_point (find) - view.eye;
-      const meters_t depth =
-        quantity_cast<isq::length> (dot (rel, view.forward));
-      if (!(depth >= 0.3f * u::m) || !std::isfinite (meters_value (depth)))
-        continue;
-      const scale_factor_t nx =
-        (dot (rel, view.right) /
-         (depth * view.tan_half_height.numerical_value_in (one) *
-          aspect.numerical_value_in (one)))
-          .numerical_value_in (one) *
-        scale_factor[one];
-      const scale_factor_t ny =
-        (dot (rel, view.up) /
-         (depth * view.tan_half_height.numerical_value_in (one)))
-          .numerical_value_in (one) *
-        scale_factor[one];
-      if (!(std::fabs (nx.numerical_value_in (one)) <= 1.2f) ||
-          !(std::fabs (ny.numerical_value_in (one)) <= 1.2f))
-        continue;
-      const plan_displacement_t away = plan (find.at) - plan (walker_at);
-      const meters_t away_m = libm::hypot (x_of (away), z_of (away));
-      if (!std::isfinite (meters_value (away_m)))
-        continue;
-      seen.push_back (
-        { &find,
-          away_m,
-          (0.5f + 0.5f * nx.numerical_value_in (one)) * view.width_pts,
-          (0.5f - 0.5f * ny.numerical_value_in (one)) * view.height_pts });
-    }
-    std::ranges::sort (seen, {}, &Seen::away);
-
-    render::TextStyle title;
-    title.size = 21.0f;
-    render::TextStyle small;
-    small.size = 14.0f;
-    small.tracking = 0.04f;
-    struct Box {
-      points_t x0, y0, x1, y1;
-    };
-    std::vector<Box> named;
-    constexpr int most_named = 7;
-
-    for (const Seen& s : seen) {
-      const ScanFind& find = *s.find;
-      const proportion_t shown = scan.shown (find, now);
-      const DisplayColor ink = scan_ink_of (find);
-      const seconds_t since = scan.since_found (find, now);
-
-      std::string name;
-      std::string detail;
-      char buffer[64];
-      std::snprintf (buffer, sizeof buffer, "%.0f m", meters_value (s.away));
-      const std::string distance = buffer;
-      switch (find.kind) {
-      case ScanFind::Kind::mushrooms:
-      case ScanFind::Kind::poisonous:
-        if (find.count > 1) {
-          name =
-            std::to_string (find.count) + " " + mushroom_plural (find.mushroom);
-        } else {
-          name = mushroom_name (find.mushroom);
-          if (!name.empty ())
-            name[0] = static_cast<char> (
-              std::toupper (static_cast<unsigned char> (name[0])));
-        }
-        detail = find.kind == ScanFind::Kind::poisonous
-                   ? "POISONOUS  \xC2\xB7  " + distance
-                   : distance;
-        break;
-      case ScanFind::Kind::hammock: {
-        const plan_displacement_t apart =
-          plan (find.hammock.strap[1]) - plan (find.hammock.strap[0]);
-        const meters_t span = libm::hypot (x_of (apart), z_of (apart));
-        std::snprintf (buffer, sizeof buffer, "%.1f", meters_value (span));
-        std::string metres = buffer;
-        std::replace (metres.begin (), metres.end (), '.', ',');
-        name = "Hammock";
-        detail = metres + " m apart  \xC2\xB7  " + distance;
-        break;
-      }
-      }
-
-      // Named if it is among the nearest and its label covers none
-      // already named.
-      const points_t width = (24.0f + std::max (font.measure (name, title),
-                                                font.measure (detail, small))) *
-                             u::pt;
-      const Box box { s.x - 14.0f * u::pt,
-                      s.y - 22.0f * u::pt,
-                      s.x + width,
-                      s.y + 26.0f * u::pt };
-      bool clear = static_cast<int> (named.size ()) < most_named;
-      for (const Box& b : named)
-        if (clear && box.x0 < b.x1 && b.x0 < box.x1 && box.y0 < b.y1 &&
-            b.y0 < box.y1)
-          clear = false;
-      if (clear)
-        named.push_back (box);
-
-      // The mark lands from a little larger, as if it had just been
-      // struck; a mark alone is smaller and dimmer.
-      const scale_factor_t pop =
-        (1.0f +
-         0.6f *
-           (1.0f - scan_ease (since, 0.35f * u::s).numerical_value_in (one))) *
-        scale_factor[one];
-      const std::size_t first = text.quads ().size ();
-      const render::SlugGlyph& shape =
-        find.kind == ScanFind::Kind::hammock ? marks.ring : marks.diamond;
-      const points_t size =
-        (clear ? 11.0f : 7.0f) * pop.numerical_value_in (one) * u::pt;
-      for (const bool shade : { true, false }) {
-        render::GlyphQuad quad {};
-        quad.origin[3] = shade ? 5.0f : 1.0f;
-        quad.axis_x[0] = size.numerical_value_in (u::pt);
-        quad.axis_y[1] = -size.numerical_value_in (u::pt);
-        quad.bounds[0] = shape.min_x;
-        quad.bounds[1] = shape.min_y;
-        quad.bounds[2] = shape.max_x;
-        quad.bounds[3] = shape.max_y;
-        quad.color[0] = shade ? 0.0f : ink.red;
-        quad.color[1] = shade ? 0.0f : ink.green;
-        quad.color[2] = shade ? 0.0f : ink.blue;
-        quad.color[3] = (shade ? 0.4f : 1.0f) * (clear ? 1.0f : 0.7f) *
-                        shown.numerical_value_in (one);
-        quad.glyph[0] = shape.band_offset;
-        quad.glyph[1] = shape.horizontal_bands;
-        quad.glyph[2] = shape.vertical_bands;
-        text.add (marks.set, quad);
-      }
-
-      if (clear) {
-        // Its name over its distance, to the right, the lettering typing
-        // itself in over a moment.
-        const std::size_t typed = static_cast<std::size_t> (
-          seconds_value (std::max (0.0f * u::s, since - 0.1f * u::s)) * 40.0f);
-        const auto typing = [&] (const std::string& line,
-                                 std::size_t start) -> std::string_view {
-          if (typed <= start)
-            return {};
-          // Whole UTF-8 characters only.
-          std::size_t n = std::min (line.size (), typed - start);
-          while (n < line.size () &&
-                 (static_cast<unsigned char> (line[n]) & 0xC0u) == 0x80u)
-            ++n;
-          return std::string_view (line).substr (0, n);
-        };
-        // A soft dark shadow under each line, so it reads over the sky.
-        for (const bool shade : { true, false }) {
-          render::TextStyle t = title, d = small;
-          t.red = d.red = shade ? 0.0f : ink.red;
-          t.green = d.green = shade ? 0.0f : ink.green;
-          t.blue = d.blue = shade ? 0.0f : ink.blue;
-          t.alpha = (shade ? 0.5f : 1.0f) * shown.numerical_value_in (one);
-          d.alpha = (shade ? 0.5f : 0.85f) * shown.numerical_value_in (one);
-          if (shade)
-            t.softness = d.softness = 5.0f;
-          font.draw (text, 20.0f, 3.0f, typing (name, 0), t);
-          font.draw (text, 20.0f, 21.0f, typing (detail, name.size ()), d);
-        }
-      }
-      text.stand (position_value (scan_mark_point (find)),
-                  points_value (view.height_pts),
-                  first);
-    }
-  }
-
   void Scanner::start (const position_t& at,
                        play_time_t now,
                        const MushroomPatch& mushrooms,
@@ -555,24 +331,196 @@ namespace moppe::game {
     std::cerr << "moppe: scan from " << meters_value (x_of (at)) << " "
               << meters_value (y_of (at)) << " " << meters_value (z_of (at))
               << " found " << finds.size () << "\n";
+    m_tags.clear ();
     m_scan.start (at, now, std::move (finds));
   }
 
-  void Scanner::draw (render::Renderer& r,
-                      const render::Font* font,
+  void Scanner::glow (render::Renderer& r,
                       play_time_t now,
-                      const ScanView& view,
-                      const position_t& walker,
-                      const GroundHeight& ground) {
-    if (!m_scan.showing (now) || !font)
+                      const position_t& eye,
+                      const GroundHeight& ground,
+                      const MushroomPatch& mushrooms) {
+    m_tags.clear ();
+    if (!m_scan.showing (now))
       return;
-    if (!m_marks.set)
-      m_marks = make_scan_marks (r);
+    m_scan.refresh (mushrooms);
     m_dl.clear ();
-    draw_scan_glow (m_dl, m_scan, now, view.eye, ground);
+    draw_scan_glow (m_dl, m_scan, now, eye, ground);
     r.draw_list (m_dl, 0);
+  }
+
+  const ScanTag* Scanner::pick (points_t x, points_t y) const {
+    // Nearer names get the first say, then the smaller unnamed marks.
+    for (bool named : { true, false })
+      for (const auto& tag : m_tags)
+        if (tag.named == named && tag.bounds.contains (x, y, named))
+          return &tag;
+    return nullptr;
+  }
+
+  bool Scanner::marked (Machine machine) const {
+    // At the edges a readable label and the older off-screen cue can
+    // both fit on screen. Give a clickable label priority there too.
+    return std::ranges::any_of (m_tags, [machine] (const ScanTag& tag) {
+      auto* shown = std::get_if<Machine> (&tag.item);
+      return shown && *shown == machine;
+    });
+  }
+
+  void Scanner::captions (render::Renderer& r,
+                          const Hud& hud,
+                          play_time_t now,
+                          const ScanView& view,
+                          const GameSession& session,
+                          const MushroomPatch& patch,
+                          const plan_extent_t& period,
+                          bool vehicles) {
+    m_tags.clear ();
+    if (!hud.font () || !m_scan.showing (now) ||
+        !(view.width_pts > points_t {}) || !(view.height_pts > points_t {}) ||
+        !(view.tan_half_height > scale_factor_t {}) ||
+        !std::isfinite (points_value (view.width_pts)) ||
+        !std::isfinite (points_value (view.height_pts)))
+      return;
+    struct Seen {
+      ScanTag tag;
+      meters_t away;
+      std::string name, detail;
+      DisplayColor ink;
+      opacity_t alpha;
+    };
+    std::vector<Seen> seen;
+    const auto& walker = session.walker ().position ();
+    const auto half = .5f * view.height_pts;
+    const auto focal = half / view.tan_half_height.numerical_value_in (one);
+    const auto offer = [&] (Subject item,
+                            position_t at,
+                            position_t mark,
+                            DisplayColor ink,
+                            proportion_t shown,
+                            std::string name = {},
+                            std::string extra = {}) {
+      if (!(shown > .025f * proportion[one]))
+        return;
+      const displacement_t rel = mark - view.eye;
+      const auto z = dot (rel, view.forward);
+      if (!(z.numerical_value_in (u::m) > .3f))
+        return;
+      const auto x =
+        .5f * view.width_pts +
+        focal * (dot (rel, view.right) / z).numerical_value_in (one);
+      const auto y =
+        half - focal * (dot (rel, view.up) / z).numerical_value_in (one);
+      constexpr auto edge = 9.f * u::pt;
+      if (!(x > edge && x < view.width_pts - edge && y > edge &&
+            y < view.height_pts - edge))
+        return;
+      const auto away = length (plan (at) - plan (walker));
+      if (!std::isfinite (meters_value (away)))
+        return;
+      if (name.empty ())
+        name = name_of (item);
+      auto detail =
+        extra + std::to_string (std::lround (meters_value (away))) + " m";
+      const auto box = hud.callout (
+        x, y, view.width_pts, view.height_pts, name, detail, false);
+      seen.push_back ({ { box, at, item, false },
+                        away,
+                        std::move (name),
+                        std::move (detail),
+                        ink,
+                        shown.numerical_value_in (one) * opacity[one] });
+    };
+    for (const auto& find : m_scan.finds ()) {
+      const auto shown = m_scan.shown (find, now);
+      if (shown <= proportion_t {})
+        continue;
+      const auto mark = scan_mark_point (find);
+      if (find.kind == ScanFind::Kind::hammock) {
+        const auto span =
+          length (plan (find.hammock.strap[0]) - plan (find.hammock.strap[1]));
+        char buffer[40];
+        std::snprintf (
+          buffer, sizeof buffer, "%.1f m apart  /  ", meters_value (span));
+        offer (find.hammock, find.at, mark, k_camp_ink, shown, {}, buffer);
+      } else if (!find.sites.empty ()) {
+        const auto id = find.sites.front ();
+        auto name = find.count > 1 ? std::to_string (find.count) + " " +
+                                       mushroom_plural (find.mushroom)
+                                   : "";
+        const auto base = patch.base_near (id, walker);
+        const auto at = base + scan_shift (along (k_up, .14f * u::m));
+        offer (Specimen { id, find.mushroom },
+               at,
+               mark,
+               scan_ink_of (find),
+               shown,
+               std::move (name),
+               find.kind == ScanFind::Kind::poisonous ? "POISONOUS  /  " : "");
+      }
+    }
+    if (vehicles)
+      for_each_machine (
+        session.fleet (), [&] (Machine machine, const Drivable auto& body) {
+          if ((machine == Machine::bike && session.can_drop_bike ()) ||
+              (machine == Machine::jeep && session.jeep_in_pickup ()))
+            return;
+          const auto& kind = machine_kind (machine);
+          const auto near =
+            terrain::nearest_image (body.position (), view.eye, period);
+          const auto at = terrain::nearest_image (
+            body.point (kind.reach_from), view.eye, period);
+          const auto mark = near + scan_shift (along (k_up, kind.mark_height));
+          offer (
+            machine, at, mark, k_camp_ink, m_scan.shown_at (near, period, now));
+        });
+    if (seen.empty ())
+      return;
+    std::stable_sort (
+      seen.begin (), seen.end (), [] (const Seen& a, const Seen& b) {
+        return a.away < b.away;
+      });
     m_text.clear ();
-    draw_scan_labels (m_text, *font, m_marks, m_scan, now, walker, view);
-    r.draw_world_labels (m_text);
+    m_curves.clear ();
+    std::size_t names = 0;
+    for (auto& s : seen) {
+      auto& tag = s.tag;
+      const auto& box = tag.bounds;
+      bool clear = names < 5 && box.label[0] >= points_t {} &&
+                   box.label[2] <= view.width_pts &&
+                   box.label[1] >= points_t {} &&
+                   box.label[3] < view.height_pts;
+      // Preserve the nearer title if a second mark would punch through
+      // its letters. Don't stack tiny marks on top of each other either.
+      bool covered = false;
+      for (const auto& other : m_tags) {
+        if (other.bounds.contains (box.x, box.y, other.named)) {
+          covered = true;
+          break;
+        }
+        if ((other.named && other.bounds.overlaps (box)) ||
+            box.contains (other.bounds.x, other.bounds.y, true))
+          clear = false;
+      }
+      if (covered)
+        continue;
+      tag.named = clear;
+      if (clear)
+        ++names;
+      hud.draw_callout (m_curves,
+                        m_text,
+                        box,
+                        s.name,
+                        s.detail,
+                        s.ink,
+                        clear ? s.alpha : .73f * s.alpha,
+                        clear);
+      if (s.alpha > .21f * opacity[one])
+        m_tags.push_back (tag);
+    }
+    r.draw_hud_curves (m_curves);
+    r.draw_hud_text (m_text);
+    m_dl.clear ();
+    r.draw_hud (m_dl);
   }
 }

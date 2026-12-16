@@ -2,8 +2,12 @@
 #define MOPPE_GAME_ACTION_WHEEL_HH
 
 #include <moppe/game/machine.hh>
+#include <moppe/render/dial.hh>
 
 #include <array>
+#include <memory>
+#include <string>
+#include <vector>
 
 namespace moppe::game {
   // A wedge can name a machine, an action on foot or a menu item.
@@ -25,6 +29,11 @@ namespace moppe::game {
       new_world,
       mushroom,
       egg,
+      inspect,
+      approach,
+      hammock,
+      pack,
+      row,
       back
     } kind;
     Machine machine = Machine::bike;
@@ -33,17 +42,32 @@ namespace moppe::game {
     const char* name () const;
   };
 
+  // Owned by the question that is waiting for a choice. Keeping the
+  // snapshot with the focused index also identifies the offer a tap saw.
+  struct ActionSheet {
+    enum class Form { dial, notes, pack };
+    struct Option {
+      WheelAction icon;
+      std::string label;
+    };
+    Form form = Form::dial;
+    std::string section, title, copy, detail;
+    std::optional<int> plate;
+    std::vector<Option> options;
+  };
+  using Sheet = std::shared_ptr<const ActionSheet>;
+
   class ActionWheel {
   public:
     enum Page { road, work, travel, gear, menu, guide, confirm, interact };
-    void offer (WheelAction choice) {
-      *this = {};
-      m_open = true;
-      m_page = interact;
-      m_choice = choice;
+    void offer (Sheet sheet, bool pad = false);
+    const Sheet& sheet () const {
+      return m_sheet;
     }
-    struct Layout {
-      points_t x, y, radius;
+    bool reading () const {
+      return m_sheet && m_sheet->form != ActionSheet::Form::dial;
+    }
+    struct Layout : render::Dial {
       points_t tab_x (int i) const {
         return x + (i - 1) * 0.73f * radius;
       }
@@ -51,7 +75,7 @@ namespace moppe::game {
         return y - radius * 1.17f;
       }
     };
-    static Layout layout (points_t width, points_t height);
+    Layout layout (points_t width, points_t height) const;
     static const char* title (Page page);
     // The vehicle tabs, in fleet wheel order.
     static constexpr int page_count = 3;
@@ -97,6 +121,11 @@ namespace moppe::game {
     void vehicles (Machine initial, Destinations available);
     void close () {
       m_open = false;
+      if (m_page == interact) {
+        m_page = road;
+        m_index = 0;
+      }
+      m_sheet.reset ();
     }
     bool open () const {
       return m_open;
@@ -139,11 +168,12 @@ namespace moppe::game {
     bool m_pad = false;
     Destinations m_available;
     WheelAction::Kind m_gear = WheelAction::skates;
-    WheelAction m_choice = WheelAction::back;
+    Sheet m_sheet;
     bool m_armed = false;
     Page m_page = road;
     int m_index = 0;
     int m_parent = 0;
+    seconds_t m_age {};
     proportion_t m_emphasis {};
   };
 }

@@ -69,7 +69,8 @@ namespace moppe {
       Enter,
       Backspace,
       // The key under Esc (`): the cheat menu.
-      Cheat
+      Cheat,
+      I
     };
 
     struct Config {

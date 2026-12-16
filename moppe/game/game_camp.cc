@@ -134,6 +134,7 @@ namespace moppe {
                .home_base = m_home_base_position,
                .sky = m_sky.sky (),
                .scan = &m_scan.current (),
+               .point_scan = point_view () ? &m_scan : nullptr,
                .wildfire = &m_wildfire,
                .fire_truck = &logic ().m_equip.fire_truck,
                .harvester = &logic ().m_equip.harvester,
@@ -475,6 +476,7 @@ namespace moppe {
       if (!m_ready)
         return;
       close_phone ();
+      m_interaction.withdraw ();
       m_heads_up.wheel.close ();
       m_heads_up.multiplayer_open = false;
       close_map_search ();

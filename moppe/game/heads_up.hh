@@ -33,6 +33,7 @@ namespace moppe::game {
   class OpeningDirector;
   class RescueCutscene;
   class Scan;
+  class Scanner;
   struct TrailheadBasePlan;
   struct PlayerCustomization;
   struct SkyReading;
@@ -56,6 +57,7 @@ namespace moppe::game {
     position_t home_base;
     const SkyReading& sky;
     const Scan* scan = nullptr;
+    const Scanner* point_scan = nullptr;
     const WildfireSystem* wildfire = nullptr;
     const FireTruckEquip* fire_truck = nullptr;
     const HarvesterEquip* harvester = nullptr;

@@ -135,9 +135,14 @@ build, test, and change the code; read this when working on a feature.
 - Desktop play opens in the raised point-and-click view. A pale
   ring follows the mouse across the ground. Click to walk or drive,
   double-click to run or drive faster. Gold marks the destination.
-  Click a vehicle, edible mushroom or nest with eggs, then choose the
-  left wedge to walk over and act. Right-click cancels. WASD takes
-  over immediately. Hold the middle button and drag or use the arrow
+  Click a vehicle, mushroom or nest with eggs. The lens turns and
+  zooms in beside a small brass dial. Choose the top icon to walk over
+  and act, the glasses for field notes or the footprints to walk there
+  without acting. A poisonous mushroom only offers inspection and a
+  walk. Right-click backs out. WASD takes over on the move.
+  Click the hiker or press `I` on foot to open the pack. Check the
+  basket, creel, canteen and gear, scan or choose an action at hand.
+  Hold the middle button and drag or use the arrow
   keys to orbit. Scroll to move between a close chase and a high view.
   Foreground branches part over the hiker. Tab cycles through cameras,
   and L switches between point controls and mouse look. `MOPPE_POINT=0`
@@ -1137,14 +1142,15 @@ build, test, and change the code; read this when working on a feature.
   follows them, meshed in 16 m tiles near the camera.
 - The scan (`moppe/game/scan.*`): on foot, `Q` sends a ring sweeping
   out 60 m over the ground, and what it passes lights up for twelve
-  seconds with a label standing over it, faint through whatever is in
-  front: mushrooms in groups of a kind (fly agaric in red, POISONOUS),
-  and pairs of trees that would take the hammock, with how far apart
-  they are. The labels are Slug text standing at points in the world
-  (`TextList::stand`, `Renderer::draw_world_labels`: facing the camera
-  at a fixed size), the nearest named and the rest a mark alone where
-  names would crowd. Vehicle silhouettes and distances follow the
-  same ring and fade (`Scan::shown_at`), even across a map seam.
+  seconds. In the point view click a name or its diamond to examine
+  the find, just like clicking the object itself. Finds include groups
+  of mushrooms (fly agaric in red, POISONOUS), suitable pairs of trees
+  with their separation, and vehicles. The nearest get names where
+  there is room. Each group remembers its individual mushrooms and
+  updates when another player picks one. The moving light follows the
+  ground. The names and distances use the same full-resolution Slug
+  layer as the focus label. Direct control keeps vehicle silhouettes
+  and bearings. The ring also works across a map seam.
 - Vegetation (`map::analyze_vegetation` in `moppe/map/surface.cc`) is
   not drawn as zones. Hidden site fields -- soil water, soil depth, peat,
   cold (height, north aspect, frost hollows), wind exposure, and bedrock

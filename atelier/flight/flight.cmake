@@ -6,13 +6,12 @@ add_library(flight-core STATIC EXCLUDE_FROM_ALL
   atelier/flight/land.cc
   atelier/flight/tiles.cc
   atelier/flight/valley.cc
-  moppe/terrain/noise.cc
-  nxt/src/nxtrt/format.cpp)
+  moppe/terrain/noise.cc)
 set_target_properties(flight-core PROPERTIES UNITY_BUILD OFF)
 target_include_directories(flight-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
 target_link_libraries(flight-core PUBLIC mp-units::mp-units
-  PRIVATE nanoarrow::nanoarrow)
+  PRIVATE nanoarrow::nanoarrow moppe-nxt)
 target_compile_options(flight-core PRIVATE -Wall -Wextra)
 
 # Use the game's capsule, gait and actual skinned mesh. The contact

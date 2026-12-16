@@ -37,6 +37,7 @@ namespace moppe::nhal::core {
     void draw_world_labels (const render::TextList& text);
 
     void draw_hud_text (const render::TextList& text);
+    void draw_hud_dial (const render::Dial& dial);
     void draw_hud_curves (const render::CurveList& curves,
                           const std::function<void ()>& ensure_present);
     void draw_hud (const render::DrawList& list,
@@ -75,8 +76,8 @@ namespace moppe::nhal::core {
     FrameContext& m_frame;
     ShadowPass& m_shadow;
 
-    Pipeline m_sky, m_cloud_shadow, m_rain, m_hud, m_slug_text, m_hud_bezier,
-      m_world_text, m_world_labels_behind;
+    Pipeline m_sky, m_cloud_shadow, m_rain, m_hud, m_dial, m_slug_text,
+      m_hud_bezier, m_world_text, m_world_labels_behind;
     Pipeline m_flight_clouds;
     bool m_in_clouds = false;
     Texture m_cloud_shape, m_cloud_weather;

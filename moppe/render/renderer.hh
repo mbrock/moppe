@@ -5,6 +5,7 @@
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/render/curves.hh>
+#include <moppe/render/dial.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/forest_kinds.hh>
 #include <moppe/render/texture_pixels.hh>
@@ -688,6 +689,8 @@ namespace moppe {
       virtual void draw_hud_curves (const CurveList& curves) {
         (void)curves;
       }
+      // Raised metalwork in the resolved HUD pass, below Slug inlays.
+      virtual void draw_hud_dial (const Dial&) {}
       // 2D overlay in point coordinates, y-down, origin top-left.
       virtual void draw_hud (const DrawList& list) = 0;
       // Development capture: the backend writes the next completed frame.

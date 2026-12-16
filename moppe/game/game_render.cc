@@ -135,14 +135,32 @@ namespace moppe {
       if (point_view () && !m_opening.active () && !m_way_back.active () &&
           !m_customizer.open () && !m_studio.camera_active () &&
           !m_rescue_cutscene.active () && !m_air_mail) {
-        const auto subject = session ().subject_position ();
-        const auto delta = subject - frame.camera.position;
-        params.sight_depth =
-          std::max (meters_t {},
-                    dot (displacement_value (delta),
-                         direction_value (params.cam_forward)) *
-                        u::m -
-                      .18f * u::m);
+        const auto depth = [&] (position_t at) {
+          return dot (position_value (at) -
+                        position_value (frame.camera.position),
+                      direction_value (params.cam_forward)) *
+                 u::m;
+        };
+        auto z = depth (session ().subject_position ());
+        if (m_point.focusing > seconds_t {})
+          z = std::max (z, depth (m_point.subject));
+        params.sight_depth = std::max (meters_t {}, z - .18f * u::m);
+        // The glint on the dial casts a warm patch onto the object.
+        // Leave an existing campfire's local light alone.
+        if (m_point.focusing > seconds_t {} &&
+            params.lamp_reach <= meters_t {}) {
+          const auto strength =
+            std::min (1.f, scalar_value (m_point.focusing / (.33f * u::s)));
+          const auto across = along (params.cam_right, .68f * u::m);
+          const auto toward = along (params.cam_forward, -.89f * u::m);
+          const auto lift = displacement (Vec3 (0, 1.28f, 0));
+          params.lamp_pos =
+            m_point.subject +
+            quantity_cast<isq::position_vector> (across + toward + lift);
+          params.lamp_reach = 5.2f * u::m;
+          params.lamp_color = scale_display (DisplayColor (1.12f, .92f, .68f),
+                                             strength * scale_factor[one]);
+        }
       }
       const SnowPack& snow = logic ().m_snow;
       auto corner = SnowPack::tile_at (plan (frame.camera.position));
@@ -204,10 +222,19 @@ namespace moppe {
       }
       {
         MOPPE_PROFILE_ZONE ("frame.hud");
+        m_scan.clear_tags ();
+        if (m_scan.current ().showing (logic ().m_total_time) &&
+            frame.visibility.game_hud && !m_heads_up.hud.hidden () &&
+            !m_heads_up.wheel.open () && !m_heads_up.map.open () &&
+            !m_heads_up.multiplayer_open && !m_phone.open () &&
+            !m_terminal.open () && !m_customizer.open () &&
+            logic ().m_doing == Doing::on_foot ())
+          draw_scan (r, frame);
         m_heads_up.draw (r, hud_world (), m_opening, frame);
         if (m_point.enabled) {
           m_point.view = frame.camera;
-          if (frame.visibility.game_hud)
+          if (frame.visibility.game_hud &&
+              (!m_heads_up.hud.hidden () || m_heads_up.wheel.open ()))
             draw_pointer (r, frame.camera);
         }
       }
