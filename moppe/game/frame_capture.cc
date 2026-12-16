@@ -4,6 +4,7 @@
 #include <moppe/platform/platform.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
@@ -12,6 +13,7 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 
 #ifdef __EMSCRIPTEN__
@@ -23,7 +25,9 @@ namespace moppe::game {
       : m_screenshot_path (std::move (screenshot_path)) {}
 
   int FrameCapture::video_steps (bool driven) const {
-    if (!m_video_plan || m_video_done || driven)
+    // Warm up the mix as well as the picture. A cut into a horn or an
+    // echo needs exactly the same history as the uncut take.
+    if (!m_video_plan || m_video_done || driven || video_audio ())
       return 1;
     const int first = static_cast<int> (
       std::lround (seconds_value (m_video_plan->start) * 60.0f));
@@ -46,6 +50,10 @@ namespace moppe::game {
 
   void FrameCapture::finish_video () {
     m_video.finish ();
+#ifndef __EMSCRIPTEN__
+    if (m_pcm && std::fclose (m_pcm.release ()) != 0)
+      throw std::runtime_error ("video: closing stereo track failed");
+#endif
   }
 
   bool FrameCapture::before_frame (render::Renderer& r,
@@ -72,13 +80,43 @@ namespace moppe::game {
     return captured;
   }
 
-  void FrameCapture::after_frame (bool still_taken) {
+  void FrameCapture::after_frame (bool still_taken, platform::Audio& source) {
+    // One block per simulation frame, including those between images at
+    // 30 fps. A pre-roll advances the filters without writing to disk.
+    if (video_audio () && !m_video_done) {
+      using Audio = platform::Audio;
+      static_assert (Audio::rate % 60 == 0 && sizeof (Audio::Stereo) == 8);
+      std::array<Audio::Stereo, Audio::rate / 60> block;
+      source.mix (block);
 #ifdef __EMSCRIPTEN__
-    // Read the canvas after submission, before the browser composites it.
-    if (m_video_plan && m_video_plan->path == "canvas") {
+      // Copy before the next block reuses this part of the wasm stack.
       EM_ASM (
-        { globalThis['moppeFrame'](Module['canvas'], $0); },
-        m_video_render_frame - 1);
+        {
+          const begin = $1 >>> 2;
+          globalThis['moppeFrame'](
+            Module['canvas'], $0, HEAPF32.slice (begin, begin + $2), false);
+        },
+        m_video_render_frame - 1,
+        block.data (),
+        block.size () * 2);
+#else
+      if (m_pcm && std::fwrite (block.data (),
+                                sizeof (Audio::Stereo),
+                                block.size (),
+                                m_pcm.get ()) != block.size ())
+        throw std::runtime_error ("video: writing stereo track failed");
+#endif
+    }
+#ifdef __EMSCRIPTEN__
+    // Read the canvas before the browser composites it. A landing ends
+    // an audio take without adding the walker's first idle frame.
+    else if (m_video_plan && m_video_plan->path == "canvas") {
+      EM_ASM (
+        { globalThis['moppeFrame'](Module['canvas'], $0, null, !!$1); },
+        m_video_render_frame - 1,
+        int (m_video_done));
+      if (m_video_done)
+        platform::request_quit ();
     }
 #endif
     if (!still_taken)
@@ -93,6 +131,11 @@ namespace moppe::game {
       return std::nullopt;
     VideoPlan plan;
     plan.path = path;
+    if (const char* audio = moppe::environment ("MOPPE_VIDEO_AUDIO"))
+      plan.audio = std::string_view (audio) == "1";
+#ifdef __EMSCRIPTEN__
+    plan.audio &= plan.path == "canvas";
+#endif
     const auto number = [] (const char* name, float otherwise) {
       const char* value = moppe::environment (name);
       return value ? (float)::atof (value) : otherwise;
@@ -125,14 +168,8 @@ namespace moppe::game {
     const VideoPlan& plan = *m_video_plan;
     const int first =
       static_cast<int> (std::lround (seconds_value (plan.start) * 60.0f));
-    if (index < first)
+    if (index < first && !plan.audio)
       return;
-#ifdef __EMSCRIPTEN__
-    if (plan.path == "canvas")
-      return;
-#endif
-    if (index == first)
-      m_video.begin (plan.path, plan.fps, plan.height);
     // A video of a drone flight (`flight` or `river`) is over when the flight
     // lands: what follows is only the walker standing at the trailhead.
     static const bool flight_only = [] {
@@ -143,16 +180,37 @@ namespace moppe::game {
     if (flight_only && opening_active)
       m_video_saw_flight = true;
     const bool landed = flight_only && m_video_saw_flight && !opening_active;
+#ifdef __EMSCRIPTEN__
+    if (plan.path == "canvas") {
+      m_video_done = plan.audio && landed;
+      return;
+    }
+#endif
+    if (index < first && !landed)
+      return;
+    if (index == first && !landed) {
+      m_video.begin (plan.path, plan.fps, plan.height);
+#ifndef __EMSCRIPTEN__
+      if (plan.audio && m_video.recording ()) {
+        m_pcm.reset (std::fopen ((plan.path + ".f32").c_str (), "wbx"));
+        if (!m_pcm)
+          throw std::runtime_error ("video: cannot open stereo track");
+      }
+#endif
+    }
+    const bool sample = (index - first) % (60 / plan.fps * plan.speed) == 0;
+    // The last image owns a full interval of sound, even when only
+    // every second or fourth image goes to the encoder.
     if (!m_video.recording () || landed ||
-        (plan.seconds > seconds (0.0f) &&
+        ((!plan.audio || sample) && plan.seconds > seconds (0.0f) &&
          m_video.frames () >=
            std::lround (seconds_value (plan.seconds) * plan.fps))) {
-      m_video.finish ();
+      finish_video ();
       m_video_done = true;
       platform::request_quit ();
       return;
     }
-    if ((index - first) % (60 / plan.fps * plan.speed) == 0)
+    if (sample)
       take ();
   }
 

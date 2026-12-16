@@ -10,6 +10,8 @@
 #include <moppe/platform/platform.hh>
 #include <moppe/render/renderer.hh>
 
+#include <cstdio>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -33,6 +35,7 @@ namespace moppe::game {
       seconds_t start = 0.0f * u::s;
       int speed = 1;
       int height = 0;
+      bool audio = false;
     };
 
     // Whether the launch takes the still named on its command line.
@@ -43,6 +46,12 @@ namespace moppe::game {
     // Whether the launch records a planned video.
     bool video_planned () const noexcept {
       return m_video_plan.has_value ();
+    }
+
+    // With MOPPE_VIDEO_AUDIO=1 the film consumes the game's stereo mix.
+    // The host must leave its audio device closed for the entire take.
+    bool video_audio () const noexcept {
+      return m_video_plan && m_video_plan->audio;
     }
 
     // Captures and recordings draw each frame they are given however long
@@ -89,7 +98,7 @@ namespace moppe::game {
                        proportion_t sun_height,
                        bool opening_active);
     // After the frame: a launch whose still is taken quits.
-    void after_frame (bool still_taken);
+    void after_frame (bool still_taken, platform::Audio& source);
 
   private:
     static std::optional<VideoPlan> plan_video ();
@@ -123,6 +132,10 @@ namespace moppe::game {
     int m_snapshot_count = 0;
     VideoRecorder m_video;
     std::optional<VideoPlan> m_video_plan = plan_video ();
+#ifndef __EMSCRIPTEN__
+    std::unique_ptr<std::FILE, decltype (&std::fclose)> m_pcm { nullptr,
+                                                                std::fclose };
+#endif
     int m_video_render_frame = 0;
     bool m_video_saw_flight = false;
     int m_clip_count = 0;

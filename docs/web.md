@@ -337,11 +337,24 @@ build/recorder/node_modules/.bin/playwright install firefox
 tools/record scan-web.mp4 scan --web --size 640x360 -- --graphics-quality low
 ```
 
-On Linux without a display, prefix `tools/record` with `xvfb-run -a`.
-Firefox reads the canvas after each selected frame, before compositing.
-This records the game, not the page's touch controls or audio. The server
-port defaults to 8080 (`MOPPE_WEB_PORT`). Use an explicit `--seconds` for
-flights: the browser records the requested duration even after landing.
+For Firefox on Linux without a display, prefix `tools/record` with
+`xvfb-run -a`. To use an installed Chrome headlessly instead, set
+`MOPPE_WEB_CHROME` to its executable path. On a Mac that's
+`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`.
+Both read the canvas after each selected frame, before compositing.
+Use `MOPPE_PIXELDENSITY=2` with `--size 960x540` for 1080p with the
+same map and button positions as a 960-point window.
+The page's touch controls stay outside the picture. Add `--audio` to
+include the game's stereo mix. The server port defaults to 8080
+(`MOPPE_WEB_PORT`). Silent takes continue for the requested duration.
+Audio takes finish on landing for `flight` and `river`.
+
+A custom recorder sets `MOPPE_VIDEO=canvas&MOPPE_VIDEO_AUDIO=1` and defines
+`window.moppeFrame(canvas, index, stereo, landed)` before loading the game.
+Each 60 Hz index supplies a fresh `Float32Array` of 800 interleaved stereo
+pairs at 48 kHz. Keep all blocks in the cut, even between selected images.
+A landing sends one final callback with `stereo === null` and
+`landed === true`. Discard that last picture.
 
 For the same shot on Vulkan (Linux) or Metal (Mac), match the browser's
 land. The recorder defaults to seed 123 unless the scene or caller sets it.

@@ -85,6 +85,7 @@
 # Options:
 #   --seconds N     how long the video runs (each scene has its own)
 #   --start N       seconds of play to let pass before recording
+#   --audio         add the in-game stereo mix, on the video clock
 #   --speed N       a time-lapse, N times faster than life
 #   --fps 30|60     frames a second (30)
 #   --size WxH      the picture's size (1280x720)
@@ -164,6 +165,7 @@ size=1280x720
 sheet=
 window=
 web=
+audio=
 control=()
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -176,6 +178,7 @@ while [[ $# -gt 0 ]]; do
     --sheet) sheet=1; shift ;;
     --window) window=1; shift ;;
     --web) web=1; shift ;;
+    --audio) audio=1; shift ;;
     --control)
       shift
       while [[ $# -gt 0 && $1 != --* ]]; do
@@ -391,14 +394,32 @@ if [[ -z $web && ! -x $game ]]; then
   exit 1
 fi
 
+control_file=
+mix_dir=
+cleanup () {
+  if [[ -n $control_file ]]; then rm -f "$control_file"; fi
+  if [[ -n $mix_dir ]]; then rm -rf "$mix_dir"; fi
+}
+trap cleanup EXIT
 if [[ ${#control[@]} -gt 0 ]]; then
   control_file=$(mktemp "${TMPDIR:-/tmp}/moppe-control.XXXXXX")
-  trap 'rm -f "$control_file"' EXIT
   printf '%s\n' "seq 1" "${control[@]}" > "$control_file"
   export MOPPE_CONTROL_FILE=$control_file
 fi
 
-export MOPPE_VIDEO=$output
+picture=$output
+if [[ -n $audio ]]; then
+  if [[ ! $fps =~ ^(30|60)$ || ! $speed =~ ^[1-9][0-9]*$ ]]; then
+    echo "record: --audio needs 30 or 60 fps and a positive integer speed" >&2
+    exit 1
+  fi
+  mix_dir=$(mktemp -d "${TMPDIR:-/tmp}/moppe-track.XXXXXX")
+  picture=$mix_dir/picture.mp4
+  export MOPPE_VIDEO_AUDIO=1
+else
+  unset MOPPE_VIDEO_AUDIO
+fi
+export MOPPE_VIDEO=$picture
 export MOPPE_VIDEO_SECONDS=$seconds
 export MOPPE_VIDEO_START=$start
 export MOPPE_VIDEO_SPEED=$speed
@@ -407,7 +428,7 @@ export MOPPE_FFMPEG=$ffmpeg
 width=${size%x*}
 height=${size#*x}
 
-rm -f "$output"
+rm -f "$picture"
 # A render node says there is a GPU; the glob is tested by hand, as the
 # development shell's bash is built without compgen.
 gpu=
@@ -418,7 +439,7 @@ if [[ -n $web ]]; then
   node "$root/tools/record-web.cjs" "$width" "$height" "$@" |
     "$ffmpeg" -v error -y -f image2pipe -framerate "$fps" -i - \
       -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2' -c:v libx264 -crf 18 \
-      -pix_fmt yuv420p -movflags +faststart "$output"
+      -pix_fmt yuv420p -movflags +faststart "$picture"
 elif [[ -z $window && $(uname) == Linux && -n $gpu ]] &&
    command -v gamescope >/dev/null
 then
@@ -449,9 +470,31 @@ else
   "${run[@]}" --windowed --inactive --window-size "$size" "$@"
 fi
 
-if [[ ! -s $output ]]; then
+if [[ ! -s $picture ]]; then
   echo "record: no video was produced" >&2
   exit 1
+fi
+
+if [[ -n $audio ]]; then
+  track=$picture.f32
+  if [[ ! -s $track ]]; then
+    echo "record: no stereo track, rebuild the game with audio capture" >&2
+    exit 1
+  fi
+  # Each 60 Hz block is 800 stereo float pairs. A flight can land between
+  # images. Hold the final image for its normal duration and pad only that
+  # fraction with silence. Time-lapse runs the whole mix at the same speed.
+  bytes=$(wc -c < "$track")
+  stride=$((60 / fps * speed))
+  if ((bytes % 6400 != 0)); then
+    echo "record: incomplete stereo block" >&2
+    exit 1
+  fi
+  samples=$(((bytes / 6400 + stride - 1) / stride * (48000 / fps)))
+  "$ffmpeg" -v error -y -i "$picture" -f f32le -ar "$((48000 * speed))" \
+    -ac 2 -i "$track" -map 0:v:0 -map 1:a:0 -c:v copy \
+    -af "aresample=48000,apad=whole_len=$samples,atrim=end_sample=$samples" \
+    -c:a aac -b:a 192k -movflags +faststart "$output"
 fi
 
 if [[ -n $sheet ]]; then

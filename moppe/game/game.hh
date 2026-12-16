@@ -78,7 +78,8 @@ namespace moppe {
       void setup (render::Renderer& r, int, int) override;
       void resize (int, int) override;
       platform::Audio* audio () override {
-        return &m_atmosphere;
+        // The film clock and the audio callback cannot both consume it.
+        return m_capture.video_audio () ? nullptr : &m_atmosphere;
       }
       Soundscape soundscape (const FrameView& frame) const;
 

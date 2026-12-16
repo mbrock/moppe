@@ -10,8 +10,9 @@ build, test, and change the code; read this when working on a feature.
   (`MOPPE_DEMO=forest`) to hear the high rush fall away. The forest
   quiets for the ferry's departure horn, a bus revving through a tight
   bend, and food frying in a nearby pan, then swells back over a second.
-  The game synthesizes these sounds live. `tools/record` records video
-  only.
+  The game synthesizes these sounds live. Try
+  `tools/record camp.mp4 camp --audio` to capture that mix in stereo.
+  Recordings remain silent by default.
 - Open the vehicle menu with `` ` `` and press `T` to walk out into
   Sundköping (`MOPPE_DEMO=train`). The red line on the map runs once round
   the world via Björkheden, Ålstad Central and Lindås. The rails sit on
@@ -664,9 +665,17 @@ build, test, and change the code; read this when working on a feature.
   `_START`, `_FPS`, `_SPEED`, `_HEIGHT`; `moppe/game/video.hh`): the
   world advances a sixtieth of a second per rendered frame and the
   frames go down a pipe to ffmpeg, so the video is even however fast the
-  machine is. On an M5 it records some forty frames a second at 1080p
+  machine is. Add `--audio` for the game's own mix at 48 kHz. The
+  recorder leaves the playback device closed, advances the mixer by
+  800 stereo samples per simulation frame, and includes the sound
+  between images even at 30 fps. It runs the whole pre-roll at 60 Hz
+  so a cut into a horn keeps its echo. Time-lapse speeds up the audio
+  too, raising its pitch. The final MP4 carries AAC over the original
+  H.264 video. No microphone or system sound is involved.
+
+  On an M5 it records some forty frames a second at 1080p
   (frames leave the HDR drawable through a lookup table, and the time
-  `--start` lets pass goes by at twenty steps a drawn frame); the `flight`
+  `--start` lets pass can skip twenty steps per draw on silent takes); the `flight`
   and `river` videos end when the drone lands. A window cannot be larger
   than the screen, so on a 2x laptop `MOPPE_VIDEO_HEIGHT=1080` with
   `--size 1232x693` gives 1080p, and `MOPPE_VIDEO_HEIGHT=1920` with

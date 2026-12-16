@@ -11,6 +11,7 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 
 namespace moppe {
   namespace game {
@@ -263,6 +264,8 @@ namespace moppe {
         // A missing drawable skips presentation, but simulation still
         // needs this revision's colliders before its next step.
         finish_streaming ();
+        if (m_capture.video_audio ())
+          throw std::runtime_error ("video: drawable lost during audio take");
         return;
       }
       {
@@ -372,7 +375,7 @@ namespace moppe {
       }
       finish_streaming ();
       m_studio.on_frame_presented (*this);
-      m_capture.after_frame (captured);
+      m_capture.after_frame (captured, m_atmosphere);
     }
 
     void MoppeGame::render_loading (render::Renderer& r) {
