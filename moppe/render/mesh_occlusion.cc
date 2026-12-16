@@ -1,4 +1,4 @@
-#include <moppe/render/draw.hh>
+#include <moppe/render/mesh_occlusion.hh>
 
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
@@ -7,17 +7,34 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <span>
+#include <stdexcept>
+#include <type_traits>
 
-#include <box3d/collision.h>
+#if defined(MOPPE_REFINE_WORKER)
+#include <emscripten.h>
+#endif
 
 namespace moppe::render {
   void DrawList::bake_ambient_occlusion (meters_t reach,
                                          const std::string& slot,
                                          bool parallel) {
     MOPPE_PROFILE_ZONE ("startup.bake_structure_occlusion");
+    Occlusion bake (*this, reach, slot);
+    bake.trace (parallel);
+    bake.apply ();
+  }
+
+  DrawList::Occlusion::Occlusion (DrawList& source,
+                                  meters_t reach,
+                                  std::string slot,
+                                  std::size_t pieces)
+      : m_source (source), m_reach (reach), m_slot (std::move (slot)) {
+    auto& vertices = source.m_vertices;
+    auto& runs = source.m_runs;
     if (!std::isfinite (meters_value (reach)) || reach <= 0.0f * u::m)
       return;
     const auto opaque = [] (const DrawState& state) {
@@ -27,46 +44,41 @@ namespace moppe::render {
     // A fixed slot per structure bounds disk use across seeds. Hash only
     // inputs to this bake, never pointers or padding. Version the seed
     // whenever the sampling scheme changes. A partial write is a miss.
-    std::uint64_t key = 0xcbf29ce484222325ULL ^ 1;
+    m_key = 0xcbf29ce484222325ULL ^ 1;
     const auto mix = [&] (std::uint32_t lane) {
-      key = (key ^ lane) * 0x100000001b3ULL;
+      m_key = (m_key ^ lane) * 0x100000001b3ULL;
     };
-    if (!slot.empty ()) {
+    if (!m_slot.empty ()) {
       mix (std::bit_cast<std::uint32_t> (meters_value (reach)));
-      mix (static_cast<std::uint32_t> (m_vertices.size ()));
-      for (const auto& run : m_runs) {
+      mix (static_cast<std::uint32_t> (vertices.size ()));
+      for (const auto& run : runs) {
         if (!opaque (run.state))
           continue;
         mix (run.first);
         mix (run.count);
         for (const Vertex& v :
-             std::span (m_vertices).subspan (run.first, run.count)) {
+             std::span (vertices).subspan (run.first, run.count)) {
           for (const auto lane : { v.px, v.py, v.pz, v.nx, v.ny, v.nz })
             mix (std::bit_cast<std::uint32_t> (lane));
           mix (v.lit && (v.surface.a & 128));
         }
       }
-      std::ifstream in (slot, std::ios::binary);
+      std::ifstream in (m_slot, std::ios::binary);
       std::uint64_t stored {};
       if (in.read (reinterpret_cast<char*> (&stored), sizeof stored) &&
-          stored == key) {
-        std::vector<std::uint8_t> bytes (m_vertices.size ());
+          stored == m_key) {
+        std::vector<std::uint8_t> bytes (vertices.size ());
         if (in.read (reinterpret_cast<char*> (bytes.data ()), bytes.size ())) {
           for (std::size_t i = 0; i < bytes.size (); ++i)
-            m_vertices[i].wind = std::max (m_vertices[i].wind, bytes[i]);
+            vertices[i].wind = std::max (vertices[i].wind, bytes[i]);
           return;
         }
       }
     }
-    // Use the same triangle acceleration structure as the physics engine.
-    // Coordinates here are at the Box3D and packed GPU vertex boundary.
-    std::vector<b3Vec3> points;
-    std::vector<int32_t> indices;
     // Each face corner may appear in several recorded triangles. Cast once
     // per position and shading normal, then scatter the result to all copies.
-    VertexTable ids (m_vertices.size ());
-    points.reserve (m_vertices.size ());
-    indices.reserve (m_vertices.size () * 2);
+    VertexTable ids (vertices.size ());
+    m_points.reserve (vertices.size ());
     const auto key_for = [] (const Vertex& v) {
       std::array lanes { v.px, v.py, v.pz, v.nx, v.ny, v.nz };
       for (auto& f : lanes)
@@ -75,39 +87,57 @@ namespace moppe::render {
       return lanes;
     };
     std::vector<uint32_t> samples;
-    std::vector<std::pair<uint32_t, uint32_t>> receivers;
-    samples.reserve (m_vertices.size () / 2);
-    receivers.reserve (m_vertices.size ());
-    for (const auto& run : m_runs) {
+    samples.reserve (vertices.size () / 2);
+    m_receivers.reserve (vertices.size ());
+    for (const auto& run : runs) {
       if (!opaque (run.state))
         continue;
       const std::size_t end = std::min (
-        m_vertices.size (), std::size_t (run.first) + std::size_t (run.count));
+        vertices.size (), std::size_t (run.first) + std::size_t (run.count));
       for (std::size_t i = run.first; i + 2 < end; i += 3) {
-        const auto start = static_cast<int32_t> (points.size ());
         for (int j = 0; j < 3; ++j) {
-          const Vertex& v = m_vertices[i + j];
-          points.push_back ({ v.px, v.py, v.pz });
+          const Vertex& v = vertices[i + j];
+          m_points.push_back ({ v.px, v.py, v.pz });
           if (v.lit && (v.surface.a & 128)) {
             const auto lanes = key_for (v);
             const auto id =
               ids.intern (lanes, samples.size (), [&] (std::uint32_t sample) {
-                return key_for (m_vertices[samples[sample]]) == lanes;
+                return key_for (vertices[samples[sample]]) == lanes;
               });
             if (id == samples.size ())
               samples.push_back (i + j);
-            receivers.emplace_back (i + j, id);
+            m_receivers.emplace_back (i + j, id);
           }
         }
-        // Rendered sheets can be seen from both sides. A one-sided cast
-        // through a roof would otherwise light up the floor below it.
-        indices.insert (
-          indices.end (),
-          { start, start + 1, start + 2, start + 2, start + 1, start });
       }
     }
     if (samples.empty ())
       return;
+    m_probes.reserve (samples.size ());
+    for (auto sample : samples) {
+      const auto& v = vertices[sample];
+      m_probes.push_back ({ { v.px, v.py, v.pz }, { v.nx, v.ny, v.nz } });
+    }
+    m_darkness.resize (samples.size ());
+    m_pending = std::clamp (pieces, std::size_t { 1 }, samples.size ());
+    m_done.resize (m_pending);
+  }
+
+  std::vector<std::uint8_t>
+  DrawList::Occlusion::cast (std::span<b3Vec3> points,
+                             std::span<const Probe> samples,
+                             meters_t reach,
+                             bool parallel) {
+    std::vector<int32_t> indices;
+    indices.reserve (points.size () * 2);
+    for (int32_t start = 0; start < static_cast<int32_t> (points.size ());
+         start += 3) {
+      // Rendered sheets can be seen from both sides. A one-sided cast
+      // through a roof would otherwise light up the floor below it.
+      indices.insert (
+        indices.end (),
+        { start, start + 1, start + 2, start + 2, start + 1, start });
+    }
     b3MeshDef def {};
     def.vertices = points.data ();
     def.vertexCount = static_cast<int> (points.size ());
@@ -116,7 +146,7 @@ namespace moppe::render {
     std::unique_ptr<b3MeshData, decltype (&b3DestroyMesh)> tree (
       b3CreateMesh (&def, nullptr, 0), b3DestroyMesh);
     if (!tree)
-      return;
+      return {};
     const b3Mesh mesh { tree.get (), { 1, 1, 1 } };
     // A fixed equal-area sphere, cosine weighted for each surface normal.
     // A missed ray contributes open sky; a hit fades out at the reach.
@@ -137,10 +167,8 @@ namespace moppe::render {
       parallel ? 256 : samples.size (),
       [&] (std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
-          const Vertex& v = m_vertices[samples[i]];
-          const b3Vec3 n { v.nx, v.ny, v.nz };
-          const auto origin =
-            b3MulAdd ({ v.px, v.py, v.pz }, meters_value (bias), n);
+          const auto& [point, n] = samples[i];
+          const auto origin = b3MulAdd (point, meters_value (bias), n);
           magnitude_t weight = 0.0f * one, blocked = 0.0f * one;
           for (const auto& d : directions) {
             const magnitude_t cosine = b3Dot (d, n) * one;
@@ -159,16 +187,116 @@ namespace moppe::render {
               (blocked / weight).numerical_value_in (one));
         }
       });
-    if (!slot.empty ()) {
-      std::vector<std::uint8_t> bytes (m_vertices.size ());
-      for (const auto& [vertex, sample] : receivers)
-        bytes[vertex] = darkness[sample];
-      std::ofstream out (slot, std::ios::binary);
-      out.write (reinterpret_cast<const char*> (&key), sizeof key);
+    return darkness;
+  }
+
+  void DrawList::Occlusion::trace (bool parallel) {
+    if (ready ())
+      return;
+    m_darkness = cast (m_points, m_probes, m_reach, parallel);
+    std::fill (m_done.begin (), m_done.end (), true);
+    m_pending = 0;
+  }
+
+  void DrawList::Occlusion::apply () {
+    if (!ready ())
+      throw std::logic_error ("unanswered occlusion probes");
+    if (m_darkness.empty ())
+      return;
+    auto& vertices = m_source.m_vertices;
+    if (!m_slot.empty ()) {
+      std::vector<std::uint8_t> bytes (vertices.size ());
+      for (const auto& [vertex, sample] : m_receivers)
+        bytes[vertex] = m_darkness[sample];
+      std::ofstream out (m_slot, std::ios::binary);
+      out.write (reinterpret_cast<const char*> (&m_key), sizeof m_key);
       out.write (reinterpret_cast<const char*> (bytes.data ()), bytes.size ());
     }
-    for (const auto& [vertex, sample] : receivers)
-      m_vertices[vertex].wind =
-        std::max (m_vertices[vertex].wind, darkness[sample]);
+    for (const auto& [vertex, sample] : m_receivers)
+      vertices[vertex].wind =
+        std::max (vertices[vertex].wind, m_darkness[sample]);
+  }
+
+  // Both ends are the same build. The message contains no texture ids,
+  // host pointers or cache names. All rays see the complete assembly,
+  // even when a large job is divided between several workers.
+  namespace {
+    struct OcclusionMessage {
+      meters_t reach;
+      std::uint32_t corners, probes;
+    };
+    static_assert (std::is_trivially_copyable_v<OcclusionMessage>);
+  }
+
+  std::pair<std::size_t, std::size_t>
+  DrawList::Occlusion::range (std::size_t piece) const {
+    const auto offset = [&] (std::size_t i) {
+      return (std::uint64_t (i) * m_probes.size ()) / pieces ();
+    };
+    return { offset (piece), offset (piece + 1) - offset (piece) };
+  }
+
+  std::vector<char> DrawList::Occlusion::request (std::size_t piece) const {
+    if (piece >= pieces () || m_done[piece])
+      return {};
+    static_assert (std::is_trivially_copyable_v<Probe>);
+    const auto [first, count] = range (piece);
+    OcclusionMessage header { m_reach,
+                              static_cast<std::uint32_t> (m_points.size ()),
+                              static_cast<std::uint32_t> (count) };
+    const auto corners = std::span (m_points);
+    const auto probes = std::span (m_probes).subspan (first, count);
+    std::vector<char> message (sizeof header + corners.size_bytes () +
+                               probes.size_bytes ());
+    std::memcpy (message.data (), &header, sizeof header);
+    auto* out = message.data () + sizeof header;
+    std::memcpy (out, corners.data (), corners.size_bytes ());
+    std::memcpy (
+      out + corners.size_bytes (), probes.data (), probes.size_bytes ());
+    return message;
+  }
+
+  std::vector<std::uint8_t>
+  DrawList::Occlusion::answer (std::span<const char> request) {
+    OcclusionMessage header;
+    if (request.size () < sizeof header)
+      return {};
+    std::memcpy (&header, request.data (), sizeof header);
+    const auto corners = std::uint64_t (header.corners) * sizeof (b3Vec3);
+    const auto bytes = std::uint64_t (header.probes) * sizeof (Probe);
+    if (!header.corners || header.corners % 3 || !header.probes ||
+        header.probes > header.corners ||
+        request.size () != sizeof header + corners + bytes ||
+        !std::isfinite (meters_value (header.reach)) ||
+        header.reach <= 0.f * u::m)
+      return {};
+    std::vector<b3Vec3> points (header.corners);
+    std::vector<Probe> probes (header.probes);
+    const auto* in = request.data () + sizeof header;
+    std::memcpy (points.data (), in, corners);
+    std::memcpy (probes.data (), in + corners, bytes);
+    return cast (points, probes, header.reach, false);
+  }
+
+  bool DrawList::Occlusion::accept (std::size_t piece,
+                                    std::span<const std::uint8_t> result) {
+    if (piece >= pieces () || m_done[piece])
+      return false;
+    const auto [first, count] = range (piece);
+    if (count != result.size ())
+      return false;
+    std::copy (result.begin (), result.end (), m_darkness.begin () + first);
+    m_done[piece] = true;
+    --m_pending;
+    return true;
   }
 }
+
+#if defined(MOPPE_REFINE_WORKER)
+extern "C" void moppe_bake_occlusion (char* data, int size) {
+  auto result = moppe::render::DrawList::Occlusion::answer (
+    { data, static_cast<std::size_t> (size) });
+  emscripten_worker_respond (reinterpret_cast<char*> (result.data ()),
+                             static_cast<int> (result.size ()));
+}
+#endif

@@ -116,8 +116,15 @@ and places the actors, one worker takes the assemblies in order. The
 existing ambient occlusion sampler splits each assembly across cores.
 Texture handles remain opaque. The owner takes a completed prefix each
 turn, uploads indexed meshes and reports the share installed. Cancelling
-joins the current assembly and drops the rest. In a single-threaded
-browser one assembly fits into each turn of this stage.
+joins the current assembly and drops the rest. In a browser the
+[page and its workers](web.md#one-thread) exchange a triangle list,
+ranges of probes and their darkness bytes. A job may finish out of
+order. It can only publish a complete assembly.
+
+Later, if finer ground changes the masonry at a summit, publish its
+new geometry with the new colliders and hearth. Trace the refitted
+stones on a single worker. A newer fit supersedes any pending light,
+and rebuilding the world retires its batch before replacing the sites.
 
 The loader may use its own headless compute device. Only the main thread
 touches the display queue and the active game. The map pass draws directly

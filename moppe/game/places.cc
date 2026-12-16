@@ -2206,6 +2206,7 @@ namespace moppe::game {
                                  const PlaceGround& ground,
                                  StructureShading* shading) {
     using namespace places_parts;
+    m_shading.reset ();
     m_pieces.clear ();
     m_lit_houses.clear ();
     m_boats.clear ();
@@ -2287,7 +2288,6 @@ namespace moppe::game {
         }
       }
     }
-    m_shading = {};
     m_refits.clear ();
     m_summits.clear ();
     if (!plan.sanctuaries.empty ())
@@ -2570,11 +2570,7 @@ namespace moppe::game {
     auto dl = summit_masonry (
       s, ground, summit.seed, m_fieldstone.get (), summit.colliders);
     auto& piece = m_pieces[summit.piece];
-#ifndef __EMSCRIPTEN__
     const bool shade_later = bool (piece.mesh);
-#else
-    constexpr bool shade_later = false;
-#endif
     if (!shade_later) {
       // More pieces may follow this one before publication. Keep the
       // index, never a reference into the growing vector.
@@ -2600,30 +2596,30 @@ namespace moppe::game {
   }
 
   void PlacesLandscape::poll_shading (render::Renderer& renderer) {
-#ifndef __EMSCRIPTEN__
-    if (m_shading.valid ()) {
-      if (m_shading.wait_for (std::chrono::seconds (0)) !=
-          std::future_status::ready)
-        return;
-      auto mesh = m_shading.get ();
-      const auto& summit = m_summits[m_shading_summit];
-      if (!summit.pending)
-        m_pieces[summit.piece].mesh = renderer.create_indexed_mesh (mesh);
-    }
-    for (std::size_t i = 0; i < m_summits.size (); ++i) {
-      auto& summit = m_summits[i];
+    if (m_shading && !m_shading->poll (renderer))
+      return;
+    m_shading.reset ();
+    for (auto& summit : m_summits) {
       if (!summit.pending)
         continue;
-      m_shading_summit = i;
-      // One worker, owning all its input. Texture handles stay opaque.
+      auto source = std::move (summit.pending);
+      auto& piece = m_pieces[summit.piece];
       m_shading =
-        std::async (std::launch::async, [dl = std::move (summit.pending)] {
-          dl->bake_ambient_occlusion (1.15f * u::m, {}, false);
-          return render::index_mesh (*dl);
-        });
+        std::make_unique<StructureShading> (StructureShading::Phase::refit);
+      // The collections are complete. A rebuild retires this job before
+      // replacing them. If a newer fit arrives, it owns the picture.
+      StructureShading::record (renderer,
+                                m_shading.get (),
+                                std::move (*source),
+                                1.15f * u::m,
+                                {},
+                                [&summit, &piece] (render::MeshPtr mesh) {
+                                  if (!summit.pending)
+                                    piece.mesh = std::move (mesh);
+                                });
+      m_shading->start ();
       break;
     }
-#endif
   }
 
   void PlacesLandscape::collect_summit_colliders () {

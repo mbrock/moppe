@@ -30,10 +30,9 @@ and builds the `moppe` target into `build-web/moppe.html` with its `.js`,
 game draws (`tools/subset-font`: Latin, its punctuation, and its
 kerning, 83 KB a face where each whole is 140 KB), by `pyftsubset` from
 PATH or from Nix; without either the page carries the whole faces. Beside
-them, `moppe-refine-worker.js` and `.wasm` are the Web Workers that refine
-fine terrain (below). The six files are the whole page, and any server of static
-files serves them; it should compress the `.data` too, which a server may
-not by itself, it being of no type it knows.
+them, `moppe-refine-worker.js` and `.wasm` handle fine terrain and
+structure lighting. The six files are the whole page. A static server
+can serve them all. Enable compression on the `.data` file too.
 
 The page's address carries the command line and the development switches:
 
@@ -63,13 +62,10 @@ ready to play about ten seconds after loading begins.
 
 ## One thread
 
-The page has no threads. Threads in a browser need shared memory, which
-needs a cross-origin isolated page, which needs a server that sends two
-particular headers; GitHub Pages, for one, cannot. And the game uses
-threads only to make a world: for the parallel loops of the geology, and to
-keep the loading screen moving meanwhile. Rendering and simulation have one
-thread everywhere, and assembling the world from baked land takes one
-thread as long as it takes sixteen (3.0 s either way on an M5).
+The page runs the game on one thread. Shared memory would require a
+cross-origin isolated page. Instead the game sends independent pieces
+of work to Web Workers with their own memory. No extra response headers
+are needed on GitHub Pages.
 
 The SDL host and the game use the same
 [thread switch](../moppe/platform/threads.hh). On a single-threaded page
@@ -80,7 +76,24 @@ between frames for the village plan and uploads. The page computes this
 plan inline while native hosts can overlap it with the crossings.
 `parallel_for` and the generators find one hardware thread and start none.
 
-One piece of play does want another thread: fine terrain. A world whose
+The same worker program has two uses. At arrival
+[`StructureShading`](../moppe/game/structure_shading.cc) lends up to
+four workers the opaque triangles of each landmark and a range of
+surface samples. Every ray can hit the entire building, even when the
+large depot is split four ways. Workers send back one byte per sample.
+The page rejects partial and duplicate replies. Only a complete bake
+can update a cache entry or the mesh. The page installs the buildings
+in order and keeps showing the terrain. During play a single worker
+lights the new stonework when a summit changes height.
+
+Use `?MOPPE_SHADE_WORKERS=0` for the local path. It can stall the
+display for several seconds at the depot. The page also uses that
+path for unfinished structures if a worker fails to reply within
+eight seconds. Add `&MOPPE_SHADE_REPORT=1` to print the vertex count,
+darkness hash and reply count for each bake. The hashes in the same
+world should match with zero, one and four workers.
+
+The other job is fine terrain. A world whose
 samples lie more than 3 m apart (the page's 1024-sample 10 km world, and
 every larger one) refines 625 m tiles to a quarter of their spacing around
 the player as it moves (`moppe/terrain/fine_terrain_cache.*`), and a tile

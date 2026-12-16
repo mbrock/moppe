@@ -160,6 +160,7 @@ namespace moppe {
       // The material's AO byte is interpolated by the ordinary scene pass.
       // Each optional disk slot holds one assembly. Geometry and reach
       // must match before we can reuse its darkness bytes.
+      class Occlusion;
       void bake_ambient_occlusion (meters_t reach,
                                    const std::string& slot = {},
                                    bool parallel = true);

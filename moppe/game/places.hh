@@ -17,6 +17,7 @@
 #include <moppe/frame_workers.hh>
 #include <moppe/game/building_materials.hh>
 #include <moppe/game/game_clock.hh>
+#include <moppe/game/structure_shading.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/map/surface.hh>
@@ -34,15 +35,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <future>
 #include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
 namespace moppe::game {
-  class StructureShading;
-
   // What the planner reads of the world.
   struct PlaceGround {
     // The ground's elevation at a point, roads and all.
@@ -337,8 +335,6 @@ namespace moppe::game {
       render::IndexedMesh mesh;
     };
     std::vector<std::unique_ptr<Refit>> m_refits;
-    std::future<render::IndexedMesh> m_shading;
-    std::size_t m_shading_summit {};
     void record_summit (render::Renderer& renderer,
                         const Sanctuary& s,
                         const PlaceGround& ground,
@@ -362,6 +358,7 @@ namespace moppe::game {
     std::vector<Summit> m_summits;
     BuildingMaterials m_materials;
     std::vector<Piece> m_pieces;
+    std::unique_ptr<StructureShading> m_shading;
     std::vector<LitHouse> m_lit_houses;
     std::vector<MooredBoat> m_boats;
     std::vector<position_t> m_harbor_lanterns;

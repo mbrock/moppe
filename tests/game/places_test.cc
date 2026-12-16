@@ -185,6 +185,10 @@ MOPPE_TEST (streamed_summit_moves_its_hearth_and_walls_together) {
                     fall) < 0.001f * u::m);
   MOPPE_CHECK (!landscape.settle_summits (renderer, places, ground));
 
+  // Start the stonework's shading. Queue a newer fit before the
+  // result can be collected. The worker must leave the renderer alone.
+  landscape.poll_shading (renderer);
+
   // Refit from a distant aircraft. No worker may mutate the published
   // hearth, colliders or renderer, even after it has finished its job.
   FrameWorkers workers;
@@ -224,6 +228,12 @@ MOPPE_TEST (streamed_summit_moves_its_hearth_and_walls_together) {
     PlacesLandscape::Stream { close, distant, wall }));
   close.finish ();
   MOPPE_CHECK (!landscape.finish_summits (renderer, places));
+  // A new world may replace the pieces while the earlier query is out.
+  // Its first frame must never inherit an old answer.
+  landscape.rebuild (renderer, places, ground);
+  const auto installed = renderer.baked_vertex_counts.size ();
+  landscape.poll_shading (renderer);
+  MOPPE_CHECK (renderer.baked_vertex_counts.size () == installed);
 }
 
 MOPPE_TEST (the_mill_turns_its_wheel_in_the_outlet_stream) {

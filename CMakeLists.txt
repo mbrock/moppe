@@ -1678,9 +1678,10 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       moppe/game/main.cc
       ${MOPPE_APPLICATION_SOURCES})
     # build-web/moppe-refine-worker.js and .wasm: the Web Workers that
-    # refine fine terrain tiles off the page's one thread
-    # (moppe/terrain/fine_terrain_cache.cc holds both sides).
+    # refine fine terrain tiles and trace occlusion under the roofs.
+    # The page and the workers use the same solvers and message layouts.
     add_executable(moppe-refine-worker
+      moppe/render/mesh_occlusion.cc
       ${MOPPE_SURFACE_SOURCES}
       ${MOPPE_TERRAIN_SOURCES})
     moppe_configure_code_target(moppe-refine-worker)
@@ -1690,7 +1691,7 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       -sBUILD_AS_WORKER=1
       -sENVIRONMENT=worker
       --no-entry
-      -sEXPORTED_FUNCTIONS=_moppe_refine_setup,_moppe_refine_tile
+      -sEXPORTED_FUNCTIONS=_moppe_refine_setup,_moppe_refine_tile,_moppe_bake_occlusion
       -sALLOW_MEMORY_GROWTH=1
       -sMAXIMUM_MEMORY=4294967296
       -g0 --profiling-funcs)

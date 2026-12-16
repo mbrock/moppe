@@ -35,6 +35,7 @@
 #include <moppe/game/timber_truck_model.hh>
 #include <moppe/game/tractor_model.hh>
 #include <moppe/game/trailer_model.hh>
+#include <moppe/render/mesh_occlusion.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
@@ -42,6 +43,7 @@
 #include <array>
 #include <cstring>
 #include <filesystem>
+#include <stdexcept>
 #include <thread>
 
 namespace {
@@ -360,6 +362,71 @@ MOPPE_TEST (static_ambient_bake_distinguishes_a_roof_from_glazing) {
                        : dl.vertices ().front ().wind > 190);
     MOPPE_CHECK (dl.vertices ().back ().wind == 0);
   }
+  std::filesystem::remove (slot);
+}
+
+MOPPE_TEST (occlusion_messages_keep_the_whole_roof_and_publish_together) {
+  using Bake = render::DrawList::Occlusion;
+  for (const bool glass : { false, true }) {
+    auto source = test_roof (glass);
+    auto expected = source;
+    expected.bake_ambient_occlusion (8.f * u::m);
+    Bake bake (source, 8.f * u::m, {}, 3);
+    MOPPE_CHECK (bake.pieces () == 3 && !bake.ready ());
+    MOPPE_CHECK (bake.request (3).empty ());
+    MOPPE_CHECK (!bake.accept (3, {}));
+    for (auto k : { 2, 0, 1 }) {
+      auto packet = bake.request (k);
+      auto answer = Bake::answer (packet);
+      MOPPE_CHECK (!answer.empty ());
+      packet.pop_back ();
+      MOPPE_CHECK (Bake::answer (packet).empty ());
+      MOPPE_CHECK (!bake.accept (k, {}));
+      MOPPE_CHECK (bake.accept (k, answer));
+      MOPPE_CHECK (!bake.accept (k, answer));
+      MOPPE_CHECK (bake.request (k).empty ());
+      MOPPE_CHECK (bake.ready () == (k == 1));
+      MOPPE_CHECK (source.vertices ().front ().wind == 0);
+    }
+    bake.apply ();
+    for (std::size_t i = 0; i < source.vertices ().size (); ++i)
+      MOPPE_CHECK (source.vertices ()[i].wind == expected.vertices ()[i].wind);
+  }
+}
+
+MOPPE_TEST (cancelled_occlusion_leaves_no_partial_light_or_cache_entry) {
+  using Bake = render::DrawList::Occlusion;
+  const auto slot = std::filesystem::temp_directory_path () /
+                    "moppe-test-partial-occlusion.bin";
+  std::filesystem::remove (slot);
+  auto source = test_roof (false);
+  {
+    Bake abandoned (source, 8.f * u::m, slot.string (), 3);
+    MOPPE_CHECK (abandoned.accept (0, Bake::answer (abandoned.request (0))));
+    bool refused = false;
+    try {
+      abandoned.apply ();
+    } catch (const std::logic_error&) {
+      refused = true;
+    }
+    MOPPE_CHECK (refused);
+  }
+  MOPPE_CHECK (!std::filesystem::exists (slot));
+  MOPPE_CHECK (source.vertices ().front ().wind == 0);
+  {
+    Bake retry (source, 8.f * u::m, slot.string (), 4);
+    MOPPE_CHECK (retry.accept (2, Bake::answer (retry.request (2))));
+    retry.trace (false);
+    MOPPE_CHECK (retry.ready ());
+    retry.apply ();
+  }
+  MOPPE_CHECK (source.vertices ().front ().wind > 190);
+  auto next = test_roof (false);
+  Bake warm (next, 8.f * u::m, slot.string (), 2);
+  MOPPE_CHECK (warm.ready () && warm.pieces () == 0);
+  warm.apply ();
+  for (std::size_t i = 0; i < next.vertices ().size (); ++i)
+    MOPPE_CHECK (next.vertices ()[i].wind == source.vertices ()[i].wind);
   std::filesystem::remove (slot);
 }
 
