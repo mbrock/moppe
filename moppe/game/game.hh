@@ -430,7 +430,8 @@ namespace moppe {
       StudioControl m_studio;
       // Whether V may start and stop in-game clip recording.
       bool m_record_key = false;
-      // Whether L has handed the mouse back to the desktop during play.
+      // L remembers the control preference even on a flight or a switch
+      // to first person. Those views temporarily take the pointer.
       bool m_pointer_free = false;
       struct PointTarget {
         position_t at;
@@ -439,6 +440,8 @@ namespace moppe {
       };
       struct PointPlay {
         bool enabled = false, reel = false;
+        bool orbiting = false, hovering = false, released = false;
+        scale_factor_t zoom = 1.f * scale_factor[one];
         int cue = 0;
         position_t cap {}, start {};
         std::optional<FrameCamera> view;
@@ -450,6 +453,9 @@ namespace moppe {
         Doing mode = Doing::on_foot ();
         meters_t best {};
       } m_point;
+      bool can_point () const;
+      bool point_view () const;
+      bool pointer_free () const;
       bool pointing () const;
       std::optional<PointTarget> point_target () const;
       void point_click ();

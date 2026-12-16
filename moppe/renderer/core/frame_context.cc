@@ -244,7 +244,8 @@ namespace moppe::nhal::core {
                        params.mist.numerical_value_in (one), 0.0f, 1.0f) };
     frame.view_right = lanes (direction_value (params.cam_right) * tan_x);
     frame.view_up = lanes (direction_value (params.cam_up) * tan_y);
-    frame.view_forward = lanes (direction_value (params.cam_forward));
+    frame.view_forward = lanes (direction_value (params.cam_forward),
+                                meters_value (params.sight_depth));
     frame.temporal = { float (m_scene_width),
                        float (m_scene_height),
                        jitter[0] * 2.0f / float (m_scene_width),

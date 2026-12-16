@@ -32,6 +32,9 @@ namespace moppe::game {
     // Keeps a hand-started run behind the active application, the way
     // captures already stay out of the way.
     bool stay_inactive = false;
+    // The desktop host starts with a free pointer and a raised view.
+    // Other hosts can opt in without changing their controller defaults.
+    bool point_controls = false;
     // Allows V to start and stop in-game clip recording (off by default so a
     // stray keypress during play does not stall the frame rate).
     bool record_key = false;

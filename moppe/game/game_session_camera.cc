@@ -282,8 +282,9 @@ namespace moppe::game {
     if (orbit && m_logic.m_cam_mode == CAM_CHASE) {
       const bool walking = m_logic.m_doing == Doing::on_foot ();
       rig.ahead = *orbit;
-      rig.distance = walking ? 5.6f * u::m : 8.5f * u::m;
-      rig.elevation = walking ? 30.f * u::deg : 27.f * u::deg;
+      const auto zoom = orbit_zoom.numerical_value_in (one);
+      rig.distance = (walking ? 6.2f * u::m : 8.5f * u::m) * zoom;
+      rig.elevation = ((walking ? 33.f : 27.f) + (zoom - 1.f) * 17.f) * u::deg;
       if (walking) {
         // Come down to hand height for the reach, then return the view
         // to the trail before the next stride.

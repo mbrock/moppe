@@ -828,6 +828,10 @@ namespace moppe {
       }
       if (m_point.reel)
         stage_point_reel ();
+      else if (point_view () && !show_opening) {
+        session ().orbit = session ().subject_heading ();
+        session ().settle_camera (surface ());
+      }
       // If a demo or walk staged the subject far from spawn (e.g. airfield or
       // LC-39A), prime & upload the fine terrain tiles around the subject so
       // its graded earthwork pad renders at full 4x precision from frame 1.
@@ -908,8 +912,6 @@ namespace moppe {
           }
         }
       }
-      // The mouse looks around during play; M unfolds the map and frees it.
-      sync_pointer_capture ();
       if (show_opening && !flight_opening)
         m_opening.plan (generated_world (),
                         world_ground (),
@@ -929,6 +931,7 @@ namespace moppe {
       log_memory_phase ("activate.after_pressure_relief");
 #endif
       m_ready = true;
+      sync_pointer_capture ();
       if (m_pending_multiplayer) {
         connect_multiplayer (*m_pending_multiplayer);
         m_pending_multiplayer.reset ();

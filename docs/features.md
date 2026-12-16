@@ -132,19 +132,24 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_CUSTOMIZER=off` skips it. `MOPPE_CUSTOMIZER_DEMO=1` stages a
   broad hiker with swept copper hair, sunglasses and a honey-coloured
   neckerchief beside a red pickup.
-- `MOPPE_POINT=1` tries point-and-click play on the desktop. A pale
+- Desktop play opens in the raised point-and-click view. A pale
   ring follows the mouse across the ground. Click to walk or drive,
   double-click to run or drive faster. Gold marks the destination.
   Click a vehicle, edible mushroom or nest with eggs, then choose the
   left wedge to walk over and act. Right-click cancels. WASD takes
-  over immediately. Arrows orbit the raised chase view, Tab still
-  cycles to first person, and L switches back to mouse look.
+  over immediately. Hold the middle button and drag or use the arrow
+  keys to orbit. Scroll to move between a close chase and a high view.
+  Foreground branches part over the hiker. Tab cycles through cameras,
+  and L switches between point controls and mouse look. `MOPPE_POINT=0`
+  starts with mouse look. Staged walks and rides keep their scripted
+  cameras unless explicitly launched with `MOPPE_POINT=1`.
   Routes are local (55 m from the camera) and for land vehicles and
   walkers. If a tight turn defeats the driver, try a nearer spot.
   `tools/record OUT.mp4 point` stages the hiker and motocross near
   a mushroom patch and clicks through the same controls.
 - Play begins behind the hiker, on foot beside the bike and facing the
-  open bays of the trailhead garage. Look around with the mouse or hold
+  open bays of the trailhead garage. In direct control, look around
+  with the mouse or hold
   the arrow keys to turn and tilt the view. The arrows also work while
   riding and when `L` releases the mouse. `W`/`S` walk, `A`/`D` strafe,
   `Shift` runs and `Space` jumps. `Tab` or `F5` cycles through chase,

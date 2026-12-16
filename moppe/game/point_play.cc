@@ -151,17 +151,32 @@ namespace moppe::game {
     };
   }
 
-  bool MoppeGame::pointing () const {
+  bool MoppeGame::can_point () const {
+    if (!m_point.enabled || logic ().m_on_moon)
+      return false;
     const auto doing = logic ().m_doing;
-    return m_point.enabled && m_pointer_free && !m_opening.active () &&
-           !logic ().m_game_over && !logic ().m_on_moon &&
+    return doing == Doing::on_foot () ||
+           (doing.way == Doing::Way::driving &&
+            machine_kind (doing.machine).medium == Medium::land);
+  }
+
+  bool MoppeGame::point_view () const {
+    return m_pointer_free && can_point () && logic ().m_cam_mode == CAM_CHASE;
+  }
+
+  bool MoppeGame::pointer_free () const {
+    if (!m_ready || !m_point.enabled)
+      return m_pointer_free;
+    return point_view () || m_point.released;
+  }
+
+  bool MoppeGame::pointing () const {
+    return point_view () && !m_opening.active () && !logic ().m_game_over &&
+           !m_rescue_cutscene.active () && !m_air_mail &&
            !m_way_back.active () && !m_heads_up.map.open () &&
            !m_heads_up.wheel.open () && !m_customizer.open () &&
            !m_heads_up.multiplayer_open && !m_phone.open () &&
-           !m_terminal.open () &&
-           (doing == Doing::on_foot () ||
-            (doing.way == Doing::Way::driving &&
-             machine_kind (doing.machine).medium == Medium::land));
+           !m_terminal.open () && !m_studio.camera_active ();
   }
 
   std::optional<MoppeGame::PointTarget> MoppeGame::point_target () const {
@@ -426,12 +441,17 @@ namespace moppe::game {
                         input.toggle_mount || input.use;
     if (manual || !pointing () || p.mode != logic ().m_doing)
       p.path.clear ();
-    if (!m_pointer_free || logic ().m_cam_mode != CAM_CHASE ||
-        (!foot &&
-         (logic ().m_doing.way != Doing::Way::driving ||
-          machine_kind (logic ().m_doing.machine).medium != Medium::land))) {
+    const bool orbit = point_view ();
+    if (orbit != s.orbit.has_value () || (p.released && can_point ())) {
+      p.released = p.orbiting = false;
+      sync_pointer_capture ();
+    }
+    if (!orbit) {
       s.orbit.reset ();
     } else {
+      s.orbit_zoom +=
+        (p.zoom - s.orbit_zoom) *
+        smoothing_alpha (11.f / u::s, dt).numerical_value_in (one);
       if (!s.orbit)
         s.orbit = heading;
       p.idle += dt;
@@ -536,11 +556,13 @@ namespace moppe::game {
                                 const FrameCamera& camera) {
     using namespace pointing_detail;
     auto& p = m_point;
-    p.view = camera;
     if (!pointing () && !(p.reel && m_heads_up.wheel.open ()))
       return;
     const Lens lens (camera, r);
-    const auto hit = pointing () ? point_target () : std::nullopt;
+    const auto hit =
+      pointing () && p.hovering && !p.orbiting && !m_heads_up.using_gamepad
+        ? point_target ()
+        : std::nullopt;
     auto& dl = m_heads_up.dl;
     dl.clear ();
     render::DrawState state;

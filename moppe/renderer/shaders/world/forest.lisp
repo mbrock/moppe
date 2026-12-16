@@ -825,6 +825,18 @@
                    (* (swizzle line :xyz) (* 0.18 near)))))
     (vec4 slope shade)))
 
+;;; Open a soft window through foreground branches in a raised adventure
+;;; view. Clip w measures distance along the optical axis. Keep the whole
+;;; crown beyond the player and in all shadow passes. The temporal resolve
+;;; integrates coverage just as it does along the botanical LOD boundaries.
+(define-shader-function branch-cutaway (here depth)
+  (only-where (< (swizzle here :w) depth) 0.0
+    (let* ((z (swizzle here :w))
+           (xy (swizzle here :xy))
+           (r2 (/ (dot xy xy) (max (* z z) 0.0001))))
+      (* (smoothstep 0.0 0.65 (- depth z))
+         (- 1.0 (smoothstep 0.23 1.27 r2))))))
+
 ;;; Wood only. It follows the same fade as the cards attached to it.
 (define-shader forest-wood-fragment
     (:stage :fragment
@@ -854,10 +866,11 @@
          (dx (derivative-x local-pos))
          (dy (derivative-y local-pos))
          (foot (sqrt (max (dot dx dx) (dot dy dy)))))
-    (when (> lod-fade 0.001)
+    (when (or (> lod-fade 0.001) (< (swizzle here :w) (swizzle view-forward :w)))
       (let* ((px (floor (swizzle fragment :xy)))
              (dither (temporal-ign px temporal)))
-        (when (>= dither lod-fade)
+        (when (or (and (> lod-fade 0.001) (>= dither lod-fade))
+                  (< dither (branch-cutaway here (swizzle view-forward :w))))
           (discard))))
     (let* ((species-id (swizzle kind :y))
          (furrowed (min species-id 1.0))
@@ -1043,6 +1056,7 @@
          (lens-dither (temporal-ign lens-px temporal))
          (card-alb (sample-level foliage-atlas linear-clamp bark card-lod)))
     (when (or (< lens-keep lens-dither)
+              (< lens-dither (branch-cutaway here (swizzle view-forward :w)))
               (and (> lod-fade 0.001) (>= lens-dither lod-fade))
               (< (swizzle card-alb :w) 0.42))
       (discard))
@@ -1416,6 +1430,7 @@
                   (sample-level foliage-atlas linear-repeat
                                 (swizzle spray :xy) 3.0))))
     (when (or (and (> fade 0.001) (>= dither fade))
+              (< dither (branch-cutaway here (swizzle view-forward :w)))
               (and (< fade -0.001) (< dither (* -1.0 fade)))
               (< (swizzle blade :w) (* 0.12 weight)))
       (discard))

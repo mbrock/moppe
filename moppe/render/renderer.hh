@@ -52,6 +52,9 @@ namespace moppe {
       Mat4 proj; // reversed-Z perspective
       position_t camera_pos;
       direction_t cam_right, cam_up, cam_forward;
+      // In an overhead view, part foreground branches along the line
+      // of sight. Zero keeps the unmodified photographic view.
+      meters_t sight_depth {};
       DisplayColor clear_color; // also the fog/haze color
       attenuation_t fog_scale = 0.0f / u::m;
       direction_t sun_dir; // world space, toward the sun

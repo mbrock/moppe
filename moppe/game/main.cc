@@ -30,6 +30,8 @@ int main (int argc, char** argv) {
 #if defined(MOPPE_PHONE_WORLD) || defined(MOPPE_DEFAULT_APPLE_TV_GRAPHICS) ||  \
   defined(MOPPE_DEFAULT_XBOX_WORLD) || defined(__EMSCRIPTEN__)
   options.world_size.reset ();
+#else
+  options.point_controls = true;
 #endif
 #ifdef MOPPE_PHONE_WORLD
   options.world.resolution = 2048;

@@ -132,6 +132,18 @@ namespace moppe {
                                 m_opening.active ());
       m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
+      if (point_view () && !m_opening.active () && !m_way_back.active () &&
+          !m_customizer.open () && !m_studio.camera_active () &&
+          !m_rescue_cutscene.active () && !m_air_mail) {
+        const auto subject = session ().subject_position ();
+        const auto delta = subject - frame.camera.position;
+        params.sight_depth =
+          std::max (meters_t {},
+                    dot (displacement_value (delta),
+                         direction_value (params.cam_forward)) *
+                        u::m -
+                      .18f * u::m);
+      }
       const SnowPack& snow = logic ().m_snow;
       auto corner = SnowPack::tile_at (plan (frame.camera.position));
       for (int& axis : corner)
@@ -193,8 +205,11 @@ namespace moppe {
       {
         MOPPE_PROFILE_ZONE ("frame.hud");
         m_heads_up.draw (r, hud_world (), m_opening, frame);
-        if (m_point.enabled)
-          draw_pointer (r, frame.camera);
+        if (m_point.enabled) {
+          m_point.view = frame.camera;
+          if (frame.visibility.game_hud)
+            draw_pointer (r, frame.camera);
+        }
       }
       {
         MOPPE_PROFILE_ZONE ("frame.end");

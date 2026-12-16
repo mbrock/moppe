@@ -23,7 +23,7 @@
                                    ; valley mist
       (view-right :vec4)           ; right * tan(fov x / 2), for view rays
       (view-up :vec4)              ; up * tan(fov y / 2)
-      (view-forward :vec4)
+      (view-forward :vec4)         ; w: foreground cutaway depth, metres
       (temporal :vec4)             ; scene width, height, jitter x, y (NDC)
       (temporal-blend :vec4)       ; new frame's weight, 0, output size
       (scene-extent :vec4)         ; active/cap UV scale xy, inv cap size zw

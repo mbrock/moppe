@@ -26,11 +26,16 @@ namespace moppe {
           m_capture (options.screenshot_path),
           m_record_key (options.record_key), m_ready (false) {
       m_pending_multiplayer = options.multiplayer;
-      if (const char* mode = moppe::environment ("MOPPE_POINT")) {
-        m_point.reel = std::string_view (mode) == "reel";
-        m_point.enabled = m_point.reel || std::string_view (mode) == "1";
-        m_pointer_free = m_point.enabled;
-      }
+      // Preserve the lenses and headings of authored recordings.
+      const char* mode = moppe::environment ("MOPPE_POINT");
+      const bool staged = moppe::environment ("MOPPE_DEMO") ||
+                          moppe::environment ("MOPPE_WALK") ||
+                          moppe::environment ("MOPPE_WALK_CAMERA");
+      m_point.reel = mode && std::string_view (mode) == "reel";
+      m_point.enabled = options.point_controls || m_point.reel ||
+                        (mode && std::string_view (mode) == "1");
+      m_pointer_free = mode ? m_point.reel || std::string_view (mode) == "1"
+                            : m_point.enabled && !staged;
     }
 
     MoppeGame::~MoppeGame () {
@@ -72,7 +77,7 @@ namespace moppe {
 
     void MoppeGame::sync_pointer_capture () const {
       platform::set_pointer_captured (
-        !m_pointer_free && !m_heads_up.map.open () &&
+        !pointer_free () && !m_heads_up.map.open () &&
         !m_heads_up.wheel.open () && !m_customizer.open () &&
         !m_heads_up.multiplayer_open && !m_phone.open () &&
         !m_terminal.open ());
@@ -121,6 +126,7 @@ namespace moppe {
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
       m_point.x = x;
       m_point.y = y;
+      m_point.hovering = true;
       if (dx != points_t {} || dy != points_t {})
         m_heads_up.using_gamepad = false;
       if (m_ready && m_heads_up.multiplayer_open) {
@@ -165,7 +171,8 @@ namespace moppe {
                                         y - safe_insets.top);
         return;
       }
-      if (m_ready && !m_pointer_free && !m_heads_up.map.open ())
+      if (m_ready && (!pointer_free () || (pointing () && m_point.orbiting)) &&
+          !m_heads_up.map.open ())
         m_live_input.look (dx, dy);
     }
 
@@ -187,6 +194,14 @@ namespace moppe {
           else
             wheel.change_page (step);
         }
+        return;
+      }
+      if (m_ready && pointing ()) {
+        const auto ticks =
+          std::clamp (delta.numerical_value_in (one), -8.f, 8.f);
+        m_point.zoom = std::clamp (m_point.zoom * std::exp (-.13f * ticks),
+                                   .66f * scale_factor[one],
+                                   2.4f * scale_factor[one]);
         return;
       }
       if (m_ready && m_heads_up.map.open () && m_renderer) {
@@ -218,6 +233,11 @@ namespace moppe {
                                     bool down,
                                     points_t x,
                                     points_t y) {
+      if (button == platform::PointerButton::Middle) {
+        m_point.orbiting = down && m_ready && pointing ();
+        if (m_point.orbiting)
+          return;
+      }
       if (m_ready && m_heads_up.multiplayer_open) {
         if (down && button == platform::PointerButton::Secondary)
           handle_key (platform::Key::Escape, true, false);
@@ -1422,7 +1442,24 @@ namespace moppe {
       }
 
       if (k == Key::L && down) {
-        m_pointer_free = !m_pointer_free;
+        // L returns to the overhead view from any land camera. A pilot
+        // or swimmer can still release the mouse without changing views.
+        if (m_point.enabled && !can_point ()) {
+          m_point.released = !m_point.released;
+          sync_pointer_capture ();
+          return;
+        }
+        m_pointer_free = !pointer_free ();
+        m_point.orbiting = m_point.hovering = m_point.released = false;
+        m_point.path.clear ();
+        if (m_point.enabled) {
+          session ().orbit.reset ();
+          if (m_pointer_free) {
+            logic ().m_cam_mode = CAM_CHASE;
+            logic ().m_look_pitch = {};
+            logic ().m_look_yaw = {};
+          }
+        }
         sync_pointer_capture ();
         return;
       }
