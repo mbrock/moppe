@@ -1,29 +1,13 @@
 #!/usr/bin/env bash
-# Publishes the browser game (docs/web.md) from this checkout into a folder
-# a web server serves: when origin's master has moved, it checks that out,
-# builds it, copies the page into a new folder under releases/, and then
-# replaces the small homepage that points at the latest release, so a visit
-# finds the newest build while a loaded one never mixes two.
-#
-#   tools/publish-web [--force]
-#
-# It is what the moppe-web timer runs on the web host (tools/web-host/), so
-# it does nothing when there is nothing new, and builds a commit that fails
-# only once. --force builds and publishes whatever origin has now.
-#
-# MOPPE_WEB_ROOT is the served folder (default /var/www/moppe) and
-# MOPPE_EMSDK an emsdk to take Emscripten from when emcc is not on PATH
-# (default ~/moppe-web/emsdk). The land is baked in the flake's shell where
-# Nix is installed, for its compiler.
-
+# The moppe-web timer runs this from its own checkout (docs/web.md).
+# Build origin/master once per change. --force also retries a failed build.
+# MOPPE_WEB_ROOT is the served folder. MOPPE_EMSDK is an optional emsdk tree.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 site="${MOPPE_WEB_ROOT:-/var/www/moppe}"
 emsdk="${MOPPE_EMSDK:-$HOME/moppe-web/emsdk}"
-keep=5
 cd "$root"
-
 git fetch --quiet origin master
 commit="$(git rev-parse FETCH_HEAD)"
 if [[ "${1-}" != --force ]]; then
@@ -33,55 +17,88 @@ if [[ "${1-}" != --force ]]; then
     fi
   done
 fi
-mkdir -p "$site/releases"
+if [[ "$(git rev-parse HEAD)" != "$commit" ]]; then
+  git checkout --quiet --detach "$commit"
+  # Use the publisher and the payload from the same commit.
+  exec "$root/tools/publish-web" "$@"
+fi
+
+mkdir -p "$site/releases" build-web/land-cache
 echo "$commit" > "$site/attempted"
 echo "Building $commit..."
-git checkout --quiet --detach "$commit"
-
-if ! command -v emcc > /dev/null && [[ -f "$emsdk/emsdk_env.sh" ]]; then
+if ! command -v emcc >/dev/null && [[ -f "$emsdk/emsdk_env.sh" ]]; then
   # shellcheck disable=SC1091
   EMSDK_QUIET=1 source "$emsdk/emsdk_env.sh"
 fi
 
-mkdir -p build-web/land-cache
-bake=(env "MOPPE_LAND_DIR=$root/build-web/land-cache" tools/bake-land 1024 play 123)
-if command -v nix > /dev/null; then
-  nix develop --command "${bake[@]}"
-else
-  "${bake[@]}"
+# A checkout can outlive the Ninja and compilers in the Nix store.
+# Keep both build trees disposable, separate from the durable lands, local
+# builds and site. Only reset directories under our own marked folder.
+cache="$root/build-web/publisher"
+if mkdir "$cache" 2>/dev/null; then
+  touch "$cache/.moppe-publisher"
+elif [[ ! -f "$cache/.moppe-publisher" || -L "$cache" ]]; then
+  echo "Refusing to use unowned cache at $cache" >&2
+  exit 1
 fi
-make web
+stage="$(mktemp -d "$site/.web-XXXXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
 
-release="$(date -u +%Y%m%dT%H%M%SZ)-${commit:0:12}"
-upload="$site/releases/.$release.uploading"
-rm -rf "$upload"
-mkdir "$upload"
-cp build-web/moppe.html build-web/moppe.js build-web/moppe.wasm \
-  build-web/moppe.data build-web/moppe-refine-worker.js \
-  build-web/moppe-refine-worker.wasm "$upload/"
-# A release never changes, so it is compressed once, as hard as each
-# encoding goes, beside the files (.br, .zst, .gz); the server sends
-# whichever the browser takes (tools/web-host/Caddyfile).
-compress=(bash -c 'for f in "$@"; do
-    brotli -q 11 -k -f "$f"
-    zstd -19 -q -k -f "$f"
-    gzip -9 -k -f "$f"
-  done' compress)
-if ! command -v brotli > /dev/null || ! command -v zstd > /dev/null; then
-  compress=(nix shell nixpkgs#brotli nixpkgs#zstd --command "${compress[@]}")
+build() {
+  local bake land
+  bake=(env "MOPPE_LAND_DIR=$root/build-web/land-cache"
+        "MOPPE_BAKE_BUILD_DIR=$cache/native" tools/bake-land 1024 play 123)
+  if command -v nix >/dev/null; then
+    bake=(nix develop --command "${bake[@]}")
+  fi
+  land="$("${bake[@]}")" || return 1
+  [[ -f "$land" ]] || return 1
+  make web "WEB_BUILD_DIR=$cache/wasm" "WEB_LAND=$land" || return 1
+  tools/package-web "$cache/wasm" "$stage/site" --commit "$commit" \
+    > "$stage/release"
+}
+if ! build; then
+  echo "Web build failed. Retrying once with fresh publisher caches." >&2
+  rm -rf -- "$cache/native" "$cache/wasm"
+  build
 fi
-"${compress[@]}" "$upload"/moppe.html "$upload"/moppe.js "$upload"/moppe.wasm \
-  "$upload"/moppe.data "$upload"/moppe-refine-worker.js \
-  "$upload"/moppe-refine-worker.wasm
-mv "$upload" "$site/releases/$release"
-sed "s|__MOPPE_RELEASE__|$release|g" tools/web-index.html \
-  > "$site/.index-$release.html"
-mv "$site/.index-$release.html" "$site/index.html"
+
+release="$(cat "$stage/release")"
+payload="$stage/site/releases/$release"
+target="$site/releases/$release"
+if [[ ! -d "$target" ]]; then
+  # Precompress immutable files once. The server chooses an encoding.
+  # shellcheck disable=SC2016
+  compress=(bash -ec 'for f in "$@"; do
+      brotli -q 11 -k -f "$f"
+      zstd -19 -q -k -f "$f"
+      gzip -9 -k -f "$f"
+    done' compress)
+  if ! command -v brotli >/dev/null || ! command -v zstd >/dev/null; then
+    compress=(nix shell nixpkgs#brotli nixpkgs#zstd --command "${compress[@]}")
+  fi
+  "${compress[@]}" "$payload"/*
+  mv "$payload" "$target"
+fi
+
+# Install the payload first. A player already in the game still names
+# its original folder. A reload reads the new pointer.
+mv "$stage/site/version.json" "$site/version.json"
+mv "$stage/site/index.html" "$site/index.html"
 echo "$commit" > "$site/commit"
 
-# Older releases go, but for the few a visitor may still have loaded.
-ls -1d "$site"/releases/*/ | sort -r | tail -n +$((keep + 1)) |
-  while read -r old; do
-    rm -rf "$old"
-  done
+# Keep the current build and the four most recent others. Also recognise
+# the timestamped folders made by older versions of the publisher.
+keep=4
+while IFS= read -r old; do
+  name="$(basename "$old")"
+  [[ "$name" != "$release" && ! -L "${old%/}" ]] || continue
+  [[ "$name" =~ ^[0-9a-f]{12}-[0-9a-f]{16}$ ||
+     "$name" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$ ]] || continue
+  if (( keep > 0 )); then
+    keep=$((keep - 1))
+  else
+    rm -rf -- "${old%/}"
+  fi
+done < <(ls -1td "$site"/releases/*/)
 echo "Published $release"

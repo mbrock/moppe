@@ -1708,18 +1708,25 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
         COMMENT "Cutting the page's faces down to what the game draws")
       add_custom_target(${target}-web-fonts DEPENDS ${web_fonts})
       add_dependencies(${target} ${target}-web-fonts)
-      set_target_properties(${target} PROPERTIES
-        SUFFIX ".js"
-        LINK_DEPENDS "${web}/pre.js;${web}/touch.js;${web_fonts}")
-      # Land in the page's package spares the visitor its generation. The
-      # folder changes (make web refills it) only when its land does, and
-      # then the package is made again.
+      # Emscripten packs these at link time. Track file edits and the list
+      # itself, since a removal cannot be found by comparing timestamps.
+      file(GLOB_RECURSE web_assets CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/textures/*
+        ${CMAKE_CURRENT_SOURCE_DIR}/data/*)
       if(MOPPE_LANDS_DIR)
         target_link_options(${target} PRIVATE
           --preload-file=${MOPPE_LANDS_DIR}@/worlds)
-        set_property(TARGET ${target} APPEND PROPERTY
-          LINK_DEPENDS ${MOPPE_LANDS_DIR})
+        file(GLOB_RECURSE web_lands CONFIGURE_DEPENDS ${MOPPE_LANDS_DIR}/*)
+        list(APPEND web_assets ${web_lands})
       endif()
+      set(inventory ${CMAKE_CURRENT_BINARY_DIR}/${target}-preloads.txt)
+      file(CONFIGURE OUTPUT ${inventory} CONTENT "${web_assets}\n" @ONLY)
+      set_target_properties(${target} PROPERTIES SUFFIX ".js")
+      set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS
+        ${web}/pre.js ${web}/touch.js ${web_fonts} ${inventory} ${web_assets})
+      add_custom_command(TARGET ${target} POST_BUILD
+        BYPRODUCTS ${target}.wasm ${target}.data
+        COMMAND ${CMAKE_COMMAND} -E true)
     elseif(APPLE)
       target_compile_options(${target} PRIVATE
         $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
@@ -1782,6 +1789,9 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       -sMAXIMUM_MEMORY=4294967296
       -g0 --profiling-funcs)
     set_target_properties(moppe-refine-worker PROPERTIES SUFFIX ".js")
+    add_custom_command(TARGET moppe-refine-worker POST_BUILD
+      BYPRODUCTS moppe-refine-worker.wasm
+      COMMAND ${CMAKE_COMMAND} -E true)
     add_dependencies(moppe moppe-refine-worker)
   else()
     add_executable(moppe

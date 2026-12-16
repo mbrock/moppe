@@ -9,8 +9,10 @@ northern countryside to explore and a dirt bike with jump jets.
 
 ![Sunrise through the birches at the water’s edge](screenshots/sunrise.jpg)
 
-Use `WASD` to move and the mouse or arrow keys to look around. Press
-`F` to get on the bike, `Space` to boost and `E` in midair to open the
+Click the ground to walk or hold and drag to steer. Right drag to look
+around, Shift + right drag to pan on foot. `WASD` takes over at any time.
+On the bike, click a road to follow it or choose a destination on the map.
+Press `F` to get on the bike, `Space` to boost and `E` in midair to open the
 hang glider. The bike comes with you. Press `Esc` for the menu and controls.
 
 <p>

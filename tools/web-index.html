@@ -2,14 +2,110 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <link rel="icon" href="data:,">
     <title>Moppe</title>
-    <script>
-      const release = "/releases/__MOPPE_RELEASE__/moppe.html"
-      location.replace(release + location.search + location.hash)
-    </script>
+    <style>
+      body { margin: 0; color: #dcebdd; background: #08100d; font: 14px system-ui }
+      main { position: fixed; left: 1rem; bottom: 1rem }
+      button { color: #ffce79; background: none; font: inherit; border: 0;
+               cursor: pointer; text-decoration: underline }
+    </style>
   </head>
   <body>
-    <p><a href="/releases/__MOPPE_RELEASE__/moppe.html">Play Moppe</a></p>
+    <main>
+      <span id="loading">Loading Moppe…</span>
+      <button id="retry" hidden>Try again</button>
+      <noscript>Moppe needs JavaScript and WebGPU.</noscript>
+    </main>
+    <script type="module">
+      // This entry stays at the address the player opened. Even a cached
+      // copy asks for the current build. Only the small pointer is mutable.
+      const root = new URL(".", location.href)
+      const loading = document.getElementById("loading")
+      const retry = document.getElementById("retry")
+
+      async function get(url, options) {
+        const signal = AbortSignal.timeout(15000)
+        const response = await fetch(url, { signal, ...options })
+        if (!response.ok) throw new Error(url + " returned " + response.status)
+        return response
+      }
+
+      async function resolve() {
+        const stamp = "?check=" + Date.now()
+        const version = await get(new URL("version.json" + stamp, root),
+          { cache: "no-store" })
+        const build = await version.json()
+        if (!/^[a-f0-9]{12}-[a-f0-9]{16}$/.test(build.release))
+          throw new Error("Unrecognized web build")
+        const path = new URL("releases/" + build.release + "/", root)
+        const integrity = (name) => {
+          const hash = build.files[name].sha256
+          const bytes = hash.match(/../g).map(pair => parseInt(pair, 16))
+          return "sha256-" + btoa(String.fromCharCode(...bytes))
+        }
+        // Pages replaces the entire site. Do not start a retired build if
+        // the deploy changed between reading the pointer and the shell.
+        const response = await get(new URL("moppe.html" + stamp, path),
+          { cache: "no-store", integrity: integrity("moppe.html") })
+        const html = await response.text()
+        const shell = new DOMParser().parseFromString(html, "text/html")
+        if (!shell.getElementById("canvas") ||
+            !shell.querySelector('script[src="moppe.js"]'))
+          throw new Error("Missing game shell")
+        return { build, path, shell, integrity }
+      }
+
+      function start({ build, path, shell, integrity }) {
+        console.info("Moppe", build.version || "WebGPU", build.commit)
+        document.documentElement.dataset.moppeCommit = build.commit
+        // Keep relative worker URLs, the data package and the wasm modules
+        // together without redirecting the player or touching their flags.
+        const base = document.createElement("base")
+        base.href = path.href
+        document.head.replaceChildren(base, ...shell.head.childNodes)
+        document.body.replaceChildren(...shell.body.childNodes)
+        // DOMParser leaves scripts inert. Run the shell setup before the
+        // Emscripten program, as on the local development page.
+        for (const old of [...document.scripts]) {
+          const script = document.createElement("script")
+          for (const attr of old.attributes)
+            script.setAttribute(attr.name, attr.value)
+          script.textContent = old.textContent
+          if (old.hasAttribute("src")) {
+            script.integrity = integrity("moppe.js")
+            window.Module.locateFile = name => new URL(name, path).href
+            script.onerror = () => {
+              const status = document.getElementById("status")
+              status.textContent = "Could not load Moppe. Reload to try again."
+            }
+          }
+          old.replaceWith(script)
+        }
+      }
+
+      async function launch() {
+        retry.hidden = true
+        loading.textContent = "Loading Moppe…"
+        for (const delay of [0, 350, 1200]) {
+          if (delay) await new Promise(done => setTimeout(done, delay))
+          let game
+          try {
+            game = await resolve()
+          } catch (error) {
+            console.warn("Moppe", error)
+            continue
+          }
+          start(game)
+          return
+        }
+        loading.textContent = "Could not reach the current game."
+        retry.hidden = false
+      }
+      retry.onclick = launch
+      launch()
+    </script>
   </body>
 </html>

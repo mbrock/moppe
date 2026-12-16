@@ -186,19 +186,23 @@ xbox:
 # Lands are baked into build-web/land-cache, kept between builds, and the
 # page packs build-web/lands, which holds only the land this build reads.
 # WEB_LAND names a land already baked, which skips the baker.
+# The publisher can keep a private, disposable build tree.
+WEB_BUILD_DIR ?= $(CURDIR)/build-web
 web:
-	mkdir -p build-web/land-cache
-	land=$${WEB_LAND:-$$(MOPPE_LAND_DIR=$(CURDIR)/build-web/land-cache \
-		./tools/bake-land 1024 play 123)} && \
-	if [ "$$(ls build-web/lands 2>/dev/null)" != "$$(basename "$$land")" ]; \
-	then rm -rf build-web/lands && mkdir -p build-web/lands && \
-		cp "$$land" build-web/lands/; fi
-	@[ -f build-web/build.ninja ] || $(WEB_CONFIGURE)
-	cmake --build build-web --target moppe
+	mkdir -p "$(WEB_BUILD_DIR)/land-cache" "$(WEB_BUILD_DIR)/lands"
+	set -e; land=$${WEB_LAND:-$$(MOPPE_LAND_DIR="$(WEB_BUILD_DIR)/land-cache" \
+		./tools/bake-land 1024 play 123)}; \
+	lands="$(WEB_BUILD_DIR)/lands"; target="$$lands/$$(basename "$$land")"; \
+	cmp -s "$$land" "$$target" || cp "$$land" "$$target"; \
+	for old in "$$lands"/land-*.arrows; do \
+		[ "$$old" = "$$target" ] || rm -f "$$old"; \
+	done
+	@[ -f "$(WEB_BUILD_DIR)/build.ninja" ] || $(WEB_CONFIGURE)
+	cmake --build "$(WEB_BUILD_DIR)" --target moppe
 
-WEB_CONFIGURE = emcmake cmake -B build-web -G Ninja \
+WEB_CONFIGURE = emcmake cmake -B "$(WEB_BUILD_DIR)" -G Ninja \
 	-DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF \
-	-DMOPPE_LANDS_DIR=$(CURDIR)/build-web/lands
+	-DMOPPE_LANDS_DIR="$(WEB_BUILD_DIR)/lands"
 
 # Serve it at http://localhost:8080.
 web-serve: web

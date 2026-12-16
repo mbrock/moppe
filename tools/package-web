@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Stage one self-contained WebGPU build for Pages, a server or a release zip."""
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import tempfile
+import zipfile
+from pathlib import Path
+
+
+FILES = (
+    "moppe.html",
+    "moppe.js",
+    "moppe.wasm",
+    "moppe.data",
+    "moppe-refine-worker.js",
+    "moppe-refine-worker.wasm",
+)
+ENTRY = Path(__file__).with_name("web-index.html")
+
+
+def digest(blob):
+    return hashlib.sha256(blob).hexdigest()
+
+
+def manifest(read, commit, version):
+    """Reject partial linker output before giving it a permanent URL."""
+    files = {}
+    package_size = None
+    for name in FILES:
+        content = read(name)
+        if not content:
+            raise ValueError(f"{name} is empty")
+        if name.endswith(".wasm") and not content.startswith(b"\0asm\1\0\0\0"):
+            raise ValueError(f"invalid WebAssembly header in {name}")
+        if name == "moppe.html" and b'src="moppe.js"' not in content:
+            raise ValueError("the page doesn't start moppe.js")
+        if name.endswith(".js"):
+            if name.replace(".js", ".wasm").encode() not in content:
+                raise ValueError(f"{name} doesn't name its module")
+        if name == "moppe.js":
+            size = re.search(rb"""remote_package_size["']?\s*:\s*(\d+)""", content)
+            package_size = int(size[1]) if size else None
+        files[name] = {"bytes": len(content), "sha256": digest(content)}
+    if package_size != files["moppe.data"]["bytes"]:
+        raise ValueError("moppe.data size doesn't match moppe.js")
+    result = {"commit": commit, "version": version, "files": files}
+    fingerprint = digest(json.dumps(result, sort_keys=True).encode())
+    result["release"] = f"{commit[:12]}-{fingerprint[:16]}"
+    return result
+
+
+def verify(path, commit, version):
+    with zipfile.ZipFile(path) as archive:
+        metadata = json.loads(archive.read("version.json"))
+        release = metadata["release"]
+        prefix = f"releases/{release}/"
+        expected = ["index.html", "version.json"] + [prefix + f for f in FILES]
+        if sorted(archive.namelist()) != sorted(expected):
+            raise ValueError("missing, duplicate or unexpected files in web zip")
+        if archive.read("index.html") != ENTRY.read_bytes():
+            raise ValueError("the web entry differs from this checkout")
+        actual = manifest(lambda name: archive.read(prefix + name), commit, version)
+        if metadata != actual:
+            raise ValueError("wrong commit, tag or content hashes in web zip")
+        print(f"Verified {commit} ({version or 'WebGPU'})")
+
+
+def pack_zip(folder, out):
+    # Fixed timestamps, file modes and order make an identical input tree
+    # produce an identical zip, even in different runners' workspaces.
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as temp:
+        path = Path(temp) / out.name
+        with zipfile.ZipFile(path, "w") as archive:
+            for file in sorted(folder.rglob("*")):
+                if file.is_file():
+                    entry = zipfile.ZipInfo(file.relative_to(folder).as_posix())
+                    entry.external_attr = 0o100644 << 16
+                    archive.writestr(entry, file.read_bytes(),
+                                     zipfile.ZIP_DEFLATED, compresslevel=9)
+        path.replace(out)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", nargs="?", type=Path,
+                        help="directory made by make web")
+    parser.add_argument("output", nargs="?", type=Path,
+                        help="new or empty static site")
+    parser.add_argument("--commit", required=True, help="full Git commit ID")
+    parser.add_argument("--version", help="release tag, for example v1.2.3")
+    parser.add_argument("--zip", type=Path, help="also save the site as a zip")
+    parser.add_argument("--verify", type=Path,
+                        help="check a zip instead of staging")
+    args = parser.parse_args()
+    if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", args.commit):
+        parser.error("--commit needs a full Git commit ID")
+    tag = r"v[0-9][0-9a-zA-Z.+_-]*"
+    if args.version is not None and not re.fullmatch(tag, args.version):
+        parser.error("--version needs a release tag")
+    if args.verify:
+        if args.build or args.output or args.zip:
+            parser.error("--verify needs no build or output path")
+        return verify(args.verify, args.commit, args.version)
+    if not args.build or not args.output:
+        parser.error("provide both build and output")
+    if args.zip and args.zip.resolve().is_relative_to(args.output.resolve()):
+        parser.error("keep the zip outside the staged site")
+    if args.output.exists() and (not args.output.is_dir()
+                                 or any(args.output.iterdir())):
+        parser.error(f"{args.output} must be empty")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.output.parent) as temp:
+        stage = Path(temp)
+        bundle = stage / "game"
+        bundle.mkdir()
+        for name in FILES:
+            shutil.copyfile(args.build / name, bundle / name)
+        version = manifest(lambda name: (bundle / name).read_bytes(),
+                           args.commit, args.version)
+        release = version["release"]
+        (stage / "releases").mkdir()
+        bundle.rename(stage / "releases" / release)
+        (stage / "version.json").write_text(
+            json.dumps(version, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        shutil.copyfile(ENTRY, stage / "index.html")
+        stage.chmod(0o755)
+        if args.zip:
+            pack_zip(stage, args.zip)
+        stage.replace(args.output)
+    print(release)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile) as error:
+        raise SystemExit(f"package-web: {error}") from error

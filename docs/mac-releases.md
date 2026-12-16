@@ -1,7 +1,26 @@
 # Mac releases and updates
 
-Tags `v*` build all three desktop platforms and publish a GitHub release only
-when their jobs succeed. The Mac job builds an Apple Silicon app with embedded
+Pushing a `v*` tag runs the same tests and world fingerprints as a branch
+push. It builds all three desktop platforms and the [WebGPU game](web.md)
+at that commit. The release waits for all four downloads and the tests.
+An incomplete run leaves the previous stable release and Mac update feed
+available. A manual run only qualifies the builds.
+
+Use an annotated version tag to give players release notes. The workflow
+checks that the signed feed and stapled ZIP agree, the Windows binary
+matches its archived copy, Linux has its launcher and executable, and the
+browser package contains the right commit and tag. It then writes SHA-256
+checksums for every download. To check a published set, use the matching
+checkout and a new folder for the files.
+
+```sh
+tag=$(git describe --exact-match --tags HEAD)
+folder=$(mktemp -d)
+gh release download "$tag" --dir "$folder"
+python3 scripts/check-release.py "$folder" "$tag" "$(git rev-parse HEAD)" --verify
+```
+
+The Mac job builds an Apple Silicon app with embedded
 assets and land, signs it with Developer ID and hardened runtime, submits it
 to Apple, staples the accepted ticket, then tests a moved ZIP with Gatekeeper,
 signature/ticket validation, CLI help, and an invalid numeric argument. Hosted

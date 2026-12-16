@@ -1,0 +1,92 @@
+name: Build the WebGPU game
+description: Compile the browser game and terrain worker for Pages and releases
+inputs:
+  emscripten:
+    description: Emscripten toolchain version
+    default: '6.0.3'
+runs:
+  using: composite
+  steps:
+    - name: Check packaging and the browser launcher
+      shell: bash
+      run: python3 tools/test-package-web.py
+
+    # Nix supplies luv-shaderc, which lowers the shaders, and the
+    # compiler the land is baked with.
+    - uses: cachix/install-nix-action@v31
+      with:
+        extra_nix_config: accept-flake-config = true
+
+    # The Nix store, as in release.yml: luv-shaderc and the shell the
+    # land is baked in come back without being built or fetched.
+    - uses: nix-community/cache-nix-action@v7
+      with:
+        primary-key: nix-pages-${{ hashFiles('flake.lock', '**/*.nix') }}
+        # The flake inputs, unpacked.
+        paths: ~/.cache/nix
+        save: ${{ github.ref_type != 'tag' }}
+        purge: ${{ github.ref_type != 'tag' }}
+        purge-prefixes: nix-pages-
+        purge-created: 0
+        purge-primary-key: never
+
+    - name: Install Ninja
+      shell: bash
+      run: sudo apt-get install --yes ninja-build
+
+    # Emscripten with what its first build makes and keeps in its cache:
+    # the SDL3 and Dawn ports and the system libraries.
+    - name: Find Emscripten
+      id: emsdk
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/emsdk
+        key: emsdk-${{ inputs.emscripten }}
+
+    - name: Install Emscripten
+      env:
+        EMSCRIPTEN_VERSION: ${{ inputs.emscripten }}
+      if: steps.emsdk.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        git clone --depth 1 https://github.com/emscripten-core/emsdk.git \
+          "$RUNNER_TEMP/emsdk"
+        "$RUNNER_TEMP/emsdk/emsdk" install "$EMSCRIPTEN_VERSION"
+        "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSCRIPTEN_VERSION"
+
+    # The page carries its world's land, which only the terrain code
+    # changes: a land baked for the same code is used again.
+    - name: Find a baked land
+      id: land
+      uses: actions/cache@v4
+      with:
+        path: build-web/land-cache
+        key: >-
+          land-1024-play-123-${{ hashFiles('moppe/terrain/**',
+          'moppe/map/**', 'moppe/spatial/**', 'moppe/game/land.*', 'moppe/game/world.hh',
+          'moppe/*.hh', 'third_party/core-math/**', 'CMakeLists.txt',
+          'flake.lock') }}
+
+    - name: Bake the land
+      if: steps.land.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p build-web/land-cache
+        nix develop --command env \
+          MOPPE_LAND_DIR="$PWD/build-web/land-cache" \
+          tools/bake-land 1024 play 123
+
+    - name: Build the page
+      shell: bash
+      run: |
+        nix build .#luv-shaderc --out-link "$RUNNER_TEMP/luv-shaderc"
+        # Emscripten's folder has a cmake directory, which this runner's
+        # make 4.3 would take for the cmake command; the real one's
+        # folder comes first.
+        cmake="$(dirname "$(command -v cmake)")"
+        source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+        export PATH="$RUNNER_TEMP/luv-shaderc/bin:$cmake:$PATH"
+        # The land baked above or restored from the cache: baking here,
+        # outside Nix, would configure the baker with the runner's own
+        # compiler, which lacks SDL's X11 and Wayland headers.
+        make web WEB_LAND="$(ls build-web/land-cache/land-*.arrows)"

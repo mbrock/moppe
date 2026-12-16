@@ -2,8 +2,9 @@
 # them as a GitHub release; running it by hand only keeps them as the run's
 # artifacts. Each executable carries its assets and the default world's land
 # (MOPPE_EMBED_ASSETS), so the executable alone is the game; the archives
-# add the licences.
+# add the licences. The same commit also packages the WebGPU game.
 #
+#   WebGPU   moppe-web.zip               self-contained static site
 #   Linux    moppe-linux-x86_64.tar.gz   the portable Steam Deck build
 #                                        (docs/steam-deck.md): glibc 2.31,
 #                                        the host's Vulkan driver
@@ -45,6 +46,33 @@ permissions:
 # back at once, and only the game is built. A new key starts from an empty
 # store, so the cache holds one build's store and nothing older.
 jobs:
+  checks:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  web:
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.macos_only)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/compile-web
+      - name: Package the WebGPU game
+        run: |
+          version=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version=(--version "$GITHUB_REF_NAME")
+          fi
+          mkdir dist
+          tools/package-web build-web build-web/play --commit "$GITHUB_SHA" \
+            "${version[@]}" --zip dist/moppe-web.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: dist/moppe-web.zip
+          if-no-files-found: error
+
   linux:
     if: ${{ !inputs.macos_only }}
     runs-on: ubuntu-24.04
@@ -203,35 +231,32 @@ jobs:
           name: macos
           path: dist/*
 
-  # The Mac app joins the release when it passes notarization; the Linux and
-  # Windows builds are published without it otherwise.
+  # The stable Mac updater points to releases/latest/download/appcast.xml.
+  # Only advance it as a complete set, including the signed feed and app.
   release:
-    if: >-
-      ${{ !cancelled() && github.ref_type == 'tag'
-      && needs.linux.result == 'success'
-      && needs.windows.result == 'success' }}
-    needs: [linux, windows, macos]
+    if: github.ref_type == 'tag' && github.event_name == 'push'
+    needs: [checks, linux, windows, macos, web]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: linux
+          pattern: '{linux,windows,macos,web}'
           path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows
-          path: dist
-      - uses: actions/download-artifact@v4
-        if: needs.macos.result == 'success'
-        with:
-          name: macos
-          path: dist
+          merge-multiple: true
+      - name: Check downloads and write checksums
+        run: python3 scripts/check-release.py dist "$GITHUB_REF_NAME" "$GITHUB_SHA"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          notes=(--generate-notes)
+          if [[ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" == tag ]]; then
+            notes=(--notes-from-tag)
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" "${notes[@]}"

@@ -7,9 +7,17 @@ its WebGPU device (`moppe/nhal/webgpu/`, docs/nhal.md), with `world.lisp`
 lowered to WGSL by luv-shaderc. Nothing in the game or its shaders is
 written again for the web.
 
-It is published at <https://moppe.swa.sh> and at
-<https://mbrock.github.io/moppe/play/>, both built from `master` as it moves
-(below).
+Play the current `master` build at <https://mbrock.github.io/moppe/play/>.
+Each tagged [release](https://github.com/mbrock/moppe/releases) also
+ships a standalone copy as `moppe-web.zip`. To play that version locally,
+unpack the whole archive and serve it on the loopback interface.
+
+```sh
+unzip moppe-web.zip -d play
+python3 -m http.server 8080 --bind 127.0.0.1 --directory play
+```
+
+Open <http://127.0.0.1:8080/>. A remote host should use HTTPS for WebGPU.
 
 ## Build and run
 
@@ -25,14 +33,15 @@ page's land with the native baker (`tools/bake-land 1024 play 123`, into
 `build-web/land-cache/`, which keeps every land baked), puts that one land
 alone in `build-web/lands/`, configures `build-web/` with `emcmake cmake`,
 and builds the `moppe` target into `build-web/moppe.html` with its `.js`,
-`.wasm`, and `.data` (the textures, the faces, the opening, and the land:
-13 MB, 7.5 compressed). The face is cut down for the page to what the
+`.wasm`, and `.data` (the textures, the faces, the opening, and the land).
+The face is cut down for the page to what the
 game draws (`tools/subset-font`: Latin, its punctuation, and its
 kerning, 83 KB a face where each whole is 140 KB), by `pyftsubset` from
 PATH or from Nix; without either the page carries the whole faces. Beside
 them, `moppe-refine-worker.js` and `.wasm` handle fine terrain and
-structure lighting. The six files are the whole page. A static server
-can serve them all. Enable compression on the `.data` file too.
+structure lighting. Those six files form the game payload. The published
+site adds a small launcher and a manifest. Enable compression on the
+`.data` file too.
 
 The page's address carries the command line and the development switches:
 
@@ -147,8 +156,9 @@ SDL's window fills the document and follows the browser window's size, at
 the display's pixel density; SDL maps the keyboard by key position, as on
 the desktop. With a mouse or trackpad the game starts in the
 [raised view](adventure.md). Click to walk, read a sign or ride,
-hold and drag to steer, use the middle button to orbit and press **L**
-for direct control. A page that opens with touch controls keeps its
+hold and drag to steer, drag with the right or middle button to orbit,
+hold **Shift** and right-drag to pan, and press **L** for direct control.
+A page that opens with touch controls keeps its
 usual chase camera. A finger on the right can still turn the view when
 touch takes over from a mouse. The gamepad code is compiled in.
 
@@ -210,30 +220,57 @@ so the controls stand beside the body, as the failure note does.
 
 ## Publishing
 
-Two places build and publish `master` as it moves, each on its own.
+**GitHub Pages and releases.** `.github/workflows/pages.yml` builds
+`play/` on [the website](site.md) at each push to `master`.
+`.github/workflows/release.yml` packages the tagged commit. Both use
+`.github/actions/compile-web`, with Nix for luv-shaderc and the native
+land baker, a pinned emsdk, and `make web`. A cached land passed as
+`WEB_LAND` lets the build skip the baker.
 
-**moppe.swa.sh.** On the web host a timer (`tools/web-host/moppe-web.timer`
-and `.service`) runs `tools/publish-web` from a checkout every minute. When
-origin's master has moved, the script checks it out, bakes the land in the
-flake's shell, builds with the host's Emscripten, copies the six files
-into a new folder under `/var/www/moppe/releases/`, and then replaces the
-small homepage (`tools/web-index.html`) that redirects to the latest
-release, so a visit finds the newest build while a loaded one never mixes
-two. Each release is compressed once, as hard as brotli, zstd, and gzip
-go, into files beside its own (`moppe.data.br` and so on). It keeps five
-releases, and tries a commit that fails to build only once.
-`tools/web-host/Caddyfile` is the site's block of the host's Caddyfile:
-a release's precompressed files sent to a browser that takes them, the
-rest compressed as it goes, releases cached forever, the homepage never.
-`journalctl -u moppe-web` says what it did, and `tools/publish-web --force`
-in the checkout builds and publishes at once.
+The same packager stages either site. For example, from a clean checkout
+after `make web`, run these commands to create and check an untagged zip.
+Supply the same `--version v…` on both commands for a tag.
 
-**GitHub Pages.** `.github/workflows/pages.yml` does the same on GitHub's
-runners at each push to master: Nix for luv-shaderc and the land's
-compiler, a pinned emsdk, `make web`, and the six files under `play/`
-on [the website](site.md). The baked land is kept between runs until the
-terrain's code changes, and handed to `make web` as `WEB_LAND`, which
-skips the baker. A run from nothing takes five minutes.
+```sh
+commit=$(git rev-parse HEAD)
+tools/package-web build-web build-web/play --commit "$commit" \
+  --zip dist/moppe-web.zip
+tools/package-web --verify dist/moppe-web.zip --commit "$commit"
+```
+
+The staging folder must be new or empty. The zip opens at `index.html`.
+`version.json` identifies the commit, optional tag and release directory
+and records the byte count and SHA-256 of each file. The six files sit in
+`releases/<short-commit>-<content-hash>/`. Even a rebuild of one revision
+gets a fresh URL if its bytes change. The verifier checks the launcher,
+manifest and complete payload against the checkout and supplied IDs.
+
+On each visit the launcher requests a fresh `version.json`. It loads the
+game from that one directory, preserving the address, query switches and
+fragment. The page, its data and the refinement worker all use that same
+base. If the site changes while opening the old game shell, the launcher
+looks up the new one and retries. The console logs the build at startup.
+Read `document.documentElement.dataset.moppeCommit` for the running
+commit, even if a newer one has since been published. Run
+`python3 tools/test-package-web.py` with Node 18 or later to exercise
+packaging, loader retries and publisher recovery offline.
+
+**Optional self-hosting.** The `moppe.swa.sh` configuration under
+`tools/web-host/` is a template for an independent mirror. Its timer
+runs `tools/publish-web` from a dedicated checkout. When origin's master
+moves, the script checks out the new commit and runs its publisher.
+The host bakes land in the flake's shell and builds with its own Emscripten.
+If a cached compiler or Ninja has vanished, the publisher can retry once
+with fresh native and WebAssembly build trees in `build-web/publisher/`.
+Prebaked lands in `build-web/land-cache/` survive that reset.
+
+The publisher precompresses the files with Brotli, Zstandard and gzip,
+installs the directory under `/var/www/moppe/releases/` and then replaces
+the pointer and launcher. Caddy can cache the immutable release files for
+a year. The entry and version pointer use `no-store`. The current release
+and four others are kept. A failed build leaves the previous site live
+and the timer waits for another commit. Inspect `journalctl -u moppe-web`
+or use `tools/publish-web --force` to retry immediately.
 
 ## The build's particulars
 
