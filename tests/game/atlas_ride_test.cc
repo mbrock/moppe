@@ -1,0 +1,125 @@
+#include <moppe/game/game.hh>
+#include <moppe/game/launch_options.hh>
+#include <moppe/game/surroundings.hh>
+
+#include <tests/game/road_fixture.hh>
+#include <tests/test.hh>
+
+#include <chrono>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+// A game session on a test host has no window to capture or close.
+namespace moppe::platform {
+  void request_quit () {}
+  void set_window_title (const std::string&) {}
+  void set_pointer_captured (bool) {}
+  void set_text_input (bool) {}
+  Insets safe_insets () {
+    return {};
+  }
+
+#ifndef __APPLE__
+  // Apple tests already get these services from apple_common.
+  std::string executable_build_id () {
+    return {};
+  }
+  void say (const std::string&) {}
+  host_time_t now () {
+    const auto now = std::chrono::steady_clock::now ().time_since_epoch ();
+    return host_time (std::chrono::duration<double> (now).count ());
+  }
+  void async (void (*work) (void*),
+              void (*done) (void*),
+              std::shared_ptr<void> context) {
+    work (context.get ());
+    if (done)
+      done (context.get ());
+  }
+#endif
+}
+
+namespace moppe::test {
+  MOPPE_TEST (the_jeep_takes_its_turn_while_the_atlas_is_open) {
+    using namespace game;
+    const auto point = [] (int x, int z) {
+      return plan_position (x * u::m, z * u::m);
+    };
+    constexpr auto height = 10.f * u::m;
+    terrain::RoadNetwork net;
+    for (const auto& line :
+         { std::vector { point (50, 100), point (140, 100), point (290, 100) },
+           std::vector { point (140, 100), point (140, 220) } }) {
+      auto& arm = net.roads.emplace_back ();
+      arm.points = line;
+      arm.heights.assign (line.size (),
+                          terrain::surface_elevation_point (height));
+    }
+    auto world =
+      RoadFixture::level_world (height, 512.f * u::m, 128, std::move (net));
+    LaunchOptions options;
+    options.point_controls = true;
+    options.world = world->params ();
+    auto app = std::make_unique<MoppeGame> (options, world->recipe ());
+    app->activate_completed_world (std::move (world));
+    const auto ground = app->world_ground ();
+    const auto& roads = ground.generated.roads ();
+    PostGraph graph;
+    (void)plan_fingerposts (roads, ground.period (), nullptr, &graph);
+    const auto start = point (80, 100), finish = point (140, 178);
+    const auto drive =
+      plan_drive (graph, roads, ground.period (), start, finish, "Å");
+    MOPPE_CHECK (drive.route && drive.route->junctions.size () == 1);
+
+    auto& s = app->session ();
+    constexpr auto dt = 1.f * u::s / 60.f;
+    auto elapsed = seconds_t {};
+    const auto step = [&] (InputFrame input = {}) {
+      elapsed += dt;
+      s.logic ().m_total_time += dt;
+      app->step_field (app->play_plan (), input, dt, elapsed, false);
+    };
+    const auto here = [&] { return plan (s.subject_position ()); };
+    const auto east = unit_direction (Vec3 (1, 0, 0));
+    s.start_on_foot ();
+    s.jeep ().place (ground.on_ground (start), east);
+    s.walker ().spawn (ground.on_ground (point (80, 102)), east);
+    MOPPE_CHECK (!app->ride_to (drive.route));
+    step ({ .toggle_mount = true });
+    MOPPE_CHECK (s.logic ().m_doing == Doing::driving (Machine::jeep));
+    MOPPE_CHECK (app->ride_to (drive.route));
+    MOPPE_CHECK (app->play_plan ().pointing ());
+    for (int i = 0; i < 4 * 60; ++i)
+      step ();
+    MOPPE_CHECK (x_of (here ()) > 92.f * u::m && x_of (here ()) < 135.f * u::m);
+
+    // Open the same map the kiosk requests, before the turn. The pointer
+    // belongs to the atlas but the active driver still holds the wheel.
+    read_kiosk (s);
+    step ();
+    MOPPE_CHECK (!app->play_plan ().pointing () &&
+                 app->play_plan ().guiding ());
+    for (int i = 0; i < 10 * 60; ++i)
+      step ();
+    MOPPE_CHECK (abs (x_of (here ()) - 140.f * u::m) < 4.f * u::m);
+    MOPPE_CHECK (z_of (here ()) > 120.f * u::m);
+    MOPPE_CHECK (s.subject_speed_kmh () > 12.f * u::km / u::h);
+    for (int i = 0; i < 9 * 60; ++i)
+      step ();
+    MOPPE_CHECK (app->play_plan ().hands == Hands::map);
+    MOPPE_CHECK (length (here () - finish) < 1.8f * u::m);
+    MOPPE_CHECK (s.subject_speed_kmh () < .8f * u::km / u::h);
+
+    // The atlas still owns the pointer. The player can take back the
+    // controls immediately, including releasing the driver's brake.
+    const auto before = s.subject_heading ();
+    for (int i = 0; i < 60; ++i)
+      step ({ .turn = .8f * control_signal[one],
+              .drive = 1.f * control_signal[one] });
+    MOPPE_CHECK (s.subject_speed_kmh () > 5.f * u::km / u::h);
+    MOPPE_CHECK (dot (direction_value (before),
+                      direction_value (s.subject_heading ())) < .99f);
+  }
+}

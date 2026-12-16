@@ -46,6 +46,7 @@ namespace moppe::game {
       collapse,
       maximize,
       center,
+      locate,
       ground,
       depart,
       accept,
@@ -88,6 +89,7 @@ namespace moppe::game {
 
     void hide ();
     void follow ();
+    void locate (plan_position_t pin);
     void scroll (points_t x, points_t y, float ticks);
     void drag (points_t x, points_t y, points_t dx, points_t dy);
 
@@ -104,7 +106,7 @@ namespace moppe::game {
     bool frame (const Frame&, plan_extent_t period);
     void relief (const HudWorld&);
     void backdrop (render::DrawList&, const MapSheet&) const;
-    void ink (render::CurveList&, const MapSheet&, const Frame&) const;
+    void ink (render::CurveList&, const MapSheet&, const Frame&);
     void overlay (render::DrawList&,
                   render::TextList&,
                   const render::Font&,
@@ -127,7 +129,7 @@ namespace moppe::game {
     MapViewTransform m_view {};
     MapReliefCache m_relief;
     ChartBox m_bounds {}, m_glass {}, m_maximize {}, m_collapse {}, m_follow {},
-      m_choose {}, m_dismiss {};
+      m_choose {}, m_dismiss {}, m_bearing {};
     struct Grab {
       plan_position_t at;
       points_t x, y;

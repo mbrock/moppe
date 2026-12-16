@@ -283,6 +283,9 @@ uses the place the cartographer labelled. A tap on open ground captures
 the world point under the pointer at press time. The camera can keep
 moving during the click. A tap within the width of the road ink can
 snap to a surveyed driving edge. The gold button accepts that journey.
+A red notch on the rim points towards a destination outside the chart.
+Click it on the enlarged map to centre the actual pin. The arrow below
+`−` returns to the rider.
 
 In this view `Enter` unfolds the atlas. Press `Enter` again to search.
 Type part of a name, step between results with the arrows and press

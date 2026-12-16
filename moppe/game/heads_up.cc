@@ -1308,6 +1308,17 @@ namespace moppe::game {
   }
 
   namespace {
+    void sheet_layer (render::DrawList& dl) {
+      render::DrawState st;
+      st.blend = true;
+      st.depth_test = false;
+      st.depth_write = false;
+      st.cull = false;
+      dl.state (st);
+      dl.lit (false);
+      dl.fogged (false);
+    }
+
     MapStructures collect_map_structures (const WorldLayout& sites) {
       const auto& places = sites.layout;
       const auto& base = sites.base;
@@ -1413,7 +1424,7 @@ namespace moppe::game {
           .material = lot.material,
         });
       if (!rail.empty ()) {
-        for (meters_t s {}; s < rail.length (); s += 12.f * u::m)
+        for (meters_t s {}; s < rail.length (); s += MapStructures::rail_step)
           out.railway.push_back (plan (rail.point (s)));
         out.railway.push_back (plan (rail.point (rail.length ())));
         // The boarding platform in railway.cc runs from -37 m to +25 m
@@ -2016,17 +2027,7 @@ namespace moppe::game {
 
     // The survey's one-metre slabs stop at the physical road edge.
     // The printed casing is wider. Lay the town wash under that ink.
-    const auto sheet_layer = [&] {
-      render::DrawState st;
-      st.blend = true;
-      st.depth_test = false;
-      st.depth_write = false;
-      st.cull = false;
-      dl.state (st);
-      dl.lit (false);
-      dl.fogged (false);
-    };
-    sheet_layer ();
+    sheet_layer (dl);
     map_vec::draw_paving (dl, *view, m_map_structures);
     r.draw_hud (dl);
     dl.clear ();
@@ -2076,7 +2077,7 @@ namespace moppe::game {
 
     // Stage 3: Crisp scale-true structures, sanctuaries, neatline border,
     // summits, contour figures, symbols, labels, footer, and compass rose.
-    sheet_layer ();
+    sheet_layer (dl);
     draw_map_structures (
       dl, *view, &m_map_structures, w.world.roads (), &w.world.route_graph ());
     map.draw_overlay (dl,
@@ -2384,6 +2385,9 @@ namespace moppe::game {
       navigator.relief (w);
       navigator.backdrop (dl, map);
       const auto& view = navigator.view ();
+      sheet_layer (dl);
+      map_vec::draw_paving (dl, view, m_map_structures);
+      map_vec::draw_sites (dl, view, m_map_structures);
       r.draw_hud (dl);
       dl.clear ();
       dl.translate (

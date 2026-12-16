@@ -52,10 +52,10 @@
     "HUD & map": {
       "share": 91.6,
       "files": 20,
-      "typed": 1934,
+      "typed": 1939,
       "raw_float": 170,
       "raw_vector": 8,
-      "escapes": 614
+      "escapes": 623
     },
     "NHAL renderer": {
       "share": 58.9,
@@ -122,12 +122,12 @@
       "escapes": 833
     },
     "Tests": {
-      "share": 62.5,
-      "files": 117,
-      "typed": 1887,
+      "share": 62.6,
+      "files": 118,
+      "typed": 1898,
       "raw_float": 901,
       "raw_vector": 232,
-      "escapes": 2217
+      "escapes": 2221
     },
     "Vehicles & on-foot body": {
       "share": 90.6,

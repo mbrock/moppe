@@ -775,6 +775,55 @@ MOPPE_TEST (map_sheet_zoom_in_out_and_drag_keep_an_off_centre_hill) {
   }
 }
 
+MOPPE_TEST (the_corner_chart_distinguishes_a_bearing_from_a_landing) {
+  using namespace game;
+  Navigator nav;
+  MapSheet sheet;
+  render::CurveList curves;
+  const Navigator::Frame frame {
+    .width = 960.f * u::pt,
+    .height = 540.f * u::pt,
+    .here = plan_position (79980, 41000),
+    .dt = .1f * u::s,
+    .driving = true,
+    .expanded = true,
+  };
+  const auto lap = plan_extent (80000.f * u::m, 80000.f * u::m);
+  const auto paint = [&] {
+    curves.clear ();
+    MOPPE_CHECK (nav.frame (frame, lap));
+    nav.ink (curves, sheet, frame);
+  };
+  for (int i = 0; i < 12; ++i)
+    paint ();
+  // Across the seam to the east. Do not put an actionable pin in
+  // a nearby field or allow a tap on the bearing to drop a new one.
+  const auto goal = plan_position (4115, 41000);
+  sheet.set_waypoint (goal, "Sundköping");
+  paint ();
+  const auto& ink = curves.curves ();
+  MOPPE_CHECK (ink.size () == 2);
+  const auto x = ink.front ().p2w[0] * u::pt;
+  const auto y = ink.front ().p2w[1] * u::pt;
+  MOPPE_CHECK (x > nav.bounds ().right - 20.f * u::pt);
+  MOPPE_CHECK (nav.hit (x, y) == Navigator::Hit::locate);
+  nav.locate (*sheet.waypoint ());
+  paint ();
+  const auto tip = nav.view ().project (goal);
+  MOPPE_CHECK (ink.size () == 3);
+  MOPPE_CHECK_NEAR (ink.front ().p01[0], points_value (tip.x), .001f);
+  MOPPE_CHECK_NEAR (ink.front ().p01[1], points_value (tip.y), .001f);
+  MOPPE_CHECK (nav.hit (x, y) == Navigator::Hit::ground);
+  const auto found = nav.pick (sheet, tip.x, tip.y);
+  MOPPE_CHECK (found && found->remove);
+  nav.follow ();
+  paint ();
+  MOPPE_CHECK (nav.hit (x, y) == Navigator::Hit::locate);
+  sheet.clear_waypoint ();
+  paint ();
+  MOPPE_CHECK (nav.hit (x, y) == Navigator::Hit::ground);
+}
+
 MOPPE_TEST (map_navigator_off_centre_zoom_turns_and_tilts_under_the_pointer) {
   game::Navigator nav;
   const game::Navigator::Frame frame {
@@ -1042,6 +1091,32 @@ MOPPE_TEST (map_structures_keep_both_sides_of_an_overview_rail_crossing) {
                    1.f);
 }
 
+MOPPE_TEST (map_railway_can_skip_kilometres_without_losing_a_crossing) {
+  game::MapViewTransform view;
+  view.center = plan_position (9950, 5000);
+  view.period = plan_extent (10000.f * u::m, 10000.f * u::m);
+  view.span_x = view.span_z = 200.f * u::m;
+  view.screen_cx = view.screen_cy = 200.f * u::pt;
+  view.right_x = view.down_z = view.scale = 2.f * u::pt / u::m;
+  view.clip = render::CurveClip::rect (0, 0, 400, 400);
+  // The short and long cuts start on the same pair of rail markings.
+  const auto track = [&] (render::DrawList& dl, int count) {
+    game::MapStructures line;
+    for (int i = -count; i <= count; ++i)
+      line.railway.push_back (plan_position ((9950 + i * 12) % 10000, 5000));
+    game::map_vec::draw_sites (dl, view, line);
+  };
+  render::DrawList local, distant;
+  track (local, 16);
+  track (distant, 368);
+  MOPPE_CHECK (!local.vertices ().empty ());
+  MOPPE_CHECK (local.vertices ().size () == distant.vertices ().size ());
+  for (std::size_t i = 0; i < local.vertices ().size (); ++i) {
+    MOPPE_CHECK (local.vertices ()[i].px == distant.vertices ()[i].px);
+    MOPPE_CHECK (local.vertices ()[i].py == distant.vertices ()[i].py);
+  }
+}
+
 MOPPE_TEST (map_structures_share_the_tilted_relief_and_wrap_across_the_seam) {
   game::MapViewTransform view;
   view.center = plan_position (9950, 5000);
@@ -1065,15 +1140,33 @@ MOPPE_TEST (map_structures_share_the_tilted_relief_and_wrap_across_the_seam) {
     .half_length = 19.f * u::m,
   });
   render::DrawList dl;
+  const auto check_corners = [&] (const game::MapViewTransform& camera) {
+    for (int x : { 46, 64 })
+      for (int z : { 11, 49 }) {
+        const auto corner = camera.project (x * u::m, z * u::m);
+        MOPPE_CHECK (std::ranges::any_of (dl.vertices (), [&] (const auto& p) {
+          return std::abs (p.px - points_value (corner.x)) < .01f &&
+                 std::abs (p.py - points_value (corner.y)) < .01f;
+        }));
+      }
+  };
   game::draw_map_structures (dl, view, &structures, {});
-  for (int x : { 46, 64 })
-    for (int z : { 11, 49 }) {
-      const auto corner = view.project (x * u::m, z * u::m);
-      MOPPE_CHECK (std::ranges::any_of (dl.vertices (), [&] (const auto& p) {
-        return std::abs (p.px - points_value (corner.x)) < .01f &&
-               std::abs (p.py - points_value (corner.y)) < .01f;
-      }));
-    }
+  check_corners (view);
+
+  // The navigator turns the same survey under a heading-up, tilted lens.
+  // The paving and the building must still meet at the same four corners.
+  auto nav = view;
+  nav.navigator = true;
+  nav.right_x = nav.down_z = .8f * nav.scale;
+  nav.right_z = .6f * nav.scale;
+  nav.down_x = -nav.right_z;
+  dl.clear ();
+  game::map_vec::draw_sites (dl, nav, structures);
+  check_corners (nav);
+  structures.footprints[0].kind = game::MapStructures::Footprint::Kind::Paving;
+  dl.clear ();
+  game::map_vec::draw_paving (dl, nav, structures);
+  check_corners (nav);
 
   // This 12 m section appears longer than 13 m at the central scale.
   // It previously disappeared as the camera tilted towards the track.

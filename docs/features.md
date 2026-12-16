@@ -13,7 +13,8 @@ build, test, and change the code; read this when working on a feature.
   Switchback stairs connect the platforms to the street.
   Press `M` to expand the map, `Enter` for the atlas, then `Enter` again
   and type `alstad` to find the other city.
-  `Tab` sets a waypoint there and `Enter` takes you there directly.
+  `Tab` sets a waypoint there. `Enter` centres the station on the map.
+  Right-click the station on the atlas to jump there.
   Stand under the platform canopy and press `F` to skip to the last five
   seconds of the wait in solo play. `F` boards during the 12-second stop.
   Press `Tab` twice for the window seat in the first coach. Look around
@@ -535,6 +536,8 @@ build, test, and change the code; read this when working on a feature.
   - Close views tilt into the landscape. Roads, rivers, railways and
     buildings follow the relief. On a planned ride the chart shows the
     remaining distance by road and the next turn near a junction.
+    A red notch points to a destination beyond the map. Click it on
+    the expanded chart to see the pin, then the arrow to follow again.
   - In the atlas, press `Enter` and type part of a name such as
     `airfield` or `fire truck`. Browse with up and down. `Enter` previews
     the route or centres the result. `Tab` sets the pin without moving the
@@ -696,8 +699,9 @@ build, test, and change the code; read this when working on a feature.
 - To skate, stand on a frozen lake, press `B` and select the ice skate.
   In a world with a large enough lake, choose the skate icon under
   Travel on the vehicle wheel to arrive on foot. Alternatively, press
-  `M` then `Enter`, type `skating` and press `Enter`. `MOPPE_WALK=ice` starts
-  there with normal player controls. `tools/record OUT.mp4 skate` films
+  `M`, then `Enter` twice. Type `skating`, press `Enter` and
+  right-click the spot on the atlas. `MOPPE_WALK=ice` starts there with
+  normal player controls. `tools/record OUT.mp4 skate` films
   the wheel, a sprint, a carve, a stop and a jump. Set
   `MOPPE_WALK_CAMERA=side` to follow in profile or `MOPPE_WALK_CAMERA=blades`
   for a low shot of the skate edges.

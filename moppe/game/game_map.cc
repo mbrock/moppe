@@ -114,6 +114,10 @@ namespace moppe::game {
       case Hit::maximize:
         handle_key (platform::Key::Enter, true, false);
         return true;
+      case Hit::locate:
+        if (map.waypoint ())
+          nav.locate (*map.waypoint ());
+        return true;
       case Hit::center:
         nav.follow ();
         return true;

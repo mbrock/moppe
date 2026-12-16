@@ -24,6 +24,12 @@ namespace moppe::game {
       return { x - radius, y - radius, x + radius, y + radius };
     }
 
+    points_t chart_unit (ChartBox glass) {
+      return std::clamp (
+               scalar_value (glass.width () / (265.f * u::pt)), .76f, 1.19f) *
+             u::pt;
+    }
+
     auto corners (ChartBox box) {
       return render::CurveClip::rect (points_value (box.left),
                                       points_value (box.top),
@@ -63,7 +69,7 @@ namespace moppe::game {
   }
 
   void Navigator::clear_controls () {
-    m_maximize = m_collapse = m_follow = m_choose = m_dismiss = {};
+    m_maximize = m_collapse = m_follow = m_choose = m_dismiss = m_bearing = {};
     m_presented.reset ();
   }
 
@@ -80,6 +86,12 @@ namespace moppe::game {
     m_grab.reset ();
     m_center.reset ();
     m_span = {};
+  }
+
+  void Navigator::locate (plan_position_t pin) {
+    m_grab.reset ();
+    m_span = m_view.span_x;
+    m_center = pin;
   }
 
   void Navigator::scroll (points_t x, points_t y, float ticks) {
@@ -129,6 +141,8 @@ namespace moppe::game {
       return Hit::outside;
     if (!m_expanded && !m_board)
       return Hit::expand;
+    if (m_expanded && !m_board && m_bearing.contains (x, y))
+      return Hit::locate;
     if (m_glass.contains (x, y) && !m_board)
       return Hit::ground;
     return Hit::frame;
@@ -408,6 +422,80 @@ namespace moppe::game {
           u (6), v (-3), u (2), v (-3 + side * 4), weight, gold, 1.f);
     }
 
+    // The dot is geographical. If the destination is beyond the glass,
+    // a tapered red notch on the rim points towards it instead.
+    ChartBox bearing (render::CurveList& curves,
+                      ChartBox glass,
+                      MapPixel player,
+                      MapPixel pin,
+                      points_t pt,
+                      int controls,
+                      bool caption,
+                      const std::optional<TurnBadge>& turn) {
+      auto safe = glass.inset (9.f * pt);
+      if (caption)
+        safe.bottom -= 22.f * pt;
+      if (safe.height () <= 0.f * u::pt)
+        return {};
+      if (!safe.contains (player.x, player.y))
+        player = { safe.x (), safe.y () };
+      const auto dx = pin.x - player.x, dy = pin.y - player.y;
+      const auto range = hypot (dx, dy);
+      if (range < 13.f * pt)
+        return {};
+      auto t = 1.f;
+      const auto meet = [&] (points_t distance, points_t axis) {
+        if (abs (axis) > .01f * u::pt)
+          t = std::min (t, scalar_value (distance / axis));
+      };
+      meet ((dx < points_t {} ? safe.left : safe.right) - player.x, dx);
+      meet ((dy < points_t {} ? safe.top : safe.bottom) - player.y, dy);
+      auto x = std::clamp (player.x + t * dx, safe.left, safe.right);
+      auto y = std::clamp (player.y + t * dy, safe.top, safe.bottom);
+      // Dodge the compass and the turn pill. Only this direction cue
+      // can move, never the pin itself.
+      if (x < glass.left + 38.f * pt && y < glass.top + 38.f * pt)
+        y = glass.top + 39.f * pt;
+      if (controls && x > glass.right - 38.f * pt &&
+          y < glass.top + (7.f + 31.f * controls) * pt)
+        x = glass.right - 39.f * pt;
+      if (turn && turn->box.inset (-9.f * pt).contains (x, y)) {
+        const auto side = dx < points_t {} ? turn->box.left - 10.f * pt
+                                           : turn->box.right + 10.f * pt;
+        if (side > glass.left + 38.f * pt && side < glass.right - 38.f * pt)
+          x = side;
+        else
+          y = turn->box.bottom + 10.f * pt;
+      }
+      if (hypot (x - player.x, y - player.y) < 15.f * pt)
+        x = player.x + (dx < points_t {} ? -16.f : 16.f) * pt;
+      if (!safe.contains (x, y))
+        return {};
+      const auto unit = points_value (pt);
+      const auto fx = scalar_value (dx / range) * unit;
+      const auto fy = scalar_value (dy / range) * unit;
+      const auto cx = points_value (x), cy = points_value (y);
+      for (int side : { -1, 1 })
+        curves.add_quadratic (cx - 3.2f * fx - side * 6.f * fy,
+                              cy - 3.2f * fy + side * 6.f * fx,
+                              cx + 2.6f * fx - side * 2.2f * fy,
+                              cy + 2.6f * fy + side * 2.2f * fx,
+                              cx + 3.2f * fx,
+                              cy + 3.2f * fy,
+                              .86f * unit,
+                              2.5f * unit,
+                              red,
+                              1.f,
+                              corners (glass),
+                              0,
+                              0,
+                              0,
+                              paper,
+                              1.f,
+                              1.65f * unit);
+      return around (x, y, 10.f * pt);
+    }
+
     // Display-point primitives. Use a single fan around the edge so
     // translucent enamel never darkens where two pieces join.
     struct Pen {
@@ -548,7 +636,7 @@ namespace moppe::game {
 
   void Navigator::ink (render::CurveList& curves,
                        const MapSheet& sheet,
-                       const Frame& frame) const {
+                       const Frame& frame) {
     const auto route = m_board ? m_board
                        : draft && draft->vehicle && m_expanded
                          ? draft->plan.route
@@ -580,9 +668,54 @@ namespace moppe::game {
                                      m_view.clip);
       }
     }
-    if (!m_board && (!draft || !m_expanded))
-      if (auto turn = navigation::turn_badge (m_glass, frame))
-        navigation::draw_turn (curves, *turn);
+    const auto caption = !m_board && (!draft || !m_expanded);
+    const auto turn =
+      caption ? navigation::turn_badge (m_glass, frame) : std::nullopt;
+    const auto pinned = m_board               ? std::optional { m_board->place }
+                        : draft && m_expanded ? std::optional { draft->at }
+                                              : sheet.waypoint ();
+    m_bearing = {};
+    if (pinned) {
+      using namespace navigation;
+      const auto pin = m_view.project (*pinned);
+      const auto pt = chart_unit (m_glass);
+      if (m_glass.contains (pin.x, pin.y)) {
+        const auto x = points_value (pin.x), y = points_value (pin.y);
+        const auto u = points_value (pt);
+        // Keep the tip on the survey coordinate, even as the rider
+        // turns. The red head folds down to a dot at the top edge.
+        const auto b =
+          std::max (points_value (m_glass.top) + 1.5f * u, y - 5.f * u);
+        curves.add_line (x, y, x, b, 1.3f * u, tar, 1.f, m_view.clip);
+        curves.add_line (x,
+                         b,
+                         x,
+                         b,
+                         6.f * u,
+                         red,
+                         1.f,
+                         m_view.clip,
+                         0,
+                         0,
+                         0,
+                         paper,
+                         1.f,
+                         1.55f * u);
+        curves.add_line (x, b, x, b, 2.f * u, paper, 1.f, m_view.clip);
+      } else {
+        const auto rows = m_board ? 0 : m_center ? 3 : frame.expanded ? 2 : 1;
+        m_bearing = bearing (curves,
+                             m_glass,
+                             m_view.project (frame.here),
+                             pin,
+                             pt,
+                             rows,
+                             caption,
+                             turn);
+      }
+    }
+    if (turn)
+      navigation::draw_turn (curves, *turn);
   }
 
   void Navigator::actions (render::DrawList& dl,
@@ -728,9 +861,7 @@ namespace moppe::game {
     Type type { text, font };
     const auto g = m_glass;
     const auto small = g.width () < 220.f * u::pt;
-    const auto pt =
-      std::clamp (scalar_value (g.width () / (265.f * u::pt)), .76f, 1.19f) *
-      u::pt;
+    const auto pt = chart_unit (g);
     const auto player = m_view.project (f.here);
     const auto pinned = m_board               ? std::optional { m_board->place }
                         : draft && m_expanded ? std::optional { draft->at }
@@ -739,7 +870,9 @@ namespace moppe::game {
       pinned ? std::optional { m_view.project (*pinned) } : std::nullopt;
     std::vector<ChartBox> labels;
     labels.push_back (around (player.x, player.y, 13.f * pt));
-    if (pin)
+    if (m_bearing.width () > points_t {})
+      labels.push_back (m_bearing);
+    else if (pin)
       labels.push_back (around (pin->x, pin->y, 12.f * pt));
     const auto turn =
       !m_board && (!draft || !m_expanded) ? turn_badge (g, f) : std::nullopt;
@@ -857,39 +990,6 @@ namespace moppe::game {
       }
       type.label (ax, p.y, m.name, size, tar, width, TextAlign::Left);
       ++n;
-    }
-    if (pin) {
-      const auto d = g.inset (10.f * pt);
-      // A distant destination sits on its bearing from the rider,
-      // never on top of north, the map buttons or the caption.
-      const auto origin_x = g.contains (player.x, player.y) ? player.x : g.x ();
-      const auto origin_y = g.contains (player.x, player.y) ? player.y : g.y ();
-      const auto dx = pin->x - origin_x, dy = pin->y - origin_y;
-      auto t = 1.f;
-      const auto intersect = [&] (points_t distance, points_t axis) {
-        if (abs (axis) > .01f * u::pt)
-          t = std::min (t, scalar_value (distance / axis));
-      };
-      const auto base =
-        !m_board && (!draft || !m_expanded) ? d.bottom - 22.f * pt : d.bottom;
-      intersect ((dx < points_t {} ? d.left : d.right) - origin_x, dx);
-      intersect ((dy < points_t {} ? d.top + 5.f * pt : base) - origin_y, dy);
-      auto a = std::clamp (origin_x + t * dx, d.left, d.right);
-      auto b = std::clamp (origin_y + t * dy, d.top + 5.f * pt, d.bottom);
-      if (a < g.left + 37.f * pt && b < g.top + 40.f * pt)
-        a = g.left + 38.f * pt;
-      if (!m_board && a > g.right - 37.f * pt &&
-          b < g.top + (m_center     ? 106.f
-                       : f.expanded ? 75.f
-                                    : 43.f) *
-                        pt)
-        a = g.right - 38.f * pt;
-      if (turn && turn->box.inset (-11.f * pt).contains (a, b - 5.f * pt))
-        b = turn->box.bottom + 14.f * pt;
-      pen.line (a, b, a, b - 5.f * pt, 2.f * pt, tar);
-      pen.disk (a, b - 5.f * pt, 7.3f * pt, paper);
-      pen.disk (a, b - 5.f * pt, 6.f * pt, red);
-      pen.disk (a, b - 5.f * pt, 2.f * pt, paper);
     }
     if (g.inset (9.f * pt).contains (player.x, player.y)) {
       const auto angle =

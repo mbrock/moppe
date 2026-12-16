@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <utility>
 
 // A completed world with test-defined terrain, water and roads.
@@ -36,6 +37,22 @@ namespace moppe::test {
         .trunks = trunks,
         .land_relief = relief,
       };
+    }
+
+    // A session borrows its world, but the game takes ownership. Construct
+    // the nonmovable GeneratedWorld at its permanent address in this case.
+    static std::unique_ptr<game::GeneratedWorld>
+    level_world (meters_t height,
+                 meters_t span,
+                 int resolution,
+                 terrain::RoadNetwork roads) {
+      const auto p = make_params (span, resolution, height - 12.f * u::m);
+      return std::unique_ptr<game::GeneratedWorld> { new game::GeneratedWorld (
+        make_world (
+          p,
+          [height] (float, float) { return height; },
+          p.water_level,
+          std::move (roads))) };
     }
 
   private:

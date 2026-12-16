@@ -69,6 +69,8 @@ namespace moppe::game {
     };
 
     std::vector<Footprint> footprints;
+    // Uniform arc length spacing, except for a shorter final segment.
+    static constexpr meters_t rail_step = 12.f * u::m;
     std::vector<plan_position_t> railway;
   };
 

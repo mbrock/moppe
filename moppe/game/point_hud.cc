@@ -786,12 +786,14 @@ namespace moppe::game {
                                             plan (hit->at));
         if (line) {
           m_cursor_cue = CursorCue::choose;
-          const auto entry = line->entry (net, ground.period (), here);
-          const auto way = line->forward ? road.direction : -road.direction;
           const auto same = p.lead && p.road && !p.road->route &&
                             p.road->road == line->road &&
                             p.road->forward == line->forward;
-          if (!same)
+          if (!same) {
+            // The lane already has a travelling pair at the steering
+            // target. Only preview a second pair for another choice.
+            const auto entry = line->entry (net, ground.period (), here);
+            const auto way = line->forward ? road.direction : -road.direction;
             lane_ribbon (curves,
                          lens,
                          ground,
@@ -800,7 +802,8 @@ namespace moppe::game {
                          .98f * opacity[one],
                          true,
                          p.age);
-          arrows (entry + along (way, .66f * u::m), way, 1.f * opacity[one]);
+            arrows (entry + along (way, .66f * u::m), way, 1.f * opacity[one]);
+          }
           if (const auto pt = lens.project (hit->at)) {
             const auto name = road.bridge ? "Cross bridge" : "Follow road";
             caption (pt->first, pt->second, 2.f * lens.cx, name, cream);

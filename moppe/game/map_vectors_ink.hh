@@ -23,6 +23,12 @@ namespace moppe::game::map_vec {
                     const MapViewTransform& view,
                     const MapStructures& sites);
 
+  // Scale features shared by both charts. Names and survey symbols
+  // are laid out separately for each.
+  void draw_sites (render::DrawList& dl,
+                   const MapViewTransform& view,
+                   const MapStructures& sites);
+
   struct ScreenPt {
     points_t x {};
     points_t y {};

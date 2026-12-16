@@ -503,10 +503,11 @@ namespace moppe::game {
           return;
         // A 12 m sample is only a fraction of a point on the country
         // sheet. Skip up to half a point of track between projections.
-        const auto stride = 12.f * u::m * view.scale;
+        const auto stride = MapStructures::rail_step * view.scale;
         const std::size_t skip =
           std::clamp (int (std::ceil (ratio (.5f * u::pt / stride))), 1, 16);
-        const auto step_limit = float (skip) * 13.f * u::m;
+        const auto step_limit =
+          float (skip) * (MapStructures::rail_step + 1.f * u::m);
         const auto weight =
           std::clamp (stride * .6f, .95f * u::pt, 2.4f * u::pt);
         const auto beat =
@@ -514,11 +515,19 @@ namespace moppe::game {
         auto prev = wrap_delta (line.front () - view.center, view.period);
         for (std::size_t i = 0; i + 1 < line.size ();) {
           const auto from = i;
-          i = std::min (i + skip, line.size () - 1);
           const auto start = prev;
+          // A stride can shrink the wrapped distance to either axis by
+          // at most its arc length (plus 1 m per sample for roundoff).
+          // Skip only complete strides so the rail markings stay in phase.
+          const auto gap =
+            std::max (abs (x_of (start)), abs (z_of (start))) - reach;
+          const auto runs =
+            gap > step_limit
+              ? static_cast<std::size_t> (ratio (gap / step_limit))
+              : 1;
+          i = std::min (i + skip * runs, line.size () - 1);
           prev = wrap_delta (line[i] - view.center, view.period);
-          if (std::max (abs (x_of (start)), abs (z_of (start))) >
-              reach + step_limit)
+          if (gap > step_limit)
             continue;
           // Use physical intervals. Projected gaps grow with lens tilt.
           const auto step = wrap_delta (line[i] - line[from], view.period);
@@ -1636,6 +1645,21 @@ namespace moppe::game {
     dl.end ();
   }
 
+  void map_vec::draw_sites (render::DrawList& dl,
+                            const MapViewTransform& view,
+                            const MapStructures& sites) {
+    if (view.scale <= decltype (view.scale) {})
+      return;
+    const auto reach = view.reach () + 10.f * u::pt / view.scale;
+    const StructureInk ink { dl, view };
+    dl.begin (render::Prim::Triangles);
+    ink.railway (sites.railway, reach);
+    for (const auto& fp : sites.footprints)
+      if (fp.kind != MapStructures::Footprint::Kind::Paving)
+        ink.footprint (fp, reach);
+    dl.end ();
+  }
+
   void draw_map_structures (render::DrawList& dl,
                             const MapViewTransform& view,
                             const MapStructures* structures,
@@ -1680,16 +1704,8 @@ namespace moppe::game {
 
     const opacity_t a = view.alpha;
 
-    if (structures && view.scale > decltype (view.scale) {}) {
-      const auto reach = view.reach () + 10.f * u::pt / view.scale;
-      const StructureInk ink { dl, view };
-      dl.begin (render::Prim::Triangles);
-      ink.railway (structures->railway, reach);
-      for (const auto& fp : structures->footprints)
-        if (fp.kind != MapStructures::Footprint::Kind::Paving)
-          ink.footprint (fp, reach);
-      dl.end ();
-    }
+    if (structures)
+      draw_sites (dl, view, *structures);
 
     // Crisp surveyor triangulation triangles for peak sanctuaries.
     const points_t r = (view.span_x <= 4000.0f * u::m ? 5.6f : 4.6f) * u::pt;

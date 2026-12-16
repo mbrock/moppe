@@ -1337,8 +1337,13 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/viewport_test.cc
     tests/game/trail_drive_test.cc
     tests/game/world_survey_test.cc
+    tests/game/atlas_ride_test.cc
   )
-  target_link_libraries(moppe-tests PRIVATE moppe-engine moppe-runtime-checks)
+  # The atlas smoke test drives the application shell on a synthetic world.
+  # Keep the host stubs and game.hh out of the other tests' unity batches.
+  set_source_files_properties(tests/game/atlas_ride_test.cc
+    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+  target_link_libraries(moppe-tests PRIVATE moppe-game moppe-runtime-checks)
   target_compile_definitions(moppe-tests PRIVATE
     MOPPE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   target_sources(moppe-tests PRIVATE tests/terrain/local_evolution_test.cc)
