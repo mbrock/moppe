@@ -615,6 +615,65 @@ MOPPE_TEST (a_chosen_beacon_cannot_silently_change_to_another_cooks_fire) {
   MOPPE_CHECK ((state.m_camp.pan.place - beacon).magnitude () < 1.f * u::m);
 }
 
+MOPPE_TEST (a_pan_left_behind_still_owns_supper_across_restore) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  const auto home = position (Vec3 (123, 0, 190));
+  const auto ahead = unit_direction (Vec3 (0, 0, 1));
+  session.walker ().spawn (home, ahead);
+  auto& state = session.logic ();
+  auto& camp = state.m_camp;
+  state.m_total_time = play_time (10.);
+  state.m_health = 10.f * health[one];
+  state.m_basket.eggs = Pan::room + 1;
+  camp.fire = true;
+  camp.fire_time = play_time (0.);
+  camp.hearth = position (Vec3 (123, 0, 191));
+  CompanionSnapshot peer;
+  peer.hearth_laid = true;
+  peer.hearth = position (Vec3 (123, 0, 201));
+  peer.fire_burn = 1.f * proportion[one];
+  const Surroundings around { .world = &world,
+                              .surface = &surface,
+                              .companions = { &peer, 1 } };
+  cook (session, around);
+  MOPPE_CHECK (camp.pan.on && state.m_basket.eggs == 1);
+  const auto place = camp.pan.place;
+  session.walker ().spawn (position (Vec3 (123, 0, 200)), ahead);
+  state.m_total_time = play_time (20.);
+  const auto away = session.state ();
+  const auto return_for_supper = [&] {
+    // Enough food and heat for another meal, but only one pan.
+    MOPPE_CHECK (fire_at_hand (session, around) == peer.hearth);
+    MOPPE_CHECK (supper_at_hand (session, around) == Supper::none);
+    cook (session, around);
+    MOPPE_CHECK (camp.pan.on && camp.pan.place == place);
+    MOPPE_CHECK (state.m_basket.eggs == 1);
+    session.walker ().spawn (home, ahead);
+    MOPPE_CHECK (supper_at_hand (session, around) == Supper::eat);
+    state.m_total_time = play_time (65.);
+    MOPPE_CHECK (supper_at_hand (session, around) == Supper::eat_burnt);
+    cook (session, around);
+    MOPPE_CHECK (!camp.pan.on && camp.ate_eggs == Pan::room);
+    MOPPE_CHECK (camp.ate_time == state.m_total_time);
+    MOPPE_CHECK (state.m_health == 30.f * health[one]);
+    MOPPE_CHECK (supper_at_hand (session, around) == Supper::fry);
+    cook (session, around);
+    MOPPE_CHECK (camp.pan.on && camp.pan.eggs == 1);
+    MOPPE_CHECK (state.m_basket.eggs == 0 &&
+                 state.m_health == 30.f * health[one]);
+  };
+  return_for_supper ();
+  session.restore (away);
+  return_for_supper ();
+}
+
 MOPPE_TEST (mushrooms_fry_then_keep_then_burn) {
   const Pan pan = [] {
     Pan set =
