@@ -213,6 +213,21 @@ namespace moppe::game {
                          hint);
     }
 
+    // The rendered chest runs to the base of the neck. Use that bone
+    // including the shoulder tilt, even as the head nods over the buckle.
+    struct StrapFrame {
+      direction_t up, out, side;
+      explicit StrapFrame (const AvatarSkeleton& k)
+          : up (direction_of (k.neck - k.chest)),
+            out (project_onto_plane (k.chest_forward, up)),
+            side (cross_dir (up, out)) {}
+
+      displacement_t place (const displacement_t& offset) const {
+        return along (side, x_of (offset)) + along (up, y_of (offset)) +
+               along (out, z_of (offset));
+      }
+    };
+
     void hold_canteen (AvatarSkeleton& k, const CanteenPose& pose) {
       const auto& up = k.chest_up;
       const auto& ahead = k.chest_forward;
@@ -1102,6 +1117,18 @@ namespace moppe::game {
                        blink (7.77f * u::s),
                        blink (8.02f * u::s),
                        blink (11.f * u::s) });
+  }
+
+  void fit_strap_grip (AvatarSkeleton& k, const displacement_t& offset) {
+    using namespace avatar_pose;
+    const auto pole = displacement_value (k.elbow[1] - k.shoulder[1]);
+    k.wrist[1] =
+      moved (k.wrist[1], StrapFrame (k).place (scaled (offset, k.strap_hold)));
+    k.elbow[1] = bend (k.shoulder[1],
+                       k.wrist[1],
+                       avatar_size::upper_arm,
+                       avatar_size::forearm,
+                       pole);
   }
 
   position_t hand_grip (const AvatarSkeleton& k, int i) {
@@ -2110,22 +2137,40 @@ namespace moppe::game {
     }
 
     if (adjust > 0.f * part) {
-      // Approach the strap from outside the shirt, then pull the
-      // keeper down as the same side of the pack moves up.
+      // Land thumb and fingertips on opposite sides of the rolled leather.
+      // Let the wrist turn as the webbing bows. The thumb presses the face
+      // while the middle fingers close around the inside edge.
       k.strap_pull = scaled (.027f * u::m, hoist);
-      const auto buckle = moved (
-        k.chest,
-        along (chest_forward,
-               .153f * u::m + scaled (.36f * u::m, complement (take_strap))) +
-          along (chest_right, .145f * u::m) +
-          along (chest_up, .116f * u::m - scaled (.054f * u::m, hoist)));
+      k.strap_hold = settle (.28f * part, .70f * part);
+      const StrapFrame strap (k);
+      const auto fingers = tilted (
+        tilted (
+          -strap.side, strap.up, mix (.565f * u::rad, .302f * u::rad, hoist)),
+        strap.out,
+        mix (.248f * u::rad, .144f * u::rad, hoist));
+      const auto knuckles = project_onto_plane (
+        tilted (tilted (strap.out,
+                        strap.side,
+                        mix (.269f * u::rad, .023f * u::rad, hoist)),
+                strap.up,
+                mix (.155f * u::rad, .057f * u::rad, hoist)),
+        fingers);
+      const auto grip =
+        displacement (mix (.157f * u::m, .146f * u::m, hoist),
+                      mix (.071f * u::m, .094f * u::m, hoist),
+                      mix (.131f * u::m, .126f * u::m, hoist) +
+                        scaled (.40f * u::m, complement (take_strap)));
       grasp (k,
              1,
-             buckle,
-             { tilted (-chest_right, chest_up, .38f * u::rad), chest_forward },
+             moved (k.chest, strap.place (grip + k.strap_travel ())),
+             { fingers, knuckles },
              direction_value (chest_right) * .46f - direction_value (chest_up),
              take_strap);
-      k.relax[1] += scaled (.19f * blend_weight[one], take_strap);
+      const auto close = settle (.43f * part, .735f * part);
+      const auto wrap =
+        mix (.685f * blend_weight[one], .554f * blend_weight[one], hoist);
+      k.relax[1] +=
+        scaled (mix (.96f * blend_weight[one], wrap, close), take_strap);
     }
 
     if (tend > blend_weight_t {}) {

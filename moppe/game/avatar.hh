@@ -61,6 +61,7 @@ namespace moppe::game {
     radians_t pack_roll {};
     radians_t strap_swing {};
     meters_t strap_pull {};
+    blend_weight_t strap_hold {};
     radians_t scarf_pitch {}, scarf_sway {};
     meters_t eyes_aside {};
     blend_weight_t focus {};
@@ -111,6 +112,12 @@ namespace moppe::game {
     std::optional<direction_t> ski_pole[2];
     bool full_face_helmet = false;
     BodyPose body {};
+
+    // The leather bows away from the shirt as the shoulder takes
+    // the weight. The palm and the shoulder webbing share this motion.
+    displacement_t strap_travel () const {
+      return displacement (.25f * strap_pull, -strap_pull, strap_pull);
+    }
   };
 
   // The distance from the boot sole to the rocker in the hiker mesh.
@@ -128,6 +135,10 @@ namespace moppe::game {
 
   // Inside the curled fingers, even when IK limits the arm's reach.
   position_t hand_grip (const AvatarSkeleton& k, int i);
+
+  // Keep the grasp on the right strap when tailoring and breathing
+  // shift its anchor relative to the rig's neutral chest.
+  void fit_strap_grip (AvatarSkeleton& k, const displacement_t& offset);
 
   // Body measurements shared by the pose solver and the mesh.
   namespace avatar_size {

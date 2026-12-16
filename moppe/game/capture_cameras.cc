@@ -186,8 +186,8 @@ namespace moppe::game {
       const char* name = moppe::environment ("MOPPE_WALK_CAMERA");
       return std::string_view (name ? name : "");
     }();
-    const bool materials =
-      view == "materials" || view == "pack" || view == "tailoring";
+    const bool materials = view == "materials" || view == "pack" ||
+                           view == "tailoring" || view == "strap";
     const bool close = materials || view == "portrait" || view == "head-on" ||
                        view == "silhouette" || view == "bust";
     const bool study = close || view == "profile" || view == "quarter" ||
@@ -209,6 +209,20 @@ namespace moppe::game {
       session.camera ().place_about (walker.position (), target + from, target);
     };
     if (materials && !walker.swimming ()) {
+      if (view == "strap") {
+        // Hold the frame on the webbing through the reach and release.
+        // A camera attached to the hand would hide a slipping grip.
+        const auto target =
+          displacement (meters_t {}, 1.349f * u::m, meters_t {}) +
+          along (heading, .115f * u::m) + along (right, .113f * u::m);
+        const auto from = along (heading, 1.595f * u::m) +
+                          along (right, .64f * u::m) +
+                          displacement (meters_t {}, .10f * u::m, meters_t {});
+        track (target, from);
+        m_portrait_distance = from.magnitude ();
+        film_fov = 10.6f * u::deg;
+        return;
+      }
       // One repeatable move past the cheek, bill, collar, sling and
       // bag. Keep a constant long lens and move the camera itself.
       // Derive the move from simulation time so seeks match full takes.

@@ -408,6 +408,7 @@ namespace moppe::game {
       lifting.pack_roll = k.pack_roll * (1.f - reach);
       lifting.strap_swing = k.strap_swing * (1.f - reach);
       lifting.strap_pull = k.strap_pull * (1.f - reach);
+      lifting.strap_hold = k.strap_hold * (1.f - reach);
       lifting.scarf_pitch = k.scarf_pitch * (1.f - reach);
       lifting.scarf_sway = k.scarf_sway * (1.f - reach);
       lifting.focus = mix (k.focus, lifting.focus, reach);
@@ -748,6 +749,7 @@ namespace moppe::game {
                   .027f * arc (seated) * u::m;
     k.strap_swing = mix (walking.strap_swing, riding.strap_swing, seated);
     k.strap_pull = mix (walking.strap_pull, riding.strap_pull, seated);
+    k.strap_hold = mix (walking.strap_hold, riding.strap_hold, seated);
     k.scarf_pitch = mix (walking.scarf_pitch, riding.scarf_pitch, seated);
     k.scarf_sway = mix (walking.scarf_sway, riding.scarf_sway, seated);
     k.focus = mix (walking.focus, riding.focus, seated);

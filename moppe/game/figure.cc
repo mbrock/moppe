@@ -987,6 +987,86 @@ namespace moppe::game::figure {
       }
     };
 
+    // The top of the shorts is a waistband inside the shirt. Taper
+    // both layers of denim (including the pocket) into it. Apply the
+    // inverse transpose of the taper to the normal before skinning.
+    void waistband (position_t& at, direction_t& normal, proportion_t fold) {
+      auto& p = position_value (at);
+      auto n = direction_value (normal);
+      const auto t = std::clamp ((p[1] - .835f) / .12f, 0.f, 1.f);
+      const auto scale = 1.f - .13f * t * t * (3.f - 2.f * t);
+      n[1] = n[1] * scale +
+             (.13f * 6.f * t * (1.f - t) / .12f) * (p[0] * n[0] + p[2] * n[2]);
+      // The centre notch still overlaps the yoke as the hem rides up.
+      if (p[1] > .96f) {
+        const auto rise = .54f * fold.numerical_value_in (one);
+        p[1] += rise * (p[1] - .96f);
+        n[1] /= 1.f + rise;
+      }
+      p[0] *= scale;
+      p[2] *= scale;
+      normal = unit_direction (n);
+    }
+
+    // The leading thigh catches its own side of the shirt. Lift first,
+    // then slide over the knee as the hip folds. Leaning over the bars
+    // also traps the front between the ribs and the waistband.
+    struct ShirtHem {
+      displacement_t lift[2];
+      displacement_t sway;
+      proportion_t overlap {};
+
+      ShirtHem (const std::array<Frame, bone_count>& posed,
+                displacement_t drift) {
+        const auto up = unit_direction (vec (posed[pelvis].y));
+        const auto face = unit_direction (vec (posed[pelvis].z));
+        const auto bend = smoothstep (
+          .03f, .54f, dot (vec (posed[spine].y), direction_value (face)));
+        for (int i = 0; i < 2; ++i) {
+          const auto axis = vec (posed[thigh + i].y);
+          const auto forward =
+            smoothstep (.205f, .67f, dot (axis, direction_value (face)));
+          const auto folded =
+            smoothstep (-.79f, -.20f, dot (axis, direction_value (up)));
+          overlap = std::max (overlap, folded * proportion[one]);
+          lift[i] =
+            along (up,
+                   (.030f * forward + .044f * folded + .019f * bend) * u::m) +
+            along (face,
+                   (.015f * forward * (1.f - folded) + .018f * bend) * u::m);
+        }
+        // The weave has little stretch downward. Keep lateral and
+        // upward motion free under wind and inertia.
+        const meters_t stretch =
+          dot (displacement_value (drift), direction_value (up)) * u::m;
+        sway = drift - along (up, .92f * std::min (meters_t {}, stretch));
+      }
+
+      displacement_t
+      slide (position_t at, const Motion& hips, direction_t& normal) const {
+        const auto& bind = position_value (at);
+        if (bind[2] <= -.026f)
+          return {};
+        auto n = direction_value (normal);
+        const auto x = std::clamp ((bind[0] + .06f) / .12f, 0.f, 1.f);
+        const auto y = std::clamp ((1.16f - bind[1]) / .203f, 0.f, 1.f);
+        const auto z = std::clamp ((bind[2] + .026f) / .143f, 0.f, 1.f);
+        const auto side = x * x * (3.f - 2.f * x);
+        const auto edge = y * y * (3.f - 2.f * y);
+        const auto front = z * z * (3.f - 2.f * z);
+        const auto across = displacement_value (lift[1] - lift[0]);
+        const auto delta = displacement_value (lift[0]) + across * side;
+        const auto weight = edge * front;
+        const auto slope = hips.y * (-6.f * y * (1.f - y) / .203f * front) +
+                           hips.z * (6.f * z * (1.f - z) / .143f * edge);
+        // Transport the shading normal with the smoothed fold.
+        n -= slope * (dot (n, delta) / (1.f + dot (slope, delta)));
+        n -= hips.x * (dot (n, across) * weight * (6.f * x * (1.f - x) / .12f));
+        normal = unit_direction (n);
+        return displacement (delta * weight);
+      }
+    };
+
     // Free edges follow the cloth simulation. Limit inward movement at
     // the arm and hips and carry the surface normal with the bend.
     void loose_edge (Vec3& point,
@@ -995,15 +1075,20 @@ namespace moppe::game::figure {
                      direction_t axis,
                      displacement_t drift,
                      proportion_t along_edge,
-                     meters_t span) {
+                     meters_t span,
+                     const Motion* hips = nullptr) {
       const auto d = point - displacement_value (anchor);
       const auto& down = direction_value (axis);
       const auto& pull = displacement_value (drift);
       const auto radial = d - down * dot (d, down);
       if (length2 (radial) < 1e-8f)
         return;
-      const auto out = normalized (radial);
-      const auto delta = pull - out * std::min (0.f, dot (pull, out) + .005f);
+      // Following the elliptical waist instead of a circular tube
+      // keeps lateral pulls from dragging the front through the hip.
+      const auto out = normalized (
+        hips ? radial + hips->z * (.75f * dot (hips->z, radial)) : radial);
+      const auto delta =
+        pull - out * std::min (0.f, dot (pull, out) + (hips ? .001f : .005f));
       const auto t = along_edge.numerical_value_in (one);
       point += delta * (t * t * (3.f - 2.f * t));
       normal -= down * (dot (normal, delta) * 6.f * t * (1.f - t) /
@@ -1092,6 +1177,35 @@ namespace moppe::game::figure {
       normal = unit_direction (normalized (n));
     }
 
+    // Follow the inner rolled edge over the ribs. It moves with the
+    // fitted shirt and the wearer's breathing. Move the gripping arm
+    // with it, leaving the other hand and the torso alone.
+    auto dressed_pose (const AvatarSkeleton& k,
+                       const LoadedHiker& mesh,
+                       std::span<const Vertex> verts,
+                       const ChestWall& lungs) {
+      if (k.strap_hold <= blend_weight_t {})
+        return pose (k);
+      static const auto station = [&] {
+        constexpr auto part = hiker_model::harness;
+        const auto web = std::span (mesh.vertices)
+                           .subspan (part.first_vertex, part.vertex_count);
+        const auto point = position (Vec3 (.110f, 1.419f, .119f));
+        const auto closest =
+          std::ranges::min_element (web, {}, [&] (const Vertex& v) {
+            return (position (vec (v.position)) - point).magnitude ();
+          });
+        return part.first_vertex + (closest - web.begin ());
+      }();
+      auto at = position (vec (verts[station].position));
+      auto normal = unit_direction (vec (verts[station].normal));
+      lungs.expand (at, normal);
+      auto dressed = k;
+      fit_strap_grip (dressed,
+                      at - position (vec (mesh.vertices[station].position)));
+      return pose (dressed);
+    }
+
     void deform (const AvatarSkeleton& k,
                  const AvatarCustomization& look,
                  const auto& parts,
@@ -1133,7 +1247,7 @@ namespace moppe::game::figure {
       const bool moving_hem = k.hem_sway.magnitude () > still;
       const bool moving_cuffs = k.sleeve_sway[0].magnitude () > still ||
                                 k.sleeve_sway[1].magnitude () > still;
-      const auto posed = pose (k);
+      const auto posed = dressed_pose (k, mesh, verts, lungs);
       const Vec3 origin = position_value (k.pelvis);
       std::array<Motion, bone_count> moves;
       for (int b = 0; b < bone_count; ++b) {
@@ -1144,6 +1258,7 @@ namespace moppe::game::figure {
         local.origin = arr (vec (local.origin) - origin);
         moves[b] = motion (rest ()[b], local);
       }
+      const ShirtHem hem (posed, k.hem_sway);
       Motion pack = pivot (moves[chest],
                            Vec3 (0, 1.48f, -.16f),
                            k.pack_roll,
@@ -1162,8 +1277,8 @@ namespace moppe::game::figure {
       }
       const Motion tabs = pivot (
         pack, Vec3 (0, 1.335f, -.302f), k.strap_swing, &Motion::y, &Motion::z);
-      const auto pull = moves[chest].turn (Vec3 (.25f, -1.0f, .54f) *
-                                           meters_value (k.strap_pull));
+      const auto pull =
+        moves[chest].turn (displacement_value (k.strap_travel ()));
       // Anchor both tips at the knot, letting the bend grow toward
       // the free edge. Tailoring moves the knot with the shirt.
       const auto knot = vec (verts[model::tails.first_vertex].position);
@@ -1246,11 +1361,14 @@ namespace moppe::game::figure {
             p += vec (delta.position) * t;
             n += vec (delta.normal) * t;
           }
-          if (on_trunk || cheek) {
+          const bool waist = part == &model::legs && p[1] > .835f;
+          if (on_trunk || cheek || waist) {
             auto at = position (p);
             auto normal = unit_direction (n);
             if (on_trunk)
               lungs.expand (at, normal);
+            else if (waist)
+              waistband (at, normal, hem.overlap);
             else
               smile (at, normal, ease);
             p = position_value (at);
@@ -1278,15 +1396,21 @@ namespace moppe::game::figure {
           }
           if (locks) {
             locks->bend (displacement (p), unit_direction (n), point, normal);
-          } else if (moving_hem && part == &model::clothes && p[1] < 1.16f) {
-            loose_edge (point,
-                        normal,
-                        {},
-                        unit_direction (-moves[pelvis].y),
-                        k.hem_sway,
-                        std::clamp ((1.16f - p[1]) / .20f, 0.f, 1.f) *
-                          proportion[one],
-                        .20f * u::m);
+          } else if (part == &model::clothes && p[1] < 1.16f) {
+            if (moving_hem)
+              loose_edge (point,
+                          normal,
+                          {},
+                          unit_direction (-moves[pelvis].y),
+                          hem.sway,
+                          std::clamp ((1.16f - p[1]) / .20f, 0.f, 1.f) *
+                            proportion[one],
+                          .20f * u::m,
+                          &moves[pelvis]);
+            auto surface = unit_direction (normal);
+            point += displacement_value (
+              hem.slide (position (p), moves[pelvis], surface));
+            normal = direction_value (surface);
           } else if (moving_cuffs && part == &model::arms && p[1] > 1.22f &&
                      std::string_view (
                        model::palette_names[mesh.paint_ids[i]]) != "skin") {

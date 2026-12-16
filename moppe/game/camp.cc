@@ -1028,6 +1028,7 @@ namespace moppe::game {
                       proportion_t carry) {
       release_shoulders (pose, standing, whole - release);
       pose.strap_pull = mix (standing.strap_pull, meters_t {}, release);
+      pose.strap_hold = mix (standing.strap_hold, blend_weight_t {}, release);
       pose.scarf_pitch = mix (standing.scarf_pitch, radians_t {}, release);
       pose.scarf_sway = mix (standing.scarf_sway, radians_t {}, release);
       for (int i = 0; i < 2; ++i) {

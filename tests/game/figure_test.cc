@@ -1,7 +1,9 @@
 #include <moppe/game/avatar.hh>
 #include <moppe/game/bike_model.hh>
+#include <moppe/game/boarding.hh>
 #include <moppe/game/caddy_model.hh>
 #include <moppe/game/caddy_render.hh>
+#include <moppe/game/camp.hh>
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/figure_detail.hh>
@@ -37,14 +39,18 @@ namespace {
 
   // The worst ratio of a skinned triangle edge to its rest length, over
   // edges long enough to measure.
-  float worst_stretch (const std::vector<Vec3>& points) {
-    float worst = 0.0f;
+  scale_factor_t worst_stretch (const std::vector<Vec3>& points) {
+    scale_factor_t worst {};
     for (const auto& t : game::figure::triangles ())
       for (int e = 0; e < 3; ++e) {
         const std::size_t a = t.vertex[e], b = t.vertex[(e + 1) % 3];
-        const float rest = length (rest_point (a) - rest_point (b));
-        if (rest > 1e-3f)
-          worst = std::max (worst, length (points[a] - points[b]) / rest);
+        const auto rest =
+          displacement (rest_point (a) - rest_point (b)).magnitude ();
+        if (rest > .001f * u::m) {
+          const auto posed = displacement (points[a] - points[b]).magnitude ();
+          worst =
+            std::max (worst, scalar_value (posed / rest) * scale_factor[one]);
+        }
       }
     return worst;
   }
@@ -63,7 +69,7 @@ MOPPE_TEST (figure_rest_pose_reproduces_the_rest_mesh) {
   std::vector<Vec3> points, normals;
   game::figure::skin (game::pose_avatar (walker, 0.0f * u::s), points, normals);
   MOPPE_CHECK (points.size () == game::figure::vertices ().size ());
-  MOPPE_CHECK (worst_stretch (points) < 1.3f);
+  MOPPE_CHECK (worst_stretch (points) < 1.3f * scale_factor[one]);
 }
 
 MOPPE_TEST (figure_keeps_facial_detail_far_from_the_origin) {
@@ -181,6 +187,64 @@ MOPPE_TEST (figure_keeps_the_collar_and_hair_tie_pinned_in_wind) {
   MOPPE_CHECK (drift (model::fingers, all) == meters_t {});
   MOPPE_CHECK (drift (model::long_hair, all) == meters_t {});
   MOPPE_CHECK (drift (model::tresses, all) > .10f * u::m);
+}
+
+MOPPE_TEST (the_shirt_rides_over_each_raised_thigh) {
+  namespace model = game::hiker_model;
+  const auto& legs = model::legs;
+  const auto denim = game::figure::triangles ().subspan (legs.first_triangle,
+                                                         legs.triangle_count);
+  std::vector<Vec3> points, normals;
+  // Look down and back from the lower front edge of the shirt.
+  // A positive ray hit means the shorts have broken the surface.
+  const auto check = [&] (const game::AvatarSkeleton& k) {
+    game::figure::skin (k, points, normals);
+    const auto out =
+      normalized (direction_value (k.forward) + direction_value (k.up));
+    int hits = 0;
+    const auto& shirt = model::clothes;
+    for (auto i = shirt.first_vertex;
+         i < shirt.first_vertex + shirt.vertex_count;
+         ++i) {
+      const auto q = position (rest_point (i));
+      if (y_of (q) > .970f * u::m || z_of (q) < .095f * u::m)
+        continue;
+      for (const auto& tri : denim) {
+        const auto a = points[tri.vertex[0]];
+        const auto u = points[tri.vertex[1]] - a;
+        const auto v = points[tri.vertex[2]] - a;
+        const auto side = cross (out, v);
+        const auto det = dot (u, side);
+        if (std::abs (det) < 1e-8f)
+          continue;
+        const auto offset = points[i] - a;
+        const auto s = dot (offset, side) / det;
+        if (s < 0.f || s > 1.f)
+          continue;
+        const auto perp = cross (offset, u);
+        const auto t = dot (out, perp) / det;
+        if (t < 0.f || s + t > 1.f)
+          continue;
+        ++hits;
+        MOPPE_CHECK (dot (v, perp) / det * u::m < -.0005f * u::m);
+      }
+    }
+    MOPPE_CHECK (hits > 10);
+  };
+  game::WalkerPose w;
+  check (game::pose_avatar (w, {}));
+  for (int step = 0; step < 16; ++step) {
+    w.stride_speed = 6.5f * u::m / u::s;
+    w.velocity = velocity (direction_value (w.heading) * 6.5f);
+    w.stride_phase = step / 16.f * proportion[one];
+    auto k = game::pose_avatar (w, {});
+    check (k);
+    k.hem_sway = displacement (.019f * u::m, -.020f * u::m, -.018f * u::m);
+    check (k);
+  }
+  game::PlaceRest rest { .kind = game::PlaceRest::Kind::bench };
+  check (game::pose_place_rest (rest, {}, {}, {}));
+  check (game::motocross_rider ({}, {}));
 }
 
 MOPPE_TEST (figure_long_hair_shows_only_the_tail_under_a_helmet) {
@@ -398,10 +462,10 @@ MOPPE_TEST (figure_skin_never_tears_through_a_stride) {
       walker.stride_phase = i / 16.0f * proportion[one];
       game::figure::skin (
         game::pose_avatar (walker, 0.0f * u::s), points, normals);
-      const float stretch = worst_stretch (points);
+      const auto stretch = worst_stretch (points);
       // Creases stretch short edges (the boot at a running ankle about
       // twofold); a tear stretches them by tens.
-      MOPPE_CHECK (stretch < 2.5f);
+      MOPPE_CHECK (stretch < 2.5f * scale_factor[one]);
     }
 }
 
@@ -443,7 +507,7 @@ MOPPE_TEST (holding_pose_reaches_its_targets_with_true_limbs) {
   // Skinned to that pose, far from the origin, nothing tears.
   std::vector<Vec3> points, normals;
   game::figure::skin (k, points, normals);
-  MOPPE_CHECK (worst_stretch (points) < 2.5f);
+  MOPPE_CHECK (worst_stretch (points) < 2.5f * scale_factor[one]);
 }
 
 MOPPE_TEST (holding_pose_handles_coincident_targets_and_parallel_poles) {
@@ -515,6 +579,81 @@ MOPPE_TEST (figure_fingers_retain_their_length_as_the_grip_closes) {
         const auto tip = x_of (previous) - x_of (k.wrist[side]);
         const auto depth = side ? -tip : tip;
         MOPPE_CHECK (depth > .050f * u::m && depth < .060f * u::m);
+      }
+    }
+  }
+}
+
+MOPPE_TEST (the_loaded_strap_stays_between_the_thumb_and_fingers) {
+  using namespace game;
+  struct Grip : render::DeformedRenderer {
+    std::vector<Vec3> at;
+    bool draw_deformed (const render::DeformedMesh& mesh,
+                        std::uint64_t) override {
+      at.clear ();
+      for (const auto& v : mesh.vertices)
+        at.emplace_back (v.px, v.py, v.pz);
+      return true;
+    }
+  } grip;
+  const figure::ScopedStream local (grip, 0);
+  AvatarCustomization style;
+  const figure::ScopedAvatar wardrobe (&style);
+  WalkerPose w;
+  w.body.active = true;
+  w.body.depth = .92f * blend_weight[one];
+  constexpr auto web = hiker_model::harness;
+  constexpr auto hand = hiker_model::fingers.first_vertex;
+  const auto harness =
+    figure::triangles ().subspan (web.first_triangle, web.triangle_count);
+  for (auto build :
+       { Physique::Trail, Physique::Lean, Physique::Broad, Physique::Stocky }) {
+    style.physique = build;
+    for (const auto air : { blend_weight_t {}, w.body.depth }) {
+      w.body.breath = air;
+      for (const auto load : { .745f * proportion[one],
+                               .82f * proportion[one],
+                               1.f * proportion[one] }) {
+        w.adjusting_pack = load;
+        const auto k = pose_avatar (w, 6.f * u::s);
+        render::DrawList dl;
+        figure::draw (dl, k);
+        MOPPE_CHECK (grip.at.size () >=
+                     hand + hiker_model::fingers.vertex_count);
+        // Last three rings on each right digit. Use the actual skin
+        // and leather triangles, including the build and breathing.
+        for (auto end : { 128, 256, 384, 512, 774 }) {
+          auto closest = 1.f * u::m;
+          for (const auto& t : harness) {
+            const auto& a = grip.at[t.vertex[0]];
+            const auto& b = grip.at[t.vertex[1]];
+            const auto& c = grip.at[t.vertex[2]];
+            const auto n = cross (b - a, c - a);
+            if (length2 (n) < 1e-18f)
+              continue;
+            const auto ab = cross (n, b - a), bc = cross (n, c - b),
+                       ca = cross (n, a - c);
+            for (int j = end - 24; j < end; ++j) {
+              const auto& p = grip.at[hand + j];
+              const auto edge = [&] (const auto& start,
+                                     const auto& end) -> meters_t {
+                const auto e = end - start;
+                const auto q = p - start;
+                return displacement (
+                         q -
+                         e * std::clamp (dot (q, e) / length2 (e), 0.f, 1.f))
+                  .magnitude ();
+              };
+              const auto gap =
+                dot (p - a, ab) < 0.f || dot (p - b, bc) < 0.f ||
+                    dot (p - c, ca) < 0.f
+                  ? std::min ({ edge (a, b), edge (b, c), edge (c, a) })
+                  : std::abs (dot (p - a, n)) / length (n) * u::m;
+              closest = std::min (closest, gap);
+            }
+          }
+          MOPPE_CHECK (closest < .005f * u::m);
+        }
       }
     }
   }
