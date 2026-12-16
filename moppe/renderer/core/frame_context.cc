@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace moppe::nhal::core {
@@ -416,20 +418,21 @@ namespace moppe::nhal::core {
       desc.color_count = 4;
       desc.color_formats[2] = Format::rgba8_unorm;
       desc.color_formats[3] = Format::rgba16_float;
-      bool writing = false;
-      if (desc.depth_write && !desc.preserve_color[1]) {
-        // The build pairs each opaque shader with its guided version
-        // from the very same material evaluation.
-#define MOPPE_GUIDED(name)                                                     \
-  if (desc.program == &shaders::name::program) {                               \
-    desc.program = &shaders::name##_guided::program;                           \
-    desc.vertex = m_shaders.name##_guided[0];                                  \
-    desc.fragment = m_shaders.name##_guided[1];                                \
-    writing = true;                                                            \
+      // Match all four attachments even when the draw keeps the guides
+      // beneath it. The same mesh program can draw a surface or an overlay.
+      const bool writing = desc.depth_write && !desc.preserve_color[1];
+#define MOPPE_GUIDED(name, companion, writes)                                  \
+  if (writing == writes && desc.program == &shaders::name::program) {          \
+    desc.program = &shaders::companion::program;                               \
+    desc.vertex = m_shaders.companion[0];                                      \
+    desc.fragment = m_shaders.companion[1];                                    \
   }
 #include <world_guides.def>
 #undef MOPPE_GUIDED
-      }
+      if (desc.program->color_outputs != desc.color_count)
+        throw std::runtime_error (
+          std::string ("NHAL: missing scene guide variant for ") +
+          desc.program->name);
       desc.preserve_color[2] = desc.preserve_color[3] = !writing;
     }
     return m_device->create_render_pipeline (desc);

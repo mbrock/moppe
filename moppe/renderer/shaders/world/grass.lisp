@@ -1745,7 +1745,7 @@
      (* (vec3 (+ 1.0 (* strokes 0.16)) 1.0 (- 1.0 (* strokes 0.25)))
         light)))
 
-(define-shader sward-fragment
+(define-overlay-fragment sward-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (ground-position :vec3 :location 1)
@@ -1933,6 +1933,9 @@
 (define-shader-program sward
   :vertex sward-vertex
   :fragment sward-fragment)
+(define-shader-program sward-overlay
+  :vertex sward-vertex
+  :fragment sward-fragment-overlay)
 
 ;;; -- Botanical wildflowers --------------------------------------------------
 ;;;

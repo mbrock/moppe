@@ -482,7 +482,7 @@
                    (* (swizzle view-right :xyz) (swizzle looking :x))
                    (* (swizzle view-up :xyz) (swizzle looking :y))))))
 
-(define-shader sky-fragment
+(define-overlay-fragment sky-fragment
     (:stage :fragment
      :inputs ((ndc :vec2 :location 0)
               (fragment :vec4 :built-in :frag-coord))
@@ -620,6 +620,9 @@
 (define-shader-program sky
   :vertex sky-vertex
   :fragment sky-fragment)
+(define-shader-program sky-overlay
+  :vertex sky-vertex
+  :fragment sky-fragment-overlay)
 
 (define-shader flight-clouds-fragment
     (:stage :fragment
@@ -983,7 +986,7 @@
     (set-output here here-clip)
     (set-output then (* previous-view-proj (vec4 before 1.0)))))
 
-(define-shader rain-fragment
+(define-overlay-fragment rain-fragment
     (:stage :fragment
      :inputs ((shade :vec4 :location 0)
               (here :vec4 :location 1)
@@ -1002,4 +1005,7 @@
 (define-shader-program rain
   :vertex rain-vertex
   :fragment rain-fragment)
+(define-shader-program rain-overlay
+  :vertex rain-vertex
+  :fragment rain-fragment-overlay)
 

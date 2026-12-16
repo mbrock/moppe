@@ -263,7 +263,7 @@
     (set-output here current)
     (set-output then before)))
 
-(define-shader world-text-fragment
+(define-overlay-fragment world-text-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (em :vec2 :location 1)
@@ -334,6 +334,9 @@
 (define-shader-program world-text
   :vertex world-text-vertex
   :fragment world-text-fragment)
+(define-shader-program world-text-overlay
+  :vertex world-text-vertex
+  :fragment world-text-fragment-overlay)
 
 ;;; -- analytic quadratic Bézier HUD curves ---------------------------------
 ;;;

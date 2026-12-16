@@ -1259,7 +1259,7 @@
     (set-output here here-clip)
     (set-output then then-clip)))
 
-(define-shader forest-root-ao-fragment
+(define-overlay-fragment forest-root-ao-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (local-uv :vec2 :location 1)
@@ -1328,6 +1328,9 @@
 (define-shader-program forest-root-ao
   :vertex forest-root-ao-vertex
   :fragment forest-root-ao-fragment)
+(define-shader-program forest-root-ao-overlay
+  :vertex forest-root-ao-vertex
+  :fragment forest-root-ao-fragment-overlay)
 
 ;;; Folded branches and reduced crowns inherit the full mesh's normals,
 ;;; crown occlusion and colour. Only tier 2 has coherent spray UVs.

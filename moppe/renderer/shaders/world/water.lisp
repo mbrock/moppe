@@ -469,7 +469,7 @@
 (define-shader-function water-extinction (running rapids)
   (* (vec3 0.42 0.17 0.24) (+ (mix 1.0 1.7 running) (* 3.0 rapids))))
 
-(define-shader water-fragment
+(define-overlay-fragment water-fragment
     (:stage :fragment
      :inputs ((world-rel :vec3 :location 0)
               (still-y :float :location 1)
@@ -1442,6 +1442,9 @@
 (define-shader-program water
   :vertex water-vertex
   :fragment water-fragment)
+(define-shader-program water-overlay
+  :vertex water-vertex
+  :fragment water-fragment-overlay)
 
 ;;; -- waterfalls -------------------------------------------------------------
 ;;;
@@ -1479,7 +1482,7 @@
          (color (mix (+ (mix pool sky fresnel) glint) lit foam)))
     (vec4 color (mix 0.61 1.0 (max foam fresnel)))))
 
-(define-shader waterfall-fragment
+(define-overlay-fragment waterfall-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (surface-normal :vec3 :location 1)
@@ -1549,6 +1552,9 @@
 (define-shader-program waterfall
   :vertex uber-vertex
   :fragment waterfall-fragment)
+(define-shader-program waterfall-overlay
+  :vertex uber-vertex
+  :fragment waterfall-fragment-overlay)
 
 ;;; -- inside local water ----------------------------------------------------
 ;;;

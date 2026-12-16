@@ -997,7 +997,10 @@ foreach(form IN LISTS MOPPE_NHAL_WORLD_FORMS)
   string(REPLACE "-" "_" program ${program})
   if(program MATCHES "^(.+)_guided$")
     string(APPEND MOPPE_GUIDED_MATERIALS
-      "MOPPE_GUIDED(${CMAKE_MATCH_1})\n")
+      "MOPPE_GUIDED(${CMAKE_MATCH_1}, ${program}, true)\n")
+  elseif(program MATCHES "^(.+)_overlay$")
+    string(APPEND MOPPE_GUIDED_MATERIALS
+      "MOPPE_GUIDED(${CMAKE_MATCH_1}, ${program}, false)\n")
   endif()
   if(form MATCHES ":compute")
     list(APPEND MOPPE_NHAL_WORLD_COMPUTED ${program})

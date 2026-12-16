@@ -46,6 +46,38 @@
       ;; shadow to show, 0 for none (see CLOUD-LIT).
       (cloud-shadow :vec4))))
 
+;;; A single scene shader body for the ordinary two targets and the
+;;; four-target lighting pass. SURFACE-MOTION leaves material guides only
+;;; where the surface wins depth. An overlay keeps the underlying surface:
+;;; mask both writes in FrameContext, but still provide explicit zeros.
+;;; On lavapipe, missing floating-point outputs can otherwise blend NaNs
+;;; into a masked attachment. The default path has no extra stores.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *writing-guides* nil)
+  (defmacro define-scene-fragment (name roles options &body body)
+    (let ((targets (copy-list options)))
+      (setf (getf targets :outputs)
+            (append (getf options :outputs)
+                    '((base-metal :vec4 :location 2)
+                      (normal-rough :vec4 :location 3))))
+      `(progn
+         (define-shader ,name ,options ,@body)
+         ,@(when (member :surface roles)
+             (let ((guided (intern (format nil "~A-GUIDED" name))))
+               `((let ((*writing-guides* t))
+                   (define-shader ,guided ,targets ,@body)))))
+         ,@(when (member :overlay roles)
+             (let ((overlay (intern (format nil "~A-OVERLAY" name))))
+               `((define-shader ,overlay ,targets
+                   (progn
+                     (set-output base-metal (vec4 0.0 0.0 0.0 0.0))
+                     (set-output normal-rough (vec4 0.0 0.0 0.0 0.0))
+                     ,@body))))))))
+  (defmacro define-surface-fragment (name &rest args)
+    `(define-scene-fragment ,name (:surface) ,@args))
+  (defmacro define-overlay-fragment (name &rest args)
+    `(define-scene-fragment ,name (:overlay) ,@args)))
+
 ;;; -- shared ---------------------------------------------------------------
 
 (define-shader-function ndc-uv (ndc)
