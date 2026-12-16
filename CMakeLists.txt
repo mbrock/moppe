@@ -369,6 +369,7 @@ set(MOPPE_TERRAIN_SOURCES
   moppe/terrain/road_crossings.cc
   moppe/terrain/site_earthworks.cc
   moppe/terrain/route_graph.cc
+  moppe/terrain/road_alignment.cc
   moppe/terrain/moisture.cc
   moppe/terrain/watercourse.cc
   moppe/terrain/geological.cc

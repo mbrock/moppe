@@ -95,7 +95,9 @@ namespace moppe::game {
     // convivial RouteGraph (route-graph.bin) with 5 way tiers and 16 place
     // kinds.
     // Version 48 retains the winding highway across RouteGraph junctions.
-    constexpr std::uint32_t CACHE_VERSION = 48;
+    // Version 49 prices roads on their actual sites, merges shared links
+    // before routing traffic and fits continuous curves through junctions.
+    constexpr std::uint32_t CACHE_VERSION = 49;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.

@@ -190,8 +190,8 @@ build, test, and change the code; read this when working on a feature.
   any land vehicle in `machines.inc`, such as `jeep`, `mountain_bike`
   or `caddy`. `tools/record OUT.mp4 sweep` takes the bike off
   the road again, steers between trees, stops and hands back to WASD.
-  `tools/record OUT.mp4 post` reads the boards at Kärrbacken, waits
-  for the bus and follows the road to Ulvfors. Use
+  `tools/record OUT.mp4 post` reads the boards and follows the paved
+  road to Aspkrog. Use
   `MOPPE_CRUISE_MACHINE=foot` for the walking and map version.
   Carry **A name on a sign** and stop at a place you chose on a
   fingerpost to write a postcard. The `postcard` film follows the
@@ -366,9 +366,18 @@ build, test, and change the code; read this when working on a feature.
   facing (`moppe: convivial: a ... at X Y Z facing FX FZ`). Use a posed
   still as described below, with the shot list's `world km` set to the
   size used to generate the land.
-- The cart roads (`moppe/terrain/roads.hh`): `form_roads` builds each
-  into the ground on a profile held to a 10% grade, bridging rivers and
-  crossing lesser water on embankments over culverts; a road planned
+- On large maps the [route planner](../moppe/terrain/route_graph.cc)
+  surveys each stretch in both directions for one construction price.
+  It samples the ground between sites, prices the turns and shares
+  approaches. Trips pay for distance, road quality and bends. Before
+  assigning road classes it closes little-used shortcuts where the
+  remaining network still serves the places, then routes traffic again.
+  The [alignment](../moppe/terrain/road_alignment.cc) fits bends through
+  the wrap and brings the branches to the same rounded junction.
+- The cart roads (`moppe/terrain/roads.hh`) follow a target 10% grade.
+  Where feasible cuts and fills run out, the grade relaxes locally.
+  `form_roads` checks where the actual channel crosses the road to
+  position bridges and culverts. A road planned
   out into water is cut back to its bank, the tread keeps half a metre
   over standing water beside it, and each end that joins no other road
   is a level turning place (`RoadTurning`, a ring of tread lying back
@@ -388,7 +397,7 @@ build, test, and change the code; read this when working on a feature.
   The approach finishes at the height of the deck. Overlapping routes
   can share one bridge or meet through gaps in the parapets.
   [Adventure view](adventure.md#one-gesture-one-steering-owner) has
-  recording commands for each case.
+  recording commands for sample roads.
 - The loop and the bus (`moppe/game/bus.*`): the planner searches two
   copies of the lattice joined at the seam for the cheaper way round
   the world. A doubled approach from the landing or trailhead becomes

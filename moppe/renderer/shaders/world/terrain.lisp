@@ -363,12 +363,11 @@
               (dist (sqrt (dot off off)))
               ;; Kind: 0 country road, 1 trail/footpath, 2 bridge deck,
               ;; 3 highway/paved, 4 forest track, 5 faint path.
-              ;; Within 11.5 m, built roads take priority over paths;
-              ;; beyond 11.5 m, distant roads in the same bucket must not
-              ;; outrank a path right underfoot.
+              ;; Match RoadSurface::reach. Outside it even a solitary
+              ;; candidate is invalid. The next bucket may not include
+              ;; that road, leaving sharp wedges in the cut and fill.
               (is-path (max (- 1.0 (min (abs (- (swizzle more :w) 1.0)) 1.0))
                             (- 1.0 (min (abs (- (swizzle more :w) 5.0)) 1.0))))
-              (far-pen (* 60.0 (step 11.5 dist)))
               ;; Match RoadSurface::nearest at shared corridors. An
               ;; unpaved shortcut can run right along a bridge, often
               ;; in reverse. Its earthwork must stop at the abutments.
@@ -385,7 +384,8 @@
                              (<= dist (if (= kind 2.0) (swizzle span :z)
                                           (+ (swizzle span :z) (swizzle span :w)))))
                         (if (= kind 2.0) 24.0 12.0) 0.0))))
-              (rank (- (+ dist (* 40.0 is-path) far-pen) priority)))
+              (rank (if (> dist 11.5) 1.0e6
+                        (- (+ dist (* 40.0 is-path)) priority))))
          ,(if cutting
               `(let* ((deck
                         (only-where (and (= kind 2.0) (<= dist 11.5))
@@ -1564,8 +1564,16 @@
     (vec4 (- crown (* depth rut)) (* -1.0 side rut-slope lane-grade)
           (+ fall (* side rut-slope)) rut)))
 
+;;; The same stationing for the ground cache and the near ribbon. After
+;;; the bucket directory, one word per segment gives the length of the
+;;; whole road in centimetres. A circuit has no ends.
+(define-shader-abstraction road-run (index segment)
+  `(let* ((base (* (uint 2) (uint (swizzle roads :y))
+                   (uint (swizzle roads :z)))))
+     (* 0.01 (float (buffer-element ,index (+ base (uint ,segment)))))))
+
 (define-shader-function pavement-color (along across half-width look micro meso
-                                        edge-width)
+                                        edge-width run)
   (let* ((d (abs across))
          (grain (swizzle micro :x))
          (fleck (swizzle meso :x))
@@ -1614,7 +1622,11 @@
                    (* 0.38 fallen (- 1.0 (swizzle look :w)))))
          ;; Wide arterial highways carry weathered Nordic road markings: a
          ;; dashed center line and quiet edge stripes, fading cleanly with distance.
-         (is-highway (smoothstep 3.5 3.9 half-width))
+         ;; Stop both stripes short of a junction. The through road
+         ;; keeps its markings. The joining road begins a dash later.
+         (painted (if (> run 0.0)
+                      (smoothstep 7.0 9.0 (min along (- run along))) 1.0))
+         (is-highway (* painted (smoothstep 3.5 3.9 half-width)))
          (dash-phase (fract (/ along 9.0)))
          (dash-on (* (smoothstep 0.02 0.05 dash-phase)
                      (- 1.0 (smoothstep 0.32 0.35 dash-phase))))
@@ -1639,7 +1651,7 @@
 ;;; shoulders going over to grass, and the edge a hand's breadth wide.
 ;;; GROUND is what lies there otherwise, in display space.
 (define-shader-function road-albedo (ground across along half-width shoulder
-                                     paved is-track look micro meso edge-width)
+                                     paved is-track look micro meso edge-width run)
   (let* ((d (abs across))
          (grain (swizzle micro :x))
          (fleck (swizzle meso :x))
@@ -1662,7 +1674,8 @@
          (grass (mix ground (vec3 0.37 0.375 0.142) 0.37))
          (gravel (mix gravel grass (* (mix 0.94 0.58 far) sod)))
          (tar (only-where (> paved 0.0) gravel
-                (pavement-color along across half-width look micro meso edge-width)))
+                (pavement-color along across half-width look micro meso
+                                edge-width run)))
          ;; Exposed crushed stone under the cut asphalt face. The narrow
          ;; shaded seam belongs at the foot of the lip, not at the grass.
          (seam (line-cover (abs (- d (+ half-width 0.06))) 0.05 edge-width))
@@ -1746,7 +1759,8 @@
                                 (road-point-shoulder rf-road))
                              (* 1.01 (swizzle scale :x)))))
      (vec4 (* (road-point-found rf-road) (- 1.0 (road-point-footpath rf-road))
-              (step rf-formation rf-across)
+              (smoothstep 0.0 0.85 (- rf-across rf-formation))
+              (- 1.0 (smoothstep 9.0 11.5 rf-across))
               (earthwork-faces ,xz
                                (- ,height
                                   (- (road-point-centre rf-road)
@@ -1909,12 +1923,17 @@
           (road-built (* (road-point-found road)
                          (- 1.0 (road-point-footpath road))))
           (road-tread (+ (swizzle seg-shape :x) (swizzle seg-shape :y)))
-          ;; Where a road is drawn exactly, the coarse lane's soft fringe
-          ;; beside it gives way to what grows there.
-          (road-owns (* (road-point-found road)
-                        (- 1.0 (smoothstep (+ road-tread 3.0)
-                                           (+ road-tread 6.0)
-                                           (abs road-across)))))
+          ;; Formation clears vegetation at least 0.75 cells either
+          ;; side. On coarse fields that is a corridor tens of metres
+          ;; wide. It cannot describe bare soil. Use the actual roads
+          ;; and paths there, keeping finer independent trail detail.
+          (corridor (* (step 0.5 (swizzle roads :w))
+                       (smoothstep 4.0 8.0 (swizzle scale :x))))
+          (road-owns (max corridor
+                       (* (road-point-found road)
+                          (- 1.0 (smoothstep (+ road-tread 3.0)
+                                             (+ road-tread 6.0)
+                                             (abs road-across))))))
           (road-slope (road-point-slope road))
           (road-normal (normalize (vec3 (* -1.0 (swizzle road-slope :x)) 1.0
                                         (* -1.0 (swizzle road-slope :y)))))
@@ -2025,7 +2044,9 @@
                            (road-point-along road) (swizzle seg-shape :x)
                            (swizzle seg-shape :y) (road-point-paved road)
                            (road-point-track road)
-                           look micro meso road-edge)))
+                           look micro meso road-edge
+                           (only-where (> paved-tread 0.0) 0.0
+                             (road-run road-index (swizzle road-found :w))))))
           (path-ground
             (mix road-ground
                  (footpath-albedo road-ground road-across
@@ -2477,8 +2498,9 @@
                                             (read-detail detail linear-repeat field-uv
                                                          *detail-meso* metres ,footprint))))
                                (pavement-color road-on road-side road-half look
-                                               micro meso (max (* 0.75 ,footprint)
-                                                               0.003))))))
+                                               micro meso
+                                               (max (* 0.75 ,footprint) 0.003)
+                                               run-length)))))
                     (mix field-albedo precise share))
                  'field-albedo))
           ;; Suppress stretched planar vegetation bleed on near-vertical walls
@@ -3603,6 +3625,7 @@
     ;; Keep a segment's coordinates continuous through its closing mitre.
     ;; At a crossing the shared terrain material takes over the overlap.
     ;; Positive weight for asphalt, negative for loose aggregate.
+    (set-output run-length (road-run road-index seg))
     (set-output paving
                 (vec4 (if (= (swizzle found :w) seg)
                           (road-point-along road)
@@ -3626,7 +3649,8 @@
                (here :vec4 :location 3)
                (then :vec4 :location 4)
                (lift :float :location 5)
-               (paving :vec4 :location 6))
+               (paving :vec4 :location 6)
+               (run-length :float :location 7))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (ribbon :uniform-block :binding 2 :members #.*ribbon*)
@@ -3648,7 +3672,8 @@
                (here :vec4 :location 3)
                (then :vec4 :location 4)
                (lift :float :location 5)
-               (paving :vec4 :location 6))
+               (paving :vec4 :location 6)
+               (run-length :float :location 7))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (ribbon :uniform-block :binding 2 :members #.*ribbon*)
@@ -3666,7 +3691,8 @@
               (here :vec4 :location 3)
               (then :vec4 :location 4)
               (lift :float :location 5)
-              (paving :vec4 :location 6))
+              (paving :vec4 :location 6)
+              (run-length :float :location 7))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
@@ -3705,7 +3731,8 @@
               (here :vec4 :location 3)
               (then :vec4 :location 4)
               (lift :float :location 5)
-              (paving :vec4 :location 6))
+              (paving :vec4 :location 6)
+              (run-length :float :location 7))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)

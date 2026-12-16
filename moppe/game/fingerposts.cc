@@ -21,12 +21,12 @@ namespace moppe::game {
   namespace {
     constexpr meters_t k_infinite =
       std::numeric_limits<float>::infinity () * u::m;
-    // How near a way's end must come to another way to join it (the
-    // smoothed lines stray some way from the lattice node the planner
-    // joined them at, past the 30 m roads.cc snaps them back by), and how
-    // near other cuts must be to be one node.
+    // The small-world planner smooths each alignment independently.
+    // Its lattice junctions can be tens of metres apart. The route
+    // graph fits all approaches together, within rounding at the seam.
     constexpr meters_t k_join = 40.0f * u::m;
     constexpr meters_t k_node = 10.0f * u::m;
+    constexpr meters_t k_survey = 0.25f * u::m;
     // How near a place must lie to a way to stand on it.
     constexpr meters_t k_place = 25.0f * u::m;
     // No post nearer a place than this: the place is its own landmark.
@@ -177,8 +177,17 @@ namespace moppe::game {
       ends[r][0] = cut (r, 0.0f);
       ends[r][1] = cut (r, static_cast<float> (lines[r].points.size () - 1));
     }
-    // Each join with the end that made it, which are one node however
-    // far apart.
+    // Never invent a shortcut between neighbouring surveyed roads,
+    // or an exit from the middle of a bridge onto a path below it.
+    const bool surveyed = routes && !routes->ways.empty ();
+    const auto join_reach = surveyed ? k_survey : k_join;
+    const auto same_point = surveyed ? k_survey : k_node;
+    const auto deck = [&] (std::size_t road, float at) {
+      return std::ranges::any_of (network.roads[road].bridges,
+                                  [at] (const terrain::RoadBridge& span) {
+                                    return at > span.first && at < span.last;
+                                  });
+    };
     std::vector<std::pair<std::size_t, std::size_t>> joins;
     for (std::size_t r = 0; r < lines.size (); ++r) {
       if (lines[r].points.size () < 2)
@@ -190,7 +199,7 @@ namespace moppe::game {
           if (s == r || lines[s].points.size () < 2)
             continue;
           const auto [at, off] = nearest (lines[s], end);
-          if (off < k_join)
+          if (off < join_reach && !deck (s, at))
             joins.emplace_back (cut (s, at), ends[r][back ? 1 : 0]);
         }
       }
@@ -253,7 +262,10 @@ namespace moppe::game {
     };
     for (std::size_t i = 0; i < cuts.size (); ++i)
       for (std::size_t j = i + 1; j < cuts.size (); ++j)
-        if (distance (cuts[i].point, cuts[j].point) < k_node)
+        if (distance (cuts[i].point, cuts[j].point) < same_point &&
+            (cuts[i].road == cuts[j].road ||
+             (!deck (cuts[i].road, cuts[i].at) &&
+              !deck (cuts[j].road, cuts[j].at))))
           parent[root (j)] = root (i);
     for (const auto& [join, end] : joins)
       parent[root (end)] = root (join);

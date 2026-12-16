@@ -271,6 +271,52 @@ MOPPE_TEST (built_roads_hold_their_grade_and_meet_where_they_join) {
   MOPPE_CHECK (number (built.influence[80 * side + 70]) == 0.0f);
 }
 
+// The big pass requires a local exception. It must not relax the grade
+// at the little ridge a kilometre away. Unequal spacing is deliberate,
+// as on roads sampled more often in the bends.
+MOPPE_TEST (a_mountain_pass_does_not_set_the_grade_for_the_whole_road) {
+  const TerrainDomain domain (side, side, spacing * u::m, spacing * u::m);
+  ElevationMap terrain (domain);
+  auto& ground = spatial::get<surface_elevation> (terrain);
+  for (std::size_t z = 0; z < side; ++z) {
+    for (std::size_t x = 0; x < side; ++x) {
+      const auto at = static_cast<float> (x) * spacing;
+      const auto local = std::max (0.f, 24.f - 0.20f * std::abs (at - 360.f));
+      const auto distant =
+        std::max (0.f, 60.f - 0.30f * std::abs (at - 1460.f));
+      // Leave both ends of each ridge open to drainage.
+      const float fall =
+        0.1f * std::abs (static_cast<float> (z) * spacing - 1000.f);
+      ground[z * side + x] =
+        elevation (80.f + std::max (0.0f, local + distant - fall));
+    }
+  }
+  const FloodField flood { .surface = FloodSurface (domain) };
+  const DrainageGraph drainage { .readings = DrainageReadings (domain) };
+  RoadNetwork network;
+  Road road { .kind = Road::Kind::Road };
+  for (int x = 40; x <= 1910; x += x % 20 == 0 ? 6 : 14)
+    road.points.push_back (plan_position (static_cast<float> (x), 1000.f));
+  network.roads.push_back (road);
+  const RoadFormation parameters;
+  const auto built = form_roads (
+    domain, elevations (terrain), network, flood, drainage, parameters);
+  MOPPE_CHECK (built.steep_points > 0);
+  const auto& route = network.roads.front ();
+  auto steepest = 0.f * grade[mp_units::one];
+  for (std::size_t i = 1; i < route.points.size (); ++i) {
+    const auto run = hypot (route.points[i] - route.points[i - 1]);
+    const meters_t rise = quantity_cast<mp_units::isq::length> (
+      abs (route.heights[i] - route.heights[i - 1]));
+    const auto slope = quantity_cast<grade> (rise / run);
+    if (plan_value (route.points[i]).x () < 900.f)
+      steepest = std::max (steepest, slope);
+    MOPPE_CHECK (number (slope) <= 0.281f);
+  }
+  MOPPE_CHECK (number (steepest) > 0.08f);
+  MOPPE_CHECK (number (steepest) <= number (parameters.maximum_grade) + 1e-3f);
+}
+
 // The exact road surface is the crowned tread over a built road, the
 // field past its blend, and it is the same road across the torus's seam.
 MOPPE_TEST (road_surface_is_the_crowned_tread_and_the_field_beyond) {
@@ -338,6 +384,41 @@ namespace {
         side, side, 5.0f * mp_units::si::metre, 5.0f * mp_units::si::metre),
       heights);
   }
+}
+
+// On a 20 m heightfield the old five-cell stencil bought a bridge
+// over a river two cells away. The real crossing is between two road
+// samples AND between two drainage cells, across the map seam.
+MOPPE_TEST (road_bridges_the_stream_it_crosses_not_a_distant_bank) {
+  const TerrainDomain domain (side, side, spacing * u::m, spacing * u::m);
+  const std::vector<SurfaceElevation> ground (domain.size (), elevation (80));
+  const FloodField flood { .surface = FloodSurface (domain) };
+  DrainageGraph drainage { .readings = DrainageReadings (domain),
+                           .receiver =
+                             std::vector<CellIndex> (domain.size (), no_cell) };
+  const auto stream = (side - 1) * side + 50;
+  drainage.receiver[stream] = CellIndex { 50 };
+  spatial::get<contributing_area> (drainage.readings)[stream] =
+    250000.f * contributing_area[u::m2];
+
+  const auto across = [&] (meters_t z) {
+    RoadNetwork network;
+    Road road { .kind = Road::Kind::Road };
+    for (int x = 795; x < 1210; x += 10)
+      road.points.push_back (plan_position (static_cast<float> (x) * u::m, z));
+    network.roads.push_back (road);
+    const auto result =
+      form_roads (domain, ground, network, flood, drainage, {});
+    MOPPE_CHECK (result.bridges == network.roads.front ().bridges.size ());
+    return network.roads.front ();
+  };
+  const Road near = across (-10.0f * u::m);
+  MOPPE_CHECK (near.bridges.size () == 1);
+  const auto span = near.bridges.front ();
+  MOPPE_CHECK (x_of (near.points[span.first]) < 1000.f * u::m);
+  MOPPE_CHECK (x_of (near.points[span.last]) > 1000.f * u::m);
+  const Road bank = across (30.f * u::m);
+  MOPPE_CHECK (bank.bridges.empty () && bank.culverts.empty ());
 }
 
 // A road across a river's valley bridges it: the deck stands clear of
@@ -888,10 +969,21 @@ MOPPE_TEST (closed_loop_road_surface_mitres_smoothly_across_seam) {
   const RoadSurface open_surface (open_network, square (period), formation);
   const auto open_rows = open_surface.segment_rows ();
   const std::size_t spur_segs = spur.points.size () - 1;
+  // The paint shader can locate both ends from any segment, including
+  // a short one entirely inside the junction. Rings have no ends.
+  const auto run = [] (const RoadSurface& roads, std::size_t segment) {
+    return roads
+      .index ()[2 * roads.buckets_x () * roads.buckets_z () + segment];
+  };
+  MOPPE_CHECK (run (surface, 0) == 0);
+  for (std::size_t i = 0; i < spur_segs; ++i)
+    MOPPE_CHECK (run (open_surface, i) == 4000);
+
   // First turning ring immediately follows the spur's segments.
   const std::size_t ring_first = spur_segs;
   const std::size_t ring_last = spur_segs + RoadTurning::segments - 1;
   MOPPE_CHECK (open_rows.size () >= (ring_last + 1) * stride);
+  MOPPE_CHECK (run (open_surface, ring_first) == 0);
   const float ring_bend_a = open_rows[ring_first * stride + 2][0];
   const float ring_bend_b = open_rows[ring_last * stride + 2][1];
   // 360 / 12 = 30 deg turn => tan(15 deg) = 2 - sqrt(3) ~= 0.267949.

@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 97.5,
       "files": 125,
-      "typed": 6134,
+      "typed": 6143,
       "raw_float": 50,
       "raw_vector": 109,
       "escapes": 3116
@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 91.3,
       "files": 101,
-      "typed": 4147,
+      "typed": 4150,
       "raw_float": 257,
       "raw_vector": 137,
       "escapes": 2218
@@ -106,28 +106,28 @@
       "escapes": 410
     },
     "Roads & trails": {
-      "share": 94.4,
-      "files": 13,
-      "typed": 2049,
-      "raw_float": 104,
+      "share": 94.5,
+      "files": 15,
+      "typed": 2077,
+      "raw_float": 103,
       "raw_vector": 17,
-      "escapes": 410
+      "escapes": 419
     },
     "Terrain & world generation": {
-      "share": 93.7,
+      "share": 93.8,
       "files": 68,
-      "typed": 2806,
+      "typed": 2830,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 833
     },
     "Tests": {
-      "share": 60.8,
+      "share": 60.9,
       "files": 111,
-      "typed": 1747,
-      "raw_float": 892,
+      "typed": 1755,
+      "raw_float": 893,
       "raw_vector": 233,
-      "escapes": 2156
+      "escapes": 2157
     },
     "Vehicles & on-foot body": {
       "share": 90.3,

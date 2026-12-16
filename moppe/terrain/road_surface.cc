@@ -192,6 +192,11 @@ namespace moppe::terrain {
     // across the seam.
     std::vector<std::vector<std::uint32_t>> buckets (
       static_cast<std::size_t> (m_buckets_x) * m_buckets_z);
+    // Each bucket points past a parallel array of road lengths. The
+    // renderer needs both distances to an open road's ends to leave a
+    // junction clear of markings, even across multiple short segments.
+    const std::size_t directory = 2 * buckets.size ();
+    m_index.resize (directory);
     const meters_t cell_x = bucket_x ();
     const meters_t cell_z = bucket_z ();
     // Which bucket a coordinate falls in, unwrapped.
@@ -293,6 +298,10 @@ namespace moppe::terrain {
                     static_cast<std::size_t> (wrap_index (x, m_buckets_x))]
               .push_back (segment);
       }
+      const auto centimetres =
+        wraps ? 0u : static_cast<std::uint32_t> (meters_value (along) * 100);
+      m_index.resize (directory + m_rows.size () / rows_per_segment,
+                      centimetres);
     };
     const std::vector<bool> paved = paved_roads (network);
     const auto width_for = [&] (const Road& road) {
@@ -357,15 +366,15 @@ namespace moppe::terrain {
     m_segment_count = m_rows.size () / rows_per_segment;
     if (m_has_bridges)
       share_crossings (network, buckets, paved);
-    m_index.reserve (2 * buckets.size ());
-    std::uint32_t offset = static_cast<std::uint32_t> (2 * buckets.size ());
+    std::uint32_t offset = static_cast<std::uint32_t> (m_index.size ());
+    std::size_t slot = 0;
     for (auto& bucket : buckets) {
       // Keep row numbers stable for route links. The CPU and GPU share
       // this same compact index of the surfaces that are actually built.
       if (!m_shared.empty () && !bucket.empty ())
         std::erase_if (bucket, [&] (auto s) { return m_shared[s]; });
-      m_index.push_back (offset);
-      m_index.push_back (static_cast<std::uint32_t> (bucket.size ()));
+      m_index[slot++] = offset;
+      m_index[slot++] = static_cast<std::uint32_t> (bucket.size ());
       offset += static_cast<std::uint32_t> (bucket.size ());
     }
     for (const auto& bucket : buckets)

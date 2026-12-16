@@ -146,13 +146,13 @@ as the timber builder. An overpass keeps both rails.
 
 Use `MOPPE_DEMO_SEGMENT=road:point` with `cruise` to begin on a
 particular edge in network order. These rides exercise the bridge
-joins on the 80 km, 4096 world. The first is a highway also used by a
-track. The next two enter the same timber junction from either side.
+joins on the 80 km, 4096 world, on a highway, a forest track and a
+country road. Segment numbers depend on the land and the planner.
 
 ```sh
-MOPPE_DEMO_SEGMENT=89:144 tools/record /tmp/deck.mp4 cruise -- --seed 123
-MOPPE_DEMO_SEGMENT=291:3 tools/record /tmp/track.mp4 cruise -- --seed 129
-MOPPE_DEMO_SEGMENT=214:6 tools/record /tmp/arm.mp4 cruise --seconds 26 -- --seed 129
+MOPPE_DEMO_SEGMENT=0:688 tools/record /tmp/deck.mp4 cruise -- --seed 123
+MOPPE_DEMO_SEGMENT=198:65 tools/record /tmp/track.mp4 cruise -- --seed 129
+MOPPE_DEMO_SEGMENT=151:1 tools/record /tmp/arm.mp4 cruise --seconds 26 -- --seed 129
 ```
 
 Use `tools/record /tmp/sweep.mp4 sweep` to try the transfer from tarmac
@@ -213,9 +213,9 @@ the machine or the post withdraws the question.
   a local estimate, so a sharp bend or a sudden turn by another player
   can still require the player's intervention.
 
-`tools/record /tmp/sign.mp4 post` starts beside the sign at Kärrbacken
-on the 80 km, 4096 world with seed 129. The second board leads across
-a stopped bus's lane and over a bridge to Ulvfors. The recording clicks
+`tools/record /tmp/sign.mp4 post` starts by a paved junction
+on the 80 km, 4096 world with seed 129. The second board leads south
+to Aspkrog. The recording clicks
 the projected post and sends ordinary key events. Try
 `MOPPE_CRUISE_MACHINE=foot` or `MOPPE_CRUISE_MACHINE=jeep`.
 `MOPPE_DEMO_POST` chooses a different post by planning order, and

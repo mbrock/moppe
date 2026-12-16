@@ -76,6 +76,26 @@ MOPPE_TEST (fingerposts_point_each_way_to_the_places_it_leads_to) {
   MOPPE_CHECK (found == 7);
 }
 
+MOPPE_TEST (fingerposts_require_a_real_exit_on_surveyed_roads) {
+  auto roads = tee ();
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  terrain::RouteGraph routes;
+  routes.ways.resize (2);
+  const auto posts = [&] {
+    return game::plan_fingerposts (roads, period, &routes);
+  };
+  // The footpath stops fifteen metres short of the through road.
+  MOPPE_CHECK (posts ().empty ());
+  roads.roads[1].points.front () = roads.roads[0].points[6];
+  MOPPE_CHECK (posts ().size () == 1);
+  // Same plan position, but the road goes over the footpath.
+  roads.roads[0].bridges.push_back ({ 5, 7 });
+  MOPPE_CHECK (posts ().empty ());
+  // An actual path off the abutment is still reachable.
+  roads.roads[1].points.front () = roads.roads[0].points[5];
+  MOPPE_CHECK (posts ().size () == 1);
+}
+
 MOPPE_TEST (fingerposts_join_across_both_seams_up_to_the_snap_distance) {
   auto roads = tee ();
   const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);

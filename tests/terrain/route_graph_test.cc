@@ -7,14 +7,18 @@
 #include <moppe/terrain/drainage.hh>
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/river.hh>
+#include <moppe/terrain/road_alignment.hh>
+#include <moppe/terrain/torus.hh>
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <set>
+#include <utility>
 #include <vector>
 
 using namespace moppe;
@@ -120,6 +124,74 @@ MOPPE_TEST (route_graph_builds_convivial_hierarchy_and_valid_incidence) {
   MOPPE_CHECK (any_facing);
 }
 
+// The last and first legs of the through road meet at the same
+// intersection. Starting the polyline there used to leave a raw 135°
+// corner, with overlapping shoulders either side of the wrap.
+MOPPE_TEST (road_alignment_rounds_the_closing_bend_as_part_of_the_circuit) {
+  const std::array survey {
+    plan_position (0, 0),      plan_position (-78, -78),
+    plan_position (-78, -234), plan_position (128, -312),
+    plan_position (820, -312), plan_position (860, -70),
+    plan_position (920, 0),    plan_position (1024, 0)
+  };
+  const auto line = align_road (survey, WayTier::Highway, true);
+  const auto& p = line.points;
+  MOPPE_CHECK (line.knots.size () == survey.size ());
+  MOPPE_CHECK (line.knots.front () == 0);
+  MOPPE_CHECK (line.knots.back () + 1 == p.size ());
+  for (std::size_t i = 1; i < line.knots.size (); ++i)
+    MOPPE_CHECK (line.knots[i] > line.knots[i - 1]);
+  MOPPE_CHECK (length ((p.back () - p.front ()) -
+                       (survey.back () - survey.front ())) < 0.001f * u::m);
+
+  const auto& spec = tier_spec (WayTier::Highway);
+  const auto width = spec.half_width + spec.shoulder + 1.8f * u::m;
+  const auto miter = [&] (std::size_t i) {
+    const auto a = i ? p[i] - p[i - 1] : p.back () - p[p.size () - 2];
+    const auto b = i + 1 < p.size () ? p[i + 1] - p[i] : p[1] - p.front ();
+    const auto cosine =
+      static_cast<float> (dot (a, b) / (length (a) * length (b)));
+    // No single joint should carry even 20 degrees of turn.
+    MOPPE_CHECK (cosine > 0.94f);
+    return width * std::sqrt (std::max (0.0f, 1 - cosine) / (1 + cosine));
+  };
+  for (std::size_t i = 1; i < p.size (); ++i)
+    MOPPE_CHECK (length (p[i] - p[i - 1]) > miter (i - 1) + miter (i));
+}
+
+// Rounding the corner swings the highway's tangent through the approach
+// bearing. The spur must stay on the same side of the highway.
+MOPPE_TEST (road_alignment_preserves_the_order_of_arms_at_a_moved_junction) {
+  RouteGraph graph;
+  graph.period = plan_extent (1024.0f * u::m, 1024.0f * u::m);
+  const auto corner = plan_position (300, 300), spur = plan_position (222, 222);
+  graph.nodes = { { .at = corner }, { .at = spur } };
+  graph.circuit_ways = 1;
+  graph.ways = { { .from = 0,
+                   .to = 0,
+                   .tier = WayTier::Highway,
+                   .loop = true,
+                   .points = { corner,
+                               plan_position (300, 378),
+                               plan_position (378, 378),
+                               plan_position (600, 300),
+                               plan_position (1246, 300),
+                               plan_position (1324, 300) } },
+                 { .from = 1,
+                   .to = 0,
+                   .tier = WayTier::ForestTrack,
+                   .points = { spur, corner } } };
+  align_roads (graph);
+  const auto& loop = graph.ways[0].points;
+  const auto& branch = graph.ways[1].points;
+  MOPPE_CHECK (length (graph.nodes[0].at - corner) > 1.0f * u::m);
+  MOPPE_CHECK (length (loop.front () - graph.nodes[0].at) < 0.001f * u::m);
+  MOPPE_CHECK (length (branch.back () - loop.front ()) < 0.001f * u::m);
+  const auto back = loop[loop.size () - 2] - loop.back ();
+  const auto out = branch[branch.size () - 2] - branch.back ();
+  MOPPE_CHECK (x_of (back) * z_of (out) > z_of (back) * x_of (out));
+}
+
 MOPPE_TEST (route_graph_is_deterministic_across_runs) {
   const ElevationMap terrain = synthetic_island ();
   // Expose the plains so a highway can wind around the world.
@@ -162,6 +234,48 @@ MOPPE_TEST (route_graph_is_deterministic_across_runs) {
   MOPPE_CHECK (a.nodes == b.nodes);
   MOPPE_CHECK (a.ways == b.ways);
   MOPPE_CHECK (a.sightlines == b.sightlines);
+
+  // Surveying clockwise and counterclockwise, or two villages each
+  // buying the same approach, must still build just one physical link.
+  std::vector<std::uint32_t> queue { a.ways.front ().from };
+  std::vector<bool> reached (a.nodes.size ());
+  reached[queue.front ()] = true;
+  for (std::size_t i = 0; i < queue.size (); ++i) {
+    for (const auto wi : a.incident[queue[i]]) {
+      const auto& w = a.ways[wi];
+      if (w.tier > WayTier::ForestTrack)
+        continue;
+      const auto next = w.from == queue[i] ? w.to : w.from;
+      if (!reached[next]) {
+        reached[next] = true;
+        queue.push_back (next);
+      }
+    }
+  }
+  const auto point = [&] (plan_position_t p) {
+    p = wrap (p, a.period);
+    return std::pair { x_of (p), z_of (p) };
+  };
+  using Site = std::pair<meters_t, meters_t>;
+  std::set<std::pair<Site, Site>> built;
+  for (const auto& w : a.ways) {
+    if (w.tier > WayTier::ForestTrack)
+      continue;
+    MOPPE_CHECK (reached[w.from] && reached[w.to]);
+    MOPPE_CHECK (
+      length (torus_offset (w.points.front (), a.nodes[w.from].at, a.period)) <
+      0.01f * u::m);
+    MOPPE_CHECK (
+      length (torus_offset (w.points.back (), a.nodes[w.to].at, a.period)) <
+      0.01f * u::m);
+    for (std::size_t i = 1; i < w.points.size (); ++i) {
+      auto x = point (w.points[i - 1]), y = point (w.points[i]);
+      if (x > y)
+        std::swap (x, y);
+      MOPPE_CHECK (x != y);
+      MOPPE_CHECK (built.emplace (x, y).second);
+    }
+  }
 
   const auto network = to_road_network (a);
   MOPPE_CHECK (std::ranges::count (network.roads, true, &Road::loop) == 1);

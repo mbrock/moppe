@@ -4,17 +4,20 @@
 #include <moppe/environment.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/terrain/road_alignment.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <queue>
 #include <unordered_map>
 #include <unordered_set>
@@ -195,23 +198,24 @@ namespace moppe::terrain {
 
       // 16-neighbor stencil (8 compass + 8 knight moves) for smooth grade
       // holding on coarse lattices.
+      // The second half is the reverse of the first.
       constexpr std::array<std::array<int, 2>, 16> k_steps16 { {
         { 1, 0 },
-        { -1, 0 },
-        { 0, 1 },
-        { 0, -1 },
-        { 1, 1 },
-        { 1, -1 },
-        { -1, 1 },
-        { -1, -1 },
         { 2, 1 },
-        { 2, -1 },
-        { -2, 1 },
-        { -2, -1 },
+        { 1, 1 },
         { 1, 2 },
-        { 1, -2 },
+        { 0, 1 },
         { -1, 2 },
+        { -1, 1 },
+        { -2, 1 },
+        { -1, 0 },
+        { -2, -1 },
+        { -1, -1 },
         { -1, -2 },
+        { 0, -1 },
+        { 1, -2 },
+        { 1, -1 },
+        { 2, -1 },
       } };
 
       // 8 compass directions in clockwise order for heading-aware mountain
@@ -299,6 +303,14 @@ namespace moppe::terrain {
             delta (y_of_node (a), y_of_node (b), height) * sz));
         }
 
+        std::uint32_t direction (std::size_t a, std::size_t b) const {
+          const std::array<int, 2> step {
+            delta (x_of_node (a), x_of_node (b), width),
+            delta (y_of_node (a), y_of_node (b), height),
+          };
+          return static_cast<std::uint32_t> (
+            std::ranges::find (k_steps16, step) - k_steps16.begin ());
+        }
         bool dry (std::size_t n) const {
           return water[n] == Dry && river[n] == 0.0f * scale_factor[one];
         }
@@ -353,33 +365,36 @@ namespace moppe::terrain {
         lat.watershed.assign (count, -1);
         lat.convivial_mult.assign (count, 1.0f * scale_factor[one]);
 
-        // Sample source terrain and aggregate water & catchment across
-        // footprint.
+        // A node is at i * spacing. Bin the native samples in the half-open
+        // footprint [i - 1/2, i + 1/2), including across the periodic seam.
+        // Using [i, i+1) priced a road half a cell away from its earthworks.
+        const auto first = [] (int i, int fine, int coarse) {
+          const auto a = (2LL * i - 1) * fine;
+          const auto b = 2LL * coarse;
+          return static_cast<int> ((a > 0 ? a + b - 1 : a) / b);
+        };
         parallel_for (
           static_cast<std::size_t> (lat.height),
           16,
           [&] (std::size_t y0, std::size_t y1) {
             for (std::size_t uy = y0; uy < y1; ++uy) {
               const int y = static_cast<int> (uy);
-              const int cy0 = y * src.h / lat.height;
-              const int cy1 = std::max (cy0 + 1, (y + 1) * src.h / lat.height);
+              const int cy0 = first (y, src.h, lat.height);
+              const int cy1 = first (y + 1, src.h, lat.height);
               const std::size_t row = uy * static_cast<std::size_t> (lat.width);
               for (int x = 0; x < lat.width; ++x) {
                 const std::size_t n = row + static_cast<std::size_t> (x);
-                const int cx0 = x * src.w / lat.width;
-                const int cx1 = std::max (cx0 + 1, (x + 1) * src.w / lat.width);
-                const std::size_t center =
-                  static_cast<std::size_t> ((cy0 + cy1) / 2) * src.w +
-                  static_cast<std::size_t> ((cx0 + cx1) / 2);
-                lat.elevation[n] = src.heights[center];
-
+                const int cx0 = first (x, src.w, lat.width);
+                const int cx1 = first (x + 1, src.w, lat.width);
+                const auto center =
+                  src.cell ((x * src.w + lat.width / 2) / lat.width,
+                            (y * src.h + lat.height / 2) / lat.height);
+                lat.elevation[n] = src.elevation_at (lat.at (n));
                 MacroLattice::Water wkind = MacroLattice::Dry;
                 square_meters_t max_catch = 0.0f * u::m * u::m;
                 for (int cy = cy0; cy < cy1; ++cy) {
-                  const std::size_t srow =
-                    static_cast<std::size_t> (cy) * src.w;
                   for (int cx = cx0; cx < cx1; ++cx) {
-                    const std::size_t sc = srow + static_cast<std::size_t> (cx);
+                    const std::size_t sc = src.cell (cx, cy);
                     max_catch = std::max (
                       max_catch, src.drainage.contributing_area_at (sc));
                     const StandingWaterDepth d = src.flood.water_depths ()[sc];
@@ -779,29 +794,30 @@ namespace moppe::terrain {
         }
       };
 
-      // Road step cost on the macro lattice (Galin et al. + convivial pull).
-      meters_t road_step_cost (const MacroLattice& lat,
+      // Road step cost on the macro lattice.
+      meters_t road_step_cost (const SourceGround& src,
+                               const MacroLattice& lat,
                                std::size_t a,
                                std::size_t b,
-                               meters_t run,
-                               bool allow_steep = false) {
+                               meters_t run) {
         if (lat.water[a] >= MacroLattice::Deep ||
             lat.water[b] >= MacroLattice::Deep)
           return k_unreachable;
-        if (lat.mire[b] > impassable_mire)
+        if (lat.mire[a] > impassable_mire || lat.mire[b] > impassable_mire)
           return k_unreachable;
-        const grade_t g =
-          quantity_cast<grade> (rise_m (lat.elevation[a], lat.elevation[b]) /
-                                std::max (run, 1e-3f * u::m));
-        const grade_t max_g = (allow_steep ? 0.22f : 0.16f) * grade[one];
-        if (g > max_g)
+        // A short step can cross a lip that the road builder can grade
+        // away. Conversely, a long climb may exhaust both allowances.
+        constexpr RoadFormation work {};
+        const auto rise = rise_m (lat.elevation[a], lat.elevation[b]);
+        const auto reach = work.maximum_cut + work.maximum_fill +
+                           run * work.maximum_grade.numerical_value_in (one);
+        if (rise > reach)
           return k_unreachable;
+        const auto g = quantity_cast<grade> (rise / run);
         constexpr grade_t reference = 0.055f * grade[one];
         const auto steep = static_cast<float> (g / reference);
         meters_t cost = run * (1.0f + steep * steep);
-        // A two-cell step can look level at its ends and still cut through
-        // a ridge. Price the two half-runs at the interpolated midpoint.
-        // Both local roads and the highway must clear the intervening cells.
+        // A knight move must clear the two cells it passes between.
         const int ax = lat.x_of_node (a), ay = lat.y_of_node (a);
         const int dx = lat.delta (ax, lat.x_of_node (b), lat.width);
         const int dy = lat.delta (ay, lat.y_of_node (b), lat.height);
@@ -812,26 +828,256 @@ namespace moppe::terrain {
             if (lat.water[n] >= MacroLattice::Deep ||
                 lat.mire[n] > impassable_mire)
               return k_unreachable;
-          const auto middle = lerp_elev (lat.elevation[left],
-                                         lat.elevation[right],
-                                         0.5f * blend_weight[one]);
-          const auto chord = lerp_elev (
-            lat.elevation[a], lat.elevation[b], 0.5f * blend_weight[one]);
-          // Mean square of the two grades is g² + deviation².
-          const grade_t deviation =
-            quantity_cast<grade> (2 * rise_m (middle, chord) / run);
-          const auto extra = static_cast<float> (deviation / reference);
-          cost += run * (extra * extra);
         }
-        if (lat.water[b] == MacroLattice::Shallow)
-          cost *= 45.0f;
-        cost += run * 11.0f * lat.river[b].numerical_value_in (one);
-        cost += run * (1.3f * lat.forest[b].numerical_value_in (one) +
-                       5.5f * lat.mire[b].numerical_value_in (one) +
-                       0.9f * lat.wetness[b].numerical_value_in (one));
-        cost *= lat.convivial_mult[b].numerical_value_in (one);
+        // Price the cuts and fills along the chord at terrain resolution.
+        // On a large map a single move can span eight native samples, and
+        // a ravine or ridge can be invisible at both lattice endpoints.
+        const auto step = plan_displacement (dx * lat.sx, dy * lat.sz);
+        const auto start = lat.at (a);
+        const auto samples =
+          std::clamp (static_cast<int> (std::ceil (std::max (
+                        static_cast<float> (abs (x_of (step)) / src.sx),
+                        static_cast<float> (abs (z_of (step)) / src.sz)))),
+                      2,
+                      12);
+        auto earthwork = 0.0f * scale_factor[one];
+        for (int i = 1; i < samples; ++i) {
+          const auto t = static_cast<float> (i) / samples;
+          const auto actual = src.elevation_at (start + step * t);
+          const auto chord = lerp_elev (
+            lat.elevation[a], lat.elevation[b], t * blend_weight[one]);
+          const auto limit =
+            actual > chord ? work.maximum_cut : work.maximum_fill;
+          const auto depth =
+            static_cast<float> (rise_m (actual, chord) / limit);
+          earthwork += depth * depth * scale_factor[one];
+        }
+        cost += run * (earthwork.numerical_value_in (one) / samples);
+        // Construction, unlike a trip, has no direction. Charge half of
+        // each endpoint's clearing, river and wet-ground cost to this step.
+        const auto mean = [a, b] (const auto& field) {
+          return (field[a] + field[b]).numerical_value_in (one) * 0.5f;
+        };
+        const int shallow = (lat.water[a] == MacroLattice::Shallow) +
+                            (lat.water[b] == MacroLattice::Shallow);
+        cost *= 1.0f + 22.0f * shallow;
+        cost += run * (11.0f * mean (lat.river) + 1.3f * mean (lat.forest) +
+                       5.5f * mean (lat.mire) + 0.9f * mean (lat.wetness));
         return cost;
       }
+
+      // A sharp bend needs R tan(a/2) metres of tangent on either side.
+      // Charge for changes of direction and especially for a bend which
+      // would spend the next corner's share of the same approach.
+      struct RoadBends {
+        using Costs = std::array<std::array<meters_t, 16>, 17>;
+        Costs cost {}, travel {};
+        std::array<std::array<bool, 16>, 16> tight {};
+
+        RoadBends (const MacroLattice& lat, WayTier tier) {
+          const auto radius = tier_spec (tier).min_turn_radius;
+          std::array<meters_t, 16> runs {};
+          for (std::size_t k = 0; k < runs.size (); ++k)
+            runs[k] = hypot (plan_displacement (k_steps16[k][0] * lat.sx,
+                                                k_steps16[k][1] * lat.sz));
+          for (std::size_t i = 0; i < runs.size (); ++i) {
+            for (std::size_t j = 0; j < runs.size (); ++j) {
+              const auto dot =
+                k_steps16[i][0] * lat.sx * k_steps16[j][0] * lat.sx +
+                k_steps16[i][1] * lat.sz * k_steps16[j][1] * lat.sz;
+              const auto c = std::clamp (
+                static_cast<float> (dot / (runs[i] * runs[j])), -1.0f, 1.0f);
+              const auto tangent =
+                std::sqrt ((1 - c) / std::max (0.01f, 1 + c));
+              // The distance lost slowing down for a turn is independent
+              // of how many people use this road. A right angle costs
+              // one diameter, with a much greater cost for doubling back.
+              travel[i][j] = 2.0f * radius * tangent * tangent;
+              const auto deficit =
+                std::max (radius * tangent - 0.5f * std::min (runs[i], runs[j]),
+                          0.0f * u::m);
+              const auto minimum =
+                tier_spec (WayTier::ForestTrack).min_turn_radius;
+              tight[i][j] =
+                minimum * tangent > 0.5f * std::min (runs[i], runs[j]);
+              cost[i][j] = radius * (1 - c) * (1 + 2 * tangent * tangent) +
+                           18.0f * deficit +
+                           (tight[i][j] ? k_unreachable : 0.0f * u::m);
+            }
+          }
+        }
+      };
+
+      // Survey each undirected step once. Settlement sites must have access
+      // to the same usable ground as their trading partners. A perfectly flat
+      // island in a mire can otherwise win a site's entire road budget.
+      struct RoadSurvey {
+        const MacroLattice& lat;
+        std::vector<std::array<meters_t, 8>> price;
+        std::vector<std::uint8_t> mainland;
+        RoadBends bends { lat, WayTier::Highway };
+
+        RoadSurvey (const SourceGround& src, const MacroLattice& grid)
+            : lat (grid), price (lat.size ()), mainland (lat.size ()) {
+          std::array<meters_t, 8> runs {};
+          for (std::size_t k = 0; k < runs.size (); ++k)
+            runs[k] = hypot (plan_displacement (k_steps16[k][0] * lat.sx,
+                                                k_steps16[k][1] * lat.sz));
+          parallel_for (lat.size (), 8192, [&] (std::size_t a, std::size_t b) {
+            for (std::size_t n = a; n < b; ++n)
+              for (std::size_t k = 0; k < runs.size (); ++k)
+                price[n][k] =
+                  road_step_cost (src, lat, n, next (n, k), runs[k]);
+          });
+
+          std::vector<std::size_t> queue;
+          std::vector<std::size_t> largest;
+          std::vector<bool> visited (lat.size ());
+          for (std::size_t i = 0; i < lat.size (); ++i) {
+            if (visited[i] || lat.water[i] >= MacroLattice::Deep)
+              continue;
+            visited[i] = true;
+            queue.clear ();
+            queue.push_back (i);
+            for (std::size_t j = 0; j < queue.size (); ++j) {
+              const auto u = queue[j];
+              for (std::size_t k = 0; k < k_steps16.size (); ++k) {
+                const auto v = next (u, k);
+                if (visited[v] || !(cost (u, v, k) < k_unreachable))
+                  continue;
+                visited[v] = true;
+                queue.push_back (v);
+              }
+            }
+            if (queue.size () > largest.size ())
+              largest.swap (queue);
+          }
+          if (largest.size () > 1)
+            for (const auto i : largest)
+              mainland[i] = 1;
+        }
+
+        std::size_t next (std::size_t n, std::size_t k) const {
+          return lat.node (lat.x_of_node (n) + k_steps16[k][0],
+                           lat.y_of_node (n) + k_steps16[k][1]);
+        }
+
+        meters_t cost (std::size_t u, std::size_t v, std::size_t k) const {
+          const auto construction = k < 8 ? price[u][k] : price[v][k - 8];
+          // Scenic attractions are known only after placing the settlements.
+          return construction *
+                 (lat.convivial_mult[u] + lat.convivial_mult[v])
+                   .numerical_value_in (one) *
+                 0.5f;
+        }
+      };
+
+      // Diagonals and knight moves can cross between cells. A road on
+      // this lattice can meet another only at a node, so reserve the
+      // through line first and route later proposals to a common landing.
+      struct RoadLinks {
+        const RoadSurvey& survey;
+        const MacroLattice& lat = survey.lat;
+        std::vector<std::uint16_t> exits, blocked;
+
+        explicit RoadLinks (const RoadSurvey& s)
+            : survey (s), exits (lat.size ()), blocked (lat.size ()) {}
+
+        struct Crossing {
+          int x, y;
+          std::uint32_t dir;
+        };
+        static auto make_table () {
+          using Point = std::array<int, 2>;
+          const auto side = [] (Point a, Point b, Point p) {
+            return (b[0] - a[0]) * (p[1] - a[1]) -
+                   (b[1] - a[1]) * (p[0] - a[0]);
+          };
+          std::array<std::vector<Crossing>, 16> table;
+          for (std::size_t k = 0; k < table.size (); ++k) {
+            const Point a {}, b = k_steps16[k];
+            // Two steps cross strictly inside both, so their starting
+            // points differ by less than twice the stencil's reach.
+            for (int x = -3; x <= 3; ++x)
+              for (int y = -3; y <= 3; ++y)
+                for (std::uint32_t l = 0; l < table.size (); ++l) {
+                  const Point c { x, y },
+                    d { x + k_steps16[l][0], y + k_steps16[l][1] };
+                  if (side (a, b, c) * side (a, b, d) < 0 &&
+                      side (c, d, a) * side (c, d, b) < 0)
+                    table[k].push_back ({ x, y, l });
+                }
+          }
+          return table;
+        }
+
+        static const auto& intersections () {
+          static const auto table = make_table ();
+          return table;
+        }
+
+        // A heading-aware search can prefer a tiny loop over turning
+        // sharply. Such a proposal cannot become a through road.
+        static std::optional<std::size_t>
+        conflict (const MacroLattice& lat, std::span<const std::size_t> path) {
+          std::unordered_map<std::size_t, std::uint32_t> taken;
+          for (std::size_t i = 1; i < path.size (); ++i) {
+            const auto u = path[i - 1];
+            const auto k = lat.direction (u, path[i]);
+            if (k >= k_steps16.size () || !taken.emplace (u, k).second)
+              return i - 1;
+            for (const auto& c : intersections ()[k]) {
+              const auto n =
+                lat.node (lat.x_of_node (u) + c.x, lat.y_of_node (u) + c.y);
+              const auto it = taken.find (n);
+              if (it != taken.end () && it->second == c.dir)
+                return i - 1;
+            }
+          }
+          if (!path.empty () && path.front () != path.back () &&
+              taken.contains (path.back ()))
+            return path.size () - 2;
+          return {};
+        }
+        bool crosses (std::span<const std::size_t> path) const {
+          for (std::size_t i = 1; i < path.size (); ++i)
+            if (blocked[path[i - 1]] &
+                (1U << lat.direction (path[i - 1], path[i])))
+              return true;
+          return false;
+        }
+        void trace (std::span<const std::size_t> path) {
+          const auto& table = intersections ();
+          for (std::size_t i = 1; i < path.size (); ++i) {
+            const auto u = path[i - 1], v = path[i];
+            const auto k = lat.direction (u, v);
+            if (exits[u] & (1U << k))
+              continue;
+            exits[u] |= 1U << k;
+            exits[v] |= 1U << (k ^ 8);
+            for (const auto& c : table[k])
+              blocked[lat.node (lat.x_of_node (u) + c.x,
+                                lat.y_of_node (u) + c.y)] |= 1U << c.dir;
+          }
+        }
+
+        std::vector<std::size_t> reach (std::vector<std::uint8_t>& connected,
+                                        std::size_t start) const {
+          std::vector<std::size_t> queue { start };
+          connected[start] = 1;
+          for (std::size_t i = 0; i < queue.size (); ++i) {
+            auto n = queue[i];
+            for (auto mask = exits[n]; mask; mask &= mask - 1) {
+              const auto v = survey.next (n, std::countr_zero (mask));
+              if (!connected[v]) {
+                connected[v] = 1;
+                queue.push_back (v);
+              }
+            }
+          }
+          return queue;
+        }
+      };
 
       struct AStarScratch {
         std::vector<meters_t> g;
@@ -864,179 +1110,205 @@ namespace moppe::terrain {
         }
       };
 
-      // Bounded torus A* between two macro lattice nodes for vehicle corridors.
-      std::vector<std::size_t> route_macro_corridor (AStarScratch& scratch,
-                                                     const MacroLattice& lat,
-                                                     std::size_t start,
-                                                     std::size_t goal,
-                                                     meters_t max_cost_budget) {
-        scratch.reset ();
-        const int w = lat.width;
-        const int h = lat.height;
-        const int gx = lat.x_of_node (goal);
-        const int gy = lat.y_of_node (goal);
+      bool crosses_seam (const MacroLattice& lat, int axis, int x, int y) {
+        return axis == 0 ? x < 0 || x >= lat.width : y < 0 || y >= lat.height;
+      }
 
-        std::array<meters_t, 16> runs {};
-        for (std::size_t k = 0; k < 16; ++k)
-          runs[k] = hypot (plan_displacement (k_steps16[k][0] * lat.sx,
-                                              k_steps16[k][1] * lat.sz));
-
-        auto heur = [&] (int x, int y) -> meters_t {
-          return 0.68f *
-                 hypot (plan_displacement (lat.delta (x, gx, w) * lat.sx,
-                                           lat.delta (y, gy, h) * lat.sz));
+      // Price each possible arrival bearing inside a strip around the
+      // inexpensive survey. The full 16-bearing grid would cost hundreds of
+      // megabytes per worker on a large world. The strip scales with the
+      // length of the proposed road instead of the area of the continent.
+      struct RoadDesign {
+        const RoadSurvey& survey;
+        const MacroLattice& lat = survey.lat;
+        struct Label {
+          meters_t cost = k_unreachable;
+          std::uint32_t prev = no_route_node;
         };
+        std::vector<std::uint32_t> index;
+        std::vector<std::size_t> cells;
+        std::vector<Label> labels;
+        QuadHeap<AStarScratch::Entry> open;
 
-        scratch.g[start] = 0.0f * u::m;
-        scratch.parent[start] = static_cast<std::uint32_t> (start);
-        scratch.touched.push_back (static_cast<std::uint32_t> (start));
-        scratch.open.push (
-          { heur (lat.x_of_node (start), lat.y_of_node (start)),
-            0.0f * u::m,
-            static_cast<std::uint32_t> (start) });
+        explicit RoadDesign (const RoadSurvey& s)
+            : survey (s), index (lat.size (), no_route_node) {}
 
+        meters_t refine (std::vector<std::size_t>& path,
+                         int axis = -1,
+                         int margin = 2,
+                         std::span<const std::uint16_t> blocked = {},
+                         std::span<const std::uint16_t> reuse = {}) {
+          if (path.size () < 3)
+            return 0.0f * u::m;
+          const bool loop = axis >= 0;
+          std::uint32_t entry = 16;
+          if (loop) {
+            // The survey was anchored at an access road. Fix a single
+            // through step on the far side instead. Matching its bearing
+            // on the other sheet charges the closing bend just like any
+            // other, leaving the access junction free to move.
+            std::rotate (
+              path.begin (), path.begin () + path.size () / 2, path.end () - 1);
+            path.back () = path.front ();
+            entry = lat.direction (path[path.size () - 2], path.front ());
+          }
+          for (const auto i : cells)
+            index[i] = no_route_node;
+          cells.clear ();
+          for (const auto n : path) {
+            const int x = lat.x_of_node (n), y = lat.y_of_node (n);
+            for (int dy = -margin; dy <= margin; ++dy)
+              for (int dx = -margin; dx <= margin; ++dx) {
+                const auto i = lat.node (x + dx, y + dy);
+                if (index[i] != no_route_node || !survey.mainland[i])
+                  continue;
+                index[i] = static_cast<std::uint32_t> (cells.size ());
+                cells.push_back (i);
+              }
+          }
+          const auto sheet = static_cast<std::uint32_t> (cells.size () * 16);
+          const auto start = index[path.front ()];
+          const auto goal = index[path.back ()];
+          if (start == no_route_node || goal == no_route_node)
+            return k_unreachable;
+          labels.assign (sheet * (loop ? 2 : 1) + 1, {});
+          const auto root = loop ? start * 16 + entry : sheet;
+          labels[root].cost = 0.0f * u::m;
+          open.clear ();
+          open.push ({ 0.0f * u::m, 0.0f * u::m, root });
+          while (!open.empty ()) {
+            const auto [f, g, id] = open.pop ();
+            (void)f;
+            if (g > labels[id].cost)
+              continue;
+            const auto slot =
+              id == root ? start : (id < sheet ? id : id - sheet) / 16;
+            if (loop ? id == root + sheet : slot == goal) {
+              path.clear ();
+              for (auto k = id; k != root; k = labels[k].prev)
+                path.push_back (cells[(k % sheet) / 16]);
+              path.push_back (cells[start]);
+              std::ranges::reverse (path);
+              return g;
+            }
+            const auto u = cells[slot];
+            const auto heading = id == root ? entry : id % 16;
+            const int x = lat.x_of_node (u), y = lat.y_of_node (u);
+            for (std::uint32_t k = 0; k < k_steps16.size (); ++k) {
+              if (!blocked.empty () && (blocked[u] & (1U << k)))
+                continue;
+              if (heading < 16 && (heading ^ 8) == k)
+                continue;
+              const int nx = x + k_steps16[k][0];
+              const int ny = y + k_steps16[k][1];
+              const auto v = lat.node (nx, ny);
+              if (index[v] == no_route_node)
+                continue;
+              const bool cross = crosses_seam (lat, axis, nx, ny);
+              const auto next = index[v] * 16 + k +
+                                (loop && ((id >= sheet) != cross) ? sheet : 0);
+              if (g >= labels[next].cost)
+                continue;
+              // A shared approach has been paid for. Charge only the
+              // running component of a trip, including the turn.
+              const bool built = !reuse.empty () && (reuse[u] & (1U << k));
+              const auto cost =
+                built ? 0.5f * lat.distance (u, v) : survey.cost (u, v, k);
+              const auto ng = g + cost + survey.bends.cost[heading][k];
+              if (ng < labels[next].cost) {
+                labels[next] = { ng, id };
+                open.push ({ ng, ng, next });
+              }
+            }
+          }
+          return k_unreachable;
+        }
+      };
+
+      // A point-to-point survey, a connection between two components,
+      // and the cheapest winding circuit all use the same edge prices.
+      // For a circuit the goal is on the other sheet of a double cover.
+      struct RoadSearch {
+        std::size_t start, goal;
+        meters_t budget = k_unreachable;
+        int axis = -1;
+        std::span<const std::uint8_t> targets {};
+        std::span<const std::uint16_t> avoid {};
+        std::span<const std::size_t> origins {};
+      };
+
+      std::vector<std::size_t> survey_route (AStarScratch& scratch,
+                                             const RoadSurvey& survey,
+                                             RoadSearch q) {
+        const auto& lat = survey.lat;
+        const auto sheet = lat.size ();
+        const auto winding = q.axis >= 0;
+        const auto goal = winding ? q.goal + sheet : q.goal;
+        const int gx = lat.x_of_node (q.goal), gy = lat.y_of_node (q.goal);
+        const auto estimate = [&] (std::size_t n) -> meters_t {
+          if (!q.targets.empty ())
+            return 0.0f * u::m;
+          const auto v = n % sheet;
+          const auto x = lat.x_of_node (v), y = lat.y_of_node (v);
+          const auto dx =
+            q.axis == 0
+              ? (n < sheet ? lat.width - std::abs (gx - x) : std::abs (gx - x))
+              : lat.delta (x, gx, lat.width);
+          const auto dy =
+            q.axis == 1
+              ? (n < sheet ? lat.height - std::abs (gy - y) : std::abs (gy - y))
+              : lat.delta (y, gy, lat.height);
+          // The largest permitted discount for passing an attraction is 32%.
+          return 0.68f * hypot (plan_displacement (dx * lat.sx, dy * lat.sz));
+        };
+        scratch.reset ();
+        if (q.origins.empty ())
+          q.origins = { &q.start, 1 };
+        const auto visit =
+          [&] (std::size_t n, std::uint32_t prev, meters_t cost) {
+            const auto id = static_cast<std::uint32_t> (n);
+            if (!(scratch.g[n] < k_unreachable))
+              scratch.touched.push_back (id);
+            scratch.g[n] = cost;
+            scratch.parent[n] = prev;
+            scratch.open.push ({ cost + estimate (n), cost, id });
+          };
+        for (auto origin : q.origins)
+          visit (origin, static_cast<std::uint32_t> (origin), 0.0f * u::m);
         while (!scratch.open.empty ()) {
-          const auto [f, cur_g, u] = scratch.open.pop ();
-          if (cur_g > scratch.g[u])
+          const auto [f, g, id] = scratch.open.pop ();
+          if (g > scratch.g[id])
             continue;
-          if (f > max_cost_budget)
+          if (f > q.budget)
             break;
-          if (u == goal) {
+          const std::size_t u = id < sheet ? id : id - sheet;
+          if (q.targets.empty () ? id == goal : q.targets[u]) {
             std::vector<std::size_t> path;
-            std::size_t c = goal;
-            path.push_back (c);
-            while (scratch.parent[c] != c) {
-              c = scratch.parent[c];
-              path.push_back (c);
+            for (auto k = id;; k = scratch.parent[k]) {
+              path.push_back (k < sheet ? k : k - sheet);
+              if (scratch.parent[k] == k)
+                break;
             }
             std::ranges::reverse (path);
             return path;
           }
-          const int ux = static_cast<int> (u % static_cast<std::size_t> (w));
-          const int uy = static_cast<int> (u / static_cast<std::size_t> (w));
-          for (std::size_t k = 0; k < 16; ++k) {
-            const int dx = k_steps16[k][0];
-            const int dy = k_steps16[k][1];
-            const std::size_t v = lat.node (ux + dx, uy + dy);
-            const meters_t step = road_step_cost (lat, u, v, runs[k]);
-            if (!(step < k_unreachable))
+          const auto x = lat.x_of_node (u), y = lat.y_of_node (u);
+          for (std::size_t k = 0; k < k_steps16.size (); ++k) {
+            if (!q.avoid.empty () && (q.avoid[u] & (1U << k)))
               continue;
-            const meters_t ng = cur_g + step;
-            if (ng < scratch.g[v]) {
-              if (!(scratch.g[v] < k_unreachable))
-                scratch.touched.push_back (static_cast<std::uint32_t> (v));
-              scratch.g[v] = ng;
-              scratch.parent[v] = u;
-              const int vx =
-                static_cast<int> (v % static_cast<std::size_t> (w));
-              const int vy =
-                static_cast<int> (v / static_cast<std::size_t> (w));
-              scratch.open.push (
-                { ng + heur (vx, vy), ng, static_cast<std::uint32_t> (v) });
-            }
+            const auto nx = x + k_steps16[k][0], ny = y + k_steps16[k][1];
+            const auto v = lat.node (nx, ny);
+            const auto next =
+              v + ((winding &&
+                    ((id >= sheet) != crosses_seam (lat, q.axis, nx, ny)))
+                     ? sheet
+                     : 0);
+            const auto ng = g + survey.cost (u, v, k);
+            if (ng < scratch.g[next])
+              visit (next, id, ng);
           }
         }
         return {};
-      }
-
-      // Continental periodic loop around axis (0 = X, 1 = Z) through `source`.
-      std::pair<std::vector<std::size_t>, meters_t> route_continental_loop (
-        const MacroLattice& lat, std::size_t source, int axis) {
-        const std::size_t N = lat.size ();
-        const int w = lat.width;
-        const int h = lat.height;
-        const int per = axis == 0 ? w : h;
-        const int sx_i = lat.x_of_node (source);
-        const int sy_i = lat.y_of_node (source);
-        std::array<meters_t, 16> runs {};
-        for (std::size_t k = 0; k < 16; ++k)
-          runs[k] = hypot (plan_displacement (k_steps16[k][0] * lat.sx,
-                                              k_steps16[k][1] * lat.sz));
-
-        auto heur = [&] (int x, int y, std::size_t lap) -> meters_t {
-          const meters_t dx_t = std::abs (lat.delta (x, sx_i, w)) * lat.sx;
-          const meters_t dy_t = std::abs (lat.delta (y, sy_i, h)) * lat.sz;
-          if (lap == 1)
-            return 0.68f * hypot (plan_displacement (dx_t, dy_t));
-          if (axis == 0) {
-            const meters_t dx_need =
-              std::min (x + (w - sx_i), (w - x) + sx_i) * lat.sx;
-            return 0.68f * hypot (plan_displacement (dx_need, dy_t));
-          }
-          const meters_t dy_need =
-            std::min (y + (h - sy_i), (h - y) + sy_i) * lat.sz;
-          return 0.68f * hypot (plan_displacement (dx_t, dy_need));
-        };
-
-        std::vector<meters_t> g (2 * N, k_unreachable);
-        std::vector<std::uint32_t> parent (2 * N, 0);
-        struct Entry {
-          meters_t f;
-          meters_t g;
-          std::uint32_t lifted;
-          bool operator< (const Entry& o) const {
-            if (f != o.f)
-              return f < o.f;
-            if (g != o.g)
-              return g < o.g;
-            return lifted < o.lifted;
-          }
-        };
-        QuadHeap<Entry> open;
-        open.data.reserve (std::min<std::size_t> (N, 65536));
-        const std::size_t target = source + N;
-        g[source] = 0.0f * u::m;
-        parent[source] = static_cast<std::uint32_t> (source);
-        open.push ({ heur (sx_i, sy_i, 0),
-                     0.0f * u::m,
-                     static_cast<std::uint32_t> (source) });
-
-        while (!open.empty ()) {
-          const auto [f, cur_g, lifted] = open.pop ();
-          (void)f;
-          if (cur_g > g[lifted])
-            continue;
-          if (lifted == target)
-            break;
-          const std::size_t lap = lifted >= N ? 1 : 0;
-          const std::size_t u = lap ? lifted - N : lifted;
-          const int ux = static_cast<int> (u % static_cast<std::size_t> (w));
-          const int uy = static_cast<int> (u / static_cast<std::size_t> (w));
-          for (std::size_t k = 0; k < 16; ++k) {
-            const int dx = k_steps16[k][0];
-            const int dy = k_steps16[k][1];
-            const std::size_t v = lat.node (ux + dx, uy + dy);
-            const meters_t step = road_step_cost (lat, u, v, runs[k]);
-            if (!(step < k_unreachable))
-              continue;
-            const int along = axis == 0 ? ux + dx : uy + dy;
-            const std::size_t nlap =
-              (along < 0 || along >= per) ? 1 - lap : lap;
-            const std::size_t next = v + nlap * N;
-            const meters_t ng = cur_g + step;
-            if (ng < g[next]) {
-              g[next] = ng;
-              parent[next] = lifted;
-              const int vx =
-                static_cast<int> (v % static_cast<std::size_t> (w));
-              const int vy =
-                static_cast<int> (v / static_cast<std::size_t> (w));
-              open.push ({ ng + heur (vx, vy, nlap),
-                           ng,
-                           static_cast<std::uint32_t> (next) });
-            }
-          }
-        }
-        if (!(g[target] < k_unreachable))
-          return { {}, k_unreachable };
-        std::vector<std::size_t> path;
-        for (std::size_t cur = target;; cur = parent[cur]) {
-          path.push_back (cur >= N ? cur - N : cur);
-          if (cur == source)
-            break;
-        }
-        std::ranges::reverse (path);
-        return { std::move (path), g[target] };
       }
 
       // Mountain Active-Walker A* (Hague & Gilks directional persistence +
@@ -1330,7 +1602,7 @@ namespace moppe::terrain {
       // followed by gentle passable Chaikin corner-cutting.
       std::vector<plan_position_t>
       unwrap_and_smooth (const MacroLattice& lat,
-                         const std::vector<std::size_t>& nodes,
+                         std::span<const std::size_t> nodes,
                          const SourceGround& src,
                          bool loop,
                          int smooth_rounds = 2) {
@@ -1611,57 +1883,107 @@ namespace moppe::terrain {
         scale_factor_t flux = 0.0f * scale_factor[one];
         bool alive = true;
         std::vector<std::size_t> lattice_nodes;
+        meters_t travel_cost = base_cost;
       };
 
-      void graph_dijkstra (std::size_t num_nodes,
-                           const std::vector<GraphEdge>& edges,
-                           const std::vector<std::vector<std::uint32_t>>& adj,
-                           std::uint32_t source,
-                           bool use_conductance,
-                           std::vector<meters_t>& dist,
-                           std::vector<std::uint32_t>& prev_edge,
-                           std::vector<std::uint32_t>& prev_node) {
-        dist.assign (num_nodes, k_unreachable);
-        prev_edge.assign (num_nodes, no_route_node);
-        prev_node.assign (num_nodes, no_route_node);
-        struct QItem {
-          meters_t d;
-          std::uint32_t u;
-          bool operator< (const QItem& o) const {
-            return d != o.d ? d < o.d : u < o.u;
+      using Edges = std::vector<GraphEdge>;
+      using Adjacency = std::vector<std::vector<std::uint32_t>>;
+
+      // Price each change of bearing once, including at the boundary
+      // between two proposals. The cheapest arrival at a fork may face
+      // away from the destination, so retain one label per approach.
+      struct Trips {
+        const RoadSurvey& survey;
+        const Edges& edges;
+        const Adjacency& adj;
+        struct Arm {
+          std::uint32_t to;
+          std::uint32_t depart, arrive;
+          meters_t bends;
+          meters_t cost = k_unreachable;
+          std::uint32_t prev = no_route_node;
+        };
+        std::vector<Arm> arms;
+        std::vector<meters_t> distance;
+        std::vector<std::uint32_t> best;
+        struct Item {
+          meters_t cost;
+          std::uint32_t arm;
+          bool operator< (const Item& o) const {
+            return cost != o.cost ? cost < o.cost : arm < o.arm;
           }
         };
-        QuadHeap<QItem> pq;
-        dist[source] = 0.0f * u::m;
-        pq.push ({ 0.0f * u::m, source });
-        while (!pq.empty ()) {
-          const auto [du, u] = pq.pop ();
-          if (du > dist[u])
-            continue;
-          for (const std::uint32_t ei : adj[u]) {
-            const GraphEdge& e = edges[ei];
-            if (!e.alive || e.u == e.v)
+        QuadHeap<Item> queue;
+
+        Trips (const RoadSurvey& s, const Edges& e, const Adjacency& a)
+            : survey (s), edges (e), adj (a), distance (a.size ()),
+              best (a.size ()) {
+          arms.reserve (2 * e.size ());
+          for (const auto& edge : e) {
+            const auto& p = edge.lattice_nodes;
+            const auto first = s.lat.direction (p[0], p[1]);
+            auto last = first;
+            auto toll = 0.0f * u::m;
+            for (std::size_t i = 2; i < p.size (); ++i) {
+              const auto next = s.lat.direction (p[i - 1], p[i]);
+              toll += s.bends.travel[last][next];
+              last = next;
+            }
+            arms.push_back ({ edge.v, first, last, toll });
+            arms.push_back ({ edge.u, last ^ 8U, first ^ 8U, toll });
+          }
+        }
+
+        enum Mode { Demand, Survey, Built };
+        void route (std::uint32_t source, Mode mode = Demand) {
+          std::ranges::fill (distance, k_unreachable);
+          std::ranges::fill (best, no_route_node);
+          for (auto& a : arms)
+            a.cost = k_unreachable;
+          queue.clear ();
+          queue.push ({ 0.0f * u::m, no_route_node });
+          distance[source] = 0.0f * u::m;
+          while (!queue.empty ()) {
+            const auto [cost, via] = queue.pop ();
+            const bool start = via == no_route_node;
+            if (!start && cost > arms[via].cost)
               continue;
-            const std::uint32_t v = e.u == u ? e.v : e.u;
-            const meters_t w =
-              use_conductance
-                ? e.base_cost /
-                    (0.25f +
-                     0.75f * cr::pow (
-                               std::max (e.conductance.numerical_value_in (one),
-                                         0.02f),
-                               0.65f))
-                : e.length_m;
-            const meters_t nd = du + w;
-            if (nd < dist[v]) {
-              dist[v] = nd;
-              prev_edge[v] = ei;
-              prev_node[v] = u;
-              pq.push ({ nd, v });
+            const auto node = start ? source : arms[via].to;
+
+            const auto incoming = start ? 16U : arms[via].arrive;
+            for (const auto i : adj[node]) {
+              const auto& e = edges[i];
+              if ((mode != Survey && !e.alive) || e.u == e.v || i == via / 2)
+                continue;
+              const auto id = 2 * i + (node == e.v);
+              auto& leg = arms[id];
+              if (leg.to == source)
+                continue;
+              // Demand reflects turning effort. The detour policy asks
+              // how many extra metres one would actually have to travel.
+              const auto cost_of_leg =
+                mode == Demand ? e.travel_cost + leg.bends +
+                                   survey.bends.travel[incoming][leg.depart]
+                               : e.length_m;
+              const auto candidate = cost + cost_of_leg;
+              if (candidate >= leg.cost)
+                continue;
+              leg.cost = candidate;
+              leg.prev = via;
+              queue.push ({ candidate, id });
+              if (candidate < distance[leg.to]) {
+                distance[leg.to] = candidate;
+                best[leg.to] = id;
+              }
             }
           }
         }
-      }
+
+        void trace (std::uint32_t target, auto visit) const {
+          for (auto id = best[target]; id != no_route_node; id = arms[id].prev)
+            visit (id / 2, arms[id].to);
+        }
+      };
     } // namespace rg
   } // namespace
 
@@ -1740,6 +2062,7 @@ namespace moppe::terrain {
         const meters_t vista_reach =
           std::min (9000.0f * u::m, spacing (4200.0f * u::m));
         const VistaTable vista_table { lat, vista_reach };
+        RoadSurvey survey { src, lat };
         std::vector<std::uint32_t> lattice_to_node =
           std::vector<std::uint32_t> (lat.size (), no_route_node);
 
@@ -1798,14 +2121,15 @@ namespace moppe::terrain {
             const int hx = static_cast<int> (home_base.value % domain.width ());
             const int hz = static_cast<int> (home_base.value / domain.width ());
             starter_node =
-              lat.node (hx * lat.width / src.w, hz * lat.height / src.h);
+              lat.nearest_node (plan_position (hx * src.sx, hz * src.sz));
           }
-          if (!lat.dry (starter_node)) {
+          if (!lat.dry (starter_node) || !survey.mainland[starter_node]) {
             // Find nearest dry gentle node.
             const auto origin = starter_node;
             meters_t best_d = k_unreachable;
             for (std::size_t n = 0; n < lat.size (); ++n) {
-              if (!lat.dry (n) || lat.steepness[n] > 0.14f * terrain_slope[one])
+              if (!survey.mainland[n] || !lat.dry (n) ||
+                  lat.steepness[n] > 0.14f * terrain_slope[one])
                 continue;
               const meters_t d = lat.distance (n, origin);
               if (d < best_d) {
@@ -1832,7 +2156,7 @@ namespace moppe::terrain {
           for (int y = 0; y < lat.height; ++y) {
             for (int x = 0; x < lat.width; ++x) {
               const std::size_t n = lat.node (x, y);
-              if (!lat.dry (n) ||
+              if (!survey.mainland[n] || !lat.dry (n) ||
                   lat.steepness[n] > 0.09f * terrain_slope[one] ||
                   lat.mire[n] > 0.25f * map::sphagnum_abundance[one])
                 continue;
@@ -1925,7 +2249,7 @@ namespace moppe::terrain {
           for (int y = 0; y < lat.height; y += stride) {
             for (int x = 0; x < lat.width; x += stride) {
               const std::size_t n = lat.node (x, y);
-              if (!lat.dry (n) ||
+              if (!survey.mainland[n] || !lat.dry (n) ||
                   lat.steepness[n] > 0.065f * terrain_slope[one] ||
                   lat.mire[n] > 0.20f * map::sphagnum_abundance[one])
                 continue;
@@ -2014,7 +2338,7 @@ namespace moppe::terrain {
                 for (int dx = -1; dx <= 1; ++dx) {
                   const std::size_t o = lat.node (nx + dx, ny + dy);
                   if (lat.water[o] == MacroLattice::Dry) {
-                    if (lat.catchment[o] > lk.area &&
+                    if (survey.mainland[o] && lat.catchment[o] > lk.area &&
                         lat.steepness[o] < 0.18f * terrain_slope[one]) {
                       lk.area = lat.catchment[o];
                       lk.outlet = o;
@@ -2568,6 +2892,9 @@ namespace moppe::terrain {
           std::size_t meadow_added = 0;
           for (std::uint32_t pi = 0; pi < graph.places.size (); ++pi) {
             const PlaceKind k = graph.places[pi].kind;
+            if (pi != 0 &&
+                !survey.mainland[lat.nearest_node (graph.places[pi].at)])
+              continue;
             if (k == PlaceKind::Trailhead || k == PlaceKind::Harbor ||
                 k == PlaceKind::Village || k == PlaceKind::LakeOutlet ||
                 k == PlaceKind::Pass) {
@@ -2585,7 +2912,7 @@ namespace moppe::terrain {
         struct CorridorJob {
           std::size_t node_a = 0;
           std::size_t node_b = 0;
-          meters_t direct_m = 0.0f * u::m;
+          meters_t budget = k_unreachable;
           std::vector<std::size_t> path;
         };
         std::vector<CorridorJob>
@@ -2618,10 +2945,11 @@ namespace moppe::terrain {
                   (static_cast<std::uint64_t> (lo) << 32) | hi;
                 if (!seen_pairs.insert (key).second)
                   continue;
-                jobs.push_back ({ lat.nearest_node (graph.places[lo].at),
-                                  lat.nearest_node (graph.places[hi].at),
-                                  nbrs[k].first,
-                                  {} });
+                jobs.push_back (
+                  { lat.nearest_node (graph.places[lo].at),
+                    lat.nearest_node (graph.places[hi].at),
+                    std::max (nbrs[k].first * 10.5f, 38000.0f * u::m),
+                    {} });
               }
             }
           }
@@ -2639,10 +2967,8 @@ namespace moppe::terrain {
                 if (ji >= jobs.size ())
                   break;
                 CorridorJob& job = jobs[ji];
-                const meters_t budget =
-                  std::max (job.direct_m * 10.5f, 38000.0f * u::m);
-                job.path = route_macro_corridor (
-                  scratch, lat, job.node_a, job.node_b, budget);
+                job.path = survey_route (
+                  scratch, survey, { job.node_a, job.node_b, job.budget });
               }
             });
           }
@@ -2651,49 +2977,168 @@ namespace moppe::terrain {
         std::vector<std::size_t>
         route_backbone (const Anchors& road_anchors,
                         std::vector<CorridorJob>& jobs) const {
-          // The first anchor is always home. A harbor may lie on an island
-          // with no winding route, even when the mainland has one.
-          const auto home = road_anchors.front ();
-          auto harbor = home;
-          for (const std::uint32_t pi : road_anchors)
-            if (graph.places[pi].kind == PlaceKind::Harbor) {
-              harbor = pi;
-              break;
-            }
-          std::vector<std::size_t> cont_loop_nodes;
-          for (const auto anchor : { harbor, home }) {
-            const std::size_t src_n =
-              lat.nearest_node (graph.places[anchor].at);
-            std::array<std::pair<std::vector<std::size_t>, meters_t>, 2> rounds;
-            parallel_for (2, 1, [&] (std::size_t b0, std::size_t b1) {
-              for (std::size_t ax = b0; ax < b1; ++ax)
-                rounds[ax] =
-                  route_continental_loop (lat, src_n, static_cast<int> (ax));
+          const auto harbor =
+            std::ranges::find_if (road_anchors, [&] (auto pi) {
+              return graph.places[pi].kind == PlaceKind::Harbor;
             });
-            const int axis = rounds[1].second < rounds[0].second ? 1 : 0;
-            cont_loop_nodes = std::move (rounds[axis].first);
-            if (!cont_loop_nodes.empty () || anchor == home)
-              break;
+          const auto anchor =
+            harbor != road_anchors.end () ? *harbor : road_anchors.front ();
+          const auto start = lat.nearest_node (graph.places[anchor].at);
+          struct Option {
+            std::vector<std::size_t> ring, access;
+            meters_t cost = k_unreachable;
+          };
+          std::array<Option, 2> options_by_axis;
+          parallel_for (2, 1, [&] (std::size_t a, std::size_t b) {
+            for (std::size_t ax = a; ax < b; ++ax) {
+              const auto axis = static_cast<int> (ax);
+              AStarScratch scratch (2 * lat.size ());
+              const auto raw =
+                survey_route (scratch,
+                              survey,
+                              { .start = start, .goal = start, .axis = axis });
+              auto& [ring, access, cost] = options_by_axis[ax];
+              // The first repeated cell closes the surveyed winding cycle.
+              // A peninsula may have required the same approach both ways.
+              std::unordered_map<std::size_t, std::size_t> visited;
+              for (std::size_t i = 0; i < raw.size (); ++i) {
+                const auto [it, fresh] = visited.emplace (raw[i], i);
+                if (!fresh) {
+                  ring.assign (raw.begin () + it->second, raw.begin () + i + 1);
+                  break;
+                }
+              }
+              if (ring.empty ())
+                continue;
+              RoadDesign design (survey);
+              cost = design.refine (ring, axis, 5);
+              if (!(cost < k_unreachable) || RoadLinks::conflict (lat, ring)) {
+                ring.clear ();
+                cost = k_unreachable;
+                continue;
+              }
+              // Connect to the cheapest point on the resulting highway.
+              // The approach is a single branch, paid for exactly once.
+              std::vector<std::uint8_t> on_ring (lat.size ());
+              for (auto n : ring)
+                on_ring[n] = 1;
+              access = survey_route (
+                scratch,
+                survey,
+                { .start = start, .goal = ring.front (), .targets = on_ring });
+              if (access.empty ()) {
+                cost = k_unreachable;
+                continue;
+              }
+              cost += access.size () < 3 ? scratch.g[access.back ()]
+                                         : design.refine (access, -1, 5);
+              const auto touch = std::ranges::find_if (
+                access, [&] (auto n) { return on_ring[n] != 0; });
+              access.erase (touch + 1, access.end ());
+              std::rotate (ring.begin (),
+                           std::ranges::find (ring, access.back ()),
+                           ring.end () - 1);
+              ring.back () = ring.front ();
+            }
+          });
+          auto& chosen =
+            options_by_axis[options_by_axis[1].cost < options_by_axis[0].cost];
+          if (!(chosen.cost < k_unreachable))
+            return {};
+          if (chosen.access.size () > 1)
+            jobs.push_back ({ .path = std::move (chosen.access) });
+          return std::move (chosen.ring);
+        }
+        // Nearest-neighbour jobs have a finite budget. Where a difficult
+        // pass left whole groups of settlements apart, buy one connection
+        // to the nearest reachable stretch, not one per pair of villages.
+        RoadLinks join_roads (const Anchors& anchors,
+                              std::vector<CorridorJob>& jobs,
+                              const std::vector<std::size_t>& backbone) const {
+          RoadLinks roads (survey);
+          roads.trace (backbone);
+          RoadDesign design (survey);
+          for (auto& job : jobs) {
+            auto& path = job.path;
+            if (path.size () >= 3) {
+              const auto fits = [&] (int margin) {
+                const auto cost =
+                  design.refine (path, -1, margin, roads.blocked, roads.exits);
+                return cost < k_unreachable && cost <= job.budget &&
+                       !RoadLinks::conflict (lat, path);
+              };
+              if (!fits (2) && !fits (6))
+                path.clear ();
+            } else if (roads.crosses (path))
+              path.clear ();
+            roads.trace (path);
           }
-          // A harbor on a peninsula may need the same approach both ways.
-          // A shortest path never revisits a lifted node, so the first repeat
-          // on the map closes a winding circuit on the opposite sheet. Keep
-          // the approach as a branch rather than paving it twice.
-          std::unordered_map<std::size_t, std::size_t> visited;
-          for (std::size_t i = 0; i < cont_loop_nodes.size (); ++i) {
-            const auto [it, fresh] = visited.emplace (cont_loop_nodes[i], i);
-            if (fresh)
+          const auto home =
+            lat.nearest_node (graph.places[anchors.front ()].at);
+          std::vector<std::uint8_t> connected (lat.size ());
+          roads.reach (connected, backbone.empty () ? home : backbone.front ());
+          for (const auto pi : anchors) {
+            const auto& place = graph.places[pi];
+            const auto start = lat.nearest_node (place.at);
+            if (connected[start] ||
+                (!roads.exits[start] && place.scale != PlaceScale::Macro &&
+                 pi != anchors.front ()))
               continue;
-            const auto start = cont_loop_nodes.begin () + it->second;
-            if (start != cont_loop_nodes.begin ())
-              jobs.push_back (
-                { .path = { cont_loop_nodes.begin (), start + 1 } });
-            return { start, cont_loop_nodes.begin () + i + 1 };
+            AStarScratch scratch (lat.size ());
+            std::vector<std::uint8_t> island (lat.size ());
+            const auto origins = roads.reach (island, start);
+            auto avoid = roads.blocked;
+            std::vector<std::size_t> path;
+            // Each retry excludes a conflicting step, reopening the search
+            // from every road in the disconnected component.
+            for (;;) {
+              path = survey_route (scratch,
+                                   survey,
+                                   { .start = start,
+                                     .goal = home,
+                                     .targets = connected,
+                                     .avoid = avoid,
+                                     .origins = origins });
+              if (path.size () < 2)
+                break;
+              const auto cost = design.refine (path, -1, 6, avoid);
+              auto clash = RoadLinks::conflict (lat, path);
+              if (!(cost < k_unreachable)) {
+                // Even a compulsory link must fit. Exclude the exit
+                // which made the turn impossible and try another pass.
+                for (std::size_t k = 1; k + 1 < path.size (); ++k) {
+                  const auto in = lat.direction (path[k - 1], path[k]);
+                  const auto out = lat.direction (path[k], path[k + 1]);
+                  if (survey.bends.tight[in][out]) {
+                    clash = k;
+                    break;
+                  }
+                }
+                if (!clash) {
+                  path.clear ();
+                  break;
+                }
+              }
+              if (!clash)
+                break;
+              const auto u = path[*clash], v = path[*clash + 1];
+              avoid[u] |= 1U << lat.direction (u, v);
+              avoid[v] |= 1U << lat.direction (v, u);
+            }
+            if (path.size () < 2)
+              continue;
+            // Refinement may have reached a different arm first.
+            const auto meet = std::ranges::find_if (
+              path, [&] (auto n) { return connected[n]; });
+            path.erase (meet + 1, path.end ());
+            roads.trace (path);
+            roads.reach (connected, start);
+            jobs.push_back ({ .path = std::move (path) });
           }
-          return {};
+          return roads;
         }
         void mark_junctions (const Anchors& road_anchors,
-                             const std::vector<CorridorJob>& jobs,
+                             const RoadLinks& roads,
                              const std::vector<std::size_t>& cont_loop_nodes) {
           for (const std::uint32_t pi : road_anchors) {
             const RouteNodeKind nk =
@@ -2708,62 +3153,25 @@ namespace moppe::terrain {
             get_or_create_node (cont_loop_nodes.front (),
                                 RouteNodeKind::Junction);
 
-          // Count corridor occupancy per lattice cell to find branch/merge
-          // junctions.
-          std::vector<std::uint16_t> occ (lat.size (), 0);
-          for (const CorridorJob& job : jobs) {
-            if (job.path.size () < 2)
-              continue;
-            for (const std::size_t n : job.path)
-              if (occ[n] < 65000)
-                ++occ[n];
-          }
-          for (const std::size_t n : cont_loop_nodes)
-            if (occ[n] < 65000)
-              ++occ[n];
-
-          // Mark explicit junction nodes where occupancy transitions between 1
-          // and >1 (or where two corridors cross).
-          auto mark_junctions_along =
-            [&] (const std::vector<std::size_t>& path) {
-              if (path.size () < 3)
-                return;
-              for (std::size_t i = 1; i + 1 < path.size (); ++i) {
-                const std::size_t n = path[i];
-                if (lattice_to_node[n] != no_route_node)
-                  continue;
-                const bool shared_here = occ[n] >= 2;
-                const bool shared_prev = occ[path[i - 1]] >= 2;
-                const bool shared_next = occ[path[i + 1]] >= 2;
-                if (shared_here && (!shared_prev || !shared_next)) {
-                  // Avoid packing junctions within 3 macro cells of each other.
-                  bool near_node = false;
-                  const int nx = lat.x_of_node (n);
-                  const int ny = lat.y_of_node (n);
-                  for (int dy = -2; dy <= 2 && !near_node; ++dy)
-                    for (int dx = -2; dx <= 2 && !near_node; ++dx)
-                      if (lattice_to_node[lat.node (nx + dx, ny + dy)] !=
-                          no_route_node)
-                        near_node = true;
-                  if (!near_node)
-                    get_or_create_node (n, RouteNodeKind::Junction);
-                }
-              }
-            };
-          if (!cont_loop_nodes.empty ())
-            mark_junctions_along (cont_loop_nodes);
-          for (const CorridorJob& job : jobs)
-            mark_junctions_along (job.path);
+          // Traffic is carried by physical links. A fork has three distinct
+          // exits even when both branches remain popular, or when it lies
+          // one step from a place. Space the *places*, never their links.
+          for (std::size_t n = 0; n < roads.exits.size (); ++n)
+            if (std::popcount (roads.exits[n]) >= 3)
+              get_or_create_node (n, RouteNodeKind::Junction);
         }
-        using Edges = std::vector<GraphEdge>;
-        using Adjacency = std::vector<std::vector<std::uint32_t>>;
         Edges split_corridors (
           const std::vector<CorridorJob>& jobs,
           const std::vector<std::size_t>& cont_loop_nodes) const {
-          // Emit the circuit first, in travel order. Its two arcs can share
-          // the same endpoints, so deduplicate only the local alternatives.
+          // Between consecutive nodes, every interior cell has exactly
+          // two exits. The first step therefore identifies the whole run.
+          // Keep distinct alternatives with the same endpoints (including
+          // two arcs of the winding circuit), but pay for a shared run once.
           std::vector<GraphEdge> macro_edges;
-          std::unordered_map<std::uint64_t, std::size_t> edge_by_pair;
+          std::unordered_set<std::uint64_t> emitted;
+          const auto key = [] (std::size_t a, std::size_t b) {
+            return (static_cast<std::uint64_t> (a) << 32) | b;
+          };
 
           auto emit_macro_segment = [&] (std::span<const std::size_t> sub,
                                          bool circuit) {
@@ -2775,36 +3183,19 @@ namespace moppe::terrain {
               return;
             if (!circuit && u == v)
               return;
+            if (!emitted.insert (key (sub.front (), sub[1])).second)
+              return;
+            emitted.insert (key (sub.back (), sub[sub.size () - 2]));
             meters_t len_m = 0.0f * u::m;
             meters_t cost_m = 0.0f * u::m;
             for (std::size_t i = 1; i < sub.size (); ++i) {
               const meters_t run = lat.distance (sub[i - 1], sub[i]);
               len_m += run;
-              const meters_t sc =
-                road_step_cost (lat, sub[i - 1], sub[i], run, true);
-              cost_m += (sc < k_unreachable ? sc : run * 12.0f);
+              const auto a = sub[i - 1], b = sub[i];
+              cost_m += survey.cost (a, b, lat.direction (a, b));
             }
             if (len_m < 1.0f * u::m)
               return;
-            if (u != v) {
-              const std::uint32_t lo = std::min (u, v);
-              const std::uint32_t hi = std::max (u, v);
-              const std::uint64_t key =
-                (static_cast<std::uint64_t> (lo) << 32) | hi;
-              auto it = edge_by_pair.find (key);
-              if (!circuit && it != edge_by_pair.end ()) {
-                auto& edge = macro_edges[it->second];
-                if (!edge.circuit && cost_m < edge.base_cost) {
-                  edge.base_cost = cost_m;
-                  edge.length_m = len_m;
-                  edge.lattice_nodes.assign (sub.begin (), sub.end ());
-                  edge.u = u;
-                  edge.v = v;
-                }
-                return;
-              }
-              edge_by_pair[key] = macro_edges.size ();
-            }
             macro_edges.push_back ({ u,
                                      v,
                                      circuit,
@@ -2838,16 +3229,38 @@ namespace moppe::terrain {
           return macro_edges;
         }
 
+        // Use the traffic seen at a random metre of road. Counting a run
+        // once per graph edge lets an extra junction change prices across
+        // the entire country, even when it carries no trips.
+        static scale_factor_t mean_traffic (const Edges& edges) {
+          auto total = 0.0f * u::m;
+          auto flow = 0.0f * u::m;
+          for (const auto& e : edges) {
+            if (!e.alive)
+              continue;
+            total += e.length_m;
+            flow += e.length_m * e.flux.numerical_value_in (one);
+          }
+          return (total > 0.0f * u::m
+                    ? std::max (static_cast<float> (flow / total), 1e-4f)
+                    : 1.0f) *
+                 scale_factor[one];
+        }
         void reinforce (Edges& macro_edges, const Adjacency& macro_adj) {
           // Each round routes demand using the preceding round's traffic.
+          Trips trips (survey, macro_edges, macro_adj);
           const auto mu =
             options.reinforcement_exponent.numerical_value_in (one);
           const meters_t gravity_scale = spacing (3500.0f * u::m);
           std::vector<scale_factor_t> node_betweenness (
             graph.nodes.size (), 0.0f * scale_factor[one]);
 
-          for (std::uint32_t round = 0; round < options.conductance_rounds;
-               ++round) {
+          for (std::uint32_t round = 0;; ++round) {
+            // The final count measures traffic on the network actually
+            // built, including demand displaced by closing shortcuts.
+            const bool final = round == options.conductance_rounds;
+            if (final)
+              prune (macro_edges, macro_adj);
             for (GraphEdge& e : macro_edges)
               e.flux = (e.circuit ? 2.5f : 0.0f) * scale_factor[one];
             std::ranges::fill (node_betweenness, 0.0f * scale_factor[one]);
@@ -2858,20 +3271,11 @@ namespace moppe::terrain {
               if (graph.nodes[ni].place != no_route_place)
                 active_nodes.push_back (ni);
 
-            std::vector<meters_t> dist;
-            std::vector<std::uint32_t> prev_edge;
-            std::vector<std::uint32_t> prev_node;
             for (std::size_t a = 0; a < active_nodes.size (); ++a) {
               const std::uint32_t nu = active_nodes[a];
               const RoutePlace& pu = graph.places[graph.nodes[nu].place];
-              graph_dijkstra (graph.nodes.size (),
-                              macro_edges,
-                              macro_adj,
-                              nu,
-                              true,
-                              dist,
-                              prev_edge,
-                              prev_node);
+              trips.route (nu);
+              const auto& dist = trips.distance;
               for (std::size_t b = a + 1; b < active_nodes.size (); ++b) {
                 const std::uint32_t nv = active_nodes[b];
                 if (!(dist[nv] < k_unreachable))
@@ -2894,28 +3298,18 @@ namespace moppe::terrain {
                    (1.0f + cr::pow (d_norm, 1.35f))) *
                   scale_factor[one];
 
-                std::uint32_t cur = nv;
-                while (cur != nu && prev_edge[cur] != no_route_node) {
-                  macro_edges[prev_edge[cur]].flux += demand;
-                  if (cur != nv)
-                    node_betweenness[cur] += demand;
-                  cur = prev_node[cur];
-                }
+                trips.trace (nv, [&] (auto ei, auto at) {
+                  macro_edges[ei].flux += demand;
+                  if (at != nv)
+                    node_betweenness[at] += demand;
+                });
               }
             }
 
+            if (final)
+              break;
             // Physarum / Levinson-Yerra conductance update.
-            scale_factor_t mean_flux = 0.0f * scale_factor[one];
-            std::size_t live_cnt = 0;
-            for (const GraphEdge& e : macro_edges)
-              if (e.alive) {
-                mean_flux += e.flux;
-                ++live_cnt;
-              }
-            mean_flux = live_cnt > 0
-                          ? std::max (mean_flux / static_cast<float> (live_cnt),
-                                      1e-4f * scale_factor[one])
-                          : 1.0f * scale_factor[one];
+            const auto mean_flux = mean_traffic (macro_edges);
             for (GraphEdge& e : macro_edges) {
               if (!e.alive)
                 continue;
@@ -2923,6 +3317,12 @@ namespace moppe::terrain {
               const scale_factor_t target =
                 std::clamp (cr::pow (rel, mu), 0.03f, 8.0f) * scale_factor[one];
               e.conductance = 0.55f * e.conductance + 0.45f * target;
+              // Dig once. Later trips pay distance and a surface
+              // penalty which falls as the road gains traffic.
+              const auto d = e.conductance.numerical_value_in (one);
+              e.travel_cost =
+                e.length_m *
+                (0.50f + 0.50f / (0.25f + 0.75f * cr::pow (d, 0.65f)));
             }
 
             // Alexandrian Center Precipitation (at rounds 3 and 6):
@@ -2945,7 +3345,8 @@ namespace moppe::terrain {
                 j_cands.push_back ({ node_betweenness[ni], ni });
               }
               std::sort (j_cands.begin (), j_cands.end (), [] (auto a, auto b) {
-                return a.first > b.first;
+                return a.first != b.first ? a.first > b.first
+                                          : a.second < b.second;
               });
               const std::size_t max_add =
                 quota (1.4f * scale_factor[one], 1, 8);
@@ -2982,44 +3383,206 @@ namespace moppe::terrain {
           }
         }
 
-        void prune (Edges& macro_edges, const Adjacency& macro_adj) const {
-          std::vector<std::uint32_t> order (macro_edges.size ());
-          for (std::uint32_t i = 0; i < macro_edges.size (); ++i)
-            order[i] = i;
-          std::sort (order.begin (),
-                     order.end (),
-                     [&] (std::uint32_t a, std::uint32_t b) {
-                       return macro_edges[a].flux < macro_edges[b].flux;
-                     });
-          scale_factor_t mean_flux = 0.0f * scale_factor[one];
-          for (const GraphEdge& e : macro_edges)
-            mean_flux += e.flux;
-          mean_flux = macro_edges.empty ()
-                        ? 1.0f * scale_factor[one]
-                        : mean_flux / static_cast<float> (macro_edges.size ());
-          const auto detour_cap =
-            options.loop_detour_threshold.numerical_value_in (one);
-          std::vector<meters_t> dist;
-          std::vector<std::uint32_t> pe, pn;
-          for (const std::uint32_t ei : order) {
-            GraphEdge& e = macro_edges[ei];
-            if (e.circuit || e.flux > 0.30f * mean_flux)
-              continue;
-            e.alive = false;
-            graph_dijkstra (graph.nodes.size (),
-                            macro_edges,
-                            macro_adj,
-                            e.u,
-                            false,
-                            dist,
-                            pe,
-                            pn);
-            // Restore if disconnecting or if the detour would exceed threshold.
-            if (!(dist[e.v] < k_unreachable) ||
-                dist[e.v] > detour_cap * e.length_m)
-              e.alive = true;
+        // Constrain the detour between actual destinations. A junction
+        // introduced by two proposals has no demand of its own. Treating
+        // each such split as a destination protects redundant slivers and
+        // can still strand a village at the far end of a chain of detours.
+        void prune (Edges& edges, const Adjacency& adj) const {
+          std::vector<std::uint32_t> places;
+          for (std::uint32_t i = 0; i < graph.nodes.size (); ++i)
+            if (graph.nodes[i].place != no_route_place ||
+                (!edges.empty () && edges.front ().circuit &&
+                 edges.front ().u == i))
+              places.push_back (i);
+          const auto mean = mean_traffic (edges);
+          for (auto& e : edges)
+            e.alive = e.circuit || e.flux > 0.30f * mean;
+
+          const auto cap = std::max (
+            1.0f, options.loop_detour_threshold.numerical_value_in (one));
+          Trips survey_all (survey, edges, adj), kept (survey, edges, adj);
+          std::vector<std::pair<meters_t, std::uint32_t>> nearby;
+          for (auto from : places) {
+            survey_all.route (from, Trips::Survey);
+            nearby.clear ();
+            for (auto to : places)
+              if (to > from && survey_all.distance[to] < k_unreachable)
+                nearby.emplace_back (survey_all.distance[to], to);
+            std::ranges::sort (nearby);
+            kept.route (from, Trips::Built);
+            for (const auto& [direct, to] : nearby) {
+              if (kept.distance[to] <= direct * cap)
+                continue;
+              survey_all.trace (
+                to, [&] (auto ei, auto) { edges[ei].alive = true; });
+              kept.route (from, Trips::Built);
+            }
           }
         }
+        // Pruning may leave a spur to a former fork, or split a single
+        // physical road into dozens of short links. Remove unsupported
+        // ends, then concatenate degree-two runs before assigning tiers.
+        void simplify (Edges& edges, Adjacency& adj) {
+          const auto seam = !edges.empty () && edges.front ().circuit
+                              ? edges.front ().u
+                              : no_route_node;
+          const auto fixed = [&] (std::uint32_t n) {
+            return n == seam || graph.nodes[n].place != no_route_place;
+          };
+          std::vector<std::uint32_t> leaves;
+          for (std::uint32_t i = 0; i < adj.size (); ++i) {
+            std::erase_if (adj[i], [&] (auto ei) { return !edges[ei].alive; });
+            if (adj[i].size () == 1 && !fixed (i))
+              leaves.push_back (i);
+          }
+          while (!leaves.empty ()) {
+            const auto u = leaves.back ();
+            leaves.pop_back ();
+            if (adj[u].empty ())
+              continue;
+            const auto i = adj[u].front ();
+            adj[u].clear ();
+            auto& e = edges[i];
+            e.alive = false;
+            const auto v = e.u == u ? e.v : e.u;
+            std::erase (adj[v], i);
+            if (adj[v].size () == 1 && !fixed (v))
+              leaves.push_back (v);
+          }
+
+          const auto through = [&] (auto i) {
+            return adj[i].size () == 2 && !fixed (i);
+          };
+          Edges built;
+          for (std::uint32_t i = 0; i < edges.size (); ++i) {
+            if (!edges[i].alive ||
+                (through (edges[i].u) && through (edges[i].v)))
+              continue;
+            GraphEdge run = std::move (edges[i]);
+            edges[i].alive = false;
+            if (through (run.u)) {
+              std::swap (run.u, run.v);
+              std::ranges::reverse (run.lattice_nodes);
+            }
+            auto flow = run.length_m * run.flux.numerical_value_in (one);
+            auto prev = i;
+            while (through (run.v)) {
+              const auto& incident = adj[run.v];
+              const auto next = incident[0] == prev ? incident[1] : incident[0];
+              auto& link = edges[next];
+              if (link.v == run.v) {
+                std::swap (link.u, link.v);
+                std::ranges::reverse (link.lattice_nodes);
+              }
+              run.v = link.v;
+              run.base_cost += link.base_cost;
+              run.travel_cost += link.travel_cost;
+              run.length_m += link.length_m;
+              flow += link.length_m * link.flux.numerical_value_in (one);
+              run.lattice_nodes.insert (run.lattice_nodes.end (),
+                                        link.lattice_nodes.begin () + 1,
+                                        link.lattice_nodes.end ());
+              link.alive = false;
+              prev = next;
+            }
+            if (run.u == run.v && !run.circuit)
+              continue;
+            run.flux =
+              static_cast<float> (flow / run.length_m) * scale_factor[one];
+            built.push_back (std::move (run));
+          }
+          edges = std::move (built);
+          // Retire survey nodes as well. A later footpath must not attach
+          // to a junction which the traffic model decided not to build.
+          std::vector<std::uint32_t> id (graph.nodes.size (), no_route_node);
+          for (const auto& e : edges)
+            id[e.u] = id[e.v] = 0;
+          std::size_t count = 0;
+          for (std::size_t i = 0; i < graph.nodes.size (); ++i) {
+            const auto& n = graph.nodes[i];
+            if (id[i] != no_route_node) {
+              id[i] = static_cast<std::uint32_t> (count);
+              graph.nodes[count++] = n;
+            }
+            lattice_to_node[lat.nearest_node (n.at)] = id[i];
+            if (n.place != no_route_place)
+              graph.places[n.place].node = id[i];
+          }
+          graph.nodes.resize (count);
+          adj.assign (count, {});
+          for (std::uint32_t i = 0; i < edges.size (); ++i) {
+            auto& e = edges[i];
+            e.u = id[e.u];
+            e.v = id[e.v];
+            adj[e.u].push_back (i);
+            if (e.u != e.v)
+              adj[e.v].push_back (i);
+          }
+        }
+        // Removing the other arms of a fork can concatenate pieces of
+        // two different proposals into a hairpin neither one contained.
+        // Re-survey such runs with the junctions fixed, leaving the rest
+        // of the network in place as an obstacle.
+        void check_bends (Edges& edges) const {
+          RoadDesign design (survey);
+          for (auto& run : edges) {
+            if (run.circuit)
+              continue;
+            const auto& original = run.lattice_nodes;
+            bool tight = false;
+            for (std::size_t i = 2; i < original.size (); ++i) {
+              const auto a = lat.direction (original[i - 2], original[i - 1]);
+              const auto b = lat.direction (original[i - 1], original[i]);
+              if (survey.bends.tight[a][b]) {
+                tight = true;
+                break;
+              }
+            }
+            if (!tight)
+              continue;
+            RoadLinks fixed (survey);
+            for (const auto& other : edges)
+              if (&other != &run)
+                fixed.trace (other.lattice_nodes);
+            for (std::size_t i = 0; i < lat.size (); ++i)
+              if (fixed.exits[i])
+                fixed.blocked[i] |=
+                  i == original.front ()
+                    ? fixed.exits[i]
+                    : std::numeric_limits<std::uint16_t>::max ();
+            auto candidate = original;
+            if (!(design.refine (candidate, -1, 6, fixed.blocked) <
+                  k_unreachable) ||
+                RoadLinks::conflict (lat, candidate))
+              continue;
+            const auto multiplier =
+              static_cast<float> (run.travel_cost / run.base_cost);
+            run.length_m = run.base_cost = 0.0f * u::m;
+            for (std::size_t i = 1; i < candidate.size (); ++i) {
+              const auto a = candidate[i - 1], b = candidate[i];
+              run.length_m += lat.distance (a, b);
+              run.base_cost += survey.cost (a, b, lat.direction (a, b));
+            }
+            run.travel_cost = run.base_cost * multiplier;
+            run.lattice_nodes = std::move (candidate);
+          }
+        }
+
+        void fit_roads () {
+          align_roads (graph);
+          for (std::size_t i = 0; i < graph.circuit_ways; ++i) {
+            auto& node = graph.nodes[graph.ways[i].from];
+            node.height = src.elevation_at (node.at);
+            if (node.place != no_route_place) {
+              auto& place = graph.places[node.place];
+              place.at = node.at;
+              place.height = node.height;
+            }
+          }
+          for (auto& way : graph.ways)
+            measure_way (way, src);
+        }
+
         std::vector<std::uint8_t> build_roads (const Edges& macro_edges,
                                                const Adjacency& macro_adj) {
           // The entire bus circuit stays paved, including low-traffic arcs.
@@ -3039,18 +3602,11 @@ namespace moppe::terrain {
             // Connect each major hub to its 2 nearest reachable major hubs
             // along lowest-impedance edges to form a coherent arterial
             // backbone.
-            std::vector<meters_t> dist;
-            std::vector<std::uint32_t> pe, pn;
+            Trips trips (survey, macro_edges, macro_adj);
             for (std::size_t i = 0; i < major_hubs.size (); ++i) {
               const std::uint32_t nu = major_hubs[i];
-              graph_dijkstra (graph.nodes.size (),
-                              macro_edges,
-                              macro_adj,
-                              nu,
-                              true,
-                              dist,
-                              pe,
-                              pn);
+              trips.route (nu);
+              const auto& dist = trips.distance;
               std::vector<std::pair<meters_t, std::uint32_t>> reach;
               for (std::size_t j = 0; j < major_hubs.size (); ++j) {
                 if (i != j && dist[major_hubs[j]] < k_unreachable)
@@ -3059,11 +3615,9 @@ namespace moppe::terrain {
               std::sort (reach.begin (), reach.end ());
               const std::size_t links =
                 std::min<std::size_t> (reach.size (), 2);
-              const auto pave = [&] (std::uint32_t cur) {
-                while (cur != nu && pe[cur] != no_route_node) {
-                  is_highway[pe[cur]] = true;
-                  cur = pn[cur];
-                }
+              const auto pave = [&] (std::uint32_t vertex) {
+                trips.trace (vertex,
+                             [&] (auto ei, auto) { is_highway[ei] = true; });
               };
               for (std::size_t k = 0; k < links; ++k)
                 pave (reach[k].second);
@@ -3083,24 +3637,30 @@ namespace moppe::terrain {
             }
           }
 
-          // Rank non-highway macro edges cleanly so the top ~58% form
-          // CountryRoads and the quieter ~42% form ForestTracks (guaranteed
-          // heavy-tailed ladder even when many side spurs share low flux).
+          // Class the quietest 42% of the remaining mileage as forest
+          // tracks. Never change the surface in the middle of a tied run.
           std::vector<std::size_t> non_hwy;
+          meters_t remaining = 0.0f * u::m;
           for (std::size_t ei = 0; ei < macro_edges.size (); ++ei)
-            if (macro_edges[ei].alive && !is_highway[ei])
+            if (macro_edges[ei].alive && !is_highway[ei]) {
               non_hwy.push_back (ei);
-          std::sort (non_hwy.begin (),
-                     non_hwy.end (),
-                     [&] (std::size_t a, std::size_t b) {
-                       if (macro_edges[a].flux != macro_edges[b].flux)
-                         return macro_edges[a].flux < macro_edges[b].flux;
-                       return macro_edges[a].length_m > macro_edges[b].length_m;
-                     });
-          std::vector<bool> is_forest_track (macro_edges.size (), false);
-          const std::size_t track_count = non_hwy.size () * 42 / 100;
-          for (std::size_t k = 0; k < track_count; ++k)
-            is_forest_track[non_hwy[k]] = true;
+              remaining += macro_edges[ei].length_m;
+            }
+          std::sort (non_hwy.begin (), non_hwy.end (), [&] (auto a, auto b) {
+            return macro_edges[a].flux != macro_edges[b].flux
+                     ? macro_edges[a].flux < macro_edges[b].flux
+                     : a < b;
+          });
+          auto target = 0.42f * remaining;
+          std::vector<bool> is_forest_track (macro_edges.size ());
+          scale_factor_t previous = 0.0f * scale_factor[one];
+          for (const auto ei : non_hwy) {
+            if (target <= 0.0f * u::m && macro_edges[ei].flux != previous)
+              break;
+            is_forest_track[ei] = true;
+            previous = macro_edges[ei].flux;
+            target -= macro_edges[ei].length_m;
+          }
 
           // Materialize surviving macro edges as RouteWays.
           std::vector<std::uint8_t> macro_wear (lat.size (), 0);
@@ -3122,18 +3682,15 @@ namespace moppe::terrain {
             if (e.circuit)
               ++graph.circuit_ways;
             way.flux = e.flux;
-            way.points = unwrap_and_smooth (lat,
-                                            e.lattice_nodes,
-                                            src,
-                                            way.loop,
-                                            tier == WayTier::Highway ? 3 : 2);
-            measure_way (way, src);
+            way.points =
+              unwrap_and_smooth (lat, e.lattice_nodes, src, false, 0);
             graph.ways.push_back (std::move (way));
 
             const std::uint8_t wval = tier == WayTier::ForestTrack ? 2 : 3;
             for (const std::size_t n : e.lattice_nodes)
               macro_wear[n] = std::max (macro_wear[n], wval);
           }
+          fit_roads ();
           return macro_wear;
         }
 
@@ -3162,7 +3719,7 @@ namespace moppe::terrain {
                 const meters_t d = torus_dist (w.points[i], p.at, src.period);
                 if (d < best_d) {
                   const std::size_t ln = lat.nearest_node (w.points[i]);
-                  if (lat.dry (ln) &&
+                  if (lattice_to_node[ln] == no_route_node && lat.dry (ln) &&
                       lat.steepness[ln] < 0.16f * terrain_slope[one]) {
                     best_d = d;
                     best_pt = w.points[i];
@@ -3207,7 +3764,8 @@ namespace moppe::terrain {
           const auto anchors = select_anchors ();
           auto jobs = route_neighbors (anchors);
           const auto backbone = route_backbone (anchors, jobs);
-          mark_junctions (anchors, jobs, backbone);
+          const auto links = join_roads (anchors, jobs, backbone);
+          mark_junctions (anchors, links, backbone);
           auto macro_edges = split_corridors (jobs, backbone);
           Adjacency macro_adj (graph.nodes.size ());
           for (std::uint32_t ei = 0; ei < macro_edges.size (); ++ei) {
@@ -3216,7 +3774,8 @@ namespace moppe::terrain {
               macro_adj[macro_edges[ei].v].push_back (ei);
           }
           reinforce (macro_edges, macro_adj);
-          prune (macro_edges, macro_adj);
+          simplify (macro_edges, macro_adj);
+          check_bends (macro_edges);
           auto wear = build_roads (macro_edges, macro_adj);
           place_trailheads ();
           return wear;
@@ -3241,6 +3800,69 @@ namespace moppe::terrain {
           macro_trail_grid.mire = lat.mire;
           macro_trail_grid.convivial_mult = lat.convivial_mult;
           macro_trail_grid.wear = std::move (macro_wear);
+          // A route may use an existing tread for free. Remember where
+          // those treads actually ended up after rounding, so a new path
+          // joins their centreline rather than the old grid point.
+          struct Contact {
+            std::size_t way;
+            plan_position_t at;
+            meters_t distance;
+          };
+          std::unordered_map<std::size_t, Contact> contacts;
+          const auto remember = [&] (std::size_t wi) {
+            for (const auto point : graph.ways[wi].points) {
+              const auto n = lat.nearest_node (point);
+              if (!macro_trail_grid.wear[n])
+                continue;
+              const auto d = torus_dist (point, lat.at (n), src.period);
+              const auto it = contacts.find (n);
+              if (it == contacts.end () || d < it->second.distance)
+                contacts.insert_or_assign (
+                  n, Contact { wi, wrap (point, lat.period), d });
+            }
+          };
+          for (std::size_t wi = 0; wi < graph.ways.size (); ++wi)
+            remember (wi);
+          const auto junction = [&] (std::size_t n) {
+            if (lattice_to_node[n] != no_route_node)
+              return lattice_to_node[n];
+            const auto idx = get_or_create_node (n, RouteNodeKind::Junction);
+            if (const auto it = contacts.find (n); it != contacts.end ()) {
+              graph.nodes[idx].at = it->second.at;
+              graph.nodes[idx].height = src.elevation_at (it->second.at);
+            }
+            return idx;
+          };
+          // Only the road survey can commission a forest track. An easy
+          // hike to a beach may follow the highway for miles, but the
+          // hiking pass must never lay a second carriageway along it.
+          const auto add_path = [&] (std::span<const std::size_t> leg,
+                                     std::uint32_t from,
+                                     std::uint32_t to,
+                                     scale_factor_t flux,
+                                     bool summit) {
+            if (leg.size () < 2 || from == to)
+              return;
+            RouteWay way;
+            way.from = from;
+            way.to = to;
+            way.flux = flux;
+            way.points = unwrap_and_smooth (lat, leg, src, false, 1);
+            auto& p = way.points;
+            p.front () =
+              nearest_image (graph.nodes[from].at, p.front (), lat.period);
+            p.back () =
+              nearest_image (graph.nodes[to].at, p.back (), lat.period);
+            measure_way (way, src);
+            const bool faint = summit && way.mean_grade > 0.15f * grade[one];
+            way.tier = faint ? WayTier::FaintPath : WayTier::Trail;
+            graph.ways.push_back (std::move (way));
+            for (const auto n : leg)
+              macro_trail_grid.wear[n] = std::max<std::uint8_t> (
+                macro_trail_grid.wear[n], faint ? 1 : 2);
+            remember (graph.ways.size () - 1);
+          };
+
           MountainWalkerParams trunk_p;
           trunk_p.designed_grade = 0.11f * grade[one];
           trunk_p.max_grade = 0.34f * grade[one];
@@ -3300,55 +3922,22 @@ namespace moppe::terrain {
             if (path.size () < 2)
               continue;
 
-            // Trim leading steps that already walk along road/trail tread,
-            // starting from the last worn junction cell (clean Y-junction
-            // branching!).
-            std::size_t branch_idx = 0;
-            for (std::size_t i = 0; i + 1 < path.size (); ++i) {
-              if (macro_trail_grid.wear[path[i]] >= 2)
-                branch_idx = i;
-              else
-                break;
-            }
-            std::vector<std::size_t> new_leg (path.begin () + branch_idx,
-                                              path.end ());
-            if (new_leg.size () < 2)
-              continue;
-
-            const std::uint32_t from_nid =
-              branch_idx == 0 ? best_src_n
-                              : get_or_create_node (new_leg.front (),
-                                                    RouteNodeKind::Junction);
-            const std::uint32_t to_nid =
+            // Build only the last approach, even if the walk left and
+            // rejoined the existing network on its way to the site.
+            std::size_t branch = 0;
+            for (std::size_t i = 1; i + 1 < path.size (); ++i)
+              if (contacts.contains (path[i]))
+                branch = i;
+            const auto from =
+              branch == 0 ? best_src_n : junction (path[branch]);
+            const auto to =
               get_or_create_node (goal_l, RouteNodeKind::Place, pi);
-
-            // Decide tier: gentle valley approaches to beaches/meadows can
-            // become ForestTracks; alpine/waterfall routes become Trails; steep
-            // summit spurs become FaintPaths.
-            WayTier tier = WayTier::Trail;
-            RouteWay way;
-            way.from = from_nid;
-            way.to = to_nid;
-            way.flux = graph.places[pi].attraction;
-            way.points = unwrap_and_smooth (lat, new_leg, src, false, 1);
-            measure_way (way, src);
-            if ((graph.places[pi].kind == PlaceKind::Beach ||
-                 graph.places[pi].kind == PlaceKind::Meadow ||
-                 graph.places[pi].kind == PlaceKind::LakeOutlet) &&
-                way.max_grade <= 0.13f * grade[one])
-              tier = WayTier::ForestTrack;
-            else if (graph.places[pi].kind == PlaceKind::Summit &&
-                     way.mean_grade > 0.15f * grade[one])
-              tier = WayTier::FaintPath;
-            way.tier = tier;
-            graph.ways.push_back (std::move (way));
-
-            const std::uint8_t mark = tier == WayTier::FaintPath ? 1 : 2;
-            for (const std::size_t n : new_leg)
-              macro_trail_grid.wear[n] =
-                std::max (macro_trail_grid.wear[n], mark);
+            add_path (std::span (path).subspan (branch),
+                      from,
+                      to,
+                      graph.places[pi].attraction,
+                      graph.places[pi].kind == PlaceKind::Summit);
           }
-
           // Stitch neighboring Sanctuaries, Passes, and Waterfalls into long-
           // distance ridge/valley trunk loops (Kungsleden-style thru-trails).
           std::vector<std::uint32_t> scenic_nodes;
@@ -3396,17 +3985,28 @@ namespace moppe::terrain {
               macro_trail_grid, la, lb, trunk_p, best_d * 4.2f);
             if (path.size () < 3)
               continue;
-            RouteWay way;
-            way.from = na;
-            way.to = best_nb;
-            way.tier = WayTier::Trail;
-            way.flux = 1.3f * scale_factor[one];
-            way.points = unwrap_and_smooth (lat, path, src, false, 1);
-            measure_way (way, src);
-            graph.ways.push_back (std::move (way));
-            for (const std::size_t n : path)
-              macro_trail_grid.wear[n] =
-                std::max<std::uint8_t> (macro_trail_grid.wear[n], 2);
+            std::size_t first = 0;
+            for (std::size_t k = 1; k <= path.size (); ++k) {
+              // Omit shared stretches between trailheads too.
+              if (k < path.size ()) {
+                const auto a = contacts.find (path[k - 1]),
+                           b = contacts.find (path[k]);
+                if (a == contacts.end () || b == contacts.end () ||
+                    a->second.way != b->second.way)
+                  continue;
+              }
+              if (k > first + 1) {
+                const auto from = first == 0 ? na : junction (path[first]);
+                const auto to =
+                  k == path.size () ? best_nb : junction (path[k - 1]);
+                add_path (std::span (path).subspan (first, k - first),
+                          from,
+                          to,
+                          1.3f * scale_factor[one],
+                          false);
+              }
+              first = k;
+            }
             ++trunk_links;
           }
           return std::move (macro_trail_grid.wear);
@@ -4151,6 +4751,9 @@ namespace moppe::terrain {
     planner.select_places (home_base, rivers);
     const auto t_centers = Clock::now ();
     auto road_wear = planner.plan_roads ();
+    // Release the 8 prices per cell before allocating trail search grids.
+    planner.survey.price.clear ();
+    planner.survey.price.shrink_to_fit ();
     const auto t_macro = Clock::now ();
     const auto wear = planner.trunk_trails (std::move (road_wear));
     if (options.generate_regional_trails)

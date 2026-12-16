@@ -135,10 +135,15 @@ namespace moppe::terrain {
                 std::vector<SurfaceElevation>& lower,
                 std::vector<SurfaceElevation>& upper,
                 grade_t grade,
-                bool loop = false) {
+                bool loop = false,
+                std::span<const grade_t> limits = {}) {
       const std::size_t n = along.size ();
       if (n < 2)
         return;
+      const auto allowed = [&] (std::size_t i) {
+        return rise (limits.empty () ? grade : limits[i],
+                     along[i] - along[i - 1]);
+      };
       const auto sync = [&] {
         if (!loop)
           return;
@@ -149,7 +154,7 @@ namespace moppe::terrain {
       for (int pass = 0; pass < passes; ++pass) {
         sync ();
         for (std::size_t i = 1; i < n; ++i) {
-          const ElevationChange climb = rise (grade, along[i] - along[i - 1]);
+          const ElevationChange climb = allowed (i);
           lower[i] = std::max (lower[i], lower[i - 1] - climb);
           upper[i] = std::min (upper[i], upper[i - 1] + climb);
         }
@@ -157,7 +162,7 @@ namespace moppe::terrain {
       for (int pass = 0; pass < passes; ++pass) {
         sync ();
         for (std::size_t i = n - 1; i-- > 0;) {
-          const ElevationChange climb = rise (grade, along[i + 1] - along[i]);
+          const ElevationChange climb = allowed (i + 1);
           lower[i] = std::max (lower[i], lower[i + 1] - climb);
           upper[i] = std::min (upper[i], upper[i + 1] + climb);
         }
@@ -165,68 +170,53 @@ namespace moppe::terrain {
       sync ();
     }
 
-    // A mean over `half` either way along the line, nearer the ends over
-    // less (or wrapped across the seam for a closed loop). Averaging keeps
-    // any bound on the grade, so the eased profile climbs no steeper than
-    // the one it eases.
+    // Average the piecewise-linear profile over a fixed length. Counting
+    // samples instead gives a short bend a disproportionate vote, and
+    // can double the slope as samples enter and leave the window.
     std::vector<SurfaceElevation>
     ease_profile (std::span<const meters_t> along,
                   std::span<const SurfaceElevation> values,
                   meters_t half,
-                  bool loop = false) {
-      const std::size_t n = values.size ();
+                  bool loop) {
+      const auto n = values.size ();
       if (n < 2)
         return { values.begin (), values.end () };
+      const auto reach =
+        std::min (half, 0.5f * (along.back () - along.front ()));
+      if (reach <= 0.0f * u::m)
+        return { values.begin (), values.end () };
       std::vector<SurfaceElevation> result (n);
-      if (loop) {
-        const meters_t total = along.back () - along.front ();
-        if (total <= 0.0f * u::m)
-          return { values.begin (), values.end () };
-        const int span = static_cast<int> (n - 1);
-        const meters_t reach = std::min (half, 0.5f * total);
-        const auto along_at = [&] (int k) {
-          const int q = k >= 0 ? k / span : -((-k + span - 1) / span);
-          const int r = k - q * span;
-          return along[static_cast<std::size_t> (r)] +
-                 total * static_cast<float> (q);
-        };
-        const auto value_at = [&] (int k) {
-          const int r = ((k % span) + span) % span;
-          return surface_elevation_value (values[static_cast<std::size_t> (r)]);
-        };
-        int first = 0;
-        while (first > -span &&
-               along_at (first - 1) >= along[0] - reach - 1e-3f * u::m)
-          --first;
-        int last = first;
-        double sum = 0.0;
-        for (int i = 0; i < span; ++i) {
-          const meters_t at = along[static_cast<std::size_t> (i)];
-          while (last < first + span &&
-                 along_at (last) <= at + reach + 1e-3f * u::m)
-            sum += value_at (last++);
-          while (first < last && along_at (first) < at - reach - 1e-3f * u::m)
-            sum -= value_at (first++);
-          result[static_cast<std::size_t> (i)] = surface_elevation_point (
-            static_cast<float> (sum / static_cast<double> (last - first)) *
-            u::m);
-        }
-        result[n - 1] = result[0];
-        return result;
-      }
-      std::size_t first = 0;
-      std::size_t last = 0;
-      // Metres above the datum, summed in double.
-      double sum = 0.0;
       for (std::size_t i = 0; i < n; ++i) {
-        const meters_t reach = std::min (
-          { half, along[i] - along.front (), along.back () - along[i] });
-        while (last < n && along[last] <= along[i] + reach + 1e-3f * u::m)
-          sum += surface_elevation_value (values[last++]);
-        while (first < last && along[first] < along[i] - reach - 1e-3f * u::m)
-          sum -= surface_elevation_value (values[first++]);
-        result[i] = surface_elevation_point (
-          static_cast<float> (sum / static_cast<double> (last - first)) * u::m);
+        ElevationChange shift {};
+        for (const bool back : { false, true }) {
+          auto j = i;
+          auto left = reach;
+          while (left > 0.0f * u::m) {
+            if (back ? j == 0 : j + 1 == n) {
+              if (!loop) {
+                // Extend the terminal level beyond the road.
+                shift +=
+                  (values[j] - values[i]) * static_cast<float> (left / reach);
+                break;
+              }
+              j = back ? n - 1 : 0;
+            }
+            const auto k = back ? j - 1 : j + 1;
+            const auto length = abs (along[k] - along[j]);
+            if (length > 0.0f * u::m) {
+              const auto take = std::min (left, length);
+              const auto end =
+                lerp (values[j],
+                      values[k],
+                      static_cast<float> (take / length) * blend_weight[one]);
+              shift += (midpoint (values[j], end) - values[i]) *
+                       static_cast<float> (take / reach);
+              left -= take;
+            }
+            j = k;
+          }
+        }
+        result[i] = values[i] + 0.5f * shift;
       }
       return result;
     }
@@ -245,6 +235,7 @@ namespace moppe::terrain {
                    std::span<const SurfaceElevation> junction_pins,
                    std::span<const SurfaceElevation> floors,
                    const RoadFormation& parameters,
+                   const std::vector<bool>& spanned,
                    bool loop = false) {
       const std::size_t n = ground.size ();
       const grade_t grade = parameters.maximum_grade;
@@ -315,14 +306,36 @@ namespace moppe::terrain {
         std::max (parameters.maximum_fill + 1.0f * u::m, 3.5f * u::m);
       const meters_t hard_cut_limit =
         std::max (parameters.maximum_cut + 7.5f * u::m, 11.5f * u::m);
+      // A deck has clearance beneath it instead of an embankment.
+      // Let a short hollow which can be spanned between its banks keep
+      // the same grade too. The formation below builds those spans.
+      auto span = spanned;
+      const auto high_fill = [&] (std::size_t k) {
+        return !finite (junction_pins[k]) &&
+               profile[k] > ground[k] + 1.25f * u::m;
+      };
+      for (std::size_t i = 0; i < n;) {
+        if (!high_fill (i)) {
+          ++i;
+          continue;
+        }
+        const auto first = i;
+        while (i < n && high_fill (i))
+          ++i;
+        if (first > 1 && i + 1 < n &&
+            along[i] - along[first - 1] <= parameters.longest_bridge)
+          std::fill (span.begin () + first, span.begin () + i, true);
+      }
+      const auto bank = [&] (std::size_t k) {
+        return span[k] ? above_all : ground[k] + hard_fill_limit;
+      };
       bool exceeds_envelope = false;
       for (std::size_t i = 0; i < n; ++i) {
         if (finite (pins[i]) || finite (junction_pins[i]))
           continue;
         const SurfaceElevation floor_i =
           finite (floors[i]) ? floors[i] : below_all;
-        const SurfaceElevation env_hi =
-          std::max (ground[i] + hard_fill_limit, floor_i);
+        const SurfaceElevation env_hi = std::max (bank (i), floor_i);
         const SurfaceElevation env_lo =
           std::max (ground[i] - hard_cut_limit, floor_i);
         if (profile[i] > env_hi + 0.05f * u::m ||
@@ -345,44 +358,44 @@ namespace moppe::terrain {
             const SurfaceElevation floor_i =
               finite (floors[i]) ? floors[i] : below_all;
             env_lo[i] = std::max (ground[i] - hard_cut_limit, floor_i);
-            env_hi[i] = std::max (ground[i] + hard_fill_limit, floor_i);
+            env_hi[i] = std::max (bank (i), floor_i);
           }
         }
+        // If two bounds require more climb than the road can make
+        // between them, their cones cross along that whole interval.
+        // Steepen only links inside such an interval. Otherwise a single
+        // difficult pass can set the grade for an entire bus circuit.
+        std::vector<grade_t> limits (n, grade);
+        auto r_lo = env_lo;
+        auto r_hi = env_hi;
+        cones (along, r_lo, r_hi, grade, loop);
         constexpr std::array<float, 6> relaxed_grades { 0.14f, 0.18f, 0.22f,
                                                         0.28f, 0.36f, 0.50f };
-        grade_t chosen_grade = grade;
-        std::vector<SurfaceElevation> r_lo;
-        std::vector<SurfaceElevation> r_hi;
         for (const float cand_val : relaxed_grades) {
           const grade_t cand = cand_val * moppe::grade[one];
           if (cand <= grade)
             continue;
+          const auto conflict = [&] (std::size_t i) {
+            return r_lo[i] > r_hi[i] + 1e-3f * u::m;
+          };
+          bool changed = false;
+          for (std::size_t i = 1; i < n; ++i)
+            if (conflict (i - 1) && conflict (i)) {
+              limits[i] = cand;
+              changed = true;
+            }
+          if (!changed)
+            break;
           r_lo = env_lo;
           r_hi = env_hi;
-          cones (along, r_lo, r_hi, cand, loop);
-          chosen_grade = cand;
-          bool feasible = true;
-          for (std::size_t i = 0; i < n; ++i)
-            if (r_lo[i] > r_hi[i] + 0.05f * u::m) {
-              feasible = false;
-              break;
-            }
-          if (feasible)
-            break;
+          cones (along, r_lo, r_hi, grade, loop, limits);
         }
-        if (chosen_grade > grade) {
-          std::vector<SurfaceElevation> g_lo (ground.begin (), ground.end ());
-          std::vector<SurfaceElevation> g_hi (ground.begin (), ground.end ());
-          cones (along, g_lo, g_hi, chosen_grade, loop);
-          for (std::size_t i = 0; i < n; ++i)
-            profile[i] = midpoint (g_lo[i], g_hi[i]);
-          profile = ease_profile (
-            along, profile, 0.5f * parameters.vertical_curve, loop);
+        {
           std::vector<SurfaceElevation> r_least (floors.begin (),
                                                  floors.end ());
           {
             std::vector<SurfaceElevation> unbounded (n, above_all);
-            cones (along, r_least, unbounded, chosen_grade, loop);
+            cones (along, r_least, unbounded, grade, loop, limits);
           }
           for (std::size_t i = 0; i < n; ++i) {
             profile[i] = std::clamp (profile[i],
@@ -402,7 +415,7 @@ namespace moppe::terrain {
                 rp_lo[i] = rp_hi[i] = target;
               }
             }
-            cones (along, rp_lo, rp_hi, chosen_grade, loop);
+            cones (along, rp_lo, rp_hi, grade, loop, limits);
             for (std::size_t i = 0; i < n; ++i) {
               profile[i] = rp_lo[i] <= rp_hi[i]
                              ? std::clamp (profile[i], rp_lo[i], rp_hi[i])
@@ -474,6 +487,79 @@ namespace moppe::terrain {
                     1.0f)
                 : 0.0f) *
              blend_weight[one];
+    }
+
+    // Drainage follows links between cells. A fixed stencil at the
+    // stations missed streams between widely spaced stations and, on
+    // coarse maps, put bridges over rivers 40 m down the hillside.
+    // Intersect each channel with the actual width of the road. Charge
+    // the closest station so the abutment search works in metres.
+    std::vector<square_meters_t>
+    crossed_streams (const FormationGround& ground,
+                     const DrainageGraph& drainage,
+                     std::span<const plan_position_t> points,
+                     meters_t tread,
+                     square_meters_t threshold) {
+      std::vector<square_meters_t> drains (points.size (),
+                                           square_meters_t::zero ());
+      // A receiver can lie one cell beyond its source, including across
+      // the world seam. Look in the road's own unwrapped chart.
+      const int pad_x =
+        1 + static_cast<int> (std::ceil (ground.steps_x (tread)));
+      const int pad_z =
+        1 + static_cast<int> (std::ceil (ground.steps_z (tread)));
+      const auto period = plan_extent (ground.width * ground.spacing_x,
+                                       ground.height * ground.spacing_z);
+      for (std::size_t i = 1; i < points.size (); ++i) {
+        const auto start = points[i - 1];
+        const auto step = points[i] - start;
+        const auto [x0, z0] = ground.nearest (start);
+        const auto [x1, z1] = ground.nearest (points[i]);
+        const auto side = [&] (plan_displacement_t p) {
+          return x_of (step) * z_of (p) - z_of (step) * x_of (p);
+        };
+        for (int z = std::min (z0, z1) - pad_z; z <= std::max (z0, z1) + pad_z;
+             ++z)
+          for (int x = std::min (x0, x1) - pad_x;
+               x <= std::max (x0, x1) + pad_x;
+               ++x) {
+            const auto cell = ground.cell (x, z);
+            const auto area = drainage.contributing_area_at (cell);
+            if (area < threshold)
+              continue;
+
+            const auto source =
+              plan_position (x * ground.spacing_x, z * ground.spacing_z);
+            auto offset = source - start;
+            if (cell < drainage.receiver.size ()) {
+              const auto next = drainage.receiver[cell];
+              if (next != no_cell && next != cell) {
+                const auto downstream = plan_position (
+                  static_cast<int> (next % ground.width) * ground.spacing_x,
+                  static_cast<int> (next / ground.width) * ground.spacing_z);
+                const auto link = torus_offset (source, downstream, period);
+                // Zero signed distance on the road line, clamped to
+                // the stream segment for channels grazing the verge.
+                const auto delta = side (link);
+                if (delta != square_meters_t::zero ()) {
+                  const auto t = std::clamp (
+                    (-side (offset) / delta).numerical_value_in (one),
+                    0.0f,
+                    1.0f);
+                  offset += link * t;
+                }
+              }
+            }
+            const auto at =
+              nearest_along (-offset, step).numerical_value_in (one);
+            const auto gap = offset - step * at;
+            if (dot (gap, gap) <= tread * tread) {
+              auto& peak = drains[at < 0.5f ? i - 1 : i];
+              peak = std::max (peak, area);
+            }
+          }
+      }
+      return drains;
     }
 
     // Torus-wrapped bucket grid indexing earlier solved roads so junction and
@@ -710,12 +796,11 @@ namespace moppe::terrain {
         claim_index[c.cell] = 0;
       claims.clear ();
       std::vector<std::vector<meters_t>> road_along (network.roads.size ());
-      const meters_t grid_spacing =
-        std::max (ground.spacing_x, ground.spacing_z);
-      const meters_t formation_width = std::max (tread, 1.01f * grid_spacing);
+      // Only pin treads which touch. On a coarse heightfield a terrain
+      // sample can be twenty metres across, several lanes away.
+      const meters_t cross_junction_reach = 2.0f * tread;
       const meters_t end_junction_reach =
-        std::max (formation_width + 1.5f * u::m, 6.0f * u::m);
-      const meters_t cross_junction_reach = formation_width;
+        std::max (cross_junction_reach, 6.0f * u::m);
       EarlierRoadIndex earlier_roads (period, end_junction_reach + 2.0f * u::m);
       // The profiles, in order.
       for (std::size_t r = 0; r < network.roads.size (); ++r) {
@@ -734,20 +819,16 @@ namespace moppe::terrain {
           road.heights = std::move (natural);
           continue;
         }
-        std::vector<SurfaceElevation> pins (n, above_all);
+        // A bridge or a pipe sets minimum clearance. Treating its top as
+        // an exact height made the road dive into every narrow ravine.
+        std::vector<SurfaceElevation> floors (n, below_all);
 
-        // The rivers it bridges. A river's line is a cell wide and the
-        // points four metres apart, so each point reads the most any cell
-        // within two of it drains.
-        std::vector<square_meters_t> drains (n, 0.0f * u::m * u::m);
-        for (std::size_t i = 0; i < n; ++i) {
-          const auto [cx, cz] = ground.nearest (road.points[i]);
-          for (int dz = -2; dz <= 2; ++dz)
-            for (int dx = -2; dx <= 2; ++dx)
-              drains[i] = std::max (
-                drains[i],
-                drainage.contributing_area_at (ground.cell (cx + dx, cz + dz)));
-        }
+        const auto drains = crossed_streams (
+          ground,
+          drainage,
+          road.points,
+          tread,
+          std::min (parameters.culvert_area, parameters.bridge_area));
         road.bridges.clear ();
         for (std::size_t i = 0; i < n;) {
           if (drains[i] < parameters.bridge_area) {
@@ -869,13 +950,13 @@ namespace moppe::terrain {
           const SurfaceElevation to = std::max (deck, natural[bridge.last]);
           const meters_t span = along[bridge.last] - along[bridge.first];
           for (std::size_t k = bridge.first; k <= bridge.last; ++k)
-            pins[k] = lerp (from,
-                            to,
-                            (span > 0.0f * u::m
-                               ? ((along[k] - along[bridge.first]) / span)
-                                   .numerical_value_in (one)
-                               : 0.0f) *
-                              blend_weight[one]);
+            floors[k] = lerp (from,
+                              to,
+                              (span > 0.0f * u::m
+                                 ? ((along[k] - along[bridge.first]) / span)
+                                     .numerical_value_in (one)
+                                 : 0.0f) *
+                                blend_weight[one]);
           ++result.bridges;
         }
         // Each stretch over smaller water, a stream or a pond, is an
@@ -887,36 +968,18 @@ namespace moppe::terrain {
         for (const RoadBridge& bridge : road.bridges)
           for (std::size_t k = bridge.first; k <= bridge.last; ++k)
             spanned[k] = true;
-        const auto water_at = [&] (std::size_t k) {
-          const auto [cx, cz] = ground.nearest (road.points[k]);
-          const std::size_t here = ground.cell (cx, cz);
-          meters_t depth = standing (here);
-          square_meters_t area = drainage.contributing_area_at (here);
-          for (int dz = -1; dz <= 1; ++dz)
-            for (int dx = -1; dx <= 1; ++dx) {
-              const square_meters_t a =
-                drainage.contributing_area_at (ground.cell (cx + dx, cz + dz));
-              if (a >= parameters.culvert_area && depth <= 1e-3f * u::m)
-                depth = std::max (depth, river_depth (a));
-              area = std::max (area, a);
-            }
-          return std::pair (depth, area);
+        const auto pond = [&] (std::size_t k) {
+          return standing (ground.nearest_cell (road.points[k]));
         };
-        // Points lie four metres apart on a two-metre lattice, so a
-        // one-cell stream can pass between two points without landing on
-        // either's nearest cell; check the cell and its eight neighbours
-        // for streams, while standing water beside the road is handled by
-        // `floors` below.
         const auto crosses_near = [&] (std::size_t k) {
-          const auto [cx, cz] = ground.nearest (road.points[k]);
-          if (standing (ground.cell (cx, cz)) > 1e-3f * u::m)
-            return true;
-          for (int dz = -1; dz <= 1; ++dz)
-            for (int dx = -1; dx <= 1; ++dx)
-              if (drainage.contributing_area_at (
-                    ground.cell (cx + dx, cz + dz)) >= parameters.culvert_area)
-                return true;
-          return false;
+          return pond (k) > 1e-3f * u::m ||
+                 drains[k] >= parameters.culvert_area;
+        };
+        const auto depth_at = [&] (std::size_t k) {
+          const auto depth = pond (k);
+          return depth <= 1e-3f * u::m && drains[k] >= parameters.culvert_area
+                   ? river_depth (drains[k])
+                   : depth;
         };
         for (std::size_t i = 0; i < n;) {
           if (spanned[i] || !crosses_near (i)) {
@@ -930,11 +993,10 @@ namespace moppe::terrain {
           SurfaceElevation surface = below_all;
           square_meters_t drains_most = 0.0f * u::m * u::m;
           for (std::size_t k = i; k <= j; ++k) {
-            const auto [depth, area] = water_at (k);
             if (natural[k] < natural[lowest])
               lowest = k;
-            surface = std::max (surface, natural[k] + depth);
-            drains_most = std::max (drains_most, area);
+            surface = std::max (surface, natural[k] + depth_at (k));
+            drains_most = std::max (drains_most, drains[k]);
           }
           const meters_t diameter = std::clamp (
             1.2f * river_depth (drains_most), 0.6f * u::m, 1.8f * u::m);
@@ -942,11 +1004,11 @@ namespace moppe::terrain {
             natural[lowest] + diameter + 0.3f * u::m;
           const bool level = along[j] - along[i] <= 40.0f * u::m;
           for (std::size_t k = i; k <= j; ++k)
-            pins[k] = level
-                        ? std::max (surface + parameters.freeboard, pipe_top)
-                        : std::max (natural[k] + water_at (k).first +
-                                      parameters.freeboard,
-                                    natural[k] + 0.9f * u::m);
+            floors[k] =
+              level
+                ? std::max (surface + parameters.freeboard, pipe_top)
+                : std::max (natural[k] + depth_at (k) + parameters.freeboard,
+                            natural[k] + 0.9f * u::m);
           road.culverts.push_back (
             { static_cast<std::uint32_t> (lowest), natural[lowest], diameter });
           i = j + 1;
@@ -968,12 +1030,6 @@ namespace moppe::terrain {
         }
         // The loop's ends are one point, sharing any pin.
         if (road.loop && n >= 2) {
-          if (finite (pins[0]) && finite (pins[n - 1]))
-            pins[0] = pins[n - 1] = std::max (pins[0], pins[n - 1]);
-          else if (finite (pins[0]))
-            pins[n - 1] = pins[0];
-          else if (finite (pins[n - 1]))
-            pins[0] = pins[n - 1];
           if (finite (junction_pins[0]) && finite (junction_pins[n - 1]))
             junction_pins[0] = junction_pins[n - 1] =
               midpoint (junction_pins[0], junction_pins[n - 1]);
@@ -987,14 +1043,13 @@ namespace moppe::terrain {
         // let in when the formation cuts that bank down. It also holds clear
         // of nearby running river stage so painted channels do not spill onto
         // the carriageway, and of any closed hollow flooded by a prior pass.
-        std::vector<SurfaceElevation> floors (n, below_all);
         {
           const bool has_extra = !extra_water.empty ();
           for (std::size_t i = 0; i < n; ++i) {
             if (spanned[i])
               continue;
             const auto [cx, cz] = ground.nearest (road.points[i]);
-            SurfaceElevation floor_i = below_all;
+            SurfaceElevation floor_i = floors[i];
             const SurfaceElevation nat_i = natural[i];
             for (const FloorOffset& off : floor_offsets) {
               int wx = cx + off.dx;
@@ -1031,6 +1086,7 @@ namespace moppe::terrain {
             floors[i] = floor_i;
           }
         }
+        std::vector<SurfaceElevation> pins (n, above_all);
         // A turning place is level, and so is the road for the pad's length
         // before it. Clamp its level into the feasible cone of the road's hard
         // pins (junctions, bridges, culverts) so a high hillside dead end
@@ -1102,8 +1158,14 @@ namespace moppe::terrain {
         }
         if (road.loop && n >= 2)
           floors[0] = floors[n - 1] = std::max (floors[0], floors[n - 1]);
-        road.heights = solve_profile (
-          along, natural, pins, junction_pins, floors, parameters, road.loop);
+        road.heights = solve_profile (along,
+                                      natural,
+                                      pins,
+                                      junction_pins,
+                                      floors,
+                                      parameters,
+                                      spanned,
+                                      road.loop);
         // Promote deep stream/ravine crossings (too tall for a pipe culvert,
         // or sailing > 3.5 m over a gorge) to real timber bridges so the road
         // spans the canyon cleanly instead of erecting a sheer grass dam wall
@@ -1507,11 +1569,10 @@ namespace moppe::terrain {
           any_flooded = true;
           if (extra_water.empty ())
             extra_water.assign (domain.size (), below_all);
-          for (int dz = -2; dz <= 2; ++dz)
-            for (int dx = -2; dx <= 2; ++dx) {
-              const std::size_t c = ground.cell (cx + dx, cz + dz);
-              extra_water[c] = std::max (extra_water[c], level);
-            }
+          // The freeboard check already searches around the tread. Spreading
+          // this reading another two cells would raise a road in the next
+          // valley to this pond's level on a coarse heightfield.
+          extra_water[cell] = std::max (extra_water[cell], level);
         }
       }
       if (!any_flooded)
