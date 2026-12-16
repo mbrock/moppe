@@ -721,6 +721,50 @@ MOPPE_TEST (rider_waits_for_a_crossing_bus_then_resumes_on_the_same_line) {
   MOPPE_CHECK (limit (5.f * u::m / u::s) == bus.speed);
 }
 
+MOPPE_TEST (a_cow_pivots_along_the_bank_before_the_rider_resumes) {
+  using namespace game;
+  const auto here = position (Vec3 (100, 20, 17));
+  const auto aim = plan_position (100, 32);
+  const Presence rider { .position = here, .machine = true };
+  const AnimalGround bank {
+    .ground =
+      [] (plan_position_t) {
+        return terrain::surface_elevation_point (20.f * u::m);
+      },
+    .dry = [] (plan_position_t p) { return z_of (p) <= 20.f * u::m; },
+    .pasture = [] (plan_position_t) { return Pasture {}; },
+  };
+  // The cow faces the water. Its chosen escape runs along the bank,
+  // but no forward step is safe until it has turned through 90 degrees.
+  Animals herd;
+  herd.rebuild (
+    { .herds = { Herd {} },
+      .animals = { Animal { .species = Species::cow,
+                            .position = position (Vec3 (100, 20, 20)),
+                            .doing = Animal::Doing::fleeing,
+                            .left = 8.f * u::s,
+                            .goal = plan_position (110, 20),
+                            .threat = here,
+                            .fright = 1.f * proportion[one] } } });
+  const auto limit = [&] {
+    return traffic_limit (
+      {}, Machine::bike, here, aim, {}, {}, { herd.animals (), {} });
+  };
+  MOPPE_CHECK (limit () == speed_t {});
+  constexpr auto dt = 1.f * u::s / 120.f;
+  for (int step = 0; step < 3 * 120; ++step) {
+    const auto at = plan (herd.animals ().front ().position);
+    herd.step (bank, std::span (&rider, 1), here, 30.f * u::m, dt);
+    const auto next = plan (herd.animals ().front ().position);
+    MOPPE_CHECK (bank.dry (next));
+    MOPPE_CHECK (length (next - at) <=
+                 traits (Species::cow).run * dt + .001f * u::m);
+    if (step < 60)
+      MOPPE_CHECK (limit () == speed_t {});
+  }
+  MOPPE_CHECK (!limit ());
+}
+
 MOPPE_TEST (a_deer_crossing_the_seam_holds_the_rider_until_the_lane_clears) {
   using namespace game;
   const auto period = plan_extent (800.f * u::m, 800.f * u::m);

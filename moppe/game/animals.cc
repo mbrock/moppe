@@ -1124,11 +1124,15 @@ namespace moppe::game {
           a.gait += (a.speed * dt / stride).numerical_value_in (one) *
                     isq::rotation[one];
         } else {
-          // Water or a crag ahead: it stops and thinks again.
+          // At water or a crag a fleeing animal must be able to pivot
+          // in place. Only abandon the escape if it is still blocked
+          // once facing that way, or every step interrupts the turn.
           a.speed = {};
-          a.goal = plan (a.position);
-          if (a.doing == Doing::fleeing)
-            a.doing = Doing::alert, a.left = 2.0f * u::s;
+          if (a.doing != Doing::fleeing || abs (off) <= turn_rate * dt) {
+            a.goal = plan (a.position);
+            if (a.doing == Doing::fleeing)
+              a.doing = Doing::alert, a.left = 2.0f * u::s;
+          }
         }
       }
       a.position = on_ground (plan (a.position), g);
