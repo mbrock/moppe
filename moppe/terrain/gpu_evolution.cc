@@ -905,6 +905,14 @@ namespace moppe::terrain {
     }
   }
 
+  bool orogeny_storage_fits (const nhal::DeviceInfo& device,
+                             std::size_t cells) noexcept {
+    // Material and each of the two rake buffers bind the full grid at
+    // 16 bytes per cell, even when earlier steps run at coarser levels.
+    const auto limit = device.max_storage_buffer_range;
+    return !limit || cells <= limit / sizeof (Material);
+  }
+
   LocalEvolutionBudget
   evolve_gpu (Device& device,
               const OrogenyShaders& shader_code,
@@ -920,6 +928,15 @@ namespace moppe::terrain {
       return {};
     if (d.width () < 3 || d.height () < 3 || d.size () > (1u << 26))
       throw std::invalid_argument ("unsupported GPU evolution domain or time");
+
+    // Allow the caller to choose CPU evolution before compiling pipelines
+    // or allocating the pyramid and its scratch buffers.
+    const auto info = device.info ();
+    if (!orogeny_storage_fits (info, d.size ()))
+      throw std::runtime_error (
+        "terrain needs a " + std::to_string (d.size () * sizeof (Material)) +
+        "-byte storage binding, " + info.backend + " allows " +
+        std::to_string (info.max_storage_buffer_range));
 
     OrogenyPipelines pipelines (device, shader_code);
 

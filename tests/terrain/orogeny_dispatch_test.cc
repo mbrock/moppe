@@ -10,6 +10,20 @@
 #include <cstdint>
 #include <span>
 
+MOPPE_TEST (orogeny_checks_the_largest_storage_binding_before_allocation) {
+  using namespace moppe;
+  constexpr auto desktop = 4096u * 4096u;
+  nhal::DeviceInfo info;
+  MOPPE_CHECK (terrain::orogeny_storage_fits (info, desktop));
+  info.max_storage_buffer_range = 128u << 20;
+  MOPPE_CHECK (terrain::orogeny_storage_fits (info, 2048u * 2048u));
+  MOPPE_CHECK (!terrain::orogeny_storage_fits (info, desktop));
+  info.max_storage_buffer_range = (256u << 20) - 1;
+  MOPPE_CHECK (!terrain::orogeny_storage_fits (info, desktop));
+  ++info.max_storage_buffer_range;
+  MOPPE_CHECK (terrain::orogeny_storage_fits (info, desktop));
+}
+
 // Exercise the indirect dispatch writer with lists as large as the
 // desktop world without allocating a 4096-square terrain in CI.
 MOPPE_TEST (orogeny_buckets_fit_portable_dispatch_dimensions) {

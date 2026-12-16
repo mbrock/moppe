@@ -7,6 +7,7 @@
 #include <moppe/nhal/nhal.hh>
 #include <moppe/terrain/local_evolution.hh>
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 
@@ -20,6 +21,11 @@ namespace moppe::terrain {
   // Platform-specific headless compute device and embedded shader bundle.
   std::unique_ptr<nhal::Device> create_orogeny_device ();
   const OrogenyShaders& orogeny_shaders ();
+
+  // Whether the solver can bind its largest grid on this device. This
+  // checks single binding limits, independent of available memory.
+  bool orogeny_storage_fits (const nhal::DeviceInfo& device,
+                             std::size_t cells) noexcept;
 
   // Runs the portable FastFlow orogeny solver on `device` with `shaders`.
   LocalEvolutionBudget

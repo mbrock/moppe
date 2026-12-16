@@ -327,7 +327,11 @@ namespace moppe::nhal {
       }
 
       DeviceInfo info () const override {
-        return { "Vulkan", m_adapter, frames_in_flight };
+        return { "Vulkan",
+                 m_adapter,
+                 frames_in_flight,
+                 true,
+                 m_limits.maxStorageBufferRange };
       }
 
 #ifdef MOPPE_VULKAN_RAY_QUERY

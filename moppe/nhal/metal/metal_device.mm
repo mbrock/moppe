@@ -253,7 +253,11 @@ namespace moppe::nhal {
       }
 
       DeviceInfo info () const override {
-        return { "Metal 4", m_device.name.UTF8String, frames_in_flight };
+        return { "Metal 4",
+                 m_device.name.UTF8String,
+                 frames_in_flight,
+                 true,
+                 m_device.maxBufferLength };
       }
 
 #if !TARGET_OS_SIMULATOR

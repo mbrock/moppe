@@ -15,6 +15,7 @@
 MOPPE_TEST (vulkan_many_buffers_keep_their_bytes_across_handle_reuse) {
   using namespace moppe::nhal;
   auto device = create_vulkan_device ({}, 16, 16, Format::rgba8_unorm);
+  MOPPE_CHECK (device->info ().max_storage_buffer_range > 0);
   constexpr std::size_t count = 12288;
   std::vector<Buffer> tiles;
   for (std::size_t i = 0; i < count; ++i)

@@ -244,6 +244,9 @@ namespace moppe::nhal {
     // from zero (Direct3D 12). Where they do, a renderer draws part of a
     // buffer by its first vertex; elsewhere, by binding the buffer from it.
     bool indices_count_from_first = true;
+    // Maximum bytes in one storage buffer binding. Zero when unreported.
+    // A device can allocate a buffer larger than it can bind in one range.
+    std::uint64_t max_storage_buffer_range = 0;
   };
 
   // A nonblocking snapshot between frames, for hosts that schedule their

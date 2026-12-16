@@ -397,7 +397,9 @@ namespace moppe::nhal {
       }
 
       DeviceInfo info () const override {
-        return { "WebGPU", m_adapter, 1, true };
+        return {
+          "WebGPU", m_adapter, 1, true, m_limits.maxStorageBufferBindingSize
+        };
       }
 
       // -- resources --------------------------------------------------
