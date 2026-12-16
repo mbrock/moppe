@@ -3,6 +3,7 @@
 #include <moppe/correct_math.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/parallel.hh>
+#include <moppe/render/apple.hh>
 
 #include <algorithm>
 #include <array>
@@ -234,7 +235,8 @@ namespace moppe::render {
                       scale_factor_t tilt_x,
                       scale_factor_t tilt_y,
                       ForestSpecies species) noexcept {
-        const bool rounded = species == ForestSpecies::FellBirch;
+        const bool rounded = species == ForestSpecies::FellBirch ||
+                             species == ForestSpecies::Apple;
         const scale_factor_t ca = as_s (cos (angle));
         const scale_factor_t sa = as_s (sin (angle));
         const proportion_t pad = std::max (len, width) * 1.18f;
@@ -666,6 +668,93 @@ namespace moppe::render {
       }
     }
 
+    // An apple shoot bears rosettes of oval leaves on short spurs. In
+    // spring the high end of the hue channel carries pink buds, pale
+    // petals and the yellow centres of the open flowers.
+    void paint_apple_tile (TileCanvas& c, std::uint32_t variant) {
+      AtlasRng rng (0xa991eu + variant * 8713u);
+      const bool bloom = apple_season () == AppleSeason::Spring;
+      const auto bend = rng.range_s (as_s (-0.09f), as_s (0.09f));
+      auto point = [] (AtlasPoint p, radians_t angle, proportion_t reach) {
+        return AtlasPoint { p.u + reach * cos (angle),
+                            p.v + reach * sin (angle) };
+      };
+      auto flower = [&] (AtlasPoint p, radians_t phase, proportion_t r) {
+        const int extent = int (pval (r) * tile_side) + 2;
+        const int cx = int (pval (p.u) * tile_side);
+        const int cy = int (pval (p.v) * tile_side);
+        for (int y = -extent; y <= extent; ++y) {
+          for (int x = -extent; x <= extent; ++x) {
+            const auto a = cr::atan2 (float (y), float (x)) * u::rad;
+            const auto d = as_p (cr::hypot (float (x), float (y)) / tile_side);
+            const bool bud = r < as_p (0.023f);
+            const auto edge =
+              bud ? r * 0.79f : r * (0.84f + 0.16f * cos (5 * (a - phase)));
+            const auto hue = bud             ? as_p (0.72f)
+                             : d < r * 0.23f ? one_p
+                                             : as_p (0.91f) - d * 3.6f;
+            c.blend_at (cx + x,
+                        cy + y,
+                        clamp_p (0.5f + pval (edge - d) * tile_side),
+                        as_p (0.89f),
+                        hue,
+                        zero_p,
+                        as_s (0.04f * x),
+                        as_s (0.04f * y),
+                        one_p,
+                        as_p (0.76f));
+          }
+        }
+      };
+      AtlasPoint prev { half_p, as_p (0.04f) };
+      for (int i = 0; i < 10; ++i) {
+        const auto v =
+          as_p (0.12f + 0.076f * i) + rng.range_p (zero_p, as_p (0.037f));
+        const AtlasPoint root {
+          half_p + as_p (sval (bend) * sin (pval (v) * half_turn)), v
+        };
+        c.draw_twig (prev,
+                     root,
+                     as_p (0.011f) - v * 0.007f,
+                     as_p (0.010f) - v * 0.007f,
+                     half_p,
+                     one_p);
+        prev = root;
+        const auto angle =
+          half_turn * 0.5f +
+          (i % 2 ? 1 : -1) * rng.range_rad (0.87f * u::rad, 1.42f * u::rad);
+        const auto tip =
+          point (root, angle, rng.range_p (as_p (0.19f), as_p (0.34f)));
+        c.draw_twig (root, tip, as_p (0.006f), as_p (0.002f), half_p, one_p);
+        for (int j = 0; j < 3; ++j) {
+          const auto t =
+            rng.range_p (as_p (0.21f), as_p (0.34f)) + as_p (0.33f * j);
+          const AtlasPoint spur { root.u + (tip.u - root.u) * pval (t),
+                                  root.v + (tip.v - root.v) * pval (t) };
+          const auto phase = rng.range_rad (0.0f * u::rad, half_turn);
+          for (int k = 0; k < 5; ++k) {
+            const auto len = rng.range_p (as_p (0.066f), as_p (0.108f)) *
+                             (bloom ? 0.74f : 1.0f);
+            const auto spread = rng.range_rad (-0.42f * u::rad, 0.42f * u::rad);
+            c.draw_leaf (spur,
+                         phase + k * 0.4f * half_turn + spread,
+                         len,
+                         len * 0.64f,
+                         rng.range_p (as_p (0.18f), as_p (0.48f)),
+                         as_p (0.70f + 0.13f * j),
+                         bend,
+                         as_s (0.22f),
+                         ForestSpecies::Apple);
+          }
+          if (bloom && j != 0)
+            for (int k = 0; k < 3; ++k)
+              flower (point (spur, phase + k * 2.1f * u::rad, as_p (0.031f)),
+                      phase,
+                      rng.range_p (as_p (0.021f), as_p (0.036f)));
+        }
+      }
+    }
+
     void paint_spruce_tile (TileCanvas& c, std::uint32_t variant) {
       AtlasRng rng (0x7201u + variant * 5867u);
       const scale_factor_t bend =
@@ -934,6 +1023,8 @@ namespace moppe::render {
       return 3u;
     case ForestSpecies::Oak:
       return 4u;
+    case ForestSpecies::Apple:
+      return 5u;
     case ForestSpecies::Snag:
       return 0u;
     }
@@ -969,6 +1060,8 @@ namespace moppe::render {
           paint_pine_tile (canvas, tx);
         else if (ty == 3u)
           paint_broadleaf_tile (canvas, tx, ForestSpecies::FellBirch);
+        else if (ty == 5u)
+          paint_apple_tile (canvas, tx);
         else
           paint_broadleaf_tile (canvas, tx, ForestSpecies::Oak);
         canvas.dilate_transparent (10);

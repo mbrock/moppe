@@ -859,6 +859,13 @@ build, test, and change the code; read this when working on a feature.
   A compute pass culls individual trees and counts the indirect draws by
   species, variant and [detail tier](nhal.md#forest-detail-and-shadows).
   All share one index buffer.
+- Look for apple trees beside kept farmhouses, in short rows behind them
+  and occasionally on grazed meadow edges. Their low forks carry ripe
+  apples by default. To stage [the same garden](../tools/apple.shots), set
+  `MOPPE_APPLE_SEASON` at launch to `spring` (pink buds and blossom),
+  `summer` (small green fruit), `autumn` (ripening fruit and turning leaves)
+  or `winter` (bare spurs). Only the apple trees change. The game clock
+  advances the day, not the season.
 - The hiker in `models/hiker.blend` wears Krisjanis's blue shirt, navy
   cap, cargo shorts, hiking boots and canvas pack. The fitted shirt has
   rolled sleeves, a split hem and an open collar. Press `Y` to add a

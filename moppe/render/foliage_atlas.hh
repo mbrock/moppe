@@ -17,6 +17,7 @@ namespace moppe::render {
   //   Row 2: Scots pine (Pinus sylvestris) tufted needle rosettes on forks
   //   Row 3: Fell birch (Betula pubescens) compact subalpine leaf clusters
   //   Row 4: Pedunculate oak (Quercus robur) lobed leaves on short spurs
+  //   Row 5: Apple (Malus domestica) rosettes with spring blossom
   //
   // Two RGBA8 mipmapped textures with per-tile coverage-preserving alpha mips
   // and edge color dilation:

@@ -1,3 +1,4 @@
+#include <moppe/render/apple.hh>
 #include <moppe/render/crown_atlas.hh>
 #include <moppe/render/flower_meshes.hh>
 #include <moppe/render/foliage_atlas.hh>
@@ -21,7 +22,8 @@ namespace {
   constexpr std::array<ForestSpecies, render::forest_species_count>
     all_species { ForestSpecies::Broadleaf, ForestSpecies::Conifer,
                   ForestSpecies::Pine,      ForestSpecies::FellBirch,
-                  ForestSpecies::Snag,      ForestSpecies::Oak };
+                  ForestSpecies::Snag,      ForestSpecies::Oak,
+                  ForestSpecies::Apple };
 }
 
 MOPPE_TEST (tree_archetypes_are_bit_identical_across_calls) {
@@ -80,6 +82,7 @@ MOPPE_TEST (tree_archetypes_fit_uint32_with_valid_normals_and_bounds) {
 
         meters_t y_min = 100.0f * u::m;
         meters_t y_max = -100.0f * u::m;
+        bool fruit = false;
         for (std::uint32_t k = 0; k < slice.index_count; k += 3) {
           const std::uint32_t ia = lib.indices[slice.first_index + k];
           const std::uint32_t ib = lib.indices[slice.first_index + k + 1];
@@ -88,6 +91,10 @@ MOPPE_TEST (tree_archetypes_fit_uint32_with_valid_normals_and_bounds) {
           MOPPE_CHECK (ib < lib.vertices.size ());
           MOPPE_CHECK (ic < lib.vertices.size ());
           MOPPE_CHECK (ia != ib && ib != ic && ia != ic);
+          if (lib.vertices[ia].uv_meta[3] == float (render::TreePart::fruit)) {
+            MOPPE_CHECK (k < slice.wood_index_count);
+            fruit = true;
+          }
           for (std::uint32_t id : { ia, ib, ic }) {
             const meters_t y =
               profile.reference_height * lib.vertices[id].pos_scale[1];
@@ -95,6 +102,10 @@ MOPPE_TEST (tree_archetypes_fit_uint32_with_valid_normals_and_bounds) {
             y_max = std::max (y_max, y);
           }
         }
+        const auto season = render::apple_season ();
+        MOPPE_CHECK (fruit == (sp == ForestSpecies::Apple && tier == 2 &&
+                               (season == render::AppleSeason::Summer ||
+                                season == render::AppleSeason::Autumn)));
         // Every tree roots below ground and reaches near its nominal height.
         MOPPE_CHECK (y_min < 0.0f * u::m);
         MOPPE_CHECK (y_max > profile.reference_height * 0.85f);
@@ -167,7 +178,10 @@ MOPPE_TEST (tree_boughs_preserve_the_same_sprays_and_stems) {
       };
       check_subset (mid, hero);
       check_subset (far, mid);
-      if (sp == ForestSpecies::Snag) {
+      if (sp == ForestSpecies::Snag ||
+          (sp == ForestSpecies::Apple &&
+           render::apple_season () == render::AppleSeason::Winter)) {
+        MOPPE_CHECK (hero.index_count == hero.wood_index_count);
         MOPPE_CHECK (mid.index_count == mid.wood_index_count);
       } else {
         const auto tree = render::tree_species_profile (sp);

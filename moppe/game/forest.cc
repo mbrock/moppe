@@ -39,6 +39,11 @@ namespace moppe::game {
     // Scots pine spreads. A spruce retains its spire. The area integrated
     // over a distant stand must follow the same change in aspect ratio.
     scale_factor_t crown_width (ForestForm form, map::ForestCover cover) {
+      if (form == ForestForm::Apple) {
+        const auto graft = render::tree_species_profile (form);
+        return quantity_cast<scale_factor> (graft.reference_crown_radius /
+                                            graft.reference_height);
+      }
       if (form == ForestForm::FellBirch)
         return 0.34f * scale_factor[one];
       const proportion_t open =
@@ -60,6 +65,9 @@ namespace moppe::game {
   // The forest stands at the height of a mature stand -- most conifers 20
   // to 35 metres.
   meters_t tree_height (const ForestSite& site) noexcept {
+    if (site.form == ForestForm::Apple)
+      return render::tree_species_profile (site.form).reference_height *
+             site.size.numerical_value_in (one);
     // Cover and moisture both favour a taller stand.
     const scale_factor_t vigour =
       (0.82f + 0.30f * site.cover.numerical_value_in (one) +
@@ -112,6 +120,7 @@ namespace moppe::game {
       const bool pine = tree.species == render::ForestSpecies::Pine;
       const bool fell = tree.species == render::ForestSpecies::FellBirch;
       const bool oak = tree.species == render::ForestSpecies::Oak;
+      const bool apple = tree.species == render::ForestSpecies::Apple;
       // A snag stands its whole broken height, a spruce's girth.
       const bool snag = tree.species == render::ForestSpecies::Snag;
       const meters_t height = tree.height;
@@ -127,6 +136,7 @@ namespace moppe::game {
         // other stems spring from the same base and are not obstacles.
         .height = (height * (conifer ? 0.9f
                              : snag  ? 0.95f
+                             : apple ? 0.35f
                              : fell  ? 0.55f
                                      : 0.7f)),
         .radius =
@@ -145,12 +155,14 @@ namespace moppe::game {
                        : fell  ? 0.10f
                        : snag  ? 0.25f
                        : oak   ? 0.26f
+                       : apple ? 0.28f
                                : 0.40f,
                        conifer ? 0.20f
                        : pine  ? 0.66f
                        : fell  ? 0.18f
                        : snag  ? 0.40f
                        : oak   ? 0.40f
+                       : apple ? 0.28f
                                : 0.60f,
                        band (0.12f * proportion[one],
                              0.42f * proportion[one],
@@ -505,6 +517,7 @@ namespace moppe::game {
               ++tally.snags;
               break;
             case ForestForm::Oak:
+            case ForestForm::Apple:
             case ForestForm::Conifer:
               break;
             }

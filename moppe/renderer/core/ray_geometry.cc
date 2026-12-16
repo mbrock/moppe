@@ -137,6 +137,7 @@ namespace moppe::nhal::core {
       using enum render::ForestSpecies;
       switch (species) {
       case Oak:
+      case Apple:
       case Conifer:
         return spruce;
       case Pine:

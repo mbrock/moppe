@@ -8,7 +8,7 @@
 #include <array>
 
 namespace moppe::game {
-  inline constexpr std::optional<ForestForm> apple_form = std::nullopt;
+  inline constexpr std::optional<ForestForm> apple_form = ForestForm::Apple;
 
   inline bool wild_apple (map::ForestCover cover,
                           map::GrazingPressure grazing,

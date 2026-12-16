@@ -31,7 +31,7 @@
       "typed": 1091,
       "raw_float": 36,
       "raw_vector": 12,
-      "escapes": 479
+      "escapes": 480
     },
     "Foundations (math & units)": {
       "share": 68.1,
@@ -90,12 +90,12 @@
       "escapes": 13
     },
     "Renderer & render glue": {
-      "share": 91.7,
-      "files": 103,
-      "typed": 4243,
+      "share": 91.8,
+      "files": 104,
+      "typed": 4278,
       "raw_float": 255,
       "raw_vector": 128,
-      "escapes": 2221
+      "escapes": 2226
     },
     "Rivers, water & sediment": {
       "share": 98.6,

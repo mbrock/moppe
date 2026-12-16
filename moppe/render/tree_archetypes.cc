@@ -1,6 +1,7 @@
 #include <moppe/render/tree_archetypes.hh>
 
 #include <moppe/correct_math.hh>
+#include <moppe/render/apple.hh>
 #include <moppe/render/foliage_atlas.hh>
 
 #include <algorithm>
@@ -24,7 +25,8 @@ namespace moppe::render {
     inline constexpr std::array<ForestSpecies, forest_species_count>
       all_species { ForestSpecies::Broadleaf, ForestSpecies::Conifer,
                     ForestSpecies::Pine,      ForestSpecies::FellBirch,
-                    ForestSpecies::Snag,      ForestSpecies::Oak };
+                    ForestSpecies::Snag,      ForestSpecies::Oak,
+                    ForestSpecies::Apple };
 
     // Typed geometry helpers over Moppe's Vec3 / position_t / displacement_t /
     // direction_t, keeping all transcendental calls on cr:: for bit-identical
@@ -190,6 +192,12 @@ namespace moppe::render {
       proportion_t flutter;
     };
 
+    struct Apple {
+      position_t centre;
+      meters_t radius;
+      proportion_t blush;
+    };
+
     struct SpruceFrondSpec {
       position_t attach;
       heading_t azimuth;
@@ -217,6 +225,7 @@ namespace moppe::render {
       meters_t crown_y1;
       std::vector<StemSpec> stems;
       std::vector<FoliagePuffSpec> puffs;
+      std::vector<Apple> apples;
       std::vector<SpruceFrondSpec> fronds;
       std::vector<OccluderSphere> occluders;
       std::array<std::size_t, 3> puff_counts {};
@@ -1754,6 +1763,160 @@ namespace moppe::render {
       return bp;
     }
 
+    TreeBlueprint plan_apple (std::uint32_t variant) {
+      TreeBlueprint bp {};
+      bp.profile = tree_species_profile (ForestSpecies::Apple);
+      const auto h = bp.profile.reference_height;
+      const auto r = h * bp.profile.trunk_radius_ratio.numerical_value_in (one);
+      bp.trunk_radius = r;
+      bp.crown_y0 = h * bp.profile.crown_base_ratio.numerical_value_in (one);
+      bp.crown_y1 = h;
+      bp.crown_core = make_point (0.0f * u::m, h * 0.66f, 0.0f * u::m);
+      const auto season = apple_season ();
+      Rng rng (0xa991eu + variant * 7919u);
+      Rng tips (0xb10du + variant * 103u);
+      const auto up = unit_direction (Vec3 (0, 1, 0));
+      auto grow =
+        [&] (position_t from, heading_t az, meters_t run, meters_t rise) {
+          return offset_point (
+            from, along (horizontal_direction (az), run) + along (up, rise));
+        };
+
+      // A swollen graft, then a double bend into the old pruning head.
+      const auto lean = rng.next_heading ();
+      const auto root = origin_point ();
+      const auto head = grow (root, lean, r * 0.54f, h * 0.29f);
+      StemSpec bole {};
+      bole.cap_top = true;
+      bole.nodes = { { grow (root, lean, 0.0f * u::m, -r), r * 1.48f },
+                     { root, r * 1.35f, zero_share, 0.36f * proportion[one] },
+                     { grow (root, lean, -r * 0.23f, r * 1.6f), r },
+                     { grow (root, lean, -r * 0.18f, r * 2.2f), r * 1.14f },
+                     { grow (root, lean, r * 0.71f, h * 0.19f), r * 0.88f },
+                     { head, r * 1.09f },
+                     { offset_point (head, along (up, r * 0.72f)),
+                       r * 0.67f } };
+      bp.stems.push_back (std::move (bole));
+      add_root_buttresses (bp, rng, root, r, 5, 3.8f * scale_factor[one]);
+
+      // The low scaffold opens like a goblet. Each arm carries a high
+      // renewal shoot and two laterals bowed down by old crops.
+      const int arms = 4 + int (variant % 3);
+      for (int i = 0; i < arms; ++i) {
+        const auto az = lean + quantity_cast<heading> (
+                                 tau * i / arms +
+                                 rng.range (-0.21f * u::rad, 0.21f * u::rad));
+        const auto twist =
+          rng.range (-0.72f * heading[u::rad], 0.72f * heading[u::rad]);
+        const auto run = rng.range (0.51f * u::m, 0.84f * u::m);
+        const auto elbow =
+          grow (head, az, run, rng.range (0.23f * u::m, 0.70f * u::m));
+        const auto fork = grow (elbow,
+                                az + twist,
+                                0.54f * u::m,
+                                rng.range (0.17f * u::m, 0.58f * u::m));
+        StemSpec arm {};
+        arm.part = TreePart::branch;
+        arm.radial = RadialFrame::crown_radius;
+        arm.has_collar = true;
+        arm.parent_axis_pt = head;
+        arm.parent_radius = r;
+        arm.nodes = { { head, r * 0.66f },
+                      { grow (head, az - twist, r * 1.6f, r), r * 0.54f },
+                      { elbow, r * 0.42f },
+                      { fork, r * 0.31f } };
+        bp.stems.push_back (std::move (arm));
+        for (int j : { 0, -1, 1 }) {
+          const bool upright = j == 0;
+          const auto start = upright ? elbow : fork;
+          const auto way = az + (0.78f * j) * heading[u::rad];
+          const auto knee = grow (start,
+                                  way,
+                                  upright ? 0.22f * u::m : 0.61f * u::m,
+                                  upright ? 0.89f * u::m : 0.39f * u::m);
+          const auto rise =
+            upright ? rng.range (h * (i == 0 ? 0.87f : 0.76f), h * 0.91f) -
+                        height_of (knee)
+                    : rng.range (-0.42f * u::m, 0.37f * u::m);
+          const auto tip = grow (knee, way + twist, 0.49f * u::m, rise);
+          const auto bend =
+            grow (interpolate_point (knee, tip, 0.48f * blend_weight[one]),
+                  way + 1.57f * heading[u::rad],
+                  tips.range (-0.14f * u::m, 0.14f * u::m),
+                  0.06f * u::m);
+          StemSpec shoot {};
+          shoot.part = TreePart::branch;
+          shoot.radial = RadialFrame::crown_radius;
+          shoot.min_tier = j == -1 ? 1 : 0;
+          shoot.nodes = { { start, r * 0.27f },
+                          { knee, r * 0.16f },
+                          { bend, r * 0.11f },
+                          { tip, r * 0.055f, 0.32f * proportion[one] } };
+          bp.stems.push_back (std::move (shoot));
+          for (int k : { -1, 0, 1 }) {
+            const auto base = k == 0 ? tip : k < 0 ? bend : knee;
+            const auto spur = way + (1.27f * k) * heading[u::rad];
+            const auto reach = rng.range (0.25f * u::m, 0.54f * u::m);
+            const auto end =
+              grow (base, spur, reach, rng.range (-0.12f * u::m, 0.41f * u::m));
+            const auto hook = grow (end,
+                                    spur,
+                                    0.12f * u::m,
+                                    tips.range (-0.25f * u::m, -0.13f * u::m));
+            StemSpec twig {};
+            twig.part = TreePart::branch;
+            twig.radial = RadialFrame::crown_radius;
+            twig.min_tier = 2;
+            twig.nodes = { { base, 0.013f * u::m },
+                           { end, 0.007f * u::m },
+                           { hook, 0.003f * u::m, 0.36f * proportion[one] } };
+            bp.stems.push_back (std::move (twig));
+            // A new shoot turns back into the light above the fruit spur.
+            const auto turn =
+              tips.range (-1.5f * heading[u::rad], 1.5f * heading[u::rad]);
+            const auto bud = grow (end,
+                                   spur + turn,
+                                   0.17f * u::m,
+                                   tips.range (0.05f * u::m, 0.27f * u::m));
+            StemSpec growth {};
+            growth.part = TreePart::branch;
+            growth.radial = RadialFrame::crown_radius;
+            growth.min_tier = 2;
+            growth.nodes = { { end, 0.008f * u::m },
+                             { bud, 0.005f * u::m },
+                             { grow (
+                                 bud, spur - turn, 0.08f * u::m, 0.13f * u::m),
+                               0.002f * u::m,
+                               0.54f * proportion[one] } };
+            bp.stems.push_back (std::move (growth));
+            const auto seed = rng.next_share ();
+            const auto size = rng.range (0.41f * u::m, 0.63f * u::m);
+            if (season != AppleSeason::Winter)
+              bp.puffs.push_back ({ end,
+                                    size,
+                                    size * 0.77f,
+                                    size,
+                                    0.21f * proportion[one],
+                                    seed,
+                                    0.75f * proportion[one] });
+            const bool green = season == AppleSeason::Summer;
+            if (green || season == AppleSeason::Autumn) {
+              const auto radius =
+                (green ? 0.032f : 0.053f) * u::m *
+                (0.83f + 0.33f * seed.numerical_value_in (one));
+              bp.apples.push_back (
+                { offset_point (hook, along (up, -radius * 0.76f)),
+                  radius,
+                  green ? zero_share : seed });
+            }
+          }
+        }
+      }
+      bp.puff_counts.fill (bp.puffs.size ());
+      populate_occluders (bp);
+      return bp;
+    }
+
     TreeBlueprint plan_snag (std::uint32_t variant) {
       Rng rng (0x5005u + variant * 4421u);
       TreeBlueprint bp {};
@@ -1887,6 +2050,9 @@ namespace moppe::render {
         break;
       case ForestSpecies::Oak:
         bp = plan_oak (variant);
+        break;
+      case ForestSpecies::Apple:
+        bp = plan_apple (variant);
         break;
       default:
         throw std::invalid_argument ("render: unknown ForestSpecies");
@@ -3209,11 +3375,65 @@ namespace moppe::render {
         }
       }
 
+      // A narrow base and broad shoulders around a recessed stalk. The
+      // opaque pass lights the skin with smooth normals, without a card.
+      void emit_apple (const Apple& fruit) {
+        constexpr int sides = 8;
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        auto vertex =
+          [&] (displacement_t d, direction_t n, proportion_t blush) {
+            return emit (offset_point (fruit.centre, d),
+                         n,
+                         0.92f * proportion[one],
+                         blush.numerical_value_in (one),
+                         zero_share,
+                         0.36f * proportion[one],
+                         TreePart::fruit,
+                         RadialFrame::crown_radius);
+          };
+        const auto r = fruit.radius;
+        const auto top = vertex (along (up, r * 0.71f), up, fruit.blush);
+        const auto bottom = vertex (along (up, -r * 0.84f),
+                                    unit_direction (Vec3 (0, -1, 0)),
+                                    fruit.blush);
+        auto face = [&] (auto a, auto b, auto c) {
+          tri (a, b, c, centroid_offset (a, b, c, fruit.centre));
+        };
+        for (int i = 0; i < sides; ++i) {
+          const auto dir =
+            horizontal_direction (quantity_cast<heading> (tau * i / sides));
+          const auto blush =
+            fruit.blush * (0.78f + 0.22f * direction_value (dir)[0]);
+          vertex (along (dir, r * 0.63f) + along (up, r * 0.85f),
+                  blend_directions (dir, up, 0.64f * blend_weight[one]),
+                  blush);
+          vertex (along (dir, r) + along (up, r * 0.15f), dir, blush);
+          vertex (along (dir, r * 0.71f) - along (up, r * 0.65f),
+                  blend_directions (dir,
+                                    unit_direction (Vec3 (0, -1, 0)),
+                                    0.51f * blend_weight[one]),
+                  blush);
+        }
+        for (int i = 0; i < sides; ++i) {
+          const auto shoulder = bottom + 1 + 3 * i;
+          const auto next = bottom + 1 + 3 * ((i + 1) % sides);
+          face (top, shoulder, next);
+          for (int k : { 0, 1 }) {
+            face (shoulder + k, next + k, next + k + 1);
+            face (shoulder + k, shoulder + k + 1, next + k + 1);
+          }
+          face (bottom, shoulder + 2, next + 2);
+        }
+      }
+
       std::uint32_t emit_tier (int detail) {
         const std::uint32_t start = std::uint32_t (lib.indices.size ());
         for (const StemSpec& stem : bp.stems)
           if (detail >= int (stem.min_tier))
             emit_stem (stem, detail);
+        if (detail == 2)
+          for (const auto& apple : bp.apples)
+            emit_apple (apple);
         const std::uint32_t wood_count =
           std::uint32_t (lib.indices.size ()) - start;
 
@@ -3285,6 +3505,11 @@ namespace moppe::render {
                8.4f * u::m,
                0.026f * proportion[one],
                0.26f * proportion[one] };
+    case ForestSpecies::Apple:
+      return { 4.5f * u::m,
+               3.0f * u::m,
+               0.038f * proportion[one],
+               0.31f * proportion[one] };
     }
     throw std::invalid_argument ("render: unknown ForestSpecies");
   }
