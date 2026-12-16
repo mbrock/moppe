@@ -273,6 +273,8 @@ namespace moppe::game {
         return "Fell birch";
       case Snag:
         return "Snag";
+      case Oak:
+        return "Oak";
       }
       return "Tree";
     }

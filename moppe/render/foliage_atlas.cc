@@ -13,8 +13,8 @@
 
 namespace moppe::render {
   namespace {
-    inline constexpr std::uint32_t atlas_grid = 4u;
-    inline constexpr std::uint32_t tile_side = 256u;
+    inline constexpr auto atlas_grid = foliage_grid;
+    inline constexpr auto tile_side = foliage_tile;
     inline constexpr std::uint32_t atlas_side = atlas_grid * tile_side;
     inline constexpr proportion_t zero_p = 0.0f * proportion[one];
     inline constexpr proportion_t half_p = 0.5f * proportion[one];
@@ -225,16 +225,16 @@ namespace moppe::render {
         }
       }
 
-      // Draw a botanical ovate-serrated birch leaf with midrib & lateral veins.
-      void draw_birch_leaf (AtlasPoint origin,
-                            radians_t angle,
-                            proportion_t len,
-                            proportion_t width,
-                            proportion_t hue_shift,
-                            proportion_t ao,
-                            scale_factor_t tilt_x,
-                            scale_factor_t tilt_y,
-                            bool rounded) noexcept {
+      void draw_leaf (AtlasPoint origin,
+                      radians_t angle,
+                      proportion_t len,
+                      proportion_t width,
+                      proportion_t hue_shift,
+                      proportion_t ao,
+                      scale_factor_t tilt_x,
+                      scale_factor_t tilt_y,
+                      ForestSpecies species) noexcept {
+        const bool rounded = species == ForestSpecies::FellBirch;
         const scale_factor_t ca = as_s (cos (angle));
         const scale_factor_t sa = as_s (sin (angle));
         const proportion_t pad = std::max (len, width) * 1.18f;
@@ -285,8 +285,20 @@ namespace moppe::render {
               0.075f * sin ((pval (tc) * 24.0f) * u::rad) *
                 pval (smooth_p (as_p (0.14f), as_p (0.30f), tc)) *
                 (1.0f - pval (smooth_p (as_p (0.78f), as_p (0.98f), tc))));
-            const proportion_t half_w =
+            proportion_t half_w =
               as_p (0.5f * pval (width) * sval (env) * sval (teeth));
+            if (species == ForestSpecies::Oak) {
+              // Broadest beyond the middle. Stagger the rounded lobes on
+              // opposite sides of the midrib, leaving a blunt terminal lobe.
+              const auto phase =
+                (pval (tc) * 5.0f + (ac < zero_p ? 0.12f : -0.04f)) *
+                (2.0f * half_turn);
+              const auto blade = as_s (
+                cr::pow (std::max (0.0f, sin (pval (tc) * half_turn)), 0.39f) *
+                (0.70f + 0.58f * pval (tc)));
+              half_w =
+                width * (0.5f * sval (blade) * (0.81f - 0.19f * cos (phase)));
+            }
             const proportion_t sdf =
               as_p (std::max (std::abs (pval (ac)) - pval (half_w),
                               std::max (-pval (al), pval (al) - pval (len))));
@@ -485,7 +497,11 @@ namespace moppe::render {
       }
     };
 
-    void paint_birch_tile (TileCanvas& c, std::uint32_t variant, bool fell) {
+    void paint_broadleaf_tile (TileCanvas& c,
+                               std::uint32_t variant,
+                               ForestSpecies species) {
+      const bool fell = species == ForestSpecies::FellBirch;
+      const bool oak = species == ForestSpecies::Oak;
       AtlasRng rng ((fell ? 0x7401u : 0x7101u) + variant * 6971u);
       const scale_factor_t bend =
         as_s ((pval (rng.next_share ()) - 0.5f) * 0.16f);
@@ -524,8 +540,8 @@ namespace moppe::render {
 
       const int branches = fell ? 9 : 8;
       for (int b = 0; b < branches; ++b) {
-        const proportion_t frac =
-          as_p (0.08f + 0.75f * (float (b) / float (branches - 1)));
+        const proportion_t frac = as_p (
+          0.08f + (oak ? 0.68f : 0.75f) * (float (b) / float (branches - 1)));
         const scale_factor_t side = as_s ((b & 1) == 0 ? 1.0f : -1.0f);
         const AtlasPoint root = main_pt (frac);
         const proportion_t reach =
@@ -579,7 +595,7 @@ namespace moppe::render {
           // A short spur carries a fan of two or three leaves. The gaps
           // between spurs keep the branch legible after minification.
           const proportion_t spur =
-            as_p (0.024f + 0.055f * pval (rng.next_share ()));
+            as_p (0.024f + (oak ? 0.028f : 0.055f) * pval (rng.next_share ()));
           const AtlasPoint bud { as_p (pval (lp.u) + cos (lang) * pval (spur)),
                                  as_p (pval (lp.v) +
                                        sin (lang) * pval (spur)) };
@@ -596,11 +612,18 @@ namespace moppe::render {
                       (pval (rng.next_share ()) - 0.5f) * 0.34f) *
                        u::rad;
             const proportion_t len =
-              as_p ((fell ? 0.055f : 0.064f) *
+              as_p ((oak    ? 0.093f
+                     : fell ? 0.055f
+                            : 0.064f) *
                     (0.76f + 0.50f * pval (rng.next_share ())) *
                     (l == 0 ? 1.08f : 0.94f));
-            leaves.push_back (
-              { bud, leaf_ang, len, len * (fell ? 0.80f : 0.67f), ao });
+            leaves.push_back ({ bud,
+                                leaf_ang,
+                                len,
+                                len * (oak    ? 0.59f
+                                       : fell ? 0.80f
+                                              : 0.67f),
+                                ao });
           }
         }
       }
@@ -618,9 +641,11 @@ namespace moppe::render {
               : sval (lside) * (0.46f + 0.58f * pval (rng.next_share ())))) *
           u::rad;
         const proportion_t llen =
-          as_p ((fell ? 0.057f : 0.066f) *
+          as_p ((oak    ? 0.091f
+                 : fell ? 0.057f
+                        : 0.066f) *
                 (0.76f + 0.44f * pval (rng.next_share ())));
-        const proportion_t lwid = llen * (fell ? 0.80f : 0.67f);
+        const proportion_t lwid = llen * (oak ? 0.59f : fell ? 0.80f : 0.67f);
         leaves.push_back (
           { pt, lang, llen, lwid, clamp_p (0.46f + 0.46f * pval (t)) });
       }
@@ -636,8 +661,8 @@ namespace moppe::render {
           as_s ((pval (rng.next_share ()) - 0.5f) * 0.78f);
         const scale_factor_t ty =
           as_s ((pval (rng.next_share ()) - 0.5f) * 0.78f);
-        c.draw_birch_leaf (
-          lf.pos, lf.ang, lf.len, lf.wid, hue, lf.ao, tx, ty, fell);
+        c.draw_leaf (
+          lf.pos, lf.ang, lf.len, lf.wid, hue, lf.ao, tx, ty, species);
       }
     }
 
@@ -907,6 +932,8 @@ namespace moppe::render {
       return 2u;
     case ForestSpecies::FellBirch:
       return 3u;
+    case ForestSpecies::Oak:
+      return 4u;
     case ForestSpecies::Snag:
       return 0u;
     }
@@ -935,13 +962,15 @@ namespace moppe::render {
         const std::uint32_t tx = std::uint32_t (tid % atlas_grid);
         TileCanvas canvas;
         if (ty == 0u)
-          paint_birch_tile (canvas, tx, false);
+          paint_broadleaf_tile (canvas, tx, ForestSpecies::Broadleaf);
         else if (ty == 1u)
           paint_spruce_tile (canvas, tx);
         else if (ty == 2u)
           paint_pine_tile (canvas, tx);
+        else if (ty == 3u)
+          paint_broadleaf_tile (canvas, tx, ForestSpecies::FellBirch);
         else
-          paint_birch_tile (canvas, tx, true);
+          paint_broadleaf_tile (canvas, tx, ForestSpecies::Oak);
         canvas.dilate_transparent (10);
 
         for (std::uint32_t y = 0; y < tile_side; ++y) {

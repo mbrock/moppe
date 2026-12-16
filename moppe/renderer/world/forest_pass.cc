@@ -1173,6 +1173,7 @@ namespace moppe::nhal::world {
         species_opacity = 0.92f * proportion[one];
         top_share = 0.86f * proportion[one];
         break;
+      case render::ForestSpecies::Oak:
       case render::ForestSpecies::Broadleaf:
         species_opacity = 0.68f * proportion[one];
         top_share = 0.90f * proportion[one];
@@ -1622,7 +1623,8 @@ namespace moppe::nhal::world {
                            job.forest.mode[0] < 0.5f));
     device.set_buffer (9, m_frame.hzb_pyramid ());
     device.set_buffer (10, m_tile_coverage);
-    device.dispatch (pass == 1 ? 1 : job.groups);
+    // The prefix pass has one lane per class, independent of tile count.
+    device.dispatch (pass == 1 ? (forest_classes + 63) / 64 : job.groups);
   }
 
   StandCullJob ForestPass::prepare_stand_cull (const Mat4& view,

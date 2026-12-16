@@ -22,11 +22,9 @@ namespace moppe::render {
     inline constexpr scale_factor_t unit_scale = 1.0f * scale_factor[one];
 
     inline constexpr std::array<ForestSpecies, forest_species_count>
-      all_species { ForestSpecies::Broadleaf,
-                    ForestSpecies::Conifer,
-                    ForestSpecies::Pine,
-                    ForestSpecies::FellBirch,
-                    ForestSpecies::Snag };
+      all_species { ForestSpecies::Broadleaf, ForestSpecies::Conifer,
+                    ForestSpecies::Pine,      ForestSpecies::FellBirch,
+                    ForestSpecies::Snag,      ForestSpecies::Oak };
 
     // Typed geometry helpers over Moppe's Vec3 / position_t / displacement_t /
     // direction_t, keeping all transcendental calls on cr:: for bit-identical
@@ -1612,6 +1610,150 @@ namespace moppe::render {
       return bp;
     }
 
+    TreeBlueprint plan_oak (std::uint32_t variant) {
+      Rng rng (0x6b21u + variant * 6221u);
+      TreeBlueprint bp {};
+      bp.profile = tree_species_profile (ForestSpecies::Oak);
+      const auto h = bp.profile.reference_height;
+      const auto spread = bp.profile.reference_crown_radius;
+      const auto r = h * bp.profile.trunk_radius_ratio.numerical_value_in (one);
+      const auto up = unit_direction (Vec3 (0, 1, 0));
+      const auto lean = horizontal_direction (rng.next_heading ());
+      const auto at = [&] (meters_t rise, meters_t drift) {
+        return offset_point (origin_point (),
+                             along (up, rise) + along (lean, drift));
+      };
+      bp.trunk_radius = r;
+      bp.crown_y0 = h * bp.profile.crown_base_ratio.numerical_value_in (one);
+      bp.crown_y1 = h;
+      bp.crown_core = at (0.63f * h, r);
+
+      // The bole loses its leader early. Heavy scaffold limbs take over
+      // in successive forks above a short, deeply fluted root flare.
+      StemSpec bole {};
+      bole.buttress_lobes = 6.0f * scale_factor[one];
+      bole.ring_phase = rng.range (0.0f * u::rad, tau);
+      bole.nodes = {
+        { at (-0.05f * h, 0 * r),
+          1.42f * r,
+          zero_share,
+          0.39f * proportion[one] },
+        { at (0.01f * h, 0 * r),
+          1.24f * r,
+          zero_share,
+          0.43f * proportion[one] },
+        { at (0.07f * h, 0.08f * r), r, zero_share, 0.13f * proportion[one] },
+        { at (0.17f * h, 0.39f * r), 0.92f * r },
+        { at (0.24f * h, 0.18f * r), 0.94f * r },
+        { at (0.33f * h, -0.35f * r), 0.72f * r },
+        { at (0.43f * h, 0.28f * r), 0.57f * r },
+        { at (0.54f * h, 0.69f * r), 0.37f * r },
+        { at (0.65f * h, 0.30f * r), 0.21f * r },
+      };
+      bp.stems.push_back (std::move (bole));
+      add_root_buttresses (bp, rng, origin_point (), r, 7, 4.6f * unit_scale);
+
+      const auto phase = rng.next_heading ();
+      std::vector<FoliagePuffSpec> inner, outer;
+      constexpr int limbs = 13;
+      for (int i = 0; i < limbs; ++i) {
+        const auto az = phase + quantity_cast<heading> (
+                                  golden_angle * float (i) +
+                                  rng.range (-0.19f * u::rad, 0.19f * u::rad));
+        const auto out = horizontal_direction (az);
+        const auto side =
+          horizontal_direction (az + quantity_cast<heading> (half_turn * 0.5f));
+        const auto& joint = bp.stems.front ().nodes[4 + i / 3];
+        const auto base = joint.pos;
+        const auto size =
+          joint.radius * rng.range (0.58f * unit_scale, 0.76f * unit_scale)
+                           .numerical_value_in (one);
+        const auto level = float (i) / (limbs - 1) * proportion[one];
+        const auto reach =
+          spread *
+          cos (share_power (level, 2.4f).numerical_value_in (one) * 1.42f *
+               u::rad) *
+          rng.range (0.71f * unit_scale, 0.94f * unit_scale)
+            .numerical_value_in (one);
+        const auto rise = h * (0.36f + 0.52f * level.numerical_value_in (one)) -
+                          height_of (base) +
+                          rng.range (-0.055f * h, 0.055f * h);
+        const auto kink = rng.range (-0.23f * spread, 0.23f * spread);
+        const auto point = [&] (meters_t run, meters_t lift, meters_t turn) {
+          return offset_point (
+            base, along (out, run) + along (up, lift) + along (side, turn));
+        };
+        const auto elbow = point (reach * 0.36f, rise * 0.48f, kink);
+        const auto wrist = point (reach * 0.74f, rise * 0.61f, -kink * 0.35f);
+        const auto tip = point (reach, rise, kink * 0.44f);
+        StemSpec limb {};
+        limb.part = TreePart::branch;
+        limb.radial = RadialFrame::crown_radius;
+        limb.has_collar = true;
+        limb.parent_axis_pt = base;
+        limb.parent_axis_dir = up;
+        limb.parent_radius = joint.radius;
+        limb.ring_phase = rng.range (0.0f * u::rad, tau);
+        limb.nodes = {
+          { base, size },
+          { elbow, 0.80f * size },
+          { point (reach * 0.56f, rise * 0.52f, kink * 0.23f), 0.63f * size },
+          { wrist, 0.46f * size, 0.07f * proportion[one] },
+          { tip, 0.16f * size, 0.19f * proportion[one] },
+        };
+        bp.stems.front ().bulges.push_back ({ base, out, size });
+        bp.stems.push_back (std::move (limb));
+
+        // Each limb holds its own uneven dome. Keep the principal tips
+        // first so even the coarsest mesh spans the whole crown.
+        const auto tuft = rng.range (0.21f * spread, 0.28f * spread);
+        const auto colour = rng.next_share ();
+        bp.puffs.push_back ({ tip,
+                              tuft,
+                              tuft * 0.86f,
+                              tuft,
+                              0.12f * proportion[one],
+                              colour,
+                              0.54f * proportion[one] });
+        for (int j = 0; j < 5; ++j) {
+          const auto start = j < 2 ? elbow : wrist;
+          const auto lateral =
+            (j % 2 ? -1.0f : 1.0f) * rng.range (0.58f * tuft, 1.23f * tuft);
+          const auto run = rng.range (0.12f * tuft, tuft);
+          const auto lift =
+            j == 4 ? -0.36f * tuft : rng.range (0.38f * tuft, 1.53f * tuft);
+          const auto end = offset_point (
+            start, along (side, lateral) + along (out, run) + along (up, lift));
+          const auto bend = offset_point (
+            interpolate_point (start, end, 0.51f * blend_weight[one]),
+            along (out, rng.range (-0.3f * tuft, 0.3f * tuft)));
+          StemSpec fork {};
+          fork.part = TreePart::branch;
+          fork.radial = RadialFrame::crown_radius;
+          fork.min_tier = j < 2 ? 1 : 2;
+          fork.nodes = { { start, size * 0.34f },
+                         { bend, size * 0.21f, 0.12f * proportion[one] },
+                         { end, size * 0.07f, 0.29f * proportion[one] } };
+          bp.stems.push_back (std::move (fork));
+          const auto width = rng.range (0.52f * tuft, 0.88f * tuft);
+          auto& shoots = j < 2 ? inner : outer;
+          shoots.push_back ({ end,
+                              width,
+                              width * 0.82f,
+                              width,
+                              0.17f * proportion[one],
+                              (colour + rng.next_share ()) * 0.5f,
+                              0.72f * proportion[one] });
+        }
+      }
+      bp.puffs.insert (bp.puffs.end (), inner.begin (), inner.end ());
+      bp.puffs.insert (bp.puffs.end (), outer.begin (), outer.end ());
+      bp.puff_counts = { limbs, limbs + inner.size (), bp.puffs.size () };
+      bp.puff_boosts = { 1.46f * unit_scale, 1.14f * unit_scale, unit_scale };
+      populate_occluders (bp);
+      return bp;
+    }
+
     TreeBlueprint plan_snag (std::uint32_t variant) {
       Rng rng (0x5005u + variant * 4421u);
       TreeBlueprint bp {};
@@ -1742,6 +1884,9 @@ namespace moppe::render {
         break;
       case ForestSpecies::Snag:
         bp = plan_snag (variant);
+        break;
+      case ForestSpecies::Oak:
+        bp = plan_oak (variant);
         break;
       default:
         throw std::invalid_argument ("render: unknown ForestSpecies");
@@ -2651,18 +2796,19 @@ namespace moppe::render {
                              proportion_t flutter,
                              std::size_t owner_tag,
                              blend_weight_t env_weight) {
-        constexpr proportion_t inset = (2.0f / 1024.0f) * proportion[one];
+        constexpr proportion_t inset =
+          (2.0f / (foliage_tile * foliage_grid)) * proportion[one];
         const proportion_t u0_raw =
-          (float (tile_x) * 0.25f) * proportion[one] + inset;
+          (float (tile_x) / foliage_grid) * proportion[one] + inset;
         const proportion_t u1_raw =
-          (float (tile_x + 1u) * 0.25f) * proportion[one] - inset;
+          (float (tile_x + 1u) / foliage_grid) * proportion[one] - inset;
         const proportion_t u0 = flip_u ? u1_raw : u0_raw;
         const proportion_t u1 = flip_u ? u0_raw : u1_raw;
         const proportion_t um = (u0 + u1) * 0.5f;
         const proportion_t v0 =
-          (float (tile_y) * 0.25f) * proportion[one] + inset;
+          (float (tile_y) / foliage_grid) * proportion[one] + inset;
         const proportion_t v1 =
-          (float (tile_y + 1u) * 0.25f) * proportion[one] - inset;
+          (float (tile_y + 1u) / foliage_grid) * proportion[one] - inset;
 
         const direction_t up_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
         const meters_t half_w = width * 0.5f;
@@ -2781,6 +2927,8 @@ namespace moppe::render {
             // A level outer branch with the new growth reaching up.
             pitch = (k % 2 == 0) ? rng.range (0.53f * u::rad, 1.20f * u::rad)
                                  : rng.range (-0.14f * u::rad, 0.40f * u::rad);
+          } else if (bp.species == ForestSpecies::Oak) {
+            pitch = rng.range (-0.28f * u::rad, 1.18f * u::rad);
           } else if (is_fell) {
             pitch = rng.range (-0.20f * u::rad, 0.85f * u::rad);
           } else {
@@ -2847,7 +2995,7 @@ namespace moppe::render {
             zero_share,
             whole_share);
           const std::uint32_t tile_x =
-            std::uint32_t ((puff_index + std::size_t (k)) & 3u);
+            std::uint32_t ((puff_index + std::size_t (k)) % foliage_grid);
           const bool flip_u = (((puff_index ^ std::size_t (k)) & 1u) != 0u);
           emit_curved_card (base,
                             along_dir,
@@ -2881,7 +3029,8 @@ namespace moppe::render {
         const meters_t width =
           fr.width * width_boost.numerical_value_in (one) * 2.42f;
         const std::uint32_t tile_y = foliage_atlas_row (ForestSpecies::Conifer);
-        constexpr proportion_t inset = (2.0f / 1024.0f) * proportion[one];
+        constexpr proportion_t inset =
+          (2.0f / (foliage_tile * foliage_grid)) * proportion[one];
 
         auto spine = [&] (proportion_t t) -> position_t {
           const proportion_t tc = clamp_share (t, zero_share, whole_share);
@@ -2923,19 +3072,19 @@ namespace moppe::render {
         // 1. Main sweeping 3x3 arched spruce bough pad following the exact
         // droop-and-upturn spine (9 vertices, 8 triangles).
         {
-          const std::uint32_t tx = std::uint32_t (frond_index & 3u);
+          const std::uint32_t tx = std::uint32_t (frond_index % foliage_grid);
           const bool flip = (frond_index & 1u) != 0u;
           const proportion_t u0_raw =
-            (float (tx) * 0.25f) * proportion[one] + inset;
+            (float (tx) / foliage_grid) * proportion[one] + inset;
           const proportion_t u1_raw =
-            (float (tx + 1u) * 0.25f) * proportion[one] - inset;
+            (float (tx + 1u) / foliage_grid) * proportion[one] - inset;
           const proportion_t u0 = flip ? u1_raw : u0_raw;
           const proportion_t u1 = flip ? u0_raw : u1_raw;
           const proportion_t um = (u0 + u1) * 0.5f;
           const proportion_t v0 =
-            (float (tile_y) * 0.25f) * proportion[one] + inset;
+            (float (tile_y) / foliage_grid) * proportion[one] + inset;
           const proportion_t v1 =
-            (float (tile_y + 1u) * 0.25f) * proportion[one] - inset;
+            (float (tile_y + 1u) / foliage_grid) * proportion[one] - inset;
           const proportion_t vm = (v0 + v1) * 0.5f;
 
           const std::array<proportion_t, 3> ts {
@@ -3034,8 +3183,8 @@ namespace moppe::render {
             start,
             along (side, width * (0.14f * sign.numerical_value_in (one))) +
               along (up, -fr.thickness * 0.16f));
-          const std::uint32_t tx =
-            std::uint32_t ((frond_index + std::size_t (wing + 1)) & 3u);
+          const std::uint32_t tx = std::uint32_t (
+            (frond_index + std::size_t (wing + 1)) % foliage_grid);
           const proportion_t seed_w =
             clamp_share ((fr.clump_seed.numerical_value_in (one) +
                           sign.numerical_value_in (one) * 0.05f) *
@@ -3131,6 +3280,11 @@ namespace moppe::render {
                2.2f * u::m,
                0.0078f * proportion[one],
                0.30f * proportion[one] };
+    case ForestSpecies::Oak:
+      return { 18.0f * u::m,
+               8.4f * u::m,
+               0.026f * proportion[one],
+               0.26f * proportion[one] };
     }
     throw std::invalid_argument ("render: unknown ForestSpecies");
   }

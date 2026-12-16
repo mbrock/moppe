@@ -24,12 +24,11 @@
     '((class :vec4))))             ; first candidate, folded sprays, 0, 0
 
 ;;; The tree classes' shape, shared between world.lisp and C++ via CMake's
-;;; generated tree_steps.hh: five ecological species (Birch, Spruce, Pine,
-;;; FellBirch, Snag), each with multiple pre-generated botanical archetype
+;;; generated tree_steps.hh: each species has multiple botanical archetype
 ;;; variants across coverage-conserving LOD tiers.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *tree-steps*
-    '((:tree-species 5)
+    '((:tree-species 6)
       (:tree-variants 3)
       (:tree-tiers 3)))
 
@@ -214,7 +213,8 @@
      :crown-radius (* (swizzle up-radius :w) crown-scale
                       (if pine 1.22 (if snag 0.78 1.0)))
      :trunk-radius (* height (if (or conifer snag) 0.0078
-                                 (if fell 0.014 0.0085))
+                                 (if (= kind (uint 5)) 0.026
+                                     (if fell 0.014 0.0085)))
                       (+ 0.85 (* 0.30 (tree-hash seed (uint 6)))))
      :closure closure
      :seed seed :kind kind)))
@@ -320,13 +320,13 @@
                  (loaded :storage-buffer :binding 10 :element :float)))
   (let* ((lane (swizzle invocation :x))
          (block (* (/ lane (uint 64)) (uint 2)))
-         (item (mod lane (uint 64)))
-         (index (+ (buffer-element blocks block) item)))
+         (item (mod lane (uint 64))))
     (when (< (swizzle mode :y) 0.5)
       (set-buffer-element classified (* lane (uint 2)) (uint 0))
       (set-buffer-element classified (+ (* lane (uint 2)) (uint 1)) (uint 0))
       (when (< item (buffer-element blocks (+ block (uint 1))))
-        (let* ((row (* index (uint 4)))
+        (let* ((index (+ (buffer-element blocks block) item))
+               (row (* index (uint 4)))
                (root-height (buffer-element trees row))
                (crown (swizzle (buffer-element trees (+ row (uint 1))) :w))
                (id-row (buffer-element trees (+ row (uint 3))))
@@ -457,6 +457,7 @@
                  (slot1 (+ (buffer-element candidates class1)
                            (/ rank1 (forest-class-count))))
                  (out1 (* slot1 (uint 6)))
+                 (index (+ (buffer-element blocks block) item))
                  (row (* index (uint 4)))
                  (root-height (buffer-element trees row))
                  (up-radius (buffer-element trees (+ row (uint 1))))
@@ -491,7 +492,10 @@
                                     (mix 1.0 (/ tr (max wide-r 0.0001))
                                          stand))))
                  (r-trunk (if shadow tr (if trunk-kept wide-r 0.0)))
-                 (closure-lift (if fell 0.0 (* 0.14 (tree-frame-closure tf))))
+                 ;; Oak forks from the bole itself. Lifting the arms alone
+                 ;; would detach the highest fork from its collar.
+                 (closure-lift (if (or fell (= kind (uint 5))) 0.0
+                                   (* 0.14 (tree-frame-closure tf))))
                  ;; Fade small crowns out over pixels as they become
                  ;; unresolved. Reuse the positive (retiring) code
                  ;; outside the dual-emission bands.
@@ -542,8 +546,11 @@
                  (green (vec3 (+ 0.40 (* 0.08 hue))
                               (+ 0.58 (* 0.05 moisture))
                               0.21))
+                 (oak-green (vec3 (+ 0.32 (* 0.08 hue))
+                                  (+ 0.47 (* 0.06 moisture)) 0.16))
                  (foliage-base (if conifer needle
-                                   (if pine pine-needle green)))
+                                   (if pine pine-needle
+                                       (if (= kind (uint 5)) oak-green green))))
                  (v4 (if shadow
                          (vec4 0.0 0.0 0.0 (float kind))
                          (vec4 turn-base reach-base shade-base (float kind))))
@@ -615,17 +622,24 @@
                             (* 0.30 (- crown-h 0.45)))
                          0.0 1.0))
          (ripe (* turning reach))
-         (leaf (mix foliage-base (autumn-leaf ripe)
-                    (clamp (/ ripe 0.25) 0.0 1.0))))
+         ;; Oak holds its green after the birches turn, then bronzes.
+         (oak (= kind (uint 5)))
+         (bronze (mix (vec3 0.71 0.53 0.16) (vec3 0.55 0.23 0.09)
+                      (smoothstep 0.52 1.03 ripe)))
+         (leaf (if oak (mix foliage-base bronze (smoothstep 0.21 0.63 ripe))
+                   (mix foliage-base (autumn-leaf ripe)
+                        (clamp (/ ripe 0.25) 0.0 1.0)))))
     (if foliage
         (* (if (or conifer pine) foliage-base leaf) shade)
-        (if snag snag-wood
+        (if oak (mix (vec3 0.28 0.24 0.18) (vec3 0.43 0.39 0.32)
+                     (smoothstep 0.02 0.48 y-frac))
+          (if snag snag-wood
             (if branch
                 (if pine (vec3 0.62 0.38 0.24)
                     (if fell fell-bark (vec3 0.34 0.31 0.29)))
                 (if conifer (vec3 0.38 0.30 0.24)
                     (if pine pine-bark
-                        (if fell fell-bark (vec3 0.80 0.78 0.72)))))))))
+                        (if fell fell-bark (vec3 0.80 0.78 0.72))))))))))
 
 ;;; Settle before the folded boughs take over. Each frame has its own
 ;;; fade: the motion vectors must include the camera crossing this band.
@@ -756,10 +770,11 @@
                          (vec2 (swizzle i5 :w) (* y-frac height))))
     (set-output crown-height (swizzle v1 :w))
     (set-output kind (vec3 (if is-card 2.0 (if foliage 1.0 0.0))
-                           (if (or (= tree-kind (uint 1))
-                                   (= tree-kind (uint 4)))
-                               1.0
-                               (if (= tree-kind (uint 2)) 2.0 0.0))
+                           (if (and (= tree-kind (uint 5)) (not is-card)) 3.0
+                               (if (or (= tree-kind (uint 1))
+                                       (= tree-kind (uint 4)))
+                                   1.0
+                                   (if (= tree-kind (uint 2)) 2.0 0.0)))
                            lod-fade))
     (set-output here here-clip)
     (set-output then (* previous-view-proj (vec4 prev-rel 1.0)))
@@ -881,7 +896,8 @@
           (discard))))
     (let* ((species-id (swizzle kind :y))
          (furrowed (min species-id 1.0))
-         (is-pine (if (> species-id 1.5) 1.0 0.0))
+         (is-pine (if (and (> species-id 1.5) (< species-id 2.5)) 1.0 0.0))
+         (oak (> species-id 2.5))
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
@@ -894,8 +910,11 @@
          (relief-grain
            (only-where (> bark-fade 0.001) (vec4 0.0 0.0 0.0 1.0)
              (let* ((offset (* (vec3 6.4 3.8 8.6) (swizzle bark :x)))
+                    ;; Broad, long fissures on the old oak bole.
+                    (grain-pos (if oak (* local-pos (vec3 0.61 0.48 0.61))
+                                   local-pos))
                     (scales (* is-pine (smoothstep 2.8 7.0 (swizzle bark :y)))))
-               (bark-relief (+ local-pos offset) furrowed scales foot base))))
+               (bark-relief (+ grain-pos offset) furrowed scales foot base))))
          (plates (* (- (swizzle relief-grain :w) 0.84) bark-fade))
          (roughness (swizzle relief-grain :xyz))
          (bump (- roughness (* n-macro (dot roughness n-macro))))
@@ -1014,9 +1033,14 @@
 ;;; Use the RMS texture footprint. Rotating a grazing spray in the image
 ;;; must not change its mip or make the cutout gain and lose needles.
 ;;; A tile spans 256 texels at the base level and eight at level 5.
+;;; One row per living species, each tile 256 texels square.
+(define-shader-abstraction spray-grid ()
+  `(float (uint ,(1- (first (tree-step :tree-species))))))
+
 (define-shader-function spray-mip (dx dy)
   (let* ((area (* 0.5 (+ (dot dx dx) (dot dy dy))))
-         (texels2 (max 1.0 (* area 1024.0 1024.0))))
+         (side (* (spray-grid) 256.0))
+         (texels2 (max 1.0 (* area side side))))
     (clamp (- (* 0.7213475 (log texels2)) 0.30) 0.0 5.0)))
 
 ;;; Hero botanical foliage spray cards: alpha-tested immediately from the
@@ -1212,7 +1236,7 @@
          (u (- (* ix 0.5) 1.0))
          (v (- (* iz 0.5) 1.0))
          ;; Footprint spans the root plate plus a soft mossy canopy-base halo.
-         (snag-scale (if (> kind 3.5) 0.58 1.0))
+         (snag-scale (if (= kind 4.0) 0.58 1.0))
          (radius (* (clamp (max (* trunk-r 6.4) (* crown-r 0.64)) 1.35 3.80)
                     snag-scale))
          ;; Anchor the dark centre to the same triangle as the buttress.
@@ -1279,7 +1303,7 @@
     (let* ((xz (swizzle world-position :xz))
            (trunk-frac (clamp (swizzle tree-meta :x) 0.04 0.35))
            (seed-phase (* (swizzle tree-meta :y) 19.3))
-           (is-snag (if (> (swizzle tree-meta :z) 3.5) 1.0 0.0))
+           (is-snag (if (< (abs (- (swizzle tree-meta :z) 4.0)) 0.5) 1.0 0.0))
            ;; Organic 5-to-6-lobe star modulation aligning contact AO pockets
            ;; with the spreading root buttresses and mottled forest humus,
            ;; evaluated with Chebyshev harmonics on rotated unit direction.
@@ -1419,7 +1443,8 @@
     (set-output crown-height (swizzle v1 :w))
     (set-output foliage-flag (if foliage 1.0 0.0))
     (let* ((uv (swizzle v2 :xy))
-           (centre (+ (* (floor (* uv 4.0)) 0.25) (vec2 0.125 0.125)))
+           (centre (/ (+ (floor (* uv (spray-grid))) (vec2 0.5 0.5))
+                      (spray-grid)))
            (depth (max (swizzle here-clip :w) 1.0))
            (px (* crown-radius (/ (frame-focal-scale view-up temporal) depth)))
            (weight (if card (* (swizzle class :y) (smoothstep 4.2 11.5 px))
@@ -1721,7 +1746,8 @@
          (fell (= kind (uint 3)))
          (snag (= kind (uint 4)))
          (base (* top (if snag 0.04
-                          (if conifer 0.12 (if pine 0.56 (if fell 0.14 0.44))))))
+                          (if conifer 0.12 (if pine 0.56 (if fell 0.14
+                              (if (= kind (uint 5)) 0.26 0.44)))))))
          (waist (mix base top (if snag 0.45 (if conifer 0.15 0.5))))
          (radius (* crown-radius (if snag 0.12 (if conifer 1.05 1.0))))
          (corner (float (- vertex-index (uint 2))))
@@ -1973,4 +1999,3 @@
 (define-shader-program leaves-guided
   :vertex leaves-vertex
   :fragment leaves-fragment-guided)
-

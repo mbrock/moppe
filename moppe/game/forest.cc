@@ -1,6 +1,8 @@
 #include <moppe/correct_math.hh>
+#include <moppe/game/apple_placement.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/generated_world.hh>
+#include <moppe/game/oak_placement.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/raster_cache.hh>
 #include <moppe/mov/ground_contact.hh>
@@ -28,6 +30,7 @@ namespace moppe::game {
     constexpr meters_t spruce_height = 15.0f * u::m;
     constexpr meters_t pine_height = 14.0f * u::m;
     constexpr meters_t birch_height = 13.4f * u::m;
+    constexpr meters_t oak_height = 12.0f * u::m;
     constexpr scale_factor_t fell_shrink = 0.30f * scale_factor[one];
 
     constexpr scale_factor_t stand_radius = 0.19f * scale_factor[one];
@@ -42,6 +45,9 @@ namespace moppe::game {
         1.0f * proportion[one] - band (0.08f * map::forest_cover[one],
                                        0.38f * map::forest_cover[one],
                                        cover);
+      if (form == ForestForm::Oak)
+        return (0.31f + 0.19f * open.numerical_value_in (one)) *
+               scale_factor[one];
       const scale_factor_t extra = (form == ForestForm::Broadleaf ? 0.068f
                                     : form == ForestForm::Pine    ? 0.042f
                                     : form == ForestForm::Conifer ? 0.018f
@@ -60,7 +66,8 @@ namespace moppe::game {
        0.26f * site.moisture.numerical_value_in (one)) *
       scale_factor[one];
     const meters_t species =
-      site.form == ForestForm::Pine ? pine_height
+      site.form == ForestForm::Pine  ? pine_height
+      : site.form == ForestForm::Oak ? oak_height
       : site.form == ForestForm::Broadleaf || site.form == ForestForm::FellBirch
         ? birch_height
         : spruce_height;
@@ -104,6 +111,7 @@ namespace moppe::game {
       const bool conifer = tree.species == render::ForestSpecies::Conifer;
       const bool pine = tree.species == render::ForestSpecies::Pine;
       const bool fell = tree.species == render::ForestSpecies::FellBirch;
+      const bool oak = tree.species == render::ForestSpecies::Oak;
       // A snag stands its whole broken height, a spruce's girth.
       const bool snag = tree.species == render::ForestSpecies::Snag;
       const meters_t height = tree.height;
@@ -136,11 +144,13 @@ namespace moppe::game {
                        : pine  ? 0.50f
                        : fell  ? 0.10f
                        : snag  ? 0.25f
+                       : oak   ? 0.26f
                                : 0.40f,
                        conifer ? 0.20f
                        : pine  ? 0.66f
                        : fell  ? 0.18f
                        : snag  ? 0.40f
+                       : oak   ? 0.40f
                                : 0.60f,
                        band (0.12f * proportion[one],
                              0.42f * proportion[one],
@@ -224,6 +234,7 @@ namespace moppe::game {
           for (std::size_t i = begin; i < end; ++i) {
             render::ForestInstance& tree = instances[i];
             if (tree.species != render::ForestSpecies::Broadleaf &&
+                tree.species != render::ForestSpecies::Oak &&
                 tree.species != render::ForestSpecies::FellBirch)
               continue;
             const plan_position_t at = plan (tree.root);
@@ -307,6 +318,7 @@ namespace moppe::game {
             for (std::size_t i = begin; i < end; ++i) {
               const render::ForestInstance& tree = instances[i];
               if ((tree.species != render::ForestSpecies::Broadleaf &&
+                   tree.species != render::ForestSpecies::Oak &&
                    tree.species != render::ForestSpecies::FellBirch) ||
                   tree.autumn <= 0.0f * proportion[one])
                 continue;
@@ -492,6 +504,7 @@ namespace moppe::game {
             case ForestForm::Snag:
               ++tally.snags;
               break;
+            case ForestForm::Oak:
             case ForestForm::Conifer:
               break;
             }
@@ -1448,6 +1461,7 @@ namespace moppe::game {
       proportion_t grove {};
       bool pioneer = false;
       bool snag = false;
+      bool garden = false;
       map::SpruceAbundance spruce {};
       map::PineAbundance pine {};
       map::BirchAbundance birch {};
@@ -1464,6 +1478,60 @@ namespace moppe::game {
     };
     std::vector<CellSlot> grid (static_cast<std::size_t> (span_x) * span_z);
 
+    // Reserve orchard cells before the random proposals, including the
+    // halo so neighbours across a tile or world seam see the same rows.
+    if (apple_form && ctx.places) {
+      const auto period = plan_extent (width, depth);
+      const auto centre = plan_position ((x_lo + x_hi) / 2, (z_lo + z_hi) / 2);
+      constexpr auto reach = 26.0f * u::m;
+      std::uint32_t id = 2u * micro_nx * micro_nz;
+      for (const Farm& farm : ctx.places->farms) {
+        for (const Building& house : farm.buildings) {
+          if (house.kind != Building::Kind::house)
+            continue;
+          const auto offset =
+            terrain::minimum_image (plan (house.at) - centre, period);
+          id += 7;
+          if (!farm.kept || farm.ruined ||
+              abs (x_of (offset)) > tile_w / 2 + reach + halo_x * micro_w ||
+              abs (z_of (offset)) > tile_d / 2 + reach + halo_z * micro_d)
+            continue;
+          auto tree_id = id - 7;
+          for (const auto spot : garden_sites (house, period)) {
+            ++tree_id;
+            const meters_t x = x_of (spot), z = z_of (spot);
+            const int ix = terrain::wrap_index (
+              int ((x / micro_w).numerical_value_in (one)) - gx0, micro_nx);
+            const int iz = terrain::wrap_index (
+              int ((z / micro_d).numerical_value_in (one)) - gz0, micro_nz);
+            if (ix >= span_x || iz >= span_z)
+              continue;
+            const PlayStencil stencil (domain, x, z);
+            const auto cover = stencil.sample<map::forest_cover> (generated);
+            if (cover > 0.55f * map::forest_cover[one] ||
+                stencil.sample<map::trail_influence> (generated) >
+                  0.45f * map::trail_influence[one] ||
+                !stream_roots_dry (surface, water, x, z))
+              continue;
+            for (int j = iz; j < span_z; j += micro_nz)
+              for (int i = ix; i < span_x; i += micro_nx) {
+                auto& slot = grid[j * span_x + i];
+                slot.count = 1;
+                slot.items[0] = {
+                  .x = x,
+                  .z = z,
+                  .cover = cover,
+                  .garden = true,
+                  .bog = stencil.sample<map::sphagnum_abundance> (generated),
+                  .identity = lattice_hash (tree_id, 0, ctx.seed),
+                  .tree_id = tree_id
+                };
+              }
+          }
+        }
+      }
+    }
+
     for (int gz = gz0; gz < gz0 + span_z; ++gz) {
       const auto wgz =
         static_cast<std::uint32_t> (terrain::wrap_index (gz, int (micro_nz)));
@@ -1472,6 +1540,8 @@ namespace moppe::game {
           static_cast<std::uint32_t> (terrain::wrap_index (gx, int (micro_nx)));
         CellSlot& slot =
           grid[static_cast<std::size_t> (gz - gz0) * span_x + (gx - gx0)];
+        if (slot.count)
+          continue;
         for (std::uint32_t k = 0; k < 2; ++k) {
           const std::uint32_t identity =
             lattice_hash (wgx, wgz, ctx.seed ^ (k * 0x9e3779b9u));
@@ -1680,7 +1750,7 @@ namespace moppe::game {
           if (blocked)
             continue;
           // Retain the stable 55% canopy share (matching ForestLandscape).
-          if ((c.identity * 2654435761u >> 8) % 1000u >= 550u)
+          if (!c.garden && (c.identity * 2654435761u >> 8) % 1000u >= 550u)
             continue;
           if (!felled_ids.empty () && felled_ids.contains (c.tree_id))
             continue;
@@ -1865,6 +1935,39 @@ namespace moppe::game {
             site.form = form;
           }
 
+          // A fresh, sunny lowland site. Use the same south axis as the
+          // vegetation map. Exclude bog and shallow rock even at farms.
+          if ((apple_form || oak_form) &&
+              (c.garden || site.form == ForestForm::Broadleaf)) {
+            const auto n = normal.numerical_value_in (one);
+            const bool suitable =
+              patch.height - generated.params ().water_level < 110.0f * u::m &&
+              n[1] > 0.90f && n[2] > -0.15f &&
+              sampled_moisture > 0.07f * map::surface_moisture[one] &&
+              sampled_moisture < 0.58f * map::surface_moisture[one] &&
+              c.bog < 0.04f * map::sphagnum_abundance[one] &&
+              stencil.sample<map::bedrock_exposure> (generated) <
+                0.20f * map::bedrock_exposure[one];
+            if (c.garden) {
+              if (!suitable || margin < 2.5f * u::m)
+                continue;
+              site.form = *apple_form;
+              site.age = ForestAge::Mature;
+              site.size = stream_size_for_age (site.age, c.identity);
+            } else if (suitable) {
+              const auto grazing =
+                stencil.sample<map::grazing_pressure> (generated);
+              if (apple_form &&
+                  wild_apple (c.cover, grazing, stream_draw (c.identity, 32)))
+                site.form = *apple_form;
+              else if (oak_form && place_oak (c.cover,
+                                              grazing,
+                                              margin,
+                                              stream_draw (c.identity, 33)))
+                site.form = *oak_form;
+            }
+          }
+
           render::ForestInstance inst = present (site);
           // A spruce carries live limbs almost to the ground. Grow
           // smaller trees on the cleared shoulder. Let older ones
@@ -1881,7 +1984,8 @@ namespace moppe::game {
           }
           inst.id = c.tree_id;
           if (inst.species == render::ForestSpecies::Broadleaf ||
-              inst.species == render::ForestSpecies::FellBirch)
+              inst.species == render::ForestSpecies::FellBirch ||
+              inst.species == oak_form || inst.species == apple_form)
             inst.autumn = stream_autumn_at (
               autumn,
               c.x,

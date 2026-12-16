@@ -1,18 +1,22 @@
 #ifndef MOPPE_RENDER_FOLIAGE_ATLAS_HH
 #define MOPPE_RENDER_FOLIAGE_ATLAS_HH
 
-#include <moppe/render/forest_kinds.hh>
+#include <moppe/render/tree_archetypes.hh>
 
 #include <cstdint>
 #include <vector>
 
 namespace moppe::render {
-  // Deterministic procedural botanical foliage-cluster atlas (4x4 tile grid,
-  // one row per foliated species, four botanical spray variants per species):
+  // One row per living species, as in forest.lisp's spray-grid.
+  inline constexpr auto foliage_grid = forest_species_count - 1u;
+  inline constexpr auto foliage_tile = 256u;
+
+  // Deterministic botanical foliage clusters:
   //   Row 0: Silver birch (Betula pendula) weeping serrated leaf sprays
   //   Row 1: Norway spruce (Picea abies) feathery comb-like needle boughs
   //   Row 2: Scots pine (Pinus sylvestris) tufted needle rosettes on forks
   //   Row 3: Fell birch (Betula pubescens) compact subalpine leaf clusters
+  //   Row 4: Pedunculate oak (Quercus robur) lobed leaves on short spurs
   //
   // Two RGBA8 mipmapped textures with per-tile coverage-preserving alpha mips
   // and edge color dilation:
@@ -22,15 +26,15 @@ namespace moppe::render {
   //                     B=local cluster AO, A=subsurface translucency
   struct FoliageAtlas {
     std::uint32_t size = 0;
-    std::uint32_t tile_grid = 4;
+    std::uint32_t tile_grid = foliage_grid;
     std::vector<std::vector<std::uint8_t>> albedo_mips;
     std::vector<std::vector<std::uint8_t>> normal_mips;
   };
 
-  // Returns the atlas row (0..3) for a foliated ForestSpecies.
+  // Returns the atlas row for a foliated ForestSpecies.
   std::uint32_t foliage_atlas_row (ForestSpecies species) noexcept;
 
-  // Builds the deterministic 1024x1024 botanical foliage atlas and its full
+  // Builds the deterministic botanical foliage atlas and its full
   // coverage-preserving mipmap pyramid once at startup.
   FoliageAtlas build_foliage_atlas ();
 }

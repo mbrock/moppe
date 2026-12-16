@@ -19,11 +19,9 @@ namespace {
   using render::TreeArchetypeVertex;
 
   constexpr std::array<ForestSpecies, render::forest_species_count>
-    all_species { ForestSpecies::Broadleaf,
-                  ForestSpecies::Conifer,
-                  ForestSpecies::Pine,
-                  ForestSpecies::FellBirch,
-                  ForestSpecies::Snag };
+    all_species { ForestSpecies::Broadleaf, ForestSpecies::Conifer,
+                  ForestSpecies::Pine,      ForestSpecies::FellBirch,
+                  ForestSpecies::Snag,      ForestSpecies::Oak };
 }
 
 MOPPE_TEST (tree_archetypes_are_bit_identical_across_calls) {
@@ -254,13 +252,13 @@ MOPPE_TEST (tree_archetypes_compute_volumetric_canopy_occlusion) {
 MOPPE_TEST (foliage_atlas_is_deterministic_and_preserves_mip_coverage) {
   const render::FoliageAtlas a = render::build_foliage_atlas ();
   const render::FoliageAtlas b = render::build_foliage_atlas ();
-  MOPPE_CHECK (a.size == 1024u);
-  MOPPE_CHECK (a.tile_grid == 4u);
+  MOPPE_CHECK (a.size == a.tile_grid * 256u);
+  MOPPE_CHECK (a.tile_grid == render::forest_species_count - 1u);
   MOPPE_CHECK (a.albedo_mips.size () >= 9u);
   MOPPE_CHECK (a.albedo_mips == b.albedo_mips);
   MOPPE_CHECK (a.normal_mips == b.normal_mips);
 
-  // Every species row (birch, spruce, pine, fell birch) must have airy
+  // Every species row must have airy
   // coverage between 20% and 82% at mip 0 and stay within 15% at mip 3.
   auto row_cov = [&] (std::size_t lvl, std::uint32_t row) -> proportion_t {
     const std::uint32_t side = a.size >> lvl;
@@ -276,7 +274,7 @@ MOPPE_TEST (foliage_atlas_is_deterministic_and_preserves_mip_coverage) {
     }
     return (float (passed) / float (total)) * proportion[one];
   };
-  for (std::uint32_t row = 0; row < 4u; ++row) {
+  for (std::uint32_t row = 0; row < a.tile_grid; ++row) {
     const proportion_t c0 = row_cov (0, row);
     const proportion_t c3 = row_cov (3, row);
     MOPPE_CHECK (c0 > 0.20f * proportion[one] && c0 < 0.82f * proportion[one]);
@@ -393,15 +391,18 @@ MOPPE_TEST (water_plants_keep_their_waterline_and_landmarks_at_distance) {
   }
 }
 
-MOPPE_TEST (berry_canopies_keep_leaf_tips_and_shed_subpixel_fruit) {
+MOPPE_TEST (berry_canopies_keep_leaf_tips_and_only_large_fruit_clusters) {
   const auto lib = render::build_flower_meshes ();
-  for (auto species : { render::Shrub::Bilberry, render::Shrub::Lingonberry }) {
+  for (auto species : { render::Shrub::Bilberry,
+                        render::Shrub::Lingonberry,
+                        render::Shrub::SeaBuckthorn }) {
+    const bool strand = species == render::Shrub::SeaBuckthorn;
     const auto i = render::woodland_start + std::uint32_t (species);
     const auto full = lib.slices[i];
     const auto distant = lib.slices[i + render::shrub_count];
     MOPPE_CHECK (full.index_count % 3 == 0 && distant.index_count % 3 == 0);
-    MOPPE_CHECK (full.index_count < 1900 * 3);
-    MOPPE_CHECK (distant.index_count < 240 * 3);
+    MOPPE_CHECK (full.index_count < (strand ? 10000u : 1900u) * 3);
+    MOPPE_CHECK (distant.index_count < (strand ? 1600u : 240u) * 3);
     std::vector<bool> used (lib.vertices.size ());
     meters_t top = -1.f * u::m;
     for (auto slice : { full, distant }) {
@@ -424,9 +425,9 @@ MOPPE_TEST (berry_canopies_keep_leaf_tips_and_shed_subpixel_fruit) {
           MOPPE_CHECK (y > 0.06f * u::m);
         }
       }
-      MOPPE_CHECK (fruit == (slice.first_index == full.first_index));
+      MOPPE_CHECK (fruit == (strand || slice.first_index == full.first_index));
       MOPPE_CHECK (lowest < 0.f * u::m && highest > 0.15f * u::m);
-      if (fruit)
+      if (slice.first_index == full.first_index)
         top = highest;
       else
         MOPPE_CHECK (highest + 0.01f * u::m >= top);

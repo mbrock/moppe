@@ -28,7 +28,7 @@ namespace moppe::nhal::world {
     forest_species * forest_variants;
   constexpr std::uint32_t forest_classes =
     forest_shadow_classes * forest_draw_tiers;
-  static_assert (forest_classes <= 64);
+  static_assert (forest_shadow_classes <= 64);
   // Indices of the far cascade's stand-in for a tree: a double cone.
   constexpr std::uint32_t far_tree_indices = 36;
   // Indices of the 5x5 terrain-conforming root-contact AO grounding skirt.

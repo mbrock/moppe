@@ -1,5 +1,8 @@
 # Landscape references
 
+See [which plants grow together](vegetation.md) for seasonal silhouettes,
+site selection and the forest and shrub placement rules.
+
 For in-game comparisons of one view under different skies, see the
 [light and weather gallery](../light/README.md).
 
