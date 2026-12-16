@@ -5,6 +5,8 @@ They are useful context, not descriptions of implemented behavior or a
 committed roadmap.
 
 - `orientation.md` gives one interpretation of the project's character.
+- `after-the-bend.md` asks how long a turn lasts in the rider's body.
+  Two short films try the Alexander Technique on the motocross rig.
 - `theory-of-the-world.md` develops a conceptual vocabulary for generated
   terrain and water.
 - `second-author.md` imagines a future layer of centers, paths, roads, and
