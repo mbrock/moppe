@@ -495,6 +495,8 @@ build, test, and change the code; read this when working on a feature.
   closely (`keep_bus_time`); so both can ride one bus, the second to
   board taking the seat beside the first (`bus_model::seat_02`), each
   seen in their seat by the other (companion wire version 18).
+  When several players pick the same seat, the lowest player ID keeps it.
+  The others take vacant seats in player ID order, from front to back.
   `MOPPE_WALK=bus-stop[:N]` stands on the verge behind the Nth stop
   (the first, where the first bus stands as play begins),
   `MOPPE_WALK=bus-ride` boards that bus and rides it, and

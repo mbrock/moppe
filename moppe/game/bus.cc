@@ -1039,15 +1039,15 @@ namespace moppe::game {
                                           play_time_t now,
                                           plan_extent_t period) {
     constexpr meters_t reach = 4.5f * u::m;
-    const std::vector<BusPose> buses = line.where (now);
-    for (std::size_t k = 0; k < buses.size (); ++k) {
-      if (!buses[k].at_stop)
+    for (std::size_t k = 0; k < line.buses (); ++k) {
+      const auto bus = line.bus_at (k, now);
+      if (!bus || !bus->at_stop)
         continue;
       const auto distance =
         line.railway () || line.ferry ()
-          ? line.stops ()[*buses[k].at_stop].distance_to (feet, period)
+          ? line.stops ()[*bus->at_stop].distance_to (feet, period)
           : bus_parts::reach_of (terrain::torus_offset (
-              plan (feet), plan (bus_door (buses[k])), period));
+              plan (feet), plan (bus_door (*bus)), period));
       if (distance < reach)
         return k;
     }

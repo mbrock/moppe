@@ -2204,6 +2204,40 @@ MOPPE_TEST (simultaneous_passengers_take_separate_seats) {
   MOPPE_CHECK (mine.m_bus_seat == 2);
 }
 
+MOPPE_TEST (a_busload_of_simultaneous_claims_settles_in_one_round) {
+  using Seats = std::array<std::uint8_t, bus_passenger_seats>;
+  // In ascending player order. Every rider sees the original claims,
+  // never an earlier rider's answer from the same round.
+  const auto check = [] (Seats claims, Seats expected) {
+    for (std::size_t i = 0; i < claims.size (); ++i) {
+      std::vector<CompanionSnapshot> peers;
+      for (std::size_t j = 0; j < claims.size (); ++j) {
+        if (i == j)
+          continue;
+        auto& peer = peers.emplace_back ();
+        peer.player = 10 + j;
+        peer.mode = Doing::on_the_bus ();
+        peer.bus = 3;
+        peer.bus_seat = claims[j];
+      }
+      GameLogicState mine;
+      mine.m_doing = Doing::on_the_bus ();
+      mine.m_bus = 3;
+      for (std::size_t order = 0; order < peers.size (); ++order) {
+        mine.m_bus_seat = claims[i];
+        MOPPE_CHECK (resolve_seats (mine, 10 + i, peers));
+        MOPPE_CHECK (mine.m_bus_seat == expected[i]);
+        MOPPE_CHECK (resolve_seats (mine, 10 + i, peers));
+        MOPPE_CHECK (mine.m_bus_seat == expected[i]);
+        std::rotate (peers.begin (), peers.begin () + 1, peers.end ());
+      }
+    }
+  };
+  check ({}, { 0, 1, 2, 3, 4, 5, 6, 7 });
+  // Keep the uncontested seats 0 and 7, even for later players.
+  check ({ 4, 1, 4, 4, 1, 0, 7, 1 }, { 4, 1, 2, 3, 5, 0, 7, 6 });
+}
+
 MOPPE_TEST (passenger_departure_beats_a_fresh_ride_and_replays) {
   struct RestoreSwitch {
     std::optional<std::string> previous;

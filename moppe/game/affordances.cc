@@ -14,6 +14,9 @@
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/world_ground.hh>
 
+#include <algorithm>
+#include <array>
+
 namespace moppe::game {
   std::optional<WheelAction::Kind> winter_gear (const GameSession& session,
                                                 const WorldGround& ground) {
@@ -246,6 +249,17 @@ namespace moppe::game {
                             .object = *cap });
       }
 
+      std::optional<std::size_t> by_bus_door (const GameSession& session,
+                                              const Surroundings& around) {
+        if (!around.bus || !around.places ||
+            session.logic ().m_doing != Doing::on_foot ())
+          return {};
+        return bus_at_hand (*around.bus,
+                            session.walker ().position (),
+                            bus_time (session.logic ()),
+                            around.places->period);
+      }
+
       std::optional<Affordance> at_station (const GameSession& session,
                                             const Surroundings& around,
                                             const BusLine& line) {
@@ -432,18 +446,12 @@ namespace moppe::game {
             else if (auto offer = at_station (session, *around, line))
               list.insert (ferry ? list.begin () : list.end (), *offer);
           }
-        }
-        if (around && around->bus && around->places) {
-          if (doing == Doing::on_foot ()) {
-            if (const std::optional<std::size_t> bus =
-                  bus_at_hand (*around->bus,
-                               session.walker ().position (),
-                               bus_time (logic),
-                               around->places->period))
-              list.push_back ({ .verb = Verb::board_bus,
-                                .button = Button::mount,
-                                .object = static_cast<std::uint32_t> (*bus) });
-          } else if (doing == Doing::on_the_bus ())
+          if (const auto bus = by_bus_door (session, *around))
+            list.push_back ({ .verb = Verb::board_bus,
+                              .button = Button::mount,
+                              .object = static_cast<std::uint32_t> (*bus) });
+          else if (around->bus && around->places &&
+                   doing == Doing::on_the_bus ())
             list.push_back (
               { .verb = Verb::leave_bus, .button = Button::mount });
         }
@@ -841,17 +849,17 @@ namespace moppe::game {
       leave_bus (session, *around->rail);
       return;
     case Verb::board_bus: {
+      if (!around || affording::by_bus_door (session, *around) != a.object)
+        return;
       // Pick the lowest free seat among the front eight seats on this bus.
       std::array<bool, bus_passenger_seats> taken {};
-      if (around)
-        for (const CompanionSnapshot& peer : around->companions)
-          if (peer.mode == Doing::on_the_bus () && peer.bus == a.object &&
-              peer.bus_seat < taken.size ())
-            taken[peer.bus_seat] = true;
-      std::size_t seat = 0;
-      while (seat + 1 < taken.size () && taken[seat])
-        ++seat;
-      board_bus (session, *around->bus, a.object, seat);
+      for (const CompanionSnapshot& peer : around->companions)
+        if (peer.mode == Doing::on_the_bus () && peer.bus == a.object &&
+            peer.bus_seat < taken.size ())
+          taken[peer.bus_seat] = true;
+      const auto seat = std::ranges::find (taken, false);
+      if (seat != taken.end ())
+        board_bus (session, *around->bus, a.object, seat - taken.begin ());
       return;
     }
     case Verb::leave_bus:
