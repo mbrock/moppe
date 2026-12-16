@@ -4,6 +4,7 @@
   tools/reel film/adventure.toml --plan
   tools/reel film/adventure.toml --layout tall --takes point
   tools/reel film/adventure.toml --cut day --sheet
+  tools/reel film/adventure.toml --cut day --check
   tools/reel film/adventure.toml --review
   tools/reel-feedback film/road.toml
 """
@@ -12,6 +13,7 @@ import json
 import math
 import os
 from pathlib import Path
+from statistics import median
 import subprocess
 import sys
 import tempfile
@@ -135,17 +137,76 @@ def recipe(book, name, layout):
   return [env, args]
 
 
-def check_video(path, layout, count):
+def check_video(path, layout, count, *, delivery=False):
   _, w, h = SIZES[layout]
-  fields = "width,height,nb_frames,r_frame_rate"
+  fields = ["-show_streams"] if delivery else [
+    "-select_streams", "v:0", "-show_entries",
+    "stream=width,height,nb_frames,r_frame_rate"]
   data = subprocess.check_output([
     os.getenv("MOPPE_FFPROBE", "ffprobe"), "-v", "error", "-of", "json",
-    "-select_streams", "v:0", "-show_entries", "stream=" + fields, path])
-  stream, = json.loads(data)["streams"]
+    *fields, path])
+  streams = json.loads(data)["streams"]
+  stream = streams[0]
   if (stream["width"], stream["height"], stream.get("nb_frames"),
       stream["r_frame_rate"]) != (w, h, str(count), f"{FPS}/1"):
     raise ValueError(f"{path}: expected {count} frames at {w}x{h}, "
                      f"{FPS} fps. Got {stream}")
+  return streams
+
+
+def short_shots(differences, shots, margin=8):
+  """Find a camera cut just inside a trim, ignoring the trim itself.
+
+  differences[k] measures the change *into* frame k. Compare with
+  nearby motion within this shot so a long pan or a menu opening in
+  the middle of a shot won't be reported as a stray frame.
+  """
+  start = 0
+  for name, first, count, stride in shots:
+    end = start + count
+    for k in range(start + 1, end):
+      if min(k - start, end - k) > margin or differences[k] < 4:
+        continue
+      left, right = max(start + 1, k - 8), min(end, k + 9)
+      nearby = differences[left:k] + differences[k+1:right]
+      if nearby and differences[k] > 4 * median(nearby):
+        yield k, name, first + (k - start) * stride
+    start = end
+
+
+def check_edit(path, layout, shots):
+  """Decode every frame and flag suspiciously short inserts for a look."""
+  count = sum(shot[2] for shot in shots)
+  video, audio = check_video(path, layout, count, delivery=True)
+  if (video["codec_name"] != "h264" or video["pix_fmt"] != "yuv420p" or
+      any(video.get(key) != "bt709" for key in
+          ("color_space", "color_transfer", "color_primaries"))):
+    raise ValueError(f"{path}: expected BT.709 H.264 in 4:2:0")
+  if (audio["codec_name"] != "aac" or audio["channels"] != 2 or
+      audio["sample_rate"] != "48000" or
+      abs(float(audio["duration"]) - count / FPS) > 1 / FPS):
+    raise ValueError(f"{path}: expected a full-length stereo 48 kHz AAC track")
+  # Downsample before measuring frame differences. Small moving details
+  # like sparks should contribute much less than a full camera change.
+  size = 64 * 36
+  raw = subprocess.check_output([
+    *FFMPEG, "-xerror", "-threads", "3", "-i", path, "-map", "0:v",
+    "-vf", "scale=64:36:flags=area,format=gray", "-fps_mode", "passthrough",
+    "-threads", "1", "-f", "rawvideo", "-", "-map", "0:a", "-f", "null",
+    os.devnull])
+  if len(raw) != count * size:
+    raise ValueError(f"{path}: decoded {len(raw) // size} of {count} frames")
+  diff = [0]
+  for i in range(size, len(raw), size):
+    pairs = zip(raw[i-size:i], raw[i:i+size])
+    diff.append(sum(abs(a - b) for a, b in pairs) / size)
+  print(f"{path}  {count} frames  {count/FPS:g} s  "
+        f"{path.stat().st_size/1e6:.1f} MB")
+  for frame, name, source in short_shots(diff, shots):
+    print(f"  Check for a brief insert at {frame/FPS:.3f}s "
+          f"({name} at {source/FPS:.3f}s)")
+  return subprocess.check_output([
+    *FFMPEG, "-i", path, "-map", "0:a", "-c", "copy", "-f", "hash", "-"])
 
 
 def record(work, book, name, layout, options):
@@ -317,6 +378,8 @@ def main():
   ap.add_argument("--audio", type=Path, help="soundtrack, otherwise silence")
   modes = ap.add_mutually_exclusive_group()
   modes.add_argument("--plan", action="store_true", help="print cut times")
+  modes.add_argument("--check", action="store_true",
+                     help="verify finished media and look for stray cuts")
   modes.add_argument("--review", action="store_true",
                      help="make a player for existing wide and tall edits")
   modes.add_argument("--takes", nargs="+", help="record only the named takes")
@@ -347,6 +410,13 @@ def main():
     at += count
   if opt.plan:
     print(f"{at/FPS:6.2f}  end")
+    return
+  if opt.check:
+    layouts = SIZES if opt.layout == "both" else [opt.layout]
+    tracks = {check_edit(work / f"{opt.cut}-{layout}.mp4", layout, shots)
+              for layout in layouts}
+    if len(tracks) != 1:
+      raise ValueError("the two layouts have different audio")
     return
   if opt.audio and not opt.audio.is_file():
     ap.error(f"no audio at {opt.audio}")

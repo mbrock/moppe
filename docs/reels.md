@@ -74,6 +74,12 @@ tools/reel film/adventure.toml --cut day --layout tall --draft --edit-only \
 ```
 
 - `--plan` lists output times, source times, frame counts and speeds.
+- `--check` decodes the finished edit, checks the video and sound formats,
+  and compares the two audio tracks when checking both layouts. It also
+  reports a sudden picture change within eight frames of a trim, with
+  times in both the edit and the original take. This catches a glimpse
+  of the previous camera before an in-game cut. Inspect the reported
+  frames in the player. A menu opening can look like a cut too.
 - `--takes` captures only the named sources. With `--sheet` each gets a
   contact sheet. On a finished edit the sheet samples the middle of
   every shot. `--draft` speeds up the final encode.

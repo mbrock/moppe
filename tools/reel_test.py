@@ -53,6 +53,15 @@ class ReelTest(unittest.TestCase):
       with self.assertRaises(ValueError):
         script(bad, None, "960x540")
 
+  def test_a_camera_cut_two_frames_inside_a_trim(self):
+    changes = [2] * 100
+    for frame in (2, 24, 49, 50, 93):
+      changes[frame] = 33
+    shots = [("pan", 300, 50, 2), ("cork", 100, 50, 1)]
+    self.assertEqual(list(reel["short_shots"](changes, shots)),
+                     [(2, "pan", 304), (49, "pan", 398), (93, "cork", 143)])
+    self.assertFalse(list(reel["short_shots"]([12] * 100, shots)))
+
   def test_input_belongs_to_window_and_cache_belongs_to_take(self):
     for layout, click, height in (("tall", "216 402", "1536"),
                                    ("wide", "480 283", "1080")):
@@ -116,6 +125,8 @@ class ReelTest(unittest.TestCase):
       self.assertEqual((v["nb_frames"], v["pix_fmt"]), ("45", "yuv420p"))
       self.assertEqual((a["codec_name"], a["channels"]), ("aac", 2))
       self.assertAlmostEqual(float(a["duration"]), 1.5, places=2)
+      audio = reel["check_edit"](film, "tall", timeline(self.book, "trip"))
+      self.assertIn(b"SHA256=", audio)
 
 
 if __name__ == "__main__":
