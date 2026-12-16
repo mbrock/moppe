@@ -35,10 +35,10 @@
   foliage LOD using opaque 3D assemblies, terrain-sheared 4x4x4 SGGX voxel
   bricks, stand HLOD octaves, and mesh-shader vs. compute+indirect trade-offs.
 
-Repository-native RFCs and their executable work-item graphs live in
-`../planning/`.  They describe accepted intended work and its dependencies;
-they are more concrete than the speculative essays in `../ideas/`, but do not
-claim that an item is implemented until its work item says so.
+The [planning directory](../planning/README.md) holds proposals and tracks
+accepted work. [RFC-0007: Behavioral scenarios across the engine](../planning/rfcs/0007-behavioral-scenarios.md)
+ranks where NXT rules decide what happens today and proposes the next
+experiments. Work items record implementation status.
 
 The Atelier charters (`atelier-earth.md` and `atelier-tree.md`) describe the
 architectural line that the current engine may adopt organ by organ. They are
