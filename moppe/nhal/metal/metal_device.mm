@@ -779,8 +779,15 @@ namespace moppe::nhal {
         return resolve_temporal (desc, nullptr);
       }
 
-      bool supports_temporal_denoise () const override {
-        return m_supports_temporal_denoise;
+      bool supports_temporal_denoise (
+        std::optional<TemporalSize> size = {}) const override {
+#if !TARGET_OS_SIMULATOR
+        return m_supports_temporal_denoise &&
+               (!size || m_denoiser.fits (*size));
+#else
+        (void)size;
+        return false;
+#endif
       }
 
       bool temporal_denoise (const TemporalDenoiseDesc& desc) override {
@@ -1364,7 +1371,10 @@ namespace moppe::nhal {
               m_textures[guides->diffuse_albedo].texture,
               m_textures[guides->specular_albedo].texture,
               m_textures[guides->normal].texture,
-              m_textures[guides->roughness].texture
+              m_textures[guides->roughness].texture,
+              guides->temporal_change
+                ? m_textures[guides->temporal_change].texture
+                : nil
             };
             auto denoiser = m_denoiser.prepare (m_device,
                                                 m_compiler,

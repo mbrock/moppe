@@ -47,14 +47,14 @@ layouts the C++ side must match are Lisp tables too: the streamed vertex's
 words (`*streamed-vertex*`, held to `render::Vertex` by `static_assert`s in
 `core/resources.cc`) and the forest classes' detail steps (`*tree-steps*`,
 which `ForestPass` reads), each emitted as a header into `build/nhal-world/`.
-A frame draws the scene into a
-half-size RGBA16F colour, RG16F motion, and reversed-Z depth, jittered;
-resolves it temporally into a drawable-size history; then tonemaps into the
-drawable and draws the HUD over it. The resolve's clamp and its motion
-belong to the scene texel an output pixel falls in, and several output
-pixels share each, so a pass at the scene's size gathers them first
-(`neighbourhood`: the 3x3 YCoCg bounds and the nearest surface's motion,
-in two RGBA16F targets) and the resolve reads one texel of each.
+
+The jittered scene writes RGBA16F colour, RG16F motion and reversed-Z
+depth. Its resolution follows the display scale and frame budget. Each
+frame resolves into drawable-size history before tonemapping and the HUD.
+On supported Metal devices the game normally uses MetalFX temporal
+upscaling. The portable shader path first gathers the 3×3 YCoCg bounds
+and nearest surface motion into two scene-size RGBA16F targets. Several
+output pixels can then reuse each pair of texels.
 
 A still view must stay still, so everything that reads or writes the
 jittered scene keeps to its jitter. The sky's rays are the jittered
@@ -918,15 +918,31 @@ it, or with `-DMOPPE_VULKAN_RAY_QUERY=OFF`, works without this feature.
 See [Metal feature tables](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf)
 and [Vulkan ray queries](https://docs.vulkan.org/samples/latest/samples/extensions/ray_queries/README.html).
 
-`Device::temporal_denoise` adds surface guides and the camera matrices
-to the existing temporal resolve contract. The MetalFX path receives
-linear diffuse and specular albedo, signed world normals, roughness,
-reversed depth, and unjittered motion from current to previous UV.
-The device checks formats and size support. During a resize the game
-can keep resolving through its ordinary path until a compatible scaler
-is ready. The first denoised frame after a gap resets its history. The
-test follows a moving, noisy edge, changes exposure and resizes the
-targets. See [Apple's denoising guidance](https://developer.apple.com/videos/play/wwdc2025/211/).
+`Device::temporal_denoise` combines reconstruction and noise removal.
+Keep this path opt-in for noisy lighting. It needs a fixed scene size,
+costs more than the ordinary scaler and can soften fine ground detail.
+`supports_temporal_denoise(size)` checks both axes before the renderer
+fixes the input size or allocates separate albedo, roughness and mask
+targets. During resize, ordinary temporal upscaling or the portable
+resolve can take over while the new effect is built. A cut or a gap
+resets the denoiser's history.
+
+The MetalFX input is scene-linear HDR with neutral exposure. The game
+meters the reconstructed result. Guides provide linear diffuse and
+specular albedos, signed world normals and roughness. Motion runs from
+current to previous unjittered UV and the device scales it to input
+pixels. Camera matrices share a fixed origin for the life of a history
+so they retain small eye movements far from the world origin.
+
+A taillight moves across the road independently of the asphalt's motion.
+The [guide pass](../moppe/renderer/shaders/core/material_guides.lisp)
+compares the new colour to reprojected HDR history. It rejects isolated
+differences in coverage and writes coherent lighting changes to one
+optional R8 texture. MetalFX uses this texture for both reactive and
+denoising strength masks. A value of one favours the current frame.
+The device test moves a noisy edge, changes exposure and resizes with
+frames in flight. See
+[Apple's denoising guidance](https://developer.apple.com/videos/play/wwdc2025/211/).
 
 ## The binding contract
 

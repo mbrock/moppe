@@ -43,12 +43,13 @@ namespace moppe::nhal::metal {
     struct Key {
       ScalerKey scene;
       MTLPixelFormat diffuse, specular, normal, roughness;
+      bool change;
       bool operator== (const Key&) const = default;
     };
 
   public:
     struct Guides {
-      id<MTLTexture> diffuse, specular, normal, roughness;
+      id<MTLTexture> diffuse, specular, normal, roughness, change;
     };
 
     // The denoiser has its own supported ratios, regardless of those
@@ -64,6 +65,17 @@ namespace moppe::nhal::metal {
       return m_min > 0 && m_max >= m_min;
     }
 
+    bool fits (TemporalSize size) const {
+      const auto axis = [&] (std::uint32_t in, std::uint32_t out) {
+        if (!in || out < in)
+          return false;
+        const float scale = float (out) / in;
+        return scale >= m_min && scale <= m_max;
+      };
+      return axis (size.input_width, size.output_width) &&
+             axis (size.input_height, size.output_height);
+    }
+
     Scaler prepare (id<MTLDevice> device,
                     id<MTL4Compiler> compiler,
                     const ScalerKey& scene,
@@ -77,20 +89,25 @@ namespace moppe::nhal::metal {
       if ((d.input_width && d.input_width != scene.in_w) ||
           (d.input_height && d.input_height != scene.in_h))
         return nil;
-      const float sx = float (scene.out_w) / scene.in_w;
-      const float sy = float (scene.out_h) / scene.in_h;
-      if (sx < m_min || sy < m_min || sx > m_max || sy > m_max)
+      if (!fits ({ scene.in_w, scene.in_h, scene.out_w, scene.out_h }))
         return nil;
+      const auto valid_input = [&] (id<MTLTexture> t) {
+        return t.width == scene.in_w && t.height == scene.in_h &&
+               t.sampleCount == 1 && permits (t, MTLTextureUsageShaderRead);
+      };
       for (id<MTLTexture> t : { g.diffuse, g.specular, g.normal, g.roughness })
-        if (t.width != scene.in_w || t.height != scene.in_h ||
-            t.sampleCount != 1 || !permits (t, MTLTextureUsageShaderRead))
+        if (!valid_input (t))
           return nil;
+      if (g.change && (!valid_input (g.change) ||
+                       g.change.pixelFormat != MTLPixelFormatR8Unorm))
+        return nil;
 
       const Key key { scene,
                       g.diffuse.pixelFormat,
                       g.specular.pixelFormat,
                       g.normal.pixelFormat,
-                      g.roughness.pixelFormat };
+                      g.roughness.pixelFormat,
+                      g.change != nil };
       // Never pass remapped unsigned normals or packed materials as guides.
       const auto albedo = [] (MTLPixelFormat f) {
         return f == MTLPixelFormatRGBA8Unorm || f == MTLPixelFormatRGBA16Float;
@@ -121,6 +138,23 @@ namespace moppe::nhal::metal {
           !permits (g.normal, s.normalTextureUsage) ||
           !permits (g.roughness, s.roughnessTextureUsage))
         return nil;
+      if (g.change) {
+        // The same R8 signal marks both stale surface history (reactive)
+        // and a clean, moving light that needs no denoising (strength).
+        MTLTextureUsage usage = s.denoiseStrengthMaskTextureUsage;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000 ||                                \
+  __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000 ||                                 \
+  __TV_OS_VERSION_MAX_ALLOWED >= 270200
+        if (@available (macOS 27.0, iOS 27.0, tvOS 27.2, *))
+          usage |= s.reactiveMaskTextureUsage;
+        else
+#endif
+          usage |= s.reactiveTextureUsage;
+        if (!permits (g.change, usage))
+          return nil;
+        s.denoiseStrengthMaskTexture = g.change;
+        s.reactiveMaskTexture = g.change;
+      }
       s.diffuseAlbedoTexture = g.diffuse;
       s.specularAlbedoTexture = g.specular;
       s.normalTexture = g.normal;
@@ -168,6 +202,12 @@ namespace moppe::nhal::metal {
           d.specularAlbedoTextureFormat = key.specular;
           d.normalTextureFormat = key.normal;
           d.roughnessTextureFormat = key.roughness;
+          if (key.change) {
+            d.reactiveMaskTextureEnabled = YES;
+            d.reactiveMaskTextureFormat = MTLPixelFormatR8Unorm;
+            d.denoiseStrengthMaskTextureEnabled = YES;
+            d.denoiseStrengthMaskTextureFormat = MTLPixelFormatR8Unorm;
+          }
           d.requiresSynchronousInitialization = YES;
           return
             [d newTemporalDenoisedScalerWithDevice:device compiler:compiler];

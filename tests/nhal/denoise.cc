@@ -23,6 +23,7 @@ kernel void sheet (
   texture2d<float, access::write> specular [[texture(19)]],
   texture2d<float, access::write> normal [[texture(20)]],
   texture2d<float, access::write> roughness [[texture(21)]],
+  texture2d<float, access::write> change [[texture(22)]],
   uint2 p [[thread_position_in_grid]]) {
   if (p.x >= scene.get_width() || p.y >= scene.get_height()) return;
   uint hash = p.x + p.y * scene.get_width() + uint(info.x) * 0x9e3779b9u;
@@ -36,6 +37,7 @@ kernel void sheet (
   specular.write(float4(0.04, 0.04, 0.04, 1), p);
   normal.write(float4(0, 0, 1, 1), p);
   roughness.write(float4(0.75), p);
+  change.write(float4(abs(float(p.x) - info.y) < 1.f ? 1.f : 0.f), p);
 }
 kernel void readback (texture2d<float, access::read> color [[texture(0)]],
                       texture2d<float, access::read> scene [[texture(1)]],
@@ -67,6 +69,7 @@ kernel void readback (texture2d<float, access::read> color [[texture(0)]],
       Pipeline generate, read;
       std::uint32_t w, h;
       TemporalDenoiseDesc desc;
+      Texture change;
       Buffer result;
 
       Panel (Device& gpu,
@@ -98,6 +101,7 @@ kernel void readback (texture2d<float, access::read> color [[texture(0)]],
         desc.specular_albedo = image (Format::rgba8_unorm);
         desc.normal = image (Format::rgba16_float);
         desc.roughness = image (Format::r8_unorm);
+        change = image (Format::r8_unorm);
         desc.world_to_view = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
         desc.view_to_clip = { 1, 0,      0,  0, 0, float (w) / h, 0, 0, 0,
                               0, .0001f, -1, 0, 0, .10001f,       0 };
@@ -114,7 +118,8 @@ kernel void readback (texture2d<float, access::read> color [[texture(0)]],
                               desc.normal,
                               desc.diffuse_albedo,
                               desc.specular_albedo,
-                              desc.roughness })
+                              desc.roughness,
+                              change })
           device.destroy (texture);
         device.destroy (result);
       }
@@ -141,7 +146,8 @@ kernel void readback (texture2d<float, access::read> color [[texture(0)]],
                         desc.diffuse_albedo,
                         desc.specular_albedo,
                         desc.normal,
-                        desc.roughness })
+                        desc.roughness,
+                        change })
           device.set_storage_texture (i++, t);
         device.dispatch ((w + 7) / 8, (h + 7) / 8);
         device.end_compute_pass ();
@@ -156,6 +162,9 @@ kernel void readback (texture2d<float, access::read> color [[texture(0)]],
           bad = desc;
           bad.normal = desc.diffuse_albedo;
           expect (!device.temporal_denoise (bad), "accepted unsigned normals");
+          bad = desc;
+          bad.temporal_change = desc.scale.motion;
+          expect (!device.temporal_denoise (bad), "accepted non-R8 change");
           bad = desc;
           bad.view_to_clip = {};
           expect (!device.temporal_denoise (bad), "accepted singular matrix");
@@ -212,12 +221,22 @@ kernel void readback (texture2d<float, access::read> color [[texture(0)]],
       std::cout << "No temporal denoiser on this device\n";
       return;
     }
+    expect (
+      device.supports_temporal_denoise (TemporalSize { 320, 180, 640, 360 }),
+      "denoiser rejected exact test dimensions");
+    expect (
+      !device.supports_temporal_denoise (TemporalSize { 320, 180, 640, 16384 }),
+      "denoiser accepted excessive vertical scale");
+    expect (
+      !device.supports_temporal_denoise (TemporalSize { 0, 180, 640, 360 }),
+      "denoiser accepted zero input width");
     const auto generate =
       device.create_compute_pipeline ({ &sheet, { .msl = source } });
     const auto read =
       device.create_compute_pipeline ({ &readback, { .msl = source } });
     {
       Panel p (device, generate, read, 320, 180);
+      p.desc.temporal_change = p.change;
       for (int n = 0; n < 9; ++n)
         expect (p.frame (n, n == 6) == (n != 6), "wrong temporal path");
       // Drop the input handles with two frames still on the GPU.
