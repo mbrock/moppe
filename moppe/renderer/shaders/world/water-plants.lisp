@@ -51,6 +51,8 @@
                  (arguments :storage-buffer :binding 3 :element :uint
                             :access :read-write)
                  (terrain :uniform-block :binding 4 :members #.*terrain*)
+                 (road-segments :storage-buffer :binding 5 :element :vec4)
+                 (road-index :storage-buffer :binding 6 :element :uint)
                  (heights :texture-2d :binding 0)
                  (fine-heights :texture-2d :binding 2)
                  (water-levels :texture-2d :binding 11)
@@ -139,7 +141,19 @@
                                        (if reed 1.0 (max 0.68 flat))))
                              (fine (< distance (* pixel
                                                   (+ 0.005 (* 0.010 lod))))))
-                        (grow-water-plant id pos reed rush fine)))))))))))))
+                        ;; The bed predates the road. Keep whole clumps
+                        ;; clear of fill and decks at flooded crossings.
+                        (let* ((nearest
+                                 (road-nearest road-segments road-index xz
+                                               (< distance 300.0)))
+                               (road (road-point road-segments road-index
+                                                 xz nearest))
+                               (span (+ (road-point-half-width road)
+                                        (road-point-shoulder road) 0.26)))
+                          (when (or (< (swizzle nearest :w) 0.0)
+                                    (> (road-point-footpath road) 0.5)
+                                    (> (abs (road-point-across road)) span))
+                            (grow-water-plant id pos reed rush fine)))))))))))))))
 
 (define-shader-program water-plants
   :compute water-plants-compute)

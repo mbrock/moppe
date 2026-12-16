@@ -1126,6 +1126,56 @@ MOPPE_TEST (road_surface_queries_guard_nan_and_huge_extents) {
       .empty ());
 }
 
+MOPPE_TEST (overlapping_tracks_keep_pavement_and_bridge_decks) {
+  Road track { .kind = Road::Kind::Road, .tier = WayTier::ForestTrack };
+  track.points = { plan_position (180.0f, 102.0f),
+                   plan_position (80.0f, 102.0f) };
+  track.heights = { elevation (20.0f), elevation (20.0f) };
+  Road main { .kind = Road::Kind::Road, .tier = WayTier::Highway };
+  main.points = { plan_position (100.0f, 100.0f),
+                  plan_position (120.0f, 100.0f),
+                  plan_position (140.0f, 100.0f),
+                  plan_position (160.0f, 100.0f) };
+  main.heights.assign (4, elevation (21.0f));
+  main.bridges.push_back ({ .first = 1, .last = 2 });
+  for (bool reverse : { false, true }) {
+    RoadNetwork network;
+    network.roads = { track, main };
+    if (reverse)
+      std::swap (network.roads[0], network.roads[1]);
+    const RoadSurface surface (network, square (500.0f));
+    const auto at = [&] (float x, float z = 102.0f) {
+      return surface.nearest (plan_position (x, z));
+    };
+    MOPPE_CHECK (at (99.9f).tier == WayTier::ForestTrack);
+    MOPPE_CHECK (at (119.9f).paved);
+    MOPPE_CHECK (at (120.1f).bridge);
+    MOPPE_CHECK (at (136.0f, 103.9f).bridge);
+    MOPPE_CHECK (at (140.1f).paved);
+    MOPPE_CHECK (at (160.1f).tier == WayTier::ForestTrack);
+    MOPPE_CHECK (at (132.0f, 106.0f).tier == WayTier::ForestTrack);
+    MOPPE_CHECK (surface.ground (plan_position (130.0f, 102.0f),
+                                 elevation (10.0f)) == elevation (21.0f));
+  }
+}
+
+MOPPE_TEST (pavement_owns_outside_of_bend_over_dirt) {
+  Road turn { .kind = Road::Kind::Road, .tier = WayTier::Highway };
+  turn.points = { plan_position (100.0f, 100.0f),
+                  plan_position (120.0f, 100.0f),
+                  plan_position (120.0f, 120.0f) };
+  turn.heights.assign (3, elevation (21.0f));
+  Road track { .kind = Road::Kind::Road, .tier = WayTier::ForestTrack };
+  track.points = { plan_position (80.0f, 99.0f),
+                   plan_position (160.0f, 99.0f) };
+  track.heights = { elevation (20.0f), elevation (20.0f) };
+  RoadNetwork network;
+  network.roads = { track, turn };
+  const RoadSurface surface (network, square (500.0f));
+  for (float x : { 119.9f, 120.2f, 121.0f, 121.6f })
+    MOPPE_CHECK (surface.nearest (plan_position (x, 99.0f)).paved);
+}
+
 MOPPE_TEST (tiered_bridges_match_way_tier_deck_widths) {
   RoadNetwork network;
   const auto make_way = [] (Road::Kind kind, WayTier tier, meters_t z) {

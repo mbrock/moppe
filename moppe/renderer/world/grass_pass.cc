@@ -390,6 +390,7 @@ namespace moppe::nhal::world {
         device.set_buffer (2, m_flower_instances);
         device.set_buffer (3, m_flower_arguments);
         device.set_uniforms (4, terrain.terrain_block (stand, water));
+        terrain.bind_roads (5);
         device.set_texture (0, terrain.heights ());
         device.set_texture (2, terrain.fine_heights ());
         device.set_texture (11, water.levels);

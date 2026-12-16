@@ -28,7 +28,7 @@
     "Forest & flora": {
       "share": 95.7,
       "files": 12,
-      "typed": 1073,
+      "typed": 1076,
       "raw_float": 36,
       "raw_vector": 12,
       "escapes": 474
@@ -58,12 +58,12 @@
       "escapes": 590
     },
     "NHAL renderer": {
-      "share": 56.4,
+      "share": 56.7,
       "files": 30,
-      "typed": 384,
-      "raw_float": 260,
+      "typed": 390,
+      "raw_float": 261,
       "raw_vector": 37,
-      "escapes": 228
+      "escapes": 236
     },
     "Other game code": {
       "share": null,
@@ -92,10 +92,10 @@
     "Renderer & render glue": {
       "share": 91.1,
       "files": 96,
-      "typed": 3961,
-      "raw_float": 256,
-      "raw_vector": 132,
-      "escapes": 2147
+      "typed": 4049,
+      "raw_float": 257,
+      "raw_vector": 137,
+      "escapes": 2176
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -106,12 +106,12 @@
       "escapes": 410
     },
     "Roads & trails": {
-      "share": 93.9,
+      "share": 94.3,
       "files": 12,
-      "typed": 1994,
-      "raw_float": 111,
+      "typed": 2002,
+      "raw_float": 104,
       "raw_vector": 18,
-      "escapes": 394
+      "escapes": 397
     },
     "Terrain & world generation": {
       "share": 93.5,
@@ -122,10 +122,10 @@
       "escapes": 783
     },
     "Tests": {
-      "share": 59.1,
+      "share": 59.3,
       "files": 101,
-      "typed": 1617,
-      "raw_float": 886,
+      "typed": 1630,
+      "raw_float": 889,
       "raw_vector": 232,
       "escapes": 2104
     },

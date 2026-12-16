@@ -371,13 +371,12 @@ namespace moppe::terrain {
         static_cast<int> (x / meters_value (bucket_x ())), 0, m_buckets_x - 1));
     const std::uint32_t offset = m_index[2 * bucket];
     const std::uint32_t count = m_index[2 * bucket + 1];
-    const float reach_m = meters_value (reach);
-    // A built road is the ground wherever it reaches, over any footpath
-    // beside it; between two of a kind the nearer wins.
-    const auto rank = [&] (bool road, float distance) {
-      return (road ? 0.0f : 2.0f * reach_m) + distance;
-    };
-    float best_rank = std::numeric_limits<float>::infinity ();
+    // A route may retrace another in either direction. On their shared
+    // stretch, keep the full width of a deck or paved carriageway even
+    // when the dirt track's centreline lies nearer. Never extend that
+    // priority beyond the end of the segment onto its approaches.
+    // Keep in step with road-nearest in terrain.lisp.
+    meters_t best_rank = std::numeric_limits<float>::infinity () * u::m;
     for (std::uint32_t k = 0; k < count; ++k) {
       const std::uint32_t s = m_index[offset + k];
       const auto& [ax, az, bx, bz] = m_rows[rows_per_segment * s];
@@ -388,18 +387,35 @@ namespace moppe::terrain {
       const float pz = minimum_image_delta (z - az, period.z ());
       const float dx = bx - ax;
       const float dz = bz - az;
-      const float length2 = dx * dx + dz * dz;
-      const float t = length2 > 0.0f
-                        ? std::clamp ((px * dx + pz * dz) / length2, 0.0f, 1.0f)
-                        : 0.0f;
-      const float ox = px - dx * t;
-      const float oz = pz - dz * t;
-      const float distance = cr::hypot (ox, oz);
-      const bool road = kind != 1.0f && kind != 5.0f;
-      if (distance > reach_m || !(rank (road, distance) < best_rank))
+      const square_meters_t length2 = (dx * dx + dz * dz) * u::m * u::m;
+      const square_meters_t longitudinal = (px * dx + pz * dz) * u::m * u::m;
+      const auto zero = square_meters_t::zero ();
+      const float t =
+        length2 > zero
+          ? std::clamp (
+              (longitudinal / length2).numerical_value_in (one), 0.0f, 1.0f)
+          : 0.0f;
+      const meters_t distance = cr::hypot (px - dx * t, pz - dz * t) * u::m;
+      if (distance > reach)
         continue;
-      best_rank = rank (road, distance);
-      const float length = std::sqrt (length2);
+      const bool road = kind != 1.0f && kind != 5.0f;
+      // Fill the outside of each bend to its mitre. Square ends
+      // alone would give a wedge of the road back to the dirt track.
+      const square_meters_t lateral = (dx * pz - dz * px) * u::m * u::m;
+      const bool inside =
+        longitudinal >= std::min (zero, lateral * bend_a) &&
+        longitudinal <= length2 - std::min (zero, lateral * bend_b) &&
+        distance <= (seg_hw + seg_sh) * u::m;
+      const meters_t priority = (!inside        ? 0.0f
+                                 : kind == 2.0f ? 24.0f
+                                 : kind == 3.0f ? 12.0f
+                                                : 0.0f) *
+                                u::m;
+      const meters_t rank = distance + (road ? 0.0f : 40.0f) * u::m - priority;
+      if (!(rank < best_rank))
+        continue;
+      best_rank = rank;
+      const float length = std::sqrt (length2.numerical_value_in (u::m * u::m));
       const float way_x = length > 0.0f ? dx / length : 1.0f;
       const float way_z = length > 0.0f ? dz / length : 0.0f;
       best.found = true;
@@ -421,7 +437,9 @@ namespace moppe::terrain {
       best.direction = plan_unit_direction (Vec2 (way_x, way_z));
       // Past the segment's end the distance is from the end: a road
       // ends rounded where it ends, and no further on.
-      best.across = std::copysign (distance, way_x * oz - way_z * ox) * u::m;
+      best.across = std::copysign (meters_value (distance),
+                                   lateral.numerical_value_in (u::m * u::m)) *
+                    u::m;
       const float share = mitred ((px * way_x + pz * way_z) * u::m,
                                   (way_x * pz - way_z * px) * u::m,
                                   length * u::m,

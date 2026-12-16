@@ -450,7 +450,9 @@
                                     :xy))))
                  (near-road (road-nearest road-segments road-index centre
                                           (< horizontal 300.0)))
-                 (verge (road-verge road-segments road-index centre near-road))
+                 (road (road-point road-segments road-index centre near-road))
+                 (verge (road-margins road centre))
+                 (strip (* (road-point-track road) (swizzle verge :x)))
                  (land-sample (sample-level landscape linear-repeat uv 0.0))
                  (medium (read-grass-medium
                           centre land-sample
@@ -494,15 +496,29 @@
                  (turf (grass-medium-leaf-area medium))
                  (leaf (* (max turf (* 0.63 mound))
                           (- 1.0 (* 0.61 site fronds))))
-                 ;; Nothing roots on a road's bared batters, or its tread.
+                 ;; The rest of the vegetation stops at the shoulder.
+                 ;; Only a short rough sward reclaims a forest track.
                  (faces (road-faces road-segments road-index centre height
                                     near-road))
+                 (yard-share (yard-cover centre bare bare-size yard yard-size hearth))
                  (clear (* (dry-shoots centre height)
                            (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
-                           (- 1.0 (swizzle verge :x))
-                           (yard-cover centre bare bare-size yard yard-size hearth)))
-                 (heather (grass-medium-heather medium))
-                 (wanted (* leaf (shoot-detail pixels heather) fade 64.0 clear))
+                           (- 1.0 (swizzle verge :x)) yard-share))
+                 (crop
+                   (only-where (> strip 0.5) 0.0
+                     (* (track-cover (road-point-along road)
+                                     (road-point-across road)
+                                     (road-point-half-width road))
+                        (- 1.0 (snow-reach
+                                (/ (- height (swizzle relief :x))
+                                   (max (swizzle relief :y) 1.0))
+                                (swizzle normal :y) 0.0
+                                (swizzle land-sample :z) 0.0))
+                        (dry-shoots centre (road-point-centre road))
+                        (clamp (swizzle habitat :y) 0.0 1.0) yard-share)))
+                 (area (+ (* leaf clear) crop))
+                 (heather (* (- 1.0 strip) (grass-medium-heather medium)))
+                 (wanted (* area (shoot-detail pixels heather) fade 64.0))
                  (identity (cell-identity cell))
                  (shoots (if (> wanted 0.0) (lod-shoots wanted identity)
                              (uint 0)))
@@ -532,7 +548,27 @@
                          (fringe (mix 0.112 0.44 (* mound mound mound)))
                          (tuft-height (mix fringe (max lift fringe)
                                            (smoothstep 0.02 0.42 turf)))
-                         (plane (sward-plane centre))
+                         ;; On the built tread, root at the crowned road
+                         ;; surface, not the triangle under the earthwork.
+                         (plane
+                           (only-where (> strip 0.5) (sward-plane centre)
+                             (let* ((ac (road-point-across road))
+                                    (hw (road-point-half-width road))
+                                    (along (road-point-along road))
+                                    (bed (road-tread-height
+                                          (road-point-centre road) ac
+                                          (vec4 hw 0.0 (swizzle road-shape :z)
+                                                0.0)))
+                                    (top (road-relief along ac hw
+                                                      (road-point-shoulder road)
+                                                      0.0 1.0)))
+                               (vec3 (- (+ bed top) 0.013)
+                                     (road-point-slope road)))))
+                         (tint (mix tint (vec3 0.51 0.49 0.204) (* 0.68 strip)))
+                         (tuft-height (mix tuft-height (+ 0.105 (* 0.102 crop))
+                                           strip))
+                         (field (* (- 1.0 strip) field))
+                         (mound (* (- 1.0 strip) mound))
                          ;; Keep the same five vec4s per tile. The count
                          ;; is integral, leaving its fraction for mound.
                          (count-mound (+ (float shoots) (* 0.5 mound)))
@@ -542,7 +578,7 @@
                                               (swizzle cell :y)
                                               count-mound (swizzle plane :x)))
                     (set-buffer-element tile-data (+ base (uint 1))
-                                        (vec4 (* leaf clear) wet
+                                        (vec4 area wet
                                               canopy field))
                     (set-buffer-element tile-data (+ base (uint 2))
                                         (vec4 (swizzle tint :x)

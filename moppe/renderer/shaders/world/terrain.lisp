@@ -351,7 +351,9 @@
                         (road-seam (- (swizzle road-p :y) (swizzle ends :y))
                                    (swizzle road-period :y))))
               (dir (- (swizzle ends :zw) (swizzle ends :xy)))
-              (at-t (clamp (/ (dot pa dir) (max (dot dir dir) 1.0e-6)) 0.0 1.0))
+              (len2 (dot dir dir))
+              (lon (dot pa dir))
+              (at-t (clamp (/ lon (max len2 1.0e-6)) 0.0 1.0))
               (off (- pa (* dir at-t)))
               (dist (sqrt (dot off off)))
               ;; Kind: 0 country road, 1 trail/footpath, 2 bridge deck,
@@ -362,7 +364,22 @@
               (is-path (max (- 1.0 (min (abs (- (swizzle more :w) 1.0)) 1.0))
                             (- 1.0 (min (abs (- (swizzle more :w) 5.0)) 1.0))))
               (far-pen (* 60.0 (step 11.5 dist)))
-              (rank (+ dist (* 40.0 is-path) far-pen)))
+              ;; Match RoadSurface::nearest at shared corridors. An
+              ;; unpaved shortcut can run right along a bridge, often
+              ;; in reverse. Its earthwork must stop at the abutments.
+              (kind (swizzle more :w))
+              (priority
+                (only-where (or (= kind 2.0) (= kind 3.0)) 0.0
+                  (let* ((span (buffer-element ,segments (+ (* s (uint 3))
+                                                            (uint 2))))
+                         (lat (- (* (swizzle dir :x) (swizzle pa :y))
+                                 (* (swizzle dir :y) (swizzle pa :x))))
+                         (lo (min 0.0 (* lat (swizzle span :x))))
+                         (hi (- len2 (min 0.0 (* lat (swizzle span :y))))))
+                    (if (and (>= lon lo) (<= lon hi)
+                             (<= dist (+ (swizzle span :z) (swizzle span :w))))
+                        (if (= kind 2.0) 24.0 12.0) 0.0))))
+              (rank (- (+ dist (* 40.0 is-path) far-pen) priority)))
          (if (< rank (swizzle best :x))
              (vec4 rank 0.0 0.0 (float s))
              best)))))
@@ -1470,27 +1487,42 @@
                  (* 1.0 hole))
               cover))))
 
-;;; One wheel path in road coordinates. The same compacted hollow is used
-;;; for the ribbon height, material mix and grazing-light normal.
-(define-shader-function gravel-lane (along is-track)
-  (+ (mix 1.2 0.78 is-track) (* 0.09 (sin (* along 0.11)))
-     (* 0.045 (sin (+ 1.7 (* along 0.27))))))
+;;; Both wheels drift together. Use the same offset for the road mesh,
+;;; its shading normal, wear, and the places where the grass recovers.
+(define-shader-function wheel-drift (along)
+  (+ (* 0.13 (sin (* along 0.11))) (* 0.058 (sin (+ 1.7 (* along 0.27))))))
+
+;;; A broken seam of grass runs between the wheels on the least travelled
+;;; roads. At the sides the taller banks grow back in tongues. Keep this
+;;; field in road space so the grass and its distant proxy agree on bends.
+(define-shader-function track-cover (along across half-width)
+  (let* ((d (abs (- across (wheel-drift along))))
+         (sites (value-noise (vec2 (* 0.29 along) (+ 21.3 (* 1.35 across)))))
+         (tufts (value-noise (vec2 (* 1.7 along) (* 3.65 across))))
+         (edge (+ (* 0.51 (- sites 0.5)) (* 0.21 (- tufts 0.5))))
+         (worn (smoothstep 0.23 0.53 (+ sites (* 0.29 (- tufts 0.5)))))
+         (seam (* worn (- 1.0 (smoothstep 0.18 0.47 (- d edge)))))
+         (bank (smoothstep (- half-width 0.67) (- half-width 0.09)
+                           (+ d (* 1.95 edge)))))
+    (max seam bank)))
 
 (define-shader-function gravel-profile (along across half-width is-track)
-  (let* ((d (abs across))
-         (side (- (* 2.0 (step 0.0 across)) 1.0))
-         (delta (- d (gravel-lane along is-track)))
+  (let* ((shifted (- across (wheel-drift along)))
+         (side (- (* 2.0 (step 0.0 shifted)) 1.0))
+         (delta (- (abs shifted) (mix 1.2 0.78 is-track)))
          (w (clamp (/ (abs delta) 0.48) 0.0 1.0))
          (rut (- 1.0 (* w w (- 3.0 (* 2.0 w)))))
          (depth (mix 0.026 0.036 is-track))
          (rut-slope (* depth 12.5 w (- 1.0 w)
                        (- (* 2.0 (step 0.0 delta)) 1.0)))
          (crossfall (/ -0.024 (max half-width 1.0)))
-         (crown (+ 0.055 (* crossfall (min d half-width))))
-         (lane-grade (+ (* 0.0099 (cos (* along 0.11)))
-                        (* 0.01215 (cos (+ 1.7 (* along 0.27)))))))
-    (vec4 (- crown (* depth rut)) (* -1.0 rut-slope lane-grade)
-          (* side (+ crossfall rut-slope)) rut)))
+         (crown (+ 0.055 (* crossfall (min (abs across) half-width))))
+         (lane-grade (+ (* 0.0143 (cos (* along 0.11)))
+                        (* 0.01566 (cos (+ 1.7 (* along 0.27))))))
+         (fall (* crossfall (- (* 2.0 (step 0.0 across)) 1.0)
+                  (- 1.0 (step half-width (abs across))))))
+    (vec4 (- crown (* depth rut)) (* -1.0 side rut-slope lane-grade)
+          (+ fall (* side rut-slope)) rut)))
 
 (define-shader-function pavement-color (along across half-width look micro meso
                                         edge-width)
@@ -1572,31 +1604,23 @@
          (grain (swizzle micro :x))
          (fleck (swizzle meso :x))
          (pebble (swizzle micro :w))
-         (stone (mix (vec3 0.50 0.46 0.40) (vec3 0.64 0.60 0.53)
-                     (stone-tone pebble)))
-         ;; Gravel, not paving: a stone in three shows, and those dimly.
-         (loose (mix (* (vec3 0.45 0.41 0.35) (mix 0.94 1.04 grain)) stone
-                     (* 0.78 (stone-face pebble)
-                        (smoothstep 0.55 0.70 (stone-tone pebble)))))
-         (packed (* (mix (vec3 0.40 0.36 0.30) (vec3 0.47 0.42 0.35) fleck)
-                    (mix 0.92 1.04 grain)))
-         ;; The tracks wander a little along the road, as wheels do, and
-         ;; fade where a pixel spans them. Forest tracks run closer wheel ruts.
-         (lane (gravel-lane along is-track))
-         (track (* (- 1.0 (smoothstep 0.42 0.62 (abs (- d lane))))
-                   (smoothstep 0.25 0.60 (abs across))
-                   (- 1.0 (smoothstep 0.15 0.5 edge-width))))
-         ;; From afar, where a pixel spans the tracks, the dust the wheels
-         ;; raise pales the whole tread, and the shoulder is lost in it.
+         (tone (stone-tone pebble))
+         (stone (mix (vec3 0.34 0.31 0.28) (vec3 0.76 0.72 0.65) tone))
          (far (smoothstep 0.3 1.5 edge-width))
-         (gravel (mix (mix loose packed (* 0.85 track))
-                      (* (vec3 0.55 0.51 0.44) (mix 0.94 1.04 fleck))
+         ;; Compressed fines in the wheel paths, looser pale gravel
+         ;; along the edges. Offset wear slightly from the deepest rut.
+         (shifted (- across (wheel-drift along)))
+         (wheel (abs (- (abs shifted) (mix 1.2 0.78 is-track))))
+         (worn (- 1.0 (smoothstep 0.16 0.59 (+ wheel (* 0.34 (- fleck 0.5))))))
+         (fines (* (mix (vec3 0.43 0.373 0.316) (vec3 0.58 0.535 0.461) fleck)
+                   (mix 0.79 1.16 grain)))
+         (gravel (mix fines stone (* (mix 0.76 0.24 worn) (stone-face pebble))))
+         (gravel (mix gravel (* (vec3 0.55 0.51 0.44) (mix 0.94 1.04 fleck))
                       far))
-         ;; Forest track: mossy/grassy center crown strip between two wheel ruts.
-         (center-grass (* is-track
-                          (- 1.0 (smoothstep 0.24 0.60 d))
-                          (- 1.0 (* 0.4 far))))
-         (gravel (mix gravel ground (* 0.76 center-grass)))
+         (sod (only-where (> is-track 0.5) 0.0
+                (track-cover along across half-width)))
+         (grass (mix ground (vec3 0.37 0.375 0.142) 0.37))
+         (gravel (mix gravel grass (* (mix 0.94 0.58 far) sod)))
          (tar (only-where (> paved 0.0) gravel
                 (pavement-color along across half-width look micro meso edge-width)))
          ;; Exposed crushed stone under the cut asphalt face. The narrow
@@ -1696,13 +1720,15 @@
 ;;; trodden for a couple of metres past the shoulder, frayed at its outer
 ;;; edge, at XZ for the road ROAD-NEAREST found there (or none).
 (define-shader-abstraction road-verge (segments index xz found)
-  `(let* ((rv-road (road-point ,segments ,index ,xz ,found))
-          (rv-d (abs (road-point-across rv-road)))
+  `(road-margins (road-point ,segments ,index ,xz ,found) ,xz))
+
+(define-shader-function road-margins (rv-road xz)
+  (let* ((rv-d (abs (road-point-across rv-road)))
           (rv-built (* (road-point-found rv-road)
                        (- 1.0 (road-point-footpath rv-road))))
           (rv-tread (+ (road-point-half-width rv-road)
                        (road-point-shoulder rv-road)))
-          (rv-fray (* 0.9 (- (value-noise (* ,xz 0.7)) 0.5)))
+          (rv-fray (* 0.9 (- (value-noise (* xz 0.7)) 0.5)))
           (rv-mow-scale (- 1.0 (* 0.55 (road-point-track rv-road)))))
      (vec2 (* (max rv-built (road-point-deck rv-road))
               (- 1.0 (step (- rv-tread 0.05) rv-d)))
