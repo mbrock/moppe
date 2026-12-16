@@ -327,7 +327,8 @@ def head_model(build):
     # All the landmarks of the face are in mm relative to the ears
     # in depth and the centre of the eyes in height.
     origin = V((0, 1.693, .008))
-    build.rig["eye"] = (0.026, origin.y, origin.z + .088)
+    eye_relief = .0033
+    build.rig["eye"] = (0.026, origin.y, origin.z + .088 + eye_relief)
 
     def point(x, y, z):
         return origin + V((x, y, z)) * 0.001
@@ -361,6 +362,9 @@ def head_model(build):
             for p in cage.verts:
                 p.y -= .0016
                 p.z += .0021 - .072*abs(p.y-origin.y)
+        if name.startswith(("sclera.", "iris.", "pupil.", "glint.", "limbus.")):
+            for p in cage.verts:
+                p.z += eye_relief
         obj = build.part(name, cage, colour, ["head"], levels=0)
         if sweep and surface(colour) in ("hair", "twill"):
             hiker_uv.sweep(obj, sweep)
@@ -482,7 +486,7 @@ def head_model(build):
     ]
     sides = 72
     lip = next(i for i, row in enumerate(rows) if row[0] == -65)
-    lip_width = 11
+    lip_width = 10
     face = section([(y, z, w, z-back) for y, _, w, z, back, *_ in rows],
                    sides, .95)
     for i, v in enumerate(face.verts):
@@ -501,54 +505,65 @@ def head_model(build):
             if nose:
                 lift, radius, wing = nose
                 fullness = bump(0, -36, 22, 12)
-                radius += 2.8*fullness
+                radius += 4.25*fullness
                 bridge = (lift-4.9*fullness) * math.exp(-(x/radius)**2)
                 ala = wing * math.exp(-((x-15)/7.6)**2)
                 # The alar cartilage meets the ball of the nose behind
                 # its tip. Overlap the two volumes rather than adding
                 # both at full height on the sides.
                 z += math.hypot(bridge, ala)
-                z += 2.4*bump(17, -38, 4.7, 5.2)
+                z += 3.4*bump(17, -38, 4.9, 6)
                 z += 1.65*bump(2, -36, 12, 9.5)
-                z -= 1.15*bump(2, -41, 12, 3.9)
+                z -= .63*bump(1, -41, 12, 4.9)
                 z -= 3.5*bump(11, -44, 4.5, 3.2)
-                z -= 3.8*bump(22, -36, 5, 7)
-                y += 2.2*bump(2, -40, 20, 10)
+                z -= 3.5*bump(23, -38, 4.6, 8)
+                # Carry the dorsum into a low, round tip. The
+                # columella hangs a little lower than the nostrils.
+                # Bone at the bridge, a small hollow at the cartilage,
+                # then a rounded tip above the columella.
+                z += 1.54*bump(0, -13, 9.5, 9)
+                z += 1.1*bump(1, -22, 8, 14)
+                z -= .85*bump(0, -23, 8, 6.5)
+                z += 1.8*bump(3, -35, 13, 6.7)
+                z += 2.25*bump(5, -41, 12, 4.4)
+                y -= 1.45*bump(0, -40, 13, 11)
             # Hollow the orbital rim and lift the brow. Shape the high
             # plane of each cheekbone and turn in below the zygoma.
-            z -= 6*bump(30, 2, 21, 11) + 2.8*bump(45, 31, 15, 15)
-            z += 7*bump(31, 14, 22, 8) + 4*bump(14, 13, 7, 7)
+            z -= 4.35*bump(30, 2, 23, 9) + 2.1*bump(45, 31, 17, 15)
+            z += 3.35*bump(31, 15, 24, 11) + 2.3*bump(14, 13, 9, 10)
             z += 2.2*bump(8, 25, 16, 22)
-            z += 11*bump(44, -21, 21, 18) + 4.7*bump(49, -10, 15, 8)
-            z += 7*bump(36, -34, 15, 13) + 2.5*bump(22, -23, 12, 9)
+            z -= 2.85*bump(16, 19, 40, 15)
+            z += 1.85*bump(34, -6, 17, 7)
+            z += 13*bump(44, -21, 21, 20) + 5.9*bump(49, -10, 15, 9)
+            z += 8.6*bump(36, -34, 15, 17) + 2.7*bump(22, -23, 12, 9)
             # Turn the cheekplane into the lower eyelid. A curved
             # trough continues the line of the inner canthus.
-            z += 5.8*bump(28, -10, 19, 7)
-            z -= 3.1*bump(33, -.38*x-3, 21, 3.7)
-            z += 1.85*bump(45, -19+.19*(x-39), 11, 4.2)
+            z += 7.3*bump(28, -10, 20, 6.8)
+            z -= 2.95*bump(33, -.38*x-3, 21, 4.7)
+            z += 1.23*bump(45, -19+.19*(x-39), 11, 5.2)
             z -= 2.7*bump(49, -35, 13, 7)
-            z -= 4.7*bump(51, -47, 14, 21)
-            z -= 1.6*bump(46, -15+.19*(x-39), 13, 1.7)
+            z -= 2.6*bump(51, -47, 14, 21)
+            z -= 2.15*bump(46, -15+.19*(x-39), 13, 2.4)
             # Philtrum, alar groove, nasolabial fold and chin.
             z -= 2.1*bump(0, -54, 4, 6)
             crease = 20-.56*(y+39)
-            z -= 5.3*bump(crease, -48, 4.6, 15)
-            z += 2.1*bump(crease+7, -48, 7, 17)
+            z -= 4*bump(crease, -48, 4, 15)
+            z += 3.1*bump(crease+7, -48, 7, 17)
             z += 4.4*bump(20, -84, 16, 21)
             z += 3*bump(16, -60, 14, 11)
             z -= 2.1*bump(9, -76, 11, 5.7)
             if -89 < y < -44:
                 # The corner is a little higher and rolls inward,
                 # while the central lip line keeps a shallow dip.
-                z -= 2.9*bump(31, -63, 9, 9)
-                y += 1.16*bump(30, -64, 15, 11)
-                z -= 3.2*bump(0, -63, 19, 13)
+                z -= 4.1*bump(29, -63, 7, 7)
+                y += 2.65*bump(29, -64, 14, 12)
+                z -= 4.1*bump(0, -63, 21, 14)
             if row in (lip, lip+1) and abs(a) <= lip_width:
                 t = min(1, (x/33)**2)
                 y += (.31 if a > 0 else -.20)*t
                 y += .35*math.exp(-((x-8)/4)**2) - .24
                 y += (1 if row == lip else -1) * (.69+.18*t)
-                z += 1.4 * (1-t)
+                z += .58 * (1-t)
             v = point(math.copysign(x, a), y, z)
             face.verts[i] = v
 
@@ -557,7 +572,8 @@ def head_model(build):
             # towards the ear. Leave room for the hyoid below it.
             t = min(1, max(0, (origin.z + .106 - v.z) / .102))
             v.y += (.56+.075*t) * t * (origin.y-.050-v.y)
-            v.x *= 1 - .16*t*min(1, (-y-50)/22)
+            v.x *= 1 - .13*t*min(1, (-y-50)/22)
+            v.x *= 1 + .058*math.exp(-((y+99)/24)**2)
 
     # The angle of the jaw meets the neck behind the earlobe.
     # Feather the two contours into one another on that narrow band
@@ -590,6 +606,7 @@ def head_model(build):
             cheeks = min(1., max(0., (abs(x)-23)/17))
             cheeks *= math.exp(-((y+48)/31)**4)
             nose = math.exp(-((y+38)/13)**2 - (x/21)**4)
+            nose += .62*math.exp(-((y+8)/16)**2 - (x/12)**4)
             bottom = math.exp(-((y+93)/21)**4 - ((z-88)/67)**4)
             strength = max(.82*cheeks, .49*nose, .60*bottom)
             if strength < .002:
@@ -658,11 +675,11 @@ def head_model(build):
             full = max(.06, 1 - (v.x/.032)**2)
             if upper:
                 bow = .6*math.exp(-((abs(v.x)-.008)/.004)**2)
-                h = .001*(1.56+bow)*full
+                h = .001*(1.39+bow)*full
                 line.append((v + UP*h*.91, h, h*.94))
             else:
-                h = .00236*full
-                line.append((v - UP*h*.85, h, h*.61))
+                h = .00267*full
+                line.append((v - UP*h*.85, h, h*.53))
         return loft(line, UP, sides=8)
 
     for upper, colour in ((False, "skin_shadow"), (True, "nose")):
@@ -730,28 +747,53 @@ def head_model(build):
             away = V((x, min(0, y+92), z-20)).normalized()
             relief = math.sin(4.3*index - j*.72*side)
             relief += .4*math.cos(5.2*index + j*.65*side)
-            p.y -= .0056 * math.exp(-((abs(y)-119)/22)**2 - (x/24)**2)
-            p.z -= .004 * math.exp(-((abs(y)-104)/15)**2 - (x/35)**2)
+            p.y -= .0021 * math.exp(-((abs(y)-119)/22)**2 - (x/28)**2)
+            p.z -= .005 * math.exp(-((abs(y)-102)/16)**2 - (x/37)**2)
+            # Round the angle at the ear and let the beard taper
+            # gradually into the side of the neck.
+            corner = math.exp(-((z-34)/24)**2 - ((y+67)/22)**2)
+            p.x -= side*.0038*corner
+            p.y += .0046*corner
+            p.y -= .0063*math.exp(-((z-76)/32)**2 - ((y+94)/17)**2)
+            p.z -= .0016*math.exp(-((z-139)/15)**2 - ((y+99)/24)**2)
+            p.x *= 1 + .079*math.exp(-((y+109)/22)**2 - ((z-105)/43)**2)
             if j < 7:
-                p += away * (.00079*relief)
+                p += away * (.00046*relief)
                 p.y += .00081 * math.cos(8*index+j*.75) * (1-j/8)
             if j <= 2:
                 # The first edge is just inside the skin. Control the
                 # thickness through the two following rails so there
                 # is no hard lower lip on the edge of the beard.
                 if not j:
-                    p.y -= .004*math.exp(-((abs(x)-42)/14)**2)
+                    p.y -= .0006*math.exp(-((abs(x)-42)/14)**2)
                 direction = V((x, 0, z-7)).normalized()
                 start = p + direction*.033
                 hit, _, _, _ = jaw.ray_cast(start, -direction, .049)
-                if hit is not None:
-                    depth = (-.00081, .00113, .0035)[j]
-                    target = hit + direction*(depth + .00035*relief)
-                    p = p.lerp(target, (1., .86, .53)[j])
+                if hit is None:
+                    # At the angle of the jaw a radial ray can pass
+                    # under the chin. Continue along the skin there.
+                    hit, direction, _, _ = jaw.find_nearest(p)
+                depth = (-.00043, .00086, .0029)[j]
+                target = hit + direction*(depth + .00021*relief)
+                p = p.lerp(target, (1., .96, .76)[j])
+            elif j <= 5:
+                hit, n, _, gap = jaw.find_nearest(p)
+                stand = (.0078, .011, .013)[j-3]
+                p += n * (.53*(stand-gap))
             beard.verts.append(p)
             if j and i:
                 u, v = len(beard.verts)-1, len(profile_line)
                 beard.faces.append([u-v-1, u-v, u, u-1])
+    # Smooth the turn between the cheek and the throat along each
+    # row. Keep both the root and the broken edge of the grain.
+    for _ in range(2):
+        old = beard.verts.copy()
+        for i in range(1, columns-1):
+            stride = len(profile_line)
+            for j in range(2, 8):
+                k = i*stride+j
+                middle = midpoint(old[k-stride], old[k], old[k+stride])
+                beard.verts[k] = old[k].lerp(middle, .61)
     whiskers = put("beard", beard, "hair", "beard")
     hiker_uv.beard(whiskers, len(profile_line))
 
@@ -809,9 +851,9 @@ def head_model(build):
             outward = centre-point(0, -48, 12)
             outward.y *= .17
             outward.normalize()
-            height = .0032 + .0017*math.cos(2.6*i+count)
+            height = .00491 + .0031*math.cos(2.6*i+count)
             if abs(centre.x) < .027:
-                height *= .44
+                height *= .31
             root = centre + UP*height
             flow = beard_point(u+side*.84, .85+.46*math.sin(1.7*i))
             stroke = []
@@ -824,10 +866,10 @@ def head_model(build):
                 distance = min((d for d in hits if d is not None), default=1)
                 if distance > .038:
                     break
-                lift = .00006 + .00021*math.sin(math.pi*t)
+                lift = .00002 + .00013*math.sin(math.pi*t)
                 stroke.append(start-outward*(distance-lift))
             if len(stroke) == 4:
-                strand(tips, stroke, outward, .00026)
+                strand(tips, stroke, outward, .00018)
         hiker_uv.strands(put("jawline."+colour, tips, colour, "beard"))
 
     def comb(name, field, rail, side, colour, group, count, width):
@@ -863,12 +905,12 @@ def head_model(build):
         # Each column gives x, upper/lower margin, closed seam and the
         # front of the orbit in mm. Bury the ends at the two canthi.
         columns = [
-            (15, -2, -3, -2, 101), (18, -1.6, -2.7, -2, 107),
-            (21, .3, -3.4, -2.5, 110), (24, 2.2, -4.1, -3, 111.5),
-            (28, 3.7, -4.4, -3.3, 112), (32, 4.1, -4.5, -3.5, 112),
-            (36, 3.6, -4.2, -3.6, 111), (40, 2.3, -3.8, -3.3, 108),
-            (43, .6, -3.2, -2.9, 105), (46, -1.8, -2.5, -2.5, 100),
-            (49, -2.7, -2.9, -2.7, 90), (52, -3.8, -3.8, -3.8, 77)
+            (16, -2.1, -2.4, -2.1, 102), (19, -1.6, -2.4, -2, 108),
+            (22, .45, -3, -2.6, 110.6), (25, 2.1, -3.4, -3, 111.8),
+            (28, 3.2, -3.9, -3.3, 112.3), (32, 3.5, -4.1, -3.4, 112.1),
+            (36, 2.8, -3.8, -3.4, 111.3), (39, 1.4, -3.3, -3, 109.2),
+            (42, -.1, -2.7, -2.4, 106.3), (44, -1.9, -2.2, -2.2, 103),
+            (47, -2.6, -2.6, -2.6, 93), (50, -3.3, -3.3, -3.3, 80)
         ]
 
         def fold(upper, shut):
@@ -883,10 +925,11 @@ def head_model(build):
                 if shut:
                     y = seam - sign*.35
                 h = root-y
-                z += (2.65 if shut else 0) - (0 if upper else 1.8)
+                z += eye_relief*1000
+                z += (2.65 if shut else 0) - (0 if upper else 1.0)
                 cloth.verts += [point(s*x, y, z-2.8), point(s*x, y, z)]
-                for t, rise in ((.13, 1), (.24, .9), (.34, .1), (.41, -.7),
-                                (.48, -1.5), (.61, .1), (.84, -.32),
+                for t, rise in ((.13, .89), (.24, 1.07), (.34, .5), (.41, -.36),
+                                (.48, -.92), (.61, .36), (.84, -.06),
                                 (1, -.65)):
                     at = point(s*x, y+t*h, 150)
                     hit, _, _, _ = cheek.ray_cast(at, -FORWARD)
@@ -911,9 +954,10 @@ def head_model(build):
                 w = (.1, .22, .39, .48, .55, .61,
                      .65, .56, .41, .19, .09, .02)[i]
                 if not upper:
-                    y, z = low, z-1.96
+                    y, z = low, z-1.15
                     w *= .57
                 edge = point(s*x, seam if shut else y, z+(2.85 if shut else .2))
+                edge.z += eye_relief
                 path.append((edge, w/1000, w/850))
             return loft(path, UP, sides=6)
 
@@ -974,24 +1018,24 @@ def head_model(build):
              "nose", RIGHT)
         # Recessed nostrils hug the underside of the alar wings.
         nostril = []
-        for x, y, h in ((6, -43.3, .18), (8, -42.8, .91), (10, -42, 1.2),
-                        (12, -41.7, 1.4), (14, -42.1, 1.22),
-                        (16, -43, .65), (17, -43.7, .12)):
+        for x, y, h in ((6, -46.6, .18), (8, -45.8, .84), (10, -45, 1.12),
+                        (12, -44.4, 1.29), (14, -44.3, 1.05),
+                        (16, -44.6, .61), (17, -45.7, .12)):
             at, _, _, _ = cheek.ray_cast(point(s*x, y, 170), -FORWARD)
             nostril.append((at, .001*h, .0015*h))
         put("nares."+tag, loft(nostril, UP), "lip")
 
         # The upper lid cuts across the iris. Let the brow sit a little
         # lower at the outer corner and keep the two catchlights aligned.
-        side("sclera", [(17, -2, 104, 1, 1), (22, -1, 104, 4, 4),
+        side("sclera", [(18, -2, 104, 1, 1), (22, -1, 104, 3.8, 4),
                         (27, 0, 104, 5.8, 5.6), (33, 0, 103, 6, 6),
-                        (38, -.4, 101, 5.6, 5.4), (42, -2, 96, 3.4, 4.1),
-                        (47, -2, 83, .4, .6)],
+                        (37, -.5, 101.8, 5.2, 4.45), (41, -1.6, 96.2, 2.8, 3.12),
+                        (45, -2, 84, .4, .6)],
              "ivory", sides=12)
-        oval("limbus."+tag, (33.3*s, -1.15, 106.4), (5.8, 5.9, 3.5), "eye", 16)
-        oval("iris."+tag, (33.3*s, -1.15, 107), (5.26, 5.35, 3.5), "iris", 16)
-        oval("pupil."+tag, (33.3*s, -1.15, 109), (2.46, 2.55, 2.2), "eye", 14)
-        oval("glint."+tag, (33.3*s-1.8, .86, 110.63), (.89, .85, .86), "glint")
+        oval("limbus."+tag, (32.7*s, -.89, 106.4), (6.23, 6.26, 3.55), "eye", 16)
+        oval("iris."+tag, (32.7*s, -.89, 107), (5.75, 5.72, 3.58), "iris", 16)
+        oval("pupil."+tag, (32.7*s, -.89, 109), (2.68, 2.7, 2.24), "eye", 14)
+        oval("glint."+tag, (32.7*s-1.65, 1.12, 110.73), (.89, .85, .86), "glint")
         eyelids(s, tag)
         # Narrow ridges above and below the outer corner catch light at
         # a grazing angle. Each falls back into the cheek at both ends.
@@ -1027,14 +1071,14 @@ def head_model(build):
         # edge sink into the skin and feather the outer ends.
         brow, comb_line = [], []
         for x, y, radius in [
-                (8, 11, .38), (11, 11.6, 2.2), (14, 12.4, 3.2),
-                (18, 12.9+.5*s, 3.8), (22, 13.3+.6*s, 4.12),
-                (26, 13.7+.6*s, 4.05), (30, 14+.7*s, 3.8),
-                (34, 14.2+.63*s, 3.45), (38, 13.85+.67*s, 3.2),
-                (41, 13.4+.62*s, 2.92), (44, 12.6+.6*s, 2.5),
-                (47, 11.5, 1.94), (51, 9.8, 1.25), (54, 7.6, .25)]:
+                (8, 12.4, .42), (11, 12.9, 2.53), (14, 13.7, 3.4),
+                (18, 14.3+.5*s, 4.32), (22, 14.4+.6*s, 4.48),
+                (26, 14.7+.6*s, 4.26), (30, 14.9+.7*s, 4.04),
+                (34, 15.2+.63*s, 3.69), (38, 14.85+.67*s, 3.2),
+                (41, 14.2+.62*s, 2.87), (44, 13.3+.6*s, 2.4),
+                (47, 11.6, 1.75), (51, 9.6, 1.13), (54, 7.4, .21)]:
             p, _, _, _ = cheek.ray_cast(point(s*x, y, 154), -FORWARD)
-            depth = max(.00088, radius*.00042)
+            depth = max(.00065, radius*.00031)
             brow.append((p, radius*.001, depth))
             comb_line.append((s*x, y, 0))
 
@@ -1053,20 +1097,35 @@ def head_model(build):
              "hair_dark", "expression", 29, .00050)
         # Keep a soft dip at the centre, with a continuous taper out
         # over the corners of the mouth into the short side whiskers.
-        moustache = loft([
-            (point(s*x, y, z), .001*w, .001*d)
-            for x, y, z, w, d in [
-                (-2, -55, 127, 4.2, 4.8), (4, -54, 129, 5.5, 6.1),
-                (11, -55, 128, 6.2, 5.9), (18, -55, 126, 6.4, 5.8),
-                (25, -55, 123, 5.6, 5.5), (31, -56, 118, 5.1, 5.2),
-                (36, -58, 113, 4.25, 4.4), (40, -60, 110, 3.2, 3.25),
-                (44, -63, 104, .8, 1.2)]
-        ], UP, sides=10)
+        # Set the roots against the skin. Roll down over the top lip
+        # and sweep out at the corners, keeping the philtrum visible.
+        guides = [
+            (-2, -57.2, 2.1, 2.3), (2, -55.9, 4.8, 3.9),
+            (7, -55.5, 5.54, 4.5), (12, -55.8, 6.45, 4.75),
+            (18, -55.65, 6.2, 5), (23, -55.8, 5, 4.7),
+            (28, -56.8, 4, 4.2), (31, -58.6, 3.8, 3.4),
+            (33, -61.1, 3, 2.5), (34, -64.4, 1.3, .7)]
+        moustache = loft([(point(s*x, y, 120), .001*w, .001*d)
+                           for x, y, w, d in guides], UP, sides=10)
+        for i, p in enumerate(moustache.verts):
+            ring, j = divmod(i, 10)
+            x, y, w, d = guides[ring]
+            angle = j*math.tau/10
+            arch = s*math.sin(angle)
+            rise = math.cos(angle)
+            x -= 1.6*rise
+            # The lower edge stands away from the face. The upper
+            # edge returns softly under the nose.
+            at = point(s*x, y+w*rise, 160)
+            base, n, _, _ = cheek.ray_cast(at, -FORWARD)
+            lift = d*arch - 1.05*rise
+            lift += .27*math.sin(ring*2.7+arch*.8)
+            p.xyz = base + n*(.001*lift)
         put("moustache."+tag, moustache, "hair", "moustache", sweep=10)
         comb("whorl."+tag, moustache,
-             [(s*3, -56, 0), (s*14, -56, 0), (s*23, -56, 0),
-              (s*32, -56, 0), (s*37, -59, 0)],
-             -s, "hair", "moustache", 20, .00041)
+             [(s*2, -56.1, 0), (s*12, -56, 0), (s*21, -56, 0),
+              (s*29, -57.2, 0), (s*32, -60, 0)],
+             -s, "beard_highlight", "moustache", 23, .00039)
         # The same sweep that lifts above the ear turns down and
         # separates at the temple. Thin locks run into the cheek.
         side("whiskers", [(66, 10, 40, 6, 4), (68, 0, 37, 10, 5),

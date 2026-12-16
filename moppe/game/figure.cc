@@ -1173,7 +1173,11 @@ namespace moppe::game::figure {
         &Motion::x);
       // Rotate the gaze around each eyeball. A sideways translation
       // can push the catchlight out through the closed upper lid.
-      const auto glance = libm::atan2 (k.eyes_aside, .020f * u::m);
+      // Looking aside, following a moving point and glancing at the
+      // pack can coincide. Limit their sum to the sealed lid arc.
+      const auto excursion =
+        std::clamp (k.eyes_aside, -.008f * u::m, .008f * u::m);
+      const auto glance = libm::atan2 (excursion, .020f * u::m);
       const auto c = libm::cos (glance), s = libm::sin (glance);
       const auto turn = [c, s] (const Vec3& v) {
         return Vec3 (c * v[0] + s * v[2], v[1], c * v[2] - s * v[0]);
