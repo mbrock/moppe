@@ -87,7 +87,7 @@ namespace moppe::game::figure {
   // once and reuse the rig's triangle indices. Keep each player's
   // motion history independent of the surrounding world draw list.
   struct ScopedStream {
-    ScopedStream (render::Renderer& renderer,
+    ScopedStream (render::DeformedRenderer& renderer,
                   std::uint32_t slot,
                   seconds_t time = {}) noexcept;
     ~ScopedStream ();
@@ -96,7 +96,7 @@ namespace moppe::game::figure {
 
   private:
     friend void draw (render::DrawList&, const AvatarSkeleton&, Outfit);
-    render::Renderer& m_renderer;
+    render::DeformedRenderer& m_renderer;
     std::uint64_t m_next;
     seconds_t m_clock;
     ScopedStream* m_previous;

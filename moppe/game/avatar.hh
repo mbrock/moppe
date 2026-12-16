@@ -187,6 +187,13 @@ namespace moppe::game {
   // stance stay where they were planted, because the stride phase advances
   // by the ground the walker actually covered. `time` drives only idle
   // motion such as breathing.
+  AvatarSkeleton pose_on_ground (const WalkerPose& walker,
+                                 seconds_t time,
+                                 bool carrying_basket,
+                                 const mov::WalkingGround* terrain,
+                                 position_t origin = {},
+                                 const mov::TrunkField* obstacles = nullptr);
+
   AvatarSkeleton pose_avatar (const WalkerPose& walker,
                               seconds_t time,
                               bool carrying_basket = false,

@@ -234,6 +234,24 @@ namespace moppe {
       std::uint32_t variant;
     };
 
+    // A skinned mesh can stream into a renderer that knows only about
+    // characters. The spans last for the duration of draw_deformed.
+    class DeformedRenderer {
+    public:
+      virtual ~DeformedRenderer () = default;
+
+      // Return false for the ordinary expanded draw-list path.
+      virtual bool draw_deformed (const DeformedMesh&, std::uint64_t) {
+        return false;
+      }
+
+      // A conservative world-space box test for skipping whole actors
+      // before building their poses and immediate geometry.
+      virtual bool in_scene (position_t, meters_t) const {
+        return true;
+      }
+    };
+
     // CPU only. Can run on workers before a render-thread upload.
     IndexedMesh index_mesh (const DrawList& recorded);
   }

@@ -601,6 +601,7 @@ set(MOPPE_SIMULATION_SOURCES
   moppe/game/snow.cc
   moppe/game/ice_trail.cc
   moppe/game/walker.cc
+  moppe/game/walker_world.cc
 )
 
 set(MOPPE_SCENE_SOURCES
@@ -629,6 +630,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/avatar.cc
   moppe/game/walker_render.cc
   moppe/game/figure.cc
+  moppe/game/frame_view_walker.cc
   moppe/game/model_mesh.cc
   moppe/game/animal_render.cc
   moppe/game/hens.cc

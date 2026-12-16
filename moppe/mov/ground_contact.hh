@@ -4,6 +4,8 @@
 #include <moppe/map/surface.hh>
 
 #include <functional>
+#include <optional>
+#include <utility>
 
 namespace moppe::terrain {
   struct FineTerrainSnapshot;
@@ -21,6 +23,25 @@ namespace moppe::mov {
   // A layer such as snow must shift the triangle's three vertices,
   // before interpolating height and computing the surface normal.
   using GroundOffset = std::function<meters_t (plan_position_t)>;
+  // Physics needs the height under the capsule. Animation also needs
+  // the triangle under each boot. They can come from the same streamed
+  // mesh, or from separate collision and display surfaces in the game.
+  struct WalkingGround {
+    using Height = std::function<meters_t (plan_position_t)>;
+    using Contact = std::function<GroundContact (plan_position_t)>;
+    using Ice = std::function<std::optional<meters_t> (position_t)>;
+
+    Height height;
+    Contact contact;
+    Ice ice;
+
+    WalkingGround (Height sample, Contact mesh)
+        : height (std::move (sample)), contact (std::move (mesh)) {}
+
+    // Borrow the game's field and its walkable overlays for this call.
+    WalkingGround (const map::SurfaceGeometry& surface);
+  };
+
   // Sample the strip itself. Streaming jobs must use their pinned
   // snapshot, with no mutable world attachments or walkable overlays.
   GroundContact mesh_triangle (const map::SurfaceGeometry& surface,

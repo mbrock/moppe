@@ -18,12 +18,12 @@
       "escapes": 120
     },
     "Developer tools & site": {
-      "share": 71.7,
-      "files": 78,
-      "typed": 806,
-      "raw_float": 262,
+      "share": 72.6,
+      "files": 82,
+      "typed": 847,
+      "raw_float": 263,
       "raw_vector": 56,
-      "escapes": 486
+      "escapes": 502
     },
     "Forest & flora": {
       "share": 95.8,
@@ -91,7 +91,7 @@
     },
     "Renderer & render glue": {
       "share": 91.2,
-      "files": 96,
+      "files": 97,
       "typed": 4084,
       "raw_float": 257,
       "raw_vector": 137,
@@ -116,23 +116,23 @@
     "Terrain & world generation": {
       "share": 93.5,
       "files": 65,
-      "typed": 2713,
+      "typed": 2715,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 784
     },
     "Tests": {
-      "share": 59.4,
-      "files": 104,
-      "typed": 1641,
+      "share": 59.5,
+      "files": 105,
+      "typed": 1645,
       "raw_float": 889,
       "raw_vector": 232,
-      "escapes": 2109
+      "escapes": 2111
     },
     "Vehicles & on-foot body": {
       "share": 90.3,
-      "files": 55,
-      "typed": 3885,
+      "files": 56,
+      "typed": 3893,
       "raw_float": 88,
       "raw_vector": 329,
       "escapes": 1464

@@ -796,7 +796,7 @@ namespace moppe::game::figure {
     thread_local ScopedStream* active_stream = nullptr;
   }
 
-  ScopedStream::ScopedStream (render::Renderer& r,
+  ScopedStream::ScopedStream (render::DeformedRenderer& r,
                               std::uint32_t slot,
                               seconds_t time) noexcept
       : m_renderer (r),

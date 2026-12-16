@@ -66,7 +66,6 @@ namespace moppe {
       }
 
       namespace swim {
-        constexpr scale_factor_t wet_world_gravity = 0.5f * scale_factor[one];
         // Enter deeper than we leave so a wave cannot toggle the gait.
         constexpr meters_t enter_depth = 1.38f * u::m;
         constexpr meters_t waterline = 1.28f * u::m;
@@ -300,15 +299,15 @@ namespace moppe {
       m_runners = state.runners;
     }
 
-    bool Walker::can_skate (const map::SurfaceGeometry& surface) const {
-      if (!grounded ())
+    bool Walker::can_skate (const mov::WalkingGround& ground) const {
+      if (!ground.ice || !grounded ())
         return false;
-      const auto ice = mov::ice_height_at (surface, position ());
+      const auto ice = ground.ice (position ());
       return ice && abs (y_of (position ()) - *ice) < .085f * u::m;
     }
 
-    bool Walker::put_on_skates (const map::SurfaceGeometry& surface) {
-      if (!can_skate (surface))
+    bool Walker::put_on_skates (const mov::WalkingGround& ground) {
+      if (!can_skate (ground))
         return false;
       m_runners = { .kind = Walker::Runners::skates };
       m_phase = {};
@@ -317,15 +316,15 @@ namespace moppe {
       return true;
     }
 
-    bool Walker::can_ski (const map::SurfaceGeometry& surface,
+    bool Walker::can_ski (const mov::WalkingGround& ground,
                           proportion_t snow) const {
       return grounded () && snow >= .38f * proportion[one] &&
-             !mov::ice_height_at (surface, position ());
+             (!ground.ice || !ground.ice (position ()));
     }
 
-    bool Walker::put_on_skis (const map::SurfaceGeometry& surface,
+    bool Walker::put_on_skis (const mov::WalkingGround& ground,
                               proportion_t snow) {
-      if (!can_ski (surface, snow))
+      if (!can_ski (ground, snow))
         return false;
       m_runners = { .kind = Runners::skis };
       m_phase = {};
@@ -541,15 +540,14 @@ namespace moppe {
                radians_per_second_t (turn_share * turn_change));
     }
 
-    void Walker::update (seconds_t dt,
-                         const map::SurfaceGeometry& surface,
-                         const WorldParams& world,
-                         const mov::TrunkField* trunks,
-                         terrain::WaterView water,
-                         double time,
-                         control_signal_t swim_lift,
-                         scale_factor_t gravity_scale,
-                         proportion_t snow) {
+    void Walker::advance (seconds_t dt,
+                          const mov::WalkingGround& ground,
+                          meters_t depth,
+                          const mov::TrunkField* trunks,
+                          terrain::WaterView water,
+                          control_signal_t swim_lift,
+                          scale_factor_t gravity_scale,
+                          proportion_t snow) {
       if (abs (m_turn) > pivot::dead_zone) {
         const radians_per_second_t rate =
           -m_turn.numerical_value_in (one) * pivot::view_rate;
@@ -559,11 +557,6 @@ namespace moppe {
 
       // A brisk walk, or a run with Shift held; wading slows either.
       const position_t feet = position ();
-      const bool dry_world = gravity_scale < swim::wet_world_gravity;
-      const meters_t depth =
-        dry_world ? -10.0f * u::m
-                  : water_surface_at (world, surface, water, feet, time) -
-                      position_value (feet)[1] * u::m;
       // Strike out at chest depth; stand again when the bed takes the
       // feet in shallower water. A passing trough is not a shore.
       if (!swimming () && depth >= swim::enter_depth)
@@ -577,9 +570,9 @@ namespace moppe {
         m_runners.bare =
           snow < .16f * proportion[one] ? m_runners.bare + dt : seconds_t {};
         if (depth > .08f * u::m || m_runners.bare > .58f * u::s ||
-            can_skate (surface))
+            can_skate (ground))
           stow_runners ();
-      } else if (skating () && grounded () && !can_skate (surface))
+      } else if (skating () && grounded () && !can_skate (ground))
         stow_runners ();
       const speed_t speed =
         swimming ()
@@ -670,12 +663,12 @@ namespace moppe {
       const velocity_t before = m_body.velocity ();
       m_body.step (dt,
                    { wish, m_jump_request, swimming (), skiing () },
-                   surface,
+                   ground,
                    trunks,
                    gravity_scale);
       m_jump_request = false;
 
-      if (skating () && grounded () && !can_skate (surface))
+      if (skating () && grounded () && !can_skate (ground))
         stow_runners ();
 
       // The stride counts only ground the feet actually covered: pressed

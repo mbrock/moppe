@@ -172,11 +172,10 @@ namespace moppe {
       bool skiing () const {
         return m_runners.skiing ();
       }
-      bool can_ski (const map::SurfaceGeometry& surface,
-                    proportion_t snow) const;
-      bool put_on_skis (const map::SurfaceGeometry& surface, proportion_t snow);
-      bool can_skate (const map::SurfaceGeometry& surface) const;
-      bool put_on_skates (const map::SurfaceGeometry& surface);
+      bool can_ski (const mov::WalkingGround& ground, proportion_t snow) const;
+      bool put_on_skis (const mov::WalkingGround& ground, proportion_t snow);
+      bool can_skate (const mov::WalkingGround& ground) const;
+      bool put_on_skates (const mov::WalkingGround& ground);
       void stow_runners () {
         m_runners = {};
       }
@@ -225,6 +224,17 @@ namespace moppe {
                    control_signal_t swim_lift = {},
                    scale_factor_t gravity_scale = 1.0f * scale_factor[one],
                    proportion_t snow = {});
+
+      // Step on an already sampled world, including a flat water plane
+      // when no water sheet is available.
+      void advance (seconds_t dt,
+                    const mov::WalkingGround& ground,
+                    meters_t depth,
+                    const mov::TrunkField* trunks = nullptr,
+                    terrain::WaterView water = nullptr,
+                    control_signal_t swim_lift = {},
+                    scale_factor_t gravity_scale = 1.0f * scale_factor[one],
+                    proportion_t snow = {});
 
       position_t position () const {
         return m_body.position ();

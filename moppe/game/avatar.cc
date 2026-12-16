@@ -1,7 +1,6 @@
 #include <moppe/game/avatar.hh>
 
 #include <moppe/game/fishing.hh>
-#include <moppe/game/snow.hh>
 #include <moppe/game/walker.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
@@ -942,10 +941,12 @@ namespace moppe::game {
     return moved (k.wrist[i], palm (k.hand[i] ? *k.hand[i] : free_hand (k, i)));
   }
 
-  AvatarSkeleton pose_avatar (const WalkerPose& source,
-                              seconds_t time,
-                              bool carrying_basket,
-                              Footing footing) {
+  AvatarSkeleton pose_on_ground (const WalkerPose& source,
+                                 seconds_t time,
+                                 bool carrying_basket,
+                                 const mov::WalkingGround* terrain,
+                                 position_t origin,
+                                 const mov::TrunkField* obstacles) {
     using namespace avatar_pose;
     namespace size = avatar_size;
     AvatarSkeleton k;
@@ -966,13 +967,11 @@ namespace moppe::game {
     // reach. Carry the whole pose to the mesh before solving the legs.
     // Preserve step easing, let go smoothly in flight and never pull
     // someone standing on a rock down into the rock.
-    const auto mantle = powder_layer (footing.snow);
-    if (footing.surface) {
-      const auto world = footing.origin + walker.position.delta_from_zero ();
-      const meters_t land = mov::ground_under (*footing.surface, world);
+    if (terrain) {
+      const auto world = origin + walker.position.delta_from_zero ();
+      const meters_t land = terrain->height (plan (world));
       const meters_t gap = y_of (world) - land;
-      const auto contact =
-        mov::mesh_contact (*footing.surface, plan (world), mantle);
+      const auto contact = terrain->contact (plan (world));
       meters_t rise = contact.height - land;
       if (walker.runners.skiing () &&
           direction_value (contact.normal)[1] > .55f) {
@@ -982,7 +981,7 @@ namespace moppe::game {
         constexpr meters_t span = .68f * u::m;
         const auto tip = [&] (int end) {
           const auto at = plan (moved (world, axis, end * span));
-          return mov::mesh_contact (*footing.surface, at, mantle).height;
+          return terrain->contact (at).height;
         };
         const meters_t front = tip (1), rear = tip (-1);
         const meters_t dip = (front + rear) * .5f - contact.height;
@@ -1257,18 +1256,17 @@ namespace moppe::game {
       const position_t base_plan = moved (walker.position, foot_offset);
       meters_t floor = ground (base_plan);
       sole_up[i] = ground_normal;
-      if (footing.surface && walker.grounded) {
+      if (terrain && walker.grounded) {
         // Probe the neutral sole centre, not the rolling ankle. Its
         // contact plane stays put through heel strike and toe-off.
-        const auto world = footing.origin + base_plan.delta_from_zero ();
-        const auto mesh =
-          mov::mesh_contact (*footing.surface, plan (world), mantle);
+        const auto world = origin + base_plan.delta_from_zero ();
+        const auto mesh = terrain->contact (plan (world));
         constexpr meters_t reach = .34f * u::m;
         const meters_t gap = y_of (world) - mesh.height;
         const auto support = mov::Character::probe_objects (
           world,
           reach,
-          footing.obstacles,
+          obstacles,
           .09f * u::m,
           { gap <= reach && gap >= -mov::Character::step_height,
             mesh.height,
@@ -1276,7 +1274,7 @@ namespace moppe::game {
         if (support.found && mov::Character::walkable (support.normal)) {
           // Follow the step with the planted boot while the pelvis
           // eases up. A swinging boot only needs to clear the lip.
-          const meters_t contact = support.height - y_of (footing.origin);
+          const meters_t contact = support.height - y_of (origin);
           floor += scaled (contact - floor, complement (free_foot[i]));
           floor = std::max (floor, contact - raise);
           sole_up[i] = blend_dir (support.normal, ground_normal, free_foot[i]);

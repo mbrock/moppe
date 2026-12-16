@@ -11,6 +11,18 @@
 #include <vector>
 
 namespace moppe::mov {
+  WalkingGround::WalkingGround (const map::SurfaceGeometry& surface)
+      : height ([&surface] (plan_position_t at) {
+          return ground_height (
+                   surface, plan_value (at).x (), plan_value (at).z ()) *
+                 u::m;
+        }),
+        contact ([&surface] (plan_position_t at) {
+          return mesh_contact (surface, at);
+        }),
+        ice (
+          [&surface] (position_t at) { return ice_height_at (surface, at); }) {}
+
   namespace {
     // A replacement cache can start over at the same revision. The other
     // attachments can change the ground even outside the fine window.

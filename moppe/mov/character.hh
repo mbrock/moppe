@@ -2,7 +2,7 @@
 #define MOPPE_MOV_CHARACTER_HH
 
 #include <moppe/gfx/math.hh>
-#include <moppe/map/surface.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/trunk_field.hh>
 
 #include <vector>
@@ -73,7 +73,7 @@ namespace moppe::mov {
 
     void step (seconds_t dt,
                const CharacterIntent& intent,
-               const map::SurfaceGeometry& surface,
+               const WalkingGround& surface,
                const TrunkField* obstacles,
                scale_factor_t gravity_scale = 1.0f * scale_factor[one]);
 
@@ -104,7 +104,7 @@ namespace moppe::mov {
 
     static Support probe (const position_t& feet,
                           meters_t reach_down,
-                          const map::SurfaceGeometry& surface,
+                          const WalkingGround& surface,
                           const TrunkField* obstacles,
                           meters_t foot = 0.18f * u::m);
 
@@ -120,7 +120,7 @@ namespace moppe::mov {
     void slide (position_t& feet,
                 const displacement_t& delta,
                 bool grounded,
-                const map::SurfaceGeometry& surface,
+                const WalkingGround& surface,
                 const TrunkField* obstacles);
 
     State m_state;

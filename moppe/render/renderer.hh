@@ -372,9 +372,9 @@ namespace moppe {
     // Threading: create_texture/create_mesh/set_terrain are safe to
     // call from the world-generation thread; everything between
     // begin_frame and end_frame must stay on the render thread.
-    class Renderer {
+    class Renderer : public DeformedRenderer {
     public:
-      virtual ~Renderer () {}
+      ~Renderer () override = default;
 
       // -- resources ---------------------------------------------------
       virtual TexturePtr create_texture (const TextureDesc& desc,
@@ -626,17 +626,7 @@ namespace moppe {
       virtual void draw_mesh (const Mesh& mesh,
                               const Mat4& model,
                               uint64_t motion_id = 0) = 0;
-      // Return false for the ordinary expanded draw-list path.
-      virtual bool draw_deformed (const DeformedMesh&, std::uint64_t) {
-        return false;
-      }
       virtual void draw_model_glass () {}
-
-      // A conservative world-space box test for skipping whole actors
-      // before building their poses and immediate geometry.
-      virtual bool in_scene (position_t, meters_t) const {
-        return true;
-      }
 
       // How many of the scene's pixels a metre spans a metre ahead of the
       // camera of the frame begun last (its focal length in those pixels),

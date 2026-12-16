@@ -61,27 +61,20 @@ namespace moppe::mov {
       return velocity_value (v)[1] * (u::m / u::s);
     }
 
-    meters_t terrain_height (const map::SurfaceGeometry& surface,
-                             const plan_position_t& at) {
-      return ground_height (
-               surface, plan_value (at).x (), plan_value (at).z ()) *
-             u::m;
-    }
-
     // The heightfield's own slope, by central differences over a span a
     // little under a foot, so the plane agrees with the heights the feet
     // are set on rather than with the smoothed shading normals.
-    direction_t terrain_slope_normal (const map::SurfaceGeometry& surface,
+    direction_t terrain_slope_normal (const WalkingGround& surface,
                                       const plan_position_t& at) {
       constexpr meters_t half_span = 0.25f * u::m;
       const plan_displacement_t east =
         plan_displacement (half_span, 0.0f * u::m);
       const plan_displacement_t south =
         plan_displacement (0.0f * u::m, half_span);
-      const meters_t dx = terrain_height (surface, at + east) -
-                          terrain_height (surface, at - east);
-      const meters_t dz = terrain_height (surface, at + south) -
-                          terrain_height (surface, at - south);
+      const meters_t dx =
+        surface.height (at + east) - surface.height (at - east);
+      const meters_t dz =
+        surface.height (at + south) - surface.height (at - south);
       return direction_of (displacement (Vec3 (-meters_value (dx),
                                                meters_value (2.0f * half_span),
                                                -meters_value (dz))));
@@ -136,11 +129,11 @@ namespace moppe::mov {
 
   Character::Support Character::probe (const position_t& feet,
                                        meters_t reach_down,
-                                       const map::SurfaceGeometry& surface,
+                                       const WalkingGround& surface,
                                        const TrunkField* obstacles,
                                        meters_t foot) {
     Support support;
-    const meters_t ground = terrain_height (surface, plan (feet));
+    const meters_t ground = surface.height (plan (feet));
     if (ground <= height_of (feet) + step_height &&
         ground >= height_of (feet) - reach_down) {
       support.found = true;
@@ -178,7 +171,7 @@ namespace moppe::mov {
   void Character::slide (position_t& feet,
                          const displacement_t& delta,
                          bool grounded,
-                         const map::SurfaceGeometry& surface,
+                         const WalkingGround& surface,
                          const TrunkField* obstacles) {
     // Box3D's mover loop: gather the planes the capsule touches, solve the
     // displacement that honours them, sweep it so nothing tunnels, repeat
@@ -217,7 +210,7 @@ namespace moppe::mov {
         }
         const direction_t normal = terrain_slope_normal (surface, plan (at));
         const position_t ground =
-          at_height (plan (at), terrain_height (surface, plan (at)));
+          at_height (plan (at), surface.height (plan (at)));
         const meters_t depth =
           radius - dot (direction_value (normal),
                         (low - ground).numerical_value_in (si::metre)) *
@@ -284,7 +277,7 @@ namespace moppe::mov {
 
   void Character::step (seconds_t dt,
                         const CharacterIntent& intent,
-                        const map::SurfaceGeometry& surface,
+                        const WalkingGround& surface,
                         const TrunkField* obstacles,
                         scale_factor_t gravity_scale) {
     if (!std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
@@ -391,7 +384,7 @@ namespace moppe::mov {
       // vertically before solving wall planes. Projecting that penetration
       // onto a shallow bank's horizontal normal can throw the walker metres
       // sideways. Only recover at the old footprint, never ahead of a step.
-      const meters_t floor = terrain_height (surface, plan (feet));
+      const meters_t floor = surface.height (plan (feet));
       if (floor > height_of (feet) + step_height)
         position_value (feet)[1] = meters_value (floor);
     }
@@ -469,7 +462,7 @@ namespace moppe::mov {
     // this is what turns a fall into a slide: the velocity loses its
     // component into the slope and keeps the rest.
     if (!s.grounded) {
-      const meters_t ground = terrain_height (surface, plan (feet));
+      const meters_t ground = surface.height (plan (feet));
       if (height_of (feet) < ground) {
         position_value (feet)[1] = meters_value (ground);
         const direction_t normal = terrain_slope_normal (surface, plan (feet));
