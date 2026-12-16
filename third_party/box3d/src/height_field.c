@@ -104,46 +104,56 @@ static b3Vec3 b3GetGridPoint( const float* heights, int columnCount, b3Vec3 scal
 	return b3Mul( scale, (b3Vec3){ (float)column, heights[row * columnCount + column], (float)row } );
 }
 
-static b3Vec3 b3GetGridTriangleNormal( const float* heights, int columnCount, b3Vec3 scale, int row, int column, bool odd )
+static uint8_t b3GridEdgeFlags( float separation, float cosine, int edge, int inverseEdge )
 {
-	b3Vec3 point11 = b3GetGridPoint( heights, columnCount, scale, row, column );
-	b3Vec3 point12 = b3GetGridPoint( heights, columnCount, scale, row, column + 1 );
-	b3Vec3 point21 = b3GetGridPoint( heights, columnCount, scale, row + 1, column );
-	b3Vec3 point22 = b3GetGridPoint( heights, columnCount, scale, row + 1, column + 1 );
-
-	b3Vec3 v1 = odd ? point22 : point11;
-	b3Vec3 v2 = odd ? point12 : point21;
-	b3Vec3 v3 = odd ? point21 : point12;
-	return b3Normalize( b3Cross( b3Sub( v2, v1 ), b3Sub( v3, v1 ) ) );
+	bool flat = cosine > 0.9962f;
+	return (uint8_t)( ( flat | ( separation > 0.0f ) ) * edge | ( flat | ( separation < 0.0f ) ) * inverseEdge );
 }
 
-// Mark vertices as flat or concave.
+// Only the sign of the mesh quantizer matters. Its half step is pi / 254
+// (0.0123685...). In the first octant, a = |y| / x and the b3Atan2
+// polynomial lies between a - 0.43*a^3 and a before rounding. Thus a
+// below 0.01236 rounds flat and above 0.01238 rounds non-flat with room
+// for float error. Use the full rule in between and for (0,0).
+static int b3GridAngleSign( float y, float x )
+{
+	float ay = b3AbsFloat( y );
+	if ( ay < 0.01236f * x )
+	{
+		return 0;
+	}
+	if ( ay > 0.01238f * x )
+	{
+		return y < 0.0f ? -1 : 1;
+	}
+	return b3QuantizeEdgeAngle( b3Atan2( y, x ) );
+}
+
+// Accumulate the inverse of b3_flatVertex so every edge just ORs its bits.
+enum
+{
+	b3_nonFlatGridVertex = 1,
+	b3_concaveGridVertex = 2
+};
+
 static void b3MarkGridEdge( uint8_t* vertexFlags, int index1, int index2, b3Vec3 point1, b3Vec3 point2, b3Vec3 normal1,
-							b3Vec3 normal2, bool clockwise )
+							b3Vec3 normal2, float cosine, bool clockwise )
 {
 	b3Vec3 outward = b3Cross( b3Normalize( b3Sub( point2, point1 ) ), normal1 );
-	float angle = b3Atan2( b3Dot( normal2, outward ), b3Dot( normal2, normal1 ) );
-
-	// Quantize to match the mesh rule.
-	int8_t quantized = b3QuantizeEdgeAngle( clockwise ? -angle : angle );
-
-	if ( quantized != 0 )
+	int sign = b3GridAngleSign( b3Dot( normal2, outward ), cosine );
+	if ( sign != 0 )
 	{
-		vertexFlags[index1] = (uint8_t)( vertexFlags[index1] & ~b3_flatVertex );
-		vertexFlags[index2] = (uint8_t)( vertexFlags[index2] & ~b3_flatVertex );
-	}
-
-	if ( quantized < 0 )
-	{
-		vertexFlags[index1] |= b3_concaveVertex;
-		vertexFlags[index2] |= b3_concaveVertex;
+		bool concave = ( sign < 0 ) != clockwise;
+		uint8_t bits = b3_nonFlatGridVertex | ( concave ? b3_concaveGridVertex : 0 );
+		vertexFlags[index1] |= bits;
+		vertexFlags[index2] |= bits;
 	}
 }
 
 static void b3MarkGridBoundary( uint8_t* vertexFlags, int index1, int index2 )
 {
-	vertexFlags[index1] = (uint8_t)( vertexFlags[index1] & ~b3_flatVertex );
-	vertexFlags[index2] = (uint8_t)( vertexFlags[index2] & ~b3_flatVertex );
+	vertexFlags[index1] |= b3_nonFlatGridVertex;
+	vertexFlags[index2] |= b3_nonFlatGridVertex;
 }
 
 b3HeightFieldData* b3CreateHeightField( const b3HeightFieldDef* data )
@@ -239,350 +249,90 @@ b3HeightFieldData* b3CreateHeightField( const b3HeightFieldDef* data )
 	hf->aabb.upperBound =
 		(b3Vec3){ hf->scale.x * ( hf->columnCount - 1 ), hf->scale.y * upperHeightBound, hf->scale.z * ( hf->rowCount - 1 ) };
 
-	float cos5Deg = 0.9962f;
+	uint8_t* vertexFlags = (uint8_t*)b3Alloc( heightCount * sizeof( uint8_t ) );
+	memset( vertexFlags, 0, heightCount * sizeof( uint8_t ) );
+	bool clockwise = hf->clockwise != 0;
 	b3Vec3 scale = hf->scale;
+	int width = columnCount - 1;
 
-	int triangleIndex = 0;
+	// Visit each shared edge once. Only the odd triangle touches the next
+	// row or column, so one rolling row suffices for both neighbors.
+	b3Plane* odd = (b3Plane*)b3Alloc( columnCount * sizeof( b3Plane ) );
 	for ( int row = 0; row < rowCount - 1; ++row )
 	{
-		for ( int column = 0; column < columnCount - 1; ++column )
+		for ( int column = 0; column < width; ++column )
 		{
-			// todo compute convexity flags
-			// This requires a couple things
-			// - determine all 3 adjacent triangles for each triangle
-			// - consider clockwise winding
-			// - consider borders where there is no adjacent triangle
-
-			int triangleIndex1 = triangleIndex;
-			int triangleIndex2 = triangleIndex + 1;
-			triangleIndex += 2;
-
-			int cellIndex = row * ( columnCount - 1 ) + column;
-
-			if ( materialIndices[cellIndex] == B3_HEIGHT_FIELD_HOLE )
+			int cell = row * width + column;
+			if ( materialIndices[cell] == B3_HEIGHT_FIELD_HOLE )
 			{
 				continue;
 			}
 
-			int flags1 = 0;
-			int flags2 = 0;
+			int i = row * columnCount + column;
+			int j = i + columnCount;
+			b3Vec3 p11 = b3GetGridPoint( heights, columnCount, scale, row, column );
+			b3Vec3 p12 = b3GetGridPoint( heights, columnCount, scale, row, column + 1 );
+			b3Vec3 p21 = b3GetGridPoint( heights, columnCount, scale, row + 1, column );
+			b3Vec3 p22 = b3GetGridPoint( heights, columnCount, scale, row + 1, column + 1 );
+			b3Plane a = b3MakePlaneFromPoints( p11, p21, p12 );
+			b3Plane b = b3MakePlaneFromPoints( p22, p12, p21 );
+			int t = 2 * cell;
+			float cosine = b3Dot( a.normal, b.normal );
+			flags[t] = flags[t + 1] =
+				b3GridEdgeFlags( b3PlaneSeparation( a, p22 ), cosine, b3_concaveEdge2, b3_inverseConcaveEdge2 );
+			b3MarkGridEdge( vertexFlags, j, i + 1, p21, p12, a.normal, b.normal, cosine, clockwise );
 
-			b3Plane plane1, plane2;
-			b3Vec3 center1, center2;
-
-			int index11 = row * columnCount + column;
-			int index12 = index11 + 1;
-			int index21 = ( row + 1 ) * columnCount + column;
-			int index22 = index21 + 1;
-
+			// Unlike the diagonal, grid edges need both directed separations:
+			// rounding can put the opposite vertices on different sides.
+			if ( row > 0 && materialIndices[cell - width] != B3_HEIGHT_FIELD_HOLE )
 			{
-				float height11 = heights[index11];
-				float height12 = heights[index12];
-				float height21 = heights[index21];
-				float height22 = heights[index22];
-
-				float x1 = (float)( column );
-				float x2 = (float)( column + 1 );
-				float z1 = (float)( row );
-				float z2 = (float)( row + 1 );
-
-				// triangle 0 : 11, 21, 12
-				b3Vec3 vs0[3];
-				vs0[0] = b3Mul( scale, (b3Vec3){ x1, height11, z1 } );
-				vs0[1] = b3Mul( scale, (b3Vec3){ x1, height21, z2 } );
-				vs0[2] = b3Mul( scale, (b3Vec3){ x2, height12, z1 } );
-				plane1 = b3MakePlaneFromPoints( vs0[0], vs0[1], vs0[2] );
-
-				center1 = b3MulSV( 1.0f / 3.0f, b3Add( b3Add( vs0[0], vs0[1] ), vs0[2] ) );
-
-				// triangle 1 : 22, 12, 21
-				b3Vec3 vs1[3];
-				vs1[0] = b3Mul( scale, (b3Vec3){ x2, height22, z2 } );
-				vs1[1] = b3Mul( scale, (b3Vec3){ x2, height12, z1 } );
-				vs1[2] = b3Mul( scale, (b3Vec3){ x1, height21, z2 } );
-				plane2 = b3MakePlaneFromPoints( vs1[0], vs1[1], vs1[2] );
-
-				center2 = b3MulSV( 1.0f / 3.0f, b3Add( b3Add( vs1[0], vs1[1] ), vs1[2] ) );
-
-				float separation = b3PlaneSeparation( plane1, vs1[0] );
-				float cosAngle = b3Dot( plane1.normal, plane2.normal );
-				if ( separation > 0.0f || cosAngle > cos5Deg )
-				{
-					flags1 |= b3_concaveEdge2;
-					flags2 |= b3_concaveEdge2;
-				}
-				if ( separation < 0.0f || cosAngle > cos5Deg )
-				{
-					flags1 |= b3_inverseConcaveEdge2;
-					flags2 |= b3_inverseConcaveEdge2;
-				}
+				b3Plane top = odd[column];
+				b3Vec3 p = b3GetGridPoint( heights, columnCount, scale, row - 1, column + 1 );
+				cosine = b3Dot( a.normal, top.normal );
+				flags[t] |=
+					b3GridEdgeFlags( b3PlaneSeparation( a, p ), cosine, b3_concaveEdge3, b3_inverseConcaveEdge3 );
+				flags[t - 2 * width + 1] |=
+					b3GridEdgeFlags( b3PlaneSeparation( top, p21 ), cosine, b3_concaveEdge3, b3_inverseConcaveEdge3 );
+				b3MarkGridEdge( vertexFlags, i + 1, i, p12, p11, a.normal, top.normal, cosine, clockwise );
+			}
+			else
+			{
+				b3MarkGridBoundary( vertexFlags, i, i + 1 );
 			}
 
-			B3_UNUSED( center1 );
-			B3_UNUSED( center2 );
-
-			// top
-			int topCellIndex = ( row - 1 ) * ( columnCount - 1 ) + column;
-			if ( row > 0 && materialIndices[topCellIndex] != B3_HEIGHT_FIELD_HOLE )
+			if ( column > 0 && materialIndices[cell - 1] != B3_HEIGHT_FIELD_HOLE )
 			{
-				B3_ASSERT( 0 <= topCellIndex && topCellIndex < cellCount );
-
-				int r = row - 1;
-				int c = column;
-
-				int i11 = r * columnCount + c;
-				int i12 = i11 + 1;
-				int i21 = ( r + 1 ) * columnCount + c;
-				int i22 = i21 + 1;
-
-				B3_ASSERT( i21 == index11 );
-				B3_ASSERT( i22 == index12 );
-
-				// float h11 = heights[i11];
-				float h12 = heights[i12];
-				float h21 = heights[i21];
-				float h22 = heights[i22];
-
-				float x1 = (float)( c );
-				float x2 = (float)( c + 1 );
-				float z1 = (float)( r );
-				float z2 = (float)( r + 1 );
-
-				// triangle 1
-				b3Vec3 vs[3];
-				vs[0] = b3Mul( scale, (b3Vec3){ x2, h22, z2 } );
-				vs[1] = b3Mul( scale, (b3Vec3){ x2, h12, z1 } );
-				vs[2] = b3Mul( scale, (b3Vec3){ x1, h21, z2 } );
-
-				b3Vec3 n = b3Normalize( b3Cross( b3Sub( vs[1], vs[0] ), b3Sub( vs[2], vs[0] ) ) );
-
-				float separation = b3PlaneSeparation( plane1, vs[1] );
-				float cosAngle = b3Dot( plane1.normal, n );
-				if ( separation > 0.0f || cosAngle > cos5Deg )
-				{
-					flags1 |= b3_concaveEdge3;
-				}
-				if ( separation < 0.0f || cosAngle > cos5Deg )
-				{
-					flags1 |= b3_inverseConcaveEdge3;
-				}
+				b3Plane left = odd[column - 1];
+				b3Vec3 p = b3GetGridPoint( heights, columnCount, scale, row + 1, column - 1 );
+				cosine = b3Dot( a.normal, left.normal );
+				flags[t] |=
+					b3GridEdgeFlags( b3PlaneSeparation( a, p ), cosine, b3_concaveEdge1, b3_inverseConcaveEdge1 );
+				flags[t - 1] |=
+					b3GridEdgeFlags( b3PlaneSeparation( left, p12 ), cosine, b3_concaveEdge1, b3_inverseConcaveEdge1 );
+				b3MarkGridEdge( vertexFlags, i, j, p11, p21, a.normal, left.normal, cosine, clockwise );
+			}
+			else
+			{
+				b3MarkGridBoundary( vertexFlags, i, j );
 			}
 
-			int bottomCellIndex = ( row + 1 ) * ( columnCount - 1 ) + column;
-			if ( row + 1 < rowCount - 1 && materialIndices[bottomCellIndex] != B3_HEIGHT_FIELD_HOLE )
+			odd[column] = b;
+			if ( row == rowCount - 2 || materialIndices[cell + width] == B3_HEIGHT_FIELD_HOLE )
 			{
-				B3_ASSERT( 0 <= bottomCellIndex && bottomCellIndex < cellCount );
-
-				int r = row + 1;
-				int c = column;
-
-				int i11 = r * columnCount + c;
-				int i12 = i11 + 1;
-				int i21 = ( r + 1 ) * columnCount + c;
-				// int i22 = i21 + 1;
-
-				B3_ASSERT( i11 == index21 );
-				B3_ASSERT( i12 == index22 );
-
-				float h11 = heights[i11];
-				float h12 = heights[i12];
-				float h21 = heights[i21];
-				// float h22 = heights[i22];
-
-				float x1 = (float)( c );
-				float x2 = (float)( c + 1 );
-				float z1 = (float)( r );
-				float z2 = (float)( r + 1 );
-
-				// triangle 0
-				b3Vec3 vs[3];
-				vs[0] = b3Mul( scale, (b3Vec3){ x1, h11, z1 } );
-				vs[1] = b3Mul( scale, (b3Vec3){ x1, h21, z2 } );
-				vs[2] = b3Mul( scale, (b3Vec3){ x2, h12, z1 } );
-
-				b3Vec3 n = b3Normalize( b3Cross( b3Sub( vs[1], vs[0] ), b3Sub( vs[2], vs[0] ) ) );
-
-				float separation = b3PlaneSeparation( plane2, vs[1] );
-				float cosAngle = b3Dot( plane2.normal, n );
-				if ( separation > 0.0f || cosAngle > cos5Deg )
-				{
-					flags2 |= b3_concaveEdge3;
-				}
-				if ( separation < 0.0f || cosAngle > cos5Deg )
-				{
-					flags2 |= b3_inverseConcaveEdge3;
-				}
+				b3MarkGridBoundary( vertexFlags, j, j + 1 );
 			}
-
-			int leftCellIndex = row * ( columnCount - 1 ) + column - 1;
-			if ( column - 1 >= 0 && materialIndices[leftCellIndex] != B3_HEIGHT_FIELD_HOLE )
+			if ( column == width - 1 || materialIndices[cell + 1] == B3_HEIGHT_FIELD_HOLE )
 			{
-				B3_ASSERT( 0 <= leftCellIndex && leftCellIndex < cellCount );
-
-				int r = row;
-				int c = column - 1;
-
-				int i11 = r * columnCount + c;
-				int i12 = i11 + 1;
-				int i21 = ( r + 1 ) * columnCount + c;
-				int i22 = i21 + 1;
-
-				B3_ASSERT( i12 == index11 );
-				B3_ASSERT( i22 == index21 );
-
-				// float h11 = heights[i11];
-				float h12 = heights[i12];
-				float h21 = heights[i21];
-				float h22 = heights[i22];
-
-				float x1 = (float)( c );
-				float x2 = (float)( c + 1 );
-				float z1 = (float)( r );
-				float z2 = (float)( r + 1 );
-
-				// triangle 1
-				b3Vec3 vs[3];
-				vs[0] = b3Mul( scale, (b3Vec3){ x2, h22, z2 } );
-				vs[1] = b3Mul( scale, (b3Vec3){ x2, h12, z1 } );
-				vs[2] = b3Mul( scale, (b3Vec3){ x1, h21, z2 } );
-
-				b3Vec3 n = b3Normalize( b3Cross( b3Sub( vs[1], vs[0] ), b3Sub( vs[2], vs[0] ) ) );
-
-				float separation = b3PlaneSeparation( plane1, vs[2] );
-				float cosAngle = b3Dot( plane1.normal, n );
-				if ( separation > 0.0f || cosAngle > cos5Deg )
-				{
-					flags1 |= b3_concaveEdge1;
-				}
-				if ( separation < 0.0f || cosAngle > cos5Deg )
-				{
-					flags1 |= b3_inverseConcaveEdge1;
-				}
-			}
-
-			int rightCellIndex = row * ( columnCount - 1 ) + column + 1;
-			if ( column + 1 < columnCount - 1 && materialIndices[rightCellIndex] != B3_HEIGHT_FIELD_HOLE )
-			{
-				B3_ASSERT( 0 <= rightCellIndex && rightCellIndex < cellCount );
-
-				int r = row;
-				int c = column + 1;
-
-				int i11 = r * columnCount + c;
-				int i12 = i11 + 1;
-				int i21 = ( r + 1 ) * columnCount + c;
-				// int i22 = i21 + 1;
-
-				B3_ASSERT( i11 == index12 );
-				B3_ASSERT( i21 == index22 );
-
-				float h11 = heights[i11];
-				float h12 = heights[i12];
-				float h21 = heights[i21];
-				// float h22 = heights[i22];
-
-				float x1 = (float)( c );
-				float x2 = (float)( c + 1 );
-				float z1 = (float)( r );
-				float z2 = (float)( r + 1 );
-
-				// triangle 0
-				b3Vec3 vs[3];
-				vs[0] = b3Mul( scale, (b3Vec3){ x1, h11, z1 } );
-				vs[1] = b3Mul( scale, (b3Vec3){ x1, h21, z2 } );
-				vs[2] = b3Mul( scale, (b3Vec3){ x2, h12, z1 } );
-
-				b3Vec3 n = b3Normalize( b3Cross( b3Sub( vs[1], vs[0] ), b3Sub( vs[2], vs[0] ) ) );
-
-				float separation = b3PlaneSeparation( plane2, vs[2] );
-				float cosAngle = b3Dot( plane2.normal, n );
-				if ( separation > 0.0f || cosAngle > cos5Deg )
-				{
-					flags2 |= b3_concaveEdge1;
-				}
-				if ( separation < 0.0f || cosAngle > cos5Deg )
-				{
-					flags2 |= b3_inverseConcaveEdge1;
-				}
-			}
-
-			B3_ASSERT( 0 <= flags1 && flags1 <= UINT8_MAX );
-			B3_ASSERT( 0 <= flags2 && flags2 <= UINT8_MAX );
-
-			flags[triangleIndex1] = (uint8_t)flags1;
-			flags[triangleIndex2] = (uint8_t)flags2;
-		}
-	}
-
-	B3_ASSERT( triangleIndex == triangleCount );
-
-	// b3MeshVertexFlags
-	uint8_t* vertexFlags = (uint8_t*)b3Alloc( heightCount * sizeof( uint8_t ) );
-	memset( vertexFlags, b3_flatVertex, heightCount * sizeof( uint8_t ) );
-
-	bool clockwise = hf->clockwise != 0;
-	int cellColumnCount = columnCount - 1;
-	int cellRowCount = rowCount - 1;
-
-	for ( int row = 0; row < rowCount; ++row )
-	{
-		for ( int column = 0; column < columnCount; ++column )
-		{
-			int index = row * columnCount + column;
-			b3Vec3 point = b3GetGridPoint( heights, columnCount, scale, row, column );
-
-			if ( column < cellColumnCount )
-			{
-				bool below = row < cellRowCount && materialIndices[row * cellColumnCount + column] != B3_HEIGHT_FIELD_HOLE;
-				bool above =
-					row > 0 && materialIndices[( row - 1 ) * cellColumnCount + column] != B3_HEIGHT_FIELD_HOLE;
-				if ( below && above )
-				{
-					b3Vec3 next = b3GetGridPoint( heights, columnCount, scale, row, column + 1 );
-					b3Vec3 normal1 = b3GetGridTriangleNormal( heights, columnCount, scale, row, column, false );
-					b3Vec3 normal2 = b3GetGridTriangleNormal( heights, columnCount, scale, row - 1, column, true );
-					b3MarkGridEdge( vertexFlags, index + 1, index, next, point, normal1, normal2, clockwise );
-				}
-				else if ( below || above )
-				{
-					b3MarkGridBoundary( vertexFlags, index, index + 1 );
-				}
-			}
-
-			if ( row < cellRowCount )
-			{
-				bool right =
-					column < cellColumnCount && materialIndices[row * cellColumnCount + column] != B3_HEIGHT_FIELD_HOLE;
-				bool left = column > 0 && materialIndices[row * cellColumnCount + column - 1] != B3_HEIGHT_FIELD_HOLE;
-				if ( right && left )
-				{
-					b3Vec3 next = b3GetGridPoint( heights, columnCount, scale, row + 1, column );
-					b3Vec3 normal1 = b3GetGridTriangleNormal( heights, columnCount, scale, row, column, false );
-					b3Vec3 normal2 = b3GetGridTriangleNormal( heights, columnCount, scale, row, column - 1, true );
-					b3MarkGridEdge( vertexFlags, index, index + columnCount, point, next, normal1, normal2, clockwise );
-				}
-				else if ( right || left )
-				{
-					b3MarkGridBoundary( vertexFlags, index, index + columnCount );
-				}
-			}
-
-			if ( row < cellRowCount && column < cellColumnCount &&
-				 materialIndices[row * cellColumnCount + column] != B3_HEIGHT_FIELD_HOLE )
-			{
-				b3Vec3 point21 = b3GetGridPoint( heights, columnCount, scale, row + 1, column );
-				b3Vec3 point12 = b3GetGridPoint( heights, columnCount, scale, row, column + 1 );
-				b3Vec3 normal1 = b3GetGridTriangleNormal( heights, columnCount, scale, row, column, false );
-				b3Vec3 normal2 = b3GetGridTriangleNormal( heights, columnCount, scale, row, column, true );
-				b3MarkGridEdge( vertexFlags, index + columnCount, index + 1, point21, point12, normal1, normal2, clockwise );
+				b3MarkGridBoundary( vertexFlags, i + 1, j + 1 );
 			}
 		}
 	}
+	b3Free( odd, columnCount * sizeof( b3Plane ) );
 
 	uint8_t* vertexBits = (uint8_t*)( (intptr_t)hf + vertexFlagOffset );
 	for ( int i = 0; i < heightCount; ++i )
 	{
-		if ( vertexFlags[i] == 0 )
+		if ( vertexFlags[i] == b3_nonFlatGridVertex )
 		{
 			vertexBits[i >> 3] |= (uint8_t)( 1 << ( i & 7 ) );
 		}

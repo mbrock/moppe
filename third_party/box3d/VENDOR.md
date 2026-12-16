@@ -11,3 +11,10 @@ Erin Catto's 3D physics engine, MIT licensed (see `LICENSE`).
 
 To update: replace `include/` and `src/*.{c,h,inl}` from a newer upstream
 checkout, removing obsolete files, and record the new commit here.
+
+Local patch: `src/height_field.c` computes each triangle plane once and
+reuses one row of planes to classify shared edges. This keeps a 97 × 97
+vehicle patch cheap to rebuild with ghost collision handling. The angle
+shortcut depends on `b3Atan2` and `b3QuantizeEdgeAngle`. On upgrade, check
+both windings and holes against the new upstream `b3CreateHeightField`
+output before reapplying it.
