@@ -3,6 +3,11 @@
 
 #include <nxtrt/task.hpp>
 
+// NXT includes Winsock and windows.h even for a synchronous decision.
+#if defined(_WIN32)
+#include <moppe/platform/windows.hh>
+#endif
+
 #include <functional>
 #include <stdexcept>
 #include <utility>

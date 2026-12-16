@@ -1,14 +1,9 @@
 #pragma once
 
 #ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include <moppe/platform/windows.hh>
 // psapi.h uses the Windows types above.
 #include <psapi.h>
-#undef near
-#undef far
 #else
 #include <sys/resource.h>
 #endif

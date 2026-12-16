@@ -8,24 +8,7 @@
 #include <vector>
 
 #if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-// windef.h's old calling-convention and pointer words collide with ordinary
-// names (mp-units' si::pascal, terrain's near and far).
-#undef near
-#undef far
-#undef pascal
-// winuser.h would rewrite render::DrawState to DrawStateA or DrawStateW.
-#undef DrawState
-// The Windows SDK defines FAR as far. Keep the uppercase qualifier
-// empty for SDK headers and macros used later, including Winsock's FD_SET.
-#undef FAR
-#define FAR
+#include <moppe/platform/windows.hh>
 #elif (defined(__APPLE__) || defined(__linux__) || defined(__unix__)) &&       \
   !defined(__EMSCRIPTEN__)
 #include <sys/mman.h>
