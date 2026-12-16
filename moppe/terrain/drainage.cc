@@ -38,6 +38,59 @@ namespace moppe::terrain {
       return static_cast<std::size_t> (result < 0 ? result + n : result);
     }
 
+    // Both surfaces use the same D8 descent. A dry sink drains to itself,
+    // a flooded flat to its spill. Keep the neighbour order for equal slopes.
+    void choose_receivers (const TerrainDomain& grid,
+                           std::span<const SurfaceElevation> surface,
+                           std::span<CellIndex> receiver,
+                           std::span<slope_t> slope,
+                           std::span<const CellIndex> spill = {}) {
+      const std::size_t width = grid.width ();
+      const std::size_t height = grid.height ();
+      std::array<meters_t, neighbors.size ()> distance;
+      for (std::size_t n = 0; n < neighbors.size (); ++n) {
+        const meters_t dx =
+          static_cast<float> (neighbors[n].x) * grid.spacing_x ();
+        const meters_t dz =
+          static_cast<float> (neighbors[n].y) * grid.spacing_z ();
+        distance[n] = moppe::hypot (plan_displacement (dx, dz));
+      }
+
+      // Rows read only the surface and write disjoint output cells. Wrap
+      // once per row and column, including on two-cell periodic grids.
+      parallel_for (height, 16, [&] (std::size_t first, std::size_t last) {
+        for (std::size_t y = first; y < last; ++y) {
+          const std::array rows { (y ? y - 1 : height - 1) * width,
+                                  y * width,
+                                  (y + 1 == height ? 0 : y + 1) * width };
+          for (std::size_t x = 0; x < width; ++x) {
+            const std::array columns { x ? x - 1 : width - 1,
+                                       x,
+                                       x + 1 == width ? 0 : x + 1 };
+            const std::size_t cell = rows[1] + x;
+            const SurfaceElevation elevation = surface[cell];
+            CellIndex best = spill.empty ()
+                               ? CellIndex { static_cast<std::uint32_t> (cell) }
+                               : spill[cell];
+            slope_t steepest = 0.0f * terrain_slope[one];
+            for (std::size_t n = 0; n < neighbors.size (); ++n) {
+              const std::size_t next =
+                rows[neighbors[n].y + 1] + columns[neighbors[n].x + 1];
+              const ElevationChange drop = elevation - surface[next];
+              const slope_t candidate =
+                quantity_cast<terrain_slope> (drop / distance[n]);
+              if (candidate > steepest) {
+                steepest = candidate;
+                best = static_cast<std::uint32_t> (next);
+              }
+            }
+            receiver[cell] = best;
+            slope[cell] = steepest;
+          }
+        }
+      });
+    }
+
     meters_t receiver_distance (std::uint32_t cell,
                                 std::uint32_t receiver,
                                 const TerrainDomain& grid) {
@@ -387,55 +440,21 @@ namespace moppe::terrain {
   detail::analyze_drainage (const TerrainDomain& domain,
                             std::span<const SurfaceElevation> elevations) {
     MOPPE_PROFILE_ZONE ("analyze_drainage");
-    const std::size_t width = domain.width ();
-    const std::size_t height = domain.height ();
-    const std::size_t count = width * height;
-    const auto index = [width] (std::size_t x, std::size_t y) {
-      return y * width + x;
-    };
-
+    const std::size_t count = domain.size ();
     std::vector<CellIndex> receiver (count, no_cell);
-    std::vector<slope_t> slope (count, 0.0f * terrain_slope[one]);
+    spatial::LargeVector<slope_t> slope (count);
     {
       MOPPE_PROFILE_ZONE ("drainage.choose_receivers");
-      for (std::size_t y = 0; y < height; ++y)
-        for (std::size_t x = 0; x < width; ++x) {
-          const std::size_t cell = index (x, y);
-          receiver[cell] = static_cast<std::uint32_t> (cell);
-          const SurfaceElevation elevation =
-            elevation_point_at (domain, elevations, x, y);
-          slope_t steepest = 0.0f * terrain_slope[one];
-          for (const Offset offset : neighbors) {
-            const int raw_x = static_cast<int> (x) + offset.x;
-            const int raw_y = static_cast<int> (y) + offset.y;
-            const std::size_t nx = wrapped (raw_x, width);
-            const std::size_t ny = wrapped (raw_y, height);
-            const SurfaceElevation neighbor_elevation =
-              elevation_point_at (domain, elevations, nx, ny);
-            const meters_t distance =
-              cr::hypot (
-                offset.x * domain.spacing_x ().numerical_value_in (u::m),
-                offset.y * domain.spacing_z ().numerical_value_in (u::m)) *
-              u::m;
-            const slope_t candidate = quantity_cast<terrain_slope> (
-              (elevation - neighbor_elevation) / distance);
-            if (candidate > steepest) {
-              steepest = candidate;
-              receiver[cell] = static_cast<std::uint32_t> (index (nx, ny));
-            }
-          }
-          slope[cell] = steepest;
-        }
+      choose_receivers (domain, elevations, receiver, slope);
     }
 
+    // Preserve row-major tie order and the exact floating-point sum at
+    // confluences. The cell IDs already index the elevation column.
     spatial::LargeVector<std::uint32_t> order (count);
     std::iota (order.begin (), order.end (), 0u);
     std::stable_sort (
       order.begin (), order.end (), [&] (std::uint32_t a, std::uint32_t b) {
-        const std::size_t ax = a % width, ay = a / width;
-        const std::size_t bx = b % width, by = b / width;
-        return elevation_point_at (domain, elevations, ax, ay) >
-               elevation_point_at (domain, elevations, bx, by);
+        return elevations[a] > elevations[b];
       });
 
     const ContributingArea cell_area =
@@ -445,7 +464,8 @@ namespace moppe::terrain {
       if (receiver[cell] != cell)
         area[receiver[cell]] += area[cell];
 
-    return { .readings = make_drainage_readings (domain, slope, area),
+    return { .readings =
+               DrainageReadings (domain, std::move (slope), std::move (area)),
              .receiver = std::move (receiver) };
   }
 
@@ -468,38 +488,7 @@ namespace moppe::terrain {
     std::vector<slope_t> slope (count, 0.0f * terrain_slope[one]);
     {
       MOPPE_PROFILE_ZONE ("wet_drainage.choose_receivers");
-      std::array<meters_t, neighbors.size ()> distance;
-      for (std::size_t n = 0; n < neighbors.size (); ++n)
-        distance[n] =
-          cr::hypot (neighbors[n].x *
-                       (grid.spacing_x ()).numerical_value_in (moppe::u::m),
-                     neighbors[n].y *
-                       (grid.spacing_z ()).numerical_value_in (moppe::u::m)) *
-          u::m;
-      // Each cell reads its neighbours and writes only itself, so the rows
-      // divide among threads without changing a bit.
-      parallel_for (height, 16, [&] (std::size_t first, std::size_t last) {
-        for (std::size_t y = first; y < last; ++y)
-          for (std::size_t x = 0; x < width; ++x) {
-            const std::size_t cell = index (x, y);
-            receiver[cell] = flood.spill_receiver[cell];
-            slope_t steepest = 0.0f * terrain_slope[one];
-            for (std::size_t n = 0; n < neighbors.size (); ++n) {
-              const int raw_x = static_cast<int> (x) + neighbors[n].x;
-              const int raw_y = static_cast<int> (y) + neighbors[n].y;
-              const std::size_t nx = wrapped (raw_x, width);
-              const std::size_t ny = wrapped (raw_y, height);
-              const std::size_t next = index (nx, ny);
-              const slope_t candidate = quantity_cast<terrain_slope> (
-                (surface[cell] - surface[next]) / distance[n]);
-              if (candidate > steepest) {
-                steepest = candidate;
-                receiver[cell] = static_cast<std::uint32_t> (next);
-              }
-            }
-            slope[cell] = steepest;
-          }
-      });
+      choose_receivers (grid, surface, receiver, slope, flood.spill_receiver);
     }
 
     // A flat inland body has one route-proven spill. Replace any incidental

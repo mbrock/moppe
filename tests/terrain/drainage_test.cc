@@ -68,6 +68,26 @@ MOPPE_TEST (periodic_drainage_crosses_the_wrap) {
   MOPPE_CHECK (receiver_root (graph, 0) == 2);
 }
 
+MOPPE_TEST (d8_drainage_keeps_tie_order_across_both_seams) {
+  // The northwest, north and west falls from cell 0 have the same slope
+  // on this 3, 4, 5 metre lattice. Northwest wins the D8 tie.
+  constexpr std::size_t width = 5, height = 33;
+  const TerrainDomain domain (width, height, 3.0f * u::m, 4.0f * u::m);
+  ElevationMap terrain (domain);
+  auto& h = moppe::spatial::get<surface_elevation> (terrain);
+  std::ranges::fill (h, surface_elevation_point (10.0f * u::m));
+  h.back () = surface_elevation_point (-5.0f * u::m);
+  h[(height - 1) * width] = surface_elevation_point (-2.0f * u::m);
+  h[width - 1] = surface_elevation_point (1.0f * u::m);
+  const DrainageGraph dry = analyze_drainage (terrain);
+  MOPPE_CHECK (dry.receiver.front () == domain.size () - 1);
+  MOPPE_CHECK (dry.slope_at (0) == 3.0f * terrain_slope[mp_units::one]);
+  MOPPE_CHECK (dry.receiver.back () == domain.size () - 1);
+  const std::size_t flat = (height / 2) * width;
+  MOPPE_CHECK (dry.receiver[flat] == flat);
+  MOPPE_CHECK (dry.contributing_area_at (flat) == domain.cell_area ());
+}
+
 MOPPE_TEST (wet_drainage_carries_a_catchment_across_a_lake) {
   const std::array heights { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 4.f, 2.f, 3.f,
                              0.f, 0.f, 5.f, 1.f, 4.f, 0.f, 0.f, 6.f, 5.f,
