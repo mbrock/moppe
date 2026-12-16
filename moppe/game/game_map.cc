@@ -9,7 +9,7 @@ namespace moppe::game {
     auto& map = m_heads_up.map;
     const auto from = plan (session ().subject_position ());
     at = terrain::nearest_image (at, from, map.period ());
-    map.set_waypoint (at, name.empty () ? "Pinned spot" : std::move (name));
+    map.set_waypoint (at, std::move (name));
     update_destination (true);
   }
 
@@ -17,7 +17,7 @@ namespace moppe::game {
     auto& nav = m_heads_up.navigator;
     const auto& map = m_heads_up.map;
     const auto& road = m_point.road;
-    if (!map.waypoint () || map.waypoint_name ().empty () ||
+    if (!map.waypoint () || !map.waypoint_name () ||
         (road && road->route && road->route == map.route ())) {
       m_trips.withdraw ();
       nav.draft.reset ();

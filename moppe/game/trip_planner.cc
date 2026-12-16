@@ -63,9 +63,9 @@ namespace moppe::game {
                             plan_position_t here,
                             Doing mode,
                             const std::optional<plan_position_t>& pin,
-                            const std::string& name,
+                            const std::optional<std::string>& name,
                             bool refresh) {
-    if (!pin || name.empty ()) {
+    if (!pin || !name) {
       withdraw ();
       return;
     }
@@ -73,16 +73,16 @@ namespace moppe::game {
     if (vehicle && machine_kind (*vehicle).medium != Medium::land)
       vehicle.reset ();
     const auto old = current ();
-    if (old && old->at == *pin && old->name == name &&
+    if (old && old->at == *pin && old->name == *name &&
         old->vehicle == vehicle &&
         (!refresh || !vehicle ||
          length (terrain::torus_offset (old->from, here, period)) <=
            3.f * u::m))
       return;
     withdraw ();
-    Destination trip { *pin, here, name, vehicle, {} };
+    Destination trip { *pin, here, *name, vehicle, {} };
     if (vehicle)
-      trip.plan = plan_drive (graph, roads, period, here, *pin, name);
+      trip.plan = plan_drive (graph, roads, period, here, *pin, *name);
     m_play = std::make_unique<Play> (std::move (trip));
   }
 

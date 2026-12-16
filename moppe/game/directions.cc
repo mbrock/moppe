@@ -210,7 +210,7 @@ namespace moppe::game {
   }
 
   std::string PostedRoute::ride_label () const {
-    if (name == "Pinned spot")
+    if (name.empty ())
       return finishes_on_foot () ? "Ride to nearest road" : "Ride here";
     return (finishes_on_foot () ? "Ride near " : "Ride to ") + name;
   }

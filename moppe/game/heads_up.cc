@@ -1491,13 +1491,13 @@ namespace moppe::game {
                        .colour = dark,
                        .name = "" });
     if (const auto& wp = map.waypoint ()) {
-      marks.push_back ({ .kind = Mark::Kind::Waypoint,
-                         .position = on_map (at_height (*wp, 0.0f * u::m)),
-                         .colour = DisplayColor (0.76f, 0.14f, 0.11f),
-                         .name = map.waypoint_name ().empty ()
-                                   ? "waypoint"
-                                   : map.waypoint_name ().c_str (),
-                         .keep_bearing = true });
+      const auto& name = map.waypoint_name ();
+      marks.push_back (
+        { .kind = Mark::Kind::Waypoint,
+          .position = on_map (at_height (*wp, 0.0f * u::m)),
+          .colour = DisplayColor (0.76f, 0.14f, 0.11f),
+          .name = name && !name->empty () ? name->c_str () : "waypoint",
+          .keep_bearing = true });
     }
     const std::uint64_t my_id = w.company.link ? w.company.link->player () : 0;
     const bool single_peer = w.company.peers.size () <= 1;

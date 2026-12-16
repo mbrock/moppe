@@ -24,15 +24,15 @@ namespace moppe::game {
     TripPlanner ();
     ~TripPlanner ();
 
-    // No named pin means no invitation. A phone tracker, for example,
-    // moves a passive marker every simulation tick.
+    // No invitation for a passive marker. A pin dropped by the player
+    // can still offer a ride even when the location has no name.
     void update (const PostGraph& graph,
                  const terrain::RoadNetwork& roads,
                  plan_extent_t period,
                  plan_position_t here,
                  Doing mode,
                  const std::optional<plan_position_t>& pin,
-                 const std::string& name,
+                 const std::optional<std::string>& name,
                  bool refresh = false);
 
     RoutePreview current () const;

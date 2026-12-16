@@ -200,6 +200,30 @@ namespace {
   }
 }
 
+MOPPE_TEST (an_unnamed_stop_does_not_address_or_redirect_a_postcard) {
+  GameLogicState state {};
+  Letters letters;
+  auto visit = roadside ();
+  const auto stop = letter_route ("");
+  letters.carry (Letter::postcard, Reading::quiet, state, stop);
+  letters.observe (state, &visit);
+  state.m_total_time = play_time (2.);
+  letters.observe (state, &visit);
+  MOPPE_CHECK (!letters.finished () && letters.destination ().empty ());
+  const auto place = letter_route ("Ålstad", 200.f * u::m);
+  letters.address (place);
+  letters.address (stop);
+  letters.observe (state, &visit);
+  state.m_total_time = play_time (5.);
+  letters.observe (state, &visit);
+  MOPPE_CHECK (!letters.finished () && letters.read ()[card].route == place);
+  visit.here = plan_position (325, 10);
+  letters.observe (state, &visit);
+  state.m_total_time = play_time (6.);
+  letters.observe (state, &visit);
+  MOPPE_CHECK (letters.finished () && letters.destination () == "Ålstad");
+}
+
 MOPPE_TEST (the_postcard_requires_a_stop_in_the_place_on_the_board) {
   GameLogicState state {};
   Letters letters;

@@ -410,8 +410,9 @@ visit to the world. The letters have no effect on a companion's camera.
   notices sunrise while you are in the hammock. Get up with **E**
   whenever you like.
 * **A name on a sign.** Read a wooden fingerpost. Choose **Show on
-  map** or, in a land vehicle, **Ride to**. A route you already
-  pinned works too. Follow it, take the controls or walk your own way.
+  map** or, in a land vehicle, **Ride to**. A named route you already
+  pinned works too. You can stop at an unnamed pin along the way without
+  changing the address. Follow the route, take the controls or walk.
   Come to rest at the end of the road or the landmark itself. The
   postcard remembers the name, local time, the line printed on the
   map and the traffic and bridges you encountered. Pick another name

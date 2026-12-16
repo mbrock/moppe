@@ -1,5 +1,6 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/fingerposts.hh>
+#include <moppe/game/map_sheet.hh>
 #include <moppe/game/place_names.hh>
 #include <moppe/game/trail_drive.hh>
 #include <moppe/game/trip_planner.hh>
@@ -405,7 +406,27 @@ MOPPE_TEST (a_pin_keeps_its_name_but_the_ride_belongs_to_the_current_vehicle) {
   MOPPE_CHECK (trip.reply (away, Answer::remove));
   MOPPE_CHECK (!trip.current ());
   const auto returned = update (jeep, garage);
-  trip.update (graph, roads, period, garage, jeep, place, {});
-  MOPPE_CHECK (!trip.current ());
+  MapSheet map;
+  const auto look = [&] {
+    trip.update (graph,
+                 roads,
+                 period,
+                 garage,
+                 jeep,
+                 map.waypoint (),
+                 map.waypoint_name ());
+    return trip.current ();
+  };
+  map.set_waypoint (place); // A moving tracker.
+  MOPPE_CHECK (!look ());
   MOPPE_CHECK (!trip.reply (returned, Answer::ride));
+  map.set_waypoint (place, std::string {}); // A click on a road.
+  const auto stop = look ();
+  MOPPE_CHECK (stop && stop->name.empty () && stop->plan.route);
+  MOPPE_CHECK (stop->plan.route->ride_label () == "Ride here");
+  MOPPE_CHECK (trip.reply (stop, Answer::ride));
+  map.set_route (stop->plan.route);
+  MOPPE_CHECK (map.waypoint_name () && map.waypoint_name ()->empty ());
+  map.clear_waypoint ();
+  MOPPE_CHECK (!look ());
 }

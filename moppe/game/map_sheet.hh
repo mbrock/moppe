@@ -162,7 +162,10 @@ namespace moppe::game {
     // waypoint.
     void toggle_waypoint (plan_position_t at, meters_t clear_radius);
 
-    void set_waypoint (plan_position_t at, std::string name = {}) noexcept {
+    // A passive marker (e.g. a phone tracker) has no destination.
+    // A click on bare ground is a destination with an empty place name.
+    void set_waypoint (plan_position_t at,
+                       std::optional<std::string> name = {}) noexcept {
       m_route.reset ();
       m_waypoint = at;
       m_waypoint_name = std::move (name);
@@ -171,10 +174,10 @@ namespace moppe::game {
     void clear_waypoint () noexcept {
       m_route.reset ();
       m_waypoint.reset ();
-      m_waypoint_name.clear ();
+      m_waypoint_name.reset ();
     }
 
-    const std::string& waypoint_name () const noexcept {
+    const std::optional<std::string>& waypoint_name () const noexcept {
       return m_waypoint_name;
     }
 
@@ -348,7 +351,7 @@ namespace moppe::game {
     plan_position_t m_custom_center = plan_position (0.0f, 0.0f);
     bool m_has_custom_center = false;
     std::optional<plan_position_t> m_waypoint;
-    std::string m_waypoint_name;
+    std::optional<std::string> m_waypoint_name;
     std::shared_ptr<const PostedRoute> m_route;
   };
 }

@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 97.6,
       "files": 142,
-      "typed": 6565,
+      "typed": 6569,
       "raw_float": 51,
       "raw_vector": 109,
       "escapes": 3321
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 63.7,
       "files": 127,
-      "typed": 1992,
+      "typed": 1993,
       "raw_float": 902,
       "raw_vector": 234,
       "escapes": 2258

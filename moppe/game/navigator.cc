@@ -18,6 +18,7 @@ namespace moppe::game {
     using Hit = Navigator::Hit;
     using render::TextAlign;
 
+    constexpr auto pin_title = "Pinned spot";
     constexpr auto smallest_span = 115.f * u::m;
 
     ChartBox around (points_t x, points_t y, points_t radius) {
@@ -743,7 +744,8 @@ namespace moppe::game {
     const auto can_ride = riding && route && route->rideable ();
     const auto title = can_ride ? route->ride_label ()
                        : board  ? "Mark " + board->name + " on map"
-                                : draft->name;
+                       : draft->name.empty () ? pin_title
+                                              : draft->name;
     const auto detail = [&] () -> std::string {
       if (!board && !riding)
         return "Get on a bike or in a car to ride";
@@ -1007,7 +1009,7 @@ namespace moppe::game {
       if (f.waiting)
         caption = "Giving way";
       else if (active) {
-        caption = active->name;
+        caption = active->name.empty () ? pin_title : active->name;
         if (const auto read = f.ride->readout ()) {
           const auto metres = meters_value (read->remaining);
           const auto left = metres > 45.f ? std::round (metres / 10.f) * 10.f
@@ -1021,7 +1023,7 @@ namespace moppe::game {
       else if (draft && draft->plan.route)
         caption = "M   " + draft->plan.route->ride_label ();
       else if (draft && draft->plan.status == DrivePlan::already_here)
-        caption = "At " + draft->name;
+        caption = draft->name.empty () ? "At the pin" : "At " + draft->name;
       else if (f.driving)
         caption = "M   Map";
     }
