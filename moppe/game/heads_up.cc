@@ -120,6 +120,8 @@ namespace moppe::game {
         if (logic.m_camp.place_rest.kind == PlaceRest::Kind::bench)
           return same ("Stand up  (W: pass time)");
         return same ("Get up");
+      case Verb::steam_stones:
+        return same ("Steam the stones");
       case Verb::lie_down:
         return { "Lie down", "The hammock" };
       case Verb::sit_bench:
@@ -655,6 +657,9 @@ namespace moppe::game {
     const bool fire = w.session.logic ().m_camp.fire;
     for (const Affordance& a : here)
       switch (a.verb) {
+      case Verb::steam_stones:
+        add_offer (Button::use, "Stand up");
+        break;
       case Verb::take_down_hammock:
         state.can_take_down = true;
         break;

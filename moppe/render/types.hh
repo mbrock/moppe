@@ -48,6 +48,8 @@ namespace moppe {
     // until told otherwise, is the plain shading draw lists always had;
     // a material sets the top bit of `a` to say it is one.
     struct Surface {
+      // Mapped skin is always dielectric. Its metallic byte carries
+      // the fraction of light passing through thin tissue instead.
       uint8_t metallic = 0, roughness = 0, coat = 0, a = 0;
 
       static Surface
@@ -68,14 +70,16 @@ namespace moppe {
       float nx, ny, nz;
       float u, v;
       PackedRgba8 color;
-      // Lambert + specular (1) vs. emissive passthrough (0); 2..255 is lit
-      // and a weathered film worn (lit - 2) / 253, at the uv in metres.
+      // 1 = lit, 0 = emissive. 2..255 is lit and (lit - 2) / 253
+      // surface water on mapped swatches, wear on a weathered film.
       uint8_t lit;
       uint8_t fogged; // haze in bit 0, coat roughness in bits 1..7
       // 0..255 lean with the gust on plain vertices; on material vertices
       // (surface.a & 128), baked ambient occlusion darkness (0 = open).
       uint8_t wind;
-      uint8_t flutter; // foliage shake, or 255 on a material with a relief tile
+      // Foliage shake on plain vertices. On material vertices this is
+      // the SurfaceDetail selector, or 255 for a dedicated relief tile.
+      uint8_t flutter;
       Surface surface;
     };
     static_assert (sizeof (Vertex) == 44, "streamed vertex is 44 bytes");

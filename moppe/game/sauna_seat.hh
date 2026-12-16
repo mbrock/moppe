@@ -19,8 +19,6 @@ namespace moppe::game {
                                       const SaunaSite& hut,
                                       plan_extent_t period);
 
-  bool show_place_rest (const PlaceRest& rest, proportion_t load);
-
   // Local and remote bathers, both in colour and shadow. Other seats
   // keep their ordinary bench or shelter pose.
   AvatarSkeleton pose_place_visit (const PlaceRest& rest,

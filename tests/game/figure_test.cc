@@ -4,6 +4,7 @@
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/figure_detail.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/helicopter_model.hh>
 #include <moppe/game/helicopter_render.hh>
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <string_view>
 
 using namespace moppe;
@@ -212,6 +214,128 @@ MOPPE_TEST (figure_wet_fabric_darkens_without_repainting_the_next_rider) {
   MOPPE_CHECK (again.surface.roughness == dry.surface.roughness);
 }
 
+MOPPE_TEST (hiker_detail_tracks_the_skin_and_only_uploads_once_per_renderer) {
+  using namespace game;
+  using D = render::SurfaceDetail;
+  if (!render::surface_detail_enabled ())
+    return;
+  struct Atlas : test::RecordingRenderer {
+    std::shared_ptr<render::Texture> m_texture;
+    std::vector<render::Vertex> m_vertices;
+    render::TexturePtr create_texture (const render::TextureDesc& desc,
+                                       const void* data) override {
+      MOPPE_CHECK (!m_texture);
+      MOPPE_CHECK (desc.width == 2048 && desc.height == 2048);
+      MOPPE_CHECK (desc.format == render::TextureFormat::RGBA8);
+      MOPPE_CHECK (desc.filter == render::TextureFilter::Mipmap);
+      // Check both axes of the periodic border in the actual upload,
+      // including the relief plane and the corners of all 8 swatches.
+      const auto bytes = static_cast<const std::uint8_t*> (data);
+      const auto pixel = [=] (int x, int y) {
+        return bytes + 4 * (y * 2048 + x);
+      };
+      for (int j = 0; j < 2048; ++j)
+        for (int tile = 0; tile < 2048; tile += 512)
+          for (int i = tile; i < tile + 32; ++i) {
+            MOPPE_CHECK (std::memcmp (pixel (i, j), pixel (i + 480, j), 4) ==
+                         0);
+            MOPPE_CHECK (std::memcmp (pixel (j, i), pixel (j, i + 480), 4) ==
+                         0);
+          }
+      m_texture = std::make_shared<render::Texture> ();
+      return m_texture;
+    }
+    bool draw_deformed (const render::DeformedMesh& mesh,
+                        std::uint64_t) override {
+      for (const auto& run : mesh.runs)
+        MOPPE_CHECK (m_texture && run.texture == m_texture.get ());
+      m_vertices.clear ();
+      for (const auto& run : mesh.runs)
+        for (auto i : mesh.indices.subspan (run.first, run.count))
+          m_vertices.push_back (mesh.vertices[i]);
+      return true;
+    }
+  } atlas;
+  const auto draw = [&] (const AvatarSkeleton& k) {
+    const figure::ScopedStream local (atlas, 0);
+    render::DrawList scene;
+    figure::draw (scene, k);
+    MOPPE_CHECK (scene.empty ());
+  };
+  WalkerPose w;
+  auto k = pose_avatar (w, 0.f * u::s);
+  draw (k);
+  const auto dry = atlas.m_vertices;
+  MOPPE_CHECK (!dry.empty ());
+  k.wetness = k.surface_water = 1.f * blend_weight[one];
+  k.eyes_closed = 1.f * blend_weight[one];
+  k.mouth_open = 1.f * blend_weight[one];
+  draw (k);
+  MOPPE_CHECK (dry.size () == atlas.m_vertices.size ());
+  std::array<std::size_t, 24> samples {};
+  for (std::size_t i = 0; i < dry.size (); ++i) {
+    const auto& a = dry[i];
+    const auto& b = atlas.m_vertices[i];
+    MOPPE_CHECK (a.flutter == b.flutter && a.flutter < samples.size ());
+    MOPPE_CHECK (a.u == b.u && a.v == b.v);
+    MOPPE_CHECK (std::isfinite (a.u) && std::isfinite (a.v));
+    const auto kind = static_cast<D> (a.flutter);
+    if (kind == D::Solid)
+      continue;
+    ++samples[a.flutter];
+    MOPPE_CHECK (a.lit == 2 && b.lit > 2);
+    if (kind == D::Skin)
+      MOPPE_CHECK (b.lit == 255);
+    if (kind == D::Linen)
+      MOPPE_CHECK (b.lit < 160);
+  }
+  for (auto kind :
+       { D::Skin, D::Hair, D::Linen, D::Twill, D::Leather, D::Canvas })
+    MOPPE_CHECK (samples[std::size_t (kind)] > 100);
+}
+
+MOPPE_TEST (shirt_only_shades_under_attached_or_tensioned_webbing) {
+  using namespace game;
+  auto k = pose_avatar (WalkerPose {}, 0.f * u::s);
+  AvatarCustomization style;
+  style.neckerchief = Neckerchief::None;
+  const figure::ScopedAvatar wardrobe (&style);
+  const auto shirt = [&] {
+    render::DrawList dl;
+    figure::draw (dl, k);
+    std::vector<std::uint8_t> shade;
+    const auto& part = hiker_model::clothes;
+    for (auto i = 0u; i < part.triangle_count * 3; ++i)
+      shade.push_back (dl.vertices ().at (i).wind);
+    return shade;
+  };
+  k.wearing_pack = false;
+  const auto bare = shirt ();
+  k.wearing_pack = true;
+  const auto worn = shirt ();
+  k.strap_pull = .027f * u::m;
+  const auto lifted = shirt ();
+  const auto triangles = figure::triangles ();
+  std::size_t contact = 0, release = 0, open = 0;
+  for (std::size_t i = 0; i < bare.size (); ++i) {
+    MOPPE_CHECK (bare[i] <= lifted[i] && lifted[i] <= worn[i]);
+    const auto p = rest_point (triangles[i / 3].vertex[i % 3]);
+    if (p[0] < 0.f || p[2] <= 0.f)
+      MOPPE_CHECK (lifted[i] == worn[i]);
+    if (p[2] > .06f && worn[i] > bare[i] + 30)
+      ++contact;
+    if (worn[i] > lifted[i] + 12)
+      ++release;
+    if (bare[i] == worn[i])
+      ++open;
+  }
+  MOPPE_CHECK (contact > 100 && release > 20);
+  MOPPE_CHECK (open > bare.size () / 4);
+  k.wearing_pack = false;
+  k.loose_pack.emplace ();
+  MOPPE_CHECK (shirt () == bare);
+}
+
 MOPPE_TEST (figure_idle_keeps_submillimetre_motion_at_the_trailhead) {
   // At the edge of an 80 km world the entire breath is about one
   // float step. Compare the moving arms, pack and head in camera space,
@@ -336,6 +460,48 @@ namespace {
   }
 }
 
+MOPPE_TEST (figure_fingers_retain_their_length_as_the_grip_closes) {
+  // Sample the actual exported knuckles on both hands. A straight
+  // interpolation of grip and rest shortens some fingers by a fifth.
+  namespace model = game::hiker_model;
+  auto k = game::pose_avatar (game::WalkerPose {}, {});
+  for (int i = 0; i < 2; ++i)
+    k.hand[i] = game::HandPose { unit_direction (Vec3 (0, -1, 0)),
+                                 unit_direction (Vec3 (i ? 1 : -1, 0, 0)) };
+  std::vector<Vec3> points, normals;
+  std::array<meters_t, 8> lengths {};
+  for (int step = 0; step <= 8; ++step) {
+    k.relax[0] = k.relax[1] = (1.f - step * .125f) * blend_weight[one];
+    game::figure::skin (k, points, normals);
+    for (int finger = 0; finger < 8; ++finger) {
+      const auto side = finger % 2;
+      const auto start = model::fingers.first_vertex + 64 * finger;
+      position_t previous {};
+      meters_t extent {};
+      for (int ring = 0; ring < 8; ++ring) {
+        Vec3 sum {};
+        for (int corner = 0; corner < 8; ++corner)
+          sum += points[start + 8 * ring + corner];
+        const auto centre = position (sum * .125f);
+        if (ring > 0)
+          extent += (centre - previous).magnitude ();
+        previous = centre;
+      }
+      if (step == 0)
+        lengths[finger] = extent;
+      MOPPE_CHECK (extent > .93f * lengths[finger]);
+      MOPPE_CHECK (extent < 1.07f * lengths[finger]);
+      if (step == 8) {
+        // The pad reaches the far side of the grip. A leaked sleeve
+        // normal in the exporter once flattened the curl on both hands.
+        const auto tip = x_of (previous) - x_of (k.wrist[side]);
+        const auto depth = side ? -tip : tip;
+        MOPPE_CHECK (depth > .050f * u::m && depth < .060f * u::m);
+      }
+    }
+  }
+}
+
 MOPPE_TEST (holding_pose_follows_the_bars_and_pedals_continuously) {
   namespace bike = game::mountain_bike_model;
   const Vec3 axis = normalized (bike::steering_top - bike::steering_head);
@@ -429,8 +595,16 @@ MOPPE_TEST (avatar_reaches_for_a_canteen_and_brings_the_spout_to_the_lips) {
                              (bottle + axis * .085f + side * .051f)) < .0001f);
         if (mode == Mode::filtering) {
           MOPPE_CHECK (c.cartridge && c.flowing);
-          MOPPE_CHECK (length (palm_centre (k, 0) - (bottle + axis * .346f -
-                                                     side * .032f)) < .0001f);
+          const auto hand = palm_centre (k, 0);
+          const auto grip = hand - (bottle + axis * .346f);
+          MOPPE_CHECK_NEAR (dot (grip, axis), 0.f, .0001f);
+          MOPPE_CHECK_NEAR (length (grip), .032f, .0001f);
+          MOPPE_CHECK (k.hand[0].has_value ());
+          MOPPE_CHECK_NEAR (
+            dot (grip, direction_value (k.hand[0]->knuckles)), .032f, .0001f);
+          const auto forearm = direction_of (k.wrist[0] - k.elbow[0]);
+          MOPPE_CHECK (dot (direction_value (forearm),
+                            direction_value (k.hand[0]->fingers)) > .90f);
         } else {
           const auto lips = position_value (k.neck) +
                             direction_value (k.head_up) * .098f +
@@ -443,12 +617,96 @@ MOPPE_TEST (avatar_reaches_for_a_canteen_and_brings_the_spout_to_the_lips) {
   }
 }
 
+MOPPE_TEST (figure_opposes_the_thumb_on_the_canteen_and_filter) {
+  // The axis targets in the preceding test are also the centres
+  // of the physical vessels, unlike the inside of a curled hand.
+  namespace model = game::hiker_model;
+  game::WalkerPose w;
+  w.canteen = game::CanteenPose { .mode = game::CanteenPose::Mode::filtering,
+                                  .progress = .5f * proportion[one] };
+  const auto k = game::pose_avatar (w, {});
+  const auto& c = *k.canteen;
+  std::vector<Vec3> points, normals;
+  game::figure::skin (k, points, normals);
+  for (int digit = 0; digit < 10; ++digit) {
+    const bool bottle = digit % 2;
+    const auto& base = bottle ? c.base : *c.cartridge;
+    const auto start = model::fingers.first_vertex +
+                       (digit < 8 ? 64 * digit : 662 + 56 * (digit - 8));
+    auto nearest = 1.f * u::m;
+    for (int i = 0; i < (digit < 8 ? 64 : 56); ++i) {
+      const auto delta = points[start + i] - position_value (base);
+      const auto h = dot (delta, direction_value (c.axis));
+      const bool band = h >= .050f && h <= .095f;
+      const auto radius = (bottle ? (band ? .061f : .058f) : .044f) * u::m;
+      const auto r = length (cross (delta, direction_value (c.axis))) * u::m;
+      nearest = std::min (nearest, r - radius);
+    }
+    // A few millimetres of soft pad compression, with each finger
+    // reaching the vessel and neither thumb passing through it.
+    MOPPE_CHECK (nearest > -.004f * u::m && nearest < .003f * u::m);
+  }
+}
+
+MOPPE_TEST (the_close_shadow_matches_the_clothed_silhouette) {
+  using namespace game;
+  struct Lens : test::RecordingRenderer, render::DeformedCaster {
+    render::DrawList expected;
+    position_t anchor = position (Vec3 (71426, 17, 69407));
+    int skins = 0, proxies = 0;
+    bool tracing = false;
+    render::DeformedCaster* deformed_caster (position_t centre) override {
+      MOPPE_CHECK ((centre - anchor).magnitude () < 2.f * u::m);
+      return this;
+    }
+    bool silhouette (const render::ShadowSkin& skin) override {
+      ++skins;
+      const auto relative = skin.model.relative_to (position_value (anchor));
+      std::size_t corner = 0;
+      for (const auto& run : skin.runs) {
+        MOPPE_CHECK (run.first + run.count <= skin.indices.size ());
+        for (auto index : skin.indices.subspan (run.first, run.count)) {
+          MOPPE_CHECK (index < skin.positions.size ());
+          const auto& p = skin.positions[index];
+          const auto& v = expected.vertices ().at (corner++);
+          const auto at = relative.transform_point (Vec3 (p[0], p[1], p[2]));
+          MOPPE_CHECK (length (at - Vec3 (v.px, v.py, v.pz)) < .00001f);
+        }
+      }
+      MOPPE_CHECK (corner == expected.vertices ().size ());
+      return tracing;
+    }
+    void ray_proxy (const render::Mesh&,
+                    const render::MeshTransform& m) override {
+      MOPPE_CHECK (tracing && m.origin == anchor);
+      ++proxies;
+    }
+  } lens;
+  AvatarCustomization style;
+  const figure::ScopedAvatar wardrobe (&style);
+  WalkerPose w;
+  for (int i = 0; i < 3; ++i) {
+    style.randomize (41 + i);
+    style.eyewear = Eyewear::None;
+    w.adjusting_pack = (i == 1 ? .94f : 0.f) * proportion[one];
+    auto k = pose_avatar (w, 0.f * u::s);
+    k.wearing_pack = i != 2;
+    lens.expected.clear ();
+    figure::draw (lens.expected, k);
+    lens.tracing = i == 2;
+    figure::cast_shadow (lens, k, lens.anchor);
+    MOPPE_CHECK (lens.skins == i + 1);
+    MOPPE_CHECK ((lens.proxies > 0) == lens.tracing);
+  }
+}
+
 MOPPE_TEST (figure_stream_preserves_every_visible_corner) {
   using namespace game;
   struct Recorder : test::RecordingRenderer {
     render::DrawList reference;
     std::uint64_t last = 0;
-    std::size_t upload_size = 0;
+    std::size_t upload_limit = 0;
+    std::size_t first_person_size = 0;
     bool visible = true;
     bool in_scene (position_t, meters_t) const override {
       return visible;
@@ -457,10 +715,12 @@ MOPPE_TEST (figure_stream_preserves_every_visible_corner) {
                         std::uint64_t id) override {
       MOPPE_CHECK (id && visible);
       last = id;
-      MOPPE_CHECK (mesh.vertices.size () == upload_size);
+      MOPPE_CHECK (mesh.vertices.size () <= upload_limit);
+      if (first_person_size)
+        MOPPE_CHECK (mesh.vertices.size () == first_person_size);
       MOPPE_CHECK (mesh.runs.size () <= 6);
       const auto& expected = reference.vertices ();
-      // The upload retains its numbering even with a first-person cut.
+      // Check even the compact eye layout against the original draw.
       MOPPE_CHECK (mesh.vertices.size () < expected.size ());
       MOPPE_CHECK (mesh.vertices.size () * 4 < mesh.indices.size ());
       std::size_t corner = 0;
@@ -491,9 +751,17 @@ MOPPE_TEST (figure_stream_preserves_every_visible_corner) {
     k.full_face_helmet = (i & 2) != 0;
     k.skis = i % 4 == 2;
     k.skates = i % 4 == 1;
-    r.upload_size = k.skis     ? figure::vertices ().size ()
-                    : k.skates ? hiker_model::skis.first_vertex
-                               : hiker_model::skates.first_vertex;
+    r.upload_limit = k.skis     ? figure::vertices ().size ()
+                     : k.skates ? hiker_model::skis.first_vertex
+                                : hiker_model::skates.first_vertex;
+    namespace model = hiker_model;
+    const auto& shoes = k.skis     ? model::skis
+                        : k.skates ? model::skates
+                                   : model::boots;
+    r.first_person_size =
+      i % 3 == 0 ? model::arms.vertex_count + model::legs.vertex_count +
+                     model::fingers.vertex_count + shoes.vertex_count
+                 : 0;
     const figure::ScopedHeadless camera (i % 3 == 0);
     r.reference.clear (w.position);
     figure::draw (r.reference, k);

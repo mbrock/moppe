@@ -1,4 +1,6 @@
+#include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/figure_detail.hh>
 #include <moppe/game/garments.hh>
 
 #include <tests/test.hh>
@@ -56,6 +58,72 @@ MOPPE_TEST (fabric_uptake_is_bounded_and_stable_across_frame_rates) {
   dry.step (1200.f * u::s, {}, {}, false);
   MOPPE_CHECK (dry.saturation >= blend_weight_t {});
   MOPPE_CHECK (dry.saturation < .001f * blend_weight[one]);
+}
+
+MOPPE_TEST (rain_beads_before_soaking_in_and_runs_off_before_drying) {
+  using namespace game::figure;
+  constexpr auto full = 1.f * blend_weight[one];
+  const auto shower = [] (int hz) {
+    Fabric jacket;
+    for (int i = 0; i < hz; ++i)
+      jacket.step (
+        1.f * u::s / hz, { .rain = 1.f * scale_factor[one] }, {}, false);
+    return jacket;
+  };
+  const auto wet = shower (24);
+  MOPPE_CHECK (wet.surface_water > .7f * full);
+  MOPPE_CHECK (wet.saturation < .13f * full);
+  for (int hz : { 30, 60, 120 })
+    MOPPE_CHECK (abs (wet.surface_water - shower (hz).surface_water) <
+                 .0001f * full);
+  auto lake = wet;
+  lake.step ({}, {}, {}, true);
+  MOPPE_CHECK (lake.surface_water == full && lake.saturation == full);
+  auto riding = lake, fire = lake;
+  const auto dt = 8.f * u::s;
+  lake.step (dt, {}, {}, false);
+  riding.step (dt, {}, velocity (Vec3 (18.f, 0, 0)), false);
+  fire.step (dt, { .hearth = 1.f * proportion[one] }, {}, false);
+  MOPPE_CHECK (lake.surface_water < .15f * full);
+  MOPPE_CHECK (lake.saturation > .9f * full);
+  MOPPE_CHECK (riding.surface_water < .4f * lake.surface_water);
+  MOPPE_CHECK (fire.surface_water < .4f * lake.surface_water);
+}
+
+MOPPE_TEST (the_pose_distinguishes_exposure_absorption_and_perspiration) {
+  using namespace game::figure;
+  using D = render::SurfaceDetail;
+  constexpr auto full = 1.f * blend_weight[one];
+  game::AvatarSkeleton k;
+  k.body.active = true;
+  k.body.depth = k.body.arousal = .84f * full;
+  const auto up = unit_direction (Vec3 (0, 1, 0));
+  const auto down = -up;
+  MOPPE_CHECK (surface_water (k, D::Skin, up) > .3f * full);
+  MOPPE_CHECK (surface_water (k, D::Linen, up) == blend_weight_t {});
+  MOPPE_CHECK (surface_water (k, D::Hair, up) == blend_weight_t {});
+  Fabric local;
+  local.step (1.f * u::s, { .rain = 1.f * scale_factor[one] }, {}, false);
+  Wardrobe wardrobe;
+  const ScopedWeather live (wardrobe, {}, false, &local);
+  const ScopedGarments player (
+    0, 2.f * u::s, position_t {}, false, false, false);
+  render::DrawList dl;
+  apply_garments (dl, k, {}, 1, false);
+  MOPPE_CHECK (k.surface_water == local.surface_water);
+  MOPPE_CHECK (k.wetness == local.saturation);
+  MOPPE_CHECK (surface_water (k, D::Leather, up) >
+               surface_water (k, D::Leather, down));
+  MOPPE_CHECK (surface_water (k, D::Metal, up) >
+               surface_water (k, D::Canvas, up));
+  MOPPE_CHECK (surface_water (k, D::Canvas, up) >
+               surface_water (k, D::Linen, up));
+  k.wetness = full;
+  MOPPE_CHECK (surface_water (k, D::Twill, up) ==
+               surface_water (k, D::Twill, down));
+  k.surface_water = {};
+  MOPPE_CHECK (surface_water (k, D::Hair, up) > .5f * full);
+  MOPPE_CHECK (surface_water (k, D::Leather, up) == blend_weight_t {});
 }
 
 MOPPE_TEST (swimming_mirror_repeats_and_closed_cabs_keep_separate_exposures) {

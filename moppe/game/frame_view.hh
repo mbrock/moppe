@@ -6,6 +6,7 @@
 #include <moppe/game/fishing_state.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/graphics_settings.hh>
+#include <moppe/game/physiology.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/render/local_light.hh>
 #include <moppe/terrain/water_view.hh>
@@ -72,6 +73,7 @@ namespace moppe::game {
     // (negative forward; mov::Vehicle::rider_lean).
     control_signal_t rider_lean = 0.0f * control_signal[one];
     proportion_t rider_tension {};
+    BodyPose body {};
   };
 
   // A car (the jeep, the Caddy) as drawn: its origin (midway between the axles,
@@ -91,6 +93,7 @@ namespace moppe::game {
     velocity_t velocity {};
     // Cab doors, signed by side. Zero leaves both shut.
     radians_t door {};
+    BodyPose body {};
   };
 
   // The helicopter's line and its load's bridle as drawn
@@ -111,6 +114,7 @@ namespace moppe::game {
     direction_t up = unit_direction (Vec3 (0, 1, 0));
     radians_t rotor = 0.0f * u::rad;
     radians_t tail = 0.0f * u::rad;
+    BodyPose body {};
   };
 
   // The tractor as drawn: its origin (midway between the axles, on the
@@ -132,6 +136,7 @@ namespace moppe::game {
     direction_t trailer_up = unit_direction (Vec3 (0, 1, 0));
     std::array<meters_t, 2> trailer_wheel_drop {};
     radians_t trailer_spin = 0.0f * u::rad;
+    BodyPose body {};
   };
 
   // The boat as drawn: its origin (on the keel a quarter of the way
@@ -147,6 +152,7 @@ namespace moppe::game {
     proportion_t rpm = 0.0f * proportion[one];
     // How it moves: someone riding along moves with it.
     velocity_t velocity {};
+    BodyPose body {};
   };
 
   // The jet ski as drawn: its origin (on the keel under the front of
@@ -162,6 +168,7 @@ namespace moppe::game {
     proportion_t rpm = 0.0f * proportion[one];
     // How it moves.
     velocity_t velocity {};
+    BodyPose body {};
   };
 
   // What a frame shows of each kind of machine, and of the fleet
@@ -201,6 +208,7 @@ namespace moppe::game {
     direction_t heading = unit_direction (Vec3 (0, 0, 1));
     radians_t bank = 0.0f * u::rad;
     bool bike_attached = false;
+    BodyPose body {};
   };
 
   // Handheld forestry fire hose nozzle carried on foot or on the pogo stick.
@@ -227,6 +235,7 @@ namespace moppe::game {
     radians_t roll = 0.0f * u::rad;
     inclination_t look_pitch = 0.0f * inclination[u::rad];
     std::optional<HosePose> hose;
+    BodyPose body {};
   };
 
   struct ParachutePose {
@@ -238,6 +247,7 @@ namespace moppe::game {
     radians_t sway_pitch = 0.0f * u::rad;
     control_signal_t turn = 0.0f * control_signal[one];
     bool flare = false;
+    BodyPose body {};
   };
 
   // Everything the avatar's procedural animation reads: where the feet
@@ -284,6 +294,7 @@ namespace moppe::game {
     std::optional<CanteenPose> canteen;
     // Holding and viewing the smartphone to chat with a friend.
     bool holding_phone = false;
+    BodyPose body {};
   };
 
   struct FrameActors {

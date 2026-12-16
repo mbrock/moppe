@@ -40,6 +40,7 @@ namespace moppe::game {
     const AvatarCustomization* avatar = nullptr;
     bool seen = true;
     bool headless = false;
+    BodyPose body {};
   };
 
   class BusView {

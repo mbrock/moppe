@@ -32,6 +32,27 @@ namespace moppe::game {
                                          std::span<const std::uint32_t> picked);
 
   struct SaunaPerformance;
+  // Shared between the visible player and the shadow caster. Each
+  // transition keeps its own local frame until projection.
+  struct PlayerRest {
+    bool hung = false;
+    HammockSite hammock {};
+    proportion_t hammock_load = 0.0f * proportion[one];
+    radians_t swing = 0.0f * u::rad;
+    radians_t gaze_yaw = 0.0f * u::rad;
+    inclination_t gaze_pitch = 1.1f * inclination[u::rad];
+    PlaceRest place_rest {};
+    proportion_t place_rest_load = 0.0f * proportion[one];
+    seconds_t pour_age = 100.f * u::s;
+
+    bool on_seat () const {
+      return place_rest.kind != PlaceRest::Kind::none &&
+             place_rest_load > .001f * proportion[one];
+    }
+    bool on_hammock () const {
+      return hung && hammock_load > .001f * proportion[one];
+    }
+  };
 
   struct PlayerRenderState {
     std::uint32_t owner_slot = 0;
@@ -54,14 +75,8 @@ namespace moppe::game {
 
     // Camp: hammock, hearth, frying pan, and whether the player is resting in
     // the hammock.
-    bool hung = false;
-    HammockSite hammock {};
-    proportion_t hammock_load = 0.0f * proportion[one];
-    radians_t swing = 0.0f * u::rad;
-    radians_t gaze_yaw = 0.0f * u::rad;
-    inclination_t gaze_pitch = 1.1f * inclination[u::rad];
-    PlaceRest place_rest {};
-    proportion_t place_rest_load = 0.0f * proportion[one];
+    PlayerRest rest {};
+    position_t hot_stones {};
     bool hearth_laid = false;
     position_t hearth {};
     proportion_t fire_burn = 0.0f * proportion[one];
@@ -99,6 +114,14 @@ namespace moppe::game {
 
   // Share the walker's actual support between the figure and its caster.
   Footing walker_footing (const WorldGround& ground, const WalkerPose& pose);
+
+  void cast_player_shadow (render::Renderer& r,
+                           seconds_t time,
+                           const WorldGround& ground,
+                           const WalkerPose& walker,
+                           bool basket,
+                           const PlayerRest& rest,
+                           const SaunaPerformance* performance = nullptr);
 
   // Draws one player's solid world geometry (fleet, equipment, camp, tools,
   // and active avatar) into `dl` and `r`.

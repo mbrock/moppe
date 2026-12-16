@@ -191,6 +191,8 @@ namespace moppe::game {
                     std::size_t beacon);
   void light_fire (GameSession& session, const position_t& hearth);
   void douse_fire (GameSession& session);
+  bool can_steam_stones (const GameSession& session);
+  void steam_stones (GameSession& session);
 
   // The steps advance_game_session takes about the walker before the
   // bodies move, once the buttons have done what they do

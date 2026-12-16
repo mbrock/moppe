@@ -185,6 +185,7 @@ namespace moppe::game {
           .passenger_outfit = who.passenger.value_or (Outfit::blue_jacket),
           .passenger_avatar = who.passenger_avatar,
           .passenger_headless = who.passenger_headless,
+          .passenger_body = who.passenger_body,
         };
         if (machine == Machine::snowmobile)
           render_snowmobile (s, pose, who, base);
@@ -264,7 +265,8 @@ namespace moppe::game {
                      s.time,
                      who.passenger,
                      who.passenger_avatar,
-                     who.passenger_headless);
+                     who.passenger_headless,
+                     who.passenger_body);
       }
 
       void draw (const FleetScene& s,
@@ -279,7 +281,8 @@ namespace moppe::game {
                         base,
                         who.passenger,
                         who.passenger_avatar,
-                        who.passenger_headless);
+                        who.passenger_headless,
+                        who.passenger_body);
       }
     }
   }

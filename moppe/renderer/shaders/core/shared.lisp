@@ -589,7 +589,7 @@
 (define-shader-struct sun-place (at :vec4) (trust :float))
 
 ;;; Choose one tile. The inset shares the near map's depth but has
-;;; six times the linear resolution. Keep receiver bias in proportion
+;;; at least six times the resolution. Keep receiver bias in proportion
 ;;; to the filter footprint, even for the low afternoon sun.
 (define-shader-function sun-cascade-at (near-at far-at world bias shadow window)
   (let* ((dither (shadow-dither (* (if (< (cascade-edge near-at) 0.8)
@@ -612,7 +612,7 @@
          (tight (vec2 (+ 0.8 (* 0.2 (swizzle inset :x))) (swizzle inset :y)))
          (depth-bias (mix (* (+ (* bias 1.5) 0.5) (swizzle shadow :w))
                           (* bias (swizzle shadow :z)
-                             (mix 1.0 (mix 0.16666667 1.0
+                             (mix 1.0 (mix (/ 1.0 (max 1.0 (swizzle zoom :y))) 1.0
                                            (smoothstep 0.4 1.5 bias)) fine))
                           near)))
     (make-sun-place
@@ -647,6 +647,26 @@
   `(let* ((across (* (vec2 -1.0 1.0) (swizzle ,axis :yx))))
      (* 0.5 (+ (shadow-pair ,map ,compare ,place ,axis)
                (shadow-pair ,map ,compare ,place across)))))
+
+;;; Fixed rings for long lenses. In the inset each shadow texel can
+;;; cover a whole sewing stitch. Changing either the rotation or the
+;;; blocker distance between frames makes a stationary stitch flicker.
+;;; Preserve narrow contact and choose the tree radius in world units.
+(define-shader-abstraction portrait-filter (map compare ground distant axis spread)
+  `(let* ((sideways (* (vec2 -1.0 1.0) (swizzle ,axis :yx)))
+          (inner (* 0.54 ,axis))
+          (outer (* 0.94 (+ ,axis sideways)))
+          (near-cover (- (shadow-disk ,map ,compare ,distant inner)
+                         (shadow-disk ,map ,compare ,ground inner)))
+          (far-cover (- (shadow-disk ,map ,compare ,distant outer)
+                        (shadow-disk ,map ,compare ,ground outer)))
+          (trees (+ (* 0.38 (shadow-disk ,map ,compare ,distant
+                                         (* ,spread (vec2 0.46 0.21))))
+                    (* 0.38 (shadow-disk ,map ,compare ,distant
+                                         (* ,spread (vec2 -0.27 0.89))))
+                    (* 0.24 (shadow-disk ,map ,compare ,distant
+                                         (* ,spread (vec2 0.62 1.12)))))))
+     (* (- 1.0 (mix near-cover far-cover 0.38)) trees)))
 
 ;;; Subtract the receiver's visibility from the visibility a few metres
 ;;; toward the sun to isolate nearby occluders. Filter the light beyond
@@ -735,6 +755,29 @@
 (define-shader-abstraction sun-lit (map compare world bias spread)
   `(* (cloud-lit ,world)
       (sun-lit-cascades ,map ,compare ,world ,bias ,spread)))
+
+;;; Positions already relative to the camera stay relative through both
+;;; light projections. Subtracting the eye again after adding it causes
+;;; millimetre steps in the shadow of a close face on a large map.
+(define-shader-abstraction sun-lit-relative (map compare rel world bias spread)
+  `(let* ((place (sun-cascade-at (sun-map-coordinate sun-view ,rel)
+                                 (sun-map-coordinate sun-view-far ,rel)
+                                 ,world ,bias shadow sun-detail))
+          (at (sun-place-at place))
+          (zoom (swizzle sun-detail :w))
+          (portrait (and (> zoom 8.0) (> (swizzle at :w) 0.5)
+                         (< (dot ,rel ,rel) 36.0)))
+          (taps (only-where (> (sun-place-trust place) 0.0) 1.0
+                  (if portrait
+                      (let* ((axis (vec2 0.92388 0.38268))
+                             (wide (* 0.135 zoom))
+                             (depth (* 1.6 (swizzle shadow :z)))
+                             (distant (make-sun-place
+                                        :at (- at (vec4 0.0 0.0 depth 0.0))
+                                        :trust 1.0)))
+                        (portrait-filter ,map ,compare place distant axis wide))
+                      (sun-filter ,map ,compare place ,spread)))))
+     (* (cloud-lit ,world) (mix 1.0 taps (sun-place-trust place)))))
 
 ;;; As SUN-LIT, without the clouds.
 (define-shader-abstraction sun-lit-cascades (map compare world bias spread)

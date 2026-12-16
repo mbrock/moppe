@@ -305,6 +305,61 @@ MOPPE_TEST (an_angler_watches_the_float_and_winds_in_with_the_free_hand) {
   }
 }
 
+MOPPE_TEST (the_cork_and_the_winding_knob_fit_the_closed_hands) {
+  Line line;
+  line.phase = Line::Phase::playing;
+  line.since = play_time (0);
+  line.bobber = position (Vec3 (0, 0, 8));
+  line.fish = fish_for (Waters::still, false, 28);
+  WalkerPose walker;
+  for (int tick = 0; tick <= 60; ++tick) {
+    const auto t = play_seconds (line.fish) * (tick / 60.f);
+    walker.rod = rod_pose (line, play_time (seconds_value (t)), t);
+    const auto k = pose_avatar (walker, t);
+    const auto knob = reel_handle (k, *walker.rod, t);
+    MOPPE_CHECK ((hand_grip (k, 0) - knob).magnitude () < .001f * u::m);
+
+    // Check cross sections of the actual rendered grips on either side
+    // of the palm. A rod pointing through the fist can pass a test of
+    // its centre alone. Each slice must give a roughly 32 mm circle.
+    render::DrawList dl;
+    draw_rod (dl, k, *walker.rod, t);
+    const auto& mesh = dl.vertices ();
+    MOPPE_CHECK (mesh.size () % 3 == 0);
+    for (int i = 0; i < 2; ++i) {
+      MOPPE_CHECK (k.hand[i].has_value ());
+      const auto x = direction_value (k.hand[i]->fingers);
+      const auto y = direction_value (k.hand[i]->knuckles);
+      const auto axis = cross (x, y);
+      const auto wrist = position_value (k.wrist[i]);
+      const auto elbow = position_value (k.elbow[i]);
+      MOPPE_CHECK (dot (normalized (wrist - elbow), x) > .25f);
+      const auto grip = position_value (hand_grip (k, i));
+      for (const auto offset : { -.008f, .008f }) {
+        const auto centre = grip + axis * offset;
+        const auto point = [&] (std::size_t j) {
+          const auto& v = mesh[j];
+          return Vec3 (v.px, v.py, v.pz) - centre;
+        };
+        int quadrants = 0;
+        for (std::size_t j = 0; j < mesh.size (); ++j) {
+          const auto a = point (j);
+          const auto b = point (j % 3 == 2 ? j - 2 : j + 1);
+          const auto da = dot (axis, a), db = dot (axis, b);
+          if (da >= 0.f || db < 0.f)
+            continue;
+          const auto hit = a + (b - a) * (da / (da - db));
+          if (length (hit) > .018f)
+            continue;
+          MOPPE_CHECK (length (hit) > .014f);
+          quadrants |= 1 << ((dot (x, hit) > 0) + 2 * (dot (y, hit) > 0));
+        }
+        MOPPE_CHECK (quadrants == 15);
+      }
+    }
+  }
+}
+
 MOPPE_TEST (a_landed_fish_and_the_lens_share_the_solved_line_end) {
   WalkerPose walker {};
   Line line;

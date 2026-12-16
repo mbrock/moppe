@@ -463,11 +463,6 @@ namespace moppe::game {
     if (!m_bus.wheel)
       return;
     line.where (now, m_buses);
-    struct Seated {
-      Outfit outfit = Outfit::blue_jacket;
-      const AvatarCustomization* avatar = nullptr;
-      bool headless = false;
-    };
     for (std::size_t k = 0; k < m_buses.size (); ++k) {
       const BusPose& pose = m_buses[k];
       id += 16;
@@ -490,28 +485,27 @@ namespace moppe::game {
         focal <= 0.0f * scale_factor[one] ||
         dot (at - camera, at - camera) <= rider_reach * rider_reach;
       // Its riders, by seat (front eight seats).
-      std::array<std::optional<Seated>, 8> seated;
+      std::array<const BusRider*, 8> seated {};
       for (const BusRider& rider : riders)
         if (rider.bus == k && rider.seen)
-          seated[std::min<std::size_t> (rider.seat, seated.size () - 1)] = {
-            .outfit = rider.outfit,
-            .avatar = rider.avatar,
-            .headless = rider.headless,
-          };
+          seated[std::min<std::size_t> (rider.seat, seated.size () - 1)] =
+            &rider;
       m_occupants.clear ();
-      render_car (renderer,
-                  m_occupants,
-                  car,
-                  { .driver = show_riders,
-                    .passenger = show_riders && seated[0].has_value (),
-                    .driver_outfit = Outfit::green_jacket,
-                    .passenger_outfit =
-                      seated[0] ? seated[0]->outfit : Outfit::blue_jacket,
-                    .passenger_avatar = seated[0] ? seated[0]->avatar : nullptr,
-                    .passenger_headless = seated[0] && seated[0]->headless },
-                  id,
-                  bus_car (),
-                  m_bus);
+      render_car (
+        renderer,
+        m_occupants,
+        car,
+        { .driver = show_riders,
+          .passenger = show_riders && seated[0] != nullptr,
+          .driver_outfit = Outfit::green_jacket,
+          .passenger_outfit =
+            seated[0] ? seated[0]->outfit : Outfit::blue_jacket,
+          .passenger_avatar = seated[0] ? seated[0]->avatar : nullptr,
+          .passenger_headless = seated[0] && seated[0]->headless,
+          .passenger_body = seated[0] ? seated[0]->body : BodyPose {} },
+        id,
+        bus_car (),
+        m_bus);
       if (show_riders)
         for (std::size_t s = 1; s < seated.size (); ++s)
           if (seated[s])
@@ -520,7 +514,9 @@ namespace moppe::game {
                                 bus_car (s),
                                 seated[s]->outfit,
                                 seated[s]->avatar,
-                                seated[s]->headless);
+                                seated[s]->headless,
+                                {},
+                                seated[s]->body);
       // Each bus owns its occupants' motion history as buses enter or
       // leave view. The walker's vertices keep their own correspondence.
       if (!m_occupants.empty ())

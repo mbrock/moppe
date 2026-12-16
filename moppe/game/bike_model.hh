@@ -10,22 +10,41 @@ namespace moppe::game::bike_model {
   inline constexpr unsigned body_slots[] { 14, 18 };
   inline constexpr unsigned rim_slots[] { 12 };
   inline constexpr model_mesh::PaintSlots repaint { body_slots, rim_slots };
+  inline constexpr render::SurfaceDetail surface_tags[] {
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Metal, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Metal, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Leather,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+  };
+  inline constexpr model_mesh::SurfaceSlots surfaces { surface_tags };
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh chassis { "bike", 0u,    6492u,   0u,
-                                              10564u, false, &repaint };
+  inline constexpr model_mesh::Mesh chassis {
+    "bike", 0u, 6492u, 0u, 10564u, false, &repaint, &surfaces
+  };
   inline constexpr model_mesh::Mesh fork_sliders { "bike",  6492u, 600u,
                                                    10564u,  932u,  false,
                                                    &repaint };
-  inline constexpr model_mesh::Mesh front_wheel { "bike",  7092u, 9944u,
-                                                  11496u,  8628u, false,
-                                                  &repaint };
-  inline constexpr model_mesh::Mesh helmet { "bike", 17036u, 1908u,   20124u,
-                                             3468u,  false,  &repaint };
-  inline constexpr model_mesh::Mesh nozzle { "bike", 18944u, 96u,     23592u,
-                                             184u,   false,  &repaint };
-  inline constexpr model_mesh::Mesh rear_wheel { "bike",  19040u, 11196u,
-                                                 23776u,  9560u,  false,
-                                                 &repaint };
+  inline constexpr model_mesh::Mesh front_wheel { "bike",   7092u,    9944u,
+                                                  11496u,   8628u,    false,
+                                                  &repaint, &surfaces };
+  inline constexpr model_mesh::Mesh helmet {
+    "bike", 17036u, 1908u, 20124u, 3468u, false, &repaint, &surfaces
+  };
+  inline constexpr model_mesh::Mesh nozzle {
+    "bike", 18944u, 96u, 23592u, 184u, false, &repaint, &surfaces
+  };
+  inline constexpr model_mesh::Mesh rear_wheel { "bike",   19040u,   11196u,
+                                                 23776u,   9560u,    false,
+                                                 &repaint, &surfaces };
   inline constexpr model_mesh::Mesh shock_body { "bike",  30236u, 88u,
                                                  33336u,  160u,   false,
                                                  &repaint };
@@ -34,10 +53,12 @@ namespace moppe::game::bike_model {
                                                   &repaint };
   inline constexpr model_mesh::Mesh spring { "bike", 30408u, 582u,    33648u,
                                              1160u,  false,  &repaint };
-  inline constexpr model_mesh::Mesh steering { "bike", 30990u, 2310u,   34808u,
-                                               4136u,  false,  &repaint };
-  inline constexpr model_mesh::Mesh swingarm { "bike", 33300u, 2072u,   38944u,
-                                               1588u,  false,  &repaint };
+  inline constexpr model_mesh::Mesh steering { "bike",   30990u,   2310u,
+                                               34808u,   4136u,    false,
+                                               &repaint, &surfaces };
+  inline constexpr model_mesh::Mesh swingarm { "bike",   33300u,   2072u,
+                                               38944u,   1588u,    false,
+                                               &repaint, &surfaces };
 
   // Points in model space.
   inline const Vec3 clamp_left (-0.095f, 0.612f, 0.3034f);

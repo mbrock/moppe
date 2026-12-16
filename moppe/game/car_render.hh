@@ -21,6 +21,7 @@ namespace moppe::game {
     Outfit passenger_outfit = Outfit::blue_jacket;
     const AvatarCustomization* passenger_avatar = nullptr;
     bool passenger_headless = false;
+    BodyPose passenger_body {};
   };
 
   // What a four-wheeled car's drawing reads of its model (the jeep's and
@@ -99,7 +100,8 @@ namespace moppe::game {
                            Outfit outfit,
                            const AvatarCustomization* avatar = nullptr,
                            bool headless = false,
-                           proportion_t wave = {});
+                           proportion_t wave = {},
+                           const BodyPose& vitals = {});
 }
 
 #endif

@@ -2,6 +2,7 @@
 // deterministic input it drives the walker with.
 
 #include <moppe/environment.hh>
+#include <moppe/game/caddy_model.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/world_places.hh>
@@ -219,7 +220,8 @@ namespace moppe::game {
     const std::string_view script (walk);
     // Where the walker stands, and what they face.
     std::optional<std::pair<position_t, position_t>> stand;
-    const bool road = script == "gait:road" || script == "turn:road";
+    const bool road = script == "gait:road" || script == "turn:road" ||
+                      script == "recovery:road";
     const bool gait = script == "gait" || script == "gait:pair" || road;
     if (road)
       stand = gait_lane (s);
@@ -250,6 +252,36 @@ namespace moppe::game {
                                 : start;
             stand = { lane, shift (lane, along (way, 30.0f * u::m)) };
           }
+        }
+    } else if (script == "passenger") {
+      // Start just behind the far latch. The regular mount key and
+      // boarding camera choose sides from the actual standing point.
+      const auto car = s.session.machine_body (Machine::caddy);
+      const auto door = displacement (caddy_model::door_right);
+      stand = { car.point (door + displacement (
+                                    -.16f * u::m, meters_t {}, -.40f * u::m)),
+                car.point (displacement (caddy_model::seat_passenger)) };
+    } else if (script == "bench" || script == "shelter" || script == "steam") {
+      // Start turned across the opening, close enough to use the seat.
+      // The tripod looks over the fire toward the sleeping platform.
+      const bool bench = script == "bench";
+      const auto kind =
+        bench ? ConvivialPropKind::ViewBench : ConvivialPropKind::Campsite;
+      for (const auto& prop : s.places.convivial.props)
+        if (prop.kind == kind) {
+          if (script == "steam") {
+            s.session.logic ().m_canteen.state = Canteen::State::raw;
+            stand = { shift (prop.at, along (prop.forward, 1.17f * u::m)),
+                      prop.at };
+            break;
+          }
+          const auto across = left_of (prop.forward);
+          const auto at =
+            shift (prop.at,
+                   along (prop.forward, (bench ? .64f : -1.12f) * u::m) +
+                     along (across, .38f * u::m));
+          stand = { at, shift (at, along (across, -1.f * u::m)) };
+          break;
         }
     } else if (script == "landing" && s.places.layout.landing) {
       // On the strand, looking past the jetty to the skiff beside it.
@@ -428,16 +460,10 @@ namespace moppe::game {
     }
     if (!stand)
       return;
-    position_t at = stand->first;
-    at = terrain::at_elevation (
-      plan (at), s.ground.elevation (plan (at)) + (gait ? 0.f : .1f) * u::m);
-    if (const std::optional<terrain::SurfaceElevation> floor =
-          floor_at (s.places.layout, plan (at)))
-      at =
-        at_height (plan (at),
-                   std::max (y_of (at),
-                             terrain::surface_elevation_value (*floor) * u::m +
-                               0.1f * u::m));
+    // Spawn on the same support the walker will probe on the first
+    // tick. Starting on the bare height field under a raised road makes
+    // the body play a step up while the camera is already at full height.
+    const auto at = s.ground.on_ground (plan (stand->first));
     const direction_t facing =
       flat_direction (at, stand->second, unit_direction (Vec3 (0, 0, 1)));
     s.session.walker ().spawn (at, facing);
@@ -642,6 +668,25 @@ namespace moppe::game {
     if (script.starts_with ("animals")) {
       // Watch them graze a while, then walk up to them.
       input.drive = t > 14.0f * u::s && t < 30.0f * u::s ? ahead : still;
+      return input;
+    }
+    if (script == "passenger") {
+      input.toggle_mount = t < 1.1f * u::s && t + interval >= 1.1f * u::s &&
+                           s.session.mount_within_reach () == Machine::caddy;
+      return input;
+    }
+    if (script == "bench" || script == "shelter" || script == "steam") {
+      // These actions toggle on an edge. Holding the key could put out
+      // the new fire or send the traveller straight back to their seat.
+      const auto tap = [t, interval] (seconds_t at) {
+        return t < at && t + interval >= at;
+      };
+      if (script == "steam") {
+        input.light_fire = tap (.1f * u::s) || tap (4.5f * u::s);
+        input.use = tap (.6f * u::s) || tap (15.f * u::s);
+      } else {
+        input.use = tap (1.2f * u::s) || tap (13.f * u::s);
+      }
       return input;
     }
     if (script == "camp" || script == "camp-wake")
@@ -875,6 +920,13 @@ namespace moppe::game {
             m_state.forage_refused.push_back (*cap);
         }
       }
+      return input;
+    }
+    if (script == "recovery:road") {
+      // Room for a quiet breath before the effort and for the pulse
+      // to come back down afterwards. Keep facing into the light.
+      input.drive = t >= 4.3f * u::s && t < 10.f * u::s ? ahead : still;
+      input.run = t >= 5.2f * u::s && t < 10.f * u::s;
       return input;
     }
     if (script == "gait" || script == "gait:pair" || script == "gait:road") {

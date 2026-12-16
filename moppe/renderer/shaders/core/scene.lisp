@@ -63,7 +63,7 @@
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index))
      :outputs ((clip-position :vec4 :built-in :position)
-               (world :vec3 :location 0)
+               (relative :vec3 :location 0)
                (surface-normal :vec3 :location 1)
                (uv :vec2 :location 2)
                (tint :vec4 :location 3)
@@ -117,7 +117,7 @@
          (before-rel (if windy (+ prev-rel (- before previous)) prev-rel))
          (current (* view-proj (vec4 pos-rel 1.0))))
     (set-output clip-position (clip current (swizzle temporal :zw)))
-    (set-output world position)
+    (set-output relative pos-rel)
     (set-output surface-normal
                 (+ (* (swizzle normal-x :xyz) (swizzle normal :x))
                    (* (swizzle normal-y :xyz) (swizzle normal :y))
@@ -132,9 +132,9 @@
                 (vec3 (/ (float (logand (shift-right flags (uint 9))
                                         (uint 127))) 127.0)
                       ao (swizzle normal-z :w)))
-    ;; Bit 8 carries fog. Lit values above 1 carry wear;
-    ;; lit above 1 is a weathered film, worn (lit - 2) / 253, which the
-    ;; fourth lane carries as one more than its wear.
+    ;; Bit 8 carries fog. Lit values above 1 pack a film amount (water
+    ;; on a swatch, wear otherwise). Use 1 + amount so dry or pristine
+    ;; remains distinguishable from a surface with no film at all.
     (set-output shading (vec4 (min (* 255.0 (byte-of flags (uint 0.0))) 1.0)
                               (float (logand (shift-right flags (uint 8)) (uint 1)))
                               (- flutter (* is-material (byte-of flags (uint 24.0))))
@@ -230,6 +230,105 @@
              (spec (/ (* 0.17 coat facing radial radial)
                       (* (+ 1.0 d2) a2 tail tail))))
         (* spec (swizzle tint :xyz))))))
+;;; A Principled finish with a physical-scale repeating detail map.
+;;; The top half of one atlas holds linear colour and roughness offsets,
+;;; the bottom half slopes, relief height and cavity visibility. The bind
+;;; coordinates count repeats. Derive the footprint BEFORE wrapping, then
+;;; sample within each tile's gutter. See render/surface_detail.cc.
+(define-shader-function swatch-uv (uv index)
+  (let* ((row (floor (* index 0.25)))
+         (column (- index (* row 4.0))))
+    (+ (* 0.25 (vec2 column row)) (vec2 0.0078125 0.0078125)
+       (* 0.234375 (fract uv)))))
+
+(define-shader-function swatch-lod (tx ty)
+  (let* ((extent (max (dot tx tx) (dot ty ty))))
+    (clamp (* 0.72134752 (log (max 1.0 (* 230400.0 extent)))) 0.0 5.0)))
+
+;;; Sessile water. Give every drop a fixed position, radius and drying
+;;; threshold in the material's chart. As the film evaporates the drops
+;;; shrink individually, leaving a broad sheen below pixel resolution.
+;;; XY are the slopes of a rounded cap, Z is its coverage.
+(define-shader-function water-beads (coord cells water lod)
+  (let* ((point (* coord cells))
+         (cell (floor point))
+         (seed (hash12 cell))
+         (centre (+ (vec2 0.25 0.25)
+                    (* 0.50 (vec2 (hash12 (+ cell (vec2 13.0 79.0)))
+                                    (hash12 (+ cell (vec2 83.0 3.0)))))))
+         (growth (smoothstep 0.0 0.28 (- water (* seed 0.91))))
+         (radius (+ 0.045 (* 0.166 growth (fract (* seed 91.0)))))
+         (d (/ (- (fract point) centre) radius))
+         (rr (dot d d))
+         (mask (* growth (- 1.0 (smoothstep 0.47 1.24 rr))
+                  (- 1.0 (smoothstep 0.45 2.45 lod)))))
+    (vec3 (* d (* -0.78 mask)) mask)))
+
+;;; One bounded parallax step in metres. Project the eye-ray offset back
+;;; onto the local patch using its screen-space Jacobian. The sign of
+;;; det accounts for mirrored islands. Degenerate triangles get no step.
+(define-shader-function relief-offset (n eye px py tx ty height)
+  (let* ((dx (cross3 py n))
+         (dy (cross3 n px))
+         (det (dot px dx))
+         (scale (/ height (max 0.32 (dot eye n))))
+         (offset (* (/ (* scale (if (< det 0.0) -1.0 1.0))
+                       (max (abs det) 0.00000000001))
+                    (+ (* tx (dot dx eye)) (* ty (dot dy eye))))))
+    (* offset (min 1.0 (/ 0.008 (max 0.00001 (sqrt (dot offset offset))))))))
+
+;;; Test whether the sun reaches the far side of the measured layer of
+;;; skin. A shadow cast by the hat or another finger stops transmission.
+(define-shader-abstraction thin-light (map compare rel world)
+  `(let* ((place (sun-cascade-at (sun-map-coordinate sun-view ,rel)
+                                 (sun-map-coordinate sun-view-far ,rel)
+                                 ,world 0.032 shadow sun-detail))
+          (axis (vec2 0.5 0.1))
+          (taps (only-where (> (sun-place-trust place) 0.0) 1.0
+                  (shadow-disk ,map ,compare place axis))))
+     (* (cloud-lit ,world) (mix 1.0 taps (sun-place-trust place)))))
+
+;;; Diffusion softens the transition into shadow more in red than blue.
+;;; Integrate a clamped cosine over a short interval about the smooth
+;;; surface normal, widening that interval where the surface bends
+;;; sharply. Only diffuse light travels under the skin. Pores still
+;;; reflect the sun and sky with their own normal and roughness.
+(define-shader-function skin-cosine (n sun lambert nx ny px py)
+  (let* ((curvature (sqrt (/ (+ (dot nx nx) (dot ny ny))
+                             (max 0.000000001 (+ (dot px px) (dot py py))))))
+         (width (* (clamp (+ 0.085 (* 0.0032 curvature)) 0.085 0.52)
+                   (vec3 1.0 0.44 0.28)))
+         (d (dot n sun))
+         (residual (max (vec3 0.0 0.0 0.0) (- width (vec3 (abs d) (abs d) (abs d)))))
+         (spread (+ (vec3 (max d 0.0) (max d 0.0) (max d 0.0))
+                    (/ (* residual residual) (* width 4.0)))))
+    (+ (* lambert (vec3 0.09 0.25 0.38)) (* spread (vec3 0.91 0.75 0.62)))))
+
+;;; The long dimension of a lock runs along V. A longitudinal highlight
+;;; therefore widens ACROSS the fibres. Use the same tangent for mirrored
+;;; islands and let the lobe die away as a chart goes edge on.
+(define-shader-function lock-glint (n eye sun px py tx ty rough)
+  (let* ((strand (- (* py (swizzle tx :x)) (* px (swizzle ty :x))))
+         (flat (- strand (* n (dot n strand))))
+         (dir (/ flat (max 0.0000000001 (sqrt (dot flat flat)))))
+         (h (normalize (+ eye sun)))
+         (along (dot dir h))
+         (width (+ 0.15 (* rough 0.37)))
+         (lobe (exp (* -1.0 (/ (* along along) (* width width)))))
+         (front (max 0.0 (dot n sun)))
+         (facing (max 0.0 (dot n h))))
+    (* (dot dir dir) front lobe facing facing)))
+
+;;; The soft grazing response of yarn. Bound visibility as both the eye
+;;; and the sun approach the horizon. A wet weave loses most of its fuzz.
+(define-shader-function fabric-fuzz (n eye sun rough)
+  (let* ((nh (max 0.0 (dot n (normalize (+ eye sun)))))
+         (nl (max 0.0 (dot n sun)))
+         (nv (max 0.0 (dot n eye)))
+         (inv (/ 1.0 (max 0.22 rough)))
+         (lobe (* 0.5 (+ 2.0 inv)
+                  (expt (max 0.0 (- 1.0 (* nh nh))) (* 0.5 inv)))))
+    (/ (* lobe nl) (max 0.05 (* 4.0 (- (+ nl nv) (* nl nv)))))))
 
 (define-shader-abstraction surface-motion (motion base normal roughness
                                           &optional (metal 0.0))
@@ -242,7 +341,7 @@
 
 (define-scene-fragment uber-fragment (:surface :overlay)
     (:stage :fragment
-     :inputs ((world :vec3 :location 0)
+     :inputs ((relative :vec3 :location 0)
               (surface-normal :vec3 :location 1)
               (uv :vec2 :location 2)
               (tint :vec4 :location 3)
@@ -264,28 +363,81 @@
                  (horizon-b :texture-2d :binding 12)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((texel (sample picture linear-repeat uv))
-         (relief-tile (< (swizzle shading :z) -0.5))
-         (base (* tint (if relief-tile (vec4 (swizzle texel :xxx) 1.0) texel)))
-         (foliage (max (swizzle shading :z) 0.0))
-         ;; Translucent foliage becomes a stipple of opaque fragments, so
-         ;; it needs no sorting and keeps its depth.
-         (stippled (* (step 0.001 foliage) (step 0.999 (- 1.0 (swizzle base :w)))))
-         (threshold (dither (floor (* world 24.0))))
-         ;; Unlit geometry may carry no normal at all, and normalizing
-         ;; zero is NaN, which survives even the unlit mix below.
+  (let* ((camera (swizzle camera-position :xyz))
+         (world (+ relative camera))
+         (eye (normalize (* -1.0 relative)))
+         ;; Plain unlit geometry may carry no surface normal.
          (face-normal (normalize (+ surface-normal (vec3 0.0 0.00001 0.0))))
-         (px (derivative-x world))
-         (py (derivative-y world))
+         ;; At 70 km a float in map space can cover an entire eyelid.
+         ;; Compute all gradients before adding the camera's position.
+         (px (derivative-x relative))
+         (py (derivative-y relative))
          (tx (derivative-x uv))
          (ty (derivative-y uv))
-         (n (if relief-tile
-                (relief-normal face-normal (* 3.0 (- (swizzle texel :yz) (vec2 0.5 0.5)))
-                               px py tx ty)
-                face-normal))
+         (nx (derivative-x face-normal))
+         (ny (derivative-y face-normal))
+         (code (floor (+ 0.5 (* -255.0 (swizzle shading :z)))))
+         (relief-tile (> code 254.5))
+         (mapped (and (>= code 16.0) (< code 24.0)))
+         (solid (and (> code 0.5) (< code 1.5)))
+         (skin (and mapped (< code 16.5)))
+         (hair (and mapped (> code 16.5) (< code 17.5)))
+         (cloth (and mapped (or (and (> code 17.5) (< code 19.5))
+                                (and (> code 20.5) (< code 21.5)))))
+         (tile (- code 16.0))
+         (lod (if mapped (swatch-lod tx ty) 0.0))
+         (water (if mapped (clamp (- (swizzle shading :w) 1.0) 0.0 1.0)
+                    0.0))
+         ;; Wicking concentrates strands into small groups. Warp across
+         ;; the flow and keep the longitudinal coordinate unchanged.
+         (wet-uv (only-where (and hair (> water 0.01)) uv
+                   (+ uv (vec2 (* 0.0039 water
+                                  (sin (* 106.81415 (swizzle uv :x)))) 0.0))))
+         (below (vec2 0.0 0.5))
+         (offset
+           (only-where (and mapped (< lod 1.8)) (vec2 0.0 0.0)
+             (let* ((map-uv (+ below (swatch-uv wet-uv tile)))
+                    (sampled (sample-level picture linear-repeat map-uv lod))
+                    (height (* 0.0008333333 (- (swizzle sampled :z) 0.5)
+                               (- 1.0 (smoothstep 0.5 1.8 lod)))))
+               (relief-offset face-normal eye px py tx ty height))))
+         (coord (swatch-uv (+ wet-uv offset) tile))
+         (beads (only-where (and (> water 0.01) (< lod 2.45))
+                  (vec3 0.0 0.0 0.0)
+                  (water-beads uv (if skin 39.0 (if hair 16.0 26.0))
+                               water lod)))
+         (drop (swizzle beads :z))
+         (glaze (mix (* water (if skin 0.38 0.19)) 0.93 drop))
+         (field (only-where mapped (vec4 0.5 0.5 0.5 1.0)
+                  (sample-level picture linear-repeat (+ coord below) lod)))
+         (paint (only-where mapped (vec4 1.0 1.0 1.0 0.5)
+                  (sample-level picture linear-repeat coord lod)))
+         (texel (sample picture linear-repeat uv))
+         (legacy (if relief-tile (vec4 (swizzle texel :xxx) 1.0) texel))
+         (pattern (if mapped (vec4 (* 1.5 (swizzle paint :xyz)) 1.0)
+                      (if solid (vec4 1.0 1.0 1.0 1.0) legacy)))
+         (base (* tint pattern))
+         (foliage (max (swizzle shading :z) 0.0))
+         (stippled (* (step 0.001 foliage) (step 0.999 (- 1.0 (swizzle base :w)))))
+         (threshold (dither (floor (* world 24.0))))
+         (slopes (if mapped (* 2.0 (- (swizzle field :xy)
+                                     (vec2 0.5019608 0.5019608)))
+                     (* 3.0 (- (swizzle texel :yz) (vec2 0.5 0.5)))))
+         ;; A vanishing UV determinant no longer describes two tangent
+         ;; directions. Fade their perturbation before the frame flips.
+         (det (- (* (swizzle tx :x) (swizzle ty :y))
+                 (* (swizzle tx :y) (swizzle ty :x))))
+         (chart (if mapped
+                    (smoothstep 0.003 0.04
+                                (/ (abs det) (max 0.00000000001
+                                              (+ (dot tx tx) (dot ty ty)))))
+                    1.0))
+         (n (if (or mapped relief-tile)
+                (relief-normal face-normal
+                               (* chart (+ (* slopes (- 1.0 (* 0.68 glaze)))
+                                           (swizzle beads :xy)))
+                               px py tx ty) face-normal))
          (sun (swizzle sun-direction :xyz))
-         (camera (swizzle camera-position :xyz))
-         (eye (normalize (- camera world)))
          (lambert (clamp (dot n sun) 0.0 1.0))
          (half-way (normalize (+ sun eye)))
          (shine (* (smoothstep 0.82 0.98 (swizzle base :w)) (- 1.0 foliage)))
@@ -293,19 +445,24 @@
                  (+ 0.35 (* 0.65 (max (swizzle n :y) 0.0)))))
          ;; A weathered film (the boat's plywood) shows the glass cloth
          ;; where it is worn through, rougher and with no coat left.
-         (worn (if (> (swizzle shading :w) 0.5)
+         (worn (if (and (not mapped) (> (swizzle shading :w) 0.5))
                    (worn-film uv (- (swizzle shading :w) 1.0))
                    (vec2 0.0 0.0)))
-         (albedo (mix (swizzle base :xyz) (vec3 0.27 0.235 0.20)
-                      (swizzle worn :x)))
+         (albedo (* (- 1.0 (* 0.13 glaze))
+                    (mix (swizzle base :xyz) (vec3 0.27 0.235 0.20)
+                         (swizzle worn :x))))
          (dx (derivative-x n))
          (dy (derivative-y n))
          (variance (min 0.18 (* 0.25 (+ (dot dx dx) (dot dy dy)))))
-         (base-rough (mix (clamp (+ (swizzle made :y) (swizzle worn :y))
+         (base-rough (mix (clamp (+ (swizzle made :y) (swizzle worn :y)
+                                      (* 0.8 (- (swizzle paint :w) 0.5)))
                                  0.0 1.0) 0.85 (swizzle worn :x)))
-         (finish (vec4 (swizzle made :x)
+         ;; Skin is dielectric. It carries normal-incidence transmission
+         ;; in the byte otherwise reserved for metalness.
+         (finish (vec4 (if skin 0.0 (swizzle made :x))
                        (min 1.0 (sqrt (+ (* base-rough base-rough) variance)))
-                       (mix (swizzle made :z) 0.05 (swizzle worn :x))
+                       (mix (mix (swizzle made :z) 0.05 (swizzle worn :x))
+                            1.0 glaze)
                        (swizzle made :w)))
          ;; The rider, the bike, and the props stand in the same sun, mountain
          ;; horizon, valley bounce, and forest canopy as the ground.
@@ -317,13 +474,34 @@
          (opp-h (horizon-at ha hb (* -1.0 sun)))
          (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
                                         world-gi))
-         (direct (* (sun-lit shadow-map shadow-compare world
-                             (mix 0.18 0.045 lambert) 0.5)
+         ;; A filtered receiver follows the geometric normal. Texture
+         ;; relief is sub-millimetre and must not move this shadow query.
+         (incidence (clamp (dot face-normal sun) 0.0 1.0))
+         (lift (if (> (swizzle sun-detail :w) 8.0)
+                   (/ (* 0.152 (- 1.0 (* incidence incidence)))
+                      (max 1.0 (swizzle sun-detail :w))) 0.0))
+         (receiver (+ relative (* face-normal lift)))
+         (direct (* (sun-lit-relative shadow-map shadow-compare receiver world
+                                      (mix 0.18 0.045 incidence) 0.5)
                     h-lit))
          (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
          (sun-light (* (swizzle sun-diffuse :xyz) direct))
-         (coat-roughness (swizzle finish-extra :x))
-         (ao (swizzle finish-extra :y))
+         (thin (if skin (swizzle made :x) 0.0))
+         (back (max 0.0 (- 0.0 (dot face-normal sun))))
+         (scatter
+           (only-where (and (> thin 0.025) (> back 0.015))
+             (vec3 0.0 0.0 0.0)
+             (let* ((path (* -0.0053 (log (max 0.004 thin))))
+                    (ray (min 0.030 (/ path (max 0.48 back))))
+                    (exit-point (+ relative (* sun (+ 0.002 ray))))
+                    (lit-back (thin-light shadow-map shadow-compare
+                                          exit-point world)))
+               (* (swizzle sun-diffuse :xyz) (vec3 1.05 0.38 0.16)
+                  (* back thin h-lit lit-back)))))
+         (coat-roughness (mix (swizzle finish-extra :x)
+                              (mix 0.21 0.105 drop)
+                              (max glaze (* 0.61 water))))
+         (ao (* (swizzle finish-extra :y) (swizzle field :w)))
          (indirect (world-sky-indirect (swizzle ambient :xyz)
                                        (swizzle sun-diffuse :xyz) sun
                                        (swizzle sky-sun :xyz) overcast n
@@ -341,8 +519,17 @@
          (varnish (* (swizzle finish :z) (step 0.5 (swizzle made :w))))
          (film (max (swizzle light-grid :w)
                     (* varnish (- 1.0 (smoothstep 0.16 0.54 coat-width)))))
-         (diffuse-light (+ (* indirect (mix 0.18 1.0 ao))
-                           (* sun-light lambert)
+         (cosine (if skin (skin-cosine face-normal sun lambert nx ny px py)
+                     (vec3 lambert lambert lambert)))
+         ;; Short scatter retains more red light at the transition
+         ;; between the sun and the sky under the bill or cheekbone.
+         (flesh (if skin
+                    (mix (+ (vec3 1.20 1.015 0.925)
+                            (* thin (vec3 0.20 0.035 0.006)))
+                         (vec3 1.0 1.0 1.0) (* direct lambert))
+                    (vec3 1.0 1.0 1.0)))
+         (diffuse-light (+ (* indirect (mix 0.18 1.0 ao) flesh)
+                           (* sun-light cosine) scatter
                            (lamp-light-on lamp lamp-color world n film)))
          (sky-rim (* albedo (* (vec3 0.025 0.04 0.065) sky-open
                                (* rim (- 1.0 (* 0.75 foliage))))))
@@ -354,6 +541,18 @@
                    sky-rim))
          ;; A material (render::Surface) says so in its top bit.
          (is-material (step 0.5 (swizzle made :w)))
+         ;; The analytic sky reflection assumes an open horizon. Fibres
+         ;; on the underside of a beard and the bill of a cap see the
+         ;; body and ground. Mask that lobe by the geometric horizon,
+         ;; before short-wavelength perturbations and droplet slopes.
+         (view-cos (dot face-normal eye))
+         (sky-mask
+           (if mapped
+               (* (mix 0.17 1.0 (smoothstep -0.46 0.33
+                                            (swizzle face-normal :y)))
+                  (mix 0.16 1.0 (smoothstep 0.0 0.29 view-cos))
+                  (if hair 0.65 1.0))
+               1.0))
          (made-light (material-light albedo finish n eye sun diffuse-light
                                      (* (swizzle sun-specular :xyz) direct)
                                      (swizzle ambient :xyz)
@@ -361,7 +560,7 @@
                                      (swizzle fog-color :xyz)
                                      (swizzle sun-direction :w)
                                      (swizzle relief :w)
-                                     (* (mix 0.55 1.0 direct)
+                                     (* sky-mask (mix 0.55 1.0 direct)
                                         (mix 0.30 1.0 sky-open)
                                         (mix 0.15 1.0 ao))
                                      (swizzle base :w)
@@ -376,7 +575,15 @@
                        clear))
          ;; Blended as src-alpha over what lies behind, the reflection
          ;; must come out undimmed by its own opacity.
-         (made-lit (+ (swizzle made-light :xyz)
+         (fibres (only-where hair (vec3 0.0 0.0 0.0)
+                   (* (mix albedo (vec3 1.0 0.88 0.72) 0.48)
+                      (* 0.21 (lock-glint face-normal eye sun px py tx ty
+                                         (swizzle finish :y))))))
+         (fuzz (only-where cloth (vec3 0.0 0.0 0.0)
+                 (* (mix albedo (vec3 1.0 1.0 1.0) 0.22)
+                    (* 0.52 (max 0.0 (- (swizzle made :w) 0.502))
+                       (fabric-fuzz n eye sun (swizzle finish :y))))))
+         (made-lit (+ (swizzle made-light :xyz) (* sun-light (+ fibres fuzz))
                       (lamp-glint lamp lamp-color world n eye
                                   varnish coat-width)))
          (through (/ made-lit (max opacity 0.05)))
@@ -464,7 +671,10 @@
      :resources ((caster :uniform-block :binding 0 :members #.*caster*)
                  (vertices :storage-buffer :binding 1 :element :uint)
                  (draw :uniform-block :binding 2 :members #.*draw*)))
-  (let* ((first (vertex-first vertex-index))
+  ;; A skin streams xyz only. Baked casters keep the full vertex stride.
+  (let* ((first (if (> (swizzle normal-x :w) 0.5)
+                    (* vertex-index (uint 3.0))
+                    (vertex-first vertex-index)))
          (local (vec4 (vertex-float vertices first :px)
                       (vertex-float vertices first :py)
                       (vertex-float vertices first :pz)

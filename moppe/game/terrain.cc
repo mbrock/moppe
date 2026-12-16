@@ -231,8 +231,8 @@ namespace moppe {
       // lattice slides under the world by the angle turned times the
       // distance to whatever it pivots about. Snapped to a lattice through
       // the world's origin, a map kilometres from it slid many texels a
-      // second, and every shadow edge crawled and jumped. So the centre
-      // is an anchor that persists from frame to frame and walks after
+      // second, and every shadow edge crawled and jumped. So keep
+      // an anchor that persists from frame to frame and walks after
       // the camera in whole texels of this frame's lattice: the lattice
       // turns about a point at the camera, where the slide is nothing.
       //
@@ -248,8 +248,6 @@ namespace moppe {
                                             meters_t look_ahead,
                                             Terrain::ShadowAnchor& anchor) {
         constexpr int shadow_texels = 2048;
-        const position_t wanted = camera + quantity_cast<isq::position_vector> (
-                                             along (horizontal, look_ahead));
         // The light's frame is matrix arithmetic, on the directions' lanes.
         const Vec3& sun_dir = direction_value (sun);
         const Vec3& pole = direction_value (pole_way);
@@ -270,9 +268,11 @@ namespace moppe {
         const Vec3 light_up = cross (light_right, light_forward);
 
         const meters_f64_t texel = 2.0 * meters_f64_t (radius) / shadow_texels;
-        // Each lane of where the cascade wants to be, in double precision.
+        // Keep the pivot at the eye. The visible map reaches ahead
+        // by 48 or 700 m. Pivoting about that lead instead can shift
+        // a portrait shadow by a whole fine texel per frame.
         const auto lane = [&] (std::size_t i) -> meters_f64_t {
-          return static_cast<double> (position_value (wanted)[i]) * u::m;
+          return static_cast<double> (position_value (camera)[i]) * u::m;
         };
         const std::array<meters_f64_t, 3> start =
           anchor ? *anchor
@@ -283,33 +283,50 @@ namespace moppe {
             sum += (lane (i) - start[i]) * static_cast<double> (axis[i]);
           return sum;
         };
-        const auto steps = [&] (const Vec3& axis) {
-          return std::round (
-            (along_axis (axis) / texel).numerical_value_in (one));
+        const auto snap = [&] (meters_f64_t distance) {
+          return std::round ((distance / texel).numerical_value_in (one)) *
+                 texel;
         };
-        const double right_steps = steps (light_right);
-        const double up_steps = steps (light_up);
-        const meters_f64_t forward_way = along_axis (light_forward);
-        std::array<meters_f64_t, 3> walked;
-        for (std::size_t i = 0; i < 3; ++i)
-          walked[i] = start[i] + right_steps * texel * light_right[i] +
-                      up_steps * texel * light_up[i] +
-                      forward_way * light_forward[i];
-        anchor = walked;
+        const auto place = [&] (meters_t lead) {
+          const auto offset = [&] (const Vec3& axis) {
+            return along_axis (axis) +
+                   meters_f64_t (lead) *
+                     dot (direction_value (horizontal), axis);
+          };
+          const auto right = snap (offset (light_right));
+          const auto up = snap (offset (light_up));
+          const auto forward = offset (light_forward);
+          std::array<meters_f64_t, 3> point;
+          for (std::size_t i = 0; i < 3; ++i)
+            point[i] = start[i] + right * light_right[i] + up * light_up[i] +
+                       forward * light_forward[i];
+          return point;
+        };
+        anchor = place (0.0f * u::m);
+        const auto walked = place (look_ahead);
         const auto narrowed = [&] (std::size_t i) {
           return static_cast<float> (walked[i].numerical_value_in (u::m));
         };
         const Vec3 centre (narrowed (0), narrowed (1), narrowed (2));
 
         const Vec3 light_offset = sun_dir * (reach * 4.0f);
-        const Vec3 light_position = centre + light_offset;
-        const Mat4 view = Mat4::look_at (light_position, centre, light_up);
         const Mat4 focus_view =
           Mat4::look_at (light_offset, Vec3 (0.0f, 0.0f, 0.0f), light_up);
         const Mat4 projection = Mat4::ortho (
           -reach, reach, -reach, reach, reach * 0.25f, reach * 8.0f);
-        return { .light_view_proj = projection * view,
-                 .focus_light_view_proj = projection * focus_view,
+        // The GPU subtracts centre, which can be a whole close texel
+        // off the snapped lattice at 79 km. Put back that difference
+        // after subtraction, in the matrix shared by casters and readers.
+        // The world culler must see the same axis as that local frame.
+        Vec3 residual;
+        for (int i = 0; i < 3; ++i)
+          residual[i] =
+            static_cast<float> (static_cast<double> (centre[i]) -
+                                walked[i].numerical_value_in (u::m));
+        const auto local =
+          projection * focus_view * Mat4::translation (residual);
+        return { .light_view_proj = local * Mat4::translation (-centre),
+                 .focus_light_view_proj = local,
                  .focus = position (centre),
                  .radius = radius };
       }

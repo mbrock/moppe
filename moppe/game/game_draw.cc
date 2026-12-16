@@ -3,6 +3,7 @@
 // effects, and overlays such as the fingerposts and the scan.
 
 #include <moppe/game/animal_render.hh>
+#include <moppe/game/boarding.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/fleet_render.hh>
@@ -14,6 +15,7 @@
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_seat.hh>
 #include <moppe/game/special_vehicles_render.hh>
+#include <moppe/game/sprites.hh>
 #include <moppe/game/vehicle_lights.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -22,6 +24,34 @@
 namespace moppe {
   namespace game {
     namespace {
+      // Stop an interrupted pour at the actual turn of the wrist. The
+      // return to standing fades that pose out. A fresh sit starts clean.
+      seconds_t bench_pour_age (const Camp& camp, play_time_t now) {
+        if (camp.rest_time > camp.steam_time) {
+          if (camp.resting)
+            return 100.f * u::s;
+          const auto stopped =
+            seconds_between (camp.rest_time, camp.steam_time);
+          if (stopped < pour_release)
+            return stopped;
+        }
+        return seconds_between (now, camp.steam_time);
+      }
+
+      PlayerRest player_rest (const Camp& camp, play_time_t now) {
+        return {
+          .hung = camp.hung,
+          .hammock = camp.hammock,
+          .hammock_load = hammock_load (camp, now),
+          .swing = camp.swing,
+          .gaze_yaw = camp.gaze_yaw,
+          .gaze_pitch = camp.gaze_pitch,
+          .place_rest = camp.place_rest,
+          .place_rest_load = place_rest_load (camp, now),
+          .pour_age = bench_pour_age (camp, now),
+        };
+      }
+
       // The roots of potential hammock trees stand on the terrain.
       GroundHeight scan_ground (const WorldGround& ground) {
         return [ground] (float x, float z) {
@@ -187,45 +217,29 @@ namespace moppe {
                       places_period (),
                       0,
                       true);
-      const auto& camp = logic ().m_camp;
-      const auto load = hammock_load (camp, logic ().m_total_time);
-      const auto sitting = place_rest_load (camp, logic ().m_total_time);
-      const auto pour = sauna_performance (
-        m_places.sauna, logic ().m_sauna, actors.walker, places_period ());
-      if (m_boarding.figure) {
-        figure::cast_shadow (r, m_boarding.figure->for_shadow ());
-      } else if (actors.walker && camp.hung && load > .001f * proportion[one]) {
-        figure::cast_shadow (
-          r,
-          pose_settling (
-            camp.hammock,
-            camp.swing,
-            resting_gaze (camp.hammock, camp.gaze_yaw, camp.gaze_pitch),
-            frame.lighting.time,
+      {
+        const auto style = actors.preview_time.has_value ()
+                             ? m_customization.avatar
+                             : m_company.dressed (m_customization.avatar);
+        const figure::ScopedAvatar guard (&style);
+        const auto time = actors.preview_time.value_or (frame.lighting.time);
+        if (const auto& step = m_boarding.figure) {
+          cast_rider_shadow (r, time, actors.fleet, step->machine, &*step);
+        } else if (const auto driven = driven_machine (actors.active_mode)) {
+          cast_rider_shadow (r, time, actors.fleet, *driven);
+        } else if (actors.walker) {
+          const auto& basket = logic ().m_basket;
+          const auto pour = sauna_performance (
+            m_places.sauna, logic ().m_sauna, actors.walker, places_period ());
+          cast_player_shadow (
+            r,
+            time,
+            world_ground (),
             *actors.walker,
-            load,
-            { &surface (), &m_trunk_field }));
-      } else if (actors.walker && show_place_rest (camp.place_rest, sitting)) {
-        figure::cast_shadow (r,
-                             pose_place_visit (camp.place_rest,
-                                               *actors.walker,
-                                               sitting,
-                                               camp.gaze_yaw,
-                                               camp.gaze_pitch,
-                                               frame.lighting.time,
-                                               pour ? &*pour : nullptr));
-      } else if (actors.walker && pour) {
-        figure::cast_shadow (
-          r,
-          pose_sauna_performance (*actors.walker, frame.lighting.time, *pour));
-      } else if (actors.walker && !actors.walker->swimming) {
-        const Basket& basket = logic ().m_basket;
-        figure::cast_shadow (
-          r,
-          pose_avatar (*actors.walker,
-                       actors.preview_time.value_or (frame.lighting.time),
-                       basket.used < basket.picked.size (),
-                       walker_footing (world_ground (), *actors.walker)));
+            basket.used < basket.picked.size (),
+            player_rest (logic ().m_camp, logic ().m_total_time),
+            pour ? &*pour : nullptr);
+        }
       }
       m_company.cast_shadows (r, m_caster_dl, cascade, frame, world_ground ());
       r.end_shadow_casters ();
@@ -347,20 +361,14 @@ namespace moppe {
       // Keep weather independent of where the camera points. Use the same
       // wind bearing as the smoke and the windsock, stronger in a squall.
       const auto& light = frame.lighting;
-      const auto clouds = light.cloudiness.numerical_value_in (one);
-      const auto rain = light.rain.numerical_value_in (one);
-      const auto sun = std::max (0.f, direction_value (light.sky_sun)[1]);
-      const auto breeze =
-        (1.7f + 4.8f * rain +
-         .55f * std::sin (seconds_value (light.time) * 1.12f)) *
-        u::m / u::s;
-      const auto air = m_wildfire.wind_direction (light.time);
+      const auto sky = figure::exposure_at (
+        light.time,
+        light.rain,
+        std::max (0.f, direction_value (light.sky_sun)[1]) * proportion[one],
+        light.cloudiness.numerical_value_in (one) * proportion[one],
+        WildfireSystem::wind_direction (light.time));
       const figure::ScopedWeather weather (
-        m_wardrobe,
-        { .rain = light.rain,
-          .sun = sun * (1.f - .84f * clouds) * proportion[one],
-          .wind = velocity (direction_value (air) * speed_value (breeze)) },
-        actors.preview_time.has_value ());
+        m_wardrobe, sky, actors.preview_time.has_value (), &logic ().m_fabric);
 
       // Soft blob shadows under the movers.
       draw_home_base_marker (m_world_dl);
@@ -441,14 +449,8 @@ namespace moppe {
         .heli_bucket = &m_heli_bucket,
         .fire_hose = &m_fire_hose,
         .fire_hose_spraying = logic ().m_fire_hose_spraying,
-        .hung = camp.hung,
-        .hammock = camp.hammock,
-        .hammock_load = hammock_load (camp, now),
-        .swing = camp.swing,
-        .gaze_yaw = camp.gaze_yaw,
-        .gaze_pitch = camp.gaze_pitch,
-        .place_rest = camp.place_rest,
-        .place_rest_load = place_rest_load (camp, now),
+        .rest = player_rest (camp, now),
+        .hot_stones = camp.hot_stones,
         .hearth_laid = hearth_laid (camp),
         .hearth = camp.hearth,
         .fire_burn = fire_burn (camp, now),
@@ -510,7 +512,8 @@ namespace moppe {
                                   .outfit = m_company.outfit,
                                   .avatar = &local_avatar,
                                   .seen = true,
-                                  .headless = helmet });
+                                  .headless = helmet,
+                                  .body = logic ().m_body.pose () });
       for (const RemotePeer& peer : m_company.peers) {
         if (peer.snapshot && peer.snapshot->mode == Doing::on_the_bus ())
           m_bus_riders.push_back ({ .bus = peer.snapshot->bus,
@@ -919,6 +922,16 @@ namespace moppe {
           .hearth = logic ().m_camp.hearth,
           .fire_burn = fire_burn (logic ().m_camp, logic ().m_total_time),
         });
+      // The thrown water belongs to the hearth once released. Its plume
+      // finishes even if the hiker has already left the seat.
+      if (const auto& camp = logic ().m_camp; camp.steam_contact)
+        draw_vapour (r,
+                     Vapour::steam,
+                     camp.hot_stones,
+                     frame.camera.position,
+                     WildfireSystem::wind_direction (frame.lighting.time),
+                     frame.lighting.daylight,
+                     steam_age (camp, logic ().m_total_time));
       m_wildfire.draw_flames_and_smoke (r,
                                         frame.camera.position,
                                         frame.lighting.daylight,

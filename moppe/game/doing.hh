@@ -72,6 +72,12 @@ namespace moppe::game {
       return std::nullopt;
     return doing.machine;
   }
+  // Which vehicles shelter the wearer from wind and precipitation.
+  constexpr bool enclosed_cab (Machine m) {
+    return m != Machine::bike && m != Machine::long_john &&
+           m != Machine::mountain_bike && m != Machine::snowmobile &&
+           m != Machine::jet_ski && m != Machine::boat;
+  }
   // The bikes ridden by pedalling, which have no jets.
   inline bool pedalled (Doing doing) {
     return doing.way == Doing::Way::driving &&

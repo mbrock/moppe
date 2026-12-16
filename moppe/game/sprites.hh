@@ -13,6 +13,17 @@ namespace moppe {
     // Shared renderer-owned copy of the soft disc sprite (uploaded once per
     // renderer and released before the backend device tears down).
     const render::Texture* soft_disc_texture (render::Renderer& r);
+
+    // Woodsmoke drifts continuously. For the shorter, brighter plume
+    // of steam, time starts as the first drop lands on the stones.
+    enum class Vapour { smoke, steam };
+    void draw_vapour (render::Renderer& renderer,
+                      Vapour kind,
+                      const position_t& source,
+                      const position_t& camera,
+                      direction_t wind,
+                      proportion_t daylight,
+                      seconds_t time);
   }
 }
 

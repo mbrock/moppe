@@ -17,6 +17,8 @@
       (edge-a :vec4)               ; receiver planes in focus space
       (edge-b :vec4)
       (tree-window :vec4)          ; near UV centre and inset zoom
+      (wind-eye :vec4              ; actual eye, even when culling for the sun
+       :components ((:xyz :quantity :world-position :unit :metre)))
       (mode :vec4)))               ; x: 1 for the sun's near cascade, 2
                                    ; for its far one, y: pass, z: pixel
                                    ; slope, w: extra instance budget
@@ -301,6 +303,13 @@
         (+ (* (uint 2) slot) (if inside (uint 0) (uint 1)))
         slot)))
 
+;;; Settle before the folded boughs take over. The visible tree and its
+;;; shadow share the same distance. The light's focus leads the camera by
+;;; 48 m and would make shadows sway as the camera turned in place.
+(define-shader-function wind-weight (root at)
+  (let* ((d (- root at)))
+    (- 1.0 (smoothstep 60.0 82.0 (sqrt (dot d d))))))
+
 (define-shader forest-cull-compute
     (:stage :compute
      :workgroup-size (64 1 1)
@@ -553,8 +562,13 @@
                  (foliage-base (if conifer needle
                                    (if pine pine-needle
                                        (if (= kind (uint 5)) oak-green green))))
+                 ;; Both near projections reuse this one weight per tree.
+                 (sway (if near-shadow
+                           (wind-weight root (representation
+                                               (swizzle wind-eye :xyz)))
+                           0.0))
                  (v4 (if shadow
-                         (vec4 0.0 0.0 0.0 (float kind))
+                         (vec4 sway 0.0 0.0 (float kind))
                          (vec4 turn-base reach-base shade-base (float kind))))
                  (v5 (vec4 foliage-base hue)))
             (set-buffer-element visible out1 v0)
@@ -650,12 +664,6 @@
                     (if pine pine-bark
                         (if fell fell-bark (vec3 0.80 0.78 0.72)))))))))))
 
-;;; Settle before the folded boughs take over. Each frame has its own
-;;; fade: the motion vectors must include the camera crossing this band.
-(define-shader-function wind-weight (root camera)
-  (let* ((d (- root (swizzle camera :xyz))))
-    (- 1.0 (smoothstep 60.0 82.0 (sqrt (dot d d))))))
-
 ;;; Wind sways the crown about its base; the trunk only bends near the top.
 (define-shader-function wind-offset (world bend flutter time)
   (let* ((ph (+ (* (swizzle world :x) 0.043) (* (swizzle world :z) 0.051)))
@@ -749,8 +757,9 @@
          (crown-h (if is-card (smoothstep 0.25 0.96 rise) (swizzle v2 :y)))
          (bend (* 0.28 (* rise rise)))
          (flutter (* (swizzle v2 :z) 0.28))
-         (wind-fade (wind-weight root camera-position))
-         (prev-fade (wind-weight root previous-camera-position))
+         ;; Motion includes the camera crossing the settling band.
+         (wind-fade (wind-weight root (swizzle camera-position :xyz)))
+         (prev-fade (wind-weight root (swizzle previous-camera-position :xyz)))
          (sway-now (if (> wind-fade 0.001)
                        (* (wind-offset point bend flutter
                                        (swizzle camera-position :w))
@@ -1725,9 +1734,13 @@
          (local (+ offset (vec3 0.0 (dot offset shear) 0.0)))
          (point (+ root local))
          (rise (clamp y-frac 0.0 1.0))
-         (sway (wind-offset point (* 0.28 (* rise rise))
-                            (* (swizzle v2 :z) 0.28)
-                            (swizzle focus :w)))
+         (fade (swizzle (buffer-element visible (+ inst (uint 4))) :x))
+         (sway (if (> fade 0.001)
+                   (* (wind-offset point (* 0.28 (* rise rise))
+                                   (* (swizzle v2 :z) 0.28)
+                                   (swizzle focus :w))
+                      fade)
+                   (vec3 0.0 0.0 0.0)))
          (swayed-rel (+ (- root (swizzle focus :xyz)) local sway)))
     (set-output clip-position
                 (clip (* light-view (vec4 swayed-rel 1.0)) (vec2 0.0 0.0)))))

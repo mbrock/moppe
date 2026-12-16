@@ -369,6 +369,7 @@ namespace moppe::game {
   WalkerPose on_foot_pose (const GameSession& session, seconds_t time) {
     const auto& logic = session.logic ();
     WalkerPose pose = walker_pose (session.walker (), logic.m_look_pitch);
+    pose.body = logic.m_body.pose ();
     if (logic.m_fire_hose)
       pose.hose = HosePose { .aim = logic.m_fire_hose_aim,
                              .spraying = logic.m_fire_hose_spraying };
@@ -603,6 +604,11 @@ namespace moppe::game {
     };
 
     result.actors.fleet = poses (input.session.fleet ());
+    // Both sides of a mount need the same phase, including the frame
+    // where the active machine changes and the camera is recomposed.
+    const auto body_pose = logic.m_body.pose ();
+    for_each_machine (result.actors.fleet,
+                      [&] (Machine, auto& seat) { seat.body = body_pose; });
     if (logic.m_jeep_in_pickup)
       result.actors.fleet.jeep =
         jeep_in_pickup_pose (result.actors.fleet.pickup);
@@ -618,18 +624,23 @@ namespace moppe::game {
       sling.taut = logic.m_sling.stretch > -0.05f * u::m;
       result.actors.sling = sling;
     }
-    if (logic.m_doing == Doing::gliding ())
+    if (logic.m_doing == Doing::gliding ()) {
       result.actors.glider = glider_pose (input.session.glider ());
+      result.actors.glider->body = body_pose;
+    }
     if (logic.m_doing == Doing::pogoing ()) {
       result.actors.pogo =
         pogo_pose (input.session.pogo (), logic.m_look_pitch);
+      result.actors.pogo->body = body_pose;
       if (logic.m_fire_hose)
         result.actors.pogo->hose =
           HosePose { .aim = logic.m_fire_hose_aim,
                      .spraying = logic.m_fire_hose_spraying };
     }
-    if (logic.m_doing == Doing::parachuting ())
+    if (logic.m_doing == Doing::parachuting ()) {
       result.actors.parachute = parachute_pose (input.session.parachute ());
+      result.actors.parachute->body = body_pose;
+    }
     if (logic.m_doing == Doing::on_foot ())
       result.actors.walker = on_foot_pose (input.session, lighting.time);
     if (logic.m_doing == Doing::driving (Machine::boat))

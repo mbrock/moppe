@@ -21,6 +21,115 @@
 namespace moppe::game {
   namespace {
     namespace player_drawing {
+      struct RestingFigure {
+        position_t origin;
+        AvatarSkeleton pose;
+      };
+
+      RestingFigure resting_figure (const WorldGround& ground,
+                                    const PlayerRest& rest,
+                                    const WalkerPose& walker,
+                                    seconds_t time,
+                                    bool basket,
+                                    const SaunaPerformance* performance) {
+        if (rest.on_seat ()) {
+          auto seat = rest.place_rest;
+          const auto origin = seat.seat;
+          seat.seat = {};
+          if (seat.animated ())
+            return { origin,
+                     pose_place_visit (seat,
+                                       local_walker (walker, origin),
+                                       rest.place_rest_load,
+                                       rest.gaze_yaw,
+                                       rest.gaze_pitch,
+                                       time,
+                                       performance) };
+          return { origin,
+                   pose_sitting (seat,
+                                 rest.gaze_yaw,
+                                 rest.gaze_pitch,
+                                 time,
+                                 local_walker (walker, origin),
+                                 rest.place_rest_load,
+                                 { &ground.surface (), &ground.trunks, origin },
+                                 rest.pour_age,
+                                 basket) };
+        }
+        auto site = rest.hammock;
+        const auto mid = hammock_middle (site);
+        for (auto& end : site.strap)
+          end -= mid.delta_from_zero ();
+        const auto gaze = resting_gaze (site, rest.gaze_yaw, rest.gaze_pitch);
+        return { mid,
+                 pose_settling (site,
+                                rest.swing,
+                                gaze,
+                                time,
+                                local_walker (walker, mid),
+                                rest.hammock_load,
+                                { &ground.surface (), &ground.trunks, mid }) };
+      }
+
+      // Start at the actual spout and hit the simulated stones at 1s,
+      // just as their steam rises. Gravity bends the path downward.
+      void pour (render::DrawList& dl,
+                 const CanteenFrame& bottle,
+                 position_t target,
+                 seconds_t age) {
+        constexpr auto duration = .36f * u::s;
+        const auto impact = age - pour_release - pour_flight;
+        if (age < pour_release || impact > duration + .22f * u::s)
+          return;
+        const auto start =
+          bottle.base + quantity_cast<isq::position_vector> (
+                          along (bottle.axis, CanteenFrame::spout));
+        dl.lit (true);
+        dl.fogged (true);
+        dl.color (.55f, .82f, .96f);
+        dl.material (.06f * proportion[one],
+                     .085f * proportion[one],
+                     .92f * proportion[one],
+                     .03f * proportion[one],
+                     .08f * proportion[one]);
+        for (int i = 0; i <= 54; ++i) {
+          const auto elapsed = age - pour_release - duration * (i / 54.f);
+          if (elapsed < seconds_t {} || elapsed > pour_flight)
+            continue;
+          const auto t = (elapsed / pour_flight).numerical_value_in (one);
+          const auto rise =
+            4.905f * u::m / u::s / u::s * elapsed * (pour_flight - elapsed);
+          const auto bead =
+            start + quantity_cast<isq::position_vector> (
+                      (target - start) * t +
+                      displacement (meters_t {}, rise, meters_t {}));
+          dl.push ();
+          dl.translate (bead);
+          dl.sphere ((i % 3 ? .014f : .019f) * u::m, 6, 4);
+          dl.pop ();
+        }
+        // Little fans off the near rock. Give the drops different
+        // arcs so the last glints hang as the steam starts to rise.
+        dl.color (.80f, .92f, 1.f);
+        for (int i = 0; i < 17; ++i) {
+          const auto t = impact - duration * (i / 16.f);
+          const auto flight = (.141f + .026f * (i % 4)) * u::s;
+          if (t <= seconds_t {} || t > flight)
+            continue;
+          const auto angle = i * 2.40f * u::rad;
+          const auto reach = (.48f + .15f * (i % 3)) * u::m / u::s * t;
+          const auto rise = 4.905f * u::m / u::s / u::s * t * (flight - t);
+          dl.push ();
+          dl.translate (
+            target +
+            quantity_cast<isq::position_vector> (displacement (
+              reach * libm::cos (angle), rise, reach * libm::sin (angle))));
+          dl.sphere ((i % 2 ? .009f : .012f) * u::m, 5, 4);
+          dl.pop ();
+        }
+        dl.plain ();
+      }
+
       std::uint64_t glider_motion_base (std::uint32_t owner_slot) {
         if (owner_slot == 0)
           return 0x2000ULL;
@@ -71,6 +180,28 @@ namespace moppe::game {
              .snow = snow };
   }
 
+  void cast_player_shadow (render::Renderer& r,
+                           seconds_t time,
+                           const WorldGround& ground,
+                           const WalkerPose& walker,
+                           bool basket,
+                           const PlayerRest& rest,
+                           const SaunaPerformance* performance) {
+    if (rest.on_seat () || rest.on_hammock ()) {
+      const auto [origin, pose] = player_drawing::resting_figure (
+        ground, rest, walker, time, basket, performance);
+      figure::cast_shadow (r, pose, origin, time);
+    } else if (!walker.swimming) {
+      auto footing = walker_footing (ground, walker);
+      footing.origin = walker.position;
+      const auto local = local_walker (walker, walker.position);
+      const auto pose = performance && performance->handling ()
+                          ? pose_sauna_performance (local, time, *performance)
+                          : pose_avatar (local, time, basket, footing);
+      figure::cast_shadow (r, pose, walker.position, time);
+    }
+  }
+
   void draw_player (render::Renderer& r,
                     render::DrawList& dl,
                     seconds_t time,
@@ -94,9 +225,7 @@ namespace moppe::game {
           return pose.position;
         });
         seated = !player.riders[i].boarding;
-        indoors = seated && m != Machine::bike && m != Machine::long_john &&
-                  m != Machine::mountain_bike && m != Machine::snowmobile &&
-                  m != Machine::jet_ski && m != Machine::boat;
+        indoors = seated && enclosed_cab (m);
         break;
       }
     }
@@ -131,10 +260,11 @@ namespace moppe::game {
     if (player.fire_hose && player.fire_hose->active ())
       player.fire_hose->draw (dl, player.fire_hose_spraying);
 
-    if (player.hung &&
-        (hammock_middle (player.hammock) - dl.origin ()).magnitude () <
+    const auto& rest = player.rest;
+    if (rest.hung &&
+        (hammock_middle (rest.hammock) - dl.origin ()).magnitude () <
           185.f * u::m)
-      draw_hammock (dl, player.hammock, player.hammock_load, player.swing);
+      draw_hammock (dl, rest.hammock, rest.hammock_load, rest.swing);
     // Only build the tiny hardware and oil bubbles near the camera.
     // The light and flame remain visible from across the lake.
     if (player.hearth_laid &&
@@ -157,74 +287,42 @@ namespace moppe::game {
                 time);
     }
 
-    if (player.walker &&
-        show_place_rest (player.place_rest, player.place_rest_load)) {
-      // Use a nearby origin throughout contact, including the first step.
-      auto seat = player.place_rest;
-      auto walker = *player.walker;
-      const auto origin = seat.seat;
-      walker.position -= origin.delta_from_zero ();
-      seat.seat = {};
+    if (player.walker && (rest.on_seat () || rest.on_hammock ())) {
+      const auto& walker = *player.walker;
+      const auto [origin, pose] =
+        player_drawing::resting_figure (ground,
+                                        rest,
+                                        walker,
+                                        time,
+                                        !player.basket.empty (),
+                                        player.performance);
+      blob.under_walker (dl, surface, pose, origin);
       dl.push ();
       dl.translate (origin);
-      figure::draw (dl,
-                    pose_place_visit (seat,
-                                      walker,
-                                      player.place_rest_load,
-                                      player.gaze_yaw,
-                                      player.gaze_pitch,
-                                      time,
-                                      player.performance),
-                    player.outfit);
-      dl.pop ();
-      const auto& f = direction_value (player.place_rest.forward);
-      const direction_t right = unit_direction (Vec3 (-f[2], 0.0f, f[0]));
-      const position_t beside =
-        player.place_rest.seat +
-        quantity_cast<isq::position_vector> (
-          along (right, 0.72f * u::m) +
-          along (player.place_rest.forward, 0.22f * u::m));
-      const position_t floor =
-        player.place_rest.kind == PlaceRest::Kind::shelter
-          ? beside
-          : at_height (plan (beside),
-                       terrain::surface_elevation_value (
-                         ground.elevation (plan (beside))) *
-                         u::m);
-      render_basket_set_down (
-        dl, floor, player.place_rest.forward, player.basket);
-    } else if (player.walker && player.hung &&
-               player.hammock_load > .001f * proportion[one]) {
-      // The canvas and sleeper share a nearby origin. At the far end of
-      // a large map a single float step can swallow a whole breath.
-      auto site = player.hammock;
-      const auto mid = hammock_middle (site);
-      for (auto& end : site.strap)
-        end -= mid.delta_from_zero ();
-      auto walker = *player.walker;
-      walker.position -= mid.delta_from_zero ();
-      if (walker.rod)
-        walker.rod->water -= mid.delta_from_zero ();
-      if (walker.rope_end)
-        *walker.rope_end -= mid.delta_from_zero ();
-      const auto pose =
-        pose_settling (site,
-                       player.swing,
-                       resting_gaze (site, player.gaze_yaw, player.gaze_pitch),
-                       time,
-                       walker,
-                       player.hammock_load,
-                       { &surface, &ground.trunks, mid });
-      blob.under_walker (dl, surface, pose, mid);
-      dl.push ();
-      dl.translate (mid);
       figure::draw (dl, pose, player.outfit);
+      if (rest.on_seat () && pose.canteen) {
+        render_canteen (
+          dl, *pose.canteen, walker.canteen && walker.canteen->filtered, time);
+        player_drawing::pour (dl,
+                              *pose.canteen,
+                              player.hot_stones - origin.delta_from_zero (),
+                              rest.pour_age);
+      }
+      if (rest.on_seat () && !player.basket.empty ()) {
+        auto seat = rest.place_rest;
+        seat.seat = {};
+        render_basket_set_down (
+          dl,
+          rest_basket_floor (seat, pose, rest.place_rest_load),
+          pose.forward,
+          player.basket);
+      }
       dl.pop ();
-      if (!player.basket.empty ()) {
-        const direction_t across = hammock_across (player.hammock);
-        const direction_t way = hammock_along (player.hammock);
+      if (!rest.on_seat () && !player.basket.empty ()) {
+        const direction_t across = hammock_across (rest.hammock);
+        const direction_t way = hammock_along (rest.hammock);
         const position_t beside =
-          hammock_middle (player.hammock) +
+          hammock_middle (rest.hammock) +
           quantity_cast<isq::position_vector> (along (across, .75f * u::m) -
                                                along (way, .5f * u::m));
         const position_t floor = at_height (

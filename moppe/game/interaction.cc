@@ -37,6 +37,8 @@ namespace moppe::game {
         return act.button == Button::use ? "Get up" : nullptr;
       case sit_bench:
         return "Sit on the bench";
+      case steam_stones:
+        return "Steam the stones";
       case rest_shelter:
         return "Rest in the shelter";
       case light_fire:

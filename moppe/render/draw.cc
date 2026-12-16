@@ -60,8 +60,7 @@ namespace moppe {
       m_occlusion = 0;
       m_surface = Surface ();
       m_coat_roughness = 0;
-      m_texture = 0;
-      m_relief = false;
+      set_texture (nullptr);
       m_state = DrawState ();
       m_in_begin = false;
       m_prim_scratch.clear ();
@@ -226,6 +225,11 @@ namespace moppe {
     void DrawList::set_texture (const Texture* t, bool relief) {
       m_texture = t;
       m_relief = t && relief;
+      m_detail = SurfaceDetail::Plain;
+    }
+
+    void DrawList::surface_detail (SurfaceDetail id) {
+      m_detail = id;
     }
 
     void DrawList::normal (const Vec3& n) {
@@ -268,7 +272,9 @@ namespace moppe {
       v.lit = m_lit ? std::max<uint8_t> (m_worn, 1) : 0;
       v.fogged = (m_coat_roughness << 1) | unsigned (m_fogged);
       v.wind = (m_surface.a & 128) != 0 ? m_occlusion : m_wind;
-      v.flutter = (m_surface.a & 128) ? (m_relief ? 255 : 0) : m_flutter;
+      v.flutter = (m_surface.a & 128)
+                    ? (m_relief ? 255 : static_cast<uint8_t> (m_detail))
+                    : m_flutter;
       v.surface = m_surface;
       return v;
     }

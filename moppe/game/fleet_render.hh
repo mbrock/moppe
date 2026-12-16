@@ -23,6 +23,7 @@ namespace moppe::game {
     const AvatarCustomization* passenger_avatar = nullptr;
     bool from_the_seat = false;
     bool passenger_headless = false;
+    BodyPose passenger_body {};
     const BoardingFigure* boarding = nullptr;
   };
   using FleetRiders = std::array<Riders, machine_count>;

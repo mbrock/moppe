@@ -32,6 +32,9 @@ namespace moppe::nhal::core {
     void end_shadow_casters ();
     void record_caster (const NhalMesh* mesh,
                         const render::MeshTransform& model);
+    void record_skin (const render::ShadowSkin& skin, const NhalMesh* topology);
+    void record_proxy (const NhalMesh& mesh,
+                       const render::MeshTransform& model);
     void clear_casters ();
     void invalidate_far_cache ();
 
@@ -63,6 +66,13 @@ namespace moppe::nhal::core {
       render::MeshTransform model;
     };
 
+    struct Skin {
+      const NhalMesh* topology;
+      Transient positions;
+      render::MeshTransform model;
+      std::vector<render::DrawList::Run> runs;
+    };
+
     FrameContext& m_frame;
     Pipeline m_mesh, m_clear;
     std::optional<render::ShadowCascade> m_cached_far;
@@ -70,6 +80,7 @@ namespace moppe::nhal::core {
     std::uint32_t m_far_frame = 0;
     Texture m_map, m_empty;
     std::vector<Caster> m_casters;
+    std::vector<Skin> m_skins;
     RayGeometry m_rays;
     bool m_casting = false;
   };

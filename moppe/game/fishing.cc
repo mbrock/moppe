@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 
 namespace moppe::game {
   namespace fishing_parts {
@@ -112,49 +113,21 @@ namespace moppe::game {
       }
     }
 
-    // Turn the cork on its axis. A fine ochre lip separates the
-    // red lacquer from the ivory belly. Keep the two high-contrast
-    // bands legible from the bank, even when the pin is subpixel.
-    void draw_float (render::DrawList& dl,
-                     position_t end,
-                     direction_t right,
-                     seconds_t time,
-                     proportion_t pull) {
-      constexpr DisplayColor red (.94f, .18f, .073f);
-      constexpr DisplayColor scarlet (1.f, .31f, .14f);
-      constexpr DisplayColor bone (.98f, .914f, .69f);
-      constexpr DisplayColor ink (.12f, .08f, .067f);
-      constexpr DisplayColor lip (.97f, .64f, .21f);
-      struct Course {
-        meters_t above, radius;
-        DisplayColor tint;
-      };
-      constexpr Course profile[] = {
-        { -.047f * u::m, .002f * u::m, ink },
-        { -.035f * u::m, .016f * u::m, bone },
-        { -.017f * u::m, .041f * u::m, bone },
-        { .004f * u::m, .054f * u::m, bone },
-        { .021f * u::m, .058f * u::m, ink },
-        { .025f * u::m, .058f * u::m, lip },
-        { .029f * u::m, .058f * u::m, red },
-        { .044f * u::m, .056f * u::m, red },
-        { .063f * u::m, .046f * u::m, red },
-        { .077f * u::m, .027f * u::m, red },
-        { .082f * u::m, .015f * u::m, ink },
-        { .085f * u::m, .011f * u::m, lip },
-        { .09f * u::m, .009f * u::m, ink },
-        { .112f * u::m, .006f * u::m, bone },
-        { .125f * u::m, .006f * u::m, ink },
-        { .133f * u::m, .006f * u::m, scarlet },
-        { .166f * u::m, .007f * u::m, scarlet },
-        { .171f * u::m, meters_t {}, scarlet },
-      };
-      const auto lean = .092f * std::sin (seconds_value (time) * 2.71f) +
-                        .33f * pull.numerical_value_in (one);
-      const auto axis = unit_of (world_up + right * lean);
+    struct Course {
+      meters_t above, radius;
+      DisplayColor tint;
+    };
+
+    // Turn a profile around its local axis. Keep the circular seams
+    // and end faces on the same rings as the surface.
+    template <int sides>
+    void lathe (render::DrawList& dl,
+                position_t end,
+                direction_t axis,
+                direction_t right,
+                std::span<const Course> profile) {
       const auto side = unit_of (cross (axis, right));
       const auto across = unit_of (cross (side, axis));
-      constexpr int sides = 18;
       struct Vertex {
         position_t p;
         direction_t normal;
@@ -187,16 +160,59 @@ namespace moppe::game {
           };
           for (int j = 0; j < sides; ++j) {
             const auto next = (j + 1) % sides;
-            put (last[j]);
-            put (last[next]);
-            put (row[j]);
-            put (row[j]);
-            put (last[next]);
-            put (row[next]);
+            if (a.radius > meters_t {}) {
+              put (last[j]);
+              put (last[next]);
+              put (row[j]);
+            }
+            if (p.radius > meters_t {}) {
+              put (row[j]);
+              put (last[next]);
+              put (row[next]);
+            }
           }
         }
         last = row;
       }
+    }
+
+    // Turn the cork on its axis. A fine ochre lip separates the
+    // red lacquer from the ivory belly. Keep the two high-contrast
+    // bands legible from the bank, even when the pin is subpixel.
+    void draw_float (render::DrawList& dl,
+                     position_t end,
+                     direction_t right,
+                     seconds_t time,
+                     proportion_t pull) {
+      constexpr DisplayColor red (.94f, .18f, .073f);
+      constexpr DisplayColor scarlet (1.f, .31f, .14f);
+      constexpr DisplayColor bone (.98f, .914f, .69f);
+      constexpr DisplayColor ink (.12f, .08f, .067f);
+      constexpr DisplayColor lip (.97f, .64f, .21f);
+      constexpr Course profile[] = {
+        { -.047f * u::m, .002f * u::m, ink },
+        { -.035f * u::m, .016f * u::m, bone },
+        { -.017f * u::m, .041f * u::m, bone },
+        { .004f * u::m, .054f * u::m, bone },
+        { .021f * u::m, .058f * u::m, ink },
+        { .025f * u::m, .058f * u::m, lip },
+        { .029f * u::m, .058f * u::m, red },
+        { .044f * u::m, .056f * u::m, red },
+        { .063f * u::m, .046f * u::m, red },
+        { .077f * u::m, .027f * u::m, red },
+        { .082f * u::m, .015f * u::m, ink },
+        { .085f * u::m, .011f * u::m, lip },
+        { .09f * u::m, .009f * u::m, ink },
+        { .112f * u::m, .006f * u::m, bone },
+        { .125f * u::m, .006f * u::m, ink },
+        { .133f * u::m, .006f * u::m, scarlet },
+        { .166f * u::m, .007f * u::m, scarlet },
+        { .171f * u::m, meters_t {}, scarlet },
+      };
+      const auto lean = .092f * std::sin (seconds_value (time) * 2.71f) +
+                        .33f * pull.numerical_value_in (one);
+      const auto axis = unit_of (world_up + right * lean);
+      lathe<18> (dl, end, axis, right, profile);
     }
 
     struct Look {
@@ -629,41 +645,51 @@ namespace moppe::game {
   }
 
   namespace fishing_parts {
-    struct Tackle {
-      position_t hand;
-      direction_t ahead, right, rod_way;
-      position_t butt, straight_tip, end;
+    struct RodAxes {
+      direction_t ahead, right, rod_way, under;
     };
-    Tackle tackle (const AvatarSkeleton& k, const RodPose& rod) {
-      const position_t hand = hand_grip (k, 1);
-      // The rod points out over the water the line runs to, which need not
-      // be the way the angler faces: one at a boat's helm casts over the
-      // side.
-      const direction_t ahead =
-        unit_or (flat (rod.water - hand), unit_or (flat (k.forward), north));
+
+    // From the wrist rather than the palm, which has yet to close
+    // around the shaft. At the tiller the line goes over the side.
+    RodAxes rod_axes (const AvatarSkeleton& k, const RodPose& rod) {
+      const direction_t ahead = unit_or (flat (rod.water - k.wrist[1]),
+                                         unit_or (flat (k.forward), north));
       const direction_t right = unit_or (cross (world_up, ahead), east);
       const direction_t rod_way =
         unit_of (ahead * libm::cos (rod.raise) +
                  world_up * libm::sin (rod.raise) + right * 0.10f);
-      const position_t butt = hand - shift (along (rod_way, rod_butt));
+      return { ahead, right, rod_way, unit_of (cross (right, rod_way)) };
+    }
+
+    struct Tackle {
+      RodAxes axes;
+      position_t hand, straight_tip, end;
+    };
+
+    Tackle tackle (const AvatarSkeleton& k, const RodPose& rod) {
+      const auto axes = rod_axes (k, rod);
+      const position_t hand = hand_grip (k, 1);
       const position_t straight_tip =
-        hand + shift (along (rod_way, rod_length - rod_butt));
+        hand + shift (along (axes.rod_way, rod_length - rod_butt));
       const position_t hang =
         straight_tip - shift (along (world_up, 0.45f * u::m));
       const position_t water_end =
         rod.water + shift (along (world_up, rod.arc));
       const position_t end = mix (hang, water_end, rod.out);
-      return { hand, ahead, right, rod_way, butt, straight_tip, end };
+      return { axes, hand, straight_tip, end };
     }
+
+    constexpr meters_t mount = .074f * u::m;
 
     struct Crank {
       position_t axle, pivot, pin, knob;
     };
 
     Crank crank (const Tackle& line, const RodPose& rod, seconds_t time) {
-      const auto axle = line.hand + shift (along (line.rod_way, .05f * u::m)) -
-                        shift (along (world_up, .05f * u::m));
-      const auto pivot = axle - shift (along (line.right, .056f * u::m));
+      const auto& [ahead, right, rod_way, under] = line.axes;
+      const auto axle = line.hand + shift (along (rod_way, mount)) +
+                        shift (along (under, .062f * u::m));
+      const auto pivot = axle - shift (along (right, .056f * u::m));
       // Rest the hand at the bottom of the stroke until the line
       // tightens. Engage with the rod lift, so the first frame of a
       // strike cannot jump the hand half a turn around the spool.
@@ -672,15 +698,49 @@ namespace moppe::game {
         .48f * inclination[u::rad], .82f * inclination[u::rad], rod.raise);
       const auto active =
         rod.fish_on ? rod.out * wind.numerical_value_in (one) : proportion_t {};
-      const auto swing =
-        mix (-world_up,
-             line.ahead * libm::sin (turn) - world_up * libm::cos (turn),
-             active);
-      const auto pin = pivot + shift (along (swing, .043f * u::m));
-      return {
-        axle, pivot, pin, pin - shift (along (line.right, .041f * u::m))
-      };
+      const auto forward =
+        ahead * libm::cos (rod.raise) + world_up * libm::sin (rod.raise);
+      const auto swing = mix (
+        under, forward * libm::sin (turn) + under * libm::cos (turn), active);
+      // The hinged lever unfolds as the spool takes up the slack.
+      // Keep its full length even halfway between opposite directions.
+      const auto w = active.numerical_value_in (one);
+      const auto folded = std::sqrt (
+        std::max (0.f, 2.f * w * (1.f - w) * (1.f - libm::cos (turn))));
+      const auto pin =
+        pivot + shift (along (swing - right * folded, .043f * u::m));
+      return { axle, pivot, pin, pin - shift (along (right, .041f * u::m)) };
     }
+  }
+
+  RodGrips
+  rod_grips (const AvatarSkeleton& k, const RodPose& rod, bool at_helm) {
+    using namespace fishing_parts;
+    const auto [ahead, right, rod_way, under] = rod_axes (k, rod);
+    const auto side = unit_of (cross (rod_way, under));
+    // Roll the cork in the palm as the elbow opens. Keep the thumb
+    // along the shaft even as the arm passes the vertical on a cast.
+    const auto arm = unit_or (k.wrist[1] - k.elbow[1], k.forward);
+    const auto along_arm = direction_value (arm);
+    const auto roll =
+      std::clamp (.73f - .80f * dot (along_arm, direction_value (side)) -
+                    .52f * dot (along_arm, direction_value (under)),
+                  .38f,
+                  1.42f) *
+      u::rad;
+    // At the helm only one hand holds the rod. It can turn freely on
+    // the cork as the line crosses from one gunwale to the other.
+    const auto fingers = at_helm
+                           ? unit_or (square_off (arm, rod_way), under)
+                           : under * libm::cos (roll) - side * libm::sin (roll);
+    const auto pitch = mix (.06f * u::rad,
+                            .74f * u::rad,
+                            band (.55f * inclination[u::rad],
+                                  1.10f * inclination[u::rad],
+                                  rod.raise));
+    const auto crank = ahead * libm::cos (pitch) + world_up * libm::sin (pitch);
+    return { { fingers, unit_of (cross (rod_way, fingers)) },
+             { crank, unit_of (cross (crank, right)) } };
   }
 
   position_t
@@ -699,8 +759,8 @@ namespace moppe::game {
                  seconds_t time) {
     using namespace fishing_parts;
     const auto line_pose = tackle (k, rod);
-    const auto& [hand, ahead, right, rod_way, butt, straight_tip, end] =
-      line_pose;
+    const auto& [axes, hand, straight_tip, end] = line_pose;
+    const auto& [ahead, right, rod_way, under] = axes;
     // The rod bends toward what pulls it, and droops a little anyway.
     const displacement_t pull =
       square_off<displacement_t> (end - straight_tip, rod_way);
@@ -708,12 +768,15 @@ namespace moppe::game {
     const proportion_t bend = 0.04f * proportion[one] + 0.30f * rod.bend;
     const meters_t bent = quantity_cast<isq::length> (bend * rod_length);
     constexpr int pieces = 8;
+    // Only the blank flexes. Keep the first joint inside its ferrule.
+    constexpr meters_t socket = .080f * u::m;
+    const auto root = hand + shift (along (rod_way, socket));
     position_t points[pieces + 1];
     for (int i = 0; i <= pieces; ++i) {
       const proportion_t s = static_cast<float> (i) / pieces * proportion[one];
       const auto sv = s.numerical_value_in (one);
-      points[i] = butt + shift (along (rod_way, rod_length * sv)) +
-                  shift (along (toward, bent * sv * sv));
+      points[i] =
+        mix (root, straight_tip, s) + shift (along (toward, bent * sv * sv));
     }
     const position_t tip = points[pieces];
 
@@ -723,34 +786,64 @@ namespace moppe::game {
     dl.lit (true);
     dl.fogged (true);
     dl.begin (render::Prim::Triangles);
-    // A cork grip, then the blank tapering to the tip.
-    dl.color (0.62f, 0.48f, 0.30f);
-    {
-      const position_t grip[2] = {
-        butt, hand + shift (along (rod_way, 0.08f * u::m))
-      };
-      strand (dl, grip, 2, 0.016f * u::m, 6);
-    }
+    // The oak crank spindle is long enough to reach the little finger.
+    // The cork and handle share the hand's 32 mm contact diameter.
+    constexpr DisplayColor iron (.135f, .163f, .18f);
+    constexpr DisplayColor copper (.78f, .52f, .24f);
+    constexpr DisplayColor cork (.69f, .52f, .32f);
+    constexpr DisplayColor grain (.52f, .33f, .19f);
+    constexpr DisplayColor steel (.61f, .67f, .70f);
+    constexpr DisplayColor braid (.24f, .47f, .42f);
+    constexpr DisplayColor wood (.45f, .25f, .13f);
+    constexpr Course handle[] = { { -rod_butt, {}, iron },
+                                  { -rod_butt, .012f * u::m, iron },
+                                  { -.312f * u::m, .018f * u::m, iron },
+                                  { -.300f * u::m, .018f * u::m, copper },
+                                  { -.295f * u::m, .017f * u::m, grain },
+                                  { -.271f * u::m, .017f * u::m, cork },
+                                  { -.108f * u::m, .014f * u::m, grain },
+                                  { -.102f * u::m, .015f * u::m, cork },
+                                  { -.082f * u::m, .016f * u::m, iron },
+                                  { -.067f * u::m, .016f * u::m, copper },
+                                  { -.063f * u::m, .016f * u::m, cork },
+                                  { .057f * u::m, .016f * u::m, iron },
+                                  { .065f * u::m, .018f * u::m, copper },
+                                  { .069f * u::m, .018f * u::m, iron },
+                                  { .082f * u::m, .017f * u::m, iron },
+                                  { .088f * u::m, .010f * u::m, iron },
+                                  { .088f * u::m, {}, iron } };
+    lathe<10> (dl, hand, rod_way, right, handle);
     dl.color (0.20f, 0.13f, 0.08f);
-    for (int i = 1; i < pieces; ++i) {
+    for (int i = 0; i < pieces; ++i) {
       const proportion_t s = static_cast<float> (i) / pieces * proportion[one];
       strand (dl, points + i, 2, mix (0.010f * u::m, 0.004f * u::m, s), 5);
     }
-    // The reel under the grip.
-    dl.color (0.55f, 0.56f, 0.58f);
-    {
-      const auto [under, pivot, pin, knob] = crank (line_pose, rod, time);
-      const position_t spool[2] = {
-        under - shift (along (right, 0.025f * u::m)),
-        under + shift (along (right, 0.025f * u::m))
-      };
-      strand (dl, spool, 2, 0.032f * u::m, 8);
-      const position_t arm[] = { under, pivot, pin };
-      strand (dl, arm, 3, .007f * u::m, 6);
-      dl.color (.25f, .20f, .15f);
-      const position_t handle[] = { pin, knob };
-      strand (dl, handle, 2, .013f * u::m, 6);
-    }
+    const auto [axle, pivot, pin, knob] = crank (line_pose, rod, time);
+    const position_t bracket[] = {
+      hand + shift (along (rod_way, mount)), axle, pivot, pin
+    };
+    dl.color (steel);
+    strand (dl, bracket, 4, .007f * u::m, 7);
+    constexpr Course spool[] = { { -.031f * u::m, {}, copper },
+                                 { -.030f * u::m, .014f * u::m, iron },
+                                 { -.027f * u::m, .031f * u::m, copper },
+                                 { -.023f * u::m, .033f * u::m, iron },
+                                 { -.019f * u::m, .025f * u::m, braid },
+                                 { .019f * u::m, .025f * u::m, iron },
+                                 { .023f * u::m, .033f * u::m, copper },
+                                 { .027f * u::m, .031f * u::m, iron },
+                                 { .029f * u::m, .016f * u::m, copper },
+                                 { .031f * u::m, .010f * u::m, copper },
+                                 { .031f * u::m, {}, copper } };
+    lathe<14> (dl, axle, right, rod_way, spool);
+    constexpr Course spindle[] = { { -.046f * u::m, {}, copper },
+                                   { -.044f * u::m, .012f * u::m, wood },
+                                   { -.038f * u::m, .017f * u::m, wood },
+                                   { -.010f * u::m, .016f * u::m, wood },
+                                   { .031f * u::m, .016f * u::m, copper },
+                                   { .037f * u::m, .014f * u::m, iron },
+                                   { .044f * u::m, {}, iron } };
+    lathe<10> (dl, knob, right, rod_way, spindle);
 
     // The line, sagging as much as it is slack.
     constexpr int stretch = 14;

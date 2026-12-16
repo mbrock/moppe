@@ -91,6 +91,36 @@ namespace {
     return export_to_python (bundle, spatial::FloatStorage::fixed_point);
   }
 
+  ExportedBundle export_optics (Array<float, -1> thickness,
+                                Array<float, -1> clearance) {
+    const std::size_t n = thickness.shape (0);
+    if (clearance.shape (0) != n)
+      throw std::invalid_argument ("optical field lengths differ");
+    mm::OpticalBundle bundle (mm::VertexDomain { n });
+    auto& skin = spatial::get<mm::skin_thickness> (bundle);
+    auto& gap = spatial::get<mm::fibre_clearance> (bundle);
+    for (std::size_t i = 0; i < n; ++i) {
+      skin[i] =
+        mm::SkinThickness (thickness.data ()[i], mm::SkinThickness::reference);
+      gap[i] = mm::FibreClearance (clearance.data ()[i],
+                                   mm::FibreClearance::reference);
+    }
+    (void)spatial::quantize_fixed16 (skin);
+    (void)spatial::quantize_fixed16 (gap);
+    return export_to_python (bundle, spatial::FloatStorage::fixed_point);
+  }
+
+  ExportedBundle export_contacts (Array<float, -1> visibility) {
+    const std::size_t n = visibility.shape (0);
+    mm::ContactBundle bundle (mm::VertexDomain { n });
+    auto& ao = spatial::get<mm::ambient_occlusion> (bundle);
+    for (std::size_t i = 0; i < n; ++i)
+      ao[i] = mm::AmbientOcclusion (visibility.data ()[i],
+                                    mm::AmbientOcclusion::reference);
+    (void)spatial::quantize_fixed16 (ao);
+    return export_to_python (bundle, spatial::FloatStorage::fixed_point);
+  }
+
   ExportedBundle export_film (Array<float, -1, 2> uvs, Array<float, -1> wear) {
     const std::size_t n = uvs.shape (0);
     if (wear.shape (0) != n)
@@ -241,6 +271,9 @@ NB_MODULE (moppe_export, m) {
          nb::arg ("normals"),
          nb::arg ("ao"));
   m.def ("film", &export_film, nb::arg ("uvs"), nb::arg ("wear"));
+  m.def (
+    "optics", &export_optics, nb::arg ("thickness"), nb::arg ("clearance"));
+  m.def ("contacts", &export_contacts, nb::arg ("visibility"));
   m.def ("skin", &export_skin, nb::arg ("bones"), nb::arg ("weights"));
   m.def (
     "triangles", &export_triangles, nb::arg ("corners"), nb::arg ("paints"));

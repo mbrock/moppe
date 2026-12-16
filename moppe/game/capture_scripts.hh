@@ -75,11 +75,24 @@ namespace moppe::game {
       return film_fov;
     }
 
+    std::optional<meters_t> portrait_distance () const {
+      return m_portrait_distance;
+    }
+
   private:
     // Someone in the hammock sees through eyes that lie back in it; any
     // other camera stands off and can be walked round with the look.
     // Both ease from and to where the walker stood.
     void rest (GameSession& session, const WorldGround& ground);
+    // The camera is placed back into the chase spring on each tick.
+    // Keep an independent starting point for the reversible turn.
+    struct Approach {
+      PlaceView view; // eye relative to the seat
+      position_t seat, feet;
+      CamMode mode;
+      play_time_t last;
+    };
+    std::optional<Approach> seat_approach;
 
     // MOPPE_WALK_CAMERA=side: a camera locked beside the walking figure,
     // so the gait can be judged against the ground passing beneath it.
@@ -126,17 +139,26 @@ namespace moppe::game {
     // The side camera's height over a swimmer, eased between afloat and
     // under.
     meters_t swim_lift = 1.25f * u::m;
+    // A precise point in the vicinity of a moving subject. Offset
+    // stays in metres even if the subject is 70 km from the origin.
+    struct TrackingPoint {
+      position_t pivot {};
+      displacement_t offset {};
+      displacement_t from (position_t eye) const;
+      displacement_t
+      follow (position_t subject, per_second_t rate, seconds_t dt);
+    };
     // The animal camera's subject, its side of it, and its eased aim.
     std::optional<std::size_t> watched;
     direction_t watch_side = unit_direction (Vec3 (1, 0, 0));
-    std::optional<position_t> watch_target;
+    std::optional<TrackingPoint> watch_target;
     // Elapsed orbit time. For the boat, also the subject and its
     // heading as eased, the fly-by's stand, and its lens.
     seconds_t film_time = 0.0f * u::s;
-    position_t film_at;
+    TrackingPoint film_at, film_stand;
     direction_t film_heading;
-    position_t film_stand;
     std::optional<degrees_t> film_fov;
+    std::optional<meters_t> m_portrait_distance;
   };
 
   // What a walk script stands in and moves.

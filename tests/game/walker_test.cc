@@ -385,6 +385,64 @@ MOPPE_TEST (avatar_shifts_weight_without_shuffling_or_snapping_at_rest) {
   MOPPE_CHECK (sway > .01f * u::m);
 }
 
+MOPPE_TEST (a_weight_transfer_changes_the_straighter_leg_with_both_soles_set) {
+  game::Physiology body;
+  game::WalkerPose w;
+  w.body = body.pose ();
+  constexpr auto dt = (1.f / 60) * u::s;
+  const auto rest = game::pose_avatar (w, {});
+  auto last = rest;
+  bool loaded[2] {};
+  for (int i = 1; i <= 18 * 60; ++i) {
+    body.step (dt, {});
+    w.body = body.pose ();
+    const auto t = i * dt;
+    w.adjusting_pack = game::pack_adjustment (t);
+    const auto k = game::pose_avatar (w, t);
+    const auto support = w.body.posture.support;
+    for (int j : { 0, 1 }) {
+      MOPPE_CHECK ((k.heel[j] - rest.heel[j]).magnitude () < .0001f * u::m);
+      MOPPE_CHECK ((k.toe[j] - rest.toe[j]).magnitude () < .0001f * u::m);
+      MOPPE_CHECK ((k.knee[j] - last.knee[j]).magnitude () < .002f * u::m);
+      const auto side = j == 0 ? -1 : 1;
+      if (side * support > .43f * control_signal[one] &&
+          w.body.posture.adjustment < .12f * blend_weight[one]) {
+        loaded[j] = true;
+        const auto hip_height = y_of (k.hip[j]);
+        const auto leg = (k.hip[j] - k.ankle[j]).magnitude ();
+        const auto other = (k.hip[1 - j] - k.ankle[1 - j]).magnitude ();
+        MOPPE_CHECK (leg > other + .003f * u::m);
+        MOPPE_CHECK (leg < game::avatar_size::thigh + game::avatar_size::shin);
+        MOPPE_CHECK (hip_height > y_of (k.hip[1 - j]));
+        MOPPE_CHECK (y_of (k.shoulder[j]) < y_of (k.shoulder[1 - j]));
+        MOPPE_CHECK (side * x_of (k.pelvis) > .04f * u::m);
+        MOPPE_CHECK (side * x_of (k.head) < side * x_of (k.ankle[j]));
+      }
+    }
+    last = k;
+  }
+  MOPPE_CHECK (loaded[0] && loaded[1]);
+}
+
+MOPPE_TEST (a_deliberate_look_takes_priority_over_a_passing_glance) {
+  game::WalkerPose w;
+  w.body.active = true;
+  w.look_aside = .73f * u::rad;
+  const auto straight = game::pose_avatar (w, {});
+  w.body.posture.attention = -.3f * u::rad;
+  w.body.posture.head_turn = -.14f * u::rad;
+  w.body.posture.chest_turn = -.04f * u::rad;
+  const auto busy = game::pose_avatar (w, {});
+  MOPPE_CHECK (busy.head_forward == straight.head_forward);
+  MOPPE_CHECK (busy.chest_forward == straight.chest_forward);
+  MOPPE_CHECK (busy.eyes_aside == straight.eyes_aside);
+  w.look_aside = {};
+  const auto free = game::pose_avatar (w, {});
+  MOPPE_CHECK (free.eyes_aside < -.002f * u::m);
+  MOPPE_CHECK (direction_value (free.head_forward)[0] < -.12f);
+  MOPPE_CHECK (abs (y_of (free.neck) - y_of (straight.neck)) < .003f * u::m);
+}
+
 MOPPE_TEST (avatar_plants_its_stance_foot_while_walking) {
   // Between two poses a few steps apart in mid-stance, the planted foot
   // stays put in the world while the body moves on.

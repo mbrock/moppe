@@ -18,6 +18,11 @@ namespace moppe::game::model_mesh {
     std::span<const unsigned> body;
     std::span<const unsigned> rim;
   };
+  // One swatch per entry of the Blender paint palette. Assemblies
+  // using none of those swatches can omit the atlas entirely.
+  struct SurfaceSlots {
+    std::span<const render::SurfaceDetail> paints;
+  };
 
   // A rigid assembly modelled in Blender and exported by
   // tools/figure/export_model.py into compressed Arrow bundles under
@@ -30,6 +35,7 @@ namespace moppe::game::model_mesh {
     std::uint32_t triangle_count = 0;
     bool has_film = false;
     const PaintSlots* repaint = nullptr;
+    const SurfaceSlots* surfaces = nullptr;
     bool operator== (const Mesh&) const = default;
   };
 
@@ -113,17 +119,20 @@ namespace moppe::game::model_mesh {
 
   // Appends the mesh's triangles to `dl` under its current transform.
   // `reversed` turns each face inside out (winding swapped, normals negated),
-  // for panes seen from both sides.
+  // for panes seen from both sides. A dedicated relief tile or authored
+  // weathering uses its own UVs in preference to the optional detail atlas.
   void record (render::DrawList& dl,
                const Mesh& mesh,
                bool reversed = false,
                const PaintStyle* style = nullptr,
-               std::span<const ReliefPaint> textures = {});
+               std::span<const ReliefPaint> textures = {},
+               const render::Texture* atlas = nullptr);
 
   // Pack a standalone assembly for upload, keeping the source topology
   // and splitting vertices at paint boundaries. No device access.
   render::IndexedMesh prepare (const Mesh& mesh,
-                               const PaintStyle* style = nullptr);
+                               const PaintStyle* style = nullptr,
+                               const render::Texture* atlas = nullptr);
 
   // The mesh recorded alone and retained by the renderer, to be replayed
   // with a model matrix. The machines and the animals bake their parts

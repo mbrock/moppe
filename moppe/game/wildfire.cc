@@ -190,7 +190,7 @@ namespace moppe::game {
     }
   }
 
-  direction_t WildfireSystem::wind_direction (seconds_t time) const {
+  direction_t WildfireSystem::wind_direction (seconds_t time) {
     const radians_t angle =
       (0.42f + 0.18f * std::sin (seconds_value (time) * 0.09f) +
        0.08f * std::sin (seconds_value (time) * 0.27f)) *

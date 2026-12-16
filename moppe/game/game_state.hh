@@ -8,11 +8,13 @@
 #include <moppe/game/customization.hh>
 #include <moppe/game/doing.hh>
 #include <moppe/game/dust.hh>
+#include <moppe/game/fabric.hh>
 #include <moppe/game/fishing_state.hh>
 #include <moppe/game/fleet.hh>
 #include <moppe/game/hens.hh>
 #include <moppe/game/ice_trail.hh>
 #include <moppe/game/machine_controls.hh>
+#include <moppe/game/physiology.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/game/sauna_room.hh>
 #include <moppe/game/sling.hh>
@@ -59,6 +61,11 @@ namespace moppe::game {
     // The weather this moment (game/weather.hh), passing from spell to
     // spell with the hours.
     Weather m_weather;
+    // The traveller keeps breathing between modes and off camera.
+    // The wet shirt that cools the body is the one the renderer draws.
+    Physiology m_body;
+    figure::Fabric m_fabric;
+    proportion_t m_sun_above_horizon {};
     // How much of the sun the eye sees, for its flare.
     proportion_t m_flare = 0.0f * proportion[mp_units::one];
     DisplayColor m_fog;

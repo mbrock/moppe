@@ -1,8 +1,10 @@
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/figure_detail.hh>
 #include <moppe/game/hiker_model.hh>
 #include <moppe/game/model_bundle.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/render/renderer.hh>
 
@@ -32,11 +34,16 @@ namespace moppe::game::figure {
     struct LoadedHiker {
       std::vector<ShapeDelta> shapes;
       std::vector<std::uint16_t> corners;
+      std::vector<std::uint16_t> eye_slots;
+      std::vector<std::uint16_t> eye_corners;
       std::vector<std::uint8_t> paint_ids;
       std::vector<std::uint8_t> skate_paints;
       std::vector<std::uint8_t> occlusion;
+      std::vector<std::uint8_t> contacts;
       std::vector<render::Surface> finishes;
+      std::vector<std::uint8_t> coat_roughness;
       std::vector<DisplayColor> tints;
+      std::vector<Detail> detail;
       std::vector<Vertex> vertices;
       std::vector<Triangle> triangles;
       std::vector<DisplayColor> colours;
@@ -70,19 +77,16 @@ namespace moppe::game::figure {
       const auto down = std::clamp (-v.normal[1], 0.f, 1.f);
       if (paint == "skin") {
         const auto falloff = [] (float a) { return a * a; };
-        const auto face = z > .075f && y > 1.57f;
+        const auto face =
+          smoothstep (.026f, .092f, z) * smoothstep (1.57f, 1.61f, y);
         const auto cheeks =
-          face ? std::exp (-falloff ((std::abs (x) - .047f) / .028f) -
-                           falloff ((y - 1.662f) / .020f))
-               : 0.f;
-        const auto nose =
-          face
-            ? std::exp (-falloff (x / .016f) - falloff ((y - 1.656f) / .014f))
-            : 0.f;
+          face * std::exp (-falloff ((std::abs (x) - .047f) / .028f) -
+                           falloff ((y - 1.662f) / .020f));
+        const auto nose = face * std::exp (-falloff (x / .016f) -
+                                           falloff ((y - 1.656f) / .014f));
         const auto socket =
-          face ? std::exp (-falloff ((std::abs (x) - .034f) / .024f) -
-                           falloff ((y - 1.696f) / .013f))
-               : 0.f;
+          face * std::exp (-falloff ((std::abs (x) - .034f) / .024f) -
+                           falloff ((y - 1.696f) / .013f));
         const auto neck =
           std::exp (-falloff ((y - 1.567f) / .056f) - falloff (x / .084f));
         const auto warmth =
@@ -94,15 +98,16 @@ namespace moppe::game::figure {
                                        { 1.08f, .81f, .75f },
                                        warmth * blend_weight[one]);
         const auto shade =
-          std::max ({ .85f * socket, .55f * neck, .47f * down });
+          std::max ({ .71f * socket, .30f * neck, .34f * down });
         return mix_display (
           warm, { .69f, .46f, .39f }, shade * blend_weight[one]);
       }
-      if (paint == "hair" || paint == "hair_light") {
+      if (paint == "hair" || paint == "hair_light" || paint == "stubble" ||
+          paint == "beard_highlight") {
         const auto sun =
           std::clamp ((y - 1.57f) / .16f - .35f * down, 0.f, 1.f) *
           blend_weight[one];
-        return mix_display ({ .73f, .62f, .58f }, { 1.12f, 1.06f, .98f }, sun);
+        return mix_display ({ .93f, .87f, .80f }, { 1.10f, 1.07f, 1.f }, sun);
       }
       if (paint == "jacket" || paint == "denim") {
         return mix_display (
@@ -131,6 +136,18 @@ namespace moppe::game::figure {
             tris.size () != hiker_model::body.triangle_count)
           throw std::runtime_error ("hiker bundle disagrees with model");
         LoadedHiker out;
+        const auto mask =
+          read_hiker_bundle<model_mesh::ContactBundle> ("contact");
+        std::size_t count = 0;
+        for (const auto& layer : hiker_model::contacts)
+          count += layer.receiver->vertex_count;
+        if (mask.size () != count)
+          throw std::runtime_error ("hiker contact runs disagree with model");
+        out.contacts.reserve (count);
+        const auto& shade = spatial::get<model_mesh::ambient_occlusion> (mask);
+        for (std::size_t i = 0; i < count; ++i)
+          out.contacts.push_back (render::PackedRgba8::quantize (
+            1.f - shade[i].numerical_value_in (one)));
         const auto& ao = spatial::get<model_mesh::ambient_occlusion> (verts);
         out.paint_ids.resize (verts.size ());
         out.occlusion.reserve (verts.size ());
@@ -210,6 +227,31 @@ namespace moppe::game::figure {
           }
         }
 
+        // A second immutable index buffer for first person. Nothing
+        // between the boots and fingers in the exported mesh (including
+        // the entire face) has to cross the bus to show a pair of hands.
+        // Shoes, runners and skis are mutually exclusive. They can all
+        // start at the same slot. A change of shoes resets motion history.
+        namespace model = hiker_model;
+        out.eye_slots.resize (out.vertices.size ());
+        const auto place = [&] (const model_mesh::Mesh& part, unsigned start) {
+          for (auto v = 0u; v < part.vertex_count; ++v)
+            out.eye_slots[part.first_vertex + v] =
+              static_cast<std::uint16_t> (start + v);
+          return start + part.vertex_count;
+        };
+        auto next = place (model::arms, 0);
+        next = place (model::legs, next);
+        next = place (model::fingers, next);
+        next = std::max ({ place (model::boots, next),
+                           place (model::skates, next),
+                           place (model::skis, next) });
+        next = place (model::pack, next);
+        place (model::tabs, next);
+        out.eye_corners.reserve (out.corners.size ());
+        for (const auto i : out.corners)
+          out.eye_corners.push_back (out.eye_slots[i]);
+
         // The close-fitting underlayer shares the limbs' geometry and
         // bends. Swap their material without changing the face, neck,
         // wristwatch or the colours chosen in the wardrobe.
@@ -227,16 +269,81 @@ namespace moppe::game::figure {
           }
         }
 
+        const auto optics =
+          read_hiker_bundle<model_mesh::OpticalBundle> ("optics");
+        if (optics.size () != verts.size ())
+          throw std::runtime_error ("hiker optics disagree with vertices");
+        const auto& thickness =
+          spatial::get<model_mesh::skin_thickness> (optics);
+        const auto& gap = spatial::get<model_mesh::fibre_clearance> (optics);
         out.tints.reserve (verts.size ());
-        for (std::size_t i = 0; i < verts.size (); ++i)
-          out.tints.push_back (tint (
-            out.vertices[i], hiker_model::palette_names[out.paint_ids[i]]));
+        out.detail.reserve (verts.size ());
+        for (std::size_t i = 0; i < verts.size (); ++i) {
+          const auto name = hiker_model::palette_names[out.paint_ids[i]];
+          out.tints.push_back (tint (out.vertices[i], name));
+          const auto kind = hiker_model::surfaces[out.paint_ids[i]];
+          auto patch = detail_at (out.vertices[i], kind);
+          if (kind == render::SurfaceDetail::Skin) {
+            // A stylised attenuation length. Store transmittance in
+            // the dielectric's unused metallic byte. Interpolation
+            // preserves fine, thin regions next to opaque ones.
+            const meters_t path = thickness[i];
+            patch.transmission = render::PackedRgba8::quantize (
+              std::exp (-scalar_value (path / (.0053f * u::m))));
+            const auto& p = out.vertices[i].position;
+            const auto centre =
+              1.f - smoothstep (.012f, .040f, std::abs (p[0]));
+            const auto face = smoothstep (.054f, .103f, p[2]) *
+                              smoothstep (1.607f, 1.647f, p[1]);
+            patch.oil =
+              render::PackedRgba8::quantize (face * (.07f + .12f * centre));
+          } else if (kind == render::SurfaceDetail::Hair) {
+            const bool brow = i >= model::expression.first_vertex &&
+                              i < model::jaw.first_vertex;
+            const bool whisker =
+              i >= model::beard.first_vertex && i < model::cap.first_vertex;
+            // One to five millimetres of wisps over the cheeks.
+            // Tint against the current complexion, never a fixed hue.
+            const auto depth = gap[i].numerical_value_in (u::m);
+            const auto here = 1.f - smoothstep (.00025f, .0056f, depth);
+            patch.root = (here * (whisker ? .46f
+                                  : brow  ? .29f
+                                          : .14f)) *
+                         blend_weight[one];
+          }
+          out.detail.push_back (patch);
+        }
+
+        // A non-negative wear sample marks an authored metric chart,
+        // e.g. V runs from the root of a lock to its tip. The wear
+        // effect itself belongs to the boat's plywood, not the hiker.
+        if (hiker_model::body.has_film) {
+          const auto film = read_hiker_bundle<model_mesh::FilmBundle> ("film");
+          if (film.size () != verts.size ())
+            throw std::runtime_error ("hiker chart size disagrees with model");
+          const auto& chart = spatial::get<model_mesh::film_coordinates> (film);
+          const auto& wear = spatial::get<model_mesh::surface_wear> (film);
+          for (std::size_t i = 0; i < verts.size (); ++i) {
+            if (wear[i].numerical_value_in (one) < 0.f)
+              continue;
+            const auto& uv = chart[i].numerical_value_ref_in (u::m);
+            const auto kind = hiker_model::surfaces[out.paint_ids[i]];
+            const auto period = render::surface_period (kind);
+            out.detail[i].u = uv[0] * u::m / period;
+            out.detail[i].v = uv[1] * u::m / period;
+          }
+        }
 
         const auto& rgb_col = spatial::get<model_mesh::paint_colour> (paints);
         out.colours.resize (paints.size ());
         for (std::size_t i = 0; i < paints.size (); ++i) {
           const auto& rgb = rgb_col[i].numerical_value_ref_in (one);
           out.colours[i] = DisplayColor (rgb[0], rgb[1], rgb[2]);
+          out.coat_roughness.push_back (
+            render::PackedRgba8::quantize (
+              spatial::get<model_mesh::paint_coat_roughness> (paints)[i]
+                .numerical_value_in (one)) &
+            254);
           out.finishes.push_back (render::Surface::of (
             spatial::get<model_mesh::paint_metallic> (paints)[i]
               .numerical_value_in (one),
@@ -258,6 +365,100 @@ namespace moppe::game::figure {
 
     std::array<float, 3> arr (const Vec3& v) {
       return { v[0], v[1], v[2] };
+    }
+
+    // Grip and rest are two keys of the same hand. Interpolating points
+    // directly loses as much as 25 mm of finger length around half grip.
+    // Instead build a third key halfway through each joint's rotation.
+    // The correction to the straight chord is a parabola, zero at both
+    // ends. All lengths are evaluated once, in the bind mesh's frame.
+    constexpr int nail_start = 8 * 8 * 8;
+    constexpr int thumb_start = nail_start + 10 * 15;
+    struct Curl {
+      displacement_t lift {};
+      control_signal_t follow {};
+      blend_weight_t round_grip {};
+      int section = -1;
+    };
+
+    auto finger_arcs (const LoadedHiker& mesh) {
+      // tools/figure/build.py::digit exports octagonal sections in
+      // left/right pairs, then the nail plates, then the two thumbs.
+      constexpr auto fingers = hiker_model::fingers;
+      static_assert (thumb_start + 2 * 7 * 8 == fingers.vertex_count);
+      std::array<Curl, fingers.vertex_count> arcs {};
+      // Restore the mean endpoint length along the blended direction.
+      const auto bow = [] (const displacement_t& a, const displacement_t& b) {
+        const auto half = (a + b) * .5f;
+        const meters_t size = half.magnitude ();
+        return size > 1e-7f * u::m
+                 ? half * (scalar_value ((a.magnitude () + b.magnitude ()) *
+                                         .5f / size) -
+                           1.f)
+                 : displacement_t {};
+      };
+      for (int digit = 0; digit < 10; ++digit) {
+        const int start =
+          digit < 8 ? digit * 64 : thumb_start + (digit - 8) * 56;
+        const int rings = digit < 8 ? 8 : 7;
+        // The small fingers close first, then the index and thumb.
+        constexpr std::array cascade { -.17f, -.02f, .11f, .23f, -.12f };
+        const auto follow = cascade[digit / 2] * control_signal[one];
+        // Stop at the vessel wall. The shorter fingers need less
+        // flexion than the index to close around the same radius.
+        constexpr std::array grasp { .47f, .37f, .45f,  .30f, .37f,
+                                     .22f, .15f, .025f, 0.f,  0.f };
+        const auto round_grip = grasp[digit] * blend_weight[one];
+        displacement_t shift {}, prev {}, closed_prev {};
+        for (int j = 0; j < rings; ++j) {
+          const int first = start + 8 * j;
+          displacement_t open {}, closed {};
+          std::array<displacement_t, 8> a, b;
+          for (int p = 0; p < 8; ++p) {
+            const auto v = fingers.first_vertex + first + p;
+            a[p] = displacement (vec (mesh.vertices[v].position));
+            b[p] =
+              a[p] + displacement (vec (mesh.shapes[v - shape_begin].position));
+            open += a[p] * .125f;
+            closed += b[p] * .125f;
+          }
+          if (j > 0)
+            shift += bow (open - prev, closed - closed_prev);
+          prev = open;
+          closed_prev = closed;
+          // Carry thickness with the knuckle. Reconstruct the diagonal
+          // corners from the two axes so the section stays elliptical.
+          std::array<displacement_t, 8> radial;
+          for (int p = 0; p < 8; p += 2)
+            radial[p] = bow (a[p] - open, b[p] - closed);
+          for (int p = 1; p < 8; p += 2)
+            radial[p] = (radial[p - 1] + radial[(p + 1) % 8]) * .70710678f;
+          for (int p = 0; p < 8; ++p)
+            arcs[first + p] = {
+              shift + radial[p], follow, round_grip, digit < 8 ? -1 : j
+            };
+        }
+        // Nails follow the same three distal rings as in digit.nail.
+        constexpr std::array row { .22f, .54f, 1.f, 1.45f, 1.65f };
+        constexpr std::array width { .39f, .72f, .77f, .70f, .35f };
+        for (int j = 0; j < 5; ++j) {
+          const int k = static_cast<int> (row[j]);
+          const int edge = start + 8 * (rings - 3 + k) + (digit % 2 ? 6 : 2);
+          const auto lift = [&] (int p) {
+            const auto& a = arcs[edge + p].lift;
+            return a + (arcs[edge + p + 8].lift - a) * (row[j] - k);
+          };
+          const auto centre = lift (0);
+          for (int p = -1; p <= 1; ++p)
+            arcs[nail_start + digit * 15 + j * 3 + 1 + p] = {
+              centre + (lift (p) - centre) * width[j],
+              follow,
+              round_grip,
+              digit < 8 ? -1 : 4 + static_cast<int> (row[j] + .5f)
+            };
+        }
+      }
+      return arcs;
     }
 
     // The frame at `origin` whose y runs along `axis` and whose z leans
@@ -345,59 +546,6 @@ namespace moppe::game::figure {
           : frame (k.wrist[i], bone (k.elbow[i], k.wrist[i]), chest_right);
     }
     return f;
-  }
-
-  void cast_shadow (render::Renderer& r, const AvatarSkeleton& k) {
-    // Reuse one mesh for the articulated silhouette, even in first
-    // person. Include the soles so the shadow reaches the ground.
-    static constexpr int shadow_key = 0;
-    const auto& sphere = r.cached_resource<render::MeshPtr> (
-      &shadow_key, [] (render::Renderer& renderer) {
-        render::DrawList dl;
-        dl.sphere (1.f * u::m, 8, 6);
-        return renderer.create_mesh (dl);
-      });
-
-    const auto limb = [&] (position_t a, position_t b, meters_t radius) {
-      const Vec3 delta = displacement_value (b - a);
-      const Frame axes = frame (a, delta, direction_value (k.forward));
-      const meters_t extent = .5f * length (delta) * u::m + .74f * radius;
-      r.draw_mesh (*sphere,
-                   Mat4::basis (vec (axes.x) * meters_value (radius),
-                                vec (axes.y) * meters_value (extent),
-                                vec (axes.z) * meters_value (radius),
-                                position_value (a) + delta * .5f));
-    };
-    limb (k.pelvis, k.neck, .205f * u::m);
-    limb (k.shoulder[0], k.shoulder[1], .112f * u::m);
-    limb (k.neck,
-          k.head + quantity_cast<isq::position_vector> (
-                     along (k.head_up, .084f * u::m)),
-          .132f * u::m);
-    if (k.loose_pack) {
-      const auto& p = *k.loose_pack;
-      const auto half =
-        quantity_cast<isq::position_vector> (along (p.up, .172f * u::m));
-      limb (p.centre - half, p.centre + half, .19f * u::m);
-    } else if (k.wearing_pack) {
-      const auto back = quantity_cast<isq::position_vector> (
-        along (k.chest_forward, -.23f * u::m));
-      limb (k.waist + back, k.neck + back, .194f * u::m);
-    }
-    for (int i = 0; i < 2; ++i) {
-      limb (k.hip[i], k.knee[i], .115f * u::m);
-      limb (k.knee[i], k.ankle[i], .085f * u::m);
-      const auto axis = k.toe[i] - k.heel[i];
-      const auto instep = k.ankle[i] - (k.heel[i] + .27f * axis);
-      limb (k.heel[i] + .78f * instep + .1f * axis,
-            k.toe[i] + .68f * instep - .1f * axis,
-            .067f * u::m);
-      if (k.skis) {
-        limb (k.heel[i] - 2.64f * axis, k.toe[i] + 2.89f * axis, .059f * u::m);
-      }
-      limb (k.shoulder[i], k.elbow[i], .088f * u::m);
-      limb (k.elbow[i], hand_grip (k, i), .065f * u::m);
-    }
   }
 
   std::span<const Frame, bone_count> rest () noexcept {
@@ -569,6 +717,58 @@ namespace moppe::game::figure {
       };
     }
 
+    // The brass keeper travels with the webbing. The sewn ends on
+    // the shoulder and under the arm stay put. Use the same falloff
+    // to lift the strap and to let light reach the shirt beneath.
+    blend_weight_t strap_flex (const position_t& at) {
+      if (z_of (at) <= .06f * u::m)
+        return {};
+      const auto x = (x_of (at) - .055f * u::m) / (.03125f * u::m);
+      const auto y =
+        (.16f * u::m - abs (y_of (at) - 1.37f * u::m)) / (.10f * u::m);
+      return std::clamp (scalar_value (x), 0.f, 1.f) *
+             std::clamp (scalar_value (y), 0.f, 1.f) * blend_weight[one];
+    }
+
+    // Visibility through independent layers multiplies. Rebuild from
+    // the bare mesh, even for consecutive draws of different outfits
+    // using the same motion stream. Only the worn pack casts here.
+    std::span<const std::uint8_t> contact_shade (const LoadedHiker& mesh,
+                                                 const auto& visible,
+                                                 meters_t pull) {
+      namespace model = hiker_model;
+      static thread_local std::vector<std::uint8_t> result;
+      result = mesh.occlusion;
+      std::size_t at = 0;
+      const auto shown = [&] (const auto* part) {
+        return std::ranges::find (visible, part) != visible.end ();
+      };
+      const auto lift = smoothstep (0.f, .030f, meters_value (pull));
+      for (const auto& layer : model::contacts) {
+        const auto start = at;
+        at += layer.receiver->vertex_count;
+        if (!shown (layer.active) || !shown (layer.receiver))
+          continue;
+        const bool shifting = lift > 0.f && layer.active == &model::harness &&
+                              layer.receiver == &model::clothes;
+        auto i = layer.receiver->first_vertex;
+        for (auto j = start; j < at; ++j, ++i) {
+          unsigned shade = mesh.contacts[j];
+          if (!shade)
+            continue;
+          if (shifting) {
+            const auto flex =
+              strap_flex (position (vec (mesh.vertices[i].position)));
+            shade = static_cast<unsigned> (
+              shade * (1.f - .74f * lift * flex.numerical_value_in (one)));
+          }
+          auto& dark = result[i];
+          dark += ((255u - dark) * shade + 127u) / 255u;
+        }
+      }
+      return result;
+    }
+
     // Rotate two of the bind-space axes about a fixed anchor. This is
     // a rigid attachment, so compute the motion once for the whole run.
     Motion pivot (Motion m,
@@ -583,6 +783,79 @@ namespace moppe::game::figure {
       m.offset = fixed - m.turn (at);
       return m;
     }
+
+    // With a wide cylinder the thumb opposes the other fingers,
+    // travelling around its near edge instead of through the vessel.
+    // The pair of curves is fitted against the actual 116 mm bottle
+    // and 88 mm filter, keeping each section of the thumb its length.
+    struct BottleGrip {
+      blend_weight_t weight {};
+      std::array<Motion, 7> thumb;
+
+      void fit (const AvatarSkeleton& k, const LoadedHiker& mesh, int side) {
+        const auto& c = *k.canteen;
+        if (!k.hand[side] || (!side && !c.cartridge))
+          return;
+        const auto& base = side ? c.base : *c.cartridge;
+        const auto delta = hand_grip (k, side) - base;
+        // The elbow can lead the grasp anywhere around the cylinder.
+        // Open the thumb early during approach and close with the pads.
+        const auto& normal = direction_value (k.hand[side]->knuckles);
+        const auto& axis = direction_value (c.axis);
+        const auto miss = delta.numerical_value_in (u::m) -
+                          normal * (side ? .051f : .032f) -
+                          axis * (side ? .085f : .066f);
+        const auto aligned =
+          (side ? 1.f : -1.f) *
+          dot (cross (normal, axis), direction_value (k.hand[side]->fingers));
+        weight = (1.f - smoothstep (.077f, .215f, length (miss))) *
+                 smoothstep (.25f, .85f, aligned) * blend_weight[one];
+        if (weight <= blend_weight_t {})
+          return;
+        constexpr std::array filter { .04f,  .69f, 1.24f, 1.40f,
+                                      1.13f, .68f, .44f };
+        constexpr std::array bottle { .05f,  .84f,  1.41f, 1.62f,
+                                      1.49f, 1.22f, 1.06f };
+        const auto& bind = rest ()[hand + side];
+        const auto turn = [&] (radians_t angle) {
+          auto frame = bind;
+          const auto c = libm::cos (angle), s = libm::sin (angle);
+          frame.y = arr (vec (bind.y) * c + vec (bind.z) * s);
+          frame.z = arr (vec (bind.z) * c - vec (bind.y) * s);
+          return motion (bind, frame);
+        };
+        // Clear the rim as the palm closes the last few centimetres.
+        // The pad settles back onto the wall once the hand is home.
+        const auto gap = length (miss);
+        const auto spread = 1.f + (side ? .08f : .22f) *
+                                    smoothstep (.003f, .039f, gap) *
+                                    (1.f - smoothstep (.07f, .125f, gap));
+        const auto first =
+          hiker_model::fingers.first_vertex + thumb_start + 56 * side;
+        radians_t before {};
+        displacement_t prev {}, target {};
+        for (int j = 0; j < 7; ++j) {
+          displacement_t centre {};
+          for (int p = 0; p < 8; ++p)
+            centre +=
+              displacement (vec (mesh.vertices[first + j * 8 + p].position)) *
+              .125f;
+          const auto angle = (side ? -bottle[j] : filter[j]) *
+                             weight.numerical_value_in (one) * spread * u::rad;
+          if (!j)
+            target = centre;
+          else
+            target +=
+              displacement (turn ((before + angle) * .5f)
+                              .turn (displacement_value (centre - prev)));
+          thumb[j] = turn (angle);
+          thumb[j].offset = displacement_value (target) -
+                            thumb[j].turn (displacement_value (centre));
+          prev = centre;
+          before = angle;
+        }
+      }
+    };
 
     // Carry the cross sections in build.py along a curve of fixed
     // length. The first section exits the tie (or the helmet's neck
@@ -614,9 +887,9 @@ namespace moppe::game::figure {
 
         // A rounded lip catches the locks on the canvas. Let them
         // fall onto the lid, slide over it, then bend over the edge.
-        const meters_t lid = (cloak ? .286f : shell ? .266f : .255f) * u::m;
+        const meters_t lid = (cloak ? .249f : shell ? .229f : .216f) * u::m;
         const auto rim =
-          chest - along (k.chest_forward, (bag ? .36f : .18f) * u::m) +
+          chest - along (k.chest_forward, (bag ? .32f : .18f) * u::m) +
           along (k.chest_up, bag ? lid + k.pack_lift : .158f * u::m);
         const auto reach = displacement_value (rim - centre[0]);
         const auto collar = normalized (
@@ -734,6 +1007,88 @@ namespace moppe::game::figure {
                         meters_value (span));
     }
 
+    // The shirt, its front placket and the straps share one displacement
+    // field in bind space. Carry the normals through the inverse transpose
+    // of that field before skinning. The pack and waist stay put.
+    struct ChestWall {
+      meters_t abdomen, ribs, beat;
+
+      explicit ChestWall (const BodyPose& b) {
+        const auto air = (b.breath - .42f * b.depth).numerical_value_in (one);
+        const auto flow = (b.inhale - b.exhale).numerical_value_in (one);
+        abdomen = .023f * u::m * (air + .027f * flow);
+        ribs = .016f * u::m * air;
+        beat = .00055f * u::m * b.pulse.numerical_value_in (one) *
+               (.48f + b.arousal.numerical_value_in (one));
+      }
+
+      void expand (position_t& at, direction_t& normal) const {
+        auto& p = position_value (at);
+        auto n = direction_value (normal);
+        // A pair of overlapping bands, with zero displacement and
+        // slope at the belt and collar. Let the diaphragm lead.
+        const auto belly = (p[1] - 1.142f) / .163f;
+        const auto cage = (p[1] - 1.307f) / .194f;
+        const auto lo = std::max (0.f, 1.f - belly * belly);
+        const auto hi = std::max (0.f, 1.f - cage * cage);
+        if (lo == 0.f && hi == 0.f)
+          return;
+        const auto side = (p[0] + .072f) / .107f;
+        const auto apex = std::max (0.f, 1.f - side * side);
+        const auto wall = meters_value (ribs + beat * apex * apex);
+        const auto bow = meters_value (abdomen) * lo * lo + wall * hi * hi;
+        const auto spread = 3.4f * meters_value (ribs) * hi * hi;
+        const auto t = std::clamp ((p[2] + .035f) / .14f, 0.f, 1.f);
+        const auto front = t * t * (3.f - 2.f * t);
+        const auto d_lo = -4.f * belly * lo / .163f;
+        const auto d_hi = -4.f * cage * hi / .194f;
+        n[2] /= 1.f + bow * (6.f * t * (1.f - t) / .14f);
+        n[0] -= n[2] * front * hi * hi * meters_value (beat) *
+                (-4.f * side * apex / .107f);
+        n[0] /= 1.f + spread;
+        n[1] -= n[0] * p[0] * (3.4f * meters_value (ribs) * d_hi) +
+                n[2] * front * (meters_value (abdomen) * d_lo + wall * d_hi);
+        p[0] *= 1.f + spread;
+        p[2] += front * bow;
+        normal = unit_direction (normalized (n));
+      }
+    };
+
+    // Both lips, the cheek, and the short hairs rooted around the
+    // mouth travel together. The key for opening the jaw stays in
+    // charge of the distance between the lips.
+    void smile (position_t& at, direction_t& normal, blend_weight_t ease) {
+      auto& p = position_value (at);
+      auto n = direction_value (normal);
+      const auto amount = ease.numerical_value_in (one);
+      if (p[1] < 1.59f || p[1] > 1.699f || p[2] < .060f)
+        return;
+      const auto sign = std::copysign (1.f, p[0]);
+      const auto lift = [&] (const position_t& centre,
+                             const spatial_extent_t& radius,
+                             const displacement_t& shift) {
+        const auto d = p - position_value (centre);
+        const auto& delta = displacement_value (shift);
+        const auto& r = radius.numerical_value_ref_in (u::m);
+        const auto grad = Vec3 (
+          d[0] / (r[0] * r[0]), d[1] / (r[1] * r[1]), d[2] / (r[2] * r[2]));
+        const auto blend = std::max (0.f, 1.f - dot (d, grad));
+        if (blend > 0.f) {
+          p += delta * (amount * blend * blend);
+          const auto slope = grad * (-4.f * amount * blend);
+          n -= slope * (dot (n, delta) / (1.f + dot (slope, delta)));
+        }
+      };
+      // Spread the lift into the cheek around each mouth corner.
+      lift (position (Vec3 (.028f * sign, 1.629f, .130f)),
+            spatial_extent_in_metres (Vec3 (.034f, .032f, .036f)),
+            displacement (Vec3 (sign * .0032f, .0035f, -.0017f)));
+      lift (position (Vec3 (.047f * sign, 1.657f, .108f)),
+            spatial_extent_in_metres (Vec3 (.037f, .037f, .045f)),
+            displacement (Vec3 (sign * .0008f, .0026f, .0011f)));
+      normal = unit_direction (normalized (n));
+    }
+
     void deform (const AvatarSkeleton& k,
                  const AvatarCustomization& look,
                  const auto& parts,
@@ -744,6 +1099,33 @@ namespace moppe::game::figure {
       const auto verts = cut_for (look.physique);
       const auto& mesh = loaded_hiker ();
       const auto& shapes = mesh.shapes;
+      static const auto arcs = finger_arcs (mesh);
+      BottleGrip grasp[2];
+      if (k.canteen)
+        for (int i = 0; i < 2; ++i)
+          grasp[i].fit (k, mesh, i);
+      const auto& b = k.body;
+      const ChestWall lungs (b);
+      auto opening = k.mouth_open;
+      auto attention = k.focus;
+      if (b.active) {
+        // The lips part for recovery breaths. Scripted bites and sips
+        // retain their own contact shapes. Sleep closes the lids fully.
+        if (!b.held) {
+          const auto need =
+            std::max (0.f, b.depth.numerical_value_in (one) - .32f);
+          opening = std::max (
+            opening,
+            need *
+                (.10f * blend_weight[one] + .42f * b.inhale + .25f * b.exhale) +
+              b.gasp * (.13f + .18f * b.inhale.numerical_value_in (one)));
+        }
+        attention = std::max (attention, .55f * b.arousal + .17f * b.gasp);
+        blink = std::max (
+          blink, b.fatigue * (.14f + .08f * b.exhale.numerical_value_in (one)));
+      }
+      const auto ease = b.ease * (1.f - opening.numerical_value_in (one)) *
+                        (1.f - k.eyes_closed.numerical_value_in (one));
       constexpr meters_t still = .00001f * u::m;
       const bool moving_hem = k.hem_sway.magnitude () > still;
       const bool moving_cuffs = k.sleeve_sway[0].magnitude () > still ||
@@ -773,10 +1155,10 @@ namespace moppe::game::figure {
         pack.y = direction_value (loose.up);
         pack.x = cross (pack.y, pack.z);
         pack.offset = position_value (loose.centre) - origin -
-                      pack.turn (Vec3 (0, 1.237f, -.26f));
+                      pack.turn (Vec3 (0, 1.237f, -.224f));
       }
       const Motion tabs = pivot (
-        pack, Vec3 (0, 1.383f, -.364f), k.strap_swing, &Motion::y, &Motion::z);
+        pack, Vec3 (0, 1.335f, -.302f), k.strap_swing, &Motion::y, &Motion::z);
       const auto pull = moves[chest].turn (Vec3 (.25f, -1.0f, .54f) *
                                            meters_value (k.strap_pull));
       // Anchor both tips at the knot, letting the bend grow toward
@@ -807,10 +1189,17 @@ namespace moppe::game::figure {
         if (part == &model::lids)
           weight = blink;
         else if (part == &model::expression)
-          weight = k.focus;
+          weight = attention;
         else if (part->first_vertex >= model::jaw.first_vertex &&
                  part->first_vertex < shape_end)
-          weight = k.mouth_open;
+          weight = opening;
+        const bool on_trunk =
+          b.active && (part == &model::clothes || part == &model::harness ||
+                       part == &model::kerchief || part == &model::tails);
+        const bool cheek = ease > blend_weight_t {} &&
+                           (part == &model::face || part == &model::jaw ||
+                            part == &model::beard || part == &model::goatee ||
+                            part == &model::moustache);
         const Motion* attached = part == &model::pack   ? &pack
                                  : part == &model::tabs ? &tabs
                                                         : nullptr;
@@ -820,30 +1209,50 @@ namespace moppe::game::figure {
           Vec3 p = vec (v.position);
           Vec3 n = vec (v.normal);
           if (part == &model::pupils) {
-            const auto eye = displacement (
-              std::copysign (.026f, p[0]) * u::m, {}, .111f * u::m);
+            const auto eye =
+              displacement (p[0] < 0.f ? -model::eye_x : model::eye_x,
+                            model::eye_y,
+                            model::eye_z);
             const auto centre = displacement_value (eye);
             p = centre + turn (p - centre);
             n = turn (n);
           } else if (part == &model::fingers || weight > blend_weight_t {}) {
-            const auto t =
-              part == &model::fingers
-                ? 1.f * blend_weight[one] - k.relax[v.bone[0] == hand ? 0 : 1]
-                : weight;
+            auto t = weight.numerical_value_in (one);
+            if (part == &model::fingers) {
+              const auto& arc = arcs[i - model::fingers.first_vertex];
+              const int side = v.bone[0] == hand ? 0 : 1;
+              const auto relax = k.relax[side];
+              t = std::clamp (1.f - relax.numerical_value_in (one), 0.f, 1.f);
+              if (grasp[side].weight > blend_weight_t {}) {
+                t += (arc.round_grip.numerical_value_in (one) - t) *
+                     grasp[side].weight.numerical_value_in (one);
+                if (arc.section >= 0) {
+                  const auto& bend = grasp[side].thumb[arc.section];
+                  p = bend.apply (p);
+                  n = bend.turn (n);
+                }
+              }
+              t += arc.follow.numerical_value_in (one) * t * (1.f - t);
+              p += displacement_value (arc.lift) * (4.f * t * (1.f - t));
+            }
             const auto& delta = shapes[i - shape_begin];
-            p += vec (delta.position) * t.numerical_value_in (one);
-            n += vec (delta.normal) * t.numerical_value_in (one);
+            p += vec (delta.position) * t;
+            n += vec (delta.normal) * t;
+          }
+          if (on_trunk || cheek) {
+            auto at = position (p);
+            auto normal = unit_direction (n);
+            if (on_trunk)
+              lungs.expand (at, normal);
+            else
+              smile (at, normal, ease);
+            p = position_value (at);
+            n = direction_value (normal);
           }
           const Motion& first = attached ? *attached : moves[v.bone[0]];
           Vec3 point = first.apply (p), normal = first.turn (n);
           if (part == &model::harness && k.strap_pull != meters_t {}) {
-            // The brass keeper travels with the webbing. The sewn
-            // ends on the shoulder and under the arm stay put.
-            const auto across = std::clamp ((p[0] - .055f) * 32.f, 0.f, 1.f);
-            const auto along =
-              std::clamp ((.16f - std::abs (p[1] - 1.37f)) * 10.f, 0.f, 1.f);
-            if (p[2] > .06f)
-              point += pull * (across * along);
+            point += pull * strap_flex (position (p)).numerical_value_in (one);
           } else if (part == &model::tails) {
             const float flex = std::clamp ((1.443f - p[1]) * 10.f, 0.f, 1.f);
             point += (scarf.apply (p) - point) * flex;
@@ -1019,6 +1428,13 @@ namespace moppe::game::figure {
     thread_local ScopedStream* active_stream = nullptr;
   }
 
+  ScopedStream::ScopedStream (render::Renderer& r,
+                              std::uint32_t slot,
+                              seconds_t time)
+      : ScopedStream (static_cast<render::DeformedRenderer&> (r), slot, time) {
+    m_detail = render::surface_detail (r);
+  }
+
   ScopedStream::ScopedStream (render::DeformedRenderer& r,
                               std::uint32_t slot,
                               seconds_t time) noexcept
@@ -1067,6 +1483,116 @@ namespace moppe::game::figure {
       if (std::string_view (names[c]) == "jacket")
         return outfit_colour (c, outfit);
     return fallback;
+  }
+
+  void cast_shadow (render::Renderer& r,
+                    const AvatarSkeleton& k,
+                    position_t origin,
+                    seconds_t time) {
+    // At a few millimetres per shadow texel an ellipsoid covering the
+    // torso can cast a moving stripe *on* the shirt. In a tight shot
+    // the sun gets the actual opaque parts of the posed mesh, including
+    // a cap brim and the gap under a strap. No colours or normals cross
+    // the bus. The normal view and the ray-query budget keep their proxies.
+    const auto centre = origin + k.pelvis.delta_from_zero ();
+    auto* fine = r.deformed_caster (centre);
+    if (fine) {
+      const auto& mesh = loaded_hiker ();
+      const AvatarCustomization standard {};
+      const auto& style = active_avatar ? *active_avatar : standard;
+      const auto visible = pieces (style,
+                                   false,
+                                   k.wearing_pack,
+                                   k.skates,
+                                   k.skis,
+                                   k.full_face_helmet,
+                                   false,
+                                   k.loose_pack.has_value ());
+      static thread_local std::vector<std::array<float, 3>> xyz;
+      xyz.resize (mesh.vertices.size ());
+      deform (k,
+              style,
+              visible,
+              std::max (eye_blink (time, k.body.fatigue), k.eyes_closed),
+              time,
+              [&] (std::size_t i, const Vec3& p, const Vec3&) {
+                xyz[i] = { p[0], p[1], p[2] };
+              });
+      std::array<render::DrawList::Run, visible.size ()> runs {};
+      std::size_t count = 0, end = 0;
+      for (const auto* part : visible) {
+        if (!part || part == &hiker_model::lenses)
+          continue;
+        end =
+          std::max<std::size_t> (end, part->first_vertex + part->vertex_count);
+        const auto first = part->first_triangle * 3;
+        if (!count || runs[count - 1].first + runs[count - 1].count != first)
+          runs[count++].first = first;
+        runs[count - 1].count += part->triangle_count * 3;
+      }
+      if (!fine->silhouette (
+            { std::span (xyz).first (end),
+              mesh.corners,
+              std::span (runs).first (count),
+              { Mat4::translation (position_value (k.pelvis)), origin } }))
+        return;
+    }
+
+    // Reuse one mesh for the articulated silhouette, even in first
+    // person. Include the soles so the shadow reaches the ground.
+    static constexpr int shadow_key = 0;
+    const auto& sphere = r.cached_resource<render::MeshPtr> (
+      &shadow_key, [] (render::Renderer& renderer) {
+        render::DrawList dl;
+        dl.sphere (1.f * u::m, 8, 6);
+        return renderer.create_mesh (dl);
+      });
+
+    const auto limb = [&] (position_t a, position_t b, meters_t radius) {
+      const displacement_t delta = quantity_cast<isq::displacement> (b - a);
+      const Frame axes =
+        frame (a, displacement_value (delta), direction_value (k.forward));
+      const meters_t extent = .5f * delta.magnitude () + .74f * radius;
+      const auto local =
+        Mat4::basis (vec (axes.x) * meters_value (radius),
+                     vec (axes.y) * meters_value (extent),
+                     vec (axes.z) * meters_value (radius),
+                     position_value (a) + displacement_value (delta) * .5f);
+      if (fine)
+        fine->ray_proxy (*sphere, { local, origin });
+      else
+        r.draw_mesh_at (*sphere, { local, origin });
+    };
+    limb (k.pelvis, k.neck, .205f * u::m);
+    limb (k.shoulder[0], k.shoulder[1], .112f * u::m);
+    limb (k.neck,
+          k.head + quantity_cast<isq::position_vector> (
+                     along (k.head_up, .084f * u::m)),
+          .132f * u::m);
+    if (k.loose_pack) {
+      const auto& p = *k.loose_pack;
+      const auto half =
+        quantity_cast<isq::position_vector> (along (p.up, .172f * u::m));
+      limb (p.centre - half, p.centre + half, .19f * u::m);
+    } else if (k.wearing_pack) {
+      const auto back = quantity_cast<isq::position_vector> (
+        along (k.chest_forward, -.23f * u::m));
+      limb (k.waist + back, k.neck + back, .194f * u::m);
+    }
+    for (int i = 0; i < 2; ++i) {
+      limb (k.hip[i], k.knee[i], .115f * u::m);
+      limb (k.knee[i], k.ankle[i], .085f * u::m);
+      const auto axis = k.toe[i] - k.heel[i];
+      const auto instep = k.ankle[i] - (k.heel[i] + .27f * axis);
+      limb (k.heel[i] + .78f * instep + .1f * axis,
+            k.toe[i] + .68f * instep - .1f * axis,
+            .067f * u::m);
+      if (k.skis) {
+        limb (k.heel[i] - 2.64f * axis, k.toe[i] + 2.89f * axis, .059f * u::m);
+      }
+      limb (k.shoulder[i], k.elbow[i], .088f * u::m);
+      limb (k.elbow[i], hand_grip (k, i), .065f * u::m);
+    }
   }
 
   void draw (render::DrawList& dl, const AvatarSkeleton& pose, Outfit outfit) {
@@ -1131,7 +1657,8 @@ namespace moppe::game::figure {
         soaked[c] = paints[c];
         damp[c] = finishes[c];
         const std::string_view key = names[c];
-        const bool hair = key.starts_with ("hair");
+        const bool hair = key.starts_with ("hair") || key == "stubble" ||
+                          key == "beard_highlight";
         const bool hide = key == "leather" || key == "strap";
         if (!hair && !hide && !key.starts_with ("jacket") &&
             !key.starts_with ("denim") && !key.starts_with ("kerchief") &&
@@ -1166,6 +1693,19 @@ namespace moppe::game::figure {
     static thread_local std::vector<render::Vertex> packed;
     packed.resize (mesh.vertices.size ());
     const auto& ids = k.skates || k.skis ? mesh.skate_paints : mesh.paint_ids;
+    const auto* detail = stream ? stream->m_detail : nullptr;
+    const bool compact = stream && active_headless;
+    const auto slot = [&] (std::size_t i) -> std::size_t {
+      return compact ? mesh.eye_slots[i] : i;
+    };
+    const auto& corners = compact ? mesh.eye_corners : mesh.corners;
+    // Warmth returns gradually across the cheekbones. Keep the
+    // colour change relative to the chosen complexion, in all light.
+    const auto flush =
+      std::clamp (1.65f * k.body.depth.numerical_value_in (one) +
+                    .27f * k.body.arousal.numerical_value_in (one) - .42f,
+                  0.f,
+                  1.f);
     const auto visible = pieces (style,
                                  active_headless,
                                  k.wearing_pack,
@@ -1174,63 +1714,99 @@ namespace moppe::game::figure {
                                  k.full_face_helmet,
                                  false,
                                  k.loose_pack.has_value ());
+    const auto shade = contact_shade (mesh, visible, k.strap_pull);
+    constexpr auto& palette = hiker_model::palette_names;
+    constexpr auto skin =
+      std::ranges::find (palette, std::string_view ("skin")) - palette.begin ();
+    static_assert (skin < palette.size ());
+    const auto complexion = paints[skin];
     dl.push ();
     dl.translate (k.pelvis);
     deform (k,
             style,
             visible,
-            std::max (eye_blink (time), k.eyes_closed),
+            std::max (eye_blink (time, k.body.fatigue), k.eyes_closed),
             time,
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
               const auto id = ids[i];
-              const auto colour = paints[id], wash = mesh.tints[i];
-              dl.color (colour.red * wash.red,
-                        colour.green * wash.green,
-                        colour.blue * wash.blue);
+              const auto& patch = mesh.detail[i];
+              const auto wash = mesh.tints[i];
+              auto colour = paints[id];
+              if (patch.root > blend_weight_t {})
+                colour = mix_display (colour, complexion, patch.root);
+              const auto blush = flush * patch.flush.numerical_value_in (one);
+              dl.color (colour.red * wash.red * (1.f + .055f * blush),
+                        colour.green * wash.green * (1.f - .16f * blush),
+                        colour.blue * wash.blue * (1.f - .11f * blush));
               dl.normal (n);
-              auto& v = packed[i];
+              auto& v = packed[slot (i)];
               v = dl.pack_vertex (displacement (p));
               v.surface = finishes[id];
-              v.wind = mesh.occlusion[i];
-              v.flutter = 0;
+              v.wind = shade[i];
+              if (patch.root > blend_weight_t {})
+                v.wind = static_cast<std::uint8_t> (
+                  v.wind * (1.f - patch.root.numerical_value_in (one)));
+              v.fogged = (v.fogged & 1) | mesh.coat_roughness[id];
+              if (detail) {
+                using D = render::SurfaceDetail;
+                const auto kind = hiker_model::surfaces[id];
+                v.flutter = static_cast<std::uint8_t> (
+                  kind == D::Plain ? D::Solid : kind);
+                if (kind != D::Plain) {
+                  if (kind == D::Skin) {
+                    v.surface.metallic = patch.transmission;
+                    auto& rough = v.surface.roughness;
+                    rough -= std::min (rough, patch.oil);
+                  }
+                  const auto film = surface_water (k, kind, unit_direction (n));
+                  v.lit = static_cast<std::uint8_t> (
+                    2.5f + 253.f * film.numerical_value_in (one));
+                }
+              }
+              v.u = patch.u.numerical_value_in (one);
+              v.v = patch.v.numerical_value_in (one);
             });
 
     dl.pop ();
     if (stream) {
       // The visible groups make only a handful of contiguous ranges.
-      // Keep every vertex at its original index: a rider stowing the
-      // pack never shifts the rest of the pose in the motion buffer.
-      static_assert (visible.size () <= 32);
+      // The slot of a visible vertex stays fixed throughout the shot.
+      // Never compare two different layouts for motion vectors.
+      static_assert (visible.size () < 32);
       std::array<render::DrawList::Run, visible.size ()> runs {};
       std::size_t count = 0;
-      std::uint32_t mask = 0;
+      std::uint32_t mask = compact ? (1u << 31) : 0;
+      std::size_t end = 0;
       for (std::size_t i = 0; i < visible.size (); ++i) {
         if (const auto* part = visible[i]) {
           mask |= 1u << i;
+          end = std::max (end, slot (part->first_vertex) + part->vertex_count);
           const auto first = part->first_triangle * 3;
-          if (!count || runs[count - 1].first + runs[count - 1].count != first)
+          if (!count ||
+              runs[count - 1].first + runs[count - 1].count != first) {
+            runs[count].texture = detail;
             runs[count++].first = first;
+          }
           runs[count - 1].count += part->triangle_count * 3;
         }
       }
-      // Skates and skis occupy the end of the stream. Omit
-      // unused trailing vertices without reindexing any visible part.
-      const auto end = k.skis     ? mesh.vertices.size ()
-                       : k.skates ? hiker_model::skis.first_vertex
-                                  : hiker_model::skates.first_vertex;
       if (stream->m_renderer.draw_deformed ({ std::span (packed).first (end),
-                                              mesh.corners,
+                                              corners,
                                               std::span (runs).first (count),
                                               dl.origin (),
                                               mask },
                                             id))
         return;
     }
+    if (detail)
+      dl.set_texture (detail);
     for (const auto* part : visible)
       if (part)
         dl.append_triangles (
           packed,
-          std::span (mesh.corners)
-            .subspan (part->first_triangle * 3, part->triangle_count * 3));
+          std::span (corners).subspan (part->first_triangle * 3,
+                                       part->triangle_count * 3));
+    if (detail)
+      dl.set_texture (nullptr);
   }
 }

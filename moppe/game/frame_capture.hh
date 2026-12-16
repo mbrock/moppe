@@ -5,6 +5,7 @@
 #ifndef MOPPE_GAME_FRAME_CAPTURE_HH
 #define MOPPE_GAME_FRAME_CAPTURE_HH
 
+#include <moppe/game/atmosphere.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/video.hh>
 #include <moppe/platform/platform.hh>
@@ -16,9 +17,11 @@
 #include <string>
 
 namespace moppe::game {
+  class Soundtrack;
   class FrameCapture {
   public:
     explicit FrameCapture (std::string screenshot_path);
+    ~FrameCapture ();
 
     // A launch told to record itself: MOPPE_VIDEO names the file, and
     // beside it MOPPE_VIDEO_SECONDS how long the video runs before the
@@ -52,6 +55,11 @@ namespace moppe::game {
     // The host must leave its audio device closed for the entire take.
     bool video_audio () const noexcept {
       return m_video_plan && m_video_plan->audio;
+    }
+
+    // Whether the last before_frame queued an image for the encoder.
+    bool took_video_frame () const noexcept {
+      return m_took_video_frame;
     }
 
     // Captures and recordings draw each frame they are given however long
@@ -96,7 +104,8 @@ namespace moppe::game {
                        const FrameView& frame,
                        seconds_t play_time,
                        proportion_t sun_height,
-                       bool opening_active);
+                       bool opening_active,
+                       const Soundscape& audio = {});
     // After the frame: a launch whose still is taken quits.
     void after_frame (bool still_taken, platform::Audio& source);
 
@@ -105,7 +114,9 @@ namespace moppe::game {
 
     // Hands this frame to the video being recorded, if it is one of the
     // frames the video takes.
-    void record_frame (render::Renderer& r, bool opening_active);
+    void record_frame (render::Renderer& r,
+                       bool opening_active,
+                       const Soundscape& audio);
 
     std::string next_clip_path ();
 
@@ -131,6 +142,8 @@ namespace moppe::game {
     std::string m_snapshot_directory;
     int m_snapshot_count = 0;
     VideoRecorder m_video;
+    std::unique_ptr<Soundtrack> m_audio;
+    bool m_took_video_frame = false;
     std::optional<VideoPlan> m_video_plan = plan_video ();
 #ifndef __EMSCRIPTEN__
     std::unique_ptr<std::FILE, decltype (&std::fclose)> m_pcm { nullptr,

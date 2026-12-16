@@ -64,8 +64,23 @@ namespace moppe::nhal::core {
       m_casters.push_back ({ mesh, model });
   }
 
+  void ShadowPass::record_skin (const render::ShadowSkin& skin,
+                                const NhalMesh* topology) {
+    m_skins.push_back ({ topology,
+                         m_frame.device ().upload (skin.positions),
+                         skin.model,
+                         { skin.runs.begin (), skin.runs.end () } });
+  }
+
+  void ShadowPass::record_proxy (const NhalMesh& mesh,
+                                 const render::MeshTransform& model) {
+    if (m_frame.trace_enabled ())
+      m_rays.add (mesh.rays, model);
+  }
+
   void ShadowPass::clear_casters () {
     m_casters.clear ();
+    m_skins.clear ();
     m_rays.clear ();
   }
 
@@ -140,7 +155,9 @@ namespace moppe::nhal::core {
         draw_mesh_casters (caster_block,
                            cascade.focus_light_view_proj,
                            cascade.focus,
-                           x == 0 ? &close.focus_light_view_proj : nullptr);
+                           x == 0 && inset.window[3] <= 6.f
+                             ? &close.focus_light_view_proj
+                             : nullptr);
     };
     for (std::size_t c = 0; c < cascades; ++c)
       draw (params.cascades[c], c, c * shadow_size, shadow_size);
@@ -148,6 +165,7 @@ namespace moppe::nhal::core {
     draw (close, Shadow::near, 2 * shadow_size, shadow_inset_width);
     device.end_render_pass ();
     m_casters.clear ();
+    m_skins.clear ();
 
     if (do_refresh) {
       m_cached_far = params.cascades[Shadow::far];
@@ -165,11 +183,24 @@ namespace moppe::nhal::core {
                                       const Mat4& focus_light,
                                       const position_t& focus,
                                       const Mat4* inset) {
-    if (m_casters.empty ())
+    if (m_casters.empty () && m_skins.empty ())
       return;
     Device& device = m_frame.device ();
     device.set_pipeline (m_mesh);
     device.set_buffer (0, caster_block);
+    for (const auto& skin : m_skins) {
+      shaders::mesh_shadow::Draw draw {};
+      draw.model = matrix (skin.model.relative_to (position_value (focus)));
+      draw.normal_x[3] = 1.f; // tightly packed positions
+      device.set_buffer (1, skin.positions);
+      device.set_uniforms (2, draw);
+      for (const auto& run : skin.runs)
+        device.draw_indexed (skin.topology->indices,
+                             skin.topology->index_type,
+                             run.count,
+                             1,
+                             run.first);
+    }
     for (const Caster& c : m_casters) {
       const auto rel_model = c.model.relative_to (position_value (focus));
       if (!c.mesh->bounds.visible (focus_light * rel_model))

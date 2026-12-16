@@ -76,6 +76,16 @@ namespace moppe::game {
   // from the shoulders `k` stands with.
   position_t rod_hand (const AvatarSkeleton& k, radians_t raise);
 
+  // Match the palms to the actual cork and the transverse reel knob.
+  // Compute after placing the casting wrist. Works at the tiller too.
+  struct RodGrips {
+    HandPose cork;
+    HandPose crank;
+  };
+
+  RodGrips
+  rod_grips (const AvatarSkeleton& k, const RodPose& rod, bool at_helm = false);
+
   // The left hand follows the same crank that is drawn on the reel.
   position_t
   reel_handle (const AvatarSkeleton& k, const RodPose& rod, seconds_t time);

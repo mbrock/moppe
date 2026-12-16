@@ -1,4 +1,5 @@
 #include <moppe/game/avatar.hh>
+#include <moppe/game/player_render.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_seat.hh>
 #include <moppe/game/sauna_site.hh>
@@ -21,11 +22,13 @@ MOPPE_TEST (sauna_bench_is_recognised_across_a_seam) {
   MOPPE_CHECK (on_sauna_bench (visit, hut, period));
   visit.seat += position (Vec3 (0, 0, 10)).delta_from_zero ();
   MOPPE_CHECK (!on_sauna_bench (visit, hut, period));
-  const auto start = .12f * proportion[one];
-  MOPPE_CHECK (!show_place_rest (visit, start));
-  visit.transfer = PlaceRest::Transfer::ledge;
-  MOPPE_CHECK (show_place_rest (visit, start));
-  MOPPE_CHECK (!show_place_rest (visit, {}));
+  PlayerRest actor { .place_rest = visit,
+                     .place_rest_load = .12f * proportion[one] };
+  MOPPE_CHECK (actor.on_seat ());
+  actor.place_rest.transfer = PlaceRest::Transfer::ledge;
+  MOPPE_CHECK (actor.on_seat ());
+  actor.place_rest_load = {};
+  MOPPE_CHECK (!actor.on_seat ());
 }
 
 MOPPE_TEST (sauna_bench_can_reverse_midway_down) {

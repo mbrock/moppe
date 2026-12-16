@@ -94,6 +94,8 @@ def build():
     m = {name: material(name, c, emit=name in ("tail_light", "reflector"),
                         **FINISH[name])
          for name, c in PALETTE.items()}
+    m["pine"]["moppe_surface"] = "wood"
+    m["steel"]["moppe_surface"] = "metal"
 
     wheels(coll, m)
     body(coll, m)

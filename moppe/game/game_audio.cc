@@ -1,3 +1,4 @@
+#include <moppe/game/camp.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/sauna_ladder.hh>
 #include <moppe/gfx/signal.hh>
@@ -10,6 +11,22 @@ namespace moppe::game {
     const auto feet = session ().subject_position ();
     const auto ear = at_height (plan (feet), y_of (feet) + 1.5f * u::m);
     const auto period = places_period ();
+    // Only the close sounds of our own body recede as the camera
+    // pulls away. Keep the environment centred on the walker.
+    const auto camera = frame.camera.position;
+    const auto ray = terrain::nearest_image (ear, camera, period) - camera;
+    const meters_t distance = ray.magnitude ();
+    const auto range = scalar_value (distance / (6.f * u::m));
+    const auto gain =
+      (1.f - smoothstep (.4f, 4.f, range)) / std::sqrt (1.f + range * range);
+    const auto side =
+      dot (ray.numerical_value_in (u::m), direction_value (frame.camera.right));
+    scene.wearer = { gain * proportion[one],
+                     side / std::max (2.f, meters_value (distance)) *
+                       control_signal[one] };
+    scene.body = logic ().m_body.pose ();
+    scene.underwater = frame.visibility.underwater;
+
     const auto source = [&] (position_t at, meters_t reach) {
       const auto ray = terrain::nearest_image (at, ear, period) - ear;
       const meters_t distance = ray.magnitude ();
@@ -163,15 +180,34 @@ namespace moppe::game {
       if (pan.gain > scene.sizzle.gain)
         scene.sizzle = pan;
     };
+    const auto& camp = logic ().m_camp;
+    const auto hearth = [&] (position_t place, proportion_t burn) {
+      auto fire = source (place, 14.f * u::m);
+      fire.gain *= burn.numerical_value_in (one);
+      if (fire.gain > scene.fire.gain)
+        scene.fire = fire;
+    };
+    if (camp.fire)
+      hearth (camp.hearth, fire_burn (camp, logic ().m_total_time));
+    if (camp.steam_contact) {
+      const auto age = steam_age (camp, logic ().m_total_time);
+      if (age >= -pour_flight && age < 4.f * u::s) {
+        scene.stones = source (camp.hot_stones, 12.f * u::m);
+        scene.steam_age = age;
+      }
+    }
     if (const auto& pan = logic ().m_camp.pan; pan.on)
       fry (pan.place,
            seconds_between (logic ().m_total_time, pan.since),
            pan.turn_at);
-    for (const auto& peer : m_company.snapshots ())
+    for (const auto& peer : m_company.snapshots ()) {
+      if (peer.hearth_laid && peer.fire_burn > proportion_t {})
+        hearth (peer.hearth, peer.fire_burn);
       if (peer.pan_on && peer.pan_cooked < 1.f * proportion[one])
         fry (peer.pan_place,
              Pan::frying * peer.pan_cooked.numerical_value_in (one),
              Pan::auto_turn);
+    }
     return scene;
   }
 }

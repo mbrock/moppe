@@ -87,6 +87,8 @@ namespace moppe::game {
     // Fog stays mostly sky-blue. Directional warmth is added in the
     // shaders only when looking toward the sun.
     read_sky (logic);
+    logic.m_sun_above_horizon =
+      std::max (0.f, direction_value (m_sky.sun)[1]) * proportion[one];
     // By night the haze keeps the sky's own dark blue, and an overcast
     // greys only as far as there is light to grey it.
     const scale_factor_t lit =

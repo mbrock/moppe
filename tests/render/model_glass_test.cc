@@ -41,6 +41,7 @@
 #include <tests/test.hh>
 
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
@@ -51,9 +52,11 @@ namespace {
 
   void check_packing (const game::model_mesh::Mesh& mesh,
                       const game::model_mesh::PaintStyle* style = nullptr) {
+    render::Texture atlas;
+    const auto* detail = mesh.surfaces ? &atlas : nullptr;
     render::DrawList dl;
-    game::model_mesh::record (dl, mesh, false, style);
-    const auto packed = game::model_mesh::prepare (mesh, style);
+    game::model_mesh::record (dl, mesh, false, style, {}, detail);
+    const auto packed = game::model_mesh::prepare (mesh, style, detail);
     MOPPE_CHECK (dl.vertices ().size () == mesh.triangle_count * 3);
     MOPPE_CHECK (packed.indices.size () == dl.vertices ().size ());
     MOPPE_CHECK (packed.runs.size () == dl.runs ().size ());
@@ -188,6 +191,81 @@ MOPPE_TEST (farm_relief_is_local_to_its_paint_and_ignores_world_placement) {
     }
   }
   MOPPE_CHECK (found);
+}
+
+MOPPE_TEST (material_detail_leaves_foliage_relief_and_film_intact) {
+  using render::SurfaceDetail;
+  render::Texture texture;
+  render::DrawList dl;
+  dl.flutter (.4f * proportion[one]);
+  dl.set_texture (&texture);
+  dl.surface_detail (SurfaceDetail::Leather);
+  MOPPE_CHECK (dl.pack_vertex ({}).flutter == 102);
+  dl.material (.3f, .5f, .1f);
+  MOPPE_CHECK (dl.pack_vertex ({}).flutter ==
+               static_cast<uint8_t> (SurfaceDetail::Leather));
+  dl.set_texture (&texture, true);
+  dl.surface_detail (SurfaceDetail::Twill);
+  MOPPE_CHECK (dl.pack_vertex ({}).flutter == 255);
+  dl.set_texture (&texture);
+  MOPPE_CHECK (dl.pack_vertex ({}).flutter == 0);
+  dl.worn (.6f);
+  dl.surface_detail (SurfaceDetail::Solid);
+  MOPPE_CHECK (dl.pack_vertex ({}).lit > 2);
+  dl.set_texture (nullptr);
+  MOPPE_CHECK (dl.pack_vertex ({}).flutter == 0);
+  dl.plain ();
+  MOPPE_CHECK (dl.pack_vertex ({}).flutter == 102);
+}
+
+MOPPE_TEST (assembly_detail_moves_with_the_vehicle_without_splitting_runs) {
+  using render::SurfaceDetail;
+  using namespace game;
+  render::Texture atlas;
+  const auto inspect = [&] (const model_mesh::Mesh& mesh,
+                            SurfaceDetail required) {
+    const auto plain = model_mesh::prepare (mesh);
+    const auto rich = model_mesh::prepare (mesh, nullptr, &atlas);
+    MOPPE_CHECK (plain.runs.size () == rich.runs.size ());
+    MOPPE_CHECK (rich.indices.size () == plain.indices.size ());
+    for (const auto& run : rich.runs)
+      MOPPE_CHECK (run.texture == &atlas);
+
+    render::DrawList placed;
+    placed.translate (1500, 40, 2600);
+    placed.rotate (41.0f * u::deg, 0, 1, 0);
+    model_mesh::record (placed, mesh, false, nullptr, {}, &atlas);
+    MOPPE_CHECK (placed.vertices ().size () == rich.indices.size ());
+    bool found = false;
+    for (std::size_t i = 0; i < rich.indices.size (); ++i) {
+      const auto& v = rich.vertices.at (rich.indices[i]);
+      const auto& original = plain.vertices.at (plain.indices[i]);
+      const auto& other = placed.vertices ()[i];
+      MOPPE_CHECK (v.wind == original.wind && v.lit == original.lit);
+      MOPPE_CHECK (v.flutter != 0 && v.flutter == other.flutter);
+      MOPPE_CHECK (v.u == other.u && v.v == other.v);
+      MOPPE_CHECK (std::isfinite (v.u) && std::isfinite (v.v));
+      if (v.flutter != static_cast<uint8_t> (required))
+        continue;
+      found |= required == SurfaceDetail::Solid || v.u != 0.f || v.v != 0.f;
+      if (required == SurfaceDetail::Wood && v.ny > .98f)
+        MOPPE_CHECK_NEAR (
+          v.v * meters_value (render::surface_period (required)), v.pz, .0001f);
+    }
+    MOPPE_CHECK (found);
+    MOPPE_CHECK (placed.pack_vertex ({}).flutter == 0);
+  };
+  inspect (bike_model::chassis, SurfaceDetail::Leather);
+  inspect (caddy_model::seats, SurfaceDetail::Twill);
+  inspect (caddy_model::seats, SurfaceDetail::Leather);
+  inspect (caddy_model::wheel, SurfaceDetail::Metal);
+  inspect (trailer_model::body, SurfaceDetail::Wood);
+  inspect (trailer_model::body, SurfaceDetail::Solid);
+  const auto glass = model_mesh::prepare (caddy_model::glass, nullptr, &atlas);
+  // The seals are opaque. The clear panes still draw last.
+  MOPPE_CHECK (!glass.runs.empty () && glass.runs.back ().state.glass);
+  for (const auto& run : glass.runs)
+    MOPPE_CHECK (!run.texture);
 }
 
 MOPPE_TEST (exported_vehicles_carry_baked_ambient_occlusion) {

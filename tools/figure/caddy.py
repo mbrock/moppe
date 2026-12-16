@@ -365,6 +365,11 @@ def build():
         M[name] = make_material(name, **spec)
     M["paint"]["moppe_repaint"] = "body"
     M["steel"]["moppe_repaint"] = "rim"
+    M["seat"]["moppe_surface"] = "leather"
+    M["seat_insert"]["moppe_surface"] = "twill"
+    M["canvas"]["moppe_surface"] = "canvas"
+    M["headliner"]["moppe_surface"] = "linen"
+    M["steel"]["moppe_surface"] = "metal"
 
     body = assembly("body", coll, V((0, 0, 0)), mesh="body")
     shell = Shell()

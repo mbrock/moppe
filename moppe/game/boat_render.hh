@@ -35,7 +35,8 @@ namespace moppe::game {
                     seconds_t time = 0.0f * u::s,
                     std::optional<Outfit> passenger = std::nullopt,
                     const AvatarCustomization* passenger_avatar = nullptr,
-                    bool passenger_headless = false);
+                    bool passenger_headless = false,
+                    const BodyPose& vitals = {});
 
   // Where the boat's stern passed and how fast, kept a few seconds so
   // that its wake can be drawn spreading behind it on the water.

@@ -13,6 +13,7 @@ namespace moppe::game {
     constexpr int width = Cloth::columns;
     constexpr int height = Cloth::rows;
     constexpr int count = width * height;
+    // Two trunk, six pack, eight limb and eight machine capsules.
     constexpr int max_contacts = 24;
     constexpr meters_t lock_length = .35f * u::m;
     const direction_t down = unit_direction (Vec3 (0, -1, 0));
@@ -60,20 +61,23 @@ namespace moppe::game {
       auto back = (.101f + .126f * sweep + .048f * skirt) * u::m;
       if (pack) {
         const auto arc = sweep * 1.32f * u::rad;
-        y = (.101f - .093f * sweep * sweep * sweep -
-             .083f * std::max (0, row - 4)) *
+        y = (.101f - .086f * sweep - .079f * sweep * sweep -
+             .078f * std::max (0, row - 4)) *
             u::m;
-        back = (.101f + .328f * libm::sin (arc)) * u::m;
+        // Extra cloth over the carry loop. The cut needs enough
+        // rise to keep the middle above it during a strap hoist.
+        const auto middle = std::max (0.f, 1.f - 2.25f * square);
+        y += .034f * u::m * middle * (4.f * sweep * (1.f - sweep));
+        back = (.101f + .253f * libm::sin (arc)) * u::m;
       }
       // Wrap forward around the sleeve caps, gathering the outer
       // panels beside the bag before flaring them below the belt.
       y += square *
            (-.021f - .085f * sweep + .151f * skirt - .023f * square * square) *
            u::m;
-      back +=
-        pleat - square *
-                  (.157f + (pack ? .035f : -.053f) * sweep - .067f * skirt) *
-                  u::m;
+      back += pleat -
+              square *
+                (.157f - (pack ? .004f : .053f) * sweep - .067f * skirt) * u::m;
       return displacement (x * scalar_value (u), y, -back);
     }
 
@@ -137,23 +141,29 @@ namespace moppe::game {
           const auto pivot = local (k.chest) + along (spine, .15f * u::m) +
                              along (up, k.pack_lift);
           const auto lid =
-            pivot - along (rise, .027f * u::m) - along (face, .237f * u::m);
+            pivot - along (rise, .059f * u::m) - along (face, .210f * u::m);
           const auto top = lid - along (rise, .065f * u::m);
           const auto low =
-            pivot - along (rise, .453f * u::m) - along (face, .25f * u::m);
-          add (lid - along (across, .126f * u::m),
-               lid + along (across, .126f * u::m),
-               .122f * u::m);
+            pivot - along (rise, .435f * u::m) - along (face, .232f * u::m);
+          add (lid - along (across, .117f * u::m),
+               lid + along (across, .117f * u::m),
+               .118f * u::m);
+          // The carry loop stands above the middle of the lid.
+          // A narrow loop can pass between adjacent particles.
+          // Support the full span of cloth bridging those samples.
+          const auto crown =
+            pivot - along (rise, .008f * u::m) - along (face, .214f * u::m);
+          add (crown - along (across, .064f * u::m),
+               crown + along (across, .064f * u::m),
+               .094f * u::m);
           for (int side : { -1, 1 }) {
-            const auto pocket = along (across, side * .11f * u::m);
-            add (top + pocket, low + pocket, .145f * u::m);
+            const auto pocket = along (across, side * .108f * u::m);
+            add (top + pocket, low + pocket, .129f * u::m);
           }
-          add (top - along (face, .038f * u::m),
-               low - along (face, .035f * u::m),
-               .154f * u::m);
-          add (low - along (across, .17f * u::m),
-               low + along (across, .17f * u::m),
-               .098f * u::m);
+          add (top - along (face, .015f * u::m), low, .130f * u::m);
+          add (low - along (across, .153f * u::m),
+               low + along (across, .153f * u::m),
+               .09f * u::m);
         }
         for (int i = 0; i < 2; ++i) {
           add (local (k.shoulder[i]), local (k.elbow[i]), .083f * u::m);

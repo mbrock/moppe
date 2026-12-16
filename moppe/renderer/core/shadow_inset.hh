@@ -58,21 +58,26 @@ namespace moppe::nhal::core {
   }
 
   inline ShadowInset shadow_inset (const render::ShadowCascade& near,
-                                   position_t camera) {
+                                   position_t camera,
+                                   scale_factor_t zoom = 6.f *
+                                                         scale_factor[one]) {
     // Crop the very same light rays, keeping depth unchanged. Six
     // texels per near texel on both axes makes a 26.7 x 53.3 m window
     // at 26 mm/texel. Moving by whole texels keeps both grids locked.
     const Vec3 eye = near.focus_light_view_proj.transform_point (
       displacement_value (camera - near.focus));
-    const auto snap = [] (magnitude_t x) {
-      constexpr pixels_t grid = (shadow_size * 0.5f) * u::px;
+    // At higher magnification step by six fine texels, not a whole
+    // coarse texel. Otherwise the transition band can jump past an
+    // object in one frame as the camera dollies in.
+    const auto snap = [zoom] (magnitude_t x) {
+      const pixels_t grid =
+        (shadow_size * .5f * zoom.numerical_value_in (one) / 6.f) * u::px;
       const pixels_t at = std::round (pixels_value (x * grid)) * u::px;
       return at / grid;
     };
     const magnitude_t x = snap (eye[0] * one);
     const magnitude_t y = snap (eye[1] * one);
-    constexpr scale_factor_t zoom = 6.0f * scale_factor[one];
-    constexpr scale_factor_t width =
+    const scale_factor_t width =
       zoom * float (shadow_size) / float (shadow_inset_width);
     const Vec3 scale (
       width.numerical_value_in (one), zoom.numerical_value_in (one), 1.0f);
@@ -85,6 +90,37 @@ namespace moppe::nhal::core {
                   scale[0],
                   scale[1] },
     };
+  }
+
+  // Concentrate the same texel budget on a portrait. Centre the
+  // smaller window on the subject in front of the lens so looking
+  // across the light still covers both shoulders. Quantize zoom as
+  // well as translation to keep the crop registered to the near map.
+  inline int shadow_detail_level (const render::FrameParams& frame) {
+    const auto focal = std::abs (frame.proj.at (1, 1));
+    // With a measured range we can keep a 1.48 m wide window on
+    // a face even while the eye moves metres. Choose the grid by
+    // lens alone, so pulling back never resamples the silhouette.
+    if (frame.subject_distance > 0.f * u::m &&
+        frame.subject_distance <= 6.f * u::m && focal >= 4.f)
+      return static_cast<int> (
+        std::clamp (std::floor (focal * 1.45f), 1.f, 18.f));
+    return static_cast<int> (std::clamp (std::floor (focal * .6f), 1.f, 6.f));
+  }
+
+  inline ShadowInset portrait_inset (const render::ShadowCascade& near,
+                                     const render::FrameParams& frame) {
+    const auto level = shadow_detail_level (frame);
+    if (level == 1)
+      return shadow_inset (near, frame.camera_pos);
+    const auto distance = frame.subject_distance > 0.f * u::m &&
+                              frame.subject_distance <= 6.f * u::m
+                            ? frame.subject_distance
+                            : 2.5f * u::m;
+    const auto centre =
+      frame.camera_pos +
+      quantity_cast<isq::position_vector> (along (frame.cam_forward, distance));
+    return shadow_inset (near, centre, 6.f * level * scale_factor[one]);
   }
 }
 

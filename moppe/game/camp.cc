@@ -3,6 +3,7 @@
 #include <moppe/game/fishing.hh>
 #include <moppe/game/hens.hh>
 #include <moppe/game/sprites.hh>
+#include <moppe/game/walker_render.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/ground_contact.hh>
 
@@ -122,6 +123,17 @@ namespace moppe::game {
     // The level way round the up axis `a` turns from east toward south.
     direction_t compass (radians_t a) {
       return unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+    }
+
+    // Take the short arc in yaw, even arriving facing exactly into
+    // the hammock. A linear blend of opposing headings would flip.
+    direction_t turn (direction_t a, direction_t b, proportion_t t) {
+      const auto v = direction_value (a);
+      const auto w = direction_value (b);
+      const auto angle =
+        std::atan2 (v[0] * w[2] - v[2] * w[0], dot (v, w)) * u::rad;
+      return compass (std::atan2 (v[2], v[0]) * u::rad +
+                      angle * t.numerical_value_in (one));
     }
 
     // The hung hammock's geometry: a parabola between the two points where
@@ -418,22 +430,9 @@ namespace moppe::game {
     // left hanging elsewhere.
     if (camp.place_rest.kind != PlaceRest::Kind::none)
       return {};
-    const auto settling =
-      (camp.resting ? 2.92f : 1.95f) * u::s *
-      (1.f - .77f * camp.rest_progress.numerical_value_in (one));
-    const seconds_t since = seconds_between (now, camp.rest_time);
-    if (!std::isfinite (seconds_value (since)))
-      return camp.resting ? whole : 0.0f * proportion[one];
-    // Each gesture already has its own ease. Ramp the speed at the ends
-    // only, so sitting and swinging both legs are not rushed in between.
-    const auto t =
-      std::clamp ((since / settling).numerical_value_in (one), 0.f, 1.f);
-    const auto end = std::min (t, 1.f - t);
-    const auto ramp = end < .14f ? end * end / .28f : end - .07f;
-    const auto progress = (t < .5f ? ramp / .86f : 1.f - ramp / .86f);
-    const auto eased =
-      mix (camp.rest_progress, whole, progress * proportion[one]);
-    return camp.resting ? eased : whole - eased;
+    return rest_transfer (camp,
+                          seconds_between (now, camp.rest_time),
+                          (camp.resting ? 2.92f : 1.95f) * u::s);
   }
 
   std::vector<HammockTie>
@@ -897,7 +896,8 @@ namespace moppe::game {
   static HoldPose sleeper (const HammockSite& site,
                            radians_t swing,
                            const direction_t& gaze,
-                           seconds_t time) {
+                           seconds_t time,
+                           const BodyPose& vitals) {
     using namespace camp_parts;
     const Shape s = shape_of (site, whole, swing);
     const meters_t span = length_of (s.run);
@@ -908,9 +908,10 @@ namespace moppe::game {
     const direction_t headward = s.tangent (at + 0.06f * proportion[one]);
     const direction_t right = unit_of (cross (headward, facing));
     const meters_t breath =
-      0.006f * u::m * std::sin (seconds_value (time) * 1.3f);
+      0.006f * u::m * scalar_value (breathing_wave (vitals, time));
 
     HoldPose hold;
+    hold.body = vitals;
     hold.wearing_pack = false;
     hold.relax[0] = hold.relax[1] = .82f * blend_weight[one];
     hold.facing = facing;
@@ -946,10 +947,98 @@ namespace moppe::game {
   AvatarSkeleton pose_resting (const HammockSite& site,
                                radians_t swing,
                                const direction_t& gaze,
-                               seconds_t time) {
-    auto body = pose_holding (sleeper (site, swing, gaze, time));
+                               seconds_t time,
+                               const BodyPose& vitals) {
+    auto body = pose_holding (sleeper (site, swing, gaze, time, vitals));
     body.eyes_closed = 1.f * blend_weight[one];
     return body;
+  }
+
+  namespace camp_parts {
+    // Roll the wrist around the horizontal loop as the bag comes
+    // off the shoulder. The forearm leads over the lid on release.
+    // On a long approach keep the pack with the hand until the
+    // traveller is close enough to set it down.
+    void carry_pack (HoldPose& h,
+                     int arm,
+                     AvatarSkeleton::Pack& bag,
+                     proportion_t weight,
+                     proportion_t swing,
+                     meters_t clearance,
+                     proportion_t tuck = {},
+                     radians_t tip = {}) {
+      // Lead with the elbow before taking the load and let it
+      // settle last. A sideways pole can align with the strap on
+      // release and throw the elbow inside out as it passes.
+      const auto right = unit_of (cross (h.up, h.facing));
+      const auto side = arm ? right : -right;
+      // Tuck in to turn the pack lengthwise between hip and armrest.
+      const auto lead = side * .4f + h.facing * .9f - h.up;
+      const auto inside = h.facing * .11f - side * 1.86f - h.up;
+      h.elbow_pole[arm] = mix (
+        h.elbow_pole[arm], direction_value (mix (lead, inside, tuck)), swing);
+      if (weight <= proportion_t {})
+        return;
+      const auto wrist = h.wrist[arm];
+      const auto open = h.relax[arm];
+      const auto pitch = tip - .12f * u::rad;
+      const auto fingers =
+        -bag.forward * libm::cos (pitch) - bag.up * libm::sin (pitch);
+      const auto knuckles =
+        bag.up * libm::cos (pitch) - bag.forward * libm::sin (pitch);
+      h.grasp (arm, bag.handle (), { fingers, knuckles });
+      const auto span = h.wrist[arm] - held_shoulder (h, arm);
+      constexpr auto limit =
+        .984f * (avatar_size::upper_arm + avatar_size::forearm);
+      if (span.magnitude () > limit) {
+        const auto offset =
+          shift (along (direction_of (span), span.magnitude () - limit));
+        bag.centre -= offset * weight.numerical_value_in (one);
+        h.wrist[arm] -= offset;
+      }
+      const auto arc = 4.f * weight.numerical_value_in (one) *
+                       (whole - weight).numerical_value_in (one);
+      h.wrist[arm] = mix (wrist, h.wrist[arm], weight) +
+                     shift (along (h.facing, .043f * arc * u::m) +
+                            along (world_up, clearance * arc));
+      h.relax[arm] = mix (open, .09f * blend_weight[one], weight);
+    }
+
+    void ease_hand (AvatarSkeleton& pose,
+                    int i,
+                    const HandPose& goal,
+                    proportion_t weight) {
+      if (weight <= proportion_t {})
+        return;
+      const auto side = unit_of (cross (pose.chest_up, pose.chest_forward));
+      const auto forearm = direction_of (pose.wrist[i] - pose.elbow[i]);
+      const auto outward = square_off (i ? side : -side, forearm);
+      const auto free_back = length2 (direction_value (outward)) > 1e-6f
+                               ? unit_of (outward)
+                               : unit_of (square_off (pose.chest_up, forearm));
+      const auto from = pose.hand[i].value_or (HandPose { forearm, free_back });
+      const auto fingers = unit_of (mix (from.fingers, goal.fingers, weight));
+      const auto back = mix (from.knuckles, goal.knuckles, weight);
+      pose.hand[i] = HandPose { fingers, unit_of (square_off (back, fingers)) };
+    }
+
+    void slip_straps (AvatarSkeleton& pose,
+                      const AvatarSkeleton& standing,
+                      proportion_t release,
+                      proportion_t carry) {
+      release_shoulders (pose, standing, whole - release);
+      pose.strap_pull = mix (standing.strap_pull, meters_t {}, release);
+      pose.scarf_pitch = mix (standing.scarf_pitch, radians_t {}, release);
+      pose.scarf_sway = mix (standing.scarf_sway, radians_t {}, release);
+      for (int i = 0; i < 2; ++i) {
+        const auto gripping = pose.hand[i];
+        pose.hand[i].reset ();
+        if (standing.hand[i])
+          ease_hand (pose, i, *standing.hand[i], whole - release);
+        if (gripping)
+          ease_hand (pose, i, *gripping, carry);
+      }
+    }
   }
 
   AvatarSkeleton pose_settling (const HammockSite& site,
@@ -979,18 +1068,18 @@ namespace moppe::game {
               .height -
             height_of (footing.origin)
         : height_of (walker.position);
-    const auto base = at_height (plan (luggage), ground + .284f * u::m);
-    const auto parked = unit_of (-entry + way * .37f);
+    const auto base = at_height (plan (luggage), ground + .268f * u::m);
+    const auto seated = unit_of (entry - way * .46f);
     if (load >= whole) {
-      auto body = pose_resting (site, swing, gaze, time);
-      body.loose_pack = AvatarSkeleton::Pack { base, parked, world_up };
+      auto body = pose_resting (site, swing, gaze, time, walker.body);
+      body.loose_pack = AvatarSkeleton::Pack { base, seated, world_up };
       return body;
     }
     const auto standing = pose_avatar (walker, time, false, footing);
     if (load <= proportion_t {})
       return standing;
     const auto s = shape_of (site, load, swing);
-    const auto lying = sleeper (site, swing, gaze, time);
+    const auto lying = sleeper (site, swing, gaze, time, walker.body);
     const auto stage = [load] (auto start, auto end) {
       return band (start * proportion[one], end * proportion[one], load);
     };
@@ -1001,7 +1090,6 @@ namespace moppe::game {
     const auto sit = stage (.085f, .435f);
     const auto swivel = stage (.403f, .805f);
     const auto recline = stage (.485f, .99f);
-    const auto seated = unit_of (entry - way * .46f);
     const auto seated_right = unit_of (cross (world_up, seated));
     const auto lifting_hand =
       dot (direction_value (way), direction_value (seated_right)) > 0.f ? 1 : 0;
@@ -1009,22 +1097,13 @@ namespace moppe::game {
     // out the hand reaches the strap before the bag starts to rise.
     const auto stoop = as_share (stage (.185f, .348f) * stage (.498f, .377f));
     const auto reach = stoop.numerical_value_in (one);
-    // Take the short arc in yaw, even arriving facing exactly into
-    // the hammock. A linear blend of opposing headings would flip.
-    const auto turn = [] (direction_t a, direction_t b, proportion_t t) {
-      const auto v = direction_value (a);
-      const auto w = direction_value (b);
-      const auto angle =
-        std::atan2 (v[0] * w[2] - v[2] * w[0], dot (v, w)) * u::rad;
-      return compass (std::atan2 (v[2], v[0]) * u::rad +
-                      angle * t.numerical_value_in (one));
-    };
     const auto level =
       turn (turn (standing.forward, seated, stage (0.f, .32f)), -way, swivel);
     const auto seat =
       s.centre (.477f * proportion[one]) +
       shift (along (entry, .254f * u::m) + along (s.up, .153f * u::m));
     HoldPose h;
+    h.body = walker.body;
     h.pelvis =
       mix (mix (standing.pelvis, seat, sit), lying.pelvis, stage (.42f, .87f)) +
       shift (along (world_up, (.028f * arc (swivel) - .044f * reach) * u::m) +
@@ -1047,20 +1126,22 @@ namespace moppe::game {
     // Swing the bag around the shoulder on the side nearest the head
     // of the bed. Its roll reaches the ground just as the hand lets go.
     const auto lower = stage (.046f, .368f);
-    const auto loose = stage (.035f, .358f);
     const auto back = h.pelvis + shift (along (h.up, .275f * u::m) -
-                                        along (level, .26f * u::m));
-    const auto centre = mix (back, base, lower) +
-                        shift (along (way, .185f * u::m * arc (lower)) +
-                               along (entry, .132f * u::m * arc (lower)));
-    // Choose the arc once. The turning shoulders can pass exactly
-    // opposite the parked heading while the bag is already in hand.
-    const auto bag_face = turn (standing.forward, parked, loose);
+                                        along (level, .224f * u::m));
+    const auto outer = lifting_hand ? right : -right;
+    const auto lower_arm = stage (.032f, .156f);
+    const auto around =
+      back + shift (along (outer, .389f * u::m) - along (h.up, .182f * u::m));
+    const auto centre =
+      mix (mix (back, around, lower_arm), base, stage (.148f, .368f));
+    // The lift follows the turning shoulders. Leave the loop
+    // across the palm once the pack is safely on the ground.
+    const auto bag_face = turn (standing.forward, seated, stage (0.f, .32f));
     const auto tip = (.195f * arc (lower)) * u::rad;
     const auto bag_up = world_up * libm::cos (tip) + bag_face * libm::sin (tip);
     const auto bag_front =
       bag_face * libm::cos (tip) - world_up * libm::sin (tip);
-    const auto strap = centre + shift (along (bag_up, .31f * u::m));
+    AvatarSkeleton::Pack pack { centre, bag_front, bag_up };
     const auto looking =
       unit_of (h.facing - h.up * .26f + (way * .44f - world_up * .41f) * reach);
     h.gaze = mix (mix (direction_value (standing.head_forward),
@@ -1110,10 +1191,6 @@ namespace moppe::game {
       h.wrist[i] =
         mix (mix (standing.wrist[i], edge, brace), lying.wrist[i], release) +
         shift (along (world_up, .123f * u::m * arc (release)));
-      if (i == lifting_hand) {
-        const auto carry = as_share (stage (.04f, .16f) * stage (.48f, .37f));
-        h.wrist[i] = mix (h.wrist[i], strap, carry);
-      }
       h.elbow_pole[i] = mix (
         direction_value (outside - level * .48f), lying.elbow_pole[i], release);
       h.relax[i] =
@@ -1121,84 +1198,595 @@ namespace moppe::game {
              lying.relax[i],
              release);
     }
+    const auto carry = as_share (stage (.04f, .16f) * stage (.48f, .37f));
+    carry_pack (h,
+                lifting_hand,
+                pack,
+                carry,
+                as_share (stage (0.f, .097f) * stage (.66f, .455f)),
+                .074f * u::m * stage (.25f, .37f).numerical_value_in (one),
+                {},
+                1.35f * u::rad * stage (.117f, .342f).numerical_value_in (one));
     auto body = pose_holding (h);
+    const auto released = stage (0.f, .14f);
+    slip_straps (body, standing, released, carry);
+    body.eyes_aside = mix (standing.eyes_aside, meters_t {}, released);
     body.eyes_closed =
       stage (.88f, .995f).numerical_value_in (one) * blend_weight[one];
-    body.loose_pack = AvatarSkeleton::Pack { centre, bag_front, bag_up };
+    body.loose_pack = pack;
     return body;
   }
 
-  AvatarSkeleton pose_place_rest (const PlaceRest& rest,
-                                  radians_t gaze_yaw,
-                                  inclination_t gaze_pitch,
-                                  seconds_t time) {
-    using namespace camp_parts;
-    const auto& f_raw = direction_value (rest.forward);
-    const direction_t fwd =
-      length2 (Vec3 (f_raw[0], 0.0f, f_raw[2])) > 1e-6f
-        ? unit_direction (normalized (Vec3 (f_raw[0], 0.0f, f_raw[2])))
-        : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-    const direction_t right = unit_direction (
-      Vec3 (direction_value (fwd)[2], 0.0f, -direction_value (fwd)[0]));
-    const radians_t pitch = gaze_pitch.numerical_value_in (u::rad) * u::rad;
-    const direction_t gaze =
-      unit_of ((fwd * libm::cos (gaze_yaw) - right * libm::sin (gaze_yaw)) *
-                 libm::cos (pitch) +
-               world_up * libm::sin (pitch));
-    const meters_t breath =
-      0.006f * u::m * std::sin (seconds_value (time) * 1.2f);
-
-    HoldPose hold;
-    hold.wearing_pack = false;
-    hold.relax[0] = hold.relax[1] = .82f * blend_weight[one];
-    if (rest.kind == PlaceRest::Kind::bench) {
-      hold.facing = fwd;
-      hold.up = world_up;
-      hold.pelvis = rest.seat + shift (along (world_up, 0.54f * u::m)) +
-                    shift (along (fwd, 0.04f * u::m));
-      hold.lean = -0.06f * u::rad;
-      hold.gaze = direction_value (unit_of (fwd * 0.3f + gaze * 0.7f));
-      hold.head_up = direction_value (world_up);
-      for (int i = 0; i < 2; ++i) {
-        const auto s = i == 0 ? -1.0f : 1.0f;
-        hold.wrist[i] = hold.pelvis + shift (along (fwd, 0.25f * u::m)) +
-                        shift (along (world_up, 0.06f * u::m + breath)) +
-                        shift (along (right, s * 0.17f * u::m));
-        hold.elbow_pole[i] = direction_value (right * s - fwd * 0.35f);
-        hold.ankle[i] = rest.seat + shift (along (world_up, 0.09f * u::m)) +
-                        shift (along (fwd, 0.44f * u::m)) +
-                        shift (along (right, s * 0.14f * u::m));
-        hold.knee_pole[i] = direction_value (fwd + right * (s * 0.18f));
-      }
-      hold.sole = fwd;
-      hold.instep = world_up;
-    } else {
-      // Reclined comfortably on the timber vindskydd sleeping deck, propped to
-      // watch the hearth fire and peak vista ahead.
-      const direction_t back_up = unit_of (-fwd * 0.80f + world_up * 0.60f);
-      const direction_t face_up = unit_of (fwd * 0.60f + world_up * 0.80f);
-      hold.facing = face_up;
-      hold.up = back_up;
-      hold.pelvis = rest.seat + shift (along (world_up, 0.21f * u::m)) -
-                    shift (along (fwd, 0.12f * u::m));
-      hold.lean = 0.18f * u::rad;
-      hold.gaze = direction_value (unit_of (fwd * 0.45f + gaze * 0.55f));
-      hold.head_up = direction_value (unit_of (world_up * 0.85f - fwd * 0.52f));
-      for (int i = 0; i < 2; ++i) {
-        const auto s = i == 0 ? -1.0f : 1.0f;
-        hold.wrist[i] = hold.pelvis + shift (along (back_up, 0.22f * u::m)) +
-                        shift (along (face_up, 0.14f * u::m + breath)) +
-                        shift (along (right, s * 0.06f * u::m));
-        hold.elbow_pole[i] = direction_value (right * s - face_up * 0.35f);
-        hold.ankle[i] = rest.seat + shift (along (world_up, 0.12f * u::m)) +
-                        shift (along (fwd, 0.78f * u::m)) +
-                        shift (along (right, s * 0.10f * u::m));
-        hold.knee_pole[i] = direction_value (world_up + right * (s * 0.15f));
-      }
-      hold.sole = unit_of (fwd * 0.75f - world_up * 0.66f);
-      hold.instep = unit_of (world_up * 0.75f + fwd * 0.66f);
+  namespace camp_parts {
+    direction_t horizontal (direction_t way, direction_t fallback) {
+      const auto flat = square_off (way, world_up);
+      return length2 (direction_value (flat)) > 1e-6f ? unit_of (flat)
+                                                      : fallback;
     }
-    return pose_holding (hold);
+
+    // Keep the eye on the chosen point while the head catches up to it.
+    meters_t seated_glance (const BodyPose& body) {
+      const auto& p = body.posture;
+      const auto residual = std::clamp<radians_t> (
+        p.attention - p.head_turn, -.217f * u::rad, .217f * u::rad);
+      return .020f * u::m * libm::tan (residual);
+    }
+
+    // One arm can take some load on the edge of the seat. The other
+    // rests on the actual thigh as it moves with the hip. The hand
+    // clears the shorts on the way between the two supports.
+    void settle_hands (HoldPose& h,
+                       const PlaceRest& rest,
+                       direction_t fwd,
+                       direction_t right,
+                       control_signal_t support,
+                       control_signal_t fore) {
+      const auto bench = rest.kind == PlaceRest::Kind::bench;
+      const auto pose = pose_holding (h);
+      for (int i = 0; i < 2; ++i) {
+        const auto s = i ? 1.f : -1.f;
+        const auto outside = right * s;
+        const auto arm = s * support;
+        const auto brace =
+          band (.016f * control_signal[one], .399f * control_signal[one], arm);
+        const auto t = brace.numerical_value_in (one);
+        const auto clear = 4.f * t * (1.f - t);
+        const auto thigh = direction_of (pose.knee[i] - pose.hip[i]);
+        const auto lap = [&] {
+          if (bench) {
+            const auto reach =
+              (.667f + .11f * input_value (fore) + s * .054f) * proportion[one];
+            return mix (pose.hip[i], pose.knee[i], reach) +
+                   shift (along (world_up, .069f * u::m));
+          }
+          return pose.pelvis + shift (along (pose.chest_up, .145f * u::m) +
+                                      along (pose.chest_forward, .145f * u::m) +
+                                      along (outside, .082f * u::m));
+        }();
+        // wayside.py: fingers drape over the front of the last slat.
+        // On the sleeping platform the arm props up the reclining torso.
+        const auto edge =
+          rest.seat + shift (along (outside, (bench ? .241f : .322f) * u::m) +
+                             along (fwd, (bench ? .184f : -.449f) * u::m) +
+                             along (world_up, (bench ? .495f : -.058f) * u::m));
+        const auto palm = mix (lap, edge, brace) +
+                          shift (along (world_up, .073f * clear * u::m) +
+                                 along (outside, .022f * clear * u::m));
+        const auto along_lap =
+          bench ? unit_of (thigh - outside * .28f - world_up * .065f)
+                : unit_of (fwd - outside * .84f - world_up * .52f);
+        const auto along_edge = bench ? unit_of (fwd - world_up * .78f)
+                                      : unit_of (fwd - outside * .28f);
+        const auto fingers = unit_of (mix (along_lap, along_edge, brace));
+        h.grasp (i, palm, { fingers, world_up });
+        h.relax[i] =
+          mix (.84f * blend_weight[one], .97f * blend_weight[one], brace);
+      }
+    }
+
+    HoldPose place_hold (const PlaceRest& rest,
+                         radians_t gaze_yaw,
+                         inclination_t gaze_pitch,
+                         seconds_t time,
+                         const BodyPose& vitals,
+                         proportion_t free = whole) {
+      const auto fwd = horizontal (rest.forward, north);
+      // Camera yaw grows opposite to the character's right arm.
+      const auto right = unit_of (cross (world_up, fwd));
+      const bool bench = rest.kind == PlaceRest::Kind::bench;
+      const auto& p = vitals.posture;
+      const auto pressure =
+        vitals.active ? p.support : .56f * control_signal[one];
+      const auto support = bench
+                             ? pressure * free.numerical_value_in (one)
+                             : (.49f * control_signal[one] + .42f * pressure);
+      const auto side = input_value (support);
+      const auto fore = p.fore * free.numerical_value_in (one);
+      const auto shift_forward = input_value (fore);
+      const auto adjusting = p.adjustment.numerical_value_in (one);
+      const auto tense = p.readiness.numerical_value_in (one);
+      const auto tired = vitals.fatigue.numerical_value_in (one);
+      const auto breath =
+        vitals.active
+          ? (vitals.breath - .42f * vitals.depth).numerical_value_in (one)
+          : .12f * scalar_value (breathing_wave (vitals, time));
+      const auto look = gaze_yaw - p.head_turn * free.numerical_value_in (one);
+      const auto pitch =
+        gaze_pitch.numerical_value_in (u::rad) * u::rad +
+        p.head_pitch * free.numerical_value_in (one) +
+        (.052f * breath - .083f * tired - .053f * adjusting) * u::rad;
+      const auto gaze = (fwd * libm::cos (look) - right * libm::sin (look)) *
+                          libm::cos (pitch) +
+                        world_up * libm::sin (pitch);
+      // As load comes onto one palm that shoulder drops and comes
+      // forward. Turn the chest a little after the head, keeping the
+      // feet fixed. A breath lifts the ribs and the hip angle yields.
+      const auto twist =
+        p.chest_turn * free.numerical_value_in (one) - .154f * side * u::rad;
+      const auto front = fwd * libm::cos (twist) + right * libm::sin (twist);
+      HoldPose hold;
+      hold.body = vitals;
+      hold.wearing_pack = false;
+      hold.gaze = direction_value (
+        unit_of (fwd * (bench ? .24f : .45f) + gaze * (bench ? .76f : .55f)));
+      const auto offset = along (right, (.066f * side) * u::m) +
+                          along (fwd, (.043f * shift_forward) * u::m) +
+                          along (world_up, (.012f * adjusting) * u::m);
+      if (bench) {
+        hold.facing = front;
+        hold.up =
+          unit_of (square_off (world_up + right * (.226f * side), front));
+        // The porch cushions and ledge are lower than a roadside seat.
+        // On the ledge both soles must also fit one shallow step.
+        const auto rise = (rest.animated () ? .54f : .617f) * u::m;
+        hold.pelvis =
+          rest.seat +
+          shift (along (world_up, rise + .012f * std::abs (side) * u::m) +
+                 along (fwd, .04f * u::m) + offset);
+        hold.lean = (.096f + .16f * tired + .192f * shift_forward +
+                     .058f * tense - .048f * breath) *
+                    u::rad;
+        hold.head_up = direction_value (world_up + right * (.066f * side));
+        hold.sole = fwd;
+        hold.instep = world_up;
+      } else {
+        const auto back = -front * .8f + world_up * .6f;
+        hold.facing = front * .6f + world_up * .8f;
+        hold.up =
+          unit_of (square_off (back + right * (.123f * side), hold.facing));
+        hold.pelvis =
+          rest.seat + shift (along (world_up, .096f * u::m) -
+                             along (fwd, .12f * u::m) + .57f * offset);
+        hold.lean = (.18f + .125f * shift_forward - .037f * breath) * u::rad;
+        hold.head_up = direction_value (world_up * .85f - fwd * .52f);
+        hold.sole = unit_of (fwd * .53f + world_up * .85f);
+        hold.instep = unit_of (world_up * .53f - fwd * .85f);
+      }
+      for (int i = 0; i < 2; ++i) {
+        const auto s = i ? 1.f : -1.f;
+        const auto outside = right * s;
+        hold.ankle[i] =
+          rest.seat +
+          shift (
+            along (world_up, bench ? avatar_size::ankle_height : .051f * u::m) +
+            along (fwd,
+                   (bench ? .412f + s * .069f : .693f + s * .026f) * u::m) +
+            along (outside, (bench ? .168f + s * .019f : .119f) * u::m));
+        if (rest.transfer == PlaceRest::Transfer::ledge)
+          hold.ankle[i] =
+            rest.seat +
+            shift (along (world_up, avatar_size::ankle_height) +
+                   along (fwd, .44f * u::m) + along (outside, .14f * u::m));
+        hold.knee_pole[i] = direction_value ((bench ? fwd : world_up) +
+                                             outside * (bench ? .26f : .18f));
+        hold.elbow_pole[i] =
+          direction_value (outside * (bench ? .25f : .68f) -
+                           fwd * (bench ? .67f : 1.1f) - world_up * .53f);
+      }
+      settle_hands (hold, rest, fwd, right, support, fore);
+      return hold;
+    }
+
+    // The full canteen rides at the hip. The empty one disappears
+    // behind the hip after being tucked away.
+    CanteenFrame hip_bottle (const AvatarSkeleton& pose, proportion_t sit) {
+      const auto at =
+        pose.pelvis +
+        shift (along (pose.right, mix (.195f * u::m, .27f * u::m, sit)) +
+               along (pose.chest_forward, .105f * u::m) -
+               along (pose.chest_up, .088f * u::m));
+      return { .base = at, .axis = pose.chest_up, .front = pose.chest_forward };
+    }
+
+    constexpr auto pour_duration = 2.2f * u::s;
+    CanteenFrame pouring (HoldPose& h, seconds_t age) {
+      const auto stage = [age] (auto start, auto end) {
+        return band (start * u::s, end * u::s, age);
+      };
+      const auto hold = as_share (stage (0.f, .22f) * stage (2.20f, 1.96f));
+      const auto lift = as_share (stage (.22f, .67f) * stage (1.96f, 1.40f));
+      const auto lean = as_share (stage (.25f, .75f) * stage (2.08f, 1.36f));
+      const auto tilt =
+        as_share (band (.52f * u::s, pour_release, age) * stage (1.69f, 1.36f));
+      const auto right = unit_of (cross (world_up, h.facing));
+      const auto rest = pose_holding (h);
+      const auto belt = hip_bottle (rest, whole);
+      // Brace the other hand on the knee, look down to the stones
+      // before reaching out and tipping the spout.
+      h.lean = mix (h.lean, .63f * u::rad, lean);
+      h.gaze = mix (
+        h.gaze,
+        direction_value (unit_of (h.facing - world_up * .81f + right * .11f)),
+        as_share (stage (0.f, .47f) * stage (2.14f, 1.53f)));
+      const auto a = 2.07f * u::rad * tilt.numerical_value_in (one);
+      const auto axis = unit_of (mix (
+        belt.axis, world_up * libm::cos (a) + h.facing * libm::sin (a), lift));
+      const auto front = unit_of (cross (right, axis));
+      const auto raised = h.pelvis + shift (along (h.facing, .57f * u::m) +
+                                            along (world_up, .27f * u::m) +
+                                            along (right, .153f * u::m));
+      const auto base =
+        mix (belt.base, raised, lift) -
+        shift (
+          along (h.facing,
+                 .195f * u::m * stage (1.86f, 2.20f).numerical_value_in (one)));
+      const auto offset =
+        shift (along (axis, .085f * u::m) + along (right, .051f * u::m));
+      h.grasp (1, base + offset, { front, right });
+      h.wrist[1] = mix (rest.wrist[1], h.wrist[1], hold);
+      h.relax[1] = mix (rest.relax[1], .45f * blend_weight[one], hold);
+      h.elbow_pole[1] =
+        mix (h.elbow_pole[1], direction_value (right - world_up * .84f), lift);
+      const auto fingers = unit_of (mix (rest.hand[1]->fingers, front, hold));
+      h.hand[1] =
+        HandPose { fingers,
+                   unit_of (square_off (
+                     mix (rest.hand[1]->knuckles, right, hold), fingers)) };
+      const auto pose = pose_holding (h);
+      // Do not tug at the bottle while the hand is still reaching.
+      const auto secure = as_share (stage (.163f, .22f) * stage (2.06f, 1.96f));
+      return { .base = mix (base, hand_grip (pose, 1) - offset, secure),
+               .axis = axis,
+               .front = front };
+    }
+
+    // wayside.py: bench slats top out at .484, platform at .302.
+    // The platform's interaction marker sits .36 above its footing.
+    AvatarSkeleton::Pack stowed (const PlaceRest& rest, bool basket = false) {
+      const auto right = unit_of (cross (world_up, rest.forward));
+      const bool bench = rest.kind == PlaceRest::Kind::bench;
+      const auto deck = (bench ? .484f : -.058f) * u::m;
+      // Stand it on end between hip and armrest. The long side runs
+      // along the bench depth so the elbow clears a full side pocket.
+      const auto inward = basket ? -right : right;
+      const auto facing =
+        bench ? inward + rest.forward * .06f : rest.forward - inward * .18f;
+      return { rest.seat +
+                 shift (along (world_up, deck + .268f * u::m) -
+                        along (inward, (bench ? .54f : .47f) * u::m) +
+                        along (rest.forward, (bench ? .012f : .52f) * u::m)),
+               unit_of (facing),
+               world_up };
+    }
+
+    position_t basket_landing (const PlaceRest& rest) {
+      const auto left = unit_of (cross (rest.forward, world_up));
+      const bool bench = rest.kind == PlaceRest::Kind::bench;
+      return rest.seat +
+             shift (along (left, (bench ? .507f : .43f) * u::m) +
+                    along (rest.forward, (bench ? .045f : .555f) * u::m) +
+                    along (world_up, (bench ? .484f : -.058f) * u::m));
+    }
+  }
+
+  position_t rest_basket_floor (const PlaceRest& rest,
+                                const AvatarSkeleton& pose,
+                                proportion_t load) {
+    using namespace camp_parts;
+    const auto held =
+      hand_grip (pose, 0) - shift (along (world_up, basket_handle_height));
+    return mix (held,
+                basket_landing (rest),
+                band (.56f * proportion[one], .615f * proportion[one], load));
+  }
+
+  PlaceView place_view (const Camp& camp,
+                        const PlaceView& approach,
+                        proportion_t load,
+                        bool first_person,
+                        meters_t breath) {
+    using namespace camp_parts;
+    const auto& rest = camp.place_rest;
+    const bool bench = rest.kind == PlaceRest::Kind::bench;
+    const auto out = horizontal (rest.forward, north);
+    const auto from = horizontal (approach.gaze, out);
+    // Turn toward the fixed seat bearing before adding the look
+    // offset. Two opposite vectors would cancel halfway through a
+    // linear blend. Looking around must not flip the chosen arc.
+    const auto base = turn (from, out, load);
+    const auto yaw = camp.gaze_yaw * load.numerical_value_in (one);
+    const auto level = base * libm::cos (yaw) +
+                       unit_of (cross (base, world_up)) * libm::sin (yaw);
+    const auto pitch = mix (
+      std::asin (std::clamp (
+        static_cast<float> (direction_value (approach.gaze)[1]), -1.f, 1.f)) *
+        u::rad,
+      camp.gaze_pitch.numerical_value_in (u::rad) * u::rad,
+      load);
+    const auto gaze =
+      unit_of (level * libm::cos (pitch) + world_up * libm::sin (pitch));
+    if (first_person || !bench) {
+      const auto end =
+        rest.seat +
+        shift (along (out, (bench ? .14f : .30f) * u::m) +
+               along (world_up, (bench ? 1.12f : .64f) * u::m + breath));
+      return { mix (approach.eye, end, load), gaze };
+    }
+
+    // Carry the eye round with the turn. Interpolating the two
+    // positions directly can pass through the seated hiker's head.
+    const auto span = approach.eye - rest.seat;
+    const auto distance = [&] (direction_t axis, meters_t end) {
+      const meters_t start = quantity_cast<isq::length> (dot (span, axis));
+      return mix (start, end, load);
+    };
+    const auto depth =
+      distance (from, (-2.15f + .55f * libm::sin (camp.gaze_yaw)) * u::m);
+    const auto offset = distance (unit_of (cross (from, world_up)),
+                                  .55f * libm::cos (camp.gaze_yaw) * u::m);
+    const auto height = distance (world_up, 1.63f * u::m + breath);
+    return { rest.seat +
+               shift (along (level, depth) +
+                      along (unit_of (cross (level, world_up)), offset) +
+                      along (world_up, height)),
+             gaze };
+  }
+
+  AvatarSkeleton pose_place_rest (const PlaceRest& rest,
+                                  radians_t yaw,
+                                  inclination_t pitch,
+                                  seconds_t time,
+                                  const BodyPose& vitals) {
+    auto body =
+      pose_holding (camp_parts::place_hold (rest, yaw, pitch, time, vitals));
+    body.eyes_aside = camp_parts::seated_glance (vitals);
+    body.loose_pack = camp_parts::stowed (rest);
+    return body;
+  }
+
+  AvatarSkeleton pose_sitting (const PlaceRest& rest,
+                               radians_t yaw,
+                               inclination_t pitch,
+                               seconds_t time,
+                               const WalkerPose& walker,
+                               proportion_t load,
+                               Footing footing,
+                               seconds_t pour_age,
+                               bool basket) {
+    using namespace camp_parts;
+    if (load <= proportion_t {})
+      return pose_avatar (walker, time, basket, footing);
+    const bool pour = rest.fireside && rest.kind == PlaceRest::Kind::bench &&
+                      pour_age >= seconds_t {} && pour_age < pour_duration;
+    const auto free =
+      pour ? whole - as_share (band (seconds_t {}, .47f * u::s, pour_age) *
+                               band (2.20f * u::s, 1.53f * u::s, pour_age))
+           : whole;
+    auto final = place_hold (rest, yaw, pitch, time, walker.body, free);
+    const auto glance =
+      seated_glance (walker.body) * free.numerical_value_in (one);
+    const auto pack = stowed (rest, basket);
+    std::optional<CanteenFrame> bottle;
+    if (pour)
+      bottle = pouring (final, pour_age);
+    if (load >= whole) {
+      auto body = pose_holding (final);
+      body.eyes_aside = glance;
+      body.loose_pack = pack;
+      if (bottle)
+        body.canteen = bottle;
+      else if (walker.canteen)
+        body.canteen = hip_bottle (body, whole);
+      return body;
+    }
+    const auto standing = pose_avatar (walker, time, basket, footing);
+    const bool deck = rest.kind == PlaceRest::Kind::shelter;
+    const auto stage = [load] (auto start, auto end) {
+      return band (start * proportion[one], end * proportion[one], load);
+    };
+    const auto arc = [] (proportion_t phase) {
+      const auto t = phase.numerical_value_in (one);
+      return 4.f * t * (1.f - t);
+    };
+
+    // Finish the turn before sitting. On the shelter first land on
+    // the front edge, then scoot back and swing the boots up in turn.
+    const auto orient = stage (0.f, .43f);
+    const auto lower = stage (.225f, .673f);
+    const auto slide = stage (.45f, .876f);
+    const auto recline = stage (.58f, 1.f);
+    const auto release = stage (0.f, .16f);
+    const auto level = turn (standing.forward, rest.forward, orient);
+    const auto side = unit_of (cross (world_up, level));
+    const auto edge =
+      rest.seat + shift (along (rest.forward, (deck ? .699f : .092f) * u::m) +
+                         along (world_up, (deck ? .096f : .609f) * u::m));
+    const auto ready =
+      rest.seat + shift (along (rest.forward, (deck ? 1.16f : .337f) * u::m) +
+                         along (world_up, (deck ? .493f : .853f) * u::m));
+    const auto dip = arc (lower);
+    HoldPose h;
+    h.body = walker.body;
+    h.pelvis = mix (mix (mix (standing.pelvis, ready, orient), edge, lower),
+                    final.pelvis,
+                    slide);
+    h.facing = unit_of (mix (level, final.facing, recline));
+    const auto up = mix (world_up - side * (.192f * dip), final.up, recline);
+    h.up = unit_of (square_off (up, h.facing));
+    // Hinge over planted feet before leaving the seat, then let the
+    // legs extend. The reverse sequence cushions the descent.
+    const auto fold = as_share (stage (.116f, .403f) * stage (.885f, .539f));
+    h.lean = mix (.051f * u::rad, final.lean, recline) +
+             .398f * fold.numerical_value_in (one) * u::rad;
+    const auto look =
+      unit_of (level - world_up * (.13f + .54f * dip) - side * (.45f * dip));
+    h.gaze = mix (mix (direction_value (standing.head_forward),
+                       direction_value (look),
+                       release),
+                  final.gaze,
+                  recline);
+    h.head_up = mix (mix (direction_value (standing.head_up),
+                          direction_value (world_up),
+                          release),
+                     final.head_up,
+                     recline);
+    h.sole = level;
+    h.instep = world_up;
+    h.wearing_pack = load < .155f * proportion[one];
+
+    // With a full basket the left hand is occupied. Peel the pack
+    // off the other shoulder so both can land on the seat together.
+    const int pack_arm = basket ? 1 : 0;
+    const auto pack_side = basket ? side : -side;
+    // Take its weight by the top strap, then let that arm rest too.
+    const auto transfer = stage (.116f, .62f);
+    const auto carry = as_share (stage (.073f, .27f) * stage (.733f, .605f));
+    const auto chest =
+      unit_of (h.up * libm::cos (h.lean) + h.facing * libm::sin (h.lean));
+    const auto front =
+      unit_of (h.facing * libm::cos (h.lean) - h.up * libm::sin (h.lean));
+    const auto worn =
+      standing.chest +
+      shift (along (standing.chest_up, standing.pack_lift - .093f * u::m) -
+             along (standing.chest_forward, .224f * u::m));
+    const auto back = mix (worn,
+                           h.pelvis + shift (along (h.up, .10f * u::m) +
+                                             along (chest, .177f * u::m) -
+                                             along (front, .224f * u::m)),
+                           release);
+    // Peel the strap out and down before pivoting. Keep the loop
+    // facing the approaching palm until it takes the weight.
+    const auto around = as_share (stage (.105f, .236f) * stage (.398f, .246f))
+                          .numerical_value_in (one);
+    auto centre =
+      mix (back, pack.centre, transfer) +
+      shift (along (pack_side, (.19f * arc (transfer) + .1f * around) * u::m) -
+             along (level, .08f * around * u::m) -
+             along (world_up, .105f * around * u::m));
+    const auto bag_up = unit_of (
+      mix (mix (standing.chest_up, chest, release), world_up, transfer));
+    const auto bag_face =
+      unit_of (mix (level, pack.forward, stage (.379f, .57f)));
+    const auto bag_front = unit_of (
+      square_off (mix (standing.chest_forward, bag_face, release), bag_up));
+    AvatarSkeleton::Pack loose { centre, bag_front, bag_up };
+
+    for (int i = 0; i < 2; ++i) {
+      const auto sign = i ? 1.f : -1.f;
+      const auto delay = i ? .092f : 0.f;
+      const auto step = stage (.012f + delay, .39f + delay);
+      const auto lift = stage (.327f + delay, .84f + delay);
+      const auto plant =
+        deck ? rest.seat + shift (along (rest.forward, 1.248f * u::m) +
+                                  along (side, sign * .15f * u::m) -
+                                  along (world_up, .28f * u::m))
+             : final.ankle[i];
+      h.ankle[i] =
+        mix (mix (standing.ankle[i], plant, step), final.ankle[i], lift) +
+        shift (along (world_up,
+                      (.107f * arc (step) + (deck ? .289f * arc (lift) : 0.f)) *
+                        u::m));
+      const auto straight = direction_of (standing.ankle[i] - standing.hip[i]);
+      const auto knee =
+        unit_of (square_off (standing.knee[i] - standing.hip[i], straight));
+      h.knee_pole[i] = mix (mix (direction_value (knee),
+                                 direction_value (level + side * (.26f * sign)),
+                                 release),
+                            final.knee_pole[i],
+                            lift);
+      if (deck)
+        h.foot_pitch[i] =
+          std::atan2 (.85f, .53f) * lift.numerical_value_in (one) * u::rad;
+      const auto brace = stage (.025f, .442f);
+      const auto release_hand = stage (.536f + delay, .95f + .5f * delay);
+      const auto palm = h.pelvis + shift (along (side, sign * .31f * u::m) +
+                                          along (level, .072f * u::m));
+      h.wrist[i] = mix (mix (standing.wrist[i], palm, brace),
+                        final.wrist[i],
+                        release_hand) +
+                   shift (along (world_up, .13f * arc (release_hand) * u::m));
+      if (basket && !i) {
+        const auto beside = h.pelvis + shift (along (side, -.44f * u::m) +
+                                              along (level, .135f * u::m) +
+                                              along (world_up, .055f * u::m));
+        const auto hand = mix (mix (hand_grip (standing, 0), beside, release),
+                               basket_landing (rest) +
+                                 shift (along (world_up, basket_handle_height)),
+                               stage (.34f, .56f));
+        const auto raised = h.wrist[0];
+        h.grasp (0, hand, { -world_up, -side });
+        h.wrist[0] = mix (h.wrist[0], raised, stage (.625f, .844f));
+        h.hand[0].reset ();
+      }
+      h.elbow_pole[i] = mix (direction_value (side * sign - level * .44f),
+                             final.elbow_pole[i],
+                             release_hand);
+      h.relax[i] =
+        mix (mix (standing.relax[i], .25f * blend_weight[one], brace),
+             final.relax[i],
+             release_hand);
+    }
+    carry_pack (h,
+                pack_arm,
+                loose,
+                carry,
+                as_share (stage (0.f, .137f) * stage (.90f, .71f)),
+                (deck ? .17f : .086f) * u::m *
+                  stage (.42f, .605f).numerical_value_in (one),
+                deck ? proportion_t {} : stage (.37f, .55f));
+    auto body = pose_holding (h);
+    slip_straps (body, standing, release, carry);
+    body.eyes_aside =
+      mix (mix (standing.eyes_aside, meters_t {}, release), glance, recline);
+    for (int i = 0; i < 2; ++i) {
+      body.heel[i] = mix (standing.heel[i], body.heel[i], release);
+      body.toe[i] = mix (standing.toe[i], body.toe[i], release);
+      if (basket && !i)
+        ease_hand (body,
+                   i,
+                   { -world_up, -body.right },
+                   as_share (release * stage (.885f, .625f)));
+      // Keep the palm over the loop until clear. Using a free
+      // hand here would roll the wrist over as the forearm swings
+      // crosswise in front of the hip.
+      if (i == pack_arm && load >= .605f * proportion[one]) {
+        const auto fingers = body.hand[i]
+                               ? body.hand[i]->fingers
+                               : direction_of (body.wrist[i] - body.elbow[i]);
+        const auto up = mix (loose.up, world_up, stage (.605f, .73f));
+        body.hand[i] = HandPose { fingers, unit_of (square_off (up, fingers)) };
+      }
+      if (final.hand[i])
+        ease_hand (body, i, *final.hand[i], stage (.645f, .951f));
+    }
+    if (walker.canteen || (bottle && load > .53f * proportion[one])) {
+      auto hip = hip_bottle (body, lower);
+      if (bottle) {
+        // An early rise can interrupt any stage, even the tip. Bring
+        // the canteen back to the hip with the same hand.
+        const auto held = stage (.602f, .974f);
+        const auto axis = unit_of (mix (hip.axis, bottle->axis, held));
+        const auto front = unit_of (cross (body.right, axis));
+        body.canteen =
+          CanteenFrame { .base = mix (hip.base, bottle->base, held),
+                         .axis = axis,
+                         .front = front };
+      } else {
+        body.canteen = hip;
+      }
+    }
+    body.loose_pack = loose;
+    return body;
   }
 
   position_t resting_eye (const HammockSite& site, radians_t swing) {

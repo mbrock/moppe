@@ -4,6 +4,7 @@
 #include <moppe/color.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/render/surface_detail.hh>
 #include <moppe/render/types.hh>
 
 #include <span>
@@ -86,6 +87,9 @@ namespace moppe {
       void occlusion (proportion_t visibility);
       // Relief tiles store a grey albedo in R and two signed slopes in GB.
       void set_texture (const Texture* t, bool relief = false);
+      // On material vertices only. Set after binding the atlas;
+      // a texture change resets this, and relief tiles take priority.
+      void surface_detail (SurfaceDetail id);
       // What subsequent lit vertices are made of; plain () goes back to
       // the draw list's own shading.
       void material (float metallic,
@@ -205,6 +209,7 @@ namespace moppe {
       Surface m_surface;
       const Texture* m_texture;
       bool m_relief = false;
+      SurfaceDetail m_detail = SurfaceDetail::Plain;
       DrawState m_state;
 
       Prim m_prim;

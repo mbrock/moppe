@@ -13,14 +13,17 @@ namespace moppe::game {
     namespace m = caddy_model;
     // Some three and a half turns of the steering wheel from lock to lock;
     // a low bucket seat, leaning slightly forward over the wheel.
+    // The exported seat points are on the unloaded upholstery.
+    const auto compression =
+      displacement (meters_t {}, .020f * u::m, meters_t {});
     static const CarModel model {
       .steering_ratio = 4.6f * scale_factor[one],
       .steering_hub = displacement (m::steering_hub),
       .steering_column = displacement (m::steering_column),
       .grip_left = displacement (m::grip_left),
       .grip_right = displacement (m::grip_right),
-      .seat_driver = displacement (m::seat_driver),
-      .seat_passenger = displacement (m::seat_passenger),
+      .seat_driver = displacement (m::seat_driver) - compression,
+      .seat_passenger = displacement (m::seat_passenger) - compression,
       .pedal_left = displacement (m::pedal_left),
       .pedal_right = displacement (m::pedal_right),
       .footrest_left = displacement (m::footrest_left),

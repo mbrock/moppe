@@ -89,11 +89,12 @@ namespace moppe::game {
       const auto breath = std::sin (seconds_value (time) * 1.16f);
       const auto tilt = 1.485f * recline * u::rad;
       const auto cosine = libm::cos (tilt), sine = libm::sin (tilt);
-      const auto seated = pose_place_rest (rest, yaw, pitch, time);
+      const auto seated = pose_place_rest (rest, yaw, pitch, time, walker.body);
       const auto side =
         rest.transfer == PlaceRest::Transfer::left_chair ? -1 : 1;
       const auto hook = sauna_hook (walker.position, action);
       HoldPose h;
+      h.body = walker.body;
       h.sole = f;
       h.facing = unit_direction (normalized (direction_value (f) * cosine +
                                              direction_value (up) * sine));
@@ -213,11 +214,6 @@ namespace moppe::game {
     }
   }
 
-  bool show_place_rest (const PlaceRest& rest, proportion_t load) {
-    return rest.kind != PlaceRest::Kind::none &&
-           load > (rest.animated () ? 0.f : .5f) * proportion[one];
-  }
-
   AvatarSkeleton pose_place_visit (const PlaceRest& rest,
                                    const WalkerPose& walker,
                                    proportion_t load,
@@ -256,7 +252,8 @@ namespace moppe::game {
     auto spot = rest;
     // Leave room between the sleeping roll and the slatted backrest.
     spot.seat += offset (0 * mm, 0 * mm, 112 * mm);
-    const auto sitting = pose_place_rest (spot, gaze_yaw, gaze_pitch, time);
+    const auto sitting =
+      pose_place_rest (spot, gaze_yaw, gaze_pitch, time, walker.body);
     const auto base =
       t >= 1.f ? sitting : pose_on_ground (walker, time, false, nullptr);
     if (t <= 0.f)
@@ -267,6 +264,7 @@ namespace moppe::game {
     const auto check = lift (0, 260, 760);
     const auto down = stage (680, 970);
     HoldPose h;
+    h.body = walker.body;
     const auto plant = stage (0, 230);
     const auto square = direction_value (f) * plant +
                         direction_value (base.forward) * (1.f - plant);

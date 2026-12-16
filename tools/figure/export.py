@@ -4,18 +4,23 @@
 
 Evaluates every mesh parented to the rig with its modifiers (subdivision,
 bevels) in the rig's rest pose, and writes compressed Arrow IPC bundles under
-data/models/hiker/{vertices,triangles,paints,skin,shapes}.arrows in the game's frame
+data/models/hiker/{vertices,triangles,paints,skin,shapes,film,contact,optics}.arrows
 (x right, y up, z forward): each vertex with its smooth normal and up to four
 bone weights, triangles with a paint index, and the palette as display colours.
 The shapes bundle holds the blink, grip, focused expression and open jaw.
-Writes the 16 bone rest frames, material names, and assembly slices to the tiny
-header-only moppe/game/hiker_model.hh. The game skins by mapping every rest
+The film bundle stores Blender UV maps in metres on the same vertex domain.
+A wear of -1 means no map; a mapped surface is initially intact (0).
+The optics bundle carries local skin thickness and the distance from a
+hair to the skin. Contacts store optional pieces' separate visibility.
+Writes the 16 bone rest frames, material names, surfaces and assembly slices to
+the header moppe/game/hiker_model.hh. The game skins by mapping every rest
 frame onto the frame it builds from the posed skeleton; see game/figure.hh.
 """
 
 import math
 import os
 import struct
+import sys
 
 import bpy
 from mathutils import Vector
@@ -23,6 +28,9 @@ from mathutils.bvhtree import BVHTree
 import moppe_export
 import numpy as np
 import pyarrow as pa
+
+sys.path.insert(0, os.path.dirname(__file__))
+from surface_detail import surface_detail  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT_HH = os.path.join(ROOT, "moppe", "game", "hiker_model.hh")
@@ -49,14 +57,30 @@ SHAPES = {"lids": "Blink", "fingers": "Grip", "expression": "Focus",
           "jaw": "Bite", "beard": "Bite", "moustache": "Bite", "goatee": "Bite"}
 
 
-def visibility(positions, normals, triangles):
+# (visible piece, receiver, shadow casters). Do not bake optional kit
+# permanently into the body. The pack may rest on the ground while
+# visible, so only its worn harness activates its contact with the back.
+CONTACTS = [
+    ("harness", "clothes", ("harness", "pack")),
+    ("harness", "arms", ("harness",)),
+    ("kerchief", "clothes", ("kerchief", "tails")),
+    ("kerchief", "harness", ("kerchief", "tails")),
+    ("beard", "jaw", ("beard",)),
+    ("goatee", "jaw", ("goatee",)),
+    ("moustache", "jaw", ("moustache",)),
+    *((name, "face", (name,)) for name in
+      ("beard", "moustache", "cap", "crop", "quiff", "bun", "long_hair",
+       "frames")),
+]
+
+
+def visibility(positions, normals, triangles, receiver=None, rays=32):
     """Short-range ambient visibility in the bind pose.
 
     Keep the reach short enough that e.g. the hands beside the thighs
     don't leave a shadow on the shorts when the arms swing away.
     """
     tree = BVHTree.FromPolygons(positions, triangles, all_triangles=True)
-    rays = 32
     reach = .072
     samples = []
     for i in range(rays):
@@ -65,7 +89,9 @@ def visibility(positions, normals, triangles):
         samples.append((r*math.cos(angle), r*math.sin(angle),
                         math.sqrt(1-r*r)))
     values = []
-    for p, n in zip(positions, normals):
+    indices = range(len(positions)) if receiver is None else receiver
+    for i in indices:
+        p, n = positions[i], normals[i]
         n = Vector(n)
         x = n.orthogonal().normalized()
         y = n.cross(x)
@@ -77,6 +103,52 @@ def visibility(positions, normals, triangles):
                 shade += (1-distance/reach)**2
         values.append(1 - .85*shade/rays)
     return np.array(values, dtype=np.float32)
+
+
+def optical_paths(positions, normals, triangles, paints, surfaces):
+    """Measure tissue and roots once, on the actual model in metres.
+
+    The median of short inward rays resists a grazing ray through a
+    narrow fold. Count only exits, so another part behind an open edge
+    cannot create an illuminating sheet. Missing hits mean optically
+    thick. Keep hair clearance separate from clothing and headwear.
+    """
+    limit = .030
+    skin = []
+    roots = set()
+    for tri, paint in zip(triangles, paints):
+        if surfaces[paint] == "Skin":
+            skin.append(tri)
+        if surfaces[paint] == "Hair":
+            roots.update(tri)
+    if not skin or not roots:
+        raise ValueError("the hiker needs skin and hair materials")
+    tree = BVHTree.FromPolygons(positions, skin, all_triangles=True)
+    thickness = np.full(len(positions), limit, dtype=np.float32)
+    clearance = np.full(len(positions), limit, dtype=np.float32)
+    probe = .00018
+    samples = [(math.cos(i*math.pi/4), math.sin(i*math.pi/4))
+               for i in range(8)]
+    for i in {v for tri in skin for v in tri}:
+        n = Vector(normals[i])
+        x = n.orthogonal().normalized()
+        y = n.cross(x)
+        origin = Vector(positions[i]) - probe*n
+        path = []
+        for a, b in [(0, 0), *samples]:
+            direction = ((x*a+y*b)*.39-n).normalized()
+            _, exit_normal, _, d = tree.ray_cast(origin, direction, limit)
+            if d is not None and exit_normal.dot(direction) > .05:
+                # Project oblique hits onto the central ray.
+                path.append(min(limit, probe-d*direction.dot(n)))
+            else:
+                path.append(limit)
+        thickness[i] = sorted(path)[4]
+    for i in roots:
+        *_, d = tree.find_nearest(Vector(positions[i]), limit)
+        if d is not None:
+            clearance[i] = d
+    return thickness, clearance
 
 
 def game(v):
@@ -170,12 +242,35 @@ def make_skin_batch(bones, weights):
     return pa.RecordBatch.from_arrays(arrays, schema=schema)
 
 
+def check_chart(obj, mesh, coords, triangles):
+    """Round-trip the corner UVs. Duplicating one vertex on the far
+    side of a seam must not overwrite the UV on the near side.
+    """
+    chart = mesh.uv_layers.get("film")
+    if not chart:
+        required = {"Hair", "Linen", "Twill", "Leather", "Canvas"}
+        if any(surface_detail(m) in required for m in mesh.materials):
+            raise ValueError(f"{obj.name}: missing film UVs")
+        return
+    for face, triangle in zip(mesh.loop_triangles, triangles, strict=True):
+        uv = [coords[i] for i in triangle]
+        if uv != [tuple(chart.data[k].uv) for k in face.loops]:
+            raise ValueError(f"{obj.name}: UV mismatch at {face.index}")
+        # Charts use metres. A lock may taper sharply at its tip, but
+        # collapsing the triangle, or importing cm as m, is an error.
+        (u, v), (x, y), (a, b) = uv
+        area = abs((x-u)*(b-v) - (y-v)*(a-u))*.5
+        if face.area > 1e-10 and not .01 < area/face.area < 1024:
+            raise ValueError(f"{obj.name}: UV area at triangle {face.index}")
+
+
 def main():
     rig = bpy.data.objects["hiker_rig"]
     rig.data.pose_position = "REST"
     palette = []
     positions = []
     normals = []
+    charts = []
     bone_indices = []
     bone_weights = []
     corners = []
@@ -197,19 +292,20 @@ def main():
         key.value = 1.0
     graph = bpy.context.evaluated_depsgraph_get()
     graph.update()
-    shape_positions, shape_normals = [], []
+    poses = {}
     for obj, key in keys:
         evaluated = obj.evaluated_get(graph)
         mesh = evaluated.to_mesh()
         to_rig = rig.matrix_world.inverted() @ obj.matrix_world
         turn = to_rig.to_3x3()
-        for v in mesh.vertices:
-            shape_positions.append(game(to_rig @ v.co))
-            shape_normals.append(game((turn @ v.normal).normalized()))
+        poses[obj.name] = [(game(to_rig @ v.co),
+                            game((turn @ v.normal).normalized()))
+                           for v in mesh.vertices]
         evaluated.to_mesh_clear()
     for obj, key in keys:
         key.value = 0.0
     graph.update()
+    deformed = []
     for obj in parts:
         ranges.setdefault(group(obj), [len(positions), len(corners)])
         evaluated = obj.evaluated_get(graph)
@@ -218,6 +314,15 @@ def main():
         turn = to_rig.to_3x3()
         groups = {g.index: g.name for g in obj.vertex_groups}
         base = len(positions)
+        first = len(corners)
+        start = len(deformed)
+        pose = poses.get(obj.name)
+        if pose is not None:
+            if len(pose) != len(mesh.vertices):
+                raise ValueError(f"{obj.name}: shape changes vertex count")
+            deformed.extend(pose)
+        chart = mesh.uv_layers.get("film")
+        charts.extend([None]*len(mesh.vertices))
         for v in mesh.vertices:
             weights = sorted(((g.weight, BONES.index(groups[g.group]))
                               for g in v.groups
@@ -236,8 +341,10 @@ def main():
             bone_indices.append([b for _, b in weights])
             bone_weights.append([w for w, _ in weights])
         mesh.calc_loop_triangles()
-        # Runtime packs one colour per skinned vertex. Split seams on
-        # multi-material objects while retaining the smooth normal.
+        # Runtime packs one material and one chart coordinate per
+        # skinned vertex. Keep the original indices for first use and
+        # clone all vertex streams at a UV or material seam, including
+        # the matching position and normal in the keyed expression.
         owners = {}
         splits = {}
         for t in mesh.loop_triangles:
@@ -248,23 +355,40 @@ def main():
                 palette.append((mat.name, colour))
             paint = palette.index((mat.name, colour))
             triangle = []
-            for local in t.vertices:
+            for local, corner in zip(t.vertices, t.loops):
                 index = base + local
-                if owners.setdefault(index, paint) != paint:
-                    key = (index, paint)
+                uv = tuple(chart.data[corner].uv) if chart else None
+                if uv and not all(math.isfinite(x) for x in uv):
+                    raise ValueError(f"{obj.name}: non-finite UV")
+                if owners.setdefault(index, (paint, uv)) != (paint, uv):
+                    key = (index, paint, uv)
                     if key not in splits:
                         splits[key] = len(positions)
                         for stream in (positions, normals, bone_indices,
                                        bone_weights):
                             stream.append(stream[index])
+                        if pose is not None:
+                            deformed.append(pose[local])
+                        charts.append(None)
                     index = splits[key]
+                charts[index] = uv
                 triangle.append(index)
             corners.append(tuple(triangle))
             paint_ids.append(paint)
+        check_chart(obj, mesh, charts, corners[first:])
+        # An island boundary may split texture coordinates and paint,
+        # never the skinning weights, normals or shape keys.
+        streams = (positions, normals, bone_indices, bone_weights)
+        for (src, _, _), dst in splits.items():
+            if any(values[src] != values[dst] for values in streams):
+                raise ValueError(f"{obj.name}: seam changed vertex {src}")
+            if pose and deformed[start+dst-base] != pose[src-base]:
+                raise ValueError(f"{obj.name}: seam changed shape {src}")
         ranges[group(obj)][2:] = [len(positions), len(corners)]
         evaluated.to_mesh_clear()
     rig.data.pose_position = "POSE"
 
+    surfaces = [surface_detail(bpy.data.materials[name]) for name, _ in palette]
     if len(positions) > 65535:
         raise SystemExit(f"{len(positions)} vertices overflow 16-bit indices")
 
@@ -297,9 +421,25 @@ def main():
     write_arrows(os.path.join(OUT_DIR, "vertices.arrows"),
                  moppe_export.vertices(pos_arr, norm_arr, ao_arr))
 
+    # One visibility column of consecutive receiver runs, with the run
+    # lengths supplied by the mesh descriptors below.
+    masks = []
+    for active, receiver, casters in CONTACTS:
+        lo, _, hi, _ = ranges[receiver]
+        faces = [t for name in casters
+                 for t in corners[ranges[name][1]:ranges[name][3]]]
+        masks.append(visibility(positions, normals, faces, range(lo, hi),
+                                rays=64 if active == "harness" else 32))
+    write_arrows(os.path.join(OUT_DIR, "contact.arrows"),
+                 moppe_export.contacts(np.concatenate(masks)))
+    paths = optical_paths(positions, normals, corners, paint_ids, surfaces)
+    write_arrows(os.path.join(OUT_DIR, "optics.arrows"),
+                 moppe_export.optics(*paths))
+
     lo, hi = ranges["lids"][0], ranges["goatee"][2]
-    if len(shape_positions) != hi - lo:
-        raise SystemExit("shape keys require matching single-material runs")
+    if len(deformed) != hi - lo:
+        raise SystemExit("shape keys require matching vertex runs")
+    shape_positions, shape_normals = zip(*deformed)
     write_arrows(os.path.join(OUT_DIR, "shapes.arrows"),
                  moppe_export.vertices(
                      np.ascontiguousarray(shape_positions, dtype=np.float32),
@@ -333,6 +473,15 @@ def main():
                  else make_skin_batch(bones_arr, weights_arr))
     write_arrows(os.path.join(OUT_DIR, "skin.arrows"), skin_data)
 
+    if len(charts) != len(positions):
+        raise ValueError("material chart and vertex domains differ")
+    uv = np.ascontiguousarray([p or (0, 0) for p in charts], dtype=np.float32)
+    wear = np.ascontiguousarray([-1 if p is None else 0 for p in charts],
+                                dtype=np.float32)
+    write_arrows(os.path.join(OUT_DIR, "film.arrows"),
+                 moppe_export.film(uv, wear))
+
+    eye_x, eye_y, eye_z = rig["eye"]
     hh = [
         "// Generated by tools/figure/export.py from models/hiker.blend.",
         "// Do not edit; edit the model and re-export.",
@@ -342,12 +491,18 @@ def main():
         "",
         "#include <moppe/game/figure.hh>",
         "#include <moppe/game/model_mesh.hh>",
+        "#include <moppe/render/surface_detail.hh>",
         "",
         "#include <array>",
         "",
         "namespace moppe::game::hiker_model {",
         f'  inline constexpr model_mesh::Mesh body {{ "hiker", 0u, '
-        f"{len(positions)}u, 0u, {len(corners)}u, false }};",
+        f"{len(positions)}u, 0u, {len(corners)}u, true }};",
+        "",
+        "  // Right eye rotation centre in the rest pose. Mirror x for left.",
+        f"  inline constexpr meters_t eye_x = {f(eye_x)} * u::m;",
+        f"  inline constexpr meters_t eye_y = {f(eye_y)} * u::m;",
+        f"  inline constexpr meters_t eye_z = {f(eye_z)} * u::m;",
         "",
         "  inline constexpr std::array<figure::Frame, figure::bone_count>"
         " rest_frames { {",
@@ -356,8 +511,13 @@ def main():
     for name in GROUPS:
         v, t, end_v, end_t = ranges[name]
         slices.append(f'  inline constexpr model_mesh::Mesh {name} {{ '
-                      f'"hiker", {v}u, {end_v-v}u, {t}u, {end_t-t}u, false }};')
-    hh[-2:-2] = [""] + slices
+                      f'"hiker", {v}u, {end_v-v}u, {t}u, {end_t-t}u, true }};')
+    hh[-2:-2] = [""] + slices + [
+        "  struct Contact { const model_mesh::Mesh *active, *receiver; };",
+        f"  inline constexpr std::array<Contact, {len(CONTACTS)}> contacts {{{{",
+        *(f"    {{ &{active}, &{receiver} }}," for active, receiver, _ in CONTACTS),
+        "  }};",
+    ]
     for name, (o, x, y, z) in zip(BONES, frames):
         hh.append(f"    // {name}")
         hh.append(f"    {{ {triple(o)},")
@@ -372,6 +532,14 @@ def main():
     ]
     for name, _ in palette:
         hh.append(f'    "{name}",')
+    hh += [
+        "  };",
+        "",
+        f"  inline constexpr std::array<render::SurfaceDetail, {len(surfaces)}>"
+        " surfaces {",
+    ]
+    for kind in surfaces:
+        hh.append(f"    render::SurfaceDetail::{kind},")
     hh += [
         "  };",
         "}",

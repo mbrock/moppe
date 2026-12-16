@@ -7,6 +7,12 @@
 #include <cstddef>
 
 namespace moppe::game::session_detail {
+  // Sample motion after all contacts have resolved, once per tick.
+  void advance_body (GameSession& session,
+                     seconds_t dt,
+                     const GroundCover& ground,
+                     std::span<const MachineBody> traffic);
+
   inline Trouble& trouble_of (GameLogicState& logic, Machine machine) {
     return logic.m_trouble[static_cast<std::size_t> (machine)];
   }

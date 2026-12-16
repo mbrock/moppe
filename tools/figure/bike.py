@@ -863,6 +863,11 @@ def build():
     for key in ("tangerine", "undercut"):
         m[key]["moppe_repaint"] = "body"
     m["rim"]["moppe_repaint"] = "rim"
+    # Grained vinyl on the padded saddle, brushed bare alloy on the
+    # engine and fork. Leave the polished steel and enamel smooth.
+    m["foam"]["moppe_surface"] = "leather"
+    m["alloy"]["moppe_surface"] = "metal"
+    m["titanium"]["moppe_surface"] = "metal"
     wheel(coll, m, False)
     wheel(coll, m, True)
     swingarm(coll, m)
