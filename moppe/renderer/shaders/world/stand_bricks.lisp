@@ -464,10 +464,19 @@
                     (normalize tangent) (vec3 1.0 0.0 0.0)))
          (up (cross3 look right))
          (x (if (= (mod vertex-index (uint 2)) (uint 0)) -1.0 1.0))
-         ;; Extend the same two triangles to the projected foot of
-         ;; isolated birches and pines. Outside the inner stand ring
-         ;; even the broadest trunk is well below one scene pixel.
-         (foot (if (>= (swizzle b1 :w) 0.0)
+         ;; Even a slender tree stands out against open water. Take
+         ;; the card down to the bank when there is no adjacent crown
+         ;; on either axis. Keep the dense outer rings tightly cropped.
+         (stack (logior occ-lo occ-hi))
+         (columns (logior stack (shift-right stack (uint 16))))
+         (nearby (logand columns (shift-right columns (uint 1))))
+         (across (logand columns (shift-right columns (uint 4))))
+         ;; A 4x4 footprint. Ignore the last column for the horizontal
+         ;; test (0x7777), the last row for the vertical one (0x0fff).
+         (alone (= (logior (logand nearby (uint 30583))
+                           (logand across (uint 4095))) (uint 0)))
+         (tag (+ top (if alone 0.5 0.0)))
+         (foot (if (or (>= (swizzle b1 :w) 0.0) alone)
                    (max 1.0 (* (swizzle up :y) (/ (- h ry) ry))) 1.0))
          (y (if (< (mod vertex-index (uint 4)) (uint 2)) (- 0.0 foot) 1.0))
          (p (+ (* x right) (* y up)))
@@ -480,7 +489,9 @@
     (set-output local-pos p)
     (set-output local-eye look)
     (set-output world-pos world)
-    (set-output brick-id (vec4 (float idx) (swizzle b1 :w) (float col-i) top))
+    ;; The integer part is the top occupied layer, the fraction
+    ;; distinguishes sparse stands without another varying.
+    (set-output brick-id (vec4 (float idx) (swizzle b1 :w) (float col-i) tag))
     (set-output radii (vec4 rx ry (swizzle anchor :zw)))))
 
 (define-shader stand-brick-fragment
@@ -531,7 +542,7 @@
           (discard))))
     ;; Reject gaps and dissolving columns before sampling the profile.
     (when (or (and (< (swizzle profile :y) -1.0)
-                   (> (abs (swizzle profile :x)) 0.073))
+                   (> (abs (swizzle profile :x)) 0.138))
               (and (> fade 0.001) (>= dither fade))
               (and (< fade -0.001) (< dither (* -1.0 fade))))
       (discard))
@@ -578,9 +589,12 @@
            (coverage (swizzle mask :x))
            (cut (if spruce 0.36 (if is-pine 0.27 0.24)))
            (wood (or (< coverage cut) (< (swizzle profile :y) -1.0)))
-           (bole (and (>= h-mode 0.0)
-                      (< (swizzle profile :y) 0.16)
-                      (< (abs (swizzle profile :x)) (* 0.073 detail)))))
+           ;; Retain a fraction of a pixel beneath a readable crown.
+           (alone (> (fract (swizzle brick-id :w)) 0.25))
+           (stem (if alone (mix 0.138 0.073 detail)
+                     (if (>= h-mode 0.0) (* 0.073 detail) 0.0)))
+           (bole (and (< (swizzle profile :y) 0.16)
+                      (< (abs (swizzle profile :x)) stem))))
       (when (and wood (not bole))
         (discard))
       (let* ((axis (swizzle radii :xyx))
