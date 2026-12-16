@@ -11,6 +11,7 @@
 #include <moppe/render/texture_mips.hh>
 #include <moppe/terrain/torus.hh>
 
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -22,6 +23,8 @@ namespace moppe::render {
 }
 
 namespace moppe::game {
+  struct PostedRoute;
+
   // The map unfolded over the view: the painted sheet (relief_map.hh) on
   // paper with a neatline, kilometre figures, a scale, and what moves on it
   // -- the walker, the vehicles, the camp, the buses and their stops. The first
@@ -140,11 +143,22 @@ namespace moppe::game {
     void toggle_waypoint (plan_position_t at, meters_t clear_radius);
 
     void set_waypoint (plan_position_t at) noexcept {
+      m_route.reset ();
       m_waypoint = at;
     }
 
     void clear_waypoint () noexcept {
+      m_route.reset ();
       m_waypoint.reset ();
+    }
+
+    void set_route (std::shared_ptr<const PostedRoute> route);
+
+    // Include the player, path and pin in one unwrapped view.
+    void show_route (plan_position_t here);
+
+    const PostedRoute* route () const noexcept {
+      return m_route.get ();
     }
 
     const std::optional<plan_position_t>& waypoint () const noexcept {
@@ -273,6 +287,7 @@ namespace moppe::game {
     plan_position_t m_custom_center = plan_position (0.0f, 0.0f);
     bool m_has_custom_center = false;
     std::optional<plan_position_t> m_waypoint;
+    std::shared_ptr<const PostedRoute> m_route;
   };
 }
 

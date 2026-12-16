@@ -1,3 +1,4 @@
+#include <moppe/game/bus.hh>
 #include <moppe/game/local_route.hh>
 #include <moppe/game/trail_drive.hh>
 
@@ -301,4 +302,52 @@ MOPPE_TEST (the_next_opening_can_be_beyond_the_local_search_grid) {
     here = to - plan_displacement (7.f * u::m, meters_t {});
   }
   MOPPE_CHECK (legs > 3 && ride->joined && !ride->beside);
+}
+
+MOPPE_TEST (rider_waits_for_a_crossing_bus_then_resumes_on_the_same_line) {
+  using namespace game;
+  const auto period = plan_extent (800.f * u::m, 800.f * u::m);
+  const auto here = position (Vec3 (10.f, 20.f, 800.f));
+  const auto aim = plan_position (10.f, 820.f);
+  BusPose bus { .position = position (Vec3 (13, 20, 4)),
+                .forward = unit_direction (Vec3 (1, 0, 0)) };
+  const auto limit = [&] (speed_t speed = {}) {
+    const auto body = bus_body (bus, here, period);
+    return traffic_limit (
+      std::span (&body, 1), Machine::bike, here, aim, speed);
+  };
+  MOPPE_CHECK (limit () == speed_t {});
+  bus.position = position (Vec3 (19, 20, 4));
+  MOPPE_CHECK (!limit ());
+  bus.position = position (Vec3 (0, 20, 10));
+  MOPPE_CHECK (!limit ());
+  bus.speed = 6.f * u::m / u::s;
+  const auto crossing = limit (7.f * u::m / u::s);
+  MOPPE_CHECK (crossing && *crossing < 7.f * u::m / u::s);
+  bus.position = position (Vec3 (10, 29, 10));
+  MOPPE_CHECK (!limit (7.f * u::m / u::s));
+  bus.position = position (Vec3 (10, 20, -8));
+  MOPPE_CHECK (!limit ());
+  bus.position = position (Vec3 (10, 20, 8));
+  bus.forward = unit_direction (Vec3 (0, 0, 1));
+  bus.speed = 3.f * u::m / u::s;
+  MOPPE_CHECK (limit (5.f * u::m / u::s) == bus.speed);
+}
+
+MOPPE_TEST (matching_a_leader_only_on_the_riders_own_line) {
+  using namespace game;
+  const auto here = position (Vec3 (25, 0, 20));
+  const auto aim = plan_position (25, 40);
+  MachineBody other { .machine = Machine::jeep,
+                      .position = position (Vec3 (25, 0, 25)),
+                      .velocity = velocity (Vec3 (0, 0, 4)) };
+  const auto limit = [&] {
+    return traffic_limit (
+      std::span (&other, 1), Machine::jeep, here, aim, 8.f * u::m / u::s);
+  };
+  MOPPE_CHECK (limit () == 4.f * u::m / u::s);
+  other.position = position (Vec3 (21.5f, 0, 25));
+  MOPPE_CHECK (!limit ());
+  other.position = position (Vec3 (25, 0, 100));
+  MOPPE_CHECK (!limit ());
 }

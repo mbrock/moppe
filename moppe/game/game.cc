@@ -495,9 +495,7 @@ namespace moppe {
 
       if (m_heads_up.wheel.open ()) {
         const auto& wheel = m_heads_up.wheel;
-        if (wheel.sheet () &&
-            (logic ().m_doing != Doing::on_foot () ||
-             (m_point.target && !target_present (*m_point.target)))) {
+        if (wheel.sheet () && !interaction_present ()) {
           m_interaction.withdraw ();
           m_heads_up.wheel.close ();
           m_point.cancel_route ();
@@ -725,13 +723,13 @@ namespace moppe {
       m_mushrooms.follow (logic ().m_basket);
       const AnimalGround animals = m_places.animal_ground (world_ground ());
       const Surroundings around = surroundings (&animals);
-      if (m_point.enabled)
-        follow_point (input, dt, around);
       // Ours bump into the other player's machines and into the buses.
       std::vector<MachineBody> strangers = m_company.strangers;
       for (const BusPose& bus : m_places.bus.where (bus_time (logic ())))
         strangers.push_back (bus_body (
           bus, session ().subject_position (), m_places.layout.period));
+      if (m_point.enabled)
+        follow_point (input, dt, around, strangers);
       const bool was_holding_hose = logic ().m_fire_hose;
       if (was_holding_hose && logic ().m_doing == Doing::on_foot ())
         session ().walker ().tether (
@@ -1360,6 +1358,16 @@ namespace moppe {
         return;
       }
 
+      // Reading a sign from the saddle brakes the machine. The arrow
+      // keys and stick browse the directions. WASD still rides away.
+      if (down && !pad && m_heads_up.wheel.sheet () &&
+          logic ().m_doing != Doing::on_foot () &&
+          (k == Key::W || k == Key::S || k == Key::A || k == Key::D)) {
+        m_interaction.withdraw ();
+        m_heads_up.wheel.close ();
+        m_point.cancel_route ();
+        sync_pointer_capture ();
+      }
       if (m_heads_up.wheel.open () && k != Key::Screenshot &&
           k != Key::Record) {
         if (down)

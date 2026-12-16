@@ -21,11 +21,22 @@ namespace moppe::game {
   // with an arm along each way, carrying the names of the places that way
   // is the shortest to and how far they are along the network.
   struct Fingerpost {
+    // A cut of a real way. Keep only the cut ends and the intervening
+    // vertex range. Long stretches can appear on dozens of boards.
+    struct Leg {
+      std::size_t road;
+      plan_position_t from, to;
+      std::size_t first, past;
+      bool reverse;
+    };
+
     struct Board {
-      // Into network.places.
+      // Into the list of place names, including route destinations.
       std::size_t place = 0;
       // How far along the network.
       meters_t distance {};
+      plan_position_t place_at {};
+      std::vector<Leg> legs;
     };
 
     struct Arm {
@@ -44,6 +55,14 @@ namespace moppe::game {
     plan_position_t at {};
     plan_position_t junction {};
     std::vector<Arm> arms;
+
+    // Read down the post, nearest place in each direction first.
+    void boards (auto visit) const {
+      for (std::size_t rank = 0; rank < 2; ++rank)
+        for (const auto& arm : arms)
+          if (rank < arm.boards.size ())
+            visit (arm, arm.boards[rank]);
+    }
   };
 
   // Reads the network as a graph -- cut where a way's end meets another
@@ -77,6 +96,17 @@ namespace moppe::game {
   // Renderer::create_world_text. `ground` is the ground's elevation, roads
   // and all, under a point within one period.
   struct FingerpostSigns {
+    // Measured with the same face and board lengths as the mesh.
+    // These local line segments let a click on a painted tip count.
+    struct Board {
+      meters_t height;
+      plan_displacement_t reach;
+    };
+    struct Timber {
+      position_t foot;
+      std::vector<Board> arms;
+    };
+    std::vector<Timber> timber;
     render::DrawList mesh;
     render::TextList lettering;
   };
@@ -97,6 +127,14 @@ namespace moppe::game {
                plan_extent_t period,
                const terrain::RouteGraph* routes = nullptr);
 
+    std::span<const Fingerpost> posts () const {
+      return m_posts;
+    }
+
+    std::span<const FingerpostSigns::Timber> timber () const {
+      return m_timber;
+    }
+
     // Makes the posts if they are not yet made and `hud_font` is up,
     // naming the places `names`, then draws them.
     void draw (render::Renderer& r,
@@ -109,6 +147,7 @@ namespace moppe::game {
 
   private:
     std::vector<Fingerpost> m_posts;
+    std::vector<FingerpostSigns::Timber> m_timber;
     // The ground each post was made standing on. The ground near the
     // camera is refined as it streams in (terrain/fine_terrain_cache.hh),
     // so a post made over the coarse ground is made again once the ground

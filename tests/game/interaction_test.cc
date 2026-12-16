@@ -1,3 +1,4 @@
+#include <moppe/game/directions.hh>
 #include <moppe/game/focus.hh>
 #include <moppe/game/interaction.hh>
 
@@ -240,4 +241,59 @@ MOPPE_TEST (the_lens_only_leans_around_a_blocked_subject_with_a_clear_sweep) {
   const auto aside = position (Vec3 (31008, 10, 52005.7f));
   MOPPE_CHECK (game::see_past_walker (eye, target, aside, clear).magnitude () ==
                meters_t {});
+}
+
+MOPPE_TEST (fingerpost_offers_only_an_unbroken_road_to_the_rider) {
+  using namespace game;
+  Interaction play;
+  play.show (Signpost { 7 });
+  MOPPE_CHECK (!play.current ());
+  MOPPE_CHECK (play.outcome ()->kind == Decision::cancel);
+
+  auto book = std::make_shared<Directions> ();
+  auto road = std::make_shared<PostedRoute> ();
+  road->name = "Ulvfors";
+  road->line.points = { plan_position (0, 0), plan_position (10, 0) };
+  road->sections.emplace_back (
+    terrain::WayTier::Highway, false, false, false, true);
+  auto trail = std::make_shared<PostedRoute> (*road);
+  trail->trail = true;
+  trail->name = "Örntoppen";
+  book->ways.assign (6, trail);
+  book->ways.push_back (road);
+  book->riding = true;
+  book->ways[1] = std::make_shared<PostedRoute> (*trail);
+  play.show (Signpost { 7, book });
+  const auto boards = play.current ();
+  MOPPE_CHECK (boards && boards->options.size () == 8);
+  MOPPE_CHECK (boards->options.front ().board == trail);
+  MOPPE_CHECK (play.answer (boards, 1));
+  MOPPE_CHECK (play.current ()->options.front ().label == "Show on map");
+  MOPPE_CHECK (play.current ()->route == book->ways[1]);
+  MOPPE_CHECK (!play.answer (boards, 1));
+  MOPPE_CHECK (play.answer (play.current (), 1));
+  ActionWheel menu;
+  menu.offer (play.current (), true);
+  MOPPE_CHECK (menu.index () == 1);
+  MOPPE_CHECK (play.answer (play.current (), 6));
+  MOPPE_CHECK (play.current ()->options.front ().label == "Ulvfors");
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.current ()->options.front ().label == "Ride to Ulvfors");
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::ride);
+  MOPPE_CHECK (play.outcome ()->route == road);
+  auto walking = std::make_shared<Directions> ();
+  walking->ways.push_back (road);
+  play.show (Signpost { 5, walking });
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::pin);
+  MOPPE_CHECK (play.outcome ()->route == road);
+  play.show (Signpost { 7, book });
+  MOPPE_CHECK (play.answer (play.current (), 6));
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  const auto old = play.current ();
+  play.withdraw ();
+  MOPPE_CHECK (!play.answer (old, 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::cancel);
 }

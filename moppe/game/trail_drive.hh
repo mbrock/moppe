@@ -4,7 +4,9 @@
 #include <moppe/game/input_frame.hh>
 #include <moppe/terrain/roads.hh>
 
+#include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace moppe::game {
@@ -35,6 +37,8 @@ namespace moppe::game {
     speed_t cruise {};
   };
 
+  struct PostedRoute;
+
   struct RoadRide {
     std::size_t road = 0;
     std::size_t first = 0;
@@ -43,6 +47,12 @@ namespace moppe::game {
     meters_t half_width {}, lane {};
     bool joined = false;
     bool beside = false;
+    // A board gives a finite path across junctions. A bare road tap
+    // stays on just the selected way, including around a closed loop.
+    std::shared_ptr<const PostedRoute> route {};
+
+    static std::optional<RoadRide>
+    from_post (std::shared_ptr<const PostedRoute> route, plan_extent_t period);
 
     static bool selectable (const terrain::RoadSample& sample);
     static std::optional<RoadRide> choose (const terrain::RoadNetwork&,
@@ -90,6 +100,17 @@ namespace moppe::game {
     bool stopping = false;
     bool road = false;
   };
+  struct MachineBody;
+  enum class Machine : std::uint8_t;
+
+  // Return a lower speed only if the rider's way is occupied. These
+  // are the same nearby bodies the simulation is about to step.
+  std::optional<speed_t> traffic_limit (std::span<const MachineBody> others,
+                                        Machine machine,
+                                        position_t here,
+                                        plan_position_t aim,
+                                        speed_t speed);
+
   struct RideSteering {
     control_signal_t turn {};
     bool drive (InputFrame&, const RideAim&, speed_t speed, seconds_t dt);

@@ -163,6 +163,7 @@ namespace moppe::game {
     m_open = true;
     m_pad = pad;
     m_page = interact;
+    m_index = std::clamp (sheet->focus, 0, int (sheet->options.size ()) - 1);
     m_sheet = std::move (sheet);
   }
 

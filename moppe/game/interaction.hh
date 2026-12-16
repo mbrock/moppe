@@ -31,6 +31,12 @@ namespace moppe::game {
   };
   struct HungBed {};
   struct Backpack {};
+  struct Directions;
+  struct Signpost {
+    std::size_t post;
+    // Only expand the directions once the player stops to read.
+    std::shared_ptr<const Directions> guide {};
+  };
   using Subject = std::variant<Machine,
                                Specimen,
                                NestBox,
@@ -38,7 +44,8 @@ namespace moppe::game {
                                FishingSpot,
                                Campfire,
                                HungBed,
-                               Backpack>;
+                               Backpack,
+                               Signpost>;
 
   std::string name_of (const Subject& subject);
   position_t anchor_of (position_t at, const Subject& subject);
@@ -69,11 +76,14 @@ namespace moppe::game {
       equipment,
       camp,
       carry,
-      file
+      file,
+      pin,
+      ride
     } kind = cancel;
     Affordance act {};
     Letter letter = Letter::cork;
     Reading reading = Reading::quiet;
+    std::shared_ptr<const PostedRoute> route {};
   };
 
   class Interaction {

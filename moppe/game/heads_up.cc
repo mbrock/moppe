@@ -7,6 +7,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/companionship.hh>
 #include <moppe/game/customizer.hh>
+#include <moppe/game/directions.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
@@ -1464,11 +1465,12 @@ namespace moppe::game {
                        .colour = dark,
                        .name = "" });
     if (const auto& wp = map.waypoint ()) {
-      marks.push_back ({ .kind = Mark::Kind::Waypoint,
-                         .position = on_map (at_height (*wp, 0.0f * u::m)),
-                         .colour = DisplayColor (0.76f, 0.14f, 0.11f),
-                         .name = "waypoint",
-                         .keep_bearing = true });
+      marks.push_back (
+        { .kind = Mark::Kind::Waypoint,
+          .position = on_map (at_height (*wp, 0.0f * u::m)),
+          .colour = DisplayColor (0.76f, 0.14f, 0.11f),
+          .name = map.route () ? map.route ()->name.c_str () : "waypoint",
+          .keep_bearing = true });
     }
     const std::uint64_t my_id = w.company.link ? w.company.link->player () : 0;
     const bool single_peer = w.company.peers.size () <= 1;
@@ -1999,6 +2001,8 @@ namespace moppe::game {
       fine);
     emit_map_curves (
       curves, *view, w.world.rivers (), w.world.trails (), w.world.roads ());
+    if (const auto* route = map.route ())
+      emit_posted_route (curves, *view, *route);
     curves.translate (safe_x, safe_y);
     r.draw_hud_curves (curves);
 
@@ -2112,7 +2116,8 @@ namespace moppe::game {
     return view;
   }
 
-  void HeadsUp::add_bus_board (const HudWorld& w,
+  void HeadsUp::add_bus_board (HudState& state,
+                               const HudWorld& w,
                                const FrameView& frame,
                                points_t width,
                                points_t height) {
@@ -2193,13 +2198,19 @@ namespace moppe::game {
     const auto edge = std::min ({ x, width - x, y, height - y });
     const auto clear = band (0.f * u::pt, 24.f * u::pt, edge);
     const auto note = hud.callout (x, y, width, height, at.name, due, false);
-    hud.draw_callout (curves,
-                      text,
-                      note,
-                      at.name,
-                      due,
-                      DisplayColor (1.f, .84f, .34f),
-                      shown * (reading * clear.numerical_value_in (one)));
+    const auto alpha = shown * (reading * clear.numerical_value_in (one));
+    if (alpha > .1f * opacity[one]) {
+      state.timetable = note.label;
+      // The stop often carries the name of the very village we are
+      // approaching. Give its place marker to the timetable.
+      for (int i = 0; i < state.waymark_count; ++i) {
+        auto& mark = state.waymarks[i];
+        if (mark.who == HudState::Waymark::Place && mark.name == at.name)
+          mark.alpha *= 1.f - opacity_value (alpha);
+      }
+    }
+    hud.draw_callout (
+      curves, text, note, at.name, due, DisplayColor (1.f, .84f, .34f), alpha);
   }
 
   std::optional<Hud::PromptHit> HeadsUp::prompt_hit () const {
@@ -2318,7 +2329,7 @@ namespace moppe::game {
       if (!on_moon) {
         add_waymarks (hud_state, w, frame, width, height, fires);
         curves.clear ();
-        add_bus_board (w, frame, width, height);
+        add_bus_board (hud_state, w, frame, width, height);
         if (!curves.empty ()) {
           curves.translate (in_points (safe_insets.left),
                             in_points (safe_insets.top));
@@ -2362,6 +2373,8 @@ namespace moppe::game {
                            false,
                            false,
                            &m_curve_bounds);
+          if (const auto* route = map.route ())
+            emit_posted_route (curves, *chart_view, *route);
           curves.translate (in_points (safe_insets.left),
                             in_points (safe_insets.top));
           r.draw_hud_curves (curves);

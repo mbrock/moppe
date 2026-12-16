@@ -2346,6 +2346,8 @@ namespace moppe {
             top += shift;
           }
         };
+        if (st.timetable)
+          avoid (*st.timetable, (*st.timetable)[1] < h + 2.f * edge + a.size);
         if (charted && !a.in_view)
           avoid (corner, aside);
         if (!st.on_foot || m_gauge_alpha > unseen) {

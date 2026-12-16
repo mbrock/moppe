@@ -185,7 +185,8 @@ namespace moppe::game {
     // the stop's name and when the bus comes, over the sign, in the HUD
     // so that it is drawn after the scene's temporal resolve, which
     // would lay the last string's history over a new one.
-    void add_bus_board (const HudWorld& w,
+    void add_bus_board (HudState& state,
+                        const HudWorld& w,
                         const FrameView& frame,
                         points_t width,
                         points_t height);

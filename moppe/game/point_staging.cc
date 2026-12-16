@@ -2,6 +2,7 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/pointing.hh>
 
+#include <charconv>
 #include <iostream>
 
 namespace moppe::game {
@@ -62,27 +63,50 @@ namespace moppe::game {
   void MoppeGame::stage_cruise () {
     auto& p = m_point;
     auto& s = session ();
-    const auto& road = m_places.bus;
-    if (road.length () <= meters_t {})
-      throw std::runtime_error ("No road loop for cruise");
-    const auto from =
-      fmod (DemoPilot::road_mark ().value_or (850.f * u::m), road.length ());
-    const auto centre = road.point (from);
-    const auto heading = road.direction (from);
-    const auto side =
-      unit_direction (cross (direction_value (heading), Vec3 (0, 1, 0)));
-    const auto verge =
-      pointing_detail::offset (centre, along (side, 7.5f * u::m));
-    const auto at = destination_ground (plan (verge)).on_ground (plan (verge));
+    const auto* post = environment ("MOPPE_DEMO_POST");
+    const auto board = [&] () -> const Fingerpost* {
+      if (!post)
+        return nullptr;
+      std::size_t i {};
+      const auto end = post + std::string_view (post).size ();
+      const auto [pos, error] = std::from_chars (post, end, i);
+      const auto signs = m_signs.posts ();
+      if (pos != end || error != std::errc {} || i >= signs.size ())
+        throw std::runtime_error ("Unknown fingerpost for cruise");
+      return &signs[i];
+    }();
+    auto heading = unit_direction (Vec3 (0, 0, -1));
+    position_t at;
+    if (board) {
+      const auto feet =
+        board->at + plan_displacement (-1.8f * u::m, 10.5f * u::m);
+      const auto ground = destination_ground (feet);
+      at = ground.on_ground (feet);
+      p.start = anchor_of (ground.on_ground (board->at), Signpost {});
+    } else {
+      const auto& road = m_places.bus;
+      if (road.length () <= meters_t {})
+        throw std::runtime_error ("No road loop for cruise");
+      const auto from =
+        fmod (DemoPilot::road_mark ().value_or (850.f * u::m), road.length ());
+      const auto centre = road.point (from);
+      heading = road.direction (from);
+      const auto side =
+        unit_direction (cross (direction_value (heading), Vec3 (0, 1, 0)));
+      const auto verge =
+        pointing_detail::offset (centre, along (side, 7.5f * u::m));
+      at = destination_ground (plan (verge)).on_ground (plan (verge));
+      p.start = road.point (from + 13.f * u::m);
+    }
     const auto* vehicle = environment ("MOPPE_CRUISE_MACHINE");
     const auto machine = vehicle && std::string_view (vehicle) == "jeep"
                            ? Machine::jeep
                            : Machine::bike;
-    s.set_mode (Doing::driving (machine));
-    s.bike ().set_parked (machine != Machine::bike);
+    const auto foot = board && vehicle && std::string_view (vehicle) == "foot";
+    s.set_mode (foot ? Doing::on_foot () : Doing::driving (machine));
+    s.bike ().set_parked (foot || machine != Machine::bike);
     logic ().m_cam_mode = CAM_CHASE;
-    p.start = road.point (from + 13.f * u::m);
-    set_down (s, { .machine = at, .heading = heading });
+    set_down (s, { .machine = at, .feet = at, .heading = heading });
     s.orbit = heading;
     s.orbit_zoom = p.zoom = 1.36f * scale_factor[one];
     s.settle_camera (surface ());
@@ -114,7 +138,9 @@ namespace moppe::game {
     const auto sample =
       generated_world ().road_surface ().nearest (plan (here));
     std::cerr << "cruise " << seconds_value (p.age) << " "
-              << (p.lead             ? "lane"
+              << (p.waiting          ? "yield"
+                  : p.braking        ? "brake"
+                  : p.lead           ? "lane"
                   : p.road           ? "join"
                   : p.pull.dragging  ? "drag"
                   : !p.path.empty () ? "spot"

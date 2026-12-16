@@ -73,7 +73,7 @@ namespace moppe::game {
     struct PostEdge {
       std::size_t a = 0, b = 0;
       meters_t length {};
-      std::size_t road = 0;
+      Fingerpost::Leg leg {};
       // Away from each end.
       plan_direction_t a_way = plan_unit_direction (Vec2 (1.0f, 0.0f));
       plan_direction_t b_way = plan_unit_direction (Vec2 (1.0f, 0.0f));
@@ -293,9 +293,15 @@ namespace moppe::game {
         const auto [to, b] = along[k + 1];
         if (a == b)
           continue;
-        PostEdge edge {
-          a, b, metres_at (line, to) - metres_at (line, from), r
-        };
+        PostEdge edge { a,
+                        b,
+                        metres_at (line, to) - metres_at (line, from),
+                        { r,
+                          point_at (line, from),
+                          point_at (line, to),
+                          std::size_t (from) + 1,
+                          std::size_t (std::ceil (to)),
+                          false } };
         // The way's heading some fifteen metres in from each end.
         const auto heading = [&] (float start, float sign) {
           const meters_t s = metres_at (line, start);
@@ -339,8 +345,8 @@ namespace moppe::game {
         continue;
       bool mixed = false;
       for (const std::size_t e : ways)
-        mixed = mixed || network.roads[edges[e].road].kind !=
-                           network.roads[edges[ways.front ()].road].kind;
+        mixed = mixed || network.roads[edges[e].leg.road].kind !=
+                           network.roads[edges[ways.front ()].leg.road].kind;
       if (ways.size () < 3 && !mixed)
         continue;
       const PostCut& here = cuts[node_cut[n]];
@@ -357,6 +363,9 @@ namespace moppe::game {
       // The shortest ways out from here, and which arm each leaves by.
       std::vector<meters_t> metres (nodes, k_infinite);
       std::vector<std::size_t> by (nodes, static_cast<std::size_t> (-1));
+      // 'by' gives the first turn. Keep the last too, so just the
+      // destinations painted on the wood can retrace the same search.
+      std::vector<std::size_t> previous (nodes);
       using Entry = std::pair<meters_t, std::size_t>;
       std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
       metres[n] = meters_t::zero ();
@@ -372,6 +381,7 @@ namespace moppe::game {
           if (further < metres[next]) {
             metres[next] = further;
             by[next] = node == n ? e : by[node];
+            previous[next] = e;
             open.push ({ further, next });
           }
         }
@@ -383,19 +393,33 @@ namespace moppe::game {
         Fingerpost::Arm arm;
         const PostEdge& edge = edges[e];
         arm.direction = edge.a == n ? edge.a_way : edge.b_way;
-        arm.kind = network.roads[edge.road].kind;
-        arm.tier = network.roads[edge.road].tier;
-        arm.abandoned = network.roads[edge.road].abandoned > age_t::zero ();
+        const auto& road = network.roads[edge.leg.road];
+        arm.kind = road.kind;
+        arm.tier = road.tier;
+        arm.abandoned = road.abandoned > age_t::zero ();
         for (std::size_t p = 0; p < targets.size (); ++p)
           if (place_node[p] != static_cast<std::size_t> (-1) &&
               by[place_node[p]] == e && metres[place_node[p]] >= 80.0f * u::m)
             arm.boards.push_back (
-              { targets[p].name_index, metres[place_node[p]] });
+              { p, metres[place_node[p]], targets[p].at, {} });
         if (arm.boards.empty ())
           continue;
         std::ranges::sort (arm.boards, {}, &Fingerpost::Board::distance);
         if (arm.boards.size () > 2)
           arm.boards.resize (2);
+        for (auto& board : arm.boards) {
+          auto node = place_node[board.place];
+          board.place = targets[board.place].name_index;
+          while (node != n) {
+            const auto& step = edges[previous[node]];
+            auto& leg = board.legs.emplace_back (step.leg);
+            leg.reverse = node == step.a;
+            if (leg.reverse)
+              std::swap (leg.from, leg.to);
+            node = leg.reverse ? step.b : step.a;
+          }
+          std::ranges::reverse (board.legs);
+        }
         post.arms.push_back (std::move (arm));
       }
       if (post.arms.size () < 2)
@@ -680,30 +704,27 @@ namespace moppe::game {
     for (const Fingerpost& post : posts) {
       int row = 0;
       const position_t foot = terrain::at_elevation (post.at, ground (post.at));
-      // Every arm's nearest place first, then the second where there is
-      // room on the post.
-      for (std::size_t rank = 0; rank < 2; ++rank)
-        for (const Fingerpost::Arm& arm : post.arms) {
-          if (rank >= arm.boards.size () || row >= k_most_boards ||
-              arm.boards[rank].place >= names.size ())
-            continue;
-          Placed p { &post, &arm, &arm.boards[rank], row++ };
-          p.name = names[p.board->place];
-          p.distance = fingerpost_distance (p.board->distance);
-          p.length = board_length (font, p.name, p.distance);
-          p.along_dir = unit_direction (lift (plan_value (arm.direction)));
-          // To the left of the way the arm points: the face whose reader
-          // sees the tip on the right.
-          p.face = unit_direction (Vec3 (-direction_value (p.along_dir)[2],
-                                         0.0f,
-                                         direction_value (p.along_dir)[0]));
-          p.middle =
-            shift (foot,
-                   along (up,
-                          k_post_top - 0.2f * u::m -
-                            k_board_step * static_cast<float> (p.row)));
-          placed.push_back (std::move (p));
-        }
+      auto& timber = signs.timber.emplace_back (foot);
+      post.boards ([&] (const auto& arm, const auto& board) {
+        if (row >= k_most_boards || board.place >= names.size ())
+          return;
+        Placed p { &post, &arm, &board, row++ };
+        p.name = names[p.board->place];
+        p.distance = fingerpost_distance (p.board->distance);
+        p.length = board_length (font, p.name, p.distance);
+        p.along_dir = unit_direction (lift (plan_value (arm.direction)));
+        // To the left of the way the arm points: the face whose reader
+        // sees the tip on the right.
+        p.face = unit_direction (Vec3 (-direction_value (p.along_dir)[2],
+                                       0.0f,
+                                       direction_value (p.along_dir)[0]));
+        const auto height =
+          k_post_top - .2f * u::m - k_board_step * static_cast<float> (p.row);
+        p.middle = shift (foot, along (up, height));
+        timber.arms.push_back (
+          { height, along (arm.direction, k_post_half + p.length) });
+        placed.push_back (std::move (p));
+      });
     }
     if (placed.empty ())
       return signs;
@@ -879,6 +900,7 @@ namespace moppe::game {
     m_posts = plan_fingerposts (network, period, routes);
     std::cerr << "moppe: fingerposts: " << m_posts.size () << '\n';
     m_made = false;
+    m_timber.clear ();
     m_feet.clear ();
     m_mesh.reset ();
     m_lettering.reset ();
@@ -902,6 +924,7 @@ namespace moppe::game {
         m_font = render::Font::load (r, "fonts/Geomini-SemiBold.ttf");
       FingerpostSigns signs = make_fingerposts (
         r, m_font->ok () ? *m_font : *hud_font, m_posts, names, ground);
+      m_timber = std::move (signs.timber);
       m_mesh = signs.mesh.empty () ? nullptr : r.create_mesh (signs.mesh);
       m_lettering = signs.lettering.empty ()
                       ? nullptr

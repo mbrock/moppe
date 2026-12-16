@@ -63,6 +63,7 @@ namespace moppe {
                        view,
                        session (),
                        m_mushrooms,
+                       m_signs,
                        world_ground ().period ());
     }
 

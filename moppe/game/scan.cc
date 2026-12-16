@@ -1,3 +1,4 @@
+#include <moppe/game/fingerposts.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/game/scan.hh>
@@ -467,6 +468,7 @@ namespace moppe::game {
                           const ScanView& view,
                           const GameSession& session,
                           const MushroomPatch& patch,
+                          const RoadSigns& signs,
                           const plan_extent_t& period) {
     m_tags.clear ();
     if (!hud.font () || !m_scan.showing (now))
@@ -543,6 +545,15 @@ namespace moppe::game {
                shown,
                std::move (name),
                find.kind == ScanFind::Kind::poisonous ? "POISONOUS  /  " : "");
+      }
+    }
+    const auto timber = signs.timber ();
+    for (std::size_t i = 0; i < timber.size (); ++i) {
+      const auto foot = terrain::nearest_image (timber[i].foot, walker, period);
+      const auto shown = m_scan.shown_at (foot, period, now);
+      if (shown > proportion_t {}) {
+        const Signpost sign { i };
+        offer (sign, foot, anchor_of (foot, sign), k_camp_ink, shown);
       }
     }
     if (view.vehicles)

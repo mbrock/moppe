@@ -112,6 +112,12 @@ namespace moppe::game {
                         bool include_sightlines = true,
                         const MapCurveBounds* bounds = nullptr);
 
+  struct PostedRoute;
+
+  void emit_posted_route (render::CurveList& curves,
+                          const MapViewTransform& view,
+                          const PostedRoute& route);
+
   // Draws scale-true built footprints (farmhouses, barns, mills, runway with
   // centerline, helipad/launch pads, piers), surveyor sanctuary triangles,
   // and convivial RouteGraph place symbols cleanly at native HUD point

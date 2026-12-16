@@ -1,5 +1,6 @@
 #include <moppe/game/map_vectors.hh>
 
+#include <moppe/game/directions.hh>
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/profile.hh>
 
@@ -955,6 +956,66 @@ namespace moppe::game {
                    z_of (half),
                    view.span_z,
                    plan_value (view.period).z () * u::m);
+  }
+
+  void emit_posted_route (render::CurveList& curves,
+                          const MapViewTransform& view,
+                          const PostedRoute& route) {
+    using namespace map_vec;
+    const auto& road = route.line.points;
+    const auto& legs = route.sections;
+    if (road.size () != legs.size () + 1)
+      return;
+    // The paint stays unbroken on the road, dashed on a walking trail
+    // and dotted across a missing or abandoned link. Use the same seam
+    // and bezel clipping as the ink underneath.
+    enum Stroke { solid, dash, dot };
+    const auto stroke = [&] (std::size_t edge) {
+      const auto& part = legs[edge];
+      return part.abandoned || part.gap ? dot : part.trail ? dash : solid;
+    };
+    for (std::size_t i = 0; i < legs.size ();) {
+      const auto style = stroke (i);
+      auto end = i + 1;
+      while (end < legs.size () && stroke (end) == style)
+        ++end;
+      const std::array half { (style == solid ? 1.56f : 1.38f) * u::pt };
+      const auto line = std::span (road).subspan (i, end - i + 1);
+      for_each_visible_run (
+        view, line, half, false, [&] (const auto& visible, bool) {
+          auto path = decimate_screen_polyline (visible, false, .48f * u::pt);
+          if (path.size () < 2)
+            return;
+          smooth_screen_polyline (path, false, 1);
+          // Lay all the dark ink first. A per-segment casing would
+          // cut across the previous segment at every short joint.
+          const auto period = (style == solid  ? 0.f
+                               : style == dash ? 12.f
+                                               : 6.4f) *
+                              u::pt;
+          const auto on = (style == dash ? 7.f : .55f) * u::pt;
+          emit_spline_curves (curves,
+                              path,
+                              false,
+                              DisplayColor (.38f, .12f, .06f),
+                              .89f * view.alpha,
+                              view.clip,
+                              1.03f * u::pt,
+                              period,
+                              on);
+          emit_spline_curves (curves,
+                              path,
+                              false,
+                              style == dot ? DisplayColor (1.f, .61f, .34f)
+                                           : DisplayColor (1.f, .82f, .28f),
+                              view.alpha,
+                              view.clip,
+                              {},
+                              period,
+                              on);
+        });
+      i = end;
+    }
   }
 
   void emit_map_curves (render::CurveList& curves,

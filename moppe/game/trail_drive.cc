@@ -1,5 +1,7 @@
 #include <moppe/game/trail_drive.hh>
 
+#include <moppe/game/directions.hh>
+#include <moppe/game/rescue.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -112,6 +114,22 @@ namespace moppe::game {
     plan_displacement_t keep_right (plan_direction_t ahead, meters_t lane) {
       const auto& d = plan_value (ahead);
       return along (plan_unit_direction (Vec2 (-d.z (), d.x ())), lane);
+    }
+
+    meters_t lane_width (meters_t half_width, bool paved) {
+      return paved && half_width >= 2.85f * u::m
+               ? std::min (1.72f * u::m, .45f * half_width)
+               : meters_t {};
+    }
+
+    void cross_section (RoadRide& ride, std::size_t edge) {
+      if (!ride.route)
+        return;
+      const auto& road = ride.route->sections[edge];
+      ride.half_width = road.tier == terrain::WayTier::Count
+                          ? terrain::RoadFormation {}.half_width
+                          : terrain::tier_spec (road.tier).half_width;
+      ride.lane = lane_width (ride.half_width, road.paved);
     }
 
     // Look far enough ahead to roll off before a curve, rather than
@@ -245,20 +263,36 @@ namespace moppe::game {
         : dot (plan (direction_value (heading)), way) >= 0.f;
     // A broad carriageway has two lanes. A narrow forest track is
     // safest down the middle, clear of the soft shoulders.
-    const auto lane =
-      (sample.paved || road.loop || road.tier == terrain::WayTier::Highway) &&
-          sample.half_width >= 2.85f * u::m
-        ? std::min (1.72f * u::m, .45f * sample.half_width)
-        : meters_t {};
+    const auto lane = lane_width (sample.half_width,
+                                  sample.paved || road.loop ||
+                                    road.tier == terrain::WayTier::Highway);
     return RoadRide {
       link->road, c.edge, c.s, forward, sample.half_width, lane
     };
   }
 
+  std::optional<RoadRide>
+  RoadRide::from_post (std::shared_ptr<const PostedRoute> route,
+                       plan_extent_t period) {
+    if (!route || !route->rideable () ||
+        route->sections.size () + 1 != route->line.points.size ())
+      return {};
+    riding::Cursor c { route->line, 0, {}, period };
+    // Aim into the selected branch instead of cutting back to the post.
+    c.move (11.f * u::m, true);
+    RoadRide ride { .first = c.edge,
+                    .offset = c.s,
+                    .route = std::move (route) };
+    riding::cross_section (ride, c.edge);
+    return ride;
+  }
+
   plan_position_t RoadRide::entry (const terrain::RoadNetwork& network,
                                    plan_extent_t period,
                                    plan_position_t here) const {
-    const riding::Cursor c { network.roads[road], first, offset, period };
+    const riding::Cursor c {
+      route ? route->line : network.roads[road], first, offset, period
+    };
     return c.near (here) + riding::keep_right (c.tangent (forward), lane);
   }
 
@@ -268,7 +302,9 @@ namespace moppe::game {
                                       const RideBarriers& walls,
                                       meters_t radius) {
     using namespace riding;
-    Cursor c { network.roads[road], first, offset, period };
+    Cursor c {
+      route ? route->line : network.roads[road], first, offset, period
+    };
     if (beside) {
       // The tap may now be far behind the machine. Keep moving along
       // the same line, even through a junction or a loop seam.
@@ -331,11 +367,14 @@ namespace moppe::game {
                                             bool fast,
                                             const RideBarriers& walls) {
     using namespace riding;
-    if (road >= network.roads.size () ||
-        first + 1 >= network.roads[road].points.size ())
+    if (!route && road >= network.roads.size ())
       return {};
-    Cursor c { network.roads[road], first, offset, period };
+    const auto& line = route ? route->line : network.roads[road];
+    if (first + 1 >= line.points.size ())
+      return {};
+    Cursor c { line, first, offset, period };
     const auto across = c.closest (here, joined ? 12.f * u::m : horizon);
+    cross_section (*this, c.edge);
     if (!joined && (across > half_width + 1.15f * u::m ||
                     !walls.clear (here, c.near (here), .25f * u::m)))
       return {};
@@ -382,6 +421,80 @@ namespace moppe::game {
     if (!dragging &&
         ((!road && age >= .19f * u::s) || hypot (x - px, y - py) > 7.f * u::pt))
       dragging = true;
+  }
+
+  std::optional<speed_t> traffic_limit (std::span<const MachineBody> others,
+                                        Machine machine,
+                                        position_t here,
+                                        plan_position_t aim,
+                                        speed_t speed) {
+    constexpr auto braking = 3.f * u::m / u::s / u::s;
+    const auto target = aim - plan (here);
+    if (length (target) < .05f * u::m)
+      return {};
+    const auto axis = plan_value (direction_of (target));
+    const auto side = Vec2 (-axis.z (), axis.x ());
+    meters_t nose = .8f * u::m, width = .45f * u::m;
+    for (const auto& b : machine_kind (machine).bumpers) {
+      nose = std::max (nose, z_of (b.centre) + b.radius);
+      width = std::max (width, abs (x_of (b.centre)) + b.radius);
+    }
+    const auto horizon = std::clamp (speed * speed / (2.f * braking) +
+                                       speed * .42f * u::s + nose + 7.f * u::m,
+                                     12.f * u::m,
+                                     68.f * u::m);
+    std::optional<speed_t> limit;
+    for (const auto& body : others) {
+      if (length (plan (body.position) - plan (here)) > horizon + 16.f * u::m)
+        continue;
+      const auto motion = plan (velocity_value (body.velocity));
+      const speed_t pace = dot (axis, motion) * u::m / u::s;
+      const speed_t lateral = dot (side, motion) * u::m / u::s;
+      const auto check = [&] (position_t centre, meters_t radius) {
+        if (abs (y_of (centre) - y_of (here)) > radius + 1.65f * u::m)
+          return;
+        const auto relative = plan_value (plan (centre) - plan (here));
+        const auto ahead = dot (axis, relative) * u::m;
+        if (!(ahead > .05f * u::m && ahead < horizon))
+          return;
+        const auto across = dot (side, relative) * u::m;
+        const auto room = width + radius + .37f * u::m;
+        // Look through a crossing, too. Check the interval around
+        // contact, not a single sample that can miss a passing bus.
+        const auto closing = std::max (speed - pace, 2.f * u::m / u::s);
+        const auto dist = ahead - nose - radius;
+        const auto enter =
+          std::clamp (dist / closing, seconds_t {}, 2.f * u::s);
+        const auto leave = std::clamp (
+          (ahead + nose + radius) / closing, seconds_t {}, 2.4f * u::s);
+        const auto a = across + lateral * enter;
+        const auto b = across + lateral * leave;
+        if (abs (across) > room &&
+            (std::min (a, b) > room || std::max (a, b) < -room))
+          return;
+        // Let crossing traffic clear the whole lane before setting
+        // off. A vehicle in our lane may itself be rolling forward.
+        const auto same_way = abs (lateral) < .32f * abs (pace);
+        const auto leader = same_way ? std::max (speed_t {}, pace) : speed_t {};
+        const auto gap = dist - 2.15f * u::m - .42f * u::s * speed;
+        const speed_t safe =
+          sqrt (leader * leader + 2.f * braking * std::max (meters_t {}, gap));
+        if (!limit || safe < *limit)
+          limit = safe;
+      };
+      const auto& kind = machine_kind (body.machine);
+      for (const auto& b : body.bumpers.empty () ? kind.bumpers : body.bumpers)
+        check (body.point (b.centre), b.radius);
+      if (body.towing) {
+        MachineBody trailer;
+        trailer.position = body.towed_position;
+        trailer.up = body.towed_up;
+        trailer.forward = body.towed_forward;
+        for (const auto& b : kind.towed_bumpers)
+          check (trailer.point (b.centre), b.radius);
+      }
+    }
+    return limit;
   }
 
   bool RideSteering::drive (InputFrame& input,

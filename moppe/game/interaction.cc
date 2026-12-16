@@ -1,5 +1,6 @@
 #include <moppe/game/interaction.hh>
 
+#include <moppe/game/directions.hh>
 #include <moppe/game/field_guide.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
@@ -190,10 +191,15 @@ namespace moppe::game {
     if (std::holds_alternative<HammockSite> (subject) ||
         std::holds_alternative<HungBed> (subject))
       return "Hammock";
+    if (std::holds_alternative<Signpost> (subject))
+      return "Fingerpost";
     return "Backpack";
   }
 
   position_t anchor_of (position_t at, const Subject& subject) {
+    if (std::holds_alternative<Signpost> (subject))
+      return at + quantity_cast<isq::position_vector> (
+                    displacement (Vec3 (0, 2.12f, 0)));
     // Sight the tank, not the origin midway between the hubs.
     if (const auto* m = std::get_if<Machine> (&subject))
       return at + quantity_cast<isq::position_vector> (displacement (
@@ -321,7 +327,17 @@ namespace moppe::game {
     }
 
     Thread consult () {
-      enum Page { dial, notes, pack_list, provisions, camp, post, letter };
+      enum Page {
+        dial,
+        notes,
+        pack_list,
+        provisions,
+        camp,
+        post,
+        letter,
+        boards,
+        route
+      };
       enum Command {
         back,
         inspect,
@@ -337,14 +353,23 @@ namespace moppe::game {
         follow,
         film,
         file,
+        read_board,
+        turn_page,
+        ride,
+        pin,
         act
       };
       const auto primary = primary_for (subject);
       const bool self = std::holds_alternative<Backpack> (subject);
-      Page page = self ? pack_list : primary ? dial : notes;
+      const auto* sign = std::get_if<Signpost> (&subject);
+      const auto* guide = sign ? sign->guide.get () : nullptr;
+      Page page = guide ? boards : self ? pack_list : primary ? dial : notes;
+      constexpr std::size_t page_size = 6;
+      std::size_t start = 0;
+      Directions::Way chosen;
       std::size_t item = 0;
       Letter selection = Letter::cork;
-      for (;;) {
+      while (!sign || (guide && !guide->ways.empty ())) {
         ActionSheet sheet;
         std::vector<Command> commands;
         const auto add = [&] (Command cmd,
@@ -368,6 +393,37 @@ namespace moppe::game {
           if (primary)
             add (use, primary_word (*primary));
           add (walk, "Walk over");
+          break;
+        case boards: {
+          sheet.form = ActionSheet::Form::notes;
+          sheet.section = "AT THE CROSSROADS";
+          sheet.title = "Fingerpost";
+          const auto end = std::min (start + page_size, guide->ways.size ());
+          for (auto index = start; index < end; ++index) {
+            const auto& way = guide->ways[index];
+            if (chosen == way)
+              sheet.focus = int (index - start);
+            add (read_board, way->name);
+            sheet.options.back ().board = way;
+          }
+          if (end < guide->ways.size () || start > 0)
+            add (turn_page,
+                 end == guide->ways.size () ? "First boards" : "More boards");
+          break;
+        }
+        case route:
+          sheet.form = ActionSheet::Form::notes;
+          sheet.title = chosen->name;
+          sheet.route = chosen;
+          sheet.section =
+            chosen->compass () + "   /   " + chosen->length_label ();
+          sheet.copy = chosen->description ();
+          if (chosen->bridges)
+            sheet.detail = std::to_string (chosen->bridges) +
+                           (chosen->bridges == 1 ? " BRIDGE" : " BRIDGES");
+          if (guide->riding && chosen->rideable ())
+            add (ride, "Ride to " + chosen->name);
+          add (pin, "Show on map");
           break;
         case pack_list:
           sheet.form = ActionSheet::Form::pack;
@@ -449,6 +505,10 @@ namespace moppe::game {
         }
         switch (commands.at (reply.index)) {
         case back:
+          if (page == route) {
+            page = boards;
+            continue;
+          }
           if (page == notes && primary) {
             page = dial;
             continue;
@@ -462,6 +522,23 @@ namespace moppe::game {
             continue;
           }
           decision = Decision {};
+          break;
+        case read_board:
+          chosen = guide->ways.at (start + reply.index);
+          page = route;
+          continue;
+        case turn_page:
+          chosen.reset ();
+          start += page_size;
+          if (start >= guide->ways.size ())
+            start = 0;
+          continue;
+        case ride:
+        case pin:
+          decision =
+            Decision { .kind = commands[reply.index] == ride ? Decision::ride
+                                                             : Decision::pin,
+                       .route = chosen };
           break;
         case inspect:
           page = notes;
@@ -511,6 +588,8 @@ namespace moppe::game {
         }
         break;
       }
+      if (!decision)
+        decision = Decision {};
       Point finish;
       finish.post.push_back ({ settled });
       co_yield std::move (finish);

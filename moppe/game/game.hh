@@ -484,7 +484,7 @@ namespace moppe {
         std::optional<RoadRide> road;
         std::optional<RoadLead> lead;
         seconds_t blocked {};
-        bool braking = false;
+        bool braking = false, waiting = false;
         void cancel_route () {
           from_dial.reset ();
           if (search.pending ())
@@ -494,7 +494,7 @@ namespace moppe {
           road.reset ();
           lead.reset ();
           steering = {};
-          braking = false;
+          waiting = braking = false;
           blocked = {};
         }
       } m_point;
@@ -504,6 +504,7 @@ namespace moppe {
       void frame_letter (FrameViewInput& input) const;
       void draw_letter (render::Renderer& r);
       bool target_present (const PointTarget&) const;
+      bool interaction_present () const;
       void open_pack (bool pad);
       void finish_interaction (bool accept);
       bool can_point () const;
@@ -519,14 +520,17 @@ namespace moppe {
       bool begin_camp_view (const PointTarget&);
       void point_route ();
       void advance_route ();
-      void steer_ride (InputFrame&, seconds_t);
+      void steer_ride (InputFrame&, seconds_t, std::span<const MachineBody>);
       void pull_target (bool final);
       void release_ride (points_t x, points_t y);
       void stage_point_reel ();
       void point_reel (seconds_t dt);
       void stage_cruise ();
       void cruise_reel (seconds_t dt);
-      void follow_point (InputFrame&, seconds_t, const Surroundings&);
+      void follow_point (InputFrame&,
+                         seconds_t,
+                         const Surroundings&,
+                         std::span<const MachineBody>);
       void draw_pointer (render::Renderer&, const FrameCamera&);
       // Cut temporal history on the next rendered frame after an instant map
       // teleport so TAA does not smear across the jump.

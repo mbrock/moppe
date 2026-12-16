@@ -1,5 +1,7 @@
+#include <moppe/game/directions.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/place_names.hh>
+#include <moppe/game/trail_drive.hh>
 
 #include <tests/test.hh>
 
@@ -128,4 +130,112 @@ MOPPE_TEST (fingerpost_distance_rounds_cleanly_across_the_kilometre_boundary) {
   MOPPE_CHECK (game::fingerpost_distance (994.0f * u::m) == "990 m");
   MOPPE_CHECK (game::fingerpost_distance (996.0f * u::m) == "1,0");
   MOPPE_CHECK (game::fingerpost_distance (1260.0f * u::m) == "1,3");
+}
+
+MOPPE_TEST (directions_retrace_the_painted_route_across_a_seam) {
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  auto roads = tee ();
+  const std::vector<std::string> names { "Home", "Landing", "Peak", "Mill" };
+  // The new branch meets the road between two vertices, and was
+  // surveyed from the mill, so travel reverses it after the turn.
+  roads.roads[0].tier = terrain::WayTier::Highway;
+  auto& branch = roads.roads.emplace_back ();
+  branch.tier = terrain::WayTier::ForestTrack;
+  for (int i = 0; i <= 5; ++i)
+    branch.points.push_back (plan_position (672.f, 750.f - i * 50.f));
+  roads.places.push_back (
+    { RoadPlace::Kind::LakeOutlet, plan_position (672.f, 736.f) });
+  const auto shift = plan_position (425.f, 0.f) - plan_position (0, 0);
+  for (auto& r : roads.roads)
+    for (auto& p : r.points)
+      p += shift;
+  for (auto& p : roads.places)
+    p.at += shift;
+  const auto posts = game::plan_fingerposts (roads, period);
+  const auto sign = std::ranges::find_if (posts, [] (const auto& post) {
+    return length (post.junction - plan_position (925, 500)) < 1.f * u::m;
+  });
+  MOPPE_CHECK (sign != posts.end ());
+  const auto book = game::read_post (*sign, roads, names, period, true);
+  MOPPE_CHECK (book->riding);
+  MOPPE_CHECK (book->ways.size () == 4);
+  bool found = false;
+  for (const auto& route : book->ways) {
+    if (route->name == "Peak") {
+      MOPPE_CHECK (route->trail && route->abandoned);
+      MOPPE_CHECK (!game::RoadRide::from_post (route, period));
+      continue;
+    }
+    MOPPE_CHECK (route->rideable ());
+    if (route->name != "Mill")
+      continue;
+    found = true;
+    MOPPE_CHECK (route->surface () == "Forest track");
+    MOPPE_CHECK (route->compass () == "E");
+    MOPPE_CHECK (route->length_label () == "410 m");
+    MOPPE_CHECK (route->place == plan_position (97, 736));
+    const auto& points = route->line.points;
+    MOPPE_CHECK (points.front () == plan_position (925, 500));
+    MOPPE_CHECK (points.back () == plan_position (1097, 736));
+    MOPPE_CHECK (points.size () == route->sections.size () + 1);
+    meters_t actual {};
+    for (std::size_t i = 1; i < points.size (); ++i) {
+      auto length_here = length (points[i] - points[i - 1]);
+      MOPPE_CHECK (length_here > 1.f * u::m && length_here <= 50.1f * u::m);
+      actual += length_here;
+    }
+    MOPPE_CHECK_NEAR (meters_value (actual), 408.f, .02f);
+    auto ride = game::RoadRide::from_post (route, period);
+    MOPPE_CHECK (ride && ride->lane > meters_t {});
+    // The held directions carry all the geometry, even when the
+    // vehicle is passing a side road or turning into the forest track.
+    for (int d = 0; d < 412; d += 6) {
+      auto here = d < 172 ? plan_position (925 + d, 500)
+                          : plan_position (97, 500 + d - 172);
+      const auto lead =
+        ride->follow ({}, period, here, 6.f * u::m / u::s, false);
+      MOPPE_CHECK (lead && lead->across < .02f * u::m);
+      if (d > 180)
+        MOPPE_CHECK (ride->lane == meters_t {});
+      if (d == 408)
+        MOPPE_CHECK (lead->end < .02f * u::m);
+    }
+  }
+  MOPPE_CHECK (found);
+}
+
+MOPPE_TEST (directions_keep_old_trails_and_missing_links_on_the_map_only) {
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  auto roads = tee ();
+  // A road whose first section is missing still gets a board.
+  roads.roads[1].kind = Road::Kind::Road;
+  roads.roads[1].abandoned = {};
+  const std::vector<std::string> names { "Home", "Landing", "Peak", "Mill" };
+  roads.places.push_back (
+    { RoadPlace::Kind::LakeOutlet, plan_position (695.f, 500.f) });
+  const auto posts = game::plan_fingerposts (roads, period);
+  MOPPE_CHECK (posts.size () == 1);
+  // From a second post on the main road, crossing the 15 m break
+  // before the last leg is never a continuous ride.
+  auto half = posts.front ();
+  for (auto& arm : half.arms)
+    for (auto& board : arm.boards)
+      if (board.place == 2) {
+        board.legs.insert (board.legs.begin (),
+                           { 0,
+                             plan_position (695, 500),
+                             plan_position (500, 500),
+                             7,
+                             10,
+                             true });
+        board.distance = 996.f * u::m;
+      }
+  const auto book = game::read_post (half, roads, names, period, false);
+  MOPPE_CHECK (!book->riding);
+  const auto it = std::ranges::find_if (
+    book->ways, [] (const auto& route) { return route->name == "Peak"; });
+  MOPPE_CHECK (it != book->ways.end ());
+  MOPPE_CHECK ((*it)->broken);
+  MOPPE_CHECK ((*it)->length_label () == "1,0 km");
+  MOPPE_CHECK (!game::RoadRide::from_post (*it, period));
 }

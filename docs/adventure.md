@@ -130,6 +130,51 @@ in metres (99 beyond sampling range), steering, remaining waypoints
 and the pointer coordinates. `MOPPE_HITCH_MS=1` also reports any
 slow `point.route`, `point.detour` and `point.ride` work.
 
+## At the crossroads
+
+Every wooden fingerpost remembers how it got its distances. The sign
+planner already searched the graph of ways, cut at junctions and named
+places. Keep the final edge of each shortest path while searching, walk
+those links back for the boards that made the cut, then discard the
+search. The saved directions take one vertex range per leg, plus the
+exact points where it starts and ends. A click on a board, its tip or a
+Q label expands just that post into the player's notebook.
+
+The board order follows the timber. First comes the nearest destination
+along each arm, then the second. The selected board's compass traces the
+actual bends from the ivory starting point to the red pin. On the detail
+page the first change of surface and any bridge count come from the
+same legs. The NXT question, its answer, the driver and the map can
+share one immutable line. Going back restores the selected row. Losing
+the machine or the post withdraws the question.
+
+* **Show on map** frames the player, line and destination together,
+  even across the seam. The route stays on the small chart. Solid gold
+  follows roads, dashes follow paths, and short dots cross abandoned
+  or missing links. A new pin replaces the old line.
+* **Ride to** is available on land machines for continuous roads.
+  A junction in the sign planner may bridge a gap of nearly 40 m.
+  The driver only accepts links within 5 m of each other and leaves
+  walking trails and old roads to the map. Joining the first road
+  still uses the local planner. At each change of road the driver
+  takes the actual width and paving into account. It stops at the last
+  cut even if the underlying road goes on round the world.
+* Looking up directions holds the brake. The stick, wheel and arrows
+  move between boards. WASD dismisses the page and takes over.
+  On the road or on a detour, the rider checks the same bus and peer
+  bumpers as the collision step, slowing behind another driver and
+  waiting for crossing traffic. The stall timer gives way too. It is
+  a local estimate, so a sharp bend or a sudden turn by another player
+  can still require the player's intervention.
+
+`tools/record /tmp/sign.mp4 post` starts beside the sign at Kärrbacken
+on the 80 km, 4096 world with seed 129. The second board leads across
+a stopped bus's lane and over a bridge to Ulvfors. The recording clicks
+the projected post and sends ordinary key events. Try
+`MOPPE_CRUISE_MACHINE=foot` or `MOPPE_CRUISE_MACHINE=jeep`.
+`MOPPE_DEMO_POST` chooses a different post by planning order, and
+`--control` overrides the selection sequence.
+
 ## Project at the end of the frame
 
 `close_up` rotates the lens and changes focal length around the same eye.

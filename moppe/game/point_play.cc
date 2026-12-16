@@ -1,5 +1,6 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/camp.hh>
+#include <moppe/game/directions.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/focus.hh>
 #include <moppe/game/game.hh>
@@ -193,14 +194,7 @@ namespace moppe::game {
       hit = PointTarget { probe (depth), {} };
       break;
     }
-    if (logic ().m_doing != Doing::on_foot ()) {
-      // Keep pulling toward the horizon if a crest takes the cursor off
-      // the ground. A click in the sky does not start a journey.
-      if (!hit && m_point.pull.dragging)
-        hit = PointTarget { ground.on_ground (plan (probe (horizon))), {} };
-      return hit;
-    }
-    if (hit) {
+    if (foot && hit) {
       const auto mark = plan (hit->at);
       const auto level =
         terrain::surface_elevation_value (ground.still_water (mark)) * u::m;
@@ -240,6 +234,41 @@ namespace moppe::game {
         hit = target;
       }
     };
+    if (!camp.resting && !m_point.pull.dragging) {
+      // Each plank points out sideways from the post. Test the actual
+      // dimensions of the wood, always in the player's current image.
+      const auto timber = m_signs.timber ();
+      for (std::size_t i = 0; i < timber.size (); ++i) {
+        const auto& post = timber[i];
+        const auto base =
+          terrain::nearest_image (post.foot, eye, ground.period ());
+        if (gap (base, session ().subject_position ()) > scan_reach)
+          continue;
+        const PointTarget target { base, Signpost { i } };
+        for (const auto& board : post.arms) {
+          const auto count =
+            std::max (1,
+                      int (std::ceil (
+                        scalar_value (length (board.reach) / (.39f * u::m)))));
+          for (int j = 0; j <= count; ++j) {
+            const auto at = plan (base) + board.reach * (float (j) / count);
+            offer (
+              target, .32f * u::m, at_height (at, y_of (base) + board.height));
+          }
+        }
+        offer (target, .41f * u::m, anchor_of (base, *target.item));
+        offer (target,
+               .42f * u::m,
+               at_height (plan (base), y_of (base) + .64f * u::m));
+      }
+    }
+    if (!foot) {
+      // Keep pulling toward the horizon if a crest takes the cursor off
+      // the ground. A click in the sky does not start a journey.
+      if (!hit && m_point.pull.dragging)
+        hit = PointTarget { ground.on_ground (plan (probe (horizon))), {} };
+      return hit;
+    }
     // A moving prop uses the live, painted offer. Do not pause a bite
     // or a toss to open a dial, and never walk through a busy pan.
     const auto instant =
@@ -360,10 +389,33 @@ namespace moppe::game {
     input.override_depth_of_field = shot.lens;
   }
 
+  bool MoppeGame::interaction_present () const {
+    const auto& p = m_point;
+    if (logic ().m_doing != Doing::on_foot () &&
+        (!p.target || !p.target->item ||
+         !std::holds_alternative<Signpost> (*p.target->item) ||
+         logic ().m_doing != p.mode))
+      return false;
+    return !p.target || target_present (*p.target);
+  }
+
   bool MoppeGame::target_present (const PointTarget& target) const {
     if (!target.item)
       return true;
     const auto& item = *target.item;
+    if (const auto* sign = std::get_if<Signpost> (&item)) {
+      if (sign->guide &&
+          sign->guide->riding != (logic ().m_doing != Doing::on_foot ()))
+        return false;
+      const auto posts = m_signs.posts ();
+      return sign->post < posts.size () &&
+             length (terrain::torus_offset (posts[sign->post].at,
+                                            plan (target.at),
+                                            world_ground ().period ())) <
+               .2f * u::m &&
+             pointing_detail::gap (session ().subject_position (), target.at) <=
+               scan_reach + 2.f * u::m;
+    }
     const auto& camp = logic ().m_camp;
     if (std::holds_alternative<HungBed> (item))
       return camp.hung && !camp.resting &&
@@ -461,8 +513,7 @@ namespace moppe::game {
     auto& wheel = m_heads_up.wheel;
     auto& p = m_point;
     const bool pad = wheel.controller ();
-    if (logic ().m_doing != Doing::on_foot () ||
-        (p.target && !target_present (*p.target)))
+    if (!interaction_present ())
       m_interaction.withdraw ();
     else if (!m_interaction.answer (
                wheel.sheet (), accept ? wheel.index () : wheel.count () - 1))
@@ -486,6 +537,28 @@ namespace moppe::game {
           p.target->item.reset ();
         }
         point_route ();
+      }
+      break;
+    case Decision::ride:
+    case Decision::pin:
+      m_heads_up.map.set_route (choice.route);
+      p.hovering = false;
+      p.target.reset ();
+      if (choice.kind == Decision::pin) {
+        m_heads_up.map.show_route (plan (session ().subject_position ()));
+        m_heads_up.map_pointer.reset ();
+        m_heads_up.map_dragging = false;
+      } else if (choice.route && logic ().m_doing != Doing::on_foot ()) {
+        const auto ground = world_ground ();
+        p.cancel_route ();
+        p.road = RoadRide::from_post (choice.route, ground.period ());
+        if (p.road) {
+          const auto first = choice.route->line.points.front ();
+          p.target = PointTarget { ground.on_ground (first), {} };
+          p.last_click = -1.f * u::s;
+          p.fast = false;
+          point_route ();
+        }
       }
       break;
     case Decision::scan:
@@ -567,6 +640,22 @@ namespace moppe::game {
       if (!hit->in_hand->refused)
         take_offer (*hit->in_hand);
       return;
+    }
+    if (hit->item) {
+      if (auto* sign = std::get_if<Signpost> (&*hit->item)) {
+        const auto posts = m_signs.posts ();
+        if (sign->post >= posts.size ())
+          return;
+        sign->guide = read_post (posts[sign->post],
+                                 generated_world ().roads (),
+                                 m_sign_names,
+                                 world_ground ().period (),
+                                 !foot);
+        if (sign->guide->ways.empty ())
+          return;
+        p.mode = logic ().m_doing;
+        p.braking = !foot;
+      }
     }
     p.target = hit;
     p.fast = false;
@@ -704,7 +793,8 @@ namespace moppe::game {
 
   void MoppeGame::follow_point (InputFrame& input,
                                 seconds_t dt,
-                                const Surroundings& around) {
+                                const Surroundings& around,
+                                std::span<const MachineBody> traffic) {
     using namespace pointing_detail;
     auto& p = m_point;
     p.age += dt;
@@ -771,12 +861,14 @@ namespace moppe::game {
     }
     if (p.search.pending ())
       advance_route ();
-    if (p.focusing > .24f * u::s)
+    if (!foot && examining && p.mode == logic ().m_doing)
+      p.braking = true;
+    if (p.focusing > .24f * u::s && !p.braking)
       return;
     if (!foot) {
       if (p.pull.held || p.road || p.search.pending () || !p.path.empty ())
-        steer_ride (input, dt);
-      if (p.braking) {
+        steer_ride (input, dt, traffic);
+      if (p.braking || p.waiting) {
         // Below walking pace S selects reverse. Hold the machine's
         // actual brake instead, until a fresh gesture or manual input.
         input.following_path = true;
@@ -918,7 +1010,9 @@ namespace moppe::game {
     p.pull.until_plan = .045f * u::s;
   }
 
-  void MoppeGame::steer_ride (InputFrame& input, seconds_t dt) {
+  void MoppeGame::steer_ride (InputFrame& input,
+                              seconds_t dt,
+                              std::span<const MachineBody> traffic) {
     MOPPE_PROFILE_ZONE ("point.ride");
     using namespace pointing_detail;
     auto& p = m_point;
@@ -930,6 +1024,21 @@ namespace moppe::game {
       p.braking = false;
       pull_target (false);
     }
+    const auto stopped = p.waiting;
+    p.waiting = false;
+    const auto give_way = [&] (RideAim& request, plan_position_t to) {
+      const auto headway =
+        traffic_limit (traffic, p.mode.machine, here, to, speed);
+      if (!headway || *headway >= request.cruise)
+        return;
+      request.cruise = *headway;
+      // A bike rocking at a standstill must not feather the throttle.
+      p.waiting = *headway < (stopped ? 2.f : .82f) * u::m / u::s &&
+                  speed < 1.7f * u::m / u::s;
+      if (p.waiting)
+        request.cruise = {};
+      p.blocked = p.stalled = {};
+    };
     const auto aim_at = [&] (position_t goal) {
       return gap (goal, here) > .05f * u::m
                ? -yaw_between (s.subject_heading (), direction_of (goal - here))
@@ -952,11 +1061,12 @@ namespace moppe::game {
         p.path.clear ();
         const auto& lane = *p.lead;
         const auto aim = at_height (lane.aim, y_of (here));
-        const RideAim plan { .angle = aim_at (aim),
-                             .range = lane.end,
-                             .cruise = lane.cruise,
-                             .stopping = true,
-                             .road = true };
+        RideAim plan { .angle = aim_at (aim),
+                       .range = lane.end,
+                       .cruise = lane.cruise,
+                       .stopping = true,
+                       .road = true };
+        give_way (plan, lane.aim);
         p.blocked = speed < .42f * u::m / u::s ? p.blocked + dt : seconds_t {};
         // A collision or a jump far off the lane gives control back.
         if (lane.across > p.road->half_width + 7.f * u::m ||
@@ -1002,11 +1112,11 @@ namespace moppe::game {
                                           : 7.4f) *
                          u::m / u::s;
     const auto last = p.path.size () == 1;
-    const RideAim aim { .angle = aim_at (p.path.back ()),
-                        .range = distance,
-                        .cruise =
-                          last ? pace : std::min (pace, 5.2f * u::m / u::s),
-                        .stopping = last && !p.road && !p.pull.dragging };
+    RideAim aim { .angle = aim_at (p.path.back ()),
+                  .range = distance,
+                  .cruise = last ? pace : std::min (pace, 5.2f * u::m / u::s),
+                  .stopping = last && !p.road && !p.pull.dragging };
+    give_way (aim, plan (p.path.back ()));
     if (!p.steering.drive (input, aim, speed, dt)) {
       p.braking = !p.search.pending ();
       p.path.clear ();

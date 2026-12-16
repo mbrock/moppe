@@ -22,6 +22,8 @@
 #include <vector>
 
 namespace moppe::game {
+  class RoadSigns;
+
   // How far the ring goes, how fast, and how long what it finds stays lit
   // before fading.
   inline constexpr meters_t scan_reach = 60.0f * u::m;
@@ -145,6 +147,7 @@ namespace moppe::game {
                    const ScanView&,
                    const GameSession&,
                    const MushroomPatch&,
+                   const RoadSigns&,
                    const plan_extent_t& period);
     void clear_tags () {
       m_tags.clear ();

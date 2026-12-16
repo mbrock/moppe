@@ -172,6 +172,13 @@ build, test, and change the code; read this when working on a feature.
   the checked route and pale dots trace a turn still being tested.
   Release to stop at the last target, even on a road. Right-click
   cancels and coasts. WASD takes over even while the button is down.
+  Click a **fingerpost** or select its Q caption on foot. Each board
+  shows a bearing, surface, distance and a north-up sketch of its route.
+  Choose **Show on map** to frame the route and keep its destination
+  pinned. Left-click the pin to clear it. On a land vehicle, choose
+  **Ride to** for a continuous road. Use the arrow keys, scroll wheel or
+  stick to browse. WASD still rides away. The rider gives way to buses
+  and other players and resumes when the lane clears.
   Picks reach 55 m from the camera. Detours use local collision and
   terrain samples, so a tight turn, a bog or a steep slope may still
   need manual steering. See [Adventure view](adventure.md).
@@ -180,7 +187,11 @@ build, test, and change the code; read this when working on a feature.
   verge onto the bus loop. Set `MOPPE_CRUISE_MACHINE=jeep` to try
   another machine. `tools/record OUT.mp4 sweep` takes the bike off
   the road again, steers between trees, stops and hands back to WASD.
-  The sweep is staged on seed 129. Use `-- --seed N` to try it elsewhere.
+  `tools/record OUT.mp4 post` reads the boards at Kärrbacken, waits
+  for the bus and follows the road to Ulvfors. Use
+  `MOPPE_CRUISE_MACHINE=foot` for the walking and map version.
+  The sweep and post scenes use seed 129. Use `-- --seed N` to
+  try them elsewhere. The boards and available roads vary by seed.
   Stills and planned recordings leave the remembered seed unchanged.
 - Play begins behind the hiker, on foot beside the bike and facing the
   open bays of the trailhead garage. In direct control, look around

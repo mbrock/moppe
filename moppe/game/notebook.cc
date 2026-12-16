@@ -1,6 +1,8 @@
 // NXT lays the page out in continuous character and line measures.
 // Slug measures and paints those very runs at the drawable resolution.
+#include <moppe/game/directions.hh>
 #include <moppe/game/hud.hh>
+#include <moppe/game/map_vectors_ink.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -92,13 +94,29 @@ namespace moppe::game {
       std::string name;
       bool focused;
       ui::Rect& target;
+      const PostedRoute* board;
       ui::Measure measure (const ui::Context& context, ui::Width w) const {
-        return ui::space ({}, 1.61 * ln).measure (context, w);
+        return ui::space ({}, (board ? 2.06 : 1.61) * ln).measure (context, w);
       }
       void paint (const ui::Context& ctx) const {
         target = ctx.clip;
         ctx.fill (focused ? gold : Rgba8 (33, 61, 65));
         const auto style = ui::fg (focused ? ink : vellum);
+        if (board) {
+          const auto detail = board->compass () + "   /   " + board->surface ();
+          ui::padding (
+            ui::Insets::symmetric (.88 * ch, .11 * ln),
+            ui::row (.56 * ch,
+                     ui::space (2.54 * ch, {}),
+                     ui::grow_width (
+                       ui::column (.006 * ln,
+                                   ui::text (name, style),
+                                   ui::text (detail, style | ui::faint))),
+                     ui::padding (ui::Insets::symmetric ({}, .41 * ln),
+                                  ui::text (board->length_label (), style))))
+            .paint (ctx);
+          return;
+        }
         ui::padding (ui::Insets::symmetric (1.1 * ch, .31 * ln),
                      ui::row (.55 * ch,
                               ui::grow_width (ui::text (name, style)),
@@ -116,6 +134,98 @@ namespace moppe::game {
       }
       void paint (const ui::Context& ctx) const {
         rect = ctx.clip;
+      }
+    };
+
+    // The heading is north-up, as on the unfolded map. The rose holds
+    // the actual way, with an ivory pin here and a red one at the end.
+    struct Compass {
+      render::CurveList& curves;
+      points_t x, y, unit;
+
+      void stroke (points_t ax,
+                   points_t ay,
+                   points_t bx,
+                   points_t by,
+                   points_t wa,
+                   points_t wb,
+                   Rgba8 colour) const {
+        curves.add_quadratic (points_value (x + ax),
+                              points_value (y + ay),
+                              points_value (x + (ax + bx) * .5f),
+                              points_value (y + (ay + by) * .5f),
+                              points_value (x + bx),
+                              points_value (y + by),
+                              points_value (wa),
+                              points_value (wb),
+                              tint (colour),
+                              1.f);
+      }
+
+      void needle (const PostedRoute& route, bool selected) const {
+        const auto v = plan_value (route.bearing);
+        const auto head = selected ? ink : route.rideable () ? gold : cream;
+        const auto tail = selected ? rust : metal;
+        const auto dx = v.x () * unit, dy = v.z () * unit;
+        stroke (-dx, -dy, -9 * dx, -9 * dy, 3 * unit, .56f * unit, tail);
+        stroke ({}, {}, 10 * dx, 10 * dy, 3.8f * unit, .52f * unit, head);
+      }
+
+      void trace (const PostedRoute* route) const {
+        constexpr Rgba8 red (255, 113, 63);
+        const auto rim = tint (metal);
+        for (int i = 0; i != 40; ++i) {
+          const auto a = i * .157079633f;
+          const auto b = a + .157079633f;
+          const auto r = i % 10 == 0 ? 25.f : i % 5 == 0 ? 27.f : 29.f;
+          const auto x0 = std::sin (a), y0 = -std::cos (a);
+          const auto x1 = std::sin (b), y1 = -std::cos (b);
+          stroke (r * x0 * unit,
+                  r * y0 * unit,
+                  31 * x0 * unit,
+                  31 * y0 * unit,
+                  (i == 0 ? 2.65f : .52f) * unit,
+                  .54f * unit,
+                  i == 0 ? red : gold);
+          if (i % 5)
+            curves.add_quadratic (points_value (x + 32 * x0 * unit),
+                                  points_value (y + 32 * y0 * unit),
+                                  points_value (x + 16.1f * (x0 + x1) * unit),
+                                  points_value (y + 16.1f * (y0 + y1) * unit),
+                                  points_value (x + 32 * x1 * unit),
+                                  points_value (y + 32 * y1 * unit),
+                                  points_value (.56f * unit),
+                                  points_value (.56f * unit),
+                                  rim,
+                                  .92f);
+        }
+        if (!route || route->line.points.size () < 2)
+          return;
+        const auto& road = route->line.points;
+        const auto [left, right, top, bottom] = route->bounds ();
+        const auto span =
+          std::max (1.f * u::m, hypot (right - left, bottom - top));
+        const auto factor = 41.5f * unit / span;
+        const auto cx = (left + right) * .5f;
+        const auto cz = (top + bottom) * .5f;
+        std::vector<map_vec::ScreenPt> path;
+        path.reserve (road.size ());
+        for (const auto& p : road)
+          path.push_back ({ x + (x_of (p) - cx) * factor,
+                            y + (z_of (p) - cz) * factor,
+                            1.15f * unit });
+        path = map_vec::decimate_screen_polyline (path, false, 1.05f * unit);
+        map_vec::emit_spline_curves (
+          curves, path, false, tint (gold), 1.f * opacity[one], {});
+        const auto pin = [&] (const auto& at, Rgba8 color) {
+          const auto lx = at.x - x - .14f * unit;
+          const auto rx = at.x - x + .14f * unit;
+          const auto h = at.y - y;
+          stroke (lx, h, rx, h, 3.7f * unit, 3.7f * unit, ink);
+          stroke (lx, h, rx, h, 2.75f * unit, 2.75f * unit, color);
+        };
+        pin (path.front (), cream);
+        pin (path.back (), red);
       }
     };
 
@@ -152,8 +262,15 @@ namespace moppe::game {
     std::vector<ui::Rect> targets (sheet.options.size ());
     std::vector<ButtonRow> buttons;
     for (int i = 0; i < int (targets.size ()); ++i)
-      buttons.push_back (
-        { sheet.options[i].label, i == wheel.index (), targets[i] });
+      buttons.push_back ({ sheet.options[i].label,
+                           i == wheel.index (),
+                           targets[i],
+                           sheet.options[i].board.get () });
+    const auto* sketch = sheet.route
+                           ? sheet.route.get ()
+                           : sheet.options.at (wheel.index ()).board.get ();
+    const bool post =
+      !sheet.options.empty () && sheet.options.front ().board != nullptr;
 
     SlugMetrics metrics (*m_font);
     ui::Rect plate {};
@@ -166,15 +283,17 @@ namespace moppe::game {
     const auto words = ui::text (sheet.copy, ui::fg (letter ? ink : cream));
     constexpr auto width = 34.8 * ch;
     const auto paint = [&] (const auto& message) {
-      const auto body = ui::column (
-        .43 * ln,
-        ui::row (.31 * ch,
-                 ui::grow_width (header),
-                 Plate { plate, letter || sheet.plate.has_value () }),
-        message,
-        ui::text (sheet.detail, ui::fg (accent) | ui::faint),
-        ui::space ({}, .03 * ln),
-        ui::column (.153 * ln, std::move (buttons)));
+      const auto body =
+        ui::column (.43 * ln,
+                    ui::row (.31 * ch,
+                             ui::grow_width (header),
+                             Plate { plate,
+                                     letter || sheet.plate.has_value () ||
+                                       post || sketch }),
+                    message,
+                    ui::text (sheet.detail, ui::fg (accent) | ui::faint),
+                    ui::space ({}, .03 * ln),
+                    ui::column (.153 * ln, std::move (buttons)));
       const auto layout = ui::border (
         metal,
         ui::padding (ui::Insets::symmetric (1.93 * ch, .96 * ln), body),
@@ -296,13 +415,24 @@ namespace moppe::game {
                 .92f * std::min (right - l, b - t),
                 full,
                 true);
+    } else if ((post || sketch) && !plate.empty ()) {
+      const auto [l, t, r, b] = page.edges (plate);
+      Compass { curves, .5f * (l + r), .5f * (t + b), (b - t) / 69.f }.trace (
+        sketch);
     } else if (sheet.plate && m_guide && !plate.empty ()) {
       const auto [l, t, r, b] = page.edges (plate);
       FieldGuide::draw (
         dl, *m_guide, *sheet.plate, .5f * (l + r), .5f * (t + b), r - l, full);
     }
-    for (const auto& target : targets)
-      m_buttons.push_back (page.edges (target));
+    for (int i = 0; i < int (targets.size ()); ++i) {
+      auto bounds = page.edges (targets[i]);
+      m_buttons.push_back (bounds);
+      if (const auto& board = sheet.options[i].board) {
+        const auto [l, t, r, b] = bounds;
+        Compass { curves, l + 19.5f * pt, .5f * (t + b), pt }.needle (
+          *board, i == wheel.index ());
+      }
+    }
     dl.state (render::DrawState ());
     dl.lit (true);
     dl.fogged (true);

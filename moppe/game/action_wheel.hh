@@ -12,6 +12,7 @@
 
 namespace moppe::game {
   enum class Letter;
+  struct PostedRoute;
 
   // A wedge can name a machine, an action on foot or a menu item.
   // Neither the layout nor its input handling performs that action.
@@ -55,13 +56,16 @@ namespace moppe::game {
     struct Option {
       WheelAction icon;
       std::string label;
+      std::shared_ptr<const PostedRoute> board {};
     };
     Form form = Form::dial;
     std::string section, title, copy, detail;
     std::optional<int> plate;
     std::optional<Letter> letter;
     std::string reply;
+    std::shared_ptr<const PostedRoute> route {};
     std::vector<Option> options;
+    int focus = 0;
   };
   using Sheet = std::shared_ptr<const ActionSheet>;
 

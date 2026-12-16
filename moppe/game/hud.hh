@@ -56,6 +56,9 @@ namespace moppe {
       std::array<std::string, 8> offer_labels {};
     };
 
+    // A box on the screen: left, top, right, bottom.
+    using HudBox = std::array<points_t, 4>;
+
     struct HudState {
       // length(bike().velocity()) * 3.6f, in km/h; ignored while on_foot.
       kilometres_per_hour_t speed = 0.0f * (u::km / u::h);
@@ -211,6 +214,7 @@ namespace moppe {
       };
       std::array<Waymark, 32> waymarks {};
       int waymark_count = 0;
+      std::optional<HudBox> timetable;
       bool scanning_vehicles = false;
       // The chart in the corner: the map sheet's picture (map_sheet.hh)
       // turned so that the way the camera looks is up, round the
@@ -283,9 +287,6 @@ namespace moppe {
     private:
       std::uint64_t m_focus = 0;
     };
-
-    // A box on the screen: left, top, right, bottom.
-    using HudBox = std::array<points_t, 4>;
 
     // Which waymarks share one marker. Marks start alone and any two
     // groups of the same kind (in view, or at the edge) whose boxes --

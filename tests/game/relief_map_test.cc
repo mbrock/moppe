@@ -1,3 +1,4 @@
+#include <moppe/game/directions.hh>
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/game/map_vectors.hh>
@@ -460,6 +461,20 @@ MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
                          150.0f * u::m);
   MOPPE_CHECK (!sheet.waypoint ().has_value ());
 
+  // A short ride across the seam fits on one near sheet.
+  const auto route = std::make_shared<game::PostedRoute> ();
+  route->line.points = { plan_position (9800, 1000),
+                         plan_position (10200, 1100) };
+  route->place = plan_position (200, 1100);
+  sheet.set_route (route);
+  sheet.show_route (plan_position (9780, 1000));
+  const auto [middle, span] = sheet.active_region (plan_position (10, 10));
+  MOPPE_CHECK_NEAR (meters_value (span), 554.4f, .05f);
+  MOPPE_CHECK_NEAR (meters_value (x_of (middle)), 9990.f, .05f);
+  MOPPE_CHECK_NEAR (meters_value (z_of (middle)), 1050.f, .05f);
+  sheet.toggle_waypoint (route->place, 2.f * u::m);
+  MOPPE_CHECK (!sheet.route () && !sheet.waypoint ());
+
   // draw_base must restore DrawList state cleanly on exit.
   render::DrawList dl;
   const auto view = sheet.draw_base (dl, {}, w, h);
@@ -588,4 +603,55 @@ MOPPE_TEST (texture_mips_srgb_lut_and_fast_even_path) {
   MOPPE_CHECK (odd_mips[0].size () == 2u * 1u * 4u);
   MOPPE_CHECK (odd_mips[1].size () == 1u * 1u * 4u);
   MOPPE_CHECK (odd_mips[0][0] >= 199u && odd_mips[0][0] <= 201u);
+}
+
+MOPPE_TEST (a_marked_walk_and_ride_cross_the_map_seam_without_a_chord) {
+  using namespace game;
+  auto way = std::make_shared<PostedRoute> ();
+  way->line.points = { plan_position (980, 500),
+                       plan_position (1010, 500),
+                       plan_position (1070, 440),
+                       plan_position (1090, 430) };
+  using enum terrain::WayTier;
+  way->sections = { { CountryRoad, false, false, false, false },
+                    { Trail, true, false, false, false },
+                    { FaintPath, true, false, true, false } };
+  way->place = plan_position (90, 430);
+  MapSheet sheet;
+  sheet.set_route (way);
+  MOPPE_CHECK (sheet.waypoint () == way->place);
+  MOPPE_CHECK (sheet.route () == way.get ());
+  MapViewTransform view {};
+  view.center = plan_position (500, 500);
+  view.span_x = view.span_z = 1000.f * u::m;
+  view.period = plan_extent (view.span_x, view.span_z);
+  view.screen_cx = view.screen_cy = 500.f * u::pt;
+  view.scale = view.right_x = view.down_z = 1.f * u::pt / u::m;
+  view.whole_world = true;
+  view.clip = render::CurveClip::rect (0, 0, 1000, 1000);
+  render::CurveList curves;
+  emit_posted_route (curves, view, *sheet.route ());
+  MOPPE_CHECK (curves.size () == 8);
+  bool road = false, foot = false, gap = false;
+  for (const auto& stroke : curves.curves ()) {
+    MOPPE_CHECK (std::abs (stroke.p2w[0] - stroke.p01[0]) < 100.f);
+    road |= stroke.style[1] == 0.f;
+    foot |= stroke.style[1] > 9.f;
+    gap |= stroke.style[1] > 0.f && stroke.style[1] < 9.f;
+  }
+  MOPPE_CHECK (road && foot && gap);
+  view.center = plan_position (0, 500);
+  view.span_x = view.span_z = 200.f * u::m;
+  view.whole_world = false;
+  view.clip = render::CurveClip::circle (500, 500, 100);
+  curves.clear ();
+  emit_posted_route (curves, view, *sheet.route ());
+  MOPPE_CHECK (curves.size () == 6);
+  for (const auto& stroke : curves.curves ())
+    MOPPE_CHECK (stroke.clip[3] < 0 && stroke.clip[2] == 100);
+  sheet.set_waypoint (plan_position (5, 5));
+  MOPPE_CHECK (!sheet.route ());
+  sheet.set_route (way);
+  sheet.clear_waypoint ();
+  MOPPE_CHECK (!sheet.route () && !sheet.waypoint ());
 }
