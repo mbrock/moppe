@@ -344,7 +344,7 @@ namespace moppe {
         return game;
       }
 
-      Step step { rules () };
+      runtime::CachedDecision<Contact, Move> step { rules () };
     };
 
     Walker::~Walker () = default;

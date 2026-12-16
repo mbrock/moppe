@@ -48,6 +48,29 @@ namespace moppe::runtime::test {
     }
   }
 
+  MOPPE_TEST (cached_decisions_reuse_only_consecutive_equal_observations) {
+    int elections = 0;
+    const auto count = [&] () -> Turn::Rule {
+      for (;;) {
+        co_yield Turn::begin ();
+        ++elections;
+      }
+    };
+    Turn::Game rules;
+    rules.add (count ());
+    rules.add (press ());
+    rules.add (lock ());
+    rules.add (rest ());
+    CachedDecision<Input, Action> turn (std::move (rules));
+    for (int i = 0; i < 120; ++i)
+      MOPPE_CHECK (turn.choose ({ true, false }) == Action::press);
+    MOPPE_CHECK (elections == 1);
+    MOPPE_CHECK (turn.choose ({ true, true }) == Action::rest);
+    MOPPE_CHECK (turn.choose ({ false, true }) == Action::rest);
+    MOPPE_CHECK (turn.choose ({ true, false }) == Action::press);
+    MOPPE_CHECK (elections == 4);
+  }
+
   MOPPE_TEST (decision_requires_a_winner_each_turn) {
     Turn::Game rules;
     rules.add (press ());

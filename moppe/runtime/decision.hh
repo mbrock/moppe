@@ -77,6 +77,26 @@ namespace moppe::runtime {
     nxtrt::static_deck_task_storage<8> m_tasks;
     Process m_process;
   };
+
+  // Only for rules whose complete input is the facts value. Reuse the
+  // answer, never the effects (e.g. following a moving host every step).
+  // Rules that remember prior winners need a fresh Decision turn instead.
+  template <class Facts, class Action>
+  class CachedDecision {
+  public:
+    explicit CachedDecision (typename Decision<Facts, Action>::Game rules)
+        : m_turn (std::move (rules)) {}
+
+    Action choose (const Facts& facts) {
+      if (!m_last || m_last->first != facts)
+        m_last.emplace (facts, m_turn.choose (facts));
+      return m_last->second;
+    }
+
+  private:
+    Decision<Facts, Action> m_turn;
+    std::optional<std::pair<Facts, Action>> m_last;
+  };
 }
 
 #endif
