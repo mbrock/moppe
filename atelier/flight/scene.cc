@@ -343,11 +343,11 @@ namespace moppe::flight {
       m_hikers = std::make_unique<Hikers> (m_device);
   }
 
-  void Scene::retire (Frame frame) {
+  void Scene::retire (nhal::timeline::Frame frame) {
     m_lists->submitted.collect (frame.serial, [] (const auto&) {});
   }
 
-  void Scene::draw (Frame frame,
+  void Scene::draw (nhal::timeline::Frame frame,
                     const View& view,
                     Texture chart,
                     proportion_t opacity,

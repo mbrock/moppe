@@ -7,6 +7,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace moppe::nhal::core {
   namespace {
@@ -29,7 +30,10 @@ namespace moppe::nhal::core {
     };
   }
 
-  FrameQueue::FrameQueue (Device& device) : m_device (device) {
+  FrameQueue::FrameQueue (Device& device,
+                          Retire retired,
+                          timeline::Observer observer)
+      : m_device (device), m_retired (std::move (retired)) {
     if (!device.frame_progress ())
       return;
     const auto slots = device.info ().frames_in_flight;
@@ -46,7 +50,8 @@ namespace moppe::nhal::core {
     }
     const auto* report = environment ("MOPPE_FRAME_REPORT");
     m_report = report && *report && *report != '0';
-    m_frames.emplace (static_cast<flight::Target&> (*this), slots);
+    m_frames.emplace (
+      static_cast<timeline::Target&> (*this), slots, std::move (observer));
   }
 
   void FrameQueue::resize_surface (std::uint32_t w, std::uint32_t h) {
@@ -56,22 +61,33 @@ namespace moppe::nhal::core {
       m_device.resize_surface (w, h);
   }
 
+  std::optional<timeline::Frame>
+  FrameQueue::try_begin (timeline::Window window) {
+    if (!m_frames || m_finished)
+      throw std::logic_error ("Frame offer requires a live timeline");
+    const Timer round (m_time, m_report);
+    m_recording = m_frames->acquire (window);
+    return m_recording;
+  }
+
+  std::optional<timeline::Frame> FrameQueue::waiting_for () const {
+    return m_frames ? m_frames->waiting_for () : std::nullopt;
+  }
+
   bool FrameQueue::begin () {
     if (m_finished)
       throw std::logic_error ("Frame requested after shutdown");
     if (!m_frames)
       return m_device.begin_frame ();
-    const Timer round (m_time, m_report);
-    const flight::Window view { m_device.surface_width (),
-                                m_device.surface_height (),
-                                m_limit };
+    const timeline::Window view { m_device.surface_width (),
+                                  m_device.surface_height (),
+                                  m_limit };
     for (;;) {
-      m_recording = m_frames->acquire (view);
-      if (m_recording)
+      if (try_begin (view))
         return true;
       // The game has already advanced. A full ring must wait for a
       // reusable slot, but a missed drawable must return to the host.
-      const auto watch = m_frames->waiting_for ();
+      const auto watch = waiting_for ();
       if (!watch)
         return false;
       MOPPE_PROFILE_ZONE ("frame.wait");
@@ -91,20 +107,20 @@ namespace moppe::nhal::core {
     m_recording.reset ();
   }
 
-  void FrameQueue::finish () {
+  timeline::Counts FrameQueue::finish () {
     if (m_finished)
-      return;
+      return {};
     m_finished = true;
     if (!m_frames || m_recording) {
       // A render exception can leave an unsubmitted command stream.
       // Only a successful physical submission can have a completion.
       m_device.wait_idle ();
       m_frames.reset ();
-      return;
+      return {};
     }
     m_frames->finish ();
+    const auto c = m_frames->counts ();
     if (m_report) {
-      const auto c = m_frames->counts ();
       using us = std::chrono::duration<double, std::micro>;
       std::cerr << "moppe: frame queue limit=" << m_limit
                 << " submitted=" << c.submitted << " retired=" << c.retired
@@ -112,11 +128,17 @@ namespace moppe::nhal::core {
                 << " misses=" << c.misses
                 << " wait_ms=" << us (m_wait).count () / 1000.
                 << " rules_us/frame="
-                << us (m_time - m_native - m_wait).count () /
+                << us (m_time - m_native).count () /
                      std::max<std::uint64_t> (1, c.submitted)
                 << '\n';
     }
     m_frames.reset ();
+    return c;
+  }
+
+  void FrameQueue::retire (timeline::Frame frame) {
+    if (m_retired)
+      m_retired (frame);
   }
 
   FrameProgress FrameQueue::progress () const {

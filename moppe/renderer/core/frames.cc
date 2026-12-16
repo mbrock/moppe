@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace moppe::flight {
+namespace moppe::nhal::timeline {
   namespace {
     using Rule = nxtrt::bthread<Event>;
     using Sync = nxtrt::sync_spec<Event>;
@@ -43,7 +43,7 @@ namespace moppe::flight {
                    std::uint64_t completed,
                    std::optional<Event> input) {
         if (completed < m_completed)
-          throw std::logic_error ("Flight timeline moved backwards");
+          throw std::logic_error ("Frame timeline moved backwards");
         m_completed = completed;
         m_input = input;
         wave (deck);
@@ -66,7 +66,7 @@ namespace moppe::flight {
       nxtrt::urge<Event> prepare_watch (nxtrt::coin_t key, Frame frame) {
         Watch& watch = m_watches.at (key);
         if (watch.state)
-          throw std::logic_error ("Duplicate flight watch");
+          throw std::logic_error ("Duplicate frame watch");
         watch.frame = frame;
         watch.state = std::make_shared<nxtrt::urge_state<Event>> ();
         return { *this, key, watch.state, key ? "GPU fence" : "window" };
@@ -172,7 +172,7 @@ namespace moppe::flight {
         if (queue.completed < queue.reuse_after ||
             queue.submitted + 1 != e.frame.serial ||
             queue.next_slot != e.frame.slot)
-          throw std::logic_error ("Flight admitted an unsafe allocator");
+          throw std::logic_error ("Frame rules admitted an unsafe allocator");
         if (!target.acquire ()) {
           ++counts.misses;
           co_yield Event { Kind::missed, e.frame };
@@ -315,7 +315,7 @@ namespace moppe::flight {
             return play (target, wand, counts, lease, slots, std::move (sink));
           }) {
       if (!slots || target.progress ().submitted)
-        throw std::logic_error ("Flight needs a fresh frame ring");
+        throw std::logic_error ("Expected a fresh frame ring");
       process.require_running ();
     }
 
@@ -325,7 +325,7 @@ namespace moppe::flight {
       const auto queue = target.progress ();
       if (queue.submitted != counts.submitted ||
           queue.completed > queue.submitted || queue.next_slot >= slots)
-        throw std::logic_error ("Flight lost ownership of the queue");
+        throw std::logic_error ("Frame rules lost ownership of the queue");
       return queue;
     }
   };
@@ -348,7 +348,7 @@ namespace moppe::flight {
   std::optional<Frame> Frames::acquire (Window window) {
     Run& r = *m_run;
     if (!window.limit || window.limit > r.slots)
-      throw std::invalid_argument ("Invalid flight frame offer");
+      throw std::invalid_argument ("Invalid frame offer");
     const auto queue = r.between_frames ();
     const auto misses = r.counts.misses;
     // Keep an identical offer live across polls. Its request and exec
@@ -401,7 +401,7 @@ namespace moppe::flight {
       throw std::logic_error ("GPU did not drain on quit");
     if (queue.completed != r.counts.submitted ||
         r.counts.retired != r.counts.submitted)
-      throw std::logic_error ("Missing flight completion");
+      throw std::logic_error ("Missing frame completion");
   }
 
   Counts Frames::counts () const {

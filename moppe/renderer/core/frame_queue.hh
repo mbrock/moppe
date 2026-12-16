@@ -4,32 +4,41 @@
 #include <moppe/renderer/core/frames.hh>
 
 #include <chrono>
+#include <functional>
 #include <optional>
 
 namespace moppe::nhal::core {
-  // The synchronous renderer records between begin and end. Only a
-  // backend with a real completion timeline admits frames through the
-  // shared flight rules. Other devices keep their own pacing.
-  class FrameQueue final : private flight::Target {
+  // One adapter from the frame rules to NHAL. The game can wait after a
+  // simulation tick. An interactive tool can keep polling its own input.
+  class FrameQueue final : private timeline::Target {
   public:
-    explicit FrameQueue (Device& device);
+    using Retire = std::function<void (timeline::Frame)>;
+    explicit FrameQueue (Device& device,
+                         Retire retired = {},
+                         timeline::Observer observer = {});
+
+    // Nonblocking, for devices with a submission timeline. End every
+    // admitted frame once. A blocked offer is live until replaced.
+    std::optional<timeline::Frame> try_begin (timeline::Window window);
+    std::optional<timeline::Frame> waiting_for () const;
 
     bool begin ();
     void end ();
     void resize_surface (std::uint32_t width, std::uint32_t height);
-    void finish ();
+    timeline::Counts finish ();
 
   private:
     FrameProgress progress () const override;
     void resize (std::uint32_t width, std::uint32_t height) override;
     bool acquire () override;
     void present () override;
-    void retire (flight::Frame) override {}
+    void retire (timeline::Frame frame) override;
     void wait_idle () override;
 
     Device& m_device;
-    std::optional<flight::Frames> m_frames;
-    std::optional<flight::Frame> m_recording;
+    Retire m_retired;
+    std::optional<timeline::Frames> m_frames;
+    std::optional<timeline::Frame> m_recording;
     std::uint32_t m_limit = 0;
     bool m_finished = false;
     bool m_report = false;

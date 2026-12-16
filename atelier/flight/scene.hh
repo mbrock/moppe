@@ -36,8 +36,8 @@ namespace moppe::flight {
 
     void install (Tiles&& tiles);
     void prepare_walk ();
-    void retire (Frame frame);
-    void draw (Frame frame,
+    void retire (nhal::timeline::Frame frame);
+    void draw (nhal::timeline::Frame frame,
                const View& view,
                nhal::Texture chart = {},
                proportion_t opacity = 0.0f * proportion[one],
