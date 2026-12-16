@@ -185,12 +185,33 @@ namespace moppe::game {
       const char* name = moppe::environment ("MOPPE_WALK_CAMERA");
       return std::string_view (name ? name : "");
     }();
-    if ((view != "side" && view != "blades") ||
+    const bool study = view == "profile" || view == "quarter" || view == "face";
+    if ((!study && view != "side" && view != "blades") ||
         session.logic ().m_doing != Doing::on_foot ())
       return;
     const Walker& walker = session.walker ();
     const direction_t heading = walker.heading ();
     const direction_t right = camera_right (heading);
+    if (study && !walker.swimming ()) {
+      // Frame the body from the ground reference. A camera following
+      // the head or pelvis would hide the very bob we're inspecting.
+      const auto target =
+        walker.position () +
+        camera_shift (displacement (
+          meters_t {}, (view == "face" ? 1.48f : .91f) * u::m, meters_t {}));
+      const auto offset =
+        view == "face"
+          ? along (right, .30f * u::m) + along (heading, .78f * u::m)
+        : view == "quarter"
+          ? along (right, 1.51f * u::m) + along (heading, 1.46f * u::m)
+          : along (right, 2.08f * u::m);
+      const auto lift = (view == "face" ? .105f : .22f) * u::m;
+      const auto eye =
+        target +
+        camera_shift (offset + displacement (meters_t {}, lift, meters_t {}));
+      camera_place (session.camera (), eye, target);
+      return;
+    }
     if (view == "blades") {
       // A low tracking shot for checking runner contact and ice spray.
       const auto target =

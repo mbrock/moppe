@@ -306,7 +306,8 @@ namespace moppe {
         // Scripted walks can watch from behind or in front of the figure.
         if (const char* view = moppe::environment ("MOPPE_WALK_CAMERA")) {
           const std::string_view name (view);
-          if (name == "chase" || name == "side" || name == "blades")
+          if (name == "chase" || name == "side" || name == "blades" ||
+              name == "profile" || name == "quarter" || name == "face")
             logic ().m_cam_mode = CAM_CHASE;
           else if (name == "front")
             logic ().m_cam_mode = CAM_FRONT;
