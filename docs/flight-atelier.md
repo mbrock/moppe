@@ -88,6 +88,13 @@ drainage-order boundaries to give graphics a chance to run. Transient
 parameters are re-uploaded after each split. The ordinary baker keeps
 its batch schedule.
 
+The [preview callback](../moppe/terrain/local_evolution.hh) offers a
+synchronous copy at a completed step on either backend. The consumer
+chooses which steps to keep and lends a destination for just that copy.
+The GPU level reuses its ice pipeline. A multigrid level too small or
+uneven for a whole-block reduction offers time alone. CPU reduction
+includes the final partial row and column of an odd lattice.
+
 The [buffer group](buffer-ownership.md) holds at most sixteen 256-square
 height fields, 4 MiB in total. The first map samples the same geology at
 the preview resolution. Later maps come from completed evolution steps.

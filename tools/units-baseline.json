@@ -21,7 +21,7 @@
       "share": 72.7,
       "files": 84,
       "typed": 858,
-      "raw_float": 267,
+      "raw_float": 266,
       "raw_vector": 56,
       "escapes": 523
     },
@@ -114,20 +114,20 @@
       "escapes": 397
     },
     "Terrain & world generation": {
-      "share": 93.5,
+      "share": 93.6,
       "files": 65,
-      "typed": 2715,
+      "typed": 2728,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 784
     },
     "Tests": {
-      "share": 59.9,
+      "share": 60.1,
       "files": 110,
-      "typed": 1678,
+      "typed": 1688,
       "raw_float": 890,
       "raw_vector": 232,
-      "escapes": 2124
+      "escapes": 2126
     },
     "Vehicles & on-foot body": {
       "share": 90.3,

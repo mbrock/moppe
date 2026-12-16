@@ -224,7 +224,7 @@ namespace moppe::terrain {
                                        std::uint32_t steps,
                                        GlacialIceState& glacial_state,
                                        std::uint32_t total,
-                                       const GpuEvolutionProgress& progress) {
+                                       const EvolutionPreview& progress) {
       const auto& d = land.domain;
       const std::uint32_t n = static_cast<std::uint32_t> (d.size ());
       const std::uint64_t bytes = std::uint64_t (n) * sizeof (float);
@@ -278,6 +278,38 @@ namespace moppe::terrain {
       static_assert (sizeof (meters_per_julian_year_t) == sizeof (float));
       Buffer h =
         make_buf (bytes, rw, "orogeny.h", std::as_bytes (std::span (initial)));
+      // Reuse the solver's reduction pipeline. Only the small image
+      // crosses the queue, and only when a consumer accepts this step.
+      const auto side = progress.side;
+      const bool can_copy = progress.step && side && d.width () % side == 0 &&
+                            d.height () % side == 0;
+      const auto raster =
+        can_copy ? make_buf (
+                     std::uint64_t (side) * side * sizeof (float), rw, "relief")
+                 : Buffer {};
+      EvolutionPreview::Copy read;
+      if (can_copy)
+        read = [&] (std::span<SurfaceElevation> out) {
+          if (out.size () != std::size_t (side) * side)
+            throw std::invalid_argument ("invalid GPU preview size");
+          IceParams params {};
+          params.ice_dims = { u32_bits (std::uint32_t (d.width ())),
+                              u32_bits (std::uint32_t (d.height ())),
+                              u32_bits (side),
+                              u32_bits (side) };
+          if (!gpu.begin_frame ())
+            throw std::runtime_error ("Terrain preview frame unavailable");
+          gpu.begin_compute_pass ("relief");
+          gpu.set_pipeline (pipe.orogeny_ice_downsample);
+          gpu.set_uniforms (0, params);
+          gpu.set_buffer (1, h);
+          gpu.set_buffer (2, raster);
+          gpu.dispatch (groups_for (side * side, group_size));
+          gpu.end_compute_pass ();
+          gpu.end_frame ();
+          gpu.read_buffer (raster, 0, std::as_writable_bytes (out));
+        };
+
       Buffer temp = make_buf (bytes, rw, "orogeny.temp");
       Buffer uplift = make_buf (
         bytes, ro, "orogeny.uplift", std::as_bytes (std::span (land.uplift)));
@@ -760,7 +792,9 @@ namespace moppe::terrain {
         gpu.end_compute_pass ();
         gpu.end_frame ();
         if (progress.step)
-          progress.step (s + 1, total, d, h);
+          progress.step (int (s + 1) * iteration_count[one],
+                         int (total) * iteration_count[one],
+                         read);
       }
 
       std::uint32_t invalid = 0;
@@ -854,7 +888,7 @@ namespace moppe::terrain {
               std::span<const meters_per_julian_year_t> uplift,
               const StreamPowerEvolution& model,
               bool multigrid,
-              const GpuEvolutionProgress& progress) {
+              const EvolutionPreview& progress) {
     const auto& d = surface.domain ();
     auto& heights = spatial::get<surface_elevation> (surface);
     detail::validate_stream_power_evolution (d, heights, uplift, model);
@@ -932,9 +966,10 @@ namespace moppe::terrain {
   evolve_gpu (map::SurfaceGeometry& surface,
               std::span<const meters_per_julian_year_t> uplift,
               const StreamPowerEvolution& model,
-              bool multigrid) {
+              bool multigrid,
+              const EvolutionPreview& progress) {
     auto device = create_orogeny_device ();
     return evolve_gpu (
-      *device, orogeny_shaders (), surface, uplift, model, multigrid);
+      *device, orogeny_shaders (), surface, uplift, model, multigrid, progress);
   }
 }

@@ -246,3 +246,59 @@ MOPPE_TEST (gpu_macro_glaciation_conserves_volume_and_is_deterministic) {
   (void)budget_plain;
   (void)change_plain;
 }
+
+MOPPE_TEST (a_preview_includes_the_last_uneven_row_and_column) {
+  TerrainDomain d (5, 3, 5 * u::m, 7 * u::m);
+  std::array<SurfaceElevation, 15> source {};
+  source.back () = surface_elevation_point (60 * u::m);
+  std::array<SurfaceElevation, 4> reduced;
+  reduce_elevations (source, d, reduced, 2);
+  MOPPE_CHECK (reduced[2] == surface_elevation_point (0 * u::m));
+  MOPPE_CHECK (reduced[3] == surface_elevation_point (10 * u::m));
+}
+
+MOPPE_TEST (preview_can_skip_steps_and_agrees_with_the_finished_elevations) {
+  const auto extent = spatial_extent_in_metres (Vec3 (10000, 320, 10000));
+  const auto recipe = make_world_recipe (
+    extent, 128, { 123u }, 50 * u::m, TerrainGenerationProfile::Fast);
+  for (auto backend : { EvolutionBackend::Cpu, EvolutionBackend::Gpu }) {
+    if (backend == EvolutionBackend::Gpu && !gpu_evolution_available ())
+      continue;
+    const TerrainDomain domain (128, 128, extent);
+    map::SurfaceGeometry surface (domain);
+    const auto uplift =
+      map::initialize_terrain (surface, recipe.seed (), recipe.water_datum ());
+    auto model = recipe.evolution ();
+    model.duration = 3 * model.time_step;
+    int seen = 0;
+    std::array<SurfaceElevation, 16 * 16> last, reference;
+    evolve_local (surface,
+                  uplift,
+                  model,
+                  backend,
+                  { .side = 16,
+                    .step =
+                      [&] (IterationCount step,
+                           IterationCount total,
+                           const EvolutionPreview::Copy& read) {
+                        ++seen;
+                        MOPPE_CHECK (step == seen * iteration_count[one]);
+                        MOPPE_CHECK (total == 3 * iteration_count[one] && read);
+                        if (step == total)
+                          read (last);
+                      },
+                    .interactive = true });
+    MOPPE_CHECK (seen == 3);
+    reduce_elevations (
+      spatial::get<surface_elevation> (surface), domain, reference, 16);
+    for (std::size_t i = 0; i < last.size (); ++i)
+      MOPPE_CHECK_NEAR (surface_elevation_value (last[i]),
+                        surface_elevation_value (reference[i]),
+                        .001f);
+    map::SurfaceGeometry plain (domain);
+    const auto original =
+      map::initialize_terrain (plain, recipe.seed (), recipe.water_datum ());
+    evolve_local (plain, original, model, backend);
+    MOPPE_CHECK (hash_surface_land (plain) == hash_surface_land (surface));
+  }
+}

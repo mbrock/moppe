@@ -21,21 +21,6 @@ namespace moppe::terrain {
   std::unique_ptr<nhal::Device> create_orogeny_device ();
   const OrogenyShaders& orogeny_shaders ();
 
-  // Called on the solver thread between command buffers, after each
-  // geological step has been submitted. The height buffer is borrowed
-  // until return. A preview may enqueue reads on this same device before
-  // the solver reuses it. The domain can change between multigrid levels.
-  struct GpuEvolutionProgress {
-    std::function<void (std::uint32_t completed,
-                        std::uint32_t total,
-                        const TerrainDomain& domain,
-                        nhal::Buffer heights)>
-      step;
-    // Allow a foreground queue to run between expensive passes of a
-    // large step. Batch generation keeps the original submission layout.
-    bool interactive = false;
-  };
-
   // Runs the portable FastFlow orogeny solver on `device` with `shaders`.
   LocalEvolutionBudget
   evolve_gpu (nhal::Device& device,
@@ -44,7 +29,7 @@ namespace moppe::terrain {
               std::span<const meters_per_julian_year_t> uplift,
               const StreamPowerEvolution& model,
               bool multigrid,
-              const GpuEvolutionProgress& progress = {});
+              const EvolutionPreview& progress = {});
 
   // Convenience entry point using the platform's default headless compute
   // device and embedded shaders.
@@ -52,7 +37,8 @@ namespace moppe::terrain {
   evolve_gpu (map::SurfaceGeometry& surface,
               std::span<const meters_per_julian_year_t> uplift,
               const StreamPowerEvolution& model,
-              bool multigrid);
+              bool multigrid,
+              const EvolutionPreview& progress = {});
 }
 
 #endif
