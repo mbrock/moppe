@@ -170,22 +170,30 @@
                   (power (* (bounce-energy (swizzle tint :xyz))
                             (local-fill (- delta) src axis ,normal
                                         (vec3 0.0 0.0 0.0) 0.0))))
-             (if (> power (swizzle best :w)) (vec4 delta power) best)))))))
+             (if (> power (abs (swizzle best :w)))
+                 (vec4 delta (if (> (swizzle axis :w) 0.5) (- power) power))
+                 best)))))))
 
 ;;; The first three lanes hold a vector to the lamp or a unit vector
-;;; along the diffuse path. The fourth holds the selected lamp's power.
+;;; along the diffuse path. The magnitude of w is the selected power.
+;;; The sign tags a full or dipped beam (negative), preserving the same
+;;; four lanes for the compute and fragment paths. A diffuse ray has w=0.
 (define-shader-abstraction bounce-choice (centre normal start)
   `(let* ((light (key-light ,start ,normal))
           (offset (swizzle light :xyz)))
-     (if (and (> (swizzle light :w) 0.035) (> (dot offset offset) 0.25))
+     (if (and (> (abs (swizzle light :w)) 0.035) (> (dot offset offset) 0.25))
          light
          (vec4 (bounce-direction ,centre (swizzle gather :w) ,normal) 0.0))))
+
+;;; Keep the endpoint clear of the lamp's own housing.
+(define-shader-function lamp-limit (distance)
+  (- distance 0.36))
 
 (define-shader-function bounce-reach (choice)
   (let* ((delta (swizzle choice :xyz))
          (distance (sqrt (max 0.0001 (dot delta delta)))))
-    (if (> (swizzle choice :w) 0.0)
-        (vec4 (/ delta distance) (min 48.0 (- distance 0.36)))
+    (if (> (abs (swizzle choice :w)) 0.0)
+        (vec4 (/ delta distance) (min 48.0 (lamp-limit distance)))
         (vec4 delta 19.0))))
 
 ;;; The hardware reads only the first 2N float4s. Retain the selected
@@ -257,6 +265,16 @@
      (* base light (smoothstep 0.05 0.22 t0)
         (- 1.0 (smoothstep 12.0 19.0 t0)))))
 
+;;; Approximate a finite headlamp with one visibility ray. A raised
+;;; mudguard crossing the housing bias can cover only part of the lens.
+;;; Ease in from the ray endpoint to full occlusion one metre from the
+;;; lamp. Measure from the real source even when travel is capped at 48 m.
+(define-shader-function lamp-cover (choice dir blocker)
+  (if (< (swizzle choice :w) 0.0)
+      (let* ((distance (dot (swizzle choice :xyz) dir)))
+        (smoothstep 0.0 0.64 (- (lamp-limit distance) blocker)))
+      1.0))
+
 ;;; Stop a local beam at the earlier of the two intersections. Only its
 ;;; estimated share is removed from the scene. The sky and sun are still
 ;;; present, and emissive particles, water and fog are drawn afterwards.
@@ -276,7 +294,7 @@
                           (bounce-choice ,centre ,normal start)))
               (path (bounce-reach choice))
               (dir (swizzle path :xyz))
-              (power (swizzle choice :w))
+              (power (abs (swizzle choice :w)))
               (hit (if traced (buffer-element hits key)
                        (vec4 -1.0 0.0 0.0 -1.0)))
               (t0 (swizzle hit :x))
@@ -297,8 +315,10 @@
                       (* (swizzle sun-diffuse :xyz)
                          (max 0.0 (dot ,normal (swizzle sun-direction :xyz))))))
               (share (/ power (+ 0.085 power (bounce-energy day))))
+              (blocker (if on-mesh t0 t1))
               (shadowed (* cover share 0.89
-                           (smoothstep 0.06 0.23 (if on-mesh t0 t1)))))
+                           (smoothstep 0.06 0.23 blocker)
+                           (lamp-cover choice dir blocker))))
          (if direct (vec4 ss shadowed)
              (vec4 (+ (* ss (- 1.0 (* 0.35 cover))) (* 0.76 limited)) 0.0))))))
 
