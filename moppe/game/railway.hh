@@ -11,7 +11,7 @@ namespace moppe::game {
   struct WorldGround;
   class Railway {
   public:
-    void plan (const BusLine&, PlacesPlan&);
+    static void plan (const BusLine&, PlacesPlan&);
     void rebuild (render::Renderer&,
                   const WorldGround&,
                   const BusLine&,

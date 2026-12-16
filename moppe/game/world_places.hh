@@ -28,18 +28,34 @@
 #include <vector>
 
 namespace moppe::game {
-  struct WorldPlaces {
-    // Where the places' things stand, planned before the trees and rocks,
-    // which keep out of their clearings; with the barns' nest boxes and
-    // the eggs first laid in them, the sanctuaries' beacons, the rooms
-    // the camera keeps inside, and the bus's stops, named among `names`
-    // (the network's places', place_names.hh).
-    void plan (const WorldGround& ground,
-               GameSession& session,
-               std::uint32_t world_seed,
-               std::span<const std::string> names,
-               const position_t& spawn,
-               std::span<const std::string> route_names = {});
+  // One plan for a whole region. A worker builds this value against
+  // the read-only ground. It contains neither a session nor live meshes.
+  // Lift and city only acquire GPU resources later, in WorldPlaces::build.
+  struct WorldLayout {
+    WorldLayout () = default;
+    WorldLayout (const WorldGround& ground,
+                 std::uint32_t world_seed,
+                 std::span<const std::string> names,
+                 const position_t& spawn,
+                 std::span<const std::string> route_names = {});
+
+    PlacesPlan layout;
+    TrailheadBasePlan base;
+    ConvivialPlacesPlan convivial;
+    // The grading pads are shared by terrain, rendering and physics.
+    terrain::SiteEarthworks earthworks;
+    BusLine bus, rail;
+    LiftBridge lift;
+    AlpineCity city;
+
+  protected:
+    std::uint32_t m_seed = 0;
+  };
+
+  struct WorldPlaces : WorldLayout {
+    // Replace the plan on the render thread, then give the session its
+    // beacons, nests and rooms. The trees will respect its clearings.
+    void install (WorldLayout&& draft, GameSession& session);
 
     // Once the trees stand: the camps among them, and, with a renderer,
     // the built things with their colliders. When `gather_trunks` is supplied,
@@ -103,31 +119,15 @@ namespace moppe::game {
     // unless a fire is nearer.
     void light_barn (FrameView& frame) const;
 
-    PlacesPlan layout;
-    // The trailhead station: fire garage, walkable little house, and helipad.
-    TrailheadBasePlan base;
     TrailheadBaseLandscape base_landscape;
     // The barns' nest boxes (the eggs in them are the logic's m_nests).
     std::vector<Nest> nests;
     PlacesLandscape landscape;
-    // RFC-016 Stage 4–5 convivial places and nested centers: village squares,
-    // harbor/beach waterfronts, waterfall overlooks, view-benches, sheltered
-    // campsites, gardens, fountains, trailhead kiosks, and cairns.
-    ConvivialPlacesPlan convivial;
     ConvivialPlacesLandscape convivial_landscape;
-    // Unified engineered grading pads from TrailheadBasePlan and
-    // ConvivialPlacesPlan, applied once to terrain and physics.
-    terrain::SiteEarthworks earthworks;
-    // The bus round the loop, and its stops and buses as drawn.
-    BusLine bus;
     BusView bus_view;
-    BusLine rail;
     Railway railway;
-    LiftBridge lift;
-    AlpineCity city;
 
   private:
-    std::uint32_t m_seed = 0;
     std::uint64_t m_site_revision = 0;
   };
 }

@@ -684,6 +684,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/letter_camera.cc
   moppe/game/letter_hud.cc
   moppe/game/notebook.cc
+  moppe/game/world_survey.cc
   moppe/game/map_sheet.cc
   moppe/game/map_vectors.cc
   moppe/game/forest.cc
@@ -741,6 +742,7 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/game_render.cc
   moppe/game/game_world.cc
   moppe/game/heads_up.cc
+  moppe/game/world_survey_hud.cc
   moppe/game/opening_director.cc
   moppe/game/parking.cc
   moppe/game/player_render.cc
@@ -787,7 +789,7 @@ endfunction()
 add_library(moppe-nxt STATIC nxt/src/nxtrt/format.cpp)
 target_include_directories(moppe-nxt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
 set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
-  moppe/game/notebook.cc
+  moppe/game/notebook.cc moppe/game/world_survey.cc moppe/game/game_world.cc
   PROPERTIES
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src"
   SKIP_UNITY_BUILD_INCLUSION ON)
@@ -846,6 +848,7 @@ set(MOPPE_NHAL_WORLD ${CMAKE_CURRENT_BINARY_DIR}/nhal-world)
 set(MOPPE_NHAL_WORLD_SOURCE
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world.lisp)
 set(MOPPE_NHAL_WORLD_SHADER_MODULES
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/site/shaders/genesis.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/quantities.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/shared.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/sky.lisp
@@ -1056,8 +1059,12 @@ function(moppe_add_nhal_renderer target language extension world_shaders)
   moppe_lower_world_shaders(${language} ${extension} lowered)
   add_dependencies(${target} moppe_nhal_world_${language})
   target_link_libraries(${target} PRIVATE moppe-frames)
+  # The site and flight lab also build genesis.cc against their own
+  # shader headers. Keep the world-specific OBJECT_DEPENDS off that file.
   target_sources(${target} PRIVATE
-    ${MOPPE_NHAL_RENDERER_SOURCES} ${world_shaders})
+    ${MOPPE_NHAL_RENDERER_SOURCES} ${world_shaders} moppe/site/genesis.cc)
+  set_source_files_properties(moppe/site/genesis.cc
+    TARGET_DIRECTORY ${target} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
   target_include_directories(${target} PRIVATE ${MOPPE_NHAL_WORLD})
   set_source_files_properties(${MOPPE_NHAL_RENDERER_SOURCES}
     TARGET_DIRECTORY ${target} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
@@ -1265,6 +1272,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/tree_archetypes_test.cc
     tests/render/viewport_test.cc
     tests/game/trail_drive_test.cc
+    tests/game/world_survey_test.cc
     moppe/game/demo_pilot.cc
     moppe/game/parking.cc
     moppe/game/sky_clock.cc

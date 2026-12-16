@@ -26,6 +26,7 @@
 namespace moppe {
   namespace render {
     struct SlugGlyphData;
+    struct Survey;
     class TextList;
 
     // The ground sheet's shore lane: the distance to the waterline over a
@@ -608,6 +609,14 @@ namespace moppe {
 
       // -- frame -------------------------------------------------------
       virtual bool begin_frame (const FrameParams& params) = 0;
+      // The loading map goes straight to the display. Only HUD drawing,
+      // capture and end_frame may follow a successful survey frame.
+      virtual bool supports_survey () const {
+        return false;
+      }
+      virtual bool begin_survey_frame (const Survey&) {
+        return false;
+      }
       // Encode before the first scene draw. Backends without a dynamic local
       // shadow level may retain their setup-time world map.
       virtual void render_local_shadow (const LocalShadowParams&) {}

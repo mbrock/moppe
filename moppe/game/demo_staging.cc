@@ -1,5 +1,4 @@
 #include <moppe/game/bus.hh>
-#include <moppe/game/demo_pilot.hh>
 #include <moppe/game/demo_staging.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/way_back.hh>
@@ -357,7 +356,7 @@ namespace moppe::game {
     // An optional repeatable stretch of country road for tracking shots.
     // Reuse the bus line's formed tread and the rescue placement code.
     const auto machine = driven_machine (logic.m_doing);
-    const auto mark = DemoPilot::road_mark ();
+    const auto mark = stage.road_mark;
     if (!demo.empty () && mark && machine && *machine != Machine::snowmobile &&
         machine_kind (*machine).medium == Medium::land && stage.road &&
         stage.road->length () > 0.f * u::m) {

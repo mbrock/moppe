@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -39,11 +40,16 @@ namespace moppe::game {
 
   // A finished-world cache is a directory of typed Arrow fields plus compact
   // topology. It contains every renderer-free artifact GeneratedWorld owns.
-  std::unique_ptr<GeneratedWorld> try_load_world_cache (
-    WorldParams params,
-    terrain::WorldRecipe recipe,
-    const std::string& directory,
-    WorldCacheLoadMode load_mode = WorldCacheLoadMode::Full);
+  // An optional observer can copy a preview on the reader's thread
+  // while the other files are still loading. Its borrow ends on return.
+  // The rest of the cache can still fail validation.
+  using SurfaceRead = std::function<void (const map::SurfaceGeometry&)>;
+  std::unique_ptr<GeneratedWorld>
+  try_load_world_cache (WorldParams params,
+                        terrain::WorldRecipe recipe,
+                        const std::string& directory,
+                        WorldCacheLoadMode load_mode = WorldCacheLoadMode::Full,
+                        const SurfaceRead& on_surface = {});
 
   void save_world_cache (const GeneratedWorld& world,
                          const std::string& directory);

@@ -15,6 +15,10 @@
 #include <moppe/renderer/world/terrain_pass.hh>
 #include <moppe/renderer/world/water_pass.hh>
 
+namespace moppe::site {
+  class Genesis;
+}
+
 namespace moppe::nhal::world {
   class WorldRenderer final : public SurfaceRenderer {
   public:
@@ -97,6 +101,10 @@ namespace moppe::nhal::world {
 
     void offer_platform_drawable (void* drawable) override;
     bool begin_frame (const render::FrameParams& params) override;
+    bool supports_survey () const override {
+      return true;
+    }
+    bool begin_survey_frame (const render::Survey& survey) override;
 
     void begin_shadow_casters () override;
     void end_shadow_casters () override;
@@ -163,6 +171,9 @@ namespace moppe::nhal::world {
     BouldersPass m_boulders;
     GrassPass m_grass;
     WaterPass m_water;
+    std::unique_ptr<site::Genesis> m_survey;
+    std::uint32_t m_survey_side = 0;
+    std::uint64_t m_survey_revision = 0;
   };
 }
 

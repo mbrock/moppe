@@ -14,7 +14,6 @@ namespace moppe::site {
   static_assert (sizeof (Frame) == sizeof (nhal::shaders::genesis_sky::Frame));
 
   namespace {
-    constexpr std::uint32_t samples = 4;
     // The page's paper (moppe/site/index.html's --paper, #f3efe4).
     constexpr std::array<float, 4> paper { 0.953f, 0.937f, 0.894f, 1.0f };
     // A morning sun in the south-east, a third of the way up.
@@ -98,9 +97,10 @@ namespace moppe::site {
                     const GenesisShaders& shaders,
                     int lattice,
                     meters_t period,
-                    terrain::SurfaceElevation sea_level)
-      : m_device (device), m_lattice (lattice), m_period (period),
-        m_sea_level (sea_level) {
+                    terrain::SurfaceElevation sea_level,
+                    std::uint32_t samples)
+      : m_device (device), m_lattice (lattice), m_sample_count (samples),
+        m_period (period), m_sea_level (sea_level) {
     const auto side = static_cast<std::uint32_t> (lattice);
     m_samples = device.create_buffer (
       { .size = std::uint64_t (side) * side * 16, .label = "genesis samples" });
@@ -138,7 +138,7 @@ namespace moppe::site {
   }
 
   Genesis::~Genesis () {
-    m_device.wait_idle ();
+    // The device retires these handles after their last submission.
     release_targets ();
     m_device.destroy (m_samples);
     m_device.destroy (m_indices);
@@ -166,17 +166,18 @@ namespace moppe::site {
     release_targets ();
     m_width = m_device.surface_width ();
     m_height = m_device.surface_height ();
-    m_color = m_device.create_texture ({ m_width,
-                                         m_height,
-                                         m_device.surface_format (),
-                                         nhal::usage_render_target,
-                                         samples,
-                                         "genesis samples" });
+    if (m_sample_count > 1)
+      m_color = m_device.create_texture ({ m_width,
+                                           m_height,
+                                           m_device.surface_format (),
+                                           nhal::usage_render_target,
+                                           m_sample_count,
+                                           "genesis samples" });
     m_depth = m_device.create_texture ({ m_width,
                                          m_height,
                                          nhal::Format::d32_float,
                                          nhal::usage_depth,
-                                         samples,
+                                         m_sample_count,
                                          "genesis depth" });
   }
 
@@ -189,7 +190,8 @@ namespace moppe::site {
 
   void Genesis::record (const GenesisView& view,
                         blend_weight_t mix,
-                        nhal::Texture target) {
+                        nhal::Texture target,
+                        render::Viewport viewport) {
     if (m_width != m_device.surface_width () ||
         m_height != m_device.surface_height ())
       make_targets ();
@@ -201,8 +203,10 @@ namespace moppe::site {
       m_dirty = false;
     }
 
+    if (!viewport.width || !viewport.height)
+      viewport = { 0, 0, m_width, m_height };
     const aspect_ratio_t aspect =
-      float (m_width) / float (m_height) * aspect_ratio[one];
+      float (viewport.width) / float (viewport.height) * aspect_ratio[one];
     // The shaders' trigonometry is the platform's, not CORE-MATH's: the
     // view is not generation, and its pictures are kept as they were.
     const float pitch = std::clamp (view.pitch,
@@ -240,7 +244,7 @@ namespace moppe::site {
     frame.right = lanes (direction_value (right) * (1.0f / tan_x), tan_x);
     frame.up = lanes (direction_value (up) * (1.0f / tan_y), tan_y);
     frame.forward = lanes (direction_value (forward), 2.0f);
-    frame.sun = lanes (direction_value (sun), 0.0f);
+    frame.sun = lanes (direction_value (sun), view.survey ? 1.f : 0.f);
     frame.grid = { meters_value (m_period / float (m_lattice)),
                    float (m_lattice),
                    meters_value (m_period),
@@ -256,7 +260,9 @@ namespace moppe::site {
                       .numerical_value_in (one),
                     view.exaggeration.numerical_value_in (one) };
     frame.paper = paper;
-    frame.zenith = { 0.36f, 0.54f, 0.80f, 1.0f };
+    const bool linear =
+      m_device.surface_format () == nhal::Format::rgba16_float;
+    frame.zenith = { 0.36f, 0.54f, 0.80f, linear ? 1.f : 0.f };
     // Fog thickens as the map becomes land and the horizon comes into
     // view, which hides where the tiles end.
     frame.horizon = { 0.80f,
@@ -266,16 +272,26 @@ namespace moppe::site {
                         0.00006f * view.land.numerical_value_in (one) };
 
     nhal::RenderPassDesc pass;
-    pass.colors[0] = { .texture = m_color,
-                       .load = nhal::Load::clear,
-                       .store = nhal::Store::discard,
-                       .clear = paper,
-                       .resolve = target ? target : m_device.backbuffer () };
+    const auto out = target ? target : m_device.backbuffer ();
+    if (m_sample_count > 1)
+      pass.colors[0] = { .texture = m_color,
+                         .load = nhal::Load::clear,
+                         .store = nhal::Store::discard,
+                         .clear = paper,
+                         .resolve = out };
+    else
+      pass.colors[0] = { .texture = out,
+                         .load = nhal::Load::clear,
+                         .store = nhal::Store::store,
+                         .clear = { 0, 0, 0, 1 } };
     pass.color_count = 1;
     pass.depth = { .texture = m_depth };
     pass.label = "genesis";
     m_device.begin_render_pass (pass);
-    m_device.set_viewport (0, 0, float (m_width), float (m_height));
+    m_device.set_viewport (float (viewport.x),
+                           float (viewport.y),
+                           float (viewport.width),
+                           float (viewport.height));
     m_device.set_pipeline (m_terrain);
     m_device.set_uniforms (0, frame);
     m_device.set_buffer (1, m_samples);

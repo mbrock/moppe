@@ -434,13 +434,16 @@ namespace moppe::platform {
         const double wall =
           std::chrono::duration<double> (now - m_last).count ();
 #ifndef __EMSCRIPTEN__
-        // The loading sky needs few updates. Keep pumping input between
-        // frames and leave GPU bandwidth to the background world builder.
-        if (m_game.loading () && now < m_next_loading_frame) {
-          SDL_Delay (8);
-          return;
+        // Leave GPU bandwidth to the world builder between surveys.
+        if (m_game.loading ()) {
+          if (now < m_next_loading_frame) {
+            SDL_Delay (4);
+            return;
+          }
+          m_next_loading_frame =
+            now + std::chrono::milliseconds (
+                    int (seconds_value (m_game.loading_interval ()) * 1000.f));
         }
-        m_next_loading_frame = now + std::chrono::milliseconds (200);
 #endif
         m_last = now;
         const nhal::FrameTiming timing = m_device->next_frame_timing ();

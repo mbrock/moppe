@@ -44,13 +44,10 @@ int main (int argc, char** argv) {
                                trunks,
                                terrain::measure_climatic_relief (
                                  world->surface (), sea) };
-    GameSession session (params, world->surface ());
     const auto names = name_places (world->roads (), id->seed);
     const auto routes = name_route_places (
       world->route_graph (), world->roads (), names, id->seed);
-    WorldPlaces places;
-    places.plan (
-      ground, session, id->seed, names, ground.trail_spawn (), routes);
+    WorldLayout places (ground, id->seed, names, ground.trail_spawn (), routes);
     if (!places.earthworks.empty ())
       world->apply_earthworks (places.earthworks);
 

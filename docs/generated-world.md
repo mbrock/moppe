@@ -36,9 +36,21 @@ allocate SurfaceGeometry
   -> construct GeneratedWorld from the finished parts
 ```
 
-The loading screen sees `LoadingStatus`, not candidate terrain. The deleted
-terrain preview and generation-history queue are not part of the current
-handoff.
+The loading screen reads `LoadingStatus`. Its small relief is a copy.
+[WorldSurvey](../moppe/game/world_survey.cc) samples an initial coastline
+using the requested seed, then accepts periodic reductions of completed
+erosion steps. A cache hit supplies the surface as soon as its elevations
+have been read. The sketch is labelled separately and the progress line
+reports actual work. The last plate comes from the full-size terrain.
+Gameplay waits for the single completed world.
+
+The publisher has four slots of at most 256² elevations (1 MiB total).
+Two can be visible, one waiting and one being filled. The viewer selects
+its pair under the progress lock. A newer plate can replace a waiting one
+without interrupting a dissolve or keeping a history. A sealed NXT loan
+retains its storage until the last reader releases it. Sampling, GPU
+uploads and drawing all happen outside the progress lock. Missing a
+sample never holds up generation.
 
 Every writable host saves that completed renderer-free world as a directory of
 typed Arrow fields, compact topology, and the renderer-independent forest
@@ -79,9 +91,19 @@ world, `MoppeGame`:
 4. destroys the retired session, releasing its borrows; then
 5. destroys the retired world.
 
-Only after activation does the main thread build renderer resources, forests,
-fixed-size waterfall curtains, actor placement, and the opening journey. The loading worker
-never mutates the active world or owns GPU resources.
+[Arrival](../moppe/game/game_world.cc) presents a stage at each handoff
+through an NXT coroutine. The host can redraw the relief, quit or resize
+between stages. Native builds compute the village and railway layout in
+parallel with the water crossings. The coroutine owns the future and joins
+it before releasing the world, even when interrupted. Threadless hosts run
+the same plan inline. The application installs the completed layout and
+uploads terrain, water and surface readings in separate steps. Some
+individual steps can still take several display frames.
+
+The loader may use its own headless compute device. Only the main thread
+touches the display queue and the active game. The map pass draws directly
+into the display target with Slug lettering and compass strokes at native
+resolution. Its snapshots retire when play begins.
 
 Ordinary gameplay reads the completed artifacts through const accessors.
 `GameState` can be restored only against a session prepared for the same

@@ -93,9 +93,13 @@ namespace moppe::game {
       std::optional<proportion_t> progress;
       std::vector<LoadingEvent> events;
       std::unique_ptr<GeneratedWorld> completed_world;
+      SurveyImage image;
     };
 
-    void reset (const terrain::WorldRecipe& recipe) {
+    void reset (const terrain::WorldRecipe& recipe, bool show_survey) {
+      survey.reset ();
+      if (show_survey)
+        survey.emplace (recipe);
       seed = recipe.seed ().value;
       clock_start = platform::now ();
       generation_complete = false;
@@ -125,7 +129,15 @@ namespace moppe::game {
       shared.progress = progress;
     }
 
+    void publish (SurveyImage image) {
+      if (image) {
+        const std::lock_guard lock (mutex);
+        shared.image = std::move (image);
+      }
+    }
+
     void publish_completed (std::unique_ptr<GeneratedWorld> world) {
+      survey.reset ();
       const std::lock_guard<std::mutex> lock (mutex);
       if (shared.completed_world)
         throw std::logic_error (
@@ -141,8 +153,9 @@ namespace moppe::game {
 
     const WorldCacheConfig cache_config;
 
-    // Main-thread only.
-
+    // Only the worker samples the solver. The main thread sees immutable
+    // maps under the same lock as the progress text.
+    std::optional<WorldSurvey> survey;
     std::mutex mutex;
     Shared shared;
   };
@@ -168,10 +181,19 @@ namespace moppe::game {
                          WorldLoadingState& state,
                          const terrain::WorldRecipe& recipe,
                          map::SurfaceGeometry& terrain) {
+      seconds_t last_map = -1.f * u::s;
       const auto report_geological_time =
-        [&state, &recipe] (terrain::IterationCount completed_steps,
-                           terrain::IterationCount total_steps,
-                           std::span<const terrain::SurfaceElevation>) {
+        [&] (terrain::IterationCount completed_steps,
+             terrain::IterationCount total_steps,
+             const terrain::EvolutionPreview::Copy& read) {
+          const auto now = state.elapsed ();
+          if (state.survey && read &&
+              (completed_steps == total_steps ||
+               now - last_map >= .11f * u::s)) {
+            state.publish (
+              state.survey->record (SurveyMap::Source::evolution, read));
+            last_map = now;
+          }
           const julian_years_t duration = recipe.evolution ().duration;
           const julian_years_t elapsed =
             std::min (duration,
@@ -212,12 +234,19 @@ namespace moppe::game {
 
       std::vector<meters_per_julian_year_t> uplift = map::initialize_terrain (
         terrain, recipe.seed (), recipe.water_datum (), report_field_rows);
+      terrain::EvolutionPreview preview;
+      if (state.survey) {
+        preview.side = state.survey->side ();
+        preview.interactive = true;
+        preview.step = report_geological_time;
+      }
       if (backend != terrain::EvolutionBackend::Cpu) {
         state.report ("Running geological time",
                       terrain::backend_name (backend));
         try {
           const auto before = state.elapsed ();
-          terrain::evolve_local (terrain, uplift, recipe.evolution (), backend);
+          terrain::evolve_local (
+            terrain, uplift, recipe.evolution (), backend, preview);
           std::cerr << "moppe: " << terrain::backend_name (backend)
                     << " orogeny in "
                     << seconds_value (state.elapsed () - before) << " s\n";
@@ -227,9 +256,11 @@ namespace moppe::game {
           backend = terrain::EvolutionBackend::Cpu;
         }
       }
-      if (backend == terrain::EvolutionBackend::Cpu)
-        map::evolve_terrain (
-          terrain, uplift, recipe.evolution (), report_geological_time);
+      if (backend == terrain::EvolutionBackend::Cpu) {
+        preview.step = report_geological_time;
+        terrain::evolve_local (
+          terrain, uplift, recipe.evolution (), backend, preview);
+      }
       state.report ("Refining the terrain",
                     "Shaping coasts, channels, and the overland route");
       const terrain::ChannelFormationResult beds =
@@ -284,6 +315,18 @@ namespace moppe::game {
       MOPPE_PROFILE_ZONE ("WorldLoading::build_world");
       WorldLoadingState& state = *job.state;
       const terrain::WorldRecipe& recipe = job.recipe;
+#if !MOPPE_THREADLESS
+      if (state.survey) {
+        state.report ("Drawing the coast", "Sampling the first contours");
+        state.publish (state.survey->sketch ());
+      }
+#endif
+      const auto preview_surface = [&] (const map::SurfaceGeometry& s) {
+        if (state.survey) {
+          state.publish (state.survey->surface (s));
+          state.report ("Opening the chart", "Waterways, roads and forest");
+        }
+      };
       const char* opening = moppe::environment ("MOPPE_OPENING");
       const WorldCacheLoadMode cache_load_mode =
         (opening && (std::string_view (opening) == "flight" ||
@@ -295,7 +338,7 @@ namespace moppe::game {
         state.report ("Reading the bundled world",
                       "Loading the finished terrain baked into this package");
         if (std::unique_ptr<GeneratedWorld> world = try_load_world_cache (
-              job.params, recipe, bundled, cache_load_mode)) {
+              job.params, recipe, bundled, cache_load_mode, preview_surface)) {
           std::cerr << "moppe: world cache: bundled=" << bundled << " in "
                     << seconds_value (state.elapsed ()) << " s" << std::endl;
           state.publish_completed (std::move (world));
@@ -360,13 +403,13 @@ namespace moppe::game {
       std::string world_cache = local_path (world_cache_file);
       if (!world_cache.empty () &&
           state.cache_config.mode == WorldCacheMode::Reuse) {
-        state.report ("Looking for a saved world",
-                      state.cache_config.key.empty ()
-                        ? "Checking the stable default world, profile, and seed"
-                        : "Checking named cache '" + state.cache_config.key +
-                            "'");
-        if (std::unique_ptr<GeneratedWorld> world = try_load_world_cache (
-              job.params, recipe, world_cache, cache_load_mode)) {
+        state.report ("Reading the landscape", "Opening the saved world");
+        if (std::unique_ptr<GeneratedWorld> world =
+              try_load_world_cache (job.params,
+                                    recipe,
+                                    world_cache,
+                                    cache_load_mode,
+                                    preview_surface)) {
           world->set_evolution_backend (backend);
           std::cerr << "moppe: world cache: local=" << world_cache << std::endl;
           state.report ("Reading the saved world",
@@ -415,6 +458,8 @@ namespace moppe::game {
         }
       }
 
+      if (state.survey)
+        state.publish (state.survey->surface (surface));
       state.report ("Calculating slopes",
                     "Rebuilding normals and broad surface readings");
       map::rebuild_geometry (surface);
@@ -515,6 +560,8 @@ namespace moppe::game {
       }
       if (cache_load_mode == WorldCacheLoadMode::Play)
         world->trim_for_play ();
+      if (state.survey)
+        state.publish (state.survey->surface (world->surface ()));
       state.publish_completed (std::move (world));
     }
 
@@ -546,7 +593,8 @@ namespace moppe::game {
           recipe, std::move (cache_config))) {}
 
   void WorldLoading::start (const WorldParams& world,
-                            terrain::WorldRecipe recipe) {
+                            terrain::WorldRecipe recipe,
+                            bool show_survey) {
     if (m_state->in_flight.exchange (true))
       throw std::logic_error ("world generation is already in flight");
     {
@@ -556,7 +604,17 @@ namespace moppe::game {
         throw std::logic_error ("a completed world has not activated");
       }
     }
-    m_state->reset (recipe);
+    const auto* setting = environment ("MOPPE_SURVEY");
+    m_surveying =
+      show_survey && (!setting || std::string_view (setting) != "0");
+    m_playback = {};
+    m_state->reset (recipe, m_surveying);
+#if MOPPE_THREADLESS
+    // On the web the worker runs synchronously a few host turns
+    // later. Publish the fast first map while the page can present it.
+    if (m_surveying)
+      m_state->publish (m_state->survey->sketch ());
+#endif
     auto job = std::make_shared<GenerationJob> (
       GenerationJob { m_state, world, std::move (recipe) });
     platform::async (
@@ -576,16 +634,32 @@ namespace moppe::game {
     return std::move (m_state->shared.completed_world);
   }
 
+  void WorldLoading::release_survey () {
+    m_surveying = false;
+    m_playback = {};
+    const std::lock_guard lock (m_state->mutex);
+    m_state->shared.image.reset ();
+  }
+
   LoadingStatus WorldLoading::status () {
     WorldLoadingState& state = *m_state;
     const std::lock_guard<std::mutex> lock (state.mutex);
+    // Select under the lock so the UI pins only the visible pair.
+    // Copying a third map here while a blend is in progress could
+    // deprive the worker of the slot needed for its final surface.
+    const auto now = state.elapsed ();
+    const auto view = m_surveying ? m_playback.frame (state.shared.image, now)
+                                  : render::Survey {};
     return {
       .title = state.shared.title,
       .detail = state.shared.detail,
       .progress = state.shared.progress,
-      .elapsed = state.elapsed (),
+      .elapsed = now,
       .seed = state.seed.load (),
       .events = state.shared.events,
+      .previous = m_playback.from,
+      .image = m_playback.to,
+      .view = view,
     };
   }
 }

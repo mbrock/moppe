@@ -103,6 +103,18 @@ the solver and never extrapolates an unseen step. The final field moves
 to independent storage, so the survey and all its loans can disappear
 while the flight continues.
 
+## From the atelier into play
+
+The [ordinary game](generated-world.md) shares the preview callback,
+the same [relief renderer](../moppe/site/genesis.cc) and the frame rules.
+Its [loading screen](../moppe/game/world_survey_hud.cc) adds a compass
+and a measured stage readout, uses four plates and follows the newest
+available pair. The camera has a separate clock to ease over slow frames.
+It can show a saved world while its other fields are still being read.
+See [capture instructions](features.md) for `MOPPE_SURVEY_CAPTURE`.
+The flight app retains its scripted descent and direct inspection of
+individual eras.
+
 ## Bring the flight down to ground level
 
 Press **F** to find a bank below the camera. **WASD** moves the hiker,

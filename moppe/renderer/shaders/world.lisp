@@ -28,3 +28,6 @@
 (load (merge-pathnames "world/boulders.lisp" *load-truename*))
 (load (merge-pathnames "world/water.lisp" *load-truename*))
 (load (merge-pathnames "world/water-plants.lisp" *load-truename*))
+
+;; The same growing land that the site and the flight lab draw.
+(load (merge-pathnames "../../site/shaders/genesis.lisp" *load-truename*))

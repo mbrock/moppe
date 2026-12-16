@@ -447,22 +447,26 @@ namespace moppe::nhal::core {
     present.sun_glare = sun_glare;
     const Texture bloom_tex =
       m_params.bloom && run_bloom ? run_bloom (present) : bloom_fallback;
-    RenderPassDesc pass;
-    pass.label = "present";
-    pass.color_count = 1;
-    pass.colors[0] = {
-      m_device->backbuffer (), Load::clear, Store::store, { 0, 0, 0, 1 }
-    };
-    m_device->begin_render_pass (pass);
-    const render::Viewport view = viewport_pixels ();
-    m_device->set_viewport (
-      float (view.x), float (view.y), float (view.width), float (view.height));
+    open_display (Load::clear);
     m_device->set_pipeline (m_present);
     m_device->set_uniforms (0, present);
     m_device->set_buffer (1, m_exposure_value);
     m_device->set_texture (0, m_image);
     m_device->set_texture (1, bloom_tex ? bloom_tex : m_black);
     m_device->draw (3);
+  }
+
+  void FrameContext::open_display (Load load) {
+    RenderPassDesc pass;
+    pass.label = "present";
+    pass.color_count = 1;
+    pass.colors[0] = {
+      m_device->backbuffer (), load, Store::store, { 0, 0, 0, 1 }
+    };
+    m_device->begin_render_pass (pass);
+    const render::Viewport view = viewport_pixels ();
+    m_device->set_viewport (
+      float (view.x), float (view.y), float (view.width), float (view.height));
     m_phase = Phase::presented;
   }
 

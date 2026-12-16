@@ -1101,7 +1101,8 @@ namespace moppe::game {
   try_load_world_cache (WorldParams params,
                         terrain::WorldRecipe recipe,
                         const std::string& directory,
-                        WorldCacheLoadMode load_mode) {
+                        WorldCacheLoadMode load_mode,
+                        const SurfaceRead& on_surface) {
     const bool play_only = load_mode == WorldCacheLoadMode::Play;
     const terrain::TerrainDomain domain (
       recipe.resolution (), recipe.resolution (), recipe.extent ());
@@ -1183,6 +1184,8 @@ namespace moppe::game {
         file_in (directory, "surface.arrows"),
         domain,
         play_only ? play_surface_mask : ~std::uint64_t { 0 });
+      if (surface && on_surface)
+        on_surface (*surface);
     });
     load_tasks.emplace_back ([&] {
       water = read_field<terrain::WaterSheets> (

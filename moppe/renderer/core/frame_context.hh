@@ -88,6 +88,9 @@ namespace moppe::nhal::core {
     // auto-exposure and the fraction of the sun visible to the lens.
     void reconstruct_scene (const std::function<void ()>& on_before_close,
                             const std::array<float, 4>& sun_glare);
+    // Open the native display for composition over a previously drawn
+    // image, or clear it for a fresh presentation.
+    void open_display (Load load);
     // Opens the backbuffer present pass (tonemap + sun glare + bloom).
     void open_present (
       const std::function<void ()>& on_before_close,

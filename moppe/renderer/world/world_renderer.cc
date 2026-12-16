@@ -2,7 +2,9 @@
 // Moppe's terrain, forest, boulders, grass, and water passes.
 
 #include <moppe/parallel.hh>
+#include <moppe/render/survey.hh>
 #include <moppe/renderer/world/world_renderer.hh>
+#include <moppe/site/genesis.hh>
 
 #include <array>
 #include <iostream>
@@ -171,7 +173,57 @@ namespace moppe::nhal::world {
     m_frame.offer_platform_drawable (drawable);
   }
 
+  bool WorldRenderer::begin_survey_frame (const render::Survey& survey) {
+    // Don't cull the half-built world, allocate TAA targets, or touch
+    // gameplay history. Take exactly the same frame lease as in play.
+    if (!m_frame.queue ().begin ())
+      return false;
+    if (!survey.side) {
+      m_frame.open_display (Load::clear);
+      return true;
+    }
+    const auto viewport = m_frame.viewport_pixels ();
+    // Scale each region to a 5 km wide model. The contour interval
+    // and all source heights remain in world metres.
+    constexpr meters_t period = 5000.f * u::m;
+    if (!m_survey || m_survey_side != survey.side) {
+      const auto& s = m_frame.shaders ();
+      const site::GenesisShaders code { s.genesis_terrain[0],
+                                        s.genesis_terrain[1],
+                                        s.genesis_sky[0],
+                                        s.genesis_sky[1] };
+      m_survey = std::make_unique<site::Genesis> (m_frame.device (),
+                                                  code,
+                                                  int (survey.side),
+                                                  period,
+                                                  survey.sea_level,
+                                                  1);
+      m_survey_side = survey.side;
+      m_survey_revision = 0;
+    }
+    if (m_survey_revision != survey.revision || !survey.revision) {
+      m_survey->set_heights (terrain::surface_elevation_values (survey.before),
+                             terrain::surface_elevation_values (survey.after));
+      m_survey_revision = survey.revision;
+    }
+    const auto relief = survey.relief ();
+    site::GenesisView view;
+    view.survey = true;
+    view.exaggeration = relief.gain;
+    view.heading = survey.bearing;
+    view.pitch = survey.tilt;
+    view.target = at_height (plan_position (period / 2.f, period / 2.f),
+                             relief.level (survey.sea_level) + 86.f * u::m);
+    view.distance = 2440.f * u::m;
+    view.contour = survey.contour;
+    view.seconds = survey.elapsed;
+    m_survey->record (view, relief.weight, {}, viewport);
+    m_frame.open_display (Load::load);
+    return true;
+  }
+
   bool WorldRenderer::begin_frame (const render::FrameParams& params) {
+    m_survey.reset ();
     const core::WorldLighting lighting =
       m_terrain.world_lighting (m_forest.closure ());
     if (!m_frame.begin_frame (
@@ -415,6 +467,8 @@ namespace moppe::nhal::world {
   }
 
   void WorldRenderer::open_present () {
+    if (m_frame.presented ())
+      return;
     m_frame.open_present ([this] { m_scene.flush_deferred_scene_draws (); },
                           m_post.sun_glare (),
                           [this] (const shaders::present::Present& present) {

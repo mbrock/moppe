@@ -9,6 +9,7 @@
 
 #include <moppe/gfx/math.hh>
 #include <moppe/nhal/nhal.hh>
+#include <moppe/render/viewport.hh>
 #include <moppe/terrain/domain.hh>
 
 #include <array>
@@ -48,6 +49,8 @@ namespace moppe::site {
     // The flight camera measures yaw from +Z with +X to the right.
     bool positive_z = false;
     meters_t contour = 20.0f * u::m;
+    // The survey plate uses tinted relief and fine height contours.
+    bool survey = false;
   };
 
   // Where the website's scroll puts the view: PROGRESS from 0, straight
@@ -65,7 +68,8 @@ namespace moppe::site {
              const GenesisShaders& shaders,
              int lattice,
              meters_t period,
-             terrain::SurfaceElevation sea_level);
+             terrain::SurfaceElevation sea_level,
+             std::uint32_t samples = 4);
     ~Genesis ();
 
     // The heights before and after the step shown, `lattice` squared of
@@ -81,7 +85,8 @@ namespace moppe::site {
     // Record into a lease already held by the host.
     void record (const GenesisView& view,
                  blend_weight_t mix,
-                 nhal::Texture target = {});
+                 nhal::Texture target = {},
+                 render::Viewport viewport = {});
     // A long-lived host can drop the multisampled targets after loading.
     void release_targets ();
 
@@ -90,6 +95,7 @@ namespace moppe::site {
 
     nhal::Device& m_device;
     int m_lattice;
+    std::uint32_t m_sample_count;
     meters_t m_period;
     terrain::SurfaceElevation m_sea_level;
     nhal::Pipeline m_terrain, m_sky;

@@ -2,8 +2,13 @@
 // loading and game-over screens; the captures taken of it are
 // frame_capture.hh's.
 
+#include <moppe/environment.hh>
 #include <moppe/game/game.hh>
 #include <moppe/profile.hh>
+
+#include <iomanip>
+#include <iostream>
+#include <sstream>
 
 namespace moppe {
   namespace game {
@@ -266,191 +271,77 @@ namespace moppe {
       const points_t width = static_cast<float> (r.width_pts ()) * u::pt;
       const points_t height = static_cast<float> (r.height_pts ()) * u::pt;
 
-      // Take the finished world now, but run the heavy finishing work
-      // after this frame is submitted, so the panel first shows what is
-      // about to happen.
-      std::unique_ptr<GeneratedWorld> completed =
-        m_loading.take_completed_world ();
-      if (completed)
-        m_loading.report ("Finishing the world",
-                          "Growing forests and planning the first journey");
+      if (!m_arrival) {
+        if (auto completed = m_loading.take_completed_world ())
+          begin_arrival (r, std::move (completed));
+      }
 
-      const LoadingStatus loading = m_loading.status ();
-
-      // A fixed camera watching the sky is the whole scene; the panel
-      // below carries the actual information.
-      const position_t eye = position (Vec3 (0.0f, 34.0f, 0.0f));
-      const position_t target = position (Vec3 (0.0f, 27.0f, -100.0f));
-      render::FrameParams fp;
-      // The loading screen sizes the same render targets the game will use.
-      // Leaving the budget off here would build a full-drawable set only to
-      // replace it on the first world frame.
-      fp.scene_scale = m_graphics.scene_scale;
-      fp.render_scale_override = m_graphics.render_scale_override;
-      fp.scene_megapixel_budget = m_graphics.scene_megapixel_budget;
-      fp.view = Mat4::look_at (
-        position_value (eye), position_value (target), Vec3 (0, 1, 0));
-      fp.proj = Mat4::perspective_reversed (
-        64.0f * u::deg,
-        (width / std::max (1.0f * u::pt, height)).numerical_value_in (one),
-        render::camera_near_m,
-        render::camera_far_m);
-      fp.camera_pos = eye;
-      const proportion_t loading_sun_height = 0.70f * proportion[one];
-      fp.clear_color = horizon_color_for (loading_sun_height);
-      fp.sun_dir = direction_of (displacement (Vec3 (0.82f, 0.58f, 0.0f)));
-      sun_light_colors_for (
-        loading_sun_height, fp.sun_diffuse, fp.sun_specular);
-      fp.ambient = DisplayColor (0.58f, 0.55f, 0.48f);
-      fp.time = loading.elapsed;
-      fp.exposure_bias = 1.0f * scale_factor[one];
-      fp.sun_visibility = 0.32f * proportion[one];
-      if (!r.begin_frame (fp)) {
-        // The world must not be dropped just because no frame started.
-        if (completed)
-          finish_loading (r, std::move (completed));
+      const auto loading = m_loading.status ();
+      bool started = false;
+      if (m_loading.surveying ())
+        started = r.begin_survey_frame (loading.view);
+      else {
+        // Hosts without the relief pass retain a low-rate sky.
+        const position_t eye = position (Vec3 (0.0f, 34.0f, 0.0f));
+        const position_t target = position (Vec3 (0.0f, 27.0f, -100.0f));
+        render::FrameParams fp;
+        // The loading screen sizes the same render targets the game will use.
+        // Leaving the budget off here would build a full-drawable set only to
+        // replace it on the first world frame.
+        fp.scene_scale = m_graphics.scene_scale;
+        fp.render_scale_override = m_graphics.render_scale_override;
+        fp.scene_megapixel_budget = m_graphics.scene_megapixel_budget;
+        fp.view = Mat4::look_at (
+          position_value (eye), position_value (target), Vec3 (0, 1, 0));
+        fp.proj = Mat4::perspective_reversed (
+          64.0f * u::deg,
+          (width / std::max (1.0f * u::pt, height)).numerical_value_in (one),
+          render::camera_near_m,
+          render::camera_far_m);
+        fp.camera_pos = eye;
+        const proportion_t loading_sun_height = 0.70f * proportion[one];
+        fp.clear_color = horizon_color_for (loading_sun_height);
+        fp.sun_dir = direction_of (displacement (Vec3 (0.82f, 0.58f, 0.0f)));
+        sun_light_colors_for (
+          loading_sun_height, fp.sun_diffuse, fp.sun_specular);
+        fp.ambient = DisplayColor (0.58f, 0.55f, 0.48f);
+        fp.time = loading.elapsed;
+        fp.exposure_bias = 1.0f * scale_factor[one];
+        fp.sun_visibility = 0.32f * proportion[one];
+        started = r.begin_frame (fp);
+        if (started) {
+          render::SkyParams sky;
+          sky.time = fp.time;
+          sky.sun_height = loading_sun_height;
+          sky.cloudiness = 0.14f * proportion[one];
+          sky.sun_dir = fp.sun_dir;
+          sky.fog_color = fp.clear_color;
+          r.draw_sky (sky);
+        }
+      }
+      if (!started) {
+        advance_arrival ();
         return;
       }
-
-      render::SkyParams sky;
-      sky.time = fp.time;
-      sky.sun_height = loading_sun_height;
-      sky.cloudiness = 0.14f * proportion[one];
-      sky.sun_dir = fp.sun_dir;
-      sky.fog_color = fp.clear_color;
-      r.draw_sky (sky);
-
-      m_heads_up.dl.clear ();
-      m_heads_up.text.clear ();
-      render::DrawState state;
-      state.blend = true;
-      state.depth_test = false;
-      state.depth_write = false;
-      state.cull = false;
-      m_heads_up.dl.state (state);
-      m_heads_up.dl.lit (false);
-      m_heads_up.dl.fogged (false);
-
-      // No panel: a soft dusk rises from the bottom edge behind a few
-      // lines of type, and the sky stays the picture.
-      if (m_heads_up.hud.font ()) {
-        const points_t scrim = std::min (height, 300.0f * u::pt);
-        const auto pt = [] (points_t v) {
-          return v.numerical_value_in (u::pt);
-        };
-        m_heads_up.dl.begin (render::Prim::Quads);
-        m_heads_up.dl.color (0.0f, 0.02f, 0.03f, 0.0f);
-        m_heads_up.dl.vertex (0.0f, pt (height - scrim));
-        m_heads_up.dl.vertex (pt (width), pt (height - scrim));
-        m_heads_up.dl.color (0.0f, 0.02f, 0.03f, 0.42f);
-        m_heads_up.dl.vertex (pt (width), pt (height));
-        m_heads_up.dl.vertex (0.0f, pt (height));
-        m_heads_up.dl.end ();
-
-        const points_t left = 44.0f * u::pt;
-        const points_t content_width =
-          std::min (520.0f * u::pt, width - 2.0f * left);
-        const points_t bottom = height - 44.0f * u::pt;
-        const auto style =
-          [] (points_t size, opacity_t alpha, scale_factor_t tracking) {
-            render::TextStyle s;
-            s.size = size.numerical_value_in (u::pt);
-            s.red = s.green = s.blue = 0.96f;
-            s.alpha = alpha.numerical_value_in (one);
-            s.tracking = tracking.numerical_value_in (one);
-            s.tabular_figures = true;
-            return s;
-          };
-
-        std::ostringstream eyebrow;
-        eyebrow << "SEED " << loading.seed;
-        m_heads_up.hud.draw_shaded (m_heads_up.text,
-                                    left,
-                                    bottom - 118.0f * u::pt,
-                                    eyebrow.str (),
-                                    style (9.0f * u::pt,
-                                           0.62f * opacity[one],
-                                           0.16f * scale_factor[one]));
-        m_heads_up.hud.draw_shaded (m_heads_up.text,
-                                    left,
-                                    bottom - 86.0f * u::pt,
-                                    loading.title,
-                                    style (27.0f * u::pt,
-                                           0.96f * opacity[one],
-                                           0.0f * scale_factor[one]));
-        m_heads_up.hud.draw_shaded (m_heads_up.text,
-                                    left,
-                                    bottom - 62.0f * u::pt,
-                                    loading.detail,
-                                    style (14.0f * u::pt,
-                                           0.74f * opacity[one],
-                                           0.01f * scale_factor[one]));
-
-        // The rail fills only with a real measurement; stages that cannot
-        // measure themselves show their text and nothing else.
-        const auto fill_rect =
-          [this, &pt] (points_t x, points_t y, points_t w, points_t h) {
-            m_heads_up.dl.begin (render::Prim::Quads);
-            m_heads_up.dl.vertex (pt (x), pt (y));
-            m_heads_up.dl.vertex (pt (x + w), pt (y));
-            m_heads_up.dl.vertex (pt (x + w), pt (y + h));
-            m_heads_up.dl.vertex (pt (x), pt (y + h));
-            m_heads_up.dl.end ();
-          };
-        const points_t rail_y = bottom - 44.0f * u::pt;
-        m_heads_up.dl.color (0.96f, 0.96f, 0.96f, 0.16f);
-        fill_rect (left, rail_y, content_width, 1.0f * u::pt);
-        if (loading.progress) {
-          const proportion_t done = *loading.progress;
-          m_heads_up.dl.color (0.96f, 0.96f, 0.96f, 0.78f);
-          fill_rect (left,
-                     rail_y,
-                     content_width *
-                       std::clamp (done.numerical_value_in (one), 0.0f, 1.0f),
-                     1.0f * u::pt);
-          std::ostringstream percent;
-          percent << static_cast<int> (
-                       std::lround (done.numerical_value_in (one) * 100.0f))
-                  << '%';
-          m_heads_up.hud.draw_shaded (m_heads_up.text,
-                                      left + content_width,
-                                      rail_y - 8.0f * u::pt,
-                                      percent.str (),
-                                      style (9.0f * u::pt,
-                                             0.62f * opacity[one],
-                                             0.06f * scale_factor[one]),
-                                      render::TextAlign::Right);
-        }
-
-        const std::size_t history_end =
-          loading.events.empty () ? 0 : loading.events.size () - 1;
-        const std::size_t history_begin = history_end > 2 ? history_end - 2 : 0;
-        points_t line_y = bottom - 20.0f * u::pt;
-        for (std::size_t i = history_begin; i < history_end; ++i) {
-          const LoadingEvent& event = loading.events[i];
-          std::ostringstream line;
-          line << std::fixed << std::setprecision (1)
-               << event.elapsed.numerical_value_in (si::second) << " s   "
-               << event.title;
-          m_heads_up.hud.draw_shaded (m_heads_up.text,
-                                      left,
-                                      line_y,
-                                      line.str (),
-                                      style (10.0f * u::pt,
-                                             0.46f * opacity[one],
-                                             0.02f * scale_factor[one]));
-          line_y += 16.0f * u::pt;
-        }
+      m_heads_up.draw_survey (r, loading);
+      if (const char* prefix = environment ("MOPPE_SURVEY_CAPTURE")) {
+        std::ostringstream path;
+        path << prefix << '-' << std::setfill ('0') << std::setw (8)
+             << std::lround (seconds_value (loading.elapsed) * 1000.f)
+             << ".png";
+        r.request_screenshot (path.str ());
+        std::cerr << "moppe: survey " << path.str () << "  " << loading.title;
+        if (loading.image)
+          std::cerr << "  "
+                    << terrain::surface_elevation_value (loading.image->low)
+                    << ".."
+                    << terrain::surface_elevation_value (loading.image->high)
+                    << " m";
+        std::cerr << '\n';
       }
-
-      r.draw_hud_text (m_heads_up.text);
-      r.draw_hud (m_heads_up.dl);
       r.end_frame ();
 
-      // The frame announcing the finish is on its way to the display;
-      // now do the finishing work.
-      if (completed)
-        finish_loading (r, std::move (completed));
+      advance_arrival ();
     }
 
     void MoppeGame::render_game_over (render::Renderer& r) {

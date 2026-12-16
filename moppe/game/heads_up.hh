@@ -74,8 +74,11 @@ namespace moppe::game {
     seconds_t fire_notice_age = 100.0f * u::s;
   };
 
+  struct LoadingStatus;
   class HeadsUp {
   public:
+    void draw_survey (render::Renderer&, const LoadingStatus&);
+
     // The HUD over the frame, kept inside the safe area (notch, home
     // indicator): the opening's titles while it plays, else play's HUD.
     // Even a clean inspection capture needs it: it is also the final

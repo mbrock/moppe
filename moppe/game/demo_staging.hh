@@ -10,6 +10,7 @@
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/trunk_field.hh>
 
+#include <optional>
 #include <string_view>
 
 namespace moppe::game {
@@ -25,6 +26,7 @@ namespace moppe::game {
     bool boat_demo = false;
     bool jet_ski_demo = false;
     const BusLine* road = nullptr;
+    std::optional<meters_t> road_mark;
   };
 
   void stage_demo (const DemoStage& stage, std::string_view demo);

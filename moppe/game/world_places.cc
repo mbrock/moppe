@@ -12,18 +12,16 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <utility>
 
 namespace moppe::game {
-  void WorldPlaces::plan (const WorldGround& ground,
-                          GameSession& session,
-                          std::uint32_t world_seed,
-                          std::span<const std::string> names,
-                          const position_t& spawn,
-                          std::span<const std::string> route_names) {
+  WorldLayout::WorldLayout (const WorldGround& ground,
+                            std::uint32_t world_seed,
+                            std::span<const std::string> names,
+                            const position_t& spawn,
+                            std::span<const std::string> route_names) {
     MOPPE_PROFILE_ZONE ("startup.plan_places");
     m_seed = world_seed;
-    m_site_revision = 0;
-    layout = {};
     layout = plan_places (ground.generated.roads (),
                           ground.place_ground (),
                           static_cast<std::uint32_t> (world_seed) ^ 0x91ace5u,
@@ -87,7 +85,7 @@ namespace moppe::game {
     city.plan (ground, rail, layout, earthworks);
     for (const terrain::GradingPad& pad : city.earthworks ().pads ())
       earthworks.add (pad);
-    railway.plan (rail, layout);
+    Railway::plan (rail, layout);
     layout.index_footprints ();
     std::cerr << "moppe: railway: " << meters_value (rail.length ()) << " m, "
               << rail.buses () << " trains, " << rail.stops ().size ()
@@ -97,6 +95,11 @@ namespace moppe::game {
       std::cerr << "moppe: " << stop.name << " at " << p[0] << ", " << p[1]
                 << ", " << p[2] << '\n';
     }
+  }
+
+  void WorldPlaces::install (WorldLayout&& draft, GameSession& session) {
+    static_cast<WorldLayout&> (*this) = std::move (draft);
+    m_site_revision = 0;
     session.logic ().m_beacons.assign (layout.sanctuaries.size (), Beacon {});
     // Each barn lived in has its row of nest boxes, with the eggs laid
     // in them before the walker came.

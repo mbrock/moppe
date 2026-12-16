@@ -500,6 +500,21 @@ build, test, and change the code; read this when working on a feature.
   its physical wavelengths as the world widens. On macOS local generation
   uses Metal. The CPU baker supplies shared landscapes.
   [Orogeny performance](orogeny-performance.md) measures both paths.
+- The loading screen draws the new seed as a moving relief map. A cached
+  world goes straight from the labelled coast sketch to its saved terrain.
+  On a fresh build the mountains rise as the solver advances. The compass
+  points north in the current view. Only measured stages show percentages.
+  Set `MOPPE_SURVEY=0` for the low-rate sky. `MOPPE_SURVEY_CAPTURE` is a
+  file prefix for individual loading frames with elapsed milliseconds.
+  For example, from a macOS build with a fresh temporary cache, run
+
+  ```sh
+  dir=$(mktemp -d)
+  MOPPE_MAPCACHE="$dir/land" MOPPE_SURVEY_CAPTURE="$dir/load" \
+    ./build/moppe.app/Contents/MacOS/moppe --windowed --inactive \
+    --window-size 768x432 --seed 853 --world-size 30 \
+    --terrain-resolution 1024 --screenshot "$dir/arrival.png"
+  ```
 - The HUD is deliberately one quiet speedometer, the chart, and fading
   prompts. `H`
   toggles the diagnostic overlay (frame rate, stunt and score readings,

@@ -57,6 +57,11 @@
 
 #include <atomic>
 
+namespace nxtrt {
+  template <typename T>
+  class task;
+}
+
 namespace moppe {
   namespace game {
     class MoppeGame : public platform::Game {
@@ -201,13 +206,15 @@ namespace moppe {
       // What the walk scripts stand in and move (capture_scripts.hh).
       ScriptStage script_stage ();
 
-      // The finished world arrived from the generation thread.  Everything
-      // left runs in one go: build the retained presentations, place the
-      // player, upload the terrain, and start playing.  The loading frame
-      // announcing this work has already been submitted, so the screen
-      // stays honest while it runs.
-      void finish_loading (render::Renderer& r,
-                           std::unique_ptr<GeneratedWorld> completed);
+      // Main-thread setup presents each stage before touching the world
+      // or the renderer. The host can still resize or quit between them.
+      struct Arrival;
+      void begin_arrival (render::Renderer& r,
+                          std::unique_ptr<GeneratedWorld> completed);
+      void advance_arrival ();
+      nxtrt::task<void>
+      finish_loading (render::Renderer& r,
+                      std::unique_ptr<GeneratedWorld> completed);
 
       void upload_world_terrain (render::Renderer& r);
       std::uint64_t upload_fine_terrain (render::Renderer& r, bool prime);
@@ -289,6 +296,9 @@ namespace moppe {
       }
       void render (render::Renderer& r) override;
 
+      seconds_t loading_interval () const override {
+        return m_loading.surveying () ? .04f * u::s : .2f * u::s;
+      }
       void render_loading (render::Renderer& r);
       void render_game_over (render::Renderer& r);
 
@@ -350,6 +360,7 @@ namespace moppe {
       // release first during normal teardown.
       std::unique_ptr<GameSession> m_session;
       WorldLoading m_loading;
+      std::shared_ptr<Arrival> m_arrival;
       std::uint32_t m_company_world_tag = 0;
       GraphicsSettings m_graphics;
       // The day and its weather.

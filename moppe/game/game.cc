@@ -41,6 +41,7 @@ namespace moppe {
     }
 
     MoppeGame::~MoppeGame () {
+      m_arrival.reset ();
       model_mesh::clear_cache ();
       m_heads_up.forget_map ();
       if (m_generated_world) {
@@ -72,7 +73,7 @@ namespace moppe {
 
       {
         MOPPE_PROFILE_ZONE ("startup.dispatch_world_generation");
-        m_loading.start (world (), recipe ());
+        m_loading.start (world (), recipe (), r.supports_survey ());
       }
       m_studio.start (m_capture.keeping_pace ());
     }
@@ -1897,7 +1898,9 @@ namespace moppe {
       logic ().m_health = 100.0f * health[one];
       m_params = bind_world_params (m_params, next_recipe);
       m_recipe = next_recipe;
-      m_loading.start (world (), std::move (next_recipe));
+      m_loading.start (world (),
+                       std::move (next_recipe),
+                       m_renderer && m_renderer->supports_survey ());
     }
 
     void MoppeGame::revive () {

@@ -121,6 +121,9 @@ namespace moppe {
       virtual bool loading () const {
         return false;
       }
+      virtual seconds_t loading_interval () const {
+        return .2f * u::s;
+      }
       virtual void key (Key k, bool down) {
         (void)k;
         (void)down;

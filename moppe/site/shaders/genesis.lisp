@@ -10,8 +10,8 @@
 ;;; samples, each the height before and after the step being shown; it
 ;;; mixes them, so the land moves between steps rather than jumping.  The
 ;;; lattice is periodic, so its tiles meet seamlessly and the view can be
-;;; surrounded by them.  Colours are the display's own: there is no HDR
-;;; target and no tonemap.  Clip positions are written y-down and each
+;;; surrounded by them.  The game also draws a shaded contour survey,
+;;; linearised on an extended-range drawable.  Clip positions are written y-down and each
 ;;; lowering turns them y-up.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -20,13 +20,13 @@
       (right :vec4)             ; right / tan(fov x / 2); w: tan
       (up :vec4)                ; up / tan(fov y / 2); w: tan
       (forward :vec4)           ; w: near plane
-      (sun :vec4)               ; toward the sun
+      (sun :vec4)               ; toward the sun; w: contour survey
       (grid :vec4)              ; cell, samples per side, period, tiles
       (look :vec4)              ; map, relief, wire, land
       (water :vec4)             ; sea level, contour interval, step mix,
                                 ; height exaggeration
       (paper :vec4)             ; the page's ground
-      (zenith :vec4)
+      (zenith :vec4)           ; w: linear drawable
       (horizon :vec4))))        ; w: fog density per metre
 
 ;;; Reversed-Z with an infinite far plane: depth is near / view distance.
@@ -37,7 +37,7 @@
 (define-shader-function hash (point)
   (fract (* (sin (dot point (vec2 127.1 311.7))) 43758.5453)))
 
-(define-shader-function value-noise (point)
+(define-shader-function genesis-value-noise (point)
   (let* ((cell (floor point))
          (f (fract point))
          (s (* f (* f (- (vec2 3.0 3.0) (* f 2.0)))))
@@ -48,10 +48,10 @@
     (mix (mix a b (swizzle s :x)) (mix c d (swizzle s :x)) (swizzle s :y))))
 
 (define-shader-function fbm (point)
-  (+ (* 0.5 (value-noise point))
-     (* 0.25 (value-noise (+ (* point 2.03) (vec2 17.1 -9.7))))
-     (* 0.125 (value-noise (+ (* point 4.01) (vec2 -3.3 41.9))))
-     (* 0.0625 (value-noise (+ (* point 8.07) (vec2 23.6 5.2))))))
+  (+ (* 0.5 (genesis-value-noise point))
+     (* 0.25 (genesis-value-noise (+ (* point 2.03) (vec2 17.1 -9.7))))
+     (* 0.125 (genesis-value-noise (+ (* point 4.01) (vec2 -3.3 41.9))))
+     (* 0.0625 (genesis-value-noise (+ (* point 8.07) (vec2 23.6 5.2))))))
 
 ;;; How much of a line a field's level crosses here: 1 on it, 0 a pixel or
 ;;; so off, whatever the field's rate of change across the screen.  Where
@@ -81,14 +81,14 @@
 ;;; -- terrain ------------------------------------------------------------
 
 ;;; A lattice sample by column and row, wrapped onto the periodic lattice.
-(define-shader-function wrap (value side)
+(define-shader-function genesis-wrap (value side)
   (- value (* side (floor (/ value side)))))
 
 (define-shader-abstraction lattice-height (samples column row side mix
                                            exaggeration)
   `(let* ((sample (buffer-element
                    ,samples
-                   (uint (+ (* (wrap ,row ,side) ,side) (wrap ,column ,side))))))
+                   (uint (+ (* (genesis-wrap ,row ,side) ,side) (genesis-wrap ,column ,side))))))
      (* (mix (swizzle sample :x) (swizzle sample :y) ,mix) ,exaggeration)))
 
 (define-shader genesis-terrain-vertex
@@ -179,7 +179,7 @@
                                    eye seconds)
   (let* ((place (swizzle world :xz))
          (patch (fbm (* place 0.004)))
-         (grain (value-noise (* place 0.05)))
+         (grain (genesis-value-noise (* place 0.05)))
          (flat (swizzle normal :y))
          (turf (mix (vec3 0.33 0.42 0.15) (vec3 0.50 0.50 0.22) grain))
          (birch (mix (vec3 0.66 0.50 0.12) (vec3 0.82 0.62 0.20) grain))
@@ -208,6 +208,49 @@
                    (mix horizon zenith 0.3) fresnel)))
     (if (> depth 0.0) sea earth)))
 
+;;; The field guide's survey plate. Keep a few pale index contours in
+;;; steep country where the fine lines are too close to resolve. All the
+;;; derivative-based coverage is evaluated on both sides of the shore.
+(define-shader-function survey-ink (above normal gain interval)
+  (let* ((relief (* above gain))
+         (level (/ above interval))
+         ;; A coast sketch has only a few metres of relief. Dissolve its
+         ;; half-metre lines as the first high ground comes in.
+         (sketch (smoothstep 1.0 6.0 gain))
+         (fine (mix (line level 0.45) (line (* above 2.0) 0.47) sketch))
+         (index (mix (line (* level 0.2) 0.90) (line (* above 0.4) 0.8)
+                     sketch))
+         (width (max 0.00001 (+ (abs (derivative-x above))
+                                (abs (derivative-y above)))))
+         (beach (- 1.0 (smoothstep 0.35 1.15 (/ (abs above) width))))
+         (deep (line (/ above 8.0) 0.42))
+         (shelf (smoothstep -44.0 -0.5 above))
+         (sound (mix (vec3 0.052 0.140 0.207) (vec3 0.10 0.32 0.38) shelf))
+         (surf (mix sound (vec3 0.39 0.67 0.64)
+                    (+ (* 0.45 shelf shelf shelf) (* 0.21 deep))))
+         (valley (mix (vec3 0.26 0.42 0.35) (vec3 0.53 0.61 0.43)
+                      (smoothstep 0.0 85.0 relief)))
+         (moor (mix valley (vec3 0.84 0.72 0.49)
+                    (smoothstep 84.0 215.0 relief)))
+         (summit (mix moor (vec3 0.99 0.96 0.88)
+                      (smoothstep 180.0 305.0 relief)))
+         (light (dot normal (normalize (vec3 -0.63 0.58 -0.51))))
+         (shade (mix (vec3 0.34 0.46 0.53) (vec3 1.23 1.16 1.01)
+                     (smoothstep -0.28 1.0 light)))
+         (ink (* summit shade (- 1.0 (* fine 0.21))))
+         (ridge (mix ink (vec3 0.99 0.87 0.60) (* 0.41 index))))
+    (mix (if (< above 0.0) surf ridge) (vec3 0.99 0.88 0.62)
+         (* 0.86 beach))))
+
+(define-shader-function genesis-color (rgb linear)
+  (let* ((safe (max rgb (vec3 0.0 0.0 0.0))))
+    (vec4 (if (> linear 0.5)
+              (vec3 (expt (swizzle safe :x) 2.2)
+                    (expt (swizzle safe :y) 2.2)
+                    (expt (swizzle safe :z) 2.2))
+              rgb)
+          1.0)))
+
 (define-shader genesis-terrain-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
@@ -219,32 +262,37 @@
   (let* ((normal (normalize surface-normal))
          (height (swizzle ground :x))
          (depth (swizzle ground :y))
-         (above (- height (swizzle water :x)))
-         (sunward (swizzle sun :xyz))
-         (camera (swizzle eye :xyz))
-         (seconds (swizzle eye :w))
-         (sky-top (swizzle zenith :xyz))
-         (sky-low (swizzle horizon :xyz))
-         (blend (+ (* (map-look above depth normal (swizzle water :y))
-                      (swizzle look :x))
-                   (* (relief-look depth normal sunward) (swizzle look :y))
-                   (* (land-look world above depth normal sunward sky-top
-                                 sky-low camera seconds)
-                      (swizzle look :w))))
-         ;; The lattice's own lines, every eighth sample.
-         (grid-at (/ (swizzle world :xz) (* (swizzle grid :x) 8.0)))
-         (wire (max (line (swizzle grid-at :x) 0.7)
-                    (line (swizzle grid-at :y) 0.7)))
-         (drawn (mix blend (vec3 0.29 0.25 0.20)
-                     (* wire (swizzle look :z) 0.55)))
-         ;; Distance fades toward the sky; the page's paper where the map is.
-         (rel (- world camera))
-         (distance (sqrt (dot rel rel)))
-         (fog (- 1.0 (exp (* -1.0 (* distance (swizzle horizon :w))))))
-         (far (mix (swizzle paper :xyz)
-                   (sky-color (/ rel distance) sky-top sky-low sunward seconds)
-                   (swizzle look :w))))
-    (set-output color (vec4 (mix drawn far fog) 1.0))))
+         (above (- height (swizzle water :x))))
+    (set-output color
+      (genesis-color
+        (if (> (swizzle sun :w) 0.5)
+            (survey-ink above normal (swizzle water :w) (swizzle water :y))
+            (let* ((sunward (swizzle sun :xyz))
+                   (camera (swizzle eye :xyz))
+                   (seconds (swizzle eye :w))
+                   (sky-top (swizzle zenith :xyz))
+                   (sky-low (swizzle horizon :xyz))
+                   (blend (+ (* (map-look above depth normal (swizzle water :y))
+                                (swizzle look :x))
+                             (* (relief-look depth normal sunward) (swizzle look :y))
+                             (* (land-look world above depth normal sunward sky-top
+                                           sky-low camera seconds)
+                                (swizzle look :w))))
+                   ;; The lattice's own lines, every eighth sample.
+                   (grid-at (/ (swizzle world :xz) (* (swizzle grid :x) 8.0)))
+                   (wire (max (line (swizzle grid-at :x) 0.7)
+                              (line (swizzle grid-at :y) 0.7)))
+                   (drawn (mix blend (vec3 0.29 0.25 0.20)
+                               (* wire (swizzle look :z) 0.55)))
+                   ;; Distance fades toward the sky; the page's paper where the map is.
+                   (rel (- world camera))
+                   (distance (sqrt (dot rel rel)))
+                   (fog (- 1.0 (exp (* -1.0 (* distance (swizzle horizon :w))))))
+                   (far (mix (swizzle paper :xyz)
+                             (sky-color (/ rel distance) sky-top sky-low sunward seconds)
+                             (swizzle look :w))))
+              (mix drawn far fog)))
+        (swizzle zenith :w)))))
 
 (define-shader-program genesis-terrain
   :vertex genesis-terrain-vertex
@@ -252,7 +300,7 @@
 
 ;;; -- sky ----------------------------------------------------------------
 
-(define-shader-function fullscreen-corner (index)
+(define-shader-function genesis-fullscreen-corner (index)
   (vec2 (if (= index 1.0) 3.0 -1.0)
         (if (= index 2.0) 3.0 -1.0)))
 
@@ -264,7 +312,7 @@
      :inputs ((vertex-index :uint :built-in :vertex-index))
      :outputs ((clip-position :vec4 :built-in :position)
                (ndc :vec2 :location 0)))
-  (let* ((corner (fullscreen-corner (float vertex-index))))
+  (let* ((corner (genesis-fullscreen-corner (float vertex-index))))
     (set-output clip-position
                 (vec4 (swizzle corner :x) (* -1.0 (swizzle corner :y))
                       0.0 1.0))
@@ -285,7 +333,8 @@
          (sky (sky-color ray (swizzle zenith :xyz) (swizzle horizon :xyz)
                          (swizzle sun :xyz) (swizzle eye :w))))
     (set-output color
-                (vec4 (mix (swizzle paper :xyz) sky (swizzle look :w)) 1.0))))
+                (genesis-color (mix (swizzle paper :xyz) sky (swizzle look :w))
+                               (swizzle zenith :w)))))
 
 (define-shader-program genesis-sky
   :vertex genesis-sky-vertex

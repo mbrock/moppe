@@ -3,6 +3,7 @@
 
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/world_cache.hh>
+#include <moppe/game/world_survey.hh>
 
 #include <cstdint>
 #include <memory>
@@ -29,6 +30,10 @@ namespace moppe::game {
     seconds_t elapsed = 0.0f * u::s;
     std::uint32_t seed = 0;
     std::vector<LoadingEvent> events;
+    // These are the two plates the view actually uses. An unread
+    // publication stays with the worker until playback can take it.
+    SurveyImage previous, image;
+    render::Survey view;
   };
 
   // The finished-world cache directory this package carries, or empty when
@@ -50,7 +55,13 @@ namespace moppe::game {
     WorldLoading (const WorldLoading&) = delete;
     WorldLoading& operator= (const WorldLoading&) = delete;
 
-    void start (const WorldParams& world, terrain::WorldRecipe recipe);
+    void start (const WorldParams& world,
+                terrain::WorldRecipe recipe,
+                bool show_survey = false);
+    bool surveying () const {
+      return m_surveying;
+    }
+    void release_survey ();
 
     // Describe the current work.  Ordinarily called from the generation
     // thread; the application may also report its own finishing steps.
@@ -65,6 +76,8 @@ namespace moppe::game {
 
   private:
     std::shared_ptr<WorldLoadingState> m_state;
+    SurveyPlayback m_playback;
+    bool m_surveying = false;
   };
 }
 

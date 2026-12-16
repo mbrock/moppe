@@ -1,5 +1,6 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/world_cache.hh>
+#include <moppe/game/world_survey.hh>
 #include <moppe/terrain/river.hh>
 
 #include <tests/test.hh>
@@ -484,9 +485,18 @@ MOPPE_TEST (world_cache_play_load_trim_and_take_forest_plan) {
   // drainage, trail-use, sediment, and forest-planting columns while keeping
   // water bodies, forest plan, and play readings intact until
   // enter_play_fields() / take_forest_plan().
+  game::WorldSurvey preview (recipe);
+  game::SurveyImage image;
   std::unique_ptr<game::GeneratedWorld> play = game::try_load_world_cache (
-    params, recipe, dir.string (), game::WorldCacheLoadMode::Play);
+    params,
+    recipe,
+    dir.string (),
+    game::WorldCacheLoadMode::Play,
+    [&] (const map::SurfaceGeometry& s) { image = preview.surface (s); });
   MOPPE_CHECK (play != nullptr);
+  MOPPE_CHECK (image && image->source == game::SurveyMap::Source::surface);
+  MOPPE_CHECK (std::ranges::equal (
+    image->heights, preview.surface (play->surface ())->heights));
   MOPPE_CHECK (
     spatial::get<terrain::surface_elevation> (play->standing_water ().surface)
       .empty ());

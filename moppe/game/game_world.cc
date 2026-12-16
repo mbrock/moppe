@@ -18,7 +18,12 @@
 #include <moppe/profile.hh>
 #include <moppe/terrain/readings.hh>
 
+#include <chrono>
+#include <future>
 #include <iomanip>
+#include <stdexcept>
+
+#include <nxtui/presentation.hpp>
 
 #ifdef __APPLE__
 #include <malloc/malloc.h>
@@ -116,8 +121,12 @@ namespace moppe {
       m_recipe = m_generated_world->recipe ();
       // Before the session places anything: its bodies stand on the refined
       // surface (when active), on roads, and on frozen high-elevation lake ice.
-      m_generated_world->capture_coarse_drainage ();
+      {
+        MOPPE_PROFILE_ZONE ("startup.drainage");
+        m_generated_world->capture_coarse_drainage ();
+      }
       if (terrain::wants_fine_terrain_refinement (surface ().domain ())) {
+        MOPPE_PROFILE_ZONE ("startup.refinement");
         terrain::TileRefinementParameters refine_params;
         const auto& evo = m_recipe.evolution ();
         refine_params.reference_incision_rate = evo.reference_incision_rate;
@@ -172,24 +181,30 @@ namespace moppe {
       }
       m_letters.reset ();
       m_walk = {};
-      m_session = std::make_unique<GameSession> (world (), surface ());
-      retired_session.reset ();
-      retired_world.reset ();
-      const auto seed = static_cast<std::uint32_t> (m_recipe.seed ().value);
-      m_place_names = name_places (m_generated_world->roads (), seed);
-      m_route_place_names =
-        name_route_places (m_generated_world->route_graph (),
-                           m_generated_world->roads (),
-                           m_place_names,
-                           seed);
-      m_sign_names = m_place_names;
-      m_sign_names.insert (m_sign_names.end (),
-                           m_route_place_names.begin (),
-                           m_route_place_names.end ());
-      const terrain::TerrainDomain& domain = surface ().domain ();
-      m_signs.plan (m_generated_world->roads (),
-                    plan_extent (domain.period_x (), domain.period_z ()),
-                    &m_generated_world->route_graph ());
+      {
+        MOPPE_PROFILE_ZONE ("startup.session");
+        m_session = std::make_unique<GameSession> (world (), surface ());
+        retired_session.reset ();
+        retired_world.reset ();
+      }
+      {
+        MOPPE_PROFILE_ZONE ("startup.signs");
+        const auto seed = static_cast<std::uint32_t> (m_recipe.seed ().value);
+        m_place_names = name_places (m_generated_world->roads (), seed);
+        m_route_place_names =
+          name_route_places (m_generated_world->route_graph (),
+                             m_generated_world->roads (),
+                             m_place_names,
+                             seed);
+        m_sign_names = m_place_names;
+        m_sign_names.insert (m_sign_names.end (),
+                             m_route_place_names.begin (),
+                             m_route_place_names.end ());
+        const terrain::TerrainDomain& domain = surface ().domain ();
+        m_signs.plan (m_generated_world->roads (),
+                      plan_extent (domain.period_x (), domain.period_z ()),
+                      &m_generated_world->route_graph ());
+      }
     }
 
     void MoppeGame::prepare_world_water () {
@@ -459,9 +474,80 @@ namespace moppe {
                   << " (Box3D, streamed around the rider)" << std::endl;
     }
 
-    void MoppeGame::finish_loading (render::Renderer& r,
-                                    std::unique_ptr<GeneratedWorld> completed) {
-      MOPPE_PROFILE_ZONE ("MoppeGame::finish_loading");
+    // This is a linear sequence of work on the owner thread. The same
+    // presentation as in the menus lets a frame acknowledge a particular
+    // stage. There is no choice between events here, so just await it.
+    struct MoppeGame::Arrival {
+      struct Stage {
+        const char* title;
+        const char* detail;
+      };
+      enum Reply { proceed };
+      nxtui::presentation<Stage, Reply> caption;
+      nxtrt::deck deck;
+      nxtrt::root_task<void> root;
+
+      Arrival (MoppeGame& game,
+               render::Renderer& renderer,
+               std::unique_ptr<GeneratedWorld> world)
+          : root (deck, [&] {
+              return game.finish_loading (renderer, std::move (world));
+            }) {}
+
+      ~Arrival () {
+        if (!root.inner ().done ()) {
+          root.inner ().request_stop ();
+          deck.run_until_idle ();
+        }
+      }
+
+      nxtrt::task<void> announce (const char* title, const char* detail) {
+        auto offer = caption.present ({ title, detail });
+        co_await offer.accept ();
+      }
+
+      bool pump (WorldLoading& loading) {
+        deck.run_until_idle ();
+        if (root.inner ().done ()) {
+          root.inner ().result ();
+          return false;
+        }
+        const auto stage = caption.current ();
+        if (!stage)
+          throw std::logic_error ("no pending world setup stage");
+        loading.report (stage->title, stage->detail);
+        return true;
+      }
+    };
+
+    void MoppeGame::begin_arrival (render::Renderer& r,
+                                   std::unique_ptr<GeneratedWorld> world) {
+      m_arrival = std::make_shared<Arrival> (*this, r, std::move (world));
+      m_arrival->root.start ();
+      if (!m_arrival->pump (m_loading))
+        m_arrival.reset ();
+    }
+
+    void MoppeGame::advance_arrival () {
+      // A missed drawable must not strand the world. Recording renderers
+      // and the static sky path can do the whole setup in one turn.
+      while (m_arrival) {
+        MOPPE_PROFILE_ZONE ("startup.activate");
+        auto& caption = m_arrival->caption;
+        if (!caption.answer (caption.current (), Arrival::proceed))
+          throw std::logic_error ("world setup already resumed");
+        if (!m_arrival->pump (m_loading))
+          m_arrival.reset ();
+        if (m_loading.surveying ())
+          break;
+      }
+    }
+
+    nxtrt::task<void>
+    MoppeGame::finish_loading (render::Renderer& r,
+                               std::unique_ptr<GeneratedWorld> completed) {
+      co_await m_arrival->announce ("Finding a trailhead",
+                                    "Reading the water and the slopes");
       activate_completed_world (std::move (completed));
       m_company_world_tag = generated_world ().world_tag ();
       const WorldSummary summary = this_world_summary ();
@@ -478,15 +564,35 @@ namespace moppe {
       if (m_company.link)
         m_company.link->set_world (summary);
       log_memory_phase ("activate.start");
-      prepare_world_water ();
       prepare_world_surface ();
       place_stars_and_player ();
-      m_places.plan (world_ground (),
-                     session (),
-                     static_cast<std::uint32_t> (recipe ().seed ().value),
-                     m_place_names,
-                     m_spawn_position,
-                     m_route_place_names);
+
+      // The planner and the bridge builder see the same ungraded land.
+      // Only the planner gets to write its new value, and it has no
+      // access to the renderer or the session. On interruption the
+      // async future joins before the borrowed world and names can go.
+      const auto lay_out = [ground = world_ground (),
+                            seed = recipe ().seed ().value,
+                            names = std::span (m_place_names),
+                            spawn = m_spawn_position,
+                            routes = std::span (m_route_place_names)] {
+        return WorldLayout (ground, seed, names, spawn, routes);
+      };
+      co_await m_arrival->announce ("Marking out the villages",
+                                    "Farms, shelters and wayside stops");
+#if MOPPE_THREADLESS
+      prepare_world_water ();
+      m_places.install (lay_out (), session ());
+#else
+      auto layout_job = std::async (std::launch::async, lay_out);
+      prepare_world_water ();
+      while (m_loading.surveying () &&
+             layout_job.wait_for (std::chrono::seconds::zero ()) !=
+               std::future_status::ready)
+        co_await m_arrival->announce ("Marking out the villages",
+                                      "Farms, shelters and wayside stops");
+      m_places.install (layout_job.get (), session ());
+#endif
       // Grade engineered structure and convivial center pads into the terrain
       // surface, fine tile cache, and CPU physics before terrain upload,
       // forest/boulder streaming, and vehicle placement so every foundation
@@ -513,6 +619,8 @@ namespace moppe {
       // Finish every reader of the full build-time fields (readings, water
       // sheets, normals, hydrology) before entering play fields so we do not
       // overlap multi-GiB build columns with the GPU forest and obstacles.
+      co_await m_arrival->announce ("Drawing the chart",
+                                    "Following roads from the trailhead");
       scatter_boulders ();
       log_memory_phase ("activate.boulders");
       const char* opening_choice = moppe::environment ("MOPPE_OPENING");
@@ -537,10 +645,30 @@ namespace moppe {
                             &m_places.base,
                             &m_places.rail);
       log_memory_phase ("activate.after_paint_map");
+      const auto present_land = [this] {
+        return m_arrival->announce ("Unfolding the land",
+                                    "Rock, soil and water");
+      };
+      co_await present_land ();
       log_memory_phase ("activate.before_upload_terrain");
       upload_world_terrain (r);
+      co_await present_land ();
+      // The typed water and ground presentations can upload only after
+      // set_terrain has established the texture dimensions.
+      upload_water (r,
+                    generated_world ().water_surface (),
+                    spatial::get<terrain::surface_elevation> (surface ()),
+                    world ().water_level,
+                    world ().map_size);
+      co_await present_land ();
+      upload_surface_readings (r,
+                               surface (),
+                               generated_world ().readings (),
+                               generated_world ().water_surface ());
       upload_fine_terrain (r, true);
       log_memory_phase ("activate.after_upload_terrain");
+      co_await m_arrival->announce ("Growing the forest",
+                                    "Birch, spruce and the moss below");
 #ifdef __EMSCRIPTEN__
       m_generated_world->enter_play_fields ();
 #else
@@ -569,6 +697,8 @@ namespace moppe {
       }
       grow_mushrooms ();
       log_memory_phase ("activate.mushrooms");
+      co_await m_arrival->announce ("Raising the roofs",
+                                    "Setting houses on their foundations");
       m_places.build (m_renderer,
                       world_ground (),
                       [this] (const position_t& near, meters_t reach) {
@@ -577,6 +707,8 @@ namespace moppe {
       if (m_renderer)
         settle_obstacles (true);
       log_memory_phase ("activate.places_and_obstacles");
+      co_await m_arrival->announce (
+        "At the trailhead", "Letting out the animals and parking the bikes");
       m_places.let_out_animals (
         world_ground (), session (), m_home_base_position, m_spawn_position);
       // MOPPE_DEMO=boat: the autopilot takes the boat out instead, and
@@ -658,6 +790,7 @@ namespace moppe {
           .boat_demo = boat_demo,
           .jet_ski_demo = jet_ski_demo,
           .road = &m_places.bus,
+          .road_mark = DemoPilot::road_mark (),
         },
         demo_name ? std::string_view (demo_name) : std::string_view {});
       game::stage_rescue (session (), world_ground ());
@@ -935,13 +1068,14 @@ namespace moppe {
       malloc_zone_pressure_relief (nullptr, 0);
       log_memory_phase ("activate.after_pressure_relief");
 #endif
+      m_loading.release_survey ();
       m_ready = true;
       sync_pointer_capture ();
       if (m_pending_multiplayer) {
         connect_multiplayer (*m_pending_multiplayer);
         m_pending_multiplayer.reset ();
       }
-      // Play's first frame is a cut from the loading screen's sky: its
+      // Play's first frame is a cut from the loading screen. Its
       // history must not smear in.
       r.reset_temporal_state ();
       MOPPE_PROFILE_PLOT ("startup.ready", 1);
@@ -1031,17 +1165,6 @@ namespace moppe {
           .cut_slope = roads.formation ().cut_slope.numerical_value_in (one),
           .fill_slope =
             roads.formation ().fill_slope.numerical_value_in (one) });
-      // The typed water and ground presentations can upload only after
-      // set_terrain has established the texture dimensions.
-      upload_water (r,
-                    generated_world ().water_surface (),
-                    spatial::get<terrain::surface_elevation> (surface ()),
-                    world ().water_level,
-                    world ().map_size);
-      upload_surface_readings (r,
-                               surface (),
-                               generated_world ().readings (),
-                               generated_world ().water_surface ());
     }
   }
 }
