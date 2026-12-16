@@ -120,7 +120,7 @@ namespace moppe::game {
       // On a six-metre road leave room for the bus's overhang across
       // the centre line without taking the wheels onto the shoulder.
       return paved && half_width >= 2.85f * u::m
-               ? std::min (1.72f * u::m, .55f * half_width)
+               ? std::min (2.1f * u::m, .55f * half_width)
                : meters_t {};
     }
 
@@ -539,14 +539,19 @@ namespace moppe::game {
           riding::keep_right (c.tangent (ride.forward), ride.lane);
         const auto at = plan (body.position);
         const auto distance = c.closest (at, riding::horizon);
-        const auto tangent = c.tangent (ride.forward);
-        const auto way = plan_value (tangent);
         const auto heading = plan (direction_value (body.forward));
+        const auto alignment =
+          dot (plan_value (c.tangent (ride.forward)), heading);
         // Keep the full sweep while merging or crossing. Once in lane,
         // allow for the part of our correction still to be made.
         const auto error = dot (side, plan_value (own - track)) * u::m;
         if (abs (error) < .6f * u::m && distance < ride.half_width &&
-            std::abs (dot (way, heading)) > .95f) {
+            std::abs (alignment) > .95f) {
+          // The bus spans several edges. Its heading smooths those edges
+          // over its length, so a vertex cannot swing its nose into our lane.
+          const auto tangent = plan_unit_direction (
+            normalized (alignment > 0.f ? heading : -heading));
+          const auto way = plan_value (tangent);
           const auto offset = ride.lane - std::max (meters_t {}, error);
           track = c.near (at) + riding::keep_right (tangent, offset);
           right = Vec2 (-way.z (), way.x ());
