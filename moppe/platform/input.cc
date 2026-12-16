@@ -343,23 +343,43 @@ namespace moppe::platform {
                                 value == "-" ? nullptr : value.c_str ());
       });
     } else if (verb == "point" || verb == "click" || verb == "press" ||
-               verb == "release" || verb == "look") {
+               verb == "release" || verb == "look" || verb == "scroll") {
       // A click on a caption and a held target moving across the
       // terrain both arrive in the same display points.
-      float px, py;
-      if (!(words >> px >> py) || !std::isfinite (px) || !std::isfinite (py))
+      const auto read = [&] (auto& quantity) {
+        auto& value = quantity.numerical_value_ref_in (quantity.unit);
+        return (words >> value) && std::isfinite (value);
+      };
+      points_t x {}, y {};
+      if (!read (x) || !read (y))
         return;
-      const points_t x = px * display_point, y = py * display_point;
-      later (at, [this, verb, x, y] {
+      if (verb == "scroll") {
+        wheel_travel_t delta {};
+        if (!read (delta))
+          return;
+        later (at,
+               [this, x, y, delta] { m_game.pointer_scroll (x, y, delta); });
+        return;
+      }
+      PointerButton button = PointerButton::Primary;
+      if (verb != "look" && verb != "point" && words >> name) {
+        if (name == "right")
+          button = PointerButton::Secondary;
+        else if (name == "middle")
+          button = PointerButton::Middle;
+        else if (name != "left" && !name.starts_with ('#'))
+          return;
+      }
+      later (at, [this, verb, x, y, button] {
         if (verb == "look") {
           m_game.pointer_move ({}, {}, x, y);
           return;
         }
         m_game.pointer_move (x, y, {}, {});
         if (verb == "click" || verb == "press")
-          m_game.pointer_button (PointerButton::Primary, true, x, y);
+          m_game.pointer_button (button, true, x, y);
         if (verb == "click" || verb == "release")
-          m_game.pointer_button (PointerButton::Primary, false, x, y);
+          m_game.pointer_button (button, false, x, y);
       });
     } else {
       std::cerr << "moppe: remote cannot " << line << std::endl;

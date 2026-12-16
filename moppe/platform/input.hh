@@ -110,6 +110,9 @@ namespace moppe::platform {
   //                       "stick off" gives them back to the gamepad
   //   point X Y / click X Y      hover or click in interface points
   //   press X Y / release X Y    begin or end a held primary click
+  //                             append right or middle to change the
+  //                             button for a press, release or click
+  //   scroll X Y TICKS    roll the wheel at the given interface point
   //   look DX DY          turn the view as a mouse would, in points
   //   wait SECONDS        later commands start that much later
   //   env NAME VALUE      sets a moppe::environment switch (VALUE "-"

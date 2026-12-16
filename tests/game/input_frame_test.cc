@@ -11,10 +11,59 @@
 #include <fstream>
 #include <limits>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 using namespace moppe;
 
 static_assert (std::is_trivially_copyable_v<game::InputFrame>);
+
+MOPPE_TEST (remote_replays_zoom_and_pointer_buttons_in_display_points) {
+  struct Receiver : platform::Game {
+    void setup (render::Renderer&, int, int) override {}
+    void tick (seconds_t) override {}
+    void render (render::Renderer&) override {}
+    void pointer_button (platform::PointerButton b,
+                         bool down,
+                         points_t,
+                         points_t) override {
+      m_buttons.emplace_back (b, down);
+    }
+    void pointer_scroll (points_t x,
+                         points_t y,
+                         platform::wheel_travel_t delta) override {
+      ++m_scrolls;
+      m_x = x;
+      m_y = y;
+      m_ticks = delta;
+    }
+    int m_scrolls = 0;
+    points_t m_x {}, m_y {};
+    platform::wheel_travel_t m_ticks {};
+    std::vector<std::pair<platform::PointerButton, bool>> m_buttons;
+  } game;
+  const auto file =
+    std::filesystem::temp_directory_path () / "moppe-pointer-test.txt";
+  std::ofstream (file) << "seq 1\nclick 7 11\nwait .5\n"
+                          "scroll 1 4\nscroll 4 5 nan\n"
+                          "scroll 400 225 -4.5\npress 10 5 middle\n"
+                          "release 20 30 middle\nclick 4 3 right\n";
+  platform::RemoteControl remote (game, file.string ());
+  remote.poll (platform::host_time (0));
+  std::filesystem::remove (file);
+  MOPPE_CHECK (game.m_buttons.size () == 2 && game.m_scrolls == 0);
+  remote.poll (platform::host_time (.51));
+  MOPPE_CHECK (game.m_scrolls == 1 && game.m_x == 400.f * u::pt &&
+               game.m_y == 225.f * u::pt);
+  MOPPE_CHECK (game.m_ticks == -4.5f * wheel_travel[one]);
+  using Button = platform::PointerButton;
+  const decltype (game.m_buttons) expected {
+    { Button::Primary, true },   { Button::Primary, false },
+    { Button::Middle, true },    { Button::Middle, false },
+    { Button::Secondary, true }, { Button::Secondary, false }
+  };
+  MOPPE_CHECK (game.m_buttons == expected);
+}
 
 MOPPE_TEST (recorded_input_frame_needs_no_platform_event) {
   game::InputFrame recorded;
