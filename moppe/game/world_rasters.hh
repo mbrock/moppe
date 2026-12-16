@@ -2,52 +2,46 @@
 #define MOPPE_GAME_WORLD_RASTERS_HH
 
 #include <moppe/game/generated_world.hh>
+#include <moppe/game/raster_cache.hh>
 #include <moppe/game/relief_map.hh>
 
 #include <algorithm>
-
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-#endif
+#include <optional>
+#include <utility>
 
 namespace moppe::game {
-  // The interactive map and the offline baker must request the same
-  // sheet. Roads, buildings and other vectors are drawn on top at runtime.
+  // One chart for the interactive map and the offline baker. Keep the
+  // world immutable until the last row. Roads and buildings overlay the
+  // finished image, so no frame needs to rasterize them again here.
+  class BaseRelief {
+  public:
+    BaseRelief (const GeneratedWorld& world, RasterFiles files);
+    ~BaseRelief ();
+
+    BaseRelief (const BaseRelief&) = delete;
+    BaseRelief& operator= (const BaseRelief&) = delete;
+
+    [[nodiscard]] std::optional<ReliefMap> paint_rows (int rows);
+
+    int size () const {
+      return m_size;
+    }
+    proportion_t progress () const {
+      return static_cast<float> (m_next_row) / m_size * proportion[one];
+    }
+
+  private:
+    const GeneratedWorld& m_world;
+    RasterCache m_cache;
+    ReliefMap m_sheet;
+    int m_size;
+    int m_next_row = 0;
+  };
+
   inline ReliefMap base_relief (const GeneratedWorld& world,
                                 RasterFiles files) {
-#ifdef __EMSCRIPTEN__
-    constexpr int limit = 2048;
-    // Skip even the field hashes if the browser store isn't ready.
-    if (!files.empty () &&
-        !EM_ASM_INT (
-          { return Module['moppeOpenRelief'](UTF8ToString ($0)); },
-          files.bundled.c_str ()))
-      files = {};
-#else
-    constexpr int limit = 4096;
-#endif
-    auto sheet = paint_relief_map (
-      world.surface (),
-      world.readings (),
-      world.water_surface (),
-      world.rivers (),
-      world.trails (),
-      world.roads (),
-      terrain::surface_elevation_point (world.params ().water_level),
-      std::min (limit, 2 * world.recipe ().resolution ()),
-      nullptr,
-      { .include_vectors = false,
-        .include_contours = true,
-        .include_grid = false },
-      files);
-#ifdef __EMSCRIPTEN__
-    if (!files.empty ())
-      EM_ASM (
-        { Module['moppeCloseRelief'](UTF8ToString ($0), UTF8ToString ($1)); },
-        files.bundled.c_str (),
-        files.cache.c_str ());
-#endif
-    return sheet;
+    BaseRelief painter (world, std::move (files));
+    return painter.paint_rows (painter.size ()).value ();
   }
 }
 

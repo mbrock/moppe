@@ -81,11 +81,13 @@ meshes initialize on device. The recipe, cache schema, forest seed, and world
 extent are checked before loading, while alternate seeds and profiles retain
 the ordinary writable-cache path.
 
-`WorldLoading` owns a single-flight job containing the requested parameters
-and recipe. The worker retains a shared loader state rather than a raw
-`MoppeGame` pointer, reports progress under a narrow mutex, and publishes one
-`unique_ptr<GeneratedWorld>`. Failure logs the exception and exits instead of
-publishing a partial world.
+[WorldLoading](../moppe/game/world_loading.cc) runs one NXT task per
+build. The task owns its intermediate fields and waits on an inbox
+between stages. The desktop worker supplies all the turns in succession.
+The browser supplies one turn each time it asks for the completed world.
+In either case the inbox and the deck stay on the same thread. The job
+borrows only its own inputs and shares a small status channel with the
+viewer. Only the final stage can publish a `unique_ptr<GeneratedWorld>`.
 
 ## Activation and borrowing
 
@@ -106,7 +108,9 @@ deck's turn. The host can redraw the relief, quit or resize between stages.
 Native builds compute the village and railway layout in
 parallel with the water crossings. The coroutine owns the future and joins
 it before releasing the world, even when interrupted. Threadless hosts run
-the same plan inline. Bog boardwalks wait for the layout. Their planks
+the same plan inline. The chart painter keeps its map and cache key
+in the coroutine across rows. The last row or a complete cache hit
+releases the sheet to the HUD. Bog boardwalks wait for the layout. Their planks
 stop at the edges of clearings and the starting yard, even if a single
 trail segment crosses the whole site. The application uploads terrain,
 water and surface readings in separate steps. Some individual steps can

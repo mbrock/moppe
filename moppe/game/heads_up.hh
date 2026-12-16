@@ -95,11 +95,11 @@ namespace moppe::game {
                const OpeningDirector& opening,
                const FrameView& frame);
 
-    // Paints the map sheet of this world and uploads it: for the map
-    // over the view (M) and the chart in the HUD's corner.
-    void paint_map (render::Renderer& r,
-                    const GeneratedWorld& world,
-                    const WorldLayout& sites);
+    // Upload the complete base map and prepare its vector overlays.
+    void install_map (render::Renderer& r,
+                      const GeneratedWorld& world,
+                      const WorldLayout& sites,
+                      ReliefMap sheet);
 
     // Retire the local map painter before releasing its source world.
     void forget_map ();

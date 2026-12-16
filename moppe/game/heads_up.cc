@@ -20,7 +20,6 @@
 #include <moppe/game/scan.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_places.hh>
-#include <moppe/game/world_rasters.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
@@ -1447,14 +1446,15 @@ namespace moppe::game {
     }
   }
 
-  void HeadsUp::paint_map (render::Renderer& r,
-                           const GeneratedWorld& world,
-                           const WorldLayout& sites) {
-    MOPPE_PROFILE_ZONE ("startup.paint_map");
+  void HeadsUp::install_map (render::Renderer& r,
+                             const GeneratedWorld& world,
+                             const WorldLayout& sites,
+                             ReliefMap sheet) {
+    MOPPE_PROFILE_ZONE ("startup.install_map");
     m_map_structures = collect_map_structures (sites);
     m_atlas_ink = {};
     m_curve_bounds.build (world.rivers (), world.roads ());
-    map.set (r, base_relief (world, world_raster_files ("relief.bin")));
+    map.set (r, std::move (sheet));
   }
 
   std::vector<MapSheet::Mark>

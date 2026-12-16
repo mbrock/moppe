@@ -1,7 +1,7 @@
 #include <moppe/game/relief_map.hh>
 
 #include <moppe/color.hh>
-#include <moppe/game/raster_cache.hh>
+#include <moppe/game/world_rasters.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/spatial/large_allocator.hh>
@@ -15,6 +15,10 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 namespace moppe::game {
   namespace {
@@ -786,18 +790,20 @@ namespace moppe::game {
       const terrain::WaterView* water_view = nullptr;
       const MapStructures* structures = nullptr;
       ReliefMapOptions options {};
-      RasterFiles files;
+      RasterCache* cache = nullptr;
     };
 
-    ReliefMap paint_sheet_impl (const map::SurfaceGeometry& surface,
-                                const map::SurfaceReadings* readings,
-                                const terrain::WaterSheets* water_sheets,
-                                const terrain::RiverNetwork& rivers,
-                                const terrain::TrailNetwork& trails,
-                                const terrain::RoadNetwork& roads,
-                                SurfaceElevation sea_level,
-                                const SheetSpec& spec,
-                                ReliefMap sheet = {}) {
+    // Return true on a complete cache hit or after painting the final
+    // strip. The caller owns both the pixels and the validated cache key.
+    bool paint_sheet_impl (const map::SurfaceGeometry& surface,
+                           const map::SurfaceReadings* readings,
+                           const terrain::WaterSheets* water_sheets,
+                           const terrain::RiverNetwork& rivers,
+                           const terrain::TrailNetwork& trails,
+                           const terrain::RoadNetwork& roads,
+                           SurfaceElevation sea_level,
+                           const SheetSpec& spec,
+                           ReliefMap& sheet) {
       const terrain::TerrainDomain& domain = surface.domain ();
       const std::size_t width = domain.width ();
       const std::size_t height = domain.height ();
@@ -859,7 +865,7 @@ namespace moppe::game {
       sheet.rgba.resize (static_cast<std::size_t> (size) * size * 4);
       if (spec.regional) {
         sheet.highest_above_sea = spec.highest_above_sea;
-      } else {
+      } else if (spec.first_row == 0) {
         std::vector<SurfaceElevation> row_high (height, sea_level);
         parallel_chunks (height, 64, [&] (std::size_t begin, std::size_t end) {
           for (std::size_t row = begin; row < end; ++row) {
@@ -1237,12 +1243,9 @@ namespace moppe::game {
                                   : ElevationChange (10.0f * u::m);
       sheet.contour_interval = interval;
 
-      RasterCache cache;
-      if (!spec.files.empty () && !spec.regional &&
-          !spec.options.include_vectors && spec.options.include_contours &&
-          !spec.options.include_grid) {
+      if (spec.first_row == 0 && spec.cache && !spec.cache->files.empty ()) {
         MOPPE_PROFILE_ZONE ("startup.lookup_relief");
-        cache.files = spec.files;
+        auto& cache = *spec.cache;
         // Bump when changing the base map's shading or sampling.
         constexpr std::uint64_t version = 2;
         cache.key = {
@@ -1264,7 +1267,7 @@ namespace moppe::game {
         {
           MOPPE_PROFILE_ZONE ("startup.read_relief");
           if (cache.load ({ sheet.rgba }))
-            return sheet;
+            return true;
         }
       }
 
@@ -1433,7 +1436,7 @@ namespace moppe::game {
         std::size_t (std::ceil (ratio (span_x / spacing_x))) + 2;
       const auto all_rows =
         std::size_t (std::ceil (ratio (span_z / spacing_z))) + 2;
-      const auto strip_rows = spec.regional ? spec.strip_rows : sheet_size;
+      const auto strip_rows = spec.strip_rows;
       // Use the same interpolation as a single pass, but read only the
       // lattice rows touched by this strip, including its southern edge.
       const auto rows_z =
@@ -2282,12 +2285,73 @@ namespace moppe::game {
             }
           }
         });
-      if (!cache.files.empty ()) {
+      if (spec.first_row + strip_rows < sheet_size)
+        return false;
+      if (spec.cache && !spec.cache->files.empty ()) {
         MOPPE_PROFILE_ZONE ("startup.save_relief");
-        cache.save ({ sheet.rgba });
+        spec.cache->save ({ sheet.rgba });
       }
-      return sheet;
+      return true;
     }
+  }
+
+  BaseRelief::BaseRelief (const GeneratedWorld& world, RasterFiles files)
+      : m_world (world), m_cache { .files = std::move (files) },
+        m_size (2 * world.recipe ().resolution ()) {
+#ifdef __EMSCRIPTEN__
+    m_size = std::min (2048, m_size);
+    // Skip even the field hashes if the browser store isn't ready.
+    if (!m_cache.files.empty () &&
+        !EM_ASM_INT (
+          { return Module['moppeOpenRelief'](UTF8ToString ($0)); },
+          m_cache.files.bundled.c_str ()))
+      m_cache.files = {};
+#else
+    m_size = std::min (4096, m_size);
+#endif
+  }
+
+  BaseRelief::~BaseRelief () {
+#ifdef __EMSCRIPTEN__
+    // On interruption the partial pixels are still private. The writable
+    // slot exists only after a complete miss has been repainted.
+    if (!m_cache.files.empty ())
+      EM_ASM (
+        { Module['moppeCloseRelief'](UTF8ToString ($0), UTF8ToString ($1)); },
+        m_cache.files.bundled.c_str (),
+        m_cache.files.cache.c_str ());
+#endif
+  }
+
+  std::optional<ReliefMap> BaseRelief::paint_rows (int rows) {
+    MOPPE_PROFILE_ZONE ("startup.paint_map");
+    if (rows <= 0 || m_next_row >= m_size)
+      throw std::invalid_argument ("invalid base relief strip");
+    const int count = std::min (rows, m_size - m_next_row);
+    SheetSpec spec;
+    spec.size = m_size;
+    spec.first_row = m_next_row;
+    spec.strip_rows = count;
+    spec.options = { .include_vectors = false,
+                     .include_contours = true,
+                     .include_grid = false };
+    spec.cache = &m_cache;
+    const auto sea =
+      terrain::surface_elevation_point (m_world.params ().water_level);
+    if (!paint_sheet_impl (m_world.surface (),
+                           &m_world.readings (),
+                           &m_world.water_surface (),
+                           m_world.rivers (),
+                           m_world.trails (),
+                           m_world.roads (),
+                           sea,
+                           spec,
+                           m_sheet)) {
+      m_next_row += count;
+      return std::nullopt;
+    }
+    m_next_row = m_size;
+    return std::move (m_sheet);
   }
 
   ReliefMap paint_relief_map (const map::SurfaceGeometry& surface,
@@ -2306,9 +2370,22 @@ namespace moppe::game {
     spec.regional = false;
     spec.structures = structures;
     spec.options = options;
-    spec.files = files;
-    return paint_sheet_impl (
-      surface, &readings, &water, rivers, trails, roads, sea_level, spec);
+    spec.strip_rows = size;
+    RasterCache cache { .files = files };
+    if (!options.include_vectors && options.include_contours &&
+        !options.include_grid)
+      spec.cache = &cache;
+    ReliefMap sheet;
+    paint_sheet_impl (surface,
+                      &readings,
+                      &water,
+                      rivers,
+                      trails,
+                      roads,
+                      sea_level,
+                      spec,
+                      sheet);
+    return sheet;
   }
 
   ReliefMap paint_relief_region (
@@ -2381,17 +2458,17 @@ namespace moppe::game {
     spec.water_view = &water;
     spec.structures = structures;
     spec.options = options;
-    m_sheet = paint_sheet_impl (surface,
-                                nullptr,
-                                nullptr,
-                                rivers,
-                                trails,
-                                roads,
-                                sea_level,
-                                spec,
-                                std::move (m_sheet));
+    const bool ready = paint_sheet_impl (surface,
+                                         nullptr,
+                                         nullptr,
+                                         rivers,
+                                         trails,
+                                         roads,
+                                         sea_level,
+                                         spec,
+                                         m_sheet);
     m_next_row += count;
-    if (m_next_row < m_size)
+    if (!ready)
       return std::nullopt;
     return std::move (m_sheet);
   }

@@ -1,9 +1,6 @@
-// Builds one world on a background thread while the loading screen shows
-// honest progress.  The two threads share a narrow channel: the worker
-// reports what it is doing, the main thread reads the status once per
-// frame.  The build itself is the linear story in build_world ();
-// everything before it is the channel it narrates into, and everything
-// after it is thread plumbing and the main-thread facade.
+// The same NXT task builds a world on every host. The desktop grants each
+// turn immediately on a worker. A browser without shared memory grants
+// one turn per loading frame so it can present the survey between stages.
 
 #include <moppe/game/world_loading.hh>
 
@@ -16,18 +13,18 @@
 #include <moppe/platform/platform.hh>
 #include <moppe/platform/threads.hh>
 #include <moppe/profile.hh>
+#include <moppe/runtime/process.hh>
 
 #include <moppe/map/surface.hh>
 #include <moppe/terrain/local_evolution.hh>
 #include <moppe/terrain/river.hh>
-
-#include <filesystem>
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -36,6 +33,8 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
+#include <nxtrt/inbox.hpp>
 
 namespace moppe::game {
   namespace {
@@ -156,6 +155,11 @@ namespace moppe::game {
         throw std::logic_error (
           "a completed world is already awaiting activation");
       shared.completed_world = std::move (world);
+    }
+
+    void finish () {
+      generation_complete = true;
+      in_flight = false;
     }
 
     // Written at reset, read from both threads.
@@ -322,18 +326,20 @@ namespace moppe::game {
       terrain::WorldRecipe recipe;
     };
 
-    // The whole build, in order. The surface comes from the cache or is
-    // evolved fresh; then water analysis and final assembly follow.
-    void build_world (GenerationJob& job) {
-      MOPPE_PROFILE_ZONE ("WorldLoading::build_world");
+    enum class Turn { proceed };
+
+    // The permits live on the task's own thread. Only immutable survey
+    // data and status cross to the renderer when it runs on another.
+    nxtrt::task<void> build_world (GenerationJob& job,
+                                   nxtrt::inbox<Turn>& turns) {
+      co_await turns.receive ();
       WorldLoadingState& state = *job.state;
       const terrain::WorldRecipe& recipe = job.recipe;
-#if !MOPPE_THREADLESS
       if (state.survey) {
         state.report ("Drawing the coast", "Sampling the first contours");
         state.publish (state.survey->sketch ());
+        co_await turns.receive ();
       }
-#endif
       const auto preview_surface = [&] (const map::SurfaceGeometry& s) {
         if (state.survey) {
           state.publish (state.survey->surface (s));
@@ -356,7 +362,7 @@ namespace moppe::game {
                     << seconds_value (state.elapsed ()) << " s" << std::endl;
           state.trace (world->roads ());
           state.publish_completed (std::move (world));
-          return;
+          co_return;
         }
         std::cerr << "moppe: the bundled world is another recipe's"
                   << std::endl;
@@ -430,7 +436,7 @@ namespace moppe::game {
           state.report ("Reading the saved world",
                         "Reusing terrain, water, routes, and forest plan");
           state.publish_completed (std::move (world));
-          return;
+          co_return;
         }
         std::cerr << "moppe: world cache miss: " << world_cache << std::endl;
       }
@@ -479,21 +485,30 @@ namespace moppe::game {
         state.publish (state.survey->surface (surface));
       state.report ("Calculating slopes",
                     "Rebuilding normals and broad surface readings");
+      co_await turns.receive ();
       map::rebuild_geometry (surface);
       log_memory_phase ("gen.rebuild_geometry");
 
-      state.report ("Laying out the roads",
-                    "Joining the trailhead, the shore, the lakes, and the "
-                    "sanctuaries");
+      state.report ("Finding the trails",
+                    "Following the ridges and dry ground");
+      co_await turns.receive ();
       SurfaceBuildCache build_cache;
       terrain::TrailNetwork trails =
         analyze_world_trails (surface, recipe, &build_cache);
       log_memory_phase ("gen.trails");
+
+      state.report ("Laying out the roads",
+                    "Joining the trailhead, the shore, the lakes, and the "
+                    "sanctuaries");
+      co_await turns.receive ();
       terrain::RouteGraph route_graph;
       auto [roads, use] =
         form_world_roads (surface, recipe, trails, &build_cache, &route_graph);
       state.trace (roads);
       log_memory_phase ("gen.roads");
+
+      state.report ("Tracing the drainage", "Following water to the sea");
+      co_await turns.receive ();
       Hydrology hydrology = analyze_hydrology (
         surface,
         recipe,
@@ -507,6 +522,7 @@ namespace moppe::game {
 
       state.report ("Assembling the world",
                     "Painting water, moisture and materials");
+      co_await turns.receive ();
       auto [water, readings] =
         analyze_surface (surface, recipe, hydrology, use, &build_cache);
       log_memory_phase ("gen.analyze_surface");
@@ -533,6 +549,7 @@ namespace moppe::game {
       }
       state.report ("Reading the ground's history",
                     "Burning, grazing, and letting the forest back in");
+      co_await turns.receive ();
       disturb_surface (
         surface, recipe, water, roads, readings, &build_cache, &route_graph);
       log_memory_phase ("gen.disturb_surface");
@@ -545,6 +562,7 @@ namespace moppe::game {
       if (cache_load_mode != WorldCacheLoadMode::Play) {
         state.report ("Planting the forests",
                       "Choosing the persistent trees across the landscape");
+        co_await turns.receive ();
         forest = plan_global_forest (
           surface, readings, water, recipe.seed ().value ^ 0xa34c91e5U);
         log_memory_phase ("gen.forest_plan");
@@ -582,26 +600,37 @@ namespace moppe::game {
         state.publish (state.survey->surface (world->surface ()));
       state.publish_completed (std::move (world));
     }
+  }
 
-    // -- thread plumbing -------------------------------------------------
+  // Construct and drive the deck on the same thread. Its destructor
+  // cancels a suspended build before releasing the job's borrowed inputs.
+  struct WorldLoading::Build {
+    GenerationJob job;
+    nxtrt::inbox<Turn> turns;
+    runtime::Process process;
 
-    void run_generation_job (void* context) {
-      GenerationJob& job = *static_cast<GenerationJob*> (context);
+    explicit Build (GenerationJob input)
+        : job (std::move (input)),
+          process ([this] { return build_world (job, turns); }) {}
+
+    bool advance () {
+      MOPPE_PROFILE_ZONE ("WorldLoading::build_world");
+      if (!turns.try_send (Turn::proceed))
+        throw std::logic_error ("unconsumed world build turn");
+      return process.pump ();
+    }
+
+    static void run (void* context) {
       MOPPE_PROFILE_THREAD ("World generation");
       try {
-        build_world (job);
+        Build build (*static_cast<GenerationJob*> (context));
+        while (build.advance ()) {}
       } catch (const std::exception& error) {
         std::cerr << "world generation failed: " << error.what () << std::endl;
         std::_Exit (-1);
       }
     }
-
-    void finish_generation_job (void* context) {
-      GenerationJob& job = *static_cast<GenerationJob*> (context);
-      job.state->generation_complete = true;
-      job.state->in_flight = false;
-    }
-  }
+  };
 
   // -- the main-thread facade --------------------------------------------
 
@@ -609,6 +638,8 @@ namespace moppe::game {
                               WorldCacheConfig cache_config)
       : m_state (std::make_shared<WorldLoadingState> (
           recipe, std::move (cache_config))) {}
+
+  WorldLoading::~WorldLoading () = default;
 
   void WorldLoading::start (const WorldParams& world,
                             terrain::WorldRecipe recipe,
@@ -627,16 +658,17 @@ namespace moppe::game {
       show_survey && (!setting || std::string_view (setting) != "0");
     m_playback = {};
     m_state->reset (recipe, m_surveying);
+    GenerationJob job { m_state, world, std::move (recipe) };
 #if MOPPE_THREADLESS
-    // On the web the worker runs synchronously a few host turns
-    // later. Publish the fast first map while the page can present it.
-    if (m_surveying)
-      m_state->publish (m_state->survey->sketch ());
-#endif
-    auto job = std::make_shared<GenerationJob> (
-      GenerationJob { m_state, world, std::move (recipe) });
+    m_build = std::make_unique<Build> (std::move (job));
+#else
     platform::async (
-      run_generation_job, finish_generation_job, std::move (job));
+      Build::run,
+      [] (void* context) {
+        static_cast<GenerationJob*> (context)->state->finish ();
+      },
+      std::make_shared<GenerationJob> (std::move (job)));
+#endif
   }
 
   void WorldLoading::report (std::string title,
@@ -646,6 +678,12 @@ namespace moppe::game {
   }
 
   std::unique_ptr<GeneratedWorld> WorldLoading::take_completed_world () {
+    if (m_build) {
+      if (m_build->advance ())
+        return {};
+      m_build.reset ();
+      m_state->finish ();
+    }
     if (!m_state->generation_complete.load ())
       return {};
     const std::lock_guard<std::mutex> lock (m_state->mutex);

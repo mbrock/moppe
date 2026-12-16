@@ -1,5 +1,6 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/world_cache.hh>
+#include <moppe/game/world_rasters.hh>
 #include <moppe/game/world_survey.hh>
 #include <moppe/terrain/river.hh>
 
@@ -242,6 +243,62 @@ MOPPE_TEST (finished_world_cache_round_trips_every_owned_artifact) {
   MOPPE_CHECK (!game::try_load_world_cache (
     game::WorldParams {}, other_hillslope, cache.string ()));
   std::filesystem::remove_all (cache);
+}
+
+MOPPE_TEST (base_relief_publishes_only_complete_identical_strips) {
+  namespace fs = std::filesystem;
+  const auto file = fs::temp_directory_path () / "moppe-relief-strips.bin";
+  fs::remove (file);
+  game::WorldParams params;
+  params.map_size = spatial_extent_in_metres (Vec3 (640, 650, 640));
+  params.resolution = 33;
+  params.water_level = 50.0f * u::m;
+  const auto recipe = test_world_recipe (
+    params.map_size, params.resolution, terrain::Seed { 42 });
+  const auto world = build_test_world (recipe, params);
+  const auto reference = game::paint_relief_map (
+    world->surface (),
+    world->readings (),
+    world->water_surface (),
+    world->rivers (),
+    world->trails (),
+    world->roads (),
+    terrain::surface_elevation_point (world->params ().water_level),
+    params.resolution * 2,
+    nullptr,
+    { .include_vectors = false, .include_grid = false });
+  const game::RasterFiles files { .cache = file.string () };
+  {
+    game::BaseRelief abandoned (*world, files);
+    MOPPE_CHECK (!abandoned.paint_rows (1));
+  }
+  MOPPE_CHECK (!fs::exists (file));
+
+  for (int step : { 1, 17, 32, reference.size }) {
+    game::BaseRelief painter (*world, files);
+    int completed = 0;
+    for (;;) {
+      const auto chart = painter.paint_rows (step);
+      completed = std::min (completed + step, reference.size);
+      MOPPE_CHECK (painter.progress () == static_cast<float> (completed) /
+                                            reference.size * proportion[one]);
+      if (completed < reference.size) {
+        MOPPE_CHECK (!chart);
+        MOPPE_CHECK (!fs::exists (file));
+        continue;
+      }
+      MOPPE_CHECK (chart && chart->rgba == reference.rgba);
+      MOPPE_CHECK (chart->summits.size () == reference.summits.size ());
+      MOPPE_CHECK (chart->highest_above_sea == reference.highest_above_sea);
+      MOPPE_CHECK (chart->contour_interval == reference.contour_interval);
+      break;
+    }
+    game::BaseRelief cached (*world, files);
+    const auto hit = cached.paint_rows (1);
+    MOPPE_CHECK (hit && hit->rgba == reference.rgba);
+    MOPPE_CHECK (cached.progress () == 1.f * proportion[one]);
+    MOPPE_CHECK (fs::remove (file));
+  }
 }
 
 MOPPE_TEST (world_cache_cleanup_retires_only_old_default_worlds) {

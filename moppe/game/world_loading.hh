@@ -45,14 +45,14 @@ namespace moppe::game {
 
   class WorldLoadingState;
 
-  // Owns one single-flight world build on a background thread.  The worker
-  // reports what it is doing; the main thread reads status and takes the
-  // finished world.  The worker never borrows the application object that
-  // requested the build.
+  // Owns one build at a time. A worker can run the entire build or a
+  // single-threaded host can advance it between frames. Neither borrows
+  // the application object that requested the build.
   class WorldLoading {
   public:
     WorldLoading (const terrain::WorldRecipe& recipe,
                   WorldCacheConfig cache_config);
+    ~WorldLoading ();
 
     WorldLoading (const WorldLoading&) = delete;
     WorldLoading& operator= (const WorldLoading&) = delete;
@@ -71,13 +71,16 @@ namespace moppe::game {
                  std::string detail,
                  std::optional<proportion_t> progress = std::nullopt);
 
-    // Non-null exactly once per build, after the worker has finished.
+    // Call once per frame. On a threadless host this also advances the
+    // build. Non-null exactly once per build, after its final stage.
     std::unique_ptr<GeneratedWorld> take_completed_world ();
 
     LoadingStatus status ();
 
   private:
+    struct Build;
     std::shared_ptr<WorldLoadingState> m_state;
+    std::unique_ptr<Build> m_build;
     SurveyPlayback m_playback;
     bool m_surveying = false;
   };

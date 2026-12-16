@@ -83,12 +83,13 @@ of work to Web Workers with their own memory. No extra response headers
 are needed on GitHub Pages.
 
 The SDL host and the game use the same
-[thread switch](../moppe/platform/threads.hh). On a single-threaded page
-the game publishes an initial relief of the requested seed before
-`platform::async` runs the builder a few turns later. The map can stand
-still during that synchronous build. The activation coroutine resumes
-between frames for the village plan and uploads. The page computes this
-plan inline while native hosts can overlap it with the crossings.
+[thread switch](../moppe/platform/threads.hh). An NXT task builds the
+world. A desktop worker runs all its stages in order. On the page each
+loading frame gives it one turn. The survey can show the seed's coast,
+the actual elevation grid and the roads as they become available, even
+with no worker threads. A single stage can still take several frames.
+The activation coroutine then steps through the village plan, grading
+and uploads. On native hosts the plan overlaps the water crossings.
 `parallel_for` and the generators find one hardware thread and start none.
 
 The same worker program has two uses. At arrival
@@ -154,8 +155,10 @@ IndexedDB database keeps one 2048-square RGBA sheet or smaller, up to
 16 MiB plus a header and checksum. Loading starts alongside the game.
 The same checks as on desktop compare the map version, dimensions, sea
 level and all 19 input fields, then verify every pixel by checksum.
-A late read, missing file or mismatch simply paints the map again.
-Roads, buildings and markers are still drawn live.
+On a cold start or a mismatch the page paints the sheet 32 rows per
+turn and reports how much of the map is complete. An interrupted visit
+cannot replace a good sheet with a partial one. A cache hit needs one
+turn. Roads, buildings and markers are drawn live.
 
 When you press `M` or zoom the atlas, the base map stays on screen.
 WebAssembly paints the local 512-square sheet in strips across frames.

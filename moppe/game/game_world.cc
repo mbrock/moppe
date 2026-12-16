@@ -15,6 +15,7 @@
 #include <moppe/game/surface_presentation.hh>
 #include <moppe/game/trailhead_start.hh>
 #include <moppe/game/water_presentation.hh>
+#include <moppe/game/world_rasters.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/parallel.hh>
 #include <moppe/platform/threads.hh>
@@ -575,7 +576,7 @@ namespace moppe {
           activate_completed_world (std::move (m_arrival->pending));
         if (!m_arrival->pump (*this))
           m_arrival.reset ();
-        if (m_loading.surveying ())
+        if (MOPPE_THREADLESS || m_loading.surveying ())
           break;
       }
     }
@@ -617,6 +618,8 @@ namespace moppe {
 #if MOPPE_THREADLESS
       prepare_world_water ();
       m_places.install (lay_out (), session ());
+      co_await m_arrival->announce ("Setting the foundations",
+                                    "Grading paths and building sites");
 #else
       auto layout_job = std::async (std::launch::async, lay_out);
       prepare_world_water ();
@@ -674,7 +677,21 @@ namespace moppe {
       // The chart in the HUD's corner wants the map from the first frame of
       // play. Paint it before terrain upload so its temporary ink layers do
       // not overlap with Metal terrain texture staging.
-      m_heads_up.paint_map (r, generated_world (), m_places);
+      {
+        BaseRelief chart (generated_world (),
+                          world_raster_files ("relief.bin"));
+        const int rows = MOPPE_THREADLESS ? 32 : chart.size ();
+        for (;;) {
+          if (auto sheet = chart.paint_rows (rows)) {
+            m_heads_up.install_map (
+              r, generated_world (), m_places, std::move (*sheet));
+            break;
+          }
+          co_await m_arrival->announce ("Drawing the chart",
+                                        "Shading slopes and tracing contours",
+                                        chart.progress ());
+        }
+      }
       log_memory_phase ("activate.after_paint_map");
       const auto present_land = [this] {
         return m_arrival->announce ("Unfolding the land",
