@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the land CLIs with local archives and no network or CPU bake."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,7 @@ class LandTools(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
-        self.store = self.root / "cache"
+        self.store = self.root / "test cache"
         self.store.mkdir()
         self.tools = self.root / "tools"
         self.tools.mkdir()
@@ -31,8 +32,14 @@ class LandTools(unittest.TestCase):
         self.manifest.write_text(json.dumps({"lands": [self.legacy]}))
         (self.store / "legacy.arrows").touch()
         self.stub("bake-land", """
+            routes=false
+            if [ "$1" = --routes ]; then routes=true; shift; fi
             file="land-$1-$2-$3-$4.arrows"
             echo "$4" > "$file"
+            if [ "$routes" = true ]; then
+                if [ -e different ]; then echo stale > "$file"; fi
+                if [ -e plan ]; then cp plan "$file.routes"; fi
+            fi
             echo "$file"
         """)
         # A local directory stands in for the release. Refuse duplicates.
@@ -90,6 +97,63 @@ class LandTools(unittest.TestCase):
             result = Path(self.tool("fetch-land", *args))
             self.assertEqual(result.read_text(), f"{width}\n")
         self.tool("publish-land", "2048", "play", "7", "nan", ok=False)
+
+    def test_routes_are_separate_and_refresh_without_replacing_land(self):
+        args = ("4096", "play", "123", "80")
+        self.tool("publish-land", *args)
+        land = json.loads(self.manifest.read_text())["lands"][1]
+        self.tool("fetch-land", "--routes", "--name-only", *args, ok=False)
+        ground = Path(self.tool("fetch-land", *args))
+        route_file = ground.name + ".routes"
+        local = self.store / route_file
+        previous = None
+        for revision in (b"first plan", b"second plan"):
+            (self.root / "plan").write_bytes(revision)
+            self.tool("publish-land", "--routes", *args)
+            legacy, entry = json.loads(self.manifest.read_text())["lands"]
+            asset = entry.pop("routes")
+            self.assertEqual(legacy, self.legacy)
+            self.assertEqual(entry, land)
+            self.assertEqual(asset["file"], route_file)
+            expected = f'{route_file}-{asset["sha256"]}.tar.zst'
+            self.assertTrue(asset["url"].endswith("/land-v14/" + expected))
+            archive = self.root / expected
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            self.assertEqual(digest, asset["sha256"])
+            if previous:
+                self.assertNotEqual(archive, previous)
+                self.assertTrue(previous.exists())
+            else:
+                self.assertFalse(local.exists())
+            previous = archive
+            for flags in (("--name-only", "--routes"),
+                          ("--routes", "--name-only")):
+                self.assertEqual(self.tool("fetch-land", *flags, *args),
+                                 route_file)
+            self.assertEqual(self.tool("fetch-land", "--routes", *args),
+                             str(local))
+            self.assertEqual(local.read_bytes(), revision)
+            self.assertEqual(ground.read_text(), "80\n")
+        # A cached copy has the same name even if the pinned digest changed.
+        archive.write_bytes(b"damaged")
+        self.tool("fetch-land", "--routes", *args, ok=False)
+        self.assertEqual(local.read_bytes(), b"second plan")
+        self.tool("fetch-land", "--routes", ok=False)
+
+    def test_routes_must_match_published_bytes(self):
+        args = ("4096", "play", "123", "80")
+        self.tool("publish-land", "--routes", *args, ok=False)
+        self.tool("publish-land", *args)
+        before = self.manifest.read_bytes()
+        self.tool("publish-land", "--routes", *args, ok=False)
+        (self.root / "plan").write_bytes(b"survey")
+        (self.root / "different").touch()
+        # A stale local land with the right filename is no proof.
+        cached = Path(self.tool("fetch-land", *args))
+        cached.write_text("stale\n")
+        self.tool("publish-land", "--routes", *args, ok=False)
+        self.assertEqual(self.manifest.read_bytes(), before)
+        self.assertEqual(list(self.root.glob("*.routes-*.tar.zst")), [])
 
 
 if __name__ == "__main__":

@@ -62,7 +62,12 @@
       "km": 80,
       "file": "land-v14-play-4096-123-f253b7e4.arrows",
       "url": "https://github.com/mbrock/moppe/releases/download/land-v14/land-v14-play-4096-123-f253b7e4.arrows.tar.zst",
-      "sha256": "618434b64eb2a9377914c569ee909487a6498128062456c9f82b16eb2fe72747"
+      "sha256": "618434b64eb2a9377914c569ee909487a6498128062456c9f82b16eb2fe72747",
+      "routes": {
+        "file": "land-v14-play-4096-123-f253b7e4.arrows.routes",
+        "url": "https://github.com/mbrock/moppe/releases/download/land-v14/land-v14-play-4096-123-f253b7e4.arrows.routes-b674eba6eec0bdb4859f79db1bc5f75a66e764f5fee1dd3cc6c1a2918b3d2420.tar.zst",
+        "sha256": "b674eba6eec0bdb4859f79db1bc5f75a66e764f5fee1dd3cc6c1a2918b3d2420"
+      }
     }
   ]
 }

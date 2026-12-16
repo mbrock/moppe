@@ -3,9 +3,10 @@
 # folder, so the game starts from it instead of generating it, and prints
 # its path.
 #
-#   tools/fetch-land [--name-only] [RESOLUTION [PROFILE [SEED [KM]]]]
+#   tools/fetch-land [--routes] [--name-only] [RESOLUTION [PROFILE [SEED [KM]]]]
 #                                  (default 4096 play 123 10)
 #
+# --routes selects the route plan beside the land for the same recipe.
 # Published land comes from the CPU baker. It exits non-zero when nothing
 # is published for the recipe. MOPPE_LAND_DIR overrides the folder.
 
@@ -13,10 +14,15 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 name_only=false
-if [[ ${1:-} == --name-only ]]; then
-  name_only=true
+routes=false
+while [[ ${1:-} == --* ]]; do
+  case "$1" in
+    --name-only) name_only=true ;;
+    --routes) routes=true ;;
+    *) echo "Unknown fetch-land option: $1" >&2; exit 1 ;;
+  esac
   shift
-fi
+done
 resolution="${1:-4096}"
 profile="${2:-play}"
 seed="${3:-123}"
@@ -31,18 +37,27 @@ version="$(sed -n 's/.*LAND_VERSION = \([0-9]*\);.*/\1/p' \
   "$root/moppe/game/land.hh")"
 
 entry="$(python3 -I - "$root/lands.json" "$version" "$profile" \
-  "$resolution" "$seed" "$km" <<'EOF'
+  "$resolution" "$seed" "$km" "$routes" <<'EOF'
 import json, sys
-path, version, profile, resolution, seed, km = sys.argv[1:]
+path, version, profile, resolution, seed, km, routes = sys.argv[1:]
 key = (int(version), profile, int(resolution), int(seed), float(km))
 for land in json.load(open(path))["lands"]:
     if (land["version"], land["profile"], land["resolution"],
             land["seed"], land.get("km", 10)) == key:
-        print(land["file"], land["url"], land["sha256"])
+        asset = land.get("routes") if routes == "true" else land
+        if asset:
+            if routes == "true" and asset["file"] != land["file"] + ".routes":
+                sys.exit("Published route plan does not match the land filename")
+            print(asset["file"], asset["url"], asset["sha256"])
         break
 EOF
 )"
 if [[ -z "$entry" ]]; then
+  if [[ $routes == true ]]; then
+    echo "No published routes for land v$version $profile $resolution" \
+      "seed $seed at $km km." >&2
+    exit 1
+  fi
   echo "No land v$version for $profile $resolution seed $seed at $km km;" \
     "the game will generate it." >&2
   exit 1
@@ -53,7 +68,8 @@ if [[ $name_only == true ]]; then
   exit 0
 fi
 
-if [[ -f "$store/$file" ]]; then
+# The route plan can change while its land and local filename stay the same.
+if [[ $routes == false && -f "$store/$file" ]]; then
   echo "Already have $store/$file" >&2
   echo "$store/$file"
   exit 0

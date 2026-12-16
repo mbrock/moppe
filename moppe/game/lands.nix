@@ -16,6 +16,9 @@ let
   );
   manifest = builtins.fromJSON (builtins.readFile (root + "/lands.json"));
   current = builtins.filter (land: land.version == version) manifest.lands;
+  assets = lib.concatMap (
+    land: [ land ] ++ lib.optional (land ? routes) land.routes
+  ) current;
 in
 pkgs.runCommand "moppe-lands-v${toString version}" { nativeBuildInputs = [ pkgs.zstd ]; } (
   ''
@@ -24,5 +27,5 @@ pkgs.runCommand "moppe-lands-v${toString version}" { nativeBuildInputs = [ pkgs.
   + lib.concatMapStrings (land: ''
     zstd -dc ${pkgs.fetchurl { inherit (land) url sha256; }} | tar -xf - -C "$TMPDIR"
     mv "$TMPDIR/worlds/${land.file}" $out/
-  '') current
+  '') assets
 )

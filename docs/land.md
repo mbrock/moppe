@@ -38,6 +38,24 @@ On top of the land, the finished-world cache (`moppe/game/world_cache.*`)
 keeps the whole derived world, so a second launch skips even the seven
 seconds.
 
+## The optional route survey
+
+`tools/bake-land --routes 1024 play 123` writes a small
+`.arrows.routes` file beside the land. Its output on stdout remains the
+land path. The file carries the trail circuit and alignment, places,
+junctions and ways selected on the ungraded terrain. This lets a new
+player skip the search for paths and the first pass over the forest.
+The game still traces the tread, grades the roads, finds the water,
+plants the forest and builds settlements on that ground.
+
+The game checks the checksum, world cache version, recipe, a fingerprint
+of all four land columns, and the bounds of the geometry. A missing,
+damaged or stale survey falls back to the same live planner. Changing
+the route planner's results requires a world cache version bump and
+a fresh survey. It leaves `LAND_VERSION` alone unless the land changes.
+An override that selects the other planner gets a separate finished
+world cache and can reuse the same land.
+
 ## The file
 
 `land-v6-play-2048-123-446e21d0.arrows` names its `LAND_VERSION`, profile,
@@ -141,6 +159,7 @@ The fourth argument is the width in kilometres, the same as the game's
 
 ```bash
 tools/fetch-land 4096 play 123 80    # the desktop starting world
+tools/fetch-land --routes 4096 play 123 80  # its optional route survey
 tools/fetch-land                     # 4096 play 123 at 10 km
 tools/bake-land 2048 play 7 80       # bake another seed into the cache
 tools/publish-land 2048 play 7 80    # bake and upload to the land-vN release
@@ -150,6 +169,12 @@ tools/publish-land 2048 play 7 80    # bake and upload to the land-vN release
 GitHub release and records the URL, SHA-256 and numeric `km` in
 `lands.json`. Commit that file after publishing. The tool refuses to
 overwrite an existing release asset because older builds pin its digest.
+To publish a survey for an existing land, run
+`tools/publish-land --routes 4096 play 123 80`. It verifies the local
+land against the published download before adding a checksum-named
+archive to that release. The matching entry in `lands.json` gains a
+`routes` field. Older releases keep their existing URLs.
+
 Entries without `km` retain the 10 km default. Width is part of the lookup
 alongside version, profile, resolution and seed. The recipe hash in the
 filename already includes the extent, so the two widths can coexist in one

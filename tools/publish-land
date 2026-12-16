@@ -3,14 +3,20 @@
 # release (creating the release if need be), and records it in lands.json,
 # which tools/fetch-land and the Nix packages read.
 #
-#   tools/publish-land [RESOLUTION [PROFILE [SEED [KM]]]]
+#   tools/publish-land [--routes] [RESOLUTION [PROFILE [SEED [KM]]]]
 #                                    (default 4096 play 123 10)
 #
+# --routes adds a route plan for an already published land.
 # Commit lands.json afterwards. Needs gh (authenticated) and zstd.
 
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+routes=false
+if [[ ${1:-} == --routes ]]; then
+  routes=true
+  shift
+fi
 resolution="${1:-4096}"
 profile="${2:-play}"
 seed="${3:-123}"
@@ -27,20 +33,43 @@ version="$(sed -n 's/.*LAND_VERSION = \([0-9]*\);.*/\1/p' \
   "$root/moppe/game/land.hh")"
 tag="land-v$version"
 
-land="$("$root/tools/bake-land" "$resolution" "$profile" "$seed" "$km")"
-file="$(basename "$land")"
-
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+recipe=("$resolution" "$profile" "$seed" "$km")
+if [[ $routes == true ]]; then
+  # Never take a locally cached file as proof of the published land.
+  published="$(MOPPE_LAND_DIR="$work/published" \
+    "$root/tools/fetch-land" "${recipe[@]}")"
+  land="$("$root/tools/bake-land" --routes "${recipe[@]}")"
+  if [[ ${land##*/} != "${published##*/}" ]] ||
+    ! cmp -s "$published" "$land"; then
+    echo "$land differs from the published land. Routes not uploaded." >&2
+    exit 1
+  fi
+  if [[ ! -s "$land.routes" ]]; then
+    echo "Missing or empty route plan: $land.routes" >&2
+    exit 1
+  fi
+  source="$land.routes"
+else
+  source="$("$root/tools/bake-land" "${recipe[@]}")"
+fi
+file="$(basename "$source")"
 mkdir "$work/worlds"
-cp "$land" "$work/worlds/$file"
+cp "$source" "$work/worlds/$file"
 archive="$work/$file.tar.zst"
 echo "Compressing $file..." >&2
 tar -cf - -C "$work" "worlds/$file" | zstd -19 -T0 -q -o "$archive"
 sha256="$(shasum -a 256 "$archive" 2>/dev/null || sha256sum "$archive")"
 sha256="${sha256%% *}"
 
-if ! gh release view "$tag" --repo "$repository" > /dev/null 2>&1; then
+if [[ $routes == true ]]; then
+  # A newer survey may reuse the same land. Older manifests pin their
+  # archive forever, while all surveys unpack next to the same .arrows.
+  mv "$archive" "$work/$file-$sha256.tar.zst"
+  archive="$work/$file-$sha256.tar.zst"
+  gh release view "$tag" --repo "$repository" > /dev/null
+elif ! gh release view "$tag" --repo "$repository" > /dev/null 2>&1; then
   # Keep releases/latest/download pointing at the game and Sparkle feed.
   gh release create "$tag" --repo "$repository" --title "Land v$version" \
     --latest=false --notes "Finished land for moppe's LAND_VERSION $version \
@@ -49,12 +78,13 @@ recipe. tools/fetch-land downloads it; lands.json lists it."
 fi
 # A published URL must keep serving the bytes pinned by older releases.
 gh release upload "$tag" "$archive" --repo "$repository"
-url="https://github.com/$repository/releases/download/$tag/$file.tar.zst"
+url="https://github.com/$repository/releases/download/$tag/${archive##*/}"
 
 python3 -I - "$root/lands.json" "$version" "$profile" "$resolution" "$seed" \
-  "$km" "$file" "$url" "$sha256" <<'EOF'
+  "$km" "$file" "$url" "$sha256" "$routes" <<'EOF'
 import json, sys
-path, version, profile, resolution, seed, km, file, url, sha256 = sys.argv[1:]
+(path, version, profile, resolution, seed, km,
+ file, url, sha256, routes) = sys.argv[1:]
 try:
     manifest = json.load(open(path))
 except FileNotFoundError:
@@ -62,11 +92,17 @@ except FileNotFoundError:
 def key(land):
     return (land["version"], land["profile"], land["resolution"],
             land["seed"], land.get("km", 10))
-entry = {"version": int(version), "profile": profile,
-         "resolution": int(resolution), "seed": int(seed), "km": json.loads(km),
-         "file": file, "url": url, "sha256": sha256}
-lands = [land for land in manifest["lands"] if key(land) != key(entry)]
-manifest["lands"] = sorted([*lands, entry], key=key)
+recipe = {"version": int(version), "profile": profile, "km": json.loads(km),
+          "resolution": int(resolution), "seed": int(seed)}
+asset = {"file": file, "url": url, "sha256": sha256}
+if routes == "true":
+    matching = [land for land in manifest["lands"] if key(land) == key(recipe)]
+    if len(matching) != 1 or matching[0]["file"] + ".routes" != file:
+        sys.exit("The published land changed during upload")
+    matching[0]["routes"] = asset
+else:
+    lands = [land for land in manifest["lands"] if key(land) != key(recipe)]
+    manifest["lands"] = sorted([*lands, {**recipe, **asset}], key=key)
 with open(path, "w") as out:
     json.dump(manifest, out, indent=2)
     out.write("\n")
