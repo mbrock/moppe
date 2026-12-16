@@ -123,12 +123,13 @@ The other job is fine terrain. A world whose
 samples lie more than 3 m apart (the page's 1024-sample 10 km world, and
 every larger one) refines 625 m tiles to a quarter of their spacing around
 the player as it moves (`moppe/terrain/fine_terrain_cache.*`), and a tile
-takes about a tenth of a second of WebAssembly. So the page starts up to four Web
-Workers (`moppe-refine-worker.js`), sends each the coarse heights once, and
-hands each one tile at a time, nearest first; the page installs what they
-send back between frames. Workers need no shared memory, so they work on
-any host. The workers and the page run the same code, built alike, so a
-tile is the same whoever refines it. `?MOPPE_REFINE_WORKERS=0`, or a
+takes about a tenth of a second of WebAssembly. At first focus, after
+levelling the building sites, the page starts up to four Web Workers
+(`moppe-refine-worker.js`). Each gets one copy of the same coarse heights
+that the page used at spawn. The page hands each worker one tile at a
+time, nearest first, and installs the results between frames. Workers
+need no shared memory. The workers and the page run the same code, built
+alike, so a tile is the same whoever refines it. `?MOPPE_REFINE_WORKERS=0`, or a
 worker that does not answer within three seconds, has the page refine a
 tile a frame itself, which stalls play while the window fills.
 
@@ -148,8 +149,16 @@ try something rather than a way to play. The memory starts at half a
 gigabyte, which the default world stays within, and can grow to
 WebAssembly's four.
 
-The cache folder is in memory. Only the static lighting files described
-above are copied to browser storage. Screenshots (`P`) stay in memory.
+The browser can also reuse the last base map. The origin's `moppe-relief`
+IndexedDB database keeps one 2048-square RGBA sheet or smaller, up to
+16 MiB plus a header and checksum. Loading starts alongside the game.
+The same checks as on desktop compare the map version, dimensions, sea
+level and all 19 input fields, then verify every pixel by checksum.
+A late read, missing file or mismatch simply paints the map again.
+Roads, buildings and markers are still drawn live.
+
+Only the base map and static building lighting use browser storage.
+The cache folder and screenshots (`P`) stay in memory.
 
 ## The page
 

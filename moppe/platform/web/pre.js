@@ -80,6 +80,65 @@
     } catch {} // A missing file, unavailable store or full quota is a miss.
   };
 
+  // One base map per origin. RasterCache validates the field hashes and
+  // pixel checksum in C++. Keep its file opaque here, with a ceiling for
+  // a 2048-square RGBA sheet and its header. Never wait for the read.
+  const reliefLimit = 2048 * 2048 * 4 + 1024;
+  const discardRelief = (path) => { try { FS.unlink(path); } catch {} };
+  let reliefDb, relief;
+  let mapRequested = false;
+  try {
+    const open = indexedDB.open('moppe-relief', 1);
+    open.onerror = (event) => event.preventDefault();
+    open.onupgradeneeded = () => open.result.createObjectStore('sheets');
+    open.onsuccess = () => {
+      const db = open.result;
+      if (mapRequested) return db.close();
+      db.onerror = (event) => event.preventDefault();
+      db.onversionchange = () => { db.close(); reliefDb = relief = null; };
+      db.onclose = () => { reliefDb = relief = null; };
+      try {
+        const read = db.transaction('sheets').objectStore('sheets').get(0);
+        read.onerror = () => db.close();
+        read.onsuccess = () => {
+          if (mapRequested) return db.close();
+          reliefDb = db;
+          const bytes = read.result;
+          if (bytes instanceof Uint8Array && bytes.length > 8 &&
+              bytes.buffer.byteLength <= reliefLimit)
+            relief = bytes;
+        };
+      } catch { db.close(); }
+    };
+  } catch {} // No storage. Paint without hashing the fields.
+
+  Module['moppeOpenRelief'] = (previous) => {
+    mapRequested = true;
+    if (!reliefDb) return false;
+    try {
+      // Hand off the read buffer itself. A miss paints to a separate file.
+      if (relief) FS.writeFile(previous, relief, { canOwn: true });
+      return true;
+    } catch {
+      discardRelief(previous);
+      return false;
+    } finally { relief = null; }
+  };
+  Module['moppeCloseRelief'] = (previous, painted) => {
+    discardRelief(previous);
+    let bytes;
+    try {
+      const size = FS.stat(painted).size;
+      if (!reliefDb || size <= 8 || size > reliefLimit) return;
+      bytes = FS.readFile(painted);
+    } catch { return; } // A cache hit writes nothing.
+    finally { discardRelief(painted); }
+    try {
+      const write = reliefDb.transaction('sheets', 'readwrite');
+      write.objectStore('sheets').put(bytes, 0);
+    } catch {} // Full quota or store closed.
+  };
+
   // Shows `message` over the canvas, for failures the player should see.
   Module['moppeFail'] = (message) => {
     console.error(message);

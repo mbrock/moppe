@@ -67,7 +67,10 @@ namespace moppe::game {
 
   RasterFiles world_raster_files (const std::string& name) {
 #ifdef __EMSCRIPTEN__
-    (void)name;
+    // Keep the prefetched sheet in RasterCache's read-only slot. A file in
+    // the writable slot then means we actually painted a replacement.
+    if (name == "relief.bin")
+      return { "/tmp/moppe-relief.bin", "/tmp/moppe-relief.previous" };
     return {};
 #else
     const auto directory = bundled_world_cache ();

@@ -6,17 +6,27 @@
 
 #include <algorithm>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 namespace moppe::game {
   // The interactive map and the offline baker must request the same
   // sheet. Roads, buildings and other vectors are drawn on top at runtime.
   inline ReliefMap base_relief (const GeneratedWorld& world,
-                                const RasterFiles& files) {
+                                RasterFiles files) {
 #ifdef __EMSCRIPTEN__
     constexpr int limit = 2048;
+    // Skip even the field hashes if the browser store isn't ready.
+    if (!files.empty () &&
+        !EM_ASM_INT (
+          { return Module['moppeOpenRelief'](UTF8ToString ($0)); },
+          files.bundled.c_str ()))
+      files = {};
 #else
     constexpr int limit = 4096;
 #endif
-    return paint_relief_map (
+    auto sheet = paint_relief_map (
       world.surface (),
       world.readings (),
       world.water_surface (),
@@ -30,6 +40,14 @@ namespace moppe::game {
         .include_contours = true,
         .include_grid = false },
       files);
+#ifdef __EMSCRIPTEN__
+    if (!files.empty ())
+      EM_ASM (
+        { Module['moppeCloseRelief'](UTF8ToString ($0), UTF8ToString ($1)); },
+        files.bundled.c_str (),
+        files.cache.c_str ());
+#endif
+    return sheet;
   }
 }
 

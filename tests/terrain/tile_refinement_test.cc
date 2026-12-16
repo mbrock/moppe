@@ -503,6 +503,9 @@ MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
   TileRefinementParameters params;
   params.steps = iteration_count (1);
   FineTerrainCache cache (domain, heights, params);
+  // The host finishes grading after cache construction. Tile (3, 3) lies
+  // beyond the synchronous prime and must see the final coarse input too.
+  heights[224 * domain.width () + 224] = slab;
   cache.set_earthworks (pads);
   cache.prime_around (center, 1);
   MOPPE_CHECK (cache.sample_height (center) == slab);
@@ -519,6 +522,10 @@ MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
   MOPPE_CHECK ((*first.heights)[256 + 1] == slab);
   cache.wait_idle ();
   const auto primed = cache.snapshot ();
+  const auto& streamed = primed->slots[3 * FineTerrainCache::window_tiles + 3];
+  MOPPE_CHECK (streamed.heights != nullptr);
+  MOPPE_CHECK (*streamed.heights == FineTerrainCache::refine_tile_at (
+                                      domain, heights, params, {}, 3, 3));
   const auto slot =
     first.slot_z * FineTerrainCache::window_tiles + first.slot_x;
   MOPPE_CHECK (primed->slots[slot].heights == first.heights);

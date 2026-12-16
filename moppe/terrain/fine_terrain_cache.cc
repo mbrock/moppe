@@ -130,11 +130,6 @@ namespace moppe::terrain {
         }
       }
     }
-#else
-    // MOPPE_REFINE_WORKERS=0 refines on the page's own thread instead.
-    const char* workers = moppe::environment ("MOPPE_REFINE_WORKERS");
-    if (m_active && !(workers && std::string_view (workers) == "0"))
-      start_web_workers ();
 #endif
   }
 
@@ -375,6 +370,16 @@ namespace moppe::terrain {
       m_focus_tz = cam_tz;
       move_window_locked (new_ox, new_oz);
     }
+#ifdef __EMSCRIPTEN__
+    // The site planner grades the coarse heights in place after creating
+    // this cache. Give workers their copy at first focus, once it matches
+    // the surface used by the synchronous spawn prime.
+    if (m_web_workers.empty ()) {
+      const char* workers = moppe::environment ("MOPPE_REFINE_WORKERS");
+      if (!workers || std::string_view (workers) != "0")
+        start_web_workers ();
+    }
+#endif
     std::lock_guard lock (m_queue_mutex);
     rebuild_queue_locked (cam_tx, cam_tz);
     m_queue_cv.notify_all ();
