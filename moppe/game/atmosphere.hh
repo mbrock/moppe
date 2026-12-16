@@ -21,6 +21,8 @@ namespace moppe::game {
     proportion_t room {}, steam {}; // Interior shelter, last ladle hiss.
     seconds_t water_age = -1.f * u::s, door_age = -1.f * u::s;
     seconds_t split_age = -1.f * u::s, load_age = -1.f * u::s;
+    seconds_t step_age = -1.f * u::s;
+    proportion_t cloth {}, partition {};
     bool opening = false;
   };
 
@@ -73,12 +75,14 @@ namespace moppe::game {
         Sample level {};
       };
       Cue water;
-      Timber latch, axe, log;
+      Timber latch, axe, log, tread;
+      frequency_t timber_pitch {};
       std::array<Drop, 5> drops {};
       unsigned next = 0;
       bool opening = false;
       Sample steam {}, flare {}, draft {}, box {}, flame {}, coal {}, snap {};
       Sample pour {}, foam {}, air {}, surge {}, dust {}, chip {};
+      Sample baffle {};
       Stereo stove {}, door {}, block {}, outside {}, breath {}, hiss {};
       // Circular delay line for the walls, tapped at 4–17 ms at 48 kHz.
       std::array<Stereo, 1024> walls {};
@@ -88,7 +92,7 @@ namespace moppe::game {
       std::size_t remaining = 0;
 
       struct Contacts {
-        Sample tap, chop, fuel;
+        Sample tap, chop, fuel, boot;
       };
       struct Ladle {
         Sample stones, cloud;

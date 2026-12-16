@@ -175,7 +175,7 @@ namespace moppe::game {
   }
 
   auto Atmosphere::Bathhouse::contacts () -> Contacts {
-    if (latch.tick < 0 && axe.tick < 0 && log.tick < 0)
+    if (latch.tick < 0 && axe.tick < 0 && log.tick < 0 && tread.tick < 0)
       return {};
     // An impact excites a low wooden body and a short, harder rim.
     // A catch, falling split or log rubbing the iron makes later impacts.
@@ -262,7 +262,18 @@ namespace moppe::game {
                    .075f * (1.f - smoothstep (2100, 8600, n)),
                    .9984f);
     }
-    return { tap, chop, fuel };
+    auto boot = 0.f;
+    if (tread.tick >= 0) {
+      const auto n = tread.tick;
+      const auto sole = n == 0 ? .29f : n == at (.037f * u::s) ? .14f : 0.f;
+      boot = wood (tread,
+                   timber_pitch,
+                   443.f * u::Hz,
+                   sole,
+                   .019f * (1.f - smoothstep (270, 3810, n)),
+                   .988f);
+    }
+    return { tap, chop, fuel, boot };
   }
 
   auto Atmosphere::Bathhouse::ladle () -> Ladle {
@@ -324,13 +335,16 @@ namespace moppe::game {
     const bool swung = latch.start (goal.door_age, goal.door);
     const bool split = axe.start (goal.split_age, goal.block);
     const bool loaded = log.start (goal.load_age, goal.stove);
+    const auto foot = tread.start (goal.step_age, Sound { goal.room, {} });
+    if (foot)
+      timber_pitch = (121.f + 14.f * noise ()) * u::Hz;
     if (swung)
       opening = goal.opening;
     const bool nearby =
       goal.room > proportion_t {} ||
       (goal.stove.gain > proportion_t {} &&
        (goal.fire > proportion_t {} || goal.embers > proportion_t {}));
-    if (swung || split || loaded)
+    if (swung || split || loaded || foot)
       remaining = std::max (remaining, std::size_t (rate));
     if (!nearby && !remaining)
       return;
@@ -393,8 +407,21 @@ namespace moppe::game {
         .023f * embers * (flame - draft) + snap * (.50f * dust + 1.16f * chip) +
         coal * (.16f * (dust - chip) + .62f * (flame - box));
 
-      const auto [tap, chop, fuel] = contacts ();
+      const auto [tap, chop, fuel, boot] = contacts ();
       const auto [stones, cloud] = ladle ();
+
+      // Soft soles against the treads, a cloth rustle on the same
+      // noise stream. The stove loses its sharp attacks through CLT.
+      const auto fabric =
+        audio_slide (now.cloth, goal.cloth, .0008f).numerical_value_in (one);
+      const auto screen = audio_slide (now.partition, goal.partition, .00023f)
+                            .numerical_value_in (one);
+      const auto wool = fabric *
+                        (.033f * (flame - box) + .008f * (chip - dust)) *
+                        std::clamp (1.f + 46.f * flare, .3f, 1.32f);
+      const auto direct = firewood + fuel + stones;
+      const auto muffled = audio_slide (baffle, direct, .041f);
+      const auto stove_sound = std::lerp (direct, .42f * muffled, screen);
 
       // Short, unequal paths through the wood room. The cross-coupled,
       // damped returns are a rotation scaled below unity. Outside sounds
@@ -410,9 +437,12 @@ namespace moppe::game {
         audio_slide (block[i], stump[i], .0009f);
         audio_slide (breath[i], noise (), .011f);
         audio_slide (hiss[i], noise (), .34f);
-        const auto dry = stove[i] * (firewood + fuel + stones) + door[i] * tap +
-                         block[i] * chop + room * heat * .115f * breath[i] +
-                         cloud * (.072f * stove[i] + .063f * room) * hiss[i];
+        const auto dry =
+          stove[i] * stove_sound + door[i] * tap + block[i] * chop +
+          room * (boot + wool) +
+          (1.f - screen) *
+            (room * heat * .115f * breath[i] +
+             cloud * (.072f * stove[i] + .063f * room) * hiss[i]);
         const auto reflection = .17f * tap_at (i ? 277 : 211, 1 - i) -
                                 .11f * tap_at (373, i) +
                                 .12f * tap_at (619, 1 - i) + .39f * damp[i];

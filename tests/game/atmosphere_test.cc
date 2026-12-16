@@ -106,6 +106,15 @@ namespace moppe::test {
         step ();
       MOPPE_CHECK (step () == magnitude_t {});
     }
+    bath.room = 1.f * proportion[one];
+    bath.step_age = {};
+    MOPPE_CHECK (step () > magnitude_t {});
+    for (int i = 0; i < 80; ++i)
+      step ();
+    MOPPE_CHECK (step () < 1e-8f * one);
+    bath.cloth = 1.f * proportion[one];
+    MOPPE_CHECK (step () > magnitude_t {});
+    bath.partition = .82f * proportion[one];
     bath.room = bath.fire = bath.steam = 1.f * proportion[one];
     bath.water_age = {};
     for (int i = 0; i < 55; ++i)

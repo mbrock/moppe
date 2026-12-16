@@ -1,4 +1,5 @@
 #include <moppe/game/game.hh>
+#include <moppe/game/sauna_ladder.hh>
 #include <moppe/gfx/signal.hh>
 
 namespace moppe::game {
@@ -24,9 +25,27 @@ namespace moppe::game {
     if (const auto& site = m_places.sauna) {
       const auto& room = logic ().m_sauna;
       const auto& heat = room.heat;
+      // Only a moving cover or shoulder strap brushes the wool.
+      const auto fold =
+        room.pack.moving () ? scalar_value (room.pack.age / SaunaPack::duration)
+        : room.bed >= 0     ? room.bedding[room.bed].numerical_value_in (one)
+                            : 0.f;
+      const auto travel = 4.f * fold * (1.f - fold);
+      const auto door = room.door.numerical_value_in (one);
+      const auto shut = 1.f - room.entry.numerical_value_in (one);
+      const auto baffle = room.area == SaunaArea::outside ? .83f * shut
+                          : room.area == SaunaArea::lobby ? .67f * (1.f - door)
+                          : room.area == SaunaArea::loft  ? .84f
+                                                          : 0.f;
       scene.sauna = {
         .stove = source (site->world (sauna_layout::firebox), 12.f * u::m),
-        .door = source (site->world (sauna_layout::handle), 12.f * u::m),
+        .door =
+          source (site->world (
+                    room.outer_latch
+                      ? sauna_layout::handle
+                      : sauna_layout::inner_sill +
+                          displacement (meters_t {}, 1.f * u::m, meters_t {})),
+                  12.f * u::m),
         .block = source (site->world (sauna_layout::block), 18.f * u::m),
         .fire = heat.flame,
         .embers = heat.embers,
@@ -38,7 +57,13 @@ namespace moppe::game {
         .door_age = room.latch,
         .split_age = room.split,
         .load_age = room.load,
-        .opening = heat.door_open,
+        .step_age = room.climbing () ? sauna_ladder::contact_age (
+                                         room.travelled,
+                                         room.ladder == SaunaRoom::Traverse::up)
+                                     : -1.f * u::s,
+        .cloth = travel * travel * proportion[one],
+        .partition = baffle * proportion[one],
+        .opening = room.outer_latch ? heat.entry_open : heat.door_open,
       };
     }
     constexpr auto radius = 16.f * u::m;
