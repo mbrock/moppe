@@ -1,3 +1,4 @@
+#include <moppe/game/input_frame.hh>
 #include <moppe/game/play_director.hh>
 #include <moppe/runtime/decision.hh>
 
@@ -126,6 +127,15 @@ namespace moppe::game {
       r.last = state;
     }
     return r.plan;
+  }
+
+  bool SteeringState::manual_control (const InputFrame& input, bool foot) {
+    // Shift pans on foot but brakes in the saddle. Looking never steers.
+    return input.turn != control_signal_t {} ||
+           input.drive != control_signal_t {} || input.toggle_mount ||
+           input.toggle_pogo || input.use ||
+           (!foot && (input.run || input.lean_back ||
+                      input.boost > .1f * proportion[one]));
   }
 
   Guidance PlayDirector::guidance (const SteeringState& state) const {

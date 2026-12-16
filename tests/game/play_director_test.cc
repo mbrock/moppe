@@ -1,3 +1,4 @@
+#include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/play_director.hh>
 #include <tests/test.hh>
 
@@ -60,6 +61,34 @@ namespace moppe::game::test {
     MOPPE_CHECK (director.guidance (state) == Guidance::keep);
     state.mode_changed = true;
     MOPPE_CHECK (director.guidance (state) == Guidance::cancel);
+  }
+
+  MOPPE_TEST (a_wheelie_takes_the_bars_but_a_look_does_not) {
+    using platform::Key;
+    PlayDirector director;
+    InputFrameAdapter controls;
+    const auto guidance = [&] (bool foot) {
+      const auto input = controls.take_frame (.01f * u::s);
+      MOPPE_CHECK (input.look_yaw != radians_t {});
+      return director.guidance (
+        { .manual = SteeringState::manual_control (input, foot),
+          .hang_on_foot = foot && input.hang_hammock,
+          .guiding = true });
+    };
+    controls.key (Key::Right, true);
+    MOPPE_CHECK (guidance (false) == Guidance::keep);
+    controls.key (Key::R, true);
+    MOPPE_CHECK (guidance (false) == Guidance::cancel);
+    MOPPE_CHECK (guidance (false) == Guidance::cancel);
+    controls.key (Key::R, false);
+    MOPPE_CHECK (guidance (false) == Guidance::keep);
+    controls.key (Key::Shift, true);
+    MOPPE_CHECK (guidance (true) == Guidance::keep);
+    MOPPE_CHECK (guidance (false) == Guidance::cancel);
+    controls.key (Key::Shift, false);
+    controls.key (Key::B, true);
+    MOPPE_CHECK (guidance (true) == Guidance::cancel);
+    MOPPE_CHECK (guidance (true) == Guidance::keep);
   }
 
   MOPPE_TEST (point_guidance_matches_every_route_cancellation_case) {

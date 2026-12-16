@@ -4,6 +4,8 @@
 #include <memory>
 
 namespace moppe::game {
+  struct InputFrame;
+
   // What can claim the next step. None of these facts owns borrowed
   // world data, user input, or a time interval.
   struct PlayState {
@@ -50,6 +52,7 @@ namespace moppe::game {
     bool hang_on_foot = false;
     bool postcard = false;
     bool guiding = false;
+    static bool manual_control (const InputFrame& input, bool foot);
     bool operator== (const SteeringState&) const = default;
   };
 

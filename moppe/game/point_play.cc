@@ -952,6 +952,12 @@ namespace moppe::game {
       p.last_click = p.age;
       return;
     }
+    // Even a sweep starting above the horizon is a new gesture. Don't
+    // keep driving or complete the previous action while it finds land.
+    p.cancel_route ();
+    p.target.reset ();
+    p.fast = false;
+    p.last_click = -1.f * u::s;
     if (!hit) {
       // The gesture can still sweep down from the horizon.
       if (!logic ().m_camp.resting) {
@@ -960,7 +966,6 @@ namespace moppe::game {
       }
       return;
     }
-    p.cancel_route ();
     if (hit->in_hand) {
       if (!hit->in_hand->refused)
         take_offer (*hit->in_hand);
@@ -985,7 +990,6 @@ namespace moppe::game {
       }
     }
     p.target = hit;
-    p.fast = false;
     if (hit->item) {
       if (std::holds_alternative<Backpack> (*hit->item)) {
         open_pack (false);
@@ -1129,6 +1133,11 @@ namespace moppe::game {
     if (p.cruise)
       cruise_reel (dt);
     const auto& wheel = m_heads_up.wheel;
+    const bool foot = logic ().m_doing == Doing::on_foot ();
+    const bool manual = SteeringState::manual_control (input, foot);
+    // A rider taking over must also release the sign's brake this tick.
+    if (!foot && manual && wheel.sheet ())
+      interrupt_sheet ();
     const bool examining = wheel.sheet () && p.target.has_value ();
     const auto ease = p.shoulder.magnitude () > meters_t {} ? .68f : 1.f;
     p.focusing = std::clamp (p.focusing + ease * (examining ? dt : -1.32f * dt),
@@ -1137,13 +1146,8 @@ namespace moppe::game {
     if (p.reel && p.age > 19.f * u::s && p.age < 22.f * u::s)
       input.look_yaw = -.42f * u::rad / u::s * dt;
     auto& s = session ();
-    const bool foot = logic ().m_doing == Doing::on_foot ();
     const auto here = s.subject_position ();
     const auto heading = s.subject_heading ();
-    const bool manual =
-      input.turn != control_signal_t {} || input.drive != control_signal_t {} ||
-      input.toggle_mount || input.use ||
-      (!foot && (input.run || input.boost > .1f * proportion[one]));
     const bool postcard =
       m_letters.filming () && m_letters.carried () == Letter::postcard;
     const auto guidance =
@@ -1157,6 +1161,11 @@ namespace moppe::game {
       if (m_interaction.trees ())
         m_interaction.withdraw ();
       p.cancel_route ();
+      if (!examining) {
+        p.target.reset ();
+        p.fast = false;
+        p.last_click = -1.f * u::s;
+      }
     } else if (m_interaction.trees () && !interaction_present ())
       m_interaction.withdraw ();
     if (p.from_dial) {
