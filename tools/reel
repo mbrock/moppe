@@ -45,6 +45,36 @@ def timeline(book, cut):
   return result
 
 
+def pointer_path(start, marks):
+  """Cubic movement through timed marks, coming to rest only at the ends.
+
+  Use the harmonic mean of the neighbouring velocities on each axis.
+  At a reversal that component alone stops. The path never overshoots a
+  screen edge or a small target, even with very different segment lengths.
+  """
+  points = [start] + [point for point, _ in marks]
+  steps = [count for _, count in marks]
+  if start is None or not marks or min(steps) <= 0:
+    raise ValueError("pointer move needs a starting point and positive durations")
+
+  def velocity(k, axis):
+    if k == 0 or k == len(steps):
+      return 0
+    a = (points[k][axis] - points[k-1][axis]) / steps[k-1]
+    b = (points[k+1][axis] - points[k][axis]) / steps[k]
+    return 2*a*b / (a + b) if a*b > 0 else 0
+
+  for k, count in enumerate(steps):
+    for i in range(1, count + 1):
+      t = i / count
+      u = t*t*(3 - 2*t)
+      def component(axis):
+        x, y = points[k][axis], points[k+1][axis]
+        v = (1-t) * velocity(k, axis) - t * velocity(k+1, axis)
+        return x + (y-x)*u + count*t*(1-t)*v
+      yield component(0), component(1)
+
+
 def pointer_script(commands, reference, window):
   """Ease a cursor between screen marks, including with the button held.
 
@@ -53,6 +83,13 @@ def pointer_script(commands, reference, window):
   """
   width, height = map(int, window.split("x"))
   rw, rh = map(int, reference.split("x")) if reference else (width, height)
+  def xy(xs, ys):
+    x = width / 2 + (float(xs) - rw / 2) * height / rh
+    y = float(ys) * height / rh
+    if not math.isfinite(x) or not math.isfinite(y):
+      raise ValueError("invalid pointer coordinates")
+    return x, y
+
   position = None
   result = []
   for command in commands:
@@ -62,22 +99,17 @@ def pointer_script(commands, reference, window):
       result.append(command)
       continue
     verb, xs, ys, *args = words
-    x = width / 2 + (float(xs) - rw / 2) * height / rh
-    y = float(ys) * height / rh
-    if not math.isfinite(x) or not math.isfinite(y):
-      raise ValueError(f"invalid pointer coordinates in {command}")
     if verb == "glide":
-      duration, = args
-      count = frames(duration)
-      if position is None or count <= 0:
-        raise ValueError("glide needs a starting point and a positive duration")
-      x0, y0 = position
-      for i in range(1, count + 1):
-        u = i / count
-        t = u*u*(3 - 2*u)
-        result += [f"wait {1/FPS:.12f}",
-                   f"point {x0+(x-x0)*t:.3f} {y0+(y-y0)*t:.3f}"]
-    elif reference:
+      if len(words) % 3 != 1:
+        raise ValueError("glide takes groups of X Y SECONDS")
+      marks = [(xy(x, y), frames(dt))
+               for x, y, dt in zip(words[1::3], words[2::3], words[3::3])]
+      for x, y in pointer_path(position, marks):
+        result += [f"wait {1/FPS:.12f}", f"point {x:.3f} {y:.3f}"]
+      position = marks[-1][0]
+      continue
+    x, y = xy(xs, ys)
+    if reference:
       result.append(" ".join([verb, f"{x:.3f}", f"{y:.3f}", *args]))
     else:
       result.append(command)
