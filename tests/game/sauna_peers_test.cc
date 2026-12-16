@@ -1,4 +1,5 @@
 #include <moppe/game/companion_link.hh>
+#include <moppe/game/sauna_ladder.hh>
 #include <moppe/game/sauna_peers.hh>
 #include <moppe/game/sauna_site.hh>
 #include <tests/test.hh>
@@ -14,6 +15,7 @@ namespace moppe::test {
     struct Guest {
       std::unique_ptr<CompanionLink> link;
       Sauna stove;
+      const SaunaRoom* room = nullptr;
       position_t feet = position (Vec3 (0, 0, 1));
       std::optional<position_t> bench;
       std::vector<SaunaAction> cues;
@@ -49,7 +51,7 @@ namespace moppe::test {
             pose.place_rest.seat = *bench;
             pose.place_rest_load = 1.f * proportion[one];
           }
-          link->send (pose, link->now ());
+          link->send (pose, link->now (), room);
         }
       }
 
@@ -440,6 +442,156 @@ namespace moppe::test {
     MOPPE_CHECK (!decode_hands (encode_hands (next)));
     v.b.link->set_world (987);
     MOPPE_CHECK (!sample (now));
+  }
+
+  MOPPE_TEST (a_late_arrival_sees_the_climber_and_the_parked_pack) {
+    using namespace game;
+    const SaunaSite hut { .at = position (Vec3 (99, 0, 1)),
+                          .forward = unit_direction (Vec3 (0, 0, 1)) };
+    const auto period = plan_extent (100.f * u::m, 100.f * u::m);
+    for (bool up : { false, true }) {
+      sauna_test::Visit v;
+      SaunaRoom trip;
+      trip.area = up ? SaunaArea::lobby : SaunaArea::loft;
+      MOPPE_CHECK (trip.pack.hang (2));
+      trip.pack.advance (SaunaPack::duration);
+      MOPPE_CHECK (trip.climb (up));
+      v.a.room = &trip;
+      const auto began = v.hub.now () - 4.1 * u::s;
+      v.c.join (v.hub, 33);
+      for (int i = 0; i < 18; ++i) {
+        trip.travelled = mp_units::value_cast<float> (v.hub.now () - began);
+        v.a.feet = hut.world (sauna_ladder::at (trip.progress ()));
+        v.tick (1);
+      }
+      const auto picture = v.hub.now () - .13 * u::s;
+      SaunaRoom visitor;
+      MOPPE_CHECK (v.c.link->sample_sauna (11, picture, visitor));
+      MOPPE_CHECK (visitor.ladder == trip.ladder);
+      MOPPE_CHECK (abs (visitor.travelled - (picture - began)) < .001 * u::s);
+      MOPPE_CHECK (visitor.pack.hanging () && visitor.pack.peg == 2);
+      MOPPE_CHECK (!visitor.stove.active () && !visitor.pouring ());
+
+      WalkerPose walker;
+      walker.position = hut.world (sauna_ladder::at (visitor.progress ()));
+      const auto pose = sauna_performance (hut, visitor, walker, period);
+      MOPPE_CHECK (pose && pose->climb == visitor.progress ());
+      walker.position = hut.at;
+      MOPPE_CHECK (!sauna_performance (hut, visitor, walker, period));
+      SaunaRoom local;
+      SaunaCast cast;
+      cast.offer (11, *pose, local, {});
+      MOPPE_CHECK (cast.ladder_busy () && cast.peg_taken (2));
+      MOPPE_CHECK (cast.performing (11) &&
+                   cast.performing (11)->climb == visitor.progress ());
+      MOPPE_CHECK (!cast.scene (local).busy ());
+
+      // Losing a ladder race must not lose a different hook, nor
+      // occupy the dipper or firebox on the winner's behalf.
+      SaunaCast next;
+      auto contender = *pose;
+      contender.pack.peg = 3;
+      next.offer (1, contender, local, cast);
+      next.offer (11, *pose, local, cast);
+      MOPPE_CHECK (next.performing (11) && next.performing (11)->climb);
+      MOPPE_CHECK (next.performing (1) && !next.performing (1)->handling ());
+      MOPPE_CHECK (next.peg_taken (3));
+      SaunaPerformance dip {};
+      dip.dip = .48f * u::s;
+      next.offer (9, dip, local, cast);
+      MOPPE_CHECK (next.scene (local).pouring ());
+
+      // A stale final frame must not lock out another climber.
+      v.hub.advance (.8 * u::s);
+      visitor = {};
+      MOPPE_CHECK (!v.c.link->sample_sauna (11, picture, visitor));
+    }
+  }
+
+  MOPPE_TEST (the_hook_heartbeat_survives_loss_and_coexists_with_the_ladle) {
+    using namespace game;
+    sauna_test::Visit v;
+    SaunaRoom room;
+    v.a.room = &room;
+    MOPPE_CHECK (room.pack.hang (1));
+    room.pack.advance (SaunaPack::duration);
+    v.a.bench = v.a.feet;
+    v.tick (6);
+    v.c.join (v.hub, 33);
+    v.tick (30);
+    SaunaRoom visitor;
+    MOPPE_CHECK (v.c.link->sample_sauna (11, v.hub.now (), visitor));
+    MOPPE_CHECK (visitor.pack.hanging () && visitor.pack.peg == 1);
+    v.a.bench.reset ();
+    MOPPE_CHECK (room.lift ());
+    v.tick (4);
+    visitor = {};
+    MOPPE_CHECK (v.c.link->sample_sauna (11, v.hub.now (), visitor));
+    MOPPE_CHECK (visitor.pack.hanging () && visitor.pouring ());
+    room = {};
+    // Drop the release itself. Fleet poses alone cannot extend a hook.
+    for (int i = 0; i < 6; ++i) {
+      v.a.tick ();
+      v.hub.drop_for ("33");
+      v.b.tick ();
+      v.c.tick ();
+      v.hub.advance (1.0 / 30.0 * u::s);
+    }
+    v.tick (90);
+    visitor = {};
+    MOPPE_CHECK (!v.c.link->sample_sauna (11, v.hub.now (), visitor));
+  }
+
+  MOPPE_TEST (visitor_packets_are_bounded_and_do_not_replay) {
+    using namespace game;
+    sauna_test::Visit v;
+    const auto now = v.hub.now ();
+    SaunaMotion p { .world = 123, .player = 11, .taken = now, .peg = 4 };
+    const auto data = encode_motion (p);
+    MOPPE_CHECK (data.size () <= 32);
+    MOPPE_CHECK (!decode (data) && !foreign_wire_version (data));
+    for (std::size_t n = 0; n < data.size (); ++n)
+      MOPPE_CHECK (!decode_motion (std::span (data).first (n)));
+    SaunaRoom visitor;
+    v.hub.enqueue ("other", "22", data);
+    v.b.tick ();
+    MOPPE_CHECK (!v.b.link->sample_sauna (11, now, visitor));
+    v.hub.enqueue ("11", "22", data);
+    v.b.tick ();
+    MOPPE_CHECK (v.b.link->sample_sauna (11, now, visitor));
+    p.peg = 0;
+    p.taken += .1 * u::s;
+    v.hub.enqueue ("11", "22", encode_motion (p));
+    v.hub.enqueue ("11", "22", data);
+    v.b.tick ();
+    visitor = {};
+    MOPPE_CHECK (!v.b.link->sample_sauna (11, p.taken, visitor));
+    p.kind = SaunaMotion::Kind::hang;
+    MOPPE_CHECK (!decode_motion (encode_motion (p)));
+    p.peg = SaunaPack::count + 1;
+    MOPPE_CHECK (!decode_motion (encode_motion (p)));
+    p.kind = SaunaMotion::Kind::up;
+    p.peg = 0;
+    p.age = sauna_ladder::duration;
+    MOPPE_CHECK (!decode_motion (encode_motion (p)));
+
+    // Two full fleet greetings can repeat the parked state while the
+    // displayed walker still has one foot on the last tread.
+    p.taken = now + .2 * u::s;
+    p.age -= .1f * u::s;
+    p.peg = 2;
+    v.hub.enqueue ("11", "22", encode_motion (p));
+    p.kind = SaunaMotion::Kind::still;
+    p.age = {};
+    p.taken += .1 * u::s;
+    v.hub.enqueue ("11", "22", encode_motion (p));
+    p.taken += .04 * u::s;
+    v.hub.enqueue ("11", "22", encode_motion (p));
+    v.b.tick ();
+    MOPPE_CHECK (v.b.link->sample_sauna (11, now + .25 * u::s, visitor));
+    MOPPE_CHECK (visitor.climbing () && visitor.pack.hanging ());
+    MOPPE_CHECK (v.b.link->sample_sauna (11, now + .31 * u::s, visitor));
+    MOPPE_CHECK (!visitor.climbing () && visitor.pack.hanging ());
   }
 
   MOPPE_TEST (a_ladle_and_a_firebox_each_have_one_pair_of_hands) {

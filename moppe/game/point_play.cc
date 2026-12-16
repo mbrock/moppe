@@ -278,7 +278,8 @@ namespace moppe::game {
     const bool foot = state.m_doing == Doing::on_foot ();
     const auto& camp = state.m_camp;
     const auto& line = state.m_fishing.line;
-    if (foot && !camp.resting && !m_point.pull.dragging) {
+    if (foot && !state.m_sauna.under_roof && !camp.resting &&
+        !m_point.pull.dragging) {
       if (const auto* tag = m_scan.pick (m_point.x, m_point.y)) {
         PointTarget target { tag->at, tag->item };
         if (const auto* pair = std::get_if<HammockSite> (&*target.item);
@@ -301,6 +302,40 @@ namespace moppe::game {
     const auto probe = [&] (meters_t d) {
       return offset (eye, along (ray, d));
     };
+    // The cutaway still has solid walls. Resolve the visible floor in
+    // cabin space before seeking a bank, tree or sign behind it. This
+    // is also the plane a held pointer steers on, including upstairs.
+    if (foot && state.m_sauna.under_roof && m_places.sauna) {
+      namespace at = sauna_layout;
+      const auto& room = state.m_sauna;
+      if (room.busy ())
+        return {};
+      const auto loft = room.area == SaunaArea::loft;
+      const auto& cabin = *m_places.sauna;
+      const auto level =
+        y_of (cabin.at) + (loft ? at::loft_level : meters_t {});
+      const auto down = -direction_value (ray)[1];
+      if (down <= .001f)
+        return {};
+      const auto t = (y_of (eye) - level) / down;
+      if (t <= meters_t {} || t > horizon)
+        return {};
+      if (!m_point.pull.dragging)
+        if (auto fixture = sauna_target (eye, ray, t))
+          return fixture;
+      if (camp.resting)
+        return {};
+      const auto hit_floor = probe (t);
+      const auto q = cabin.local (hit_floor, ground.period ());
+      const auto x = x_of (q), z = z_of (q);
+      const auto lobby = room.area == SaunaArea::lobby;
+      const auto wall = lobby ? at::east : at::partition;
+      const auto start = lobby ? at::partition : -at::half_width;
+      if (x <= start + .14f * u::m || x >= wall - .14f * u::m ||
+          abs (z) >= at::half_depth - .14f * u::m)
+        return {};
+      return PointTarget { hit_floor, {} };
+    }
     const auto below = [&] (meters_t d) {
       const auto p = probe (d);
       const auto xz = plan (p);
@@ -332,16 +367,24 @@ namespace moppe::game {
     if (foot && m_places.sauna) {
       if (auto fixture = sauna_target (eye, ray, depth))
         return fixture;
-      // The window and the missing wall are not shortcuts to the world
-      // beyond. Limit ground gestures to the room until we step outside.
-      if (state.m_sauna.under_roof) {
-        if (!hit || camp.resting)
-          return {};
-        const auto local = m_places.sauna->local (hit->at, ground.period ());
-        return abs (x_of (local)) < sauna_layout::half_width &&
-                   abs (z_of (local)) < sauna_layout::half_depth
-                 ? hit
-                 : std::nullopt;
+      // A low-angle ray through the façade can otherwise catch a
+      // water source or tree behind the house.
+      const auto& room = state.m_sauna;
+      if (room.view > .25f * proportion[one]) {
+        const auto& cabin = *m_places.sauna;
+        const auto local = cabin.local (eye, ground.period ());
+        const auto front =
+          dot (direction_value (ray), direction_value (cabin.forward));
+        if (front < -.01f) {
+          const auto at = (sauna_layout::half_depth - z_of (local)) / front;
+          if (at > meters_t {} && at < depth) {
+            const auto q = cabin.local (probe (at), ground.period ());
+            if (x_of (q) >= -sauna_layout::half_width &&
+                x_of (q) <= sauna_layout::east && y_of (q) >= meters_t {} &&
+                y_of (q) < 3.8f * u::m)
+              return {};
+          }
+        }
       }
     }
     if (foot && hit) {
@@ -642,7 +685,7 @@ namespace moppe::game {
         return false;
       const auto& room = logic ().m_sauna;
       const auto live =
-        sauna_offer (spot->fixture, room.heat, room.under_roof, room.seated);
+        sauna_offer (spot->fixture, room.heat, room.area, room.seated);
       const auto local = m_places.sauna->local (
         session ().walker ().position (), places_period ());
       return local.magnitude () <= 15.f * u::m && spot->count == live.count &&
@@ -838,7 +881,10 @@ namespace moppe::game {
     case Decision::sauna:
       if (p.target && p.target->item &&
           std::holds_alternative<SaunaOffer> (*p.target->item))
-        choose_sauna (choice.intent);
+        if (choose_sauna (choice.intent)) {
+          p.last_x = p.x;
+          p.last_y = p.y;
+        }
       break;
     case Decision::fill:
       if (p.target && p.target->item)
@@ -949,7 +995,9 @@ namespace moppe::game {
       return;
     }
     if (const auto prompt = pointed_prompt ()) {
-      if (prompt->action) {
+      if (prompt->sauna_use)
+        sauna_key (platform::Key::E, false);
+      else if (prompt->action) {
         p.cancel_route ();
         take_offer (*prompt->action);
       }
@@ -1108,6 +1156,15 @@ namespace moppe::game {
                          : .65f * u::m;
     MOPPE_PROFILE_ZONE ("point.route");
     const auto ground = world_ground ();
+    if (foot && logic ().m_sauna.under_roof && !action) {
+      // The ray has already resolved the accessible floor. Sending a
+      // loft click through the terrain planner would drop it 2.46 m.
+      p.search.cancel ();
+      p.path.assign (1, p.target->at);
+      p.progress = {};
+      p.braking = false;
+      return;
+    }
     const auto start = ground.on_ground (plan (session ().subject_position ()));
     if (!foot) {
       const auto& world = ground.generated;
@@ -1190,7 +1247,8 @@ namespace moppe::game {
     p.focusing = std::clamp (p.focusing + ease * (examining ? dt : -1.32f * dt),
                              seconds_t {},
                              focus_time);
-    if (p.reel && p.age > 19.f * u::s && p.age < 22.f * u::s)
+    if (p.reel && logic ().m_sauna.visit < seconds_t {} &&
+        p.age > 19.f * u::s && p.age < 22.f * u::s)
       input.look_yaw = -.42f * u::rad / u::s * dt;
     auto& s = session ();
     const auto here = s.subject_position ();

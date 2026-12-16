@@ -23,7 +23,7 @@ MOPPE_TEST (sauna_bench_is_recognised_across_a_seam) {
   MOPPE_CHECK (!on_sauna_bench (visit, hut, period));
   const auto start = .12f * proportion[one];
   MOPPE_CHECK (!show_place_rest (visit, start));
-  visit.stepped = true;
+  visit.transfer = PlaceRest::Transfer::ledge;
   MOPPE_CHECK (show_place_rest (visit, start));
   MOPPE_CHECK (!show_place_rest (visit, {}));
 }
@@ -31,7 +31,7 @@ MOPPE_TEST (sauna_bench_is_recognised_across_a_seam) {
 MOPPE_TEST (sauna_bench_can_reverse_midway_down) {
   Camp camp;
   camp.place_rest.kind = PlaceRest::Kind::bench;
-  camp.place_rest.stepped = true;
+  camp.place_rest.transfer = PlaceRest::Transfer::ledge;
   camp.resting = true;
   camp.rest_time = play_time (10.);
   const auto now = play_time (10.91);
@@ -51,7 +51,7 @@ MOPPE_TEST (sauna_step_clears_the_ledge_and_transfers_weight_between_boots) {
   const auto seat = position (Vec3 (0, .455f, -1.34f));
   const PlaceRest rest { .kind = PlaceRest::Kind::bench,
                          .seat = seat,
-                         .stepped = true };
+                         .transfer = PlaceRest::Transfer::ledge };
   for (const auto miss : { -.06f, .06f }) {
     WalkerPose walker;
     walker.position = position (Vec3 (miss, 0, .105f + miss));
@@ -86,5 +86,73 @@ MOPPE_TEST (sauna_step_clears_the_ledge_and_transfers_weight_between_boots) {
     MOPPE_CHECK (x_of (prev.wrist[0]) < x_of (prev.wrist[1]));
     for (auto foot : prev.toe)
       MOPPE_CHECK (abs (y_of (foot) - at::step_height) < .02f * u::m);
+  }
+}
+
+MOPPE_TEST (sauna_futons_and_car_seats_accept_both_hikers) {
+  const SaunaSite hut { .at = position (Vec3 (499.f, 3.f, -499.f)),
+                        .forward = unit_direction (Vec3 (1, 0, 0)) };
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  using enum PlaceRest::Transfer;
+  for (int spot = 0; spot < 4; ++spot) {
+    const auto how = spot == 0 ? left_chair : spot == 1 ? right_chair : futon;
+    const auto x = spot == 2 ? -1.43f : -.17f;
+    const bool sleep = how == futon;
+    const auto& chair = sauna_chairs ()[how == right_chair ? 1 : 0];
+    const auto here = sleep ? displacement (Vec3 (x, 2.6f, -.34f))
+                            : displacement (x_of (chair.cushion),
+                                            meters_t {},
+                                            z_of (chair.cushion));
+    const auto foot =
+      sleep ? displacement (Vec3 (x, 2.46f, 1.03f))
+            : displacement (x_of (chair.cushion), meters_t {}, 3.76f * u::m);
+    PlaceRest rest {
+      .kind = sleep ? PlaceRest::Kind::shelter : PlaceRest::Kind::bench,
+      .seat = hut.world (here),
+      .forward = sleep ? unit_direction (Vec3 (0, 0, 1)) : chair.facing
+    };
+    rest.seat += position (Vec3 (-1000, 0, 1000)).delta_from_zero ();
+    rest.transfer = sauna_transfer (rest, hut, period);
+    MOPPE_CHECK (rest.transfer == how);
+    rest.seat = {};
+    for (const auto miss : { -.06f, .06f }) {
+      WalkerPose walker;
+      walker.position =
+        position (displacement_value (foot - here) + Vec3 (miss, 0, miss));
+      walker.heading = rest.forward;
+      AvatarSkeleton before;
+      for (int n = 0; n <= 200; ++n) {
+        const auto pose = pose_place_visit (rest,
+                                            walker,
+                                            (n * .005f) * proportion[one],
+                                            {},
+                                            {},
+                                            (n * .015f) * u::s);
+        if (n > 0) {
+          MOPPE_CHECK ((pose.head - before.head).magnitude () < .058f * u::m);
+          for (int i = 0; i < 2; ++i) {
+            MOPPE_CHECK ((pose.hip[i] - pose.ankle[i]).magnitude () <
+                         .882f * u::m);
+            MOPPE_CHECK ((pose.shoulder[i] - pose.wrist[i]).magnitude () <
+                         .563f * u::m);
+            MOPPE_CHECK ((pose.wrist[i] - before.wrist[i]).magnitude () <
+                         .07f * u::m);
+          }
+        }
+        before = pose;
+      }
+      const auto end = before;
+      MOPPE_CHECK (!end.wearing_pack && end.loose_pack);
+      if (sleep) {
+        MOPPE_CHECK (end.eyes_closed == 1.f * blend_weight[one]);
+        MOPPE_CHECK (abs (z_of (end.head) + .68f * u::m) < .02f * u::m);
+        MOPPE_CHECK (abs (y_of (end.head) - .19f * u::m) < .025f * u::m);
+        MOPPE_CHECK (y_of (end.toe[0]) > .23f * u::m);
+      } else {
+        MOPPE_CHECK (abs (y_of (end.pelvis) - .54f * u::m) < .02f * u::m);
+        for (const auto& toe : end.toe)
+          MOPPE_CHECK (abs (y_of (toe)) < .015f * u::m);
+      }
+    }
   }
 }

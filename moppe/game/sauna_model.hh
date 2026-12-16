@@ -23,9 +23,25 @@ namespace moppe::game {
     inline constexpr meters_t half_width = 2.40f * u::m;
     inline constexpr meters_t half_depth = 1.90f * u::m;
     inline constexpr meters_t vestibule_width = 2.16f * u::m;
+    inline constexpr meters_t east = half_width + vestibule_width;
+    inline constexpr meters_t partition = 2.35f * u::m;
+    inline constexpr meters_t loft_level = 2.46f * u::m;
+    inline constexpr meters_t entry_x = 3.38f * u::m;
+    inline const auto shift_entry =
+      displacement (entry_x - 1.50f * u::m, 0 * u::m, 0 * u::m);
+    inline const auto shift_hooks =
+      displacement (vestibule_width, 0 * u::m, -.11f * u::m);
+    inline const auto inner_sill =
+      displacement (partition, 0 * u::m, 1.f * u::m);
+    inline const auto inner_hinge =
+      displacement (2.426f * u::m, 0 * u::m, 1.458f * u::m);
+    inline const auto loft_lamp =
+      displacement (-.80f * u::m, 2.855f * u::m, -1.438f * u::m);
+    inline const auto entry_lamp =
+      displacement (4.265f * u::m, 1.939f * u::m, .630f * u::m);
     inline constexpr meters_t porch_left = -4.55f * u::m;
     inline constexpr meters_t porch_front = 3.98f * u::m;
-    inline constexpr meters_t porch_right = 2.58f * u::m;
+    inline constexpr meters_t porch_right = 4.74f * u::m;
     inline constexpr meters_t porch_break = -.40f * u::m;
     struct Window {
       meters_t left, right, low, high;
@@ -64,11 +80,21 @@ namespace moppe::game {
     inline const auto firebox =
       displacement (1.69f * u::m, .36f * u::m, -.73f * u::m);
     inline const auto flue =
-      displacement (1.69f * u::m, 3.98f * u::m, -1.35f * u::m);
+      displacement (1.69f * u::m, 5.68f * u::m, -1.35f * u::m);
     inline const auto thermometer =
       displacement (.35f * u::m, 1.86f * u::m, -1.65f * u::m);
     inline const auto wood =
       displacement (1.95f * u::m, .36f * u::m, .22f * u::m);
+    // Horizontal offsets from each tier's origin, shared by the retained
+    // models and the hand path. The cut face rests on the tier's plane.
+    inline displacement_t split_slot (int i) {
+      return displacement (
+        (16 * i - 8) * .001f * u::m, 0 * u::m, (156 * i - 78) * .001f * u::m);
+    }
+    inline displacement_t fire_slot (int i) {
+      return displacement (
+        (16 * i - 8) * .001f * u::m, 0 * u::m, (136 * i + 98) * .001f * u::m);
+    }
     inline const auto stack =
       displacement (-1.42f * u::m, .37f * u::m, 2.17f * u::m);
     inline const auto block =
@@ -89,20 +115,19 @@ namespace moppe::game {
     inline const auto lamp =
       displacement (.824f * u::m, 1.92f * u::m, -1.533f * u::m);
     inline const auto sconce =
-      displacement (.84f * u::m, 1.66f * u::m, 2.04f * u::m);
+      displacement (.84f * u::m, 1.66f * u::m, 2.04f * u::m) + shift_entry;
     inline const auto porch_light =
       displacement (-2.79f * u::m, 1.935f * u::m, 3.433f * u::m);
-    inline const auto threshold =
-      displacement (1.50f * u::m, 0 * u::m, half_depth);
+    inline const auto threshold = displacement (entry_x, 0 * u::m, half_depth);
     inline const auto hinge =
-      displacement (1.99f * u::m, 0 * u::m, 1.94f * u::m);
+      displacement (1.99f * u::m, 0 * u::m, 1.94f * u::m) + shift_entry;
     inline const auto handle =
-      displacement (1.15f * u::m, 1.02f * u::m, 2.0f * u::m);
+      displacement (1.15f * u::m, 1.02f * u::m, 2.0f * u::m) + shift_entry;
     inline constexpr radians_t swing = 100.0f * u::deg;
   }
 
   struct SaunaPose {
-    proportion_t door {};
+    proportion_t door {}, entry {}, foyer {}, upstairs {};
     proportion_t water = 1.0f * proportion[one];
     int splits = 2;
     int rounds = 12;
@@ -115,8 +140,8 @@ namespace moppe::game {
     sauna_temperature_t temperature = sauna_celsius (5.f);
     // Look in over the lake wall and the nearer side of the room.
     bool cutaway = false;
-    proportion_t uncover {};         // Kept solid for shadows and reflections.
-    bool cut_right = false;          // false cuts X-, true cuts X+
+    proportion_t uncover {}; // Kept solid for shadows and reflections.
+    std::array<proportion_t, 2> sleeping {};
     std::array<bool, 4> occupied {}; // guest packs on the coat hooks
   };
 
@@ -124,7 +149,7 @@ namespace moppe::game {
   public:
     void rebuild (render::Renderer&, StructureShading* batch = nullptr);
 
-    // One instance occupies 32 motion IDs. Pass zero for the shadow pass.
+    // One instance occupies 64 motion IDs. Pass zero for the shadow pass.
     void draw (render::Renderer&,
                const render::MeshTransform& frame,
                const SaunaPose& pose,
@@ -142,12 +167,17 @@ namespace moppe::game {
     render::MeshPtr m_shell, m_cut_door;
     render::MeshPtr m_cap, m_linen;
     render::MeshPtr m_hatch, m_tinder;
-    std::array<render::MeshPtr, 2> m_reveal;
+    render::MeshPtr m_carrier, m_carrier_far;
+    render::MeshPtr m_reveal, m_upper, m_divider, m_inner;
+    render::MeshPtr m_dry_gear, m_dry_gear_mid;
+    render::MeshPtr m_stair, m_bedding, m_middle, m_port, m_brass;
+    std::array<std::array<render::MeshPtr, 2>, 2> m_covers;
     render::MeshPtr m_dipper, m_water, m_needle;
     render::TextList m_scale;
     render::MeshPtr m_landing, m_landing_far, m_ladder;
-    std::array<render::MeshPtr, 4> m_rounds;
-    std::array<render::MeshPtr, 2> m_splits, m_charge;
+    std::array<render::MeshPtr, 4> m_rounds, m_rounds_far;
+    std::array<render::MeshPtr, 2> m_charge, m_charge_far, m_held;
+    std::array<render::MeshPtr, 2> m_splits, m_reversed, m_splits_far;
   };
 }
 

@@ -23,7 +23,8 @@ namespace moppe::game {
     toggle_draft,
     toggle_door,
     pour,
-    refill
+    refill,
+    toggle_entry
   };
 
   // State of one stove and its room, independent of anyone using it. The
@@ -37,7 +38,8 @@ namespace moppe::game {
     int stack = stack_capacity; // Unsplit rounds. Each yields two pieces.
     int splits = 2;
     bool draft_open = true;
-    bool door_open = false;
+    bool door_open = false;  // hot room to the dry vestibule
+    bool entry_open = false; // vestibule to the jetty
     sauna_temperature_t stones = sauna_celsius (5.f);
     sauna_temperature_t bench = stones; // Air at the upper bench.
     sauna_temperature_t air = stones;   // Lower air by the door.

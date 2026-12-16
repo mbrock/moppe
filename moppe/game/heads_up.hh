@@ -42,6 +42,7 @@ namespace moppe::game {
   struct SkyReading;
 
   // What the HUD reads of the world and of play.
+  struct SaunaSite;
   struct HudWorld {
     const GameSession& session;
     const GeneratedWorld& world;
@@ -59,6 +60,7 @@ namespace moppe::game {
     std::span<const std::string> route_place_names {};
     position_t home_base;
     const SkyReading& sky;
+    const SaunaSite* sauna = nullptr;
     const Scan* scan = nullptr;
     const Scanner* point_scan = nullptr;
     const WildfireSystem* wildfire = nullptr;

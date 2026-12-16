@@ -3463,7 +3463,7 @@ namespace moppe {
           const auto press = showing && st.prompt_key && !key.empty ()
                                ? st.prompt_act
                                : std::nullopt;
-          m_prompt_hit = PromptHit { *bounds, press };
+          m_prompt_hit = PromptHit { *bounds, press, showing && st.sauna_use };
         }
       }
     }

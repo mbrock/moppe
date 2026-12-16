@@ -87,27 +87,42 @@ namespace moppe::game {
     // Pick the actual uppermost split, carry it clear of the cradle and
     // push it beyond the kerb. It slides the last few centimetres alone.
     const int row = std::max (0, g.splits - 1);
-    const auto rack = at::wood + displacement (((row % 2) * 16 - 8) * mm,
-                                               (-252 + 88 * (row / 2)) * mm,
-                                               (187 * (row % 2) - 93) * mm);
+    const auto rack =
+      at::wood + at::split_slot (row % 2) +
+      displacement (0 * mm, (-252 + 88 * (row / 2)) * mm, 0 * mm);
     const auto charge =
-      at::stove + displacement (((g.logs % 2) * 16 - 8) * mm,
-                                (225 + 87 * (g.logs / 2)) * mm,
-                                (98 + 136 * (g.logs % 2)) * mm);
+      at::stove + at::fire_slot (g.logs % 2) +
+      displacement (0 * mm, (225 + 87 * (g.logs / 2)) * mm, 0 * mm);
     const auto pick = smoothstep (.81f, 1.18f, t);
-    const auto lift = smoothstep (1.18f, 1.48f, t);
-    const auto in = smoothstep (1.39f, impact, t);
+    const auto lift = smoothstep (1.18f, 1.44f, t);
+    const auto in = smoothstep (1.41f, impact, t);
     const auto back = smoothstep (impact - .13f, end - .84f, t);
-    const auto carry = displacement (1590 * mm, 383 * mm, -46 * mm);
-    const auto loose = rack + (carry - rack) * lift;
-    const auto log = loose + (charge - loose) * in;
+    // Draw the log lengthwise until both ends clear the willow cheeks.
+    // Keep its far end inside the arc of the open glass, then centre it
+    // in the aperture and settle it on the grate or the preceding tier.
+    const auto loose =
+      rack + (displacement (1536 * mm, 403 * mm, z_of (rack)) - rack) * lift;
+    const auto depth = z_of (rack) + (z_of (charge) - z_of (rack)) * in;
+    const auto align = band (237 * mm, 660 * mm, -depth);
+    const auto down = band (1.76f * u::s, g.contact (), g.age);
+    // Pull up before drawing in. At the bottom of the basket the near
+    // end needs to clear the raised heel before passing over the shin.
+    const auto raised =
+      y_of (loose) + (y_of (loose) - y_of (rack)) * .76f * (1.f - lift);
+    const auto log = displacement (lerp (x_of (loose), x_of (charge), align),
+                                   lerp (raised, y_of (charge), down),
+                                   depth);
     if (t >= 1.18f && t < impact)
       m.split = log;
-    const auto palm = displacement (-58 * mm, 57 * mm, 53 * mm);
+    // The closed fingers hang about 48 mm below the grip reference.
+    const auto palm = displacement (-58 * mm, 126 * mm, 28 * mm);
     auto hand = log + palm;
     if (z_of (hand) < -660 * mm)
       hand += displacement (0 * mm, 0 * mm, -660 * mm - z_of (hand));
     m.grip += (hand - m.grip) * (pick * (1.f - back));
+    // A quarter-metre arc clears the woven rim. The empty hand settles
+    // onto the crown before the log starts to slide out lengthwise.
+    m.grip += displacement (0 * mm, pick * (1.f - pick) * u::m, 0 * mm);
     return m;
   }
 }

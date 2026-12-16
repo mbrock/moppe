@@ -67,8 +67,18 @@ namespace moppe::game {
     position_t seat = position (Vec3 ());
     direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     position_t return_spot = position (Vec3 ());
-    // The upper bench has a foot ledge. Peers infer it from the site.
-    bool stepped = false;
+    // Peers infer the way into the seat from the same world geometry.
+    enum class Transfer : std::uint8_t {
+      ordinary,
+      ledge,
+      left_chair,
+      right_chair,
+      futon
+    };
+    Transfer transfer = Transfer::ordinary;
+    bool animated () const {
+      return kind != Kind::none && transfer != Transfer::ordinary;
+    }
   };
 
   // The camp as it stands; part of the session's copyable state.
@@ -157,12 +167,16 @@ namespace moppe::game {
     if (camp.place_rest.kind == PlaceRest::Kind::none)
       return 0.0f * proportion[mp_units::one];
     const seconds_t elapsed = seconds_between (now, camp.rest_time);
-    if (camp.place_rest.stepped) {
-      // The step, weight transfer and sit each have their own easing.
+    if (camp.place_rest.animated ()) {
+      using enum PlaceRest::Transfer;
+      const auto how = camp.place_rest.transfer;
+      // Reverse from the current pose, even halfway through settling.
+      const auto down = how == futon ? 3.45f : how == ledge ? 1.70f : 1.92f;
+      const auto up = how == futon ? 2.71f : how == ledge ? 1.30f : 1.45f;
       const auto phase = camp.resting
-                           ? scalar_value (elapsed / (1.70f * u::s))
+                           ? scalar_value (elapsed / (down * u::s))
                            : 1.f - camp.rest_progress.numerical_value_in (one) -
-                               scalar_value (elapsed / (1.30f * u::s));
+                               scalar_value (elapsed / (up * u::s));
       return std::clamp (phase, 0.f, 1.f) * proportion[one];
     }
     const proportion_t t =

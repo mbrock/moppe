@@ -114,8 +114,12 @@ MOPPE_TEST (sauna_landing_supports_a_walk_back_from_the_ladder_across_a_seam) {
   const auto porch = s.world (displacement (landing_x, {}, 3.f * u::m));
   const auto other = terrain::wrap (plan (porch), period);
   MOPPE_CHECK (s.floor (other, period).has_value ());
+  // The new changing room carries the same floor to the east wall.
+  const auto lobby = s.world (displacement (entry_x, {}, {}));
   MOPPE_CHECK (
-    !s.floor (plan (s.world (displacement (3.f * u::m, {}, {}))), period));
+    s.floor (terrain::wrap (plan (lobby), period), period).has_value ());
+  const auto outside = s.world (displacement (east + .1f * u::m, {}, {}));
+  MOPPE_CHECK (!s.floor (terrain::wrap (plan (outside), period), period));
   const auto start =
     displacement (.20f * u::m, {}, deck_end + s.landing - .62f * u::m);
   const auto feet = s.world (start);

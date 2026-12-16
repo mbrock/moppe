@@ -1,4 +1,5 @@
 #include <moppe/game/companion_codec.hh>
+#include <moppe/game/sauna_ladder.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_peers.hh>
 #include <moppe/game/sauna_seat.hh>
@@ -147,34 +148,147 @@ namespace moppe::game {
       bytes, [] (auto& io, auto& value) { visit_hands (io, value); });
   }
 
+  SaunaMotion SaunaMotion::capture (const SaunaRoom& room, link_time_t taken) {
+    SaunaMotion p { .taken = taken };
+    const auto& pack = room.pack;
+    if (pack.assigned ())
+      p.peg = std::uint8_t (pack.peg + 1);
+    if (room.climbing ()) {
+      p.kind = room.ladder == SaunaRoom::Traverse::up ? Kind::up : Kind::down;
+      p.age = room.travelled;
+    } else if (pack.moving ()) {
+      p.kind = pack.returning ? Kind::take : Kind::hang;
+      p.age = pack.returning ? SaunaPack::duration - pack.age : pack.age;
+    }
+    return p;
+  }
+
+  bool SaunaMotion::sample (link_time_t picture, SaunaRoom& visitor) const {
+    // Sender time is also the time of the interpolated feet. A repeated
+    // motion corrects the phase rather than starting again on arrival.
+    const auto elapsed = mp_units::value_cast<float> (picture - began ());
+    visitor.pack = {};
+    visitor.ladder = SaunaRoom::Traverse::off;
+    visitor.travelled = {};
+    if (peg && (kind != Kind::hang || elapsed >= seconds_t {})) {
+      visitor.pack.hang (peg - 1);
+      if (kind != Kind::hang)
+        visitor.pack.advance (SaunaPack::duration);
+      if (kind == Kind::take && elapsed >= seconds_t {})
+        visitor.pack.take ();
+      visitor.pack.advance (elapsed);
+    }
+    if ((kind == Kind::up || kind == Kind::down) && elapsed >= seconds_t {} &&
+        elapsed < sauna_ladder::duration) {
+      visitor.ladder =
+        kind == Kind::up ? SaunaRoom::Traverse::up : SaunaRoom::Traverse::down;
+      visitor.travelled = elapsed;
+    }
+    return visitor.climbing () || visitor.pack.assigned ();
+  }
+
+  static void visit_motion (auto& io, auto& p) {
+    using enum SaunaMotion::Kind;
+    std::uint32_t magic = 0x56504f4d; // MOPV
+    std::uint8_t version = 1;
+    io.fields (magic, version, p.world, p.player, p.taken, p.age, p.peg);
+    io.enum_byte (p.kind, std::uint8_t (down) + 1);
+    io.check (magic == 0x56504f4d && version == 1 && p.player &&
+              p.peg <= SaunaPack::count && p.age >= seconds_t {});
+    if (p.kind == still)
+      io.check (p.age == seconds_t {});
+    else if (p.kind == hang || p.kind == take)
+      io.check (p.peg && p.age < SaunaPack::duration);
+    else
+      io.check (p.age < sauna_ladder::duration);
+  }
+
+  std::vector<std::uint8_t> encode_motion (const SaunaMotion& p) {
+    return wire::encode_with (
+      p, [] (auto& io, auto& value) { visit_motion (io, value); }, 32);
+  }
+
+  std::optional<SaunaMotion>
+  decode_motion (std::span<const std::uint8_t> bytes) {
+    return wire::decode_with<SaunaMotion> (
+      bytes, [] (auto& io, auto& value) { visit_motion (io, value); });
+  }
+
+  bool SaunaCast::peg_taken (int index) const {
+    return index >= 0 && index < SaunaPack::count &&
+           m_packs[index].has_value ();
+  }
+
+  int SaunaCast::free_peg () const {
+    for (int i = 0; i < SaunaPack::count; ++i)
+      if (!peg_taken (i))
+        return i;
+    return -1;
+  }
+
   void SaunaCast::offer (std::uint64_t player,
                          const SaunaPerformance& pose,
                          const SaunaRoom& local,
                          const SaunaCast& previous) {
-    const bool stove = pose.stove.active ();
-    if (stove ? local.stove.active () : local.pouring ())
+    using namespace sauna_layout;
+    const auto& p = pose.feet;
+    if (x_of (p) < -half_width || x_of (p) > half_width + vestibule_width ||
+        abs (z_of (p)) > half_depth || y_of (p) < -.4f * u::m ||
+        y_of (p) > 4.6f * u::m)
       return;
-    auto& part = stove ? m_stove : m_dipper;
-    const auto& last = stove ? previous.m_stove : previous.m_dipper;
+    // A real hand action can lose arbitration without taking the pack
+    // off its peg. Conversely a contested hook cannot suppress a pour.
+    auto hands = pose;
+    if (pose.pack.assigned ()) {
+      const auto i = pose.pack.peg;
+      if (local.peg_taken (i) || peg_taken (i)) {
+        hands.pack = {};
+      } else {
+        auto parked = pose;
+        parked.dip = -1.f * u::s;
+        parked.stove = {};
+        parked.climb.reset ();
+        m_packs[i] = Part { player, parked };
+      }
+    }
+    if (pose.pack.moving () || !pose.handling ())
+      return;
     // Keep an object in the same hand while it moves. Break a tie on
     // first pickup by ID, independently of connection or packet order.
-    const auto rank = [&] (std::uint64_t id) {
-      return std::pair { !last || last->player != id, id };
+    const auto claim = [&] (bool reserved, auto& part, const auto& last) {
+      if (reserved)
+        return;
+      const auto rank = [&] (std::uint64_t id) {
+        return std::pair { !last || last->player != id, id };
+      };
+      if (!part || rank (player) < rank (part->player))
+        part = Part { player, hands };
     };
-    if (!part || rank (player) < rank (part->player))
-      part = Part { player, pose };
+    if (pose.climb)
+      claim (local.climbing (), m_ladder, previous.m_ladder);
+    else if (pose.stove.active ())
+      claim (local.stove.active (), m_stove, previous.m_stove);
+    else
+      claim (local.pouring (), m_dipper, previous.m_dipper);
   }
 
   const SaunaPerformance* SaunaCast::performing (std::uint64_t player) const {
+    if (m_ladder && m_ladder->player == player)
+      return &m_ladder->pose;
     if (m_dipper && m_dipper->player == player)
       return &m_dipper->pose;
     if (m_stove && m_stove->player == player)
       return &m_stove->pose;
+    for (const auto& pack : m_packs)
+      if (pack && pack->player == player)
+        return &pack->pose;
     return nullptr;
   }
 
   SaunaRoom SaunaCast::scene (const SaunaRoom& local) const {
     auto picture = local;
+    for (int i = 0; i < SaunaPack::count; ++i)
+      picture.occupied[i] = peg_taken (i);
     if (m_dipper)
       picture.dip = m_dipper->pose.dip;
     if (m_stove)
@@ -187,12 +301,12 @@ namespace moppe::game {
   struct SaunaWire {
     static bool tended (const Sauna& s) {
       return s.stack != Sauna::stack_capacity || s.splits != Sauna {}.splits ||
-             s.m_awake || s.burning () || s.door_open || !s.draft_open ||
-             s.ladles () != Sauna::bucket_capacity;
+             s.m_awake || s.burning () || s.entry_open || s.door_open ||
+             !s.draft_open || s.ladles () != Sauna::bucket_capacity;
     }
 
     static void visit (auto& io, auto& p) {
-      constexpr auto actions = std::uint8_t (SaunaAction::refill) + 1;
+      constexpr auto actions = std::uint8_t (SaunaAction::toggle_entry) + 1;
       std::uint32_t magic = 0x53504f4d;
       std::uint8_t version = 1;
       io.fields (magic, version, p.world, p.sequence, p.player, p.keeper);
@@ -206,7 +320,8 @@ namespace moppe::game {
       }
       auto& s = p.stove;
       io.fields (p.revision, s.stack, s.splits, s.m_ladles);
-      io.bit_flags (s.draft_open, s.door_open, s.m_awake, p.established);
+      io.bit_flags (
+        s.draft_open, s.door_open, s.m_awake, p.established, s.entry_open);
       const auto temperature = [&] (auto& t) {
         auto degrees = sauna_degrees (t);
         io.field (degrees);
@@ -270,7 +385,8 @@ namespace moppe::game {
 
   bool SaunaWish::perform (Sauna& s) const {
     // Two people reaching for the closed door both mean to open it.
-    if ((action == SaunaAction::toggle_door && s.door_open == open) ||
+    if ((action == SaunaAction::toggle_entry && s.entry_open == open) ||
+        (action == SaunaAction::toggle_door && s.door_open == open) ||
         (action == SaunaAction::toggle_draft && s.draft_open == open))
       return false;
     return s.apply (action);
@@ -322,8 +438,9 @@ namespace moppe::game {
     // simultaneous first uses can begin before either sees the other.
     SaunaWish wish { ++m_number,
                      action,
-                     action == SaunaAction::toggle_door ? s.door_open
-                                                        : s.draft_open,
+                     action == SaunaAction::toggle_entry  ? s.entry_open
+                     : action == SaunaAction::toggle_door ? s.door_open
+                                                          : s.draft_open,
                      now };
     if (m_local.size () == max_wishes) {
       m_established = true;
@@ -385,7 +502,9 @@ namespace moppe::game {
         } else if (r.cue && (!old || r.number > old->number)) {
           const auto action = SaunaAction (r.cue - 1);
           // A simultaneous reach for the same latch means one click.
-          if ((action != SaunaAction::toggle_door ||
+          if ((action != SaunaAction::toggle_entry ||
+               s.entry_open != p.stove.entry_open) &&
+              (action != SaunaAction::toggle_door ||
                s.door_open != p.stove.door_open) &&
               (action != SaunaAction::toggle_draft ||
                s.draft_open != p.stove.draft_open))

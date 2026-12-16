@@ -46,6 +46,7 @@ namespace moppe::game {
       return !burning () && m_wood > 0.f * u::kg;
     case SaunaAction::toggle_draft:
     case SaunaAction::toggle_door:
+    case SaunaAction::toggle_entry:
       return true;
     case SaunaAction::pour:
       return m_ladles > 0;
@@ -79,6 +80,9 @@ namespace moppe::game {
       break;
     case SaunaAction::toggle_draft:
       draft_open = !draft_open;
+      break;
+    case SaunaAction::toggle_entry:
+      entry_open = !entry_open;
       break;
     case SaunaAction::toggle_door:
       door_open = !door_open;
@@ -146,7 +150,8 @@ namespace moppe::game {
     const auto rising = m_plume * tick / (72.f * u::s);
     const auto settling = m_vapour * tick / (500.f * u::s);
     const auto escaping =
-      m_vapour * tick / (door_open ? 32.f * u::s : 750.f * u::s);
+      m_vapour * tick /
+      (door_open ? (entry_open ? 25.f : 39.f) * u::s : 750.f * u::s);
     m_plume -= rising;
     m_vapour += rising - settling - escaping;
     hiss -= hiss * tick / (19.f * u::s);
@@ -169,8 +174,9 @@ namespace moppe::game {
     // Buoyancy draws air through the high vent faster as the room heats.
     const auto excess =
       std::max (bench, sauna_celsius (85.f)) - sauna_celsius (85.f);
-    const auto vent = ((door_open ? 305.f : 45.f) * u::W / u::K) +
-                      excess * (2.f * u::W / u::K / u::K);
+    const auto vent =
+      ((door_open ? (entry_open ? 413.f : 305.f) : 45.f) * u::W / u::K) +
+      excess * (2.f * u::W / u::K / u::K);
     const auto high_loss = (bench - outside) * vent * tick;
     const auto low_loss =
       (air - outside) * ((door_open ? 338.f : 38.f) * u::W / u::K) * tick;

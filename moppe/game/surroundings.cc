@@ -425,7 +425,7 @@ namespace moppe::game {
         input.cycle_camera = cycle;
       } else {
         if (camp.place_rest.kind != PlaceRest::Kind::none) {
-          if (camp.place_rest.stepped) {
+          if (camp.place_rest.animated ()) {
             if (place_rest_load (camp, now) > proportion_t {}) {
               const bool cycle = input.cycle_camera;
               input = {};
@@ -1165,10 +1165,8 @@ namespace moppe::game {
     if (logic.m_total_time - camp.rest_time <= 0.8 * si::second)
       return;
     const auto now = logic.m_total_time;
-    const auto load =
-      camp.place_rest.kind == PlaceRest::Kind::bench && camp.place_rest.stepped
-        ? place_rest_load (camp, now)
-        : hammock_load (camp, now);
+    const auto load = camp.place_rest.animated () ? place_rest_load (camp, now)
+                                                  : hammock_load (camp, now);
     camp.rest_progress = 1.f * proportion[one] - load;
     camp.resting = false;
     camp.rest_time = logic.m_total_time;

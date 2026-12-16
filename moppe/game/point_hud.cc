@@ -267,6 +267,15 @@ namespace moppe::game {
     if (wheel.reading () || p.from_dial)
       return;
     const bool examining = wheel.sheet () && p.target.has_value ();
+    const auto& room = logic ().m_sauna;
+    const auto going =
+      m_places.sauna && room.destination && room.intent != SaunaIntent::none;
+    const bool handling = room.busy () || room.intent != SaunaIntent::none;
+    // A click can leave the pointer over an unrelated fixture after
+    // the camera settles. Show its name only once the player moves there.
+    const bool quiet = (handling || room.under_roof) && !p.pull.dragging &&
+                       hypot (p.x - p.last_x, p.y - p.last_y) < 3.f * u::pt &&
+                       p.age - p.mouse_time > .315f * u::s;
     const bool cursor = pointing () && p.hovering && !p.orbiting &&
                         !ui.using_gamepad &&
                         (p.pull.dragging || !ui.on_chart (p.x, p.y));
@@ -274,8 +283,9 @@ namespace moppe::game {
     const auto& line = logic ().m_fishing.line;
     const bool bite =
       !examining && line.phase == Line::Phase::biting && !line.from_boat;
-    if (!examining && (!pointing () || (!cursor && !trees && !bite &&
-                                        p.path.empty () && !p.lead)))
+    if (!examining && !going &&
+        (!pointing () ||
+         (!cursor && !trees && !bite && p.path.empty () && !p.lead)))
       return;
     const Lens lens (camera, r);
     const bool riding = logic ().m_doing.way == Doing::Way::driving;
@@ -285,17 +295,18 @@ namespace moppe::game {
       hypot (p.x - p.last_x, p.y - p.last_y) < 5.f * u::pt;
     const auto prompt =
       cursor && !trees && !held ? pointed_prompt () : std::nullopt;
-    const auto hit = examining ? p.target
-                     : cursor && !trees && !prompt && (!parked_cursor || held)
-                       ? point_target ()
-                       : std::nullopt;
+    const auto hit =
+      examining ? p.target
+      : cursor && !quiet && !trees && !prompt && (!parked_cursor || held)
+        ? point_target ()
+        : std::nullopt;
     if (cursor && !held) {
       if ((hit && hit->in_hand && hit->in_hand->refused) ||
           (hit && hit->ride != RideTap::go && p.age < p.exit_blocked_until))
         m_cursor_cue = CursorCue::blocked;
       else if ((hit &&
                 (hit->item || hit->in_hand || hit->ride != RideTap::go)) ||
-               (prompt && prompt->action))
+               (prompt && (prompt->action || prompt->sauna_use)))
         m_cursor_cue = CursorCue::choose;
     }
     auto& curves = ui.curves;
@@ -389,7 +400,7 @@ namespace moppe::game {
     const auto marked = hit && hit->in_hand && !hit->in_hand->refused
                           ? ui.prompt_hit ()
                           : std::nullopt;
-    if ((prompt && prompt->action) || marked) {
+    if ((prompt && (prompt->action || prompt->sauna_use)) || marked) {
       const auto& box = prompt ? prompt->box : marked->box;
       const auto y = box[3] - 1.f * u::pt;
       stroke (std::pair { box[0] + 7.f * u::pt, y },
@@ -610,6 +621,55 @@ namespace moppe::game {
           arrows (tip, direction_of (tangent), .9f * strength);
       }
     }
+    // A cabin route ends on the planks, sometimes a whole storey above
+    // the heightfield. Mark only the leg the walker has committed to.
+    if (going && !examining) {
+      const auto from = session ().subject_position ();
+      const auto end = terrain::nearest_image (
+        m_places.sauna->world (*room.destination), from, ground.period ());
+      const auto distance = length (plan (end) - plan (from));
+      if (distance > .16f * u::m) {
+        const auto alpha = smoothstep (.16f, .48f, meters_value (distance));
+        const auto phase =
+          scalar_value (fmod (p.age, .54f * u::s) / (.54f * u::s));
+        const auto radius = (.135f + .022f * phase) * u::m;
+        ring (end, radius, true, true, .84f * alpha * opacity[one]);
+        const auto trail = end - from;
+        const auto sample = [&] (meters_t behind) {
+          return lens.project (end - trail * scalar_value (behind / distance));
+        };
+        // Distance measured back from the waypoint keeps the stepping
+        // marks level when the walker brakes or turns in place.
+        for (auto lag = (.55f - phase * .275f) * u::m;
+             lag + .28f * u::m < distance;
+             lag += .275f * u::m) {
+          const auto tail = sample (lag + .044f * u::m);
+          const auto front = sample (lag);
+          if (!tail || !front)
+            continue;
+          const auto a = points_value (tail->first);
+          const auto b = points_value (tail->second);
+          const auto x = points_value (front->first);
+          const auto y = points_value (front->second);
+          const auto amount =
+            smoothstep (.23f, .58f, meters_value (lag)) *
+            smoothstep (.29f, .76f, meters_value (distance - lag));
+          curves.add_glow (a,
+                           b,
+                           (a + x) * .5f,
+                           (b + y) * .5f,
+                           x,
+                           y,
+                           .74f,
+                           1.32f,
+                           cream,
+                           .92f * amount,
+                           amber,
+                           .52f * amount,
+                           3.8f);
+        }
+      }
+    }
     const auto tip = held && hit;
     const auto confirmed =
       !p.path.empty () && !p.search.pending () &&
@@ -703,7 +763,7 @@ namespace moppe::game {
               (1.f - smoothstep (.42f, 1.f, t)) * opacity[one]);
       }
     }
-    if (!examining && !held && m_scan.pick (p.x, p.y)) {
+    if (!examining && !held && !room.under_roof && m_scan.pick (p.x, p.y)) {
       if (!curves.empty ())
         r.draw_hud_curves (curves);
       return;
@@ -828,7 +888,7 @@ namespace moppe::game {
                                                     target->second - p.y)))
                  : 1.f;
         if (fade > .01f)
-          ring (hit->at, radius, false, false, fade * opacity[one]);
+          ring (hit->at, radius, false, room.under_roof, fade * opacity[one]);
       }
     }
     if (!curves.empty ())

@@ -135,7 +135,7 @@ namespace moppe::game {
     SaunaModel sauna_model;
 
     void sauna_obstacles (mov::TrunkField&) const;
-    void barrier (mov::TrunkField&, bool closed) const;
+    void sauna_doors (mov::TrunkField&, bool entry, bool inner) const;
     void draw_sauna (render::Renderer&,
                      const FrameView&,
                      const SaunaRoom&,

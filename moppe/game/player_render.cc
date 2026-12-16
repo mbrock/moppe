@@ -173,7 +173,8 @@ namespace moppe::game {
                                       player.place_rest_load,
                                       player.gaze_yaw,
                                       player.gaze_pitch,
-                                      time),
+                                      time,
+                                      player.performance),
                     player.outfit);
       dl.pop ();
       const auto& f = direction_value (player.place_rest.forward);
@@ -230,7 +231,8 @@ namespace moppe::game {
           plan (beside), mov::mesh_contact (surface, plan (beside)).height);
         render_basket_set_down (dl, floor, way, player.basket);
       }
-    } else if (player.walker && !player.hide_walker && player.performance) {
+    } else if (player.walker && !player.hide_walker && player.performance &&
+               player.performance->handling ()) {
       auto local = *player.walker;
       local.position = {};
       const auto pose =
@@ -247,7 +249,8 @@ namespace moppe::game {
                      player.basket,
                      player.outfit,
                      walker_footing (ground, *player.walker),
-                     &blob);
+                     &blob,
+                     sauna_hook ({}, player.performance));
     }
 
     if (player.pick_base && player.walker && !player.basket.empty ())

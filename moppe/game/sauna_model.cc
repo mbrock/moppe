@@ -1,6 +1,8 @@
 #include <moppe/game/sauna_model.hh>
 
+#include <moppe/game/bastu_loft_model.hh>
 #include <moppe/game/bastu_model.hh>
+#include <moppe/game/bastu_wood_model.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/game/structure_shading.hh>
@@ -11,8 +13,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace moppe::game {
   namespace {
@@ -20,6 +24,83 @@ namespace moppe::game {
       namespace mp = mesh_primitives;
       namespace at = sauna_layout;
       using render::Prim;
+
+      // Only a changing quilt streams vertices. Both end poses live on
+      // the GPU. The two exports have the same cutting pattern so every
+      // stitch (including the contrast yarn) keeps its motion history.
+      struct Quilt {
+        render::IndexedMesh flat;
+        std::vector<render::Vertex> full, folded;
+        std::vector<std::uint16_t> corners;
+        explicit Quilt (int i) {
+          namespace loft = bastu_loft_model;
+          flat = model_mesh::prepare (i ? loft::quilt_right : loft::quilt_left);
+          auto lifted = model_mesh::prepare (i ? loft::quilt_right_sleep
+                                               : loft::quilt_left_sleep);
+          if (flat.vertices.size () != lifted.vertices.size () ||
+              flat.vertices.size () > 65535 || flat.indices != lifted.indices)
+            throw std::runtime_error ("Mismatched sauna quilt keyframes");
+          full = std::move (lifted.vertices);
+          folded = flat.vertices;
+          corners.assign (flat.indices.begin (), flat.indices.end ());
+          flat.indices.clear ();
+        }
+
+        bool draw (render::Renderer& renderer,
+                   const render::MeshTransform& frame,
+                   proportion_t load,
+                   std::uint64_t id) {
+          const auto phase = load.numerical_value_in (one);
+          // First sweep the lip towards the feet. Its centre rises with
+          // the knees and the hands draw it back over the shoulders.
+          const auto gather =
+            smoothstep (.157f, .409f, phase) - smoothstep (.597f, .941f, phase);
+          const auto lift = smoothstep (.325f, .855f, phase);
+          const auto tuck =
+            smoothstep (.392f, .612f, phase) - smoothstep (.612f, .81f, phase);
+          for (std::size_t n = 0; n < folded.size (); ++n) {
+            const auto& a = flat.vertices[n];
+            const auto& b = full[n];
+            auto& out = folded[n];
+            const auto to_foot = std::clamp ((.65f - a.pz) * .74f, 0.f, 1.f);
+            const auto along = gather * to_foot;
+            const auto raised = std::lerp (a.py, b.py, lift);
+            const auto height =
+              raised + along * (.048f + .024f * std::sin (a.pz * 30.f)) +
+              tuck * std::max (0.f, b.py - a.py) * .68f;
+            const auto p = frame.local.transform_point (
+              Vec3 (a.px, height, a.pz + .855f * along));
+            const Vec3 normal (std::lerp (a.nx, b.nx, lift),
+                               std::lerp (a.ny, b.ny, lift),
+                               std::lerp (a.nz, b.nz, lift));
+            const auto v = frame.local.transform_vector (normalized (
+              Vec3 (normal[0], normal[1], normal[2] * (1.f + 1.65f * gather))));
+            out.px = p[0];
+            out.py = p[1];
+            out.pz = p[2];
+            out.nx = v[0];
+            out.ny = v[1];
+            out.nz = v[2];
+            out.wind = static_cast<std::uint8_t> (
+              a.wind + (int (b.wind) - int (a.wind)) * lift + .5f);
+          }
+          return renderer.draw_deformed (
+            { folded, corners, flat.runs, frame.origin, 1u }, id);
+        }
+      };
+
+      bool move_quilt (render::Renderer& renderer,
+                       const render::MeshTransform& frame,
+                       int i,
+                       proportion_t load,
+                       std::uint64_t id) {
+        if (load <= .157f * proportion[one] || load >= .941f * proportion[one])
+          return false;
+        static constexpr int keys[2] = {};
+        auto& quilt = renderer.cached_resource<Quilt> (
+          &keys[i], [i] (auto&) { return Quilt (i); });
+        return quilt.draw (renderer, frame, load, id);
+      }
 
       // The joinery is dimensioned in millimetres. Everything goes into the
       // recorder in metres, relative to the floor, including the fittings.
@@ -376,48 +457,375 @@ namespace moppe::game {
           d.pop ();
         }
 
-        // Zero is the intact shell. The signed variants open only the two
-        // sides between the lens and the room, never the shadow caster.
-        void walls (int cut) {
+        // The three spaces have independent sight lines. The partition
+        // is the edge of the hot room. The ladder lands on its dry side.
+        void envelope (bool section) {
+          const auto top = section ? sill : 2390 * mm;
+          d.push ();
+          d.rotate (-90.f * u::deg, mp::world_up);
+          panel (-at::half_depth, at::half_depth, 0 * mm, top, at::half_width);
+          if (section)
+            cap (-1755 * mm, 1910 * mm, 2316 * mm, sill);
+          d.pop ();
+          constexpr auto left = at::entry_x - 470 * mm;
+          constexpr auto right = at::entry_x + 470 * mm;
+          if (!section) {
+            window_wall (at::lake, left);
+            panel (left, right, 2010 * mm, top, at::half_depth);
+            d.push ();
+            d.translate (at::shift_entry);
+            jambs ();
+            d.pop ();
+          } else {
+            panel (-2230 * mm, left, 0 * mm, top, at::half_depth);
+            cap (-2211 * mm, left, 1814 * mm, sill);
+            cap (right, 4400 * mm, 1814 * mm, sill);
+          }
+          panel (right, 4390 * mm, 0 * mm, top, at::half_depth);
+          board (-2424 * mm,
+                 0 * mm,
+                 1760 * mm,
+                 -2212 * mm,
+                 top + 6 * mm,
+                 1922 * mm,
+                 frame,
+                 8 * mm);
+          if (!section && !far)
+            pegs ();
+        }
+
+        void divider () {
+          // A true 100 mm CLT panel. The door opens away from the stove.
+          // Only the dry side has a stop, leaving the hot-side pull smooth.
+          d.push ();
+          d.rotate (90.f * u::deg, mp::world_up);
+          constexpr auto high = 2360 * mm;
+          const auto leaf = [&] (int a, int b, meters_t y, meters_t h) {
+            if (h <= y)
+              return;
+            board (a * mm, y, 2299 * mm, b * mm, h, 2329 * mm, lining);
+            board (a * mm, y, 2329 * mm, b * mm, h, 2369 * mm, heart);
+            board (a * mm, y, 2369 * mm, b * mm, h, 2399 * mm, pine);
+            const int count = std::max (1, (b - a + 81) / 137);
+            for (int i = 0; i < count; ++i) {
+              const auto x0 = (a + i * (b - a) / count) * mm;
+              const auto x1 = (a + (i + 1) * (b - a) / count) * mm;
+              board (x0, y, 2284 * mm, x1 - mm, h, 2300 * mm, lining);
+              board (x0, y, 2397 * mm, x1 - mm, h, 2413 * mm, pine);
+            }
+          };
+          leaf (-1740, -1450, 0 * mm, high);
+          leaf (-550, 1735, 0 * mm, high);
+          leaf (-1450, -550, 1990 * mm, high);
+          for (int s : { -1, 1 }) {
+            const auto x = (-1000 + s * 482) * mm;
+            board (x - 37 * mm,
+                   0 * mm,
+                   2255 * mm,
+                   x + 37 * mm,
+                   2045 * mm,
+                   2425 * mm,
+                   frame,
+                   6 * mm);
+            for (auto y : { 216 * mm, 1844 * mm })
+              peg (x, y, 2426 * mm);
+          }
+          board (-1542 * mm,
+                 1982 * mm,
+                 2255 * mm,
+                 -458 * mm,
+                 2056 * mm,
+                 2425 * mm,
+                 frame,
+                 6 * mm);
+          board (-1450 * mm,
+                 0 * mm,
+                 2248 * mm,
+                 -550 * mm,
+                 14 * mm,
+                 2431 * mm,
+                 heart);
+          d.pop ();
+        }
+
+        // A small round borrowed light, set into the inner door's frame.
+        void inner_door () {
+          d.push ();
+          d.translate (displacement (-22 * mm, 0 * mm, -458 * mm));
+          d.rotate (90.f * u::deg, mp::world_up);
+          constexpr auto high = 1968 * mm;
+          board (
+            -440 * mm, 41 * mm, -24 * mm, 440 * mm, 1170 * mm, 24 * mm, heart);
+          for (int i = 0; i < 7; ++i) {
+            const auto l = (i * 126 - 440) * mm;
+            board (l,
+                   41 * mm,
+                   -28 * mm,
+                   l + 124 * mm,
+                   1170 * mm,
+                   29 * mm,
+                   lining,
+                   4 * mm);
+          }
+          for (int s : { -1, 1 })
+            board (s * 399 * mm - 41 * mm,
+                   39 * mm,
+                   -38 * mm,
+                   s * 399 * mm + 41 * mm,
+                   high,
+                   39 * mm,
+                   pine,
+                   5 * mm);
+          board (
+            -365 * mm, 1630 * mm, -28 * mm, 365 * mm, high, 29 * mm, lining);
+          for (int s : { -1, 1 }) {
+            board (s * 295 * mm - 65 * mm,
+                   1170 * mm,
+                   -28 * mm,
+                   s * 295 * mm + 65 * mm,
+                   1630 * mm,
+                   29 * mm,
+                   lining);
+            for (int y : { 822, 1066 })
+              board (288 * mm,
+                     (y - 19) * mm,
+                     std::min (s * 92 * mm, 0 * mm),
+                     332 * mm,
+                     (y + 19) * mm,
+                     std::max (s * 92 * mm, 0 * mm),
+                     heart);
+            board (286 * mm,
+                   775 * mm,
+                   (s * 93 - 21) * mm,
+                   334 * mm,
+                   1114 * mm,
+                   (s * 93 + 21) * mm,
+                   aspen,
+                   10 * mm);
+          }
+          d.push ();
+          d.translate (displacement (0 * mm, 1400 * mm, 0 * mm));
+          bullseye (165 * mm, 230 * mm, 56 * mm, lining);
+          for (int s : { -1, 1 }) {
+            for (int j = 0; j < 32; ++j) {
+              d.push ();
+              d.rotate (j * mp::tau / 32, mp::axis_z);
+              d.material (.57f, .43f, .052f);
+              box (-20 * mm,
+                   154 * mm,
+                   s * 28 * mm - 10 * mm,
+                   20 * mm,
+                   187 * mm,
+                   s * 28 * mm + 10 * mm,
+                   brass);
+              if (j % 4 == 0)
+                peg (0 * mm, 171 * mm, s * 38 * mm);
+              d.pop ();
+            }
+          }
+          d.pop ();
+          for (int y : { 232, 1727 }) {
+            d.material (.58f, .35f, .082f);
+            box (-467 * mm,
+                 (y - 27) * mm,
+                 38 * mm,
+                 -229 * mm,
+                 (y + 27) * mm,
+                 50 * mm,
+                 iron);
+            mp::emit_cyl_y (d,
+                            -454 * mm,
+                            37 * mm,
+                            (y - 68) * mm,
+                            (y + 68) * mm,
+                            15 * mm,
+                            15 * mm,
+                            16,
+                            brass);
+          }
+          d.pop ();
+        }
+
+        void lobby () {
+          d.push ();
+          d.rotate (90.f * u::deg, mp::world_up);
+          panel (-at::half_depth, at::half_depth, 0 * mm, 2390 * mm, at::east);
+          d.pop ();
+          d.push ();
+          d.rotate (180.f * u::deg, mp::world_up);
+          panel (-4390 * mm, -2230 * mm, 0 * mm, 2390 * mm, at::half_depth);
+          d.pop ();
+          for (int x : { -2320, 2350, 4480 }) {
+            board ((x - 94) * mm,
+                   0 * mm,
+                   -1920 * mm,
+                   (x + 94) * mm,
+                   2390 * mm,
+                   -1708 * mm,
+                   frame,
+                   8 * mm);
+          }
+          if (far)
+            return;
+          d.push ();
+          d.translate (at::shift_hooks);
+          hooks ();
+          d.pop ();
+          d.push ();
+          d.translate (at::entry_lamp);
+          d.rotate (-90.f * u::deg, mp::world_up);
+          d.translate (-at::lamp);
+          fixture (true, false);
+          fixture (true, true);
+          d.pop ();
+        }
+
+        void stair () {
+          const radians_t pitch = libm::atan2 (785 * mm, 2460 * mm);
+          for (int s : { -1, 1 }) {
+            const auto z = (-405 + s * 373) * mm;
+            d.push ();
+            d.translate (displacement (3240 * mm, 0 * mm, z));
+            d.rotate (pitch, mp::axis_z);
+            board (-68 * mm,
+                   -8 * mm,
+                   -30 * mm,
+                   68 * mm,
+                   2730 * mm,
+                   30 * mm,
+                   frame,
+                   8 * mm);
+            d.pop ();
+            board (2308 * mm,
+                   2380 * mm,
+                   z - 32 * mm,
+                   2376 * mm,
+                   3200 * mm,
+                   z + 32 * mm,
+                   pine,
+                   7 * mm);
+            for (int i = 1; i <= 10; ++i) {
+              const auto x = (3240 - i * 78.5f) * mm;
+              mp::emit_cyl_z (d,
+                              x,
+                              (i * 246 - 20) * mm,
+                              z - 34 * mm,
+                              z + 34 * mm,
+                              12 * mm,
+                              12 * mm,
+                              10,
+                              iron,
+                              brass);
+            }
+          }
+          for (int i = 1; i <= 10; i++) {
+            const auto x = (3240 - i * 78.5f) * mm, y = i * 246 * mm;
+            board (x - 58 * mm,
+                   y - 42 * mm,
+                   -746 * mm,
+                   x + 58 * mm,
+                   y,
+                   -64 * mm,
+                   aspen,
+                   6 * mm);
+          }
+        }
+
+        void loft () {
+          // The 100 mm slab is the steamy room's inner ceiling.
+          for (int i = 0; i < 3; i++) {
+            const auto a = i == 0 ? 2360 : (i == 1 ? 2390 : 2430);
+            const auto b = i == 0 ? 2390 : (i == 1 ? 2430 : 2460);
+            board (-2240 * mm,
+                   a * mm,
+                   -1740 * mm,
+                   2360 * mm,
+                   b * mm,
+                   1740 * mm,
+                   i == 1 ? heart : pine,
+                   4 * mm);
+          }
           for (int s : { -1, 1 }) {
             d.push ();
             d.rotate (s * 90.f * u::deg, mp::world_up);
             panel (-at::half_depth,
                    at::half_depth,
-                   0 * mm,
-                   s == cut ? sill : 2390 * mm,
-                   at::half_width);
+                   2390 * mm,
+                   wall_plate,
+                   s < 0 ? at::half_width : at::east);
             d.pop ();
-            for (int back : { -1, 1 }) {
-              const auto x = s * 2355 * mm, z = back * 1855 * mm;
-              board (x - (s > 0 ? 145 : 67) * mm,
-                     0 * mm,
-                     z - 67 * mm,
-                     x + (s < 0 ? 145 : 67) * mm,
-                     s == cut && back == 1 ? sill : 2420 * mm,
-                     z + 67 * mm,
-                     frame,
-                     8 * mm);
-              if (!far) {
-                const auto ix = s * 2215 * mm, iz = back * 1715 * mm;
-                board (ix - 30 * mm,
-                       0 * mm,
-                       iz - 30 * mm,
-                       ix + 30 * mm,
-                       s == cut && back == 1 ? sill : 2340 * mm,
-                       iz + 30 * mm,
-                       heart);
-              }
-            }
           }
-          if (cut) {
-            panel (-2230 * mm, 1030 * mm, 0 * mm, sill, at::half_depth);
-            panel (1970 * mm, 2230 * mm, 0 * mm, sill, at::half_depth);
+          gable (false);
+          if (far)
             return;
+          for (int s : { -1, 1 }) {
+            const auto a = (s < 0 ? -1720 : 22) * mm;
+            const auto b = (s < 0 ? -863 : 1720) * mm;
+            for (int i = 0; i <= (s < 0 ? 4 : 8); i++) {
+              const auto z = a + i * (b - a) / (s < 0 ? 4 : 8);
+              board (2273 * mm,
+                     2455 * mm,
+                     z - 17 * mm,
+                     2308 * mm,
+                     3062 * mm,
+                     z + 17 * mm,
+                     heart);
+            }
+            board (2250 * mm,
+                   3058 * mm,
+                   a - 28 * mm,
+                   2332 * mm,
+                   3128 * mm,
+                   b + 28 * mm,
+                   pine,
+                   9 * mm);
           }
-          window_wall (at::lake, 1030 * mm);
-          panel (1970 * mm, 2230 * mm, 0 * mm, 2390 * mm, at::half_depth);
-          panel (1030 * mm, 1970 * mm, 2010 * mm, 2390 * mm, at::half_depth);
+          d.material (.45f, .48f, .05f);
+          mp::emit_cyl_y (d,
+                          1690 * mm,
+                          -1350 * mm,
+                          2455 * mm,
+                          4840 * mm,
+                          165 * mm,
+                          165 * mm,
+                          26,
+                          tar);
+          for (int y : { 2460, 2520, 3680, 4570 })
+            mp::emit_cyl_y (d,
+                            1690 * mm,
+                            -1350 * mm,
+                            y * mm,
+                            (y + 35) * mm,
+                            (y == 2460 ? 245 : 179) * mm,
+                            179 * mm,
+                            28,
+                            zinc);
+          // Crossed spindles protect the insulated chimney from loose bedding.
+          for (int x : { 1230, 2130 })
+            board ((x - 23) * mm,
+                   2460 * mm,
+                   -936 * mm,
+                   (x + 23) * mm,
+                   3080 * mm,
+                   -890 * mm,
+                   iron);
+          for (int y : { 2630, 2820, 3010 }) {
+            rod (displacement (1230 * mm, y * mm, -905 * mm),
+                 displacement (2130 * mm, y * mm, -905 * mm),
+                 12 * mm,
+                 12 * mm,
+                 iron);
+            rod (displacement (1230 * mm, y * mm, -905 * mm),
+                 displacement (1230 * mm, y * mm, -1710 * mm),
+                 12 * mm,
+                 12 * mm,
+                 iron);
+          }
+          d.push ();
+          d.translate (at::loft_lamp - at::lamp);
+          fixture (true, false);
+          fixture (true, true);
+          d.pop ();
         }
 
         // Two piles under each bearer. The outer pair support the
@@ -428,16 +836,13 @@ namespace moppe::game {
           box (-half_width,
                -225 * mm,
                -half_depth,
-               half_width,
+               east,
                -31 * mm,
                half_depth,
                ash);
-          for (int i = 0; i < 4; ++i) {
-            const auto x = (i == 0   ? -4370
-                            : i == 1 ? -2330
-                            : i == 2 ? -510
-                                     : 2340) *
-                           mm;
+          for (int i = 0; i < 5; ++i) {
+            constexpr int piles[] { -4370, -2330, -510, 2340, 4480 };
+            const auto x = piles[i] * mm;
             const auto end = x < porch_break ? porch_front : deck_end;
             const auto back = i ? -1900 * mm : 1910 * mm;
             board (x - 85 * mm,
@@ -515,7 +920,7 @@ namespace moppe::game {
           }
           // Leave a 3 mm shadow line between the boards. The knot
           // pattern and the gloss of each board are independent.
-          for (int i = 0; i < 32; ++i) {
+          for (int i = 0; i < 48; ++i) {
             const auto x = (i - 16) * 140 * mm;
             board (x,
                    -38 * mm,
@@ -686,97 +1091,269 @@ namespace moppe::game {
                    5 * mm);
         }
 
-        void roof () {
-          constexpr auto peak = 3450 * mm;
-          constexpr auto hip = 2720 * mm;
-          constexpr auto west = -4680 * mm;
+        // The visible roof, the shell of the loft and the lid of the
+        // hot room are independent. In particular we can remove the
+        // roof for a view up the ladder without losing the floor above.
+        static constexpr auto ridge = 850 * mm;
+        static constexpr auto peak = 4980 * mm;
+        static constexpr auto wall_plate = 3120 * mm;
+        static constexpr auto eave = 357 * mm;
+
+        // A circular through-opening. Rays at 45 degrees land exactly on
+        // the corners of the square recess. No coplanar board behind glass.
+        void bullseye (meters_t radius,
+                       meters_t outer,
+                       meters_t thickness,
+                       DisplayColor timber) {
+          const int count = far ? 12 : 48;
+          for (int s : { -1, 1 }) {
+            const auto face = s * thickness / 2;
+            d.material (0, .58f, .04f);
+            d.set_texture (far ? nullptr : spruce, !far);
+            d.normal (s < 0 ? -mp::axis_z : mp::axis_z);
+            d.begin (Prim::Quads);
+            for (int i = 0; i < count; ++i) {
+              const auto vertex = [&] (int n, bool outside) {
+                const auto a = mp::tau * n / count;
+                const auto c = libm::cos (a), t = libm::sin (a);
+                const auto r = outside
+                                 ? outer / std::max (std::abs (c), std::abs (t))
+                                 : radius;
+                d.color (s > 0 ? timber : lining);
+                d.uv (meters_value (r * t) / .86f,
+                      meters_value (r * c) / 2.92f);
+                d.vertex (displacement (r * c, r * t, face));
+              };
+              vertex (i, false);
+              vertex (i, true);
+              vertex (i + s, true);
+              vertex (i + s, false);
+            }
+            d.end ();
+            d.set_texture (nullptr);
+          }
+          const auto before = d.state ();
+          d.state ().blend = d.state ().glass = true;
+          d.state ().depth_write = false;
+          const bool marine = radius == 315 * mm;
+          if (marine)
+            radius = 300 * mm;
+          d.push ();
+          if (marine)
+            d.translate (displacement (0 * mm, 0 * mm, -20 * mm));
+          d.material (0, .085f, .47f);
+          d.begin (Prim::Triangles);
+          for (int s : { -1, 1 }) {
+            d.normal (s > 0 ? mp::axis_z : -mp::axis_z);
+            d.color ({ .41f, .60f, .72f },
+                     (s > 0 ? .31f : .16f) * proportion[one]);
+            for (int i = 0; i < count; ++i) {
+              d.vertex (displacement_t {});
+              for (int n : { i, i + s }) {
+                const auto a = mp::tau * n / count;
+                d.vertex (displacement (
+                  radius * libm::cos (a), radius * libm::sin (a), 0 * mm));
+              }
+            }
+          }
+          d.end ();
+          d.pop ();
+          d.state (before);
+        }
+
+        // Fill the two rakes board by board, keeping the porthole clear.
+        void gable (bool lake) {
+          const int s = lake ? 1 : -1;
+          const auto face = s * at::half_depth;
+          const auto span = at::east + at::half_width;
+          const int courses = far ? 6 : 46;
+          const auto pitch = span / courses;
+          const auto top = [] (meters_t x) {
+            const auto run =
+              x < ridge ? ridge + at::half_width : at::east - ridge;
+            return peak -
+                   (peak - wall_plate) * scalar_value (abs (x - ridge) / run);
+          };
+          const auto light = -500 * mm;
+          const auto low = 3320 * mm;
+          const auto square = 370 * mm;
+          for (int i = 0; i < courses; ++i) {
+            const auto a = -at::half_width + i * pitch;
+            const auto b = a + pitch;
+            const auto h = top (a), k = top (b);
+            const auto make = [&] (meters_t l,
+                                   meters_t r,
+                                   meters_t lower,
+                                   meters_t yl,
+                                   meters_t yr) {
+              if (r <= l || std::min (yl, yr) <= lower)
+                return;
+              const auto dark =
+                .925f + .146f * sample (i + 19).numerical_value_in (one);
+              const auto edge = std::min ((r - l) / 4, 5 * mm);
+              d.set_texture (far ? nullptr : spruce, !far);
+              d.material (0, .71f, .045f);
+              d.begin (Prim::Quads);
+              for (int side : { -1, 1 }) {
+                const auto colour = side < 0 ? lining : bark;
+                const auto z = face - (side < 0 ? s * 140 : 0) * mm;
+                const auto plank = [&] (meters_t x0,
+                                        meters_t x1,
+                                        meters_t y0,
+                                        meters_t y1,
+                                        int f0,
+                                        int f1) {
+                  d.normal (direction_of (displacement (
+                    s * (f1 - f0) * mm, 0 * mm, s * side * (x1 - x0))));
+                  const auto point = [&] (meters_t x, meters_t y, int f) {
+                    d.color (scale_display (
+                      colour, (f ? .58f : dark) * scale_factor[one]));
+                    d.uv (meters_value (x) / .86f,
+                          meters_value (y + (i % 7) * 157 * mm) / 2.92f);
+                    d.vertex (displacement (x, y, z - s * side * f * mm));
+                  };
+                  if (s * side > 0) {
+                    point (x0, lower, f0);
+                    point (x1, lower, f1);
+                    point (x1, y1, f1);
+                    point (x0, y0, f0);
+                  } else {
+                    point (x1, lower, f1);
+                    point (x0, lower, f0);
+                    point (x0, y0, f0);
+                    point (x1, y1, f1);
+                  }
+                };
+                if (far)
+                  plank (l, r, yl, yr, 0, 0);
+                else {
+                  plank (l, l + edge, yl, yl, 6, 0);
+                  plank (l + edge, r - edge, yl, yr, 0, 0);
+                  plank (r - edge, r, yr, yr, 0, 6);
+                }
+              }
+              d.end ();
+              d.set_texture (nullptr);
+            };
+            const auto base = 2375 * mm;
+            if (b <= light - square || a >= light + square) {
+              make (a, b, base, h, k);
+              continue;
+            }
+            const auto l = std::max (a, light - square);
+            const auto r = std::min (b, light + square);
+            make (a, l, base, h, top (l));
+            make (l, r, base, low - square, low - square);
+            make (l, r, low + square, top (l), top (r));
+            make (r, b, base, top (r), k);
+          }
+          d.push ();
+          d.translate (displacement (light, low, s * 1830 * mm));
+          if (!lake)
+            d.rotate (180.f * u::deg, mp::world_up);
+          bullseye (315 * mm, square, 140 * mm, bark);
+          d.pop ();
           for (int dir : { -1, 1 }) {
-            const bool front = dir == 1;
-            const radians_t pitch = (front ? 14.75f : -24.f) * u::deg;
-            const auto end = (front ? 4010 : -2260) * mm / libm::cos (pitch);
+            const auto width =
+              dir < 0 ? ridge + at::half_width : at::east - ridge;
+            const radians_t pitch = libm::atan2 (peak - wall_plate, width);
+            const auto length = width / libm::cos (pitch);
             d.push ();
-            d.translate (displacement (0 * mm, peak, 0 * mm));
+            d.translate (displacement (ridge, peak, s * 1768 * mm));
+            d.rotate (-dir * pitch, mp::axis_z);
+            const auto end = dir * (length + 92 * mm);
+            board (std::min (0 * mm, end),
+                   -109 * mm,
+                   -102 * mm,
+                   std::max (0 * mm, end),
+                   71 * mm,
+                   102 * mm,
+                   frame,
+                   8 * mm);
+            d.pop ();
+          }
+        }
+
+        void roof () {
+          // A separate lean-to keeps the old car seats out of the rain.
+          // The high end fits under the sill of the upper round light.
+          constexpr auto west = -4680 * mm;
+          constexpr auto east = 4880 * mm;
+          d.push ();
+          d.translate (displacement (0 * mm, 2925 * mm, 1810 * mm));
+          d.rotate (13.f * u::deg, mp::axis_x);
+          pan (west, east, 0 * mm, 2115 * mm);
+          board (west, -135 * mm, 2095 * mm, east, -3 * mm, 2130 * mm, frame);
+          d.material (.63f, .48f, .07f);
+          box (west - 17 * mm,
+               -45 * mm,
+               2125 * mm,
+               east + 17 * mm,
+               7 * mm,
+               2143 * mm,
+               tar);
+          d.pop ();
+          for (int s : { -1, 1 }) {
+            const auto run = s < 0 ? ridge + at::half_width : at::east - ridge;
+            const radians_t pitch = libm::atan2 (peak - wall_plate, run);
+            const auto end = (run + eave) / libm::cos (pitch);
+            d.push ();
+            d.translate (displacement (ridge, peak + 186 * mm, 0 * mm));
+            d.rotate (s * 90.f * u::deg, mp::world_up);
             d.rotate (pitch, mp::axis_x);
-            pan (-hip, hip, std::min (0 * mm, end), std::max (0 * mm, end));
-            if (front)
-              pan (west, -hip, 1675 * mm / libm::cos (pitch), end);
-            const auto left = front ? west : -hip;
-            board (left,
+            pan (-2260 * mm, 2260 * mm, -18 * mm, end);
+            board (-2265 * mm,
                    -168 * mm,
-                   end - 23 * mm,
-                   hip,
-                   -2 * mm,
-                   end + 23 * mm,
+                   end - 29 * mm,
+                   2265 * mm,
+                   2 * mm,
+                   end + 17 * mm,
                    frame,
                    6 * mm);
             d.material (.67f, .41f, .065f);
-            box (left - 22 * mm,
-                 -33 * mm,
-                 end - 34 * mm,
-                 hip + 20 * mm,
-                 8 * mm,
-                 end + 34 * mm,
+            box (-2270 * mm,
+                 -46 * mm,
+                 end + 14 * mm,
+                 2270 * mm,
+                 7 * mm,
+                 end + 31 * mm,
                  tar);
-            d.pop ();
-          }
-          // The upper walls close the gables under the two different
-          // pitches. The same solid roof occludes sunlight in cutaway.
-          for (int s : { -1, 1 }) {
-            d.push ();
-            d.rotate (s * 90.f * u::deg, mp::world_up);
-            const int strips = far ? 1 : 7;
-            for (int i = 0; i < strips; ++i) {
-              const auto low = (2381 + i * 1021 / strips) * mm;
-              const auto high = (2381 + (i + 1) * 1021 / strips) * mm;
-              const auto x0 = [&] (meters_t y) {
-                return -std::min (1900 * mm,
-                                  (3402 * mm - y) * (s == 1 ? 3.79f : 2.246f));
-              };
-              const auto x1 = [&] (meters_t y) {
-                return std::min (1900 * mm,
-                                 (3402 * mm - y) * (s == 1 ? 2.246f : 3.79f));
-              };
-              d.set_texture (far ? nullptr : spruce, !far);
-              d.material (0.f, .69f, 0);
-              d.normal (mp::axis_z);
-              d.begin (Prim::Quads);
-              const auto vertex = [&] (meters_t x, meters_t h) {
-                d.uv (meters_value (h), meters_value (x) / 2.92f);
-                d.color (scale_display (
-                  bark, (h == low ? .77f : 1.f) * scale_factor[one]));
-                d.vertex (displacement (x, h, at::half_width));
-              };
-              vertex (x0 (low), low);
-              vertex (x1 (low), low);
-              vertex (x1 (high), high);
-              vertex (x0 (high), high);
-              d.end ();
-              d.set_texture (nullptr);
+            for (auto z : { -2190 * mm, 2190 * mm }) {
+              board (z - 50 * mm,
+                     -214 * mm,
+                     -23 * mm,
+                     z + 50 * mm,
+                     -54 * mm,
+                     end,
+                     frame,
+                     6 * mm);
             }
             d.pop ();
           }
-          panel (-2400 * mm, 2400 * mm, 2388 * mm, 2895 * mm, 1900 * mm);
-          d.push ();
-          d.rotate (180.f * u::deg, mp::world_up);
-          panel (-2400 * mm, 2400 * mm, 2388 * mm, 2555 * mm, 1900 * mm);
-          d.pop ();
-          box (-2750 * mm,
-               peak - 25 * mm,
-               -74 * mm,
-               2750 * mm,
-               peak + 32 * mm,
-               74 * mm,
+          board (ridge - 84 * mm,
+                 peak - 120 * mm,
+                 -2260 * mm,
+                 ridge + 84 * mm,
+                 peak + 140 * mm,
+                 2260 * mm,
+                 heart);
+          box (ridge - 112 * mm,
+               peak + 126 * mm,
+               -2280 * mm,
+               ridge + 112 * mm,
+               peak + 220 * mm,
+               2280 * mm,
                tar);
           post (-4370 * mm, 3495 * mm, 1, 2390 * mm);
           post (-4370 * mm, 2030 * mm, 1, 2780 * mm);
-          post (2350 * mm, 3450 * mm, -1, 2450 * mm);
-          // The front rail spans the two posts. Its exposed ends show
-          // the end grain and a weather check. A short set of mortised
-          // lookouts projects from the wall above the window.
+          post (4490 * mm, 3450 * mm, -1, 2420 * mm);
+          // Break up a long span while keeping the route from the
+          // landing, the log block and the double door clear.
+          post (1570 * mm, 3450 * mm, -1, 2420 * mm);
           board (-4610 * mm,
                  2210 * mm,
                  3385 * mm,
-                 2610 * mm,
+                 4770 * mm,
                  2402 * mm,
                  3590 * mm,
                  frame,
@@ -784,61 +1361,36 @@ namespace moppe::game {
           board (-4610 * mm,
                  2545 * mm,
                  1936 * mm,
-                 2610 * mm,
+                 4770 * mm,
                  2765 * mm,
                  2124 * mm,
                  frame,
                  10 * mm);
-          board (-2440 * mm,
-                 2325 * mm,
-                 -1970 * mm,
-                 2440 * mm,
-                 2476 * mm,
-                 -1780 * mm,
-                 frame,
-                 6 * mm);
           if (!far) {
-            for (const auto x : { -4370 * mm, -2310 * mm, 0 * mm, 2350 * mm }) {
+            for (const auto x :
+                 { -4370 * mm, -2310 * mm, 0 * mm, 2350 * mm, 4490 * mm }) {
               d.push ();
               d.translate (displacement (x, 2861 * mm, 1830 * mm));
-              d.rotate (14.75f * u::deg, mp::axis_x);
+              d.rotate (13.f * u::deg, mp::axis_x);
               board (-76 * mm,
-                     -152 * mm,
-                     -110 * mm,
+                     -139 * mm,
+                     -21 * mm,
                      76 * mm,
-                     19 * mm,
-                     2260 * mm,
-                     heart,
-                     9 * mm);
-              d.pop ();
-            }
-            // Line the ceiling with wood. Shadows still see the room as
-            // closed while the visitor looks through its cut planes.
-            box (-2260 * mm,
-                 2338 * mm,
-                 -1800 * mm,
-                 2260 * mm,
-                 2390 * mm,
-                 1800 * mm,
-                 lining);
-            for (const auto z : { -1630 * mm, -580 * mm, 520 * mm, 1630 * mm })
-              board (-2240 * mm,
-                     2210 * mm,
-                     z - 46 * mm,
-                     2240 * mm,
-                     2342 * mm,
-                     z + 46 * mm,
+                     -6 * mm,
+                     2135 * mm,
                      heart,
                      6 * mm);
+              d.pop ();
+            }
           }
           d.push ();
           d.translate (at::flue);
           d.material (.55f, .52f, .02f);
-          const int sides = far ? 8 : 20;
+          const int sides = far ? 10 : 28;
           mp::emit_cyl_y (d,
                           0 * mm,
                           0 * mm,
-                          -1370 * mm,
+                          -1100 * mm,
                           -15 * mm,
                           133 * mm,
                           133 * mm,
@@ -847,9 +1399,9 @@ namespace moppe::game {
           mp::emit_cyl_y (d,
                           0 * mm,
                           0 * mm,
-                          -1260 * mm,
-                          -1020 * mm,
-                          214 * mm,
+                          -1030 * mm,
+                          -734 * mm,
+                          240 * mm,
                           144 * mm,
                           sides,
                           zinc);
@@ -945,7 +1497,7 @@ namespace moppe::game {
         void door (bool section) {
           // Keep the pivot at the origin of the rigid leaf mesh.
           d.push ();
-          d.translate (-at::hinge);
+          d.translate (at::shift_entry - at::hinge);
           d.material (0, .78f, 0);
           box (1037 * mm,
                20 * mm,
@@ -1762,70 +2314,20 @@ namespace moppe::game {
           d.pop ();
         }
 
-        // A birch round and its two halves share the same sawn section.
-        void billet (bool split, bool charred) {
-          const auto r = 88 * mm;
-          const auto len = 191 * mm;
-          d.material (0, .83f, 0);
-          const auto bark = charred ? ash : silver;
-          const auto end = charred ? heart : aspen;
-          const auto point = [&] (int i, meters_t radius, meters_t z) {
-            const auto a = i * mp::tau / 16;
-            return displacement (
-              radius * libm::cos (a), radius * libm::sin (a), z);
+        void birch_log (const model_mesh::Mesh& log) {
+          using namespace bastu_wood_model;
+          const model_mesh::ReliefPaint materials[] {
+            { paint_chalk, spruce, mp::axis_z },
+            { paint_silver, spruce, mp::axis_z },
+            { paint_lichen, spruce, mp::axis_z },
+            { paint_fibre, spruce, mp::axis_z },
+            { paint_straw, spruce, mp::axis_z },
+            { paint_sap, end_grain },
+            { paint_flesh, end_grain },
+            { paint_pith, end_grain },
+            { paint_knot, end_grain },
           };
-          d.begin (Prim::Quads);
-          const int sides = split ? 8 : 16;
-          for (int i = 0; i < sides; i++) {
-            const auto a = point (i, r, 0 * mm), b = point (i + 1, r, 0 * mm);
-            const auto light =
-              (.79f + sample (i + 14).numerical_value_in (one) * .37f);
-            d.color (scale_display (i % 3 ? bark : (charred ? iron : aspen),
-                                    light * scale_factor[one]));
-            d.normal (direction_of (a + b));
-            d.vertex (point (i, r, -len));
-            d.vertex (point (i + 1, r, -len));
-            d.vertex (point (i + 1, r, len));
-            d.vertex (point (i, r, len));
-            for (int s : { -1, 1 }) {
-              d.normal (s == 1 ? mp::axis_z : -mp::axis_z);
-              const auto j = i + (s > 0 ? 1 : 0), k = i + (s < 0 ? 1 : 0);
-              auto band =
-                [&] (meters_t outside, meters_t inside, DisplayColor col) {
-                  d.color (col);
-                  d.vertex (point (k, outside, s * len));
-                  d.vertex (point (j, outside, s * len));
-                  d.vertex (point (j, inside, s * len));
-                  d.vertex (point (k, inside, s * len));
-                };
-              band (r, r - 9 * mm, charred ? iron : heart);
-              if (!split && s == 1) {
-                band (r - 9 * mm, 54 * mm, aspen);
-                band (54 * mm, 51 * mm, pine);
-                band (51 * mm, 23 * mm, { .87f, .655f, .44f });
-              }
-            }
-          }
-          if (split) {
-            d.normal (-mp::world_up);
-            d.color (end);
-            d.vertex (displacement (-r, 0 * mm, -len));
-            d.vertex (displacement (r, 0 * mm, -len));
-            d.vertex (displacement (r, 0 * mm, len));
-            d.vertex (displacement (-r, 0 * mm, len));
-          }
-          d.end ();
-          for (int s : { -1, 1 }) {
-            d.normal (s == 1 ? mp::axis_z : -mp::axis_z);
-            const bool cut = !split && s == 1;
-            d.color (cut ? pine : end);
-            d.begin (Prim::TriangleFan);
-            d.vertex (displacement (0 * mm, 0 * mm, s * len));
-            for (int i = 0; i <= sides; i++)
-              d.vertex (point (
-                s == 1 ? i : sides - i, cut ? 23 * mm : r - 9 * mm, s * len));
-            d.end ();
-          }
+          model_mesh::record (d, log, false, nullptr, materials);
         }
 
         void stores () {
@@ -1912,47 +2414,6 @@ namespace moppe::game {
               d.end ();
               d.pop ();
             }
-          }
-          d.pop ();
-          if (far) {
-            box (-1800 * mm,
-                 141 * mm,
-                 1950 * mm,
-                 -1040 * mm,
-                 690 * mm,
-                 2360 * mm,
-                 pine);
-            return;
-          }
-          d.push ();
-          d.translate (at::wood);
-          d.material (.46f, .55f, 0);
-          box (-225 * mm,
-               -282 * mm,
-               -207 * mm,
-               225 * mm,
-               -252 * mm,
-               207 * mm,
-               iron);
-          for (int s : { -1, 1 }) {
-            const auto z = s * 200 * mm;
-            for (int j : { -1, 1 }) {
-              const auto x = j * 185 * mm;
-              box (x - 10 * mm,
-                   -360 * mm,
-                   z - 9 * mm,
-                   x + 10 * mm,
-                   244 * mm,
-                   z + 9 * mm,
-                   iron);
-            }
-            box (-194 * mm,
-                 224 * mm,
-                 z - 9 * mm,
-                 194 * mm,
-                 244 * mm,
-                 z + 9 * mm,
-                 brass);
           }
           d.pop ();
         }
@@ -2260,6 +2721,44 @@ namespace moppe::game {
           }
         }
 
+        // Cabin-space pieces. The two coarser bed meshes include their
+        // covers. Keep each fine quilt independent of its sleeper.
+        enum class LoftDetail { close, middle, distant };
+
+        void loft_beds (LoftDetail level) {
+          namespace loft = bastu_loft_model;
+          model_mesh::record (d,
+                              level == LoftDetail::close    ? loft::beds
+                              : level == LoftDetail::middle ? loft::beds_mid
+                                                            : loft::beds_far);
+        }
+
+        void loft_port (LoftDetail level) {
+          namespace loft = bastu_loft_model;
+          model_mesh::record (d,
+                              level == LoftDetail::close    ? loft::port
+                              : level == LoftDetail::middle ? loft::port_mid
+                                                            : loft::port_far);
+        }
+
+        void dry_gear (LoftDetail level) {
+          namespace loft = bastu_loft_model;
+          if (level == LoftDetail::distant) {
+            model_mesh::record (d, loft::dry_gear_far);
+            return;
+          }
+          const model_mesh::ReliefPaint materials[] {
+            { loft::paint_seat, grain, mp::axis_x },
+            { loft::paint_rack, spruce, mp::axis_x },
+            { loft::paint_slat, spruce, mp::axis_x },
+            { loft::paint_bearer, grain, mp::axis_z },
+            { loft::paint_leg, grain, mp::world_up },
+          };
+          const auto& mesh =
+            level == LoftDetail::close ? loft::dry_gear : loft::dry_gear_mid;
+          model_mesh::record (d, mesh, false, nullptr, materials);
+        }
+
         void porch_furniture () {
           using namespace bastu_model;
           if (far) {
@@ -2376,112 +2875,18 @@ namespace moppe::game {
           }
         }
 
-        void reveal (int cut) {
-          const auto low = sill, high = 2420 * mm;
-          board (1030 * mm,
-                 -40 * mm,
-                 1722 * mm,
-                 1970 * mm,
-                 10 * mm,
-                 1940 * mm,
-                 silver);
-          for (const auto x : { 980 * mm, 2020 * mm })
-            board (x - 49 * mm,
-                   0 * mm,
-                   1709 * mm,
-                   x + 49 * mm,
-                   low,
-                   1930 * mm,
-                   frame);
-          cap (-2211 * mm, 1031 * mm, 1814 * mm, low);
-          cap (1970 * mm, 2211 * mm, 1814 * mm, low);
-          cap (-2211 * mm, 2211 * mm, -1814 * mm, high);
-          board (-2230 * mm,
-                 2321 * mm,
-                 -1918 * mm,
-                 2230 * mm,
-                 high,
-                 -1701 * mm,
-                 heart);
-          for (int s : { -1, 1 }) {
-            d.push ();
-            d.rotate (s * 90.f * u::deg, mp::world_up);
-            const auto head = s == cut ? low : high;
-            if (s != cut)
-              board (-1900 * mm,
-                     2321 * mm,
-                     2214 * mm,
-                     1900 * mm,
-                     head,
-                     2414 * mm,
-                     heart);
-            cap ((s == cut && s < 0 ? -1710 : -1920) * mm,
-                 (s == cut && s > 0 ? 1710 : 1920) * mm,
-                 2316 * mm,
-                 head);
-            d.pop ();
-          }
-          // Retain a solid end cap on the exposed rear corner.
-          const auto x = cut * 2316 * mm;
-          board (x - 104 * mm,
-                 0 * mm,
-                 -1876 * mm,
-                 x + 103 * mm,
-                 high,
-                 -1714 * mm,
-                 heart);
-          board (x - 106 * mm,
-                 high - 2 * mm,
-                 -1921 * mm,
-                 x + 106 * mm,
-                 high + 34 * mm,
-                 -1710 * mm,
-                 frame);
-          d.push ();
-          d.translate (at::stove);
-          d.material (.56f, .44f, 0);
-          mp::emit_cyl_y (d,
-                          0 * mm,
-                          -230 * mm,
-                          2360 * mm,
-                          2390 * mm,
-                          114 * mm,
-                          114 * mm,
-                          24,
-                          zinc);
-          mp::emit_cyl_y (d,
-                          0 * mm,
-                          -230 * mm,
-                          2389 * mm,
-                          2392 * mm,
-                          90 * mm,
-                          90 * mm,
-                          24,
-                          iron);
-          d.pop ();
-        }
-
-        void shell (int cut) {
-          walls (cut);
-          if (cut)
-            reveal (cut);
-          else {
-            jambs ();
-            roof ();
-            if (!far)
-              fixture (false, false);
-          }
-          if (!far && cut >= 0)
-            pegs ();
-          if (!far && cut <= 0) {
-            hooks ();
-            shield ();
-          }
+        void shell () {
+          envelope (false);
+          roof ();
+          gable (true);
+          if (!far)
+            fixture (false, false);
         }
 
         void room () {
           floor ();
           back_wall ();
+          lobby ();
           stores ();
           porch_furniture ();
           if (far)
@@ -2551,7 +2956,17 @@ namespace moppe::game {
     m_ladder = retain ();
     shop.far = true;
     shop.room ();
-    shop.shell (0);
+    shop.shell ();
+    shop.loft ();
+    using Detail = bath::Joinery::LoftDetail;
+    shop.loft_port (Detail::distant);
+    shop.d.push ();
+    shop.d.translate (displacement (-1.f * u::m, {}, {}));
+    shop.d.rotate (180.f * u::deg, bath::mp::world_up);
+    shop.loft_port (Detail::distant);
+    shop.d.pop ();
+    shop.loft_beds (Detail::distant);
+    shop.dry_gear (Detail::distant);
     m_exterior = retain ();
     shop.far = false;
     const int first = shop.cuts;
@@ -2576,31 +2991,58 @@ namespace moppe::game {
     model_mesh::record (shop.d, bastu_model::linen);
     m_linen = retain ();
     // Retain a row at each fill level. Only the top row may be
-    // incomplete, so the whole outdoor stack takes three draws.
-    const auto rows = [&] (auto& meshes, bool split, bool charred) {
-      using bath::mm;
+    // incomplete. The stack, cradle and firebox keep their slot positions
+    // as the close meshes give way to the distant ones.
+    namespace log = bastu_wood_model;
+    namespace slots = sauna_layout;
+    m_carrier = model_mesh::bake (renderer, log::carrier);
+    m_carrier_far = model_mesh::bake (renderer, log::carrier_far);
+    const auto row = [&] (auto& meshes, auto emit) {
       for (int i = 0; i < static_cast<int> (meshes.size ()); i++) {
         shop.d.push ();
-        if (split) {
-          const auto z = charred ? (136 * i + 98) * mm : (187 * i - 93) * mm;
-          shop.d.translate (displacement ((i * 16 - 8) * mm, 0 * mm, z));
-          shop.d.rotate (90.f * u::deg, bath::mp::world_up);
-          if (charred)
-            shop.d.scale (.77f, 1.f, 1.f);
-        } else {
-          shop.d.translate (displacement (
-            (i * 190 - 285) * mm, 0 * mm, (i * 23 % 37 - 18) * mm));
-          shop.d.rotate ((i * 47.f) * u::deg, bath::mp::axis_z);
-        }
-        shop.billet (split, charred);
+        emit (i);
         shop.d.pop ();
+        shop.d.batch_static_materials ();
         meshes[i] = renderer.create_mesh (shop.d);
       }
       shop.d.clear ();
     };
-    rows (m_rounds, false, false);
-    rows (m_splits, true, false);
-    rows (m_charge, true, true);
+    constexpr std::array rounds {
+      log::round_a, log::round_b, log::round_c, log::round_b
+    };
+    constexpr std::array splits { log::split_a, log::split_b };
+    for (bool far : { false, true }) {
+      row (far ? m_rounds_far : m_rounds, [&] (int i) {
+        using bath::mm;
+        shop.d.translate (
+          displacement ((i * 190 - 285) * mm, 0 * mm, (i * 23 % 37 - 18) * mm));
+        if (i == 3)
+          shop.d.rotate (180.f * u::deg, bath::mp::world_up);
+        if (far)
+          model_mesh::record (shop.d, log::round_far);
+        else
+          shop.birch_log (rounds[i]);
+      });
+      row (far ? m_charge_far : m_charge, [&] (int i) {
+        shop.d.translate (slots::fire_slot (i));
+        shop.d.rotate ((i ? -90.f : 90.f) * u::deg, bath::mp::world_up);
+        model_mesh::record (shop.d, far ? log::charge_far : log::charge);
+      });
+    }
+    for (int side : { 0, 1 }) {
+      shop.birch_log (splits[side]);
+      m_held[side] = retain ();
+      row (side ? m_reversed : m_splits, [&] (int i) {
+        shop.d.translate (slots::split_slot (i));
+        shop.d.rotate ((side == i ? 90.f : -90.f) * u::deg, bath::mp::world_up);
+        shop.birch_log (splits[i]);
+      });
+    }
+    row (m_splits_far, [&] (int i) {
+      shop.d.translate (slots::split_slot (i));
+      shop.d.rotate ((i ? -90.f : 90.f) * u::deg, bath::mp::world_up);
+      model_mesh::record (shop.d, log::split_far);
+    });
     shop.ladle ();
     m_dipper = retain ();
     shop.water ();
@@ -2609,14 +3051,41 @@ namespace moppe::game {
     // Keep the entire interior, its crevice shading, and its motion IDs
     // intact as the camera crosses the threshold. Only the envelope swaps.
     const int before = shop.cuts;
-    for (int i = 0; i < 2; i++) {
-      shop.cuts = before;
-      shop.shell (i ? 1 : -1);
-      m_reveal[i] = retain ();
-    }
+    shop.envelope (true);
+    m_reveal = retain ();
     shop.cuts = before;
-    shop.shell (0);
+    shop.shell ();
     m_shell = retain ();
+    shop.loft ();
+    m_upper = retain ();
+    shop.loft_port (Detail::close);
+    m_brass = retain ();
+    shop.loft_port (Detail::middle);
+    m_port = retain ();
+    shop.dry_gear (Detail::close);
+    m_dry_gear = retain ();
+    shop.dry_gear (Detail::middle);
+    m_dry_gear_mid = retain ();
+    shop.loft_beds (Detail::middle);
+    m_middle = retain ();
+    shop.loft_beds (Detail::close);
+    m_bedding = retain ();
+    for (unsigned i = 0; i < 2; ++i) {
+      for (int j = 0; j < 2; ++j) {
+        namespace loft = bastu_loft_model;
+        const auto& left = j ? loft::quilt_left_sleep : loft::quilt_left;
+        const auto& right = j ? loft::quilt_right_sleep : loft::quilt_right;
+        m_covers[i][j] =
+          renderer.create_indexed_mesh (model_mesh::prepare (i ? right : left));
+      }
+    }
+    shop.divider ();
+    shop.shield ();
+    m_divider = retain ();
+    shop.inner_door ();
+    m_inner = retain ();
+    shop.stair ();
+    m_stair = retain ();
     shop.room ();
     StructureShading::record (
       renderer,
@@ -2681,6 +3150,19 @@ namespace moppe::game {
       place (far ? m_landing_far : m_landing, shift (p), 16 + i);
       tip += at::landing_step;
     }
+    const bool detailed = !far && distance < 18.f * u::m;
+    const auto& rounds = detailed ? m_rounds : m_rounds_far;
+    // Turn intact rows as a unit so the stack shows both sawn ends and
+    // the worn side of each log without giving up the three row draws.
+    for (int i = 0, n = std::min (pose.rounds, 12); n > 0; i++, n -= 4) {
+      const auto at_row =
+        at::stack + along (bath::mp::world_up, (176 * i - 141) * mm);
+      const auto turn =
+        i == 0 ? Mat4 {}
+               : Mat4::rotation (180.f * u::deg,
+                                 i == 1 ? Vec3 (0, 1, 0) : Vec3 (1, 0, 0));
+      place (rounds[std::min (n, 4) - 1], shift (at_row) * turn, 6 + i);
+    }
     if (far) {
       renderer.draw_mesh_at (*m_exterior, frame, base ? base + 15 : 0);
       return;
@@ -2692,33 +3174,60 @@ namespace moppe::game {
     const auto yaw = [] (radians_t angle) {
       return Mat4::rotation (angle, Vec3 (0, 1, 0));
     };
-    const auto angle =
-      at::swing * std::clamp (pose.door.numerical_value_in (one), 0.f, 1.f);
     const bool section = base && pose.cutaway;
+    constexpr auto full = 1.f * proportion[one];
+    const auto reveal = section ? pose.uncover : proportion_t {};
+    const auto ceiling =
+      reveal * (1.f - pose.upstairs.numerical_value_in (one));
+    const auto entry =
+      shift (at::hinge) * yaw (at::swing * pose.entry.numerical_value_in (one));
+    const auto inner = shift (at::inner_hinge) *
+                       yaw (-at::swing * pose.door.numerical_value_in (one));
+    const auto fade =
+      [&] (const auto& mesh, Mat4 local, int id, proportion_t t) {
+        if (t < full)
+          renderer.draw_mesh_at (*mesh,
+                                 { frame.local * local, frame.origin, t },
+                                 base ? base + id : 0);
+      };
+    fade (m_shell, {}, 24, reveal);
+    if (pose.lamp)
+      fade (m_lights, {}, 2, reveal);
+    fade (m_door, entry, 1, reveal);
     if (section) {
-      place (m_reveal[pose.cut_right ? 1 : 0], {}, 25);
-      if (pose.uncover < 1.f * proportion[one]) {
-        const auto fade = [&] (const auto& mesh, Mat4 local, int id) {
-          renderer.draw_mesh_at (
-            *mesh,
-            { frame.local * local, frame.origin, pose.uncover },
-            base + id);
-        };
-        fade (m_shell, {}, 24);
-        if (pose.lamp)
-          fade (m_lights, {}, 2);
-        fade (m_door, shift (at::hinge) * yaw (angle), 1);
+      place (m_reveal, {}, 25);
+      place (m_cut_door, entry, 26);
+    }
+    fade (m_upper, {}, 32, ceiling);
+    const auto near = section || (base && distance < 22.f * u::m);
+    // The pair of portlights straddles the cut. The lake one leaves
+    // with the roof. Its twin over the pillows stays with the loft.
+    fade (near ? m_brass : m_port, {}, 38, reveal);
+    const auto aft =
+      shift (displacement (-1000 * mm, {}, {})) * yaw (180.f * u::deg);
+    fade (near ? m_brass : m_port, aft, 45, ceiling);
+    if (near) {
+      fade (m_bedding, {}, 39, ceiling);
+      for (int i = 0; i < 2; ++i) {
+        if (section && ceiling <= proportion_t {} &&
+            bath::move_quilt (
+              renderer, frame, i, pose.sleeping[i], base + 40 + i))
+          continue;
+        const auto sleeping = pose.sleeping[i] >= .5f * proportion[one];
+        fade (m_covers[i][sleeping], {}, 40 + i, ceiling);
       }
     } else {
-      place (m_shell, {}, 24);
+      fade (m_middle, {}, 42, ceiling);
     }
+    place (m_divider, {}, 33);
+    place (m_inner, inner, 34);
+    place (m_stair, {}, 37);
+    place (near ? m_dry_gear : m_dry_gear_mid, {}, 44);
     renderer.draw_mesh_at (*m_room, frame, base);
-    if (!section || !pose.cut_right) {
-      if (!pose.occupied[2])
-        place (m_cap, {}, 30);
-      if (!pose.occupied[3])
-        place (m_linen, {}, 31);
-    }
+    if (!pose.occupied[2])
+      place (m_cap, shift (at::shift_hooks), 30);
+    if (!pose.occupied[3])
+      place (m_linen, shift (at::shift_hooks), 31);
     if (section || distance < 10.f * u::m) {
       const auto pivot = shift (at::thermometer);
       place (m_needle,
@@ -2736,17 +3245,13 @@ namespace moppe::game {
         renderer.draw_world_labels (marks);
       }
     }
-    place (section ? m_cut_door : m_door,
-           shift (at::hinge) * yaw (angle),
-           section ? 26 : 1);
-    if (pose.lamp && !section)
-      place (m_lights, {}, 2);
     const auto fire = stove_motion (pose.stove);
     place (m_hatch, shift (at::hatch_hinge) * yaw (fire.hatch), 27);
-    if (fire.split)
-      place (m_splits[0],
-             shift (*fire.split + displacement (8 * mm, 0 * mm, 93 * mm)),
-             28);
+    if (fire.split) {
+      const int top = std::max (0, pose.stove.splits - 1);
+      const auto turn = (top / 2 % 2 == top % 2 ? 90.f : -90.f) * u::deg;
+      place (m_held[top % 2], shift (*fire.split) * yaw (turn), 28);
+    }
     if (fire.tinder)
       place (m_tinder, shift (fire.grip), 29);
     const auto vent = displacement (
@@ -2765,26 +3270,20 @@ namespace moppe::game {
     }
     if (pose.dipper)
       place (m_dipper, shift (at::dipper) * yaw (90.f * u::deg), 5);
-    auto stack = [&] (const auto& rows,
-                      int n,
-                      const displacement_t& at,
-                      meters_t y0,
-                      meters_t rise,
-                      int id) {
-      const int count = static_cast<int> (rows.size ());
-      for (int i = 0; n > 0; i++, n -= count) {
-        const auto up = along (bath::mp::world_up, y0 + i * rise);
-        place (rows[std::min (n, count) - 1], shift (at + up), id + i);
-      }
-    };
-    stack (
-      m_rounds, std::min (pose.rounds, 12), at::stack, -141 * mm, 176 * mm, 6);
-    stack (m_splits,
-           std::min (pose.splits - (fire.split ? 1 : 0), 8),
-           at::wood,
-           -252 * mm,
-           88 * mm,
-           9);
-    stack (m_charge, std::min (pose.logs, 4), at::stove, 225 * mm, 87 * mm, 13);
+    // Only the visible close pass needs the individual willow strips.
+    place (base && detailed ? m_carrier : m_carrier_far, shift (at::wood), 43);
+    const int splits = std::min (pose.splits - (fire.split ? 1 : 0), 8);
+    for (int i = 0, n = splits; n > 0; i++, n -= 2) {
+      const auto& row = !detailed ? m_splits_far
+                        : i % 2   ? m_reversed
+                                  : m_splits;
+      const auto up = along (bath::mp::world_up, (88 * i - 252) * mm);
+      place (row[std::min (n, 2) - 1], shift (at::wood + up), 9 + i);
+    }
+    const auto& charge = detailed ? m_charge : m_charge_far;
+    for (int i = 0, n = std::min (pose.logs, 4); n > 0; i++, n -= 2) {
+      const auto up = along (bath::mp::world_up, (225 + 87 * i) * mm);
+      place (charge[std::min (n, 2) - 1], shift (at::stove + up), 13 + i);
+    }
   }
 }

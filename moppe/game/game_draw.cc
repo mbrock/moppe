@@ -212,7 +212,8 @@ namespace moppe {
                                                sitting,
                                                camp.gaze_yaw,
                                                camp.gaze_pitch,
-                                               frame.lighting.time));
+                                               frame.lighting.time,
+                                               pour ? &*pour : nullptr));
       } else if (actors.walker && pour) {
         figure::cast_shadow (
           r,
@@ -628,7 +629,12 @@ namespace moppe {
         undergrowth, frame.camera.position, m_places.layout.period);
       if (const auto& hut = m_places.sauna) {
         floors.add (
-          hut->at, hut->forward, 2.6f * u::m, 2.8f * u::m, {}, .825f * u::m);
+          hut->world (displacement (1.08f * u::m, meters_t {}, meters_t {})),
+          hut->forward,
+          3.74f * u::m,
+          2.8f * u::m,
+          {},
+          .825f * u::m);
         floors.add (
           hut->world (displacement (-2.55f * u::m, meters_t {}, 2.96f * u::m)),
           hut->forward,

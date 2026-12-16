@@ -292,6 +292,24 @@ namespace moppe::game {
       case SaunaOffer::left:
       case SaunaOffer::right:
         return "Porch chair";
+      case SaunaOffer::stairs:
+        return "Loft ladder";
+      case SaunaOffer::futon_left:
+        return "Wool blanket";
+      case SaunaOffer::futon_right:
+        return "Blue quilt";
+      case SaunaOffer::rack:
+        return "Coat pegs";
+      case SaunaOffer::bag:
+        return "Rucksack";
+      case SaunaOffer::lobby:
+        return "Changing room";
+      case SaunaOffer::hot_room:
+        return "Hot room" + temperature ();
+      case SaunaOffer::landing:
+        return "Sleeping loft";
+      case SaunaOffer::partition:
+        return "Hot room door";
       case SaunaOffer::sill:
         return "Sauna door";
       case SaunaOffer::block:
@@ -443,33 +461,51 @@ namespace moppe::game {
       using enum SaunaIntent;
       using W = WheelAction;
       switch (intent) {
+      case climb_up:
+        return { W::ladder, "Climb up" };
+      case climb_down:
+        return { W::ladder, "Climb down" };
+      case sleep_left:
+        return { W::blanket, "Red blanket" };
+      case sleep_right:
+        return { W::quilt, "Blue quilt" };
+      case hang_pack:
+        return { W::pack, "Hang pack" };
+      case fetch_pack:
+        return { W::pack, "Take pack" };
+      case bathe:
+        return { W::sauna, "Enter sauna" };
+      case cool:
+        return { W::approach, "Cool off" };
       case enter:
         return { W::sauna, "Go inside" };
       case leave:
         return { W::approach, "Step outside" };
+      case open_inner:
       case open:
-        return { W::door, "Open the door" };
+        return { W::door, "Open door" };
+      case close_inner:
       case close:
-        return { W::door, "Close the door" };
+        return { W::door, "Close door" };
       case light:
-        return { W::flame, "Light the stove" };
+        return { W::flame, "Light stove" };
       case feed:
         return { W::log, "Add a log" };
       case split:
         return { W::log, "Split wood" };
       case bank:
-        return { W::draft, "Dampen the fire" };
+        return { W::draft, "Bank fire" };
       case draw:
-        return { W::draft, "Open the vent" };
+        return { W::draft, "Open vent" };
       case pour:
-        return { W::ladle, "Pour on the stones" };
+        return { W::ladle, "Pour water" };
       case refill:
-        return { W::canteen, "Refill the bucket" };
+        return { W::canteen, "Fill bucket" };
       case sit:
-        return { W::rest, "Sit in the warmth" };
+        return { W::chair, "Sit down" };
       case left_seat:
       case right_seat:
-        return { W::rest, "Sit by the water" };
+        return { W::chair, "Sit outside" };
       case rise:
         return { W::approach, "Get up" };
       case none:
@@ -481,8 +517,14 @@ namespace moppe::game {
     Thread tend (const SaunaOffer& room) {
       ActionSheet sheet;
       sheet.title = name_of (subject);
-      for (unsigned i = 0; i < room.count; ++i)
-        sheet.options.push_back (sauna_option (room.options[i]));
+      for (unsigned i = 0; i < room.count; ++i) {
+        auto choice = sauna_option (room.options[i]);
+        if (room.fixture != SaunaOffer::landing &&
+            (room.options[i] == SaunaIntent::sleep_left ||
+             room.options[i] == SaunaIntent::sleep_right))
+          choice.label = "Sleep here";
+        sheet.options.push_back (std::move (choice));
+      }
       sheet.options.push_back (sauna_option (SaunaIntent::none));
       auto question = menu.present (std::move (sheet));
       const auto reply =

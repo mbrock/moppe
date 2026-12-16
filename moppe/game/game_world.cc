@@ -498,7 +498,7 @@ namespace moppe {
         m_trunk_field.append_trunks (m_places.railway.piers ());
         m_trunk_field.append_boxes (m_places.railway.platforms ());
         m_places.sauna_obstacles (m_trunk_field);
-        m_places.barrier (m_trunk_field, true);
+        m_places.sauna_doors (m_trunk_field, true, true);
         return;
       }
       std::vector<mov::Trunk> obstacles;

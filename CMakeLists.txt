@@ -777,6 +777,8 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/sauna_site.cc
   moppe/game/sauna_model.cc
   moppe/game/sauna_fx.cc
+  moppe/game/sauna_pack.cc
+  moppe/game/sauna_ladder.cc
   moppe/game/sauna_pour.cc
   moppe/game/sauna_seat.cc
   moppe/game/sauna_view.cc
@@ -1400,7 +1402,9 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/atmosphere_test.cc
     tests/game/sauna_test.cc
     tests/game/sauna_site_test.cc
+    tests/game/sauna_pack_test.cc
     tests/game/sauna_pour_test.cc
+    tests/game/sauna_ladder_test.cc
     tests/game/sauna_seat_test.cc
     tests/game/sauna_fx_test.cc
     tests/game/sauna_peers_test.cc

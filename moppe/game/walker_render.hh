@@ -6,6 +6,7 @@
 #include <moppe/game/outfit.hh>
 #include <moppe/render/draw.hh>
 
+#include <optional>
 #include <span>
 
 namespace moppe::game {
@@ -20,7 +21,8 @@ namespace moppe::game {
                       std::span<const MushroomSite> basket = {},
                       Outfit outfit = Outfit::blue_jacket,
                       Footing footing = {},
-                      BlobShadow* shadow = nullptr);
+                      BlobShadow* shadow = nullptr,
+                      std::optional<AvatarSkeleton::Pack> hanging = {});
 
   // One cap leaving the moss and dropping into the basket.
   void render_pick (render::DrawList& draw,

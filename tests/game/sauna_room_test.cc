@@ -1,5 +1,7 @@
 #include <moppe/game/interaction.hh>
+#include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_room.hh>
+#include <moppe/game/sauna_site.hh>
 
 #include <tests/test.hh>
 
@@ -9,11 +11,14 @@ using namespace moppe::game;
 MOPPE_TEST (sauna_controls_address_the_object_the_visitor_chose) {
   using A = SaunaIntent;
   Sauna s;
-  const auto outside = sauna_offer (SaunaOffer::sill, s, false, false);
+  const auto outside =
+    sauna_offer (SaunaOffer::sill, s, SaunaArea::outside, false);
   MOPPE_CHECK (outside.offers (A::enter) && outside.offers (A::open));
   MOPPE_CHECK (!outside.offers (A::close));
-  MOPPE_CHECK (!sauna_offer (SaunaOffer::stove, s, false, false).count);
-  MOPPE_CHECK (!sauna_offer (SaunaOffer::block, s, true, false).count);
+  MOPPE_CHECK (
+    !sauna_offer (SaunaOffer::stove, s, SaunaArea::outside, false).count);
+  MOPPE_CHECK (
+    !sauna_offer (SaunaOffer::block, s, SaunaArea::hot, false).count);
   Interaction play;
   play.show (outside);
   auto door = play.current ();
@@ -25,9 +30,10 @@ MOPPE_TEST (sauna_controls_address_the_object_the_visitor_chose) {
   MOPPE_CHECK (play.outcome ()->kind == Decision::sauna);
   MOPPE_CHECK (play.outcome ()->intent == A::open);
   // A second visitor opened it during our approach.
-  s.apply (SaunaAction::toggle_door);
+  s.apply (SaunaAction::toggle_entry);
   MOPPE_CHECK (!sauna_action (play.outcome ()->intent, s));
-  const auto inside = sauna_offer (SaunaOffer::sill, s, true, false);
+  const auto inside =
+    sauna_offer (SaunaOffer::sill, s, SaunaArea::lobby, false);
   MOPPE_CHECK (inside.offers (A::close) && inside.offers (A::leave));
 
   play.show (inside);
@@ -38,11 +44,60 @@ MOPPE_TEST (sauna_controls_address_the_object_the_visitor_chose) {
   MOPPE_CHECK (play.outcome ()->kind == Decision::cancel);
 }
 
+MOPPE_TEST (a_stick_reaches_each_room_without_an_aimed_cursor) {
+  using A = SaunaIntent;
+  SaunaRoom room;
+  const auto choices = [&] (SaunaArea where) {
+    room.area = where;
+    const auto use = room.use (sauna_layout::inner_sill, {}, true);
+    MOPPE_CHECK (use.label && use.intent == A::none);
+    return sauna_offer (use.fixture, room.heat, where, false);
+  };
+  const auto foyer = choices (SaunaArea::lobby);
+  MOPPE_CHECK (foyer.offers (A::bathe) && foyer.offers (A::leave) &&
+               foyer.offers (A::climb_up));
+  const auto cold = choices (SaunaArea::hot);
+  MOPPE_CHECK (cold.offers (A::sit) && cold.offers (A::light) &&
+               cold.offers (A::cool) && cold.offers (A::pour) &&
+               cold.offers (A::bank) && cold.offers (A::feed));
+  MOPPE_CHECK (room.heat.apply (SaunaAction::light));
+  const auto hot = choices (SaunaArea::hot);
+  MOPPE_CHECK (!hot.offers (A::light) && hot.offers (A::pour));
+  for (int i = 0; i < Sauna::bucket_capacity; ++i)
+    MOPPE_CHECK (room.heat.apply (SaunaAction::pour));
+  const auto empty = choices (SaunaArea::hot);
+  MOPPE_CHECK (empty.offers (A::refill) && !empty.offers (A::pour));
+  const auto loft = choices (SaunaArea::loft);
+  MOPPE_CHECK (loft.offers (A::sleep_left) && loft.offers (A::sleep_right) &&
+               loft.offers (A::climb_down));
+  Interaction play;
+  play.show (loft);
+  const auto beds = play.current ();
+  MOPPE_CHECK (beds && beds->options[0].icon.kind == WheelAction::blanket);
+  MOPPE_CHECK (beds->options[1].icon.kind == WheelAction::quilt);
+  MOPPE_CHECK (play.answer (beds, 1));
+  MOPPE_CHECK (play.outcome ()->intent == A::sleep_right);
+  for (const auto& actions : { cold, hot, empty, foyer, loft }) {
+    play.show (actions);
+    const auto sheet = play.current ();
+    MOPPE_CHECK (sheet && sheet->options.size () == actions.count + 1);
+    ActionWheel wheel;
+    wheel.offer (sheet, true);
+    for (int i = 0; i < wheel.count (); ++i) {
+      wheel.stick ({}, {});
+      wheel.stick (libm::cos (wheel.angle (i)) * control_signal[one],
+                   libm::sin (wheel.angle (i)) * control_signal[one]);
+      MOPPE_CHECK (wheel.index () == i);
+    }
+    play.withdraw ();
+  }
+}
+
 MOPPE_TEST (sauna_heat_and_fuel_determine_the_wedges_on_the_dial) {
   using A = SaunaIntent;
   Sauna heat;
   auto stove = [&] {
-    return sauna_offer (SaunaOffer::stove, heat, true, false);
+    return sauna_offer (SaunaOffer::stove, heat, SaunaArea::hot, false);
   };
   MOPPE_CHECK (stove ().offers (A::light));
   MOPPE_CHECK (stove ().offers (A::feed) && stove ().offers (A::bank));
@@ -56,11 +111,12 @@ MOPPE_TEST (sauna_heat_and_fuel_determine_the_wedges_on_the_dial) {
   for (int i = 0; i < Sauna::bucket_capacity; ++i)
     MOPPE_CHECK (heat.apply (SaunaAction::pour));
   MOPPE_CHECK (!stove ().offers (A::pour));
+  MOPPE_CHECK (sauna_offer (SaunaOffer::pail, heat, SaunaArea::hot, false)
+                 .offers (A::refill));
   MOPPE_CHECK (
-    sauna_offer (SaunaOffer::pail, heat, true, false).offers (A::refill));
-  MOPPE_CHECK (!sauna_offer (SaunaOffer::stove, heat, true, true).count);
-  MOPPE_CHECK (
-    sauna_offer (SaunaOffer::bench, heat, true, true).offers (A::rise));
+    !sauna_offer (SaunaOffer::stove, heat, SaunaArea::hot, true).count);
+  MOPPE_CHECK (sauna_offer (SaunaOffer::bench, heat, SaunaArea::hot, true)
+                 .offers (A::rise));
 }
 
 MOPPE_TEST (sauna_water_commits_once_at_contact_even_across_a_long_frame) {
@@ -131,17 +187,42 @@ MOPPE_TEST (sauna_lens_recedes_without_a_zoom_bump_at_the_door) {
   MOPPE_CHECK (height (tall) * .6f >= height (open));
 }
 
+MOPPE_TEST (the_porch_keeps_both_chairs_and_the_door_in_reach) {
+  namespace at = sauna_layout;
+  for (const auto aspect : { .47f, 1.f, 1.33f, 1.6f, 16.f / 9, 2.4f }) {
+    for (int i = 0; i <= 20; ++i) {
+      const auto lens = sauna_lens ({ .approach = (.05f * i) * proportion[one],
+                                      .aspect = aspect * aspect_ratio[one] });
+      const auto aim = direction_value (direction_of (lens.focus - lens.eye));
+      const auto right = normalized (cross (aim, Vec3 (0, 1, 0)));
+      const auto above = cross (right, aim);
+      const auto half = lens.lens * .5f;
+      const auto slope = libm::sin (half) / libm::cos (half);
+      for (auto target : { sauna_chairs ()[0].cushion,
+                           sauna_chairs ()[1].cushion,
+                           at::handle,
+                           at::block }) {
+        const auto d = displacement_value (target - lens.eye);
+        const auto height = dot (d, aim) * slope;
+        MOPPE_CHECK (std::abs (dot (d, right)) < height * aspect * .82f);
+        MOPPE_CHECK (std::abs (dot (d, above)) < height * .82f);
+      }
+    }
+  }
+}
+
 MOPPE_TEST (sauna_each_salvaged_seat_has_a_distinct_action) {
   Sauna heat;
   using F = SaunaOffer;
   using I = SaunaIntent;
   for (const auto side : { F::left, F::right }) {
-    const auto take = sauna_offer (side, heat, false, false);
+    const auto take = sauna_offer (side, heat, SaunaArea::outside, false);
     MOPPE_CHECK (take.count == 1);
     MOPPE_CHECK (take.offers (side == F::left ? I::left_seat : I::right_seat));
-    MOPPE_CHECK (!sauna_offer (side, heat, true, false).count);
-    MOPPE_CHECK (sauna_offer (side, heat, false, true).offers (I::rise));
-    MOPPE_CHECK (!sauna_offer (F::bench, heat, false, true).count);
+    MOPPE_CHECK (!sauna_offer (side, heat, SaunaArea::hot, false).count);
+    MOPPE_CHECK (
+      sauna_offer (side, heat, SaunaArea::outside, true).offers (I::rise));
+    MOPPE_CHECK (!sauna_offer (F::bench, heat, SaunaArea::outside, true).count);
   }
   SaunaRoom room;
   room.intent = I::left_seat;

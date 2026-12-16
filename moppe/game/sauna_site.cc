@@ -96,7 +96,7 @@ namespace moppe::game {
           return;
         const auto across = side (f);
         auto high = height, low = height;
-        for (auto x : { -2.6f * u::m, 2.6f * u::m }) {
+        for (auto x : { -2.6f * u::m, east + .2f * u::m }) {
           for (auto z : { -2.f * u::m, 2.5f * u::m }) {
             const auto corner = centre + along (f, z) + along (across, x);
             const auto h = g.ground (corner);
@@ -214,7 +214,7 @@ namespace moppe::game {
     const auto x = x_of (d), z = z_of (d);
     const auto porch = x >= porch_left && x <= porch_right && z >= half_depth &&
                        z <= (x < porch_break ? porch_front : deck_end);
-    if (porch || (abs (x) <= half_width && abs (z) <= half_depth))
+    if (porch || (x >= -half_width && x <= east && abs (z) <= half_depth))
       return terrain::surface_elevation_point (y_of (at));
     return std::nullopt;
   }

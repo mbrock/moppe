@@ -1,6 +1,7 @@
 #include <moppe/game/sauna_performance.hh>
 
 #include <moppe/game/avatar.hh>
+#include <moppe/game/sauna_ladder.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_room.hh>
 #include <moppe/render/draw.hh>
@@ -80,22 +81,38 @@ namespace moppe::game {
     return { grip, fill * proportion[one] };
   }
 
+  bool SaunaPerformance::handling () const {
+    return (dip >= seconds_t {} && dip < SaunaRoom::stroke) ||
+           stove.active () || pack.moving () || climb.has_value ();
+  }
+
   std::optional<SaunaPerformance>
   sauna_performance (const std::optional<SaunaSite>& site,
                      const SaunaRoom& room,
                      const std::optional<WalkerPose>& walker,
                      plan_extent_t period) {
-    if (!walker || !site || (!room.pouring () && !room.stove.active ()) ||
+    if (!walker || !site || (!room.busy () && !room.pack.hanging ()) ||
         walker->swimming)
       return std::nullopt;
     const auto feet = site->local (walker->position, period);
-    const auto spot =
-      room.stove.active () ? sauna_layout::hearth_stance : sauna_layout::stance;
-    if ((feet - spot).magnitude () > .48f * u::m)
+    if (room.climbing ()) {
+      const auto phase = room.progress ();
+      if ((feet - sauna_ladder::at (phase)).magnitude () > .48f * u::m)
+        return {};
+      return SaunaPerformance { feet,     site->forward,
+                                room.dip, room.heat.water_fill (),
+                                {},       room.pack,
+                                phase };
+    }
+    const auto spot = room.pack.moving ()    ? SaunaPack::stance (room.pack.peg)
+                      : room.stove.active () ? sauna_layout::hearth_stance
+                                             : sauna_layout::stance;
+    if ((room.busy () && (feet - spot).magnitude () > .48f * u::m) ||
+        feet.magnitude () > 6.f * u::m)
       return std::nullopt;
-    return SaunaPerformance {
-      feet, site->forward, room.dip, room.heat.water_fill (), room.stove
-    };
+    return SaunaPerformance { feet,       site->forward,
+                              room.dip,   room.heat.water_fill (),
+                              room.stove, room.pack };
   }
 
   namespace sauna_cast {
@@ -140,8 +157,9 @@ namespace moppe::game {
                int i,
                position_t target,
                HandPose hand,
-               float grasp,
-               bool brace = false) {
+               blend_weight_t weight,
+               bool brace) {
+      const auto grasp = weight.numerical_value_in (one);
       h.grasp (i, target, hand);
       const auto mix_dir = direction_blend (grasp);
       if (grasp < 1.f) {
@@ -203,12 +221,17 @@ namespace moppe::game {
       h.sole = base.forward;
       // Let the hips follow the rack a little but leave room for the open
       // door. One hand bears weight on the near knee through the squat.
-      h.pelvis =
-        base.pelvis +
-        shift (cabin.world (displacement (.1f * x + (-68 + 180 * low) * mm,
-                                          (-430 - 5 * low) * mm,
-                                          .03f * z + 80 * mm)) *
-               settle);
+      // Tuck the near knee in as the end of the split passes the thigh.
+      // Let the hips follow without lifting either toe off the floor.
+      const auto aside =
+        g.action == SaunaAction::feed
+          ? smoothstep (1.18f, 1.42f, t) * (1.f - smoothstep (1.75f, 2.03f, t))
+          : 0.f;
+      const auto lean = .1f * x + (-68 + 180 * low - 132 * aside) * mm;
+      h.pelvis = base.pelvis +
+                 shift (cabin.world (displacement (
+                          lean, (-430 - 5 * low) * mm, .03f * z + 80 * mm)) *
+                        settle);
       const auto aim =
         cabin.world (Vec3 (meters_value (x), -.76f, meters_value (z) - .22f));
       h.gaze = direction_value (turn (base.head_forward, aim));
@@ -223,7 +246,7 @@ namespace moppe::game {
             0,
             walker.position + shift (cabin.world (grip)),
             { ahead, outside },
-            settle);
+            settle * blend_weight[one]);
       h.wrist[1] = base.wrist[1];
       h.relax[1] =
         base.relax[1] + (.68f * blend_weight[one] - base.relax[1]) * settle;
@@ -237,8 +260,8 @@ namespace moppe::game {
         h.ankle[i] =
           base.toe[i] + shift (along (h.sole, rise * s - 190 * mm * c) +
                                along (up, rise * c + 190 * mm * s));
-        h.knee_pole[i] = direction_value (
-          cabin.world (Vec3 (i ? -.62f : -.09f, .22f + .57f * low, -1.f)));
+        h.knee_pole[i] = direction_value (cabin.world (
+          Vec3 (i ? -.62f : -.09f - .44f * aside, .22f + .57f * low, -1.f)));
         const auto pole = direction_value (side) * (.9f * sign) -
                           direction_value (h.facing) - Vec3 (0, .15f, 0);
         const auto elbow =
@@ -256,7 +279,7 @@ namespace moppe::game {
             brace,
             { cabin.world (Vec3 (0, -.32f, -1)),
               cabin.world (Vec3 (-.74f, .74f, -.2368f)) },
-            settle,
+            settle * blend_weight[one],
             true);
       auto body = pose_holding (h);
       body.eyes_closed = base.eyes_closed;
@@ -268,9 +291,9 @@ namespace moppe::game {
     }
   }
 
-  AvatarSkeleton pose_sauna_performance (const WalkerPose& walker,
-                                         seconds_t time,
-                                         const SaunaPerformance& pour) {
+  static AvatarSkeleton tend_heat (const WalkerPose& walker,
+                                   seconds_t time,
+                                   const SaunaPerformance& pour) {
     using namespace sauna_cast;
     const auto base = pose_on_ground (walker, time, false, nullptr);
     if (pour.stove.active ())
@@ -317,7 +340,7 @@ namespace moppe::game {
       cabin.world (ladle.grip.transform_vector (Vec3 (.86f, -.51f, 0)));
     const auto knuckles =
       cabin.world (ladle.grip.transform_vector (Vec3 (.51f, .86f, 0)));
-    take (h, base, 1, target, { fingers, knuckles }, grasp);
+    take (h, base, 1, target, { fingers, knuckles }, grasp * blend_weight[one]);
     h.wrist[0] =
       held_shoulder (h, 0) +
       shift (along (up, (-475 + 176 * flinch) * mm) -
@@ -349,6 +372,22 @@ namespace moppe::game {
     body.scarf_pitch = base.scarf_pitch + h.lean * (.2f * grasp);
     body.strap_swing = base.strap_swing + h.lean * (.37f * grasp);
     body.pack_roll = base.pack_roll - .08f * swing * u::rad;
+    return body;
+  }
+
+  AvatarSkeleton pose_sauna_performance (const WalkerPose& walker,
+                                         seconds_t time,
+                                         const SaunaPerformance& action) {
+    if (action.climb)
+      return sauna_ladder::pose (
+        walker, action.lake, *action.climb, time, &action);
+    if (action.pack.moving ())
+      return pose_sauna_pack (walker, time, action);
+    auto body = tend_heat (walker, time, action);
+    if (const auto hook = sauna_hook (walker.position, &action)) {
+      body.wearing_pack = false;
+      body.loose_pack = hook;
+    }
     return body;
   }
 

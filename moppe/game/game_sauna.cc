@@ -1,6 +1,8 @@
 #include <moppe/environment.hh>
+#include <moppe/game/bastu_loft_model.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/sauna_fx.hh>
+#include <moppe/game/sauna_ladder.hh>
 #include <moppe/game/sauna_peers.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/surroundings.hh>
@@ -41,7 +43,7 @@ namespace moppe::game {
                       std::span<const CompanionSnapshot> peers,
                       std::uint64_t seated = 0) {
       for (const auto& peer : peers) {
-        if (peer.place_rest.kind != PlaceRest::Kind::bench ||
+        if (peer.place_rest.kind == PlaceRest::Kind::none ||
             (seated && peer.player >= seated))
           continue;
         const auto there =
@@ -61,7 +63,7 @@ namespace moppe::game {
     }
 
     bool within (displacement_t p) {
-      return abs (x_of (p)) < at::half_width &&
+      return x_of (p) > -at::half_width && x_of (p) < at::east &&
              abs (z_of (p)) < at::half_depth && y_of (p) > -400 * mm &&
              y_of (p) < 2250 * mm;
     }
@@ -101,15 +103,27 @@ namespace moppe::game {
     m_point.pan = {};
     m_live_input.clear ();
     session ().clear_controls ();
+    auto& camp = logic ().m_camp;
+    camp.resting = false;
+    camp.place_rest = {};
+    camp.rest_progress = {};
+    camp.rest_time = play_time (-100.);
+    const Sauna previous = room.heat;
+    room = {};
+    room.heat = previous;
+    room.door = (previous.door_open ? 1.f : 0.f) * proportion[one];
+    room.entry = (previous.entry_open ? 1.f : 0.f) * proportion[one];
+    m_places.sauna_doors (
+      m_trunk_field, !previous.entry_open, !previous.door_open);
     room.visit = {};
-    room.beat = SaunaRoom::Beat::jetty;
-    room.mark = {};
     room.cold = film && environment ("MOPPE_SAUNA_COLD");
     room.profile = film && environment ("MOPPE_SAUNA_PROFILE");
     room.film = film;
-    room.on_porch = false;
-    room.veranda = {};
     room.visit_porch = film && environment ("MOPPE_SAUNA_COOL");
+    if (const auto* loft = film ? environment ("MOPPE_SAUNA_LOFT") : nullptr) {
+      room.visit_loft = true;
+      room.skip_bath = std::string_view (loft) == "only";
+    }
     const auto& site = *m_places.sauna;
     const auto reach =
       std::max (0 * mm, std::min (site.landing - 500 * mm, 3750 * mm));
@@ -180,19 +194,60 @@ namespace moppe::game {
           return;
       }
       const auto offer =
-        sauna_offer (fixture, room.heat, room.under_roof, room.seated);
+        sauna_offer (fixture, room.heat, room.area, room.seated);
       if (!offer.count)
         return;
       nearest = near;
       found = PointTarget { site.world (at), offer };
     };
-    if (room.under_roof) {
-      pick (SaunaOffer::bench, at::bench, -710, 535, -1100, 1550, 490, 693);
+    if (room.area == SaunaArea::loft) {
+      pick (
+        SaunaOffer::stairs, sauna_ladder::top, 2340, 2710, -405, 412, 524, 513);
+      for (int i = 0; i < 2; ++i) {
+        const auto centre = displacement (i ? bastu_loft_model::right_bed
+                                            : bastu_loft_model::left_bed);
+        pick (i ? SaunaOffer::futon_right : SaunaOffer::futon_left,
+              centre,
+              i ? -170 : -1430,
+              2640,
+              -340,
+              530,
+              315,
+              1030);
+      }
+      return found;
+    }
+    if (room.area == SaunaArea::hot || room.area == SaunaArea::lobby) {
+      pick (
+        SaunaOffer::partition, at::inner_sill, 2350, 979, 1000, 190, 1000, 536);
+    }
+    if (room.area == SaunaArea::hot) {
+      // Follow both steps. One tall box around the whole bench would
+      // intercept the ray before it reached the bucket on the lower step.
+      pick (SaunaOffer::bench, at::bench, -710, 464, -1350, 1550, 462, 340);
+      pick (SaunaOffer::bench, at::bench, -710, 231, -700, 1550, 229, 311);
       pick (SaunaOffer::bench, at::bench, -710, 1260, -1690, 1550, 230, 160);
       pick (SaunaOffer::stove, at::stones, 1690, 580, -1120, 515, 580, 595);
       pick (SaunaOffer::stove, at::stones, 1940, 325, 210, 235, 380, 345);
-      pick (SaunaOffer::pail, at::dipper, 413, 645, -700, 296, 230, 250);
-      pick (SaunaOffer::sill, at::threshold, 1500, 265, 1930, 558, 320, 355);
+      pick (SaunaOffer::pail, at::dipper, 413, 657, -700, 312, 192, 230);
+    } else if (room.area == SaunaArea::lobby) {
+      pick (SaunaOffer::stairs,
+            sauna_ladder::bottom,
+            2820,
+            1280,
+            -405,
+            454,
+            1280,
+            395);
+      pick (room.pack.hanging () ? SaunaOffer::bag : SaunaOffer::rack,
+            SaunaPack::hook (std::max (0, room.pack.peg)),
+            4240,
+            1390,
+            790,
+            186,
+            414,
+            876);
+      pick (SaunaOffer::sill, at::threshold, 3380, 265, 1930, 558, 320, 355);
     } else {
       for (unsigned i = 0; i < sauna_chairs ().size (); ++i) {
         const auto& seat = sauna_chairs ()[i].cushion;
@@ -205,14 +260,14 @@ namespace moppe::game {
               582,
               432);
       }
-      pick (SaunaOffer::sill, at::handle, 1500, 1000, 1930, 555, 1050, 142);
+      pick (SaunaOffer::sill, at::handle, 3380, 1000, 1930, 555, 1050, 142);
       pick (SaunaOffer::block, at::block, -540, 260, 2570, 244, 282, 244);
       pick (SaunaOffer::block, at::stack, -1420, 390, 2180, 615, 400, 290);
     }
-    if (room.heat.door_open)
+    if (room.heat.entry_open)
       pick (SaunaOffer::sill,
             at::threshold,
-            2040,
+            3920,
             room.under_roof ? 195 : 990,
             2410,
             170,
@@ -243,7 +298,7 @@ namespace moppe::game {
                { .seat = sauna_trip::seat_at (site, *x, p, places_period ()),
                  .forward = site.forward,
                  .return_spot = p,
-                 .stepped = true });
+                 .transfer = PlaceRest::Transfer::ledge });
     room.seated = true;
     return true;
   }
@@ -262,6 +317,11 @@ namespace moppe::game {
     if (!m_places.sauna || room.busy () || choice == none ||
         logic ().m_doing != Doing::on_foot () || logic ().m_on_moon)
       return false;
+    if ((choice == climb_up || choice == climb_down) &&
+        m_company.sauna_cast.ladder_busy ()) {
+      m_company.notice ("The ladder is in use");
+      return false;
+    }
     if (choice == rise)
       return sauna_seat (false);
     if (logic ().m_camp.resting)
@@ -300,7 +360,11 @@ namespace moppe::game {
     }
     input = {};
     const auto head = [&] (displacement_t to, bool turn = false) {
-      return walk (walker, input, oriented (site, to - p), dt, turn);
+      const auto reached =
+        walk (walker, input, oriented (site, to - p), dt, turn);
+      if (!turn && !reached)
+        room.destination = to;
+      return reached;
     };
     auto& mark = room.waypoint;
     const bool visit_chair = intent == left_seat || intent == right_seat;
@@ -316,7 +380,61 @@ namespace moppe::game {
       }
       ++mark;
     }
-    if (visit_chair) {
+    if (intent == climb_up || intent == climb_down) {
+      const auto rising = intent == climb_up;
+      const auto here = rising ? sauna_ladder::bottom : sauna_ladder::top;
+      if (mark == 0) {
+        if (!head (here))
+          return true;
+        ++mark;
+      }
+      if (!head (here + displacement (-1200 * mm, 0 * mm, 0 * mm), true))
+        return true;
+      // Someone may have taken the ladder while we were walking to it.
+      if (m_company.sauna_cast.ladder_busy ()) {
+        m_company.notice ("The ladder is in use");
+        room.intent = none;
+        return false;
+      }
+      room.climb (rising);
+    } else if (intent == hang_pack || intent == fetch_pack) {
+      const auto peg =
+        intent == hang_pack ? m_company.sauna_cast.free_peg () : room.pack.peg;
+      if (peg >= 0) {
+        if (!head (SaunaPack::stance (peg)) ||
+            !head (displacement (4280 * mm, 0 * mm, z_of (p)), true))
+          return true;
+        if (intent == hang_pack)
+          room.pack.hang (peg);
+        else
+          room.pack.take ();
+      }
+    } else if (intent == sleep_left || intent == sleep_right) {
+      const int i = intent == sleep_right;
+      const auto bed = displacement (i ? bastu_loft_model::right_bed
+                                       : bastu_loft_model::left_bed);
+      const auto front = displacement (x_of (bed), at::loft_level, 1030 * mm);
+      if (mark == 0) {
+        if (x_of (p) > 550 * mm &&
+            !head (displacement (916 * mm, at::loft_level, 985 * mm)))
+          return true;
+        ++mark;
+      }
+      if (!head (front) ||
+          !head (front + displacement (0 * mm, 0 * mm, 1.f * u::m), true))
+        return true;
+      const auto seat = terrain::nearest_image (
+        site.world (bed), walker.position (), places_period ());
+      if (!chair_taken (seat, places_period (), m_company.snapshots ())) {
+        rest_shelter (session (),
+                      { .seat = seat,
+                        .forward = site.forward,
+                        .return_spot = walker.position (),
+                        .transfer = PlaceRest::Transfer::futon });
+        room.bed = i;
+        room.seated = true;
+      }
+    } else if (visit_chair) {
       // Stay over the jetty until we can turn across the deck.
       if (mark == 0 && z_of (p) > 3390 * mm && x_of (p) > at::porch_break &&
           !head (displacement (at::landing_x, 0 * mm, 3110 * mm)))
@@ -326,7 +444,7 @@ namespace moppe::game {
       const auto& chair = sauna_chairs ()[intent == right_seat ? 1 : 0];
       if (mark == 0) {
         if (x_of (p) > -1340 * mm &&
-            !head (displacement (-1270 * mm, 0 * mm, 3370 * mm)))
+            !head (displacement (-1270 * mm, 0 * mm, 3600 * mm)))
           return true;
         mark = 1;
       }
@@ -347,38 +465,75 @@ namespace moppe::game {
         room.intent = none;
         return false;
       }
-      sit_bench (session (),
-                 { .seat = local_seat,
-                   .forward = direction_of (
-                     oriented (site, along (chair.facing, 1.f * u::m))),
-                   .return_spot = return_to });
+      sit_bench (
+        session (),
+        { .seat = local_seat,
+          .forward =
+            direction_of (oriented (site, along (chair.facing, 1.f * u::m))),
+          .return_spot = return_to,
+          .transfer = intent == right_seat ? PlaceRest::Transfer::right_chair
+                                           : PlaceRest::Transfer::left_chair });
       room.seated = room.on_porch = true;
     } else if (intent == split) {
       if (!head (displacement (180 * mm, 0 * mm, 2900 * mm)) ||
           !head (at::block, true))
         return true;
     } else if (intent == enter || intent == leave || intent == open ||
-               intent == close) {
-      const auto porch = displacement (1500 * mm, 0 * mm, 2880 * mm);
-      const auto mat = displacement (1450 * mm, 0 * mm, 920 * mm);
+               intent == close || intent == bathe || intent == cool ||
+               intent == open_inner || intent == close_inner) {
+      const bool inner = intent == bathe || intent == cool ||
+                         intent == open_inner || intent == close_inner;
+      const auto step =
+        inner ? SaunaAction::toggle_door : SaunaAction::toggle_entry;
+      const auto& ajar = inner ? room.heat.door_open : room.heat.entry_open;
+      const auto travel = inner ? room.door : room.entry;
+      const bool cross =
+        intent == enter || intent == leave || intent == bathe || intent == cool;
+      const bool inward =
+        intent == enter || intent == bathe ||
+        (!cross && (inner ? x_of (p) > at::partition : !within (p)));
+      const auto lake = inner ? displacement (3400 * mm, 0 * mm, 991 * mm)
+                              : displacement (at::entry_x, 0 * mm, 2780 * mm);
+      const auto land = inner ? displacement (1445 * mm, 0 * mm, 983 * mm)
+                              : displacement (at::entry_x, 0 * mm, 927 * mm);
+      // The bag belongs to the visitor through the entire visit. Only
+      // leaving by the outside door takes it off the hook.
+      if (intent == leave && room.pack.hanging () && mark == 0) {
+        const auto peg = room.pack.peg;
+        if (!head (SaunaPack::stance (peg)) ||
+            !head (displacement (4280 * mm, 0 * mm, z_of (p)), true))
+          return true;
+        room.pack.take ();
+        ++mark;
+        return true;
+      }
       if (mark < 2) {
-        if (!head (outside ? porch : mat))
+        if (!head (inward ? lake : land))
           return true;
         mark = 2;
       }
       if (mark == 2) {
-        if (!head (at::threshold, true))
+        if (!head (inner ? at::inner_sill : at::threshold, true))
           return true;
         ++mark;
       }
-      if (intent == enter || intent == leave) {
-        if (!room.heat.door_open)
-          tend_sauna (SaunaAction::toggle_door);
-        if (room.door < .85f * proportion[one] ||
-            !head (intent == enter ? mat : porch))
+      if (cross && mark == 3) {
+        if (!ajar)
+          tend_sauna (step);
+        if (travel < .85f * proportion[one] || !head (inward ? land : lake))
           return true;
-        if (room.heat.door_open)
-          tend_sauna (SaunaAction::toggle_door);
+        if (ajar)
+          tend_sauna (step);
+        ++mark;
+      }
+      if (intent == enter && !room.pack.assigned ()) {
+        const auto peg = m_company.sauna_cast.free_peg ();
+        if (peg >= 0) {
+          if (!head (SaunaPack::stance (peg)) ||
+              !head (displacement (4280 * mm, 0 * mm, z_of (p)), true))
+            return true;
+          room.pack.hang (peg);
+        }
       }
     } else if (within (p)) {
       if (intent == sit) {
@@ -427,49 +582,34 @@ namespace moppe::game {
     const auto& hut = *m_places.sauna;
     const auto p =
       hut.local (session ().walker ().position (), places_period ());
-    if (y_of (p) > 2.3f * u::m || y_of (p) < -.5f * u::m)
+    if (y_of (p) > 3.3f * u::m || y_of (p) < -.5f * u::m)
       return false;
-    const bool inside = within (p);
-    const bool by_block =
-      !inside && (p - at::block).magnitude () < 1.23f * u::m;
-    const bool by_door = (p - at::threshold).magnitude () < 1.27f * u::m;
+    const auto use = room.use (p, hut.landing, pad);
     if (key == Key::E) {
-      if (inside && x_of (p) < -.12f * u::m && z_of (p) < .51f * u::m)
-        return choose_sauna (sit);
-      if (by_block)
-        return choose_sauna (split);
-      if (!inside && z_of (p) > at::half_depth && z_of (p) <= at::porch_front &&
-          x_of (p) < -1.5f * u::m && x_of (p) >= at::porch_left)
-        return choose_sauna (x_of (p) < -2.85f * u::m ? left_seat : right_seat);
-      if (!inside && !by_door) {
-        const auto on_jetty = abs (x_of (p) - at::landing_x) < .78f * u::m &&
-                              z_of (p) > at::half_depth &&
-                              z_of (p) < at::deck_end + hut.landing;
-        if (!on_jetty)
-          return false;
-        return choose_sauna (enter);
-      }
-      if (!pad && !by_door)
-        return choose_sauna (room.heat.ladles () ? pour : refill);
-      const auto offer =
-        sauna_offer (by_door ? SaunaOffer::sill : SaunaOffer::stove,
-                     room.heat,
-                     inside,
-                     false);
+      if (!use.label)
+        return false;
+      if (use.intent != none)
+        return choose_sauna (use.intent);
+      const auto fixture = use.fixture;
+      const auto offer = sauna_offer (fixture, room.heat, room.area, false);
       if (!offer.count)
         return false;
       m_live_input.clear ();
       m_point.cancel_route ();
-      m_point.subject = hut.world (by_door ? at::threshold : at::stones);
+      const auto focus = fixture == SaunaOffer::landing ? sauna_ladder::top
+                         : fixture == SaunaOffer::sill  ? at::threshold
+                         : fixture == SaunaOffer::stove ? at::stones
+                                                        : at::inner_sill;
+      m_point.subject = hut.world (focus);
       m_point.target = PointTarget { m_point.subject, offer };
       m_interaction.show (offer);
       m_heads_up.wheel.offer (m_interaction.current (), pad);
       sync_pointer_capture ();
       return true;
     }
-    if (by_block && key == Key::R)
+    if (key == Key::R && use.intent == split)
       return choose_sauna (split);
-    if (!inside)
+    if (room.area != SaunaArea::hot)
       return false;
     if (key == Key::T)
       return choose_sauna (room.heat.can (SaunaAction::light) ? light : feed);
@@ -485,32 +625,74 @@ namespace moppe::game {
     const auto& hut = *m_places.sauna;
     auto& room = logic ().m_sauna;
     auto& walker = session ().walker ();
-    const auto p = hut.local (walker.position (), places_period ());
     const bool foot = logic ().m_doing == Doing::on_foot ();
-    const auto in_room = foot && within (p);
-    const auto by_door = foot && abs (x_of (p) - 1500 * mm) < 545 * mm &&
+    if (!foot)
+      room.ladder = SaunaRoom::Traverse::off;
+    if (room.climbing ()) {
+      room.travelled += dt;
+      const auto on_ladder = sauna_ladder::at (room.progress ());
+      const auto target = terrain::nearest_image (
+        hut.world (on_ladder), walker.position (), places_period ());
+      const auto facing = direction_of (
+        oriented (hut, displacement (-1.f * u::m, 0 * mm, 0 * mm)));
+      walker.spawn (target, facing);
+      if (room.travelled >= sauna_ladder::duration)
+        room.ladder = SaunaRoom::Traverse::off;
+      input = {};
+    }
+    const auto p = hut.local (walker.position (), places_period ());
+    const bool upstairs =
+      foot && y_of (p) > 2290 * mm && x_of (p) > -at::half_width &&
+      x_of (p) < at::half_width && abs (z_of (p)) < at::half_depth;
+    const auto in_room = foot && (within (p) || upstairs || room.climbing ());
+    const auto by_door = foot && abs (x_of (p) - at::entry_x) < 510 * mm &&
                          abs (y_of (p)) < 500 * mm &&
                          abs (z_of (p) - at::half_depth) < 700 * mm;
-    if (by_door && !room.heat.door_open &&
+    const auto at_inner = in_room && !upstairs &&
+                          abs (z_of (p) - 1000 * mm) < 486 * mm &&
+                          abs (x_of (p) - at::partition) < 485 * mm;
+    if (by_door && !room.heat.entry_open &&
         abs (z_of (p) - at::half_depth) < 520 * mm)
+      tend_sauna (SaunaAction::toggle_entry);
+    if (at_inner && !room.heat.door_open)
       tend_sauna (SaunaAction::toggle_door);
     const auto on_deck = z_of (p) > -1940 * mm && z_of (p) < 3650 * mm &&
-                         abs (x_of (p)) < 2480 * mm;
+                         x_of (p) > -2480 * mm && x_of (p) < at::porch_right;
     const auto on_pier =
       abs (x_of (p) - at::landing_x) < 810 * mm && z_of (p) > at::half_depth &&
       z_of (p) < std::min (7650 * mm, at::deck_end + hut.landing);
     const bool veranda =
       x_of (p) >= at::porch_left && x_of (p) < at::porch_break &&
       z_of (p) > at::half_depth && z_of (p) <= at::porch_front;
-    const bool near =
-      foot && (on_deck || on_pier || veranda) && abs (y_of (p)) < 1750 * mm;
+    const bool near = in_room || (foot && (on_deck || on_pier || veranda) &&
+                                  abs (y_of (p)) < 1750 * mm);
+    if (room.under_roof && !in_room)
+      room.pack = {};
     room.under_roof = in_room;
+    room.area = !in_room                   ? SaunaArea::outside
+                : upstairs                 ? SaunaArea::loft
+                : x_of (p) > at::partition ? SaunaArea::lobby
+                                           : SaunaArea::hot;
     if (!logic ().m_camp.resting)
       room.seated = room.on_porch = false;
+    room.bedding = {};
+    if (room.bed >= 0) {
+      auto& load = room.bedding[room.bed];
+      load = place_rest_load (logic ().m_camp, logic ().m_total_time);
+      if (!room.seated && load == proportion_t {})
+        room.bed = -1;
+    }
+    for (const auto& peer : m_company.snapshots ()) {
+      if (peer.place_rest.transfer != PlaceRest::Transfer::futon)
+        continue;
+      const auto bed = hut.local (peer.place_rest.seat, places_period ());
+      auto& cover = room.bedding[x_of (bed) > -.8f * u::m];
+      cover = std::max (cover, peer.place_rest_load);
+    }
     if (room.seated && !m_company.snapshots ().empty ()) {
       auto& place = logic ().m_camp.place_rest;
       const auto period = places_period ();
-      if (room.on_porch) {
+      if (room.on_porch || room.bed >= 0) {
         if (m_company.link && chair_taken (place.seat,
                                            period,
                                            m_company.snapshots (),
@@ -523,6 +705,7 @@ namespace moppe::game {
     }
     const auto jammed = .56f * proportion[one];
     const bool stop = room.door < jammed;
+    const bool front = room.entry < jammed;
     auto pace = logic ().m_day_haste;
     if (!m_company.peers.empty ()) {
       // Only a bather waiting here may hurry a shared fire. A camper
@@ -540,13 +723,14 @@ namespace moppe::game {
           dt,
           stove_time,
           sauna_celsius (5.f - 16.f * snow.numerical_value_in (one)),
-          in_room || (by_door && room.door > .5f * proportion[one]),
+          in_room || (by_door && room.entry > .5f * proportion[one]),
           near || room.film))
       tend_sauna (SaunaAction::pour);
     if (const auto action = room.stove.step (dt))
       tend_sauna (*action);
-    if (stop != (room.door < jammed))
-      m_places.barrier (m_trunk_field, !stop);
+    if (stop != (room.door < jammed) || front != (room.entry < jammed))
+      m_places.sauna_doors (
+        m_trunk_field, room.entry < jammed, room.door < jammed);
     if (!foot) {
       room.intent = SaunaIntent::none;
       return;
@@ -578,8 +762,9 @@ namespace moppe::game {
     }
     const auto& camp = logic ().m_camp;
     const bool stepping_down =
-      !camp.resting && camp.place_rest.stepped &&
+      !camp.resting && camp.place_rest.animated () &&
       place_rest_load (camp, logic ().m_total_time) > proportion_t {};
+    room.destination.reset ();
     if (room.busy () || stepping_down)
       input = {};
     else
@@ -609,7 +794,7 @@ namespace moppe::game {
     // Move the eye up and back as the roof clears. Keep the height of
     // the field at the subject continuous, including in the middle of
     // the move. Interpolating two lens angles here swells the doorway.
-    const auto close = room.film ? push : .35f * push;
+    const auto close = room.film ? push : .59f * push;
     const auto shot = sauna_lens (
       { .inside = a * proportion[one],
         .approach = move * proportion[one],
@@ -617,6 +802,9 @@ namespace moppe::game {
         .rest = rest * proportion[one],
         .porch = smoothstep (0, 1, room.veranda.numerical_value_in (one)) *
                  proportion[one],
+        .foyer = smoothstep (0, 1, room.foyer.numerical_value_in (one)) *
+                 proportion[one],
+        .upstairs = room.upstairs,
         .profile = room.profile,
         .aspect = input.aspect });
     const auto view = shot.eye;

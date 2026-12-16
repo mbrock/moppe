@@ -161,6 +161,8 @@ namespace moppe::game {
       std::optional<std::uint32_t> sauna_sequence;
       link_time_t pose_time = link_time (0);
       std::optional<SaunaHands> hands, prior;
+      std::optional<SaunaMotion> motion, previous_motion;
+      link_time_t motion_change = link_time (0);
     };
 
     std::unique_ptr<PeerTransport> transport;
@@ -179,6 +181,7 @@ namespace moppe::game {
     SaunaPeers sauna;
     std::uint32_t sauna_sequence = 0;
     link_time_t hands_due = link_time (-1e9);
+    SaunaMotion sent_motion;
     std::vector<PeerEndpoint> introduced;
     // Outgoing fleet delta state.
     FleetPoses last_sent_fleet {};
@@ -484,6 +487,24 @@ namespace moppe::game {
       state.hands_due = taken;
     }
 
+    // A parked pack still belongs in a late joiner's picture. Announce
+    // transitions immediately, including a final empty record on release.
+    if (active) {
+      auto motion = room ? SaunaMotion::capture (*room, taken)
+                         : SaunaMotion { .taken = taken };
+      const auto& last = state.sent_motion;
+      const auto interval =
+        motion.kind == SaunaMotion::Kind::still ? .46 * u::s : .12 * u::s;
+      if (!motion.same_pose (last) ||
+          (motion.active () && (chosen_mask == all_machines_mask ||
+                                taken - last.taken >= interval))) {
+        motion.world = state.world.tag;
+        motion.player = state.player;
+        transmit (encode_motion (motion));
+        state.sent_motion = motion;
+      }
+    }
+
     if (!state.transport->shared_channel ()) {
       state.introduced.clear ();
       if (should_call)
@@ -517,6 +538,25 @@ namespace moppe::game {
         // of the previous one. Neither a repeat nor a late packet restarts it.
         peer->prior = peer->hands;
         peer->hands = *p;
+        continue;
+      }
+      if (packet.bytes.size () >= 4 &&
+          std::memcmp (packet.bytes.data (), "MOPV", 4) == 0) {
+        const auto p = decode_motion (packet.bytes);
+        if (!p || p->world != state.world.tag)
+          continue;
+        auto* peer = state.find_peer (p->player);
+        if (!peer || peer->endpoint != packet.from || !peer->on_foot ||
+            abs (p->taken - peer->pose_time) > .75 * u::s ||
+            (peer->motion && p->taken <= peer->motion->taken))
+          continue;
+        // Preserve the tail of a climb while the picture catches up. A
+        // repeated parked state must not overwrite it or move the boundary.
+        if (!peer->motion || !p->same_pose (*peer->motion)) {
+          peer->previous_motion = peer->motion;
+          peer->motion_change = p->began ();
+        }
+        peer->motion = *p;
         continue;
       }
       // Sauna traffic cannot introduce a peer or keep a stale one alive.
@@ -628,6 +668,10 @@ namespace moppe::game {
         peer->on_foot = snapshot->place_rest_load > .5f * proportion[one]
                           ? snapshot->place_rest.seat
                           : snapshot->walker->position;
+      if (!peer->on_foot) {
+        peer->motion.reset ();
+        peer->previous_motion.reset ();
+      }
       snapshot->fleet = peer->last_fleet;
       snapshot->equip = peer->last_equip;
       snapshot->fleet_mask = all_machines_mask;
@@ -670,19 +714,37 @@ namespace moppe::game {
                                     link_time_t picture,
                                     SaunaRoom& visitor) const {
     const auto* peer = m_state->find_peer (player);
-    if (!peer || !peer->hands)
+    if (!peer || !peer->on_foot)
       return false;
-    if (picture < peer->hands->began && peer->prior)
-      return peer->prior->sample (picture, visitor);
-    return peer->hands->sample (picture, visitor);
+    bool parked = false;
+    // Do not reserve a rung on a frozen last pose, or a hook after
+    // repeated loss of the visitor's heartbeat. Neither keeps a peer alive.
+    if (peer->motion && now () - peer->heard_at < .65 * u::s &&
+        abs (peer->pose_time - peer->motion->taken) < 1.6 * u::s) {
+      const auto& motion =
+        picture < peer->motion_change && peer->previous_motion
+          ? *peer->previous_motion
+          : *peer->motion;
+      parked = motion.sample (picture, visitor);
+      if (visitor.climbing () || visitor.pack.moving ())
+        return true;
+    }
+    if (!peer->hands)
+      return parked;
+    const auto& hands =
+      picture < peer->hands->began && peer->prior ? *peer->prior : *peer->hands;
+    return hands.sample (picture, visitor) || parked;
   }
 
   void CompanionLink::forget_sauna () {
     m_state->sauna = {};
     m_state->hands_due = link_time (-1e9);
+    m_state->sent_motion = {};
     for (auto& p : m_state->peers) {
       p.hands.reset ();
       p.prior.reset ();
+      p.motion.reset ();
+      p.previous_motion.reset ();
     }
   }
 

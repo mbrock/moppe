@@ -1,7 +1,8 @@
 #ifndef MOPPE_GAME_SAUNA_PERFORMANCE_HH
 #define MOPPE_GAME_SAUNA_PERFORMANCE_HH
 
-#include <moppe/game/frame_view.hh>
+#include <moppe/game/avatar.hh>
+#include <moppe/game/sauna_pack.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/game/sauna_stove.hh>
 
@@ -12,10 +13,16 @@ namespace moppe::render {
 }
 
 namespace moppe::game {
-  struct AvatarSkeleton;
   struct SaunaRoom;
 
   namespace sauna_cast {
+    void take (HoldPose& h,
+               const AvatarSkeleton& base,
+               int i,
+               position_t target,
+               HandPose hand,
+               blend_weight_t weight,
+               bool brace = false);
     void from_walk (AvatarSkeleton& body,
                     const AvatarSkeleton& base,
                     blend_weight_t weight);
@@ -38,7 +45,18 @@ namespace moppe::game {
     seconds_t dip;
     proportion_t water;
     StoveGesture stove {};
+    SaunaPack pack {};
+    std::optional<proportion_t> climb;
+
+    bool handling () const;
   };
+
+  std::optional<AvatarSkeleton::Pack>
+  sauna_hook (position_t feet, const SaunaPerformance* action);
+
+  AvatarSkeleton pose_sauna_pack (const WalkerPose& walker,
+                                  seconds_t time,
+                                  const SaunaPerformance& action);
 
   std::optional<SaunaPerformance>
   sauna_performance (const std::optional<SaunaSite>& site,

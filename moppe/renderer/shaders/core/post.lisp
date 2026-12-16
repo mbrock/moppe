@@ -1228,12 +1228,12 @@
               (f (swizzle (representation cut-basis) :xy))
               (x (dot p (vec2 (swizzle f :y) (* -1.0 (swizzle f :x)))))
               (front (dot p f))
-              (edge (max (- (abs x) 2.40) (- (abs front) 1.90)))
+              (edge (max (- (abs (- x 1.08)) 3.48) (- (abs front) 1.90)))
               (out (max 0.0 (- front 1.90)))
               (door (clamp (representation (swizzle cutaway :w)) 0.0 1.0))
               (spill (* (smoothstep 1.78 1.90 front)
-                        (max (* 0.92 door (cut-spill x out 1.50 0.47 3.40))
-                             (* 0.48 (cut-spill x out -0.675 1.325 2.40))))))
+                        (max (* 0.92 door (cut-spill x out 3.38 0.47 3.40))
+                             (* 0.48 (cut-spill x out -0.795 1.025 2.40))))))
          (* (smoothstep -0.04 0.20 edge) (- 1.0 spill))))))
 
 ;;; A small four-tap shoulder around the normal centre sample. Keep the

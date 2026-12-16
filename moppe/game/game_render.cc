@@ -203,6 +203,11 @@ namespace moppe {
       render::FrameParams params = frame_params_for (frame);
       if (!on_moon && m_places.sauna && logic ().m_sauna.revealed ()) {
         const auto& site = *m_places.sauna;
+        const auto& bath = logic ().m_sauna;
+        const auto dark = bath.inside.numerical_value_in (one) *
+                          (1.f - bath.foyer.numerical_value_in (one));
+        params.exposure_bias *=
+          1.f - dark * (.46f - .19f * bath.acclimate.numerical_value_in (one));
         params.cutaway = {
           .centre = terrain::nearest_image (
             site.at, frame.camera.position, places_period ()),
@@ -211,7 +216,7 @@ namespace moppe {
             smoothstep (
               .36f, 1.f, logic ().m_sauna.inside.numerical_value_in (one)) *
             proportion[one],
-          .door = logic ().m_sauna.door
+          .door = logic ().m_sauna.entry
         };
       }
       if (selected.scene == PlayScene::letter &&

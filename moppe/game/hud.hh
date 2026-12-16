@@ -98,6 +98,7 @@ namespace moppe {
       // ("Drive the tractor") and without ("Tractor within reach").
       std::optional<Button> prompt_key;
       std::optional<Affordance> prompt_act;
+      bool sauna_use = false;
       const char* prompt_keyed = nullptr;
       const char* prompt_unkeyed = nullptr;
       // Flying it: whether it is low and slow enough to step out.
@@ -319,6 +320,7 @@ namespace moppe {
       struct PromptHit {
         HudBox box;
         std::optional<Affordance> action;
+        bool sauna_use = false;
         bool contains (points_t x, points_t y) const {
           return x >= box[0] && y >= box[1] && x <= box[2] && y <= box[3];
         }

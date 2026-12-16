@@ -47,10 +47,24 @@ namespace moppe::game {
     };
     // Walls stop at the two jambs. Keep real clearance for the capsule.
     box (-2325, 0, 150, 3800, 2580);
-    box (2325, 0, 150, 3800, 2580);
-    box (0, -1825, 4500, 150, 2580);
-    box (-645, 1825, 3210, 150, 2580);
-    box (2150, 1825, 200, 150, 2580);
+    box (4485, 0, 150, 3800, 3020);
+    box (1080, -1825, 6660, 150, 3120);
+    box (320, 1825, 5140, 150, 3020);
+    box (4120, 1825, 500, 150, 3020);
+    box (2350, -595, 120, 2290, 2360);
+    box (2350, 1600, 120, 300, 2360);
+    box (3420, -1440, 1750, 430, 455);
+    // The loft is a second collider above the ground, so another
+    // player can still walk below it in the same frame.
+    box (60, 0, 4600, 3460, 100, 2360);
+    box (2300, -1280, 95, 900, 740, 2460);
+    box (2300, 880, 95, 1760, 740, 2460);
+    box (2300, -405, 95, 868, 740, 2460);
+    box (-2320, 0, 160, 3820, 1570, 2360);
+    for (int z : { -1820, 1820 })
+      box (0, z, 4610, 160, 2060, 2360);
+    box (1690, -1350, 1020, 923, 2180, 2460);
+    box (2830, -405, 843, 785, 2290);
     box (-710, -1100, 3040, 1320, 490);
     box (-710, -1410, 3040, 680, 910);
     box (1690, -1120, 1000, 1110, 980);
@@ -60,7 +74,8 @@ namespace moppe::game {
     // The veranda returns around the west corner. Leave the landing
     // and both approaches to the block and the door unobstructed.
     box (-4370, 3495, 170, 170, 2290);
-    box (2350, 3450, 170, 170, 2290);
+    box (4490, 3450, 170, 170, 2420);
+    box (1570, 3450, 170, 170, 2420);
     box (-4370, 2030, 170, 170, 2440);
     box (-2847, 3123, 477, 470, 540);
     for (const auto& chair : sauna_chairs ()) {
@@ -83,24 +98,27 @@ namespace moppe::game {
     field.append_boxes (boxes);
   }
 
-  void WorldPlaces::barrier (mov::TrunkField& field, bool closed) const {
+  void WorldPlaces::sauna_doors (mov::TrunkField& field,
+                                 bool entry,
+                                 bool inner) const {
     if (!sauna)
       return;
-    constexpr auto leaf = landscape_trunks + 1;
-    if (!closed) {
-      field.set_tile_boxes (leaf, {});
-      return;
-    }
     using namespace bath_view;
-    const auto at =
-      sauna->world (displacement (1500 * mm, 1020 * mm, 1940 * mm));
-    const mov::SolidBox door {
-      .center = at_height (terrain::wrap (plan (at), layout.period), y_of (at)),
-      .x_axis = along_x (*sauna),
-      .z_axis = sauna->forward,
-      .half_extents = spatial_extent_in_metres (Vec3 (.49f, 1.02f, .036f))
-    };
-    field.set_tile_boxes (leaf, std::span (&door, 1));
+    std::array<mov::SolidBox, 2> leaves;
+    std::size_t n = 0;
+    for (bool outer : { true, false }) {
+      if (!(outer ? entry : inner))
+        continue;
+      const auto pivot = outer ? at::threshold : at::inner_sill;
+      auto p = sauna->world (pivot + displacement (0 * mm, 1010 * mm, 0 * mm));
+      leaves[n++] = {
+        .center = at_height (terrain::wrap (plan (p), layout.period), y_of (p)),
+        .x_axis = outer ? along_x (*sauna) : -sauna->forward,
+        .z_axis = outer ? sauna->forward : along_x (*sauna),
+        .half_extents = spatial_extent_in_metres (Vec3 (.475f, 1.01f, .036f))
+      };
+    }
+    field.set_tile_boxes (landscape_trunks + 1, std::span (leaves).first (n));
   }
 
   void WorldPlaces::draw_sauna (render::Renderer& r,
@@ -120,6 +138,11 @@ namespace moppe::game {
     SaunaPose pose {
       .door =
         smoothstep (0, 1, room.door.numerical_value_in (one)) * proportion[one],
+      .entry = smoothstep (0, 1, room.entry.numerical_value_in (one)) *
+               proportion[one],
+      .foyer = smoothstep (0, 1, room.foyer.numerical_value_in (one)) *
+               proportion[one],
+      .upstairs = room.upstairs,
       .water = heat.water_fill (),
       .splits = heat.splits,
       .rounds = heat.stack,
@@ -131,6 +154,9 @@ namespace moppe::game {
       .temperature = heat.bench,
     };
     pose.stove = room.stove;
+    pose.sleeping = room.bedding;
+    for (int i = 0; i < SaunaPack::count; ++i)
+      pose.occupied[i] = room.peg_taken (i);
     pose.cutaway = !shadows && room.revealed ();
     pose.uncover = smoothstep (0, .66f, room.inside.numerical_value_in (one)) *
                    proportion[one];
@@ -179,8 +205,8 @@ namespace moppe::game {
         (eye - lamp).magnitude () < (eye - l.lamp_position).magnitude ()) {
       l.lamp_position =
         site.world (at::lamp + displacement (-115 * mm, -80 * mm, 216 * mm));
-      l.lamp_reach = 3.15f * u::m;
-      l.lamp_color = DisplayColor (.74f, .47f, .24f);
+      l.lamp_reach = 2.67f * u::m;
+      l.lamp_color = DisplayColor (.568f, .351f, .165f);
     }
     const auto amber = DisplayColor (1.f, .76f, .44f);
     // Soft fill reflected back off the slats. Modest cool light from
@@ -190,12 +216,12 @@ namespace moppe::game {
             site.forward,
             3.8f * u::m,
             DisplayColor (.65f, .81f, 1.f),
-            (.011f + .048f * sky) * scale_factor[one]);
+            (.007f + .035f * sky) * scale_factor[one]);
     source (displacement (-920 * mm, 1600 * mm, 1580 * mm),
             -site.forward,
             4.f * u::m,
             DisplayColor (.65f, .76f, .99f),
-            (.014f + .052f * sky) * scale_factor[one]);
+            (.008f + .038f * sky) * scale_factor[one]);
     source (at::sconce + displacement (0 * mm, -140 * mm, 130 * mm),
             -up,
             2.64f * u::m,
@@ -225,14 +251,34 @@ namespace moppe::game {
                 direction_value (site.forward - .60f * side - .27f * up))),
               2.45f * u::m,
               DisplayColor (1.f, .64f, .34f),
-              .34f * flame * scale_factor[one]);
+              .208f * flame * scale_factor[one]);
       source (at::stones + displacement (-120 * mm, 220 * mm, 0 * mm),
               -side,
               2.9f * u::m,
               amber,
-              .058f * flame * scale_factor[one]);
+              .033f * flame * scale_factor[one]);
     }
-    const auto open = smoothstep (0, 1, room.door.numerical_value_in (one));
+    source (at::entry_lamp - along (side, 116 * mm),
+            -side,
+            2.78f * u::m,
+            DisplayColor (1.f, .724f, .394f),
+            .157f * scale_factor[one]);
+    if (room.upstairs > proportion_t {} || !room.revealed ()) {
+      source (at::loft_lamp + along (site.forward, 80 * mm),
+              site.forward,
+              3.45f * u::m,
+              DisplayColor (1.f, .743f, .43f),
+              .220f * scale_factor[one]);
+      // The lantern throws a smaller pool up the gable, lighting the
+      // copper dogs from below without lifting the whole room.
+      source (at::loft_lamp + displacement (60 * mm, 125 * mm, 220 * mm),
+              unit_direction (normalized (
+                direction_value (up - .73f * site.forward + .27f * side))),
+              1.87f * u::m,
+              DisplayColor (1.f, .68f, .32f),
+              .103f * scale_factor[one]);
+    }
+    const auto open = smoothstep (0, 1, room.entry.numerical_value_in (one));
     if (open > .01f)
       source (at::threshold + displacement (0 * mm, 450 * mm, -100 * mm),
               site.forward,

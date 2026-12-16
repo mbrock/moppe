@@ -17,6 +17,7 @@
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/rescue_cutscene.hh>
+#include <moppe/game/sauna_model.hh>
 #include <moppe/game/scan.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_places.hh>
@@ -318,6 +319,37 @@ namespace moppe::game {
   void HeadsUp::add_prompt (HudState& state, const HudWorld& w) {
     using Verb = Affordance::Verb;
     const bool on_moon = w.session.logic ().m_on_moon;
+    const auto& room = w.session.logic ().m_sauna;
+    if (w.sauna && !on_moon &&
+        w.session.logic ().m_doing == Doing::on_foot () &&
+        room.view > .01f * proportion[one]) {
+      const auto p =
+        w.sauna->local (w.session.walker ().position (), w.ground.period ());
+      const auto use = room.use (p, w.sauna->landing, using_gamepad);
+      if (use.label || room.under_roof || room.busy () ||
+          room.intent != SaunaIntent::none) {
+        state.using_gamepad = using_gamepad;
+        state.can_mount_pogo = false;
+        if (use.label) {
+          state.prompt_keyed = state.prompt_unkeyed = use.label;
+          state.prompt_key = Button::use;
+          state.sauna_use = true;
+        }
+        if (room.area == SaunaArea::hot && use.label && !room.seated) {
+          const auto& heat = room.heat;
+          if (heat.can (SaunaAction::light) || heat.can (SaunaAction::feed))
+            state.button_offers[state.button_offer_count++] = {
+              Button::fire,
+              heat.can (SaunaAction::light) ? "Light the stove" : "Add a log"
+            };
+          state.button_offers[state.button_offer_count++] = {
+            Button::hammock,
+            heat.draft_open ? "Dampen the fire" : "Open the vent"
+          };
+        }
+        return;
+      }
+    }
     const std::vector<Affordance> here =
       affordances (w.session, *w.around.surface, on_moon ? nullptr : &w.around);
     for (const Affordance& a : here) {
@@ -2385,10 +2417,20 @@ namespace moppe::game {
       .lead = w.lead,
       .waiting = w.waiting
     };
+    const auto& bath = w.session.logic ().m_sauna;
+    const bool local = bath.view > .5f * proportion[one];
+    // The west end of the porch sits under the small chart. Once on
+    // the deck the player can still explicitly expand it with M.
+    const bool on_deck =
+      local && w.sauna &&
+      z_of (w.sauna->local (w.session.walker ().position (),
+                            w.ground.period ())) < sauna_layout::porch_front;
+    const bool at_cabin = on_deck || bath.inside > .12f * proportion[one];
     const bool navigating =
-      visibility.game_hud && map.painted () && !map.open () &&
-      !w.session.logic ().m_on_moon && !w.session.logic ().m_camp.resting &&
-      !multiplayer_open && !(w.terminal && w.terminal->open ()) &&
+      (!at_cabin || map.expanded ()) && visibility.game_hud && map.painted () &&
+      !map.open () && !w.session.logic ().m_on_moon &&
+      !w.session.logic ().m_camp.resting && !multiplayer_open &&
+      !(w.terminal && w.terminal->open ()) &&
       !(w.customizer && w.customizer->open ()) && !w.air_mail_time &&
       (reading ||
        (!wheel.open () && !hud.hidden () && !(w.phone && w.phone->open ()))) &&
@@ -2439,7 +2481,7 @@ namespace moppe::game {
         hud.draw_action_wheel (
           dl, text, width, height, wheel, w.company.link != nullptr);
       if (!wheel.reading () && wheel.page () != ActionWheel::guide) {
-        // Composite the veil below the metalwork and the Slug lettering
+        // Composite the veil below the dial and the Slug lettering
         // above it. All three are in display points after the scene resolve.
         if (!dl.empty ()) {
           r.draw_hud (dl);
@@ -2509,7 +2551,7 @@ namespace moppe::game {
         (!on_moon && w.wildfire)
           ? w.wildfire->active_clusters (w.ground.period ())
           : std::vector<WildfireCluster> {};
-      if (!on_moon) {
+      if (!on_moon && !local) {
         add_waymarks (hud_state, w, frame, width, height, fires);
         curves.clear ();
         add_bus_board (hud_state, w, frame, width, height);
@@ -2518,13 +2560,14 @@ namespace moppe::game {
                             in_points (safe_insets.top));
           r.draw_hud_curves (curves);
         }
-        update_local_map (r, w, plan (frame.hud.subject_position));
       }
+      if (!on_moon && (!at_cabin || map.expanded ()))
+        update_local_map (r, w, plan (frame.hud.subject_position));
       const std::vector<MapSheet::Mark> marks =
         (!on_moon && (map.picture () || map.painted ()))
           ? map_marks (w, fires)
           : std::vector<MapSheet::Mark> {};
-      if (!on_moon && !navigating)
+      if (!on_moon && !at_cabin && !navigating)
         add_chart (hud_state, frame, marks);
       if (w.phone) {
         hud_state.phone_open = w.phone->visible ();
@@ -2538,7 +2581,7 @@ namespace moppe::game {
           (way == Doing::Way::foot || way == Doing::Way::driving ||
            way == Doing::Way::pogo))
         hud.offer ("`", "Vehicles");
-      if (!map.open () && !on_moon) {
+      if (!map.open () && !on_moon && (!at_cabin || map.expanded ())) {
         if (navigating)
           draw_navigator (marks);
         else if (const auto& chart_view = hud.last_chart_view ()) {

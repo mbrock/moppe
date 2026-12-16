@@ -850,8 +850,8 @@ namespace moppe::game {
       rebase_snapshot (*peer.snapshot, subject, period);
       CompanionSnapshot& theirs = *peer.snapshot;
       if (sauna)
-        theirs.place_rest.stepped =
-          on_sauna_bench (theirs.place_rest, *sauna, period);
+        theirs.place_rest.transfer =
+          sauna_transfer (theirs.place_rest, *sauna, period);
       // Solve the grip against the interpolated feet and skillet.
       if (theirs.pan_on && theirs.walker && !theirs.lying_down () &&
           theirs.place_rest.kind == PlaceRest::Kind::none)
@@ -996,12 +996,18 @@ namespace moppe::game {
     if (link && site)
       for (const auto& peer : peers) {
         if (!peer.snapshot || peer.snapshot->mode != Doing::on_foot () ||
-            peer.snapshot->place_rest.kind != PlaceRest::Kind::none)
+            !peer.snapshot->walker)
           continue;
         SaunaRoom visitor;
         if (!link->sample_sauna (
               peer.player, peer.track.picture_time (), visitor))
           continue;
+        // A sleeper may still own a hook, never a ladder or a utensil.
+        if (peer.snapshot->place_rest.kind != PlaceRest::Kind::none) {
+          if (!visitor.pack.hanging ())
+            continue;
+          visitor = SaunaRoom { .pack = visitor.pack };
+        }
         visitor.heat = local.heat;
         if (const auto pose =
               sauna_performance (site, visitor, peer.snapshot->walker, period))
@@ -1145,13 +1151,15 @@ namespace moppe::game {
                   plan (frame.camera.position)) >= 70.f * u::m)
         continue;
       if (show_place_rest (theirs.place_rest, theirs.place_rest_load))
-        figure::cast_shadow (r,
-                             pose_place_visit (theirs.place_rest,
-                                               *theirs.walker,
-                                               theirs.place_rest_load,
-                                               theirs.gaze_yaw,
-                                               theirs.gaze_pitch,
-                                               frame.lighting.time));
+        figure::cast_shadow (
+          r,
+          pose_place_visit (theirs.place_rest,
+                            *theirs.walker,
+                            theirs.place_rest_load,
+                            theirs.gaze_yaw,
+                            theirs.gaze_pitch,
+                            frame.lighting.time,
+                            sauna_cast.performing (theirs.player)));
       else if (theirs.hung && theirs.hammock_load > .001f * proportion[one])
         figure::cast_shadow (
           r,

@@ -661,7 +661,8 @@ namespace moppe::game {
                       std::span<const MushroomSite> basket,
                       Outfit outfit,
                       Footing footing,
-                      BlobShadow* shadow) {
+                      BlobShadow* shadow,
+                      std::optional<AvatarSkeleton::Pack> hanging) {
     // A breath moves the chest by less than a float step on a large
     // map. Solve the whole chain near zero, including the hand props.
     // Apply the one world translation to the camera-relative matrix.
@@ -672,8 +673,11 @@ namespace moppe::game {
     if (local.rod)
       local.rod->water -= walker.position.delta_from_zero ();
     footing.origin = walker.position;
-    const AvatarSkeleton k =
-      pose_avatar (local, time, !basket.empty (), footing);
+    auto k = pose_avatar (local, time, !basket.empty (), footing);
+    if (hanging) {
+      k.wearing_pack = false;
+      k.loose_pack = hanging;
+    }
     if (footing.surface && shadow && !walker.swimming)
       shadow->under_walker (
         draw, *footing.surface, k, walker.position, footing.snow);

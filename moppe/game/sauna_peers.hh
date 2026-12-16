@@ -25,6 +25,33 @@ namespace moppe::game {
   std::vector<std::uint8_t> encode_hands (const SaunaHands&);
   std::optional<SaunaHands> decode_hands (std::span<const std::uint8_t>);
 
+  // A visitor can be halfway up the ladder with their pack still on
+  // a hook. Repeat both together, independently of stove and dipper cues.
+  struct SaunaMotion {
+    enum class Kind : std::uint8_t { still, hang, take, up, down };
+    std::uint32_t world {};
+    std::uint64_t player {};
+    link_time_t taken = link_time (0);
+    seconds_t age {};
+    Kind kind = Kind::still;
+    std::uint8_t peg {}; // One-based, zero if worn.
+
+    bool active () const {
+      return kind != Kind::still || peg != 0;
+    }
+    bool same_pose (const SaunaMotion& other) const {
+      return kind == other.kind && peg == other.peg;
+    }
+    link_time_t began () const {
+      return taken - age;
+    }
+    static SaunaMotion capture (const SaunaRoom&, link_time_t taken);
+    bool sample (link_time_t picture, SaunaRoom& visitor) const;
+  };
+
+  std::vector<std::uint8_t> encode_motion (const SaunaMotion&);
+  std::optional<SaunaMotion> decode_motion (std::span<const std::uint8_t>);
+
   // One owner per physical object for the whole picture, from the
   // shadow map to the final spill of water.
   class SaunaCast {
@@ -35,13 +62,19 @@ namespace moppe::game {
                 const SaunaCast& previous);
     const SaunaPerformance* performing (std::uint64_t player) const;
     SaunaRoom scene (const SaunaRoom& local) const;
+    bool peg_taken (int index) const;
+    int free_peg () const;
+    bool ladder_busy () const {
+      return m_ladder.has_value ();
+    }
 
   private:
     struct Part {
       std::uint64_t player;
       SaunaPerformance pose;
     };
-    std::optional<Part> m_dipper, m_stove;
+    std::optional<Part> m_dipper, m_stove, m_ladder;
+    std::array<std::optional<Part>, SaunaPack::count> m_packs;
   };
 
   // Holding forward at the bench speeds the one shared stove for all.

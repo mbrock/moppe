@@ -855,17 +855,18 @@ namespace moppe::game {
     if (logic.m_doing == Doing::on_foot () ||
         logic.m_doing == Doing::pogoing ()) {
       const mov::MoverScene scene (trunks, session.physics ().id ());
-      if (logic.m_doing == Doing::on_foot ())
-        session.walker ().update (dt,
-                                  surface,
-                                  world,
-                                  &scene,
-                                  water,
-                                  seconds_into_play (logic.m_total_time),
-                                  logic.m_controls.lift,
-                                  1.f * scale_factor[one],
-                                  ground.snow);
-      else
+      if (logic.m_doing == Doing::on_foot ()) {
+        if (!logic.m_sauna.climbing ())
+          session.walker ().update (dt,
+                                    surface,
+                                    world,
+                                    &scene,
+                                    water,
+                                    seconds_into_play (logic.m_total_time),
+                                    logic.m_controls.lift,
+                                    1.f * scale_factor[one],
+                                    ground.snow);
+      } else
         advance_pogo (world, surface, session, dt, &scene, ground, water);
     }
     if (logic.m_doing == Doing::parachuting ()) {
