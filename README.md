@@ -59,6 +59,9 @@ the way around the world.
 
 ![24 hours in a hammock by the campfire](screenshots/camp.webp)
 
+[Look at What the Light Did Now](docs/light/) ·
+[Landscape references](docs/landscapes/)
+
 [More things to try](docs/features.md) · [Blender models](models/) ·
 [How we build them](tools/figure/)
 
