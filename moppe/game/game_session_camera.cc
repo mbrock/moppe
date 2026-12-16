@@ -9,6 +9,18 @@
 
 namespace moppe::game {
   namespace {
+    bool inside_room (const ChaseCamera::Room& room,
+                      plan_extent_t period,
+                      position_t at) {
+      const auto delta = at - terrain::nearest_image (room.centre, at, period);
+      if (y_of (delta) < room.floor - .5f * u::m || y_of (delta) > room.ceiling)
+        return false;
+      const auto d = displacement_value (delta);
+      const auto x = direction_value (room.x);
+      return std::abs (dot (d, x)) * u::m <= room.half_x &&
+             std::abs (d[2] * x[0] - d[0] * x[2]) * u::m <= room.half_z;
+    }
+
     // Where the driver sits, in the world: a bike's rider over its
     // reference point.
     position_t seat_of (const mov::Vehicle& bike) {
@@ -279,6 +291,9 @@ namespace moppe::game {
     if (!std::isfinite (seconds_value (dt)) || dt < seconds_t {})
       dt = seconds_t {};
     CameraRig rig = camera_rig ();
+    if (!orbit || !adventure || m_logic.m_cam_mode != CAM_CHASE ||
+        dt == seconds_t {})
+      m_adventure.reset ();
     if (orbit && m_logic.m_cam_mode == CAM_CHASE) {
       const bool walking = m_logic.m_doing == Doing::on_foot ();
       rig.ahead = *orbit;
@@ -287,6 +302,45 @@ namespace moppe::game {
       rig.elevation = ((walking ? 33.f : 27.f) + (zoom - 1.f) * 17.f) * u::deg;
       if (!walking)
         rig.elevation -= orbit_lower;
+      const auto body = rig.pivot;
+      if (adventure && dt > seconds_t {}) {
+        const auto raised = std::clamp (
+          radians_t (rig.elevation.numerical_value_in (u::rad) * u::rad -
+                     m_logic.m_look_pitch),
+          -.75f * u::rad,
+          1.35f * u::rad);
+        const auto shot = m_adventure.update ({ .pivot = body,
+                                                .velocity = rig.velocity,
+                                                .ahead = *orbit,
+                                                .period = m_room_period,
+                                                .distance = rig.distance,
+                                                .elevation = raised,
+                                                .walking = walking },
+                                              *adventure,
+                                              dt);
+        // Never leave the lens in the yard after the hiker has entered
+        // a house, or let a scouting drag put the pivot behind a wall.
+        const bool indoors =
+          walking &&
+          std::ranges::any_of (m_rooms, [&] (const ChaseCamera::Room& room) {
+            return inside_room (room, m_room_period, body) ||
+                   inside_room (room, m_room_period, shot.pivot);
+          });
+        if (indoors) {
+          m_adventure.reset ();
+        } else {
+          rig.pivot = shot.pivot;
+          rig.velocity = shot.velocity;
+          rig.distance *= shot.width.numerical_value_in (one);
+          const auto floor =
+            session_detail::ground_at (surface, rig.pivot) + .55f * u::m;
+          if (y_of (rig.pivot) < floor)
+            rig.pivot = at_height (plan (rig.pivot), floor);
+          if (walking && adventure->pan != plan_displacement_t {})
+            m_camera.pan_to (rig.pivot);
+        }
+        adventure->pan = {};
+      }
       if (walking) {
         // Come down to hand height for the reach, then return the view
         // to the trail before the next stride.
@@ -296,6 +350,8 @@ namespace moppe::game {
                                    (1.f - smoothstep (1.2f, 2.f, since)) *
                                    proportion[one];
         rig.distance -= 2.3f * u::m * close.numerical_value_in (one);
+        rig.pivot += quantity_cast<isq::position_vector> (
+          (body - rig.pivot) * close.numerical_value_in (one));
         rig.pivot -= quantity_cast<isq::position_vector> (
           displacement (meters_t {},
                         .57f * u::m * close.numerical_value_in (one),

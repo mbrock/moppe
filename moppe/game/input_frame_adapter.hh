@@ -35,6 +35,10 @@ namespace moppe::game {
       m_arrows = {};
     }
 
+    bool shift_held () const {
+      return m_run;
+    }
+
     void key (platform::Key key, bool down, bool pad = false) {
       using platform::Key;
       const control_signal_t value = (down ? 1.0f : 0.0f) * control_signal[one];

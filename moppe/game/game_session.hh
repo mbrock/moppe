@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_GAME_SESSION_HH
 #define MOPPE_GAME_GAME_SESSION_HH
 
+#include <moppe/game/adventure_camera.hh>
 #include <moppe/game/fleet.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame.hh>
@@ -218,6 +219,7 @@ namespace moppe::game {
     CameraRig camera_rig () const;
     // In point play the hiker can turn without swinging the boom.
     std::optional<direction_t> orbit;
+    std::optional<AdventureIntent> adventure;
     degrees_t orbit_lower {};
     scale_factor_t orbit_zoom = 1.f * scale_factor[one];
     // Moves the camera the way the current view follows the player over
@@ -260,6 +262,7 @@ namespace moppe::game {
     position_t m_boat_landing = position (Vec3 ());
     Walker m_walker;
     ChaseCamera m_camera;
+    AdventureCamera m_adventure;
     Stars m_stars;
     Dust m_dust;
     Animals m_animals;

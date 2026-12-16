@@ -239,6 +239,37 @@ namespace moppe::game {
     return m_ready && !logic ().m_game_over && play_plan ().pointing ();
   }
 
+  void MoppeGame::pan_point (points_t dx, points_t dy) {
+    auto& p = m_point;
+    if (!p.view || !m_renderer || !session ().orbit)
+      return;
+    // Drag the ground under the cursor. Facing the horizon, fall back
+    // to the scale at the hiker so a near-horizontal ray cannot fling it.
+    const pointing_detail::Lens lens (*p.view, *m_renderer);
+    if (lens.focal <= points_t {})
+      return;
+    const auto feet = session ().subject_position ();
+    const auto height = y_of (p.view->position) - y_of (feet);
+    const auto old_ray = lens.ray (p.x - dx, p.y - dy);
+    const auto ray = lens.ray (p.x, p.y);
+    const auto down = -direction_value (ray)[1];
+    const auto before = -direction_value (old_ray)[1];
+    const auto range = magnitude (displacement_t (p.view->position - feet));
+    if (height > meters_t {} && std::min (down, before) > .14f) {
+      const auto shift =
+        plan (along (old_ray, height / before) - along (ray, height / down));
+      const auto limit =
+        range * scalar_value (hypot (dx, dy) / lens.focal) * 4.f;
+      const auto size = length (shift);
+      p.pan += size > limit ? shift * scalar_value (limit / size) : shift;
+    } else {
+      p.pan +=
+        plan (along (lens.right, -range * scalar_value (dx / lens.focal)) +
+              along (*session ().orbit,
+                     range * scalar_value (dy / lens.focal) * 2.f));
+    }
+  }
+
   std::optional<MoppeGame::PointTarget> MoppeGame::point_target () const {
     using namespace pointing_detail;
     if (!m_point.view)
@@ -1142,9 +1173,34 @@ namespace moppe::game {
         .turn = p.steering.turn },
       dt);
     s.orbit_lower = vista.lower;
+    s.adventure.reset ();
     if (!orbit) {
       s.orbit.reset ();
     } else {
+      // The play director selects the lens. Close-ups and the road
+      // camera borrow this composition. Films supply their own.
+      if (play_plan ().scene == PlayScene::point && !input.cycle_camera) {
+        const auto guiding =
+          foot && !p.pull.dragging && !p.path.empty () && !p.search.pending ();
+        // A meal can still be frying long after the cook has looked up.
+        const auto& camp = logic ().m_camp;
+        const auto at_fire =
+          foot && pan_focus (camp.pan, logic ().m_total_time) > proportion_t {};
+        s.adventure = AdventureIntent {
+          .destination =
+            guiding ? std::optional { p.path.front () } : std::nullopt,
+          .pan = p.pan,
+          .zoom = p.zoom,
+          .aspect = p.view ? p.view->aspect : 1.6f * aspect_ratio[one],
+          .field_of_view = CHASE_FIELD_OF_VIEW,
+          .looking =
+            input.look_yaw != radians_t {} || input.look_pitch != radians_t {},
+          .framing = p.orbiting && p.panning,
+          .busy = examining || p.focusing > seconds_t {} ||
+                  p.from_dial.has_value () || camp.resting || at_fire,
+          .vista = abs (vista.yaw) > .01f * u::rad
+        };
+      }
       s.orbit_zoom +=
         (p.zoom - s.orbit_zoom) *
         smoothing_alpha (11.f / u::s, dt).numerical_value_in (one);
@@ -1165,6 +1221,7 @@ namespace moppe::game {
       if (manual && foot)
         s.walker ().turn_by (-yaw_between (heading, *s.orbit));
     }
+    p.pan = {};
     p.pull.update (p.x, p.y, p.road.has_value (), dt);
     if (p.pull.dragging) {
       p.braking = false;

@@ -164,9 +164,12 @@ build, test, and change the code; read this when working on a feature.
   or without close-ups. Your actions write the reply. Try
   `tools/record OUT.mp4 cork`, `pan`, `dawn` or `postcard` for the films.
   See [Letters from Signe](adventure.md#letters-from-signe).
-  Drag with the right or middle button, or use the arrow keys to
-  orbit. Hold the left button on the ground and sweep to guide the
-  hiker. Release to walk to the last spot. Scroll to move between a close chase and a high view.
+  Drag with the right button or use the arrow keys to orbit. On foot,
+  Shift + right drag or a middle drag pans across the clearing. Walk
+  a few steps and the view stays put. Click farther away and the
+  camera pulls back to show the way. Scroll for a closer or higher
+  view. Hold the left button on the ground and sweep to guide the
+  hiker. Release to walk to the last spot.
   Foreground branches part over the hiker. Tab cycles through cameras,
   and L switches between point controls and mouse look. `MOPPE_POINT=0`
   starts with mouse look. Staged walks and rides keep their scripted

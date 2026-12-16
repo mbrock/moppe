@@ -5,6 +5,25 @@ inside Moppe, so the existing renderer, simulation, controls,
 equipment and multiplayer all participate. The [flight atelier](flight-atelier.md)
 still has a much smaller link for experiments with the GPU and scheduler.
 
+## A clearing that stays still
+
+At the garage, click the ground beside the bike. Your hiker walks
+through the picture, leaving the cottage and fence where they were.
+Click farther up the track and the camera opens out to show the way.
+It eases back into a settled view when you stop.
+
+Right drag or use the arrow keys to look around. Scroll to change the
+height. On foot, hold **Shift** and right drag to slide the view over
+the ground. A middle drag also works. The camera keeps you in sight.
+You can frame a mushroom, a door or two trees, then walk over without
+having to chase the target with the pointer.
+
+[AdventureCamera](../moppe/game/adventure_camera.cc) lets NXT choose
+between holding the shot, travelling towards a destination, following
+the hiker and riding. A manual adjustment has priority over a scenic
+move. At the edge of the frame the camera can follow again. The same
+boom still handles walls, looking around and entering buildings.
+
 ## An object can offer a conversation
 
 Aim at a mushroom or click its name after a scan. Both paths give

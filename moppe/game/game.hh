@@ -504,6 +504,8 @@ namespace moppe {
       struct PointPlay {
         bool enabled = false, reel = false, cruise = false;
         bool orbiting = false, hovering = false, released = false;
+        bool panning = false;
+        plan_displacement_t pan {};
         platform::PointerButton orbit_button {};
         points_t orbit_travel {};
         scale_factor_t zoom = 1.f * scale_factor[one];
@@ -566,6 +568,7 @@ namespace moppe {
       std::optional<Hud::PromptHit> pointed_prompt () const;
       void take_offer (const Affordance& offered);
       void point_click ();
+      void pan_point (points_t dx, points_t dy);
       void use_dial_eye ();
       bool begin_camp_view (const PointTarget&);
       void point_route ();

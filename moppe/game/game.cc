@@ -142,6 +142,12 @@ namespace moppe {
     void
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
       m_point.mouse_time = m_point.age;
+      if (m_point.orbiting && m_point.panning && dx == points_t {} &&
+          dy == points_t {}) {
+        // Absolute pointers can drag without relative motion events.
+        dx = x - m_point.x;
+        dy = y - m_point.y;
+      }
       m_point.x = x;
       m_point.y = y;
       // Window creation can centre the pointer on the opening actor.
@@ -204,6 +210,10 @@ namespace moppe {
         const platform::Insets safe_insets = platform::safe_insets ();
         m_terminal.handle_pointer_move (x - safe_insets.left,
                                         y - safe_insets.top);
+        return;
+      }
+      if (m_ready && m_point.orbiting && m_point.panning && pointing ()) {
+        pan_point (dx, dy);
         return;
       }
       if (m_ready &&
@@ -298,7 +308,7 @@ namespace moppe {
       // the player backed out of a tree pick or just looked around.
       if (m_point.orbiting && !down && button == m_point.orbit_button) {
         m_point.orbiting = false;
-        if (button == platform::PointerButton::Secondary &&
+        if (!m_point.panning && button == platform::PointerButton::Secondary &&
             m_point.orbit_travel < 5.f * u::pt && pointing () &&
             m_interaction.trees ())
           finish_interaction (false);
@@ -403,6 +413,12 @@ namespace moppe {
                    button == platform::PointerButton::Middle) {
           m_point.orbit_button = button;
           m_point.orbit_travel = {};
+          // Choose once on press, so lifting Shift halfway through a
+          // drag never turns a pan into an orbit. On bikes Shift skids.
+          m_point.panning = logic ().m_doing == Doing::on_foot () &&
+                            !m_point.pull.held &&
+                            (button == platform::PointerButton::Middle ||
+                             m_live_input.shift_held ());
           m_point.orbiting = true;
         }
         return;

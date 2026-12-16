@@ -64,6 +64,13 @@ namespace moppe {
       // carried heading turns too, for a subject that turned with it.
       void turn (radians_t yaw, radians_t pitch);
 
+      // Hand-dragging the scene carries the eye and target together.
+      // Their spring offsets are relative to this pivot. The ordinary
+      // ground, wall and room limits still run after the move.
+      void pan_to (position_t pivot) {
+        m_pivot = pivot;
+      }
+
       // Where the player has looked away from the default view behind the
       // subject: `yaw` around to the right, `pitch` above
       // the framing's own elevation. Changes take effect at once (turn).
