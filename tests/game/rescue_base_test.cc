@@ -2,6 +2,7 @@
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/garage_slab.hh>
 #include <moppe/game/lift_bridge.hh>
 #include <moppe/game/parking.hh>
 #include <moppe/game/rail_route.hh>
@@ -364,6 +365,72 @@ MOPPE_TEST (helipad_deck_clears_the_uphill_rim) {
     const auto graded = base.earthworks.ground (bp, ground.ground (bp));
     MOPPE_CHECK (abs (graded - vg_center) < 0.01f * u::m);
   }
+}
+
+MOPPE_TEST (garage_terrace_covers_the_staircase_and_apron_lip) {
+  auto ground = rescue_test_place_ground ();
+  ground.ground = [] (plan_position_t at) {
+    return terrain::surface_elevation_point (80.f * u::m +
+                                             (x_of (at) - 400.f * u::m) * .1f);
+  };
+  const auto base = plan_trailhead_base (
+    ground, position (Vec3 (400, 80, 400)), unit_direction (Vec3 (0, 0, 1)));
+  const auto& g = base.vehicle_garage;
+  const auto frame = structure_frame (g.at, g.forward);
+  const auto point = [&] (meters_t x, meters_t z) {
+    return plan (position (
+      frame.transform_point (Vec3 (meters_value (x), 0, meters_value (z)))));
+  };
+  const auto grade = terrain::surface_elevation_point (y_of (g.at));
+  for (const int side : { -1, 1 }) {
+    const auto edge = side < 0 ? garage_slab::left : garage_slab::right;
+    // Outside vertices can still be part of a triangle crossing the
+    // concrete on a coarse heightfield.
+    const auto vertex = point (edge + side * 3.f * u::m, garage_slab::front);
+    MOPPE_CHECK (abs (base.earthworks.ground (vertex, ground.ground (vertex)) -
+                      grade) < .001f * u::m);
+    const auto x = edge - side * .05f * u::m;
+    const auto deck = base_floor_at (base, point (x, garage_slab::front));
+    const auto lip =
+      base_floor_at (base, point (x, garage_slab::lip - .02f * u::m));
+    MOPPE_CHECK (deck && lip);
+    MOPPE_CHECK (abs (*deck - grade - g.floor_height) < .001f * u::m);
+    MOPPE_CHECK (abs (*deck - *lip - .025f * u::m) < .001f * u::m);
+  }
+}
+
+MOPPE_TEST (garage_keeps_the_apron_corner_clear_of_the_road_shoulder) {
+  auto ground = rescue_test_place_ground ();
+  const auto spawn = position (Vec3 (400, 80, 400));
+  const auto heading = unit_direction (Vec3 (0, 0, 1));
+  const auto original = plan_trailhead_base (ground, spawn, heading);
+  const auto corner = [] (const VehicleGaragePlan& g, meters_t x, meters_t z) {
+    const auto frame = structure_frame (g.at, g.forward);
+    return plan (position (
+      frame.transform_point (Vec3 (meters_value (garage_slab::right + x),
+                                   0,
+                                   meters_value (garage_slab::lip + z)))));
+  };
+  // The old circular probes miss a road tangent to just one corner.
+  terrain::Road road { .kind = terrain::Road::Kind::Road };
+  for (int i = -4; i <= 4; ++i) {
+    const auto p =
+      corner (original.vehicle_garage, (3.5f + i) * u::m, (3.5f - i) * u::m);
+    road.points.push_back (p);
+    road.heights.push_back (ground.ground (p));
+  }
+  terrain::RoadNetwork network;
+  network.roads.push_back (std::move (road));
+  const terrain::RoadSurface surface (network, ground.period);
+  ground.roads = &surface;
+  const auto clear = [&] (const VehicleGaragePlan& g) {
+    const auto lane = surface.nearest (corner (g, meters_t {}, meters_t {}));
+    return !lane.found ||
+           abs (lane.across) >= lane.half_width + lane.shoulder + 4.9f * u::m;
+  };
+  MOPPE_CHECK (!clear (original.vehicle_garage));
+  MOPPE_CHECK (
+    clear (plan_trailhead_base (ground, spawn, heading).vehicle_garage));
 }
 
 MOPPE_TEST (garage_roof_colliders_block_vertical_takeoff) {

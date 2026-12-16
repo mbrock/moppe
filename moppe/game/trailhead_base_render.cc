@@ -3,6 +3,7 @@
 #include <moppe/game/trailhead_base.hh>
 
 #include <moppe/game/farm_model.hh>
+#include <moppe/game/garage_slab.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/structure_shading.hh>
@@ -372,12 +373,13 @@ namespace moppe::game {
                         meters_t z1,
                         const Deck& deck,
                         const Land& land,
-                        const render::Texture* gravel) {
+                        const render::Texture* gravel,
+                        meters_t centre_x = m0) {
         dl.material (0.0f, 0.94f, 0.0f);
         dl.set_texture (gravel, true);
         constexpr meters_t spread = 1.15f * u::m;
         const auto corner = [&] (int i, meters_t out) {
-          return plan_position ((i < 2 ? -1 : 1) * (hw + out),
+          return plan_position (centre_x + (i < 2 ? -1 : 1) * (hw + out),
                                 (i == 1 || i == 2) ? z1 + out : z0 - out);
         };
         for (int side = 0; side < 4; ++side) {
@@ -1484,7 +1486,8 @@ namespace moppe::game {
         const meters_t bal_z = programming_house_balcony_front_z;
         const meters_t stair_x0 = hw + 0.10f * u::m;
         const meters_t stair_x1 = hw + 1.65f * u::m;
-        const meters_t apron_rx = hw + 1.85f * u::m;
+        const meters_t apron_lx = garage_slab::left;
+        const meters_t apron_rx = garage_slab::right;
 
         const DisplayColor plinth_stone (0.36f, 0.36f, 0.35f);
         const DisplayColor slab_col (0.52f, 0.52f, 0.50f);
@@ -1511,16 +1514,23 @@ namespace moppe::game {
             ground.ground (plan (p)) - terrain::surface_elevation_point (
                                          position_value (vg.at)[1] * u::m));
         };
-        const auto flat_deck = [&] (meters_t, meters_t) { return fl; };
+        // The staircase widens only one side. Meet the actual perimeter
+        // and share the lip's height so turf cannot split the two.
+        const auto lip = garage_slab::lip;
+        const auto edge = [&] (meters_t, meters_t z) {
+          return garage_slab::height (fl, z);
+        };
+        const auto lip_y = edge (m0, lip);
 
         // 1. Deep concrete foundation plinth + gravel perimeter fill skirt.
         gravel_edge (dl,
-                     apron_rx + 0.15f * u::m,
-                     -hd - 0.35f * u::m,
-                     hd + apron + 0.85f * u::m,
-                     flat_deck,
+                     garage_slab::half_x,
+                     -hd,
+                     lip,
+                     edge,
                      land,
-                     materials.aggregate.get ());
+                     materials.aggregate.get (),
+                     garage_slab::centre_x);
         dl.material (0.0f, 0.88f, 0.0f);
         building_box (dl,
                       -hw - 0.45f * u::m,
@@ -1535,7 +1545,7 @@ namespace moppe::game {
 
         // 2. Dead-level concrete floor slab + front apron with flush bay lines
         // (extended on +X to support the exterior staircase landing).
-        std::vector<meters_t> cuts { -hw - 0.40f * u::m };
+        std::vector<meters_t> cuts { apron_lx };
         for (std::size_t col = 1; col < VehicleGaragePlan::bay_count; ++col) {
           const meters_t bx =
             -hw + static_cast<float> (col) * vehicle_garage_bay_width;
@@ -1569,13 +1579,11 @@ namespace moppe::game {
         }
         // Smooth chamfered concrete transition lip meeting the graded terrace.
         dl.color (apron_col);
-        paving_face (
-          dl,
-          { displacement (-hw - 0.40f * u::m, fl, hd + apron),
-            displacement (
-              -hw - 0.40f * u::m, -0.04f * u::m, hd + apron + 0.85f * u::m),
-            displacement (apron_rx, -0.04f * u::m, hd + apron + 0.85f * u::m),
-            displacement (apron_rx, fl, hd + apron) });
+        paving_face (dl,
+                     { displacement (apron_lx, fl, hd + apron),
+                       displacement (apron_lx, lip_y, lip),
+                       displacement (apron_rx, lip_y, lip),
+                       displacement (apron_rx, fl, hd + apron) });
         dl.set_texture (nullptr);
 
         // 3. Falu-red ground-floor back wall & light interior lining + rear

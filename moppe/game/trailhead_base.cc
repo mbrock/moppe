@@ -3,6 +3,7 @@
 // and camera room queries.
 #include <moppe/game/trailhead_base.hh>
 
+#include <moppe/game/garage_slab.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -147,6 +148,57 @@ namespace moppe::game {
           const direction_t dir =
             unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
           if (hit (ahead (at, dir, radius * 0.5f)))
+            return false;
+        }
+        return true;
+      }
+
+      // Distance from the neighbour to the concrete, reserving room
+      // for fill running downhill from a higher foundation. Testing
+      // centre-to-centre alone lets a cottage bury the staircase.
+      bool slab_clear_of (const position_t& at,
+                          const direction_t& facing,
+                          const position_t& neighbour,
+                          const terrain::GradingPad& pad,
+                          const plan_extent_t& period) {
+        const auto d =
+          terrain::torus_offset (plan (at), plan (neighbour), period);
+        const auto f = direction_value (facing);
+        const auto x = x_of (d) * f[2] - z_of (d) * f[0];
+        const auto z = x_of (d) * f[0] + z_of (d) * f[2];
+        const auto dx = abs (x - garage_slab::centre_x) - garage_slab::half_x;
+        const auto dz = abs (z - garage_slab::centre_z) - garage_slab::half_z;
+        const auto gap = hypot (std::max (m0, dx), std::max (m0, dz));
+        const auto width = std::max (pad.half_x, pad.apron_half_x);
+        const auto fill = y_of (neighbour) - y_of (at);
+        if (fill <= .03f * u::m)
+          return gap >= width + 2.5f * u::m;
+        // On the high side, allow for any orientation of the approach
+        // ramp and for its fill slope reaching past the flat terrace.
+        const auto radius = hypot (width, pad.half_z + pad.apron_forward);
+        const auto run =
+          std::clamp (fill / pad.fill_slope.numerical_value_in (one),
+                      pad.min_batter,
+                      pad.max_batter);
+        return gap >= radius + run + 2.f * u::m;
+      }
+
+      // The centre probes can miss a road grazing the far end of the
+      // apron. Leave room for the graded shoulder to meet the terrain
+      // before it reaches any of the five bays.
+      bool clear_apron (const PlaceGround& ground,
+                        const position_t& at,
+                        const direction_t& facing) {
+        if (!ground.roads)
+          return true;
+        const auto lip = ahead (at, facing, garage_slab::lip);
+        for (std::size_t i = 0; i <= VehicleGaragePlan::bay_count; ++i) {
+          const auto f = static_cast<float> (i) / VehicleGaragePlan::bay_count;
+          const auto x = garage_slab::left + 2 * garage_slab::half_x * f;
+          const auto p = ahead (lip, left_of (facing), x);
+          const auto road = ground.roads->nearest (plan (p));
+          if (road.found && road.kind == terrain::Road::Kind::Road &&
+              abs (road.across) < road.half_width + road.shoulder + 5.0f * u::m)
             return false;
         }
         return true;
@@ -478,6 +530,7 @@ namespace moppe::game {
     // 1. Fire Station Garage at the trailhead, with a clean 55 m drive lane
     // toward woodland for the Fire Rescue cutscene and its own cut-and-fill
     // foundation terrace.
+    terrain::GradingPad fire_terrace;
     {
       meters_t best_score = 1e9f * u::m;
       position_t best_at =
@@ -550,18 +603,18 @@ namespace moppe::game {
               meters_value (garage_half_depth) + 0.25f)));
       plan.garage.valid = true;
 
-      plan.earthworks.add ({
+      fire_terrace = {
         .center = moppe::plan (plan.garage.at),
         .forward = plan_dir (plan.garage.forward),
-        .half_x = garage_half_width + 2.0f * u::m,
-        .half_z = garage_half_depth + 2.0f * u::m,
+        .half_x = garage_half_width + 4.5f * u::m,
+        .half_z = garage_half_depth + 4.5f * u::m,
         .corner_radius = 1.2f * u::m,
         .elevation = pad_y,
         .min_batter = 4.0f * u::m,
         .max_batter = 14.0f * u::m,
-        .apron_forward = 6.5f * u::m,
-        .apron_half_x = 4.4f * u::m,
-      });
+        .apron_forward = 4.0f * u::m,
+        .apron_half_x = 7.6f * u::m,
+      };
       (void)found;
     }
 
@@ -578,7 +631,7 @@ namespace moppe::game {
         ahead (ahead (spawn, -left, 18.0f * u::m), -fwd, 12.0f * u::m);
       direction_t best_dir =
         level_dir (position_value (spawn) - position_value (best_at));
-      bool found = false;
+      bool best_clear = false;
 
       for (meters_t r = 18.0f * u::m; r <= 48.0f * u::m; r += 5.0f * u::m) {
         const int steps = 16;
@@ -609,12 +662,18 @@ namespace moppe::game {
           if (point_to_segment_dist (
                 apron_mid, drive_start, drive_end, plan.period) < 13.0f * u::m)
             continue;
+          // Prefer a free apron but keep the best viable fallback in a
+          // constrained yard, rather than reverting to an untested site.
+          const bool clear =
+            clear_apron (ground, cand, dir) &&
+            slab_clear_of (
+              cand, dir, plan.garage.at, fire_terrace, plan.period);
           const meters_t score = rel * 9.0f + abs (r - 24.0f * u::m) * 0.25f;
-          if (score < best_score) {
+          if (clear != best_clear ? clear : score < best_score) {
             best_score = score;
             best_at = cand;
             best_dir = dir;
-            found = true;
+            best_clear = clear;
           }
         }
       }
@@ -647,19 +706,27 @@ namespace moppe::game {
       }
       vg.valid = true;
 
+      // One continuous terrace under the whole slab. Cover the vertices
+      // of the terrain triangles that cross its edges too. A separate
+      // drive strip leaves two notches where its rounded corners meet
+      // the main building.
+      constexpr meters_t margin = 6.5f * u::m;
+      const auto centre =
+        ahead (ahead (vg.at, left_of (vg.forward), garage_slab::centre_x),
+               vg.forward,
+               garage_slab::centre_z);
       plan.earthworks.add ({
-        .center = moppe::plan (vg.at),
+        .center = moppe::plan (centre),
         .forward = plan_dir (vg.forward),
-        .half_x = vehicle_garage_half_width + 2.0f * u::m,
-        .half_z = vehicle_garage_half_depth + 2.0f * u::m,
+        .half_x = garage_slab::half_x + margin,
+        .half_z = garage_slab::half_z + margin,
         .corner_radius = 1.6f * u::m,
         .elevation = pad_y,
         .min_batter = 4.5f * u::m,
         .max_batter = 14.0f * u::m,
-        .apron_forward = vehicle_garage_apron_depth + 2.5f * u::m,
-        .apron_half_x = vehicle_garage_half_width + 2.2f * u::m,
       });
-      (void)found;
+      // Resolve overlapping slopes in favour of the narrower fire bay.
+      plan.earthworks.add (fire_terrace);
     }
 
     // 3. Walkable Little Swedish Cottage beside the trailhead yard, facing the
@@ -668,7 +735,16 @@ namespace moppe::game {
       meters_t best_score = 1e9f * u::m;
       position_t best_at =
         ahead (ahead (spawn, -left, 16.0f * u::m), fwd, 14.0f * u::m);
-      bool found = false;
+      bool best_clear = false;
+      terrain::GradingPad terrace {
+        .half_x = 5.0f * u::m,
+        .half_z = 4.2f * u::m,
+        .corner_radius = 1.4f * u::m,
+        .min_batter = 3.5f * u::m,
+        .max_batter = 12.0f * u::m,
+        .apron_forward = 3.2f * u::m,
+        .apron_half_x = 3.2f * u::m,
+      };
 
       const position_t anchor = best_at;
       for (int ring = 0; ring <= 5; ++ring) {
@@ -698,12 +774,18 @@ namespace moppe::game {
                 ground, water_sheet, cand, 4.5f * u::m, 1.0f * u::m))
             continue;
           const meters_t rel = footprint_relief (ground, cand, 4.5f * u::m);
+          // Keep the walk and the sightline to the bays open.
+          const auto& vg = plan.vehicle_garage;
+          const bool clear =
+            point_to_segment_dist (cand, spawn, vg.at, plan.period) >=
+              10.f * u::m &&
+            slab_clear_of (vg.at, vg.forward, cand, terrace, plan.period);
           const meters_t score =
             rel * 8.0f + abs (from_spawn - 20.0f * u::m) * 0.25f;
-          if (score < best_score) {
+          if (clear != best_clear ? clear : score < best_score) {
             best_score = score;
             best_at = cand;
-            found = true;
+            best_clear = clear;
           }
         }
       }
@@ -714,8 +796,8 @@ namespace moppe::game {
         terrain::SiteEarthworks::balanced_elevation (ground.ground,
                                                      moppe::plan (best_at),
                                                      plan_dir (h_fwd),
-                                                     5.0f * u::m,
-                                                     4.2f * u::m,
+                                                     terrace.half_x,
+                                                     terrace.half_z,
                                                      min_dry);
       plan.house.building.kind = Building::Kind::house;
       plan.house.building.at =
@@ -726,19 +808,10 @@ namespace moppe::game {
         position (hf.transform_point (Vec3 (0.6f, 5.15f, -0.3f)));
       plan.house.valid = true;
 
-      plan.earthworks.add ({
-        .center = moppe::plan (plan.house.building.at),
-        .forward = plan_dir (h_fwd),
-        .half_x = 5.0f * u::m,
-        .half_z = 4.2f * u::m,
-        .corner_radius = 1.4f * u::m,
-        .elevation = pad_y,
-        .min_batter = 3.5f * u::m,
-        .max_batter = 12.0f * u::m,
-        .apron_forward = 3.2f * u::m,
-        .apron_half_x = 3.2f * u::m,
-      });
-      (void)found;
+      terrace.center = moppe::plan (plan.house.building.at);
+      terrace.forward = plan_dir (h_fwd);
+      terrace.elevation = pad_y;
+      plan.earthworks.add (terrace);
     }
 
     // 4. Fire Rescue cutscene harvester staging spot beside the fire garage's
@@ -1427,11 +1500,10 @@ namespace moppe::game {
     if (base.vehicle_garage.valid) {
       const auto& vg = base.vehicle_garage;
       const auto [lx, lz] = local_of (vg.at, vg.forward);
-      if (abs (lx) <= vehicle_garage_half_width + 0.6f * u::m &&
-          lz >= -vehicle_garage_half_depth - 0.3f * u::m &&
-          lz <= vehicle_garage_half_depth + vehicle_garage_apron_depth) {
+      if (lx >= garage_slab::left && lx <= garage_slab::right &&
+          lz >= garage_slab::back && lz <= garage_slab::lip) {
         raise (terrain::surface_elevation_point (
-          position_value (vg.at)[1] * u::m + vg.floor_height));
+          y_of (vg.at) + garage_slab::height (vg.floor_height, lz)));
       }
     }
     if (base.garage.valid) {

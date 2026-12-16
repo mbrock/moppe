@@ -579,12 +579,15 @@ namespace moppe {
         .interaction_position = frame.hud.subject_position,
         .interaction_radius = interaction_radius
       };
-      // No grass under the floor of the farmhouse and the barn
-      // nearest the camera, which can be walked into: out to the
-      // plinth's edge, and over the barn's ramp; and round the barn
-      // its yard is trodden short.
-      const plan_position_t eye = plan (frame.camera.position);
+      // The two undergrowth masks cover a slab and a trodden yard.
+      // Favour floors in the shot. At the trailhead the camera can
+      // back into the fire station while looking at the garage.
+      const auto gaze = direction_value (frame.camera.frame_forward);
+      const auto eye = plan (frame.camera.position);
       const plan_extent_t period = m_places.layout.period;
+      const auto subject =
+        terrain::torus_offset (eye, plan (frame.hud.subject_position), period);
+      const auto focus = length (subject) < 36.f * u::m ? eye + subject : eye;
       meters_t nearest[2] = { 150.0f * u::m, 150.0f * u::m };
       const auto clear_bare_rect = [&] (const position_t& b_at,
                                         const direction_t& b_fwd,
@@ -611,7 +614,7 @@ namespace moppe {
         }();
         const direction_t along_dir = unit_direction (Vec3 (
           direction_value (flat_fwd)[2], 0.0f, -direction_value (flat_fwd)[0]));
-        const plan_displacement_t offset = eye - plan (at);
+        const auto offset = focus - plan (at);
         const meters_t along_x =
           abs (x_of (offset) * direction_value (flat_fwd)[2] -
                z_of (offset) * direction_value (flat_fwd)[0]);
@@ -623,7 +626,12 @@ namespace moppe {
                                   std::max (0.0f * u::m, along_z - hz));
         if (d >= nearest[yard])
           return;
-        nearest[yard] = d;
+        const auto ahead = -x_of (offset) * gaze[0] - z_of (offset) * gaze[2];
+        const auto score =
+          d + std::min (d * 4.f, std::max (meters_t {}, -2.f * ahead));
+        if (score >= nearest[yard])
+          return;
+        nearest[yard] = score;
         if (yard) {
           undergrowth.yard_centre = at + quantity_cast<isq::position_vector> (
                                            along (flat_fwd, yard_shift));
