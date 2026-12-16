@@ -68,4 +68,7 @@ On Linux, run `nix develop` first. On macOS, install Xcode, CMake, Ninja
 and Nix. Then run `make run`. The first launch can take a few minutes to
 generate the land.
 
+For the smaller [Flight Atelier](docs/flight-atelier.md), run `make flight`.
+Fly over a streaming heightfield and change the frame limit with 1, 2 or 3.
+
 [Other platforms](AGENTS.md#build-commands) · [Engine notes](docs/README.md)

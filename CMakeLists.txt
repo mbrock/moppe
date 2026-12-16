@@ -1658,6 +1658,11 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
   endif()
   target_link_libraries(moppe PRIVATE moppe-engine)
   moppe_add_sdl_host(moppe)
+
+  # The packaged game source sets omit the standalone workshops.
+  if(TARGET moppe-nhal-device AND (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    include(atelier/flight/flight.cmake OPTIONAL)
+  endif()
   option(MOPPE_AUTO_UPDATES "Include Sparkle in the Mac app" OFF)
   if(APPLE AND MOPPE_AUTO_UPDATES)
     set(MOPPE_SPARKLE_ROOT "" CACHE PATH "Pinned Sparkle distribution")

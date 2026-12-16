@@ -25,5 +25,6 @@ git ls-files -z -- \
   '*.c' '*.cc' '*.cpp' '*.cxx' \
   '*.h' '*.hh' '*.hpp' '*.hxx' \
   '*.m' '*.mm' '*.metal' \
+  ':(exclude)nxt/**' \
   ':(exclude)third_party/**' |
   xargs -0 clang-format "$mode" --Werror

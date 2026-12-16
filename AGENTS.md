@@ -21,6 +21,10 @@
   analysis](docs/metal-shader-profiling.md) with `tools/metal-profile`.
 - Renderer smoke test: `./build/moppe-testbed` (configure with
   `-DMOPPE_BUILD_DEVELOPER_TOOLS=ON`)
+- [Flight Atelier](docs/flight-atelier.md) on macOS and Linux:
+  `make flight`, or `cmake --build build --target atelier-flight-tests &&
+  ./build/atelier-flight-tests`. The NXT runtime in `nxt/` is a full-history
+  git subtree with its own tests and formatting.
 - What the game does and how to stage each feature for a capture or a
   recording (`tools/record`, `MOPPE_WALK`, `MOPPE_DEMO`, ...) is in
   docs/features.md; read the part you are working on.

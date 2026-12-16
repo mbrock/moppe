@@ -1,5 +1,5 @@
 
-.PHONY: all lavoir moppe run archive atelier etalon etalon-test etalon-watch \
+.PHONY: all lavoir moppe run archive atelier flight etalon etalon-test etalon-watch \
 	callgraph callgraph-analyze callgraph-cache callgraph-diff \
 	check-format \
 	animals complexity figure figure-model format models hooks plan plan-graph phone profile \
@@ -82,6 +82,12 @@ atelier:
 	@[ -f build/build.ninja ] || cmake -B build -G Ninja
 	cmake --build build --target atelier
 	open build/atelier.app
+
+# The standalone SDL flight atelier, with no model or world build.
+flight:
+	@[ -f build/build.ninja ] || cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+	cmake --build build --target atelier-flight
+	./build/atelier-flight $(FLIGHT_ARGS)
 
 # Build and run the Zig quantity-specification workshop.
 etalon:

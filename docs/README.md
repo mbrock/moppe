@@ -43,6 +43,8 @@ claim that an item is implemented until its work item says so.
 The Atelier charters (`atelier-earth.md` and `atelier-tree.md`) describe the
 architectural line that the current engine may adopt organ by organ. They are
 proposals and proofs, not a claim that Moppe has already been rewritten.
+The [Flight Atelier](flight-atelier.md) is a runnable experiment with NXT
+behavioral threads, the NHAL frame ring and a streaming heightfield.
 
 Long-range design writing lives in `../ideas/`.  Those documents explain
 possible directions, but do not claim that their proposed systems exist.
