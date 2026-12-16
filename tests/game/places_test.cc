@@ -537,13 +537,70 @@ MOPPE_TEST (tiered_bridges_bog_boardwalks_and_roadside_craft_build_meshes) {
 
   test::RecordingRenderer renderer;
   BridgeSurface bridges;
-  bridges.rebuild (renderer, surface, network, road_surface, is_bog);
+  bridges.rebuild (renderer, surface, network, road_surface);
+  bridges.lay_boardwalks (renderer, surface, network, is_bog, {});
 
   MOPPE_CHECK (bridges.bridge_count () == 4);
   MOPPE_CHECK (bridges.boardwalk_count () == 1);
   MOPPE_CHECK (bridges.culvert_count () == 1);
   // Highway snow poles + milestones, country road milestone, and trail blazes.
   MOPPE_CHECK (bridges.furniture_count () >= 3);
+}
+
+MOPPE_TEST (the_boardwalk_stops_and_resumes_at_a_yard_between_trail_samples) {
+  // One coarse edge straddles the seam. Neither sample lands in the yard.
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1024, 0, 1024))));
+  terrain::RoadNetwork network;
+  network.roads.push_back (
+    { .kind = terrain::Road::Kind::Footpath,
+      .points = { plan_position (964.f, 500.f), plan_position (1084.f, 500.f) },
+      .tier = terrain::WayTier::FaintPath });
+  PlacesPlan sites;
+  sites.period = plan_extent (1024.f * u::m, 1024.f * u::m);
+  const position_t yard = position (Vec3 (0, 0, 500));
+  sites.clearings.push_back ({ yard, 12.f * u::m });
+  sites.index_footprints ();
+  const terrain::RoadSurface roads (
+    network, sites.period, terrain::RoadFormation {});
+
+  struct Record : test::RecordingRenderer {
+    struct Deck : render::Mesh {
+      std::vector<Vec3> corners;
+    };
+    bool west = false, east = false;
+    render::MeshPtr create_mesh (const render::DrawList& dl) override {
+      auto mesh = std::make_shared<Deck> ();
+      for (const auto& v : dl.vertices ())
+        mesh->corners.emplace_back (v.px, v.py, v.pz);
+      return mesh;
+    }
+    void
+    draw_mesh (const render::Mesh& mesh, const Mat4& m, uint64_t) override {
+      const auto& corners = static_cast<const Deck&> (mesh).corners;
+      MOPPE_CHECK (!corners.empty ());
+      const bool left = m.transform_point (corners.front ())[0] < 0.f;
+      for (const auto& v : corners) {
+        const auto x = m.transform_point (v)[0] * u::m;
+        MOPPE_CHECK (left ? x <= -12.f * u::m : x >= 12.f * u::m);
+        west |= x < -55.f * u::m;
+        east |= x > 55.f * u::m;
+      }
+    }
+  } renderer;
+  BridgeSurface bridges;
+  const auto wet = [] (plan_position_t) { return true; };
+  bridges.rebuild (renderer, surface, network, roads);
+  bridges.lay_boardwalks (
+    renderer, surface, network, wet, [&] (plan_position_t p) {
+      return cleared (sites, at_height (p, meters_t {}));
+    });
+  MOPPE_CHECK (bridges.boardwalk_count () == 2);
+  bridges.draw (renderer, yard);
+  MOPPE_CHECK (renderer.west && renderer.east);
+
+  bridges.lay_boardwalks (renderer, surface, network, wet, wet);
+  MOPPE_CHECK (bridges.boardwalk_count () == 0);
 }
 
 MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {

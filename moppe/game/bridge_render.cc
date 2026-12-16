@@ -201,8 +201,7 @@ namespace moppe::game {
     render::Renderer& renderer;
     const map::SurfaceGeometry& surface;
     const terrain::RoadSurface& road_surface;
-    const BogPredicate& is_bog;
-    const StreamWaterQuery& stream_water;
+    StreamWaterQuery stream_water;
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     std::uint32_t seed = 0;
     std::size_t hw_bridges = 0, cr_bridges = 0, ft_bridges = 0, tr_bridges = 0;
@@ -973,7 +972,9 @@ namespace moppe::game {
       }
     }
 
-    void add_boardwalks (const terrain::Road& road) {
+    void add_boardwalks (const terrain::Road& road,
+                         const TrailTest& is_bog,
+                         const TrailTest& cleared) {
       std::size_t idx = 0;
       while (idx + 1 < road.points.size ()) {
         if (on_bridge (road, idx) ||
@@ -988,21 +989,49 @@ namespace moppe::game {
         const std::size_t run_last = idx;
         if (run_last <= run_first)
           continue;
-        const plan_position_t origin_p = road.points[run_first];
-        const plan_position_t centre = into_period (origin_p, out.m_period);
-        render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.material (0.0f * proportion[one],
-                     0.92f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
-        render::DrawList deck;
-        start_deck (deck, out.m_timber.get ());
-        dl.begin (render::Prim::Triangles);
-        meters_t walked = 0.0f * u::m;
-        meters_t next_sleeper = 0.0f * u::m;
-        meters_t total_len = 0.0f * u::m;
+        // A coarse cell can span a whole settlement. Split the mesh at
+        // the actual yard edge and resume with a new sleeper on the far
+        // bank. Bound the runs so both ends stay within culling reach.
+        plan_position_t origin_p {};
+        render::DrawList dl, deck;
+        meters_t walked {}, next_sleeper {};
+        bool building = false;
+        const auto start = [&] (plan_position_t p) {
+          origin_p = p;
+          walked = next_sleeper = meters_t {};
+          dl.clear ();
+          deck.clear ();
+          dl.lit (true);
+          dl.fogged (true);
+          dl.material (0.0f * proportion[one],
+                       0.92f * proportion[one],
+                       0.0f * proportion[one],
+                       0.0f * proportion[one]);
+          start_deck (deck, out.m_timber.get ());
+          dl.begin (render::Prim::Triangles);
+          building = true;
+        };
+        const auto flush = [&] {
+          if (!building)
+            return;
+          building = false;
+          deck.end ();
+          dl.end ();
+          if (walked < 2.5f * u::m)
+            return;
+          dl.append (deck);
+          const auto centre = into_period (origin_p, out.m_period);
+          out.m_boardwalks.push_back (
+            { renderer.create_mesh (dl), centre, 320.0f * u::m + walked });
+          if (!logged_bw) {
+            logged_bw = true;
+            std::cerr << "moppe: boardwalks: first bog spänger at "
+                      << meters_value (x_of (centre)) << " "
+                      << meters_value (ground (centre)) << " "
+                      << meters_value (z_of (centre)) << " ("
+                      << meters_value (walked) << " m)\n";
+          }
+        };
         for (std::size_t k = run_first + 1; k <= run_last; ++k) {
           const plan_displacement_t d = road.points[k] - road.points[k - 1];
           const meters_t seg =
@@ -1022,6 +1051,17 @@ namespace moppe::game {
               static_cast<float> (s_i + 1) / static_cast<float> (sub);
             const plan_position_t p0 = road.points[k - 1] + d * t0;
             const plan_position_t p1 = road.points[k - 1] + d * t1;
+            if (cleared &&
+                (cleared (into_period (p0, out.m_period)) ||
+                 cleared (into_period (p1, out.m_period)) ||
+                 cleared (into_period (p0 + .5f * (p1 - p0), out.m_period)))) {
+              flush ();
+              continue;
+            }
+            if (building && walked >= 240.0f * u::m)
+              flush ();
+            if (!building)
+              start (p0);
             const meters_t h0 = ground (p0) + 0.24f * u::m;
             const meters_t h1 = ground (p1) + 0.24f * u::m;
             const plan_displacement_t o0 = p0 - origin_p;
@@ -1071,25 +1111,9 @@ namespace moppe::game {
               next_sleeper = walked + 2.2f * u::m;
             }
             walked += sub_len;
-            total_len += sub_len;
           }
         }
-        deck.end ();
-        dl.end ();
-        dl.append (deck);
-        if (!dl.empty () && total_len >= 2.5f * u::m) {
-          out.m_bridges.push_back (
-            { renderer.create_mesh (dl), centre, 320.0f * u::m });
-          if (!logged_bw) {
-            logged_bw = true;
-            std::cerr << "moppe: boardwalks: first bog spänger at "
-                      << meters_value (x_of (centre)) << " "
-                      << meters_value (ground (centre)) << " "
-                      << meters_value (z_of (centre)) << " ("
-                      << meters_value (total_len) << " m)" << std::endl;
-          }
-          ++out.m_boardwalk_count;
-        }
+        flush ();
       }
     }
 
@@ -1537,22 +1561,27 @@ namespace moppe::game {
       }
     }
 
+    static terrain::WayTier tier (const terrain::Road& road) {
+      return road.tier != terrain::WayTier::Count
+               ? road.tier
+               : (road.kind == terrain::Road::Kind::Footpath
+                    ? terrain::WayTier::Trail
+                    : terrain::WayTier::CountryRoad);
+    }
+
+    static bool trail (const terrain::Road& road) {
+      const auto t = tier (road);
+      return t == terrain::WayTier::Trail || t == terrain::WayTier::FaintPath;
+    }
+
     void add_road (const terrain::Road& road) {
-      const terrain::WayTier eff_tier =
-        road.tier != terrain::WayTier::Count
-          ? road.tier
-          : (road.kind == terrain::Road::Kind::Footpath
-               ? terrain::WayTier::Trail
-               : terrain::WayTier::CountryRoad);
-      const bool is_foot = eff_tier == terrain::WayTier::Trail ||
-                           eff_tier == terrain::WayTier::FaintPath;
+      const auto eff_tier = tier (road);
+      const bool is_foot = trail (road);
       add_spans (road, eff_tier, is_foot);
       if (road.points.size () < 2)
         return;
       if (is_foot && stream_water)
         add_footbridges (road);
-      if (is_foot && is_bog)
-        add_boardwalks (road);
       if (eff_tier == terrain::WayTier::Highway ||
           eff_tier == terrain::WayTier::CountryRoad ||
           eff_tier == terrain::WayTier::Trail)
@@ -1562,12 +1591,11 @@ namespace moppe::game {
     }
 
     void report () const {
-      if (out.m_bridge_count > 0 || out.m_boardwalk_count > 0 ||
-          out.m_furniture_count > 0 || out.m_culvert_count > 0) {
+      if (out.m_bridge_count > 0 || out.m_furniture_count > 0 ||
+          out.m_culvert_count > 0) {
         std::cerr << "moppe: bridges: " << out.m_bridge_count << " ("
                   << hw_bridges << " highway, " << cr_bridges << " country, "
                   << ft_bridges << " track, " << tr_bridges << " foot); "
-                  << out.m_boardwalk_count << " bog boardwalks; "
                   << out.m_culvert_count << " culverts; "
                   << out.m_furniture_count << " roadside craft chunks"
                   << std::endl;
@@ -1579,24 +1607,38 @@ namespace moppe::game {
                                const map::SurfaceGeometry& surface,
                                const terrain::RoadNetwork& roads,
                                const terrain::RoadSurface& road_surface,
-                               const BogPredicate& is_bog,
                                const StreamWaterQuery& stream_water) {
     m_bridges.clear ();
     m_lanterns.clear ();
     m_bridge_count = 0;
-    m_boardwalk_count = 0;
+    m_boardwalks.clear ();
     m_furniture_count = 0;
     m_culvert_count = 0;
     m_period = plan_extent (surface.domain ().period_x (),
                             surface.domain ().period_z ());
     if (!m_timber && !roads.roads.empty ())
       m_timber = load_tiled_tga (renderer, "textures/weathered-timber.tga");
-    Builder builder { *this,        renderer, surface,
-                      road_surface, is_bog,   stream_water };
+    Builder builder { *this, renderer, surface, road_surface, stream_water };
     for (const auto& road : roads.roads)
       builder.add_road (road);
     builder.report ();
     add_guardrails (road_surface);
+  }
+
+  void BridgeSurface::lay_boardwalks (render::Renderer& renderer,
+                                      const map::SurfaceGeometry& surface,
+                                      const terrain::RoadNetwork& roads,
+                                      const TrailTest& is_bog,
+                                      const TrailTest& cleared) {
+    m_boardwalks.clear ();
+    if (!m_road_surface || !is_bog)
+      return;
+    Builder builder { *this, renderer, surface, *m_road_surface, {} };
+    for (const auto& road : roads.roads)
+      if (Builder::trail (road))
+        builder.add_boardwalks (road, is_bog, cleared);
+    if (!m_boardwalks.empty ())
+      std::cerr << "moppe: " << m_boardwalks.size () << " bog boardwalks\n";
   }
 
   void BridgeSurface::add_guardrails (const terrain::RoadSurface& roads) {
@@ -1774,11 +1816,11 @@ namespace moppe::game {
 
   void BridgeSurface::clear () {
     m_bridges.clear ();
+    m_boardwalks.clear ();
     m_guardrail_chunks.clear ();
     m_timber.reset ();
     m_lanterns.clear ();
     m_bridge_count = 0;
-    m_boardwalk_count = 0;
     m_furniture_count = 0;
     m_culvert_count = 0;
     m_road_surface = nullptr;
@@ -1789,18 +1831,22 @@ namespace moppe::game {
     if (x_of (m_period) <= 0.0f * u::m || z_of (m_period) <= 0.0f * u::m)
       return;
     const plan_position_t eye = plan (camera);
-    for (const Bridge& bridge : m_bridges) {
+    const auto draw_near = [&] (const Bridge& bridge) {
       // The mesh's image nearest the camera.
       const plan_position_t image =
         terrain::nearest_image (bridge.centre, eye, m_period);
       const plan_displacement_t d = image - eye;
       if (dot (d, d) > bridge.reach * bridge.reach)
-        continue;
+        return;
       renderer.draw_mesh (
         *bridge.mesh,
         Mat4::translation (position_value (at_height (image, 0.0f * u::m))),
         0);
-    }
+    };
+    for (const Bridge& bridge : m_bridges)
+      draw_near (bridge);
+    for (const Bridge& walk : m_boardwalks)
+      draw_near (walk);
     constexpr meters_t guardrail_load_reach = 950.0f * u::m;
     constexpr meters_t guardrail_evict_reach = 1200.0f * u::m;
     constexpr square_meters_t load_r2 =

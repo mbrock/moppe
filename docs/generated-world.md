@@ -103,9 +103,11 @@ through an NXT coroutine. The host can redraw the relief, quit or resize
 between stages. Native builds compute the village and railway layout in
 parallel with the water crossings. The coroutine owns the future and joins
 it before releasing the world, even when interrupted. Threadless hosts run
-the same plan inline. The application installs the completed layout and
-uploads terrain, water and surface readings in separate steps. Some
-individual steps can still take several display frames.
+the same plan inline. Bog boardwalks wait for the layout. Their planks
+stop at the edges of clearings and the starting yard, even if a single
+trail segment crosses the whole site. The application uploads terrain,
+water and surface readings in separate steps. Some individual steps can
+still take several display frames.
 
 [Structure shading](../moppe/game/structure_shading.cc) begins once the
 halls and sanctuary walls have been recorded. Their geometry and

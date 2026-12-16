@@ -20,7 +20,7 @@ namespace moppe::game {
   // at its image nearest the camera.
   class BridgeSurface {
   public:
-    using BogPredicate = std::function<bool (plan_position_t)>;
+    using TrailTest = std::function<bool (plan_position_t)>;
     // Returns water surface elevation when a trail crosses open or flowing
     // water, or std::nullopt on dry ground.
     using StreamWaterQuery =
@@ -30,8 +30,14 @@ namespace moppe::game {
                   const map::SurfaceGeometry& surface,
                   const terrain::RoadNetwork& roads,
                   const terrain::RoadSurface& road_surface,
-                  const BogPredicate& is_bog = {},
                   const StreamWaterQuery& stream_water = {});
+    // Lay duckboards only after the yards, farms and tracks are known.
+    // Test the bog at trail samples and the clearings at plank scale.
+    void lay_boardwalks (render::Renderer& renderer,
+                         const map::SurfaceGeometry& surface,
+                         const terrain::RoadNetwork& roads,
+                         const TrailTest& is_bog,
+                         const TrailTest& cleared);
     void clear ();
     void draw (render::Renderer& renderer, const position_t& camera) const;
     // Warm amber twilight halos on major Highway & CountryRoad bridge ends.
@@ -47,7 +53,7 @@ namespace moppe::game {
       return m_lanterns.size ();
     }
     std::size_t boardwalk_count () const noexcept {
-      return m_boardwalk_count;
+      return m_boardwalks.size ();
     }
     std::size_t furniture_count () const noexcept {
       return m_furniture_count;
@@ -79,10 +85,10 @@ namespace moppe::game {
     // The baked decks borrow this relief tile.
     render::TexturePtr m_timber;
     std::vector<Bridge> m_bridges;
+    std::vector<Bridge> m_boardwalks;
     std::vector<GuardrailChunk> m_guardrail_chunks;
     std::vector<position_t> m_lanterns;
     std::size_t m_bridge_count = 0;
-    std::size_t m_boardwalk_count = 0;
     std::size_t m_furniture_count = 0;
     std::size_t m_culvert_count = 0;
     const terrain::RoadSurface* m_road_surface = nullptr;

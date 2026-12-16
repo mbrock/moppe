@@ -222,20 +222,6 @@ namespace moppe {
         surface (),
         generated_world ().roads (),
         generated_world ().road_surface (),
-        [this, water] (plan_position_t pt) {
-          const position_t p = at_height (pt, 0.0f * u::m);
-          const terrain::SurfaceElevation gh =
-            spatial::sample<terrain::surface_elevation> (surface (), p);
-          if (water &&
-              water.sample<terrain::surface_elevation> (p) > gh - 0.05f * u::m)
-            return false;
-          const map::SphagnumAbundance mire =
-            generated_world ().reading<map::sphagnum_abundance> (p);
-          const map::SurfaceMoisture wet =
-            generated_world ().reading<map::surface_moisture> (p);
-          return mire >= 0.28f * map::sphagnum_abundance[one] ||
-                 wet >= 0.78f * map::surface_moisture[one];
-        },
         [this, water] (plan_position_t pt) -> std::optional<meters_t> {
           if (!water)
             return std::nullopt;
@@ -250,6 +236,37 @@ namespace moppe {
           if (wh > gh + 0.05f * u::m || length2 (flow) > 1e-4f)
             return terrain::surface_elevation_value (std::max (wh, gh)) * u::m;
           return std::nullopt;
+        });
+    }
+
+    void MoppeGame::lay_boardwalks () {
+      MOPPE_PROFILE_ZONE ("startup.lay_boardwalks");
+      const auto water = generated_world ().water_view ();
+      m_bridges.lay_boardwalks (
+        *m_renderer,
+        surface (),
+        generated_world ().roads (),
+        [this, water] (plan_position_t pt) {
+          const position_t p = at_height (pt, 0.0f * u::m);
+          const terrain::SurfaceElevation gh =
+            spatial::sample<terrain::surface_elevation> (surface (), p);
+          if (water &&
+              water.sample<terrain::surface_elevation> (p) > gh - 0.05f * u::m)
+            return false;
+          const map::SphagnumAbundance mire =
+            generated_world ().reading<map::sphagnum_abundance> (p);
+          const map::SurfaceMoisture wet =
+            generated_world ().reading<map::surface_moisture> (p);
+          return mire >= 0.28f * map::sphagnum_abundance[one] ||
+                 wet >= 0.78f * map::surface_moisture[one];
+        },
+        [this, spawn = plan (m_spawn_position)] (plan_position_t pt) {
+          // The parked bike and the walker's first steps share the yard.
+          const auto d =
+            terrain::torus_offset (spawn, pt, m_places.layout.period);
+          constexpr meters_t yard = 12.0f * u::m;
+          return dot (d, d) < yard * yard ||
+                 cleared (m_places.layout, at_height (pt, meters_t {}));
         });
     }
 
@@ -598,6 +615,7 @@ namespace moppe {
                                       "Farms, shelters and wayside stops");
       m_places.install (layout_job.get (), session ());
 #endif
+      lay_boardwalks ();
       // Grade engineered structure and convivial center pads into the terrain
       // surface, fine tile cache, and CPU physics before terrain upload,
       // forest/boulder streaming, and vehicle placement so every foundation

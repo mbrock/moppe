@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 91.3,
       "files": 99,
-      "typed": 4122,
+      "typed": 4126,
       "raw_float": 257,
       "raw_vector": 137,
       "escapes": 2210
@@ -116,7 +116,7 @@
     "Terrain & world generation": {
       "share": 93.7,
       "files": 68,
-      "typed": 2804,
+      "typed": 2806,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 833
@@ -124,9 +124,9 @@
     "Tests": {
       "share": 60.2,
       "files": 111,
-      "typed": 1695,
+      "typed": 1699,
       "raw_float": 890,
-      "raw_vector": 232,
+      "raw_vector": 233,
       "escapes": 2140
     },
     "Vehicles & on-foot body": {
