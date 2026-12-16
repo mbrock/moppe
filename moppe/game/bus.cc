@@ -953,8 +953,6 @@ namespace moppe::game {
     body.up = pose.up;
     body.velocity =
       velocity (direction_value (pose.forward) * speed_value (pose.speed));
-    body.mass = 12000.0f * u::kg;
-    body.ours = false;
     body.bumpers = bumpers;
     return body;
   }

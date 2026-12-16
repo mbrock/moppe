@@ -164,9 +164,8 @@ namespace moppe::game {
 
   // MOPPE_WALK=haul: the tractor is stuck where it stands and the walker
   // stands before it, facing away, to haul it out on a rope.
-  // MOPPE_WALK=bump: the jeep stands back from the tractor's flank, aimed
-  // at it, with the walker at its door.
-  void stage_rescue (GameSession& session, const WorldGround& ground);
+  // MOPPE_WALK=bump or trailer: a clear run at the tractor or its trailer.
+  void stage_rescue (const ParkingLot& lot);
 }
 
 #endif

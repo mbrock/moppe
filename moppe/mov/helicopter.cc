@@ -1,6 +1,7 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_patch.hh>
 #include <moppe/mov/helicopter.hh>
+#include <moppe/mov/rig_world.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -11,8 +12,6 @@ namespace moppe::mov {
   namespace {
     // Kept in a namespace of its own: the engine is a unity build.
     namespace heli_rig {
-      constexpr int substeps = 4;
-
       constexpr kilograms_t mass = 1100.0f * u::kg;
       // Pitch, yaw, and roll about the centre of mass, under the mast.
       constexpr kilogram_square_metres_t inertia[3] = { 2400.0f * u::kg * u::m2,
@@ -135,7 +134,7 @@ namespace moppe::mov {
     scale_factor_t gravity_scale = 1.0f * scale_factor[one];
     GroundPatch patch;
     const TrunkField* trunks = nullptr;
-    b3WorldId world = b3_nullWorldId;
+    RigWorld world;
     b3BodyId body = b3_nullBodyId;
     State kept;
 
@@ -155,15 +154,7 @@ namespace moppe::mov {
               .trunk_reach = heli_rig::trunk_reach * u::m }) {}
 
     ~Impl () {
-      destroy ();
-    }
-
-    void destroy () {
-      if (B3_IS_NON_NULL (world))
-        b3DestroyWorld (world);
-      world = b3_nullWorldId;
-      body = b3_nullBodyId;
-      patch.forget ();
+      world.clear (patch);
     }
 
     void create_body (const RigidBodyState& s) {
@@ -173,8 +164,8 @@ namespace moppe::mov {
       def.rotation = quat_of (s.rotation);
       def.linearVelocity = to_b3 (s.linear_velocity);
       def.angularVelocity = to_b3 (s.angular_velocity);
-      def.enableSleep = false;
-      body = b3CreateBody (world, &def);
+      def.gravityScale = gravity_scale.numerical_value_in (one);
+      body = world.create (def);
 
       // The cabin and the tail boom meet trunks and the ground; the skids
       // are what it stands on.
@@ -183,6 +174,7 @@ namespace moppe::mov {
       shape.baseMaterial.friction = 0.5f;
       shape.filter.categoryBits = heli_rig::body_bit;
       shape.filter.maskBits = heli_rig::ground_bit | heli_rig::trunk_bit;
+      world.filter (shape);
       if (profile == FlightProfile::nasa_shuttle) {
         const b3BoxHull hull =
           b3MakeOffsetBoxHull (1.50f, 1.35f, 6.20f, { 0.0f, 2.25f, 0.15f });
@@ -231,24 +223,17 @@ namespace moppe::mov {
     }
 
     void build (const State& s) {
-      destroy ();
-      b3WorldDef def = b3DefaultWorldDef ();
-      def.gravity = { 0.0f,
-                      -standard_gravity.numerical_value_in (u::m /
-                                                            pow<2> (u::s)) *
-                        gravity_scale.numerical_value_in (one),
-                      0.0f };
-      def.enableSleep = false;
-      def.workerCount = 1;
-      world = b3CreateWorld (&def);
+      world.clear (patch);
       patch.build (world, trunks, s.ground_column, s.ground_row);
       create_body (s.body);
+      b3Body_SetAwake (body, !s.asleep);
       kept = s;
     }
 
     State snapshot () const {
       State s = kept;
       s.body = read_body (body);
+      s.asleep = !b3Body_IsAwake (body);
       s.ground_column = patch.column ();
       s.ground_row = patch.row ();
       return s;
@@ -316,10 +301,11 @@ namespace moppe::mov {
 
     void place (const position_t& at, const Vec3& heading) {
       const State s = standing (at, heading);
-      if (B3_IS_NULL (world)) {
+      if (B3_IS_NULL (body)) {
         build (s);
         return;
       }
+      b3Body_SetAwake (body, true);
       b3Body_SetTransform (
         body, to_b3 (s.body.position), quat_of (s.body.rotation));
       b3Body_SetLinearVelocity (body, { 0.0f, 0.0f, 0.0f });
@@ -328,13 +314,11 @@ namespace moppe::mov {
       patch.recentre (world, trunks, s.body.position.rounded ());
     }
 
-    void step_shuttle (seconds_t dt, meters_t water_level) {
+    void prepare_shuttle (seconds_t dt, meters_t water_level) {
       using namespace heli_rig;
       namespace sr = heli_rig::shuttle;
       using angular_acceleration_t =
         quantity<isq::angular_acceleration[u::rad / pow<2> (u::s)], Vec3>;
-      patch.recentre (world, trunks, from_b3 (b3Body_GetPosition (body)));
-
       const proportion_t was = kept.rotor;
       const proportion_t spool =
         kept.parked
@@ -631,41 +615,20 @@ namespace moppe::mov {
           body,
           torque_for (b3Body_GetRotation (body), spin, sr::inertia),
           true);
-
-      b3World_Step (world, seconds_value (dt), substeps);
-
-      const velocity_t moving = linear_velocity (body);
-      const angular_velocity_t turning = angular_velocity (body);
-      const auto squared = [] (auto q) { return q * q; };
-      kept.overturned = direction_value (facing (local_up))[1] < 0.25f &&
-                            dot (moving, moving) < squared (2.0f * u::m / u::s)
-                          ? kept.overturned + dt
-                          : seconds_t {};
-      if (kept.overturned > 2.5f * u::s) {
-        place (where (displacement (Vec3 ())), axis (Vec3 (0, 0, 1)));
-        return;
-      }
-
-      const bool quiet =
-        dot (moving, moving) < squared (0.08f * u::m / u::s) &&
-        dot (turning, turning) < squared (0.08f * u::rad / u::s) &&
-        kept.grounded;
-      kept.still = kept.parked && kept.rotor <= proportion_t {} && quiet
-                     ? kept.still + dt
-                     : seconds_t {};
-      if (kept.still > 1.0f * u::s)
-        kept.asleep = true;
     }
 
-    void step (seconds_t dt, meters_t water_level) {
+    void prepare (seconds_t dt, meters_t water_level) {
+      if (!b3Body_IsAwake (body))
+        return;
+      b3Body_EnableSleep (body, kept.still > 1.0f * u::s);
+      patch.recentre (world, trunks, from_b3 (b3Body_GetPosition (body)));
       if (profile == FlightProfile::nasa_shuttle) {
-        step_shuttle (dt, water_level);
+        prepare_shuttle (dt, water_level);
         return;
       }
       using namespace heli_rig;
       using angular_acceleration_t =
         quantity<isq::angular_acceleration[u::rad / pow<2> (u::s)], Vec3>;
-      patch.recentre (world, trunks, from_b3 (b3Body_GetPosition (body)));
 
       const seconds_t step = dt;
       const proportion_t was = kept.rotor;
@@ -853,17 +816,25 @@ namespace moppe::mov {
           body,
           torque_for (b3Body_GetRotation (body), spin, heli_rig::inertia),
           true);
+    }
 
-      b3World_Step (world, seconds_value (dt), substeps);
+    void finish (seconds_t dt) {
+      if (!b3Body_IsAwake (body))
+        return;
+      const bool shuttle = profile == FlightProfile::nasa_shuttle;
+      kept.grounded = altitude () < (shuttle ? 0.45f : 0.12f) * u::m;
+      const direction_t local_up = unit_direction (Vec3 (0, 1, 0));
 
       // Left on its side or back, it is set on its skids again.
       const velocity_t moving = linear_velocity (body);
       const angular_velocity_t turning = angular_velocity (body);
       const auto squared = [] (auto q) { return q * q; };
-      kept.overturned = direction_value (facing (local_up))[1] < 0.3f &&
-                            dot (moving, moving) < squared (2.0f * u::m / u::s)
-                          ? kept.overturned + dt
-                          : seconds_t {};
+      const bool tipped =
+        direction_value (facing (local_up))[1] < (shuttle ? 0.25f : 0.3f);
+      kept.overturned =
+        tipped && dot (moving, moving) < squared (2.0f * u::m / u::s)
+          ? kept.overturned + dt
+          : seconds_t {};
       if (kept.overturned > 2.5f * u::s) {
         place (where (displacement (Vec3 ())), axis (Vec3 (0, 0, 1)));
         return;
@@ -873,12 +844,10 @@ namespace moppe::mov {
       const bool quiet =
         dot (moving, moving) < squared (0.08f * u::m / u::s) &&
         dot (turning, turning) < squared (0.08f * u::rad / u::s) &&
-        kept.grounded;
+        kept.grounded && !tipped;
       kept.still = kept.parked && kept.rotor <= proportion_t {} && quiet
                      ? kept.still + dt
                      : seconds_t {};
-      if (kept.still > 1.0f * u::s)
-        kept.asleep = true;
     }
   };
 
@@ -935,14 +904,7 @@ namespace moppe::mov {
     Impl& m = *m_impl;
     m.gravity_scale = std::clamp (scale.numerical_value_in (one), 0.05f, 4.0f) *
                       scale_factor[one];
-    if (B3_IS_NON_NULL (m.world)) {
-      b3World_SetGravity (
-        m.world,
-        { 0.0f,
-          -standard_gravity.numerical_value_in (u::m / pow<2> (u::s)) *
-            m.gravity_scale.numerical_value_in (one),
-          0.0f });
-    }
+    b3Body_SetGravityScale (m.body, m.gravity_scale.numerical_value_in (one));
   }
 
   scale_factor_t Helicopter::gravity_scale () const {
@@ -955,6 +917,13 @@ namespace moppe::mov {
     s.body.position = s.body.position + lift (plan_value (delta));
     m.patch.origin_for (
       s.body.position.rounded (), s.ground_column, s.ground_row);
+    m.build (s);
+  }
+
+  void Helicopter::join (b3WorldId id, int slot) {
+    Impl& m = *m_impl;
+    const State s = m.snapshot ();
+    m.world.join (id, slot, m.patch);
     m.build (s);
   }
 
@@ -972,18 +941,26 @@ namespace moppe::mov {
   }
 
   void Helicopter::set_drive (control_signal_t drive) {
+    if (drive != control_signal_t {})
+      b3Body_SetAwake (m_impl->body, true);
     m_impl->kept.drive = drive;
   }
 
   void Helicopter::set_turn (control_signal_t turn) {
+    if (turn != control_signal_t {})
+      b3Body_SetAwake (m_impl->body, true);
     m_impl->kept.turn = turn;
   }
 
   void Helicopter::set_lift (control_signal_t lift) {
+    if (lift != control_signal_t {})
+      b3Body_SetAwake (m_impl->body, true);
     m_impl->kept.lift = lift;
   }
 
   void Helicopter::set_boost (proportion_t boost) {
+    if (boost != proportion_t {})
+      b3Body_SetAwake (m_impl->body, true);
     m_impl->kept.boost = boost;
   }
 
@@ -991,7 +968,7 @@ namespace moppe::mov {
     const proportion_t clamped =
       std::clamp (deployed, 0.0f * proportion[one], 1.0f * proportion[one]);
     if (clamped > 0.01f * proportion[one])
-      m_impl->kept.asleep = false;
+      b3Body_SetAwake (m_impl->body, true);
     m_impl->kept.parachute = clamped;
   }
 
@@ -1014,16 +991,27 @@ namespace moppe::mov {
 
   void Helicopter::set_parked (bool parked) {
     State& kept = m_impl->kept;
-    if (kept.parked && !parked)
-      kept.asleep = false;
+    if (kept.parked && !parked) {
+      b3Body_SetAwake (m_impl->body, true);
+      kept.still = seconds_t {};
+    }
     kept.parked = parked;
   }
 
   void Helicopter::update (seconds_t dt, meters_t water_level) {
     in_substeps (dt, [&] (seconds_t h) {
-      if (!m_impl->kept.asleep)
-        m_impl->step (h, water_level);
+      prepare (h, water_level);
+      m_impl->world.step (h);
+      finish (h);
     });
+  }
+
+  void Helicopter::prepare (seconds_t h, meters_t water_level) {
+    m_impl->prepare (h, water_level);
+  }
+
+  void Helicopter::finish (seconds_t h) {
+    m_impl->finish (h);
   }
 
   position_t Helicopter::position () const {
@@ -1051,7 +1039,7 @@ namespace moppe::mov {
   }
 
   bool Helicopter::asleep () const {
-    return m_impl->kept.asleep;
+    return !b3Body_IsAwake (m_impl->body);
   }
 
   kilograms_t Helicopter::mass () const {
@@ -1062,7 +1050,6 @@ namespace moppe::mov {
 
   void Helicopter::push (position_t at, const impulse_t& impulse) {
     Impl& m = *m_impl;
-    m.kept.asleep = false;
     m.kept.still = seconds_t {};
     b3Body_ApplyLinearImpulse (
       m.body, to_b3 (impulse_value (impulse)), world_point (at), true);

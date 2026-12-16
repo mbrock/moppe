@@ -48,8 +48,7 @@ namespace moppe::game {
         bike.reset (position_value (
           ground.on_ground (plan (park), WorldGround::bike_spawn_height)));
         bike.set_heading (direction_value (way));
-        bike.set_parked (true);
-        bike.update (.9f * u::s);
+        s.settle_bike ();
         s.settle_camera (surface ());
         return;
       }

@@ -61,6 +61,7 @@
 #   haul      a stuck tractor hauled out on a rope     (MOPPE_WALK=haul)
 #   bump      the jeep driven into the tractor's side, twice
 #                                                      (MOPPE_WALK=bump)
+#   trailer   the same drive aimed at the trailer axle
 #   bus       boarding the bus at its first stop and riding it on
 #                                                  (MOPPE_WALK=bus-ride)
 #   camp      hang the hammock, light a fire, lie down at dusk and watch
@@ -305,7 +306,7 @@ case $scene in
   fish) stage MOPPE_WALK=fish; : "${seconds:=60}" ;;
   boat-fish) stage MOPPE_WALK=boat-fish; : "${seconds:=80}" ;;
   haul) stage MOPPE_WALK=haul MOPPE_WALK_CAMERA=front; : "${seconds:=16}" ;;
-  bump) stage MOPPE_WALK=bump; : "${seconds:=13}" ;;
+  bump|trailer) stage MOPPE_WALK="$scene"; : "${seconds:=13}" ;;
   bus) stage MOPPE_WALK=bus-ride MOPPE_WALK_CAMERA=chase; : "${seconds:=45}" ;;
   camp-wake)
     stage MOPPE_WALK=camp-wake MOPPE_WALK_CAMERA=chase MOPPE_CLOCK=15.4

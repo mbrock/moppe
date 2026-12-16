@@ -402,7 +402,7 @@ namespace moppe {
     // into its turn, turn it at the rate the handlebar asks for, and prepare
     // it in the air for the ground it is about to meet.
     //
-    // The bike owns its own single-threaded world. The ground is a Box3D
+    // The bike can join a shared world. Its ground is a Box3D
     // height field resampled from the periodic surface over a patch that
     // recentres as the bike travels; patches are aligned to one lattice, so
     // a recentred patch carries exactly the same vertices and the wheels
@@ -440,9 +440,9 @@ namespace moppe {
                   const Vec3& up,
                   const Vec3& velocity);
 
-      // Trunk colliders come from the field around the ground patch. A new
-      // field rebuilds the world so its bodies stay in canonical order.
+      // Trunk colliders come from the field around the ground patch.
       void set_trunks (const TrunkField* trunks);
+      void join (b3WorldId id, int slot);
       b3WorldId collision_world () const;
 
       void step (const RigidBikeControls& controls, seconds_t dt);
@@ -502,6 +502,11 @@ namespace moppe {
       void push (const Vec3& at, const impulse_t& impulse);
 
     private:
+      friend class Vehicle;
+      void prepare (const RigidBikeControls& controls, seconds_t h);
+      void advance_world (seconds_t h);
+      void finish (seconds_t h);
+
       struct Impl;
       std::unique_ptr<Impl> m_impl;
     };

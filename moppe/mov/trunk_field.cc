@@ -640,9 +640,8 @@ namespace moppe {
       // All rigs put wheels on bit 4 and hulls on bit 8. Never query
       // their private copies of the ground and streamed obstacles.
       filter.maskBits = 4 | 8;
-      for (const auto world : m_machines)
-        if (B3_IS_NON_NULL (world))
-          visit (world, filter);
+      if (B3_IS_NON_NULL (m_machines))
+        visit (m_machines, filter);
     }
 
     void MoverScene::collide_mover (const position_t& origin,

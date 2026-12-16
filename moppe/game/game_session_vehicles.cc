@@ -7,6 +7,7 @@
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <random>
 #include <vector>
@@ -72,55 +73,37 @@ namespace moppe::game {
       }
     }
 
-    // Machines that meet knock each other apart, ours and the other
-    // player's alike.
-    void bump_machines (GameSession& session,
-                        std::span<const MachineBody> strangers,
-                        const GroundCover& ground) {
+    // Box3D has already exchanged momentum. Take one effect per impact,
+    // even when several wheels and hulls met in the same step.
+    void impact_effects (GameSession& session, const GroundCover& ground) {
       GameLogicState& logic = session.logic ();
-      std::array<MachineBody, machine_count> local {};
-      std::size_t local_count = 0;
-      for (int i = 0; i < machine_count; ++i) {
-        const Machine machine = static_cast<Machine> (i);
-        if (logic.m_jeep_in_pickup && machine == Machine::jeep)
+      const auto driven = driven_machine (logic.m_doing);
+      const auto events = b3World_GetContactEvents (session.physics ().id ());
+      std::array<unsigned, machine_count + 1> seen {};
+      for (int i = 0; i < events.hitCount; ++i) {
+        const auto& hit = events.hitEvents[i];
+        if (hit.approachSpeed < 2.5f)
           continue;
-        local[local_count++] = session.machine_body (machine);
-      }
-      std::vector<MachineBody> combined;
-      std::span<const MachineBody> bodies (local.data (), local_count);
-      if (!strangers.empty ()) {
-        combined.reserve (local_count + strangers.size ());
-        combined.insert (combined.end (),
-                         local.begin (),
-                         local.begin () +
-                           static_cast<std::ptrdiff_t> (local_count));
-        combined.insert (combined.end (), strangers.begin (), strangers.end ());
-        bodies = combined;
-      }
-      const std::optional<Machine> driven = driven_machine (logic.m_doing);
-      for (const Bump& bump : find_bumps (bodies)) {
-        const MachineBody& a = bodies[bump.a];
-        const MachineBody& b = bodies[bump.b];
-        const position_t at = bump.at;
-        if (a.ours)
-          session.push_machine (a.machine, at, bump.impulse);
-        if (b.ours)
-          session.push_machine (b.machine, at, -bump.impulse);
-        const speed_t speed = bump.speed;
-        if (speed < 2.5f * (u::m / u::s))
+        const auto a = b3Shape_GetFilter (hit.shapeIdA);
+        const auto b = b3Shape_GetFilter (hit.shapeIdB);
+        if (!(a.categoryBits & 12) || !(b.categoryBits & 12))
           continue;
+        const int first = -std::max (a.groupIndex, b.groupIndex);
+        const int last = -std::min (a.groupIndex, b.groupIndex);
+        if (seen[first] & (1u << last))
+          continue;
+        seen[first] |= 1u << last;
         puff (session,
-              at,
-              velocity (velocity_value (a.velocity) * 0.5f +
-                        velocity_value (b.velocity) * 0.5f),
-              std::min (8.0f, speed_value (speed)) * scale_factor[one],
+              position (mov::from_b3 (hit.point)),
+              velocity ((mov::from_b3 (hit.linearVelocityA) +
+                         mov::from_b3 (hit.linearVelocityB)) *
+                        .5f),
+              std::min (8.0f, hit.approachSpeed) * scale_factor[one],
               ground);
-        const bool felt =
-          (a.ours && a.machine == driven) || (b.ours && b.machine == driven);
-        if (felt) {
-          logic.m_shake =
-            std::max (logic.m_shake,
-                      std::min (0.2f, 0.02f * speed_value (speed)) * u::deg);
+        if (driven && (first == 1 + static_cast<int> (*driven) ||
+                       last == 1 + static_cast<int> (*driven))) {
+          logic.m_shake = std::max (
+            logic.m_shake, std::min (0.2f, 0.02f * hit.approachSpeed) * u::deg);
           logic.m_shake_time = 0.0f * u::s;
         }
       }
@@ -164,17 +147,11 @@ namespace moppe::game {
     // The boat floats on whatever water lies under it and is carried by
     // its current; driven, its long-tail smokes, throws its rooster tail
     // of spray up behind, and the bow throws water aside at speed.
-    void advance_boat (const WorldParams& world,
-                       const map::SurfaceGeometry& surface,
+    void boat_effects (const map::SurfaceGeometry& surface,
                        GameSession& session,
-                       terrain::WaterView water,
                        seconds_t elapsed) {
       GameLogicState& logic = session.logic ();
       mov::Boat& boat = session.boat ();
-      const mov::BoatWater floating = floating_water (
-        world, surface, water, seconds_into_play (logic.m_total_time));
-      boat.set_parked (logic.m_doing != Doing::driving (Machine::boat));
-      boat.update (elapsed, floating);
       if (logic.m_doing != Doing::driving (Machine::boat))
         return;
       logic.m_odometer += length (velocity_value (boat.velocity ())) *
@@ -320,18 +297,11 @@ namespace moppe::game {
     // The jet ski floats as the boat does. Ridden, its jet throws a
     // plume of water up and back from the transom, and its bow sheets
     // of spray aside, further aft the higher it planes.
-    void advance_jet_ski (const WorldParams& world,
-                          const map::SurfaceGeometry& surface,
+    void jet_ski_effects (const map::SurfaceGeometry& surface,
                           GameSession& session,
-                          terrain::WaterView water,
                           seconds_t elapsed) {
       GameLogicState& logic = session.logic ();
       mov::JetSki& ski = session.jet_ski ();
-      ski.set_parked (logic.m_doing != Doing::driving (Machine::jet_ski));
-      ski.update (
-        elapsed,
-        floating_water (
-          world, surface, water, seconds_into_play (logic.m_total_time)));
       if (logic.m_doing != Doing::driving (Machine::jet_ski))
         return;
       logic.m_odometer += length (velocity_value (ski.velocity ())) *
@@ -463,7 +433,7 @@ namespace moppe::game {
         const plan_displacement_t delta = subject - plan (b.position ());
         const meters_t dx = x_of (delta);
         const meters_t dz = z_of (delta);
-        // Moving a machine also moves its physics world. Spread the
+        // Moving a machine also rebuilds its ground patch. Spread the
         // garage across the outer half of the hysteresis band so a
         // fast flyby doesn't rebuild every parked chassis together.
         // A teleport beyond the band still moves the fleet in one step.
@@ -485,6 +455,76 @@ namespace moppe::game {
         if (sx != 0.0f * u::m || sz != 0.0f * u::m)
           b.shift (plan_displacement (sx, sz));
       });
+    }
+  }
+
+  // A peer or bus supplies its trajectory. Its bumpers belong in the
+  // same solver as the wheels and the walker, but only the owner can
+  // change its course. Reuse proxies across packets, including stops.
+  void GameSession::sync_traffic (std::span<const MachineBody> traffic) {
+    std::size_t used = 0;
+    for (const MachineBody& visitor : traffic) {
+      const auto speed = mov::to_b3 (velocity_value (visitor.velocity));
+      if (!b3IsValidVec3 (speed))
+        continue;
+      const auto add = [&] (position_t at,
+                            direction_t up,
+                            direction_t forward,
+                            std::span<const Bumper> bumpers) {
+        const auto origin = mov::world_point (at);
+        const auto y = mov::to_b3 (up);
+        const auto z = mov::to_b3 (forward);
+        const auto x = b3Cross (y, z);
+        if (!b3IsValidPosition (origin) || !b3IsValidVec3 (x) ||
+            b3LengthSquared (x) < 1e-6f)
+          return;
+        const b3Matrix3 frame { b3Normalize (x), y, z };
+        for (const auto& bumper : bumpers) {
+          const auto centre =
+            b3OffsetPos (origin, b3MulMV (frame, mov::to_b3 (bumper.centre)));
+          const auto radius = meters_value (bumper.radius);
+          if (!b3IsValidPosition (centre) || !std::isfinite (radius) ||
+              radius <= 0)
+            continue;
+          if (used == m_traffic.size ())
+            m_traffic.push_back (b3_nullBodyId);
+          auto& body = m_traffic[used++];
+          if (B3_IS_NON_NULL (body)) {
+            b3ShapeId shape;
+            b3Body_GetShapes (body, &shape, 1);
+            if (b3Shape_GetSphere (shape).radius == radius) {
+              b3Body_SetTransform (body, centre, b3Quat_identity);
+              b3Body_SetLinearVelocity (body, speed);
+              continue;
+            }
+            b3DestroyBody (body);
+          }
+          auto def = b3DefaultBodyDef ();
+          def.type = b3_kinematicBody;
+          def.position = centre;
+          def.linearVelocity = speed;
+          body = b3CreateBody (m_physics.id (), &def);
+          auto shape = b3DefaultShapeDef ();
+          shape.filter.categoryBits = 8;
+          shape.filter.maskBits = 4 | 8;
+          const b3Sphere sphere { {}, radius };
+          b3CreateSphereShape (body, &shape, &sphere);
+        }
+      };
+      const auto& kind = machine_kind (visitor.machine);
+      add (visitor.position,
+           visitor.up,
+           visitor.forward,
+           visitor.bumpers.empty () ? kind.bumpers : visitor.bumpers);
+      if (visitor.towing)
+        add (visitor.towed_position,
+             visitor.towed_up,
+             visitor.towed_forward,
+             kind.towed_bumpers);
+    }
+    while (m_traffic.size () > used) {
+      b3DestroyBody (m_traffic.back ());
+      m_traffic.pop_back ();
     }
   }
 
@@ -524,6 +564,49 @@ namespace moppe::game {
       session.set_boat_landing (best);
     }
 
+    void solve_fleet (const WorldParams& world,
+                      const map::SurfaceGeometry& surface,
+                      GameSession& session,
+                      seconds_t dt,
+                      const GroundCover& ground,
+                      terrain::WaterView water) {
+      const auto& logic = session.logic ();
+      const auto floating = floating_water (
+        world, surface, water, seconds_into_play (logic.m_total_time));
+
+      // Every force sees the same instant. Solve all suspension, tow and
+      // contact constraints together before reading back any machine.
+      mov::in_substeps (dt, [&] (seconds_t h) {
+        for_each_machine (
+          session.fleet (), [&]<class Body> (Machine m, Body& body) {
+            if (m == Machine::jeep && logic.m_jeep_in_pickup)
+              return;
+            if constexpr (std::same_as<Body, mov::Vehicle>)
+              body.prepare (h);
+            else if constexpr (std::same_as<Body, mov::Boat> ||
+                               std::same_as<Body, mov::JetSki>)
+              body.prepare (h, floating);
+            else {
+              const auto level =
+                water_at (world, surface, water, logic, body.position ());
+              if constexpr (std::same_as<Body, mov::Car>)
+                body.prepare (h,
+                              level,
+                              m == Machine::snowmobile ? ground.snow
+                                                       : proportion_t {});
+              else
+                body.prepare (h, level);
+            }
+          });
+        session.physics ().step (h);
+        impact_effects (session, ground);
+        for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
+          if (m != Machine::jeep || !logic.m_jeep_in_pickup)
+            body.finish (h);
+        });
+      });
+    }
+
     void advance_fleet (const WorldParams& world,
                         const map::SurfaceGeometry& surface,
                         GameSession& session,
@@ -557,6 +640,8 @@ namespace moppe::game {
             ground.dust_color);
       };
 
+      recenter_fleet (session, surface);
+      session.sync_traffic (strangers);
       for_each_body<mov::Car> (session.fleet (), [&] (Machine m, auto& car) {
         if (m == Machine::jeep && logic.m_jeep_in_pickup)
           return;
@@ -568,9 +653,6 @@ namespace moppe::game {
           logic.m_odometer += car.velocity ().magnitude () * dt;
           emit_slide_dust (m, car);
         }
-        car.update (dt,
-                    level_at (car.position ()),
-                    m == Machine::snowmobile ? ground.snow : proportion_t {});
       });
 
       for_each_body<mov::Helicopter> (
@@ -579,7 +661,19 @@ namespace moppe::game {
           craft.set_parked (driven != m);
           if (driven != m && m == Machine::nasa_shuttle)
             craft.set_boost (0.0f * proportion[one]);
-          craft.update (dt, level_at (craft.position ()));
+        });
+
+      auto& tractor = session.tractor ();
+      tractor.set_trunks (trunks);
+      tractor.set_parked (driven != Machine::tractor &&
+                          !is_hauled (session, Machine::tractor));
+      session.boat ().set_trunks (trunks);
+      session.boat ().set_parked (driven != Machine::boat);
+      session.jet_ski ().set_trunks (trunks);
+      session.jet_ski ().set_parked (driven != Machine::jet_ski);
+      solve_fleet (world, surface, session, dt, ground, water);
+      for_each_body<mov::Helicopter> (
+        session.fleet (), [&] (Machine m, auto& craft) {
           if (driven == m)
             logic.m_odometer += craft.velocity ().magnitude () * dt;
         });
@@ -621,11 +715,6 @@ namespace moppe::game {
         }
       }
 
-      auto& tractor = session.tractor ();
-      tractor.set_trunks (trunks);
-      tractor.set_parked (driven != Machine::tractor &&
-                          !is_hauled (session, Machine::tractor));
-      tractor.update (dt, level_at (tractor.position ()));
       if (driven == Machine::tractor) {
         logic.m_odometer += tractor.velocity ().magnitude () * dt;
         // A puff from the stack now and then at idle, a stream under load.
@@ -666,21 +755,10 @@ namespace moppe::game {
         }
       }
 
-      if (logic.m_jeep_in_pickup) {
-        auto& jeep = session.jeep ();
-        const plan_displacement_t delta =
-          plan (session.pickup ().position ()) - plan (jeep.position ());
-        if (dot (delta, delta) > 0.04f * u::m2)
-          jeep.shift (delta);
-      }
-      session.boat ().set_trunks (trunks);
-      advance_boat (world, surface, session, water, dt);
-      session.jet_ski ().set_trunks (trunks);
-      advance_jet_ski (world, surface, session, water, dt);
+      boat_effects (surface, session, dt);
+      jet_ski_effects (surface, session, dt);
 
       strain_machines (session, dt, ground);
-      bump_machines (session, strangers, ground);
-      recenter_fleet (session, surface);
     }
   }
 }

@@ -438,7 +438,7 @@ namespace moppe::mov {
     m_samples.clear ();
     m_dx = patch_step (surface.domain ().spacing_x ());
     m_dz = patch_step (surface.domain ().spacing_z ());
-    forget ();
+    destroy ();
   }
 
   GroundPatch::~GroundPatch () {

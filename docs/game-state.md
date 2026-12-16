@@ -84,12 +84,16 @@ before rounding to local float vectors. Box3D keeps the solver, velocities
 and shape vertices in float, so terrain patches and obstacle cells each
 have a nearby origin. The map and presented poses still use `position_t`.
 
-The rigid bike (`mov::RigidBike`) owns a private, single-threaded Box3D
-world. Its checkpoint, `Vehicle::State::rigid`, holds the three bodies'
+`GameSession` owns one single-threaded Box3D world for the Earth fleet.
+Every rig applies its forces, the session steps the world once, and all
+rigs read the resulting contacts. A checkpoint rebuilds bodies and joints
+in fleet order. It drops visiting traffic until the next bus or peer update.
+The lunar shuttle steps separately while Earth is paused.
+
+The rigid bike's checkpoint, `Vehicle::State::rigid`, holds the three bodies'
 poses and velocities about their centres of mass, the ground patch origin,
-and the last step's contact readings and rider lean. `restore` destroys and
-rebuilds that world in one canonical order, so every restore of a checkpoint
-replays identically; Box3D's warm-start impulses and cached contacts are not
+and the last step's contact readings and rider lean.
+Box3D's warm-start impulses and cached contacts are not
 captured, so a restored ride tracks the uninterrupted one closely but not bit
 for bit. The graphics benchmark therefore restores before every epoch,
 including the first. The vehicle's coarse `position`, `velocity`, and
@@ -100,7 +104,7 @@ bike `parked` whenever nobody rides it.
 The jeep (`mov::Car`, as is the Caddy) is the same kind of thing with five bodies: its
 checkpoint, `GameState::jeep`, holds the chassis and the four wheels, the
 ground patch origin, the controls, and the last step's wheel contacts, and
-`restore` rebuilds its private world in one canonical order.
+`restore` leaves the jeep disabled if the pickup carries it.
 
 This is the first replayable slice, not yet a claim of complete determinism.
 Renderer history is not in `GameState`. World generation,

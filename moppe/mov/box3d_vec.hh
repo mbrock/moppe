@@ -385,6 +385,27 @@ namespace moppe::mov {
   // tread (a bridge's deck, an embankment) the road's own.
   Vec3 ground_normal (const map::SurfaceGeometry& surface, float x, float z);
 
+  // A side hit from another rig gives no traction and cannot beach a boat.
+  inline bool static_contact (const b3ContactData& contact) {
+    return b3Body_GetType (b3Shape_GetBody (contact.shapeIdA)) ==
+             b3_staticBody ||
+           b3Body_GetType (b3Shape_GetBody (contact.shapeIdB)) == b3_staticBody;
+  }
+
+  inline bool hull_touches_ground (b3BodyId body) {
+    b3ContactData contacts[8];
+    const int count = b3Body_GetContactData (body, contacts, 8);
+    for (int i = 0; i < count; ++i) {
+      const auto& c = contacts[i];
+      if (!static_contact (c))
+        continue;
+      for (int m = 0; m < c.manifoldCount; ++m)
+        if (c.manifolds[m].pointCount > 0)
+          return true;
+    }
+    return false;
+  }
+
   // Whether a wheel touched the ground in the last step, and the mean
   // normal force the ground pressed it with.
   inline bool
@@ -393,7 +414,9 @@ namespace moppe::mov {
     const int count = b3Body_GetContactData (wheel, contacts, 8);
     bool touching = false;
     float impulse = 0.0f;
-    for (int i = 0; i < count; ++i)
+    for (int i = 0; i < count; ++i) {
+      if (!static_contact (contacts[i]))
+        continue;
       for (int m = 0; m < contacts[i].manifoldCount; ++m) {
         const b3Manifold& manifold = contacts[i].manifolds[m];
         for (int p = 0; p < manifold.pointCount; ++p) {
@@ -403,6 +426,7 @@ namespace moppe::mov {
                      point.separation < 0.02f;
         }
       }
+    }
     load = dt > seconds_t {} ? impulse * u::N * u::s / dt : newtons_t {};
     return touching;
   }

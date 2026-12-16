@@ -224,15 +224,14 @@ namespace moppe {
     // approach speed: an obstacle (a trunk, a railing) glancingly, the
     // frame slamming the ground in full.
     void Vehicle::update (seconds_t dt) {
-      bool first = true;
       in_substeps (dt, [&] (seconds_t h) {
-        substep (h, first);
-        first = false;
+        prepare (h);
+        m_rigid->advance_world (h);
+        finish (h);
       });
-      m_hop = {};
     }
 
-    void Vehicle::substep (seconds_t h, bool first) {
+    void Vehicle::prepare (seconds_t h) {
       m_yaw += radians_t ((m_yaw_target - m_yaw) *
                           smoothing_alpha (vehicle_rig::steering_smoothing, h));
       update_jets (h, m_rigid->grounded ());
@@ -262,7 +261,8 @@ namespace moppe {
       controls.parked = m_parked;
       controls.skid = m_skid;
       controls.wheelie = m_wheelie;
-      controls.hop = first ? m_hop : speed_t {};
+      controls.hop = m_hop;
+      m_hop = {};
       if (m_hung) {
         controls.throttle = {};
         controls.steer = radians_t {};
@@ -278,8 +278,12 @@ namespace moppe {
         m_water_level,
         m_rigid->rig ().ride_height ());
 
-      const velocity_t before = moppe::velocity (m_rigid->velocity ());
-      m_rigid->step (controls, h);
+      m_before_step = velocity ();
+      m_rigid->prepare (controls, h);
+    }
+
+    void Vehicle::finish (seconds_t h) {
+      m_rigid->finish (h);
       const position_t at = moppe::position (m_rigid->reference_position ());
       const meters_t height = y_of (at);
 
@@ -287,11 +291,10 @@ namespace moppe {
         if (m_airborne_time > vehicle_rig::landing_airtime) {
           const direction_t n = unit_direction (ground_normal (
             m_map, meters_value (x_of (at)), meters_value (z_of (at))));
-          m_impact = std::max (
-            m_impact,
-            std::max (0.0f,
-                      -dot (velocity_value (before), direction_value (n))) *
-              u::m / u::s);
+          const speed_t approach =
+            -dot (velocity_value (m_before_step), direction_value (n)) * u::m /
+            u::s;
+          m_impact = std::max (m_impact, std::max (speed_t {}, approach));
           // Boost-assisted landings are partly forgiven: the jets flare
           // on touchdown, or so the story goes.
           if (m_boost_flight)

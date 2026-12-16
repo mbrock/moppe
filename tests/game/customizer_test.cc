@@ -519,9 +519,23 @@ MOPPE_TEST (pickup_carries_jeep_in_bed_load_and_unload) {
   MOPPE_CHECK (session.mount_within_reach () == Machine::pickup);
   MOPPE_CHECK (session.can_unload_jeep_from_pickup ());
 
+  // A restored load must not leave a second jeep at its old stand.
+  const auto loaded = session.state ();
+  unload_jeep_from_pickup (session, surface);
+  session.restore (loaded);
+  advance_game_session (params, surface, session, {}, seconds (1.f / 60));
+  MOPPE_CHECK (session.jeep_in_pickup ());
+  const mov::MoverScene scene (nullptr, session.physics ().id ());
+  const auto roof = [&] {
+    return scene.cast_down (
+      position (Vec3 (128, 84, 123.8f)), .18f * u::m, 5.f * u::m);
+  };
+  MOPPE_CHECK (!roof ().hit);
+
   // Unload places the jeep back on the ground behind the pickup.
   unload_jeep_from_pickup (session, surface);
   MOPPE_CHECK (!session.jeep_in_pickup ());
+  MOPPE_CHECK (roof ().hit);
   const meters_t dist_after =
     quantity_cast<isq::displacement> (session.jeep ().position () -
                                       session.pickup ().position ())

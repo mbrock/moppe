@@ -62,7 +62,7 @@ namespace moppe::game {
         .studio = m_studio.camera_active (),
         .script = !walk.empty () && walk != "ice" && walk != "ski" &&
                   (logic ().m_doing == Doing::on_foot () || walk == "bump" ||
-                   walk == "boat-fish"),
+                   walk == "trailer" || walk == "boat-fish"),
         .demo = DemoPilot::active () });
   }
 

@@ -9,13 +9,12 @@
 #include <moppe/terrain/roads.hh>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <utility>
 
 namespace moppe::game {
   namespace {
-    // The bike under the wing flies: its own world moves it, wheels and
+    // The bike under the wing flies: the fleet solver moves it, wheels and
     // all, with the wing's pull on it, and the wing rides where the bike
     // takes it.
     bool flies_bike (const GameSession& session) {
@@ -28,8 +27,7 @@ namespace moppe::game {
                                 meters_value (mov::Glider::bike_hang));
     }
 
-    // True once a wheel is down.
-    bool fly_bike (GameSession& session, seconds_t dt) {
+    void hang_bike (GameSession& session, seconds_t dt) {
       mov::Vehicle& bike = session.bike ();
       mov::Glider& glider = session.glider ();
       const acceleration_t pull =
@@ -43,10 +41,6 @@ namespace moppe::game {
                                   ? unit_direction (normalized (level))
                                   : glider.heading ();
       bike.hang ({ pull, ahead, glider.up () });
-      bike.update (dt);
-      bike.unhang ();
-      glider.follow (wing_over_bike (bike), bike.velocity ());
-      return bike.grounded ();
     }
 
     void finish_glide (GameSession& session) {
@@ -487,6 +481,7 @@ namespace moppe::game {
     const direction_t north = unit_direction (Vec3 (0, 0, 1));
     int slot = 0;
     for_each_machine (m_fleet, [&] (Machine m, auto& body) {
+      body.join (m_physics.id (), static_cast<int> (m));
       if (m == Machine::bike || m == Machine::mountain_bike ||
           m == Machine::long_john)
         return;
@@ -499,6 +494,16 @@ namespace moppe::game {
       else if constexpr (requires { body.place (spot, north); })
         body.place (spot, north);
     });
+  }
+
+  void GameSession::settle_bike () {
+    // Settle the spawn pose without advancing the rest of the fleet.
+    bike ().join (b3_nullWorldId, 0);
+    bike ().set_parked (true);
+    bike ().update (.9f * u::s);
+    bike ().pop_impact ();
+    bike ().pop_fall_drop ();
+    bike ().join (m_physics.id (), static_cast<int> (Machine::bike));
   }
 
   position_t GameSession::subject_position () const {
@@ -634,6 +639,8 @@ namespace moppe::game {
 
   void GameSession::restore (const State& state) {
     m_logic = state.logic;
+    sync_traffic ({});
+    jeep ().set_enabled (!m_logic.m_jeep_in_pickup);
     for_each_machine_across (
       [] (Machine, auto& body, const auto& kept) { body.restore (kept); },
       m_fleet,
@@ -680,9 +687,16 @@ namespace moppe::game {
     }
 
     GameLogicState& logic = session.logic ();
+    // The Moon has its own surface and clock. Earth stays frozen while
+    // the shuttle flies there, including across checkpoint restores.
+    auto& shuttle = session.nasa_shuttle ();
+    const bool on_earth = b3StoreWorldId (shuttle.collision_world ()) ==
+                          b3StoreWorldId (session.physics ().id ());
+    if (logic.m_on_moon == on_earth)
+      shuttle.join (logic.m_on_moon ? b3_nullWorldId : session.physics ().id (),
+                    static_cast<int> (Machine::nasa_shuttle));
     if (logic.m_on_moon) {
       apply_input_frame (session, surface, input);
-      mov::Helicopter& shuttle = session.nasa_shuttle ();
       shuttle.set_trunks (trunks);
       shuttle.set_parked (logic.m_doing !=
                           Doing::driving (Machine::nasa_shuttle));
@@ -729,8 +743,7 @@ namespace moppe::game {
           }
         }
       }
-      const std::array lunar_machines { shuttle.collision_world () };
-      const mov::MoverScene lunar_scene (trunks, lunar_machines);
+      const mov::MoverScene lunar_scene (trunks, shuttle.collision_world ());
       if (logic.m_doing == Doing::on_foot ()) {
         session.walker ().update (dt,
                                   surface,
@@ -782,38 +795,31 @@ namespace moppe::game {
       !session.can_drop_bike () &&
       !session_detail::is_hauled (session, Machine::bike));
 
-    if (flies_bike (session)) {
-      if (fly_bike (session, dt)) {
-        session.glider ().land ();
-        finish_glide (session);
-      }
-    } else {
-      if (!session.can_drop_bike ())
-        session.bike ().update (dt);
-      if (logic.m_doing == Doing::gliding ()) {
-        if (session.glider ().update (dt))
-          finish_glide (session);
-      }
-    }
+    const bool hanging = flies_bike (session);
+    if (hanging)
+      hang_bike (session, dt);
     for_each_body<mov::Vehicle> (session.fleet (), [&] (Machine m, auto& bike) {
       if (m == Machine::bike)
         return;
       bike.set_parked (logic.m_doing != Doing::driving (m) &&
                        !session_detail::is_hauled (session, m));
-      bike.update (dt);
     });
+    session_detail::advance_fleet (
+      world, surface, session, dt, trunks, ground, water, strangers);
+    if (hanging) {
+      auto& bike = session.bike ();
+      bike.unhang ();
+      session.glider ().follow (wing_over_bike (bike), bike.velocity ());
+      if (bike.grounded ()) {
+        session.glider ().land ();
+        finish_glide (session);
+      }
+    } else if (logic.m_doing == Doing::gliding () &&
+               session.glider ().update (dt))
+      finish_glide (session);
     if (logic.m_doing == Doing::on_foot () ||
         logic.m_doing == Doing::pogoing ()) {
-      // recenter_fleet keeps parked machines in the player's copy. Take
-      // their live shapes only until advance_fleet can rebuild the rigs.
-      std::array<b3WorldId, machine_count> machines {};
-      for_each_machine (
-        session.fleet (), [&] (Machine m, const Drivable auto& body) {
-          if (logic.m_jeep_in_pickup && m == Machine::jeep)
-            return;
-          machines[static_cast<int> (m)] = body.collision_world ();
-        });
-      const mov::MoverScene scene (trunks, machines);
+      const mov::MoverScene scene (trunks, session.physics ().id ());
       if (logic.m_doing == Doing::on_foot ())
         session.walker ().update (dt,
                                   surface,
@@ -836,9 +842,6 @@ namespace moppe::game {
         logic.m_odometer += length (velocity_value (chute.velocity ())) *
                             seconds_value (dt) * u::m;
     }
-
-    session_detail::advance_fleet (
-      world, surface, session, dt, trunks, ground, water, strangers);
 
     const GameSessionAdvanceResult result =
       session_detail::advance_ridden_bike (

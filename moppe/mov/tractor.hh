@@ -15,10 +15,9 @@ namespace moppe::mov {
   // tyre's give. The rear pair drive it, slowly and with a great deal of
   // pull, its engine governed to a walking pace in the lowest gear and
   // some thirty kilometres an hour at the most; the front pair steer it.
-  // It stands in a private world holding a streamed patch of the height
-  // field and the trunks near it; one left on its side or back is set on
-  // its wheels again, and a parked one locks its wheels and, once still,
-  // is not stepped at all.
+  // It has its own streamed patch of the height field and nearby trunks.
+  // One left on its side or back is set on its wheels again, and a parked
+  // one locks its wheels and sleeps once still.
   //
   // It tows a painted plank trailer (models/trailer.blend) everywhere it
   // goes: a box hull on one axle's two sprung wheels, its drawbar's eye
@@ -83,8 +82,7 @@ namespace moppe::mov {
       control_signal_t turn {};
       bool brake = false;
       bool parked = true;
-      // How long it has stood still, and lain on its side or back.
-      seconds_t still {};
+      // How long it has lain on its side or back.
       seconds_t overturned {};
       bool asleep = false;
     };
@@ -106,6 +104,7 @@ namespace moppe::mov {
     // field changes.
     void set_trunks (const TrunkField* trunks);
     b3WorldId collision_world () const;
+    void join (b3WorldId id, int slot);
 
     // Forward (positive) or back, -1..1; right (positive) or left.
     void set_drive (control_signal_t drive);
@@ -114,6 +113,9 @@ namespace moppe::mov {
     void set_parked (bool parked);
 
     void update (seconds_t dt, meters_t water_level);
+    // In a shared world, bracket each substep instead of calling update.
+    void prepare (seconds_t h, meters_t water_level);
+    void finish (seconds_t h);
 
     position_t position () const;
     direction_t forward () const;
@@ -122,14 +124,9 @@ namespace moppe::mov {
     velocity_t velocity () const;
     bool grounded () const;
     bool asleep () const;
-    // Its whole weight with the trailer's, and the trailer's alone,
-    // kilograms.
+    // Includes the trailer and all wheels.
     kilograms_t mass () const;
-    kilograms_t trailer_mass () const;
-    // A blow at `at` in the world, newton-seconds: another machine
-    // bumping into it, or someone hauling on it. It lands on the trailer
-    // when `at` is nearer the trailer's middle than the tractor's. It
-    // wakes one asleep.
+    // Apply the rescue impulse to whichever end is nearer the rope.
     void push (position_t at, const impulse_t& impulse);
     // How hard the engine is asked to work, 0..1: the throttle, or a
     // little at idle while someone sits at the wheel.

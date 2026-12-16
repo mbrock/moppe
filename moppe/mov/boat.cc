@@ -2,6 +2,7 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_patch.hh>
 #include <moppe/mov/hull_water.hh>
+#include <moppe/mov/rig_world.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +15,6 @@ namespace moppe::mov {
     // Kept in a namespace of its own: the engine is a unity build.
     namespace boat_rig {
       constexpr metres_per_second_squared_t g = standard_gravity;
-      constexpr int substeps = 4;
       constexpr proportion_t none = 0.0f * proportion[one];
       constexpr proportion_t whole = 1.0f * proportion[one];
       constexpr scale_factor_t unity = 1.0f * scale_factor[one];
@@ -290,9 +290,11 @@ namespace moppe::mov {
     const map::SurfaceGeometry& surface;
     GroundPatch patch;
     const TrunkField* trunks = nullptr;
-    b3WorldId world = b3_nullWorldId;
+    RigWorld world;
     b3BodyId body = b3_nullBodyId;
     State kept;
+    velocity_t current {};
+    meters_t righting_level {};
 
     explicit Impl (const map::SurfaceGeometry& surface)
         : surface (surface),
@@ -310,15 +312,7 @@ namespace moppe::mov {
               .trunk_reach = boat_rig::trunk_reach * u::m }) {}
 
     ~Impl () {
-      destroy ();
-    }
-
-    void destroy () {
-      if (B3_IS_NON_NULL (world))
-        b3DestroyWorld (world);
-      world = b3_nullWorldId;
-      body = b3_nullBodyId;
-      patch.forget ();
+      world.clear (patch);
     }
 
     void create_body (const RigidBodyState& s) {
@@ -329,8 +323,7 @@ namespace moppe::mov {
       def.rotation = quat_of (s.rotation);
       def.linearVelocity = to_b3 (s.linear_velocity);
       def.angularVelocity = to_b3 (s.angular_velocity);
-      def.enableSleep = false;
-      body = b3CreateBody (world, &def);
+      body = world.create (def);
 
       // The hull is near enough convex: its chines, its sheer, and its
       // transom's corners.
@@ -349,6 +342,7 @@ namespace moppe::mov {
       shape.baseMaterial.friction = 0.45f;
       shape.filter.categoryBits = body_bit;
       shape.filter.maskBits = ground_bit | trunk_bit;
+      world.filter (shape);
       if (hull) {
         b3CreateHullShape (body, &shape, hull);
         b3DestroyHull (hull);
@@ -365,22 +359,17 @@ namespace moppe::mov {
     }
 
     void build (const State& s) {
-      destroy ();
-      b3WorldDef def = b3DefaultWorldDef ();
-      def.gravity = { 0.0f,
-                      -boat_rig::g.numerical_value_in (u::m / pow<2> (u::s)),
-                      0.0f };
-      def.enableSleep = false;
-      def.workerCount = 1;
-      world = b3CreateWorld (&def);
+      world.clear (patch);
       patch.build (world, trunks, s.ground_column, s.ground_row);
       kept = s;
       create_body (s.body);
+      b3Body_SetAwake (body, !s.asleep);
     }
 
     State snapshot () const {
       State s = kept;
       s.body = read_body (body);
+      s.asleep = !b3Body_IsAwake (body);
       s.ground_column = patch.column ();
       s.ground_row = patch.row ();
       return s;
@@ -415,10 +404,11 @@ namespace moppe::mov {
       s.swing = {};
       s.rpm = {};
       s.thrust = newtons_t {};
-      if (B3_IS_NULL (world)) {
+      if (B3_IS_NULL (body)) {
         build (s);
         return;
       }
+      b3Body_SetAwake (body, true);
       b3Body_SetTransform (body, to_b3 (s.body.position), q);
       b3Body_SetLinearVelocity (body, { 0.0f, 0.0f, 0.0f });
       b3Body_SetAngularVelocity (body, { 0.0f, 0.0f, 0.0f });
@@ -426,24 +416,19 @@ namespace moppe::mov {
       patch.recentre (world, trunks, centre);
     }
 
-    bool touching_ground () const {
-      b3ContactData contacts[8];
-      const int count = b3Body_GetContactData (body, contacts, 8);
-      for (int i = 0; i < count; ++i)
-        for (int m = 0; m < contacts[i].manifoldCount; ++m)
-          if (contacts[i].manifolds[m].pointCount > 0)
-            return true;
-      return false;
-    }
-
-    void step (seconds_t dt, const BoatWater& water) {
+    void prepare (seconds_t dt, const BoatWater& water) {
       using namespace boat_rig;
+      if (!b3Body_IsAwake (body))
+        return;
+      b3Body_EnableSleep (body, kept.still > 2.0f * u::s);
       patch.recentre (world, trunks, from_b3 (b3Body_GetPosition (body)));
 
       const direction_t local_up = unit_direction (Vec3 (0, 1, 0));
       const velocity_t v = linear_velocity (body);
       const position_t at = where (displacement (Vec3 ()));
-      const velocity_t current = water.current (at);
+      current = water.current (at);
+      if (kept.overturned > seconds_t {})
+        righting_level = water.level (at);
       velocity_t way = v - current;
       velocity_value (way)[1] = 0.0f;
       const speed_t speed = length (velocity_value (way)) * u::m / u::s;
@@ -452,7 +437,6 @@ namespace moppe::mov {
       const square_meters_t wetted =
         press_hull (body, panels (), water, water_traits);
       kept.afloat = wetted > 0.5f * u::m2;
-      kept.grounded = touching_ground ();
 
       // The long-tail.
       constexpr control_signal_t let_go = 0.0f * control_signal[one];
@@ -596,8 +580,14 @@ namespace moppe::mov {
           std::exp ((-off_hump * off_hump).numerical_value_in (one)));
         apply_drag (body, way, drag / speed);
       }
+    }
 
-      b3World_Step (world, seconds_value (dt), substeps);
+    void finish (seconds_t dt) {
+      using namespace boat_rig;
+      if (!b3Body_IsAwake (body))
+        return;
+      kept.grounded = hull_touches_ground (body);
+      const direction_t local_up = unit_direction (Vec3 (0, 1, 0));
 
       // Capsized and drifting: righted where it floats.
       const velocity_t moving = linear_velocity (body);
@@ -611,7 +601,7 @@ namespace moppe::mov {
         const position_t here = where (displacement (Vec3 ()));
         const bool parked = kept.parked;
         const bool passenger = kept.passenger;
-        place (here, axis (Vec3 (0, 0, 1)), water.level (here));
+        place (here, axis (Vec3 (0, 0, 1)), righting_level);
         kept.parked = parked;
         kept.passenger = passenger;
         b3Body_SetMassData (body, mass_data (!parked, passenger));
@@ -623,9 +613,9 @@ namespace moppe::mov {
         dot (moving, moving) < squared (0.04f * u::m / u::s) &&
         dot (turning, turning) < squared (0.04f * u::rad / u::s) &&
         dot (current, current) < squared (0.05f * u::m / u::s);
-      kept.still = kept.parked && quiet ? kept.still + dt : seconds_t {};
-      if (kept.still > 2.0f * u::s)
-        kept.asleep = true;
+      kept.still = kept.parked && quiet && kept.overturned == seconds_t {}
+                     ? kept.still + dt
+                     : seconds_t {};
     }
   };
 
@@ -657,6 +647,13 @@ namespace moppe::mov {
     m.build (s);
   }
 
+  void Boat::join (b3WorldId id, int slot) {
+    Impl& m = *m_impl;
+    const State s = m.snapshot ();
+    m.world.join (id, slot, m.patch);
+    m.build (s);
+  }
+
   b3WorldId Boat::collision_world () const {
     return m_impl->world;
   }
@@ -671,14 +668,20 @@ namespace moppe::mov {
   }
 
   void Boat::set_drive (control_signal_t drive) {
+    if (drive != control_signal_t {})
+      b3Body_SetAwake (m_impl->body, true);
     m_impl->kept.drive = drive;
   }
 
   void Boat::set_boost (proportion_t boost) {
+    if (boost != proportion_t {})
+      b3Body_SetAwake (m_impl->body, true);
     m_impl->kept.boost = boost;
   }
 
   void Boat::set_turn (control_signal_t turn) {
+    if (turn != control_signal_t {})
+      b3Body_SetAwake (m_impl->body, true);
     m_impl->kept.turn = turn;
   }
 
@@ -688,7 +691,7 @@ namespace moppe::mov {
     if (kept.parked == parked)
       return;
     // Someone stepping in or out: the boat settles deeper or lifts.
-    kept.asleep = false;
+    b3Body_SetAwake (m.body, true);
     kept.still = seconds_t {};
     kept.parked = parked;
     b3Body_SetMassData (m.body, boat_rig::mass_data (!parked, kept.passenger));
@@ -699,7 +702,7 @@ namespace moppe::mov {
     State& kept = m.kept;
     if (kept.passenger == aboard)
       return;
-    kept.asleep = false;
+    b3Body_SetAwake (m.body, true);
     kept.still = seconds_t {};
     kept.passenger = aboard;
     b3Body_SetMassData (m.body, boat_rig::mass_data (!kept.parked, aboard));
@@ -707,9 +710,18 @@ namespace moppe::mov {
 
   void Boat::update (seconds_t dt, const BoatWater& water) {
     in_substeps (dt, [&] (seconds_t h) {
-      if (!m_impl->kept.asleep)
-        m_impl->step (h, water);
+      prepare (h, water);
+      m_impl->world.step (h);
+      finish (h);
     });
+  }
+
+  void Boat::prepare (seconds_t h, const BoatWater& water) {
+    m_impl->prepare (h, water);
+  }
+
+  void Boat::finish (seconds_t h) {
+    m_impl->finish (h);
   }
 
   position_t Boat::position () const {
@@ -744,14 +756,13 @@ namespace moppe::mov {
 
   void Boat::push (position_t at, const impulse_t& impulse) {
     Impl& m = *m_impl;
-    m.kept.asleep = false;
     m.kept.still = seconds_t {};
     b3Body_ApplyLinearImpulse (
       m.body, to_b3 (impulse_value (impulse)), world_point (at), true);
   }
 
   bool Boat::asleep () const {
-    return m_impl->kept.asleep;
+    return !b3Body_IsAwake (m_impl->body);
   }
 
   bool Boat::afloat () const {

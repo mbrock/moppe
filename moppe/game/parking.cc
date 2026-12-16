@@ -818,7 +818,9 @@ namespace moppe::game {
     return false;
   }
 
-  void stage_rescue (GameSession& session, const WorldGround& ground) {
+  void stage_rescue (const ParkingLot& lot) {
+    auto& session = lot.session;
+    const auto& ground = lot.ground;
     const char* walk = moppe::environment ("MOPPE_WALK");
     if (!walk || session.logic ().m_doing != Doing::on_foot ())
       return;
@@ -836,11 +838,21 @@ namespace moppe::game {
       session.walker ().spawn (
         terrain::at_elevation (stand, ground.elevation (stand) + 0.1f * u::m),
         ahead);
-    } else if (script == "bump") {
+    } else if (script == "bump" || script == "trailer") {
+      // The garage neighbours block the run-up. Use the empty end of
+      // the runway, with the plane behind the jeep.
+      if (lot.base && lot.base->runway.valid) {
+        const auto& strip = lot.base->runway;
+        session.tractor ().place (
+          moved (strip.start, along (strip.forward, 55.f * u::m)),
+          left_of (strip.forward));
+      }
       const direction_t across =
         on_the_level (direction_value (tractor.left ()), Vec3 (1, 0, 0));
-      session.jeep ().place (
-        moved (tractor.position (), along (across, 18.0f * u::m)), -across);
+      const auto target =
+        script == "trailer" ? tractor.trailer_position () : tractor.position ();
+      session.jeep ().place (moved (target, along (across, 18.0f * u::m)),
+                             -across);
       const plan_position_t stand =
         plan (session.jeep ().point (displacement (Vec3 (1.75f, 0.0f, -0.1f))));
       session.walker ().spawn (

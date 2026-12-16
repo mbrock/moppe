@@ -12,8 +12,8 @@ namespace moppe::mov {
   // A sit-down jet ski of the early nineties (models/jet_ski.blend): a
   // glass-fibre runabout 2.9 m long and a metre in the beam, a 650 cc
   // two-stroke twin of 37 kW under its saddle turning a jet pump. Like
-  // the skiff (mov/boat.hh) it is one Box3D body in a private world
-  // holding a streamed patch of the height field and the trunks near
+  // the skiff (mov/boat.hh) it is one Box3D body with a
+  // streamed patch of the height field and the trunks near
   // it, so that it runs aground, beaches, and meets trees on the bank,
   // and the water acts on it panel by panel (mov/hull_water.hh) over
   // its own lines: a vee bottom that lifts it onto the plane within a
@@ -94,6 +94,7 @@ namespace moppe::mov {
     // Moves it rigidly in the plane without disturbing its motion or sleep.
     void shift (plan_displacement_t delta);
     void set_trunks (const TrunkField* trunks);
+    void join (b3WorldId id, int slot);
     b3WorldId collision_world () const;
 
     void set_drive (control_signal_t drive);
@@ -103,6 +104,8 @@ namespace moppe::mov {
     void set_parked (bool parked);
 
     void update (seconds_t dt, const BoatWater& water);
+    void prepare (seconds_t h, const BoatWater& water);
+    void finish (seconds_t h);
 
     position_t position () const;
     direction_t forward () const;

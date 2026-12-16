@@ -674,8 +674,8 @@ namespace moppe::game {
                        u::rad / u::s * interval;
       return input;
     }
-    if (script == "bump") {
-      // Into the jeep, into the tractor's side, back off, and again.
+    if (script == "bump" || script == "trailer") {
+      // Into the jeep, into the tractor or trailer, back off, and again.
       input.toggle_mount = tap (0.5f * u::s);
       input.drive = t > 1.0f * u::s && t < 4.2f * u::s    ? ahead
                     : t > 5.5f * u::s && t < 7.5f * u::s  ? back

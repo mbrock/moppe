@@ -509,12 +509,9 @@ namespace moppe::game {
             body.towed_position = pose.trailer_position;
             body.towed_forward = pose.trailer_forward;
             body.towed_up = pose.trailer_up;
-            body.towed_mass = session.tractor ().trailer_mass ();
           }
         });
         const auto local = session.machine_body (machine);
-        body.mass = local.mass;
-        body.ours = false;
         were[i] = body.position;
         // The first packet can arrive before the newcomer has a chance
         // to move aside. An overlap at that instant is not an impact.

@@ -1,5 +1,6 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_patch.hh>
+#include <moppe/mov/rig_world.hh>
 #include <moppe/mov/rigid_bike.hh>
 
 #include <algorithm>
@@ -27,7 +28,6 @@ namespace moppe {
       // What every bike's world shares; the bike's own shape is its
       // BikeRig.
       namespace bike_rig {
-        constexpr int substeps = 4;
         // Keep the original rounding: PI / 2 is one float higher.
         constexpr radians_t quarter_turn = 1.5707963f * u::rad;
 
@@ -40,7 +40,7 @@ namespace moppe {
         // The water's hold on a wading bike, per kilogram of it.
         constexpr damping_t water_drag = 1.4f / u::s;
 
-        // Contact materials and the smallest collision Box3D reports.
+        // Contact materials and the smallest collision the bike reports.
         constexpr proportion_t min_chassis_share = 0.3f * proportion[one];
         constexpr friction_coefficient_t trunk_friction =
           0.12f * isq::static_friction_coefficient[one];
@@ -212,7 +212,7 @@ namespace moppe {
       GroundPatch patch;
 
       const TrunkField* trunks = nullptr;
-      b3WorldId world = b3_nullWorldId;
+      RigWorld world;
       b3BodyId chassis = b3_nullBodyId;
       b3BodyId front = b3_nullBodyId;
       b3BodyId rear = b3_nullBodyId;
@@ -227,6 +227,8 @@ namespace moppe {
       control_signal_t twist {};
       seconds_t airborne {};
       speed_t trunk_hit {}, body_hit {};
+      speed_t pre_vy {};
+      bool attempting_wheelie = false;
 
       Impl (const map::SurfaceGeometry& surface, Params params)
           : surface (surface), params (params), rig (this->params.rig),
@@ -274,17 +276,7 @@ namespace moppe {
       }
 
       ~Impl () {
-        destroy ();
-      }
-
-      void destroy () {
-        if (B3_IS_NON_NULL (world))
-          b3DestroyWorld (world);
-        world = b3_nullWorldId;
-        chassis = front = rear = b3_nullBodyId;
-        front_joint = rear_joint = b3_nullJointId;
-        rear_tire = b3_nullShapeId;
-        patch.forget ();
+        world.clear (patch);
       }
 
       b3BodyId create_body (const RigidBodyState& s,
@@ -295,9 +287,8 @@ namespace moppe {
         def.rotation = quat_of (s.rotation);
         def.linearVelocity = to_b3 (s.linear_velocity);
         def.angularVelocity = to_b3 (s.angular_velocity);
-        def.enableSleep = false;
         def.allowFastRotation = fast_rotation;
-        return b3CreateBody (world, &def);
+        return world.create (def);
       }
 
       // The friction a tyre carries for a wanted coefficient.
@@ -314,6 +305,7 @@ namespace moppe {
         shape.baseMaterial.friction = tire_material (rig.tire_friction);
         shape.filter.categoryBits = bike_rig::wheel_bit;
         shape.filter.maskBits = bike_rig::ground_bit;
+        world.filter (shape);
         const b3Sphere sphere { { 0.0f, 0.0f, 0.0f }, meters_value (radius) };
         const b3ShapeId id = b3CreateSphereShape (wheel, &shape, &sphere);
         if (tire)
@@ -335,11 +327,11 @@ namespace moppe {
         // reaches out over them instead.
         b3ShapeDef shape = b3DefaultShapeDef ();
         shape.updateBodyMass = false;
-        shape.enableHitEvents = true;
         shape.baseMaterial.friction =
           bike_rig::frame_friction.numerical_value_in (one);
         shape.filter.categoryBits = bike_rig::chassis_bit;
         shape.filter.maskBits = bike_rig::ground_bit | bike_rig::trunk_bit;
+        world.filter (shape);
         const b3Capsule frame { to_b3 (displacement_value (rig.frame_a)),
                                 to_b3 (displacement_value (rig.frame_b)),
                                 meters_value (rig.frame_radius) };
@@ -395,22 +387,12 @@ namespace moppe {
         return b3CreateWheelJoint (world, &def);
       }
 
-      // Rebuilds the whole world from a snapshot in one canonical order, so
-      // a restored checkpoint replays exactly as every other restore of it.
+      // Rebuilds the bike from a snapshot in one canonical order.
       // The solver's warm-start impulses and cached contacts are not part of
       // a snapshot: a restored ride follows the uninterrupted one closely,
       // not bit for bit.
       void build (const RigidBikeState& s) {
-        destroy ();
-        b3WorldDef def = b3DefaultWorldDef ();
-        def.gravity = { 0.0f,
-                        -standard_gravity.numerical_value_in (u::m /
-                                                              pow<2> (u::s)),
-                        0.0f };
-        def.enableSleep = false;
-        def.workerCount = 1;
-        def.hitEventThreshold = speed_value (bike_rig::hit_speed);
-        world = b3CreateWorld (&def);
+        world.clear (patch);
         patch.build (world, trunks, s.ground_column, s.ground_row);
         create_chassis (s.chassis);
         front = create_wheel (s.front_wheel, rig.front_radius (), nullptr);
@@ -548,6 +530,8 @@ namespace moppe {
       bool hold_parked (const RigidBikeControls& controls) {
         if (!controls.parked || !(front_contact || rear_contact))
           return false;
+        if (!b3Body_IsAwake (chassis))
+          return true;
         constexpr speed_t still = 0.25f * u::m / u::s;
         constexpr radians_per_second_t still_turning = 0.25f * u::rad / u::s;
         for (const b3BodyId body : { chassis, front, rear })
@@ -557,17 +541,27 @@ namespace moppe {
                b3Length (b3Body_GetAngularVelocity (body)) * u::rad / u::s >
                  still_turning))
             return false;
+        // SetAwake sleeps a whole island. Never put another machine
+        // touching the bike to sleep with it.
         for (const b3BodyId body : { chassis, front, rear }) {
-          b3Body_SetLinearVelocity (body, { 0.0f, 0.0f, 0.0f });
-          b3Body_SetAngularVelocity (body, { 0.0f, 0.0f, 0.0f });
+          b3ContactData contacts[8];
+          const int count = b3Body_GetContactData (body, contacts, 8);
+          if (count == 8)
+            return false;
+          for (int i = 0; i < count; ++i)
+            if (!static_contact (contacts[i]))
+              return false;
         }
-        trunk_hit = body_hit = speed_t {};
+        b3Body_SetAwake (chassis, false);
         return true;
       }
 
-      void step (const RigidBikeControls& controls, seconds_t dt) {
+      void prepare (const RigidBikeControls& controls, seconds_t dt) {
+        pre_vy = b3Body_GetLinearVelocity (chassis).y * u::m / u::s;
+        attempting_wheelie = controls.wheelie > control_signal_t {};
         if (hold_parked (controls))
           return;
+        b3Body_SetAwake (chassis, true);
         recentre_ground ();
 
         const b3Quat q = b3Body_GetRotation (chassis);
@@ -1049,28 +1043,34 @@ namespace moppe {
                    to_b3 (left * ((bike_rig::hop_pitch * controls.hop)
                                     .numerical_value_in (u::rad / u::s)))));
         }
+      }
 
-        const speed_t pre_vy = v[1] * u::m / u::s;
-        b3World_Step (world, seconds_value (dt), bike_rig::substeps);
-
+      void finish (seconds_t dt) {
+        trunk_hit = body_hit = speed_t {};
+        if (!b3Body_IsAwake (chassis))
+          return;
+        const Vec3 world_up (0.0f, 1.0f, 0.0f);
         newtons_t front_load {};
         front_contact = wheel_touches_ground (front, dt, front_load);
         rear_contact = wheel_touches_ground (rear, dt, rear_load);
         airborne = front_contact || rear_contact ? seconds_t {} : airborne + dt;
-        trunk_hit = body_hit = speed_t {};
         const b3ContactEvents events = b3World_GetContactEvents (world);
         for (int i = 0; i < events.hitCount; ++i) {
           const b3ContactHitEvent& hit = events.hitEvents[i];
+          if (hit.approachSpeed <= speed_value (bike_rig::hit_speed))
+            continue;
           const b3BodyId a = b3Shape_GetBody (hit.shapeIdA);
           const b3BodyId b = b3Shape_GetBody (hit.shapeIdB);
           const auto is = [&] (b3BodyId body) {
             return B3_IS_NON_NULL (body) &&
                    (B3_ID_EQUALS (a, body) || B3_ID_EQUALS (b, body));
           };
+          if (!is (chassis))
+            continue;
           // Trunks and railings are obstacles, which a bike glances off.
           if (is (patch.obstacles ()))
             trunk_hit = std::max (trunk_hit, hit.approachSpeed * u::m / u::s);
-          else if (is (patch.ground ()))
+          else
             body_hit = std::max (body_hit, hit.approachSpeed * u::m / u::s);
         }
         // An off-centre hit on a vertical trunk must produce a grounded
@@ -1107,7 +1107,7 @@ namespace moppe {
             chassis,
             to_b3 (world_up * yaw_w.numerical_value_in (u::rad / u::s) +
                    tilt_raw * tilt_scale.numerical_value_in (one)));
-        } else if (wheelie <= released) {
+        } else if (!attempting_wheelie) {
           // Outside an intentional wheelie, cap chaotic pitch/roll spin so
           // a stray rock edge cannot tumble the bike like a bowling pin.
           const Vec3 raw_w = from_b3 (b3Body_GetAngularVelocity (chassis));
@@ -1176,10 +1176,11 @@ namespace moppe {
 
       // A bike already standing in a world is moved in it; only a patch
       // left far behind costs a rebuild.
-      if (B3_IS_NULL (m.world)) {
+      if (B3_IS_NULL (m.chassis)) {
         m.build (s);
         return;
       }
+      b3Body_SetAwake (m.chassis, true);
       const auto move = [] (b3BodyId body, const RigidBodyState& b) {
         b3Body_SetTransform (body, to_b3 (b.position), quat_of (b.rotation));
         b3Body_SetLinearVelocity (body, to_b3 (b.linear_velocity));
@@ -1190,6 +1191,12 @@ namespace moppe {
       move (m.rear, s.rear_wheel);
       m.front_contact = m.rear_contact = false;
       m.recentre_ground ();
+    }
+
+    void RigidBike::join (b3WorldId id, int slot) {
+      const RigidBikeState s = m_impl->snapshot ();
+      m_impl->world.join (id, slot, m_impl->patch);
+      m_impl->build (s);
     }
 
     b3WorldId RigidBike::collision_world () const {
@@ -1206,7 +1213,21 @@ namespace moppe {
     }
 
     void RigidBike::step (const RigidBikeControls& controls, seconds_t dt) {
-      m_impl->step (controls, dt);
+      prepare (controls, dt);
+      advance_world (dt);
+      finish (dt);
+    }
+
+    void RigidBike::prepare (const RigidBikeControls& controls, seconds_t h) {
+      m_impl->prepare (controls, h);
+    }
+
+    void RigidBike::advance_world (seconds_t h) {
+      m_impl->world.step (h);
+    }
+
+    void RigidBike::finish (seconds_t h) {
+      m_impl->finish (h);
     }
 
     RigidBikeState RigidBike::state () const {

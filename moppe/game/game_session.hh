@@ -6,6 +6,7 @@
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/world.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/rig_world.hh>
 #include <moppe/terrain/water_view.hh>
 
 #include <optional>
@@ -67,6 +68,11 @@ namespace moppe::game {
     const Fleet& fleet () const noexcept {
       return m_fleet;
     }
+    const mov::PhysicsWorld& physics () const {
+      return m_physics;
+    }
+    void settle_bike ();
+    void sync_traffic (std::span<const MachineBody> traffic);
 
 #define MOPPE_MACHINE(name, body, ...)                                         \
   mov::body& name () noexcept {                                                \
@@ -244,6 +250,8 @@ namespace moppe::game {
     std::vector<ChaseCamera::Room> m_rooms;
     plan_extent_t m_room_period = plan_extent (0.0f * u::m, 0.0f * u::m);
     GameLogicState m_logic;
+    mov::PhysicsWorld m_physics;
+    std::vector<b3BodyId> m_traffic;
     Fleet m_fleet;
     mov::Glider m_glider;
     mov::Pogo m_pogo;

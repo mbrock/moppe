@@ -71,8 +71,7 @@ namespace moppe {
     // shapes. Borrowed worlds must not be stepped or rebuilt during a query.
     class MoverScene {
     public:
-      MoverScene (const MoverScene* scenery,
-                  std::span<const b3WorldId> machines)
+      MoverScene (const MoverScene* scenery, b3WorldId machines)
           : m_scenery (scenery ? scenery->m_scenery : b3_nullWorldId),
             m_machines (machines) {}
 
@@ -101,7 +100,7 @@ namespace moppe {
       b3WorldId m_scenery {};
 
     private:
-      std::span<const b3WorldId> m_machines;
+      b3WorldId m_machines {};
       void query (Sweep sweep, auto visit) const;
     };
 

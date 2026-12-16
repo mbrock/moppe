@@ -1,10 +1,10 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_patch.hh>
+#include <moppe/mov/rig_world.hh>
 #include <moppe/mov/tractor.hh>
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
 #include <box3d/box3d.h>
 
@@ -14,8 +14,6 @@ namespace moppe::mov {
     // a unity build, and the jeep's and the bike's rigs have helpers of
     // their own.
     namespace tractor_rig {
-      constexpr int substeps = 4;
-
       constexpr kilograms_t chassis_mass = 1700.0f * u::kg;
       // Pitch, yaw, and roll about the centre of mass, which lies over
       // the gearbox, back toward the rear axle and high; the weights
@@ -58,11 +56,10 @@ namespace moppe::mov {
       constexpr newton_metres_t trailer_overrun_torque = 60.0f * u::N * u::m;
       constexpr newtons_t trailer_brake_force = 3000.0f * u::N;
       constexpr newton_metres_t trailer_parking_torque = 1500.0f * u::N * u::m;
-      // How far it swings or tips about the pin before the drawbar meets
-      // the tractor, and how far the ball lets the two roll against each
-      // other, so that the tractor tipped up does not drag it over.
+      // Leave room to turn and follow uneven ground, but catch a rolling
+      // trailer before a side impact can balance it on the hitch stop.
       constexpr radians_t hitch_swing = 1.15f * u::rad;
-      constexpr radians_t hitch_roll = 1.2f * u::rad;
+      constexpr radians_t hitch_roll = 0.55f * u::rad;
 
       // There are no springs but the tyres', which give a little and
       // bounce: a short sag and a short way beyond it to the stops.
@@ -167,14 +164,13 @@ namespace moppe::mov {
     damping_ratio_t trailer_damping {};
 
     const TrunkField* trunks = nullptr;
-    b3WorldId world = b3_nullWorldId;
+    RigWorld world;
     b3BodyId chassis = b3_nullBodyId;
     std::array<b3BodyId, wheel_count> wheels {};
     std::array<b3JointId, wheel_count> joints {};
     b3BodyId trailer = b3_nullBodyId;
     std::array<b3BodyId, trailer_wheel_count> trailer_wheels {};
     std::array<b3JointId, trailer_wheel_count> trailer_joints {};
-    b3JointId hitch = b3_nullJointId;
 
     // What is not in the bodies: the controls and the last step's
     // readings.
@@ -252,21 +248,7 @@ namespace moppe::mov {
     }
 
     ~Impl () {
-      destroy ();
-    }
-
-    void destroy () {
-      if (B3_IS_NON_NULL (world))
-        b3DestroyWorld (world);
-      world = b3_nullWorldId;
-      chassis = b3_nullBodyId;
-      wheels.fill (b3_nullBodyId);
-      joints.fill (b3_nullJointId);
-      trailer = b3_nullBodyId;
-      trailer_wheels.fill (b3_nullBodyId);
-      trailer_joints.fill (b3_nullJointId);
-      hitch = b3_nullJointId;
-      patch.forget ();
+      world.clear (patch);
     }
 
     b3BodyId create_body (const RigidBodyState& s) {
@@ -276,11 +258,10 @@ namespace moppe::mov {
       def.rotation = quat_of (s.rotation);
       def.linearVelocity = to_b3 (s.linear_velocity);
       def.angularVelocity = to_b3 (s.angular_velocity);
-      def.enableSleep = false;
-      return b3CreateBody (world, &def);
+      return world.create (def);
     }
 
-    // A sphere of `radius` that meets only the ground, gripping it
+    // A sphere of `radius` that grips the ground
     // `grip` times as well as unit friction would.
     b3BodyId create_round (const RigidBodyState& s,
                            meters_t radius,
@@ -296,6 +277,7 @@ namespace moppe::mov {
         tractor_rig::rolling_resistance.numerical_value_in (one);
       shape.filter.categoryBits = tractor_rig::wheel_bit;
       shape.filter.maskBits = tractor_rig::ground_bit;
+      world.filter (shape);
       const b3Sphere sphere { { 0.0f, 0.0f, 0.0f }, meters_value (radius) };
       b3CreateSphereShape (wheel, &shape, &sphere);
       b3Body_SetMassData (
@@ -318,13 +300,14 @@ namespace moppe::mov {
       chassis = create_body (s);
       // The bonnet and front axle, wide enough to shield the front
       // wheels; the gearbox and seat; and the mudguards over the rear
-      // wheels. The wheels meet only the ground, so these meet trunks
+      // wheels. The wheels ignore trunks, so these meet trunks
       // and, when the tractor goes over, the ground.
       b3ShapeDef shape = b3DefaultShapeDef ();
       shape.updateBodyMass = false;
       shape.baseMaterial.friction = 0.45f;
       shape.filter.categoryBits = tractor_rig::chassis_bit;
       shape.filter.maskBits = tractor_rig::ground_bit | tractor_rig::trunk_bit;
+      world.filter (shape);
       const b3BoxHull nose =
         b3MakeOffsetBoxHull (0.76f, 0.34f, 0.55f, { 0.0f, 0.82f, 0.95f });
       b3CreateHullShape (chassis, &shape, &nose.base);
@@ -355,6 +338,7 @@ namespace moppe::mov {
       shape.baseMaterial.friction = 0.45f;
       shape.filter.categoryBits = tractor_rig::chassis_bit;
       shape.filter.maskBits = tractor_rig::ground_bit | tractor_rig::trunk_bit;
+      world.filter (shape);
       const b3BoxHull bed =
         b3MakeOffsetBoxHull (0.80f, 0.30f, 1.30f, { 0.0f, 1.12f, 0.15f });
       b3CreateHullShape (trailer, &shape, &bed.base);
@@ -394,7 +378,7 @@ namespace moppe::mov {
 
     // The drawbar's eye over the pin: a ball joint, its swing and roll
     // limited where the drawbar would meet the tractor.
-    b3JointId create_hitch () {
+    void create_hitch () {
       b3SphericalJointDef def = b3DefaultSphericalJointDef ();
       def.base.bodyIdA = chassis;
       def.base.bodyIdB = trailer;
@@ -408,7 +392,7 @@ namespace moppe::mov {
       def.enableTwistLimit = true;
       def.lowerTwistAngle = -radians_value (tractor_rig::hitch_roll);
       def.upperTwistAngle = radians_value (tractor_rig::hitch_roll);
-      return b3CreateSphericalJoint (world, &def);
+      b3CreateSphericalJoint (world, &def);
     }
 
     b3JointId create_suspension (int wheel) {
@@ -449,14 +433,7 @@ namespace moppe::mov {
     }
 
     void build (const State& s) {
-      destroy ();
-      b3WorldDef def = b3DefaultWorldDef ();
-      def.gravity = {
-        0.0f, -standard_gravity.numerical_value_in (u::m / pow<2> (u::s)), 0.0f
-      };
-      def.enableSleep = false;
-      def.workerCount = 1;
-      world = b3CreateWorld (&def);
+      world.clear (patch);
       patch.build (world, trunks, s.ground_column, s.ground_row);
       create_chassis (s.chassis);
       for (int wheel = 0; wheel < wheel_count; ++wheel)
@@ -473,12 +450,16 @@ namespace moppe::mov {
                         tractor_rig::trailer_friction);
       for (int wheel = 0; wheel < trailer_wheel_count; ++wheel)
         trailer_joints[wheel] = create_trailer_suspension (wheel);
-      hitch = create_hitch ();
+      create_hitch ();
       kept = s;
+      // The hitch puts the trailer in the same island as the chassis.
+      if (s.asleep)
+        b3Body_SetAwake (chassis, false);
     }
 
     State snapshot () const {
       State s = kept;
+      s.asleep = !b3Body_IsAwake (chassis);
       s.chassis = read_body (chassis);
       for (int wheel = 0; wheel < wheel_count; ++wheel)
         s.wheels[wheel] = read_body (wheels[wheel]);
@@ -573,7 +554,7 @@ namespace moppe::mov {
       patch.origin_for (centre, s.ground_column, s.ground_row);
       s.touching.fill (false);
       s.load.fill (newtons_t {});
-      s.still = s.overturned = seconds_t {};
+      s.overturned = seconds_t {};
       s.asleep = false;
       return s;
     }
@@ -582,7 +563,7 @@ namespace moppe::mov {
       const State s = standing (at, heading);
       // A tractor already standing in a world is moved in it; only a
       // patch left far behind costs a rebuild.
-      if (B3_IS_NULL (world)) {
+      if (B3_IS_NULL (chassis)) {
         build (s);
         return;
       }
@@ -591,6 +572,7 @@ namespace moppe::mov {
         b3Body_SetLinearVelocity (body, to_b3 (b.linear_velocity));
         b3Body_SetAngularVelocity (body, to_b3 (b.angular_velocity));
       };
+      b3Body_SetAwake (chassis, true);
       move (chassis, s.chassis);
       for (int wheel = 0; wheel < wheel_count; ++wheel)
         move (wheels[wheel], s.wheels[wheel]);
@@ -601,7 +583,7 @@ namespace moppe::mov {
       recentre_ground ();
     }
 
-    void step (seconds_t dt, meters_t water_level) {
+    void prepare (meters_t water_level) {
       recentre_ground ();
       const Vec3 forward = axis (Vec3 (0, 0, 1));
       const Vec3 v = from_b3 (b3Body_GetLinearVelocity (chassis));
@@ -719,42 +701,27 @@ namespace moppe::mov {
                      damping_t (tractor_rig::water_drag * trailer_wet)) *
                       tractor_rig::trailer_total_mass);
       }
+    }
 
-      b3World_Step (world, seconds_value (dt), tractor_rig::substeps);
-
-      for (int wheel = 0; wheel < wheel_count; ++wheel)
-        kept.touching[wheel] =
-          wheel_touches_ground (wheels[wheel], dt, kept.load[wheel]);
-      kept.front_spin = rolled (kept.front_spin, joints[0], dt);
-      kept.rear_spin = rolled (kept.rear_spin, joints[2], dt);
-      kept.trailer_spin = rolled (kept.trailer_spin, trailer_joints[0], dt);
+    void finish (seconds_t dt) {
+      // A blow to either hull can wake the whole rig during the step.
+      if (b3Body_IsAwake (chassis)) {
+        for (int wheel = 0; wheel < wheel_count; ++wheel)
+          kept.touching[wheel] =
+            wheel_touches_ground (wheels[wheel], dt, kept.load[wheel]);
+        kept.front_spin = rolled (kept.front_spin, joints[0], dt);
+        kept.rear_spin = rolled (kept.rear_spin, joints[2], dt);
+        kept.trailer_spin = rolled (kept.trailer_spin, trailer_joints[0], dt);
+      }
 
       // Left on its side or back, it is set on its wheels again.
       const Vec3 moving = from_b3 (b3Body_GetLinearVelocity (chassis));
-      const Vec3 turning = from_b3 (b3Body_GetAngularVelocity (chassis));
       const bool resting = length2 (moving) < 2.0f * 2.0f;
       const float upright = axis (Vec3 (0, 1, 0))[1];
       kept.overturned =
         upright < 0.25f && resting ? kept.overturned + dt : seconds_t {};
-      if (kept.overturned > 2.5f * u::s) {
+      if (kept.overturned > 2.5f * u::s)
         place (point (Vec3 ()), axis (Vec3 (0, 0, 1)));
-        return;
-      }
-
-      // Parked and still, trailer and all, it stays where it is.
-      const Vec3 towed = from_b3 (b3Body_GetLinearVelocity (trailer));
-      const Vec3 towed_turning = from_b3 (b3Body_GetAngularVelocity (trailer));
-      const bool quiet = length2 (moving) < 0.08f * 0.08f &&
-                         length2 (turning) < 0.08f * 0.08f &&
-                         length2 (towed) < 0.08f * 0.08f &&
-                         length2 (towed_turning) < 0.08f * 0.08f &&
-                         std::any_of (
-                           kept.touching.begin (),
-                           kept.touching.end (),
-                           [] (bool touching) { return touching; });
-      kept.still = kept.parked && quiet ? kept.still + dt : seconds_t {};
-      if (kept.still > 1.0f * u::s)
-        kept.asleep = true;
     }
   };
 
@@ -796,6 +763,13 @@ namespace moppe::mov {
     return m_impl->world;
   }
 
+  void Tractor::join (b3WorldId id, int slot) {
+    Impl& m = *m_impl;
+    const State s = m.snapshot ();
+    m.world.join (id, slot, m.patch);
+    m.build (s);
+  }
+
   void Tractor::set_trunks (const TrunkField* trunks) {
     Impl& m = *m_impl;
     if (trunks == m.trunks)
@@ -806,6 +780,8 @@ namespace moppe::mov {
   }
 
   void Tractor::set_drive (control_signal_t drive) {
+    if (!m_impl->kept.parked && drive != control_signal_t {})
+      b3Body_SetAwake (m_impl->chassis, true);
     m_impl->kept.drive = drive;
   }
 
@@ -820,15 +796,29 @@ namespace moppe::mov {
   void Tractor::set_parked (bool parked) {
     State& kept = m_impl->kept;
     if (kept.parked && !parked)
-      kept.asleep = false;
+      b3Body_SetAwake (m_impl->chassis, true);
     kept.parked = parked;
   }
 
   void Tractor::update (seconds_t dt, meters_t water_level) {
     in_substeps (dt, [&] (seconds_t h) {
-      if (!m_impl->kept.asleep)
-        m_impl->step (h, water_level);
+      prepare (h, water_level);
+      m_impl->world.step (h);
+      finish (h);
     });
+  }
+
+  void Tractor::prepare (seconds_t, meters_t water_level) {
+    if (asleep ()) {
+      if (m_impl->kept.parked)
+        return;
+      b3Body_SetAwake (m_impl->chassis, true);
+    }
+    m_impl->prepare (water_level);
+  }
+
+  void Tractor::finish (seconds_t h) {
+    m_impl->finish (h);
   }
 
   position_t Tractor::position () const {
@@ -859,21 +849,15 @@ namespace moppe::mov {
   }
 
   bool Tractor::asleep () const {
-    return m_impl->kept.asleep;
+    return !b3Body_IsAwake (m_impl->chassis);
   }
 
   kilograms_t Tractor::mass () const {
     return (tractor_rig::total_mass + tractor_rig::trailer_total_mass);
   }
 
-  kilograms_t Tractor::trailer_mass () const {
-    return tractor_rig::trailer_total_mass;
-  }
-
   void Tractor::push (position_t at, const impulse_t& impulse) {
     Impl& m = *m_impl;
-    m.kept.asleep = false;
-    m.kept.still = seconds_t {};
     const bool towed =
       length2 (position_value (at) -
                m.trailer_point (Vec3 (0.0f, 0.85f, 0.15f))) <

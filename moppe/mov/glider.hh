@@ -22,7 +22,7 @@ namespace moppe::mov {
   // here as a fraction of the one that carries the unloaded weight at the
   // reference speed); the flight path follows from the forces. A solo
   // pilot is integrated here. A wing carrying the Box3D bike only supplies
-  // its pull (`fly`), and the bike's own world moves the weight, so wheels,
+  // its pull (`fly`), and the fleet solver moves the weight, so wheels,
   // suspension, and trunks meet whatever the glide brings them to.
   class Glider {
   public:

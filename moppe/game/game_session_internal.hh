@@ -56,6 +56,13 @@ namespace moppe::game::session_detail {
                             const map::SurfaceGeometry& surface,
                             GameSession& session,
                             terrain::WaterView water);
+  // Also used when the rescue cutscene choreographs its own drivers.
+  void solve_fleet (const WorldParams& world,
+                    const map::SurfaceGeometry& surface,
+                    GameSession& session,
+                    seconds_t dt,
+                    const GroundCover& ground,
+                    terrain::WaterView water);
   void advance_fleet (const WorldParams& world,
                       const map::SurfaceGeometry& surface,
                       GameSession& session,

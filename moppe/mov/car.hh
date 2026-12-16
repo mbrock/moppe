@@ -35,7 +35,7 @@ namespace moppe::mov {
     bool fast_wheels;
     // The chassis' boxes, half extents and centres, heights above the
     // axles: they meet trunks and, when the springs are spent or the car
-    // goes over, the ground. The wheels meet only the ground.
+    // goes over, the ground. The wheels ignore trunks.
     struct Box {
       spatial_extent_t half;
       displacement_t centre;
@@ -469,12 +469,11 @@ namespace moppe::mov {
 
   // A car as a Box3D assemblage like the rigid bike: a chassis of boxes on
   // four sphere wheels, each on a wheel joint that springs it, spins it
-  // for the engine and the brakes, and, at the front, steers it. It
-  // stands in a private world holding a streamed patch of the height
-  // field and the trunks near it. The driven wheels each pull within what
-  // their load lets them put down; left on its side or back it is set on
-  // its wheels again; parked, it locks its wheels and, once still, is not
-  // stepped at all.
+  // for the engine and the brakes, and, at the front, steers it. It has
+  // its own streamed patch of the height field and the trunks near it.
+  // Each driven wheel pulls within what its load lets it put down.
+  // Left on its side or back the car is set on its wheels again; parked,
+  // it locks its wheels and sleeps once still.
   class Car {
   public:
     // Front left, front right, rear left, rear right.
@@ -496,8 +495,7 @@ namespace moppe::mov {
       bool slung = false;
       // How hard the engine was last asked to pull, for its sound.
       control_signal_t throttle {};
-      // How long it has stood still, and lain on its side or back.
-      seconds_t still {};
+      // How long it has lain on its side or back.
       seconds_t overturned {};
       bool asleep = false;
     };
@@ -521,6 +519,8 @@ namespace moppe::mov {
     // field changes.
     void set_trunks (const TrunkField* trunks);
     b3WorldId collision_world () const;
+    void join (b3WorldId id, int slot);
+    void set_enabled (bool enabled);
 
     // Forward (positive) or back, -1..1; right (positive) or left.
     void set_drive (control_signal_t drive);
@@ -532,6 +532,9 @@ namespace moppe::mov {
     void set_slung (bool slung);
 
     void update (seconds_t dt, meters_t water_level, proportion_t snow = {});
+    // In a shared world, bracket each substep instead of calling update.
+    void prepare (seconds_t h, meters_t water_level, proportion_t snow = {});
+    void finish (seconds_t h);
 
     position_t position () const;
     direction_t forward () const;

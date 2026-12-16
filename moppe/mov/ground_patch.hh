@@ -20,9 +20,8 @@ namespace moppe::mov {
   // patch is rebuilt about the vehicle whenever it has strayed from the
   // middle, long before a wheel nears the edge.
   //
-  // The patch lives in its vehicle's private world and is built first in
-  // it, in one order -- the ground body, its shape, the obstacle body, its
-  // capsules -- which Box3D's own ordering follows.
+  // Overlapping patches can use different materials and sample spacing.
+  // In a fleet only the owning rig should touch this patch.
   class GroundPatch {
   public:
     struct Params {
@@ -59,9 +58,12 @@ namespace moppe::mov {
     // Rebuilds it about `p` if that has strayed from the middle, or if the
     // ground or `trunks`' boxes have changed since it was built.
     void recentre (b3WorldId world, const TrunkField* trunks, const Vec3& p);
-    // Drop the Box3D handles with their world. The sampled terrain can
-    // outlive the bodies and is revalidated by build().
+    void destroy ();
+    // A standalone patch may outlive a world already destroyed by its host.
     void forget ();
+    void restrict_to (std::uint64_t owner) {
+      m_params.ground_mask = m_params.obstacle_mask = owner;
+    }
 
     int column () const noexcept {
       return m_column;
@@ -83,7 +85,6 @@ namespace moppe::mov {
     plan_position_t centre () const;
     terrain::FineTerrainSnapshot::HeightRevision
     height_revision (const terrain::FineTerrainSnapshot* fine) const;
-    void destroy ();
     // The decks into the ground, and the railings onto the obstacles'
     // body, made on first use.
     void add_bridges (const b3ShapeDef& ground,

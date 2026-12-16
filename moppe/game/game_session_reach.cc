@@ -245,9 +245,9 @@ namespace moppe::game {
     drive (session.fleet (), Machine::jeep, Controls {}, false);
     session.jeep ().set_parked (true);
     logic.m_jeep_in_pickup = true;
-    const plan_displacement_t delta =
-      plan (session.pickup ().position ()) - plan (session.jeep ().position ());
-    session.jeep ().shift (delta);
+    // The bed pose follows the pickup. Leave the full-size rig out of
+    // the solver until unloading places it behind the pickup.
+    session.jeep ().set_enabled (false);
     if (was_driving_jeep)
       get_in (session, Machine::pickup);
   }
@@ -258,6 +258,7 @@ namespace moppe::game {
     if (!logic.m_jeep_in_pickup)
       return;
     logic.m_jeep_in_pickup = false;
+    session.jeep ().set_enabled (true);
     const mov::Car& pickup = session.pickup ();
     const position_t behind =
       pickup.point (displacement (Vec3 (0.0f, 0.0f, -4.6f)));
@@ -280,6 +281,7 @@ namespace moppe::game {
     let_load_go (session);
     if (machine == Machine::jeep && logic.m_jeep_in_pickup) {
       logic.m_jeep_in_pickup = false;
+      session.jeep ().set_enabled (true);
       const mov::Car& pickup = session.pickup ();
       const position_t behind =
         pickup.point (displacement (Vec3 (0.0f, 0.0f, -4.6f)));
@@ -298,8 +300,8 @@ namespace moppe::game {
                         plan_extent_t period,
                         std::span<const MachineBody> traffic) {
       for (const auto& other : traffic) {
-        const auto sweep = plan (quantity_cast<isq::displacement> (
-          other.velocity * (.9f * u::s)));
+        const auto sweep = plan (
+          quantity_cast<isq::displacement> (other.velocity * (.9f * u::s)));
         const auto square = dot (sweep, sweep);
         const auto touches = [&] (const MachineBody& body, const Bumper& b) {
           const auto centre = body.point (b.centre);
@@ -310,7 +312,8 @@ namespace moppe::game {
             terrain::torus_offset (plan (feet), plan (centre), period);
           if (square > .0001f * u::m2) {
             const auto time = -dot (delta, sweep) / square;
-            delta += sweep * std::clamp (time.numerical_value_in (one), 0.f, 1.f);
+            delta +=
+              sweep * std::clamp (time.numerical_value_in (one), 0.f, 1.f);
           }
           return length (delta) <
                  b.radius + mov::Character::radius + .17f * u::m;
@@ -356,11 +359,7 @@ namespace moppe::game {
     walls.gather (roads, ground.period (), here);
     // Include the actual hull and wheels at the destination so the first
     // walking tick cannot push the hiker back into passing traffic.
-    const auto rig = visit (session.fleet (), machine,
-                            [] (Machine, const Drivable auto& vehicle) {
-                              return vehicle.collision_world ();
-                            });
-    const mov::MoverScene scene (&ground.trunks, { &rig, 1 });
+    const mov::MoverScene scene (&ground.trunks, session.physics ().id ());
     constexpr auto radius = Character::radius + .06f * u::m;
     const auto low = displacement (meters_t {}, radius, meters_t {});
     const auto high =
@@ -379,8 +378,8 @@ namespace moppe::game {
         const auto p = here + (to - here) * (float (i) / steps);
         const auto next = ground.on_ground (p);
         if (abs (y_of (next) - y_of (last)) > stride ||
-            (ground.still_water (p) > terrain::surface_elevation_point (
-               y_of (next) + .1f * u::m) &&
+            (ground.still_water (p) >
+               terrain::surface_elevation_point (y_of (next) + .1f * u::m) &&
              !mov::on_frozen_ice (ground.surface (), next)) ||
             ground.trunks.cast_mover (last, low, high, radius, next - last) <
               1.f * proportion[one])
@@ -536,7 +535,6 @@ namespace moppe::game {
         body.towed_position = b.trailer_position ();
         body.towed_forward = b.trailer_forward ();
         body.towed_up = b.trailer_up ();
-        body.towed_mass = b.trailer_mass ();
       }
       return body;
     });

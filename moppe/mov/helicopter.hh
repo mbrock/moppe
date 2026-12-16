@@ -9,7 +9,7 @@
 
 namespace moppe::mov {
   // A small helicopter, one Box3D body (the cabin, the tail boom, and the
-  // skids it stands on) in a private world holding a streamed patch of
+  // skids it stands on) with a streamed patch of
   // the height field and the trunks near it, like the jeep's.
   //
   // It flies the way a helicopter does -- the rotor's thrust is along the
@@ -74,12 +74,13 @@ namespace moppe::mov {
     // Rebinds to another terrain surface (e.g. Earth <-> Moon) and rebuilds
     // its local ground patch.
     void set_surface (const map::SurfaceGeometry& surface);
-    // Scales gravity (e.g. 0.165 on the Moon) and updates the Box3D world.
+    // Scales gravity for this body (e.g. 0.165 on the Moon).
     void set_gravity_scale (scale_factor_t scale);
     scale_factor_t gravity_scale () const;
     // Moves it rigidly in the plane without disturbing its motion or sleep.
     void shift (plan_displacement_t delta);
     void set_trunks (const TrunkField* trunks);
+    void join (b3WorldId id, int slot);
     b3WorldId collision_world () const;
 
     // Ahead (positive) or back, -1..1; turn right (positive) or left;
@@ -102,6 +103,8 @@ namespace moppe::mov {
     void set_load (const force_t& pull, meters_t hang);
 
     void update (seconds_t dt, meters_t water_level);
+    void prepare (seconds_t h, meters_t water_level);
+    void finish (seconds_t h);
 
     position_t position () const;
     direction_t forward () const;

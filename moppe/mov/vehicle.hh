@@ -64,6 +64,12 @@ namespace moppe {
       ~Vehicle ();
 
       void update (seconds_t dt);
+      // For a shared world, bracket each single substep with these calls.
+      void join (b3WorldId id, int slot) {
+        m_rigid->join (id, slot);
+      }
+      void prepare (seconds_t h);
+      void finish (seconds_t h);
 
       State state () const;
       void restore (const State& state);
@@ -302,7 +308,6 @@ namespace moppe {
 
     private:
       void update_jets (seconds_t dt, bool grounded);
-      void substep (seconds_t dt, bool first);
 
       const SurfaceGeometry& m_map;
       const kilograms_t m_mass;
@@ -321,6 +326,7 @@ namespace moppe {
       meters_t m_water_level = -1000.0f * u::m;
 
       seconds_t m_airborne_time {};
+      velocity_t m_before_step {};
       speed_t m_impact {};
       meters_t m_fall_top {};  // highest point of the current flight
       meters_t m_fall_drop {}; // set on landing: peak minus touchdown

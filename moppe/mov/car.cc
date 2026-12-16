@@ -1,10 +1,10 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/car.hh>
 #include <moppe/mov/ground_patch.hh>
+#include <moppe/mov/rig_world.hh>
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
 #include <box3d/box3d.h>
 
@@ -12,8 +12,6 @@ namespace moppe::mov {
   namespace {
     // Kept in a namespace of its own: the engine is a unity build.
     namespace car_rig {
-      constexpr int substeps = 4;
-
       // Box3D mixes two shapes' friction as a geometric mean, so the tyre
       // carries the square of the wanted coefficient against unit ground
       // friction.
@@ -49,7 +47,7 @@ namespace moppe::mov {
     damping_ratio_t damping {};
 
     const TrunkField* trunks = nullptr;
-    b3WorldId world = b3_nullWorldId;
+    RigWorld world;
     b3BodyId chassis = b3_nullBodyId;
     std::array<b3BodyId, wheel_count> wheels {};
     std::array<b3JointId, wheel_count> joints {};
@@ -91,17 +89,7 @@ namespace moppe::mov {
     }
 
     ~Impl () {
-      destroy ();
-    }
-
-    void destroy () {
-      if (B3_IS_NON_NULL (world))
-        b3DestroyWorld (world);
-      world = b3_nullWorldId;
-      chassis = b3_nullBodyId;
-      wheels.fill (b3_nullBodyId);
-      joints.fill (b3_nullJointId);
-      patch.forget ();
+      world.clear (patch);
     }
 
     b3BodyId create_body (const RigidBodyState& s, bool spins = false) {
@@ -111,9 +99,8 @@ namespace moppe::mov {
       def.rotation = quat_of (s.rotation);
       def.linearVelocity = to_b3 (s.linear_velocity);
       def.angularVelocity = to_b3 (s.angular_velocity);
-      def.enableSleep = false;
       def.allowFastRotation = spins;
-      return b3CreateBody (world, &def);
+      return world.create (def);
     }
 
     b3BodyId create_wheel (const RigidBodyState& s, int index) {
@@ -127,6 +114,7 @@ namespace moppe::mov {
         rig.rolling_resistance.numerical_value_in (one);
       shape.filter.categoryBits = car_rig::wheel_bit;
       shape.filter.maskBits = car_rig::ground_bit;
+      world.filter (shape);
       if (index < 2 && rig.ski_half_length > meters_t {}) {
         // A runner slides lengthwise and can rock over a crest on its
         // spindle. Rounded ends don't catch where terrain triangles meet.
@@ -157,6 +145,7 @@ namespace moppe::mov {
       shape.baseMaterial.friction = 0.45f;
       shape.filter.categoryBits = car_rig::chassis_bit;
       shape.filter.maskBits = car_rig::ground_bit | car_rig::trunk_bit;
+      world.filter (shape);
       const int boxes =
         std::clamp (rig.box_count, 0, static_cast<int> (rig.boxes.size ()));
       for (int i = 0; i < boxes; ++i) {
@@ -207,14 +196,7 @@ namespace moppe::mov {
     }
 
     void build (const State& s) {
-      destroy ();
-      b3WorldDef def = b3DefaultWorldDef ();
-      def.gravity = {
-        0.0f, -standard_gravity.numerical_value_in (u::m / pow<2> (u::s)), 0.0f
-      };
-      def.enableSleep = false;
-      def.workerCount = 1;
-      world = b3CreateWorld (&def);
+      world.clear (patch);
       patch.build (world, trunks, s.ground_column, s.ground_row);
       create_chassis (s.chassis);
       for (int wheel = 0; wheel < wheel_count; ++wheel)
@@ -222,10 +204,13 @@ namespace moppe::mov {
       for (int wheel = 0; wheel < wheel_count; ++wheel)
         joints[wheel] = create_suspension (wheel);
       kept = s;
+      if (s.asleep)
+        b3Body_SetAwake (chassis, false);
     }
 
     State snapshot () const {
       State s = kept;
+      s.asleep = !b3Body_IsAwake (chassis);
       s.chassis = read_body (chassis);
       for (int wheel = 0; wheel < wheel_count; ++wheel)
         s.wheels[wheel] = read_body (wheels[wheel]);
@@ -271,7 +256,7 @@ namespace moppe::mov {
       patch.origin_for (centre, s.ground_column, s.ground_row);
       s.touching.fill (false);
       s.load.fill (newtons_t {});
-      s.still = s.overturned = seconds_t {};
+      s.overturned = seconds_t {};
       s.asleep = false;
       return s;
     }
@@ -280,7 +265,7 @@ namespace moppe::mov {
       const State s = standing (at, heading);
       // A car already standing in a world is moved in it; only a patch
       // left far behind costs a rebuild.
-      if (B3_IS_NULL (world)) {
+      if (B3_IS_NULL (chassis)) {
         build (s);
         return;
       }
@@ -289,6 +274,7 @@ namespace moppe::mov {
         b3Body_SetLinearVelocity (body, to_b3 (b.linear_velocity));
         b3Body_SetAngularVelocity (body, to_b3 (b.angular_velocity));
       };
+      b3Body_SetAwake (chassis, true);
       move (chassis, s.chassis);
       for (int wheel = 0; wheel < wheel_count; ++wheel)
         move (wheels[wheel], s.wheels[wheel]);
@@ -296,7 +282,7 @@ namespace moppe::mov {
       recentre_ground ();
     }
 
-    void step (seconds_t dt, meters_t water_level, proportion_t snow) {
+    void prepare (meters_t water_level, proportion_t snow) {
       recentre_ground ();
       const Vec3 forward = axis (Vec3 (0, 0, 1));
       const Vec3 v = from_b3 (b3Body_GetLinearVelocity (chassis));
@@ -432,32 +418,25 @@ namespace moppe::mov {
           torque_for (b3Body_GetRotation (chassis), wanted, rig.inertia),
           true);
       }
+    }
 
-      b3World_Step (world, seconds_value (dt), car_rig::substeps);
-
-      for (int wheel = 0; wheel < wheel_count; ++wheel)
-        kept.touching[wheel] =
-          wheel_touches_ground (wheels[wheel], dt, kept.load[wheel]);
-      kept.wheel_spin = rolled (kept.wheel_spin, joints[2], dt);
+    void finish (seconds_t dt) {
+      // An impact during the step may have woken a parked car.
+      if (b3Body_IsAwake (chassis)) {
+        for (int wheel = 0; wheel < wheel_count; ++wheel)
+          kept.touching[wheel] =
+            wheel_touches_ground (wheels[wheel], dt, kept.load[wheel]);
+        kept.wheel_spin = rolled (kept.wheel_spin, joints[2], dt);
+      }
 
       // Left on its side or back, it is set on its wheels again.
       const Vec3 moving = from_b3 (b3Body_GetLinearVelocity (chassis));
-      const Vec3 turning = from_b3 (b3Body_GetAngularVelocity (chassis));
       const bool resting = length2 (moving) < 2.0f * 2.0f;
       const float upright = axis (Vec3 (0, 1, 0))[1];
       kept.overturned =
         upright < 0.25f && resting ? kept.overturned + dt : seconds_t {};
-      if (kept.overturned > 2.5f * u::s) {
+      if (kept.overturned > 2.5f * u::s)
         place (point (Vec3 ()), axis (Vec3 (0, 0, 1)));
-        return;
-      }
-
-      // Parked and still, it stays where it is.
-      const bool quiet = length2 (moving) < 0.08f * 0.08f &&
-                         length2 (turning) < 0.08f * 0.08f && !aloft;
-      kept.still = kept.parked && quiet ? kept.still + dt : seconds_t {};
-      if (kept.still > 1.0f * u::s)
-        kept.asleep = true;
     }
   };
 
@@ -500,6 +479,17 @@ namespace moppe::mov {
     return m_impl->world;
   }
 
+  void Car::join (b3WorldId id, int slot) {
+    Impl& m = *m_impl;
+    const State s = m.snapshot ();
+    m.world.join (id, slot, m.patch);
+    m.build (s);
+  }
+
+  void Car::set_enabled (bool enabled) {
+    m_impl->world.set_enabled (enabled);
+  }
+
   void Car::set_trunks (const TrunkField* trunks) {
     Impl& m = *m_impl;
     if (trunks == m.trunks)
@@ -510,6 +500,8 @@ namespace moppe::mov {
   }
 
   void Car::set_drive (control_signal_t drive) {
+    if (!m_impl->kept.parked && drive != control_signal_t {})
+      b3Body_SetAwake (m_impl->chassis, true);
     m_impl->kept.drive = drive;
   }
 
@@ -524,14 +516,14 @@ namespace moppe::mov {
   void Car::set_slung (bool slung) {
     State& kept = m_impl->kept;
     if (slung)
-      kept.asleep = false;
+      b3Body_SetAwake (m_impl->chassis, true);
     kept.slung = slung;
   }
 
   void Car::set_parked (bool parked) {
     State& kept = m_impl->kept;
     if (kept.parked && !parked)
-      kept.asleep = false;
+      b3Body_SetAwake (m_impl->chassis, true);
     kept.parked = parked;
     if (parked)
       kept.throttle = {};
@@ -539,9 +531,23 @@ namespace moppe::mov {
 
   void Car::update (seconds_t dt, meters_t water_level, proportion_t snow) {
     in_substeps (dt, [&] (seconds_t h) {
-      if (!m_impl->kept.asleep)
-        m_impl->step (h, water_level, snow);
+      prepare (h, water_level, snow);
+      m_impl->world.step (h);
+      finish (h);
     });
+  }
+
+  void Car::prepare (seconds_t, meters_t water_level, proportion_t snow) {
+    if (asleep ()) {
+      if (m_impl->kept.parked && !m_impl->kept.slung)
+        return;
+      b3Body_SetAwake (m_impl->chassis, true);
+    }
+    m_impl->prepare (water_level, snow);
+  }
+
+  void Car::finish (seconds_t h) {
+    m_impl->finish (h);
   }
 
   position_t Car::position () const {
@@ -572,7 +578,7 @@ namespace moppe::mov {
   }
 
   bool Car::asleep () const {
-    return m_impl->kept.asleep;
+    return !b3Body_IsAwake (m_impl->chassis);
   }
 
   kilograms_t Car::mass () const {
@@ -581,8 +587,6 @@ namespace moppe::mov {
 
   void Car::push (position_t at, const impulse_t& impulse) {
     Impl& m = *m_impl;
-    m.kept.asleep = false;
-    m.kept.still = seconds_t {};
     b3Body_ApplyLinearImpulse (
       m.chassis, to_b3 (impulse_value (impulse)), world_point (at), true);
   }

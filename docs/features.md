@@ -331,7 +331,8 @@ build, test, and change the code; read this when working on a feature.
   down, and after a look from outside watches the sky through the
   sleeper's eyes. `camp-wake` keeps the outside view and gets back
   up after a short rest. `haul` hauls the tractor, marked stuck, away on a rope;
-  `bump` drives the jeep into the tractor's side twice; `turn`, also
+  `bump` drives the jeep into the tractor's side twice; `trailer` aims
+  at the trailer axle instead; `turn`, also
   `tools/record OUT.mp4 turn`, looks round standing, steps round, spins
   twice round, and swings sharply walking and running);
   `MOPPE_WALK_CAMERA=chase|front|side|eyes` picks the view (`side` locks a
@@ -1130,11 +1131,13 @@ build, test, and change the code; read this when working on a feature.
   tractor's trailer, without meeting the copies of the ground in each
   rig. On the Moon only the shuttle is present. This contact is one-way:
   the walker doesn't shove the machine or ride along on its roof.
-- Getting unstuck (`moppe/game/rescue.*`): each machine stands in a
-  Box3D world of its own, so they meet as a few spheres each instead,
-  and machines that meet -- the other player's too -- are knocked apart
-  like bumper cars by equal and opposite blows, each game pushing only
-  its own (`find_bumps`, `GameSession::push_machine`). A machine whose
+- Fleet collisions (`game_session_vehicles.cc`): all local machines apply
+  forces before one shared Box3D step. Wheels and hulls can wake parked
+  machines and an impact on the trailer pulls through the hitch. Each rig
+  touches only its own streamed ground and obstacle patch. Buses and peers
+  supply moving bumpers: they can push local machines but follow their
+  owner's trajectory. `tools/record OUT.mp4 trailer` shows a side impact.
+- Getting unstuck (`moppe/game/rescue.*`): a machine whose
   driver holds the throttle three seconds without its getting three
   metres on is stuck (`Trouble`, in `GameLogicState::m_trouble`);
   driven and stuck, it heaves itself the way the driver wants every

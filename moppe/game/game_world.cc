@@ -761,11 +761,7 @@ namespace moppe {
             // The respawn height leaves the bike in midair, right
             // between the chase camera and the hiker. Let its wheels
             // settle before the first frame without advancing play.
-            auto& bike = session ().bike ();
-            bike.set_parked (true);
-            bike.update (.9f * u::s);
-            bike.pop_impact ();
-            bike.pop_fall_drop ();
+            session ().settle_bike ();
             const auto& garage = m_places.base.vehicle_garage;
             if (garage.valid) {
               const auto across = plan (garage.at) - spot;
@@ -810,7 +806,7 @@ namespace moppe {
           .road_mark = DemoPilot::road_mark (),
         },
         demo_name ? std::string_view (demo_name) : std::string_view {});
-      game::stage_rescue (session (), world_ground ());
+      game::stage_rescue (parking_lot ());
       m_heads_up.skating_lake = world_ground ().skating_lake ();
       m_heads_up.ski_run =
         world_ground ().ski_run (session ().snowmobile ().position ());

@@ -25,15 +25,6 @@
 namespace {
   using namespace moppe;
 
-  game::MachineBody jeep_at (const Vec3& position, const Vec3& velocity) {
-    game::MachineBody body;
-    body.machine = game::Machine::jeep;
-    body.position = moppe::position (position);
-    body.velocity = moppe::velocity (velocity);
-    body.mass = 1120.0f * u::kg;
-    return body;
-  }
-
   // A 256 m square at four-metre spacing, its height given by a function
   // of the metre coordinates.
   struct Ground {
@@ -73,84 +64,82 @@ namespace {
   };
 }
 
-MOPPE_TEST (machines_that_meet_are_knocked_apart_by_their_masses) {
-  using namespace moppe;
+MOPPE_TEST (the_jeep_wakes_a_parked_caddy_even_across_periodic_images) {
+  const Ground ground = rescue_ground ([] (float, float) { return 10.f; });
+  const auto forward = unit_direction (Vec3 (0, 0, 1));
+  const meters_t period = ground.surface.domain ().period_z ();
+  int reference_frame = 0;
+  meters_t reference_travel {};
+  for (meters_t seam : { 0.f * u::m, -80000.f * u::m, 80000.f * u::m }) {
+    game::GameSession session (ground.world, ground.surface);
+    Runner run { ground, session };
+    auto& jeep = session.jeep ();
+    auto& caddy = session.caddy ();
+    const auto spot = [seam] (meters_t x, meters_t dz) {
+      return at_height (plan_position (x, seam + dz), 0.f * u::m);
+    };
+    // Start the Caddy in the next copy of the map on every lap.
+    // The pickup alongside should sleep through the collision.
+    jeep.place (spot (100.f * u::m, -20.f * u::m), forward);
+    caddy.place (spot (100.f * u::m, period), forward);
+    session.pickup ().place (spot (108.f * u::m, meters_t {}), forward);
+    session.set_mode (game::Doing::driving (game::Machine::jeep));
+    run ({}, 4.f);
+    MOPPE_CHECK (b3StoreWorldId (jeep.collision_world ()) ==
+                 b3StoreWorldId (caddy.collision_world ()));
+    MOPPE_CHECK (caddy.asleep () && session.pickup ().asleep ());
+    const meters_t start = z_of (caddy.position ());
+    MOPPE_CHECK (abs (start - seam) < .5f * u::m);
 
-  // Two jeeps overlapping head on, closing at 4 m/s.
-  const std::vector<game::MachineBody> bodies {
-    jeep_at (Vec3 (0, 0, 0), Vec3 (0, 0, 2)),
-    jeep_at (Vec3 (0, 0, 3.5f), Vec3 (0, 0, -2)),
-  };
-  const std::vector<game::Bump> bumps = game::find_bumps (bodies);
-  MOPPE_CHECK (bumps.size () == 1);
-  const game::Bump& bump = bumps[0];
-  MOPPE_CHECK_NEAR (speed_value (bump.speed), 4.0f, 1e-4f);
-  // The first is sent back, and more than enough to stop it: they part.
-  MOPPE_CHECK (impulse_value (bump.impulse)[2] < -2.0f * 1120.0f);
-  MOPPE_CHECK (std::abs (impulse_value (bump.impulse)[0]) < 1e-3f);
-
-  // Apart, or neither of them ours, nothing.
-  const std::vector<game::MachineBody> apart {
-    jeep_at (Vec3 (0, 0, 0), Vec3 (0, 0, 2)),
-    jeep_at (Vec3 (0, 0, 6.0f), Vec3 (0, 0, -2)),
-  };
-  MOPPE_CHECK (game::find_bumps (apart).empty ());
-  std::vector<game::MachineBody> strangers = bodies;
-  strangers[0].ours = strangers[1].ours = false;
-  MOPPE_CHECK (game::find_bumps (strangers).empty ());
-
-  // A light bike meeting a heavy tractor: each takes the same blow, so
-  // it is the bike whose speed changes.
-  game::MachineBody bike = jeep_at (Vec3 (0, 0, 0), Vec3 (3, 0, 0));
-  bike.machine = game::Machine::bike;
-  position_value (bike.position)[1] = 0.6f;
-  bike.mass = 150.0f * u::kg;
-  game::MachineBody tractor = jeep_at (Vec3 (1.3f, 0, 0), Vec3 ());
-  tractor.machine = game::Machine::tractor;
-  position_value (tractor.position)[1] = -0.2f;
-  tractor.mass = 1840.0f * u::kg;
-  const std::vector<game::MachineBody> pair { bike, tractor };
-  const std::vector<game::Bump> knock = game::find_bumps (pair);
-  MOPPE_CHECK (knock.size () == 1);
-  const float bike_change =
-    impulse_value (knock[0].impulse)[0] / bike.mass.numerical_value_in (u::kg);
-  const float tractor_change = -impulse_value (knock[0].impulse)[0] /
-                               tractor.mass.numerical_value_in (u::kg);
-  MOPPE_CHECK (bike_change < -3.0f);
-  MOPPE_CHECK (tractor_change > 0.0f && tractor_change < 0.5f);
-
-  // Large craft whose noses meet past 10 m centre-to-centre still bump,
-  // while a machine with NaN state bumps nothing.
-  game::MachineBody shuttle_a = jeep_at (Vec3 (0, 0, 0), Vec3 (0, 0, 2));
-  shuttle_a.machine = game::Machine::nasa_shuttle;
-  game::MachineBody shuttle_b = jeep_at (Vec3 (0, 0, 14.0f), Vec3 (0, 0, -2));
-  shuttle_b.machine = game::Machine::nasa_shuttle;
-  shuttle_b.forward = unit_direction (Vec3 (0, 0, -1));
-  MOPPE_CHECK (game::find_bumps (std::array { shuttle_a, shuttle_b }).size () ==
-               1u);
-
-  game::MachineBody broken = jeep_at (Vec3 (0, 0, 0), Vec3 (0, 0, 0));
-  position_value (broken.position)[0] =
-    std::numeric_limits<float>::quiet_NaN ();
-  MOPPE_CHECK (game::find_bumps (std::array { broken, bike }).empty ());
+    // Stop driving at first contact, before continued throttle can shove
+    // the Caddy along. Its own momentum should carry it forward.
+    int frame = 0;
+    for (; frame < 5 * 60 && caddy.asleep (); ++frame) {
+      run ({ .drive = 1.f * control_signal[one] }, 1.f / 60.f);
+      MOPPE_CHECK (session.pickup ().asleep ());
+    }
+    MOPPE_CHECK (!caddy.asleep ());
+    const meters_t gap = z_of (caddy.position ()) - z_of (jeep.position ());
+    MOPPE_CHECK (gap > 2.f * u::m && gap < 5.f * u::m);
+    const auto beside = plan_position (95.f * u::m, seam);
+    session.walker ().spawn (at_height (beside, 10.f * u::m), forward);
+    session.set_mode (game::Doing::on_foot ());
+    run ({}, 8.f);
+    const meters_t travel = z_of (caddy.position ()) - start;
+    MOPPE_CHECK (travel > .3f * u::m);
+    MOPPE_CHECK (z_of (jeep.position ()) < z_of (caddy.position ()));
+    MOPPE_CHECK (caddy.asleep ());
+    if (seam == meters_t {}) {
+      reference_frame = frame;
+      reference_travel = travel;
+    } else {
+      MOPPE_CHECK (std::abs (frame - reference_frame) <= 1);
+      MOPPE_CHECK (abs (travel - reference_travel) < .15f * u::m);
+    }
+  }
 }
 
-MOPPE_TEST (a_two_millimetre_bumper_overlap_survives_a_lap) {
-  using namespace moppe;
-  const std::array nose { game::Bumper { displacement (Vec3 (0, 0, .001f)),
-                                         1.f * u::m } };
-  for (meters_t z : { 0.f * u::m, -80000.f * u::m, 80000.f * u::m }) {
-    game::MachineBody a, b;
-    a.position = at_height (plan_position (0.f * u::m, z), 0.f * u::m);
-    b.position =
-      at_height (plan_position (0.f * u::m, z + 2.f * u::m), 0.f * u::m);
-    b.forward = unit_direction (Vec3 (0, 0, -1));
-    a.bumpers = b.bumpers = nose;
-    const auto bumps = game::find_bumps (std::array { a, b });
-    MOPPE_CHECK (bumps.size () == 1);
-    // 2 mm at 4/s, shared by two 1 kg bodies.
-    MOPPE_CHECK_NEAR (impulse_value (bumps.front ().impulse)[2], -.004f, 1e-6f);
-  }
+MOPPE_TEST (traffic_changes_shape_and_leaves_no_ghost_for_the_walker) {
+  const Ground ground = rescue_ground ([] (float, float) { return 10.f; });
+  game::GameSession session (ground.world, ground.surface);
+  const mov::MoverScene scene (nullptr, session.physics ().id ());
+  const auto probe = [&] (float x) {
+    return scene.cast_down (
+      position (Vec3 (x, 24, 150)), .18f * u::m, 6.f * u::m);
+  };
+  game::Bumper bumper { displacement (Vec3 ()), .5f * u::m };
+  game::MachineBody traffic[] { { .position = position (Vec3 (100, 20, 150)),
+                                  .bumpers = { &bumper, 1 } } };
+  session.sync_traffic (traffic);
+  MOPPE_CHECK (probe (100).hit && !probe (101).hit);
+  traffic[0].position = position (Vec3 (110, 20, 150));
+  session.sync_traffic (traffic);
+  MOPPE_CHECK (!probe (100).hit && probe (110).hit);
+  bumper.radius = 1.5f * u::m;
+  session.sync_traffic (traffic);
+  MOPPE_CHECK (probe (111).hit);
+  session.sync_traffic ({});
+  MOPPE_CHECK (!probe (110).hit && !probe (111).hit);
 }
 
 MOPPE_TEST (a_machine_that_gets_nowhere_on_the_throttle_is_stuck) {
@@ -417,8 +406,7 @@ MOPPE_TEST (a_foot_probe_sees_the_jeep_but_not_its_private_ground) {
   const Ground ground = rescue_ground ([] (float, float) { return 10.0f; });
   mov::Car jeep (ground.surface, mov::jeep_rig);
   jeep.place (position (Vec3 (100, 0, 150)), unit_direction (Vec3 (0, 0, 1)));
-  const std::array rigs { jeep.collision_world () };
-  const mov::MoverScene machines (nullptr, rigs);
+  const mov::MoverScene machines (nullptr, jeep.collision_world ());
   const auto probe = [] (const mov::MoverScene& scene, position_t from) {
     return scene.cast_down (from, .18f * u::m, 5.f * u::m);
   };
@@ -433,7 +421,8 @@ MOPPE_TEST (a_foot_probe_sees_the_jeep_but_not_its_private_ground) {
   deck.half_extents = spatial_extent_in_metres (Vec3 (2, .1f, 2));
   field.append_boxes (std::span (&deck, 1));
   field.focus (above);
-  const auto top = probe (mov::MoverScene (&field, rigs), above);
+  const auto top =
+    probe (mov::MoverScene (&field, jeep.collision_world ()), above);
   MOPPE_CHECK (top.hit && y_of (top.point) > 13.f * u::m);
 }
 
@@ -663,8 +652,11 @@ MOPPE_TEST (stopped_rider_steps_onto_the_verge_and_stays_there) {
   MOPPE_CHECK (verge && x_of (*verge) < x_of (here) - 1.f * u::m);
 
   // A fast peer passes the door between now and the end of the step.
-  auto passing = jeep_at (Vec3 (156.55f, 80.f, 150.f), Vec3 (0, 0, 20));
-  passing.ours = false;
+  const game::MachineBody passing {
+    .machine = game::Machine::jeep,
+    .position = position (Vec3 (156.55f, 80.f, 150.f)),
+    .velocity = velocity (Vec3 (0, 0, 20)),
+  };
   const auto left =
     game::step_out_landing (session, bike, ground, { &passing, 1 });
   MOPPE_CHECK (left && x_of (*left) > x_of (here) + 1.f * u::m);

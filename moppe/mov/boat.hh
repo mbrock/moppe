@@ -10,7 +10,7 @@
 
 namespace moppe::mov {
   // A flat-bottomed plywood skiff driven by a long-tail
-  // (models/boat.blend): one Box3D body in a private world holding a
+  // (models/boat.blend): one Box3D body with a
   // streamed patch of the height field and the trunks near it, like the
   // helicopter's, so that it runs aground, beaches, and meets trees on
   // the bank.
@@ -97,6 +97,7 @@ namespace moppe::mov {
     // Moves it rigidly in the plane without disturbing its motion or sleep.
     void shift (plan_displacement_t delta);
     void set_trunks (const TrunkField* trunks);
+    void join (b3WorldId id, int slot);
     b3WorldId collision_world () const;
 
     void set_drive (control_signal_t drive);
@@ -113,6 +114,8 @@ namespace moppe::mov {
     void set_passenger (bool aboard);
 
     void update (seconds_t dt, const BoatWater& water);
+    void prepare (seconds_t h, const BoatWater& water);
+    void finish (seconds_t h);
 
     position_t position () const;
     direction_t forward () const;

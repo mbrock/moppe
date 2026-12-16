@@ -1,6 +1,7 @@
 #include <moppe/game/rescue_cutscene.hh>
 
 #include <moppe/game/fire_truck_render.hh>
+#include <moppe/game/game_session_internal.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/terrain/torus.hh>
@@ -315,7 +316,6 @@ namespace moppe::game {
     HarvesterEquip& hv = logic.m_equip.harvester;
     mov::Car& truck = session.fire_truck ();
     mov::Car& harvester = session.harvester ();
-    const meters_t water_level = ground.world.water_level;
 
     // 1. Determine current act & trigger key choreography beats!
     if (m_elapsed < t_rollout) {
@@ -512,9 +512,14 @@ namespace moppe::game {
     // Step physics for the fire truck, harvester, dust, falling tree, wildfire,
     // and water cannon!
     truck.set_trunks (&trunks);
-    truck.update (dt, water_level);
     harvester.set_trunks (&trunks);
-    harvester.update (dt, water_level);
+    session.sync_traffic ({});
+    session_detail::solve_fleet (ground.world,
+                                 ground.surface (),
+                                 session,
+                                 dt,
+                                 {},
+                                 ground.generated.water_view ());
     session.dust ().update (dt);
     step_fallen_trees (session, dt, ground);
     systems.wildfire.step (dt, total_time, ground, trunks);
