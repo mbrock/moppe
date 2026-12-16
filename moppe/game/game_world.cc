@@ -13,6 +13,7 @@
 #include <moppe/game/seed_memory.hh>
 #include <moppe/game/structure_shading.hh>
 #include <moppe/game/surface_presentation.hh>
+#include <moppe/game/trailhead_start.hh>
 #include <moppe/game/water_presentation.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/parallel.hh>
@@ -747,7 +748,15 @@ namespace moppe {
       // attached so it immediately collides with garage walls and roofs.
       {
         session ().bike ().set_trunks (&m_trunk_field);
-        const plan_position_t bp = plan (m_spawn_position);
+        const plan_position_t anchor = plan (m_spawn_position);
+        const auto arrive = !walk_name && !demo_name && !show_opening;
+        const plan_position_t bp =
+          arrive ? trailhead_bike_spot (
+                     world_ground (),
+                     m_places.base,
+                     anchor,
+                     plan (session ().walker ().position ()) - anchor)
+                 : anchor;
         const meters_t gy (world_ground ().elevation (bp).delta_from_zero ());
         m_spawn_position = at_height (bp, gy + WorldGround::bike_spawn_height);
         session ().bike ().reset (position_value (m_spawn_position));
@@ -756,9 +765,10 @@ namespace moppe {
           // freshly reset above the trail still counts as airborne, so
           // discard its bail-out hop before showing the player.
           Walker& walker = session ().walker ();
-          const plan_position_t spot = plan (walker.position ());
+          const plan_position_t spot =
+            plan (walker.position ()) + (bp - anchor);
           direction_t heading = walker.heading ();
-          if (!walk_name && !demo_name && !show_opening) {
+          if (arrive) {
             // The respawn height leaves the bike in midair, right
             // between the chase camera and the hiker. Let its wheels
             // settle before the first frame without advancing play.

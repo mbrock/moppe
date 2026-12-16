@@ -4,6 +4,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/cinematic_flight.hh>
 #include <moppe/game/parking.hh>
+#include <moppe/game/trailhead_start.hh>
 #include <moppe/mov/helicopter.hh>
 #include <moppe/terrain/river.hh>
 
@@ -125,6 +126,45 @@ namespace moppe::game {
              !lot.ground.on_road (p, room, true) &&
              lot.ground.water_depth (p) <= 0.0f * u::m &&
              lot.ground.open (p, room, 0.15f * room + 0.4f * u::m);
+    }
+
+    // At a shore a water sample can be below the coarse field yet
+    // above refined ground. Follow wet-cell in terrain.lisp: if any
+    // corner carries water, leave room above its interpolated level
+    // for the reeds. Else dry sites carrying their own old elevation
+    // would turn every dip in the fine surface into a phantom pond.
+    bool dry_bike_space (const WorldGround& ground,
+                         const PlaceGround& drawn,
+                         plan_position_t bike,
+                         plan_displacement_t beside) {
+      const auto sheet = ground.generated.water_view ();
+      const auto& surface = ground.surface ();
+      const auto& grid = surface.domain ();
+      const auto dry = [&] (plan_position_t p) {
+        const auto bed = std::min (ground.elevation (p), drawn.ground (p));
+        const auto limit = bed - .18f * u::m;
+        if (limit <=
+            terrain::surface_elevation_point (ground.world.water_level))
+          return false;
+        const auto at = at_height (p, meters_t {});
+        if (!sheet || sheet.sample<terrain::surface_elevation> (at) < limit)
+          return true;
+        bool wet = false;
+        grid.visit_interpolation_stencil (at, [&] (auto index, auto) {
+          const auto corner =
+            at_height (plan_position (grid.spacing_x () * float (index.column),
+                                      grid.spacing_z () * float (index.row)),
+                       meters_t {});
+          wet |= sheet.sample<terrain::surface_elevation> (corner) >
+                 spatial::sample<terrain::surface_elevation> (surface, corner);
+        });
+        return !wet;
+      };
+      // Check both wheels, the outside edges and the walk between.
+      const auto reach = plan_displacement (-z_of (beside), x_of (beside));
+      return dry (bike) && dry (bike + beside) && dry (bike + .5f * beside) &&
+             dry (bike - .5f * beside) && dry (bike + 1.4f * beside) &&
+             dry (bike + .75f * reach) && dry (bike - .75f * reach);
     }
 
     // Search parallel rows, starting beside the original space. Keep the
@@ -1227,6 +1267,25 @@ namespace moppe::game {
     });
   }
 
+  plan_position_t trailhead_bike_spot (const WorldGround& ground,
+                                       const TrailheadBasePlan& base,
+                                       plan_position_t anchor,
+                                       plan_displacement_t beside) {
+    const auto drawn = ground.structure_ground ();
+    const auto dry = [&] (plan_position_t p) {
+      return dry_bike_space (ground, drawn, p, beside);
+    };
+    if (dry (anchor) && ground.open (anchor, 2.6f * u::m, 1.4f * u::m))
+      return anchor;
+    return ground.open_near (
+      anchor, 2.6f * u::m, 1.4f * u::m, 66.f * u::m, [&] (plan_position_t p) {
+        return !ground.on_road (p, 1.6f * u::m, true) &&
+               clear_of_trailhead_base (
+                 base, at_height (p, meters_t {}), 2.6f * u::m) &&
+               dry (p);
+      });
+  }
+
   meters_t Parking::bay_radius (Machine m) {
     switch (m) {
     case Machine::tractor:
@@ -1281,6 +1340,14 @@ namespace moppe::game {
         rank - 1,
         machine_kind (m).medium == Medium::water,
         [&] (position_t at) {
+          if (m == Machine::bike &&
+              !dry_bike_space (
+                lot.ground,
+                lot.ground.structure_ground (),
+                plan (at),
+                plan (along (left_of (heading),
+                             x_of (*machine_kind (m).step_out)))))
+            return false;
           for (const auto& n : neighbours)
             if (overlaps (at, n.machine, n.at))
               return false;

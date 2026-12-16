@@ -8,6 +8,7 @@
 #include <moppe/game/railway.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/trailhead_base.hh>
+#include <moppe/game/trailhead_start.hh>
 #include <moppe/game/way_back.hh>
 #include <moppe/map/surface.hh>
 
@@ -70,8 +71,8 @@ namespace {
     GeneratedWorld generated;
     mov::TrunkField trunks;
 
-    explicit RescueBaseFixture (bool lake = false)
-        : params (make_params ()), generated (make_world (params, lake)) {
+    explicit RescueBaseFixture (bool lake = false, bool bank = false)
+        : params (make_params ()), generated (make_world (params, lake, bank)) {
       const plan_extent_t period =
         plan_extent (generated.surface ().domain ().period_x (),
                      generated.surface ().domain ().period_z ());
@@ -96,7 +97,9 @@ namespace {
       return p;
     }
 
-    static GeneratedWorld make_world (const WorldParams& p, bool lake) {
+    static GeneratedWorld make_world (const WorldParams& p,
+                                      bool lake,
+                                      bool bank) {
       const terrain::WorldRecipe recipe =
         terrain::make_world_recipe (p.map_size,
                                     p.resolution,
@@ -119,6 +122,17 @@ namespace {
             level[z * p.resolution + x] =
               terrain::surface_elevation_point (82.f * u::m);
       }
+      if (bank) {
+        auto& level = spatial::get<terrain::surface_elevation> (water);
+        std::ranges::fill (level,
+                           terrain::surface_elevation_point (80.f * u::m));
+        // A signed bank. At the cell midpoint the coarse water level
+        // lies just below the earth, but reeds still grow there.
+        for (int z : { 16, 17 })
+          for (int x : { 16, 17 })
+            level[z * p.resolution + x] = terrain::surface_elevation_point (
+              (x == 16 && z == 16 ? 80.08f : 79.94f) * u::m);
+      }
       map::SurfaceReadings readings (domain);
       terrain::TrailNetwork trails { .domain = domain,
                                      .use = terrain::TrailUseMap (domain) };
@@ -139,6 +153,42 @@ namespace {
                              ForestPlan {});
     }
   };
+}
+
+MOPPE_TEST (trailhead_start_keeps_both_wheels_and_walker_out_of_reeds) {
+  RescueBaseFixture fx (false, true);
+  const auto g = fx.ground ();
+  const TrailheadBasePlan base;
+  const auto side = plan_displacement (-1.8f * u::m, meters_t {});
+  const auto choose = [&] (plan_position_t p) {
+    return trailhead_bike_spot (g, base, p, side);
+  };
+  // Neither the old water query nor an open-ground check alone sees
+  // this bank. Also try the bike on dry land with the rider in reeds.
+  for (const auto x : { 330.f, 341.f }) {
+    const auto at = plan_position (x * u::m, 330.f * u::m);
+    MOPPE_CHECK (g.open (at, 2.6f * u::m, 1.4f * u::m));
+    const auto spot = choose (at);
+    MOPPE_CHECK (spot != at && choose (at) == spot);
+    MOPPE_CHECK (length (spot - at) <= 16.f * u::m);
+    MOPPE_CHECK (choose (spot) == spot);
+    for (const auto p : { spot, spot + side }) {
+      MOPPE_CHECK (x_of (p) >= 340.f * u::m || z_of (p) >= 340.f * u::m);
+    }
+  }
+  const auto dry = plan_position (10.f * u::m, 30.f * u::m);
+  MOPPE_CHECK (choose (dry) == dry);
+}
+
+MOPPE_TEST (trailhead_start_recovers_from_a_flooded_parking_spot) {
+  RescueBaseFixture fx (true);
+  const auto g = fx.ground ();
+  const auto lake = plan_position (320.f * u::m, 320.f * u::m);
+  const auto side = plan_displacement (1.8f * u::m, meters_t {});
+  const auto spot = trailhead_bike_spot (g, {}, lake, side);
+  MOPPE_CHECK (g.water_depth (lake) > terrain::ElevationChange {});
+  MOPPE_CHECK (g.water_depth (spot) < terrain::ElevationChange {});
+  MOPPE_CHECK (g.water_depth (spot + side) < terrain::ElevationChange {});
 }
 
 MOPPE_TEST (rail_follows_level_ground_and_stairs_reach_grade) {
