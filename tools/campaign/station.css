@@ -273,6 +273,16 @@ main > *, section, .viewer, .line > *, .legend > * { min-width: 0; }
 #cuts [value=tall]::before { width: 8px; height: 14px; }
 #cuts [aria-pressed=true] { background: var(--paper); color: var(--pine); }
 #cuts [aria-pressed=false]:hover { color: var(--amber); }
+#save-film {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-block: 6px;
+  color: var(--mint);
+  font-size: 15px;
+}
+#save-film svg { width: 17px; height: 17px; }
+#save-film:hover { color: var(--amber); }
 #caption { color: var(--dim); font-size: 15px; }
 #chapters:not([hidden]) {
   display: flex;

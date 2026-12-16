@@ -7,6 +7,10 @@ for public commits and a count by area of tracked edits. Attribution names
 the checkout a commit was created in. Chat content stays private. The
 briefing and its media live outside the tracked tree. Write the briefing to
 screenshots/run-campaign/state.json and its captures under media/ beside it.
+
+Two cuts on the same timeline can share a media item’s "pair" identifier.
+Set "portrait" on the vertical cut. Give either item a smaller download
+with "small": {"src": "/media/small.mp4", "size": "48 MB"}.
 """
 
 import argparse

@@ -336,6 +336,16 @@ function select(id, manual = true) {
   for (const button of cuts.children)
     button.setAttribute('aria-pressed',
       String((button.value === 'tall') === !!item.portrait));
+  const save = $('#save-film');
+  save.hidden = !/^\/media\/[\w-]+\.mp4$/.test(item.small?.src);
+  if (!save.hidden) {
+    const format = item.portrait ? 'Portrait' : 'Landscape';
+    save.href = item.small.src;
+    save.download = item.title + ' - ' + format + '.mp4';
+    save.title = 'Download ' + save.download;
+    save.setAttribute('aria-label', save.title);
+    write(save.querySelector('span'), item.small.size);
+  }
   write($('#media-title'), item.title);
   write($('#caption'), item.caption);
   write($('#position'), (i + 1) + ' / ' + captures.length);
