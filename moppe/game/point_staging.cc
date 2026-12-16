@@ -1,6 +1,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/pointing.hh>
+#include <moppe/game/sauna_site.hh>
 #include <moppe/gfx/signal.hh>
 
 #include <charconv>
@@ -22,6 +23,15 @@ namespace moppe::game {
       const auto [pos, error] = std::from_chars (count, end, m_point.cue_limit);
       if (pos != end || error != std::errc {} || m_point.cue_limit < 0)
         throw std::runtime_error ("Expected MOPPE_REEL_CUES=number");
+    }
+    const auto* walk = environment ("MOPPE_WALK");
+    if (walk && std::string_view (walk) == "sauna") {
+      if (!m_places.sauna || logic ().m_sauna.visit < seconds_t {} ||
+          logic ().m_sauna.film)
+        throw std::runtime_error (
+          "Start the sauna reel on the jetty with MOPPE_WALK_START_ONLY=1");
+      m_point.sauna_reel = true;
+      return;
     }
     const auto origin = script_origin ();
     auto caps = m_mushrooms.within (origin, 180.f * u::m);
@@ -301,6 +311,124 @@ namespace moppe::game {
     // A control track can take over at any mark, including the first.
     if (p.cue == p.cue_limit) {
       p.reel = false;
+      return;
+    }
+    // The bathhouse take uses the live pointer. Locate each fixture through
+    // this frame's lens, let the click open its sheet and wait for the real
+    // walk and the actor's hands to finish before looking for the next one.
+    auto& bath = logic ().m_sauna;
+    if (p.sauna_reel && m_places.sauna) {
+      using enum SaunaIntent;
+      namespace at = sauna_layout;
+      constexpr auto mm = .001f * u::m;
+      struct Stop {
+        SaunaIntent want;
+        displacement_t at;
+        seconds_t linger {};
+      };
+      const auto door =
+        at::inner_sill + displacement (0 * mm, 490 * mm, 0 * mm);
+      const auto blue = displacement (-170 * mm, 2710 * mm, -222 * mm);
+      const auto bench = displacement (-830 * mm, 975 * mm, -1360 * mm);
+      const auto steps = displacement (2830 * mm, 1500 * mm, -405 * mm);
+      const auto heat = displacement (1690 * mm, 674 * mm, -1120 * mm);
+      const Stop route[] = {
+        { split, at::block },
+        { enter, at::handle, .32f * u::s },
+        { bathe, door, .42f * u::s },
+        { light, heat, .62f * u::s },
+        { feed, heat, .42f * u::s },
+        { sit, bench, .62f * u::s },
+        { rise, bench, 3.2f * u::s },
+        { pour,
+          at::bucket + displacement (0 * mm, 212 * mm, 0 * mm),
+          1.65f * u::s },
+        { cool, door, 1.26f * u::s },
+        { climb_up, steps, .36f * u::s },
+        { sleep_right, blue, .46f * u::s },
+        { rise, blue, 5.3f * u::s },
+        { climb_down,
+          displacement (2300 * mm, 2860 * mm, -405 * mm),
+          2.8f * u::s },
+        { leave, at::threshold, .52f * u::s },
+        { left_seat, sauna_chairs ()[0].cushion, .7f * u::s }
+      };
+      const auto cue = p.cue / 2;
+      if (cue >= int (std::size (route)))
+        return;
+      const auto [want, here, linger] = route[cue];
+      const auto& dial = m_heads_up.wheel;
+      const bool choosing = p.cue % 2;
+      auto elapsed = bath.visit - bath.mark;
+      if (bath.intent != none || bath.busy ()) {
+        bath.mark = bath.visit;
+        return;
+      }
+      if (!choosing && want == rise && bath.bed < 0 && !bath.heat.ready ()) {
+        if (elapsed > 1.86f * u::s && !bath.quicken) {
+          handle_key (platform::Key::W, true, false);
+          bath.quicken = true;
+        }
+        return;
+      }
+      if (bath.quicken) {
+        handle_key (platform::Key::W, false, false);
+        bath.quicken = false;
+      }
+      if (p.cue == 0 && !p.hovering)
+        pointer_move (1.38f * lens.cx, 1.46f * lens.cy, {}, {});
+      auto x = p.x, y = p.y;
+      if (choosing) {
+        const auto* offer = dial.open () && p.target && p.target->item
+                              ? std::get_if<SaunaOffer> (&*p.target->item)
+                              : nullptr;
+        if (!offer || !offer->offers (want))
+          throw std::runtime_error (
+            "Sauna reel did not open the expected sheet");
+        unsigned slice = 0;
+        while (offer->options[slice] != want)
+          ++slice;
+        const auto wheel = dial.layout (2 * lens.cx, 2 * lens.cy);
+        // Leave the pictogram visible just beside the pointer.
+        const auto angle = dial.angle (slice);
+        const auto edge =
+          (libm::cos (angle) + .58f * libm::sin (angle)) > 0.f ? -.25f : .25f;
+        std::tie (x, y) =
+          wheel.project (angle + edge * u::rad, .714f * wheel.radius);
+      } else {
+        const auto target = terrain::nearest_image (
+          m_places.sauna->world (here), lens.camera.position, places_period ());
+        const auto aim = lens.project (target);
+        if (!aim)
+          throw std::runtime_error ("Sauna reel lost its subject");
+        std::tie (x, y) = *aim;
+        elapsed -= linger;
+      }
+      if (elapsed < seconds_t {})
+        return;
+      if (!(x >= points_t {} && x < 2 * lens.cx && y >= points_t {} &&
+            y < 2 * lens.cy))
+        throw std::runtime_error ("Sauna reel target outside the viewport");
+      const auto duration = (choosing ? 1.31f : 1.27f) * u::s;
+      const auto left = duration - elapsed;
+      const auto hold = (choosing ? .51f : .52f) * u::s;
+      const auto start = duration - .13f * u::s;
+      const auto previous = band (hold, start, left + dt);
+      const auto fraction = left > hold ? band (hold, start, left) / previous
+                                        : 0.f * dimensionless[one];
+      pointer_move (lerp (x, p.x, fraction), lerp (y, p.y, fraction), {}, {});
+      if (left <= seconds_t {}) {
+        std::cerr << "sauna cursor " << seconds_value (bath.visit) << "s cue "
+                  << p.cue << " at " << points_value (x) << " "
+                  << points_value (y) << " stones "
+                  << sauna_degrees (bath.heat.stones) << " bench "
+                  << sauna_degrees (bath.heat.bench) << " ladles "
+                  << bath.heat.ladles () << '\n';
+        pointer_button (platform::PointerButton::Primary, true, x, y);
+        pointer_button (platform::PointerButton::Primary, false, x, y);
+        bath.mark = bath.visit;
+        ++p.cue;
+      }
       return;
     }
     const auto& bike = session ().bike ();

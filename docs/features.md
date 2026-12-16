@@ -296,16 +296,28 @@ build, test, and change the code; read this when working on a feature.
   what they type.
 - Wood-fired sauna (`moppe/game/sauna*.cc`). Travel with `§` then `H` or
   choose the sauna in the travel wheel. On the jetty, press `E` or click
-  the door. Click the block to split birch, the stove to light or feed
-  the fire, the pail to pour water, the bench to rest, or either of the
-  old seats on the porch. Watch the thermometer and listen to the stones.
-  A cold stove will swallow water without much steam. Visitors share the
-  fire, wood, water and heat. Hold forward while resting to pass time.
-  `tools/record OUT.mp4 sauna --audio` arrives at a hot stove at dusk.
-  Use `MOPPE_SAUNA_COLD=1` for the whole heating sequence,
-  `MOPPE_SAUNA_PROFILE=1` for a side view, or `MOPPE_SAUNA_COOL=1` to
-  linger on the porch afterwards. For live controls from the same
-  starting point, set `MOPPE_WALK=sauna MOPPE_WALK_START_ONLY=1`.
+  the door. Click the chopping block to split birch before going in.
+  In the changing room the hiker hangs the pack on a free hook. Click
+  the round-windowed door to enter the hot room. The stove takes a
+  match and logs. Select the bench and hold forward to pass time.
+  Get up and click the bucket to throw water onto the stones. A cold
+  stove swallows water without much steam. Visitors share fire, wood,
+  water and heat. On a controller, use the action button to choose from
+  the whole room, then point the stick at an icon and confirm.
+  Follow the ladder from the changing room to the loft,
+  click a quilt to sleep, and use the ladder again to come down. Going
+  outside retrieves the pack. Either porch seat looks over the water.
+
+  `tools/record OUT.mp4 sauna-play --audio` walks that whole route with
+  the game cursor and menus. The take projects each target through the
+  current camera and clicks its option, waiting for movement and gestures.
+  A missing action stops the take. For manual play on the same jetty use
+  `MOPPE_WALK=sauna MOPPE_WALK_START_ONLY=1 MOPPE_POINT=1`.
+  `tools/record OUT.mp4 sauna --audio` starts with a hot stove at dusk
+  and hides the UI. Use `MOPPE_SAUNA_COLD=1` for the whole heating sequence,
+  `MOPPE_SAUNA_PROFILE=1` for a side view, `MOPPE_SAUNA_LOFT=1` to stay
+  the night (`only` skips the bath), or `MOPPE_SAUNA_COOL=1` to linger on
+  the porch afterwards.
 - Camp (`moppe/game/camp.hh`). On nearly level ground, find two trees
   with 2.6 to 6 m between their trunks and bare bark above head height.
   Birches are a good bet. Spruces tend to keep their low branches.

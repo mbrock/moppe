@@ -528,6 +528,7 @@ namespace moppe {
       sauna_target (position_t eye, direction_t ray, meters_t depth) const;
       struct PointPlay {
         bool enabled = false, reel = false, cruise = false;
+        bool sauna_reel = false;
         bool orbiting = false, hovering = false, released = false;
         bool panning = false;
         plan_displacement_t pan {};
