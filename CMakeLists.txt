@@ -330,14 +330,36 @@ endif()
 # ---------------------------------------------------------------
 # Source composition.
 #
-# Directories and namespaces describe ownership. They are deliberately not
-# mirrored by static libraries: the engine's sources are one library, built
-# once and linked by every program, and the generated models (tens of
-# megabytes of C++) are another, so that no edit recompiles them. The terrain
-# tools compile just the terrain sources they need.
+# Split where a second consumer needs a smaller part of the engine.
+# Each component has one owner even if the build includes the game, its
+# headless tests, the terrain tools and the interactive flight bench.
+
+set(MOPPE_FORMATION_SOURCES
+  moppe/map/formation.cc
+  moppe/terrain/noise.cc
+  moppe/terrain/drainage.cc
+  moppe/terrain/fractional_drainage.cc
+  moppe/terrain/flood.cc
+  moppe/terrain/geological.cc
+  moppe/terrain/glacial_process.cc
+  moppe/terrain/lithology.cc
+  moppe/terrain/sediment_transport.cc
+  moppe/terrain/stream_power_evolution.cc
+  moppe/terrain/world_recipe.cc
+)
+
+set(MOPPE_HIKER_SOURCES
+  moppe/mov/character.cc
+  moppe/mov/trunk_field.cc
+  moppe/game/walker.cc
+  moppe/game/avatar.cc
+  moppe/game/customization.cc
+  moppe/game/figure.cc
+  moppe/game/frame_view_walker.cc
+  moppe/game/fishing.cc
+)
 
 set(MOPPE_RENDER_SOURCES
-  moppe/render/draw.cc
   moppe/render/mesh_occlusion.cc
   moppe/render/flower_meshes.cc
   moppe/render/foliage_atlas.cc
@@ -351,19 +373,11 @@ set(MOPPE_RENDER_SOURCES
 )
 
 set(MOPPE_TERRAIN_SOURCES
-  moppe/terrain/noise.cc
   moppe/terrain/readings.cc
-  moppe/terrain/drainage.cc
-  moppe/terrain/fractional_drainage.cc
   moppe/terrain/river.cc
   moppe/terrain/channel.cc
   moppe/terrain/glacial.cc
-  moppe/terrain/glacial_process.cc
-  moppe/terrain/flood.cc
   moppe/terrain/waterline.cc
-  moppe/terrain/sediment_transport.cc
-  moppe/terrain/stream_power_evolution.cc
-  moppe/terrain/fine_terrain_cache.cc
   moppe/terrain/tile_refinement.cc
   moppe/terrain/trail.cc
   moppe/terrain/roads.cc
@@ -375,9 +389,6 @@ set(MOPPE_TERRAIN_SOURCES
   moppe/terrain/road_alignment.cc
   moppe/terrain/moisture.cc
   moppe/terrain/watercourse.cc
-  moppe/terrain/geological.cc
-  moppe/terrain/lithology.cc
-  moppe/terrain/world_recipe.cc
 )
 
 # Luv's Lisp shader compiler (luv-shaderc): from PATH, or else the version
@@ -565,16 +576,15 @@ if(MOPPE_OROGENY_BACKEND)
       OBJECT_DEPENDS "${MOPPE_OROGENY_SHADER_DEPS}")
 endif()
 
-set(MOPPE_SURFACE_SOURCES moppe/map/formation.cc moppe/map/surface.cc)
-
 set(MOPPE_WORLD_SOURCES
-  ${MOPPE_SURFACE_SOURCES}
+  moppe/game/place_names.cc
   moppe/game/generated_world.cc
   moppe/game/disturbance.cc
   moppe/game/world_cache.cc
   moppe/game/land.cc
   moppe/game/forest_plan.cc
   moppe/game/relief_map.cc
+  moppe/terrain/fine_terrain_cache.cc
 )
 
 set(MOPPE_SIMULATION_SOURCES
@@ -582,9 +592,7 @@ set(MOPPE_SIMULATION_SOURCES
   moppe/mov/parachute.cc
   moppe/mov/pogo.cc
   moppe/mov/vehicle.cc
-  moppe/mov/trunk_field.cc
   moppe/mov/rigid_bike.cc
-  moppe/mov/character.cc
   moppe/mov/ground_patch.cc
   moppe/mov/car.cc
   moppe/mov/helicopter.cc
@@ -605,7 +613,6 @@ set(MOPPE_SIMULATION_SOURCES
   moppe/game/dust.cc
   moppe/game/snow.cc
   moppe/game/ice_trail.cc
-  moppe/game/walker.cc
   moppe/game/walker_world.cc
 )
 
@@ -630,13 +637,9 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/places.cc
   moppe/game/directions.cc
   moppe/game/fingerposts.cc
-  moppe/game/place_names.cc
   moppe/game/bus.cc
   moppe/game/bus_render.cc
-  moppe/game/avatar.cc
   moppe/game/walker_render.cc
-  moppe/game/figure.cc
-  moppe/game/frame_view_walker.cc
   moppe/game/model_mesh.cc
   moppe/game/animal_render.cc
   moppe/game/hens.cc
@@ -681,7 +684,6 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/mountain_bike_render.cc
   moppe/game/long_john_render.cc
   moppe/game/vehicle_render.cc
-  moppe/game/customization.cc
   moppe/game/customizer.cc
   moppe/game/hud.cc
   moppe/game/action_wheel.cc
@@ -700,7 +702,6 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/animals.cc
   moppe/game/camp.cc
   moppe/game/scan.cc
-  moppe/game/fishing.cc
   moppe/game/affordances.cc
   moppe/game/fleet_render.cc
   moppe/game/machine.cc
@@ -731,17 +732,19 @@ endif()
 
 set(MOPPE_ENGINE_SOURCES
   atelier/tree.cc
-  ${MOPPE_RENDER_SOURCES}
-  ${MOPPE_TERRAIN_SOURCES}
-  ${MOPPE_WORLD_SOURCES}
+  moppe/game/world_places.cc
   ${MOPPE_SIMULATION_SOURCES}
   ${MOPPE_SCENE_SOURCES}
+  moppe/game/companionship.cc
+  moppe/game/demo_pilot.cc
+  moppe/game/parking.cc
+  moppe/game/player_render.cc
+  moppe/game/sky_clock.cc
+  moppe/game/terrain.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
   moppe/game/capture_cameras.cc
-  moppe/game/companionship.cc
-  moppe/game/demo_pilot.cc
   moppe/game/frame_capture.cc
   moppe/game/game.cc
   moppe/game/game_camp.cc
@@ -752,18 +755,12 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/heads_up.cc
   moppe/game/world_survey_hud.cc
   moppe/game/opening_director.cc
-  moppe/game/parking.cc
-  moppe/game/player_render.cc
   moppe/game/point_hud.cc
   moppe/game/point_play.cc
   moppe/game/point_staging.cc
-  moppe/game/sky_clock.cc
   moppe/game/studio_control.cc
   moppe/game/walk_scripts.cc
-  moppe/game/world_places.cc
-  moppe/platform/input.cc
   moppe/game/seed_memory.cc
-  moppe/game/terrain.cc
   moppe/game/world_loading.cc
 )
 
@@ -778,6 +775,17 @@ function(moppe_configure_code_target target)
     set(scope ${ARGV1})
   endif()
   target_include_directories(${target} ${scope} ${CMAKE_CURRENT_SOURCE_DIR})
+  if(MOPPE_CLANG_RESOURCE_DIR)
+    # signal.hh also uses SSE2 in the engine's callers.
+    target_include_directories(${target} SYSTEM BEFORE ${scope}
+      ${MOPPE_CLANG_RESOURCE_DIR}/include)
+  endif()
+  if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
+    # MSVC's stable_sort needs aligned temporary storage for SIMD values.
+    target_compile_definitions(${target} ${scope} _ENABLE_EXTENDED_ALIGNED_STORAGE)
+    target_compile_definitions(${target} PRIVATE
+      NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+  endif()
   # No precompiled header: with one, Emscripten's clang 23 (and the MinGW
   # build, with the same errors) no longer sees astronomy::Julian_year as a
   # unit. Unity batches already share the mp-units parse.
@@ -814,33 +822,57 @@ if(MOPPE_ENABLE_TRACY)
   target_link_libraries(moppe-frames PRIVATE Tracy::TracyClient)
 endif()
 
-# The engine, built once: every program links it instead of compiling its
-# sources again.
-add_library(moppe-engine STATIC ${MOPPE_ENGINE_SOURCES} ${MOPPE_LOCAL_EVOLUTION_SOURCES})
-if(MOPPE_CLANG_RESOURCE_DIR)
-  # signal.hh also uses SSE2 in the engine's callers.
-  target_include_directories(moppe-engine SYSTEM BEFORE PUBLIC
-    ${MOPPE_CLANG_RESOURCE_DIR}/include)
-endif()
+# The fingerprint and bakers take only the deterministic CPU path. Flight
+# and the game can also run the same solver on a headless compute device.
+function(moppe_component name)
+  add_library(${name} STATIC EXCLUDE_FROM_ALL ${ARGN})
+  moppe_configure_code_target(${name} PUBLIC)
+endfunction()
+
+moppe_component(moppe-formation ${MOPPE_FORMATION_SOURCES})
+moppe_component(moppe-evolution ${MOPPE_LOCAL_EVOLUTION_SOURCES})
+target_link_libraries(moppe-evolution PUBLIC moppe-formation)
 if(TARGET moppe-nhal-device)
-  target_link_libraries(moppe-engine PUBLIC moppe-nhal-device)
+  target_link_libraries(moppe-evolution PUBLIC moppe-nhal-device)
 endif()
 if(MOPPE_OROGENY_TARGET)
-  add_dependencies(moppe-engine ${MOPPE_OROGENY_TARGET})
+  add_dependencies(moppe-evolution ${MOPPE_OROGENY_TARGET})
 endif()
+
+moppe_component(moppe-surface moppe/map/surface.cc ${MOPPE_TERRAIN_SOURCES})
+target_link_libraries(moppe-surface PUBLIC moppe-formation)
+moppe_component(moppe-world ${MOPPE_WORLD_SOURCES})
+target_link_libraries(moppe-world PUBLIC moppe-surface)
+
+moppe_component(moppe-input moppe/platform/input.cc)
+moppe_component(moppe-draw moppe/render/draw.cc)
+moppe_component(moppe-hiker ${MOPPE_HIKER_SOURCES})
+# Independently edited pose, customisation and capsule code.
+set_target_properties(moppe-hiker PROPERTIES UNITY_BUILD OFF)
+target_link_libraries(moppe-hiker PUBLIC moppe-draw)
+moppe_component(moppe-render ${MOPPE_RENDER_SOURCES})
+target_link_libraries(moppe-render PUBLIC moppe-draw moppe-surface)
+
+add_library(moppe-headless OBJECT EXCLUDE_FROM_ALL moppe/platform/headless.cc)
+moppe_configure_code_target(moppe-headless)
+target_compile_definitions(moppe-headless PRIVATE
+  MOPPE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+
+add_library(moppe-engine STATIC ${MOPPE_ENGINE_SOURCES})
+moppe_configure_code_target(moppe-engine PUBLIC)
+target_link_libraries(moppe-engine PUBLIC
+  moppe-evolution moppe-world moppe-hiker moppe-render moppe-input
+  PRIVATE moppe-nxt)
 if(APPLE)
   target_link_libraries(moppe-engine PRIVATE "-framework Foundation")
 elseif(WIN32)
   target_link_libraries(moppe-engine PRIVATE ws2_32 iphlpapi)
 endif()
-moppe_configure_code_target(moppe-engine PUBLIC)
-target_link_libraries(moppe-engine PRIVATE moppe-nxt)
-if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
-  # MSVC's stable_sort needs aligned temporary storage for SIMD values.
-  target_compile_definitions(moppe-engine PUBLIC _ENABLE_EXTENDED_ALIGNED_STORAGE)
-  target_compile_definitions(moppe-engine PRIVATE
-    NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
-endif()
+
+# The application shell is also the entry to the headless core probe.
+# Host-specific defaults stay in main.cc.
+moppe_component(moppe-game ${MOPPE_APPLICATION_SOURCES})
+target_link_libraries(moppe-game PUBLIC moppe-engine PRIVATE moppe-nxt)
 
 function(moppe_configure_apple_target target)
   target_compile_options(${target} PRIVATE
@@ -853,6 +885,15 @@ function(moppe_configure_apple_target target)
     "-framework AVFoundation"
     "-framework GameController")
 endfunction()
+
+if(APPLE AND NOT MOPPE_MOBILE_APPLE)
+  add_library(moppe-apple-test OBJECT EXCLUDE_FROM_ALL
+    moppe/platform/apple/apple_common.mm)
+  moppe_configure_code_target(moppe-apple-test)
+  moppe_configure_apple_target(moppe-apple-test)
+  target_compile_definitions(moppe-apple-test PRIVATE
+    MOPPE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
 
 # NHAL, the renderer's hardware layer (docs/nhal.md). Its world programs are
 # Luv's Lisp, lowered by luv-shaderc (configured above).
@@ -1065,19 +1106,45 @@ set(MOPPE_NHAL_RENDERER_SOURCES
   ${MOPPE_RENDERER_WORLD_SOURCES}
 )
 
+# Compile the survey against its own reflection, even when the caller
+# embeds the same programs in the larger world shader set.
+set(MOPPE_SITE_SHADERS ${CMAKE_CURRENT_BINARY_DIR}/site-shaders)
+set(MOPPE_SITE_SHADER_SOURCE
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/site/shaders/genesis.lisp)
+function(moppe_genesis language extension)
+  if(TARGET moppe-genesis)
+    return()
+  endif()
+  set(written)
+  foreach(program IN ITEMS genesis_terrain genesis_sky)
+    list(APPEND written ${MOPPE_SITE_SHADERS}/${program}.hh
+      ${MOPPE_SITE_SHADERS}/${program}.vertex.${extension}
+      ${MOPPE_SITE_SHADERS}/${program}.fragment.${extension})
+  endforeach()
+  add_custom_command(
+    OUTPUT ${written}
+    COMMAND ${MOPPE_LUV_SHADERC_COMMAND} --out ${MOPPE_SITE_SHADERS}
+      --target ${language} ${MOPPE_SITE_SHADER_SOURCE}
+    DEPENDS ${MOPPE_SITE_SHADER_SOURCE} ${MOPPE_LUV_SHADERC}
+    COMMENT "Lowering the shared survey shaders to ${language}"
+    VERBATIM)
+  add_custom_target(moppe_site_shaders DEPENDS ${written})
+  add_library(moppe-genesis STATIC EXCLUDE_FROM_ALL moppe/site/genesis.cc)
+  target_include_directories(moppe-genesis PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+    PRIVATE ${MOPPE_SITE_SHADERS})
+  target_link_libraries(moppe-genesis PUBLIC mp-units::mp-units)
+  add_dependencies(moppe-genesis moppe_site_shaders)
+endfunction()
+
 # Adds the NHAL renderer to TARGET, with its world programs embedded in
 # LANGUAGE through WORLD_SHADERS (world_shaders_<backend>.cc).
 function(moppe_add_nhal_renderer target language extension world_shaders)
   moppe_lower_world_shaders(${language} ${extension} lowered)
   add_dependencies(${target} moppe_nhal_world_${language})
-  target_link_libraries(${target} PRIVATE moppe-frames)
-  # The site and flight lab also build genesis.cc against their own
-  # shader headers. Keep the world-specific OBJECT_DEPENDS off that file.
-  target_sources(${target} PRIVATE
-    ${MOPPE_NHAL_RENDERER_SOURCES} ${world_shaders} moppe/site/genesis.cc)
-  set_source_files_properties(moppe/site/genesis.cc
-    TARGET_DIRECTORY ${target} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
-  target_include_directories(${target} PRIVATE ${MOPPE_NHAL_WORLD})
+  moppe_genesis(${language} ${extension})
+  target_link_libraries(${target} PUBLIC moppe-frames moppe-genesis)
+  target_sources(${target} PRIVATE ${MOPPE_NHAL_RENDERER_SOURCES} ${world_shaders})
+  target_include_directories(${target} PUBLIC ${MOPPE_NHAL_WORLD})
   set_source_files_properties(${MOPPE_NHAL_RENDERER_SOURCES}
     TARGET_DIRECTORY ${target} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
   set_source_files_properties(${world_shaders}
@@ -1097,58 +1164,33 @@ endfunction()
 # Developer tools for inspecting and iterating on terrain generation.
 if(MOPPE_BUILD_DEVELOPER_TOOLS AND NOT MOPPE_MOBILE_APPLE)
   add_executable(terrain-orogeny-benchmark EXCLUDE_FROM_ALL
-    moppe/terrain/orogeny_benchmark.cc
-    ${MOPPE_LOCAL_EVOLUTION_SOURCES}
-    ${MOPPE_TERRAIN_SOURCES}
-    ${MOPPE_WORLD_SOURCES}
-  )
-  moppe_configure_code_target(terrain-orogeny-benchmark)
-  if(TARGET moppe-nhal-device)
-    target_link_libraries(terrain-orogeny-benchmark PRIVATE moppe-nhal-device)
-  endif()
-  if(MOPPE_OROGENY_TARGET)
-    add_dependencies(terrain-orogeny-benchmark ${MOPPE_OROGENY_TARGET})
-  endif()
+    moppe/terrain/orogeny_benchmark.cc)
+  target_link_libraries(terrain-orogeny-benchmark PRIVATE moppe-world moppe-evolution)
 
   add_executable(terrain-trail-soak EXCLUDE_FROM_ALL
-    moppe/terrain/trail_soak.cc
-    ${MOPPE_TERRAIN_SOURCES}
-    ${MOPPE_WORLD_SOURCES}
-  )
-  moppe_configure_code_target(terrain-trail-soak)
+    moppe/terrain/trail_soak.cc)
+  target_link_libraries(terrain-trail-soak PRIVATE moppe-world)
 
   add_executable(terrain-cache-bake EXCLUDE_FROM_ALL
-    moppe/terrain/cache_bake.cc
-    ${MOPPE_TERRAIN_SOURCES}
-    ${MOPPE_WORLD_SOURCES}
-  )
-  moppe_configure_code_target(terrain-cache-bake)
+    moppe/terrain/cache_bake.cc)
+  target_link_libraries(terrain-cache-bake PRIVATE moppe-world)
 
   # Optional base relief and forest maps from a finished, graded world.
   add_executable(world-raster-bake EXCLUDE_FROM_ALL
-    moppe/game/raster_bake.cc
-    moppe/game/world_places.cc
-    moppe/platform/input.cc
-    tests/headless_platform.cc)
-  target_link_libraries(world-raster-bake PRIVATE moppe-engine)
+    moppe/game/raster_bake.cc)
+  target_link_libraries(world-raster-bake PRIVATE moppe-engine moppe-headless)
 
   # A recipe's land as the game makes it, under its land file name
   # (tools/bake-land, tools/publish-land).
   add_executable(land-bake EXCLUDE_FROM_ALL
-    moppe/terrain/land_bake.cc
-    ${MOPPE_TERRAIN_SOURCES}
-    ${MOPPE_WORLD_SOURCES}
-  )
-  moppe_configure_code_target(land-bake)
+    moppe/terrain/land_bake.cc)
+  target_link_libraries(land-bake PRIVATE moppe-world)
 
   # A hash after every generation stage and geological step, for comparing
   # builds and machines line by line.
   add_executable(world-fingerprint EXCLUDE_FROM_ALL
-    moppe/terrain/world_fingerprint.cc
-    ${MOPPE_TERRAIN_SOURCES}
-    ${MOPPE_WORLD_SOURCES}
-  )
-  moppe_configure_code_target(world-fingerprint)
+    moppe/terrain/world_fingerprint.cc)
+  target_link_libraries(world-fingerprint PRIVATE moppe-world)
   if(WIN32)
     target_link_libraries(world-fingerprint PRIVATE psapi)
     target_link_libraries(terrain-orogeny-benchmark PRIVATE psapi)
@@ -1156,46 +1198,32 @@ if(MOPPE_BUILD_DEVELOPER_TOOLS AND NOT MOPPE_MOBILE_APPLE)
 
   # Where each river's water stands and where it runs dry.
   add_executable(river-census EXCLUDE_FROM_ALL
-    moppe/terrain/river_census.cc
-    ${MOPPE_TERRAIN_SOURCES}
-    ${MOPPE_WORLD_SOURCES}
-  )
-  moppe_configure_code_target(river-census)
+    moppe/terrain/river_census.cc)
+  target_link_libraries(river-census PRIVATE moppe-world)
 
   # High-resolution shaded topographic map exporter (tools/export-map).
   add_executable(map-export EXCLUDE_FROM_ALL
-    moppe/game/map_export.cc
-    moppe/game/relief_map.cc
-    moppe/game/place_names.cc
-    ${MOPPE_TERRAIN_SOURCES}
-    ${MOPPE_WORLD_SOURCES}
-  )
-  moppe_configure_code_target(map-export)
+    moppe/game/map_export.cc)
+  target_link_libraries(map-export PRIVATE moppe-world)
 
   # Stage 2 convivial route network simulation lab (RFC-016).
   add_executable(route-lab EXCLUDE_FROM_ALL
-    moppe/terrain/route_lab.cc
-    ${MOPPE_TERRAIN_SOURCES}
-    ${MOPPE_WORLD_SOURCES}
-  )
-  moppe_configure_code_target(route-lab)
+    moppe/terrain/route_lab.cc)
+  target_link_libraries(route-lab PRIVATE moppe-world)
 endif()
 
 # Tests are configured for IDEs and CTest, but excluded from the default build.
 # The rules can also run headless, without game assets, SDL or a GPU.
 if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
   add_library(moppe-runtime-checks OBJECT EXCLUDE_FROM_ALL
-    tests/runtime/process_test.cc tests/render/frames_test.cc)
+    tests/test_main.cc tests/runtime/process_test.cc tests/render/frames_test.cc)
   target_include_directories(moppe-runtime-checks PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
   target_link_libraries(moppe-runtime-checks PUBLIC moppe-frames)
-  add_executable(moppe-runtime-tests EXCLUDE_FROM_ALL tests/test_main.cc)
+  add_executable(moppe-runtime-tests EXCLUDE_FROM_ALL)
   target_link_libraries(moppe-runtime-tests PRIVATE moppe-runtime-checks)
 
   add_executable(moppe-tests EXCLUDE_FROM_ALL
-    moppe/game/terrain.cc
-    moppe/platform/input.cc
-    tests/test_main.cc
     tests/mat4_test.cc
     tests/quaternion_test.cc
     tests/units_test.cc
@@ -1292,11 +1320,6 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/viewport_test.cc
     tests/game/trail_drive_test.cc
     tests/game/world_survey_test.cc
-    moppe/game/demo_pilot.cc
-    moppe/game/parking.cc
-    moppe/game/sky_clock.cc
-    moppe/game/companionship.cc
-    moppe/game/player_render.cc
   )
   target_link_libraries(moppe-tests PRIVATE moppe-engine moppe-runtime-checks)
   target_compile_definitions(moppe-tests PRIVATE
@@ -1315,8 +1338,8 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
         OBJECT_DEPENDS "${MOPPE_OROGENY_SHADER_DEPS}")
   endif()
   if(APPLE)
-    target_sources(moppe-tests PRIVATE
-      ${MOPPE_APPLE_COMMON_SOURCES})
+    target_sources(moppe-tests PRIVATE moppe/platform/apple/game_controller.mm)
+    target_link_libraries(moppe-tests PRIVATE moppe-apple-test)
     moppe_configure_apple_target(moppe-tests)
     target_sources(moppe-tests PRIVATE
       atelier/embedding.cc
@@ -1327,7 +1350,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
       tests/atelier/hex_sheet_test.cc
       tests/atelier/tree_test.cc)
   else()
-    target_sources(moppe-tests PRIVATE tests/headless_platform.cc)
+    target_link_libraries(moppe-tests PRIVATE moppe-headless)
   endif()
   add_test(NAME moppe-tests COMMAND moppe-tests)
 endif()
@@ -1340,12 +1363,11 @@ if(APPLE AND MOPPE_IOS)
 
   add_executable(moppe-ios MACOSX_BUNDLE
     moppe/game/main.cc
-    ${MOPPE_APPLICATION_SOURCES}
     ${MOPPE_APPLE_COMMON_SOURCES}
     moppe/platform/ios/main_ios.mm
     ${MOPPE_IOS_ASSETS}
   )
-  target_link_libraries(moppe-ios PRIVATE moppe-engine)
+  target_link_libraries(moppe-ios PRIVATE moppe-game)
   target_compile_definitions(moppe-ios PRIVATE MOPPE_PHONE_WORLD)
   moppe_configure_apple_target(moppe-ios)
   moppe_add_nhal_renderer(moppe-ios msl metal
@@ -1390,11 +1412,10 @@ endif()
 if(APPLE AND MOPPE_TVOS)
   add_executable(moppe-tvos MACOSX_BUNDLE
     moppe/game/main.cc
-    ${MOPPE_APPLICATION_SOURCES}
     ${MOPPE_APPLE_COMMON_SOURCES}
     moppe/platform/tvos/main_tvos.mm
   )
-  target_link_libraries(moppe-tvos PRIVATE moppe-engine)
+  target_link_libraries(moppe-tvos PRIVATE moppe-game)
   moppe_configure_apple_target(moppe-tvos)
   moppe_add_nhal_renderer(moppe-tvos msl metal
     moppe/renderer/world_shaders_metal.cc)
@@ -1411,7 +1432,7 @@ if(APPLE AND MOPPE_TVOS)
         "MOPPE_TVOS_BAKED_WORLD is not a directory: "
         "${MOPPE_TVOS_BAKED_WORLD}")
     endif()
-    target_compile_definitions(moppe-engine PRIVATE
+    target_compile_definitions(moppe-game PRIVATE
       MOPPE_BUNDLED_WORLD_CACHE="world/apple-tv-default")
   endif()
   target_link_libraries(moppe-tvos PRIVATE "-framework UIKit")
@@ -1564,28 +1585,48 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
     target_link_libraries(${target} PRIVATE moppe-zstd)
   endfunction()
 
-  # A Game (platform.hh) hosted in an SDL window: TARGET's own sources plus
-  # the host, its services, the device, and the NHAL renderer.
+  # The testbed and game run the same renderer and device adapter. Only
+  # executable-specific services (embedded assets or the updater) need a
+  # separate compile when those features are enabled.
+  option(MOPPE_AUTO_UPDATES "Include Sparkle in the Mac app" OFF)
+  add_library(moppe-sdl OBJECT EXCLUDE_FROM_ALL ${MOPPE_SDL_DEVICE})
+  set_target_properties(moppe-sdl PROPERTIES UNITY_BUILD OFF)
+  moppe_configure_code_target(moppe-sdl)
+  moppe_add_nhal_renderer(moppe-sdl ${MOPPE_SDL_SHADERS})
+  target_link_libraries(moppe-sdl PUBLIC SDL3::SDL3)
+  if(EMSCRIPTEN)
+    target_compile_options(moppe-sdl PRIVATE --use-port=emdawnwebgpu)
+  elseif(APPLE)
+    target_compile_options(moppe-sdl PRIVATE
+      $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+  elseif(NOT TARGET moppe-nhal-device)
+    moppe_link_vulkan(moppe-sdl)
+  endif()
+  if(TARGET moppe-nhal-device)
+    target_link_libraries(moppe-sdl PUBLIC moppe-nhal-device)
+  endif()
+  set_source_files_properties(moppe/platform/sdl/services.cc PROPERTIES
+    COMPILE_DEFINITIONS "MOPPE_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
+    SKIP_UNITY_BUILD_INCLUSION ON)
+  set_source_files_properties(moppe/platform/sdl/host.cc PROPERTIES
+    SKIP_UNITY_BUILD_INCLUSION ON)
+  set(moppe_local_services)
+  if(MOPPE_EMBED_ASSETS)
+    list(APPEND moppe_local_services moppe/platform/sdl/services.cc)
+  else()
+    target_sources(moppe-sdl PRIVATE moppe/platform/sdl/services.cc)
+  endif()
+  if(APPLE AND MOPPE_AUTO_UPDATES)
+    list(APPEND moppe_local_services moppe/platform/sdl/host.cc)
+  else()
+    target_sources(moppe-sdl PRIVATE moppe/platform/sdl/host.cc)
+  endif()
+
   function(moppe_add_sdl_host target)
-    target_sources(${target} PRIVATE
-      moppe/platform/sdl/host.cc
-      moppe/platform/sdl/services.cc
-      ${MOPPE_SDL_DEVICE})
-    get_target_property(_sdl_links ${target} LINK_LIBRARIES)
-    if(NOT _sdl_links OR NOT "moppe-engine" IN_LIST _sdl_links)
-      moppe_configure_code_target(${target})
+    target_link_libraries(${target} PRIVATE moppe-sdl)
+    if(moppe_local_services)
+      target_sources(${target} PRIVATE ${moppe_local_services})
     endif()
-    moppe_add_nhal_renderer(${target} ${MOPPE_SDL_SHADERS})
-    # SDL, Vulkan, and Objective-C stay out of the game's unity translation
-    # unit; the services find assets in the source tree in development.
-    set_source_files_properties(
-      moppe/platform/sdl/host.cc ${MOPPE_SDL_DEVICE}
-      TARGET_DIRECTORY ${target} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
-    set_source_files_properties(moppe/platform/sdl/services.cc
-      TARGET_DIRECTORY ${target} PROPERTIES
-      COMPILE_DEFINITIONS "MOPPE_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
-      SKIP_UNITY_BUILD_INCLUSION ON)
-    target_link_libraries(${target} PRIVATE SDL3::SDL3)
     if(EMSCRIPTEN)
       # The page: shell.html around the program, pre.js acquiring its
       # WebGPU device, and the assets as a preloaded file system. The world
@@ -1639,17 +1680,6 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
     elseif(APPLE)
       target_compile_options(${target} PRIVATE
         $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
-      if(NOT _sdl_links OR NOT "moppe-engine" IN_LIST _sdl_links)
-        target_link_libraries(${target} PRIVATE moppe-nhal-device)
-      endif()
-    else()
-      if(TARGET moppe-nhal-device)
-        if(NOT _sdl_links OR NOT "moppe-engine" IN_LIST _sdl_links)
-          target_link_libraries(${target} PRIVATE moppe-nhal-device)
-        endif()
-      else()
-        moppe_link_vulkan(${target})
-      endif()
     endif()
   endfunction()
 
@@ -1657,8 +1687,7 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
   # runnable from a shell: build/moppe.app/Contents/MacOS/moppe.
   if(APPLE)
     add_executable(moppe MACOSX_BUNDLE
-      moppe/game/main.cc
-      ${MOPPE_APPLICATION_SOURCES})
+      moppe/game/main.cc)
     set_target_properties(moppe PROPERTIES
       MACOSX_BUNDLE_INFO_PLIST
         ${CMAKE_CURRENT_SOURCE_DIR}/moppe/platform/mac/Info.plist.in
@@ -1691,16 +1720,14 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
   elseif(EMSCRIPTEN)
     # build-web/moppe.html, with its .js, .wasm, and .data beside it.
     add_executable(moppe
-      moppe/game/main.cc
-      ${MOPPE_APPLICATION_SOURCES})
+      moppe/game/main.cc)
     # build-web/moppe-refine-worker.js and .wasm: the Web Workers that
     # refine fine terrain tiles and trace occlusion under the roofs.
     # The page and the workers use the same solvers and message layouts.
     add_executable(moppe-refine-worker
       moppe/render/mesh_occlusion.cc
-      ${MOPPE_SURFACE_SOURCES}
-      ${MOPPE_TERRAIN_SOURCES})
-    moppe_configure_code_target(moppe-refine-worker)
+      moppe/terrain/fine_terrain_cache.cc)
+    target_link_libraries(moppe-refine-worker PRIVATE moppe-surface)
     target_compile_definitions(moppe-refine-worker PRIVATE
       MOPPE_REFINE_WORKER=1)
     target_link_options(moppe-refine-worker PRIVATE
@@ -1715,8 +1742,7 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
     add_dependencies(moppe moppe-refine-worker)
   else()
     add_executable(moppe
-      moppe/game/main.cc
-      ${MOPPE_APPLICATION_SOURCES})
+      moppe/game/main.cc)
     install(TARGETS moppe RUNTIME DESTINATION bin)
     if(MOPPE_EMBED_ASSETS)
       moppe_embed_assets(moppe)
@@ -1728,14 +1754,13 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       endif()
     endif()
   endif()
-  target_link_libraries(moppe PRIVATE moppe-engine)
+  target_link_libraries(moppe PRIVATE moppe-game)
   moppe_add_sdl_host(moppe)
 
   # The packaged game source sets omit the standalone workshops.
   if(TARGET moppe-nhal-device AND (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     include(atelier/flight/flight.cmake OPTIONAL)
   endif()
-  option(MOPPE_AUTO_UPDATES "Include Sparkle in the Mac app" OFF)
   if(APPLE AND MOPPE_AUTO_UPDATES)
     set(MOPPE_SPARKLE_ROOT "" CACHE PATH "Pinned Sparkle distribution")
     if(NOT EXISTS "${MOPPE_SPARKLE_ROOT}/Sparkle.framework")
@@ -1757,11 +1782,8 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
 
   if(MOPPE_BUILD_DEVELOPER_TOOLS)
     # Renderer testbed: spinning solids and HUD shapes, no game.
-    add_executable(moppe-testbed EXCLUDE_FROM_ALL
-      moppe/game/testbed.cc
-      moppe/platform/input.cc
-      ${MOPPE_RENDER_SOURCES}
-      ${MOPPE_TERRAIN_SOURCES})
+    add_executable(moppe-testbed EXCLUDE_FROM_ALL moppe/game/testbed.cc)
+    target_link_libraries(moppe-testbed PRIVATE moppe-render moppe-input)
     moppe_add_sdl_host(moppe-testbed)
   endif()
 
@@ -1803,7 +1825,6 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     HEADER_FILE_ONLY ON)
   if(APPLE)
     add_executable(nhal-demo EXCLUDE_FROM_ALL
-      moppe/nhal/metal/metal_device.mm
       moppe/nhal/demo/scene.cc
       moppe/nhal/demo/main_mac.mm
       ${MOPPE_NHAL_SHADER_OUTPUTS})
@@ -1818,13 +1839,12 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
       "-framework UniformTypeIdentifiers")
   else()
     add_executable(nhal-demo EXCLUDE_FROM_ALL
-      moppe/nhal/vulkan/vulkan_device.cc
       moppe/nhal/demo/scene.cc
       moppe/nhal/demo/main_linux.cc
       ${MOPPE_NHAL_SHADER_OUTPUTS})
-    moppe_link_vulkan(nhal-demo)
     target_link_libraries(nhal-demo PRIVATE SDL3::SDL3)
   endif()
+  target_link_libraries(nhal-demo PRIVATE moppe-nhal-device)
   target_include_directories(nhal-demo PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR} ${MOPPE_NHAL_SHADERS})
   target_compile_definitions(nhal-demo PRIVATE
@@ -1837,32 +1857,9 @@ endif()
 # under Emscripten a module for the page's thread, on WebGPU, and on Linux a
 # capture tool on Vulkan.
 if(NOT MOPPE_MOBILE_APPLE)
-  set(MOPPE_SITE_SHADERS ${CMAKE_CURRENT_BINARY_DIR}/site-shaders)
-  set(MOPPE_SITE_SHADER_SOURCE
-    ${CMAKE_CURRENT_SOURCE_DIR}/moppe/site/shaders/genesis.lisp)
-  # Lowers genesis.lisp to LANGUAGE, whose stage files end in EXTENSION.
-  function(moppe_lower_site_shaders language extension)
-    set(written)
-    foreach(program IN ITEMS genesis_terrain genesis_sky)
-      list(APPEND written ${MOPPE_SITE_SHADERS}/${program}.hh
-        ${MOPPE_SITE_SHADERS}/${program}.vertex.${extension}
-        ${MOPPE_SITE_SHADERS}/${program}.fragment.${extension})
-    endforeach()
-    add_custom_command(
-      OUTPUT ${written}
-      COMMAND ${MOPPE_LUV_SHADERC_COMMAND} --out ${MOPPE_SITE_SHADERS}
-        --target ${language} ${MOPPE_SITE_SHADER_SOURCE}
-      DEPENDS ${MOPPE_SITE_SHADER_SOURCE} ${MOPPE_LUV_SHADERC}
-      COMMENT "Lowering the website's Lisp shaders to ${language}"
-      VERBATIM)
-    add_custom_target(moppe_site_shaders DEPENDS ${written})
-  endfunction()
-
   add_executable(moppe-site-geology EXCLUDE_FROM_ALL
-    moppe/site/geology.cc
-    ${MOPPE_SURFACE_SOURCES}
-    ${MOPPE_TERRAIN_SOURCES})
-  moppe_configure_code_target(moppe-site-geology)
+    moppe/site/geology.cc)
+  target_link_libraries(moppe-site-geology PRIVATE moppe-surface)
   if(EMSCRIPTEN)
     # build-web/moppe-site-geology.js and .wasm.
     target_link_options(moppe-site-geology PRIVATE
@@ -1873,13 +1870,11 @@ if(NOT MOPPE_MOBILE_APPLE)
       -sALLOW_MEMORY_GROWTH=1
       -g0 --profiling-funcs)
 
-    moppe_lower_site_shaders(wgsl wgsl)
     # build-web/moppe-site-genesis.js and .wasm.
     add_executable(moppe-site-genesis EXCLUDE_FROM_ALL
-      moppe/site/genesis.cc
       moppe/site/genesis_web.cc
       moppe/nhal/webgpu/webgpu_device.cc)
-    add_dependencies(moppe-site-genesis moppe_site_shaders)
+    target_link_libraries(moppe-site-genesis PRIVATE moppe-genesis)
     target_include_directories(moppe-site-genesis PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR} ${MOPPE_SITE_SHADERS})
     target_compile_options(moppe-site-genesis PRIVATE
@@ -1900,17 +1895,11 @@ if(NOT MOPPE_MOBILE_APPLE)
   else()
     target_sources(moppe-site-geology PRIVATE moppe/site/geology_tool.cc)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-      moppe_lower_site_shaders(spirv spv)
       add_executable(moppe-site-genesis-capture EXCLUDE_FROM_ALL
-        moppe/site/genesis.cc
         moppe/site/genesis_capture.cc
-        moppe/site/geology.cc
-        ${MOPPE_SURFACE_SOURCES}
-        moppe/nhal/vulkan/vulkan_device.cc
-        ${MOPPE_TERRAIN_SOURCES})
-      add_dependencies(moppe-site-genesis-capture moppe_site_shaders)
-      moppe_configure_code_target(moppe-site-genesis-capture)
-      moppe_link_vulkan(moppe-site-genesis-capture)
+        moppe/site/geology.cc)
+      target_link_libraries(moppe-site-genesis-capture PRIVATE
+        moppe-surface moppe-genesis moppe-nhal-device)
       target_include_directories(moppe-site-genesis-capture PRIVATE
         ${MOPPE_SITE_SHADERS})
       target_compile_definitions(moppe-site-genesis-capture PRIVATE
@@ -1924,13 +1913,9 @@ if(APPLE AND NOT MOPPE_MOBILE_APPLE)
   # headless world generation and simulation measurement moppe-core-xbox
   # makes on the console, for comparison.
   add_executable(moppe-core-probe EXCLUDE_FROM_ALL
-    ${MOPPE_APPLICATION_SOURCES}
     moppe/game/core_probe.cc
-    moppe/platform/apple/apple_common.mm
     moppe/platform/mac/core_probe_mac.cc)
-  target_link_libraries(moppe-core-probe PRIVATE moppe-engine)
-  target_compile_definitions(moppe-core-probe PRIVATE
-    MOPPE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(moppe-core-probe PRIVATE moppe-game moppe-apple-test)
   moppe_configure_apple_target(moppe-core-probe)
 endif()
 
@@ -1980,7 +1965,6 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
     find_package(SDL3 CONFIG REQUIRED)
     add_executable(moppe-xbox WIN32
       moppe/game/main.cc
-      ${MOPPE_APPLICATION_SOURCES}
       ${MOPPE_NHAL_RENDERER_SOURCES}
       moppe/renderer/world_shaders_d3d12.cc
       moppe/platform/sdl/host.cc
@@ -1989,7 +1973,8 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
       moppe/platform/uwp/main_uwp.cc
       ${MOPPE_XBOX_LOWERED}
       ${MOPPE_XBOX_DXIL})
-    target_link_libraries(moppe-xbox PRIVATE moppe-engine moppe-frames)
+    moppe_genesis(hlsl hlsl)
+    target_link_libraries(moppe-xbox PRIVATE moppe-game moppe-frames moppe-genesis)
     target_include_directories(moppe-xbox PRIVATE ${MOPPE_XBOX_SHADERS})
     # main.cc's main is the game's entry, which main_uwp.cc's main, under
     # SDL's UWP entry point, calls after the console's prelude.
@@ -2013,7 +1998,7 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
     # (tools/bake-world); the game starts in it instead of generating one.
     target_compile_definitions(moppe-xbox PRIVATE
       NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
-    target_compile_definitions(moppe-xbox PRIVATE
+    target_compile_definitions(moppe-game PRIVATE
       MOPPE_BUNDLED_WORLD_CACHE="world/default")
     install(TARGETS moppe-xbox RUNTIME DESTINATION bin)
     install(DIRECTORY fonts textures data DESTINATION share/moppe-xbox)
@@ -2032,11 +2017,10 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
     endif()
   else()
     add_executable(moppe-core-xbox WIN32
-      ${MOPPE_APPLICATION_SOURCES}
       moppe/game/core_probe.cc
       moppe/platform/uwp/platform_uwp.cc
       moppe/platform/uwp/core_main.cc)
-    target_link_libraries(moppe-core-xbox PRIVATE moppe-engine)
+    target_link_libraries(moppe-core-xbox PRIVATE moppe-game)
     # windows.h and C++/WinRT stay out of the game's unity translation unit.
     set_source_files_properties(
       moppe/platform/uwp/platform_uwp.cc

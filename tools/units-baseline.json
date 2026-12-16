@@ -19,7 +19,7 @@
     },
     "Developer tools & site": {
       "share": 72.8,
-      "files": 84,
+      "files": 83,
       "typed": 853,
       "raw_float": 264,
       "raw_vector": 55,
@@ -67,7 +67,7 @@
     },
     "Other game code": {
       "share": null,
-      "files": 4,
+      "files": 5,
       "typed": 0,
       "raw_float": 0,
       "raw_vector": 0,
@@ -123,7 +123,7 @@
     },
     "Tests": {
       "share": 61.0,
-      "files": 112,
+      "files": 111,
       "typed": 1761,
       "raw_float": 893,
       "raw_vector": 234,

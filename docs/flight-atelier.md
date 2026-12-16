@@ -1,11 +1,16 @@
 # Flight Atelier
 
-`make flight` builds and runs a separate desktop app. On Linux, enter
-`nix develop` first. The ordinary Moppe entry point shares
-[the frame rules](../moppe/renderer/core/frames.cc) on Metal and Vulkan.
-The atelier links NHAL, SDL and small pieces of the project directly. Editing
-the flight shaders recompiles the embedded stages and relinks this
-app without building the world renderer or any generated vehicle models.
+Flight is a test bench for Moppe. Run the game to play the adventure.
+Use `make flight` to isolate the camera, terrain, walking and frame pacing.
+On Linux enter `nix develop` first.
+
+Both executables link the same compiled formation kernels, evolution
+backend, hiker, survey renderer and [frame queue](../moppe/renderer/core/frame_queue.cc).
+The lab supplies its own valley, tile streamer, camera, shaders and
+two-hiker loopback scenario. Editing one of these leaves the game and
+its vehicle assets out of the build. The headless core probe links the
+same `moppe-game` as the desktop entry point. The CPU fingerprint and
+bakers share `moppe-world` and do not require a shader compiler to run.
 
 Fly the valley with **WASD**, **Q/E** for down/up, **Shift** to accelerate,
 and arrows or a left drag to look. **F** lands or takes off. **P** pauses
