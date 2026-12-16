@@ -2,6 +2,7 @@
 #include <atelier/flight/reactor.hh>
 #include <atelier/flight/relief.hh>
 
+#include <moppe/runtime/process.hh>
 #include <nxtrt/bell.hpp>
 #include <nxtrt/blocking.hpp>
 #include <nxtrt/game.hpp>
@@ -53,23 +54,16 @@ namespace moppe::flight {
     nxtrt::bell changed;
     nxtrt::blocking_pool workers;
     Reactor reactor;
-    nxtrt::deck deck;
-    nxtrt::root_task<void> root;
+    runtime::Process process;
 
     Run (Recipe r, bool show, int inspect)
         : recipe (r), preview (show), extra (inspect),
           backing (sample_count (r, show)), rasters (backing),
-          workers (show ? 2 : 1, 2), deck (&reactor),
-          root (deck, [this] { return play (); }) {
+          workers (show ? 2 : 1, 2),
+          process (reactor, [this] { return play (); }) {
       held.reserve (rasters.capacity ());
       views.reserve (rasters.capacity ());
-      root.start ();
-      deck.run_until_idle ();
-    }
-
-    ~Run () {
-      if (!root.inner ().done ())
-        reactor.stop (deck, root.inner ());
+      process.require_running ();
     }
 
     nxtrt::task<Report> survey () {
@@ -156,13 +150,8 @@ namespace moppe::flight {
         if (!pending.empty ())
           changed.ring ();
       }
-      reactor.poll (deck);
-      deck.run_until_idle ();
-      if (root.inner ().done ()) {
-        root.inner ().result ();
-        if (!world)
-          throw std::logic_error ("Terrain generation lost its result");
-      }
+      if (!process.pump () && !world)
+        throw std::logic_error ("Terrain generation lost its result");
     }
   };
 

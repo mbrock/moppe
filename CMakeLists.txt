@@ -1178,9 +1178,16 @@ if(MOPPE_BUILD_DEVELOPER_TOOLS AND NOT MOPPE_MOBILE_APPLE)
 endif()
 
 # Tests are configured for IDEs and CTest, but excluded from the default build.
-# Asking for moppe-tests compiles the engine and suite together as one unity
-# translation unit per language.
+# The rules can also run headless, without game assets, SDL or a GPU.
 if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
+  add_library(moppe-runtime-checks OBJECT EXCLUDE_FROM_ALL
+    tests/runtime/process_test.cc tests/render/frames_test.cc)
+  target_include_directories(moppe-runtime-checks PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
+  target_link_libraries(moppe-runtime-checks PUBLIC moppe-frames)
+  add_executable(moppe-runtime-tests EXCLUDE_FROM_ALL tests/test_main.cc)
+  target_link_libraries(moppe-runtime-tests PRIVATE moppe-runtime-checks)
+
   add_executable(moppe-tests EXCLUDE_FROM_ALL
     moppe/game/terrain.cc
     moppe/platform/input.cc
@@ -1287,7 +1294,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     moppe/game/companionship.cc
     moppe/game/player_render.cc
   )
-  target_link_libraries(moppe-tests PRIVATE moppe-engine)
+  target_link_libraries(moppe-tests PRIVATE moppe-engine moppe-runtime-checks)
   target_compile_definitions(moppe-tests PRIVATE
     MOPPE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   target_sources(moppe-tests PRIVATE tests/terrain/local_evolution_test.cc)

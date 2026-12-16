@@ -2,6 +2,7 @@
 #include <atelier/flight/reactor.hh>
 #include <atelier/flight/trail.hh>
 
+#include <moppe/runtime/process.hh>
 #include <nxtrt/bell.hpp>
 #include <nxtrt/game.hpp>
 
@@ -71,8 +72,7 @@ namespace moppe::flight {
 
     nxtrt::bell ready;
     Reactor reactor;
-    nxtrt::deck deck;
-    nxtrt::root_task<void> root;
+    runtime::Process process;
 
     Run (mov::WalkingGround field,
          plan_position_t at,
@@ -81,28 +81,14 @@ namespace moppe::flight {
         : ground (std::move (field)), sea (view.sea), start (view.time),
           yaw (view.yaw), shared_clock (peer && peer->shared_clock),
           radio (peer ? std::make_unique<Radio> (*peer) : nullptr),
-          deck (&reactor), root (deck, [this] { return play (); }) {
+          process (reactor, [this] { return play (); }) {
       const auto height = std::max (ground.height (at), sea - 1.28f * u::m);
       second = peer && peer->second;
       follow = height;
       player.spawn (at_height (at, height), ahead (yaw));
       poses[0] = game::walker_pose (player, pitch);
       introduce ();
-      root.start ();
-      deck.run_until_idle ();
-      check ();
-    }
-
-    ~Run () {
-      if (!root.inner ().done ())
-        reactor.stop (deck, root.inner ());
-    }
-
-    void check () {
-      if (root.inner ().done ()) {
-        root.inner ().result ();
-        throw std::logic_error ("The trail stopped before its host");
-      }
+      process.require_running ();
     }
 
     nxtrt::task<Decision> input () {
@@ -262,9 +248,7 @@ namespace moppe::flight {
       pending_jump |= controls.jump;
       remainder += static_cast<double> (seconds_value (dt)) * frequency;
       if (radio && remainder < 1.0) {
-        reactor.poll (deck);
-        deck.run_until_idle ();
-        check ();
+        process.require_running ();
       }
       while (remainder >= 1.0) {
         remainder -= 1.0;
@@ -276,9 +260,7 @@ namespace moppe::flight {
         }
         const auto before = counts.ticks;
         ready.ring ();
-        reactor.poll (deck);
-        deck.run_until_idle ();
-        check ();
+        process.require_running ();
         if (counts.ticks != before + 1)
           throw std::logic_error ("Expected one movement per tick");
       }

@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <moppe/runtime/process.hh>
 #include <nxtui/presentation.hpp>
 
 namespace moppe::game {
@@ -155,8 +156,7 @@ namespace moppe::game {
       std::optional<play_time_t> quiet_since;
     } passage;
     nxtui::presentation<Letter, Beat> world;
-    nxtrt::deck deck;
-    nxtrt::root_task<void> root;
+    runtime::Process process;
 
     Play (Letter which,
           Reading mode,
@@ -170,9 +170,8 @@ namespace moppe::game {
                                 : letter == Letter::pan  ? Shot::clearing
                                 : letter == Letter::dawn ? Shot::birches
                                                          : Shot::departure),
-          rolling (staged), root (deck, [this] { return run (); }) {
-      root.start ();
-      pump ();
+          rolling (staged), process ([this] { return run (); }) {
+      process.pump ();
       // Pick up a story already underway, without replaying what ended.
       if (letter == Letter::cork) {
         if (facts.phase == Line::Phase::waiting ||
@@ -199,23 +198,10 @@ namespace moppe::game {
       }
     }
 
-    ~Play () {
-      if (!root.inner ().done ()) {
-        root.inner ().request_stop ();
-        deck.run_until_idle ();
-      }
-    }
-
-    void pump () {
-      deck.run_until_idle ();
-      if (root.inner ().done ())
-        root.inner ().result ();
-    }
-
     void send (Beat beat) {
       if (!world.answer (world.current (), beat))
         throw std::logic_error ("unanswered letter event");
-      pump ();
+      process.pump ();
     }
 
     void suggest (std::string_view text) {

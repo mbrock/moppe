@@ -1,5 +1,6 @@
 #include <moppe/renderer/core/frames.hh>
 
+#include <moppe/runtime/process.hh>
 #include <nxtrt/game.hpp>
 
 #include <algorithm>
@@ -304,21 +305,18 @@ namespace moppe::flight {
     Counts counts;
     std::optional<Frame> lease;
     FrameWand wand;
-    nxtrt::deck deck;
-    nxtrt::root_task<void> root;
     std::optional<Window> pending;
     bool closed = false;
+    runtime::Process process;
 
     Run (Target& t, std::uint32_t n, Observer observer)
-        : target (t), slots (n), wand (slots), deck (&wand),
-          root (deck, [this, sink = std::move (observer)] () mutable {
+        : target (t), slots (n), wand (slots),
+          process (wand, [this, sink = std::move (observer)] () mutable {
             return play (target, wand, counts, lease, slots, std::move (sink));
           }) {
       if (!slots || target.progress ().submitted)
         throw std::logic_error ("Flight needs a fresh frame ring");
-      root.start ();
-      deck.run_until_idle ();
-      check_running ();
+      process.require_running ();
     }
 
     nhal::FrameProgress between_frames () const {
@@ -329,20 +327,6 @@ namespace moppe::flight {
           queue.completed > queue.submitted || queue.next_slot >= slots)
         throw std::logic_error ("Flight lost ownership of the queue");
       return queue;
-    }
-
-    void check_running () {
-      if (root.inner ().done ()) {
-        root.inner ().result ();
-        throw std::logic_error ("Flight rules stopped before quit");
-      }
-    }
-
-    ~Run () {
-      if (!root.inner ().done ()) {
-        root.inner ().request_stop ();
-        deck.run_until_idle ();
-      }
     }
   };
 
@@ -355,11 +339,10 @@ namespace moppe::flight {
     Run& r = *m_run;
     const auto queue = r.between_frames ();
     r.pending.reset ();
-    r.wand.update (r.deck,
+    r.wand.update (r.process.deck (),
                    queue.completed,
                    Event { Kind::resize, {}, { width, height, r.slots } });
-    r.deck.run_until_idle ();
-    r.check_running ();
+    r.process.require_running ();
   }
 
   std::optional<Frame> Frames::acquire (Window window) {
@@ -373,9 +356,8 @@ namespace moppe::flight {
     std::optional<Event> input;
     if (r.pending != window)
       input = Event { Kind::tick, {}, window };
-    r.wand.update (r.deck, queue.completed, input);
-    r.deck.run_until_idle ();
-    r.check_running ();
+    r.wand.update (r.process.deck (), queue.completed, input);
+    r.process.require_running ();
     if (r.lease || misses != r.counts.misses) {
       r.pending.reset ();
       return r.lease;
@@ -390,9 +372,8 @@ namespace moppe::flight {
     Run& r = *m_run;
     if (r.lease != frame)
       throw std::logic_error ("Unmatched frame submission");
-    r.wand.recorded (r.deck, frame);
-    r.deck.run_until_idle ();
-    r.check_running ();
+    r.wand.recorded (r.process.deck (), frame);
+    r.process.require_running ();
     if (r.lease || r.counts.submitted != frame.serial)
       throw std::logic_error ("Frame was not submitted");
   }
@@ -411,15 +392,13 @@ namespace moppe::flight {
     if (std::exchange (r.closed, true))
       return;
     r.wand.update (
-      r.deck, r.target.progress ().completed, Event { Kind::quit });
-    r.deck.run_until_idle ();
+      r.process.deck (), r.target.progress ().completed, Event { Kind::quit });
+    r.process.pump ();
     r.target.wait_idle ();
     const auto queue = r.target.progress ();
-    r.wand.update (r.deck, queue.completed, std::nullopt);
-    r.deck.run_until_idle ();
-    if (!r.root.inner ().done ())
+    r.wand.update (r.process.deck (), queue.completed, std::nullopt);
+    if (r.process.pump ())
       throw std::logic_error ("GPU did not drain on quit");
-    r.root.inner ().result ();
     if (queue.completed != r.counts.submitted ||
         r.counts.retired != r.counts.submitted)
       throw std::logic_error ("Missing flight completion");
