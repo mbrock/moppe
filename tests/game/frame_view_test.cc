@@ -1,8 +1,11 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/vehicle_lights.hh>
 #include <moppe/game/walker.hh>
 #include <moppe/map/surface.hh>
 
+#include <tests/game/road_fixture.hh>
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
@@ -298,6 +301,36 @@ MOPPE_TEST (the_pan_shot_stays_on_the_shoulder_it_started_over) {
     const auto held = game::compose_frame_view (input);
     MOPPE_CHECK ((z_of (held.camera.position) - z_of (feet)) * side >
                  .20f * u::m);
+  }
+}
+
+MOPPE_TEST (the_lens_glides_through_takeoff_and_landing_in_the_pan) {
+  FrameFixture fixture;
+  auto& session = fixture.running ();
+  auto& state = session.logic ();
+  state.m_doing = game::Doing::on_foot ();
+  const auto feet = position (Vec3 (60, 10, 60));
+  session.walker ().spawn (feet, unit_direction (Vec3 (1, 0, 0)));
+  auto input = gameplay_input (fixture);
+  auto& pan = state.m_camp.pan;
+  pan = game::pan_set_on (
+    position (Vec3 (61.3f, 10, 60)), feet, input.selected_camera.position);
+  pan.since = game::play_time (10.);
+  pan.watch_until = game::play_time (22.);
+  pan.turn_at = 4.f * u::s;
+  // Sample a live 30 Hz lens through the flip. A cusp in the food's
+  // trajectory used to kick the frame at both ends of the arc.
+  Vec3 prev, step;
+  for (int i = 0; i <= 36; ++i) {
+    state.m_total_time = game::play_time (13.9 + i / 30.);
+    const auto view = game::compose_frame_view (input);
+    MOPPE_CHECK (view.actors.over_pan);
+    const auto aim = direction_value (view.camera.forward);
+    if (i > 1)
+      MOPPE_CHECK (length ((aim - prev) - step) < .002f);
+    if (i)
+      step = aim - prev;
+    prev = aim;
   }
 }
 
@@ -728,6 +761,90 @@ MOPPE_TEST (
       .numerical_value_in (one),
     0.74f,
     1e-6f);
+}
+
+MOPPE_TEST (lamp_glow_stays_on_the_lens_as_the_camera_orbits) {
+  struct LensCheck : test::RecordingRenderer {
+    int peak = 0;
+    void draw_list (const render::DrawList& dl, std::uint64_t) override {
+      MOPPE_CHECK (!dl.vertices ().empty ());
+      MOPPE_CHECK (dl.runs ().front ().state.depth_test);
+      MOPPE_CHECK (!dl.runs ().front ().state.depth_write);
+      // The Caddy heads along Z. Even at an oblique angle the whole
+      // disc must clear the lens, whose crown is 2.0016 m from centre.
+      for (const auto& v : dl.vertices ()) {
+        peak = std::max (peak, int (v.color.a));
+        const auto z = meters_value (z_of (dl.origin ())) - 70000.f + v.pz;
+        MOPPE_CHECK (z > 2.002f && z < 2.018f);
+      }
+    }
+  } renderer;
+  test::RoadFixture flat ([] (float, float) { return 12.f * u::m; },
+                          160.f * u::m,
+                          17,
+                          4.f * u::m,
+                          40.f * u::m);
+  const auto ground = flat.ground ();
+  game::GameSession session (flat.params, ground.surface ());
+  session.set_mode (game::Doing::driving (game::Machine::caddy));
+  auto& state = session.logic ();
+  state.m_signal_machine = game::Machine::caddy;
+  game::FrameView frame;
+  frame.camera.position = position (Vec3 (70005, 14, 70006));
+  frame.actors.fleet.caddy.position = position (Vec3 (70000, 13, 70000));
+  frame.lighting.daylight = 0.f * proportion[one];
+  auto& lights = frame.lighting.lights;
+  auto illuminate = [&] {
+    lights.clear ();
+    game::light_traffic (
+      frame, session, {}, {}, ground.period (), ground, false);
+  };
+  illuminate ();
+  MOPPE_CHECK (lights.size () == 4);
+  MOPPE_CHECK (lights.front ().shape == render::LocalLight::Shape::full);
+  MOPPE_CHECK (lights.front ().intensity == 1.f * scale_factor[one]);
+  game::draw_vehicle_lamps (renderer, frame);
+  const int night = renderer.peak;
+  MOPPE_CHECK (night > 220);
+  renderer.peak = 0;
+  frame.lighting.daylight = 1.f * proportion[one];
+  game::draw_vehicle_lamps (renderer, frame);
+  MOPPE_CHECK (renderer.peak > 0 && renderer.peak < night / 2);
+  frame.lighting.daylight = 0.f * proportion[one];
+  const auto tail = lights[1];
+  state.m_signals.brake = true;
+  illuminate ();
+  const auto& brake = lights[1];
+  MOPPE_CHECK (brake.color.red > tail.color.red);
+  MOPPE_CHECK (brake.intensity < .25f * scale_factor[one]);
+  MOPPE_CHECK (brake.reach > tail.reach);
+  MOPPE_CHECK (brake.reach < 4.f * u::m);
+
+  // The headlamp and stop strip follow the front and rear assemblies,
+  // respectively. Their positions relative to the rider should be the
+  // same in the next copy of the world down to a fraction of a mm.
+  session.set_mode (game::Doing::driving (game::Machine::bike));
+  auto& bike = frame.actors.fleet.bike;
+  bike.lean = .31f * u::rad;
+  bike.fork = -.21f * u::rad;
+  bike.position = frame.actors.fleet.caddy.position;
+  illuminate ();
+  MOPPE_CHECK (lights.size () == 2);
+  auto relative = [&] (int i) {
+    return displacement_value (
+      quantity_cast<isq::displacement> (lights[i].source - bike.position) +
+      lights[i].residual);
+  };
+  const auto head = relative (0), stop = relative (1);
+  frame.camera.position = position (Vec3 (5, 14, 6));
+  bike.position = position (Vec3 (0, 13, 0));
+  illuminate ();
+  frame_view_check_vector (relative (0), head);
+  frame_view_check_vector (relative (1), stop);
+  bike.fork = .21f * u::rad;
+  illuminate ();
+  MOPPE_CHECK (length2 (relative (0) - head) > 1e-4f);
+  frame_view_check_vector (relative (1), stop);
 }
 
 MOPPE_TEST (motion_blur_follows_the_speed_that_feels_fast_in_each_vehicle) {

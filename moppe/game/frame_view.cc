@@ -46,8 +46,9 @@ namespace moppe::game {
                           along (up, .37f * u::m * lift);
       const auto eye = pan.place + quantity_cast<isq::position_vector> (offset);
       const auto follow = pan_motion (age, pan.turn_at);
-      const auto above =
-        .014f * u::m + .58f * follow.lift + .41f * follow.flight;
+      // Follow the wrist, which eases into and out of the toss. Following
+      // the food would snap the lens at both launch and catch.
+      const auto above = .023f * u::m + .58f * follow.lift;
       // Work in the pan frame to keep the slow push steady even tens
       // of kilometres from the world origin.
       const auto aim = along (up, above) + along (out, .043f * u::m) - offset;

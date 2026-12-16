@@ -532,29 +532,50 @@ namespace moppe::game {
                         nibble));
       break;
     }
-    case Line::Phase::biting:
+    case Line::Phase::biting: {
       // Pulled under, jerking.
-      rod.raise = 0.48f * inclination[u::rad];
+      const auto dip = band (seconds_t {}, .14f * u::s, age);
+      rod.raise =
+        mix ((.55f + .03f * libm::sin (clock * (.7f * u::rad / u::s))) *
+               inclination[u::rad],
+             .48f * inclination[u::rad],
+             dip);
       rod.water =
         rod.water -
-        shift (along (
-          world_up,
-          (0.12f + 0.04f * std::sin (17.0f * seconds_value (clock))) * u::m));
-      rod.bend = (0.25f + 0.1f * std::sin (13.0f * seconds_value (clock))) *
-                 proportion[one];
-      rod.tight = 0.8f * proportion[one];
+        shift (along (world_up,
+                      (.12f + .04f * std::sin (17.f * seconds_value (clock))) *
+                        u::m * dip.numerical_value_in (one)));
+      rod.bend = (.25f + .1f * std::sin (13.f * seconds_value (clock))) * dip;
+      rod.tight = .8f * dip;
       break;
-    case Line::Phase::playing:
-      rod.raise = (0.95f + 0.12f * std::sin (4.7f * seconds_value (clock))) *
-                  inclination[u::rad];
-      rod.bend = (0.6f + 0.18f * std::sin (7.3f * seconds_value (clock))) *
-                 proportion[one];
+    }
+    case Line::Phase::playing: {
+      // Take up the slack with a quick lift, then play the fish. Ease
+      // into the same elevation the landing sequence starts from.
+      const auto strike = band (seconds_t {}, .26f * u::s, age);
+      const auto left = play_seconds (line.fish) - age;
+      const auto fight = band (seconds_t {}, .31f * u::s, left);
+      rod.raise =
+        mix (.48f * inclination[u::rad],
+             mix (.95f * inclination[u::rad],
+                  (.95f + .12f * libm::sin (clock * (4.7f * u::rad / u::s))) *
+                    inclination[u::rad],
+                  fight),
+             strike);
+      rod.bend =
+        mix (.25f * proportion[one],
+             mix (.5f * proportion[one],
+                  (.6f + .18f * std::sin (7.3f * seconds_value (clock))) *
+                    proportion[one],
+                  fight),
+             strike);
       rod.tight = 1.0f * proportion[one];
       rod.water = fish_in_water (line, now);
       rod.fish_on = true;
       rod.fish = line.fish;
       rod.wriggle = std::sin (9.0f * seconds_value (clock)) * wriggle[one];
       break;
+    }
     case Line::Phase::landed: {
       // Lifted out, swung in, and the rod lowered to bring it to eye
       // level.
@@ -627,6 +648,38 @@ namespace moppe::game {
       const position_t end = mix (hang, water_end, rod.out);
       return { hand, ahead, right, rod_way, butt, straight_tip, end };
     }
+
+    struct Crank {
+      position_t axle, pivot, pin, knob;
+    };
+
+    Crank crank (const Tackle& line, const RodPose& rod, seconds_t time) {
+      const auto axle = line.hand + shift (along (line.rod_way, .05f * u::m)) -
+                        shift (along (world_up, .05f * u::m));
+      const auto pivot = axle - shift (along (line.right, .056f * u::m));
+      // Rest the hand at the bottom of the stroke until the line
+      // tightens. Engage with the rod lift, so the first frame of a
+      // strike cannot jump the hand half a turn around the spool.
+      const auto turn = time * (8.5f * u::rad / u::s);
+      const auto wind = band (
+        .48f * inclination[u::rad], .82f * inclination[u::rad], rod.raise);
+      const auto active =
+        rod.fish_on ? rod.out * wind.numerical_value_in (one) : proportion_t {};
+      const auto swing =
+        mix (-world_up,
+             line.ahead * libm::sin (turn) - world_up * libm::cos (turn),
+             active);
+      const auto pin = pivot + shift (along (swing, .043f * u::m));
+      return {
+        axle, pivot, pin, pin - shift (along (line.right, .041f * u::m))
+      };
+    }
+  }
+
+  position_t
+  reel_handle (const AvatarSkeleton& k, const RodPose& rod, seconds_t time) {
+    using namespace fishing_parts;
+    return crank (tackle (k, rod), rod, time).knob;
   }
 
   position_t line_end (const AvatarSkeleton& k, const RodPose& rod) {
@@ -638,8 +691,9 @@ namespace moppe::game {
                  const RodPose& rod,
                  seconds_t time) {
     using namespace fishing_parts;
-    const auto [hand, ahead, right, rod_way, butt, straight_tip, end] =
-      tackle (k, rod);
+    const auto line_pose = tackle (k, rod);
+    const auto& [hand, ahead, right, rod_way, butt, straight_tip, end] =
+      line_pose;
     // The rod bends toward what pulls it, and droops a little anyway.
     const displacement_t pull =
       square_off<displacement_t> (end - straight_tip, rod_way);
@@ -678,13 +732,17 @@ namespace moppe::game {
     // The reel under the grip.
     dl.color (0.55f, 0.56f, 0.58f);
     {
-      const position_t under = hand + shift (along (rod_way, 0.05f * u::m)) -
-                               shift (along (world_up, 0.05f * u::m));
+      const auto [under, pivot, pin, knob] = crank (line_pose, rod, time);
       const position_t spool[2] = {
         under - shift (along (right, 0.025f * u::m)),
         under + shift (along (right, 0.025f * u::m))
       };
       strand (dl, spool, 2, 0.032f * u::m, 8);
+      const position_t arm[] = { under, pivot, pin };
+      strand (dl, arm, 3, .007f * u::m, 6);
+      dl.color (.25f, .20f, .15f);
+      const position_t handle[] = { pin, knob };
+      strand (dl, handle, 2, .013f * u::m, 6);
     }
 
     // The line, sagging as much as it is slack.
@@ -707,9 +765,11 @@ namespace moppe::game {
       const direction_t away = unit_or (flat (end - k.pelvis), ahead);
       const direction_t along_fish =
         unit_or (mix<direction_t> (-world_up, away, rod.out), away);
-      const direction_t side = unit_or (cross (along_fish, world_up), right);
+      // Use the bearing from the bank. The hanging body is exactly
+      // vertical, where a cross with its spine would flip the fish.
+      const direction_t side = unit_or (cross (world_up, away), right);
       const direction_t back =
-        unit_or (mix<direction_t> (side * -1.0f, world_up, rod.out), world_up);
+        unit_or (mix<direction_t> (side, world_up, rod.out), world_up);
       draw_fish (dl,
                  rod.fish,
                  end,

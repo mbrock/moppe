@@ -515,10 +515,12 @@ namespace moppe::game {
         for (const auto& bumper : kind.bumpers)
           offer (door, bumper.radius, near (body.point (bumper.centre)));
       });
-    // A cap under the cloth or behind a pan can be closer to the
-    // centre of this ray than the visible object in front of it.
+    // A cap behind the hiker, under the cloth or behind a pan can be
+    // closer to the centre of this ray than the visible object. Keep
+    // the pack selectable as the camera settles after a pickup.
     if (hit && hit->item &&
-        (std::holds_alternative<HungBed> (*hit->item) ||
+        (std::holds_alternative<Backpack> (*hit->item) ||
+         std::holds_alternative<HungBed> (*hit->item) ||
          std::holds_alternative<CookingPan> (*hit->item)))
       return hit;
     for (auto i : m_mushrooms.within (eye, horizon))

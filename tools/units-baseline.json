@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 97.6,
       "files": 138,
-      "typed": 6470,
+      "typed": 6481,
       "raw_float": 51,
       "raw_vector": 109,
-      "escapes": 3279
+      "escapes": 3284
     },
     "HUD & map": {
       "share": 91.6,
@@ -58,12 +58,12 @@
       "escapes": 625
     },
     "NHAL renderer": {
-      "share": 58.9,
+      "share": 59.2,
       "files": 35,
-      "typed": 416,
+      "typed": 417,
       "raw_float": 254,
-      "raw_vector": 36,
-      "escapes": 252
+      "raw_vector": 33,
+      "escapes": 250
     },
     "Other game code": {
       "share": null,
@@ -76,10 +76,10 @@
     "Places & camp": {
       "share": 98.4,
       "files": 14,
-      "typed": 1671,
+      "typed": 1676,
       "raw_float": 18,
       "raw_vector": 9,
-      "escapes": 688
+      "escapes": 691
     },
     "Platform game interface": {
       "share": 93.8,
@@ -92,10 +92,10 @@
     "Renderer & render glue": {
       "share": 91.4,
       "files": 103,
-      "typed": 4167,
-      "raw_float": 256,
-      "raw_vector": 137,
-      "escapes": 2219
+      "typed": 4164,
+      "raw_float": 255,
+      "raw_vector": 135,
+      "escapes": 2213
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -108,10 +108,10 @@
     "Roads & trails": {
       "share": 94.7,
       "files": 15,
-      "typed": 2106,
+      "typed": 2118,
       "raw_float": 102,
       "raw_vector": 17,
-      "escapes": 436
+      "escapes": 443
     },
     "Terrain & world generation": {
       "share": 93.8,
@@ -122,20 +122,20 @@
       "escapes": 833
     },
     "Tests": {
-      "share": 62.9,
+      "share": 63.1,
       "files": 123,
-      "typed": 1921,
+      "typed": 1945,
       "raw_float": 901,
-      "raw_vector": 232,
-      "escapes": 2235
+      "raw_vector": 234,
+      "escapes": 2250
     },
     "Vehicles & on-foot body": {
       "share": 90.6,
       "files": 59,
-      "typed": 3960,
+      "typed": 3979,
       "raw_float": 92,
       "raw_vector": 319,
-      "escapes": 1425
+      "escapes": 1439
     }
   }
 }

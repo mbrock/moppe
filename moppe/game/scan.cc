@@ -16,9 +16,6 @@ namespace moppe::game {
   namespace {
     // A find's mark stands this far over it, metres.
     constexpr meters_t k_mark_rise = 1.6f * u::m;
-    // The ring's width on the ground, and its crisp front's.
-    constexpr meters_t k_ring_width = 2.5f * u::m;
-    constexpr meters_t k_ring_edge = 0.18f * u::m;
     // The labels' cyan, and the poisonous one's red.
     constexpr DisplayColor k_scan_ink { 0.62f, 0.95f, 1.0f };
     constexpr DisplayColor k_warn_ink { 1.0f, 0.42f, 0.32f };
@@ -220,51 +217,56 @@ namespace moppe::game {
                  proportion[one]);
     if (r < scan_reach && strength > 0.0f * proportion[one]) {
       const plan_position_t o = plan (scan.origin ());
-      constexpr int segments = 240;
-      const meters_t inner = std::max (0.0f * u::m, r - k_ring_width);
-      const meters_t edge = std::max (0.0f * u::m, r - k_ring_edge);
-      const auto on_ground = [&] (meters_t radius, radians_t a) {
-        const plan_position_t at =
-          o +
-          plan_displacement (radius * libm::cos (a), radius * libm::sin (a));
-        return at_height (
-          at,
-          (ground (meters_value (x_of (at)), meters_value (z_of (at))) +
-           0.08f) *
-            u::m);
+      // A single, feathered crest. The old solid band added the front
+      // twice, blowing out the colour of the grass and the road beneath.
+      // Keep the crest on the radius that reveals finds. Follow the
+      // slope on both sides, without laying another bright disc at r=0.
+      struct Band {
+        meters_t offset;
+        proportion_t light;
       };
+      constexpr Band profile[] { { -2.2f * u::m, {} },
+                                 { -1.16f * u::m, .012f * proportion[one] },
+                                 { -.48f * u::m, .042f * proportion[one] },
+                                 { -.14f * u::m, .12f * proportion[one] },
+                                 { {}, .32f * proportion[one] },
+                                 { .12f * u::m, .075f * proportion[one] },
+                                 { .38f * u::m, {} } };
       constexpr radians_t turn = 2.0f * std::numbers::pi_v<float> * u::rad;
-      position_t p0 = on_ground (inner, 0.0f * u::rad);
-      position_t q0 = on_ground (r, 0.0f * u::rad);
-      position_t e0 = on_ground (edge, 0.0f * u::rad);
-      for (int i = 0; i < segments; ++i) {
-        const radians_t a1 = turn * (i + 1) / segments;
-        const position_t p1 = on_ground (inner, a1);
-        const position_t q1 = on_ground (r, a1);
-        const position_t e1 = on_ground (edge, a1);
-        // The wake, fading back toward the walker...
-        dl.color (k_scan_ink, 0.0f);
-        dl.vertex (p0);
-        dl.color (k_scan_ink, 0.45f * strength);
-        dl.vertex (q0);
-        dl.vertex (q1);
-        dl.color (k_scan_ink, 0.0f);
-        dl.vertex (p0);
-        dl.color (k_scan_ink, 0.45f * strength);
-        dl.vertex (q1);
-        dl.color (k_scan_ink, 0.0f);
-        dl.vertex (p1);
-        // ...and the crisp front.
-        dl.color (k_scan_ink, strength);
-        dl.vertex (e0);
-        dl.vertex (q0);
-        dl.vertex (q1);
-        dl.vertex (e0);
-        dl.vertex (q1);
-        dl.vertex (e1);
-        p0 = p1;
-        q0 = q1;
-        e0 = e1;
+      const int segments =
+        std::clamp (int (std::ceil (4.f * meters_value (r))), 72, 240);
+      const auto slice = [&] (radians_t angle) {
+        const auto dx = libm::cos (angle), dz = libm::sin (angle);
+        std::array<position_t, std::size (profile)> row;
+        for (std::size_t j = 0; j < row.size (); ++j) {
+          const auto radius = std::max (meters_t {}, r + profile[j].offset);
+          const auto at = o + plan_displacement (radius * dx, radius * dz);
+          const auto y =
+            ground (meters_value (x_of (at)), meters_value (z_of (at)));
+          row[j] = at_height (at, (y + .055f) * u::m);
+        }
+        return row;
+      };
+      const auto first = slice (radians_t {});
+      auto before = first;
+      const auto fade = strength.numerical_value_in (one) *
+                        scan_ease ((r / (1.3f * u::m)) * proportion[one])
+                          .numerical_value_in (one);
+      for (int i = 1; i <= segments; ++i) {
+        const auto after = i == segments ? first : slice (turn * i / segments);
+        const auto put = [&] (const auto& row, std::size_t j) {
+          dl.color (k_scan_ink, profile[j].light * fade);
+          dl.vertex (row[j]);
+        };
+        for (std::size_t j = 1; j < after.size (); ++j) {
+          put (before, j - 1);
+          put (before, j);
+          put (after, j);
+          put (before, j - 1);
+          put (after, j);
+          put (after, j - 1);
+        }
+        before = after;
       }
     }
 
@@ -346,7 +348,7 @@ namespace moppe::game {
     if (!m_scan.showing (now))
       return;
     m_scan.refresh (mushrooms);
-    m_dl.clear ();
+    m_dl.clear (m_scan.origin ());
     draw_scan_glow (m_dl, m_scan, now, eye, ground);
     r.draw_list (m_dl, 0);
   }

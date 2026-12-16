@@ -47,19 +47,20 @@ namespace moppe::game {
     };
 
     // Match the solver and hand prop used by render_walker.
-    position_t catch_at (const GameSession& session, Footing footing) {
+    displacement_t
+    catch_at (const GameSession& session, Footing footing, Track& track) {
       auto time =
         seconds (float (seconds_into_play (session.logic ().m_total_time)));
       auto local = on_foot_pose (session, time);
-      const auto root = local.position;
+      track.origin = local.position;
       if (!local.rod)
-        return root;
+        return {};
       local.position = {};
-      local.rod->water -= root.delta_from_zero ();
-      footing.origin = root;
+      local.rod->water -= track.origin.delta_from_zero ();
+      footing.origin = track.origin;
       const auto avatar = pose_avatar (
         local, time, session.logic ().m_basket.total () > 0, footing);
-      return line_end (avatar, *local.rod) + root.delta_from_zero ();
+      return line_end (avatar, *local.rod) - position_t {};
     }
   }
 
@@ -136,10 +137,12 @@ namespace moppe::game {
       break;
     case wait: {
       const auto w = phase (10.f * u::s);
-      run (track.at ((3.55f - 2.8f * w) * u::m,
-                     (.55f + .8f * w) * u::m,
-                     (7.5f - 3.35f * w) * u::m),
-           track.at (.35f * u::m, 1.31f * u::m, .43f * u::m),
+      // Stay off the rod's axis. Looking straight along the line would
+      // draw the shaft across the angler's eyes as we come closer.
+      run (track.at ((5.24f - 1.90f * w) * u::m,
+                     (.75f + .48f * w) * u::m,
+                     (6.2f - 3.5f * w) * u::m),
+           track.at (.13f * u::m, 1.18f * u::m, (tall ? .25f : .52f) * u::m),
            (23.f - 2.f * w) * u::deg,
            8.f * u::pt);
       break;
@@ -190,21 +193,32 @@ namespace moppe::game {
       // hook through the full lift moves a camera several metres in half
       // a second and sweeps it straight into the branches overhead.
       const auto w =
-        band (.83f * u::s, 2.19f * u::s, t).numerical_value_in (one);
-      const auto hook = catch_at (
-        session (), { .surface = &surface (), .obstacles = &m_trunk_field });
-      const auto end = quantity_cast<isq::displacement> (hook - track.origin);
-      const auto wide = track.at (-2.82f * u::m, 1.99f * u::m, 4.36f * u::m);
+        band (.64f * u::s, 2.06f * u::s, t).numerical_value_in (one);
+      // Match the near bank in the previous wide shot. Slow down as
+      // the lens approaches the fish, which fills more of the frame.
+      const auto push = w * (1.84f - .84f * w);
+      const auto end =
+        catch_at (session (),
+                  { .surface = &surface (), .obstacles = &m_trunk_field },
+                  track);
+      const auto wide = track.at (3.17f * u::m, 1.99f * u::m, 4.36f * u::m);
+      // Keep the angler in the soft background on the other side of
+      // the frame from the fish. A phone has less room between them.
+      // Pull back for a long pike so its tail stays in view too.
+      const auto scale = std::max (
+        1.f, (line.fish.length / (.175f * u::m)).numerical_value_in (one));
       const auto close =
-        end + track.at (-.69f * u::m, .23f * u::m, .76f * u::m);
+        end + track.at ((tall ? .3f : .43f) * u::m, .054f * u::m, .79f * u::m) *
+                scale;
       const auto raise = track.at (.1f * u::m, 1.97f * u::m, 1.67f * u::m);
-      const auto prize =
-        end + track.at (.054f * u::m, -.55f * line.fish.length, {});
-      run (wide + (close - wide) * w,
-           raise + (prize - raise) * w,
+      const auto prize = end + track.at ((tall ? .075f : .13f) * scale * u::m,
+                                         -.55f * line.fish.length,
+                                         -.055f * scale * u::m);
+      run (wide + (close - wide) * push,
+           raise + (prize - raise) * push,
            (55.f - 30.f * w) * u::deg,
            (6.f + 5.f * w) * u::pt,
-           -.05f * u::m);
+           -.08f * scale * u::m);
       break;
     }
     case departure: {
@@ -344,8 +358,9 @@ namespace moppe::game {
                 unit_direction (Vec3 (libm::cos (yaw), 0, libm::sin (yaw))) };
       const auto motion =
         pan_motion (seconds_between (now, pan.since), pan.turn_at);
-      const auto lift =
-        .015f * u::m + .63f * motion.lift + .46f * motion.flight;
+      // Leave headroom for the flip. Keep the dolly on the smooth lift
+      // of the pan, even at the instant the food is caught.
+      const auto lift = .030f * u::m + .63f * motion.lift;
       const auto aim = track.at ({}, lift, .025f * u::m);
       if (shot == skillet) {
         const auto w = phase (4.35f * u::s);
@@ -370,9 +385,9 @@ namespace moppe::game {
       break;
     }
     case supper:
-      run (track.at (-1.46f * u::m, 1.45f * u::m, 1.5f * u::m),
-           track.at ({}, 1.46f * u::m, .05f * u::m),
-           26.f * u::deg,
+      run (track.at (-2.14f * u::m, 1.27f * u::m, 1.6f * u::m),
+           track.at ({}, 1.34f * u::m, .19f * u::m),
+           31.f * u::deg,
            10.f * u::pt,
            -.16f * u::m);
       break;
@@ -424,10 +439,10 @@ namespace moppe::game {
              4.f * u::pt);
       } else {
         const auto w = phase (6.5f * u::s);
-        run (track.at ((-.97f + 1.7f * w) * u::m,
-                       (.15f - .33f * w) * u::m,
-                       (3.f - .63f * w) * u::m),
-             track.at ({}, -.38f * u::m, {}),
+        run (track.at ((-1.42f + 1.96f * w) * u::m,
+                       (.64f - .54f * w) * u::m,
+                       (3.78f - 1.24f * w) * u::m),
+             track.at ({}, (-.38f - .19f * w) * u::m, (.39f - .39f * w) * u::m),
              43.f * u::deg,
              7.f * u::pt);
       }
