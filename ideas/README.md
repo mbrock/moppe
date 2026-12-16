@@ -4,6 +4,8 @@ This directory holds design essays and speculative directions for Moppe.
 They are useful context, not descriptions of implemented behavior or a
 committed roadmap.
 
+- [The second bowl](second-bowl/index.html) is an illustrated proposal.
+  Spend an evening by the ferry and compare two ways to start a world.
 - `orientation.md` gives one interpretation of the project's character.
 - `after-the-bend.md` asks how long a turn lasts in the rider's body.
   Two short films try the Alexander Technique on the motocross rig.

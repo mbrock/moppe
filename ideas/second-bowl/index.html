@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en" data-scene="arrival">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#122a2a">
+  <title>The second bowl · A Moppe proposal</title>
+  <link rel="preload" href="hero.webp" as="image">
+  <link rel="stylesheet" href="story.css">
+  <script defer src="story.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="#arrival" aria-label="The second bowl, cover">
+      <svg viewBox="0 0 42 36" aria-hidden="true" class="mark">
+        <path d="M3 19h36M4 23h34M7 27h28M11 31h20M16 35h10"/>
+        <path d="M10 15a11 11 0 0 1 22 0Z" fill="currentColor" stroke="none"/>
+      </svg>Moppe
+    </a>
+    <span class="edition">Field proposal &nbsp; Nº 01</span>
+    <div class="grow"></div>
+    <button id="speech" aria-pressed="false"
+            title="Try the choices without words">
+      <svg viewBox="0 0 28 28" aria-hidden="true">
+        <rect x="3" y="6" width="22" height="16" rx="3"/>
+        <path d="M8 11h12M8 15h7M8 18h5" class="copy"/>
+        <path d="m6 19 6-7 4 5 2-2 4 4M20 10h.1" class="land"/>
+      </svg><span>Pictures only</span>
+    </button>
+    <button id="contents" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1"/>
+        <rect x="14" y="3" width="7" height="7" rx="1"/>
+        <rect x="3" y="14" width="7" height="7" rx="1"/>
+        <rect x="14" y="14" width="7" height="7" rx="1"/>
+      </svg><span>Plates</span>
+    </button>
+  </header>
+  <main>
+    <section class="page" aria-label="An illustrated evening">
+      <div id="view">
+        <div id="picture">
+          <img id="image" src="hero.webp" fetchpriority="high"
+               alt="A hiker at the bend in a path to a red hut and a yellow ferry.">
+          <div class="heat"></div>
+          <div class="edges"></div>
+          <div id="spots" class="actions"></div>
+          <div class="credit">Concept painting</div>
+          <div id="weather" aria-live="polite"></div>
+        </div>
+        <div class="title">
+          <span class="kicker">An evening in northern Sweden</span>
+          <h1>The second<br>bowl</h1>
+          <p>You've just missed the ferry.<br>Someone has left the light on.</p>
+          <a class="gold" href="#fork">Walk down
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12h17m-7-7 7 7-7 7"/>
+            </svg>
+          </a>
+        </div>
+      </div>
+      <article id="text" hidden>
+        <div class="heading">
+          <span id="when" class="kicker"></span>
+          <h2 id="line"></h2>
+        </div>
+        <div class="reading">
+          <p id="prose"></p>
+          <p id="response" role="status"></p>
+        </div>
+        <div id="choices" class="actions"></div>
+      </article>
+    </section>
+    <section id="bets" hidden aria-labelledby="stakes">
+      <div class="summary">
+        <span class="kicker">A proposal for play</span>
+        <h2 id="stakes">What would you<br>go back for?</h2>
+        <p>I'd love to hear someone say, “Can we go back to that little
+        red place? I left a bowl there.”</p>
+        <p>The real test comes on the second visit.
+        See if a child can find the place by the bend and the birches,
+        with all the markers off.</p>
+      </div>
+      <div class="ranking">
+        <div><strong>01</strong><section><h3>Build first</h3>
+          <p>One shore, one working sauna, one meal for two.
+          Give every action a picture and a sound. Let someone else use
+          the heat you leave behind.</p></section></div>
+        <div><strong>02</strong><section><h3>Make tomorrow different</h3>
+          <p>A familiar face, an empty wood rack, a bowl returned.
+          Let a friend borrow the moped. Let a player leave a small thing
+          for someone who visits later.</p></section></div>
+        <div><strong>03</strong><section><h3>Grow outwards</h3>
+          <p>Follow the ferry to a second shore. A bus waits there.
+          A worn shortcut gives you a reason to walk it next time.
+          Deeper sleep, hunger and weather can follow once the place
+          feels worth staying in.</p></section></div>
+        <details>
+          <summary>How the world writes the story</summary>
+          <p>Water narrows. A ferry crosses there. People wait.
+          The waiting makes a bench useful. Now the bench wants a roof.
+          Put the sauna where rock meets deep water, and let the walk
+          to the jetty wear a line through the grass.</p>
+          <p>In the engine, fire and ferry keep their own time.
+          A visitor may arrive while you cook. A story can listen for
+          that meeting without holding the boat. Keep a small record of
+          what changed at this landing, keyed to its place in this world.</p>
+          <nav class="sources" aria-label="Design essays">
+            <a href="https://mbrock.github.io/moppe/ideas/second-author.html">The second author</a>
+            <a href="https://mbrock.github.io/moppe/ideas/tending-the-world.html">Tending the world</a>
+            <a href="https://mbrock.github.io/moppe/ideas/world-as-lab.html">World as lab</a>
+            <a href="https://mbrock.github.io/moppe/ideas/insjo.html">Insjö</a>
+          </nav>
+        </details>
+        <p class="fine">This illustrated proposal uses AI-generated
+        concept art and sound from the sauna prototype. Choices here
+        stay on this page. The two modes, hunger and the visitor are
+        ideas for the game.</p>
+        <button class="gold" id="restart">Begin again</button>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <button id="back" aria-label="Previous plate" title="Previous plate">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>
+    </button>
+    <span id="counter"></span>
+    <nav id="progress" aria-label="Jump to a plate"></nav>
+    <button id="notes" aria-haspopup="dialog" hidden>Design notes</button>
+    <button id="next" aria-label="Next plate" title="Next plate">
+      <span></span><svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m10 5 7 7-7 7"/>
+      </svg>
+    </button>
+  </footer>
+  <dialog id="index" aria-labelledby="index-title">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <h2 id="index-title">The second bowl</h2>
+    <nav></nav>
+  </dialog>
+  <dialog id="note" aria-labelledby="note-title">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <span class="kicker">Design note</span>
+    <h2 id="note-title"></h2>
+    <div id="explain"></div>
+  </dialog>
+  <noscript><p>This picture book needs JavaScript for the choices.
+    <a href="winter.webp">See the landing in winter</a>.</p></noscript>
+</body>
+</html>

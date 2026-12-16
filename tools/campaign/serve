@@ -321,6 +321,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
             return
         file = FILES.get(path)
+        if path == "/ideas/second-bowl/":
+            file = ROOT / "ideas/second-bowl/index.html"
+        if re.fullmatch(r"/ideas/second-bowl/(index\.html|story\.(css|js)|"
+                        r"[a-z-]+\.(webp|m4a))", path):
+            file = ROOT / path[1:]
         if re.fullmatch(r"/media/[a-zA-Z0-9_-]+\.(jpg|png|mp4|webm|webp)", path):
             file = JOURNAL / path[1:]
         if not file or file.is_symlink() or not file.is_file():

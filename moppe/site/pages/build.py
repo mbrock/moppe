@@ -104,12 +104,12 @@ def render(doc, group):
     return f'<a href="{doc.with_suffix(".html")}">{escape(title)}<small>{doc}</small></a>'
 
 
-# Keep the two interactive comparisons intact alongside their essays.
+# Keep the interactive galleries and picture book beside their essays.
 for path in files:
     if path in docs or path.is_symlink():
         continue
     if path.parts[0] in ('fonts', 'screenshots') or path.parts[:2] in (
-            ('docs', 'landscapes'), ('docs', 'light')):
+            ('docs', 'landscapes'), ('docs', 'light'), ('ideas', 'second-bowl')):
         copy(path)
 for gallery in (out / 'docs/landscapes/index.html', out / 'docs/light/index.html'):
     gallery.write_text(gallery.read_text().replace('README.md', 'README.html'))
