@@ -159,12 +159,14 @@ and exchange their starting poses at tick zero.
 
 ### Which rules belong together?
 
-The [trail](../atelier/flight/trail.cc) runs a behavioral game at 120 Hz.
-Each tick offers ordinary movement. Jump has priority. Swimming vetoes
-jump and offers a stroke. Exactly one action drives Moppe's capsule and
-gait. The [ground probe](../atelier/flight/path.cc) samples the same
-two-metre grid and diagonal used by the innermost rendered pages. A
-completed pose drives the camera and the outgoing radio rule.
+The [trail](../atelier/flight/trail.cc) advances the game's
+[Walker](../moppe/game/walker.cc) at 120 Hz. Both programs submit the
+same contact, water, gear and control facts to its NXT rules. A jump has
+priority. Losing the ice vetoes skates but still permits a jump in boots.
+Swimming vetoes both and offers a stroke. Exactly one action drives the
+capsule and gait. The [ground probe](../atelier/flight/path.cc) samples
+the same two-metre grid and diagonal used by the innermost rendered pages.
+A completed pose drives the camera and, in a duet, the radio rule.
 
 Packet receipt is a delayed request. Its [buffer loan](buffer-ownership.md)
 can wait behind the clock rule until a tick lets it through. An early

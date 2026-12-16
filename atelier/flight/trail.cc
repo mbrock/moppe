@@ -9,13 +9,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
 namespace moppe::flight {
   namespace {
     constexpr seconds_t step = (1.f / Trail::frequency) * u::s;
-    enum class Action { tick, move, jump, swim, posed, packet };
+    enum class Action { tick, posed, packet };
 
     struct Decision {
       Action action;
@@ -28,14 +29,6 @@ namespace moppe::flight {
 
     using Rule = nxtrt::bthread<Decision>;
     using Point = nxtrt::sync_spec<Decision>;
-
-    bool is_tick (const Decision& e) {
-      return e == Action::tick;
-    }
-
-    bool motion (const Decision& e) {
-      return e == Action::move || e == Action::jump || e == Action::swim;
-    }
 
     direction_t ahead (heading_t heading) {
       const auto a = heading.numerical_value_in (u::rad);
@@ -63,7 +56,6 @@ namespace moppe::flight {
     game::Walker player;
     std::array<game::WalkerPose, 2> poses {};
     Steps counts;
-    Controls keys;
     double remainder = 0;
     bool pending_jump = false, companion = false, second = false;
     bool shared_clock;
@@ -72,7 +64,7 @@ namespace moppe::flight {
 
     nxtrt::inbox<Decision> ready;
     Reactor reactor;
-    runtime::Process process;
+    std::optional<runtime::Process> process;
 
     Run (mov::WalkingGround field,
          plan_position_t at,
@@ -80,15 +72,17 @@ namespace moppe::flight {
          std::optional<Peer> peer)
         : ground (std::move (field)), sea (view.sea), start (view.time),
           yaw (view.yaw), shared_clock (peer && peer->shared_clock),
-          radio (peer ? std::make_unique<Radio> (*peer) : nullptr),
-          process (reactor, [this] { return play (); }) {
+          radio (peer ? std::make_unique<Radio> (*peer) : nullptr) {
       const auto height = std::max (ground.height (at), sea - 1.28f * u::m);
       second = peer && peer->second;
       follow = height;
       player.spawn (at_height (at, height), ahead (yaw));
       poses[0] = game::walker_pose (player, pitch);
       introduce ();
-      process.require_running ();
+      if (radio) {
+        process.emplace (reactor, [this] { return play (); });
+        process->require_running ();
+      }
     }
 
     // Two hosts starting together can publish their initial stance at
@@ -118,9 +112,13 @@ namespace moppe::flight {
                              return e.action == Action::packet && !arriving ();
                            },
                          .exec = ready.receive () };
-        co_yield Point { .wait = [] (const Decision& e) {
-          return e == Action::posed;
-        } };
+        // Give any released packets priority over publishing this pose.
+        co_yield Action::posed;
+        ++counts.ticks;
+        if (counts.ticks % (frequency / 30) == 0 &&
+            radio->send (counts.ticks, poses[0]))
+          ++counts.sent;
+        play_back ();
       }
     }
 
@@ -140,91 +138,44 @@ namespace moppe::flight {
       }
     }
 
-    Rule exchange () {
-      for (;;) {
-        co_yield Point { .wait = [] (const Decision& e) {
-          return e == Action::posed;
-        } };
-        if (counts.ticks % (frequency / 30) == 0 &&
-            radio->send (counts.ticks, poses[0]))
-          ++counts.sent;
-        play_back ();
-      }
-    }
-
-    Rule jump () {
-      for (;;) {
-        co_yield Point { .wait = is_tick };
-        if (keys.jump)
-          co_yield Point { .post = { Action::jump }, .wait = motion };
-      }
-    }
-
-    Rule water () {
-      for (;;) {
-        co_yield Point { .wait = is_tick };
-        if (player.swimming ())
-          co_yield Point { .post = { Action::swim },
-                           .halt = [] (const Decision& e) {
-                             return e == Action::jump;
-                           } };
-      }
-    }
-
-    Rule walk () {
-      for (;;) {
-        co_yield Point { .wait = is_tick };
-        // One and only one action spends a tick. The mover owns grace
-        // periods, landing and stance. A blocked jump cannot leak into
-        // the next tick as a fresh input.
-        const auto choice =
-          co_yield Point { .post = { Action::move }, .wait = motion };
-        const auto state = player.state ();
-        player.turn_by (game::yaw_between (ahead (yaw), player.heading ()));
-        player.set_walk (keys.forward);
-        player.set_strafe (-keys.right);
-        player.set_run (keys.run);
-        if (choice == Action::jump)
-          player.jump ();
-        if (choice == Action::swim)
-          ++counts.strokes;
-        const auto depth = sea - y_of (player.position ());
-        player.advance (step, ground, depth, nullptr, nullptr, keys.lift);
-        if (state.body.grounded && !player.grounded () &&
-            y_of (player.velocity ()) > speed_t {} && !player.swimming ())
-          ++counts.jumps;
-        if (!state.body.grounded && player.grounded ())
-          ++counts.landings;
-        poses[0] = game::walker_pose (player, pitch);
-        // Follow changes of grade. Keep most of a jump in the picture
-        // instead of moving the camera with the soles of the boots.
-        const auto feet = poses[0].position;
-        const auto lift =
-          player.grounded () || player.swimming ()
-            ? meters_t {}
-            : std::clamp (y_of (feet) - ground.height (plan (feet)),
-                          meters_t {},
-                          .94f * u::m);
-        const auto target = y_of (feet) - .61f * lift;
-        follow +=
-          (target - follow) * (1.f - std::exp (-seconds_value (step) * 13.f));
-        follow = std::clamp (
-          follow, y_of (feet) - .79f * u::m, y_of (feet) + .42f * u::m);
-        ++counts.ticks;
-        co_yield Action::posed;
-      }
+    void walk (const Controls& keys) {
+      const bool grounded = player.grounded ();
+      player.turn_by (game::yaw_between (ahead (yaw), player.heading ()));
+      player.set_walk (keys.forward);
+      player.set_strafe (-keys.right);
+      player.set_run (keys.run);
+      if (keys.jump)
+        player.jump ();
+      const auto depth = sea - y_of (player.position ());
+      player.advance (step, ground, depth, nullptr, nullptr, keys.lift);
+      if (player.swimming ())
+        ++counts.strokes;
+      if (grounded && !player.grounded () &&
+          y_of (player.velocity ()) > speed_t {} && !player.swimming ())
+        ++counts.jumps;
+      if (!grounded && player.grounded ())
+        ++counts.landings;
+      poses[0] = game::walker_pose (player, pitch);
+      // Follow changes of grade. Keep most of a jump in the picture
+      // instead of moving the camera with the soles of the boots.
+      const auto feet = poses[0].position;
+      const auto lift =
+        player.grounded () || player.swimming ()
+          ? meters_t {}
+          : std::clamp (y_of (feet) - ground.height (plan (feet)),
+                        meters_t {},
+                        .94f * u::m);
+      const auto target = y_of (feet) - .61f * lift;
+      follow +=
+        (target - follow) * (1.f - std::exp (-seconds_value (step) * 13.f));
+      follow = std::clamp (
+        follow, y_of (feet) - .79f * u::m, y_of (feet) + .42f * u::m);
     }
 
     nxtrt::task<void> play () {
       nxtrt::game<Decision> game;
-      if (radio) {
-        game.add (collect (), 3);
-        game.add (exchange ());
-      }
+      game.add (collect (), 1);
       game.add (clock ());
-      game.add (jump (), 2);
-      game.add (water (), 1);
-      game.add (walk ());
       return game.run ();
     }
 
@@ -241,23 +192,27 @@ namespace moppe::flight {
       look (controls);
       pending_jump |= controls.jump;
       remainder += static_cast<double> (seconds_value (dt)) * frequency;
-      if (radio && remainder < 1.0) {
-        process.require_running ();
-      }
+      if (process && remainder < 1.0)
+        process->require_running ();
       while (remainder >= 1.0) {
         remainder -= 1.0;
-        keys = controls;
+        auto keys = controls;
         keys.jump = std::exchange (pending_jump, false);
         if (scripted) {
           keys = demonstration (counts.ticks + (second ? 18 : 0));
           look (keys);
         }
+        walk (keys);
+        if (!process) {
+          ++counts.ticks;
+          continue;
+        }
         const auto before = counts.ticks;
         if (!ready.try_send (Action::tick))
           throw std::logic_error ("Unconsumed trail tick");
-        process.require_running ();
+        process->require_running ();
         if (counts.ticks != before + 1)
-          throw std::logic_error ("Expected one movement per tick");
+          throw std::logic_error ("Expected one radio exchange per tick");
       }
     }
 

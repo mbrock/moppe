@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace moppe {
   namespace game {
@@ -153,6 +154,9 @@ namespace moppe {
       };
 
       Walker ();
+      ~Walker ();
+      Walker (Walker&&) noexcept;
+      Walker& operator= (Walker&&) noexcept;
 
       State state () const;
       void restore (const State& state);
@@ -286,6 +290,8 @@ namespace moppe {
                         const velocity_t& delta,
                         radians_per_second_t turn_change);
 
+      struct Locomotion;
+      std::unique_ptr<Locomotion> m_locomotion;
       mov::Character m_body;
       direction_t m_heading;
       control_signal_t m_turn, m_walk, m_strafe;

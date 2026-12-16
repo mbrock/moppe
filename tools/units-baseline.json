@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 97.5,
       "files": 125,
-      "typed": 6143,
+      "typed": 6145,
       "raw_float": 50,
       "raw_vector": 109,
       "escapes": 3116
@@ -67,7 +67,7 @@
     },
     "Other game code": {
       "share": null,
-      "files": 5,
+      "files": 6,
       "typed": 0,
       "raw_float": 0,
       "raw_vector": 0,
@@ -106,9 +106,9 @@
       "escapes": 410
     },
     "Roads & trails": {
-      "share": 94.5,
+      "share": 94.6,
       "files": 15,
-      "typed": 2077,
+      "typed": 2082,
       "raw_float": 103,
       "raw_vector": 17,
       "escapes": 419
@@ -123,7 +123,7 @@
     },
     "Tests": {
       "share": 61.2,
-      "files": 111,
+      "files": 112,
       "typed": 1775,
       "raw_float": 893,
       "raw_vector": 234,
@@ -132,7 +132,7 @@
     "Vehicles & on-foot body": {
       "share": 90.5,
       "files": 56,
-      "typed": 3914,
+      "typed": 3923,
       "raw_float": 92,
       "raw_vector": 320,
       "escapes": 1451

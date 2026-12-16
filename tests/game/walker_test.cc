@@ -1007,6 +1007,46 @@ namespace {
   };
 }
 
+MOPPE_TEST (walker_settles_skates_jump_and_water_on_the_same_contact) {
+  SkatingLake lake;
+  auto& player = lake.skater;
+  MOPPE_CHECK (player.put_on_skates (lake.surface));
+  const auto step = seconds (walker_test_step);
+  player.jump ();
+  const auto takeoff = player.state ();
+
+  // Losing the ice vetoes the blades. A jump in boots is still possible.
+  mov::WalkingGround bank (lake.surface);
+  bank.ice = {};
+  player.advance (step, bank, {});
+  MOPPE_CHECK (!player.on_runners () && !player.grounded ());
+  MOPPE_CHECK (y_of (player.velocity ()) > speed_t {});
+
+  // Replaying the same press into deep water vetoes the jump as well.
+  player.restore (takeoff);
+  player.advance (step, bank, 1.5f * u::m, nullptr, nullptr, sig (-1));
+  MOPPE_CHECK (!player.on_runners () && player.submerged ());
+  MOPPE_CHECK (!player.state ().jump_request);
+  MOPPE_CHECK (player.state ().body.jump_buffer == seconds_t {});
+  const auto dive = player.state ();
+  for (int i = 0; i < 2; ++i) {
+    player.restore (dive);
+    player.advance (step, bank, 1.5f * u::m);
+    MOPPE_CHECK (player.submerged ());
+    player.advance (step, bank, 1.28f * u::m);
+    MOPPE_CHECK (player.swimming () && !player.submerged ());
+    player.advance (step, bank, {});
+    MOPPE_CHECK (!player.swimming ());
+    MOPPE_CHECK (player.state ().body.jump_buffer == seconds_t {});
+  }
+
+  // With the ice restored the original bid can still win on blades.
+  player.restore (takeoff);
+  player.advance (step, lake.surface, {});
+  MOPPE_CHECK (player.skating () && !player.grounded ());
+  MOPPE_CHECK (y_of (player.velocity ()) > speed_t {});
+}
+
 MOPPE_TEST (skates_need_solid_ice_and_come_off_on_land) {
   SkatingLake lake;
   auto& w = lake.skater;

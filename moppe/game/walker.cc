@@ -1,5 +1,6 @@
 #include <moppe/game/walker.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/runtime/decision.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -261,6 +262,94 @@ namespace moppe {
       return std::clamp (1.f + scalar_value (t * rate), 0.f, 1.f) *
              proportion[one];
     }
+
+    // Each turn uses the current contact, including on the very first
+    // step into water. The checkpoint holds the swimming and snow history.
+    // These rules remember no outcome from the preceding turn.
+    struct Walker::Locomotion {
+      struct Contact {
+        Swim swim;
+        Runners::Kind gear;
+        bool jump, tethered, grounded, ice;
+        seconds_t bare;
+        meters_t depth;
+        control_signal_t lift;
+        bool operator== (const Contact&) const = default;
+      };
+
+      struct Move {
+        Swim swim = Swim::none;
+        Runners::Kind gear = Runners::boots;
+        bool jump = false;
+        bool operator== (const Move&) const = default;
+      };
+
+      using Step = runtime::Decision<Contact, Move>;
+
+      static Step::Rule stride (bool jump) {
+        for (;;) {
+          const auto c = std::get<Contact> (co_yield Step::begin ());
+          if (jump && !c.jump)
+            continue;
+          // Leaving the ice can take the blades off on the very step
+          // of a jump. The same push in boots is still eligible.
+          auto bid = Step::offer ({ .gear = c.gear, .jump = jump });
+          if (c.gear != Runners::boots)
+            bid.post.push_back (Move { .jump = jump });
+          co_yield std::move (bid);
+        }
+      }
+
+      static Step::Rule winter () {
+        for (;;) {
+          const auto c = std::get<Contact> (co_yield Step::begin ());
+          if (c.gear == Runners::boots)
+            continue;
+          const bool unsuitable =
+            c.gear == Runners::skates
+              ? !c.ice
+              : c.ice || c.depth > .08f * u::m || c.bare > .58f * u::s;
+          if (c.tethered || (c.grounded && unsuitable))
+            co_yield Step::veto (
+              [] (const Move& m) { return m.gear != Runners::boots; });
+        }
+      }
+
+      static Step::Rule water () {
+        for (;;) {
+          const auto c = std::get<Contact> (co_yield Step::begin ());
+          // Enter deeper than we leave. A passing trough is not a shore.
+          if (c.swim == Swim::none
+                ? c.depth < swim::enter_depth
+                : c.depth <= meters_t {} ||
+                    (c.grounded && c.depth < swim::leave_depth))
+            continue;
+          const bool dive = c.lift < swim::dive_input ||
+                            (c.swim == Swim::submerged &&
+                             c.depth > swim::waterline + swim::surface_margin);
+          auto stroke =
+            Step::veto ([] (const Move& m) { return m.swim == Swim::none; });
+          stroke.post.push_back (
+            Move { dive ? Swim::submerged : Swim::surface });
+          co_yield std::move (stroke);
+        }
+      }
+
+      static Step::Game rules () {
+        Step::Game game;
+        game.add (stride (true), 1);
+        game.add (stride (false));
+        game.add (winter ());
+        game.add (water ());
+        return game;
+      }
+
+      Step step { rules () };
+    };
+
+    Walker::~Walker () = default;
+    Walker::Walker (Walker&&) noexcept = default;
+    Walker& Walker::operator= (Walker&&) noexcept = default;
 
     Walker::Walker ()
         : m_heading (unit_direction (Vec3 (0, 0, 1))), m_turn {}, m_walk {},
@@ -555,25 +644,27 @@ namespace moppe {
           direction_value (m_heading), Vec3 (0, 1, 0), rate * dt));
       }
 
-      // A brisk walk, or a run with Shift held; wading slows either.
       const position_t feet = position ();
-      // Strike out at chest depth; stand again when the bed takes the
-      // feet in shallower water. A passing trough is not a shore.
-      if (!swimming () && depth >= swim::enter_depth)
-        m_swim = Swim::surface;
-      else if (depth <= 0.0f * u::m ||
-               (m_body.grounded () && depth < swim::leave_depth))
-        m_swim = Swim::none;
-      if (on_runners () && (swimming () || m_tethered))
-        stow_runners ();
-      if (skiing () && grounded ()) {
+      if (skiing () && grounded ())
         m_runners.bare =
           snow < .16f * proportion[one] ? m_runners.bare + dt : seconds_t {};
-        if (depth > .08f * u::m || m_runners.bare > .58f * u::s ||
-            can_skate (ground))
-          stow_runners ();
-      } else if (skating () && grounded () && !can_skate (ground))
+      if (!m_locomotion)
+        m_locomotion = std::make_unique<Locomotion> ();
+      const auto move =
+        m_locomotion->step.choose ({ m_swim,
+                                     m_runners.kind,
+                                     m_jump_request,
+                                     m_tethered,
+                                     m_body.grounded (),
+                                     on_runners () && can_skate (ground),
+                                     m_runners.bare,
+                                     depth,
+                                     swim_lift });
+      if (move.gear != m_runners.kind)
         stow_runners ();
+      m_swim = move.swim;
+
+      // A brisk walk, or a run with Shift held. Wading slows either.
       const speed_t speed =
         swimming ()
           ? swim::speed
@@ -642,10 +733,6 @@ namespace moppe {
       }
 
       if (swimming ()) {
-        if (swim_lift < swim::dive_input)
-          m_swim = Swim::submerged;
-        else if (depth <= swim::waterline + swim::surface_margin)
-          m_swim = Swim::surface;
         // Tread at the moving waterline. Once deliberately submerged,
         // neutral holds depth and the rise control brings the head up.
         const speed_t lift =
@@ -662,7 +749,7 @@ namespace moppe {
         wish = skate_velocity (dt);
       const velocity_t before = m_body.velocity ();
       m_body.step (dt,
-                   { wish, m_jump_request, swimming (), skiing () },
+                   { wish, move.jump, swimming (), skiing () },
                    ground,
                    obstacles,
                    gravity_scale);

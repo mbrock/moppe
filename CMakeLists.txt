@@ -805,6 +805,7 @@ endfunction()
 add_library(moppe-nxt STATIC nxt/src/nxtrt/format.cpp)
 target_include_directories(moppe-nxt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
 set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
+  moppe/game/walker.cc
   moppe/game/notebook.cc moppe/game/world_survey.cc moppe/game/game_world.cc
   PROPERTIES
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src"
@@ -849,7 +850,7 @@ moppe_component(moppe-draw moppe/render/draw.cc)
 moppe_component(moppe-hiker ${MOPPE_HIKER_SOURCES})
 # Independently edited pose, customisation and capsule code.
 set_target_properties(moppe-hiker PROPERTIES UNITY_BUILD OFF)
-target_link_libraries(moppe-hiker PUBLIC moppe-draw)
+target_link_libraries(moppe-hiker PUBLIC moppe-draw PRIVATE moppe-nxt)
 moppe_component(moppe-render ${MOPPE_RENDER_SOURCES})
 target_link_libraries(moppe-render PUBLIC moppe-draw moppe-surface)
 
@@ -1216,7 +1217,8 @@ endif()
 # The rules can also run headless, without game assets, SDL or a GPU.
 if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
   add_library(moppe-runtime-checks OBJECT EXCLUDE_FROM_ALL
-    tests/test_main.cc tests/runtime/process_test.cc tests/render/frames_test.cc)
+    tests/test_main.cc tests/runtime/decision_test.cc
+    tests/runtime/process_test.cc tests/render/frames_test.cc)
   target_include_directories(moppe-runtime-checks PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
   target_link_libraries(moppe-runtime-checks PUBLIC moppe-frames)

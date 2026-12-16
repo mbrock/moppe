@@ -17,6 +17,10 @@ namespace moppe::runtime {
     explicit Process (Factory&& entry)
         : m_root (m_deck, std::forward<Factory> (entry)) {}
 
+    template <class Factory>
+    Process (nxtrt::deck_task_storage_ref storage, Factory&& entry)
+        : m_deck (storage), m_root (m_deck, std::forward<Factory> (entry)) {}
+
     template <class Service, class Factory>
     Process (Service& service, Factory&& entry)
         : m_deck (&service), m_root (m_deck, std::forward<Factory> (entry)) {
