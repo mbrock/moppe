@@ -7,9 +7,10 @@ the flight shaders recompiles the embedded stages and relinks this
 app without building the world renderer or any generated vehicle models.
 
 Fly the valley with **WASD**, **Q/E** for down/up, **Shift** to accelerate,
-and arrows or a left drag to look. **Space** pauses the clock. **R** returns
-to the tour. **1**, **2**, **3** change the maximum number of outstanding
-submissions while flying. **Esc** exits.
+and arrows or a left drag to look. **F** lands or takes off. **P** pauses
+the clock, as does **Space** in flight. **R** returns to the tour.
+**1**, **2**, **3** change the maximum number of outstanding submissions
+while flying or walking. **Esc** exits.
 
 ```sh
 cmake --build build --target atelier-flight atelier-flight-tests
@@ -93,6 +94,64 @@ The vertex shader interpolates two received maps. The camera can lag
 the solver and never extrapolates an unseen step. The final field moves
 to independent storage, so the survey and all its loans can disappear
 while the flight continues.
+
+## Bring the flight down to ground level
+
+Press **F** to find a bank below the camera. **WASD** moves the hiker,
+**Shift** runs and **Space** jumps. In deep water **Q** dives and **E**
+or **Space** rises. Use the same arrows or mouse drag to turn. Press
+**G** while walking to start the next seed on foot.
+
+```sh
+make flight FLIGHT_ARGS="--walk"
+make flight FLIGHT_ARGS="--resolution 512 --duet"
+./build/atelier-flight --duet --start 2.45 --capture /tmp/jump.png
+./build/atelier-flight --duet --frames 361 --limit 1 --capture /tmp/bank.png
+```
+
+In scripted runs, `--walk` follows a repeatable walk, run, jump and turn.
+`--start` advances the simulation to the requested point. The last example
+ends at tick 720, six seconds into the walk. The shadow, reflection and
+main passes all use a single deformation of each hiker per frame.
+
+`--duet` runs a second host here with its own walker, deck and socket.
+The second walker follows a script even when you take the controls.
+For two independent processes on **the same computer**, use separate
+terminals with opposite ports and identical terrain options.
+
+```sh
+./build/atelier-flight --pair 30211:30212
+./build/atelier-flight --pair 30212:30211
+```
+
+This is a two-player pose experiment on IPv4 loopback. The main game's
+discovery, relay, vehicle protocol and shared world state stay separate.
+Each host sends 30 reports a second. Only the paired port and the same
+landscape fingerprint can supply a pose. Playback interpolates at a
+50 ms delay on the sender's clock and expires after one second of
+simulation silence. The two scripted hosts also share a time origin
+and exchange their starting poses at tick zero.
+
+### Which rules belong together?
+
+The [trail](../atelier/flight/trail.cc) runs a behavioral game at 120 Hz.
+Each tick offers ordinary movement. Jump has priority. Swimming vetoes
+jump and offers a stroke. Exactly one action drives Moppe's capsule and
+gait. The [ground probe](../atelier/flight/path.cc) samples the same
+two-metre grid and diagonal used by the innermost rendered pages. A
+completed pose drives the camera and the outgoing radio rule.
+
+Packet receipt is a delayed request. Its [buffer loan](buffer-ownership.md)
+can wait behind the clock rule until a tick lets it through. An early
+packet cannot move a boot halfway through recording a frame. A delayed
+frame cannot start an extra simulation step. A test moves delivery times
+relative to the two clocks while checking the reconstructed stride.
+
+Rules that need to veto one another share an event type and a decision.
+A trail, a survey and a frame have different clocks and different reasons
+to stop. The host pumps them side by side and passes settled observations
+between them. Keep these pumps outside the rules themselves. A rule must
+never drive another deck recursively.
 
 ## What makes the fourth frame legal?
 

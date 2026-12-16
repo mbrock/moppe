@@ -72,6 +72,7 @@ and Nix. Then run `make run`. The first launch can take a few minutes to
 generate the land.
 
 For the smaller [Flight Atelier](docs/flight-atelier.md), run `make flight`.
-Fly over a streaming heightfield and change the frame limit with 1, 2 or 3.
+Press **G** to watch the ground form and **F** to land on foot. Try
+`make flight FLIGHT_ARGS="--duet"` to walk with a second local host.
 
 [Other platforms](AGENTS.md#build-commands) · [Engine notes](docs/README.md)

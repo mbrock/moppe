@@ -9,6 +9,9 @@
 #include <memory>
 
 namespace moppe::flight {
+  class Trail;
+  class Hikers;
+
   struct View {
     position_t eye;
     heading_t yaw;
@@ -32,11 +35,13 @@ namespace moppe::flight {
     Scene& operator= (const Scene&) = delete;
 
     void install (Tiles&& tiles);
+    void prepare_walk ();
     void retire (Frame frame);
     void draw (Frame frame,
                const View& view,
                nhal::Texture chart = {},
-               proportion_t opacity = 0.0f * proportion[one]);
+               proportion_t opacity = 0.0f * proportion[one],
+               const Trail* trail = nullptr);
     Drawing stats () const {
       return m_stats;
     }
@@ -48,6 +53,7 @@ namespace moppe::flight {
     Tiles m_tiles;
     struct DrawLists;
     std::unique_ptr<DrawLists> m_lists;
+    std::unique_ptr<Hikers> m_hikers;
     Drawing m_stats;
     nhal::Pipeline m_ground, m_light, m_lake, m_sky, m_reveal;
     nhal::Buffer m_atlas, m_indices;

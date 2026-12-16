@@ -1,3 +1,4 @@
+#include <atelier/flight/hikers.hh>
 #include <atelier/flight/scene.hh>
 #include <atelier/flight/shaders.hh>
 
@@ -97,8 +98,10 @@ namespace moppe::flight {
       return { v[0], v[1], v[2], w };
     }
 
-    Uniforms
-    uniforms (const View& view, plan_position_t focus, magnitude_t aspect) {
+    Uniforms uniforms (const View& view,
+                       plan_position_t focus,
+                       magnitude_t aspect,
+                       bool walking) {
       const auto yaw = view.yaw.numerical_value_in (u::rad);
       const auto pitch = view.pitch.numerical_value_in (u::rad);
       const direction_t right =
@@ -112,7 +115,7 @@ namespace moppe::flight {
           cross (direction_value (a), direction_value (b)));
       };
       const direction_t up = perpendicular (forward, right);
-      Uniforms f;
+      Uniforms f {};
       f.set_eye (view.eye, view.time);
       f.set_focus (focus, view.sea);
       f.view_x = vector (direction_value (right),
@@ -144,6 +147,22 @@ namespace moppe::flight {
         direction_value (light) * (-0.25f / meters_value (shadow_radius));
       f.light_z = vector (depth, 0.5f - dot (depth, position_value (centre)));
       f.sun = vector (direction_value (light));
+      if (walking) {
+        constexpr meters_t radius = 8.5f * u::m;
+        const auto origin =
+          position_value (view.eye) + 4.1f * direction_value (forward);
+        const auto near_row = [&] (direction_t axis) {
+          const auto v = direction_value (axis) / meters_value (radius);
+          const auto pixels = Hikers::shadow_side * .5f;
+          return vector (v, -std::round (dot (v, origin) * pixels) / pixels);
+        };
+        f.near_x = near_row (horizontal);
+        f.near_y = near_row (perpendicular (light, horizontal));
+        const auto z =
+          direction_value (light) * (-.25f / meters_value (radius));
+        f.near_z = vector (z, .5f - dot (z, origin));
+        f.sun[3] = 1.f / Hikers::shadow_side;
+      }
       return f;
     }
 
@@ -319,6 +338,11 @@ namespace moppe::flight {
     m_stats = {};
   }
 
+  void Scene::prepare_walk () {
+    if (!m_hikers)
+      m_hikers = std::make_unique<Hikers> (m_device);
+  }
+
   void Scene::retire (Frame frame) {
     m_lists->submitted.collect (frame.serial, [] (const auto&) {});
   }
@@ -326,7 +350,10 @@ namespace moppe::flight {
   void Scene::draw (Frame frame,
                     const View& view,
                     Texture chart,
-                    proportion_t opacity) {
+                    proportion_t opacity,
+                    const Trail* trail) {
+    if (trail && !m_hikers)
+      throw std::logic_error ("Prepare the walkers before acquiring a frame");
     resize ();
     auto& d = m_device;
     const auto eye = plan (view.eye);
@@ -340,8 +367,17 @@ namespace moppe::flight {
       d.copy_to_buffer (m_atlas, page.patch.tile.slot () * page_bytes, tile);
     }
 
-    const auto f = uniforms (
-      view, m_tiles.focus (eye), static_cast<float> (m_width) / m_height * one);
+    auto f = uniforms (view,
+                       m_tiles.focus (eye),
+                       static_cast<float> (m_width) / m_height * one,
+                       trail);
+    if (trail) {
+      const auto feet = m_hikers->prepare (*trail, view.time);
+      f.left_boot = feet[0];
+      f.right_boot = feet[1];
+      f.other_left = feet[2];
+      f.other_right = feet[3];
+    }
     const auto mirror = reflected (f);
     auto writer = m_lists->ranges.try_borrow ();
     if (!writer)
@@ -392,6 +428,15 @@ namespace moppe::flight {
     draw_grid (sun, m_light);
     d.end_render_pass ();
 
+    if (trail) {
+      shadow.depth.texture = m_hikers->shadow ();
+      shadow.label = "Walking shadows";
+      d.begin_render_pass (shadow);
+      d.set_uniforms (0, f);
+      m_hikers->draw (true);
+      d.end_render_pass ();
+    }
+
     const auto draw_view = [&] (Texture target,
                                 Texture depth,
                                 const Uniforms& camera,
@@ -406,7 +451,10 @@ namespace moppe::flight {
       d.set_uniforms (0, camera);
       d.set_texture (0, m_shadows);
       d.set_texture (1, m_weather);
+      d.set_texture (3, trail ? m_hikers->shadow () : m_shadows);
       draw_grid (land, m_ground);
+      if (trail)
+        m_hikers->draw (false);
       if (!reflected && water.count) {
         d.set_texture (2, m_mirror);
         draw_grid (water, m_lake);

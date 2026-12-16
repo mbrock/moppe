@@ -4,6 +4,7 @@
 #include <moppe/terrain/domain.hh>
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <future>
 #include <optional>
@@ -13,7 +14,10 @@
 namespace moppe::flight {
   // A field is immutable and can be sampled by the streaming worker.
   terrain::ElevationField valley ();
-  terrain::ElevationField load_land (const std::filesystem::path& path);
+  terrain::ElevationField load_land (const std::filesystem::path& path,
+                                     std::uint64_t* world = nullptr);
+  std::uint64_t world_id (std::uint64_t heights,
+                          const terrain::TerrainDomain& domain);
   meters_t channel (meters_t z);
 
   // The finest tile spans 64 m. Each ring doubles the lattice spacing.

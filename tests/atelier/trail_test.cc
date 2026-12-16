@@ -5,12 +5,31 @@
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <thread>
 
 namespace moppe::flight::test {
   namespace {
     terrain::SurfaceElevation level (plan_position_t) {
       return terrain::surface_elevation_point (5.0f * u::m);
+    }
+
+    // Let the OS deliver a loopback packet without spending a tick.
+    // Count state transitions rather than assuming a particular poll
+    // will succeed under load.
+    void pump_until (Trail& trail, auto predicate) {
+      const auto limit =
+        std::chrono::steady_clock::now () + std::chrono::milliseconds (500);
+      while (!predicate (trail.steps ())) {
+        MOPPE_CHECK (std::chrono::steady_clock::now () < limit);
+        trail.advance ({}, {});
+        std::this_thread::yield ();
+      }
+    }
+
+    void wait_for_packet (Trail& trail) {
+      pump_until (trail, [] (Steps s) { return s.held == 1; });
     }
   }
 
@@ -120,5 +139,98 @@ namespace moppe::flight::test {
     const game::figure::ScopedStream stream (sink, 0);
     game::figure::draw (dl, k);
     MOPPE_CHECK (sink.meshes == 1 && dl.empty ());
+  }
+
+  MOPPE_TEST (trail_holds_a_loopback_packet_until_the_next_tick) {
+    Trail a (walking_ground (level), {}, {}, Peer { .world = 77 });
+    Trail b (walking_ground (level),
+             plan_position (1.5f * u::m, 0.f * u::m),
+             {},
+             Peer { .remote = a.port (), .world = 77 });
+    a.join (b.port ());
+    constexpr auto tick = (1.f / Trail::frequency) * u::s;
+    a.advance (4 * tick, {});
+    MOPPE_CHECK (a.steps ().sent == 1);
+    // Harvest the real UDP completion, then withhold the simulation clock.
+    // The pending choice owns its bytes across arbitrary render polls.
+    wait_for_packet (b);
+    for (int i = 0; i < 10; ++i)
+      b.advance ({}, {});
+    MOPPE_CHECK (b.steps ().held == 1 && b.steps ().received == 0);
+    MOPPE_CHECK (b.walkers ().size () == 1);
+    b.advance (tick, {});
+    MOPPE_CHECK (b.steps ().held == 0 && b.steps ().received == 1);
+    MOPPE_CHECK (b.walkers ().size () == 2);
+    MOPPE_CHECK (x_of (b.walkers ()[1].position) == 0.f * u::m);
+    // Let both simulations progress, even as the draw cadence changes.
+    // Fix delivery relative to the clocks for this latency measurement.
+    for (int i = 0; i < 105; ++i) {
+      b.tour (2 * tick);
+      if (b.steps ().sent > a.steps ().received)
+        wait_for_packet (a);
+      a.tour (tick);
+      a.tour (tick);
+      if (a.steps ().sent > b.steps ().received)
+        wait_for_packet (b);
+    }
+    MOPPE_CHECK (a.steps ().received == 52 && b.steps ().received == 53);
+    MOPPE_CHECK (a.steps ().rejected == 0 && b.steps ().rejected == 0);
+    MOPPE_CHECK (a.walkers ().size () == 2);
+    const auto behind =
+      z_of (b.walkers ()[0].position) - z_of (a.walkers ()[1].position);
+    MOPPE_CHECK (behind >= meters_t {} && behind < .35f * u::m);
+    b.advance (1.2f * u::s, {});
+    MOPPE_CHECK (b.walkers ().size () == 1);
+    // Close with a held offer on the other side. Its loan must be
+    // dropped before the socket and its storage disappear.
+    wait_for_packet (a);
+  }
+
+  MOPPE_TEST (trail_discards_another_world_and_continues_walking) {
+    Trail a (walking_ground (level), {}, {}, Peer { .world = 1 });
+    Trail b (
+      walking_ground (level), {}, {}, Peer { .remote = a.port (), .world = 2 });
+    a.join (b.port ());
+    a.advance (.04f * u::s, {});
+    wait_for_packet (b);
+    b.tour (1.f * u::s);
+    MOPPE_CHECK (b.steps ().received == 0 && b.steps ().rejected == 1);
+    MOPPE_CHECK (b.steps ().held == 0 && b.walkers ().size () == 1);
+    MOPPE_CHECK (z_of (b.walkers ()[0].position) > 1.f * u::m);
+  }
+
+  MOPPE_TEST (trail_plays_the_same_stride_through_loopback_jitter) {
+    const auto observe = [] (bool jitter) {
+      constexpr auto tick = (1.f / Trail::frequency) * u::s;
+      const auto origin = plan_position (1.5f * u::m, 0.f * u::m);
+      Trail a (walking_ground (level), {}, {}, Peer { .shared_clock = true });
+      Trail b (walking_ground (level),
+               origin,
+               {},
+               Peer { .remote = a.port (), .shared_clock = true });
+      a.join (b.port ());
+      const auto seated = [] (Steps s) { return s.received == 1; };
+      pump_until (b, seated);
+      pump_until (a, seated);
+      MOPPE_CHECK (a.steps ().ticks == 0 && b.steps ().ticks == 0);
+      MOPPE_CHECK (a.walkers ().size () == 2 && b.walkers ().size () == 2);
+      MOPPE_CHECK (plan (a.walkers ()[1].position) == origin);
+      // Shift each delivery by zero to three ticks. Playback between
+      // reports at 172 and 176 must land on the same instant at 180.
+      for (int i = 0; i < 45; ++i) {
+        const auto delay = jitter ? (i * 3) % 4 : 0;
+        b.tour (delay * tick);
+        a.tour (4 * tick);
+        wait_for_packet (b);
+        b.tour ((4 - delay) * tick);
+      }
+      MOPPE_CHECK (b.steps ().ticks == 180 && b.steps ().received == 46);
+      MOPPE_CHECK (b.walkers ().size () == 2);
+      return b.walkers ()[1];
+    };
+    const auto regular = observe (false), jittery = observe (true);
+    MOPPE_CHECK (z_of (regular.position) > 2.f * u::m);
+    MOPPE_CHECK (regular.position == jittery.position);
+    MOPPE_CHECK (regular.stride_phase == jittery.stride_phase);
   }
 }

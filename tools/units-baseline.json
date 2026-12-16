@@ -18,12 +18,12 @@
       "escapes": 120
     },
     "Developer tools & site": {
-      "share": 72.6,
-      "files": 82,
-      "typed": 847,
-      "raw_float": 263,
+      "share": 72.7,
+      "files": 86,
+      "typed": 858,
+      "raw_float": 267,
       "raw_vector": 56,
-      "escapes": 502
+      "escapes": 523
     },
     "Forest & flora": {
       "share": 95.8,
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 59.5,
       "files": 105,
-      "typed": 1645,
+      "typed": 1648,
       "raw_float": 889,
       "raw_vector": 232,
       "escapes": 2111

@@ -3,6 +3,7 @@
 #include <atelier/flight/scene.hh>
 #include <atelier/flight/surface.hh>
 #include <atelier/flight/timing.hh>
+#include <atelier/flight/trail.hh>
 
 #include <algorithm>
 #include <charconv>
@@ -33,7 +34,8 @@ namespace moppe::flight {
       Recipe recipe;
       int era = -1;
       bool help = false, trace = false, grow = false, preview = true;
-      bool descent = false;
+      bool descent = false, walk = false, duet = false;
+      std::optional<Peer> peer;
     };
 
     template <class T>
@@ -58,7 +60,24 @@ namespace moppe::flight {
         };
         if (arg == "--capture")
           o.capture = value ();
-        else if (arg == "--land")
+        else if (arg == "--walk")
+          o.walk = true;
+        else if (arg == "--duet")
+          o.duet = o.walk = true;
+        else if (arg == "--pair") {
+          const auto ports = value ();
+          const auto split = ports.find (':');
+          if (split == ports.npos)
+            throw std::invalid_argument ("Use --pair LOCAL:REMOTE");
+          const auto own =
+            number<std::uint16_t> (ports.substr (0, split), 1, 65535);
+          const auto other =
+            number<std::uint16_t> (ports.substr (split + 1), 1, 65535);
+          if (own == other)
+            throw std::invalid_argument ("Use two distinct companion ports");
+          o.peer = Peer { own, other, 0, own > other };
+          o.walk = true;
+        } else if (arg == "--land")
           o.land = value ();
         else if (arg == "--grow")
           o.grow = true;
@@ -107,6 +126,10 @@ namespace moppe::flight {
         throw std::invalid_argument ("Choose either --land or --grow");
       if (!o.preview && (o.era >= 0 || o.descent))
         throw std::invalid_argument ("--era and --descent require the preview");
+      if (o.duet && o.peer)
+        throw std::invalid_argument ("Choose either --duet or --pair");
+      if (o.walk && o.era >= 0)
+        throw std::invalid_argument ("Walking needs the finished landscape");
       if (o.era >= 0 && o.descent)
         throw std::invalid_argument ("Choose either --descent or --era");
       if (o.grow)
@@ -193,13 +216,19 @@ namespace moppe::flight {
     public:
       Flight (nhal::Device& device, const Options& options)
           : m_device (device), m_options (options),
-            m_field (options.land.empty () ? valley ()
-                                           : load_land (options.land)),
+            m_field (options.land.empty ()
+                       ? valley ()
+                       : load_land (options.land,
+                                    options.peer || options.duet ? &m_world
+                                                                 : nullptr)),
             m_scene (device, m_field),
-            m_view (tour (options.start, !options.land.empty ())),
+            m_view (tour (options.walk ? seconds_t {} : options.start,
+                          !options.land.empty ())),
             m_recipe (options.recipe) {
         if (options.grow)
           grow ();
+        else if (options.walk)
+          land ();
       }
 
       nhal::FrameProgress progress () const override {
@@ -211,7 +240,62 @@ namespace moppe::flight {
       bool acquire () override {
         return m_device.begin_frame ();
       }
+      void land () {
+        m_scene.prepare_walk ();
+        auto ground = walking_ground (m_field);
+        const auto place = landfall (ground, m_view);
+        const auto yaw = m_view.yaw.numerical_value_in (u::rad);
+        const auto beside =
+          place + plan_displacement (
+                    (1.6f * std::cos (yaw) + .62f * std::sin (yaw)) * u::m,
+                    (-1.6f * std::sin (yaw) + .62f * std::cos (yaw)) * u::m);
+        auto peer = m_options.peer;
+        if (m_options.duet)
+          peer = Peer { .shared_clock = true };
+        if (peer)
+          peer->world = m_world;
+        m_trail = std::make_unique<Trail> (
+          ground, peer && peer->second ? beside : place, m_view, peer);
+        if (m_options.duet) {
+          m_partner = std::make_unique<Trail> (
+            std::move (ground),
+            beside,
+            m_view,
+            Peer { 0, m_trail->port (), m_world, true, true });
+          m_trail->join (m_partner->port ());
+        }
+        walk_step (m_options.frames ? m_options.start : seconds_t {});
+        m_free = true;
+        m_paused = false;
+      }
+
+      void take_off () {
+        m_trail.reset ();
+        m_partner.reset ();
+      }
+
+      void walk_step (seconds_t dt, std::optional<Controls> controls = {}) {
+        // For a scripted seek, keep the two independent hosts in step.
+        // Each talks only to its own loopback socket.
+        if (m_partner && !controls) {
+          const auto batches = std::max (
+            1, static_cast<int> (std::ceil (seconds_value (dt) * 60)));
+          for (int i = 0; i < batches; ++i) {
+            m_partner->tour (dt / batches);
+            m_trail->tour (dt / batches);
+          }
+        } else if (controls) {
+          if (m_partner)
+            m_partner->tour (dt);
+          m_trail->advance (dt, *controls);
+        } else
+          m_trail->tour (dt);
+        m_view = m_trail->camera ();
+      }
+
       void grow () {
+        m_land = m_trail || (!m_generated && m_options.walk);
+        take_off ();
         m_recipe.backend = terrain::local_evolution_backend ();
         if (m_generated)
           ++m_recipe.seed.value;
@@ -222,7 +306,7 @@ namespace moppe::flight {
           if (!m_preview)
             m_preview = std::make_unique<Preview> (m_device, m_recipe);
         }
-        m_arrival = tour (m_options.start, true);
+        m_arrival = tour (m_land ? seconds_t {} : m_options.start, true);
         m_staged.reset ();
         m_display = 0.0f * proportion[one];
         m_elapsed = 0.0f * u::s;
@@ -240,6 +324,13 @@ namespace moppe::flight {
       }
 
       std::string label () const {
+        if (m_trail) {
+          if (m_trail->walkers ().size () > 1)
+            return "Walking together";
+          if (m_trail->steps ().rejected)
+            return "Check companion world";
+          return m_trail->walkers ().front ().swimming ? "Swimming" : "On foot";
+        }
         if (!m_growth)
           return std::to_string (drawing ().patches) + " patches";
         const auto maps = m_growth->history ();
@@ -254,12 +345,21 @@ namespace moppe::flight {
         m_fade.reset ();
         if (m_preview)
           m_preview->release ();
+        if (m_land)
+          land ();
         std::cerr << "flight_ms=" << elapsed_ms () << '\n';
       }
 
       bool update (seconds_t dt) {
-        if (!m_growth)
+        // Each game is pumped by its host. A blocked acquire can cause
+        // many polls of the same script frame. Advance its input once.
+        if (!m_growth) {
+          if (m_trail && m_options.frames && m_shots != m_played) {
+            walk_step (m_options.step);
+            m_played = m_shots;
+          }
           return true;
+        }
         if (m_fade) {
           *m_fade += dt;
           if (m_skip || *m_fade >= dissolve)
@@ -312,6 +412,10 @@ namespace moppe::flight {
         if (m_staged && m_staged->ready () &&
             (skip || m_display >= 1.0f * proportion[one])) {
           m_field = world->field;
+          const auto n = world->recipe.resolution;
+          const auto dx = world->recipe.period / n;
+          m_world = world_id (world->fingerprint,
+                              terrain::TerrainDomain (n, n, dx, dx));
           m_scene.install (std::move (*m_staged));
           m_staged.reset ();
           m_free = m_paused = false;
@@ -354,14 +458,16 @@ namespace moppe::flight {
             return;
         } else {
           if (m_options.frames) {
-            m_view = tour (m_options.start +
-                             m_options.step * static_cast<float> (m_shots),
-                           from_land ());
+            if (!m_trail)
+              m_view = tour (m_options.start +
+                               m_options.step * static_cast<float> (m_shots),
+                             from_land ());
             // Settle the final sample regardless of worker or GPU timing.
             m_view.synchronous = m_shots + 1 == m_options.frames;
           }
-          clearance (m_view, m_field);
-          m_scene.draw (frame, m_view);
+          if (!m_trail)
+            clearance (m_view, m_field);
+          m_scene.draw (frame, m_view, {}, {}, m_trail.get ());
         }
         ++m_shots;
         if (!m_options.capture.empty () && finished ()) {
@@ -390,6 +496,7 @@ namespace moppe::flight {
       }
 
       bool input (SDL_Window* window, Window& size, seconds_t dt) {
+        Controls walk;
         SDL_Event e;
         while (SDL_PollEvent (&e)) {
           if (e.type == SDL_EVENT_QUIT ||
@@ -408,9 +515,19 @@ namespace moppe::flight {
                 m_skip = true;
               continue;
             }
-            if (key == SDLK_SPACE)
+            if (key == SDLK_F) {
+              if (m_trail) {
+                take_off ();
+                m_free = true;
+              } else
+                land ();
+            }
+            if (key == SDLK_SPACE && m_trail)
+              walk.jump = true;
+            if (key == SDLK_P || (key == SDLK_SPACE && !m_trail))
               m_paused = !m_paused;
             if (key == SDLK_R) {
+              take_off ();
               m_view = tour (m_options.start, from_land ());
               m_free = m_paused = false;
             }
@@ -418,8 +535,13 @@ namespace moppe::flight {
           if (!m_growth && e.type == SDL_EVENT_MOUSE_MOTION &&
               (e.motion.state & SDL_BUTTON_LMASK)) {
             m_free = true;
-            m_view.yaw += e.motion.xrel * 0.003f * heading[u::rad];
-            m_view.pitch -= e.motion.yrel * 0.003f * inclination[u::rad];
+            if (m_trail) {
+              walk.turn += e.motion.xrel * .003f * u::rad;
+              walk.tilt -= e.motion.yrel * .003f * u::rad;
+            } else {
+              m_view.yaw += e.motion.xrel * 0.003f * heading[u::rad];
+              m_view.pitch -= e.motion.yrel * 0.003f * inclination[u::rad];
+            }
           }
         }
         int w = 0, h = 0;
@@ -436,6 +558,21 @@ namespace moppe::flight {
         const auto up = keys[SDL_SCANCODE_E] - keys[SDL_SCANCODE_Q];
         const auto pan = keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT];
         const auto tilt = keys[SDL_SCANCODE_UP] - keys[SDL_SCANCODE_DOWN];
+        if (m_trail) {
+          walk.forward = static_cast<float> (forward) * control_signal[one];
+          walk.right = static_cast<float> (right) * control_signal[one];
+          walk.lift =
+            (keys[SDL_SCANCODE_SPACE] ? 1.f : static_cast<float> (up)) *
+            control_signal[one];
+          walk.run = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+          walk.turn += pan * (1.95f * u::rad / u::s) * dt;
+          walk.tilt += tilt * (1.2f * u::rad / u::s) * dt;
+          if (!m_paused)
+            walk_step (dt, walk);
+          else
+            m_trail->advance ({}, {});
+          return true;
+        }
         if (forward || right || up || pan || tilt)
           m_free = true;
         if (!m_paused)
@@ -465,6 +602,23 @@ namespace moppe::flight {
           plan (m_view.eye) + plan_displacement (x * distance, z * distance),
           y_of (m_view.eye) + y * distance);
         return true;
+      }
+
+      void report () const {
+        if (m_trail) {
+          const auto steps = m_trail->steps ();
+          const auto feet = position_value (m_trail->walkers ()[0].position);
+          std::cerr << "trail ticks=" << steps.ticks << " jumps=" << steps.jumps
+                    << " landings=" << steps.landings
+                    << " swimming=" << steps.strokes << " feet=" << feet[0]
+                    << "," << feet[1] << "," << feet[2] << '\n';
+          if (m_trail->port ())
+            std::cerr << "companion port=" << m_trail->port ()
+                      << " sent=" << steps.sent
+                      << " accepted=" << steps.received
+                      << " rejected=" << steps.rejected
+                      << " players=" << m_trail->walkers ().size () << '\n';
+        }
       }
 
       Drawing drawing () const {
@@ -499,9 +653,14 @@ namespace moppe::flight {
 
       nhal::Device& m_device;
       const Options& m_options;
+      // The procedural valley has no elevation file. Its revision
+      // identifies both the generator and its fixed seed.
+      std::uint64_t m_world = 0x56414c4c45590001ULL;
       terrain::ElevationField m_field;
       Scene m_scene;
       View m_view;
+      std::unique_ptr<Trail> m_trail, m_partner;
+      bool m_land = false;
       Recipe m_recipe;
       std::unique_ptr<Formation> m_growth;
       std::unique_ptr<Preview> m_preview;
@@ -513,7 +672,7 @@ namespace moppe::flight {
       seconds_t m_elapsed {};
       proportion_t m_display {};
       std::size_t m_seen = 0, m_previews = 0;
-      std::uint64_t m_shots = 0;
+      std::uint64_t m_shots = 0, m_played = 0;
       bool m_skip = false, m_generated = false, m_reported = false;
       std::shared_ptr<Receipt> m_receipt;
       bool m_free = false, m_paused = false;
@@ -527,6 +686,10 @@ namespace moppe::flight {
                      "    [--era 0..40 | --no-preview | --descent]]\n"
                      "  [--frames N] [--step SEC] [--capture OUTPUT.png] "
                      "[--trace]\n"
+                     "--duet walks with a scripted companion on loopback.\n"
+                     "--pair LOCAL:REMOTE links two hosts on this computer.\n"
+                     "--walk starts on foot. F lands or flies again.\n"
+                     "On foot WASD moves, Space jumps, Shift runs, P pauses.\n"
                      "WASD fly, Q/E lower/raise, Shift boost, arrows or drag "
                      "to look.\nG grows a new world, Space pauses time "
                      "or skips the descent.\nR restarts the tour, "
@@ -617,6 +780,7 @@ namespace moppe::flight {
       });
       frames.finish ();
       cadence.report (survey ? "survey" : "flight");
+      target.report ();
       const auto counts = frames.counts ();
       const auto drawing = target.drawing ();
       std::cerr << "submitted=" << counts.submitted

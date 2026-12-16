@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace moppe::flight {
@@ -21,8 +22,16 @@ namespace moppe::flight {
     bool run = false, jump = false;
   };
 
+  struct Peer {
+    std::uint16_t local = 0, remote = 0;
+    std::uint64_t world = 0;
+    bool second = false, shared_clock = false;
+  };
+
   struct Steps {
     std::uint64_t ticks = 0, jumps = 0, landings = 0, strokes = 0;
+    std::uint64_t sent = 0, received = 0, rejected = 0;
+    std::size_t held = 0;
   };
 
   // A fixed simulation clock. The host can deliver input without a
@@ -31,7 +40,10 @@ namespace moppe::flight {
   public:
     static constexpr int frequency = 120;
 
-    Trail (mov::WalkingGround ground, plan_position_t at, const View& view);
+    Trail (mov::WalkingGround ground,
+           plan_position_t at,
+           const View& view,
+           std::optional<Peer> peer = {});
     ~Trail ();
     Trail (const Trail&) = delete;
     Trail& operator= (const Trail&) = delete;
@@ -42,6 +54,9 @@ namespace moppe::flight {
     const mov::WalkingGround& ground () const;
     std::span<const game::WalkerPose> walkers () const;
     Steps steps () const;
+    bool second () const;
+    std::uint16_t port () const;
+    void join (std::uint16_t port);
 
   private:
     struct Run;

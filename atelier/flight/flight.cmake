@@ -17,10 +17,18 @@ target_compile_options(flight-core PRIVATE -Wall -Wextra)
 
 # Use the game's capsule, gait and actual skinned mesh. The contact
 # surface and the deformed vertex sink are supplied by this host.
+add_library(flight-trail OBJECT EXCLUDE_FROM_ALL
+  atelier/flight/path.cc
+  atelier/flight/radio.cc
+  atelier/flight/trail.cc)
+target_link_libraries(flight-trail PUBLIC flight-core PRIVATE box3d::box3d)
+target_include_directories(flight-trail PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
+target_compile_options(flight-trail PRIVATE -Wall -Wextra)
+set_target_properties(flight-trail PROPERTIES UNITY_BUILD OFF)
+
+# Full-game tests already have these definitions in moppe-engine.
 add_library(flight-hiker STATIC EXCLUDE_FROM_ALL
   atelier/flight/assets.cc
-  atelier/flight/path.cc
-  atelier/flight/trail.cc
   moppe/game/avatar.cc
   moppe/game/customization.cc
   moppe/game/figure.cc
@@ -32,7 +40,6 @@ add_library(flight-hiker STATIC EXCLUDE_FROM_ALL
   moppe/render/draw.cc)
 moppe_configure_code_target(flight-hiker PUBLIC)
 target_link_libraries(flight-hiker PUBLIC flight-core)
-target_include_directories(flight-hiker PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
 target_compile_definitions(flight-hiker PRIVATE
   FLIGHT_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(flight-hiker PRIVATE -Wall -Wextra)
@@ -40,14 +47,15 @@ set_target_properties(flight-hiker PROPERTIES UNITY_BUILD OFF)
 
 if(TARGET moppe-tests)
   set(flight_tests tests/atelier/flight_test.cc tests/atelier/tiles_test.cc
-    tests/atelier/formation_test.cc)
+    tests/atelier/formation_test.cc tests/atelier/trail_test.cc)
   set_source_files_properties(tests/atelier/flight_test.cc PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src")
   add_executable(atelier-flight-tests EXCLUDE_FROM_ALL
-    tests/test_main.cc ${flight_tests} tests/atelier/trail_test.cc)
-  target_link_libraries(atelier-flight-tests PRIVATE flight-formation flight-hiker)
+    tests/test_main.cc ${flight_tests})
+  target_link_libraries(atelier-flight-tests PRIVATE
+    flight-formation flight-trail flight-hiker)
   target_sources(moppe-tests PRIVATE ${flight_tests})
-  target_link_libraries(moppe-tests PRIVATE flight-formation)
+  target_link_libraries(moppe-tests PRIVATE flight-formation flight-trail)
 endif()
 
 # Only the part of world building that raises and erodes the ground.
@@ -81,11 +89,13 @@ list(GET MOPPE_SDL_SHADERS 0 flight_language)
 list(GET MOPPE_SDL_SHADERS 1 flight_suffix)
 add_library(flight-scene STATIC EXCLUDE_FROM_ALL
   atelier/flight/scene.cc atelier/flight/shaders.cc atelier/flight/preview.cc
+  atelier/flight/hikers.cc
   moppe/site/genesis.cc)
 target_compile_options(flight-scene PRIVATE -Wall -Wextra)
 target_include_directories(flight-scene PRIVATE ${flight_gen}
   ${MOPPE_NHAL_OROGENY} ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
-target_link_libraries(flight-scene PUBLIC flight-formation flight-hiker)
+target_link_libraries(flight-scene PUBLIC flight-formation flight-hiker
+  PRIVATE flight-trail)
 set_target_properties(flight-scene PROPERTIES UNITY_BUILD OFF)
 
 function(flight_bundle name source)
@@ -121,7 +131,8 @@ endfunction()
 flight_bundle(flight atelier/flight/flight.lisp
   alpine.vertex alpine.fragment alpine_sun.vertex
   inlet.vertex inlet.fragment vault.vertex vault.fragment
-  reveal.vertex reveal.fragment)
+  reveal.vertex reveal.fragment
+  hiker.vertex hiker.fragment hiker_sun.vertex)
 flight_bundle(genesis moppe/site/shaders/genesis.lisp
   genesis_terrain.vertex genesis_terrain.fragment
   genesis_sky.vertex genesis_sky.fragment)

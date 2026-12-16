@@ -11,7 +11,7 @@ namespace moppe::flight {
   };
 
   struct Shaders {
-    Stages ground, light, lake, sky, reveal;
+    Stages ground, light, lake, sky, reveal, hiker, silhouette;
     site::GenesisShaders genesis;
   };
 

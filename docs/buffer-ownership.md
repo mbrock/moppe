@@ -53,7 +53,7 @@ change the picture immediately while that handle lives on. An exec that
 directly borrows coroutine-local scratch still has to stop and join before
 the borrower advances.
 
-## Two examples in the flight atelier
+## Three examples in the flight atelier
 
 The [survey](../atelier/flight/formation.cc) gives each producer a writer.
 A sealed map can sit in the mailbox, as a pending request, or in the
@@ -70,6 +70,15 @@ matching [frame retirement](../atelier/flight/frames.cc) or a final device
 drain ends that hold. The group picks the slot. The frame serial orders
 releases. The presentation image and the command allocator identify
 neither the range nor its incarnation.
+
+The [walking companion](../atelier/flight/radio.cc) borrows a range only
+after the socket is readable. A successful receive seals exactly the
+bytes delivered. The [clock rule](../atelier/flight/trail.cc) can veto
+the packet through many render polls. The request keeps the entire
+range occupied while it waits. Once elected, the listener decodes the
+packet into a small history of poses. Playback no longer needs those
+bytes, even though it may show the result for another second. Stopping
+at a veto releases the request before closing its socket and storage.
 
 ## What the different systems actually do
 

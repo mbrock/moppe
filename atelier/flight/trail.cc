@@ -1,3 +1,4 @@
+#include <atelier/flight/radio.hh>
 #include <atelier/flight/reactor.hh>
 #include <atelier/flight/trail.hh>
 
@@ -13,15 +14,25 @@
 namespace moppe::flight {
   namespace {
     constexpr seconds_t step = (1.f / Trail::frequency) * u::s;
-    enum class Action { tick, move, jump, swim, posed };
-    using Rule = nxtrt::bthread<Action>;
-    using Point = nxtrt::sync_spec<Action>;
+    enum class Action { tick, move, jump, swim, posed, packet };
 
-    bool is_tick (Action e) {
+    struct Decision {
+      Action action;
+      Radio::Packet bytes;
+      Decision (Action kind) : action (kind) {}
+      Decision (Radio::Packet packet)
+          : action (Action::packet), bytes (std::move (packet)) {}
+      bool operator== (const Decision&) const = default;
+    };
+
+    using Rule = nxtrt::bthread<Decision>;
+    using Point = nxtrt::sync_spec<Decision>;
+
+    bool is_tick (const Decision& e) {
       return e == Action::tick;
     }
 
-    bool motion (Action e) {
+    bool motion (const Decision& e) {
       return e == Action::move || e == Action::jump || e == Action::swim;
     }
 
@@ -53,20 +64,30 @@ namespace moppe::flight {
     Steps counts;
     Controls keys;
     double remainder = 0;
-    bool pending_jump = false;
+    bool pending_jump = false, companion = false, second = false;
+    bool shared_clock;
+    meters_t follow {};
+    std::unique_ptr<Radio> radio;
 
     nxtrt::bell ready;
     Reactor reactor;
     nxtrt::deck deck;
     nxtrt::root_task<void> root;
 
-    Run (mov::WalkingGround field, plan_position_t at, const View& view)
+    Run (mov::WalkingGround field,
+         plan_position_t at,
+         const View& view,
+         std::optional<Peer> peer)
         : ground (std::move (field)), sea (view.sea), start (view.time),
-          yaw (view.yaw), deck (&reactor),
-          root (deck, [this] { return play (); }) {
+          yaw (view.yaw), shared_clock (peer && peer->shared_clock),
+          radio (peer ? std::make_unique<Radio> (*peer) : nullptr),
+          deck (&reactor), root (deck, [this] { return play (); }) {
       const auto height = std::max (ground.height (at), sea - 1.28f * u::m);
+      second = peer && peer->second;
+      follow = height;
       player.spawn (at_height (at, height), ahead (yaw));
       poses[0] = game::walker_pose (player, pitch);
+      introduce ();
       root.start ();
       deck.run_until_idle ();
       check ();
@@ -84,16 +105,70 @@ namespace moppe::flight {
       }
     }
 
-    nxtrt::task<Action> input () {
+    nxtrt::task<Decision> input () {
       co_await ready;
       ready.reset ();
       co_return Action::tick;
     }
 
+    // Two hosts starting together can publish their initial stance at
+    // tick zero. No speculative pose or extra physics step on frame one.
+    bool arriving () const {
+      return shared_clock && !counts.ticks && !companion;
+    }
+
+    void introduce () {
+      if (arriving () && radio->send (0, poses[0]))
+        ++counts.sent;
+    }
+
+    void play_back () {
+      const auto other = radio->other (counts.ticks);
+      companion = other.has_value ();
+      if (other)
+        poses[1] = *other;
+    }
+
     Rule clock () {
       for (;;) {
-        co_yield Point { .exec = input () };
-        co_yield Point { .wait = [] (Action e) { return e == Action::posed; } };
+        // An early datagram waits here, with its receive range. Never
+        // change a visible companion between two simulation decisions.
+        co_yield Point { .halt =
+                           [this] (const Decision& e) {
+                             return e.action == Action::packet && !arriving ();
+                           },
+                         .exec = input () };
+        co_yield Point { .wait = [] (const Decision& e) {
+          return e == Action::posed;
+        } };
+      }
+    }
+
+    nxtrt::task<Decision> listen () {
+      co_return co_await radio->receive ();
+    }
+
+    Rule collect () {
+      for (;;) {
+        const auto packet = co_yield Point { .exec = listen () };
+        if (radio->accept (packet.bytes, counts.ticks)) {
+          ++counts.received;
+          if (arriving ())
+            play_back ();
+        } else
+          ++counts.rejected;
+      }
+    }
+
+    Rule exchange () {
+      for (;;) {
+        co_yield Point { .wait = [] (const Decision& e) {
+          return e == Action::posed;
+        } };
+        if (counts.ticks % (frequency / 30) == 0 &&
+            radio->send (counts.ticks, poses[0]))
+          ++counts.sent;
+        play_back ();
       }
     }
 
@@ -109,9 +184,10 @@ namespace moppe::flight {
       for (;;) {
         co_yield Point { .wait = is_tick };
         if (player.swimming ())
-          co_yield Point { .post = { Action::swim }, .halt = [] (Action e) {
-                            return e == Action::jump;
-                          } };
+          co_yield Point { .post = { Action::swim },
+                           .halt = [] (const Decision& e) {
+                             return e == Action::jump;
+                           } };
       }
     }
 
@@ -140,13 +216,31 @@ namespace moppe::flight {
         if (!state.body.grounded && player.grounded ())
           ++counts.landings;
         poses[0] = game::walker_pose (player, pitch);
+        // Follow changes of grade. Keep most of a jump in the picture
+        // instead of moving the camera with the soles of the boots.
+        const auto feet = poses[0].position;
+        const auto lift =
+          player.grounded () || player.swimming ()
+            ? meters_t {}
+            : std::clamp (y_of (feet) - ground.height (plan (feet)),
+                          meters_t {},
+                          .94f * u::m);
+        const auto target = y_of (feet) - .61f * lift;
+        follow +=
+          (target - follow) * (1.f - std::exp (-seconds_value (step) * 13.f));
+        follow = std::clamp (
+          follow, y_of (feet) - .79f * u::m, y_of (feet) + .42f * u::m);
         ++counts.ticks;
         co_yield Action::posed;
       }
     }
 
     nxtrt::task<void> play () {
-      nxtrt::game<Action> game;
+      nxtrt::game<Decision> game;
+      if (radio) {
+        game.add (collect (), 3);
+        game.add (exchange ());
+      }
       game.add (clock ());
       game.add (jump (), 2);
       game.add (water (), 1);
@@ -167,12 +261,17 @@ namespace moppe::flight {
       look (controls);
       pending_jump |= controls.jump;
       remainder += static_cast<double> (seconds_value (dt)) * frequency;
+      if (radio && remainder < 1.0) {
+        reactor.poll (deck);
+        deck.run_until_idle ();
+        check ();
+      }
       while (remainder >= 1.0) {
         remainder -= 1.0;
         keys = controls;
         keys.jump = std::exchange (pending_jump, false);
         if (scripted) {
-          keys = demonstration (counts.ticks);
+          keys = demonstration (counts.ticks + (second ? 18 : 0));
           look (keys);
         }
         const auto before = counts.ticks;
@@ -187,7 +286,7 @@ namespace moppe::flight {
 
     View camera () const {
       const auto p = poses[0].position;
-      const auto target = at_height (plan (p), y_of (p) + 1.04f * u::m);
+      const auto target = at_height (plan (p), follow + 1.04f * u::m);
       const auto tilt = pitch.numerical_value_in (u::rad);
       const auto way = direction_value (ahead (yaw));
       constexpr meters_t arm = 4.1f * u::m;
@@ -213,8 +312,11 @@ namespace moppe::flight {
     }
   };
 
-  Trail::Trail (mov::WalkingGround ground, plan_position_t at, const View& view)
-      : m_run (std::make_unique<Run> (std::move (ground), at, view)) {}
+  Trail::Trail (mov::WalkingGround ground,
+                plan_position_t at,
+                const View& view,
+                std::optional<Peer> peer)
+      : m_run (std::make_unique<Run> (std::move (ground), at, view, peer)) {}
 
   Trail::~Trail () = default;
 
@@ -235,10 +337,28 @@ namespace moppe::flight {
   }
 
   std::span<const game::WalkerPose> Trail::walkers () const {
-    return std::span (m_run->poses).first (1);
+    return std::span (m_run->poses).first (m_run->companion ? 2 : 1);
   }
 
   Steps Trail::steps () const {
-    return m_run->counts;
+    auto counts = m_run->counts;
+    if (m_run->radio)
+      counts.held = m_run->radio->held ();
+    return counts;
+  }
+
+  bool Trail::second () const {
+    return m_run->second;
+  }
+
+  std::uint16_t Trail::port () const {
+    return m_run->radio ? m_run->radio->port () : 0;
+  }
+
+  void Trail::join (std::uint16_t port) {
+    if (!m_run->radio)
+      throw std::logic_error ("Cannot join from an offline trail");
+    m_run->radio->join (port);
+    m_run->introduce ();
   }
 }
