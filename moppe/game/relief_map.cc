@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stdexcept>
 
 namespace moppe::game {
   namespace {
@@ -776,7 +777,9 @@ namespace moppe::game {
       int size = 0;
       bool regional = false;
       ElevationChange highest_above_sea = 0.0f * u::m;
-      const terrain::FineTerrainCache* fine_terrain = nullptr;
+      std::shared_ptr<const terrain::FineTerrainSnapshot> fine;
+      std::size_t first_row = 0;
+      std::size_t strip_rows = 0;
       const std::function<map::ForestCover (plan_position_t)>* forest_fn =
         nullptr;
       const MapEcologySampler* ecology_fn = nullptr;
@@ -793,7 +796,8 @@ namespace moppe::game {
                                 const terrain::TrailNetwork& trails,
                                 const terrain::RoadNetwork& roads,
                                 SurfaceElevation sea_level,
-                                const SheetSpec& spec) {
+                                const SheetSpec& spec,
+                                ReliefMap sheet = {}) {
       const terrain::TerrainDomain& domain = surface.domain ();
       const std::size_t width = domain.width ();
       const std::size_t height = domain.height ();
@@ -850,7 +854,6 @@ namespace moppe::game {
                    burn_col] = columns;
       const bool has_ecology = readings != nullptr && spruce_col.present ();
 
-      ReliefMap sheet;
       sheet.size = size;
       sheet.period = period;
       sheet.rgba.resize (static_cast<std::size_t> (size) * size * 4);
@@ -1280,7 +1283,7 @@ namespace moppe::game {
       const meters_t step_m = use_bicubic
                                 ? std::max (metres, 0.25f * spacing_x)
                                 : 0.75f * std::max (metres, spacing_x);
-      auto fine = spec.fine_terrain ? spec.fine_terrain->snapshot () : nullptr;
+      auto fine = spec.fine;
       if (fine) {
         // A map can be centred far from the player and the refinement
         // window. Check the whole hillshade footprint before attempting
@@ -1428,15 +1431,23 @@ namespace moppe::game {
       const auto step_z = ratio (metres_z / spacing_z) * scale_factor[one];
       const auto columns_x =
         std::size_t (std::ceil (ratio (span_x / spacing_x))) + 2;
-      const auto rows_z =
+      const auto all_rows =
         std::size_t (std::ceil (ratio (span_z / spacing_z))) + 2;
+      const auto strip_rows = spec.regional ? spec.strip_rows : sheet_size;
+      // Use the same interpolation as a single pass, but read only the
+      // lattice rows touched by this strip, including its southern edge.
+      const auto rows_z =
+        std::min (all_rows,
+                  std::size_t (std::ceil (
+                    ratio (float (strip_rows) * metres_z / spacing_z))) +
+                    3);
       const auto first_x = x_center.empty () ? 0u : x_center.front ().i0;
-      const auto first_z =
-        wrap_axis (ratio ((origin_z + .5f * metres_z) / spacing_z), height).i0;
+      const auto start_z = origin_z + (float (spec.first_row) + .5f) * metres_z;
+      const auto first_z = wrap_axis (ratio (start_z / spacing_z), height).i0;
       std::vector<SurveyPoint> survey;
       if (spec.regional && spec.water_view && *spec.water_view &&
-          columns_x <= 512 && rows_z <= 512 &&
-          columns_x * rows_z <= sheet_size * sheet_size / 3) {
+          columns_x <= 512 && all_rows <= 512 &&
+          columns_x * all_rows <= sheet_size * sheet_size / 3) {
         survey.resize (columns_x * rows_z);
         parallel_chunks (rows_z, 12, [&] (std::size_t lo, std::size_t hi) {
           for (auto iz = lo; iz < hi; ++iz) {
@@ -1508,7 +1519,9 @@ namespace moppe::game {
       const bool snow_column_ready = snow_support_col.present ();
 
       parallel_chunks (
-        sheet_size, 32, [&] (std::size_t begin, std::size_t end) {
+        strip_rows, 32, [&] (std::size_t begin, std::size_t end) {
+          begin += spec.first_row;
+          end += spec.first_row;
           // A three-row rolling stencil per worker, with wrapped edges.
           using Row = std::vector<SurfaceElevation>;
           Row north, middle, south;
@@ -2314,20 +2327,72 @@ namespace moppe::game {
     const MapStructures* structures,
     ReliefMapOptions options,
     const MapEcologySampler* ecology_sampler) {
+    RegionalRelief paint (center, span, size, highest_above_sea, fine_terrain);
+    return paint
+      .paint_rows (size,
+                   surface,
+                   forest_sampler,
+                   water,
+                   rivers,
+                   trails,
+                   roads,
+                   sea_level,
+                   structures,
+                   options,
+                   ecology_sampler)
+      .value ();
+  }
+
+  RegionalRelief::RegionalRelief (plan_position_t center,
+                                  meters_t span,
+                                  int size,
+                                  ElevationChange highest,
+                                  const terrain::FineTerrainCache* fine)
+      : m_center (center), m_span (span), m_size (size), m_highest (highest),
+        m_fine (fine ? fine->snapshot () : nullptr) {}
+
+  std::optional<ReliefMap> RegionalRelief::paint_rows (
+    int rows,
+    const map::SurfaceGeometry& surface,
+    const std::function<map::ForestCover (plan_position_t)>& forest_sampler,
+    const terrain::WaterView& water,
+    const terrain::RiverNetwork& rivers,
+    const terrain::TrailNetwork& trails,
+    const terrain::RoadNetwork& roads,
+    SurfaceElevation sea_level,
+    const MapStructures* structures,
+    ReliefMapOptions options,
+    const MapEcologySampler* ecology_sampler) {
+    if (rows <= 0 || m_next_row >= m_size)
+      throw std::invalid_argument ("invalid relief strip");
+    const int count = std::min (rows, m_size - m_next_row);
     SheetSpec spec;
-    spec.center = center;
-    spec.span_x = span;
-    spec.span_z = span;
-    spec.size = size;
+    spec.center = m_center;
+    spec.span_x = m_span;
+    spec.span_z = m_span;
+    spec.size = m_size;
+    spec.first_row = m_next_row;
+    spec.strip_rows = count;
     spec.regional = true;
-    spec.highest_above_sea = highest_above_sea;
-    spec.fine_terrain = fine_terrain;
+    spec.highest_above_sea = m_highest;
+    spec.fine = m_fine;
     spec.forest_fn = &forest_sampler;
     spec.ecology_fn = ecology_sampler;
     spec.water_view = &water;
     spec.structures = structures;
     spec.options = options;
-    return paint_sheet_impl (
-      surface, nullptr, nullptr, rivers, trails, roads, sea_level, spec);
+    m_sheet = paint_sheet_impl (surface,
+                                nullptr,
+                                nullptr,
+                                rivers,
+                                trails,
+                                roads,
+                                sea_level,
+                                spec,
+                                std::move (m_sheet));
+    m_next_row += count;
+    if (m_next_row < m_size)
+      return std::nullopt;
+    return std::move (m_sheet);
   }
 }

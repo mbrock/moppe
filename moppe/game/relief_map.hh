@@ -13,6 +13,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -119,6 +121,47 @@ namespace moppe::game {
                     const MapStructures* structures = nullptr,
                     ReliefMapOptions options = {},
                     const RasterFiles& files = {});
+
+  // Paint a regional sheet over several turns, retaining only its pixels
+  // and a single fine-terrain snapshot. World views and samplers are
+  // borrowed for one call. A new camera or world can drop unfinished work.
+  class RegionalRelief {
+  public:
+    RegionalRelief (plan_position_t center,
+                    meters_t span,
+                    int size,
+                    terrain::ElevationChange highest,
+                    const terrain::FineTerrainCache* fine);
+
+    plan_position_t center () const {
+      return m_center;
+    }
+    meters_t span () const {
+      return m_span;
+    }
+
+    [[nodiscard]] std::optional<ReliefMap>
+    paint_rows (int rows,
+                const map::SurfaceGeometry& surface,
+                const std::function<map::ForestCover (plan_position_t)>& forest,
+                const terrain::WaterView& water,
+                const terrain::RiverNetwork& rivers,
+                const terrain::TrailNetwork& trails,
+                const terrain::RoadNetwork& roads,
+                terrain::SurfaceElevation sea,
+                const MapStructures* structures,
+                ReliefMapOptions options,
+                const MapEcologySampler* ecology);
+
+  private:
+    plan_position_t m_center;
+    meters_t m_span;
+    int m_size;
+    terrain::ElevationChange m_highest;
+    std::shared_ptr<const terrain::FineTerrainSnapshot> m_fine;
+    int m_next_row = 0;
+    ReliefMap m_sheet;
+  };
 
   // Paints a crisp local square sheet covering `[center - span/2, center +
   // span/2]` at `size` pixels square, sampling refined fine terrain when

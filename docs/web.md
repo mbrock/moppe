@@ -157,6 +157,13 @@ level and all 19 input fields, then verify every pixel by checksum.
 A late read, missing file or mismatch simply paints the map again.
 Roads, buildings and markers are still drawn live.
 
+When you press `M` or zoom the atlas, the base map stays on screen.
+WebAssembly paints the local 512-square sheet in strips across frames.
+It holds one terrain snapshot until the sheet is ready, so a newly
+streamed tile cannot leave a seam halfway down the image. Moving out
+of the region discards the pending picture. The desktop game does
+this work on a background thread.
+
 Only the base map and static building lighting use browser storage.
 The cache folder and screenshots (`P`) stay in memory.
 

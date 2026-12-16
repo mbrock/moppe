@@ -138,7 +138,9 @@ namespace moppe::game {
     render::CurveList curves;
 
   private:
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+    std::optional<RegionalRelief> m_local_paint;
+#else
     std::future<MapSheet::LocalPicture> m_local_paint;
     plan_position_t m_paint_center = plan_position (0.0f, 0.0f);
     meters_t m_paint_span = 0.0f * u::m;

@@ -281,6 +281,26 @@ MOPPE_TEST (regional_map_tracks_oblique_shores_across_the_world_seam) {
   };
   const auto sheet = paint (compact, 0.f * u::m);
   MOPPE_CHECK (sheet.rgba == paint (&water, domain.period_x ()).rgba);
+  // A partial survey straddles both periodic seams. Paint uneven
+  // strips and insist on the complete, uninterrupted image.
+  game::RegionalRelief strips (
+    plan_position (0.f, 0.f), span, size, 300.f * u::m, nullptr);
+  for (int first = 0; first < size; first += 11) {
+    auto part = strips.paint_rows (11,
+                                   surface,
+                                   {},
+                                   compact,
+                                   {},
+                                   trails,
+                                   {},
+                                   sea,
+                                   nullptr,
+                                   { false, false, false },
+                                   &bare);
+    MOPPE_CHECK (part.has_value () == (first + 11 >= size));
+    if (part)
+      MOPPE_CHECK (part->rgba == sheet.rgba);
+  }
   int blended_rows = 0;
   for (int y = 0; y < size; ++y) {
     const auto exact =

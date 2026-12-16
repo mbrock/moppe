@@ -1699,9 +1699,9 @@ namespace moppe::game {
   }
 
   void HeadsUp::forget_map () {
-#ifndef __EMSCRIPTEN__
-    // Releasing an async future joins the painter before its borrows expire.
+    // On desktop, releasing the future joins before its borrows expire.
     m_local_paint = {};
+#ifndef __EMSCRIPTEN__
     m_paint_span = 0.0f * u::m;
 #endif
     m_atlas_ink = {};
@@ -1740,8 +1740,13 @@ namespace moppe::game {
     constexpr meters_t large_world_threshold = 15000.0f * u::m;
     const bool zoomed_open = (map.open () || map.expanded ()) &&
                              focus_span < 0.75f * std::min (period_x, period_z);
-    if (std::max (period_x, period_z) <= large_world_threshold && !zoomed_open)
+    if (std::max (period_x, period_z) <= large_world_threshold &&
+        !zoomed_open) {
+#ifdef __EMSCRIPTEN__
+      m_local_paint.reset ();
+#endif
       return;
+    }
 
     // Both the painter and draw_ground must account for the longer
     // reach of the far corners when the survey plane is inclined.
@@ -1769,22 +1774,20 @@ namespace moppe::game {
       return;
     }
 #endif
-    if (map.local_picture () && covers (map.local_center (), map.local_span ()))
+    if (map.local_picture () &&
+        covers (map.local_center (), map.local_span ())) {
+#ifdef __EMSCRIPTEN__
+      m_local_paint.reset ();
+#endif
       return;
+    }
 
     MOPPE_PROFILE_ZONE ("hud.update_local_map");
-#ifdef __EMSCRIPTEN__
-    constexpr int local_size = 512;
-#else
-    constexpr int local_size = 1024;
-#endif
-    const terrain::FineTerrainCache* fine =
-      mov::attached_refinement (w.world.surface ());
-    auto paint = [&world = w.world,
-                  fine,
-                  focus_center,
-                  highest = map.highest_above_sea (),
-                  local_span] {
+    const auto* fine = mov::attached_refinement (w.world.surface ());
+    const auto highest = map.highest_above_sea ();
+    const auto paint =
+      [&world = w.world] (RegionalRelief& region,
+                          int rows) -> std::optional<MapSheet::LocalPicture> {
       const auto forest = [&world] (plan_position_t at) {
         return world.reading<map::forest_cover> (at_height (at, 0.0f * u::m));
       };
@@ -1821,7 +1824,8 @@ namespace moppe::game {
         .include_contours = false,
         .include_grid = false,
       };
-      ReliefMap sheet = paint_relief_region (
+      auto sheet = region.paint_rows (
+        rows,
         world.surface (),
         forest,
         world.water_view (),
@@ -1829,24 +1833,44 @@ namespace moppe::game {
         world.trails (),
         world.roads (),
         terrain::surface_elevation_point (world.params ().water_level),
-        focus_center,
-        local_span,
-        local_size,
-        highest,
-        fine,
         nullptr,
         local_opts,
         &ecology);
+      if (!sheet)
+        return std::nullopt;
       auto mips =
-        render::build_rgba_mips (sheet.size, sheet.size, sheet.rgba, true);
-      return MapSheet::LocalPicture { std::move (sheet), std::move (mips) };
+        render::build_rgba_mips (sheet->size, sheet->size, sheet->rgba, true);
+      return MapSheet::LocalPicture { std::move (*sheet), std::move (mips) };
     };
 #ifdef __EMSCRIPTEN__
-    map.set_local (r, paint (), focus_center, local_span);
+    // Keep the whole-world survey and live vector layers on screen
+    // while drawing a finer sheet. Discard work when its view moves away.
+    constexpr int local_size = 512;
+    if (local_span * float (map.picture ()->width) >=
+        std::min (period_x, period_z) * float (local_size)) {
+      m_local_paint.reset ();
+      return;
+    }
+    if (!m_local_paint ||
+        !covers (m_local_paint->center (), m_local_paint->span ()))
+      m_local_paint.emplace (
+        focus_center, local_span, local_size, highest, fine);
+    if (auto picture = paint (*m_local_paint, 12)) {
+      map.set_local (r,
+                     std::move (*picture),
+                     m_local_paint->center (),
+                     m_local_paint->span ());
+      m_local_paint.reset ();
+    }
 #else
     m_paint_center = focus_center;
     m_paint_span = local_span;
-    m_local_paint = std::async (std::launch::async, std::move (paint));
+    m_local_paint = std::async (std::launch::async, [=] {
+      constexpr int local_size = 1024;
+      RegionalRelief region (
+        focus_center, local_span, local_size, highest, fine);
+      return paint (region, local_size).value ();
+    });
 #endif
   }
 
