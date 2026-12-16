@@ -6,6 +6,7 @@
 #include <moppe/environment.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/platform/sdl/sdl.hh>
+#include <moppe/platform/threads.hh>
 
 #include <SDL3/SDL.h>
 
@@ -48,13 +49,6 @@ extern char** environ;
 #define NOMINMAX
 #endif
 #include <windows.h>
-#endif
-
-// A browser page built without threads (docs/web.md) has only its own.
-#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
-#define MOPPE_THREADLESS 1
-#else
-#define MOPPE_THREADLESS 0
 #endif
 
 namespace moppe::platform {

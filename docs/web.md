@@ -71,11 +71,13 @@ keep the loading screen moving meanwhile. Rendering and simulation have one
 thread everywhere, and assembling the world from baked land takes one
 thread as long as it takes sixteen (3.0 s either way on an M5).
 
-So a page built without threads loses little. `platform::async` there
-(`moppe/platform/sdl/services.cc`) does its work on the page's own thread,
-a few frames after it is asked, so the loading screen is up first; the
-screen then stands still for the nine seconds the world takes, and the
-browser may call the page unresponsive if it is clicked meanwhile.
+The SDL host and the game use the same
+[thread switch](../moppe/platform/threads.hh). On a single-threaded page
+the game publishes an initial relief of the requested seed before
+`platform::async` runs the builder a few turns later. The map can stand
+still during that synchronous build. The activation coroutine resumes
+between frames for the village plan and uploads. The page computes this
+plan inline while native hosts can overlap it with the crossings.
 `parallel_for` and the generators find one hardware thread and start none.
 
 One piece of play does want another thread: fine terrain. A world whose

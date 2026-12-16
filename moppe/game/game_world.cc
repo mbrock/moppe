@@ -15,6 +15,7 @@
 #include <moppe/game/water_presentation.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/parallel.hh>
+#include <moppe/platform/threads.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/readings.hh>
 

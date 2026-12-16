@@ -14,6 +14,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/platform/threads.hh>
 #include <moppe/profile.hh>
 
 #include <moppe/map/surface.hh>
