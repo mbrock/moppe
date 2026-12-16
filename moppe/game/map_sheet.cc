@@ -1894,7 +1894,7 @@ namespace moppe::game {
             (f.priority >= 5) != utility)
           continue;
         if (!f.found &&
-            (mark.at_depot ||
+            (mark.kind == K::Companion || mark.at_depot ||
              ((mark.kind == K::Bike || mark.kind == K::Jeep) && !local) ||
              (mark.kind == K::Bus && span > 2600.f * u::m)))
           continue;

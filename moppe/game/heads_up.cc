@@ -1109,7 +1109,6 @@ namespace moppe::game {
     const DisplayColor pale (0.96f, 0.96f, 0.96f);
     const plan_extent_t world_period = w.ground.period ();
     const std::uint64_t my_id = w.company.link ? w.company.link->player () : 0;
-    const bool single_peer = w.company.peers.size () <= 1;
     for (std::size_t i = 0; i < w.company.peers.size (); ++i) {
       const RemotePeer& peer = w.company.peers[i];
       if (!peer.snapshot ||
@@ -1134,7 +1133,7 @@ namespace moppe::game {
                    frame,
                    width,
                    height,
-                   single_peer ? "companion" : outfit_name (peer.outfit),
+                   outfit_name (peer.outfit),
                    HudState::Waymark::companion (i),
                    at + quantity_cast<isq::position_vector> (
                           displacement (0.0f * u::m, 2.0f * u::m, 0.0f * u::m)),
@@ -1529,7 +1528,6 @@ namespace moppe::game {
           .keep_bearing = true });
     }
     const std::uint64_t my_id = w.company.link ? w.company.link->player () : 0;
-    const bool single_peer = w.company.peers.size () <= 1;
     for (const RemotePeer& peer : w.company.peers) {
       if (!peer.snapshot ||
           sharing_ride_with (logic, my_id, peer, *peer.snapshot))
@@ -1538,13 +1536,12 @@ namespace moppe::game {
       const auto location = w.company.locate (w.session, theirs);
       if (!location)
         continue;
-      marks.push_back (
-        { .kind = Mark::Kind::Companion,
-          .position = on_map (location->position),
-          .heading = location->heading,
-          .colour = figure::jacket_colour (peer.outfit, dark),
-          .name = single_peer ? "companion" : outfit_name (peer.outfit),
-          .keep_bearing = true });
+      marks.push_back ({ .kind = Mark::Kind::Companion,
+                         .position = on_map (location->position),
+                         .heading = location->heading,
+                         .colour = figure::jacket_colour (peer.outfit, dark),
+                         .name = outfit_name (peer.outfit),
+                         .keep_bearing = true });
     }
     for_each_machine (w.session.fleet (), [&] (Machine m, const auto& body) {
       if (driven_machine (mode) == m ||

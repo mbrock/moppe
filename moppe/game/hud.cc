@@ -2426,6 +2426,15 @@ namespace moppe {
         }
         return std::string (words);
       };
+      const auto caption = [&] (const Mark& mark) {
+        // The jacket badge already points to the player. A deliberate
+        // scan can still ask for their outfit and distance.
+        if ((mark.who & Mark::CompanionMask) && !st.scanning_vehicles)
+          return std::string {};
+        auto range = distance (mark.metres, true);
+        return mark.name && *mark.name ? std::string (mark.name) + "  " + range
+                                       : range;
+      };
       const auto span = [&] (meters_t near, meters_t far) {
         const std::string first = distance (near, true);
         const std::string last = distance (far, true);
@@ -2543,14 +2552,13 @@ namespace moppe {
           h += line;
         for (const Mark* m : a.names) {
           const bool is_peer = (m->who & Mark::CompanionMask) != 0;
-          const char* mark_name = m->name ? m->name : "";
-          points_t row_w = m_font->measure (std::string (mark_name) + "  " +
-                                              distance (m->metres, true),
-                                            named) *
-                           u::pt;
+          const auto label = caption (*m);
+          points_t row_w = m_font->measure (label, named) * u::pt;
           if (is_peer)
-            row_w += 2.0f * badge_radius + 8.0f * u::pt +
-                     (m->riding ? pitch : 0.0f * u::pt);
+            row_w +=
+              2.f * badge_radius +
+              (m->riding || !label.empty () ? 8.f * u::pt : points_t {}) +
+              (m->riding ? pitch : points_t {});
           w = std::max (w, row_w);
           h += is_peer ? companion_row : line;
         }
@@ -2694,14 +2702,14 @@ namespace moppe {
         points_t y = a.block[1];
         for (const Mark* m : a.names) {
           const bool is_peer = (m->who & Mark::CompanionMask) != 0;
-          const char* mark_name = m->name ? m->name : "";
-          const std::string label =
-            std::string (mark_name) + "  " + distance (m->metres, true);
+          const auto label = caption (*m);
           if (is_peer) {
             const points_t text_w = m_font->measure (label, named) * u::pt;
             const points_t ride_w = m->riding ? pitch : 0.0f * u::pt;
             const points_t total_w =
-              2.0f * badge_radius + 8.0f * u::pt + ride_w + text_w;
+              2.f * badge_radius +
+              (m->riding || !label.empty () ? 8.f * u::pt : points_t {}) +
+              ride_w + text_w;
             const points_t row_left = a.align == TextAlign::Left ? x
                                       : a.align == TextAlign::Right
                                         ? x - total_w
@@ -2772,8 +2780,9 @@ namespace moppe {
             TextStyle words = named;
             tint (words, ink);
             words.alpha = opacity_value (alpha);
-            draw_shaded (
-              text, tx, cy + 4.0f * u::pt, label, words, TextAlign::Left);
+            if (!label.empty ())
+              draw_shaded (
+                text, tx, cy + 4.0f * u::pt, label, words, TextAlign::Left);
             y += companion_row;
             continue;
           }
