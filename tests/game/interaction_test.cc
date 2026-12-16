@@ -384,6 +384,37 @@ MOPPE_TEST (portrait_mushroom_names_stay_inside_the_frame) {
   }
 }
 
+MOPPE_TEST (portrait_mushroom_prompt_clears_the_basket_and_chart) {
+  using namespace game;
+  test::RecordingRenderer renderer;
+  Hud hud;
+  hud.load (renderer);
+  for (const auto w : { 360.f, 390.f, 432.f }) {
+    const auto width = w * u::pt;
+    const auto height = 768.f * u::pt;
+    hud.reserve_chart (hud.chart_bounds (width, height));
+    HudState state;
+    state.frame_time = .1f * u::s;
+    state.on_foot = true;
+    state.basket_total = 1;
+    state.prompt_key = Button::use;
+    state.prompt_keyed = "Pick the funnel chanterelle";
+    for (int i = 0; i < 3; ++i) {
+      render::DrawList dl;
+      render::TextList text;
+      hud.draw (dl, text, state, width, height);
+    }
+    const auto hit = hud.prompt_hit ();
+    MOPPE_CHECK (hit.has_value ());
+    const auto box = hit->box;
+    MOPPE_CHECK (box[0] >= hud.chart_bounds (width, height)[2]);
+    MOPPE_CHECK (box[2] <= width && box[3] <= height);
+    MOPPE_CHECK (box[2] < width - 90.f * u::pt ||
+                 box[1] > height - 36.f * u::pt);
+    hud.reserve_chart (std::nullopt);
+  }
+}
+
 MOPPE_TEST (portrait_directions_leave_the_fingerpost_in_view) {
   using namespace game;
   test::RecordingRenderer renderer;

@@ -1691,9 +1691,11 @@ namespace moppe {
           !m_host_offers) {
         const auto left = chart_bounds (width, height)[2] + 8.f * u::pt;
         auto right = width - 11.f * u::pt;
-        if (ease (m_gauge_alpha) > unseen)
+        // A walker keeps the basket or the catch where the rider's
+        // speedometer was. Leave that corner clear as either fades.
+        if (ease (m_gauge_alpha) > unseen || ease (m_basket_alpha) > unseen)
           right -= gauge_margin + 2.f * gauge_radius;
-        if (x < left) {
+        if (x < left || x + extent > right) {
           const auto minimum = (11.f / words.size) * extent;
           if (right - left < minimum) {
             // A long hint on a small screen can pass under the gauge.
