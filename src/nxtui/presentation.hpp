@@ -3,8 +3,6 @@
 #include <nxtrt/game.hpp>
 
 #include <memory>
-#include <optional>
-#include <stop_token>
 #include <utility>
 
 namespace nxtui {
@@ -43,23 +41,16 @@ private:
         }
 
         snapshot content;
-        std::optional<Reply> reply;
-        std::optional<nxtrt::detail::game_wake> wake;
+        nxtrt::inbox<Reply> answers;
+        bool answered = false;
+        bool reading = false;
     };
 
     static nxtrt::task<Reply> receive(std::shared_ptr<question> q)
     {
-        if (q->wake)
+        if (std::exchange(q->reading, true))
             throw nxtrt::runtime_error{"presentation already has a reader"};
-        auto & wake = q->wake.emplace(*nxtrt::current_deck());
-        auto stop = std::stop_callback{
-            nxtrt::current_task_stop_token(),
-            [&wake]() noexcept { wake.notify(); }};
-        nxtrt::throw_if_stop_requested();
-        if (!q->reply)
-            co_await wake;
-        nxtrt::throw_if_stop_requested();
-        co_return std::move(*q->reply);
+        co_return co_await q->answers.receive();
     }
 
 public:
@@ -107,12 +98,10 @@ public:
     [[nodiscard]] bool answer(const snapshot & view, Reply reply)
     {
         auto q = current_.lock();
-        if (!q || q->content != view || q->reply)
+        if (!q || q->content != view || q->answered)
             return false;
-        q->reply.emplace(std::move(reply));
-        if (q->wake)
-            q->wake->notify();
-        return true;
+        q->answered = q->answers.try_send(std::move(reply));
+        return q->answered;
     }
 
 private:

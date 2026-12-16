@@ -1,6 +1,6 @@
 #pragma once
 
-#include "nxtrt/task.hpp"
+#include "nxtrt/inbox.hpp"
 
 #include <algorithm>
 #include <concepts>
@@ -130,36 +130,6 @@ private:
 
     handle frame_;
 };
-
-namespace detail {
-
-// A level check in the game always precedes parking. Completions need
-// only wake a parked coordinator, never queue a second copy of it.
-struct game_wake
-{
-    deck & executor;
-    need parked{};
-
-    void notify() noexcept
-    {
-        if (parked.handle)
-            std::exchange(parked, {}).resume(executor);
-    }
-
-    bool await_ready() const noexcept
-    {
-        return false;
-    }
-
-    void await_suspend(std::coroutine_handle<> awaiting) noexcept
-    {
-        parked = need{awaiting, current_env->current_promise};
-    }
-
-    void await_resume() const noexcept {}
-};
-
-} // namespace detail
 
 /// A fixed roster of behavioral threads. run() transfers the roster to
 /// one ordinary task. Each turn selects the highest-priority unblocked
@@ -309,7 +279,7 @@ private:
     static task<void> play(roster players)
     {
         auto & executor = *current_deck();
-        auto wake = detail::game_wake{executor};
+        auto wake = detail::local_wake{executor};
         auto notify = [&wake]() noexcept { wake.notify(); };
         auto stop = std::stop_callback{current_task_stop_token(), notify};
         auto links = std::vector<completion_link<decltype(notify)>>{};

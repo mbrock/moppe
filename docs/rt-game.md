@@ -80,6 +80,36 @@ parked. For a game with only synchronous rules, `deck::sync_wait` suffices.
   the same decision. Use copyable events with value equality. The game
   fixes this audience before any participant runs again.
 
+## Input from a host
+
+An SDL frame or a UI callback can send a value between deck turns.
+An [inbox](../src/nxtrt/inbox.hpp) has space for one message and accepts
+one reader. Sending into a full inbox returns false and leaves the
+argument untouched. The host can retry, or coalesce values before sending.
+
+```cpp
+nxtrt::bthread<int> ticks(nxtrt::inbox<int> & input)
+{
+    for (;;) {
+        int tick = co_yield nxtrt::sync_spec<int>{.exec = input.receive()};
+        // The game selected this tick. Advance the simulation once.
+        if (tick < 0)
+            co_return;
+    }
+}
+```
+
+Call `input.try_send(1)` on the deck thread, then pump the deck.
+A send queues a parked reader. It never advances the rule inline.
+There is no kernel operation. For background work, arrange delivery
+back on the owner thread before sending. Keep the inbox alive until
+the reader finishes, including cancellation.
+
+A reader interrupted before it takes the message leaves it for the next
+reader. After delivery the request belongs to the sync point. A veto can
+hold it there even while the next message waits in the inbox. Use a
+presentation when a reply must identify one particular question.
+
 ## Giving a person a turn
 
 A coroutine can put a question on screen while the rest of the world
