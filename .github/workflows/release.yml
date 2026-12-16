@@ -260,9 +260,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A shallow Actions checkout can turn the annotated tag into
+          # a direct ref to the commit. Read the original object's notes.
+          source="repos/$GITHUB_REPOSITORY/git"
+          ref="$(gh api "$source/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)"
           notes=(--generate-notes)
-          if [[ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" == tag ]]; then
-            notes=(--notes-from-tag)
+          if [[ "$ref" != "$GITHUB_SHA" ]]; then
+            gh api "$source/tags/$ref" > tag.json
+            test "$(jq -r .object.sha tag.json)" = "$GITHUB_SHA"
+            jq -r .message tag.json > notes.md
+            notes=(--notes-file notes.md)
           fi
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" "${notes[@]}"
