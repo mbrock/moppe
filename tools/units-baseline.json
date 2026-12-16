@@ -42,17 +42,17 @@
       "escapes": 98
     },
     "Game logic": {
-      "share": 97.4,
+      "share": 97.5,
       "files": 124,
-      "typed": 6075,
+      "typed": 6098,
       "raw_float": 50,
       "raw_vector": 109,
-      "escapes": 3105
+      "escapes": 3107
     },
     "HUD & map": {
       "share": 90.1,
       "files": 11,
-      "typed": 1687,
+      "typed": 1691,
       "raw_float": 177,
       "raw_vector": 8,
       "escapes": 607
@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 91.3,
       "files": 100,
-      "typed": 4137,
+      "typed": 4138,
       "raw_float": 257,
       "raw_vector": 137,
       "escapes": 2216
@@ -122,9 +122,9 @@
       "escapes": 833
     },
     "Tests": {
-      "share": 60.6,
+      "share": 60.7,
       "files": 111,
-      "typed": 1730,
+      "typed": 1734,
       "raw_float": 892,
       "raw_vector": 233,
       "escapes": 2151

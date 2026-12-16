@@ -69,6 +69,16 @@ namespace moppe::game {
       curve (-5 * g, 9 * g, -4 * g, 5 * g, -2 * g, 4 * g, 1.1f * g, red);
       curve ({}, 9 * g, {}, 7 * g, 3 * g, 5 * g, 1.1f * g, red);
       break;
+    case Letter::postcard:
+      curve ({}, 11 * g, {}, {}, {}, -11 * g, .86f * g, paper);
+      curve (-6 * g, -6 * g, 1 * g, -6 * g, 8 * g, -6 * g, 1.52f * g, red);
+      curve (7 * g, -8 * g, 9 * g, -7 * g, 11 * g, -6 * g, .98f * g, red);
+      curve (7 * g, -4 * g, 9 * g, -5 * g, 11 * g, -6 * g, .98f * g, red);
+      curve (6 * g, 1 * g, -1 * g, 1 * g, -8 * g, 1 * g, 1.52f * g, brass);
+      curve (-7 * g, -1 * g, -9 * g, {}, -11 * g, 1 * g, .94f * g, brass);
+      curve (-7 * g, 3 * g, -9 * g, 2 * g, -11 * g, 1 * g, .94f * g, brass);
+      curve (-8 * g, 10 * g, {}, 7 * g, 9 * g, 10 * g, .8f * g, paper);
+      break;
     case Letter::dawn:
       curve (-11 * g, -1 * g, 1 * g, 12 * g, 11 * g, -1 * g, 1.26f * g, paper);
       curve (-9 * g, -9 * g, -10 * g, {}, -10 * g, 7 * g, .85f * g, brass);
@@ -79,18 +89,39 @@ namespace moppe::game {
     }
   }
 
-  void MoppeGame::draw_letter (render::Renderer& r) {
+  namespace {
+    constexpr auto reading_time = 4.7f * u::s;
+    points_t letter_unit (const render::Renderer& r) {
+      const auto w = r.width_pts () * 1.f * u::pt;
+      const auto h = r.height_pts () * 1.f * u::pt;
+      return std::clamp (
+        std::min (w / 800.f, h / 485.f), .69f * u::pt, 1.85f * u::pt);
+    }
+  }
+
+  // Keep the label attached to its world point. Ease the lettering
+  // clear while a note is visible, including the stop's timetable.
+  points_t MoppeGame::letter_margin (const render::Renderer& r) const {
+    const auto t = m_letters.note_age ();
+    if (m_letters.reel () || t >= reading_time)
+      return {};
+    return 54.f * letter_unit (r) *
+           (band (seconds_t {}, .22f * u::s, t) *
+            band (reading_time, reading_time - .32f * u::s, t))
+             .numerical_value_in (one);
+  }
+
+  void MoppeGame::draw_letter (render::Renderer& r, points_t top) {
     auto& ui = m_heads_up;
     const auto& book = m_letters;
     const auto video = book.reel ();
     const auto letter = *book.carried ();
     const auto age = book.note_age ();
-    if (!ui.hud.font () || (!video && age >= 4.7f * u::s))
+    if (!ui.hud.font () || (!video && age >= reading_time))
       return;
     const auto w = r.width_pts () * 1.f * u::pt;
     const auto h = r.height_pts () * 1.f * u::pt;
-    const auto unit =
-      std::clamp (std::min (w / 800.f, h / 485.f), .69f * u::pt, 1.85f * u::pt);
+    const auto unit = letter_unit (r);
     constexpr auto opaque = 1.f * opacity[one];
     const auto fade = [=] (seconds_t t, seconds_t end) {
       return opaque * (band (seconds_t {}, .38f * u::s, t) *
@@ -150,7 +181,9 @@ namespace moppe::game {
       const auto bar = .061f * h;
       shade ({}, bar, opaque, opaque);
       shade (h - bar, h, opaque, opaque);
-      const auto opening = fade (book.elapsed (), 3.06f * u::s);
+      const bool card = letter == Letter::postcard && book.finished ();
+      const auto opening = card ? fade (book.age (), 6.52f * u::s)
+                                : fade (book.elapsed (), 3.06f * u::s);
       if (opening > opacity_t {}) {
         const auto left = .062f * w;
         const auto h0 = h - bar - (46.f + 5.f * opacity_value (opening)) * unit;
@@ -167,22 +200,24 @@ namespace moppe::game {
           "LETTERS FROM SIGNE   /   I",
           "LETTERS FROM SIGNE   /   II",
           "LETTERS FROM SIGNE   /   III",
+          "LETTERS FROM SIGNE   /   IV",
         };
+        static_assert (std::size (number) == letter_count);
         title (label,
                h0 - 8.f * unit,
-               number[int (letter)],
+               card ? book.caption () : number[int (letter)],
                10.1f * unit,
                opening,
                true,
                false);
         title (label,
                h0 + 20.f * unit,
-               book.title (),
+               card ? book.destination () : book.title (),
                28.7f * unit,
                opening,
                false,
                false);
-      } else if (!book.caption ().empty ()) {
+      } else if (!card && !book.caption ().empty ()) {
         const auto a =
           std::min (fade (book.caption_age (), 4.95f * u::s),
                     fade (book.elapsed () - 3.06f * u::s, 900.f * u::s));
@@ -198,18 +233,19 @@ namespace moppe::game {
         }
       }
     } else {
-      const auto a = fade (age, 4.7f * u::s);
+      const auto a = fade (age, reading_time);
       if (a <= opacity_t {})
         return;
-      shade ({}, 81.f * unit, .72f * a, {});
+      shade ({}, top + 81.f * unit, .82f * a, {});
       title (.5f * w,
-             23.f * unit,
+             top + 23.f * unit,
              book.finished () ? "REPLY TO SIGNE" : "FROM SIGNE",
              10.f * unit,
              a,
              true,
              true);
-      title (.5f * w, 43.f * unit, book.note (), 15.f * unit, a, false, true);
+      title (
+        .5f * w, top + 43.f * unit, book.note (), 15.f * unit, a, false, true);
     }
     r.draw_hud_text (ui.text);
     r.draw_hud (dl);

@@ -215,6 +215,7 @@ namespace moppe {
       std::array<Waymark, 32> waymarks {};
       int waymark_count = 0;
       std::optional<HudBox> timetable;
+      points_t caption_top {};
       bool scanning_vehicles = false;
       // The chart in the corner: the map sheet's picture (map_sheet.hh)
       // turned so that the way the camera looks is up, round the
@@ -483,7 +484,8 @@ namespace moppe {
                        points_t height,
                        const std::string& title,
                        const std::string& detail,
-                       bool focus) const;
+                       bool focus,
+                       points_t margin = {}) const;
       void draw_callout (render::CurveList& curves,
                          render::TextList& text,
                          const Callout& box,

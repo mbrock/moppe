@@ -12,8 +12,20 @@
 namespace moppe::game {
   struct GameLogicState;
   struct InputFrame;
+  struct PostedRoute;
 
-  enum class Letter { cork, pan, dawn };
+  enum class Letter { cork, pan, dawn, postcard };
+  constexpr std::size_t letter_count = std::size_t (Letter::postcard) + 1;
+
+  // What the traveller can witness regardless of who took the wheel.
+  struct Passage {
+    plan_position_t here;
+    plan_extent_t period;
+    speed_t speed;
+    bool bridge = false;
+    bool waiting = false;
+    bool near_ground = true;
+  };
 
   // A page is a snapshot for the lifetime of a backpack presentation.
   // The actual correspondence stays with this visit to the world.
@@ -23,8 +35,9 @@ namespace moppe::game {
     std::string next;
     std::string reply;
     bool carried = false;
+    std::shared_ptr<const PostedRoute> route {};
   };
-  using LetterBox = std::array<LetterPage, 3>;
+  using LetterBox = std::array<LetterPage, letter_count>;
   enum class Reading { quiet, close_ups, reel, alternate };
 
   class Letters {
@@ -52,19 +65,34 @@ namespace moppe::game {
       sky,
       sunrise,
       awake,
+      departure,
+      yielding,
+      waiting,
+      rolling,
+      country,
+      wheels,
+      hills,
+      crossing,
+      approach,
+      arrival,
     };
 
     Letters ();
     ~Letters ();
     void reset ();
     void put_back ();
-    void carry (Letter letter, Reading reading, const GameLogicState& state);
+    void carry (Letter letter,
+                Reading reading,
+                const GameLogicState& state,
+                std::shared_ptr<const PostedRoute> pin = {});
     LetterBox read () const;
 
     // The automatic actor can only press buttons during a staged take.
     // In live play we only witness the consequences of the player's choices.
     void direct (const GameLogicState& state, InputFrame& input);
-    void observe (const GameLogicState& state);
+    void address (std::shared_ptr<const PostedRoute> route);
+    void observe (const GameLogicState& state,
+                  const Passage* passage = nullptr);
     void dismiss ();
     bool cut ();
     bool filming () const;
@@ -78,11 +106,13 @@ namespace moppe::game {
     std::string_view note () const;
     std::string_view title () const;
     std::string_view caption () const;
+    std::string_view destination () const;
     seconds_t caption_age () const;
 
   private:
     struct Play;
-    std::array<std::string, 3> m_replies;
+    std::array<std::string, letter_count> m_replies;
+    std::shared_ptr<const PostedRoute> m_postmark;
     std::unique_ptr<Play> m_play;
   };
 }

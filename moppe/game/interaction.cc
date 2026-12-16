@@ -445,7 +445,7 @@ namespace moppe::game {
           sheet.form = ActionSheet::Form::pack;
           sheet.section = "BACKPACK   /   LETTERS";
           sheet.title = "From Signe";
-          sheet.copy = "Three letters folded into the lining of your pack.";
+          sheet.copy = "Four letters folded into the lining of your pack.";
           for (const auto& page : *pack.letters) {
             add (unfold,
                  std::string (page.title) + (page.carried ? "   /   In hand"
@@ -458,10 +458,12 @@ namespace moppe::game {
           const auto& page = pack.letters->at (int (selection));
           sheet.form = ActionSheet::Form::pack;
           sheet.section = "FROM SIGNE   /   " +
-                          std::to_string (int (selection) + 1) + " OF 3";
+                          std::to_string (int (selection) + 1) + " OF " +
+                          std::to_string (pack.letters->size ());
           sheet.title = page.title;
           sheet.copy = page.text;
           sheet.letter = selection;
+          sheet.route = page.route;
           sheet.reply = page.reply;
           sheet.detail = page.next;
           if (page.carried)

@@ -157,8 +157,8 @@ namespace moppe::game {
     // Include the player, path and pin in one unwrapped view.
     void show_route (plan_position_t here);
 
-    const PostedRoute* route () const noexcept {
-      return m_route.get ();
+    const std::shared_ptr<const PostedRoute>& route () const noexcept {
+      return m_route;
     }
 
     const std::optional<plan_position_t>& waypoint () const noexcept {

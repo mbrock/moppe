@@ -1,9 +1,12 @@
 #include <moppe/game/letters.hh>
 
+#include <moppe/game/directions.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame.hh>
+#include <moppe/terrain/torus.hh>
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -31,7 +34,12 @@ namespace moppe::game {
         "The first night you slept outside I stayed up by the window. "
         "At sunrise I saw two bare feet sticking out of the hammock.",
         "Hang the hammock between two trees." },
+      { "A name on a sign",
+        "You used to read the names out loud until one sounded like home. "
+        "Pick a place that way again. Send me a card when you get there.",
+        "Read a fingerpost. Pin a name or ride to it." },
     };
+    static_assert (std::size (mail) == letter_count);
 
     enum class Beat {
       cast,
@@ -53,6 +61,19 @@ namespace moppe::game {
       midnight,
       sunrise,
       up,
+      addressed,
+      traffic,
+      long_wait,
+      clear_to_go,
+      open_road,
+      halfway,
+      last_mile,
+      deck_below,
+      off_deck,
+      entering,
+      passing_by,
+      settled_here,
+      stamped,
       // Only a staged performance can ask for or withhold an input.
       first_light,
       hungry,
@@ -112,7 +133,7 @@ namespace moppe::game {
     bool staged;
     std::string& reply;
     std::string hint;
-    std::string_view words;
+    std::string words;
     Facts facts;
     play_time_t start, now, since, noted, spoken;
     Shot shot;
@@ -127,6 +148,12 @@ namespace moppe::game {
     bool burnt = false;
     bool fish_supper = false;
     Fish catch_of_day {};
+    std::shared_ptr<const PostedRoute> route;
+    struct {
+      bool inside = false, waiting = false, bridge = false;
+      int leg = 0;
+      std::optional<play_time_t> quiet_since;
+    } passage;
     nxtui::presentation<Letter, Beat> world;
     nxtrt::deck deck;
     nxtrt::root_task<void> root;
@@ -139,9 +166,10 @@ namespace moppe::game {
           staged (mode == Reading::reel || mode == Reading::alternate),
           reply (out), hint (mail[int (letter)].next), facts (state),
           start (state.m_total_time), now (start), since (start), noted (start),
-          spoken (start), shot (letter == Letter::cork  ? Shot::bank
-                                : letter == Letter::pan ? Shot::clearing
-                                                        : Shot::birches),
+          spoken (start), shot (letter == Letter::cork   ? Shot::bank
+                                : letter == Letter::pan  ? Shot::clearing
+                                : letter == Letter::dawn ? Shot::birches
+                                                         : Shot::departure),
           rolling (staged), root (deck, [this] { return run (); }) {
       root.start ();
       pump ();
@@ -163,7 +191,7 @@ namespace moppe::game {
           send (turned);
         if (facts.hot)
           send (cooked);
-      } else {
+      } else if (letter == Letter::dawn) {
         if (facts.hung)
           send (hung);
         if (facts.asleep)
@@ -190,7 +218,7 @@ namespace moppe::game {
       pump ();
     }
 
-    void suggest (const char* text) {
+    void suggest (std::string_view text) {
       hint = text;
       noted = now;
     }
@@ -208,7 +236,7 @@ namespace moppe::game {
       spoken = now;
     }
 
-    void sign (std::string result, const char* line) {
+    void sign (std::string result, std::string_view line) {
       reply = std::move (result);
       say (line);
       suggest (line);
@@ -411,6 +439,144 @@ namespace moppe::game {
       }
     }
 
+    // Entering a place proposes a stamp. A traveller in motion can
+    // leave again or change the address, withdrawing that same proposal.
+    Thread mailbox () {
+      for (;;) {
+        co_yield Point { .wait = is (entering) };
+        Point proposal;
+        proposal.post.push_back (stamped);
+        proposal.wait = [] (Beat beat) {
+          return beat == passing_by || beat == addressed;
+        };
+        if ((co_yield std::move (proposal)) == stamped)
+          co_return;
+      }
+    }
+
+    Thread wait_for_rest () {
+      co_yield Point { .wait = is (settled_here), .halt = is (stamped) };
+    }
+
+    Thread journey () {
+      bool waited = false, crossed_water = false;
+      while (!finished) {
+        const auto beat = co_yield any ();
+        switch (beat) {
+        case addressed:
+          waited = crossed_water = false;
+          cut_to (Shot::departure);
+          suggest ("Stop at " + route->name + " to write your postcard.");
+          say ("I read them all out loud, just like you taught me.");
+          break;
+        case traffic:
+          waited = true;
+          cut_to (Shot::yielding);
+          say ("There was a little wait at the road.");
+          break;
+        case long_wait:
+          cut_to (Shot::waiting);
+          break;
+        case clear_to_go:
+          cut_to (Shot::rolling);
+          break;
+        case open_road:
+          cut_to (Shot::country);
+          break;
+        case halfway:
+          cut_to (Shot::wheels);
+          say (route->name + ". I liked the sound of it.");
+          break;
+        case last_mile:
+          cut_to (Shot::hills);
+          break;
+        case deck_below:
+          crossed_water = true;
+          cut_to (Shot::crossing);
+          say ("The boards sounded like a drum.");
+          break;
+        case off_deck:
+          cut_to (Shot::approach);
+          break;
+        case entering:
+          if (!passage.bridge)
+            cut_to (Shot::approach);
+          break;
+        case passing_by:
+          suggest ("Stop at " + route->name + " when you come back.");
+          break;
+        case stamped: {
+          cut_to (Shot::arrival, true);
+          const auto time = hours_since_midnight (facts.clock);
+          const int minutes =
+            int (std::floor ((time - 24. * std::floor (time / 24.)) * 60.));
+          const auto digits = [] (int n) {
+            return (n < 10 ? "0" : "") + std::to_string (n);
+          };
+          const auto at = digits (minutes / 60) + "." + digits (minutes % 60);
+          const auto memory =
+            waited && crossed_water
+              ? "I waited my turn and took the bridge. You'd like it here."
+            : waited ? "I had to wait for traffic. I kept saying the name."
+            : crossed_water ? "The bridge sounded like your old piano."
+                            : "I found a quiet place to write to you.";
+          sign (route->name + ", " + at + ". " + memory,
+                "A postcard from " + route->name + ".");
+          say ("FOR SIGNE   /   " + route->length_label () + "   /   " + at);
+          break;
+        }
+        default:
+          break;
+        }
+      }
+    }
+
+    void pass (const Passage& v) {
+      using terrain::torus_offset;
+      const auto remaining = std::min (
+        length (torus_offset (v.here, route->place, v.period)),
+        length (torus_offset (v.here, route->line.points.back (), v.period)));
+      if (passage.waiting != v.waiting) {
+        passage.waiting = v.waiting;
+        send (v.waiting ? traffic : clear_to_go);
+      }
+      if (v.waiting && shot == Shot::yielding &&
+          seconds_between (now, since) >= 5.2f * u::s)
+        send (long_wait);
+      if (passage.bridge != v.bridge) {
+        passage.bridge = v.bridge;
+        send (v.bridge ? deck_below : off_deck);
+      }
+      // Mark the approach only once. An actual crossing or encounter
+      // takes precedence, including when a bridge spans a milestone.
+      const int leg = remaining < .34f * route->distance   ? 3
+                      : remaining < .55f * route->distance ? 2
+                      : remaining < .76f * route->distance ? 1
+                                                           : 0;
+      if (leg > passage.leg) {
+        passage.leg = leg;
+        if (!v.waiting && !v.bridge)
+          send (leg == 1 ? open_road : leg == 2 ? halfway : last_mile);
+      }
+
+      const auto radius =
+        std::clamp (.14f * route->distance, 6.f * u::m, 20.f * u::m);
+      if (!passage.inside && remaining <= radius) {
+        passage.inside = true;
+        send (entering);
+      } else if (passage.inside && remaining > radius + 1.f * u::m) {
+        passage.inside = false;
+        send (passing_by);
+      }
+      if (!v.near_ground || remaining > radius || v.waiting ||
+          abs (v.speed) > .4f * u::m / u::s)
+        passage.quiet_since.reset ();
+      else if (!passage.quiet_since)
+        passage.quiet_since = now;
+      else if (seconds_between (now, *passage.quiet_since) >= .55f * u::s)
+        send (settled_here);
+    }
+
     nxtrt::task<void> run () {
       nxtrt::game<Beat> play;
       play.add (witness ());
@@ -424,8 +590,13 @@ namespace moppe::game {
       case Letter::dawn:
         play.add (night ());
         break;
+      case Letter::postcard:
+        play.add (mailbox ());
+        play.add (wait_for_rest ());
+        play.add (journey ());
+        break;
       }
-      if (staged) {
+      if (staged && letter != Letter::postcard) {
         play.add (actor ());
         if (letter == Letter::cork && reading == Reading::reel)
           play.add (leave_one ());
@@ -440,16 +611,23 @@ namespace moppe::game {
   void Letters::reset () {
     put_back ();
     m_replies = {};
+    m_postmark.reset ();
   }
 
   void Letters::put_back () {
     m_play.reset ();
   }
 
-  void
-  Letters::carry (Letter letter, Reading reading, const GameLogicState& state) {
+  void Letters::carry (Letter letter,
+                       Reading reading,
+                       const GameLogicState& state,
+                       std::shared_ptr<const PostedRoute> pin) {
     m_play = std::make_unique<Play> (
       letter, reading, state, m_replies.at (int (letter)));
+    // A pin can precede the letter. Reopening at the last destination
+    // must not immediately replace the story of getting there.
+    if (pin && pin != m_postmark)
+      address (std::move (pin));
   }
 
   LetterBox Letters::read () const {
@@ -460,14 +638,16 @@ namespace moppe::game {
       box[n] = { text.title,
                  text.text,
                  current ? m_play->hint : text.next,
-                 m_replies[n],
+                 current && !finished () ? std::string {} : m_replies[n],
                  current };
+      if (n == std::size_t (Letter::postcard))
+        box[n].route = current ? m_play->route : m_postmark;
     }
     return box;
   }
 
   void Letters::direct (const GameLogicState& state, InputFrame& input) {
-    if (!reel ())
+    if (!reel () || carried () == Letter::postcard)
       return;
     auto& p = *m_play;
     p.now = state.m_total_time;
@@ -512,16 +692,32 @@ namespace moppe::game {
         }
       }
       break;
+    case Letter::postcard:
+      break;
     }
     if (std::exchange (p.press, false))
       input.use = true;
   }
 
-  void Letters::observe (const GameLogicState& s) {
+  void Letters::address (std::shared_ptr<const PostedRoute> route) {
+    if (carried () != Letter::postcard || finished () || !route ||
+        route->name.empty () || route->line.points.size () < 2)
+      return;
+    auto& p = *m_play;
+    p.route = std::move (route);
+    p.passage = {};
+    p.send (addressed);
+  }
+
+  void Letters::observe (const GameLogicState& s, const Passage* passage) {
     if (!m_play)
       return;
     auto& p = *m_play;
     p.now = s.m_total_time;
+    if (filming () && !reel () &&
+        ((s.m_doing != Doing::on_foot () && p.letter != Letter::postcard) ||
+         age () > 2.35f * u::s))
+      dismiss ();
     // The picture can linger after the reply. A landed fish has one
     // last cut when the line comes in, then nothing more is of interest.
     if (p.finished && p.shot != Shot::landed)
@@ -593,10 +789,13 @@ namespace moppe::game {
           p.send (up);
       }
       break;
+    case Letter::postcard:
+      if (passage && p.route)
+        p.pass (*passage);
+      if (p.finished)
+        m_postmark = p.route;
+      break;
     }
-    if (filming () && !reel () &&
-        (s.m_doing != Doing::on_foot () || age () > 2.35f * u::s))
-      dismiss ();
   }
 
   void Letters::dismiss () {
@@ -652,6 +851,12 @@ namespace moppe::game {
 
   std::string_view Letters::caption () const {
     return m_play->words;
+  }
+
+  std::string_view Letters::destination () const {
+    if (m_play && m_play->route)
+      return m_play->route->name;
+    return {};
   }
 
   seconds_t Letters::caption_age () const {

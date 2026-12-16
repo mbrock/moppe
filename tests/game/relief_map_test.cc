@@ -620,7 +620,7 @@ MOPPE_TEST (a_marked_walk_and_ride_cross_the_map_seam_without_a_chord) {
   MapSheet sheet;
   sheet.set_route (way);
   MOPPE_CHECK (sheet.waypoint () == way->place);
-  MOPPE_CHECK (sheet.route () == way.get ());
+  MOPPE_CHECK (sheet.route () == way);
   MapViewTransform view {};
   view.center = plan_position (500, 500);
   view.span_x = view.span_z = 1000.f * u::m;

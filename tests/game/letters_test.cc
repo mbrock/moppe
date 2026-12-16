@@ -1,3 +1,4 @@
+#include <moppe/game/directions.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame.hh>
@@ -173,4 +174,173 @@ MOPPE_TEST (letters_play_a_real_toss_only_in_the_authored_take) {
     MOPPE_CHECK (input.use == book.reel ());
     MOPPE_CHECK (!book.finished ());
   }
+}
+
+namespace {
+  using namespace game;
+  constexpr auto card = std::size_t (Letter::postcard);
+
+  std::shared_ptr<const PostedRoute>
+  letter_route (const char* name = "Ulvfors", meters_t from = 880.f * u::m) {
+    auto route = std::make_shared<PostedRoute> ();
+    route->name = name;
+    route->distance = 125.f * u::m;
+    route->line.points = {
+      plan_position (from, 10.f * u::m),
+      plan_position (from + route->distance, 10.f * u::m),
+    };
+    route->place = plan_position (from + route->distance, 60.f * u::m);
+    return route;
+  }
+
+  Passage roadside () {
+    return { plan_position (5, 10),
+             plan_extent (1000.f * u::m, 1000.f * u::m),
+             {} };
+  }
+}
+
+MOPPE_TEST (the_postcard_requires_a_stop_in_the_place_on_the_board) {
+  GameLogicState state {};
+  Letters letters;
+  auto visit = roadside ();
+  auto tick = [&] (play_time_t at) {
+    state.m_total_time = at;
+    letters.observe (state, &visit);
+  };
+  letters.carry (Letter::postcard, Reading::quiet, state);
+  letters.address (std::make_shared<PostedRoute> ());
+  tick (play_time (0.));
+  tick (play_time (2.));
+  MOPPE_CHECK (!letters.finished () && letters.destination ().empty ());
+  letters.address (letter_route ());
+  visit.speed = 8.f * u::m / u::s;
+  tick (play_time (3.));
+  visit.here = plan_position (52, 10);
+  visit.speed = {};
+  tick (play_time (4.));
+  tick (play_time (25.));
+  MOPPE_CHECK (!letters.finished ());
+  // Walking to the actual landmark is good too. A pause cut short
+  // by a second burst of movement cannot contribute to this stop.
+  visit.here = plan_position (5, 59);
+  tick (play_time (26.));
+  tick (play_time (26.54));
+  visit.speed = .8f * u::m / u::s;
+  tick (play_time (26.57));
+  visit.speed = {};
+  tick (play_time (27.));
+  tick (play_time (27.4));
+  MOPPE_CHECK (!letters.finished ());
+  tick (play_time (27.6));
+  MOPPE_CHECK (letters.finished () && !letters.filming ());
+  MOPPE_CHECK (letters.read ()[card].reply.contains ("quiet"));
+}
+
+MOPPE_TEST (changing_the_address_withdraws_a_pending_postmark) {
+  Letters letters;
+  GameLogicState state {};
+  letters.carry (Letter::postcard, Reading::quiet, state);
+  auto visit = roadside ();
+  letters.address (letter_route ());
+  visit.bridge = true;
+  letters.observe (state, &visit);
+  const auto second = letter_route ("Ålstad", 200.f * u::m);
+  state.m_total_time = play_time (.51);
+  letters.address (second);
+  visit.bridge = false;
+  letters.observe (state, &visit);
+  state.m_total_time = play_time (5.);
+  letters.observe (state, &visit);
+  MOPPE_CHECK (!letters.finished ());
+  MOPPE_CHECK (letters.read ()[card].next.contains ("Ålstad"));
+  visit.here = plan_position (325, 10);
+  letters.observe (state, &visit);
+  MOPPE_CHECK (!letters.finished ());
+  state.m_total_time = play_time (6.);
+  letters.observe (state, &visit);
+  MOPPE_CHECK (letters.finished ());
+  const auto page = letters.read ()[card];
+  MOPPE_CHECK (page.reply.contains ("Ålstad"));
+  MOPPE_CHECK (page.route == second && page.reply.contains ("quiet"));
+  letters.address (letter_route ());
+  MOPPE_CHECK (letters.destination () == "Ålstad");
+  letters.put_back ();
+  MOPPE_CHECK (letters.read ()[card].route == second);
+  letters.carry (Letter::postcard, Reading::quiet, state, second);
+  MOPPE_CHECK (letters.destination ().empty ());
+  letters.carry (Letter::postcard, Reading::quiet, state, letter_route ());
+  MOPPE_CHECK (letters.destination () == "Ulvfors");
+  MOPPE_CHECK (letters.read ()[card].reply.empty ());
+  letters.put_back ();
+  MOPPE_CHECK (letters.read ()[card].reply == page.reply);
+  letters.reset ();
+  MOPPE_CHECK (!letters.read ()[card].route);
+}
+
+MOPPE_TEST (a_postcard_remembers_real_traffic_and_a_bridge_across_the_seam) {
+  Letters letters;
+  GameLogicState state {};
+  state.m_doing = Doing::driving (Machine::bike);
+  state.m_day_hours = clock_time (26.25);
+  letters.carry (Letter::postcard, Reading::close_ups, state);
+  letters.address (letter_route ());
+  auto visit = roadside ();
+  visit.here = plan_position (893, 10);
+  visit.waiting = true;
+  letters.observe (state, &visit);
+  MOPPE_CHECK (letters.shot () == Letters::Shot::yielding);
+  state.m_total_time = play_time (6.);
+  letters.observe (state, &visit);
+  MOPPE_CHECK (letters.shot () == Letters::Shot::waiting);
+  visit.waiting = false;
+  letters.observe (state, &visit);
+  MOPPE_CHECK (letters.shot () == Letters::Shot::rolling);
+  visit.here = plan_position (954, 10);
+  visit.bridge = true;
+  letters.observe (state, &visit);
+  MOPPE_CHECK (letters.shot () == Letters::Shot::crossing);
+  MOPPE_CHECK (!letters.filming ());
+  visit = roadside ();
+  state.m_total_time = play_time (16.);
+  letters.observe (state, &visit);
+  state.m_total_time = play_time (17.);
+  letters.observe (state, &visit);
+  MOPPE_CHECK (letters.finished () && letters.filming () && letters.cut ());
+  MOPPE_CHECK (letters.shot () == Letters::Shot::arrival);
+  const auto reply = letters.read ()[card].reply;
+  MOPPE_CHECK (reply.contains ("Ulvfors, 02.15"));
+  MOPPE_CHECK (reply.contains ("bridge") && reply.contains ("waited"));
+  state.m_total_time = play_time (19.4);
+  letters.observe (state, &visit);
+  MOPPE_CHECK (!letters.filming () && letters.cut ());
+}
+
+MOPPE_TEST (the_road_take_never_supplies_input_or_stamps_an_overflight) {
+  Letters letters;
+  GameLogicState state {};
+  auto visit = roadside ();
+  auto tick = [&] (play_time_t at) {
+    state.m_total_time = at;
+    InputFrame frame { .use = true };
+    letters.direct (state, frame);
+    MOPPE_CHECK (frame.use);
+    letters.observe (state, &visit);
+  };
+  letters.carry (Letter::postcard, Reading::reel, state);
+  letters.address (letter_route ());
+  visit.near_ground = false;
+  tick (play_time (0.));
+  tick (play_time (5.));
+  visit.near_ground = true;
+  visit.waiting = true;
+  tick (play_time (7.));
+  tick (play_time (9.));
+  MOPPE_CHECK (!letters.finished ());
+  visit.waiting = false;
+  tick (play_time (10.));
+  MOPPE_CHECK (!letters.finished ());
+  tick (play_time (11.));
+  tick (play_time (20.));
+  MOPPE_CHECK (letters.finished () && letters.filming ());
 }

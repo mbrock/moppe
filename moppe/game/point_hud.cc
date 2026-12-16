@@ -3,7 +3,8 @@
 
 namespace moppe::game {
   void MoppeGame::draw_pointer (render::Renderer& r,
-                                const FrameCamera& camera) {
+                                const FrameCamera& camera,
+                                points_t margin) {
     using namespace pointing_detail;
     auto& p = m_point;
     auto& ui = m_heads_up;
@@ -250,8 +251,14 @@ namespace moppe::game {
           const auto dial = wheel.layout (lens.cx * 2.f, lens.cy * 2.f);
           room = dial.x - 1.05f * dial.radius;
         }
-        const auto box = ui.hud.callout (
-          pt->first, pt->second, room, 2.f * lens.cy, name, "", examining);
+        const auto box = ui.hud.callout (pt->first,
+                                         pt->second,
+                                         room,
+                                         2.f * lens.cy,
+                                         name,
+                                         "",
+                                         examining,
+                                         margin);
         ui.hud.draw_callout (
           curves, ui.text, box, name, "", amber, 1.f * opacity[one]);
       }
@@ -281,7 +288,8 @@ namespace moppe::game {
                                              2.f * lens.cy,
                                              name,
                                              "",
-                                             false);
+                                             false,
+                                             margin);
             ui.hud.draw_callout (
               curves, ui.text, box, name, "", cream, 1.f * opacity[one]);
           }

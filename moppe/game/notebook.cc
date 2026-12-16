@@ -171,9 +171,10 @@ namespace moppe::game {
         stroke ({}, {}, 10 * dx, 10 * dy, 3.8f * unit, .52f * unit, head);
       }
 
-      void trace (const PostedRoute* route) const {
-        constexpr Rgba8 red (255, 113, 63);
-        const auto rim = tint (metal);
+      void trace (const PostedRoute* route, bool paper) const {
+        const auto red = paper ? rust : Rgba8 (255, 113, 63);
+        const auto track = paper ? ink : gold;
+        const auto rim = tint (paper ? rust : metal);
         for (int i = 0; i != 40; ++i) {
           const auto a = i * .157079633f;
           const auto b = a + .157079633f;
@@ -186,7 +187,9 @@ namespace moppe::game {
                   31 * y0 * unit,
                   (i == 0 ? 2.65f : .52f) * unit,
                   .54f * unit,
-                  i == 0 ? red : gold);
+                  i == 0  ? red
+                  : paper ? metal
+                          : gold);
           if (i % 5)
             curves.add_quadratic (points_value (x + 32 * x0 * unit),
                                   points_value (y + 32 * y0 * unit),
@@ -216,15 +219,15 @@ namespace moppe::game {
                             1.15f * unit });
         path = map_vec::decimate_screen_polyline (path, false, 1.05f * unit);
         map_vec::emit_spline_curves (
-          curves, path, false, tint (gold), 1.f * opacity[one], {});
+          curves, path, false, tint (track), 1.f * opacity[one], {});
         const auto pin = [&] (const auto& at, Rgba8 color) {
           const auto lx = at.x - x - .14f * unit;
           const auto rx = at.x - x + .14f * unit;
           const auto h = at.y - y;
-          stroke (lx, h, rx, h, 3.7f * unit, 3.7f * unit, ink);
+          stroke (lx, h, rx, h, 3.7f * unit, 3.7f * unit, paper ? vellum : ink);
           stroke (lx, h, rx, h, 2.75f * unit, 2.75f * unit, color);
         };
-        pin (path.front (), cream);
+        pin (path.front (), paper ? ink : cream);
         pin (path.back (), red);
       }
     };
@@ -406,7 +409,7 @@ namespace moppe::game {
       }
     }
     dl.end ();
-    if (letter && !plate.empty ()) {
+    if (letter && !sketch && !plate.empty ()) {
       const auto [l, t, right, b] = page.edges (plate);
       postmark (curves,
                 *sheet.letter,
@@ -418,7 +421,7 @@ namespace moppe::game {
     } else if ((post || sketch) && !plate.empty ()) {
       const auto [l, t, r, b] = page.edges (plate);
       Compass { curves, .5f * (l + r), .5f * (t + b), (b - t) / 69.f }.trace (
-        sketch);
+        sketch, letter);
     } else if (sheet.plate && m_guide && !plate.empty ()) {
       const auto [l, t, r, b] = page.edges (plate);
       FieldGuide::draw (

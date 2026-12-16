@@ -165,6 +165,18 @@ MOPPE_TEST (letters_can_be_read_pocketed_and_reopened_without_stale_answers) {
   MOPPE_CHECK (play.current ()->reply == page.reply);
   answer (0);
   MOPPE_CHECK (play.outcome ()->kind == Decision::file);
+
+  auto& fourth = held.letters->at (int (Letter::postcard));
+  fourth.route = std::make_shared<PostedRoute> ();
+  play.show (Backpack {}, held);
+  answer (1);
+  answer (3);
+  MOPPE_CHECK (play.current ()->letter == Letter::postcard);
+  MOPPE_CHECK (play.current ()->section.contains ("4 OF 4"));
+  MOPPE_CHECK (play.current ()->route == fourth.route);
+  answer (0);
+  MOPPE_CHECK (play.outcome ()->letter == Letter::postcard);
+  MOPPE_CHECK (play.outcome ()->reading == Reading::close_ups);
 }
 
 MOPPE_TEST (the_campsite_dial_depends_on_the_object_and_whats_in_the_pack) {

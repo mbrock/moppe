@@ -77,6 +77,9 @@ namespace moppe::game {
     };
     const auto scene = world_ground ();
     Track track { walker.position (), walker.heading () };
+    if (m_letters.carried () == Letter::postcard)
+      track = { session ().subject_position (),
+                session ().orbit.value_or (session ().subject_heading ()) };
     const auto run = [&] (displacement_t eye,
                           displacement_t focus,
                           degrees_t vertical,
@@ -193,6 +196,103 @@ namespace moppe::game {
            (55.f - 30.f * w) * u::deg,
            (6.f + 5.f * w) * u::pt,
            -.05f * u::m);
+      break;
+    }
+    case departure: {
+      const auto w = phase (6.2f * u::s);
+      run (track.at ((-3.1f + 2.3f * w) * u::m,
+                     (1.34f + 1.65f * w) * u::m,
+                     (-5.1f - 2.8f * w) * u::m),
+           track.at ({}, 1.33f * u::m, 1.28f * u::m),
+           38.f * u::deg,
+           4.f * u::pt);
+      break;
+    }
+    case yielding: {
+      const auto w = phase (5.2f * u::s);
+      run (track.at ((7.88f - 1.8f * w) * u::m,
+                     (2.18f - .95f * w) * u::m,
+                     -3.1f * u::m),
+           track.at ({}, 1.05f * u::m, 1.72f * u::m),
+           33.f * u::deg,
+           4.f * u::pt);
+      break;
+    }
+    case waiting: {
+      const auto w = phase (6.7f * u::s);
+      run (track.at ((2.78f - .91f * w) * u::m, 1.04f * u::m, 1.52f * u::m),
+           track.at ({}, 1.12f * u::m, .037f * u::m),
+           29.f * u::deg,
+           7.8f * u::pt);
+      break;
+    }
+    case rolling: {
+      const auto w = phase (9.5f * u::s);
+      run (track.at ((-5.7f + 7.38f * w) * u::m,
+                     (8.5f - 4.7f * w) * u::m,
+                     (-14.4f + 6.f * w) * u::m),
+           track.at ({}, 1.f * u::m, 3.2f * u::m),
+           42.f * u::deg,
+           2.2f * u::pt);
+      break;
+    }
+    case country: {
+      const auto w = phase (8.7f * u::s);
+      run (track.at ((5.1f + 5.2f * w) * u::m,
+                     (1.84f + 1.05f * w) * u::m,
+                     (6.7f - 11.6f * w) * u::m),
+           track.at ({}, .89f * u::m, 1.2f * u::m),
+           (32.f - 4.f * w) * u::deg,
+           4.f * u::pt);
+      break;
+    }
+    case wheels: {
+      const auto w = phase (7.5f * u::s);
+      run (track.at ((-2.88f - 1.32f * w) * u::m,
+                     (.51f + 1.36f * w) * u::m,
+                     (-.3f + 3.74f * w) * u::m),
+           track.at ({}, (.24f + .56f * w) * u::m, .38f * u::m),
+           34.f * u::deg,
+           5.4f * u::pt);
+      break;
+    }
+    case hills: {
+      const auto w = phase (11.f * u::s);
+      run (track.at ((-7.5f + 8.5f * w) * u::m,
+                     (5.f + 14.f * w) * u::m,
+                     (-16.8f - 8.4f * w) * u::m),
+           track.at ({}, 1.f * u::m, 11.4f * u::m),
+           48.f * u::deg,
+           1.8f * u::pt);
+      break;
+    }
+    case crossing: {
+      const auto w = phase (6.4f * u::s);
+      run (track.at ((14.4f - 7.f * w) * u::m,
+                     (4.2f + 5.6f * w) * u::m,
+                     (7.36f - 17.45f * w) * u::m),
+           track.at ({}, .47f * u::m, 1.6f * u::m),
+           37.f * u::deg,
+           3.8f * u::pt);
+      break;
+    }
+    case approach: {
+      const auto w = phase (3.f * u::s);
+      run (track.at (2.8f * u::m, (1.75f - .69f * w) * u::m, -5.3f * u::m),
+           track.at ({}, .78f * u::m, .42f * u::m),
+           34.f * u::deg,
+           5.8f * u::pt);
+      break;
+    }
+    case arrival: {
+      const auto w = phase (m_letters.reel () ? 7.f * u::s : 2.4f * u::s);
+      // Stay on the inside of the bridge lamps in the Ulvfors take.
+      run (track.at ((-3.18f + 1.58f * w) * u::m,
+                     (1.27f + .32f * w) * u::m,
+                     (-4.08f - .15f * w) * u::m),
+           track.at (1.73f * u::m, (.9f - .09f * w) * u::m, .18f * u::m),
+           (39.9f + 4.1f * w) * u::deg,
+           4.7f * u::pt);
       break;
     }
     case shore:

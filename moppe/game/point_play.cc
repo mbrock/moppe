@@ -1,3 +1,4 @@
+#include <moppe/environment.hh>
 #include <moppe/game/affordances.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/directions.hh>
@@ -542,6 +543,12 @@ namespace moppe::game {
     case Decision::ride:
     case Decision::pin:
       m_heads_up.map.set_route (choice.route);
+      if (p.cruise && choice.kind == Decision::ride) {
+        const auto* story = environment ("MOPPE_STORY");
+        if (story && std::string_view (story) == "postcard")
+          m_letters.carry (Letter::postcard, Reading::reel, logic ());
+      }
+      m_letters.address (choice.route);
       p.hovering = false;
       p.target.reset ();
       if (choice.kind == Decision::pin) {
@@ -572,7 +579,8 @@ namespace moppe::game {
       take_offer (choice.act);
       break;
     case Decision::carry:
-      m_letters.carry (choice.letter, choice.reading, logic ());
+      m_letters.carry (
+        choice.letter, choice.reading, logic (), m_heads_up.map.route ());
       break;
     case Decision::file:
       m_letters.put_back ();
@@ -818,7 +826,11 @@ namespace moppe::game {
       input.turn != control_signal_t {} || input.drive != control_signal_t {} ||
       input.toggle_mount || input.use ||
       (!foot && (input.run || input.boost > .1f * proportion[one]));
-    if (manual || !pointing () || p.mode != logic ().m_doing ||
+    // The road film and the brief live arrival shot only borrow the
+    // lens. Keep the driver's route and brake while the picture runs.
+    const bool postcard =
+      m_letters.filming () && m_letters.carried () == Letter::postcard;
+    if (manual || (!pointing () && !postcard) || p.mode != logic ().m_doing ||
         input.cycle_camera)
       p.cancel_route ();
     if (p.from_dial) {

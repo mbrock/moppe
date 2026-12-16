@@ -265,20 +265,31 @@ visit to the world. The letters have no effect on a companion's camera.
   the hammock with **R** and lie down with **E**. The letter
   notices sunrise while you are in the hammock. Get up with **E**
   whenever you like.
+* **A name on a sign.** Read a wooden fingerpost. Choose **Show on
+  map** or, in a land vehicle, **Ride to**. A route you already
+  pinned works too. Follow it, take the controls or walk your own way.
+  Come to rest at the end of the road or the landmark itself. The
+  postcard remembers the name, local time, the line printed on the
+  map and the traffic and bridges you encountered. Pick another name
+  before arriving to change the address. Only the arrival gets a
+  close-up in live play.
 
-### How to film the three stories
+### How to film the four stories
 
 ```sh
 tools/record /tmp/float.mp4 cork
 tools/record /tmp/supper.mp4 pan
 tools/record /tmp/trees.mp4 dawn
+tools/record /tmp/sign.mp4 postcard
 MOPPE_STORY_TAKE=alternate tools/record /tmp/first-bite.mp4 cork
 ```
 
 The same alternate switch leaves the toss to the cook or wakes the
 hiker early. The lengths suit the default start. A different world
 can have a different walk to the first mushroom, pair of trees or
-bank. Adjust `--seconds` to suit. For full resolution at 2×, set
+bank. The postcard uses the same fingerpost and controls as
+`tools/record /tmp/ride.mp4 post` in world 129. The sign reading
+precedes the film. Adjust `--seconds` to suit. For full resolution at 2×, set
 `MOPPE_VIDEO_HEIGHT=1080` and use `--size 960x540`.
 
 ### Where to put a new beat
@@ -297,6 +308,14 @@ actor cannot pull up an empty line when the veto lifts. Omit just
 that rule for the other take. Only a staged performance can generate
 a button press. In normal play even the impatient angler can finish
 the letter.
+
+On the road, one thread asks for the postmark on entering the
+destination. Another withholds the stamp until the traveller stops
+for half a second on the ground, clear of the queue. Leaving again
+or choosing a different board withdraws the request. A third
+thread composes the reply and directs the shots. Even during
+filming, the steering, braking and decision to wait at the junction
+belong to the same driver as in play.
 
 [Camera tracks](../moppe/game/letter_camera.cc) follow the real
 subjects. The rod and lens share a hook position. The pan and lens

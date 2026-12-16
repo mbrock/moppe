@@ -150,9 +150,9 @@ build, test, and change the code; read this when working on a feature.
   get up. The on-screen prompts for these actions are buttons too.
   [Try the cast](adventure.md#a-place-to-stand-and-a-place-to-cast)
   with the staged bank and manual controls.
-  **Letters from Signe** offers three little stories to carry with
+  **Letters from Signe** offers four little stories to carry with
   or without close-ups. Your actions write the reply. Try
-  `tools/record OUT.mp4 cork`, `pan` or `dawn` for the staged films.
+  `tools/record OUT.mp4 cork`, `pan`, `dawn` or `postcard` for the films.
   See [Letters from Signe](adventure.md#letters-from-signe).
   Hold the middle button and drag or use the arrow
   keys to orbit. Scroll to move between a close chase and a high view.
@@ -190,7 +190,10 @@ build, test, and change the code; read this when working on a feature.
   `tools/record OUT.mp4 post` reads the boards at Kärrbacken, waits
   for the bus and follows the road to Ulvfors. Use
   `MOPPE_CRUISE_MACHINE=foot` for the walking and map version.
-  The sweep and post scenes use seed 129. Use `-- --seed N` to
+  Carry **A name on a sign** and stop at a place you chose on a
+  fingerpost to write a postcard. The `postcard` film follows the
+  same journey as `post` with a travelling camera.
+  These road scenes and `sweep` use seed 129. Use `-- --seed N` to
   try them elsewhere. The boards and available roads vary by seed.
   Stills and planned recordings leave the remembered seed unchanged.
 - Play begins behind the hiker, on foot beside the bike and facing the

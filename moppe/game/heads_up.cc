@@ -2001,7 +2001,7 @@ namespace moppe::game {
       fine);
     emit_map_curves (
       curves, *view, w.world.rivers (), w.world.trails (), w.world.roads ());
-    if (const auto* route = map.route ())
+    if (const auto& route = map.route ())
       emit_posted_route (curves, *view, *route);
     curves.translate (safe_x, safe_y);
     r.draw_hud_curves (curves);
@@ -2197,7 +2197,8 @@ namespace moppe::game {
                                        : "Bus");
     const auto edge = std::min ({ x, width - x, y, height - y });
     const auto clear = band (0.f * u::pt, 24.f * u::pt, edge);
-    const auto note = hud.callout (x, y, width, height, at.name, due, false);
+    const auto note =
+      hud.callout (x, y, width, height, at.name, due, false, state.caption_top);
     const auto alpha = shown * (reading * clear.numerical_value_in (one));
     if (alpha > .1f * opacity[one]) {
       state.timetable = note.label;
@@ -2316,6 +2317,7 @@ namespace moppe::game {
       hud.draw_multiplayer_menu (dl, text, width, height, multiplayer_view (w));
     } else if (visibility.game_hud) {
       HudState hud_state = hud_state_for (frame.hud);
+      hud_state.caption_top = w.caption_top;
       add_basket_readings (hud_state, w);
       add_camp_readings (hud_state, w);
       add_fishing_readings (hud_state, w);
@@ -2373,7 +2375,7 @@ namespace moppe::game {
                            false,
                            false,
                            &m_curve_bounds);
-          if (const auto* route = map.route ())
+          if (const auto& route = map.route ())
             emit_posted_route (curves, *chart_view, *route);
           curves.translate (in_points (safe_insets.left),
                             in_points (safe_insets.top));

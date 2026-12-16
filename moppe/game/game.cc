@@ -746,7 +746,27 @@ namespace moppe {
                               strangers,
                               &around);
       if (m_letters.carried ()) {
-        m_letters.observe (logic ());
+        std::optional<Passage> visit;
+        if (m_letters.carried () == Letter::postcard &&
+            !m_letters.finished () && !m_letters.destination ().empty ()) {
+          const auto subject = session ().subject_position ();
+          const auto here = plan (subject);
+          const auto floor = world_ground ();
+          const auto road = generated_world ().road_surface ().nearest (here);
+          const bool on_deck =
+            road.found && road.bridge && abs (road.across) <= road.half_width;
+          const speed_t speed =
+            logic ().m_doing == Doing::on_foot ()
+              ? length (velocity_value (session ().walker ().velocity ())) *
+                  (u::m / u::s)
+              : session ().subject_speed_kmh ().in (u::m / u::s);
+          const bool near =
+            abs (y_of (subject) - y_of (floor.on_ground (here))) < 4.f * u::m;
+          visit = Passage {
+            here, floor.period (), speed, near && on_deck, m_point.waiting, near
+          };
+        }
+        m_letters.observe (logic (), visit ? &*visit : nullptr);
         if (looking || m_heads_up.wheel.open () || m_heads_up.map.open () ||
             m_phone.open () || m_way_back.active ())
           m_letters.dismiss ();

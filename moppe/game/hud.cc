@@ -1458,7 +1458,8 @@ namespace moppe {
                                points_t h,
                                const std::string& title,
                                const std::string& detail,
-                               bool focus) const {
+                               bool focus,
+                               points_t margin) const {
       const auto em = std::clamp (h * (focus ? .034f : .024f),
                                   13.f * u::pt,
                                   (focus ? 26.f : 17.f) * u::pt);
@@ -1472,8 +1473,10 @@ namespace moppe {
       const bool left = x + offset + span > w - .6f * em && x > span + offset;
       const auto start = left ? x - offset - span : x + offset;
       const auto rise = (focus ? 3.08f : 1.18f) * em;
-      const auto line = std::min (
-        h - 1.38f * em, y > rise + 1.6f * em ? y - rise : y + 2.45f * em);
+      const auto line =
+        std::min (h - 1.38f * em,
+                  std::max (margin + 1.24f * em,
+                            y > rise + 1.6f * em ? y - rise : y + 2.45f * em));
       return { x,
                y,
                em,
@@ -2346,8 +2349,11 @@ namespace moppe {
             top += shift;
           }
         };
+        if (st.caption_top > points_t {})
+          avoid ({ points_t {}, points_t {}, width, st.caption_top }, true);
         if (st.timetable)
-          avoid (*st.timetable, (*st.timetable)[1] < h + 2.f * edge + a.size);
+          avoid (*st.timetable,
+                 (*st.timetable)[1] < st.caption_top + h + 2.f * edge + a.size);
         if (charted && !a.in_view)
           avoid (corner, aside);
         if (!st.on_foot || m_gauge_alpha > unseen) {

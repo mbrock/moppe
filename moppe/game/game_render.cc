@@ -4,6 +4,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
+#include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 
 #include <iomanip>
@@ -240,22 +241,29 @@ namespace moppe {
             !m_phone.open () && !m_terminal.open () && !m_customizer.open () &&
             logic ().m_doing == Doing::on_foot ())
           draw_scan (r, frame);
-        m_heads_up.draw (r, hud_world (), m_opening, frame);
-        if (m_letters.carried () && !m_heads_up.wheel.open () &&
-            !m_heads_up.map.open () && !m_heads_up.multiplayer_open &&
-            !m_phone.open () && !m_customizer.open () && !m_terminal.open () &&
-            !m_studio.camera_active () && !m_air_mail && !m_opening.active () &&
-            !m_rescue_cutscene.active () && !m_way_back.active () &&
-            !logic ().m_on_moon &&
-            (m_letters.reel () ||
-             (!m_heads_up.hud.hidden () &&
-              (m_letters.filming () || frame.visibility.game_hud))))
-          draw_letter (r);
+        const bool letter =
+          m_letters.carried () && !m_heads_up.wheel.open () &&
+          !m_heads_up.map.open () && !m_heads_up.multiplayer_open &&
+          !m_phone.open () && !m_customizer.open () && !m_terminal.open () &&
+          !m_studio.camera_active () && !m_air_mail && !m_opening.active () &&
+          !m_rescue_cutscene.active () && !m_way_back.active () &&
+          !logic ().m_on_moon &&
+          (m_letters.reel () ||
+           (!m_heads_up.hud.hidden () &&
+            (m_letters.filming () ||
+             (frame.visibility.game_hud && !scan_visible ()))));
+        const auto top = letter ? platform::safe_insets ().top : points_t {};
+        auto hud = hud_world ();
+        if (letter)
+          hud.caption_top = letter_margin (r);
+        m_heads_up.draw (r, hud, m_opening, frame);
+        if (letter)
+          draw_letter (r, top);
         if (m_point.enabled) {
           m_point.view = frame.camera;
           if (frame.visibility.game_hud &&
               (!m_heads_up.hud.hidden () || m_heads_up.wheel.open ()))
-            draw_pointer (r, frame.camera);
+            draw_pointer (r, frame.camera, top + hud.caption_top);
         }
       }
       {

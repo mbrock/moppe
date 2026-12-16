@@ -42,6 +42,7 @@
 #   cork      Signe's letters I. Let the first fish go
 #   pan       Signe's letters II. A dent in the ceiling
 #   dawn      Signe's letters III. Sleep between two trees until sunrise
+#   postcard  Signe's letters IV. A name on a sign, a ride to Ulvfors
 #             MOPPE_STORY_TAKE=alternate for other choices
 #   supper    picking three, frying them on a fire, and eating
 #                                                      (MOPPE_WALK=supper)
@@ -229,7 +230,11 @@ case $scene in
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
           MOPPE_DEMO_ROAD=1015 MOPPE_CLOCK=16
     : "${seconds:=22}" ;;
-  post)
+  post|postcard)
+    if [[ $scene == postcard ]]; then
+      stage MOPPE_STORY=postcard MOPPE_CLOCK=12.4
+      : "${seconds:=72}"
+    fi
     case " $* " in
       *" --seed "*|*" --seed="*) ;;
       *) set -- --seed 129 "$@" ;;

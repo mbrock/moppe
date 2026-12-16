@@ -330,3 +330,21 @@ MOPPE_TEST (scanner_protects_the_chart_and_pressable_prompts) {
   cap.bounds.y = 215 * pt;
   MOPPE_CHECK (!game::place_scan_tag (cap, w, h, {}, outside));
 }
+
+MOPPE_TEST (the_stop_label_clears_a_letter_without_moving_the_stop) {
+  const game::Hud hud;
+  for (auto h : { 180.f * u::pt, 540.f * u::pt, 1080.f * u::pt }) {
+    const auto w = h * 1.77f;
+    const auto margin = h * .18f;
+    const auto y = .1f * h;
+    const auto x = .5f * w;
+    const auto note =
+      hud.callout (x, y, w, h, "Kärrbacken", "Bus", false, margin);
+    MOPPE_CHECK (note.x == x && note.y == y);
+    MOPPE_CHECK (note.label[1] >= margin - .001f * u::pt);
+    MOPPE_CHECK (note.label[3] < h);
+    MOPPE_CHECK (note.contains (x, y, true));
+    const auto plain = hud.callout (x, y, w, h, "Kärrbacken", "Bus", false);
+    MOPPE_CHECK (note.line_y >= plain.line_y);
+  }
+}

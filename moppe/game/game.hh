@@ -502,7 +502,8 @@ namespace moppe {
       Letters m_letters;
       void stage_letter ();
       void frame_letter (FrameViewInput& input) const;
-      void draw_letter (render::Renderer& r);
+      points_t letter_margin (const render::Renderer& r) const;
+      void draw_letter (render::Renderer& r, points_t top);
       bool target_present (const PointTarget&) const;
       bool interaction_present () const;
       void open_pack (bool pad);
@@ -531,7 +532,8 @@ namespace moppe {
                          seconds_t,
                          const Surroundings&,
                          std::span<const MachineBody>);
-      void draw_pointer (render::Renderer&, const FrameCamera&);
+      void
+      draw_pointer (render::Renderer&, const FrameCamera&, points_t margin);
       // Cut temporal history on the next rendered frame after an instant map
       // teleport so TAA does not smear across the jump.
       bool m_teleport_cut = false;

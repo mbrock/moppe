@@ -72,6 +72,7 @@ namespace moppe::game {
     const ProgrammingTerminal* terminal = nullptr;
     TerminalContext terminal_context {};
     seconds_t fire_notice_age = 100.0f * u::s;
+    points_t caption_top {};
   };
 
   struct LoadingStatus;
