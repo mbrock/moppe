@@ -3,13 +3,12 @@
 #include <atelier/flight/relief.hh>
 
 #include <moppe/runtime/process.hh>
-#include <nxtrt/bell.hpp>
 #include <nxtrt/blocking.hpp>
 #include <nxtrt/game.hpp>
+#include <nxtrt/inbox.hpp>
 
 #include <algorithm>
 #include <bit>
-#include <deque>
 #include <mutex>
 #include <stdexcept>
 #include <utility>
@@ -48,10 +47,10 @@ namespace moppe::flight {
     World world;
 
     // Only the queue and the borrowed storage cross the thread boundary.
-    // The host rings the bell on its own deck, never from a worker.
+    // Only the host delivers a plate to the deck.
     std::mutex mutex;
-    std::deque<Plate> pending;
-    nxtrt::bell changed;
+    std::vector<Plate> pending;
+    nxtrt::inbox<Report> plates;
     nxtrt::blocking_pool workers;
     Reactor reactor;
     runtime::Process process;
@@ -85,21 +84,6 @@ namespace moppe::flight {
       });
     }
 
-    nxtrt::task<Report> next_plate () {
-      for (;;) {
-        {
-          std::lock_guard lock (mutex);
-          if (!pending.empty ()) {
-            auto next = std::move (pending.front ());
-            pending.pop_front ();
-            co_return next;
-          }
-        }
-        co_await changed;
-        changed.reset ();
-      }
-    }
-
     void keep (Report report) {
       auto plate = std::get<Plate> (std::move (report));
       held.push_back (std::move (plate.samples));
@@ -118,7 +102,7 @@ namespace moppe::flight {
       // Keep that completion posted until the last map has been elected.
       for (;;) {
         auto event =
-          co_yield Point { .halt = final_world, .exec = next_plate () };
+          co_yield Point { .halt = final_world, .exec = plates.receive () };
         const auto& plate = std::get<Plate> (event);
         const bool last = plate.step == plate.total;
         keep (std::move (event));
@@ -145,13 +129,24 @@ namespace moppe::flight {
     void poll () {
       if (world)
         return;
+      // Never hold the worker's mutex during a turn. A stalled host
+      // may have a whole batch to deliver alongside the finished world.
+      std::vector<Plate> batch;
       {
         std::lock_guard lock (mutex);
-        if (!pending.empty ())
-          changed.ring ();
+        batch.swap (pending);
       }
-      if (!process.pump () && !world)
-        throw std::logic_error ("Terrain generation lost its result");
+      const auto turn = [this] {
+        if (!process.pump () && !world)
+          throw std::logic_error ("Terrain generation lost its result");
+      };
+      if (batch.empty ())
+        turn ();
+      for (auto& plate : batch) {
+        if (!plates.try_send (std::move (plate)))
+          throw std::logic_error ("Unconsumed survey plate");
+        turn ();
+      }
     }
   };
 

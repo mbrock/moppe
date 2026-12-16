@@ -3,8 +3,8 @@
 #include <atelier/flight/trail.hh>
 
 #include <moppe/runtime/process.hh>
-#include <nxtrt/bell.hpp>
 #include <nxtrt/game.hpp>
+#include <nxtrt/inbox.hpp>
 
 #include <algorithm>
 #include <array>
@@ -70,7 +70,7 @@ namespace moppe::flight {
     meters_t follow {};
     std::unique_ptr<Radio> radio;
 
-    nxtrt::bell ready;
+    nxtrt::inbox<Decision> ready;
     Reactor reactor;
     runtime::Process process;
 
@@ -89,12 +89,6 @@ namespace moppe::flight {
       poses[0] = game::walker_pose (player, pitch);
       introduce ();
       process.require_running ();
-    }
-
-    nxtrt::task<Decision> input () {
-      co_await ready;
-      ready.reset ();
-      co_return Action::tick;
     }
 
     // Two hosts starting together can publish their initial stance at
@@ -123,7 +117,7 @@ namespace moppe::flight {
                            [this] (const Decision& e) {
                              return e.action == Action::packet && !arriving ();
                            },
-                         .exec = input () };
+                         .exec = ready.receive () };
         co_yield Point { .wait = [] (const Decision& e) {
           return e == Action::posed;
         } };
@@ -259,7 +253,8 @@ namespace moppe::flight {
           look (keys);
         }
         const auto before = counts.ticks;
-        ready.ring ();
+        if (!ready.try_send (Action::tick))
+          throw std::logic_error ("Unconsumed trail tick");
         process.require_running ();
         if (counts.ticks != before + 1)
           throw std::logic_error ("Expected one movement per tick");

@@ -42,10 +42,6 @@ namespace moppe::runtime {
       }
     }
 
-    nxtrt::deck& deck () {
-      return m_deck;
-    }
-
     // False means normal completion. Propagate a failed turn to the host.
     bool pump () {
       if (!m_started) {

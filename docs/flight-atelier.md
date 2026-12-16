@@ -264,6 +264,14 @@ poll a service for ready work, and only shutdown may block to join a
 borrower. This lifetime is shared by the frame rules, menus, letters,
 world arrival and the terrain and hiking experiments.
 
+A host delivers input between turns through an
+[NXT inbox](../nxt/src/nxtrt/inbox.hpp). Window offers, GPU completions,
+trail ticks and survey plates all use this path. A send wakes a parked
+reader. The deck runs it on the next pump. A GPU slot stays protected
+after delivery until the rules select its retirement in serial order.
+Workers queue their plates under a lock and the host releases the lock
+before sending them. Only the deck thread touches an inbox.
+
 ## What streams?
 
 [Tiles](../atelier/flight/tiles.cc) keep seven nested grids of 32-cell

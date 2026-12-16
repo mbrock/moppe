@@ -2,6 +2,7 @@
 
 #include <moppe/runtime/process.hh>
 #include <nxtrt/game.hpp>
+#include <nxtrt/inbox.hpp>
 
 #include <algorithm>
 #include <optional>
@@ -14,110 +15,72 @@ namespace moppe::nhal::timeline {
     using Rule = nxtrt::bthread<Event>;
     using Sync = nxtrt::sync_spec<Event>;
 
-    // One host subscription feeds both the pacer and the recorder.
-    // The host samples the native timeline between deck turns. A completed
-    // value persists even if a rule has not armed its watch yet. Cancelling
-    // an observation has no effect on work already submitted to the GPU.
-    class FrameWand final : public nxtrt::wand {
+    // The device owns the physical timeline. The host samples it once
+    // between leases and delivers every crossed serial on the same turn.
+    // Once delivered, the sync point owns the result until it is elected.
+    class Timeline {
     public:
-      explicit FrameWand (std::uint32_t slots) : m_watches (slots + 1) {}
+      explicit Timeline (std::uint32_t slots) : m_watches (slots) {}
 
-      nxtrt::task<Event> next_input () {
-        co_return co_await prepare_watch (0, {});
+      nxtrt::inbox<Event> input;
+
+      void send (Event event) {
+        if (!input.try_send (event))
+          throw std::logic_error ("Unconsumed frame input");
       }
 
       nxtrt::task<Event> completion (Frame frame) {
-        co_return co_await prepare_watch (frame.slot + 1, frame);
+        auto& watch = m_watches.at (frame.slot);
+        if (watch.frame.serial || watch.ready.pending ())
+          throw std::logic_error ("Duplicate frame watch");
+        watch.frame = frame;
+        release (watch);
+        return watch.ready.receive ();
       }
 
       std::optional<Frame> oldest () const {
         std::optional<Frame> first;
         for (const auto& watch : m_watches)
-          if (watch.frame.serial && !watch.cancelled &&
+          if (watch.frame.serial &&
               (!first || first->serial > watch.frame.serial))
             first = watch.frame;
         return first;
       }
 
-      void update (nxtrt::deck& deck,
-                   std::uint64_t completed,
-                   std::optional<Event> input) {
+      void update (std::uint64_t completed, std::optional<Event> event) {
         if (completed < m_completed)
           throw std::logic_error ("Frame timeline moved backwards");
         m_completed = completed;
-        m_input = input;
-        wave (deck);
-      }
-
-      // Reading queue progress is only supported between leases.
-      // Let the submission finish before taking the next sample.
-      void recorded (nxtrt::deck& deck, Frame frame) {
-        update (deck, m_completed, Event { Kind::recorded, frame });
+        if (event)
+          send (*event);
+        for (auto& watch : m_watches)
+          release (watch);
       }
 
     private:
       struct Watch {
         Frame frame {};
-        std::shared_ptr<nxtrt::urge_state<Event>> state;
-        nxtrt::need parked {};
-        bool cancelled = false;
+        nxtrt::inbox<Event> ready;
       };
 
-      nxtrt::urge<Event> prepare_watch (nxtrt::coin_t key, Frame frame) {
-        Watch& watch = m_watches.at (key);
-        if (watch.state)
-          throw std::logic_error ("Duplicate frame watch");
-        watch.frame = frame;
-        watch.state = std::make_shared<nxtrt::urge_state<Event>> ();
-        return { *this, key, watch.state, key ? "GPU fence" : "window" };
-      }
-
-      void suspend (nxtrt::coin_t key, nxtrt::need task) override {
-        m_watches.at (key).parked = task;
-      }
-
-      void cancel (nxtrt::coin_t key) override {
-        m_watches.at (key).cancelled = true;
-      }
-
-      void wave (nxtrt::deck& deck) override {
-        for (auto& watch : m_watches) {
-          if (!watch.parked.handle)
-            continue;
-          if (watch.cancelled) {
-            watch.state->set_exception (
-              std::make_exception_ptr (nxtrt::operation_cancelled {}));
-          } else if (watch.frame.serial) {
-            if (watch.frame.serial > m_completed)
-              continue;
-            watch.state->set_value ({ Kind::retired, watch.frame });
-          } else {
-            if (!m_input)
-              continue;
-            watch.state->set_value (*m_input);
-            m_input.reset ();
-          }
-          std::exchange (watch, {}).parked.resume (deck);
-        }
-      }
-
-      nxtrt::coin_t prep (nxtrt::deck&,
-                          nxtrt::detail::promise_base&,
-                          nxtrt::detail::prepared_wish) override {
-        throw std::logic_error ("Frame wand only accepts frame watches");
+      void release (Watch& watch) {
+        if (!watch.frame.serial || watch.frame.serial > m_completed)
+          return;
+        if (!watch.ready.try_send (Event { Kind::retired, watch.frame }))
+          throw std::logic_error ("Unconsumed GPU completion");
+        watch.frame = {};
       }
 
       std::vector<Watch> m_watches;
       std::uint64_t m_completed = 0;
-      std::optional<Event> m_input;
     };
 
     // The host sends a window offer or returns a recording, never both.
     // Keep a single input subscription across the lease. Cancelling and
     // rearming it at every acquire would unwind a C++ exception per frame.
-    Rule listen (FrameWand& wand) {
+    Rule listen (Timeline& timeline) {
       for (;;) {
-        const Event e = co_yield Sync { .exec = wand.next_input () };
+        const Event e = co_yield Sync { .exec = timeline.input.receive () };
         if (e.kind == Kind::quit)
           co_return;
       }
@@ -219,7 +182,7 @@ namespace moppe::nhal::timeline {
 
     // One independent rule per allocator. A display acknowledgement, a
     // failed acquisition or another slot's completion cannot unlock it.
-    Rule protect (Target& target, FrameWand& wand, std::uint32_t slot) {
+    Rule protect (Target& target, Timeline& timeline, std::uint32_t slot) {
       for (;;) {
         const Event use = co_yield Sync { .wait = [slot] (Event e) {
           return e.kind == Kind::submitted && e.frame.slot == slot;
@@ -229,7 +192,7 @@ namespace moppe::nhal::timeline {
                             return e.kind == Kind::acquire &&
                                    e.frame.slot == slot;
                           },
-                        .exec = wand.completion (use.frame) };
+                        .exec = timeline.completion (use.frame) };
         target.retire (use.frame);
       }
     }
@@ -279,7 +242,7 @@ namespace moppe::nhal::timeline {
     }
 
     nxtrt::task<void> play (Target& target,
-                            FrameWand& wand,
+                            Timeline& timeline,
                             Counts& counts,
                             std::optional<Frame>& lease,
                             std::uint32_t slots,
@@ -287,8 +250,8 @@ namespace moppe::nhal::timeline {
       nxtrt::game<Event> game;
       // Retire old work before applying new input, then admit a frame.
       for (std::uint32_t i = 0; i < slots; ++i)
-        game.add (protect (target, wand, i), 2);
-      game.add (listen (wand), 1);
+        game.add (protect (target, timeline, i), 2);
+      game.add (listen (timeline), 1);
       game.add (pace ());
       game.add (surface (target, counts));
       game.add (budget (slots, counts));
@@ -304,15 +267,16 @@ namespace moppe::nhal::timeline {
     std::uint32_t slots;
     Counts counts;
     std::optional<Frame> lease;
-    FrameWand wand;
+    Timeline timeline;
     std::optional<Window> pending;
     bool closed = false;
     runtime::Process process;
 
     Run (Target& t, std::uint32_t n, Observer observer)
-        : target (t), slots (n), wand (slots),
-          process (wand, [this, sink = std::move (observer)] () mutable {
-            return play (target, wand, counts, lease, slots, std::move (sink));
+        : target (t), slots (n), timeline (slots),
+          process ([this, sink = std::move (observer)] () mutable {
+            return play (
+              target, timeline, counts, lease, slots, std::move (sink));
           }) {
       if (!slots || target.progress ().submitted)
         throw std::logic_error ("Expected a fresh frame ring");
@@ -339,9 +303,8 @@ namespace moppe::nhal::timeline {
     Run& r = *m_run;
     const auto queue = r.between_frames ();
     r.pending.reset ();
-    r.wand.update (r.process.deck (),
-                   queue.completed,
-                   Event { Kind::resize, {}, { width, height, r.slots } });
+    r.timeline.update (queue.completed,
+                       Event { Kind::resize, {}, { width, height, r.slots } });
     r.process.require_running ();
   }
 
@@ -356,7 +319,7 @@ namespace moppe::nhal::timeline {
     std::optional<Event> input;
     if (r.pending != window)
       input = Event { Kind::tick, {}, window };
-    r.wand.update (r.process.deck (), queue.completed, input);
+    r.timeline.update (queue.completed, input);
     r.process.require_running ();
     if (r.lease || misses != r.counts.misses) {
       r.pending.reset ();
@@ -372,7 +335,7 @@ namespace moppe::nhal::timeline {
     Run& r = *m_run;
     if (r.lease != frame)
       throw std::logic_error ("Unmatched frame submission");
-    r.wand.recorded (r.process.deck (), frame);
+    r.timeline.send (Event { Kind::recorded, frame });
     r.process.require_running ();
     if (r.lease || r.counts.submitted != frame.serial)
       throw std::logic_error ("Frame was not submitted");
@@ -382,7 +345,7 @@ namespace moppe::nhal::timeline {
     const Run& r = *m_run;
     if (r.closed || !r.pending || !r.pending->width || !r.pending->height)
       return std::nullopt;
-    return r.wand.oldest ();
+    return r.timeline.oldest ();
   }
 
   void Frames::finish () {
@@ -391,12 +354,11 @@ namespace moppe::nhal::timeline {
       throw std::logic_error ("Cannot close a recording frame");
     if (std::exchange (r.closed, true))
       return;
-    r.wand.update (
-      r.process.deck (), r.target.progress ().completed, Event { Kind::quit });
+    r.timeline.update (r.target.progress ().completed, Event { Kind::quit });
     r.process.pump ();
     r.target.wait_idle ();
     const auto queue = r.target.progress ();
-    r.wand.update (r.process.deck (), queue.completed, std::nullopt);
+    r.timeline.update (queue.completed, std::nullopt);
     if (r.process.pump ())
       throw std::logic_error ("GPU did not drain on quit");
     if (queue.completed != r.counts.submitted ||
