@@ -135,12 +135,25 @@ namespace moppe::game {
 
     // A bend pole reconstructed from a solved limb, to keep the knee
     // and elbow planes continuous as soon as the grip takes weight.
-    Vec3 pole (position_t root, position_t joint, position_t end) {
-      const auto line = position_value (end) - position_value (root);
-      const auto bend = position_value (joint) - position_value (root);
-      const auto out =
-        bend - line * (dot (line, bend) / std::max (1e-7f, length2 (line)));
-      return length2 (out) > 1e-8f ? normalized (out) : Vec3 (0, 0, 1);
+    direction_t pole (position_t root, position_t joint, position_t end) {
+      const displacement_t line = end - root;
+      const displacement_t bend = joint - root;
+      const square_meters_t span = dot (line, line);
+      const auto projection =
+        dot (line, bend) / std::max (span, 1e-7f * u::m * u::m);
+      const auto out = bend - line * scalar_value (projection);
+      return dot (out, out) > 1e-8f * u::m * u::m
+               ? direction_of (out)
+               : unit_direction (Vec3 (0, 0, 1));
+    }
+
+    // Holding poses blend the bend axes with unnormalised reach vectors.
+    auto knee_axis (const AvatarSkeleton& k, int i) {
+      return direction_value (pole (k.hip[i], k.knee[i], k.ankle[i]));
+    }
+
+    auto elbow_axis (const AvatarSkeleton& k, int i) {
+      return direction_value (pole (k.shoulder[i], k.elbow[i], k.wrist[i]));
     }
 
     radians_t lean (const AvatarSkeleton& k) {
@@ -210,11 +223,10 @@ namespace moppe::game {
         const auto sign = i ? 1 : -1;
         h.ankle[i] = k.ankle[i];
         h.wrist[i] = k.wrist[i];
-        h.knee_pole[i] = mix (pole (k.hip[i], k.knee[i], k.ankle[i]),
-                              toward + right * (.24f * sign),
-                              reach);
+        h.knee_pole[i] =
+          mix (knee_axis (k, i), toward + right * (.24f * sign), reach);
         h.elbow_pole[i] =
-          mix (pole (k.shoulder[i], k.elbow[i], k.wrist[i]),
+          mix (elbow_axis (k, i),
                right * (.83f * sign) - rise * .57f - toward * .38f,
                reach);
         h.relax[i] = mix (k.relax[i], .20f * blend_weight[one], reach);
@@ -397,12 +409,11 @@ namespace moppe::game {
           moved (h.wrist[i], along (h.facing, .16f * arc (release) * u::m));
       }
       h.relax[i] = mix (walking.relax[i], riding.relax[i], reach);
-      h.elbow_pole[i] = mix (
-        mix (pole (walking.shoulder[i], walking.elbow[i], walking.wrist[i]),
-             right * sign - rise * .5f - forward * .51f,
-             release),
-        pole (riding.shoulder[i], riding.elbow[i], riding.wrist[i]),
-        settle);
+      h.elbow_pole[i] = mix (mix (elbow_axis (walking, i),
+                                  right * sign - rise * .5f - forward * .51f,
+                                  release),
+                             elbow_axis (riding, i),
+                             settle);
 
       auto knee = forward + right * (.34f * sign);
       if (cab) {
@@ -432,12 +443,9 @@ namespace moppe::game {
           knee, forward * .62f + rise * .74f + out * (.86f * across), swing);
         h.foot_pitch[i] = -.64f * swing * u::rad;
       }
-      h.knee_pole[i] =
-        mix (mix (pole (walking.hip[i], walking.knee[i], walking.ankle[i]),
-                  knee,
-                  release),
-             pole (riding.hip[i], riding.knee[i], riding.ankle[i]),
-             settle);
+      h.knee_pole[i] = mix (mix (knee_axis (walking, i), knee, release),
+                            knee_axis (riding, i),
+                            settle);
     }
 
     auto k = pose_holding (h);

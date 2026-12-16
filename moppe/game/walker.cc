@@ -8,6 +8,14 @@
 namespace moppe {
   namespace game {
     namespace {
+      // Travel and the delayed turn of the torso both stay in the
+      // horizontal plane, even when mounting from a steep slope.
+      direction_t walking_heading (const Vec3& axis) {
+        const auto level = Vec3 (axis[0], 0.f, axis[2]);
+        return unit_direction (length2 (level) < .01f ? Vec3 (0, 0, 1)
+                                                      : normalized (level));
+      }
+
       namespace stride {
         // The shorter of two strides wins. Above the trot, extend the second
         // one until the legs run out of reach, then raise cadence instead.
@@ -566,19 +574,13 @@ namespace moppe {
     }
 
     void Walker::turn_by (radians_t angle) {
-      Vec3 heading = Quaternion::rotate (
-        direction_value (m_heading), Vec3 (0, 1, 0), -angle);
-      heading[1] = 0.0f;
-      m_heading = unit_direction (normalized (heading));
+      m_heading = walking_heading (Quaternion::rotate (
+        direction_value (m_heading), Vec3 (0, 1, 0), -angle));
     }
 
     void Walker::spawn (position_t pos, const direction_t& heading) {
       m_body.spawn (pos);
-      const Vec3& way = direction_value (heading);
-      Vec3 level (way[0], 0, way[2]);
-      if (length2 (level) < 0.01f)
-        level = Vec3 (0, 0, 1);
-      m_heading = unit_direction (normalized (level));
+      m_heading = walking_heading (direction_value (heading));
       m_facing = m_heading;
       m_turn_speed = {};
       m_turning = false;
@@ -843,9 +845,7 @@ namespace moppe {
         turned = std::clamp<radians_t> (m_turn_speed * dt,
                                         std::min (aside, radians_t {}),
                                         std::max (aside, radians_t {}));
-      Vec3 facing = yawed (direction_value (m_facing), turned);
-      facing[1] = 0.0f;
-      m_facing = unit_direction (normalized (facing));
+      m_facing = walking_heading (yawed (direction_value (m_facing), turned));
       // Stop an idle gesture promptly but keep the wrist continuous
       // if the player starts running halfway through.
       const bool still = grounded () && !on_runners () && !under_way &&
