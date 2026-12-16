@@ -14,8 +14,7 @@ namespace moppe::game {
                          const Riders& who,
                          std::uint64_t base);
 
-  // Additive quad rally light-pod glows, headlights, taillights, and twin
-  // exhaust turbo anti-lag flames.
+  // Quad rally light-pod glows and twin exhaust turbo anti-lag flames.
   void render_rally_car_lights (render::Renderer& renderer,
                                 const CarPose& pose,
                                 const RallyCarEquip& equip,

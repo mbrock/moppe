@@ -243,6 +243,7 @@ namespace moppe::game {
     mine.world_info = world;
     mine.day_hours = day_turning ? state.m_day_hours : clock_time (-1.0);
     mine.mode = state.m_doing;
+    mine.signals = state.signals ();
     mine.ride_target = passenger_in (state.m_doing) ? state.m_ride_peer : 0;
     mine.fleet = poses (session.fleet ());
     mine.jeep_in_pickup = state.m_jeep_in_pickup;

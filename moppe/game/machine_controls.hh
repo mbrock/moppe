@@ -19,6 +19,17 @@ namespace moppe::game {
     bool wheelie = false;
   };
 
+  struct RoadSignals {
+    bool brake = false;
+    bool reverse = false;
+    bool left = false;
+    bool right = false;
+  };
+
+  RoadSignals road_signals (Machine machine,
+                            const Controls& controls,
+                            speed_t forward_speed);
+
   // Each machine reads the controls its own way; `pressed` is whether
   // the thumb has just gone down this step. Controls{} lets go of
   // everything.

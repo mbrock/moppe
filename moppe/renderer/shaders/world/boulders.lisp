@@ -441,6 +441,7 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (shadow-map :depth-texture-2d :binding 8)
                  (cloud-shade :storage-buffer :binding 10 :element :float)
+                 (light-data :storage-buffer :binding 11 :element :vec4)
                  (closure :texture-2d :binding 9)
                  (sky-gi :texture-2d :binding 10)
                  (horizon-a :texture-2d :binding 11)

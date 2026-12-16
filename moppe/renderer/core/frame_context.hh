@@ -212,6 +212,9 @@ namespace moppe::nhal::core {
     void bind_cloud_shade (std::uint32_t slot) {
       m_device->set_buffer (slot, cloud_shade ());
     }
+    void bind_lights () {
+      m_device->set_buffer (11, m_lights);
+    }
     Buffer hzb_pyramid () const {
       return m_hzb.pyramid;
     }
@@ -279,6 +282,7 @@ namespace moppe::nhal::core {
     render::FrameParams m_params {};
     FrameBlock m_frame_values {};
     Transient m_frame_block;
+    Transient m_lights;
     Mat4 m_previous_view_proj_rel;
     Mat4 m_scene_view_proj;
     Mat4 m_scene_view_proj_rel;

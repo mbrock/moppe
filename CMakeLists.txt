@@ -685,6 +685,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/mountain_bike_render.cc
   moppe/game/long_john_render.cc
   moppe/game/vehicle_render.cc
+  moppe/game/vehicle_lights.cc
   moppe/game/customizer.cc
   moppe/game/hud.cc
   moppe/game/action_wheel.cc

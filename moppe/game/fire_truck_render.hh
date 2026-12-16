@@ -28,7 +28,7 @@ namespace moppe::game {
                           const FireTruckEquip& equip,
                           std::uint64_t base);
 
-  // Additive blue strobe halos and headlight glows for the fire truck.
+  // Additive blue strobe halos for the fire truck.
   void render_fire_truck_beacons (render::Renderer& renderer,
                                   const CarPose& pose,
                                   const FireTruckEquip& equip,

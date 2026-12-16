@@ -17,7 +17,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 36;
+      constexpr std::uint8_t wire_version = 37;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -728,6 +728,8 @@ namespace moppe::game {
           mask = s.fleet_mask & all_machines_mask;
         }
         io.fields (flags, mask, s.parking_marks);
+        io.bit_flags (
+          s.signals.brake, s.signals.reverse, s.signals.left, s.signals.right);
         if constexpr (io.is_reader) {
           s.fleet_mask = mask;
           io.check (((mask | s.parking_marks) & ~all_machines_mask) == 0);

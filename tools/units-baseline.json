@@ -4,7 +4,7 @@
     "Checkpoints & caches": {
       "share": 99.3,
       "files": 5,
-      "typed": 140,
+      "typed": 143,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 36
@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 97.5,
       "files": 129,
-      "typed": 6250,
+      "typed": 6251,
       "raw_float": 50,
       "raw_vector": 109,
       "escapes": 3169
@@ -58,12 +58,12 @@
       "escapes": 607
     },
     "NHAL renderer": {
-      "share": 58.6,
+      "share": 58.9,
       "files": 35,
-      "typed": 411,
+      "typed": 416,
       "raw_float": 254,
       "raw_vector": 36,
-      "escapes": 245
+      "escapes": 251
     },
     "Other game code": {
       "share": null,
@@ -90,12 +90,12 @@
       "escapes": 13
     },
     "Renderer & render glue": {
-      "share": 91.3,
-      "files": 102,
-      "typed": 4157,
-      "raw_float": 257,
+      "share": 91.4,
+      "files": 103,
+      "typed": 4154,
+      "raw_float": 256,
       "raw_vector": 137,
-      "escapes": 2219
+      "escapes": 2217
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -131,11 +131,11 @@
     },
     "Vehicles & on-foot body": {
       "share": 90.6,
-      "files": 57,
-      "typed": 3927,
+      "files": 59,
+      "typed": 3948,
       "raw_float": 92,
-      "raw_vector": 317,
-      "escapes": 1415
+      "raw_vector": 319,
+      "escapes": 1422
     }
   }
 }

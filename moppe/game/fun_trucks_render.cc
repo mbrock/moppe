@@ -115,22 +115,6 @@ namespace moppe::game {
                    0.55f * u::m,
                    DisplayColor (1.0f, 0.94f, 0.72f),
                    0.55f * proportion[one]);
-      for (const displacement_t& head :
-           { displacement (m::headlight_l), displacement (m::headlight_r) })
-        emit_halo (dl,
-                   camera,
-                   at (head),
-                   0.40f * u::m,
-                   DisplayColor (1.0f, 0.96f, 0.82f),
-                   0.40f * proportion[one]);
-      for (const displacement_t& tail :
-           { displacement (m::taillight_l), displacement (m::taillight_r) })
-        emit_halo (dl,
-                   camera,
-                   at (tail),
-                   0.30f * u::m,
-                   DisplayColor (1.0f, 0.10f, 0.06f),
-                   0.35f * proportion[one]);
       // The cyan show glow under the lifted body.
       emit_halo (dl,
                  camera,

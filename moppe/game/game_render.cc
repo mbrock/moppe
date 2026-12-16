@@ -4,6 +4,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/vehicle_lights.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 
@@ -68,6 +69,14 @@ namespace moppe {
         m_places.light_beacons (frame, logic ().m_beacon_burn);
         m_places.light_barn (frame);
         m_wildfire.light_scene (frame, frame.lighting.time, places_period ());
+        if (selected.scene != PlayScene::customizer)
+          light_traffic (frame,
+                         session (),
+                         m_company.snapshots (),
+                         m_places.bus,
+                         places_period (),
+                         world_ground (),
+                         m_rescue_cutscene.active ());
       }
       if (selected.scene == PlayScene::customizer)
         m_customizer.stage_preview (frame);

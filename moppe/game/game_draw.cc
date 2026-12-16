@@ -10,6 +10,7 @@
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/special_vehicles_render.hh>
+#include <moppe/game/vehicle_lights.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
@@ -98,6 +99,7 @@ namespace moppe {
         .lamp_pos = lighting.lamp_position,
         .lamp_reach = lighting.lamp_reach,
         .lamp_color = lighting.lamp_color,
+        .lights = lighting.lights,
         .scene_scale = frame.graphics.scene_scale,
         .render_scale_override = frame.graphics.render_scale_override,
         .scene_megapixel_budget = frame.graphics.scene_megapixel_budget,
@@ -874,6 +876,7 @@ namespace moppe {
       }
       if (m_air_mail)
         m_air_mail->glow (r, frame.camera.position);
+      draw_vehicle_lamps (r, frame);
       // World dusk lanterns and station beacons glow in both gameplay and
       // opening/cinematic flyovers.
       m_places.base_landscape.draw_glows (r,
@@ -1049,8 +1052,10 @@ namespace moppe {
       // the same tree and terrain shapes as the ground shadows. Underwater
       // frames get their own grade instead. Both shade the jittered scene,
       // so they come before its reconstruction.
+      const bool sun_up =
+        direction_value (frame.lighting.sun_direction)[1] > 0.02f;
       if (!logic ().m_on_moon && !visibility.underwater &&
-          direction_value (frame.lighting.sun_direction)[1] > 0.02f) {
+          (sun_up || !frame.lighting.lights.empty ())) {
         const PostBasis basis = post_basis (frame.camera);
         r.apply_light_shafts ({
           .camera_pos = frame.camera.position,
@@ -1059,7 +1064,7 @@ namespace moppe {
           .up_span = basis.up_span,
           .sun_dir = frame.lighting.sun_direction,
           .sun_color = frame.lighting.sun_diffuse,
-          .strength = 0.55f * one,
+          .strength = (sun_up ? 0.55f : 0.f) * one,
         });
       }
 

@@ -8,6 +8,7 @@
 #include <moppe/render/dial.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/forest_kinds.hh>
+#include <moppe/render/local_light.hh>
 #include <moppe/render/texture_pixels.hh>
 #include <moppe/render/types.hh>
 #include <moppe/render/viewport.hh>
@@ -94,6 +95,7 @@ namespace moppe {
       position_t lamp_pos;
       meters_t lamp_reach = 0.0f * u::m;
       DisplayColor lamp_color;
+      std::span<const LocalLight> lights;
       scale_factor_t scene_scale = 1.0f * scale_factor[one];
       scale_factor_t render_scale_override = 0.0f * scale_factor[one];
       // Millions of scene pixels; zero, no budget.

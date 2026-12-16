@@ -106,6 +106,7 @@ namespace moppe::game {
     // machines (MachineKind::passenger_seat).
     Doing mode = Doing::on_foot ();
     std::uint64_t ride_target = 0;
+    RoadSignals signals;
     // Which machines in `fleet` this packet carries; steady-state packets
     // pack active and round-robin machines to stay well below MTU, and the
     // link reassembles the full fleet on receipt.

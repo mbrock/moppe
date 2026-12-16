@@ -819,6 +819,18 @@ build, test, and change the code; read this when working on a feature.
   flat army paint on the jeep, old enamel and cast iron on the
   tractor, aviation paint and a see-through canopy on the helicopter,
   sailcloth and aluminium on the glider.
+- Road lights follow the driver, including the autopilot. Steering past
+  46% flashes the corresponding indicators for another 1.2 seconds after
+  straightening. Holding reverse first lights the brakes at speed, then
+  the white lamps as reverse engages. Companions share the lit signals.
+  Buses signal into and out of stops. At night, drivers dip from 84 m to
+  39 m when they see another vehicle ahead within 155 m, including over
+  a crest once it comes into sight. Stopped buses keep their beams low.
+  Try `MOPPE_WEATHER=mist tools/record OUT.mp4 caddy --clock 21.5` or add
+  `MOPPE_RIDE_CAMERA=front` to watch the beams from ahead.
+  Surfaces look up nearby lamps in 16 m cells. The half-resolution shafts
+  pass samples the stretch of each beam between the eye and the visible
+  surface. Lamps don't cast their own shadows.
 - The Caddy (`mov::Car` on `caddy_rig`, `moppe/mov/car.*`,
   `models/caddy.blend` from
   `tools/figure/caddy.py`, drawn by `game/caddy_render.*`) is a

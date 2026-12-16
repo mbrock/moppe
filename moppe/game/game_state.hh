@@ -73,6 +73,20 @@ namespace moppe::game {
     meters_f64_t m_odometer = 0.0 * u::m;
     // What the player's hands last asked (game/machine_controls.hh).
     Controls m_controls;
+    RoadSignals m_signals;
+    play_time_t m_signal_start = play_time (0.0);
+    play_time_t m_signal_until = play_time (0.0);
+    Machine m_signal_machine = Machine::bike;
+    RoadSignals signals () const {
+      if (m_doing != Doing::driving (m_signal_machine))
+        return {};
+      auto lit = m_signals;
+      constexpr auto half_cycle = .34 * u::s;
+      if (m_total_time >= m_signal_until ||
+          int ((m_total_time - m_signal_start) / half_cycle) % 2)
+        lit.left = lit.right = false;
+      return lit;
+    }
     SnowPack m_snow;
     IceTrail m_ice_trail;
     SkiTrail m_ski_trail;

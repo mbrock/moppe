@@ -609,6 +609,39 @@
   :vertex present-vertex
   :fragment gtao-apply-fragment)
 
+;;; Clip the eye ray to a plane through the lens, keeping its positive side.
+(define-shader-function beam-clip (span origin ray plane)
+  (let* ((rate (dot ray plane))
+         (cut (/ (* -1.0 (dot origin plane))
+                 (if (>= rate 0.0) (max rate 0.00001) (min rate -0.00001)))))
+    (if (>= rate 0.0) (vec2 (max cut (swizzle span :x)) (swizzle span :y))
+        (vec2 (swizzle span :x) (min cut (swizzle span :y))))))
+
+;;; Sample only the lit interval, even for a narrow beam crossing the road
+;;; fifty metres away. The scene depth stops the integral at the first leaf.
+(define-shader-function beam-air (origin ray limit axis reach noise)
+  (let* ((f (swizzle axis :xyz))
+         (side (cross3 f (vec3 0.0 1.0 0.0)))
+         (up (cross3 side f))
+         (wide (* f 0.63)) (tall (* f 0.37))
+         (a (beam-clip (vec2 0.0 (min limit (+ reach (sqrt (dot origin origin)))))
+                       origin ray (+ wide side)))
+         (b (beam-clip a origin ray (- wide side)))
+         (c (beam-clip b origin ray (+ tall up)))
+         (d (beam-clip c origin ray (- tall up)))
+         (start (swizzle d :x))
+         (stride (/ (- (swizzle d :y) start) 8.0))
+         (toward (max 0.0 (* -1.0 (dot f ray)))))
+    (only-where (> stride 0.0) 0.0
+      (* stride (+ 0.55 (* 2.4 (expt toward 6.0)))
+         (counted-fold (j (uint 8) sum 0.0)
+           (let* ((t-ray (+ start (* stride (+ (float j) noise))))
+                  (delta (+ origin (* ray t-ray)))
+                  (d2 (dot delta delta))
+                  (fade (max 0.0 (- 1.0 (/ d2 (* reach reach))))))
+             (+ sum (/ (* fade fade (beam-profile delta axis))
+                       (+ 1.0 (* 0.03 d2) (* 0.012 t-ray))))))))))
+
 ;;; Sun shafts: march each view ray through the sun's shadow map and gather
 ;;; forward-scattered sunlight over its lit spans, stopping at the first
 ;;; surface; a Henyey-Greenstein lobe keeps the beams about the sun.  A
@@ -625,6 +658,7 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (post :uniform-block :binding 1 :members #.*post*)
                  (scene-depth :depth-texture-2d :binding 0)
+                 (light-data :storage-buffer :binding 11 :element :vec4)
                  (shadow-map :depth-texture-2d :binding 8)
                  (nearest-clamp :sampler :binding 2)
                  (shadow-compare :sampler :binding 3)))
@@ -642,6 +676,17 @@
                  (view-depth surface (swizzle occlusion :z)
                              (swizzle occlusion :w))))
          (jitter (temporal-ign (floor (swizzle pixel :xy)) temporal))
+         (limit (/ depth (max 0.01 (dot ray (swizzle ray-forward :xyz)))))
+         (side (swizzle light-grid :x))
+         (beams
+           (counted-fold (k (uint (swizzle light-grid :z)) fog (vec3 0.0 0.0 0.0))
+             (let* ((base (+ (uint (* side side)) (* k (uint 3))))
+                    (source (buffer-element light-data base))
+                    (axis (buffer-element light-data (+ base (uint 1))))
+                    (rgb (buffer-element light-data (+ base (uint 2)))))
+               (+ fog (* (swizzle rgb :xyz)
+                         (beam-air (- camera (swizzle source :xyz)) ray limit
+                                   axis (swizzle source :w) jitter))))))
          (steps (swizzle (representation shafts) :z))
          (dt (/ (swizzle shafts :x) (assume-quantity steps :unit :one)))
          (sigma (swizzle shafts :y))
@@ -660,7 +705,7 @@
          ;; The light gathered, whether the march has ended, and how much
          ;; of the light at this step reaches the eye.
          (march
-           (counted-fold (i (uint steps) state
+           (counted-fold (i (uint (if (> (swizzle shaft-color :w) 0.0) steps 0.0)) state
                           (vec3 0.0 0.0
                                 (representation
                                  (exp (* -1.0 sigma
@@ -710,8 +755,10 @@
          (shaft-tint (* (mix (vec3 1.0 0.99 0.96) (vec3 1.24 0.88 0.58)
                              (max golden (* 0.88 afternoon)))
                         (+ 1.0 (* 0.48 golden) (* 0.28 afternoon)))))
-    (set-output color (vec4 (* (swizzle shaft-color :xyz) shaft-tint
-                               (* phase scatter))
+    (set-output color (vec4 (+ (* (swizzle shaft-color :xyz) shaft-tint
+                                  (* phase scatter))
+                               (* beams (+ 0.0025 (* 0.024 weather-mist)
+                                           (* 0.006 (swizzle light-grid :w)))))
                             depth))))
 
 (define-shader-program shafts

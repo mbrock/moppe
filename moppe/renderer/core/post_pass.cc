@@ -211,8 +211,10 @@ namespace moppe::nhal::core {
   void
   PostPass::apply_light_shafts (const render::LightShaftParams& params,
                                 const std::function<void ()>& close_scene) {
-    if (m_frame.frame_values ().shadow[0] <= 0.0f || m_frame.resolved () ||
-        !m_shafts_half || !m_frame.scene_width () || !m_frame.scene_height ())
+    const bool sun = m_frame.frame_values ().shadow[0] > 0.f;
+    if ((!sun && !m_frame.frame_values ().light_grid[2]) ||
+        m_frame.resolved () || !m_shafts_half || !m_frame.scene_width () ||
+        !m_frame.scene_height ())
       return;
     if (close_scene)
       close_scene ();
@@ -225,11 +227,11 @@ namespace moppe::nhal::core {
                   1.0f / float (m_frame.scene_height ()),
                   0,
                   0 };
-    post.shaft_color = linear (
-      params.sun_color, params.strength.numerical_value_in (mp_units::one));
-    const float strength = post.shaft_color[3];
+    post.shaft_color =
+      linear (params.sun_color,
+              sun ? params.strength.numerical_value_in (mp_units::one) : 0.f);
     for (int c = 0; c < 3; ++c)
-      post.shaft_color[c] *= strength;
+      post.shaft_color[c] *= post.shaft_color[3];
 
     RenderPassDesc march;
     march.label = "sun shafts";
@@ -239,6 +241,7 @@ namespace moppe::nhal::core {
     device.set_viewport (
       0.0f, 0.0f, float (m_half_width), float (m_half_height));
     device.set_pipeline (m_shafts);
+    m_frame.bind_lights ();
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, post);
     device.set_texture (0, m_frame.scene_depth ());

@@ -39,6 +39,7 @@
       (sky-pole :vec4)             ; the celestial pole
       (lamp :vec4)                 ; a fire's place; w: its reach, metres
       (lamp-color :vec4)           ; its colour at full strength
+      (light-grid :vec4)           ; cells, cells/m, projector count, wetness
       (world-gi :vec4)             ; inv period xz; have gi; have closure
       ;; Where the clouds' shadow grid lies: the x and z of its corner on
       ;; the cloud base, metres; its cells per metre; and how much of the
@@ -280,7 +281,7 @@
 ;;; A fire's light on a surface: falling off with the square of the
 ;;; distance and gone at its reach, wrapped a little round the form so a
 ;;; trunk or a face is not cut in half.  Nothing shadows it.
-(define-shader-function lamp-light (lamp lamp-color world normal)
+(define-shader-function fire-light (lamp lamp-color world normal)
   (let* ((to (- (swizzle lamp :xyz) world))
          (d2 (dot to to))
          (reach (max (swizzle lamp :w) 0.001))
@@ -291,6 +292,57 @@
     (* (swizzle lamp-color :xyz)
        (* within within facing (/ 1.0 (+ 1.0 (* 0.5 d2)))
           (step 0.001 (swizzle lamp :w))))))
+
+;;; A broad pool below the horizon and a longer, narrower throwing lobe.
+;;; Dipping removes the latter and shields the eyes of approaching drivers.
+(define-shader-function beam-profile (delta axis)
+  (let* ((forward (swizzle axis :xyz))
+         (z (dot forward delta))
+         (off (- delta (* forward z)))
+         (slope (/ off (max 0.35 z)))
+         (y (swizzle slope :y))
+         (wide (+ (dot slope slope) (* 2.0 y y)))
+         (low (* (- 1.0 (smoothstep 0.02 0.38 wide))
+                 (- 1.0 (smoothstep -0.035 0.004 y))))
+         (high (* (step 1.5 (swizzle axis :w))
+                  (- 1.0 (smoothstep 0.004 0.089 wide)))))
+    (* (smoothstep 0.0 0.4 z) (+ low (* 1.65 high)))))
+
+(define-shader-function local-fill (delta source axis normal view wet)
+  (let* ((d2 (dot delta delta))
+         (r (swizzle source :w))
+         (fade (max 0.0 (- 1.0 (/ d2 (* r r)))))
+         (outward (/ delta (sqrt (max d2 0.0001))))
+         (spill (smoothstep -0.36 0.56 (dot outward (swizzle axis :xyz))))
+         (power (if (> (swizzle axis :w) 0.5)
+                    (/ (* 6.0 (beam-profile delta axis)) (+ 1.0 (* 0.006 d2)))
+                    (/ (* 3.0 spill) (+ 1.0 (* 0.65 d2)))))
+         (cosine (dot normal outward))
+         (bounce (- outward (* normal (* 2.0 cosine))))
+         (sheen (* wet 1.7 (expt (max 0.0 (dot view bounce)) 32.0))))
+    (* power fade fade (+ (max 0.0 (- 0.25 cosine)) sheen))))
+
+(define-shader-abstraction lamp-light (lamp tint point normal)
+  `(+ (fire-light ,lamp ,tint ,point ,normal)
+      (let* ((lg-side (swizzle light-grid :x))
+             (lg-eye (- (swizzle camera-position :xyz) ,point))
+             (lg-half (* 0.5 lg-side))
+             (lg-cell (floor (- (vec2 lg-half lg-half)
+                                (* (swizzle lg-eye :xz) (swizzle light-grid :y)))))
+             (lg-x (swizzle lg-cell :x)) (lg-z (swizzle lg-cell :y)))
+        (only-where (and (>= (min lg-x lg-z) 0.0) (< (max lg-x lg-z) lg-side))
+            (vec3 0.0 0.0 0.0)
+          (let* ((lg-span (buffer-element light-data (uint (+ lg-x (* lg-side lg-z))))))
+            (counted-fold (li (uint (swizzle lg-span :y)) fill (vec3 0.0 0.0 0.0))
+              (let* ((entry (buffer-element light-data (+ li (uint (swizzle lg-span :x)))))
+                     (base (uint (swizzle entry :x)))
+                     (source (buffer-element light-data base))
+                     (axis (buffer-element light-data (+ base (uint 1))))
+                     (rgb (buffer-element light-data (+ base (uint 2))))
+                     (delta (- ,point (swizzle source :xyz))))
+                (+ fill (* (swizzle rgb :xyz)
+                           (local-fill delta source axis ,normal (normalize lg-eye)
+                                       (swizzle light-grid :w)))))))))))
 
 ;;; Haze warmed toward the sun and faintly blue away from it.
 (define-shader-function warmed-fog (fog-color view sun)
@@ -787,4 +839,3 @@
 
 (define-shader-program shadow-clear
   :vertex shadow-clear-vertex)
-

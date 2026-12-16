@@ -1605,6 +1605,20 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
   }
 }
 
+MOPPE_TEST (braking_into_reverse_keeps_the_turn_signal_on_the_wire) {
+  CompanionSnapshot s;
+  s.mode = Doing::driving (Machine::jeep);
+  const Controls back { .turn = -1.f * control_signal[one],
+                        .go = -1.f * control_signal[one] };
+  for (auto speed : { 2.f * u::m / u::s, .5f * u::m / u::s }) {
+    s.signals = road_signals (s.mode.machine, back, speed);
+    const auto d = decode (encode (s));
+    MOPPE_CHECK (d && d->signals.left && !d->signals.right);
+    MOPPE_CHECK (d && d->signals.brake == (speed > 1.5f * u::m / u::s));
+    MOPPE_CHECK (d && d->signals.reverse != d->signals.brake);
+  }
+}
+
 MOPPE_TEST (corrupt_snapshot_fields_and_oversized_counts_are_refused) {
   // Non-finite doubles and floats in clocks and poses are refused.
   {

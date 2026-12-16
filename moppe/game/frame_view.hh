@@ -7,6 +7,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/graphics_settings.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/render/local_light.hh>
 #include <moppe/terrain/water_view.hh>
 #include <moppe/terrain/watercourse.hh>
 
@@ -399,6 +400,7 @@ namespace moppe::game {
     position_t lamp_position {};
     meters_t lamp_reach = 0.0f * u::m;
     DisplayColor lamp_color {};
+    std::vector<render::LocalLight> lights;
   };
 
   struct FrameDepthOfField {

@@ -226,26 +226,6 @@ namespace moppe::game {
                  left_k,
                  0.58f * scale_factor[one]);
 
-    // Warm projector headlight glints and crisp red tail-light halos.
-    for (const position_t& head :
-         { position (frame.transform_point (m::headlight_left)),
-           position (frame.transform_point (m::headlight_right)) })
-      emit_halo (dl,
-                 camera,
-                 head,
-                 0.46f * u::m,
-                 DisplayColor (1.0f, 0.95f, 0.78f),
-                 0.30f * proportion[one]);
-    for (const position_t& tail :
-         { position (frame.transform_point (m::taillight_left)),
-           position (frame.transform_point (m::taillight_right)) })
-      emit_halo (dl,
-                 camera,
-                 tail,
-                 0.32f * u::m,
-                 DisplayColor (1.0f, 0.14f, 0.08f),
-                 0.28f * proportion[one]);
-
     dl.end ();
     dl.set_texture (nullptr);
     dl.state (render::DrawState ());

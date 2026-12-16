@@ -85,7 +85,7 @@ namespace moppe::game {
     using namespace police_car_parts;
     using namespace mesh_primitives;
     namespace m = police_car_model;
-    if (!equip.lights_on && !equip.beacons)
+    if (!equip.beacons)
       return;
 
     static render::DrawList dl;
@@ -108,47 +108,19 @@ namespace moppe::game {
     const auto at = [&frame] (const displacement_t& p) {
       return position (frame.transform_point (displacement_value (p)));
     };
-    if (equip.lights_on) {
-      for (const displacement_t& head :
-           { displacement (m::headlight_l), displacement (m::headlight_r) }) {
-        emit_halo (dl,
-                   camera,
-                   at (head),
-                   0.30f * u::m,
-                   DisplayColor (1.0f, 0.98f, 0.92f),
-                   0.60f * proportion[one]);
-        emit_halo (dl,
-                   camera,
-                   at (head),
-                   0.75f * u::m,
-                   DisplayColor (0.86f, 0.92f, 1.0f),
-                   0.16f * proportion[one]);
-      }
-      for (const displacement_t& tail :
-           { displacement (m::taillight_l), displacement (m::taillight_r) })
-        emit_halo (dl,
-                   camera,
-                   at (tail),
-                   0.32f * u::m,
-                   DisplayColor (1.0f, 0.08f, 0.05f),
-                   0.40f * proportion[one]);
-    }
-
-    if (equip.beacons) {
-      // The two blue domes on the roof bar turn half a turn apart.
-      const DisplayColor blue (0.16f, 0.36f, 1.0f);
-      const DisplayColor white_blue (0.72f, 0.84f, 1.0f);
-      const struct {
-        displacement_t lamp;
-        radians_t turn;
-      } domes[] = { { displacement (m::beacon_l), 0.0f * u::rad },
-                    { displacement (m::beacon_r), 3.1416f * u::rad } };
-      for (const auto& dome : domes) {
-        const proportion_t lit = sweep (time, dome.turn);
-        emit_halo (
-          dl, camera, at (dome.lamp), 0.26f * u::m, white_blue, 0.85f * lit);
-        emit_halo (dl, camera, at (dome.lamp), 1.5f * u::m, blue, 0.32f * lit);
-      }
+    // The two blue domes on the roof bar turn half a turn apart.
+    const DisplayColor blue (0.16f, 0.36f, 1.0f);
+    const DisplayColor white_blue (0.72f, 0.84f, 1.0f);
+    const struct {
+      displacement_t lamp;
+      radians_t turn;
+    } domes[] = { { displacement (m::beacon_l), 0.0f * u::rad },
+                  { displacement (m::beacon_r), 3.1416f * u::rad } };
+    for (const auto& dome : domes) {
+      const proportion_t lit = sweep (time, dome.turn);
+      emit_halo (
+        dl, camera, at (dome.lamp), 0.26f * u::m, white_blue, 0.85f * lit);
+      emit_halo (dl, camera, at (dome.lamp), 1.5f * u::m, blue, 0.32f * lit);
     }
 
     dl.end ();

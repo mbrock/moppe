@@ -1,0 +1,318 @@
+#include <moppe/game/vehicle_lights.hh>
+
+#include <moppe/game/bike_model.hh>
+#include <moppe/game/bus_model.hh>
+#include <moppe/game/caddy_model.hh>
+#include <moppe/game/garbage_truck_model.hh>
+#include <moppe/game/harvester_model.hh>
+#include <moppe/game/ice_cream_truck_model.hh>
+#include <moppe/game/jeep_model.hh>
+#include <moppe/game/mesh_primitives.hh>
+#include <moppe/game/monster_truck_model.hh>
+#include <moppe/game/police_car_model.hh>
+#include <moppe/game/rally_car_model.hh>
+#include <moppe/game/timber_truck_model.hh>
+#include <moppe/game/tractor_model.hh>
+
+namespace moppe::game {
+  namespace traffic {
+    using Shape = render::LocalLight::Shape;
+
+    // Left lens in model space (+X is the driver's left). A centre lens
+    // still has separate indicators. Some meshes export no lens anchors.
+    struct Lamps {
+      displacement_t head, tail;
+      bool on;
+
+      Lamps (const Vec3& front, const Vec3& rear, bool enabled = true)
+          : head (displacement (front)), tail (displacement (rear)),
+            on (enabled) {}
+    };
+
+    Lamps lamps (Machine m, const FleetEquip& e) {
+      switch (m) {
+      case Machine::bike:
+        return { bike_model::headlight, Vec3 (0, .55f, -.84f) };
+      case Machine::mountain_bike:
+        return { Vec3 (0, .60f, .42f), Vec3 (0, .59f, -.39f) };
+      case Machine::long_john:
+        return { Vec3 (0, .44f, .90f), Vec3 (0, .49f, -1.04f) };
+      case Machine::snowmobile:
+        return { Vec3 (0, .624f, 1.32f), Vec3 (0, .438f, -1.40f) };
+      case Machine::jeep:
+        return { jeep_model::headlight_left, Vec3 (.50f, .56f, -1.80f) };
+      case Machine::caddy:
+        return { caddy_model::headlight_left, caddy_model::tail_light_left };
+      case Machine::pickup:
+        return { Vec3 (.67f, .54f, 2.41f), Vec3 (.826f, .61f, -2.46f) };
+      case Machine::tractor:
+        return { tractor_model::headlight_left, Vec3 (.62f, .72f, -1.17f) };
+      case Machine::harvester:
+        return { harvester_model::work_light_l,
+                 Vec3 (.88f, .5f, -2.65f),
+                 e.harvester.lights_on };
+      case Machine::fire_truck:
+        return { fire_truck_model::headlight_left,
+                 fire_truck_model::taillight_left,
+                 e.fire_truck.lights_on };
+      case Machine::police_car:
+        return { police_car_model::headlight_l,
+                 police_car_model::taillight_l,
+                 e.police_car.lights_on };
+      case Machine::rally_car:
+        return { rally_car_model::headlight_l,
+                 rally_car_model::taillight_l,
+                 e.rally_car.lights_on };
+      case Machine::monster_truck:
+        return { monster_truck_model::headlight_l,
+                 monster_truck_model::taillight_l,
+                 e.monster_truck.lights_on };
+      case Machine::ice_cream_truck:
+        return { ice_cream_truck_model::headlight_l,
+                 ice_cream_truck_model::taillight_l,
+                 e.ice_cream_truck.lights_on };
+      case Machine::garbage_truck:
+        return { garbage_truck_model::headlight_l,
+                 garbage_truck_model::taillight_l,
+                 e.garbage_truck.lights_on };
+      case Machine::timber_truck:
+        return { timber_truck_model::headlight_l,
+                 timber_truck_model::taillight_l,
+                 e.timber_truck.lights_on };
+      default:
+        std::unreachable ();
+      }
+    }
+
+    struct Driver {
+      Mat4 front, rear;
+      Lamps lamps;
+      RoadSignals signals;
+      bool stopped = false;
+
+      position_t eye () const {
+        return position (front.transform_point (
+          Vec3 (0, meters_value (y_of (lamps.head) + .42f * u::m), 0)));
+      }
+    };
+
+    bool in_sight (const Driver& driver,
+                   const Driver& other,
+                   const WorldGround& ground) {
+      if (&driver == &other)
+        return false;
+      const auto from = driver.eye ();
+      const displacement_t delta = other.eye () - from;
+      const auto distance = delta.magnitude ();
+      constexpr auto dip_distance = 155.f * u::m;
+      if (distance > dip_distance || distance < .1f * u::m)
+        return false;
+      const auto forward = driver.front.transform_vector (Vec3 (0, 0, 1));
+      if (dot (forward, direction_value (direction_of (delta))) < .65f)
+        return false;
+      // Don't dip for a vehicle still hidden behind the crest.
+      constexpr auto step = 5.f * u::m;
+      for (auto d = step; d < distance; d += step) {
+        const auto at =
+          from + quantity_cast<isq::position_vector> (delta * (d / distance));
+        if (terrain::surface_elevation_value (ground.elevation (plan (at))) *
+              u::m >
+            y_of (at))
+          return false;
+      }
+      return true;
+    }
+
+    void illuminate (FrameLighting& lighting, const Driver& d, bool full) {
+      const auto& l = d.lamps;
+      const auto& signals = d.signals;
+      const DisplayColor amber (1.65f, .78f, .08f);
+      const DisplayColor white (1.f, .96f, .88f);
+      const bool single = x_of (l.tail) == meters_t {};
+      for (int side : { 1, -1 }) {
+        auto add = [&] (bool front,
+                        displacement_t offset,
+                        DisplayColor color,
+                        meters_t reach,
+                        Shape shape = Shape::spill) {
+          const auto& frame = front ? d.front : d.rear;
+          const auto direction = front ? 1.f : -1.f;
+          auto lens = displacement_value (offset);
+          lens[0] *= side;
+          lens[2] += .035f * direction;
+          lighting.lights.push_back (
+            { position (frame.transform_point (lens)),
+              unit_direction (frame.transform_vector (Vec3 (0, 0, direction))),
+              reach,
+              color,
+              shape });
+        };
+        if (l.on && (side == 1 || x_of (l.head) != meters_t {}))
+          add (true,
+               l.head,
+               DisplayColor (1.f, .86f, .64f),
+               (full ? 84.f : 39.f) * u::m,
+               full ? Shape::full : Shape::dipped);
+        if ((l.on || signals.brake) && (side == 1 || !single))
+          add (false,
+               l.tail,
+               signals.brake ? DisplayColor (1.65f, .16f, .06f)
+                             : DisplayColor (.68f, .055f, .025f),
+               (signals.brake ? 5.f : 2.4f) * u::m);
+        if (side == 1 ? signals.left : signals.right) {
+          add (
+            true, l.head + displacement (Vec3 (.15f, 0, 0)), amber, 3.f * u::m);
+          add (false,
+               l.tail +
+                 displacement (single ? Vec3 (.13f, 0, 0) : Vec3 (0, -.13f, 0)),
+               amber,
+               3.f * u::m);
+        }
+        if (signals.reverse && (side == 1 || !single))
+          add (false,
+               l.tail + displacement (Vec3 (0, single ? -.10f : -.23f, 0)),
+               white,
+               8.f * u::m);
+      }
+    }
+  }
+
+  void light_traffic (FrameView& frame,
+                      const GameSession& session,
+                      std::span<const CompanionSnapshot> peers,
+                      const BusLine& line,
+                      plan_extent_t period,
+                      const WorldGround& ground,
+                      bool rescue) {
+    std::vector<traffic::Driver> drivers;
+    const auto& state = session.logic ();
+    auto vehicle = [&] (Doing mode,
+                        const FleetPoses& fleet,
+                        const FleetEquip& equip,
+                        RoadSignals signals) {
+      if (!driven_machine (mode) ||
+          machine_kind (mode.machine).medium != Medium::land)
+        return;
+      visit (fleet, mode.machine, [&] (Machine m, const auto& p) {
+        const auto lenses = traffic::lamps (m, equip);
+        if constexpr (std::same_as<decltype (p), const VehiclePose&>) {
+          const auto body = model_mesh::body_frame (p.position,
+                                                    p.render_orientation,
+                                                    p.render_normal) *
+                            Mat4::rotation (p.lean, Vec3 (0, 0, 1));
+          const auto pivot = m == Machine::bike
+                               ? bike_model::steering_head
+                               : displacement_value (lenses.head);
+          const auto fork = body * Mat4::translation (pivot) *
+                            Mat4::rotation (-p.fork, Vec3 (0, 1, 0)) *
+                            Mat4::translation (-pivot);
+          drivers.push_back ({ fork, body, lenses, signals });
+        } else if constexpr (requires { p.steer; }) {
+          const auto body =
+            model_mesh::body_frame (p.position, p.forward, p.up);
+          auto rear = body;
+          if constexpr (requires { p.trailer_position; })
+            rear = model_mesh::body_frame (
+              p.trailer_position, p.trailer_forward, p.trailer_up);
+          drivers.push_back ({ body, rear, lenses, signals });
+        }
+      });
+    };
+    vehicle (
+      state.m_doing, frame.actors.fleet, state.m_equip, state.signals ());
+    for (const auto& peer : peers)
+      vehicle (peer.mode, peer.fleet, peer.equip, peer.signals);
+    const auto now = bus_time (state);
+    const bool blink = int (seconds_into_play (now) / .34) % 2 == 0;
+    if (rescue)
+      for (auto m : { Machine::fire_truck, Machine::harvester }) {
+        if (driven_machine (state.m_doing) == m)
+          continue;
+        const auto& car = m == Machine::fire_truck ? session.fleet ().fire_truck
+                                                   : session.fleet ().harvester;
+        const auto k = car.state ();
+        auto signals = road_signals (
+          m,
+          { .turn = k.turn,
+            .go = k.drive,
+            .boost = (k.brake ? 1.f : 0.f) * proportion[one] },
+          quantity_cast<isq::speed> (dot (car.velocity (), car.forward ())));
+        if (!blink)
+          signals.left = signals.right = false;
+        vehicle (
+          Doing::driving (m), frame.actors.fleet, state.m_equip, signals);
+      }
+    const auto buses = line.where (now);
+    for (std::size_t i = 0; i < buses.size (); ++i) {
+      auto bus = buses[i];
+      bus.position =
+        terrain::nearest_image (bus.position, frame.camera.position, period);
+      const auto body = bus_frame (bus);
+      const auto next = line.bus_at (i, now + 1.5 * u::s);
+      const bool departing = bus.at_stop && next && !next->at_stop;
+      const bool slowing = next && next->speed < bus.speed;
+      const bool arriving = slowing && bus.speed < 6.f * u::m / u::s;
+      const auto turn = next ? next->steer : bus.steer;
+      RoadSignals signals {
+        .brake = slowing || bus.at_stop.has_value (),
+        .left = blink && (departing ||
+                          (!arriving && !bus.at_stop && turn < -.16f * u::rad)),
+        .right = blink && (arriving || (!bus.at_stop && turn > .16f * u::rad))
+      };
+      drivers.push_back (
+        { body,
+          body,
+          { bus_model::headlight_left, bus_model::tail_light_left },
+          signals,
+          bus.at_stop.has_value () });
+    }
+    const auto night = frame.lighting.daylight < .44f * proportion[one];
+    for (const auto& d : drivers) {
+      if ((d.eye () - frame.camera.position).magnitude () > 165.f * u::m)
+        continue;
+      const bool full = night && !d.stopped &&
+                        std::ranges::none_of (drivers, [&] (const auto& other) {
+                          return traffic::in_sight (d, other, ground);
+                        });
+      traffic::illuminate (frame.lighting, d, full);
+    }
+  }
+
+  void draw_vehicle_lamps (render::Renderer& renderer, const FrameView& frame) {
+    if (frame.lighting.lights.empty ())
+      return;
+    render::DrawList dl;
+    render::DrawState glow;
+    glow.blend = glow.additive = glow.depth_test = true;
+    glow.depth_write = glow.cull = false;
+    dl.state (glow);
+    dl.lit (false);
+    dl.fogged (true);
+    dl.set_texture (mesh_primitives::glow_disc (renderer));
+    dl.begin (render::Prim::Quads);
+    const auto eye = frame.camera.position;
+    for (const auto& l : frame.lighting.lights) {
+      const displacement_t delta = eye - l.source;
+      if (delta.magnitude () < .1f * u::m)
+        continue;
+      const auto facing =
+        dot (direction_value (direction_of (delta)), direction_value (l.axis));
+      const auto weight = smoothstep (-.1f, .64f, facing) * proportion[one];
+      const bool head = l.shape != traffic::Shape::spill;
+      const auto radius =
+        (head ? .15f : .11f) * u::m + .003f * delta.magnitude ();
+      mesh_primitives::emit_halo (
+        dl,
+        eye,
+        l.source,
+        radius,
+        scale_display (l.color, (head ? 2.f : 1.6f) * scale_factor[one]),
+        weight);
+      mesh_primitives::emit_halo (
+        dl, eye, l.source, radius * 3.1f, l.color, weight * .14f);
+    }
+    dl.end ();
+    if (!dl.empty ())
+      renderer.draw_list (dl);
+  }
+}

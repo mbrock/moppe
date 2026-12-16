@@ -8,6 +8,22 @@ namespace moppe::game {
     }
   }
 
+  RoadSignals road_signals (Machine machine, const Controls& k, speed_t speed) {
+    const auto& kind = machine_kind (machine);
+    // Asking for the opposite direction first applies the service brake.
+    // Match the changeover in Car, Tractor and RigidBike.
+    const speed_t changeover =
+      (machine == Machine::tractor ? 1.f : 1.5f) * u::m / u::s;
+    const bool back = k.go < control_signal_t {};
+    const bool braking =
+      (kind.skids ? k.skid : held (k.boost)) || (back && speed > changeover) ||
+      (!kind.skids && k.go > control_signal_t {} && speed < -changeover);
+    constexpr auto indicate = .46f * control_signal[one];
+    return { .brake = braking,
+             .reverse = back && !braking && !kind.pedalled,
+             .left = k.turn<-indicate, .right = k.turn> indicate };
+  }
+
   // What boosts the bike brakes a car.
   void drive (mov::Car& car, const Controls& k) {
     car.set_turn (k.turn);

@@ -460,9 +460,34 @@ namespace moppe::game {
       case Doing::Way::train:
       case Doing::Way::bus:
         break;
-      case Doing::Way::driving:
+      case Doing::Way::driving: {
         drive (session.fleet (), logic.m_doing.machine, k, pressed);
+        const auto machine = logic.m_doing.machine;
+        if (machine_kind (machine).medium != Medium::land)
+          break;
+        const auto speed =
+          visit (session.fleet (), machine, [] (Machine, const auto& body) {
+            return quantity_cast<isq::speed> (
+              dot (body.velocity (), body.forward ()));
+          });
+        auto signals = road_signals (machine, k, speed);
+        const auto now = logic.m_total_time;
+        // Keep flashing across brief steering corrections, starting with
+        // a bright half-cycle even if the driver only taps a key.
+        const bool continuing =
+          machine == logic.m_signal_machine && now < logic.m_signal_until;
+        if (signals.left || signals.right) {
+          if (!continuing || signals.left != logic.m_signals.left)
+            logic.m_signal_start = now;
+          logic.m_signal_until = now + 1.2 * u::s;
+        } else if (continuing) {
+          signals.left = logic.m_signals.left;
+          signals.right = logic.m_signals.right;
+        }
+        logic.m_signal_machine = machine;
+        logic.m_signals = signals;
         break;
+      }
       }
     }
   }

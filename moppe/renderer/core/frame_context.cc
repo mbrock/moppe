@@ -151,6 +151,7 @@ namespace moppe::nhal::core {
                                     int ha_slot,
                                     int hb_slot,
                                     int closure_slot) {
+    bind_lights ();
     const Texture sky =
       m_world_lighting.sky_gi ? m_world_lighting.sky_gi : m_gi_open;
     const Texture ha =
@@ -168,6 +169,71 @@ namespace moppe::nhal::core {
                              m_world_lighting.canopy_closure
                                ? m_world_lighting.canopy_closure
                                : m_clear);
+  }
+
+  // Forward lighting on a camera-centred XZ grid. Each cell holds a span
+  // of indices, not a fixed quota: a convoy can share one patch of road.
+  // Put the projectors first so the mist pass can skip all the small lamps.
+  static Transient light_grid (Device& device,
+                               const render::FrameParams& params,
+                               std::array<float, 4>& grid) {
+    using Lane = std::array<float, 4>;
+    constexpr int side = 32;
+    constexpr auto cell = 16.f * u::m;
+    if (params.lights.empty ()) {
+      grid = {};
+      const Lane empty {};
+      return device.upload<Lane> (std::span (&empty, 1));
+    }
+    std::vector<Lane> data (side * side);
+    const auto tile = [&] (meters_t offset) {
+      return int (std::floor ((offset / cell).numerical_value_in (one))) +
+             side / 2;
+    };
+    int beams = 0;
+    for (bool beam : { true, false })
+      for (const auto& light : params.lights) {
+        if ((light.shape != render::LocalLight::Shape::spill) != beam)
+          continue;
+        beams += beam;
+        data.push_back (
+          lanes (position_value (light.source), meters_value (light.reach)));
+        data.push_back (
+          lanes (direction_value (light.axis), float (light.shape)));
+        data.push_back (linear (light.color));
+      }
+    const auto end = data.size ();
+    // Count then fill, with the same conservative sphere bounds both times.
+    auto visit = [&] (auto add) {
+      for (std::size_t i = side * side; i < end; i += 3) {
+        const auto& p = data[i];
+        const meters_t dx = p[0] * u::m - x_of (params.camera_pos);
+        const meters_t dz = p[2] * u::m - z_of (params.camera_pos);
+        const meters_t radius = p[3] * u::m;
+        for (int z = std::max (0, tile (dz - radius));
+             z <= std::min (side - 1, tile (dz + radius));
+             ++z)
+          for (int x = std::max (0, tile (dx - radius));
+               x <= std::min (side - 1, tile (dx + radius));
+               ++x)
+            add (data[z * side + x], i);
+      }
+    };
+    visit ([] (Lane& header, auto) { ++header[1]; });
+    auto size = end;
+    for (int i = 0; i < side * side; ++i) {
+      data[i][0] = float (size);
+      size += std::size_t (data[i][1]);
+    }
+    data.resize (size);
+    visit ([&] (Lane& header, auto i) {
+      data[std::size_t (header[0] + header[2]++)][0] = float (i);
+    });
+    grid = { float (side),
+             1.f / meters_value (cell),
+             float (beams),
+             params.rain.numerical_value_in (one) };
+    return device.upload<Lane> (data);
   }
 
   void FrameContext::offer_platform_drawable (void* drawable) {
@@ -271,6 +337,7 @@ namespace moppe::nhal::core {
     frame.lamp_color = linear (params.lamp_color);
     frame.world_gi = lighting.world_gi;
     frame.cloud_shadow = cloud_shadow_grid (params);
+    m_lights = light_grid (*m_device, params, frame.light_grid);
     m_cloud_slot = (m_cloud_slot + 1u) % std::uint32_t (m_cloud_shade.size ());
     m_frame_values = frame;
     upload_frame ();

@@ -151,29 +151,14 @@ namespace moppe::game {
                    DisplayColor (1.0f, 0.88f, 0.56f),
                    0.18f * proportion[one]);
       }
-      for (const displacement_t& head :
-           { displacement (m::headlight_l), displacement (m::headlight_r) })
-        emit_halo (dl,
-                   camera,
-                   position (frame.transform_point (displacement_value (head))),
-                   0.42f * u::m,
-                   DisplayColor (1.0f, 0.95f, 0.78f),
-                   0.34f * proportion[one]);
-      for (const displacement_t& tail :
-           { displacement (m::taillight_l), displacement (m::taillight_r) })
-        emit_halo (dl,
-                   camera,
-                   position (frame.transform_point (displacement_value (tail))),
-                   0.34f * u::m,
-                   DisplayColor (1.0f, 0.10f, 0.06f),
-                   0.36f * proportion[one]);
     }
 
     if (equip.turbo) {
       // Twin-exhaust turbo boost flame jet + anti-lag flicker!
-      const float t = seconds_value (time);
+      constexpr radians_per_second_t pulse_rate = 48.f * u::rad / u::s;
+      constexpr radians_per_second_t beat_rate = 29.f * u::rad / u::s;
       const proportion_t pulse =
-        (0.72f + 0.28f * std::sin (t * 48.0f) * std::cos (t * 29.0f)) *
+        (0.72f + 0.28f * sin (time * pulse_rate) * cos (time * beat_rate)) *
         proportion[one];
       const direction_t back = -pose.forward;
       for (const displacement_t& pipe :
