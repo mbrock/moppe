@@ -80,27 +80,51 @@ svg { height: 19px; width: 19px; flex-shrink: 0; fill: none; stroke: currentColo
 #play, .icon { padding: 8px }
 #play { color: var(--gold); justify-content: center; min-width: 37px }
 #play svg { height: 22px; width: 22px }
-#clock, #elapsed { font-variant-numeric: tabular-nums; white-space: nowrap }
+#clock, #elapsed, #speed { font-variant-numeric: tabular-nums; white-space: nowrap }
+#speed { color: var(--gold) }
+#speed:empty { display: none }
 #duration, .dim, .shortcuts, small { color: var(--muted) }
 #source { font: 14px Geomini; color: var(--gold); padding-left: 8px }
 #volume { width: 82px }
 footer { margin-top: 9px; border-top: 1px solid var(--line); padding-top: 12px; gap: 18px }
 footer, #saved, .feedback { flex-wrap: wrap }
-#status, .shortcuts, #device, #test, #mark, #message, #trackName { font-size: 13px }
+#status, .shortcuts, #inputs, #mark, #message, #trackName { font-size: 13px }
 #status { line-height: 1.45; color: var(--muted) }
 #message { color: #ffbf9d; margin-block: 8px }
 #test, #mark, #saved a, #again { background: var(--soft) }
 #meter, #meter i { display: block; height: 7px; border-radius: 10px }
-#meter { background: #41504d; width: 72px; overflow: hidden }
+#meter { background: #41504d; width: 72px; position: relative }
+#meter::after {
+  content: ''; position: absolute; top: -3px; height: 13px;
+  left: var(--gate, 33.3%); border-left: 2px solid white;
+}
 #meter i { background: #9bdfb8; width: 0%; transition: width 70ms linear }
+#inputs label, summary { cursor: pointer; white-space: nowrap; gap: 5px }
+#inputs label:has(input:checked) { color: var(--gold) }
+#inputs input[type=checkbox] { width: 15px; height: 15px; margin: 0 }
+#settings { font-size: 13px; color: var(--muted) }
+#settings summary { padding: 8px 0 }
+#panel {
+  padding: 12px 14px; background: var(--soft); border-radius: 9px;
+  font-size: 13px; flex-wrap: wrap; column-gap: 22px
+}
+#panel select { padding: 5px; background: var(--bg) }
+#panel p { width: 100%; margin: 0; color: var(--muted); line-height: 1.5 }
+#panel output { min-width: 46px; font-variant-numeric: tabular-nums }
+#panel label { flex-wrap: wrap }
+@media (min-width: 761px) {
+  #desk:has(#settings[open]) #screen { max-height: max(35dvh, 100dvh - 340px) }
+}
 #saved { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px }
 #replay { background: var(--gold); color: #121b19; font-weight: 650 }
 #markers { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 9px }
 #markers button { font-size: 13px; padding: 6px 10px; color: var(--gold); background: var(--soft) }
 #markers:empty { display: none }
+@media (max-width: 1220px) {
+  .shortcuts { display: none }
+}
 @media (max-width: 1070px) {
   header { gap: 8px }
-  .shortcuts { display: none }
   #brand { font-size: 27px; margin-right: 0 }
   #titles button { padding: 7px 9px }
   #record { padding: 0 11px }
@@ -115,7 +139,7 @@ footer, #saved, .feedback { flex-wrap: wrap }
   #titles button { flex-grow: 1; justify-content: center }
   #tools { width: 100%; justify-content: space-between }
   #mode { max-width: 138px }
-  #screen[data-mode=tall] { aspect-ratio: 9/16; max-height: 59dvh }
+  #screen[data-mode=tall] { aspect-ratio: 9/16; max-height: 56dvh }
   #device { max-width: 45vw }
   .row { gap: 5px }
   #clock { font-size: 13px }
@@ -138,7 +162,8 @@ footer, #saved, .feedback { flex-wrap: wrap }
   <div id="screen" data-mode="wide">
     <video id="wide" playsinline preload="auto" aria-label="Landscape"></video>
     <video id="tall" playsinline muted preload="auto" aria-label="Portrait"></video>
-    <div class="row" id="badge" hidden><i></i> REC <span id="elapsed">0:00</span></div>
+    <div class="row" id="badge" hidden><i></i> REC <span id="elapsed">0:00</span>
+      <span id="speed"></span></div>
   </div>
   <div class="track"><input id="seek" type="range" min="0" step="1" value="0"
     aria-label="Movie frame"><div id="pins"></div></div>
@@ -167,10 +192,30 @@ footer, #saved, .feedback { flex-wrap: wrap }
       <select id="device" aria-label="Microphone"><option value="">Default microphone</option></select>
       <button id="test">Check mic</button>
       <div id="meter" aria-label="Microphone level" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><i></i></div>
+      <label title="Slow down as you talk, then pause until it’s quiet">
+        <input type="checkbox" id="follow" checked> Follow my voice
+      </label>
+      <details id="settings"><summary aria-controls="panel">Mic settings</summary></details>
     </div>
-    <span id="status" role="status">Mic only · Saved on this Mac · Space pauses the film while you talk.</span>
+    <span id="status" role="status">Speak to slow the film · Space takes over · Mic only</span>
     <span class="shortcuts">J / L &nbsp; ±5s &nbsp; · &nbsp; M &nbsp; Mark</span>
   </footer>
+  <div id="panel" class="row" hidden>
+    <label>Voice threshold <input type="range" id="threshold" min="-60"
+      max="-20" step="1" value="-40"><output id="db" for="threshold"></output></label>
+    <label>Pause after <select id="delay">
+      <option value="1.3">1.3 s</option><option value="2.2" selected>2.2 s</option>
+      <option value="3.5">3.5 s</option><option value="5">5 s</option>
+    </select></label>
+    <label>Resume after <select id="quiet">
+      <option value=".75">0.75 s</option><option value="1.15" selected>1.15 s</option>
+      <option value="2">2 s</option><option value="3">3 s</option>
+    </select> of quiet</label>
+    <label><input id="suppress" type="checkbox"> Noise suppression</label>
+    <p>Use Check mic and speak normally. Set the white mark above room noise and below your voice.
+      The film slows while you talk. Your recording always runs at full speed.
+      Choose noise suppression before recording.</p>
+  </div>
   <div id="message" role="alert" hidden></div>
   <div class="row" id="saved" hidden>
     <a id="replay" target="_blank" rel="noopener" hidden>Watch reaction ↗</a>
