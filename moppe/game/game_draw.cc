@@ -20,7 +20,7 @@
 namespace moppe {
   namespace game {
     namespace {
-      // The ground as the scan reads it, in bare metres.
+      // The roots of potential hammock trees stand on the terrain.
       GroundHeight scan_ground (const WorldGround& ground) {
         return [ground] (float x, float z) {
           return terrain::surface_elevation_value (
@@ -878,7 +878,7 @@ namespace moppe {
         m_scan.glow (r,
                      logic ().m_total_time,
                      frame.camera.position,
-                     scan_ground (world_ground ()),
+                     world_ground (),
                      m_mushrooms);
     }
 

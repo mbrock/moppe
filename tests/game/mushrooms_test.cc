@@ -3,8 +3,10 @@
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/scan.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 
+#include <tests/game/road_fixture.hh>
 #include <tests/recording_renderer.hh>
 #include <tests/surface_fixture.hh>
 #include <tests/test.hh>
@@ -461,13 +463,29 @@ MOPPE_TEST (mushrooms_within_large_radius_does_not_duplicate_across_wrap) {
 
 MOPPE_TEST (scan_glow_feathers_on_both_sides_of_the_reveal_radius) {
   const auto at = position (Vec3 (77512, 110, 53078));
+  // The scan's nearest image is at (72, 598). Raise the road one metre
+  // above the bare field so a ring sampling that field would be buried.
+  terrain::RoadNetwork roads;
+  const auto height = terrain::surface_elevation_point (111.f * u::m);
+  roads.roads.push_back (
+    { .points = { plan_position (25.f, 598.f), plan_position (125.f, 598.f) },
+      .heights = { height, height },
+      .tier = terrain::WayTier::Highway });
+  test::RoadFixture world ([] (float, float) { return 110.f * u::m; },
+                           640.f * u::m,
+                           64,
+                           50.f * u::m,
+                           100.f * u::m,
+                           std::move (roads));
+  mov::attach_roads (world.generated.surface (),
+                     &world.generated.road_surface ());
   Scan scan;
   scan.start (at, play_time (0), {});
   render::DrawList dl;
   dl.clear (at);
-  draw_scan_glow (
-    dl, scan, play_time (1), at, [] (float, float) { return 110.f; });
-  bool inner = false, outer = false, crest = false;
+  draw_scan_glow (dl, scan, play_time (1), at, world.ground ());
+  mov::attach_roads (world.generated.surface (), nullptr);
+  bool inner = false, outer = false, crest = false, tread = false;
   for (const auto& v : dl.vertices ()) {
     const auto r = std::hypot (v.px, v.pz) * u::m;
     MOPPE_CHECK (v.color.a < 100);
@@ -480,9 +498,15 @@ MOPPE_TEST (scan_glow_feathers_on_both_sides_of_the_reveal_radius) {
     } else if (abs (r - 24.f * u::m) < .01f * u::m) {
       crest = true;
       MOPPE_CHECK (v.color.a > 60);
+      if (std::abs (v.pz) < .1f) {
+        tread = true;
+        MOPPE_CHECK (v.py > 1.f && v.py < 1.4f);
+      }
+      if (std::abs (v.pz) > 20.f)
+        MOPPE_CHECK (v.py > .04f && v.py < .12f);
     }
   }
-  MOPPE_CHECK (inner && outer && crest);
+  MOPPE_CHECK (inner && outer && crest && tread);
 }
 
 MOPPE_TEST (scan_stays_hidden_before_start_time_after_rewind) {
