@@ -7,8 +7,10 @@
 #include <moppe/mov/box3d_vec.hh>
 
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <span>
 
@@ -329,9 +331,8 @@ namespace moppe::game {
             .max_batter = 3.f * u::m });
       }
       // The terrain is drawn and walked as a bilinear patch between graded
-      // samples, 4.9 m apart when refined (the coarse grid's fourths,
-      // centred on its cells). Lay the paving on that patch rather than
-      // on the pads' own curves, which it cannot follow across a batter.
+      // samples, four per cell along each axis when refined. Lay the paving
+      // on that patch so it follows the ground across a batter.
       const auto& domain = ground.surface ().domain ();
       const int sub = mov::attached_refinement (ground.surface ()) ? 4 : 1;
       const meters_t step_x = domain.spacing_x () / float (sub);
@@ -339,7 +340,17 @@ namespace moppe::game {
       // Sample i lies (sub - 1) / 2 steps before i steps from the origin.
       const meters_t shift_x = (sub - 1) / 2.f * step_x;
       const meters_t shift_z = (sub - 1) / 2.f * step_z;
+      // Paving and furniture share many of the same lattice points.
+      // A 16 by 16 window fits a typical plot. Check both indices so a
+      // finer grid or a plot across the world seam stays exact.
+      struct Sample {
+        int x, z;
+        terrain::SurfaceElevation level;
+      };
+      constexpr unsigned side = 16;
+      using Samples = std::array<std::optional<Sample>, side * side>;
       const auto drawn = [&] (const terrain::SiteEarthworks& pads,
+                              Samples& samples,
                               plan_position_t p) {
         const meters_t ux = x_of (p) + shift_x, uz = z_of (p) + shift_z;
         const int ix =
@@ -353,15 +364,19 @@ namespace moppe::game {
           ((uz - float (iz) * step_z) / step_z).numerical_value_in (one) *
           proportion[one];
         const auto at = [&] (int i, int k) {
-          const auto q = plan_position (float (i) * step_x - shift_x,
-                                        float (k) * step_z - shift_z);
-          return pads.ground (q, height (q));
+          const auto row = unsigned (k) % side;
+          auto& slot = samples[row * side + unsigned (i) % side];
+          if (!slot || slot->x != i || slot->z != k) {
+            const auto q = plan_position (float (i) * step_x - shift_x,
+                                          float (k) * step_z - shift_z);
+            slot = Sample { i, k, pads.ground (q, height (q)) };
+          }
+          return slot->level;
         };
-        const auto h0 = at (ix, iz) + (at (ix + 1, iz) - at (ix, iz)) *
-                                        tx.numerical_value_in (one);
+        const auto a = at (ix, iz), b = at (ix, iz + 1);
+        const auto h0 = a + (at (ix + 1, iz) - a) * tx.numerical_value_in (one);
         const auto h1 =
-          at (ix, iz + 1) +
-          (at (ix + 1, iz + 1) - at (ix, iz + 1)) * tx.numerical_value_in (one);
+          b + (at (ix + 1, iz + 1) - b) * tx.numerical_value_in (one);
         return h0 + (h1 - h0) * tz.numerical_value_in (one);
       };
       for (const auto& [index, site, door, count] : pending) {
@@ -391,8 +406,11 @@ namespace moppe::game {
         };
         // Meet the opposite front at z=10, the rear neighbour on the
         // 6+7 split, and the next terrace midway across the cross street.
+        // The overlapping pads change from plot to plot.
+        Samples samples {};
         const auto grade = [&] (meters_t x, meters_t z) {
-          return quantity_cast<isq::height> (drawn (pads, point (x, z)) - door);
+          const auto h = drawn (pads, samples, point (x, z));
+          return quantity_cast<isq::height> (h - door);
         };
         for (int z = site.row % 2 ? -7 : -6; z < 10; ++z)
           for (int x = site.bay < 0 ? -10 : -7; x < (site.bay > 0 ? 10 : 7);
