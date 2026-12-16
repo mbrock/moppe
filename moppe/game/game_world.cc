@@ -21,6 +21,8 @@
 #include <moppe/terrain/readings.hh>
 
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
 #include <future>
 #include <iomanip>
 #include <stdexcept>
@@ -404,9 +406,23 @@ namespace moppe {
         .seed = recipe ().seed ().value ^ 0xa34c91e5U,
         .spacing = 5.0f * u::m,
       };
+      // Prime the grove that the script will actually search. Trees,
+      // edible caps and camera ground all need the same fine terrain.
+      m_script_origin.reset ();
+      if (const auto* near = environment ("MOPPE_REEL_NEAR")) {
+        char* comma;
+        const auto x = std::strtof (near, &comma);
+        char* end;
+        const auto z = std::strtof (*comma == ',' ? comma + 1 : comma, &end);
+        if (comma == near || *comma != ',' || end == comma + 1 || *end ||
+            !std::isfinite (x) || !std::isfinite (z))
+          throw std::runtime_error ("Expected MOPPE_REEL_NEAR=x,z in metres");
+        const auto at = plan_position (x * u::m, z * u::m);
+        m_script_origin = destination_ground (at).on_ground (at);
+      }
       m_forest.begin_streaming (*m_renderer,
                                 ctx,
-                                m_spawn_position,
+                                script_origin (),
                                 m_trunk_field,
                                 world_raster_files ("stand.bin"));
       std::cerr << "streaming forest: " << m_forest.tree_count ()
@@ -425,16 +441,15 @@ namespace moppe {
 
     void MoppeGame::grow_mushrooms () {
       MOPPE_PROFILE_ZONE ("startup.grow_mushrooms");
+      const position_t spawn = script_origin ();
       m_mushrooms.begin_streaming (m_forest.stream_context (),
                                    recipe ().seed ().value ^ 0x3c5f00d5U,
                                    world ().water_level,
                                    m_home_base_position,
-                                   m_spawn_position,
+                                   spawn,
                                    &m_forest);
-      if (const auto first =
-            m_mushrooms.nearest (m_spawn_position, 400.0f * u::m)) {
-        const position_t at = m_mushrooms.base_near (*first, m_spawn_position);
-        const position_t spawn = m_spawn_position;
+      if (const auto first = m_mushrooms.nearest (spawn, 400.0f * u::m)) {
+        const position_t at = m_mushrooms.base_near (*first, spawn);
         std::cerr << "moppe: nearest mushrooms ("
                   << mushroom_plural (m_mushrooms.site (*first).kind) << ") "
                   << meters_value (plan_distance (at, spawn))
@@ -706,7 +721,7 @@ namespace moppe {
           .land_relief = std::max (m_land_relief, 1.0f * u::m),
         };
         m_boulders.begin_streaming (
-          *m_renderer, boulder_ctx, m_spawn_position, m_trunk_field);
+          *m_renderer, boulder_ctx, script_origin (), m_trunk_field);
       }
       grow_mushrooms ();
       log_memory_phase ("activate.mushrooms");
@@ -836,7 +851,9 @@ namespace moppe {
           std::cerr << "moppe: no ice skating lake in this world" << std::endl;
         }
       }
-      m_walk.stage (script_stage ());
+      auto stage = script_stage ();
+      stage.spawn = script_origin ();
+      m_walk.stage (stage);
       if (demo_name && std::string_view (demo_name) == "train" &&
           m_places.rail.buses ()) {
         visit_station (m_places.rail);

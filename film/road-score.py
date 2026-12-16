@@ -1,0 +1,487 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=2", "scipy>=1.13"]
+# ///
+"""Original score and foley for road.toml. Run uv run film/road-score.py.
+
+Each bar spans 80 frames at 30 fps. The shorter arrangement visits the
+same places as the longer one. Both use cues inside the original takes
+for sound effects, so trims and speed changes carry the sounds with them.
+"""
+import argparse
+from dataclasses import dataclass
+from itertools import groupby
+from pathlib import Path
+import runpy
+import tomllib
+
+import numpy as np
+
+from road_audio import Studio
+
+BOOK = Path(__file__).with_name("road.toml")
+REEL = runpy.run_path(str(BOOK.parents[1] / "tools/reel"))
+FPS = REEL["FPS"]
+BEAT = 60 / 90
+BAR = BEAT * 4
+
+# Bass and four strings in an open voicing around E major. Start out in
+# the relative minor. Keep B on top of the chords under the headlights.
+CHORDS = {
+  'c': (37, 47, 52, 59, 63),  # C#m9
+  'a': (33, 52, 57, 61, 68),  # Amaj7
+  'g': (32, 52, 59, 64, 66),  # E/G#
+  'b': (35, 54, 59, 64, 66),  # Bsus
+  'f': (42, 49, 57, 59, 64),  # F#m11
+  'e': (28, 52, 56, 59, 66),  # Eadd9
+}
+
+
+class Score(Studio):
+  def __init__(self, length, extended):
+    super().__init__(length, 129)
+    self.extended = extended
+    self.bar = 0
+
+  def now(self, beats=0):
+    return self.bar * BAR + beats * BEAT
+
+  def phrase(self, notes, gain, colour='felt', octave=0):
+    # Offset, pitch, length, touch. Keep a little space around the line
+    # so we hear the road, the fire and especially the first birds.
+    for beat, note, beats, touch in notes:
+      at = self.now(beat) + self.rng.uniform(-.011, .016)
+      level = gain * touch
+      if colour == 'reed':
+        self.reed(at, note + octave, beats * BEAT, level, .11)
+      else:
+        self.key(at, note + octave, beats * BEAT, level, -.14,
+                 bright=colour == 'glass')
+
+  def landscape(self, letters, strings, bass, rhythm, mode):
+    # Each entry in the three envelopes is one bar. Let held voices
+    # breathe across chord changes and stagger the fresh bow attacks.
+    assert len(letters) == len(strings) == len(bass) == len(rhythm)
+    for i, chord in enumerate(letters):
+      at = self.now()
+      root, *notes = CHORDS[chord]
+      for j, pan in enumerate((-.52, .69, -.77, .44)):
+        start = at + self.rng.uniform(-.21, .21)
+        level = .00415 * strings[i] * (1 if j < 3 else .65)
+        self.pad(start, notes[j], BAR, level, pan,
+                 open_up=mode in ('sun', 'race'))
+      strength = .018 * bass[i]
+      if rhythm[i] >= 7:
+        self.bass(at + .05, root, .82, strength)
+        self.bass(at + 1.53 * BEAT, root + 12, .48, .55 * strength)
+        self.bass(at + 2.55 * BEAT, root, .82, .79 * strength)
+      elif strength:
+        self.bass(at + .03, root, BAR * .94, strength)
+      if rhythm[i]:
+        self.motor(notes, rhythm[i] * .1, mode == 'race')
+      if mode == 'fire':
+        self.hearth(notes, i)
+      self.bar += 1
+
+  def motor(self, notes, strength, race):
+    # Instrumental pulse in groups of three against a backbeat. Ghost
+    # strokes sit behind the pulse and move between the two hands.
+    sync = self.bar % 2
+    taps = (0, 1.5, 2.75) if sync else (0, 1.75, 2.5)
+    for beat, level in zip(taps, [1, .53, .78]):
+      self.kick(self.now(beat), .29 * strength * level)
+    for beat in (1, 3):
+      touch = self.rng.uniform(.91, 1.04) * (.93 if beat == 1 else 1)
+      self.rim(self.now(beat) + .018, .095 * strength * touch)
+    if strength >= .7:
+      self.brush(self.now(3.75), .012 * strength, -.52)
+    edges = [0, 1, 2, 1, 3, 2, 1, 2] if sync else [0, 2, 1, 3, 2, 1, 2, 3]
+    for j, which in enumerate(edges):
+      late = .016 * (j % 2) + self.rng.uniform(.004, .011)
+      at = self.now(j * .5) + late
+      loud = j in (0, 3, 6)
+      pan = (.34 if j % 2 else -.43) + .11 * np.sin(self.bar + j)
+      self.brush(at, (.023 if j % 2 else .009) * strength, -pan)
+      if strength >= .63 or loud:
+        lev = (.064 if loud else .034) * (.36 + .64 * strength)
+        self.pulse(at, notes[which], lev, pan)
+    if race:
+      # Interlock bright strokes with the duller eighths. The two
+      # hands run in opposite directions and trade places each bar.
+      run = [(0, 1), (3, 2), (5, 3), (6, 2), (8, 0), (11, 1), (14, 3)]
+      if sync:
+        run = [(1, 2), (3, 1), (5, 0), (8, 3), (10, 2), (13, 1), (15, 0)]
+      for j, (step, which) in enumerate(run):
+        pitch = notes[which] + 12
+        when = self.now(step / 4) + self.rng.uniform(-.003, .009)
+        level = [.061, .041, .03, .052, .039, .05, .041][j]
+        pan = (-1) ** (sync + j) * .53
+        self.tine(when, pitch, 1.32 * level * strength, pan)
+
+  def hearth(self, notes, i):
+    # Quiet answering bass strings, almost a second player by the fire.
+    positions = [(0, 0), (1.51, 2), (2.02, 1), (3.3, 2)]
+    if i % 2:
+      positions = [(.0, 0), (.04, 1), (2.51, 2)]
+    for beat, j in positions:
+      at = self.now(beat) + self.rng.uniform(-.02, .015)
+      play = self.nylon if j == 0 or i % 3 == 1 else self.key
+      play(at, notes[j], 1.51, .049 if beat == 0 else .03, .41)
+
+  def lift(self, beats, note, gain):
+    # Backwards piano swells into either a headlight or first light.
+    length = max(.13, beats * BEAT - .64)
+    self.key(self.now() - length - .64, note, length, gain,
+             .32, bright=True, reverse=True)
+
+  def headlights(self):
+    self.phrase([(1.5, 68, 2.8, .83), (3.0, 71, 2.4, .58),
+                 (3.5, 66, 2.8, .72), (6.0, 64, 2.0, 1)], .095, 'glass')
+    self.phrase([(.83, 49, 4, .56), (.92, 59, 4, .58)], .073)
+    if self.extended:
+      self.phrase([(8, 61, 2.5, 1), (10.53, 64, 1, .61),
+                   (11.52, 71, 1, .89), (12, 68, 3, 1),
+                   (15.46, 66, 3, .67)], .071)
+      self.landscape('ccagb', [4, 7, 8, 8, 7], [0, 2, 7, 7, 7],
+                     [0, 0, 2, 3, 4], 'mist')
+    else:
+      self.landscape('cag', [4, 8, 8], [0, 7, 7], [0, 0, 3], 'mist')
+    self.lift(3, 71, .06)
+    self.phrase([(0, 68, 1.43, 1), (1.5, 71, .44, .82),
+                 (2, 66, 2.31, .97), (4.52, 64, 1.21, .93),
+                 (6, 61, 1.85, .79)], .07, 'reed')
+    if self.extended:
+      self.phrase([(8, 64, 2, .8), (9.5, 68, 1.6, .9),
+                   (11.5, 71, .54, .77), (12, 73, 2, 1),
+                   (14.5, 71, .83, .78), (15, 66, 2, .85),
+                   (16.5, 64, 2, .83)], .087, 'glass')
+      self.landscape('caebab', [8, 7, 8, 8, 7, 5], [8, 7, 8, 8, 7, 4],
+                     [7, 8, 8, 8, 6, 0], 'mist')
+    else:
+      self.landscape('cab', [8, 8, 5], [8, 7, 4], [7, 8, 3], 'mist')
+
+  def clearing(self):
+    if self.extended:
+      self.phrase([(1.5, 66, 1, .7), (2, 68, 1.71, 1), (4, 64, 3, .9),
+                   (7.5, 61, 1.5, .76), (8, 64, 2, .8),
+                   (10, 71, 1, .76), (11.5, 68, .47, .72),
+                   (12, 66, 3, .81)], .067)
+      self.landscape('fcab', [5, 4, 5, 4], [4, 4, 5, 4], [0, 0, 3, 2], 'fire')
+    self.phrase([(0, 68, 2.4, 1), (2, 71, 1.4, .72),
+                 (3.55, 66, 3.2, .87), (6.51, 64, 1.4, .74),
+                 (8.53, 61, 2, .91), (10, 59, 1, .77),
+                 (12, 64, 3, .83)], .075)
+    if self.extended:
+      self.landscape('egcaf', [5, 4, 4, 5, 4], [5, 4, 4, 5, 3],
+                     [2, 0, 0, 2, 0], 'fire')
+      self.phrase([(0, 56, 2.8, .8), (3, 59, 1, .78), (4, 61, 3, .87),
+                   (7.51, 64, 2, .61), (10, 61, 2, .67),
+                   (12, 59, 3.36, .75), (16, 54, 3.48, .92)], .067)
+      self.landscape('cafeb', [4, 6, 5, 4, 3], [4, 3, 4, 3, 2],
+                     [0, 0, 0, 0, 0], 'fire')
+    else:
+      self.landscape('egca', [5, 4, 5, 4], [4, 3, 4, 3], [0, 0, 3, 0], 'fire')
+    self.phrase([(.12, 76, 2.3, .6)], .045, 'glass')
+    self.landscape('ab', [.4, .9], [0, 0], [0, 0], 'stars')
+
+  def sunrise(self):
+    self.lift(2.2, 76, .073)
+    self.lift(1.38, 71, .052)
+    self.phrase([(0, 64, 4, .9), (.13, 71, 3, .6),
+                 (1.5, 76, 2, 1), (3.5, 78, 1, .58),
+                 (4, 80, 2, .8), (5.5, 76, 2, .71),
+                 (7.47, 73, 2, .58), (8, 71, 2.5, .73)], .086, 'glass')
+    self.phrase([(0, 56, 3.6, .64), (4, 59, 3.92, .8),
+                 (8, 61, 3.2, .76)], .049, 'reed')
+    if self.extended:
+      self.landscape('egaefb', [8, 7, 6, 6, 6, 7], [7, 6, 5, 5, 5, 6],
+                     [0, 2, 3, 4, 3, 3], 'sun')
+      self.phrase([(0, 64, 2.3, 1), (2.03, 68, .73, .72),
+                   (3.47, 71, 1.5, .9), (5, 68, .81, .78),
+                   (6, 64, 2, .77), (8, 61, 3.2, .9),
+                   (11.53, 59, 1.94, .72), (12, 57, 3, .96)], .071)
+      self.landscape('cgafbb', [6, 4, 5, 5, 6, 8], [5, 4, 4, 6, 6, 7],
+                     [0, 0, 2, 4, 5, 6], 'fire')
+    else:
+      self.landscape('egafb', [8, 6, 5, 5, 7], [7, 6, 4, 5, 6],
+                     [0, 2, 3, 0, 5], 'sun')
+
+  def trails(self):
+    self.lift(3, 68, .079)
+    hook = [(0, 68, 1.42, 1), (1.5, 71, .46, .83),
+            (2, 66, 2.2, .93), (4.52, 64, 1.37, .88),
+            (6, 61, 1.38, .79), (7.5, 64, .48, .77),
+            (8, 68, 1.41, 1), (9.5, 71, 1.2, .91),
+            (11, 76, 2.52, 1), (13.5, 71, .44, .73),
+            (14, 66, 1.72, .82)]
+    self.phrase(hook, .081, 'reed')
+    self.phrase(hook[::2], .064, 'glass', 12)
+    self.landscape('caeb', [8, 8, 8, 8], [8, 9, 8, 9], [9, 9, 9, 9], 'race')
+    if self.extended:
+      self.phrase([(0, 64, 2, .87), (1.51, 68, 1, .72),
+                   (2.49, 71, 1.32, .94), (4, 76, 2.3, 1),
+                   (6.5, 78, 1.5, .8), (8, 80, 3, 1),
+                   (11, 78, .92, .73), (12, 76, 1, .96),
+                   (13.5, 71, 1, .80), (15.5, 66, 1, .83),
+                   (16, 68, 3.3, 1)], .081, 'glass')
+      self.landscape('cgabe', [8, 8, 9, 8, 8], [9, 9, 8, 7, 8],
+                     [9, 9, 10, 9, 7], 'race')
+    self.phrase([(0, 64, 1.39, .87), (1.5, 68, .46, .81),
+                 (2, 71, 2.5, 1), (4.62, 66, 2, .77),
+                 (7.51, 59, 2, .67), (8, 64, 4, .87)], .088, 'glass')
+    # A quiet answer from the camp strings just as the title settles.
+    for i, note in enumerate((47, 52, 59, 68, 71)):
+      self.nylon(self.now(8) + .039 * i, note, 2.4, .034, .21 * (i - 2))
+    self.landscape('abe', [8, 7, 6], [8, 6, 6], [7, 4, 0], 'sun')
+
+  def play(self):
+    self.headlights()
+    self.clearing()
+    self.sunrise()
+    self.trails()
+
+  def motorbike(self, run):
+    rolling = run[0].name != 'saddle'
+    start = run[0].start if rolling else run[0].at(9.97)
+    if start >= run[-1].end:
+      return
+    views = []
+    for shot in run:
+      a, b = max(0, shot.start - start), shot.end - start
+      if b <= a:
+        continue
+      cut = min(.16, (b - a) * .32)
+      if shot.name == 'saddle':
+        focus = (.54, -.08), (.8, -.06)
+      elif shot.scene == 'post':
+        focus = (.76, -.11), (.79, .04)
+      elif shot.scene == 'cruise':
+        focus = (.92, -.31), (1.08, .11)
+      elif shot.first >= 27:
+        focus = (.46, .06), (.02, -.08)
+      elif shot.first >= 19:
+        focus = (1.21, .29), (.93, -.32)
+      else:
+        focus = (.86, -.24), (.72, .24)
+      views.extend([(a + cut, *focus[0]), (b - cut, *focus[1])])
+    # In the long edit the bike waits at the sign before joining the
+    # road. In the short one the cut goes straight into the bend.
+    join = next((shot.at(5.89) for shot in run if shot.name == 'verge'), start)
+    self.bike(start, run[-1].end - start, rolling, views, join - start)
+
+  def supper(self, run):
+    # One uninterrupted fire. Let the pan come close as the shot
+    # changes and recede again on the bite.
+    end = run[-1].end
+    start = pan = end
+    for shot in run:
+      lit, fry = shot.fire()
+      if shot.at(lit) < shot.end:
+        start = min(start, max(shot.start, shot.at(lit)))
+      if shot.at(fry) < shot.end:
+        pan = min(pan, max(shot.start, shot.at(fry)))
+    if start < end:
+      self.camp(start, end - start, pan - start if pan < end else None)
+
+  def effects(self, shots):
+    self.rng = np.random.default_rng(1282)
+    sunrise = BAR * (27 if self.extended else 12)
+    stopped = 21.15 if self.extended else 14.48
+    self.wind(stopped - 2, sunrise - stopped + 4, .0057)
+    night = 13 if self.extended else 7
+    self.crickets(sunrise - night, night - .75)
+    self.wind(sunrise, 32 if self.extended else 14, .0063)
+    self.birds(sunrise + .18, -.67)
+    self.birds(sunrise + 1.89, .78, .85)
+    self.birds(sunrise + 4.73, -.52, 1.15)
+    motors = {'saddle', 'verge', 'turn', 'postcard', 'mist'}
+    motors.update(shot.name for shot in shots if shot.machine == 'bike')
+    for run in sequences(shots, motors):
+      self.motorbike(run)
+    for run in sequences(shots, {'kindle', 'supper'}):
+      self.supper(run)
+    for run in sequences(shots, {'cast', 'cork'}):
+      self.shore(run[0].start, run[-1].end - run[0].start)
+    for shot in shots:
+      scene = shot.scene
+      if scene == 'cruise' and shot.machine == 'caddy':
+        orbit = float(shot.take['env']['CRUISE_INTRO'])
+        # Optional earlier path clicks can come and go in the edit.
+        brake, leave, walk = shot.inputs('click')[-3:]
+        # Two starts on the same road. Axle crossings and stops are
+        # at different source times in the two recordings.
+        entry = 10.4 if shot.name == 'blue' else 16.22
+        end, stop = entry + 5.29, brake + 2.78
+        lead = 4
+        self.caddy(shot.at(lead), orbit / shot.stride,
+                   (brake - lead) / shot.stride, (stop - lead) / shot.stride,
+                   (leave - lead) / shot.stride)
+        shot.bed(entry, end, self.bridge)
+        shot.bed(walk + .12, walk + 2.82, self.footsteps)
+      for second, action in shot.controls:
+        if action == 'tap Q':
+          shot.cue(second, self.scan)
+        elif action in ('click', 'tap E', 'tap Down', 'press'):
+          shot.cue(second, self.tick, action == 'tap E')
+      if scene == 'point':
+        # point_staging.cc takes over until the backpack menu opens.
+        cues = [1, 2.8, 3.8, 7.2, 7.38, 8.8, 9.9, 13, 15.5, 15.68]
+        limit = int(shot.take.get('env', {}).get('REEL_CUES', len(cues)))
+        for k, second in enumerate(cues[:limit]):
+          shot.cue(second, self.tick, k in (2, 6))
+        shot.bed(1.11, 2.13, self.footsteps)
+        shot.bed(3.91, 4.85, self.footsteps)
+        shot.cue(4.78, self.fabric, .39, .027, -.24)
+        shot.cue(5.04, self.tine, 80, .037, .28)
+        if shot.name == 'kindle':
+          lit, fry = shot.fire()
+          shot.cue(shot.inputs('click')[0], self.fabric, .23, .017, -.14)
+          shot.cue(lit - .06, self.fabric, .62, .041, .04)
+          shot.cue(fry, self.thunk, 390, .039, .1)
+        elif limit > 6:
+          shot.bed(7.37, 8.57, self.footsteps)
+          shot.cue(9.91, self.fabric, .37, .019, -.14)
+      elif scene == 'pan':
+        shot.bed(0, 4.71, self.footsteps)
+        shot.cue(12.37, self.flip)
+        shot.cue(19.39, self.fabric, .34, .021, .1)
+        shot.cue(19.74, self.grit, .22, 24, 1560, 5590, .021, -.19)
+      elif scene == 'camp':
+        shot.bed(.12, 1.94, self.footsteps)
+        shot.bed(6.66, 7.89, self.footsteps)
+        shot.cue(4.45, self.fabric, .44, .016, .24)
+        shot.cue(5.51, self.tine, 76, .024, -.29)
+        shot.cue(7.94, self.fabric, .83, .029, .21)
+        shot.cue(8.22, self.thunk, 313, .031, -.28)
+      elif scene == 'dawn':
+        shot.bed(10.1, 18.4, self.camp)
+        shot.cue(19.33, self.thunk, 99, .049, -.21)
+        shot.cue(20.24, self.fabric, 1.22, .023, -.13)
+        shot.cue(20.96, self.fabric, .46, .017, .24)
+        shot.cue(34.15, self.fabric, .83, .016, .21)
+        shot.cue(34.78, self.footsteps, .34, .018)
+      elif scene == 'post':
+        shot.cue(1.32, self.tick)
+        if shot.name == 'directions':
+          shot.cue(5.84, self.fabric, .25, .026, .04)
+      elif scene == 'fish':
+        shot.cue(2.07, self.fabric, .34, .031, -.21)
+        shot.cue(2.8, self.water, .42)
+      elif scene == 'cork':
+        shot.cue(15.96, self.water, .74)
+        shot.cue(17.04, self.water, .45)
+        shot.cue(18.06, self.water, .48)
+        shot.cue(19.34, self.fabric, .28, .021, .24)
+        shot.cue(19.47, self.water, .32)
+        shot.cue(20.56, self.tine, 83, .029, .21)
+      elif scene == 'ski':
+        self.skis(shot.start, shot.length, shot.first)
+        shot.cue(11.46, self.thunk, 111, .071, .12)
+        shot.cue(11.42, self.fabric, .57, .034, .16)
+      elif scene == 'opening':
+        if shot.name == 'firstlight':
+          self.shore(shot.start, shot.length, .31)
+        else:
+          self.wind(shot.start - .51, shot.length + 1.34, .012)
+
+
+@dataclass
+class Shot:
+  name: str
+  take: dict
+  start: float
+  first: float
+  length: float
+  stride: int
+  controls: list
+
+  @property
+  def end(self):
+    return self.start + self.length
+
+  @property
+  def scene(self):
+    return self.take.get('scene', self.name)
+
+  @property
+  def machine(self):
+    return self.take.get('env', {}).get('CRUISE_MACHINE')
+
+  def inputs(self, action):
+    return [s for s, cmd in self.controls if cmd == action]
+
+  def fire(self):
+    if self.name == 'kindle':
+      # Use the actual confirm events for lighting and setting the pan.
+      _, lit, pan, *_ = self.inputs('tap E')
+      return lit, pan + .07
+    return 6.24, 8.12
+
+  def at(self, source):
+    return self.start + (source - self.first) / self.stride
+
+  def cue(self, source, effect, *args):
+    when = self.at(source)
+    if self.start <= when < self.end:
+      effect(when, *args)
+
+  def bed(self, first, last, effect, *args):
+    start = max(self.start, self.at(first))
+    end = min(self.end, self.at(last))
+    if end > start + .02:
+      effect(start, end - start, *args)
+
+
+def sequences(shots, names):
+  for match, group in groupby(shots, lambda shot: shot.name in names):
+    if match:
+      yield list(group)
+
+
+def controls(book, name):
+  # Resolve inherited scripts and the exact frame count of each glide.
+  # The two layouts use different coordinates at matching times.
+  _, args = REEL['recipe'](book, name, 'wide')
+  if '--control' not in args:
+    return
+  at = 0
+  for cmd in args[args.index('--control') + 1:args.index('--')]:
+    verb, *params = cmd.split()
+    if verb == 'wait':
+      at += float(params[0])
+    else:
+      yield at, cmd if verb == 'tap' else verb
+
+
+def render(book, cut, path, layer):
+  shots, frames = [], 0
+  for name, first, count, stride in REEL['timeline'](book, cut):
+    take = book['take'][name]
+    source = take.get('start', 0) + first / FPS
+    shots.append(Shot(name, take, frames / FPS, source, count / FPS,
+                      stride, list(controls(book, name))))
+    frames += count
+  mix = Score(frames / FPS, cut == 'journey')
+  if layer != 'effects':
+    mix.play()
+  if layer != 'music':
+    mix.effects(shots)
+  mix.finish(path, BEAT)
+
+
+if __name__ == '__main__':
+  parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument('--work', type=Path,
+                      default=BOOK.parents[1] / 'build' / 'road')
+  parser.add_argument('--cut', choices=['ride', 'journey'])
+  parser.add_argument('--layer', choices=['music', 'effects'],
+                      help='audition one layer at full loudness')
+  args = parser.parse_args()
+  args.work.mkdir(exist_ok=True, parents=True)
+  book = tomllib.loads(BOOK.read_text())
+  for cut in book['cut']:
+    if args.cut and cut != args.cut:
+      continue
+    suffix = f'-{args.layer}' if args.layer else ''
+    render(book, cut, args.work / f'{cut}{suffix}.wav', args.layer)

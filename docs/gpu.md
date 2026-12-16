@@ -102,8 +102,19 @@ as a login LaunchAgent with the identity settings below, `GPU_HOST`,
 `GPU_DEVICE`, a private `MOPPE_CACHE_DIR`, and the capture tools on PATH.
 Build `tools/gpu-menu.swift` with Swift 6 and run the executable as a
 second login agent. Keep the checkout and installed build at the same
-commit. Recordings can open an inactive window. Release signing and
-notarization stay in the release workflow.
+commit. With the current recorder, Mac jobs use a hidden window at the
+requested pixel density, run at lower CPU priority and submit at most
+24 frames per wall-clock second. The simulation and movie still use the
+requested recording rate. `tools/record --window` opts into a visible
+inactive window for a local take.
+
+All Mac `tools/record` processes, including queue jobs, share
+`~/.local/state/moppe-gpu/record.lock` across checkouts. The OS releases
+the slot when the recorder exits. Ordinary play and video editing don't
+take a slot. The menu and `gpu-local` control the installed worker only.
+Local recordings use the recorder in their own checkout. An older worker
+needs the updated tools and a rebuilt game for these changes to apply.
+Release signing and notarization stay in the release workflow.
 
 Only enable M5 profiling during an agreed test window. Follow the
 [Metal setup](metal-shader-profiling.md) first. Xcode needs Accessibility

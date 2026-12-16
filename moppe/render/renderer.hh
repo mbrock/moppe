@@ -110,6 +110,19 @@ namespace moppe {
       // Development profiling and GPU capture should ignore loading/UI-only
       // frames and measure the complete world render.
       bool profile = false;
+      displacement_t eye_residual {};
+
+      // The shaders subtract camera_pos before projecting. Apply only
+      // the sub-grid remainder here. The previous projection then
+      // retains the correct remainder for motion vectors too.
+      Mat4 relative_view () const {
+        auto relative = view;
+        const auto shift =
+          view.transform_vector (-displacement_value (eye_residual));
+        for (int i = 0; i < 3; ++i)
+          relative.set (3, i, shift[i]);
+        return relative;
+      }
     };
 
     // A bounded sun-shadow reading for the current camera neighborhood.

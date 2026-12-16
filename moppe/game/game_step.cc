@@ -161,6 +161,12 @@ namespace moppe::game {
     // by, at the step it was stepped by.
     m_company.stepped += dt;
     logic ().m_total_time += dt;
+    // Authored shots normally keep the chosen hour. During a time
+    // lapse only the sky clock runs at MOPPE_DAY speed. The actors
+    // remain paused and the camera still follows its real-time track.
+    if (plan.scene == PlayScene::opening &&
+        environment ("MOPPE_OPENING_TIME_LAPSE"))
+      logic ().m_day_hours += m_sky.day ().pace * dt;
     const seconds_t total_time =
       seconds (static_cast<float> (seconds_into_play (logic ().m_total_time)));
     m_sky.update (logic (), total_time);

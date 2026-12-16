@@ -492,3 +492,24 @@ MOPPE_TEST (fingerpost_offers_only_an_unbroken_road_to_the_rider) {
   MOPPE_CHECK (!play.answer (old, 0));
   MOPPE_CHECK (play.outcome ()->kind == Decision::cancel);
 }
+
+MOPPE_TEST (a_submillimetre_pan_survives_the_camera_relative_projection) {
+  // At this X a float step is 7.8125 mm. Move through a rounding
+  // boundary without losing the slow motion on either side of it.
+  const auto pan = position (Vec3 (69015.f, 72.f, 17398.f));
+  const auto rotation = Mat4::look_at (
+    Vec3 (), normalized (Vec3 (-.4f, -.7f, -.5f)), Vec3 (0, 1, 0));
+  for (int step = 0; step < 100; ++step) {
+    const auto offset =
+      displacement (Vec3 (.305f + step * .00035f, .47f, .33f));
+    const auto eye = pan + quantity_cast<isq::position_vector> (offset);
+    render::FrameParams params {};
+    params.view = rotation * Mat4::translation (-position_value (eye));
+    params.eye_residual = game::eye_residual (pan, offset, eye);
+    const auto actual = params.relative_view ().transform_point (
+      position_value (pan) - position_value (eye));
+    const auto expected =
+      rotation.transform_vector (-displacement_value (offset));
+    MOPPE_CHECK (length (actual - expected) < 1.e-6f);
+  }
+}

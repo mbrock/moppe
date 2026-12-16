@@ -1,0 +1,106 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=2", "opencv-python-headless>=4.10", "scipy>=1.13"]
+# ///
+"""Measure frame-to-frame shake during one uninterrupted camera move.
+
+  tools/reel-motion before.mp4 after.mp4 --span 9.26 11.6 --span 13.85 16.3
+
+Compare the same move, framing and frame rate. A jump cut, shaky subject,
+sudden change in direction or a foreground object crossing the centre can
+also give a high reading. Check the picture at the reported peak.
+"""
+import argparse
+from pathlib import Path
+import sys
+
+import cv2 as cv
+import numpy as np
+from scipy.ndimage import gaussian_filter1d
+
+
+def track(before, after):
+  # Limit the fit to the centre so a HUD or a much closer foreground
+  # object entering at the edge cannot dominate the measurement.
+  points = cv.goodFeaturesToTrack(before, 140, .002, 10)
+  if points is None or len(points) < 5:
+    return None
+  moved, status, error = cv.calcOpticalFlowPyrLK(
+    before, after, points, None, winSize=(23, 23), maxLevel=3)
+  good = (status[:, 0] > 0) & (error[:, 0] < 24)
+  if good.sum() < 5:
+    return None
+  transform, inliers = cv.estimateAffinePartial2D(
+    points[good], moved[good], method=cv.RANSAC, ransacReprojThreshold=3)
+  if transform is None or inliers.sum() < 5:
+    return None
+  centre = np.array(before.shape[::-1]) * .5
+  return transform @ np.append(centre, 1) - centre
+
+
+def measure(video, fps, start, end):
+  first, stop = round(start * fps), round(end * fps)
+  if first < 0 or stop - first < 6 or stop > video.get(cv.CAP_PROP_FRAME_COUNT):
+    raise ValueError(f"invalid span {start}–{end}, need 6+ frames in the clip")
+  video.set(cv.CAP_PROP_POS_FRAMES, first)
+  before = None
+  motion = []
+  for frame in range(first, stop):
+    ok, image = video.read()
+    if not ok:
+      raise ValueError(f"cannot decode frame {frame}")
+    h, w = image.shape[:2]
+    x, y, d = w // 2, h // 2, int(min(w, h) * .27)
+    centre = cv.cvtColor(image[y-d:y+d, x-d:x+d], cv.COLOR_BGR2GRAY)
+    if before is not None:
+      motion.append(track(before, centre))
+    before = centre
+  # Filter each well-tracked stretch on its own. Bridging lost frames
+  # would turn an occlusion into an apparent camera acceleration.
+  residual = np.full(len(motion), np.nan)
+  lo = 0
+  for i, vector in enumerate([*motion, None]):
+    if vector is not None:
+      continue
+    if i - lo >= 5:
+      path = np.array(motion[lo:i])
+      drift = gaussian_filter1d(path, fps / 15, axis=0)
+      residual[lo:i] = np.linalg.norm(path - drift, axis=1)
+    lo = i + 1
+  count = np.isfinite(residual).sum()
+  if not count:
+    return "insufficient trackable detail"
+  peak = np.nanargmax(residual)
+  median, p90 = np.nanpercentile(residual, (50, 90))
+  return (f"{count}/{len(motion)} tracked   median {median:.2f}   "
+          f"p90 {p90:.2f}   peak {residual[peak]:.2f} px "
+          f"at {(first + peak + 1) / fps:.3f}s")
+
+
+def main():
+  ap = argparse.ArgumentParser(description=__doc__,
+                               formatter_class=argparse.RawTextHelpFormatter)
+  ap.add_argument("videos", nargs="+", type=Path)
+  ap.add_argument("--span", action="append", nargs=2, type=float, required=True,
+                  metavar=("START", "END"), help="seconds, end exclusive")
+  args = ap.parse_args()
+  cv.setNumThreads(2)
+  for path in args.videos:
+    video = cv.VideoCapture(str(path))
+    try:
+      fps = video.get(cv.CAP_PROP_FPS)
+      if not video.isOpened() or not fps:
+        raise ValueError(f"cannot open {path}")
+      print(path, f"({fps:g} fps)")
+      for a, b in args.span:
+        print(f"  {a:g}–{b:g}s  {measure(video, fps, a, b)}", flush=True)
+    finally:
+      video.release()
+
+
+if __name__ == "__main__":
+  try:
+    main()
+  except (ValueError, cv.error) as error:
+    sys.exit(f"reel-motion: {error}")

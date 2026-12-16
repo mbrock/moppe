@@ -59,8 +59,9 @@ namespace moppe::game {
                            scale_factor_t magnification,
                            proportion_t amount) {
     const auto t = amount.numerical_value_in (one);
-    const auto delta =
-      position_value (subject) - position_value (camera.position);
+    const auto delta = position_value (subject) -
+                       position_value (camera.position) -
+                       displacement_value (camera.eye_residual);
     const auto range = length (delta);
     if (t <= 0.f || range < .25f)
       return { camera, {} };
@@ -93,7 +94,7 @@ namespace moppe::game {
       normalized (direction_value (camera.forward) * (1.f - t) + aim * t);
     camera.forward = unit_direction (f);
     const auto& eye = position_value (camera.position);
-    camera.view = Mat4::look_at (eye, eye + f * 64.f, up);
+    camera.view = Mat4::look_at (Vec3 (), f, up) * Mat4::translation (-eye);
     const auto focal = 1.f + (zoom - 1.f) * t;
     camera.field_of_view =
       (2.f * std::atan (std::tan (half) / focal) * u::rad).in (u::deg);

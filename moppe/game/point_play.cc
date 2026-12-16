@@ -593,8 +593,10 @@ namespace moppe::game {
     auto& camera = input.selected_camera;
     camera.field_of_view = gameplay_field_of_view (input);
     const auto blend = t * t * (3.f - 2.f * t);
-    camera.position =
-      pointing_detail::offset (camera.position, m_point.shoulder * blend);
+    const auto start = camera.position;
+    const auto shift = m_point.shoulder * blend;
+    camera.position = pointing_detail::offset (start, shift);
+    camera.eye_residual = eye_residual (start, shift, camera.position);
     const auto shot = close_up (camera,
                                 m_point.subject,
                                 input.aspect,

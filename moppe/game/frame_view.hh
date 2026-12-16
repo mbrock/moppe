@@ -34,7 +34,15 @@ namespace moppe::game {
     direction_t forward = unit_direction (Vec3 (0, 0, 1));
     Mat4 view {};
     degrees_t field_of_view = 70.0f * u::deg;
+    displacement_t eye_residual {};
   };
+
+  // At 70 km a float steps nearly 8 mm. Keep the low part of a dolly
+  // move in its local frame until the renderer subtracts the high part.
+  inline displacement_t
+  eye_residual (position_t origin, displacement_t local, position_t eye) {
+    return local - quantity_cast<isq::displacement> (eye - origin);
+  }
 
   // Renderer-facing snapshots of the parts of a vehicle that actually affect
   // its visible pose.  They intentionally omit controls and physical state.
@@ -364,6 +372,7 @@ namespace moppe::game {
     meters_t far_plane = render::camera_far_m * u::m;
     degrees_t field_of_view = 70.0f * u::deg;
     aspect_ratio_t aspect = 1.0f * aspect_ratio[one];
+    displacement_t eye_residual {};
   };
 
   struct FrameLighting {

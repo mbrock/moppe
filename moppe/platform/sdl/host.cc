@@ -24,6 +24,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #include <SDL3/SDL.h>
 
@@ -316,6 +317,15 @@ namespace moppe::platform {
                                 SDL_WINDOW_HIGH_PIXEL_DENSITY;
         if (config.fullscreen)
           flags |= SDL_WINDOW_FULLSCREEN;
+#ifdef __APPLE__
+        // Inactive windows can still cover the whole desktop. A hidden
+        // Metal view keeps its drawable and does not steal screen space.
+        if (!config.activate && moppe::environment ("MOPPE_VIDEO") &&
+            moppe::environment ("MOPPE_VIDEO_BACKGROUND")) {
+          flags |= SDL_WINDOW_HIDDEN;
+          m_background_video = true;
+        }
+#endif
         m_window = SDL_CreateWindow (
           config.title.empty () ? "Moppe" : config.title.c_str (),
           config.width,
@@ -470,6 +480,11 @@ namespace moppe::platform {
         sync_cursor ();
         m_game.render (*m_renderer);
         sdl::frame_rendered ();
+        // Captures step a fixed simulation clock. Limit submissions in
+        // wall time without changing any input time or encoded frame.
+        if (m_background_video && !m_game.loading ())
+          std::this_thread::sleep_until (
+            now + std::chrono::microseconds (1000000 / 24));
         if (m_report_fps)
           report (now, wall);
       }
@@ -757,6 +772,7 @@ namespace moppe::platform {
       points_t m_pointer_x {}, m_pointer_y {};
       std::optional<CursorPosition> m_staged;
       bool m_automated = false, m_mouse = false, m_hidden = false;
+      bool m_background_video = false;
       FrameClock m_frame_clock;
       bool m_announced_display = false;
       std::chrono::steady_clock::time_point m_next_loading_frame {};

@@ -1,5 +1,13 @@
 # Editing a gameplay reel
 
+[The road trip](../film/road.toml) has two cuts. **One night out** is a
+64-second ride. **The long way home** spends 136 seconds with the driver.
+The first 27 seconds are one take, from the Caddy's headlights through
+the camera handoff, the crossing, a roadside stop and a walk into the
+flowers. The rest intercuts staged play with the game's letter cameras.
+The camping, fishing and mountain locations are separate places in the
+same world. There is no voiceover.
+
 [The adventure reel](../film/adventure.toml) has three cuts. **A day out**
 runs from a porcini to a night in the hammock. **Postcard** fits the ride,
 pond and supper into 24 seconds. **After dark** holds the same camera for
@@ -22,8 +30,28 @@ done
 tools/reel film/adventure.toml --review
 ```
 
+For the road trip, run
+
+```sh
+uv run film/road-score.py
+for cut in ride journey; do
+  tools/reel film/road.toml --cut "$cut" --sheet \
+    --audio "build/road/$cut.wav" || break
+done
+tools/reel film/road.toml --review
+```
+
+The [road score](../film/road-score.py) writes two stereo 48 kHz WAVs.
+At 90 bpm a beat is 20 frames. The ride has 24 bars and the journey
+has 51. The score reads the edits and the input scripts. A change to a
+trim can move a gear change, click or splash. Re-render the WAV and use
+`--rescore` to replace the sound alone. To hear just the instruments or
+the effects, add `--cut journey --layer music` or `--layer effects` to
+the score command. The effects, engines and instruments are synthesized.
+
 Open `build/adventure/review.html` in a browser. It works offline beside
-the MP4s. Pick a cut, play both views with one soundtrack, or choose one
+the MP4s, as does `build/road/review.html`. Pick a cut, play both views
+with one soundtrack, or choose one
 framing. The numbers jump to shots. Space toggles playback and the arrow
 keys step one frame. The readout shows the source take and time, including
 any speed change. Regenerate the page after changing the edit.
@@ -110,6 +138,49 @@ night rides follow the same path. For a point on the ground, start with
 the displacement from the centre in units of window height. Inspect the
 result, especially near the sides of a tall screen. Aim at the actual
 buttons for a dial or a notebook.
+
+For a continuous move, set `control_window = "640x360"` on the take.
+The editor converts marks from that window to each camera's view.
+`["point 320 180", "glide 350 150 .7", "click 350 150"]` eases the
+cursor over 21 frames before the click. Use `press` and `release` to
+drag along the same curve. A glide needs an earlier pointer mark.
+
+## Directing a road trip
+
+- For a `cruise` take, choose a land vehicle with `CRUISE_MACHINE` and
+  a road and vertex with `DEMO_SEGMENT`. `CRUISE_INTRO` is the duration
+  of the low tracking shot and orbit in seconds. Leave four seconds at
+  the head of the source for the initial road click and acceleration.
+  At the end of the move the existing game camera, route and controls
+  continue from the same frame. `CRUISE_PEDALS = "1"` logs time in
+  seconds, drive input, brake light and speed in m/s at simulation ticks.
+- `REEL_NEAR = "69015,17398"` stages the forest and local walk search
+  near those map coordinates in metres. It leaves home and respawn alone.
+  `REEL_CUES = "3"` runs the first three automatic pointer actions in
+  `point` and hands off to your own input track after picking the cap.
+- An `opening` normally keeps its initial hour. Set
+  `OPENING_TIME_LAPSE = "1"` to advance the sky at the speed set by
+  `DAY`, in real minutes per game day. [First light](../film/first-light.shots)
+  tilts down from the stars as the sun comes up over the water. Start at
+  23.05 on a 0.37-minute day to put dawn about 6.4 seconds into the take.
+
+## Checking for camera shake
+
+Save an old take before using `--fresh`, then compare a continuous
+move in the same framing at the same frame rate.
+
+```sh
+cp build/road/wide/supper.mp4 /tmp/supper-before.mp4
+tools/reel film/road.toml --layout wide --takes supper --fresh
+tools/reel-motion /tmp/supper-before.mp4 build/road/wide/supper.mp4 \
+  --span 9.26 11.6 --span 13.85 16.3
+```
+
+The tool tracks features near the centre, fits their motion and measures
+how far each frame departs from a smooth move, in pixels. Watch the peak
+time before drawing conclusions. A moving hand or passing tree can win
+the fit. Use the pan rim or another steady edge as a reference and keep
+cuts outside the measured span.
 
 The adventure shots were staged on the 80 km, 4096-sample play world,
 seed 129, using local Metal terrain. Hardware, bakes and simulation changes

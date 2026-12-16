@@ -1,0 +1,272 @@
+# The long way home. These two edits share a single collection of rushes.
+game = ["--seed", "129", "--world-size", "80", "--terrain-resolution", "4096",
+        "--render-scale", "0.85"]
+env = { WEATHER = "clear" }
+brand = true
+
+# Cut on the left-facing side view as the hills give way to snow.
+[take.alpine]
+scene = "cruise"
+clock = 15.85
+seconds = 13
+[take.alpine.env]
+HUD = "none"
+CRUISE_MACHINE = "bike"
+DEMO_SEGMENT = "157:36"
+CRUISE_INTRO = "10"
+DAY = "0"
+
+[take.highroad]
+scene = "cruise"
+clock = 16.25
+seconds = 13
+[take.highroad.env]
+HUD = "none"
+CRUISE_MACHINE = "bike"
+DEMO_SEGMENT = "165:18"
+CRUISE_INTRO = "9"
+DAY = "0"
+
+[take.snow]
+scene = "ski"
+clock = 8.15
+seconds = 14
+env = { HUD = "none", DAY = "0" }
+
+[take.directions]
+scene = "post"
+clock = 7.72
+seconds = 11
+env = { CRUISE_MACHINE = "foot", DAY = "0" }
+control = [
+  "wait 2.4", "tap Down", "wait 0.6", "tap Down", "wait 1.0", "tap E",
+  "wait 1.8", "tap E", "wait 2.4", "tap Escape",
+]
+
+# Use the same birch grove for the point-and-click action and the
+# close-ups. Both scripts find the same kind of chanterelle.
+[take.supper]
+scene = "pan"
+clock = 17.90
+seconds = 22
+env = { REEL_NEAR = "69015,17398", WEATHER = "mist", HUD = "none" }
+
+# Returning to the parked bike after daybreak.
+[take.saddle]
+scene = "point"
+clock = 7.24
+seconds = 16
+env = { REEL_NEAR = "47469,44063" }
+
+# Returning shots from A day out and After dark.
+[take.postcard]
+seconds = 38
+clock = 15.9
+env = { HUD = "none" }
+
+[take.cork]
+seconds = 24
+clock = 15.5
+env = { HUD = "none", STORY_TAKE = "alternate" }
+
+[take.firstlight]
+scene = "opening"
+seconds = 9
+clock = 23.05
+[take.firstlight.env]
+OPENING = "film/first-light.shots"
+OPENING_TIME_LAPSE = "1"
+HUD = "none"
+DAY = "0.37"
+
+[take.light]
+scene = "opening"
+seconds = 20
+clock = 17.12
+[take.light.env]
+OPENING = "film/adventure.shots"
+HUD = "none"
+DAY = "0"
+WEATHER = "fair"
+
+[take.cast]
+scene = "fish"
+seconds = 5
+clock = 15.5
+env = { POINT = "1", WALK_START_ONLY = "1", WALK_CAMERA = "chase" }
+wide_control = [
+  "wait .32", "point 505 185", "wait .48", "click 505 185",
+  "wait .92", "click 601 161", "wait .3", "point 505 185",
+]
+tall_control = [
+  "wait .32", "point 252 263", "wait .48", "click 252 263",
+  "wait .92", "click 216 120", "wait .3", "point 252 263",
+]
+
+# Approach the clearing, choose the right pine, then the left one.
+[take.sling]
+scene = "camp"
+seconds = 10
+clock = 17.88
+env = { POINT = "1", WALK_START_ONLY = "1", WALK_CAMERA = "chase", WEATHER = "mist" }
+wide_control = [
+  "wait .1", "down W", "wait 1.85", "up W", "wait .85",
+  "point 602 98", "wait .62", "click 602 98", "wait 1", "click 601 161",
+  "wait .94", "point 356 88", "wait 1.12", "click 356 88",
+  "wait .43", "point 20 20",
+]
+tall_control = [
+  "wait .1", "down W", "wait 1.85", "up W", "wait .85",
+  "point 389 139", "wait .62", "click 389 139", "wait 1", "click 216 120",
+  "wait .94", "point 40 125", "wait 1.12", "click 40 125",
+  "wait .43", "point 20 20",
+]
+
+# Read the sign, drag across the verge, then click back onto the road.
+[take.verge]
+scene = "post"
+seconds = 24
+clock = 15.9
+wide_control = [
+  "wait 3", "tap Down", "wait .8", "tap E",
+  "wait 2", "tap E", "wait 4.55", "press 585 163",
+  "wait 0.4", "point 563 153", "wait 0.35", "point 517 139",
+  "wait 0.3", "point 483 133", "wait 0.3", "point 423 134",
+  "wait 0.4", "point 380 143", "wait 0.46", "point 391 145",
+  "wait 0.45", "point 438 141", "wait 0.35", "point 536 141",
+  "wait 0.4", "point 553 146", "wait 0.4", "point 518 137",
+  "wait 0.36", "point 483 142", "wait .36", "release 483 142",
+  "wait .24", "click 356 145", "wait 2.45", "point 505 294",
+  "wait .72", "click 505 294", "wait 3.28", "point 480 283",
+  "wait .65", "click 480 283",
+]
+tall_control = [
+  "wait 3", "tap Down", "wait .8", "tap E",
+  "wait 2", "tap E", "wait 4.55", "press 365 232",
+  "wait 0.4", "point 334 218", "wait 0.35", "point 269 198",
+  "wait 0.3", "point 220 189", "wait 0.3", "point 135 191",
+  "wait 0.4", "point 74 203", "wait 0.46", "point 89 206",
+  "wait 0.45", "point 156 201", "wait 0.35", "point 296 201",
+  "wait 0.4", "point 320 208", "wait 0.4", "point 270 195",
+  "wait 0.36", "point 220 202", "wait .36", "release 220 202",
+  "wait .24", "click 40 206", "wait 2.45", "point 252 418",
+  "wait .72", "click 252 418", "wait 3.28", "point 216 402",
+  "wait .65", "click 216 402",
+]
+
+[take.mist]
+scene = "postcard"
+seconds = 28
+clock = 18.17
+env = { WEATHER = "mist", DAY = "0", HUD = "none" }
+
+# One shot, including the handoff. The road is still doing the steering
+# at the bridge. Start either edit after the four-second acceleration.
+[take.crossing]
+scene = "cruise"
+clock = 17.83
+seconds = 34
+env = { CRUISE_MACHINE = "caddy", DEMO_SEGMENT = "56:256", CRUISE_INTRO = "13.333", WEATHER = "mist", DAY = "0" }
+control_window = "640x360"
+control = [
+  "wait 17.5", "point 320 133", "glide 264 113 .7", "wait 1.1",
+  "glide 298 124 .6", "wait .67", "glide 329 197 .67",
+  "wait 1.13", "click 329 197",
+  "wait 2.98", "glide 320 188 .36", "wait .95", "click 320 188",
+  "wait .15", "glide 411 138 .4", "wait .45", "click 411 138",
+  "wait 1", "tap Q", "wait 1.6", "glide 350 215 .6",
+]
+
+[take.blue]
+scene = "cruise"
+clock = 18.06
+seconds = 25
+env = { CRUISE_MACHINE = "caddy", DEMO_SEGMENT = "56:262", CRUISE_INTRO = "8", WEATHER = "mist", DAY = "0" }
+control_window = "640x360"
+control = [
+  "wait 12.15", "point 320 132", "glide 301 113 .43",
+  "wait 1.8", "glide 329 197 .5", "wait .82", "click 329 197",
+  "wait 2.5", "glide 320 188 .36", "wait .72", "click 320 188",
+  "wait .15", "glide 411 138 .4", "wait .3", "click 411 138",
+  "wait .75", "tap Q",
+]
+
+# Let the built-in pointer find and pick a mushroom, then take over with
+# the pack and the real affordances of the spot where the hiker stopped.
+[take.kindle]
+scene = "point"
+clock = 17.83
+seconds = 19
+env = { REEL_NEAR = "69015,17398", REEL_CUES = "3", WEATHER = "mist", DAY = "0" }
+control_window = "640x360"
+control = [
+  "wait 5.57", "point 397 109", "glide 320 158 .44", "wait .39",
+  "click 320 158", "wait 1.1", "tap Down", "wait .65", "tap E",
+  "wait 1.6", "tap E", "wait 2.45", "tap E",
+  "wait 3.92", "tap E",
+]
+
+[take.sleep]
+scene = "dawn"
+start = 15
+seconds = 24
+clock = 17.42
+env = { HUD = "none" }
+
+# The cuts use source seconds and screen seconds. Each beat is 20 frames.
+
+[cut.journey]
+title = "The long way home"
+shots = [
+  ["crossing", 4, 27.3333],
+  ["supper", 2.52, 2],
+  ["kindle", 0.53, 10],
+  ["supper", 5.51, 2.3333],
+  ["kindle", 11.16, 5.0667],
+  ["supper", 12.1, 2.6],
+  ["supper", 17.71, 3.3333],
+  ["sling", 1.48, 8],
+  ["sleep", 2.92, 6],
+  ["sleep", 13.8667, 3.3333],
+  ["firstlight", 4.5333, 3.3333],
+  ["sleep", 19.06, 2.3333],
+  ["light", 12.22, 1.6667],
+  ["directions", 0.26, 8],
+  ["light", 8.52, 2.6667],
+  ["cast", 0.27, 3.3333],
+  ["cork", 6.26, 4],
+  ["cork", 13.26, 4],
+  ["cork", 18.65, 2.6667],
+  ["saddle", 8.23, 3.3333],
+  ["verge", 4.28, 12],
+  ["postcard", 12.68, 2.6667],
+  ["alpine", 7.89, 2.6667],
+  ["highroad", 7.93, 2.6667],
+  ["snow", 6.54, 3.3333],
+  ["mist", 21.94, 3.3333],
+  ["postcard", 33.33, 4],
+]
+
+[cut.ride]
+title = "One night out"
+shots = [
+  ["blue", 4, 17.3333],
+  ["kindle", 1.63, 4],
+  ["supper", 6.5, 1.3333],
+  ["supper", 10.91, 2.6667],
+  ["supper", 18.9667, 1.3333],
+  ["sling", 6.13, 2],
+  ["sleep", 4.81, 1.6667],
+  ["sleep", 14.62, 1.6667],
+  ["sleep", 17.3333, 3.3333],
+  ["directions", 0.52, 4],
+  ["cast", 0.42, 2],
+  ["cork", 15.21, 2],
+  ["cork", 19.33, 2],
+  ["saddle", 8.56, 3],
+  ["verge", 7.32, 5],
+  ["alpine", 7.9, 2.6667],
+  ["snow", 7, 2],
+  ["mist", 24.7, 2],
+  ["postcard", 33.46, 4],
+]
