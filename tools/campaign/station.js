@@ -133,6 +133,22 @@ function commit(c) {
   return row;
 }
 
+function temple(report) {
+  $('#temple').hidden = !report || report.status === 'Disabled';
+  if ($('#temple').hidden) return;
+  const {tracked, areas, checked, status, commits} = report;
+  stamp($('#temple-time'), checked, 'Checked ');
+  const offline = status === 'Unavailable';
+  const prefix = offline ? 'Last check · ' : '';
+  const count = tracked === 1 ? 'One file changed' : tracked + ' files changed';
+  write($('#temple-status'), offline ? 'Temple unavailable' :
+    tracked == null ? 'Connecting' : tracked ? count : 'No pending edits');
+  write($('#temple-detail'), tracked == null ? '' : prefix +
+    (areas?.length ? areas.join(' · ') :
+     tracked ? 'Work in the Moppe checkout.' : 'Latest published changes'));
+  rows($('#temple-visits'), commits ?? [], c => c.id, commit);
+}
+
 function repository(git, amp) {
   $('.branch').hidden = !git.branch;
   write($('#branch-name'), git.branch);
@@ -160,6 +176,8 @@ const gallery = $('#gallery');
 const strip = $('#strip');
 const stage = $('#media');
 const expand = $('.expand');
+let library = [];
+let filter = 'all';
 let captures = [];
 let current;
 let engaged = false;
@@ -197,6 +215,7 @@ function mount(item) {
   const video = el('video');
   video.preload = item.poster ? 'none' : 'metadata';
   video.playsInline = true;
+  video.loop = item.loop === true;
   video.setAttribute('aria-label', item.title);
   if (item.poster) video.poster = item.poster;
   const start = el('button', 'start');
@@ -260,11 +279,31 @@ function step(offset) {
 $('#prev').onclick = () => step(-1);
 $('#next').onclick = () => step(1);
 
-function exhibit(media) {
+const picks = document.querySelectorAll('.picks button');
+for (const pick of picks) {
+  pick.onclick = () => {
+    if (filter === pick.value) return;
+    filter = pick.value;
+    engaged = true;
+    exhibit(library, true);
+    strip.scrollLeft = 0;
+  };
+}
+
+function exhibit(media, changed = false) {
+  library = media;
+  const kind = item => item.art ? 'art' : item.kind;
+  const count = value => value === 'all' ? media.length :
+    media.filter(item => kind(item) === value).length;
+  if (!count(filter)) filter = 'all';
+  for (const pick of picks) {
+    pick.hidden = !count(pick.value);
+    pick.setAttribute('aria-pressed', String(filter === pick.value));
+  }
   // A new featured film must never cut into something already being watched.
   const focused = gallery.contains(document.activeElement);
-  const keep = current && (engaged || focused);
-  captures = [...media];
+  const keep = current && !changed && (engaged || focused);
+  captures = media.filter(item => filter === 'all' || kind(item) === filter);
   if (keep && !captures.some(c => c.id === current.id)) captures.push(current);
   gallery.hidden = !captures.length;
   if (gallery.hidden) return;
@@ -326,6 +365,7 @@ function render(data) {
   rows($('#upcoming'), data.next ?? [], (_, i) => i, s => el('li', '', s));
   rows($('#checks'), data.checks ?? [], t => t.label, check);
   repository(data.git ?? {}, data.amp ?? {});
+  temple(data.temple);
   exhibit(data.media ?? []);
   $('main').setAttribute('aria-busy', 'false');
 }

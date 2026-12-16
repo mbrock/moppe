@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """The local Moppe field station. Run tools/campaign/serve on the host.
 
-A visit refreshes upstream, Amp and the two public versions. The current
+A visit refreshes upstream, Amp and the two public versions. The
+optional --temple flag also checks the Moppe checkout on Temple over SSH
+for public commits and a count by area of tracked edits. Attribution names
+the checkout a commit was created in. Chat content stays private. The
 briefing and its media live outside the tracked tree. Write the briefing to
 screenshots/run-campaign/state.json and its captures under media/ beside it.
 """
@@ -67,43 +70,123 @@ def amp_threads():
                 threads=threads, checked=stamp())
 
 
-def commits(revision, authored, incoming=False, count=8, extra=()):
-    fmt = "%h%x1f%cI%x1f%s%x1f%(trailers:key=Amp-Thread-ID,valueonly)%x1e"
+HERE, TEMPLE = "Astra · here", "Astra · Temple"
+AREAS = ("Body & animation", "Rendering", "Vehicles", "Tests", "Filming")
+
+# A checkout can point at anyone's work after a pull. Its HEAD reflog
+# distinguishes actual creation from checkout or fast-forward. Carry that
+# evidence through a rebase only for a matching original author time and
+# subject. Reflog subjects and paths never leave the machine being sampled.
+CREATED = r"""
+rows=$(git --no-optional-locks log -g HEAD --max-count=128 --no-notes \
+  --no-color --no-show-signature --format='%H%x09%at%x09%gs' \
+  --extended-regexp --grep-reflog='^commit( \((amend|initial|merge)\))?: ' \
+  --grep-reflog='^rebase \(pick\): ') || exit 1
+printf '%s\n' "$rows" | awk -F '\t' '
+  NF == 3 && length($1) == 40 && $1 ~ /^[a-f0-9]+$/ {
+    action = $3
+    sub(/^[^:]*: /, "", $3)
+    key = $2 SUBSEP $3
+    if (action ~ /^commit/) { made[key] = 1; print $1 }
+    else if (action ~ /^rebase/) { pick[$1] = key }
+  }
+  END { for (oid in pick) if (pick[oid] in made) print oid }'
+"""
+TEMPLE_QUERY = r"""
+cd "$HOME/src/moppe" || exit 1
+public=$(git --no-optional-locks rev-list -128 '@{upstream}') || exit 1
+created=$(""" + CREATED + r""") || exit 1
+printf '%s\n' "$public" | grep -Fx "$created" || :
+rows=$(git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 \
+  --untracked-files=no --no-renames --ignore-submodules=all) || exit 1
+printf '%s\n' "$rows" | awk 'NF {
+    n++
+    p = substr($0,4)
+    if (p ~ /^tests\//) test = 1
+    else if (p ~ /avatar|boarding|character|figure|gait|hiker|walker/) body = 1
+    else if (p ~ /^moppe\/(render|nhal)|shader/) render = 1
+    else if (p ~ /bike|vehicle|truck|car_|motorcycle|fleet/) vehicles = 1
+    else if (p ~ /capture|record|camera|film|postcard/) film = 1
+  }
+  END { printf "work %d %d%d%d%d%d\n", n,body,render,vehicles,test,film }'
+"""
+
+
+def temple_report():
+    # Fixed alias, project and command. Nothing from a browser or journal
+    # can become part of this request. Do not write host keys or forward.
+    rows = run("ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
+               "-oUpdateHostKeys=no", "-oConnectTimeout=3", "-oForwardAgent=no",
+               "-oForwardX11=no", "-oClearAllForwardings=yes", "temple",
+               TEMPLE_QUERY, timeout=6).splitlines()
+    line = rows.pop() if rows else ""
+    report = re.fullmatch(r"work ([0-9]+) ([01]{5})", line)
+    if not report or any(not re.fullmatch("[0-9a-f]{40}", x) for x in rows):
+        raise ValueError("Invalid Temple report")
+    areas = [a for a, flag in zip(AREAS, report[2]) if flag == "1"]
+    return frozenset(rows), dict(status="Connected", checked=stamp(),
+                                 tracked=int(report[1]), areas=areas)
+
+
+def origins(authored, temple):
+    labels = dict.fromkeys(authored, HERE)
+    try:
+        local = set(run("sh", "-c", CREATED).splitlines())
+        labels.update(dict.fromkeys(local, HERE))
+    except (OSError, subprocess.SubprocessError):
+        local = set()
+    if temple:
+        # Both checkouts must independently see it on their upstream.
+        try:
+            public = run("git", "rev-list", "--max-count=128", "@{upstream}")
+        except (OSError, subprocess.SubprocessError):
+            return labels
+        for oid in temple.intersection(public.splitlines()):
+            labels[oid] = TEMPLE if oid not in local else "Git"
+    return labels
+
+
+def commits(revision, labels, incoming=False):
+    fmt = "%H%x1f%h%x1f%cI%x1f%s%x1f%(trailers:key=Amp-Thread-ID,valueonly)%x1e"
     raw = run("git", "log", "--no-show-signature", "--abbrev=8",
-              "--format=" + fmt, "-n", str(count), *extra, revision)
+              "--format=" + fmt, "-n", "128", revision)
     for record in raw.split("\x1e"):
         fields = record.strip("\r\n").split("\x1f")
-        if len(fields) != 4:
+        if len(fields) != 5:
             continue
-        key, date, subject, trailer = fields
+        oid, key, date, subject, trailer = fields
         item = dict(id=key, subject=subject, time=date, incoming=incoming,
-                    source="Codex" if key in authored else "Git")
-        thread = trailer.strip().split("/")[-1]
+                    source=labels.get(oid, labels.get(key, "Git")))
+        thread = trailer.strip()
+        if thread.startswith(AMP_LINK):
+            thread = thread[len(AMP_LINK):]
         if AMP_ID.fullmatch(thread):
             item.update(source="Amp", href=AMP_LINK + thread)
         yield item
 
 
-def revision(authored):
+def revision(authored, temple=()):
     branch = run("git", "branch", "--show-current") or "detached"
     head = run("git", "rev-parse", "--short=8", "HEAD")
-    local = list(commits("HEAD", authored))
+    labels = origins(authored, temple)
+    local = list(commits("HEAD", labels))
     try:
         split = run("git", "rev-list", "--left-right", "--count",
                     "HEAD...@{upstream}").split()
         ahead, behind = map(int, split)
-        other = list(commits("HEAD..@{upstream}", authored, True)) if behind else []
+        other = (list(commits("HEAD..@{upstream}", labels, True))
+                 if behind else [])
     except subprocess.SubprocessError:
         ahead = behind = None
         other = []
-    # Keep a few confirmed Amp changes visible even after local commits.
-    seen = {c["id"] for c in local + other}
-    amp = [c for c in commits("HEAD", authored, count=3,
-                             extra=("--no-merges", "--grep=^Amp-Thread-ID:"))
-           if c["id"] not in seen and c["source"] == "Amp"]
+    # Keep a few confirmed Amp and Temple changes visible after local commits.
+    visible = other[:8] + local[:8]
+    seen = {c["id"] for c in visible}
+    for source in ("Amp", TEMPLE):
+        visits = [c for c in other + local if c["source"] == source][:3]
+        visible.extend(c for c in visits if c["id"] not in seen)
     return dict(branch=branch, head=head, ahead=ahead, behind=behind,
-                commits=other + local + amp)
-
+                commits=visible)
 
 
 def published():
@@ -129,7 +212,7 @@ def published():
 class Feed:
     """Slow network refreshes never block the page, the film or a git build."""
 
-    def __init__(self):
+    def __init__(self, temple=False):
         self.lock = threading.Lock()
         self.pending = False
         self.last = self.local = float("-inf")
@@ -137,6 +220,24 @@ class Feed:
         self.network = dict(offline=False, checked=None)
         self.builds = {}
         self.amp = dict(status="Checking", threads=[], detail="Reading Amp.")
+
+        self.watch_temple = temple
+        self.temple_ids = frozenset()
+        self.temple = dict(status="Checking" if temple else "Disabled",
+                           checked=None, tracked=None, areas=[])
+
+    def refresh_temple(self):
+        if not self.watch_temple:
+            return
+        try:
+            ids, report = temple_report()
+        except (OSError, subprocess.SubprocessError, ValueError):
+            with self.lock:
+                self.temple = dict(self.temple, status="Unavailable")
+            return
+        with self.lock:
+            self.temple_ids, self.temple = ids, report
+            self.local = float("-inf")
 
     def refresh(self):
         try:
@@ -149,6 +250,7 @@ class Feed:
                 self.network = dict(offline=False, checked=stamp())
             except (OSError, subprocess.SubprocessError):
                 self.network = dict(self.network, offline=True)
+            self.refresh_temple()
             try:
                 self.amp = amp_threads()
             except (OSError, subprocess.SubprocessError, KeyError, TypeError,
@@ -175,10 +277,12 @@ class Feed:
             if now - self.local >= 6:
                 self.local = now
                 try:
-                    self.git = revision(authored)
+                    self.git = revision(authored, self.temple_ids)
                 except (OSError, subprocess.SubprocessError, ValueError):
                     self.git = dict(self.git, offline=True)
+            visits = [c for c in self.git["commits"] if c["source"] == TEMPLE]
             state.update(git={**self.network, **self.git}, amp=self.amp,
+                         temple=dict(self.temple, commits=visits[:3]),
                          published=self.builds)
         return json.dumps(state, ensure_ascii=False).encode("utf-8")
 
@@ -273,9 +377,11 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=47823)
+    parser.add_argument("--temple", action="store_true",
+                        help="Check the Temple Moppe checkout over SSH.")
     args = parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        server.feed = Feed()
+        server.feed = Feed(args.temple)
         print("Moppe field station at http://127.0.0.1:%d/" %
               server.server_port, flush=True)
         try:

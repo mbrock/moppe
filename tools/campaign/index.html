@@ -114,6 +114,12 @@
             </div>
           </div>
           <p id="caption"></p>
+          <div class="picks" role="group" aria-label="Filter the gallery">
+            <button type="button" value="all" aria-pressed="true">All</button>
+            <button type="button" value="video" aria-pressed="false">Films</button>
+            <button type="button" value="image" aria-pressed="false">Stills</button>
+            <button type="button" value="art" aria-pressed="false">Concept art</button>
+          </div>
           <div id="strip" role="group" aria-label="Choose a capture"></div>
         </div>
       </section>
@@ -136,6 +142,15 @@
       <section id="validation" class="block" aria-labelledby="test-title">
         <h2 id="test-title">Checks</h2>
         <ul id="checks"></ul>
+      </section>
+      <section id="temple" class="block" aria-labelledby="temple-title" hidden>
+        <div class="line">
+          <h2 id="temple-title">Astra on Temple</h2>
+          <time id="temple-time"></time>
+        </div>
+        <h3 id="temple-status"></h3>
+        <p id="temple-detail"></p>
+        <ul id="temple-visits" aria-label="Published from Temple"></ul>
       </section>
       <section id="amp" class="block" aria-labelledby="amp-title">
         <h2 id="amp-title">From Amp</h2>
