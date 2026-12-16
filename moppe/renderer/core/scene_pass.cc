@@ -76,7 +76,7 @@ namespace moppe::nhal::core {
     dial.program = &shaders::dial::program;
     dial.vertex = s.dial[0];
     dial.fragment = s.dial[1];
-    dial.label = "enamel compass";
+    dial.label = "action wheel";
     m_dial = device.create_render_pipeline (dial);
 
     RenderPipelineDesc text = hud;
@@ -670,10 +670,8 @@ namespace moppe::nhal::core {
     const auto& sun = direction_value (env.sun_dir);
     const auto& sky = direction_value (env.sky_sun_dir);
     const auto day = std::clamp (.53f + sky[1] * 3.8f, 0.f, 1.f);
-    const auto cloud = env.cloud_cover.numerical_value_in (one);
     const auto fire = env.lamp_reach > meters_t {} ? (1.f - day) : 0.f;
-    // The light follows the world across the rim. Keep some warm light
-    // on the face even with the sun behind the hiker.
+    // A little tint from the world behind the translucent menu.
     const auto key = normalized (
       Vec3 (.35f + .78f * dot (sun, direction_value (env.cam_right)),
             -.72f - .25f * dot (sun, direction_value (env.cam_up)),
@@ -691,11 +689,8 @@ namespace moppe::nhal::core {
                  dial.boss.numerical_value_in (one),
                  dial.lift.numerical_value_in (one) };
     const auto a = radians_value (dial.selected);
-    u.bearing = { std::cos (a),
-                  -std::sin (a),
-                  float (dial.divisions),
-                  seconds_value (env.time) };
-    u.lighting = { key[0], key[1], day, day * (1.f - cloud) };
+    u.bearing = { std::cos (a), -std::sin (a), float (dial.divisions), 0.f };
+    u.lighting = { key[0], key[1], day, 0.f };
     u.finish = { .72f + .28f * day + .22f * fire,
                  .81f + .19f * day,
                  1.09f - .1f * day - .14f * fire,

@@ -4,6 +4,33 @@
 #include <cmath>
 
 namespace moppe::game {
+  void append_tap (render::CurveList& curves,
+                   points_t x,
+                   points_t y,
+                   seconds_t age) {
+    constexpr auto duration = .224f * u::s;
+    if (age < seconds_t {} || age >= duration ||
+        !std::isfinite (points_value (x)) || !std::isfinite (points_value (y)))
+      return;
+    const auto left = 1.f - scalar_value (age / duration);
+    const auto radius = 15.f - 10.f * left * left;
+    curves.add_ellipse (points_value (x),
+                        points_value (y),
+                        1.f,
+                        0.f,
+                        radius,
+                        radius,
+                        .54f + .29f * left,
+                        { 1.f, .95f, .8f },
+                        .85f * left,
+                        { .03f, .08f, .08f },
+                        .7f * left,
+                        1.73f,
+                        0.f,
+                        -1.f,
+                        0.f);
+  }
+
   void append_cursor (render::CurveList& curves,
                       points_t x,
                       points_t y,
@@ -20,6 +47,7 @@ namespace moppe::game {
     constexpr DisplayColor honey (1.f, .718f, .189f);
     constexpr DisplayColor copper (.965f, .375f, .186f);
     const bool choose = cue == CursorCue::choose;
+    const bool menu = cue == CursorCue::menu;
     const bool grip = cue == CursorCue::drag;
     const bool stop = cue == CursorCue::blocked;
     const DisplayColor light = stop ? copper : honey;
@@ -35,8 +63,8 @@ namespace moppe::game {
                      y - .5f * side + .8660254f * along };
     };
     const Point tip { x, y };
-    const auto length = (grip ? 16.f : 18.f) * u::pt;
-    const auto spread = (grip ? 5.8f : 7.7f) * u::pt;
+    const auto length = (menu ? 13.f : grip ? 16.f : 18.f) * u::pt;
+    const auto spread = (menu ? 5.4f : grip ? 5.8f : 7.7f) * u::pt;
     const Point left = at (-spread, length), right = at (spread, length);
 
     // The fold is equidistant from each corner. Each half is therefore
@@ -66,7 +94,7 @@ namespace moppe::game {
                        render::CurveList::Join::end);
     };
     face (left, ivory);
-    face (right, stop || choose ? light : brass);
+    face (right, menu ? ivory : stop || choose ? light : brass);
     const auto edge = [&] (Point a, Point b) {
       curves.add_glow (points_value (a.x),
                        points_value (a.y),
@@ -78,14 +106,20 @@ namespace moppe::game {
                        .74f,
                        pine,
                        alpha,
-                       light,
-                       alpha * (choose ? .42f : .23f),
-                       choose ? 5.5f : 3.8f);
+                       menu ? pine : light,
+                       alpha * (menu     ? .28f
+                                : choose ? .42f
+                                         : .23f),
+                       menu     ? 1.75f
+                       : choose ? 5.5f
+                                : 3.8f);
     };
     edge (tip, left);
     edge (tip, right);
     edge (left, hub);
     edge (right, hub);
+    if (menu)
+      return;
     const auto glint = [&] (Point heel, DisplayColor colour) {
       const auto a = at ({}, 1.65f * u::pt);
       const auto end = at ({}, 4.f * u::pt);

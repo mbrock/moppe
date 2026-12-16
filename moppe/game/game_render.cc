@@ -362,9 +362,14 @@ namespace moppe {
             (overlay_open () ||
              (frame.visibility.game_hud && !m_heads_up.hud.hidden ()))) {
           // A modal dial owns the pointer even above an actionable landmark.
-          if (m_heads_up.wheel.open ())
-            m_cursor_cue =
-              wheel_hit (tip->x, tip->y) ? CursorCue::choose : CursorCue::point;
+          if (m_heads_up.wheel.open ()) {
+            const auto& wheel = m_heads_up.wheel;
+            if (!wheel.reading () && wheel.page () != ActionWheel::guide)
+              m_cursor_cue = CursorCue::menu;
+            else
+              m_cursor_cue = wheel_hit (tip->x, tip->y) ? CursorCue::choose
+                                                        : CursorCue::point;
+          }
           auto& cursors = m_heads_up.curves;
           cursors.clear ();
           // A pointer left where the ride started would sit over the
@@ -376,6 +381,7 @@ namespace moppe {
           const bool coast = resting && p.road && p.road->joined && p.lead &&
                              !p.pull.held && !p.stopping && !p.braking &&
                              !overlay_open () && !m_heads_up.map.expanded ();
+          append_tap (cursors, p.tap_x, p.tap_y, p.tap_age);
           append_cursor (cursors,
                          tip->x,
                          tip->y,

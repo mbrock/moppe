@@ -160,8 +160,9 @@ build, test, and change the code; read this when working on a feature.
   the mouse. Click to walk or drive, double-click to run or drive faster.
   The destination glows gold. Moving a gamepad or switching to mouse
   look hides the needle.
-  Click a vehicle, mushroom or nest with eggs. The lens turns and
-  zooms in beside a small brass dial. Choose the top icon to walk over
+  Click a vehicle, mushroom or nest with eggs. The camera turns and
+  zooms in. The hover name clears as the action wheel opens. Its centre
+  names the highlighted action. Choose the top icon to walk over
   and act, the glasses for field notes or the footprints to walk there
   without acting. A poisonous mushroom only offers inspection and a
   walk. Right-click backs out. WASD takes over on the move.

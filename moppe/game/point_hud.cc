@@ -764,17 +764,10 @@ namespace moppe::game {
         ring (hit->at, .24f * u::m, true, true);
         ring (hit->at, .43f * u::m, false, true);
       }
-      const auto at = examining ? p.subject : anchor_of (hit->at, item);
-      if (const auto pt = lens.project (at);
-          pt && (examining || !tag || !tag->named)) {
-        const auto name = name_of (item);
-        auto room = 2.f * lens.cx;
-        if (examining && lens.cx > lens.cy) {
-          const auto dial = wheel.layout (lens.cx * 2.f, lens.cy * 2.f);
-          room = dial.x - 1.05f * dial.radius;
-        }
-        caption (pt->first, pt->second, room, name, amber);
-      }
+      // The named hover gives way to the verb when its wheel opens.
+      if (!examining && (!tag || !tag->named))
+        if (const auto pt = lens.project (anchor_of (hit->at, item)))
+          caption (pt->first, pt->second, 2.f * lens.cx, name_of (item), amber);
     } else if (hit && !held && !bite) {
       const auto road =
         riding ? ground.generated.road_surface ().nearest (plan (hit->at))

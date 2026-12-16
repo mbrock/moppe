@@ -73,6 +73,12 @@ namespace moppe::game {
       return "Cook";
     case rest:
       return "Lie down";
+    case chair:
+      return "Sit";
+    case blanket:
+      return "Red blanket";
+    case quilt:
+      return "Blue quilt";
     case pack:
       return "Pack";
     case row:
@@ -89,6 +95,8 @@ namespace moppe::game {
       return "Hiking boots";
     case pogo:
       return "Pogo stick";
+    case ladder:
+      return "Loft ladder";
     case sauna:
       return "Wood-fired sauna";
     case door:
@@ -146,18 +154,53 @@ namespace moppe::game {
   ActionWheel::Layout ActionWheel::layout (points_t w, points_t h) const {
     const bool near = m_page == interact;
     const bool tall = h > w;
-    const auto r = near ? std::min ({ w * .312f, h * .212f, 264.f * u::pt })
-                        : std::min ({ w * .392f, h * .342f, 252.f * u::pt });
-    // The foreshortening relaxes as the dial comes to rest. Compute it
-    // here once for drawing, pointer picks, and scripted controls alike.
-    const auto t = std::clamp (scalar_value (m_age / (.29f * u::s)), 0.f, 1.f);
-    const auto drop = (1.f - t) * (1.f - t) * (1.f - 2.3f * t);
-    return { { .5f * w + (near && !tall ? .126f * w : points_t {}),
-               (near ? (tall ? .254f : .415f) : .49f) * h + .09f * r * drop,
-               r * (1.f - .115f * drop),
-               ((near ? .923f : .962f) - .17f * drop) * proportion[one],
-               (near ? .048f : .025f) * proportion[one],
-               (near ? .288f : .389f) * proportion[one],
+    const auto r =
+      near ? std::min ({ w * .265f, h * .161f + 8.f * u::pt, 154.f * u::pt })
+           : std::min ({ w * .343f, h * .266f + 7.f * u::pt, 204.f * u::pt });
+    // Preserve a clear view of the clicked object. Keep the centre
+    // fixed as the pointer crosses the ring, even if the camera moves.
+    auto x = .5f * w;
+    auto y = .49f * h;
+    if (near) {
+      y = (tall ? .272f : .433f) * h;
+      if (!tall)
+        x += .133f * w;
+      if (m_anchor && w > 2.45f * r && h > 2.65f * r) {
+        const auto [px, py] = *m_anchor;
+        // Prefer a short horizontal reach. When that hides the hiker
+        // or clips the subject, try the other side and then above/below.
+        const auto side = px < .5f * w ? 1.f : -1.f;
+        const auto rise = py < .5f * h ? 1.f : -1.f;
+        auto best = -r;
+        const auto try_at = [&] (points_t a, points_t b) {
+          a = std::clamp (a, 1.10f * r, w - 1.10f * r);
+          b = std::clamp (b, 1.13f * r, h - 1.35f * r);
+          const auto clear = std::min (hypot (a - px, b - py), 1.43f * r);
+          const auto space =
+            m_actor ? std::min (hypot (a - m_actor->first, b - m_actor->second),
+                                1.57f * r)
+                    : points_t {};
+          const auto score = 4 * clear + space;
+          if (score > best) {
+            best = score;
+            x = a;
+            y = b;
+          }
+        };
+        try_at (px + side * 1.47f * r, py - .24f * r);
+        try_at (px - side * 1.47f * r, py - .24f * r);
+        try_at (px, py + rise * 1.47f * r);
+        try_at (px, py - rise * 1.47f * r);
+      }
+    }
+    const auto t = std::clamp (scalar_value (m_age / (.188f * u::s)), 0.f, 1.f);
+    const auto ease = (1.f - t) * (1.f - t);
+    return { { x,
+               y + .026f * r * ease,
+               r * (1.f - .056f * ease),
+               (.987f - .04f * ease) * proportion[one],
+               .009f * proportion[one],
+               (near ? .454f : .422f) * proportion[one],
                angle (m_index),
                count (),
                m_emphasis } };

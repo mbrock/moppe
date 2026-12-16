@@ -408,6 +408,51 @@ namespace moppe {
           }
           break;
         }
+        case WheelAction::chair: {
+          // A bent back and cushion, clear at button size.
+          Pen seat ({ -11, 9 });
+          seat.bend ({ -9, 13 }, { -7, 9 });
+          seat.line ({ -5, .5f });
+          seat.line ({ 8, .5f });
+          seat.bend ({ 12, .5f }, { 10, -3 });
+          seat.line ({ 8, -3.4f });
+          seat.line ({ 9, -10 });
+          seat.line ({ 6.5f, -10 });
+          seat.line ({ 5, -3.5f });
+          seat.line ({ -4, -3.5f });
+          seat.line ({ -6, -10 });
+          seat.line ({ -8.5f, -10 });
+          seat.line ({ -7.5f, -3.4f });
+          seat.bend ({ -9, -2.5f }, { -11, 9 });
+          outlines.push_back (seat.close ());
+          break;
+        }
+        case WheelAction::blanket:
+        case WheelAction::quilt: {
+          // The two bedding patterns match the wool in the room. Keep
+          // stripes and stars distinct even with colour turned down.
+          Pen pillow ({ -6, 6 });
+          pillow.bend ({ -9, 12 }, { 0, 11 });
+          pillow.bend ({ 9, 12 }, { 6, 6 });
+          outlines.push_back (pillow.close ());
+          outlines.push_back (rounded_rect (18, 9.3f, 1.8f, true));
+          if (kind == WheelAction::blanket) {
+            for (const auto x : { -3.7f, 3.7f })
+              add (
+                { { x - 1, -3 }, { x + 1, -3 }, { x + 1, 3 }, { x - 1, 3 } });
+          } else {
+            add ({ { 0, 3.37f },
+                   { -1.32f, 1.13f },
+                   { -4.1f, 0 },
+                   { -1.32f, -1.13f },
+                   { 0, -3.37f },
+                   { 1.32f, -1.13f },
+                   { 4.1f, 0 },
+                   { 1.32f, 1.13f } });
+          }
+          add ({ { -9, -6.4f }, { 9, -6.4f }, { 9, -9.5f }, { -9, -9.5f } });
+          break;
+        }
         case WheelAction::rest: {
           Pen moon ({ 5, 11 });
           moon.bend ({ -6, 4 }, { 1, -3 });
@@ -708,6 +753,20 @@ namespace moppe {
           flame.bend ({ -7, .4f }, { -6, .2f });
           flame.bend ({ -.3f, 5 }, { -1, 11 });
           outlines.push_back (flame.close ());
+          break;
+        }
+        case WheelAction::ladder: {
+          // A slight rake and the handrails extending above the top rung.
+          add ({ { -9, -10 }, { -5, 10 }, { -2.6f, 10 }, { -6.6f, -10 } });
+          add ({ { 2, -10 }, { 6, 10 }, { 8.4f, 10 }, { 4.4f, -10 } });
+          for (int n = 0; n < 4; n++) {
+            const auto y = -7.5f + 4.3f * n;
+            const auto x = .2f * y;
+            add ({ { x - 4.9f, y },
+                   { x + 4.4f, y },
+                   { x + 4.78f, y + 1.9f },
+                   { x - 4.52f, y + 1.9f } });
+          }
           break;
         }
         case WheelAction::door:
@@ -1376,7 +1435,7 @@ namespace moppe {
       SlugGlyph roster_row;
       std::array<SlugGlyph, max_companions> roster;
       SlugGlyph clock_face, sun, moon;
-      SlugGlyph tab, sparkle, diamond, gear_hints, fleet_hints;
+      SlugGlyph tab, diamond, gear_hints, fleet_hints;
       // The chart's, in units of its radius: the bezel round it, the
       // hairline rim over the picture's edge, and the bezel's ticks.
       SlugGlyph bezel;
@@ -1443,14 +1502,6 @@ namespace moppe {
         m_shape->arrow = add ({ pen.close () });
       }
       m_shape->shade = add ({ disc (1.0f) });
-      {
-        Pen star ({ 0, 1 });
-        star.bend ({ .05f, .075f }, { 1, 0 });
-        star.bend ({ .05f, -.075f }, { 0, -1 });
-        star.bend ({ -.05f, -.075f }, { -1, 0 });
-        star.bend ({ -.05f, .075f }, { 0, 1 });
-        m_shape->sparkle = add ({ star.close () });
-      }
       {
         Pen jewel ({ 0, 1 });
         jewel.line ({ -1, 0 });
@@ -3972,7 +4023,7 @@ namespace moppe {
                                  bool online) const {
       if (wheel.page () != ActionWheel::interact) {
         hud_state (dl);
-        dl.color (.012f, .036f, .041f, wheel.menu_open () ? .44f : .275f);
+        dl.color (.012f, .036f, .041f, wheel.menu_open () ? .352f : .179f);
         dl.begin (render::Prim::Quads);
         dl.vertex (0, 0);
         dl.vertex (points_value (width), 0);
@@ -3994,11 +4045,10 @@ namespace moppe {
       const auto cx = layout.x, cy = layout.y, r = layout.radius;
       if (r <= points_t {})
         return;
-      constexpr DisplayColor dark (.045f, .105f, .125f);
-      constexpr DisplayColor paper (1.f, .892f, .651f);
-      constexpr DisplayColor sun (1.f, .79f, .386f);
-      constexpr DisplayColor lit (1.f, .954f, .755f);
-      constexpr DisplayColor shade (.095f, .047f, .02f);
+      constexpr DisplayColor dark (.066f, .099f, .113f);
+      constexpr DisplayColor paper (.976f, .967f, .917f);
+      constexpr DisplayColor sun (.958f, .822f, .594f);
+      constexpr DisplayColor lit (1.f, .888f, .648f);
       const bool gear = wheel.page () == ActionWheel::gear;
       const bool interact = wheel.page () == ActionWheel::interact;
       const bool menu = wheel.menu_open ();
@@ -4009,7 +4059,7 @@ namespace moppe {
         const auto a = wheel.angle (i);
         const auto item = wheel.action (i);
         const bool on = i == wheel.index ();
-        const auto [x, y] = layout.project (a, r * (interact ? .585f : .625f));
+        const auto [x, y] = layout.project (a, r * (menu ? .698f : .709f));
         const auto& symbol =
           item.kind == WheelAction::vehicle
             ? m_shape->vehicles[static_cast<int> (item.machine)]
@@ -4020,44 +4070,40 @@ namespace moppe {
                             : item.kind];
         const auto scale =
           r *
-          (interact ? (item.kind == WheelAction::vehicle   ? .021f
-                       : item.kind == WheelAction::inspect ? .0135f
-                                                           : .0155f)
-           : gear   ? .016f
-           : menu   ? .0122f
-                    : .0107f) *
-          (on ? 1.f + .058f * lift : 1.f);
+          (interact ? (item.kind == WheelAction::vehicle   ? .0171f
+                       : item.kind == WheelAction::inspect ? .0112f
+                                                           : .0125f)
+           : gear   ? .0138f
+           : menu   ? .0109f
+                    : .0106f) *
+          (on ? 1.f + .041f * lift : 1.f);
         const auto tilt =
           item.kind == WheelAction::pogo ? -.27f * u::rad
           : item.kind == WheelAction::skis || item.kind == WheelAction::ski_run
             ? .49f * u::rad
             : radians_t {};
-        const auto base = menu ? y - .055f * r : y;
-        const auto raised = on ? lift * .014f * r : points_t {};
-        place_shape (text,
-                     symbol,
-                     x,
-                     base + .014f * r,
-                     scale,
-                     tilt,
-                     shade,
-                     .75f * opaque,
-                     .013f * r);
+        const auto base = menu ? y - .052f * r : y;
+        const auto raised = on ? lift * .008f * r : points_t {};
+        const auto ink =
+          item.kind == WheelAction::blanket ? DisplayColor (1.f, .62f, .52f)
+          : item.kind == WheelAction::quilt ? DisplayColor (.61f, .84f, 1.f)
+          : on                              ? lit
+                                            : paper;
         place_shape (text,
                      symbol,
                      x,
                      base - raised,
                      scale,
                      tilt,
-                     on ? lit : paper,
-                     opaque);
+                     ink,
+                     on ? opaque : .848f * opaque);
         if (menu)
           menu_label (text,
                       x,
-                      y + .126f * r,
+                      y + .12f * r,
                       item.name (),
-                      .08f * r,
-                      .397f * r,
+                      .094f * r,
+                      .431f * r,
                       on ? lit : paper);
       }
       if (tabs) {
@@ -4067,13 +4113,13 @@ namespace moppe {
           const auto x = layout.tab_x (i);
           const auto y = layout.tab_y ();
           place_shape (
-            text, m_shape->tab, x, y, r, {}, on ? paper : dark, .94f * opaque);
+            text, m_shape->tab, x, y, r, {}, on ? paper : dark, .89f * opaque);
           menu_label (text,
                       x,
                       y,
                       wheel.title (group),
-                      .078f * r,
-                      .56f * r,
+                      .090f * r,
+                      .598f * r,
                       on ? dark : paper);
         }
       }
@@ -4083,6 +4129,45 @@ namespace moppe {
                            selected.kind == WheelAction::lake ||
                            selected.kind == WheelAction::sauna ||
                            selected.kind == WheelAction::ski_run;
+      // Keep short verbs at reading size. When the caption does need
+      // two lines, balance their measured widths before reducing the type.
+      const auto centre_type = [&] (std::string_view words,
+                                    points_t size,
+                                    points_t width) {
+        TextStyle measure = prompt_words (opaque);
+        measure.size = points_value (size);
+        const auto length = [&] (std::string_view s) {
+          return m_font->measure (s, measure) * u::pt;
+        };
+        auto widest = length (words);
+        auto cut = words.npos;
+        if (widest > 1.12f * width) {
+          for (auto k = words.find (' '); k != words.npos;
+               k = words.find (' ', k + 1)) {
+            const auto part = std::max (length (words.substr (0, k)),
+                                        length (words.substr (k + 1)));
+            if (part < widest) {
+              cut = k;
+              widest = part;
+            }
+          }
+        }
+        if (cut == words.npos) {
+          menu_label (text, cx, cy, words, size, width, paper);
+          return;
+        }
+        width *= .93f;
+        const auto fit = size * std::min (1.f, scalar_value (width / widest));
+        menu_label (
+          text, cx, cy - .539f * fit, words.substr (0, cut), fit, width, paper);
+        menu_label (text,
+                    cx,
+                    cy + .539f * fit,
+                    words.substr (cut + 1),
+                    fit,
+                    width,
+                    paper);
+      };
       if (confirm) {
         const bool quit = wheel.action (1).kind == WheelAction::quit;
         menu_label (text,
@@ -4133,52 +4218,12 @@ namespace moppe {
                     .185f * one);
       } else if (interact) {
         const auto& verb = wheel.sheet ()->options.at (wheel.index ()).label;
-        menu_label (text,
-                    cx + .008f * r,
-                    cy - .016f * r,
-                    verb,
-                    .151f * r,
-                    .472f * r,
-                    shade);
-        menu_label (
-          text, cx, cy - .028f * r, verb, .151f * r, .472f * r, paper);
-        place_shape (text,
-                     m_shape->sparkle,
-                     cx,
-                     cy + .129f * r,
-                     .058f * r,
-                     {},
-                     sun,
-                     opaque);
+        centre_type (verb, std::min (21.f * u::pt, .166f * r), .795f * r);
         if (!wheel.controller ())
           return;
       } else {
-        menu_label (text,
-                    cx,
-                    cy - .118f * r,
-                    gear      ? "EQUIPMENT"
-                    : transit ? "VISIT"
-                              : "RIDE",
-                    .055f * r,
-                    .61f * r,
-                    sun,
-                    .145f * one);
-        menu_label (text,
-                    cx,
-                    cy + .025f * r,
-                    selected.name (),
-                    .118f * r,
-                    .676f * r,
-                    paper);
-        for (int i = 0; i < wheel.count (); ++i)
-          place_shape (text,
-                       m_shape->shade,
-                       cx + (.052f * r) * (i - (wheel.count () - 1) * .5f),
-                       cy + .187f * r,
-                       (i == wheel.index () ? .016f : .010f) * r,
-                       {},
-                       i == wheel.index () ? sun : paper,
-                       i == wheel.index () ? opaque : .52f * opaque);
+        centre_type (
+          selected.name (), std::min (22.f * u::pt, .138f * r), .728f * r);
       }
       if (m_host_offers)
         return;
@@ -4202,7 +4247,7 @@ namespace moppe {
                                                       : "Ride"),
                                hint (pad ? "B" : "Esc", "Back") };
       TextStyle words = prompt_words (opaque);
-      words.size = std::min (15.f, points_value (r) * .078f);
+      words.size = std::clamp (points_value (r) * .091f, 11.f, 15.f);
       const auto space = 1.65f * words.size * u::pt;
       points_t span = -space;
       for (int i = 0; i < 4; ++i)

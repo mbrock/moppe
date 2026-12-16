@@ -544,6 +544,8 @@ namespace moppe {
         points_t x {}, y {}, last_x {}, last_y {};
         seconds_t age {}, last_click = -1.f * u::s, idle {};
         seconds_t mouse_time {};
+        points_t tap_x {}, tap_y {};
+        seconds_t tap_age = 1.f * u::s;
         bool fast = false;
         std::optional<PointTarget> target;
         LocalRoute::Path path;

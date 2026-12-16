@@ -137,6 +137,8 @@ namespace moppe::game {
     if (logic ().m_game_over)
       return;
 
+    if (m_point.tap_age < 1.f * u::s)
+      m_point.tap_age += dt;
     tick_wheel (dt);
     const auto plan = play_plan ();
     if (plan.pilot == Pilot::paused)

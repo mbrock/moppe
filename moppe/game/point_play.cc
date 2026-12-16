@@ -1057,6 +1057,22 @@ namespace moppe::game {
                         scale_factor[one];
       m_interaction.show (*hit->item);
       m_heads_up.wheel.offer (m_interaction.current ());
+      // In an architectural cutaway the camera holds the room, so the
+      // fixture stays where the user tapped. Elsewhere it reframes.
+      if (std::holds_alternative<SaunaOffer> (*hit->item)) {
+        const auto safe = platform::safe_insets ();
+        const pointing_detail::Lens lens (*p.view, *m_renderer);
+        const auto body = pointing_detail::offset (
+          session ().walker ().position (),
+          displacement (0.f * u::m, 1.12f * u::m, 0.f * u::m));
+        auto actor = lens.project (terrain::nearest_image (
+          body, lens.camera.position, places_period ()));
+        if (actor) {
+          actor->first -= safe.left;
+          actor->second -= safe.top;
+        }
+        m_heads_up.wheel.beside (p.x - safe.left, p.y - safe.top, actor);
+      }
       return;
     }
     p.last_click = p.age;

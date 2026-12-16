@@ -292,6 +292,12 @@ namespace moppe {
                                     points_t x,
                                     points_t y) {
       m_point.mouse_time = m_point.age;
+      if (down && m_ready && button == platform::PointerButton::Primary &&
+          (pointing () || m_heads_up.wheel.open ())) {
+        m_point.tap_x = x;
+        m_point.tap_y = y;
+        m_point.tap_age = {};
+      }
       if (!down && button == platform::PointerButton::Primary &&
           m_point.pull.held) {
         release_ride (x, y);
@@ -644,11 +650,15 @@ namespace moppe {
       case WheelAction::canteen:
       case WheelAction::skillet:
       case WheelAction::rest:
+      case WheelAction::chair:
+      case WheelAction::blanket:
+      case WheelAction::quilt:
       case WheelAction::row:
       case WheelAction::door:
       case WheelAction::flame:
       case WheelAction::draft:
       case WheelAction::log:
+      case WheelAction::ladder:
       case WheelAction::ladle:
       case WheelAction::resume:
       case WheelAction::controls:

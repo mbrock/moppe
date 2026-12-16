@@ -81,6 +81,50 @@ MOPPE_TEST (one_compass_for_projected_clicks_and_stick_directions) {
   MOPPE_CHECK (play.outcome ()->kind == Decision::walk);
 }
 
+MOPPE_TEST (a_fixture_leaves_the_player_and_pointer_in_view) {
+  using namespace game;
+  Interaction play;
+  play.show (Machine::bike);
+  ActionWheel wheel;
+  wheel.offer (play.current ());
+  wheel.tick (1.f * u::s);
+  for (const auto& [width, height] : { std::pair { 390, 844 },
+                                       { 844, 390 },
+                                       { 960, 540 },
+                                       { 320, 320 },
+                                       { 390, 410 },
+                                       { 1440, 900 },
+                                       { 2560, 1440 } }) {
+    const auto w = float (width) * u::pt;
+    const auto h = float (height) * u::pt;
+    for (int i = 0; i <= 8; ++i)
+      for (int j = 0; j <= 8; ++j) {
+        const auto x = w * i / 8;
+        const auto y = h * j / 8;
+        wheel.beside (x, y);
+        const auto l = wheel.layout (w, h);
+        MOPPE_CHECK (l.radius <= 154.f * u::pt);
+        MOPPE_CHECK (l.x >= l.radius && l.x + l.radius <= w);
+        MOPPE_CHECK (l.y >= l.radius && l.y + l.radius <= h);
+        MOPPE_CHECK (hypot (l.x - x, l.y - y) > 1.14f * l.radius);
+        for (int k = 0; k < wheel.count (); ++k) {
+          const auto [a, b] = l.project (wheel.angle (k), .71f * l.radius);
+          const auto hit = wheel.hit (l, a, b);
+          MOPPE_CHECK (hit.kind == ActionWheel::Hit::option && hit.index == k);
+        }
+      }
+  }
+  // Standing just left of the door. There is room beyond its hinges.
+  wheel.beside (615.f * u::pt,
+                307.f * u::pt,
+                ActionWheel::Point { 390.f * u::pt, 337.f * u::pt });
+  const auto far = wheel.layout (960.f * u::pt, 540.f * u::pt);
+  MOPPE_CHECK (far.x > 615.f * u::pt);
+  wheel.offer (play.current ());
+  const auto next = wheel.layout (960.f * u::pt, 540.f * u::pt);
+  MOPPE_CHECK (next.x < 615.f * u::pt);
+}
+
 MOPPE_TEST (pack_pages_are_live_questions_with_one_terminal_action) {
   using namespace game;
   using V = Affordance::Verb;

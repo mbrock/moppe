@@ -67,6 +67,7 @@ namespace moppe::game {
     for (auto cue : { CursorCue::point,
                       CursorCue::choose,
                       CursorCue::drag,
+                      CursorCue::menu,
                       CursorCue::blocked }) {
       render::CurveList origin, moved;
       append_cursor (origin, {}, {}, cue);
@@ -91,6 +92,19 @@ namespace moppe::game {
       }
       MOPPE_CHECK (touches_tip && dark && light && glow);
     }
+  }
+
+  MOPPE_TEST (tap_stays_at_the_press_and_fades_away) {
+    render::CurveList first, late, gone;
+    append_tap (first, 6.25f * u::pt, 17.f * u::pt, {});
+    append_tap (late, 6.25f * u::pt, 17.f * u::pt, .16f * u::s);
+    append_tap (gone, 6.25f * u::pt, 17.f * u::pt, .25f * u::s);
+    MOPPE_CHECK (first.size () == 1 && late.size () == 1 && gone.empty ());
+    const auto& a = first.curves ()[0];
+    const auto& b = late.curves ()[0];
+    MOPPE_CHECK (a.p01[0] == 6.25f && a.p01[1] == 17.f);
+    MOPPE_CHECK (a.p01[0] == b.p01[0] && a.p01[1] == b.p01[1]);
+    MOPPE_CHECK (a.fill[3] > b.fill[3] && a.p2w[2] < b.p2w[2]);
   }
 
   MOPPE_TEST (cursor_cannot_poison_other_hud_strokes_with_invalid_input) {

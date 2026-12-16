@@ -40,6 +40,9 @@ namespace moppe::game {
       canteen,
       skillet,
       rest,
+      chair,
+      blanket,
+      quilt,
       pack,
       row,
       sauna,
@@ -48,6 +51,7 @@ namespace moppe::game {
       log,
       draft,
       ladle,
+      ladder,
       back
     } kind;
     Machine machine = Machine::bike;
@@ -88,6 +92,11 @@ namespace moppe::game {
   public:
     enum Page { road, work, travel, gear, menu, guide, confirm, interact };
     void offer (Sheet sheet, bool pad = false);
+    using Point = std::pair<points_t, points_t>;
+    void beside (points_t x, points_t y, std::optional<Point> actor = {}) {
+      m_anchor = Point { x, y };
+      m_actor = actor;
+    }
     const Sheet& sheet () const {
       return m_sheet;
     }
@@ -215,6 +224,7 @@ namespace moppe::game {
     Destinations m_available;
     WheelAction::Kind m_gear = WheelAction::skates;
     Sheet m_sheet;
+    std::optional<Point> m_anchor, m_actor;
     bool m_armed = false;
     Page m_page = road;
     int m_index = 0;
