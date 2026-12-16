@@ -1,5 +1,16 @@
 # Editing a gameplay reel
 
+[Nordan](../film/nordan.toml) follows the bike from the pines to the
+snow line over nine bars at 90 BPM. Use the tracking shot at 11–16 s
+to check the cloak in profile. The two cameras render separate takes.
+
+```sh
+uv run film/road-score.py --book film/nordan.toml
+tools/reel film/nordan.toml --audio build/nordan/nordan.wav --sheet
+tools/reel film/nordan.toml --check
+tools/reel-feedback film/nordan.toml
+```
+
 [The second trip](../film/homeward.toml) opens with 32 seconds of
 continuous play. Follow the Caddy across the bridge, step out and walk
 into the woods. The long cut runs 2 minutes 48 seconds. It gives the

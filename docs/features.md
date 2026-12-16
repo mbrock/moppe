@@ -143,6 +143,9 @@ build, test, and change the code; read this when working on a feature.
   leaves the player and vehicle where they were. Drag the picture to
   orbit. Skin, hair, cap, facial hair and
   eyewear bring the camera close. The backpack turns the hiker round.
+  Choose Long hair or a Pine, Rust or Saffron cloak to see the wind
+  catch the outfit. Rain and swimming wet the fabric. It dries as
+  you travel. See the [animation studies](animation.md) for staging.
   Choosing a cap colour puts the cap on. The eight outfit palettes leave
   the build, hairstyle, facial hair, neckerchief and glasses alone.
   `MOPPE_CUSTOMIZER=1` forces the screen even on a capture run,

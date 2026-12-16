@@ -141,7 +141,8 @@ namespace moppe::game::figure {
     cloth.step (
       k,
       { .time = outfit.time,
-        .wind = garments->wind,
+        // The swimmer moves through still water, sheltered from air flow.
+        .wind = garments->swimming ? velocity_t {} : garments->wind,
         .wetness = k.wetness,
         .cloak = cloak,
         .backpack = k.wearing_pack,

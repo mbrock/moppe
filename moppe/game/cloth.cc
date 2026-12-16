@@ -124,23 +124,35 @@ namespace moppe::game {
         add ({}, local (k.chest), .188f * u::m);
         add (local (k.shoulder[0]), local (k.shoulder[1]), .109f * u::m);
         if (input.backpack) {
+          // Same chest frame and rolling pack pivot as figure.cc.
+          // Fit the padded lid, pocket flaps, map case and bedroll,
+          // including enough clearance for the edges between particles.
+          const auto spine = unit (between (k.neck, k.chest), up);
+          const auto rib = unit (cross (spine, forward), right);
+          const auto face = unit (cross (rib, spine), forward);
+          const auto c = libm::cos (k.pack_roll);
+          const auto s = libm::sin (k.pack_roll);
+          const auto across = rib * c + spine * s;
+          const auto rise = spine * c - rib * s;
+          const auto pivot = local (k.chest) + along (spine, .15f * u::m) +
+                             along (up, k.pack_lift);
           const auto lid =
-            shoulders + along (up, k.pack_lift) - along (forward, .237f * u::m);
-          const auto top = lid - along (up, .065f * u::m);
-          const auto low = local (k.waist) + along (up, k.pack_lift) -
-                           along (forward, .25f * u::m);
-          add (lid - along (right, .10f * u::m),
-               lid + along (right, .10f * u::m),
-               .097f * u::m);
+            pivot - along (rise, .027f * u::m) - along (face, .237f * u::m);
+          const auto top = lid - along (rise, .065f * u::m);
+          const auto low =
+            pivot - along (rise, .453f * u::m) - along (face, .25f * u::m);
+          add (lid - along (across, .126f * u::m),
+               lid + along (across, .126f * u::m),
+               .122f * u::m);
           for (int side : { -1, 1 }) {
-            const auto across = along (right, side * .078f * u::m);
-            add (top + across, low + across, .139f * u::m);
+            const auto pocket = along (across, side * .11f * u::m);
+            add (top + pocket, low + pocket, .145f * u::m);
           }
-          add (top - along (forward, .038f * u::m),
-               low - along (forward, .035f * u::m),
-               .141f * u::m);
-          add (low - along (right, .17f * u::m),
-               low + along (right, .17f * u::m),
+          add (top - along (face, .038f * u::m),
+               low - along (face, .035f * u::m),
+               .154f * u::m);
+          add (low - along (across, .17f * u::m),
+               low + along (across, .17f * u::m),
                .098f * u::m);
         }
         for (int i = 0; i < 2; ++i) {
@@ -612,50 +624,64 @@ namespace moppe::game {
     // Two faces of the same woven panel. Fold the lining back around
     // the perimeter to make the thickness of the bound edge visible.
     dl.begin (render::Prim::Triangles);
-    const auto put =
-      [&] (int i, int face, DisplayColor fabric, proportion_t toward = {}) {
-        const auto row = i / columns;
-        const auto column = i % columns;
-        const auto edge = row == rows - 1 || !column || column == columns - 1;
-        auto n = normals[i] * float (face);
-        const auto thickness = (edge ? .0045f : .002f) * u::m;
-        auto p = panel.points[i].x + along (n, thickness);
-        if (toward != proportion_t {}) {
-          const auto j = i + columns;
-          const auto m = normals[j] * float (face);
-          const auto t = toward.numerical_value_in (one);
-          p += (panel.points[j].x + along (m, .0045f * u::m) - p) * t;
-          n = unit (n + (m - n) * t, n);
-        }
-        const auto depth =
-          (.90f + .10f * row / (rows - 1)) * (1.f - .27f * wet);
-        dl.color (scale_display (fabric, depth * scale_factor[one]));
-        dl.normal (direction_value (n));
-        dl.vertex (m_sim->pose.root + quantity_cast<isq::position_vector> (p));
-      };
+    const auto put = [&] (int i,
+                          int face,
+                          DisplayColor fabric,
+                          proportion_t toward = {},
+                          const direction_t* edge_normal = nullptr) {
+      const auto row = i / columns;
+      const auto column = i % columns;
+      const auto edge = row == rows - 1 || !column || column == columns - 1;
+      auto n = normals[i] * float (face);
+      const auto thickness = (edge ? .0045f : .002f) * u::m;
+      auto p = panel.points[i].x + along (n, thickness);
+      if (toward != proportion_t {}) {
+        const auto j = i + columns;
+        const auto m = normals[j] * float (face);
+        const auto t = toward.numerical_value_in (one);
+        p += (panel.points[j].x + along (m, .0045f * u::m) - p) * t;
+        n = unit (n + (m - n) * t, n);
+      }
+      const auto depth = (.90f + .10f * row / (rows - 1)) * (1.f - .27f * wet);
+      dl.color (scale_display (fabric, depth * scale_factor[one]));
+      dl.normal (direction_value (edge_normal ? *edge_normal : n));
+      dl.vertex (m_sim->pose.root + quantity_cast<isq::position_vector> (p));
+    };
     const auto bind = [&] (int a, int b) {
-      put (a, 1, trim);
-      put (a, -1, trim);
-      put (b, -1, trim);
-      put (a, 1, trim);
-      put (b, -1, trim);
-      put (b, 1, trim);
+      const auto outward = unit (
+        cross (panel.points[b].x - panel.points[a].x, normals[a] + normals[b]),
+        normals[a]);
+      put (a, 1, trim, {}, &outward);
+      put (a, -1, trim, {}, &outward);
+      put (b, -1, trim, {}, &outward);
+      put (a, 1, trim, {}, &outward);
+      put (b, -1, trim, {}, &outward);
+      put (b, 1, trim, {}, &outward);
     };
     for (int r = 0; r < rows - 1; ++r) {
       for (int c = 0; c < columns - 1; ++c) {
         const int a = r * columns + c, b = a + columns;
         for (int side : { 1, -1 }) {
-          if (side == 1 && r == rows - 2) {
+          if (r == rows - 2) {
             // Weave a narrow ochre stripe into the doubled hem.
             // Subdivide the panel itself so the stripe cannot flicker.
             proportion_t start {};
             const auto band = [&] (proportion_t end, DisplayColor dye) {
-              put (a, 1, dye, start);
-              put (a + 1, 1, dye, start);
-              put (a, 1, dye, end);
-              put (a, 1, dye, end);
-              put (a + 1, 1, dye, start);
-              put (a + 1, 1, dye, end);
+              if (side == -1)
+                dye = lining;
+              put (a, side, dye, start);
+              if (side == 1) {
+                put (a + 1, side, dye, start);
+                put (a, side, dye, end);
+                put (a, side, dye, end);
+                put (a + 1, side, dye, start);
+              } else {
+                put (a, side, dye, end);
+                put (a + 1, side, dye, start);
+                put (a + 1, side, dye, start);
+                put (a, side, dye, end);
+              }
+              put (a + 1, side, dye, end);
               start = end;
             };
             band (.62f * proportion[one], color);

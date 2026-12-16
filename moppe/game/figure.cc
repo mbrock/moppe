@@ -614,11 +614,10 @@ namespace moppe::game::figure {
 
         // A rounded lip catches the locks on the canvas. Let them
         // fall onto the lid, slide over it, then bend over the edge.
+        const meters_t lid = (cloak ? .286f : shell ? .266f : .255f) * u::m;
         const auto rim =
           chest - along (k.chest_forward, (bag ? .36f : .18f) * u::m) +
-          along (k.chest_up,
-                 bag ? (cloak ? .276f : .229f) * u::m + k.pack_lift
-                     : .158f * u::m);
+          along (k.chest_up, bag ? lid + k.pack_lift : .158f * u::m);
         const auto reach = displacement_value (rim - centre[0]);
         const auto collar = normalized (
           up * std::max (.02f, dot (reach, back)) - back * dot (reach, up));
@@ -644,23 +643,35 @@ namespace moppe::game::figure {
                   loose * loose * .16f * (1.f - .5f * t));
           const auto delta = displacement_value (centre[i] - rim);
           const meters_t edge = dot (delta, back) * u::m;
-          if (edge < .035f * u::m) {
+          if (edge < .056f * u::m) {
             const auto force = std::min (
-              1.f, scalar_value ((.035f * u::m - edge) / (.06f * u::m)));
+              1.f, scalar_value ((.056f * u::m - edge) / (.082f * u::m)));
             const auto arc = std::clamp (
               scalar_value ((edge + .06f * u::m) / (.09f * u::m)), 0.f, 1.f);
             const auto support =
               bag ? normalized (up + back * (2.45f * arc * arc)) : collar;
-            const auto gap = bag ? dot (delta, up) + .049f * arc * arc : 0.f;
+            // A crouching rider can bring the tie below the top of
+            // the pack. Push up more firmly from inside the lid.
+            const meters_t gap =
+              bag ? (dot (delta, up) + .049f * arc * arc) * u::m : meters_t {};
+            const auto spring = (gap < meters_t {} ? 28.f : 12.f) / u::m;
             const auto contact =
-              dot (aim, support) + std::max (-.34f, gap * 14.f);
+              dot (aim, support) +
+              std::clamp (scalar_value (gap * spring), -.84f, 1.f);
             aim -= support * (force * std::min (0.f, contact));
             aim += back * (force * std::max (0.f, .27f - dot (aim, back)));
           }
+          // Limit the change in tangent over one section. A gust
+          // from behind must not fold the tips back into the neck.
+          aim += back * std::max (0.f, -.08f - dot (aim, back));
           if (length2 (aim) < 1e-6f)
             aim = back;
-          if (i)
-            aim = normalized (aim) * .69f + direction_value (down) * .31f;
+          if (i) {
+            const auto& from = direction_value (down);
+            const auto turn = normalized (aim) - from;
+            aim = from +
+                  turn * std::min (.64f, .36f / std::max (.1f, length (turn)));
+          }
           down = unit_direction (normalized (aim));
           const auto& axis = direction_value (down);
           // Transport the last transverse axis. Rebuilding each ring

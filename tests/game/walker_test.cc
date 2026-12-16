@@ -1502,7 +1502,19 @@ MOPPE_TEST (bracing_survives_a_stop_then_leaves_the_standing_leg_long) {
   const auto loose = game::pose_avatar (pose, {});
   pose.tension = 1.f * proportion[one];
   const auto ready = game::pose_avatar (pose, {});
-  MOPPE_CHECK (y_of (loose.pelvis) > y_of (ready.pelvis));
+  // The right leg bears the load, even at full alert. Compare the
+  // directions of thigh and shin (16 and 7 degrees respectively).
+  // A pelvis height check misses a reversal of the hip tilt.
+  for (const auto* stance : { &loose, &ready }) {
+    for (int i = 0; i < 2; ++i) {
+      const auto thigh = direction_of (stance->knee[i] - stance->hip[i]);
+      const auto shin = direction_of (stance->ankle[i] - stance->knee[i]);
+      MOPPE_CHECK (dot (direction_value (thigh), direction_value (shin)) >
+                   (i == 1 ? .9925f : .9613f));
+    }
+  }
+  MOPPE_CHECK (std::abs (position_value (loose.chest)[2] -
+                         position_value (loose.pelvis)[2]) < .01f);
   MOPPE_CHECK (loose.relax[0] > ready.relax[0]);
   MOPPE_CHECK (loose.focus < ready.focus);
   for (int i = 0; i < 2; ++i) {

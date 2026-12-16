@@ -51,7 +51,7 @@ env = { CRUISE_MACHINE = "bike", DEMO_SEGMENT = "165:18", CRUISE_INTRO = "9", CL
 [cut.nordan]
 title = "Nordan"
 shots = [
-  ["undertrees", 0.3,  4],
+  ["undertrees", 0.63, 4],
   ["windswept",  0.7,  4],
   ["highpass",   0.53, 2.666667],
   ["tailwind",   0.63, 5.333333],

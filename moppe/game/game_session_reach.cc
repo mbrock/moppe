@@ -450,6 +450,8 @@ namespace moppe::game {
       }
       session.walker ().spawn (at, b.forward (), vel);
     });
+    if (machine == Machine::bike)
+      session.walker ().inherit_brace (session.bike ().rider_tension ());
     session.set_mode (Doing::on_foot ());
     session_detail::steer (session, landing ? Controls {} : logic.m_controls);
   }

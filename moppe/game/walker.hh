@@ -170,6 +170,12 @@ namespace moppe {
       void
       spawn (position_t pos, const direction_t& heading, velocity_t velocity);
 
+      // Carry a rider's brace through the first step off the bike.
+      // The usual on-foot response releases it as the body settles.
+      void inherit_brace (proportion_t effort) {
+        m_tension = effort;
+      }
+
       bool on_runners () const {
         return m_runners.equipped ();
       }

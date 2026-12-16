@@ -89,6 +89,29 @@ MOPPE_TEST (cloak_responds_to_wind_and_a_wet_hem_streams_less) {
   MOPPE_CHECK ((dry - stream (30, {})).magnitude () < .05f * u::m);
 }
 
+MOPPE_TEST (cloak_does_not_show_the_rucksack_lid_through_the_yoke) {
+  const auto k = cloth_rig ();
+  game::Cloth cloth;
+  game::ClothInput in { .cloak = true, .backpack = true };
+  // Rounded box in tools/figure/build.py, relative to the chest.
+  const auto lid = k.chest + quantity_cast<isq::position_vector> (displacement (
+                               meters_t {}, .125f * u::m, -.225f * u::m));
+  for (int i = 0; i <= 30; ++i) {
+    in.time = (i / 60.f) * u::s;
+    cloth.step (k, in);
+    for (int r = 0; r < game::Cloth::rows; ++r)
+      for (int c = 0; c < game::Cloth::columns; ++c) {
+        const auto d =
+          quantity_cast<isq::displacement> (cloth.point (r, c) - lid);
+        const auto outside =
+          displacement (std::max (abs (x_of (d)) - .129f * u::m, meters_t {}),
+                        std::max (abs (y_of (d)) - .030f * u::m, meters_t {}),
+                        std::max (abs (z_of (d)) - .075f * u::m, meters_t {}));
+        MOPPE_CHECK (outside.magnitude () >= .041f * u::m);
+      }
+  }
+}
+
 MOPPE_TEST (cloak_clears_a_moving_vehicle_capsule) {
   const auto k = cloth_rig ();
   game::Cloth cloth;
