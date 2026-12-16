@@ -310,6 +310,37 @@ and four others are kept. A failed build leaves the previous site live
 and the timer waits for another commit. Inspect `journalctl -u moppe-web`
 or use `tools/publish-web --force` to retry immediately.
 
+## Matching native captures
+
+Run `make web-serve` in another terminal. The recorder needs Node, ffmpeg
+and Playwright's Firefox. For example, from the repository root:
+
+```sh
+npm install --prefix build/recorder playwright
+export NODE_PATH="$PWD/build/recorder/node_modules"
+build/recorder/node_modules/.bin/playwright install firefox
+tools/record scan-web.mp4 scan --web --size 640x360 -- --graphics-quality low
+```
+
+On Linux without a display, prefix `tools/record` with `xvfb-run -a`.
+Firefox reads the canvas after each selected frame, before compositing.
+This records the game, not the page's touch controls or audio. The server
+port defaults to 8080 (`MOPPE_WEB_PORT`). Use an explicit `--seconds` for
+flights: the browser records the requested duration even after landing.
+
+For the same shot on Vulkan (Linux) or Metal (Mac), match the browser's
+land. The recorder defaults to seed 123 unless the scene or caller sets it.
+
+```sh
+tools/record scan-native.mp4 scan --size 640x360 -- \
+  --graphics-quality low --world-size 10 --terrain-resolution 1024
+```
+
+For lamps, replace `scan` with `caddy --clock 21.5 --seconds 2` in both
+commands and set `MOPPE_OPENING=none MOPPE_WEATHER=mist`. Repeat with
+`MOPPE_RIDE_CAMERA=front`. Compare consecutive frames at the edges of the
+lamps, and watch the scan through the click and first stride at normal speed.
+
 ## The build's particulars
 
 - Every object is compiled with `-fwasm-exceptions`. WebAssembly's own

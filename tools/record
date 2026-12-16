@@ -37,6 +37,7 @@
 #             sharp turns walking and running          (MOPPE_WALK=turn)
 #   forage    picking mushrooms                        (MOPPE_WALK=forage)
 #   point     click to walk, gather a mushroom and ride off-road
+#   scan      sweep the trailhead, aim and click to walk
 #   cruise    click from the grass onto the highway and follow the bends
 #   post      read a fingerpost and follow the paved road to Aspkrog
 #   sweep     leave cruise, drag a target across the heath, take the bars
@@ -91,6 +92,7 @@
 #                   'hold W 3' 'tap R' 'wait 2' 'look 200 0' 'tap T'
 #   --sheet         also write OUTPUT.png, a contact sheet of the video
 #   --window        record the game's own window rather than a hidden one
+#   --web           capture the local WebGPU build (docs/web.md)
 #
 # MOPPE_WALK_START_ONLY=1 keeps a scripted walk's starting place and
 # equipment while leaving the actual walk to --control. Combine with
@@ -105,7 +107,8 @@
 # 1080p on a laptop, and MOPPE_VIDEO_HEIGHT=1920 with --size 486x864 a
 # vertical 1080x1920.
 #
-# The environment passes through, so MOPPE_WEATHER=mist, MOPPE_SEED, a
+# Record seed 123 unless the scene, --seed or MOPPE_SEED selects another.
+# The environment passes through, so MOPPE_WEATHER=mist, a
 # scene's own switches (MOPPE_WALK_CAMERA=front) and the rest all apply.
 #
 #   tools/record /tmp/camp.mp4 camp
@@ -158,6 +161,7 @@ fps=30
 size=1280x720
 sheet=
 window=
+web=
 control=()
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -169,6 +173,7 @@ while [[ $# -gt 0 ]]; do
     --clock) export MOPPE_CLOCK=$2; shift 2 ;;
     --sheet) sheet=1; shift ;;
     --window) window=1; shift ;;
+    --web) web=1; shift ;;
     --control)
       shift
       while [[ $# -gt 0 && $1 != --* ]]; do
@@ -233,6 +238,30 @@ case $scene in
   turn) stage MOPPE_WALK=turn MOPPE_WALK_CAMERA=chase; : "${seconds:=20}" ;;
   forage) stage MOPPE_WALK=forage; : "${seconds:=25}" ;;
   point) stage MOPPE_POINT=reel MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_CLOCK=16.5; : "${seconds:=22}" ;;
+  scan)
+    stage MOPPE_POINT=1 MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_CLOCK=16
+    : "${seconds:=3}"
+    if [[ ${#control[@]} -eq 0 ]]; then
+      # A glance across the pulse, then a shorter correction and a hold.
+      # Sample at simulation rate, independent of the encoder's frame rate.
+      while IFS= read -r cue; do control+=("$cue"); done < <(
+        awk -v w="${size%x*}" -v h="${size#*x}" 'BEGIN {
+          x=.38; y=.64; point(); print "wait .15"; print "tap Q"
+          print "wait .18"; reach(.66,.43,32,-.05)
+          print "wait .23"; reach(.62,.45,12,.005)
+          print "wait .12"; print "press",x*w,y*h
+          print "wait .1"; print "release",x*w,y*h
+        }
+        function point() { print "point",x*w,y*h }
+        function reach(a,b,n,bow,  u,v,i,t,s) {
+          u=x; v=y
+          for (i=1;i<=n;i++) {
+            t=i/n; s=t*t*(3-2*t)
+            x=u+(a-u)*s; y=v+(b-v)*s+4*bow*s*(1-s)
+            print "wait .0166666666"; point()
+          }
+        }')
+    fi ;;
   cruise)
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
           MOPPE_DEMO_ROAD=1015 MOPPE_CLOCK=16
@@ -342,12 +371,18 @@ case $scene in
   *) echo "record: no scene called $scene" >&2; usage ;;
 esac
 
+# A fresh desktop otherwise picks the current second as its world seed.
+case " $* " in
+  *" --seed "*|*" --seed="*) ;;
+  *) set -- --seed "${MOPPE_SEED:-123}" "$@" ;;
+esac
+
 if [[ $(uname) == Darwin ]]; then
   game=$build_dir/moppe.app/Contents/MacOS/moppe
 else
   game=$build_dir/moppe
 fi
-if [[ ! -x $game ]]; then
+if [[ -z $web && ! -x $game ]]; then
   echo "record: moppe is not built; run cmake --build build first" >&2
   exit 1
 fi
@@ -375,7 +410,12 @@ gpu=
 for node in /dev/dri/renderD*; do
   [[ -e $node ]] && gpu=1
 done
-if [[ -z $window && $(uname) == Linux && -n $gpu ]] &&
+if [[ -n $web ]]; then
+  node "$root/tools/record-web.cjs" "$width" "$height" "$@" |
+    "$ffmpeg" -v error -y -f image2pipe -framerate "$fps" -i - \
+      -vf 'pad=ceil(iw/2)*2:ceil(ih/2)*2' -c:v libx264 -crf 18 \
+      -pix_fmt yuv420p -movflags +faststart "$output"
+elif [[ -z $window && $(uname) == Linux && -n $gpu ]] &&
    command -v gamescope >/dev/null
 then
   # gamescope and the X server it starts say a good deal; the game's own

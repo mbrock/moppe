@@ -154,7 +154,7 @@ namespace moppe::game {
       m_tags.clear ();
     }
     const ScanTag* pick (points_t x, points_t y) const;
-    bool marked (Machine machine) const;
+    const ScanTag* mark (Machine machine) const;
 
   private:
     Scan m_scan;

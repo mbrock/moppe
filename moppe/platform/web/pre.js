@@ -239,6 +239,13 @@
     for (const [name, value] of query)
       if (name.startsWith('MOPPE_'))
         ENV[name] = value;
+    if (ENV['MOPPE_VIDEO'] === 'canvas') {
+      if (!globalThis.moppeFrame) delete ENV['MOPPE_VIDEO'];
+      else if (globalThis.moppeControls) {
+        ENV['MOPPE_CONTROL_FILE'] = '/take.txt';
+        FS.writeFile('/take.txt', globalThis.moppeControls);
+      }
+    }
     addRunDependency('webgpu');
     acquireDevice().then(
       (device) => {

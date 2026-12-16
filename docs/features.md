@@ -217,6 +217,10 @@ build, test, and change the code; read this when working on a feature.
   Picks reach 55 m from the camera. Detours use local collision and
   terrain samples, so a tight turn, a bog or a steep slope may still
   need manual steering. See [Adventure view](adventure.md).
+  `tools/record OUT.mp4 scan` starts in `MOPPE_POINT=1`, taps Q, sweeps
+  across the bike, corrects the aim and clicks to walk. `--control`
+  replaces that gesture. See [WebGPU capture](web.md#matching-native-captures)
+  for matching Vulkan, Metal and browser takes.
   `tools/record OUT.mp4 point` stages the hiker and motocross near
   a mushroom patch. `tools/record OUT.mp4 cruise` clicks from the
   verge onto the bus loop. Set `MOPPE_CRUISE_MACHINE` to the name of
@@ -873,7 +877,8 @@ build, test, and change the code; read this when working on a feature.
   sailcloth and aluminium on the glider.
 - Road lights follow the driver, including the autopilot. Steering past
   46% flashes the corresponding indicators for another 1.2 seconds after
-  straightening. Holding reverse first lights the brakes at speed, then
+  straightening. A steering correction can switch sides only between
+  flashes. Holding reverse first lights the brakes at speed, then
   the white lamps as reverse engages. Companions share the lit signals.
   Buses signal into and out of stops. At night, drivers dip from 84 m to
   39 m when they see another vehicle ahead within 155 m, including over
