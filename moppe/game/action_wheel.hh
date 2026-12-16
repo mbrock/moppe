@@ -23,6 +23,8 @@ namespace moppe::game {
       controls,
       quit,
       new_world,
+      mushroom,
+      egg,
       back
     } kind;
     Machine machine = Machine::bike;
@@ -33,7 +35,13 @@ namespace moppe::game {
 
   class ActionWheel {
   public:
-    enum Page { road, work, travel, gear, menu, guide, confirm };
+    enum Page { road, work, travel, gear, menu, guide, confirm, interact };
+    void offer (WheelAction choice) {
+      *this = {};
+      m_open = true;
+      m_page = interact;
+      m_choice = choice;
+    }
     struct Layout {
       points_t x, y, radius;
       points_t tab_x (int i) const {
@@ -131,6 +139,7 @@ namespace moppe::game {
     bool m_pad = false;
     Destinations m_available;
     WheelAction::Kind m_gear = WheelAction::skates;
+    WheelAction m_choice = WheelAction::back;
     bool m_armed = false;
     Page m_page = road;
     int m_index = 0;

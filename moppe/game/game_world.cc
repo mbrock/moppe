@@ -826,6 +826,8 @@ namespace moppe {
         }
         session ().settle_camera (surface ());
       }
+      if (m_point.reel)
+        stage_point_reel ();
       // If a demo or walk staged the subject far from spawn (e.g. airfield or
       // LC-39A), prime & upload the fine terrain tiles around the subject so
       // its graded earthwork pad renders at full 4x precision from frame 1.

@@ -193,6 +193,8 @@ namespace moppe {
       {
         MOPPE_PROFILE_ZONE ("frame.hud");
         m_heads_up.draw (r, hud_world (), m_opening, frame);
+        if (m_point.enabled)
+          draw_pointer (r, frame.camera);
       }
       {
         MOPPE_PROFILE_ZONE ("frame.end");

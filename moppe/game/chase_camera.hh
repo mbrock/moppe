@@ -6,6 +6,9 @@
 #include <moppe/map/surface.hh>
 
 namespace moppe {
+  namespace mov {
+    class TrunkField;
+  }
   namespace game {
     // The chase camera from gfx::ThirdPersonCamera, GL-free: instead
     // of realize()-ing onto the GL matrix stack it hands out a view
@@ -73,6 +76,7 @@ namespace moppe {
       // pivot and the camera, at once, and lets it out again gently over
       // `dt`; a camera that cannot come any closer lifts clear instead.
       void limit (const map::SurfaceGeometry& surface, seconds_t dt = 0 * u::s);
+      void keep_clear (const mov::TrunkField& obstacles);
 
       // Lifts a placed camera clear of the ground and of any ridge
       // between it and what it looks at, without moving it otherwise.

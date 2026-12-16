@@ -26,6 +26,11 @@ namespace moppe {
           m_capture (options.screenshot_path),
           m_record_key (options.record_key), m_ready (false) {
       m_pending_multiplayer = options.multiplayer;
+      if (const char* mode = moppe::environment ("MOPPE_POINT")) {
+        m_point.reel = std::string_view (mode) == "reel";
+        m_point.enabled = m_point.reel || std::string_view (mode) == "1";
+        m_pointer_free = m_point.enabled;
+      }
     }
 
     MoppeGame::~MoppeGame () {
@@ -114,6 +119,8 @@ namespace moppe {
 
     void
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
+      m_point.x = x;
+      m_point.y = y;
       if (dx != points_t {} || dy != points_t {})
         m_heads_up.using_gamepad = false;
       if (m_ready && m_heads_up.multiplayer_open) {
@@ -292,6 +299,15 @@ namespace moppe {
       }
       if (m_heads_up.map.search)
         return;
+      if (down && m_ready && pointing ()) {
+        m_point.x = x;
+        m_point.y = y;
+        if (button == platform::PointerButton::Primary)
+          point_click ();
+        else if (button == platform::PointerButton::Secondary)
+          m_point.path.clear ();
+        return;
+      }
       if (m_ready && !logic ().m_game_over && !m_opening.active () &&
           m_renderer && m_heads_up.map.open () &&
           button == platform::PointerButton::Primary) {
@@ -622,6 +638,8 @@ namespace moppe {
       m_mushrooms.follow (logic ().m_basket);
       const AnimalGround animals = m_places.animal_ground (world_ground ());
       const Surroundings around = surroundings (&animals);
+      if (m_point.enabled)
+        follow_point (input, dt, around);
       // Ours bump into the other player's machines and into the buses.
       std::vector<MachineBody> strangers = m_company.strangers;
       for (const BusPose& bus : m_places.bus.where (bus_time (logic ())))
@@ -757,6 +775,8 @@ namespace moppe {
         }
       }
 
+      if (session ().orbit && logic ().m_cam_mode == CAM_CHASE)
+        session ().camera ().keep_clear (m_trunk_field);
       m_capture_camera.override_camera (session (), world_ground (), dt);
       // Whichever camera is in use keeps to the subject's side of the
       // water, under it with a diver and over it otherwise.
@@ -916,7 +936,14 @@ namespace moppe {
       sync_pointer_capture ();
       if (!action)
         return;
+      if (m_heads_up.wheel.page () == ActionWheel::interact) {
+        if (action->kind != WheelAction::back && m_point.target)
+          point_route ();
+        return;
+      }
       switch (action->kind) {
+      case WheelAction::mushroom:
+      case WheelAction::egg:
       case WheelAction::resume:
       case WheelAction::controls:
       case WheelAction::back:
@@ -985,7 +1012,8 @@ namespace moppe {
       using platform::Key;
       auto& wheel = m_heads_up.wheel;
       wheel.controller (pad);
-      const bool gear = wheel.page () == ActionWheel::gear;
+      const bool gear = wheel.page () == ActionWheel::gear ||
+                        wheel.page () == ActionWheel::interact;
       if (wheel.menu_open ()) {
         if (wheel.page () == ActionWheel::menu &&
             (k == Key::J || (pad && k == Key::Tab))) {
@@ -1712,6 +1740,7 @@ namespace moppe {
       m_way_back.stop ();
       session ().clear_controls ();
       m_live_input.clear ();
+      m_point = { .enabled = m_point.enabled, .reel = m_point.reel };
       m_ready = false;
       m_skip_cinematic_requested = false;
       m_opening.forget ();

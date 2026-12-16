@@ -35,6 +35,7 @@
 #   turn      looking round standing, stepping round, a quick spin, and
 #             sharp turns walking and running          (MOPPE_WALK=turn)
 #   forage    picking mushrooms                        (MOPPE_WALK=forage)
+#   point     click to walk, gather a mushroom and ride off-road
 #   supper    picking three, frying them on a fire, and eating
 #                                                      (MOPPE_WALK=supper)
 #   eggs      three eggs from a barn's nest boxes, out through its doors,
@@ -212,6 +213,7 @@ case $scene in
   swim) stage MOPPE_WALK=swim MOPPE_WALK_CAMERA=side; : "${seconds:=23}" ;;
   turn) stage MOPPE_WALK=turn MOPPE_WALK_CAMERA=chase; : "${seconds:=20}" ;;
   forage) stage MOPPE_WALK=forage; : "${seconds:=25}" ;;
+  point) stage MOPPE_POINT=reel MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_CLOCK=16.5; : "${seconds:=22}" ;;
   animals) stage MOPPE_WALK=animals MOPPE_ANIMAL_CAMERA=6; : "${seconds:=36}" ;;
   supper) stage MOPPE_WALK=supper; : "${seconds:=50}" ;;
   eggs) stage MOPPE_WALK=eggs; : "${seconds:=45}" ;;

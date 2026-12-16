@@ -250,7 +250,9 @@ namespace moppe::game {
                             const map::SurfaceGeometry& terrain,
                             const InputFrame& input) {
       const RoadHelp help =
-        road_help (session, terrain, input.turn, input.drive);
+        input.following_path
+          ? RoadHelp { input.turn, input.drive }
+          : road_help (session, terrain, input.turn, input.drive);
       // The helicopter climbs on what boosts the bike and descends on
       // what runs on foot (or the held deploy key, a controller's A).
       const proportion_t climb = input.boost;

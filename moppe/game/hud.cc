@@ -331,6 +331,23 @@ namespace moppe {
           outlines.push_back (pen.close ());
         };
         switch (kind) {
+        case WheelAction::mushroom: {
+          Pen cap ({ -12, 1 });
+          cap.bend ({ -10, -10 }, { 0, -10 });
+          cap.bend ({ 10, -10 }, { 12, 1 });
+          outlines.push_back (cap.close ());
+          add ({ { -2, 2 }, { 2, 2 }, { 4, 10 }, { -4, 10 } });
+          break;
+        }
+        case WheelAction::egg: {
+          Pen shell ({ 0, -11 });
+          shell.bend ({ 7, -10 }, { 8, 3 });
+          shell.bend ({ 8, 11 }, { 0, 11 });
+          shell.bend ({ -8, 11 }, { -8, 3 });
+          shell.bend ({ -7, -10 }, { 0, -11 });
+          outlines.push_back (shell.close ());
+          break;
+        }
         case WheelAction::skis: {
           // A pair seen from the side with upturned shovels and a pole.
           for (const auto dy : { -7.f, -.5f }) {
@@ -3447,6 +3464,7 @@ namespace moppe {
       constexpr DisplayColor paper (.96f, .955f, .88f);
       constexpr DisplayColor sun (1.f, .755f, .255f);
       const bool gear = wheel.page () == ActionWheel::gear;
+      const bool interact = wheel.page () == ActionWheel::interact;
       const bool menu = wheel.menu_open ();
       const bool confirm = wheel.page () == ActionWheel::confirm;
       const bool tabs = wheel.fleet ();
@@ -3591,7 +3609,11 @@ namespace moppe {
         menu_label (text,
                     cx,
                     cy - .118f * r,
-                    gear      ? "EQUIPMENT"
+                    interact
+                      ? (selected.kind == WheelAction::vehicle ? "GET ON"
+                         : selected.kind == WheelAction::back  ? "CANCEL"
+                                                               : "PICK UP")
+                    : gear    ? "EQUIPMENT"
                     : transit ? "VISIT"
                               : "RIDE",
                     .055f * r,
@@ -3623,18 +3645,18 @@ namespace moppe {
       const auto hint = [&] (std::string key, std::string verb) {
         return std::pair { key, verb };
       };
-      const std::array hints { hint (pad    ? "LS"
-                                     : menu ? "WASD"
-                                     : gear ? "A/D"
-                                            : "W/S",
+      const std::array hints { hint (pad                ? "LS"
+                                     : menu             ? "WASD"
+                                     : gear || interact ? "A/D"
+                                                        : "W/S",
                                      "Choose"),
                                main ? hint (pad ? "X" : "J", "Multiplayer")
                                     : hint (pad ? "LB/RB" : "A/D", "Group"),
                                hint (pad ? "A" : "Space",
-                                     menu      ? "Select"
-                                     : gear    ? "Equip"
-                                     : transit ? "Visit"
-                                               : "Ride"),
+                                     menu || interact ? "Select"
+                                     : gear           ? "Equip"
+                                     : transit        ? "Visit"
+                                                      : "Ride"),
                                hint (pad ? "B" : "Esc", "Back") };
       TextStyle words = prompt_words (opaque);
       words.size = std::min (15.f, points_value (r) * .078f);
