@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The local Moppe field station. Run tools/campaign/serve on the host.
 
-Only a visit refreshes upstream and Amp. No scheduler, remote changes to the
-checkout, or project data in the tracked tree. Write the current briefing to
+A visit refreshes upstream, Amp and the two public versions. The current
+briefing and its media live outside the tracked tree. Write the briefing to
 screenshots/run-campaign/state.json and its captures under media/ beside it.
 """
 
@@ -15,9 +15,11 @@ import re
 import subprocess
 import threading
 import time
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+from urllib.request import urlopen
 
 APP = Path(__file__).resolve().parent
 ROOT = APP.parent.parent
@@ -103,6 +105,27 @@ def revision(authored):
                 commits=other + local + amp)
 
 
+
+def published():
+    """Only name a version we could read at its public address."""
+    result = {}
+    endpoints = (
+        ("web", "https://mbrock.github.io/moppe/play/version.json?check="
+         + str(time.time_ns()), "commit", r"[a-f0-9]{40}"),
+        ("desktop", "https://api.github.com/repos/mbrock/moppe/releases/latest",
+         "tag_name", r"v[0-9]+\.[0-9]+\.[0-9]+"),
+    )
+    for key, url, field, pattern in endpoints:
+        try:
+            with urlopen(url, timeout=6) as response:
+                value = json.loads(response.read(256 * 1024))[field]
+            if re.fullmatch(pattern, value):
+                result[key] = value[:8] if key == "web" else value
+        except (OSError, HTTPException, ValueError, KeyError, TypeError):
+            pass
+    return result
+
+
 class Feed:
     """Slow network refreshes never block the page, the film or a git build."""
 
@@ -112,6 +135,7 @@ class Feed:
         self.last = self.local = float("-inf")
         self.git = dict(branch="", head="", commits=[], ahead=None, behind=None)
         self.network = dict(offline=False, checked=None)
+        self.builds = {}
         self.amp = dict(status="Checking", threads=[], detail="Reading Amp.")
 
     def refresh(self):
@@ -131,6 +155,7 @@ class Feed:
                     ValueError, AttributeError):
                 self.amp = dict(self.amp, status="Unavailable",
                                 detail="Amp could not be reached.")
+            self.builds = published()
         finally:
             with self.lock:
                 self.pending = False
@@ -153,7 +178,8 @@ class Feed:
                     self.git = revision(authored)
                 except (OSError, subprocess.SubprocessError, ValueError):
                     self.git = dict(self.git, offline=True)
-            state.update(git={**self.network, **self.git}, amp=self.amp)
+            state.update(git={**self.network, **self.git}, amp=self.amp,
+                         published=self.builds)
         return json.dumps(state, ensure_ascii=False).encode("utf-8")
 
 

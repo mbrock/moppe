@@ -163,6 +163,30 @@ main > *, section, .viewer, .line > *, .legend > * { min-width: 0; }
   max-width: 66ch;
 }
 
+.builds {
+  margin-top: 11px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+}
+.builds a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  gap: 6px;
+  color: var(--mint);
+  font-size: 15px;
+  font-weight: 600;
+}
+.builds a:hover { color: var(--paper); }
+.builds svg { width: 18px; height: 18px; }
+.builds code { font-weight: 400; }
+@media (max-width: 425px) {
+  .builds { gap: 0 14px; }
+  .builds a { font-size: 14px; gap: 4px; }
+  .builds code { font-size: 11px; }
+}
+
 /* The player stays mounted, including when the same view fills the window. */
 #gallery { margin-top: 23px; }
 .screen {

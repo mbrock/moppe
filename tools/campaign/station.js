@@ -311,6 +311,8 @@ gallery.addEventListener('keydown', e => {
 function render(data) {
   write($('#headline'), data.headline || 'Moppe');
   write($('#now'), data.now);
+  write($('#web-build'), data.published?.web ?? '');
+  write($('#desktop-build'), data.published?.desktop ?? '');
   stamp($('#updated'), data.updated, 'Updated ');
   write($('#goal'), data.goal);
   $('#goal-title').hidden = !data.goal;
