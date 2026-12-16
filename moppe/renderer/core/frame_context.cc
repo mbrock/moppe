@@ -200,7 +200,10 @@ namespace moppe::nhal::core {
           lanes (position_value (light.source), meters_value (light.reach)));
         data.push_back (
           lanes (direction_value (light.axis), float (light.shape)));
-        data.push_back (linear (light.color));
+        auto colour = linear (light.color);
+        for (int i = 0; i < 3; ++i)
+          colour[i] *= light.intensity.numerical_value_in (one);
+        data.push_back (colour);
       }
     const auto end = data.size ();
     // Count then fill, with the same conservative sphere bounds both times.

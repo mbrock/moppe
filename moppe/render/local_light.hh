@@ -10,5 +10,8 @@ namespace moppe::render {
     meters_t reach;
     DisplayColor color;
     enum class Shape { spill, dipped, full } shape;
+    // Linear light reaching the ground and air, independent of how
+    // bright the lamp face appears directly to the eye.
+    scale_factor_t intensity = 1.f * scale_factor[one];
   };
 }

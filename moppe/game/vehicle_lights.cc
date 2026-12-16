@@ -14,6 +14,8 @@
 #include <moppe/game/timber_truck_model.hh>
 #include <moppe/game/tractor_model.hh>
 
+#include <algorithm>
+
 namespace moppe::game {
   namespace traffic {
     using Shape = render::LocalLight::Shape;
@@ -128,6 +130,22 @@ namespace moppe::game {
       const auto& signals = d.signals;
       const DisplayColor amber (1.65f, .78f, .08f);
       const DisplayColor white (1.f, .96f, .88f);
+      // In daylight a brake lens stays bright, while its reflection
+      // almost disappears on dry tarmac. Keep some throw through damp
+      // air. Use the same exposure for a driver's lamps and a peer's.
+      const auto day =
+        std::clamp (lighting.daylight.numerical_value_in (one), 0.f, 1.f);
+      const auto weather =
+        std::clamp (lighting.mist.numerical_value_in (one) +
+                      .36f * lighting.rain.numerical_value_in (one),
+                    0.f,
+                    1.f);
+      const auto reflected = [&] (Shape shape) {
+        const auto sunlit = shape == Shape::spill ? .025f : .042f;
+        const auto floor = sunlit + .084f * weather;
+        return (floor + (1.f - floor) * (1.f - day) * (1.f - day)) *
+               scale_factor[one];
+      };
       const bool single = x_of (l.tail) == meters_t {};
       for (int side : { 1, -1 }) {
         auto add = [&] (bool front,
@@ -145,7 +163,8 @@ namespace moppe::game {
               unit_direction (frame.transform_vector (Vec3 (0, 0, direction))),
               reach,
               color,
-              shape });
+              shape,
+              reflected (shape) });
         };
         if (l.on && (side == 1 || x_of (l.head) != meters_t {}))
           add (true,
