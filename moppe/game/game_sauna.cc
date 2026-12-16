@@ -752,6 +752,35 @@ namespace moppe::game {
         choose_sauna (act);
       if (room.quicken)
         input.drive = .83f * control_signal[one];
+      // In a two-player take the first arrival notices the second
+      // settling in. Send ordinary gaze input so both cameras see it.
+      if (room.on_porch && room.seated) {
+        const auto& seat = logic ().m_camp;
+        const bool left =
+          seat.place_rest.transfer == PlaceRest::Transfer::left_chair;
+        const auto& other = sauna_chairs ()[left ? 1 : 0];
+        const bool together = chair_taken (
+          hut.world (other.cushion), places_period (), m_company.snapshots ());
+        const auto age = seconds_value (
+          seconds_between (logic ().m_total_time, seat.rest_time));
+        const auto q = age - (left ? 2.45f : 2.35f);
+        const auto turn =
+          together
+            ? smoothstep (0, 1.16f, q) -
+                smoothstep (left ? 3.28f : 4.65f, left ? 4.53f : 5.57f, q)
+            : 0.f;
+        const auto nod =
+          smoothstep (1.36f, 1.86f, q) - smoothstep (1.86f, 2.5f, q);
+        const auto toward = left ? -1.f : 1.f;
+        const auto desired = toward * (1.24f * turn - .13f) * u::rad;
+        const auto pitch =
+          (.046f - turn * (.08f + .212f * nod)) * inclination[u::rad];
+        const auto ease =
+          smoothstep (0.f, 1.f, age) * std::min (1.f, 8.f * seconds_value (dt));
+        input.look_yaw = (desired - seat.gaze_yaw) * ease;
+        input.look_pitch =
+          (pitch - seat.gaze_pitch).numerical_value_in (u::rad) * ease * u::rad;
+      }
       const auto t = seconds_value (room.visit);
       if (before != room.beat || int (t * 60) % 120 == 1 ||
           room.splash == seconds_t {})
