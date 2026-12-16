@@ -424,7 +424,7 @@
                                (swizzle previous-camera-position :xyz))
                             raised) 1.0)))))
 
-(define-shader boulders-fragment
+(define-surface-fragment boulders-fragment
     (:stage :fragment
      :inputs ((relative :vec3 :location 0)
               (albedo :vec3 :location 1 :interpolation :flat)
@@ -628,11 +628,15 @@
     (set-output color (vec4 (hazed shaded world-position eye fog-color
                                    (swizzle sky-sun :xyz) relief)
                             1.0))
-    (set-output motion (- (clip-uv then) (clip-uv here)))))
+    (surface-motion (- (clip-uv then) (clip-uv here))
+                    surface n (mix 0.81 0.39 wet-collar))))
 
 (define-shader-program boulders
   :vertex boulders-vertex
   :fragment boulders-fragment)
+(define-shader-program boulders-guided
+  :vertex boulders-vertex
+  :fragment boulders-fragment-guided)
 
 (define-shader boulders-shadow-vertex
     (:stage :vertex

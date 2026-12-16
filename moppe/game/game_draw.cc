@@ -7,6 +7,8 @@
 #include <moppe/game/fishing.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/garage_slab.hh>
+#include <moppe/game/grass_floors.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/special_vehicles_render.hh>
@@ -135,7 +137,7 @@ namespace moppe {
                                         const render::ShadowCascade& cascade) {
       MOPPE_PROFILE_ZONE ("frame.casters");
       m_caster_dl.clear ();
-      r.begin_shadow_casters ();
+      auto* trunks = r.begin_shadow_casters ();
       if (logic ().m_on_moon) {
         m_lunar_realm.cast_shadows (r, frame.camera.position);
         cast_nasa_shuttle_only (
@@ -143,6 +145,18 @@ namespace moppe {
         r.end_shadow_casters ();
         return;
       }
+      if (trunks)
+        m_trunk_field.visit (
+          frame.camera.position,
+          render::TrunkCasters::trunk_reach,
+          [trunks] (const mov::Trunk& tree) {
+            if (tree.tree_index != mov::Trunk::no_tree)
+              trunks->trunk (tree.root,
+                             tree.axis,
+                             tree.height,
+                             tree.radius,
+                             static_cast<render::ForestSpecies> (tree.species));
+          });
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
       m_places.city.draw (r, frame.camera.position);
@@ -579,169 +593,89 @@ namespace moppe {
         .interaction_position = frame.hud.subject_position,
         .interaction_radius = interaction_radius
       };
-      // The two undergrowth masks cover a slab and a trodden yard.
-      // Favour floors in the shot. At the trailhead the camera can
-      // back into the fire station while looking at the garage.
-      const auto gaze = direction_value (frame.camera.frame_forward);
       const auto eye = plan (frame.camera.position);
-      const plan_extent_t period = m_places.layout.period;
-      const auto subject =
-        terrain::torus_offset (eye, plan (frame.hud.subject_position), period);
-      const auto focus = length (subject) < 36.f * u::m ? eye + subject : eye;
-      meters_t nearest[2] = { 150.0f * u::m, 150.0f * u::m };
-      const auto clear_bare_rect = [&] (const position_t& b_at,
-                                        const direction_t& b_fwd,
-                                        meters_t hx,
-                                        meters_t hz,
-                                        bool yard,
-                                        meters_t yard_margin = 0.0f * u::m,
-                                        meters_t yard_shift = 0.95f * u::m) {
-        const meters_t sx =
-          terrain::whole_periods (meters_value (x_of (eye) - x_of (b_at)),
-                                  meters_value (x_of (period))) *
-          u::m;
-        const meters_t sz =
-          terrain::whole_periods (meters_value (z_of (eye) - z_of (b_at)),
-                                  meters_value (z_of (period))) *
-          u::m;
-        const position_t at = b_at + quantity_cast<isq::position_vector> (
-                                       displacement (sx, 0.0f * u::m, sz));
-        const direction_t flat_fwd = [&] {
-          const Vec3& raw = direction_value (b_fwd);
-          const Vec3 flat (raw[0], 0.0f, raw[2]);
-          return length2 (flat) > 1e-6f ? unit_direction (normalized (flat))
-                                        : unit_direction (Vec3 (0, 0, 1));
-        }();
-        const direction_t along_dir = unit_direction (Vec3 (
-          direction_value (flat_fwd)[2], 0.0f, -direction_value (flat_fwd)[0]));
-        const auto offset = focus - plan (at);
-        const meters_t along_x =
-          abs (x_of (offset) * direction_value (flat_fwd)[2] -
-               z_of (offset) * direction_value (flat_fwd)[0]);
-        const meters_t along_z =
-          abs (x_of (offset) * direction_value (flat_fwd)[0] +
-               z_of (offset) * direction_value (flat_fwd)[2] -
-               (yard ? yard_shift : 0.0f * u::m));
-        const meters_t d = hypot (std::max (0.0f * u::m, along_x - hx),
-                                  std::max (0.0f * u::m, along_z - hz));
-        if (d >= nearest[yard])
-          return;
-        const auto ahead = -x_of (offset) * gaze[0] - z_of (offset) * gaze[2];
-        const auto score =
-          d + std::min (d * 4.f, std::max (meters_t {}, -2.f * ahead));
-        if (score >= nearest[yard])
-          return;
-        nearest[yard] = score;
-        if (yard) {
-          undergrowth.yard_centre = at + quantity_cast<isq::position_vector> (
-                                           along (flat_fwd, yard_shift));
-          undergrowth.yard_along = along_dir;
-          undergrowth.yard_half_x = hx;
-          undergrowth.yard_half_z = hz;
-          undergrowth.yard_margin = yard_margin;
-        } else {
-          undergrowth.bare_centre = at;
-          undergrowth.bare_along = along_dir;
-          undergrowth.bare_half_x = hx;
-          undergrowth.bare_half_z = hz;
-        }
-      };
+      GrassFloors floors (
+        undergrowth, frame.camera.position, m_places.layout.period);
       const auto stations = m_places.rail.stops ();
       for (std::size_t i = 0; i < stations.size (); ++i) {
         const auto& stop = stations[i];
         const bool city = i % 2 == 0;
-        clear_bare_rect (m_places.rail.point (stop.along),
-                         stop.forward,
-                         (city ? 145.0f : 11.0f) * u::m,
-                         (city ? 155.0f : 26.0f) * u::m,
-                         false);
+        floors.add (m_places.rail.point (stop.along),
+                    stop.forward,
+                    (city ? 145.0f : 11.0f) * u::m,
+                    (city ? 155.0f : 26.0f) * u::m);
       }
       for (const Farm& farm : m_places.layout.farms)
         for (const Building& b : farm.buildings) {
           if (farm.ruined || b.kind == Building::Kind::mill)
             continue;
           if (b.kind == Building::Kind::barn)
-            clear_bare_rect (b.at,
-                             b.forward,
-                             6.15f * u::m,
-                             5.1f * u::m,
-                             true,
-                             (farm.kept ? 9.0f : 0.0f) * u::m);
+            floors.add (b.at,
+                        b.forward,
+                        6.15f * u::m,
+                        5.1f * u::m,
+                        (farm.kept ? 9.0f : 0.0f) * u::m,
+                        .95f * u::m);
           else
-            clear_bare_rect (
-              b.at, b.forward, 3.75f * u::m, 2.75f * u::m, false);
+            floors.add (b.at, b.forward, 3.75f * u::m, 2.75f * u::m);
         }
       if (m_places.base.garage.valid)
-        clear_bare_rect (m_places.base.garage.at,
-                         m_places.base.garage.forward,
-                         garage_half_width + 0.5f * u::m,
-                         garage_half_depth + 3.8f * u::m,
-                         true,
-                         7.5f * u::m);
+        floors.add (m_places.base.garage.at,
+                    m_places.base.garage.forward,
+                    garage_half_width + 0.5f * u::m,
+                    garage_half_depth + 3.8f * u::m,
+                    7.5f * u::m,
+                    .95f * u::m);
       if (m_places.base.house.valid)
-        clear_bare_rect (m_places.base.house.building.at,
-                         m_places.base.house.building.forward,
-                         3.75f * u::m,
-                         2.75f * u::m,
-                         false);
+        floors.add (m_places.base.house.building.at,
+                    m_places.base.house.building.forward,
+                    3.75f * u::m,
+                    2.75f * u::m);
       if (m_places.base.helipad.valid)
-        clear_bare_rect (m_places.base.helipad.at,
-                         m_places.base.helipad.forward,
-                         m_places.base.helipad.radius + 0.4f * u::m,
-                         m_places.base.helipad.radius + 0.4f * u::m,
-                         false);
+        floors.add (m_places.base.helipad.at,
+                    m_places.base.helipad.forward,
+                    m_places.base.helipad.radius + 0.4f * u::m,
+                    m_places.base.helipad.radius + 0.4f * u::m);
       if (m_places.base.runway.valid) {
         const RunwayPlan& rw = m_places.base.runway;
         const position_t middle =
           rw.start + quantity_cast<isq::position_vector> (
                        along (rw.forward, rw.length / 2));
-        clear_bare_rect (middle,
-                         rw.forward,
-                         rw.half_width + 0.7f * u::m,
-                         rw.length / 2,
-                         false);
+        floors.add (
+          middle, rw.forward, rw.half_width + 0.7f * u::m, rw.length / 2);
       }
       if (m_places.base.vehicle_garage.valid) {
         const auto& vg = m_places.base.vehicle_garage;
-        const position_t pad_mid =
-          vg.at + quantity_cast<isq::position_vector> (
-                    along (vg.forward, 0.5f * vehicle_garage_apron_depth));
-        clear_bare_rect (pad_mid,
-                         vg.forward,
-                         vehicle_garage_half_width + 2.4f * u::m,
-                         vehicle_garage_half_depth +
-                           0.5f * vehicle_garage_apron_depth + 1.2f * u::m,
-                         true,
-                         2.0f * u::m,
-                         0.0f * u::m);
+        const auto f = direction_value (vg.forward);
+        const auto side = unit_direction (Vec3 (f[2], 0.f, -f[0]));
+        const auto centre = vg.at + quantity_cast<isq::position_vector> (
+                                      along (side, garage_slab::centre_x));
+        floors.add (centre,
+                    vg.forward,
+                    garage_slab::half_x + 1.f * u::m,
+                    garage_slab::half_z + 1.f * u::m,
+                    2.f * u::m,
+                    garage_slab::centre_z);
       }
       if (m_places.base.launch_site.valid) {
         const auto& ls = m_places.base.launch_site;
-        clear_bare_rect (ls.at,
-                         ls.forward,
-                         ls.half_extent + 0.8f * u::m,
-                         ls.half_extent + 0.8f * u::m,
-                         false);
+        floors.add (ls.at,
+                    ls.forward,
+                    ls.half_extent + 0.8f * u::m,
+                    ls.half_extent + 0.8f * u::m);
       }
       if (m_places.base.nasa_site.valid) {
         const auto& ns = m_places.base.nasa_site;
-        clear_bare_rect (ns.at,
-                         ns.forward,
-                         ns.half_extent + 0.8f * u::m,
-                         ns.half_extent + 0.8f * u::m,
-                         true,
-                         1.8f * u::m,
-                         0.0f * u::m);
+        floors.add (ns.at,
+                    ns.forward,
+                    ns.half_extent + 0.8f * u::m,
+                    ns.half_extent + 0.8f * u::m,
+                    1.8f * u::m);
       }
       for (const auto& prop : m_places.convivial.props)
         if (prop.kind == ConvivialPropKind::Garden)
-          clear_bare_rect (prop.at,
-                           prop.forward,
-                           3.55f * u::m,
-                           3.55f * u::m,
-                           true,
-                           0.35f * u::m,
-                           0 * u::m);
+          floors.add (
+            prop.at, prop.forward, 3.55f * u::m, 3.55f * u::m, 0.35f * u::m);
       // Never let a patch of fern or tall grass stick through the pan.
       // Keep the building masks independent of this small clearing.
       meters_t nearest_fire = undergrowth.reach;
@@ -765,7 +699,8 @@ namespace moppe {
       // Fieldstone plinths can be half buried on one side and fully
       // exposed on the other. Use their real plan and sample the height
       // of the receiving pixel, so the shade follows the slope.
-      void nearby_footings (render::GtaoParams& ao,
+      void nearby_footings (render::OpaqueLighting& ao,
+                            const position_t& eye,
                             const PlacesPlan& places,
                             const TrailheadBasePlan& base) {
         const auto add = [&] (const position_t& at,
@@ -774,10 +709,10 @@ namespace moppe {
                               meters_t hd,
                               proportion_t shade) {
           constexpr meters_t reach = 58.f * u::m;
-          const auto offset = terrain::torus_offset (
-            plan (ao.camera_pos), plan (at), places.period);
-          const displacement_t centre = displacement (
-            x_of (offset), y_of (at) - y_of (ao.camera_pos), z_of (offset));
+          const auto offset =
+            terrain::torus_offset (plan (eye), plan (at), places.period);
+          const displacement_t centre =
+            displacement (x_of (offset), y_of (at) - y_of (eye), z_of (offset));
           const square_meters_t d2 = dot (centre, centre);
           if (d2 >= reach * reach)
             return;
@@ -823,52 +758,23 @@ namespace moppe {
                vehicle_garage_half_depth,
                .72f * proportion[one]);
       }
-
-      struct PostBasis {
-        direction_t forward;
-        Vec3 right_span;
-        Vec3 up_span;
-      };
-
-      PostBasis post_basis (const FrameCamera& camera) {
-        const Mat4& view = camera.view;
-        const direction_t right = unit_direction (
-          Vec3 (view.at (0, 0), view.at (1, 0), view.at (2, 0)));
-        const direction_t up = unit_direction (
-          Vec3 (view.at (0, 1), view.at (1, 1), view.at (2, 1)));
-        const direction_t forward = unit_direction (
-          Vec3 (-view.at (0, 2), -view.at (1, 2), -view.at (2, 2)));
-        const scale_factor_t half_tangent =
-          tan (camera.field_of_view * 0.5f) * scale_factor[one];
-        return {
-          .forward = forward,
-          .right_span =
-            direction_value (right) * (half_tangent.numerical_value_in (one) *
-                                       camera.aspect.numerical_value_in (one)),
-          .up_span =
-            direction_value (up) * half_tangent.numerical_value_in (one),
-        };
-      }
     }
 
-    void MoppeGame::apply_scene_occlusion (render::Renderer& r,
-                                           const FrameView& frame) {
+    void MoppeGame::light_opaque_scene (render::Renderer& r,
+                                        const FrameView& frame) {
       // Ambient occlusion runs on the opaque scene before translucent
       // water, glass, wakes, glows, and rain blend over it, so background
       // depth creases never darken translucent surfaces in front of them.
       if (frame.visibility.underwater)
         return;
-      const PostBasis basis = post_basis (frame.camera);
-      render::GtaoParams ao {
-        .camera_pos = frame.camera.position,
-        .forward = basis.forward,
-        .right_span = basis.right_span,
-        .up_span = basis.up_span,
+      render::OpaqueLighting lighting {
         .far_plane = frame.camera.far_plane,
+        .use_terrain = !logic ().m_on_moon,
       };
-      if (!logic ().m_on_moon)
-        nearby_footings (ao, m_places.layout, m_places.base);
-      r.apply_gtao (ao);
+      if (lighting.use_terrain)
+        nearby_footings (
+          lighting, frame.camera.position, m_places.layout, m_places.base);
+      r.light_opaque_scene (lighting);
     }
 
     void MoppeGame::draw_actor_glows (render::Renderer& r,
@@ -948,6 +854,7 @@ namespace moppe {
         frame,
         PlayerGlowState {
           .owner_slot = 0,
+          .driven = driven_machine (actors.active_mode),
           .show_bike_flames =
             visibility.vehicle_effects &&
             !(helmet && actors.active_mode == Doing::driving (Machine::bike)),
@@ -1065,12 +972,7 @@ namespace moppe {
         direction_value (frame.lighting.sun_direction)[1] > 0.02f;
       if (!logic ().m_on_moon && !visibility.underwater &&
           (sun_up || !frame.lighting.lights.empty ())) {
-        const PostBasis basis = post_basis (frame.camera);
         r.apply_light_shafts ({
-          .camera_pos = frame.camera.position,
-          .forward = basis.forward,
-          .right_span = basis.right_span,
-          .up_span = basis.up_span,
           .sun_dir = frame.lighting.sun_direction,
           .sun_color = frame.lighting.sun_diffuse,
           .strength = (sun_up ? 0.55f : 0.f) * one,

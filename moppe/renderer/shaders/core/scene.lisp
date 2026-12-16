@@ -211,7 +211,34 @@
          (dv (/ tv (max (sqrt (dot tv tv)) 0.00000001))))
     (normalize (- (- n (* du (swizzle slopes :x))) (* dv (swizzle slopes :y))))))
 
-(define-shader uber-fragment
+;;; A single material evaluation for both the ordinary forward pass and
+;;; the version that leaves clean lighting guides. SURFACE-MOTION expands
+;;; away to the original motion output when the extra targets are absent.
+;;; This keeps the default path free of guide stores and allocations.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *writing-guides* nil)
+  (defmacro define-surface-fragment (name options &body body)
+    (let ((guided (intern (format nil "~A-GUIDED" name)))
+          (targets (copy-list options)))
+      (setf (getf targets :outputs)
+            (append (getf options :outputs)
+                    '((base-metal :vec4 :location 2)
+                      (normal-rough :vec4 :location 3))))
+      `(progn
+         (define-shader ,name ,options ,@body)
+         (let ((*writing-guides* t))
+           (define-shader ,guided ,targets ,@body))))))
+
+(define-shader-abstraction surface-motion (motion base normal roughness
+                                          &optional (metal 0.0))
+  (if *writing-guides*
+      `(progn
+         (set-output base-metal (vec4 ,base ,metal))
+         (set-output normal-rough (vec4 ,normal ,roughness))
+         (set-output motion ,motion))
+      `(set-output motion ,motion)))
+
+(define-surface-fragment uber-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (surface-normal :vec3 :location 1)
@@ -358,11 +385,16 @@
     (set-output color (vec4 fogged (max (mix (swizzle base :w) opacity
                                               is-material)
                                          stippled)))
-    (set-output motion (- (clip-uv then) (clip-uv here)))))
+    (surface-motion (- (clip-uv then) (clip-uv here))
+                    albedo n (mix 0.71 (swizzle finish :y) is-material)
+                    (* is-material (swizzle finish :x)))))
 
 (define-shader-program uber
   :vertex uber-vertex
   :fragment uber-fragment)
+(define-shader-program uber-guided
+  :vertex uber-vertex
+  :fragment uber-fragment-guided)
 
 ;;; -- the heads-up display --------------------------------------------------
 

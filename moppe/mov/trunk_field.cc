@@ -101,6 +101,9 @@ namespace moppe {
         b3DestroyWorld (world);
       }
 
+      void
+      visit (const position_t& centre, meters_t reach, const auto& emit) const;
+
       void clear_resident () {
         for (const auto& [key, body] : resident)
           b3DestroyBody (body);
@@ -549,17 +552,17 @@ namespace moppe {
       return contact;
     }
 
-    std::vector<Trunk> TrunkField::gather (const position_t& centre,
-                                           meters_t reach) const {
-      const Impl& m = *m_impl;
-      std::vector<Trunk> gathered;
+    void TrunkField::Impl::visit (const position_t& centre,
+                                  meters_t reach,
+                                  const auto& emit) const {
+      const auto& m = *this;
       if ((m.trunks.empty () && m.dynamic_trunk_count == 0) ||
           reach < 0.0f * u::m || !std::isfinite (meters_value (reach)))
-        return gathered;
+        return;
       const plan_position_t at = plan (centre);
       if (!std::isfinite (meters_value (x_of (at))) ||
           !std::isfinite (meters_value (z_of (at))))
-        return gathered;
+        return;
       const int x0 = m.cell_index (x_of (at) - reach, m.cell_x);
       const int x1 = m.cell_index (x_of (at) + reach, m.cell_x);
       const int z0 = m.cell_index (z_of (at) - reach, m.cell_z);
@@ -581,18 +584,33 @@ namespace moppe {
             for (const std::uint32_t index : found->second) {
               Trunk trunk = m.trunks[index];
               trunk.root += quantity_cast<isq::position_vector> (offset);
-              gathered.push_back (trunk);
+              emit (trunk);
             }
           }
           if (dyn != m.tile_cells.end ()) {
             for (const auto& bucket : dyn->second) {
               for (Trunk trunk : bucket.trunks) {
                 trunk.root += quantity_cast<isq::position_vector> (offset);
-                gathered.push_back (trunk);
+                emit (trunk);
               }
             }
           }
         }
+    }
+
+    void
+    TrunkField::visit (const position_t& centre,
+                       meters_t reach,
+                       const std::function<void (const Trunk&)>& emit) const {
+      m_impl->visit (centre, reach, emit);
+    }
+
+    std::vector<Trunk> TrunkField::gather (const position_t& centre,
+                                           meters_t reach) const {
+      std::vector<Trunk> gathered;
+      m_impl->visit (centre, reach, [&] (const Trunk& trunk) {
+        gathered.push_back (trunk);
+      });
       return gathered;
     }
 

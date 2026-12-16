@@ -38,13 +38,24 @@ namespace moppe::nhal::core {
                                        "no shadows" });
   }
 
-  void ShadowPass::begin_shadow_casters () {
+  render::TrunkCasters* ShadowPass::begin_shadow_casters () {
     m_casting = true;
-    m_casters.clear ();
+    clear_casters ();
+    if (!m_frame.trace_enabled ())
+      return nullptr;
+    m_rays.begin (m_frame.frame_index (), m_frame.params ().camera_pos);
+    return &m_rays;
   }
 
   void ShadowPass::end_shadow_casters () {
     m_casting = false;
+    if (!m_frame.trace_enabled ())
+      return;
+    // Take all nearby submissions before the sun-frustum culls. An unseen
+    // wall can still block a headlight or bounce light into the view.
+    for (const Caster& caster : m_casters)
+      m_rays.add (caster.mesh->rays, caster.model);
+    m_rays.finish ();
   }
 
   void ShadowPass::record_caster (const NhalMesh* mesh,
@@ -55,6 +66,7 @@ namespace moppe::nhal::core {
 
   void ShadowPass::clear_casters () {
     m_casters.clear ();
+    m_rays.clear ();
   }
 
   void ShadowPass::invalidate_far_cache () {

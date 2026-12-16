@@ -81,6 +81,8 @@ namespace moppe {
       // An automated run: screenshots, captures, and benchmarks.
       bool capture_frames = false;
       bool activate = true; // let automated runs stay behind the active app
+      // Materials and render targets must agree from the first draw.
+      render::IndirectLight indirect = render::IndirectLight::off;
     };
 
     // Continuous controls used by touch/gamepad-style platforms.  The

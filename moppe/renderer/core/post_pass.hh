@@ -22,7 +22,7 @@ namespace moppe::nhal::core {
     // Occlusion over the scene's depth, multiplied into its colour before
     // the resolve, so that the history accumulates it with the rest of the
     // jittered scene it was computed from.
-    void apply_gtao (const render::GtaoParams& params);
+    void apply_gtao (const render::OpaqueLighting& params);
 
     // Sun shafts marched through the shadow map, added to the scene before
     // the resolve, as the occlusion is.
@@ -52,10 +52,7 @@ namespace moppe::nhal::core {
     }
 
   private:
-    shaders::gtao::Post post_block (const position_t& eye,
-                                    const direction_t& forward,
-                                    const Vec3& right,
-                                    const Vec3& up) const;
+    shaders::gtao::Post post_block () const;
 
     FrameContext& m_frame;
     ShadowPass& m_shadow;

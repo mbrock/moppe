@@ -4,6 +4,7 @@
 #ifndef MOPPE_RENDERER_WORLD_TERRAIN_PASS_HH
 #define MOPPE_RENDERER_WORLD_TERRAIN_PASS_HH
 
+#include <moppe/renderer/core/indirect_pass.hh>
 #include <moppe/renderer/core/shadow_pass.hh>
 #include <moppe/renderer/world/material_cache.hh>
 
@@ -100,6 +101,7 @@ namespace moppe::nhal::world {
     void mark_cache_dirty ();
 
     void update_gi (Texture canopy_closure);
+    core::GroundLight bounce_ground ();
     void update_cache (const TerrainStandInfo& stand,
                        const TerrainWaterInfo& water);
 
@@ -218,6 +220,8 @@ namespace moppe::nhal::world {
     // sky_gi: RG bent normal xz (signed byte), B total sky visibility
     // (terrain + canopy), A bare-earth sky visibility; horizon_a/b: 8
     // bare-earth azimuth horizon sines (0..315 deg).
+    Pipeline m_bounce;
+    Texture m_ground_light;
     Texture m_sky_gi, m_horizon_a, m_horizon_b;
     bool m_gi_dirty = false;
     // Four-attachment 1024x2560 world-space dry ground+road material cache:

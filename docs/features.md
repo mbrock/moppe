@@ -765,7 +765,7 @@ build, test, and change the code; read this when working on a feature.
   `A`/`D` steer with pendulum sway, `W`/`S` adjust forward glide, `Space`
   flares for a soft landing, and `F` or `E` cuts away into freefall again.
 - Command line: `--fullscreen` (the default, except for captures and the
-  browser), `--windowed`, `--graphics-quality low|balanced|high`,
+  browser), `--windowed`, `--graphics-quality low|balanced|high|cinematic`,
   `--render-scale <0.25..1>` (the 3D scene as a fraction of the drawable;
   half by default, temporally upscaled), `--window-size WIDTHxHEIGHT`,
   `--inactive` (keep a hand-started run behind the active app), `--seed`,
@@ -775,6 +775,12 @@ build, test, and change the code; read this when working on a feature.
   docs/land.md) comes from the package's `worlds/`, the cache, or is
   generated and saved; `tools/fetch-land` downloads the published
   default land (`lands.json`), and `tools/publish-land` shares one.
+  - [Cinematic lighting](nhal.md#cinematic-lighting) adds reflected
+    colour and local shadows. Try a bike headlamp on a forest verge
+    after sunset, or watch the light from the fire on the pan.
+    On a Mac or PC with hardware ray queries, trees and parked cars
+    can cast shadows into the beam. The WebGPU version uses the ground
+    and the visible scene.
   - Dynamic resolution (`moppe/render/dynamic_resolution.hh`): play
   holds 60 frames a second by drawing the scene smaller, down to three
   eighths of its ordinary width and height, while the GPU cannot keep

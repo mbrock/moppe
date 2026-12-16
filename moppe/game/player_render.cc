@@ -254,11 +254,14 @@ namespace moppe::game {
                                   player.equip->harvester,
                                   frame.camera.position,
                                   frame.lighting.time);
-        render_rally_car_lights (r,
-                                 player.fleet->rally_car,
-                                 player.equip->rally_car,
-                                 frame.camera.position,
-                                 frame.lighting.time);
+        // The switch remembers its setting while parked. Like the
+        // headlight beams, the rally pods need a driver in this car.
+        if (player.driven == Machine::rally_car)
+          render_rally_car_lights (r,
+                                   player.fleet->rally_car,
+                                   player.equip->rally_car,
+                                   frame.camera.position,
+                                   frame.lighting.time);
         render_police_car_lights (r,
                                   player.fleet->police_car,
                                   player.equip->police_car,

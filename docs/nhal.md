@@ -47,14 +47,14 @@ layouts the C++ side must match are Lisp tables too: the streamed vertex's
 words (`*streamed-vertex*`, held to `render::Vertex` by `static_assert`s in
 `core/resources.cc`) and the forest classes' detail steps (`*tree-steps*`,
 which `ForestPass` reads), each emitted as a header into `build/nhal-world/`.
-A frame draws the scene into a
-half-size RGBA16F colour, RG16F motion, and reversed-Z depth, jittered;
-resolves it temporally into a drawable-size history; then tonemaps into the
-drawable and draws the HUD over it. The resolve's clamp and its motion
-belong to the scene texel an output pixel falls in, and several output
-pixels share each, so a pass at the scene's size gathers them first
-(`neighbourhood`: the 3x3 YCoCg bounds and the nearest surface's motion,
-in two RGBA16F targets) and the resolve reads one texel of each.
+
+The jittered scene writes RGBA16F colour, RG16F motion and reversed-Z
+depth. Its resolution follows the display scale and frame budget. Each
+frame resolves into drawable-size history before tonemapping and the HUD.
+On supported Metal devices the game normally uses MetalFX temporal
+upscaling. The portable shader path first gathers the 3×3 YCoCg bounds
+and nearest surface motion into two scene-size RGBA16F targets. Several
+output pixels can then reuse each pair of texels.
 
 A still view must stay still, so everything that reads or writes the
 jittered scene keeps to its jitter. The sky's rays are the jittered
@@ -895,6 +895,77 @@ At 4K with 4x MSAA the Xbox's scene is bound by fill, which culling barely
 helps and upscaling cuts from 6.8 ms to about 1.5 ms with its resolve; the
 M5's timings vary with its clocks.
 
+## Cinematic lighting
+
+Select `--graphics-quality cinematic` to add diffuse reflection and
+local shadows to the high preset. Choose a cheaper path for comparison
+with `MOPPE_GI=off`, `screen`, `terrain` or `trace`. The console reports
+which path started. A machine without ray queries can still see the
+ground beyond the edge of the screen.
+
+The standard renderer keeps its colour and motion targets. Cinematic
+materials add two guides at the same winning depth. One holds linear
+base colour and metallic fraction in RGBA8. The other holds a signed
+world normal and roughness in RGBA16F. CMake pairs the shader variants
+from each material's own definition. Transparent passes leave the
+guides untouched.
+
+The [light pass](../moppe/renderer/core/indirect_pass.cc) runs on the
+opaque scene after ambient occlusion, before water and glass. It works
+at half the scene width and height. The three sources add detail in
+order.
+
+1. **Screen.** For each receiver, four rotated slices through the depth
+   buffer gather the colours of nearby surfaces facing it. Only a
+   newly covered part of the horizon contributes. A soft limit on
+   highlights keeps a chrome reflection from becoming a second lamp.
+2. **Terrain.** A 128 m square of cached ground, centred on the camera
+   and snapped to half-metre cells, records height and outgoing light.
+   Sun, cloud, moon and the local lights all affect the field. A short
+   ray tests the height difference at increasing distances and refines
+   the first crossing. There is no terrain acceleration structure to
+   rebuild. The screen path still works without the material cache.
+3. **Mesh.** When supported, the same ray also queries nearby opaque
+   surfaces. The [local geometry](../moppe/renderer/core/ray_geometry.cc)
+   comes from retained shadow casters and the spatial index of trunks.
+   The renderer budgets 10,240 triangles including up to 128 trunks.
+   Small details, leaf cards and glass can be missing. The GPU compares
+   distances so a bank can hide a mesh and a wall can hide the ground.
+
+Each half-resolution sample spends one ray. In strong local light it
+tests the dominant lamp and attenuates an estimate of that lamp's share
+of the light. Elsewhere it estimates a diffuse bounce. Nearby lights
+share the forward renderer's cell index. This is a local approximation
+and can miss a second lamp casting a different shadow.
+
+The [filter](../moppe/renderer/shaders/core/indirect.lisp) measures
+variation across the receiver's tangent plane. Motion maps it to the
+previous frame, accounting for both frames' jitter and scene sizes.
+History from other surfaces is rejected. The current light distribution
+limits how far the stored value can pull the result, so a moving headlamp
+can leave stationary ground behind. A cut, skipped pass or reallocation
+discards history. Full-resolution reconstruction uses the winning
+surface's own colour and metallic fraction.
+
+`MOPPE_GI_VIEW=albedo|normal|roughness|bounce|visibility` inspects the
+guides, reflected light at six times its linear intensity, or local
+visibility. The visibility view is white where no lamp is obscured.
+`MOPPE_NHAL_TIMINGS=1` splits out the ground field, ray generation, ray
+queries, diffuse gather, filter and reconstruction. Try a night ride
+through roadside birches on the default desktop extent.
+
+```sh
+MOPPE_CLOCK=21.5 MOPPE_WEATHER=fair MOPPE_DAY=0 MOPPE_HUD=none \
+MOPPE_CRUISE_MACHINE=bike MOPPE_DEMO_ROAD=83274 \
+tools/record /tmp/birches.mp4 cruise --size 800x450 --start .65 \
+  --seconds 2 --fps 30 --control 'wait .18' 'scroll 400 225 2' \
+  'hold Right .29' -- --seed 129 --graphics-quality cinematic
+```
+
+On a compatible Mac, `MOPPE_TEMPORAL_RESOLVE=denoise` additionally
+uses MetalFX denoising on the whole image. The local light filter runs
+with either reconstruction path.
+
 ## Optional lighting hardware
 
 Build the device tests in a developer build with testing enabled. They
@@ -923,15 +994,31 @@ it, or with `-DMOPPE_VULKAN_RAY_QUERY=OFF`, works without this feature.
 See [Metal feature tables](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf)
 and [Vulkan ray queries](https://docs.vulkan.org/samples/latest/samples/extensions/ray_queries/README.html).
 
-`Device::temporal_denoise` adds surface guides and the camera matrices
-to the existing temporal resolve contract. The MetalFX path receives
-linear diffuse and specular albedo, signed world normals, roughness,
-reversed depth, and unjittered motion from current to previous UV.
-The device checks formats and size support. During a resize the game
-can keep resolving through its ordinary path until a compatible scaler
-is ready. The first denoised frame after a gap resets its history. The
-test follows a moving, noisy edge, changes exposure and resizes the
-targets. See [Apple's denoising guidance](https://developer.apple.com/videos/play/wwdc2025/211/).
+`Device::temporal_denoise` combines reconstruction and noise removal.
+Keep this path opt-in for noisy lighting. It needs a fixed scene size,
+costs more than the ordinary scaler and can soften fine ground detail.
+`supports_temporal_denoise(size)` checks both axes before the renderer
+fixes the input size or allocates separate albedo, roughness and mask
+targets. During resize, ordinary temporal upscaling or the portable
+resolve can take over while the new effect is built. A cut or a gap
+resets the denoiser's history.
+
+The MetalFX input is scene-linear HDR with neutral exposure. The game
+meters the reconstructed result. Guides provide linear diffuse and
+specular albedos, signed world normals and roughness. Motion runs from
+current to previous unjittered UV and the device scales it to input
+pixels. Camera matrices share a fixed origin for the life of a history
+so they retain small eye movements far from the world origin.
+
+A taillight moves across the road independently of the asphalt's motion.
+The [guide pass](../moppe/renderer/shaders/core/material_guides.lisp)
+compares the new colour to reprojected HDR history. It rejects isolated
+differences in coverage and writes coherent lighting changes to one
+optional R8 texture. MetalFX uses this texture for both reactive and
+denoising strength masks. A value of one favours the current frame.
+The device test moves a noisy edge, changes exposure and resizes with
+frames in flight. See
+[Apple's denoising guidance](https://developer.apple.com/videos/play/wwdc2025/211/).
 
 ## The binding contract
 

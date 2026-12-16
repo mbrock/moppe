@@ -3,8 +3,10 @@
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/garage_slab.hh>
+#include <moppe/game/grass_floors.hh>
 #include <moppe/game/lift_bridge.hh>
 #include <moppe/game/parking.hh>
+#include <moppe/game/player_render.hh>
 #include <moppe/game/rail_route.hh>
 #include <moppe/game/railway.hh>
 #include <moppe/game/rescue_cutscene.hh>
@@ -431,6 +433,73 @@ MOPPE_TEST (garage_keeps_the_apron_corner_clear_of_the_road_shoulder) {
   MOPPE_CHECK (!clear (original.vehicle_garage));
   MOPPE_CHECK (
     clear (plan_trailhead_base (ground, spawn, heading).vehicle_garage));
+}
+
+MOPPE_TEST (garage_and_neighbours_keep_separate_grass_clearings_on_orbit) {
+  const auto forward = unit_direction (Vec3 (0, 0, 1));
+  const auto period = plan_extent (512.f * u::m, 512.f * u::m);
+  for (int eye : { -12, 0, 12 }) {
+    render::UndergrowthParams grass;
+    grass.interaction_position = position (Vec3 (0, 80, 0));
+    GrassFloors floors (grass, position (Vec3 (eye, 88, 0)), period);
+    // Two yards, a house, and a fourth, more distant shed. The
+    // player is near the seam. The garage's edge is nearer than
+    // the shed's, although its centre is farther away.
+    floors.add (position (Vec3 (35, 80, 0)), forward, 2.f * u::m, 3.f * u::m);
+    floors.add (position (Vec3 (497, 80, 0)), forward, 3.f * u::m, 3.f * u::m);
+    floors.add (position (Vec3 (12, 80, 0)),
+                forward,
+                4.f * u::m,
+                8.f * u::m,
+                7.5f * u::m);
+    floors.add (position (Vec3 (43, 80, 0)),
+                unit_direction (Vec3 (-1, 0, 0)),
+                13.f * u::m,
+                9.f * u::m,
+                2.f * u::m,
+                3.f * u::m);
+    const auto& [fire, house, garage] = grass.floors;
+    MOPPE_CHECK (x_of (fire.centre) == 12.f * u::m);
+    MOPPE_CHECK (x_of (house.centre) == -15.f * u::m);
+    MOPPE_CHECK (x_of (garage.centre) == 40.f * u::m);
+    MOPPE_CHECK (garage.margin == 2.f * u::m);
+    MOPPE_CHECK (x_of (fire.centre) + fire.half_x + fire.margin <
+                 x_of (garage.centre) - garage.half_z - garage.margin);
+  }
+}
+
+MOPPE_TEST (garage_rally_spotlights_need_a_driver_and_the_switch) {
+  struct Glows final : test::RecordingRenderer {
+    int calls = 0;
+    void draw_list (const render::DrawList& dl, std::uint64_t) override {
+      if (!dl.empty ())
+        ++calls;
+    }
+  } renderer;
+  FrameView frame;
+  frame.camera.position = position (Vec3 (0, 2, 8));
+  FleetEquip equip;
+  const auto glow_calls = [&] (std::uint32_t slot, Doing doing) {
+    renderer.calls = 0;
+    draw_player_glows (renderer,
+                       frame,
+                       {
+                         .owner_slot = slot,
+                         .driven = driven_machine (doing),
+                         .fleet = &frame.actors.fleet,
+                         .equip = &equip,
+                       });
+    return renderer.calls;
+  };
+  for (auto slot : { 0u, 1u }) {
+    const auto driving = Doing::driving (Machine::rally_car);
+    equip.rally_car.lights_on = false;
+    const auto dark = glow_calls (slot, driving);
+    equip.rally_car.lights_on = true;
+    MOPPE_CHECK (glow_calls (slot, Doing::on_foot ()) == dark);
+    MOPPE_CHECK (glow_calls (slot, Doing::driving (Machine::jeep)) == dark);
+    MOPPE_CHECK (glow_calls (slot, driving) > dark);
+  }
 }
 
 MOPPE_TEST (garage_roof_colliders_block_vertical_takeoff) {

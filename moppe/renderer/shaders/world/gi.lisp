@@ -145,3 +145,65 @@
   :vertex terrain-gi-bake-vertex
   :fragment terrain-gi-bake-fragment)
 
+;;; A local radiance field for secondary rays. Match the toroidal ground
+;;; cache, including roads, snow and canopy. The grid moves in whole texels
+;;; so a surface keeps its light as the eye moves. Use camera-relative
+;;; height in the alpha channel to retain small height differences in FP16.
+(define-shader bounce-ground-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((outgoing :vec4 :location 0))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (ground-light :uniform-block :binding 2
+                   :members ((region :vec4
+                     :components ((:xy :quantity :plan-position :unit :metre)
+                                  (:z :quantity :inverse-length :unit ((:metre -1)))
+                                  (:w :quantity :distance :unit :metre)))))
+                 (cache :uniform-block :binding 5 :members #.*ground-cache*)
+                 (heights :texture-2d :binding 0)
+                 (fine-heights :texture-2d :binding 2)
+                 (shadow-map :depth-texture-2d :binding 8)
+                 (cache-albedo :texture-2d :binding 4)
+                 (cache-slope :texture-2d :binding 5)
+                 (cache-normal :texture-2d :binding 6)
+                 (cache-grain :texture-2d :binding 9)
+                 (cloud-shade :storage-buffer :binding 10 :element :float)
+                 (light-data :storage-buffer :binding 11 :element :vec4)
+                 (linear-clamp :sampler :binding 0)
+                 (shadow-compare :sampler :binding 3)))
+  (let* ((eye (swizzle camera-position :xyz))
+         (cell (representation (swizzle region :w)))
+         (xz (+ (representation (swizzle region :xy))
+                (* (swizzle pixel :xy) cell)))
+         (local (- xz (swizzle eye :xz)))
+         (stride-xz (vec2 (swizzle scale :x) (swizzle scale :z)))
+         (extent (swizzle size :xy))
+         (height (* (ground-height-between heights fine-heights (/ xz stride-xz)
+                                           extent)
+                    (swizzle scale :y)))
+         (world (vec3 (swizzle xz :x) height (swizzle xz :y)))
+         (radius (max (abs (swizzle local :x)) (abs (swizzle local :y))))
+         (tier (if (< (* radius (swizzle level2 :z)) 227.0) level2 level3))
+         (cached (read-cache-tile tier local xz (* extent stride-xz) cell))
+         (mat (cached-ground-albedo cached))
+         (slope (cached-ground-normal cached))
+         (normal (unpack-normal
+                   (vec2 (decode-signed-byte (swizzle slope :x))
+                         (decode-signed-byte (swizzle slope :y)))))
+         (albedo (srgb (max (swizzle mat :xyz) (vec3 0.0 0.0 0.0))))
+         (shelter (swizzle (cached-ground-grain cached) :z))
+         (ambient-light (* (swizzle ambient :xyz) (- 1.0 (* 0.49 shelter))))
+         (sunlight (* (swizzle sun-diffuse :xyz)
+                      (max 0.0 (dot normal (swizzle sun-direction :xyz)))
+                      (sun-lit-once shadow-map shadow-compare
+                                    (+ world (* normal 0.18)) 1.8)))
+         (local-light (lamp-light lamp lamp-color world normal)))
+    (set-output outgoing
+      (vec4 (* albedo (+ ambient-light sunlight local-light))
+            (- height (swizzle eye :y))))))
+
+(define-shader-program bounce-ground
+  :vertex present-vertex
+  :fragment bounce-ground-fragment)

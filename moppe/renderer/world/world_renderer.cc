@@ -12,9 +12,11 @@
 namespace moppe::nhal::world {
   WorldRenderer::WorldRenderer (std::unique_ptr<Device> device,
                                 const WorldShaders& shaders,
-                                float scale)
-      : m_frame (std::move (device), shaders, scale), m_shadow (m_frame),
-        m_scene (m_frame, m_shadow), m_post (m_frame, m_shadow),
+                                float scale,
+                                render::IndirectLight indirect)
+      : m_frame (std::move (device), shaders, scale, indirect),
+        m_shadow (m_frame), m_scene (m_frame, m_shadow),
+        m_post (m_frame, m_shadow), m_indirect (m_frame, m_shadow),
         m_capture (m_frame), m_terrain (m_frame, m_shadow),
         m_forest (m_frame, m_shadow), m_boulders (m_frame, m_shadow),
         m_grass (m_frame), m_water (m_frame, m_shadow) {
@@ -35,12 +37,14 @@ namespace moppe::nhal::world {
 
   render::MeshPtr
   WorldRenderer::create_mesh (const render::DrawList& recorded) {
-    return core::create_mesh (m_frame.device_shared (), recorded);
+    return core::create_mesh (
+      m_frame.device_shared (), recorded, m_frame.trace_enabled ());
   }
 
   render::MeshPtr
   WorldRenderer::create_indexed_mesh (const render::IndexedMesh& mesh) {
-    return core::create_mesh (m_frame.device_shared (), mesh);
+    return core::create_mesh (
+      m_frame.device_shared (), mesh, m_frame.trace_enabled ());
   }
 
   render::GlyphSetPtr
@@ -232,6 +236,7 @@ namespace moppe::nhal::world {
           [this] { m_post.on_drawable_resize (); },
           [this] {
             m_post.on_scene_resize ();
+            m_indirect.on_scene_resize ();
             m_water.on_scene_resize ();
           }))
       return false;
@@ -239,6 +244,9 @@ namespace moppe::nhal::world {
     m_post.update_half_dimensions ();
     m_terrain.clear_chunks ();
     m_terrain.flush_fine_tiles ();
+    // A cut resets the frame number. Clear any geometry retained by the
+    // last shadow pass even if the new frame will skip its cascades.
+    m_shadow.clear_casters ();
     m_forest.begin_frame ();
     m_boulders.begin_frame ();
     m_terrain.update_gi (m_forest.closure ());
@@ -288,8 +296,8 @@ namespace moppe::nhal::world {
     return true;
   }
 
-  void WorldRenderer::begin_shadow_casters () {
-    m_shadow.begin_shadow_casters ();
+  render::TrunkCasters* WorldRenderer::begin_shadow_casters () {
+    return m_shadow.begin_shadow_casters ();
   }
 
   void WorldRenderer::end_shadow_casters () {
@@ -488,8 +496,14 @@ namespace moppe::nhal::world {
       [this] { m_scene.flush_deferred_scene_draws (); }, m_post.sun_glare ());
   }
 
-  void WorldRenderer::apply_gtao (const render::GtaoParams& params) {
+  void
+  WorldRenderer::light_opaque_scene (const render::OpaqueLighting& params) {
     m_post.apply_gtao (params);
+    core::GroundLight ground;
+    if (params.use_terrain &&
+        m_frame.lighting_path ().indirect >= render::IndirectLight::terrain)
+      ground = m_terrain.bounce_ground ();
+    m_indirect.apply (params, ground);
   }
 
   void
@@ -574,12 +588,15 @@ namespace moppe::nhal::world {
 }
 
 namespace moppe::nhal {
-  std::unique_ptr<SurfaceRenderer> create_renderer (
-    std::unique_ptr<Device> device, const WorldShaders& shaders, float scale) {
+  std::unique_ptr<SurfaceRenderer>
+  create_renderer (std::unique_ptr<Device> device,
+                   const WorldShaders& shaders,
+                   float scale,
+                   render::IndirectLight indirect) {
     Device& gpu = *device;
     gpu.begin_pipeline_batch ();
     auto renderer = std::make_unique<world::WorldRenderer> (
-      std::move (device), shaders, scale);
+      std::move (device), shaders, scale, indirect);
     // WorldShaders lives through device teardown. The world loader can
     // start while the driver compiles the main scene behind the sky.
     gpu.end_pipeline_batch (parallel_width (), PipelineCompilation::background);

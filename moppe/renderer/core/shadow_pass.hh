@@ -4,6 +4,7 @@
 #define MOPPE_RENDERER_CORE_SHADOW_PASS_HH
 
 #include <moppe/renderer/core/frame_context.hh>
+#include <moppe/renderer/core/ray_geometry.hh>
 #include <moppe/renderer/core/shadow_inset.hh>
 
 #include <cstddef>
@@ -23,8 +24,11 @@ namespace moppe::nhal::core {
     bool casting () const {
       return m_casting;
     }
+    const RayGeometry& ray_geometry () const {
+      return m_rays;
+    }
 
-    void begin_shadow_casters ();
+    render::TrunkCasters* begin_shadow_casters ();
     void end_shadow_casters ();
     void record_caster (const NhalMesh* mesh,
                         const render::MeshTransform& model);
@@ -66,6 +70,7 @@ namespace moppe::nhal::core {
     std::uint32_t m_far_frame = 0;
     Texture m_map, m_empty;
     std::vector<Caster> m_casters;
+    RayGeometry m_rays;
     bool m_casting = false;
   };
 }

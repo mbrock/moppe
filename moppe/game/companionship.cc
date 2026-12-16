@@ -1051,6 +1051,7 @@ namespace moppe::game {
                          frame,
                          PlayerGlowState {
                            .owner_slot = peer.slot,
+                           .driven = driven_machine (theirs.mode),
                            .show_bike_flames = vehicle_effects,
                            .fleet = &theirs.fleet,
                            .equip = &theirs.equip,

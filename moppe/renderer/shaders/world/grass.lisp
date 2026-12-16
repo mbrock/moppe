@@ -17,12 +17,20 @@
       (hearth :vec4)               ; fire ring and trodden radius
       (interaction :vec4)          ; side-plane scales or mover position, radius
       (stand-field :vec4)          ; have stand, 1 / period x, z, 0
-      (bare :vec4)                 ; a floor's middle x, z, its length's x, z
-      (bare-size :vec4             ; its half length, half width, 0, 0
+      ;; Three nearby floors. Middle x, z, then the unit vector along
+      ;; the width. The size holds half extents and a trodden margin.
+      (floor-a :vec4)
+      (size-a :vec4
        :components ((:x :quantity :distance :unit :metre)
-                    (:y :quantity :distance :unit :metre)))
-      (yard :vec4)                 ; a barn's floor, as BARE
-      (yard-size :vec4             ; as BARE-SIZE, and its trodden margin
+                    (:y :quantity :distance :unit :metre)
+                    (:z :quantity :distance :unit :metre)))
+      (floor-b :vec4)
+      (size-b :vec4
+       :components ((:x :quantity :distance :unit :metre)
+                    (:y :quantity :distance :unit :metre)
+                    (:z :quantity :distance :unit :metre)))
+      (floor-c :vec4)
+      (size-c :vec4
        :components ((:x :quantity :distance :unit :metre)
                     (:y :quantity :distance :unit :metre)
                     (:z :quantity :distance :unit :metre)))))
@@ -324,37 +332,36 @@
           (abs (- (* (swizzle d :y) (swizzle axis :x))
                   (* (swizzle d :x) (swizzle axis :y)))))))
 
-(define-shader-function yard-cover (xz house house-size barn barn-size fire)
+(define-shader-function floor-cover (xz frame dims)
   (let* ((zero-m (quantity 0.0 :quantity :distance :unit :metre))
          (eps-m (quantity 0.001 :quantity :distance :unit :metre))
-         (offset (- xz (swizzle fire :xz)))
-         (radius (swizzle fire :w))
-         (hl (pad-local xz house))
-         (hx (- (assume-quantity (swizzle hl :x)
+         (local (pad-local xz frame))
+         (dx (- (assume-quantity (swizzle local :x)
                                  :quantity :distance :unit :metre)
-                (swizzle house-size :x)))
-         (hy (- (assume-quantity (swizzle hl :y)
+                (swizzle dims :x)))
+         (dz (- (assume-quantity (swizzle local :y)
                                  :quantity :distance :unit :metre)
-                (swizzle house-size :y)))
-         (bl (pad-local xz barn))
-         (bx (- (assume-quantity (swizzle bl :x)
-                                 :quantity :distance :unit :metre)
-                (swizzle barn-size :x)))
-         (by (- (assume-quantity (swizzle bl :y)
-                                 :quantity :distance :unit :metre)
-                (swizzle barn-size :y)))
-         (ox (max bx zero-m))
-         (oy (max by zero-m))
-         (margin (swizzle barn-size :z))
-         (outside-m (interpret (sqrt (+ (* ox ox) (* oy oy)))
-                               :quantity :distance :unit :metre)))
-    (* (step (* radius radius) (dot offset offset))
-       (step 0.0 (representation (max hx hy)))
-       (step 0.0 (representation (max bx by)))
+                (swizzle dims :y)))
+         (margin (swizzle dims :z)))
+    (* (step 0.0 (representation (max dx dz)))
        (if (> margin zero-m)
-           (mix 0.12 1.0 (representation
-                          (smoothstep zero-m (max margin eps-m) outside-m)))
+           (let* ((ox (max dx zero-m))
+                  (oz (max dz zero-m))
+                  (outside-m (interpret (sqrt (+ (* ox ox) (* oz oz)))
+                                        :quantity :distance :unit :metre)))
+             (mix 0.12 1.0 (representation
+                            (smoothstep zero-m (max margin eps-m) outside-m))))
            1.0))))
+
+(define-shader-function yard-cover (xz a sizes-a b sizes-b c sizes-c fire)
+  (let* ((offset (- xz (swizzle fire :xz)))
+         (radius (swizzle fire :w)))
+    (* (step (* radius radius) (dot offset offset))
+       ;; The CPU fills these in order. Away from buildings this
+       ;; uniform branch skips all three tests, even in the far sward.
+       (only-where (> (representation (swizzle sizes-a :x)) 0.0) 1.0
+         (min (floor-cover xz a sizes-a)
+              (min (floor-cover xz b sizes-b) (floor-cover xz c sizes-c)))))))
 
 ;;; Coherent meadow wind field: broad directional gusts roll gracefully across
 ;;; the field (always predominantly downwind with elastic relaxation) instead
@@ -550,7 +557,8 @@
                  ;; Only a short rough sward reclaims a forest track.
                  (faces (road-faces road-segments road-index centre height
                                     near-road))
-                 (yard-share (yard-cover centre bare bare-size yard yard-size hearth))
+                 (yard-share (yard-cover centre floor-a size-a floor-b size-b
+                                         floor-c size-c hearth))
                  (clear (* (dry-shoots centre height)
                            (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
                            (- 1.0 (swizzle verge :x)) yard-share))
@@ -1294,10 +1302,11 @@
        (set-output color (vec4 (hazed (+ lit glow sheen) world-position eye
                                       fog-color (swizzle sky-sun :xyz) relief)
                                coverage))
-       (set-output motion (vec4 (- (clip-uv then) (clip-uv here))
-                                0.0 coverage)))))
+       (surface-motion (vec4 (- (clip-uv then) (clip-uv here))
+                       0.0 coverage)
+                       albedo-here n 0.82))))
 
-(define-shader grass-fragment
+(define-surface-fragment grass-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (blade-normal :vec3 :location 1)
@@ -1324,7 +1333,7 @@
                  (shadow-compare :sampler :binding 3)))
   (grass-fragment-body nil))
 
-(define-shader grass-fern-fragment
+(define-surface-fragment grass-fern-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (blade-normal :vec3 :location 1)
@@ -1354,10 +1363,16 @@
 (define-shader-program grass
   :vertex grass-vertex
   :fragment grass-fragment)
+(define-shader-program grass-guided
+  :vertex grass-vertex
+  :fragment grass-fragment-guided)
 
 (define-shader-program grass-fern
   :vertex grass-vertex
   :fragment grass-fern-fragment)
+(define-shader-program grass-fern-guided
+  :vertex grass-vertex
+  :fragment grass-fern-fragment-guided)
 
 ;;; -- the sward canopy -------------------------------------------------------
 ;;;
@@ -1788,7 +1803,8 @@
            (faces (road-faces road-segments road-index field-xz
                               (swizzle ground-position :y) road-found))
            (verge (road-verge road-segments road-index field-xz road-found))
-           (open (* (yard-cover field-xz bare bare-size yard yard-size hearth)
+           (open (* (yard-cover field-xz floor-a size-a floor-b size-b
+                                floor-c size-c hearth)
                     (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
                     (- 1.0 (swizzle verge :x))))
            ;; Beer-Lambert coverage of the upper leaves this rung owns.
@@ -2008,7 +2024,8 @@
                                         road-found))
                      (verge (road-verge road-segments road-index centre
                                         road-found))
-                     (open (* (yard-cover centre bare bare-size yard yard-size hearth)
+                     (open (* (yard-cover centre floor-a size-a floor-b size-b
+                                          floor-c size-c hearth)
                               (- 1.0 (max (swizzle faces :x)
                                           (swizzle faces :y)))
                               (- 1.0 (swizzle verge :x))))
@@ -2329,7 +2346,7 @@
                             then-offset)
                          1.0)))))
 
-(define-shader flower-fragment
+(define-surface-fragment flower-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (surface-normal :vec3 :location 1)
@@ -2480,9 +2497,13 @@
     (set-output color (vec4 (hazed lit world-position eye fog-color
                                    (swizzle sky-sun :xyz) relief)
                             1.0))
-    (set-output motion (- (clip-uv then) (clip-uv here)))))
+    (surface-motion (- (clip-uv then) (clip-uv here))
+                    base-col n 0.68)))
 
 (define-shader-program flowers
   :vertex flower-vertex
   :fragment flower-fragment)
+(define-shader-program flowers-guided
+  :vertex flower-vertex
+  :fragment flower-fragment-guided)
 

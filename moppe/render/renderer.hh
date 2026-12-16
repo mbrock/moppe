@@ -166,16 +166,9 @@ namespace moppe {
       std::array<ShadowCascade, 2> cascades;
     };
 
-    // Sun-shaft raymarch through the camera-local shadow map. The caller
-    // supplies the shaken camera basis with the frustum half-extents folded
-    // into the right/up vectors, so the backend reconstructs a view ray per
-    // pixel without inverting any matrix. Directions are unit-length basis
-    // vectors; the measurable quantities keep their units to the boundary.
+    // Both light shafts and occlusion use the same camera rays as the
+    // scene, including landing shake and changes of lens.
     struct LightShaftParams {
-      position_t camera_pos;
-      direction_t forward; // unit view direction
-      Vec3 right_span;     // right * tan(fov/2) * aspect
-      Vec3 up_span;        // up * tan(fov/2)
       direction_t sun_dir; // toward the sun
       DisplayColor sun_color;
       magnitude_t strength = 1.0f * one;
@@ -192,20 +185,19 @@ namespace moppe {
       proportion_t shade;
     };
 
-    // Screen-space ambient occlusion over the stored scene depth. The same
-    // shaken camera basis as the sun shafts reconstructs positions; the
-    // near and far planes linearize the reversed-Z depth.
-    struct GtaoParams {
-      position_t camera_pos;
-      direction_t forward; // unit view direction
-      Vec3 right_span;     // right * tan(fov/2) * aspect
-      Vec3 up_span;        // up * tan(fov/2)
+    // Each level adds a source of nearby reflected light. A device can
+    // use a lower level if it cannot trace through actual scene geometry.
+    enum class IndirectLight { off, screen, terrain, trace };
+
+    // Ambient occlusion on opaque surfaces before water and glass.
+    struct OpaqueLighting {
       magnitude_t strength = 1.0f * one;
       meters_t radius = 1.6f * u::m;
       meters_t near_plane = camera_near_m * u::m;
       meters_t far_plane = camera_far_m * u::m;
       std::array<Footing, 8> footings {};
       std::size_t footing_count = 0;
+      bool use_terrain = true;
     };
 
     // The local, wave-displaced water at the camera, not the world's sea
@@ -313,20 +305,17 @@ namespace moppe {
       scale_factor_t density = 1.0f * scale_factor[one];
       position_t interaction_position {};
       meters_t interaction_radius = 0.0f * u::m;
-      // A floor the grass keeps out from under (a house that can be walked
-      // into): its middle, the horizontal unit vector along its length,
-      // and its half length and half width; none while both are zero.
-      position_t bare_centre {};
-      direction_t bare_along = unit_direction (Vec3 (1, 0, 0));
-      meters_t bare_half_x = 0.0f * u::m;
-      meters_t bare_half_z = 0.0f * u::m;
-      // A barn's floor, as above, and how far round it its yard is
-      // trodden, the grass short and sparse.
-      position_t yard_centre {};
-      direction_t yard_along = unit_direction (Vec3 (1, 0, 0));
-      meters_t yard_half_x = 0.0f * u::m;
-      meters_t yard_half_z = 0.0f * u::m;
-      meters_t yard_margin = 0.0f * u::m;
+      // Independent building footprints. No vegetation under a floor,
+      // shorter sparser grass in its optional trodden margin.
+      struct Floor {
+        position_t centre {};
+        direction_t along = unit_direction (Vec3 (1, 0, 0));
+        meters_t half_x {};
+        meters_t half_z {};
+        meters_t margin {};
+      };
+      static constexpr std::size_t floor_count = 3;
+      std::array<Floor, floor_count> floors {};
       // The trodden circle of the nearest player's fire ring.
       position_t hearth {};
       meters_t hearth_radius {};
@@ -349,6 +338,22 @@ namespace moppe {
       std::uint32_t id = 0;
       ForestSpecies species = ForestSpecies::Broadleaf;
       ForestAge age = ForestAge::Mature;
+    };
+
+    // Optional sink for the solid stems of nearby streamed trees. Borrowed
+    // only between begin_shadow_casters and end_shadow_casters. The renderer
+    // already has the stand for its sun shadows and canopy illumination.
+    class TrunkCasters {
+    public:
+      static constexpr meters_t trunk_reach = 32.f * u::m;
+      virtual void trunk (const position_t& root,
+                          const direction_t& axis,
+                          meters_t height,
+                          meters_t radius,
+                          ForestSpecies species) = 0;
+
+    protected:
+      ~TrunkCasters () = default;
     };
 
     struct ForestSetup {
@@ -690,7 +695,9 @@ namespace moppe {
       // shadow from its opaque runs (so that a car shades the ground
       // under it and its own inside). Draw lists drawn meanwhile are
       // dropped. Backends without a sun shadow map ignore both.
-      virtual void begin_shadow_casters () {}
+      virtual TrunkCasters* begin_shadow_casters () {
+        return nullptr;
+      }
       virtual void end_shadow_casters () {}
       virtual void draw_list (const DrawList& list, uint64_t motion_id = 0) = 0;
       // Slug lettering lying on the world's surfaces, drawn after them:
@@ -710,11 +717,9 @@ namespace moppe {
       // is idempotent so backend-specific callers can safely enforce the
       // boundary again before HUD/present.
       virtual void reconstruct_scene () {}
-      // Screen-space lighting of the scene; call after the scene's last
-      // draw and before reconstruction, which accumulates it with the
-      // jittered samples it was computed from. Backends without a stored
-      // scene depth may ignore light shafts and ambient occlusion.
-      virtual void apply_gtao (const GtaoParams&) {}
+      // Resolve ambient occlusion and reflected light on opaque geometry
+      // before water and glass go on top. Shafts follow the last draw.
+      virtual void light_opaque_scene (const OpaqueLighting&) {}
       virtual void apply_light_shafts (const LightShaftParams&) {}
       // Absorption and in-scatter, also before reconstruction, so the
       // waterline and the scene share the same jittered depth samples.

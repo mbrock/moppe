@@ -494,7 +494,7 @@
     (set-output brick-id (vec4 (float idx) (swizzle b1 :w) (float col-i) tag))
     (set-output radii (vec4 rx ry (swizzle anchor :zw)))))
 
-(define-shader stand-brick-fragment
+(define-surface-fragment stand-brick-fragment
     (:stage :fragment
      :inputs ((local-pos :vec3 :location 0)
               (local-eye :vec3 :location 1 :interpolation :flat)
@@ -751,8 +751,12 @@
         (set-output color (vec4 (hazed (+ shaded accent) p-hit eye
                                        fog-color (swizzle sky-sun :xyz) relief)
                                 1.0))
-        (set-output motion (- (clip-uv then-clip) (clip-uv here-clip)))))))
+        (surface-motion (- (clip-uv then-clip) (clip-uv here-clip))
+                        surface-lit n 0.8)))))
 
 (define-shader-program stand-bricks
   :vertex stand-brick-vertex
   :fragment stand-brick-fragment)
+(define-shader-program stand-bricks-guided
+  :vertex stand-brick-vertex
+  :fragment stand-brick-fragment-guided)

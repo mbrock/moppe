@@ -53,20 +53,20 @@ namespace moppe::nhal::world {
       terrain.program = &shaders::terrain::program;
       terrain.vertex = s.terrain[0];
       terrain.fragment = s.terrain[1];
-      m_draw = device.create_render_pipeline (terrain);
+      m_draw = m_frame.scene_pipeline (terrain);
 
       RenderPipelineDesc terrain_far = terrain;
       terrain_far.program = &shaders::terrain_far::program;
       terrain_far.vertex = s.terrain_far[0];
       terrain_far.fragment = s.terrain_far[1];
       terrain_far.label = "terrain far";
-      m_draw_far = device.create_render_pipeline (terrain_far);
+      m_draw_far = m_frame.scene_pipeline (terrain_far);
 
       ribbon.program = &shaders::road_ribbon::program;
       ribbon.vertex = s.road_ribbon[0];
       ribbon.fragment = s.road_ribbon[1];
       ribbon.label = "road ribbon";
-      m_ribbon = device.create_render_pipeline (ribbon);
+      m_ribbon = m_frame.scene_pipeline (ribbon);
 
       RenderPipelineDesc bake;
       bake.program = &shaders::terrain_bake::program;
@@ -83,13 +83,13 @@ namespace moppe::nhal::world {
       terrain.vertex = s.terrain_live[0];
       terrain.fragment = s.terrain_live[1];
       terrain.label = "terrain live";
-      m_draw = device.create_render_pipeline (terrain);
+      m_draw = m_frame.scene_pipeline (terrain);
 
       ribbon.program = &shaders::road_ribbon_live::program;
       ribbon.vertex = s.road_ribbon_live[0];
       ribbon.fragment = s.road_ribbon_live[1];
       ribbon.label = "road ribbon live";
-      m_ribbon = device.create_render_pipeline (ribbon);
+      m_ribbon = m_frame.scene_pipeline (ribbon);
     }
 
     RenderPipelineDesc gi;
@@ -611,6 +611,65 @@ namespace moppe::nhal::world {
     device.draw (3);
     device.end_render_pass ();
     m_gi_dirty = false;
+  }
+
+  core::GroundLight TerrainPass::bounce_ground () {
+    using Field = core::GroundLight;
+    if (!m_have || !m_cache_atlas[0] || m_frame.scene_closed ())
+      return {};
+    m_frame.pause_scene ();
+    Device& device = m_frame.device ();
+    if (!m_bounce) {
+      RenderPipelineDesc d;
+      d.program = &shaders::bounce_ground::program;
+      d.vertex = m_frame.shaders ().bounce_ground[0];
+      d.fragment = m_frame.shaders ().bounce_ground[1];
+      d.color_formats[0] = Format::rgba16_float;
+      d.label = "ground radiance";
+      m_bounce = device.create_render_pipeline (d);
+      m_ground_light = device.create_texture ({
+        Field::side,
+        Field::side,
+        Format::rgba16_float,
+        usage_render_target | usage_sampled,
+        1,
+        "ground radiance and height",
+      });
+    }
+    const auto snap = [] (meters_t at) {
+      return std::floor ((at / Field::cell).numerical_value_in (one)) *
+               Field::cell -
+             Field::span / 2.f;
+    };
+    const position_t eye = m_frame.params ().camera_pos;
+    Field field { .field = m_ground_light,
+                  .origin =
+                    plan_position (snap (x_of (eye)), snap (z_of (eye))) };
+    shaders::bounce_ground::GroundLight settings {};
+    field.describe (settings);
+    RenderPassDesc pass;
+    pass.label = "ground radiance";
+    pass.color_count = 1;
+    pass.colors[0] = { m_ground_light, Load::discard, Store::store };
+    device.begin_render_pass (pass);
+    device.set_viewport (0, 0, float (Field::side), float (Field::side));
+    device.set_pipeline (m_bounce);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_uniforms (1, terrain_block ({}, {}));
+    device.set_uniforms (2, settings);
+    device.set_uniforms (5, terrain_cache_block ());
+    device.set_texture (0, m_heights);
+    device.set_texture (2, fine_heights ());
+    device.set_texture (4, m_cache_atlas[0]);
+    device.set_texture (5, m_cache_atlas[1]);
+    device.set_texture (6, m_cache_atlas[2]);
+    device.set_texture (8, m_shadow.map ());
+    device.set_texture (9, m_cache_atlas[3]);
+    m_frame.bind_cloud_shade (10);
+    m_frame.bind_lights ();
+    device.draw (3);
+    device.end_render_pass ();
+    return field;
   }
 
   void TerrainPass::update_cache (const TerrainStandInfo& stand,

@@ -478,6 +478,10 @@
   `(* (uint 2) (+ (* (uint (swizzle roads :y)) (uint (swizzle roads :z)))
                   (uint ,segment))))
 
+;;; The ground, cache and ribbon share stationing. A circuit has no ends.
+(define-shader-abstraction road-run (index segment)
+  `(* 0.01 (float (buffer-element ,index (road-data ,segment)))))
+
 ;;; Round the normal over a few metres at a change of grade. Keep the
 ;;; contact plane in between and never blend past the segment midpoint.
 (define-shader-abstraction lit-grade (index s have share len slope)
@@ -598,7 +602,15 @@
                 ;; Allow for its spacing when excavating the near roadbed.
                 ;; The outer rows of the ribbon close the cut into the bank.
                 (cell-metres (* stride (swizzle scale :x)))
-                (bed-cut (* (- 1.0 (road-point-track road))
+                ;; At a road end there is no outer row across the mitre.
+                ;; Ease out the extra cut over one cell. A narrower track
+                ;; can then join without leaving the excavation exposed.
+                (run (road-run road-index (swizzle road-found :w)))
+                (along (road-point-along road))
+                (to-end (min along (- run along)))
+                (covered (if (> run 0.0)
+                             (smoothstep 0.0 cell-metres to-end) 1.0))
+                (bed-cut (* (- 1.0 (road-point-track road)) covered
                               (min 1.0 (* 0.12 cell-metres))
                               (- 1.0 (smoothstep (- (swizzle seg-shape :x) 0.3)
                                                  (+ (swizzle seg-shape :x)
@@ -1633,10 +1645,6 @@
     (vec4 (- (* layer apron) (* depth rut)) (* -1.0 rut-slope lane-grade)
           (+ fall rut-slope) rut)))
 
-;;; The ground cache and the ribbon share stationing. A circuit has no ends.
-(define-shader-abstraction road-run (index segment)
-  `(* 0.01 (float (buffer-element ,index (road-data ,segment)))))
-
 (define-shader-function pavement-color (along across half-width look micro meso
                                         edge-width run paint-on paint-pixel)
   (let* ((d (abs across))
@@ -1756,6 +1764,39 @@
 (define-shader-function shoulder-cover (edge shoulder grain fleck)
   (let* ((ragged (+ (* 0.86 (- fleck 0.5)) (* 0.38 (- grain 0.5)))))
     (- 1.0 (smoothstep 0.20 1.0 (+ (/ edge (max 0.01 shoulder)) ragged)))))
+
+;;; At an open gravel end, keep the wheel lanes firm and let the turf
+;;; reclaim the square corners. Both the cache and the near ribbon use
+;;; the same mottling and station. Asphalt, narrow tracks and loops keep
+;;; their own sections.
+(define-shader-function gravel-end-cover (along across half-width run
+                                          paved track grain fleck)
+  (let* ((gap (min along (- run along))))
+    (only-where (and (> run 0.0) (< gap 2.0) (< (+ paved track) 0.5)) 1.0
+      (let* ((outside (- (abs across) (* 0.5 half-width)))
+             (spread (* gap (+ 1.1 (* 0.38 gap))))
+             (ragged (+ (* 0.68 (- fleck 0.5)) (* 0.34 (- grain 0.5)))))
+        (- 1.0 (* (smoothstep 0.0 0.5 outside)
+                  (smoothstep -0.22 0.28 (+ (- outside spread) ragged))))))))
+
+;;; A junction also ends a run. Before letting turf through, check
+;;; whether it really narrows to a track. A broad road continuing
+;;; through a junction must not get a notch. Only the affected pixels
+;;; at the two corners need a second query, one metre past the end.
+(define-shader-abstraction gravel-meets-track (xz road run)
+  `(let* ((along-m (road-point-along ,road))
+          (way (road-point-dir ,road))
+          (left (vec2 (- 0.0 (swizzle way :y)) (swizzle way :x)))
+          (on-line (- ,xz (* left (road-point-across ,road))))
+          (step-m (if (< along-m (* 0.5 ,run))
+                      (- 0.0 1.0 along-m)
+                      (+ 1.0 (- ,run along-m))))
+          (ahead-xz (+ on-line (* way step-m)))
+          (ahead (road-nearest road-segments road-index ahead-xz t))
+          (next-i (uint (max 0.0 (swizzle ahead :w))))
+          (next-row (buffer-element road-segments
+                                    (+ (* next-i (uint 3)) (uint 1)))))
+     (and (>= (swizzle ahead :w) 0.0) (= (swizzle next-row :w) 4.0))))
 
 ;;; A gravel forest road seen from above: two wheel tracks worn smooth,
 ;;; loose stone thrown up between them and along the edges, the
@@ -2124,13 +2165,24 @@
                                 micro meso)))
           (road-ground
             (only-where (> road-built 0.0) worked-ground
-              (road-albedo worked-ground road-across
-                           (road-point-along road) (swizzle seg-shape :x)
-                           (swizzle seg-shape :y) (road-point-paved road)
-                           (road-point-track road)
-                           look micro meso road-edge
-                           (only-where (> paved-tread 0.0) 0.0
-                             (road-run road-index (swizzle road-found :w))))))
+              (let* ((run (road-run road-index (swizzle road-found :w)))
+                     (along (road-point-along road))
+                     (paved (road-point-paved road))
+                     (track (road-point-track road))
+                     (half-width (swizzle seg-shape :x))
+                     (corner (gravel-end-cover
+                               along road-across half-width run paved track
+                               (swizzle micro :x) (swizzle meso :x)))
+                     (cover (only-where (and (< corner 1.0)
+                                             (< (abs road-across) road-tread))
+                                1.0
+                                (if (gravel-meets-track ,world-xz road run)
+                                    corner 1.0)))
+                     (lane (road-albedo
+                             worked-ground road-across along half-width
+                             (swizzle seg-shape :y) paved track look
+                             micro meso road-edge run)))
+                (mix worked-ground lane cover))))
           (path-ground
             (mix road-ground
                  (footpath-albedo road-ground road-across
@@ -2615,12 +2667,18 @@
                                     (grit (ballast-color micro fleck
                                             edge paved
                                             (max 0.01 (swizzle pixel :y))))
+                                    ;; At a possible transition fall back to
+                                    ;; the cache, which checked the far side.
+                                    (corner (gravel-end-cover
+                                              road-on road-side road-half
+                                              (swizzle run-info :x) paved track
+                                              (swizzle micro :x) fleck))
                                     (cover (shoulder-cover edge apron
                                                             (swizzle micro :x)
                                                             fleck)))
                                (mix (mix field-albedo lane
-                                         (* loose (- 1.0 sod)))
-                                    grit (* edge-w cover)))))
+                                         (* loose (- 1.0 sod) corner))
+                                    grit (* edge-w cover corner)))))
                          (precise
                            (only-where (> share 0.01) field-albedo
                              (let* ((look (asphalt-look
@@ -2927,7 +2985,8 @@
                                     world eye fog-color
                                     (swizzle sky-sun :xyz) relief)
                              1.0))
-     (set-output motion (- (clip-uv then) (clip-uv here)))))
+     (surface-motion (- (clip-uv then) (clip-uv here))
+                     albedo shaded rough-seen)))
 
 ;;; MaterialCache snaps its resident window in eight-texel steps.
 ;;; A level has 255 texels either side of its centre. At radius 244
@@ -3242,7 +3301,7 @@
   :vertex terrain-bake-vertex
   :fragment terrain-bake-fragment)
 
-(define-shader terrain-fragment
+(define-surface-fragment terrain-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -3276,13 +3335,16 @@
 (define-shader-program terrain
   :vertex terrain-vertex
   :fragment terrain-fragment)
+(define-shader-program terrain-guided
+  :vertex terrain-vertex
+  :fragment terrain-fragment-guided)
 
 ;;; High-occupancy distant terrain fragment shader for chunks >= 150 m away.
 ;;; Omits close-range grit, fallen leaves, snow tracks, micro self-shadowing,
 ;;; quartz glint, snow sparkle, and fine rock octaves that have already faded
 ;;; to zero at this distance, cutting register pressure and stack spill so
 ;;; distant hills and flight vistas shade at full M5 SIMD occupancy.
-(define-shader terrain-far-fragment
+(define-surface-fragment terrain-far-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -3508,13 +3570,17 @@
     (set-output color (vec4 (hazed lit world eye fog-color
                                    (swizzle sky-sun :xyz) relief)
                             1.0))
-    (set-output motion (- (clip-uv then) (clip-uv here)))))
+    (surface-motion (- (clip-uv then) (clip-uv here))
+                    albedo shaded rough)))
 
 (define-shader-program terrain-far
   :vertex terrain-far-vertex
   :fragment terrain-far-fragment)
+(define-shader-program terrain-far-guided
+  :vertex terrain-far-vertex
+  :fragment terrain-far-fragment-guided)
 
-(define-shader terrain-live-fragment
+(define-surface-fragment terrain-live-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -3551,6 +3617,9 @@
 (define-shader-program terrain-live
   :vertex terrain-live-vertex
   :fragment terrain-live-fragment)
+(define-shader-program terrain-live-guided
+  :vertex terrain-live-vertex
+  :fragment terrain-live-fragment-guided)
 
 ;;; -- the road ribbon --------------------------------------------------------
 ;;;
@@ -3799,7 +3868,7 @@
                  (ribbon-instances :storage-buffer :binding 6 :element :vec4)))
   (road-ribbon-body nil))
 
-(define-shader road-ribbon-fragment
+(define-surface-fragment road-ribbon-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -3839,8 +3908,11 @@
 (define-shader-program road-ribbon
   :vertex road-ribbon-vertex
   :fragment road-ribbon-fragment)
+(define-shader-program road-ribbon-guided
+  :vertex road-ribbon-vertex
+  :fragment road-ribbon-fragment-guided)
 
-(define-shader road-ribbon-live-fragment
+(define-surface-fragment road-ribbon-live-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -3883,6 +3955,9 @@
 (define-shader-program road-ribbon-live
   :vertex road-ribbon-live-vertex
   :fragment road-ribbon-live-fragment)
+(define-shader-program road-ribbon-live-guided
+  :vertex road-ribbon-live-vertex
+  :fragment road-ribbon-live-fragment-guided)
 
 (define-shader terrain-shadow-vertex
     (:stage :vertex

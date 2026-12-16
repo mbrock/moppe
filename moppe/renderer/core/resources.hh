@@ -8,6 +8,7 @@
 #include <moppe/render/slug.hh>
 #include <moppe/render/text.hh>
 #include <moppe/render/types.hh>
+#include <moppe/renderer/core/ray_geometry.hh>
 #include <moppe/renderer/core/shadow_inset.hh>
 #include <moppe/renderer/nhal_renderer.hh>
 
@@ -135,6 +136,7 @@ namespace moppe::nhal::core {
     Buffer vertices, indices;
     IndexType index_type = IndexType::uint32;
     MeshBounds bounds;
+    RayProxy rays;
     bool wind = false;
     std::vector<render::DrawList::Run> runs;
     ~NhalMesh () override {
@@ -189,9 +191,11 @@ namespace moppe::nhal::core {
                                      const void* pixels);
 
   render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
-                               const render::DrawList& recorded);
+                               const render::DrawList& recorded,
+                               bool collect_rays = false);
   render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
-                               const render::IndexedMesh& indexed);
+                               const render::IndexedMesh& indexed,
+                               bool collect_rays = false);
 
   render::GlyphSetPtr create_glyph_set (const std::shared_ptr<Device>& device,
                                         const render::SlugGlyphData& data);

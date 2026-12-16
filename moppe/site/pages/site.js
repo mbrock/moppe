@@ -1,3 +1,18 @@
+const lighting = document.querySelector('#cinematic');
+if (lighting) {
+  const play = document.querySelector('.hero .play');
+  const normal = play.href;
+  const cinematic = new URL(normal);
+  cinematic.searchParams.set('args', '--graphics-quality cinematic');
+  function chooseLighting() {
+    play.href = lighting.checked ? cinematic.href : normal;
+  }
+  lighting.addEventListener('change', chooseLighting);
+  window.addEventListener('pageshow', chooseLighting);
+  lighting.closest('label').hidden = false;
+  chooseLighting();
+}
+
 const trailer = document.querySelector('dialog');
 if (trailer) {
   const video = trailer.querySelector('video');

@@ -65,14 +65,14 @@ namespace moppe::nhal::world {
     forest.fragment = s.forest[1];
     forest.cull = Cull::none;
     forest.label = "forest cards";
-    m_draw = device.create_render_pipeline (forest);
+    m_draw = m_frame.scene_pipeline (forest);
 
     RenderPipelineDesc forest_wood = scene;
     forest_wood.program = &shaders::forest_wood::program;
     forest_wood.vertex = s.forest_wood[0];
     forest_wood.fragment = s.forest_wood[1];
     forest_wood.label = "forest wood";
-    m_draw_wood = device.create_render_pipeline (forest_wood);
+    m_draw_wood = m_frame.scene_pipeline (forest_wood);
 
     RenderPipelineDesc forest_opaque = scene;
     forest_opaque.program = &shaders::forest_opaque::program;
@@ -80,7 +80,7 @@ namespace moppe::nhal::world {
     forest_opaque.fragment = s.forest_opaque[1];
     forest_opaque.label = "forest boughs";
     forest_opaque.cull = Cull::none;
-    m_draw_opaque = device.create_render_pipeline (forest_opaque);
+    m_draw_opaque = m_frame.scene_pipeline (forest_opaque);
 
     RenderPipelineDesc forest_handoff = scene;
     forest_handoff.program = &shaders::forest_handoff::program;
@@ -88,7 +88,7 @@ namespace moppe::nhal::world {
     forest_handoff.fragment = s.forest_handoff[1];
     forest_handoff.cull = Cull::none;
     forest_handoff.label = "forest handoff";
-    m_draw_handoff = device.create_render_pipeline (forest_handoff);
+    m_draw_handoff = m_frame.scene_pipeline (forest_handoff);
 
     {
       std::array<std::uint16_t, stand_crown_indices> indices {};
@@ -110,7 +110,7 @@ namespace moppe::nhal::world {
     root_ao.depth_write = false;
     root_ao.blend[0] = Blend::alpha;
     root_ao.label = "forest root ao";
-    m_root_ao = device.create_render_pipeline (root_ao);
+    m_root_ao = m_frame.scene_pipeline (root_ao);
 
     {
       // 4x4 quads (5x5 vertices = 96 indices) conforming to ground height
@@ -173,7 +173,7 @@ namespace moppe::nhal::world {
     leaves.fragment = s.leaves[1];
     leaves.cull = Cull::none;
     leaves.label = "falling leaves";
-    m_leaves = device.create_render_pipeline (leaves);
+    m_leaves = m_frame.scene_pipeline (leaves);
 
     RenderPipelineDesc canopy_macro = scene;
     canopy_macro.topology = Topology::triangle_strip;
@@ -181,7 +181,7 @@ namespace moppe::nhal::world {
     canopy_macro.vertex = s.far_canopy_macro[0];
     canopy_macro.fragment = s.far_canopy_macro[1];
     canopy_macro.label = "far canopy macro";
-    m_canopy_macro = device.create_render_pipeline (canopy_macro);
+    m_canopy_macro = m_frame.scene_pipeline (canopy_macro);
 
     m_stand_cull =
       device.create_compute_pipeline ({ &shaders::stand_brick_cull::program,
@@ -194,7 +194,7 @@ namespace moppe::nhal::world {
     stand_bricks.fragment = s.stand_bricks[1];
     stand_bricks.cull = Cull::none;
     stand_bricks.label = "stand voxel bricks";
-    m_draw_stand_bricks = device.create_render_pipeline (stand_bricks);
+    m_draw_stand_bricks = m_frame.scene_pipeline (stand_bricks);
 
     m_stand_bricks =
       device.create_buffer ({ .size = std::size_t (max_stand_bricks) * 64u,

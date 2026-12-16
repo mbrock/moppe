@@ -4,6 +4,7 @@
 #include <moppe/gfx/math.hh>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -159,6 +160,12 @@ namespace moppe {
       // here rather than sharing this field's streamed residency.
       [[nodiscard]] std::vector<Trunk> gather (const position_t& centre,
                                                meters_t reach) const;
+
+      // Like gather, borrowing each periodic image for one call. Do not
+      // mutate the field during the visit.
+      void visit (const position_t& centre,
+                  meters_t reach,
+                  const std::function<void (const Trunk&)>& emit) const;
 
       // The solid boxes rooted in the cells within `reach` of `centre`, each
       // moved to its periodic copy nearest the centre.

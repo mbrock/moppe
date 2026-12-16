@@ -138,8 +138,8 @@ namespace moppe::game {
       { "--graphics-quality",
         "",
         1,
-        "<low|balanced|high>",
-        "Select a graphics preset.",
+        "<low|balanced|high|cinematic>",
+        "Select a preset. Cinematic adds reflected light and local shadows.",
         [] (LaunchOptions& options,
             const char* const* values,
             std::string& error) {
@@ -148,10 +148,13 @@ namespace moppe::game {
             options.graphics = low_graphics_settings ();
           else if (quality == "balanced")
             options.graphics = balanced_graphics_settings ();
-          else if (quality == "high")
+          else if (quality == "high" || quality == "cinematic")
             options.graphics = high_graphics_settings ();
           else
             return unknown ("graphics quality", values[0], error);
+          options.config.indirect = quality == "cinematic"
+                                      ? render::IndirectLight::trace
+                                      : render::IndirectLight::off;
           return true;
         } },
       { "--render-scale",
@@ -334,6 +337,25 @@ namespace moppe::game {
       }
       if (options.terrain_resolution)
         options.world.resolution = *options.terrain_resolution;
+      // The diagnostic switch can also choose a particular fallback.
+      // Mesh tracing reuses the shadow-caster stream. A low preset never
+      // creates that stream, so avoid building unused proxies for it.
+      using Light = render::IndirectLight;
+      auto& light = options.config.indirect;
+      if (const char* gi = moppe::environment ("MOPPE_GI")) {
+        const std::string_view mode (gi);
+        if (mode == "off")
+          light = Light::off;
+        if (mode == "screen")
+          light = Light::screen;
+        if (mode == "terrain")
+          light = Light::terrain;
+        if (mode == "trace")
+          light = Light::trace;
+      }
+      if (!options.graphics.terrain_shadows && light == Light::trace)
+        light = Light::terrain;
+
       options.config.capture_frames = !options.screenshot_path.empty ();
       // A capture keeps its own window (capture_to), as do those asked
       // for by the environment alone.

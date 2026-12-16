@@ -115,37 +115,30 @@ namespace moppe::nhal::core {
     m_half_height = std::max (1u, (m_frame.scene_height () + 1u) / 2u);
   }
 
-  shaders::gtao::Post PostPass::post_block (const position_t& eye,
-                                            const direction_t& forward,
-                                            const Vec3& right,
-                                            const Vec3& up) const {
+  shaders::gtao::Post PostPass::post_block () const {
+    const auto& scene = m_frame.frame_values ();
     shaders::gtao::Post post {};
-    post.eye = lanes (position_value (eye));
-    post.ray_forward = lanes (direction_value (forward));
-    post.ray_right = lanes (right);
-    post.ray_up = lanes (up);
+    post.eye = scene.camera_position;
+    post.ray_forward = scene.view_forward;
+    post.eye[3] = post.ray_forward[3] = 0.f;
+    post.ray_right = scene.view_right;
+    post.ray_up = scene.view_up;
     post.occlusion = m_block.occlusion;
     if (post.occlusion[2] <= 0.0f || post.occlusion[3] <= 0.0f) {
       post.occlusion[2] = render::camera_near_m;
       post.occlusion[3] = render::camera_far_m;
     }
-    const float cap_w = float (std::max (m_frame.scene_cap_w (), 1u));
-    const float cap_h = float (std::max (m_frame.scene_cap_h (), 1u));
-    post.scene_extent = { float (m_frame.scene_width ()) / cap_w,
-                          float (m_frame.scene_height ()) / cap_h,
-                          1.0f / cap_w,
-                          1.0f / cap_h };
+    post.scene_extent = scene.scene_extent;
     return post;
   }
 
-  void PostPass::apply_gtao (const render::GtaoParams& params) {
+  void PostPass::apply_gtao (const render::OpaqueLighting& params) {
     if (m_frame.resolved () || m_frame.scene_closed () || !m_ao ||
         !m_frame.scene_width () || !m_frame.scene_height ())
       return;
     m_frame.pause_scene ();
     Device& device = m_frame.device ();
-    shaders::gtao::Post post = post_block (
-      params.camera_pos, params.forward, params.right_span, params.up_span);
+    auto post = post_block ();
     post.set_occlusion (
       params.radius, params.strength, params.near_plane, params.far_plane);
     // Width, height and jitter in NDC for exact depth reconstruction.
@@ -219,8 +212,7 @@ namespace moppe::nhal::core {
     if (close_scene)
       close_scene ();
     Device& device = m_frame.device ();
-    shaders::gtao::Post post = post_block (
-      params.camera_pos, params.forward, params.right_span, params.up_span);
+    auto post = post_block ();
     post.set_shafts (
       params.max_distance, 0.011f * isq::attenuation[one / u::m], 24.0f);
     post.blur = { 1.0f / float (m_frame.scene_width ()),

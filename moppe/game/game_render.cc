@@ -231,7 +231,7 @@ namespace moppe {
       }
       {
         MOPPE_PROFILE_ZONE ("frame.effects");
-        apply_scene_occlusion (r, frame);
+        light_opaque_scene (r, frame);
 
         draw_water_surfaces (r, frame);
         r.draw_model_glass ();

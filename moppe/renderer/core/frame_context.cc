@@ -12,12 +12,49 @@
 #include <string_view>
 
 namespace moppe::nhal::core {
+  namespace {
+    LightingPath choose_lighting (Device& device,
+                                  render::IndirectLight indirect) {
+      auto option = [] (const char* name) {
+        const auto* v = moppe::environment (name);
+        return std::string_view (v ? v : "");
+      };
+      LightingPath path;
+      path.indirect = indirect;
+      if (indirect == render::IndirectLight::trace &&
+          !device.supports_ray_query ())
+        path.indirect = render::IndirectLight::terrain;
+      path.denoise = option ("MOPPE_TEMPORAL_RESOLVE") == "denoise" &&
+                     device.supports_temporal_scale () &&
+                     device.supports_temporal_denoise ();
+      const auto view = option ("MOPPE_GI_VIEW");
+      if (view == "albedo")
+        path.view = LightView::albedo;
+      if (view == "normal")
+        path.view = LightView::normal;
+      if (view == "roughness")
+        path.view = LightView::roughness;
+      if (view == "bounce")
+        path.view = LightView::bounce;
+      if (view == "visibility")
+        path.view = LightView::visibility;
+      return path;
+    }
+  }
+
   FrameContext::FrameContext (std::unique_ptr<Device> device,
                               const WorldShaders& shaders,
-                              float scale)
+                              float scale,
+                              render::IndirectLight indirect)
       : m_device (std::move (device)), m_queue (*m_device), m_shaders (shaders),
         m_scale (render::valid_density (scale * render::px_per_pt)),
         m_first_vertex_counts (m_device->info ().indices_count_from_first) {
+    m_path = choose_lighting (*m_device, indirect);
+    if (m_path.indirect != render::IndirectLight::off) {
+      constexpr const char* names[] = { "off", "screen", "terrain", "mesh" };
+      std::cerr << "moppe: bounce lighting "
+                << names[std::size_t (m_path.indirect)] << '\n';
+    }
     make_pipelines ();
     const std::array neutral { 1.0f, 0.0f };
     m_exposure_value =
@@ -123,6 +160,17 @@ namespace moppe::nhal::core {
     neighbourhood.color_count = 2;
     neighbourhood.color_formats[1] = Format::rgba16_float;
     m_neighbourhood = m_device->create_render_pipeline (neighbourhood);
+
+    if (m_path.denoise) {
+      RenderPipelineDesc split;
+      split.program = &shaders::material_guides::program;
+      split.vertex = m_shaders.material_guides[0];
+      split.fragment = m_shaders.material_guides[1];
+      split.color_count = 4;
+      split.color_formats[0] = split.color_formats[1] = Format::rgba8_unorm;
+      split.color_formats[2] = split.color_formats[3] = Format::r8_unorm;
+      m_split_guides = m_device->create_render_pipeline (split);
+    }
 
     RenderPipelineDesc present;
     present.program = &shaders::present::program;
@@ -257,15 +305,22 @@ namespace moppe::nhal::core {
       return false;
     m_world_lighting = lighting;
     const render::Viewport view = viewport_pixels ();
-    const auto [cap_width, cap_height, scene_width, scene_height] = scene_size (
-      m_dynamic, *m_device, params, view, m_scale, use_temporal_scaler ());
+    const auto [cap_width, cap_height, scene_width, scene_height, denoising] =
+      scene_size (m_dynamic,
+                  *m_device,
+                  params,
+                  view,
+                  m_scale,
+                  use_temporal_scaler (),
+                  m_path.denoise);
     if (m_width != view.width || m_height != view.height) {
       make_drawable_targets ();
       if (on_drawable_resize)
         on_drawable_resize ();
     }
-    if (m_scene_cap_w != cap_width || m_scene_cap_h != cap_height) {
-      make_scene_targets (cap_width, cap_height);
+    if (m_scene_cap_w != cap_width || m_scene_cap_h != cap_height ||
+        bool (m_temporal_change) != denoising) {
+      make_scene_targets (cap_width, cap_height, denoising);
       if (on_scene_resize)
         on_scene_resize ();
     }
@@ -281,6 +336,7 @@ namespace moppe::nhal::core {
     if (m_restart) {
       m_previous_view_proj_rel = view_proj_rel;
       m_previous_camera = params.camera_pos;
+      m_view_origin = params.camera_pos;
       m_previous_time = params.time;
       m_frame = 0;
     }
@@ -355,6 +411,30 @@ namespace moppe::nhal::core {
     return true;
   }
 
+  Pipeline FrameContext::scene_pipeline (RenderPipelineDesc desc) {
+    if (m_path.guides ()) {
+      desc.color_count = 4;
+      desc.color_formats[2] = Format::rgba8_unorm;
+      desc.color_formats[3] = Format::rgba16_float;
+      bool writing = false;
+      if (desc.depth_write && !desc.preserve_color[1]) {
+        // The build pairs each opaque shader with its guided version
+        // from the very same material evaluation.
+#define MOPPE_GUIDED(name)                                                     \
+  if (desc.program == &shaders::name::program) {                               \
+    desc.program = &shaders::name##_guided::program;                           \
+    desc.vertex = m_shaders.name##_guided[0];                                  \
+    desc.fragment = m_shaders.name##_guided[1];                                \
+    writing = true;                                                            \
+  }
+#include <world_guides.def>
+#undef MOPPE_GUIDED
+      }
+      desc.preserve_color[2] = desc.preserve_color[3] = !writing;
+    }
+    return m_device->create_render_pipeline (desc);
+  }
+
   void FrameContext::open_scene (const char* label) {
     if (scene_open () || scene_closed ())
       return;
@@ -369,6 +449,13 @@ namespace moppe::nhal::core {
                        Store::store,
                        { lin (fog.red), lin (fog.green), lin (fog.blue), 1 } };
     pass.colors[1] = { m_scene_motion, load, Store::store, { 0, 0, 0, 0 } };
+    if (m_path.guides ()) {
+      pass.color_count = 4;
+      pass.colors[2] = {
+        m_base_metal, load, Store::store, { 0.6f, 0.6f, 0.6f, 0.0f }
+      };
+      pass.colors[3] = { m_normal_rough, load, Store::store, { 0, 1, 0, 1 } };
+    }
     pass.depth = { m_scene_depth, load, Store::store, 0.0f };
     m_device->begin_render_pass (pass);
     m_device->set_viewport (
@@ -415,6 +502,46 @@ namespace moppe::nhal::core {
     m_phase = Phase::closed;
   }
 
+  bool FrameContext::denoise (const TemporalScaleDesc& scale,
+                              Texture previous) {
+    if (!m_temporal_change)
+      return false;
+    RenderPassDesc split;
+    split.label = "prepare material guides";
+    split.color_count = 4;
+    split.colors[0] = { m_diffuse, Load::discard, Store::store };
+    split.colors[1] = { m_specular, Load::discard, Store::store };
+    split.colors[2] = { m_roughness, Load::discard, Store::store };
+    split.colors[3] = { m_temporal_change, Load::discard, Store::store };
+    m_device->begin_render_pass (split);
+    m_device->set_pipeline (m_split_guides);
+    m_device->set_buffer (0, m_frame_block);
+    m_device->set_texture (0, m_base_metal);
+    m_device->set_texture (1, m_normal_rough);
+    m_device->set_texture (2, scale.color);
+    m_device->set_texture (3, scale.motion);
+    m_device->set_texture (4, scale.reset ? scale.color : previous);
+    m_device->draw (3);
+    m_device->end_render_pass ();
+
+    // Keep the denoiser's coordinate system fixed until the next cut.
+    // relative_view includes the camera's sub-grid residual and actual
+    // shake rotation. Subtract first to avoid large-world cancellation.
+    const displacement_t delta = m_view_origin - m_params.camera_pos;
+    const auto view = m_params.relative_view () *
+                      Mat4::translation (displacement_value (delta));
+    return m_device->temporal_denoise ({
+      .scale = scale,
+      .diffuse_albedo = m_diffuse,
+      .specular_albedo = m_specular,
+      .normal = m_normal_rough,
+      .roughness = m_roughness,
+      .temporal_change = m_temporal_change,
+      .world_to_view = matrix (view),
+      .view_to_clip = matrix (m_params.proj),
+    });
+  }
+
   void FrameContext::reconstruct_scene (
     const std::function<void ()>& on_before_close,
     const std::array<float, 4>& sun_glare) {
@@ -428,7 +555,7 @@ namespace moppe::nhal::core {
       // world.lisp applies +temporal.z in clip X (+jitter_x in pixels)
       // and +temporal.w in Metal clip Y (-jitter_y in +Y-down pixels),
       // and writes normalized current-to-previous UV motion.
-      scaled = m_device->temporal_scale ({
+      const TemporalScaleDesc scale {
         .color = m_scene_color,
         .depth = m_scene_depth,
         .motion = m_scene_motion,
@@ -441,7 +568,8 @@ namespace moppe::nhal::core {
         .motion_scale_y = float (m_scene_height),
         .depth_reversed = true,
         .reset = m_frame_reset || !m_last_frame_used_fx,
-      });
+      };
+      scaled = denoise (scale, previous) || m_device->temporal_scale (scale);
     }
     m_last_frame_used_fx = scaled;
     if (!scaled) {
@@ -724,10 +852,17 @@ namespace moppe::nhal::core {
   }
 
   void FrameContext::make_scene_targets (std::uint32_t scene_width,
-                                         std::uint32_t scene_height) {
+                                         std::uint32_t scene_height,
+                                         bool with_denoise) {
     for (Texture t : { m_scene_color,
                        m_scene_motion,
                        m_scene_depth,
+                       m_base_metal,
+                       m_normal_rough,
+                       m_diffuse,
+                       m_specular,
+                       m_roughness,
+                       m_temporal_change,
                        m_bounds[0],
                        m_bounds[1] })
       if (t)
@@ -759,6 +894,26 @@ namespace moppe::nhal::core {
                                                 usage_depth | usage_sampled,
                                                 1,
                                                 "scene depth" });
+    if (m_path.guides ()) {
+      const auto guide = [&] (Format format, const char* label) {
+        return m_device->create_texture ({ m_scene_cap_w,
+                                           m_scene_cap_h,
+                                           format,
+                                           usage_render_target | usage_sampled,
+                                           1,
+                                           label });
+      };
+      m_base_metal = guide (Format::rgba8_unorm, "base colour and metal");
+      m_normal_rough = guide (Format::rgba16_float, "normal and roughness");
+      if (with_denoise) {
+        m_diffuse = guide (Format::rgba8_unorm, "diffuse albedo");
+        m_specular = guide (Format::rgba8_unorm, "specular albedo");
+        m_roughness = guide (Format::r8_unorm, "roughness");
+        m_temporal_change = guide (Format::r8_unorm, "temporal change");
+      } else {
+        m_diffuse = m_specular = m_roughness = m_temporal_change = {};
+      }
+    }
     for (Texture& t : m_bounds)
       t = m_device->create_texture ({ m_scene_cap_w,
                                       m_scene_cap_h,

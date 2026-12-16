@@ -335,6 +335,10 @@ namespace moppe::nhal {
     bool reset = false;
   };
 
+  struct TemporalSize {
+    std::uint32_t input_width, input_height, output_width, output_height;
+  };
+
   // Combined denoising and reconstruction of a noisy, fully lit scene.
   // Guide textures are at the exact input size. Albedos are linear,
   // normals signed world-space xyz and roughness in the red channel.
@@ -345,6 +349,9 @@ namespace moppe::nhal {
     Texture specular_albedo;
     Texture normal;
     Texture roughness;
+    // Optional R8 unorm. Mark reliable, newly changed illumination that
+    // surface motion cannot predict. One favors this frame over history.
+    Texture temporal_change {};
     std::array<float, 16> world_to_view {};
     std::array<float, 16> view_to_clip {};
   };
@@ -500,9 +507,10 @@ namespace moppe::nhal {
       return false;
     }
 
-    // The device may decline a particular resolution or set of
-    // guides. A false result leaves the regular resolve available.
-    virtual bool supports_temporal_denoise () const {
+    // Query a specific size before opting out of dynamic resolution.
+    // The device may still decline a particular set of guides at encode.
+    virtual bool
+    supports_temporal_denoise (std::optional<TemporalSize> = {}) const {
       return false;
     }
     virtual bool temporal_denoise (const TemporalDenoiseDesc&) {

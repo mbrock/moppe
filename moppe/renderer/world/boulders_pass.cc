@@ -72,7 +72,7 @@ namespace moppe::nhal::world {
     rock.fragment = s.boulders[1];
     rock.cull = Cull::none;
     rock.label = "boulders";
-    m_draw = device.create_render_pipeline (rock);
+    m_draw = m_frame.scene_pipeline (rock);
 
     m_cull = device.create_compute_pipeline (
       { &shaders::boulder_cull::program, s.boulder_cull, "boulder culling" });
