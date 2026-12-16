@@ -372,8 +372,13 @@ build, test, and change the code; read this when working on a feature.
   `tools/record OUT.mp4 turn`, looks round standing, steps round, spins
   twice round, and swings sharply walking and running);
   `MOPPE_WALK_CAMERA=chase|front|side|eyes` picks the view (`side` locks a
-  camera beside the figure to judge the gait). Pair with
-  `MOPPE_RIDE_CAPTURE_DIR` for consecutive frames.
+  camera beside the figure to judge the gait). For a closer look use
+  `profile` for foot contact, `quarter` for weight transfer or `face` for
+  expression. These follow the walker's base so you can see the head
+  and pelvis rise and fall. In water they fall back to the wider side
+  view. Pair with `MOPPE_RIDE_CAPTURE_DIR` for consecutive frames.
+  For instance, `MOPPE_WALK_CAMERA=profile tools/record /tmp/stride.mp4
+  gait --seconds 6 -- --seed 123 --world-size 80`.
   `tools/record /tmp/gait.mp4 gait --fps 60` films a 13-second side
   view on open ground with a walk, run, running jump, stop, pivot,
   standing jump and backstep. Start a second client with
