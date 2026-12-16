@@ -12,6 +12,7 @@
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -399,7 +400,26 @@ MOPPE_TEST (a_rider_boards_at_a_stop_and_gets_off_at_the_next_asked_for) {
   // Nor once it has left the stop.
   MOPPE_CHECK (!bus_at_hand (line, position (door), play_time (30.0), period));
 
-  board_bus (session, line, 0);
+  const PlacesPlan places { .period = period };
+  const Surroundings around {
+    .world = &world, .surface = &surface, .places = &places, .bus = &line
+  };
+  session.walker ().spawn (position (door), standing.forward);
+  const auto offers = affordances (session, surface, &around);
+  const auto board =
+    std::ranges::find (offers, Affordance::Verb::board_bus, &Affordance::verb);
+  MOPPE_CHECK (board != offers.end ());
+  // Acting on the old offer cannot catch a moving bus or reach its door
+  // after walking away. The same offer still works beside the stopped bus.
+  logic.m_total_time = play_time (30);
+  perform (session, surface, &around, *board);
+  MOPPE_CHECK (logic.m_doing == Doing::on_foot ());
+  logic.m_total_time = play_time (0);
+  session.walker ().spawn (position (door + Vec3 (0, 0, 9)), standing.forward);
+  perform (session, surface, &around, *board);
+  MOPPE_CHECK (logic.m_doing == Doing::on_foot ());
+  session.walker ().spawn (position (door), standing.forward);
+  perform (session, surface, &around, *board);
   MOPPE_CHECK (logic.m_doing == Doing::on_the_bus ());
   // Under way, the seat goes with it; asking to get off waits for the
   // next stop.

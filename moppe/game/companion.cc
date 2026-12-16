@@ -1099,22 +1099,34 @@ namespace moppe::game {
           return false;
       }
     } else if (state.m_doing == Doing::on_the_bus ()) {
+      // Each seat stays with its lowest player ID. Every duplicate among
+      // lower IDs puts one displaced rider ahead of us in the aisle.
       std::array<bool, bus_passenger_seats> occupied {};
-      bool move = false;
+      std::array<bool, bus_passenger_seats> claimed_before_us {};
+      std::size_t ahead = 0;
       for (const auto& peer : companions) {
         if (peer.mode != Doing::on_the_bus () || peer.bus != state.m_bus ||
             peer.bus_seat >= occupied.size ())
           continue;
         occupied[peer.bus_seat] = true;
-        if (peer.bus_seat == state.m_bus_seat && peer.player < player)
-          move = true;
+        if (peer.player < player) {
+          if (claimed_before_us[peer.bus_seat])
+            ++ahead;
+          claimed_before_us[peer.bus_seat] = true;
+        }
       }
-      if (move)
-        for (std::size_t i = 0; i < occupied.size (); ++i)
-          if (!occupied[i]) {
+      if (state.m_bus_seat < occupied.size () &&
+          claimed_before_us[state.m_bus_seat]) {
+        for (std::size_t i = 0; i < occupied.size (); ++i) {
+          if (occupied[i])
+            continue;
+          if (ahead == 0) {
             state.m_bus_seat = static_cast<std::uint8_t> (i);
             break;
           }
+          --ahead;
+        }
+      }
     }
     return true;
   }
