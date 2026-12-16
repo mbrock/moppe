@@ -182,12 +182,29 @@ let captures = [];
 let current;
 let engaged = false;
 const chapters = $('#chapters');
+const cuts = $('#cuts');
+
+function otherCut(item) {
+  if (!item.pair || item.kind !== 'video') return;
+  return captures.find(c => c.kind === 'video' && c.pair === item.pair &&
+    !!c.portrait !== !!item.portrait);
+}
+
+for (const button of cuts.children) {
+  button.onclick = () => {
+    const next = otherCut(current);
+    if (!next || !!next.portrait !== (button.value === 'tall')) return;
+    select(next.id);
+  };
+}
 const featured = new URLSearchParams(location.search).get('watch');
 
 function thumbnail(item) {
   const button = el('button');
   const video = item.kind === 'video';
-  const label = (video ? 'Film · ' : 'Still · ') + item.title;
+  const format = item.pair ?
+    (item.portrait ? ' · Portrait' : ' · Landscape') : '';
+  const label = (video ? 'Film · ' : 'Still · ') + item.title + format;
   button.type = 'button';
   button.setAttribute('aria-label', label);
   button.title = label;
@@ -205,7 +222,13 @@ function thumbnail(item) {
 
 function mount(item) {
   const previous = stage.querySelector('video');
+  // Paired prints share an edit clock. Carry it across only when the
+  // viewer has started this film. Browsing unrelated films starts fresh.
+  const resume = previous?.controls && !previous.ended &&
+    current.pair && current.pair === item.pair;
+  const playing = resume && !previous.paused;
   previous?.pause();
+  stage.parentElement.classList.toggle('tall', !!item.portrait);
   chapters.hidden = true;
   chapters.replaceChildren();
   if (item.kind === 'image') {
@@ -280,6 +303,16 @@ function mount(item) {
   };
   video.src = item.src;
   stage.replaceChildren(video, start);
+  if (resume) {
+    video.preload = 'auto';
+    video.muted = previous.muted;
+    video.volume = previous.volume;
+    video.playbackRate = previous.playbackRate;
+    video.currentTime = previous.currentTime;
+    video.controls = true;
+    start.hidden = true;
+    if (playing) play();
+  }
 }
 
 function select(id, manual = true) {
@@ -290,7 +323,19 @@ function select(id, manual = true) {
   if (current?.id !== id || (!engaged && current.src !== item.src)) {
     mount(item);
   }
+  if (engaged && current?.id !== id) {
+    // Shared screening links should reopen whichever version is in view.
+    const url = new URL(location.href);
+    if (url.searchParams.has('watch')) {
+      url.searchParams.set('watch', id);
+      history.replaceState(null, '', url);
+    }
+  }
   current = item;
+  cuts.hidden = !otherCut(item);
+  for (const button of cuts.children)
+    button.setAttribute('aria-pressed',
+      String((button.value === 'tall') === !!item.portrait));
   write($('#media-title'), item.title);
   write($('#caption'), item.caption);
   write($('#position'), (i + 1) + ' / ' + captures.length);
@@ -377,7 +422,7 @@ gallery.addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     e.preventDefault();
-    if (chapters.contains(e.target)) {
+    if (chapters.contains(e.target) || cuts.contains(e.target)) {
       const sibling = e.key === 'ArrowRight' ? e.target.nextElementSibling :
         e.target.previousElementSibling;
       sibling?.focus();

@@ -106,29 +106,37 @@
               <svg aria-hidden="true"><use href="#expand"/></svg>
             </button>
           </div>
-          <div class="legend">
-            <h2 id="media-title" aria-live="polite"></h2>
-            <div class="controls">
-              <button type="button" id="prev" title="Previous"
-                      aria-label="Previous capture">
-                <svg aria-hidden="true"><use href="#chevron"/></svg>
-              </button>
-              <span id="position"></span>
-              <button type="button" id="next" title="Next"
-                      aria-label="Next capture">
-                <svg aria-hidden="true"><use href="#chevron"/></svg>
-              </button>
+          <div class="film-panel">
+            <div class="legend">
+              <h2 id="media-title" aria-live="polite"></h2>
+              <div class="controls">
+                <button type="button" id="prev" title="Previous"
+                        aria-label="Previous capture">
+                  <svg aria-hidden="true"><use href="#chevron"/></svg>
+                </button>
+                <span id="position"></span>
+                <button type="button" id="next" title="Next"
+                        aria-label="Next capture">
+                  <svg aria-hidden="true"><use href="#chevron"/></svg>
+                </button>
+              </div>
             </div>
+            <nav id="chapters" aria-label="Jump to a scene" hidden></nav>
+            <div class="film-notes">
+              <div id="cuts" role="group" aria-label="Film format" hidden>
+                <button type="button" value="wide">Landscape</button>
+                <button type="button" value="tall">Portrait</button>
+              </div>
+              <p id="caption"></p>
+            </div>
+            <div class="picks" role="group" aria-label="Filter the gallery">
+              <button type="button" value="all" aria-pressed="true">All</button>
+              <button type="button" value="video" aria-pressed="false">Films</button>
+              <button type="button" value="image" aria-pressed="false">Stills</button>
+              <button type="button" value="art" aria-pressed="false">Concept art</button>
+            </div>
+            <div id="strip" role="group" aria-label="Choose a capture"></div>
           </div>
-          <nav id="chapters" aria-label="Jump to a scene" hidden></nav>
-          <p id="caption"></p>
-          <div class="picks" role="group" aria-label="Filter the gallery">
-            <button type="button" value="all" aria-pressed="true">All</button>
-            <button type="button" value="video" aria-pressed="false">Films</button>
-            <button type="button" value="image" aria-pressed="false">Stills</button>
-            <button type="button" value="art" aria-pressed="false">Concept art</button>
-          </div>
-          <div id="strip" role="group" aria-label="Choose a capture"></div>
         </div>
       </section>
       <section id="plan" class="block" aria-labelledby="goal-title">
