@@ -27,7 +27,8 @@ the roof is lofted between them, and the C-pillars and the cab's back,
 with its window, are a solidified shell lofted round the cab in plan.
 
 Assemblies, each exported in its empty's frame by
-tools/figure/export_model.py: the body; the glass; the hardtop; the
+tools/figure/export_model.py: the body; each door and its glazing on
+their common hinge; the fixed glass; the hardtop; the
 tailgate, about its hinge; one wheel (the right front; the game draws it
 four times, turned about for the left); the steering wheel, about its
 column; the column; the speedometer needle; and the seats with the pedals.
@@ -54,7 +55,7 @@ from mathutils import Vector, geometry
 
 sys.path.insert(0, os.path.dirname(__file__))
 from shapes import (V, RIGHT, UP, FORWARD, assembly, blob,  # noqa: E402
-                    finest, loft, merge, part, slab, torus, tube)
+                    blender, finest, loft, merge, part, slab, torus, tube)
 from bodywork import (M, Shell, arch_samples, box, clamp,  # noqa: E402
                       end_samples, inset, lathe, lettering, loop_tube,
                       make_material, mirrored, plate, prism, rounded_rect,
@@ -291,7 +292,9 @@ def tub_half(z):
     return under + lower + upper[1:] + rail + inside
 
 
-TUB_TAGS = (["under", "well", "well"] + OUTER_TAGS + ["rail"] * 3 +
+# Leave the lower three turned strips of skin on the fixed rocker.
+TUB_TAGS = (["under", "well", "well"] + ["rocker"] * 3 +
+            OUTER_TAGS[3:] + ["rail"] * 3 +
             ["inner", "house_top", "house_wall", "floor"])
 
 
@@ -365,17 +368,23 @@ def build():
 
     body = assembly("body", coll, V((0, 0, 0)), mesh="body")
     shell = Shell()
+    doors = {s: assembly(f"panel_{tag}", coll, mesh=f"panel_{tag}",
+                         point=f"hinge_{tag}")
+             for s, tag in ((1, "left"), (-1, "right"))}
     lofted_body(shell)
-    greenhouse(shell, body)
+    cab_doors(shell, doors)
+    greenhouse(shell, body, doors)
     panel_lines(shell)
     trim(shell, body)
     lamps_and_grille(shell, body)
     bumpers_and_plates(shell)
-    fittings(shell, body)
+    fittings(shell, body, doors)
     underbody(shell, body)
     dashboard(shell, body)
     shell.build(body, "body_shell")
 
+    for side, door in doors.items():
+        hinge_door(door, side)
     glazing = glass(coll)
     hardtop(coll, glazing)
     tailgate(coll)
@@ -429,6 +438,8 @@ def lofted_body(shell):
         if tag in ("under", "well"):
             return "under"
         cab = z > Z_CAB - 0.01
+        if z > Z_DOOR and tag in ("lower", "upper", "rail", "inner"):
+            return None
         if tag == "inner" and cab:
             return "trim"
         if tag == "floor" and cab:
@@ -452,7 +463,56 @@ def lofted_body(shell):
         box(shell, P(-X_IN, H_CAB_FLOOR, z0), P(X_IN, H_BELT, z1), mat)
 
 
-def greenhouse(shell, body):
+def hinge_door(door, side):
+    # The handles, glass and mirrors are laid out in the car frame.
+    # Shift all of them into the same local hinge frame for export.
+    hinge = blender(P(.79 * side, H_CAB_FLOOR, Z_COWL))
+    door.location = hinge
+    for child in door.children:
+        child.location -= hinge
+
+
+def cab_doors(shell, doors):
+    # Lift the door straight out of the side loft, from the top of
+    # the fixed rocker up over the waist and down the inside card.
+    start = TUB_TAGS.index("lower")
+    end = TUB_TAGS.index("house_top")
+    tags = TUB_TAGS[start:end] + ["edge"]
+
+    for s, door in doors.items():
+        def ring(z):
+            return [(s * x, h) for x, h in tub_half(z)[start:end + 1]]
+
+        panel = Shell()
+        zs = samples(Z_DOOR + .002, Z_COWL - .002, .025)
+        body_loft(panel, zs, ring, tags,
+                  lambda tag, z: "trim" if tag == "inner" else "paint",
+                  caps=("paint", "paint"))
+        skin_strip(panel, s, [(z, .357) for z in zs], .03, "black", .006)
+        skin_strip(panel, s, [(z, crease(z) - .002) for z in zs],
+                   .024, "black", .0045)
+        skin_strip(panel, s, [(z, crease(z) + .006) for z in zs],
+                   .005, "steel", .006)
+        panel.build(door, f"door_skin{s}")
+        part(door, f"armrest{s}", slab(P(s * .658, .692, .33),
+                                      (.028, .028, .205)),
+             M["trim"], levels=0, bevel=.012)
+        grip = [P(s * x, h, z) for x, h, z in
+                ((.677, .782, .452), (.625, .76, .413),
+                 (.625, .718, .272), (.665, .693, .25))]
+        part(door, f"door_pull{s}", tube(grip, .014, sides=8), M["black"])
+
+        # Close the body at the rear jamb and across the exposed sill.
+        mark = shell.mark()
+        shell.polygon([P(x, h, Z_DOOR) for x, h in ring(Z_DOOR)], "paint")
+        shell.orient(mark, lambda c: FORWARD)
+        mark = shell.mark()
+        shell.grid([[P(x, h - .002, z) for x, h in ring(z)[::end - start]]
+                    for z in samples(Z_DOOR, Z_COWL, .025)], "mat")
+        shell.orient(mark, lambda c: UP)
+
+
+def greenhouse(shell, body, doors):
     # The roof, lofted from the cab's back to past the windscreen and cut
     # off by its plane; its back corners round in plan as the cab's do.
     xe = xs(H_EAVE)
@@ -556,7 +616,7 @@ def greenhouse(shell, body):
                1.388, zb(1.388) + RC - d) for d in (0.03, 0.06, 0.085)],
             0.0045, sides=6), M["paint"], levels=0)
         # Black rubber along the sill under the window.
-        part(body, f"sill_seal{s}", tube(
+        part(doors[s], f"sill_seal{s}", tube(
             [P(s * (half_width(z) - 0.069), H_BELT + 0.004, z)
              for z in (Z_DOOR + 0.005, 0.3, 0.6, Z_COWL - 0.01)],
             0.007, sides=6), M["rubber"], levels=0)
@@ -616,15 +676,15 @@ def trim(shell, body):
     # Polished top of the waist moulding and a black sill protector.
     for s in (-1, 1):
         for a, b in ((Z_TAIL + 0.065, Z_DOOR - 0.01),
-                     (Z_DOOR + 0.01, Z_COWL - 0.01),
                      (Z_COWL + 0.01, Z_NOSE - 0.105)):
             line = samples(a, b, 0.048)
             skin_strip(shell, s, [(z, crease(z) - 0.002) for z in line],
                        0.024, "black", 0.0045)
             skin_strip(shell, s, [(z, crease(z) + 0.006) for z in line],
                        0.005, "steel", 0.006)
-        skin_strip(shell, s, [(z, 0.357) for z in samples(-0.88, 0.91, 0.06)],
-                   0.03, "black", 0.006)
+        for a, b in ((-.88, Z_DOOR), (Z_COWL, .91)):
+            skin_strip(shell, s, [(z, .357) for z in samples(a, b, .06)],
+                       .03, "black", .006)
 
         # The wheel house closes against the chassis inside the spring.
         x = s * 0.536
@@ -791,29 +851,29 @@ def bumpers_and_plates(shell):
 
 
 
-def fittings(shell, body):
+def fittings(shell, body, doors):
     for s in (1, -1):
         # Door handle: a black pull in the door's skin, and its lock.
         z0, z1, h = 0.035, 0.150, 0.872
         a, b = skin_point(s, z0, h, 0.004), skin_point(s, z1, h, 0.004)
-        part(body, f"handle{s}", tube([a, (a + b) / 2 + V((s * 0.006, 0, 0)),
+        part(doors[s], f"handle{s}", tube([a, (a + b) / 2 + V((s * 0.006, 0, 0)),
                                        b], 0.0085, sides=8), M["black"])
         lock = skin_point(s, 0.172, h, 0.002)
-        part(body, f"lock{s}", loft([(lock, 0.009, 0.009),
+        part(doors[s], f"lock{s}", loft([(lock, 0.009, 0.009),
                                      (lock + V((s * 0.005, 0, 0)), 0.008,
                                       0.008)], UP, sides=10), M["chrome"],
              levels=0)
         # Wing mirror at the window's front corner.
         foot = P(s * 0.745, 0.985, 0.80)
-        part(body, f"mirror_foot{s}", slab(foot, (0.012, 0.030, 0.045)),
+        part(doors[s], f"mirror_foot{s}", slab(foot, (0.012, 0.030, 0.045)),
              M["black"], bevel=0.008)
         arm = [foot + V((s * 0.01, 0.01, 0)),
                P(s * 0.84, 1.03, 0.79)]
-        part(body, f"mirror_arm{s}", tube(arm, 0.011, sides=8), M["black"])
+        part(doors[s], f"mirror_arm{s}", tube(arm, 0.011, sides=8), M["black"])
         head = P(s * 0.885, 1.05, 0.775)
-        part(body, f"mirror_head{s}", slab(head, (0.075, 0.050, 0.028)),
+        part(doors[s], f"mirror_head{s}", slab(head, (0.075, 0.050, 0.028)),
              M["black"], bevel=0.012)
-        part(body, f"mirror_glass{s}", slab(head - FORWARD * 0.026,
+        part(doors[s], f"mirror_glass{s}", slab(head - FORWARD * 0.026,
                                             (0.064, 0.040, 0.004)),
              M["mirror"], levels=0, bevel=0.003)
 
@@ -988,22 +1048,26 @@ def glass(coll):
     shell.grid(rows, "glass")
     shell.orient(start, lambda c: WS_NORMAL)
     # The door windows, in the leaning sides.
-    for s in (1, -1):
+    for s, tag in ((1, "left"), (-1, "right")):
+        frame = assembly(f"window_{tag}", coll, mesh=f"window_{tag}")
+        pane = Shell()
         corners = [(Z_DOOR + 0.012, H_BELT - 0.01),
                    (zws(H_BELT - 0.01) - 0.028, H_BELT - 0.01),
                    (zws(H_EAVE - 0.004) - 0.028, H_EAVE - 0.004),
                    (Z_DOOR + 0.012, H_EAVE - 0.004)]
         pts = [P(s * (xs(h) - 0.008), h, z) for z, h in corners]
-        start = shell.mark()
-        shell.polygon(pts, "glass")
-        shell.orient(start, lambda c, s=s: V((s, 0, 0)))
+        start = pane.mark()
+        pane.polygon(pts, "glass")
+        pane.orient(start, lambda c, s=s: V((s, 0, 0)))
         seal = [P(s * (xs(h) - 0.002), h, z) for z, h in
                 ((Z_DOOR + 0.010, H_BELT + 0.005),
                  (Z_DOOR + 0.010, H_EAVE - 0.006),
                  (zws(H_EAVE - 0.006) - 0.030, H_EAVE - 0.006),
                  (zws(H_BELT + 0.005) - 0.030, H_BELT + 0.005))]
-        part(g, f"window_seal{s}", tube(seal, 0.0055, sides=6),
+        part(frame, f"window_seal{s}", tube(seal, 0.0055, sides=6),
              M["rubber"], levels=0)
+        pane.build(frame, f"window_pane{s}")
+        hinge_door(frame, s)
     # The window in the cab's back, with rounded corners and its rubber.
     outline = rounded_rect(-0.505, 0.505, 1.005, 1.345, 0.06, 5)
     pts = [P(x, h, zb(h) + 0.006) for x, h in outline]

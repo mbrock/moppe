@@ -88,6 +88,8 @@ namespace moppe::game {
     scale_factor_t scale = 1.0f * scale_factor[one];
     // How it moves: someone riding along moves with it.
     velocity_t velocity {};
+    // Cab doors, signed by side. Zero leaves both shut.
+    radians_t door {};
   };
 
   // The helicopter's line and its load's bridle as drawn

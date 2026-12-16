@@ -122,7 +122,7 @@ namespace moppe {
         constexpr radians_per_second_t max_rate = 3.4f * u::rad / u::s;
         constexpr radians_t stop = 0.03f * u::rad;
         constexpr per_second_t body_response = 16.0f / u::s;
-        constexpr radians_per_second_t glance_rate = 11.0f * u::rad / u::s;
+        constexpr radians_per_second_t glance_rate = 8.5f * u::rad / u::s;
         constexpr radians_t max_glance = 2.1f * u::rad;
         constexpr per_second_t glance_response = 19.0f / u::s;
       }
@@ -829,9 +829,6 @@ namespace moppe {
             m_turning = false;
         }
       }
-      Vec3 facing = yawed (direction_value (m_facing), turned);
-      facing[1] = 0.0f;
-      m_facing = unit_direction (normalized (facing));
       // Keep the instantaneous control response out of the ankle
       // angles and the bank of the torso, especially at the first and
       // last frames of a pivot.
@@ -839,6 +836,16 @@ namespace moppe {
       m_turn_speed +=
         (turned / dt - m_turn_speed) *
         (1.0f - std::exp (-scalar_value (pivot::body_response * dt)));
+      // Let the shoulders gather speed as the head starts a turn.
+      // Keep the camera and movement heading immediate. Coasting
+      // through the target would make the neck check back the other way.
+      if (!on_runners () && !swimming ())
+        turned = std::clamp<radians_t> (m_turn_speed * dt,
+                                        std::min (aside, radians_t {}),
+                                        std::max (aside, radians_t {}));
+      Vec3 facing = yawed (direction_value (m_facing), turned);
+      facing[1] = 0.0f;
+      m_facing = unit_direction (normalized (facing));
       // Stop an idle gesture promptly but keep the wrist continuous
       // if the player starts running halfway through.
       const bool still = grounded () && !on_runners () && !under_way &&
@@ -859,11 +866,16 @@ namespace moppe {
         std::clamp (on_runners () ? yaw_between (m_facing, m_heading) : m_lag,
                     -pivot::max_glance,
                     pivot::max_glance);
-      m_glance += std::clamp (
-        (want - m_glance) *
-          (1.0f - std::exp (-scalar_value (pivot::glance_response * dt))),
-        -glance_step,
-        glance_step);
+      // Limit the gaze in world space. As the shoulders come round,
+      // release the twist in the neck by the same angle. Otherwise a
+      // turn adds its own speed to the gaze and the eyes overshoot.
+      const radians_t carried = m_glance - turned;
+      m_glance =
+        carried +
+        std::clamp ((want - carried) * (1.0f - std::exp (-scalar_value (
+                                                 pivot::glance_response * dt))),
+                    -glance_step,
+                    glance_step);
 
       if (on_runners ()) {
         // A stopped foot and a slow glide have distinct poses. Do not

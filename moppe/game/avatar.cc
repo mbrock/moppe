@@ -205,6 +205,8 @@ namespace moppe::game {
       const auto lift = ease (.095f * part, .32f * part, t);
       const auto sip =
         drinking ? ease (.15f * part, .40f * part, t) : 0.f * blend_weight[one];
+      k.mouth_open =
+        .48f * ease (.58f * blend_weight[one], .94f * blend_weight[one], sip);
 
       // The mouth is a point in the animated head frame. Lead with the
       // spout on the way up, then tilt both head and bottle around it.
@@ -257,7 +259,8 @@ namespace moppe::game {
     AvatarSkeleton swim (const WalkerPose& walker,
                          direction_t up,
                          direction_t forward,
-                         direction_t right) {
+                         direction_t right,
+                         meters_t immersion) {
       // Treading water, the hands scull beside the chest. Under way the
       // hips come up, the legs flutter and each hand reaches, pulls down
       // past the hip, then recovers out to the side with a high elbow.
@@ -266,58 +269,98 @@ namespace moppe::game {
       const radians_t phase = scaled (PI2 * u::rad, walker.stride_phase);
       const speed_t vertical_speed = std::clamp (
         walker.vertical_speed, -1.4f * (u::m / u::s), 1.4f * (u::m / u::s));
-      const radians_t tip = 0.25f * u::rad + scaled (1.0f * u::rad, stroke) -
-                            0.38f * speed_value (vertical_speed) * u::rad;
+      // Use water above the shoulders, not the dive button. The stroke
+      // changes continuously when surfacing or coasting at depth.
+      const auto dive = ease (1.39f * u::m, 1.94f * u::m, immersion);
+      const auto lift = speed_value (vertical_speed) * .32f * u::rad;
+      const auto tip =
+        .22f * u::rad +
+        scaled (1.12f * u::rad + scaled (.15f * u::rad, dive), stroke) - lift;
       const direction_t spine = tilted (up, forward, tip);
       const direction_t belly = tilted (forward, up, -tip);
-      const radians_t roll =
-        scaled (0.33f * libm::sin (phase) * u::rad, stroke);
+      const auto roll = scaled (libm::sin (phase + .16f * u::rad) *
+                                  mix (.47f * u::rad, .18f * u::rad, dive),
+                                stroke);
+      const auto breath =
+        ease (.18f * one, .98f * one, libm::sin (phase - .16f * u::rad) * one);
+      const auto air = scaled (breath, stroke, complement (dive));
       HoldPose h;
       h.up = spine;
       h.facing = tilted (belly, right, roll);
       const position_t neck =
         moved (moved (walker.position, forward, scaled (0.5f * u::m, stroke)),
                up,
-               (1.31f + 0.025f * libm::cos (2.0f * phase)) * u::m);
+               (1.31f + .014f * libm::cos (2.f * phase)) * u::m +
+                 scaled (.042f * u::m, air));
       h.pelvis = moved (neck, spine, -0.57f * u::m);
-      h.gaze = direction_value (forward) +
-               direction_value (belly) *
-                 scaled (0.25f * one, stroke).numerical_value_in (one) +
-               direction_value (right) * (0.22f * libm::sin (roll));
-      h.head_up = direction_value (up);
-      h.sole = unit_direction (normalized (-direction_value (spine) +
-                                           direction_value (forward) * 0.15f));
-      h.instep = unit_direction (-direction_value (h.facing));
+      const auto sight = tilted (forward,
+                                 up,
+                                 .8f * lift - scaled (.41f * u::rad, stroke) +
+                                   scaled (.43f * u::rad, air));
+      h.gaze = direction_value (
+        tilted (sight, right, scaled (.91f * u::rad, air) + .17f * roll));
+      h.head_up = direction_value (tilted (up, right, -.60f * roll));
+      h.sole = -spine;
+      h.instep = -h.facing;
+      const auto across = cross_dir (spine, h.facing);
+      const auto lane = tilted (forward, up, lift);
+      const auto down = tilted (-up, forward, lift);
       for (int i = 0; i < 2; ++i) {
         const int side = i == 0 ? -1 : 1;
         const radians_t beat = phase + i * PI * u::rad;
-        const magnitude_t sweep = libm::sin (beat) * one;
-        const magnitude_t reach = libm::cos (beat) * one;
+        const auto outside = i ? right : -right;
+        const auto sweep = libm::sin (beat);
+        const auto reach = libm::cos (beat);
         const displacement_t scull =
-          along (forward, (0.14f + 0.13f * scalar_value (reach)) * u::m) +
-          along (right, side * (0.26f + 0.12f * scalar_value (sweep)) * u::m) -
+          along (forward, (.14f + .13f * reach) * u::m) +
+          along (outside, (.26f + .12f * sweep) * u::m) -
           along (up, 0.18f * u::m);
+        // Catch with a long arm, pull deep under the shoulder, and
+        // let the elbow lead a much shorter folded return. Below the
+        // surface the palm feathers back along the ribs instead.
+        const auto over = ease (.0f * one, -.88f * one, sweep * one);
+        const auto trail = scaled (.094f * u::m, over);
+        const auto depth =
+          mix (.416f * u::m, mix (.105f * u::m, -.14f * u::m, dive), over);
         const displacement_t crawl =
-          along (forward, 0.49f * u::m * scalar_value (reach)) -
-          along (up, 0.32f * u::m * scalar_value (sweep)) +
-          along (right,
-                 side * (0.10f + 0.15f * std::abs (scalar_value (sweep))) *
-                   u::m);
+          along (lane, (.016f + .512f * reach) * u::m - trail) +
+          along (down, sweep * depth + (.054f - .024f * reach) * u::m) +
+          along (outside,
+                 (.032f - .069f * sweep) * u::m +
+                   scaled (mix (.136f * u::m, .046f * u::m, dive), over));
         h.wrist[i] = moved (held_shoulder (h, i), mix (scull, crawl, stroke));
-        h.elbow_pole[i] = direction_value (right) * side +
-                          direction_value (up) * (0.5f - scalar_value (sweep));
+        h.elbow_pole[i] = direction_value (outside) * (.8f + .4f * sweep) -
+                          direction_value (down) * (.85f - .53f * sweep) -
+                          direction_value (lane) * (.41f + .25f * sweep);
+        // Six beats per cycle. The ankle follows the thigh through the
+        // downbeat. Keep the two kicks equal instead of folding one leg.
         const radians_t kick = 3.0f * phase + i * PI * u::rad;
-        h.ankle[i] =
-          moved (h.pelvis,
-                 along (spine, (-0.76f - 0.06f * libm::sin (kick)) * u::m) +
-                   along (right, side * 0.14f * u::m) +
-                   along (belly, 0.19f * u::m * libm::sin (kick)));
-        h.knee_pole[i] = direction_value (belly);
+        const auto bend = .5f + .5f * libm::cos (kick + .21f * u::rad);
+        const auto hip =
+          moved (h.pelvis, across, side * avatar_size::hip_width);
+        h.ankle[i] = moved (
+          hip,
+          along (spine,
+                 mix ((-.66f + .112f * bend) * u::m,
+                      (-.845f + .043f * bend) * u::m,
+                      stroke)) +
+            along (across, side * mix (.095f * u::m, .018f * u::m, stroke)) +
+            along (belly, .148f * u::m * libm::sin (kick)));
+        h.foot_pitch[i] =
+          (.19f - .15f * libm::sin (kick - .4f * u::rad)) * u::rad;
+        h.knee_pole[i] = direction_value (h.facing);
       }
       auto swimming = pose_holding (h);
       swimming.relax[0] = swimming.relax[1] = 1.0f * blend_weight[one];
       swimming.focus = stroke;
       return swimming;
+    }
+
+    // At the start of the cast the rod is nearly level by the thigh.
+    // Derive the take-up from its inclination so a remote walker uses
+    // precisely the same motion and needs no extra animation clock.
+    blend_weight_t rod_grip (const RodPose& rod) {
+      return ease<radians_t> (0.f * u::rad, .29f * u::rad, rod.raise);
     }
 
     // Apply the hand constraints last. Each gesture starts from the
@@ -355,8 +398,9 @@ namespace moppe::game {
       // leads the right elbow up past the shoulder on the backswing.
       if (walker.rod) {
         const auto& rod = *walker.rod;
+        const auto grip = rod_grip (rod);
         const auto back =
-          ease<radians_t> (1.14f * u::rad, 1.87f * u::rad, rod.raise);
+          ease<radians_t> (.94f * u::rad, 1.91f * u::rad, rod.raise);
         const auto lift =
           ease<radians_t> (.55f * u::rad, 1.12f * u::rad, rod.raise);
         const auto rest = complement (back);
@@ -367,22 +411,36 @@ namespace moppe::game {
                   complement (lift),
                   complement (ease (
                     .0f * proportion[one], .6f * proportion[one], rod.tight)));
-        k.relax[1] = .24f * slack;
-        auto hand =
-          moved (rod_hand (k, rod.raise),
-                 along (chest_forward, scaled (-.075f * u::m, rest)) -
-                   along (chest_right, scaled (.174f * u::m, rest)) +
-                   along (chest_up,
-                          scaled ((.026f + .014f * breath) * u::m, rest) +
-                            scaled (.112f * u::m, lift, rest)));
-        k.elbow[1] = bend (k.shoulder[1],
-                           hand,
-                           size::upper_arm,
-                           size::forearm,
-                           direction_value (chest_right) * .33f -
-                             direction_value (chest_up) -
-                             direction_value (chest_forward) *
-                               (.38f * slack.numerical_value_in (one)));
+        k.relax[1] = mix (k.relax[1], .24f * slack, grip);
+        // Send the grip out before the reel hand catches up. The lure
+        // moves away from the rod as the elbow opens, then the wrist
+        // comes back toward the sternum as the line settles.
+        const auto send = scaled (
+          ease (.0f * proportion[one], .285f * proportion[one], rod.out),
+          ease (.85f * proportion[one], .285f * proportion[one], rod.out),
+          ease<radians_t> (.68f * u::rad, .34f * u::rad, rod.raise));
+        const auto target = moved (
+          rod_hand (k, rod.raise),
+          along (chest_forward,
+                 scaled (-.075f * u::m, rest) + scaled (.181f * u::m, send)) -
+            along (chest_right, scaled (.174f * u::m, rest)) +
+            along (chest_up,
+                   scaled ((.026f + .014f * breath) * u::m, rest) +
+                     scaled (.112f * u::m, lift, rest) +
+                     scaled (.077f * u::m, send)));
+        auto hand = mix (k.wrist[1], target, grip);
+        const auto pole = direction_value (chest_right) * .33f -
+                          direction_value (chest_up) -
+                          direction_value (chest_forward) *
+                            (.38f * slack.numerical_value_in (one));
+        const auto relaxed =
+          position_value (k.elbow[1]) - position_value (k.shoulder[1]);
+        k.elbow[1] =
+          bend (k.shoulder[1],
+                hand,
+                size::upper_arm,
+                size::forearm,
+                relaxed + (pole - relaxed) * grip.numerical_value_in (one));
         k.wrist[1] = hand;
         // The basket and canteen already occupy the free hand. Otherwise
         // brace against the spool and wind in, releasing to lift the rod.
@@ -524,14 +582,15 @@ namespace moppe::game {
       for (int i = 0; i != 2; ++i) {
         const int side = i ? 1 : -1;
         const auto phase = fmod (w.stride_phase + i * .5f * part, 1.f * part);
-        const auto sweep = ease (.15f * part, .56f * part, phase) -
-                           ease (.56f * part, .94f * part, phase);
-        const auto recover = ease (.53f * part, .74f * part, phase) -
-                             ease (.74f * part, .98f * part, phase);
+        const auto sweep = ease (.16f * part, .56f * part, phase) -
+                           ease (.57f * part, .93f * part, phase);
+        const auto recover = ease (.55f * part, .73f * part, phase) -
+                             ease (.73f * part, .97f * part, phase);
         const auto stroke = s.push * (1.f - .39f * std::abs (edge));
         const auto drive = scaled (sweep, stroke);
         const auto curl = scaled (recover, stroke);
-        const auto edge_angle = scaled (.40f * u::rad, drive);
+        const auto edge_angle =
+          scaled (.43f * u::rad, drive) - scaled (.24f * u::rad, curl);
         const auto v = mix (.17f * u::rad, .012f * u::rad, s.speed);
         const radians_t yaw =
           mix (side * (scaled (v, complement (stroke)) + edge_angle) +
@@ -541,21 +600,24 @@ namespace moppe::game {
         const radians_t roll = edge * .31f * u::rad -
                                side * scaled (.16f * u::rad, drive) +
                                scaled (stop * .21f * u::rad, s.brake);
-        const radians_t pitch = -scaled (.51f * u::rad, curl) -
+        const radians_t pitch = -scaled (.63f * u::rad, curl) -
                                 scaled ((i ? .13f : .45f) * u::rad, s.air);
         const auto level = yawed_dir (s.forward, yaw);
         const auto normal = tilted (s.up, yawed_dir (s.right, yaw), roll);
         // Keep the steel in the ice during the entire outward push. Then
         // curl the heel up and sweep inward under the hip to recover.
         auto out = mix (.142f * u::m, .107f * u::m, s.speed) -
-                   scaled (.043f * u::m, stroke) + scaled (.39f * u::m, drive) -
-                   scaled (.052f * u::m, curl);
+                   scaled (.036f * u::m, stroke) +
+                   scaled (.424f * u::m, drive) - scaled (.083f * u::m, curl);
         auto ahead =
           side * scaled (.104f * u::m, s.speed) + side * edge * .13f * u::m;
+        // The free foot comes in behind the heel before passing it.
+        // Using the outward curve for both axes made the foot retrace
+        // its push in reverse, with its toe still pointing out.
         ahead = mix (ahead, .139f * u::m, stroke) -
-                scaled (.382f * u::m, drive) - scaled (.105f * u::m, curl);
-        const auto height =
-          scaled (.21f * u::m, curl) + scaled ((i ? .12f : .23f) * u::m, s.air);
+                scaled (.455f * u::m, drive) - scaled (.178f * u::m, curl);
+        const auto height = scaled (.177f * u::m, curl) +
+                            scaled ((i ? .12f : .23f) * u::m, s.air);
         out = mix (out, .126f * u::m, s.brake);
         ahead = mix (ahead, (.14f - side * stop * .176f) * u::m, s.brake);
         ahead += side * scaled (.18f * u::m, s.air);
@@ -587,25 +649,28 @@ namespace moppe::game {
       const auto pump = side * scalar_value (swing);
       // The wrist trails the elbow by a fraction of a stroke. Straighten
       // almost to full reach behind the hip and fold on the way through.
-      const auto lag = side * libm::cos (s.cycle - .52f * u::rad);
+      const auto lag = side * libm::cos (s.cycle - .71f * u::rad);
+      // On an edge keep the inside hand back. Ease the trailing elbow
+      // open while the opposite forearm reaches across the body.
+      const auto inside_edge = side * edge;
       const auto forward = ease (.02f * one, 1.f * one, pump * one);
       const auto pitch =
         carrying ? -.24f * u::rad
                  : mix ((-.21f + .72f * pump) * u::rad +
                           scaled ((-.16f + .24f * pump) * u::rad, s.speed) +
                           scaled (.205f * u::rad, forward, s.speed),
-                        (-.21f - .46f * edge * side) * u::rad,
+                        (-.18f - .65f * inside_edge + .14f * pump) * u::rad,
                         open);
       const auto width = carrying ? .46f * u::rad
                                   : mix ((.17f - .14f * pump) * u::rad +
                                            scaled (.14f * u::rad, s.speed),
-                                         1.01f * u::rad,
+                                         (.92f + .19f * inside_edge) * u::rad,
                                          open);
       const auto fold =
         carrying
           ? .55f * u::rad
           : mix (.54f * u::rad + scaled ((.29f + .55f * lag) * u::rad, s.push),
-                 .41f * u::rad,
+                 (.55f - .24f * inside_edge) * u::rad,
                  open);
       const auto roll =
         carrying
@@ -692,7 +757,7 @@ namespace moppe::game {
       const auto width = .115f * u::m - scaled (.207f * u::m, tuck) +
                          scaled (.19f * u::m, open) + .064f * edge * u::m;
       const auto reach = .295f * u::m + scaled (.303f * u::m, stroke) * swing -
-                         scaled (.135f * u::m, open);
+                         scaled (.10f * u::m, open) - .075f * edge * u::m;
       const auto drop =
         .365f * u::m - scaled (.252f * u::m, tuck) -
         scaled (.133f * u::m, stroke) * (swing - .53f * retrieve) -
@@ -749,7 +814,7 @@ namespace moppe::game {
       const auto swing = libm::cos (s.cycle);
       const auto load = libm::sin (2.f * s.cycle);
       const auto breath = libm::sin (time * (1.85f * u::rad / u::s));
-      const auto bank = .34f * edge * u::rad;
+      const auto bank = .254f * edge * u::rad;
       const auto lean = .16f * u::rad + scaled (.25f * u::rad, s.speed) +
                         scaled (.64f * u::rad, tuck) +
                         scaled (.23f * u::rad, s.air) -
@@ -791,8 +856,10 @@ namespace moppe::game {
           high + sqrt (std::max (0.f * u::m2, reach * reach - span * span)));
       }
       k.pelvis = moved (hips, s.up, rise);
+      // Edge with the knees, counter with the shoulders. The skier
+      // keeps the outside hand downhill as the skis carve underneath.
       const auto twist =
-        scaled (.18f * u::rad, s.push) * swing + .12f * edge * u::rad;
+        scaled (.18f * u::rad, s.push) * swing - .18f * edge * u::rad;
       const auto face = tilted (s.forward, s.right, twist);
       const auto plumb = blend_dir (
         s.up, unit_direction (Vec3 (0, 1, 0)), .55f * blend_weight[one]);
@@ -803,7 +870,9 @@ namespace moppe::game {
       k.chest_forward = cross_dir (across, k.chest_up);
       k.waist = moved (k.pelvis, k.up, .10f * u::m);
       k.chest = moved (k.waist, k.chest_up, (.27f + .0035f * breath) * u::m);
-      k.neck = moved (k.chest, k.chest_up, .20f * u::m);
+      k.neck = moved (k.chest,
+                      blend_dir (k.chest_up, plumb, .19f * blend_weight[one]),
+                      .215f * u::m);
       const auto gaze =
         tilted (s.forward,
                 s.right,
@@ -855,7 +924,7 @@ namespace moppe::game {
       const auto edge = s.edge.numerical_value_in (one);
       const auto stop = w.runners.stop_side ();
       const auto drift =
-        scaled (libm::sin (s.cycle + .52f * u::rad) * one, s.push);
+        scaled (libm::sin (s.cycle + .78f * u::rad) * one, s.push);
       const auto swing =
         scaled (libm::cos (s.cycle - .25f * u::rad) * one, s.push);
       const auto lean = .072f * u::rad + scaled (.37f * u::rad, s.speed) +
@@ -868,7 +937,9 @@ namespace moppe::game {
                        .14f * edge * u::rad;
       const auto rotated = yawed_dir (s.forward, yaw);
       const auto breath = libm::sin (time * (1.83f * u::rad / u::s));
-      const auto transfer = libm::cos (2.f * s.cycle);
+      // Sink onto the gliding skate. Rise into the transfer just as
+      // the other leg finishes extending, not after it has left the ice.
+      const auto transfer = -libm::cos (2.f * s.cycle - .52f * u::rad);
       AvatarSkeleton k;
       k.skates = true;
       k.forward = yawed_dir (s.forward,
@@ -879,12 +950,12 @@ namespace moppe::game {
       k.forward = cross_dir (k.right, k.up);
       const auto hips = moved (
         w.position,
-        along (s.right, (.225f * edge - .115f * scalar_value (drift)) * u::m) -
+        along (s.right, (.225f * edge - .129f * scalar_value (drift)) * u::m) -
           along (s.forward,
                  .026f * u::m + scaled (.092f * u::m, s.speed) +
                    scaled (.095f * u::m, s.brake)));
       auto rise = .987f * u::m - scaled (.104f * u::m, s.speed) -
-                  scaled ((.072f + .029f * transfer) * u::m, s.push) -
+                  scaled ((.058f + .033f * transfer) * u::m, s.push) -
                   scaled (.135f * u::m, s.brake) -
                   .082f * std::abs (edge) * u::m - w.landing_dip;
       // Lower the hips before the IK solve. Even at full extension the
@@ -908,7 +979,9 @@ namespace moppe::game {
       k.chest_forward = cross_dir (across, k.chest_up);
       k.waist = moved (k.pelvis, k.up, .10f * u::m);
       k.chest = moved (k.waist, k.chest_up, (.27f + .004f * breath) * u::m);
-      k.neck = moved (k.chest, k.chest_up, .20f * u::m);
+      k.neck = moved (k.chest,
+                      blend_dir (k.chest_up, s.up, .24f * blend_weight[one]),
+                      .215f * u::m);
       const auto gaze =
         yawed_dir (s.forward,
                    edge * .24f * u::rad +
@@ -985,7 +1058,8 @@ namespace moppe::game {
                                  bool carrying_basket,
                                  const mov::WalkingGround* terrain,
                                  position_t origin,
-                                 const mov::TrunkField* obstacles) {
+                                 const mov::TrunkField* obstacles,
+                                 meters_t immersion) {
     using namespace avatar_pose;
     namespace size = avatar_size;
     AvatarSkeleton k;
@@ -997,7 +1071,7 @@ namespace moppe::game {
     const direction_t right = cross_dir (up, forward);
 
     if (walker.swimming)
-      return swim (walker, up, forward, right);
+      return swim (walker, up, forward, right, immersion);
     if (walker.runners.skating ())
       return skating (walker, time, carrying_basket);
 
@@ -1117,7 +1191,11 @@ namespace moppe::game {
         : walker.adjusting_pack;
     const auto take_strap = ease (0.f * part, .77f * part, adjust);
     const auto hoist = ease (.73f * part, 1.f * part, adjust);
-    const proportion_t phase = walker.stride_phase;
+    // A clip may lead into its first strike from a negative phase.
+    // Wrap it here too, before either half of the two-foot solve.
+    const proportion_t phase =
+      walker.stride_phase -
+      std::floor (walker.stride_phase.numerical_value_in (one)) * part;
     const magnitude_t breath = libm::sin (time * (1.7f * u::rad / u::s)) * one;
     const magnitude_t sway = libm::sin (time * (0.6f * u::rad / u::s)) * one;
 
@@ -1125,12 +1203,24 @@ namespace moppe::game {
     // back toward the heels. Keep this in the ground solve so neither
     // boot slides when the shoulders turn or the rod lifts.
     const auto fishing =
-      walker.rod ? scaled (resting, complement (air)) : blend_weight_t {};
-    const auto pull =
-      walker.rod ? scaled (fishing,
-                           ease<radians_t> (
-                             .57f * u::rad, 1.14f * u::rad, walker.rod->raise))
+      walker.rod ? scaled (resting, complement (air), rod_grip (*walker.rod))
                  : blend_weight_t {};
+    // A cast is a short transfer from heel to forefoot. The sustained
+    // counterweight belongs to a hooked fish. Keeping these separate
+    // prevents the entire torso from snapping through with the rod tip.
+    const auto pull = [&] {
+      if (!walker.rod)
+        return blend_weight_t {};
+      const auto& rod = *walker.rod;
+      const auto brace =
+        ease<radians_t> (.57f * u::rad, 1.14f * u::rad, rod.raise);
+      if (rod.fish_on)
+        return scaled (fishing, brace);
+      const auto windup =
+        .65f * ease<radians_t> (.38f * u::rad, 1.90f * u::rad, rod.raise);
+      return scaled (
+        fishing, mix (windup, brace, ease (.03f * part, .32f * part, rod.out)));
+    }();
 
     const GaitTiming timing =
       gait_timing (speed, turn, forward, walker.velocity, walker.ground_normal);
@@ -1152,11 +1242,16 @@ namespace moppe::game {
                                    moving);
     const direction_t leg_way = yawed_dir (forward, open);
     const direction_t leg_side = yawed_dir (right, open);
-    const blend_weight_t lateral = ease (
-      .08f * one,
-      .95f * one,
-      std::abs (dot (direction_value (leg_side), direction_value (travel))) *
-        one);
+    // During a pivot the velocity can reverse in a frame. A tiny
+    // residual sideways velocity should not replace a planted step
+    // with an airborne shuffle.
+    const blend_weight_t lateral =
+      scaled (ease (.08f * one,
+                    .95f * one,
+                    std::abs (dot (direction_value (leg_side),
+                                   direction_value (travel))) *
+                      one),
+              complement (stepping));
     const proportion_t walk_duty =
       (0.62f - 0.03f * speed_value (std::min (speed, 3.2f * (u::m / u::s)))) *
       part;
@@ -1179,17 +1274,25 @@ namespace moppe::game {
     const meters_t climb =
       scaled (.18f * u::m * scalar_value (timing.incline), moving);
 
-    const radians_t arc_turn = scaled (turn * per_cycle, gait);
+    // A sharp cut needs a wider base. The heading can also turn
+    // faster than the path bends, so limit the predicted arc under
+    // way. In a pivot the boots still counter the entire turn.
+    const auto corner =
+      ease (2.4f * u::rad / u::s, 4.5f * u::rad / u::s, abs (turn));
+    const radians_t arc_turn = scaled (
+      turn * per_cycle, gait, complement (.64f * scaled (corner, moving)));
     // A runner lands under the hips and pushes off behind them.
     const meters_t back =
-      scaled (mix (.055f * u::m, .115f * u::m, running), moving, drive);
+      scaled (mix (.090f * u::m, .148f * u::m, running), moving, drive);
     const meters_t lift =
       scaled (.026f * u::m, shifting) +
-      scaled (mix (.038f * u::m, .409f * u::m, running), moving) +
+      scaled (mix (.053f * u::m, .363f * u::m, running), moving) +
       scaled (0.065f * u::m, stepping);
+    // Take the rod in the existing stance. Widening the track here
+    // slides both planted soles sideways during the pickup.
     const meters_t track =
       mix (.124f * u::m, mix (.075f * u::m, .282f * u::m, lateral), moving) +
-      scaled (.076f * u::m, fishing);
+      scaled (.040f * u::m, corner);
 
     // Heights on the ground plane the walker stands on.
     const direction_t ground_normal =
@@ -1201,6 +1304,25 @@ namespace moppe::game {
              (n[0] * (x_of (at) - x_of (walker.position)) +
               n[2] * (z_of (at) - z_of (walker.position))) /
                n[1];
+    };
+
+    // A loaded heel accelerates off the ground. Keep that angular
+    // velocity as the toe leaves the floor, or the knee folds twice.
+    const auto heel_roll = [&] (proportion_t t) -> magnitude_t {
+      const auto load = scaled (duty, mix (.48f * part, .36f * part, running));
+      const magnitude_t shape = scaled (.77f * one, running);
+      const magnitude_t x = (t - duty) / load;
+      if (t <= duty) {
+        const auto rock = std::max (0.f * one, 1.f * one + x);
+        return rock * rock * (1.f * one - shape * x);
+      }
+      // The slope of the rocker at release is 2 - shape. Let it coast
+      // for a fraction of the swing while the ankle starts to unfold.
+      const magnitude_t u = (t - duty) / (1.f * part - duty);
+      const auto release = mix (.55f * one, .31f * one, running);
+      const auto settle = std::max (0.f * one, 1.f * one - u / release);
+      return scaled (1.f * one, ease (.55f * one, 0.f * one, u)) +
+             (2.f * one - shape) * x * settle * settle;
     };
 
     // Feet: a planted foot moves backward under the body at ground speed
@@ -1224,21 +1346,20 @@ namespace moppe::game {
       const blend_weight_t roll_weight =
         scaled (std::max (moving, .30f * shifting), complement (.9f * lateral));
       const radians_t strike =
-        scaled (mix (mix (.22f * u::rad, .065f * u::rad, running),
+        scaled (mix (mix (.22f * u::rad, .095f * u::rad, running),
                      -.39f * u::rad,
                      reverse),
                 roll_weight);
-      const radians_t push = scaled (
-        mix (
-          mix (.65f * u::rad, .94f * u::rad, running), -.17f * u::rad, reverse),
-        roll_weight);
+      const radians_t push =
+        scaled (mix (mix (.633f * u::rad, .77f * u::rad, running),
+                     -.17f * u::rad,
+                     reverse),
+                roll_weight);
       hang[i] = 0.0f * blend_weight[one];
       if (t < duty) {
         const proportion_t u = (t / duty).numerical_value_in (one) * part;
         offset = duty * .5f - t;
-        pitch[i] =
-          scaled (strike, complement (ease (0.0f * part, 0.22f * part, u))) -
-          scaled (push, ease (0.55f * part, 1.0f * part, u));
+        pitch[i] = scaled (strike, ease (.22f * part, 0.f * part, u));
       } else {
         const proportion_t u =
           ((t - duty) / (1.0f * part - duty)).numerical_value_in (one) * part;
@@ -1247,7 +1368,7 @@ namespace moppe::game {
           scaled (std::max (shifting, gait),
                   ease (0.0f * part, mix (.18f * part, .11f * part, hill), u),
                   complement (ease (
-                    mix (.69f * part, .83f * part, running), 1.0f * part, u)));
+                    mix (.70f * part, .862f * part, running), 1.0f * part, u)));
         const proportion_t recover = .22f * scalar_value (uphill) * part;
         hang[i] = scaled (
           running,
@@ -1264,23 +1385,32 @@ namespace moppe::game {
         // time for a high knee and for the foot to retract before impact.
         const proportion_t sweep = u * (1.0f - u.numerical_value_in (one)) *
                                    (2.0f * u.numerical_value_in (one) - 1.0f);
-        // In a shuffle brake sooner, with the same end velocities.
+        // Retract the reaching heel before contact. On hills and in
+        // shuffles limit the trailing excursion the same way.
         const magnitude_t edge =
           (2.0f * u.numerical_value_in (one) - 1.0f) * one;
-        const proportion_t tangent =
-          mix (sweep,
-               sweep * scalar_value (edge) * scalar_value (edge),
-               std::max (lateral, hill));
+        const proportion_t tangent = mix (
+          sweep,
+          sweep * scalar_value (edge) * scalar_value (edge),
+          std::max ({ lateral, hill, ease (.52f * part, .86f * part, u) }));
         offset =
           scaled (duty, swung_mid) + scaled (1.0f * part - duty, tangent);
         const radians_t arc = scaled (PI * u::rad, u);
+        // After the high-knee pass keep enough clearance for the
+        // reaching heel. It should not drag the pelvis down in flight.
+        const magnitude_t late = u.numerical_value_in (one) * one;
+        const auto reach = scaled (2.85f * pow<8> (late), running);
         raise = lift * libm::sin (arc) * libm::sin (arc) *
-                (1.0f + 0.74f * libm::cos (arc));
+                (1.f + .74f * libm::cos (arc) + scalar_value (reach));
         raise -= scaled (.61f * raise, running, complement (drive));
-        pitch[i] =
-          scaled (strike, ease (0.60f * part, 0.94f * part, u)) -
-          scaled (push, complement (ease (0.04f * part, 0.55f * part, u)));
+        // Let the recovering heel descend with the compressed pelvis
+        // after a jump instead of folding through the back of the thigh.
+        raise -= scaled (.19f * raise,
+                         running,
+                         ease (0.f * u::m, .14f * u::m, walker.landing_dip));
+        pitch[i] = scaled (strike, ease (.60f * part, .94f * part, u));
       }
+      pitch[i] -= push * scalar_value (heel_roll (t));
       // Travel on a chord through the stance arc. The lateral offset
       // follows the whole yaw, the displacement to mid-stance half of it.
       // As the boot rolls the ankle circles a fixed heel or toe.
@@ -1304,9 +1434,7 @@ namespace moppe::game {
         yawed_disp (along (leg_side, side * track) + along (leg_way, -back) +
                       along (travel, climb),
                     yaw) +
-        along (forward,
-               scaled (side * .054f * u::m, complement (gait)) +
-                 scaled (side * .065f * u::m, fishing));
+        along (forward, scaled (side * .054f * u::m, complement (gait)));
       const position_t base_plan = moved (walker.position, foot_offset);
       meters_t floor = ground (base_plan);
       sole_up[i] = ground_normal;
@@ -1368,8 +1496,12 @@ namespace moppe::game {
       one;
     const magnitude_t curve =
       (lateral_g * abs (lateral_g)) / (1.0f * one + lateral_g * lateral_g);
-    const radians_t bank = .26f * u::rad * scalar_value (curve) *
-                           (1.f - .5f * tuck.numerical_value_in (one));
+    // The straps already carry the decaying lateral impulse of a
+    // change in direction. Let the rib cage counter that swing, so
+    // the body commits to a corner a beat after the head turns.
+    const radians_t bank =
+      (.107f * u::rad * scalar_value (curve) - .27f * walker.cloth_sway) *
+      (1.f - .5f * tuck.numerical_value_in (one));
     const direction_t hip_ahead = yawed_dir (forward, hip_turn);
     const direction_t hip_side = yawed_dir (right, hip_turn);
     const direction_t body_up = unit_direction (normalized (
@@ -1387,15 +1519,17 @@ namespace moppe::game {
     // the standing foot, and sinks into a landing.
     meters_t height =
       ground (walker.position) + 0.94f * u::m + scaled (.012f * u::m, resting) -
-      scaled (mix (.023f * u::m, .044f * u::m, running), moving) -
+      scaled (mix (.014f * u::m, .044f * u::m, running), moving) -
       scaled (.092f * u::m, hill);
-    height += scaled (0.024f * u::m, complement (running), gait) *
-              -libm::cos (2.0f * cycle_angle);
-    height += scaled (0.049f * u::m, running, moving) *
-              -libm::cos (2.0f * stance_angle);
+    const meters_t compression =
+      scaled (.024f * u::m, complement (running), gait) *
+        libm::cos (2.f * cycle_angle - .41f * u::rad) +
+      scaled (.042f * u::m, running, moving) *
+        libm::cos (2.f * stance_angle + .22f * u::rad);
+    height -= compression;
     height +=
       scaled (0.002f * u::m * scalar_value (breath), complement (moving)) -
-      walker.landing_dip;
+      scaled (walker.landing_dip, complement (.29f * running));
     // Slack in the straps lets the pack keep rising for a fraction of
     // a beat after the shoulders have started down.
     k.pack_lift = scaled (mix (.008f * u::m, .021f * u::m, running),
@@ -1431,7 +1565,7 @@ namespace moppe::game {
       scaled (.0024f * u::m * libm::sin (time * (1.4f * u::rad / u::s)),
               resting);
     const meters_t shift =
-      -scaled (0.036f * u::m, gait, complement (running)) *
+      -scaled (mix (.031f * u::m, .009f * u::m, running), gait) *
         libm::cos (stance_angle) +
       scaled ((-0.031f + 0.016f * scalar_value (sway)) * u::m,
               complement (gait)) +
@@ -1451,7 +1585,7 @@ namespace moppe::game {
     constexpr meters_t leg = (size::thigh + size::shin) * .992f;
     // A broad transition absorbs a hard footfall. At rest it would
     // compress both knees into a crouch even on level ground.
-    const meters_t feather = mix (.062f * u::m, .016f * u::m, resting);
+    const meters_t feather = mix (.036f * u::m, .016f * u::m, resting);
     for (int i = 0; i < 2; ++i) {
       const int side = i == 0 ? -1 : 1;
       const displacement_t out = along (body_right, side * size::hip_width);
@@ -1512,10 +1646,14 @@ namespace moppe::game {
         pitch[i] =
           mix (pitch[i], (-0.52f + .29f * scalar_value (split)) * u::rad, tuck);
       }
+      // A planted foot counter-rotates through a turn. Keep the knee
+      // closer to the direction of the hip so the knees don't
+      // sweep across one another when the boots point inwards.
       const Vec3 pole =
-        direction_value (sole_way[i]) +
-        direction_value (right) *
-          (side * (0.15f + .62f * tend.numerical_value_in (one)));
+        direction_value (leg_way) * .75f +
+        direction_value (sole_way[i]) * .25f +
+        direction_value (leg_side) *
+          (side * (.15f + .62f * tend.numerical_value_in (one)));
       k.knee[i] = bend (k.hip[i], k.ankle[i], size::thigh, size::shin, pole);
 
       direction_t sole = tilted (sole_way[i], sole_up[i], pitch[i]);
@@ -1526,7 +1664,7 @@ namespace moppe::game {
         const direction_t shin = direction_of (
           quantity_cast<isq::displacement> (k.ankle[i] - k.knee[i]));
         const direction_t square = cross_dir (shin, body_right);
-        sole = blend_dir (sole, tilted (square, shin, 0.45f * u::rad), hang[i]);
+        sole = blend_dir (sole, tilted (square, shin, 0.27f * u::rad), hang[i]);
         instep = project_onto_plane (
           blend_dir (instep, cross_dir (sole, body_right), hang[i]), sole);
       }
@@ -1551,7 +1689,7 @@ namespace moppe::game {
       scaled ((.11f + .041f * scalar_value (breath)) * u::rad, fishing) -
       scaled (.29f * u::rad, pull) + scaled (.098f * u::rad, bite) +
       scaled (.94f * u::rad, stoop) + scaled (.11f * u::rad, tend) +
-      scaled (mix (0.05f * u::rad, 0.275f * u::rad, running), moving, drive) +
+      scaled (mix (0.056f * u::rad, 0.215f * u::rad, running), moving, drive) +
       scaled (.138f * u::rad * scalar_value (timing.incline), moving, drive) +
       scaled (.15f * u::rad, tuck, complement (rise)) +
       scaled (0.23f * u::rad,
@@ -1570,11 +1708,11 @@ namespace moppe::game {
       0.5f * std::tanh (radians_value (walker.look_aside - head_aside) / 0.5f) *
       u::rad;
     const radians_t twist =
-      open * .34f - scaled (.081f * u::rad, take_strap) -
+      open * .34f - .43f * pivot - scaled (.081f * u::rad, take_strap) -
       scaled ((.165f - .064f * scalar_value (sway)) * u::rad, fishing) +
       scaled (.29f * u::rad, pull) - scaled (.043f * u::rad, resting) -
-      scaled (mix (.14f * u::rad, .24f * u::rad, running), moving) *
-        scalar_value (alignment) * libm::cos (cycle_angle) +
+      scaled (mix (.13f * u::rad, .21f * u::rad, running), moving) *
+        scalar_value (alignment) * libm::cos (cycle_angle + .11f * u::rad) +
       chest_aside;
     const direction_t turned = yawed_dir (forward, twist);
     // Counterbalance the loaded hip and let the rod shoulder settle.
@@ -1589,8 +1727,17 @@ namespace moppe::game {
     const direction_t chest_right = cross_dir (chest_up, turned);
     const direction_t chest_forward = cross_dir (chest_right, chest_up);
     const position_t waist = moved (k.pelvis, body_up, 0.10f * u::m);
+    // Let the crown reach forward and up while the shoulders hang.
+    // The collar moves with the rib cage. The neck counterbalances
+    // the rolling hips so the eyes take a quieter path through a step.
+    const auto carriage = scaled (complement (stoop), complement (fishing));
+    const position_t collar =
+      moved (waist, chest_up, (.47f + .003f * scalar_value (breath)) * u::m);
+    const auto float_up = scaled (.22f * compression, complement (tuck));
     const position_t neck =
-      moved (waist, chest_up, (0.47f + 0.003f * scalar_value (breath)) * u::m);
+      moved (collar,
+             along (up, scaled (.018f * u::m + float_up, carriage)) +
+               along (chest_forward, scaled (.009f * u::m, carriage)));
     k.chest_up = chest_up;
     k.chest_forward = chest_forward;
     k.waist = waist;
@@ -1606,16 +1753,28 @@ namespace moppe::game {
       lean * 0.24f - scaled (.195f * u::rad, take_strap) -
       scaled (.36f * u::rad, reach) - scaled (.44f * u::rad, tend) -
       scaled (.145f * u::rad, bite) +
-      scaled ((.034f + .012f * scalar_value (breath)) * u::rad, resting);
+      scaled ((.011f + .018f * scalar_value (breath)) * u::rad, resting) +
+      scaled (.024f * u::rad * libm::sin (2.f * stance_angle - .4f * u::rad),
+              gait,
+              complement (tuck));
     const radians_t glance =
       scaled (.12f * u::rad, take_strap) +
-      scaled (.064f * u::rad * libm::sin (time * (.89f * u::rad / u::s)) *
+      scaled (.133f * u::rad * libm::sin (time * (.89f * u::rad / u::s)) *
                 libm::cos (time * (.37f * u::rad / u::s)),
-              resting);
+              resting,
+              carriage) +
+      scaled (.032f * u::rad * libm::cos (cycle_angle + .24f * u::rad),
+              moving,
+              complement (tuck));
     const direction_t gaze =
       yawed_dir (forward, head_aside + chest_aside + glance);
     auto head_forward = tilted (gaze, up, nod);
-    auto head_up = tilted (up, gaze, -nod);
+    // Stay level in a bank, with a little motion left in the neck.
+    const auto cant =
+      .17f * bank +
+      scaled (.029f * u::rad * scalar_value (sway), resting, carriage) +
+      scaled (.017f * u::rad * libm::cos (stance_angle), gait);
+    auto head_up = tilted (tilted (up, gaze, -nod), cross_dir (up, gaze), cant);
     if (walker.rod && fishing > blend_weight_t {}) {
       // Watch the float, then follow the catch up out of the water.
       // A deliberate look aside still takes precedence.
@@ -1654,17 +1813,25 @@ namespace moppe::game {
     // coming up and across in front and back past the hips.
     for (int i = 0; i < 2; ++i) {
       const int side = i == 0 ? -1 : 1;
-      const position_t shoulder = moved (moved (neck, chest_up, -0.07f * u::m),
-                                         chest_right,
-                                         side * size::shoulder_width);
+      const auto blade =
+        scaled (side * libm::sin (cycle_angle + .29f * u::rad) *
+                  mix (.007f * u::m, .013f * u::m, running),
+                moving,
+                complement (tuck));
+      const position_t shoulder =
+        moved (moved (collar,
+                      chest_up,
+                      -.07f * u::m + scaled (blade - .007f * u::m, carriage)),
+               chest_right,
+               side * size::shoulder_width);
       k.shoulder[i] = shoulder;
       // The left hand steadies the basket beside the thigh. It doesn't
       // pump up to the chest in lockstep with the free arm.
       const bool carrying = i == 0 && carrying_basket;
-      const radians_t lag = mix (.25f * u::rad, -.13f * u::rad, running);
+      const radians_t lag = mix (.19f * u::rad, -.20f * u::rad, running);
       const magnitude_t beat = side * libm::cos (cycle_angle - lag) * one;
       const radians_t pump =
-        scaled (mix (.39f * u::rad, .79f * u::rad, running), moving) *
+        scaled (mix (.425f * u::rad, .745f * u::rad, running), moving) *
         scalar_value (alignment) * scalar_value (beat);
       // Drive the arms up together from rest. Running, keep the arm
       // opposite the leading knee forward, then open out for balance.
@@ -1696,22 +1863,32 @@ namespace moppe::game {
       const position_t elbow = moved (shoulder, arm, size::upper_arm);
       k.elbow[i] = elbow;
 
+      // A loose forearm lags the shoulder. The hand is still rising
+      // as the elbow reverses, then drops through on the return.
+      const radians_t follow =
+        scaled (side * libm::sin (cycle_angle - lag) *
+                  scalar_value (alignment) * (carrying ? .0f : .155f) * u::rad,
+                moving,
+                complement (tuck));
       const radians_t fold =
-        .34f * u::rad +
+        .34f * u::rad + follow +
         scaled (
-          mix (.19f * u::rad, (carrying ? .29f : 1.25f) * u::rad, running),
+          mix (.24f * u::rad, (carrying ? .29f : 1.24f) * u::rad, running),
           moving) +
         scaled (.16f * u::rad, tuck) +
         scaled ((carrying ? .0f : .70f) * u::rad, tuck, complement (moving)) +
         scaled ((.088f - side * .07f) * u::rad, resting) -
         scaled (.78f * u::rad, tuck, running, complement (rise)) +
-        swing * (carrying ? .14f : .32f);
+        swing * (carrying ? .14f : .30f);
       // Bring the fist towards the midline only once the elbow
       // passes the hip. Folding in throughout the swing drives the
       // trailing hand through the shirt and into the backpack.
       const auto cross_body = ease (-.48f * u::rad, .34f * u::rad, swing);
       const auto inward = scaled (
-        side * (carrying ? 0.f : .37f) * one, running, moving, cross_body);
+        side * (carrying ? 0.f : .33f) * one,
+        mix (.39f * blend_weight[one], 1.f * blend_weight[one], running),
+        moving,
+        cross_body);
       const direction_t across = unit_direction (normalized (
         direction_value (chest_forward) -
         direction_value (chest_right) * inward.numerical_value_in (one)));
@@ -1796,6 +1973,8 @@ namespace moppe::game {
                direction_value (forward) * .26f,
              bite);
       k.spoon = SpoonFrame { axis };
+      k.mouth_open =
+        ease (.71f * blend_weight[one], .96f * blend_weight[one], bite);
       k.focus = std::max (k.focus, .88f * bite);
       k.eyes_aside = scaled (k.eyes_aside, complement (bite));
       k.eyes_closed =

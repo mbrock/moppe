@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Pair two motion studies on their original frame clock, without audio.
+
+  tools/reel-compare walk.mp4 old/gait.mp4 new/gait.mp4 --square --frames 9 141
+  tools/reel-feedback --clips walk.mp4
+"""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+from reel_feedback import clip_info
+
+
+def compare(out, before, after, frames=None, square=False):
+  if out.resolve() in (before.resolve(), after.resolve()):
+    raise ValueError("choose a separate output file")
+  fps, n, width, height = clip_info(before)
+  rate, m, w, h = clip_info(after)
+  if (fps, width, height) != (rate, w, h):
+    raise ValueError("use matching dimensions and frame rates")
+  first, stop = frames or (0, min(m, n))
+  if not 0 <= first < stop <= min(m, n):
+    raise ValueError(f"choose frames between 0 and {min(m, n)}")
+
+  # Retain exact pixels and source cadence. A centre crop puts two
+  # ground-referenced figures close together on a laptop display.
+  if square:
+    width = height = min(width, height)
+  bar = max(40, height // 18 * 2)
+  line = bar // 4
+  filters = []
+  for i, (title, ink) in enumerate((("Before", "d1d9df"), ("Now", "a6e5be"))):
+    filters.append(
+      f"[{i}:v]trim=start_frame={first}:end_frame={stop},setpts=PTS-STARTPTS,"
+      f"crop={width}:{height},setsar=1,pad=iw:ih+{bar}:0:{bar}:0x12212a,"
+      f"drawbox=x={line}:y={line}:w=4:h={bar//2}:color=0x{ink}:t=fill,"
+      f"drawtext=fontfile=fonts/Geomini-SemiBold.ttf:fontsize={bar//2}:"
+      f"text={title}:fontcolor=0x{ink}:x={2*line}:y=({bar}-text_h)/2[v{i}]")
+  filters.append(f"[v0][v1]hstack,drawbox=x={width-1}:y=0:w=2:h=ih:"
+                 "color=0x12212a:t=fill[pair]")
+  args = [os.getenv("MOPPE_FFMPEG", "ffmpeg"), "-nostdin", "-v", "error",
+          "-y", "-i", before.resolve(), "-i", after.resolve(),
+          "-filter_complex", ";".join(filters), "-map", "[pair]",
+          "-c:v", "libx264", "-preset", "veryfast", "-crf", "15",
+          "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+  # A previous comparison may still be linked from a recorded review.
+  with tempfile.TemporaryDirectory(dir=out.resolve().parent) as tmp:
+    movie = Path(tmp) / "comparison.mp4"
+    subprocess.run(args + [movie], cwd=Path(__file__).resolve().parents[1],
+                   check=True)
+    movie.replace(out)
+
+
+if __name__ == "__main__":
+  ap = argparse.ArgumentParser(description=__doc__)
+  ap.add_argument("out", type=Path)
+  ap.add_argument("before", type=Path)
+  ap.add_argument("after", type=Path)
+  ap.add_argument("--square", action="store_true", help="centre crop each view")
+  ap.add_argument("--frames", type=int, nargs=2, metavar=("FIRST", "STOP"),
+                  help="zero-based source frames, exclusive end")
+  try:
+    compare(**vars(ap.parse_args()))
+  except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    ap.error(str(error))

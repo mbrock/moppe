@@ -1,5 +1,6 @@
 #include <moppe/game/avatar.hh>
 #include <moppe/game/bike_model.hh>
+#include <moppe/game/boarding.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/sprites.hh>
@@ -363,6 +364,19 @@ namespace moppe {
       }
     }
 
+    AvatarSkeleton motocross_rider (const VehiclePose& bike, seconds_t time) {
+      const auto frame = vehicle_frame (bike);
+      return pose_rider (bike, frame, steering_frame (frame, bike.fork), time);
+    }
+
+    void render_bike_helmet (render::Renderer& r,
+                             const Mat4& helmet,
+                             position_t origin,
+                             uint64_t motion_base) {
+      r.draw_mesh_at (
+        *bike_meshes (r).helmet, { helmet, origin }, motion_base + 0x40);
+    }
+
     void render_vehicle (render::Renderer& r,
                          render::DrawList& dl,
                          const VehiclePose& vehicle,
@@ -380,14 +394,9 @@ namespace moppe {
         dl.translate (vehicle.position);
         figure::draw (dl, rider, outfit);
         dl.pop ();
-        if (!from_the_seat) {
-          const auto& up = direction_value (rider.head_up);
-          const auto& gaze = direction_value (rider.head_forward);
-          const auto helmet = Mat4::basis (
-            cross (up, gaze), up, gaze, position_value (rider.neck));
-          r.draw_mesh_at (
-            *bm.helmet, { helmet, vehicle.position }, motion_base + 0x40);
-        }
+        if (!from_the_seat)
+          render_bike_helmet (
+            r, helmet_on_head (rider), vehicle.position, motion_base);
       }
       uint64_t motion_part = motion_base;
       const auto draw_part = [&] (const render::Mesh& mesh,

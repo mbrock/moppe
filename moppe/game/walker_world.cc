@@ -27,8 +27,9 @@ namespace moppe::game {
                               seconds_t time,
                               bool carrying_basket,
                               Footing footing) {
-    if (!footing.surface)
-      return pose_on_ground (source, time, carrying_basket, nullptr);
+    if (!footing.surface || source.swimming)
+      return pose_on_ground (
+        source, time, carrying_basket, nullptr, {}, nullptr, footing.immersion);
     mov::WalkingGround ground (*footing.surface);
     const auto mantle = powder_layer (footing.snow);
     if (mantle)

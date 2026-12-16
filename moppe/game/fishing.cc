@@ -492,22 +492,29 @@ namespace moppe::game {
     case Line::Phase::idle:
       return std::nullopt;
     case Line::Phase::casting: {
-      // Back over the shoulder, a whip forward, and down to the water as
-      // the float flies out.
+      // Take up the rod at the thigh, load the back cast, then accelerate
+      // through the release. The cork is in the hand before the rod goes
+      // overhead. The line still lands on the simulation's cast tick.
+      constexpr auto angle = inclination[u::rad];
+      constexpr auto release = .52f * u::s;
+      const auto rest =
+        (.55f + .03f * libm::sin (clock * (.7f * u::rad / u::s))) * angle;
+      // The wrist already eases into the grip. Give that part a
+      // uniform lift to avoid accelerating it twice.
       rod.raise =
-        age < 0.4f * u::s ? mix (0.6f * inclination[u::rad],
-                                 1.95f * inclination[u::rad],
-                                 band (0.0f * u::s, 0.4f * u::s, age))
-        : age < 0.55f * u::s
-          ? mix (1.95f * inclination[u::rad],
-                 0.25f * inclination[u::rad],
-                 ((age - 0.4f * u::s) / (0.15f * u::s)) * proportion[one])
-          : mix (0.25f * inclination[u::rad],
-                 0.55f * inclination[u::rad],
-                 band (0.55f * u::s, 0.9f * u::s, age));
-      const proportion_t flown =
-        clamp_share (((age - 0.45f * u::s) / (cast_seconds - 0.45f * u::s))
-                       .numerical_value_in (one));
+        age < .20f * u::s
+          ? mix (0.f * angle,
+                 .29f * angle,
+                 clamp_share (scalar_value (age / (.20f * u::s))))
+        : age < .425f * u::s ? mix (.29f * angle,
+                                    1.92f * angle,
+                                    band (.20f * u::s, .425f * u::s, age))
+        : age < .66f * u::s
+          ? mix (1.92f * angle,
+                 .295f * angle,
+                 band (.425f * u::s, .66f * u::s, age))
+          : mix (.295f * angle, rest, band (.66f * u::s, cast_seconds, age));
+      const proportion_t flown = band (release, cast_seconds, age);
       rod.water = line.aim;
       rod.out = flown;
       rod.arc = 2.6f * flown.numerical_value_in (one) *
@@ -613,7 +620,7 @@ namespace moppe::game {
     const direction_t chest_right =
       unit_or (cross (k.chest_up, k.chest_forward), k.right);
     // Out before the belly; swung back, up by the shoulder.
-    const proportion_t back = band (1.2f * u::rad, 1.9f * u::rad, raise);
+    const proportion_t back = band (.96f * u::rad, 1.92f * u::rad, raise);
     return k.shoulder[1] +
            shift (
              along (k.chest_forward, mix (0.36f * u::m, 0.12f * u::m, back))) +

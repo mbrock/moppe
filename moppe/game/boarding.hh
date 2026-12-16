@@ -1,0 +1,60 @@
+#ifndef MOPPE_GAME_BOARDING_HH
+#define MOPPE_GAME_BOARDING_HH
+
+#include <moppe/game/avatar.hh>
+
+#include <optional>
+
+namespace moppe::game {
+  struct WorldGround;
+
+  // The actual riding poses, including current crank, suspension and
+  // steering. Axes in world directions, origin on the machine.
+  AvatarSkeleton motocross_rider (const VehiclePose& bike, seconds_t time);
+  AvatarSkeleton mountain_bike_rider (const VehiclePose& bike);
+  AvatarSkeleton long_john_rider (const VehiclePose& bike);
+  AvatarSkeleton caddy_driver (const CarPose& car);
+
+  Mat4 helmet_on_saddle (const VehiclePose& bike);
+  Mat4 helmet_on_head (const AvatarSkeleton& k);
+
+  // One reversible gesture between two solved poses. The side is the
+  // sign of the player's offset across the machine, in its own frame.
+  AvatarSkeleton pose_boarding (const AvatarSkeleton& walking,
+                                const AvatarSkeleton& riding,
+                                int side,
+                                proportion_t progress,
+                                bool cab);
+
+  struct BoardingFigure {
+    Machine machine;
+    position_t origin;
+    AvatarSkeleton local;
+    std::optional<Mat4> helmet;
+
+    AvatarSkeleton for_shadow () const;
+  };
+
+  // Presentation only. Controls and physics change hands on the same
+  // tick as before. Both the actor and shadow passes use this reading.
+  class BoardingMotion {
+  public:
+    void update (FrameActors& actors,
+                 play_time_t now,
+                 const WorldGround* ground = nullptr,
+                 bool basket = false);
+    std::optional<BoardingFigure> figure;
+
+  private:
+    std::optional<Doing> m_previous;
+    play_time_t m_last {};
+    std::optional<WalkerPose> m_walker;
+    std::optional<Machine> m_machine;
+    position_t m_origin {};
+    seconds_t m_approach {};
+    seconds_t m_elapsed {};
+    int m_side = 1;
+  };
+}
+
+#endif

@@ -11,25 +11,37 @@ namespace moppe::game::caddy_model {
   inline constexpr unsigned rim_slots[] { 9 };
   inline constexpr model_mesh::PaintSlots repaint { body_slots, rim_slots };
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "caddy", 0u,    43097u,  0u,
-                                           60026u,  false, &repaint };
-  inline constexpr model_mesh::Mesh column { "caddy", 43097u, 66u,     60026u,
+  inline constexpr model_mesh::Mesh body { "caddy", 0u,    41085u,  0u,
+                                           55904u,  false, &repaint };
+  inline constexpr model_mesh::Mesh column { "caddy", 41085u, 66u,     55904u,
                                              124u,    false,  &repaint };
-  inline constexpr model_mesh::Mesh glass { "caddy", 43163u, 389u,    60150u,
-                                            620u,    false,  &repaint };
-  inline constexpr model_mesh::Mesh hardtop { "caddy", 43552u, 7045u,   60770u,
+  inline constexpr model_mesh::Mesh glass { "caddy", 41151u, 333u,    56028u,
+                                            528u,    false,  &repaint };
+  inline constexpr model_mesh::Mesh hardtop { "caddy", 41484u, 7045u,   56556u,
                                               9139u,   false,  &repaint };
-  inline constexpr model_mesh::Mesh needle { "caddy", 50597u, 28u,     69909u,
+  inline constexpr model_mesh::Mesh needle { "caddy", 48529u, 28u,     65695u,
                                              46u,     false,  &repaint };
-  inline constexpr model_mesh::Mesh seats { "caddy", 50625u, 1580u,   69955u,
+  inline constexpr model_mesh::Mesh panel_left { "caddy", 48557u, 1716u,
+                                                 65741u,  2662u,  false,
+                                                 &repaint };
+  inline constexpr model_mesh::Mesh panel_right { "caddy", 50273u, 1716u,
+                                                  68403u,  2662u,  false,
+                                                  &repaint };
+  inline constexpr model_mesh::Mesh seats { "caddy", 51989u, 1580u,   71065u,
                                             3056u,   false,  &repaint };
-  inline constexpr model_mesh::Mesh steering_wheel { "caddy", 52205u, 1202u,
-                                                     73011u,  2380u,  false,
+  inline constexpr model_mesh::Mesh steering_wheel { "caddy", 53569u, 1202u,
+                                                     74121u,  2380u,  false,
                                                      &repaint };
-  inline constexpr model_mesh::Mesh tailgate { "caddy", 53407u, 2634u,   75391u,
+  inline constexpr model_mesh::Mesh tailgate { "caddy", 54771u, 2634u,   76501u,
                                                2104u,   false,  &repaint };
-  inline constexpr model_mesh::Mesh wheel { "caddy", 56041u, 6400u,   77495u,
+  inline constexpr model_mesh::Mesh wheel { "caddy", 57405u, 6400u,   78605u,
                                             6440u,   false,  &repaint };
+  inline constexpr model_mesh::Mesh window_left { "caddy", 63805u, 28u,
+                                                  85045u,  46u,    false,
+                                                  &repaint };
+  inline constexpr model_mesh::Mesh window_right { "caddy", 63833u, 28u,
+                                                   85091u,  46u,    false,
+                                                   &repaint };
 
   // Points in model space.
   inline const Vec3 door_left (1.15f, -0.288f, 0.3f);
@@ -40,6 +52,8 @@ namespace moppe::game::caddy_model {
   inline const Vec3 grip_right (0.17f, 0.622f, 0.32f);
   inline const Vec3 headlight_left (0.555f, 0.412f, 1.995f);
   inline const Vec3 headlight_right (-0.555f, 0.412f, 1.995f);
+  inline const Vec3 hinge_left (0.79f, 0.072f, 0.875f);
+  inline const Vec3 hinge_right (-0.79f, 0.072f, 0.875f);
   inline const Vec3 hitch (0.0f, 0.092f, -2.43f);
   inline const Vec3 pedal_left (0.455f, 0.122f, 0.64f);
   inline const Vec3 pedal_right (0.265f, 0.122f, 0.64f);

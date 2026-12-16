@@ -333,6 +333,32 @@ the earlier [vertical film](../film/README.md) and site trailer.
 
 ## Talk over a cut
 
+For an animation pass, the same player can review individual takes and
+frame-matched comparisons. Record into separate folders before and after
+the change with the same seed, world, camera, inputs and frame rate.
+
+```sh
+mkdir -p build/motion/{before,after}
+# Run once on each build, changing before to after on the second pass.
+tools/record build/motion/before/gait.mp4 gait-road --fps 30 --seconds 12
+tools/reel-compare build/motion/stride.mp4 build/motion/{before,after}/gait.mp4 \
+  --square --frames 9 195
+tools/reel-feedback --clips build/motion/stride.mp4
+```
+
+`reel-compare` needs FFmpeg with drawtext. It keeps both takes on the same
+clock, crops each to the central square with `--square`, and drops sound.
+The optional zero-based frame range excludes its end. Without a range it
+stops at the shorter take. For pivots try `turn-road`, which keeps its
+bearing while the walker turns. The road takes fall back to the open-ground
+walk when the world lacks a straight stretch of road.
+
+`--clips` also accepts several standalone MP4s from one folder, all at the
+same constant 30 or 60 fps. Each clip keeps its own framing. Use the tabs
+to switch mid-comment and the frame readout to identify a specific pose.
+Passes are saved under `feedback/` beside the clips. A portrait-only
+commentary is exported in portrait. The same voice controls apply.
+
 Run `tools/reel-feedback film/road.toml` on the computer with the films
 and microphone. This opens a local commentary room in Chrome on a Mac.
 The plain `--review` page still works offline without a server. Leave

@@ -2,6 +2,7 @@
 """Watch a Moppe edit and record a separate, local microphone commentary.
 
   tools/reel-feedback film/road.toml
+  tools/reel-feedback --clips build/motion/gait.mp4 build/motion/turn.mp4
   tools/reel-feedback --replay build/road/feedback/PASS
 """
 import argparse
@@ -19,10 +20,11 @@ import subprocess
 import sys
 import threading
 import tomllib
+from urllib.parse import unquote
 import wave
 import webbrowser
 
-from reel_feedback import RATE, check_event, dump, replay
+from reel_feedback import RATE, check_event, clip_info, dump, replay
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
@@ -128,7 +130,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
       return None
     if not self.path.startswith(room.prefix):
       return None
-    return self.path[len(room.prefix):]
+    return unquote(self.path[len(room.prefix):])
 
   def headers_for(self, mime, size):
     self.send_header("Content-Type", mime)
@@ -228,12 +230,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
       self.send_error(500)
 
 
+def clip_data(paths):
+  """Review raw tools/record takes without needing a second framing."""
+  films = []
+  fps = None
+  for path in paths:
+    if path.parent != paths[0].parent or path.suffix.lower() != ".mp4":
+      raise ValueError("choose MP4 files from one directory")
+    if any(f["wide"] == path.name for f in films):
+      raise ValueError(f"duplicate clip {path.name}")
+    rate, count, width, height = clip_info(path)
+    if fps and rate != fps:
+      raise ValueError("use one constant frame rate, 30 or 60 fps")
+    fps = rate
+    films.append(dict(cut=path.name, title=path.stem.replace("-", " "),
+                      frames=count, wide=path.name,
+                      portrait=height > width,
+                      shots=[[0, path.stem, 0, 1]]))
+  return dict(fps=fps, films=films, clips=True)
+
+
 def screening(work, data, port=0):
   room = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
   room.address = f"127.0.0.1:{room.server_port}"
   room.prefix = "/" + secrets.token_urlsafe(24) + "/"
   room.work, room.data, room.sessions = work, data, {}
-  room.movies = {f[key] for f in data["films"] for key in ("wide", "tall")}
+  room.movies = {f[key] for f in data["films"] for key in ("wide", "tall")
+                 if key in f}
   room.assets = {
     "": (TOOLS / "reel-feedback.html", "text/html; charset=utf-8"),
     "player.js": (TOOLS / "reel-feedback.js", "text/javascript"),
@@ -251,6 +274,8 @@ def main():
   ap = argparse.ArgumentParser(description=__doc__,
                                formatter_class=argparse.RawTextHelpFormatter)
   ap.add_argument("book", nargs="?", type=Path)
+  ap.add_argument("--clips", nargs="+", type=Path,
+                  help="review individual MP4 takes in one folder")
   ap.add_argument("--work", type=Path)
   ap.add_argument("--port", type=int, default=0)
   ap.add_argument("--no-open", action="store_true")
@@ -259,11 +284,21 @@ def main():
   if args.replay:
     replay(args.replay)
     return
-  if not args.book:
-    ap.error("supply a reel TOML file")
-  work = (args.work or ROOT / "build" / args.book.stem).resolve()
-  book = tomllib.loads(args.book.read_text())
-  data = runpy.run_path(str(TOOLS / "reel"))["review_data"](work, book)
+  if args.clips:
+    if args.book or args.work:
+      ap.error("--clips uses the movies' own directory instead of a reel book")
+    try:
+      paths = [p.resolve(strict=True) for p in args.clips]
+      work = paths[0].parent
+      data = clip_data(paths)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+      ap.error(str(error))
+  else:
+    if not args.book:
+      ap.error("supply a reel TOML file or --clips")
+    work = (args.work or ROOT / "build" / args.book.stem).resolve()
+    book = tomllib.loads(args.book.read_text())
+    data = runpy.run_path(str(TOOLS / "reel"))["review_data"](work, book)
   with screening(work, data, args.port) as room:
     url = "http://" + room.address + room.prefix
     print(url, flush=True)

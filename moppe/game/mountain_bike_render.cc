@@ -1,4 +1,5 @@
 #include <moppe/game/avatar.hh>
+#include <moppe/game/boarding.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/mountain_bike_model.hh>
@@ -136,6 +137,13 @@ namespace moppe::game {
     }
   }
   using namespace mountain_bike_drawing;
+
+  AvatarSkeleton mountain_bike_rider (const VehiclePose& bike) {
+    auto local = bike;
+    local.position = {};
+    return mountain_bike_drawing::pose_rider (
+      local, mountain_bike_drawing::bike_frame (local));
+  }
 
   void render_mountain_bike (render::Renderer& r,
                              render::DrawList& dl,

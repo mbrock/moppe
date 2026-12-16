@@ -766,6 +766,7 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/demo_pilot.cc
   moppe/game/parking.cc
   moppe/game/player_render.cc
+  moppe/game/boarding.cc
   moppe/game/sky_clock.cc
   moppe/game/terrain.cc
 )
@@ -1314,7 +1315,9 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/fingerposts_test.cc
     tests/game/walker_test.cc
     tests/game/figure_test.cc
+    tests/game/action_pose_test.cc
     tests/game/frame_view_test.cc
+    tests/game/boarding_test.cc
     tests/game/hud_test.cc
     tests/game/terrain_test.cc
     tests/mov/trunk_field_test.cc

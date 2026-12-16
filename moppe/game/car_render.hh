@@ -11,6 +11,7 @@
 
 namespace moppe::game {
   struct AvatarCustomization;
+  struct AvatarSkeleton;
 
   // Who is seen sitting in a car, and what each wears.
   struct JeepRiders {
@@ -44,6 +45,8 @@ namespace moppe::game {
     grade_t sole_tilt;
     scale_factor_t knee_ahead;
     scale_factor_t knee_out;
+    // Narrow cabs need the elbows tucked below the window ledges.
+    scale_factor_t elbow_out = 1.f * scale_factor[one];
   };
 
   // A car's baked meshes: the parts fixed to its body, each at its hinge
@@ -54,6 +57,8 @@ namespace moppe::game {
     struct Part {
       render::MeshPtr mesh;
       std::optional<displacement_t> hinge;
+      // Zero for fixed parts. Panel and side glass pivot together.
+      int door_side = 0;
     };
     std::vector<Part> body;
     render::MeshPtr steering_wheel;
@@ -83,6 +88,8 @@ namespace moppe::game {
                    uint64_t motion_base,
                    const CarModel& model,
                    const CarMeshes& meshes);
+
+  AvatarSkeleton seated_driver (const CarPose& car, const CarModel& model);
 
   // A passenger alone, seated in `model`'s passenger seat of `car`,
   // skinned into `dl`: one more rider than render_car seats.

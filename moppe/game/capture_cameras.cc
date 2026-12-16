@@ -15,11 +15,11 @@ namespace moppe::game {
                                         seconds_t interval) {
     // Each places play's camera when it applies, in this order, so that
     // a later one wins where two do: lying in the hammock gives way to
-    // the walk's side view, that to the ride camera, and that to the
-    // animal camera.
+    // the walk's side view, then the ride, boarding and wildlife cameras.
     rest (session, ground);
     walk_side (session, ground, interval);
     ride (session, ground, interval);
+    board (session, ground);
     follow_animal (session, ground, interval);
   }
 
@@ -185,12 +185,17 @@ namespace moppe::game {
       const char* name = moppe::environment ("MOPPE_WALK_CAMERA");
       return std::string_view (name ? name : "");
     }();
-    const bool study = view == "profile" || view == "quarter" || view == "face";
+    const bool study = view == "profile" || view == "quarter" ||
+                       view == "face" || view == "tripod";
     if ((!study && view != "side" && view != "blades") ||
         session.logic ().m_doing != Doing::on_foot ())
       return;
     const Walker& walker = session.walker ();
-    const direction_t heading = walker.heading ();
+    // Lock the bearing through pivots so the camera never spins with
+    // the subject, even when they turn twice in a second.
+    if (view == "tripod" && !study_heading)
+      study_heading = walker.heading ();
+    const direction_t heading = study_heading.value_or (walker.heading ());
     const direction_t right = camera_right (heading);
     if (study && !walker.swimming ()) {
       // Frame the body from the ground reference. A camera following
@@ -202,7 +207,7 @@ namespace moppe::game {
       const auto offset =
         view == "face"
           ? along (right, .30f * u::m) + along (heading, .78f * u::m)
-        : view == "quarter"
+        : view == "quarter" || view == "tripod"
           ? along (right, 1.51f * u::m) + along (heading, 1.46f * u::m)
           : along (right, 2.08f * u::m);
       const auto lift = (view == "face" ? .105f : .22f) * u::m;
@@ -282,6 +287,57 @@ namespace moppe::game {
       position_value (eye)[1],
       terrain::surface_elevation_value (ground.elevation (plan (eye))) + 1.2f);
     camera_place (session.camera (), eye, *watch_target);
+  }
+
+  void CaptureCameras::board (GameSession& session, const WorldGround& ground) {
+    static const std::string_view view = [] {
+      const auto* name = moppe::environment ("MOPPE_BOARD_CAMERA");
+      return std::string_view (name ? name : "");
+    }();
+    if (view != "side" && view != "reverse")
+      return;
+    const auto mode = session.logic ().m_doing;
+    auto machine = driven_machine (mode);
+    if (mode == Doing::on_foot ())
+      machine = session.mount_within_reach ();
+    if (!machine)
+      return;
+
+    const auto body = session.machine_body (*machine);
+    const auto ahead = camera_level (direction_value (body.forward));
+    const auto side = camera_right (ahead);
+    if (board_machine != machine) {
+      board_machine = machine;
+      board_side = 1;
+      if (mode == Doing::on_foot () &&
+          dot (
+            displacement_value (session.walker ().position () - body.position),
+            direction_value (side)) < 0.f)
+        board_side = -1;
+      if (view == "reverse")
+        board_side = -board_side;
+    }
+
+    // An oblique angle separates the swinging leg from the planted
+    // boot and looks past the door as it opens. The axle stays still
+    // in the frame even when the subject of play changes.
+    const auto up = unit_direction (Vec3 (0, 1, 0));
+    const bool cab = machine == Machine::caddy;
+    const auto aim =
+      body.position +
+      camera_shift (along (side, board_side * (cab ? .92f : .60f) * u::m) +
+                    along (up, .64f * u::m));
+    auto eye =
+      body.position +
+      camera_shift (along (side, board_side * (cab ? 2.45f : 5.1f) * u::m) -
+                    along (ahead, (cab ? 3.25f : 2.15f) * u::m) +
+                    along (up, 1.24f * u::m));
+    eye =
+      at_height (plan (eye),
+                 std::max (y_of (eye),
+                           y_of (ground.on_ground (plan (eye))) + .42f * u::m));
+    film_fov = (cab ? 41.f : 34.f) * u::deg;
+    camera_place (session.camera (), eye, aim);
   }
 
   void CaptureCameras::ride (GameSession& session,

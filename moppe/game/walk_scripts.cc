@@ -6,6 +6,7 @@
 #include <moppe/game/fishing.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <cstdlib>
 #include <iostream>
@@ -49,6 +50,60 @@ namespace moppe::game {
         return fallback;
       return direction_of (displacement (
         Vec3 (meters_value (x_of (span)), 0.0f, meters_value (z_of (span)))));
+    }
+
+    // Grass can hide both feet in the middle of a stride. Look for an
+    // uninterrupted strip of road, close to the spawn but clear of the
+    // trailhead. Use actual tread samples so curves and bridge decks
+    // don't send the actor or the camera over a verge.
+    std::optional<std::pair<position_t, position_t>>
+    gait_lane (const ScriptStage& s) {
+      const auto& roads = s.ground.generated.road_surface ();
+      if (roads.empty ())
+        return {};
+      std::optional<std::pair<position_t, position_t>> lane;
+      const auto period = s.ground.period ();
+      const auto spawn = plan (s.spawn);
+      meters_t best {};
+      for (const auto& line : s.ground.generated.roads ().roads) {
+        if (line.kind != terrain::Road::Kind::Road)
+          continue;
+        for (const auto& point : line.points) {
+          const auto mid = terrain::nearest_image (point, spawn, period);
+          const auto distance = length (mid - spawn);
+          if (distance < 55.f * u::m || (lane && distance >= best))
+            continue;
+          const auto road = roads.nearest (mid);
+          if (!road.found || road.bridge || abs (road.across) > .84f * u::m ||
+              road.kind != terrain::Road::Kind::Road)
+            continue;
+          const auto score = distance + (road.paved ? 0.f : 240.f) * u::m;
+          if (lane && score >= best)
+            continue;
+          const auto at = [&] (int j) {
+            return mid + along (road.direction, j * 1.f * u::m);
+          };
+          bool clear = true;
+          for (int j = -18; j <= 18; j += 3) {
+            const auto part = roads.nearest (at (j));
+            if (!part.found || part.bridge ||
+                part.kind != terrain::Road::Kind::Road ||
+                abs (part.across) + .84f * u::m >= part.half_width ||
+                abs (part.grade) > .075f * grade[one]) {
+              clear = false;
+              break;
+            }
+          }
+          if (clear) {
+            best = score;
+            lane = { at_height (at (-15), meters_t {}),
+                     at_height (at (15), meters_t {}) };
+          }
+        }
+      }
+      if (!lane)
+        std::cerr << "moppe: no straight road for gait, using open ground\n";
+      return lane;
     }
 
     struct SteerReading {
@@ -164,7 +219,10 @@ namespace moppe::game {
     const std::string_view script (walk);
     // Where the walker stands, and what they face.
     std::optional<std::pair<position_t, position_t>> stand;
-    const bool gait = script == "gait" || script == "gait:pair";
+    const bool road = script == "gait:road" || script == "turn:road";
+    const bool gait = script == "gait" || script == "gait:pair" || road;
+    if (road)
+      stand = gait_lane (s);
     if (gait) {
       // Keep the side camera clear too. At the usual starting spot the
       // run takes the hiker past a garage and into the pond.
@@ -819,7 +877,7 @@ namespace moppe::game {
       }
       return input;
     }
-    if (script == "gait" || script == "gait:pair") {
+    if (script == "gait" || script == "gait:pair" || script == "gait:road") {
       // A single continuous take, with both a running leap and a hop
       // from rest. Brake from a backstep before coming forward again.
       input.drive = t < .6f * u::s                          ? still
@@ -844,7 +902,7 @@ namespace moppe::game {
       // A jump every 1.6 s, each a fresh press.
       const seconds_t beat = fmod (t, 1.6f * u::s);
       input.boost = beat >= 1.0f * u::s && beat < 1.1f * u::s ? held : let_go;
-    } else if (script == "turn") {
+    } else if (script == "turn" || script == "turn:road") {
       // Standing, a slow look aside that the head and chest follow,
       // a look round further that steps the feet round, and a quick
       // spin twice round that they step after; then a walk with a

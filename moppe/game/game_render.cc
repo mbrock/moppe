@@ -88,6 +88,18 @@ namespace moppe {
       FrameWorkers::Batch batch (m_stream_workers);
       const bool teleport_cut = std::exchange (m_teleport_cut, false);
       const bool story_cut = m_letters.cut ();
+      if (on_moon || teleport_cut || story_cut ||
+          frame.scene != FrameSceneMode::Gameplay ||
+          selected.scene == PlayScene::customizer) {
+        m_boarding = {};
+      } else {
+        const auto ground = world_ground ();
+        const auto& basket = logic ().m_basket;
+        m_boarding.update (frame.actors,
+                           logic ().m_total_time,
+                           &ground,
+                           basket.used < basket.picked.size ());
+      }
       if (m_opening.take_cut () || m_rescue_cutscene.take_cut () ||
           teleport_cut || story_cut)
         r.reset_temporal_state ();

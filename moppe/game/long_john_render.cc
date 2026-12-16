@@ -1,4 +1,5 @@
 #include <moppe/game/avatar.hh>
+#include <moppe/game/boarding.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/long_john_model.hh>
 #include <moppe/game/long_john_render.hh>
@@ -209,6 +210,13 @@ namespace moppe::game {
         }
       }
     }
+  }
+
+  AvatarSkeleton long_john_rider (const VehiclePose& bike) {
+    auto local = bike;
+    local.position = {};
+    return long_john_drawing::pose_rider (
+      local, long_john_drawing::bike_frame (local));
   }
 
   void render_long_john (render::Renderer& r,

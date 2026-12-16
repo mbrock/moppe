@@ -86,6 +86,7 @@ namespace moppe::game {
     void walk_side (GameSession& session,
                     const WorldGround& ground,
                     seconds_t interval);
+    std::optional<direction_t> study_heading;
 
     // MOPPE_ANIMAL_CAMERA=<metres>, with MOPPE_WALK=animals[:SPECIES]: a
     // camera that far from the animal the walk began by, square to the
@@ -102,6 +103,12 @@ namespace moppe::game {
     // The helm view puts you at the controls of any driven vehicle.
     void
     ride (GameSession& session, const WorldGround& ground, seconds_t interval);
+
+    // MOPPE_BOARD_CAMERA=side|reverse: stay on the same side of the
+    // same machine before, during and after a mount or dismount.
+    void board (GameSession& session, const WorldGround& ground);
+    std::optional<Machine> board_machine;
+    int board_side = 1;
 
     // Cameras for filming the boat (MOPPE_RIDE_CAMERA): `drone` follows
     // high behind, `aerial` far off with a long lens, `orbit` circles it,

@@ -1,3 +1,4 @@
+#include <moppe/game/boarding.hh>
 #include <moppe/game/caddy_model.hh>
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/model_mesh.hh>
@@ -8,11 +9,7 @@
 #include <cmath>
 
 namespace moppe::game {
-  void render_caddy (render::Renderer& r,
-                     render::DrawList& dl,
-                     const CarPose& caddy,
-                     JeepRiders riders,
-                     uint64_t motion_base) {
+  static const CarModel& caddy_seats () {
     namespace m = caddy_model;
     // Some three and a half turns of the steering wheel from lock to lock;
     // a low bucket seat, leaning slightly forward over the wheel.
@@ -36,11 +33,32 @@ namespace moppe::game {
       .sole_tilt = 0.45f * grade[one],
       .knee_ahead = 0.6f * scale_factor[one],
       .knee_out = 0.7f * scale_factor[one],
+      .elbow_out = .19f * scale_factor[one],
     };
+    return model;
+  }
+
+  AvatarSkeleton caddy_driver (const CarPose& car) {
+    return seated_driver (car, caddy_seats ());
+  }
+
+  void render_caddy (render::Renderer& r,
+                     render::DrawList& dl,
+                     const CarPose& caddy,
+                     JeepRiders riders,
+                     uint64_t motion_base) {
+    namespace m = caddy_model;
+    const auto& model = caddy_seats ();
     const CarMeshes& meshes = model_mesh::styled_cache<CarMeshes> (
       r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
         return CarMeshes {
           .body = { { model_mesh::bake_body (r, m::body, style) },
+                    { model_mesh::bake_body (r, m::panel_left, style),
+                      displacement (m::hinge_left),
+                      1 },
+                    { model_mesh::bake_body (r, m::panel_right, style),
+                      displacement (m::hinge_right),
+                      -1 },
                     { model_mesh::bake_body (r, m::hardtop, style) },
                     { model_mesh::bake_body (r, m::tailgate, style),
                       displacement (m::tailgate_hinge) },
@@ -48,7 +66,13 @@ namespace moppe::game {
                     { model_mesh::bake (r, m::column) } },
           .steering_wheel = model_mesh::bake (r, m::steering_wheel),
           .wheel = model_mesh::bake_wheel (r, m::wheel, style),
-          .glass = { { model_mesh::bake (r, m::glass) } },
+          .glass = { { model_mesh::bake (r, m::glass) },
+                     { model_mesh::bake (r, m::window_left),
+                       displacement (m::hinge_left),
+                       1 },
+                     { model_mesh::bake (r, m::window_right),
+                       displacement (m::hinge_right),
+                       -1 } },
           .speedometer = CarMeshes::Gauge { model_mesh::bake (r, m::needle),
                                             displacement (m::spindle) },
         };
