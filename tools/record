@@ -114,10 +114,12 @@
 set -euo pipefail
 
 usage () {
-  sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0" >&2
-  exit 2
+  # Keep the script header as the help text on BSD and GNU sed.
+  sed -n '2,/^set -euo/s/^# \{0,1\}//p' "$0" >&2
+  exit "${1:-2}"
 }
 
+case ${1:-} in -h|--help) usage 0 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd)
 build_dir=${MOPPE_BUILD_DIR:-"$root/build"}
 
@@ -138,7 +140,6 @@ if ! command -v "$ffmpeg" >/dev/null; then
 fi
 
 [[ $# -ge 1 ]] || usage
-case $1 in -h|--help) usage ;; esac
 output=$1
 shift
 mkdir -p "$(dirname "$output")"
@@ -175,7 +176,7 @@ while [[ $# -gt 0 ]]; do
         shift
       done ;;
     --) shift; break ;;
-    -h|--help) usage ;;
+    -h|--help) usage 0 ;;
     *) echo "record: unknown option $1" >&2; usage ;;
   esac
 done
