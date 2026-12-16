@@ -1029,18 +1029,39 @@ namespace moppe::game {
     }
     const auto stopped = p.waiting;
     p.waiting = false;
-    const auto give_way = [&] (RideAim& request, plan_position_t to) {
+    const auto give_way = [&] (speed_t& pace, plan_position_t to) {
       const auto headway =
         traffic_limit (traffic, p.mode.machine, here, to, speed);
-      if (!headway || *headway >= request.cruise)
+      if (!headway || *headway >= pace)
         return;
-      request.cruise = *headway;
+      pace = *headway;
       // A bike rocking at a standstill must not feather the throttle.
       p.waiting = *headway < (stopped ? 2.f : .82f) * u::m / u::s &&
                   speed < 1.7f * u::m / u::s;
       if (p.waiting)
-        request.cruise = {};
+        pace = {};
       p.blocked = p.progress.idle = {};
+    };
+    const auto park = [&] (ParkingMove move) {
+      // The pin or the new lane can be in front of us while we need
+      // room behind. Sweep the actual movement before applying power.
+      const auto to = move.sweep (here, s.subject_heading (), speed);
+      if (move.pace > speed_t {}) {
+        const auto ground = world_ground ();
+        constexpr auto margin = 1.07f * u::m;
+        if (!p.walls.clear (plan (here), to, margin) ||
+            !pointing_detail::clear (ground,
+                                     ground.on_ground (plan (here)),
+                                     ground.on_ground (to),
+                                     margin)) {
+          p.cancel_route ();
+          p.braking = true;
+          return;
+        }
+        give_way (move.pace, to);
+      }
+      p.steering.turn = {};
+      move.drive (input, speed);
     };
     const auto aim_at = [&] (position_t goal) {
       return gap (goal, here) > .05f * u::m
@@ -1069,12 +1090,17 @@ namespace moppe::game {
                        .cruise = lane.cruise,
                        .stopping = true,
                        .road = true };
-        give_way (plan, lane.aim);
+        const auto turn = p.road->turn.advance (
+          p.mode.machine, lane, s.subject_heading (), speed);
+        if (!turn)
+          give_way (plan.cruise, lane.aim);
         p.blocked = speed < .42f * u::m / u::s ? p.blocked + dt : seconds_t {};
         // A collision or a jump far off the lane gives control back.
         if (lane.across > p.road->half_width + 7.f * u::m ||
             p.blocked > 2.8f * u::s)
           p.cancel_route ();
+        else if (turn)
+          park (*turn);
         else if (!p.steering.drive (input, plan, speed, dt, p.mode.machine)) {
           p.cancel_route ();
           p.braking = true;
@@ -1118,7 +1144,15 @@ namespace moppe::game {
                   .range = distance,
                   .cruise = last ? pace : std::min (pace, 5.2f * u::m / u::s),
                   .stopping = last && !p.road && !p.pull.dragging };
-    give_way (aim, plan (p.path.back ()));
+    // Never switch into reverse while a hand is pulling the tether.
+    if (!p.pull.held) {
+      if (auto move = p.steering.parking.advance (p.mode.machine, aim, speed)) {
+        park (*move);
+        return;
+      }
+    } else
+      p.steering.parking = {};
+    give_way (aim.cruise, plan (p.path.back ()));
     if (!p.steering.drive (input, aim, speed, dt, p.mode.machine)) {
       p.braking = !p.search.pending ();
       p.path.clear ();

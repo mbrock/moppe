@@ -28,6 +28,17 @@ namespace moppe::tests::ride {
     road.heights.resize (line.size (), surface_elevation_point (12.f * u::m));
     return road;
   }
+
+  map::SurfaceGeometry practice_ground () {
+    map::SurfaceGeometry surface (
+      TerrainDomain (128, 128, spatial_extent_in_metres (Vec3 (256, 0, 256))));
+    for (std::size_t z = 0; z < 128; ++z)
+      for (std::size_t x = 0; x < 128; ++x)
+        spatial::get<surface_elevation> (surface[TerrainIndex { x, z }]) =
+          surface_elevation_point (10.f * u::m);
+    map::rebuild_geometry (surface);
+    return surface;
+  }
 }
 
 MOPPE_TEST (a_click_follows_the_chosen_road_through_a_crossing) {
@@ -179,13 +190,7 @@ MOPPE_TEST (a_rider_can_slow_and_turn_without_a_false_stall) {
 
 MOPPE_TEST (the_motocross_turns_back_and_stops_at_a_pin_on_its_tyres) {
   using namespace moppe::tests::ride;
-  map::SurfaceGeometry surface (
-    TerrainDomain (128, 128, spatial_extent_in_metres (Vec3 (256, 0, 256))));
-  for (std::size_t z = 0; z < 128; ++z)
-    for (std::size_t x = 0; x < 128; ++x)
-      spatial::get<surface_elevation> (surface[TerrainIndex { x, z }]) =
-        surface_elevation_point (10.f * u::m);
-  map::rebuild_geometry (surface);
+  const auto surface = practice_ground ();
   constexpr auto step = 1.f * u::s / 60.f;
   for (const auto offset : { plan_displacement (3.f * u::m, -16.f * u::m),
                              plan_displacement (-3.f * u::m, meters_t {}) }) {
@@ -236,6 +241,110 @@ MOPPE_TEST (the_motocross_turns_back_and_stops_at_a_pin_on_its_tyres) {
     MOPPE_CHECK (length (target - plan (bike.position ())) < 1.6f * u::m);
     MOPPE_CHECK (speed () < .25f * u::m / u::s);
   }
+}
+
+MOPPE_TEST (the_jeep_makes_a_three_point_turn_inside_the_highway) {
+  using namespace moppe::tests::ride;
+  const auto surface = practice_ground ();
+  RoadNetwork roads;
+  auto& road =
+    roads.roads.emplace_back (lane ({ place (102, 8), place (102, 240) }));
+  road.tier = WayTier::Highway;
+  const RoadSurface asphalt (roads, period);
+  constexpr auto step = 1.f * u::s / 60.f;
+  mov::Car jeep (surface, mov::jeep_rig);
+  jeep.place (at_height (place (100, 96), 10.f * u::m),
+              unit_direction (Vec3 (0, 0, 1)));
+  jeep.set_parked (false);
+  for (int i = 0; i < 60; ++i)
+    jeep.update (step, -20.f * u::m);
+  const auto speed = [&] {
+    return length (velocity_value (jeep.velocity ())) * u::m / u::s;
+  };
+  jeep.set_drive (1.f * control_signal[one]);
+  for (int i = 0; i < 300 && speed () < 11.f * u::m / u::s; ++i)
+    jeep.update (step, -20.f * u::m);
+  MOPPE_CHECK (speed () >= 11.f * u::m / u::s);
+  auto ride = RoadRide::choose (roads,
+                                asphalt,
+                                period,
+                                plan (jeep.position ()),
+                                jeep.forward (),
+                                place (102, 70));
+  MOPPE_CHECK (ride && !ride->forward);
+  RideSteering wheel;
+  bool reversed = false, resumed = false;
+  for (int i = 0; i < 9 * 60; ++i) {
+    InputFrame input;
+    const auto here = jeep.position ();
+    const auto lead =
+      ride->follow (roads, period, plan (here), speed (), false);
+    MOPPE_CHECK (lead.has_value ());
+    const auto move =
+      ride->turn.advance (Machine::jeep, *lead, jeep.forward (), speed ());
+    if (move) {
+      MOPPE_CHECK (!resumed);
+      if (move->reverse && !reversed) {
+        MOPPE_CHECK (speed () < .2f * u::m / u::s);
+        reversed = true;
+      }
+      move->drive (input, speed ());
+    } else {
+      if (!resumed)
+        MOPPE_CHECK (reversed && speed () < .2f * u::m / u::s);
+      resumed = true;
+      const auto to = at_height (lead->aim, y_of (here)) - here;
+      const RideAim aim { .angle =
+                            -yaw_between (jeep.forward (), direction_of (to)),
+                          .range = lead->end,
+                          .cruise = lead->cruise,
+                          .stopping = true,
+                          .road = true };
+      MOPPE_CHECK (wheel.drive (input, aim, speed (), step, Machine::jeep));
+    }
+    drive (jeep,
+           { .turn = input.turn, .go = input.drive, .boost = input.boost });
+    jeep.update (step, -20.f * u::m);
+    const auto across = x_of (plan (jeep.position ())) - 102.f * u::m;
+    for (const auto& b : machine_kind (Machine::jeep).bumpers) {
+      const auto x =
+        across + direction_value (jeep.forward ())[0] * z_of (b.centre);
+      MOPPE_CHECK (abs (x) + b.radius < 4.2f * u::m);
+    }
+  }
+  MOPPE_CHECK (resumed && speed () > 8.f * u::m / u::s);
+  MOPPE_CHECK (direction_value (jeep.forward ())[2] < -.95f);
+  MOPPE_CHECK (abs (x_of (plan (jeep.position ())) -
+                    (102.f * u::m + ride->lane)) < .4f * u::m);
+}
+
+MOPPE_TEST (a_car_checks_the_way_behind_before_reversing_to_a_pin) {
+  using namespace moppe::tests::ride;
+  ParkAtPin parking;
+  RideAim pin {
+    .angle = PI * u::rad, .range = 4.f * u::m, .cruise = pace, .stopping = true
+  };
+  const auto first = parking.advance (Machine::jeep, pin, pace);
+  MOPPE_CHECK (first && !first->reverse && first->pace == speed_t {});
+  InputFrame input;
+  first->drive (input, pace);
+  MOPPE_CHECK (input.boost == 1.f * proportion[one]);
+  const auto reverse = parking.advance (Machine::jeep, pin, {});
+  MOPPE_CHECK (reverse && reverse->reverse);
+  const auto here = at_height (place (80), 12.f * u::m);
+  const auto to = reverse->sweep (here, east, {});
+  MOPPE_CHECK (x_of (to) < 80.f * u::m);
+  const MachineBody car { .machine = Machine::jeep,
+                          .position = at_height (place (75), 12.f * u::m) };
+  MOPPE_CHECK (
+    traffic_limit (std::span (&car, 1), Machine::jeep, here, to, {}) ==
+    speed_t {});
+  // Live drag, narrow bikes and machines with trailers keep manual reverse.
+  pin.stopping = false;
+  MOPPE_CHECK (!parking.advance (Machine::jeep, pin, {}));
+  pin.stopping = true;
+  MOPPE_CHECK (!parking.advance (Machine::bike, pin, {}));
+  MOPPE_CHECK (!parking.advance (Machine::tractor, pin, {}));
 }
 
 MOPPE_TEST (detours_share_work_between_ticks_and_every_chord_is_clear) {

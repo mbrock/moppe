@@ -127,10 +127,22 @@ namespace moppe::game {
       p.start = road.point (from + 13.f * u::m);
     }
     const auto* vehicle = environment ("MOPPE_CRUISE_MACHINE");
-    const auto machine = vehicle && std::string_view (vehicle) == "jeep"
-                           ? Machine::jeep
-                           : Machine::bike;
     const auto foot = board && vehicle && std::string_view (vehicle) == "foot";
+    const auto machine = [&] () {
+      if (!vehicle || foot)
+        return Machine::bike;
+      constexpr std::string_view names[] = {
+#define MOPPE_MACHINE(name, ...) #name,
+#include <moppe/game/machines.inc>
+#undef MOPPE_MACHINE
+      };
+      for (int i = 0; i < machine_count; ++i) {
+        const auto m = static_cast<Machine> (i);
+        if (names[i] == vehicle && machine_kind (m).medium == Medium::land)
+          return m;
+      }
+      throw std::runtime_error ("Expected a land machine for cruise");
+    }();
     s.set_mode (foot ? Doing::on_foot () : Doing::driving (machine));
     s.bike ().set_parked (foot || machine != Machine::bike);
     logic ().m_cam_mode = CAM_CHASE;
@@ -175,8 +187,8 @@ namespace moppe::game {
                                      : "free")
               << " " << speed_value (session ().subject_speed_kmh ()) << " "
               << (sample.found ? meters_value (sample.across) : 99.f) << " "
-              << input_value (p.steering.turn) << " " << p.path.size () << " "
-              << points_value (p.x) << " " << points_value (p.y) << "\n";
+              << input_value (logic ().m_controls.turn) << " " << p.path.size ()
+              << " " << points_value (p.x) << " " << points_value (p.y) << "\n";
   }
 
   void MoppeGame::point_reel (seconds_t dt) {

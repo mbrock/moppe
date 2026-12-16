@@ -172,6 +172,8 @@ build, test, and change the code; read this when working on a feature.
   the checked route and pale dots trace a turn still being tested.
   Release to stop at the last target, even on a road. Right-click
   cancels and coasts. WASD takes over even while the button is down.
+  Smaller cars can make a three-point turn. Once you let go of the
+  pin they can also reverse to park. They brake for obstacles behind.
   Click a **fingerpost** or select its Q caption on foot. Each board
   shows a bearing, surface, distance and a north-up sketch of its route.
   Choose **Show on map** to frame the route and keep its destination
@@ -184,8 +186,9 @@ build, test, and change the code; read this when working on a feature.
   need manual steering. See [Adventure view](adventure.md).
   `tools/record OUT.mp4 point` stages the hiker and motocross near
   a mushroom patch. `tools/record OUT.mp4 cruise` clicks from the
-  verge onto the bus loop. Set `MOPPE_CRUISE_MACHINE=jeep` to try
-  another machine. `tools/record OUT.mp4 sweep` takes the bike off
+  verge onto the bus loop. Set `MOPPE_CRUISE_MACHINE` to the name of
+  any land vehicle in `machines.inc`, such as `jeep`, `mountain_bike`
+  or `caddy`. `tools/record OUT.mp4 sweep` takes the bike off
   the road again, steers between trees, stops and hands back to WASD.
   `tools/record OUT.mp4 post` reads the boards at Kärrbacken, waits
   for the bus and follows the road to Ulvfors. Use

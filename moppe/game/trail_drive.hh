@@ -33,8 +33,36 @@ namespace moppe::game {
     plan_position_t centre, aim;
     plan_direction_t way;
     meters_t across {};
+    meters_t lateral {}; // positive right in the requested direction
     meters_t end {};
     speed_t cruise {};
+  };
+
+  enum class Machine : std::uint8_t;
+
+  // A low-speed movement can face away from the destination. Check
+  // traffic and obstructions in the direction the car actually travels.
+  struct ParkingMove {
+    control_signal_t turn {};
+    speed_t pace {};
+    bool reverse = false;
+
+    plan_position_t
+    sweep (position_t here, direction_t heading, speed_t speed) const;
+    void drive (InputFrame&, speed_t speed) const;
+  };
+
+  class ThreePointTurn {
+  public:
+    std::optional<ParkingMove> advance (Machine machine,
+                                        const RoadLead& lane,
+                                        direction_t heading,
+                                        speed_t speed);
+
+  private:
+    enum class Phase { enter, across, brake, reverse, stop, done };
+    Phase m_phase = Phase::enter;
+    control_signal_t m_lock {};
   };
 
   struct PostedRoute;
@@ -50,6 +78,7 @@ namespace moppe::game {
     // A board gives a finite path across junctions. A bare road tap
     // stays on just the selected way, including around a closed loop.
     std::shared_ptr<const PostedRoute> route {};
+    ThreePointTurn turn {};
 
     static std::optional<RoadRide>
     from_post (std::shared_ptr<const PostedRoute> route, plan_extent_t period);
@@ -99,9 +128,10 @@ namespace moppe::game {
     speed_t cruise {};
     bool stopping = false;
     bool road = false;
+    bool arrived (speed_t speed) const;
+    speed_t stopping_speed () const;
   };
   struct MachineBody;
-  enum class Machine : std::uint8_t;
 
   // Return a lower speed only if the rider's way is occupied. These
   // are the same nearby bodies the simulation is about to step.
@@ -124,8 +154,22 @@ namespace moppe::game {
                   speed_t speed = {});
   };
 
+  // Back straight to a close pin if possible. For a pin inside
+  // the turning circle, first make room to come in nose first.
+  class ParkAtPin {
+  public:
+    std::optional<ParkingMove>
+    advance (Machine machine, const RideAim& aim, speed_t speed);
+
+  private:
+    enum class Phase { enter, brake, reverse, line_up, stop, done };
+    Phase m_phase = Phase::enter;
+    control_signal_t m_lock {};
+  };
+
   struct RideSteering {
     control_signal_t turn {};
+    ParkAtPin parking {};
     bool drive (InputFrame&,
                 const RideAim&,
                 speed_t speed,

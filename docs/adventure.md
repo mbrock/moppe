@@ -111,6 +111,15 @@ over with a stick or WASD. Right-click hands back the bars and coasts.
   Braking and turning towards a pin count as progress while distance
   is increasing. Rocking in place against a trunk still times out.
   Positions, slips, skids and collisions still come from simulation.
+* A car can make a three-point turn on choosing the other direction.
+  `ThreePointTurn` checks the car's angle and offset from the centre
+  line and waits for the wheels to stop at each gear change.
+  `ParkAtPin` recognises close targets inside the turning circle and
+  judges the reverse approach by wheelbase. It can back to the pin
+  or make room to come in nose first. This only happens once the
+  button is up. Both moves check the path of travel for barriers,
+  traffic and terrain, even when the pin is in the other direction.
+  A blocked sweep stops the car. A stick or WASD overrides every phase.
 
 The raised camera parts trunks and foliage between the lens and the
 rider. A tree passing behind the rider leaves the camera at the same
@@ -149,8 +158,17 @@ MOPPE_DEMO_SEGMENT=214:6 tools/record /tmp/arm.mp4 cruise --seconds 26 -- --seed
 Use `tools/record /tmp/sweep.mp4 sweep` to try the transfer from tarmac
 to heath, or `MOPPE_CRUISE_MACHINE=jeep tools/record /tmp/bend.mp4 cruise`.
 Both accept `MOPPE_DEMO_ROAD` in metres along the bus loop. The heath
-sequence uses seed 129 unless the caller supplies `-- --seed N`. Stills
-and staged videos leave the player's remembered world alone. Try
+sequence uses seed 129 unless the caller supplies `-- --seed N`. To
+repeat the three-point turn from the heath road, use the same screen
+coordinates and replay a single click behind the driver.
+
+```sh
+MOPPE_CRUISE_MACHINE=jeep MOPPE_DEMO_ROAD=850 \
+  tools/record /tmp/turn.mp4 sweep --size 960x540 --seconds 15 \
+  --control 'wait 5.2' 'click 478 427'
+```
+
+Stills and staged videos leave the player's remembered world alone. Try
 `MOPPE_DEMO_ROAD=800 tools/record /tmp/rail.mp4 cruise --seconds 32 -- --seed 123`
 to watch a merge around a long guardrail in an 80 km, 4096 world. The
 `cruise` trace reports seconds, mode, m/s, signed offset from the road

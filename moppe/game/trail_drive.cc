@@ -391,6 +391,9 @@ namespace moppe::game {
                     .cruise = (fast ? 17.f : 11.f) * u::m / u::s };
     if (half_width < 2.3f * u::m)
       lead.cruise *= .76f;
+    const auto& d = plan_value (lead.way);
+    lead.lateral =
+      dot (plan_value (here - lead.centre), Vec2 (-d.z (), d.x ())) * u::m;
     preview (c, forward, lead);
     const auto look =
       std::clamp (speed * .68f * u::s + 1.8f * u::m, 4.25f * u::m, 12.f * u::m);
@@ -439,7 +442,7 @@ namespace moppe::game {
     const auto side = Vec2 (-axis.z (), axis.x ());
     meters_t nose = .8f * u::m, width = .45f * u::m;
     for (const auto& b : machine_kind (machine).bumpers) {
-      nose = std::max (nose, z_of (b.centre) + b.radius);
+      nose = std::max (nose, abs (z_of (b.centre)) + b.radius);
       width = std::max (width, abs (x_of (b.centre)) + b.radius);
     }
     const auto horizon = std::clamp (speed * speed / (2.f * braking) +
@@ -521,15 +524,22 @@ namespace moppe::game {
     return idle > 2.5f * u::s;
   }
 
+  bool RideAim::arrived (speed_t speed) const {
+    return stopping && range < 1.2f * u::m && speed < 1.5f * u::m / u::s;
+  }
+
+  speed_t RideAim::stopping_speed () const {
+    constexpr auto braking = 3.25f * u::m / u::s / u::s;
+    return sqrt (2.f * braking * std::max (meters_t {}, range - 1.2f * u::m));
+  }
+
   bool RideSteering::drive (InputFrame& input,
                             const RideAim& aim,
                             speed_t speed,
                             seconds_t dt,
                             Machine machine) {
     constexpr auto rolling = 1.5f * u::m / u::s;
-    constexpr auto stop = 1.2f * u::m;
-    constexpr auto braking = 3.25f * u::m / u::s / u::s;
-    if (aim.stopping && aim.range < stop && speed < rolling)
+    if (aim.arrived (speed))
       return false;
     auto angle = radians_value (aim.angle);
     // Straight behind, a few centimetres of movement can flip the sign
@@ -542,11 +552,8 @@ namespace moppe::game {
     const auto tight = smoothstep (.105f, .74f, std::abs (angle));
     auto wanted =
       aim.cruise + (std::min (corner, aim.cruise) - aim.cruise) * tight;
-    if (aim.stopping) {
-      const speed_t limit =
-        sqrt (2.f * braking * std::max (meters_t {}, aim.range - stop));
-      wanted = std::min (wanted, limit);
-    }
+    if (aim.stopping)
+      wanted = std::min (wanted, aim.stopping_speed ());
     // Ease the handlebars into a U-turn as the tyres slow down. A
     // gentle correction still gets enough lock to follow a bend. Going
     // straight to full lock under hard braking can pitch a bike over.
