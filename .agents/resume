@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Amp resets shell profiles when activating a shared snapshot.
+set -euo pipefail
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+profile="$HOME/.bash_profile"
+if [[ ! -e $profile ]]; then
+  echo '[ -f "$HOME/.profile" ] && . "$HOME/.profile"' > "$profile"
+fi
+sed -i '/^# BEGIN Moppe orb environment$/,/^# END Moppe orb environment$/d' "$profile"
+cat >> "$profile" <<EOF
+# BEGIN Moppe orb environment
+case "\$PWD/" in
+  "$repo_root"/*)
+    if [[ -z \${IN_NIX_SHELL:-} && -x \$HOME/.local/bin/moppe-devenv ]]; then
+      . "\$HOME/.nix-profile/etc/profile.d/nix.sh"
+      eval "\$("\$HOME/.local/bin/moppe-devenv")"
+      export EMSDK="\$HOME/emsdk"
+      # Emscripten's cmake/ directory shadows cmake for GNU make.
+      export PATH="\$HOME/.local/bin:\$PATH:\$EMSDK/upstream/emscripten"
+      export NODE_PATH="\$HOME/.local/opt/moppe-recorder/node_modules\${NODE_PATH:+:\$NODE_PATH}"
+    fi ;;
+esac
+# END Moppe orb environment
+EOF
