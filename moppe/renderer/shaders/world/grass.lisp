@@ -1302,10 +1302,11 @@
        (set-output color (vec4 (hazed (+ lit glow sheen) world-position eye
                                       fog-color (swizzle sky-sun :xyz) relief)
                                coverage))
-       (set-output motion (vec4 (- (clip-uv then) (clip-uv here))
-                                0.0 coverage)))))
+       (surface-motion (vec4 (- (clip-uv then) (clip-uv here))
+                       0.0 coverage)
+                       albedo-here n 0.82))))
 
-(define-shader grass-fragment
+(define-surface-fragment grass-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (blade-normal :vec3 :location 1)
@@ -1332,7 +1333,7 @@
                  (shadow-compare :sampler :binding 3)))
   (grass-fragment-body nil))
 
-(define-shader grass-fern-fragment
+(define-surface-fragment grass-fern-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (blade-normal :vec3 :location 1)
@@ -1362,10 +1363,16 @@
 (define-shader-program grass
   :vertex grass-vertex
   :fragment grass-fragment)
+(define-shader-program grass-guided
+  :vertex grass-vertex
+  :fragment grass-fragment-guided)
 
 (define-shader-program grass-fern
   :vertex grass-vertex
   :fragment grass-fern-fragment)
+(define-shader-program grass-fern-guided
+  :vertex grass-vertex
+  :fragment grass-fern-fragment-guided)
 
 ;;; -- the sward canopy -------------------------------------------------------
 ;;;
@@ -2339,7 +2346,7 @@
                             then-offset)
                          1.0)))))
 
-(define-shader flower-fragment
+(define-surface-fragment flower-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (surface-normal :vec3 :location 1)
@@ -2490,9 +2497,13 @@
     (set-output color (vec4 (hazed lit world-position eye fog-color
                                    (swizzle sky-sun :xyz) relief)
                             1.0))
-    (set-output motion (- (clip-uv then) (clip-uv here)))))
+    (surface-motion (- (clip-uv then) (clip-uv here))
+                    base-col n 0.68)))
 
 (define-shader-program flowers
   :vertex flower-vertex
   :fragment flower-fragment)
+(define-shader-program flowers-guided
+  :vertex flower-vertex
+  :fragment flower-fragment-guided)
 

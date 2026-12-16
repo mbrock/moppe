@@ -5,7 +5,7 @@ northern countryside to explore and a dirt bike with jump jets.
 
 **[Website](https://mbrock.github.io/moppe/)** ·
 **[Play in your browser](https://mbrock.github.io/moppe/play/)** (WebGPU) ·
-**[Download for macOS, Linux, Steam Deck or Windows](https://github.com/mbrock/moppe/releases)**
+**[Download for macOS, Linux, Steam Deck or Windows](https://github.com/mbrock/moppe/releases/latest)**
 
 ![Sunrise through the birches at the water’s edge](screenshots/sunrise.jpg)
 
@@ -19,6 +19,11 @@ hang glider. The bike comes with you. Press `Esc` for the menu and controls.
   <img width="49%" src="screenshots/jump.jpg" alt="Jump jets firing under the dirt bike">
   <img width="49%" src="screenshots/ripa.jpg" alt="The Ripa 440 cutting tracks in the snow">
 </p>
+
+For extra light around the campfire and on night rides, try
+[cinematic lighting in the browser](https://mbrock.github.io/moppe/play/?args=--graphics-quality+cinematic)
+or launch with `--graphics-quality cinematic`. A capable Mac or PC can
+also trace the shadows of nearby trees, buildings and vehicles.
 
 The key below `Esc` opens the vehicle wheel. On foot, press `Q` to scan
 for mushrooms or a pair of trees just far enough apart for a hammock.

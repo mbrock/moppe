@@ -363,9 +363,10 @@ namespace moppe::platform {
           profile::hitch_ms = std::atoi (ms);
         {
           profile::SlowZone renderer_zone ("startup.renderer");
-          m_renderer = nhal::create_renderer (
-                         std::move (device), sdl::world_shaders (), scale)
-                         .release ();
+          m_renderer =
+            nhal::create_renderer (
+              std::move (device), sdl::world_shaders (), scale, config.indirect)
+              .release ();
         }
         size_view ();
         m_game.setup (

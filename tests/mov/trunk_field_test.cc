@@ -170,3 +170,30 @@ MOPPE_TEST (the_lens_parts_trees_while_the_rider_still_hits_them) {
   field.evict_tile_trunks (3);
   MOPPE_CHECK_NEAR (cast (Sweep::body), .405f, .006f);
 }
+
+MOPPE_TEST (trunk_field_visits_periodic_trees_including_streamed_removals) {
+  mov::TrunkField field;
+  auto resident = upright (998.f, 4.f, .2f * u::m);
+  resident.tree_index = 7;
+  field.set_trunks ({ resident }, plan_extent (1000.f * u::m, 1000.f * u::m));
+  auto streamed = upright (3.f, 4.f, .3f * u::m);
+  streamed.tree_index = 32;
+  field.set_tile_trunks (9, std::span (&streamed, 1));
+  const position_t eye = position ({ 1, 2, 4 });
+  const auto collect = [&] {
+    std::vector<mov::Trunk> seen;
+    field.visit (eye, 10.f * u::m, [&] (const mov::Trunk& trunk) {
+      seen.push_back (trunk);
+    });
+    return seen;
+  };
+  const auto before = collect ();
+  MOPPE_CHECK (before.size () == 2);
+  MOPPE_CHECK (before[0].tree_index == 7 && before[1].tree_index == 32);
+  MOPPE_CHECK (x_of (before[0].root) == -2.f * u::m);
+  MOPPE_CHECK (x_of (before[1].root) == 3.f * u::m);
+  MOPPE_CHECK (field.remove_tree (32));
+  const auto after = collect ();
+  MOPPE_CHECK (after.size () == 1 && after[0].tree_index == 7);
+  MOPPE_CHECK (field.resident_cells () == 0);
+}

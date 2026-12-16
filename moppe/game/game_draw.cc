@@ -137,7 +137,7 @@ namespace moppe {
                                         const render::ShadowCascade& cascade) {
       MOPPE_PROFILE_ZONE ("frame.casters");
       m_caster_dl.clear ();
-      r.begin_shadow_casters ();
+      auto* trunks = r.begin_shadow_casters ();
       if (logic ().m_on_moon) {
         m_lunar_realm.cast_shadows (r, frame.camera.position);
         cast_nasa_shuttle_only (
@@ -145,6 +145,18 @@ namespace moppe {
         r.end_shadow_casters ();
         return;
       }
+      if (trunks)
+        m_trunk_field.visit (
+          frame.camera.position,
+          render::TrunkCasters::trunk_reach,
+          [trunks] (const mov::Trunk& tree) {
+            if (tree.tree_index != mov::Trunk::no_tree)
+              trunks->trunk (tree.root,
+                             tree.axis,
+                             tree.height,
+                             tree.radius,
+                             static_cast<render::ForestSpecies> (tree.species));
+          });
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
       m_places.city.draw (r, frame.camera.position);
@@ -687,7 +699,7 @@ namespace moppe {
       // Fieldstone plinths can be half buried on one side and fully
       // exposed on the other. Use their real plan and sample the height
       // of the receiving pixel, so the shade follows the slope.
-      void nearby_footings (render::GtaoParams& ao,
+      void nearby_footings (render::OpaqueLighting& ao,
                             const position_t& eye,
                             const PlacesPlan& places,
                             const TrailheadBasePlan& base) {
@@ -748,20 +760,21 @@ namespace moppe {
       }
     }
 
-    void MoppeGame::apply_scene_occlusion (render::Renderer& r,
-                                           const FrameView& frame) {
+    void MoppeGame::light_opaque_scene (render::Renderer& r,
+                                        const FrameView& frame) {
       // Ambient occlusion runs on the opaque scene before translucent
       // water, glass, wakes, glows, and rain blend over it, so background
       // depth creases never darken translucent surfaces in front of them.
       if (frame.visibility.underwater)
         return;
-      render::GtaoParams ao {
+      render::OpaqueLighting lighting {
         .far_plane = frame.camera.far_plane,
+        .use_terrain = !logic ().m_on_moon,
       };
-      if (!logic ().m_on_moon)
+      if (lighting.use_terrain)
         nearby_footings (
-          ao, frame.camera.position, m_places.layout, m_places.base);
-      r.apply_gtao (ao);
+          lighting, frame.camera.position, m_places.layout, m_places.base);
+      r.light_opaque_scene (lighting);
     }
 
     void MoppeGame::draw_actor_glows (render::Renderer& r,

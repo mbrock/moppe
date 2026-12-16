@@ -2985,7 +2985,8 @@
                                     world eye fog-color
                                     (swizzle sky-sun :xyz) relief)
                              1.0))
-     (set-output motion (- (clip-uv then) (clip-uv here)))))
+     (surface-motion (- (clip-uv then) (clip-uv here))
+                     albedo shaded rough-seen)))
 
 ;;; MaterialCache snaps its resident window in eight-texel steps.
 ;;; A level has 255 texels either side of its centre. At radius 244
@@ -3300,7 +3301,7 @@
   :vertex terrain-bake-vertex
   :fragment terrain-bake-fragment)
 
-(define-shader terrain-fragment
+(define-surface-fragment terrain-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -3334,13 +3335,16 @@
 (define-shader-program terrain
   :vertex terrain-vertex
   :fragment terrain-fragment)
+(define-shader-program terrain-guided
+  :vertex terrain-vertex
+  :fragment terrain-fragment-guided)
 
 ;;; High-occupancy distant terrain fragment shader for chunks >= 150 m away.
 ;;; Omits close-range grit, fallen leaves, snow tracks, micro self-shadowing,
 ;;; quartz glint, snow sparkle, and fine rock octaves that have already faded
 ;;; to zero at this distance, cutting register pressure and stack spill so
 ;;; distant hills and flight vistas shade at full M5 SIMD occupancy.
-(define-shader terrain-far-fragment
+(define-surface-fragment terrain-far-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -3566,13 +3570,17 @@
     (set-output color (vec4 (hazed lit world eye fog-color
                                    (swizzle sky-sun :xyz) relief)
                             1.0))
-    (set-output motion (- (clip-uv then) (clip-uv here)))))
+    (surface-motion (- (clip-uv then) (clip-uv here))
+                    albedo shaded rough)))
 
 (define-shader-program terrain-far
   :vertex terrain-far-vertex
   :fragment terrain-far-fragment)
+(define-shader-program terrain-far-guided
+  :vertex terrain-far-vertex
+  :fragment terrain-far-fragment-guided)
 
-(define-shader terrain-live-fragment
+(define-surface-fragment terrain-live-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -3609,6 +3617,9 @@
 (define-shader-program terrain-live
   :vertex terrain-live-vertex
   :fragment terrain-live-fragment)
+(define-shader-program terrain-live-guided
+  :vertex terrain-live-vertex
+  :fragment terrain-live-fragment-guided)
 
 ;;; -- the road ribbon --------------------------------------------------------
 ;;;
@@ -3857,7 +3868,7 @@
                  (ribbon-instances :storage-buffer :binding 6 :element :vec4)))
   (road-ribbon-body nil))
 
-(define-shader road-ribbon-fragment
+(define-surface-fragment road-ribbon-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -3897,8 +3908,11 @@
 (define-shader-program road-ribbon
   :vertex road-ribbon-vertex
   :fragment road-ribbon-fragment)
+(define-shader-program road-ribbon-guided
+  :vertex road-ribbon-vertex
+  :fragment road-ribbon-fragment-guided)
 
-(define-shader road-ribbon-live-fragment
+(define-surface-fragment road-ribbon-live-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
               (local-position :vec3 :location 1)
@@ -3941,6 +3955,9 @@
 (define-shader-program road-ribbon-live
   :vertex road-ribbon-live-vertex
   :fragment road-ribbon-live-fragment)
+(define-shader-program road-ribbon-live-guided
+  :vertex road-ribbon-live-vertex
+  :fragment road-ribbon-live-fragment-guided)
 
 (define-shader terrain-shadow-vertex
     (:stage :vertex

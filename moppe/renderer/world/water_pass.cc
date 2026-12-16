@@ -28,7 +28,7 @@ namespace moppe::nhal::world {
     water.depth_write = false;
     water.cull = Cull::none;
     water.label = "water";
-    m_draw = device.create_render_pipeline (water);
+    m_draw = m_frame.scene_pipeline (water);
 
     RenderPipelineDesc waterfall = scene;
     waterfall.program = &shaders::waterfall::program;
@@ -38,7 +38,7 @@ namespace moppe::nhal::world {
     waterfall.depth_write = false;
     waterfall.cull = Cull::none;
     waterfall.label = "waterfalls";
-    m_waterfall = device.create_render_pipeline (waterfall);
+    m_waterfall = m_frame.scene_pipeline (waterfall);
 
     RenderPipelineDesc copy;
     copy.program = &shaders::scene_copy::program;

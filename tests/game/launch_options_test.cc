@@ -30,6 +30,28 @@ namespace {
   }
 }
 
+MOPPE_TEST (cinematic_adds_light_to_the_high_preset) {
+  using Light = render::IndirectLight;
+  const char* override = moppe::environment ("MOPPE_GI");
+  const std::string saved = override ? override : "";
+  const bool had_override = override != nullptr;
+  moppe::set_environment ("MOPPE_GI", nullptr);
+  MOPPE_CHECK (parsed ({}).config.indirect == Light::off);
+  const auto shot = parsed ({ "--graphics-quality", "cinematic" });
+  MOPPE_CHECK (shot.graphics.terrain_shadows && shot.graphics.undergrowth);
+  MOPPE_CHECK (shot.config.indirect == Light::trace);
+  MOPPE_CHECK (
+    parsed ({ "--graphics-quality", "cinematic", "--graphics-quality", "high" })
+      .config.indirect == Light::off);
+  moppe::set_environment ("MOPPE_GI", "trace");
+  MOPPE_CHECK (parsed ({ "--graphics-quality", "low" }).config.indirect ==
+               Light::terrain);
+  moppe::set_environment ("MOPPE_GI", "screen");
+  MOPPE_CHECK (parsed ({ "--graphics-quality", "cinematic" }).config.indirect ==
+               Light::screen);
+  moppe::set_environment ("MOPPE_GI", had_override ? saved.c_str () : nullptr);
+}
+
 MOPPE_TEST (launch_defaults_to_an_activated_play_window) {
   const game::LaunchOptions options = parsed ({});
   MOPPE_CHECK (options.generation_profile ==

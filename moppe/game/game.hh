@@ -327,7 +327,7 @@ namespace moppe {
       void draw_sky_and_undergrowth (render::Renderer& r,
                                      const FrameView& frame);
 
-      void apply_scene_occlusion (render::Renderer& r, const FrameView& frame);
+      void light_opaque_scene (render::Renderer& r, const FrameView& frame);
 
       void draw_water_surfaces (render::Renderer& r, const FrameView& frame);
 

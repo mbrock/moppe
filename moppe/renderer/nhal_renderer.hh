@@ -48,8 +48,11 @@ namespace moppe::nhal {
 
   // A renderer drawing into the device's surface. `scale` is the
   // surface's pixels per point, which the HUD and the game's layout use.
-  std::unique_ptr<SurfaceRenderer> create_renderer (
-    std::unique_ptr<Device> device, const WorldShaders& shaders, float scale);
+  std::unique_ptr<SurfaceRenderer>
+  create_renderer (std::unique_ptr<Device> device,
+                   const WorldShaders& shaders,
+                   float scale,
+                   render::IndirectLight indirect = render::IndirectLight::off);
 }
 
 #endif

@@ -22,11 +22,25 @@ namespace moppe::nhal::core {
   inline constexpr meters_t cloud_shadow_span = 32000.0f * u::m;
   inline constexpr meters_t cloud_base = 1350.0f * u::m;
 
+  enum class LightView { final, albedo, normal, roughness, bounce, visibility };
+
+  struct LightingPath {
+    render::IndirectLight indirect = render::IndirectLight::off;
+    LightView view = LightView::final;
+    bool denoise = false;
+
+    bool guides () const {
+      return indirect != render::IndirectLight::off || denoise ||
+             view != LightView::final;
+    }
+  };
+
   class FrameContext {
   public:
     FrameContext (std::unique_ptr<Device> device,
                   const WorldShaders& shaders,
-                  float scale);
+                  float scale,
+                  render::IndirectLight indirect);
 
     FrameQueue& queue () {
       return m_queue;
@@ -74,6 +88,26 @@ namespace moppe::nhal::core {
                       const WorldLighting& lighting,
                       const std::function<void ()>& on_drawable_resize,
                       const std::function<void ()>& on_scene_resize);
+
+    // All pipelines that draw into the scene have to agree on the
+    // attachments, even the ones that leave the opaque guides untouched.
+    Pipeline scene_pipeline (RenderPipelineDesc desc);
+    const LightingPath& lighting_path () const {
+      return m_path;
+    }
+    bool trace_enabled () const {
+      return m_path.indirect == render::IndirectLight::trace &&
+             m_device->supports_ray_query ();
+    }
+    void use_terrain_fallback () {
+      m_path.indirect = render::IndirectLight::terrain;
+    }
+    Texture base_metal () const {
+      return m_base_metal;
+    }
+    Texture normal_rough () const {
+      return m_normal_rough;
+    }
 
     // Begins the frame's scene pass, or resumes it after a mid-scene break.
     void open_scene (const char* label = nullptr);
@@ -249,9 +283,11 @@ namespace moppe::nhal::core {
     void build_hzb ();
     bool use_hzb () const;
     bool use_temporal_scaler () const;
+    bool denoise (const TemporalScaleDesc& scale, Texture previous);
     void make_drawable_targets ();
     void make_scene_targets (std::uint32_t scene_width,
-                             std::uint32_t scene_height);
+                             std::uint32_t scene_height,
+                             bool with_denoise);
 
     std::shared_ptr<Device> m_device;
     FrameQueue m_queue;
@@ -275,6 +311,10 @@ namespace moppe::nhal::core {
     std::uint32_t m_scene_width = 0, m_scene_height = 0;
     render::DynamicResolution m_dynamic;
     Texture m_scene_color, m_scene_motion, m_scene_depth, m_history[2];
+    LightingPath m_path;
+    Texture m_base_metal, m_normal_rough;
+    Texture m_diffuse, m_specular, m_roughness, m_temporal_change;
+    Pipeline m_split_guides;
     Texture m_bounds[2];
     Texture m_image;
 
@@ -287,6 +327,7 @@ namespace moppe::nhal::core {
     Mat4 m_scene_view_proj;
     Mat4 m_scene_view_proj_rel;
     position_t m_previous_camera {};
+    position_t m_view_origin {};
     HzbState m_hzb;
     seconds_t m_previous_time {};
     std::uint32_t m_frame = 0;

@@ -169,14 +169,19 @@ namespace moppe {
       proportion_t shade;
     };
 
+    // Each level adds a source of nearby reflected light. A device can
+    // use a lower level if it cannot trace through actual scene geometry.
+    enum class IndirectLight { off, screen, terrain, trace };
+
     // Ambient occlusion on opaque surfaces before water and glass.
-    struct GtaoParams {
+    struct OpaqueLighting {
       magnitude_t strength = 1.0f * one;
       meters_t radius = 1.6f * u::m;
       meters_t near_plane = camera_near_m * u::m;
       meters_t far_plane = camera_far_m * u::m;
       std::array<Footing, 8> footings {};
       std::size_t footing_count = 0;
+      bool use_terrain = true;
     };
 
     // The local, wave-displaced water at the camera, not the world's sea
@@ -317,6 +322,22 @@ namespace moppe {
       std::uint32_t id = 0;
       ForestSpecies species = ForestSpecies::Broadleaf;
       ForestAge age = ForestAge::Mature;
+    };
+
+    // Optional sink for the solid stems of nearby streamed trees. Borrowed
+    // only between begin_shadow_casters and end_shadow_casters. The renderer
+    // already has the stand for its sun shadows and canopy illumination.
+    class TrunkCasters {
+    public:
+      static constexpr meters_t trunk_reach = 32.f * u::m;
+      virtual void trunk (const position_t& root,
+                          const direction_t& axis,
+                          meters_t height,
+                          meters_t radius,
+                          ForestSpecies species) = 0;
+
+    protected:
+      ~TrunkCasters () = default;
     };
 
     struct ForestSetup {
@@ -653,7 +674,9 @@ namespace moppe {
       // shadow from its opaque runs (so that a car shades the ground
       // under it and its own inside). Draw lists drawn meanwhile are
       // dropped. Backends without a sun shadow map ignore both.
-      virtual void begin_shadow_casters () {}
+      virtual TrunkCasters* begin_shadow_casters () {
+        return nullptr;
+      }
       virtual void end_shadow_casters () {}
       virtual void draw_list (const DrawList& list, uint64_t motion_id = 0) = 0;
       // Slug lettering lying on the world's surfaces, drawn after them:
@@ -673,11 +696,9 @@ namespace moppe {
       // is idempotent so backend-specific callers can safely enforce the
       // boundary again before HUD/present.
       virtual void reconstruct_scene () {}
-      // Screen-space lighting of the scene; call after the scene's last
-      // draw and before reconstruction, which accumulates it with the
-      // jittered samples it was computed from. Backends without a stored
-      // scene depth may ignore light shafts and ambient occlusion.
-      virtual void apply_gtao (const GtaoParams&) {}
+      // Resolve ambient occlusion and reflected light on opaque geometry
+      // before water and glass go on top. Shafts follow the last draw.
+      virtual void light_opaque_scene (const OpaqueLighting&) {}
       virtual void apply_light_shafts (const LightShaftParams&) {}
       // Absorption and in-scatter, also before reconstruction, so the
       // waterline and the scene share the same jittered depth samples.

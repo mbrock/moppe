@@ -1,0 +1,235 @@
+#include <moppe/nhal/ray_queries.hh>
+#include <moppe/nhal/shader_units.hh>
+#include <moppe/renderer/core/indirect_pass.hh>
+#include <moppe/renderer/core/shadow_pass.hh>
+
+#include <algorithm>
+#include <array>
+#include <iostream>
+#include <stdexcept>
+
+namespace moppe::nhal::core {
+  IndirectPass::IndirectPass (FrameContext& frame, ShadowPass& shadow)
+      : m_frame (frame), m_shadow (shadow) {
+    const auto& path = frame.lighting_path ();
+    if (path.indirect == render::IndirectLight::off &&
+        path.view == LightView::final)
+      return;
+    const auto& s = frame.shaders ();
+    if (m_frame.trace_enabled ())
+      m_generate = frame.device ().create_compute_pipeline (
+        { &shaders::diffuse_rays::program, s.diffuse_rays, "lighting rays" });
+    RenderPipelineDesc gather;
+    gather.program = &shaders::diffuse_gather::program;
+    gather.vertex = s.diffuse_gather[0];
+    gather.fragment = s.diffuse_gather[1];
+    gather.color_count = 2;
+    gather.color_formats[0] = gather.color_formats[1] = Format::rgba16_float;
+    m_gather = frame.device ().create_render_pipeline (gather);
+
+    RenderPipelineDesc filter;
+    filter.program = &shaders::diffuse_filter::program;
+    filter.vertex = s.diffuse_filter[0];
+    filter.fragment = s.diffuse_filter[1];
+    filter.color_formats[0] = Format::rgba16_float;
+    m_filter = frame.device ().create_render_pipeline (filter);
+
+    RenderPipelineDesc apply;
+    apply.program = &shaders::diffuse_apply::program;
+    apply.vertex = s.diffuse_apply[0];
+    apply.fragment = s.diffuse_apply[1];
+    apply.color_formats[0] = Format::rgba16_float;
+    apply.blend[0] = Blend::premultiplied;
+    m_apply = frame.device ().create_render_pipeline (apply);
+  }
+
+  void IndirectPass::on_scene_resize () {
+    if (!m_gather)
+      return;
+    auto& device = m_frame.device ();
+    auto target = [&] (Texture& t, const char* label) {
+      if (t)
+        device.destroy (t);
+      t = device.create_texture ({ (m_frame.scene_cap_w () + 1u) / 2u,
+                                   (m_frame.scene_cap_h () + 1u) / 2u,
+                                   Format::rgba16_float,
+                                   usage_render_target | usage_sampled,
+                                   1,
+                                   label });
+    };
+    target (m_light, "incident diffuse");
+    for (auto& geometry : m_geometry)
+      target (geometry, "receiver normal and depth");
+    for (auto& filtered : m_filtered)
+      target (filtered, "diffuse history");
+    m_previous = {};
+    m_last_frame = 0;
+    if (m_queries) {
+      device.destroy (m_queries);
+      device.destroy (m_hits);
+      m_queries = m_hits = {};
+    }
+  }
+
+  // Allocate on the first useful batch. Loading, sky-only views and
+  // oversized captures may never have one. Use the capacity so dynamic
+  // resolution changes can reuse both buffers.
+  bool IndirectPass::allocate_rays () {
+    const auto cols = (m_frame.scene_cap_w () + 1u) / 2u;
+    const auto rows = (m_frame.scene_cap_h () + 1u) / 2u;
+    const auto cells = std::min (cols * rows, max_ray_count);
+    const auto bytes = sizeof (std::array<float, 4>) * cells;
+    auto& device = m_frame.device ();
+    try {
+      // Origin, direction and the path chosen by the light sampler.
+      m_queries = device.create_buffer ({ .size = 3 * bytes,
+                                          .usage = buffer_storage_write,
+                                          .label = "lighting rays" });
+      m_hits = device.create_buffer ({ .size = bytes,
+                                       .usage = buffer_storage_write,
+                                       .label = "ray intersections" });
+      return true;
+    } catch (const std::runtime_error& error) {
+      if (m_queries)
+        device.destroy (m_queries);
+      m_queries = {};
+      m_frame.use_terrain_fallback ();
+      std::cerr << "moppe: using terrain lighting after ray allocation failed: "
+                << error.what () << '\n';
+      return false;
+    }
+  }
+
+  bool IndirectPass::intersect (std::uint32_t cols,
+                                std::uint32_t rows,
+                                Transient settings) {
+    const auto& mesh = m_shadow.ray_geometry ();
+    if (!m_generate || !m_frame.trace_enabled () || mesh.size () == 0 ||
+        cols * rows > max_ray_count ||
+        mesh.frame_index () != m_frame.frame_index () ||
+        (!m_queries && !allocate_rays ()))
+      return false;
+    static_assert (RayGeometry::max_triangles <= max_ray_triangles);
+    auto& device = m_frame.device ();
+    device.begin_compute_pass ("lighting rays");
+    device.set_pipeline (m_generate);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_buffer (1, settings);
+    device.set_buffer (2, m_queries);
+    device.set_texture (1, m_frame.scene_depth ());
+    device.set_texture (2, m_frame.normal_rough ());
+    m_frame.bind_lights ();
+    device.dispatch ((cols + 7u) / 8u, (rows + 7u) / 8u);
+    device.end_compute_pass ();
+    return device.trace_rays ({
+      .positions = device.upload<float> (mesh.positions ()),
+      .triangle_count = std::uint32_t (mesh.size ()),
+      .rays = m_queries,
+      .hits = m_hits,
+      .ray_count = cols * rows,
+    });
+  }
+
+  void IndirectPass::apply (const render::OpaqueLighting& params,
+                            GroundLight ground) {
+    if (!m_light || m_frame.scene_closed ())
+      return;
+    m_frame.pause_scene ();
+    Device& device = m_frame.device ();
+    const auto w = m_frame.scene_width ();
+    const auto h = m_frame.scene_height ();
+    const auto cols = (w + 1u) / 2u;
+    const auto rows = (h + 1u) / 2u;
+    using Block = shaders::diffuse_gather::Bounce;
+    static_assert (sizeof (Block) == sizeof (shaders::diffuse_apply::Bounce));
+    static_assert (sizeof (Block) == sizeof (shaders::diffuse_rays::Bounce));
+    static_assert (sizeof (Block) == sizeof (shaders::diffuse_filter::Bounce));
+    const auto frame = m_frame.frame_index ();
+    const auto index = frame % 2;
+    Block block {};
+    if (!m_frame.frame_reset () && frame == m_last_frame + 1)
+      block.history_region = m_previous;
+    ground.describe (block);
+    block.set_planes (
+      params.near_plane, params.far_plane, 7.5f * u::m, .86f * proportion[one]);
+    block.gather = { float (cols),
+                     float (rows),
+                     float (m_frame.lighting_path ().view),
+                     float ((m_frame.frame_index () * 3u) % 8u) / 8.f };
+    auto settings = device.upload<Block> (std::span (&block, 1));
+    const auto& mesh = m_shadow.ray_geometry ();
+    const bool traced = intersect (cols, rows, settings);
+    if (traced) {
+      // The generator may still read its slice. Allocate a separate one
+      // now that we know the device accepted this batch.
+      block.trace_info = { 1.f, float (mesh.size ()), 0.f, 0.f };
+      settings = device.upload<Block> (std::span (&block, 1));
+    }
+    RenderPassDesc pass;
+    pass.label = "diffuse gather";
+    pass.color_count = 2;
+    pass.colors[0] = { m_light, Load::discard, Store::store };
+    pass.colors[1] = { m_geometry[index], Load::discard, Store::store };
+    device.begin_render_pass (pass);
+    device.set_viewport (0, 0, float (cols), float (rows));
+    device.set_pipeline (m_gather);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_buffer (1, settings);
+    device.set_texture (0, m_frame.scene_color ());
+    device.set_texture (1, m_frame.scene_depth ());
+    device.set_texture (2, m_frame.normal_rough ());
+    device.set_texture (3, ground.field ? ground.field : m_frame.black ());
+    device.set_texture (4, m_shadow.map ());
+    m_frame.bind_cloud_shade (10);
+    m_frame.bind_lights ();
+    using Lane = std::array<float, 4>;
+    if (traced) {
+      device.set_buffer (2, m_queries);
+      device.set_buffer (3, m_hits);
+      device.set_buffer (4, device.upload<Lane> (mesh.surfaces ()));
+    } else {
+      // The portable shader path needs valid, unread storage bindings.
+      const Lane zero {};
+      const auto stub = device.upload<Lane> (std::span (&zero, 1));
+      for (int i = 2; i <= 4; ++i)
+        device.set_buffer (i, stub);
+    }
+    device.draw (3);
+    device.end_render_pass ();
+
+    RenderPassDesc filter;
+    filter.label = "diffuse filter";
+    filter.color_count = 1;
+    filter.colors[0] = { m_filtered[index], Load::discard, Store::store };
+    device.begin_render_pass (filter);
+    device.set_viewport (0, 0, float (cols), float (rows));
+    device.set_pipeline (m_filter);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_buffer (1, settings);
+    device.set_texture (0, m_light);
+    device.set_texture (1, m_geometry[index]);
+    device.set_texture (2, m_filtered[1 - index]);
+    device.set_texture (3, m_geometry[1 - index]);
+    device.set_texture (4, m_frame.scene_motion ());
+    device.draw (3);
+    device.end_render_pass ();
+    m_last_frame = frame;
+    m_previous = m_frame.frame_values ().temporal;
+
+    RenderPassDesc apply;
+    apply.label = "diffuse reconstruction";
+    apply.color_count = 1;
+    apply.colors[0] = { m_frame.scene_color (), Load::load, Store::store };
+    device.begin_render_pass (apply);
+    device.set_viewport (0, 0, float (w), float (h));
+    device.set_pipeline (m_apply);
+    device.set_buffer (1, settings);
+    device.set_texture (0, m_filtered[index]);
+    device.set_texture (1, m_geometry[index]);
+    device.set_texture (2, m_frame.scene_depth ());
+    device.set_texture (3, m_frame.base_metal ());
+    device.set_texture (4, m_frame.normal_rough ());
+    device.draw (3);
+    device.end_render_pass ();
+  }
+}

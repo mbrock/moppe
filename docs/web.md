@@ -8,6 +8,12 @@ lowered to WGSL by luv-shaderc. Nothing in the game or its shaders is
 written again for the web.
 
 Play the current `master` build at <https://mbrock.github.io/moppe/play/>.
+The [home page](https://mbrock.github.io/moppe/) offers a **Cinematic
+lighting** switch beside Play. It selects the [cinematic preset](nhal.md#cinematic-lighting)
+with [this URL](https://mbrock.github.io/moppe/play/?args=--graphics-quality+cinematic).
+It uses the screen and terrain for reflected light and local shadows.
+Leave the switch off for the ordinary, lighter preset.
+
 Each tagged [release](https://github.com/mbrock/moppe/releases) also
 ships a standalone copy as `moppe-web.zip`. To play that version locally,
 unpack the whole archive and serve it on the loopback interface.

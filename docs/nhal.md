@@ -890,6 +890,77 @@ At 4K with 4x MSAA the Xbox's scene is bound by fill, which culling barely
 helps and upscaling cuts from 6.8 ms to about 1.5 ms with its resolve; the
 M5's timings vary with its clocks.
 
+## Cinematic lighting
+
+Select `--graphics-quality cinematic` to add diffuse reflection and
+local shadows to the high preset. Choose a cheaper path for comparison
+with `MOPPE_GI=off`, `screen`, `terrain` or `trace`. The console reports
+which path started. A machine without ray queries can still see the
+ground beyond the edge of the screen.
+
+The standard renderer keeps its colour and motion targets. Cinematic
+materials add two guides at the same winning depth. One holds linear
+base colour and metallic fraction in RGBA8. The other holds a signed
+world normal and roughness in RGBA16F. CMake pairs the shader variants
+from each material's own definition. Transparent passes leave the
+guides untouched.
+
+The [light pass](../moppe/renderer/core/indirect_pass.cc) runs on the
+opaque scene after ambient occlusion, before water and glass. It works
+at half the scene width and height. The three sources add detail in
+order.
+
+1. **Screen.** For each receiver, four rotated slices through the depth
+   buffer gather the colours of nearby surfaces facing it. Only a
+   newly covered part of the horizon contributes. A soft limit on
+   highlights keeps a chrome reflection from becoming a second lamp.
+2. **Terrain.** A 128 m square of cached ground, centred on the camera
+   and snapped to half-metre cells, records height and outgoing light.
+   Sun, cloud, moon and the local lights all affect the field. A short
+   ray tests the height difference at increasing distances and refines
+   the first crossing. There is no terrain acceleration structure to
+   rebuild. The screen path still works without the material cache.
+3. **Mesh.** When supported, the same ray also queries nearby opaque
+   surfaces. The [local geometry](../moppe/renderer/core/ray_geometry.cc)
+   comes from retained shadow casters and the spatial index of trunks.
+   The renderer budgets 10,240 triangles including up to 128 trunks.
+   Small details, leaf cards and glass can be missing. The GPU compares
+   distances so a bank can hide a mesh and a wall can hide the ground.
+
+Each half-resolution sample spends one ray. In strong local light it
+tests the dominant lamp and attenuates an estimate of that lamp's share
+of the light. Elsewhere it estimates a diffuse bounce. Nearby lights
+share the forward renderer's cell index. This is a local approximation
+and can miss a second lamp casting a different shadow.
+
+The [filter](../moppe/renderer/shaders/core/indirect.lisp) measures
+variation across the receiver's tangent plane. Motion maps it to the
+previous frame, accounting for both frames' jitter and scene sizes.
+History from other surfaces is rejected. The current light distribution
+limits how far the stored value can pull the result, so a moving headlamp
+can leave stationary ground behind. A cut, skipped pass or reallocation
+discards history. Full-resolution reconstruction uses the winning
+surface's own colour and metallic fraction.
+
+`MOPPE_GI_VIEW=albedo|normal|roughness|bounce|visibility` inspects the
+guides, reflected light at six times its linear intensity, or local
+visibility. The visibility view is white where no lamp is obscured.
+`MOPPE_NHAL_TIMINGS=1` splits out the ground field, ray generation, ray
+queries, diffuse gather, filter and reconstruction. Try a night ride
+through roadside birches on the default desktop extent.
+
+```sh
+MOPPE_CLOCK=21.5 MOPPE_WEATHER=fair MOPPE_DAY=0 MOPPE_HUD=none \
+MOPPE_CRUISE_MACHINE=bike MOPPE_DEMO_ROAD=83274 \
+tools/record /tmp/birches.mp4 cruise --size 800x450 --start .65 \
+  --seconds 2 --fps 30 --control 'wait .18' 'scroll 400 225 2' \
+  'hold Right .29' -- --seed 129 --graphics-quality cinematic
+```
+
+On a compatible Mac, `MOPPE_TEMPORAL_RESOLVE=denoise` additionally
+uses MetalFX denoising on the whole image. The local light filter runs
+with either reconstruction path.
+
 ## Optional lighting hardware
 
 Build the device tests in a developer build with testing enabled. They

@@ -25,7 +25,7 @@ namespace moppe::nhal::core {
     sky.fragment = s.sky[1];
     sky.cull = Cull::none;
     sky.depth_write = false;
-    m_sky = device.create_render_pipeline (sky);
+    m_sky = m_frame.scene_pipeline (sky);
     RenderPipelineDesc flight;
     flight.program = &shaders::flight_clouds::program;
     flight.vertex = s.flight_clouds[0];
@@ -44,7 +44,7 @@ namespace moppe::nhal::core {
     rain.depth_write = false;
     rain.cull = Cull::none;
     rain.label = "drizzle";
-    m_rain = device.create_render_pipeline (rain);
+    m_rain = m_frame.scene_pipeline (rain);
 
     // Lettering over the surface it lies on: premultiplied by its coverage,
     // tested against the surface's depth but not writing it.
@@ -56,13 +56,13 @@ namespace moppe::nhal::core {
     lettering.depth_write = false;
     lettering.cull = Cull::none;
     lettering.label = "world text";
-    m_world_text = device.create_render_pipeline (lettering);
+    m_world_text = m_frame.scene_pipeline (lettering);
 
     // What the scene hides of a label: where its surfaces are nearer.
     RenderPipelineDesc behind = lettering;
     behind.depth_compare = CompareOp::less;
     behind.label = "world labels behind";
-    m_world_labels_behind = device.create_render_pipeline (behind);
+    m_world_labels_behind = m_frame.scene_pipeline (behind);
 
     RenderPipelineDesc hud;
     hud.program = &shaders::hud::program;
@@ -792,7 +792,7 @@ namespace moppe::nhal::core {
       state.depth_test ? CompareOp::greater_equal : CompareOp::always;
     desc.depth_write = state.depth_write;
     desc.cull = state.cull ? Cull::back : Cull::none;
-    pipeline = m_frame.device ().create_render_pipeline (desc);
+    pipeline = m_frame.scene_pipeline (desc);
     std::cerr << "moppe: NHAL draw-list pipeline " << key << " (blend "
               << state.blend << ", additive " << state.additive
               << ", depth test " << state.depth_test << ", write "

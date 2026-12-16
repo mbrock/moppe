@@ -843,7 +843,7 @@
          (- 1.0 (smoothstep 0.23 0.52 r2))))))
 
 ;;; Wood only. It follows the same fade as the cards attached to it.
-(define-shader forest-wood-fragment
+(define-surface-fragment forest-wood-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (surface-normal :vec3 :location 1)
@@ -1001,11 +1001,15 @@
     (set-output color (vec4 (hazed shaded world-position eye
                                    fog-color (swizzle sky-sun :xyz) relief)
                             1.0))
-    (set-output motion (- (clip-uv then) (clip-uv here))))))
+    (surface-motion (- (clip-uv then) (clip-uv here))
+                    surface n 0.85))))
 
 (define-shader-program forest-wood
   :vertex forest-vertex
   :fragment forest-wood-fragment)
+(define-shader-program forest-wood-guided
+  :vertex forest-vertex
+  :fragment forest-wood-fragment-guided)
 
 ;;; Use the RMS texture footprint. Rotating a grazing spray in the image
 ;;; must not change its mip or make the cutout gain and lose needles.
@@ -1018,7 +1022,7 @@
 ;;; Hero botanical foliage spray cards: alpha-tested immediately from the
 ;;; albedo atlas before sampling the normal map, with zero bark/moss/3D-noise
 ;;; register pressure.
-(define-shader forest-fragment
+(define-surface-fragment forest-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (surface-normal :vec3 :location 1)
@@ -1155,11 +1159,15 @@
       (set-output color (vec4 (hazed (+ shaded accent) world-position eye
                                      fog-color (swizzle sky-sun :xyz) relief)
                               1.0))
-      (set-output motion (- (clip-uv then) (clip-uv here))))))
+      (surface-motion (- (clip-uv then) (clip-uv here))
+                      surface-lit n 0.79))))
 
 (define-shader-program forest
   :vertex forest-vertex
   :fragment forest-fragment)
+(define-shader-program forest-guided
+  :vertex forest-vertex
+  :fragment forest-fragment-guided)
 
 ;;; -- tree-base ground contact ambient occlusion ----------------------------
 ;;;
@@ -1419,7 +1427,7 @@
     (set-output here here-clip)
     (set-output then (* previous-view-proj (vec4 prev-rel 1.0)))))
 
-(define-shader forest-opaque-fragment
+(define-surface-fragment forest-opaque-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (surface-normal :vec3 :location 1)
@@ -1515,14 +1523,18 @@
       (set-output color (vec4 (hazed (+ shaded accent) world-position eye
                                      fog-color (swizzle sky-sun :xyz) relief)
                               1.0))
-      (set-output motion (- (clip-uv then) (clip-uv here))))))
+      (surface-motion (- (clip-uv then) (clip-uv here))
+                      surface-lit n 0.80))))
 
 (define-shader-program forest-opaque
   :vertex forest-opaque-vertex
   :fragment forest-opaque-fragment)
+(define-shader-program forest-opaque-guided
+  :vertex forest-opaque-vertex
+  :fragment forest-opaque-fragment-guided)
 
 ;;; The same reduced crowns dissolve into the first stand ring.
-(define-shader forest-handoff-fragment
+(define-surface-fragment forest-handoff-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (surface-normal :vec3 :location 1)
@@ -1607,11 +1619,15 @@
       (set-output color (vec4 (hazed (+ shaded accent) world-position eye
                                      fog-color (swizzle sky-sun :xyz) relief)
                               1.0))
-      (set-output motion (- (clip-uv then) (clip-uv here))))))
+      (surface-motion (- (clip-uv then) (clip-uv here))
+                      surface-lit n 0.80))))
 
 (define-shader-program forest-handoff
   :vertex forest-opaque-vertex
   :fragment forest-handoff-fragment)
+(define-shader-program forest-handoff-guided
+  :vertex forest-opaque-vertex
+  :fragment forest-handoff-fragment-guided)
 
 (define-shader forest-shadow-vertex
     (:stage :vertex
@@ -1865,7 +1881,7 @@
     (set-output here here-clip)
     (set-output then (* previous-view-proj (vec4 previous 1.0)))))
 
-(define-shader leaves-fragment
+(define-surface-fragment leaves-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
               (leaf-normal :vec3 :location 1)
@@ -1945,9 +1961,13 @@
       (set-output color (vec4 (hazed shaded world-position eye fog-color
                                      (swizzle sky-sun :xyz) relief)
                               1.0))
-      (set-output motion (- (clip-uv then) (clip-uv here))))))
+      (surface-motion (- (clip-uv then) (clip-uv here))
+                      base n 0.71))))
 
 (define-shader-program leaves
   :vertex leaves-vertex
   :fragment leaves-fragment)
+(define-shader-program leaves-guided
+  :vertex leaves-vertex
+  :fragment leaves-fragment-guided)
 

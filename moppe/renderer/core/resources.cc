@@ -115,12 +115,14 @@ namespace moppe::nhal::core {
   }
 
   render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
-                               const render::DrawList& recorded) {
-    return create_mesh (device, render::index_mesh (recorded));
+                               const render::DrawList& recorded,
+                               bool collect_rays) {
+    return create_mesh (device, render::index_mesh (recorded), collect_rays);
   }
 
   render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
-                               const render::IndexedMesh& indexed) {
+                               const render::IndexedMesh& indexed,
+                               bool collect_rays) {
     MOPPE_PROFILE_ZONE ("mesh.upload");
     auto mesh = std::make_shared<NhalMesh> ();
     mesh->device = device;
@@ -141,6 +143,9 @@ namespace moppe::nhal::core {
     }
     mesh->bounds.centre = position ((low + high) * 0.5f);
     mesh->bounds.half_extent = displacement ((high - low) * 0.5f);
+    if (collect_rays)
+      mesh->rays =
+        RayProxy (indexed, mesh->bounds.centre, mesh->bounds.half_extent);
     const auto upload = [&device] (const auto& data, const char* label) {
       const auto bytes = std::as_bytes (std::span (data));
       return device->create_buffer ({ .size = bytes.size (), .label = label },

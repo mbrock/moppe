@@ -15,6 +15,8 @@
 (load (merge-pathnames "core/text.lisp" *load-truename*))
 (load (merge-pathnames "core/dial.lisp" *load-truename*))
 (load (merge-pathnames "core/post.lisp" *load-truename*))
+(load (merge-pathnames "core/material_guides.lisp" *load-truename*))
+(load (merge-pathnames "core/indirect.lisp" *load-truename*))
 
 ;; -- Layer B: Moppe Nordic world shaders -----------------------------------
 (load (merge-pathnames "world/terrain-snow.lisp" *load-truename*))

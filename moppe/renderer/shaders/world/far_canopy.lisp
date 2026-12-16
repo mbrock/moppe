@@ -149,7 +149,7 @@
     (set-output entry-pos world)
     (set-output entry-lift lift)))
 
-(define-shader far-canopy-macro-fragment
+(define-surface-fragment far-canopy-macro-fragment
     (:stage :fragment
      :inputs ((entry-pos :vec3 :location 0)
               (entry-lift :float :location 1)
@@ -302,8 +302,12 @@
       (set-output color (vec4 (hazed (+ shaded accent) entry-pos eye
                                      fog-color (swizzle sky-sun :xyz) relief)
                               1.0))
-      (set-output motion (- (clip-uv then-clip) (clip-uv here-clip)))))))
+      (surface-motion (- (clip-uv then-clip) (clip-uv here-clip))
+                      surface-lit n 0.8)))))
 
 (define-shader-program far-canopy-macro
   :vertex far-canopy-vertex
   :fragment far-canopy-macro-fragment)
+(define-shader-program far-canopy-macro-guided
+  :vertex far-canopy-vertex
+  :fragment far-canopy-macro-fragment-guided)

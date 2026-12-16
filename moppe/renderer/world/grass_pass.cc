@@ -42,14 +42,14 @@ namespace moppe::nhal::world {
     grass.blend[0] = Blend::alpha;
     grass.blend[1] = Blend::alpha;
     grass.label = "grass";
-    m_blades = device.create_render_pipeline (grass);
+    m_blades = m_frame.scene_pipeline (grass);
 
     RenderPipelineDesc cutouts = grass;
     cutouts.program = &shaders::grass_fern::program;
     cutouts.vertex = s.grass_fern[0];
     cutouts.fragment = s.grass_fern[1];
     cutouts.label = "ferns and flowering shoots";
-    m_cutouts = device.create_render_pipeline (cutouts);
+    m_cutouts = m_frame.scene_pipeline (cutouts);
 
     RenderPipelineDesc sward = grass;
     sward.program = &shaders::sward::program;
@@ -57,7 +57,7 @@ namespace moppe::nhal::world {
     sward.fragment = s.sward[1];
     sward.depth_write = false;
     sward.label = "sward canopy";
-    m_sward = device.create_render_pipeline (sward);
+    m_sward = m_frame.scene_pipeline (sward);
 
     m_sward_cells_pipeline = device.create_compute_pipeline (
       { &shaders::sward_cells::program, s.sward_cells, "sward cells" });
@@ -77,7 +77,7 @@ namespace moppe::nhal::world {
     flowers.fragment = s.flowers[1];
     flowers.cull = Cull::none;
     flowers.label = "botanical flowers";
-    m_flowers = device.create_render_pipeline (flowers);
+    m_flowers = m_frame.scene_pipeline (flowers);
   }
 
   GrassCullJob GrassPass::prepare_cull (const Mat4& view_proj,

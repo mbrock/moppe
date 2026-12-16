@@ -132,7 +132,7 @@ namespace moppe::nhal::core {
     return post;
   }
 
-  void PostPass::apply_gtao (const render::GtaoParams& params) {
+  void PostPass::apply_gtao (const render::OpaqueLighting& params) {
     if (m_frame.resolved () || m_frame.scene_closed () || !m_ao ||
         !m_frame.scene_width () || !m_frame.scene_height ())
       return;

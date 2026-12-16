@@ -348,7 +348,8 @@ control_axis (CGFloat displacement, CGFloat dead_zone, CGFloat travel) {
       moppe::nhal::create_metal_device ((CAMetalLayer*)view.layer,
                                         moppe::nhal::Format::bgra8_unorm),
       moppe::nhal::world_shaders_metal (),
-      pixels_per_point)
+      pixels_per_point,
+      g_config.indirect)
       .release ();
   vc.renderer = renderer;
   view.delegate = vc;

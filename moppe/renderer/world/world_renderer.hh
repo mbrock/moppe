@@ -6,6 +6,7 @@
 
 #include <moppe/renderer/core/capture_pass.hh>
 #include <moppe/renderer/core/frame_context.hh>
+#include <moppe/renderer/core/indirect_pass.hh>
 #include <moppe/renderer/core/post_pass.hh>
 #include <moppe/renderer/core/scene_pass.hh>
 #include <moppe/renderer/core/shadow_pass.hh>
@@ -24,7 +25,8 @@ namespace moppe::nhal::world {
   public:
     WorldRenderer (std::unique_ptr<Device> device,
                    const WorldShaders& shaders,
-                   float scale);
+                   float scale,
+                   render::IndirectLight indirect);
     ~WorldRenderer () override;
     void resize_surface (std::uint32_t w, std::uint32_t h) override {
       m_frame.queue ().resize_surface (w, h);
@@ -109,7 +111,7 @@ namespace moppe::nhal::world {
     }
     bool begin_survey_frame (const render::Survey& survey) override;
 
-    void begin_shadow_casters () override;
+    render::TrunkCasters* begin_shadow_casters () override;
     void end_shadow_casters () override;
     void render_local_shadow (const render::LocalShadowParams& params) override;
 
@@ -135,7 +137,7 @@ namespace moppe::nhal::world {
                     std::uint64_t motion_id) override;
 
     void reconstruct_scene () override;
-    void apply_gtao (const render::GtaoParams& params) override;
+    void light_opaque_scene (const render::OpaqueLighting& params) override;
     void apply_light_shafts (const render::LightShaftParams& params) override;
     void apply_underwater (const render::UnderwaterParams& params) override;
     void
@@ -166,6 +168,7 @@ namespace moppe::nhal::world {
     core::ShadowPass m_shadow;
     core::ScenePass m_scene;
     core::PostPass m_post;
+    core::IndirectPass m_indirect;
     core::CapturePass m_capture;
 
     // Moppe world passes.
