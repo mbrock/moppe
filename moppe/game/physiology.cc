@@ -186,25 +186,44 @@ namespace moppe::game {
                                            scaled (.023f / u::s, warmth)));
     reserves ();
 
+    // Slow needs colour the same response as a sharp event. Carry
+    // hunger and a longing for warmth as a low background brace.
+    // A seat supports part of the load. Heat relieves the cold
+    // component without satisfying hunger. At rest tiredness lets the
+    // body sag. Under load it takes more effort to stay upright.
+    // Short reserves are already reflected in the sprint response.
+    // Slow the release only for the accumulated wear of a long day.
+    const auto weariness = smooth (m_tired);
+    const auto discomfort =
+      d.sleeping ? proportion_t {}
+                 : scaled (.12f * smooth (share (m_pose.hunger)) +
+                             scaled (.095f * smooth (share (m_pose.sauna_need)),
+                                     whole - warmth),
+                           whole - .63f * rest);
+    const auto strain = scaled (weariness, .11f * m_work + .13f * d.load);
+
     // The muscles brace before the heart catches up. The jolt of an
     // impact leaves the shoulders sooner than the sense of alarm.
-    const auto alert = clamp_proportion (
-      .44f * m_work + .22f * m_demand + .89f * d.threat + .33f * d.turning +
-      .95f * m_alarm + .56f * m_air_debt + .11f * m_chill);
+    const auto alert =
+      clamp_proportion (.44f * m_work + .22f * m_demand + .89f * d.threat +
+                        .33f * d.turning + .95f * m_alarm + .56f * m_air_debt +
+                        .11f * m_chill + .54f * discomfort + strain);
     m_pose.arousal =
       approach (m_pose.arousal,
                 weight (alert),
                 dt,
                 (weight (alert) > m_pose.arousal ? .43f : 5.3f) * u::s);
-    const auto brace =
-      clamp_proportion (.16f * m_work + .19f * d.load + .75f * d.threat +
-                        .57f * d.turning + .91f * m_alarm + .25f * m_chill +
-                        .18f * m_air_debt + .16f * share (m_pose.arousal));
+    const auto brace = clamp_proportion (
+      .16f * m_work + .19f * d.load + .75f * d.threat + .57f * d.turning +
+      .91f * m_alarm + .25f * m_chill + .18f * m_air_debt +
+      .16f * share (m_pose.arousal) + discomfort + strain);
+    const auto release =
+      .79f * u::s + scaled (.58f * u::s, scaled (weariness, whole - rest));
     m_pose.tension =
       approach (m_pose.tension,
                 weight (brace),
                 dt,
-                (weight (brace) > m_pose.tension ? .084f : .79f) * u::s);
+                weight (brace) > m_pose.tension ? .084f * u::s : release);
     // A welcome gust of steam or waking well rested gives a transient
     // smile. Firelight and lingering warmth have a gentler sustained
     // effect. Under threat both the smile and its afterglow fade quickly.

@@ -781,30 +781,52 @@ MOPPE_TEST (gait_road_starts_on_the_tread_without_an_initial_step) {
   const auto spawn = position (Vec3 (180, 80, 70));
   struct Restore {
     const map::SurfaceGeometry& ground;
-    std::optional<std::string> previous;
+    std::optional<std::string> previous, approach;
     ~Restore () {
       mov::attach_roads (ground, nullptr);
       set_environment ("MOPPE_WALK", previous ? previous->c_str () : nullptr);
+      set_environment ("MOPPE_WALK_APPROACH",
+                       approach ? approach->c_str () : nullptr);
     }
-  } restore { surface, {} };
+  } restore { surface, {}, {} };
   if (const auto* previous = environment ("MOPPE_WALK"))
     restore.previous = previous;
+  if (const auto* previous = environment ("MOPPE_WALK_APPROACH"))
+    restore.approach = previous;
   set_environment ("MOPPE_WALK", "gait:road");
+  set_environment ("MOPPE_WALK_APPROACH", nullptr);
   mov::attach_roads (surface, &flat.generated.road_surface ());
-  scripts.stage ({ session,
-                   flat.ground (),
-                   {},
-                   places,
-                   mushrooms,
-                   spawn,
-                   cameras,
-                   nullptr });
+  const auto stage = [&] {
+    scripts.stage ({ session,
+                     flat.ground (),
+                     {},
+                     places,
+                     mushrooms,
+                     spawn,
+                     cameras,
+                     nullptr });
+  };
+  stage ();
   auto& walker = session.walker ();
   const auto first = walker.position ();
   walker.update (seconds (1.f / 120.f), surface, flat.params);
   MOPPE_CHECK (y_of (first) > 80.1f * u::m);
   MOPPE_CHECK ((walker.position () - first).magnitude () < .0001f * u::m);
   MOPPE_CHECK (abs (walker.state ().body.step_offset) < .0001f * u::m);
+
+  // The approach exercises the wearer without advancing the shot.
+  const auto& logic = session.logic ();
+  const auto clock = logic.m_total_time;
+  MOPPE_CHECK (logic.m_fabric.saturation == blend_weight_t {});
+  set_environment ("MOPPE_WALK_APPROACH", "rain");
+  stage ();
+  MOPPE_CHECK (logic.m_total_time == clock);
+  MOPPE_CHECK ((walker.position () - first).magnitude () < .0001f * u::m);
+  MOPPE_CHECK (logic.m_fabric.saturation > .82f * blend_weight[one]);
+  const auto pose = logic.m_body.pose ();
+  MOPPE_CHECK (pose.tension > .31f * blend_weight[one]);
+  MOPPE_CHECK (pose.fatigue > .31f * blend_weight[one]);
+  MOPPE_CHECK (pose.sauna_need > .73f * blend_weight[one]);
 }
 
 MOPPE_TEST (rest_camera_keeps_its_submillimetre_approach_at_71km) {
