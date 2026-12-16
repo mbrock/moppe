@@ -518,29 +518,29 @@ namespace moppe::game {
   namespace {
     // The boards, in metres, after Sweden's vägvisare (Transportstyrelsen's
     // F5): an arrow, its tip a right-angled chevron, with a border inset
-    // along its edge and letters whose capitals stand some 45% of its
+    // along its edge and letters whose capitals stand about half its
     // height. Each is as long as its lettering wants.
-    constexpr meters_t k_board_height = 0.32f * u::m;
+    constexpr meters_t k_board_height = 0.34f * u::m;
     constexpr meters_t k_board_tip = k_board_height / 2;
     constexpr meters_t k_board_thickness = 0.045f * u::m;
-    constexpr meters_t k_board_step = k_board_height + 0.07f * u::m;
+    constexpr meters_t k_board_step = k_board_height + 0.05f * u::m;
     constexpr meters_t k_post_half = 0.085f * u::m;
     constexpr meters_t k_post_top = FingerpostSigns::Timber::top;
     constexpr int k_most_boards = 6;
     // The lettering's em, the room it keeps from either end (the back of
     // the board reads the other way along it, so both ends are a tip's
     // and a margin's), and between the name and the distance.
-    constexpr meters_t k_letter_em = 0.20f * u::m;
-    constexpr meters_t k_margin = 0.055f * u::m;
+    constexpr meters_t k_letter_em = 0.24f * u::m;
+    constexpr meters_t k_margin = 0.04f * u::m;
     constexpr meters_t k_gap = 0.09f * u::m;
     constexpr meters_t k_shortest_board = 0.8f * u::m;
-    constexpr meters_t k_longest_board = 2.4f * u::m;
+    constexpr meters_t k_longest_board = 2.7f * u::m;
     // The paint stands this far proud of the face, so that it is never
     // behind it.
     constexpr meters_t k_paint_m = 0.002f * u::m;
     // The painted border's band, in from the board's edge.
     constexpr meters_t k_border_outer_m = 0.011f * u::m;
-    constexpr meters_t k_border_inner_m = 0.024f * u::m;
+    constexpr meters_t k_border_inner_m = 0.019f * u::m;
 
     struct BoardPaint {
       DisplayColor board, letters, edge;
@@ -551,14 +551,15 @@ namespace moppe::game {
     // cream for ForestTracks, brown with white for hiking Trails/FaintPaths,
     // and weathered grey along abandoned ways.
     BoardPaint board_paint (const Fingerpost::Arm& arm) {
+      // Extra white on dark boards compensates for strokes narrower than
+      // a scene pixel. Keep the paint lit and fogged, even at night.
+      constexpr DisplayColor white { 1.48f, 1.46f, 1.40f };
       if (arm.abandoned)
-        return { { 0.55f, 0.54f, 0.50f },
-                 { 0.30f, 0.29f, 0.27f },
+        return { { 0.74f, 0.72f, 0.67f },
+                 { 0.12f, 0.11f, 0.09f },
                  { 0.42f, 0.40f, 0.37f } };
       if (arm.tier == terrain::WayTier::Highway)
-        return { { 0.07f, 0.28f, 0.58f },
-                 { 0.98f, 0.98f, 0.96f },
-                 { 0.05f, 0.20f, 0.42f } };
+        return { { 0.07f, 0.28f, 0.58f }, white, { 0.05f, 0.20f, 0.42f } };
       if (arm.tier == terrain::WayTier::ForestTrack)
         return { { 0.85f, 0.80f, 0.68f },
                  { 0.16f, 0.14f, 0.10f },
@@ -566,9 +567,7 @@ namespace moppe::game {
       if (arm.kind == terrain::Road::Kind::Footpath ||
           arm.tier == terrain::WayTier::Trail ||
           arm.tier == terrain::WayTier::FaintPath)
-        return { { 0.36f, 0.20f, 0.10f },
-                 { 0.97f, 0.95f, 0.90f },
-                 { 0.26f, 0.15f, 0.08f } };
+        return { { 0.36f, 0.20f, 0.10f }, white, { 0.26f, 0.15f, 0.08f } };
       return { { 0.98f, 0.78f, 0.06f },
                { 0.04f, 0.04f, 0.04f },
                { 0.12f, 0.12f, 0.12f } };
