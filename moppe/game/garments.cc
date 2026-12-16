@@ -1,0 +1,192 @@
+#include <moppe/game/garments.hh>
+
+#include <moppe/environment.hh>
+#include <moppe/game/customization.hh>
+#include <moppe/game/figure.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace moppe::game::figure {
+  namespace {
+    thread_local const ScopedWeather* weather = nullptr;
+    thread_local const ScopedSeat* seat = nullptr;
+    thread_local const ScopedGarments* garments = nullptr;
+
+    DisplayColor dye (Cloak cloak) {
+      switch (cloak) {
+      case Cloak::Rust:
+        return { .78f, .22f, .092f };
+      case Cloak::Saffron:
+        return { .96f, .58f, .095f };
+      default:
+        return { .13f, .38f, .29f };
+      }
+    }
+
+    // Exact solution over an interval with constant uptake and loss.
+    // dx/dt = gain (1 - x) - loss x. Rates are in play seconds.
+    blend_weight_t exchange (blend_weight_t x,
+                             seconds_t dt,
+                             per_second_t gain,
+                             per_second_t loss) {
+      const auto rate = gain + loss;
+      const auto target = scalar_value (gain / rate) * blend_weight[one];
+      return target + (x - target) * std::exp (-scalar_value (rate * dt));
+    }
+  }
+
+  void
+  Fabric::step (seconds_t dt, Exposure sky, velocity_t motion, bool swimming) {
+    if (swimming) {
+      saturation = 1.f * blend_weight[one];
+      warmth = {};
+      return;
+    }
+    if (dt <= seconds_t {})
+      return;
+    // A lumped cloth water and heat reservoir. Airflow is relative to
+    // the wearer. Solar gain heats the fabric, evaporation cools it.
+    const auto wet = saturation.numerical_value_in (one);
+    const auto rain = std::clamp (sky.rain.numerical_value_in (one), 0.f, 1.f);
+    const auto sun = std::clamp (sky.sun.numerical_value_in (one), 0.f, 1.f);
+    const auto speed =
+      length (velocity_value (sky.wind - motion)) * u::m / u::s;
+    const auto flow =
+      std::sqrt (std::min (4.f, scalar_value (speed / (4.f * u::m / u::s))));
+    const auto heat = warmth;
+    warmth = exchange (warmth,
+                       dt,
+                       sun * .18f / u::s,
+                       (.053f + .070f * wet + .042f * flow) / u::s);
+    const auto mean_heat = ((heat + warmth) * .5f).numerical_value_in (one);
+    const auto evaporation =
+      (.006f + .013f * flow + .044f * mean_heat) * (1.f - .92f * rain) / u::s;
+    saturation = exchange (saturation, dt, rain * .115f / u::s, evaporation);
+  }
+
+  ScopedWeather::ScopedWeather (Wardrobe& owners, Exposure sky, bool preview)
+      : wardrobe (owners), sky (sky), preview (preview), m_previous (weather) {
+    weather = this;
+  }
+
+  ScopedWeather::~ScopedWeather () {
+    weather = m_previous;
+  }
+
+  ScopedSeat::ScopedSeat (std::span<const ClothCollider> obstacles,
+                          bool riding) noexcept
+      : obstacles (obstacles), riding (riding), m_previous (seat) {
+    seat = this;
+  }
+
+  ScopedSeat::~ScopedSeat () {
+    seat = m_previous;
+  }
+
+  ScopedGarments::ScopedGarments (std::uint32_t slot,
+                                  seconds_t time,
+                                  std::optional<position_t> at,
+                                  bool swimming,
+                                  bool indoors,
+                                  bool seated)
+      : swimming (swimming), indoors (indoors), seated (seated),
+        m_previous (garments) {
+    if (weather) {
+      const bool mirror = slot == 0 && weather->preview;
+      auto& actors = weather->wardrobe.actors;
+      auto& outfit = mirror ? weather->wardrobe.mirror : actors[slot];
+      state = &outfit;
+      if (time < outfit.time)
+        outfit = {};
+      const auto dt = time - outfit.time;
+      velocity_t motion {};
+      if (at && outfit.previous && dt > seconds_t {} &&
+          (*at - *outfit.previous).magnitude () < dt * (80.f * u::m / u::s))
+        motion =
+          velocity ((position_value (*at) - position_value (*outfit.previous)) /
+                    seconds_value (dt));
+      const auto sky = indoors || mirror ? Exposure {} : weather->sky;
+      wind = sky.wind;
+      if (outfit.started || swimming)
+        outfit.fabric.step (dt, sky, motion, swimming);
+      outfit.started = true;
+      outfit.previous = at;
+      outfit.time = time;
+    }
+    garments = this;
+  }
+
+  ScopedGarments::~ScopedGarments () {
+    garments = m_previous;
+  }
+
+  void apply_garments (render::DrawList& dl,
+                       AvatarSkeleton& k,
+                       const AvatarCustomization& style,
+                       std::uint64_t id,
+                       bool headless) {
+    if (!garments || !garments->state)
+      return;
+    auto& outfit = *garments->state;
+    auto& cloth = outfit.bodies[id];
+    const bool stowed =
+      seat ? !seat->riding && seat->obstacles.empty () : garments->indoors;
+    const bool cloak = style.cloak != Cloak::None && !stowed;
+    k.wetness = outfit.fabric.saturation;
+    const auto origin =
+      position (position_value (dl.origin ()) +
+                dl.matrix ().transform_point (Vec3 (0, 0, 0)));
+    cloth.step (
+      k,
+      { .time = outfit.time,
+        .wind = garments->wind,
+        .wetness = k.wetness,
+        .cloak = cloak,
+        .backpack = k.wearing_pack,
+        .seated = seat ? seat->riding : garments->seated,
+        .origin = origin,
+        .obstacles = seat ? seat->obstacles : std::span<const ClothCollider> {},
+        .submerged = garments->swimming,
+        .riding = seat && seat->riding });
+    k.hair_trail = cloth.hair ();
+    k.hem_sway = cloth.hem ();
+    for (int i = 0; i < 2; ++i)
+      k.sleeve_sway[i] = cloth.cuff (i);
+    // Per-frame measurements for paired takes. Express the hem relative
+    // to the body so that a turn does not look like a wind impulse.
+    static const bool trace = environment ("MOPPE_CLOTH_REPORT");
+    if (trace) {
+      const auto hem =
+        cloak ? cloth.point (Cloth::rows - 1, Cloth::columns / 2) : k.pelvis;
+      const auto d = position_value (hem) - position_value (k.pelvis);
+      const auto tail = displacement_value (k.hair_trail);
+      const auto root = position_value (k.pelvis);
+      const auto offset = position_value (origin);
+      std::fprintf (stderr,
+                    "fabric %.4f %llu rain %.3f wet %.4f heat %.4f "
+                    "hem %.4f %.4f %.4f hair %.4f %.4f %.4f "
+                    "origin %.4f %.4f %.4f pelvis %.4f %.4f %.4f\n",
+                    seconds_value (outfit.time),
+                    static_cast<unsigned long long> (id),
+                    weather->sky.rain.numerical_value_in (one),
+                    k.wetness.numerical_value_in (one),
+                    outfit.fabric.warmth.numerical_value_in (one),
+                    dot (d, direction_value (k.right)),
+                    d[1],
+                    dot (d, direction_value (k.forward)),
+                    tail[0],
+                    tail[1],
+                    tail[2],
+                    offset[0],
+                    offset[1],
+                    offset[2],
+                    root[0],
+                    root[1],
+                    root[2]);
+    }
+    if (cloak && !headless)
+      cloth.draw (dl, dye (style.cloak));
+  }
+}

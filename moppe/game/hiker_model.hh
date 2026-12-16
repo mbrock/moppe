@@ -10,63 +10,67 @@
 #include <array>
 
 namespace moppe::game::hiker_model {
-  inline constexpr model_mesh::Mesh body { "hiker", 0u,     16806u,
-                                           0u,      28986u, false };
+  inline constexpr model_mesh::Mesh body { "hiker", 0u,     18256u,
+                                           0u,      31734u, false };
 
-  inline constexpr model_mesh::Mesh clothes { "hiker", 0u,    994u,
-                                              0u,      1686u, false };
-  inline constexpr model_mesh::Mesh harness { "hiker", 994u, 294u,
-                                              1686u,   552u, false };
-  inline constexpr model_mesh::Mesh kerchief { "hiker", 1288u, 152u,
-                                               2238u,   292u,  false };
-  inline constexpr model_mesh::Mesh tails { "hiker", 1440u, 112u,
-                                            2530u,   212u,  false };
-  inline constexpr model_mesh::Mesh arms { "hiker", 1552u, 1336u,
-                                           2742u,   2204u, false };
-  inline constexpr model_mesh::Mesh legs { "hiker", 2888u, 920u,
-                                           4946u,   1788u, false };
-  inline constexpr model_mesh::Mesh boots { "hiker", 3808u, 1116u,
-                                            6734u,   2080u, false };
-  inline constexpr model_mesh::Mesh pack { "hiker", 4924u, 1160u,
-                                           8814u,   2180u, false };
-  inline constexpr model_mesh::Mesh tabs { "hiker", 6084u, 60u,
-                                           10994u,  112u,  false };
-  inline constexpr model_mesh::Mesh face { "hiker", 6144u, 1046u,
-                                           11106u,  1964u, false };
-  inline constexpr model_mesh::Mesh eyes { "hiker", 7190u, 96u,
-                                           13070u,  184u,  false };
-  inline constexpr model_mesh::Mesh pupils { "hiker", 7286u, 252u,
-                                             13254u,  480u,  false };
-  inline constexpr model_mesh::Mesh lids { "hiker", 7538u, 308u,
-                                           13734u,  496u,  false };
-  inline constexpr model_mesh::Mesh fingers { "hiker", 7846u, 416u,
-                                              14230u,  792u,  false };
-  inline constexpr model_mesh::Mesh expression { "hiker", 8262u, 72u,
-                                                 15022u,  136u,  false };
-  inline constexpr model_mesh::Mesh jaw { "hiker", 8334u, 890u,
-                                          15158u,  1736u, false };
-  inline constexpr model_mesh::Mesh beard { "hiker", 9224u, 474u,
-                                            16894u,  600u,  false };
-  inline constexpr model_mesh::Mesh moustache { "hiker", 9698u, 72u,
-                                                17494u,  136u,  false };
-  inline constexpr model_mesh::Mesh goatee { "hiker", 9770u, 72u,
-                                             17630u,  140u,  false };
-  inline constexpr model_mesh::Mesh cap { "hiker", 9842u, 554u,
-                                          17770u,  1040u, false };
-  inline constexpr model_mesh::Mesh crop { "hiker", 10396u, 216u,
-                                           18810u,  408u,   false };
-  inline constexpr model_mesh::Mesh quiff { "hiker", 10612u, 348u,
-                                            19218u,  668u,   false };
-  inline constexpr model_mesh::Mesh bun { "hiker", 10960u, 320u,
-                                          19886u,  612u,   false };
-  inline constexpr model_mesh::Mesh frames { "hiker", 11280u, 334u,
-                                             20498u,  640u,   false };
-  inline constexpr model_mesh::Mesh lenses { "hiker", 11614u, 64u,
-                                             21138u,  120u,   false };
-  inline constexpr model_mesh::Mesh skates { "hiker", 11678u, 2100u,
-                                             21258u,  3896u,  false };
-  inline constexpr model_mesh::Mesh skis { "hiker", 13778u, 3028u,
-                                           25154u,  3832u,  false };
+  inline constexpr model_mesh::Mesh clothes { "hiker", 0u,    1122u,
+                                              0u,      1942u, false };
+  inline constexpr model_mesh::Mesh harness { "hiker", 1122u, 294u,
+                                              1942u,   552u,  false };
+  inline constexpr model_mesh::Mesh kerchief { "hiker", 1416u, 152u,
+                                               2494u,   292u,  false };
+  inline constexpr model_mesh::Mesh tails { "hiker", 1568u, 112u,
+                                            2786u,   212u,  false };
+  inline constexpr model_mesh::Mesh arms { "hiker", 1680u, 1292u,
+                                           2998u,   2124u, false };
+  inline constexpr model_mesh::Mesh legs { "hiker", 2972u, 920u,
+                                           5122u,   1788u, false };
+  inline constexpr model_mesh::Mesh boots { "hiker", 3892u, 1356u,
+                                            6910u,   2512u, false };
+  inline constexpr model_mesh::Mesh pack { "hiker", 5248u, 1160u,
+                                           9422u,   2180u, false };
+  inline constexpr model_mesh::Mesh tabs { "hiker", 6408u, 60u,
+                                           11602u,  112u,  false };
+  inline constexpr model_mesh::Mesh face { "hiker", 6468u, 1094u,
+                                           11714u,  2052u, false };
+  inline constexpr model_mesh::Mesh eyes { "hiker", 7562u, 96u,
+                                           13766u,  184u,  false };
+  inline constexpr model_mesh::Mesh pupils { "hiker", 7658u, 252u,
+                                             13950u,  480u,  false };
+  inline constexpr model_mesh::Mesh lids { "hiker", 7910u, 308u,
+                                           14430u,  496u,  false };
+  inline constexpr model_mesh::Mesh fingers { "hiker", 8218u, 416u,
+                                              14926u,  792u,  false };
+  inline constexpr model_mesh::Mesh expression { "hiker", 8634u, 72u,
+                                                 15718u,  136u,  false };
+  inline constexpr model_mesh::Mesh jaw { "hiker", 8706u, 890u,
+                                          15854u,  1736u, false };
+  inline constexpr model_mesh::Mesh beard { "hiker", 9596u, 474u,
+                                            17590u,  600u,  false };
+  inline constexpr model_mesh::Mesh moustache { "hiker", 10070u, 72u,
+                                                18190u,  136u,   false };
+  inline constexpr model_mesh::Mesh goatee { "hiker", 10142u, 72u,
+                                             18326u,  140u,   false };
+  inline constexpr model_mesh::Mesh cap { "hiker", 10214u, 818u,
+                                          18466u,  1528u,  false };
+  inline constexpr model_mesh::Mesh crop { "hiker", 11032u, 216u,
+                                           19994u,  408u,   false };
+  inline constexpr model_mesh::Mesh quiff { "hiker", 11248u, 348u,
+                                            20402u,  668u,   false };
+  inline constexpr model_mesh::Mesh bun { "hiker", 11596u, 320u,
+                                          21070u,  612u,   false };
+  inline constexpr model_mesh::Mesh long_hair { "hiker", 11916u, 352u,
+                                                21682u,  668u,   false };
+  inline constexpr model_mesh::Mesh tresses { "hiker", 12268u, 462u,
+                                              22350u,  896u,   false };
+  inline constexpr model_mesh::Mesh frames { "hiker", 12730u, 334u,
+                                             23246u,  640u,   false };
+  inline constexpr model_mesh::Mesh lenses { "hiker", 13064u, 64u,
+                                             23886u,  120u,   false };
+  inline constexpr model_mesh::Mesh skates { "hiker", 13128u, 2100u,
+                                             24006u,  3896u,  false };
+  inline constexpr model_mesh::Mesh skis { "hiker", 15228u, 3028u,
+                                           27902u,  3832u,  false };
 
   inline constexpr std::array<figure::Frame, figure::bone_count> rest_frames { {
     // pelvis

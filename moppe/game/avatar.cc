@@ -1205,6 +1205,15 @@ namespace moppe::game {
     const auto fishing =
       walker.rod ? scaled (resting, complement (air), rod_grip (*walker.rod))
                  : blend_weight_t {};
+    // After exertion the knees, shoulders, hands and eyes release
+    // together. Keep the soles fixed as weight settles over the left
+    // hip. A deliberate action takes precedence over that weight shift.
+    const auto tension =
+      walker.tension.numerical_value_in (one) * blend_weight[one];
+    const auto stand = scaled (
+      resting, complement (air), complement (stoop), complement (fishing));
+    const auto loose = scaled (stand, complement (tension));
+    const auto ready = scaled (stand, tension);
     // A cast is a short transfer from heel to forefoot. The sustained
     // counterweight belongs to a hooked fish. Keeping these separate
     // prevents the entire torso from snapping through with the rod tip.
@@ -1483,7 +1492,8 @@ namespace moppe::game {
       scaled (mix (.12f * u::rad, .18f * u::rad, running), moving) *
         scalar_value (alignment) * libm::cos (cycle_angle);
     const grade_t hip_drop =
-      scaled ((.039f - .016f * scalar_value (sway)) * grade[one], resting) -
+      scaled ((.039f - .016f * scalar_value (sway)) * grade[one], resting) +
+      scaled (.015f * grade[one], loose) -
       scaled (mix (0.06f * grade[one], 0.03f * grade[one], running), moving) *
         libm::cos (stance_angle);
     const grade_t hip_tilt =
@@ -1518,7 +1528,8 @@ namespace moppe::game {
     // mid-stance at a run, rides high through a run's flight, shifts over
     // the standing foot, and sinks into a landing.
     meters_t height =
-      ground (walker.position) + 0.94f * u::m + scaled (.012f * u::m, resting) -
+      ground (walker.position) + 0.94f * u::m + scaled (.012f * u::m, resting) +
+      scaled (.014f * u::m, loose) - scaled (.008f * u::m, ready) -
       scaled (mix (.014f * u::m, .044f * u::m, running), moving) -
       scaled (.092f * u::m, hill);
     const meters_t compression =
@@ -1554,7 +1565,8 @@ namespace moppe::game {
       scaled (.72f * u::rad,
               ease (0.0f * u::m, .18f * u::m, walker.landing_dip));
     k.focus = std::max (
-      { scaled (.76f * blend_weight[one], moving, running),
+      { .53f * tension,
+        scaled (.76f * blend_weight[one], moving, running),
         scaled (.64f * blend_weight[one], tuck),
         ease (0.0f * u::m, .18f * u::m, walker.landing_dip),
         scaled ((.21f - .17f * scalar_value (breath)) * blend_weight[one],
@@ -1570,11 +1582,12 @@ namespace moppe::game {
       scaled ((-0.031f + 0.016f * scalar_value (sway)) * u::m,
               complement (gait)) +
       scaled ((.068f + .048f * scalar_value (sway)) * u::m, fishing) -
-      scaled (.09f * u::m, pull);
-    const position_t pelvis_plan =
-      moved (walker.position,
-             along (right, shift + .33f * u::m * libm::sin (bank)) -
-               along (forward, scaled (.055f * u::m, pull)));
+      scaled (.027f * u::m, loose) - scaled (.09f * u::m, pull);
+    const position_t pelvis_plan = moved (
+      walker.position,
+      along (right, shift + .33f * u::m * libm::sin (bank)) -
+        along (forward,
+               scaled (.055f * u::m, pull) - scaled (.018f * u::m, loose)));
     height -= scaled (.027f * u::m, fishing) + scaled (.05f * u::m, pull);
 
     // Never ask a planted leg for more than it has: the hips drop instead,
@@ -1582,10 +1595,12 @@ namespace moppe::game {
     // A near-straight knee is very sensitive to a hard reach clamp.
     // Share the correction smoothly: compress a supporting leg's
     // pelvis, but let the recovering boot clear the ground instead.
-    constexpr meters_t leg = (size::thigh + size::shin) * .992f;
+    const meters_t leg = (size::thigh + size::shin) *
+                         (.992f + .0055f * loose.numerical_value_in (one));
     // A broad transition absorbs a hard footfall. At rest it would
     // compress both knees into a crouch even on level ground.
-    const meters_t feather = mix (.036f * u::m, .016f * u::m, resting);
+    const meters_t feather =
+      mix (.036f * u::m, .016f * u::m, resting) - scaled (.010f * u::m, loose);
     for (int i = 0; i < 2; ++i) {
       const int side = i == 0 ? -1 : 1;
       const displacement_t out = along (body_right, side * size::hip_width);
@@ -1686,6 +1701,7 @@ namespace moppe::game {
       stepping);
     const radians_t lean =
       0.036f * u::rad - .17f * inertia + scaled (.075f * u::rad, hoist) +
+      scaled (.035f * u::rad, loose) + scaled (.093f * u::rad, ready) +
       scaled ((.11f + .041f * scalar_value (breath)) * u::rad, fishing) -
       scaled (.29f * u::rad, pull) + scaled (.098f * u::rad, bite) +
       scaled (.94f * u::rad, stoop) + scaled (.11f * u::rad, tend) +
@@ -1736,7 +1752,9 @@ namespace moppe::game {
     const auto float_up = scaled (.22f * compression, complement (tuck));
     const position_t neck =
       moved (collar,
-             along (up, scaled (.018f * u::m + float_up, carriage)) +
+             along (up,
+                    scaled (.018f * u::m + float_up, carriage) -
+                      scaled (.012f * u::m, stand)) +
                along (chest_forward, scaled (.009f * u::m, carriage)));
     k.chest_up = chest_up;
     k.chest_forward = chest_forward;
@@ -1753,7 +1771,8 @@ namespace moppe::game {
       lean * 0.24f - scaled (.195f * u::rad, take_strap) -
       scaled (.36f * u::rad, reach) - scaled (.44f * u::rad, tend) -
       scaled (.145f * u::rad, bite) +
-      scaled ((.011f + .018f * scalar_value (breath)) * u::rad, resting) +
+      scaled ((.011f + .018f * scalar_value (breath)) * u::rad, resting) -
+      scaled (.049f * u::rad, loose) - scaled (.095f * u::rad, ready) +
       scaled (.024f * u::rad * libm::sin (2.f * stance_angle - .4f * u::rad),
               gait,
               complement (tuck));
@@ -1818,12 +1837,13 @@ namespace moppe::game {
                   mix (.007f * u::m, .013f * u::m, running),
                 moving,
                 complement (tuck));
-      const position_t shoulder =
-        moved (moved (collar,
-                      chest_up,
-                      -.07f * u::m + scaled (blade - .007f * u::m, carriage)),
-               chest_right,
-               side * size::shoulder_width);
+      const position_t shoulder = moved (
+        collar,
+        along (chest_up,
+               -.07f * u::m + scaled (blade - .007f * u::m, carriage) +
+                 scaled (.020f * u::m, ready) - scaled (.006f * u::m, loose)) +
+          along (chest_forward, scaled (.011f * u::m, loose)) +
+          along (chest_right, side * size::shoulder_width));
       k.shoulder[i] = shoulder;
       // The left hand steadies the basket beside the thigh. It doesn't
       // pump up to the chest in lockstep with the free arm.
@@ -1849,7 +1869,9 @@ namespace moppe::game {
                                    std::min (reach, 1.13f * u::rad),
                                    carrying ? .28f * tuck : tuck);
       const radians_t spread =
-        (carrying ? .36f : .127f) * u::rad +
+        (carrying ? .36f : .127f) * u::rad -
+        scaled ((carrying ? 0.f : .072f) * u::rad, loose) +
+        scaled (.039f * u::rad, ready) +
         scaled (.18f * u::rad, lateral, moving) +
         scaled (.12f * u::rad, stepping) +
         scaled (.11f * u::rad, reverse, running) +
@@ -1877,7 +1899,8 @@ namespace moppe::game {
           moving) +
         scaled (.16f * u::rad, tuck) +
         scaled ((carrying ? .0f : .70f) * u::rad, tuck, complement (moving)) +
-        scaled ((.088f - side * .07f) * u::rad, resting) -
+        scaled ((.088f - side * .07f) * u::rad, resting) +
+        scaled (.177f * u::rad, ready) -
         scaled (.78f * u::rad, tuck, running, complement (rise)) +
         swing * (carrying ? .14f : .30f);
       // Bring the fist towards the midline only once the elbow
@@ -1912,7 +1935,7 @@ namespace moppe::game {
       if (!occupied)
         k.relax[i] =
           mix (.78f * blend_weight[one], .28f * blend_weight[one], running) +
-          scaled (.14f * blend_weight[one], tuck);
+          scaled (.14f * blend_weight[one], tuck) - .31f * ready + .09f * loose;
     }
 
     if (adjust > 0.f * part) {

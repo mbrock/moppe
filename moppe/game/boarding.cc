@@ -50,10 +50,6 @@ namespace moppe::game {
       return p + quantity_cast<isq::position_vector> (step);
     }
 
-    direction_t unit (const Vec3& v) {
-      return unit_direction (normalized (v));
-    }
-
     // Work in the machine's tangent plane. Starting with one's back
     // to the handlebars is common. A linear blend would flip halfway.
     direction_t
@@ -64,13 +60,13 @@ namespace moppe::game {
       const auto side = normalized (cross (n, b));
       const auto angle =
         std::atan2 (dot (a, side), dot (a, b)) * (1.f - t) * u::rad;
-      return unit (cross (side, n) * libm::cos (angle) +
-                   side * libm::sin (angle));
+      return unit_direction (normalized (cross (side, n) * libm::cos (angle) +
+                                         side * libm::sin (angle)));
     }
 
     direction_t blend (direction_t a, direction_t b, auto t) {
       const auto v = mix (direction_value (a), direction_value (b), t);
-      return length2 (v) > 1e-8f ? unit (v) : b;
+      return length2 (v) > 1e-8f ? unit_direction (normalized (v)) : b;
     }
 
     // Match the exact free pose at the two ends of the solve. Stance
@@ -122,7 +118,8 @@ namespace moppe::game {
         p = position (frame.transform_point (position_value (p)));
       });
       axes (pose, [&] (direction_t& v) {
-        v = unit (frame.transform_vector (direction_value (v)));
+        v = unit_direction (
+          normalized (frame.transform_vector (direction_value (v))));
       });
       return pose;
     }
@@ -135,12 +132,18 @@ namespace moppe::game {
 
     // A bend pole reconstructed from a solved limb, to keep the knee
     // and elbow planes continuous as soon as the grip takes weight.
-    Vec3 pole (position_t root, position_t joint, position_t end) {
-      const auto line = position_value (end) - position_value (root);
-      const auto bend = position_value (joint) - position_value (root);
-      const auto out =
-        bend - line * (dot (line, bend) / std::max (1e-7f, length2 (line)));
-      return length2 (out) > 1e-8f ? normalized (out) : Vec3 (0, 0, 1);
+    direction_t pole (position_t root, position_t joint, position_t end) {
+      const auto line = end - root;
+      const auto bend = joint - root;
+      const auto fallback = unit_direction (Vec3 (0, 0, 1));
+      if (line.magnitude () < .0003f * u::m ||
+          bend.magnitude () < .0001f * u::m)
+        return fallback;
+      const auto axis = direction_of (line);
+      const auto axial =
+        dot (direction_value (axis), direction_value (direction_of (bend)));
+      const auto out = bend - along (axis, bend.magnitude () * axial);
+      return out.magnitude () > .0001f * u::m ? direction_of (out) : fallback;
     }
 
     radians_t lean (const AvatarSkeleton& k) {
@@ -189,8 +192,9 @@ namespace moppe::game {
       const auto lift = step (.25f, .73f);
       const auto down = step (.67f, .975f);
       const auto reach = step (0.f, .26f);
-      const auto face = unit (ahead * .11f - out * .99f);
-      const auto ready = unit (ahead * .69f - out * .72f);
+      const auto face = unit_direction (normalized (ahead * .11f - out * .99f));
+      const auto ready =
+        unit_direction (normalized (ahead * .69f - out * .72f));
 
       HoldPose h;
       h.up = up;
@@ -210,11 +214,12 @@ namespace moppe::game {
         const auto sign = i ? 1 : -1;
         h.ankle[i] = k.ankle[i];
         h.wrist[i] = k.wrist[i];
-        h.knee_pole[i] = mix (pole (k.hip[i], k.knee[i], k.ankle[i]),
-                              toward + right * (.24f * sign),
-                              reach);
+        h.knee_pole[i] =
+          mix (direction_value (pole (k.hip[i], k.knee[i], k.ankle[i])),
+               toward + right * (.24f * sign),
+               reach);
         h.elbow_pole[i] =
-          mix (pole (k.shoulder[i], k.elbow[i], k.wrist[i]),
+          mix (direction_value (pole (k.shoulder[i], k.elbow[i], k.wrist[i])),
                right * (.83f * sign) - rise * .57f - toward * .38f,
                reach);
         h.relax[i] = mix (k.relax[i], .20f * blend_weight[one], reach);
@@ -235,7 +240,10 @@ namespace moppe::game {
           moved (pivot,
                  along (across, .136f * u::m) + along (vertical, .128f * u::m) +
                    along (h.facing, .084f * lift * u::m));
-        h.grasp (i, at, { unit (rise * .94f + toward * .34f), across });
+        h.grasp (i,
+                 at,
+                 { unit_direction (normalized (rise * .94f + toward * .34f)),
+                   across });
         h.wrist[i] = mix (k.wrist[i], h.wrist[i], reach);
         h.hand[i]->fingers = blend (
           direction_of (k.wrist[i] - k.elbow[i]), h.hand[i]->fingers, reach);
@@ -272,8 +280,8 @@ namespace moppe::game {
     const auto turn_in = step (0.f, cab ? .24f : .30f);
     const auto square = cab ? step (.30f, .72f) : step (.24f, .64f);
     const auto seated = cab ? step (.39f, .78f) : step (.32f, .83f);
-    const auto approach =
-      unit (ahead * (cab ? .35f : .89f) - out * (cab ? .94f : .46f));
+    const auto approach = unit_direction (
+      normalized (ahead * (cab ? .35f : .89f) - out * (cab ? .94f : .46f)));
     const auto settle = step (.74f, .985f);
     HoldPose h;
     h.up = blend (walking.up, up, step (.02f, .52f));
@@ -317,8 +325,8 @@ namespace moppe::game {
         const auto lift = step (.23f, .52f);
         const auto stow = step (.42f, .79f);
         const auto tip = .28f * arc (lift) * u::rad;
-        const auto upper =
-          unit (rise * libm::cos (tip) + ahead * libm::sin (tip));
+        const auto upper = unit_direction (
+          normalized (rise * libm::cos (tip) + ahead * libm::sin (tip)));
         const auto across = turn (h.facing, -outer, upper, lift);
         const auto back = moved (
           h.pelvis, along (h.up, .30f * u::m) - along (h.facing, .19f * u::m));
@@ -397,12 +405,14 @@ namespace moppe::game {
           moved (h.wrist[i], along (h.facing, .16f * arc (release) * u::m));
       }
       h.relax[i] = mix (walking.relax[i], riding.relax[i], reach);
-      h.elbow_pole[i] = mix (
-        mix (pole (walking.shoulder[i], walking.elbow[i], walking.wrist[i]),
-             right * sign - rise * .5f - forward * .51f,
-             release),
-        pole (riding.shoulder[i], riding.elbow[i], riding.wrist[i]),
-        settle);
+      h.elbow_pole[i] =
+        mix (mix (direction_value (pole (
+                    walking.shoulder[i], walking.elbow[i], walking.wrist[i])),
+                  right * sign - rise * .5f - forward * .51f,
+                  release),
+             direction_value (
+               pole (riding.shoulder[i], riding.elbow[i], riding.wrist[i])),
+             settle);
 
       auto knee = forward + right * (.34f * sign);
       if (cab) {
@@ -432,12 +442,13 @@ namespace moppe::game {
           knee, forward * .62f + rise * .74f + out * (.86f * across), swing);
         h.foot_pitch[i] = -.64f * swing * u::rad;
       }
-      h.knee_pole[i] =
-        mix (mix (pole (walking.hip[i], walking.knee[i], walking.ankle[i]),
-                  knee,
-                  release),
-             pole (riding.hip[i], riding.knee[i], riding.ankle[i]),
-             settle);
+      h.knee_pole[i] = mix (
+        mix (direction_value (
+               pole (walking.hip[i], walking.knee[i], walking.ankle[i])),
+             knee,
+             release),
+        direction_value (pole (riding.hip[i], riding.knee[i], riding.ankle[i])),
+        settle);
     }
 
     auto k = pose_holding (h);
@@ -544,8 +555,8 @@ namespace moppe::game {
       const auto dir = mounting ? stride : -stride;
       const auto travel = velocity (direction_value (dir) *
                                     speed.numerical_value_in (u::m / u::s));
-      walker.heading =
-        unit (yawed (direction_value (walker.heading), yaw * steer));
+      walker.heading = unit_direction (
+        normalized (yawed (direction_value (walker.heading), yaw * steer)));
       const auto gait =
         gait_timing (speed, {}, stride, travel, walker.ground_normal);
       const auto advance =
@@ -587,6 +598,22 @@ namespace moppe::game {
     const bool mounting = mode != Doing::on_foot ();
     m_last = now;
     m_previous = mode;
+    if (!mounting && previous != mode && m_machine && m_walker &&
+        actors.walker) {
+      // F again on the way in: the safe landing may be on the other
+      // side. Finish unwinding from the exact boot and arm positions
+      // before transferring to the simulation's new ground contact.
+      const auto gap =
+        (m_walker->position - actors.walker->position).magnitude ();
+      const auto left =
+        std::min (m_elapsed, std::max (.25f * u::s, m_approach));
+      if (left > seconds_t {})
+        m_return = Return {
+          *m_walker,
+          left,
+          std::max (left, std::min (gap / (3.5f * u::m / u::s), 1.1f * u::s))
+        };
+    }
     if (!mounting)
       m_walker = actors.walker;
     const auto prior = m_machine;
@@ -616,6 +643,8 @@ namespace moppe::game {
     auto walker = *m_walker;
 
     if (prior != m_machine) {
+      m_approaching = mounting;
+      m_return.reset ();
       const auto offset = walker.position - origin;
       if (walker.swimming || walker.runners.equipped () ||
           walker.airborne > .14f * u::s ||
@@ -646,7 +675,13 @@ namespace moppe::game {
         mounting
           ? smoothstep (.05f, .97f, moved)
           : smoothstep (.18f, 3.2f, length (velocity_value (walker.velocity)));
-      m_elapsed += (mounting ? dt : -dt) * (1.f + 1.95f * hurry);
+      // Finish stowing the equipment promptly when the player starts
+      // running. Let the following steps catch up at a natural cadence.
+      const bool stepping = !mounting && m_elapsed < m_approach;
+      auto delta = dt * (1.f + (stepping ? .15f : 1.95f) * hurry);
+      if (!mounting && m_return && m_elapsed <= m_return->remaining)
+        delta *= scalar_value (m_return->remaining / m_return->duration);
+      m_elapsed += mounting ? delta : -delta;
       if (mounting ? m_elapsed >= total + m_approach
                    : m_elapsed <= seconds_t {}) {
         m_machine.reset ();
@@ -658,6 +693,9 @@ namespace moppe::game {
       std::clamp (
         scalar_value ((m_elapsed - m_approach - gear) / duration), 0.f, 1.f) *
       full;
+    m_follow =
+      std::clamp (scalar_value (m_elapsed / (m_approach + total)), 0.f, 1.f) *
+      full;
     if (cab)
       actors.fleet.caddy.door = m_side * door_swing (Gesture { progress });
 
@@ -665,6 +703,8 @@ namespace moppe::game {
     // the local pose with the accelerating bike, not a trailing arm
     // stretched between a stationary body and receding handlebars.
     const auto anchor = mounting ? m_origin : origin;
+    if (m_return)
+      walker = m_return->from;
     auto footing = ground ? walker_footing (*ground, walker) : Footing {};
     footing.origin = anchor;
     walker.position -= anchor.delta_from_zero ();
@@ -680,7 +720,39 @@ namespace moppe::game {
         floor = y_of (ground->on_ground (plan (point))) - y_of (anchor);
       }
       target = at_height (plan (target), floor);
-      approach (walker, target, m_elapsed, m_approach, mounting);
+      approach (walker, target, m_elapsed, m_approach, m_approaching);
+    }
+    if (m_return && m_elapsed < m_return->remaining) {
+      const auto t = 1.f - scalar_value (m_elapsed / m_return->remaining);
+      const auto ease = smoothstep (0.f, 1.f, t);
+      const auto& to = *m_walker;
+      const auto goal = to.position - anchor.delta_from_zero ();
+      const auto change = goal - walker.position;
+      const auto v = velocity (displacement_value (change) /
+                               seconds_value (m_return->duration));
+      // Step round the tail when the only safe landing is across
+      // the machine. Preserve the final walker pose and stride phase.
+      const auto across =
+        dot (position_value (goal), direction_value (riding.right));
+      const auto arc_m = m_side * across < 0.f ? (cab ? 2.71f : 1.19f) : 0.f;
+      walker.position =
+        moved (mix (walker.position, goal, ease),
+               along (riding.forward, -arc_m * arc (ease) * u::m));
+      // The old pivot can pass directly through the reciprocal of
+      // the new heading. Unwind both turns about one fixed bearing.
+      const auto home = m_return->from.heading;
+      const auto yaw = mix (yaw_between (home, walker.heading),
+                            yaw_between (home, to.heading),
+                            ease);
+      walker.heading =
+        unit_direction (normalized (yawed (direction_value (home), yaw)));
+      const auto walk = arc (t) * .85f;
+      walker.velocity = mix (mix (walker.velocity, to.velocity, ease), v, walk);
+      walker.stride_speed = mix (
+        mix (walker.stride_speed, to.stride_speed, ease), v.magnitude (), walk);
+      walker.turn_speed = mix (walker.turn_speed, to.turn_speed, ease);
+      walker.look_aside = mix (walker.look_aside, to.look_aside, ease);
+      walker.look_pitch = mix (walker.look_pitch, to.look_pitch, ease);
     }
     auto walking = pose_avatar (walker, time, basket, footing);
     std::optional<Mat4> shell;
@@ -693,6 +765,86 @@ namespace moppe::game {
     const auto pose = pose_boarding (walking, riding, m_side, progress, cab);
     if (shell && progress > proportion_t {})
       shell = helmet_on_head (pose);
-    figure = BoardingFigure { machine, origin, pose, shell };
+    figure = BoardingFigure { machine, origin, pose,
+                              shell,   m_side, progress >= .48f * full };
+  }
+
+  bool BoardingMotion::follow (FrameCameraReading& camera, bool chase) {
+    using namespace boarding;
+    if (!chase || !m_previous || *m_previous == Doing::on_foot () || !figure) {
+      m_on_foot.reset ();
+      m_around = {};
+      if (chase && m_previous && *m_previous == Doing::on_foot ())
+        m_on_foot = camera;
+      return false;
+    }
+    if (!m_on_foot)
+      return false;
+
+    // Give the driver time to open the door before the roof crosses
+    // the frame. Leave immediately when they set the machine in motion.
+    const auto distance = (figure->origin - m_origin).magnitude ();
+    const auto take_over = smoothstep (.02f, .73f, meters_value (distance));
+    const bool cab = figure->machine == Machine::caddy;
+    const auto roll = Gesture { m_follow }(cab ? .31f : .05f, .98f);
+    // Keep the profile through the leg swing, then pass behind.
+    const auto w =
+      std::max (cab ? roll : roll * (.33f + .67f * roll), take_over);
+    if (w >= 1.f) {
+      m_on_foot.reset ();
+      return false;
+    }
+
+    // Follow an orbit around the machine. Unwrap the yaw so the arc
+    // stays continuous even as the driving camera turns through 180°.
+    const auto& start = *m_on_foot;
+    const auto offset = [] (const FrameCameraReading& c, position_t pivot) {
+      return quantity_cast<isq::displacement> (c.position - pivot) +
+             c.eye_residual;
+    };
+    const auto from = offset (start, m_origin);
+    const auto to = offset (camera, figure->origin);
+    const auto a = displacement (x_of (from), meters_t {}, z_of (from));
+    const auto b = displacement (x_of (to), meters_t {}, z_of (to));
+    if (a.magnitude () < 1.f * u::m || b.magnitude () < 1.f * u::m) {
+      m_on_foot.reset ();
+      return false;
+    }
+    const auto first = direction_of (a);
+    const auto last = direction_of (b);
+    const auto yaw = yaw_between (first, last);
+    m_around =
+      yaw + PI2 * std::round (radians_value (m_around - yaw) / PI2) * u::rad;
+    const auto close = arc (roll) * (1.f - take_over);
+    const auto bearing =
+      unit_direction (yawed (direction_value (first), m_around * w));
+    auto flat = along (bearing, mix (a.magnitude (), b.magnitude (), w));
+    if (cab) {
+      // Stay outside the camper's rear corner while the driver ducks in.
+      const auto projection =
+        a.magnitude () * dot (direction_value (first), direction_value (last));
+      flat += (a - along (last, projection)) * (.33f * close);
+    } else {
+      flat *= 1.f - .215f * close;
+    }
+    const auto height =
+      mix (y_of (from), y_of (to), w) - (cab ? .14f : .30f) * close * u::m;
+    const auto eye = displacement (x_of (flat), height, z_of (flat));
+    const auto anchor = [] (displacement_t point, direction_t sight) {
+      return point + along (sight, point.magnitude ());
+    };
+    const auto focus =
+      mix (anchor (from, start.forward), anchor (to, camera.forward), w);
+    const auto look = focus - eye;
+    if (displacement (x_of (look), meters_t {}, z_of (look)).magnitude () <
+        .1f * u::m)
+      return false;
+    camera.position = moved (figure->origin, eye);
+    camera.eye_residual = eye_residual (figure->origin, eye, camera.position);
+    camera.forward = direction_of (look);
+    camera.view = Mat4::look_at (
+                    Vec3 (), direction_value (camera.forward), Vec3 (0, 1, 0)) *
+                  Mat4::translation (-position_value (camera.position));
+    return true;
   }
 }

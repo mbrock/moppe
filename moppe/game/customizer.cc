@@ -21,7 +21,7 @@ namespace moppe::game {
       }
     };
 
-    constexpr int avatar_rows = 12;
+    constexpr int avatar_rows = 13;
 
     struct PanelLayout {
       Rect panel;
@@ -571,9 +571,10 @@ namespace moppe::game {
     const proportion_t k =
       std::min (1.0f, 7.5f * seconds_value (dt)) * proportion[one];
     const bool portrait = m_tab == Tab::Avatar && (m_row == 1 || m_row == 2 ||
-                                                   m_row == 3 || m_row >= 9);
+                                                   m_row == 3 || m_row >= 10);
+    const bool cloak = m_tab == Tab::Avatar && m_row == 7;
     const bool pack = m_tab == Tab::Avatar && m_row == 6;
-    const bool collar = m_tab == Tab::Avatar && m_row == 7;
+    const bool collar = m_tab == Tab::Avatar && m_row == 8;
     const auto detail = (portrait ? 1.f
                          : collar ? .82f
                          : pack   ? .52f
@@ -581,7 +582,7 @@ namespace moppe::game {
                         proportion[one];
     m_detail += (detail - m_detail) * k.numerical_value_in (one);
     const auto step = (2.1f * seconds_value (dt)) * proportion[one];
-    m_back_view = std::clamp (m_back_view + (pack ? step : -step),
+    m_back_view = std::clamp (m_back_view + (pack || cloak ? step : -step),
                               0.f * proportion[one],
                               1.f * proportion[one]);
     m_tab_blend =
@@ -691,18 +692,21 @@ namespace moppe::game {
         act.avatar_changed = true;
         break;
       case 7:
-        step_style (a.neckerchief);
+        step_style (a.cloak);
         break;
       case 8:
-        step_style (a.physique);
+        step_style (a.neckerchief);
         break;
       case 9:
-        step_style (a.hairstyle);
+        step_style (a.physique);
         break;
       case 10:
-        step_style (a.facial_hair);
+        step_style (a.hairstyle);
         break;
       case 11:
+        step_style (a.facial_hair);
+        break;
+      case 12:
         step_style (a.eyewear);
         break;
       default:
@@ -870,7 +874,7 @@ namespace moppe::game {
     }
 
     if (m_tab == Tab::Avatar) {
-      for (int row : { 0, 7, 8, 9, 10, 11 }) {
+      for (int row : { 0, 7, 8, 9, 10, 11, 12 }) {
         const bool left = stepper_left_rect (l, row).contains (x, y);
         if (left || stepper_right_rect (l, row).contains (x, y)) {
           m_row = row;
@@ -1284,23 +1288,26 @@ namespace moppe::game {
           draw_stepper (
             row, label, names[static_cast<std::size_t> (value) % N], "");
         };
-      choice (7,
+      choice (
+        7, "CLOAK", a.cloak, std::array { "None", "Pine", "Rust", "Saffron" });
+      choice (8,
               "NECKERCHIEF",
               a.neckerchief,
               std::array { "Ember", "Spruce", "Honey", "None" });
-      choice (8,
+      choice (9,
               "BUILD",
               a.physique,
               std::array { "Trail", "Lean", "Broad", "Stocky" });
-      choice (9,
+      choice (10,
               "HAIRSTYLE",
               a.hairstyle,
-              std::array { "Trail cap", "Swept back", "Cropped", "Top knot" });
-      choice (10,
+              std::array {
+                "Trail cap", "Swept back", "Cropped", "Top knot", "Long" });
+      choice (11,
               "FACIAL HAIR",
               a.facial_hair,
               std::array { "Full beard", "Moustache", "Shaven", "Goatee" });
-      choice (11,
+      choice (12,
               "EYEWEAR",
               a.eyewear,
               std::array { "None", "Glasses", "Sunglasses" });

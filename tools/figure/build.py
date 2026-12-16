@@ -312,6 +312,13 @@ def head_model(build):
         return p + UP * .0012 * max(0, 1-(p.x/.025)**2)
 
     def put(name, cage, colour, group="face"):
+        # Dip the back of the cap towards the nape, wrapping the
+        # band and buckle with it. Leave the crown and peak alone.
+        if name in ("cap", "band", "adjuster", "adjuster_buckle"):
+            for p in cage.verts:
+                _, y, z = (p - origin) * 1000
+                t = min(1, max(0, (92-z)/220))
+                p.y -= .028*t*t*(3-2*t)*min(1, max(0, (119-y)/62))
         obj = build.part(name, cage, colour, ["head"], levels=0)
         if name.startswith(("iris.", "pupil.", "glint.")):
             group = "pupils"
@@ -331,7 +338,7 @@ def head_model(build):
             shape(obj, "Bite", [lift_lip(v) for v in cage.verts])
         obj["hiker_group"] = group
         obj.hide_render = group in ("quiff", "crop", "bun", "frames", "lenses",
-                                    "goatee")
+                                    "goatee", "long_hair", "tresses")
         obj.hide_set(obj.hide_render)
         return obj
 
@@ -345,14 +352,29 @@ def head_model(build):
     # The throat tapers from the clavicles to the jaw. Give it a
     # little forward rake and spread the twist over the full length.
     # Leave the lower rings under the shirt when the head lifts.
-    build.part("neck", profile([
+    neck_rows = [
         (1.391, 0, .068, .040, .058), (1.424, 0, .039, .077, .103),
-        (1.460, 0, .022, .078, .101), (1.489, 0, .011, .071, .082),
-        (1.512, 0, .004, .064, .071), (1.534, 0, .005, .057, .065),
-        (1.560, 0, .008, .053, .061), (1.588, 0, .014, .051, .059),
-        (1.616, 0, .018, .055, .061), (1.658, 0, .023, .063, .071),
-    ], 16), "skin", ["chest", "head"], levels=0,
-        blend=lambda p: min(1, max(0, (p.y-1.49)/.126)))
+        (1.460, 0, .022, .080, .098), (1.484, 0, .012, .080, .082),
+        (1.505, 0, .006, .075, .074), (1.523, 0, .004, .068, .073),
+        (1.540, 0, .004, .061, .067), (1.555, 0, .007, .057, .063),
+        (1.575, 0, .011, .054, .060), (1.600, 0, .017, .054, .058),
+        (1.625, 0, .021, .059, .064), (1.658, 0, .023, .063, .071),
+    ]
+    neck = profile(neck_rows, 24)
+    for i, v in enumerate(neck.verts):
+        # Paired muscles run from behind the ears to the notch at the
+        # sternum. Let the hollow between them turn with the throat.
+        _, _, z, _, _ = neck_rows[i//24]
+        t = min(1, max(0, (v.y-1.465)/.164))
+        angle = math.atan2(v.x, v.z-z)
+        distance = abs(angle) - (.18 + 1.32*t)
+        rise = .006 * math.sin(math.pi*t) * math.exp(-(distance/.30)**2)
+        v.x += math.sin(angle) * rise
+        v.z += math.cos(angle) * rise
+        if v.z > z:
+            v.z += .004 * math.exp(-((v.y-1.543)/.016)**2 - (v.x/.013)**2)
+    build.part("neck", neck, "skin", ["chest", "head"], levels=0,
+               blend=lambda p: min(1, max(0, (p.y-1.49)/.126)))
 
     # The nose grows out of the same rings as the cheeks. Gather strips
     # on each side of the bridge and leave the back of the skull coarse.
@@ -461,8 +483,8 @@ def head_model(build):
     # Stagger the planes of the beard over the clean-shaven jaw. The
     # edge rises to the ear, turns under the cheek and dips at the lip.
     beard = section([
-        (-105, 70, 19, 22), (-102, 54, 38, 49), (-96, 38, 55, 71),
-        (-84, 27, 68, 83), (-72, 22, 74, 85),
+        (-105, 74, 19, 23), (-102, 55, 38, 48), (-96, 38, 55, 70),
+        (-84, 28, 67, 82), (-72, 22, 74, 85),
         (-58, 20, 79, 84), (-47, 21, 79, 79)
     ], 32, .82)
     for i, v in enumerate(beard.verts):
@@ -557,13 +579,16 @@ def head_model(build):
                  colour, ref, group, sides)
 
         # Lean the rim back, with an inset concha and a soft lobe.
-        oval("ear."+tag, (85*s, -6, -2), (14, 28, 18), "nose", 10)
-        oval("ear_fold."+tag, (94*s, -5, 1), (6, 17, 11), "skin_shadow")
-        side("helix", [(92, 3, 12, 3, 3), (95, 13, 10, 5, 5),
-                       (96, 17, -4, 5, 6), (97, 11, -14, 4, 5),
-                       (96, -8, -14, 4, 4), (93, -20, -7, 2, 3)],
+        oval("ear."+tag, (87*s, -8, .5), (15, 30, 20), "nose", 10)
+        oval("ear_fold."+tag, (97*s, -7, 2), (6, 19, 12), "skin_shadow")
+        side("helix", [(95, 2, 15, 3, 3), (99, 13, 12, 5, 5),
+                       (101, 19, -3, 5, 6), (101, 11, -15, 5, 5),
+                       (100, -8, -15, 4, 4), (96, -23, -5, 3, 3)],
              "nose", RIGHT)
-        oval("tragus."+tag, (95*s, -10, 8), (5, 7, 6), "nose")
+        side("fold", [(101, 4, 5, 2, 2), (103, 1, -3, 3, 3),
+                      (103, -8, -5, 3, 3), (100, -14, 0, 2, 2)],
+             "nose", RIGHT)
+        oval("tragus."+tag, (99*s, -11, 10), (6, 7, 6), "nose")
         oval("nares."+tag, (11*s, -32, 113), (3.8, 1.5, 4), "lip", 8)
 
         # The upper lid cuts across the iris. Let the brow sit a little
@@ -616,25 +641,31 @@ def head_model(build):
                         (89, 27, 24, 21, 12), (92, 12, 8, 8, 6),
                         (89, -4, 17, 1, 2)], "hair", sides=8)
         side("sweep", [(67, 45, 70, 8, 6), (84, 34, 57, 10, 9),
-                       (96, 30, 21, 13, 9), (99, 29, -11, 8, 7),
-                       (96, 35, -37, 1, 1)], "hair_light")
+                       (91, 28, 21, 10, 7), (94, 29, -11, 8, 5),
+                       (92, 33, -37, 1, 1)], "hair_light")
         # Feathered locks peek out below the band and curl back over
         # the ears. Keep the cropped and tied styles close to the neck.
         side("flick", [(64, 42, 74, 4, 3), (84, 29, 62, 10, 8),
                        (96, 23, 44, 13, 10), (103, 23, 25, 10, 6),
-                       (110, 32, -4, 1, 1)], "hair_light", UP, "cap")
-        side("curl", [(82, 19, 34, 6, 6), (93, 10, 16, 14, 9),
-                      (101, 6, -10, 14, 11), (105, 8, -31, 9, 8),
-                      (113, 15, -56, 1, 1)], "hair", UP, "cap")
-        side("curl_tip", [(91, 13, 24, 2, 2), (101, 6, -1, 6, 6),
-                          (106, 7, -23, 4, 5), (113, 15, -56, .6, 1)],
+                       (106, 27, -4, 1, 1)], "hair_light", UP, "cap")
+        side("curl", [(83, 24, 54, 6, 5), (94, 20, 42, 12, 9),
+                      (97, 19, 24, 10, 9), (101, 24, 7, 6, 5),
+                      (101, 28, -5, 1, 1)], "hair", UP, "cap")
+        side("curl_tip", [(91, 22, 48, 2, 2), (103, 20, 31, 5, 4),
+                          (105, 22, 14, 3, 3), (101, 28, -5, .6, 1)],
              "hair_light", UP, "cap", 5)
-        side("behind_ear", [(74, 16, -41, 11, 7), (86, -14, -40, 23, 12),
-                            (92, -26, -57, 18, 10), (95, -29, -75, 12, 7),
-                            (101, -22, -107, 1, 1)], "hair", UP, "cap")
-        side("nape", [(56, -6, -62, 10, 10), (67, -29, -75, 22, 13),
-                      (70, -50, -88, 18, 10), (76, -60, -101, 11, 6),
-                      (84, -56, -125, 1, 1)], "hair", RIGHT, "cap")
+        side("behind_ear", [(83, 10, -33, 11, 7), (94, -4, -34, 17, 12),
+                            (98, -19, -50, 15, 10), (91, -24, -71, 11, 7),
+                            (86, -15, -90, 2, 1)], "hair", UP, "cap")
+        side("nape", [(77, -9, -38, 8, 8), (85, -27, -42, 12, 9),
+                      (88, -40, -59, 11, 9), (82, -41, -80, 8, 5),
+                      (76, -34, -95, 1, 1)], "hair", UP, "cap")
+        side("wave", [(77, -7, -53, 5, 5), (82, -18, -67, 11, 9),
+                      (86, -26, -83, 10, 6), (77, -21, -103, 7, 5),
+                      (70, -13, -114, 1, 1)], "hair_light", UP, "cap")
+        side("taper", [(61, -22, -61, 8, 8), (72, -45, -64, 13, 10),
+                       (75, -57, -78, 11, 7), (70, -59, -93, 7, 5),
+                       (62, -53, -106, 1, 1)], "hair", RIGHT, "cap")
         for i in range(4):
             path = []
             for t, y, w, depth, radius in [
@@ -700,6 +731,50 @@ def head_model(build):
                        (51, 149, -118, 18, 14), (54, 126, -143, 15, 12),
                        (27, 110, -149, 6, 4)], "hair_light", UP, "bun", 8)
 
+    # A gathered crown, side locks and a band at the nape. Only the
+    # free lengths below the band are visible under a rider's helmet.
+    for s, tag in TAGS:
+        side("lock_back", [(15, 59, 90, 8, 8), (49, 74, 73, 24, 21),
+                           (79, 64, 42, 27, 21), (90, 44, -8, 23, 16),
+                           (74, 39, -65, 24, 15), (39, 45, -101, 19, 13),
+                           (9, 52, -118, 10, 7)], "hair", UP, "long_hair", 8)
+        side("lock_edge", [(31, 68, 87, 4, 3), (64, 66, 65, 12, 9),
+                           (94, 52, 16, 9, 9), (91, 48, -39, 7, 7),
+                           (65, 52, -87, 3, 3)],
+             "hair_light", UP, "long_hair")
+        side("wisp", [(43, 74, 72, 9, 8), (77, 43, 56, 14, 11),
+                      (87, 11, 45, 10, 8), (84, -19, 43, 7, 6),
+                      (89, -43, 35, 4, 4), (87, -64, 25, 1, 1)],
+             "hair", FORWARD, "long_hair")
+    tuft("forelock", [((-59, 60, 82), 10, 11), ((-24, 89, 73), 27, 23),
+                  ((16, 108, 48), 33, 22), ((27, 113, -10), 30, 21),
+                  ((17, 91, -76), 24, 20), ((3, 56, -110), 9, 12)],
+         "hair", RIGHT, "long_hair", 8)
+    tuft("gather", [((0, 60, -79), 39, 36), ((0, 57, -104), 37, 32),
+                    ((0, 56, -125), 25, 24)], "hair", RIGHT, "long_hair", 10)
+    tuft("ribbon", [((0, 56, -109), 35, 31), ((0, 56, -117), 32, 29),
+                    ((0, 56, -128), 28, 27)], "lace", RIGHT, "long_hair", 10)
+
+    # Seven unequal sections fan out from the tie. A vertical bind
+    # axis makes distance along a lock independent of its cross section.
+    # The game transports each section along the simulated curve.
+    for i in range(-3, 4):
+        rows = []
+        fan = i/3
+        reach = 350 - 16*abs(i) + 10*math.sin(4*i)
+        for t, width in [(0, .6), (.07, .82), (.16, 1), (.27, 1.05),
+                         (.4, 1), (.54, 1), (.68, .92), (.79, .84),
+                         (.89, .64), (.97, .35), (1, .05)]:
+            curl = math.sin(9*t+i*1.6)
+            x = fan*(18 + 38*math.sin(t*2.35))
+            x += (10*curl + 6*math.sin(13*t-i)) * t
+            z = -130 + (7 + 7*t)*math.cos(i*2.6+7*t) + fan**2*5
+            w = (18 - 2*abs(i))*width
+            rows.append((origin.y + .001*(56-reach*t), x*.001,
+                         origin.z + .001*z, .001*w, .001*w*1.15))
+        colour = "hair_light" if i in (-2, 1) else "hair"
+        put(f"tail.{i}", profile(reversed(rows), 6), colour, "tresses")
+
     # The clear and tinted pairs share the same rims and temple arms.
     tuft("bridge", [((-12, 9, 114), 3, 3), ((0, 13, 118), 3, 3),
                     ((12, 9, 114), 3, 3)], "ink", UP, "frames")
@@ -721,17 +796,24 @@ def head_model(build):
         put("rivet."+tag, blob(point(s*72, 15, 102), (.004, .003, .002),
                               6, 4), "buckle", "frames")
 
-    put("cap", section([(38, -8, 104, 123), (51, -8, 106, 125),
-                        (90, -11, 103, 117), (115, -14, 78, 91),
-                        (130, -17, 38, 48), (133, -17, 9, 10)],
-                       16, .91), "cap", "cap")
+    crown = section([(38, -8, 104, 123), (51, -8, 106, 125),
+                     (90, -11, 103, 117), (115, -14, 78, 91),
+                     (130, -17, 38, 48), (133, -17, 9, 10)], 16, .91)
+    put("cap", crown, "cap", "cap")
+    # Panel seams follow the curved cap up under the button.
+    for i in (0, 3, 5, 8, 11, 13):
+        path = [(v, .0013, .0013) for v in crown.verts[i::16]]
+        angle = math.tau*i/16
+        put(f"seam.{i}", loft(path, V((math.sin(angle), 0,
+                                      math.cos(angle))), sides=4),
+            "cap_dark", "cap")
     put("band", section([(34, -8, 105, 124), (38, -8, 107, 126),
                          (48, -8, 107, 126), (50, -8, 105, 124)],
                         16, .91), "cap_dark", "cap")
     brim = loft([(point(0, y, z), width / 1000, .005)
                  for y, z, width in [(47, 43, 75), (53, 91, 92),
-                                     (68, 142, 87), (65, 176, 67),
-                                     (62, 187, 42)]], RIGHT, sides=12,
+                                     (61, 142, 87), (65, 176, 67),
+                                     (70, 187, 42)]], RIGHT, sides=12,
                 turn=math.pi/12)
     for v in brim.verts:
         v.y -= 3.1 * v.x**2
@@ -1108,8 +1190,12 @@ def lower_body(build):
         # bellows tongue and crossed laces. Sole matches the IK pivots.
         x = .11*s
         def boot(name, rows, colour):
-            piece(name, profile([(y, x, z, w, d) for y, z, w, d in rows],
-                                16, .64), colour, [foot])
+            # The sole turns up past the last tread. Leave both
+            # contact patches on the ground through the roll.
+            cage = profile([(y, x, z, w, d) for y, z, w, d in rows], 16, .69)
+            for p in cage.verts:
+                p.y += .009 * max(0, (p.z-.134)/.068)**2
+            piece(name, cage, colour, [foot])
 
         boot("sole", [(.003, .054, .061, .141), (.012, .054, .066, .147),
                       (.024, .054, .067, .147)], "sole")
@@ -1133,6 +1219,9 @@ def lower_body(build):
         for i in range(3):
             y, z = .111 + .021*i, .106 - .014*i
             for sign in (-1, 1):
+                piece(f"eyelet.{i}.{sign}",
+                      blob(V((x+sign*.046, y+.005, z-.012)), (.006,)*3, 6, 4),
+                      "buckle", [foot])
                 piece(f"lace.{i}.{sign}", loft([
                     (V((x - sign*.047, y-.011, z-.007)), .005, .005),
                     (V((x, y, z+.012)), .005, .005),
@@ -1149,8 +1238,8 @@ def shirt_model(build):
     shirt = profile([
         (.953, 0, -.004, .201, .163), (.963, 0, -.004, .201, .165),
         (1.015, 0, -.002, .191, .146), (1.038, 0, .002, .181, .136),
-        (1.070, 0, -.003, .183, .138), (1.093, 0, -.006, .172, .125),
-        (1.144, 0, -.008, .170, .120), (1.204, 0, -.005, .178, .128),
+        (1.070, 0, -.002, .183, .138), (1.093, 0, -.003, .174, .131),
+        (1.144, 0, -.004, .172, .128), (1.204, 0, -.003, .178, .130),
         (1.247, 0, .001, .190, .133), (1.309, 0, .005, .207, .146),
         (1.380, 0, .003, .216, .152), (1.430, 0, 0, .222, .144),
         (1.474, 0, -.004, .220, .116), (1.502, 0, -.005, .178, .102),
@@ -1177,7 +1266,7 @@ def shirt_model(build):
             p.z += .010 * tuck * min(1, abs(p.x)/.07)
         elif row > 11 and p.z > 0:
             opening = max(0, 1-abs(p.x)/.088)
-            p.y -= opening * (row-11) * .026
+            p.y -= opening * (row-11) * .021
         elif row in (9, 10, 11) and p.z > .060:
             p.z += .006 * math.exp(-((abs(p.x)-.077)/.046)**2)
     # Turn the hem sharply. The diagonal folds soften over the ribs.
@@ -1186,8 +1275,8 @@ def shirt_model(build):
     part("shirt", shirt, "jacket", trunk, levels=0, sharpness=4)
     # Seat the centre of the placket on the front seam.
     front = [(.998, .155), (1.015, .150), (1.038, .143),
-             (1.070, .139), (1.093, .125), (1.144, .117), (1.204, .128),
-             (1.247, .139), (1.309, .156), (1.380, .161), (1.412, .153)]
+             (1.070, .140), (1.093, .134), (1.144, .129), (1.204, .132),
+             (1.247, .139), (1.309, .156), (1.380, .161), (1.427, .149)]
     part("placket", loft([(V((0, y, z)), .013, .004) for y, z in front],
                          RIGHT, sides=6), "jacket_dark", trunk,
          levels=0, sharpness=4)
@@ -1199,7 +1288,7 @@ def shirt_model(build):
 
     collar = profile([
         (1.476, 0, 0, .110, .094), (1.504, 0, 0, .096, .087),
-        (1.537, 0, -.004, .088, .083), (1.545, 0, -.006, .087, .083),
+        (1.541, 0, -.004, .091, .086), (1.550, 0, -.006, .090, .085),
     ], 16)
     for p in collar.verts:
         p.y -= max(p.y - 1.504, 0) * (p.z - .014)
@@ -1226,7 +1315,7 @@ def shirt_model(build):
         # Wind both faces so the inside shows when the hiker looks down.
         wing = Cage()
         rails = [
-            ((.052, 1.548, .076), (.078, 1.545, .064), (.098, 1.534, .032)),
+            ((.052, 1.553, .076), (.078, 1.550, .064), (.098, 1.538, .032)),
             ((.043, 1.507, .118), (.075, 1.511, .115), (.102, 1.499, .099)),
             ((.034, 1.469, .143), (.064, 1.481, .148), (.099, 1.481, .132)),
             ((.059, 1.439, .156), (.063, 1.429, .160), (.066, 1.440, .156)),
@@ -1245,8 +1334,8 @@ def shirt_model(build):
         part(f"collar_tip.{tag}", wing, "jacket", ["chest"], levels=0)
         part(f"lapel.{tag}", loft([
             (V((s*.061, 1.539, .065)), .009, .006),
-            (V((s*.044, 1.487, .121)), .010, .007),
-            (V((0, 1.411, .155)), .010, .006)
+            (V((s*.044, 1.487, .126)), .011, .007),
+            (V((0, 1.432, .148)), .010, .006)
         ], RIGHT, sides=6), "jacket_dark", ["chest"], levels=0)
 
 
@@ -1328,11 +1417,11 @@ def arms(build):
         # cloth over the deltoid. The bias folds meet the rolled cuff.
         sleeve = profile([
             (y, s*x, 0, w, d) for y, x, w, d in [
-                (1.263, .244, .059, .064),
-                (1.278, .242, .067, .072),
-                (1.302, .239, .061, .070),
-                (1.321, .237, .069, .079),
-                (1.344, .234, .063, .075),
+                (1.282, .244, .059, .064),
+                (1.292, .242, .064, .071),
+                (1.302, .239, .066, .073),
+                (1.321, .237, .067, .076),
+                (1.344, .234, .066, .077),
                 (1.370, .231, .071, .083),
                 (1.399, .228, .072, .092),
                 (1.443, .223, .072, .096),
@@ -1345,46 +1434,55 @@ def arms(build):
             ring = i//12
             if ring >= 7:
                 p.y -= .18*(s*p.x-.21)
-            if 1 <= ring <= 5:
+            if 2 <= ring <= 5:
                 p.y += .14*p.z + (.09 if ring > 3 else -.11)*(s*p.x-.24)
         crease(sleeve, lambda i: i//12 in (2, 4))
         build.part(f"sleeve.{tag}", sleeve, "jacket",
                    ["chest", upper], levels=0, sharpness=5)
-        for index, (h, col) in enumerate(((.158, "jacket_dark"),
-                                           (.180, "jacket"))):
+        for index, (h, col) in enumerate(((.151, "jacket_dark"),
+                                           (.164, "jacket"))):
             cuff = loft([
-                (sh + down * (h-.020), .071, .063),
-                (sh + down * (h-.014), .079, .070),
-                (sh + down * (h+.013), .078, .070),
-                (sh + down * (h+.019), .067, .061),
+                (sh + down * (h-.019), .072, .064),
+                (sh + down * (h-.014), .078+index*.003, .070+index*.002),
+                (sh + down * (h+.013), .077+index*.003, .070+index*.002),
+                (sh + down * (h+.019), .072, .065),
             ], FORWARD, sides=12)
             for p in cuff.verts:
-                p.y += (.17 - index*.20) * p.z + .08 * (s*p.x-.24)
+                p.y += (.10 - index*.07) * p.z + .06 * (s*p.x-.24)
             crease(cuff, lambda i: i//12 == 1)
             piece(f"rolled.{index}", cuff, col, [upper])
+        def palm(length, width=0, curl=0):
+            return wr + along*length + across*width - outward*curl
+
         # Taper from the biceps into the elbow, then from the high
         # outside of the forearm to the two bones at the wrist.
         arm = loft([
             (el - down*.158, .058, .053),
-            (el - down*.094+FORWARD*.005, .061, .055),
+            (el - down*.094+FORWARD*.005, .063, .056),
             (el - down*.049+FORWARD*.004, .055, .049),
-            (el - down*.012-FORWARD*.007, .049, .045),
-            (el + along*.011-FORWARD*.008, .050, .045),
+            (el - down*.012-FORWARD*.007, .051, .045),
+            (el + along*.011-FORWARD*.008, .051, .045),
             (el + along*.045+outward*.003, .056, .050),
             (el + along*.079+outward*.005, .058, .049),
             (el + along*.117+outward*.004, .053, .046),
             (el + along*.175, .044, .038),
             (el + along*.206, .040, .034),
-            (wr - along*.025, .037, .031),
-            (wr, .035, .031),
-            (wr + along*.015, .031, .027),
-            (wr + along*.025, .022, .019),
-            (wr + along*.029, .008, .008),
+            (wr - along*.027, .037, .031),
+            (wr - along*.012, .036, .031),
+            (wr, .035, .030),
+            (palm(.015), .038, .029),
+            (palm(.034, 0, .001), .043, .027),
+            (palm(.055, 0, .002), .048, .026),
+            (palm(.076, 0, .004), .047, .024),
+            (palm(.089, .002, .005), .044, .019),
+            (palm(.096, .003, .006), .037, .013)
         ], FORWARD, sides=12)
         for i, p in enumerate(arm.verts):
             if 5 <= i//12 <= 8:
                 p += along * ((p-el).dot(outward)*.24 + (p-el).dot(across)*.17)
-        piece("arm", arm, "skin", [upper, fore])
+        # A continuous surface across the wrist, even with a bent grip.
+        build.part(f"arm.{tag}", arm, "skin", [upper, fore, hand],
+                   levels=0, sharpness=4)
 
         # An enamel trail shield on the outside of each sleeve.
         right, up = -FORWARD*s, -down
@@ -1420,16 +1518,6 @@ def arms(build):
                                         across, sides=12), col, [fore])
 
         # Curled fingers, stepped knuckles, thenar pad and thumb.
-        def palm(length, width=0, curl=0):
-            return wr + along*length + across*width - outward*curl
-
-        piece("palm", loft([
-            (palm(-.024), .012, .012), (palm(-.015), .029, .023),
-            (palm(-.004), .036, .029), (palm(.017), .041, .030),
-            (palm(.056, 0, .003), .05, .027),
-            (palm(.086, 0, .005), .046, .023),
-            (palm(.096, .006, .011), .037, .017)
-        ], across, sides=10), "skin")
         for i, width in enumerate((.032, .010, -.012, -.033)):
             length = (.073, .08, .074, .059)[i]
             closed = loft([

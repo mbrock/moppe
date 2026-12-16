@@ -1181,6 +1181,25 @@ namespace moppe {
         m_company.prefer (m_customization.avatar.nearest_outfit ());
       }
 
+      // Pinned wardrobe for a take, independent of the outfit palette.
+      if (const char* cloak = moppe::environment ("MOPPE_CLOAK")) {
+        const std::string_view dye = cloak;
+        if (dye == "pine")
+          m_customization.avatar.cloak = Cloak::Pine;
+        else if (dye == "rust")
+          m_customization.avatar.cloak = Cloak::Rust;
+        else if (dye == "saffron")
+          m_customization.avatar.cloak = Cloak::Saffron;
+        else if (dye == "off")
+          m_customization.avatar.cloak = Cloak::None;
+        logic ().m_customization.avatar = m_customization.avatar;
+      }
+      if (const char* hair = moppe::environment ("MOPPE_HAIR");
+          hair && std::string_view (hair) == "long") {
+        m_customization.avatar.hairstyle = HairStyle::Long;
+        logic ().m_customization.avatar = m_customization.avatar;
+      }
+
       const char* cutscene_env = moppe::environment ("MOPPE_CUTSCENE");
       const bool forced_cutscene =
         cutscene_env && (std::string_view (cutscene_env) == "fire" ||

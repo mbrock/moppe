@@ -43,7 +43,8 @@ INFLUENCES = 4
 GROUPS = ("clothes", "harness", "kerchief", "tails", "arms", "legs",
           "boots", "pack", "tabs", "face", "eyes", "pupils",
           "lids", "fingers", "expression", "jaw", "beard", "moustache",
-          "goatee", "cap", "crop", "quiff", "bun", "frames", "lenses", "skates", "skis")
+          "goatee", "cap", "crop", "quiff", "bun", "long_hair", "tresses",
+          "frames", "lenses", "skates", "skis")
 SHAPES = {"lids": "Blink", "fingers": "Grip", "expression": "Focus",
           "jaw": "Bite", "beard": "Bite", "moustache": "Bite", "goatee": "Bite"}
 

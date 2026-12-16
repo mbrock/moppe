@@ -31,6 +31,8 @@ namespace moppe::game {
     position_t origin;
     AvatarSkeleton local;
     std::optional<Mat4> helmet;
+    int side;
+    bool seated;
 
     AvatarSkeleton for_shadow () const;
   };
@@ -43,6 +45,9 @@ namespace moppe::game {
                  play_time_t now,
                  const WorldGround* ground = nullptr,
                  bool basket = false);
+    // Ease round from the previous on-foot view. Return true when
+    // this frame needs to be composed with an adjusted camera.
+    bool follow (FrameCameraReading& camera, bool chase);
     std::optional<BoardingFigure> figure;
 
   private:
@@ -54,6 +59,16 @@ namespace moppe::game {
     seconds_t m_approach {};
     seconds_t m_elapsed {};
     int m_side = 1;
+    bool m_approaching = false;
+    struct Return {
+      WalkerPose from;
+      seconds_t remaining;
+      seconds_t duration;
+    };
+    std::optional<Return> m_return;
+    std::optional<FrameCameraReading> m_on_foot;
+    radians_t m_around {};
+    proportion_t m_follow {};
   };
 }
 

@@ -151,6 +151,8 @@ namespace moppe {
         Swing cloth_pitch {}, cloth_sway {};
         seconds_t idle {};
         proportion_t adjusting_pack {};
+        // Fast recruitment and slow release of postural effort.
+        proportion_t tension {};
         Runners runners {};
       };
 
@@ -309,6 +311,7 @@ namespace moppe {
       Swing m_cloth_pitch {}, m_cloth_sway {};
       seconds_t m_idle {};
       proportion_t m_adjusting_pack {};
+      proportion_t m_tension {};
       Runners m_runners {};
       position_t m_tether;
       meters_t m_tether_shortest {};

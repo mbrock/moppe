@@ -18,9 +18,31 @@ namespace moppe::render {
 
 namespace moppe::game {
   struct AvatarCustomization;
+  struct ClothCollider;
 }
 
 namespace moppe::game::figure {
+  // The machine owns the capsule geometry. Keep it alive for this scope.
+  struct ScopedSeat {
+    explicit ScopedSeat (std::span<const ClothCollider> obstacles,
+                         bool riding = true) noexcept;
+    ~ScopedSeat ();
+    ScopedSeat (const ScopedSeat&) = delete;
+    ScopedSeat& operator= (const ScopedSeat&) = delete;
+
+    std::span<const ClothCollider> obstacles;
+    bool riding;
+
+  private:
+    const ScopedSeat* m_previous;
+  };
+
+  void apply_garments (render::DrawList& dl,
+                       AvatarSkeleton& k,
+                       const AvatarCustomization& style,
+                       std::uint64_t id,
+                       bool headless);
+
   // The hiker, modelled and rigged in models/hiker.blend and exported by
   // tools/figure/export.py to compressed Arrow bundles under
   // data/models/hiker/ plus metadata in hiker_model.hh. Pairs are left then

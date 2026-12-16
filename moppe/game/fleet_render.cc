@@ -104,6 +104,28 @@ namespace moppe::game {
       // The trailer's shadow, behind the tractor's own.
       constexpr meters_t trailer_shadow_radius = 2.4f * u::m;
 
+      void draw_boarding (render::DrawList& dl,
+                          const FleetPoses& fleet,
+                          const BoardingFigure& step,
+                          Outfit outfit) {
+        const auto show = [&] { figure::draw (dl, step.local, outfit); };
+        if (step.machine == Machine::bike) {
+          const auto obstacles = motocross_obstacles (fleet.bike);
+          const figure::ScopedSeat seat (obstacles, step.seated);
+          show ();
+        } else if (step.machine == Machine::caddy) {
+          const auto obstacles = caddy_obstacles (fleet.caddy, step.side);
+          // A closed cab stows the cloak. As soon as the driver is out,
+          // the open door protects the fabric from passing through it.
+          const figure::ScopedSeat seat (
+            std::span (obstacles).first (step.seated ? 0 : obstacles.size ()),
+            false);
+          show ();
+        } else {
+          show ();
+        }
+      }
+
       void draw (const FleetScene& s,
                  Machine machine,
                  const VehiclePose& pose,
@@ -321,7 +343,7 @@ namespace moppe::game {
             scene.dl, *scene.surface, who.boarding->local, pose.position);
         scene.dl.push ();
         scene.dl.translate (pose.position);
-        figure::draw (scene.dl, who.boarding->local, *who.driver);
+        draw_boarding (scene.dl, fleet, *who.boarding, *who.driver);
         scene.dl.pop ();
         if (who.boarding->helmet)
           render_bike_helmet (

@@ -264,6 +264,7 @@ namespace moppe::game {
     meters_t landing_dip = 0.0f * u::m;
     radians_t cloth_pitch {}, cloth_sway {};
     proportion_t adjusting_pack {};
+    proportion_t tension {};
     // The last cap travels from its patch via the picking hand to the
     // basket. The inventory itself transfers on the button press.
     static constexpr seconds_t pick_time = .83f * u::s;

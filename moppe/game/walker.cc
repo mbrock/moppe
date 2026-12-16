@@ -382,7 +382,8 @@ namespace moppe {
                m_strafe,        m_run,     m_jump_request,   m_phase,
                m_stride_speed,  m_facing,  m_turn_speed,     m_turning,
                m_lag,           m_glance,  m_swim,           m_cloth_pitch,
-               m_cloth_sway,    m_idle,    m_adjusting_pack, m_runners };
+               m_cloth_sway,    m_idle,    m_adjusting_pack, m_tension,
+               m_runners };
     }
 
     void Walker::restore (const State& state) {
@@ -405,6 +406,7 @@ namespace moppe {
       m_cloth_sway = state.cloth_sway;
       m_idle = state.idle;
       m_adjusting_pack = state.adjusting_pack;
+      m_tension = state.tension;
       m_runners = state.runners;
     }
 
@@ -586,6 +588,7 @@ namespace moppe {
       m_glance = {};
       m_cloth_pitch = {};
       m_cloth_sway = {};
+      m_tension = {};
       m_idle = {};
       m_adjusting_pack = {};
       m_turn = {};
@@ -851,6 +854,22 @@ namespace moppe {
       const bool still = grounded () && !on_runners () && !under_way &&
                          step_speed < pack::idle_speed &&
                          abs (m_turn_speed) < pack::idle_turn;
+      // Brace for a change in momentum or footing. Let exertion decay
+      // after the feet stop. Derive this from the body, so running into
+      // a wall cannot hold the shoulders up indefinitely.
+      const auto impulse = (velocity () - before).magnitude ();
+      const auto effort =
+        std::clamp (
+          std::max ({ scalar_value (step_speed / run_speed) * .81f,
+                      scalar_value (impulse / (dt * standard_gravity * 1.65f)),
+                      scalar_value (abs (m_turn_speed) / (7.f * u::rad / u::s)),
+                      grounded () ? 0.f : .53f }),
+          0.f,
+          1.f) *
+        proportion[one];
+      const auto tau = effort > m_tension ? .105f * u::s : .79f * u::s;
+      m_tension +=
+        (effort - m_tension) * (1.f - std::exp (-scalar_value (dt / tau)));
       m_idle = still ? m_idle + dt : seconds_t {};
       m_adjusting_pack =
         std::max (pack_adjustment (m_idle),

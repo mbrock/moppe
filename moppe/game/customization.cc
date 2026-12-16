@@ -212,6 +212,7 @@ namespace moppe::game {
     pick (facial_hair);
     pick (eyewear);
     pick (neckerchief);
+    pick (cloak);
     preset = static_cast<std::size_t> (nearest_outfit ());
   }
 
