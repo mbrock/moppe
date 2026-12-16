@@ -111,9 +111,15 @@ namespace moppe::game {
           const bool shown = line.phase == Line::Phase::waiting ||
                              line.phase == Line::Phase::biting ||
                              line.phase == Line::Phase::playing;
-          list.push_back ({ .verb = Verb::tend_line,
-                            .button = Button::use,
-                            .prompted = shown });
+          using M = Affordance::Moment;
+          list.push_back (
+            { .verb = Verb::tend_line,
+              .button = Button::use,
+              .prompted = shown,
+              .object = line.casts,
+              .moment = line.phase == Line::Phase::waiting  ? M::wind
+                        : line.phase == Line::Phase::biting ? M::strike
+                                                            : M::busy });
           return;
         }
 
@@ -149,10 +155,18 @@ namespace moppe::game {
         if (mushroom)
           list.push_back (
             { .verb = Verb::pick, .button = Button::use, .object = *cap });
-        if (supper != Supper::none)
+        if (supper != Supper::none) {
+          using M = Affordance::Moment;
+          const auto step = supper == Supper::turn        ? M::turn
+                            : supper == Supper::frying    ? M::busy
+                            : supper == Supper::eat       ? M::eat
+                            : supper == Supper::eat_burnt ? M::burnt
+                                                          : M::ordinary;
           list.push_back ({ .verb = Verb::cook,
                             .button = Button::use,
-                            .refused = supper == Supper::frying });
+                            .refused = supper == Supper::frying,
+                            .moment = step });
+        }
         if (on_foot) {
           // The camp's prompts, one at a time: a beacon to light, the
           // hammock to lie in or to hang, a fire to light by it.

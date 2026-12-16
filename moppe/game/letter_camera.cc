@@ -12,7 +12,7 @@ namespace moppe::game {
   void MoppeGame::stage_letter () {
     const auto* story = environment ("MOPPE_STORY");
     const auto* walk = environment ("MOPPE_WALK");
-    if (!story || !walk)
+    if (!story || !walk || environment ("MOPPE_WALK_START_ONLY"))
       return;
     const auto name = std::string_view (story);
     const auto stage = std::string_view (walk);

@@ -35,6 +35,9 @@ namespace moppe::game {
       inspect,
       approach,
       hammock,
+      cast_line,
+      skillet,
+      rest,
       pack,
       row,
       back

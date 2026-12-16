@@ -147,6 +147,7 @@ namespace moppe {
       // labelled where it stands. `ago` starts it that long back.
       void start_scan (duration_t ago);
 
+      bool scan_visible () const;
       void draw_scan (render::Renderer& r, const FrameView& frame);
 
       void activate_completed_world (std::unique_ptr<GeneratedWorld> completed);
@@ -439,6 +440,8 @@ namespace moppe {
       struct PointTarget {
         position_t at;
         std::optional<Subject> item;
+        // A short-lived offer on a prop, e.g. a tug on the float.
+        std::optional<Affordance> in_hand;
       };
       struct PointPlay {
         bool enabled = false, reel = false, cruise = false;
@@ -446,9 +449,11 @@ namespace moppe {
         scale_factor_t zoom = 1.f * scale_factor[one];
         int cue = 0;
         position_t cap {}, start {}, subject {};
+        displacement_t shoulder {};
         seconds_t focusing {};
         scale_factor_t magnification = 1.f * scale_factor[one];
         std::optional<FrameCamera> view;
+        std::optional<FrameCameraReading> from_dial;
         points_t x {}, y {}, last_x {}, last_y {};
         seconds_t age {}, last_click = -1.f * u::s, idle {}, stalled {};
         bool fast = false;
@@ -464,6 +469,7 @@ namespace moppe {
         seconds_t blocked {};
         bool braking = false;
         void cancel_route () {
+          from_dial.reset ();
           if (search.pending ())
             search.cancel ();
           path.clear ();
@@ -489,7 +495,11 @@ namespace moppe {
       bool pointer_free () const;
       bool pointing () const;
       std::optional<PointTarget> point_target () const;
+      std::optional<Hud::PromptHit> pointed_prompt () const;
+      void take_offer (const Affordance& offered);
       void point_click ();
+      void use_dial_eye ();
+      bool begin_camp_view (const PointTarget&);
       void point_route ();
       void advance_route ();
       void steer_ride (InputFrame&, seconds_t);

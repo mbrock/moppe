@@ -43,6 +43,9 @@ namespace moppe::game {
     static constexpr seconds_t auto_turn = 5.35f * u::s;
     seconds_t turn_at = auto_turn;
     play_time_t watch_until = play_time (-100.0);
+    // Keep the entire shot on the same side of the cook, even if the
+    // orbit behind it turns while the pan fills the screen.
+    bool watch_from_right = false;
   };
 
   // A sanctuary's beacon (game/places.hh): when it was last lit, and

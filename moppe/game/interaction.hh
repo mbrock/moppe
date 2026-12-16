@@ -23,9 +23,22 @@ namespace moppe::game {
     std::uint32_t site;
     int eggs;
   };
+  struct FishingSpot {
+    position_t bank;
+  };
+  struct Campfire {
+    bool provisions;
+  };
+  struct HungBed {};
   struct Backpack {};
-  using Subject =
-    std::variant<Machine, Specimen, NestBox, HammockSite, Backpack>;
+  using Subject = std::variant<Machine,
+                               Specimen,
+                               NestBox,
+                               HammockSite,
+                               FishingSpot,
+                               Campfire,
+                               HungBed,
+                               Backpack>;
 
   std::string name_of (const Subject& subject);
   position_t anchor_of (position_t at, const Subject& subject);

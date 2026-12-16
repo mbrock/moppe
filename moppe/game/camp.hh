@@ -148,7 +148,9 @@ namespace moppe::game {
 
   // Where a cook standing at `feet` sets a pan on the hearth's stones:
   // on their side of the fire, its handle toward them.
-  Pan pan_set_on (const position_t& hearth, const position_t& feet);
+  Pan pan_set_on (const position_t& hearth,
+                  const position_t& feet,
+                  std::optional<position_t> eye = {});
 
   // A small iron pan at `place`, its handle `yaw` round from +x toward
   // +z, and the mushrooms lying in it as done as `cooked`, beside `fish`

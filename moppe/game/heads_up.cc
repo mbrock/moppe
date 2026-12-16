@@ -63,10 +63,10 @@ namespace moppe::game {
       case Verb::let_go_rope:
         return same ("Let go of " + name);
       case Verb::tend_line:
-        switch (logic.m_fishing.line.phase) {
-        case Line::Phase::waiting:
+        switch (a.moment) {
+        case Affordance::Moment::wind:
           return { "Reel in", "Waiting for a bite" };
-        case Line::Phase::biting:
+        case Affordance::Moment::strike:
           return { "Strike!", "A bite!" };
         default:
           return same ("Reeling it in");
@@ -89,24 +89,25 @@ namespace moppe::game {
           camp.pan.on ? camp.pan.has_fish : logic.m_fishing.creel.kept () > 0;
         const bool eggs =
           camp.pan.on ? camp.pan.eggs > 0 : logic.m_basket.eggs > 0;
-        switch (supper_at_hand (w.session, w.around)) {
-        case Supper::fry:
+        using M = Affordance::Moment;
+        switch (a.moment) {
+        case M::ordinary:
           return fish   ? Words { "Fry the fish", "Fish to fry" }
                  : eggs ? Words { "Fry the eggs", "Eggs to fry" }
                         : Words { "Fry the mushrooms", "Mushrooms to fry" };
-        case Supper::turn:
+        case M::turn:
           return same (fish   ? "Flip the fish"
                        : eggs ? "Shake the pan"
                               : "Toss the mushrooms");
-        case Supper::frying:
+        case M::busy:
           return same (fish   ? "The fish is frying"
                        : eggs ? "The eggs are frying"
                               : "The mushrooms are frying");
-        case Supper::eat:
+        case M::eat:
           return { "Eat", "Supper is ready" };
-        case Supper::eat_burnt:
+        case M::burnt:
           return { "Eat them anyway", "Supper is burnt" };
-        case Supper::none:
+        default:
           break;
         }
         return same ("");
@@ -324,11 +325,10 @@ namespace moppe::game {
         continue;
       std::tie (m_prompts.keyed, m_prompts.unkeyed) = worded (a, w);
       // What will not do, and what goes on by itself, shows no key.
-      const bool keyless =
-        a.refused ||
-        (a.verb == Verb::tend_line &&
-         w.session.logic ().m_fishing.line.phase == Line::Phase::playing);
+      const bool keyless = a.refused || a.moment == Affordance::Moment::busy;
       state.prompt_key = keyless ? std::nullopt : a.button;
+      if (state.prompt_key)
+        state.prompt_act = a;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
       break;
@@ -2208,12 +2208,25 @@ namespace moppe::game {
     }
   }
 
+  std::optional<Hud::PromptHit> HeadsUp::prompt_hit () const {
+    auto hit = hud.prompt_hit ();
+    if (!hit || hud.hidden ())
+      return {};
+    const auto inset = platform::safe_insets ();
+    for (int i : { 0, 2 }) {
+      hit->box[i] += inset.left;
+      hit->box[i + 1] += inset.top;
+    }
+    return hit;
+  }
+
   void HeadsUp::draw (render::Renderer& r,
                       const HudWorld& w,
                       const OpeningDirector& opening,
                       const FrameView& frame) {
     const FrameVisibility& visibility = frame.visibility;
 
+    hud.reset_prompt_hit ();
     // HUD, kept inside the safe area (notch / home indicator).
     dl.clear ();
     text.clear ();

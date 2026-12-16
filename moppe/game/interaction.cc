@@ -22,15 +22,30 @@ namespace moppe::game {
     }
 
     // Only offers the player can actually perform go on the camp page.
-    const char* camp_verb (Affordance::Verb verb) {
+    const char* camp_verb (const Affordance& act) {
       using enum Affordance::Verb;
-      switch (verb) {
+      using M = Affordance::Moment;
+      switch (act.verb) {
+      case tend_line:
+        return act.moment == M::strike ? "Strike!"
+               : act.moment == M::wind ? "Reel in"
+                                       : nullptr;
+      case get_up:
+        return act.button == Button::use ? "Get up" : nullptr;
+      case sit_bench:
+        return "Sit on the bench";
+      case rest_shelter:
+        return "Rest in the shelter";
       case light_fire:
         return "Light a fire";
       case douse_fire:
         return "Put out the fire";
       case cook:
-        return "Cook over the fire";
+        return act.moment == M::eat     ? "Eat supper"
+               : act.moment == M::burnt ? "Eat it anyway"
+               : act.moment == M::turn  ? "Turn the pan"
+               : act.moment == M::busy  ? nullptr
+                                        : "Cook over the fire";
       case hang_hammock:
         return "Hang the hammock";
       case take_down_hammock:
@@ -103,6 +118,23 @@ namespace moppe::game {
         sheet.detail = nest->eggs == 1
                          ? "One egg in the nest"
                          : std::to_string (nest->eggs) + " eggs in the nest";
+      } else if (std::holds_alternative<FishingSpot> (subject)) {
+        sheet.section = "AT THE WATER";
+        sheet.copy = "Leave the bait out until the red float ducks under. "
+                     "Click the float while the fish is biting to strike.";
+        sheet.detail = "E   Strike or reel in";
+      } else if (const auto* fire = std::get_if<Campfire> (&subject)) {
+        sheet.section = "SUPPER";
+        sheet.copy = "Lay a pan on the warm stones. Toss the food when it "
+                     "browns, then take it off the heat before it burns.";
+        sheet.detail = fire->provisions
+                         ? "E   Cook, turn or eat"
+                         : "Bring a fish, eggs or edible mushrooms";
+      } else if (std::holds_alternative<HungBed> (subject)) {
+        sheet.section = "SHELTER";
+        sheet.copy = "Watch the stars from here. The hours hurry by unless "
+                     "you hold S. Get up whenever you like.";
+        sheet.detail = "E   Lie down or get up";
       } else {
         sheet.section = "SHELTER";
         sheet.copy = "A pair of trees with room for a hammock. Walk between "
@@ -122,6 +154,13 @@ namespace moppe::game {
         return WheelAction::egg;
       } else if (std::holds_alternative<HammockSite> (subject)) {
         return WheelAction::hammock;
+      } else if (std::holds_alternative<FishingSpot> (subject)) {
+        return WheelAction::cast_line;
+      } else if (const auto* fire = std::get_if<Campfire> (&subject)) {
+        if (fire->provisions)
+          return WheelAction::skillet;
+      } else if (std::holds_alternative<HungBed> (subject)) {
+        return WheelAction::rest;
       }
       return {};
     }
@@ -144,7 +183,12 @@ namespace moppe::game {
       return first_capital (mushroom_name (cap->kind));
     if (std::holds_alternative<NestBox> (subject))
       return "Nest box";
-    if (std::holds_alternative<HammockSite> (subject))
+    if (std::holds_alternative<FishingSpot> (subject))
+      return "Fishing spot";
+    if (std::holds_alternative<Campfire> (subject))
+      return "Campfire";
+    if (std::holds_alternative<HammockSite> (subject) ||
+        std::holds_alternative<HungBed> (subject))
       return "Hammock";
     return "Backpack";
   }
@@ -154,6 +198,9 @@ namespace moppe::game {
     if (const auto* m = std::get_if<Machine> (&subject))
       return at + quantity_cast<isq::position_vector> (displacement (
                     Vec3 (0, *m == Machine::bike ? .68f : .45f, 0)));
+    if (std::holds_alternative<Campfire> (subject))
+      return at + quantity_cast<isq::position_vector> (
+                    displacement (Vec3 (0, .45f, 0)));
     return at;
   }
 
@@ -221,7 +268,7 @@ namespace moppe::game {
                                               : "Hiking boots";
     pack.winter = winter_gear (session, ground).has_value ();
     for (const auto& action : affordances (session, ground.surface (), &around))
-      if (!action.refused && camp_verb (action.verb) &&
+      if (!action.refused && camp_verb (action) &&
           !(pack.winter && action.verb == Affordance::Verb::mount_pogo))
         pack.actions.push_back (action);
     return pack;
@@ -311,7 +358,10 @@ namespace moppe::game {
           sheet.title = name_of (subject);
           add (use, primary_word (*primary), *primary);
           add (inspect, "Inspect", WheelAction::inspect);
-          add (walk, "Walk", WheelAction::approach);
+          add (walk,
+               std::holds_alternative<FishingSpot> (subject) ? "Walk to bank"
+                                                             : "Walk",
+               WheelAction::approach);
           break;
         case notes:
           sheet = field_notes (subject);
@@ -385,7 +435,7 @@ namespace moppe::game {
           sheet.title = "At hand";
           sheet.copy = pack.contents;
           for (const auto& action : pack.actions)
-            add (act, camp_verb (action.verb));
+            add (act, camp_verb (action));
           break;
         }
         add (back, "Back", WheelAction::back);

@@ -94,6 +94,7 @@ namespace moppe {
       // does it, if it shows one, and the words with a key for it
       // ("Drive the tractor") and without ("Tractor within reach").
       std::optional<Button> prompt_key;
+      std::optional<Affordance> prompt_act;
       const char* prompt_keyed = nullptr;
       const char* prompt_unkeyed = nullptr;
       // Flying it: whether it is low and slow enough to step out.
@@ -311,6 +312,22 @@ namespace moppe {
     class Hud {
     public:
       Hud ();
+      // The exact display rectangle survives a fade. Its action does
+      // not, so a late click cannot reach the ground or the next offer.
+      struct PromptHit {
+        HudBox box;
+        std::optional<Affordance> action;
+        bool contains (points_t x, points_t y) const {
+          return x >= box[0] && y >= box[1] && x <= box[2] && y <= box[3];
+        }
+      };
+      void reset_prompt_hit () {
+        m_prompt_hit.reset ();
+      }
+      std::optional<PromptHit> prompt_hit () const {
+        return m_prompt_hit;
+      }
+
       // Out of line, where Shape is complete.
       ~Hud ();
 
@@ -417,12 +434,12 @@ namespace moppe {
 
       // A centred key-and-action prompt at the bottom of the frame, as
       // used in play; the cinematic reuses it for its ride prompt.
-      void draw_prompt (render::TextList& text,
-                        const std::string& key,
-                        const std::string& action,
-                        opacity_t alpha,
-                        points_t width,
-                        points_t height) const;
+      std::optional<HudBox> draw_prompt (render::TextList& text,
+                                         const std::string& key,
+                                         const std::string& action,
+                                         opacity_t alpha,
+                                         points_t width,
+                                         points_t height) const;
 
       // Hands the host this frame's offers -- the prompts drawn since the
       // last call and what else there was to do -- and learns whether it
@@ -625,6 +642,7 @@ namespace moppe {
         bool live; // grouped so in the last frame
       };
       std::vector<Marker> m_markers;
+      std::optional<PromptHit> m_prompt_hit;
       std::string m_prompt_key;
       std::string m_prompt_action;
       // What this frame offers the player, and whether the host shows it.

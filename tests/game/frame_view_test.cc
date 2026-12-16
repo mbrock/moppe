@@ -1,3 +1,4 @@
+#include <moppe/game/camp.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/walker.hh>
 #include <moppe/map/surface.hh>
@@ -268,6 +269,36 @@ MOPPE_TEST (a_chase_camera_pushed_into_the_pack_keeps_the_shadow_pose) {
   input.reveal_player = false;
   input.selected_camera.position = position (Vec3 (58, 11.4f, 60));
   MOPPE_CHECK (!game::compose_frame_view (input).actors.helmet_camera);
+}
+
+MOPPE_TEST (the_pan_shot_stays_on_the_shoulder_it_started_over) {
+  FrameFixture fixture;
+  auto& session = fixture.running ();
+  auto& state = session.logic ();
+  state.m_doing = game::Doing::on_foot ();
+  const auto feet = position (Vec3 (60, 10, 60));
+  session.walker ().spawn (feet, unit_direction (Vec3 (1, 0, 0)));
+  for (const auto side : { -1.f, 1.f }) {
+    auto input = gameplay_input (fixture);
+    auto& eye = input.selected_camera.position;
+    eye = position (Vec3 (56, 13, 60 + side * 3.f));
+    auto& pan = state.m_camp.pan;
+    pan = game::pan_set_on (position (Vec3 (61.3f, 10, 60)), feet, eye);
+    pan.since = game::play_time (10.);
+    pan.watch_until = game::play_time (22.);
+    for (int i = 0; i <= 45; ++i) {
+      state.m_total_time = game::play_time (10. + i / 30.);
+      const auto view = game::compose_frame_view (input);
+      MOPPE_CHECK ((z_of (view.camera.position) - z_of (feet)) * side >
+                   .20f * u::m);
+      MOPPE_CHECK (!view.actors.helmet_camera || view.actors.over_pan);
+    }
+    // The background orbit is still free to move during the shot.
+    eye = position (Vec3 (56, 13, 60 - side * 3.f));
+    const auto held = game::compose_frame_view (input);
+    MOPPE_CHECK ((z_of (held.camera.position) - z_of (feet)) * side >
+                 .20f * u::m);
+  }
 }
 
 MOPPE_TEST (a_cut_back_to_the_cook_restores_the_whole_figure) {

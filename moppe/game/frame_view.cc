@@ -27,8 +27,11 @@ namespace moppe::game {
       const auto yaw = pan.yaw.numerical_value_in (u::rad) * u::rad;
       const auto out =
         unit_direction (Vec3 (libm::cos (yaw), 0, libm::sin (yaw)));
-      const auto across =
+      // Bend round the near shoulder. Crossing the handle on the way
+      // in would take the eye straight through the cook's rucksack.
+      const auto left =
         unit_direction (Vec3 (-libm::sin (yaw), 0, libm::cos (yaw)));
+      const auto across = pan.watch_from_right ? -left : left;
       const auto up = unit_direction (Vec3 (0, 1, 0));
       const auto room = std::clamp (.96f / ratio, 1.f, 2.45f);
       const auto track = along (out, .295f * u::m) +
@@ -37,7 +40,7 @@ namespace moppe::game {
       const auto lift = 4.f * weight * (1.f - weight);
       const auto start = camera.position - pan.place;
       const auto offset = start * (1.f - weight) + track * (room * weight) +
-                          along (across, .78f * u::m * lift) +
+                          along (across, 1.04f * u::m * lift) +
                           along (up, .37f * u::m * lift);
       const auto eye = pan.place + quantity_cast<isq::position_vector> (offset);
       const auto follow = pan_motion (age, pan.turn_at);

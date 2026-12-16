@@ -333,6 +333,66 @@ namespace moppe {
           outlines.push_back (shell.close ());
           break;
         }
+        case WheelAction::cast_line: {
+          // A striped cork, leaning against the current.
+          add ({ { 1, 5 }, { 2.8f, 11 }, { 4.4f, 10.6f }, { 2.6f, 4.6f } });
+          Pen cork ({ -4, 1 });
+          cork.bend ({ -2, 8 }, { 2, 6 });
+          cork.bend ({ 6, 5 }, { 4, -1.2f });
+          cork.line ({ -4, 1 });
+          outlines.push_back (cork.close ());
+          Pen keel ({ -4, -.6f });
+          keel.bend ({ -4, -5 }, { -2, -5.3f });
+          keel.bend ({ 1, -6 }, { 3.5f, -2.6f });
+          outlines.push_back (keel.close ());
+          Pen wave ({ -13, -3 });
+          wave.bend ({ -13, -8 }, { 0, -8 });
+          wave.bend ({ 12, -8 }, { 13, -3 });
+          wave.bend ({ 13, -9.8f }, { 0, -10 });
+          wave.bend ({ -13, -10 }, { -13, -3 });
+          outlines.push_back (wave.close ());
+          break;
+        }
+        case WheelAction::skillet: {
+          Pen pan ({ -13, -1 });
+          pan.line ({ 5, -1 });
+          pan.line ({ 12, 3 });
+          pan.line ({ 13, .8f });
+          pan.line ({ 5, -3 });
+          pan.bend ({ 4, -8 }, { 1, -8 });
+          pan.line ({ -7, -8 });
+          pan.bend ({ -11, -8 }, { -13, -1 });
+          outlines.push_back (pan.close ());
+          constexpr OutlinePoint tips[] { { -9.f, 9.5f },
+                                          { -4.1f, 12.f },
+                                          { 1.f, 10.25f } };
+          for (const auto [x, h] : tips) {
+            Pen steam ({ x, 1 });
+            steam.bend ({ x - 3, .46f * h }, { x + .2f, h });
+            steam.bend ({ x, .71f * h }, { x + 1, 5 });
+            steam.bend ({ x + 2, 3 }, { x, 1 });
+            outlines.push_back (steam.close ());
+          }
+          break;
+        }
+        case WheelAction::rest: {
+          Pen moon ({ 5, 11 });
+          moon.bend ({ -6, 4 }, { 1, -3 });
+          moon.bend ({ 5, -7 }, { 11, -3 });
+          moon.bend ({ 8, -11 }, { 0, -11 });
+          moon.bend ({ -11, -11 }, { -11, 0 });
+          moon.bend ({ -11, 12 }, { 5, 11 });
+          outlines.push_back (moon.close ());
+          add ({ { 7, 9 },
+                 { 8, 6 },
+                 { 11, 5 },
+                 { 8, 4 },
+                 { 7, 1 },
+                 { 6, 4 },
+                 { 3, 5 },
+                 { 6, 6 } });
+          break;
+        }
         case WheelAction::hammock: {
           Pen sling ({ -12.f, 6.f });
           sling.bend ({ 0.f, -8.7f }, { 12.f, 6.f });
@@ -1515,22 +1575,23 @@ namespace moppe {
         text, points_value (x), points_value (y), line, style, align);
     }
 
-    void Hud::draw_prompt (render::TextList& text,
-                           const std::string& key,
-                           const std::string& action,
-                           opacity_t alpha,
-                           points_t width,
-                           points_t height) const {
-      if (m_hidden || !m_font || !m_shape || alpha <= unseen)
-        return;
+    std::optional<HudBox> Hud::draw_prompt (render::TextList& text,
+                                            const std::string& key,
+                                            const std::string& action,
+                                            opacity_t alpha,
+                                            points_t width,
+                                            points_t height) const {
+      if (m_hidden || !m_font || !m_shape || alpha <= unseen || action.empty ())
+        return {};
       const TextStyle words = prompt_words (alpha);
-      draw_keyed (text,
-                  0.5f * (width - keyed_width (key, action, words)),
-                  height - 54.0f * u::pt,
-                  key,
-                  action,
-                  words,
-                  alpha);
+      const points_t extent = keyed_width (key, action, words);
+      const points_t x = .5f * (width - extent);
+      const auto y = height - 54.f * u::pt;
+      draw_keyed (text, x, y, key, action, words, alpha);
+      return HudBox { x - 7.f * u::pt,
+                      y - 22.f * u::pt,
+                      x + extent + 7.f * u::pt,
+                      y + 11.f * u::pt };
     }
 
     TextStyle Hud::prompt_words (opacity_t alpha) const {
@@ -3057,8 +3118,13 @@ namespace moppe {
 
       const bool wanted = !action.empty ();
       if (wanted) {
-        // A different prompt replaces the old one only once it has faded.
-        if (m_prompt_alpha < 0.05f * opacity[one] ||
+        // A timed gesture needs the whole window to react. Other
+        // changes wait for the previous line to fade.
+        const bool timely =
+          st.prompt_act &&
+          (st.prompt_act->moment == Affordance::Moment::strike ||
+           st.prompt_act->moment == Affordance::Moment::turn);
+        if (timely || m_prompt_alpha < 0.05f * opacity[one] ||
             action == m_prompt_action) {
           m_prompt_key = key;
           m_prompt_action = action;
@@ -3070,13 +3136,20 @@ namespace moppe {
                                  showing ? 7.0f / u::s : 5.0f / u::s,
                                  dt);
       // A host with a button for it shows a keyed prompt itself.
-      if (!m_host_offers || m_prompt_key.empty ())
-        draw_prompt (text,
-                     m_prompt_key,
-                     m_prompt_action,
-                     ease (m_prompt_alpha),
-                     width,
-                     height);
+      if (!m_host_offers || m_prompt_key.empty ()) {
+        const auto bounds = draw_prompt (text,
+                                         m_prompt_key,
+                                         m_prompt_action,
+                                         ease (m_prompt_alpha),
+                                         width,
+                                         height);
+        if (bounds) {
+          const auto press = showing && st.prompt_key && !key.empty ()
+                               ? st.prompt_act
+                               : std::nullopt;
+          m_prompt_hit = PromptHit { *bounds, press };
+        }
+      }
     }
 
     void Hud::offer (const std::string& key, const std::string& action) {
@@ -3286,6 +3359,7 @@ namespace moppe {
                     const HudState& st,
                     points_t width,
                     points_t height) {
+      reset_prompt_hit ();
       const seconds_t raw_dt = std::isfinite (seconds_value (st.frame_time))
                                  ? st.frame_time
                                  : (1.0f / 60.0f) * u::s;

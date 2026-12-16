@@ -101,6 +101,8 @@ namespace moppe::game {
     map_marks (const HudWorld& w, std::span<const WildfireCluster> fires) const;
 
     Hud hud;
+    // The last label drawn in the safe area, in absolute display points.
+    std::optional<Hud::PromptHit> prompt_hit () const;
     MapSheet map;
     // Latest pointer position in display points (for the unfolded map's hover
     // target crosshair and right-click teleport).

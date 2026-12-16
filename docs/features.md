@@ -142,6 +142,14 @@ build, test, and change the code; read this when working on a feature.
   walk. Right-click backs out. WASD takes over on the move.
   Click the hiker or press `I` on foot to open the pack. Check the
   basket, creel, canteen and gear, scan or choose an action at hand.
+  Click open water for a cast. The hiker walks to a bank if needed.
+  Click the float when it dives or click **Strike!** at the bottom.
+  Choose **At hand** in the pack to light a fire. Bring fish, eggs or
+  mushrooms and click the fire for **Cook**. Click the pan to turn the
+  food, then to eat. Click a hung hammock to lie down. Click again to
+  get up. The on-screen prompts for these actions are buttons too.
+  [Try the cast](adventure.md#a-place-to-stand-and-a-place-to-cast)
+  with the staged bank and manual controls.
   **Letters from Signe** offers three little stories to carry with
   or without close-ups. Your actions write the reply. Try
   `tools/record OUT.mp4 cork`, `pan` or `dawn` for the staged films.

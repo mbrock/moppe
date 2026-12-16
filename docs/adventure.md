@@ -31,6 +31,41 @@ require passing another ray through the tree behind the letters.
   actual species and the actions page comes from what is possible here.
   The existing action dispatcher remains responsible for effects.
 
+## A place to stand and a place to cast
+
+Click a patch of open water, then **Cast a line**. The pick ray meets
+the still water surface. The float belongs at that point, while the
+walker's destination is the nearest suitable patch of bank along the
+approach. If already in range, turn and cast from here. If there is no
+dry place in range, there is no fishing offer. The ice and bridge deck
+are still solid ground. The casting check runs again at the bank.
+
+When the float dips, click it or the **Strike!** prompt. The pan and
+hammock also have direct actions. Click the pan to turn the food
+when the time comes, then again to eat. At the hammock click the cloth
+to get up. Clicking the prompt uses the exact Slug bounds drawn for it,
+with the same display insets as the rest of the HUD. A prompt carries
+the action that was painted. The game checks it again on click. An old
+**Strike!** cannot turn into a fresh cast or reel in the next line.
+
+Press **I** or click the hiker, then **At hand**, for such things as
+lighting a fire, filtering water or packing the hammock. Commands on
+this page use the same check. Keyboard and pad shortcuts stay live
+during play. A companion's fire can cook your supper too.
+
+For a capture with the real input path, `MOPPE_WALK_START_ONLY=1`
+uses a walk's starting position and equipment and leaves the controls
+to you. For example, on the default land at 30 fps
+
+```sh
+MOPPE_WALK_START_ONLY=1 MOPPE_POINT=1 MOPPE_WALK_CAMERA=chase \
+  MOPPE_WEATHER=clear tools/record /tmp/perch.mp4 fish \
+  --clock 15.5 --seconds 23 --size 960x540 --control \
+  'wait .32' 'point 505 185' 'wait .48' 'click 505 185' \
+  'wait .92' 'click 601 161' 'wait .3' 'point 505 185' \
+  'wait 13.92' 'click 505 185'
+```
+
 ## One gesture, one steering owner
 
 A tap in the grass is a finite destination. After 190 ms, or seven
@@ -69,6 +104,11 @@ slow `point.route`, `point.detour` and `point.ride` work.
 
 `close_up` rotates the lens and changes focal length around the same eye.
 It solves for a subject beside the dial or, on a tall screen, below it.
+A fire or hammock hidden behind the hiker can also draw the eye over
+one shoulder. A short sweep checks trees and ground along the way.
+When already within reach, the pan or hammock takes the shot from
+that exact eye and focal length. Otherwise the view widens for the walk.
+
 Scene blur follows that subject. The glow of a scan belongs in scene
 lighting. The name, menu and cursor belong in the HUD after the temporal
 resolve and tonemap. They follow projected world points without inheriting

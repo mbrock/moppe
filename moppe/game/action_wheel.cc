@@ -65,6 +65,12 @@ namespace moppe::game {
       return "Inspect";
     case hammock:
       return "Hang";
+    case cast_line:
+      return "Cast here";
+    case skillet:
+      return "Cook";
+    case rest:
+      return "Lie down";
     case pack:
       return "Pack";
     case row:

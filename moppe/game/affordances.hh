@@ -114,6 +114,23 @@ namespace moppe::game {
     Machine machine = Machine::bike;
     std::uint32_t object = 0;
     std::uint64_t peer = 0;
+    // A presented action can outlive a bite, or the moment to toss the
+    // food. Repeating the E binding would silently do something else.
+    enum class Moment : std::uint8_t {
+      ordinary,
+      wind,
+      strike,
+      turn,
+      eat,
+      burnt,
+      busy
+    } moment = Moment::ordinary;
+    bool same_offer (const Affordance& seen) const {
+      return !refused && !seen.refused && verb == seen.verb &&
+             moment == seen.moment && button == seen.button &&
+             machine == seen.machine && object == seen.object &&
+             peer == seen.peer;
+    }
   };
 
   // What can be done here, most pressing first. `around` is the world

@@ -1247,13 +1247,19 @@ namespace moppe::game {
       along (world_up, motion.lift + (.065f * c - .35f * s) * u::m));
   }
 
-  Pan pan_set_on (const position_t& hearth, const position_t& feet) {
+  Pan pan_set_on (const position_t& hearth,
+                  const position_t& feet,
+                  std::optional<position_t> eye) {
     using namespace camp_parts;
     const displacement_t toward = flat (feet - hearth);
     const direction_t way =
       dot_m2 (toward, toward) > 1e-6f * u::m2 ? unit_of (toward) : north;
     Pan pan;
     pan.on = true;
+    if (eye) {
+      const auto right = unit_of (cross (world_up, way));
+      pan.watch_from_right = dot (*eye - hearth, right) > .12f * u::m;
+    }
     pan.place = hearth + shift (along (way, 0.36f * u::m)) +
                 shift (along (world_up, 0.17f * u::m));
     pan.yaw = std::atan2 (direction_value (way)[2], direction_value (way)[0]) *

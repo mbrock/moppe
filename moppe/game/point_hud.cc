@@ -8,12 +8,16 @@ namespace moppe::game {
     auto& p = m_point;
     auto& ui = m_heads_up;
     const auto& wheel = ui.wheel;
-    if (wheel.reading ())
+    if (wheel.reading () || p.from_dial)
       return;
     const bool examining = wheel.sheet () && p.target.has_value ();
     const bool cursor =
       pointing () && p.hovering && !p.orbiting && !ui.using_gamepad;
-    if (!examining && (!pointing () || (!cursor && p.path.empty () && !p.lead)))
+    const auto& line = logic ().m_fishing.line;
+    const bool bite =
+      !examining && line.phase == Line::Phase::biting && !line.from_boat;
+    if (!examining &&
+        (!pointing () || (!cursor && !bite && p.path.empty () && !p.lead)))
       return;
     const Lens lens (camera, r);
     const bool riding = logic ().m_doing.way == Doing::Way::driving;
@@ -21,9 +25,11 @@ namespace moppe::game {
     const bool parked_cursor =
       riding && (p.road || !p.path.empty ()) &&
       hypot (p.x - p.last_x, p.y - p.last_y) < 5.f * u::pt;
-    const auto hit = examining                            ? p.target
-                     : cursor && (!parked_cursor || held) ? point_target ()
-                                                          : std::nullopt;
+    const auto prompt = cursor ? pointed_prompt () : std::nullopt;
+    const auto hit = examining ? p.target
+                     : cursor && !prompt && (!parked_cursor || held)
+                       ? point_target ()
+                       : std::nullopt;
     auto& curves = ui.curves;
     curves.clear ();
     ui.text.clear ();
@@ -51,26 +57,40 @@ namespace moppe::game {
                        opacity_value (alpha) * .62f,
                        .78f);
     };
+    const auto marked = hit && hit->in_hand && !hit->in_hand->refused
+                          ? ui.prompt_hit ()
+                          : std::nullopt;
+    if ((prompt && prompt->action) || marked) {
+      const auto& box = prompt ? prompt->box : marked->box;
+      const auto y = box[3] - 1.f * u::pt;
+      stroke (std::pair { box[0] + 7.f * u::pt, y },
+              std::pair { box[2] - 7.f * u::pt, y },
+              amber,
+              1.33f * u::pt,
+              .91f * opacity[one]);
+    }
     const auto ground = world_ground ();
     // Flat on the hillside at the destination, above the ground only
     // by the width of the chalk. The stroke itself is at display scale.
-    const auto ring = [&] (position_t at, meters_t radius, bool gold) {
-      constexpr int sides = 32;
-      auto prev = lens.project (at);
-      for (int i = 0; i <= sides; ++i) {
-        const auto a = 6.2831853f * i / sides;
-        const auto pt = plan (at) + plan_displacement (radius * std::cos (a),
-                                                       radius * std::sin (a));
-        const auto next = lens.project (ground.on_ground (pt));
-        if (prev && next && i && i % 8)
-          stroke (*prev,
-                  *next,
-                  gold ? amber : cream,
-                  (gold ? 1.74f : 1.12f) * u::pt,
-                  (gold ? 1.f : .86f) * opacity[one]);
-        prev = next;
-      }
-    };
+    const auto ring =
+      [&] (position_t at, meters_t radius, bool gold, bool level = false) {
+        constexpr int sides = 32;
+        auto prev = lens.project (at);
+        for (int i = 0; i <= sides; ++i) {
+          const auto a = 6.2831853f * i / sides;
+          const auto pt = plan (at) + plan_displacement (radius * std::cos (a),
+                                                         radius * std::sin (a));
+          const auto next = lens.project (level ? at_height (pt, y_of (at))
+                                                : ground.on_ground (pt));
+          if (prev && next && i && i % 8)
+            stroke (*prev,
+                    *next,
+                    gold ? amber : cream,
+                    (gold ? 1.74f : 1.12f) * u::pt,
+                    (gold ? 1.f : .86f) * opacity[one]);
+          prev = next;
+        }
+      };
     const auto arrows =
       [&] (plan_position_t tip, plan_direction_t way, opacity_t alpha) {
         const auto& d = plan_value (way);
@@ -151,8 +171,28 @@ namespace moppe::game {
         r.draw_hud_curves (curves);
       return;
     }
-    if (hit && hit->item) {
+    if (bite) {
+      // The float has dipped. Two ripples, on the water plane, show
+      // where to strike even against dark water in a wide view.
+      const auto age = seconds_between (logic ().m_total_time, line.since);
+      const auto phase = scalar_value (fmod (age, .7f * u::s) / (.7f * u::s));
+      ring (line.bobber, (.39f + .38f * phase) * u::m, false, true);
+      ring (line.bobber, (.29f - .09f * phase) * u::m, true, true);
+    }
+    if (hit && hit->in_hand) {
+      if (marked && !bite && hit->in_hand->verb != Affordance::Verb::cook) {
+        using V = Affordance::Verb;
+        ring (hit->at,
+              (hit->in_hand->verb == V::tend_line ? .29f : .38f) * u::m,
+              true,
+              true);
+      }
+    } else if (hit && hit->item) {
       const auto& item = *hit->item;
+      if (std::holds_alternative<FishingSpot> (item)) {
+        ring (hit->at, .24f * u::m, true, true);
+        ring (hit->at, .43f * u::m, false, true);
+      }
       const auto at = examining ? p.subject : anchor_of (hit->at, item);
       if (const auto pt = lens.project (at)) {
         const auto name = name_of (item);
@@ -166,7 +206,7 @@ namespace moppe::game {
         ui.hud.draw_callout (
           curves, ui.text, box, name, "", amber, 1.f * opacity[one]);
       }
-    } else if (hit && !held) {
+    } else if (hit && !held && !bite) {
       const auto road =
         riding ? ground.generated.road_surface ().nearest (plan (hit->at))
                : terrain::RoadSample {};

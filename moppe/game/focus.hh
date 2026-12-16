@@ -12,6 +12,43 @@ namespace moppe::game {
     FrameDepthOfField lens;
   };
 
+  // A near object can be visible on either side of the pack and
+  // hidden right at the focus mark. Only move for an actual overlap.
+  // Choose the side once, to avoid hunting as the hiker breathes.
+  template <class Clear>
+  displacement_t see_past_walker (position_t eye,
+                                  position_t target,
+                                  position_t feet,
+                                  Clear clear) {
+    const auto offset = target - eye;
+    const auto span = length (plan (target) - plan (eye));
+    if (span < 1.f * u::m || length (plan (target) - plan (feet)) > 2.7f * u::m)
+      return {};
+    const auto towards =
+      direction_of (at_height (plan (target), y_of (eye)) - eye);
+    const auto right = quantity_cast<direction> (
+      cross (towards, unit_direction (Vec3 (0, 1, 0))));
+    const auto along_ray = dot (feet - eye, towards);
+    if (along_ray < meters_t {} || along_ray > span ||
+        abs (dot (feet - eye, right)) >= .62f * u::m)
+      return {};
+    const auto elevation =
+      y_of (eye) + (y_of (target) - y_of (eye)) *
+                     (along_ray / span).numerical_value_in (one);
+    if (elevation > y_of (feet) + 1.94f * u::m ||
+        elevation < y_of (feet) - .08f * u::m)
+      return {};
+    const auto reach = std::min (span, 7.6f * u::m);
+    const auto forward = offset * scalar_value (.32f * reach / span);
+    for (auto side : { 1.f, -1.f, .58f, -.58f }) {
+      const auto delta = forward + along (right, (.52f * side) * reach);
+      const auto at = eye + quantity_cast<isq::position_vector> (delta);
+      if (clear (eye, at) && clear (at, target))
+        return delta;
+    }
+    return {};
+  }
+
   // Rotate about the optical centre and change focal length. Never pull
   // the camera through a wall to get a closer look. Solve yaw and pitch
   // for an off-axis subject so that the dial has a place beside it (or

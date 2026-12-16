@@ -659,7 +659,10 @@ namespace moppe {
       }
 
       m_trunk_field.focus (session ().subject_position ());
-      static const char* walk_script = moppe::environment ("MOPPE_WALK");
+      static const char* walk_script =
+        moppe::environment ("MOPPE_WALK_START_ONLY")
+          ? nullptr
+          : moppe::environment ("MOPPE_WALK");
       // A walk script drives (the bump script drives the jeep too, and
       // boat-fish the boat), or else the demo autopilot (demo_pilot.hh).
       // The winter starts only position the walker. Exercise the
@@ -838,6 +841,9 @@ namespace moppe {
 
       if (session ().orbit && logic ().m_cam_mode == CAM_CHASE)
         session ().camera ().keep_clear (m_trunk_field);
+      // The hammock draws the eye from the original shot each tick.
+      if (m_point.from_dial && logic ().m_camp.resting)
+        use_dial_eye ();
       m_capture_camera.override_camera (session (), world_ground (), dt);
       // Whichever camera is in use keeps to the subject's side of the
       // water, under it with a diver and over it otherwise.
@@ -1010,6 +1016,9 @@ namespace moppe {
       case WheelAction::approach:
       case WheelAction::pack:
       case WheelAction::hammock:
+      case WheelAction::cast_line:
+      case WheelAction::skillet:
+      case WheelAction::rest:
       case WheelAction::row:
       case WheelAction::resume:
       case WheelAction::controls:

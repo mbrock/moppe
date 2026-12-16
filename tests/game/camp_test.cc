@@ -5,9 +5,12 @@
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/box3d_vec.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <tests/test.hh>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -517,4 +520,105 @@ MOPPE_TEST (camp_fishing_and_mushrooms_guard_degenerate_inputs) {
                         std::numeric_limits<float>::quiet_NaN () * u::m,
                         camp_test_level)
       .empty ());
+}
+
+MOPPE_TEST (an_aimed_cast_checks_the_stand_and_hits_the_chosen_patch) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  terrain::WaterSheets water (surface.domain ());
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
+                     terrain::surface_elevation_point (2.f * u::m));
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.water_level = 1.f * u::m;
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  session.walker ().spawn (position (Vec3 (123, 3, 190)),
+                           unit_direction (Vec3 (0, 0, 1)));
+  Surroundings around { .world = &world, .surface = &surface, .water = &water };
+  const auto free = water_ahead (session, around);
+  MOPPE_CHECK (free.has_value ());
+  MOPPE_CHECK (z_of (free->aim) == 190.f * u::m + longest_cast);
+  // Behind the angler, too close and out of reach.
+  for (const auto z : { 183.f, 193.f, 203.f }) {
+    around.cast_aim = position (Vec3 (123, 2, z));
+    MOPPE_CHECK (!water_ahead (session, around));
+  }
+  around.cast_aim = position (Vec3 (123.2f, -5, 197.75f));
+  mov::attach_floors (surface, [] (plan_position_t) {
+    return terrain::surface_elevation_point (2.1f * u::m);
+  });
+  const bool through_deck = water_ahead (session, around).has_value ();
+  mov::attach_floors (surface, {});
+  MOPPE_CHECK (!through_deck);
+  cast (session, around);
+  auto& state = session.logic ();
+  auto& line = state.m_fishing.line;
+  MOPPE_CHECK (line.phase == Line::Phase::casting);
+  MOPPE_CHECK (x_of (line.aim) == 123.2f * u::m);
+  MOPPE_CHECK (z_of (line.aim) == 197.75f * u::m);
+  MOPPE_CHECK (y_of (line.aim) == 2.f * u::m);
+
+  const auto act = [&] {
+    for (const auto& a : affordances (session, surface, &around))
+      if (a.verb == Affordance::Verb::tend_line)
+        return a;
+    return Affordance {};
+  };
+  using M = Affordance::Moment;
+  MOPPE_CHECK (act ().moment == M::busy);
+  line.phase = Line::Phase::waiting;
+  const auto wind = act ();
+  MOPPE_CHECK (wind.moment == M::wind);
+  line.phase = Line::Phase::biting;
+  const auto strike = act ();
+  MOPPE_CHECK (strike.moment == M::strike && !strike.same_offer (wind));
+  ++line.casts;
+  MOPPE_CHECK (!act ().same_offer (strike));
+}
+
+MOPPE_TEST (the_bait_and_the_cursor_use_the_same_refined_riverbed) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    128, 128, spatial_extent_in_metres (Vec3 (2048, 0, 2048))));
+  auto& land = spatial::get<terrain::surface_elevation> (surface);
+  std::ranges::fill (land, terrain::surface_elevation_point (50.f * u::m));
+  spatial::get<terrain::surface_elevation> (
+    surface[terrain::TerrainIndex { 32, 32 }]) =
+    terrain::surface_elevation_point (57.f * u::m);
+  map::rebuild_geometry (surface);
+  const auto aim = position (Vec3 (513, 0, 513));
+  terrain::TileRefinementParameters params;
+  params.steps = terrain::iteration_count (1);
+  terrain::FineTerrainCache cache (surface.domain (), land, params);
+  cache.prime_around (plan (aim), 0);
+  cache.wait_idle ();
+  // Put the water exactly between the two decisions so the result
+  // depends on the bed, independent of the direction of refinement.
+  const auto coarse = mov::ground_under (surface, aim);
+  const auto refined =
+    meters_t (cache.sample_height (plan (aim)).value ().delta_from_zero ());
+  const auto level = .5f * (coarse + refined) + fishing_depth;
+  terrain::WaterSheets water (surface.domain ());
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
+                     terrain::surface_elevation_point (level));
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (2048, 60, 2048));
+  world.water_level = 1.f * u::m;
+  world.resolution = 128;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  session.walker ().spawn (position (Vec3 (513, 58, 505)),
+                           unit_direction (Vec3 (0, 0, 1)));
+  const Surroundings around {
+    .world = &world, .surface = &surface, .water = &water, .cast_aim = aim
+  };
+  const auto before = water_ahead (session, around);
+  mov::attach_refinement (surface, &cache);
+  const auto after = water_ahead (session, around);
+  mov::attach_refinement (surface, nullptr);
+  MOPPE_CHECK (abs (refined - coarse) > .01f * u::m);
+  MOPPE_CHECK (before.has_value () != after.has_value ());
+  MOPPE_CHECK (after.has_value () == (level - refined >= fishing_depth));
 }

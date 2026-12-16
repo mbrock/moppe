@@ -133,7 +133,7 @@ namespace moppe {
                .route_place_names = m_route_place_names,
                .home_base = m_home_base_position,
                .sky = m_sky.sky (),
-               .scan = &m_scan.current (),
+               .scan = scan_visible () ? &m_scan.current () : nullptr,
                .point_scan = point_view () ? &m_scan : nullptr,
                .wildfire = &m_wildfire,
                .fire_truck = &logic ().m_equip.fire_truck,

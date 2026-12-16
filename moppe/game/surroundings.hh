@@ -58,6 +58,8 @@ namespace moppe::game {
     // The other players as drawn now, and the leading clock when known.
     std::span<const CompanionSnapshot> companions;
     std::optional<clock_time_t> companion_clock;
+    // A single, directed cast from the bank. Empty for free fishing.
+    std::optional<position_t> cast_aim;
   };
 
   // Lying in the hammock the hours run forty times as fast: one goes by

@@ -229,11 +229,10 @@ namespace moppe {
       {
         MOPPE_PROFILE_ZONE ("frame.hud");
         m_scan.clear_tags ();
-        if (m_scan.current ().showing (logic ().m_total_time) &&
-            frame.visibility.game_hud && !m_heads_up.hud.hidden () &&
-            !m_heads_up.wheel.open () && !m_heads_up.map.open () &&
-            !m_heads_up.multiplayer_open && !m_phone.open () &&
-            !m_terminal.open () && !m_customizer.open () &&
+        if (scan_visible () && frame.visibility.game_hud &&
+            !m_heads_up.hud.hidden () && !m_heads_up.wheel.open () &&
+            !m_heads_up.map.open () && !m_heads_up.multiplayer_open &&
+            !m_phone.open () && !m_terminal.open () && !m_customizer.open () &&
             logic ().m_doing == Doing::on_foot ())
           draw_scan (r, frame);
         m_heads_up.draw (r, hud_world (), m_opening, frame);

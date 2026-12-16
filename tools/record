@@ -88,6 +88,10 @@
 #   --sheet         also write OUTPUT.png, a contact sheet of the video
 #   --window        record the game's own window rather than a hidden one
 #
+# MOPPE_WALK_START_ONLY=1 keeps a scripted walk's starting place and
+# equipment while leaving the actual walk to --control. Combine with
+# MOPPE_POINT=1 MOPPE_WALK_CAMERA=chase to try 'click X Y' in points.
+#
 # MOPPE_VIDEO_HEIGHT asks for more lines than the window has points, which
 # a 2x display can give: MOPPE_VIDEO_HEIGHT=1080 with --size 1232x693 is
 # 1080p on a laptop, and MOPPE_VIDEO_HEIGHT=1920 with --size 486x864 a

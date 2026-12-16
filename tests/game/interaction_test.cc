@@ -165,3 +165,79 @@ MOPPE_TEST (letters_can_be_read_pocketed_and_reopened_without_stale_answers) {
   answer (0);
   MOPPE_CHECK (play.outcome ()->kind == Decision::file);
 }
+
+MOPPE_TEST (the_campsite_dial_depends_on_the_object_and_whats_in_the_pack) {
+  using namespace game;
+  Interaction play;
+  play.show (Campfire { false });
+  MOPPE_CHECK (play.current ()->form == ActionSheet::Form::notes);
+  MOPPE_CHECK (play.current ()->options.front ().label == "Walk over");
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::walk);
+
+  play.show (Campfire { true });
+  const auto cook = play.current ();
+  MOPPE_CHECK (cook->form == ActionSheet::Form::dial);
+  MOPPE_CHECK (cook->options.front ().icon.kind == WheelAction::skillet);
+  play.show (HungBed {});
+  MOPPE_CHECK (!play.answer (cook, 0));
+  MOPPE_CHECK (play.current ()->options.front ().icon.kind ==
+               WheelAction::rest);
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::use);
+
+  play.show (FishingSpot { position (Vec3 (15, 2, 11)) });
+  const auto cast = play.current ();
+  MOPPE_CHECK (cast->options.front ().icon.kind == WheelAction::cast_line);
+  MOPPE_CHECK (cast->options[2].label == "Walk to bank");
+  MOPPE_CHECK (play.answer (cast, 1));
+  MOPPE_CHECK (play.current ()->detail.find ("Strike") != std::string::npos);
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::use);
+}
+
+MOPPE_TEST (the_pack_remembers_the_moment_it_was_opened) {
+  using namespace game;
+  using V = Affordance::Verb;
+  using M = Affordance::Moment;
+  Interaction play;
+  Pack held;
+  held.actions.push_back (
+    { .verb = V::cook, .button = Button::use, .moment = M::turn });
+  play.show (Backpack {}, held);
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.current ()->options.front ().label == "Turn the pan");
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  const auto turn = play.outcome ()->act;
+  MOPPE_CHECK (turn.same_offer (held.actions.front ()));
+  auto next = turn;
+  next.moment = M::eat;
+  MOPPE_CHECK (!next.same_offer (turn));
+  next.moment = M::burnt;
+  MOPPE_CHECK (!next.same_offer (turn));
+  next = turn;
+  next.refused = true;
+  MOPPE_CHECK (!next.same_offer (turn));
+}
+
+MOPPE_TEST (the_lens_only_leans_around_a_blocked_subject_with_a_clear_sweep) {
+  const auto eye = position (Vec3 (31007, 15, 52000));
+  const auto target = position (Vec3 (31007, 10.48f, 52007));
+  const auto feet = position (Vec3 (31007, 10, 52005.7f));
+  const auto clear = [] (auto, auto) { return true; };
+  const auto move = game::see_past_walker (eye, target, feet, clear);
+  MOPPE_CHECK (move.magnitude () > 1.f * u::m);
+  const auto other =
+    game::see_past_walker (eye, target, feet, [&] (position_t, position_t to) {
+      return x_of (to) >= x_of (eye);
+    });
+  MOPPE_CHECK (x_of (move) * x_of (other) < 0.f * u::m2);
+  const auto blocked =
+    game::see_past_walker (eye, target, feet, [&] (position_t, position_t to) {
+      return z_of (to) < z_of (target);
+    });
+  MOPPE_CHECK (blocked.magnitude () == meters_t {});
+  const auto aside = position (Vec3 (31008, 10, 52005.7f));
+  MOPPE_CHECK (game::see_past_walker (eye, target, aside, clear).magnitude () ==
+               meters_t {});
+}

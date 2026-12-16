@@ -238,7 +238,7 @@ namespace moppe::game {
                                                  around.water,
                                                  next,
                                                  seconds_into_play (now));
-        if (level - ground_at (around, next) > 0.2f * u::m &&
+        if (level - mov::ground_under (*around.surface, next) > 0.2f * u::m &&
             plan_distance (next, line.stand) < longest_cast + 2.5f * u::m)
           line.bobber = at_height (plan (next), level);
       }
@@ -772,15 +772,16 @@ namespace moppe::game {
     }
     const auto sheets = around.water;
     const meters_t sea = around.world->water_level;
-    for (meters_t reach = longest_cast; reach >= shortest_cast;
-         reach -= 0.5f * u::m) {
-      const position_t spot = shift (from->at, along (*ahead, reach));
-      const meters_t ground = ground_at (around, spot);
+    const auto at_spot = [&] (position_t spot) -> std::optional<FishingWater> {
+      // Aim and casts must agree at the shore. In a refined patch the
+      // water covers the local bed, not the coarse cell beneath it.
+      // This also keeps the float off bridge decks.
+      const meters_t ground = mov::ground_under (*around.surface, spot);
       const meters_t level =
         still_water_at (*around.world, *around.surface, sheets, spot);
       if (level - ground < fishing_depth ||
           mov::on_frozen_ice (*around.surface, spot))
-        continue;
+        return std::nullopt;
       const position_t at = at_height (plan (spot), level);
       FishingWater found { .aim = at, .upland = level > sea + 150.0f * u::m };
       const position_t where = at_height (plan (at), 0.0f * u::m);
@@ -796,7 +797,22 @@ namespace moppe::game {
       else
         found.waters = Waters::sea;
       return found;
+    };
+    if (around.cast_aim && session.logic ().m_doing == Doing::on_foot ()) {
+      const auto target = *around.cast_aim;
+      const auto distance = length (plan (target) - plan (from->at));
+      if (distance < shortest_cast || distance > longest_cast)
+        return {};
+      const auto level = at_height (plan (target), y_of (from->at));
+      const auto towards = direction_of (level - from->at);
+      if (dot (*ahead, towards).numerical_value_in (one) < .99f)
+        return {};
+      return at_spot (target);
     }
+    for (meters_t reach = longest_cast; reach >= shortest_cast;
+         reach -= 0.5f * u::m)
+      if (auto water = at_spot (shift (from->at, along (*ahead, reach))))
+        return water;
     return std::nullopt;
   }
 
@@ -954,7 +970,8 @@ namespace moppe::game {
     case Supper::fry: {
       // A pan set on the fire's stones.
       Pan pan = pan_set_on (*fire_at_hand (session, around),
-                            session.walker ().position ());
+                            session.walker ().position (),
+                            session.camera ().position ());
       pan.since = now;
       pan.watch_until = now + 12.0 * si::second;
       pan.next_steam = now + 1.0 * si::second;
