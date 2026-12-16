@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Watch a Moppe edit and record a separate, local microphone commentary.
+
+  tools/reel-feedback film/road.toml
+  tools/reel-feedback --replay build/road/feedback/PASS
+"""
+import argparse
+from base64 import b64decode
+from datetime import datetime
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import tomllib
+import wave
+import webbrowser
+
+from reel_feedback import RATE, check_event, dump, replay
+
+TOOLS = Path(__file__).resolve().parent
+ROOT = TOOLS.parent
+
+
+class Review:
+  def __init__(self, room):
+    self.lock = threading.Lock()
+    self.data = room.data
+    self.seq = self.samples = 0
+    self.state = "recording"
+    self.message = ""
+    self.id = datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(4)
+    self.folder = room.work / "feedback" / self.id
+    self.folder.mkdir(mode=0o700, parents=True)
+    (self.folder / "films").mkdir()
+    # Reel replaces its outputs atomically. Keep this cut even after
+    # another edit replaces the filename in the screening room.
+    for name in room.movies:
+      src = room.work / name
+      dest = self.folder / "films" / name
+      try:
+        os.link(src, dest)
+      except OSError:
+        shutil.copyfile(src, dest)
+    dump(self.folder / "edit.json", self.data)
+    self.file = (self.folder / "mic.wav").open("wb")
+    self.wav = wave.open(self.file, "wb")
+    self.wav.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+    self.wav.writeframes(b"")
+    self.file.flush()
+    self.events = (self.folder / "events.jsonl").open("w", encoding="utf-8")
+    print("New pass", self.folder, flush=True)
+
+  def status(self):
+    return dict(id=self.id, state=self.state, next=self.seq,
+                samples=self.samples, message=self.message)
+
+  def receive(self, body):
+    with self.lock:
+      if body["seq"] < self.seq:
+        return self.status()  # A retry after a lost acknowledgement.
+      if (self.state != "recording" or body["seq"] != self.seq or
+          body["offset"] != self.samples):
+        raise ValueError("unexpected recording offset")
+      audio = b64decode(body["audio"], validate=True)
+      if len(audio) % 2:
+        raise ValueError("truncated microphone sample")
+      events = [check_event(e, self.data) for e in body["events"]]
+      if not self.seq and not events:
+        raise ValueError("missing initial position")
+      self.wav.writeframes(audio)
+      self.file.flush()
+      self.samples += len(audio) // 2
+      for event in events:
+        self.events.write(json.dumps(event, ensure_ascii=False) + "\n")
+      self.events.flush()
+      self.seq += 1
+      if body.get("finish"):
+        self.wav.close()
+        self.file.close()
+        self.events.close()
+        self.state = "rendering"
+        print("Saved", self.id, self.samples / RATE, "seconds", flush=True)
+        threading.Thread(target=self.render, daemon=True).start()
+      return self.status()
+
+  def render(self):
+    try:
+      replay(self.folder)
+      self.state = "ready"
+      print("Ready", self.folder, flush=True)
+    except Exception as error:
+      self.message = "Saved the mic and timing. Replay export failed."
+      self.state = "error"
+      print(self.id, error, file=sys.stderr, flush=True)
+
+
+def byte_range(value, size):
+  if not value:
+    return 0, size
+  match = re.fullmatch(r"bytes=(\d*)-(\d*)", value)
+  if not match or not any(match.groups()):
+    raise ValueError("invalid range")
+  first, last = match.groups()
+  if first:
+    start = int(first)
+    stop = min(size, int(last) + 1) if last else size
+  else:
+    start, stop = max(0, size - int(last)), size
+  if start >= stop:
+    raise ValueError("range outside file")
+  return start, stop
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+  def log_message(self, *args):
+    pass  # The session URL is private.
+
+  def route(self):
+    room = self.server
+    if self.headers.get("Host") != room.address:
+      return None
+    if not self.path.startswith(room.prefix):
+      return None
+    return self.path[len(room.prefix):]
+
+  def headers_for(self, mime, size):
+    self.send_header("Content-Type", mime)
+    self.send_header("Content-Length", str(size))
+    self.send_header("Cache-Control", "no-store")
+    self.send_header("Referrer-Policy", "no-referrer")
+    self.send_header("Permissions-Policy", "camera=(), microphone=(self)")
+    self.send_header("Content-Security-Policy",
+                     "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                     "media-src 'self' blob:; img-src 'self' data:; "
+                     "frame-ancestors 'none'; "
+                     "base-uri 'none'; form-action 'none'")
+    self.send_header("X-Content-Type-Options", "nosniff")
+    self.end_headers()
+
+  def reply(self, body):
+    bits = json.dumps(body).encode()
+    self.send_response(200)
+    self.headers_for("application/json", len(bits))
+    if self.command != "HEAD":
+      self.wfile.write(bits)
+
+  def stream(self, path, mime):
+    with path.open("rb") as f:
+      size = os.fstat(f.fileno()).st_size
+      requested = self.headers.get("Range")
+      try:
+        first, stop = byte_range(requested, size)
+      except ValueError:
+        self.send_response(416)
+        self.send_header("Content-Range", f"bytes */{size}")
+        self.end_headers()
+        return
+      self.send_response(206 if requested else 200)
+      self.send_header("Accept-Ranges", "bytes")
+      if requested:
+        self.send_header("Content-Range", f"bytes {first}-{stop-1}/{size}")
+      self.headers_for(mime, stop - first)
+      if self.command == "HEAD":
+        return
+      f.seek(first)
+      remaining = stop - first
+      while remaining:
+        block = f.read(min(remaining, 256 * 1024))
+        if not block:
+          break
+        self.wfile.write(block)
+        remaining -= len(block)
+
+  def do_GET(self):
+    path = self.route()
+    room = self.server
+    try:
+      if path == "edit":
+        print("Screening room opened", flush=True)
+        return self.reply(room.data)
+      if path in room.assets:
+        return self.stream(*room.assets[path])
+      if path and "/" in path:
+        name, what = path.split("/", 1)
+        review = room.sessions.get(name)
+        if review and what == "status":
+          return self.reply(review.status())
+        if review and review.state != "recording":
+          formats = {"mic.wav": "audio/wav", "replay.mp4": "video/mp4",
+                     "index.json": "application/json"}
+          if what in formats and (review.folder / what).is_file():
+            return self.stream(review.folder / what, formats[what])
+      self.send_error(404)
+    except (BrokenPipeError, ConnectionResetError):
+      pass  # Browsers cancel byte ranges on a seek.
+
+  do_HEAD = do_GET
+
+  def do_POST(self):
+    room = self.server
+    path = self.route()
+    if (not path or self.headers.get("Origin") != "http://" + room.address or
+        self.headers.get_content_type() != "application/json"):
+      return self.send_error(403)
+    try:
+      size = int(self.headers["Content-Length"])
+      if size < 2 or size > 1024 * 1024:
+        return self.send_error(413)
+      body = json.loads(self.rfile.read(size))
+      if path == "start":
+        review = Review(room)
+        room.sessions[review.id] = review
+        return self.reply(review.status())
+      if path in room.sessions:
+        return self.reply(room.sessions[path].receive(body))
+      self.send_error(404)
+    except (KeyError, ValueError, TypeError):
+      self.send_error(400)
+    except OSError as error:
+      print(error, file=sys.stderr)
+      self.send_error(500)
+
+
+def screening(work, data, port=0):
+  room = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+  room.address = f"127.0.0.1:{room.server_port}"
+  room.prefix = "/" + secrets.token_urlsafe(24) + "/"
+  room.work, room.data, room.sessions = work, data, {}
+  room.movies = {f[key] for f in data["films"] for key in ("wide", "tall")}
+  room.assets = {
+    "": (TOOLS / "reel-feedback.html", "text/html; charset=utf-8"),
+    "player.js": (TOOLS / "reel-feedback.js", "text/javascript"),
+    "mic.js": (TOOLS / "reel-mic.js", "text/javascript"),
+    "type.ttf": (ROOT / "fonts/Geomini-SemiBold.ttf", "font/ttf"),
+  }
+  for name in room.movies:
+    if name != Path(name).name:
+      raise ValueError("movie names must be local")
+    room.assets[name] = (work / name, "video/mp4")
+  return room
+
+
+def main():
+  ap = argparse.ArgumentParser(description=__doc__,
+                               formatter_class=argparse.RawTextHelpFormatter)
+  ap.add_argument("book", nargs="?", type=Path)
+  ap.add_argument("--work", type=Path)
+  ap.add_argument("--port", type=int, default=0)
+  ap.add_argument("--no-open", action="store_true")
+  ap.add_argument("--replay", type=Path, help="rebuild a saved reaction")
+  args = ap.parse_args()
+  if args.replay:
+    replay(args.replay)
+    return
+  if not args.book:
+    ap.error("supply a reel TOML file")
+  work = (args.work or ROOT / "build" / args.book.stem).resolve()
+  book = tomllib.loads(args.book.read_text())
+  data = runpy.run_path(str(TOOLS / "reel"))["review_data"](work, book)
+  with screening(work, data, args.port) as room:
+    url = "http://" + room.address + room.prefix
+    print(url, flush=True)
+    if not args.no_open:
+      if sys.platform == "darwin" and Path("/Applications/Google Chrome.app").exists():
+        subprocess.run(["open", "-a", "Google Chrome", url], check=True)
+      else:
+        webbrowser.open(url)
+    try:
+      room.serve_forever()
+    except KeyboardInterrupt:
+      pass
+
+
+if __name__ == "__main__":
+  main()

@@ -5,6 +5,7 @@
   tools/reel film/adventure.toml --layout tall --takes point
   tools/reel film/adventure.toml --cut day --sheet
   tools/reel film/adventure.toml --review
+  tools/reel-feedback film/road.toml
 """
 import argparse
 import json
@@ -242,8 +243,8 @@ def assemble(work, videos, layout, shots, options, brand):
   print(f"{output}  {seconds:g} s", flush=True)
 
 
-def review(work, book):
-  """Make a local review page with a single scrubber for both layouts."""
+def review_data(work, book):
+  """Use the same frame and source map for playback and spoken notes."""
   films = []
   for cut, settings in book["cut"].items():
     files = {layout: work / f"{cut}-{layout}.mp4" for layout in SIZES}
@@ -257,13 +258,18 @@ def review(work, book):
       at += count
     for layout, path in files.items():
       check_video(path, layout, at)
-    films.append(dict(title=settings.get("title", cut), frames=at,
+    films.append(dict(cut=cut, title=settings.get("title", cut), frames=at,
                       shots=edits, wide=files["wide"].name,
                       tall=files["tall"].name))
   if not films:
     raise ValueError(f"no finished pairs in {work}")
+  return dict(fps=FPS, films=films)
+
+
+def review(work, book):
+  """Make a local review page with a single scrubber for both layouts."""
   template = (ROOT / "tools/reel-review.html").read_text()
-  data = json.dumps(dict(fps=FPS, films=films)).replace("<", "\\u003c")
+  data = json.dumps(review_data(work, book)).replace("<", "\\u003c")
   path = work / "review.html"
   path.write_text(template.replace("/* REELS */", data))
   print(path)

@@ -188,4 +188,50 @@ can move a tree, alter a route or shift a bite. Check the first new takes
 on other machines. The recorder and review controls are independent of
 the earlier [vertical film](../film/README.md) and site trailer.
 
+## Talk over a cut
+
+Run `tools/reel-feedback film/road.toml` on the computer with the films
+and microphone. This opens a local commentary room in Chrome on a Mac.
+The plain `--review` page still works offline without a server. Leave
+the terminal running until the replay finishes. The dependencies are
+Python 3.11 or newer, FFmpeg and ffprobe.
+
+1. Pick a cut and Landscape, Portrait or Compare. **Check mic** is an
+   optional 15-second level check. Allow microphone access in the browser.
+   The input selector lists devices after permission. Headphones help
+   keep the music out of the microphone. The slider changes film volume.
+2. Click **Record & play** and talk. **Space** pauses only the picture and
+   music. **J** and **L** seek five seconds, arrows step a frame, **F**
+   toggles full screen and **M** drops a bookmark. Scrub or change cuts
+   as often as you like. A red timer shows how long the mic has been on.
+3. Click **Finish & save**, then **Watch reaction** or **Listen to mic**.
+   The mic stops automatically 30 seconds after the film ends, or after
+   a 30-minute pass. **New pass** keeps the old one.
+
+The server listens on loopback with a private URL. It never requests a
+camera or desktop capture. It saves uncompressed 48 kHz mono audio in
+half-second chunks. There is no speech recognition. Each pass gets a
+private directory under `build/road/feedback/`. With `--work DIR`, passes
+go into `DIR/feedback/`. Keep personal recordings out of distribution
+archives.
+
+- `mic.wav` is the isolated microphone. The browser requests echo
+  cancellation and leaves automatic gain and noise suppression off.
+- `events.jsonl` records microphone sample offsets, frame numbers, cuts,
+  views and transport changes. `index.json` lists the moments worth
+  jumping to, including the original take and its source frame.
+- `edit.json` and `films/` preserve the edit as reviewed. Local hard links
+  keep the old files when `tools/reel` replaces its exports.
+- `replay.mp4` pairs the mic with the movie frames the player presented.
+  A pause holds a still. A rewind goes back through the same footage.
+  The player controls and the rest of the desktop stay out of the movie.
+  The film's original soundtrack stays on the separate source videos.
+
+To rebuild a replay, including after an interrupted pass, run
+`tools/reel-feedback --replay build/road/feedback/PASS` with the saved
+directory. A closed tab can lose the last unsent chunk. Use
+`--no-open` to print the local URL and `--port N` to choose a port.
+Run `python3 tools/reel_feedback_test.py` to check the recorder and
+replay with generated frames and no microphone.
+
 Run `python3 tools/reel_test.py` to check the editor without opening a game.
