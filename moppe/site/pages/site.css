@@ -83,6 +83,18 @@ footer { margin-top: 90px; border-top: 1px solid var(--rule) }
   cursor: pointer;
 }
 .lighting[hidden] { display: none }
+.hero .worlds {
+  margin-top: .35em;
+  font-size: clamp(14px, 1.15vw, 18px);
+  color: var(--paper);
+  text-shadow: 0 1px 5px #07160f;
+}
+.worlds a { white-space: nowrap; text-decoration: underline }
+.worlds a:hover { color: var(--sun) }
+@media (max-width: 425px) {
+  .worlds span { display: none }
+  .worlds a { display: block }
+}
 .lighting input {
   appearance: none;
   cursor: inherit;
@@ -145,7 +157,40 @@ video { display: block; width: 100%; max-height: 80svh; aspect-ratio: 16/9 }
 }
 .features img { margin-bottom: .6em }
 small { display: block; font-size: 16px; color: #58675d; font-weight: normal }
-#download .features a { border-top: 1px solid var(--rule); padding-top: 16px }
+#download .row a { white-space: nowrap }
+#download .features {
+  display: grid;
+  grid-auto-flow: row;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#download .features a {
+  border-top: 1px solid var(--rule);
+  padding-top: 16px;
+  margin: 0;
+}
+.download-help {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75em 1.5em;
+  margin-top: 32px;
+  color: #435c4c;
+  font-size: 16px;
+}
+@media (max-width: 1000px) {
+  #download .features { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@media (max-width: 530px) {
+  #download .row h2 { font-size: min(9vw, 32px) }
+  #download .features { grid-template-columns: 1fr; font-size: 19px }
+  #download .features a {
+    display: flex;
+    align-items: baseline;
+    gap: .4em;
+    flex-wrap: wrap;
+  }
+  #download .features small { font-size: 15px; margin-left: auto }
+}
 
 .library, .reader { margin-top: 60px; overflow-wrap: anywhere }
 .library { max-width: 1040px }
