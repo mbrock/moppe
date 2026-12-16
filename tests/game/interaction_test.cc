@@ -1,7 +1,9 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/focus.hh>
+#include <moppe/game/hud.hh>
 #include <moppe/game/interaction.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
@@ -338,8 +340,8 @@ MOPPE_TEST (the_second_tree_is_a_live_question_owned_by_the_first) {
   MOPPE_CHECK (play.tie (next, 1));
   MOPPE_CHECK (!play.trees () && !play.tie (next, 0));
   MOPPE_CHECK (play.outcome ()->kind == Decision::hang);
-  MOPPE_CHECK (same_hammock_trees (play.outcome ()->hammock,
-                                   birch.partners[1].site));
+  MOPPE_CHECK (
+    same_hammock_trees (play.outcome ()->hammock, birch.partners[1].site));
 }
 
 MOPPE_TEST (the_lens_only_leans_around_a_blocked_subject_with_a_clear_sweep) {
@@ -362,6 +364,46 @@ MOPPE_TEST (the_lens_only_leans_around_a_blocked_subject_with_a_clear_sweep) {
   const auto aside = position (Vec3 (31008, 10, 52005.7f));
   MOPPE_CHECK (game::see_past_walker (eye, target, aside, clear).magnitude () ==
                meters_t {});
+}
+
+MOPPE_TEST (portrait_directions_leave_the_fingerpost_in_view) {
+  using namespace game;
+  test::RecordingRenderer renderer;
+  Hud hud;
+  hud.load (renderer);
+  auto guide = std::make_shared<Directions> ();
+  auto road = std::make_shared<PostedRoute> ();
+  road->name = "Aspkrog";
+  road->line.points = { plan_position (0, 0), plan_position (360, 0) };
+  road->sections.emplace_back (
+    terrain::WayTier::Highway, false, false, false, true);
+  guide->ways.assign (7, road); // A full page, including More and Back.
+  guide->riding = true;
+  Interaction play;
+  play.show (Signpost { 7, guide });
+  for (int page = 0; page < 2; ++page) {
+    ActionWheel wheel;
+    wheel.offer (play.current ());
+    for (auto h : { 640.f, 768.f, 844.f }) {
+      const auto w = h * 9.f / 16.f;
+      render::DrawList dl;
+      render::TextList text;
+      render::CurveList curves;
+      hud.draw_sheet (dl, text, curves, w * u::pt, h * u::pt, wheel);
+      MOPPE_CHECK (!dl.vertices ().empty ());
+      for (const auto& v : dl.vertices ())
+        if (v.color.a > 127) // The soft shadow may extend past the page.
+          MOPPE_CHECK (v.py >= 0.f && v.py < .61f * h);
+      // Check the painted rows still own their taps after fitting.
+      int rows = 0;
+      for (int y = 0; y < h; ++y)
+        if (hud.sheet_point (wheel, .5f * w * u::pt, y * u::pt, true) &&
+            wheel.index () == rows)
+          ++rows;
+      MOPPE_CHECK (rows == int (play.current ()->options.size ()));
+    }
+    MOPPE_CHECK (play.answer (play.current (), 0));
+  }
 }
 
 MOPPE_TEST (fingerpost_offers_only_an_unbroken_road_to_the_rider) {

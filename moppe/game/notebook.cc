@@ -274,6 +274,13 @@ namespace moppe::game {
                            : sheet.options.at (wheel.index ()).board.get ();
     const bool post =
       !sheet.options.empty () && sheet.options.front ().board != nullptr;
+    const bool pack = sheet.form == ActionSheet::Form::pack;
+    const bool portrait = h > w;
+    // The portrait close-up puts the fingerpost at 67% of frame height.
+    // Leave the boards in view while paging through the routes. Reclaim
+    // empty copy lines before reducing the size of the type and tap areas.
+    const bool above_sign = portrait && !pack && (post || sketch);
+    const bool compact = above_sign && post;
 
     SlugMetrics metrics (*m_font);
     ui::Rect plate {};
@@ -287,7 +294,7 @@ namespace moppe::game {
     constexpr auto width = 34.8 * ch;
     const auto paint = [&] (const auto& message) {
       const auto body =
-        ui::column (.43 * ln,
+        ui::column ((compact ? .16 : .43) * ln,
                     ui::row (.31 * ch,
                              ui::grow_width (header),
                              Plate { plate,
@@ -299,7 +306,8 @@ namespace moppe::game {
                     ui::column (.153 * ln, std::move (buttons)));
       const auto layout = ui::border (
         metal,
-        ui::padding (ui::Insets::symmetric (1.93 * ch, .96 * ln), body),
+        ui::padding (
+          ui::Insets::symmetric (1.93 * ch, (compact ? .56 : .96) * ln), body),
         .088 * ch);
       ui::Frame scratch;
       ui::Context context { metrics, scratch, {}, {}, {} };
@@ -314,17 +322,16 @@ namespace moppe::game {
                              ui::text ("YOUR REPLY", ui::fg (rust) | ui::faint),
                              ui::text (sheet.reply, ui::fg (ink))));
     const auto height = frame.size.h;
-    const bool pack = sheet.form == ActionSheet::Form::pack;
-    const bool portrait = h > w;
     const auto available = (portrait ? .89f : pack ? .53f : .45f) * w;
+    const auto room = (above_sign ? .54f : .871f) * h;
     const auto scale =
       std::min ({ 1.27f,
                   scalar_value (available / (float (width.count ()) * cell)),
-                  scalar_value ((.871f * h) / (float (height.count ()) * line)),
+                  scalar_value (room / (float (height.count ()) * line)),
                   scalar_value (h / (493.f * u::pt)) });
     Paper page { {}, {}, scale * scale_factor[one] };
     const auto cx = (pack || portrait ? .5f : .706f) * w;
-    const auto cy = (!pack && portrait ? .37f : .49f) * h;
+    const auto cy = (above_sign ? .324f : !pack && portrait ? .37f : .49f) * h;
     const auto extent = page.down (height);
     page.x = cx - .5f * page.across (width);
     page.y = std::max (.054f * h, cy - .5f * extent);

@@ -116,12 +116,13 @@ namespace moppe::game {
     input.hide_hud = true;
     input.reveal_player = true;
     const auto shot = m_letters.shot ();
+    const bool tall = input.aspect < 1.f * aspect_ratio[one];
     switch (shot) {
     case bank: {
       const auto w = phase (2.43f * u::s);
       run (track.at (
              (-7.f + 1.8f * w) * u::m, (2.3f - .8f * w) * u::m, 4.f * u::m),
-           track.at ({}, .86f * u::m, 1.7f * u::m),
+           track.at ({}, .86f * u::m, (tall ? .87f : 1.7f) * u::m),
            35.f * u::deg,
            4.f * u::pt);
       break;
@@ -169,8 +170,15 @@ namespace moppe::game {
       const auto splash = fish_in_water (line, now);
       const auto end =
         quantity_cast<isq::displacement> (splash - walker.position ());
-      run (track.at (
-             (8.82f - 3.09f * w) * u::m, (1.7f - .87f * w) * u::m, 3.4f * u::m),
+      // Across a phone the full line won't fit broadside. Look back
+      // along it from the water, with the splash below the angler.
+      const auto eye = tall ? track.at (1.55f * u::m,
+                                        (4.5f - 2.45f * w) * u::m,
+                                        (14.2f - 5.3f * w) * u::m)
+                            : track.at ((8.82f - 3.09f * w) * u::m,
+                                        (1.7f - .87f * w) * u::m,
+                                        3.4f * u::m);
+      run (eye,
            end * .48f + track.at ({}, 1.13f * u::m, {}),
            (48.f + 7.f * w) * u::deg,
            5.f * u::pt);

@@ -261,10 +261,15 @@ case $scene in
           MOPPE_DEMO_ROAD=850 MOPPE_CLOCK=15.3
     : "${seconds:=23}"
     if [[ ${#control[@]} -eq 0 ]]; then
-      # Same perspective about the centre, independent of the window size.
+      # Preserve the aim about the centre until the initial 180 pt
+      # deflection would leave the window. Fit the full drag on phones.
       sweep_point () {
         awk -v w="${size%x*}" -v h="${size#*x}" -v x="$1" -v y="$2" \
-          'BEGIN { printf "%.3f %.3f", w/2+(x-480)*h/540, y*h/540 }'
+          'BEGIN {
+            scale = h/540
+            if (180*scale > .45*w) scale = .45*w/180
+            printf "%.3f %.3f", w/2+(x-480)*scale, y*h/540
+          }'
       }
       control=('wait 4.5' "press $(sweep_point 660 154)"
         'wait .5' "point $(sweep_point 635 138)"
