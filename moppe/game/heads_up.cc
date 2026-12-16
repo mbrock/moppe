@@ -298,16 +298,13 @@ namespace moppe::game {
         const auto& line = a.verb == Verb::leave_ferry   ? *w.around.ferry
                            : a.verb == Verb::leave_train ? *w.around.rail
                                                          : w.bus;
-        const auto pose = line.bus_at (logic.m_bus, bus_time (logic));
         const auto stops = line.stops ();
-        if (!pose || stops.empty ())
+        if (a.object >= stops.size ())
           return same ("Get off");
-        if (pose->at_stop && *pose->at_stop < stops.size ())
-          return same ("Get off at " + stops[*pose->at_stop].name);
-        if (pose->next_stop >= stops.size ())
-          return same ("Get off");
-        const std::string next = stops[pose->next_stop].name;
-        if (logic.m_bus_alight)
+        const auto& next = stops[a.object].name;
+        if (a.moment == Affordance::Moment::step_down)
+          return same ("Get off at " + next);
+        if (a.moment == Affordance::Moment::stay_on)
           return { "Stay on", "Getting off at " + next };
         return { "Get off at " + next, "Next stop: " + next };
       }
