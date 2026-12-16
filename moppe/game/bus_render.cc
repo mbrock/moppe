@@ -1,6 +1,7 @@
 #include <moppe/game/bus_render.hh>
 
 #include <moppe/game/bus_model.hh>
+#include <moppe/game/figure.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/gfx/mat4.hh>
@@ -490,35 +491,40 @@ namespace moppe::game {
         if (rider.bus == k && rider.seen)
           seated[std::min<std::size_t> (rider.seat, seated.size () - 1)] =
             &rider;
+      // Like the player, stream each posed vertex once. Expanding one
+      // driver to triangle soup twice (now and previous) consumed over
+      // 13 MiB of the 16 MiB frame arena on a passing Caddy.
+      // Reserve a block of body slots for each coach. Seat numbers keep
+      // their motion history even when an earlier passenger gets off.
+      const auto slot = 0x80000000u + static_cast<std::uint32_t> (k) * 16;
+      const auto clock = seconds_between (now, play_time (0));
       m_occupants.clear ();
-      render_car (
-        renderer,
-        m_occupants,
-        car,
-        { .driver = show_riders,
-          .passenger = show_riders && seated[0] != nullptr,
-          .driver_outfit = Outfit::green_jacket,
-          .passenger_outfit =
-            seated[0] ? seated[0]->outfit : Outfit::blue_jacket,
-          .passenger_avatar = seated[0] ? seated[0]->avatar : nullptr,
-          .passenger_headless = seated[0] && seated[0]->headless,
-          .passenger_body = seated[0] ? seated[0]->body : BodyPose {} },
-        id,
-        bus_car (),
-        m_bus);
+      {
+        const figure::ScopedStream driver (renderer, slot, clock);
+        render_car (
+          renderer,
+          m_occupants,
+          car,
+          { .driver = show_riders, .driver_outfit = Outfit::green_jacket },
+          id,
+          bus_car (),
+          m_bus);
+      }
       if (show_riders)
-        for (std::size_t s = 1; s < seated.size (); ++s)
-          if (seated[s])
+        for (std::uint32_t s = 0; s < seated.size (); ++s)
+          if (const auto* rider = seated[s]) {
+            const figure::ScopedStream passenger (
+              renderer, slot + 1 + s, clock);
             seat_car_passenger (m_occupants,
                                 car,
                                 bus_car (s),
-                                seated[s]->outfit,
-                                seated[s]->avatar,
-                                seated[s]->headless,
+                                rider->outfit,
+                                rider->avatar,
+                                rider->headless,
                                 {},
-                                seated[s]->body);
-      // Each bus owns its occupants' motion history as buses enter or
-      // leave view. The walker's vertices keep their own correspondence.
+                                rider->body);
+          }
+      // Renderers without indexed deformation still get a complete list.
       if (!m_occupants.empty ())
         renderer.draw_list (m_occupants, id);
       // Its doors, folding out about their hinges at a stop.

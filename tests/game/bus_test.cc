@@ -698,6 +698,56 @@ MOPPE_TEST (torus_frame_projection_round_trips_across_seams) {
   MOPPE_CHECK (abs (z_of (delta) - (-50.0f * u::m)) < 1e-3f * u::m);
 }
 
+MOPPE_TEST (bus_riders_keep_indexed_streams_and_seat_history) {
+  struct Seats : test::RecordingRenderer {
+    std::vector<std::uint64_t> ids;
+    std::size_t expanded = 0;
+    bool indexed = true;
+
+    bool draw_deformed (const render::DeformedMesh& mesh,
+                        std::uint64_t id) override {
+      MOPPE_CHECK (!mesh.runs.empty ());
+      MOPPE_CHECK (mesh.vertices.size () < mesh.indices.size ());
+      MOPPE_CHECK (id != 0);
+      ids.push_back (id);
+      return indexed;
+    }
+    void draw_list (const render::DrawList& dl, std::uint64_t) override {
+      expanded += dl.vertices ().size ();
+    }
+  } r;
+
+  BusStop first, second;
+  first.name = "A";
+  second.name = "B";
+  second.along = 400.f * u::m;
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  const BusLine line (bus_test_loop (), { first, second }, period);
+  const auto now = play_time (42.5);
+  MOPPE_CHECK (line.buses () > 0);
+  const auto camera = line.where (now).front ().position;
+  BusView view;
+  view.rebuild (r, line, period);
+  const BusRider riders[] = { { .seat = 0 }, { .seat = 5 } };
+  view.draw (r, line, now, camera, 0xb05000, riders);
+  MOPPE_CHECK (r.expanded == 0);
+  MOPPE_CHECK (r.ids.size () == line.buses () + 2);
+  const auto ids = r.ids;
+  for (const auto id : ids)
+    MOPPE_CHECK (std::count (ids.begin (), ids.end (), id) == 1);
+
+  r.ids.clear ();
+  view.draw (r, line, now, camera, 0xb05000, std::span (riders).last (1));
+  MOPPE_CHECK (r.ids.size () + 1 == ids.size ());
+  MOPPE_CHECK (r.ids[0] == ids[0]);
+  MOPPE_CHECK (r.ids[1] == ids[2]);
+  MOPPE_CHECK (r.expanded == 0);
+
+  r.indexed = false;
+  view.draw (r, line, now, camera, 0xb05000, {});
+  MOPPE_CHECK (r.expanded > 0);
+}
+
 MOPPE_TEST (bus_at_matches_where_and_headless_bus_rider_omits_head) {
   BusStop first, second;
   first.name = "A";
