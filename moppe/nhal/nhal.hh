@@ -19,11 +19,13 @@
 #include <moppe/nhal/reflection.hh>
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -244,6 +246,17 @@ namespace moppe::nhal {
     bool indices_count_from_first = true;
   };
 
+  // A nonblocking snapshot between frames, for hosts that schedule their
+  // own work. The queue timeline measures execution, independent of when
+  // images reach the display. next_slot identifies the allocator that a
+  // successful begin_frame will reuse, never a swapchain image index.
+  struct FrameProgress {
+    std::uint64_t submitted = 0;
+    std::uint64_t completed = 0;
+    std::uint32_t next_slot = 0;
+    std::uint64_t reuse_after = 0;
+  };
+
   // A slice of the frame's upload arena: CPU-writable, GPU-readable until
   // the frame completes.
   struct Transient {
@@ -368,6 +381,20 @@ namespace moppe::nhal {
     }
 
     // -- a frame ------------------------------------------------------
+    // Optional on devices without a host-visible timeline. begin_frame
+    // retains its own safety check even if a host observes this first.
+    virtual std::optional<FrameProgress> frame_progress () const {
+      return std::nullopt;
+    }
+
+    // Park a host with no other ready work until a submitted frame
+    // completes or its input deadline arrives. A timeout is ordinary.
+    // Available on the same devices as frame_progress.
+    virtual bool wait_for_frame (std::uint64_t,
+                                 std::chrono::milliseconds) const {
+      return false;
+    }
+
     // Waits for the frame slot and the next drawable. False means there
     // is nothing to draw into this time (a minimized window, say).
     virtual bool begin_frame () = 0;

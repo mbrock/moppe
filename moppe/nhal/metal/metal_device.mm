@@ -474,6 +474,24 @@ namespace moppe::nhal {
           m_layer.drawableSize = CGSizeMake (width, height);
       }
 
+      std::optional<FrameProgress> frame_progress () const override {
+        const auto next = m_submitted + 1;
+        return FrameProgress {
+          m_submitted,
+          m_event.signaledValue,
+          static_cast<std::uint32_t> (m_submitted % frames_in_flight),
+          next > frames_in_flight ? next - frames_in_flight : 0
+        };
+      }
+
+      bool wait_for_frame (std::uint64_t serial,
+                           std::chrono::milliseconds timeout) const override {
+        return serial <= m_event.signaledValue ||
+               (timeout.count () > 0 &&
+                [m_event waitUntilSignaledValue:serial
+                                      timeoutMS:timeout.count ()]);
+      }
+
       bool begin_frame () override {
         const std::uint64_t next = m_serial + 1;
         const uint64_t timeout_ms = m_layer ? 2000 : 60000;

@@ -4,7 +4,7 @@
 // luv-shaderc folds the binding families into descriptor set 0 (buffers
 // from binding 0, textures from 16, storage textures from 32, samplers from
 // 48), so each program's reflection becomes one push-descriptor set layout
-// whose samplers are the standard set, immutable. Every draw and dispatch
+// whose samplers are the standard set. Every draw and dispatch
 // pushes the bindings it sees; slots left unbound are null descriptors.
 //
 // Barriers are coarse and correct: a full memory barrier precedes every
@@ -161,7 +161,7 @@ namespace moppe::nhal {
     struct Layout {
       VkDescriptorSetLayout set = VK_NULL_HANDLE;
       VkPipelineLayout pipeline = VK_NULL_HANDLE;
-      std::vector<Resource> resources; // the pushed ones, samplers aside
+      std::vector<Resource> resources; // the pushed ones
       bool probed = false;
     };
 
@@ -639,6 +639,27 @@ namespace moppe::nhal {
       }
 
       // -- a frame ----------------------------------------------------
+
+      std::optional<FrameProgress> frame_progress () const override {
+        const std::uint32_t slot = (m_submitted + 1) % frames_in_flight;
+        return FrameProgress {
+          m_submitted, completed (), slot, m_frames[slot].serial
+        };
+      }
+
+      bool wait_for_frame (std::uint64_t serial,
+                           std::chrono::milliseconds timeout) const override {
+        if (timeout.count () <= 0)
+          return completed () >= serial;
+        const auto result = wait_timeline (
+          serial,
+          std::chrono::duration_cast<std::chrono::nanoseconds> (timeout)
+            .count ());
+        if (result == VK_TIMEOUT)
+          return false;
+        check (result, "wait for frame timeline");
+        return true;
+      }
 
       bool begin_frame () override {
         if (m_surface && (m_width == 0 || m_height == 0))
@@ -1259,8 +1280,18 @@ namespace moppe::nhal {
         if (chosen < 0)
           chosen = 0;
         m_physical = devices[chosen];
-        VkPhysicalDeviceProperties properties;
-        vkGetPhysicalDeviceProperties (m_physical, &properties);
+        VkPhysicalDeviceDriverProperties driver {
+          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES
+        };
+        VkPhysicalDeviceProperties2 info {
+          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver
+        };
+        vkGetPhysicalDeviceProperties2 (m_physical, &info);
+        const auto& properties = info.properties;
+        // KosmicKrisp 26.2.1 clamps our repeat textures with immutable
+        // samplers on a push layout. Bind the same samplers explicitly
+        // there. Other drivers keep their smaller push lists.
+        m_push_samplers = std::string_view (driver.driverName) == "KosmicKrisp";
         m_adapter = properties.deviceName;
         m_limits = properties.limits;
         m_ms_per_tick = double (properties.limits.timestampPeriod) * 1e-6;
@@ -2019,7 +2050,7 @@ namespace moppe::nhal {
           b.descriptorType = descriptor_type (r.kind);
           b.descriptorCount = 1;
           b.stageFlags = VK_SHADER_STAGE_ALL;
-          if (is_sampler (r.kind))
+          if (is_sampler (r.kind) && !m_push_samplers)
             b.pImmutableSamplers = &m_samplers.at (r.binding);
           else
             layout->resources.push_back (r);
@@ -2131,9 +2162,11 @@ namespace moppe::nhal {
           return;
         m_bindings_dirty = false;
         const Layout& layout = *m_pipeline->layout;
-        std::array<VkWriteDescriptorSet, 3 * max_bindings> writes {};
+        std::array<VkWriteDescriptorSet, 3 * max_bindings + standard_samplers>
+          writes {};
         std::array<VkDescriptorBufferInfo, max_bindings> buffers {};
-        std::array<VkDescriptorImageInfo, 2 * max_bindings> images {};
+        std::array<VkDescriptorImageInfo, 2 * max_bindings + standard_samplers>
+          images {};
         std::uint32_t count = 0, buffer_count = 0, image_count = 0;
         for (const Resource& r : layout.resources) {
           VkWriteDescriptorSet& w = writes[count++];
@@ -2155,6 +2188,10 @@ namespace moppe::nhal {
               throw std::out_of_range (
                 "NHAL: storage binding exceeds Vulkan maxStorageBufferRange");
             w.pBufferInfo = &info;
+          } else if (is_sampler (r.kind)) {
+            VkDescriptorImageInfo& info = images[image_count++];
+            info.sampler = m_samplers.at (r.binding);
+            w.pImageInfo = &info;
           } else {
             const bool storage = is_storage_texture (r.kind);
             const Texture handle = storage ? m_bound_storage[r.binding]
@@ -2376,16 +2413,20 @@ namespace moppe::nhal {
         return value;
       }
 
-      // A frame that never completes is a hung GPU; say which.
-      void wait_for (std::uint64_t value) {
-        if (!value || completed () >= value)
-          return;
+      VkResult wait_timeline (std::uint64_t value,
+                              std::uint64_t timeout_ns) const {
         VkSemaphoreWaitInfo info { VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
         info.semaphoreCount = 1;
         info.pSemaphores = &m_timeline;
         info.pValues = &value;
-        const VkResult result =
-          vkWaitSemaphores (m_device, &info, 5'000'000'000ull);
+        return vkWaitSemaphores (m_device, &info, timeout_ns);
+      }
+
+      // A frame that never completes is a hung GPU; say which.
+      void wait_for (std::uint64_t value) {
+        if (!value || completed () >= value)
+          return;
+        const VkResult result = wait_timeline (value, 5'000'000'000ull);
         if (result == VK_SUCCESS)
           return;
         throw std::runtime_error ("NHAL: frame " + std::to_string (value) +
@@ -2459,6 +2500,7 @@ namespace moppe::nhal {
       Format m_surface_format;
       std::uint32_t m_width, m_height;
       std::string m_adapter;
+      bool m_push_samplers = false;
       bool m_validation = false;
       bool m_debug_utils = false;
       VkInstance m_instance = VK_NULL_HANDLE;
