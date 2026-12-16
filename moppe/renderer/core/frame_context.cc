@@ -77,17 +77,22 @@ namespace moppe::nhal::core {
       const meters_t edge = centre - 0.5f * cloud_shadow_span;
       return std::floor ((edge / cell).numerical_value_in (one)) * cell;
     };
-    const auto ease = [] (float a, float b, float x) {
-      const float t = std::clamp ((x - a) / (b - a), 0.0f, 1.0f);
+    constexpr auto fraction = proportion[one];
+    const auto ease = [] (proportion_t a, proportion_t b, proportion_t x) {
+      const blend_weight_t weight =
+        std::clamp (((x - a) / (b - a)).numerical_value_in (one), 0.0f, 1.0f) *
+        blend_weight[one];
+      const auto t = weight.numerical_value_in (one);
       return t * t * (3.0f - 2.0f * t);
     };
     const proportion_t strength =
       (m_cloud_shadows
-         ? ease (0.02f, 0.10f, key[1]) *
+         ? ease (0.02f * fraction, 0.10f * fraction, key[1] * fraction) *
+             ease (0.0f * fraction, 0.15f * fraction, params.cloud_cover) *
              (1.0f -
-              ease (0.62f, 0.92f, params.cloud_cover.numerical_value_in (one)))
+              ease (0.62f * fraction, 0.92f * fraction, params.cloud_cover))
          : 0.0f) *
-      proportion[one];
+      fraction;
     return { meters_value (corner (centre_x)),
              meters_value (corner (centre_z)),
              1.0f / meters_value (cell),

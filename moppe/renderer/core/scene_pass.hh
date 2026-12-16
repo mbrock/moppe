@@ -70,12 +70,15 @@ namespace moppe::nhal::core {
 
     Pipeline uber (const render::DrawState& state);
     void ensure_cloud_textures ();
+    void draw_flight_clouds ();
 
     FrameContext& m_frame;
     ShadowPass& m_shadow;
 
     Pipeline m_sky, m_cloud_shadow, m_rain, m_hud, m_slug_text, m_hud_bezier,
       m_world_text, m_world_labels_behind;
+    Pipeline m_flight_clouds;
+    bool m_in_clouds = false;
     Texture m_cloud_shape, m_cloud_weather;
     // One slot per combination of the five DrawState bits in uber ().
     std::array<Pipeline, 32> m_uber {};

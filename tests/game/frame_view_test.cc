@@ -346,6 +346,23 @@ MOPPE_TEST (frame_view_applies_shake_to_the_reading_not_the_camera_body) {
                            direction_value (shaken.camera.frame_forward));
 }
 
+MOPPE_TEST (precipitation_stays_below_the_tops_of_the_storm) {
+  FrameFixture fixture;
+  fixture.session->logic ().m_weather.rain = 2.0f * scale_factor[one];
+  auto input = gameplay_input (fixture);
+  input.scene = game::FrameSceneMode::Cinematic;
+  const auto falling = [&] (meters_t height) {
+    input.selected_camera.position =
+      position (Vec3 (48, meters_value (height), 32));
+    return game::compose_frame_view (input).lighting.rain.numerical_value_in (
+      one);
+  };
+  MOPPE_CHECK_NEAR (falling (880.0f * u::m), 2.0f, 1e-6f);
+  MOPPE_CHECK_NEAR (falling (2675.0f * u::m), 1.0f, 1e-6f);
+  MOPPE_CHECK_NEAR (falling (4100.0f * u::m), 0.0f, 1e-6f);
+  MOPPE_CHECK_NEAR (falling (200.0f * u::m), 2.0f, 1e-6f);
+}
+
 MOPPE_TEST (frame_view_selects_cinematic_rules) {
   FrameFixture fixture;
   game::GameSession& session = fixture.running ();

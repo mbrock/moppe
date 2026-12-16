@@ -525,7 +525,16 @@ namespace moppe::game {
     lighting.fog_scale =
       input.world.fog_scale * weather.fog_density.numerical_value_in (one);
     lighting.mist = weather.mist;
-    lighting.rain = weather.rain;
+    // A storm ends within the 1.35–3.35 km layer in sky.lisp.
+    // Fade only precipitation at this eye. The storm below continues.
+    const blend_weight_t fall =
+      std::clamp (
+        ((3100.0f * u::m - y_of (result.camera.position)) / (850.0f * u::m))
+          .numerical_value_in (one),
+        0.0f,
+        1.0f) *
+      blend_weight[one];
+    lighting.rain = weather.rain * fall.numerical_value_in (one);
     const SkyReading sky =
       input.sky ? *input.sky : Almanac ().held (input.graphics.sun_height);
     lighting.sun_direction = sky.light;

@@ -58,10 +58,10 @@
       "escapes": 590
     },
     "NHAL renderer": {
-      "share": 56.7,
+      "share": 57.2,
       "files": 30,
-      "typed": 390,
-      "raw_float": 261,
+      "typed": 393,
+      "raw_float": 257,
       "raw_vector": 37,
       "escapes": 236
     },
@@ -92,10 +92,10 @@
     "Renderer & render glue": {
       "share": 91.1,
       "files": 96,
-      "typed": 4050,
+      "typed": 4051,
       "raw_float": 257,
       "raw_vector": 137,
-      "escapes": 2179
+      "escapes": 2181
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -124,10 +124,10 @@
     "Tests": {
       "share": 59.3,
       "files": 101,
-      "typed": 1631,
+      "typed": 1632,
       "raw_float": 889,
       "raw_vector": 232,
-      "escapes": 2104
+      "escapes": 2106
     },
     "Vehicles & on-foot body": {
       "share": 90.3,

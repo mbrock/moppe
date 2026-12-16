@@ -26,6 +26,13 @@ namespace moppe::nhal::core {
     sky.cull = Cull::none;
     sky.depth_write = false;
     m_sky = device.create_render_pipeline (sky);
+    RenderPipelineDesc flight;
+    flight.program = &shaders::flight_clouds::program;
+    flight.vertex = s.flight_clouds[0];
+    flight.fragment = s.flight_clouds[1];
+    flight.color_formats[0] = Format::rgba16_float;
+    flight.blend[0] = Blend::premultiplied;
+    m_flight_clouds = device.create_render_pipeline (flight);
     m_cloud_shadow = device.create_compute_pipeline (
       { &shaders::cloud_shadow::program, s.cloud_shadow, "cloud shadow" });
 
@@ -97,7 +104,7 @@ namespace moppe::nhal::core {
     Device& device = m_frame.device ();
 
     // Deterministic bit-identical integer hashes for tileable 3D/2D procedural
-    // cloud volumes (zero libm trig, fast parallel startup bake < 6 ms).
+    // cloud volumes, baked in parallel at startup.
     auto hash3 = [] (int x, int y, int z, std::uint32_t seed) -> std::uint32_t {
       std::uint32_t h = static_cast<std::uint32_t> (x) * 374761393u +
                         static_cast<std::uint32_t> (y) * 668265263u +
@@ -226,15 +233,14 @@ namespace moppe::nhal::core {
                          1.0f * noise_signal[one]);
     };
 
-    // 1. Tileable 3D Perlin-Worley cloud shape volume packed into a 256x128
-    //    RGBA8 atlas (8x4 grid of 32x32 tiles, each holding a 30x30 periodic
-    //    interior + 1-texel wrap gutter so 2 bilinear taps give exact seamless
-    //    trilinear filtering with zero inter-slice bleed on all NHAL backends).
-    constexpr int period = 30;
-    constexpr int slices = 32;
-    constexpr int tile_sz = 32;
+    // 1. Cloud billows. Keep the 8 slices across in step with
+    // sample-cloud-volume. Each slice carries one periodic texel
+    // around its edges, so two bilinear taps suffice per sample.
+    constexpr int period = 46;
+    constexpr int slices = 48;
+    constexpr int tile_sz = period + 2;
     constexpr int atlas_w = tile_sz * 8;
-    constexpr int atlas_h = tile_sz * 4;
+    constexpr int atlas_h = tile_sz * (slices / 8);
     std::vector<std::uint8_t> shape (
       std::size_t (atlas_w) * std::size_t (atlas_h) * 4u, 0);
     parallel_for (slices, 2, [&] (std::size_t z_begin, std::size_t z_end) {
@@ -255,18 +261,12 @@ namespace moppe::nhal::core {
             const noise_signal_t p = 0.55f * perlin3 (u, v, w, 4, 71u) +
                                      0.30f * perlin3 (u, v, w, 8, 83u) +
                                      0.15f * perlin3 (u, v, w, 16, 97u);
-            // Schneider Perlin-Worley remap for billowing cauliflower domes.
-            const noise_signal_t lo = -(1.0f * noise_signal[one] - w1) * 0.62f;
-            const noise_signal_t pw =
-              std::clamp ((p - lo) / (1.0f - lo.numerical_value_in (one)),
-                          0.f * noise_signal[one],
-                          1.f * noise_signal[one]);
-            const noise_signal_t base =
-              0.56f * pw + 0.44f * (0.66f * w1 + 0.34f * w2);
-            const noise_signal_t med = 0.625f * w2 + 0.25f * w3 + 0.125f * w4;
-            const noise_signal_t hi = 0.65f * w3 + 0.35f * w4;
-            const noise_signal_t wisp =
-              0.55f * perlin3 (u, v, w, 6, 109u) + 0.45f * w4;
+            // Keep the large lobes convex. Inverting the Worley term
+            // in a Perlin remap flattened the very crests it shaped.
+            const noise_signal_t base = 0.56f * w1 + 0.19f * w2 + 0.25f * p;
+            const noise_signal_t med = 0.68f * w2 + 0.32f * w3;
+            const noise_signal_t hi = 0.63f * w3 + 0.37f * w4;
+            const noise_signal_t wisp = 0.52f * p + 0.48f * w4;
             const std::size_t o =
               (std::size_t (iy) * period + std::size_t (ix)) * 4u;
             slice_buf[o + 0] = pack (base);
@@ -410,6 +410,8 @@ namespace moppe::nhal::core {
     ensure_cloud_textures ();
     m_frame.open_scene ();
     Device& device = m_frame.device ();
+    m_in_clouds = y_of (m_frame.params ().camera_pos) > 1140.0f * u::m &&
+                  m_frame.params ().cloud_cover > 0.0f * proportion[one];
     device.set_pipeline (m_sky);
     device.set_buffer (0, m_frame.frame_block ());
     device.set_texture (0, m_cloud_shape);
@@ -502,7 +504,34 @@ namespace moppe::nhal::core {
     m_glass.clear ();
   }
 
+  // Behind the wings but in front of the land and sea. The ordinary
+  // sky draw has already shaded the pixels without a depth sample.
+  void ScenePass::draw_flight_clouds () {
+    m_frame.pause_scene ();
+    Device& device = m_frame.device ();
+    RenderPassDesc pass;
+    pass.label = "flight clouds";
+    pass.color_count = 1;
+    pass.colors[0] = { m_frame.scene_color (), Load::load, Store::store };
+    device.begin_render_pass (pass);
+    device.set_viewport (0.0f,
+                         0.0f,
+                         float (m_frame.scene_width ()),
+                         float (m_frame.scene_height ()));
+    device.set_pipeline (m_flight_clouds);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_texture (0, m_cloud_shape);
+    device.set_texture (1, m_cloud_weather);
+    device.set_texture (2, m_frame.scene_depth ());
+    device.draw (3);
+    device.end_render_pass ();
+  }
+
   void ScenePass::flush_deferred_scene_draws () {
+    if (m_in_clouds) {
+      draw_flight_clouds ();
+      m_in_clouds = false;
+    }
     const scale_factor_t rain = m_frame.params ().rain;
     if (!m_frame.scene_begun () || !m_glass.empty () ||
         rain > 0.0f * scale_factor[one])

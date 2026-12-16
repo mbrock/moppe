@@ -1293,10 +1293,17 @@ build, test, and change the code; read this when working on a feature.
   effect and does not change snow depth or traction. Try
   `MOPPE_WEATHER=storm tools/record /tmp/flurry.mp4 skate` or
   `MOPPE_WEATHER=rain tools/record /tmp/powder.mp4 ski`.
+- Cumulus grows in a layer from 1.35 to 3.35 km. Weather, lobes and
+  shadows travel together. The sky's depth test skips hidden pixels
+  on the ground. In flight, a second pass marches the same volume over
+  land and water up to the nearest visible surface. Precipitation thins
+  from 2.25 km and stops at 3.10 km. Try a shot list over one place at
+  400, 1800, 2500 and 4000 metres with a downward pitch of 20 degrees
+  and `MOPPE_WEATHER=fair` or `storm`.
 - Cloud shadows: the sky's cumulus deck shades the land, the trees, the
   grass, the water, and everything else the sun lights, and the shade
   drifts with the clouds. Each frame a compute pass (`cloud-shadow` in
-  `shaders/core/sky.lisp`, 0.006 ms on the M5) marches the sky's own
+  `shaders/core/sky.lisp`) marches the sky's own
   coarse cloud density along the sun from a 256x256 grid spanning 32 km
   on the cloud base; `CLOUD-LIT` in `shaders/core/shared.lisp` follows
   the sun up from a lit place to read it, inside every `SUN-LIT`. It

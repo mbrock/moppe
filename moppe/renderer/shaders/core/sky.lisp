@@ -19,26 +19,26 @@
 ;;; sun's disc and corona, and at night moonlit clouds passing before the moon
 ;;; and turning stars.
 
-;;; Seamless trilinear lookup into the 256x128 packed 30x30x32 periodic 3D
+;;; Seamless trilinear lookup into the 384x288 packed 46x46x48 periodic 3D
 ;;; Perlin-Worley cloud shape volume (2 hardware bilinear fetches per sample,
 ;;; 1-texel periodic wrap gutter around every slice prevents any bleed).
 (define-shader-abstraction sample-cloud-volume (atlas samp p)
   `(let* ((cv-u (fract (swizzle ,p :x)))
           (cv-v (fract (swizzle ,p :y)))
-          (cv-w (* (fract (swizzle ,p :z)) 32.0))
+          (cv-w (* (fract (swizzle ,p :z)) 48.0))
           (cv-z0 (floor cv-w))
           (cv-zf (- cv-w cv-z0))
-          (cv-z1 (if (>= (+ cv-z0 1.0) 32.0) 0.0 (+ cv-z0 1.0)))
+          (cv-z1 (if (>= (+ cv-z0 1.0) 48.0) 0.0 (+ cv-z0 1.0)))
           (cv-ty0 (floor (* cv-z0 0.125)))
           (cv-tx0 (- cv-z0 (* 8.0 cv-ty0)))
           (cv-ty1 (floor (* cv-z1 0.125)))
           (cv-tx1 (- cv-z1 (* 8.0 cv-ty1)))
-          (cv-lx (+ 1.5 (* cv-u 30.0)))
-          (cv-ly (+ 1.5 (* cv-v 30.0)))
-          (cv-uv0 (vec2 (* (+ (* cv-tx0 32.0) cv-lx) (/ 1.0 256.0))
-                        (* (+ (* cv-ty0 32.0) cv-ly) (/ 1.0 128.0))))
-          (cv-uv1 (vec2 (* (+ (* cv-tx1 32.0) cv-lx) (/ 1.0 256.0))
-                        (* (+ (* cv-ty1 32.0) cv-ly) (/ 1.0 128.0)))))
+          (cv-lx (+ 1.5 (* cv-u 46.0)))
+          (cv-ly (+ 1.5 (* cv-v 46.0)))
+          (cv-uv0 (vec2 (* (+ (* cv-tx0 48.0) cv-lx) (/ 1.0 384.0))
+                        (* (+ (* cv-ty0 48.0) cv-ly) (/ 1.0 288.0))))
+          (cv-uv1 (vec2 (* (+ (* cv-tx1 48.0) cv-lx) (/ 1.0 384.0))
+                        (* (+ (* cv-ty1 48.0) cv-ly) (/ 1.0 288.0)))))
      (mix (sample-level ,atlas ,samp cv-uv0 0.0)
           (sample-level ,atlas ,samp cv-uv1 0.0)
           cv-zf)))
@@ -79,9 +79,6 @@
   (+ (* 0.64 (cloud-hg mu 0.78))
      (* 0.36 (cloud-hg mu -0.30))))
 
-(define-shader-function cloud-remap01 (v lo hi)
-  (clamp (/ (- v lo) (max (- hi lo) 0.001)) 0.0 1.0))
-
 (define-shader-function sky-atmosphere (ray sun)
   (let* ((daylight (smoothstep -0.08 0.18 (swizzle sun :y)))
          (golden (* daylight (- 1.0 (smoothstep 0.06 0.36 (swizzle sun :y)))))
@@ -119,78 +116,72 @@
                                (+ 0.4 (* 0.6 band))))))))
          (below (mix (* (srgb (vec3 0.08 0.09 0.13)) (+ 0.2 (* 0.8 daylight)))
                      horizon (expt thickness 8.0))))
-    (if (>= (swizzle ray :y) 0.0) above below)))
+    ;; Seen from flight both sides of the horizon can be visible.
+    (mix below above (smoothstep -0.035 0.012 (swizzle ray :y)))))
 
-;;; Evaluate 3D volumetric cloud density at world-anchored position P-KM
-;;; (kilometres) inside the [1.35..3.35 km] curved shell using Schneider's
-;;; coverage remap and distance-attenuated Worley cauliflower edge erosion
-;;; (empty-space early-out skips 3D fetches outside weather coverage; DETAIL
-;;; is skipped in light marches for speed).
+;;; Weather, the billows in its volume, light samples and the shadows
+;;; on the ground advect together. Separate velocities used to carry
+;;; the smaller features through the deck at over 100 m/s.
+(define-shader-function cloud-wind (time)
+  (* time (vec2 0.022 0.009)))
+
+;;; Evaluate density in the 1.35..3.35 km shell. The weather field
+;;; locates the broad banks. A sharper threshold on the 3D noise opens
+;;; gaps inside them and a common condensation level flattens the base.
+;;; The light marches use the mean erosion, skipping the detail taps.
 (define-shader-abstraction eval-cloud-density (p-km h-frac weather cloudiness
                                                time dist-km cloud-shape
                                                linear-clamp detail)
   `(let* ((cd-cov-map (swizzle ,weather :x))
           (cd-type (swizzle ,weather :y))
           (cd-storm (swizzle ,weather :w))
-          (cd-overcast (smoothstep 0.72 0.98 ,cloudiness))
-          ;; Crisp flat condensation base and type-driven convective tops.
-          (cd-top (mix (mix 0.44 0.98 cd-type) 0.92 (* 0.60 cd-overcast)))
-          (cd-h-grad (* (smoothstep 0.0 0.14 ,h-frac)
-                        (- 1.0 (smoothstep (* cd-top 0.48) cd-top ,h-frac))))
-          ;; Coverage sweeps from crisp floating fair-weather puffs (clear),
-          ;; bold separated Nordic cumulus towers (fair), to dramatic rolling
-          ;; stratocumulus & storm decks (overcast/rain/storm).
-          (cd-cov-clear (clamp (- (* cd-cov-map 1.24) 0.34) 0.0 1.0))
-          (cd-cov-fair (clamp (+ (* cd-cov-map 1.18) 0.06) 0.0 1.0))
-          (cd-cov-storm (clamp (+ 0.46 (* cd-cov-map 0.48) (* cd-storm 0.28))
-                               0.0 1.0))
-          (cd-cov (if (< ,cloudiness 0.55)
-                      (mix cd-cov-clear cd-cov-fair
-                           (clamp (/ ,cloudiness 0.55) 0.0 1.0))
-                      (mix cd-cov-fair cd-cov-storm
-                           (clamp (/ (- ,cloudiness 0.55) 0.45) 0.0 1.0))))
-          (cd-floor (- 1.0 (* cd-cov 0.86))))
-     (only-where (> cd-h-grad (+ cd-floor 0.004)) 0.0
-       (let* (;; Gentle upper-level wind shear tilts towering cumulus tops.
-              (cd-wind (+ (vec3 (* ,time 0.024) 0.0 (* ,time 0.010))
-                          (vec3 (* ,h-frac 0.22) 0.0 (* ,h-frac 0.09))))
-              (cd-u (+ (* (vec3 (swizzle ,p-km :x) (* ,h-frac 2.0)
-                                (swizzle ,p-km :z))
-                          (vec3 0.23 0.38 0.23))
-                       cd-wind))
+          (cd-overcast (smoothstep 0.64 0.97 ,cloudiness))
+          (cd-top (mix (mix 0.49 0.97 cd-type) 0.92 (* 0.70 cd-overcast)))
+          (cd-base (smoothstep 0.021 0.073 ,h-frac))
+          (cd-crown (smoothstep (* cd-top 0.32) cd-top ,h-frac))
+          (cd-grad (* cd-base (- 1.0 cd-crown)))
+          (cd-coverage (+ 0.29 (* 0.36 ,cloudiness)
+                          (* 0.79 (- cd-cov-map 0.5))
+                          (* -0.5 (- 1.0 (smoothstep 0.0 0.16 ,cloudiness)))))
+          (cd-cover (mix cd-coverage
+                         (+ 0.81 (* 0.21 cd-cov-map)
+                            (* 0.38 (- cd-storm 0.5))) cd-overcast))
+          (cd-floor (- 0.634 (* 0.68 (- cd-cover 0.50)))))
+     (only-where (and (> cd-grad 0.035) (> cd-cover 0.22)) 0.0
+       (let* ((cd-flow (+ (swizzle ,p-km :xz) (cloud-wind ,time)))
+              (cd-shear (* ,h-frac (vec2 0.051 0.026)))
+              (cd-xz (+ (* cd-flow 0.144) cd-shear))
+              (cd-u (vec3 (swizzle cd-xz :x) (+ 0.17 (* ,h-frac 0.311))
+                          (swizzle cd-xz :y)))
               (cd-s (sample-cloud-volume ,cloud-shape ,linear-clamp cd-u))
-              (cd-shape (+ (* 0.68 (swizzle cd-s :x))
-                           (* 0.32 (swizzle cd-s :y))))
-              (cd-base (cloud-remap01 (* cd-shape cd-h-grad) cd-floor 1.0)))
+              (cd-shape (+ (* 0.83 (swizzle cd-s :x))
+                           (* 0.17 (swizzle cd-s :y))))
+              (cd-rim (- cd-shape cd-floor (* 0.35 (- 1.0 cd-grad)))))
          ,(if detail
-              `(only-where (> cd-base 0.004) 0.0
-                 (let* ((cd-detail-w (mix 0.38 0.16
-                                          (smoothstep 8.0 34.0 ,dist-km)))
-                        (cd-sculpted
-                          (only-where (< ,dist-km 30.0) cd-base
-                            (let* ((cd-ud (+ (* cd-u 3.25)
-                                             (vec3 (* ,time 0.036)
-                                                   (* ,time 0.008)
-                                                   (* ,time -0.020))))
+              `(only-where (> cd-rim -0.112) 0.0
+                 (let* ((cd-detail
+                          (only-where (< ,dist-km 18.0) 0.0
+                            (let* ((cd-ud (+ (* cd-u 3.75)
+                                             (vec3 (* ,time 0.001)
+                                                   (* ,time -0.004)
+                                                   (* ,time -0.002))))
                                    (cd-sd (sample-cloud-volume ,cloud-shape
                                                                ,linear-clamp
                                                                cd-ud))
-                                   ;; Wispy frayed bases transitioning to crisp
-                                   ;; cauliflower turrets toward the sunlit upper
-                                   ;; crown; attenuated smoothly with distance.
-                                   (cd-erode (mix (- 1.0 (swizzle cd-sd :w))
-                                                  (- 1.0 (swizzle cd-sd :z))
-                                                  (smoothstep 0.08 0.52
-                                                              ,h-frac))))
-                              (cloud-remap01
-                                cd-base
-                                (* cd-erode cd-detail-w
-                                   (- 1.0 (* 0.45 cd-base)))
-                                1.0)))))
-                   (clamp cd-sculpted 0.0 1.0)))
-              `cd-base)))))
+                                   (cell (+ (* 0.52 (swizzle cd-sd :y))
+                                            (* 0.27 (swizzle cd-sd :z))
+                                            (* 0.21 (swizzle cd-sd :w)))))
+                              (* 0.434 (- cell 0.51)
+                                 (- 1.0 (smoothstep 5.0 18.0 ,dist-km))))))
+                        ;; Widen the density filter at grazing angles
+                        ;; where a single step spans several small lobes.
+                        (cd-width (* 0.028 (smoothstep 4.0 16.0 ,dist-km)))
+                        (cd-edge (+ cd-rim cd-detail)))
+                   (* cd-grad (smoothstep (- -0.032 cd-width)
+                                           (+ 0.074 cd-width) cd-edge))))
+              `(* cd-grad (smoothstep -0.058 0.085 cd-rim)))))))
 
-;;; 4-step exponentially spaced sun-march + Wrenninge multi-scattering +
+;;; Three exponentially spaced sun samples + Wrenninge multi-scattering +
 ;;; Beer-Powder dark-edge sugar effect + height-aware sky/sunset/storm bounce.
 (define-shader-abstraction cloud-step-radiance (p-km h-frac weather cloudiness
                                                 time light-dir phase daylight
@@ -199,13 +190,14 @@
                                                 cloud-weather linear-clamp
                                                 linear-repeat)
   `(let* ((cl-w-scale (/ 1.0 16.0))
-          (cl-w-drift (vec2 (* ,time 0.0085) (* ,time 0.0036)))
+          (cl-w-drift (* (cloud-wind ,time) cl-w-scale))
           (cl-tau
             (counted-fold (ls (uint 3) acc 0.0)
-              (let* ((cl-step (if (= ls (uint 0)) 0.14
-                                  (if (= ls (uint 1)) 0.44 1.10)))
+              (let* ((cl-step (if (= ls (uint 0)) 0.083
+                                  (if (= ls (uint 1)) 0.345 0.935)))
                      (cl-q (+ ,p-km (* ,light-dir cl-step)))
-                     (cl-qh (clamp (/ (- (swizzle cl-q :y) 1.35) 2.00) 0.0 1.0))
+                     (cl-qh (clamp (+ ,h-frac (* 0.5 (swizzle ,light-dir :y)
+                                                    cl-step)) 0.0 1.0))
                      (cl-qw (sample-level ,cloud-weather ,linear-repeat
                                           (+ (* (swizzle cl-q :xz) cl-w-scale)
                                              cl-w-drift)
@@ -213,22 +205,22 @@
                      (cl-qd (eval-cloud-density cl-q cl-qh cl-qw ,cloudiness
                                                 ,time 0.0 ,cloud-shape
                                                 ,linear-clamp nil)))
-                (+ acc (* cl-qd (if (= ls (uint 0)) 0.34
-                                    (if (= ls (uint 1)) 0.58 1.24)))))))
-          (cl-ext (mix 2.75 3.45 ,overcast))
+                (+ acc (* cl-qd (if (= ls (uint 0)) 0.245
+                                    (if (= ls (uint 1)) 0.525 1.12)))))))
+          (cl-ext (mix 10.80 3.75 ,overcast))
           ;; Dual-octave multi-scattering approximation (Wrenninge/Frostbite):
           ;; crisp bright sunlit cumulus crowns + deeply sculpted undersides.
           (cl-direct (+ (exp (* -1.0 cl-tau cl-ext))
-                        (* 0.46 (exp (* -1.0 cl-tau cl-ext 0.26)))
-                        (* 0.13 (exp (* -1.0 cl-tau cl-ext 0.07)))))
+                        (* 0.45 (exp (* -1.0 cl-tau cl-ext 0.285)))
+                        (* 0.166 (exp (* -1.0 cl-tau cl-ext 0.068)))))
           ;; Beer-Powder dark-edge effect brings out cauliflower relief even
           ;; when viewed away from the sun.
-          (cl-powder (mix 1.0 (- 1.0 (exp (* -2.6 cl-tau))) 0.42))
-          (cl-sun-sc (* cl-direct cl-powder (+ 0.24 (* 2.8 ,phase))))
+          (cl-powder (mix 1.0 (- 1.0 (exp (* -3.2 cl-tau))) 0.18))
+          (cl-sun-sc (* cl-direct cl-powder (+ 0.295 (min 1.06 (* 1.51 ,phase)))))
           (cl-sunset (* ,golden ,golden))
           ;; Direct sunlit cloud crowns: crisp HDR white-gold by day, fiery
           ;; apricot-coral-rose at sunset, muted silver under storm overcast.
-          (cl-sun-day (mix (* (srgb (vec3 1.0 0.99 0.96)) 3.40)
+          (cl-sun-day (mix (* (srgb (vec3 1.0 0.965 0.895)) 4.12)
                            (* (srgb (vec3 1.0 0.52 0.24)) 3.55)
                            (clamp (+ (* 0.55 ,golden) (* 0.45 cl-sunset))
                                   0.0 1.0)))
@@ -238,7 +230,7 @@
           ;; bases at golden hour.
           (cl-top-amb (mix (srgb (vec3 0.42 0.64 0.95))
                            (srgb (vec3 0.50 0.40 0.66)) ,golden))
-          (cl-bot-fair (mix (srgb (vec3 0.14 0.22 0.38))
+          (cl-bot-fair (mix (srgb (vec3 0.24 0.355 0.565))
                             (srgb (vec3 0.46 0.26 0.28)) ,golden))
           (cl-storm-var (smoothstep 0.20 0.85 (swizzle ,weather :w)))
           (cl-bot-storm (* ,fog-rgb (+ 0.30 (* 0.48 cl-storm-var))))
@@ -369,6 +361,124 @@
                                  (* 0.05 (expt (max along 0.0) 18.0))))))))
     (+ (* starlight clear (- 1.0 disc)) moon-light)))
 
+;;; A single repeating screen gradient produces visible diagonal
+;;; hatching across pale edges. Give each 2x2 quad its own rotation,
+;;; spread its four samples out and visit all eight temporal strata.
+(define-shader-function cloud-jitter (px temporal)
+  (let* ((qh (* px 0.5))
+         (r (hash12 (floor qh)))
+         (axis (if (< (fract (* r 7.0)) 0.5)
+                   (vec2 1.0 0.5) (vec2 0.5 1.0)))
+         (lane (dot (fract qh) axis))
+         (phase (* 0.5 (swizzle temporal :z) (swizzle temporal :x))))
+    (fract (+ r lane phase))))
+
+;;; One volume in two draws. Below the deck the depth test puts its
+;;; entire cost on sky pixels. In flight, integrate over covered pixels
+;;; too, stopping at the first opaque surface. Both use the same jitter,
+;;; light and curved shell, including when the camera is inside a cloud.
+(define-shader-abstraction cloud-layer (direction fragment limit)
+  `(let* ((ray ,direction)
+          (rise (swizzle ray :y))
+          (eye-km (* (swizzle camera-position :xyz) 0.001))
+          (eye-y-km (swizzle eye-km :y))
+          (eye-y-km-q (assume-quantity eye-y-km :quantity :distance
+                                       :unit :kilometre))
+          (time (swizzle camera-position :w))
+          (sun (normalize (swizzle sky-sun :xyz)))
+          (moon (normalize (swizzle sky-moon :xyz)))
+          (moonlight (swizzle sky-moon :w))
+          (cloudiness (swizzle sun-direction :w))
+          (daylight (smoothstep -0.08 0.18 (swizzle sun :y)))
+          (golden (* daylight (- 1.0 (smoothstep 0.06 0.36 (swizzle sun :y)))))
+          (overcast (smoothstep 0.72 0.98 cloudiness))
+          (fog-rgb (swizzle fog-color :xyz))
+          (below (< eye-y-km 1.35))
+          (above (> eye-y-km 3.35))
+          (in-layer (* (smoothstep 1.26 1.65 eye-y-km)
+                       (- 1.0 (smoothstep 2.75 3.35 eye-y-km))))
+          (low (quantity 1.35 :quantity :distance :unit :kilometre))
+          (high (quantity 3.35 :quantity :distance :unit :kilometre))
+          (base (representation (shell-hit-km eye-y-km-q rise low)))
+          (top (representation (shell-hit-km eye-y-km-q rise high)))
+          (t-enter (if below base (if above top 0.0)))
+          (descending (and (not below) (< rise 0.0) (> base 0.0)))
+          (t-edge (if descending base top))
+          (t-end (+ t-enter (mix 44.0 17.0 in-layer)))
+          (t-exit (if (and above (<= top 0.0)) 0.0
+                      (min t-edge (min ,limit t-end))))
+          (t-span (max (- t-exit t-enter) 0.0))
+          (steps (if (or (< t-span 0.002) (>= t-enter 68.0)
+                         (<= cloudiness 0.0))
+                     (uint 0)
+                     (if (> t-span 5.0) (uint 28) (uint 22))))
+          ;; Concentrate samples where the extinction is greatest.
+          (inv (/ 1.0 (max (float steps) 1.0)))
+          (dt (* t-span inv))
+          (bend (mix (* 0.53 (- 1.0 overcast) (smoothstep 0.01 0.18 rise))
+                     0.95 (* in-layer (smoothstep 3.0 16.0 t-span))))
+          (jit (cloud-jitter (floor (swizzle ,fragment :xy)) temporal))
+          (light-dir (if (> daylight 0.02) sun moon))
+          (mu (dot ray light-dir))
+          (phase (cloud-phase mu))
+          (w-scale (/ 1.0 16.0))
+          (w-drift (* (cloud-wind time) w-scale))
+          ;; State: rgb = accumulated in-scattered cloud light, a = transmittance.
+          (march
+            (counted-fold (i steps acc (vec4 0.0 0.0 0.0 1.0)
+                           :until (< (swizzle acc :w) 0.015))
+              (let* ((t0 (* inv (float i)))
+                     (cell-t (* dt (+ 1.0 (* bend (- (+ t0 t0 inv) 1.0)))))
+                     (t-cur (+ t-enter (* t-span t0 (- 1.0 (* bend (- 1.0 t0))))
+                               (* jit cell-t)))
+                     (p-km (+ eye-km (* ray t-cur)))
+                     ;; The shell curves away from the tangent plane.
+                     (alt (+ (swizzle p-km :y)
+                             (* t-cur t-cur (- 1.0 (* rise rise)) 0.00007848)))
+                     (h-frac (clamp (/ (- alt 1.35) 2.00) 0.0 1.0))
+                     (w-uv (+ (* (swizzle p-km :xz) w-scale) w-drift))
+                     (w-tex (sample-level cloud-weather linear-repeat w-uv 0.0))
+                     (dens (eval-cloud-density p-km h-frac w-tex cloudiness time
+                                               t-cur cloud-shape linear-clamp t)))
+                (if (> dens 0.004)
+                    (let* ((sigma-t (* dens (mix 12.60 3.45 overcast)))
+                           (step-t (exp (* -1.0 sigma-t cell-t)))
+                           (rad (cloud-step-radiance p-km h-frac w-tex
+                                                     cloudiness time light-dir
+                                                     phase daylight golden
+                                                     moonlight overcast fog-rgb
+                                                     cloud-shape cloud-weather
+                                                     linear-clamp linear-repeat))
+                           ;; Hillaire exact analytical scattering step integral.
+                           (step-in (* rad (- 1.0 step-t)))
+                           (cur-t (swizzle acc :w)))
+                      (vec4 (+ (swizzle acc :xyz) (* step-in cur-t))
+                            (* cur-t step-t)))
+                    acc))))
+          (cloud-t (swizzle march :w))
+          (cloud-cov (- 1.0 cloud-t))
+          ;; Distance aerial perspective softens far grazing clouds cleanly into
+          ;; the horizon atmosphere without any hard horizon band.
+          (cloud-dist (min (+ t-enter (* 0.35 (min t-span 18.0))) 60.0))
+          (aerial-keep (exp (* -1.0 (expt (/ cloud-dist 44.0) 1.5))))
+          (horizon-fog (warmed-fog fog-rgb ray sun))
+          (cloud-rgb (mix (* horizon-fog cloud-cov) (swizzle march :xyz)
+                          aerial-keep))
+          (edge-fade (* (- 1.0 (smoothstep 35.0 68.0 t-enter))
+                        (mix (smoothstep -0.01 0.030 rise) 1.0
+                             (smoothstep 1.24 1.55 eye-y-km)))))
+     (* (vec4 cloud-rgb cloud-cov) edge-fade)))
+
+(define-shader-function sky-haze (rise eye-y-km)
+  (* (expt (- 1.0 (clamp rise 0.0 1.0)) 6.5)
+     (- 1.0 (smoothstep 1.14 1.62 eye-y-km))))
+
+(define-shader-abstraction sky-ray (ndc)
+  `(let* ((looking (- ,ndc (swizzle temporal :zw))))
+     (normalize (+ (swizzle view-forward :xyz)
+                   (* (swizzle view-right :xyz) (swizzle looking :x))
+                   (* (swizzle view-up :xyz) (swizzle looking :y))))))
+
 (define-shader sky-fragment
     (:stage :fragment
      :inputs ((ndc :vec2 :location 0)
@@ -384,10 +494,7 @@
          ;; as the geometry's is: unjittered, the sky would stay on the
          ;; raster's grid while everything before it moved, and slip by
          ;; the jitter against it once resolved.
-         (looking (- ndc (swizzle temporal :zw)))
-         (ray (normalize (+ (swizzle view-forward :xyz)
-                            (* (swizzle view-right :xyz) (swizzle looking :x))
-                            (* (swizzle view-up :xyz) (swizzle looking :y)))))
+         (ray (sky-ray ndc))
          (eye (swizzle camera-position :xyz))
          (eye-km (* eye 0.001))
          (eye-y-km-q
@@ -440,16 +547,16 @@
          (cirrus-xz (+ (swizzle eye-km :xz)
                        (* (swizzle ray :xz) (min cirrus-t 95.0))))
          (c-uv1 (+ (* cirrus-xz (/ 1.0 34.0))
-                   (vec2 (* time 0.0022) (* time 0.0009))))
+                   (vec2 (* time 0.001) (* time 0.0004))))
          (c-uv2 (+ (* cirrus-xz (/ 1.0 16.0))
-                   (vec2 (* time 0.0038) (* time -0.0014))))
+                   (vec2 (* time 0.0022) (* time 0.00065))))
          (c-a (swizzle (sample-level cloud-weather linear-repeat c-uv1 0.0) :z))
          (c-b (swizzle (sample-level cloud-weather linear-repeat c-uv2 0.0) :z))
-         (cirrus-dens (* (smoothstep 0.24 0.82 (+ (* 0.68 c-a) (* 0.32 c-b)))
+         (cirrus-dens (* (smoothstep 0.395 0.764 (+ (* 0.68 c-a) (* 0.32 c-b)))
                          (smoothstep 0.02 0.22 rise)
                          (- 1.0 space-frac)
                          (- 1.0 (* 0.85 overcast))
-                         (+ 0.22 (* 0.24 cloudiness))))
+                         (+ 0.25 (* 0.22 cloudiness))))
          (toward (max (dot ray sun) 0.0))
          (cirrus-day (mix (srgb (vec3 0.96 0.98 1.04))
                           (srgb (vec3 1.0 0.68 0.44))
@@ -473,76 +580,15 @@
                     (* (expt toward 14.0) (+ 0.10 (* 0.14 golden)) daylight
                        atm-glare))
                  (- 1.0 (* 0.88 overcast (- 1.0 space-frac))))))
-         ;; Curved-Earth 3D volumetric cloud ray-marcher across [1.35..3.35 km],
-         ;; visible climbing from below, flying inside, or looking down from
-         ;; the stratosphere above 3.35 km.
-         (above-clouds (> eye-y-km 3.35))
-         (looking-down (and above-clouds (< rise -0.012)))
-         (do-clouds (and (or (> rise -0.015) looking-down)
-                         (> (+ cloudiness 0.08) 0.05)))
-         (cloud-lo-km (quantity 1.35 :quantity :distance :unit :kilometre))
-         (cloud-hi-km (quantity 3.35 :quantity :distance :unit :kilometre))
-         (t-enter (representation
-                   (if looking-down
-                       (shell-hit-km eye-y-km-q rise cloud-hi-km)
-                       (shell-hit-km eye-y-km-q (max rise 0.004) cloud-lo-km))))
-         (t-exit (representation
-                  (if looking-down
-                      (min (shell-hit-km eye-y-km-q rise cloud-lo-km)
-                           (quantity 68.0 :quantity :distance :unit :kilometre))
-                      (min (shell-hit-km eye-y-km-q (max rise 0.004) cloud-hi-km)
-                           (quantity 52.0 :quantity :distance :unit :kilometre)))))
-         (t-span (max (- t-exit t-enter) 0.0))
-         (steps (if (or (not do-clouds) (< t-span 0.05)) (uint 0)
-                    (if (< (abs rise) 0.26) (uint 24) (uint 20))))
-         (dt (/ t-span (max (float steps) 1.0)))
-         (jit (temporal-ign (floor (swizzle fragment :xy)) temporal))
-         (light-dir (if (> daylight 0.02) sun moon))
-         (mu (dot ray light-dir))
-         (phase (cloud-phase mu))
-         (w-scale (/ 1.0 16.0))
-         (w-drift (vec2 (* time 0.0085) (* time 0.0036)))
-         ;; State: rgb = accumulated in-scattered cloud light, a = transmittance.
-         (march
-           (counted-fold (i steps acc (vec4 0.0 0.0 0.0 1.0)
-                          :until (< (swizzle acc :w) 0.015))
-             (let* ((t-cur (+ t-enter (* (+ (float i) jit) dt)))
-                    (p-km (+ eye-km (* ray t-cur)))
-                    (h-frac (clamp (/ (- (swizzle p-km :y) 1.35) 2.00) 0.0 1.0))
-                    (w-uv (+ (* (swizzle p-km :xz) w-scale) w-drift))
-                    (w-tex (sample-level cloud-weather linear-repeat w-uv 0.0))
-                    (dens (eval-cloud-density p-km h-frac w-tex cloudiness time
-                                              t-cur cloud-shape linear-clamp t)))
-               (if (> dens 0.004)
-                   (let* ((sigma-t (* dens (mix 3.85 3.45 overcast)))
-                          (step-t (exp (* -1.0 sigma-t dt)))
-                          (rad (cloud-step-radiance p-km h-frac w-tex
-                                                    cloudiness time light-dir
-                                                    phase daylight golden
-                                                    moonlight overcast fog-rgb
-                                                    cloud-shape cloud-weather
-                                                    linear-clamp linear-repeat))
-                          ;; Hillaire exact analytical scattering step integral.
-                          (step-in (* rad (- 1.0 step-t)))
-                          (cur-t (swizzle acc :w)))
-                     (vec4 (+ (swizzle acc :xyz) (* step-in cur-t))
-                           (* cur-t step-t)))
-                   acc))))
-         (cloud-t (swizzle march :w))
-         (cloud-cov (- 1.0 cloud-t))
-         ;; Distance aerial perspective softens far grazing clouds cleanly into
-         ;; the horizon atmosphere without any hard horizon band.
-         (cloud-dist (min (+ t-enter (* 0.35 t-span)) 54.0))
-         (aerial-keep (exp (* -1.0 (expt (/ cloud-dist 44.0) 1.5))))
          (horizon-fog (warmed-fog fog-rgb ray sun))
-         (cloud-rgb (mix (* horizon-fog cloud-cov) (swizzle march :xyz)
-                         aerial-keep))
-         (edge-fade (if looking-down
-                        (smoothstep -0.012 -0.055 rise)
-                        (smoothstep -0.01 0.030 rise)))
-         (cloud-alpha (* cloud-cov edge-fade))
-         (clouded (+ (* sky-with-sun (- 1.0 cloud-alpha))
-                     (* cloud-rgb edge-fade)))
+         (cloud (cloud-layer ray fragment 68.0))
+         (cloud-t (- 1.0 (swizzle cloud :w)))
+         ;; Beyond the terrain draw radius the view down still ends
+         ;; in air. Match the last terrain tiles below the curved limb.
+         (limb-rise (+ rise (sqrt (* 0.000314 (max 0.0 eye-y-km)))))
+         (behind (mix horizon-fog sky-with-sun
+                      (smoothstep -0.035 0.085 limb-rise)))
+         (clouded (+ (* behind cloud-t) (swizzle cloud :xyz)))
          ;; Soft solar glare bleeding slightly around bright cloud breaks.
          (sun-halo (+ clouded
                       (* sun-color (* (expt toward 12.0) 0.11 daylight
@@ -551,18 +597,61 @@
                                       (- 1.0 (* 0.75 overcast))))))
          ;; Horizon meets the exact fog colour the ground fades to, then our
          ;; analytical valley mist layer matches hazed() seamlessly.
-         (fogged (mix sun-halo horizon-fog
-                      (* (expt (- 1.0 (clamp rise 0.0 1.0)) 6.5)
-                         (- 1.0 (* space-frac 0.92)))))
+         (fogged (mix sun-halo horizon-fog (sky-haze rise eye-y-km)))
          (misted (mist-sky-blend fogged ray eye fog-color sun relief))
-         (far (vec4 ray 0.0)))
+         ;; Reproject dense puffs with the wind and the camera. The
+         ;; distant stars keep only the rotation of the view.
+         (wind (cloud-wind (- time (swizzle relief :z))))
+         (travel (+ (- eye (swizzle previous-camera-position :xyz))
+                    (* 1000.0 (vec3 (swizzle wind :x) 0.0 (swizzle wind :y)))))
+         (parallax (* 0.001 (max 0.0 rise)
+                      (smoothstep 0.08 0.81 (swizzle cloud :w))
+                      (- 1.0 (smoothstep 0.65 1.45 eye-y-km))
+                      (/ 1.0 (max 0.75 (- 1.86 eye-y-km)))))
+         (previous-ray (+ ray (* travel parallax))))
     (set-output color (vec4 misted 1.0))
-    (set-output motion (- (clip-uv (* previous-view-proj far))
-                          (clip-uv (* view-proj far))))))
+    (set-output motion
+                (- (clip-uv (* previous-view-proj (vec4 previous-ray 0.0)))
+                   (clip-uv (* view-proj (vec4 ray 0.0)))))))
 
 (define-shader-program sky
   :vertex sky-vertex
   :fragment sky-fragment)
+
+(define-shader flight-clouds-fragment
+    (:stage :fragment
+     :inputs ((ndc :vec2 :location 0)
+              (fragment :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (cloud-shape :texture-2d :binding 0)
+                 (cloud-weather :texture-2d :binding 1)
+                 (scene-depth :depth-texture-2d :binding 2)
+                 (linear-clamp :sampler :binding 0)
+                 (linear-repeat :sampler :binding 1)))
+  (let* ((at (uvec2 (swizzle fragment :xy)))
+         (z (swizzle (texel-load scene-depth at) :x))
+         (ray (sky-ray ndc))
+         ;; Solve clip.z / clip.w = z along the unit ray, in metres.
+         (origin (* view-proj (vec4 0.0 0.0 0.0 1.0)))
+         (dir (* view-proj (vec4 ray 0.0)))
+         (limit-km (/ (* (swizzle origin :z) 0.001)
+                      (max 0.0000001 (- (* z (swizzle dir :w))
+                                        (swizzle dir :z)))))
+         ;; Avoid marching a whole column between the pilot and a
+         ;; nearby wing. Blend back in over the next few metres.
+         (opacity (* (smoothstep 0.006 0.016 limit-km)
+                     (- 1.0 (sky-haze (swizzle ray :y)
+                                      (* (swizzle camera-position :y) 0.001)))))
+         (clouds (only-where (and (> z 0.0) (> opacity 0.0))
+                             (vec4 0.0 0.0 0.0 0.0)
+                   (cloud-layer ray fragment limit-km))))
+    (set-output color (* clouds opacity))))
+
+(define-shader-program flight-clouds
+  :vertex sky-vertex
+  :fragment flight-clouds-fragment)
+
 ;;; The clouds' shadow (CLOUD-LIT in shared.lisp): from each cell of a
 ;;; 256x256 grid on the cloud base, march the key light up through the
 ;;; deck with the sky's own coarse density and keep the light let through,
@@ -596,7 +685,7 @@
              (span (min (/ 2.0 rise) 12.0))
              (dt (/ span 10.0))
              (w-scale (/ 1.0 16.0))
-             (w-drift (vec2 (* time 0.0085) (* time 0.0036)))
+             (w-drift (* (cloud-wind time) w-scale))
              (tau
                (counted-fold (i (uint 10) acc 0.0)
                  (let* ((p-km (+ (vec3 (swizzle base-km :x) 1.35
@@ -611,7 +700,7 @@
                         (dens (eval-cloud-density p-km h-frac w-tex cloudiness
                                                   time 0.0 cloud-shape
                                                   linear-clamp nil)))
-                   (+ acc (* dens (mix 3.85 3.45 overcast) dt)))))
+                   (+ acc (* dens (mix 12.60 3.45 overcast) dt)))))
              (through (/ (+ (exp (* -1.0 tau))
                             (* 0.46 (exp (* -0.26 tau)))
                             (* 0.13 (exp (* -0.07 tau))))
