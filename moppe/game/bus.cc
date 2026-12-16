@@ -1180,6 +1180,8 @@ namespace moppe::game {
   }
 
   void leave_bus (GameSession& session, const BusLine& line) {
+    if (session.logic ().m_doing != passenger_mode (line))
+      return;
     const std::optional<BusPose> pose = bus_parts::ridden (session, line);
     if (!pose || pose->at_stop)
       bus_parts::step_down (

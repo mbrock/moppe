@@ -132,7 +132,12 @@ MOPPE_TEST (train_boarding_requires_a_stopped_train_at_your_platform) {
   MOPPE_CHECK (abs (x_of (eye) - 40.f * u::m) < .001f * u::m);
   MOPPE_CHECK (abs (y_of (eye) - 12.32f * u::m) < .001f * u::m);
   MOPPE_CHECK (abs (z_of (eye) - 499.16f * u::m) < .001f * u::m);
-  leave_bus (session, line);
+  const Surroundings around { .world = &world,
+                              .surface = &surface,
+                              .rail = &line };
+  InputFrame press { .toggle_mount = true };
+  press_buttons (session, surface, &around, press);
+  MOPPE_CHECK (!press.toggle_mount && session.logic ().m_bus_alight);
   MOPPE_CHECK (session.logic ().m_doing == Doing::on_the_train ());
   MOPPE_CHECK (z_of (session.subject_position ()) == 500.0f * u::m);
   // 400 m with symmetric acceleration and braking takes 35.78 s.
@@ -245,7 +250,11 @@ MOPPE_TEST (ferry_boards_on_shore_and_returns_under_the_lift) {
   // middle, which passes under the lift at 1000 m.
   MOPPE_CHECK (abs (x_of (session.subject_position ()) - 1003.85f * u::m) <
                0.01f * u::m);
-  leave_bus (session, line);
+  for (bool requested : { true, false, true }) {
+    InputFrame press { .toggle_mount = true };
+    press_buttons (session, surface, &around, press);
+    MOPPE_CHECK (!press.toggle_mount && state.m_bus_alight == requested);
+  }
   session.logic ().m_total_time = play_time (49);
   ride_bus (session, line);
   MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
@@ -429,9 +438,43 @@ MOPPE_TEST (a_rider_boards_at_a_stop_and_gets_off_at_the_next_asked_for) {
   MOPPE_CHECK (!moving.at_stop && moving.next_stop == 1);
   MOPPE_CHECK (length (position_value (session.subject_position ()) -
                        position_value (bus_seat (moving))) < 1e-3f);
-  leave_bus (session, line);
+  const auto passenger_offer = [&] {
+    const auto here = affordances (session, surface, &around);
+    const auto act =
+      std::ranges::find (here, Affordance::Verb::leave_bus, &Affordance::verb);
+    MOPPE_CHECK (act != here.end ());
+    return *act;
+  };
+  const auto request = passenger_offer ();
+  MOPPE_CHECK (request.object == 1 &&
+               request.moment == Affordance::Moment::request_stop);
+  perform (session, surface, &around, request);
   MOPPE_CHECK (logic.m_doing == Doing::on_the_bus ());
   MOPPE_CHECK (logic.m_bus_alight);
+  const auto stay = passenger_offer ();
+  MOPPE_CHECK (stay.moment == Affordance::Moment::stay_on);
+  MOPPE_CHECK (!stay.same_offer (request));
+  const auto pending = session.state ();
+  // A duplicate request cannot cancel itself. A fresh Stay on can.
+  perform (session, surface, &around, request);
+  MOPPE_CHECK (logic.m_bus_alight);
+  perform (session, surface, &around, stay);
+  MOPPE_CHECK (!logic.m_bus_alight);
+  logic.m_total_time = play_time (70);
+  ride_bus (session, line);
+  const auto here = passenger_offer ();
+  MOPPE_CHECK (here.moment == Affordance::Moment::step_down);
+  MOPPE_CHECK (!here.same_offer (stay) && !here.same_offer (request));
+  perform (session, surface, &around, stay);
+  MOPPE_CHECK (logic.m_doing == Doing::on_the_bus ());
+  logic.m_total_time = play_time (80);
+  ride_bus (session, line);
+  MOPPE_CHECK (!passenger_offer ().same_offer (request));
+  perform (session, surface, &around, request);
+  MOPPE_CHECK (!logic.m_bus_alight);
+
+  session.restore (pending);
+  MOPPE_CHECK (passenger_offer ().same_offer (stay));
   logic.m_total_time = play_time (60.0);
   ride_bus (session, line);
   MOPPE_CHECK (logic.m_doing == Doing::on_the_bus ());
@@ -445,6 +488,9 @@ MOPPE_TEST (a_rider_boards_at_a_stop_and_gets_off_at_the_next_asked_for) {
   const Vec3 feet = position_value (session.walker ().position ());
   MOPPE_CHECK (std::fabs (feet[0] - 402.925f) < 0.1f);
   MOPPE_CHECK (std::fabs (feet[2] - 502.7f) < 0.1f);
+  session.walker ().spawn (position (door), standing.forward);
+  perform (session, surface, &around, here);
+  MOPPE_CHECK (session.walker ().position () == position (door));
 }
 
 MOPPE_TEST (two_players_buses_keep_the_same_time) {

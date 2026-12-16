@@ -260,6 +260,22 @@ namespace moppe::game {
                             around.places->period);
       }
 
+      Affordance passenger_offer (const GameLogicState& logic,
+                                  const BusLine& line) {
+        using M = Affordance::Moment;
+        const auto pose = line.bus_at (logic.m_bus, bus_time (logic));
+        // While standing, next_stop names the stop under the door.
+        const auto stop = pose ? pose->next_stop : line.stops ().size ();
+        return { .verb = line.ferry ()     ? Verb::leave_ferry
+                         : line.railway () ? Verb::leave_train
+                                           : Verb::leave_bus,
+                 .button = Button::mount,
+                 .object = static_cast<std::uint32_t> (stop),
+                 .moment = !pose || pose->at_stop ? M::step_down
+                           : logic.m_bus_alight   ? M::stay_on
+                                                  : M::request_stop };
+      }
+
       std::optional<Affordance> at_station (const GameSession& session,
                                             const Surroundings& around,
                                             const BusLine& line) {
@@ -440,9 +456,7 @@ namespace moppe::game {
             const bool ferry = line.ferry ();
             if (doing ==
                 (ferry ? Doing::on_the_ferry () : Doing::on_the_train ()))
-              list.push_back (
-                { .verb = ferry ? Verb::leave_ferry : Verb::leave_train,
-                  .button = Button::mount });
+              list.push_back (passenger_offer (logic, line));
             else if (auto offer = at_station (session, *around, line))
               list.insert (ferry ? list.begin () : list.end (), *offer);
           }
@@ -452,8 +466,7 @@ namespace moppe::game {
                               .object = static_cast<std::uint32_t> (*bus) });
           else if (around->bus && around->places &&
                    doing == Doing::on_the_bus ())
-            list.push_back (
-              { .verb = Verb::leave_bus, .button = Button::mount });
+            list.push_back (passenger_offer (logic, *around->bus));
         }
         if (doing == Doing::on_foot ()) {
           if (const std::optional<SeatTarget> seat =
@@ -843,11 +856,18 @@ namespace moppe::game {
       return;
     }
     case Verb::leave_ferry:
-      leave_bus (session, *around->ferry);
-      return;
     case Verb::leave_train:
-      leave_bus (session, *around->rail);
+    case Verb::leave_bus: {
+      if (!around)
+        return;
+      const auto* line = a.verb == Verb::leave_ferry   ? around->ferry
+                         : a.verb == Verb::leave_train ? around->rail
+                                                       : around->bus;
+      if (line &&
+          affording::passenger_offer (session.logic (), *line).same_offer (a))
+        leave_bus (session, *line);
       return;
+    }
     case Verb::board_bus: {
       if (!around || affording::by_bus_door (session, *around) != a.object)
         return;
@@ -862,9 +882,6 @@ namespace moppe::game {
         board_bus (session, *around->bus, a.object, seat - taken.begin ());
       return;
     }
-    case Verb::leave_bus:
-      leave_bus (session, *around->bus);
-      return;
     case Verb::stuck:
       return;
     }

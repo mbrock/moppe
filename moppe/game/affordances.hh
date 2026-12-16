@@ -111,12 +111,12 @@ namespace moppe::game {
     // Pressing it does nothing but show that it will not do: a
     // poisonous mushroom, a basket full of eggs.
     bool refused = false;
-    // The machine, mushroom, nest box, beacon, or peer it is done to.
+    // The machine, mushroom, nest box, beacon, stop or peer it is done to.
     Machine machine = Machine::bike;
     std::uint32_t object = 0;
     std::uint64_t peer = 0;
-    // A presented action can outlive a bite, or the moment to toss the
-    // food. Repeating the E binding would silently do something else.
+    // A presented action can outlive a bite, a pan toss or a stop.
+    // Repeating the button binding would silently do something else.
     enum class Moment : std::uint8_t {
       ordinary,
       wind,
@@ -124,7 +124,10 @@ namespace moppe::game {
       turn,
       eat,
       burnt,
-      busy
+      busy,
+      request_stop,
+      stay_on,
+      step_down
     } moment = Moment::ordinary;
     bool same_offer (const Affordance& seen) const {
       return !refused && !seen.refused && verb == seen.verb &&

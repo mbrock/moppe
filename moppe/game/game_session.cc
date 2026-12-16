@@ -352,6 +352,12 @@ namespace moppe::game {
                               direction_value (heading) * 20.0f);
     }
 
+    // Neither the odometer nor the speedometer counts the bounce.
+    speed_t pogo_ground_speed (const mov::Pogo& pogo) {
+      const auto& v = pogo.velocity ();
+      return libm::hypot (x_of (v), z_of (v));
+    }
+
     void advance_pogo (const WorldParams& world,
                        const map::SurfaceGeometry& surface,
                        GameSession& session,
@@ -364,8 +370,7 @@ namespace moppe::game {
       GameLogicState& logic = session.logic ();
       mov::Pogo& pogo = session.pogo ();
       pogo.update (dt, surface, obstacles, gravity_scale);
-      const Vec3& pv = velocity_value (pogo.velocity ());
-      logic.m_odometer += std::hypot (pv[0], pv[2]) * seconds_value (dt) * u::m;
+      logic.m_odometer += pogo_ground_speed (pogo) * dt;
       const meters_t tip_depth =
         logic.m_on_moon ? -100.0f * u::m
                         : session_detail::water_at (
@@ -592,10 +597,8 @@ namespace moppe::game {
       return 0.0f * kmh;
     case Doing::Way::glider:
       return m_glider.airspeed ().numerical_value_in (u::m / u::s) * 3.6f * kmh;
-    case Doing::Way::pogo: {
-      const Vec3& v = velocity_value (m_pogo.velocity ());
-      return std::hypot (v[0], v[2]) * 3.6f * kmh;
-    }
+    case Doing::Way::pogo:
+      return speed_value (pogo_ground_speed (m_pogo)) * 3.6f * kmh;
     case Doing::Way::parachute:
       return m_parachute.airspeed ().numerical_value_in (u::m / u::s) * 3.6f *
              kmh;
