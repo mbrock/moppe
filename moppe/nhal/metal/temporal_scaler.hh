@@ -66,14 +66,16 @@ namespace moppe::nhal::metal {
     }
 
     bool fits (TemporalSize size) const {
-      const auto axis = [&] (std::uint32_t in, std::uint32_t out) {
-        if (!in || out < in)
+      // The scene asks before pinning the input resolution and allocating
+      // the split guides. Let it return to adaptive scaling after a failed
+      // factory call, while leaving other drawable sizes eligible.
+      if (m_active && !m_scaler) {
+        const auto& s = m_active->scene;
+        if (s.in_w == size.input_width && s.in_h == size.input_height &&
+            s.out_w == size.output_width && s.out_h == size.output_height)
           return false;
-        const float scale = float (out) / in;
-        return scale >= m_min && scale <= m_max;
-      };
-      return axis (size.input_width, size.output_width) &&
-             axis (size.input_height, size.output_height);
+      }
+      return supported_scale (size);
     }
 
     Scaler prepare (id<MTLDevice> device,
@@ -81,6 +83,7 @@ namespace moppe::nhal::metal {
                     const ScalerKey& scene,
                     const TemporalDenoiseDesc& desc,
                     const Guides& g,
+                    bool reset,
                     std::uint64_t serial,
                     Retirement<id>& retired) {
       // No inputContentWidth/Height on this effect. A padded viewport
@@ -89,7 +92,10 @@ namespace moppe::nhal::metal {
       if ((d.input_width && d.input_width != scene.in_w) ||
           (d.input_height && d.input_height != scene.in_h))
         return nil;
-      if (!fits ({ scene.in_w, scene.in_h, scene.out_w, scene.out_h }))
+      // Here the full key is available. acquire remembers a failed
+      // configuration without ruling out other formats at the same size.
+      if (!supported_scale (
+            { scene.in_w, scene.in_h, scene.out_w, scene.out_h }))
         return nil;
       const auto valid_input = [&] (id<MTLTexture> t) {
         return t.width == scene.in_w && t.height == scene.in_h &&
@@ -132,6 +138,7 @@ namespace moppe::nhal::metal {
       if (!valid (view) || !valid (proj))
         return nil;
 
+      const bool reused = key == m_active;
       Scaler s = acquire (device, compiler, key, serial, retired);
       if (!s || !permits (g.diffuse, s.diffuseAlbedoTextureUsage) ||
           !permits (g.specular, s.specularAlbedoTextureUsage) ||
@@ -161,10 +168,24 @@ namespace moppe::nhal::metal {
       s.roughnessTexture = g.roughness;
       s.worldToViewMatrix = view;
       s.viewToClipMatrix = proj;
+      // During a resize the previous frame may have used the old instance
+      // right before this one finished building. Its history is private.
+      s.shouldResetHistory = reset || !reused;
       return s;
     }
 
   private:
+    bool supported_scale (TemporalSize size) const {
+      const auto axis = [&] (std::uint32_t in, std::uint32_t out) {
+        if (!in || out < in)
+          return false;
+        const float scale = float (out) / in;
+        return scale >= m_min && scale <= m_max;
+      };
+      return axis (size.input_width, size.output_width) &&
+             axis (size.input_height, size.output_height);
+    }
+
     // Build the first instance synchronously so even a one-frame capture
     // is denoised. During a resize, coalesce requests and let the regular
     // scaler take over until the new effect is ready. MetalFX may spend
@@ -180,8 +201,13 @@ namespace moppe::nhal::metal {
         if (key == m_building)
           install (key, ready, serial, retired);
       }
-      if (key == m_active)
+      if (key == m_active) {
+        // A brief trip to another size should not count towards the
+        // stable frames needed for the next resize.
+        if (!m_pending.valid ())
+          m_building = {};
         return m_scaler;
+      }
       if (m_pending.valid ())
         return nil;
       if (m_active && m_building != key) {

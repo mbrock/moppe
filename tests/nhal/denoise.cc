@@ -245,11 +245,20 @@ kernel void readback (texture2d<float, access::read> color [[texture(0)]],
     }
     {
       Panel p (device, generate, read, 347, 193);
+      // Drag out and back before a replacement has started. The previous
+      // size should resume immediately. The next resize gets a fresh delay.
+      expect (!p.frame (11), "started denoising a transient size");
+      {
+        Panel original (device, generate, read, 320, 180);
+        original.desc.temporal_change = original.change;
+        expect (original.frame (12), "discarded the original denoiser");
+      }
+      expect (!p.frame (13) && !p.frame (14), "stale resize delay");
       const auto end =
         std::chrono::steady_clock::now () + std::chrono::seconds (15);
       // A replacement may be constructed asynchronously. All intervening
       // frames must still resolve via ordinary temporal scaling.
-      for (int n = 11; !p.frame (n); ++n) {
+      for (int n = 15; !p.frame (n); ++n) {
         expect (std::chrono::steady_clock::now () < end,
                 "denoiser resize timeout");
         std::this_thread::sleep_for (std::chrono::milliseconds (5));

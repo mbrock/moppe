@@ -1381,11 +1381,11 @@ namespace moppe::nhal {
                                                 key,
                                                 *guides,
                                                 inputs,
+                                                reset (m_denoised_frame),
                                                 m_serial,
                                                 m_retired_objects);
             if (!denoiser)
               return false;
-            denoiser.shouldResetHistory = reset (m_denoised_frame);
             return encode (denoiser, "denoise MetalFX", m_denoised_frame);
           }
 
