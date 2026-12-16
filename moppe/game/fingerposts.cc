@@ -59,6 +59,8 @@ namespace moppe::game {
       std::vector<plan_position_t> points;
       // How far along from the first point.
       std::vector<meters_t> along;
+      plan_position_t centre {};
+      meters_t half_x {}, half_z {};
     };
 
     struct PostCut {
@@ -98,6 +100,25 @@ namespace moppe::game {
         line.points.push_back (post_wrap (p, period));
         line.along.push_back (along);
       }
+      if (line.points.size () < 2)
+        continue;
+      // Either query needs only the nearest cut within k_join. Bound
+      // the line in the middle vertex's chart, lifting the far end of
+      // each segment *from its start* so a seam never hides its interior.
+      line.centre = line.points[line.points.size () / 2];
+      for (std::size_t i = 1; i < line.points.size (); ++i) {
+        const auto p = line.points[i - 1];
+        const auto a = terrain::torus_offset (line.centre, p, period);
+        const auto b = a + terrain::torus_offset (p, line.points[i], period);
+        line.half_x =
+          std::max ({ line.half_x, abs (x_of (a)), abs (x_of (b)) });
+        line.half_z =
+          std::max ({ line.half_z, abs (z_of (a)), abs (z_of (b)) });
+      }
+      // Allow for rounding when translating between charts.
+      constexpr auto padding = std::max (k_join, k_place) + 1.f * u::m;
+      line.half_x += padding;
+      line.half_z += padding;
     }
     const auto point_at = [&] (const PostLine& line, float at) {
       at = std::max (0.0f, at);
@@ -117,10 +138,13 @@ namespace moppe::game {
       return line.along[i] +
              t.numerical_value_in (one) * (line.along[i + 1] - line.along[i]);
     };
-    // The nearest point of a line to a point: its fractional index and
-    // how far off it is.
+    // The nearest point on a nearby line and its offset. Distant
+    // lines can return infinity. Keep the exact test and tie order.
     const auto nearest = [&] (const PostLine& line, const plan_position_t& at) {
       std::pair<float, meters_t> best { 0.0f, k_infinite };
+      const auto d = terrain::torus_offset (line.centre, at, period);
+      if (abs (x_of (d)) > line.half_x || abs (z_of (d)) > line.half_z)
+        return best;
       for (std::size_t i = 0; i + 1 < line.points.size (); ++i) {
         const plan_displacement_t a =
           terrain::torus_offset (line.points[i], at, period);

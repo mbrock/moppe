@@ -74,6 +74,28 @@ MOPPE_TEST (fingerposts_point_each_way_to_the_places_it_leads_to) {
   MOPPE_CHECK (found == 7);
 }
 
+MOPPE_TEST (fingerposts_join_across_both_seams_up_to_the_snap_distance) {
+  auto roads = tee ();
+  const auto period = plan_extent (1000.f * u::m, 1000.f * u::m);
+  const auto shift = plan_position (500.f, 500.f) - plan_position (0.f, 0.f);
+  for (auto& p : roads.places)
+    p.at += shift;
+  for (auto& p : roads.roads[0].points)
+    p += shift;
+  // The footpath approaches from the opposite copy of the world.
+  auto& trail = roads.roads[1].points;
+  for (auto& p : trail)
+    p -= shift;
+  trail.front () = plan_position (0.f, -39.95f);
+  const auto posts = game::plan_fingerposts (roads, period);
+  MOPPE_CHECK (posts.size () == 1);
+  MOPPE_CHECK (posts.front ().arms.size () == 3);
+  MOPPE_CHECK_NEAR (plan_value (posts.front ().junction).x (), 0.f, .01f);
+  MOPPE_CHECK_NEAR (plan_value (posts.front ().junction).z (), 0.f, .01f);
+  trail.front () = plan_position (0.f, -40.f);
+  MOPPE_CHECK (game::plan_fingerposts (roads, period).empty ());
+}
+
 MOPPE_TEST (place_names_are_the_seeds_own_and_say_what_the_place_is) {
   terrain::RoadNetwork network;
   for (int i = 0; i < 30; ++i)
