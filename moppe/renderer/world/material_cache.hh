@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace moppe::nhal::world {
-  // CPU residency for the global material sheet and its five scrolling
+  // CPU residency for the global material sheet and its six scrolling
   // rings. Only the output rows use the bake shader's packed layout.
   class MaterialCache {
     static std::int64_t floor_div64 (std::int64_t a, std::int64_t b) {
@@ -20,16 +20,20 @@ namespace moppe::nhal::world {
     }
     static constexpr std::int64_t cache_ring_side = 510;
     static constexpr std::int64_t cache_scroll_step = 8;
+    // In 512-pixel squares, two across. Slots 4..7 are the world tile.
+    // The finer intermediate level occupies the last unused square.
+    static constexpr std::array<int, 6> slots { 0, 9, 1, 2, 3, 8 };
     struct Level {
       std::int64_t ix = 0, iz = 0;
-      meters_t origin_x {}, origin_z {}, span {};
+      meters_t span {};
       bool valid = false;
     };
     struct Rect {
       meters_t x0, z0, x1, z1;
     };
     plan_extent_t m_period {};
-    std::array<Level, 5> m_levels {};
+    plan_position_t m_camera {};
+    std::array<Level, slots.size ()> m_levels {};
     std::vector<Rect> m_dirty;
     bool m_global_valid = false;
     using StripRow = std::array<float, 4>;
@@ -62,8 +66,8 @@ namespace moppe::nhal::world {
                      pixels_t slot_y,
                      pixels_t active,
                      meters_t footprint,
-                     meters_t origin_x,
-                     meters_t origin_z,
+                     pixels_t origin_x,
+                     pixels_t origin_z,
                      meters_t span,
                      bool roads) {
       m_strips.push_back ({ pixels_value (x0),
@@ -74,8 +78,8 @@ namespace moppe::nhal::world {
                             pixels_value (slot_y),
                             pixels_value (active),
                             meters_value (footprint) });
-      m_strips.push_back ({ meters_value (origin_x),
-                            meters_value (origin_z),
+      m_strips.push_back ({ pixels_value (origin_x),
+                            pixels_value (origin_z),
                             meters_value (span),
                             roads ? 1.f : 0.f });
     }
@@ -84,8 +88,15 @@ namespace moppe::nhal::world {
     void set_period (plan_extent_t period) {
       m_period = period;
       const meters_t shorter = std::min (x_of (period), z_of (period));
-      for (std::size_t i = 0; i < m_levels.size (); ++i)
-        m_levels[i].span = span_for (i, shorter);
+      // Split the old 20 m to 100+ m transition into two equal
+      // changes in texel density, also on the stretched large worlds.
+      const auto near_span = span_for (0, shorter);
+      m_levels[0].span = near_span;
+      for (std::size_t i = 2; i < m_levels.size (); ++i)
+        m_levels[i].span = span_for (i - 1, shorter);
+      m_levels[1].span =
+        near_span *
+        std::sqrt ((m_levels[2].span / near_span).numerical_value_in (one));
       invalidate ();
     }
 
@@ -106,11 +117,17 @@ namespace moppe::nhal::world {
                            (tz + 1.5f) * cells * cell_z });
     }
     StripRow lookup (std::size_t i) const {
-      const auto& level = m_levels[i];
-      return { meters_value (level.origin_x),
-               meters_value (level.origin_z),
-               meters_value (level.span),
-               1.f / meters_value (level.span) };
+      // Keep fractional texels at the far end of an 80 km world.
+      // The shader adds a small camera-relative offset to this phase.
+      const meters_t texel = m_levels[i].span / float (cache_ring_side);
+      const auto phase = [texel] (meters_t centre) {
+        const auto x = double (meters_value (centre)) / meters_value (texel);
+        return float (x - std::floor (x / cache_ring_side) * cache_ring_side);
+      };
+      return { phase (x_of (m_camera)),
+               phase (z_of (m_camera)),
+               1.f / meters_value (texel),
+               float (slots[i]) };
     }
     struct Update {
       std::span<const StripRow> strips;
@@ -120,6 +137,7 @@ namespace moppe::nhal::world {
       const meters_t period_x = x_of (m_period), period_z = z_of (m_period);
       if (!isfinite (x_of (camera)) || !isfinite (z_of (camera)))
         return {};
+      m_camera = camera;
       m_strips.clear ();
       const bool cold_fill = !m_global_valid;
       if (cold_fill) {
@@ -140,13 +158,6 @@ namespace moppe::nhal::world {
                     false);
         m_global_valid = true;
       }
-      constexpr std::array<std::array<int, 2>, 5> cache_level_slots { {
-        { 0, 0 },
-        { 512, 0 },
-        { 0, 512 },
-        { 512, 512 },
-        { 0, 2048 },
-      } };
       struct Span1D {
         int a, b;
       };
@@ -207,12 +218,12 @@ namespace moppe::nhal::world {
         if (!moved && m_dirty.empty ())
           continue;
 
-        const meters_t origin_x =
-          float (double (next_ix) * meters_value (texel)) * u::m;
-        const meters_t origin_z =
-          float (double (next_iz) * meters_value (texel)) * u::m;
-        const pixels_t slot_x = float (cache_level_slots[i][0]) * u::px;
-        const pixels_t slot_y = float (cache_level_slots[i][1]) * u::px;
+        // Bake from integer texel addresses. A given texel must sample
+        // exactly the same world location after a scroll or dirty refill.
+        const pixels_t origin_x = float (next_ix) * u::px;
+        const pixels_t origin_z = float (next_iz) * u::px;
+        const pixels_t slot_x = float (slots[i] % 2 * 512) * u::px;
+        const pixels_t slot_y = float (slots[i] / 2 * 512) * u::px;
         auto emit_rect = [&] (std::int64_t rx0,
                               std::int64_t rz0,
                               std::int64_t rx1,
@@ -300,7 +311,7 @@ namespace moppe::nhal::world {
                   std::min (next_iz + cache_ring_side, last (r.z1 + z)));
               }
         }
-        lvl = { next_ix, next_iz, origin_x, origin_z, span, true };
+        lvl = { next_ix, next_iz, span, true };
       }
       m_dirty.clear ();
       return { m_strips, cold_fill };

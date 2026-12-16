@@ -1,6 +1,7 @@
 #include <moppe/render/grass_lod.hh>
 #include <moppe/render/ground_detail.hh>
 #include <moppe/render/texture_mips.hh>
+#include <moppe/renderer/world/material_cache.hh>
 
 #include <tests/test.hh>
 
@@ -40,6 +41,109 @@ MOPPE_TEST (grass_density_eases_resolution_steps_but_follows_the_lens) {
   }
   MOPPE_CHECK_NEAR (pixels_value (focal), 750.f, 1.f);
   MOPPE_CHECK (grass.focal (900.f * u::px, lens, step, true) == initial);
+}
+
+MOPPE_TEST (material_cache_fills_atlas_and_halves_first_density_jump) {
+  nhal::world::MaterialCache cache;
+  cache.set_period (plan_extent (80000.f * u::m, 80000.f * u::m));
+  const auto eye = plan_position (28156.765625f * u::m, 67265.625f * u::m);
+  const auto [strips, cold] = cache.update (eye);
+  MOPPE_CHECK (cold && strips.size () == 7 * 3);
+  std::array<bool, 10> filled {};
+  for (std::size_t n = 0; n < strips.size (); n += 3) {
+    const auto& rect = strips[n];
+    const auto& tile = strips[n + 1];
+    MOPPE_CHECK (rect[0] == tile[0] && rect[1] == tile[1]);
+    MOPPE_CHECK (rect[2] - rect[0] == tile[2] + 2);
+    MOPPE_CHECK (rect[3] - rect[1] == tile[2] + 2);
+    for (int z = int (rect[1]); z < rect[3]; z += 512)
+      for (int x = int (rect[0]); x < rect[2]; x += 512) {
+        auto& slot = filled.at (2 * (z / 512) + x / 512);
+        MOPPE_CHECK (!slot);
+        slot = true;
+      }
+  }
+  MOPPE_CHECK (std::ranges::all_of (filled, [] (bool b) { return b; }));
+  const auto inner = cache.lookup (0);
+  const auto mid = cache.lookup (1);
+  const auto outer = cache.lookup (2);
+  MOPPE_CHECK (mid[3] == 9.f);
+  MOPPE_CHECK_NEAR (inner[2] / mid[2], mid[2] / outer[2], .0001f);
+  MOPPE_CHECK (cache.update (eye).strips.empty ());
+}
+
+MOPPE_TEST (material_cache_texel_phase_survives_scrolls_and_wraps) {
+  nhal::world::MaterialCache cache;
+  cache.set_period (plan_extent (80000.f * u::m, 80000.f * u::m));
+  // Positive and negative world copies, both directions, crossing
+  // the 20 m wrap on one axis while also scrolling on the other.
+  const auto start = plan_position (75999.75f * u::m, -28003.875f * u::m);
+  std::array<std::array<pixels_t, 2>, 6> initial {};
+  std::array<std::array<pixels_t, 2>, 10> origins {};
+  int scrolls = 0;
+  for (int frame = 0; frame <= 512; ++frame) {
+    const auto step = float (std::min (frame, 512 - frame)) * .0625f * u::m;
+    const auto eye = plan_position (x_of (start) + step, z_of (start) - step);
+    const auto [strips, cold] = cache.update (eye);
+    MOPPE_CHECK (cold == (frame == 0));
+    if (!cold && !strips.empty ())
+      ++scrolls;
+    for (std::size_t n = 0; n < strips.size (); n += 3) {
+      const auto& tile = strips[n + 1];
+      const auto& window = strips[n + 2];
+      if (!cold)
+        MOPPE_CHECK (tile[2] == 510.f);
+      auto& origin = origins.at (int (tile[0] + tile[1] * 2) / 512);
+      origin = { window[0] * u::px, window[1] * u::px };
+    }
+    for (std::size_t i = 0; i < initial.size (); ++i) {
+      const auto level = cache.lookup (i);
+      if (frame == 0)
+        initial[i] = { level[0] * u::px, level[1] * u::px };
+      for (int axis : { 0, 1 }) {
+        const auto centre = axis == 0 ? x_of (eye) : z_of (eye);
+        const auto local = (axis == 0 ? x_of (start) : z_of (start)) - centre;
+        const auto density = level[2] * u::px / u::m;
+        const auto phase = level[axis] * u::px + local * density;
+        const auto error = pixels_value (phase - initial[i][axis]);
+        MOPPE_CHECK_NEAR (
+          std::remainder (error, 510.f), 0.f, .0002f);
+        // All four cubic taps must fit on both sides of the eye.
+        const auto from_edge =
+          centre * density - origins[int (level[3])][axis];
+        MOPPE_CHECK (from_edge >= 246.f * u::px &&
+                     from_edge <= 264.f * u::px);
+      }
+    }
+  }
+  MOPPE_CHECK (scrolls > 50 && scrolls < 512);
+}
+
+MOPPE_TEST (material_cache_dirty_refill_mirrors_both_wrap_edges) {
+  nhal::world::MaterialCache cache;
+  cache.set_period (plan_extent (80000.f * u::m, 80000.f * u::m));
+  const auto eye = plan_position (0.f * u::m, 0.f * u::m);
+  cache.update (eye);
+  cache.dirty_tile (0, 0, 1, 1.f * u::m, 1.f * u::m);
+  const auto [strips, cold] = cache.update (eye);
+  MOPPE_CHECK (!cold && !strips.empty ());
+  std::array<int, 10> corners {};
+  for (std::size_t n = 0; n < strips.size (); n += 3) {
+    const auto& rect = strips[n];
+    const auto& tile = strips[n + 1];
+    MOPPE_CHECK (tile[2] == 510.f);
+    MOPPE_CHECK (rect[2] - rect[0] < 64.f && rect[3] - rect[1] < 64.f);
+    const int slot = int (tile[0] + tile[1] * 2) / 512;
+    for (int i = 0; i < 4; ++i) {
+      const auto x = tile[0] + (i & 1 ? 511.f : 0.f);
+      const auto z = tile[1] + (i & 2 ? 511.f : 0.f);
+      if (x >= rect[0] && x < rect[2] && z >= rect[1] && z < rect[3])
+        corners.at (slot) |= 1 << i;
+    }
+  }
+  for (std::size_t i = 0; i < 6; ++i)
+    MOPPE_CHECK (corners.at (int (cache.lookup (i)[3])) == 15);
+  MOPPE_CHECK (cache.update (eye).strips.empty ());
 }
 
 MOPPE_TEST (ground_detail_is_the_same_sheet_every_time) {

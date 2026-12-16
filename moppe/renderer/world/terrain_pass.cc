@@ -652,6 +652,7 @@ namespace moppe::nhal::world {
     cache.level2 = m_cache.lookup (2);
     cache.level3 = m_cache.lookup (3);
     cache.level4 = m_cache.lookup (4);
+    cache.level5 = m_cache.lookup (5);
     return cache;
   }
 
