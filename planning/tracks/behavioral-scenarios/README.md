@@ -10,6 +10,7 @@ rule now owns it. Keep work-item status in the items, not in the rankings.
 | Can a postcard keep steering after I take over? | [BHV-002: Steering authority](items/BHV-002-steering.md) |
 | Who decides whether I still have a seat? | [BHV-003: Passenger arbitration](items/BHV-003-passenger.md) |
 | Can a second fire claim my pan? | [BHV-004: Supper across restore](items/BHV-004-supper.md) |
+| Can I start another world while walking? | [BHV-005: World handoff](items/BHV-005-world-handoff.md) |
 
 Run `make plan` to validate the graph. In an orb, load the development
 shell and Mesa with `eval "$(~/.local/bin/moppe-devenv)"` before building

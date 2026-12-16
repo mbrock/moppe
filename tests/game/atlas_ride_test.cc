@@ -1,3 +1,4 @@
+#include <moppe/environment.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/launch_options.hh>
 #include <moppe/game/surroundings.hh>
@@ -8,7 +9,9 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -49,7 +52,22 @@ namespace moppe::test {
   MOPPE_TEST (new_world_retires_the_previous_walk_before_arrival) {
     using namespace game;
     using platform::Key;
-    RecordingRenderer renderer;
+    struct RestoreSurvey {
+      std::optional<std::string> previous;
+      ~RestoreSurvey () {
+        set_environment ("MOPPE_SURVEY",
+                         previous ? previous->c_str () : nullptr);
+      }
+    } restore;
+    if (const char* value = environment ("MOPPE_SURVEY"))
+      restore.previous = value;
+    set_environment ("MOPPE_SURVEY", "1");
+    struct : RecordingRenderer {
+      bool survey = false;
+      bool supports_survey () const override {
+        return survey;
+      }
+    } renderer;
     LaunchOptions options;
     options.world_cache.mode = WorldCacheMode::Disabled;
     options.screenshot_path = "unused.png"; // Do not persist a player seed.
@@ -63,20 +81,37 @@ namespace moppe::test {
     app->setup (renderer, 640, 360);
     app->render_loading (renderer);
     MOPPE_CHECK (!app->loading ());
-    app->session ().start_on_foot ();
-    app->tick_simulation (1.f * u::s / 120.f);
-    for (auto key : { Key::N, Key::Right, Key::Enter }) {
-      app->key (key, true);
-      app->key (key, false);
+    auto seed = recipe.seed ();
+    for (bool survey : { false, true }) {
+      renderer.survey = survey;
+      app->session ().start_on_foot ();
+      app->tick_simulation (1.f * u::s / 120.f);
+      for (auto key : { Key::N, Key::Right, Key::Enter }) {
+        app->key (key, true);
+        app->key (key, false);
+      }
+      MOPPE_CHECK (app->loading ());
+      app->render_loading (renderer);
+      seed = terrain::next_seed (seed);
+      MOPPE_CHECK (app->generated_world ().recipe ().seed () == seed);
+      MOPPE_CHECK (app->loading () == survey);
+      // The recorder never gets a survey drawable. Setup must still make
+      // progress while play stays frozen, even as village layout runs.
+      const auto deadline =
+        std::chrono::steady_clock::now () + std::chrono::seconds (30);
+      while (app->loading ()) {
+        MOPPE_CHECK (std::chrono::steady_clock::now () < deadline);
+        const auto frozen = app->logic ().m_total_time;
+        app->tick_simulation (1.f * u::s / 120.f);
+        MOPPE_CHECK (app->logic ().m_total_time == frozen);
+        std::this_thread::yield ();
+        app->render_loading (renderer);
+      }
+      MOPPE_CHECK (app->generated_world ().recipe ().seed () == seed);
+      const auto before = app->logic ().m_total_time;
+      app->tick_simulation (1.f * u::s / 120.f);
+      MOPPE_CHECK (app->logic ().m_total_time > before);
     }
-    MOPPE_CHECK (app->loading ());
-    app->render_loading (renderer);
-    MOPPE_CHECK (!app->loading ());
-    MOPPE_CHECK (app->generated_world ().recipe ().seed () ==
-                 terrain::next_seed (recipe.seed ()));
-    const auto before = app->logic ().m_total_time;
-    app->tick_simulation (1.f * u::s / 120.f);
-    MOPPE_CHECK (app->logic ().m_total_time > before);
   }
 #endif
 
