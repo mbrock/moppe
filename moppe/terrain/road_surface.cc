@@ -1,6 +1,7 @@
 #include <moppe/terrain/roads.hh>
 
 #include <moppe/correct_math.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <array>
@@ -322,7 +323,9 @@ namespace moppe::terrain {
         hw,
         sh,
         road.loop);
-      m_road_ends.push_back (m_rows.size () / rows_per_segment);
+      m_road_ends.push_back (
+        { static_cast<std::uint32_t> (m_rows.size () / rows_per_segment),
+          road.tier });
     }
     for (const RoadTurning& turning : road_turnings (network, period))
       if (!turning.heights.empty ()) {
@@ -356,12 +359,31 @@ namespace moppe::terrain {
   RoadSurface::link (const RoadSample& sample) const {
     if (!sample.found)
       return {};
-    const auto road = std::upper_bound (
-      m_road_ends.begin (), m_road_ends.end (), sample.segment);
+    const auto road =
+      std::ranges::upper_bound (m_road_ends, sample.segment, {}, &Run::end);
     if (road == m_road_ends.end ())
       return {};
     const auto n = std::size_t (road - m_road_ends.begin ());
-    return Link { n, sample.segment - (n ? m_road_ends[n - 1] : 0) };
+    return Link { n, sample.segment - (n ? m_road_ends[n - 1].end : 0) };
+  }
+
+  WayTier RoadSurface::deck_tier (std::uint32_t segment) const {
+    const auto run =
+      std::ranges::upper_bound (m_road_ends, segment, {}, &Run::end);
+    return run == m_road_ends.end () ? WayTier::Count : run->tier;
+  }
+
+  RoadSurface::Deck RoadSurface::deck (std::uint32_t segment,
+                                       plan_position_t here) const {
+    const auto base = rows_per_segment * std::size_t (segment);
+    const auto& [ax, az, bx, bz] = m_rows.at (base);
+    const auto& heights = m_rows.at (base + 1);
+    const auto mid = plan_position (.5f * (ax + bx), .5f * (az + bz));
+    const auto shift = nearest_image (mid, here, m_period) - mid;
+    return { at_height (plan_position (ax, az) + shift, heights[0] * u::m),
+             at_height (plan_position (bx, bz) + shift, heights[1] * u::m),
+             bridge_deck_half_width (deck_tier (segment),
+                                     m_formation.deck_half_width) };
   }
 
   RoadSample RoadSurface::nearest (plan_position_t at) const {
@@ -438,14 +460,10 @@ namespace moppe::terrain {
       best.paved = kind == 3.0f;
       best.half_width = seg_hw > 0.0f ? seg_hw * u::m : m_formation.half_width;
       best.shoulder = seg_sh > 0.0f ? seg_sh * u::m : m_formation.shoulder;
-      best.tier = kind == 5.0f   ? WayTier::FaintPath
-                  : kind == 1.0f ? WayTier::Trail
-                  : kind == 4.0f ? WayTier::ForestTrack
-                  : kind == 2.0f ? (seg_hw > 3.5f    ? WayTier::Highway
-                                    : seg_hw < 0.6f  ? WayTier::FaintPath
-                                    : seg_hw < 1.25f ? WayTier::Trail
-                                    : seg_hw < 2.3f  ? WayTier::ForestTrack
-                                                     : WayTier::CountryRoad)
+      best.tier = kind == 5.0f                      ? WayTier::FaintPath
+                  : kind == 1.0f                    ? WayTier::Trail
+                  : kind == 4.0f                    ? WayTier::ForestTrack
+                  : kind == 2.0f                    ? deck_tier (s)
                   : (kind == 3.0f && seg_hw > 3.5f) ? WayTier::Highway
                                                     : WayTier::CountryRoad;
       best.direction = plan_unit_direction (Vec2 (way_x, way_z));
@@ -468,7 +486,11 @@ namespace moppe::terrain {
 
   SurfaceElevation RoadSurface::ground (plan_position_t at,
                                         SurfaceElevation field) const {
-    const RoadSample sample = nearest (at);
+    return section (nearest (at), field);
+  }
+
+  SurfaceElevation RoadSurface::section (const RoadSample& sample,
+                                         SurfaceElevation field) const {
     if (!sample.found)
       return field;
     const meters_t d = abs (sample.across);

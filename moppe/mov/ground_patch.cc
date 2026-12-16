@@ -6,6 +6,7 @@
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <vector>
@@ -124,17 +125,54 @@ namespace moppe::mov {
     return ice_height_at (surface, at).has_value ();
   }
 
+  // A row of tyre samples crosses many fewer mesh faces on a large
+  // world. Remember the corners of the last quad for this build only.
+  struct BankCorners {
+    struct Vertex {
+      plan_position_t at;
+      meters_t height;
+    };
+    std::array<Vertex, 4> saved;
+    std::size_t count = 0;
+  };
+
+  static GroundContact read_triangle (const map::SurfaceGeometry& surface,
+                                      plan_position_t at,
+                                      const terrain::FineTerrainSnapshot* fine,
+                                      const terrain::RoadSurface* roads,
+                                      const GroundOffset& offset,
+                                      BankCorners* cache);
+
   static meters_t
   ground_height_with_pads (const map::SurfaceGeometry& surface,
                            plan_position_t at,
                            const terrain::SiteEarthworks* pads,
-                           const terrain::FineTerrainSnapshot* fine) {
+                           const terrain::FineTerrainSnapshot* fine,
+                           BankCorners* cache = nullptr) {
     if (!std::isfinite (meters_value (x_of (at))) ||
         !std::isfinite (meters_value (z_of (at))))
       return 0.0f * u::m;
     const terrain::SurfaceElevation field = base_elevation (surface, at, fine);
-    terrain::SurfaceElevation h =
-      &surface == roads_surface ? the_roads->ground (at, field) : field;
+    auto h = field;
+    if (&surface == roads_surface) {
+      const auto road = the_roads->nearest (at);
+      // The pavement and bridge deck have their own profiles. Off the
+      // shoulder, the rendered bank spans at least 1.45 mesh cells.
+      // On a large world that can lift it metres above the source field.
+      // Seat the same road section on the triangle under the wheels.
+      if (road.found && !road.bridge &&
+          road.kind == terrain::Road::Kind::Road &&
+          abs (road.across) > road.half_width + road.shoulder) {
+        const auto bank =
+          read_triangle (surface, at, fine, the_roads, {}, cache).height;
+        // Leave the road index continuously at its finite search radius.
+        constexpr auto edge = terrain::RoadSurface::reach;
+        const auto t = band (edge - 1.5f * u::m, edge, abs (road.across));
+        h += (bank - meters_t (field.delta_from_zero ())) *
+             (1.f - t.numerical_value_in (one));
+      }
+      h = the_roads->section (road, h);
+    }
     if (pads)
       h = pads->ground (at, h);
     if (&surface == floors_surface && the_floors) {
@@ -186,6 +224,15 @@ namespace moppe::mov {
                                const terrain::FineTerrainSnapshot* fine,
                                const terrain::RoadSurface* roads,
                                const GroundOffset& offset) {
+    return read_triangle (surface, at, fine, roads, offset, nullptr);
+  }
+
+  static GroundContact read_triangle (const map::SurfaceGeometry& surface,
+                                      plan_position_t at,
+                                      const terrain::FineTerrainSnapshot* fine,
+                                      const terrain::RoadSurface* roads,
+                                      const GroundOffset& offset,
+                                      BankCorners* cache) {
     if (!std::isfinite (meters_value (x_of (at))) ||
         !std::isfinite (meters_value (z_of (at))))
       return {};
@@ -206,12 +253,23 @@ namespace moppe::mov {
       z += dz;
     }
     const auto vertex = [&] (meters_t vx, meters_t vz) {
+      if (cache) {
+        const auto n = std::min (cache->count, cache->saved.size ());
+        for (std::size_t i = 0; i < n; ++i) {
+          const auto& v = cache->saved[i];
+          if (vx == x_of (v.at) && vz == z_of (v.at))
+            return v.height;
+        }
+      }
       const auto pt = plan_position (vx, vz);
       auto field = base_elevation (surface, pt, fine);
       if (offset)
         field += offset (pt);
-      return meters_t ((roads ? road_vertex (*roads, pt, field, dx) : field)
-                         .delta_from_zero ());
+      const meters_t y ((roads ? road_vertex (*roads, pt, field, dx) : field)
+                          .delta_from_zero ());
+      if (cache)
+        cache->saved[cache->count++ % cache->saved.size ()] = { pt, y };
+      return y;
     };
     const meters_t h = vertex (x, z);
     const meters_t sx = upper ? -dx : dx;
@@ -246,7 +304,7 @@ namespace moppe::mov {
            (road.kind == terrain::Road::Kind::Road &&
             abs (road.across) <= road.half_width + road.shoulder))) {
         const auto ribbon =
-          roads->ground (at, terrain::surface_elevation_point (height));
+          roads->section (road, terrain::surface_elevation_point (height));
         top = std::max (top, meters_t (ribbon.delta_from_zero ()));
       }
     }
@@ -448,6 +506,7 @@ namespace moppe::mov {
         ? the_earthworks->overlapping (centre (), half * m_dx, half * m_dz)
         : terrain::SiteEarthworks {};
     m_samples.resize (n * n);
+    BankCorners bank;
     meters_t lowest = 1e30f * u::m, highest = -1e30f * u::m;
     // Translate in place, reading ahead of the write in each axis. A
     // vehicle crossing the grid samples only the newly exposed strips.
@@ -462,8 +521,11 @@ namespace moppe::mov {
           h = m_samples[(j + sz) * n + i + sx] * u::m;
         } else {
           const auto at = plan_position ((column + i) * m_dx, (row + j) * m_dz);
-          h = ground_height_with_pads (
-            *m_surface, at, pads.empty () ? nullptr : &pads, fine.get ());
+          h = ground_height_with_pads (*m_surface,
+                                       at,
+                                       pads.empty () ? nullptr : &pads,
+                                       fine.get (),
+                                       &bank);
         }
         m_samples[j * n + i] = meters_value (h);
         lowest = std::min (lowest, h);
@@ -579,7 +641,6 @@ namespace moppe::mov {
     const position_t origin = at_height (corner (), 0.0f * u::m);
     const meters_t reach =
       0.5f * (m_params.samples - 1) * std::max (m_dx, m_dz);
-    const meters_t half = the_roads->formation ().deck_half_width;
     const direction_t world_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     const auto span_frame = [&] (const position_t& a,
                                  const position_t& b,
@@ -618,33 +679,20 @@ namespace moppe::mov {
     rail.baseMaterial.friction =
       m_params.obstacle_friction.numerical_value_in (one);
     rail.baseMaterial.restitution = 0.1f;
-    const auto rows = the_roads->segment_rows ();
-    constexpr std::size_t stride = terrain::RoadSurface::rows_per_segment;
     for (const std::uint32_t s :
          the_roads->bridge_segments_near (center, reach)) {
-      const auto& [ax, az, bx, bz] = rows[stride * s];
-      const auto& [ha, hb, along, kind] = rows[stride * s + 1];
-      (void)along;
-      (void)kind;
-      // The segment's image nearest the patch.
-      const plan_position_t seg_mid =
-        plan_position (0.5f * (ax + bx), 0.5f * (az + bz));
-      const plan_displacement_t shift = nearest_shift (seg_mid);
-      const position_t a =
-        at_height (plan_position (ax, az) + shift, ha * u::m);
-      const position_t b =
-        at_height (plan_position (bx, bz) + shift, hb * u::m);
+      const auto [a, b, half] = the_roads->deck (s, center);
+      const auto mid_world =
+        position ((position_value (a) + position_value (b)) * .5f);
       direction_t x = world_up, z = world_up;
       meters_t span_len {};
       if (!span_frame (a, b, x, z, span_len) ||
-          outside_patch (seg_mid + shift, span_len))
+          outside_patch (plan (mid_world), span_len))
         continue;
       const direction_t y =
         unit_direction (cross (direction_value (z), direction_value (x)));
       const b3Matrix3 frame { to_b3 (x), to_b3 (y), to_b3 (z) };
       const b3Quat turn = b3MakeQuatFromMatrix (&frame);
-      const position_t mid_world =
-        position ((position_value (a) + position_value (b)) * 0.5f);
       const displacement_t mid =
         quantity_cast<isq::displacement> (mid_world - origin);
       // Overlapping its neighbours a little, so no seam opens at a bend.

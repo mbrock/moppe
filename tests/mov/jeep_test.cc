@@ -1,6 +1,7 @@
 #include <moppe/game/jeep_model.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/car.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/mov/ground_patch.hh>
 #include <moppe/terrain/roads.hh>
 
@@ -536,4 +537,41 @@ MOPPE_TEST (vehicle_ground_reuses_only_unchanged_overlapping_samples) {
   patch.forget ();
   b3DestroyWorld (world);
   mov::attach_floors (surface, {});
+}
+
+MOPPE_TEST (the_wheels_cross_the_drawn_bank_on_both_cut_and_fill) {
+  // Twenty-metre land cells give five-metre near triangles. The road is
+  // level, with the ground five metres higher or lower on both sides.
+  for (const int sign : { 1, -1 }) {
+    const auto period = 320.f * u::m;
+    map::SurfaceGeometry surface (terrain::TerrainDomain (
+      16, 16, spatial_extent_in_metres (Vec3 (320, 0, 320))));
+    const auto field = (20.f + 5.f * sign) * u::m;
+    std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
+                       terrain::surface_elevation_point (field));
+    map::rebuild_geometry (surface);
+    terrain::RoadNetwork network;
+    auto& line = network.roads.emplace_back ();
+    line.tier = terrain::WayTier::Highway;
+    for (int x = 70; x <= 250; x += 5) {
+      line.points.push_back (plan_position (x * u::m, 160.f * u::m));
+      line.heights.push_back (terrain::surface_elevation_point (20.f * u::m));
+    }
+    const terrain::RoadSurface roads (network, plan_extent (period, period));
+    mov::attach_roads (surface, &roads);
+    for (const float side : { -1.f, 1.f }) {
+      for (const float x : { 161.f, 164.f }) {
+        const auto z = 160.f + side * 7.5f;
+        const auto tyre = mov::ground_height (surface, x, z) * u::m;
+        const auto bank = mov::mesh_contact (surface, plan_position (x, z));
+        MOPPE_CHECK (abs (bank.height - field) > 1.f * u::m);
+        MOPPE_CHECK (abs (tyre - bank.height) < .001f * u::m);
+      }
+    }
+    MOPPE_CHECK_NEAR (
+      mov::ground_height (surface, 160.f, 160.f), 20.145f, .001f);
+    MOPPE_CHECK_NEAR (
+      mov::ground_height (surface, 160.f, 188.f), meters_value (field), .001f);
+    mov::attach_roads (surface, nullptr);
+  }
 }

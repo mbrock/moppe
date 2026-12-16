@@ -1199,6 +1199,22 @@ MOPPE_TEST (tiered_bridges_match_way_tier_deck_widths) {
     return surface.ground (plan_position (x, z), bed);
   };
 
+  // The collision patch and local route use this same deck, including
+  // its width, in the local image of the crossing.
+  for (const auto& road : network.roads) {
+    const auto here =
+      road.points[10] + plan_displacement (500.f * u::m, meters_t {});
+    const auto centre = surface.nearest (here);
+    MOPPE_CHECK (centre.bridge && centre.tier == road.tier);
+    const auto piece = surface.deck (centre.segment, here);
+    MOPPE_CHECK (piece.half_width ==
+                 bridge_deck_half_width (road.tier, 2.9f * u::m));
+    MOPPE_CHECK (abs (x_of (piece.a) - x_of (here)) <= 5.f * u::m);
+    MOPPE_CHECK (abs (x_of (piece.b) - x_of (here)) <= 5.f * u::m);
+    MOPPE_CHECK (z_of (piece.a) == z_of (here));
+    MOPPE_CHECK (y_of (piece.a) == 50.f * u::m);
+  }
+
   // Highway bridge deck: 4.2 m half-width supported, 4.7 m drops to riverbed.
   MOPPE_CHECK (abs (sample (150.0f * u::m, 104.0f * u::m) - deck) <
                0.25f * u::m);

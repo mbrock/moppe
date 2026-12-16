@@ -387,6 +387,8 @@ namespace moppe::terrain {
 
     // The ground's height at a point, given the height field's there.
     SurfaceElevation ground (plan_position_t at, SurfaceElevation field) const;
+    SurfaceElevation section (const RoadSample& sample,
+                              SurfaceElevation field) const;
 
     // Guardrails: the beam's line stands `guardrail_offset` from the
     // road's centre and its middle `guardrail_height` over the tread's
@@ -422,6 +424,14 @@ namespace moppe::terrain {
     // deduplicated and in ascending order.
     std::vector<std::uint32_t>
     bridge_segments_near (plan_position_t centre, meters_t half_extent) const;
+
+    // The span nearest the caller, including the half-width used by
+    // the bridge mesh. The index comes from bridge_segments_near.
+    struct Deck {
+      position_t a, b;
+      meters_t half_width;
+    };
+    Deck deck (std::uint32_t segment, plan_position_t here) const;
 
     // Guardrail spans in buckets overlapping the square `half_extent` around
     // `centre`, deduplicated and in ascending order.
@@ -473,7 +483,12 @@ namespace moppe::terrain {
     bool m_has_bridges = false;
     std::vector<std::array<float, 4>> m_rows;
     std::vector<std::uint32_t> m_index;
-    std::vector<std::uint32_t> m_road_ends;
+    struct Run {
+      std::uint32_t end;
+      WayTier tier;
+    };
+    std::vector<Run> m_road_ends;
+    WayTier deck_tier (std::uint32_t segment) const;
     std::vector<Guardrail> m_guardrails;
     std::vector<GuardrailSpan> m_guardrail_spans;
     std::vector<std::uint32_t> m_guardrail_index;
