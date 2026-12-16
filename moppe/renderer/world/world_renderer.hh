@@ -111,6 +111,9 @@ namespace moppe::nhal::world {
     }
     bool begin_survey_frame (const render::Survey& survey) override;
 
+    bool needs_trunk_casters () const override {
+      return m_frame.trace_enabled ();
+    }
     render::TrunkCasters* begin_shadow_casters () override;
     void end_shadow_casters () override;
     void render_local_shadow (const render::LocalShadowParams& params) override;

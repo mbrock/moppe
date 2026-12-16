@@ -33,6 +33,8 @@ namespace moppe::game {
     std::uint64_t trunk_prefix = 0;
     bool keep_hosts = false;
     meters_t camera_jump = 0.0f * u::m;
+    // Keep an extra one-tile ring of stems around a detached camera.
+    bool camera_trunks = false;
   };
 
   // Forest and stone use the same toroidal windows. Each keeps separate
@@ -59,7 +61,7 @@ namespace moppe::game {
     struct Job {
       int x, z;
       Ground ground;
-      bool visual, physics;
+      bool visual, physics, cast;
       square_meters_t distance2;
     };
     struct Plan {
@@ -94,8 +96,24 @@ namespace moppe::game {
       std::size_t bytes = 0;
       for (const auto& [key, tile] : m_collision)
         bytes += tile.hosts.capacity () * sizeof (Instance);
+      for (const auto& [key, trunks] : m_casters)
+        bytes += trunks.capacity () * sizeof (mov::Trunk);
       return bytes;
     }
+
+    // Only the part of the view not already served by TrunkField. Rebase
+    // at query time so a camera that crosses the seam keeps the same trees.
+    template <class Emit>
+    void visit_camera_trunks (const position_t& eye, Emit emit) const {
+      const auto period = plan_extent (m_grid.width, m_grid.depth);
+      for (const auto& [id, trunks] : m_casters)
+        for (const auto& stem : trunks) {
+          auto tree = stem;
+          tree.root = terrain::nearest_image (stem.root, eye, period);
+          emit (tree);
+        }
+    }
+
     const std::vector<Instance>* hosts (int x, int z, Ground ground) const {
       const auto it = m_collision.find (key (x, z));
       if (it == m_collision.end () || it->second.ground != ground)
@@ -153,11 +171,14 @@ namespace moppe::game {
           m_count += tile.count;
         }
         if (job.physics) {
+          m_casters.erase (id);
           obstacles.set_tile_trunks (g.trunk_prefix | id, plan.trunks);
           auto& tile = m_collision[id];
           tile.ground = job.ground;
           if (g.keep_hosts)
             tile.hosts = std::move (plan.instances);
+        } else if (job.cast) {
+          m_casters[id] = std::move (plan.trunks);
         }
       };
       // The window can move between preparation and consumption. Require
@@ -171,7 +192,7 @@ namespace moppe::game {
           std::ranges::find_if (m_prepared, [&] (const Plan& p) {
             return p.ready && p.job.x == job.x && p.job.z == job.z &&
                    p.job.ground == job.ground &&
-                   (!job.physics || p.job.physics);
+                   (!(job.physics || job.cast) || p.job.physics || p.job.cast);
           });
         if (found == m_prepared.end ())
           break;
@@ -187,7 +208,7 @@ namespace moppe::game {
         build (job.x,
                job.z,
                plan.instances,
-               job.physics ? &plan.trunks : nullptr,
+               (job.physics || job.cast) ? &plan.trunks : nullptr,
                fine.get ());
         plan.ready = true;
       };
@@ -197,6 +218,7 @@ namespace moppe::game {
       for (; end < m_jobs.size (); ++end) {
         const auto& job = m_jobs[end];
         if (spawn || (!defer && published + end - m_cursor < budget) ||
+            job.cast ||
             (job.physics && (cut || job.distance2 <= dx * dx + dz * dz)) ||
             (cut && job.distance2 <= g.cut_visual * g.cut_visual) ||
             (jump && job.distance2 <= g.camera_jump * g.camera_jump))
@@ -274,6 +296,15 @@ namespace moppe::game {
               obstacles.evict_tile_trunks (g.trunk_prefix | key (x, z));
             });
 
+      const auto in_view = [&] (int x, int z) {
+        return distance (x, f.vx, g.columns) <= 1 &&
+               distance (z, f.vz, g.rows) <= 1;
+      };
+      std::erase_if (m_casters, [&] (const auto& entry) {
+        return !in_view (static_cast<int> (entry.first >> 32),
+                         static_cast<int> (entry.first & 0xffffffffu));
+      });
+
       m_cursor = 0;
       m_jobs.clear ();
       std::unordered_map<std::uint64_t, std::size_t> indices;
@@ -302,15 +333,21 @@ namespace moppe::game {
               v == m_visual.end () ? !physics : v->second.ground != ground;
             const bool collide =
               p == m_collision.end () ? physics : p->second.ground != ground;
-            if (!draw && !collide)
+            // Reuse a pending visual plan. A cut into already drawn
+            // scenery can also ask for just the missing stem data.
+            const bool cast = g.camera_trunks && !physics &&
+                              p == m_collision.end () && in_view (x, z) &&
+                              (draw || !m_casters.contains (id));
+            if (!draw && !collide && !cast)
               continue;
             const auto [it, added] = indices.emplace (id, m_jobs.size ());
             if (added)
-              m_jobs.push_back ({ x, z, ground, draw, collide, dist2 });
+              m_jobs.push_back ({ x, z, ground, draw, collide, cast, dist2 });
             else {
               auto& job = m_jobs[it->second];
               job.visual |= draw;
               job.physics |= collide;
+              job.cast |= cast;
               job.distance2 = std::min (job.distance2, dist2);
             }
           }
@@ -318,6 +355,8 @@ namespace moppe::game {
       gather (f.vx, f.vz, g.visual_load, false);
       gather (f.px, f.pz, spawn ? g.spawn_collision : g.collision_load, true);
       std::ranges::sort (m_jobs, [] (const Job& a, const Job& b) {
+        if (a.cast != b.cast)
+          return a.cast > b.cast;
         if (a.physics != b.physics)
           return a.physics > b.physics;
         return a.distance2 < b.distance2;
@@ -329,6 +368,7 @@ namespace moppe::game {
     std::optional<Focus> m_focus;
     std::unordered_map<std::uint64_t, Visual> m_visual;
     std::unordered_map<std::uint64_t, Collision> m_collision;
+    std::unordered_map<std::uint64_t, std::vector<mov::Trunk>> m_casters;
     std::size_t m_count = 0;
     std::vector<Job> m_jobs;
     std::size_t m_cursor = 0;

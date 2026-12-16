@@ -174,3 +174,76 @@ MOPPE_TEST (a_camera_jump_primes_only_the_missing_foreground) {
   tick (remote);
   MOPPE_CHECK (stream.visible () == 11);
 }
+
+MOPPE_TEST (detached_camera_traces_stems_without_moving_physics) {
+  using namespace moppe;
+  using namespace moppe::game;
+  LandscapeStream<int> stream;
+  constexpr auto side = 4096.f * u::m;
+  stream.reset ({
+    .columns = 32,
+    .rows = 32,
+    .width = side,
+    .depth = side,
+    .visual_load = 768.f * u::m,
+    .visual_evict = 896.f * u::m,
+    .collision_load = 192.f * u::m,
+    .collision_evict = 192.f * u::m,
+    .spawn_collision = 192.f * u::m,
+    .cut_visual = 512.f * u::m,
+    .camera_jump = 192.f * u::m,
+    .camera_trunks = true,
+  });
+  const auto player = position (Vec3 (2112, 0, 2112));
+  const auto seam = position (Vec3 (1, 0, 1));
+  mov::TrunkField obstacles;
+  obstacles.set_trunks ({}, plan_extent (side, side));
+  std::atomic_int plans = 0;
+  std::map<std::pair<int, int>, int> uploads;
+  const auto tick = [&] (position_t camera, position_t subject) {
+    stream.update (
+      camera,
+      subject,
+      nullptr,
+      false,
+      obstacles,
+      nullptr,
+      [&] (int x, int z, auto& data, auto* trunks, const auto*) {
+        data.push_back (32 * x + z);
+        if (!trunks)
+          return;
+        ++plans;
+        trunks->push_back ({
+          .root = position (Vec3 (128.f * x + 125, 0, 128.f * z + 125)),
+          .axis = unit_direction (Vec3 (0, 1, 0)),
+          .height = 8.f * u::m,
+          .radius = .25f * u::m,
+          .tree_index = static_cast<std::uint32_t> (32 * x + z),
+        });
+      },
+      [&] (int x, int z, const auto&) { ++uploads[{ x, z }]; },
+      [] (int, int) {});
+    std::map<std::uint32_t, position_t> seen;
+    stream.visit_camera_trunks (camera, [&] (const mov::Trunk& tree) {
+      MOPPE_CHECK (seen.emplace (tree.tree_index, tree.root).second);
+    });
+    return seen;
+  };
+  MOPPE_CHECK (tick (player, player).empty ());
+  MOPPE_CHECK (plans == 9 && obstacles.trunk_count () == 9);
+  // A cut inside the existing view needs stems but no new GPU uploads.
+  const auto nearby = position (Vec3 (2624, 0, 2112));
+  MOPPE_CHECK (tick (nearby, player).size () == 9);
+  MOPPE_CHECK (tick (nearby, player).size () == 9);
+  MOPPE_CHECK (plans == 18 && uploads.at ({ 20, 16 }) == 1);
+  // Across the seam the same tree is three metres west and south.
+  const auto view = tick (seam, player);
+  MOPPE_CHECK (view.size () == 9 && plans == 27);
+  const auto corner = plan (view.at (1023));
+  MOPPE_CHECK (x_of (corner) == -3.f * u::m && z_of (corner) == -3.f * u::m);
+  MOPPE_CHECK (obstacles.trunk_count () == 9);
+  MOPPE_CHECK (obstacles.gather (seam, 16.f * u::m).empty ());
+  // The player catches up. Exactly one copy remains in the spatial index.
+  MOPPE_CHECK (tick (seam, seam).empty ());
+  MOPPE_CHECK (obstacles.gather (seam, 16.f * u::m).size () == 1);
+}

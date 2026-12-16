@@ -690,6 +690,11 @@ namespace moppe {
       virtual float scene_focal_pixels () const {
         return 0.0f;
       }
+      // Only a renderer that traces stems needs CPU copies around a
+      // scenic camera outside the player's collision window.
+      virtual bool needs_trunk_casters () const {
+        return false;
+      }
       // Between these, draw_mesh draws nothing: it lends the mesh to the
       // next render_local_shadow, whose near cascade takes the sun's
       // shadow from its opaque runs (so that a car shades the ground

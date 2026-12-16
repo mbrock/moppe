@@ -28,7 +28,7 @@
     "Forest & flora": {
       "share": 95.8,
       "files": 12,
-      "typed": 1084,
+      "typed": 1087,
       "raw_float": 36,
       "raw_vector": 12,
       "escapes": 475
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 63.4,
       "files": 124,
-      "typed": 1962,
+      "typed": 1965,
       "raw_float": 901,
       "raw_vector": 234,
       "escapes": 2255

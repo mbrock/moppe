@@ -146,17 +146,7 @@ namespace moppe {
         return;
       }
       if (trunks)
-        m_trunk_field.visit (
-          frame.camera.position,
-          render::TrunkCasters::trunk_reach,
-          [trunks] (const mov::Trunk& tree) {
-            if (tree.tree_index != mov::Trunk::no_tree)
-              trunks->trunk (tree.root,
-                             tree.axis,
-                             tree.height,
-                             tree.radius,
-                             static_cast<render::ForestSpecies> (tree.species));
-          });
+        m_forest.cast_trunks (*trunks, m_trunk_field, frame.camera.position);
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
       m_places.city.draw (r, frame.camera.position);

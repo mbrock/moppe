@@ -929,6 +929,9 @@ order.
 3. **Mesh.** When supported, the same ray also queries nearby opaque
    surfaces. The [local geometry](../moppe/renderer/core/ray_geometry.cc)
    comes from retained shadow casters and the spatial index of trunks.
+   For a camera outside the player's collision window the forest stream
+   also retains the stems of the camera tile and its eight neighbours.
+   These share the visual tile plan and never enter the physics world.
    The renderer budgets 10,240 triangles including up to 128 trunks.
    Small details, leaf cards and glass can be missing. The GPU compares
    distances so a bank can hide a mesh and a wall can hide the ground.

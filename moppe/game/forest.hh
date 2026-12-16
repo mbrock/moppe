@@ -120,6 +120,11 @@ namespace moppe::game {
     // resurrect it.
     void mark_felled (std::uint32_t tree_id);
 
+    // Feed the local ray scene without changing physics residency.
+    void cast_trunks (render::TrunkCasters& casters,
+                      const mov::TrunkField& field,
+                      const position_t& eye) const;
+
     // Query trunks within `reach` of `centre` anywhere on the torus,
     // generating uncached tiles on demand without retaining them.
     [[nodiscard]] std::vector<mov::Trunk>

@@ -1992,6 +1992,7 @@ namespace moppe::game {
       .cut_visual = teleport_prime_radius,
       .keep_hosts = true,
       .camera_jump = 288.0f * u::m,
+      .camera_trunks = renderer.needs_trunk_casters (),
     });
     update_streaming (renderer, focus, focus, trunk_field, true);
     std::cerr << "moppe: streaming forest: primed " << m_tiles.visible ()
@@ -2040,6 +2041,22 @@ namespace moppe::game {
   void ForestLandscape::mark_felled (std::uint32_t tree_id) {
     if (m_felled_ids.insert (tree_id).second)
       m_tiles.discard_plans ();
+  }
+
+  void ForestLandscape::cast_trunks (render::TrunkCasters& casters,
+                                     const mov::TrunkField& field,
+                                     const position_t& eye) const {
+    const auto emit = [&] (const mov::Trunk& tree) {
+      if (tree.tree_index != mov::Trunk::no_tree &&
+          !m_felled_ids.contains (tree.tree_index))
+        casters.trunk (tree.root,
+                       tree.axis,
+                       tree.height,
+                       tree.radius,
+                       static_cast<render::ForestSpecies> (tree.species));
+    };
+    field.visit (eye, render::TrunkCasters::trunk_reach, emit);
+    m_tiles.visit_camera_trunks (eye, emit);
   }
 
   std::vector<mov::Trunk>
