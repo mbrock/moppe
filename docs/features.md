@@ -1152,7 +1152,11 @@ build, test, and change the code; read this when working on a feature.
   couple of pixels. Curling birch leaves and broken twigs lie on the
   slope of the ground triangle at their centre. The tree cover and
   the litter sheet choose where they gather. From further away the
-  forest floor carries the same colours. Where heather leads, ling stands
+  forest floor carries the same colours. In open sun, look across the
+  grass at head height. Wind bends ripening seed heads in waves, and
+  patches of willow run through the wetter hollows. The grass shader
+  samples the same thickets for the distant sward and the near canes.
+  Where heather leads, ling stands
   in the grass system as knee-high cushions with peaty gaps between
   them (shoots stiff, olive below, faded mauve, rust, or silver at the
   tip, as at the equinox: the higher, the more gone over), lower on the

@@ -434,6 +434,33 @@ MOPPE_TEST (berry_canopies_keep_leaf_tips_and_shed_subpixel_fruit) {
   }
 }
 
+MOPPE_TEST (low_willows_share_leaf_tips_between_the_two_draws) {
+  const auto lib = render::build_flower_meshes ();
+  const auto index =
+    render::woodland_start + std::uint32_t (render::Shrub::Willow);
+  const auto near = lib.slices[index];
+  const auto far = lib.slices[index + render::shrub_count];
+  MOPPE_CHECK (near.index_count > far.index_count * 2);
+  MOPPE_CHECK (far.index_count <= 300 * 3);
+  std::vector<bool> used (lib.vertices.size ());
+  for (std::uint32_t j = 0; j < near.index_count; ++j)
+    used.at (lib.indices.at (near.first_index + j)) = true;
+  meters_t top = 0.0f * u::m;
+  meters_t bottom = 1.0f * u::m;
+  for (std::uint32_t j = 0; j < far.index_count; ++j) {
+    const auto id = lib.indices.at (far.first_index + j);
+    MOPPE_CHECK (used.at (id));
+    const auto& v = lib.vertices.at (id);
+    const auto height = v.pos_part[1] * u::m;
+    bottom = std::min (bottom, height);
+    if (v.pos_part[3] == 7)
+      top = std::max (top, height);
+    MOPPE_CHECK (v.pos_part[3] != 8);
+  }
+  MOPPE_CHECK (bottom < 0.f * u::m);
+  MOPPE_CHECK (top > 0.92f * u::m && top < 1.38f * u::m);
+}
+
 MOPPE_TEST (deadfall_lies_in_the_tangent_plane_of_one_sward_cell) {
   const auto lib = render::build_flower_meshes ();
   for (auto kind : { render::Fallen::Branch, render::Fallen::Leaves }) {

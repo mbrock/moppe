@@ -43,7 +43,28 @@
   (leaf-area :float) (moisture :float) (forest-cover :float)
   (riparian :float) (clump :float) (canopy-height :float)
   (blade-tint :vec3) (heather :float) (soil :float) (fern :float)
-  (bank :float) (fireweed :float) (berry :float))
+  (bank :float) (fireweed :float) (berry :float) (osier :float))
+
+;;; Open pasture and fen edges have isolated thickets. Vary the
+;;; position and footprint of each stool within a 13 m patch. The
+;;; taller ones grow in the wettest ground in the hollow.
+(define-shader-function willow-stool (xz wet clump)
+  (let* ((site (+ (* xz (/ 1.0 13.0)) (vec2 1.034 -0.371)))
+         (cid (cell-identity (floor site)))
+         (seed (plant-hash cid (uint 46)))
+         (shift (vec2 (plant-hash cid (uint 47))
+                      (plant-hash cid (uint 48))))
+         ;; Leave 4.16 m to the boundary, enough for the longest
+         ;; sheared ellipse (deep radius <= 3.22 / 0.79).
+         (offset (* 13.0 (- (- (fract site) (vec2 0.32 0.32)) (* shift 0.36))))
+         (across (+ (swizzle offset :x) (* (- seed 0.49)
+                                           (swizzle offset :y))))
+         (deep (* (swizzle offset :y) (mix 0.79 1.21 (swizzle shift :x))))
+         (radius (+ 1.28 (* 1.26 (swizzle shift :y)) (* 0.68 wet)))
+         (r2 (/ (+ (* across across) (* deep deep)) (* radius radius)))
+         (site-chance (+ 0.19 (* 0.40 wet) (* 0.51 clump))))
+    (* (- 1.0 (smoothstep (- site-chance 0.12) site-chance seed))
+       (- 1.0 (smoothstep 0.04 1.0 r2)))))
 
 ;;; How much sward one patch carries, as moppe_grass_medium: closed canopy
 ;;; thins it, soil water sets how lush it is, a trail clears it, a slope
@@ -140,8 +161,18 @@
          (edge (mix 0.25 0.60 clump))
          (turf (* (smoothstep (- edge 0.05) (+ edge 0.05) holds)
                   (mix 0.38 1.0 cover)))
-         (tint (turf-colour (smoothstep 0.08 0.62 moisture)
-                            (swizzle scars :y))))
+         (haven (* turf soil cleared alpine (- 1.0 snow)
+                   (- 1.0 (smoothstep 0.045 0.31 canopy))
+                   (- 1.0 (smoothstep 0.13 0.46 (swizzle scars :y)))
+                   (- 1.0 (smoothstep 0.11 0.58 (swizzle floor :z)))
+                   (- 1.0 (smoothstep 0.04 0.21 (swizzle floor :w)))
+                   (- 1.0 fireweed) (- 1.0 ling)
+                   (smoothstep 0.78 0.95 up) (step 0.001 density)))
+         (osier (only-where (> haven 0.085) 0.0
+                  (* haven (willow-stool xz moisture clump))))
+         (tint (mix (turf-colour (smoothstep 0.08 0.62 moisture)
+                                 (swizzle scars :y))
+                    (vec3 0.16 0.254 0.119) osier)))
     (make-grass-medium
      ;; Ling grows a little higher up the fell than grass.
      :leaf-area
@@ -154,6 +185,7 @@
                                (- 1.0 (smoothstep 0.0 0.15 snow)))))))
      :soil soil
      :berry berry
+     :osier osier
      :fireweed fireweed
      :fern ferns
      :bank bank
@@ -325,10 +357,14 @@
   (let* ((wdir (vec2 0.83 0.56))
          (wperp (vec2 -0.56 0.83))
          (p0 (- (* xz 0.036) (* wdir (* time 0.11))))
-         (p1 (- (* xz 0.095) (* wdir (* time 0.30))))
+         ;; Bands run across the wind. A rolling front overtakes the
+         ;; slower pressure field, flattening patches a few metres deep.
          (broad (value-noise p0))
-         (wave (value-noise (+ p1 (* wperp (* 0.45 (- broad 0.5))))))
-         (surge (clamp (+ 0.14 (* 0.56 broad) (* 0.36 wave)) 0.08 1.02))
+         (p1 (vec2 (- (* (dot xz wdir) 0.212) (* time 0.696))
+                   (+ (* (dot xz wperp) 0.074) (* 0.65 broad))))
+         (wave (value-noise p1))
+         (front (smoothstep 0.35 0.74 (+ wave (* 0.20 (- broad 0.5)))))
+         (surge (+ 0.158 (* 0.414 broad) (* 0.424 front)))
          (eddy (* (- (value-noise (+ (* xz 0.075) (* wperp (* time 0.10))))
                      0.5)
                   0.24)))
@@ -537,13 +573,15 @@
                          (reeds (floor (+ 0.5 (* 255.0
                                                 (grass-medium-riparian
                                                  medium)))))
-                         (willow (grass-medium-fireweed medium))
+                         (willow-herb (grass-medium-fireweed medium))
                          (field (+ reeds (* 256.0 (floor (+ 0.5
-                                                          (* 255.0 willow))))))
+                                                          (* 255.0 willow-herb))))))
                          (g-now (wind-gust centre (swizzle camera-position :w)))
                          (g-prev (wind-gust centre (swizzle relief :z)))
                          (tint (mix (grass-medium-blade-tint medium)
-                                    (vec3 0.54 0.52 0.22) (* 0.64 mound)))
+                                    (vec3 0.56 0.524 0.244)
+                                    (* 0.53 mound
+                                       (- 1.0 (grass-medium-osier medium)))))
                          (lift (grass-medium-canopy-height medium))
                          (fringe (mix 0.112 0.44 (* mound mound mound)))
                          (tuft-height (mix fringe (max lift fringe)
@@ -569,7 +607,14 @@
                                            strip))
                          (field (* (- 1.0 strip) field))
                          ;; Occasional tufts of ripe seed heads.
-                         (mound (mix mound (* 0.84 crop) strip))
+                         ;; Ripe bands follow the sunny swells. Shoots
+                         ;; in a damp hollow stay green longer.
+                         (ripe (smoothstep 0.26 0.71
+                                           (- (grass-medium-bank medium)
+                                              (* 0.57 (grass-medium-osier
+                                                       medium)))))
+                         (mound (mix (* mound (+ 0.80 (* 0.20 ripe)))
+                                     (* 0.84 crop) strip))
                          ;; Keep the same five vec4s per tile. The count
                          ;; is integral, leaving its fraction for mound.
                          (count-mound (+ (float shoots) (* 0.5 mound)))
@@ -598,7 +643,7 @@
                       ;; Use the cutout pipeline where the bells of a
                       ;; flowering sprig or a grain can cover a pixel.
                       ;; The seven blade buckets retain early depth.
-                      (let* ((tips (or (and (> (max heather willow) 0.01)
+                      (let* ((tips (or (and (> (max heather willow-herb) 0.01)
                                             (> pixels 0.90))
                                        (and (> mound 0.64) (> pixels 1.62))))
                              (bucket (if tips (uint 8) (grass-class shoots)))
@@ -784,13 +829,14 @@
              (layer-r (plant-hash identity (uint 14)))
              (is-grass (and (not fern) (not ling) (not sedge)))
              (lawny (and is-grass (< layer-r (- 0.54 (* 0.29 mound)))))
-             (willow (and is-grass (not lawny)
+             (willow-herb (and is-grass (not lawny)
                           (< (plant-hash identity (uint 38))
                              (* 0.49 fireweed))))
-             (crest (* (smoothstep 0.64 0.99 mound)
-                       (smoothstep 0.18 0.82 (plant-hash tuft-id (uint 6)))))
-             (seed-stalk (and is-grass (not willow)
-                              (> layer-r (- 1.0 (* crest 0.42)))
+             (crop-age (plant-hash tuft-id (uint 6)))
+             (crest (* (smoothstep 0.64 0.97 mound)
+                       (smoothstep 0.16 0.80 crop-age)))
+             (seed-stalk (and is-grass (not willow-herb)
+                              (> layer-r (- 1.0 (* crest 0.425)))
                               (< canopy (+ 0.43 (* 0.30 crest)))))
              (scale (* (sqrt presence)
                        (+ 0.60 (* 0.35 wet) (* 0.08 (- 1.0 canopy)))
@@ -826,7 +872,7 @@
                                  (if ling (* 0.15 (- 1.25 cushion))
                                      (if sedge 0.34
                                          (if lawny 0.125
-                                             (if seed-stalk 0.17 0.21)))))))
+                                             (if seed-stalk 0.14 0.21)))))))
              (climb (if fern (* 0.47 fern-size)
                         (if ling
                             (* scale 0.46 (+ 0.25 (* 0.75 cushion))
@@ -839,25 +885,25 @@
                                (+ 0.62 (* 0.58 vigour vigour)) spread
                                (if sedge 2.15
                                    (if lawny 0.74
-                                       (if seed-stalk 2.06
-                                               (if willow 1.50 1.13))))))))
+                                       (if seed-stalk (+ 1.71 (* 0.76 crop-age))
+                                               (if willow-herb 1.50 1.13))))))))
              (far-w (mix 1.0 1.25 (smoothstep 6.0 24.0 distance)))
              (width (if fern (* 0.104 fern-size)
                         (* scale far-w
                            (if ling 0.033
-                               (if willow 0.042
+                               (if willow-herb 0.042
                                    (if sedge 0.017
                                        (if lawny 0.0092
-                                           (if seed-stalk 0.0052 0.011))))))))
+                                           (if seed-stalk 0.0040 0.0105))))))))
              (lift (if fern 1.46
                        (if ling 1.0
                            (if sedge 1.38
-                               (if (or willow seed-stalk) 1.42
+                               (if (or willow-herb seed-stalk) 1.42
                                    (if lawny 1.35 1.60))))))
              (arch (if fern 0.82
                        (if ling 0.06
                            (if sedge 0.52
-                               (if (or willow seed-stalk) 0.47
+                               (if (or willow-herb seed-stalk) 0.47
                                    (if lawny 0.52 0.74))))))
              (olive (- (plant-hash identity (uint 17)) 0.5))
              (own (* blade-tint
@@ -892,13 +938,15 @@
              (away (/ from-mover (max mover-distance 0.08)))
              (t0 (if seed-stalk
                      (if (< section 2.0) (* section 0.38)
-                         (+ 0.68 (* (- section 2.0) 0.16)))
+                         (+ 0.63 (* (- section 2.0) 0.185)))
                      (* section 0.25)))
              (rise (- (* lift t0) (* arch t0 t0)))
              (upper (* (smoothstep 0.0 0.58 t0) response))
              (reach-t (if (or fern ling) t0 (expt (max t0 0.0001) 1.32)))
              ;; Older stalks bow together downwind under the seed head.
-             (droop (if seed-stalk (* 0.23 t0 t0 t0 climb) 0.0))
+             (droop (if seed-stalk
+                        (* (+ 0.087 (* 0.236 crop-age)) t0 t0 t0 climb)
+                        0.0))
              (spine (- (+ root (* out (* blade-reach reach-t))
                           (* up (* climb rise))
                           (* (vec3 0.83 -0.12 0.56) droop)
@@ -906,8 +954,9 @@
                              (* 0.42 upper)))
                        (* up (* climb rise 0.72 response))))
              (plume (if seed-stalk
-                        (mix 0.94 7.15 (smoothstep 0.68 0.84 t0))
-                        (if willow (+ 0.46 (* 0.75 (smoothstep 0.04 0.34 t0)))
+                        (mix 0.89 (+ 6.35 (* 4.65 vigour))
+                             (smoothstep 0.63 0.815 t0))
+                        (if willow-herb (+ 0.46 (* 0.75 (smoothstep 0.04 0.34 t0)))
                             1.0)))
              (half-width
                (if fern
@@ -929,7 +978,7 @@
              ;; after most of its height has gone away.
              (stiff (* (smoothstep 0.0 0.32 climb)
                        (if ling 0.28 (if lawny 0.62
-                                         (if seed-stalk 1.25 0.95)))))
+                                         (if seed-stalk 1.49 1.02)))))
              (t2 (* t0 t0))
              (bend (* stiff 0.62 t2))
              (flutter (* stiff 0.22 t2 t0 micro))
@@ -960,12 +1009,14 @@
                              (* tint (vec3 0.88 0.98 0.86))
                              (if seed-stalk
                                  (mix tint
-                                      (mix (vec3 0.65 0.484 0.23)
-                                           (vec3 0.88 0.72 0.44) vigour)
-                                      (smoothstep 0.50 0.85 t0))
+                                      (mix (vec3 0.59 0.422 0.218)
+                                           (vec3 0.99 0.879 0.63)
+                                           (+ (* 0.62 vigour)
+                                              (* 0.38 crop-age)))
+                                      (smoothstep 0.44 0.87 t0))
                                  (mix tint (vec3 0.60 0.53 0.225)
                                       (* mound vigour t0)))))
-             (willow-tint
+             (willow-herb-tint
                (mix (mix (vec3 0.35 0.294 0.125) blade-tint
                          (smoothstep 0.04 0.61 t0))
                     (mix (vec3 0.616 0.297 0.293) (vec3 0.81 0.56 0.49)
@@ -977,7 +1028,7 @@
                        (if ling
                            (mix ling-leaf ling-spike
                                 (smoothstep 0.44 0.82 t0))
-                           (if willow willow-tint grass-tint)))))
+                           (if willow-herb willow-herb-tint grass-tint)))))
              (alive (> presence 0.001))
              (here-clip (* view-proj
                            (vec4 (- current (swizzle camera-position :xyz))
@@ -991,12 +1042,12 @@
         (set-output exposure light)
         (set-output shade canopy)
         (set-output petals
-                    (if (or ling willow) (smoothstep 0.45 0.86 t0) 0.0))
+                    (if (or ling willow-herb) (smoothstep 0.45 0.86 t0) 0.0))
         (set-output blade (if fern 0.0 1.0))
         ;; Vertex interpolation stays within one strip. The y ranges
         ;; distinguish an uncut blade, a sprig, and a grain head.
         (set-output frond-uv
-                    (vec2 right-edge (if (or fern ling willow) t0
+                    (vec2 right-edge (if (or fern ling willow-herb) t0
                                          (if seed-stalk (+ 2.0 t0) -1.0))))
         (set-output here here-clip)
         (set-output then
@@ -1061,12 +1112,16 @@
   (let* ((u (abs (swizzle uv :x)))
          (v (- (swizzle uv :y) 2.0))
          (side (step 0.0 (swizzle uv :x)))
-         (rib (- (fract (+ (* v 27.0) (* side 0.46) (* u -1.6))) 0.5))
-         (grain (- (mix 0.43 0.12 u) (abs rib)))
-         (inset (max (- 0.25 u) grain))
-         (detail (* (smoothstep 1.85 3.80 pixels) (smoothstep 0.66 0.76 v)))
-         (light (+ 0.74 (* u 0.39) (* rib 0.55))))
-    (vec2 (mix 0.30 inset detail) (mix 1.0 light detail))))
+         ;; An alternating pair of kernels taper to long pale awns.
+         ;; A continuous midrib survives when those gaps become subpixel.
+         (grain (+ (* v 20.0) (* side 0.47) (* -0.75 u) (* -0.68 u u)))
+         (rib (- (fract grain) 0.5))
+         (edge (- (mix 0.41 0.048 (smoothstep 0.10 0.89 u)) (abs rib)))
+         (inset (max (- 0.16 u) edge))
+         (detail (* (smoothstep 1.62 3.14 pixels) (smoothstep 0.63 0.73 v)))
+         (light (+ 0.71 (* u 0.64) (* rib 0.55)
+                   (* 0.28 (smoothstep 0.72 0.96 v)))))
+    (vec2 (mix 0.055 inset detail) (mix 1.0 light detail))))
 
 (define-shader-abstraction grass-fragment-body (cutout)
   `(let* ,(when cutout
@@ -1269,7 +1324,7 @@
 
 (define-shader-function ensemble-axis (xz ground-normal time)
   (normalize (+ (mix (normalize ground-normal) (vec3 0.0 1.0 0.0) 0.72)
-                (* (vec3 0.83 0.0 0.56) (* 0.15 (grass-gust xz time))))))
+                (* (vec3 0.83 0.0 0.56) (* 0.24 (grass-gust xz time))))))
 
 ;;; The middle rung: what single blades no longer carry, while the sward's
 ;;; whole height still spans a pixel.
@@ -1749,7 +1804,7 @@
              (sky-indirect (* 0.5 (+ sky-up sky-dn)))
              (sun-mean (mix 0.92 1.0 (mean-transmission
                                       (* extinction (sward-path axis l clump)))))
-             (tips (mix tint (vec3 0.53 0.486 0.21) (* 0.65 mound)))
+             (tips (mix tint (vec3 0.583 0.529 0.281) (* 0.63 mound)))
              (tops (mix tips (vec3 0.362 0.425 0.169) (* 0.82 fronds)))
              (radiance (sward-radiance tops axis l view sun-light
                                        (swizzle sun-specular :xyz)
@@ -1830,9 +1885,9 @@
 
 ;;; One five-word draw per slice, then independent reservation
 ;;; counters. Wildflowers occupy ten draws, water plants six, shrubs
-;;; four and fallen material two. Match FlowerDraws in grass_pass.cc.
+;;; six and fallen material two. Match FlowerDraws in grass_pass.cc.
 (define-shader-abstraction botanical-counters ()
-  `(uint 110))
+  `(uint 120))
 
 (define-shader flower-cull-compute
     (:stage :compute
@@ -1878,7 +1933,7 @@
                               (swizzle centre :y)))
                  (clip (* view-proj (vec4 (- world eye) 1.0)))
                  (w (swizzle clip :w))
-                 (pad (+ (* 0.85 tile) 0.55)))
+                 (pad (+ (* 0.85 tile) 1.98)))
             (when (and (> w (* -1.0 pad))
                        (< (abs (swizzle clip :x)) (+ w (* pad 1.8)))
                        (< (abs (swizzle clip :y)) (+ w (* pad 1.8))))
@@ -1960,6 +2015,9 @@
                      (bed (* ground-cover (grass-medium-berry medium)
                              (smoothstep 0.27 0.63
                                (value-noise (* anem-warp 0.47)))))
+                     (osier (* (grass-medium-osier medium)
+                               (smoothstep 0.78 0.98 ground-cover)
+                               (- 1.0 (smoothstep 0.04 0.32 (swizzle verge :y)))))
                      (red-share (smoothstep 0.44 0.81
                                   (+ (value-noise (* centre 0.27))
                                      (* 1.34 (- 0.23 wet)))))
@@ -1983,7 +2041,7 @@
                                               distance))))
                 (when (and (> fade 0.0)
                            (or (and (> duff 0.02) (< distance 12.0))
-                               (> bed 0.02)
+                               (> bed 0.02) (> osier 0.085)
                                (and (> pres 0.08) (> pixels 0.25))))
                   (let* ((cid (cell-identity cell))
                          (chance (* pres (if use-anem 0.95 1.15)))
@@ -2001,12 +2059,23 @@
                         (let* ((fid (uvec2 (+ uc (* i (uint 374761393)))
                                            (+ vc (* i (uint 668265263)))))
                                (fallen (= i (uint 3)))
+                               (stool (and (= i (uint 0))
+                                           (> osier 0.085)
+                                           (< (plant-hash fid (uint 12))
+                                              (min 0.97 (* osier 1.82)))))
                                (bush (< (plant-hash fid (uint 9)) bed))
                                (vigor (plant-hash fid (uint 4)))
-                               (flower-size (if fallen
-                                                (+ 0.48 (* 1.12 vigor))
-                                                (+ (if bush 0.92 0.78)
-                                                   (* 0.52 vigor))))
+                               ;; The last few shoots shorten into the
+                               ;; sward before leaving its mesh window.
+                               (growth (* (+ 0.56 (* 0.72 osier) (* 0.26 wet)
+                                             (* 0.51 vigor))
+                                          (+ 0.14 (* 0.86 fade))))
+                               (flower-size
+                                 (if stool growth
+                                     (if fallen
+                                         (+ 0.48 (* 1.12 vigor))
+                                         (+ (if bush 0.92 0.78)
+                                            (* 0.52 vigor)))))
                                (px (* pixels flower-size))
                                (keep (* fade
                                         (if bush
@@ -2014,11 +2083,13 @@
                                             (smoothstep 0.36 1.02 px)))))
                           (when (if fallen
                                     (< (plant-hash fid (uint 7)) debris)
-                                    (and (or bush
-                                             (and (> pres 0.08)
-                                                  (< (plant-hash fid (uint 1))
-                                                     chance)))
-                                         (< (plant-hash fid (uint 7)) keep)))
+                                    (or stool
+                                        (and (or bush
+                                                 (and (> pres 0.08)
+                                                      (< (plant-hash fid
+                                                           (uint 1)) chance)))
+                                             (< (plant-hash fid (uint 7))
+                                                keep))))
                             (let* ((lod (plant-hash fid (uint 8)))
                                    (fine (and (> px (+ 4.1 (* 3.2 lod)))
                                               (< distance
@@ -2030,11 +2101,14 @@
                                                (plant-hash fid (uint 11))) 0.14))
                                    (live (if bush
                                              (+ (if red (uint 17) (uint 16))
-                                                (if close (uint 0) (uint 2)))
+                                                (if close (uint 0) (uint 3)))
                                              (if fine sp (+ sp (uint 5)))))
+                                   (woody (if (< distance
+                                                   (* growth (+ 6.0 (* 5.0 lod))))
+                                              (uint 18) (uint 21)))
                                    (slice (if fallen
-                                              (if twig (uint 20) (uint 21))
-                                              live))
+                                              (if twig (uint 22) (uint 23))
+                                              (if stool woody live)))
                                    ;; Count only successful reservations
                                    ;; for the indirect draw, even if a
                                    ;; single species fills its whole pool.
@@ -2114,7 +2188,7 @@
          (v0 (buffer-element meshes vbase))
          (v1 (buffer-element meshes (+ vbase (uint 1))))
          (v2 (buffer-element meshes (+ vbase (uint 2))))
-         (fallen (>= sp (uint 20)))
+         (fallen (>= sp (uint 22)))
          (stretch (if fallen
                       (vec3 (+ 0.78 (* 0.58 hue-v)) 1.0
                             (if (< hue-v 0.5) -0.78 1.0))
@@ -2126,7 +2200,16 @@
          (col0 (swizzle v2 :xyz))
          (pad (and (> part 3.5) (< part 4.5)))
          (floating (> (swizzle class :y) 0.5))
-         (flex (if (or floating fallen) 0.0 (swizzle v2 :w)))
+         ;; Shrub leaves spend 14 bits of this lane on local UVs.
+         (shrub-leaf (and (> part 6.5) (< part 7.5)))
+         (lane (swizzle v2 :w))
+         (row (floor (/ lane 128.0)))
+         (flex (if (or floating fallen) 0.0
+                   (if shrub-leaf (/ (floor (/ row 128.0)) 1023.0) lane)))
+         (local (if shrub-leaf
+                    (vec2 (/ (- (- lane (* 128.0 row)) 63.0) 63.0)
+                          (/ (- row (* 128.0 (floor (/ row 128.0)))) 127.0))
+                    (vec2 (if pad lane 0.0) hue-v)))
          (cy (cos yaw))
          (sy (sin yaw))
          (rx (- (* (swizzle lp :x) cy) (* (swizzle lp :z) sy)))
@@ -2195,7 +2278,7 @@
     (set-output world-position current)
     (set-output surface-normal n-world)
     (set-output albedo (srgb (* col0 pigment)))
-    (set-output part-ao (vec4 part ao (if pad (swizzle v2 :w) 0.0) hue-v))
+    (set-output part-ao (vec4 part ao local))
     (set-output here here-clip)
     (set-output then
                 (* previous-view-proj
@@ -2262,7 +2345,30 @@
                            (tint (mix (vec3 1.0 1.0 1.0)
                                       (vec3 1.12 0.78 0.65) bronze)))
                       (* albedo tint (mix 1.0 mottle detail)))))
-         (base-col (* pad-col disc-grain))
+         ;; Raised midrib and arching side veins. A leaf rather than
+         ;; a world-space texture is the unit of variation. Ease out
+         ;; the small ribs before either side fits in one pixel.
+         (leaf-col (only-where (and leaf (< dist 3.9)) pad-col
+                     (let* ((x (swizzle part-ao :z))
+                            (u (abs x))
+                            (v (swizzle part-ao :w))
+                            (q (* 6.8 (- v (* u (+ 0.148 (* u 0.036))))))
+                            (p (abs (- (fract (+ q 0.5)) 0.5)))
+                            (rib (- 1.0 (smoothstep 0.016 0.091 u)))
+                            (lines (- 1.0 (smoothstep 0.03 0.11 p)))
+                            (mottle (value-noise (* (vec2 x v)
+                                                    (vec2 6.0 24.0))))
+                            (vein (+ (* 0.51 rib (- 1.0 v))
+                                     (* 0.18 lines (- 1.0 u))))
+                            (glow (vec3 (+ 0.93 (* 0.23 mottle))
+                                        (+ 0.82 (* 0.27 mottle))
+                                        (+ 0.75 (* 0.36 mottle))))
+                            (detail (- 1.0 (smoothstep 0.49 3.9 dist))))
+                       (mix albedo
+                            (+ (* albedo glow)
+                               (* (vec3 0.47 0.44 0.156) vein))
+                            detail))))
+         (base-col (* leaf-col disc-grain))
          (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
          (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
          (ha (sample-level horizon-a linear-repeat gi-uv 0.0))

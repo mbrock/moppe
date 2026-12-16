@@ -1259,6 +1259,25 @@ namespace moppe::render {
           }
         }
       }
+      // Three small integers fit exactly in the existing float lane.
+      // Keep the veins in each moving leaf's own frame, even on a
+      // tilted shrub, and send the usual wind weight with them.
+      std::uint32_t leaf_vertex (position_t p,
+                                 direction_t n,
+                                 proportion_t ao,
+                                 ColorRgb col,
+                                 proportion_t longitudinal,
+                                 scale_factor_t across) {
+        const auto id = emit (p, n, ao, col, one_p, 7);
+        auto& lane = lib.vertices[id].color_flex[3];
+        const auto flex = std::round (lane * 1023.0f);
+        const auto x = std::round (63.0f * across.numerical_value_in (one));
+        const auto y =
+          std::round (127.0f * longitudinal.numerical_value_in (one));
+        lane = (flex * 128.0f + y) * 128.0f + x + 63.0f;
+        return id;
+      }
+
       // The midrib arches and the two halves fall away from it. Distant
       // foliage keeps the same tip and the broadest pair of shoulders.
       void berry_leaf (const position_t& root,
@@ -1302,7 +1321,7 @@ namespace moppe::render {
                                        (0.48f * f + 0.33f * l + 0.17f * vein) *
                                          blend_weight[one]);
             const auto ao = (0.50f + 0.26f * f + 0.22f * l) * proportion[one];
-            return emit (to, n, ao, tint, one_p, 7);
+            return leaf_vertex (to, n, ao, tint, t, flank);
           };
         const auto roll = 0.28f * sin (3.f * az) * scale_factor[one];
         const auto a = vertex (zero_p, 0.f * scale_factor[one], roll);
@@ -1464,6 +1483,135 @@ namespace moppe::render {
                      yaw + k * 1.03f * u::rad,
                      (red ? 0.0064f : 0.0084f) * (1.0f - k * 0.13f) * u::m,
                      red);
+            }
+          }
+        }
+      }
+
+      // The open fields carry clumps of low willows. Several shoots
+      // sprout from the same stool and fan out before turning upright.
+      // Keep wood and the pointed, folded leaves on a common wind curve.
+      void willow_leaf (position_t node,
+                        radians_t yaw,
+                        meters_t reach,
+                        grade_t slope,
+                        proportion_t sun,
+                        bool turning) {
+        const auto axis = horiz_dir (yaw);
+        const auto side = horiz_dir (yaw + half_turn * 0.5f);
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        const auto lift = slope.numerical_value_in (one);
+        const auto roll = 0.49f * cos (1.69f * yaw) * grade[one];
+        const auto l = sun.numerical_value_in (one);
+        const auto tint = mix_rgb (
+          turning ? rgb (0.32f, 0.255f, 0.075f) : rgb (0.103f, 0.217f, 0.110f),
+          turning ? rgb (0.94f, 0.674f, 0.177f) : rgb (0.523f, 0.638f, 0.295f),
+          sun.numerical_value_in (one) * blend_weight[one]);
+        const auto vertex = [&] (proportion_t phase, int flank) {
+          const auto f = phase.numerical_value_in (one);
+          const auto bend = sin (half_turn * f);
+          const auto u = flank * 0.213f * bend;
+          const auto v = lift * f + 0.177f * bend - 0.27f * std::abs (u) +
+                         roll.numerical_value_in (one) * u;
+          const auto p =
+            shift_pt (node,
+                      along (axis, reach * f) + along (up, reach * v) +
+                        along (side, reach * u));
+          const auto normal = safe_dir (
+            direction_value (up) -
+            direction_value (axis) * (lift + 0.46f * cos (half_turn * f)) +
+            direction_value (side) *
+              (0.46f * flank - roll.numerical_value_in (one)));
+          const auto occlusion =
+            (0.44f + 0.27f * f + 0.28f * l) * proportion[one];
+          const auto green = mix_rgb (
+            tint,
+            rgb (0.823f, 0.802f, 0.433f),
+            (0.16f * f + (flank == 0 ? 0.07f : 0.0f)) * blend_weight[one]);
+          return leaf_vertex (p,
+                              normal,
+                              occlusion,
+                              green,
+                              phase,
+                              (bend * flank) * scale_factor[one]);
+        };
+        const auto base = vertex (zero_p, 0);
+        const auto tip = vertex (one_p, 0);
+        const auto rib = vertex (0.51f * proportion[one], 0);
+        const auto end = vertex (0.78f * proportion[one], 0);
+        for (const int flank : { -1, 1 }) {
+          const auto heel = vertex (0.21f * proportion[one], flank);
+          const auto shoulder = vertex (0.48f * proportion[one], flank);
+          const auto lip = vertex (0.75f * proportion[one], flank);
+          tri (base, heel, rib);
+          tri (rib, heel, shoulder);
+          quad (rib, shoulder, end, lip);
+          tri (end, lip, tip);
+          outline (base, shoulder, tip);
+        }
+      }
+
+      void build_willow () {
+        m_flex_height = 1.52f * u::m;
+        const auto root = make_pt (0.f * u::m, -0.051f * u::m, 0.f * u::m);
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        const auto bark = rgb (0.176f, 0.122f, 0.074f);
+        const auto ochre = rgb (0.537f, 0.413f, 0.151f);
+        for (int i = 0; i < 7; ++i) {
+          const radians_t yaw = (0.64f + i * 2.4f) * u::rad;
+          const auto out = horiz_dir (yaw);
+          const auto side = horiz_dir (yaw + half_turn * 0.5f);
+          const meters_t high =
+            (0.73f + 0.123f * sin (1.91f * yaw) + (i < 2 ? 0.242f : 0.0f)) *
+            u::m;
+          const meters_t reach =
+            ((i < 2 ? 0.122f : 0.333f) + 0.073f * sin (2.47f * yaw)) * u::m;
+          const auto knee = shift_pt (
+            root, along (out, reach * 0.51f) + along (up, high * 0.39f));
+          const auto fork =
+            shift_pt (knee,
+                      along (out, reach * 0.39f) + along (side, 0.062f * u::m) +
+                        along (up, high * 0.30f));
+          const auto tip =
+            shift_pt (fork,
+                      along (out, reach * 0.10f) - along (side, 0.046f * u::m) +
+                        along (up, high * 0.35f));
+          const auto spur =
+            shift_pt (knee,
+                      along (out, reach * 0.58f) - along (side, 0.113f * u::m) +
+                        along (up, high * 0.376f));
+          add_stem ({ root, knee, fork, tip },
+                    0.013f * u::m,
+                    0.0019f * u::m,
+                    5,
+                    bark,
+                    ochre,
+                    one_p,
+                    true);
+          add_stem ({ knee, spur },
+                    0.0065f * u::m,
+                    0.0014f * u::m,
+                    3,
+                    bark,
+                    ochre,
+                    one_p,
+                    true);
+          for (int j = 0; j < 3; ++j) {
+            const auto start = j == 2 ? fork : knee;
+            const auto end = j == 0 ? spur : (j == 1 ? fork : tip);
+            const auto twig = diff_pt (start, end);
+            for (int k = 0; k < 6; ++k) {
+              const radians_t az = yaw + (j * 1.548f + k * 2.40f) * u::rad;
+              const auto at = shift_pt (start, twig * ((k + 1.0f) / 6.0f));
+              const auto span = (0.104f + 0.025f * cos (1.364f * az)) * u::m;
+              const auto tilt =
+                (0.24f + 0.41f * sin (az * 1.79f) + (k == 5 ? 0.316f : 0.0f)) *
+                grade[one];
+              const auto sun =
+                (0.382f + 0.174f * j + 0.162f * cos (1.62f * az)) *
+                proportion[one];
+              willow_leaf (
+                at, az, span, tilt, sun, (i + 2 * j) % 4 == 0 && k > 0);
             }
           }
         }
@@ -1638,6 +1786,7 @@ namespace moppe::render {
     record (WaterPlant::LilyInBloom, [&] () { b.build_water_lily (true); });
     record (Shrub::Bilberry, [&] () { b.build_berry_bush (false); });
     record (Shrub::Lingonberry, [&] () { b.build_berry_bush (true); });
+    record (Shrub::Willow, [&] () { b.build_willow (); });
     // Twigs and leaves have a single close range. At a distance the
     // terrain keeps its own texture of needle litter, twigs and leaves.
     auto fallen = [&] (Fallen kind, auto draw) {

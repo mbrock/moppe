@@ -25,8 +25,8 @@ namespace moppe::render {
   inline constexpr std::uint32_t water_plant_count = 3;
   inline constexpr auto woodland_start =
     flower_slice_count + 2 * water_plant_count;
-  enum class Shrub : std::uint8_t { Bilberry, Lingonberry };
-  inline constexpr std::uint32_t shrub_count = 2;
+  enum class Shrub : std::uint8_t { Bilberry, Lingonberry, Willow };
+  inline constexpr std::uint32_t shrub_count = 3;
   inline constexpr auto fallen_start = woodland_start + 2 * shrub_count;
   enum class Fallen : std::uint8_t { Branch, Leaves };
   inline constexpr auto botanical_slice_count = fallen_start + 2;
@@ -39,7 +39,8 @@ namespace moppe::render {
   //                9=fallen leaf
   //   norm_ao    : (nx, ny, nz, ao) -- outward unit normal and botanical AO
   //   color_flex : (r, g, b, flex) -- display-space RGB colour gradient and
-  //                wind-sway flexibility in [0..1], or pad rib distance
+  //                wind-sway flexibility in [0..1], pad rib distance, or for
+  //                part 7 only, 10 bits of flex and two 7-bit leaf coordinates.
   struct FlowerVertex {
     std::array<float, 4> pos_part;
     std::array<float, 4> norm_ao;
