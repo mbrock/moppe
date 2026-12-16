@@ -236,7 +236,8 @@ namespace moppe::game::figure {
                        AvatarSkeleton& k,
                        const AvatarCustomization& style,
                        std::uint64_t id,
-                       bool headless) {
+                       bool headless,
+                       const render::Texture* atlas) {
     if (!garments)
       return;
     const auto origin =
@@ -244,6 +245,6 @@ namespace moppe::game::figure {
                 dl.matrix ().transform_point (Vec3 (0, 0, 0)));
     const auto* cloak = fit_garments (k, style, origin, id);
     if (cloak && !headless)
-      cloak->draw (dl, dye (style.cloak));
+      cloak->draw (dl, dye (style.cloak), atlas, &k);
   }
 }

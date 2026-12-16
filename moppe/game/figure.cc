@@ -888,7 +888,9 @@ namespace moppe::game::figure {
 
         // A rounded lip catches the locks on the canvas. Let them
         // fall onto the lid, slide over it, then bend over the edge.
-        const meters_t lid = (cloak ? .249f : shell ? .229f : .216f) * u::m;
+        // Include the rise over the carry loop and the radius of a
+        // lock. Otherwise the tips can disappear below the yoke.
+        const meters_t lid = (cloak ? .2835f : shell ? .229f : .216f) * u::m;
         const auto rim =
           chest - along (k.chest_forward, (bag ? .32f : .18f) * u::m) +
           along (k.chest_up, bag ? lid + k.pack_lift : .158f * u::m);
@@ -1664,7 +1666,8 @@ namespace moppe::game::figure {
     const AvatarCustomization standard {};
     const auto& style = active_avatar ? *active_avatar : standard;
     AvatarSkeleton k = pose;
-    apply_garments (dl, k, style, id, active_headless);
+    apply_garments (
+      dl, k, style, id, active_headless, stream ? stream->m_detail : nullptr);
     const auto base_colours = colours ();
     const auto names = colour_names ();
     // Each outfit's paints, looked up by name once.

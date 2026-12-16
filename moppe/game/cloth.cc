@@ -1,6 +1,7 @@
 #include <moppe/game/cloth.hh>
 
 #include <moppe/game/avatar.hh>
+#include <moppe/game/figure_detail.hh>
 #include <moppe/render/draw.hh>
 
 #include <algorithm>
@@ -256,6 +257,50 @@ namespace moppe::game {
     // shading differs across seams, so the sun needs 600 points rather
     // than a second draw of all 3552 corners.
     constexpr int face_points = count + 3 * width;
+    constexpr auto stripes = std::array { .62f, .74f, .84f };
+
+    constexpr meters_t thickness (int i) {
+      const auto edge =
+        i >= count - width || !(i % width) || (i + 1) % width == 0;
+      return (edge ? .009f : .004f) * u::m;
+    }
+
+    // Cut by the distance along each warp and weft in the rest pattern,
+    // before wet weight or air pressure stretches the cloth. The yarn
+    // should travel with the folds instead of swimming over the surface.
+    struct Chart {
+      struct Thread {
+        meters_t u {}, v {};
+      };
+      std::array<Thread, face_points> yarn {};
+
+      explicit Chart (bool pack) {
+        for (int r = 0; r < height; ++r) {
+          const int start = r * width;
+          for (int c = 0; c < width; ++c) {
+            const auto p = pattern (r, c, pack);
+            const int i = start + c;
+            if (c)
+              yarn[i].u =
+                yarn[i - 1].u + (p - pattern (r, c - 1, pack)).magnitude ();
+            if (r)
+              yarn[i].v =
+                yarn[i - width].v + (p - pattern (r - 1, c, pack)).magnitude ();
+          }
+          const auto centre = yarn[start + width / 2].u;
+          for (int c = 0; c < width; ++c)
+            yarn[start + c].u -= centre;
+        }
+        for (int j = count; j < face_points; ++j) {
+          const int i = count - 2 * width + j % width;
+          const auto t = stripes[(j - count) / width];
+          const auto& a = yarn[i];
+          const auto& b = yarn[i + width];
+          yarn[j] = { a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t };
+        }
+      }
+    };
+
     struct Cut {
       enum Dye : std::uint8_t { outer, lining, trim, binding };
       static constexpr int quads =
@@ -317,6 +362,15 @@ namespace moppe::game {
     };
     constexpr Cut cut;
 
+    direction_t cloth_normal (int i, direction_t fallback, auto point) {
+      const int col = i % width;
+      const auto right =
+        point (col < width - 1 ? i + 1 : i) - point (col ? i - 1 : i);
+      const auto down = point (std::min (i + width, count - width + col)) -
+                        point (std::max (i - width, col));
+      return unit (cross (right, down), fallback);
+    }
+
     struct Panel;
 
     struct Shell {
@@ -372,12 +426,7 @@ namespace moppe::game {
       }
 
       direction_t normal (int i, direction_t fallback) const {
-        const int col = i % width;
-        const auto right =
-          points[col < width - 1 ? i + 1 : i].x - points[col ? i - 1 : i].x;
-        const auto down = points[std::min (i + width, count - width + col)].x -
-                          points[std::max (i - width, col)].x;
-        return unit (cross (right, down), fallback);
+        return cloth_normal (i, fallback, [&] (int j) { return points[j].x; });
       }
 
       void constrain (Link& link, seconds_t dt) {
@@ -402,17 +451,31 @@ namespace moppe::game {
     };
 
     Shell::Shell (const Panel& panel, direction_t back) {
+      for (int i = 0; i < count; ++i)
+        point[i] = panel.points[i].x;
+
+      // Cut rounded corners over the heads of the sleeves. Follow a
+      // quadratic across the two outer tips without moving a single
+      // simulation pin. The sun sees the very same binding and normals.
+      for (int i : { 0, width - 1 }) {
+        const auto across = i == 0 ? 1 : -1;
+        const auto a = point[i + across], b = point[i], c = point[i + width];
+        const auto curve = [&] (auto t) {
+          return b + (a - b) * ((1.f - t) * (1.f - t)) + (c - b) * (t * t);
+        };
+        point[i + across] = curve (.12f);
+        point[i] = curve (.5f);
+        point[i + width] = curve (.88f);
+      }
+      for (int i = 0; i < count; ++i)
+        normal[i] = cloth_normal (i, back, [&] (int j) { return point[j]; });
       for (int i = 0; i < count; ++i) {
-        normal[i] = panel.normal (i, back);
-        const auto edge =
-          i >= count - width || !(i % width) || (i + 1) % width == 0;
-        const auto d = along (normal[i], (edge ? .0045f : .002f) * u::m);
-        point[i] = panel.points[i].x + d;
-        point[i + face_points] = panel.points[i].x - d;
+        const auto d = along (normal[i], .5f * thickness (i));
+        point[i + face_points] = point[i] - d;
+        point[i] += d;
       }
       // Weave a narrow ochre stripe into the doubled hem. Subdivide
       // the panel itself so the stripe cannot flicker.
-      constexpr auto stripes = std::array { .62f, .74f, .84f };
       for (int j = count; j < face_points; ++j) {
         const auto i = count - 2 * width + j % width;
         const auto t = stripes[(j - count) / width];
@@ -731,7 +794,10 @@ namespace moppe::game {
     return { m_sim->pose.root, p.shell->point, cloth_sim::cut.corners };
   }
 
-  void Cloth::draw (render::DrawList& dl, DisplayColor color) const {
+  void Cloth::draw (render::DrawList& dl,
+                    DisplayColor color,
+                    const render::Texture* atlas,
+                    const AvatarSkeleton* wearer) const {
     using namespace cloth_sim;
     const auto skin = surface ();
     if (skin.corners.empty ())
@@ -745,32 +811,74 @@ namespace moppe::game {
       mix_display (color, { .97f, .72f, .34f }, .60f * blend_weight[one]);
     const DisplayColor dye[] = { color, lining, trim, trim };
 
+    using D = render::SurfaceDetail;
+    static const Chart charts[] { Chart (false), Chart (true) };
+    const auto& chart = charts[m_sim->backpack].yarn;
+    const auto canvas = render::surface_period (D::Canvas);
+    const auto twill = render::surface_period (D::Twill);
+
+    dl.lit (true);
+    dl.worn (-1.f);
+    dl.occlusion (1.f * proportion[one]);
+    dl.set_texture (atlas);
     dl.begin (render::Prim::Triangles);
     for (int q = 0; q < Cut::quads; ++q) {
       const auto* indices = cut.corners.data () + q * 6;
       const auto paint = cut.dyes[q];
       const bool seam = paint == Cut::binding;
+      const bool outside = paint == Cut::outer;
+      const auto grain = outside ? D::Canvas : D::Twill;
+      const auto period = outside ? canvas : twill;
+      const auto rough = outside ? .78f : .71f;
+      const auto sheen = outside ? .24f : .17f;
+      dl.material ({},
+                   rough * (1.f - .39f * wet) * proportion[one],
+                   (.018f + .13f * wet) * proportion[one],
+                   sheen * (1.f - .60f * wet) * proportion[one],
+                   .21f * proportion[one]);
+      if (atlas)
+        dl.surface_detail (grain);
+
       direction_t edge {};
       if (seam) {
         const auto a = indices[0], b = indices[5];
-        edge = unit (cross (panel.points[b].x - panel.points[a].x,
-                            normals[a] + normals[b]),
-                     normals[a]);
+        edge = unit (
+          cross (skin.offsets[b] - skin.offsets[a], normals[a] + normals[b]),
+          normals[a]);
       }
       for (int j = 0; j < 6; ++j) {
         const auto i = indices[j];
         const auto vertex = i % face_points;
-        const auto row = std::min (vertex / width, height - (seam ? 1 : 2));
-        const auto depth =
-          (.90f + .10f * row / (height - 1)) * (1.f - .27f * wet);
+        auto map = chart[vertex];
+        // Unwrap the binding itself, across the thickness of the hem.
+        if (seam && i >= face_points) {
+          if (indices[0] / width == indices[5] / width)
+            map.v += thickness (vertex);
+          else
+            map.u += thickness (vertex);
+        }
+        const auto drop = std::min (1.f, scalar_value (map.v / (1.14f * u::m)));
+        const auto depth = (.87f + .11f * drop) * (1.f - .27f * wet);
+        const auto n = seam              ? edge
+                       : i < face_points ? normals[vertex]
+                                         : -normals[vertex];
         dl.color (scale_display (dye[paint], depth * scale_factor[one]));
-        dl.normal (seam              ? edge
-                   : i < face_points ? normals[vertex]
-                                     : -normals[vertex]);
+        dl.normal (n);
+        if (atlas) {
+          dl.uv (scalar_value (map.u / period), scalar_value (map.v / period));
+          // The lit byte stores the water film on a mapped material.
+          if (wearer)
+            dl.worn (figure::surface_water (*wearer, grain, n)
+                       .numerical_value_in (one));
+        }
         dl.vertex (skin.root +
                    quantity_cast<isq::position_vector> (skin.offsets[i]));
       }
     }
     dl.end ();
+    dl.set_texture (nullptr);
+    dl.worn (-1.f);
+    dl.uv (0, 0);
+    dl.plain ();
   }
 }

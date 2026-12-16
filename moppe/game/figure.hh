@@ -41,7 +41,8 @@ namespace moppe::game::figure {
                        AvatarSkeleton& k,
                        const AvatarCustomization& style,
                        std::uint64_t id,
-                       bool headless);
+                       bool headless,
+                       const render::Texture* atlas = nullptr);
 
   // The hiker, modelled and rigged in models/hiker.blend and exported by
   // tools/figure/export.py to compressed Arrow bundles under
