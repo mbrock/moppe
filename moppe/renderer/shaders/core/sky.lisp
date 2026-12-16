@@ -106,9 +106,12 @@
                       (clamp sun-band 0.0 0.72)))
          (venus (mix warmed (srgb (vec3 0.58 0.36 0.54))
                      (* 0.26 twilight away (expt thickness 5.0))))
+         ;; High air still catches red light as the ground goes dark.
+         (afterglow (* twilight (- 1.0 daylight) band thickness toward toward))
          (scatter (mix (srgb (vec3 1.0 0.98 0.90)) (srgb (vec3 1.0 0.60 0.30))
                        golden))
          (above (+ venus
+                   (* afterglow (srgb (vec3 0.80 0.34 0.29)))
                    (* scatter
                       (* daylight
                          (+ (* (expt toward 4.0) (+ 0.08 (* 0.18 golden)))
