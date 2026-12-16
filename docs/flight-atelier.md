@@ -220,10 +220,13 @@ tests deliberately rotate four images through three allocators, start at
 both Metal's and Vulkan's slot origin, and compare thousands of offers
 against a separate admission calculation.
 
-## In the full game
+## One queue, two callers
 
-[FrameQueue](../moppe/renderer/core/frame_queue.cc) supplies the same
-host input from the world renderer. A resize event can immediately
+[FrameQueue](../moppe/renderer/core/frame_queue.cc) owns NHAL admission,
+submission and drain in both programs. Flight calls `try_begin` with its
+current window and limit. It can go back to polling input, surveying or
+processing network packets between attempts. The world renderer calls
+`begin` for an already simulated tick and waits on the same offer. A resize event can immediately
 update the layout without acquiring an image. An attempt can span
 loading, gameplay or a capture, each of which keeps its own passes.
 After a play tick, a full ring waits for its oldest live watch. A missed
@@ -234,14 +237,27 @@ On Metal or Vulkan, try `MOPPE_FRAME_LIMIT=1`, `2` or `3`. The default
 is the physical allocator count. `MOPPE_FRAME_REPORT=1` prints a summary
 on exit. The peak counts selected submissions awaiting retirement.
 `rules_us/frame` is elapsed host time per submission in admission and
-return, including timeline and size queries, with time spent waiting
-and inside the actual device begin/end calls deducted. Display timing,
+return, including timeline queries. Waiting and native begin/end
+calls are timed separately. Display timing,
 native presentation and input latency are separate measurements.
 Devices without a completion timeline keep pacing inside NHAL.
 
 ```sh
 MOPPE_FRAME_LIMIT=2 MOPPE_FRAME_REPORT=1 tools/record /tmp/bend.mp4 cruise
 ```
+
+To work on the protocol without either renderer, run the shared tests.
+
+```sh
+cmake --build build --target moppe-runtime-tests
+./build/moppe-runtime-tests
+```
+
+[Process](../moppe/runtime/process.hh) owns a suspended NXT root and its
+deck. The first pump starts it. Each turn runs to quiescence. It can
+poll a service for ready work, and only shutdown may block to join a
+borrower. This lifetime is shared by the frame rules, menus, letters,
+world arrival and the terrain and hiking experiments.
 
 ## What streams?
 

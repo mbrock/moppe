@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace moppe::flight::test {
+namespace moppe::nhal::timeline::test {
   namespace {
     // Four surface images rotate independently of a three-allocator ring.
     // The slot origin here matches Vulkan. The Metal origin is zero.

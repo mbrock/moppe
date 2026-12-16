@@ -11,7 +11,7 @@
 #include <memory>
 #include <optional>
 
-namespace moppe::flight {
+namespace moppe::nhal::timeline {
   struct Frame {
     std::uint64_t serial = 0;
     std::uint32_t slot = 0;

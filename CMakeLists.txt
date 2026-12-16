@@ -804,10 +804,15 @@ set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
 
 # The renderer and the small atelier drive the same frame game. No world
 # shaders, assets or engine objects are needed to exercise its rules.
-add_library(moppe-frames STATIC EXCLUDE_FROM_ALL moppe/renderer/core/frames.cc)
+add_library(moppe-frames STATIC EXCLUDE_FROM_ALL
+  moppe/renderer/core/frames.cc
+  moppe/renderer/core/frame_queue.cc)
 target_include_directories(moppe-frames PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
 target_link_libraries(moppe-frames PRIVATE moppe-nxt)
+if(MOPPE_ENABLE_TRACY)
+  target_link_libraries(moppe-frames PRIVATE Tracy::TracyClient)
+endif()
 
 # The engine, built once: every program links it instead of compiling its
 # sources again.
@@ -1042,7 +1047,6 @@ endfunction()
 set(MOPPE_RENDERER_CORE_SOURCES
   moppe/renderer/core/capture_pass.cc
   moppe/renderer/core/frame_context.cc
-  moppe/renderer/core/frame_queue.cc
   moppe/renderer/core/post_pass.cc
   moppe/renderer/core/resources.cc
   moppe/renderer/core/scene_pass.cc

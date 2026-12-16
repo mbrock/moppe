@@ -3,7 +3,7 @@
 #include <atelier/flight/surface.hh>
 #include <atelier/flight/timing.hh>
 #include <atelier/flight/trail.hh>
-#include <moppe/renderer/core/frames.hh>
+#include <moppe/renderer/core/frame_queue.hh>
 
 #include <algorithm>
 #include <charconv>
@@ -24,6 +24,10 @@
 namespace moppe::flight {
   namespace {
     using Clock = std::chrono::steady_clock;
+    using nhal::timeline::Event;
+    using nhal::timeline::Frame;
+    using nhal::timeline::Kind;
+    using nhal::timeline::Window;
 
     struct Options {
       Window window { 1280, 720, 3 };
@@ -219,7 +223,7 @@ namespace moppe::flight {
                (baked ? 50.0f : 0.0f) * u::m };
     }
 
-    class Flight final : public Target {
+    class Flight {
     public:
       Flight (nhal::Device& device, const Options& options)
           : m_device (device), m_options (options),
@@ -238,15 +242,6 @@ namespace moppe::flight {
           land ();
       }
 
-      nhal::FrameProgress progress () const override {
-        return m_device.frame_progress ().value ();
-      }
-      void resize (std::uint32_t w, std::uint32_t h) override {
-        m_device.resize_surface (w, h);
-      }
-      bool acquire () override {
-        return m_device.begin_frame ();
-      }
       void land () {
         m_scene.prepare_walk ();
         auto ground = walking_ground (m_field);
@@ -437,7 +432,7 @@ namespace moppe::flight {
         return !maps.empty ();
       }
 
-      void retire (Frame frame) override {
+      void retire (Frame frame) {
         m_scene.retire (frame);
       }
 
@@ -491,11 +486,7 @@ namespace moppe::flight {
             });
         }
       }
-      void present () override {
-        m_device.end_frame ();
-      }
-      void wait_idle () override {
-        m_device.wait_idle ();
+      void check_capture () const {
         if (m_receipt && m_receipt->failure)
           std::rethrow_exception (m_receipt->failure);
         if (!m_options.capture.empty () && (!m_receipt || !m_receipt->saved))
@@ -726,8 +717,10 @@ namespace moppe::flight {
                 << adapter.adapter << "), " << adapter.frames_in_flight
                 << " slots\n";
       Flight target (device, options);
-      Frames frames (
-        target, adapter.frames_in_flight, options.trace ? trace : nullptr);
+      nhal::core::FrameQueue frames (
+        device,
+        [&target] (Frame frame) { target.retire (frame); },
+        options.trace ? trace : nullptr);
       auto last = Clock::now ();
       auto last_submission = last;
       Cadence cadence;
@@ -752,9 +745,9 @@ namespace moppe::flight {
           SDL_Delay (1);
           return true;
         }
-        if (const auto frame = frames.acquire (size)) {
+        if (const auto frame = frames.try_begin (size)) {
           target.record (*frame);
-          frames.present (*frame);
+          frames.end ();
           if (target.growing ())
             next_map = now + std::chrono::microseconds (16667);
           if (survey != target.growing ()) {
@@ -787,10 +780,10 @@ namespace moppe::flight {
         }
         return true;
       });
-      frames.finish ();
+      const auto counts = frames.finish ();
+      target.check_capture ();
       cadence.report (survey ? "survey" : "flight");
       target.report ();
-      const auto counts = frames.counts ();
       const auto drawing = target.drawing ();
       std::cerr << "submitted=" << counts.submitted
                 << " retired=" << counts.retired << " peak=" << counts.peak
