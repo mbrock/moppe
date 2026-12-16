@@ -458,6 +458,24 @@ namespace moppe::terrain {
     std::span<const Parapet> parapets (std::size_t road,
                                        std::size_t first) const;
 
+    // Tessellate a bent deck once by the same rule for its mesh, wheel
+    // contact, rail collisions and driver. Keep the original survey
+    // indices and junction openings. Reuse the caller's scratch space.
+    struct DeckPiece {
+      Deck deck;
+      direction_t side_a, side_b;
+      blend_weight_t first, last;
+      std::span<const Parapet> edges;
+      std::optional<Parapet> clip (Parapet rail) const;
+    };
+    void append_deck (std::vector<DeckPiece>& pieces,
+                      std::uint32_t segment,
+                      plan_position_t here) const;
+    void append_deck (std::vector<DeckPiece>& pieces,
+                      std::size_t road,
+                      std::size_t first,
+                      plan_position_t here) const;
+
     // Guardrail spans in buckets overlapping the square `half_extent` around
     // `centre`, deduplicated and in ascending order.
     std::vector<GuardrailSpan>

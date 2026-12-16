@@ -459,6 +459,32 @@ MOPPE_TEST (mushrooms_within_large_radius_does_not_duplicate_across_wrap) {
   MOPPE_CHECK (found[0] != found[1]);
 }
 
+MOPPE_TEST (scan_glow_feathers_on_both_sides_of_the_reveal_radius) {
+  const auto at = position (Vec3 (77512, 110, 53078));
+  Scan scan;
+  scan.start (at, play_time (0), {});
+  render::DrawList dl;
+  dl.clear (at);
+  draw_scan_glow (
+    dl, scan, play_time (1), at, [] (float, float) { return 110.f; });
+  bool inner = false, outer = false, crest = false;
+  for (const auto& v : dl.vertices ()) {
+    const auto r = std::hypot (v.px, v.pz) * u::m;
+    MOPPE_CHECK (v.color.a < 100);
+    if (r < 22.f * u::m) {
+      inner = true;
+      MOPPE_CHECK (v.color.a == 0);
+    } else if (r > 24.3f * u::m) {
+      outer = true;
+      MOPPE_CHECK (v.color.a == 0);
+    } else if (abs (r - 24.f * u::m) < .01f * u::m) {
+      crest = true;
+      MOPPE_CHECK (v.color.a > 60);
+    }
+  }
+  MOPPE_CHECK (inner && outer && crest);
+}
+
 MOPPE_TEST (scan_stays_hidden_before_start_time_after_rewind) {
   Scan scan;
   scan.start (position (Vec3 (10.0f, 5.0f, 10.0f)), play_time (50.0), {});

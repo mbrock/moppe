@@ -678,6 +678,7 @@
          (jitter (temporal-ign (floor (swizzle pixel :xy)) temporal))
          (limit (/ depth (max 0.01 (dot ray (swizzle ray-forward :xyz)))))
          (side (swizzle light-grid :x))
+         (cam-rel (- camera (swizzle camera-position :xyz)))
          (beams
            (counted-fold (k (uint (swizzle light-grid :z)) fog (vec3 0.0 0.0 0.0))
              (let* ((base (+ (uint (* side side)) (* k (uint 3))))
@@ -685,7 +686,7 @@
                     (axis (buffer-element light-data (+ base (uint 1))))
                     (rgb (buffer-element light-data (+ base (uint 2)))))
                (+ fog (* (swizzle rgb :xyz)
-                         (beam-air (- camera (swizzle source :xyz)) ray limit
+                         (beam-air (- cam-rel (swizzle source :xyz)) ray limit
                                    axis (swizzle source :w) jitter))))))
          (steps (swizzle (representation shafts) :z))
          (dt (/ (swizzle shafts :x) (assume-quantity steps :unit :one)))
@@ -695,7 +696,6 @@
          (weather-mist (swizzle relief :w))
          (y0 (+ sea (* 0.03 land-relief)))
          (scale-h (clamp (* land-relief 0.145) 38.0 95.0))
-         (cam-rel (- camera (swizzle camera-position :xyz)))
          (clip-eye (* view-proj (vec4 cam-rel 1.0)))
          (clip-ray (* view-proj (vec4 ray 0.0)))
          (near-eye (sun-map-coordinate sun-view cam-rel))

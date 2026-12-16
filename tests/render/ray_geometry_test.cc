@@ -67,7 +67,7 @@ MOPPE_TEST (ray_proxy_keeps_opaque_authored_gaps_and_linear_colour) {
 
   RayGeometry rays;
   rays.begin (7, {});
-  rays.add (proxy, Mat4::identity ());
+  rays.add (proxy, { Mat4::identity () });
   rays.finish ();
   MOPPE_CHECK (rays.size () == 1 && rays.frame_index () == 7);
   MOPPE_CHECK (rays.positions ().size () == 9);
@@ -78,6 +78,20 @@ MOPPE_TEST (ray_proxy_keeps_opaque_authored_gaps_and_linear_colour) {
   MOPPE_CHECK_NEAR (surface[3], 1.f / 3.f, .0001f);
 }
 
+MOPPE_TEST (ray_geometry_preserves_a_small_moving_part_far_from_zero) {
+  const auto proxy = panel ();
+  RayGeometry rays;
+  const auto origin = position ({ 79000, 50, 75000 });
+  rays.begin (1, position ({ 79003, 51, 75001 }));
+  rays.add (proxy, { Mat4::translation ({ .001f, 0, -.002f }), origin });
+  rays.finish ();
+  MOPPE_CHECK (rays.size () == 1);
+  if (rays.size ()) {
+    MOPPE_CHECK_NEAR (rays.positions ()[0], -2.999f, .00001f);
+    MOPPE_CHECK_NEAR (rays.positions ()[2], -1.002f, .00001f);
+  }
+}
+
 MOPPE_TEST (ray_geometry_rebases_each_pose_and_never_uses_stale_casters) {
   const auto proxy = panel ();
   RayGeometry rays;
@@ -86,13 +100,14 @@ MOPPE_TEST (ray_geometry_rebases_each_pose_and_never_uses_stale_casters) {
     rays.begin (42 + i, camera);
     // Behind the eye in the camera's +Z hemisphere. Only distance matters.
     rays.add (proxy,
-              Mat4::translation (position_value (camera) + Vec3 (i, 0, 5)) *
-                Mat4::scaling ({ -.003f, 2, 1 }));
+              { Mat4::translation (position_value (camera) + Vec3 (i, 0, 5)) *
+                Mat4::scaling ({ -.003f, 2, 1 }) });
+    rays.add (
+      proxy,
+      { Mat4::translation (position_value (camera) + Vec3 (0, 0, -80)) });
     rays.add (proxy,
-              Mat4::translation (position_value (camera) + Vec3 (0, 0, -80)));
-    rays.add (proxy,
-              Mat4::translation (position_value (camera)) *
-                Mat4::scaling ({ 1, 0, 1 }));
+              { Mat4::translation (position_value (camera)) *
+                Mat4::scaling ({ 1, 0, 1 }) });
     rays.finish ();
     MOPPE_CHECK (rays.size () == 1);
     MOPPE_CHECK_NEAR (rays.positions ()[3], i - .003f, .000001f);
@@ -139,8 +154,8 @@ MOPPE_TEST (ray_geometry_reserves_the_budget_for_nearby_instances) {
   RayGeometry rays;
   rays.begin (0, {});
   for (std::size_t i = 0; i < RayGeometry::max_triangles; ++i)
-    rays.add (proxy, Mat4::translation ({ 30, 0, 0 }));
-  rays.add (proxy, Mat4::translation ({ 3, 0, 0 }));
+    rays.add (proxy, { Mat4::translation ({ 30, 0, 0 }) });
+  rays.add (proxy, { Mat4::translation ({ 3, 0, 0 }) });
   rays.finish ();
   MOPPE_CHECK (rays.size () == RayGeometry::max_triangles);
   MOPPE_CHECK (rays.positions ().size () == rays.size () * 9);
@@ -183,7 +198,7 @@ MOPPE_TEST (ray_geometry_derives_normals_from_the_posed_surface) {
     mesh, position ({ .5f, .5f, .5f }), displacement ({ .5f, .5f, .5f }));
   RayGeometry rays;
   rays.begin (1, {});
-  rays.add (proxy, Mat4::scaling ({ 2, 1, 4 }));
+  rays.add (proxy, { Mat4::scaling ({ 2, 1, 4 }) });
   rays.finish ();
   MOPPE_CHECK (rays.size () == 1);
   // Transformed edges cross to (4, -8, 2), with L1 length 14.
@@ -214,7 +229,7 @@ MOPPE_TEST (ray_geometry_keeps_solid_stems_inside_a_separate_budget) {
     offer (position ({ 79000, 10, 75025 }), .12f * u::m, Conifer);
   offer (position ({ 79002, 10, 75000 }), .2f * u::m, Broadleaf);
   const auto mesh = panel ();
-  rays.add (mesh, Mat4::translation ({ 79000, 13, 75030 }));
+  rays.add (mesh, { Mat4::translation ({ 79000, 13, 75030 }) });
   rays.finish ();
   MOPPE_CHECK (rays.size () == 12 * RayGeometry::max_trunks + 1);
   // The late, pale birch is nearest. Its taper and bark survive packing.

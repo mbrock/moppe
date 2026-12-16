@@ -467,6 +467,12 @@ namespace moppe::nhal::world {
   void WorldRenderer::draw_mesh (const render::Mesh& mesh,
                                  const Mat4& model,
                                  std::uint64_t motion_id) {
+    m_scene.draw_mesh (mesh, { model }, motion_id);
+  }
+
+  void WorldRenderer::draw_mesh_at (const render::Mesh& mesh,
+                                    const render::MeshTransform& model,
+                                    std::uint64_t motion_id) {
     m_scene.draw_mesh (mesh, model, motion_id);
   }
 

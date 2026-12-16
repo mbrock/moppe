@@ -58,7 +58,8 @@ namespace moppe::nhal::core {
     m_rays.finish ();
   }
 
-  void ShadowPass::record_caster (const NhalMesh* mesh, const Mat4& model) {
+  void ShadowPass::record_caster (const NhalMesh* mesh,
+                                  const render::MeshTransform& model) {
     if (mesh)
       m_casters.push_back ({ mesh, model });
   }
@@ -170,9 +171,7 @@ namespace moppe::nhal::core {
     device.set_pipeline (m_mesh);
     device.set_buffer (0, caster_block);
     for (const Caster& c : m_casters) {
-      Mat4 rel_model = c.model;
-      for (int i = 0; i < 3; ++i)
-        rel_model.set (3, i, c.model.at (3, i) - position_value (focus)[i]);
+      const auto rel_model = c.model.relative_to (position_value (focus));
       if (!c.mesh->bounds.visible (focus_light * rel_model))
         continue;
       if (inset && inside_shadow_inset (*inset * rel_model,

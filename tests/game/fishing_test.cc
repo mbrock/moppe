@@ -228,6 +228,45 @@ MOPPE_TEST (fishing_rings_follow_the_water_only_while_the_line_is_out) {
   MOPPE_CHECK (!draw ());
 }
 
+MOPPE_TEST (an_angler_watches_the_float_and_winds_in_with_the_free_hand) {
+  WalkerPose walker;
+  Line line;
+  line.phase = Line::Phase::waiting;
+  line.since = play_time (0);
+  line.bite_at = play_time (10);
+  line.bobber = position (Vec3 (0, 0, 8));
+  const auto pose = [&] (seconds_t age) {
+    walker.rod = rod_pose (line, play_time (seconds_value (age)), age);
+    const auto angler = pose_avatar (walker, age);
+    const auto knob = reel_handle (angler, *walker.rod, age);
+    MOPPE_CHECK ((hand_grip (angler, 0) - knob).magnitude () < .02f * u::m);
+    MOPPE_CHECK (direction_value (angler.head_forward)[1] < -.09f);
+    return angler;
+  };
+  const auto waiting = pose (0.f * u::s);
+  const auto shifted = pose (8.f * u::s);
+  MOPPE_CHECK ((waiting.pelvis - shifted.pelvis).magnitude () > .04f * u::m);
+  const auto basket = pose_avatar (walker, 8.f * u::s, true);
+  MOPPE_CHECK (!basket.hand[0]);
+  MOPPE_CHECK (y_of (basket.wrist[0]) < y_of (shifted.wrist[0]) - .09f * u::m);
+  // Strike when a running crank would be at the top of its stroke.
+  line.phase = Line::Phase::biting;
+  line.since = play_time (0);
+  const auto tucked = pose (.37f * u::s);
+  line.phase = Line::Phase::playing;
+  line.since = play_time (.37);
+  const auto strike = pose (.37f * u::s);
+  MOPPE_CHECK ((tucked.wrist[0] - strike.wrist[0]).magnitude () < .005f * u::m);
+  const auto hooked = pose (.67f * u::s);
+  MOPPE_CHECK (y_of (hooked.pelvis) < y_of (waiting.pelvis) - .025f * u::m);
+  for (int i = 0; i < 2; ++i) {
+    MOPPE_CHECK ((waiting.ankle[i] - shifted.ankle[i]).magnitude () <
+                 .001f * u::m);
+    MOPPE_CHECK ((waiting.ankle[i] - hooked.ankle[i]).magnitude () <
+                 .001f * u::m);
+  }
+}
+
 MOPPE_TEST (a_landed_fish_and_the_lens_share_the_solved_line_end) {
   WalkerPose walker {};
   Line line;
@@ -244,5 +283,29 @@ MOPPE_TEST (a_landed_fish_and_the_lens_share_the_solved_line_end) {
       MOPPE_CHECK ((hook - line.bobber).magnitude () < .001f * u::m);
     if (age > 1.35f)
       MOPPE_CHECK (y_of (hook) > 1.f * u::m);
+  }
+}
+
+MOPPE_TEST (a_fish_does_not_flip_as_it_hangs_straight_down) {
+  RodPose rod;
+  rod.fish = fish_for (Waters::running, false, 7);
+  rod.fish_on = true;
+  rod.water = position (Vec3 (0, 0, 3));
+  WalkerPose walker;
+  walker.rod = rod;
+  const auto k = pose_avatar (walker, {});
+  render::DrawList before, after;
+  rod.out = .0005f * proportion[one];
+  draw_rod (before, k, rod, {});
+  rod.out = {};
+  draw_rod (after, k, rod, {});
+  MOPPE_CHECK (!before.vertices ().empty ());
+  MOPPE_CHECK (before.vertices ().size () == after.vertices ().size ());
+  if (before.vertices ().size () != after.vertices ().size ())
+    return;
+  for (std::size_t i = 0; i < before.vertices ().size (); ++i) {
+    const auto& a = before.vertices ()[i];
+    const auto& b = after.vertices ()[i];
+    MOPPE_CHECK (length (Vec3 (a.px - b.px, a.py - b.py, a.pz - b.pz)) < .008f);
   }
 }

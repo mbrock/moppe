@@ -133,6 +133,7 @@ namespace moppe::game {
       direction_t down, side, up;
       meters_t sag = 0.0f * u::m;
       meters_t half_width = 0.0f * u::m;
+      meters_t gather {};
       meters_t lift = 0.0f * u::m;
 
       // A point on the sagging centre line, 0 at the foot's tree to 1 at
@@ -160,9 +161,10 @@ namespace moppe::game {
         const proportion_t bell =
           libm::sin (pi * lengthwise.numerical_value_in (one)) *
           proportion[one];
+        const auto width = half_width - as_length (gather * bell * bell);
         return centre (t) +
                shift (side *
-                      (half_width *
+                      (width *
                        std::pow (std::max (bell.numerical_value_in (one), 0.0f),
                                  0.55f) *
                        across)) +
@@ -188,9 +190,22 @@ namespace moppe::game {
       s.down = side * libm::sin (swing) - up * libm::cos (swing);
       s.up = -s.down;
       s.side = side * libm::cos (swing) + up * libm::sin (swing);
-      s.sag = as_length (span * mix (empty_sag, loaded_sag, load));
-      s.half_width = mix (.394f * u::m, .553f * u::m, load);
-      s.lift = mix (.147f * u::m, .317f * u::m, load);
+      // Weight reaches the bed as the hips settle. The hem folds down
+      // under the thighs, then cups the legs once both boots are in.
+      const auto seated =
+        band (.14f * proportion[one], .48f * proportion[one], load);
+      const auto in =
+        band (.59f * proportion[one], .92f * proportion[one], load);
+      const auto weight = .82f * seated + .18f * in;
+      s.sag = as_length (span * mix (empty_sag, loaded_sag, weight));
+      s.half_width = mix (.394f * u::m, .553f * u::m, weight);
+      // Draw the edge back under the hips while the calves hang outside.
+      // Gather the middle more than the ends to keep the pillow supported.
+      s.gather =
+        as_length ((s.half_width - .245f * u::m) *
+                   band (.08f * proportion[one], .34f * proportion[one], load) *
+                   band (.9f * proportion[one], .65f * proportion[one], load));
+      s.lift = mix (mix (.147f * u::m, .045f * u::m, seated), .317f * u::m, in);
       return s;
     }
 
@@ -404,13 +419,20 @@ namespace moppe::game {
     if (camp.place_rest.kind != PlaceRest::Kind::none)
       return {};
     const auto settling =
-      (camp.resting ? 1.84f : 1.39f) * u::s *
+      (camp.resting ? 2.92f : 1.95f) * u::s *
       (1.f - .77f * camp.rest_progress.numerical_value_in (one));
     const seconds_t since = seconds_between (now, camp.rest_time);
     if (!std::isfinite (seconds_value (since)))
       return camp.resting ? whole : 0.0f * proportion[one];
+    // Each gesture already has its own ease. Ramp the speed at the ends
+    // only, so sitting and swinging both legs are not rushed in between.
+    const auto t =
+      std::clamp ((since / settling).numerical_value_in (one), 0.f, 1.f);
+    const auto end = std::min (t, 1.f - t);
+    const auto ramp = end < .14f ? end * end / .28f : end - .07f;
+    const auto progress = (t < .5f ? ramp / .86f : 1.f - ramp / .86f);
     const auto eased =
-      mix (camp.rest_progress, whole, band (0.0f * u::s, settling, since));
+      mix (camp.rest_progress, whole, progress * proportion[one]);
     return camp.resting ? eased : whole - eased;
   }
 
@@ -949,10 +971,13 @@ namespace moppe::game {
                          ? -across
                          : across;
     const auto luggage =
-      middle + shift (along (way, .655f * u::m) + along (entry, .756f * u::m));
+      middle + shift (along (way, .54f * u::m) + along (entry, .67f * u::m));
     const auto ground =
       footing.surface
-        ? mov::mesh_contact (*footing.surface, plan (luggage)).height
+        ? mov::mesh_contact (*footing.surface,
+                             plan (footing.origin + luggage.delta_from_zero ()))
+              .height -
+            height_of (footing.origin)
         : height_of (walker.position);
     const auto base = at_height (plan (luggage), ground + .284f * u::m);
     const auto parked = unit_of (-entry + way * .37f);
@@ -973,10 +998,17 @@ namespace moppe::game {
       const auto t = phase.numerical_value_in (one);
       return 4.f * t * (1.f - t);
     };
-    const auto sit = stage (.015f, .43f);
-    const auto swivel = stage (.33f, .82f);
-    const auto recline = stage (.46f, .997f);
+    const auto sit = stage (.085f, .435f);
+    const auto swivel = stage (.403f, .805f);
+    const auto recline = stage (.485f, .99f);
     const auto seated = unit_of (entry - way * .46f);
+    const auto seated_right = unit_of (cross (world_up, seated));
+    const auto lifting_hand =
+      dot (direction_value (way), direction_value (seated_right)) > 0.f ? 1 : 0;
+    // Drop the near shoulder as the roll touches the ground. On the way
+    // out the hand reaches the strap before the bag starts to rise.
+    const auto stoop = as_share (stage (.185f, .348f) * stage (.498f, .377f));
+    const auto reach = stoop.numerical_value_in (one);
     // Take the short arc in yaw, even arriving facing exactly into
     // the hammock. A linear blend of opposing headings would flip.
     const auto turn = [] (direction_t a, direction_t b, proportion_t t) {
@@ -988,72 +1020,82 @@ namespace moppe::game {
                       angle * t.numerical_value_in (one));
     };
     const auto level =
-      turn (turn (standing.forward, seated, stage (0.f, .35f)), -way, swivel);
+      turn (turn (standing.forward, seated, stage (0.f, .32f)), -way, swivel);
     const auto seat =
       s.centre (.477f * proportion[one]) +
-      shift (along (entry, .206f * u::m) + along (s.up, .148f * u::m));
+      shift (along (entry, .254f * u::m) + along (s.up, .153f * u::m));
     HoldPose h;
     h.pelvis =
-      mix (mix (standing.pelvis, seat, sit), lying.pelvis, stage (.36f, .87f)) +
-      shift (along (world_up, .064f * u::m * arc (swivel)));
+      mix (mix (standing.pelvis, seat, sit), lying.pelvis, stage (.42f, .87f)) +
+      shift (along (world_up, (.028f * arc (swivel) - .044f * reach) * u::m) +
+             along (way, .072f * reach * u::m));
     h.wearing_pack = load < .131f * proportion[one];
-    h.facing = unit_of (mix (level, lying.facing, recline));
+    const auto roll = .5f * pi * recline.numerical_value_in (one);
+    h.facing =
+      unit_of (level * libm::cos (roll) + lying.facing * libm::sin (roll));
     h.up = unit_of (square_off (mix (world_up, lying.up, recline), h.facing));
+    const auto bank = (lifting_hand ? .58f : -.58f) * reach * u::rad;
+    h.up = h.up * libm::cos (bank) +
+           unit_of (cross (h.up, h.facing)) * libm::sin (bank);
     const auto right = unit_of (cross (h.up, h.facing));
-    h.lean = mix ((.036f + .255f * arc (sit)) * u::rad, lying.lean, recline);
+    h.lean = mix ((.036f + .255f * arc (sit) + .114f * reach) * u::rad,
+                  lying.lean,
+                  recline);
     h.sole = unit_of (mix (level, lying.sole, swivel));
     h.instep =
       unit_of (square_off (mix (world_up, lying.instep, swivel), h.sole));
     // Swing the bag around the shoulder on the side nearest the head
     // of the bed. Its roll reaches the ground just as the hand lets go.
-    const auto lower = stage (.046f, .436f);
-    const auto loose = stage (.031f, .237f);
+    const auto lower = stage (.046f, .368f);
+    const auto loose = stage (.035f, .358f);
     const auto back = h.pelvis + shift (along (h.up, .275f * u::m) -
                                         along (level, .26f * u::m));
     const auto centre = mix (back, base, lower) +
                         shift (along (way, .185f * u::m * arc (lower)) +
                                along (entry, .132f * u::m * arc (lower)));
-    const auto bag_face = turn (level, parked, loose);
+    // Choose the arc once. The turning shoulders can pass exactly
+    // opposite the parked heading while the bag is already in hand.
+    const auto bag_face = turn (standing.forward, parked, loose);
     const auto tip = (.195f * arc (lower)) * u::rad;
     const auto bag_up = world_up * libm::cos (tip) + bag_face * libm::sin (tip);
     const auto bag_front =
       bag_face * libm::cos (tip) - world_up * libm::sin (tip);
-    const auto lifting_hand =
-      dot (direction_value (way),
-           direction_value (unit_of (cross (world_up, seated)))) > 0.f
-        ? 1
-        : 0;
-    const auto strap = centre + shift (along (bag_up, .232f * u::m));
-    const auto looking = unit_of (level - world_up * .26f);
+    const auto strap = centre + shift (along (bag_up, .31f * u::m));
+    const auto looking =
+      unit_of (h.facing - h.up * .26f + (way * .44f - world_up * .41f) * reach);
     h.gaze = mix (mix (direction_value (standing.head_forward),
                        direction_value (looking),
                        stage (0.f, .14f)),
                   lying.gaze,
-                  stage (.49f, .96f));
-    h.head_up = mix (direction_value (world_up), lying.head_up, recline);
+                  stage (.74f, .99f));
+    h.head_up = mix (direction_value (mix (h.up, world_up, .55f * stoop)),
+                     lying.head_up,
+                     recline);
     for (int i = 0; i < 2; ++i) {
       const auto sign = i ? 1.f : -1.f;
       const auto outside = right * sign;
-      const auto delay = i * .075f;
-      const auto step = stage (.017f + delay, .36f + delay);
-      const auto lift = stage (.365f + delay, .832f + delay);
-      const auto foot = seat + shift (along (entry, .453f * u::m) +
-                                      along (outside, .119f * u::m) -
-                                      along (world_up, .748f * u::m));
+      // Lead with the leg nearest the foot of the hammock, regardless
+      // of which side we approached. Keep the standing foot planted.
+      const auto delay = i == lifting_hand ? .119f : 0.f;
+      const auto step = stage (.012f + .7f * delay, .295f + .7f * delay);
+      const auto lift = stage (.39f + delay, .812f + delay);
+      const auto foot =
+        middle + shift (along (entry, .714f * u::m) +
+                        along (seated_right, sign * .143f * u::m) -
+                        along (way, .091f * u::m));
       const auto planted =
-        at_height (plan (foot),
-                   std::max (height_of (standing.ankle[i]), height_of (foot)));
+        at_height (plan (foot), height_of (standing.ankle[i]));
       h.ankle[i] =
         mix (mix (standing.ankle[i], planted, step), lying.ankle[i], lift) +
         shift (
-          along (world_up, (.107f * arc (step) + .49f * arc (lift)) * u::m) +
-          along (entry, .19f * u::m * arc (lift)));
+          along (world_up, (.089f * arc (step) + .616f * arc (lift)) * u::m) +
+          along (entry, .137f * u::m * arc (lift)));
       h.knee_pole[i] =
         direction_value (level + outside * .2f + world_up * arc (lift));
       h.knee_pole[i] = mix (h.knee_pole[i], lying.knee_pole[i], lift);
 
       const auto brace = stage (.04f, .41f);
-      const auto release = stage (.53f + delay, .911f + delay);
+      const auto release = stage (.57f + .5f * delay, .937f + .5f * delay);
       const auto edge = h.pelvis + shift (along (outside, .345f * u::m) +
                                           along (world_up, .052f * u::m) -
                                           along (level, .072f * u::m));
@@ -1061,8 +1103,7 @@ namespace moppe::game {
         mix (mix (standing.wrist[i], edge, brace), lying.wrist[i], release) +
         shift (along (world_up, .123f * u::m * arc (release)));
       if (i == lifting_hand) {
-        const auto carry =
-          as_share (stage (.04f, .179f) * (whole - stage (.322f, .46f)));
+        const auto carry = as_share (stage (.04f, .16f) * stage (.48f, .37f));
         h.wrist[i] = mix (h.wrist[i], strap, carry);
       }
       h.elbow_pole[i] = mix (
@@ -1763,8 +1804,8 @@ namespace moppe::game {
           const auto n0 = n (j), n1 = n (j + 1);
           const auto p = ray (j), q = ray (j + 1);
           const auto shade =
-            (.68f + .54f * hash_lane (key, 11 + j)) * (1.f - .46f * hot);
-          const auto bark = scale_display (DisplayColor (.29f, .184f, .115f),
+            (.74f + .54f * hash_lane (key, 11 + j)) * (1.f - .26f * hot);
+          const auto bark = scale_display (DisplayColor (.34f, .214f, .123f),
                                            shade * scale_factor[one]);
           dl.normal (unit_of (n0 + n1));
           dl.color (bark);
@@ -1787,20 +1828,38 @@ namespace moppe::game {
           dl.vertex (a + shift (p * .82f));
           dl.vertex (a + shift (q));
           dl.vertex (a + shift (q * .82f));
+          // A tilted stick has its sawn end in the heart of the fire.
+          // Show the grain through the crust as it chars from inside.
           dl.normal (axis);
+          const auto heat =
+            hot *
+            std::clamp (
+              1.8f * dot (axis, world_up).numerical_value_in (one), 0.f, 1.f);
+          if (heat > .01f) {
+            dl.lit (false);
+            dl.color (.36f + .64f * heat, .15f + .47f * heat, .063f);
+          }
           dl.vertex (b);
+          if (heat > .01f) {
+            const auto red = (.32f + .39f * hash_lane (key, 88 + j)) * heat;
+            dl.color (.12f + red, .063f + .13f * red, .028f);
+          }
           dl.vertex (b + shift (p));
           dl.vertex (b + shift (q));
+          dl.lit (true);
           if (hot > .03f) {
             const auto split = a + shift (p * 1.012f);
-            const auto start = .12f + .45f * hash_lane (key, 54 + j);
-            const auto end = .67f + .29f * hash_lane (key, 67 + j);
+            const auto start = .09f + .53f * hash_lane (key, 54 + j);
+            const auto end = .72f + .27f * hash_lane (key, 67 + j);
+            const auto width = .08f + .28f * hash_lane (key, 39 + j);
             dl.lit (false);
-            dl.color (.16f + .79f * hot, .045f + .27f * hot, .025f);
+            dl.color (.14f + .34f * hot, .039f, .016f);
             dl.vertex (split + shift ((b - a) * start));
+            dl.color (.15f + .67f * hot, .035f + .24f * heat, .018f);
             dl.vertex (split + shift ((b - a) * end));
+            dl.color (.16f + .84f * hot, .04f + .35f * hot, .027f);
             dl.vertex (split + shift ((b - a) * (.5f * (start + end)) +
-                                      (q - p) * .107f));
+                                      (q - p) * width));
             dl.lit (true);
           }
         }
@@ -1817,9 +1876,9 @@ namespace moppe::game {
     }
     for (int i = 0; i < 4; ++i) {
       const auto a = tau * (i + .21f) / 4;
-      log (radial (a, .163f * u::m) + up (.097f * u::m),
-           radial (a + 2.86f * u::rad, .052f * u::m) +
-             up ((.295f + .077f * hash_lane (seed, i)) * u::m),
+      log (radial (a, .196f * u::m) + up (.084f * u::m),
+           radial (a + 2.58f * u::rad, .064f * u::m) +
+             up ((.218f + .089f * hash_lane (seed, i)) * u::m),
            (.028f + .014f * hash_lane (seed, 7 + i)) * u::m,
            seed + i * 163u);
     }
@@ -1843,6 +1902,10 @@ namespace moppe::game {
     const render::Texture* disc = soft_disc_texture (renderer);
     static render::DrawList dl;
     dl.clear (hearth);
+    // At 70 km even a spark's half-width can vanish if we add it to a
+    // world position. Build the whole fire in hearth coordinates.
+    dl.translate (hearth);
+    const auto eye = position_t {} + shift (camera - hearth);
     render::DrawState glow;
     glow.blend = true;
     glow.additive = true;
@@ -1861,16 +1924,16 @@ namespace moppe::game {
       burn * band (1.05f * u::m, 3.3f * u::m, length_of (camera - hearth))
                .numerical_value_in (one);
     flame_sprite (dl,
-                  camera,
-                  hearth + up_by (0.45f * u::m),
+                  eye,
+                  position_t {} + up_by (0.37f * u::m),
                   world_up,
                   1.0f * u::m,
                   1.0f * u::m,
                   DisplayColor (1.0f, 0.42f, 0.12f),
                   0.078f * air);
     flame_sprite (dl,
-                  camera,
-                  hearth + up_by (0.6f * u::m),
+                  eye,
+                  position_t {} + up_by (0.53f * u::m),
                   world_up,
                   2.3f * u::m,
                   2.3f * u::m,
@@ -1880,43 +1943,45 @@ namespace moppe::game {
     // Strips of fire travel upward, with a bright core following each
     // fold of the cooler envelope. Sample the soft texture across each
     // strip, leaving its centreline and width free to twist as it rises.
-    const auto to_eye = position_value (camera) - position_value (hearth);
+    const auto to_eye = position_value (eye);
     const auto side =
       std::hypot (to_eye[0], to_eye[2]) > .002f
         ? unit_direction (normalized (Vec3 (to_eye[2], 0, -to_eye[0])))
         : east;
     const auto strength = std::pow (burn.numerical_value_in (one), .69f);
-    constexpr int tongues = 11;
-    constexpr int folds = 10;
-    dl.push ();
-    dl.translate (hearth);
+    constexpr int tongues = 13;
+    constexpr int folds = 14;
     for (int i = 0; i < tongues; ++i) {
       const auto phase = (1.493f * i + .37f * i * i) * u::rad;
       const auto angle = tau * i / tongues;
       const bool inner = i % 3 == 0;
-      const auto radius = (inner ? .048f : .168f) * u::m;
+      const auto radius =
+        ((inner ? .046f : .153f) + .054f * hash_lane (i, 42)) * u::m;
       const auto foot = along (compass (angle), radius);
       const auto wave = time * ((6.8f + .38f * i) * u::rad / u::s) + phase;
       const auto surge =
         (.71f + .18f * libm::sin (wave) +
          .11f * libm::sin (phase * 1.5f + time * 4.29f * u::rad / u::s));
-      const meters_t height = (inner ? .81f : .52f) * u::m * strength * surge;
-      const meters_t spread = (inner ? .144f : .105f) * u::m * strength;
+      const meters_t height = (inner ? .72f : .43f) * u::m * strength * surge;
+      const meters_t spread = (inner ? .094f : .073f) * u::m * strength;
       const auto slice = [&] (int j) {
         const auto h = 1.f * j / folds;
-        const auto curl = wave - h * 8.74f * u::rad;
+        const auto curl = wave - h * (inner ? 10.1f : 7.3f) * u::rad;
         const meters_t bend =
-          (.032f + .048f * h) * u::m *
+          (.022f + .039f * h) * u::m *
           (libm::sin (curl) + .44f * libm::cos (1.7f * curl + phase));
+        // A narrow neck travels up the sheet, releasing a wisp ahead
+        // of it. Vary width more than position so the base stays put.
+        const auto neck = .5f + .5f * libm::sin (curl * 1.38f + phase);
         const auto width =
-          spread * std::pow (1.f - h, .64f) *
-          (.91f + .19f * libm::cos (curl) + .13f * libm::sin (curl * 1.63f));
-        const auto at = foot * (1.f - .71f * h) +
+          spread * std::pow (1.f - h, .57f) *
+          (1.f + .23f * libm::cos (curl) - .81f * h * neck * neck);
+        const auto at = foot * (1.f - .54f * h) +
                         along (world_up, .078f * u::m + h * height) +
                         along (side, bend * h) +
-                        along (east, .083f * u::m * h * h);
+                        along (east, .062f * u::m * h * h);
         const auto edge =
-          (1.f - smoothstep (.64f, 1.f, h)) * smoothstep (0.f, .14f, h);
+          (1.f - smoothstep (.68f, 1.f, h)) * smoothstep (0.f, .14f, h);
         struct Flame {
           displacement_t at;
           meters_t width;
@@ -1926,8 +1991,8 @@ namespace moppe::game {
         return Flame {
           at,
           width,
-          edge * burn,
-          { 1.f, .31f + .46f * (1.f - h) * (1.f - h), .045f + .14f * (1.f - h) }
+          edge * (1.f - .77f * h * neck * neck) * burn,
+          { 1.f, .20f + .49f * (1.f - h), .024f + .09f * (1.f - h) }
         };
       };
       auto bottom = slice (0);
@@ -1935,8 +2000,8 @@ namespace moppe::game {
         const auto top = slice (j);
         for (int pass = 0; pass < 2; ++pass) {
           const auto put = [&] (const auto& p, int sign) {
-            dl.color (pass ? DisplayColor (1.f, .88f, .54f) : p.color,
-                      (pass ? .34f * (1.f - (1.f * j / folds)) : .57f) *
+            dl.color (pass ? DisplayColor (1.f, .87f, .46f) : p.color,
+                      (pass ? .57f * (1.f - (1.f * j / folds)) : .53f) *
                         p.fade);
             dl.uv (sign > 0 ? 1 : 0, .50f);
             dl.vertex (p.at +
@@ -1950,7 +2015,6 @@ namespace moppe::game {
         bottom = top;
       }
     }
-    dl.pop ();
     // Specks breaking away from the embers, swept off in the same
     // prevailing breeze as the smoke. Stagger lifetimes and launch speeds.
     for (int i = 0; i < 16; ++i) {
@@ -1968,8 +2032,8 @@ namespace moppe::game {
                  u::m);
       const auto light = std::sin (3.141593f * t);
       flame_sprite (dl,
-                    camera,
-                    hearth + shift (offset),
+                    eye,
+                    position_t {} + shift (offset),
                     world_up,
                     (.012f + .009f * light) * u::m,
                     .0055f * u::m,
@@ -1979,8 +2043,8 @@ namespace moppe::game {
     // The white heart of it.
     for (int i = 0; i < 2; ++i)
       flame_sprite (dl,
-                    camera,
-                    hearth + up_by ((0.14f + 0.10f * i) * u::m),
+                    eye,
+                    position_t {} + up_by ((0.14f + 0.10f * i) * u::m),
                     world_up,
                     0.12f * u::m,
                     0.085f * u::m,

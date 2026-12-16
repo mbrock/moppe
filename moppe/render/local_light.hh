@@ -13,5 +13,8 @@ namespace moppe::render {
     // Linear light reaching the ground and air, independent of how
     // bright the lamp face appears directly to the eye.
     scale_factor_t intensity = 1.f * scale_factor[one];
+    // The part of the assembly offset lost when forming the world
+    // position. Add it back after subtracting the camera for the lens.
+    displacement_t residual {};
   };
 }

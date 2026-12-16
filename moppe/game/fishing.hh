@@ -76,6 +76,10 @@ namespace moppe::game {
   // from the shoulders `k` stands with.
   position_t rod_hand (const AvatarSkeleton& k, radians_t raise);
 
+  // The left hand follows the same crank that is drawn on the reel.
+  position_t
+  reel_handle (const AvatarSkeleton& k, const RodPose& rod, seconds_t time);
+
   // The attachment shared by the rendered line and a camera tracking a
   // landed fish. In the coordinate frame of the posed avatar.
   position_t line_end (const AvatarSkeleton& k, const RodPose& rod);

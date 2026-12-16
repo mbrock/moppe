@@ -229,26 +229,22 @@ namespace moppe::game::mesh_primitives {
     return soft_disc_texture (renderer);
   }
 
-  inline void emit_halo (render::DrawList& dl,
-                         const position_t& camera,
+  inline void emit_disc (render::DrawList& dl,
+                         const direction_t& normal,
                          const position_t& center,
                          meters_t radius,
                          DisplayColor color,
                          proportion_t alpha) {
-    const displacement_t to_cam =
-      quantity_cast<isq::displacement> (camera - center);
-    const meters_t dist = to_cam.magnitude ();
-    if (dist < 0.01f * u::m || alpha <= 0.004f * proportion[one])
+    if (alpha <= 0.004f * proportion[one])
       return;
-    const direction_t view = direction_of (to_cam);
     const direction_t up_axis = world_up;
     const direction_t right = [&] {
       const Vec3 raw =
-        cross (direction_value (up_axis), direction_value (view));
+        cross (direction_value (up_axis), direction_value (normal));
       return length2 (raw) < 1e-5f ? axis_x : unit_direction (normalized (raw));
     }();
-    const direction_t up =
-      unit_direction (cross (direction_value (view), direction_value (right)));
+    const direction_t up = unit_direction (
+      cross (direction_value (normal), direction_value (right)));
     const displacement_t r_vec = along (right, radius);
     const displacement_t u_vec = along (up, radius);
     const auto shift = [] (const position_t& p, const displacement_t& d) {
@@ -263,6 +259,17 @@ namespace moppe::game::mesh_primitives {
     dl.vertex (shift (center, r_vec + u_vec));
     dl.uv (0.0f, 1.0f);
     dl.vertex (shift (center, -r_vec + u_vec));
+  }
+
+  inline void emit_halo (render::DrawList& dl,
+                         const position_t& camera,
+                         const position_t& center,
+                         meters_t radius,
+                         DisplayColor color,
+                         proportion_t alpha) {
+    const displacement_t to_cam = camera - center;
+    if (to_cam.magnitude () >= 0.01f * u::m)
+      emit_disc (dl, direction_of (to_cam), center, radius, color, alpha);
   }
 
   // Draws four rolling/steering heavy truck wheels on the fire-truck wheelbase.

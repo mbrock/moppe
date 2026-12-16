@@ -1094,10 +1094,13 @@ build, test, and change the code; read this when working on a feature.
   290 mm rolling radius. The fork telescopes, the chain swings with the
   rear wheel and the monoshock coil compresses between its two collars.
   The hiker puts on a full-face helmet, rises on the pegs as the wheels
-  extend and folds into landings. The garage colour follows the shrouds,
-  helmet, tail, hand guards and fender. In Blender, tag materials with
-  `moppe_repaint` set to `body` or `rim` to opt a vehicle into explicit
-  paint slots. Leave the marks off to keep automatic colour selection.
+  extend and folds into landings. In a turn the bars pivot along the rake
+  of the fork, dipping the inside grip. The rider shifts across the seat,
+  raises the outside elbow and looks through the bend. The garage colour
+  follows the shrouds, helmet, tail, hand guards and fender. In Blender,
+  tag materials with `moppe_repaint` set to `body` or `rim` to opt a vehicle
+  into explicit paint slots. Leave the marks off to keep automatic colour
+  selection.
 - The helicopter (`moppe/mov/helicopter.*`, `models/helicopter.blend`
   from `tools/figure/helicopter.py`, drawn by `game/helicopter_render.*`)
   stands on a pad of its own a few hundred metres from the trailhead,

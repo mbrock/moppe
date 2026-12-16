@@ -30,7 +30,8 @@ namespace moppe::nhal::core {
 
     render::TrunkCasters* begin_shadow_casters ();
     void end_shadow_casters ();
-    void record_caster (const NhalMesh* mesh, const Mat4& model);
+    void record_caster (const NhalMesh* mesh,
+                        const render::MeshTransform& model);
     void clear_casters ();
     void invalidate_far_cache ();
 
@@ -59,7 +60,7 @@ namespace moppe::nhal::core {
 
     struct Caster {
       const NhalMesh* mesh;
-      Mat4 model;
+      render::MeshTransform model;
     };
 
     FrameContext& m_frame;

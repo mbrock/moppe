@@ -115,7 +115,8 @@ namespace moppe::game {
                           who.driver.has_value (),
                           base,
                           who.driver.value_or (Outfit::blue_jacket),
-                          who.from_the_seat);
+                          who.from_the_seat,
+                          s.time);
           return;
         case Machine::mountain_bike:
           render_mountain_bike (s.r, s.dl, pose, who.driver, base);

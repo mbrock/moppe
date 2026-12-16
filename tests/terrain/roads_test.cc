@@ -1463,6 +1463,58 @@ MOPPE_TEST (the_whole_road_follows_the_arc_between_survey_stations) {
   }
 }
 
+MOPPE_TEST (a_bent_bridge_carries_the_road_arc_across_the_map_seam) {
+  Road road { .kind = Road::Kind::Road, .tier = WayTier::Highway };
+  for (int i = -4; i <= 4; ++i) {
+    const auto angle = i * .20943951f * u::rad;
+    road.points.push_back (
+      plan_position ((1000.f + 52.f * libm::sin (angle)) * u::m,
+                     (550.f - 52.f * libm::cos (angle)) * u::m));
+    road.heights.push_back (elevation (100.f + .6f * i));
+  }
+  road.bridges.push_back ({ .first = 1, .last = 7 });
+  RoadNetwork net;
+  net.roads.push_back (std::move (road));
+  const RoadSurface surface (net, square (1000.f));
+  std::vector<RoadSurface::DeckPiece> parts;
+  const auto here = plan_position (0.f, 498.f);
+  for (std::size_t k = 1; k < 7; ++k)
+    surface.append_deck (parts, 0, k, here);
+  MOPPE_CHECK (parts.size () > 6);
+  for (std::size_t i = 0; i < parts.size (); ++i) {
+    const auto& piece = parts[i];
+    if (i) {
+      const auto& prev = parts[i - 1];
+      MOPPE_CHECK (hypot (plan (piece.deck.a) - plan (prev.deck.b)) <
+                   .001f * u::m);
+      MOPPE_CHECK (length (direction_value (piece.side_a) -
+                           direction_value (prev.side_b)) < .0001f);
+    }
+    const auto a = plan (piece.deck.a), b = plan (piece.deck.b);
+    const auto mid = a + .5f * (b - a);
+    const auto sample = surface.nearest (mid);
+    MOPPE_CHECK (sample.bridge && abs (sample.across) < .014f * u::m);
+    MOPPE_CHECK_NEAR (
+      surface_elevation_value (sample.centre),
+      meters_value (.5f * (y_of (piece.deck.a) + y_of (piece.deck.b))),
+      .003f);
+    // A clipped junction stays open across all subdivisions.
+    const auto rail =
+      piece.clip ({ 1, .3f * blend_weight[one], .7f * blend_weight[one] });
+    const auto share = number (piece.last - piece.first);
+    if (!rail) {
+      MOPPE_CHECK (number (piece.last) <= .3f || number (piece.first) >= .7f);
+      continue;
+    }
+    const auto start = number (piece.first);
+    MOPPE_CHECK_NEAR (
+      start + number (rail->first) * share, std::max (.3f, start), .00001f);
+    MOPPE_CHECK_NEAR (start + number (rail->last) * share,
+                      std::min (.7f, number (piece.last)),
+                      .00001f);
+  }
+}
+
 MOPPE_TEST (gravel_wheels_follow_the_ruts_and_the_raised_shoulder) {
   for (const auto tier : { WayTier::CountryRoad, WayTier::ForestTrack }) {
     Road road { .kind = Road::Kind::Road, .tier = tier };

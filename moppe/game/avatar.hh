@@ -31,6 +31,12 @@ namespace moppe::game {
     static constexpr meters_t filter = .28f * u::m;
   };
 
+  // The axis runs from the right hand to the bowl of a camp spoon.
+  struct SpoonFrame {
+    direction_t axis;
+    static constexpr meters_t reach = .133f * u::m;
+  };
+
   // The joints of the walking figure in world space, solved once per frame
   // from the walker's motion. Left and right index 0 and 1.
   struct AvatarSkeleton {
@@ -72,6 +78,7 @@ namespace moppe::game {
     position_t wrist[2] {};
     std::optional<HandPose> hand[2];
     std::optional<CanteenFrame> canteen;
+    std::optional<SpoonFrame> spoon;
     // A pack being lifted off the shoulders or standing on its roll.
     struct Pack {
       position_t centre {};

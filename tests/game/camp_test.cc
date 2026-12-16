@@ -288,8 +288,10 @@ MOPPE_TEST (hammock_entry_keeps_the_limbs_whole_from_either_side) {
   for (const int side : { -1, 1 }) {
     WalkerPose walker;
     walker.position = position (Vec3 (102, 10, 100 + .86f * side));
-    for (int i = 0; i < 8; ++i) {
-      const auto a = .785398f * i * u::rad;
+    // Include a glancing approach where the moving torso crosses the
+    // direction exactly opposite the pack while lowering it.
+    for (int i = 0; i < 32; ++i) {
+      const auto a = .19634954f * i * u::rad;
       walker.heading = unit_direction (Vec3 (libm::cos (a), 0, libm::sin (a)));
       auto prev = pose_avatar (walker, {});
       for (int sample = 0; sample <= 180; ++sample) {
@@ -329,6 +331,40 @@ MOPPE_TEST (hammock_entry_keeps_the_limbs_whole_from_either_side) {
   }
 }
 
+MOPPE_TEST (the_footward_boot_clears_the_hem_first_from_either_side) {
+  const std::vector trees { camp_test_birch (100.f, 100.f),
+                            camp_test_birch (104.f, 100.f) };
+  const auto site =
+    *hammock_site_at (trees, position (Vec3 (102, 10, 100)), camp_test_level);
+  const auto gaze = unit_direction (Vec3 (0, 1, 0));
+  for (int side : { -1, 1 }) {
+    WalkerPose walker;
+    walker.position = position (Vec3 (102, 10, 100 + .86f * side));
+    walker.heading = unit_direction (Vec3 (0, 0, -side));
+    const auto at = [&] (proportion_t load) {
+      return pose_settling (site, {}, gaze, {}, walker, load);
+    };
+    const auto sitting = at (.39f * proportion[one]);
+    const auto swing = at (.60f * proportion[one]);
+    const auto first = side > 0 ? 0 : 1;
+    const auto set_down = at (.368f * proportion[one]);
+    MOPPE_CHECK (set_down.loose_pack.has_value ());
+    if (set_down.loose_pack) {
+      const auto& pack = *set_down.loose_pack;
+      const auto strap = pack.centre + quantity_cast<isq::position_vector> (
+                                         along (pack.up, .232f * u::m));
+      MOPPE_CHECK ((hand_grip (set_down, 1 - first) - strap).magnitude () <
+                   .11f * u::m);
+    }
+    MOPPE_CHECK (y_of (swing.ankle[first]) > y_of (swing.pelvis));
+    MOPPE_CHECK (y_of (swing.ankle[first]) >
+                 y_of (swing.ankle[1 - first]) + .23f * u::m);
+    for (int i = 0; i < 2; ++i)
+      MOPPE_CHECK (y_of (sitting.ankle[i]) < 10.15f * u::m);
+    MOPPE_CHECK (sitting.loose_pack && !sitting.wearing_pack);
+  }
+}
+
 MOPPE_TEST (getting_up_midway_preserves_the_load_on_the_hammock) {
   map::SurfaceGeometry surface (terrain::TerrainDomain (
     17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
@@ -343,7 +379,7 @@ MOPPE_TEST (getting_up_midway_preserves_the_load_on_the_hammock) {
   auto& now = session.logic ().m_total_time;
   now = play_time (10.);
   lie_down (session);
-  now = play_time (10.91);
+  now = play_time (11.46);
   const auto halfway = hammock_load (camp, now);
   MOPPE_CHECK (halfway > .4f * proportion[one] &&
                halfway < .6f * proportion[one]);
@@ -352,12 +388,12 @@ MOPPE_TEST (getting_up_midway_preserves_the_load_on_the_hammock) {
   MOPPE_CHECK_NEAR (hammock_load (camp, now).numerical_value_in (one),
                     halfway.numerical_value_in (one),
                     .00001f);
-  now = play_time (11.24);
+  now = play_time (11.79);
   const auto rising = hammock_load (camp, now);
   MOPPE_CHECK (rising < halfway && rising > proportion_t {});
   lie_down (session);
   MOPPE_CHECK (hammock_load (camp, now) == rising);
-  MOPPE_CHECK (hammock_load (camp, play_time (13.5)) == 1.f * proportion[one]);
+  MOPPE_CHECK (hammock_load (camp, play_time (14.)) == 1.f * proportion[one]);
   camp.place_rest.kind = PlaceRest::Kind::bench;
   MOPPE_CHECK (hammock_load (camp, play_time (14.)) == proportion_t {});
 }
@@ -397,7 +433,7 @@ MOPPE_TEST (the_fire_catches_burns_and_dies) {
   MOPPE_CHECK (hammock_load (camp, play_time (40.0)).numerical_value_in (one) ==
                0.0f);
   MOPPE_CHECK_NEAR (
-    hammock_load (camp, play_time (42.0)).numerical_value_in (one),
+    hammock_load (camp, play_time (43.0)).numerical_value_in (one),
     1.0f,
     1e-5f);
   camp.resting = false;
@@ -448,6 +484,39 @@ MOPPE_TEST (the_cooking_hand_tracks_the_pitch_of_the_pan) {
   walker.heading = -walker.heading;
   tend_pan (walker, pan.place, pan.yaw, 4.f * u::s, Pan::auto_turn);
   MOPPE_CHECK (walker.tending == proportion_t {});
+}
+
+MOPPE_TEST (supper_brings_the_spoon_to_the_lips) {
+  WalkerPose walker;
+  auto body = pose_avatar (walker, {});
+  MOPPE_CHECK (!body.spoon);
+  for (int i = 1; i <= 60; ++i) {
+    walker.bite = i / 60.f * proportion[one];
+    const auto prev = body;
+    body = pose_avatar (walker, {});
+    MOPPE_CHECK (body.spoon.has_value ());
+    MOPPE_CHECK ((body.wrist[1] - prev.wrist[1]).magnitude () < .03f * u::m);
+    MOPPE_CHECK ((body.elbow[1] - prev.elbow[1]).magnitude () < .04f * u::m);
+    if (body.hand[1]) {
+      const auto forearm = direction_of (
+        quantity_cast<isq::displacement> (body.wrist[1] - body.elbow[1]));
+      MOPPE_CHECK (dot (direction_value (body.hand[1]->fingers),
+                        direction_value (forearm)) > .51f);
+    }
+  }
+  if (!body.spoon)
+    return;
+  const auto grip = hand_grip (body, 1);
+  const auto bowl = grip + quantity_cast<isq::position_vector> (
+                             along (body.spoon->axis, SpoonFrame::reach));
+  const auto mouth = body.neck + quantity_cast<isq::position_vector> (
+                                   along (body.head_forward, .154f * u::m) +
+                                   along (body.head_up, .093f * u::m));
+  MOPPE_CHECK ((bowl - mouth).magnitude () < .002f * u::m);
+  MOPPE_CHECK ((grip - mouth).magnitude () > .12f * u::m);
+  MOPPE_CHECK (body.eyes_closed > .8f * blend_weight[one]);
+  walker.rod = RodPose {};
+  MOPPE_CHECK (!pose_avatar (walker, {}).spoon);
 }
 
 MOPPE_TEST (a_companions_fire_cooks_one_meal_even_if_the_camera_leaves) {

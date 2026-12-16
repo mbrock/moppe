@@ -298,7 +298,8 @@ namespace moppe::nhal::core {
     m_nearby.reserve (256);
   }
 
-  void RayGeometry::add (const RayProxy& proxy, const Mat4& model) {
+  void RayGeometry::add (const RayProxy& proxy,
+                         const render::MeshTransform& model) {
     enqueue (proxy, model, false);
   }
 
@@ -326,16 +327,15 @@ namespace moppe::nhal::core {
                                     up * meters_value (height),
                                     z * meters_value (radius),
                                     position_value (root));
-    enqueue (stem_for (species), model, true);
+    enqueue (stem_for (species), { model }, true);
   }
 
-  void
-  RayGeometry::enqueue (const RayProxy& proxy, const Mat4& model, bool tree) {
+  void RayGeometry::enqueue (const RayProxy& proxy,
+                             const render::MeshTransform& model,
+                             bool tree) {
     // Rebase before applying the mesh-local transform. Adding a local
     // millimetre to a world coordinate first loses it on an 80 km map.
-    Mat4 relative = model;
-    for (int i = 0; i < 3; ++i)
-      relative.set (3, i, model.at (3, i) - position_value (m_eye)[i]);
+    const auto relative = model.relative_to (position_value (m_eye));
     for (const auto& cluster : proxy.m_clusters) {
       const auto& half = displacement_value (cluster.half);
       const displacement_t centre = displacement (
@@ -343,7 +343,7 @@ namespace moppe::nhal::core {
       Mat4 basis = relative;
       for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j)
-          basis.set (j, i, model.at (j, i) * half[j]);
+          basis.set (j, i, relative.at (j, i) * half[j]);
         basis.set (3, i, displacement_value (centre)[i]);
       }
       const square_meters_t d2 = nearest (centre, basis);

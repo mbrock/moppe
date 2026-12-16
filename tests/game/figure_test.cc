@@ -1,4 +1,5 @@
 #include <moppe/game/avatar.hh>
+#include <moppe/game/bike_model.hh>
 #include <moppe/game/caddy_model.hh>
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/customization.hh>
@@ -515,9 +516,13 @@ MOPPE_TEST (the_caddy_speedometer_sweeps_the_dial_with_ground_speed) {
   using namespace game;
   struct Gauge : test::RecordingRenderer {
     direction_t m_tip {};
-    void draw_mesh (const render::Mesh&,
-                    const Mat4& transform,
-                    std::uint64_t) override {
+    position_t m_origin = position (Vec3 (72113, 30, 69015));
+    void draw_mesh_at (const render::Mesh&,
+                       const render::MeshTransform& model,
+                       std::uint64_t) override {
+      // The needle stays within a tenth of a millimetre of the spindle
+      // even at the far end of an 80 km map.
+      const auto transform = model.relative_to (position_value (m_origin));
       if (length (transform.transform_point (Vec3 ()) - caddy_model::spindle) <
           .0001f)
         m_tip = unit_direction (
@@ -526,6 +531,8 @@ MOPPE_TEST (the_caddy_speedometer_sweeps_the_dial_with_ground_speed) {
   } r;
   render::DrawList out;
   CarPose car;
+  car.position = r.m_origin;
+  out.clear (car.position);
   for (const auto kmh : { 0, 80, -80, 190 }) {
     // A bounce or sideways slide doesn't wind the needle around the dial.
     car.velocity = velocity (Vec3 (8, -5, kmh / 3.6f));
@@ -677,6 +684,66 @@ MOPPE_TEST (the_helicopter_crew_and_instruments_follow_the_aircraft) {
   const direction_t port = unit_direction (Vec3 (.8f, .6f, 0.f));
   MOPPE_CHECK_NEAR (
     dot (direction_value (port), direction_value (r.m_sky)), .6f, .001f);
+}
+
+MOPPE_TEST (motocross_steering_carries_both_hands_and_the_helmet_looks_ahead) {
+  using namespace game;
+  struct Rider : test::RecordingRenderer {
+    position_t m_eye {};
+    Mat4 m_helmet, m_bars;
+    std::vector<displacement_t> m_fingers;
+    void draw_mesh_at (const render::Mesh&,
+                       const render::MeshTransform& transform,
+                       std::uint64_t id) override {
+      if (id == 0x40)
+        m_helmet = transform.relative_to (position_value (m_eye));
+      if (id == 7)
+        m_bars = transform.relative_to (position_value (m_eye));
+    }
+    bool draw_deformed (const render::DeformedMesh& mesh,
+                        std::uint64_t) override {
+      const auto& fingers = hiker_model::fingers;
+      m_fingers.clear ();
+      for (const auto& v :
+           mesh.vertices.subspan (fingers.first_vertex, fingers.vertex_count))
+        m_fingers.push_back (displacement (Vec3 (v.px, v.py, v.pz)));
+      return true;
+    }
+  } r;
+  const figure::ScopedStream local (r, 0);
+  render::DrawList out;
+  VehiclePose bike;
+  const auto ride = [&] (position_t at, seconds_t time) {
+    bike.position = at;
+    r.m_eye = position (position_value (at) + Vec3 (3, 1, 2));
+    out.clear (r.m_eye);
+    render_vehicle (r, out, bike, true, 0, Outfit::blue_jacket, false, time);
+    for (auto grip : { bike_model::grip_left, bike_model::grip_right }) {
+      const auto target = displacement (
+        r.m_bars.transform_point (grip - bike_model::steering_head));
+      meters_t nearest = 1.f * u::m;
+      for (auto finger : r.m_fingers)
+        nearest = std::min (nearest, (finger - target).magnitude ());
+      MOPPE_CHECK (nearest < .04f * u::m);
+    }
+    return r.m_helmet.transform_point (Vec3 ());
+  };
+  const auto far = position (Vec3 (72050.f, 320.f, 66706.f));
+  const auto rest = ride ({}, {});
+  MOPPE_CHECK (length (ride (far, .8f * u::s) - rest) > .005f);
+  for (const auto sign : { -1, 1 }) {
+    bike.fork = sign * .54f * u::rad;
+    const auto near = ride ({}, {});
+    // At 72 km, rounding the neck to a map position moves it up to
+    // 4 mm relative to the rider. The same offset must survive a turn.
+    MOPPE_CHECK (length (ride (far, {}) - near) < .0001f);
+    MOPPE_CHECK (sign * r.m_helmet.at (2, 0) < -.3f);
+    MOPPE_CHECK (sign * (near[0] - rest[0]) < -.06f);
+    // The inside grip dips. The front axle stays on the fork axis.
+    MOPPE_CHECK (sign * r.m_bars.at (0, 1) > .15f);
+    const auto axle = bike_model::front_axle - bike_model::steering_head;
+    MOPPE_CHECK (length (r.m_bars.transform_vector (axle) - axle) < .001f);
+  }
 }
 
 MOPPE_TEST (the_jeep_holds_the_wheel_precisely_on_a_distant_road) {

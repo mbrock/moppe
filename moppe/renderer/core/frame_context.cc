@@ -244,8 +244,13 @@ namespace moppe::nhal::core {
         if ((light.shape != render::LocalLight::Shape::spill) != beam)
           continue;
         beams += beam;
+        // The beam and the glowing face use the same local offset even
+        // at the far end of the map. Pack the source relative to the eye.
+        const displacement_t offset =
+          quantity_cast<isq::displacement> (light.source - params.camera_pos) +
+          light.residual;
         data.push_back (
-          lanes (position_value (light.source), meters_value (light.reach)));
+          lanes (displacement_value (offset), meters_value (light.reach)));
         data.push_back (
           lanes (direction_value (light.axis), float (light.shape)));
         auto colour = linear (light.color);
@@ -258,8 +263,8 @@ namespace moppe::nhal::core {
     auto visit = [&] (auto add) {
       for (std::size_t i = side * side; i < end; i += 3) {
         const auto& p = data[i];
-        const meters_t dx = p[0] * u::m - x_of (params.camera_pos);
-        const meters_t dz = p[2] * u::m - z_of (params.camera_pos);
+        const meters_t dx = p[0] * u::m;
+        const meters_t dz = p[2] * u::m;
         const meters_t radius = p[3] * u::m;
         for (int z = std::max (0, tile (dz - radius));
              z <= std::min (side - 1, tile (dz + radius));

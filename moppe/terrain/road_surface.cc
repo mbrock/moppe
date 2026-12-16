@@ -72,8 +72,8 @@ namespace moppe::terrain {
 
     // A Hermite span through the two survey stations. In the chord's
     // own frame its end slopes are -tan(a/2) and tan(b/2), so adjoining
-    // spans share a tangent. Only ease ordinary bends, never a deck, a
-    // short turning pad or a sharp corner. The last bound keeps even a
+    // spans share a tangent. Only ease ordinary bends, never a short
+    // turning pad or a sharp corner. The last bound keeps even a
     // one-sided bend within half a metre of the original formation.
     // See road-arc and road-coordinates in terrain.lisp.
     struct Sweep {
@@ -539,6 +539,76 @@ namespace moppe::terrain {
                                      m_formation.deck_half_width) };
   }
 
+  std::optional<RoadSurface::Parapet>
+  RoadSurface::DeckPiece::clip (Parapet rail) const {
+    if (rail.last <= first || rail.first >= last)
+      return {};
+    const auto local = [&] (blend_weight_t t) {
+      return ((std::clamp (t, first, last) - first) / (last - first))
+               .numerical_value_in (one) *
+             blend_weight[one];
+    };
+    return Parapet { rail.side, local (rail.first), local (rail.last) };
+  }
+
+  void RoadSurface::append_deck (std::vector<DeckPiece>& pieces,
+                                 std::size_t road,
+                                 std::size_t first,
+                                 plan_position_t here) const {
+    if (road >= m_road_ends.size ())
+      return;
+    const auto start = road ? m_road_ends[road - 1].end : 0u;
+    if (first < m_road_ends[road].end - start)
+      append_deck (pieces, static_cast<std::uint32_t> (start + first), here);
+  }
+
+  void RoadSurface::append_deck (std::vector<DeckPiece>& pieces,
+                                 std::uint32_t segment,
+                                 plan_position_t here) const {
+    const auto span = deck (segment, here);
+    const auto run = plan (span.b) - plan (span.a);
+    const auto len = hypot (run);
+    if (len < .001f * u::m)
+      return;
+    const auto& row = m_rows[rows_per_segment * segment + 2];
+    const RoadBend bend { row[0] * grade[one], row[1] * grade[one] };
+    const auto rounded = bend.rounded (len);
+    const auto way = plan_value (run) / meters_value (len);
+    const auto left = Vec2 (-way.z (), way.x ());
+    const auto side = [&] (grade_t slope) {
+      const auto n = left - way * slope.numerical_value_in (one);
+      return unit_direction (normalized (Vec3 (n.x (), 0.f, n.z ())));
+    };
+    // Keep gentle bows near one centimetre of chord error without
+    // subdividing the much more numerous straight spans.
+    const auto bow = len * std::max (std::abs (row[0]), std::abs (row[1]));
+    const int steps =
+      rounded ? std::clamp (
+                  int (std::ceil (std::sqrt (meters_value (bow) * 25.f))), 2, 8)
+              : 1;
+    const auto edges = parapets (segment);
+    auto a = span.a;
+    auto sa = side (-bend.start);
+    blend_weight_t start {};
+    for (int i = 1; i <= steps; ++i) {
+      const auto t = (float (i) / steps) * blend_weight[one];
+      const auto sweep = bend.arc (len, t);
+      auto b = span.b;
+      if (i < steps) {
+        const auto centre = plan (span.a) + run * t.numerical_value_in (one);
+        const auto y = y_of (span.a) + (y_of (span.b) - y_of (span.a)) *
+                                         t.numerical_value_in (one);
+        b = at_height (
+          centre + along (plan_unit_direction (left), sweep.outward), y);
+      }
+      const auto sb = side (sweep.slope);
+      pieces.push_back ({ { a, b, span.half_width }, sa, sb, start, t, edges });
+      a = b;
+      sa = sb;
+      start = t;
+    }
+  }
+
   RoadSample RoadSurface::nearest (plan_position_t at,
                                    DeckClearance* deck) const {
     RoadSample best;
@@ -646,7 +716,7 @@ namespace moppe::terrain {
       const auto run = length * u::m;
       const RoadBend bend { bend_a * grade[one], bend_b * grade[one] };
       const auto share =
-        road && !best.bridge && bend.rounded (run)
+        road && bend.rounded (run)
           ? bend.station (best, on, side, run).numerical_value_in (one)
           : mitred (on, side, run, bend_a, bend_b);
       best.along = (along_a + share * length) * u::m;

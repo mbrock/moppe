@@ -148,16 +148,31 @@ namespace moppe::game {
         dl, floor, player.place_rest.forward, player.basket);
     } else if (player.walker && player.hung &&
                player.hammock_load > .001f * proportion[one]) {
-      const auto pose = pose_settling (
-        player.hammock,
-        player.swing,
-        resting_gaze (player.hammock, player.gaze_yaw, player.gaze_pitch),
-        time,
-        *player.walker,
-        player.hammock_load,
-        { &surface, &ground.trunks });
-      blob.under_walker (dl, surface, pose);
+      // The canvas and sleeper share a nearby origin. At the far end of
+      // a large map a single float step can swallow a whole breath.
+      auto site = player.hammock;
+      const auto mid = hammock_middle (site);
+      for (auto& end : site.strap)
+        end -= mid.delta_from_zero ();
+      auto walker = *player.walker;
+      walker.position -= mid.delta_from_zero ();
+      if (walker.rod)
+        walker.rod->water -= mid.delta_from_zero ();
+      if (walker.rope_end)
+        *walker.rope_end -= mid.delta_from_zero ();
+      const auto pose =
+        pose_settling (site,
+                       player.swing,
+                       resting_gaze (site, player.gaze_yaw, player.gaze_pitch),
+                       time,
+                       walker,
+                       player.hammock_load,
+                       { &surface, &ground.trunks, mid });
+      blob.under_walker (dl, surface, pose, mid);
+      dl.push ();
+      dl.translate (mid);
       figure::draw (dl, pose, player.outfit);
+      dl.pop ();
       if (!player.basket.empty ()) {
         const direction_t across = hammock_across (player.hammock);
         const direction_t way = hammock_along (player.hammock);

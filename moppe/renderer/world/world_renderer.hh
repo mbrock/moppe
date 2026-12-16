@@ -135,6 +135,9 @@ namespace moppe::nhal::world {
     void draw_mesh (const render::Mesh& mesh,
                     const Mat4& model,
                     std::uint64_t motion_id) override;
+    void draw_mesh_at (const render::Mesh& mesh,
+                       const render::MeshTransform& model,
+                       std::uint64_t motion_id) override;
 
     void reconstruct_scene () override;
     void light_opaque_scene (const render::OpaqueLighting& params) override;

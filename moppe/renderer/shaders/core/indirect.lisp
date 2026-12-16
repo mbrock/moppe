@@ -164,7 +164,9 @@
                   (src (buffer-element light-data base))
                   (axis (buffer-element light-data (+ base (uint 1))))
                   (tint (buffer-element light-data (+ base (uint 2))))
-                  (delta (- (swizzle src :xyz) wp))
+                  ;; Both the light-grid sources and the shading point
+                  ;; use the eye as their origin. Only the fire uses wp.
+                  (delta (- (swizzle src :xyz) ,point))
                   (power (* (bounce-energy (swizzle tint :xyz))
                             (local-fill (- delta) src axis ,normal
                                         (vec3 0.0 0.0 0.0) 0.0))))

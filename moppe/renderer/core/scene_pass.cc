@@ -461,14 +461,14 @@ namespace moppe::nhal::core {
     draw_runs (vertices,
                topology,
                stream.runs,
-               Mat4::translation (position_value (stream.origin)),
-               Mat4::translation (position_value (previous_origin)),
+               { {}, stream.origin },
+               { {}, previous_origin },
                {},
                before ? &*before : nullptr);
   }
 
   void ScenePass::draw_mesh (const render::Mesh& mesh,
-                             const Mat4& model,
+                             const render::MeshTransform& model,
                              std::uint64_t motion_id) {
     const auto& m = static_cast<const NhalMesh&> (mesh);
     if (!m.vertices)
@@ -477,16 +477,12 @@ namespace moppe::nhal::core {
       m_shadow.record_caster (&m, model);
       return;
     }
-    Mat4 rel_model = model;
-    const Vec3& eye = m_frame.scene_eye ();
-    rel_model.set (3, 0, model.at (3, 0) - eye[0]);
-    rel_model.set (3, 1, model.at (3, 1) - eye[1]);
-    rel_model.set (3, 2, model.at (3, 2) - eye[2]);
+    const Mat4 rel_model = model.relative_to (m_frame.scene_eye ());
     if (!m.wind &&
         !m.bounds.visible (m_frame.scene_view_proj_rel () * rel_model))
       return;
     m_frame.open_scene ();
-    Mat4 previous = model;
+    auto previous = model;
     if (motion_id) {
       if (auto found = m_previous_models.find (motion_id);
           found != m_previous_models.end ())
@@ -804,29 +800,20 @@ namespace moppe::nhal::core {
   void ScenePass::draw_runs (const Transient& streamed,
                              const NhalMesh* mesh,
                              std::span<const render::DrawList::Run> runs,
-                             const Mat4& model,
-                             const Mat4& previous,
+                             const render::MeshTransform& model,
+                             const render::MeshTransform& previous,
                              Pipeline program,
                              const Transient* streamed_before) {
     Device& device = m_frame.device ();
     shaders::uber::Draw draw {};
-    const Vec3& eye = m_frame.scene_eye ();
-    const Vec3 prev_eye = m_frame.previous_camera ();
-    Mat4 model_rel = model;
-    model_rel.set (3, 0, model.at (3, 0) - eye[0]);
-    model_rel.set (3, 1, model.at (3, 1) - eye[1]);
-    model_rel.set (3, 2, model.at (3, 2) - eye[2]);
-    Mat4 previous_rel = previous;
-    previous_rel.set (3, 0, previous.at (3, 0) - prev_eye[0]);
-    previous_rel.set (3, 1, previous.at (3, 1) - prev_eye[1]);
-    previous_rel.set (3, 2, previous.at (3, 2) - prev_eye[2]);
-    draw.model = matrix (model_rel);
-    draw.previous_model = matrix (previous_rel);
+    draw.model = matrix (model.relative_to (m_frame.scene_eye ()));
+    draw.previous_model =
+      matrix (previous.relative_to (m_frame.previous_camera ()));
     // The normal matrix: the inverse transpose of the model's 3x3.
     float m[3][3];
     for (int c = 0; c < 3; ++c)
       for (int r = 0; r < 3; ++r)
-        m[c][r] = model.at (c, r);
+        m[c][r] = model.local.at (c, r);
     const float det = m[0][0] * (m[1][1] * m[2][2] - m[2][1] * m[1][2]) -
                       m[1][0] * (m[0][1] * m[2][2] - m[2][1] * m[0][2]) +
                       m[2][0] * (m[0][1] * m[1][2] - m[1][1] * m[0][2]);

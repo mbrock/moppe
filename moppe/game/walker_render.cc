@@ -359,6 +359,27 @@ namespace moppe::game {
       dl.state (render::DrawState ());
     }
 
+    void draw_spoon (render::DrawList& dl, const AvatarSkeleton& k) {
+      const auto& axis = direction_value (k.spoon->axis);
+      const auto side = normalized (cross (Vec3 (0, 1, 0), axis));
+      dl.push ();
+      dl.mult (Mat4::basis (
+        side, cross (axis, side), axis, position_value (hand_grip (k, 1))));
+      dl.lit (true);
+      dl.fogged (true);
+      dl.color (.67f, .39f, .16f);
+      dl.push ();
+      dl.translate (displacement (meters_t {}, meters_t {}, .022f * u::m));
+      dl.scale (1.24f, .79f, 10.1f);
+      dl.sphere (.009f * u::m, 8, 6);
+      dl.pop ();
+      dl.translate (displacement (meters_t {}, meters_t {}, SpoonFrame::reach));
+      dl.color (.83f, .54f, .28f);
+      dl.scale (1.f, .42f, 1.48f);
+      dl.sphere (.024f * u::m, 10, 6);
+      dl.pop ();
+    }
+
     void draw_canteen (render::DrawList& dl,
                        const CanteenFrame& frame,
                        bool filtered,
@@ -677,6 +698,8 @@ namespace moppe::game {
         draw, hand_grip (k, 0), walker.hose->aim, walker.hose->spraying);
     if (k.canteen)
       draw_canteen (draw, *k.canteen, walker.canteen->filtered, time);
+    if (k.spoon)
+      draw_spoon (draw, k);
     if (walker.holding_phone && !walker.swimming && !walker.hose &&
         !walker.rod && !walker.rope_end)
       draw_phone (draw, k);

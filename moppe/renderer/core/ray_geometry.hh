@@ -50,7 +50,7 @@ namespace moppe::nhal::core {
     void begin (std::uint32_t frame_index, const position_t& eye);
     // Proxies stay borrowed only until finish(), before the caster list
     // returns to the game. Both output spans then live until the next begin.
-    void add (const RayProxy& proxy, const Mat4& model);
+    void add (const RayProxy& proxy, const render::MeshTransform& model);
     void trunk (const position_t& root,
                 const direction_t& axis,
                 meters_t height,
@@ -75,7 +75,9 @@ namespace moppe::nhal::core {
     }
 
   private:
-    void enqueue (const RayProxy& proxy, const Mat4& model, bool tree);
+    void enqueue (const RayProxy& proxy,
+                  const render::MeshTransform& model,
+                  bool tree);
     struct Instance {
       std::span<const RayProxy::Face> faces;
       Mat4 to_eye;
