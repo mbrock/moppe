@@ -134,11 +134,14 @@ namespace moppe {
       // The OS can take the pointer back without a last motion event.
       if (m_cursor && !position)
         m_point.hovering = false;
+      if (position && !m_cursor)
+        m_point.mouse_time = m_point.age;
       m_cursor = position;
     }
 
     void
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
+      m_point.mouse_time = m_point.age;
       m_point.x = x;
       m_point.y = y;
       // Window creation can centre the pointer on the opening actor.
@@ -212,6 +215,7 @@ namespace moppe {
     void MoppeGame::pointer_scroll (points_t x,
                                     points_t y,
                                     platform::wheel_travel_t delta) {
+      m_point.mouse_time = m_point.age;
       if (m_ready && m_heads_up.multiplayer_open) {
         if (!m_heads_up.multiplayer_editing &&
             delta != platform::wheel_travel_t {})
@@ -277,6 +281,7 @@ namespace moppe {
                                     bool down,
                                     points_t x,
                                     points_t y) {
+      m_point.mouse_time = m_point.age;
       if (!down && button == platform::PointerButton::Primary &&
           m_point.pull.held) {
         release_ride (x, y);

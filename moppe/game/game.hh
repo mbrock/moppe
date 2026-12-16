@@ -516,6 +516,7 @@ namespace moppe {
         std::optional<FrameCameraReading> from_dial;
         points_t x {}, y {}, last_x {}, last_y {};
         seconds_t age {}, last_click = -1.f * u::s, idle {};
+        seconds_t mouse_time {};
         bool fast = false;
         std::optional<PointTarget> target;
         LocalRoute::Path path;

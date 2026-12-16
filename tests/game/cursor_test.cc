@@ -133,6 +133,26 @@ namespace moppe::game {
     release (mouse);
   }
 
+  MOPPE_TEST (the_idle_riding_pointer_fades_without_moving_its_tip) {
+    render::CurveList normal, dim, gone;
+    const auto draw = [] (auto& ink, seconds_t parked) {
+      append_cursor (
+        ink, 320.5f * u::pt, 134.f * u::pt, CursorCue::choose, parked);
+    };
+    draw (normal, {});
+    draw (dim, 2.075f * u::s);
+    draw (gone, 3.f * u::s);
+    MOPPE_CHECK (!normal.empty () && dim.size () == normal.size ());
+    MOPPE_CHECK (gone.empty ());
+    for (std::size_t i = 0; i < dim.size (); ++i) {
+      const auto& a = normal.curves ()[i];
+      const auto& b = dim.curves ()[i];
+      MOPPE_CHECK_NEAR (b.fill[3], .5f * a.fill[3], .001f);
+      MOPPE_CHECK_NEAR (b.casing[3], .5f * a.casing[3], .001f);
+      MOPPE_CHECK (a.p01[0] == b.p01[0] && a.p01[1] == b.p01[1]);
+    }
+  }
+
   MOPPE_TEST (a_scripted_cursor_needs_no_window_and_never_takes_the_mouse) {
     platform::sdl::CursorView view { .width = 800.f * u::pt,
                                      .height = 450.f * u::pt,

@@ -10,7 +10,8 @@ namespace moppe::game {
   void append_cursor (render::CurveList& curves,
                       points_t x,
                       points_t y,
-                      CursorCue cue = CursorCue::point);
+                      CursorCue cue = CursorCue::point,
+                      seconds_t coasting = {});
 }
 
 #endif

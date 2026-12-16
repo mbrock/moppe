@@ -300,8 +300,22 @@ namespace moppe {
               wheel_hit (tip->x, tip->y) ? CursorCue::choose : CursorCue::point;
           auto& cursors = m_heads_up.curves;
           cursors.clear ();
-          append_cursor (cursors, tip->x, tip->y, m_cursor_cue);
-          r.draw_hud_curves (cursors);
+          // A pointer left where the ride started would sit over the
+          // road or the map for kilometres. Let it go once the rider
+          // has joined the lane. Any motion or click brings it back.
+          const auto& p = m_point;
+          const auto resting =
+            !p.hovering || hypot (p.x - p.last_x, p.y - p.last_y) < 5.f * u::pt;
+          const bool coast = resting && p.road && p.road->joined && p.lead &&
+                             !p.pull.held && !p.stopping && !p.braking &&
+                             !overlay_open () && !m_heads_up.map.expanded ();
+          append_cursor (cursors,
+                         tip->x,
+                         tip->y,
+                         m_cursor_cue,
+                         coast ? p.age - p.mouse_time : seconds_t {});
+          if (!cursors.empty ())
+            r.draw_hud_curves (cursors);
         }
       }
       {

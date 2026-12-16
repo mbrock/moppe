@@ -1,4 +1,5 @@
 #include <moppe/game/cursor.hh>
+#include <moppe/gfx/signal.hh>
 
 #include <cmath>
 
@@ -6,7 +7,11 @@ namespace moppe::game {
   void append_cursor (render::CurveList& curves,
                       points_t x,
                       points_t y,
-                      CursorCue cue) {
+                      CursorCue cue,
+                      seconds_t coasting) {
+    const auto alpha = 1.f - smoothstep (1.7f, 2.45f, seconds_value (coasting));
+    if (alpha <= 0.f)
+      return;
     if (!std::isfinite (points_value (x)) || !std::isfinite (points_value (y)))
       return;
     constexpr DisplayColor pine (.029f, .103f, .115f);
@@ -51,7 +56,7 @@ namespace moppe::game {
                        .08f,
                        points_value (hypot (spread, length) * .5f),
                        colour,
-                       1.f,
+                       alpha,
                        {},
                        0.f,
                        0.f,
@@ -72,9 +77,9 @@ namespace moppe::game {
                        .7f,
                        .74f,
                        pine,
-                       1.f,
+                       alpha,
                        light,
-                       choose ? .42f : .23f,
+                       alpha * (choose ? .42f : .23f),
                        choose ? 5.5f : 3.8f);
     };
     edge (tip, left);
@@ -92,7 +97,7 @@ namespace moppe::game {
                        points_value (by),
                        .41f,
                        colour,
-                       1.f);
+                       alpha);
     };
     glint (left, ivory);
     glint (right, stop ? copper : honey);
@@ -102,16 +107,28 @@ namespace moppe::game {
                      points_value (hub.y),
                      .34f,
                      ivory,
-                     1.f);
+                     alpha);
 
     // The small enamel setting takes the action cue. Leave open ground
     // around the tip so that a fine target stays visible.
     const auto bead = at ({}, fold + (choose || stop ? 2.4f : 1.f) * u::pt);
     const auto bx = points_value (bead.x), by = points_value (bead.y);
     if (stop) {
-      curves.add_line (
-        bx, by, bx, by, 3.1f, copper, 1.f, {}, 0.f, 0.f, 0.f, pine, 1.f, 1.f);
-      curves.add_line (bx - 1.6f, by, bx + 1.6f, by, .64f, ivory, 1.f);
+      curves.add_line (bx,
+                       by,
+                       bx,
+                       by,
+                       3.1f,
+                       copper,
+                       alpha,
+                       {},
+                       0.f,
+                       0.f,
+                       0.f,
+                       pine,
+                       alpha,
+                       1.f);
+      curves.add_line (bx - 1.6f, by, bx + 1.6f, by, .64f, ivory, alpha);
     } else {
       curves.add_line (bx,
                        by,
@@ -119,17 +136,22 @@ namespace moppe::game {
                        by,
                        choose ? 2.1f : 1.3f,
                        choose || grip ? honey : ivory,
-                       1.f,
+                       alpha,
                        {},
                        0.f,
                        0.f,
                        0.f,
                        pine,
-                       1.f,
+                       alpha,
                        1.05f);
       if (choose)
-        curves.add_line (
-          bx - .53f, by - .62f, bx - .27f, by - .46f, .72f, ivory, .94f);
+        curves.add_line (bx - .53f,
+                         by - .62f,
+                         bx - .27f,
+                         by - .46f,
+                         .72f,
+                         ivory,
+                         .94f * alpha);
     }
   }
 }
