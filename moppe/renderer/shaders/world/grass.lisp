@@ -1950,9 +1950,12 @@
 
 ;;; One five-word draw per slice, then independent reservation
 ;;; counters. Wildflowers occupy ten draws, water plants six, shrubs
-;;; eight and fallen material two. Match FlowerDraws in grass_pass.cc.
+;;; fourteen and fallen material two. Match FlowerDraws in grass_pass.cc.
 (define-shader-abstraction botanical-counters ()
-  `(uint 130))
+  `(uint 160))
+
+(define-shader-abstraction shrub-count ()
+  `(uint 7))
 
 (define-shader flower-cull-compute
     (:stage :compute
@@ -1997,7 +2000,7 @@
                  (world (vec3 (swizzle centre :x) (+ h 0.25)
                               (swizzle centre :y)))
                  (clip (* view-proj (vec4 (- world eye) 1.0)))
-                 (radius (+ (* 0.85 tile) 1.98)))
+                 (radius (+ (* 0.85 tile) 3.2)))
             (when (plant-in-view clip radius (swizzle interaction :xy))
               (let* ((uv (+ (field-uv centre lattice)
                             (/ (vec2 0.5 0.5) (swizzle lattice :w))))
@@ -2064,14 +2067,28 @@
                      (use-anem (and (> anem-pres 0.14)
                                     (> anem-pres (* meadow-pres 1.15))))
                      (ground-cover (* open (dry-shoots centre h)))
-                     (strand (* ground-cover (- 1.0 snow-here)
+                     (margin (* (- 1.0 snow-here)
                                 (step 0.001 (swizzle habitat :y))
                                 (- 1.0 (smoothstep 0.04 0.32 (swizzle verge :y)))
                                 (- 1.0 (smoothstep 0.41 0.94 (swizzle flr :z)))
-                                (- 1.0 (smoothstep 0.16 0.58 (swizzle flr :w)))
+                                (- 1.0 (smoothstep 0.16 0.58 (swizzle flr :w)))))
+                     (strand (* ground-cover margin
                                 (sea-buckthorn-bed centre (- h (swizzle relief :x))
                                   (shore-metres (swizzle flr :x)) g-norm wet canopy
                                   (grass-medium-soil medium) (swizzle land :z))))
+                     ;; One draw per cell lets the three compete. At peak
+                     ;; density, allow more space for the wider hazel.
+                     (scrub (* (shrub-beds centre g-norm wet canopy heather
+                                           rise (grass-medium-soil medium))
+                               (vec3 0.13 0.065 0.095) margin shore-ok
+                               (smoothstep 0.86 0.99 ground-cover)))
+                     (cid (cell-identity cell))
+                     (pick (plant-hash cid (uint 47)))
+                     (thicket (< pick (dot scrub (vec3 1.0 1.0 1.0))))
+                     (inland (if (< pick (swizzle scrub :x)) (uint 20)
+                                 (if (< pick (+ (swizzle scrub :x)
+                                                (swizzle scrub :y)))
+                                     (uint 21) (uint 22))))
                      (pres (* ground-cover
                               (if use-anem anem-pres meadow-pres)))
                      (duff (* ground-cover (step 0.001 (swizzle habitat :y))
@@ -2112,10 +2129,9 @@
                                               distance))))
                 (when (and (> fade 0.0)
                            (or (and (> duff 0.02) (< distance 12.0))
-                               (> bed 0.02) (> osier 0.085) (> strand 0.02)
+                               (> bed 0.02) (> osier 0.085) (> strand 0.02) thicket
                                (and (> pres 0.08) (> pixels 0.25))))
-                  (let* ((cid (cell-identity cell))
-                         (chance (* pres (if use-anem 0.95 1.15)))
+                  (let* ((chance (* pres (if use-anem 0.95 1.15)))
                          ;; A fourth candidate, independent of living plants,
                          ;; grows scarcer away from the birch litter sheet.
                          (leaves (* 0.75 (smoothstep 0.01 0.47
@@ -2137,16 +2153,19 @@
                                            (> osier 0.085)
                                            (< (plant-hash fid (uint 12))
                                               (min 0.97 (* osier 1.82)))))
+                               (shrub (and (= i (uint 0)) thicket))
+                               (woody (or thorn stool shrub))
                                (bush (< (plant-hash fid (uint 9)) bed))
                                (vigor (plant-hash fid (uint 4)))
                                ;; The last few shoots shorten into the
                                ;; sward before leaving its mesh window.
                                (growth (* (if thorn (+ 0.66 (* 0.73 vigor))
-                                              (+ 0.56 (* 0.72 osier) (* 0.26 wet)
-                                                 (* 0.51 vigor)))
+                                              (if shrub (+ 0.62 (* 0.66 vigor))
+                                                  (+ 0.56 (* 0.72 osier)
+                                                     (* 0.26 wet) (* 0.51 vigor))))
                                           (+ 0.14 (* 0.86 fade))))
                                (flower-size
-                                 (if (or thorn stool) growth
+                                 (if woody growth
                                      (if fallen
                                          (+ 0.48 (* 1.12 vigor))
                                          (+ (if bush 0.92 0.78)
@@ -2158,7 +2177,7 @@
                                             (smoothstep 0.36 1.02 px)))))
                           (when (if fallen
                                     (< (plant-hash fid (uint 7)) debris)
-                                    (or thorn stool
+                                    (or woody
                                         (and (or bush
                                                  (and (> pres 0.08)
                                                       (< (plant-hash fid
@@ -2176,15 +2195,15 @@
                                                (plant-hash fid (uint 11))) 0.14))
                                    (live (if bush
                                              (+ (if red (uint 17) (uint 16))
-                                                (if close (uint 0) (uint 4)))
+                                                (if close (uint 0) (shrub-count)))
                                              (if fine sp (+ sp (uint 5)))))
-                                   (woody (+ (if thorn (uint 19) (uint 18))
-                                             (if (< distance
-                                                    (* growth (+ 6.0 (* 5.0 lod))))
-                                                 (uint 0) (uint 4))))
+                                   (kind (if thorn (uint 19)
+                                             (if shrub inland (uint 18))))
+                                   (crown (if (< distance (* growth (+ 6.0 (* 5.0 lod))))
+                                              kind (+ kind (shrub-count))))
                                    (slice (if fallen
-                                              (if twig (uint 24) (uint 25))
-                                              (if (or thorn stool) woody live)))
+                                              (if twig (uint 30) (uint 31))
+                                              (if woody crown live)))
                                    ;; Count only successful reservations
                                    ;; for the indirect draw, even if a
                                    ;; single species fills its whole pool.
@@ -2264,15 +2283,19 @@
          (v0 (buffer-element meshes vbase))
          (v1 (buffer-element meshes (+ vbase (uint 1))))
          (v2 (buffer-element meshes (+ vbase (uint 2))))
-         (fallen (>= sp (uint 24)))
-         (thorn (or (= sp (uint 19)) (= sp (uint 23))))
-         (stretch (if thorn
+         (fallen (>= sp (uint 30)))
+         (thorn (or (= sp (uint 19)) (= sp (+ (uint 19) (shrub-count)))))
+         (juniper (or (= sp (uint 20)) (= sp (+ (uint 20) (shrub-count)))))
+         ;; The same scaffold grows as a low mat or a narrow spire.
+         (stretch (if juniper
+                      (mix (vec3 1.28 0.52 1.14) (vec3 0.68 1.61 0.63) hue-v)
+                    (if thorn
                       (vec3 (+ 0.83 (* 0.36 hue-v)) 1.0
                             (+ 0.79 (* 0.42 (fract (* 5.7 hue-v)))))
                     (if fallen
                       (vec3 (+ 0.78 (* 0.58 hue-v)) 1.0
                             (if (< hue-v 0.5) -0.78 1.0))
-                      (vec3 1.0 1.0 1.0))))
+                      (vec3 1.0 1.0 1.0)))))
          (lp (* (swizzle v0 :xyz) scale stretch))
          (part (swizzle v0 :w))
          (ln (/ (swizzle v1 :xyz) stretch))

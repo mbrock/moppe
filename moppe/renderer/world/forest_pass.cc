@@ -6,6 +6,7 @@
 #include <moppe/environment.hh>
 #include <moppe/nhal/shader_units.hh>
 #include <moppe/parallel.hh>
+#include <moppe/render/apple.hh>
 #include <moppe/render/crown_atlas.hh>
 #include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/tree_archetypes.hh>
@@ -44,6 +45,13 @@ namespace moppe::nhal::world {
                  tree.moisture.numerical_value_in (one),
                  stand.numerical_value_in (one),
                  tree.autumn.numerical_value_in (one) };
+      // A negative turn marks flowering crowns for the folded sprays,
+      // which have no atlas detail left to carry the blossom colour.
+      if (tree.species == render::ForestSpecies::Apple) {
+        const auto season = render::apple_season ();
+        if (season != render::AppleSeason::Autumn)
+          dst[2][3] = season == render::AppleSeason::Spring ? -1.0f : 0.0f;
+      }
       dst[3] = { bits (tree.seed),
                  bits (std::uint32_t (tree.species)),
                  bits (std::uint32_t (tree.age)),
@@ -1174,6 +1182,7 @@ namespace moppe::nhal::world {
         top_share = 0.86f * proportion[one];
         break;
       case render::ForestSpecies::Oak:
+      case render::ForestSpecies::Apple:
       case render::ForestSpecies::Broadleaf:
         species_opacity = 0.68f * proportion[one];
         top_share = 0.90f * proportion[one];

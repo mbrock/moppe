@@ -28,10 +28,10 @@
     "Forest & flora": {
       "share": 95.8,
       "files": 12,
-      "typed": 1091,
+      "typed": 1092,
       "raw_float": 36,
       "raw_vector": 12,
-      "escapes": 479
+      "escapes": 481
     },
     "Foundations (math & units)": {
       "share": 68.1,
@@ -90,12 +90,12 @@
       "escapes": 13
     },
     "Renderer & render glue": {
-      "share": 91.7,
-      "files": 103,
-      "typed": 4210,
+      "share": 91.8,
+      "files": 104,
+      "typed": 4283,
       "raw_float": 255,
       "raw_vector": 128,
-      "escapes": 2223
+      "escapes": 2230
     },
     "Rivers, water & sediment": {
       "share": 98.6,

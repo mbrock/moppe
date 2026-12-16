@@ -5,6 +5,7 @@
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/render/forest_kinds.hh>
 
 #include <algorithm>
 #include <array>
@@ -62,6 +63,8 @@ namespace moppe::game {
 
       DisplayColor bark_color_for (std::uint8_t species) noexcept {
         switch (species) {
+        case std::uint8_t (render::ForestSpecies::Apple):
+          return DisplayColor (0.38f, 0.30f, 0.24f);
         case 1: // Broadleaf (Nordic silver birch)
         case 3: // FellBirch
           return DisplayColor (0.76f, 0.74f, 0.68f);
@@ -78,6 +81,8 @@ namespace moppe::game {
 
       DisplayColor foliage_color_for (std::uint8_t species) noexcept {
         switch (species) {
+        case std::uint8_t (render::ForestSpecies::Apple):
+          return DisplayColor (0.41f, 0.53f, 0.16f);
         case 1:
         case 3:
           return DisplayColor (0.88f, 0.66f, 0.16f); // Golden autumn birch

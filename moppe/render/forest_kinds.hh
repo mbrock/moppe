@@ -21,7 +21,8 @@ namespace moppe::render {
     Pine,
     FellBirch,
     Snag,
-    Oak
+    Oak,
+    Apple
   };
   enum class ForestAge : std::uint8_t { Sapling, Young, Mature, Ancient };
 }

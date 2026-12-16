@@ -28,7 +28,7 @@
 ;;; variants across coverage-conserving LOD tiers.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *tree-steps*
-    '((:tree-species 6)
+    '((:tree-species 7)
       (:tree-variants 3)
       (:tree-tiers 3)))
 
@@ -214,7 +214,8 @@
                       (if pine 1.22 (if snag 0.78 1.0)))
      :trunk-radius (* height (if (or conifer snag) 0.0078
                                  (if (= kind (uint 5)) 0.026
-                                     (if fell 0.014 0.0085)))
+                                     (if (= kind (uint 6)) 0.038
+                                         (if fell 0.014 0.0085))))
                       (+ 0.85 (* 0.30 (tree-hash seed (uint 6)))))
      :closure closure
      :seed seed :kind kind)))
@@ -492,10 +493,11 @@
                                     (mix 1.0 (/ tr (max wide-r 0.0001))
                                          stand))))
                  (r-trunk (if shadow tr (if trunk-kept wide-r 0.0)))
-                 ;; Oak forks from the bole itself. Lifting the arms alone
+                 ;; Oak and apple fork from the bole. Lifting the arms alone
                  ;; would detach the highest fork from its collar.
-                 (closure-lift (if (or fell (= kind (uint 5))) 0.0
-                                   (* 0.14 (tree-frame-closure tf))))
+                 (closure-lift
+                   (if (or fell (= kind (uint 5)) (= kind (uint 6)))
+                       0.0 (* 0.14 (tree-frame-closure tf))))
                  ;; Fade small crowns out over pixels as they become
                  ;; unresolved. Reuse the positive (retiring) code
                  ;; outside the dual-emission bands.
@@ -629,7 +631,14 @@
          (leaf (if oak (mix foliage-base bronze (smoothstep 0.21 0.63 ripe))
                    (mix foliage-base (autumn-leaf ripe)
                         (clamp (/ ripe 0.25) 0.0 1.0)))))
-    (if foliage
+    (if (= kind (uint 6))
+        (if foliage
+            (* shade (if (< turn-base -0.6) (vec3 0.66 0.71 0.47)
+                         (mix (vec3 0.28 0.49 0.17) (vec3 0.91 0.69 0.17)
+                              (smoothstep 0.24 0.89 ripe))))
+            (mix (vec3 0.29 0.24 0.20) (vec3 0.46 0.37 0.28)
+                 (+ 0.34 (* 0.47 y-frac) (* 0.26 hue))))
+      (if foliage
         (* (if (or conifer pine) foliage-base leaf) shade)
         (if oak (mix (vec3 0.28 0.24 0.18) (vec3 0.43 0.39 0.32)
                      (smoothstep 0.02 0.48 y-frac))
@@ -639,7 +648,7 @@
                     (if fell fell-bark (vec3 0.34 0.31 0.29)))
                 (if conifer (vec3 0.38 0.30 0.24)
                     (if pine pine-bark
-                        (if fell fell-bark (vec3 0.80 0.78 0.72))))))))))
+                        (if fell fell-bark (vec3 0.80 0.78 0.72)))))))))))
 
 ;;; Settle before the folded boughs take over. Each frame has its own
 ;;; fade: the motion vectors must include the camera crossing this band.
@@ -711,7 +720,8 @@
          (v1 (buffer-element archetypes (+ base (uint 1))))
          (v2 (buffer-element archetypes (+ base (uint 2))))
          (part (swizzle v2 :w))
-         (is-card (> part 2.5))
+         (fruit (= part 4.0))
+         (is-card (= part 3.0))
          (foliage (> part 1.5))
          (branch (and (> part 0.5) (not foliage)))
          (is-trunk (< (swizzle v0 :w) 0.5))
@@ -762,15 +772,21 @@
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output world-position current)
     (set-output surface-normal n-world)
-    (set-output albedo (srgb (tree-archetype-albedo
-                              tree-kind clump-seed crown-h rise
-                              foliage branch i4-alt i5)))
+    (set-output albedo
+      (srgb (if fruit
+                (mix (vec3 0.71 0.79 0.23) (vec3 0.97 0.10 0.055)
+                     (smoothstep 0.0 0.39 clump-seed))
+                (tree-archetype-albedo tree-kind clump-seed crown-h rise
+                                       foliage branch i4-alt i5))))
     (set-output bark (if is-card
                          (swizzle v2 :xy)
                          (vec2 (swizzle i5 :w) (* y-frac height))))
     (set-output crown-height (swizzle v1 :w))
-    (set-output kind (vec3 (if is-card 2.0 (if foliage 1.0 0.0))
-                           (if (and (= tree-kind (uint 5)) (not is-card)) 3.0
+    (set-output kind (vec3 (if is-card (if (= tree-kind (uint 6)) 4.0 2.0)
+                               (if fruit 3.0 (if foliage 1.0 0.0)))
+                           (if (and (not foliage)
+                                    (or (= tree-kind (uint 5))
+                                        (= tree-kind (uint 6)))) 3.0
                                (if (or (= tree-kind (uint 1))
                                        (= tree-kind (uint 4)))
                                    1.0
@@ -905,7 +921,8 @@
          (light (swizzle sun-direction :xyz))
          (ao crown-height)
          (base (- 1.0 (smoothstep -0.1 1.75 (swizzle bark :y))))
-         (bark-fade (* (- 1.0 (smoothstep 0.019 0.085 foot))
+         (bark-fade (* (if (> (swizzle kind :x) 2.5) 0.0 1.0)
+                       (- 1.0 (smoothstep 0.019 0.085 foot))
                        (- 1.0 (smoothstep 9.0 45.0 dist))))
          (relief-grain
            (only-where (> bark-fade 0.001) (vec4 0.0 0.0 0.0 1.0)
@@ -1132,7 +1149,14 @@
              (srgb (if (> is-pine 0.5) (vec3 0.46 0.28 0.17)
                        (if (> is-spruce 0.5) (vec3 0.21 0.19 0.14)
                            (vec3 0.22 0.19 0.16)))))
-           (surface (mix (* albedo leaf-tint blade-shade)
+           (petal (if (> (swizzle kind :x) 3.5)
+                      (smoothstep 0.53 0.74 hue-t) 0.0))
+           (blossom (mix (vec3 1.0 0.54 0.64) (vec3 1.0 0.97 0.90)
+                         (smoothstep 0.74 0.88 hue-t)))
+           (blade (mix (* albedo leaf-tint blade-shade)
+                       (mix blossom (vec3 0.96 0.57 0.09)
+                            (smoothstep 0.91 0.99 hue-t)) petal))
+           (surface (mix blade
                          (* twig-col (+ 0.62 (* 0.48 (swizzle card-alb :x))))
                          twig-mask))
            (leaf-trans (* (swizzle card-nrm :w) (- 1.0 twig-mask)))
@@ -1747,7 +1771,8 @@
          (snag (= kind (uint 4)))
          (base (* top (if snag 0.04
                           (if conifer 0.12 (if pine 0.56 (if fell 0.14
-                              (if (= kind (uint 5)) 0.26 0.44)))))))
+                              (if (= kind (uint 5)) 0.26
+                                  (if (= kind (uint 6)) 0.31 0.44))))))))
          (waist (mix base top (if snag 0.45 (if conifer 0.15 0.5))))
          (radius (* crown-radius (if snag 0.12 (if conifer 1.05 1.0))))
          (corner (float (- vertex-index (uint 2))))

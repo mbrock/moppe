@@ -59,8 +59,11 @@ or the proportions in the distant stand raster.
 
 A kept farmhouse also proposes a garden tree beside it and two rows of
 three behind it, 8 m apart. These slots compete across tile seams even
-where grazing removed the canopy. Road, water, clearing and ground tests
-can leave gaps. Farm IDs follow the two random IDs per forest cell, so
+where grazing removed the canopy. Judge the plot on the coarse hillside:
+tended trees tolerate drier soil than wild apples. Fine terrain seats
+the roots and still rules out cliffs. A hollow below the coarse surface
+is dry unless the water map shows a real body of water. Roads, wet banks
+and buildings can leave gaps. Farm IDs follow the random cell IDs, so
 cutting an apple does not remove a neighbouring wild tree on reload.
 
 Understorey uses the flower pass in `renderer/shaders/world/grass.lisp`.

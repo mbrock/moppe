@@ -893,6 +893,13 @@ build, test, and change the code; read this when working on a feature.
   A compute pass culls individual trees and counts the indirect draws by
   species, variant and [detail tier](nhal.md#forest-detail-and-shadows).
   All share one index buffer.
+- Look for apple trees beside kept farmhouses, in short rows behind them
+  and occasionally on grazed meadow edges. Their low forks carry ripe
+  apples by default. To stage [the same garden](../tools/apple.shots), set
+  `MOPPE_APPLE_SEASON` at launch to `spring` (pink buds and blossom),
+  `summer` (small green fruit), `autumn` (ripening fruit and turning leaves)
+  or `winter` (bare spurs). Only the apple trees change. The game clock
+  advances the day, not the season.
 - The hiker in `models/hiker.blend` wears Krisjanis's blue shirt, navy
   cap, cargo shorts, hiking boots and canvas pack. The fitted shirt has
   rolled sleeves, a split hem and an open collar. Press `Y` to add a
@@ -1401,7 +1408,12 @@ build, test, and change the code; read this when working on a feature.
   field grows patches of low, fruiting canes with red lingonberries
   on the drier rises. They displace the taller grass. The flower pass
   keeps their leaves on the same stems as the fruit drops below a
-  couple of pixels. Curling birch leaves and broken twigs lie on the
+  couple of pixels. Look for blue-green juniper mats and spires on dry
+  open heath, hazel poles fanning from one stool in broken shade on
+  fresh lowland soil, and the arching canes and red hips of dog rose
+  in sunny rough grass. These [shrubs](landscapes/vegetation.md) share
+  the flower pass's wind and bend aside as you walk through them.
+  Curling birch leaves and broken twigs lie on the
   slope of the ground triangle at their centre. The tree cover and
   the litter sheet choose where they gather. From further away the
   forest floor carries the same colours. In open sun, look across the

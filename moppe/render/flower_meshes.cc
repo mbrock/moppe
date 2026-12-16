@@ -1280,20 +1280,22 @@ namespace moppe::render {
 
       // The midrib arches and the two halves fall away from it. Distant
       // foliage keeps the same tip and the broadest pair of shoulders.
-      void berry_leaf (const position_t& root,
+      void broad_leaf (const position_t& root,
                        radians_t az,
                        meters_t span,
                        grade_t lift,
                        proportion_t light,
-                       bool red,
+                       Shrub species,
                        bool rusty) {
+        const bool red = species == Shrub::Lingonberry;
+        const bool hazel = species == Shrub::Hazel;
         const auto axis = horiz_dir (az);
         const auto across = horiz_dir (az + 0.5f * half_turn);
         const Vec3 forward = direction_value (axis);
         const Vec3 side = direction_value (across);
         const Vec3 up (0, 1, 0);
         const auto rise = lift.numerical_value_in (one);
-        const auto width = span * (red ? 0.32f : 0.275f);
+        const auto width = span * (hazel ? 0.46f : (red ? 0.32f : 0.275f));
         const auto base = rusty ? rgb (0.282f, 0.144f, 0.086f)
                                 : (red ? rgb (0.105f, 0.226f, 0.083f)
                                        : rgb (0.137f, 0.25f, 0.086f));
@@ -1328,7 +1330,10 @@ namespace moppe::render {
         const auto tip = vertex (one_p, 0.f * scale_factor[one], roll);
         std::array<std::array<std::uint32_t, 3>, 3> rows {};
         for (int j = 0; j < 3; ++j) {
-          const auto t = (0.22f + j * 0.285f) * proportion[one];
+          // Hazel has two rounded basal lobes and a short pointed drip tip.
+          constexpr std::array hazel_nodes { 0.07f, 0.41f, 0.76f };
+          const auto t =
+            (hazel ? hazel_nodes[j] : 0.22f + j * 0.285f) * proportion[one];
           const auto w = j == 0 ? (red ? 0.58f : 0.79f)
                                 : (j == 1 ? 1.f : (red ? 0.83f : 0.67f));
           for (int k = -1; k <= 1; ++k)
@@ -1351,7 +1356,9 @@ namespace moppe::render {
       void berry (const position_t& centre,
                   radians_t az,
                   meters_t radius,
-                  bool red) {
+                  Shrub species) {
+        const bool hip = species == Shrub::DogRose;
+        const bool red = hip || species == Shrub::Lingonberry;
         const auto radial = direction_value (horiz_dir (az));
         const auto across = direction_value (horiz_dir (az + half_turn * 0.5f));
         const auto axis = safe_dir (radial * 0.57f + Vec3 (0, 0.82f, 0));
@@ -1360,18 +1367,20 @@ namespace moppe::render {
           red ? rgb (0.36f, 0.025f, 0.041f) : rgb (0.081f, 0.073f, 0.119f);
         const auto high =
           red ? rgb (0.976f, 0.205f, 0.108f) : rgb (0.345f, 0.397f, 0.465f);
-        const auto south = emit (shift_pt (centre, along (axis, -radius)),
+        const auto polar = radius * (hip ? 1.63f : 1.f);
+        const auto south = emit (shift_pt (centre, along (axis, -polar)),
                                  safe_dir (-1.f * direction_value (axis)),
                                  0.56f * proportion[one],
                                  low,
                                  one_p,
                                  8);
-        const auto eye = emit (shift_pt (centre, along (axis, radius * 0.77f)),
-                               axis,
-                               0.76f * proportion[one],
-                               rgb (0.095f, 0.049f, 0.044f),
-                               one_p,
-                               8);
+        const auto eye =
+          emit (shift_pt (centre, along (axis, polar * (hip ? 1.1f : 0.77f))),
+                axis,
+                0.76f * proportion[one],
+                rgb (0.095f, 0.049f, 0.044f),
+                one_p,
+                8);
         constexpr int sides = 6;
         std::array<std::array<std::uint32_t, sides>, 3> rings {};
         for (int j = 0; j < 3; ++j) {
@@ -1385,12 +1394,15 @@ namespace moppe::render {
               low,
               high,
               (j == 0 ? 0.26f : (j == 1 ? 0.85f : 1.f)) * blend_weight[one]);
-            rings[j][k] = emit (shift_pt (centre, along (dir, radius)),
-                                dir,
-                                (0.73f + 0.12f * j) * proportion[one],
-                                color,
-                                one_p,
-                                8);
+            rings[j][k] =
+              emit (shift_pt (centre,
+                              along (dir, radius) +
+                                along (axis, (polar - radius) * sin (lat))),
+                    dir,
+                    (0.73f + 0.12f * j) * proportion[one],
+                    color,
+                    one_p,
+                    8);
           }
         }
         for (int k = 0; k < sides; ++k) {
@@ -1402,7 +1414,8 @@ namespace moppe::render {
         }
       }
 
-      void build_berry_bush (bool red) {
+      void build_berry_bush (Shrub species) {
+        const bool red = species == Shrub::Lingonberry;
         m_flex_height = 0.51f * u::m;
         const auto up = unit_direction (Vec3 (0, 1, 0));
         constexpr int canes = 7;
@@ -1467,7 +1480,7 @@ namespace moppe::render {
                              ((j - 4) * 0.25f + 0.16f) * proportion[one])
                      : node (elbow, tip, (0.20f * (j - 7)) * proportion[one]));
             const bool copper = !red && (i == 2 || i == 5) && j > 9;
-            berry_leaf (place, az, span, lift, light, red, copper);
+            broad_leaf (place, az, span, lift, light, species, copper);
           }
           if (i % 2 || i == 0) {
             const auto knot =
@@ -1482,7 +1495,7 @@ namespace moppe::render {
               berry (fruit,
                      yaw + k * 1.03f * u::rad,
                      (red ? 0.0064f : 0.0084f) * (1.0f - k * 0.13f) * u::m,
-                     red);
+                     species);
             }
           }
         }
@@ -1821,6 +1834,238 @@ namespace moppe::render {
         }
       }
 
+      // The older arms creep outwards under snow. Each carries a series
+      // of upright points, blue in shade, with pale new needle tips.
+      void build_juniper () {
+        m_flex_height = 1.65f * u::m;
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        const auto root = make_pt (0.f * u::m, -0.06f * u::m, 0.f * u::m);
+        const auto wood = rgb (0.29f, 0.173f, 0.112f);
+        const auto shade = rgb (0.075f, 0.182f, 0.154f);
+        for (int i = 0; i < 11; ++i) {
+          const auto yaw = i * 2.4f * u::rad;
+          const auto out = horiz_dir (yaw);
+          const auto spread = (0.09f + i * 0.064f) * u::m;
+          const auto high =
+            (0.96f - 0.069f * i + 0.14f * sin (1.7f * yaw)) * u::m;
+          const auto knee = shift_pt (
+            root, along (out, spread * 0.63f) + along (up, high * 0.35f));
+          const auto tip =
+            shift_pt (root, along (out, spread) + along (up, high));
+          add_stem ({ root, knee, tip },
+                    0.021f * u::m,
+                    0.004f * u::m,
+                    4,
+                    wood,
+                    shade,
+                    one_p,
+                    true);
+          for (int j = 0; j < 16; ++j) {
+            const auto node =
+              j < 3
+                ? shift_pt (root, diff_pt (root, knee) * (0.55f + j * 0.15f))
+                : shift_pt (knee, diff_pt (knee, tip) * ((j - 3) / 12.f));
+            const auto az = yaw + j * 2.4f * u::rad;
+            const auto axis = horiz_dir (az);
+            const auto rise = (0.23f + 0.085f * cos (1.17f * az)) * u::m;
+            const auto shoot = along (up, rise) +
+                               along (axis, (j == 15 ? 0.04f : 0.155f) * u::m);
+            if ((i + 3 * j) % 8 == 0)
+              berry (
+                shift_pt (node, shoot * 0.41f + along (axis, 0.012f * u::m)),
+                az,
+                0.009f * u::m,
+                Shrub::Juniper);
+            const auto light =
+              mix_rgb (rgb (0.24f, 0.403f, 0.33f),
+                       rgb (0.59f, 0.68f, 0.36f),
+                       (0.42f + 0.31f * sin (2.7f * az)) * blend_weight[one]);
+            // Two folded combs around the shoot. Far away only the
+            // shared point and the widest tooth of each comb survive.
+            for (int k = 0; k < 2; ++k) {
+              const auto face = az + k * half_turn * 0.5f;
+              const auto n = horiz_dir (face);
+              const auto fan = horiz_dir (face + half_turn * 0.5f);
+              const auto vertex =
+                [&] (proportion_t t, meters_t offset, ColorRgb c) {
+                  const auto f = t.numerical_value_in (one);
+                  const auto p =
+                    shift_pt (node,
+                              shoot * f + along (fan, offset) +
+                                along (n, 0.012f * u::m * sin (half_turn * f)));
+                  return emit (p,
+                               safe_dir (direction_value (n) + Vec3 (0, f, 0)),
+                               (0.49f + 0.5f * f) * proportion[one],
+                               c,
+                               one_p,
+                               0);
+                };
+              const auto a = vertex (zero_p, 0.f * u::m, shade);
+              const auto b = vertex (one_p, 0.f * u::m, light);
+              std::array<std::uint32_t, 6> rib { a };
+              for (int r = 1; r < 5; ++r)
+                rib[r] =
+                  vertex (r * 0.16f * proportion[one], 0.f * u::m, shade);
+              rib.back () = b;
+              for (int sign : { -1, 1 }) {
+                // Older needles fill the centre behind this year's tips.
+                const auto core =
+                  vertex (0.45f * proportion[one], sign * 0.038f * u::m, shade);
+                tri (a, core, b);
+                for (int tooth = 0; tooth < 5; ++tooth) {
+                  const auto w = sign * (0.077f - tooth * 0.011f) * u::m;
+                  const auto point = vertex (
+                    (0.38f + 0.12f * tooth) * proportion[one], w, light);
+                  tri (rib[tooth], point, rib[tooth + 1]);
+                  if (tooth == 0)
+                    outline (a, point, b);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Hazel stools send up smooth poles from a common base. Alternate
+      // side shoots carry broad leaves in loose, overlapping fans.
+      void build_hazel () {
+        m_flex_height = 2.8f * u::m;
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        const auto bark = rgb (0.23f, 0.184f, 0.128f);
+        const auto young = rgb (0.437f, 0.396f, 0.169f);
+        for (int i = 0; i < 9; ++i) {
+          const auto yaw = i * 2.4f * u::rad;
+          const auto out = horiz_dir (yaw);
+          const auto root =
+            shift_pt (make_pt (0.f * u::m, -0.09f * u::m, 0.f * u::m),
+                      along (out, 0.083f * u::m));
+          const auto reach = (0.12f + 0.09f * i) * u::m;
+          const auto high =
+            (1.94f - 0.086f * i + 0.23f * sin (1.81f * yaw)) * u::m;
+          const auto fork = shift_pt (
+            root, along (out, reach * 0.48f) + along (up, high * 0.41f));
+          const auto head =
+            shift_pt (root, along (out, reach) + along (up, high));
+          add_stem ({ root, fork, head },
+                    0.029f * u::m,
+                    0.004f * u::m,
+                    6,
+                    bark,
+                    young,
+                    one_p);
+          for (int j = 0; j < 7; ++j) {
+            const auto node = shift_pt (fork, diff_pt (fork, head) * (j / 6.f));
+            const auto az = yaw + (j * 2.4f + 0.9f) * u::rad;
+            const auto branch =
+              along (horiz_dir (az), (0.37f - j * 0.031f) * u::m) +
+              along (up, (0.19f + 0.12f * cos (az * 1.6f)) * u::m);
+            const auto end = shift_pt (node, branch);
+            add_stem ({ node, shift_pt (node, branch * 0.52f), end },
+                      0.008f * u::m,
+                      0.0016f * u::m,
+                      3,
+                      bark,
+                      young,
+                      one_p,
+                      true);
+            for (int k = 0; k < 8; ++k) {
+              const auto angle =
+                az + (k % 2 ? 1.f : -1.f) * (1.85f - k * 0.19f) * u::rad;
+              const auto span = (0.154f + 0.037f * cos (angle * 3.71f)) * u::m;
+              const auto at = shift_pt (node, branch * (0.16f + 0.12f * k));
+              broad_leaf (at,
+                          angle,
+                          span,
+                          (0.05f + 0.68f * sin (angle * 2.7f)) * grade[one],
+                          (0.29f + j * 0.081f) * proportion[one],
+                          Shrub::Hazel,
+                          i == 6 && j < 3);
+            }
+          }
+        }
+      }
+
+      // Long canes bow under the hips. The leaves are pinnate: two
+      // opposed pairs and a terminal leaflet on a short stalk.
+      void build_dog_rose () {
+        m_flex_height = 1.62f * u::m;
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        const auto root = make_pt (0.f * u::m, -0.056f * u::m, 0.f * u::m);
+        const auto bark = rgb (0.328f, 0.135f, 0.076f);
+        const auto shoot = rgb (0.456f, 0.494f, 0.161f);
+        for (int i = 0; i < 10; ++i) {
+          const auto yaw = i * 2.4f * u::rad;
+          const auto out = horiz_dir (yaw);
+          const auto side = horiz_dir (yaw + half_turn * 0.5f);
+          const auto height =
+            (1.34f - i * 0.071f + 0.14f * sin (1.53f * yaw)) * u::m;
+          const auto reach = (0.27f + i * 0.067f) * u::m;
+          std::vector<position_t> cane { root };
+          for (int j = 1; j <= 7; ++j) {
+            const auto arc = j * 0.293f * u::rad;
+            const auto node =
+              shift_pt (root,
+                        along (out, (1.f - cos (arc)) * reach * 0.68f) +
+                          along (up, height * sin (arc)) +
+                          along (side, 0.083f * u::m * sin (arc * 3.7f)));
+            cane.push_back (node);
+            if (j < 2)
+              continue;
+            const auto az = yaw + (j % 2 ? 1.13f : -1.13f) * u::rad;
+            const auto spur =
+              along (horiz_dir (az), 0.112f * u::m) +
+              along (up, (0.14f + 0.084f * sin (2.55f * az + arc)) * u::m);
+            const auto end = shift_pt (node, spur);
+            add_stem ({ node, shift_pt (node, spur * 0.63f), end },
+                      0.004f * u::m,
+                      0.0016f * u::m,
+                      3,
+                      bark,
+                      shoot,
+                      one_p,
+                      true);
+            for (int k = 0; k < 3; ++k) {
+              const auto at = shift_pt (node, spur * (0.26f + 0.37f * k));
+              const auto a = az + (2.4f * k + 0.51f * j) * u::rad;
+              const auto stalk = along (horiz_dir (a), 0.091f * u::m) +
+                                 along (up, 0.052f * u::m * sin (2.6f * a));
+              add_stem ({ at, shift_pt (at, stalk) },
+                        0.0017f * u::m,
+                        0.0008f * u::m,
+                        3,
+                        shoot,
+                        shoot,
+                        one_p,
+                        true);
+              for (int l = 0; l < 5; ++l) {
+                const auto base =
+                  shift_pt (at, stalk * (0.30f + 0.35f * (l / 2)));
+                const auto angle =
+                  a + (l == 4 ? 0.f : (l % 2 ? 1.14f : -1.14f)) * u::rad;
+                broad_leaf (base,
+                            angle,
+                            (l == 4 ? 0.075f : 0.061f) * u::m,
+                            (0.15f + 0.63f * sin (2.6f * a)) * grade[one],
+                            (0.38f + 0.19f * k) * proportion[one],
+                            Shrub::DogRose,
+                            j == 2 && i % 3 == 1);
+              }
+            }
+            if ((i + j) % 3 == 0)
+              for (int k : { -1, 1 }) {
+                const auto a = az + k * 1.34f * u::rad;
+                const auto hip =
+                  shift_pt (end,
+                            along (horiz_dir (a), 0.014f * u::m) +
+                              along (up, 0.02f * u::m));
+                berry (hip, a, 0.014f * u::m, Shrub::DogRose);
+              }
+          }
+          add_stem (
+            cane, 0.014f * u::m, 0.002f * u::m, 4, bark, shoot, one_p, true);
+        }
+      }
+
       // Work on the local tangent plane. The broken ends are lighter
       // than the outside of the twig and the fork sits off the ground.
       void fallen_branch () {
@@ -1988,10 +2233,13 @@ namespace moppe::render {
     record (WaterPlant::Reeds, [&] () { b.build_reeds (); });
     record (WaterPlant::Lily, [&] () { b.build_water_lily (false); });
     record (WaterPlant::LilyInBloom, [&] () { b.build_water_lily (true); });
-    record (Shrub::Bilberry, [&] () { b.build_berry_bush (false); });
-    record (Shrub::Lingonberry, [&] () { b.build_berry_bush (true); });
+    for (const auto berry : { Shrub::Bilberry, Shrub::Lingonberry })
+      record (berry, [&] () { b.build_berry_bush (berry); });
     record (Shrub::Willow, [&] () { b.build_willow (); });
     record (Shrub::SeaBuckthorn, [&] () { b.build_sea_buckthorn (); });
+    record (Shrub::Juniper, [&] () { b.build_juniper (); });
+    record (Shrub::Hazel, [&] () { b.build_hazel (); });
+    record (Shrub::DogRose, [&] () { b.build_dog_rose (); });
     // Twigs and leaves have a single close range. At a distance the
     // terrain keeps its own texture of needle litter, twigs and leaves.
     auto fallen = [&] (Fallen kind, auto draw) {

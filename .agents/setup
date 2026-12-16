@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare a Debian 12 Amp orb for Moppe on Linux: Nix and the flake's
+# Prepare a Debian Amp orb for Moppe on Linux: Nix and the flake's
 # development shell (clang 21 and clang-format, SDL3, Vulkan, luv-shaderc,
 # ffmpeg) for the game, its tests, and tools/record; Mesa's lavapipe, so
 # the game renders on the CPU without a GPU or a display; Emscripten for
@@ -11,9 +11,6 @@ emsdk_dir="$HOME/emsdk"
 zig_dir="$HOME/.local/opt/zig"
 nix_profile="$HOME/.nix-profile"
 devenv="$HOME/.local/bin/moppe-devenv"
-# The browser build uses the Emscripten the Pages workflow publishes with.
-emscripten_version="$(sed -n 's/^ *EMSCRIPTEN_VERSION: *//p' \
-  "$repo_root/.github/workflows/pages.yml")"
 
 SECONDS=0
 trap 'printf "\nSetup exited with status %s after %ss\n" "$?" "$SECONDS"' EXIT
@@ -56,7 +53,7 @@ EOF
 }
 
 step "System packages"
-base_packages=(xz-utils ca-certificates)
+base_packages=(xz-utils ca-certificates xvfb xauth libvulkan1 mesa-vulkan-drivers)
 mapfile -t missing < <(missing_packages "${base_packages[@]}")
 if ((${#missing[@]})); then
   sudo apt-get update -qq
@@ -69,8 +66,10 @@ if [[ ! -x $nix_profile/bin/nix ]]; then
   sudo mkdir -m 0755 -p /nix
   sudo chown "$(id -u):$(id -g)" /nix
   installer="$(mktemp)"
-  curl -fsSL https://nixos.org/nix/install -o "$installer"
-  sh "$installer" --no-daemon --yes --no-modify-profile >/dev/null
+  curl --compressed -fsSL https://nixos.org/nix/install -o "$installer"
+  # The flake pins nixpkgs, so don't also fetch the default channel.
+  sh "$installer" --no-daemon --yes --no-modify-profile --no-channel-add \
+    >/dev/null
   rm -f "$installer"
 fi
 mkdir -p "$HOME/.config/nix"
@@ -82,13 +81,32 @@ grep -q '^experimental-features' "$HOME/.config/nix/nix.conf" 2>/dev/null ||
 source "$nix_profile/etc/profile.d/nix.sh"
 done_step
 
+# Zig's download can take minutes and shares nothing with the game build.
+install_zig() {
+  local tarball tmp
+  if [[ ! -x $zig_dir/zig ]]; then
+    tarball="$(curl --compressed -fsSL https://ziglang.org/download/index.json |
+      python3 -c 'import json,sys
+print(json.load(sys.stdin)["master"]["x86_64-linux"]["tarball"])')"
+    tmp="$(mktemp -d)"
+    curl --compressed -fsSL "$tarball" | tar -xJ -C "$tmp"
+    mkdir -p "$(dirname "$zig_dir")"
+    rm -rf "$zig_dir"
+    mv "$tmp"/zig-* "$zig_dir"
+    rmdir "$tmp"
+  fi
+  ln -sf "$zig_dir/zig" "$HOME/.local/bin/zig"
+}
+mkdir -p "$(dirname "$devenv")"
+install_zig &
+zig_pid=$!
+
 step "The development shell and lavapipe"
 # moppe-devenv prints the flake's development shell as shell code, cached
 # by the files that define it (and kept from the garbage collector), plus
 # Mesa's CPU Vulkan driver when the machine has no GPU of its own, and
 # SDL's offscreen video when it has no display: the game then renders
 # into an invisible window and its screenshots and videos still work.
-mkdir -p "$(dirname "$devenv")"
 cat > "$devenv" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -117,10 +135,12 @@ if [[ ! -s \$cache/\$key.mesa ]]; then
   find "\$cache" -name '*.mesa' -delete
   mv "\$cache/\$key.mesa.tmp" "\$cache/\$key.mesa"
 fi
+# Prefer Nix lavapipe for native builds without hiding Debian's driver:
+# Playwright Firefox cannot load the Nix driver into its system runtime.
 cat <<EOS
 if ! compgen -G '/dev/dri/renderD*' >/dev/null &&
-   [[ -z \\\${VK_DRIVER_FILES:-}\\\${VK_ICD_FILENAMES:-} ]]; then
-  export VK_DRIVER_FILES=\$(cat "\$cache/\$key.mesa")/share/vulkan/icd.d/lvp_icd.x86_64.json
+   [[ -z \\\${VK_ADD_DRIVER_FILES:-}\\\${VK_DRIVER_FILES:-}\\\${VK_ICD_FILENAMES:-} ]]; then
+  export VK_ADD_DRIVER_FILES=\$(cat "\$cache/\$key.mesa")/share/vulkan/icd.d/lvp_icd.x86_64.json
 fi
 export SDL_VIDEO_DRIVER=\\\${SDL_VIDEO_DRIVER:-wayland,x11,offscreen}
 EOS
@@ -129,72 +149,48 @@ chmod +x "$devenv"
 "$devenv" >/dev/null
 done_step
 
+# Pages and releases share this action. Never pass a missing pin to emsdk.
+action="$repo_root/.github/actions/compile-web/action.yml"
+emscripten_version=$(bun -e '
+  const action = Bun.YAML.parse(await Bun.file(process.argv[1]).text());
+  console.log(action.inputs?.emscripten?.default);
+' "$action")
+if [[ ! $emscripten_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Expected an emscripten version in $action" >&2
+  exit 1
+fi
 step "Emscripten $emscripten_version"
+version_file="$emsdk_dir/upstream/emscripten/emscripten-version.txt"
 if [[ ! -d $emsdk_dir ]]; then
   git clone -q --depth 1 https://github.com/emscripten-core/emsdk.git \
     "$emsdk_dir"
+elif [[ ! -f $version_file ||
+        $(tr -d '"' < "$version_file") != "$emscripten_version" ]]; then
+  # Refresh the release list in older snapshots before installing a new pin.
+  git -C "$emsdk_dir" pull --ff-only
 fi
-version_file="$emsdk_dir/upstream/emscripten/emscripten-version.txt"
-if [[ "$(tr -d '"' 2>/dev/null < "$version_file")" != "$emscripten_version" ]]
-then
-  "$emsdk_dir/emsdk" install "$emscripten_version"
-  "$emsdk_dir/emsdk" activate "$emscripten_version"
-fi
+"$emsdk_dir/emsdk" install "$emscripten_version"
+"$emsdk_dir/emsdk" activate "$emscripten_version" >/dev/null
 done_step
 
-step "Zig nightly for Étalon"
-if [[ ! -x $zig_dir/zig ]]; then
-  tarball="$(curl -fsSL https://ziglang.org/download/index.json |
-    python3 -c 'import json,sys
-print(json.load(sys.stdin)["master"]["x86_64-linux"]["tarball"])')"
-  tmp="$(mktemp -d)"
-  curl -fsSL "$tarball" | tar -xJ -C "$tmp"
-  mkdir -p "$(dirname "$zig_dir")"
-  rm -rf "$zig_dir"
-  mv "$tmp"/zig-* "$zig_dir"
-  rmdir "$tmp"
-fi
-ln -sf "$zig_dir/zig" "$HOME/.local/bin/zig"
+step "WebGPU and SDL ports"
+tmp=$(mktemp -d)
+"$emsdk_dir/upstream/emscripten/emcc" -O2 --use-port=emdawnwebgpu \
+  --use-port=sdl3 -x c - -o "$tmp/test.js" <<<'int main(void) { return 0; }'
+rm -rf "$tmp"
 done_step
 
-step "Login-shell environment"
-# A fresh orb has no ~/.bash_profile yet (Amp writes its own lines there
-# after setup); one created here must still read Debian's ~/.profile,
-# which bash skips once ~/.bash_profile exists.
-if [[ ! -e $HOME/.bash_profile ]]; then
-  printf '%s\n' '[ -f "$HOME/.profile" ] && . "$HOME/.profile"' \
-    > "$HOME/.bash_profile"
+step "Playwright Firefox for tools/record --web"
+recorder="$HOME/.local/opt/moppe-recorder"
+playwright="$recorder/node_modules/.bin/playwright"
+version=1.66.0
+if [[ ! -x $playwright || $("$playwright" --version) != "Version $version" ]]; then
+  npm install --prefix "$recorder" --no-audit --no-fund "playwright@$version"
 fi
-# Earlier versions of this script exported a Debian clang with libc++,
-# which the development shell's compiler cannot link with.
-sed -i '/^# Moppe orb toolchain$/,/^esac$/d' "$HOME/.bash_profile"
-# Login shells in the repository get the development shell. Emscripten
-# goes last on PATH: its tree contains a cmake/ directory that shadows
-# cmake for GNU make's PATH lookup.
-replace_block "$HOME/.bash_profile" "# BEGIN Moppe orb environment" \
-  "# END Moppe orb environment" <<EOF
-if [ -e "$nix_profile/etc/profile.d/nix.sh" ]; then
-  . "$nix_profile/etc/profile.d/nix.sh"
-fi
-export EMSDK="$emsdk_dir"
-case ":\$PATH:" in
-  *":$emsdk_dir/upstream/emscripten:"*) ;;
-  *) export PATH="\$HOME/.local/bin:\$PATH:$emsdk_dir/upstream/emscripten" ;;
-esac
-case "\$PWD/" in
-  "$repo_root"/*)
-    if [ -z "\${IN_NIX_SHELL:-}" ]; then
-      eval "\$("$devenv")"
-      export PATH="\$PATH:$emsdk_dir/upstream/emscripten"
-    fi ;;
-esac
-EOF
+"$playwright" install firefox
 done_step
 
-step "Configure the native build"
-# Leave compilation to the task that needs it: building the game, demo,
-# and tests adds minutes to startup and a build failure prevents caching
-# otherwise usable dependencies. Keep any matching snapshot's outputs.
+step "Native dependencies and Vulkan demo"
 # A build/ configured by another compiler starts over.
 (
   cd "$repo_root"
@@ -204,7 +200,13 @@ step "Configure the native build"
      ! grep -qx "CMAKE_CXX_COMPILER:[A-Z]*=$compiler" build/CMakeCache.txt
   then
     rm -rf build
-    cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo >/dev/null
+  fi
+  cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo >/dev/null
+  cmake --build build --target nanoarrow box3d core-math nhal-demo
+  # Keep the dependency snapshot even if master doesn't compile or a
+  # smaller orb needs more time. Ninja resumes from the completed objects.
+  if ! timeout 180 cmake --build build --target moppe-engine; then
+    echo "Engine prebuild incomplete; rerun the build in the thread." >&2
   fi
 )
 done_step
@@ -216,7 +218,13 @@ if ! timeout 60 "$repo_root/tools/fetch-land" >/dev/null; then
 fi
 done_step
 
+step "Zig nightly for Étalon"
+wait "$zig_pid"
+"$zig_dir/zig" version
+done_step
+
 step "Orb agent guidance"
+mkdir -p "$HOME/.config/amp"
 replace_block "$HOME/.config/amp/AGENTS.md" "<!-- BEGIN Moppe orb -->" \
   "<!-- END Moppe orb -->" <<'EOF'
 # Moppe in this orb
@@ -225,7 +233,8 @@ replace_block "$HOME/.config/amp/AGENTS.md" "<!-- BEGIN Moppe orb -->" \
   ffmpeg), point Vulkan at Mesa's lavapipe (CPU), and let SDL fall back to
   its offscreen driver, so the real game renders headless. Apple targets
   do not build here.
-- `build/` is configured RelWithDebInfo; setup does not compile targets.
+- `build/` has RelWithDebInfo dependencies and `nhal-demo`. Setup also
+  warms the engine build for up to three minutes.
   Build what the task needs: `cmake --build build --target moppe`,
   `cmake --build build --target nhal-demo`, or `cmake --build build
   --target moppe-tests && ctest --test-dir build --output-on-failure`.
@@ -240,5 +249,8 @@ replace_block "$HOME/.config/amp/AGENTS.md" "<!-- BEGIN Moppe orb -->" \
   demo in seconds. The game's first line names the driver (`llvmpipe`).
 - `make web` builds the browser game with Emscripten; `make etalon-test`
   runs Étalon; `tools/format --check` uses the shell's clang-format 21.
+- Playwright Firefox and Xvfb are installed. Serve the web build on port
+  8080 and run `xvfb-run -a tools/record OUT.mp4 scan --web --seconds 1`
+  for WebGPU capture (docs/web.md). Headless Firefox lacks an adapter.
 EOF
 done_step

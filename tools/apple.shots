@@ -1,0 +1,7 @@
+# The garden beside the farmhouse. Prime the fine ground at the tree.
+# MOPPE_REEL_NEAR=40376,57767 MOPPE_OPENING="$PWD/tools/apple.shots" \
+#   MOPPE_APPLE_SEASON=spring MOPPE_WEATHER=clear MOPPE_CLOCK=13 \
+#   MOPPE_HUD=none MOPPE_SCREENSHOT_FRAMES=4 ./build/moppe --windowed \
+#   --window-size 960x540 --render-scale 1 --screenshot /tmp/apple.png
+world seed 123 resolution 4096 profile play km 80
+shot apple eye 40368.65 101.3 57761.38 heading 49.4 pitch 7 fov 50 hold 60 sway 0

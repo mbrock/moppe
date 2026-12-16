@@ -39,6 +39,11 @@ namespace moppe::game {
     // Scots pine spreads. A spruce retains its spire. The area integrated
     // over a distant stand must follow the same change in aspect ratio.
     scale_factor_t crown_width (ForestForm form, map::ForestCover cover) {
+      if (form == ForestForm::Apple) {
+        const auto graft = render::tree_species_profile (form);
+        return quantity_cast<scale_factor> (graft.reference_crown_radius /
+                                            graft.reference_height);
+      }
       if (form == ForestForm::FellBirch)
         return 0.34f * scale_factor[one];
       const proportion_t open =
@@ -60,6 +65,9 @@ namespace moppe::game {
   // The forest stands at the height of a mature stand -- most conifers 20
   // to 35 metres.
   meters_t tree_height (const ForestSite& site) noexcept {
+    if (site.form == ForestForm::Apple)
+      return render::tree_species_profile (site.form).reference_height *
+             site.size.numerical_value_in (one);
     // Cover and moisture both favour a taller stand.
     const scale_factor_t vigour =
       (0.82f + 0.30f * site.cover.numerical_value_in (one) +
@@ -112,6 +120,7 @@ namespace moppe::game {
       const bool pine = tree.species == render::ForestSpecies::Pine;
       const bool fell = tree.species == render::ForestSpecies::FellBirch;
       const bool oak = tree.species == render::ForestSpecies::Oak;
+      const bool apple = tree.species == render::ForestSpecies::Apple;
       // A snag stands its whole broken height, a spruce's girth.
       const bool snag = tree.species == render::ForestSpecies::Snag;
       const meters_t height = tree.height;
@@ -127,6 +136,7 @@ namespace moppe::game {
         // other stems spring from the same base and are not obstacles.
         .height = (height * (conifer ? 0.9f
                              : snag  ? 0.95f
+                             : apple ? 0.35f
                              : fell  ? 0.55f
                                      : 0.7f)),
         .radius =
@@ -145,12 +155,14 @@ namespace moppe::game {
                        : fell  ? 0.10f
                        : snag  ? 0.25f
                        : oak   ? 0.26f
+                       : apple ? 0.28f
                                : 0.40f,
                        conifer ? 0.20f
                        : pine  ? 0.66f
                        : fell  ? 0.18f
                        : snag  ? 0.40f
                        : oak   ? 0.40f
+                       : apple ? 0.28f
                                : 0.60f,
                        band (0.12f * proportion[one],
                              0.42f * proportion[one],
@@ -505,6 +517,7 @@ namespace moppe::game {
               ++tally.snags;
               break;
             case ForestForm::Oak:
+            case ForestForm::Apple:
             case ForestForm::Conifer:
               break;
             }
@@ -1508,7 +1521,22 @@ namespace moppe::game {
               continue;
             const PlayStencil stencil (domain, x, z);
             const auto cover = stencil.sample<map::forest_cover> (generated);
-            if (cover > 0.55f * map::forest_cover[one] ||
+            // Judge a tended plot by its coarse slope, not the aspect of
+            // one refined triangle. A gardener can improve dry soil, but
+            // cannot drain a bog or plant straight into exposed rock.
+            const auto plot = mov::mesh_triangle (
+              surface, spot, nullptr, &generated.road_surface ());
+            const auto& n = direction_value (plot.normal);
+            constexpr auto orchard_limit = 135.0f * u::m;
+            if (plot.height - generated.params ().water_level > orchard_limit ||
+                n[1] < 0.96f || n[2] < -0.20f ||
+                cover > 0.65f * map::forest_cover[one] ||
+                stencil.sample<map::surface_moisture> (generated) >
+                  0.70f * map::surface_moisture[one] ||
+                stencil.sample<map::sphagnum_abundance> (generated) >
+                  0.12f * map::sphagnum_abundance[one] ||
+                stencil.sample<map::bedrock_exposure> (generated) >
+                  0.35f * map::bedrock_exposure[one] ||
                 stencil.sample<map::trail_influence> (generated) >
                   0.45f * map::trail_influence[one] ||
                 !stream_roots_dry (surface, water, x, z))
@@ -1517,15 +1545,13 @@ namespace moppe::game {
               for (int i = ix; i < span_x; i += micro_nx) {
                 auto& slot = grid[j * span_x + i];
                 slot.count = 1;
-                slot.items[0] = {
-                  .x = x,
-                  .z = z,
-                  .cover = cover,
-                  .garden = true,
-                  .bog = stencil.sample<map::sphagnum_abundance> (generated),
-                  .identity = lattice_hash (tree_id, 0, ctx.seed),
-                  .tree_id = tree_id
-                };
+                slot.items[0] = { .x = x,
+                                  .z = z,
+                                  .cover = cover,
+                                  .garden = true,
+                                  .identity =
+                                    lattice_hash (tree_id, 0, ctx.seed),
+                                  .tree_id = tree_id };
               }
           }
         }
@@ -1825,11 +1851,14 @@ namespace moppe::game {
             const terrain::SurfaceElevation wlevel =
               water.sample<terrain::surface_elevation> (ppos);
             const bool body_here = wlevel - coarse_e > wet_eps;
-            if ((body_here && wlevel + shore_margin > fine_e) ||
-                wlevel - fine_e > fine_wet_eps) {
-              wet_site = true;
+            // Dry water texels store coarse ground. A hollow in a refined
+            // orchard is not a pond. Keep the whole plot clear of real water.
+            wet_site = c.garden
+                         ? body_here
+                         : (body_here && wlevel + shore_margin > fine_e) ||
+                             wlevel - fine_e > fine_wet_eps;
+            if (wet_site)
               break;
-            }
           }
           if (wet_site)
             continue;
@@ -1849,7 +1878,13 @@ namespace moppe::game {
           site.cover = c.cover;
           site.moisture = sampled_moisture;
           site.seed = c.identity;
-          if (c.snag) {
+          if (c.garden) {
+            if (margin < 2.5f * u::m)
+              continue;
+            site.form = *apple_form;
+            site.age = ForestAge::Mature;
+            site.size = stream_size_for_age (site.age, c.identity);
+          } else if (c.snag) {
             site.age = stream_draw (c.identity, 12) < 0.25f * proportion[one]
                          ? ForestAge::Ancient
                          : ForestAge::Mature;
@@ -1935,10 +1970,8 @@ namespace moppe::game {
             site.form = form;
           }
 
-          // A fresh, sunny lowland site. Use the same south axis as the
-          // vegetation map. Exclude bog and shallow rock even at farms.
-          if ((apple_form || oak_form) &&
-              (c.garden || site.form == ForestForm::Broadleaf)) {
+          // Wild trees need fresh, sunny lowland sites.
+          if ((apple_form || oak_form) && site.form == ForestForm::Broadleaf) {
             const auto n = normal.numerical_value_in (one);
             const bool suitable =
               patch.height - generated.params ().water_level < 110.0f * u::m &&
@@ -1948,13 +1981,7 @@ namespace moppe::game {
               c.bog < 0.04f * map::sphagnum_abundance[one] &&
               stencil.sample<map::bedrock_exposure> (generated) <
                 0.20f * map::bedrock_exposure[one];
-            if (c.garden) {
-              if (!suitable || margin < 2.5f * u::m)
-                continue;
-              site.form = *apple_form;
-              site.age = ForestAge::Mature;
-              site.size = stream_size_for_age (site.age, c.identity);
-            } else if (suitable) {
+            if (suitable) {
               const auto grazing =
                 stencil.sample<map::grazing_pressure> (generated);
               if (apple_form &&

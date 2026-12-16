@@ -29,9 +29,12 @@ namespace moppe::render {
     Bilberry,
     Lingonberry,
     Willow,
-    SeaBuckthorn
+    SeaBuckthorn,
+    Juniper,
+    Hazel,
+    DogRose
   };
-  inline constexpr std::uint32_t shrub_count = 4;
+  inline constexpr std::uint32_t shrub_count = 7;
   inline constexpr auto fallen_start = woodland_start + 2 * shrub_count;
   enum class Fallen : std::uint8_t { Branch, Leaves };
   inline constexpr auto botanical_slice_count = fallen_start + 2;

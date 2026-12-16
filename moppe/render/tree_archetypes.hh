@@ -16,6 +16,7 @@ namespace moppe::render {
     branch = 1,
     foliage = 2,
     foliage_card = 3,
+    fruit = 4,
   };
 
   // Which horizontal length scales a vertex's x and z coordinates at draw
@@ -33,7 +34,7 @@ namespace moppe::render {
     proportion_t crown_base_ratio;
   };
 
-  inline constexpr std::uint32_t forest_species_count = 6;
+  inline constexpr std::uint32_t forest_species_count = 7;
 
   TreeSpeciesProfile tree_species_profile (ForestSpecies species);
 
@@ -41,14 +42,14 @@ namespace moppe::render {
   // direct vertex pulling across all NHAL backends:
   //   pos_scale : (x, y, z, radial_frame) -- y in height fractions; x,z in
   //               trunk_radius units (0) or crown_radius units (>= 1). For
-  //               foliage_card (part >= 2.5), w encodes 1.0 + clump_seed.
+  //               foliage_card (part 3), w encodes 1.0 + clump_seed.
   //   norm_ao   : (nx, ny, nz, ao) -- local outward normal and volumetric
   //               canopy ambient occlusion in [0.34..1.0].
   //   uv_meta   : (u, v, flutter, part) -- for bark (part < 1.5), u is
   //               circumferential arc and v is stem height fraction; for
   //               solid foliage (1.5 <= part < 2.5), u is clump seed [0..1]
-  //               and v is crown height [0..1]; for foliage_card (part >= 2.5),
-  //               (u, v) are coordinates into the botanical foliage atlas.
+  //               and v is crown height [0..1]; cards (part 3) use atlas
+  //               coordinates. Fruit (part 4) carries skin blush in u.
   struct TreeArchetypeVertex {
     std::array<float, 4> pos_scale;
     std::array<float, 4> norm_ao;
