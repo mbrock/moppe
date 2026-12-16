@@ -116,7 +116,9 @@ submitted frame=4 slot=0
   the queue serial and vetoes that slot's next acquisition. Its completion
   posts `retired`. If one timeline sample covers several frames, the budget
   rule holds later retirements until their predecessors have been selected.
-  The same rule can enforce a lower live limit.
+  The same rule can enforce a lower live limit. A retirement returns the
+  draw list loan for that serial to a [bounded buffer group](buffer-ownership.md).
+  The CPU writes the four lists directly in mapped upload memory.
 * Only the surface rule resizes, acquires and ends frames. The drawable
   lives from successful acquisition through submission. A miss consumes
   the offer and retries the same serial later. A minimized window blocks

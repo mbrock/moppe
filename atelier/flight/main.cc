@@ -326,13 +326,19 @@ namespace moppe::flight {
         return !maps.empty ();
       }
 
-      void record (Frame) override {
+      void retire (Frame frame) override {
+        m_scene.retire (frame);
+      }
+
+      void record (Frame frame) override {
         if (m_fade) {
           const auto image =
             m_preview->snapshot (m_growth->history (), m_arrival, m_elapsed);
           const auto t = (*m_fade / dissolve).numerical_value_in (one);
-          m_scene.draw (
-            m_arrival, image, (1 - t * t * (3 - 2 * t)) * proportion[one]);
+          m_scene.draw (frame,
+                        m_arrival,
+                        image,
+                        (1 - t * t * (3 - 2 * t)) * proportion[one]);
           return;
         }
         const bool specimen =
@@ -355,7 +361,7 @@ namespace moppe::flight {
             m_view.synchronous = m_shots + 1 == m_options.frames;
           }
           clearance (m_view, m_field);
-          m_scene.draw (m_view);
+          m_scene.draw (frame, m_view);
         }
         ++m_shots;
         if (!m_options.capture.empty () && finished ()) {

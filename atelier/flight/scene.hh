@@ -1,9 +1,12 @@
 #ifndef MOPPE_FLIGHT_SCENE_HH
 #define MOPPE_FLIGHT_SCENE_HH
 
+#include <atelier/flight/frames.hh>
 #include <atelier/flight/tiles.hh>
 
 #include <moppe/nhal/nhal.hh>
+
+#include <memory>
 
 namespace moppe::flight {
   struct View {
@@ -29,7 +32,9 @@ namespace moppe::flight {
     Scene& operator= (const Scene&) = delete;
 
     void install (Tiles&& tiles);
-    void draw (const View& view,
+    void retire (Frame frame);
+    void draw (Frame frame,
+               const View& view,
                nhal::Texture chart = {},
                proportion_t opacity = 0.0f * proportion[one]);
     Drawing stats () const {
@@ -41,6 +46,8 @@ namespace moppe::flight {
 
     nhal::Device& m_device;
     Tiles m_tiles;
+    struct DrawLists;
+    std::unique_ptr<DrawLists> m_lists;
     Drawing m_stats;
     nhal::Pipeline m_ground, m_light, m_lake, m_sky, m_reveal;
     nhal::Buffer m_atlas, m_indices;

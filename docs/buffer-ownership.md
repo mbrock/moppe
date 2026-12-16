@@ -53,6 +53,24 @@ change the picture immediately while that handle lives on. An exec that
 directly borrows coroutine-local scratch still has to stop and join before
 the borrower advances.
 
+## Two examples in the flight atelier
+
+The [survey](../atelier/flight/formation.cc) gives each producer a writer.
+A sealed map can sit in the mailbox, as a pending request, or in the
+elected history. Genesis copies two maps into its own staging memory.
+The original maps are independent of the command buffer by that point.
+
+[The terrain draw lists](../atelier/flight/scene.cc) have different
+lifetimes. One persistent upload buffer holds three ranges of four lists.
+A worker does not need a driver object to write a range. In this case the
+host fills it during culling. It seals all four lists together and binds
+the corresponding offsets directly. Before encoding a read, the host
+puts a loan in the device queue's retirement list. Only selection of the
+matching [frame retirement](../atelier/flight/frames.cc) or a final device
+drain ends that hold. The group picks the slot. The frame serial orders
+releases. The presentation image and the command allocator identify
+neither the range nor its incarnation.
+
 ## What the different systems actually do
 
 * NXT's [Linux backend](../nxt/src/nxtrt/raw_uring.hpp) issues ordinary

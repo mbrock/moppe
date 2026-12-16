@@ -1,5 +1,7 @@
 #include <atelier/flight/frames.hh>
 
+#include <moppe/nhal/table.hh>
+#include <nxtrt/buffer-group.hpp>
 #include <tests/test.hh>
 
 #include <array>
@@ -19,6 +21,14 @@ namespace moppe::flight::test {
       bool miss = false, lease = false, recorded = false;
       std::array<std::uint64_t, 3> used {};
       std::vector<Frame> frames;
+
+      // The display, allocator, and data slots deliberately have
+      // independent identities. A loan is the only permission to read.
+      using Group = nxtrt::buffer_group<std::uint64_t, 3>;
+      std::array<std::uint64_t, 3> words {};
+      Group data { words };
+      nhal::Retirement<Group::loan> readers;
+      std::uint64_t released = 0;
 
       nhal::FrameProgress progress () const override {
         MOPPE_CHECK (!lease);
@@ -43,6 +53,10 @@ namespace moppe::flight::test {
       void record (Frame f) override {
         MOPPE_CHECK (lease && !recorded);
         MOPPE_CHECK (f.serial == submitted + 1 && f.slot == slot);
+        auto writer = data.try_borrow ();
+        MOPPE_CHECK (writer.has_value ());
+        writer->writable ().front () = f.serial;
+        readers.retire (f.serial, std::move (*writer).seal (1));
         frames.push_back (f);
         recorded = true;
       }
@@ -52,6 +66,16 @@ namespace moppe::flight::test {
         used[slot] = ++submitted;
         slot = (slot + 1) % used.size ();
         lease = recorded = false;
+      }
+
+      void retire (Frame f) override {
+        MOPPE_CHECK (!lease && f.serial <= completed);
+        MOPPE_CHECK (f.serial == released + 1);
+        readers.collect (f.serial, [&] (const Group::loan& read) {
+          MOPPE_CHECK (read.view ().front () == f.serial);
+          ++released;
+        });
+        MOPPE_CHECK (released == f.serial);
       }
 
       void wait_idle () override {
@@ -70,12 +94,14 @@ namespace moppe::flight::test {
       MOPPE_CHECK (run.pump (view));
     MOPPE_CHECK (!run.pump (view));
     MOPPE_CHECK (queue.attempts == 3 && run.counts ().peak == 3);
+    MOPPE_CHECK (!queue.data.try_borrow () && queue.released == 0);
     queue.completed = 1;
     MOPPE_CHECK (run.pump (view));
     MOPPE_CHECK (queue.frames[3].slot == 1 && queue.image == 0);
     MOPPE_CHECK (run.counts ().retired == 1);
     run.finish ();
     MOPPE_CHECK (run.counts ().retired == 4 && queue.drains == 1);
+    MOPPE_CHECK (queue.released == 4 && queue.data.in_use () == 0);
   }
 
   MOPPE_TEST (flight_retries_a_missed_drawable_and_suspends_at_zero_size) {

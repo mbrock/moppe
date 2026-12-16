@@ -200,7 +200,7 @@ namespace moppe::flight {
 
     // One independent rule per allocator. A display acknowledgement, a
     // failed acquisition or another slot's completion cannot unlock it.
-    Rule protect (FrameWand& wand, std::uint32_t slot) {
+    Rule protect (Target& target, FrameWand& wand, std::uint32_t slot) {
       for (;;) {
         const Event use = co_yield Point { .wait = [slot] (Event e) {
           return e.kind == Kind::submitted && e.frame.slot == slot;
@@ -211,6 +211,7 @@ namespace moppe::flight {
                                     e.frame.slot == slot;
                            },
                          .exec = wand.completion (use.frame) };
+        target.retire (use.frame);
       }
     }
 
@@ -266,7 +267,7 @@ namespace moppe::flight {
       nxtrt::game<Event> game;
       // Retire old work before applying new input, then admit a frame.
       for (std::uint32_t i = 0; i < slots; ++i)
-        game.add (protect (wand, i), 2);
+        game.add (protect (target, wand, i), 2);
       game.add (pace (wand), 1);
       game.add (surface (target, counts));
       game.add (budget (slots, counts));

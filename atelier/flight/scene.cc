@@ -2,7 +2,9 @@
 #include <atelier/flight/shaders.hh>
 
 #include <moppe/nhal/shader_units.hh>
+#include <moppe/nhal/table.hh>
 #include <moppe/terrain/noise.hh>
+#include <nxtrt/buffer-group.hpp>
 
 #include <alpine.hh>
 #include <alpine_sun.hh>
@@ -14,6 +16,9 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <new>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -166,11 +171,15 @@ namespace moppe::flight {
       return d + r > 0 && inside (f.view_x) && inside (f.view_y);
     }
 
+    using List = std::array<Lane, cover>;
+    static_assert (sizeof (List) % 256 == 0);
+
     struct Batch {
-      std::array<Lane, cover> tiles;
+      std::size_t index;
       std::uint32_t count = 0;
 
-      void add (const Tile& tile) {
+      void add (std::span<List> lists, const Tile& tile) {
+        auto& tiles = lists[index];
         const auto start = plan_value (tile.origin ());
         tiles[count++] = { start[0],
                            start[1],
@@ -180,8 +189,58 @@ namespace moppe::flight {
     };
   }
 
+  // The host writes culling decisions directly into coherent upload
+  // memory. All four views share one use of the backing. Its slot need
+  // not be the allocator slot or the acquired presentation image.
+  struct Scene::DrawLists {
+    static constexpr std::size_t slots = 3, views = 4;
+    using Storage = std::array<List, slots * views>;
+    using Group = nxtrt::buffer_group<List, slots>;
+    static_assert (std::is_trivial_v<Storage>);
+
+    struct Mapping {
+      Device& device;
+      Buffer buffer;
+
+      explicit Mapping (Device& d)
+          : device (d),
+            buffer (d.create_buffer ({ .size = sizeof (Storage),
+                                       .memory = Memory::upload,
+                                       .label = "Flight draw lists" })) {}
+
+      ~Mapping () {
+        device.destroy (buffer);
+      }
+
+      Storage& map () {
+        auto* address = device.contents (buffer);
+        if (!address)
+          throw std::runtime_error ("Flight needs mapped upload storage");
+        return *::new (address) Storage;
+      }
+    };
+
+    Mapping mapping;
+    Group ranges;
+    Retirement<Group::loan> submitted;
+
+    explicit DrawLists (Device& device)
+        : mapping (device), ranges (mapping.map ()) {
+      if (device.info ().frames_in_flight > slots)
+        throw std::logic_error ("Flight draw list budget too small");
+    }
+
+    ~DrawLists () {
+      // Normally quit has already drained every submission. An exception
+      // during encoding can skip the last retirement broadcast.
+      if (ranges.in_use ())
+        mapping.device.wait_idle ();
+    }
+  };
+
   Scene::Scene (nhal::Device& device, terrain::ElevationField field)
-      : m_device (device), m_tiles (std::move (field)) {
+      : m_device (device), m_tiles (std::move (field)),
+        m_lists (std::make_unique<DrawLists> (device)) {
     const auto& code = shaders ();
     RenderPipelineDesc desc;
     desc.depth_format = Format::d32_float;
@@ -260,7 +319,14 @@ namespace moppe::flight {
     m_stats = {};
   }
 
-  void Scene::draw (const View& view, Texture chart, proportion_t opacity) {
+  void Scene::retire (Frame frame) {
+    m_lists->submitted.collect (frame.serial, [] (const auto&) {});
+  }
+
+  void Scene::draw (Frame frame,
+                    const View& view,
+                    Texture chart,
+                    proportion_t opacity) {
     resize ();
     auto& d = m_device;
     const auto eye = plan (view.eye);
@@ -277,7 +343,10 @@ namespace moppe::flight {
     const auto f = uniforms (
       view, m_tiles.focus (eye), static_cast<float> (m_width) / m_height * one);
     const auto mirror = reflected (f);
-    Batch sun, direct, water, reflection;
+    auto writer = m_lists->ranges.try_borrow ();
+    if (!writer)
+      throw std::logic_error ("Frame admitted before draw list retirement");
+    Batch sun { 0 }, direct { 1 }, water { 2 }, reflection { 3 };
     for (const auto& patch : m_tiles.patches ()) {
       const auto tile = patch.tile;
       const meters_t size = cells * tile.spacing ();
@@ -290,26 +359,27 @@ namespace moppe::flight {
       if (patch.high >= view.sea) {
         if (length (displacement_value (centre - view.eye)) <
             meters_value (shadow_radius * 2.8f + radius))
-          sun.add (tile);
+          sun.add (writer->writable (), tile);
         if (visible (mirror, centre, radius))
-          reflection.add (tile);
+          reflection.add (writer->writable (), tile);
         if (visible (f, centre, radius))
-          direct.add (tile);
+          direct.add (writer->writable (), tile);
       }
       if (patch.low < view.sea &&
           visible (f, at_height (midpoint, view.sea), size * 0.71f))
-        water.add (tile);
+        water.add (writer->writable (), tile);
     }
     m_stats.patches = direct.count;
+    auto read = std::move (*writer).seal (DrawLists::views);
+    const auto first = read.id ().slot * DrawLists::views;
+    m_lists->submitted.retire (frame.serial, std::move (read));
 
     const auto draw_grid = [&] (const Batch& batch, Pipeline pipeline) {
       if (!batch.count)
         return;
-      const auto bytes = sizeof (Lane) * batch.count;
-      const auto data = d.allocate (bytes);
-      std::memcpy (data.data, batch.tiles.data (), bytes);
       d.set_pipeline (pipeline);
-      d.set_buffer (1, data);
+      d.set_buffer (
+        1, m_lists->mapping.buffer, (first + batch.index) * sizeof (List));
       d.set_buffer (2, m_atlas);
       d.draw_indexed (m_indices, IndexType::uint16, indices, batch.count);
     };

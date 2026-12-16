@@ -18,6 +18,8 @@ target_compile_options(flight-core PRIVATE -Wall -Wextra)
 if(TARGET moppe-tests)
   set(flight_tests tests/atelier/flight_test.cc tests/atelier/tiles_test.cc
     tests/atelier/formation_test.cc)
+  set_source_files_properties(tests/atelier/flight_test.cc PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src")
   add_executable(atelier-flight-tests EXCLUDE_FROM_ALL
     tests/test_main.cc ${flight_tests})
   target_link_libraries(atelier-flight-tests PRIVATE flight-formation)

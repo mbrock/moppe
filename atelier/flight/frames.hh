@@ -54,6 +54,9 @@ namespace moppe::flight {
     virtual bool acquire () = 0;
     virtual void record (Frame frame) = 0;
     virtual void present () = 0;
+    // In submission order, even during quit. Only this queue can end
+    // the lifetime of a direct GPU read made while recording the frame.
+    virtual void retire (Frame frame) = 0;
     virtual void wait_idle () = 0;
   };
 
