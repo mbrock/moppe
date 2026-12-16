@@ -521,13 +521,17 @@ namespace moppe {
         co_await offer.accept ();
       }
 
-      bool pump (WorldLoading& loading) {
-        if (!process.pump ())
+      bool pump (MoppeGame& game) {
+        if (!process.pump ()) {
+          // A staged letter starts its own NXT process. Start it on the
+          // host, after the arrival deck has returned, before play steps.
+          game.stage_letter ();
           return false;
+        }
         const auto stage = caption.current ();
         if (!stage)
           throw std::logic_error ("no pending world setup stage");
-        loading.report (stage->title, stage->detail, stage->progress);
+        game.m_loading.report (stage->title, stage->detail, stage->progress);
         return true;
       }
     };
@@ -535,7 +539,7 @@ namespace moppe {
     void MoppeGame::begin_arrival (render::Renderer& r,
                                    std::unique_ptr<GeneratedWorld> world) {
       m_arrival = std::make_shared<Arrival> (*this, r, std::move (world));
-      if (!m_arrival->pump (m_loading))
+      if (!m_arrival->pump (*this))
         m_arrival.reset ();
     }
 
@@ -547,7 +551,7 @@ namespace moppe {
         auto& caption = m_arrival->caption;
         if (!caption.answer (caption.current (), Arrival::proceed))
           throw std::logic_error ("world setup already resumed");
-        if (!m_arrival->pump (m_loading))
+        if (!m_arrival->pump (*this))
           m_arrival.reset ();
         if (m_loading.surveying ())
           break;
@@ -836,7 +840,6 @@ namespace moppe {
         }
       }
       m_walk.stage (script_stage ());
-      stage_letter ();
       if (demo_name && std::string_view (demo_name) == "train" &&
           m_places.rail.buses ()) {
         visit_station (m_places.rail);

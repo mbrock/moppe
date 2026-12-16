@@ -246,13 +246,13 @@ namespace moppe {
             !m_heads_up.hud.hidden () && !overlay_open () &&
             logic ().m_doing == Doing::on_foot ())
           draw_scan (r, frame);
+        // A clean take still runs the letter's actor and camera. Keep its
+        // titles, matte and subtitles off the picture with MOPPE_HUD=none.
         const bool letter =
           m_letters.carried () && !overlay_open () && selected.in_field () &&
-          !m_studio.camera_active () &&
-          (m_letters.reel () ||
-           (!m_heads_up.hud.hidden () &&
-            (m_letters.filming () ||
-             (frame.visibility.game_hud && !scan_visible ()))));
+          !m_studio.camera_active () && !m_heads_up.hud.hidden () &&
+          (m_letters.reel () || m_letters.filming () ||
+           (frame.visibility.game_hud && !scan_visible ()));
         const auto top = letter ? platform::safe_insets ().top : points_t {};
         auto hud = hud_world ();
         if (letter)
