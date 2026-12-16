@@ -1,10 +1,12 @@
 #include <moppe/game/game_session.hh>
+#include <moppe/game/pointing.hh>
 #include <moppe/game/scan.hh>
 
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
@@ -349,6 +351,98 @@ namespace moppe::game {
     r.draw_list (m_dl, 0);
   }
 
+  bool place_scan_tag (ScanTag& tag,
+                       points_t width,
+                       points_t height,
+                       std::span<const ScanTag> nearer,
+                       std::span<const HudBox> reserved) {
+    auto& box = tag.bounds;
+    const auto overlaps = [] (const HudBox& a, const HudBox& b, points_t gap) {
+      return a[0] < b[2] + gap && b[0] < a[2] + gap && a[1] < b[3] + gap &&
+             b[1] < a[3] + gap;
+    };
+    const auto mark = [] (const Hud::Callout& b) -> HudBox {
+      const auto r = .46f * b.em;
+      return { b.x - r, b.y - r, b.x + r, b.y + r };
+    };
+    const auto lead = [] (const Hud::Callout& b) -> HudBox {
+      const auto x = b.label[b.left ? 2 : 0];
+      return { std::min (b.x, x),
+               std::min (b.y, b.line_y),
+               std::max (b.x, x),
+               std::max (b.y, b.line_y) };
+    };
+    const auto dot = mark (box);
+    for (const auto& hud : reserved)
+      if (overlaps (hud, dot, 2.f * u::pt))
+        return false;
+    bool can_name = tag.named;
+    tag.named = false;
+    for (const auto& other : nearer) {
+      if (other.bounds.contains (box.x, box.y, other.named) ||
+          (other.named && overlaps (other.bounds.label, dot, 1.f * u::pt)))
+        return false;
+      if (other.named && overlaps (lead (other.bounds), dot, points_t {}))
+        can_name = false;
+    }
+    if (!can_name)
+      return true;
+
+    const auto fits = [&] (const Hud::Callout& b) {
+      constexpr auto edge = 5.f * u::pt;
+      if (b.label[0] < edge || b.label[2] > width - edge || b.label[1] < edge ||
+          b.label[3] > height - edge)
+        return false;
+      const auto line = lead (b);
+      for (const auto& hud : reserved)
+        if (overlaps (b.label, hud, edge) || overlaps (line, hud, points_t {}))
+          return false;
+      for (const auto& other : nearer) {
+        const auto& a = other.bounds;
+        if (overlaps (b.label, mark (a), edge) ||
+            overlaps (line, mark (a), points_t {}))
+          return false;
+        if (other.named && (overlaps (a.label, b.label, .58f * b.em) ||
+                            overlaps (a.label, line, 2.f * u::pt) ||
+                            overlaps (lead (a), b.label, 2.f * u::pt)))
+          return false;
+      }
+      return true;
+    };
+
+    // The diamond stays on the object. Try both sides of the short
+    // leader, then above or below with a steeper line for narrow gaps.
+    const auto opposite =
+      box.y + (box.line_y < box.y ? 2.45f : -1.18f) * box.em;
+    for (auto y : { box.line_y,
+                    opposite,
+                    box.y - 2.7f * box.em,
+                    box.y + 3.2f * box.em }) {
+      const auto steep = y != box.line_y && y != opposite;
+      auto candidate = box;
+      candidate.label[1] += y - box.line_y;
+      candidate.label[3] += y - box.line_y;
+      candidate.line_y = y;
+      if (steep) {
+        const auto shift = (box.left ? .84f : -.84f) * box.em;
+        candidate.label[0] += shift;
+        candidate.label[2] += shift;
+      }
+      for (int side = 0; side < 2; ++side) {
+        if (fits (candidate)) {
+          tag.named = true;
+          box = candidate;
+          return true;
+        }
+        candidate.left = !candidate.left;
+        const auto start = candidate.label[0];
+        candidate.label[0] = 2.f * box.x - candidate.label[2];
+        candidate.label[2] = 2.f * box.x - start;
+      }
+    }
+    return true;
+  }
+
   const ScanTag* Scanner::pick (points_t x, points_t y) const {
     // Nearer names get the first say, then the smaller unnamed marks.
     for (bool named : { true, false })
@@ -373,14 +467,15 @@ namespace moppe::game {
                           const ScanView& view,
                           const GameSession& session,
                           const MushroomPatch& patch,
-                          const plan_extent_t& period,
-                          bool vehicles) {
+                          const plan_extent_t& period) {
     m_tags.clear ();
-    if (!hud.font () || !m_scan.showing (now) ||
-        !(view.width_pts > points_t {}) || !(view.height_pts > points_t {}) ||
-        !(view.tan_half_height > scale_factor_t {}) ||
-        !std::isfinite (points_value (view.width_pts)) ||
-        !std::isfinite (points_value (view.height_pts)))
+    if (!hud.font () || !m_scan.showing (now))
+      return;
+    const pointing_detail::Lens lens (view.camera, r);
+    const auto width = 2.f * lens.cx, height = 2.f * lens.cy;
+    if (!(width > points_t {}) || !(height > points_t {}) ||
+        !(lens.focal > points_t {}) ||
+        !std::isfinite (points_value (lens.focal)))
       return;
     struct Seen {
       ScanTag tag;
@@ -391,8 +486,6 @@ namespace moppe::game {
     };
     std::vector<Seen> seen;
     const auto& walker = session.walker ().position ();
-    const auto half = .5f * view.height_pts;
-    const auto focal = half / view.tan_half_height.numerical_value_in (one);
     const auto offer = [&] (Subject item,
                             position_t at,
                             position_t mark,
@@ -402,18 +495,12 @@ namespace moppe::game {
                             std::string extra = {}) {
       if (!(shown > .025f * proportion[one]))
         return;
-      const displacement_t rel = mark - view.eye;
-      const auto z = dot (rel, view.forward);
-      if (!(z.numerical_value_in (u::m) > .3f))
+      const auto anchor = lens.project (mark);
+      if (!anchor)
         return;
-      const auto x =
-        .5f * view.width_pts +
-        focal * (dot (rel, view.right) / z).numerical_value_in (one);
-      const auto y =
-        half - focal * (dot (rel, view.up) / z).numerical_value_in (one);
+      const auto [x, y] = *anchor;
       constexpr auto edge = 9.f * u::pt;
-      if (!(x > edge && x < view.width_pts - edge && y > edge &&
-            y < view.height_pts - edge))
+      if (!(x > edge && x < width - edge && y > edge && y < height - edge))
         return;
       const auto away = length (plan (at) - plan (walker));
       if (!std::isfinite (meters_value (away)))
@@ -422,8 +509,7 @@ namespace moppe::game {
         name = name_of (item);
       auto detail =
         extra + std::to_string (std::lround (meters_value (away))) + " m";
-      const auto box = hud.callout (
-        x, y, view.width_pts, view.height_pts, name, detail, false);
+      const auto box = hud.callout (x, y, width, height, name, detail, false);
       seen.push_back ({ { box, at, item, false },
                         away,
                         std::move (name),
@@ -459,17 +545,17 @@ namespace moppe::game {
                find.kind == ScanFind::Kind::poisonous ? "POISONOUS  /  " : "");
       }
     }
-    if (vehicles)
+    if (view.vehicles)
       for_each_machine (
         session.fleet (), [&] (Machine machine, const Drivable auto& body) {
           if ((machine == Machine::bike && session.can_drop_bike ()) ||
               (machine == Machine::jeep && session.jeep_in_pickup ()))
             return;
           const auto& kind = machine_kind (machine);
-          const auto near =
-            terrain::nearest_image (body.position (), view.eye, period);
+          const auto near = terrain::nearest_image (
+            body.position (), view.camera.position, period);
           const auto at = terrain::nearest_image (
-            body.point (kind.reach_from), view.eye, period);
+            body.point (kind.reach_from), view.camera.position, period);
           const auto mark = near + scan_shift (along (k_up, kind.mark_height));
           offer (
             machine, at, mark, k_camp_ink, m_scan.shown_at (near, period, now));
@@ -482,39 +568,51 @@ namespace moppe::game {
       });
     m_text.clear ();
     m_curves.clear ();
+    std::array<HudBox, 3> reserved {};
+    std::size_t used = 0;
+    if (hud.last_chart_view ())
+      reserved[used++] = hud.chart_bounds (width, height);
+    if (const auto prompt = hud.prompt_hit ())
+      reserved[used++] = prompt->box;
+    // A name can look like it belongs to the walker if it lies across
+    // their coat. Leave the projected silhouette free to click.
+    if (view.show_walker) {
+      auto feet = lens.project (walker);
+      auto head =
+        lens.project (walker + scan_shift (along (k_up, 1.87f * u::m)));
+      if (feet && head) {
+        const auto half =
+          std::max (6.f * u::pt, .19f * abs (head->second - feet->second));
+        reserved[used++] = { std::min (head->first, feet->first) - half,
+                             std::min (head->second, feet->second),
+                             std::max (head->first, feet->first) + half,
+                             std::max (head->second, feet->second) };
+      }
+    }
+    const auto under = [&] (const ScanTag& tag, bool named) {
+      return view.pointer && tag.bounds.contains (view.pointer->first,
+                                                  view.pointer->second,
+                                                  named);
+    };
     std::size_t names = 0;
     for (auto& s : seen) {
       auto& tag = s.tag;
-      const auto& box = tag.bounds;
-      bool clear = names < 5 && box.label[0] >= points_t {} &&
-                   box.label[2] <= view.width_pts &&
-                   box.label[1] >= points_t {} &&
-                   box.label[3] < view.height_pts;
-      // Preserve the nearer title if a second mark would punch through
-      // its letters. Don't stack tiny marks on top of each other either.
-      bool covered = false;
-      for (const auto& other : m_tags) {
-        if (other.bounds.contains (box.x, box.y, other.named)) {
-          covered = true;
-          break;
-        }
-        if ((other.named && other.bounds.overlaps (box)) ||
-            box.contains (other.bounds.x, other.bounds.y, true))
-          clear = false;
-      }
-      if (covered)
+      tag.named = names < 5 || under (tag, false);
+      if (!place_scan_tag (
+            tag, width, height, m_tags, std::span (reserved).first (used)))
         continue;
-      tag.named = clear;
-      if (clear)
+      if (tag.named)
         ++names;
       hud.draw_callout (m_curves,
                         m_text,
-                        box,
+                        tag.bounds,
                         s.name,
                         s.detail,
                         s.ink,
-                        clear ? s.alpha : .73f * s.alpha,
-                        clear);
+                        tag.named ? s.alpha : .73f * s.alpha,
+                        tag.named,
+                        s.alpha > .21f * opacity[one] &&
+                          under (tag, tag.named));
       if (s.alpha > .21f * opacity[one])
         m_tags.push_back (tag);
     }

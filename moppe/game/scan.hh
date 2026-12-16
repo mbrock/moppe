@@ -15,8 +15,10 @@
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
 
+#include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace moppe::game {
@@ -92,16 +94,13 @@ namespace moppe::game {
                        const position_t& camera,
                        const GroundHeight& ground);
 
-  // The view the labels are laid out for, so that they keep out of one
-  // another's way on screen: the nearest are named, and the rest, and
-  // any that would cover a nearer one's label, show their mark alone.
+  struct FrameCamera;
+
   struct ScanView {
-    position_t eye = position (Vec3 ());
-    direction_t right = unit_direction (Vec3 (1, 0, 0));
-    direction_t up = unit_direction (Vec3 (0, 1, 0));
-    direction_t forward = unit_direction (Vec3 (0, 0, 1));
-    scale_factor_t tan_half_height = 0.6f * scale_factor[one];
-    points_t width_pts = 1280.0f * u::pt, height_pts = 720.0f * u::pt;
+    const FrameCamera& camera;
+    bool vehicles = false;
+    bool show_walker = false;
+    std::optional<std::pair<points_t, points_t>> pointer;
   };
 
   struct ScanTag {
@@ -110,6 +109,14 @@ namespace moppe::game {
     Subject item;
     bool named;
   };
+
+  // Lay out nearer finds first. False hides a covered mark. Otherwise
+  // the returned bounds also define where this subject can be chosen.
+  bool place_scan_tag (ScanTag& tag,
+                       points_t width,
+                       points_t height,
+                       std::span<const ScanTag> nearer,
+                       std::span<const HudBox> reserved);
 
   // The scan as play keeps it: started at the walker's feet with what is
   // there to find, and drawn over the scene while it shows.
@@ -138,8 +145,7 @@ namespace moppe::game {
                    const ScanView&,
                    const GameSession&,
                    const MushroomPatch&,
-                   const plan_extent_t& period,
-                   bool vehicles);
+                   const plan_extent_t& period);
     void clear_tags () {
       m_tags.clear ();
     }

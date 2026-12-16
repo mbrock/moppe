@@ -126,19 +126,25 @@ namespace moppe {
 
       struct ChartPlacement {
         points_t radius, outer, x, y;
+        bool compact;
       };
 
       ChartPlacement
       chart_placement (points_t width, points_t height, bool aside) {
         const points_t share =
           points_t (chart_share * std::min (width, height));
-        const points_t r = std::clamp (share, chart_least, chart_most);
+        const auto r = std::min ({ std::clamp (share, chart_least, chart_most),
+                                   .16f * height,
+                                   .115f * width });
         const points_t outer = quantity_cast<display_length> (chart_bezel * r);
+        const bool compact = width < 670.f * u::pt;
+        const auto margin = compact ? 15.f * u::pt : chart_margin;
+        const auto foot = compact ? 34.f * u::pt : chart_margin;
         return { r,
                  outer,
-                 aside ? width - chart_margin - outer : chart_margin + outer,
-                 aside ? chart_margin + outer + 16.0f * u::pt
-                       : height - chart_margin - outer };
+                 aside ? width - margin - outer : margin + outer,
+                 aside ? margin + outer + 16.f * u::pt : height - foot - outer,
+                 compact };
       }
 
       // Clamps a dimensionless reading (a proportion, an opacity) to 0..1.
@@ -1446,12 +1452,6 @@ namespace moppe {
               py <= label[3]);
     }
 
-    bool Hud::Callout::overlaps (const Callout& other) const {
-      const auto& b = other.label;
-      return label[0] < b[2] && b[0] < label[2] && label[1] < b[3] &&
-             b[1] < label[3];
-    }
-
     Hud::Callout Hud::callout (points_t x,
                                points_t y,
                                points_t w,
@@ -1492,11 +1492,13 @@ namespace moppe {
                             const std::string& detail,
                             DisplayColor ink,
                             opacity_t alpha,
-                            bool named) const {
+                            bool named,
+                            bool hovered) const {
       if (!m_shape || !m_font || alpha <= unseen)
         return;
       constexpr DisplayColor backing (.105f, .058f, .031f);
-      const auto bright = mix_display (ink, white, .49f * blend_weight[one]);
+      const auto bright =
+        mix_display (ink, white, (hovered ? .82f : .49f) * blend_weight[one]);
       if (named) {
         const auto join = c.label[c.left ? 2 : 0];
         const auto end = c.label[c.left ? 0 : 2];
@@ -1520,8 +1522,19 @@ namespace moppe {
                            .59f * opacity_value (alpha),
                            .56f);
         };
-        stroke (c.x, c.y, join, c.line_y, .038f * c.em);
-        stroke (join, c.line_y, end, c.line_y, .029f * c.em);
+        if (hovered) {
+          const auto y = c.line_y - .70f * c.em;
+          curves.add_line (points_value (c.label[0] + .25f * c.em),
+                           points_value (y),
+                           points_value (c.label[2] - .25f * c.em),
+                           points_value (y),
+                           points_value (.65f * c.em),
+                           DisplayColor (.054f, .103f, .107f),
+                           .90f * opacity_value (alpha));
+        }
+        stroke (c.x, c.y, join, c.line_y, (hovered ? .059f : .038f) * c.em);
+        stroke (
+          join, c.line_y, end, c.line_y, (hovered ? .061f : .029f) * c.em);
         TextStyle caption;
         caption.size = points_value (c.em);
         caption.alpha = opacity_value (alpha);
@@ -1534,7 +1547,7 @@ namespace moppe {
           draw_shaded (text, x, c.line_y + .91f * c.em, detail, caption);
         }
       }
-      const auto size = (named ? .383f : .273f) * c.em;
+      const auto size = (hovered ? .53f : named ? .383f : .273f) * c.em;
       place_shape (text,
                    m_shape->shade,
                    c.x,
@@ -1583,10 +1596,31 @@ namespace moppe {
                                             points_t height) const {
       if (m_hidden || !m_font || !m_shape || alpha <= unseen || action.empty ())
         return {};
-      const TextStyle words = prompt_words (alpha);
-      const points_t extent = keyed_width (key, action, words);
-      const points_t x = .5f * (width - extent);
-      const auto y = height - 54.f * u::pt;
+      auto words = prompt_words (alpha);
+      auto extent = keyed_width (key, action, words);
+      auto y = height - std::clamp (.10f * height, 30.f * u::pt, 54.f * u::pt);
+      auto x = .5f * (width - extent);
+      if (m_last_chart_view && !m_diagnostics && !m_host_offers) {
+        const auto left = chart_bounds (width, height)[2] + 8.f * u::pt;
+        auto right = width - 11.f * u::pt;
+        if (ease (m_gauge_alpha) > unseen)
+          right -= gauge_margin + 2.f * gauge_radius;
+        if (x < left) {
+          const auto minimum = (11.f / words.size) * extent;
+          if (right - left < minimum) {
+            // A long hint on a small screen can pass under the gauge.
+            y = height - 12.f * u::pt;
+            right = width - 11.f * u::pt;
+          }
+          if (extent > right - left) {
+            words.size = std::max (
+              11.f, words.size * scalar_value ((right - left) / extent));
+            extent = keyed_width (key, action, words);
+          }
+          x = std::clamp (
+            left, 6.f * u::pt, std::max (6.f * u::pt, right - extent));
+        }
+      }
       draw_keyed (text, x, y, key, action, words, alpha);
       return HudBox { x - 7.f * u::pt,
                       y - 22.f * u::pt,
@@ -2177,11 +2211,7 @@ namespace moppe {
       // The chart, its heading and map key own their corner.
       const bool aside = m_diagnostics || m_host_offers;
       const bool charted = st.chart.picture && m_chart_alpha > unseen;
-      const auto chart = chart_placement (width, height, aside);
-      const HudBox corner { chart.x - chart.outer - 8.0f * u::pt,
-                            chart.y - chart.outer - 36.0f * u::pt,
-                            chart.x + chart.outer + 65.0f * u::pt,
-                            chart.y + chart.outer + 12.0f * u::pt };
+      const auto corner = chart_bounds (width, height);
 
       // One marker for a group of marks: a pointer, and beside it a
       // block of the members' names and silhouettes. In view, the
@@ -2537,6 +2567,23 @@ namespace moppe {
         words.alpha = opacity_value (alpha);
         draw_shaded (text, x, y + 11.5f * u::pt, a.machines, words, a.align);
       }
+    }
+
+    HudBox Hud::chart_bounds (points_t width, points_t height) const {
+      const bool aside = m_diagnostics || m_host_offers;
+      const auto chart = chart_placement (width, height, aside);
+      const auto half =
+        chart.compact ? std::max (chart.outer, 65.f * u::pt) : chart.outer;
+      const auto legend =
+        chart.compact || m_host_offers ? points_t {} : 76.f * u::pt;
+      return { std::max (points_t {},
+                         chart.x - half - (aside ? legend : points_t {}) -
+                           5.f * u::pt),
+               chart.y - chart.outer - 34.f * u::pt,
+               std::min (width,
+                         chart.x + half + (aside ? points_t {} : legend) +
+                           5.f * u::pt),
+               chart.y + chart.outer + (chart.compact ? 29.f : 7.f) * u::pt };
     }
 
     // The chart in the corner: the map sheet's picture turned so that the
@@ -2990,39 +3037,48 @@ namespace moppe {
                    DisplayColor (0.80f, 0.16f, 0.10f),
                    alpha);
 
-      // The key that unfolds the whole map, small against the bezel's
-      // lower outer side, with [C] Phone tucked cleanly right above it.
+      // Across a small display, give the keys their own row below the
+      // glass. They must clear both the rotating cardinal letters and
+      // the prompt the player can press beside the chart.
       if (*map_key && !m_host_offers) {
+        const auto phone =
+          st.phone_unread > 0
+            ? "Phone (" + std::to_string (st.phone_unread) + ")"
+            : "Phone";
         TextStyle words = prompt_words (0.8f * alpha);
-        words.size = 10.5f;
-        const points_t run = keyed_width (map_key, "Map", words);
-        const points_t diagonal = 0.72f * outer;
-        const points_t x = aside ? cx - diagonal - 4.0f * u::pt - run
-                                 : cx + diagonal + 4.0f * u::pt;
-        const points_t map_y =
-          cy + diagonal + 0.5f * m_font->cap_height (words.size) * u::pt;
-        draw_keyed (text, x, map_y, map_key, "Map", words, 0.8f * alpha);
+        words.size = placement.compact ? 10.f : 10.5f;
+        const auto map = keyed_width (map_key, "Map", words);
+        const auto call =
+          *phone_key ? keyed_width (phone_key, phone, words) : points_t {};
+        const auto gap = *phone_key ? 9.f * u::pt : points_t {};
+        const auto start = std::clamp (
+          cx - .5f * (map + gap + call),
+          6.f * u::pt,
+          std::max (6.f * u::pt, width - map - gap - call - 6.f * u::pt));
+        const auto x = [&] (points_t size) {
+          return aside ? cx - outer - 5.f * u::pt - size
+                       : cx + outer + 5.f * u::pt;
+        };
+        const auto y =
+          placement.compact ? cy + outer + 21.f * u::pt : cy + .72f * outer;
+        draw_keyed (text,
+                    placement.compact ? start + call + gap : x (map),
+                    y,
+                    map_key,
+                    "Map",
+                    words,
+                    .8f * alpha);
         if (*phone_key) {
-          const std::string phone_label =
-            st.phone_unread > 0
-              ? "Phone (" + std::to_string (st.phone_unread) + ")"
-              : "Phone";
-          const opacity_t phone_alpha =
-            (st.phone_unread > 0 ? 0.98f : 0.8f) * alpha;
-          TextStyle pwords = prompt_words (phone_alpha);
-          pwords.size = 10.5f;
+          const auto strength = (st.phone_unread > 0 ? .98f : .8f) * alpha;
           if (st.phone_unread > 0)
-            tint (pwords, DisplayColor (0.34f, 0.94f, 0.58f));
-          const points_t prun = keyed_width (phone_key, phone_label, pwords);
-          const points_t px = aside ? cx - diagonal - 4.0f * u::pt - prun
-                                    : cx + diagonal + 4.0f * u::pt;
+            tint (words, DisplayColor (.34f, .94f, .58f));
           draw_keyed (text,
-                      px,
-                      map_y - 20.0f * u::pt,
+                      placement.compact ? start : x (call),
+                      placement.compact ? y : y - 20.f * u::pt,
                       phone_key,
-                      phone_label,
-                      pwords,
-                      phone_alpha);
+                      phone,
+                      words,
+                      strength);
         }
       }
     }

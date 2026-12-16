@@ -14,6 +14,15 @@ alongside its painted bounds, including the diamond and name. The first
 unpicked member of a group answers for it. Looking at a label does not
 require passing another ray through the tree behind the letters.
 
+The scanner and pointer use the same unjittered lens and logical display
+points. Q lays out the nearest titles first. Leaders can turn or steepen
+to clear earlier titles, the walker, the chart and the current action.
+The diamond stays on the object. Hover to light the active choice. A
+crowded mark can still be clicked even if only its diamond fits. On
+short windows the extra pointer tolerance shrinks, so a nearby cap
+leaves room to click the ground. Narrow windows put the phone and map
+keys below the glass and place the current action beside it.
+
 * `Interaction::Play::consult` presents an immutable sheet for the lifetime
   of one sync point. It knows the legal choices and what they mean. Its
   local variables remember the page, the specimen and which item in the

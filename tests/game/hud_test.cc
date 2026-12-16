@@ -267,3 +267,66 @@ MOPPE_TEST (multiplayer_rows_fit_and_pick_the_player_on_screen) {
     }
   }
 }
+
+MOPPE_TEST (scan_titles_change_sides_before_touching_nearer_names) {
+  constexpr auto pt = 1.f * u::pt;
+  game::ScanTag caddy { { 232 * pt,
+                          27 * pt,
+                          13 * pt,
+                          59 * pt,
+                          { 245 * pt, 43 * pt, 294 * pt, 75 * pt },
+                          false },
+                        {},
+                        game::Machine::caddy,
+                        true };
+  game::ScanTag jeep { { 192 * pt,
+                         27 * pt,
+                         13 * pt,
+                         59 * pt,
+                         { 205 * pt, 43 * pt, 241 * pt, 75 * pt },
+                         false },
+                       {},
+                       game::Machine::jeep,
+                       true };
+  const auto w = 480 * pt, h = 270 * pt;
+  const std::array near { caddy };
+  MOPPE_CHECK (game::place_scan_tag (jeep, w, h, near, {}));
+  const auto& b = jeep.bounds;
+  MOPPE_CHECK (jeep.named && b.left && b.x == 192 * pt);
+  MOPPE_CHECK (b.label[2] == 179 * pt);
+  MOPPE_CHECK (b.contains (160 * pt, 61 * pt, true));
+  MOPPE_CHECK (!b.contains (222 * pt, 61 * pt, true));
+  MOPPE_CHECK (!game::place_scan_tag (caddy, w, h, near, {}));
+}
+
+MOPPE_TEST (scanner_protects_the_chart_and_pressable_prompts) {
+  constexpr auto pt = 1.f * u::pt;
+  const auto w = 480 * pt, h = 270 * pt;
+  const game::Hud hud;
+  const auto chart = hud.chart_bounds (w, h);
+  MOPPE_CHECK (chart[0] >= points_t {} && chart[1] > 80 * pt);
+  MOPPE_CHECK (chart[2] < 150 * pt && chart[3] < h);
+  const std::array outside {
+    chart, game::HudBox { 154 * pt, 195 * pt, 365 * pt, 263 * pt }
+  };
+  game::ScanTag cap { { 168 * pt,
+                        180 * pt,
+                        13 * pt,
+                        165 * pt,
+                        { 90 * pt, 149 * pt, 155 * pt, 181 * pt },
+                        true },
+                      {},
+                      game::Specimen {},
+                      true };
+  MOPPE_CHECK (game::place_scan_tag (cap, w, h, {}, outside));
+  MOPPE_CHECK (cap.named && !cap.bounds.left);
+  const auto inside = cap;
+  const std::array block {
+    chart, game::HudBox { 180 * pt, 120 * pt, 336 * pt, 264 * pt }
+  };
+  MOPPE_CHECK (game::place_scan_tag (cap, w, h, {}, block));
+  MOPPE_CHECK (!cap.named && cap.bounds.contains (168 * pt, 180 * pt, false));
+  cap = inside;
+  cap.bounds.y = 215 * pt;
+  MOPPE_CHECK (!game::place_scan_tag (cap, w, h, {}, outside));
+}

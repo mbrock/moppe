@@ -49,22 +49,12 @@ namespace moppe {
     }
 
     void MoppeGame::draw_scan (render::Renderer& r, const FrameView& frame) {
-      const FrameCamera& camera = frame.camera;
-      // The drawn view's basis, from its matrix, as the post lighting
-      // takes it.
-      const Mat4& m = camera.view;
-      const ScanView view {
-        .eye = camera.position,
-        .right = unit_direction (Vec3 (m.at (0, 0), m.at (1, 0), m.at (2, 0))),
-        .up = unit_direction (Vec3 (m.at (0, 1), m.at (1, 1), m.at (2, 1))),
-        .forward =
-          unit_direction (Vec3 (-m.at (0, 2), -m.at (1, 2), -m.at (2, 2))),
-        .tan_half_height =
-          std::tan (0.5f * camera.field_of_view.numerical_value_in (u::rad)) *
-          scale_factor[one],
-        .width_pts = static_cast<float> (r.width_pts ()) * u::pt,
-        .height_pts = static_cast<float> (r.height_pts ()) * u::pt,
+      ScanView view {
+        frame.camera, point_view (), !frame.actors.helmet_camera, {}
       };
+      if (pointing () && m_point.hovering && !m_point.orbiting &&
+          !m_heads_up.using_gamepad)
+        view.pointer.emplace (m_point.x, m_point.y);
       // Keep the pulse in depth-tested world light. Resolve its captions
       // with the display HUD, so TAA and scene scaling cannot blur them.
       m_scan.captions (r,
@@ -73,8 +63,7 @@ namespace moppe {
                        view,
                        session (),
                        m_mushrooms,
-                       world_ground ().period (),
-                       point_view ());
+                       world_ground ().period ());
     }
 
     render::FrameParams MoppeGame::frame_params_for (const FrameView& frame) {

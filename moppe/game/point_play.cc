@@ -218,6 +218,9 @@ namespace moppe::game {
       }
     }
     // A small screen-space allowance makes even a single cap selectable.
+    // Cap the angular reach of the mouse on short windows. Otherwise
+    // a cap metres away from the ray can steal a click on the ground.
+    const auto slop = std::clamp (.048f * lens.cy, 7.f * u::pt, 13.f * u::pt);
     auto best = 1.f * proportion[one];
     const auto offer = [&] (PointTarget target,
                             meters_t radius,
@@ -228,7 +231,7 @@ namespace moppe::game {
       if (d <= meters_t {} || d > depth + radius)
         return;
       const auto allowance =
-        std::max (radius, d * scalar_value (13.f * u::pt / lens.focal));
+        std::max (radius, d * scalar_value (slop / lens.focal));
       const auto score =
         scalar_value ((at - probe (d)).magnitude () / allowance) *
         proportion[one];

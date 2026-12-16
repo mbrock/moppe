@@ -44,18 +44,18 @@
     "Game logic": {
       "share": 97.4,
       "files": 120,
-      "typed": 5962,
+      "typed": 5968,
       "raw_float": 50,
       "raw_vector": 109,
-      "escapes": 3085
+      "escapes": 3080
     },
     "HUD & map": {
       "share": 90.0,
       "files": 10,
-      "typed": 1659,
+      "typed": 1664,
       "raw_float": 177,
       "raw_vector": 8,
-      "escapes": 597
+      "escapes": 604
     },
     "NHAL renderer": {
       "share": 57.3,
@@ -95,7 +95,7 @@
       "typed": 4100,
       "raw_float": 257,
       "raw_vector": 137,
-      "escapes": 2203
+      "escapes": 2202
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 59.9,
       "files": 110,
-      "typed": 1676,
+      "typed": 1678,
       "raw_float": 890,
       "raw_vector": 232,
       "escapes": 2124

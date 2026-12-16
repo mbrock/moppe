@@ -342,6 +342,9 @@ namespace moppe {
                  points_t width,
                  points_t height);
 
+      // Bounds shared by waymarks, scanner labels and keyed prompts.
+      HudBox chart_bounds (points_t width, points_t height) const;
+
       // View transform of the corner minimap drawn in the most recent `draw`,
       // for layering analytic quadratic Bézier roads, rivers, and trails
       // inside its glass bezel.
@@ -472,7 +475,6 @@ namespace moppe {
         bool left;
 
         bool contains (points_t px, points_t py, bool named) const;
-        bool overlaps (const Callout& other) const;
       };
       Callout callout (points_t x,
                        points_t y,
@@ -488,7 +490,8 @@ namespace moppe {
                          const std::string& detail,
                          DisplayColor ink,
                          opacity_t alpha,
-                         bool named = true) const;
+                         bool named = true,
+                         bool hovered = false) const;
 
       // Text with a soft shade beneath it, so light lettering stays
       // legible over snow and sky alike.
