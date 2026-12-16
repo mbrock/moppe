@@ -85,6 +85,9 @@ class FeedbackTest(unittest.TestCase):
       for args in [(wide, fast, None), (wide, tall, None), (wide, newer, (2, 10))]:
         with self.assertRaises(ValueError):
           compare["compare"](pair, *args)
+      for crop in [(-1, 0, 20, 20), (32, 0, 130, 20), (0, 1, 32, 0)]:
+        with self.assertRaises(ValueError):
+          compare["compare"](pair, wide, newer, crop=crop)
       filters = subprocess.check_output(
         ["ffmpeg", "-hide_banner", "-filters"], text=True)
       if "drawtext" in filters:
@@ -94,6 +97,9 @@ class FeedbackTest(unittest.TestCase):
         compare["compare"](pair, wide, newer)
         self.assertEqual(clip_info(original), (30, 6, 180, 130))
         self.assertEqual(clip_info(pair), (30, 9, 320, 130))
+        compare["compare"](pair, wide, newer, (2, 7),
+                           crop=(43, 5, 65, 53), magnify=2)
+        self.assertEqual(clip_info(pair), (30, 5, 260, 146))
 
   def test_pause_backwards_seek_cut_and_source_speed(self):
     timeline = Timeline(DATA, [

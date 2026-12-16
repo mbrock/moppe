@@ -408,6 +408,11 @@ stops at the shorter take. For pivots try `turn-road`, which keeps its
 bearing while the walker turns. The road takes fall back to the open-ground
 walk when the world lacks a straight stretch of road.
 
+To inspect an edge, use `--crop X Y WIDTH HEIGHT` in original pixels
+from the top left. For example, `--crop 60 68 320 240 --magnify 3`
+shows a patch from both takes at three times its original size. Each
+source pixel becomes a square. Frame timing stays the same.
+
 `--clips` also accepts several standalone MP4s from one folder, all at the
 same constant 30 or 60 fps. Each clip keeps its own framing. Use the tabs
 to switch mid-comment and the frame readout to identify a specific pose.

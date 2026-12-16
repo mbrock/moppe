@@ -13,7 +13,7 @@ import tempfile
 from reel_feedback import clip_info
 
 
-def compare(out, before, after, frames=None, square=False):
+def compare(out, before, after, frames=None, square=False, crop=None, magnify=1):
   if out.resolve() in (before.resolve(), after.resolve()):
     raise ValueError("choose a separate output file")
   fps, n, width, height = clip_info(before)
@@ -24,17 +24,30 @@ def compare(out, before, after, frames=None, square=False):
   if not 0 <= first < stop <= min(m, n):
     raise ValueError(f"choose frames between 0 and {min(m, n)}")
 
-  # Retain exact pixels and source cadence. A centre crop puts two
-  # ground-referenced figures close together on a laptop display.
-  if square:
-    width = height = min(width, height)
+  # Nearest-neighbour sampling keeps the source pixels visible when
+  # inspecting the same edge in both clips.
+  if magnify < 1:
+    raise ValueError("magnification must be a positive integer")
+  if crop is not None:
+    x, y, cw, ch = crop
+    if square or not (0 <= x < x+cw <= width and 0 <= y < y+ch <= height):
+      raise ValueError("choose a single crop inside the source picture")
+  else:
+    cw, ch = (min(width, height),) * 2 if square else (width, height)
+    x, y = (width - cw) // 2, (height - ch) // 2
+  width, height = cw * magnify, ch * magnify
+  if width % 2 or height % 2:
+    raise ValueError("use even crop dimensions or even magnification for 4:2:0")
+  geometry = f"crop={cw}:{ch}:{x}:{y}:exact=1"
+  if magnify > 1:
+    geometry += f",scale={width}:{height}:flags=neighbor"
   bar = max(40, height // 18 * 2)
   line = bar // 4
   filters = []
   for i, (title, ink) in enumerate((("Before", "d1d9df"), ("Now", "a6e5be"))):
     filters.append(
       f"[{i}:v]trim=start_frame={first}:end_frame={stop},setpts=PTS-STARTPTS,"
-      f"crop={width}:{height},setsar=1,pad=iw:ih+{bar}:0:{bar}:0x12212a,"
+      f"{geometry},setsar=1,pad=iw:ih+{bar}:0:{bar}:0x12212a,"
       f"drawbox=x={line}:y={line}:w=4:h={bar//2}:color=0x{ink}:t=fill,"
       f"drawtext=fontfile=fonts/Geomini-SemiBold.ttf:fontsize={bar//2}:"
       f"text={title}:fontcolor=0x{ink}:x={2*line}:y=({bar}-text_h)/2[v{i}]")
@@ -58,7 +71,12 @@ if __name__ == "__main__":
   ap.add_argument("out", type=Path)
   ap.add_argument("before", type=Path)
   ap.add_argument("after", type=Path)
-  ap.add_argument("--square", action="store_true", help="centre crop each view")
+  area = ap.add_mutually_exclusive_group()
+  area.add_argument("--square", action="store_true", help="centre crop each view")
+  area.add_argument("--crop", type=int, nargs=4, metavar=("X", "Y", "W", "H"),
+                    help="same region in both takes, pixels from top left")
+  ap.add_argument("--magnify", type=int, default=1,
+                  help="integer zoom using nearest-neighbour sampling")
   ap.add_argument("--frames", type=int, nargs=2, metavar=("FIRST", "STOP"),
                   help="zero-based source frames, exclusive end")
   try:
