@@ -76,6 +76,8 @@ namespace moppe::game {
     void add_guardrails (const terrain::RoadSurface& roads);
     render::MeshPtr build_guardrail_chunk (render::Renderer& renderer,
                                            const GuardrailChunk& chunk) const;
+    // The baked decks borrow this relief tile.
+    render::TexturePtr m_timber;
     std::vector<Bridge> m_bridges;
     std::vector<GuardrailChunk> m_guardrail_chunks;
     std::vector<position_t> m_lanterns;

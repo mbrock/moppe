@@ -1,5 +1,6 @@
 #include <moppe/game/bridge_render.hh>
 #include <moppe/game/mesh_primitives.hh>
+#include <moppe/game/tiled_texture.hh>
 
 #include <moppe/gfx/mat4.hh>
 #include <moppe/terrain/torus.hh>
@@ -14,7 +15,8 @@
 namespace moppe::game {
   namespace {
     // Weathered timber, tarred stringers, and the abutments' granite.
-    constexpr DisplayColor plank { 0.47f, 0.40f, 0.32f };
+    constexpr DisplayColor plank { 0.62f, 0.546f, 0.445f };
+    constexpr DisplayColor heartwood { 0.535f, 0.45f, 0.35f };
     constexpr DisplayColor tarred { 0.20f, 0.17f, 0.14f };
     constexpr DisplayColor rail { 0.52f, 0.46f, 0.38f };
     constexpr DisplayColor stone { 0.50f, 0.49f, 0.46f };
@@ -79,7 +81,8 @@ namespace moppe::game {
               meters_t hv,
               meters_t hw,
               DisplayColor colour,
-              scale_factor_t shade = 1.0f * scale_factor[one]) {
+              scale_factor_t shade = 1.0f * scale_factor[one],
+              bool grain = false) {
       dl.color (scale_display (colour, shade));
       // Each face is wound to face outward whichever hand the axes are:
       // the way across a deck is given to the left of the way along, a
@@ -91,12 +94,25 @@ namespace moppe::game {
             std::swap (a, b);
           const displacement_t c = centre + n;
           dl.normal (direction_of (n));
-          dl.vertex (c - a - b);
-          dl.vertex (c + a - b);
-          dl.vertex (c + a + b);
-          dl.vertex (c - a - b);
-          dl.vertex (c + a + b);
-          dl.vertex (c - a + b);
+          // Growth rings run the length of the plank. Cut each
+          // from a different part of the stock so knots don't line up.
+          const auto ha = grain ? length (displacement_value (a)) : 0.0f;
+          const auto hb = grain ? length (displacement_value (b)) : 0.0f;
+          const auto cut = shade.numerical_value_in (one);
+          const auto vertex = [&] (const displacement_t& at, int i, int j) {
+            if (grain) {
+              const auto x = i * ha, y = j * hb;
+              dl.uv (7.0f * cut + (ha < hb ? x : y) / 1.14f,
+                     13.0f * cut + (ha < hb ? y : x) / 2.45f);
+            }
+            dl.vertex (at);
+          };
+          vertex (c - a - b, -1, -1);
+          vertex (c + a - b, 1, -1);
+          vertex (c + a + b, 1, 1);
+          vertex (c - a - b, -1, -1);
+          vertex (c + a + b, 1, 1);
+          vertex (c - a + b, -1, 1);
         };
       face (along (u, hu), along (v, hv), along (w, hw));
       face (along (u, -hu), along (w, hw), along (v, hv));
@@ -104,6 +120,19 @@ namespace moppe::game {
       face (along (v, -hv), along (u, hu), along (w, hw));
       face (along (w, hw), along (u, hu), along (v, hv));
       face (along (w, -hw), along (v, hv), along (u, hu));
+    }
+
+    // One textured draw for the entire deck, even on a winding bridge.
+    // The stringers, railings and posts stay together in the other list.
+    void start_deck (render::DrawList& deck, const render::Texture* tile) {
+      deck.lit (true);
+      deck.fogged (true);
+      deck.material (0.0f * proportion[one],
+                     0.86f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+      deck.set_texture (tile, true);
+      deck.begin (render::Prim::Triangles);
     }
 
     // A quad facing `facing`, whichever way its corners go round.
@@ -274,6 +303,8 @@ namespace moppe::game {
                      (is_highway ? 0.82f : 0.9f) * proportion[one],
                      0.0f * proportion[one],
                      0.0f * proportion[one]);
+        render::DrawList deck;
+        start_deck (deck, out.m_timber.get ());
         dl.begin (render::Prim::Triangles);
         meters_t walked = 0.0f * u::m;
         meters_t next_post = 0.0f * u::m;
@@ -433,7 +464,7 @@ namespace moppe::game {
               const displacement_t c =
                 between (a, b, t) -
                 along (deck_up, (is_track ? 0.055f : 0.04f) * u::m);
-              box (dl,
+              box (deck,
                    c,
                    u,
                    side,
@@ -441,8 +472,9 @@ namespace moppe::game {
                    0.5f * run / static_cast<float> (planks) - 0.015f * u::m,
                    half + (is_foot ? 0.08f : 0.15f) * u::m,
                    (is_track ? 0.055f : 0.04f) * u::m,
-                   is_track ? sleeper_wood : plank,
-                   shade_of (0.82f, 0.3f, jitter (++seed)));
+                   is_track ? heartwood : plank,
+                   shade_of (0.88f, 0.24f, jitter (++seed)),
+                   true);
             }
             const meters_t stringer_off =
               is_foot ? 0.46f * u::m : (is_track ? 1.15f * u::m : 1.5f * u::m);
@@ -673,7 +705,9 @@ namespace moppe::game {
             }
           }
         }
+        deck.end ();
         dl.end ();
+        dl.append (deck);
         out.m_bridges.push_back ({ renderer.create_mesh (dl), centre });
         ++out.m_bridge_count;
         if (is_highway) {
@@ -760,6 +794,8 @@ namespace moppe::game {
                      0.92f * proportion[one],
                      0.0f * proportion[one],
                      0.0f * proportion[one]);
+        render::DrawList deck;
+        start_deck (deck, out.m_timber.get ());
         dl.begin (render::Prim::Triangles);
         constexpr meters_t fb_hw = 0.62f * u::m;
         meters_t walked = 0.0f * u::m;
@@ -851,7 +887,7 @@ namespace moppe::game {
                 0.0f,
                 1.0f);
               const displacement_t pp = between (a, b, f * blend_weight[one]);
-              box (dl,
+              box (deck,
                    pp,
                    u_sub,
                    side,
@@ -860,7 +896,8 @@ namespace moppe::game {
                    fb_hw,
                    0.032f * u::m,
                    duckboard_pine,
-                   shade_of (0.84f, 0.24f, jitter (++seed)));
+                   shade_of (0.92f, 0.19f, jitter (++seed)),
+                   true);
               next_plank += 0.26f * u::m;
             }
             // Handrail posts along +side every 1.8 m.
@@ -916,7 +953,9 @@ namespace moppe::game {
             walked += sub_len;
           }
         }
+        deck.end ();
         dl.end ();
+        dl.append (deck);
         if (!dl.empty ()) {
           if (!logged_tr) {
             logged_tr = true;
@@ -958,6 +997,8 @@ namespace moppe::game {
                      0.92f * proportion[one],
                      0.0f * proportion[one],
                      0.0f * proportion[one]);
+        render::DrawList deck;
+        start_deck (deck, out.m_timber.get ());
         dl.begin (render::Prim::Triangles);
         meters_t walked = 0.0f * u::m;
         meters_t next_sleeper = 0.0f * u::m;
@@ -1003,7 +1044,7 @@ namespace moppe::game {
             const displacement_t mid = between (a, b, 0.5f * blend_weight[one]);
             // Twin weathered Nordic duckboard planks side-by-side.
             for (const int pside : { -1, 1 }) {
-              box (dl,
+              box (deck,
                    mid +
                      along (side, static_cast<float> (pside) * 0.16f * u::m),
                    u_sub,
@@ -1013,7 +1054,8 @@ namespace moppe::game {
                    0.125f * u::m,
                    0.032f * u::m,
                    duckboard_pine,
-                   shade_of (0.88f, 0.22f, jitter (++seed)));
+                   shade_of (0.94f, 0.18f, jitter (++seed)),
+                   true);
             }
             if (walked >= next_sleeper) {
               box (dl,
@@ -1032,7 +1074,9 @@ namespace moppe::game {
             total_len += sub_len;
           }
         }
+        deck.end ();
         dl.end ();
+        dl.append (deck);
         if (!dl.empty () && total_len >= 2.5f * u::m) {
           out.m_bridges.push_back (
             { renderer.create_mesh (dl), centre, 320.0f * u::m });
@@ -1545,6 +1589,8 @@ namespace moppe::game {
     m_culvert_count = 0;
     m_period = plan_extent (surface.domain ().period_x (),
                             surface.domain ().period_z ());
+    if (!m_timber && !roads.roads.empty ())
+      m_timber = load_tiled_tga (renderer, "textures/weathered-timber.tga");
     Builder builder { *this,        renderer, surface,
                       road_surface, is_bog,   stream_water };
     for (const auto& road : roads.roads)
@@ -1729,6 +1775,7 @@ namespace moppe::game {
   void BridgeSurface::clear () {
     m_bridges.clear ();
     m_guardrail_chunks.clear ();
+    m_timber.reset ();
     m_lanterns.clear ();
     m_bridge_count = 0;
     m_boardwalk_count = 0;

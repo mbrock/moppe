@@ -28,7 +28,7 @@
     "Forest & flora": {
       "share": 95.7,
       "files": 12,
-      "typed": 1076,
+      "typed": 1080,
       "raw_float": 36,
       "raw_vector": 12,
       "escapes": 474
@@ -92,10 +92,10 @@
     "Renderer & render glue": {
       "share": 91.1,
       "files": 96,
-      "typed": 4049,
+      "typed": 4050,
       "raw_float": 257,
       "raw_vector": 137,
-      "escapes": 2176
+      "escapes": 2179
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 59.3,
       "files": 101,
-      "typed": 1630,
+      "typed": 1631,
       "raw_float": 889,
       "raw_vector": 232,
       "escapes": 2104
