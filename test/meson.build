@@ -115,6 +115,13 @@ if get_option('tests')
   )
   test('wisp-alloc-tests', wisp_alloc_tests)
 
+  buffer_group_client = executable('buffer-group-client',
+    'buffer-group-client.cpp', '../src/nxtrt/format.cpp',
+    include_directories : [nxt_inc],
+    dependencies : [nxt_stacktrace_dep],
+  )
+  test('buffer-group-client', buffer_group_client)
+
   network_probe = executable('network-probe', 'network-probe.cpp',
     dependencies : [nxt_core_dep] + nxt_dns_deps,
     cpp_args : nxt_dns_args,
