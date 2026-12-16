@@ -52,19 +52,6 @@ namespace moppe::flight {
       retire ();
     }
 
-    // Stop can have to join a worker. Do that only when retiring the
-    // enclosing game. The ordinary pump never waits for a worker.
-    template <class T>
-    void stop (nxtrt::deck& deck, nxtrt::task<T>& task) {
-      task.request_stop ();
-      for (;;) {
-        deck.run_until_idle ();
-        if (task.done ())
-          break;
-        poll (deck, true);
-      }
-    }
-
   private:
     struct Entry {
       nxtrt::coin_t token;

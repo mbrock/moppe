@@ -25,6 +25,7 @@
 #include <iomanip>
 #include <stdexcept>
 
+#include <moppe/runtime/process.hh>
 #include <nxtui/presentation.hpp>
 
 #ifdef __APPLE__
@@ -504,22 +505,14 @@ namespace moppe {
       };
       enum Reply { proceed };
       nxtui::presentation<Stage, Reply> caption;
-      nxtrt::deck deck;
-      nxtrt::root_task<void> root;
+      runtime::Process process;
 
       Arrival (MoppeGame& game,
                render::Renderer& renderer,
                std::unique_ptr<GeneratedWorld> world)
-          : root (deck, [&] {
+          : process ([&] {
               return game.finish_loading (renderer, std::move (world));
             }) {}
-
-      ~Arrival () {
-        if (!root.inner ().done ()) {
-          root.inner ().request_stop ();
-          deck.run_until_idle ();
-        }
-      }
 
       nxtrt::task<void> announce (const char* title,
                                   const char* detail,
@@ -529,11 +522,8 @@ namespace moppe {
       }
 
       bool pump (WorldLoading& loading) {
-        deck.run_until_idle ();
-        if (root.inner ().done ()) {
-          root.inner ().result ();
+        if (!process.pump ())
           return false;
-        }
         const auto stage = caption.current ();
         if (!stage)
           throw std::logic_error ("no pending world setup stage");
@@ -545,7 +535,6 @@ namespace moppe {
     void MoppeGame::begin_arrival (render::Renderer& r,
                                    std::unique_ptr<GeneratedWorld> world) {
       m_arrival = std::make_shared<Arrival> (*this, r, std::move (world));
-      m_arrival->root.start ();
       if (!m_arrival->pump (m_loading))
         m_arrival.reset ();
     }

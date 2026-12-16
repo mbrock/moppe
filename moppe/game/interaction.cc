@@ -12,6 +12,7 @@
 #include <cmath>
 #include <utility>
 
+#include <moppe/runtime/process.hh>
 #include <nxtui/presentation.hpp>
 
 namespace moppe::game {
@@ -297,27 +298,12 @@ namespace moppe::game {
     std::optional<Decision> decision;
     nxtui::presentation<ActionSheet, Reply> menu;
     nxtui::presentation<Subject, Reply> presence;
-    nxtrt::deck deck;
-    nxtrt::root_task<void> root;
+    runtime::Process process;
 
     Play (Subject what, Pack held)
         : subject (std::move (what)), pack (std::move (held)),
-          root (deck, [this] { return run (); }) {
-      root.start ();
-      advance ();
-    }
-
-    ~Play () {
-      if (!root.inner ().done ()) {
-        root.inner ().request_stop ();
-        deck.run_until_idle ();
-      }
-    }
-
-    void advance () {
-      deck.run_until_idle ();
-      if (root.inner ().done ())
-        root.inner ().result ();
+          process ([this] { return run (); }) {
+      process.pump ();
     }
 
     Thread watch () {
@@ -620,14 +606,14 @@ namespace moppe::game {
     if (!m_play || !seen || index < 0 || index >= int (seen->options.size ()) ||
         !m_play->menu.answer (seen, { Play::choose, index }))
       return false;
-    m_play->advance ();
+    m_play->process.pump ();
     return true;
   }
 
   void Interaction::withdraw () {
     if (m_play &&
         m_play->presence.answer (m_play->presence.current (), { Play::gone }))
-      m_play->advance ();
+      m_play->process.pump ();
   }
 
   std::optional<Decision> Interaction::outcome () const {
