@@ -117,8 +117,10 @@ namespace moppe::game {
     }
 
     meters_t lane_width (meters_t half_width, bool paved) {
+      // On a six-metre road leave room for the bus's overhang across
+      // the centre line without taking the wheels onto the shoulder.
       return paved && half_width >= 2.85f * u::m
-               ? std::min (1.72f * u::m, .45f * half_width)
+               ? std::min (1.72f * u::m, .55f * half_width)
                : meters_t {};
     }
 
@@ -496,7 +498,8 @@ namespace moppe::game {
                                         Machine machine,
                                         position_t here,
                                         plan_position_t aim,
-                                        speed_t speed) {
+                                        speed_t speed,
+                                        std::optional<TrafficLane> lane) {
     constexpr auto braking = 3.f * u::m / u::s / u::s;
     const auto target = aim - plan (here);
     if (length (target) < .05f * u::m)
@@ -517,8 +520,41 @@ namespace moppe::game {
       if (length (plan (body.position) - plan (here)) > horizon + 16.f * u::m)
         continue;
       const auto motion = plan (velocity_value (body.velocity));
-      const speed_t pace = dot (axis, motion) * u::m / u::s;
-      const speed_t lateral = dot (side, motion) * u::m / u::s;
+      speed_t pace = dot (axis, motion) * u::m / u::s;
+      speed_t lateral = dot (side, motion) * u::m / u::s;
+      // A scheduled bus follows the road, not the straight extension of
+      // our steering aim. Measure its lane at the bus, even on a bend.
+      auto track = plan (here);
+      auto right = side;
+      auto margin = .37f * u::m;
+      if (lane && !body.bumpers.empty ()) {
+        const auto& [ride, roads, period] = *lane;
+        riding::Cursor c { ride.route ? ride.route->line
+                                      : roads.roads[ride.road],
+                           ride.first,
+                           ride.offset,
+                           period };
+        const auto own =
+          c.near (track) +
+          riding::keep_right (c.tangent (ride.forward), ride.lane);
+        const auto at = plan (body.position);
+        const auto distance = c.closest (at, riding::horizon);
+        const auto tangent = c.tangent (ride.forward);
+        const auto way = plan_value (tangent);
+        const auto heading = plan (direction_value (body.forward));
+        // Keep the full sweep while merging or crossing. Once in lane,
+        // allow for the part of our correction still to be made.
+        const auto error = dot (side, plan_value (own - track)) * u::m;
+        if (abs (error) < .6f * u::m && distance < ride.half_width &&
+            std::abs (dot (way, heading)) > .95f) {
+          const auto offset = ride.lane - std::max (meters_t {}, error);
+          track = c.near (at) + riding::keep_right (tangent, offset);
+          right = Vec2 (-way.z (), way.x ());
+          pace = dot (way, motion) * u::m / u::s;
+          lateral = {};
+          margin = .15f * u::m;
+        }
+      }
       const auto check = [&] (position_t centre, meters_t radius) {
         if (abs (y_of (centre) - y_of (here)) > radius + 1.65f * u::m)
           return;
@@ -526,8 +562,9 @@ namespace moppe::game {
         const auto ahead = dot (axis, relative) * u::m;
         if (!(ahead > .05f * u::m && ahead < horizon))
           return;
-        const auto across = dot (side, relative) * u::m;
-        const auto room = width + radius + .37f * u::m;
+        const auto across =
+          dot (right, plan_value (plan (centre) - track)) * u::m;
+        const auto room = width + radius + margin;
         // Look through a crossing, too. Check the interval around
         // contact, not a single sample that can miss a passing bus.
         const auto closing = std::max (speed - pace, 2.f * u::m / u::s);

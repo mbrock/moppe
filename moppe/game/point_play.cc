@@ -1417,9 +1417,11 @@ namespace moppe::game {
     const speed_t speed = s.subject_speed_kmh ();
     const auto stopped = p.waiting;
     p.waiting = false;
-    const auto give_way = [&] (speed_t& pace, plan_position_t to) {
+    const auto give_way = [&] (speed_t& pace,
+                               plan_position_t to,
+                               std::optional<TrafficLane> lane = {}) {
       const auto headway =
-        traffic_limit (traffic, p.mode.machine, here, to, speed);
+        traffic_limit (traffic, p.mode.machine, here, to, speed, lane);
       if (!headway || *headway >= pace)
         return;
       pace = *headway;
@@ -1481,7 +1483,10 @@ namespace moppe::game {
         const auto turn = p.road->turn.advance (
           p.mode.machine, lane, s.subject_heading (), speed);
         if (!turn)
-          give_way (plan.cruise, lane.aim);
+          give_way (plan.cruise,
+                    lane.aim,
+                    TrafficLane {
+                      *p.road, ground.generated.roads (), ground.period () });
         p.blocked = speed < .42f * u::m / u::s ? p.blocked + dt : seconds_t {};
         // A collision or a jump far off the lane gives control back.
         if (lane.across > p.road->half_width + 7.f * u::m ||

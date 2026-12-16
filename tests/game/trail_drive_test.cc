@@ -526,6 +526,32 @@ MOPPE_TEST (rider_waits_for_a_crossing_bus_then_resumes_on_the_same_line) {
   MOPPE_CHECK (limit (5.f * u::m / u::s) == bus.speed);
 }
 
+MOPPE_TEST (a_steering_correction_does_not_put_the_next_lane_in_our_way) {
+  using namespace moppe::tests::ride;
+  RoadNetwork roads;
+  roads.roads = { lane ({ place (0), place (80) }) };
+  RoadRide ride { .half_width = 3.f * u::m, .lane = 1.65f * u::m };
+  const auto here = position (Vec3 (0, 12, 65.9f));
+  BusPose bus { .position = position (Vec3 (12, 12, 63.1f)),
+                .forward = -east,
+                .speed = BusLine::cruise };
+  const auto limit = [&] {
+    const auto body = bus_body (bus, here, period);
+    return traffic_limit (std::span (&body, 1),
+                          Machine::jeep,
+                          here,
+                          plan_position (7, 65.65f),
+                          pace,
+                          TrafficLane { ride, roads, period });
+  };
+  MOPPE_CHECK (!limit ());
+  bus.speed = {};
+  MOPPE_CHECK (!limit ());
+  bus.position = position (Vec3 (9, 12, 64.9f));
+  bus.forward = east;
+  MOPPE_CHECK (limit () == speed_t {});
+}
+
 MOPPE_TEST (matching_a_leader_only_on_the_riders_own_line) {
   using namespace game;
   const auto here = position (Vec3 (25, 0, 20));
