@@ -361,11 +361,11 @@ class Studio:
     valves = block + rattles * (.51 if bike else .42)
     return exhaust, valves
 
-  def caddy(self, at, orbit, brake, stop, leave):
+  def caddy(self, at, orbit, brake, stop, leave, angles=()):
     # The opening tracks at ~11 m/s. Pan the engine, exhaust and tyres
     # separately as we pass the left wheel and rise into the chase view.
     t = clock(stop + .63)
-    turn = t / orbit
+    turn = curve(t, *angles) if angles else t / orbit
     speed = curve(t, (brake, 1), (stop - .4, .21), (stop, 0))
     rpm = curve(t, (0, 1820), (.9, 2250), (orbit * .52, 2480),
                 (orbit, 2360), (brake, 2270), (stop - .5, 930),
@@ -425,13 +425,19 @@ class Studio:
     for i, note in enumerate((71, 76, 80, 83)):
       self.tine(at + .103 * i, note, .032, (-1) ** i * i * .24)
 
-  def bike(self, at, duration, rolling, views, join):
+  def bike(self, at, duration, rolling, views, join, gain=.049, throttle=None):
     # Keep one firing clock across cuts. Bring the rider close on the
     # reverse angle and let the motor vanish in the final aerial.
     t = clock(duration)
     presence = curve(t, *((s, gain) for s, gain, _ in views))
     pan = curve(t, *((s, side) for s, _, side in views))
     motion = t + 6.38 if rolling else t - join
+    if throttle:
+      # Match the wide turn to the actual hold, release and new target.
+      # The bike coasts down to a quarter of its speed in the grass.
+      drag, lift, roll = throttle
+      motion = curve(t, (join - 1, -1), (join, 0), (drag, 4.41),
+                     (lift, 9.07), (roll, 10.1), (roll + 12, 22.1))
     # A short throttle lift in the bend, then back on as the player
     # drags away from the lane. Times relative to leaving the sign.
     rpm = curve(motion, (0, 2130), (.42, 3310), (1.38, 5560),
@@ -441,13 +447,20 @@ class Studio:
                 (17.2, 4890), (19.16, 7530), (20.6, 6610))
     if not rolling:
       rpm += 891 * np.exp(-((t - .31) / .16) ** 2)
+    if throttle:
+      rpm *= curve(motion, (8.94, 1), (9.5, .82), (10.4, .49),
+                   (10.93, .77), (12.27, 1))
     pipe, valves = self.engine(t, rpm, True)
     shake = gate(t, .35, .44) * (.79 + .15 * self.drift(t, 2))
     shake *= curve(motion, (-.26, .61), (.57, 1))
+    if throttle:
+      shake *= curve(motion, (9.07, 1), (9.36, .53), (10.25, .6), (10.68, 1))
+      self.grit(at + drag + .51, .92, 83, 960, 5730, .011, -.34)
+      self.grit(at + lift + .16, 1.26, 132, 570, 3760, .015, .27)
     for shift in (1.48, 5.61):
       shake *= 1 - .51 * np.exp(-((motion - shift) / .088) ** 2)
     engine = pipe + .87 * valves * np.minimum(1, presence * 1.15)
-    self.put(at, engine * shake * presence, .049, pan, .28)
+    self.put(at, engine * shake * presence, gain, pan, .28)
     for side in (-1, 1):
       air = self.noise(t, 86, 540) + .54 * self.noise(t, 460, 2430)
       air *= .65 + .22 * self.drift(t, 6) + .13 * self.drift(t, 1)
@@ -514,15 +527,21 @@ class Studio:
     if answer:
       self.tine(at + .023, 83, .029, .11)
 
-  def camp(self, at, length, pan=None):
+  def camp(self, at, length, pan=None, serve=None):
     t = clock(length)
     flame = self.noise(t, 87, 425) * (.8 + .44 * self.drift(t, 7))
     air = self.noise(t, 840, 3920) * (.5 + .31 * self.drift(t, 27))
     sizzle = self.noise(t, 3160, 9840)
     close = np.zeros_like(t)
     if pan is not None:
-      close = curve(t, (pan - .32, 0), (pan + .22, 1))
-      close *= curve(t, (length - .9, 1), (length - .32, 0))
+      if serve is None:
+        close = curve(t, (pan - .32, 0), (pan + .22, 1))
+        close *= curve(t, (length - .9, 1), (length - .32, 0))
+      else:
+        # Follow the push down to the frying pan. Cut the sizzle away
+        # as we come back up to face level, leaving the wood crackling.
+        close = curve(t, (pan, 0), (pan + .26, .37), (pan + 1, 1))
+        close *= curve(t, (serve - .28, 1), (serve + .17, 0))
     sizzle *= .19 + close * (.59 + .22 * self.drift(t, 14))
     fire = (flame + air + sizzle) * (.85 + .25 * self.drift(t, 2.8))
     self.put(at, fire * gate(t, .35, .47), .0098, .26, .21)

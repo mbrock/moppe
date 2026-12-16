@@ -1,0 +1,326 @@
+# The second trip. Keep the gestures and the road in real time.
+game = ["--seed", "129", "--world-size", "80", "--terrain-resolution", "4096",
+        "--render-scale", "0.85"]
+env = { WEATHER = "clear" }
+brand = true
+score = "homeward"
+
+# Through the windshield glow, around the car and up into the same
+# camera the player controls. Continue on foot, past the last rail.
+[take.crossing]
+scene = "cruise"
+clock = 17.83
+seconds = 39
+control_window = "640x360"
+control = [
+  "wait 17.5", "point 320 133", "glide 285 116 .4 264 113 .35",
+  "wait 1.03", "glide 271 119 .2 298 124 .4", "wait .67",
+  "glide 320 152 .31 329 197 .36", "wait 1.13", "click 329 197",
+  "wait 2.98", "glide 320 188 .36", "wait .95", "click 320 188",
+  "wait .46", "glide 349 137 .29 384 73 .33 402 58 .2", "wait .52",
+  "click 402 58", "wait 1.06", "glide 384 92 .4 371 122 .35",
+  "wait .65", "tap Q", "wait 1.75", "glide 330 138 .4 285 131 .55",
+  "wait 1.25", "glide 324 128 .5 373 113 .39 386 99 .29",
+]
+[take.crossing.env]
+GI = "trace"
+CRUISE_MACHINE = "caddy"
+CRUISE_PEDALS = "1"
+DEMO_SEGMENT = "56:256"
+CRUISE_INTRO = "13.333"
+WEATHER = "mist"
+DAY = "0"
+
+# The pickup comes from the same ray and dial as in the game. Take the
+# cursor from there to the pack, then to the two actions along the bottom.
+[take.kindle]
+scene = "point"
+clock = 17.83
+seconds = 21
+wide_control = [
+  "wait 5.57", "point 601 161", "glide 545 190 .37 493 258 .36",
+  "wait .42", "click 493 258", "wait .55",
+  "glide 452 268 .3 397 294 .36", "wait .52", "click 397 294",
+  "wait .56", "glide 425 286 .34", "wait .62", "click 425 286",
+  "wait 1.46", "glide 398 388 .4 439 466 .37 475 481 .23",
+  "wait .62", "click 475 481", "wait 2.55",
+  "glide 457 482 .3", "wait .93", "click 457 482",
+  "wait 3.74", "click 457 482",
+]
+tall_control = [
+  "wait 5.57", "point 216 120", "glide 241 229 .37 234 367 .36",
+  "wait .42", "click 234 367", "wait .55",
+  "glide 175 380 .3 123 408 .36", "wait .52", "click 123 408",
+  "wait .56", "glide 153 398 .34", "wait .62", "click 153 398",
+  "wait 1.46", "glide 127 552 .4 172 677 .37 228 708 .23",
+  "wait .62", "click 228 708", "wait 2.55",
+  "glide 203 708 .3", "wait .93", "click 203 708",
+  "wait 3.74", "click 203 708",
+]
+[take.kindle.env]
+GI = "trace"
+REEL_NEAR = "69015,17398"
+REEL_CUES = "3"
+WEATHER = "mist"
+DAY = "0"
+
+[take.supper]
+scene = "pan"
+clock = 17.90
+seconds = 22
+[take.supper.env]
+GI = "trace"
+REEL_NEAR = "69015,17398"
+WEATHER = "mist"
+HUD = "none"
+
+# Walk to the clearing. Pick the pine, browse for a second trunk, then
+# wait to read the span before committing. Follow the cloth to Lie down.
+[take.sling]
+scene = "camp"
+seconds = 13
+clock = 17.77
+wide_control = [
+  "wait .1", "down W", "wait 1.85", "up W", "wait .44",
+  "point 458 237", "glide 513 180 .36 568 110 .39 584 86 .18",
+  "wait .59", "click 584 86", "wait .42",
+  "glide 618 134 .27 601 161 .25", "wait .55", "click 601 161",
+  "wait .68", "glide 536 129 .39 440 132 .5 395 109 .39 379 88 .24",
+  "wait 1.38", "click 379 88", "wait .66",
+  "glide 392 155 .45 423 206 .47 472 235 .34",
+  "wait .35", "click 472 235", "wait .36",
+  "glide 554 213 .36 601 161 .31", "wait .37", "click 601 161",
+]
+tall_control = [
+  "wait .1", "down W", "wait 1.85", "up W", "wait .44",
+  "point 185 337", "glide 263 256 .36 341 157 .39 364 122 .18",
+  "wait .59", "click 364 122", "wait .42",
+  "glide 317 111 .27 216 120 .25", "wait .55", "click 216 120",
+  "wait .68", "glide 205 187 .39 157 188 .5 95 155 .39 72 125 .24",
+  "wait 1.38", "click 72 125", "wait .66",
+  "glide 91 220 .45 135 293 .47 205 334 .34",
+  "wait .35", "click 205 334", "wait .36",
+  "glide 242 222 .36 216 120 .31", "wait .37", "click 216 120",
+]
+[take.sling.env]
+GI = "trace"
+POINT = "1"
+WALK_START_ONLY = "1"
+WALK_CAMERA = "chase"
+WEATHER = "mist"
+
+[take.sleep]
+scene = "dawn"
+start = 15
+seconds = 24
+clock = 17.42
+env = { GI = "trace", HUD = "none" }
+
+[take.firstlight]
+scene = "opening"
+seconds = 16
+clock = 1.55
+[take.firstlight.env]
+OPENING = "film/on-the-lake.shots"
+OPENING_TIME_LAPSE = "1"
+HUD = "none"
+DAY = "0.93"
+
+[take.light]
+scene = "opening"
+seconds = 20
+clock = 17.12
+[take.light.env]
+OPENING = "film/adventure.shots"
+HUD = "none"
+DAY = "0"
+WEATHER = "fair"
+
+[take.cast]
+scene = "fish"
+seconds = 22
+clock = 7.59
+wide_control = [
+  "wait .12", "down S", "wait 3.25", "up S", "scroll 480 270 -4",
+  "wait 1.48", "point 386 304", "glide 411 221 .41 558 132 .67 521 96 .35",
+  "wait .73", "click 521 96", "wait .58",
+  "glide 594 135 .36 601 161 .24", "wait .59", "click 601 161",
+  "wait .2", "glide 661 183 .37 703 216 .31",
+  "orbit 345 -73 7.1 7.6",
+]
+tall_control = [
+  "wait .12", "down S", "wait 3.25", "up S", "scroll 216 384 -4",
+  "wait 1.48", "point 82 432", "glide 118 314 .41 327 188 .67 274 137 .35",
+  "wait .73", "click 274 137", "wait .58",
+  "glide 244 139 .36 216 120 .24", "wait .59", "click 216 120",
+  "wait .2", "glide 308 176 .37 383 219 .31",
+  # Stay behind the angler so the phone keeps both banks and the rod.
+  "orbit 86 -85 7.6 7.6",
+]
+[take.cast.env]
+GI = "trace"
+POINT = "1"
+WALK_START_ONLY = "1"
+WALK_CAMERA = "chase"
+DAY = "0"
+REEL_NEAR = "51628,42695"
+
+[take.cork]
+seconds = 24
+clock = 15.5
+env = { HUD = "none", STORY_TAKE = "alternate" }
+
+[take.saddle]
+scene = "point"
+clock = 7.24
+seconds = 16
+env = { GI = "trace", REEL_NEAR = "47469,44063" }
+
+# Pick Aspkrog. Once on the road, take over by holding the button and
+# tracing one long turn, release and point back at the asphalt.
+[take.verge]
+scene = "post"
+seconds = 24
+clock = 15.9
+env = { GI = "trace" }
+wide_control = [
+  "wait 2.1", "point 478 233", "glide 564 203 .47 630 195 .34",
+  "wait .54", "glide 638 241 .34", "wait .74", "click 638 241",
+  "wait .79", "glide 594 259 .29 559 295 .31", "wait .75", "click 559 295",
+  "wait .88", "glide 516 229 .54 487 159 .41", "wait 1.26",
+  "glide 541 151 .52 585 163 .39", "wait .55", "press 585 163",
+  """glide 563 153 .4 517 139 .35 483 133 .3 423 134 .3 380 143 .4 \
+     391 145 .46 438 141 .45 536 141 .35 553 146 .4 518 137 .4 483 142 .36""",
+  "wait .36", "release 483 142", "glide 428 130 .24 353 141 .28",
+  "wait .15", "click 353 141", "wait 2.45", "glide 421 210 .48 505 294 .37",
+  "wait .72", "click 505 294", "wait 3.28", "glide 480 283 .4",
+  "wait .65", "click 480 283",
+]
+tall_control = [
+  "wait 2.1", "point 213 333", "glide 171 189 .47 151 167 .34",
+  "wait .54", "glide 167 215 .34", "wait .74", "click 167 215",
+  "wait .79", "glide 192 245 .29 158 280 .31", "wait .75", "click 158 280",
+  "wait .88", "glide 268 295 .54 226 226 .41", "wait 1.26",
+  "glide 303 215 .52 365 232 .39", "wait .55", "press 365 232",
+  """glide 334 218 .4 269 198 .35 220 189 .3 135 191 .3 74 203 .4 \
+     89 206 .46 156 201 .45 296 201 .35 320 208 .4 270 195 .4 220 202 .36""",
+  "wait .36", "release 220 202", "glide 142 184 .24 35 201 .28",
+  "wait .15", "click 35 201", "wait 2.45", "glide 132 299 .48 252 418 .37",
+  "wait .72", "click 252 418", "wait 3.28", "glide 216 402 .4",
+  "wait .65", "click 216 402",
+]
+
+[take.postcard]
+seconds = 41
+clock = 15.9
+env = { HUD = "none" }
+
+[take.alpine]
+scene = "cruise"
+clock = 15.85
+seconds = 13
+[take.alpine.env]
+HUD = "none"
+CRUISE_MACHINE = "bike"
+DEMO_SEGMENT = "157:36"
+CRUISE_INTRO = "10"
+DAY = "0"
+
+[take.highroad]
+scene = "cruise"
+clock = 16.25
+seconds = 13
+[take.highroad.env]
+HUD = "none"
+CRUISE_MACHINE = "bike"
+DEMO_SEGMENT = "165:18"
+CRUISE_INTRO = "9"
+DAY = "0"
+
+[take.snow]
+scene = "ski"
+clock = 8.15
+seconds = 14
+env = { HUD = "none", DAY = "0" }
+
+[take.mist]
+scene = "postcard"
+seconds = 31
+clock = 18.17
+env = { GI = "trace", WEATHER = "mist", DAY = "0", HUD = "none" }
+
+# 63 bars. Keep the drive, the tree selection and first light unbroken.
+[cut.journey]
+title = "The long way home · second trip"
+shots = [
+  ["crossing", 4, 32],
+  ["kindle", 0.4, 15.6667],
+  ["supper", 12.2333, 2.3333],
+  ["supper", 19, 3.0],
+  ["sling", 1.70, 11],
+  ["sleep", 4.6667, 6.9],
+  ["sleep", 13.5667, 3.7667],
+  ["firstlight", 4.5, 10.6667],
+  ["sleep", 18.5667, 3.3333],
+  ["light", 12.2, 3.3333],
+  ["cast", 4.3667, 16],
+  ["cork", 9.3667, 12],
+  ["saddle", 7.3333, 5.3333],
+  ["verge", 0.3667, 18.6667],
+  ["postcard", 12.9, 3.3333],
+  ["alpine", 7.8, 3.3333],
+  ["highroad", 7.9, 3.3333],
+  ["snow", 6.54, 4],
+  ["mist", 25.4333, 4],
+  ["postcard", 33.5333, 6],
+]
+
+# A 24-bar companion for a short post.
+[cut.ride]
+title = "One night out · second trip"
+shots = [
+  ["crossing", 4, 7.3333],
+  ["crossing", 16.6667, 6.6667],
+  ["crossing", 25.1667, 5.3333],
+  ["kindle", 1.4, 4],
+  ["kindle", 10.3667, 3.3333],
+  ["supper", 12.2333, 2.3333],
+  ["sling", 6.9, 3.3333],
+  ["sleep", 4.8, 3.3333],
+  ["firstlight", 7.16, 5.3333],
+  ["sleep", 18.6333, 2.6667],
+  ["cork", 16, 2.6667],
+  ["cork", 18.8, 2.5667],
+  ["saddle", 8.33, 2.4333],
+  ["verge", 9.2, 3.3333],
+  ["alpine", 7.9, 2.6667],
+  ["mist", 25.4333, 2.6667],
+  ["postcard", 34.8, 4],
+]
+
+# 36 bars. Keep the whole opening move for the three names, then let
+# the last action of each scene answer the previous one.
+[cut.utflykt]
+title = "En natt på vägen"
+end_title = true
+shots = [
+  ["crossing", 4, 29.3333],
+  ["kindle", 1.4, 4],
+  ["kindle", 9.3, 5.3333],
+  ["supper", 12.2333, 2],
+  ["supper", 19, 2],
+  ["sling", 7.3667, 5.3333],
+  ["sleep", 4.6667, 4],
+  ["sleep", 13.5667, 2.6667],
+  ["firstlight", 5.8333, 8],
+  ["sleep", 18.5667, 2.6667],
+  ["cork", 10.3, 2.6667],
+  ["cork", 13.2333, 2.7667],
+  ["cork", 18.8, 2.5667],
+  ["saddle", 7.9667, 4],
+  ["verge", 11.1333, 4],
+  ["alpine", 7.8667, 2.6667],
+  ["snow", 6.5333, 2.6667],
+  ["mist", 25.4333, 4],
+  ["postcard", 34.2, 5.3333],
+]

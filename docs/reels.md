@@ -1,5 +1,14 @@
 # Editing a gameplay reel
 
+[The second trip](../film/homeward.toml) opens with 32 seconds of
+continuous play. Follow the Caddy across the bridge, step out and walk
+into the woods. The long cut runs 2 minutes 48 seconds. It gives the
+player time to light the fire, choose two trees, fish at sunrise and
+steer off the road. The 64-second cut keeps the same night and morning
+in a shorter ride. **En natt på vägen** (`utflykt`) is a 96-second edit
+with space for [opening credits](#opening-credits-and-phone-copies).
+Each has separate landscape and portrait cameras.
+
 [The road trip](../film/road.toml) has two cuts. **One night out** is a
 64-second ride. **The long way home** spends 136 seconds with the driver.
 The first 27 seconds are one take, from the Caddy's headlights through
@@ -30,7 +39,24 @@ done
 tools/reel film/adventure.toml --review
 ```
 
-For the road trip, run
+For the second trip, run
+
+```sh
+uv run film/road-score.py --book film/homeward.toml
+for cut in ride journey utflykt; do
+  tools/reel film/homeward.toml --cut "$cut" --sheet \
+    --audio "build/homeward/$cut.wav" || break
+  tools/reel film/homeward.toml --cut "$cut" --check || break
+done
+tools/reel film/homeward.toml --review
+tools/reel-feedback film/homeward.toml
+```
+
+The last command opens the [commentary player](#talk-over-a-cut).
+For a separate working copy, pass the same `--work DIR` to the score,
+editor and player, and take the WAVs from that directory.
+
+For the first road trip, run
 
 ```sh
 uv run film/road-score.py
@@ -41,13 +67,15 @@ done
 tools/reel film/road.toml --review
 ```
 
-The [road score](../film/road-score.py) writes two stereo 48 kHz WAVs.
-At 90 bpm a beat is 20 frames. The ride has 24 bars and the journey
-has 51. The score reads the edits and the input scripts. A change to a
-trim can move a gear change, click or splash. Re-render the WAV and use
-`--rescore` to replace the sound alone. To hear just the instruments or
-the effects, add `--cut journey --layer music` or `--layer effects` to
-the score command. The effects, engines and instruments are synthesized.
+The [road score](../film/road-score.py) writes a stereo 48 kHz WAV per cut.
+At 90 bpm a beat is 20 frames. Each ride has 24 bars. The first journey
+has 51 bars and the second has 63. The outing has 36 bars. The score
+reads the edits and input scripts. Changing a trim can move a gear
+change, click or splash.
+Re-render the WAV and use `--rescore` to replace the sound alone.
+To hear just the instruments or the effects, add
+`--cut journey --layer music` or `--layer effects` to the score command.
+The effects, engines and instruments are synthesized.
 
 Open `build/adventure/review.html` in a browser. It works offline beside
 the MP4s, as does `build/road/review.html`. Pick a cut, play both views
@@ -56,13 +84,76 @@ framing. The numbers jump to shots. Space toggles playback and the arrow
 keys step one frame. The readout shows the source take and time, including
 any speed change. Regenerate the page after changing the edit.
 
-The MP4s and JPEG contact sheets live under `build/adventure/`. Each layout
-is recorded separately. The wide window is 960 × 540 points and renders to
+Each work folder holds its MP4s and JPEG contact sheets. The game records
+each layout separately. The wide window is 960 × 540 points and renders to
 1920 × 1080 pixels. The phone window is 432 × 768 points and renders to
 864 × 1536. Both use a 30 fps clock, H.264 with 4:2:0 colour, BT.709,
 a 16 Mbit/s video cap, stereo AAC at 48 kHz and a front-loaded MP4 index.
 Check the files on the intended device before posting. The phone framing
 uses a desktop window and scripted pointer events, without touch overlays.
+
+## Opening credits and phone copies
+
+Write the credits in a local file such as `build/homeward/credits.toml`.
+Keep personal names out of the checked-in shot list. Each block gives
+the start and end on the **edited film**, in seconds. Position is a
+fraction of the frame height, measured from the top. This leaves room
+for the car to move from the horizon towards the bottom of the frame.
+
+```toml
+[[credit]]
+start = 0.53
+end = 4.49
+position = 0.758
+role = "Exekutiv producent"
+name = "Anna Lind"
+
+[[credit]]
+start = 8.78
+end = 13.31
+position = 0.204
+role = "Buggjägare och kaoschef"
+name = "Kim Berg"
+```
+
+Generate a transparent layer at the intended size with
+[reel-titles](../tools/reel-titles). It uses uv, Pillow and the road-sign
+fonts. This example replaces the portrait edit with the credited version
+and leaves the captured takes alone.
+
+```sh
+tools/reel-titles build/homeward/credits.toml build/homeward/credits.mov \
+  --layout tall
+tools/reel film/homeward.toml --cut utflykt --layout tall --edit-only \
+  --titles build/homeward/credits.mov --audio build/homeward/utflykt.wav
+tools/reel film/homeward.toml --cut utflykt --layout tall --check
+tools/reel film/homeward.toml --cut utflykt --layout tall --share-mb 24
+```
+
+The last command makes `build/homeward/utflykt-tall-24MB.mp4` from
+the finished film. If the film is larger than the requested decimal
+megabytes, two H.264 passes allocate bits across the edit at 720 × 1280
+(or 1280 × 720 for landscape) and copy the AAC track. The full-size
+movie stays beside it. A smaller source passes through unchanged.
+Nothing is uploaded.
+
+To keep a public cut separate, write a second credits file with only the
+names to show. On macOS or Linux, start in a fresh work folder and link
+just the uncredited takes. The same sound mix can serve both.
+
+```sh
+mkdir -p build/public
+ln -s ../homeward/tall build/public/tall
+tools/reel-titles build/public/credits.toml build/public/start.mov --layout tall
+tools/reel film/homeward.toml --cut utflykt --work build/public --layout tall \
+  --edit-only --titles build/public/start.mov --audio build/homeward/utflykt.wav
+tools/reel film/homeward.toml --cut utflykt --work build/public --layout tall \
+  --check
+```
+
+Check the opening and end credits in `build/public/utflykt-tall.mp4`
+and share just that file. Keep the credits files, takes and feedback
+recordings local.
 
 ## Iterate on one moment
 
@@ -129,6 +220,8 @@ seconds, and an optional positive integer speed. For example
 `["dawn", 22.75, 2.4, 2]` takes every second frame for 72 output frames.
 The editor rounds to the nearest frame and rejects overruns before capture.
 Keep the final shot long enough for the fading wordmark, or omit `brand`.
+With `brand = true`, set `end_title = true` on a cut to fade its short
+`title` in under the wordmark. Keep it to one line in both layouts.
 
 A take defaults to the [recording scene](../tools/record) of the same
 name. Its optional `start` skips simulation time before frame zero. The
@@ -162,6 +255,13 @@ control = [
   "release 284 140", "wait 1",
 ]
 ```
+
+In point mode, `"orbit 345 -73 7.1 7.6"` holds the right button at
+the current mark, moves the mouse by 345 points horizontally and
+−73 vertically and rolls the wheel in 7.1 ticks over 7.6 seconds.
+The motion eases in and out. The camera reads relative motion, so
+the turn is the same in portrait. Use zero ticks to just turn, or
+zero movement on both axes to just zoom.
 
 ## Directing a road trip
 

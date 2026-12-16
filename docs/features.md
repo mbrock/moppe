@@ -591,6 +591,11 @@ build, test, and change the code; read this when working on a feature.
   pose: shot shot-NNN eye X Y Z heading H pitch P fov F clock T sun S`),
   gathered in the run directory's `shots.txt`; on the Xbox,
   `tools/xbox-control send 'tap P'` then `log` reads it back.
+- For [edited films and spoken feedback](reels.md), `tools/reel` makes
+  paired landscape and portrait edits from recorded play. Use
+  `tools/reel-titles` for opening credits and `tools/reel-feedback`
+  to talk over the film while watching it. The player can slow and
+  hold the picture through a long comment and saves the original audio.
 - Videos: `tools/record OUTPUT.mp4 [SCENE] [OPTIONS]` records the game
   to an H.264 MP4 -- `tools/record /tmp/camp.mp4 camp` is the camp at dusk
   through to morning. Scenes are `play` (the default: on foot at the

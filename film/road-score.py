@@ -3,11 +3,14 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy>=2", "scipy>=1.13"]
 # ///
-"""Original score and foley for road.toml. Run uv run film/road-score.py.
+"""Original score and foley. Run uv run film/road-score.py for road.toml
+or uv run film/road-score.py --book film/homeward.toml for the second trip.
 
 Each bar spans 80 frames at 30 fps. The shorter arrangement visits the
 same places as the longer one. Both use cues inside the original takes
 for sound effects, so trims and speed changes carry the sounds with them.
+Keep score = "homeward" when copying that book to a new name. Re-render
+after trimming with --book PATH --work DIR [--cut ride|journey|utflykt].
 """
 import argparse
 from dataclasses import dataclass
@@ -39,9 +42,11 @@ CHORDS = {
 
 
 class Score(Studio):
-  def __init__(self, length, extended):
+  def __init__(self, length, extended, homeward=False, outing=False):
     super().__init__(length, 129)
     self.extended = extended
+    self.homeward = homeward
+    self.outing = outing
     self.bar = 0
 
   def now(self, beats=0):
@@ -139,7 +144,7 @@ class Score(Studio):
     self.phrase([(1.5, 68, 2.8, .83), (3.0, 71, 2.4, .58),
                  (3.5, 66, 2.8, .72), (6.0, 64, 2.0, 1)], .095, 'glass')
     self.phrase([(.83, 49, 4, .56), (.92, 59, 4, .58)], .073)
-    if self.extended:
+    if self.extended or self.outing:
       self.phrase([(8, 61, 2.5, 1), (10.53, 64, 1, .61),
                    (11.52, 71, 1, .89), (12, 68, 3, 1),
                    (15.46, 66, 3, .67)], .071)
@@ -151,7 +156,7 @@ class Score(Studio):
     self.phrase([(0, 68, 1.43, 1), (1.5, 71, .44, .82),
                  (2, 66, 2.31, .97), (4.52, 64, 1.21, .93),
                  (6, 61, 1.85, .79)], .07, 'reed')
-    if self.extended:
+    if self.extended or self.outing:
       self.phrase([(8, 64, 2, .8), (9.5, 68, 1.6, .9),
                    (11.5, 71, .54, .77), (12, 73, 2, 1),
                    (14.5, 71, .83, .78), (15, 66, 2, .85),
@@ -162,6 +167,11 @@ class Score(Studio):
       self.landscape('cab', [8, 8, 5], [8, 7, 4], [7, 8, 3], 'mist')
 
   def clearing(self):
+    if self.homeward:
+      # The last footfalls in the grass, after the latch and scan.
+      self.nylon(self.now(.5), 54, 2.2, .039, .36)
+      self.nylon(self.now(2), 59, 1.6, .031, -.26)
+      self.landscape('b', [3], [0], [0], 'mist')
     if self.extended:
       self.phrase([(1.5, 66, 1, .7), (2, 68, 1.71, 1), (4, 64, 3, .9),
                    (7.5, 61, 1.5, .76), (8, 64, 2, .8),
@@ -172,18 +182,51 @@ class Score(Studio):
                  (3.55, 66, 3.2, .87), (6.51, 64, 1.4, .74),
                  (8.53, 61, 2, .91), (10, 59, 1, .77),
                  (12, 64, 3, .83)], .075)
-    if self.extended:
+    if self.homeward:
+      self.landscape('egca', [5, 4, 4, 5], [5, 4, 3, 4],
+                     [2, 0, 0, 0], 'fire')
+    elif self.extended:
       self.landscape('egcaf', [5, 4, 4, 5, 4], [5, 4, 4, 5, 3],
                      [2, 0, 0, 2, 0], 'fire')
-      self.phrase([(0, 56, 2.8, .8), (3, 59, 1, .78), (4, 61, 3, .87),
-                   (7.51, 64, 2, .61), (10, 61, 2, .67),
-                   (12, 59, 3.36, .75), (16, 54, 3.48, .92)], .067)
-      self.landscape('cafeb', [4, 6, 5, 4, 3], [4, 3, 4, 3, 2],
-                     [0, 0, 0, 0, 0], 'fire')
     else:
       self.landscape('egca', [5, 4, 5, 4], [4, 3, 4, 3], [0, 0, 3, 0], 'fire')
-    self.phrase([(.12, 76, 2.3, .6)], .045, 'glass')
-    self.landscape('ab', [.4, .9], [0, 0], [0, 0], 'stars')
+
+  def night(self):
+    if self.extended:
+      # The line drops an octave as the second strap goes up.
+      self.phrase([(0, 56, 2.8, .8), (3, 59, 1, .78), (4, 61, 3, .87),
+                   (7.51, 64, 2, .61), (10, 61, 2, .67),
+                   (12, 59, 3.36, .75), (16, 54, 3.48, .92)],
+                  .065 if self.homeward else .067)
+    if not self.homeward:
+      if self.extended:
+        self.landscape('cafeb', [4, 6, 5, 4, 3], [4, 3, 4, 3, 2],
+                       [0] * 5, 'fire')
+      self.phrase([(.12, 76, 2.3, .6)], .045, 'glass')
+      self.landscape('ab', [.4, .9], [0, 0], [0, 0], 'stars')
+    elif self.outing:
+      # On the last note the hammock takes the weight. A quiet bar
+      # under the treetops lets the morning come in from a distance.
+      self.phrase([(0, 56, 2.8, .66), (3.5, 59, 2.8, .7),
+                   (4, 61, 3.2, .87), (8, 64, 3.7, .66)], .065)
+      self.landscape('caf', [4, 4, 3], [4, 3, 2], [0, 0, 0], 'fire')
+      self.phrase([(1, 76, 3.7, .51)], .054, 'glass')
+      self.landscape('a', [2.4], [1.4], [0], 'stars')
+      self.bar += 1
+      self.landscape('b', [2.7], [0], [0], 'stars')
+    elif self.extended:
+      # Leave two whole bars to the crickets before the first light.
+      self.landscape('cafe', [4, 5, 4, 3], [4, 3, 3, 2], [0] * 4, 'fire')
+      self.phrase([(1, 76, 3, .61), (3.53, 71, 3.8, .4)], .042, 'glass')
+      self.landscape('fb', [2.4, .91], [1.4, 0], [0, 0], 'stars')
+      self.bar += 2
+      self.phrase([(2.5, 59, 5, .61), (4, 64, 3, .71),
+                   (6, 66, 2, .45)], .051)
+      self.landscape('ab', [.8, 3.7], [0, 2], [0, 0], 'stars')
+    else:
+      self.landscape('f', [3], [2], [0], 'fire')
+      self.phrase([(.12, 76, 2.3, .56)], .045, 'glass')
+      self.landscape('ab', [.6, .9], [0, 0], [0, 0], 'stars')
 
   def sunrise(self):
     self.lift(2.2, 76, .073)
@@ -197,6 +240,11 @@ class Score(Studio):
     if self.extended:
       self.landscape('egaefb', [8, 7, 6, 6, 6, 7], [7, 6, 5, 5, 5, 6],
                      [0, 2, 3, 4, 3, 3], 'sun')
+      if self.homeward:
+        # Give the line and float the foreground at the lake.
+        self.phrase([(1.52, 71, 2, .72), (3.5, 68, 3, .61),
+                     (7, 66, 2, .67), (9.5, 64, 2, .76)], .062)
+        self.landscape('eab', [5, 4, 4], [4, 2, 3], [0, 0, 0], 'sun')
       self.phrase([(0, 64, 2.3, 1), (2.03, 68, .73, .72),
                    (3.47, 71, 1.5, .9), (5, 68, .81, .78),
                    (6, 64, 2, .77), (8, 61, 3.2, .9),
@@ -206,6 +254,23 @@ class Score(Studio):
     else:
       self.landscape('egafb', [8, 6, 5, 5, 7], [7, 6, 4, 5, 6],
                      [0, 2, 3, 0, 5], 'sun')
+      if self.outing:
+        # A two-bar answer on the catch, into the motorbike.
+        self.phrase([(.06, 71, 2, .8), (1.61, 76, 2, .93),
+                     (4, 68, 2.4, .61), (6.35, 66, 1.7, .72)], .074, 'glass')
+        self.landscape('eb', [6, 8], [5, 8], [3, 7], 'sun')
+
+  def mounting(self):
+    # Answer the first four notes from the Caddy on the bike. Hold
+    # back at the sign, then let the kick come in with the throttle.
+    self.lift(2.4, 71, .052)
+    self.phrase([(0, 68, 2.4, .93), (3, 71, 1.1, .71),
+                 (4, 66, 3.2, .82), (7.5, 64, 3.2, .78)], .072, 'glass')
+    self.landscape('cga', [7, 7, 6], [7, 8, 6], [7, 8, 6], 'mist')
+    self.phrase([(0, 61, 2.4, .81), (3.5, 64, .5, .66),
+                 (4, 68, 2, .93), (6.52, 71, .72, .82),
+                 (8, 66, 3.4, .86)], .072, 'reed')
+    self.landscape('aeb', [5, 7, 8], [4, 7, 8], [0, 7, 8], 'race')
 
   def trails(self):
     self.lift(3, 68, .079)
@@ -217,7 +282,9 @@ class Score(Studio):
             (14, 66, 1.72, .82)]
     self.phrase(hook, .081, 'reed')
     self.phrase(hook[::2], .064, 'glass', 12)
-    self.landscape('caeb', [8, 8, 8, 8], [8, 9, 8, 9], [9, 9, 9, 9], 'race')
+    short = self.homeward and not (self.extended or self.outing)
+    self.landscape('caeb', [8, 8, 8, 8], [8, 9, 8, 9],
+                   [9, 9, 9, 5 if short else 9], 'race')
     if self.extended:
       self.phrase([(0, 64, 2, .87), (1.51, 68, 1, .72),
                    (2.49, 71, 1.32, .94), (4, 76, 2.3, 1),
@@ -227,19 +294,52 @@ class Score(Studio):
                    (16, 68, 3.3, 1)], .081, 'glass')
       self.landscape('cgabe', [8, 8, 9, 8, 8], [9, 9, 8, 7, 8],
                      [9, 9, 10, 9, 7], 'race')
-    self.phrase([(0, 64, 1.39, .87), (1.5, 68, .46, .81),
-                 (2, 71, 2.5, 1), (4.62, 66, 2, .77),
-                 (7.51, 59, 2, .67), (8, 64, 4, .87)], .088, 'glass')
+    last = [(0, 64, 1.39, .87), (1.5, 68, .46, .81),
+            (2, 71, 2.5, 1), (4.62, 66, 2, .77),
+            (7.51, 59, 2, .67), (8, 64, 4, .87)]
+    self.phrase([(0, 64, 4, .87)] if short else last, .088, 'glass')
     # A quiet answer from the camp strings just as the title settles.
+    resolve = self.now(0 if short else 8)
     for i, note in enumerate((47, 52, 59, 68, 71)):
-      self.nylon(self.now(8) + .039 * i, note, 2.4, .034, .21 * (i - 2))
-    self.landscape('abe', [8, 7, 6], [8, 6, 6], [7, 4, 0], 'sun')
+      self.nylon(resolve + .039 * i, note, 2.4, .034, .21 * (i - 2))
+    if short:
+      self.landscape('e', [6], [6], [0], 'sun')
+    else:
+      self.landscape('abe', [8, 7, 6], [8, 6, 6], [7, 4, 0], 'sun')
 
   def play(self):
     self.headlights()
     self.clearing()
+    self.night()
     self.sunrise()
+    if self.homeward and self.extended:
+      self.mounting()
     self.trails()
+
+  def crossing(self, run):
+    # Keep one engine running even when we jump ahead within a drive.
+    # Carry the camera through a short crossfade at each picture cut.
+    shot = run[0]
+    intro = float(shot.take['env']['CRUISE_INTRO'])
+    start = shot.at(4)
+    brake, leave, _ = shot.inputs('click')[-3:]
+    angles = []
+    if len(run) > 1:
+      for clip in run:
+        angle = (clip.first - 4) / intro
+        edge = clip.end - start - min(.12, clip.length / 4)
+        angles.extend([(clip.start - start, angle),
+                       (edge, angle + clip.length * clip.stride / intro)])
+
+    def offset(source):
+      for clip in run:
+        time = clip.at(source)
+        if time <= clip.end:
+          return max(time, clip.start) - start
+      return run[-1].end - start
+
+    self.caddy(start, offset(4 + intro), offset(brake),
+               offset(brake + 2.78), offset(leave), angles)
 
   def motorbike(self, run):
     rolling = run[0].name != 'saddle'
@@ -267,31 +367,51 @@ class Score(Studio):
       views.extend([(a + cut, *focus[0]), (b - cut, *focus[1])])
     # In the long edit the bike waits at the sign before joining the
     # road. In the short one the cut goes straight into the bend.
-    join = next((shot.at(5.89) for shot in run if shot.name == 'verge'), start)
-    self.bike(start, run[-1].end - start, rolling, views, join - start)
+    join = start
+    throttle = None
+    for shot in run:
+      if shot.name == 'verge':
+        choose = shot.inputs('tap E') or shot.inputs('click')
+        join = shot.at(choose[1] + .09)
+        if self.homeward:
+          throttle = shot.throttle(start)
+        break
+    self.bike(start, run[-1].end - start, rolling, views, join - start,
+              gain=.057 if self.homeward else .049, throttle=throttle)
 
   def supper(self, run):
     # One uninterrupted fire. Let the pan come close as the shot
     # changes and recede again on the bite.
     end = run[-1].end
     start = pan = end
+    serve = None
     for shot in run:
       lit, fry = shot.fire()
       if shot.at(lit) < shot.end:
         start = min(start, max(shot.start, shot.at(lit)))
       if shot.at(fry) < shot.end:
         pan = min(pan, max(shot.start, shot.at(fry)))
+      if self.homeward and shot.scene == 'pan' and shot.at(19) < shot.end:
+        serve = max(shot.start, shot.at(19))
     if start < end:
-      self.camp(start, end - start, pan - start if pan < end else None)
+      self.camp(start, end - start, pan - start if pan < end else None,
+                serve - start if serve is not None else None)
 
   def effects(self, shots):
     self.rng = np.random.default_rng(1282)
     sunrise = BAR * (27 if self.extended else 12)
     stopped = 21.15 if self.extended else 14.48
-    self.wind(stopped - 2, sunrise - stopped + 4, .0057)
     night = 13 if self.extended else 7
+    morning = 32 if self.extended else 14
+    if self.homeward:
+      lake = next(s for s in shots if s.name == 'firstlight')
+      sunrise = lake.at(9.83)
+      stopped = 21.15 if self.extended or self.outing else 14
+      night = 21 if self.extended else 13 if self.outing else 8
+      morning = next(s.start for s in shots if s.name == 'saddle') - sunrise
+    self.wind(stopped - 2, sunrise - stopped + 4, .0057)
     self.crickets(sunrise - night, night - .75)
-    self.wind(sunrise, 32 if self.extended else 14, .0063)
+    self.wind(sunrise, morning, .0063)
     self.birds(sunrise + .18, -.67)
     self.birds(sunrise + 1.89, .78, .85)
     self.birds(sunrise + 4.73, -.52, 1.15)
@@ -303,27 +423,31 @@ class Score(Studio):
       self.supper(run)
     for run in sequences(shots, {'cast', 'cork'}):
       self.shore(run[0].start, run[-1].end - run[0].start)
+    cars = {s.name for s in shots if s.machine == 'caddy'}
+    for run in sequences(shots, cars):
+      self.crossing(run)
     for shot in shots:
       scene = shot.scene
       if scene == 'cruise' and shot.machine == 'caddy':
-        orbit = float(shot.take['env']['CRUISE_INTRO'])
-        # Optional earlier path clicks can come and go in the edit.
-        brake, leave, walk = shot.inputs('click')[-3:]
         # Two starts on the same road. Axle crossings and stops are
         # at different source times in the two recordings.
+        walk = shot.inputs('click')[-1]
         entry = 10.4 if shot.name == 'blue' else 16.22
-        end, stop = entry + 5.29, brake + 2.78
-        lead = 4
-        self.caddy(shot.at(lead), orbit / shot.stride,
-                   (brake - lead) / shot.stride, (stop - lead) / shot.stride,
-                   (leave - lead) / shot.stride)
-        shot.bed(entry, end, self.bridge)
+        shot.bed(entry, entry + 5.29, self.bridge)
         shot.bed(walk + .12, walk + 2.82, self.footsteps)
+        if self.homeward:
+          # Keep walking after the scan until the camera settles on
+          # the shoulder. The rustle recedes with the grass.
+          shot.bed(walk + 3, walk + 7.03, self.footsteps, .018)
+      decisions = []
+      if self.homeward and scene != 'cruise':
+        decisions = shot.inputs('click')[1:]
       for second, action in shot.controls:
         if action == 'tap Q':
           shot.cue(second, self.scan)
         elif action in ('click', 'tap E', 'tap Down', 'press'):
-          shot.cue(second, self.tick, action == 'tap E')
+          answer = action == 'tap E' or second in decisions
+          shot.cue(second, self.tick, answer)
       if scene == 'point':
         # point_staging.cc takes over until the backpack menu opens.
         cues = [1, 2.8, 3.8, 7.2, 7.38, 8.8, 9.9, 13, 15.5, 15.68]
@@ -348,12 +472,14 @@ class Score(Studio):
         shot.cue(19.39, self.fabric, .34, .021, .1)
         shot.cue(19.74, self.grit, .22, 24, 1560, 5590, .021, -.19)
       elif scene == 'camp':
+        # A fourth click may choose the finished bed.
+        _, strap, tree = shot.inputs('click')[:3]
         shot.bed(.12, 1.94, self.footsteps)
-        shot.bed(6.66, 7.89, self.footsteps)
-        shot.cue(4.45, self.fabric, .44, .016, .24)
-        shot.cue(5.51, self.tine, 76, .024, -.29)
-        shot.cue(7.94, self.fabric, .83, .029, .21)
-        shot.cue(8.22, self.thunk, 313, .031, -.28)
+        shot.bed(tree + .18, tree + 1.41, self.footsteps)
+        shot.cue(strap + .03, self.fabric, .44, .016, .24)
+        shot.cue(strap + 1.09, self.tine, 76, .024, -.29)
+        shot.cue(tree + 1.46, self.fabric, .83, .029, .21)
+        shot.cue(tree + 1.74, self.thunk, 313, .031, -.28)
       elif scene == 'dawn':
         shot.bed(10.1, 18.4, self.camp)
         shot.cue(19.33, self.thunk, 99, .049, -.21)
@@ -366,8 +492,15 @@ class Score(Studio):
         if shot.name == 'directions':
           shot.cue(5.84, self.fabric, .25, .026, .04)
       elif scene == 'fish':
-        shot.cue(2.07, self.fabric, .34, .031, -.21)
-        shot.cue(2.8, self.water, .42)
+        choose = shot.inputs('click')[1]
+        if self.homeward:
+          # Walk down to the bank before the rod swings forward.
+          shot.bed(choose + .11, choose + 2.02, self.footsteps)
+          shot.cue(choose + 2.02, self.fabric, .34, .031, -.21)
+          shot.cue(choose + 2.65, self.water, .52)
+        else:
+          shot.cue(choose + .35, self.fabric, .34, .031, -.21)
+          shot.cue(choose + 1.08, self.water, .42)
       elif scene == 'cork':
         shot.cue(15.96, self.water, .74)
         shot.cue(17.04, self.water, .45)
@@ -411,10 +544,24 @@ class Shot:
   def inputs(self, action):
     return [s for s, cmd in self.controls if cmd == action]
 
+  def throttle(self, origin):
+    # Only use a complete gesture. Ride cuts away before the release.
+    press = release = None
+    for when, action in self.controls:
+      if not self.start <= self.at(when) < self.end:
+        continue
+      if action == 'press':
+        press = when
+      elif action == 'release' and press is not None:
+        release = when
+      elif action == 'click' and release is not None:
+        return tuple(self.at(t) - origin for t in (press, release, when))
+
   def fire(self):
     if self.name == 'kindle':
       # Use the actual confirm events for lighting and setting the pan.
-      _, lit, pan, *_ = self.inputs('tap E')
+      choices = self.inputs('tap E') or self.inputs('click')[1:]
+      lit, pan = choices[1:3]
       return lit, pan + .07
     return 6.24, 8.12
 
@@ -450,8 +597,11 @@ def controls(book, name):
     verb, *params = cmd.split()
     if verb == 'wait':
       at += float(params[0])
-    else:
-      yield at, cmd if verb == 'tap' else verb
+    elif verb == 'tap':
+      yield at, cmd
+    elif verb in ('press', 'release', 'click') and 'right' not in params:
+      # Camera orbits do not trigger the action wheel or the throttle.
+      yield at, verb
 
 
 def render(book, cut, path, layer):
@@ -462,7 +612,8 @@ def render(book, cut, path, layer):
     shots.append(Shot(name, take, frames / FPS, source, count / FPS,
                       stride, list(controls(book, name))))
     frames += count
-  mix = Score(frames / FPS, cut == 'journey')
+  mix = Score(frames / FPS, cut == 'journey',
+              book.get('score') == 'homeward', cut == 'utflykt')
   if layer != 'effects':
     mix.play()
   if layer != 'music':
@@ -472,14 +623,19 @@ def render(book, cut, path, layer):
 
 if __name__ == '__main__':
   parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument('--book', type=Path, default=BOOK,
+                      help='shot list, defaults to film/road.toml')
   parser.add_argument('--work', type=Path,
-                      default=BOOK.parents[1] / 'build' / 'road')
-  parser.add_argument('--cut', choices=['ride', 'journey'])
+                      help='output directory, defaults to build/<book name>')
+  parser.add_argument('--cut')
   parser.add_argument('--layer', choices=['music', 'effects'],
                       help='audition one layer at full loudness')
   args = parser.parse_args()
+  book = tomllib.loads(args.book.read_text())
+  if args.cut and args.cut not in book['cut']:
+    parser.error(f'unknown cut {args.cut!r} in {args.book}')
+  args.work = args.work or BOOK.parents[1] / 'build' / args.book.stem
   args.work.mkdir(exist_ok=True, parents=True)
-  book = tomllib.loads(BOOK.read_text())
   for cut in book['cut']:
     if args.cut and cut != args.cut:
       continue
