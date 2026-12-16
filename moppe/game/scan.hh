@@ -23,6 +23,7 @@
 
 namespace moppe::game {
   class RoadSigns;
+  struct WorldGround;
 
   // How far the ring goes, how fast, and how long what it finds stays lit
   // before fading.
@@ -94,7 +95,7 @@ namespace moppe::game {
                        const Scan& scan,
                        play_time_t now,
                        const position_t& camera,
-                       const GroundHeight& ground);
+                       const WorldGround& ground);
 
   struct FrameCamera;
 
@@ -139,7 +140,7 @@ namespace moppe::game {
     void glow (render::Renderer&,
                play_time_t,
                const position_t& eye,
-               const GroundHeight&,
+               const WorldGround&,
                const MushroomPatch&);
     void captions (render::Renderer&,
                    const Hud&,

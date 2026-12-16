@@ -2,6 +2,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/game/scan.hh>
+#include <moppe/game/world_ground.hh>
 
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/torus.hh>
@@ -194,7 +195,7 @@ namespace moppe::game {
                        const Scan& scan,
                        play_time_t now,
                        const position_t& eye,
-                       const GroundHeight& ground) {
+                       const WorldGround& ground) {
     if (!scan.showing (now))
       return;
     render::DrawState glow;
@@ -241,9 +242,9 @@ namespace moppe::game {
         for (std::size_t j = 0; j < row.size (); ++j) {
           const auto radius = std::max (meters_t {}, r + profile[j].offset);
           const auto at = o + plan_displacement (radius * dx, radius * dz);
-          const auto y =
-            ground (meters_value (x_of (at)), meters_value (z_of (at)));
-          row[j] = at_height (at, (y + .055f) * u::m);
+          // The terrain field runs under the asphalt and bridge decks.
+          // Follow the same surface the walker stands on across the verge.
+          row[j] = ground.on_ground (at, .08f * u::m);
         }
         return row;
       };
@@ -342,7 +343,7 @@ namespace moppe::game {
   void Scanner::glow (render::Renderer& r,
                       play_time_t now,
                       const position_t& eye,
-                      const GroundHeight& ground,
+                      const WorldGround& ground,
                       const MushroomPatch& mushrooms) {
     m_tags.clear ();
     if (!m_scan.showing (now))

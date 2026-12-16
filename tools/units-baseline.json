@@ -47,7 +47,7 @@
       "typed": 6501,
       "raw_float": 51,
       "raw_vector": 109,
-      "escapes": 3286
+      "escapes": 3284
     },
     "HUD & map": {
       "share": 91.6,
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 63.4,
       "files": 124,
-      "typed": 1965,
+      "typed": 1966,
       "raw_float": 901,
       "raw_vector": 234,
       "escapes": 2255
