@@ -6,6 +6,7 @@
 #include <moppe/game/companionship.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hud.hh>
+#include <moppe/game/input_frame.hh>
 #include <moppe/map/surface.hh>
 
 #include <tests/test.hh>
@@ -2201,6 +2202,117 @@ MOPPE_TEST (simultaneous_passengers_take_separate_seats) {
   MOPPE_CHECK (mine.m_bus_seat == 2);
   MOPPE_CHECK (resolve_seats (mine, 11, boarded));
   MOPPE_CHECK (mine.m_bus_seat == 2);
+}
+
+MOPPE_TEST (passenger_departure_beats_a_fresh_ride_and_replays) {
+  struct RestoreSwitch {
+    std::optional<std::string> previous;
+    ~RestoreSwitch () {
+      set_environment ("MOPPE_RIDE_ALONG",
+                       previous ? previous->c_str () : nullptr);
+    }
+  } restore;
+  if (const char* value = environment ("MOPPE_RIDE_ALONG"))
+    restore.previous = value;
+  set_environment ("MOPPE_RIDE_ALONG", "1");
+
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  auto host = Companionship::snapshot_of (session, {}, false);
+  host.player = 15;
+  take_seat (session, host, Machine::jeep);
+  const auto aboard = session.state ();
+  host.fleet.jeep.position = position (Vec3 (120, 4, 12));
+
+  MemoryHub hub;
+  Companionship company;
+  company.link = CompanionLink::attach (
+    hub.join ("local"), [&hub] () { return hub.now (); }, 11);
+  auto& state = session.logic ();
+  for (bool present : { false, true })
+    for (bool outclaimed : { false, true })
+      for (bool manual : { false, true }) {
+        session.restore (aboard);
+        company.last_notice.clear ();
+        company.active.clear ();
+        auto& other = company.active.emplace_back ();
+        other.player = outclaimed ? 7 : 12;
+        other.mode = Doing::riding_along (Machine::jeep);
+        other.ride_target = host.player;
+        if (present)
+          company.active.push_back (host);
+        InputFrame input { .toggle_mount = manual };
+        company.ride_along (session, input);
+        MOPPE_CHECK (!input.toggle_mount && !company.rode_along);
+        MOPPE_CHECK (
+          company.last_notice ==
+          (outclaimed && !manual ? "That seat is no longer free" : ""));
+        if (present && !outclaimed && !manual) {
+          MOPPE_CHECK (state.m_ride_peer == host.player);
+          MOPPE_CHECK (state.m_seat_position ==
+                       passenger_seat (host, Machine::jeep));
+          // Same eligibility, new pose. Reuse the decision, not the seat.
+          auto& moving = company.active.back ();
+          moving.fleet.jeep.position = position (Vec3 (128, 4, 13));
+          company.ride_along (session, input);
+          MOPPE_CHECK (state.m_seat_position ==
+                       passenger_seat (moving, Machine::jeep));
+        } else {
+          MOPPE_CHECK (state.m_doing == Doing::on_foot ());
+          MOPPE_CHECK (state.m_ride_peer == 0);
+          const auto aside =
+            (session.walker ().position () - aboard.logic.m_seat_position)
+              .magnitude ();
+          MOPPE_CHECK_NEAR (meters_value (aside), 1.4f, .001f);
+        }
+      }
+
+  // Replay a host loss with a capture pending on a fresh deck. No old
+  // mount press or seat claim can survive the decision boundary.
+  InputFrame input;
+  auto departure = [&] (Companionship& peers) {
+    session.restore (aboard);
+    peers.active.clear ();
+    auto& driver = peers.active.emplace_back ();
+    driver.player = 7;
+    driver.mode = Doing::driving (Machine::pickup);
+    peers.ride_along (session, input);
+    MOPPE_CHECK (!peers.rode_along && state.m_doing == Doing::on_foot ());
+    return session.walker ().position ();
+  };
+  const auto original = departure (company);
+  Companionship replay;
+  MOPPE_CHECK (departure (replay) == original);
+
+  // On the following tick a fresh board is possible, exactly once.
+  company.ride_along (session, input);
+  MOPPE_CHECK (company.rode_along && state.m_ride_peer == 7);
+  MOPPE_CHECK (state.m_doing == Doing::riding_along (Machine::pickup));
+  input.toggle_mount = true;
+  company.ride_along (session, input);
+  input.toggle_mount = true;
+  company.ride_along (session, input);
+  MOPPE_CHECK (input.toggle_mount && state.m_doing == Doing::on_foot ());
+
+  company.forget ();
+  company.ride_along (session, input);
+  MOPPE_CHECK (!company.rode_along);
+  host.mode = Doing::driving (Machine::bike);
+  company.active.push_back (host);
+  company.ride_along (session, input);
+  MOPPE_CHECK (input.toggle_mount && company.rode_along);
+  MOPPE_CHECK (state.m_doing == Doing::riding_along (Machine::jeep));
+  company.active.front ().jeep_in_pickup = true;
+  input.toggle_mount = false;
+  company.ride_along (session, input);
+  MOPPE_CHECK (state.m_doing == Doing::on_foot ());
+  MOPPE_CHECK (company.last_notice == "That seat is no longer free");
 }
 
 MOPPE_TEST (parking_is_not_driving_across_the_garage) {

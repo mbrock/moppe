@@ -72,6 +72,11 @@ namespace moppe::game {
   };
 
   struct Companionship {
+    Companionship ();
+    ~Companionship ();
+    Companionship (Companionship&&) noexcept;
+    Companionship& operator= (Companionship&&) noexcept;
+
     // Forgets every remote peer (e.g. when switching worlds or disconnecting).
     void forget () {
       peers.clear ();
@@ -252,6 +257,10 @@ namespace moppe::game {
     std::string outgoing_chat_text;
     seconds_t outgoing_chat_hold = 0.0f * u::s;
     std::vector<PeerChatEvent> incoming_chats;
+
+  private:
+    struct RideRules;
+    std::unique_ptr<RideRules> m_ride_rules;
   };
 }
 

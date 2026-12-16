@@ -834,7 +834,7 @@ endfunction()
 add_library(moppe-nxt STATIC nxt/src/nxtrt/format.cpp)
 target_include_directories(moppe-nxt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
 set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
-  moppe/game/trip_planner.cc
+  moppe/game/trip_planner.cc moppe/game/companionship.cc
   moppe/game/walker.cc moppe/game/play_director.cc moppe/game/cruise_camera.cc
   moppe/game/adventure_camera.cc
   moppe/game/notebook.cc moppe/game/world_survey.cc moppe/game/game_world.cc

@@ -22,6 +22,7 @@
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/boat.hh>
 #include <moppe/mov/car.hh>
+#include <moppe/runtime/decision.hh>
 
 #include <algorithm>
 #include <iostream>
@@ -413,6 +414,92 @@ namespace moppe::game {
     session.set_mode (Doing::on_foot ());
   }
 
+  struct Companionship::RideRules {
+    struct Facts {
+      bool riding, host_present, kept, dismount, auto_board;
+      std::optional<Machine> driven;
+      bool operator== (const Facts&) const = default;
+    };
+    struct Ride {
+      enum { follow, leave, displaced, board } action;
+      Machine machine = Machine::jeep;
+      bool operator== (const Ride&) const = default;
+    };
+    using Turn = runtime::Decision<Facts, Ride>;
+
+    static Turn::Rule passenger () {
+      for (;;) {
+        const auto f = std::get<Facts> (co_yield Turn::begin ());
+        if (!f.riding)
+          continue;
+        // A departure and a fresh boarding never share a tick.
+        auto bid =
+          Turn::veto ([] (const Ride& r) { return r.action == Ride::board; });
+        if (f.host_present)
+          bid.post.push_back (Ride { Ride::follow });
+        co_yield std::move (bid);
+      }
+    }
+
+    static Turn::Rule seat_lost () {
+      for (;;) {
+        const auto f = std::get<Facts> (co_yield Turn::begin ());
+        if (!f.kept) {
+          auto bid = Turn::veto (
+            [] (const Ride& r) { return r.action == Ride::follow; });
+          bid.post.push_back (Ride { Ride::displaced });
+          co_yield std::move (bid);
+        }
+      }
+    }
+
+    static Turn::Rule mount_key () {
+      for (;;) {
+        const auto f = std::get<Facts> (co_yield Turn::begin ());
+        if (f.riding && f.dismount)
+          co_yield Turn::veto (
+            [] (const Ride& r) { return r.action != Ride::leave; });
+      }
+    }
+
+    static Turn::Rule step_off () {
+      for (;;) {
+        const auto f = std::get<Facts> (co_yield Turn::begin ());
+        if (f.riding)
+          co_yield Turn::offer ({ Ride::leave });
+      }
+    }
+
+    static Turn::Rule capture () {
+      for (;;) {
+        const auto f = std::get<Facts> (co_yield Turn::begin ());
+        if (f.auto_board)
+          co_yield Turn::offer (
+            { Ride::board,
+              f.driven && machine_kind (*f.driven).passenger_seat
+                ? *f.driven
+                : Machine::jeep });
+      }
+    }
+
+    static Turn::Game rules () {
+      Turn::Game game;
+      game.add (capture ());
+      game.add (passenger ());
+      game.add (seat_lost ());
+      game.add (mount_key ());
+      // Silent departure is the fallback, mandatory on the mount key.
+      game.add (step_off ());
+      return game;
+    }
+    runtime::CachedDecision<Facts, Ride> turn { rules () };
+  };
+
+  Companionship::Companionship () = default;
+  Companionship::~Companionship () = default;
+  Companionship::Companionship (Companionship&&) noexcept = default;
+  Companionship& Companionship::operator= (Companionship&&) noexcept = default;
+
   void Companionship::ride_along (GameSession& session, InputFrame& input) {
     GameLogicState& state = session.logic ();
     const std::uint64_t my_id = link ? link->player () : 0;
@@ -423,28 +510,43 @@ namespace moppe::game {
       });
     session.boat ().set_passenger (someone_in_our_boat);
 
+    // Bus riders can slide to another seat independently of a capture.
     const bool kept = resolve_seats (state, my_id, active);
-    if (passenger_in (state.m_doing)) {
-      const auto host = std::ranges::find (
-        active, state.m_ride_peer, &CompanionSnapshot::player);
-      if (host == active.end () || input.toggle_mount || !kept) {
-        if (!kept && !input.toggle_mount)
-          notice ("That seat is no longer free");
-        leave_ride (session);
-        input.toggle_mount = false;
-        return;
-      }
+    const bool riding = passenger_in (state.m_doing).has_value ();
+    const bool auto_board = !active.empty () && !rode_along &&
+                            moppe::environment ("MOPPE_RIDE_ALONG");
+    if (!riding && !auto_board)
+      return;
+
+    const auto host =
+      std::ranges::find (active, state.m_ride_peer, &CompanionSnapshot::player);
+    if (!m_ride_rules)
+      m_ride_rules = std::make_unique<RideRules> ();
+    const auto ride = m_ride_rules->turn.choose ({
+      .riding = riding,
+      .host_present = host != active.end (),
+      .kept = kept,
+      .dismount = input.toggle_mount,
+      .auto_board = auto_board,
+      .driven =
+        auto_board ? driven_machine (active.front ().mode) : std::nullopt,
+    });
+    using Ride = RideRules::Ride;
+    switch (ride.action) {
+    case Ride::follow:
       keep_seat (state, *host);
-    } else if (!active.empty () && !rode_along &&
-               moppe::environment ("MOPPE_RIDE_ALONG")) {
+      break;
+    case Ride::displaced:
+      notice ("That seat is no longer free");
+      [[fallthrough]];
+    case Ride::leave:
+      leave_ride (session);
+      input.toggle_mount = false;
+      break;
+    case Ride::board:
       rode_along = true;
-      const CompanionSnapshot& host = active.front ();
-      const std::optional<Machine> driven = driven_machine (host.mode);
-      take_seat (session,
-                 host,
-                 driven && machine_kind (*driven).passenger_seat
-                   ? *driven
-                   : Machine::jeep);
+      take_seat (session, active.front (), ride.machine);
+      break;
     }
   }
 
