@@ -14,7 +14,8 @@ namespace moppe::nhal::world {
   namespace {
     // All indirect commands followed by one allocation counter per
     // slice. A saturated slice cannot overrun a draw or the next species.
-    static_assert (render::botanical_slice_count == 16);
+    static_assert (render::woodland_start == 16);
+    static_assert (render::botanical_slice_count == 20);
     struct FlowerDraws {
       std::array<DrawIndexedIndirectArgs, render::botanical_slice_count>
         draws {};
@@ -527,7 +528,7 @@ namespace moppe::nhal::world {
     for (std::uint32_t sp = 0; sp < render::botanical_slice_count; ++sp) {
       shaders::flowers::Draw draw {};
       const bool floating =
-        sp >= render::flower_slice_count &&
+        sp >= render::flower_slice_count && sp < render::woodland_start &&
         (sp - render::flower_slice_count) % render::water_plant_count !=
           std::uint32_t (render::WaterPlant::Reeds);
       draw.class_ = { float (sp), float (floating), 0, 0 };

@@ -23,14 +23,18 @@ namespace moppe::render {
   // with independent fine and reduced slices after the meadow species.
   enum class WaterPlant : std::uint8_t { Reeds, Lily, LilyInBloom };
   inline constexpr std::uint32_t water_plant_count = 3;
-  inline constexpr auto botanical_slice_count =
+  inline constexpr auto woodland_start =
     flower_slice_count + 2 * water_plant_count;
+  enum class Shrub : std::uint8_t { Bilberry, Lingonberry };
+  inline constexpr std::uint32_t shrub_count = 2;
+  inline constexpr auto botanical_slice_count =
+    woodland_start + 2 * shrub_count;
 
   // GPU storage-boundary vertex packed into three vec4 rows (48 bytes) for
   // direct vertex pulling across all NHAL backends:
   //   pos_part   : (x, y, z, part) -- local metres relative to ground root;
   //                part: 0=stem/leaf, 1=calyx/sepals, 2=petal, 3=disc/stamen
-  //                4=pad, 5=reed leaf, 6=reed plume
+  //                4=pad, 5=reed leaf, 6=reed plume, 7=shrub leaf, 8=fruit
   //   norm_ao    : (nx, ny, nz, ao) -- outward unit normal and botanical AO
   //   color_flex : (r, g, b, flex) -- display-space RGB colour gradient and
   //                wind-sway flexibility in [0..1], or pad rib distance

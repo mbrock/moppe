@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace {
   using namespace moppe;
@@ -388,6 +389,47 @@ MOPPE_TEST (water_plants_keep_their_waterline_and_landmarks_at_distance) {
         MOPPE_CHECK (bottom < -0.50f * u::m);
         MOPPE_CHECK (top > 1.0f * u::m);
       }
+    }
+  }
+}
+
+MOPPE_TEST (berry_canopies_keep_leaf_tips_and_shed_subpixel_fruit) {
+  const auto lib = render::build_flower_meshes ();
+  for (auto species : { render::Shrub::Bilberry, render::Shrub::Lingonberry }) {
+    const auto i = render::woodland_start + std::uint32_t (species);
+    const auto full = lib.slices[i];
+    const auto distant = lib.slices[i + render::shrub_count];
+    MOPPE_CHECK (full.index_count % 3 == 0 && distant.index_count % 3 == 0);
+    MOPPE_CHECK (full.index_count < 1900 * 3);
+    MOPPE_CHECK (distant.index_count < 240 * 3);
+    std::vector<bool> used (lib.vertices.size ());
+    meters_t top = -1.f * u::m;
+    for (auto slice : { full, distant }) {
+      bool fruit = false;
+      auto highest = 0.f * u::m;
+      auto lowest = 1.f * u::m;
+      for (std::uint32_t j = 0; j < slice.index_count; ++j) {
+        const auto id = lib.indices.at (slice.first_index + j);
+        if (slice.first_index == full.first_index)
+          used.at (id) = true;
+        else
+          MOPPE_CHECK (used.at (id));
+        const auto& v = lib.vertices.at (id);
+        const auto y = v.pos_part[1] * u::m;
+        lowest = std::min (lowest, y);
+        if (v.pos_part[3] == 7)
+          highest = std::max (highest, y);
+        if (v.pos_part[3] == 8) {
+          fruit = true;
+          MOPPE_CHECK (y > 0.06f * u::m);
+        }
+      }
+      MOPPE_CHECK (fruit == (slice.first_index == full.first_index));
+      MOPPE_CHECK (lowest < 0.f * u::m && highest > 0.15f * u::m);
+      if (fruit)
+        top = highest;
+      else
+        MOPPE_CHECK (highest + 0.01f * u::m >= top);
     }
   }
 }

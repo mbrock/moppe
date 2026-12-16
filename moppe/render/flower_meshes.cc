@@ -157,7 +157,8 @@ namespace moppe::render {
                      int sides,
                      ColorRgb c_base,
                      ColorRgb c_tip,
-                     proportion_t flex_max) {
+                     proportion_t flex_max,
+                     bool cane = false) {
         const int n = int (spine.size ());
         if (n < 2)
           return;
@@ -202,7 +203,18 @@ namespace moppe::render {
               shift_pt (spine[i], along (rad, r)), rad, ao, col, flex, 0u));
           }
         }
-        outline_tube (rings, sides, n);
+        // The narrow canes are subpixel at the changeover. A strip
+        // down the remaining spine ties the leaves to the same root.
+        if (cane) {
+          if (n > 2)
+            for (int i = 0; i + 1 < n; ++i)
+              outline_quad (rings[i * sides],
+                            rings[i * sides + sides / 2],
+                            rings[(i + 1) * sides],
+                            rings[(i + 1) * sides + sides / 2]);
+        } else {
+          outline_tube (rings, sides, n);
+        }
         for (int i = 0; i + 1 < n; ++i) {
           for (int s = 0; s < sides; ++s) {
             const int sn = (s + 1) % sides;
@@ -1247,6 +1259,215 @@ namespace moppe::render {
           }
         }
       }
+      // The midrib arches and the two halves fall away from it. Distant
+      // foliage keeps the same tip and the broadest pair of shoulders.
+      void berry_leaf (const position_t& root,
+                       radians_t az,
+                       meters_t span,
+                       grade_t lift,
+                       proportion_t light,
+                       bool red,
+                       bool rusty) {
+        const auto axis = horiz_dir (az);
+        const auto across = horiz_dir (az + 0.5f * half_turn);
+        const Vec3 forward = direction_value (axis);
+        const Vec3 side = direction_value (across);
+        const Vec3 up (0, 1, 0);
+        const auto rise = lift.numerical_value_in (one);
+        const auto width = span * (red ? 0.32f : 0.275f);
+        const auto base = rusty ? rgb (0.282f, 0.144f, 0.086f)
+                                : (red ? rgb (0.105f, 0.226f, 0.083f)
+                                       : rgb (0.137f, 0.25f, 0.086f));
+        const auto top = rusty ? rgb (0.751f, 0.364f, 0.143f)
+                               : (red ? rgb (0.46f, 0.62f, 0.223f)
+                                      : rgb (0.61f, 0.694f, 0.238f));
+        const auto vertex =
+          [&] (proportion_t t, scale_factor_t flank, scale_factor_t roll) {
+            const auto f = t.numerical_value_in (one);
+            const auto u = flank.numerical_value_in (one);
+            const auto bend = 0.16f * sin (f * half_turn);
+            const auto to = shift_pt (
+              root,
+              along (axis, span * f) + along (across, width * u) +
+                along (unit_direction (up),
+                       span * (rise * f + bend - 0.056f * std::abs (u)) +
+                         width * roll.numerical_value_in (one) * u));
+            const auto n =
+              safe_dir (up - forward * (rise + 0.49f * cos (f * half_turn)) +
+                        side * (0.52f * u - roll.numerical_value_in (one)));
+            const auto l = light.numerical_value_in (one);
+            const auto vein = 1.0f - std::abs (u);
+            const auto tint = mix_rgb (base,
+                                       top,
+                                       (0.48f * f + 0.33f * l + 0.17f * vein) *
+                                         blend_weight[one]);
+            const auto ao = (0.50f + 0.26f * f + 0.22f * l) * proportion[one];
+            return emit (to, n, ao, tint, one_p, 7);
+          };
+        const auto roll = 0.28f * sin (3.f * az) * scale_factor[one];
+        const auto a = vertex (zero_p, 0.f * scale_factor[one], roll);
+        const auto tip = vertex (one_p, 0.f * scale_factor[one], roll);
+        std::array<std::array<std::uint32_t, 3>, 3> rows {};
+        for (int j = 0; j < 3; ++j) {
+          const auto t = (0.22f + j * 0.285f) * proportion[one];
+          const auto w = j == 0 ? (red ? 0.58f : 0.79f)
+                                : (j == 1 ? 1.f : (red ? 0.83f : 0.67f));
+          for (int k = -1; k <= 1; ++k)
+            rows[j][k + 1] =
+              vertex (t, float (k) * w * scale_factor[one], roll);
+        }
+        for (int k = 0; k < 2; ++k) {
+          tri (a, rows[0][k], rows[0][k + 1]);
+          for (int j = 0; j < 2; ++j)
+            quad (
+              rows[j][k], rows[j][k + 1], rows[j + 1][k], rows[j + 1][k + 1]);
+          tri (rows[2][k], tip, rows[2][k + 1]);
+        }
+        outline (a, rows[1][0], rows[1][2]);
+        outline (rows[1][0], tip, rows[1][2]);
+      }
+
+      // Dusty blue bilberries have a dark, sunken eye. Lingonberries
+      // ripen in little glossy scarlet bunches at the ends of the stems.
+      void berry (const position_t& centre,
+                  radians_t az,
+                  meters_t radius,
+                  bool red) {
+        const auto radial = direction_value (horiz_dir (az));
+        const auto across = direction_value (horiz_dir (az + half_turn * 0.5f));
+        const auto axis = safe_dir (radial * 0.57f + Vec3 (0, 0.82f, 0));
+        const auto front = cross (across, direction_value (axis));
+        const auto low =
+          red ? rgb (0.36f, 0.025f, 0.041f) : rgb (0.081f, 0.073f, 0.119f);
+        const auto high =
+          red ? rgb (0.976f, 0.205f, 0.108f) : rgb (0.345f, 0.397f, 0.465f);
+        const auto south = emit (shift_pt (centre, along (axis, -radius)),
+                                 safe_dir (-1.f * direction_value (axis)),
+                                 0.56f * proportion[one],
+                                 low,
+                                 one_p,
+                                 8);
+        const auto eye = emit (shift_pt (centre, along (axis, radius * 0.77f)),
+                               axis,
+                               0.76f * proportion[one],
+                               rgb (0.095f, 0.049f, 0.044f),
+                               one_p,
+                               8);
+        constexpr int sides = 6;
+        std::array<std::array<std::uint32_t, sides>, 3> rings {};
+        for (int j = 0; j < 3; ++j) {
+          const radians_t lat = (-0.52f + 0.86f * j) * u::rad;
+          for (int k = 0; k < sides; ++k) {
+            const radians_t angle = (float (k) / sides) * tau;
+            const auto spoke = cos (angle) * front + sin (angle) * across;
+            const auto dir =
+              safe_dir (cos (lat) * spoke + sin (lat) * direction_value (axis));
+            const auto color = mix_rgb (
+              low,
+              high,
+              (j == 0 ? 0.26f : (j == 1 ? 0.85f : 1.f)) * blend_weight[one]);
+            rings[j][k] = emit (shift_pt (centre, along (dir, radius)),
+                                dir,
+                                (0.73f + 0.12f * j) * proportion[one],
+                                color,
+                                one_p,
+                                8);
+          }
+        }
+        for (int k = 0; k < sides; ++k) {
+          const int l = (k + 1) % sides;
+          tri (south, rings[0][l], rings[0][k]);
+          for (int j = 0; j < 2; ++j)
+            quad (rings[j][k], rings[j][l], rings[j + 1][k], rings[j + 1][l]);
+          tri (rings[2][k], rings[2][l], eye);
+        }
+      }
+
+      void build_berry_bush (bool red) {
+        m_flex_height = 0.51f * u::m;
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        constexpr int canes = 7;
+        const auto root = make_pt (0.f * u::m, -0.032f * u::m, 0.f * u::m);
+        for (int i = 0; i < canes; ++i) {
+          const radians_t yaw = (i * 2.400f + (red ? 0.64f : 0.f)) * u::rad;
+          const auto out = horiz_dir (yaw);
+          const auto side = horiz_dir (yaw + 0.5f * half_turn);
+          const auto high = ((red ? 0.20f : 0.27f) + 0.043f * sin (1.7f * yaw) -
+                             0.012f * (i % 3)) *
+                            u::m;
+          const auto reach =
+            ((i == 0 ? 0.032f : 0.125f) + 0.038f * sin (3.4f * yaw)) * u::m;
+          const auto crotch = shift_pt (
+            root, along (up, high * 0.48f) + along (out, reach * 0.69f));
+          const auto elbow =
+            shift_pt (crotch,
+                      along (up, high * 0.31f) + along (side, 0.024f * u::m) +
+                        along (out, reach * 0.18f));
+          const auto tip =
+            shift_pt (elbow,
+                      along (up, high * 0.37f) + along (out, reach * 0.13f) -
+                        along (side, 0.028f * u::m));
+          const auto fork =
+            shift_pt (crotch,
+                      along (up, high * 0.41f) + along (out, 0.059f * u::m) -
+                        along (side, 0.048f * u::m));
+          const auto bark = rgb (0.239f, 0.136f, 0.072f);
+          const auto green = rgb (0.416f, 0.47f, 0.153f);
+          add_stem ({ root, crotch, elbow, tip },
+                    0.0031f * u::m,
+                    0.00094f * u::m,
+                    4,
+                    bark,
+                    green,
+                    one_p,
+                    true);
+          add_stem ({ crotch, fork },
+                    0.0019f * u::m,
+                    0.00075f * u::m,
+                    3,
+                    bark,
+                    green,
+                    one_p,
+                    true);
+          const auto node =
+            [] (const position_t& a, const position_t& b, proportion_t t) {
+              return shift_pt (a, diff_pt (a, b) * t.numerical_value_in (one));
+            };
+          for (int j = 0; j < 13; ++j) {
+            const radians_t az = yaw + (j * 2.43f + 0.34f) * u::rad;
+            const auto span = (0.046f + 0.014f * cos (1.46f * az)) * u::m;
+            const auto light =
+              (0.53f + 0.35f * sin (1.68f * az)) * proportion[one];
+            const auto lift = (0.27f + 0.58f * cos (1.35f * az)) * grade[one];
+            const auto place =
+              j < 4
+                ? node (crotch, fork, (0.25f * j + 0.25f) * proportion[one])
+                : (j < 8
+                     ? node (crotch,
+                             elbow,
+                             ((j - 4) * 0.25f + 0.16f) * proportion[one])
+                     : node (elbow, tip, (0.20f * (j - 7)) * proportion[one]));
+            const bool copper = !red && (i == 2 || i == 5) && j > 9;
+            berry_leaf (place, az, span, lift, light, red, copper);
+          }
+          if (i % 2 || i == 0) {
+            const auto knot =
+              red ? fork : node (elbow, tip, 0.71f * proportion[one]);
+            for (int k = 0; k < (red ? 3 : 2); ++k) {
+              const auto d =
+                horiz_dir (yaw + (red ? 2.0944f : 3.1416f) * k * u::rad);
+              const auto fruit =
+                shift_pt (knot,
+                          along (d, (0.007f + k * 0.002f) * u::m) +
+                            along (up, (0.003f - 0.007f * k) * u::m));
+              berry (fruit,
+                     yaw + k * 1.03f * u::rad,
+                     (red ? 0.0064f : 0.0084f) * (1.0f - k * 0.13f) * u::m,
+                     red);
+            }
+          }
+        }
+      }
     };
   }
 
@@ -1258,8 +1479,11 @@ namespace moppe::render {
 
     auto record = [&] (auto sp, auto&& fn) {
       constexpr bool wet = std::is_same_v<decltype (sp), WaterPlant>;
-      constexpr auto base = wet ? flower_slice_count : 0u;
-      constexpr auto count = wet ? water_plant_count : flower_species_count;
+      constexpr bool shrub = std::is_same_v<decltype (sp), Shrub>;
+      constexpr auto base =
+        shrub ? woodland_start : (wet ? flower_slice_count : 0u);
+      constexpr auto count =
+        shrub ? shrub_count : (wet ? water_plant_count : flower_species_count);
       const std::uint32_t first = std::uint32_t (lib.indices.size ());
       b.m_outline.clear ();
       fn ();
@@ -1281,6 +1505,8 @@ namespace moppe::render {
     record (WaterPlant::Reeds, [&] () { b.build_reeds (); });
     record (WaterPlant::Lily, [&] () { b.build_water_lily (false); });
     record (WaterPlant::LilyInBloom, [&] () { b.build_water_lily (true); });
+    record (Shrub::Bilberry, [&] () { b.build_berry_bush (false); });
+    record (Shrub::Lingonberry, [&] () { b.build_berry_bush (true); });
     return lib;
   }
 }

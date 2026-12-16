@@ -43,7 +43,7 @@
   (leaf-area :float) (moisture :float) (forest-cover :float)
   (riparian :float) (clump :float) (canopy-height :float)
   (blade-tint :vec3) (heather :float) (soil :float) (fern :float)
-  (bank :float) (fireweed :float))
+  (bank :float) (fireweed :float) (berry :float))
 
 ;;; How much sward one patch carries, as moppe_grass_medium: closed canopy
 ;;; thins it, soil water sets how lush it is, a trail clears it, a slope
@@ -130,6 +130,13 @@
                   (- 1.0 (smoothstep 0.15 0.45 (swizzle plants :x)))
                   (- 1.0 (smoothstep 0.15 0.45 (swizzle more :z)))
                   (step 0.001 density)))
+         ;; Bilberry thrives under an open canopy, even in gaps in
+         ;; the crowns. It displaces the tall grass on the same soil.
+         (berry (* (smoothstep 0.12 0.74 (swizzle plants :z))
+                   (smoothstep 0.08 0.45 (max canopy (* 0.85 (swizzle land :w))))
+                   (smoothstep 0.69 0.92 up) cleared alpine ashore soil
+                   (- 1.0 fireweed) (- 1.0 snow) (- 1.0 ling)
+                   (step 0.001 density)))
          (edge (mix 0.25 0.60 clump))
          (turf (* (smoothstep (- edge 0.05) (+ edge 0.05) holds)
                   (mix 0.38 1.0 cover)))
@@ -146,6 +153,7 @@
                                (- 1.0 (smoothstep 0.58 0.72 rise))
                                (- 1.0 (smoothstep 0.0 0.15 snow)))))))
      :soil soil
+     :berry berry
      :fireweed fireweed
      :fern ferns
      :bank bank
@@ -153,7 +161,8 @@
      :forest-cover canopy
      :riparian riparian
      :clump clump
-     :canopy-height (* 0.42 (+ 0.72 (* 0.22 moisture)) (+ 0.88 (* 0.12 clump))
+     :canopy-height (* (- 1.0 (* 0.51 berry))
+                       0.42 (+ 0.72 (* 0.22 moisture)) (+ 0.88 (* 0.12 clump))
                        (- 1.0 (* 0.55 (swizzle more :z)))
                        (- 1.0 (* 0.45 shrubs))
                        (+ 1.0 (* 1.6 fireweed))
@@ -1773,10 +1782,10 @@
   `(uint 8192))
 
 ;;; One five-word draw per slice, then independent reservation
-;;; counters. The first ten draws belong to wildflowers, the last six
-;;; to water plants. Match FlowerDraws in grass_pass.cc.
+;;; counters. Wildflowers occupy ten draws, water plants six, shrubs
+;;; four. Match FlowerDraws in grass_pass.cc.
 (define-shader-abstraction botanical-counters ()
-  `(uint 80))
+  `(uint 100))
 
 (define-shader flower-cull-compute
     (:stage :compute
@@ -1889,8 +1898,17 @@
                                      (- 1.0 heather)))
                      (use-anem (and (> anem-pres 0.14)
                                     (> anem-pres (* meadow-pres 1.15))))
-                     (pres (* open (if use-anem anem-pres meadow-pres)
-                              (dry-shoots centre h)))
+                     (ground-cover (* open (dry-shoots centre h)))
+                     (pres (* ground-cover
+                              (if use-anem anem-pres meadow-pres)))
+                     ;; Metre-scale colonies leave light for anemones
+                     ;; and ferns. Drier ridges carry red lingonberries.
+                     (bed (* ground-cover (grass-medium-berry medium)
+                             (smoothstep 0.27 0.63
+                               (value-noise (* anem-warp 0.47)))))
+                     (red-share (smoothstep 0.44 0.81
+                                  (+ (value-noise (* centre 0.27))
+                                     (* 1.34 (- 0.23 wet)))))
                      (sp (if use-anem (uint 4)
                              (min (uint (+ (flower-drift-species drift) 0.5))
                                   (uint 3))))
@@ -1900,9 +1918,18 @@
                                    (flower-drift-diameter drift)))
                      (pixels (feature-pixels diameter (swizzle habitat :w)
                                              distance))
+                     ;; The silhouette is legible until the entire
+                     ;; bush spans about ten pixels. Reduce detail
+                     ;; once the small fruit is a couple of pixels.
+                     (bush-px (feature-pixels 0.32 (swizzle habitat :w)
+                                              distance))
+                     (bush-keep (* (smoothstep 7.0 15.0 bush-px)
+                                   (- 1.0 (smoothstep 9.0 20.0 distance))))
                      (fade (- 1.0 (smoothstep (* 0.75 max-reach) max-reach
                                               distance))))
-                (when (and (> pres 0.08) (> pixels 0.25) (> fade 0.0))
+                (when (and (> fade 0.0)
+                           (or (> bed 0.02)
+                               (and (> pres 0.08) (> pixels 0.25))))
                   (let* ((cid (cell-identity cell))
                          (chance (* pres (if use-anem 0.95 1.15)))
                          (uc (* (swizzle cid :x) (uint 1597334677)))
@@ -1911,17 +1938,30 @@
                       (while (< i (uint 3))
                         (let* ((fid (uvec2 (+ uc (* i (uint 374761393)))
                                            (+ vc (* i (uint 668265263)))))
-                               (flower-size (+ 0.78 (* 0.52
-                                             (plant-hash fid (uint 4)))))
+                               (bush (< (plant-hash fid (uint 9)) bed))
+                               (flower-size (+ (if bush 0.92 0.78)
+                                               (* 0.52 (plant-hash fid (uint 4)))))
                                (px (* pixels flower-size))
-                               (keep (* fade (smoothstep 0.36 1.02 px))))
-                          (when (and (< (plant-hash fid (uint 1)) chance)
+                               (keep (* fade
+                                        (if bush
+                                            bush-keep
+                                            (smoothstep 0.36 1.02 px)))))
+                          (when (and (or bush
+                                         (and (> pres 0.08)
+                                              (< (plant-hash fid (uint 1))
+                                                 chance)))
                                      (< (plant-hash fid (uint 7)) keep))
                             (let* ((lod (plant-hash fid (uint 8)))
                                    (fine (and (> px (+ 4.1 (* 3.2 lod)))
                                               (< distance
                                                  (- 25.0 (* 9.0 lod)))))
-                                   (slice (if fine sp (+ sp (uint 5))))
+                                   (red (< (plant-hash fid (uint 10)) red-share))
+                                   (close (and (> bush-px (+ 36.0 (* 32.0 lod)))
+                                               (< distance (+ 2.8 (* 2.1 lod)))))
+                                   (slice (if bush
+                                              (+ (if red (uint 17) (uint 16))
+                                                 (if close (uint 0) (uint 2)))
+                                              (if fine sp (+ sp (uint 5)))))
                                    ;; Count only successful reservations
                                    ;; for the indirect draw, even if a
                                    ;; single species fills its whole pool.
@@ -2051,13 +2091,21 @@
                              (+ 0.93 (* 0.14 (fract (* hue-v 5.3)))))
                        (vec3 (+ 0.92 (* 0.16 hue-v)) 1.0
                              (+ 0.92 (* 0.14 (- 1.0 hue-v)))))))
+         ;; Only the oldest leaves of a cane turn, in different
+         ;; stages of copper and ochre from plant to plant.
+         (rust (and (> part 6.5) (< part 7.5)
+                    (> (swizzle col0 :x) (swizzle col0 :y))))
+         (pigment (if rust
+                      (mix (vec3 0.72 1.63 1.12) (vec3 1.06 0.80 0.88)
+                           (smoothstep 0.25 0.84 hue-v))
+                      tint-var))
          (here-clip (* view-proj
                        (vec4 (+ (- root (swizzle camera-position :xyz))
                                 now-offset) 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output world-position current)
     (set-output surface-normal n-world)
-    (set-output albedo (srgb (* col0 tint-var)))
+    (set-output albedo (srgb (* col0 pigment)))
     (set-output part-ao (vec4 part ao (if pad (swizzle v2 :w) 0.0) hue-v))
     (set-output here here-clip)
     (set-output then
@@ -2100,7 +2148,10 @@
          (is-petal (and (> part 1.5) (< part 2.5)))
          (is-disc (and (> part 2.5) (< part 3.5)))
          (is-pad (and (> part 3.5) (< part 4.5)))
-         (reed (> part 4.5))
+         (reed (and (> part 4.5) (< part 6.5)))
+         (leaf (and (> part 6.5) (< part 7.5)))
+         (fruit (> part 7.5))
+         (translucent (or is-petal reed leaf))
          ;; Fine floret micro-grain on golden flower discs up close.
          (disc-grain (if is-disc
                          (+ 0.82 (* 0.34 (value-noise
@@ -2145,18 +2196,18 @@
                                   (swizzle world-gi :w) h-lit opp-h
                                   bounce-albedo cast 0.0))
          ;; Soft wrapped diffuse on delicate translucent petals.
-         (ndotl (if (or is-petal reed)
+         (ndotl (if translucent
                     (clamp (/ (+ (dot n l) 0.24) 1.24) 0.0 1.0)
                     (clamp (dot n l) 0.0 1.0)))
          ;; Silky backlit subsurface glow through thin flower petals!
          (toward (clamp (dot view l) 0.0 1.0))
          (back-n (clamp (/ (+ (dot (* -1.0 n) l) 0.35) 1.35) 0.0 1.0))
-         (sss (if (or is-petal reed)
+         (sss (if translucent
                   (* (vec3 (sqrt (swizzle base-col :x))
                            (sqrt (swizzle base-col :y))
                            (sqrt (swizzle base-col :z)))
                      sun-light
-                     (* cast ao (if reed 0.82 1.0)
+                     (* cast ao (if leaf 0.45 (if reed 0.82 1.0))
                                 (+ (* 0.58 (expt toward 2.4))
                                    (* 0.24 back-n))))
                   (vec3 0.0 0.0 0.0)))
@@ -2169,12 +2220,13 @@
                    (vec3 0.0 0.0 0.0)))
          ;; The wax film reflects skylight even when a leaf is in
          ;; shade. Keep the flash grazing the lifted rim tight.
-         (wax (only-where is-pad (vec3 0.0 0.0 0.0)
+         (wax (only-where (or is-pad leaf fruit) (vec3 0.0 0.0 0.0)
                 (let* ((grazing (- 1.0 (clamp (dot n to-eye) 0.0 1.0)))
                        (flash (expt (max 0.0 (dot n half-v)) 86.0)))
                   (+ (* (swizzle ambient :xyz) ao
                         (+ 0.028 (* 0.22 grazing grazing grazing)))
-                     (* (swizzle sun-specular :xyz) cast ao 0.39 flash)))))
+                     (* (swizzle sun-specular :xyz) cast ao
+                        (if fruit 0.72 (if leaf 0.22 0.39)) flash)))))
          (lit (+ (* base-col (+ (* sky ao)
                                 (* sun-light (* ndotl cast ao))
                                 (lamp-light lamp lamp-color world-position n)))

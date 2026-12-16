@@ -1145,7 +1145,11 @@ build, test, and change the code; read this when working on a feature.
   forked twig and small clumps at the tips), and the field
   layer reaches the ground and grass as
   two sheets at texture slots 5 and 4. In ruska the fjäll's dwarf birch
-  goes gold and its bilberry crimson. Where heather leads, ling stands
+  goes gold and its bilberry crimson. In the woods the same bilberry
+  field grows patches of low, fruiting canes with red lingonberries
+  on the drier rises. They displace the taller grass. The flower pass
+  keeps their leaves on the same stems as the fruit drops below a
+  couple of pixels. Where heather leads, ling stands
   in the grass system as knee-high cushions with peaty gaps between
   them (shoots stiff, olive below, faded mauve, rust, or silver at the
   tip, as at the equinox: the higher, the more gone over), lower on the
