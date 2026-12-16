@@ -80,6 +80,52 @@ parked. For a game with only synchronous rules, `deck::sync_wait` suffices.
   the same decision. Use copyable events with value equality. The game
   fixes this audience before any participant runs again.
 
+## Giving a person a turn
+
+A coroutine can put a question on screen while the rest of the world
+keeps going. `nxtui::presentation` is a deck-local slot for one live
+question. Its view can be a layout, a menu of commands or a reference
+to a particular object in the world.
+
+```cpp
+#include <nxtui/presentation.hpp>
+
+enum class action { inspect, take, leave, vanished };
+using menu = nxtui::presentation<std::string, action>;
+
+nxtrt::bthread<action> examine(menu & panel, action & result)
+{
+    auto offer = panel.present("Porcini");
+    result = co_yield nxtrt::sync_spec<action>{
+        .wait = [](action a) { return a == action::vanished; },
+        .exec = offer.accept(),
+    };
+}
+```
+
+The drawing code takes a snapshot with `auto view = panel.current()`.
+If it exists, the host can submit `panel.answer(view, action::take)`.
+The call returns false for a stale snapshot or a second answer. True
+means the input was accepted for consideration. The host then pumps the
+deck. A rule can veto the answer or report that the object vanished.
+Check the command against the current world again before acting.
+
+The offer lives in the suspended generator. A completed input task can
+leave its answer pending behind a veto. Leaving the scope withdraws the
+question. An old snapshot still paints but cannot answer even an identical
+replacement. Feed all input on the deck thread. A snapshot of immutable
+content can be handed to another thread with ordinary synchronization.
+
+## A game inside another game
+
+An exec can await a child game on the same deck and return a summary as
+its event. The child makes its own decisions. Only the summary becomes
+a request in the parent. Interrupting the exec joins the child, including
+any open presentations, before the parent advances. A menu and a policy
+that must veto individual menu actions belong in the same game. A small
+conversation with its own local rules and one final answer can be a child.
+See the nested case in [the presentation tests](../test/presentation-test.cpp).
+
 ## Ownership
 
 Give `add` a named generator call or a factory. In the factory form the

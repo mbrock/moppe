@@ -553,6 +553,7 @@ void declare_runtime_buffer_tests()
             expect(nxtrt::mask<>::words_for(65) == std::size_t{3});
             expect(nxtrt::mask<>::words_for(4096) == std::size_t{65});
             expect(nxtrt::mask<>::words_for(4097) == std::size_t{68});
+            static_assert(nxtrt::mask<>::words_for(UINT32_MAX) == 68174085);
             expect(nxtrt::mask<4096>::words == std::size_t{65});
         };
 

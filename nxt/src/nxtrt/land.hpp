@@ -268,7 +268,14 @@ namespace detail {
 struct mask_layout
 {
     static constexpr std::size_t max_depth = 6;
-    static constexpr std::size_t max_capacity = std::size_t{1} << 36;
+    static constexpr std::size_t max_capacity =
+        std::min<std::uint64_t>(SIZE_MAX, std::uint64_t{1} << 36);
+
+    // Rounding up must also work at SIZE_MAX on 32-bit hosts.
+    static constexpr std::size_t words_for(std::size_t n) noexcept
+    {
+        return n / 64 + (n % 64 != 0);
+    }
 
     std::size_t capacity = 0;
     std::size_t depth = 0;
@@ -280,10 +287,10 @@ struct mask_layout
     {
         auto counts = std::array<std::size_t, max_depth>{};
         auto depth = std::size_t{0};
-        auto width = (capacity + 63) / 64;
+        auto width = words_for(capacity);
         do {
             counts[depth++] = width == 0 ? 1 : width;
-            width = (width + 63) / 64;
+            width = words_for(width);
         } while (counts[depth - 1] > 1 && depth < max_depth);
 
         auto layout = mask_layout{.capacity = capacity, .depth = depth};
@@ -352,7 +359,7 @@ struct mask_layout
         auto members = capacity;
         for (auto level = depth; level-- > 0;) {
             auto const first = offset[level];
-            auto const count = (members + 63) / 64;
+            auto const count = words_for(members);
             for (auto w = std::size_t{0}; w < count; ++w) {
                 auto const live = std::min<std::size_t>(64, members - w * 64);
                 words[first + w] = live == 64
