@@ -30,6 +30,22 @@ namespace moppe {
     struct Survey;
     class TextList;
 
+    // Keep an articulated part's translation in its parent's frame until
+    // the camera (or shadow focus) has been subtracted. At 70 km a float
+    // steps by nearly 8 mm, enough to move a helmet by several pixels.
+    struct MeshTransform {
+      Mat4 local;
+      position_t origin {};
+
+      Mat4 relative_to (const Vec3& eye) const {
+        auto relative = local;
+        const auto offset = position_value (origin) - eye;
+        for (int i = 0; i < 3; ++i)
+          relative.set (3, i, offset[i] + local.at (3, i));
+        return relative;
+      }
+    };
+
     // The ground sheet's shore lane: the distance to the waterline over a
     // band this wide on either side of it, counted negative under water, so
     // the lane is a half at the line, 1 on ground far from water, and 0 on
@@ -654,6 +670,11 @@ namespace moppe {
       virtual void draw_mesh (const Mesh& mesh,
                               const Mat4& model,
                               uint64_t motion_id = 0) = 0;
+      virtual void draw_mesh_at (const Mesh& mesh,
+                                 const MeshTransform& model,
+                                 uint64_t motion_id = 0) {
+        draw_mesh (mesh, model.relative_to ({}), motion_id);
+      }
       virtual void draw_model_glass () {}
 
       // How many of the scene's pixels a metre spans a metre ahead of the

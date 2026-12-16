@@ -105,9 +105,10 @@ namespace moppe::game {
       return pose_holding (hold);
     }
 
-    // The car's frame at its size.
+    // Keep the wheels, hinges and gauge about a shared origin until
+    // camera subtraction, just like the occupants on the draw stack.
     Mat4 car_frame (const CarPose& car) {
-      return model_mesh::body_frame (car.position, car.forward, car.up) *
+      return model_mesh::body_frame ({}, car.forward, car.up) *
              Mat4::scaling (Vec3 (1, 1, 1) *
                             car.scale.numerical_value_in (one));
     }
@@ -123,6 +124,7 @@ namespace moppe::game {
     const figure::ScopedAvatar avatar_guard (avatar);
     const figure::ScopedHeadless head_guard (headless);
     dl.push ();
+    dl.translate (car.position);
     dl.mult (frame);
     figure::draw (dl, seated (car, model, false), outfit);
     dl.pop ();
@@ -138,6 +140,7 @@ namespace moppe::game {
     const Mat4 frame = car_frame (car);
     if (riders.driver || riders.passenger) {
       dl.push ();
+      dl.translate (car.position);
       dl.mult (frame);
       if (riders.driver)
         figure::draw (dl, seated (car, model, true), riders.driver_outfit);
@@ -152,7 +155,7 @@ namespace moppe::game {
     uint64_t motion_part = motion_base;
     const auto draw_part = [&] (const render::Mesh& mesh,
                                 const Mat4& transform) {
-      r.draw_mesh (mesh, transform, ++motion_part);
+      r.draw_mesh_at (mesh, { transform, car.position }, ++motion_part);
     };
     const auto draw_parts = [&] (const std::vector<CarMeshes::Part>& parts) {
       for (const CarMeshes::Part& part : parts)

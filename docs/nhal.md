@@ -64,7 +64,12 @@ rather than the resolved picture after it; the water's reflections and
 the motion blur look the scene up where the jitter drew it. Streamed draw
 lists with a motion id carry the previous frame's vertices alongside
 the current ones when the counts match. Rigid meshes carry their last
-model matrix. `Renderer::draw_deformed` streams the hiker's skinned
+model matrix. For articulated parts, `Renderer::draw_mesh_at` takes the
+parent's map position and a local matrix. Each frame subtracts its own
+camera from that position before adding the local translation. This keeps
+the helmet with the rider and the wheels with the chassis even on an
+80 km map. The same transform serves culling, glass and shadow casters.
+`Renderer::draw_deformed` streams the hiker's skinned
 vertices once per player, sharing a retained index buffer across players
 and frames. Visible ranges skip absent wardrobe pieces. Changing the set
 of pieces invalidates the previous pose. Each stream carries its recording

@@ -339,7 +339,9 @@
                      (source (buffer-element light-data base))
                      (axis (buffer-element light-data (+ base (uint 1))))
                      (rgb (buffer-element light-data (+ base (uint 2))))
-                     (delta (- ,point (swizzle source :xyz))))
+                     ;; The grid stores source minus eye. The point is
+                     ;; already relative to the same eye with opposite sign.
+                     (delta (- (* -1.0 lg-eye) (swizzle source :xyz))))
                 (+ fill (* (swizzle rgb :xyz)
                            (local-fill delta source axis ,normal (normalize lg-eye)
                                        (swizzle light-grid :w)))))))))))

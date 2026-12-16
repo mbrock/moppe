@@ -190,22 +190,23 @@ namespace moppe::game {
       ((tall ? 8.95f : 6.35f) + 5.2f * (1.f - smoothstep (.1f, .46f, t)) +
        2.6f * smoothstep (.56f, .9f, t)) *
       u::m;
-    const auto track =
-      pointing_detail::offset (car,
-                               along (ahead, radius * std::cos (angle)) +
-                                 along (side, radius * std::sin (angle)));
+    // Keep the dolly and its target in the vehicle frame. Rounding them
+    // to separate positions at 70 km makes the helmet skip a few pixels.
+    const auto sweep = along (ahead, radius * std::cos (angle)) +
+                       along (side, radius * std::sin (angle));
+    const auto track = pointing_detail::offset (car, sweep);
     const auto height =
       (.69f + .55f * rise + 2.1f * smoothstep (.54f, .9f, t)) * u::m;
     const auto floor = world_ground ().on_ground (plan (track));
-    const auto ground = y_of (floor);
-    const auto level =
-      ground + (y_of (car) - ground) * smoothstep (.22f, .47f, t);
+    const auto ground = y_of (floor) - y_of (car);
+    const auto level = ground * (1.f - smoothstep (.22f, .47f, t));
     const auto eye =
-      at_height (plan (track), std::max (ground + .5f * u::m, level + height));
+      displacement (x_of (sweep),
+                    std::max (ground + .5f * u::m, level + height),
+                    z_of (sweep));
     const auto up = unit_direction (Vec3 (0, 1, 0));
-    const auto focus = pointing_detail::offset (car, along (up, .93f * u::m));
-    const auto look = direction_value (
-      direction_of (quantity_cast<isq::displacement> (focus - eye)));
+    const auto look =
+      direction_value (direction_of (along (up, .93f * u::m) - eye));
     const auto tilted = normalized (look + Vec3 (0, -.273f * (1.f - rise), 0));
 
     auto& camera = input.selected_camera;
@@ -213,7 +214,12 @@ namespace moppe::game {
     const auto lens = (tall ? 59.f : 34.f) * u::deg;
     const auto ray = normalized (tilted * (1.f - handoff) +
                                  direction_value (camera.forward) * handoff);
-    camera.position = eye + (camera.position - eye) * handoff;
+    const auto chase =
+      quantity_cast<isq::displacement> (camera.position - car) +
+      camera.eye_residual;
+    const auto offset = eye + (chase - eye) * handoff;
+    camera.position = pointing_detail::offset (car, offset);
+    camera.eye_residual = eye_residual (car, offset, camera.position);
     camera.forward = unit_direction (ray);
     camera.view = Mat4::look_at (Vec3 (), ray, Vec3 (0, 1, 0)) *
                   Mat4::translation (-position_value (camera.position));

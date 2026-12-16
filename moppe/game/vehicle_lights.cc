@@ -13,6 +13,7 @@
 #include <moppe/game/rally_car_model.hh>
 #include <moppe/game/timber_truck_model.hh>
 #include <moppe/game/tractor_model.hh>
+#include <moppe/game/vehicle_render.hh>
 
 #include <algorithm>
 
@@ -23,18 +24,31 @@ namespace moppe::game {
     // Left lens in model space (+X is the driver's left). A centre lens
     // still has separate indicators. Some meshes export no lens anchors.
     struct Lamps {
-      displacement_t head, tail;
+      displacement_t head, tail, front_turn, rear_turn, reverse;
       bool on;
+      // Some reference points are inside the lamp housing. Allow for
+      // its depth and a little clearance for the glass.
+      meters_t clearance = .035f * u::m;
 
       Lamps (const Vec3& front, const Vec3& rear, bool enabled = true)
           : head (displacement (front)), tail (displacement (rear)),
+            front_turn (head + displacement (Vec3 (.15f, 0, 0))),
+            rear_turn (tail + displacement (rear[0] == 0 ? Vec3 (.13f, 0, 0)
+                                                         : Vec3 (0, -.13f, 0))),
+            reverse (tail +
+                     displacement (Vec3 (0, rear[0] == 0 ? -.10f : -.23f, 0))),
             on (enabled) {}
     };
 
     Lamps lamps (Machine m, const FleetEquip& e) {
       switch (m) {
-      case Machine::bike:
-        return { bike_model::headlight, Vec3 (0, .55f, -.84f) };
+      case Machine::bike: {
+        // The narrow running lights below the number plate and the
+        // strip directly under the tail (tools/figure/bike.py).
+        Lamps bike { bike_model::headlight, Vec3 (0, .585f, -.876f) };
+        bike.clearance = .016f * u::m;
+        return bike;
+      }
       case Machine::mountain_bike:
         return { Vec3 (0, .60f, .42f), Vec3 (0, .59f, -.39f) };
       case Machine::long_john:
@@ -43,8 +57,18 @@ namespace moppe::game {
         return { Vec3 (0, .624f, 1.32f), Vec3 (0, .438f, -1.40f) };
       case Machine::jeep:
         return { jeep_model::headlight_left, Vec3 (.50f, .56f, -1.80f) };
-      case Machine::caddy:
-        return { caddy_model::headlight_left, caddy_model::tail_light_left };
+      case Machine::caddy: {
+        // The model's anchors are at the reflector and tail assembly.
+        // Centre each light on its own pane (tools/figure/caddy.py).
+        Lamps car { caddy_model::headlight_left,
+                    caddy_model::tail_light_left +
+                      Vec3 (.002f, .009f, -.012f) };
+        car.front_turn = displacement (Vec3 (.638f, .224f, 2.041f));
+        car.rear_turn = car.tail + displacement (Vec3 (0, .088f, 0));
+        car.reverse = car.tail - displacement (Vec3 (0, .073f, 0));
+        car.clearance = .016f * u::m;
+        return car;
+      }
       case Machine::pickup:
         return { Vec3 (.67f, .54f, 2.41f), Vec3 (.826f, .61f, -2.46f) };
       case Machine::tractor:
@@ -91,6 +115,7 @@ namespace moppe::game {
       Lamps lamps;
       RoadSignals signals;
       bool stopped = false;
+      displacement_t steering_shift {};
 
       position_t eye () const {
         return position (front.transform_point (
@@ -152,19 +177,28 @@ namespace moppe::game {
                         displacement_t offset,
                         DisplayColor color,
                         meters_t reach,
-                        Shape shape = Shape::spill) {
+                        Shape shape = Shape::spill,
+                        scale_factor_t throw_scale = 1.f * scale_factor[one]) {
           const auto& frame = front ? d.front : d.rear;
           const auto direction = front ? 1.f : -1.f;
           auto lens = displacement_value (offset);
           lens[0] *= side;
-          lens[2] += .035f * direction;
+          lens[2] += meters_value (l.clearance) * direction;
+          const auto origin = position (frame.transform_point (Vec3 ()));
+          auto local = displacement (frame.transform_vector (lens));
+          if (front)
+            local += d.steering_shift;
+          const auto source =
+            origin + quantity_cast<isq::position_vector> (local);
           lighting.lights.push_back (
-            { position (frame.transform_point (lens)),
-              unit_direction (frame.transform_vector (Vec3 (0, 0, direction))),
+            { source,
+              unit_direction (
+                normalized (frame.transform_vector (Vec3 (0, 0, direction)))),
               reach,
               color,
               shape,
-              reflected (shape) });
+              reflected (shape) * throw_scale.numerical_value_in (one),
+              eye_residual (origin, local, source) });
         };
         if (l.on && (side == 1 || x_of (l.head) != meters_t {}))
           add (true,
@@ -172,26 +206,24 @@ namespace moppe::game {
                DisplayColor (1.f, .86f, .64f),
                (full ? 84.f : 39.f) * u::m,
                full ? Shape::full : Shape::dipped);
-        if ((l.on || signals.brake) && (side == 1 || !single))
+        if ((l.on || signals.brake) && (side == 1 || !single)) {
+          // A red signal is meant to be seen directly. Only a small
+          // fraction of its light spills down onto the road. The brake
+          // bulb is already seven times brighter in linear red.
           add (false,
                l.tail,
                signals.brake ? DisplayColor (1.65f, .16f, .06f)
                              : DisplayColor (.68f, .055f, .025f),
-               (signals.brake ? 5.f : 2.4f) * u::m);
+               (signals.brake ? 3.8f : 2.4f) * u::m,
+               Shape::spill,
+               (signals.brake ? .11f : .19f) * scale_factor[one]);
+        }
         if (side == 1 ? signals.left : signals.right) {
-          add (
-            true, l.head + displacement (Vec3 (.15f, 0, 0)), amber, 3.f * u::m);
-          add (false,
-               l.tail +
-                 displacement (single ? Vec3 (.13f, 0, 0) : Vec3 (0, -.13f, 0)),
-               amber,
-               3.f * u::m);
+          add (true, l.front_turn, amber, 3.f * u::m);
+          add (false, l.rear_turn, amber, 3.f * u::m);
         }
         if (signals.reverse && (side == 1 || !single))
-          add (false,
-               l.tail + displacement (Vec3 (0, single ? -.10f : -.23f, 0)),
-               white,
-               8.f * u::m);
+          add (false, l.reverse, white, 8.f * u::m);
       }
     }
   }
@@ -215,20 +247,34 @@ namespace moppe::game {
       visit (fleet, mode.machine, [&] (Machine m, const auto& p) {
         const auto lenses = traffic::lamps (m, equip);
         if constexpr (std::same_as<decltype (p), const VehiclePose&>) {
-          const auto body = model_mesh::body_frame (p.position,
-                                                    p.render_orientation,
-                                                    p.render_normal) *
-                            Mat4::rotation (p.lean, Vec3 (0, 0, 1));
+          const auto body =
+            model_mesh::body_frame (
+              p.position, p.render_orientation, p.render_normal) *
+            Mat4::rotation (p.lean, Vec3 (0, 0, 1)) *
+            Mat4::scaling (Vec3 (1, 1, 1) * p.scale.numerical_value_in (one));
           const auto pivot = m == Machine::bike
                                ? bike_model::steering_head
                                : displacement_value (lenses.head);
-          const auto fork = body * Mat4::translation (pivot) *
-                            Mat4::rotation (-p.fork, Vec3 (0, 1, 0)) *
-                            Mat4::translation (-pivot);
-          drivers.push_back ({ fork, body, lenses, signals });
+          const auto turn = m == Machine::bike
+                              ? bike_steering_rotation (p.fork)
+                              : Mat4::rotation (-p.fork, Vec3 (0, 1, 0));
+          // Keep the pivot correction local. Multiplying its translation
+          // into a 70 km world matrix would round the movement twice.
+          const auto shift =
+            body.transform_vector (pivot - turn.transform_vector (pivot));
+          drivers.push_back ({ body * turn,
+                               body,
+                               lenses,
+                               signals,
+                               false,
+                               displacement (shift) });
         } else if constexpr (requires { p.steer; }) {
-          const auto body =
-            model_mesh::body_frame (p.position, p.forward, p.up);
+          const auto body = [&] {
+            if constexpr (std::same_as<decltype (p), const CarPose&>)
+              return mesh_primitives::body_frame_for (p);
+            else
+              return model_mesh::body_frame (p.position, p.forward, p.up);
+          }();
           auto rear = body;
           if constexpr (requires { p.trailer_position; })
             rear = model_mesh::body_frame (
@@ -301,6 +347,10 @@ namespace moppe::game {
     if (frame.lighting.lights.empty ())
       return;
     render::DrawList dl;
+    const auto eye = frame.camera.position;
+    const auto sun =
+      smoothstep (.42f, .95f, frame.lighting.daylight.numerical_value_in (one));
+    dl.clear (eye);
     render::DrawState glow;
     glow.blend = glow.additive = glow.depth_test = true;
     glow.depth_write = glow.cull = false;
@@ -309,26 +359,35 @@ namespace moppe::game {
     dl.fogged (true);
     dl.set_texture (mesh_primitives::glow_disc (renderer));
     dl.begin (render::Prim::Quads);
-    const auto eye = frame.camera.position;
     for (const auto& l : frame.lighting.lights) {
-      const displacement_t delta = eye - l.source;
-      if (delta.magnitude () < .1f * u::m)
+      const displacement_t delta =
+        quantity_cast<isq::displacement> (eye - l.source) - l.residual;
+      const auto distance = delta.magnitude ();
+      if (distance < .1f * u::m)
         continue;
       const auto facing =
         dot (direction_value (direction_of (delta)), direction_value (l.axis));
-      const auto weight = smoothstep (-.1f, .64f, facing) * proportion[one];
+      if (facing <= 0.f)
+        continue;
+      const auto weight = smoothstep (0.f, .58f, facing) * proportion[one];
       const bool head = l.shape != traffic::Shape::spill;
-      const auto radius =
-        (head ? .15f : .11f) * u::m + .003f * delta.magnitude ();
-      mesh_primitives::emit_halo (
-        dl,
-        eye,
-        l.source,
-        radius,
-        scale_display (l.color, (head ? 2.f : 1.6f) * scale_factor[one]),
-        weight);
-      mesh_primitives::emit_halo (
-        dl, eye, l.source, radius * 3.1f, l.color, weight * .14f);
+      // The hot centre and its penumbra sit in the plane of the glass.
+      // A billboard turning to face the camera swings one edge through
+      // the body and leaves a dark slice across the light in profile.
+      // Work in the lens's local frame even at the far end of an 80 km
+      // map, and let the bloom pass add the glow in camera space.
+      const auto radius = (head ? .095f : .060f) * u::m + .0025f * distance;
+      const auto core = head ? DisplayColor (1.f, .97f, .89f) : l.color;
+      dl.push ();
+      dl.translate (l.source);
+      dl.translate (l.residual);
+      // In full sun the running lights stay visible but they no longer
+      // flare across the bike's number plate. Keep brake signals clear.
+      const auto centre = weight * (head ? 1.f - .55f * sun : 1.f);
+      const auto halo = weight * (.13f - .11f * sun);
+      mesh_primitives::emit_disc (dl, l.axis, {}, radius, core, centre);
+      mesh_primitives::emit_disc (dl, l.axis, {}, radius * 3.1f, l.color, halo);
+      dl.pop ();
     }
     dl.end ();
     if (!dl.empty ())

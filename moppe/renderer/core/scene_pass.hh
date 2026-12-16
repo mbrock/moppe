@@ -28,7 +28,7 @@ namespace moppe::nhal::core {
                       const NhalMesh* topology,
                       std::uint64_t motion_id);
     void draw_mesh (const render::Mesh& mesh,
-                    const Mat4& model,
+                    const render::MeshTransform& model,
                     std::uint64_t motion_id);
     void draw_model_glass ();
     void flush_deferred_scene_draws ();
@@ -52,8 +52,8 @@ namespace moppe::nhal::core {
     void draw_runs (const Transient& streamed,
                     const NhalMesh* mesh,
                     std::span<const render::DrawList::Run> runs,
-                    const Mat4& model,
-                    const Mat4& previous,
+                    const render::MeshTransform& model,
+                    const render::MeshTransform& previous,
                     Pipeline program = {},
                     const Transient* streamed_before = nullptr);
 
@@ -66,7 +66,7 @@ namespace moppe::nhal::core {
       std::shared_ptr<const NhalMesh> mesh;
       std::shared_ptr<const NhalTexture> texture;
       render::DrawList::Run run;
-      Mat4 model, previous;
+      render::MeshTransform model, previous;
     };
 
     Pipeline uber (const render::DrawState& state);
@@ -87,7 +87,8 @@ namespace moppe::nhal::core {
     std::vector<GlassRun> m_glass;
     std::vector<render::GlyphQuad> m_faint_labels;
     render::TextList m_hud_text;
-    std::unordered_map<std::uint64_t, Mat4> m_previous_models, m_current_models;
+    std::unordered_map<std::uint64_t, render::MeshTransform> m_previous_models,
+      m_current_models;
     struct Stream {
       position_t origin {};
       std::uint32_t variant = 0;

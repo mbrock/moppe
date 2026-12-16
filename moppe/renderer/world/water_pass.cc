@@ -272,7 +272,7 @@ namespace moppe::nhal::world {
     if (!m.vertices || m_frame.scene_closed ())
       return;
     m_frame.open_scene ();
-    scene.draw_runs ({}, &m, m.runs, model, model, m_waterfall);
+    scene.draw_runs ({}, &m, m.runs, { model }, { model }, m_waterfall);
   }
 
   void WaterPass::apply_underwater (const render::UnderwaterParams& params,

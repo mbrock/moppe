@@ -18,6 +18,10 @@ namespace moppe {
                                  radians_t crank,
                                  int side);
 
+    // Rotation about the MX 17's raked steering head, for its bars,
+    // front wheel, lamp, and the rider's hand targets.
+    Mat4 bike_steering_rotation (radians_t fork);
+
     // The two fork clamps followed by the two grab strap mounts, left
     // then right. The glider can turn independently of the bike it carries.
     std::array<position_t, 4> bike_lift_points (const VehiclePose& bike);
@@ -33,7 +37,8 @@ namespace moppe {
                          bool ridden,
                          uint64_t motion_base,
                          Outfit outfit,
-                         bool from_the_seat);
+                         bool from_the_seat,
+                         seconds_t time = {});
 
     // The exhaust lick, a baked cone under a breathing scale, and the
     // jump-jet plumes, soft sprites facing the camera.  Additive glow must
