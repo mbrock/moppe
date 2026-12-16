@@ -80,7 +80,7 @@ A pixel that has moved less than a quarter of an output pixel takes half
 the new sample a moving one does (a twentieth), since at a still edge
 the share given to each frame's jittered sample is how far the picture
 steps. A cut (`reset_temporal_state`, and the first frame of play after
-the loading screen) restarts the jitter's Halton sequence with the
+the loading screen) restarts the eight-position jitter sequence with the
 history, so a pinned capture does not hang on how many frames came first.
 
 So far it draws the terrain (vertex-pulled chunk strips morphing onto their
@@ -252,11 +252,26 @@ can skip the coarser draw. On large worlds both near views clip terrain in
 32-cell patches against the full light volume, including slopes between the
 camera and a low sun.
 
-Within the inset, two close comparisons measure how much light is blocked
+On terrain within the inset, two close comparisons measure how much light is blocked
 between the surface and a point a few metres toward the sun. Beyond that
 point four taps cover a wider disk. Varying this split over eight jittered
 frames keeps contact shadows tight and casts softer branch shadows on the
 ground. The single-tap path stays in use for distant and fine foliage.
+
+For models inside the inset a stationary filter follows both sides of
+a shadow edge. Four bilinear lookups per depth give a quadratic spline
+with constant width as the projected point crosses a texel. The receiver
+moves along the geometric normal by at most 20 mm at grazing angles.
+A long lens also tightens the projection about the subject. Within 6 m
+the raster pass then uses the dressed silhouette and a wider filter in
+texels. See [model materials](model-materials.md) for the portrait move.
+
+Depth of field runs after the temporal resolve. A single jittered depth
+test can still change which side of a trunk a pixel sees. When the two
+surfaces are both behind the focus plane and sufficiently blurred, let
+them contribute to one another without the sharp depth cutoff used for
+in-focus silhouettes. See the [period test](reels.md#checking-for-camera-shake)
+for separating this pattern from a moving shadow.
 
 ### Ground cover and falling leaves
 

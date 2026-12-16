@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 97.8,
       "files": 180,
-      "typed": 7612,
+      "typed": 7634,
       "raw_float": 60,
       "raw_vector": 111,
-      "escapes": 3765
+      "escapes": 3774
     },
     "HUD & map": {
       "share": 91.7,
@@ -122,20 +122,20 @@
       "escapes": 833
     },
     "Tests": {
-      "share": 65.7,
+      "share": 65.8,
       "files": 144,
-      "typed": 2213,
-      "raw_float": 910,
-      "raw_vector": 247,
-      "escapes": 2353
+      "typed": 2231,
+      "raw_float": 906,
+      "raw_vector": 254,
+      "escapes": 2358
     },
     "Vehicles & on-foot body": {
-      "share": 91.0,
+      "share": 91.1,
       "files": 61,
-      "typed": 4173,
+      "typed": 4209,
       "raw_float": 93,
-      "raw_vector": 321,
-      "escapes": 1547
+      "raw_vector": 319,
+      "escapes": 1581
     }
   }
 }

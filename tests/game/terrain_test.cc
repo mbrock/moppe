@@ -216,6 +216,11 @@ MOPPE_TEST (the_portrait_crop_tracks_the_subject_at_large_coordinates) {
   const auto wide = nhal::core::portrait_inset (near, frame);
   const auto normal = nhal::core::shadow_inset (near, frame.camera_pos);
   MOPPE_CHECK (wide.window == normal.window);
+  // A standing full figure at 34 degrees gets the dressed caster and
+  // leaves room in the inset for the shadow to reach the ground.
+  frame.proj = Mat4::scaling (Vec3 (1.84f, 3.27f, 1));
+  const auto standing = nhal::core::portrait_inset (near, frame);
+  MOPPE_CHECK (standing.window[3] == 2.f * wide.window[3]);
   frame.proj = Mat4::scaling (Vec3 (6, 10.77f, 1));
   const auto portrait = nhal::core::portrait_inset (near, frame);
   const auto close = portrait.clip * near.focus_light_view_proj;

@@ -477,9 +477,10 @@
          ;; A filtered receiver follows the geometric normal. Texture
          ;; relief is sub-millimetre and must not move this shadow query.
          (incidence (clamp (dot face-normal sun) 0.0 1.0))
-         (lift (if (> (swizzle sun-detail :w) 8.0)
-                   (/ (* 0.152 (- 1.0 (* incidence incidence)))
-                      (max 1.0 (swizzle sun-detail :w))) 0.0))
+         ;; One light texel at grazing incidence. Cap the lift on the
+         ;; ordinary 26 mm inset so the soles still meet their shadows.
+         (lift (min 0.020 (/ (* 0.152 (- 1.0 (* incidence incidence)))
+                             (max 1.0 (swizzle sun-detail :w)))))
          (receiver (+ relative (* face-normal lift)))
          (direct (* (sun-lit-relative shadow-map shadow-compare receiver world
                                       (mix 0.18 0.045 incidence) 0.5)

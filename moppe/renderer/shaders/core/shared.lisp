@@ -601,7 +601,9 @@
          (inset (+ (vec2 0.5 0.5)
                    (* (- (swizzle near-at :xy) (swizzle window :xy)) zoom)))
          (edge (cascade-edge (vec3 inset 0.0)))
-         (fine (* near (if (> (- 1.0 (smoothstep 0.82 0.97 edge)) dither)
+         ;; At maximum zoom the outer tree tap reaches 16.33 texels.
+         ;; End the fade with 20.48 columns to spare on the narrow axis.
+         (fine (* near (if (> (- 1.0 (smoothstep 0.82 0.96 edge)) dither)
                            1.0 0.0)))
          ;; A far depth scale of zero says the far cascade is off.
          (far-weight (* (- 1.0 (smoothstep 0.75 0.97 (cascade-edge far-at)))
@@ -692,6 +694,24 @@
                                          (* ,spread (vec2 -0.27 0.89))))
                     (* 0.24 (shadow-disk ,map ,compare ,distant
                                          (* ,spread (vec2 0.62 1.12)))))))
+     (* (- 1.0 contact) trees)))
+
+;;; Fit a quadratic spline to the four bilinear comparisons. With
+;;; s in [-.5,.5] from the nearest texel centre, a pair at opposite
+;;; offsets .25+s*s has outer weights .5*(.5-s)^2 and .5*(.5+s)^2.
+;;; The result follows moving edges in either direction without
+;;; changing the split depth or rotating the pattern over time.
+(define-shader-abstraction object-filter (map compare place distant)
+  `(let* ((pixel (/ (* (swizzle (sun-place-at ,place) :xy) (vec2 2.5 1.0))
+                    (swizzle shadow :y)))
+          (s (- (fract pixel) (vec2 0.5 0.5)))
+          (extent (+ (vec2 0.25 0.25) (* s s)))
+          (other (* extent (vec2 -1.0 1.0)))
+          (contact (* 0.5 (- (+ (shadow-pair ,map ,compare ,distant extent)
+                                  (shadow-pair ,map ,compare ,distant other))
+                               (+ (shadow-pair ,map ,compare ,place extent)
+                                  (shadow-pair ,map ,compare ,place other)))))
+          (trees (shadow-disk ,map ,compare ,distant (vec2 2.42 1.38))))
      (* (- 1.0 contact) trees)))
 
 ;;; Subtract the receiver's visibility from the visibility a few metres
@@ -791,17 +811,21 @@
                                  ,world ,bias shadow sun-detail))
           (at (sun-place-at place))
           (zoom (swizzle sun-detail :w))
-          (portrait (and (> zoom 8.0) (> (swizzle at :w) 0.5)
-                         (< (dot ,rel ,rel) 36.0)))
+          (fine (> (swizzle at :w) 0.5))
+          (portrait (and (> zoom 8.0) (< (dot ,rel ,rel) 36.0)))
           (taps (only-where (> (sun-place-trust place) 0.0) 1.0
-                  (if portrait
+                  (if fine
                       (let* ((wide (* 0.135 zoom))
-                             (depth (* 1.6 (swizzle shadow :z)))
+                             (depth (* (if portrait 1.6 4.0)
+                                       (swizzle shadow :z)))
                              (distant (make-sun-place
                                         :at (- at (vec4 0.0 0.0 depth 0.0))
                                         :trust 1.0)))
-                        (portrait-filter ,map ,compare place distant wide))
-                      (sun-filter ,map ,compare place ,spread)))))
+                        (if portrait
+                            (portrait-filter ,map ,compare place distant wide)
+                            (object-filter ,map ,compare place distant)))
+                      (shadow-disk ,map ,compare place
+                                   (vec2 ,spread ,spread))))))
      (* (cloud-lit ,world) (mix 1.0 taps (sun-place-trust place)))))
 
 ;;; As SUN-LIT, without the clouds.

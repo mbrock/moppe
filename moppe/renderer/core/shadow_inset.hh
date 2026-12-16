@@ -105,7 +105,10 @@ namespace moppe::nhal::core {
         frame.subject_distance <= 6.f * u::m && focal >= 4.f)
       return static_cast<int> (
         std::clamp (std::floor (focal * 1.45f), 1.f, 18.f));
-    return static_cast<int> (std::clamp (std::floor (focal * .6f), 1.f, 6.f));
+    // At 34 degrees a hand can still cover many pixels, and a 26 mm
+    // proxy texel stepping across the shirt is conspicuous. Use the
+    // posed silhouette from 39 degrees down, keeping wide views cheap.
+    return static_cast<int> (std::clamp (std::floor (focal * .72f), 1.f, 6.f));
   }
 
   inline ShadowInset portrait_inset (const render::ShadowCascade& near,

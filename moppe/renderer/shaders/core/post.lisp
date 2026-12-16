@@ -992,23 +992,20 @@
          (c-near (dof-radius-near centre-d focus max-r near-s))
          (c-far (dof-radius-far centre-d focus max-r far-s))
          (centre-r (max c-near c-far))
-         ;; Uniform sky has no high-frequency detail to far-blur; only gather
-         ;; over sky if a near foreground silhouette can feather onto it.
-         (self-blur-r (if is-sky
-                          (quantity 0.0 :quantity :blur-radius :unit :pixel)
-                          centre-r))
+         ;; Keep the sky at the far radius. A jittered depth sample
+         ;; at the edge of a leaf can alternate between leaf and sky
+         ;; after the colour underneath has already been resolved.
          (here (swizzle (sample-level image linear-clamp uv 0.0) :rgb))
          (cap-px (quantity 6.0 :quantity :blur-radius :unit :pixel))
          (min-px (quantity 0.35 :quantity :blur-radius :unit :pixel))
          (near-probe-r (min (interpret (* max-r near-s 0.55)
                                        :quantity :blur-radius :unit :pixel)
                             cap-px))
-         ;; Most of the screen is either in sharp focus or open sky: before
-         ;; entering the gather loop, probe 4 cardinal depth texels at
+         ;; For in-focus pixels, probe four cardinal depth texels at
          ;; near-probe-r so we only gather where a foreground object can
          ;; actually feather onto this pixel.
          (near-bleed-r
-           (if (and (> max-r min-px) (<= self-blur-r min-px)
+           (if (and (> max-r min-px) (<= centre-r min-px)
                     (> near-probe-r min-px))
                (let* ((step-uv (* (representation near-probe-r) inv-size))
                       (dx (vec2 (swizzle step-uv :x) 0.0))
@@ -1039,11 +1036,11 @@
                                  (view-depth max-z near-p far-p)
                                  far-p)))
                  (dof-radius-near min-d focus max-r near-s))
-               self-blur-r))
-         (probe-r (max self-blur-r near-probe-r))
+               centre-r))
+         (probe-r (max centre-r near-probe-r))
          (focused
            (only-where (and (> max-r min-px)
-                            (> (max self-blur-r near-bleed-r) min-px))
+                            (> (max centre-r near-bleed-r) min-px))
              here
              (let* ((rot (* 6.2831853 (interleaved-noise (swizzle pixel :xy))))
                     (margin (max (quantity 0.45 :quantity :distance :unit :metre)
@@ -1078,10 +1075,8 @@
                                (t-near (dof-radius-near tap-d focus max-r
                                                         near-s))
                                (t-far (dof-radius-far tap-d focus max-r far-s))
-                               ;; Near blurred foreground gently feathers over
-                               ;; what lies behind it; background gather only
-                               ;; pulls samples behind or near the centre plane
-                               ;; so sharp silhouettes stay razor-clean.
+                               ;; Let a defocused foreground feather onto
+                               ;; the background. Keep sharp edges separate.
                                (near-hit
                                  (representation
                                   (* (assume-quantity
@@ -1100,9 +1095,14 @@
                                             (representation (+ centre-r pad-px)))
                                       :unit :one)
                                      (smoothstep pad-px soft-hi-px centre-r)
-                                     (smoothstep (- centre-d margin)
-                                                 (+ centre-d (* 0.25 margin))
-                                                 tap-d)
+                                     ;; Behind the focus plane a blurred
+                                     ;; trunk can contribute to the forest
+                                     ;; around it, even when it is closer.
+                                     (max (smoothstep (- centre-d margin)
+                                                      (+ centre-d (* .25 margin))
+                                                      tap-d)
+                                          (smoothstep far-lo-px far-hi-px
+                                                      (min c-far t-far)))
                                      (smoothstep far-lo-px far-hi-px
                                                  (max t-far c-near)))))
                                (base-w (max (* near-hit 0.85) far-hit))
