@@ -325,7 +325,7 @@
 ;;; RoadSurface::nearest, the near ribbon, field, grass and shadow.
 (define-shader-function road-can-bow (len bends kind)
   (let* ((bend (max (abs (swizzle bends :x)) (abs (swizzle bends :y)))))
-    (and (or (= kind 0.0) (= kind 3.0) (= kind 4.0))
+    (and (or (= kind 0.0) (= kind 2.0) (= kind 3.0) (= kind 4.0))
          (> bend 0.0005) (< bend 0.18) (>= len 2.25) (< (* bend len) 2.0))))
 
 (define-shader-function road-arc (len bends fraction)

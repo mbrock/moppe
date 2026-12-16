@@ -299,16 +299,11 @@ namespace moppe::game {
           const Vec3& o = position_value (origin);
           return displacement (Vec3 (v[0] - o[0], v[1], v[2] - o[2]));
         };
-        // The way across at each point, left of the way along.
-        const auto side_at = [&] (std::size_t k) {
-          const position_t a = at (k > first ? k - 1 : k);
-          const position_t b = at (k < last ? k + 1 : k);
-          const plan_displacement_t d = plan (b) - plan (a);
-          if (dot (d, d) < 1e-8f * u::m * u::m)
-            return unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
-          return unit_direction (normalized (
-            Vec3 (-meters_value (z_of (d)), 0.0f, meters_value (x_of (d)))));
-        };
+        std::vector<terrain::RoadSurface::DeckPiece> sections;
+        for (std::size_t k = first; k < last; ++k)
+          road_surface.append_deck (sections, index, k, plan (origin));
+        if (sections.empty ())
+          continue;
 
         render::DrawList dl;
         dl.lit (true);
@@ -326,22 +321,19 @@ namespace moppe::game {
         const meters_t pier_step =
           is_highway ? 18.0f * u::m : (is_track ? 9.5f * u::m : 12.0f * u::m);
         meters_t next_trestle = pier_step;
-        const meters_t span = [&] {
-          meters_t s = 0.0f * u::m;
-          for (std::size_t k = first + 1; k <= last; ++k)
-            s += length (
-                   displacement_value (local (at (k)) - local (at (k - 1)))) *
-                 u::m;
-          return s;
-        }();
+        meters_t span {};
+        for (const auto& section : sections)
+          span += length (position_value (section.deck.b) -
+                          position_value (section.deck.a)) *
+                  u::m;
         if (span < 1e-3f * u::m)
           continue;
 
-        for (std::size_t k = first + 1; k <= last; ++k) {
-          const displacement_t a = local (at (k - 1));
-          const displacement_t b = local (at (k));
-          const direction_t sa = side_at (k - 1);
-          const direction_t sb = side_at (k);
+        std::vector<terrain::RoadSurface::Parapet> edges;
+        for (const auto& section : sections) {
+          const auto a = local (section.deck.a);
+          const auto b = local (section.deck.b);
+          const auto sa = section.side_a, sb = section.side_b;
           const meters_t run =
             moppe::length (displacement_value (b - a)) * u::m;
           if (run < 1e-3f * u::m)
@@ -353,10 +345,11 @@ namespace moppe::game {
               ? unit_direction (normalized (
                   cross (direction_value (u), direction_value (up))))
               : sa;
-          const direction_t deck_up = unit_direction (
-            cross (direction_value (side), direction_value (u)));
 
-          const auto edges = road_surface.parapets (index, k - 1);
+          edges.clear ();
+          for (const auto& rail : section.edges)
+            if (const auto part = section.clip (rail))
+              edges.push_back (*part);
           // Long structural members sharing cross-sections at each station.
           const auto timber = [&] (meters_t offset,
                                    meters_t y,
@@ -396,8 +389,10 @@ namespace moppe::game {
                     stock);
             }
             for (const bool end : { false, true }) {
-              if (end ? k != last && part.last == 1.f * blend_weight[one]
-                      : k != first + 1 && part.first == blend_weight_t {})
+              if (end ? &section != &sections.back () &&
+                          part.last == 1.f * blend_weight[one]
+                      : &section != &sections.front () &&
+                          part.first == blend_weight_t {})
                 continue;
               quad (list,
                     corner (end, -1, -1),
@@ -431,20 +426,18 @@ namespace moppe::game {
             while (next_dash < walked + run) {
               const meters_t d0 = std::max (walked, next_dash);
               const meters_t d1 = std::min (walked + run, next_dash + dash_len);
-              if (d1 - d0 > 0.25f * u::m) {
-                const blend_weight_t t_mid =
-                  meters_value (0.5f * (d0 + d1) - walked) /
-                  meters_value (run) * blend_weight[one];
-                box (dl,
-                     between (a, b, t_mid) + along (deck_up, 0.016f * u::m),
-                     u,
-                     side,
-                     deck_up,
-                     0.5f * (d1 - d0),
-                     0.075f * u::m,
-                     0.012f * u::m,
-                     stripe_white,
-                     0.96f * scale_factor[one]);
+              if (d1 > d0 + .001f * u::m) {
+                const auto t = [&] (meters_t d) {
+                  return ((d - walked) / run).numerical_value_in (one) *
+                         blend_weight[one];
+                };
+                timber ({},
+                        .012f * u::m,
+                        .075f * u::m,
+                        .012f * u::m,
+                        stripe_white,
+                        .96f * scale_factor[one],
+                        { .first = t (d0), .last = t (d1) });
               }
               if (next_dash + dash_len > walked + run)
                 break;
@@ -573,7 +566,6 @@ namespace moppe::game {
                             0.0f,
                             1.0f) *
                 blend_weight[one];
-              const displacement_t c = between (a, b, t);
               for (const int sign : { -1, 1 }) {
                 if ((is_foot && sign < 0) ||
                     std::ranges::none_of (edges, [&] (const auto& part) {
@@ -584,8 +576,9 @@ namespace moppe::game {
                 const meters_t edge_off =
                   half +
                   (is_highway ? 0.34f : (is_foot ? 0.12f : 0.30f)) * u::m;
+                const auto d = static_cast<float> (sign) * edge_off;
                 box (dl,
-                     c + along (side, static_cast<float> (sign) * edge_off) +
+                     between (a + along (sa, d), b + along (sb, d), t) +
                        along (up, 0.52f * u::m),
                      u,
                      side,
@@ -687,13 +680,11 @@ namespace moppe::game {
         for (const std::size_t k : { first, last }) {
           const displacement_t c = local (at (k));
           const Vec3& cv = displacement_value (c);
-          const direction_t inward =
-            k == first ? direction_of (local (at (first + 1)) - c)
-                       : direction_of (local (at (last - 1)) - c);
-          const Vec3& in = direction_value (inward);
-          const direction_t flat =
-            unit_direction (normalized (Vec3 (in[0], 0.0f, in[2])));
-          const direction_t side = side_at (k);
+          const auto side =
+            k == first ? sections.front ().side_a : sections.back ().side_b;
+          const auto flat = unit_direction (
+            cross (direction_value (up), direction_value (side)) *
+            (k == first ? 1.f : -1.f));
           const meters_t bank = lowest (plan (at (k))) - 1.5f * u::m;
           const meters_t c_y = cv[1] * u::m;
           const meters_t bottom = std::min (bank, c_y - 1.0f * u::m);

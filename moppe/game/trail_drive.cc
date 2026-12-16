@@ -244,8 +244,11 @@ namespace moppe::game {
       m_spans.push_back ({ a, a + (posts[rail.post].at - p) });
     }
     // GroundPatch overlaps neighbouring parapets by 35 cm at each end.
-    for (const auto segment : surface.bridge_segments_near (here, horizon)) {
-      const auto deck = surface.deck (segment, here);
+    std::vector<terrain::RoadSurface::DeckPiece> sections;
+    for (const auto segment : surface.bridge_segments_near (here, horizon))
+      surface.append_deck (sections, segment, here);
+    for (const auto& section : sections) {
+      const auto& deck = section.deck;
       const auto half = deck.half_width + .3f * u::m;
       const auto a = plan (deck.a);
       const auto v = plan (deck.b) - a;
@@ -253,7 +256,11 @@ namespace moppe::game {
         continue;
       const auto tangent = direction_of (v);
       const auto overlap = along (tangent, .35f * u::m);
-      for (const auto& rail : surface.parapets (segment)) {
+      for (const auto& edge : section.edges) {
+        const auto part = section.clip (edge);
+        if (!part)
+          continue;
+        const auto& rail = *part;
         const auto start =
           a + keep_right (tangent, static_cast<float> (rail.side) * half);
         m_spans.push_back (

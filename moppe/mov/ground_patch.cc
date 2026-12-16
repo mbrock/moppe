@@ -695,9 +695,11 @@ namespace moppe::mov {
     rail.baseMaterial.friction =
       m_params.obstacle_friction.numerical_value_in (one);
     rail.baseMaterial.restitution = 0.1f;
-    for (const std::uint32_t s :
-         the_roads->bridge_segments_near (center, reach)) {
-      const auto [a, b, half] = the_roads->deck (s, center);
+    std::vector<terrain::RoadSurface::DeckPiece> sections;
+    for (const auto s : the_roads->bridge_segments_near (center, reach))
+      the_roads->append_deck (sections, s, center);
+    for (const auto& section : sections) {
+      const auto& [a, b, half] = section.deck;
       const auto mid_world =
         position ((position_value (a) + position_value (b)) * .5f);
       direction_t x = world_up, z = world_up;
@@ -719,7 +721,11 @@ namespace moppe::mov {
         meters_value (half + 0.12f * u::m),
         { to_b3 (mid - moppe::along (y, 0.25f * u::m)), turn });
       b3CreateHullShape (m_ground, &ground, &deck.base);
-      for (const auto& edge : the_roads->parapets (s)) {
+      for (const auto& rail_part : section.edges) {
+        const auto part = section.clip (rail_part);
+        if (!part)
+          continue;
+        const auto& edge = *part;
         const auto from = edge.first.numerical_value_in (one);
         const auto to = edge.last.numerical_value_in (one);
         const auto half_run = .5f * (to - from) * span_len + .35f * u::m;
