@@ -562,7 +562,8 @@ namespace moppe::mov {
 
     b3BodyDef body = b3DefaultBodyDef ();
     body.type = b3_staticBody;
-    body.position = to_b3 (lift (plan_value (corner ())));
+    const position_t origin = at_height (corner (), 0.0f * u::m);
+    body.position = world_point (origin);
     m_ground = b3CreateBody (world, &body);
     b3ShapeDef shape = b3DefaultShapeDef ();
     shape.baseMaterial.friction =
@@ -570,13 +571,13 @@ namespace moppe::mov {
     shape.filter.categoryBits = m_params.ground_bit;
     shape.filter.maskBits = m_params.ground_mask;
     b3CreateHeightFieldShape (m_ground, &shape, m_height_field);
-    // The obstacles are trunks and railings: the body that holds them,
-    // at the world's origin, is made only where some stand, after the
-    // ground, in the same order every time.
+    // Shape vertices are floats even in large-world mode. Keep the rails,
+    // walls and trunks in the same small frame as the terrain.
     const auto obstacles = [&] {
       if (B3_IS_NULL (m_obstacles)) {
         b3BodyDef obstacle_body = b3DefaultBodyDef ();
         obstacle_body.type = b3_staticBody;
+        obstacle_body.position = body.position;
         m_obstacles = b3CreateBody (world, &obstacle_body);
       }
       return m_obstacles;
@@ -609,14 +610,14 @@ namespace moppe::mov {
             !std::isfinite (position_value (trunk.root)[2]))
           continue;
         b3Capsule capsule;
-        capsule.center1 = to_b3 (position_value (trunk.point (trunk.radius)));
-        capsule.center2 = to_b3 (position_value (trunk.point (trunk.height)));
+        const displacement_t root = trunk.root - origin;
+        capsule.center1 = to_b3 (root + along (trunk.axis, trunk.radius));
+        capsule.center2 = to_b3 (root + along (trunk.axis, trunk.height));
         capsule.radius = meters_value (trunk.radius);
         b3CreateCapsuleShape (m_obstacles, &obstacle, &capsule);
       }
     }
     if (!nearby_boxes.empty ()) {
-      const position_t origin = at_height (corner (), 0.0f * u::m);
       for (const SolidBox& box : nearby_boxes) {
         const Vec3 he = extent_value (box.half_extents);
         if (!(he[0] > 0.0f && he[1] > 0.0f && he[2] > 0.0f) ||
@@ -630,17 +631,13 @@ namespace moppe::mov {
                                 to_b3 (box.y_axis),
                                 to_b3 (box.z_axis) };
         const b3Quat turn = b3NormalizeQuat (b3MakeQuatFromMatrix (&basis));
-        if (box.walkable_floor) {
-          const displacement_t local_center =
-            quantity_cast<isq::displacement> (box.center - origin);
-          const b3BoxHull hull = b3MakeTransformedBoxHull (
-            he[0], he[1], he[2], { to_b3 (local_center), turn });
+        const displacement_t local_center = box.center - origin;
+        const b3BoxHull hull = b3MakeTransformedBoxHull (
+          he[0], he[1], he[2], { to_b3 (local_center), turn });
+        if (box.walkable_floor)
           b3CreateHullShape (m_ground, &shape, &hull.base);
-        } else {
-          const b3BoxHull hull = b3MakeTransformedBoxHull (
-            he[0], he[1], he[2], { to_b3 (box.center), turn });
+        else
           b3CreateHullShape (obstacles (), &obstacle, &hull.base);
-        }
       }
     }
   }
@@ -724,13 +721,11 @@ namespace moppe::mov {
         const auto from = edge.first.numerical_value_in (one);
         const auto to = edge.last.numerical_value_in (one);
         const auto half_run = .5f * (to - from) * span_len + .35f * u::m;
-        const position_t wall_at =
-          mid_world +
-          quantity_cast<isq::position_vector> (
-            moppe::along (x, .5f * (from + to - 1.f) * span_len) +
-            moppe::along (y, 0.55f * u::m) +
-            moppe::along (
-              z, static_cast<float> (edge.side) * (half + 0.3f * u::m)));
+        const displacement_t wall_at =
+          mid + moppe::along (x, .5f * (from + to - 1.f) * span_len) +
+          moppe::along (y, 0.55f * u::m) +
+          moppe::along (z,
+                        static_cast<float> (edge.side) * (half + 0.3f * u::m));
         const b3BoxHull wall = b3MakeTransformedBoxHull (
           meters_value (half_run), 0.55f, 0.08f, { to_b3 (wall_at), turn });
         b3CreateHullShape (obstacles (), &rail, &wall.base);
@@ -779,11 +774,9 @@ namespace moppe::mov {
       const direction_t y =
         unit_direction (cross (direction_value (z), direction_value (x)));
       const b3Matrix3 frame { to_b3 (x), to_b3 (y), to_b3 (z) };
-      const position_t mid =
-        position ((position_value (a) + position_value (b)) * 0.5f) +
-        quantity_cast<isq::position_vector> (
-          moppe::along (y, 0.5f * (top + bottom)) +
-          moppe::along (z, thick - depth));
+      const displacement_t mid = ((a - origin) + (b - origin)) * 0.5f +
+                                 moppe::along (y, 0.5f * (top + bottom)) +
+                                 moppe::along (z, thick - depth);
       const b3BoxHull wall = b3MakeTransformedBoxHull (
         meters_value (0.5f * span_len + 0.05f * u::m),
         meters_value (0.5f * (top - bottom)),

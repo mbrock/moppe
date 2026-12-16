@@ -149,13 +149,16 @@ namespace moppe {
           bfound != box_cells.end () && !bfound->second.empty ();
         if (!has_static && !has_dyn && !has_boxes)
           return;
-        // The body sits at the unwrapped copy's offset, so its shapes keep the
-        // trunks' canonical coordinates.
+        // Keep the shape geometry cell-local. The body carries both the
+        // cell origin and the translation to the active torus image.
+        const position_t origin =
+          at_height (plan_position (wx * cell_x, wz * cell_z), 0.0f * u::m);
         b3BodyDef body_def = b3DefaultBodyDef ();
         body_def.type = b3_staticBody;
-        body_def.position = { meters_value ((x - wx) * cell_x),
-                              0.0f,
-                              meters_value ((z - wz) * cell_z) };
+        body_def.position = b3OffsetPos (world_point (origin),
+                                         { meters_value ((x - wx) * cell_x),
+                                           0.0f,
+                                           meters_value ((z - wz) * cell_z) });
         const b3BodyId body = b3CreateBody (world, &body_def);
         b3ShapeDef shape_def = b3DefaultShapeDef ();
         const auto add_capsule = [&] (const Trunk& trunk) {
@@ -166,8 +169,9 @@ namespace moppe {
               !finite_b3 (to_b3 (trunk.axis)))
             return;
           b3Capsule capsule;
-          capsule.center1 = to_b3 (position_value (trunk.point (trunk.radius)));
-          capsule.center2 = to_b3 (position_value (trunk.point (trunk.height)));
+          const displacement_t root = trunk.root - origin;
+          capsule.center1 = to_b3 (root + along (trunk.axis, trunk.radius));
+          capsule.center2 = to_b3 (root + along (trunk.axis, trunk.height));
           capsule.radius = meters_value (trunk.radius);
           auto definition = shape_def;
           if (trunk.tree_index != Trunk::no_tree)
@@ -192,8 +196,9 @@ namespace moppe {
                                     to_b3 (box.y_axis),
                                     to_b3 (box.z_axis) };
             const b3Quat turn = b3NormalizeQuat (b3MakeQuatFromMatrix (&basis));
+            const displacement_t local_center = box.center - origin;
             const b3BoxHull hull = b3MakeTransformedBoxHull (
-              he[0], he[1], he[2], { to_b3 (box.center), turn });
+              he[0], he[1], he[2], { to_b3 (local_center), turn });
             b3CreateHullShape (body, &shape_def, &hull.base);
           }
         }
@@ -521,7 +526,7 @@ namespace moppe {
       mover.radius = meters_value (radius);
       CollisionPlaneBuffer planes;
       b3World_CollideMover (m_impl->world,
-                            to_b3 (position_value (bottom)),
+                            world_point (bottom),
                             &mover,
                             b3DefaultQueryFilter (),
                             gather_plane,
@@ -640,7 +645,7 @@ namespace moppe {
       mover.radius = meters_value (radius);
       const std::size_t first = planes.size ();
       b3World_CollideMover (m_impl->world,
-                            to_b3 (position_value (origin)),
+                            world_point (origin),
                             &mover,
                             b3DefaultQueryFilter (),
                             gather_mover_plane,
@@ -682,7 +687,7 @@ namespace moppe {
       if (sweep == Sweep::lens)
         filter.maskBits &= ~forest_category;
       return b3World_CastMover (m_impl->world,
-                                to_b3 (position_value (origin)),
+                                world_point (origin),
                                 &mover,
                                 to_b3 (displacement_value (translation)),
                                 filter,
@@ -730,7 +735,7 @@ namespace moppe {
         return fraction;
       };
       b3World_CastShape (m_impl->world,
-                         to_b3 (position_value (centre)),
+                         world_point (centre),
                          &proxy,
                          b3Vec3 { 0.0f, -meters_value (distance), 0.0f },
                          b3DefaultQueryFilter (),

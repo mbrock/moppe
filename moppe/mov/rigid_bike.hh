@@ -10,11 +10,38 @@
 
 namespace moppe {
   namespace mov {
+    // Keep Box3D's world precision across checkpoints and torus shifts.
+    // Only a local difference or a pose for the game needs float lanes.
+    struct BodyPosition {
+      std::array<double, 3> metres {};
+
+      BodyPosition () = default;
+      BodyPosition (double x, double y, double z) : metres { x, y, z } {}
+      BodyPosition (const Vec3& p) : BodyPosition (p[0], p[1], p[2]) {}
+
+      Vec3 rounded () const {
+        return Vec3 (metres[0], metres[1], metres[2]);
+      }
+
+      BodyPosition operator+ (const Vec3& by) const {
+        return { metres[0] + by[0], metres[1] + by[1], metres[2] + by[2] };
+      }
+
+      Vec3 operator- (const BodyPosition& p) const {
+        return Vec3 (metres[0] - p.metres[0],
+                     metres[1] - p.metres[1],
+                     metres[2] - p.metres[2]);
+      }
+
+      friend bool operator== (const BodyPosition&,
+                              const BodyPosition&) = default;
+    };
+
     // One rigid body's motion about its centre of mass, which is also its
     // origin: the bike's bodies are built that way so a snapshot rebuilds
     // them without any change of reference point.
     struct RigidBodyState {
-      Vec3 position {};
+      BodyPosition position {};
       std::array<float, 4> rotation { 0.0f, 0.0f, 0.0f, 1.0f }; // x, y, z, w
       Vec3 linear_velocity {};
       Vec3 angular_velocity {};

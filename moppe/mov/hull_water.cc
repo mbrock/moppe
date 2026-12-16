@@ -59,17 +59,15 @@ namespace moppe::mov {
     constexpr meters_t dry = 0.0f * u::m;
     constexpr proportion_t none = 0.0f * proportion[one];
     constexpr proportion_t whole = 1.0f * proportion[one];
-    const b3Quat q = b3Body_GetRotation (body);
-    const position_t origin = body_position (body);
-    const auto point = [&] (const displacement_t& local) {
-      return origin + quantity_cast<isq::position_vector> (turned (q, local));
-    };
+    const b3WorldTransform pose = b3Body_GetTransform (body);
+    const b3Quat q = pose.q;
     const direction_t up_local =
       unturned (q, unit_direction (Vec3 (0.0f, 1.0f, 0.0f)));
 
     square_meters_t wetted = 0.0f * u::m * u::m;
     for (const HullPanel& p : panels) {
-      const position_t c = point (p.centre);
+      const b3Pos centre = b3TransformWorldPoint (pose, to_b3 (p.centre));
+      const position_t c = position (from_b3 (centre));
       const meters_t level = water.level (c);
       const meters_t centre_depth = level - height_of (c);
       // How far the panel reaches up and down about its middle, and so
@@ -108,7 +106,8 @@ namespace moppe::mov {
       // sinks.
       meters_t head = std::max (mean, dry);
       if (p.open) {
-        const meters_t flood = height_of (point (p.rim)) - height_of (c);
+        const meters_t flood =
+          quantity_cast<isq::length> (dot (p.rim - p.centre, up_local));
         head = std::clamp (mean, dry, std::max (flood, dry));
       }
       pascals_t pressure = rho * g * head;
@@ -131,7 +130,7 @@ namespace moppe::mov {
         quantity_cast<isq::force> (
           along * (0.5f * rho * traits.friction *
                    (length (velocity_value (along)) * u::m / u::s) * area));
-      apply_force (body, force, c);
+      apply_force (body, force, centre);
     }
     return wetted;
   }

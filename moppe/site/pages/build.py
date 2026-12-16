@@ -1,0 +1,135 @@
+"""Build the public pages from the repository root, beside play/."""
+
+import re
+import shutil
+import subprocess
+from collections import defaultdict
+from html import escape
+from os.path import normpath, relpath
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from bs4 import BeautifulSoup
+from markdown_it import MarkdownIt
+
+source = Path(__file__).parent
+out = Path('build-web/pages')
+repo = 'https://github.com/mbrock/moppe'
+files = {Path(p) for p in subprocess.check_output(
+    ['git', 'ls-files', '-z'], text=True).split('\0') if p}
+docs = {p for p in files if p.suffix.lower() in ('.md', '.markdown')}
+markdown = MarkdownIt().enable(['table', 'strikethrough'])
+template = (source / 'page.html').read_text()
+
+
+def write(path, title, body, style=''):
+    root = '../' * (len(path.parts) - 1) or './'
+    page = template.replace('@title', escape(title)).replace('@style', style)
+    page = page.replace('@root', root).replace('@body', body)
+    (out / path).parent.mkdir(parents=True, exist_ok=True)
+    (out / path).write_text(page)
+
+
+def copy(path):
+    (out / path).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(path, out / path)
+
+
+def link(doc, href):
+    url = urlsplit(href)
+    if url.scheme or url.netloc or not url.path:
+        return href
+    path = Path(normpath(doc.parent / unquote(url.path)))
+    if path / 'README.md' in docs:
+        path /= 'README.md'
+    if path in docs:
+        path = path.with_suffix('.html')
+    elif path in files and path.suffix.lower() in {
+            '.jpg', '.jpeg', '.webp', '.png', '.gif', '.svg', '.mp4', '.webm'}:
+        if not (out / path).exists():
+            copy(path)
+    elif not (out / path).is_file():
+        kind = 'tree' if path.is_dir() else 'blob'
+        return url._replace(path=f'{repo}/{kind}/master/{path}').geturl()
+    return url._replace(path=relpath(path, doc.parent)).geturl()
+
+
+def render(doc, group):
+    soup = BeautifulSoup(markdown.render(doc.read_text()), 'html.parser')
+    toc = []
+    ids = set()
+    for heading in soup.select('h1,h2,h3,h4,h5,h6'):
+        # NXT uses explicit Doxygen anchors, including in cross-references.
+        explicit = re.search(r' \{#([\w-]+)\}$', heading.get_text())
+        if explicit:
+            heading.contents[-1].replace_with(str(heading.contents[-1]).removesuffix(explicit[0]))
+        text = heading.get_text()
+        slug = explicit[1] if explicit else re.sub(r'[^\w -]', '', text.lower()).replace(' ', '-')
+        anchor = slug
+        i = 0
+        while anchor in ids:
+            i += 1
+            anchor = f'{slug}-{i}'
+        ids.add(anchor)
+        heading['id'] = anchor
+        if heading.name == 'h2':
+            toc.append(f'<a href="#{anchor}">{escape(text)}</a>')
+
+    # The hand-written indexes in docs and ideas name pages in backticks.
+    for code in soup.select('li > code, p > code'):
+        name = code.get_text()
+        if name.endswith('.md') and doc.parent / name in docs:
+            code.wrap(soup.new_tag('a', href=name))
+    for a in soup.select('a[href]'):
+        a['href'] = link(doc, a['href'])
+    for image in soup.select('img[src], video[src], source[src]'):
+        image['src'] = link(doc, image['src'])
+        if image.name == 'img':
+            image['loading'] = 'lazy'
+            if not image.find_parent('a'):
+                image.wrap(soup.new_tag('a', href=image['src']))
+    for table in soup.select('table'):
+        table.wrap(soup.new_tag('div', attrs={'class': 'table'}))
+
+    title = soup.h1.get_text() if soup.h1 else doc.stem.replace('-', ' ')
+    library = relpath('library.html', doc.parent)
+    contents = ''.join(toc)
+    body = f'''<main class="reader wrap">
+      <aside><a href="{library}#{group}">← Library / {group}</a>
+        <nav>{contents}</nav>
+        <a href="{repo}/blob/master/{doc}">Source on GitHub ↗</a></aside>
+      <article>{soup}<hr><a href="{library}#{group}">More in {group} →</a></article>
+    </main>'''
+    write(doc.with_suffix('.html'), title + ' · Moppe', body)
+    return f'<a href="{doc.with_suffix(".html")}">{escape(title)}<small>{doc}</small></a>'
+
+
+# Keep the two interactive comparisons intact alongside their essays.
+for path in files:
+    if path in docs or path.is_symlink():
+        continue
+    if path.parts[0] in ('fonts', 'screenshots') or path.parts[:2] in (
+            ('docs', 'landscapes'), ('docs', 'light')):
+        copy(path)
+for gallery in (out / 'docs/landscapes/index.html', out / 'docs/light/index.html'):
+    gallery.write_text(gallery.read_text().replace('README.md', 'README.html'))
+for name in ('site.css', 'site.js', 'trailer.mp4'):
+    shutil.copy(source / name, out)
+
+groups = defaultdict(list)
+for doc in sorted(docs):
+    if not doc.is_symlink():
+        group = doc.parts[0] if doc.parent != Path('.') else 'project'
+        groups[group].append(render(doc, group))
+
+order = ['docs', 'ideas', 'research', 'project']
+order += sorted(groups.keys() - set(order))
+links = ''.join(f'<a href="#{g}">{g}</a>' for g in order)
+sections = ''.join(f'<section id="{g}"><h2>{g}</h2>{"".join(groups[g])}</section>'
+                   for g in order)
+write(Path('library.html'), 'Library · Moppe', f'''
+  <main class="library wrap"><h1>Library</h1>
+    <input type="search" placeholder="Find a title or file…" aria-label="Find a title or file">
+    <nav>{links}</nav><p hidden>No matching pages. Try a shorter search.</p>
+    {sections}</main>''')
+write(Path('index.html'), 'Moppe', (source / 'home.html').read_text(), 'home')

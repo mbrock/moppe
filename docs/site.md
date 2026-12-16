@@ -1,8 +1,25 @@
 # The website
 
-The game's landing page, which is meant to replace the bare game at
-GitHub Pages (`.github/workflows/pages.yml` still publishes the game
-alone). The page is ordinary HTML, written for a phone first: its text,
+At each push to master, `.github/workflows/pages.yml` builds the
+[home page](https://mbrock.github.io/moppe/) and library from the tracked
+Markdown files and their media. It puts the [browser game](web.md) in
+`play/` so only visitors who choose to play load the game.
+
+To preview the site without compiling the game, run from the repo root:
+
+```sh
+python3 -m venv build-web/reader
+build-web/reader/bin/pip install -r moppe/site/pages/requirements.txt
+build-web/reader/bin/python moppe/site/pages/build.py
+python3 -m http.server 8080 -d build-web/pages
+```
+
+The silent trailer cuts from a lakeshore sunrise to the point-and-click
+reel and ends with the camp timelapse.
+
+## Experimental geology page
+
+The separate prototype is ordinary HTML, written for a phone first: its text,
 links, and layout are the DOM's. Behind them, filling the screen, the
 game's own C++ grows the world's land and draws it.
 

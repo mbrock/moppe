@@ -43,26 +43,13 @@ static float b3_lengthUnitsPerMeter = 1.0f;
 
 void b3SetLengthUnitsPerMeter( float lengthUnits )
 {
-	B3_ASSERT( b3IsValidFloat( lengthUnits ) && lengthUnits > 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( lengthUnits ) && lengthUnits > 0.0f );
 	b3_lengthUnitsPerMeter = lengthUnits;
 }
 
 float b3GetLengthUnitsPerMeter( void )
 {
 	return b3_lengthUnitsPerMeter;
-}
-
-static float b3_stallThreshold = FLT_MAX;
-
-void b3SetStallThreshold( float seconds )
-{
-	B3_ASSERT( b3IsValidFloat( seconds ) && seconds > 0.0f );
-	b3_stallThreshold = seconds;
-}
-
-float b3GetStallThreshold( void )
-{
-	return b3_stallThreshold;
 }
 
 static int b3DefaultAssertFcn( const char* condition, const char* fileName, int lineNumber )
@@ -202,7 +189,7 @@ void b3Free( void* mem, size_t size )
 
 	if ( b3_freeFcn != NULL )
 	{
-		size_t alignedSize = ( ( size - 1 ) | ( B3_ALIGNMENT - 1 ) ) + 1;
+		size_t alignedSize = size > 0 ? ( ( size - 1 ) | ( B3_ALIGNMENT - 1 ) ) + 1 : 0;
 		b3_freeFcn( mem, alignedSize );
 	}
 	else
@@ -244,7 +231,10 @@ int64_t b3GetByteCount( void )
 void* b3AllocZero( size_t size )
 {
 	void* mem = b3Alloc( size );
-	memset( mem, 0, size );
+	if ( mem != NULL )
+	{
+		memset( mem, 0, size );
+	}
 	return mem;
 }
 

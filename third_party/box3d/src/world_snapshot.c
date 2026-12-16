@@ -33,7 +33,7 @@
 
 // Snapshot image magic 'BNS3' and version
 #define B3_SNAP_MAGIC 0x33534E42u
-#define B3_SNAP_VERSION 10u // post solve restitution
+#define B3_SNAP_VERSION 12u // body motion lock removal
 
 #define B3_SNAP_FLAG_VALIDATION 0x1u
 #define B3_SNAP_FLAG_DOUBLE_PRECISION 0x2u
@@ -65,6 +65,26 @@ static uint32_t b3ComputeLayoutHash( void )
 	MIX( sizeof( b3DynamicTree ) )
 	MIX( sizeof( b3TreeNode ) )
 	MIX( sizeof( b3TreeProxy ) )
+	MIX( sizeof( b3HullData ) )
+	MIX( sizeof( b3HullVertex ) )
+	MIX( sizeof( b3HullHalfEdge ) )
+	MIX( sizeof( b3HullFace ) )
+	MIX( sizeof( b3Plane ) )
+	MIX( sizeof( b3MeshData ) )
+	MIX( sizeof( b3MeshNode ) )
+	MIX( sizeof( b3MeshTriangle ) )
+	MIX( sizeof( b3HeightFieldData ) )
+	MIX( sizeof( b3CompoundData ) )
+	MIX( sizeof( b3CompoundCapsule ) )
+	MIX( sizeof( b3CompoundSphere ) )
+	MIX( B3_HULL_VERSION & 0xFFFFFFFFu )
+	MIX( B3_HULL_VERSION >> 32 )
+	MIX( B3_MESH_VERSION & 0xFFFFFFFFu )
+	MIX( B3_MESH_VERSION >> 32 )
+	MIX( B3_HEIGHT_FIELD_VERSION & 0xFFFFFFFFu )
+	MIX( B3_HEIGHT_FIELD_VERSION >> 32 )
+	MIX( B3_COMPOUND_VERSION & 0xFFFFFFFFu )
+	MIX( B3_COMPOUND_VERSION >> 32 )
 	MIX( sizeof( b3SetItem ) )
 	MIX( sizeof( b3IdPool ) )
 	MIX( sizeof( b3SurfaceMaterial ) )
@@ -105,7 +125,7 @@ static void b3SnapRCheck( b3SnapReader* r, int need )
 static void b3SnapR_Bytes( b3SnapReader* r, void* dst, int n )
 {
 	b3SnapRCheck( r, n );
-	if ( !r->ok )
+	if ( !r->ok || n == 0 )
 	{
 		return;
 	}
@@ -303,7 +323,7 @@ static void b3SerTree( b3RecBuffer* buf, const b3DynamicTree* tree )
 
 static void b3DesTree( b3SnapReader* r, b3DynamicTree* tree )
 {
-	uint64_t version;
+	uint64_t version = 0;
 	b3SnapR_Bytes( r, &version, sizeof( uint64_t ) );
 	int nodeEnd = b3SnapR_I32( r );
 	int pairFreeList = b3SnapR_I32( r );
@@ -472,6 +492,7 @@ static void b3SerWorldConfig( b3RecBuffer* buf, const b3World* world )
 	b3SnapW_Bytes( buf, &world->restitutionThreshold, sizeof( float ) );
 	b3SnapW_I32( buf, world->restitutionIterations );
 	b3SnapW_Bytes( buf, &world->maxLinearSpeed, sizeof( float ) );
+	b3SnapW_Bytes( buf, &world->isotropicInertiaTolerance, sizeof( float ) );
 	b3SnapW_Bytes( buf, &world->contactSpeed, sizeof( float ) );
 	b3SnapW_Bytes( buf, &world->contactHertz, sizeof( float ) );
 	b3SnapW_Bytes( buf, &world->contactDampingRatio, sizeof( float ) );
@@ -499,6 +520,7 @@ static void b3DesWorldConfig( b3SnapReader* r, b3World* world )
 	b3SnapR_Bytes( r, &world->restitutionThreshold, sizeof( float ) );
 	world->restitutionIterations = b3SnapR_I32( r );
 	b3SnapR_Bytes( r, &world->maxLinearSpeed, sizeof( float ) );
+	b3SnapR_Bytes( r, &world->isotropicInertiaTolerance, sizeof( float ) );
 	b3SnapR_Bytes( r, &world->contactSpeed, sizeof( float ) );
 	b3SnapR_Bytes( r, &world->contactHertz, sizeof( float ) );
 	b3SnapR_Bytes( r, &world->contactDampingRatio, sizeof( float ) );
@@ -650,7 +672,10 @@ static void b3DesShapes( b3SnapReader* r, b3World* world, b3RecReader* rdr )
 	}
 
 	b3Array_Resize( world->shapes, count );
-	memset( world->shapes.data, 0, (size_t)count * sizeof( b3Shape ) );
+	if ( count > 0 )
+	{
+		memset( world->shapes.data, 0, (size_t)count * sizeof( b3Shape ) );
+	}
 
 	for ( int i = 0; i < count && r->ok; ++i )
 	{
@@ -725,13 +750,13 @@ static void b3DesShapes( b3SnapReader* r, b3World* world, b3RecReader* rdr )
 				{
 					break;
 				}
-				if ( rdr == NULL || gid >= (uint32_t)rdr->slotCount )
+				b3RegistrySlot* slot = b3RecGetSlot( rdr, gid, b3_geometryHull );
+				if ( slot == NULL )
 				{
 					r->ok = false;
 					break;
 				}
 				// Hull is cloned into the world DB; pass raw bytes directly
-				b3RegistrySlot* slot = rdr->slots + gid;
 				dst->hull = b3AddHullToDatabase( world, (const b3HullData*)slot->bytes );
 				break;
 			}
@@ -744,12 +769,12 @@ static void b3DesShapes( b3SnapReader* r, b3World* world, b3RecReader* rdr )
 				{
 					break;
 				}
-				if ( rdr == NULL || gid >= (uint32_t)rdr->slotCount )
+				b3RegistrySlot* slot = b3RecGetSlot( rdr, gid, b3_geometryMesh );
+				if ( slot == NULL )
 				{
 					r->ok = false;
 					break;
 				}
-				b3RegistrySlot* slot = rdr->slots + gid;
 				// Mesh is a self-contained blob used by reference; point straight at the pristine bytes.
 				dst->mesh.data = (const b3MeshData*)slot->bytes;
 				dst->mesh.scale = scale;
@@ -762,12 +787,12 @@ static void b3DesShapes( b3SnapReader* r, b3World* world, b3RecReader* rdr )
 				{
 					break;
 				}
-				if ( rdr == NULL || gid >= (uint32_t)rdr->slotCount )
+				b3RegistrySlot* slot = b3RecGetSlot( rdr, gid, b3_geometryHeightField );
+				if ( slot == NULL )
 				{
 					r->ok = false;
 					break;
 				}
-				b3RegistrySlot* slot = rdr->slots + gid;
 				// Self-contained blob used by reference; point straight at the pristine bytes.
 				dst->heightField = (const b3HeightFieldData*)slot->bytes;
 				break;
@@ -779,19 +804,13 @@ static void b3DesShapes( b3SnapReader* r, b3World* world, b3RecReader* rdr )
 				{
 					break;
 				}
-				if ( rdr == NULL || gid >= (uint32_t)rdr->slotCount )
+				b3RegistrySlot* slot = b3RecGetSlot( rdr, gid, b3_geometryCompound );
+				if ( slot == NULL )
 				{
 					r->ok = false;
 					break;
 				}
-				b3RegistrySlot* slot = rdr->slots + gid;
-				if ( slot->live == NULL )
-				{
-					slot->live = b3Alloc( (size_t)slot->byteCount );
-					memcpy( slot->live, slot->bytes, (size_t)slot->byteCount );
-					b3ConvertBytesToCompound( (uint8_t*)slot->live, slot->byteCount );
-				}
-				dst->compound = (const b3CompoundData*)slot->live;
+				dst->compound = (const b3CompoundData*)slot->bytes;
 				break;
 			}
 			default:
@@ -884,7 +903,10 @@ static void b3DesContacts( b3SnapReader* r, b3World* world )
 	}
 
 	b3Array_Resize( world->contacts, count );
-	memset( world->contacts.data, 0, (size_t)count * sizeof( b3Contact ) );
+	if ( count > 0 )
+	{
+		memset( world->contacts.data, 0, (size_t)count * sizeof( b3Contact ) );
+	}
 
 	for ( int i = 0; i < count && r->ok; ++i )
 	{
@@ -909,7 +931,8 @@ static void b3DesContacts( b3SnapReader* r, b3World* world )
 
 		if ( isLive && manifoldCount > 0 )
 		{
-			if ( b3SnapCheckCount( r, manifoldCount, (int)sizeof( b3Manifold ), (int)sizeof( b3Manifold ) ) == false )
+			if ( manifoldCount > B3_MAX_MANIFOLDS ||
+				 b3SnapCheckCount( r, manifoldCount, (int)sizeof( b3Manifold ), (int)sizeof( b3Manifold ) ) == false )
 			{
 				r->ok = false;
 				break;
@@ -1040,11 +1063,11 @@ int b3SerializeWorld( b3World* world, b3RecBuffer* buf, b3Recording* rec )
 	b3SerIdPool( buf, &world->solverSetIdPool );
 
 	// Solver sets
-	int setCount = world->solverSets.count;
+	int setCount = b3GetSolverSetCount( world );
 	b3SnapW_I32( buf, setCount );
 	for ( int i = 0; i < setCount; ++i )
 	{
-		b3SerSolverSet( buf, world->solverSets.data + i );
+		b3SerSolverSet( buf, b3GetSolverSet( world, i ) );
 	}
 
 	// Sparse body array (userData is host wiring, zero it on the copy)
@@ -1184,9 +1207,10 @@ bool b3DeserializeIntoShell( const uint8_t* data, int size, b3World* world, b3Re
 	b3DesIdPool( r, &world->solverSetIdPool );
 
 	// 3. Solver sets: destroy inner arrays of existing sets first
-	for ( int i = 0; i < world->solverSets.count; ++i )
+	int oldSetCount = b3GetSolverSetCount( world );
+	for ( int i = 0; i < oldSetCount; ++i )
 	{
-		b3SolverSet* set = world->solverSets.data + i;
+		b3SolverSet* set = b3GetSolverSet( world, i );
 		b3Array_Destroy( set->bodySims );
 		b3Array_Destroy( set->bodyStates );
 		b3Array_Destroy( set->jointSims );
@@ -1195,17 +1219,24 @@ bool b3DeserializeIntoShell( const uint8_t* data, int size, b3World* world, b3Re
 	}
 
 	int setCount = b3SnapR_I32( r );
-	if ( r->ok && b3SnapCheckCount( r, setCount, (int)sizeof( b3SolverSet ), 6 * (int)sizeof( int ) ) == false )
+	if ( r->ok && ( setCount < b3_firstSleepingSet ||
+					b3SnapCheckCount( r, setCount, (int)sizeof( b3SolverSet ), 6 * (int)sizeof( int ) ) == false ) )
 	{
 		r->ok = false;
 	}
 	if ( r->ok )
 	{
-		b3Array_Resize( world->solverSets, setCount );
-		memset( world->solverSets.data, 0, (size_t)setCount * sizeof( b3SolverSet ) );
+		int sleepingSetCount = setCount - b3_firstSleepingSet;
+		b3Array_Resize( world->sleepingSets, sleepingSetCount );
+		memset( world->fixedSets, 0, sizeof( world->fixedSets ) );
+		if ( sleepingSetCount > 0 )
+		{
+			memset( world->sleepingSets.data, 0, (size_t)sleepingSetCount * sizeof( b3SolverSet ) );
+		}
+
 		for ( int i = 0; i < setCount; ++i )
 		{
-			b3DesSolverSet( r, world->solverSets.data + i );
+			b3DesSolverSet( r, b3GetSolverSet( world, i ) );
 		}
 	}
 
@@ -1228,7 +1259,9 @@ bool b3DeserializeIntoShell( const uint8_t* data, int size, b3World* world, b3Re
 			{
 				b3SnapR_Bytes( r, world->bodies.data + i, sizeof( b3Body ) );
 				world->bodies.data[i].userData = NULL;
+				world->bodies.data[i].bodyMoveIndex = B3_NULL_INDEX;
 			}
+			b3Array_Clear( world->bodyMoveEvents );
 		}
 	}
 
@@ -1291,7 +1324,10 @@ bool b3DeserializeIntoShell( const uint8_t* data, int size, b3World* world, b3Re
 		if ( r->ok )
 		{
 			b3Array_Resize( world->sensors, sensorCount );
-			memset( world->sensors.data, 0, (size_t)sensorCount * sizeof( b3Sensor ) );
+			if ( sensorCount > 0 )
+			{
+				memset( world->sensors.data, 0, (size_t)sensorCount * sizeof( b3Sensor ) );
+			}
 		}
 
 		for ( int i = 0; i < sensorCount && r->ok; ++i )
@@ -1320,7 +1356,10 @@ bool b3DeserializeIntoShell( const uint8_t* data, int size, b3World* world, b3Re
 		if ( r->ok )
 		{
 			b3Array_Resize( world->islands, islandCount );
-			memset( world->islands.data, 0, (size_t)islandCount * sizeof( b3Island ) );
+			if ( islandCount > 0 )
+			{
+				memset( world->islands.data, 0, (size_t)islandCount * sizeof( b3Island ) );
+			}
 		}
 
 		for ( int i = 0; i < islandCount && r->ok; ++i )

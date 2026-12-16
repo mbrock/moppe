@@ -200,7 +200,7 @@ MOPPE_TEST (a_jet_ski_thrown_off_a_wave_loses_its_push_until_it_lands) {
   MOPPE_CHECK (ski.thrust ().numerical_value_in (u::N) > 200.0f);
   // Lifted clear of the water, its grate sucks air.
   mov::JetSki::State lifted = ski.state ();
-  lifted.body.position[1] = 1.2f;
+  lifted.body.position.metres[1] = 1.2f;
   lifted.body.linear_velocity[1] = 0.0f;
   ski.restore (lifted);
   ski.update (moppe::seconds (1.0f / 60.0f), jet_ski_still_water ());
@@ -283,7 +283,7 @@ MOPPE_TEST (a_jet_ski_knocked_over_is_righted_where_it_floats) {
   // Turned turtle: a rotation of half a turn about its length.
   mov::JetSki::State over = ski.state ();
   over.body.rotation = { 0.0f, 0.0f, 1.0f, 0.0f };
-  over.body.position[1] = 0.3f;
+  over.body.position.metres[1] = 0.3f;
   over.asleep = false;
   ski.restore (over);
   jet_ski_test_run (ski, 1.0f);

@@ -264,9 +264,8 @@ namespace moppe::mov {
     }
 
     position_t where (const displacement_t& local) const {
-      return body_position (body) +
-             quantity_cast<isq::position_vector> (
-               turned (b3Body_GetRotation (body), local));
+      return moppe::position (
+        from_b3 (b3Body_GetWorldPoint (body, to_b3 (local))));
     }
 
     meters_t altitude () const {
@@ -326,7 +325,7 @@ namespace moppe::mov {
       b3Body_SetLinearVelocity (body, { 0.0f, 0.0f, 0.0f });
       b3Body_SetAngularVelocity (body, { 0.0f, 0.0f, 0.0f });
       kept = s;
-      patch.recentre (world, trunks, s.body.position);
+      patch.recentre (world, trunks, s.body.position.rounded ());
     }
 
     void step_shuttle (seconds_t dt, meters_t water_level) {
@@ -912,7 +911,8 @@ namespace moppe::mov {
     s.body = {
       position_value (at), array_of (q), velocity_value (vel), Vec3 ()
     };
-    m.patch.origin_for (s.body.position, s.ground_column, s.ground_row);
+    m.patch.origin_for (
+      s.body.position.rounded (), s.ground_column, s.ground_row);
     s.rotor = 1.0f * proportion[one];
     s.parked = false;
     s.grounded = false;
@@ -953,7 +953,8 @@ namespace moppe::mov {
     Impl& m = *m_impl;
     State s = m.snapshot ();
     s.body.position = s.body.position + lift (plan_value (delta));
-    m.patch.origin_for (s.body.position, s.ground_column, s.ground_row);
+    m.patch.origin_for (
+      s.body.position.rounded (), s.ground_column, s.ground_row);
     m.build (s);
   }
 
@@ -1060,7 +1061,7 @@ namespace moppe::mov {
     m.kept.asleep = false;
     m.kept.still = seconds_t {};
     b3Body_ApplyLinearImpulse (
-      m.body, to_b3 (impulse_value (impulse)), to_b3 (at), true);
+      m.body, to_b3 (impulse_value (impulse)), world_point (at), true);
   }
 
   position_t Helicopter::point (const displacement_t& local) const {

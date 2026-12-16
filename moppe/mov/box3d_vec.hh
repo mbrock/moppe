@@ -29,6 +29,18 @@ namespace moppe::mov {
     return Vec3 (v.x, v.y, v.z);
   }
 
+  inline b3Pos to_b3 (const BodyPosition& p) {
+    return { p.metres[0], p.metres[1], p.metres[2] };
+  }
+
+  inline Vec3 from_b3 (b3Pos p) {
+    return from_b3 (b3ToVec3 (p));
+  }
+
+  inline b3Pos world_point (const position_t& at) {
+    return b3ToPos (to_b3 (position_value (at)));
+  }
+
   // A rotation as the four numbers a checkpoint keeps: x, y, z, w.
   inline b3Quat quat_of (const std::array<float, 4>& q) {
     return { { q[0], q[1], q[2] }, q[3] };
@@ -44,7 +56,8 @@ namespace moppe::mov {
 
   // A body's motion, as a checkpoint keeps it.
   inline RigidBodyState read_body (b3BodyId body) {
-    return { from_b3 (b3Body_GetPosition (body)),
+    const b3Pos p = b3Body_GetPosition (body);
+    return { { p.x, p.y, p.z },
              array_of (b3Body_GetRotation (body)),
              from_b3 (b3Body_GetLinearVelocity (body)),
              from_b3 (b3Body_GetAngularVelocity (body)) };
@@ -54,26 +67,6 @@ namespace moppe::mov {
   // are where the vehicles' typed quantities cross into it and back.
   inline velocity_t linear_velocity (b3BodyId body) {
     return velocity (from_b3 (b3Body_GetLinearVelocity (body)));
-  }
-
-  inline void
-  apply_force (b3BodyId body, const force_t& force, const Vec3& at) {
-    b3Body_ApplyForce (body,
-                       to_b3 (force.numerical_value_ref_in (si::newton)),
-                       to_b3 (at),
-                       true);
-  }
-
-  // A push of `magnitude` along the unit `direction`, at `at`.
-  inline void apply_force (b3BodyId body,
-                           const Vec3& direction,
-                           newtons_t magnitude,
-                           const Vec3& at) {
-    b3Body_ApplyForce (
-      body,
-      to_b3 (direction * magnitude.numerical_value_in (si::newton)),
-      to_b3 (at),
-      true);
   }
 
   // The drag of a body moving at `v` (metres a second) against a
@@ -116,12 +109,7 @@ namespace moppe::mov {
            isq::angular_velocity[si::radian / si::second];
   }
 
-  // A body-frame offset or way turned into the world's by `q`, and a
-  // world way into the body's frame.
-  inline displacement_t turned (b3Quat q, const displacement_t& local) {
-    return displacement (from_b3 (b3RotateVector (q, to_b3 (local))));
-  }
-
+  // A body-frame direction turned into the world's by `q`, and back.
   inline direction_t turned (b3Quat q, const direction_t& local) {
     return unit_direction (from_b3 (b3RotateVector (q, to_b3 (local))));
   }
@@ -137,17 +125,19 @@ namespace moppe::mov {
       from_b3 (b3Body_GetLocalPointVelocity (body, to_b3 (local))));
   }
 
-  inline void
-  apply_force (b3BodyId body, const force_t& force, const position_t& at) {
-    b3Body_ApplyForce (body, to_b3 (force_value (force)), to_b3 (at), true);
+  // Keep the moment arm independent of the rounded map position used to
+  // sample water. Apply the force at the original double world point.
+  inline void apply_force (b3BodyId body, const force_t& force, b3Pos at) {
+    b3Body_ApplyForce (body, to_b3 (force_value (force)), at, true);
   }
 
-  // A push of `magnitude` along `way`, at the place `at`.
   inline void apply_force (b3BodyId body,
                            const direction_t& way,
                            newtons_t magnitude,
-                           const position_t& at) {
-    apply_force (body, direction_value (way), magnitude, position_value (at));
+                           const displacement_t& local) {
+    apply_force (body,
+                 quantity_cast<isq::force> (way * magnitude),
+                 b3Body_GetWorldPoint (body, to_b3 (local)));
   }
 
   inline void

@@ -471,13 +471,9 @@ namespace moppe {
       }
 
       meters_t extension (b3BodyId wheel, const displacement_t& axle) const {
-        const b3Quat q = b3Body_GetRotation (chassis);
-        const Vec3 c = from_b3 (b3Body_GetPosition (chassis));
-        const Vec3 w = from_b3 (b3Body_GetPosition (wheel));
-        const Vec3 down = from_b3 (b3RotateVector (q, { 0.0f, -1.0f, 0.0f }));
-        const Vec3 rest =
-          c + from_b3 (b3RotateVector (q, to_b3 (displacement_value (axle))));
-        return dot (w - rest, down) * u::m;
+        const auto at =
+          b3Body_GetLocalPoint (chassis, b3Body_GetPosition (wheel));
+        return (displacement_value (axle)[1] - at.y) * u::m;
       }
 
       // The chassis' pitch above the ground plane under it, nose up.
@@ -515,7 +511,7 @@ namespace moppe {
                        kilogram_square_metres_t inertia,
                        damping_t rate,
                        seconds_t step,
-                       const Vec3* pivot = nullptr,
+                       const Vec3* pivot_offset = nullptr,
                        const Vec3* tangent_normal = nullptr) {
         if (step <= 0.0f * u::s)
           return;
@@ -531,10 +527,9 @@ namespace moppe {
         // those evenly across its substeps, where an impulse would land
         // whole in the first and leave the tires to answer it at once.
         apply_torque (chassis, axis, newton_metres_t (inertia * change / step));
-        if (!pivot)
+        if (!pivot_offset)
           return;
-        const Vec3 centre = from_b3 (b3Body_GetPosition (chassis));
-        Vec3 swing = cross (axis * per_second_value (change), centre - *pivot);
+        Vec3 swing = cross (*pivot_offset, axis * per_second_value (change));
         // Never let a roll/yaw pivot compensation push the bike vertically
         // into or off a side-slope: keep the assist strictly in the ground's
         // tangent plane (and horizontal when correcting roll on a slope).
@@ -665,13 +660,11 @@ namespace moppe {
           const radians_per_second_t skid_yaw =
             -controls.steer / radians_value (bike_rig::quarter_turn) *
             rig.skid_rate * (vf < backing ? -1.0f : 1.0f);
-          const Vec3 front_contact_point =
-            p +
+          const Vec3 front_offset =
             from_b3 (b3RotateVector (
               q, to_b3 (displacement_value (front_axle (rig))))) -
             ground_normal * meters_value (rig.front_radius ());
-          const Vec3 pivot =
-            p + (front_contact_point - p) * slide.numerical_value_in (one);
+          const Vec3 pivot = front_offset * slide.numerical_value_in (one);
           steer_rate (ground_normal,
                       wanted_yaw + (skid_yaw - wanted_yaw) *
                                      slide.numerical_value_in (one),
@@ -798,11 +791,14 @@ namespace moppe {
           level * libm::cos (lean) + right * libm::sin (lean);
         // On the ground the bike leans over its tire contacts, or over the
         // rear one alone in a wheelie.
+        // Difference world points before rounding to a float lever arm.
+        const Vec3 rear_offset = from_b3 (
+          b3SubPos (b3Body_GetPosition (rear), b3Body_GetPosition (chassis)));
         const Vec3 under =
-          on_rear ? from_b3 (b3Body_GetPosition (rear)) -
-                      ground_normal * meters_value (rig.wheel_radius)
-                  : p - ground_normal * (meters_value (rig.ride_height ()) -
-                                         meters_value (rig.reference_height));
+          on_rear
+            ? rear_offset - ground_normal * meters_value (rig.wheel_radius)
+            : ground_normal *
+                meters_value (rig.reference_height - rig.ride_height ());
         // A wheelie reared up near the vertical has no roll left to hold:
         // about its forward axis it would only spin round.
         const proportion_t rolls =
@@ -964,9 +960,8 @@ namespace moppe {
             if (wheelie > released) {
               Vec3 heading = forward - up;
               heading[1] = 0.0f;
-              const Vec3 arm = p - forward * meters_value (rider_shift) -
-                               from_b3 (b3Body_GetPosition (rear)) +
-                               ground_normal * meters_value (r);
+              const Vec3 arm = ground_normal * meters_value (r) - rear_offset -
+                               forward * meters_value (rider_shift);
               const meters_t height = std::max (dot (arm, ground_normal) * u::m,
                                                 bike_rig::min_lift_arm);
               const meters_t reach =
@@ -1164,19 +1159,19 @@ namespace moppe {
 
       RigidBikeState s;
       s.chassis = { centre, rotation, velocity, Vec3 () };
-      s.front_wheel = {
-        centre + rotated (rotation, displacement_value (front_axle (m.rig))),
-        rotation,
-        velocity,
-        roll * (meters_value (m.rig.wheel_radius) /
-                meters_value (m.rig.front_radius ()))
-      };
-      s.rear_wheel = {
-        centre + rotated (rotation, displacement_value (rear_axle (m.rig))),
-        rotation,
-        velocity,
-        roll
-      };
+      s.front_wheel = { s.chassis.position +
+                          rotated (rotation,
+                                   displacement_value (front_axle (m.rig))),
+                        rotation,
+                        velocity,
+                        roll * (meters_value (m.rig.wheel_radius) /
+                                meters_value (m.rig.front_radius ())) };
+      s.rear_wheel = { s.chassis.position +
+                         rotated (rotation,
+                                  displacement_value (rear_axle (m.rig))),
+                       rotation,
+                       velocity,
+                       roll };
       m.patch.origin_for (centre, s.ground_column, s.ground_row);
 
       // A bike already standing in a world is moved in it; only a patch
@@ -1225,7 +1220,8 @@ namespace moppe {
       s.chassis.position = s.chassis.position + by;
       s.front_wheel.position = s.front_wheel.position + by;
       s.rear_wheel.position = s.rear_wheel.position + by;
-      m.patch.origin_for (s.chassis.position, s.ground_column, s.ground_row);
+      m.patch.origin_for (
+        s.chassis.position.rounded (), s.ground_column, s.ground_row);
       m.build (s);
     }
 
@@ -1234,10 +1230,11 @@ namespace moppe {
     }
 
     Vec3 RigidBike::reference_of (const RigidBikeState& state) const {
-      return state.chassis.position +
-             rotated (
-               state.chassis.rotation,
-               Vec3 (0.0f, meters_value (m_impl->rig.reference_height), 0.0f));
+      return (state.chassis.position +
+              rotated (
+                state.chassis.rotation,
+                Vec3 (0.0f, meters_value (m_impl->rig.reference_height), 0.0f)))
+        .rounded ();
     }
 
     Vec3 RigidBike::forward_of (const RigidBikeState& state) {
@@ -1265,7 +1262,7 @@ namespace moppe {
       const auto move = [&] (const RigidBodyState& b) {
         RigidBodyState out;
         out.position =
-          reference +
+          BodyPosition (reference) +
           from_b3 (b3RotateVector (spin, to_b3 (b.position - pivot)));
         out.rotation =
           array_of (b3NormalizeQuat (b3MulQuat (spin, quat_of (b.rotation))));
@@ -1285,10 +1282,8 @@ namespace moppe {
 
     Vec3 RigidBike::reference_position () const {
       const Impl& m = *m_impl;
-      return from_b3 (b3Body_GetPosition (m.chassis)) +
-             from_b3 (b3RotateVector (
-               b3Body_GetRotation (m.chassis),
-               { 0.0f, meters_value (m.rig.reference_height), 0.0f }));
+      return from_b3 (b3Body_GetWorldPoint (
+        m.chassis, { 0.0f, meters_value (m.rig.reference_height), 0.0f }));
     }
 
     Vec3 RigidBike::velocity () const {
@@ -1355,8 +1350,10 @@ namespace moppe {
     }
 
     void RigidBike::push (const Vec3& at, const impulse_t& impulse) {
-      b3Body_ApplyLinearImpulse (
-        m_impl->chassis, to_b3 (impulse_value (impulse)), to_b3 (at), true);
+      b3Body_ApplyLinearImpulse (m_impl->chassis,
+                                 to_b3 (impulse_value (impulse)),
+                                 b3ToPos (to_b3 (at)),
+                                 true);
     }
   }
 }

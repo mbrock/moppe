@@ -149,6 +149,28 @@ MOPPE_TEST (rigid_bike_is_stopped_by_a_trunk) {
   MOPPE_CHECK (impact > 1.0f);
 }
 
+MOPPE_TEST (slow_bike_motion_survives_far_world_checkpoints_and_wraps) {
+  const map::SurfaceGeometry surface = rigid_test_surface (flat);
+  const Vec3 forward (0, 0, 1);
+  const Vec3 start (77000, 30, -79000);
+  mov::RigidBike bike (surface, {}, start, forward);
+  // In free flight each tick advances 1 mm, well below one float ULP.
+  bike.place (start, forward, Vec3 (0, 1, 0), Vec3 (0, 0, 0.12f));
+  const auto before = bike.state ();
+  for (int i = 0; i < 12; ++i) {
+    bike.step ({}, tick);
+    bike.restore (bike.state ());
+  }
+  const auto after = bike.state ();
+  const Vec3 travel = after.chassis.position - before.chassis.position;
+  MOPPE_CHECK_NEAR (travel[2], 0.012f, 0.0001f);
+  bike.shift (plan_displacement (-80000.f * u::m, 80000.f * u::m));
+  const auto wrapped = bike.state ();
+  MOPPE_CHECK_NEAR (wrapped.chassis.position.metres[2], 1000.012, 0.0001);
+  MOPPE_CHECK (wrapped.front_wheel.position - wrapped.chassis.position ==
+               after.front_wheel.position - after.chassis.position);
+}
+
 MOPPE_TEST (rigid_bike_replays_and_restores_deterministically) {
   const map::SurfaceGeometry surface = rigid_test_surface (whoops);
   const auto drive = [] (mov::Vehicle& bike, int from, int count) {

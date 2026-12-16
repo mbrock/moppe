@@ -107,6 +107,26 @@ MOPPE_TEST (the_boat_settles_deeper_with_the_helmsman_aboard) {
   MOPPE_CHECK_NEAR (position_value (boat.position ())[1], empty, 0.005f);
 }
 
+MOPPE_TEST (boat_turns_the_same_at_the_far_shore) {
+  const map::SurfaceGeometry lake =
+    boat_test_ground ([] (float, float) { return -4.0f; });
+  const auto turn = [&] (const Vec3& start) {
+    mov::Boat boat (lake);
+    boat.place (position (start), unit_direction (Vec3 (0, 0, 1)), 0.0f * u::m);
+    boat.set_parked (false);
+    boat.set_drive (boat_signal (1.0f));
+    boat_test_run (boat, 3.0f);
+    boat.set_turn (boat_signal (0.5f));
+    boat_test_run (boat, 2.0f);
+    return boat.state ().body;
+  };
+  const auto near = turn (Vec3 ());
+  const auto far = turn (Vec3 (78000, 0, 76000));
+  MOPPE_CHECK (length (near.linear_velocity) > 2.0f);
+  MOPPE_CHECK (length (near.linear_velocity - far.linear_velocity) < 0.001f);
+  MOPPE_CHECK (length (near.angular_velocity - far.angular_velocity) < 0.001f);
+}
+
 MOPPE_TEST (the_long_tail_drives_the_boat_up_onto_the_plane_and_steers_it) {
   const map::SurfaceGeometry lake =
     boat_test_ground ([] (float, float) { return -4.0f; });
@@ -232,7 +252,7 @@ MOPPE_TEST (a_swamped_boat_comes_up_awash_rather_than_flying_out) {
   boat.place (
     position (Vec3 (60, 0, 40)), unit_direction (Vec3 (0, 0, 1)), 0.0f * u::m);
   mov::Boat::State sunk = boat.state ();
-  sunk.body.position[1] = -4.0f;
+  sunk.body.position.metres[1] = -4.0f;
   boat.restore (sunk);
   boat.set_parked (false);
   float highest = -10.0f;
