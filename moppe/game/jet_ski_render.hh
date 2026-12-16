@@ -24,7 +24,8 @@ namespace moppe::game {
                        uint64_t motion_base,
                        std::optional<Outfit> pillion = std::nullopt,
                        const AvatarCustomization* pillion_avatar = nullptr,
-                       bool pillion_headless = false);
+                       bool pillion_headless = false,
+                       const BodyPose& vitals = {});
 }
 
 #endif

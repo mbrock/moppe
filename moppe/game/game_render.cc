@@ -8,6 +8,7 @@
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 
+#include <cstdio>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -111,7 +112,8 @@ namespace moppe {
           frame.actors.fleet.caddy.door = door;
         }
       }
-      m_atmosphere.listen (on_moon ? Soundscape {} : soundscape (frame));
+      const auto audio = on_moon ? Soundscape {} : soundscape (frame);
+      m_atmosphere.listen (audio);
       if (on_moon) {
         m_lunar_realm.ensure_meshes (r, m_heads_up.hud.font ());
       } else {
@@ -194,9 +196,41 @@ namespace moppe {
                                 seconds (static_cast<float> (
                                   seconds_into_play (logic ().m_total_time))),
                                 m_sky.sky ().sun_height,
-                                selected.scene == PlayScene::opening);
+                                selected.scene == PlayScene::opening,
+                                audio);
+      // One row per recorded frame. The study can follow skipped time
+      // and cuts without advancing the simulation while drawing.
+      if (static const bool report = environment ("MOPPE_BODY_REPORT");
+          report && m_capture.took_video_frame ()) {
+        const auto b = logic ().m_body.pose ();
+        const auto value = [] (auto q) { return q.numerical_value_in (one); };
+        std::fprintf (stderr,
+                      "body %.6f %d %.5f %.3f %.5f %.5f %.5f %.5f %d "
+                      "%.5f %.3f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f\n",
+                      seconds_into_play (logic ().m_total_time),
+                      static_cast<int> (logic ().m_doing.way),
+                      value (b.breath_phase),
+                      60.f * b.breath_rate.numerical_value_in (one / u::s),
+                      value (b.breath),
+                      value (b.depth),
+                      value (b.inhale),
+                      value (b.exhale),
+                      b.held,
+                      value (b.heart_phase),
+                      60.f * b.heart_rate.numerical_value_in (one / u::s),
+                      value (b.pulse),
+                      value (b.tension),
+                      value (b.arousal),
+                      value (b.stamina),
+                      value (b.fatigue),
+                      value (b.hunger),
+                      value (b.sauna_need),
+                      value (logic ().m_fabric.saturation));
+      }
       m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
+      params.subject_distance =
+        m_capture_camera.portrait_distance ().value_or (0.f * u::m);
       if (selected.scene == PlayScene::letter &&
           frame.depth_of_field.max_blur > points_t {}) {
         params.sight_depth = std::max (

@@ -7,11 +7,24 @@
 #include <moppe/game/model_mesh.hh>
 
 namespace moppe::game::trailer_model {
+  inline constexpr render::SurfaceDetail surface_tags[] {
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Wood,  render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain, render::SurfaceDetail::Plain,
+  };
+  inline constexpr model_mesh::SurfaceSlots surfaces { surface_tags };
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "trailer", 0u,    4284u,
-                                           0u,        3468u, false };
-  inline constexpr model_mesh::Mesh wheel { "trailer", 4284u, 1726u,
-                                            3468u,     2560u, false };
+  inline constexpr model_mesh::Mesh body {
+    "trailer", 0u, 4284u, 0u, 3468u, false, nullptr, &surfaces
+  };
+  inline constexpr model_mesh::Mesh wheel {
+    "trailer", 4284u, 1726u, 3468u, 2560u, false, nullptr, &surfaces
+  };
 
   // Points in model space.
   inline const Vec3 eye (0.0f, 0.47f, 2.3f);

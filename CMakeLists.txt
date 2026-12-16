@@ -352,11 +352,13 @@ set(MOPPE_HIKER_SOURCES
   moppe/mov/character.cc
   moppe/mov/trunk_field.cc
   moppe/game/walker.cc
+  moppe/game/physiology.cc
   moppe/game/avatar.cc
   moppe/game/cloth.cc
   moppe/game/garments.cc
   moppe/game/customization.cc
   moppe/game/figure.cc
+  moppe/game/figure_detail.cc
   moppe/game/frame_view_walker.cc
   moppe/game/fishing.cc
 )
@@ -622,6 +624,7 @@ set(MOPPE_SIMULATION_SOURCES
   moppe/mov/tractor.cc
   moppe/game/chase_camera.cc
   moppe/game/game_session.cc
+  moppe/game/game_session_body.cc
   moppe/game/play_director.cc
   moppe/game/cruise_camera.cc
   moppe/game/adventure_camera.cc
@@ -882,7 +885,10 @@ moppe_component(moppe-world ${MOPPE_WORLD_SOURCES})
 target_link_libraries(moppe-world PUBLIC moppe-surface)
 
 moppe_component(moppe-input moppe/platform/input.cc)
-moppe_component(moppe-draw moppe/render/draw.cc)
+moppe_component(moppe-draw
+  moppe/render/draw.cc
+  moppe/render/surface_detail.cc
+  moppe/render/weave.cc)
 moppe_component(moppe-hiker ${MOPPE_HIKER_SOURCES})
 # Independently edited pose, customisation and capsule code.
 set_target_properties(moppe-hiker PROPERTIES UNITY_BUILD OFF)
@@ -1375,6 +1381,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/dynamic_resolution_test.cc
     tests/render/buffer_page_test.cc
     tests/render/ground_detail_test.cc
+    tests/render/weave_test.cc
     tests/render/model_glass_test.cc
     tests/startup_batch_test.cc
     tests/render/shader_units_test.cc
@@ -1386,6 +1393,8 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/world_survey_test.cc
     tests/game/atlas_ride_test.cc
     tests/game/atmosphere_test.cc
+    tests/game/physiology_test.cc
+    tests/game/body_test.cc
   )
   # The atlas smoke test drives the application shell on a synthetic world.
   # Keep the host stubs and game.hh out of the other tests' unity batches.

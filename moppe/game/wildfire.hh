@@ -149,7 +149,7 @@ namespace moppe::game {
     }
 
     // Prevailing wind driving flame lean, ember drift, and fire spread.
-    direction_t wind_direction (seconds_t time) const;
+    static direction_t wind_direction (seconds_t time);
 
     // Groups currently burning trees into distinct fire outbreaks for HUD
     // waymarks and map markers.

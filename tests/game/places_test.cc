@@ -5,6 +5,7 @@
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/places.hh>
+#include <moppe/game/sprites.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/map/surface.hh>
@@ -696,9 +697,82 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
   press_buttons (session, surface, &around, stand);
   MOPPE_CHECK (!session.logic ().m_camp.resting);
   // Clear ease-out window.
-  session.logic ().m_total_time += 1.0 * si::second;
+  session.logic ().m_total_time += 2.0 * si::second;
   InputFrame idle;
   tend_by_hand (session, around, idle, 0.1f * u::s);
+
+  // The new action only uses the fire button at a settled fireside
+  // bench. Leave ordinary fires, filtered drinking water and supper alone.
+  {
+    auto& logic = session.logic ();
+    auto& camp = logic.m_camp;
+    auto& bottle = logic.m_canteen;
+    const auto ring = convivial.props[1].at;
+    bottle.state = Canteen::State::raw;
+    light_fire (session, ring);
+    logic.m_total_time += 4.0 * si::second;
+    MOPPE_CHECK (!can_steam_stones (session));
+    session.walker ().spawn (position (Vec3 (80.f, 10.f, 51.17f)), north);
+    InputFrame sit;
+    sit.use = true;
+    press_buttons (session, surface, &around, sit);
+    MOPPE_CHECK (camp.resting && camp.place_rest.fireside);
+    MOPPE_CHECK (!can_steam_stones (session));
+    logic.m_total_time += 1.0 * si::second;
+    MOPPE_CHECK (!can_steam_stones (session));
+    logic.m_total_time += 1.2 * si::second;
+    MOPPE_CHECK (can_steam_stones (session));
+    MOPPE_CHECK (has_verb (Affordance::Verb::get_up));
+    const auto offers = affordances (session, surface, &around);
+    MOPPE_CHECK (offers.front ().verb == Affordance::Verb::steam_stones);
+    MOPPE_CHECK (offers.front ().button == Button::fire);
+    bottle.state = Canteen::State::filtered;
+    perform (session, surface, &around, offers.front ());
+    MOPPE_CHECK (bottle.state == Canteen::State::filtered);
+    bottle.state = Canteen::State::raw;
+    camp.pan.on = true;
+    MOPPE_CHECK (!can_steam_stones (session));
+    camp.pan.on = false;
+    InputFrame pour;
+    pour.light_fire = true;
+    press_buttons (session, surface, &around, pour);
+    MOPPE_CHECK (camp.fire && bottle.state == Canteen::State::empty);
+    MOPPE_CHECK (!in_steam (camp, logic.m_total_time));
+    // Rising before the pour returns the reserved water. The release
+    // time itself is kept for the arm returning to the hip.
+    logic.m_total_time += .5 * si::second;
+    const auto interrupted = camp.steam_time;
+    stand.use = true;
+    press_buttons (session, surface, &around, stand);
+    MOPPE_CHECK (!camp.steam_contact && camp.steam_time == interrupted);
+    MOPPE_CHECK (bottle.state == Canteen::State::raw);
+    logic.m_total_time += 1.0 * si::second;
+    MOPPE_CHECK (!in_steam (camp, logic.m_total_time));
+    const auto rising = place_rest_load (camp, logic.m_total_time);
+    MOPPE_CHECK (rising > .3f * proportion[one] &&
+                 rising < .6f * proportion[one]);
+    sit.use = true;
+    press_buttons (session, surface, &around, sit);
+    MOPPE_CHECK (place_rest_load (camp, logic.m_total_time) == rising);
+    logic.m_total_time += 2.2 * si::second;
+    pour.light_fire = true;
+    press_buttons (session, surface, &around, pour);
+    MOPPE_CHECK (camp.steam_contact && bottle.state == Canteen::State::empty);
+    logic.m_total_time += 1.1 * si::second;
+    MOPPE_CHECK (in_steam (camp, logic.m_total_time));
+    const auto start = camp.steam_time;
+    perform (session, surface, &around, offers.front ());
+    MOPPE_CHECK (camp.steam_time == start);
+    MOPPE_CHECK (!in_steam (camp, start + 10.1 * si::second));
+    stand.use = true;
+    press_buttons (session, surface, &around, stand);
+    MOPPE_CHECK (!in_steam (camp, logic.m_total_time));
+    MOPPE_CHECK (!camp.resting);
+    MOPPE_CHECK (camp.steam_contact && bottle.state == Canteen::State::empty);
+    douse_fire (session);
+    logic.m_total_time += 2.0 * si::second;
+    tend_by_hand (session, around, idle, .1f * u::s);
+  }
 
   // 2. Rest inside a Campsite vindskydd shelter and let hours glide forward.
   session.walker ().spawn (position (Vec3 (80.0f, 10.0f, 47.6f)), north);
@@ -1131,6 +1205,45 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
                                  18.0f * u::s);
   convivial_view.draw (
     renderer, position (Vec3 (200.0f, 52.0f, 224.0f)), 100, 18.0f * u::s);
+}
+
+MOPPE_TEST (steam_rises_only_after_contact_and_clears_to_woodsmoke) {
+  struct Plume : test::RecordingRenderer {
+    meters_t height {};
+    uint8_t opacity = 0;
+
+    void draw_list (const render::DrawList& dl, uint64_t) override {
+      for (const auto& run : dl.runs ())
+        MOPPE_CHECK (run.state.blend && !run.state.depth_write);
+      for (const auto& v : dl.vertices ()) {
+        opacity = std::max (opacity, v.color.a);
+        if (v.color.a)
+          height = std::max (height, v.py * u::m);
+      }
+    }
+  } plume;
+  const auto stones = position (Vec3 (37343.8f, 111.95f, 35039.1f));
+  const auto eye = position (Vec3 (37345.f, 113.f, 35041.f));
+  const auto draw = [&] (Vapour kind, seconds_t time) {
+    plume.height = {};
+    plume.opacity = 0;
+    draw_vapour (plume,
+                 kind,
+                 stones,
+                 eye,
+                 unit_direction (Vec3 (1, 0, 0)),
+                 .5f * proportion[one],
+                 time);
+    return plume.opacity;
+  };
+  MOPPE_CHECK (draw (Vapour::steam, -.1f * u::s) == 0);
+  const auto burst = draw (Vapour::steam, .6f * u::s);
+  MOPPE_CHECK (plume.height > .5f * u::m && plume.height < 2.f * u::m);
+  const auto trailing = draw (Vapour::steam, 2.f * u::s);
+  MOPPE_CHECK (trailing > 0 && trailing < burst);
+  MOPPE_CHECK (draw (Vapour::steam, 5.f * u::s) == 0);
+  const auto smoke = draw (Vapour::smoke, 5.f * u::s);
+  MOPPE_CHECK (smoke > 0 && smoke < burst);
 }
 
 MOPPE_TEST (clearing_rows_match_circles_across_seams) {

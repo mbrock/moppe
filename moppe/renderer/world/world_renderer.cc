@@ -300,6 +300,29 @@ namespace moppe::nhal::world {
     return m_shadow.begin_shadow_casters ();
   }
 
+  render::DeformedCaster* WorldRenderer::deformed_caster (position_t centre) {
+    // Only a magnified inset resolves individual straps and the bill of
+    // a cap. Keep the cheap articulated shape elsewhere, including for
+    // distant companions in the same frame.
+    const auto& frame = m_frame.params ();
+    if (!m_shadow.casting () || core::shadow_detail_level (frame) == 1 ||
+        (centre - frame.camera_pos).magnitude () > 6.f * u::m)
+      return nullptr;
+    return this;
+  }
+
+  bool WorldRenderer::silhouette (const render::ShadowSkin& skin) {
+    if (!skin.indices.empty () && !skin.positions.empty ())
+      m_shadow.record_skin (skin, deforming_indices (skin.indices));
+    return m_frame.trace_enabled ();
+  }
+
+  void WorldRenderer::ray_proxy (const render::Mesh& mesh,
+                                 const render::MeshTransform& transform) {
+    m_shadow.record_proxy (static_cast<const core::NhalMesh&> (mesh),
+                           transform);
+  }
+
   void WorldRenderer::end_shadow_casters () {
     m_shadow.end_shadow_casters ();
   }
@@ -318,7 +341,7 @@ namespace moppe::nhal::world {
     const std::size_t cascades = refresh ? 2 : 1;
 
     const render::ShadowCascade& near = params.cascades[Shadow::near];
-    const auto crop = core::shadow_inset (near, m_frame.params ().camera_pos);
+    const auto crop = core::portrait_inset (near, m_frame.params ());
     std::array<ForestCullJob, 2> tree_jobs {};
     for (std::size_t c = 0; c < cascades; ++c) {
       const render::ShadowCascade& cascade = params.cascades[c];
@@ -426,21 +449,26 @@ namespace moppe::nhal::world {
     m_scene.draw_list (list, motion_id);
   }
 
-  bool WorldRenderer::draw_deformed (const render::DeformedMesh& mesh,
-                                     std::uint64_t motion_id) {
-    if (mesh.indices.empty () || mesh.vertices.empty () || m_shadow.casting ())
-      return true;
+  const core::NhalMesh*
+  WorldRenderer::deforming_indices (std::span<const std::uint16_t> indices) {
     const auto& topology = cached_resource<std::shared_ptr<core::NhalMesh>> (
-      mesh.indices.data (), [&] (render::Renderer&) {
+      indices.data (), [&] (render::Renderer&) {
         auto result = std::make_shared<core::NhalMesh> ();
         result->device = m_frame.device_shared ();
-        const auto bytes = std::as_bytes (mesh.indices);
+        const auto bytes = std::as_bytes (indices);
         result->indices = m_frame.device ().create_buffer (
           { .size = bytes.size (), .label = "deforming mesh indices" }, bytes);
         result->index_type = IndexType::uint16;
         return result;
       });
-    m_scene.draw_stream (mesh, topology.get (), motion_id);
+    return topology.get ();
+  }
+
+  bool WorldRenderer::draw_deformed (const render::DeformedMesh& mesh,
+                                     std::uint64_t motion_id) {
+    if (mesh.indices.empty () || mesh.vertices.empty () || m_shadow.casting ())
+      return true;
+    m_scene.draw_stream (mesh, deforming_indices (mesh.indices), motion_id);
     return true;
   }
 

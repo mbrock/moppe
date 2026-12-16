@@ -5,6 +5,7 @@
 #include <moppe/game/fishing.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/gfx/signal.hh>
 
 #include <algorithm>
 #include <array>
@@ -64,6 +65,7 @@ namespace moppe::game {
                                          displacement (boat_model::foot_left) };
 
         HoldPose hold;
+        hold.body = boat.body;
         hold.facing = facing;
         hold.up = up;
         hold.pelvis =
@@ -111,18 +113,25 @@ namespace moppe::game {
         if (toward.magnitude () > 0.01f * u::m)
           hold.gaze = normalized (direction_value (direction_of (toward)) -
                                   direction_value (up) * 0.15f);
-        // Posed once to find the shoulders, and again with the hand where
-        // a rod raised so high is held from them.
-        const AvatarSkeleton seated = pose_holding (hold);
-        hold.wrist[1] = rod_hand (seated, rod->raise);
+        // Keep the butt clear of the raised knee. With one hand on the
+        // tiller the casting elbow opens outboard on the backswing.
+        const auto lift = band (.96f * u::rad, 1.92f * u::rad, rod->raise)
+                            .numerical_value_in (one);
+        hold.wrist[1] = shift (held_shoulder (hold, 1),
+                               along (left, .28f * u::m) +
+                                 along (facing, (.414f - .11f * lift) * u::m) +
+                                 along (up, (.079f + .216f * lift) * u::m));
         hold.elbow_pole[1] =
-          direction_value (left) * 0.6f - direction_value (up);
-        return pose_holding (hold);
+          direction_value (left) * .35f + direction_value (up);
+        auto angler = pose_holding (hold);
+        angler.hand[1] = rod_grips (angler, *rod, true).cork;
+        return angler;
       }
 
       // Someone riding along on the fore seat, hands on their knees and
       // feet on the sole ahead of it, looking where the boat goes.
-      AvatarSkeleton pose_passenger (const Mat4& frame) {
+      AvatarSkeleton pose_passenger (const Mat4& frame,
+                                     const BodyPose& vitals) {
         const direction_t up =
           unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
         const direction_t facing =
@@ -130,6 +139,7 @@ namespace moppe::game {
         const direction_t left = unit_direction (
           normalized (cross (direction_value (up), direction_value (facing))));
         HoldPose hold;
+        hold.body = vitals;
         hold.facing = facing;
         hold.up = up;
         hold.pelvis =
@@ -181,7 +191,8 @@ namespace moppe::game {
                     seconds_t time,
                     std::optional<Outfit> passenger,
                     const AvatarCustomization* passenger_avatar,
-                    bool passenger_headless) {
+                    bool passenger_headless,
+                    const BodyPose& vitals) {
     const BoatMeshes& meshes = boat_meshes (r);
     const Mat4 frame =
       model_mesh::body_frame (boat.position, boat.forward, boat.up);
@@ -189,7 +200,7 @@ namespace moppe::game {
     if (passenger) {
       const figure::ScopedAvatar passenger_guard (passenger_avatar);
       const figure::ScopedHeadless passenger_head (passenger_headless);
-      figure::draw (dl, pose_passenger (frame), *passenger);
+      figure::draw (dl, pose_passenger (frame, vitals), *passenger);
     }
     if (helmsman || rod) {
       const AvatarSkeleton k = pose_helmsman (boat, frame, tail, rod);

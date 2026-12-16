@@ -1,5 +1,6 @@
 #include <moppe/game/chase_camera.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/render/renderer.hh>
 
 #include <tests/test.hh>
 
@@ -55,6 +56,28 @@ MOPPE_TEST (chase_camera_tracks_small_motion_far_from_origin) {
       MOPPE_CHECK_NEAR (far.view_matrix ().at (axis, 2),
                         -direction_value (near.forward ())[axis],
                         1e-6f);
+  }
+}
+
+MOPPE_TEST (a_long_lens_keeps_submillimetre_steps_through_projection) {
+  game::ChaseCamera camera (12 * u::deg, 3.8f * u::m);
+  const auto origin = position (Vec3 (76200, 12, 73120));
+  const auto target = displacement (Vec3 (.051f, 1.29f, .061f));
+  const auto from = displacement (Vec3 (.48f, .094f, 1.63f));
+  for (int i = 0; i < 48; ++i) {
+    const auto step = displacement (i * .00025f * u::m, {}, {});
+    camera.place_about (origin, target + from + step, target + step);
+    render::FrameParams frame {};
+    frame.view = camera.view_matrix ();
+    frame.camera_pos = camera.position ();
+    frame.eye_residual = camera.view_remainder ();
+    const auto p =
+      quantity_cast<isq::displacement> (origin - frame.camera_pos) + target;
+    const auto seen =
+      frame.relative_view ().transform_point (displacement_value (p));
+    const auto wanted =
+      frame.view.transform_vector (-displacement_value (from + step));
+    MOPPE_CHECK (length (seen - wanted) < .000001f);
   }
 }
 

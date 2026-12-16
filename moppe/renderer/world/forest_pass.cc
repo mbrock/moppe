@@ -1501,6 +1501,7 @@ namespace moppe::nhal::world {
     shaders::forest_cull::Forest forest {};
     forest.view = core::matrix (view);
     forest.set_eye (eye);
+    forest.set_wind_eye (m_frame.params ().camera_pos);
     // The far cascade is reusable after the camera turns, so only
     // clip the near cascade against the current receiver footprint.
     if (shadow && cascade == render::LocalShadowParams::near) {

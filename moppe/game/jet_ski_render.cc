@@ -74,6 +74,7 @@ namespace moppe::game {
         const displacement_t seat = displacement (jet_ski_model::seat);
 
         HoldPose hold;
+        hold.body = ski.body;
         hold.facing = facing;
         hold.up = up;
         hold.pelvis =
@@ -114,7 +115,8 @@ namespace moppe::game {
       // back half: astride it behind the rider, feet in the wells
       // further aft, and hands at the rider's waist.
       AvatarSkeleton pose_jet_ski_pillion (const JetSkiPose& ski,
-                                           const Mat4& frame) {
+                                           const Mat4& frame,
+                                           const BodyPose& vitals) {
         const direction_t hull_up =
           unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
         const direction_t facing =
@@ -136,6 +138,7 @@ namespace moppe::game {
         };
 
         HoldPose hold;
+        hold.body = vitals;
         hold.facing = facing;
         hold.up = up;
         hold.pelvis =
@@ -181,7 +184,8 @@ namespace moppe::game {
                        uint64_t motion_base,
                        std::optional<Outfit> pillion,
                        const AvatarCustomization* pillion_avatar,
-                       bool pillion_headless) {
+                       bool pillion_headless,
+                       const BodyPose& vitals) {
     const JetSkiMeshes& meshes = jet_ski_meshes (r);
     const Mat4 frame =
       model_mesh::body_frame (ski.position, ski.forward, ski.up);
@@ -194,7 +198,7 @@ namespace moppe::game {
     if (pillion) {
       const figure::ScopedAvatar pillion_guard (pillion_avatar);
       const figure::ScopedHeadless pillion_head (pillion_headless);
-      figure::draw (dl, pose_jet_ski_pillion (ski, frame), *pillion);
+      figure::draw (dl, pose_jet_ski_pillion (ski, frame, vitals), *pillion);
     }
 
     r.draw_mesh (*meshes.hull, frame, motion_base + 1);

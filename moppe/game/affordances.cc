@@ -533,6 +533,8 @@ namespace moppe::game {
     if (logic.m_doing == Doing::on_foot () && logic.m_camp.resting) {
       const bool settled =
         logic.m_total_time - logic.m_camp.rest_time > 0.8 * si::second;
+      if (around && can_steam_stones (session))
+        list.push_back ({ .verb = Verb::steam_stones, .button = Button::fire });
       list.push_back (
         { .verb = Verb::get_up, .button = Button::use, .refused = !settled });
       list.push_back ({ .verb = Verb::get_up,
@@ -601,6 +603,9 @@ namespace moppe::game {
       return;
     case Verb::get_up:
       get_up (session);
+      return;
+    case Verb::steam_stones:
+      steam_stones (session);
       return;
     case Verb::lie_down:
       lie_down (session);

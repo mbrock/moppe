@@ -109,6 +109,9 @@ namespace moppe::game::figure {
   // once and reuse the rig's triangle indices. Keep each player's
   // motion history independent of the surrounding world draw list.
   struct ScopedStream {
+    ScopedStream (render::Renderer& renderer,
+                  std::uint32_t slot,
+                  seconds_t time = {});
     ScopedStream (render::DeformedRenderer& renderer,
                   std::uint32_t slot,
                   seconds_t time = {}) noexcept;
@@ -119,6 +122,7 @@ namespace moppe::game::figure {
   private:
     friend void draw (render::DrawList&, const AvatarSkeleton&, Outfit);
     render::DeformedRenderer& m_renderer;
+    const render::Texture* m_detail = nullptr;
     std::uint64_t m_next;
     seconds_t m_clock;
     ScopedStream* m_previous;
@@ -150,7 +154,12 @@ namespace moppe::game::figure {
   };
 
   // Articulated sun occluders for the near shadow cascade.
-  void cast_shadow (render::Renderer& renderer, const AvatarSkeleton& k);
+  // Keep the joints in the same local frame as the skin. The renderer
+  // subtracts the cascade focus before adding the limb translations.
+  void cast_shadow (render::Renderer& renderer,
+                    const AvatarSkeleton& local,
+                    position_t origin,
+                    seconds_t time = {});
 
   // Skins the figure to `k` and draws it as smooth-shaded triangles,
   // dressed in `outfit` (or the active ScopedAvatar when set).

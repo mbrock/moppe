@@ -9,6 +9,7 @@
 #include <moppe/render/ground_detail.hh>
 #include <moppe/renderer/world/field_texture.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
+#include <moppe/renderer/world/terrain_shadow.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -827,20 +828,12 @@ namespace moppe::nhal::world {
         !isfinite (focus_x) || !isfinite (focus_z) || !isfinite (reach) ||
         reach < 0.0f * u::m)
       return;
-    const meters_t draw_reach = reach + 0.5f * hypot (chunk_width, chunk_depth);
-    const int centre_x = cell_index (focus_x, chunk_width);
-    const int centre_z = cell_index (focus_z, chunk_depth);
-    const int reach_x =
-      int (std::ceil ((reach / chunk_width).numerical_value_in (one))) + 1;
-    const int reach_z =
-      int (std::ceil ((reach / chunk_depth).numerical_value_in (one))) + 1;
-    auto floor_div = [] (int v, int d) { return v / d - (v % d < 0 ? 1 : 0); };
     const bool large_world = std::max (t.scale[0], t.scale[2]) > 3.0f;
-    const int lod = int (index == render::LocalShadowParams::near
-                           ? (large_world ? render::TerrainLod::Subdivided
-                                          : render::TerrainLod::Native)
-                           : (large_world ? render::TerrainLod::Native
-                                          : render::TerrainLod::Stride2));
+    const bool near = index == render::LocalShadowParams::near;
+    const int lod = int (near ? (large_world ? render::TerrainLod::Subdivided
+                                             : render::TerrainLod::Native)
+                              : (large_world ? render::TerrainLod::Native
+                                             : render::TerrainLod::Stride2));
     // A 128-cell chunk can span 2.5 km and contain half a million
     // triangles. For the near maps split the same index lattice at
     // patch boundaries. Keep the whole depth of the light volume so a
@@ -848,49 +841,24 @@ namespace moppe::nhal::world {
     const bool patch = lod == int (render::TerrainLod::Subdivided);
     const int cells = patch ? render::terrain_patch_cells : chunk_cells;
     const int parts = chunk_cells / cells;
-    const auto x_span = core::shadow_span (cascade.focus_light_view_proj, 0);
-    const auto z_span = core::shadow_span (cascade.focus_light_view_proj, 2);
-    const auto misses = [=] (const core::ShadowSpan& span,
-                             meters_t centre,
-                             meters_t size,
-                             int i) {
-      const meters_t step = size / parts;
-      const meters_t start = centre - size * 0.5f + i * step;
-      return start + step < span.from || start > span.to;
-    };
-    for (int z = centre_z - reach_z; z <= centre_z + reach_z; ++z)
-      for (int x = centre_x - reach_x; x <= centre_x + reach_x; ++x) {
-        const meters_t dx = (x + 0.5f) * chunk_width - focus_x;
-        const meters_t dz = (z + 0.5f) * chunk_depth - focus_z;
-        if (dx * dx + dz * dz > draw_reach * draw_reach)
-          continue;
-        const int wrap_x = floor_div (x, chunks_x);
-        const int wrap_z = floor_div (z, chunks_z);
-        shaders::terrain_shadow::Chunk chunk {};
-        chunk.offset = { meters_value (wrap_x * chunks_x * chunk_width),
-                         0,
-                         meters_value (wrap_z * chunks_z * chunk_depth),
-                         0 };
-        for (int j = 0; j < parts; ++j) {
-          if (misses (z_span, dz, chunk_depth, j))
-            continue;
-          for (int i = 0; i < parts; ++i) {
-            if (misses (x_span, dx, chunk_width, i))
-              continue;
-            chunk.placement = {
-              float ((x - wrap_x * chunks_x) * chunk_cells + i * cells),
-              float ((z - wrap_z * chunks_z) * chunk_cells + j * cells),
-              lod_step[lod],
-              float (patch ? patch_verts (lod) : lod_verts[lod])
-            };
-            device.set_uniforms (2, chunk);
-            device.draw_indexed (
-              patch ? m_patch_indices[lod] : m_chunk_indices[lod],
-              IndexType::uint32,
-              patch ? m_patch_index_count[lod] : m_chunk_index_count[lod]);
-          }
-        }
-      }
+    const meters_t width = chunk_width / parts, depth = chunk_depth / parts;
+    visit_shadow_tiles (cascade, near, width, depth, [&] (int x, int z) {
+      const int ix = terrain::wrap_index (x, chunks_x * parts);
+      const int iz = terrain::wrap_index (z, chunks_z * parts);
+      shaders::terrain_shadow::Chunk chunk {};
+      chunk.offset = {
+        meters_value ((x - ix) * width), 0, meters_value ((z - iz) * depth), 0
+      };
+      chunk.placement = { float (ix * cells),
+                          float (iz * cells),
+                          lod_step[lod],
+                          float (patch ? patch_verts (lod) : lod_verts[lod]) };
+      device.set_uniforms (2, chunk);
+      device.draw_indexed (patch ? m_patch_indices[lod] : m_chunk_indices[lod],
+                           IndexType::uint32,
+                           patch ? m_patch_index_count[lod]
+                                 : m_chunk_index_count[lod]);
+    });
   }
 
   void TerrainPass::bind_ground_cached (const TerrainStandInfo& stand,

@@ -116,7 +116,8 @@ namespace moppe::game {
   AvatarSkeleton pose_resting (const HammockSite& site,
                                radians_t swing,
                                const direction_t& gaze,
-                               seconds_t time);
+                               seconds_t time,
+                               const BodyPose& vitals = {});
 
   // The same load drives getting in, the weight in the cloth and
   // getting back up. Both the local player and visitors use it.
@@ -128,12 +129,43 @@ namespace moppe::game {
                                 proportion_t load,
                                 Footing footing = {});
 
+  // Interpolate the eye and its direction together. A frontal
+  // approach turns around the hiker, clear of the seat back.
+  struct PlaceView {
+    position_t eye;
+    direction_t gaze;
+  };
+  PlaceView place_view (const Camp& camp,
+                        const PlaceView& approach,
+                        proportion_t load,
+                        bool first_person,
+                        meters_t breath);
+
   // The hiker seated calmly on a convivial bench facing the vista, or reclined
   // on a vindskydd sleeping deck looking out over the campfire.
   AvatarSkeleton pose_place_rest (const PlaceRest& rest,
                                   radians_t gaze_yaw,
                                   inclination_t gaze_pitch,
-                                  seconds_t time);
+                                  seconds_t time,
+                                  const BodyPose& vitals = {});
+
+  // Turn from the approach into the seat, put down the pack, then
+  // recline if the rest is on a sleeping platform. Reverse on rising.
+  AvatarSkeleton pose_sitting (const PlaceRest& rest,
+                               radians_t gaze_yaw,
+                               inclination_t gaze_pitch,
+                               seconds_t time,
+                               const WalkerPose& walker,
+                               proportion_t load,
+                               Footing footing = {},
+                               seconds_t pour_age = 100.f * u::s,
+                               bool basket = false);
+
+  // The wicker basket travels on the free hand until the slats or
+  // sleeping deck take its weight.
+  position_t rest_basket_floor (const PlaceRest& rest,
+                                const AvatarSkeleton& pose,
+                                proportion_t load);
 
   // Where a sleeper's eyes are, and the direction their gaze names: `yaw`
   // round from the foot of the hammock, `pitch` above the horizon.

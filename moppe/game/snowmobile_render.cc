@@ -105,6 +105,7 @@ namespace moppe::game {
       if (!outfit)
         continue;
       HoldPose hold;
+      hold.body = pose.body;
       hold.wearing_pack = passenger || !who.passenger;
       hold.up = hold.instep = pose.up;
       hold.facing = hold.sole = pose.forward;

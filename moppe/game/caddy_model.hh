@@ -10,32 +10,60 @@ namespace moppe::game::caddy_model {
   inline constexpr unsigned body_slots[] { 0 };
   inline constexpr unsigned rim_slots[] { 9 };
   inline constexpr model_mesh::PaintSlots repaint { body_slots, rim_slots };
+  inline constexpr render::SurfaceDetail surface_tags[] {
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Linen,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Metal,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Canvas, render::SurfaceDetail::Leather,
+    render::SurfaceDetail::Twill,
+  };
+  inline constexpr model_mesh::SurfaceSlots surfaces { surface_tags };
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "caddy", 0u,    41085u,  0u,
-                                           55904u,  false, &repaint };
+  inline constexpr model_mesh::Mesh body {
+    "caddy", 0u, 41085u, 0u, 55904u, false, &repaint, &surfaces
+  };
   inline constexpr model_mesh::Mesh column { "caddy", 41085u, 66u,     55904u,
                                              124u,    false,  &repaint };
   inline constexpr model_mesh::Mesh glass { "caddy", 41151u, 333u,    56028u,
                                             528u,    false,  &repaint };
-  inline constexpr model_mesh::Mesh hardtop { "caddy", 41484u, 7045u,   56556u,
-                                              9139u,   false,  &repaint };
-  inline constexpr model_mesh::Mesh needle { "caddy", 48529u, 28u,     65695u,
-                                             46u,     false,  &repaint };
-  inline constexpr model_mesh::Mesh panel_left { "caddy", 48557u, 1716u,
-                                                 65741u,  2662u,  false,
-                                                 &repaint };
-  inline constexpr model_mesh::Mesh panel_right { "caddy", 50273u, 1716u,
-                                                  68403u,  2662u,  false,
-                                                  &repaint };
-  inline constexpr model_mesh::Mesh seats { "caddy", 51989u, 1580u,   71065u,
-                                            3056u,   false,  &repaint };
+  inline constexpr model_mesh::Mesh hardtop { "caddy",  41484u,   7045u,
+                                              56556u,   9139u,    false,
+                                              &repaint, &surfaces };
+  inline constexpr model_mesh::Mesh needle { "caddy",  48529u,   28u,
+                                             65695u,   46u,      false,
+                                             &repaint, &surfaces };
+  inline constexpr model_mesh::Mesh panel_left { "caddy",  48557u,   1716u,
+                                                 65741u,   2662u,    false,
+                                                 &repaint, &surfaces };
+  inline constexpr model_mesh::Mesh panel_right { "caddy",  50273u,   1716u,
+                                                  68403u,   2662u,    false,
+                                                  &repaint, &surfaces };
+  inline constexpr model_mesh::Mesh seats {
+    "caddy", 51989u, 1580u, 71065u, 3056u, false, &repaint, &surfaces
+  };
   inline constexpr model_mesh::Mesh steering_wheel { "caddy", 53569u, 1202u,
                                                      74121u,  2380u,  false,
                                                      &repaint };
-  inline constexpr model_mesh::Mesh tailgate { "caddy", 54771u, 2634u,   76501u,
-                                               2104u,   false,  &repaint };
-  inline constexpr model_mesh::Mesh wheel { "caddy", 57405u, 6400u,   78605u,
-                                            6440u,   false,  &repaint };
+  inline constexpr model_mesh::Mesh tailgate { "caddy",  54771u,   2634u,
+                                               76501u,   2104u,    false,
+                                               &repaint, &surfaces };
+  inline constexpr model_mesh::Mesh wheel {
+    "caddy", 57405u, 6400u, 78605u, 6440u, false, &repaint, &surfaces
+  };
   inline constexpr model_mesh::Mesh window_left { "caddy", 63805u, 28u,
                                                   85045u,  46u,    false,
                                                   &repaint };

@@ -140,8 +140,6 @@ namespace moppe {
         m_snap = state.snap;
       }
 
-      // Directly position the camera (first-person mode bypasses the
-      // chase smoothing entirely).
       // Keeps the eye off the water's surface at `level`, under it with
       // `below` and over it otherwise, so the lens is never half in.
       void hold_off_water (meters_t level, bool below) {
@@ -153,11 +151,22 @@ namespace moppe {
                                z_of (m_view));
       }
 
+      // Directly position the camera, bypassing the follow spring.
       void place (position_t eye, position_t target) {
-        m_pivot = target;
-        m_position = local (eye);
+        place_about (
+          target, quantity_cast<isq::displacement> (eye - target), {});
+      }
+
+      // Form the sightline and both ends of a dolly move about the
+      // subject. Rounding them separately to positions in a large
+      // world changes both the eye and the bearing of a long lens.
+      void place_about (position_t pivot,
+                        displacement_t eye,
+                        displacement_t target) {
+        m_pivot = pivot;
+        m_position = eye;
         m_view = m_position;
-        m_target = {};
+        m_target = target;
         m_position_velocity = moppe::velocity (Vec3 ());
         m_target_velocity = moppe::velocity (Vec3 ());
         m_is_uninitialized = false;
@@ -190,6 +199,10 @@ namespace moppe {
 
       position_t position () const {
         return world (m_view);
+      }
+
+      displacement_t view_remainder () const {
+        return m_view - local (position ());
       }
 
       direction_t forward () const {

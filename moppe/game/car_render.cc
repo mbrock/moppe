@@ -24,7 +24,8 @@ namespace moppe::game {
     AvatarSkeleton seated (const CarPose& car,
                            const CarModel& model,
                            bool driving,
-                           proportion_t wave = {}) {
+                           proportion_t wave = {},
+                           const BodyPose& passenger = {}) {
       // The hips above the seat and the
       // ankles above the pedals; the passenger's hands, on their knees,
       // aside, ahead of, and above the hips.
@@ -64,7 +65,25 @@ namespace moppe::game {
         direction_value (up) -
         direction_value (facing) * model.sole_tilt.numerical_value_in (one)));
 
+      hold.body = driving ? car.body : passenger;
       if (driving) {
+        if (hold.body.active) {
+          // Look through the turn while keeping the shoulders in the
+          // seat. A tired chin settles closer to the collar on exhale.
+          const auto brace = hold.body.tension.numerical_value_in (one);
+          const auto tired = hold.body.fatigue.numerical_value_in (one);
+          const auto breath = scalar_value (breathing_wave (hold.body, {}));
+          const auto speed = car.velocity.magnitude ();
+          const auto turn = std::tanh (radians_value (car.steer) * 2.4f) *
+                            scalar_value (speed / (speed + 2.3f * u::m / u::s));
+          hold.lean += (.13f * brace + .075f * tired - .026f * breath) * u::rad;
+          hold.gaze =
+            normalized (hold.gaze - direction_value (left) * (.41f * turn) -
+                        direction_value (up) *
+                          (.057f * brace + .079f * tired - .018f * breath));
+          hold.head_up =
+            normalized (hold.head_up + direction_value (left) * (.092f * turn));
+        }
         const position_t hub =
           position (displacement_value (model.steering_hub));
         const direction_t column =
@@ -97,7 +116,9 @@ namespace moppe::game {
         hold.elbow_pole[i] =
           direction_value (left) * side.numerical_value_in (one) *
             model.elbow_out.numerical_value_in (one) -
-          direction_value (up) * 0.6f - direction_value (facing) * 0.2f;
+          direction_value (up) *
+            (.6f + .29f * hold.body.tension.numerical_value_in (one)) -
+          direction_value (facing) * 0.2f;
         hold.ankle[i] =
           position (displacement_value (foot[i])) +
           quantity_cast<isq::position_vector> (along (up, ankle_rise));
@@ -144,14 +165,15 @@ namespace moppe::game {
                            Outfit outfit,
                            const AvatarCustomization* avatar,
                            bool headless,
-                           proportion_t wave) {
+                           proportion_t wave,
+                           const BodyPose& vitals) {
     const Mat4 frame = car_frame (car);
     const figure::ScopedAvatar avatar_guard (avatar);
     const figure::ScopedHeadless head_guard (headless);
     dl.push ();
     dl.translate (car.position);
     dl.mult (frame);
-    figure::draw (dl, seated (car, model, false, wave), outfit);
+    figure::draw (dl, seated (car, model, false, wave, vitals), outfit);
     dl.pop ();
   }
 
@@ -172,7 +194,9 @@ namespace moppe::game {
       if (riders.passenger) {
         const figure::ScopedAvatar passenger_guard (riders.passenger_avatar);
         const figure::ScopedHeadless passenger_head (riders.passenger_headless);
-        figure::draw (dl, seated (car, model, false), riders.passenger_outfit);
+        figure::draw (dl,
+                      seated (car, model, false, {}, riders.passenger_body),
+                      riders.passenger_outfit);
       }
       dl.pop ();
     }

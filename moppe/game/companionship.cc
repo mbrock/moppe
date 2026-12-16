@@ -1,5 +1,6 @@
 #include <moppe/environment.hh>
 #include <moppe/game/blob_shadow.hh>
+#include <moppe/game/boarding.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/companionship.hh>
@@ -31,6 +32,19 @@
 namespace moppe::game {
   namespace {
     namespace companionship_parts {
+      PlayerRest player_rest (const CompanionSnapshot& theirs) {
+        return {
+          .hung = theirs.hung,
+          .hammock = theirs.hammock,
+          .hammock_load = theirs.hammock_load,
+          .swing = theirs.swing,
+          .gaze_yaw = theirs.gaze_yaw,
+          .gaze_pitch = theirs.gaze_pitch,
+          .place_rest = theirs.place_rest,
+          .place_rest_load = theirs.place_rest_load,
+        };
+      }
+
       direction_t safe_left (const direction_t& up,
                              const direction_t& forward) {
         const direction_t raw = unit_direction (
@@ -1004,6 +1018,7 @@ namespace moppe::game {
         Riders& who = riders[static_cast<std::size_t> (*seat)];
         who.passenger = outfit;
         who.passenger_avatar = &local;
+        who.passenger_body = logic.m_body.pose ();
         who.passenger_headless = logic.m_cam_mode == CAM_HELMET;
       }
       for (const RemotePeer& other : peers) {
@@ -1015,6 +1030,7 @@ namespace moppe::game {
           Riders& who = riders[static_cast<std::size_t> (*seat)];
           who.passenger = other.outfit;
           who.passenger_avatar = other.avatar ();
+          who.passenger_body = {};
           who.passenger_headless = false;
         }
       }
@@ -1068,14 +1084,7 @@ namespace moppe::game {
         .heli_bucket = &peer.heli_bucket,
         .fire_hose = &peer.fire_hose,
         .fire_hose_spraying = spraying,
-        .hung = theirs.hung,
-        .hammock = theirs.hammock,
-        .hammock_load = theirs.hammock_load,
-        .swing = theirs.swing,
-        .gaze_yaw = theirs.gaze_yaw,
-        .gaze_pitch = theirs.gaze_pitch,
-        .place_rest = theirs.place_rest,
-        .place_rest_load = theirs.place_rest_load,
+        .rest = companionship_parts::player_rest (theirs),
         .hearth_laid = theirs.hearth_laid,
         .hearth = theirs.hearth,
         .fire_burn = theirs.fire_burn,
@@ -1108,37 +1117,31 @@ namespace moppe::game {
                                     const render::ShadowCascade& cascade,
                                     const FrameView& frame,
                                     const WorldGround& ground) const {
-    for (const CompanionSnapshot& theirs : active) {
-      cast_fleet (r, caster_dl, theirs.fleet, &theirs.equip, &cascade);
-      if (!theirs.walker || theirs.mode.on_transit () ||
-          theirs.walker->swimming ||
-          length (plan (theirs.walker->position) -
-                  plan (frame.camera.position)) >= 70.f * u::m)
+    for (const auto& peer : peers) {
+      if (!peer.snapshot)
         continue;
-      if (theirs.place_rest_load > .5f * proportion[one])
-        figure::cast_shadow (r,
-                             pose_place_rest (theirs.place_rest,
-                                              theirs.gaze_yaw,
-                                              theirs.gaze_pitch,
-                                              frame.lighting.time));
-      else if (theirs.hung && theirs.hammock_load > .001f * proportion[one])
-        figure::cast_shadow (
-          r,
-          pose_settling (
-            theirs.hammock,
-            theirs.swing,
-            resting_gaze (theirs.hammock, theirs.gaze_yaw, theirs.gaze_pitch),
-            frame.lighting.time,
-            *theirs.walker,
-            theirs.hammock_load,
-            { &ground.surface (), &ground.trunks }));
-      else
-        figure::cast_shadow (
-          r,
-          pose_avatar (*theirs.walker,
-                       frame.lighting.time,
-                       theirs.pick_used < theirs.pick_count,
-                       walker_footing (ground, *theirs.walker)));
+      const auto& theirs = *peer.snapshot;
+      const figure::ScopedAvatar style (peer.avatar ());
+      cast_fleet (r, caster_dl, theirs.fleet, &theirs.equip, &cascade);
+      const auto near = [&] (position_t at) {
+        return length (plan (at) - plan (frame.camera.position)) < 70.f * u::m;
+      };
+      if (const auto driven = driven_machine (theirs.mode)) {
+        if (visit (theirs.fleet, *driven, [&] (Machine, const auto& p) {
+              return near (p.position);
+            }))
+          cast_rider_shadow (r, frame.lighting.time, theirs.fleet, *driven);
+        continue;
+      }
+      if (!theirs.walker || theirs.mode.on_transit () ||
+          theirs.walker->swimming || !near (theirs.walker->position))
+        continue;
+      cast_player_shadow (r,
+                          frame.lighting.time,
+                          ground,
+                          *theirs.walker,
+                          theirs.pick_used < theirs.pick_count,
+                          companionship_parts::player_rest (theirs));
     }
   }
 

@@ -127,6 +127,8 @@ namespace moppe {
       // frames and measure the complete world render.
       bool profile = false;
       displacement_t eye_residual {};
+      // Distance to a subject followed by the lens, when known.
+      meters_t subject_distance {};
 
       // The shaders subtract camera_pos before projecting. Apply only
       // the sub-grid remainder here. The previous projection then
@@ -354,6 +356,27 @@ namespace moppe {
 
     protected:
       ~TrunkCasters () = default;
+    };
+
+    // At close range the sun needs the actual silhouette. Reuse the
+    // colour pass's immutable indices and stream only xyz in metres.
+    // Only the indices may outlive the call. Ray queries can still use
+    // inexpensive proxies for the same body, without drawing them twice.
+    struct ShadowSkin {
+      std::span<const std::array<float, 3>> positions;
+      std::span<const std::uint16_t> indices;
+      std::span<const DrawList::Run> runs;
+      MeshTransform model;
+    };
+
+    class DeformedCaster {
+    public:
+      // True requests coarse ray proxies in addition to the silhouette.
+      virtual bool silhouette (const ShadowSkin& skin) = 0;
+      virtual void ray_proxy (const Mesh&, const MeshTransform&) = 0;
+
+    protected:
+      ~DeformedCaster () = default;
     };
 
     struct ForestSetup {
@@ -701,6 +724,9 @@ namespace moppe {
       // under it and its own inside). Draw lists drawn meanwhile are
       // dropped. Backends without a sun shadow map ignore both.
       virtual TrunkCasters* begin_shadow_casters () {
+        return nullptr;
+      }
+      virtual DeformedCaster* deformed_caster (position_t) {
         return nullptr;
       }
       virtual void end_shadow_casters () {}

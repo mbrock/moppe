@@ -93,9 +93,10 @@ MOPPE_TEST (cloak_does_not_show_the_rucksack_lid_through_the_yoke) {
   const auto k = cloth_rig ();
   game::Cloth cloth;
   game::ClothInput in { .cloak = true, .backpack = true };
-  // Rounded box in tools/figure/build.py, relative to the chest.
+  // Rounded envelope of the padded lid in tools/figure/build.py,
+  // measured from the chest at 1.33 m in the bind pose.
   const auto lid = k.chest + quantity_cast<isq::position_vector> (displacement (
-                               meters_t {}, .125f * u::m, -.225f * u::m));
+                               meters_t {}, .091f * u::m, -.210f * u::m));
   for (int i = 0; i <= 30; ++i) {
     in.time = (i / 60.f) * u::s;
     cloth.step (k, in);
@@ -104,11 +105,42 @@ MOPPE_TEST (cloak_does_not_show_the_rucksack_lid_through_the_yoke) {
         const auto d =
           quantity_cast<isq::displacement> (cloth.point (r, c) - lid);
         const auto outside =
-          displacement (std::max (abs (x_of (d)) - .129f * u::m, meters_t {}),
-                        std::max (abs (y_of (d)) - .030f * u::m, meters_t {}),
-                        std::max (abs (z_of (d)) - .075f * u::m, meters_t {}));
-        MOPPE_CHECK (outside.magnitude () >= .041f * u::m);
+          displacement (std::max (abs (x_of (d)) - .133f * u::m, meters_t {}),
+                        std::max (abs (y_of (d)) - .039f * u::m, meters_t {}),
+                        std::max (abs (z_of (d)) - .066f * u::m, meters_t {}));
+        MOPPE_CHECK (outside.magnitude () >= .024f * u::m);
       }
+  }
+}
+
+MOPPE_TEST (the_lifted_carry_loop_stays_beneath_the_cloth_between_particles) {
+  auto k = cloth_rig ();
+  game::Cloth cloth;
+  game::ClothInput in { .cloak = true, .backpack = true };
+  constexpr auto mid = game::Cloth::columns / 2;
+  // The leather grip sits 201 mm above and 214 mm behind the chest.
+  // It fits between two rows, so checking the particles alone can
+  // miss a visible cut across the handle.
+  for (int i = 0; i <= 60; ++i) {
+    in.time = (i / 60.f) * u::s;
+    k.pack_lift = .037f * u::m * (std::min (i, 60 - i) / 30.f);
+    cloth.step (k, in);
+    const auto top = y_of (k.chest) + k.pack_lift + .201f * u::m;
+    const auto back = z_of (k.chest) - .214f * u::m;
+    for (int c = mid - 1; c <= mid + 1; ++c) {
+      bool crossed = false;
+      for (int r = 1; r <= 4; ++r) {
+        const auto a = cloth.point (r - 1, c);
+        const auto b = cloth.point (r, c);
+        if (z_of (a) >= back && z_of (b) < back) {
+          const auto t = (back - z_of (a)) / (z_of (b) - z_of (a));
+          const auto y = y_of (a) + (y_of (b) - y_of (a)) * scalar_value (t);
+          MOPPE_CHECK (y > top + .002f * u::m);
+          crossed = true;
+        }
+      }
+      MOPPE_CHECK (crossed);
+    }
   }
 }
 

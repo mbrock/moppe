@@ -2,25 +2,13 @@
 #define MOPPE_GAME_GARMENTS_HH
 
 #include <moppe/game/cloth.hh>
+#include <moppe/game/fabric.hh>
 
 #include <cstdint>
 #include <map>
 #include <optional>
 
 namespace moppe::game::figure {
-  struct Exposure {
-    scale_factor_t rain {};
-    proportion_t sun {};
-    velocity_t wind {};
-  };
-
-  struct Fabric {
-    blend_weight_t saturation {};
-    blend_weight_t warmth {};
-
-    void step (seconds_t dt, Exposure sky, velocity_t motion, bool swimming);
-  };
-
   // Presentation history belongs to this game, not a process-wide cache.
   // Keep the dressing mirror separate from the live player.
   struct OutfitState {
@@ -37,7 +25,10 @@ namespace moppe::game::figure {
   };
 
   struct ScopedWeather {
-    ScopedWeather (Wardrobe& wardrobe, Exposure sky, bool preview);
+    ScopedWeather (Wardrobe& wardrobe,
+                   Exposure sky,
+                   bool preview,
+                   const Fabric* local = nullptr);
     ~ScopedWeather ();
     ScopedWeather (const ScopedWeather&) = delete;
     ScopedWeather& operator= (const ScopedWeather&) = delete;
@@ -45,6 +36,7 @@ namespace moppe::game::figure {
     Wardrobe& wardrobe;
     Exposure sky;
     bool preview;
+    const Fabric* local;
 
   private:
     const ScopedWeather* m_previous;

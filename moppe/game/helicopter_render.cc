@@ -92,9 +92,11 @@ namespace moppe::game {
     AvatarSkeleton crew_member (const Attitude& axes,
                                 const Mat4& basis,
                                 const Mat4& stick,
-                                bool pilot) {
+                                bool pilot,
+                                const BodyPose& vitals) {
       namespace m = helicopter_model;
       HoldPose hold;
+      hold.body = vitals;
       hold.facing = axes.ahead;
       hold.up = axes.up;
       hold.wearing_pack = false;
@@ -162,12 +164,16 @@ namespace moppe::game {
       dl.push ();
       dl.translate (helicopter.position);
       if (who.driver)
-        figure::draw (dl, crew_member (axes, basis, stick, true), *who.driver);
+        figure::draw (dl,
+                      crew_member (axes, basis, stick, true, helicopter.body),
+                      *who.driver);
       if (who.passenger) {
         const figure::ScopedAvatar guard (who.passenger_avatar);
         const figure::ScopedHeadless camera (who.passenger_headless);
         figure::draw (
-          dl, crew_member (axes, basis, stick, false), *who.passenger);
+          dl,
+          crew_member (axes, basis, stick, false, who.passenger_body),
+          *who.passenger);
       }
       dl.pop ();
     }

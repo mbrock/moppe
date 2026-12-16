@@ -91,8 +91,17 @@ namespace moppe::game {
     pass_time (GameSession& session, const Surroundings& around, seconds_t dt) {
       GameLogicState& logic = session.logic ();
       clock_time_t& hours = logic.m_day_hours;
-      hours +=
+      const auto elapsed =
         around.day_pace * dt * logic.m_day_haste.numerical_value_in (one);
+      hours += elapsed;
+      // Only count accelerated time spent asleep. Sharing someone
+      // else's sky or watching the view from a bench is not sleep.
+      const auto& camp = logic.m_camp;
+      if (camp.resting && camp.place_rest.kind != PlaceRest::Kind::bench &&
+          logic.m_day_haste > 1.f * scale_factor[one]) {
+        const auto skipped = elapsed - around.day_pace * dt;
+        logic.m_body.sleep (mp_units::value_cast<float> (skipped.in (u::s)));
+      }
       // Two players share one sky: whoever's clock is ahead leads, as
       // when one of them lies down to let the hours run. A little ahead
       // is caught up smoothly, a long way at once.
@@ -249,8 +258,20 @@ namespace moppe::game {
                 2,
                 0.5f * proportion[one]);
       }
-      if (before == Line::Phase::playing && line.phase == Line::Phase::landed)
+      if (before == Line::Phase::playing && line.phase == Line::Phase::landed) {
+        logic.m_body.relieve (.88f * proportion[one]);
         splash (session, around, line.bobber, 8, 1.0f * proportion[one]);
+      }
+    }
+
+    void return_unpoured_water (GameLogicState& logic) {
+      auto& camp = logic.m_camp;
+      if (camp.steam_contact &&
+          seconds_between (logic.m_total_time, camp.steam_time) <
+            pour_release) {
+        camp.steam_contact.reset ();
+        logic.m_canteen.state = Canteen::State::raw;
+      }
     }
 
     // Sparks fly up from a burning fire and its smoke drifts off; a
@@ -367,6 +388,7 @@ namespace moppe::game {
       control_signal_t push = 0.0f * control_signal[one];
       if (logic.m_doing != Doing::on_foot ()) {
         if (camp.resting) {
+          return_unpoured_water (logic);
           camp.resting = false;
           camp.rest_progress = 1.f * proportion[one];
           camp.place_rest.kind = PlaceRest::Kind::none;
@@ -424,9 +446,15 @@ namespace moppe::game {
         input = {};
         input.cycle_camera = cycle;
       } else {
-        if (camp.place_rest.kind != PlaceRest::Kind::none &&
-            seconds_between (now, camp.rest_time) > 0.65f * u::s)
-          camp.place_rest.kind = PlaceRest::Kind::none;
+        if (camp.place_rest.kind != PlaceRest::Kind::none) {
+          const auto speed = session.walker ().velocity ().magnitude ();
+          camp.rising_hurry +=
+            dt * (3.f * smoothstep (.12f, 2.4f, speed_value (speed)));
+          if (place_rest_load (camp, now) <= proportion_t {}) {
+            camp.place_rest.kind = PlaceRest::Kind::none;
+            camp.rest_progress = 1.f * proportion[one];
+          }
+        }
         seek_hammock_site (session, around);
       }
       // The hammock is a pendulum, damped more when no one is in it.
@@ -492,25 +520,28 @@ namespace moppe::game {
         : (around.bus ? around.bus->period () : plan_extent_t {});
     std::optional<PlaceRest> best;
     square_meters_t best_d2 = 2.6f * 2.6f * u::m2;
-    const auto consider =
-      [&] (const position_t& raw_seat, const direction_t& fwd, meters_t reach) {
-        const position_t near =
-          x_of (period) > 0.0f * u::m && z_of (period) > 0.0f * u::m
-            ? terrain::nearest_image (raw_seat, feet, period)
-            : raw_seat;
-        const square_meters_t d2 = plan_distance2 (feet, near);
-        if (d2 < reach * reach && d2 < best_d2) {
-          best_d2 = d2;
-          const meters_t gy = around.surface ? ground_at (around, near)
-                                             : position_value (near)[1] * u::m;
-          best = PlaceRest {
-            .kind = PlaceRest::Kind::bench,
-            .seat = at_height (plan (near), gy),
-            .forward = fwd,
-            .return_spot = feet,
-          };
-        }
-      };
+    const auto consider = [&] (const position_t& raw_seat,
+                               const direction_t& fwd,
+                               meters_t reach,
+                               bool fireside = false) {
+      const position_t near =
+        x_of (period) > 0.0f * u::m && z_of (period) > 0.0f * u::m
+          ? terrain::nearest_image (raw_seat, feet, period)
+          : raw_seat;
+      const square_meters_t d2 = plan_distance2 (feet, near);
+      if (d2 < reach * reach && d2 < best_d2) {
+        best_d2 = d2;
+        const meters_t gy = around.surface ? ground_at (around, near)
+                                           : position_value (near)[1] * u::m;
+        best = PlaceRest {
+          .kind = PlaceRest::Kind::bench,
+          .seat = at_height (plan (near), gy),
+          .forward = fwd,
+          .return_spot = feet,
+          .fireside = fireside,
+        };
+      }
+    };
     if (around.convivial) {
       for (const ConvivialProp& prop : around.convivial->props) {
         if (prop.kind == ConvivialPropKind::ViewBench) {
@@ -521,7 +552,8 @@ namespace moppe::game {
             shift (prop.at, along (prop.forward, 1.75f * u::m));
           consider (seat,
                     unit_direction (-direction_value (prop.forward)),
-                    2.2f * u::m);
+                    2.2f * u::m,
+                    true);
         }
       }
     }
@@ -947,6 +979,7 @@ namespace moppe::game {
     canteen.note = Canteen::Note::drank_water;
     canteen.note_time = logic.m_total_time;
     ++canteen.drinks_taken;
+    logic.m_body.relieve (.42f * proportion[one]);
     logic.m_health =
       std::min (100.0f * health[one], logic.m_health + 30.0f * health[one]);
   }
@@ -1032,7 +1065,7 @@ namespace moppe::game {
       camp.pan.turn_at = seconds_between (now, camp.pan.since);
       break;
     case Supper::eat:
-    case Supper::eat_burnt:
+    case Supper::eat_burnt: {
       // Eating mends the walker, less so what was left to burn.
       camp.ate_cooked =
         pan_cooked (camp.pan, now).numerical_value_in (one) * proportion[one];
@@ -1041,15 +1074,17 @@ namespace moppe::game {
       camp.ate_fish = camp.pan.has_fish;
       camp.ate = camp.pan.fish;
       camp.ate_time = now;
+      const auto servings =
+        camp.ate_count + camp.ate_eggs + (camp.ate_fish ? 2 : 0);
+      const bool burnt = camp.ate_cooked > 1.4f * proportion[one];
+      logic.m_body.eat ((burnt ? .10f : .25f) * servings * proportion[one]);
       camp.pan.watch_until = std::min (camp.pan.watch_until, now);
       camp.pan.on = false;
-      logic.m_health = std::min (
-        100.0f * health[one],
-        logic.m_health +
-          (camp.ate_cooked > 1.4f * proportion[one] ? 5.0f : 20.0f) *
-            (camp.ate_count + camp.ate_eggs + (camp.ate_fish ? 2 : 0)) *
-            health[one]);
+      logic.m_health = std::min (100.0f * health[one],
+                                 logic.m_health + (burnt ? 5.0f : 20.0f) *
+                                                    servings * health[one]);
       break;
+    }
     case Supper::frying:
     case Supper::none:
       break;
@@ -1074,7 +1109,11 @@ namespace moppe::game {
 
   void tend_line_by_hand (GameSession& session) {
     GameLogicState& logic = session.logic ();
+    const auto before = logic.m_fishing.line.phase;
     tend_line (logic.m_fishing, logic.m_total_time, true);
+    if (before == Line::Phase::playing &&
+        logic.m_fishing.line.phase == Line::Phase::landed)
+      logic.m_body.relieve (.88f * proportion[one]);
   }
 
   void hang_hammock (GameSession& session, const Surroundings& around) {
@@ -1118,26 +1157,38 @@ namespace moppe::game {
     camp.gaze_pitch = 1.1f * inclination[u::rad];
   }
 
+  namespace {
+    void settle_at (GameSession& session,
+                    PlaceRest spot,
+                    PlaceRest::Kind kind,
+                    inclination_t pitch) {
+      auto& logic = session.logic ();
+      auto& camp = logic.m_camp;
+      const auto now = logic.m_total_time;
+      const bool same =
+        camp.place_rest.kind == kind &&
+        (camp.place_rest.seat - spot.seat).magnitude () < .01f * u::m;
+      camp.rest_progress = same ? place_rest_load (camp, now) : proportion_t {};
+      camp.rising_hurry = {};
+      camp.resting = true;
+      spot.kind = kind;
+      camp.place_rest = spot;
+      camp.rest_time = now;
+      if (camp.rest_progress == proportion_t {}) {
+        camp.gaze_yaw = {};
+        camp.gaze_pitch = pitch;
+      }
+    }
+  }
+
   void sit_bench (GameSession& session, const PlaceRest& spot) {
-    GameLogicState& logic = session.logic ();
-    Camp& camp = logic.m_camp;
-    camp.resting = true;
-    camp.place_rest = spot;
-    camp.place_rest.kind = PlaceRest::Kind::bench;
-    camp.rest_time = logic.m_total_time;
-    camp.gaze_yaw = 0.0f * u::rad;
-    camp.gaze_pitch = 0.04f * inclination[u::rad];
+    settle_at (
+      session, spot, PlaceRest::Kind::bench, .04f * inclination[u::rad]);
   }
 
   void rest_shelter (GameSession& session, const PlaceRest& spot) {
-    GameLogicState& logic = session.logic ();
-    Camp& camp = logic.m_camp;
-    camp.resting = true;
-    camp.place_rest = spot;
-    camp.place_rest.kind = PlaceRest::Kind::shelter;
-    camp.rest_time = logic.m_total_time;
-    camp.gaze_yaw = 0.0f * u::rad;
-    camp.gaze_pitch = 0.08f * inclination[u::rad];
+    settle_at (
+      session, spot, PlaceRest::Kind::shelter, .08f * inclination[u::rad]);
   }
 
   void read_kiosk (GameSession& session) {
@@ -1154,8 +1205,12 @@ namespace moppe::game {
     Camp& camp = logic.m_camp;
     if (logic.m_total_time - camp.rest_time <= 0.8 * si::second)
       return;
-    camp.rest_progress =
-      1.f * proportion[one] - hammock_load (camp, logic.m_total_time);
+    return_unpoured_water (logic);
+    const auto load = camp.place_rest.kind == PlaceRest::Kind::none
+                        ? hammock_load (camp, logic.m_total_time)
+                        : place_rest_load (camp, logic.m_total_time);
+    camp.rest_progress = 1.f * proportion[one] - load;
+    camp.rising_hurry = {};
     camp.resting = false;
     camp.rest_time = logic.m_total_time;
   }
@@ -1207,6 +1262,37 @@ namespace moppe::game {
     GameLogicState& logic = session.logic ();
     logic.m_camp.fire = false;
     logic.m_camp.fire_time = logic.m_total_time;
+  }
+
+  bool can_steam_stones (const GameSession& session) {
+    const auto& logic = session.logic ();
+    const auto& camp = logic.m_camp;
+    const auto& seat = camp.place_rest;
+    if (logic.m_doing != Doing::on_foot () || !camp.resting || !seat.fireside ||
+        seat.kind != PlaceRest::Kind::bench ||
+        logic.m_canteen.state != Canteen::State::raw ||
+        place_rest_load (camp, logic.m_total_time) < 1.f * proportion[one] ||
+        !camp.fire || camp.pan.on ||
+        steam_age (camp, logic.m_total_time) < 9.f * u::s ||
+        fire_burn (camp, logic.m_total_time) < .85f * proportion[one])
+      return false;
+    const auto ring = shift (seat.seat, along (seat.forward, 1.75f * u::m));
+    return plan_distance (ring, camp.hearth) < .18f * u::m;
+  }
+
+  void steam_stones (GameSession& session) {
+    if (!can_steam_stones (session))
+      return;
+    auto& logic = session.logic ();
+    auto& camp = logic.m_camp;
+    logic.m_canteen.state = Canteen::State::empty;
+    logic.m_canteen.note = Canteen::Note::none;
+    camp.steam_time = logic.m_total_time;
+    camp.steam_contact =
+      camp.steam_time + duration_t (pour_release + pour_flight);
+    camp.hot_stones = shift (camp.hearth,
+                             along (camp.place_rest.forward, -.42f * u::m) +
+                               displacement (Vec3 (0, .11f, 0)));
   }
 
   void tend_by_hand (GameSession& session,

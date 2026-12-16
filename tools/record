@@ -25,12 +25,21 @@
 #   snowmobile the Ripa riding the high snowfield      (MOPPE_DEMO=snowmobile)
 #   tractor   the autopilot driving the tractor        (MOPPE_DEMO=tractor)
 #   caddy     the autopilot driving the Caddy          (MOPPE_DEMO=caddy)
+#   passenger enter the Caddy through the passenger door and cross the cab
+#             (MOPPE_BOARD_CAMERA=windshield for the transfer)
 #   mountain_bike
 #             the autopilot on the mountainbike   (MOPPE_DEMO=mountain_bike)
 #   long_john the autopilot on the Long John       (MOPPE_DEMO=long_john)
 #   walk      a walk, a run, and two jumps             (MOPPE_WALK=tour)
 #   gait      walk, run, leap, turn and brake on open ground (MOPPE_WALK=gait)
 #   gait-road same on a clear stretch of road, with both feet visible
+#   bench     turn and take a seat at a wayside bench
+#   shelter   settle on a sleeping platform and get up again
+#   steam     steam break at a fire, from a sheltered bench
+#   recovery  quiet breathing, a sprint and a stop (MOPPE_WALK=recovery:road)
+#   stance    a fixed view of the idle body from head to toe
+#   materials close camera move from the face to the pack, at rest
+#   tailoring close detail of the buckle, stitching and shirt
 #   turn-road pivots and turns from a fixed bearing on the same road
 #   ski       a snowy descent with poles, turns, a jump and a stop
 #   skate     equip skates, sprint, carve, brake and jump (MOPPE_WALK=ice)
@@ -93,6 +102,8 @@
 #                   moppe/platform/input.hh), one per argument, such as
 #                   'hold W 3' 'tap R' 'wait 2' 'look 200 0' 'tap T'
 #   --sheet         also write OUTPUT.png, a contact sheet of the video
+#   --sound MIX     add synchronized game sound (full) or breath and
+#                   heartbeat alone (body) on native captures
 #   --window        record the game's own window rather than a hidden one
 #   --web           capture the local WebGPU build (docs/web.md)
 #
@@ -162,6 +173,7 @@ speed=1
 fps=30
 size=1280x720
 sheet=
+sound=
 window=
 web=
 control=()
@@ -174,6 +186,7 @@ while [[ $# -gt 0 ]]; do
     --size) size=$2; shift 2 ;;
     --clock) export MOPPE_CLOCK=$2; shift 2 ;;
     --sheet) sheet=1; shift ;;
+    --sound) sound=$2; shift 2 ;;
     --window) window=1; shift ;;
     --web) web=1; shift ;;
     --control)
@@ -209,11 +222,22 @@ case $scene in
   snowmobile) stage MOPPE_DEMO=snowmobile; : "${seconds:=20}" ;;
   tractor) stage MOPPE_DEMO=tractor; : "${seconds:=20}" ;;
   caddy) stage MOPPE_DEMO=caddy; : "${seconds:=20}" ;;
+  passenger) stage MOPPE_WALK=passenger MOPPE_BOARD_CAMERA=side; : "${seconds:=5}" ;;
   mountain_bike) stage MOPPE_DEMO=mountain_bike; : "${seconds:=20}" ;;
   long_john) stage MOPPE_DEMO=long_john; : "${seconds:=20}" ;;
   walk) stage MOPPE_WALK=tour MOPPE_WALK_CAMERA=chase; : "${seconds:=16}" ;;
   gait) stage MOPPE_WALK=gait MOPPE_WALK_CAMERA=side; : "${seconds:=13}" ;;
   gait-road) stage MOPPE_WALK=gait:road MOPPE_WALK_CAMERA=profile; : "${seconds:=13}" ;;
+  bench|shelter) stage MOPPE_WALK="$scene" MOPPE_WALK_CAMERA=tripod; : "${seconds:=17}" ;;
+  steam) stage MOPPE_WALK=steam MOPPE_WALK_CAMERA=tripod; : "${seconds:=19}" ;;
+  recovery) stage MOPPE_WALK=recovery:road MOPPE_WALK_CAMERA=bust; : "${seconds:=24}" ;;
+  stance|materials|tailoring)
+    stage MOPPE_WALK=gait:road MOPPE_WALK_START_ONLY=1 MOPPE_WALK_CAMERA="$scene"
+    case "$scene" in
+      stance) : "${seconds:=16}" ;;
+      materials) : "${seconds:=13}" ;;
+      tailoring) : "${seconds:=9}" ;;
+    esac ;;
   turn-road) stage MOPPE_WALK=turn:road MOPPE_WALK_CAMERA=tripod; : "${seconds:=20}" ;;
   ski)
     stage MOPPE_WALK=ski MOPPE_WALK_CAMERA=chase
@@ -391,11 +415,23 @@ if [[ -z $web && ! -x $game ]]; then
   exit 1
 fi
 
+if [[ -n $sound && ($sound != full && $sound != body || -n $web) ]]; then
+  echo "record: --sound needs full or body and a native build" >&2
+  exit 1
+fi
+
+if [[ ${#control[@]} -gt 0 || -n $sound ]]; then
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/moppe-record.XXXXXX")
+  trap 'rm -rf "$scratch"' EXIT
+fi
 if [[ ${#control[@]} -gt 0 ]]; then
-  control_file=$(mktemp "${TMPDIR:-/tmp}/moppe-control.XXXXXX")
-  trap 'rm -f "$control_file"' EXIT
+  control_file="$scratch/control"
   printf '%s\n' "seq 1" "${control[@]}" > "$control_file"
   export MOPPE_CONTROL_FILE=$control_file
+fi
+if [[ -n $sound ]]; then
+  export MOPPE_VIDEO_AUDIO="$scratch/audio.wav"
+  export MOPPE_VIDEO_AUDIO_MODE="$sound"
 fi
 
 export MOPPE_VIDEO=$output
@@ -429,6 +465,7 @@ then
   # editor, even through the headless gamescope filter.
   said+='\|^moppe: bounce lighting\|^moppe: NHAL GPU ms:'
   said+='\|ray queries\|using terrain lighting'
+  said+='\|^body '
   gamescope -W "$width" -H "$height" -w "$width" -h "$height" \
     --backend headless -- "$game" --fullscreen "$@" 2>&1 |
     grep --line-buffered "$said" >&2 || true
@@ -452,6 +489,17 @@ fi
 if [[ ! -s $output ]]; then
   echo "record: no video was produced" >&2
   exit 1
+fi
+
+if [[ -n $sound ]]; then
+  if [[ ! -s $MOPPE_VIDEO_AUDIO ]]; then
+    echo "record: no audio was produced. Check your native build." >&2
+    exit 1
+  fi
+  "$ffmpeg" -v error -y -i "$output" -i "$MOPPE_VIDEO_AUDIO" \
+    -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k \
+    -movflags +faststart "$scratch/scored.mp4"
+  mv "$scratch/scored.mp4" "$output"
 fi
 
 if [[ -n $sheet ]]; then

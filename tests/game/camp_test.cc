@@ -326,7 +326,7 @@ MOPPE_TEST (hammock_entry_keeps_the_limbs_whole_from_either_side) {
       MOPPE_CHECK (prev.loose_pack && !prev.wearing_pack);
       MOPPE_CHECK (prev.eyes_closed == 1.f * blend_weight[one]);
       MOPPE_CHECK_NEAR (
-        position_value (prev.loose_pack->centre)[1], 10.284f, .002f);
+        position_value (prev.loose_pack->centre)[1], 10.268f, .002f);
     }
   }
 }
@@ -351,10 +351,9 @@ MOPPE_TEST (the_footward_boot_clears_the_hem_first_from_either_side) {
     MOPPE_CHECK (set_down.loose_pack.has_value ());
     if (set_down.loose_pack) {
       const auto& pack = *set_down.loose_pack;
-      const auto strap = pack.centre + quantity_cast<isq::position_vector> (
-                                         along (pack.up, .232f * u::m));
-      MOPPE_CHECK ((hand_grip (set_down, 1 - first) - strap).magnitude () <
-                   .11f * u::m);
+      MOPPE_CHECK (
+        (hand_grip (set_down, 1 - first) - pack.handle ()).magnitude () <
+        .001f * u::m);
     }
     MOPPE_CHECK (y_of (swing.ankle[first]) > y_of (swing.pelvis));
     MOPPE_CHECK (y_of (swing.ankle[first]) >
@@ -955,4 +954,239 @@ MOPPE_TEST (the_bait_and_the_cursor_use_the_same_refined_riverbed) {
   MOPPE_CHECK (abs (refined - coarse) > .01f * u::m);
   MOPPE_CHECK (before.has_value () != after.has_value ());
   MOPPE_CHECK (after.has_value () == (level - refined >= fishing_depth));
+}
+
+MOPPE_TEST (place_rest_keeps_feet_apart_and_brings_the_pack_with_the_hand) {
+  for (const bool bench : { true, false }) {
+    const PlaceRest rest { .kind = bench ? PlaceRest::Kind::bench
+                                         : PlaceRest::Kind::shelter };
+    WalkerPose walker;
+    walker.position =
+      position (Vec3 (.38f, bench ? 0.f : -.36f, bench ? .64f : 1.43f));
+    walker.body.active = true;
+    walker.body.breath = .62f * blend_weight[one];
+    walker.body.depth = .91f * blend_weight[one];
+    walker.body.fatigue = .73f * blend_weight[one];
+    for (int turn = 0; turn < 16; ++turn) {
+      const auto a = .39269908f * turn * u::rad;
+      walker.heading =
+        unit_direction (Vec3 (libm::cos (a), 0.f, libm::sin (a)));
+      auto prev = pose_avatar (walker, {});
+      for (int step = 0; step <= 180; ++step) {
+        const auto load = step / 180.f * proportion[one];
+        const auto p = pose_sitting (rest, {}, {}, {}, walker, load);
+        MOPPE_CHECK (p.body.active && p.body.breath == walker.body.breath);
+        MOPPE_CHECK ((p.head - prev.head).magnitude () < .045f * u::m);
+        MOPPE_CHECK ((p.pelvis - prev.pelvis).magnitude () < .032f * u::m);
+        for (int i = 0; i < 2; ++i) {
+          MOPPE_CHECK ((p.knee[i] - prev.knee[i]).magnitude () < .055f * u::m);
+          MOPPE_CHECK ((p.elbow[i] - prev.elbow[i]).magnitude () <
+                       .086f * u::m);
+          MOPPE_CHECK_NEAR (
+            meters_value ((p.wrist[i] - p.elbow[i]).magnitude ()), .27f, .001f);
+          MOPPE_CHECK_NEAR (
+            meters_value ((p.knee[i] - p.hip[i]).magnitude ()), .45f, .001f);
+        }
+        if (p.loose_pack && prev.loose_pack)
+          MOPPE_CHECK (
+            (p.loose_pack->centre - prev.loose_pack->centre).magnitude () <
+            .055f * u::m);
+        if (load >= .27f * proportion[one] && load <= .60f * proportion[one]) {
+          MOPPE_CHECK (p.loose_pack.has_value ());
+          const auto& bag = *p.loose_pack;
+          MOPPE_CHECK ((hand_grip (p, 0) - bag.handle ()).magnitude () <
+                       .001f * u::m);
+          // The fingers curl across the leather loop.
+          const auto loop =
+            cross (direction_value (bag.up), direction_value (bag.forward));
+          MOPPE_CHECK (p.hand[0].has_value ());
+          MOPPE_CHECK (
+            std::abs (dot (loop, direction_value (p.hand[0]->fingers))) < .01f);
+        }
+        prev = p;
+      }
+      MOPPE_CHECK (prev.loose_pack && !prev.wearing_pack);
+      MOPPE_CHECK_NEAR (position_value (prev.loose_pack->centre)[1],
+                        bench ? .752f : .210f,
+                        .001f);
+      MOPPE_CHECK (x_of (prev.wrist[0]) < x_of (prev.wrist[1]));
+      MOPPE_CHECK (x_of (prev.knee[0]) < x_of (prev.knee[1]));
+      MOPPE_CHECK (x_of (prev.ankle[0]) < x_of (prev.ankle[1]));
+      MOPPE_CHECK (y_of (prev.toe[0]) >= -.058f * u::m);
+      MOPPE_CHECK (y_of (prev.heel[1]) >= -.058f * u::m);
+    }
+  }
+}
+
+MOPPE_TEST (place_rest_transfers_support_between_palms_without_sliding_boots) {
+  PlaceRest rest { .kind = PlaceRest::Kind::bench };
+  WalkerPose walker;
+  auto& b = walker.body;
+  b.active = true;
+  b.depth = .83f * blend_weight[one];
+  const auto seat = [&] (auto side, auto breath) {
+    b.posture.support = side * control_signal[one];
+    b.posture.fore = (-.22f + .3f * side) * control_signal[one];
+    b.posture.attention = .49f * side * u::rad;
+    b.posture.head_turn = .32f * side * u::rad;
+    b.posture.chest_turn = .10f * side * u::rad;
+    b.breath = breath * blend_weight[one];
+    return pose_sitting (rest, {}, {}, {}, walker, 1.f * proportion[one]);
+  };
+  const auto start = seat (-.64f, .05f);
+  auto prev = start;
+  for (int tick = 0; tick <= 180; ++tick) {
+    const auto t = tick / 180.f;
+    const auto pose = seat (-.64f + 1.28f * t, .05f + .76f * t);
+    MOPPE_CHECK ((pose.head - prev.head).magnitude () < .005f * u::m);
+    // Keep room for the pack lid and the bent sleeve as weight
+    // comes over the palm on the luggage side of the bench.
+    MOPPE_CHECK (pose.loose_pack.has_value ());
+    const auto& bag = *pose.loose_pack;
+    const auto gap = quantity_cast<isq::length> (
+      dot (pose.elbow[0] - bag.centre, bag.forward));
+    MOPPE_CHECK (gap > .16f * u::m);
+    for (int i = 0; i < 2; ++i) {
+      MOPPE_CHECK ((pose.heel[i] - start.heel[i]).magnitude () < .001f * u::m);
+      MOPPE_CHECK ((pose.wrist[i] - prev.wrist[i]).magnitude () < .017f * u::m);
+    }
+    prev = pose;
+  }
+  MOPPE_CHECK (x_of (prev.head) - x_of (start.head) > .16f * u::m);
+  MOPPE_CHECK (prev.eyes_aside > meters_t {} && start.eyes_aside < meters_t {});
+  for (int i = 0; i < 2; ++i) {
+    const auto sign = i ? 1.f : -1.f;
+    const auto low = seat (.56f * sign, .04f);
+    const auto high = seat (.56f * sign, .82f);
+    const auto grip = hand_grip (low, i);
+    MOPPE_CHECK ((grip - hand_grip (high, i)).magnitude () < .001f * u::m);
+    MOPPE_CHECK (abs (y_of (grip) - .484f * u::m) < .02f * u::m);
+    MOPPE_CHECK (y_of (hand_grip (low, 1 - i)) > y_of (grip) + .08f * u::m);
+    MOPPE_CHECK ((low.head - high.head).magnitude () > .01f * u::m);
+    MOPPE_CHECK (
+      (pose_sitting (rest, {}, {}, {}, walker, .999f * proportion[one]).head -
+       high.head)
+        .magnitude () < .001f * u::m);
+  }
+}
+
+MOPPE_TEST (place_rest_pour_braces_the_body_and_stays_attached_to_the_palm) {
+  PlaceRest rest { .kind = PlaceRest::Kind::bench };
+  rest.fireside = true;
+  WalkerPose walker;
+  walker.position = position (Vec3 (0, 0, .58f));
+  walker.body.active = true;
+  walker.body.depth = .83f * blend_weight[one];
+  walker.body.breath = .67f * blend_weight[one];
+  walker.body.fatigue = .73f * blend_weight[one];
+  const auto sample = [&] (seconds_t age, proportion_t load) {
+    return pose_sitting (rest, {}, {}, {}, walker, load, {}, age);
+  };
+  constexpr auto full = 1.f * proportion[one];
+  const auto seated = sample (100.f * u::s, full);
+  auto prev = seated;
+  for (int tick = 0; tick <= 276; ++tick) {
+    const auto age = (tick / 120.f) * u::s;
+    const auto p = sample (age, full);
+    MOPPE_CHECK ((p.head - prev.head).magnitude () < .013f * u::m);
+    MOPPE_CHECK ((p.elbow[1] - prev.elbow[1]).magnitude () < .028f * u::m);
+    MOPPE_CHECK ((p.wrist[1] - prev.wrist[1]).magnitude () < .029f * u::m);
+    for (int i = 0; i < 2; ++i)
+      MOPPE_CHECK ((p.heel[i] - seated.heel[i]).magnitude () < .001f * u::m);
+    if (age >= .22f * u::s && age <= 1.96f * u::s) {
+      MOPPE_CHECK (p.canteen.has_value ());
+      const auto& bottle = *p.canteen;
+      const auto grip = bottle.base + quantity_cast<isq::position_vector> (
+                                        along (bottle.axis, .085f * u::m) +
+                                        along (p.right, .051f * u::m));
+      MOPPE_CHECK ((grip - hand_grip (p, 1)).magnitude () < .001f * u::m);
+      MOPPE_CHECK (p.relax[1] > .4f * blend_weight[one]);
+      if (age >= pour_release && age <= pour_release + pour_flight)
+        MOPPE_CHECK (direction_value (bottle.axis)[1] < -.40f);
+    }
+    prev = p;
+  }
+  MOPPE_CHECK (!prev.canteen);
+  MOPPE_CHECK ((prev.head - seated.head).magnitude () < .001f * u::m);
+  // A player can stand up before the pour, during it, or on the way
+  // back. The first rising frame must start at the actual held pose.
+  for (const auto age : { .47f * u::s, .92f * u::s, 1.63f * u::s }) {
+    if (age < pour_release)
+      walker.canteen = CanteenPose {};
+    else
+      walker.canteen.reset ();
+    const auto before = sample (age, full);
+    const auto after = sample (age, .999f * proportion[one]);
+    MOPPE_CHECK (before.canteen && after.canteen);
+    MOPPE_CHECK ((before.canteen->base - after.canteen->base).magnitude () <
+                 .001f * u::m);
+    MOPPE_CHECK ((before.wrist[1] - after.wrist[1]).magnitude () <
+                 .001f * u::m);
+    MOPPE_CHECK ((before.head - after.head).magnitude () < .001f * u::m);
+    MOPPE_CHECK (sample (age, {}).canteen.has_value () == (age < pour_release));
+  }
+}
+
+MOPPE_TEST (place_rest_camera_turns_clear_of_the_seat_on_a_frontal_approach) {
+  Camp camp;
+  camp.place_rest.kind = PlaceRest::Kind::bench;
+  const auto seat = position (Vec3 (70152.f, 23.f, 35175.f));
+  camp.place_rest.seat = seat;
+  camp.gaze_pitch = {};
+  const PlaceView start { seat +
+                            quantity_cast<isq::position_vector> (displacement (
+                              meters_t {}, 1.7f * u::m, 3.2f * u::m)),
+                          unit_direction (Vec3 (0, 0, -1)) };
+  auto previous = start;
+  for (int n = 0; n <= 120; ++n) {
+    // Look slightly to either side during the turn. Even at exactly
+    // halfway the two opposite bearings cannot cancel or flip.
+    camp.gaze_yaw = (n - 60) * .001f * u::rad;
+    const auto at =
+      place_view (camp, start, n / 120.f * proportion[one], false, {});
+    MOPPE_CHECK_NEAR (length (direction_value (at.gaze)), 1.f, .0001f);
+    MOPPE_CHECK (
+      dot (direction_value (at.gaze), direction_value (previous.gaze)) > .999f);
+    MOPPE_CHECK ((at.eye - previous.eye).magnitude () < .11f * u::m);
+    MOPPE_CHECK (length (plan (at.eye) - plan (seat)) > 2.1f * u::m);
+    previous = at;
+  }
+  MOPPE_CHECK (direction_value (previous.gaze)[2] > .99f);
+  MOPPE_CHECK (z_of (previous.eye) < z_of (seat) - 2.f * u::m);
+  const auto seated = place_view (camp, start, 1.f * proportion[one], true, {});
+  MOPPE_CHECK_NEAR (
+    meters_value (y_of (seated.eye) - y_of (seat)), 1.12f, .001f);
+}
+
+MOPPE_TEST (place_rest_keeps_a_full_basket_in_the_other_hand) {
+  for (const bool bench : { true, false }) {
+    const PlaceRest rest { .kind = bench ? PlaceRest::Kind::bench
+                                         : PlaceRest::Kind::shelter };
+    WalkerPose walker;
+    walker.position =
+      position (Vec3 (.27f, bench ? 0.f : -.36f, bench ? .48f : 1.49f));
+    walker.heading = unit_direction (Vec3 (0, 0, -1));
+    const auto start = pose_avatar (walker, {}, true);
+    auto floor = rest_basket_floor (rest, start, {});
+    for (int step = 0; step <= 180; ++step) {
+      const auto load = step / 180.f * proportion[one];
+      const auto p =
+        pose_sitting (rest, {}, {}, {}, walker, load, {}, 100.f * u::s, true);
+      const auto next = rest_basket_floor (rest, p, load);
+      MOPPE_CHECK ((floor - next).magnitude () < .056f * u::m);
+      floor = next;
+      if (step < 100)
+        MOPPE_CHECK_NEAR (
+          meters_value (y_of (hand_grip (p, 0)) - y_of (floor)), .33f, .001f);
+      if (step >= 50 && step <= 108) {
+        MOPPE_CHECK (p.loose_pack.has_value ());
+        const auto& bag = *p.loose_pack;
+        MOPPE_CHECK ((hand_grip (p, 1) - bag.handle ()).magnitude () <
+                     .001f * u::m);
+      }
+    }
+    MOPPE_CHECK (x_of (floor) < -.40f * u::m);
+    MOPPE_CHECK_NEAR (
+      meters_value (y_of (floor)), bench ? .484f : -.058f, .001f);
+  }
 }

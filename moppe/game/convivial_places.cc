@@ -6,9 +6,11 @@
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/kiosk_map.hh>
 #include <moppe/game/mesh_primitives.hh>
+#include <moppe/game/sprites.hh>
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/wayside_model.hh>
+#include <moppe/game/wildfire.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -4119,62 +4121,20 @@ namespace moppe::game {
                                              seconds_t time) const {
     if (m_lantern_bulbs.empty () && m_camp_hearths.empty ())
       return;
-    const auto day_n =
-      std::clamp (daylight.numerical_value_in (one), 0.0f, 1.0f);
-    // Faint warm birch woodsmoke wisps curling softly above every vindskydd
-    // campsite stone fire ring in both daytime and dusk.
-    if (!m_camp_hearths.empty ()) {
-      const render::Texture* puff = mesh_primitives::glow_disc (renderer);
-      render::DrawList sdl;
-      render::DrawState smoke;
-      smoke.blend = true;
-      smoke.additive = false;
-      smoke.depth_test = true;
-      smoke.depth_write = false;
-      smoke.cull = false;
-      sdl.state (smoke);
-      sdl.lit (false);
-      sdl.fogged (true);
-      sdl.set_texture (puff);
-      sdl.begin (render::Prim::Quads);
-
-      constexpr meters_t sreach = 650.0f * u::m;
-      const square_meters_t sreach2 = sreach * sreach;
-      const direction_t breeze =
-        unit_direction (normalized (Vec3 (0.80f, 0.0f, -0.60f)));
-      const DisplayColor smoke_col (
-        0.28f + 0.56f * day_n, 0.30f + 0.54f * day_n, 0.35f + 0.50f * day_n);
-      const auto peak_a = 0.11f + 0.10f * day_n;
-      for (std::size_t i = 0; i < m_camp_hearths.size (); ++i) {
-        const position_t near =
-          x_of (m_period) > 0.0f * u::m && z_of (m_period) > 0.0f * u::m
-            ? terrain::nearest_image (m_camp_hearths[i], camera, m_period)
-            : m_camp_hearths[i];
-        if (cp::dist2 (near, camera) > sreach2)
-          continue;
-        const auto h_phase = static_cast<float> ((i * 53u) & 255u) / 255.0f;
-        constexpr int puffs = 8;
-        for (int p = 0; p < puffs; ++p) {
-          const auto raw = seconds_value (time) * 0.14f + h_phase +
-                           static_cast<float> (p) / static_cast<float> (puffs);
-          const auto age = raw - std::floor (raw);
-          const position_t pos =
-            near + quantity_cast<isq::position_vector> (
-                     along (cp::k_up, (0.15f + 4.4f * age) * u::m) +
-                     along (breeze, (0.15f * age + 1.6f * age * age) * u::m));
-          const meters_t rad = (0.18f + 0.64f * age) * u::m;
-          const auto fi = smoothstep (0.0f, 0.16f, age);
-          const auto fo = 1.0f - smoothstep (0.35f, 1.0f, age);
-          const proportion_t alpha =
-            std::clamp (peak_a * fi * fo, 0.0f, 1.0f) * proportion[one];
-          if (alpha > 0.004f * proportion[one])
-            mesh_primitives::emit_halo (
-              sdl, camera, pos, rad, smoke_col, alpha);
-        }
-      }
-      sdl.end ();
-      if (!sdl.empty ())
-        renderer.draw_list (sdl);
+    // Thin woodsmoke over the banked embers in the campsite rings.
+    const auto breeze = WildfireSystem::wind_direction (time);
+    for (std::size_t i = 0; i < m_camp_hearths.size (); ++i) {
+      const auto near =
+        x_of (m_period) > 0.0f * u::m && z_of (m_period) > 0.0f * u::m
+          ? terrain::nearest_image (m_camp_hearths[i], camera, m_period)
+          : m_camp_hearths[i];
+      draw_vapour (renderer,
+                   Vapour::smoke,
+                   near,
+                   camera,
+                   breeze,
+                   daylight,
+                   time + hash_lane (i, 61) * 23.f * u::s);
     }
 
     const proportion_t dusk =

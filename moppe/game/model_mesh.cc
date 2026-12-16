@@ -231,6 +231,7 @@ namespace moppe::game::model_mesh {
                     bool reversed,
                     const PaintStyle* style,
                     std::span<const ReliefPaint> textures,
+                    const render::Texture* atlas,
                     render::IndexedMesh* indexed) {
     if (static_cast<std::size_t> (mesh.first_vertex) + mesh.vertex_count >
           loaded.vertices.size () ||
@@ -453,24 +454,29 @@ namespace moppe::game::model_mesh {
       }
     }
 
+    using render::SurfaceDetail;
+    if (mesh.surfaces && mesh.surfaces->paints.size () != loaded.paints.size ())
+      throw std::out_of_range ("surface table does not match model palette: " +
+                               std::string (mesh.model));
+    if (mesh.surfaces || !textures.empty ())
+      dl.set_texture (atlas);
     std::vector<const ReliefPaint*> tiles;
     if (!textures.empty ()) {
-      dl.set_texture (nullptr);
       tiles.resize (loaded.paints.size ());
       for (const auto& tile : textures)
         tiles.at (tile.paint) = &tile;
     }
-    // A source vertex owns the normal, AO and film attributes. Only
-    // paint belongs to the triangle. Split a vertex when the paint differs
-    // and reuse its last packed form on adjacent triangles. Textured
-    // relief has face-dependent UVs and always goes through the recorder.
+    // The paint and UV projection belong to the triangle. Split only
+    // when they change and reuse the packed form on adjacent faces.
     struct Packed {
-      std::uint32_t paint = UINT32_MAX;
+      std::uint32_t key = UINT32_MAX;
       std::uint32_t index = 0;
     };
     std::vector<Packed> packed;
     if (indexed) {
-      packed.resize (mesh.vertex_count);
+      // Remember the last use on each projection. A rounded seam
+      // often alternates between two planes as it crosses triangles.
+      packed.resize (std::size_t (mesh.vertex_count) * (mesh.surfaces ? 3 : 1));
       indexed->vertices.reserve (mesh.vertex_count);
       indexed->indices.reserve (std::size_t (mesh.triangle_count) * 3);
     }
@@ -489,6 +495,8 @@ namespace moppe::game::model_mesh {
       else
         dl.begin (render::Prim::Triangles);
       std::size_t active = loaded.paints.size ();
+      auto tag = SurfaceDetail::Plain;
+      meters_t period {};
       for (std::size_t t = mesh.first_triangle; t < end_triangle; ++t) {
         const std::size_t p = paint_ids[t].numerical_value_in (one);
         if (p >= loaded.paints.size ())
@@ -501,10 +509,17 @@ namespace moppe::game::model_mesh {
           if (bound != (tile ? tile->texture : nullptr)) {
             dl.end ();
             bound = tile ? tile->texture : nullptr;
-            dl.set_texture (bound, true);
+            dl.set_texture (bound ? bound : atlas, bound != nullptr);
             dl.begin (render::Prim::Triangles);
           }
-          dl.lit (unlits[p].numerical_value_in (one) == 0);
+          const bool lit = unlits[p].numerical_value_in (one) == 0;
+          dl.lit (lit);
+          if (mesh.surfaces) {
+            tag = !bound && lit && !clear ? mesh.surfaces->paints[p]
+                                          : SurfaceDetail::Plain;
+            if (tag != SurfaceDetail::Plain)
+              period = render::surface_period (tag);
+          }
           const proportion_t transmission = transmissions[p];
           if (!resolved.empty ()) {
             const ResolvedPaint& rp = resolved[p];
@@ -532,15 +547,39 @@ namespace moppe::game::model_mesh {
         for (auto local : corners)
           if (local >= mesh.vertex_count)
             throw std::out_of_range ("model corner outside its assembly");
-        // Use one tangent frame per triangle, including at rounded edges.
-        std::optional<direction_t> across, along_grain;
-        if (bound && tile->grain) {
+        const auto face_normal = [&] {
           const auto pt = [&] (int i) -> displacement_t {
             return displacement (
               positions[mesh.first_vertex + corners[i]].numerical_value_in (
                 u::m));
           };
-          const auto face = cross (pt (1) - pt (0), pt (2) - pt (0));
+          return cross (pt (1) - pt (0), pt (2) - pt (0));
+        };
+        // Project each face onto its largest assembly-space plane.
+        // Rounded corners can share a smooth normal across a UV seam.
+        // Keep V along Z on the sides and top, as on trailer planks.
+        constexpr unsigned no_tile = 3;
+        unsigned plane = no_tile;
+        if (mesh.surfaces) {
+          if (tag != SurfaceDetail::Plain &&
+              !(wears && std::any_of (
+                           corners.begin (), corners.end (), [&] (auto index) {
+                             return (*wears)[mesh.first_vertex + index] >=
+                                    SurfaceWear {};
+                           }))) {
+            const auto n = face_normal ().numerical_value_in (u::m * u::m);
+            plane = std::abs (n[0]) > std::abs (n[1]) ? 0u : 1u;
+            if (std::abs (n[2]) > std::abs (n[plane]))
+              plane = 2;
+          }
+          dl.surface_detail (plane == no_tile ? SurfaceDetail::Solid : tag);
+        }
+        const auto key = static_cast<std::uint32_t> (p * 4 + plane);
+        const auto first_slot =
+          std::size_t (plane == no_tile ? 0u : plane) * mesh.vertex_count;
+        std::optional<direction_t> across, along_grain;
+        if (bound && tile->grain) {
+          const auto face = face_normal ();
           const auto tangent = cross (*tile->grain, face);
           const auto n = face.numerical_value_in (u::m * u::m);
           const auto t = tangent.numerical_value_in (u::m * u::m);
@@ -552,12 +591,12 @@ namespace moppe::game::model_mesh {
         }
         for (const std::uint16_t local : corners) {
           if (indexed) {
-            Packed& slot = packed[local];
-            if (slot.paint == p) {
+            Packed& slot = packed[first_slot + local];
+            if (slot.key == key) {
               indexed->indices.push_back (slot.index);
               continue;
             }
-            slot.paint = static_cast<std::uint32_t> (p);
+            slot.key = key;
             slot.index = static_cast<std::uint32_t> (indexed->vertices.size ());
             indexed->indices.push_back (slot.index);
           }
@@ -567,7 +606,12 @@ namespace moppe::game::model_mesh {
                                        ? -normals[v].numerical_value_in (one)
                                        : normals[v].numerical_value_in (one)));
           dl.occlusion (aos[v]);
-          if (along_grain) {
+          if (plane != no_tile) {
+            const auto pt =
+              positions[v].numerical_value_in (u::m) / meters_value (period);
+            dl.uv (pt[plane == 0 ? 1 : 0], pt[plane == 2 ? 1 : 2]);
+            dl.worn (-1.f);
+          } else if (along_grain) {
             const auto pt = positions[v].numerical_value_in (u::m) /
                             meters_value (material_repeat);
             dl.uv (dot (pt, direction_value (*across)),
@@ -602,7 +646,7 @@ namespace moppe::game::model_mesh {
       } else
         dl.end ();
     }
-    if (!tiles.empty ())
+    if (mesh.surfaces || !tiles.empty ())
       dl.set_texture (nullptr);
     dl.state (before);
     dl.lit (true);
@@ -616,31 +660,57 @@ namespace moppe::game::model_mesh {
                const Mesh& mesh,
                bool reversed,
                const PaintStyle* style,
-               std::span<const ReliefPaint> textures) {
+               std::span<const ReliefPaint> textures,
+               const render::Texture* atlas) {
     ModelCache& cache = model_cache ();
     const std::lock_guard lock (cache.mutex);
     const auto& loaded = load_model_locked (cache, mesh.model, mesh.has_film);
-    emit (loaded, dl, mesh, reversed, style, textures, nullptr);
+    auto active = mesh;
+    if (!atlas)
+      active.surfaces = nullptr;
+    emit (loaded,
+          dl,
+          active,
+          reversed,
+          style,
+          textures,
+          active.surfaces ? atlas : nullptr,
+          nullptr);
   }
 
   static render::IndexedMesh
   pack (const LoadedModel& loaded, const Mesh& mesh, const PaintStyle* style) {
     render::DrawList attributes;
     render::IndexedMesh indexed;
-    emit (loaded, attributes, mesh, false, style, {}, &indexed);
+    emit (loaded, attributes, mesh, false, style, {}, nullptr, &indexed);
     return indexed;
   }
 
   void preload_actors () {
-#ifndef __EMSCRIPTEN__
-    if (parallel_width () < 2)
+#ifdef __EMSCRIPTEN__
+    render::preload_surface_detail ();
+#else
+    if (parallel_width () < 2) {
+      render::preload_surface_detail ();
       return;
+    }
     ModelCache& cache = model_cache ();
     const std::lock_guard lock (cache.mutex);
     if (cache.batch)
       return;
     auto& batch = cache.batch.emplace ();
-    for (const Mesh& mesh : actor_models) {
+    const bool details = render::surface_detail_enabled ();
+    if (details) {
+      // Start the atlas first so the first character and the fleet can
+      // share it. The renderer consumes the bytes during upload.
+      batch.add ([] {
+        render::preload_surface_detail ();
+        return std::shared_ptr<LoadedModel> {};
+      });
+    }
+    for (Mesh mesh : actor_models) {
+      if (!details)
+        mesh.surfaces = nullptr;
       cache.pending.emplace (mesh.model, batch.add ([mesh] {
         auto loaded = read_model (mesh.model, mesh.has_film);
         loaded->primary = mesh;
@@ -654,18 +724,31 @@ namespace moppe::game::model_mesh {
 #endif
   }
 
-  render::IndexedMesh prepare (const Mesh& mesh, const PaintStyle* style) {
+  render::IndexedMesh prepare (const Mesh& mesh,
+                               const PaintStyle* style,
+                               const render::Texture* atlas) {
     ModelCache& cache = model_cache ();
     const std::lock_guard lock (cache.mutex);
     auto& loaded = load_model_locked (cache, mesh.model, mesh.has_film);
-    if (!style && loaded.primary == mesh && !loaded.packed.indices.empty ())
-      return std::exchange (loaded.packed, {});
-    return pack (loaded, mesh, style);
+    // A background preload packs UVs and selectors without ever
+    // seeing device resources. Bind the caller's atlas on first use.
+    auto active = mesh;
+    if (!atlas)
+      active.surfaces = nullptr;
+    auto result =
+      !style && loaded.primary == active && !loaded.packed.indices.empty ()
+        ? std::exchange (loaded.packed, {})
+        : pack (loaded, active, style);
+    if (active.surfaces)
+      for (auto& run : result.runs)
+        run.texture = atlas;
+    return result;
   }
 
   render::MeshPtr
   bake (render::Renderer& r, const Mesh& mesh, const PaintStyle* style) {
-    return r.create_indexed_mesh (prepare (mesh, style));
+    const auto* atlas = mesh.surfaces ? render::surface_detail (r) : nullptr;
+    return r.create_indexed_mesh (prepare (mesh, style, atlas));
   }
 
   render::MeshPtr bake_body (render::Renderer& r,

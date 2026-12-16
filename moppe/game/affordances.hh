@@ -101,6 +101,7 @@ namespace moppe::game {
       leave_ferry,
       // Only said: a machine stuck.
       stuck,
+      steam_stones,
     };
     Verb verb = Verb::stuck;
     // The button that does it; none for what is only said.

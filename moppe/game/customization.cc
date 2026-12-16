@@ -253,6 +253,10 @@ namespace moppe::game {
       return shade (hair_c, 0.56f * scale_factor[one]);
     if (slot == "hair_light")
       return shade (hair_c, 1.14f * scale_factor[one]);
+    if (slot == "stubble")
+      return shade (hair_c, .86f * scale_factor[one]);
+    if (slot == "beard_highlight")
+      return shade (hair_c, 1.09f * scale_factor[one]);
     if (slot == "bedroll_dark")
       return shade (bedroll_c, 0.64f * scale_factor[one]);
     if (slot == "hair")

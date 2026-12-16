@@ -7,6 +7,8 @@ writes compressed Arrow IPC bundles under data/models/bike/
 ({vertices,triangles,paints[,film]}.arrows) using moppe_export + pyarrow,
 and a tiny header-only moppe/game/bike_model.hh in namespace
 moppe::game::bike_model carrying the named points and assembly slices.
+A material's optional moppe_surface is a fine detail swatch layered over
+its Principled finish. Only assemblies using a swatch need the atlas.
 
 Every empty with a `moppe_mesh` property becomes a model_mesh::Mesh of
 that name: its children's evaluated meshes (subdivision and bevels
@@ -35,6 +37,8 @@ import numpy as np
 import pyarrow as pa
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+from surface_detail import surface_detail  # noqa: E402
 
 # Static, symmetric model-space assemblies that may occlude one another
 # during AO baking (chassis + seats + cage).
@@ -462,6 +466,8 @@ def main():
             meshes.append((ruin, *data))
             receiver_grids[ruin] = receiver_grids[name]
 
+    details = [surface_detail(bpy.data.materials[name])
+               for name, *_ in palette]
     all_positions, all_normals, all_ao = [], [], []
     all_film_uvs, all_wear = [], []
     all_corners, all_paints = [], []
@@ -568,11 +574,21 @@ def main():
         hh.append(f"  inline constexpr model_mesh::PaintSlots repaint"
                   f" {{ {', '.join(groups)} }};")
         repaint = ", &repaint"
+    if any(tag != "Plain" for tag in details):
+        hh.append("  inline constexpr render::SurfaceDetail surface_tags[] {")
+        for tag in details:
+            hh.append(f"    render::SurfaceDetail::{tag},")
+        hh.append("  };")
+        hh.append("  inline constexpr model_mesh::SurfaceSlots surfaces"
+                  " { surface_tags };")
     hh.append("  // Assemblies, each in its own frame.")
     for name, fv, nv, ft, nt in slices:
+        options = repaint
+        if any(details[p] != "Plain" for p in all_paints[ft:ft+nt]):
+            options = (repaint or ", nullptr") + ", &surfaces"
         hh.append(
             f'  inline constexpr model_mesh::Mesh {name} {{ "{model}", '
-            f"{fv}u, {nv}u, {ft}u, {nt}u, {film_flag}{repaint} }};"
+            f"{fv}u, {nv}u, {ft}u, {nt}u, {film_flag}{options} }};"
         )
     for index, (name, *_) in enumerate(palette):
         if bpy.data.materials[name].get("moppe_named_paint"):

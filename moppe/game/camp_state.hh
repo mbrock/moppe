@@ -9,7 +9,9 @@
 #include <moppe/gfx/math.hh>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <optional>
 
 namespace moppe::game {
   // Where a hammock's straps go round two trunks, each on its trunk's
@@ -67,6 +69,8 @@ namespace moppe::game {
     position_t seat = position (Vec3 ());
     direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     position_t return_spot = position (Vec3 ());
+    // Local offer only. A bus stop or overlook never has sauna stones.
+    bool fireside = false;
   };
 
   // The camp as it stands; part of the session's copyable state.
@@ -78,6 +82,9 @@ namespace moppe::game {
     play_time_t rest_time = play_time (-100.0);
     // Fraction of the transition already complete if it was reversed.
     proportion_t rest_progress {};
+    // Walking away can finish a rise early. Keep the actual time of
+    // release intact for interrupted actions, especially pouring.
+    seconds_t rising_hurry {};
     bool view_from_other_side = false;
     // Active convivial bench or vindskydd shelter rest (when not in hammock).
     PlaceRest place_rest;
@@ -103,6 +110,12 @@ namespace moppe::game {
     play_time_t fire_time = play_time (-100.0);
     play_time_t next_spark = play_time (0.0);
     play_time_t next_smoke = play_time (0.0);
+    // At a fireside bench, a deliberate pour onto the near stones.
+    play_time_t steam_time = play_time (-100.0);
+    // Cleared if the hiker stands before the first drop leaves the
+    // canteen. Keep steam_time for the interrupted arm motion.
+    std::optional<play_time_t> steam_contact;
+    position_t hot_stones = position (Vec3 ());
 
     Pan pan;
     // The last meal: when it was eaten, how done it was (see
@@ -149,23 +162,54 @@ namespace moppe::game {
     return camp.fire_time > play_time (-50.0);
   }
 
-  // Smooth 0..1 settle weight for sitting on a bench or resting inside a
-  // vindskydd shelter.
+  // The arm swings first. These times also drive the drawn stream.
+  inline constexpr seconds_t pour_release = .76f * u::s;
+  inline constexpr seconds_t pour_flight = .24f * u::s;
+
+  inline seconds_t steam_age (const Camp& camp, play_time_t now) {
+    return camp.steam_contact ? seconds_between (now, *camp.steam_contact)
+                              : 100.f * u::s;
+  }
+
+  inline bool in_steam (const Camp& camp, play_time_t now) {
+    const auto age = steam_age (camp, now);
+    return camp.resting && camp.place_rest.fireside &&
+           camp.place_rest.kind == PlaceRest::Kind::bench && camp.fire &&
+           camp.fire_time <= camp.steam_time &&
+           camp.rest_time <= camp.steam_time && age >= seconds_t {} &&
+           age < 9.f * u::s;
+  }
+
+  // Sitting, taking off a pack, and swinging the feet up each have
+  // their own ease. Accelerate only at the two ends of the sequence.
+  // Reversing starts from the actual load, even halfway through a turn.
+  inline proportion_t
+  rest_transfer (const Camp& camp, seconds_t elapsed, seconds_t duration) {
+    constexpr auto full = 1.f * proportion[one];
+    if (!std::isfinite (seconds_value (elapsed)))
+      return camp.resting ? full : proportion_t {};
+    const auto start = camp.rest_progress.numerical_value_in (one);
+    const auto period = duration * (1.f - .77f * start);
+    const auto t =
+      std::clamp ((elapsed / period).numerical_value_in (one), 0.f, 1.f);
+    const auto end = std::min (t, 1.f - t);
+    const auto ramp = end < .14f ? end * end / .28f : end - .07f;
+    const auto progress = t < .5f ? ramp / .86f : 1.f - ramp / .86f;
+    const auto load =
+      camp.rest_progress + (full - camp.rest_progress) * progress;
+    return camp.resting ? load : full - load;
+  }
+
   inline proportion_t place_rest_load (const Camp& camp, play_time_t now) {
     if (camp.place_rest.kind == PlaceRest::Kind::none)
-      return 0.0f * proportion[mp_units::one];
-    const seconds_t elapsed = seconds_between (now, camp.rest_time);
-    const proportion_t t =
-      (camp.resting
-         ? std::clamp (
-             (elapsed / (0.85f * u::s)).numerical_value_in (one), 0.0f, 1.0f)
-         : 1.0f -
-             std::clamp ((elapsed / (0.55f * u::s)).numerical_value_in (one),
-                         0.0f,
-                         1.0f)) *
-      proportion[mp_units::one];
-    const auto u = t.numerical_value_in (one);
-    return (u * u * (3.0f - 2.0f * u)) * proportion[mp_units::one];
+      return {};
+    const bool deck = camp.place_rest.kind == PlaceRest::Kind::shelter;
+    const auto duration =
+      (camp.resting ? (deck ? 2.75f : 2.10f) : (deck ? 2.40f : 1.85f)) * u::s;
+    return rest_transfer (camp,
+                          seconds_between (now, camp.rest_time) +
+                            (camp.resting ? seconds_t {} : camp.rising_hurry),
+                          duration);
   }
 }
 

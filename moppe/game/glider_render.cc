@@ -59,7 +59,8 @@ namespace moppe::game {
     // toward the nose, chest lifted to look ahead, hands on the basebar
     // with the elbows out, legs trailing with the toes pointed; the body
     // sways a little on its strap.
-    AvatarSkeleton pose_pilot (const Mat4& frame, seconds_t time) {
+    AvatarSkeleton
+    pose_pilot (const Mat4& frame, const GliderPose& glider, seconds_t time) {
       const direction_t forward =
         unit_direction (normalized (frame.transform_vector (Vec3 (0, 0, 1))));
       const direction_t up =
@@ -72,6 +73,7 @@ namespace moppe::game {
         position (frame.transform_point (glider_model::harness));
 
       HoldPose hold;
+      hold.body = glider.body;
       hold.wearing_pack = false;
       hold.facing = -up;
       hold.up = forward;
@@ -145,6 +147,6 @@ namespace moppe::game {
                      motion_base + 2 + i);
       }
     }
-    figure::draw (dl, pose_pilot (frame, time), outfit);
+    figure::draw (dl, pose_pilot (frame, glider, time), outfit);
   }
 }

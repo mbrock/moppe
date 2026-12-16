@@ -805,6 +805,7 @@ namespace moppe::game {
       session.dust ().update (dt);
       logic.m_shake_time += dt;
       logic.m_shake = degrees_t (logic.m_shake * decay (7.0f / u::s, dt));
+      session_detail::advance_body (session, dt, ground, {});
       session_detail::advance_session_camera (session, surface, dt);
       return {};
     }
@@ -882,6 +883,7 @@ namespace moppe::game {
       session_detail::advance_ridden_bike (
         world, surface, session, dt, ground, water);
 
+    session_detail::advance_body (session, dt, ground, strangers);
     disturb_snow (session, ground.snow);
     session.dust ().update (dt);
     logic.m_shake_time += dt;

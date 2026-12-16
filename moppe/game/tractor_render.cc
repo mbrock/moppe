@@ -87,6 +87,7 @@ namespace moppe::game {
         const displacement_t hub = displacement (tractor_model::steering_hub);
 
         HoldPose hold;
+        hold.body = tractor.body;
         hold.wearing_pack = false;
         hold.facing = facing;
         hold.up = up;

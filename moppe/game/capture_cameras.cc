@@ -16,6 +16,8 @@ namespace moppe::game {
     // Each places play's camera when it applies, in this order, so that
     // a later one wins where two do: lying in the hammock gives way to
     // the walk's side view, then the ride, boarding and wildlife cameras.
+    film_fov.reset ();
+    m_portrait_distance.reset ();
     rest (session, ground);
     walk_side (session, ground, interval);
     ride (session, ground, interval);
@@ -27,6 +29,11 @@ namespace moppe::game {
     // A displacement as what moves a position_t (docs/typed-quantities.md).
     auto camera_shift (const displacement_t& by) {
       return quantity_cast<isq::position_vector> (by);
+    }
+
+    displacement_t camera_above (displacement_t eye, meters_t floor) {
+      return displacement (
+        x_of (eye), std::max (y_of (eye), floor), z_of (eye));
     }
 
     // A quarter turn right of `way`, level.
@@ -54,80 +61,76 @@ namespace moppe::game {
                              direction_value (camera_right (heading)) *
                                std::sin (radians_value (angle)));
     }
+  }
 
-    void camera_place (ChaseCamera& camera,
-                       const position_t& eye,
-                       const position_t& target) {
-      camera.place (eye, target);
-    }
+  displacement_t CaptureCameras::TrackingPoint::from (position_t eye) const {
+    return (pivot - eye) + offset;
+  }
+
+  displacement_t CaptureCameras::TrackingPoint::follow (position_t subject,
+                                                        per_second_t rate,
+                                                        seconds_t dt) {
+    // Smooth only the relative lag. Integrating a world position
+    // directly drops the last millimetres of every pan.
+    offset = from (subject) * std::exp ((-rate * dt).numerical_value_in (one));
+    pivot = subject;
+    return offset;
   }
 
   void CaptureCameras::rest (GameSession& session, const WorldGround& ground) {
     const Camp& camp = session.logic ().m_camp;
-    if (session.logic ().m_doing != Doing::on_foot ())
+    const auto& logic = session.logic ();
+    const auto now = logic.m_total_time;
+    const auto load_here = place_rest_load (camp, now);
+    const bool at_seat = load_here > .001f * proportion[one];
+    if (!at_seat || logic.m_doing != Doing::on_foot ())
+      seat_approach.reset ();
+    if (logic.m_doing != Doing::on_foot ())
       return;
-    const play_time_t now = session.logic ().m_total_time;
-    const proportion_t place_load = place_rest_load (camp, now);
-    if (camp.place_rest.kind != PlaceRest::Kind::none &&
-        place_load > 0.001f * proportion[one]) {
+    if (at_seat) {
       ChaseCamera& camera = session.camera ();
-      const position_t from = camera.position ();
-      const direction_t looking = camera.forward ();
-      const bool is_bench = camp.place_rest.kind == PlaceRest::Kind::bench;
-      const direction_t fwd = [&] {
-        const auto& f_raw = direction_value (camp.place_rest.forward);
-        const auto flat = Vec3 (f_raw[0], 0.0f, f_raw[2]);
-        return length2 (flat) > 1e-6f
-                 ? unit_direction (normalized (flat))
-                 : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-      }();
-      const direction_t right = unit_direction (
-        Vec3 (-direction_value (fwd)[2], 0.0f, direction_value (fwd)[0]));
-      const radians_t yaw = camp.gaze_yaw;
-      const radians_t pitch =
-        camp.gaze_pitch.numerical_value_in (u::rad) * u::rad;
-      const auto cy = libm::cos (yaw);
-      const auto sy = libm::sin (yaw);
-      const auto cp = libm::cos (pitch);
-      const auto sp = libm::sin (pitch);
-      const direction_t flat_gaze = unit_direction (
-        normalized (direction_value (fwd) * cy + direction_value (right) * sy));
-      const direction_t gaze_dir = unit_direction (
-        normalized (direction_value (flat_gaze) * cp + Vec3 (0.0f, sp, 0.0f)));
-      const meters_t breath =
-        (0.014f *
-         static_cast<float> (std::sin (seconds_into_play (now) * 1.15))) *
-        u::m;
-      const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-      position_t eye;
-      direction_t toward;
-      if (session.logic ().m_cam_mode == CAM_HELMET || !is_bench) {
-        // Seated eye on bench or reclined head inside vindskydd shelter.
-        const meters_t eye_h = (is_bench ? 1.12f : 0.64f) * u::m + breath;
-        const meters_t eye_f = (is_bench ? 0.14f : 0.30f) * u::m;
-        eye = camp.place_rest.seat + camera_shift (along (fwd, eye_f)) +
-              camera_shift (along (up, eye_h));
-        toward = gaze_dir;
-      } else {
-        // Scenic over-the-shoulder bench framing looking out across the vista.
-        const position_t anchor =
-          camp.place_rest.seat +
-          camera_shift (along (up, 1.38f * u::m + breath));
-        eye = anchor + camera_shift (along (flat_gaze, -2.15f * u::m)) +
-              camera_shift (along (right, 0.55f * u::m)) +
-              camera_shift (along (up, 0.25f * u::m));
-        position_value (eye)[1] = std::max (
-          static_cast<float> (position_value (eye)[1]),
-          terrain::surface_elevation_value (ground.elevation (plan (eye))) +
-            0.45f);
-        toward = gaze_dir;
+      const auto feet = session.walker ().position ();
+      // A seated camera's whole approach lives in the same frame as the
+      // seated pose. Even a small breath can be less than one world ULP.
+      const auto seat = camp.place_rest.seat;
+      // A seek, a change of seat or a fresh sit begins a new arc.
+      // Keep the same arc while paused and throughout getting up.
+      if (!seat_approach || now < seat_approach->last ||
+          seat_approach->mode != logic.m_cam_mode ||
+          (camp.place_rest.seat - seat_approach->seat).magnitude () >
+            .01f * u::m ||
+          (camp.resting && camp.rest_progress == proportion_t {} &&
+           camp.rest_time > seat_approach->last))
+        seat_approach = Approach {
+          { position_t {} + camera_shift ((camera.position () - seat) +
+                                          camera.view_remainder ()),
+            camera.forward () },
+          camp.place_rest.seat,
+          feet,
+          logic.m_cam_mode,
+          now
+        };
+      seat_approach->last = now;
+      auto start = seat_approach->view;
+      start.eye += feet - seat_approach->feet;
+      const bool bench = camp.place_rest.kind == PlaceRest::Kind::bench;
+      const bool first = logic.m_cam_mode == CAM_HELMET;
+      const auto breath =
+        (bench && !first ? .003f : .006f) * u::m *
+        scalar_value (breathing_wave (logic.m_body.pose (),
+                                      seconds_between (now, play_time (0))));
+      auto local = camp;
+      local.place_rest.seat = {};
+      const auto [eye, gaze] =
+        place_view (local, start, load_here, first, breath);
+      displacement_t offset = eye - position_t {};
+      if (bench && !first) {
+        const auto under =
+          ground.on_ground (plan (seat + camera_shift (offset)));
+        offset =
+          camera_above (offset, y_of (under) - y_of (seat) + .45f * u::m);
       }
-      const auto w = place_load.numerical_value_in (one);
-      const position_t at = from + camera_shift ((eye - from) * w);
-      const direction_t gaze = unit_direction (normalized (
-        direction_value (looking) +
-        (direction_value (toward) - direction_value (looking)) * w));
-      camera_place (camera, at, at + camera_shift (along (gaze, 10.0f * u::m)));
+      camera.place_about (seat, offset, offset + along (gaze, 10.f * u::m));
       return;
     }
 
@@ -135,47 +138,45 @@ namespace moppe::game {
     if (!camp.hung || load <= 0.001f * proportion[one])
       return;
     ChaseCamera& camera = session.camera ();
-    const position_t from = camera.position ();
+    const auto mid = hammock_middle (camp.hammock);
+    auto site = camp.hammock;
+    for (auto& end : site.strap)
+      end -= mid.delta_from_zero ();
+    const auto from = (camera.position () - mid) + camera.view_remainder ();
     const direction_t looking = camera.forward ();
-    position_t eye;
+    displacement_t eye;
     direction_t toward;
     if (session.logic ().m_cam_mode == CAM_HELMET) {
-      eye = resting_eye (camp.hammock, camp.swing);
-      toward = resting_gaze (camp.hammock, camp.gaze_yaw, camp.gaze_pitch);
+      eye = resting_eye (site, camp.swing) - position_t {};
+      toward = resting_gaze (site, camp.gaze_yaw, camp.gaze_pitch);
     } else {
       // Stay on the side from which we climbed in. Crossing to a
       // fixed side could run the lens through the hiker and the grass.
-      const position_t mid = hammock_middle (camp.hammock);
-      const meters_t span =
-        (camp.hammock.strap[1] - camp.hammock.strap[0]).magnitude ();
+      const meters_t span = (site.strap[1] - site.strap[0]).magnitude ();
       const direction_t up = unit_direction (Vec3 (0, 1, 0));
-      const position_t subject =
-        mid + camera_shift (along (up, .375f * u::m - span * .20f));
+      const auto subject = along (up, .375f * u::m - span * .20f);
       const auto side = camp.view_from_other_side ? -1.f : 1.f;
       const auto around = camp.gaze_yaw + .384f * u::rad;
       const auto distance = 2.98f * u::m;
       const auto rise =
         (.88f + 1.24f * (1.1f - camp.gaze_pitch.numerical_value_in (u::rad))) *
         u::m;
-      const auto orbit =
-        hammock_across (camp.hammock) * (side * libm::cos (around)) +
-        hammock_along (camp.hammock) * libm::sin (around);
-      eye = subject + camera_shift (along (orbit, distance) + along (up, rise));
-      eye = at_height (plan (eye),
-                       std::max (y_of (eye),
-                                 terrain::surface_elevation_value (
-                                   ground.elevation (plan (eye))) *
-                                     u::m +
-                                   .5f * u::m));
+      const auto orbit = hammock_across (site) * (side * libm::cos (around)) +
+                         hammock_along (site) * libm::sin (around);
+      eye = subject + along (orbit, distance) + along (up, rise);
+      const auto floor = ground.elevation (plan (mid + camera_shift (eye)));
+      eye = camera_above (eye,
+                          terrain::surface_elevation_value (floor) * u::m -
+                            y_of (mid) + .5f * u::m);
       toward = direction_of (subject - eye);
     }
     const auto weight = load.numerical_value_in (one);
-    const position_t at = from + camera_shift ((eye - from) * weight);
+    const auto at = from + (eye - from) * weight;
     const auto view = direction_value (looking) * (1.f - weight) +
                       direction_value (toward) * weight;
     const direction_t gaze =
       length2 (view) > 1e-6f ? unit_direction (normalized (view)) : toward;
-    camera_place (camera, at, at + camera_shift (along (gaze, 10.0f * u::m)));
+    camera.place_about (mid, at, at + along (gaze, 10.0f * u::m));
   }
 
   void CaptureCameras::walk_side (GameSession& session,
@@ -185,50 +186,120 @@ namespace moppe::game {
       const char* name = moppe::environment ("MOPPE_WALK_CAMERA");
       return std::string_view (name ? name : "");
     }();
-    const bool study = view == "profile" || view == "quarter" ||
-                       view == "face" || view == "tripod";
+    const bool materials =
+      view == "materials" || view == "pack" || view == "tailoring";
+    const bool close = materials || view == "portrait" || view == "head-on" ||
+                       view == "silhouette" || view == "bust";
+    const bool study = close || view == "profile" || view == "quarter" ||
+                       view == "face" || view == "tripod" || view == "stance";
     if ((!study && view != "side" && view != "blades") ||
         session.logic ().m_doing != Doing::on_foot ())
       return;
     const Walker& walker = session.walker ();
     // Lock the bearing through pivots so the camera never spins with
     // the subject, even when they turn twice in a second.
-    if (view == "tripod" && !study_heading)
+    if ((view == "tripod" || view == "stance") && !study_heading)
       study_heading = walker.heading ();
     const direction_t heading = study_heading.value_or (walker.heading ());
     const direction_t right = camera_right (heading);
+    // Keep the focus pull, bearing and position in one local frame.
+    // On an 80 km map even the tiniest world-space pan can be several
+    // pixels at the buckle. The renderer carries the eye remainder.
+    const auto track = [&] (displacement_t target, displacement_t from) {
+      session.camera ().place_about (walker.position (), target + from, target);
+    };
+    if (materials && !walker.swimming ()) {
+      // One repeatable move past the cheek, bill, collar, sling and
+      // bag. Keep a constant long lens and move the camera itself.
+      // Derive the move from simulation time so seeks match full takes.
+      const auto t =
+        seconds_between (session.logic ().m_total_time, play_time (0));
+      const auto ease = [&] (seconds_t start, seconds_t span) {
+        const auto f = std::clamp (scalar_value ((t - start) / span), 0.f, 1.f);
+        return f * f * (3.f - 2.f * f);
+      };
+      if (view == "tailoring") {
+        // Start on the buckle, pass the piping, end just above the
+        // shoulder. One metric dolly move, independent of resolution.
+        const auto rise = ease (-.6f * u::s, 9.8f * u::s);
+        const auto angle = (.04f + 1.07f * rise) * u::rad;
+        const auto out =
+          camera_level (direction_value (heading) * libm::cos (angle) +
+                        direction_value (right) * libm::sin (angle));
+        const auto target = displacement (meters_t {},
+                                          (1.292f + .248f * rise) * u::m,
+                                          meters_t {}) +
+                            along (heading, (.085f - .098f * rise) * u::m) +
+                            along (right, (.054f + .092f * rise) * u::m);
+        const auto from =
+          along (out, (1.63f + .26f * rise) * u::m) +
+          displacement (meters_t {}, (.094f + .23f * rise) * u::m, meters_t {});
+        track (target, from);
+        m_portrait_distance = from.magnitude ();
+        film_fov = 9.0f * u::deg;
+        return;
+      }
+      const bool pack = view == "pack";
+      const auto orbit = pack ? .95f : ease (-1.f * u::s, 15.f * u::s);
+      const auto lower = pack ? 1.f : ease (3.3f * u::s, 6.7f * u::s);
+      const auto pull = pack ? 1.f : ease (2.6f * u::s, 6.9f * u::s);
+      const auto angle = (-.11f + 3.13f * orbit) * u::rad;
+      const auto out =
+        camera_level (direction_value (heading) * libm::cos (angle) +
+                      direction_value (right) * libm::sin (angle));
+      const auto target = displacement (meters_t {},
+                                        (1.667f - .453f * lower) * u::m,
+                                        meters_t {}) +
+                          along (heading, (.055f - .255f * lower) * u::m);
+      const auto from =
+        along (out, (1.79f + 2.00f * pull) * u::m) +
+        displacement (meters_t {}, (.055f + .512f * lower) * u::m, meters_t {});
+      track (target, from);
+      m_portrait_distance = from.magnitude ();
+      film_fov = 10.6f * u::deg;
+      return;
+    }
+    if (close && !walker.swimming ()) {
+      // A long lens for comparing the head to an orthographic sculpt.
+      // Keep exactly the same distance and eyeline at all three angles.
+      const bool bust = view == "bust";
+      const auto bearing = view == "silhouette" ? right
+                           : view == "head-on"
+                             ? heading
+                             : camera_level (direction_value (right) * .68f +
+                                             direction_value (heading) * .74f);
+      track (displacement (
+               meters_t {}, (bust ? 1.382f : 1.635f) * u::m, meters_t {}),
+             along (bearing, 2.45f * u::m));
+      m_portrait_distance = 2.45f * u::m;
+      film_fov = (bust ? 26.f : 10.6f) * u::deg;
+      return;
+    }
     if (study && !walker.swimming ()) {
       // Frame the body from the ground reference. A camera following
       // the head or pelvis would hide the very bob we're inspecting.
-      const auto target =
-        walker.position () +
-        camera_shift (displacement (
-          meters_t {}, (view == "face" ? 1.48f : .91f) * u::m, meters_t {}));
+      const auto target = displacement (
+        meters_t {}, (view == "face" ? 1.48f : .91f) * u::m, meters_t {});
       const auto offset =
         view == "face"
           ? along (right, .30f * u::m) + along (heading, .78f * u::m)
+        : view == "stance" ? along (heading, 3.65f * u::m)
         : view == "quarter" || view == "tripod"
           ? along (right, 1.51f * u::m) + along (heading, 1.46f * u::m)
           : along (right, 2.08f * u::m);
       const auto lift = (view == "face" ? .105f : .22f) * u::m;
-      const auto eye =
-        target +
-        camera_shift (offset + displacement (meters_t {}, lift, meters_t {}));
-      camera_place (session.camera (), eye, target);
+      track (target, offset + displacement (meters_t {}, lift, meters_t {}));
+      if (view == "stance")
+        film_fov = 34.0f * u::deg;
       return;
     }
     if (view == "blades") {
       // A low tracking shot for checking runner contact and ice spray.
-      const auto target =
-        walker.position () +
-        camera_shift (displacement (meters_t {}, .34f * u::m, meters_t {}));
-      const auto eye = target + camera_shift (along (right, 1.14f * u::m) +
-                                              along (heading, .63f * u::m));
-      camera_place (session.camera (), eye, target);
+      track (displacement (meters_t {}, .34f * u::m, meters_t {}),
+             along (right, 1.14f * u::m) + along (heading, .63f * u::m));
       return;
     }
-    const position_t at =
-      position (position_value (walker.position ()) + Vec3 (0, 0.9f, 0));
+    const auto chest = displacement (Vec3 (0, 0.9f, 0));
     if (walker.swimming ()) {
       // Above the stroke while afloat, level with the swimmer once they
       // dive, easing between the two; the game keeps it off the surface
@@ -239,21 +310,21 @@ namespace moppe::game {
         (want - swim_lift) *
         smoothing_alpha (1.5f / u::s, interval).numerical_value_in (one);
       const meters_t lift = swim_lift;
-      position_t eye = at + camera_shift (along (right, 2.45f * u::m) +
-                                          along (heading, 0.85f * u::m));
-      eye = at_height (plan (eye),
-                       std::max (position_value (at)[1] * u::m + lift,
-                                 terrain::surface_elevation_value (
-                                   ground.elevation (plan (eye))) *
-                                     u::m +
-                                   0.25f * u::m));
-      camera_place (session.camera (), eye, at);
+      const auto out =
+        along (right, 2.45f * u::m) + along (heading, 0.85f * u::m);
+      const auto eye = walker.position () + camera_shift (chest + out);
+      const auto floor =
+        terrain::surface_elevation_value (ground.elevation (plan (eye))) *
+          u::m +
+        .25f * u::m;
+      track (chest,
+             out + displacement (meters_t {},
+                                 std::max (lift, floor - y_of (eye)),
+                                 meters_t {}));
       return;
     }
-    camera_place (session.camera (),
-                  at + camera_shift (along (right, 4.0f * u::m)) +
-                    camera_shift (displacement (Vec3 (0, 0.25f, 0))),
-                  at);
+    track (chest,
+           along (right, 4.0f * u::m) + displacement (Vec3 (0, 0.25f, 0)));
   }
 
   void CaptureCameras::follow_animal (GameSession& session,
@@ -269,24 +340,18 @@ namespace moppe::game {
       return;
     const Animal& a = session.animals ().animals ()[*watched];
     const meters_t height = 0.7f * traits (a.species).length;
-    const position_t target =
-      a.position +
-      camera_shift (displacement (Vec3 (0.0f, meters_value (height), 0.0f)));
-    // Eased, so that the view glides after it.
-    const blend_weight_t ease =
-      (1.0f - std::exp (-1.5f * seconds_value (dt))) * blend_weight[one];
-    watch_target = watch_target ? *watch_target +
-                                    camera_shift ((target - *watch_target) *
-                                                  ease.numerical_value_in (one))
-                                : target;
-    position_t eye =
-      *watch_target + camera_shift (along (watch_side, distance)) +
-      camera_shift (
-        displacement (Vec3 (0.0f, meters_value (0.25f * distance), 0.0f)));
-    position_value (eye)[1] = std::max<float> (
-      position_value (eye)[1],
-      terrain::surface_elevation_value (ground.elevation (plan (eye))) + 1.2f);
-    camera_place (session.camera (), eye, *watch_target);
+    if (!watch_target)
+      watch_target = TrackingPoint { a.position };
+    const auto target = watch_target->follow (a.position, 1.5f / u::s, dt) +
+                        displacement (meters_t {}, height, meters_t {});
+    auto eye = target + along (watch_side, distance) +
+               displacement (meters_t {}, .25f * distance, meters_t {});
+    const auto floor =
+      ground.elevation (plan (a.position + camera_shift (eye)));
+    eye = camera_above (eye,
+                        terrain::surface_elevation_value (floor) * u::m -
+                          y_of (a.position) + 1.2f * u::m);
+    session.camera ().place_about (a.position, eye, target);
   }
 
   void CaptureCameras::board (GameSession& session, const WorldGround& ground) {
@@ -294,7 +359,7 @@ namespace moppe::game {
       const auto* name = moppe::environment ("MOPPE_BOARD_CAMERA");
       return std::string_view (name ? name : "");
     }();
-    if (view != "side" && view != "reverse")
+    if (view != "side" && view != "reverse" && view != "windshield")
       return;
     const auto mode = session.logic ().m_doing;
     auto machine = driven_machine (mode);
@@ -323,21 +388,29 @@ namespace moppe::game {
     // in the frame even when the subject of play changes.
     const auto up = unit_direction (Vec3 (0, 1, 0));
     const bool cab = machine == Machine::caddy;
-    const auto aim =
-      body.position +
-      camera_shift (along (side, board_side * (cab ? .92f : .60f) * u::m) +
-                    along (up, .64f * u::m));
-    auto eye =
-      body.position +
-      camera_shift (along (side, board_side * (cab ? 2.45f : 5.1f) * u::m) -
-                    along (ahead, (cab ? 3.25f : 2.15f) * u::m) +
-                    along (up, 1.24f * u::m));
-    eye =
-      at_height (plan (eye),
-                 std::max (y_of (eye),
-                           y_of (ground.on_ground (plan (eye))) + .42f * u::m));
+    if (view == "windshield") {
+      if (cab) {
+        // Keep the near shoulder and cap in shot before the duck,
+        // then both hands in frame as the driver crosses the cab.
+        const auto centre = along (side, board_side * .21f * u::m);
+        const auto target = centre + along (up, .805f * u::m);
+        const auto eye =
+          centre + along (ahead, 2.71f * u::m) + along (up, 1.12f * u::m);
+        film_fov = 35.f * u::deg;
+        session.camera ().place_about (body.position, eye, target);
+      }
+      return;
+    }
+    const auto aim = along (side, board_side * (cab ? .92f : .60f) * u::m) +
+                     along (up, .64f * u::m);
+    auto eye = along (side, board_side * (cab ? 2.45f : 5.1f) * u::m) -
+               along (ahead, (cab ? 3.25f : 2.15f) * u::m) +
+               along (up, 1.24f * u::m);
+    const auto floor =
+      ground.on_ground (plan (body.position + camera_shift (eye)));
+    eye = camera_above (eye, y_of (floor) - y_of (body.position) + .42f * u::m);
     film_fov = (cab ? 41.f : 34.f) * u::deg;
-    camera_place (session.camera (), eye, aim);
+    session.camera ().place_about (body.position, eye, aim);
   }
 
   void CaptureCameras::ride (GameSession& session,
@@ -347,7 +420,6 @@ namespace moppe::game {
       const char* name = moppe::environment ("MOPPE_RIDE_CAMERA");
       return std::string_view (name ? name : "");
     }();
-    film_fov.reset ();
     if (view == "helm" && driven_machine (session.logic ().m_doing)) {
       // Through play's own first-person camera, on any machine.
       session.logic ().m_cam_mode = CAM_HELMET;
@@ -377,16 +449,12 @@ namespace moppe::game {
           ? camera_level (direction_value (load.forward))
           : unit_direction (Vec3 (0, 0, 1));
       const direction_t right = camera_right (heading);
-      const position_t at =
-        position (position_value (load.position) + Vec3 (0, 0.5f, 0));
+      const auto at = displacement (meters_t {}, .5f * u::m, meters_t {});
       const displacement_t from =
         view == "front"
           ? along (heading, 7.5f * u::m) + along (right, 2.0f * u::m)
           : along (right, 7.5f * u::m) + along (heading, 0.6f * u::m);
-      camera_place (session.camera (),
-                    at + camera_shift (from) +
-                      camera_shift (displacement (Vec3 (0, 0.5f, 0))),
-                    at);
+      session.camera ().place_about (load.position, at + from + at, at);
       return;
     }
     const Doing doing = session.logic ().m_doing;
@@ -399,12 +467,10 @@ namespace moppe::game {
     const bool two_wheeler =
       driven && (*driven == Machine::bike || machine_kind (*driven).pedalled);
     // The tractor with its trailer, from their middle.
-    const position_t base = position (
-      tractor ? (position_value (session.tractor ().position ()) +
-                 position_value (session.tractor ().trailer_position ())) *
-                  0.5f
-      : two_wheeler ? position_value (session.ridden_bike ().render_position ())
-                    : position_value (session.subject_position ()));
+    const position_t base = tractor ? session.tractor ().position ()
+                            : two_wheeler
+                              ? session.ridden_bike ().render_position ()
+                              : session.subject_position ();
     const direction_t heading = camera_level (
       gliding ? direction_value (session.glider ().heading ())
       : two_wheeler
@@ -420,9 +486,9 @@ namespace moppe::game {
       framing = { .aim_height = 1.15f * u::m, .distance = 4.6f * u::m };
     else if (driven)
       framing = machine_kind (*driven).capture_camera;
-    const position_t at =
-      base + camera_shift (
-               displacement (Vec3 (0, meters_value (framing.aim_height), 0)));
+    auto at = displacement (meters_t {}, framing.aim_height, meters_t {});
+    if (tractor)
+      at += (session.tractor ().trailer_position () - base) * .5f;
     const meters_t away = framing.distance;
     if (portrait) {
       // A low tracking lens to check fit, paint and wheel travel in play.
@@ -432,34 +498,33 @@ namespace moppe::game {
         film_time += interval;
       const radians_t angle = start + 0.42f * u::rad / u::s * film_time;
       const meters_t lift = std::max (framing.eye_lift, away * 0.15f);
-      const position_t eye =
-        at + camera_shift (along (ride_offset (heading, angle), away) +
-                           displacement (Vec3 (0, meters_value (lift), 0)));
-      camera_place (session.camera (), eye, at);
+      const auto eye = at + along (ride_offset (heading, angle), away) +
+                       displacement (meters_t {}, lift, meters_t {});
+      session.camera ().place_about (base, eye, at);
       session.camera ().keep_above (ground.surface ());
       film_fov = (two_wheeler ? 34.0f : 38.0f) * u::deg;
       return;
     }
     if (sled && view == "drone") {
-      camera_place (session.camera (),
-                    at + camera_shift (along (right, 4.5f * u::m) -
-                                       along (heading, 6.0f * u::m) +
-                                       displacement (Vec3 (0, 5.0f, 0))),
-                    at - camera_shift (along (heading, 1.3f * u::m)));
+      session.camera ().place_about (
+        base,
+        at + along (right, 4.5f * u::m) - along (heading, 6.0f * u::m) +
+          displacement (meters_t {}, 5.f * u::m, meters_t {}),
+        at - along (heading, 1.3f * u::m));
       return;
     }
     const displacement_t from =
       view == "front" ? along (heading, away) + along (right, away * 0.27f)
                       : along (right, away) + along (heading, 0.6f * u::m);
-    position_t eye = at + camera_shift (from) +
-                     camera_shift (displacement (
-                       Vec3 (0, meters_value (framing.eye_lift), 0)));
-    if (sled)
-      position_value (eye)[1] = std::max<float> (
-        position_value (eye)[1],
-        terrain::surface_elevation_value (ground.elevation (plan (eye))) +
-          1.2f);
-    camera_place (session.camera (), eye, at);
+    auto eye =
+      at + from + displacement (meters_t {}, framing.eye_lift, meters_t {});
+    if (sled) {
+      const auto floor = ground.elevation (plan (base + camera_shift (eye)));
+      eye = camera_above (eye,
+                          terrain::surface_elevation_value (floor) * u::m -
+                            y_of (base) + 1.2f * u::m);
+    }
+    session.camera ().place_about (base, eye, at);
   }
 
   bool CaptureCameras::film_boat (GameSession& session,
@@ -469,87 +534,90 @@ namespace moppe::game {
     const seconds_t dt = interval;
     const radians_t angle = ride_angle ();
     const mov::Boat& boat = session.boat ();
-    const position_t at =
-      position (position_value (boat.position ()) + Vec3 (0, 0.6f, 0));
+    const auto base = boat.position ();
+    const auto at = displacement (meters_t {}, .6f * u::m, meters_t {});
     const direction_t heading =
       camera_level (direction_value (boat.forward ()));
     // The subject eased, so the waves' heave and the hull's yawing
     // do not shake a camera that is meant to be flown.
     const bool fresh = film_time <= 0.0f * u::s;
-    const auto ease = [dt] (per_second_t rate) {
-      return 1.0f - std::exp ((-rate * dt).numerical_value_in (one));
-    };
     if (fresh) {
-      film_at = at;
+      film_at = { base };
       film_heading = heading;
     }
-    film_at += (at - film_at) * ease (5.0f / u::s);
-    film_heading = unit_direction (normalized (direction_value (
-      film_heading + (heading - film_heading) * ease (0.9f / u::s))));
+    const auto target = at + film_at.follow (base, 5.f / u::s, dt);
+    const auto yaw = smoothing_alpha (.9f / u::s, dt).numerical_value_in (one);
+    film_heading = unit_direction (normalized (
+      direction_value (film_heading + (heading - film_heading) * yaw)));
     film_time += dt;
     const direction_t h = film_heading;
     const direction_t r = camera_right (h);
     const auto around = [&] (radians_t a) { return ride_offset (h, a); };
     const direction_t up = unit_direction (Vec3 (0, 1, 0));
     const auto off = [] (const direction_t& way, float metres) {
-      return camera_shift (along (way, metres * u::m));
+      return along (way, metres * u::m);
     };
-    position_t eye;
-    position_t look;
+    const auto hull = [&] (float x, float y, float z) {
+      return off (boat.left (), x) + off (boat.up (), y) +
+             off (boat.forward (), z);
+    };
+    displacement_t eye;
+    displacement_t look;
     degrees_t fov = 55.0f * u::deg;
     bool clear = true;
     if (view == "drone") {
-      eye = film_at + off (around (angle), 26.0f) + off (up, 13.0f);
-      look = film_at + off (h, 8.0f);
+      eye = target + off (around (angle), 26.0f) + off (up, 13.0f);
+      look = target + off (h, 8.0f);
       fov = 48.0f * u::deg;
     } else if (view == "aerial") {
-      eye = film_at + off (around (angle), 75.0f) + off (up, 48.0f);
-      look = film_at + off (h, 6.0f);
+      eye = target + off (around (angle), 75.0f) + off (up, 48.0f);
+      look = target + off (h, 6.0f);
       fov = 30.0f * u::deg;
     } else if (view == "orbit") {
-      eye = film_at +
+      eye = target +
             off (around (angle + 0.25f * u::rad / u::s * film_time), 15.0f) +
             off (up, 3.5f);
-      look = film_at;
+      look = target;
       fov = 50.0f * u::deg;
     } else if (view == "top") {
-      eye = film_at + off (up, 30.0f) - off (h, 3.0f);
-      look = film_at + off (h, 2.0f);
+      eye = target + off (up, 30.0f) - off (h, 3.0f);
+      look = target + off (h, 2.0f);
       fov = 40.0f * u::deg;
     } else if (view == "fpv") {
       const radians_t sway =
         0.35f * std::sin (0.45f * seconds_value (film_time)) * u::rad;
-      eye = film_at + off (around (angle + sway), 5.0f) + off (up, 1.0f);
-      look = film_at + off (h, 14.0f) + off (up, 0.3f);
+      eye = target + off (around (angle + sway), 5.0f) + off (up, 1.0f);
+      look = target + off (h, 14.0f) + off (up, 0.3f);
       fov = 84.0f * u::deg;
     } else if (view == "hull") {
-      eye = boat.point (displacement (Vec3 (-1.35f, 0.45f, 1.3f)));
-      look = boat.point (displacement (Vec3 (0.0f, 0.85f, -1.0f)));
+      eye = hull (-1.35f, 0.45f, 1.3f);
+      look = hull (0.0f, 0.85f, -1.0f);
       fov = 70.0f * u::deg;
       clear = false;
     } else if (view == "stern") {
-      eye = boat.point (displacement (Vec3 (0.4f, 1.45f, -2.9f)));
-      look = boat.point (displacement (Vec3 (0.0f, 0.5f, 9.0f)));
+      eye = hull (0.4f, 1.45f, -2.9f);
+      look = hull (0.0f, 0.5f, 9.0f);
       fov = 72.0f * u::deg;
       clear = false;
     } else if (view == "flyby") {
       // A new stand whenever it has gone by and well off.
-      const displacement_t gone = film_stand - at;
+      const auto gone = film_stand.from (base) - at;
       if (fresh ||
           (length (displacement_value (gone)) > 65.0f &&
            dot (displacement_value (gone), direction_value (h)) < 0.0f)) {
         const bool right_side = std::sin (radians_value (angle)) >= 0.0f;
-        film_stand = at + off (heading, 45.0f) +
-                     off (r, (right_side ? 1.0f : -1.0f) * 8.0f);
-        const plan_position_t stand = plan (film_stand);
-        const terrain::SurfaceElevation floor = ground.elevation (stand);
-        position_value (film_stand)[1] =
-          terrain::surface_elevation_value (
-            std::max (floor + ground.water_depth (stand), floor)) +
-          1.1f;
+        const auto stand = at + off (heading, 45.0f) +
+                           off (r, (right_side ? 1.0f : -1.0f) * 8.0f);
+        const auto here = plan (base + camera_shift (stand));
+        const auto floor = ground.elevation (here);
+        const auto level = std::max (floor + ground.water_depth (here), floor);
+        const auto height = terrain::surface_elevation_value (level) * u::m -
+                            y_of (base) + 1.1f * u::m;
+        film_stand = { base,
+                       displacement (x_of (stand), height, z_of (stand)) };
       }
       // A long lens that keeps the boat the same size as it nears.
-      eye = film_stand;
+      eye = film_stand.from (base);
       look = at;
       fov = std::clamp (
               2.0f * std::atan (5.0f / length (displacement_value (at - eye))) *
@@ -560,7 +628,7 @@ namespace moppe::game {
     } else {
       return false;
     }
-    camera_place (session.camera (), eye, look);
+    session.camera ().place_about (base, eye, look);
     if (clear)
       session.camera ().keep_above (ground.surface ());
     film_fov = fov;

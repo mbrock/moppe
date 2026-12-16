@@ -524,6 +524,8 @@ namespace moppe::game::model_mesh {
   QUANTITY_SPEC (ambient_occlusion, proportion);
   QUANTITY_SPEC (film_coordinates, mp_units::isq::displacement);
   QUANTITY_SPEC (surface_wear, mp_units::dimensionless, mp_units::subkind);
+  QUANTITY_SPEC (skin_thickness, mp_units::isq::length);
+  QUANTITY_SPEC (fibre_clearance, mp_units::isq::length);
 
   // Triangles: three assembly-local vertex indices and a paint index.
   QUANTITY_SPEC (corner_a, mp_units::dimensionless, mp_units::subkind);

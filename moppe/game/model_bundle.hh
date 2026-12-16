@@ -75,6 +75,10 @@ namespace moppe::game::model_mesh {
   using VertexNormal = mp_units::quantity<vertex_normal[mp_units::one], Vec3>;
   using AmbientOcclusion =
     mp_units::quantity<ambient_occlusion[mp_units::one], float>;
+  using SkinThickness =
+    mp_units::quantity<skin_thickness[mp_units::si::metre], float>;
+  using FibreClearance =
+    mp_units::quantity<fibre_clearance[mp_units::si::metre], float>;
   using FilmCoordinates =
     mp_units::quantity<film_coordinates[mp_units::si::metre], Vec2>;
   using SurfaceWear = mp_units::quantity<surface_wear[mp_units::one], float>;
@@ -119,6 +123,9 @@ namespace moppe::game::model_mesh {
     Bundle<VertexDomain, VertexPosition, VertexNormal, AmbientOcclusion>;
   using FilmBundle =
     spatial::Bundle<VertexDomain, FilmCoordinates, SurfaceWear>;
+  using OpticalBundle =
+    spatial::Bundle<VertexDomain, SkinThickness, FibreClearance>;
+  using ContactBundle = spatial::Bundle<VertexDomain, AmbientOcclusion>;
   using SkinBundle = spatial::Bundle<VertexDomain,
                                      BoneIndex0,
                                      BoneIndex1,

@@ -164,12 +164,14 @@ namespace moppe::game {
         const meters_t crouch =
           (0.10f + 0.24f * comp.numerical_value_in (one)) * u::m;
         const meters_t breath =
-          0.008f *
-          libm::sin (radians_t (seconds_value (time) * 3.0f * u::rad)) * u::m;
+          pogo.body.active
+            ? meters_t {}
+            : .008f * u::m * libm::sin (time * (3.f * u::rad / u::s));
         const displacement_t pelvis_local = local (
           0.0f * u::m, peg_y + 0.90f * u::m - crouch + breath, -0.14f * u::m);
 
         HoldPose hold;
+        hold.body = pogo.body;
         hold.facing = forward;
         hold.up = up;
         hold.pelvis =

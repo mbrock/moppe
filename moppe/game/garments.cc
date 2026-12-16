@@ -37,10 +37,24 @@ namespace moppe::game::figure {
     }
   }
 
+  Exposure exposure_at (seconds_t time,
+                        scale_factor_t rain,
+                        proportion_t sun,
+                        proportion_t clouds,
+                        direction_t wind) {
+    const auto breeze = (1.7f + 4.8f * rain.numerical_value_in (one) +
+                         .55f * std::sin (seconds_value (time) * 1.12f)) *
+                        u::m / u::s;
+    return { .rain = rain,
+             .sun = sun * (1.f - .84f * clouds.numerical_value_in (one)),
+             .wind = velocity (direction_value (wind) * speed_value (breeze)) };
+  }
+
   void
   Fabric::step (seconds_t dt, Exposure sky, velocity_t motion, bool swimming) {
     if (swimming) {
       saturation = 1.f * blend_weight[one];
+      surface_water = 1.f * blend_weight[one];
       warmth = {};
       return;
     }
@@ -56,18 +70,30 @@ namespace moppe::game::figure {
     const auto flow =
       std::sqrt (std::min (4.f, scalar_value (speed / (4.f * u::m / u::s))));
     const auto heat = warmth;
+    const auto fire = sky.hearth.numerical_value_in (one);
     warmth = exchange (warmth,
                        dt,
-                       sun * .18f / u::s,
+                       (sun * .18f + fire * .35f) / u::s,
                        (.053f + .070f * wet + .042f * flow) / u::s);
     const auto mean_heat = ((heat + warmth) * .5f).numerical_value_in (one);
     const auto evaporation =
       (.006f + .013f * flow + .044f * mean_heat) * (1.f - .92f * rain) / u::s;
     saturation = exchange (saturation, dt, rain * .115f / u::s, evaporation);
+    // Rain beads up on the surface before soaking through. After a
+    // swim gravity sheds most drops in a few seconds. Speed, sun and
+    // a nearby fire shorten that interval further.
+    const auto runoff =
+      (.26f + .11f * flow + .12f * mean_heat + .19f * fire) / u::s;
+    surface_water =
+      exchange (surface_water, dt, rain * (.96f + .68f * rain) / u::s, runoff);
   }
 
-  ScopedWeather::ScopedWeather (Wardrobe& owners, Exposure sky, bool preview)
-      : wardrobe (owners), sky (sky), preview (preview), m_previous (weather) {
+  ScopedWeather::ScopedWeather (Wardrobe& owners,
+                                Exposure sky,
+                                bool preview,
+                                const Fabric* local)
+      : wardrobe (owners), sky (sky), preview (preview), local (local),
+        m_previous (weather) {
     weather = this;
   }
 
@@ -109,7 +135,11 @@ namespace moppe::game::figure {
                     seconds_value (dt));
       const auto sky = indoors || mirror ? Exposure {} : weather->sky;
       wind = sky.wind;
-      if (outfit.started || swimming)
+      // Local exposure lives on the simulation clock, even across a
+      // checkpoint or an entire swim that was never drawn.
+      if (slot == 0 && !mirror && weather->local)
+        outfit.fabric = *weather->local;
+      else if (outfit.started || swimming)
         outfit.fabric.step (dt, sky, motion, swimming);
       outfit.started = true;
       outfit.previous = at;
@@ -135,6 +165,7 @@ namespace moppe::game::figure {
       seat ? !seat->riding && seat->obstacles.empty () : garments->indoors;
     const bool cloak = style.cloak != Cloak::None && !stowed;
     k.wetness = outfit.fabric.saturation;
+    k.surface_water = outfit.fabric.surface_water;
     const auto origin =
       position (position_value (dl.origin ()) +
                 dl.matrix ().transform_point (Vec3 (0, 0, 0)));

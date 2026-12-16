@@ -1278,6 +1278,7 @@ namespace moppe {
         .forward = session ().camera ().forward (),
         .view = session ().camera ().view_matrix (),
         .field_of_view = 66.0f * u::deg,
+        .eye_residual = session ().camera ().view_remainder (),
       };
       // The analytic timetable can sample between fixed physics ticks.
       // Carry the observer by exactly the same displacement as the coach.
@@ -1322,6 +1323,7 @@ namespace moppe {
           target + quantity_cast<isq::position_vector> (
                      along (side, .8f * u::m) + along (up, .32f * u::m) -
                      along (boat.forward, 2.1f * u::m));
+        camera.eye_residual = {};
         camera.forward = direction_of (
           quantity_cast<isq::displacement> (target - camera.position));
         camera.view = Mat4::look_at (position_value (camera.position),
@@ -1332,6 +1334,7 @@ namespace moppe {
           m_places.lift.active ()) {
         scene = FrameSceneMode::Cinematic;
         camera.position = m_places.lift.viewpoint ();
+        camera.eye_residual = {};
         const auto target = m_places.rail.point (m_places.lift.centre ());
         camera.forward = direction_of (
           quantity_cast<isq::displacement> (target - camera.position));
@@ -1361,6 +1364,17 @@ namespace moppe {
           (m_rescue_cutscene.active () || m_wildfire.active_count () > 0 ||
            m_manual_fire_alarm),
       };
+      if (const auto depth = m_capture_camera.portrait_distance ();
+          depth && !cinematic && input.capture_field_of_view &&
+          *input.capture_field_of_view <= 26.f * u::deg) {
+        // The far blur starts at 1.85 times focus. Keep both the
+        // projecting bill and the bag inside the sharp interval.
+        input.override_depth_of_field = FrameDepthOfField {
+          .focus_distance = .675f * *depth,
+          .max_blur = 7.5f * u::pt,
+          .far_strength = 1.f * proportion[one],
+        };
+      }
       if (selected == PlayScene::air_mail) {
         input.scene = FrameSceneMode::Cinematic;
         input.selected_camera = m_air_mail->shot ().camera;

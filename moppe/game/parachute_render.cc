@@ -83,6 +83,7 @@ namespace moppe::game {
           (chute.flare ? 1.0f : 0.0f) * proportion[one];
 
         HoldPose hold;
+        hold.body = chute.body;
         hold.facing = forward;
         hold.up = up;
         hold.pelvis =

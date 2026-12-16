@@ -1,6 +1,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/frame_capture.hh>
 #include <moppe/game/opening.hh>
+#include <moppe/game/soundtrack.hh>
 #include <moppe/platform/platform.hh>
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 
 #ifdef __EMSCRIPTEN__
@@ -21,6 +23,8 @@
 namespace moppe::game {
   FrameCapture::FrameCapture (std::string screenshot_path)
       : m_screenshot_path (std::move (screenshot_path)) {}
+
+  FrameCapture::~FrameCapture () = default;
 
   int FrameCapture::video_steps (bool driven) const {
     if (!m_video_plan || m_video_done || driven)
@@ -39,20 +43,26 @@ namespace moppe::game {
 
   void FrameCapture::toggle_clip () {
     if (m_video.recording ())
-      m_video.finish ();
+      finish_video ();
     else if (!m_video_plan)
       m_video.begin (next_clip_path (), 30);
   }
 
   void FrameCapture::finish_video () {
     m_video.finish ();
+    if (m_audio) {
+      m_audio->finish ();
+      m_audio.reset ();
+    }
   }
 
   bool FrameCapture::before_frame (render::Renderer& r,
                                    const FrameView& frame,
                                    seconds_t play_time,
                                    proportion_t sun_height,
-                                   bool opening_active) {
+                                   bool opening_active,
+                                   const Soundscape& audio) {
+    m_took_video_frame = false;
     static const int screenshot_delay = [] {
       if (const char* frames = moppe::environment ("MOPPE_SCREENSHOT_FRAMES"))
         return std::max (1, ::atoi (frames));
@@ -68,7 +78,7 @@ namespace moppe::game {
       r.request_screenshot (path);
       record_shot_pose (frame, path, play_time, sun_height);
     }
-    record_frame (r, opening_active);
+    record_frame (r, opening_active, audio);
     return captured;
   }
 
@@ -108,8 +118,20 @@ namespace moppe::game {
     return plan;
   }
 
-  void FrameCapture::record_frame (render::Renderer& r, bool opening_active) {
+  void FrameCapture::record_frame (render::Renderer& r,
+                                   bool opening_active,
+                                   const Soundscape& audio) {
     const auto take = [&] {
+      m_took_video_frame = true;
+      if (m_audio) {
+        r.request_frame ([this, audio] (const render::FramePixels& frame) {
+          const auto before = m_video.frames ();
+          m_video.add (frame);
+          if (m_audio && m_video.frames () > before)
+            m_audio->add (audio);
+        });
+        return;
+      }
       r.request_frame (
         [this] (const render::FramePixels& frame) { m_video.add (frame); });
     };
@@ -131,8 +153,23 @@ namespace moppe::game {
     if (plan.path == "canvas")
       return;
 #endif
-    if (index == first)
+    if (index == first) {
       m_video.begin (plan.path, plan.fps, plan.height);
+      const auto path = moppe::environment ("MOPPE_VIDEO_AUDIO");
+      if (m_video.recording () && path && *path) {
+        const auto mode = moppe::environment ("MOPPE_VIDEO_AUDIO_MODE");
+        const std::string_view mix = mode && *mode ? mode : "full";
+        if (mix != "body" && mix != "full")
+          throw std::runtime_error ("video audio mode must be body or full");
+        namespace fs = std::filesystem;
+        if (fs::weakly_canonical (path) == fs::weakly_canonical (plan.path))
+          throw std::runtime_error ("video and audio need separate files");
+        m_audio = std::make_unique<Soundtrack> (
+          path,
+          plan.fps,
+          mix == "body" ? Soundtrack::Mix::body : Soundtrack::Mix::full);
+      }
+    }
     // A video of a drone flight (`flight` or `river`) is over when the flight
     // lands: what follows is only the walker standing at the trailhead.
     static const bool flight_only = [] {
@@ -147,7 +184,7 @@ namespace moppe::game {
         (plan.seconds > seconds (0.0f) &&
          m_video.frames () >=
            std::lround (seconds_value (plan.seconds) * plan.fps))) {
-      m_video.finish ();
+      finish_video ();
       m_video_done = true;
       platform::request_quit ();
       return;

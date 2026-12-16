@@ -17,7 +17,12 @@ namespace moppe::game {
 
   // A short double blink among longer intervals. The renderer offsets
   // the clock per hiker, including drivers and passengers.
-  blend_weight_t eye_blink (seconds_t time);
+  blend_weight_t eye_blink (seconds_t time, blend_weight_t fatigue = {});
+
+  // The same phase drives the gaze and the follow-through in a relaxed
+  // hand. Torso deformation uses the actual excursion, including depth.
+  // Standalone poses (e.g. the dressing mirror) have no live session.
+  magnitude_t breathing_wave (const BodyPose& body, seconds_t time);
 
   // The bottle and pocket filter share an axis, from base to spout.
   struct CanteenFrame {
@@ -64,6 +69,7 @@ namespace moppe::game {
     blend_weight_t mouth_open {};
     // Dynamics of the outer layers, in the skeleton's local frame.
     blend_weight_t wetness {};
+    blend_weight_t surface_water {}; // short-lived drops on the outside
     displacement_t hair_trail {}, hem_sway {}, sleeve_sway[2] {};
     // Zero for a closed grip, one for an open swimming stroke.
     blend_weight_t relax[2] {};
@@ -89,6 +95,14 @@ namespace moppe::game {
       position_t centre {};
       direction_t forward;
       direction_t up;
+
+      // Centre of the leather grab loop above the lid, measured
+      // from the pack pivot in tools/figure/build.py.
+      position_t handle () const {
+        return centre +
+               quantity_cast<isq::position_vector> (
+                 along (up, .288f * u::m) + along (forward, .010f * u::m));
+      }
     };
     std::optional<Pack> loose_pack;
     bool wearing_pack = true;
@@ -96,6 +110,7 @@ namespace moppe::game {
     bool skis = false;
     std::optional<direction_t> ski_pole[2];
     bool full_face_helmet = false;
+    BodyPose body {};
   };
 
   // The distance from the boot sole to the rocker in the hiker mesh.
@@ -157,6 +172,7 @@ namespace moppe::game {
     direction_t sole = unit_direction (Vec3 (0, 0, 1));
     direction_t instep = unit_direction (Vec3 (0, 1, 0));
     radians_t foot_pitch[2] {};
+    BodyPose body {};
   };
 
   // Centre the curled hands on a pair of grips and find the least
@@ -179,6 +195,11 @@ namespace moppe::game {
 
   AvatarSkeleton pose_holding (const HoldPose& hold);
 
+  // Hand off a free walker's arm and clavicle motion to a held pose.
+  void release_shoulders (AvatarSkeleton& held,
+                          const AvatarSkeleton& free,
+                          proportion_t remaining);
+
   // The shoulder the posed trunk would carry, for choosing a lean that
   // lets the hands reach.
   position_t held_shoulder (const HoldPose& hold, int side);
@@ -199,8 +220,8 @@ namespace moppe::game {
   // Procedural animation: idle breathing, a walk that becomes a run with
   // ground speed, a tucked jump, and knees that take a landing. Feet in
   // stance stay where they were planted, because the stride phase advances
-  // by the ground the walker actually covered. `time` drives only idle
-  // motion such as breathing.
+  // by the ground the walker actually covered. `time` drives idle
+  // gestures. A live walker brings the body's own respiratory clock.
   AvatarSkeleton pose_on_ground (const WalkerPose& walker,
                                  seconds_t time,
                                  bool carrying_basket,

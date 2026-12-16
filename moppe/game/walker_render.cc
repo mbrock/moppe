@@ -19,7 +19,7 @@ namespace moppe::game {
     constexpr meters_t rim_length = 0.19f * u::m;
     constexpr meters_t rim_width = 0.13f * u::m;
     constexpr meters_t basket_depth = 0.13f * u::m;
-    constexpr meters_t handle_rise = 0.20f * u::m;
+    constexpr meters_t handle_rise = basket_handle_height - basket_depth;
     // How many of the gathered mushrooms show in it.
     constexpr std::size_t basket_shown = 18;
 
@@ -655,6 +655,22 @@ namespace moppe::game {
     }
   }
 
+  void render_canteen (render::DrawList& dl,
+                       const CanteenFrame& frame,
+                       bool filtered,
+                       seconds_t time) {
+    draw_canteen (dl, frame, filtered, time);
+  }
+
+  WalkerPose local_walker (WalkerPose walker, position_t origin) {
+    walker.position -= origin.delta_from_zero ();
+    if (walker.rope_end)
+      *walker.rope_end -= origin.delta_from_zero ();
+    if (walker.rod)
+      walker.rod->water -= origin.delta_from_zero ();
+    return walker;
+  }
+
   void render_walker (render::DrawList& draw,
                       const WalkerPose& walker,
                       seconds_t time,
@@ -665,12 +681,7 @@ namespace moppe::game {
     // A breath moves the chest by less than a float step on a large
     // map. Solve the whole chain near zero, including the hand props.
     // Apply the one world translation to the camera-relative matrix.
-    auto local = walker;
-    local.position = {};
-    if (local.rope_end)
-      *local.rope_end -= walker.position.delta_from_zero ();
-    if (local.rod)
-      local.rod->water -= walker.position.delta_from_zero ();
+    const auto local = local_walker (walker, walker.position);
     footing.origin = walker.position;
     const AvatarSkeleton k =
       pose_avatar (local, time, !basket.empty (), footing);

@@ -1,8 +1,12 @@
 #include <moppe/game/boarding.hh>
 
 #include <moppe/game/bike_model.hh>
+#include <moppe/game/caddy_model.hh>
+#include <moppe/game/figure.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/player_render.hh>
+#include <moppe/game/vehicle_render.hh>
+#include <moppe/game/walker_render.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -46,7 +50,7 @@ namespace moppe::game {
       return a + (b - a) * t;
     }
 
-    position_t moved (position_t p, displacement_t step) {
+    position_t board_move (position_t p, displacement_t step) {
       return p + quantity_cast<isq::position_vector> (step);
     }
 
@@ -124,10 +128,120 @@ namespace moppe::game {
       return pose;
     }
 
-    // How far the near door has opened. The same hinge drives the
-    // reach to the handle and the painted panel, mirror and glass.
+    // A safe verge can be across the cab. Give the weight transfer
+    // between seats its own time, keeping the opening gesture intact.
+    constexpr auto doorway = 2.06f * u::s;
+    constexpr auto across_cab = 3.f * u::s;
+
+    Gesture door_step (proportion_t progress, bool passenger) {
+      return { passenger
+                 ? std::min (full,
+                             progress * scalar_value (across_cab / doorway))
+                 : progress };
+    }
+
     radians_t door_swing (Gesture step) {
-      return 1.14f * step (.13f, .37f) * step (.985f, .72f) * u::rad;
+      return 1.14f * step (.13f, .37f) * step (.83f, .55f) * u::rad;
+    }
+
+    // Follow the outer handle, slip round the trailing edge and pull
+    // the inner grip from the seat. Both handles rotate with the door
+    // about the exported hinge (tools/figure/caddy.py).
+    void grasp_door (HoldPose& h,
+                     int i,
+                     direction_t outer,
+                     const AvatarSkeleton& riding,
+                     Gesture step) {
+      const auto swing = door_swing (step);
+      const auto trade = step (.195f, .419f);
+      const auto roll = trade * PI * u::rad;
+      const auto& ahead = direction_value (riding.forward);
+      const auto& out = direction_value (outer);
+      const auto skin =
+        unit_direction (out * libm::cos (swing) + ahead * libm::sin (swing));
+      const auto trail =
+        unit_direction (out * libm::sin (swing) - ahead * libm::cos (swing));
+      const auto pivot = displacement (caddy_model::hinge_left);
+      const auto lever = (.782f - .247f * trade + .34f * arc (trade)) * u::m;
+      const auto high = (.584f - .134f * trade + .09f * arc (trade)) * u::m;
+      const auto pull = board_move (
+        {},
+        along (outer, x_of (pivot)) + along (riding.forward, z_of (pivot)) +
+          along (skin, (.024f - .189f * trade) * u::m) + along (trail, lever) +
+          along (riding.up, high));
+      const auto knuckles =
+        unit_direction (direction_value (skin) * libm::cos (roll) +
+                        direction_value (trail) * libm::sin (roll));
+      // Curl over the exterior latch, then turn the wrist under the
+      // inner pull. Keeping the fingers pointed down through the swing
+      // would bend the hand back past a right angle to the forearm.
+      const auto under = 1.38f * step (.345f, .456f) * u::rad;
+      const auto round = .35f * arc (trade) * u::rad;
+      const auto tangent = skin * libm::sin (roll) - trail * libm::cos (roll);
+      const auto curl =
+        -riding.up * libm::cos (under) - knuckles * libm::sin (under);
+      h.grasp (
+        i,
+        pull,
+        { curl * libm::cos (round) + tangent * libm::sin (round),
+          knuckles * libm::cos (under) - riding.up * libm::sin (under) });
+    }
+
+    // One palm on the seat, the other on the nearest spoke. The
+    // pressing hand comes off the pad only once the foot can push.
+    position_t brace_across (HoldPose& h,
+                             int i,
+                             const AvatarSkeleton& riding,
+                             Gesture shift) {
+      const auto& right = riding.right;
+      const auto& up = riding.up;
+      const auto& way = riding.forward;
+      if (!riding.hand[i])
+        return riding.wrist[i];
+      const auto& wheel = *riding.hand[i];
+      if (i == 1) {
+        // Keep this palm on the rim while it slides over the top.
+        const auto hub = displacement (caddy_model::steering_hub);
+        const auto radius =
+          (displacement (caddy_model::grip_left) - hub).magnitude ();
+        const auto centre =
+          board_move ({},
+                      along (right, x_of (hub)) + along (up, y_of (hub)) +
+                        along (way, z_of (hub)));
+        const auto column = displacement (caddy_model::steering_column) - hub;
+        const auto axis =
+          direction_of (along (up, y_of (column)) + along (way, z_of (column)));
+        const auto top =
+          cross (direction_value (axis), direction_value (right));
+        const auto palm =
+          direction_value (direction_of (hand_grip (riding, i) - centre));
+        const auto aim =
+          std::atan2 (dot (palm, top), dot (palm, direction_value (right))) *
+          u::rad;
+        const auto theta = mix (2.90f * u::rad, aim, shift (.67f, .90f));
+        const auto spoke =
+          unit_direction (direction_value (right) * libm::cos (theta) +
+                          top * libm::sin (theta));
+        const auto reach = unit_direction (
+          normalized (direction_value (way + right * .18f + up * .65f)));
+        h.grasp (i,
+                 board_move (centre, along (spoke, radius)),
+                 { blend (reach, wheel.fingers, shift (.74f, .923f)), spoke });
+        return h.wrist[i];
+      }
+      const auto pad = displacement (caddy_model::seat_passenger);
+      h.grasp (i,
+               board_move ({},
+                           along (right, x_of (pad) - .191f * u::m) +
+                             along (up, y_of (pad) + .043f * u::m) +
+                             along (way, .20f * u::m)),
+               { way, up });
+      const auto release = shift (.70f, .955f);
+      h.hand[i] =
+        HandPose { blend (h.hand[i]->fingers, wheel.fingers, release),
+                   blend (h.hand[i]->knuckles, wheel.knuckles, release) };
+      return board_move (mix (h.wrist[i], riding.wrist[i], release),
+                         along (up, .058f * arc (release) * u::m));
     }
 
     // A bend pole reconstructed from a solved limb, to keep the knee
@@ -153,6 +267,42 @@ namespace moppe::game {
              u::rad;
     }
 
+    // The high point of a mount can consume the elbow room left by
+    // the riding pose, especially at full steering lock. Fold at the
+    // waist and yield at the loaded knee before reaching with the arms.
+    // Account for both the shoulder's arc and the drop of the pelvis.
+    void load_bars (HoldPose& h, Gesture step) {
+      const auto weight = step (.39f, .50f) * step (.98f, .87f);
+      if (weight <= 0.f)
+        return;
+      constexpr auto reach =
+        .993f * (avatar_size::upper_arm + avatar_size::forearm);
+      constexpr auto drop = .16f * u::m;
+      for (int pass = 0; pass < 2; ++pass) {
+        const auto chest =
+          unit_direction (direction_value (h.facing) * libm::cos (h.lean) -
+                          direction_value (h.up) * libm::sin (h.lean));
+        const auto slope = along (chest, .40f * u::m) - along (h.up, drop);
+        radians_t lean_more {};
+        for (int i = 0; i < 2; ++i) {
+          const auto arm = h.wrist[i] - held_shoulder (h, i);
+          const auto gap = arm.magnitude () - reach;
+          if (gap <= meters_t {})
+            continue;
+          const meters_t rate =
+            quantity_cast<isq::length> (dot (slope, direction_of (arm)));
+          if (rate > .04f * u::m)
+            lean_more = std::max (lean_more, libm::atan2 (gap, rate));
+        }
+        if (lean_more == radians_t {})
+          break;
+        const auto fold = weight * std::min (lean_more, .14f * u::rad);
+        h.lean += fold;
+        h.pelvis =
+          board_move (h.pelvis, along (h.up, -drop * radians_value (fold)));
+      }
+    }
+
     // A boot starts on the ground behind the other leg, swings round
     // the tail while clear of the seat and comes down on the far peg.
     // The sweep is widest as the shin clears each side of the saddle.
@@ -166,10 +316,10 @@ namespace moppe::game {
       const auto height = step (.29f, .58f) * step (.93f, .62f);
       const auto behind = .06f + .61f * libm::sin (theta);
       const auto through =
-        moved (riding.pelvis,
-               along (outer, .53f * libm::cos (theta) * u::m) +
-                 along (riding.up, .145f * u::m) -
-                 along (riding.forward, behind * u::m));
+        board_move (riding.pelvis,
+                    along (outer, .53f * libm::cos (theta) * u::m) +
+                      along (riding.up, .145f * u::m) -
+                      along (riding.forward, behind * u::m));
       return mix (mix (ground, peg, sweep), through, height);
     }
 
@@ -197,16 +347,17 @@ namespace moppe::game {
         unit_direction (normalized (ahead * .69f - out * .72f));
 
       HoldPose h;
+      h.body = k.body;
       h.up = up;
       h.facing = turn (turn (k.forward, face, up, reach), ready, up, lift);
       const auto toward = direction_value (h.facing);
       const auto right = normalized (cross (rise, toward));
       h.lean = mix (lean (k), .13f * u::rad, reach) + .43f * bend * u::rad;
-      h.pelvis = moved (k.pelvis, along (up, -.073f * bend * u::m));
+      h.pelvis = board_move (k.pelvis, along (up, -.073f * bend * u::m));
       h.gaze = mix (direction_value (k.head_forward),
                     toward - rise * (.17f + .56f * bend + .22f * arc (down)),
                     reach);
-      h.head_up = rise;
+      h.head_up = mix (direction_value (k.head_up), rise, reach);
       h.sole = h.facing;
       h.instep = up;
       h.wearing_pack = k.wearing_pack;
@@ -227,19 +378,20 @@ namespace moppe::game {
       const auto body = pose_holding (h);
       const auto deck = position (rest.transform_point (Vec3 ()));
       // Bring the opening forward clear of the face on the way up.
-      const auto top = moved (
+      const auto top = board_move (
         body.neck, along (up, .295f * u::m) + along (h.facing, .088f * u::m));
-      const auto pivot = moved (mix (mix (deck, top, lift), body.neck, down),
-                                along (h.facing, .17f * arc (lift) * u::m));
+      const auto pivot =
+        board_move (mix (mix (deck, top, lift), body.neck, down),
+                    along (h.facing, .17f * arc (lift) * u::m));
       const auto vertical = blend (riding.up, body.head_up, lift);
       const auto forward =
         turn (riding.forward, body.head_forward, vertical, lift);
       for (int i = 0; i < 2; ++i) {
         const auto across = unit_direction (right * (i ? 1 : -1));
-        const auto at =
-          moved (pivot,
-                 along (across, .136f * u::m) + along (vertical, .128f * u::m) +
-                   along (h.facing, .084f * lift * u::m));
+        const auto at = board_move (pivot,
+                                    along (across, .136f * u::m) +
+                                      along (vertical, .128f * u::m) +
+                                      along (h.facing, .084f * lift * u::m));
         h.grasp (i,
                  at,
                  { unit_direction (normalized (rise * .94f + toward * .34f)),
@@ -248,9 +400,18 @@ namespace moppe::game {
         h.hand[i]->fingers = blend (
           direction_of (k.wrist[i] - k.elbow[i]), h.hand[i]->fingers, reach);
       }
-      k = pose_holding (h);
-      k.pack_lift = .023f * bend * u::m;
-      k.full_face_helmet = down >= .81f;
+      auto lifting = pose_holding (h);
+      release_shoulders (lifting, k, step (.13f, 0.f) * proportion[one]);
+      lifting.pack_lift = mix (k.pack_lift, .023f * bend * u::m, reach);
+      lifting.pack_roll = k.pack_roll * (1.f - reach);
+      lifting.strap_swing = k.strap_swing * (1.f - reach);
+      lifting.strap_pull = k.strap_pull * (1.f - reach);
+      lifting.scarf_pitch = k.scarf_pitch * (1.f - reach);
+      lifting.scarf_sway = k.scarf_sway * (1.f - reach);
+      lifting.focus = mix (k.focus, lifting.focus, reach);
+      lifting.eyes_aside = k.eyes_aside * (1.f - reach);
+      lifting.full_face_helmet = down >= .81f;
+      k = lifting;
       return Mat4::basis (
         cross (direction_value (vertical), direction_value (forward)),
         direction_value (vertical),
@@ -270,20 +431,31 @@ namespace moppe::game {
     if (progress >= full)
       return riding;
 
-    const Gesture step { progress };
+    const bool passenger = cab && side < 0;
+    const Gesture shift { progress };
+    const auto step = door_step (progress, passenger);
+    const auto transfer = passenger ? shift (.635f, .93f) : 1.f;
+    const auto lift_across = arc (transfer);
+    const auto press =
+      passenger ? shift (.46f, .65f) * shift (.98f, .825f) : 0.f;
+    const auto span = passenger
+                        ? x_of (displacement (caddy_model::seat_driver)) -
+                            x_of (displacement (caddy_model::seat_passenger))
+                        : meters_t {};
     const auto& way = riding.forward;
     const auto& up = riding.up;
     const auto outer = side > 0 ? riding.right : -riding.right;
     const auto ahead = direction_value (way);
     const auto out = direction_value (outer);
     const auto rise = direction_value (up);
-    const auto turn_in = step (0.f, cab ? .24f : .30f);
+    const auto turn_in = step (0.f, cab ? .165f : .30f);
     const auto square = cab ? step (.30f, .72f) : step (.24f, .64f);
     const auto seated = cab ? step (.39f, .78f) : step (.32f, .83f);
     const auto approach = unit_direction (
       normalized (ahead * (cab ? .35f : .89f) - out * (cab ? .94f : .46f)));
-    const auto settle = step (.74f, .985f);
+    const auto settle = shift (.74f, .985f);
     HoldPose h;
+    h.body = walking.body.active ? walking.body : riding.body;
     h.up = blend (walking.up, up, step (.02f, .52f));
     h.facing =
       turn (turn (walking.forward, approach, h.up, turn_in), way, h.up, square);
@@ -306,49 +478,95 @@ namespace moppe::game {
 
     std::optional<AvatarSkeleton::Pack> luggage;
     if (cab) {
-      // Step back from the moving door, duck through the opening, sit
-      // on the near edge and slide across to the wheel. Either verge
-      // can be the safe one, even across the passenger seat.
+      // Bend at the knees to reach the handle. Step back to clear
+      // the swinging panel, then duck through onto the nearest seat.
       const auto edge = position (out * .91f + rise * .28f + ahead * .075f);
-      const auto back = step (.02f, .26f) * step (.43f, .26f);
-      const auto duck = step (.22f, .47f) * step (.77f, .50f);
-      const auto threshold = mix (walking.pelvis, edge, step (.25f, .53f));
-      h.pelvis = moved (mix (threshold, riding.pelvis, seated),
-                        along (way, -.17f * back * u::m));
+      const auto back = step (.095f, .26f) * step (.455f, .30f);
+      const auto duck = step (.22f, .47f) * step (.856f, .50f);
+      const auto crouch = step (.005f, .125f) * step (.43f, .28f);
+      // The first reach must meet the handle even if the arriving
+      // walker is closer to the front of the door. Take the slack
+      // at the hips and keep the support sole on the ground.
+      const auto from = walking.pelvis.delta_from_zero ();
+      const meters_t x = quantity_cast<isq::length> (dot (from, outer));
+      const meters_t z = quantity_cast<isq::length> (dot (from, way));
+      const auto stance = board_move (
+        walking.pelvis,
+        (along (outer, 1.31f * u::m - x) - along (way, .125f * u::m + z)) *
+          step (0.f, .15f));
+      const auto threshold = mix (stance, edge, step (.25f, .53f));
+      // The cushion gives a little on landing. Let the crown
+      // pass below the visor before straightening the back.
+      const auto land = step (.41f, .72f) * step (.97f, .75f);
+      const auto seat =
+        board_move (riding.pelvis, along (outer, span * (1.f - transfer)));
+      h.pelvis =
+        board_move (mix (threshold, seat, seated),
+                    along (way, -.14f * back * u::m) +
+                      along (up,
+                             (-.125f * crouch - .063f * duck - .015f * land +
+                              .05f * lift_across) *
+                               u::m) +
+                      along (outer, (.167f * back - .074f * crouch) * u::m));
       h.lean = mix (lean (walking), lean (riding), seated) +
-               (.21f * dip + .50f * duck) * u::rad;
+               (.23f * dip + .633f * duck + .19f * crouch + .496f * press +
+                .054f * lift_across) *
+                 u::rad;
+      // Spot the wheel before lifting the hips. The head leads
+      // the transfer and the trailing boot follows it across.
+      if (passenger) {
+        const auto spot = shift (.31f, .59f) * shift (.96f, .71f);
+        h.gaze -= (out * .74f + rise * .58f) * spot;
+        h.head_up -= out * (.215f * press);
+        h.facing = unit_direction (
+          normalized (direction_value (h.facing) - out * (.37f * press)));
+      }
       // Slip one shoulder clear and swing the roll into the footwell
       // before ducking through the door. Keep it visible until the
       // panel closes over the floor, then the seated pose takes over.
-      h.wearing_pack = walking.wearing_pack && progress < .23f * full;
-      if (walking.wearing_pack && !h.wearing_pack && progress < .97f * full) {
+      h.wearing_pack = walking.wearing_pack && step.progress < .23f * full;
+      if (walking.wearing_pack && !h.wearing_pack &&
+          step.progress < .94f * full) {
         const auto lift = step (.23f, .52f);
         const auto stow = step (.42f, .79f);
         const auto tip = .28f * arc (lift) * u::rad;
-        const auto upper = unit_direction (
-          normalized (rise * libm::cos (tip) + ahead * libm::sin (tip)));
-        const auto across = turn (h.facing, -outer, upper, lift);
-        const auto back = moved (
-          h.pelvis, along (h.up, .30f * u::m) - along (h.facing, .19f * u::m));
-        const auto pass = position (out * .90f + rise * .49f + ahead * .29f);
-        const auto floor = position (ahead * .48f + rise * .29f -
+        const auto chest =
+          unit_direction (direction_value (h.up) * libm::cos (h.lean) +
+                          direction_value (h.facing) * libm::sin (h.lean));
+        const auto face =
+          unit_direction (direction_value (h.facing) * libm::cos (h.lean) -
+                          direction_value (h.up) * libm::sin (h.lean));
+        const auto upper =
+          blend (chest,
+                 unit_direction (normalized (rise * libm::cos (tip) +
+                                             ahead * libm::sin (tip))),
+                 lift);
+        // Bring the loop across the fingers as that arm comes
+        // forward. Stowing it lengthwise leaves room for the boot.
+        const auto across = turn (face, way, upper, step (.23f, .37f));
+        const auto bag =
+          board_move (h.pelvis,
+                      along (h.up, .10f * u::m) + along (chest, .177f * u::m) -
+                        along (face, .224f * u::m));
+        const auto pass = position (out * .90f + rise * .452f + ahead * .345f);
+        const auto floor = position (ahead * .53f + rise * .34f -
                                      direction_value (riding.right) * .28f);
-        const auto load = moved (mix (mix (back, pass, lift), floor, stow),
-                                 along (way, -.19f * arc (lift) * u::m) +
-                                   along (up, .073f * arc (stow) * u::m));
+        const auto load = board_move (mix (mix (bag, pass, lift), floor, stow),
+                                      along (way, -.29f * arc (lift) * u::m) +
+                                        along (up, .053f * arc (stow) * u::m));
         luggage = AvatarSkeleton::Pack { load, across, upper };
       }
     } else {
       // Load the inside step, push through the peg and lift the hips.
       // Let the shoulders lead, then settle the weight into the saddle.
-      const auto brace = moved (
+      const auto brace = board_move (
         riding.pelvis, along (outer, .36f * u::m) - along (up, .065f * u::m));
       const auto lift = step (.30f, .57f) * step (.91f, .62f);
-      h.pelvis = moved (mix (mix (walking.pelvis, brace, step (.01f, .37f)),
-                             riding.pelvis,
-                             seated),
-                        along (up, .18f * lift * u::m) +
-                          along (way, .075f * lift * u::m));
+      h.pelvis = board_move (
+        mix (mix (walking.pelvis, brace, step (.01f, .37f)),
+             riding.pelvis,
+             seated),
+        along (up, .18f * lift * u::m) + along (way, .075f * lift * u::m));
       h.lean = mix (lean (walking), lean (riding), step (.015f, .42f)) +
                (.19f * dip + .14f * lift) * u::rad;
     }
@@ -362,14 +580,14 @@ namespace moppe::game {
       // of letting IK pull the support boot off the pedal.
       using namespace avatar_size;
       const auto near_hip =
-        moved (h.pelvis, along (unit_direction (right), side * hip_width));
+        board_move (h.pelvis, along (unit_direction (right), side * hip_width));
       const auto reach = near_hip - riding.ankle[side > 0 ? 1 : 0];
       const auto excess = reach.magnitude () - .998f * (thigh + shin);
       if (excess > meters_t {})
         h.pelvis =
-          moved (h.pelvis,
-                 along (direction_of (reach),
-                        -excess * step (.28f, .40f) * step (.985f, .90f)));
+          board_move (h.pelvis,
+                      along (direction_of (reach),
+                             -excess * step (.28f, .40f) * step (.985f, .90f)));
     }
     for (int i = 0; i < 2; ++i) {
       const auto sign = i ? 1 : -1;
@@ -377,58 +595,123 @@ namespace moppe::game {
       const auto reach =
         near ? step (.01f, cab ? .15f : .30f) : step (.17f, .50f);
       const auto grip =
-        cab ? (near ? step (.65f, .87f) : step (.52f, .79f)) : reach;
+        cab ? (near ? step (.74f, .95f) : step (.54f, .80f)) : reach;
       auto hand = walking.wrist[i];
+      auto target = riding.wrist[i];
       if (cab) {
-        const auto swing = door_swing (step);
-        // Trade the outer pull for the inner door card. The forearm
-        // stays in the cab by the time the window passes the seat.
-        const auto lever = .78f - .34f * step (.35f, .66f);
-        const auto handle =
-          position (out * (.80f + lever * libm::sin (swing)) + rise * .59f +
-                    ahead * (.875f - lever * libm::cos (swing)));
-        const auto post = position (out * .68f + rise * .75f + ahead * .47f);
-        hand = mix (hand, near ? handle : post, reach);
-        if (!near && luggage) {
-          const auto strap =
-            moved (luggage->centre, along (luggage->up, .195f * u::m));
-          hand = mix (hand, strap, step (.23f, .37f) * step (.78f, .57f));
+        if (near) {
+          grasp_door (h, i, outer, riding, step);
+          hand = mix (hand, h.wrist[i], reach);
+        } else {
+          const auto post = position (out * .68f + rise * .75f + ahead * .47f);
+          hand = mix (hand, post, reach);
+          if (luggage) {
+            const auto strap = luggage->handle ();
+            constexpr auto roll = .76f * u::rad;
+            const auto carry = luggage->forward * libm::cos (roll) +
+                               luggage->up * libm::sin (roll);
+            h.grasp (i, strap, { carry, luggage->up });
+            hand =
+              mix (hand, h.wrist[i], step (.23f, .37f) * step (.78f, .57f));
+          }
+        }
+        const auto pull = h.hand[i];
+        if (passenger)
+          target = brace_across (h, i, riding, shift);
+        if (pull && riding.hand[i]) {
+          const auto goal = passenger ? *h.hand[i] : *riding.hand[i];
+          h.hand[i] = HandPose { blend (pull->fingers, goal.fingers, grip),
+                                 blend (pull->knuckles, goal.knuckles, grip) };
         }
       }
-      h.wrist[i] = moved (mix (hand, riding.wrist[i], grip),
-                          along (up, (cab ? .06f : .13f) * arc (grip) * u::m));
+      h.wrist[i] =
+        board_move (mix (hand, target, grip),
+                    along (up, (cab ? .06f : .13f) * arc (grip) * u::m));
+      if (!cab && !walking.full_face_helmet) {
+        h.wrist[i] =
+          board_move (h.wrist[i], along (h.facing, .145f * arc (reach) * u::m));
+      }
       if (walking.full_face_helmet) {
         // Peel each hand forward off the chin guard. A straight line
         // to the nearest bar would fold the forearm into the biceps.
         const auto release = near ? step (0.f, .30f) : step (.08f, .50f);
-        h.wrist[i] =
-          moved (h.wrist[i], along (h.facing, .16f * arc (release) * u::m));
+        h.wrist[i] = board_move (h.wrist[i],
+                                 along (h.facing, .16f * arc (release) * u::m));
       }
       h.relax[i] = mix (walking.relax[i], riding.relax[i], reach);
+      const auto tuck = step (.18f, .39f);
       h.elbow_pole[i] =
         mix (mix (direction_value (pole (
                     walking.shoulder[i], walking.elbow[i], walking.wrist[i])),
-                  right * sign - rise * .5f - forward * .51f,
+                  cab ? right * ((1.f - .54f * tuck) * sign) -
+                          rise * (.5f + .44f * tuck) - forward * .55f
+                      : right * sign - rise * .5f - forward * .51f,
                   release),
              direction_value (
                pole (riding.shoulder[i], riding.elbow[i], riding.wrist[i])),
              settle);
 
+      // Lead with the elbow behind the door, then bring it out to
+      // the side for the push. Neither pole follows the forearm.
+      if (cab && near)
+        h.elbow_pole[i] = mix (h.elbow_pole[i],
+                               out * .15f - ahead * .95f - rise * .72f,
+                               step (.125f, .205f) * step (.93f, .68f));
+      if (passenger && near)
+        h.elbow_pole[i] = mix (h.elbow_pole[i],
+                               out * .25f - ahead * .69f - rise * .50f,
+                               shift (.54f, .65f) * shift (.93f, .82f));
+      if (cab && !near)
+        h.elbow_pole[i] = mix (h.elbow_pole[i],
+                               -rise + right * (.125f * sign) + forward * .125f,
+                               step (.35f, .54f) * step (.84f, .68f));
       auto knee = forward + right * (.34f * sign);
       if (cab) {
         // Lead with the inside foot. The other heel is the last
         // contact with the ground, until the seat carries the body.
-        const auto cross = near ? step (.48f, .78f) : step (.26f, .66f);
-        const auto sill = position (out * .77f + rise * .31f + ahead * .42f);
-        h.ankle[i] = mix (mix (walking.ankle[i], riding.ankle[i], cross),
-                          sill,
-                          .80f * arc (cross));
+        const auto cross = near ? step (.48f, .78f) : step (.23f, .65f);
+        const auto climb = near ? step (.476f, .679f) : step (.255f, .493f);
+        const auto lead = near ? step (.47f, .75f) : step (.185f, .60f);
+        auto foot = riding.ankle[i];
+        if (passenger) {
+          const auto move = near ? shift (.73f, .966f) : shift (.55f, .81f);
+          foot = board_move (
+            foot,
+            along (outer, span * (1.f - move)) +
+              along (up, .089f * arc (move) * u::m) +
+              along (way, (.02f * (1.f - move) - .06f * arc (move)) * u::m));
+        }
+        // A wide stance would pin the outer boot too far from the
+        // sill. Take up slack with a small step while opening the
+        // door. The inside foot still supports the turn.
+        auto start = walking.ankle[i];
+        if (near) {
+          const auto offset = start.delta_from_zero ();
+          const auto x = quantity_cast<isq::length> (dot (offset, outer));
+          const auto z = quantity_cast<isq::length> (dot (offset, way));
+          const auto stride =
+            along (outer,
+                   std::clamp<meters_t> (x, 1.28f * u::m, 1.404f * u::m) - x) +
+            along (way,
+                   std::clamp<meters_t> (z, -.17f * u::m, .005f * u::m) - z);
+          const auto place = step (.025f, .223f);
+          const auto lift = std::min (.081f * u::m, stride.magnitude () * .53f);
+          start =
+            board_move (start, stride * place + along (up, lift * arc (place)));
+        }
+        const auto swing = foot - start;
+        const meters_t dz = quantity_cast<isq::length> (dot (swing, way));
+        const meters_t dy = quantity_cast<isq::length> (dot (swing, up));
+        h.ankle[i] = board_move (
+          mix (start, foot, cross),
+          along (up, dy * (climb - cross) + .11f * arc (climb) * u::m) +
+            along (way, dz * (lead - cross)));
         knee += rise * (.71f * cross);
         h.foot_pitch[i] = .42f * cross * u::rad;
       } else if (near) {
         const auto plant = step (.085f, .40f);
-        h.ankle[i] = moved (mix (walking.ankle[i], riding.ankle[i], plant),
-                            along (up, .135f * arc (plant) * u::m));
+        h.ankle[i] = board_move (mix (walking.ankle[i], riding.ankle[i], plant),
+                                 along (up, .135f * arc (plant) * u::m));
         h.foot_pitch[i] = -.28f * arc (plant) * u::rad;
       } else {
         const auto swing = step (.29f, .55f) * step (.91f, .64f);
@@ -451,7 +734,10 @@ namespace moppe::game {
         settle);
     }
 
+    if (!cab)
+      load_bars (h, step);
     auto k = pose_holding (h);
+    release_shoulders (k, walking, step (.11f, 0.f) * proportion[one]);
     k.loose_pack = luggage;
     k.full_face_helmet = walking.full_face_helmet;
     k.pack_roll = mix (walking.pack_roll, riding.pack_roll, seated) -
@@ -459,26 +745,44 @@ namespace moppe::game {
     k.pack_lift = mix (walking.pack_lift, riding.pack_lift, seated) +
                   .027f * arc (seated) * u::m;
     k.strap_swing = mix (walking.strap_swing, riding.strap_swing, seated);
+    k.strap_pull = mix (walking.strap_pull, riding.strap_pull, seated);
     k.scarf_pitch = mix (walking.scarf_pitch, riding.scarf_pitch, seated);
     k.scarf_sway = mix (walking.scarf_sway, riding.scarf_sway, seated);
     k.focus = mix (walking.focus, riding.focus, seated);
+    k.eyes_aside = mix (walking.eyes_aside, riding.eyes_aside, release);
+    k.eyes_closed = mix (walking.eyes_closed, riding.eyes_closed, release);
+    k.mouth_open = mix (walking.mouth_open, riding.mouth_open, release);
 
     const auto start = step (.14f, 0.f);
     for (int i = 0; i < 2; ++i) {
       if (riding.hand[i]) {
-        const auto grip = (side == (i ? 1 : -1))
-                            ? (cab ? step (.75f, .95f) : step (.12f, .33f))
-                            : (cab ? step (.52f, .76f) : step (.30f, .53f));
-        k.hand[i] =
-          HandPose { blend (walking.hand[i]
-                              ? walking.hand[i]->fingers
-                              : direction_of (k.wrist[i] - k.elbow[i]),
-                            riding.hand[i]->fingers,
-                            grip),
-                     blend (walking.hand[i] ? walking.hand[i]->knuckles
-                                            : (i ? k.right : -k.right),
-                            riding.hand[i]->knuckles,
-                            grip) };
+        const bool near = side == (i ? 1 : -1);
+        const auto grip =
+          cab ? (near ? step (.01f, .15f)
+                      : (luggage ? step (.23f, .37f) : step (.52f, .76f)))
+              : (near ? step (.12f, .33f) : step (.30f, .53f));
+        const auto goal = h.hand[i].value_or (*riding.hand[i]);
+        k.hand[i] = walking.hand[i];
+        if (grip > 0.f || walking.hand[i]) {
+          k.hand[i] =
+            HandPose { blend (walking.hand[i]
+                                ? walking.hand[i]->fingers
+                                : direction_of (k.wrist[i] - k.elbow[i]),
+                              goal.fingers,
+                              grip),
+                       blend (walking.hand[i] ? walking.hand[i]->knuckles
+                                              : (i ? k.right : -k.right),
+                              goal.knuckles,
+                              grip) };
+          if (cab) {
+            // Let the hand follow the forearm between contacts. The
+            // rim, strap and latch each need their own grip angle.
+            const auto travel = near ? step (.74f, .95f) : step (.54f, .80f);
+            auto& hand = *k.hand[i];
+            const auto forearm = direction_of (k.wrist[i] - k.elbow[i]);
+            hand.fingers = blend (hand.fingers, forearm, .76f * arc (travel));
+          }
+        }
       }
       // Preserve the actual pitch of each sole on uneven ground
       // and the independent crank angles of the two pedals.
@@ -486,17 +790,10 @@ namespace moppe::game {
         auto& dst = (k.*pair)[i];
         dst = mix (mix (dst, (walking.*pair)[i], start),
                    (riding.*pair)[i],
-                   step (.88f, 1.f));
+                   shift (.88f, 1.f));
       }
     }
     return k;
-  }
-
-  AvatarSkeleton BoardingFigure::for_shadow () const {
-    auto result = local;
-    boarding::joints (result,
-                      [&] (position_t& p) { p += origin.delta_from_zero (); });
-    return result;
   }
 
   namespace boarding {
@@ -505,8 +802,10 @@ namespace moppe::game {
              machine == Machine::long_john || machine == Machine::caddy;
     }
 
-    AvatarSkeleton
-    seat (const FleetPoses& fleet, Machine machine, seconds_t time) {
+    AvatarSkeleton seat (const FleetPoses& fleet,
+                         Machine machine,
+                         seconds_t time,
+                         proportion_t dismount_brace) {
       switch (machine) {
       case Machine::mountain_bike:
         return mountain_bike_rider (fleet.mountain_bike);
@@ -514,15 +813,20 @@ namespace moppe::game {
         return long_john_rider (fleet.long_john);
       case Machine::caddy:
         return driver (fleet.caddy);
-      default:
-        return motocross_rider (fleet.bike, time);
+      default: {
+        // Parking clears the machine's brace immediately. On the way
+        // out the walker has inherited it and is still letting go.
+        auto bike = fleet.bike;
+        bike.rider_tension = std::max (bike.rider_tension, dismount_brace);
+        return motocross_rider (bike, time);
+      }
       }
     }
 
     position_t beside (const AvatarSkeleton& k, int side, bool cab) {
       const auto offset = along (k.right, side * (cab ? 1.28f : .52f) * u::m) -
                           along (k.forward, (cab ? .04f : .06f) * u::m);
-      return moved (cab ? position_t {} : k.pelvis, offset);
+      return board_move (cab ? position_t {} : k.pelvis, offset);
     }
 
     // The F key also works several steps away. Let those steps use the
@@ -576,6 +880,27 @@ namespace moppe::game {
         walker.look_aside * (1.f - steer) + yaw * (.33f * arc (aligned));
       walker.look_pitch *= 1.f - w;
     }
+  }
+
+  void cast_rider_shadow (render::Renderer& r,
+                          seconds_t time,
+                          const FleetPoses& fleet,
+                          Machine machine,
+                          const BoardingFigure* transfer) {
+    if (transfer) {
+      figure::cast_shadow (r, transfer->local, transfer->origin, time);
+      if (transfer->helmet)
+        render_bike_helmet (r, *transfer->helmet, transfer->origin, 0);
+      return;
+    }
+    if (!boarding::supported (machine))
+      return;
+    const auto origin = visit (
+      fleet, machine, [] (Machine, const auto& p) { return p.position; });
+    const auto pose = boarding::seat (fleet, machine, time, {});
+    figure::cast_shadow (r, pose, origin, time);
+    if (machine == Machine::bike)
+      render_bike_helmet (r, helmet_on_head (pose), origin, 0);
   }
 
   void BoardingMotion::update (FrameActors& actors,
@@ -636,10 +961,11 @@ namespace moppe::game {
         return p.position;
       });
     const auto time = seconds (static_cast<float> (seconds_into_play (now)));
-    const auto riding = seat (actors.fleet, machine, time);
+    const auto riding = seat (actors.fleet,
+                              machine,
+                              time,
+                              mounting ? proportion_t {} : m_walker->tension);
     const auto gear = machine == Machine::bike ? .68f * u::s : seconds_t {};
-    const auto duration = (cab ? 1.18f : .94f) * u::s;
-    const auto total = duration + gear;
     auto walker = *m_walker;
 
     if (prior != m_machine) {
@@ -668,6 +994,12 @@ namespace moppe::game {
                                    .36f * u::s,
                                    .76f * u::s)
                      : seconds_t {};
+    }
+    const bool passenger = cab && m_side < 0;
+    const auto duration =
+      cab ? (passenger ? across_cab : doorway) : .94f * u::s;
+    const auto total = duration + gear;
+    if (prior != m_machine) {
       m_elapsed = mounting ? seconds_t {} : total + m_approach;
     } else {
       const auto moved = meters_value ((origin - m_origin).magnitude ());
@@ -678,7 +1010,10 @@ namespace moppe::game {
       // Finish stowing the equipment promptly when the player starts
       // running. Let the following steps catch up at a natural cadence.
       const bool stepping = !mounting && m_elapsed < m_approach;
-      auto delta = dt * (1.f + (stepping ? .15f : 1.95f) * hurry);
+      // A quiet doorway transfer takes just over two seconds. Once
+      // the wheels turn, keep the same response as a quick mount.
+      const auto catch_up = cab ? 4.15f : 1.95f;
+      auto delta = dt * (1.f + (stepping ? .15f : catch_up) * hurry);
       if (!mounting && m_return && m_elapsed <= m_return->remaining)
         delta *= scalar_value (m_return->remaining / m_return->duration);
       m_elapsed += mounting ? delta : -delta;
@@ -697,7 +1032,8 @@ namespace moppe::game {
       std::clamp (scalar_value (m_elapsed / (m_approach + total)), 0.f, 1.f) *
       full;
     if (cab)
-      actors.fleet.caddy.door = m_side * door_swing (Gesture { progress });
+      actors.fleet.caddy.door =
+        m_side * door_swing (door_step (progress, passenger));
 
     // Keep the walk small even at 70 km. After pressing the gas, carry
     // the local pose with the accelerating bike, not a trailing arm
@@ -705,13 +1041,13 @@ namespace moppe::game {
     const auto anchor = mounting ? m_origin : origin;
     if (m_return)
       walker = m_return->from;
+    // The approach stores the old step and terrain contacts, not
+    // the breath or pulse at the instant F was pressed.
+    if (riding.body.active)
+      walker.body = riding.body;
     auto footing = ground ? walker_footing (*ground, walker) : Footing {};
     footing.origin = anchor;
-    walker.position -= anchor.delta_from_zero ();
-    if (walker.rod)
-      walker.rod->water -= anchor.delta_from_zero ();
-    if (walker.rope_end)
-      *walker.rope_end -= anchor.delta_from_zero ();
+    walker = local_walker (walker, anchor);
     if (m_approach > seconds_t {}) {
       auto target = beside (riding, m_side, cab);
       auto floor = y_of (walker.position);
@@ -736,8 +1072,8 @@ namespace moppe::game {
         dot (position_value (goal), direction_value (riding.right));
       const auto arc_m = m_side * across < 0.f ? (cab ? 2.71f : 1.19f) : 0.f;
       walker.position =
-        moved (mix (walker.position, goal, ease),
-               along (riding.forward, -arc_m * arc (ease) * u::m));
+        board_move (mix (walker.position, goal, ease),
+                    along (riding.forward, -arc_m * arc (ease) * u::m));
       // The old pivot can pass directly through the reciprocal of
       // the new heading. Unwind both turns about one fixed bearing.
       const auto home = m_return->from.heading;
@@ -765,8 +1101,10 @@ namespace moppe::game {
     const auto pose = pose_boarding (walking, riding, m_side, progress, cab);
     if (shell && progress > proportion_t {})
       shell = helmet_on_head (pose);
-    figure = BoardingFigure { machine, origin, pose,
-                              shell,   m_side, progress >= .48f * full };
+    figure = BoardingFigure {
+      machine, origin, pose,
+      shell,   m_side, door_step (progress, passenger).progress >= .48f * full
+    };
   }
 
   bool BoardingMotion::follow (FrameCameraReading& camera, bool chase) {
@@ -839,7 +1177,7 @@ namespace moppe::game {
     if (displacement (x_of (look), meters_t {}, z_of (look)).magnitude () <
         .1f * u::m)
       return false;
-    camera.position = moved (figure->origin, eye);
+    camera.position = board_move (figure->origin, eye);
     camera.eye_residual = eye_residual (figure->origin, eye, camera.position);
     camera.forward = direction_of (look);
     camera.view = Mat4::look_at (

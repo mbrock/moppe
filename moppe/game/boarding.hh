@@ -5,6 +5,10 @@
 
 #include <optional>
 
+namespace moppe::render {
+  class Renderer;
+}
+
 namespace moppe::game {
   struct WorldGround;
 
@@ -14,6 +18,12 @@ namespace moppe::game {
   AvatarSkeleton mountain_bike_rider (const VehiclePose& bike);
   AvatarSkeleton long_john_rider (const VehiclePose& bike);
   AvatarSkeleton caddy_driver (const CarPose& car);
+
+  // Both pedal bikes share the rhythm of the stroke. Keep the individual
+  // frame, handholds, pedals and resting posture of each machine.
+  void hold_cycle_bars (HoldPose& hold,
+                        const VehiclePose& bike,
+                        const position_t (&grip)[2]);
 
   Mat4 helmet_on_saddle (const VehiclePose& bike);
   Mat4 helmet_on_head (const AvatarSkeleton& k);
@@ -33,9 +43,15 @@ namespace moppe::game {
     std::optional<Mat4> helmet;
     int side;
     bool seated;
-
-    AvatarSkeleton for_shadow () const;
   };
+
+  // The same rider casts through the transfer and while seated,
+  // including when the view is from inside the helmet.
+  void cast_rider_shadow (render::Renderer& r,
+                          seconds_t time,
+                          const FleetPoses& fleet,
+                          Machine machine,
+                          const BoardingFigure* transfer = nullptr);
 
   // Presentation only. Controls and physics change hands on the same
   // tick as before. Both the actor and shadow passes use this reading.

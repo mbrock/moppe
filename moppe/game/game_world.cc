@@ -309,7 +309,10 @@ namespace moppe {
           const std::string_view name (view);
           if (name == "chase" || name == "side" || name == "blades" ||
               name == "profile" || name == "quarter" || name == "face" ||
-              name == "tripod")
+              name == "tripod" || name == "bust" || name == "portrait" ||
+              name == "silhouette" || name == "head-on" ||
+              name == "materials" || name == "pack" || name == "tailoring" ||
+              name == "stance")
             logic ().m_cam_mode = CAM_CHASE;
           else if (name == "front")
             logic ().m_cam_mode = CAM_FRONT;

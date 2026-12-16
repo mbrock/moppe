@@ -6,71 +6,98 @@
 
 #include <moppe/game/figure.hh>
 #include <moppe/game/model_mesh.hh>
+#include <moppe/render/surface_detail.hh>
 
 #include <array>
 
 namespace moppe::game::hiker_model {
-  inline constexpr model_mesh::Mesh body { "hiker", 0u,     18256u,
-                                           0u,      31734u, false };
+  inline constexpr model_mesh::Mesh body {
+    "hiker", 0u, 54884u, 0u, 83572u, true
+  };
 
-  inline constexpr model_mesh::Mesh clothes { "hiker", 0u,    1122u,
-                                              0u,      1942u, false };
-  inline constexpr model_mesh::Mesh harness { "hiker", 1122u, 294u,
-                                              1942u,   552u,  false };
-  inline constexpr model_mesh::Mesh kerchief { "hiker", 1416u, 152u,
-                                               2494u,   292u,  false };
-  inline constexpr model_mesh::Mesh tails { "hiker", 1568u, 112u,
-                                            2786u,   212u,  false };
-  inline constexpr model_mesh::Mesh arms { "hiker", 1680u, 1292u,
-                                           2998u,   2124u, false };
-  inline constexpr model_mesh::Mesh legs { "hiker", 2972u, 920u,
-                                           5122u,   1788u, false };
-  inline constexpr model_mesh::Mesh boots { "hiker", 3892u, 1356u,
-                                            6910u,   2512u, false };
-  inline constexpr model_mesh::Mesh pack { "hiker", 5248u, 1160u,
-                                           9422u,   2180u, false };
-  inline constexpr model_mesh::Mesh tabs { "hiker", 6408u, 60u,
-                                           11602u,  112u,  false };
-  inline constexpr model_mesh::Mesh face { "hiker", 6468u, 1094u,
-                                           11714u,  2052u, false };
-  inline constexpr model_mesh::Mesh eyes { "hiker", 7562u, 96u,
-                                           13766u,  184u,  false };
-  inline constexpr model_mesh::Mesh pupils { "hiker", 7658u, 252u,
-                                             13950u,  480u,  false };
-  inline constexpr model_mesh::Mesh lids { "hiker", 7910u, 308u,
-                                           14430u,  496u,  false };
-  inline constexpr model_mesh::Mesh fingers { "hiker", 8218u, 416u,
-                                              14926u,  792u,  false };
-  inline constexpr model_mesh::Mesh expression { "hiker", 8634u, 72u,
-                                                 15718u,  136u,  false };
-  inline constexpr model_mesh::Mesh jaw { "hiker", 8706u, 890u,
-                                          15854u,  1736u, false };
-  inline constexpr model_mesh::Mesh beard { "hiker", 9596u, 474u,
-                                            17590u,  600u,  false };
-  inline constexpr model_mesh::Mesh moustache { "hiker", 10070u, 72u,
-                                                18190u,  136u,   false };
-  inline constexpr model_mesh::Mesh goatee { "hiker", 10142u, 72u,
-                                             18326u,  140u,   false };
-  inline constexpr model_mesh::Mesh cap { "hiker", 10214u, 818u,
-                                          18466u,  1528u,  false };
-  inline constexpr model_mesh::Mesh crop { "hiker", 11032u, 216u,
-                                           19994u,  408u,   false };
-  inline constexpr model_mesh::Mesh quiff { "hiker", 11248u, 348u,
-                                            20402u,  668u,   false };
-  inline constexpr model_mesh::Mesh bun { "hiker", 11596u, 320u,
-                                          21070u,  612u,   false };
-  inline constexpr model_mesh::Mesh long_hair { "hiker", 11916u, 352u,
-                                                21682u,  668u,   false };
-  inline constexpr model_mesh::Mesh tresses { "hiker", 12268u, 462u,
-                                              22350u,  896u,   false };
-  inline constexpr model_mesh::Mesh frames { "hiker", 12730u, 334u,
-                                             23246u,  640u,   false };
-  inline constexpr model_mesh::Mesh lenses { "hiker", 13064u, 64u,
-                                             23886u,  120u,   false };
-  inline constexpr model_mesh::Mesh skates { "hiker", 13128u, 2100u,
-                                             24006u,  3896u,  false };
-  inline constexpr model_mesh::Mesh skis { "hiker", 15228u, 3028u,
-                                           27902u,  3832u,  false };
+  // Right eye rotation centre in the rest pose. Mirror x for left.
+  inline constexpr meters_t eye_x = 0.026f * u::m;
+  inline constexpr meters_t eye_y = 1.693f * u::m;
+  inline constexpr meters_t eye_z = 0.096f * u::m;
+
+  inline constexpr model_mesh::Mesh clothes { "hiker", 0u,     6772u,
+                                              0u,      11446u, true };
+  inline constexpr model_mesh::Mesh harness { "hiker", 6772u, 3537u,
+                                              11446u,  5772u, true };
+  inline constexpr model_mesh::Mesh kerchief { "hiker", 10309u, 216u,
+                                               17218u,  292u,   true };
+  inline constexpr model_mesh::Mesh tails { "hiker", 10525u, 155u,
+                                            17510u,  212u,   true };
+  inline constexpr model_mesh::Mesh arms { "hiker", 10680u, 3508u,
+                                           17722u,  5932u,  true };
+  inline constexpr model_mesh::Mesh legs { "hiker", 14188u, 2116u,
+                                           23654u,  3324u,  true };
+  inline constexpr model_mesh::Mesh boots { "hiker", 16304u, 1970u,
+                                            26978u,  2920u,  true };
+  inline constexpr model_mesh::Mesh pack { "hiker", 18274u, 7216u,
+                                           29898u,  10936u, true };
+  inline constexpr model_mesh::Mesh tabs { "hiker", 25490u, 450u,
+                                           40834u,  664u,   true };
+  inline constexpr model_mesh::Mesh face { "hiker", 25940u, 2739u,
+                                           41498u,  4476u,  true };
+  inline constexpr model_mesh::Mesh eyes { "hiker", 28679u, 168u,
+                                           45974u,  328u,   true };
+  inline constexpr model_mesh::Mesh pupils { "hiker", 28847u, 448u,
+                                             46302u,  864u,   true };
+  inline constexpr model_mesh::Mesh lids { "hiker", 29295u, 768u,
+                                           47166u,  1352u,  true };
+  inline constexpr model_mesh::Mesh fingers { "hiker", 30063u, 774u,
+                                              48518u,  1368u,  true };
+  inline constexpr model_mesh::Mesh expression { "hiker", 30837u, 348u,
+                                                 49886u,  488u,   true };
+  inline constexpr model_mesh::Mesh jaw { "hiker", 31185u, 4204u,
+                                          50374u,  8304u,  true };
+  inline constexpr model_mesh::Mesh beard { "hiker", 35389u, 4672u,
+                                            58678u,  4506u,  true };
+  inline constexpr model_mesh::Mesh moustache { "hiker", 40061u, 462u,
+                                                63184u,  520u,   true };
+  inline constexpr model_mesh::Mesh goatee { "hiker", 40523u, 134u,
+                                             63704u,  188u,   true };
+  inline constexpr model_mesh::Mesh cap { "hiker", 40657u, 5984u,
+                                          63892u,  7832u,  true };
+  inline constexpr model_mesh::Mesh crop { "hiker", 46641u, 324u,
+                                           71724u,  408u,   true };
+  inline constexpr model_mesh::Mesh quiff { "hiker", 46965u, 506u,
+                                            72132u,  668u,   true };
+  inline constexpr model_mesh::Mesh bun { "hiker", 47471u, 458u,
+                                          72800u,  612u,   true };
+  inline constexpr model_mesh::Mesh long_hair { "hiker", 47929u, 592u,
+                                                73412u,  776u,   true };
+  inline constexpr model_mesh::Mesh tresses { "hiker", 48521u, 623u,
+                                              74188u,  896u,   true };
+  inline constexpr model_mesh::Mesh frames { "hiker", 49144u, 334u,
+                                             75084u,  640u,   true };
+  inline constexpr model_mesh::Mesh lenses { "hiker", 49478u, 64u,
+                                             75724u,  120u,   true };
+  inline constexpr model_mesh::Mesh skates { "hiker", 49542u, 2206u,
+                                             75844u,  3896u,  true };
+  inline constexpr model_mesh::Mesh skis { "hiker", 51748u, 3136u,
+                                           79740u,  3832u,  true };
+  struct Contact {
+    const model_mesh::Mesh *active, *receiver;
+  };
+  inline constexpr std::array<Contact, 15> contacts { {
+    { &harness, &clothes },
+    { &harness, &arms },
+    { &kerchief, &clothes },
+    { &kerchief, &harness },
+    { &beard, &jaw },
+    { &goatee, &jaw },
+    { &moustache, &jaw },
+    { &beard, &face },
+    { &moustache, &face },
+    { &cap, &face },
+    { &crop, &face },
+    { &quiff, &face },
+    { &bun, &face },
+    { &long_hair, &face },
+    { &frames, &face },
+  } };
 
   inline constexpr std::array<figure::Frame, figure::bone_count> rest_frames { {
     // pelvis
@@ -155,15 +182,45 @@ namespace moppe::game::hiker_model {
       { 0.9932f, 0.114f, -0.0257f } },
   } };
 
-  inline constexpr std::array<const char*, 40> palette_names {
-    "button",       "jacket_dark", "jacket",        "skin",      "buckle",
-    "leather",      "strap",       "kerchief_dark", "kerchief",  "ivory",
-    "wool",         "lace",        "ink",           "denim",     "denim_dark",
-    "sole",         "welt",        "pack",          "pack_dark", "bedroll",
-    "bedroll_dark", "nose",        "skin_shadow",   "hair",      "hair_light",
-    "lip",          "freckle",     "glint",         "iris",      "eye",
-    "hair_dark",    "cap_dark",    "cap",           "lens",      "steel",
-    "graphite",     "ice_blue",    "nylon",         "merino",    "carbon",
+  inline constexpr std::array<const char*, 42> palette_names {
+    "button",        "jacket_dark", "jacket",
+    "ink",           "skin",        "buckle",
+    "strap",         "welt",        "leather",
+    "kerchief_dark", "kerchief",    "ivory",
+    "wool",          "lace",        "denim",
+    "denim_dark",    "sole",        "pack",
+    "pack_dark",     "bedroll",     "bedroll_dark",
+    "lip",           "nose",        "skin_shadow",
+    "hair",          "hair_light",  "freckle",
+    "glint",         "iris",        "eye",
+    "stubble",       "hair_dark",   "beard_highlight",
+    "cap_dark",      "cap",         "lens",
+    "steel",         "graphite",    "ice_blue",
+    "nylon",         "merino",      "carbon",
+  };
+
+  inline constexpr std::array<render::SurfaceDetail, 42> surfaces {
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Linen,
+    render::SurfaceDetail::Linen,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Skin,    render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Leather, render::SurfaceDetail::Leather,
+    render::SurfaceDetail::Leather, render::SurfaceDetail::Linen,
+    render::SurfaceDetail::Linen,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Linen,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Twill,   render::SurfaceDetail::Twill,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Canvas,
+    render::SurfaceDetail::Canvas,  render::SurfaceDetail::Canvas,
+    render::SurfaceDetail::Canvas,  render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Skin,    render::SurfaceDetail::Skin,
+    render::SurfaceDetail::Hair,    render::SurfaceDetail::Hair,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Hair,    render::SurfaceDetail::Hair,
+    render::SurfaceDetail::Hair,    render::SurfaceDetail::Twill,
+    render::SurfaceDetail::Twill,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Metal,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Linen,   render::SurfaceDetail::Plain,
   };
 }
 

@@ -1,4 +1,5 @@
 #include <moppe/game/sprites.hh>
+#include <moppe/gfx/signal.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -45,6 +46,128 @@ namespace moppe {
     const render::Texture* soft_disc_texture (render::Renderer& r) {
       static constexpr int soft_disc_key = 0;
       return r.cached_texture (&soft_disc_key, make_soft_disc_texture);
+    }
+
+    void draw_vapour (render::Renderer& renderer,
+                      Vapour kind,
+                      const position_t& source,
+                      const position_t& camera,
+                      direction_t wind,
+                      proportion_t daylight,
+                      seconds_t time) {
+      const auto steam = kind == Vapour::steam;
+      if (steam && (time < seconds_t {} || time > 4.9f * u::s))
+        return;
+      const auto eye = camera - source;
+      const meters_t distance = eye.magnitude ();
+      if (distance > (steam ? 80.f : 420.f) * u::m)
+        return;
+      const auto& v = eye.numerical_value_in (u::m);
+      const auto side = unit_direction (std::hypot (v[0], v[2]) > .001f
+                                          ? normalized (Vec3 (v[2], 0, -v[0]))
+                                          : Vec3 (1, 0, 0));
+      const auto up = unit_direction (Vec3 (0, 1, 0));
+      const auto w = direction_value (wind);
+      const auto across = unit_direction (Vec3 (-w[2], 0, w[0]));
+      const auto day = daylight.numerical_value_in (one);
+      const auto tint =
+        steam ? DisplayColor (
+                  .74f + .24f * day, .69f + .29f * day, .59f + .40f * day)
+              : DisplayColor (
+                  .26f + .40f * day, .29f + .39f * day, .33f + .39f * day);
+      render::DrawState state;
+      state.blend = true;
+      state.depth_write = false;
+      state.cull = false;
+      render::DrawList dl;
+      dl.clear (source);
+      dl.translate (source);
+      dl.state (state);
+      dl.lit (false);
+      dl.fogged (true);
+      dl.set_texture (soft_disc_texture (renderer));
+      dl.begin (render::Prim::Quads);
+
+      // Follow a rising parcel back to its time of emission. Its curls,
+      // width and density travel up the column with it. Separate strands
+      // entrain the breeze at different rates as the plume slows and fans
+      // out. A common drift keeps the strands together at the base.
+      const auto life = (steam ? 2.45f : 5.2f) * u::s;
+      const auto clear = smoothstep (.22f, 1.15f, meters_value (distance));
+      const int strands = steam ? 8 : 4;
+      const int sections = distance > 50.f * u::m ? 14 : 38;
+      for (int i = 0; i < strands; ++i) {
+        const auto phase = hash_lane (i, 801) * PI2 * u::rad;
+        const auto drift = .72f + .55f * hash_lane (i, 802);
+        const auto scale = .69f + .61f * hash_lane (i, 803);
+        const auto velocity = (steam ? 1.88f : .91f) * drift * u::m / u::s;
+        struct Slice {
+          displacement_t at;
+          meters_t radius;
+          proportion_t alpha;
+        };
+        const auto slice = [&] (int j) {
+          const auto t = static_cast<float> (j) / sections;
+          const auto age = t * life;
+          const auto born = time - age;
+          const auto curl =
+            phase + born * ((steam ? 5.6f : 2.7f) * drift * u::rad / u::s);
+          const auto bend = born * (1.7f * u::rad / u::s);
+          const auto swirl =
+            libm::sin (curl + .72f * u::rad * libm::cos (2.31f * curl + phase));
+          const auto rise = velocity * age * (1.f - .435f * t);
+          // A fast roll at the head of the burst spreads the first
+          // vapour out. The last drops leave much narrower filaments.
+          const auto head =
+            steam ? 1.f - smoothstep (.21f, .84f, seconds_value (born)) : 0.f;
+          const auto bloom = head * smoothstep (0.f, .29f, t);
+          const auto spread =
+            (.018f + .21f * t + .25f * t * t + .145f * bloom) * u::m;
+          const auto drifted = (.06f + .27f * t) * u::m / u::s * age;
+          const auto at =
+            along (up, rise) +
+            along (wind,
+                   drifted + spread * (.86f * libm::cos (curl) +
+                                       .33f * libm::cos (bend))) +
+            along (across, spread * (swirl + .47f * libm::sin (bend)));
+          // A short, dense exhalation of steam followed by threads from
+          // the last trickle. Thin in the stretched parts of each curl.
+          const auto soft = .5f + .5f * libm::sin (curl * 1.77f - phase);
+          const auto width =
+            (steam ? .069f + .36f * t + .076f * bloom : .046f + .24f * t) *
+            scale * (.68f + .59f * soft) * u::m;
+          const auto birth = seconds_value (born);
+          const auto jet =
+            steam ? smoothstep (-.02f, .075f, birth) *
+                      (1.f - smoothstep (.22f, 2.45f, birth)) *
+                      (.42f + .58f * (1.f - smoothstep (.21f, .87f, birth)))
+                  : 1.f;
+          const auto density = clear * smoothstep (0.f, .058f, t) *
+                               (1.f - smoothstep (.08f, .99f, t)) *
+                               (.44f + .56f * soft);
+          const auto alpha = (steam ? .136f : .043f) * jet * density;
+          return Slice { at, width, alpha * proportion[one] };
+        };
+        const auto edge = [&] (const Slice& s, int sign) {
+          dl.color (tint, s.alpha);
+          dl.uv (sign > 0 ? 1 : 0, .5f);
+          dl.vertex (s.at + along (side, sign * s.radius));
+        };
+        auto base = slice (0);
+        for (int j = 1; j <= sections; ++j) {
+          const auto top = slice (j);
+          if (base.alpha > proportion_t {} || top.alpha > proportion_t {}) {
+            edge (base, -1);
+            edge (base, 1);
+            edge (top, 1);
+            edge (top, -1);
+          }
+          base = top;
+        }
+      }
+      dl.end ();
+      if (!dl.empty ())
+        renderer.draw_list (dl);
     }
   }
 }

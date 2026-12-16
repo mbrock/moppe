@@ -61,8 +61,8 @@ namespace moppe::game {
           direction_value (bike.render_normal), direction_value (forward))));
         const direction_t up = unit_direction (
           cross (direction_value (forward), direction_value (right)));
-        return Mat4::translation (position_value (bike.position)) *
-               Mat4::basis (direction_value (right),
+        // Keep the frame local for both the skin and its sun caster.
+        return Mat4::basis (direction_value (right),
                             direction_value (up),
                             direction_value (forward)) *
                Mat4::rotation (bike.lean, Vec3 (0, 0, 1)) *
@@ -108,6 +108,7 @@ namespace moppe::game {
         };
 
         HoldPose hold;
+        hold.body = bike.body;
         hold.facing = facing;
         hold.up = up;
         hold.pelvis = position (frame.transform_point (model::saddle) +
@@ -119,7 +120,6 @@ namespace moppe::game {
         hold.sole = facing;
         hold.instep = up;
 
-        hold_handlebars (hold, grip);
         for (int i = 0; i < 2; ++i) {
           const int side = i == 0 ? -1 : 1;
           hold.elbow_pole[i] = direction_value (right) * side -
@@ -132,6 +132,7 @@ namespace moppe::game {
                               direction_value (up) * 0.2f +
                               direction_value (right) * (side * 0.12f);
         }
+        hold_cycle_bars (hold, bike, grip);
         return pose_holding (hold);
       }
     }
@@ -139,10 +140,8 @@ namespace moppe::game {
   using namespace mountain_bike_drawing;
 
   AvatarSkeleton mountain_bike_rider (const VehiclePose& bike) {
-    auto local = bike;
-    local.position = {};
     return mountain_bike_drawing::pose_rider (
-      local, mountain_bike_drawing::bike_frame (local));
+      bike, mountain_bike_drawing::bike_frame (bike));
   }
 
   void render_mountain_bike (render::Renderer& r,
@@ -152,13 +151,17 @@ namespace moppe::game {
                              uint64_t motion_base) {
     const Meshes& m = meshes (r);
     const Mat4 frame = bike_frame (bike);
-    if (rider)
+    if (rider) {
+      dl.push ();
+      dl.translate (bike.position);
       figure::draw (dl, pose_rider (bike, frame), *rider);
+      dl.pop ();
+    }
 
     uint64_t motion_part = motion_base;
     const auto draw_part = [&] (const render::Mesh& mesh,
                                 const Mat4& transform) {
-      r.draw_mesh (mesh, transform, ++motion_part);
+      r.draw_mesh_at (mesh, { transform, bike.position }, ++motion_part);
     };
     const direction_t x_axis = unit_direction (Vec3 (1, 0, 0));
     const Mat4 spin =

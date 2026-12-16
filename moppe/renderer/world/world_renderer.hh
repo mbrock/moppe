@@ -21,7 +21,8 @@ namespace moppe::site {
 }
 
 namespace moppe::nhal::world {
-  class WorldRenderer final : public SurfaceRenderer {
+  class WorldRenderer final : public SurfaceRenderer,
+                              private render::DeformedCaster {
   public:
     WorldRenderer (std::unique_ptr<Device> device,
                    const WorldShaders& shaders,
@@ -115,6 +116,7 @@ namespace moppe::nhal::world {
       return m_frame.trace_enabled ();
     }
     render::TrunkCasters* begin_shadow_casters () override;
+    render::DeformedCaster* deformed_caster (position_t centre) override;
     void end_shadow_casters () override;
     void render_local_shadow (const render::LocalShadowParams& params) override;
 
@@ -166,6 +168,12 @@ namespace moppe::nhal::world {
     float scale_factor () const override;
 
   private:
+    const core::NhalMesh*
+    deforming_indices (std::span<const std::uint16_t> indices);
+    bool silhouette (const render::ShadowSkin& skin) override;
+    void ray_proxy (const render::Mesh& mesh,
+                    const render::MeshTransform& transform) override;
+
     void close_scene ();
     void open_present ();
 

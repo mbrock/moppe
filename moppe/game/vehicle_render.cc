@@ -254,6 +254,55 @@ namespace moppe {
       };
     }
 
+    // The tyres ask for an immediate brace. A winded or startled rider
+    // can still be guarding after they straighten up. Leave the last
+    // fraction of travel to the balance controls in either case.
+    static proportion_t riding_brace (const VehiclePose& bike) {
+      const auto room = 1.f * proportion[one] - bike.rider_tension;
+      return bike.rider_tension +
+             room * (.66f * bike.body.tension.numerical_value_in (one));
+    }
+
+    void hold_cycle_bars (HoldPose& h,
+                          const VehiclePose& bike,
+                          const position_t (&grip)[2]) {
+      h.body = bike.body;
+      if (!h.body.active) {
+        hold_handlebars (h, grip);
+        return;
+      }
+
+      // The bike rocks under the rider as the weight changes foot.
+      // Drive this from the crank, not throttle, so coasting holds
+      // that balance. Keep the sole and instep in the pedal frame.
+      const auto brace = riding_brace (bike).numerical_value_in (one);
+      const auto tired = h.body.fatigue.numerical_value_in (one);
+      const auto breath = scalar_value (breathing_wave (h.body, {}));
+      const auto& ahead = direction_value (h.facing);
+      const auto& up = direction_value (h.instep);
+      const auto side = cross (up, ahead);
+      const auto stroke = libm::sin (bike.crank);
+      const auto turn =
+        std::tanh (1.7f * radians_value (bike.fork) + 1.3f * side[1]);
+      const auto rock = (.021f + .035f * tired) * stroke;
+      h.up = unit_direction (normalized (up + side * (.24f * side[1] + rock)));
+      h.head_up = normalized (up + side * (.61f * side[1] + .30f * rock));
+      h.gaze =
+        normalized (h.gaze - side * (.36f * turn) -
+                    up * (.064f * brace + .075f * tired - .016f * breath));
+      hold_handlebars (h, grip);
+      // The hardtail already asks for a long reach over its top tube.
+      // Fold from that solved angle, not a fixed extra racing pose.
+      const auto room = std::max (radians_t {}, 1.31f * u::rad - h.lean);
+      h.lean += std::min (room, .61f * u::rad) *
+                (.24f * brace + .15f * tired - .035f * breath +
+                 .018f * (1.f - stroke * stroke));
+      for (int i = 0; i < 2; ++i) {
+        const auto outside = i ? turn : -turn;
+        h.elbow_pole[i] += up * (.26f * outside - .39f * brace - .12f * tired);
+      }
+    }
+
     namespace {
       // Lean over the bars and rise on the pegs as the suspension
       // unloads. In a wheelie the rider slides back on the saddle and
@@ -304,14 +353,16 @@ namespace moppe {
           std::max (back, 0.0f * control_signal[one]);
         const blend_weight_t posture =
           std::clamp (
-            4.0f * std::abs (back.numerical_value_in (one)), 0.0f, 1.0f) *
+            2.1f * std::abs (back.numerical_value_in (one)), 0.0f, 1.0f) *
           blend_weight[one];
         const radians_t rearing =
           std::clamp (
             std::asin (std::clamp (facing_vec[1], -1.0f, 1.0f)), 0.0f, 1.3f) *
           u::rad;
+        // The pelvis only rolls back with a pull on the bars. During
+        // a forward correction the arms need that space to fold.
         const radians_t rear =
-          posture.numerical_value_in (one) * 0.85f * rearing;
+          back_only.numerical_value_in (one) * 0.85f * rearing;
         // The fork leads a turn, then the chassis banks even when the
         // bars are nearly straight at speed. In bike coordinates +X
         // points left, so a right turn lifts the +X grip. Keep some
@@ -326,8 +377,10 @@ namespace moppe {
         // the wheelie balance pose in charge as the rider leans back.
         constexpr radians_t tuck = .30f * u::rad;
         constexpr radians_t chin_drop = .14f * u::rad;
-        const proportion_t guard = vehicle.rider_tension * seated;
-        const auto breath = libm::sin (time * (1.87f * u::rad / u::s)) *
+        const proportion_t guard = riding_brace (vehicle) * seated;
+        const auto tired =
+          vehicle.body.fatigue.numerical_value_in (one) * seated;
+        const auto breath = scalar_value (breathing_wave (vehicle.body, time)) *
                             (1.f - .75f * guard.numerical_value_in (one));
         const auto glance = libm::sin (time * (.91f * u::rad / u::s)) *
                             libm::cos (time * (.42f * u::rad / u::s)) *
@@ -335,12 +388,15 @@ namespace moppe {
         const auto twist = .28f * turn * u::rad;
         const auto upright = normalized (up_vec + right_vec * (.34f * bank));
         const auto across = cross (upright, facing_vec);
+        // Nose-up brings the fork towards world up. Counter-rotate
+        // the hips towards that fork, leaving enough reach at vertical.
         const auto forward =
-          facing_vec * libm::cos (rear) + upright * libm::sin (rear);
+          facing_vec * libm::cos (rear) - upright * libm::sin (rear);
         HoldPose hold;
+        hold.body = vehicle.body;
         hold.facing = unit_direction (forward * libm::cos (twist) -
                                       across * libm::sin (twist));
-        hold.up = unit_direction (upright * libm::cos (rear) -
+        hold.up = unit_direction (upright * libm::cos (rear) +
                                   facing_vec * libm::sin (rear));
 
         // Unweight the saddle as both wheels extend over a crest. The
@@ -374,7 +430,8 @@ namespace moppe {
                                 displacement_value (along (up, rise)) -
                                 displacement_value (along (facing, slide)));
         const auto look = (.54f * turn + .071f * glance * seated) * u::rad;
-        const auto dip = gaze_down + .023f * breath * seated * u::rad +
+        const auto dip = gaze_down +
+                         (.023f * breath * seated + .076f * tired) * u::rad +
                          radians_t (chin_drop * guard);
         hold.head_up = normalized (up_vec + right_vec * (.71f * bank));
         const auto horizon = cross (hold.head_up, facing_vec);
@@ -383,15 +440,20 @@ namespace moppe {
         hold.gaze = target * libm::cos (dip) - hold.head_up * libm::sin (dip);
         // Pitch back down in the fork plane. Projecting the forward
         // axis onto the horizon flips the helmet at vertical.
-        if (posture > blend_weight_t {}) {
+        // Keep watching the road through the instant the rider
+        // passes through neutral to catch the falling front wheel.
+        const auto track =
+          std::max (posture.numerical_value_in (one),
+                    smoothstep (.24f, .82f, radians_value (rearing)));
+        if (track > 0.f) {
           const auto pitch = rearing + ahead_down;
           const auto ahead =
             facing_vec * libm::cos (pitch) - up_vec * libm::sin (pitch);
           const auto crown =
             up_vec * libm::cos (pitch) + facing_vec * libm::sin (pitch);
-          const auto w = posture.numerical_value_in (one);
-          hold.gaze = normalized (hold.gaze + (ahead - hold.gaze) * w);
-          hold.head_up = normalized (hold.head_up + (crown - hold.head_up) * w);
+          hold.gaze = normalized (hold.gaze + (ahead - hold.gaze) * track);
+          hold.head_up =
+            normalized (hold.head_up + (crown - hold.head_up) * track);
         }
         hold.sole = unit_direction (facing_vec);
         hold.instep = unit_direction (up_vec);
@@ -399,7 +461,7 @@ namespace moppe {
         const auto crouch =
           radians_t (tuck * guard) +
           ((.38f + .024f * breath) * seated + .13f * turn * turn +
-           .26f * lift.numerical_value_in (one) +
+           .090f * tired + .26f * lift.numerical_value_in (one) +
            .19f * seated * impact.numerical_value_in (one)) *
             u::rad;
         hold_handlebars (hold,
@@ -411,11 +473,13 @@ namespace moppe {
           // Lift the outside elbow, tuck the knee against the tank,
           // and open the inside leg. Hands and boots stay planted.
           const auto outside = turn * side;
+          // Pull the elbows back as the chest folds. A downward
+          // pole can pass through the arm axis near full steering lock.
           hold.elbow_pole[i] =
             right_vec * side +
-            up_vec *
-              (-.34f + .38f * outside - .85f * guard.numerical_value_in (one)) -
-            facing_vec * .53f;
+            up_vec * (-.14f + .55f * outside -
+                      .45f * guard.numerical_value_in (one) - .17f * tired) -
+            facing_vec * (1.86f + 1.15f * guard.numerical_value_in (one));
           hold.ankle[i] =
             position (position_value (peg[i]) +
                       displacement_value (along (up, ankle_rise)) -
