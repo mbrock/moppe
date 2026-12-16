@@ -366,6 +366,24 @@ MOPPE_TEST (the_lens_only_leans_around_a_blocked_subject_with_a_clear_sweep) {
                meters_t {});
 }
 
+MOPPE_TEST (portrait_mushroom_names_stay_inside_the_frame) {
+  test::RecordingRenderer renderer;
+  game::Hud hud;
+  hud.load (renderer);
+  for (const auto w : { 360.f, 390.f, 432.f }) {
+    for (const auto fraction : { .47f, .5f, .53f }) {
+      const auto x = w * fraction * u::pt;
+      const auto y = 517.f * u::pt;
+      const auto note = hud.callout (
+        x, y, w * u::pt, 768.f * u::pt, "Funnel chanterelle", "", true);
+      MOPPE_CHECK (note.x == x && note.y == y);
+      MOPPE_CHECK (note.label[0] > 4.f * u::pt);
+      MOPPE_CHECK (note.label[2] < (w - 4.f) * u::pt);
+      MOPPE_CHECK (note.em >= 13.f * u::pt);
+    }
+  }
+}
+
 MOPPE_TEST (portrait_directions_leave_the_fingerpost_in_view) {
   using namespace game;
   test::RecordingRenderer renderer;
