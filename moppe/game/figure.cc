@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace moppe::game::figure {
@@ -964,10 +965,98 @@ namespace moppe::game::figure {
         }
       }
 
-      void bend (displacement_t bind,
-                 direction_t source,
-                 Vec3& out,
-                 Vec3& normal) const {
+      // Pitch the free lengths about the tie until the first lock
+      // settles onto the actual canvas. Only the yoke is a support.
+      // Let a strong wind lift the locks away from the folds.
+      void drape (const AvatarSkeleton& k,
+                  Cloth::Surface cape,
+                  std::span<const Vertex> verts) {
+        if (cape.offsets.empty () || k.full_face_helmet)
+          return;
+        const auto up = direction_value (k.chest_up);
+        const auto face = direction_value (k.chest_forward);
+        const auto axis = cross (up, face);
+        const auto local = [&] (displacement_t p) {
+          const auto v = displacement_value (p - centre[0]);
+          return displacement (
+            Vec3 (dot (v, axis), dot (v, up), dot (v, face)));
+        };
+        constexpr int width = Cloth::columns;
+        constexpr int rows = 5;
+        std::array<displacement_t, rows * width> lid;
+        for (std::size_t i = 0; i < lid.size (); ++i)
+          lid[i] = local (cape.offsets[i]);
+        const auto wind = meters_value (k.hair_trail.magnitude ());
+        radians_t tilt =
+          -.132f * (1.f - smoothstep (.115f, .245f, wind)) * u::rad;
+        bool covered = false;
+        constexpr auto& locks = hiker_model::tresses;
+        for (const auto& v :
+             verts.subspan (locks.first_vertex, locks.vertex_count)) {
+          // The forward-facing underside of a lock wraps the lid.
+          // Skip the tied roots and the top of each section.
+          if (v.position[1] > 1.661f || v.normal[2] < .28f)
+            continue;
+          const auto [p, n] = bend (displacement (vec (v.position)),
+                                    unit_direction (vec (v.normal)));
+          if (dot (direction_value (n), up) > .72f)
+            continue;
+          const auto q = displacement_value (local (p));
+          if (q[2] > -.065f)
+            continue;
+          const auto trace = [&] (const auto& a, const auto& b, const auto& c) {
+            const auto e = b - a, f = c - a, m = q - a;
+            const auto area = e[0] * f[2] - f[0] * e[2];
+            if (std::abs (area) < 1e-8f)
+              return;
+            const auto s = (m[0] * f[2] - f[0] * m[2]) / area;
+            const auto t = (e[0] * m[2] - m[0] * e[2]) / area;
+            if (s < 0.f || t < 0.f || s + t > 1.f)
+              return;
+            // Rate of change of the height gap under a rotation
+            // around the tie. Account for the slope of this fold.
+            const auto slope = (e[0] * f[1] - e[1] * f[0]) / area;
+            const auto arm = (-q[2] - slope * q[1]) * u::m;
+            if (arm < .045f * u::m)
+              return;
+            const auto gap = (m[1] - s * e[1] - t * f[1]) * u::m;
+            covered = true;
+            tilt = std::max (
+              tilt, scalar_value ((.0015f * u::m - gap) / arm) * u::rad);
+          };
+          for (int row = 0; row < rows - 1; ++row)
+            for (int col = 0; col < width - 1; ++col) {
+              const auto j = row * width + col;
+              const auto& a = displacement_value (lid[j]);
+              const auto& b = displacement_value (lid[j + 1]);
+              const auto& c = displacement_value (lid[j + width]);
+              const auto& d = displacement_value (lid[j + width + 1]);
+              if ((a[0] > q[0] && c[0] > q[0] && b[0] > q[0] && d[0] > q[0]) ||
+                  (a[0] < q[0] && c[0] < q[0] && b[0] < q[0] && d[0] < q[0]))
+                continue;
+              trace (a, b, c);
+              trace (b, c, d);
+            }
+        }
+        if (!covered)
+          return;
+        tilt = std::min (.12f * u::rad, tilt);
+        const auto s = libm::sin (tilt), c = libm::cos (tilt);
+        const auto turn = [&] (const auto& p) {
+          return p + cross (axis, p) * s +
+                 cross (axis, cross (axis, p)) * (1.f - c);
+        };
+        for (int i = 0; i <= sections; ++i) {
+          centre[i] =
+            centre[0] +
+            displacement (turn (displacement_value (centre[i] - centre[0])));
+          right[i] = unit_direction (turn (direction_value (right[i])));
+          forward[i] = unit_direction (turn (direction_value (forward[i])));
+        }
+      }
+
+      std::pair<displacement_t, direction_t> bend (displacement_t bind,
+                                                   direction_t source) const {
         const auto& p = displacement_value (bind);
         const auto& n = direction_value (source);
         const auto t = std::clamp ((1.739f - p[1]) / .35f, 0.f, 1.f);
@@ -982,8 +1071,8 @@ namespace moppe::game::figure {
         const auto axis =
           a + (displacement_value (centre[i + 1]) - a) * (u - i);
         const auto bunch = 1.f - .31f * t * saturation.numerical_value_in (one);
-        out = axis + (x * p[0] + z * (p[2] + .094f)) * bunch;
-        normal = x * n[0] + cross (z, x) * n[1] + z * n[2];
+        return { displacement (axis + (x * p[0] + z * (p[2] + .094f)) * bunch),
+                 unit_direction (x * n[0] + cross (z, x) * n[1] + z * n[2]) };
       }
     };
 
@@ -1211,6 +1300,7 @@ namespace moppe::game::figure {
                  const auto& parts,
                  blend_weight_t blink,
                  seconds_t time,
+                 const Cloth* cloak,
                  auto&& emit) {
       namespace model = hiker_model;
       const auto verts = cut_for (look.physique);
@@ -1305,8 +1395,11 @@ namespace moppe::game::figure {
         std::optional<HairCurve> locks;
         if (part == &model::tresses &&
             (look.hairstyle == HairStyle::Long ||
-             k.hair_trail.magnitude () > meters_t {}))
-          locks.emplace (k, time, look.cloak != Cloak::None);
+             k.hair_trail.magnitude () > meters_t {})) {
+          locks.emplace (k, time, cloak != nullptr);
+          if (cloak)
+            locks->drape (k, cloak->surface (), verts);
+        }
         blend_weight_t weight {};
         if (part == &model::lids)
           weight = blink;
@@ -1395,7 +1488,10 @@ namespace moppe::game::figure {
             point *= 1.0f / total;
           }
           if (locks) {
-            locks->bend (displacement (p), unit_direction (n), point, normal);
+            const auto [at, axis] =
+              locks->bend (displacement (p), unit_direction (n));
+            point = displacement_value (at);
+            normal = direction_value (axis);
           } else if (part == &model::clothes && p[1] < 1.16f) {
             if (moving_hem)
               loose_edge (point,
@@ -1443,6 +1539,7 @@ namespace moppe::game::figure {
             pieces ({}, false, true, false, false, false, true),
             k.eyes_closed,
             {},
+            nullptr,
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
               points[i] = position_value (k.pelvis) + p;
               normals[i] = n;
@@ -1682,6 +1779,7 @@ namespace moppe::game::figure {
               visible,
               std::max (eye_blink (time, k.body.fatigue), k.eyes_closed),
               time,
+              cloak,
               [&] (std::size_t i, const Vec3& p, const Vec3&) {
                 xyz[i] = { p[0], p[1], p[2] };
               });
@@ -1790,7 +1888,7 @@ namespace moppe::game::figure {
     const AvatarCustomization standard {};
     const auto& style = active_avatar ? *active_avatar : standard;
     AvatarSkeleton k = pose;
-    apply_garments (
+    const auto* cloak = apply_garments (
       dl, k, style, id, active_headless, stream ? stream->m_detail : nullptr);
     const auto base_colours = colours ();
     const auto names = colour_names ();
@@ -1903,6 +2001,7 @@ namespace moppe::game::figure {
             visible,
             std::max (eye_blink (time, k.body.fatigue), k.eyes_closed),
             time,
+            cloak,
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
               const auto id = ids[i];
               const auto& patch = mesh.detail[i];

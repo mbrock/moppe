@@ -232,19 +232,20 @@ namespace moppe::game::figure {
     return cloak ? &cloth : nullptr;
   }
 
-  void apply_garments (render::DrawList& dl,
-                       AvatarSkeleton& k,
-                       const AvatarCustomization& style,
-                       std::uint64_t id,
-                       bool headless,
-                       const render::Texture* atlas) {
+  const Cloth* apply_garments (render::DrawList& dl,
+                               AvatarSkeleton& k,
+                               const AvatarCustomization& style,
+                               std::uint64_t id,
+                               bool headless,
+                               const render::Texture* atlas) {
     if (!garments)
-      return;
+      return nullptr;
     const auto origin =
       position (position_value (dl.origin ()) +
                 dl.matrix ().transform_point (Vec3 (0, 0, 0)));
     const auto* cloak = fit_garments (k, style, origin, id);
     if (cloak && !headless)
       cloak->draw (dl, dye (style.cloak), atlas, &k);
+    return cloak;
   }
 }

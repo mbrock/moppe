@@ -19,6 +19,7 @@ namespace moppe::render {
 namespace moppe::game {
   struct AvatarCustomization;
   struct ClothCollider;
+  class Cloth;
 }
 
 namespace moppe::game::figure {
@@ -37,12 +38,13 @@ namespace moppe::game::figure {
     const ScopedSeat* m_previous;
   };
 
-  void apply_garments (render::DrawList& dl,
-                       AvatarSkeleton& k,
-                       const AvatarCustomization& style,
-                       std::uint64_t id,
-                       bool headless,
-                       const render::Texture* atlas = nullptr);
+  // The deployed cloak is borrowed until this wearer's next step.
+  const Cloth* apply_garments (render::DrawList& dl,
+                               AvatarSkeleton& k,
+                               const AvatarCustomization& style,
+                               std::uint64_t id,
+                               bool headless,
+                               const render::Texture* atlas = nullptr);
 
   // The hiker, modelled and rigged in models/hiker.blend and exported by
   // tools/figure/export.py to compressed Arrow bundles under
