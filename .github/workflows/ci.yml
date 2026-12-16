@@ -3,6 +3,7 @@ name: Tests and world determinism
 on:
   push:
     # The release workflow runs these same checks on version tags.
+    branches: ["**"]
     tags-ignore: ["v*"]
   workflow_call:
   pull_request:
