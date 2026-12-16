@@ -21,7 +21,7 @@ namespace moppe::nhal::world {
   }
 
   WorldRenderer::~WorldRenderer () {
-    m_frame.device ().wait_idle ();
+    finish_frames ();
     clear_cached_resources ();
   }
 
@@ -514,7 +514,7 @@ namespace moppe::nhal::world {
 }
 
 namespace moppe::nhal {
-  std::unique_ptr<render::Renderer> create_renderer (
+  std::unique_ptr<SurfaceRenderer> create_renderer (
     std::unique_ptr<Device> device, const WorldShaders& shaders, float scale) {
     Device& gpu = *device;
     gpu.begin_pipeline_batch ();

@@ -1,4 +1,4 @@
-#include <atelier/flight/frames.hh>
+#include <moppe/renderer/core/frames.hh>
 
 #include <nxtrt/game.hpp>
 
@@ -11,9 +11,9 @@
 namespace moppe::flight {
   namespace {
     using Rule = nxtrt::bthread<Event>;
-    using Point = nxtrt::sync_spec<Event>;
+    using Sync = nxtrt::sync_spec<Event>;
 
-    // One host subscription and at most one fence watch per allocator.
+    // One host subscription feeds both the pacer and the recorder.
     // The host samples the native timeline between deck turns. A completed
     // value persists even if a rule has not armed its watch yet. Cancelling
     // an observation has no effect on work already submitted to the GPU.
@@ -21,7 +21,7 @@ namespace moppe::flight {
     public:
       explicit FrameWand (std::uint32_t slots) : m_watches (slots + 1) {}
 
-      nxtrt::task<Event> next_tick () {
+      nxtrt::task<Event> next_input () {
         co_return co_await prepare_watch (0, {});
       }
 
@@ -46,6 +46,12 @@ namespace moppe::flight {
         m_completed = completed;
         m_input = input;
         wave (deck);
+      }
+
+      // Reading queue progress is only supported between leases.
+      // Let the submission finish before taking the next sample.
+      void recorded (nxtrt::deck& deck, Frame frame) {
+        update (deck, m_completed, Event { Kind::recorded, frame });
       }
 
     private:
@@ -105,25 +111,32 @@ namespace moppe::flight {
       std::optional<Event> m_input;
     };
 
-    // A window offer grants one attempt. While the ring is full another
-    // update (including quit or a resize) can supersede it. Winning acquire
-    // interrupts the outstanding input subscription until the lease ends.
-    Rule pace (FrameWand& wand) {
-      bool offered = false;
+    // The host sends a window offer or returns a recording, never both.
+    // Keep a single input subscription across the lease. Cancelling and
+    // rearming it at every acquire would unwind a C++ exception per frame.
+    Rule listen (FrameWand& wand) {
       for (;;) {
-        const Event e = co_yield Point {
-          .wait = [] (Event e) { return e.kind == Kind::acquire; },
-          .halt =
-            [offered] (Event e) { return !offered && e.kind == Kind::acquire; },
-          .exec = wand.next_tick ()
-        };
+        const Event e = co_yield Sync { .exec = wand.next_input () };
         if (e.kind == Kind::quit)
           co_return;
+      }
+    }
+
+    // One offer grants one attempt. A newer offer can supersede it while
+    // the ring is full. A bare resize withdraws permission to acquire.
+    Rule pace () {
+      bool offered = false;
+      for (;;) {
+        const Event e = co_yield Sync {
+          .wait =
+            [] (Event e) {
+              return e.kind == Kind::tick || e.kind == Kind::resize ||
+                     e.kind == Kind::acquire;
+            },
+          .halt =
+            [offered] (Event e) { return !offered && e.kind == Kind::acquire; }
+        };
         offered = e.kind == Kind::tick;
-        if (!offered)
-          co_yield Point { .wait = [] (Event e) {
-            return e.kind == Kind::submitted || e.kind == Kind::missed;
-          } };
       }
     }
 
@@ -132,21 +145,20 @@ namespace moppe::flight {
     Rule surface (Target& target, Counts& counts) {
       Window size;
       for (;;) {
-        const Event e =
-          co_yield Point { .wait =
-                             [] (Event e) {
-                               return e.kind == Kind::tick ||
-                                      e.kind == Kind::quit ||
-                                      e.kind == Kind::acquire;
-                             },
-                           .halt =
-                             [&size] (Event e) {
-                               return (!size.width || !size.height) &&
-                                      e.kind == Kind::acquire;
-                             } };
+        const Event e = co_yield Sync {
+          .wait =
+            [] (Event e) {
+              return e.kind == Kind::tick || e.kind == Kind::resize ||
+                     e.kind == Kind::quit || e.kind == Kind::acquire;
+            },
+          .halt =
+            [&size] (Event e) {
+              return (!size.width || !size.height) && e.kind == Kind::acquire;
+            }
+        };
         if (e.kind == Kind::quit)
           co_return;
-        if (e.kind == Kind::tick) {
+        if (e.kind == Kind::tick || e.kind == Kind::resize) {
           if (size.width != e.window.width || size.height != e.window.height) {
             size = e.window;
             if (size.width && size.height)
@@ -166,7 +178,7 @@ namespace moppe::flight {
           continue;
         }
         co_yield Event { Kind::acquired, e.frame };
-        co_yield Point { .wait = [] (Event e) {
+        co_yield Sync { .wait = [] (Event e) {
           return e.kind == Kind::present;
         } };
         target.present ();
@@ -175,24 +187,30 @@ namespace moppe::flight {
       }
     }
 
-    Rule draw (Target& target) {
+    Rule draw (Target& target, std::optional<Frame>& lease) {
       for (;;) {
         const auto queue = target.progress ();
         const Frame frame { queue.submitted + 1, queue.next_slot };
-        Point request;
+        Sync request;
         request.post.push_back ({ Kind::acquire, frame });
         request.wait = [] (Event e) { return e.kind == Kind::quit; };
         const Event e = co_yield std::move (request);
         if (e.kind == Kind::quit)
           co_return;
-        const Event reply = co_yield Point { .wait = [] (Event e) {
+        const Event reply = co_yield Sync { .wait = [] (Event e) {
           return e.kind == Kind::acquired || e.kind == Kind::missed;
         } };
         if (reply.kind == Kind::missed)
           continue;
-        target.record (frame);
+        lease = frame;
+        const Event done = co_yield Sync { .wait = [] (Event e) {
+          return e.kind == Kind::recorded;
+        } };
+        if (done.kind != Kind::recorded || done.frame != frame)
+          throw std::logic_error ("Lost the acquired frame");
+        lease.reset ();
         co_yield Event { Kind::present, frame };
-        co_yield Point { .wait = [] (Event e) {
+        co_yield Sync { .wait = [] (Event e) {
           return e.kind == Kind::submitted;
         } };
       }
@@ -202,15 +220,15 @@ namespace moppe::flight {
     // failed acquisition or another slot's completion cannot unlock it.
     Rule protect (Target& target, FrameWand& wand, std::uint32_t slot) {
       for (;;) {
-        const Event use = co_yield Point { .wait = [slot] (Event e) {
+        const Event use = co_yield Sync { .wait = [slot] (Event e) {
           return e.kind == Kind::submitted && e.frame.slot == slot;
         } };
-        co_yield Point { .halt =
-                           [slot] (Event e) {
-                             return e.kind == Kind::acquire &&
-                                    e.frame.slot == slot;
-                           },
-                         .exec = wand.completion (use.frame) };
+        co_yield Sync { .halt =
+                          [slot] (Event e) {
+                            return e.kind == Kind::acquire &&
+                                   e.frame.slot == slot;
+                          },
+                        .exec = wand.completion (use.frame) };
         target.retire (use.frame);
       }
     }
@@ -224,20 +242,20 @@ namespace moppe::flight {
         // posted until we have acknowledged the whole preceding prefix,
         // even when a ring wrap puts the newest slot first in the roster.
         const auto next = counts.retired + 1;
-        const Event e = co_yield Point { .wait =
-                                           [] (Event e) {
-                                             return e.kind == Kind::tick ||
-                                                    e.kind == Kind::submitted ||
-                                                    e.kind == Kind::retired;
-                                           },
-                                         .halt =
-                                           [=] (Event e) {
-                                             if (e.kind == Kind::retired)
-                                               return e.frame.serial != next;
-                                             return e.kind == Kind::acquire &&
-                                                    limit < slots &&
-                                                    busy >= limit;
-                                           } };
+        const Event e = co_yield Sync { .wait =
+                                          [] (Event e) {
+                                            return e.kind == Kind::tick ||
+                                                   e.kind == Kind::submitted ||
+                                                   e.kind == Kind::retired;
+                                          },
+                                        .halt =
+                                          [=] (Event e) {
+                                            if (e.kind == Kind::retired)
+                                              return e.frame.serial != next;
+                                            return e.kind == Kind::acquire &&
+                                                   limit < slots &&
+                                                   busy >= limit;
+                                          } };
         if (e.kind == Kind::tick)
           limit = e.window.limit;
         else if (e.kind == Kind::submitted)
@@ -254,7 +272,7 @@ namespace moppe::flight {
     Rule observe (Observer sink) {
       for (;;) {
         const auto e =
-          co_yield Point { .wait = [] (const Event&) { return true; } };
+          co_yield Sync { .wait = [] (const Event&) { return true; } };
         sink (e);
       }
     }
@@ -262,16 +280,18 @@ namespace moppe::flight {
     nxtrt::task<void> play (Target& target,
                             FrameWand& wand,
                             Counts& counts,
+                            std::optional<Frame>& lease,
                             std::uint32_t slots,
                             Observer observer) {
       nxtrt::game<Event> game;
       // Retire old work before applying new input, then admit a frame.
       for (std::uint32_t i = 0; i < slots; ++i)
         game.add (protect (target, wand, i), 2);
-      game.add (pace (wand), 1);
+      game.add (listen (wand), 1);
+      game.add (pace ());
       game.add (surface (target, counts));
       game.add (budget (slots, counts));
-      game.add (draw (target));
+      game.add (draw (target, lease));
       if (observer)
         game.add (observe (std::move (observer)));
       return game.run ();
@@ -282,6 +302,7 @@ namespace moppe::flight {
     Target& target;
     std::uint32_t slots;
     Counts counts;
+    std::optional<Frame> lease;
     FrameWand wand;
     nxtrt::deck deck;
     nxtrt::root_task<void> root;
@@ -291,13 +312,23 @@ namespace moppe::flight {
     Run (Target& t, std::uint32_t n, Observer observer)
         : target (t), slots (n), wand (slots), deck (&wand),
           root (deck, [this, sink = std::move (observer)] () mutable {
-            return play (target, wand, counts, slots, std::move (sink));
+            return play (target, wand, counts, lease, slots, std::move (sink));
           }) {
       if (!slots || target.progress ().submitted)
         throw std::logic_error ("Flight needs a fresh frame ring");
       root.start ();
       deck.run_until_idle ();
       check_running ();
+    }
+
+    nhal::FrameProgress between_frames () const {
+      if (closed || lease)
+        throw std::logic_error ("Frame ring closed or already recording");
+      const auto queue = target.progress ();
+      if (queue.submitted != counts.submitted ||
+          queue.completed > queue.submitted || queue.next_slot >= slots)
+        throw std::logic_error ("Flight lost ownership of the queue");
+      return queue;
     }
 
     void check_running () {
@@ -320,14 +351,22 @@ namespace moppe::flight {
 
   Frames::~Frames () = default;
 
-  bool Frames::pump (Window window) {
+  void Frames::resize (std::uint32_t width, std::uint32_t height) {
     Run& r = *m_run;
-    if (r.closed || !window.limit || window.limit > r.slots)
+    const auto queue = r.between_frames ();
+    r.pending.reset ();
+    r.wand.update (r.deck,
+                   queue.completed,
+                   Event { Kind::resize, {}, { width, height, r.slots } });
+    r.deck.run_until_idle ();
+    r.check_running ();
+  }
+
+  std::optional<Frame> Frames::acquire (Window window) {
+    Run& r = *m_run;
+    if (!window.limit || window.limit > r.slots)
       throw std::invalid_argument ("Invalid flight frame offer");
-    const auto queue = r.target.progress ();
-    if (queue.submitted != r.counts.submitted ||
-        queue.completed > queue.submitted || queue.next_slot >= r.slots)
-      throw std::logic_error ("Flight lost ownership of the queue");
+    const auto queue = r.between_frames ();
     const auto misses = r.counts.misses;
     // Keep an identical offer live across polls. Its request and exec
     // remain parked until new input or an actual completion wakes them.
@@ -337,15 +376,25 @@ namespace moppe::flight {
     r.wand.update (r.deck, queue.completed, input);
     r.deck.run_until_idle ();
     r.check_running ();
-    const bool submitted = r.counts.submitted > queue.submitted;
-    if (submitted || misses != r.counts.misses) {
+    if (r.lease || misses != r.counts.misses) {
       r.pending.reset ();
-      return submitted;
+      return r.lease;
     }
     r.pending = window;
     if (window.width && window.height)
       ++r.counts.deferred;
-    return false;
+    return {};
+  }
+
+  void Frames::present (Frame frame) {
+    Run& r = *m_run;
+    if (r.lease != frame)
+      throw std::logic_error ("Unmatched frame submission");
+    r.wand.recorded (r.deck, frame);
+    r.deck.run_until_idle ();
+    r.check_running ();
+    if (r.lease || r.counts.submitted != frame.serial)
+      throw std::logic_error ("Frame was not submitted");
   }
 
   std::optional<Frame> Frames::waiting_for () const {
@@ -357,6 +406,8 @@ namespace moppe::flight {
 
   void Frames::finish () {
     Run& r = *m_run;
+    if (r.lease)
+      throw std::logic_error ("Cannot close a recording frame");
     if (std::exchange (r.closed, true))
       return;
     r.wand.update (

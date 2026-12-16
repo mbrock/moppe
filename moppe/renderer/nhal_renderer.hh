@@ -36,9 +36,16 @@ namespace moppe::nhal {
   // Their WGSL, embedded in the binary at build time.
   const WorldShaders& world_shaders_webgpu ();
 
+  // Hosts drive the surface. The game itself only sees render::Renderer.
+  class SurfaceRenderer : public render::Renderer {
+  public:
+    virtual void resize_surface (std::uint32_t width, std::uint32_t height) = 0;
+    virtual void finish_frames () = 0;
+  };
+
   // A renderer drawing into the device's surface. `scale` is the
   // surface's pixels per point, which the HUD and the game's layout use.
-  std::unique_ptr<render::Renderer> create_renderer (
+  std::unique_ptr<SurfaceRenderer> create_renderer (
     std::unique_ptr<Device> device, const WorldShaders& shaders, float scale);
 }
 

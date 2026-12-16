@@ -382,8 +382,21 @@ namespace moppe::platform {
 #endif
       }
 
+      // A normal quit validates retirement before returning to main.
+      // If a frame threw, only drain actual GPU work during unwinding.
+      void finish () {
+        m_renderer->finish_frames ();
+        m_device = nullptr;
+      }
+
       ~Host () {
-        m_device->wait_idle ();
+        if (m_device) {
+          try {
+            m_device->wait_idle ();
+          } catch (const std::exception& e) {
+            std::cerr << "moppe: GPU drain: " << e.what () << '\n';
+          }
+        }
         touched_game = nullptr;
         active_window = nullptr;
       }
@@ -508,7 +521,7 @@ namespace moppe::platform {
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
           if (event.window.data1 <= 0 || event.window.data2 <= 0)
             break;
-          m_device->resize_surface (
+          m_renderer->resize_surface (
             std::uint32_t (std::max<long> (
               1, std::lround (event.window.data1 * m_oversample))),
             std::uint32_t (std::max<long> (
@@ -624,7 +637,7 @@ namespace moppe::platform {
       Game& m_game;
       SDL_Window* m_window = nullptr;
       nhal::Device* m_device = nullptr;
-      render::Renderer* m_renderer = nullptr;
+      nhal::SurfaceRenderer* m_renderer = nullptr;
       float m_oversample = 1.0f;
       Pad m_pad;
       Held m_held;
@@ -681,6 +694,7 @@ namespace moppe::platform {
     Host host (game, config);
     while (!quitting)
       host.turn ();
+    host.finish ();
     return 0;
   }
 #endif

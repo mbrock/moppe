@@ -199,7 +199,8 @@ namespace moppe::nhal::core {
 
   void CapturePass::end_device_frame () {
     Device& device = m_frame.device ();
-    if (!m_screenshot.empty () || m_frame_sink) {
+    const bool capturing = !m_screenshot.empty () || m_frame_sink;
+    if (capturing) {
       const render::Viewport view = m_frame.viewport_pixels ();
       const CaptureRegion region { view.x, view.y, view.width, view.height };
       device.capture_region (
@@ -231,12 +232,10 @@ namespace moppe::nhal::core {
         });
       m_screenshot.clear ();
       m_frame_sink = nullptr;
-      // Hosts may quit straight after the frame they asked to capture, so
-      // the readback completes here rather than next frame.
-      device.end_frame ();
-      device.wait_idle ();
-    } else {
-      device.end_frame ();
     }
+    m_frame.queue ().end ();
+    // A capture host may exit immediately after the requested frame.
+    if (capturing)
+      device.wait_idle ();
   }
 }

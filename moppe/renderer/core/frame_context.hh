@@ -4,6 +4,7 @@
 #ifndef MOPPE_RENDERER_CORE_FRAME_CONTEXT_HH
 #define MOPPE_RENDERER_CORE_FRAME_CONTEXT_HH
 
+#include <moppe/renderer/core/frame_queue.hh>
 #include <moppe/renderer/core/scene_size.hh>
 
 #include <array>
@@ -27,6 +28,9 @@ namespace moppe::nhal::core {
                   const WorldShaders& shaders,
                   float scale);
 
+    FrameQueue& queue () {
+      return m_queue;
+    }
     Device& device () {
       return *m_device;
     }
@@ -243,6 +247,7 @@ namespace moppe::nhal::core {
                              std::uint32_t scene_height);
 
     std::shared_ptr<Device> m_device;
+    FrameQueue m_queue;
     const WorldShaders& m_shaders;
     DisplayScale m_scale;
     aspect_ratio_t m_aspect_limit {};

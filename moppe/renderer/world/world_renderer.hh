@@ -16,12 +16,18 @@
 #include <moppe/renderer/world/water_pass.hh>
 
 namespace moppe::nhal::world {
-  class WorldRenderer final : public render::Renderer {
+  class WorldRenderer final : public SurfaceRenderer {
   public:
     WorldRenderer (std::unique_ptr<Device> device,
                    const WorldShaders& shaders,
                    float scale);
     ~WorldRenderer () override;
+    void resize_surface (std::uint32_t w, std::uint32_t h) override {
+      m_frame.queue ().resize_surface (w, h);
+    }
+    void finish_frames () override {
+      m_frame.queue ().finish ();
+    }
 
     // -- resources --------------------------------------------------------
 

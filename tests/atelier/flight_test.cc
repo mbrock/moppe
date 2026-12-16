@@ -1,4 +1,4 @@
-#include <atelier/flight/frames.hh>
+#include <moppe/renderer/core/frames.hh>
 
 #include <moppe/nhal/table.hh>
 #include <nxtrt/buffer-group.hpp>
@@ -50,7 +50,16 @@ namespace moppe::flight::test {
         return true;
       }
 
-      void record (Frame f) override {
+      bool pump (Frames& run, Window window) {
+        const auto frame = run.acquire (window);
+        if (!frame)
+          return false;
+        record (*frame);
+        run.present (*frame);
+        return true;
+      }
+
+      void record (Frame f) {
         MOPPE_CHECK (lease && !recorded);
         MOPPE_CHECK (f.serial == submitted + 1 && f.slot == slot);
         auto writer = data.try_borrow ();
@@ -86,17 +95,73 @@ namespace moppe::flight::test {
     };
   }
 
+  MOPPE_TEST (flight_gives_the_renderer_one_matched_lease) {
+    Queue queue;
+    std::vector<Kind> trace;
+    Frames run (queue, 3, [&] (const Event& e) { trace.push_back (e.kind); });
+    const Window view { 1280, 720, 3 };
+    const auto frame = run.acquire (view);
+    MOPPE_CHECK (frame && queue.lease && !queue.submitted);
+    MOPPE_CHECK (trace.back () == Kind::acquired && !run.waiting_for ());
+    const auto refused = [] (auto attempt) {
+      try {
+        attempt ();
+        return false;
+      } catch (const std::logic_error&) {
+        return true;
+      }
+    };
+    MOPPE_CHECK (refused ([&] { run.acquire (view); }));
+    MOPPE_CHECK (refused ([&] { run.resize (800, 600); }));
+    MOPPE_CHECK (refused ([&] { run.present ({ frame->serial, 0 }); }));
+    MOPPE_CHECK (refused ([&] { run.finish (); }));
+    queue.record (*frame);
+    MOPPE_CHECK (!queue.submitted && trace.back () == Kind::acquired);
+    run.present (*frame);
+    MOPPE_CHECK (refused ([&] { run.present (*frame); }));
+    MOPPE_CHECK (queue.submitted == 1 && !queue.lease && queue.released == 0);
+    run.finish ();
+    MOPPE_CHECK (queue.released == 1);
+    const std::vector<Kind> expected { Kind::tick,     Kind::acquire,
+                                       Kind::acquired, Kind::recorded,
+                                       Kind::present,  Kind::submitted,
+                                       Kind::quit,     Kind::retired };
+    MOPPE_CHECK (trace == expected);
+    MOPPE_CHECK (refused ([&] { run.acquire (view); }));
+  }
+
+  MOPPE_TEST (flight_resize_does_not_spend_a_frame_or_revive_an_old_offer) {
+    Queue queue;
+    Frames run (queue, 3);
+    const Window small { 640, 360, 1 };
+    const Window wide { 1920, 1080, 1 };
+    run.resize (small.width, small.height);
+    MOPPE_CHECK (queue.resizes == 1 && !queue.attempts);
+    MOPPE_CHECK (queue.pump (run, small));
+    MOPPE_CHECK (!run.acquire (small) && run.waiting_for ());
+    // The limit became free in the same round as the resize.
+    queue.completed = 1;
+    run.resize (wide.width, wide.height);
+    MOPPE_CHECK (queue.released == 1 && queue.attempts == 1);
+    MOPPE_CHECK (queue.resizes == 2 && !run.waiting_for ());
+    run.resize (0, 0);
+    MOPPE_CHECK (!queue.pump (run, { 0, 0, 1 }));
+    MOPPE_CHECK (queue.pump (run, wide) && queue.attempts == 2);
+    MOPPE_CHECK (queue.resizes == 3 && run.counts ().peak == 1);
+    run.finish ();
+  }
+
   MOPPE_TEST (flight_holds_the_fourth_frame_until_the_allocator_retires) {
     Queue queue;
     Frames run (queue, 3);
     const Window view { 640, 360, 3 };
     for (int i = 0; i < 3; ++i)
-      MOPPE_CHECK (run.pump (view));
-    MOPPE_CHECK (!run.pump (view));
+      MOPPE_CHECK (queue.pump (run, view));
+    MOPPE_CHECK (!queue.pump (run, view));
     MOPPE_CHECK (queue.attempts == 3 && run.counts ().peak == 3);
     MOPPE_CHECK (!queue.data.try_borrow () && queue.released == 0);
     queue.completed = 1;
-    MOPPE_CHECK (run.pump (view));
+    MOPPE_CHECK (queue.pump (run, view));
     MOPPE_CHECK (queue.frames[3].slot == 1 && queue.image == 0);
     MOPPE_CHECK (run.counts ().retired == 1);
     run.finish ();
@@ -108,13 +173,13 @@ namespace moppe::flight::test {
     Queue queue;
     Frames run (queue, 3);
     queue.miss = true;
-    MOPPE_CHECK (!run.pump ({ 640, 360, 3 }));
+    MOPPE_CHECK (!queue.pump (run, { 640, 360, 3 }));
     MOPPE_CHECK (queue.attempts == 1 && queue.submitted == 0);
-    MOPPE_CHECK (!run.pump ({ 0, 0, 3 }));
-    MOPPE_CHECK (!run.pump ({ 640, 0, 3 }));
+    MOPPE_CHECK (!queue.pump (run, { 0, 0, 3 }));
+    MOPPE_CHECK (!queue.pump (run, { 640, 0, 3 }));
     MOPPE_CHECK (queue.attempts == 1);
     queue.miss = false;
-    MOPPE_CHECK (run.pump ({ 1280, 720, 3 }));
+    MOPPE_CHECK (queue.pump (run, { 1280, 720, 3 }));
     MOPPE_CHECK (queue.resizes == 2 && queue.frames[0].serial == 1);
     MOPPE_CHECK (queue.frames[0].slot == 1 && run.counts ().misses == 1);
     run.finish ();
@@ -125,12 +190,12 @@ namespace moppe::flight::test {
   MOPPE_TEST (flight_updates_the_limit_and_can_quit_while_blocked) {
     Queue queue;
     Frames run (queue, 3);
-    MOPPE_CHECK (run.pump ({ 640, 360, 1 }));
-    MOPPE_CHECK (!run.pump ({ 640, 360, 1 }));
-    MOPPE_CHECK (run.pump ({ 640, 360, 2 }));
-    MOPPE_CHECK (!run.pump ({ 640, 360, 2 }));
+    MOPPE_CHECK (queue.pump (run, { 640, 360, 1 }));
+    MOPPE_CHECK (!queue.pump (run, { 640, 360, 1 }));
+    MOPPE_CHECK (queue.pump (run, { 640, 360, 2 }));
+    MOPPE_CHECK (!queue.pump (run, { 640, 360, 2 }));
     queue.completed = 1;
-    MOPPE_CHECK (!run.pump ({ 1024, 576, 1 }));
+    MOPPE_CHECK (!queue.pump (run, { 1024, 576, 1 }));
     MOPPE_CHECK (queue.resizes == 2 && queue.attempts == 2);
     MOPPE_CHECK (run.counts ().deferred == 3);
     run.finish ();
@@ -152,7 +217,8 @@ namespace moppe::flight::test {
       const bool visible = (state % 7) != 0;
       const bool allowed = visible && queue.submitted - queue.completed < limit;
       const auto attempts = queue.attempts;
-      const bool submitted = run.pump ({ visible ? 800u : 0u, 600, limit });
+      const bool submitted =
+        queue.pump (run, { visible ? 800u : 0u, 600, limit });
       MOPPE_CHECK (queue.attempts == attempts + allowed);
       MOPPE_CHECK (submitted == (allowed && !queue.miss));
     }
@@ -173,16 +239,16 @@ namespace moppe::flight::test {
     });
     const Window view { 640, 360, 3 };
     for (int i = 0; i < 3; ++i)
-      MOPPE_CHECK (run.pump (view));
+      MOPPE_CHECK (queue.pump (run, view));
     for (int i = 0; i < 10; ++i) {
-      MOPPE_CHECK (!run.pump (view));
+      MOPPE_CHECK (!queue.pump (run, view));
       MOPPE_CHECK (run.waiting_for () == queue.frames.front ());
     }
     MOPPE_CHECK (ticks == 4 && retired.empty ());
     // Slot 0 was used last. All three of its peers' and its own execs
     // complete at once, with slot 0 first in registration order.
     queue.completed = 3;
-    MOPPE_CHECK (run.pump (view));
+    MOPPE_CHECK (queue.pump (run, view));
     MOPPE_CHECK (ticks == 4 && !run.waiting_for ());
     MOPPE_CHECK (retired.size () == 3);
     run.finish ();

@@ -1,9 +1,9 @@
-#include <atelier/flight/frames.hh>
 #include <atelier/flight/preview.hh>
 #include <atelier/flight/scene.hh>
 #include <atelier/flight/surface.hh>
 #include <atelier/flight/timing.hh>
 #include <atelier/flight/trail.hh>
+#include <moppe/renderer/core/frames.hh>
 
 #include <algorithm>
 #include <charconv>
@@ -168,6 +168,10 @@ namespace moppe::flight {
         std::cerr << "tick " << e.window.width << 'x' << e.window.height
                   << " limit=" << e.window.limit << '\n';
         return;
+      case Kind::resize:
+        std::cerr << "resize " << e.window.width << 'x' << e.window.height
+                  << '\n';
+        return;
       case Kind::quit:
         std::cerr << "quit\n";
         return;
@@ -179,6 +183,9 @@ namespace moppe::flight {
         break;
       case Kind::missed:
         std::cerr << "missed";
+        break;
+      case Kind::recorded:
+        std::cerr << "recorded";
         break;
       case Kind::present:
         std::cerr << "present";
@@ -434,7 +441,7 @@ namespace moppe::flight {
         m_scene.retire (frame);
       }
 
-      void record (Frame frame) override {
+      void record (Frame frame) {
         if (m_fade) {
           const auto image =
             m_preview->snapshot (m_growth->history (), m_arrival, m_elapsed);
@@ -745,7 +752,9 @@ namespace moppe::flight {
           SDL_Delay (1);
           return true;
         }
-        if (frames.pump (size)) {
+        if (const auto frame = frames.acquire (size)) {
+          target.record (*frame);
+          frames.present (*frame);
           if (target.growing ())
             next_map = now + std::chrono::microseconds (16667);
           if (survey != target.growing ()) {

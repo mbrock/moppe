@@ -2,7 +2,6 @@
 # and asset generation out of this iteration loop. Only the coroutine
 # runtime's formatter needs compiling from the NXT subtree.
 add_library(flight-core STATIC EXCLUDE_FROM_ALL
-  atelier/flight/frames.cc
   atelier/flight/land.cc
   atelier/flight/tiles.cc
   atelier/flight/valley.cc
@@ -11,7 +10,7 @@ set_target_properties(flight-core PROPERTIES UNITY_BUILD OFF)
 target_include_directories(flight-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
 target_link_libraries(flight-core PUBLIC mp-units::mp-units
-  PRIVATE nanoarrow::nanoarrow moppe-nxt)
+  PRIVATE nanoarrow::nanoarrow moppe-nxt moppe-frames)
 target_compile_options(flight-core PRIVATE -Wall -Wextra)
 
 # Use the game's capsule, gait and actual skinned mesh. The contact

@@ -1,5 +1,8 @@
-#ifndef MOPPE_FLIGHT_FRAMES_HH
-#define MOPPE_FLIGHT_FRAMES_HH
+// The swapchain, the command allocator ring and latency policy are
+// independent participants in a frame. Both Moppe and the small flight
+// atelier run this protocol on the thread that owns the command stream.
+#ifndef MOPPE_RENDERER_CORE_FRAMES_HH
+#define MOPPE_RENDERER_CORE_FRAMES_HH
 
 #include <moppe/nhal/nhal.hh>
 
@@ -25,10 +28,12 @@ namespace moppe::flight {
 
   enum class Kind {
     tick,
+    resize,
     quit,
     acquire,
     acquired,
     missed,
+    recorded,
     present,
     submitted,
     retired
@@ -52,7 +57,6 @@ namespace moppe::flight {
     virtual nhal::FrameProgress progress () const = 0;
     virtual void resize (std::uint32_t width, std::uint32_t height) = 0;
     virtual bool acquire () = 0;
-    virtual void record (Frame frame) = 0;
     virtual void present () = 0;
     // In submission order, even during quit. Only this queue can end
     // the lifetime of a direct GPU read made while recording the frame.
@@ -66,15 +70,19 @@ namespace moppe::flight {
     std::uint32_t peak = 0;
   };
 
-  // One pump offers at most one frame. A denied request persists while the
-  // host keeps polling input. finish drains the physical queue and joins
-  // the behavioral threads, including when a request is still blocked.
+  // A denied offer persists while the host keeps polling input. A
+  // successful acquire hands the caller the only live frame, which it
+  // must return to present after recording, on the same thread.
   class Frames {
   public:
     Frames (Target& target, std::uint32_t slots, Observer observer = {});
     ~Frames ();
 
-    bool pump (Window window);
+    // A resize alone updates layout immediately, without asking for an
+    // image. Like a new offer it supersedes any older blocked request.
+    void resize (std::uint32_t width, std::uint32_t height);
+    std::optional<Frame> acquire (Window window);
+    void present (Frame frame);
     // A held offer can sleep until this watch fires or new input arrives.
     std::optional<Frame> waiting_for () const;
     void finish ();

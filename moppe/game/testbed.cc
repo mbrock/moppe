@@ -1,7 +1,6 @@
 // Renderer testbed: exercises the uber pipeline (lit/unlit, blend,
 // solids, fog), the HUD pass, and the frame chain -- no game logic.
-// Temporary scaffolding for the Metal port; replaced by the real
-// game once the port lands.
+// Set MOPPE_FRAMES for a bounded run behind the active app.
 
 #include <moppe/environment.hh>
 #include <moppe/platform/platform.hh>
@@ -184,5 +183,6 @@ int main (int argc, char** argv) {
   Testbed game;
   platform::Config config;
   config.title = "Moppe Renderer Testbed";
+  config.activate = !moppe::environment ("MOPPE_FRAMES");
   return platform::run (game, config);
 }

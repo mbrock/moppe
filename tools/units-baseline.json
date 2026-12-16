@@ -19,7 +19,7 @@
     },
     "Developer tools & site": {
       "share": 72.7,
-      "files": 86,
+      "files": 84,
       "typed": 858,
       "raw_float": 267,
       "raw_vector": 56,
@@ -59,7 +59,7 @@
     },
     "NHAL renderer": {
       "share": 57.3,
-      "files": 30,
+      "files": 34,
       "typed": 394,
       "raw_float": 257,
       "raw_vector": 37,

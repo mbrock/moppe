@@ -15,7 +15,7 @@ namespace moppe::nhal::core {
   FrameContext::FrameContext (std::unique_ptr<Device> device,
                               const WorldShaders& shaders,
                               float scale)
-      : m_device (std::move (device)), m_shaders (shaders),
+      : m_device (std::move (device)), m_queue (*m_device), m_shaders (shaders),
         m_scale ((std::isfinite (scale) && scale > 0.0f ? scale : 1.0f) *
                  (u::px / u::pt)),
         m_first_vertex_counts (m_device->info ().indices_count_from_first) {
@@ -180,7 +180,7 @@ namespace moppe::nhal::core {
                              const WorldLighting& lighting,
                              const std::function<void ()>& on_drawable_resize,
                              const std::function<void ()>& on_scene_resize) {
-    if (!m_device->begin_frame ())
+    if (!m_queue.begin ())
       return false;
     m_world_lighting = lighting;
     const render::Viewport view = viewport_pixels ();

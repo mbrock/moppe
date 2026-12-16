@@ -66,7 +66,7 @@ A worker does not need a driver object to write a range. In this case the
 host fills it during culling. It seals all four lists together and binds
 the corresponding offsets directly. Before encoding a read, the host
 puts a loan in the device queue's retirement list. Only selection of the
-matching [frame retirement](../atelier/flight/frames.cc) or a final device
+matching [frame retirement](../moppe/renderer/core/frames.cc) or a final device
 drain ends that hold. The group picks the slot. The frame serial orders
 releases. The presentation image and the command allocator identify
 neither the range nor its incarnation.

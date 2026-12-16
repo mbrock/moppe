@@ -515,6 +515,17 @@ to 41 ms a frame at 59.5 fps; stepped by display time every frame takes one
 refresh, 16.68 ms, or two, 33.36 ms, where one was missed. On the Xbox every
 step is 16.68 ms.
 
+### Who grants an image?
+
+The Metal and Vulkan world renderer shares the [flight atelier's frame
+rules](flight-atelier.md#in-the-full-game). On each successful acquisition
+the drawing thread suspends while the host records the game. Only the
+matching return can request presentation. Slot protection lasts until
+the corresponding queue serial completes, even after a capture, a resize
+or the last turn. Send SDL pixel-size changes through `SurfaceRenderer`
+to keep them outside an image lease. A raw NHAL client can still submit
+its own frames on its own device.
+
 ### Tracking a slow frame
 
 In an ordinary SDL build, set `MOPPE_HITCH_MS=20` to print elapsed host
@@ -523,9 +534,9 @@ times for scopes taking at least 20 ms. On Xbox use the same setting in
 `moppe: slow 450 frame.actors 28.2555 ms` names the host turn, scope and
 wall time. Nested scopes overlap. Turn zero covers renderer startup.
 The host counts loading polls too. `frame.begin` can include waiting for
-the display or earlier GPU work. On Metal, `metal.wait_for_frame` measures
-the wait for the GPU to release a frame slot and `metal.acquire_drawable`
-measures the layer handing over the next drawable. A steady 60 Hz loop
+the display or earlier GPU work. `frame.wait` covers the wait for a queue
+slot. On Metal, `metal.wait_for_frame` covers the device's own check and
+`metal.acquire_drawable` measures the layer handing over the next drawable. A steady 60 Hz loop
 can spend most of a turn waiting here. Use `MOPPE_NHAL_TIMINGS=1` for GPU
 costs.
 Worker threads do not report to this log. Tracy builds keep Tracy zones.

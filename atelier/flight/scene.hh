@@ -1,8 +1,8 @@
 #ifndef MOPPE_FLIGHT_SCENE_HH
 #define MOPPE_FLIGHT_SCENE_HH
 
-#include <atelier/flight/frames.hh>
 #include <atelier/flight/tiles.hh>
+#include <moppe/renderer/core/frames.hh>
 
 #include <moppe/nhal/nhal.hh>
 

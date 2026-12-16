@@ -792,6 +792,13 @@ set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src"
   SKIP_UNITY_BUILD_INCLUSION ON)
 
+# The renderer and the small atelier drive the same frame game. No world
+# shaders, assets or engine objects are needed to exercise its rules.
+add_library(moppe-frames STATIC EXCLUDE_FROM_ALL moppe/renderer/core/frames.cc)
+target_include_directories(moppe-frames PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
+target_link_libraries(moppe-frames PRIVATE moppe-nxt)
+
 # The engine, built once: every program links it instead of compiling its
 # sources again.
 add_library(moppe-engine STATIC ${MOPPE_ENGINE_SOURCES} ${MOPPE_LOCAL_EVOLUTION_SOURCES})
@@ -1024,6 +1031,7 @@ endfunction()
 set(MOPPE_RENDERER_CORE_SOURCES
   moppe/renderer/core/capture_pass.cc
   moppe/renderer/core/frame_context.cc
+  moppe/renderer/core/frame_queue.cc
   moppe/renderer/core/post_pass.cc
   moppe/renderer/core/resources.cc
   moppe/renderer/core/scene_pass.cc
@@ -1047,6 +1055,7 @@ set(MOPPE_NHAL_RENDERER_SOURCES
 function(moppe_add_nhal_renderer target language extension world_shaders)
   moppe_lower_world_shaders(${language} ${extension} lowered)
   add_dependencies(${target} moppe_nhal_world_${language})
+  target_link_libraries(${target} PRIVATE moppe-frames)
   target_sources(${target} PRIVATE
     ${MOPPE_NHAL_RENDERER_SOURCES} ${world_shaders})
   target_include_directories(${target} PRIVATE ${MOPPE_NHAL_WORLD})
@@ -1946,7 +1955,7 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
       moppe/platform/uwp/main_uwp.cc
       ${MOPPE_XBOX_LOWERED}
       ${MOPPE_XBOX_DXIL})
-    target_link_libraries(moppe-xbox PRIVATE moppe-engine)
+    target_link_libraries(moppe-xbox PRIVATE moppe-engine moppe-frames)
     target_include_directories(moppe-xbox PRIVATE ${MOPPE_XBOX_SHADERS})
     # main.cc's main is the game's entry, which main_uwp.cc's main, under
     # SDL's UWP entry point, calls after the console's prelude.

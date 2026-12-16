@@ -1,8 +1,9 @@
 # Flight Atelier
 
 `make flight` builds and runs a separate desktop app. On Linux, enter
-`nix develop` first. The ordinary Moppe entry point stays in place. The
-atelier links NHAL, SDL and small pieces of the project directly. Editing
+`nix develop` first. The ordinary Moppe entry point shares
+[the frame rules](../moppe/renderer/core/frames.cc) on Metal and Vulkan.
+The atelier links NHAL, SDL and small pieces of the project directly. Editing
 the flight shaders recompiles the embedded stages and relinks this
 app without building the world renderer or any generated vehicle models.
 
@@ -75,7 +76,7 @@ The host alone runs each deck. Two NXT blocking workers take the sketch
 and the full solver. Geology and terrain page batches split their own
 independent work across cores. A worker only offers immutable results. It
 never drives a deck, owns a drawable or uses the foreground command queue.
-The [frame game](../atelier/flight/frames.cc) continues to own all
+The [frame game](../moppe/renderer/core/frames.cc) continues to own all
 presentation, including while the preview is on screen.
 
 [Terrain generation](../atelier/flight/raise.cc) calls the same seeded
@@ -155,7 +156,7 @@ never drive another deck recursively.
 
 ## What makes the fourth frame legal?
 
-Follow [frames.cc](../atelier/flight/frames.cc) with `--trace`. The trace
+Follow [frames.cc](../moppe/renderer/core/frames.cc) with `--trace`. The trace
 itself is a b-thread that waits for every selected event. A typical
 three-slot Metal run includes this sequence.
 
@@ -165,12 +166,19 @@ tick 960x540 limit=3
 retired frame=1 slot=0
 acquire frame=4 slot=0
 acquired frame=4 slot=0
+recorded frame=4 slot=0
 present frame=4 slot=0
 submitted frame=4 slot=0
 ```
 
 * The drawing rule requests the next allocator. The pacing rule vetoes
   acquisition until a window offer arrives. One offer buys one attempt.
+* One input thread listens across the whole lease. After `acquired`,
+  the game is quiescent and the caller records the command stream. The
+  caller returns the same serial and allocator to `present`, which
+  offers `recorded`. The drawing rule requests `present` only then.
+  The input subscription stays alive through the handoff so acquiring
+  a drawable does not require cancelling a coroutine every frame.
 * Each allocator has its own rule. Submission starts an `exec` watching
   the queue serial and vetoes that slot's next acquisition. Its completion
   posts `retired`. If one timeline sample covers several frames, the budget
@@ -192,6 +200,29 @@ image and an image reaching the display have separate lifetimes. The
 tests deliberately rotate four images through three allocators, start at
 both Metal's and Vulkan's slot origin, and compare thousands of offers
 against a separate admission calculation.
+
+## In the full game
+
+[FrameQueue](../moppe/renderer/core/frame_queue.cc) supplies the same
+host input from the world renderer. A resize event can immediately
+update the layout without acquiring an image. An attempt can span
+loading, gameplay or a capture, each of which keeps its own passes.
+After a play tick, a full ring waits for its oldest live watch. A missed
+drawable returns control to the platform. Capture readbacks can still
+finish before leaving the frame. The SDL host drains on exit.
+
+On Metal or Vulkan, try `MOPPE_FRAME_LIMIT=1`, `2` or `3`. The default
+is the physical allocator count. `MOPPE_FRAME_REPORT=1` prints a summary
+on exit. The peak counts selected submissions awaiting retirement.
+`rules_us/frame` is elapsed host time per submission in admission and
+return, including timeline and size queries, with time spent waiting
+and inside the actual device begin/end calls deducted. Display timing,
+native presentation and input latency are separate measurements.
+Devices without a completion timeline keep pacing inside NHAL.
+
+```sh
+MOPPE_FRAME_LIMIT=2 MOPPE_FRAME_REPORT=1 tools/record /tmp/bend.mp4 cruise
+```
 
 ## What streams?
 
