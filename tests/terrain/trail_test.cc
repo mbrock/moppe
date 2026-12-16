@@ -1,3 +1,4 @@
+#include <moppe/terrain/flood.hh>
 #include <moppe/terrain/trail.hh>
 
 #include <tests/test.hh>
@@ -271,6 +272,26 @@ MOPPE_TEST (trail_network_retains_connected_circuit_and_material_footprint) {
   // comfortably denser than the five-metre source lattice.
   MOPPE_CHECK (maximum_step <= 3.0f);
   MOPPE_CHECK (has_non_grid_heading);
+}
+
+MOPPE_TEST (tracing_a_saved_trail_plan_reproduces_both_footprints) {
+  const auto grid = trail_valley_grid ();
+  const auto terrain = make_elevation_map (grid, bumpy_valley ());
+  const auto parameters = test_parameters ();
+  const auto flood = analyze_standing_water (terrain, parameters.sea_level);
+  const auto original = analyze_trail_network (terrain, parameters);
+  const auto restored = trace_trail_plan (
+    grid, parameters, flood, original.plan, original.alignment);
+
+  MOPPE_CHECK (restored.plan.circuit == original.plan.circuit);
+  MOPPE_CHECK (restored.plan.home_base == original.plan.home_base);
+  MOPPE_CHECK (restored.alignment == original.alignment);
+  MOPPE_CHECK (restored.formed_width == original.formed_width);
+  MOPPE_CHECK (restored.earthwork_delta == original.earthwork_delta);
+  MOPPE_CHECK (spatial::get<trail_influence> (restored.use) ==
+               spatial::get<trail_influence> (original.use));
+  MOPPE_CHECK (spatial::get<home_base_influence> (restored.use) ==
+               spatial::get<home_base_influence> (original.use));
 }
 
 MOPPE_TEST (trail_formation_is_deterministic_and_bounded) {

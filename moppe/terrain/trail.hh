@@ -114,6 +114,14 @@ namespace moppe::terrain {
     TrailFormationReport report;
   };
 
+  // Recover the same ground and home-base footprints from a stored circuit.
+  // Use the standing water on the land where the route was planned.
+  TrailNetwork trace_trail_plan (const TerrainDomain& grid,
+                                 const TrailFormation& parameters,
+                                 const FloodField& flood,
+                                 TrailPlan plan,
+                                 TrailAlignment alignment);
+
   namespace detail {
     TrailNetwork
     analyze_trail_network (const TerrainDomain& domain,

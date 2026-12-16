@@ -1863,13 +1863,9 @@ namespace moppe::terrain {
                                  const FloodField& flood) {
     MOPPE_PROFILE_ZONE ("analyze_trail_network");
     parameters.validate ();
-    const int width = static_cast<int> (grid.width ());
-    const int height = static_cast<int> (grid.height ());
-    const std::size_t count = grid.width () * grid.height ();
-    if (drainage.width () != static_cast<std::size_t> (width) ||
-        drainage.height () != static_cast<std::size_t> (height) ||
-        flood.width () != static_cast<std::size_t> (width) ||
-        flood.height () != static_cast<std::size_t> (height))
+    if (drainage.width () != grid.width () ||
+        drainage.height () != grid.height () ||
+        flood.width () != grid.width () || flood.height () != grid.height ())
       throw std::invalid_argument (
         "trail network readings do not match terrain");
 
@@ -2009,6 +2005,24 @@ namespace moppe::terrain {
     planner.node_valley_term.shrink_to_fit ();
     planner.node_chart_edge.clear ();
     planner.node_chart_edge.shrink_to_fit ();
+
+    return trace_trail_plan (
+      grid, parameters, flood, std::move (plan), std::move (alignment));
+  }
+
+  TrailNetwork trace_trail_plan (const TerrainDomain& grid,
+                                 const TrailFormation& parameters,
+                                 const FloodField& flood,
+                                 TrailPlan plan,
+                                 TrailAlignment alignment) {
+    parameters.validate ();
+    const int width = static_cast<int> (grid.width ());
+    const int height = static_cast<int> (grid.height ());
+    const std::size_t count = grid.width () * grid.height ();
+    const CellIndex home_base_cell = plan.home_base;
+    if (flood.width () != grid.width () || flood.height () != grid.height () ||
+        home_base_cell.value >= count)
+      throw std::invalid_argument ("trail plan does not match terrain");
 
     spatial::LargeVector<TrailInfluence> influence (
       count, 0.0f * trail_influence[one]);
