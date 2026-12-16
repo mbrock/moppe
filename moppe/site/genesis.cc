@@ -179,6 +179,11 @@ namespace moppe::site {
   bool Genesis::render (const GenesisView& view, blend_weight_t mix) {
     if (!m_device.begin_frame ())
       return false;
+    record (view, mix);
+    return true;
+  }
+
+  void Genesis::record (const GenesisView& view, blend_weight_t mix) {
     if (m_width != m_device.surface_width () ||
         m_height != m_device.surface_height ())
       make_targets ();
@@ -273,6 +278,5 @@ namespace moppe::site {
     m_device.set_uniforms (0, frame);
     m_device.draw (3);
     m_device.end_render_pass ();
-    return true;
   }
 }

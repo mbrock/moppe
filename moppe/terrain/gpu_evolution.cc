@@ -222,7 +222,9 @@ namespace moppe::terrain {
                                        const StreamPowerEvolution& model,
                                        std::uint32_t first_step,
                                        std::uint32_t steps,
-                                       GlacialIceState& glacial_state) {
+                                       GlacialIceState& glacial_state,
+                                       std::uint32_t total,
+                                       const GpuEvolutionProgress& progress) {
       const auto& d = land.domain;
       const std::uint32_t n = static_cast<std::uint32_t> (d.size ());
       const std::uint64_t bytes = std::uint64_t (n) * sizeof (float);
@@ -725,6 +727,8 @@ namespace moppe::terrain {
 
         gpu.end_compute_pass ();
         gpu.end_frame ();
+        if (progress)
+          progress (s + 1, total, d, h);
       }
 
       std::uint32_t invalid = 0;
@@ -817,7 +821,8 @@ namespace moppe::terrain {
               map::SurfaceGeometry& surface,
               std::span<const meters_per_julian_year_t> uplift,
               const StreamPowerEvolution& model,
-              bool multigrid) {
+              bool multigrid,
+              const GpuEvolutionProgress& progress) {
     const auto& d = surface.domain ();
     auto& heights = spatial::get<surface_elevation> (surface);
     detail::validate_stream_power_evolution (d, heights, uplift, model);
@@ -861,8 +866,15 @@ namespace moppe::terrain {
       const std::uint32_t steps =
         l ? std::min (remaining - std::uint32_t (l), (remaining + 1u) / 2u)
           : remaining;
-      const auto budget = evolve_level (
-        device, pipelines, pyramid[l], model, elapsed, steps, glacial_state);
+      const auto budget = evolve_level (device,
+                                        pipelines,
+                                        pyramid[l],
+                                        model,
+                                        elapsed,
+                                        steps,
+                                        glacial_state,
+                                        total,
+                                        progress);
       elapsed += steps;
       result.tectonic_uplift += budget.tectonic_uplift;
       result.exported_sediment += budget.exported_sediment;

@@ -560,8 +560,10 @@ if(MOPPE_OROGENY_BACKEND)
       OBJECT_DEPENDS "${MOPPE_OROGENY_SHADER_DEPS}")
 endif()
 
+set(MOPPE_SURFACE_SOURCES moppe/map/formation.cc moppe/map/surface.cc)
+
 set(MOPPE_WORLD_SOURCES
-  moppe/map/surface.cc
+  ${MOPPE_SURFACE_SOURCES}
   moppe/game/generated_world.cc
   moppe/game/disturbance.cc
   moppe/game/world_cache.cc
@@ -1626,7 +1628,7 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
     # refine fine terrain tiles off the page's one thread
     # (moppe/terrain/fine_terrain_cache.cc holds both sides).
     add_executable(moppe-refine-worker
-      moppe/map/surface.cc
+      ${MOPPE_SURFACE_SOURCES}
       ${MOPPE_TERRAIN_SOURCES})
     moppe_configure_code_target(moppe-refine-worker)
     target_compile_definitions(moppe-refine-worker PRIVATE
@@ -1788,7 +1790,7 @@ if(NOT MOPPE_MOBILE_APPLE)
 
   add_executable(moppe-site-geology EXCLUDE_FROM_ALL
     moppe/site/geology.cc
-    moppe/map/surface.cc
+    ${MOPPE_SURFACE_SOURCES}
     ${MOPPE_TERRAIN_SOURCES})
   moppe_configure_code_target(moppe-site-geology)
   if(EMSCRIPTEN)
@@ -1833,7 +1835,7 @@ if(NOT MOPPE_MOBILE_APPLE)
         moppe/site/genesis.cc
         moppe/site/genesis_capture.cc
         moppe/site/geology.cc
-        moppe/map/surface.cc
+        ${MOPPE_SURFACE_SOURCES}
         moppe/nhal/vulkan/vulkan_device.cc
         ${MOPPE_TERRAIN_SOURCES})
       add_dependencies(moppe-site-genesis-capture moppe_site_shaders)

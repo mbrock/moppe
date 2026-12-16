@@ -9,6 +9,7 @@
 #include <moppe/game/field_guide.hh>
 #include <moppe/game/game_clock.hh>
 #include <moppe/game/map_vectors.hh>
+#include <moppe/game/mushrooms.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/gfx/math.hh>

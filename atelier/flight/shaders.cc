@@ -7,6 +7,7 @@
 namespace moppe::flight {
   namespace {
 #include <flight_stages.inc>
+#include <genesis_stages.inc>
 
 #ifdef __APPLE__
     nhal::StageCode stage (const char* code) {
@@ -27,7 +28,11 @@ namespace moppe::flight {
       { stage (alpine_vertex), stage (alpine_fragment) },
       { stage (alpine_sun_vertex) },
       { stage (inlet_vertex), stage (inlet_fragment) },
-      { stage (vault_vertex), stage (vault_fragment) }
+      { stage (vault_vertex), stage (vault_fragment) },
+      { stage (genesis_terrain_vertex),
+        stage (genesis_terrain_fragment),
+        stage (genesis_sky_vertex),
+        stage (genesis_sky_fragment) }
     };
     return result;
   }

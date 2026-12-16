@@ -75,6 +75,9 @@ namespace moppe::site {
     // capture it first). False when the device had no drawable.
     bool render (const GenesisView& view, blend_weight_t mix);
 
+    // Record into a lease already held by the host.
+    void record (const GenesisView& view, blend_weight_t mix);
+
   private:
     void make_targets ();
 

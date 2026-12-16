@@ -2,6 +2,7 @@
 #define MOPPE_FLIGHT_SHADERS_HH
 
 #include <moppe/nhal/nhal.hh>
+#include <moppe/site/genesis.hh>
 
 namespace moppe::flight {
   struct Stages {
@@ -11,6 +12,7 @@ namespace moppe::flight {
 
   struct Shaders {
     Stages ground, light, lake, sky;
+    site::GenesisShaders genesis;
   };
 
   const Shaders& shaders ();
