@@ -469,10 +469,12 @@ namespace moppe::terrain {
     // 4 forest track, or 5 faint path), and (the tangents of half the bends
     // at a and at b, positive turning left, road or deck half-width, segment
     // shoulder); and per bucket, row by row, the offset into the entries
-    // and their count. The bucket directory is followed by one word per
-    // segment (the whole road's length in centimetres, zero for rings),
-    // then the entries.
+    // and their count. Two words per segment follow the directory.
+    // The first gives the road's length in centimetres, zero for rings.
+    // The second packs the lighting grades at its ends (low half first,
+    // biased by 32768 and scaled by 32767). Then come the bucket entries.
     static constexpr std::size_t rows_per_segment = 3;
+    static constexpr std::size_t words_per_segment = 2;
 
     std::span<const std::array<float, 4>> segment_rows () const noexcept {
       return m_rows;

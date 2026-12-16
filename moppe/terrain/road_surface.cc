@@ -192,9 +192,7 @@ namespace moppe::terrain {
     // across the seam.
     std::vector<std::vector<std::uint32_t>> buckets (
       static_cast<std::size_t> (m_buckets_x) * m_buckets_z);
-    // Each bucket points past a parallel array of road lengths. The
-    // renderer needs both distances to an open road's ends to leave a
-    // junction clear of markings, even across multiple short segments.
+    // Each bucket points past the per-segment paint and lighting data.
     const std::size_t directory = 2 * buckets.size ();
     m_index.resize (directory);
     const meters_t cell_x = bucket_x ();
@@ -209,6 +207,7 @@ namespace moppe::terrain {
     // The kinds as segment_rows () gives them.
     constexpr float road_row = 0.0f, footpath_row = 1.0f, deck_row = 2.0f,
                     paved_row = 3.0f, track_row = 4.0f, faint_row = 5.0f;
+    std::vector<grade_t> slopes;
     const auto lay = [&] (std::span<const plan_position_t> points,
                           std::span<const SurfaceElevation> heights,
                           const auto& kind_of,
@@ -241,6 +240,8 @@ namespace moppe::terrain {
         return heights.empty () ? 0.0f : surface_elevation_value (heights[i]);
       };
       const bool wraps = closed && n >= 3;
+      slopes.clear ();
+      slopes.reserve (n - 1);
       meters_t along = 0.0f * u::m;
       for (std::size_t i = 1; i < n; ++i) {
         const plan_displacement_t step = points[i] - points[i - 1];
@@ -268,6 +269,9 @@ namespace moppe::terrain {
                         (deck_at (i == 1 && wraps ? n - 1 : i - 1) ? depth : 0);
         const auto h1 =
           height (i) - (deck_at (i + 1 == n && wraps ? 1 : i + 1) ? depth : 0);
+        slopes.push_back (length > meters_t {}
+                            ? (h1 - h0) / meters_value (length) * grade[one]
+                            : grade_t {});
         m_rows.push_back ({ h0, h1, meters_value (along), kind });
         const Vec2 cur = plan_value (step);
         const auto half =
@@ -300,8 +304,29 @@ namespace moppe::terrain {
       }
       const auto centimetres =
         wraps ? 0u : static_cast<std::uint32_t> (meters_value (along) * 100);
-      m_index.resize (directory + m_rows.size () / rows_per_segment,
-                      centimetres);
+      // Keep the exact planes for contact and shadows. For lighting,
+      // both faces at a crest share a tangent. Stop at a bridge or a
+      // change of surface. Never read a neighbouring road's stations.
+      const auto pack = [] (grade_t slope) {
+        const auto rise =
+          std::clamp (slope.numerical_value_in (one), -1.f, 1.f);
+        return std::uint32_t (32768 + std::lround (rise * 32767));
+      };
+      const auto last = n - 2;
+      for (std::size_t edge = 0; edge <= last; ++edge) {
+        const auto here = slopes[edge];
+        const auto joint = [&] (std::size_t other) {
+          return kind_of (edge + 1) == kind_of (other + 1)
+                   ? (here + slopes[other]) * .5f
+                   : here;
+        };
+        const auto a = edge ? joint (edge - 1) : wraps ? joint (last) : here;
+        const auto b = edge < last ? joint (edge + 1)
+                       : wraps     ? joint (0)
+                                   : here;
+        m_index.push_back (centimetres);
+        m_index.push_back (pack (a) | (pack (b) << 16));
+      }
     };
     const std::vector<bool> paved = paved_roads (network);
     const auto width_for = [&] (const Road& road) {

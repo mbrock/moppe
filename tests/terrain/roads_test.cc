@@ -912,6 +912,49 @@ MOPPE_TEST (bridge_wet_roads_spans_flooded_river_stretches) {
   }
 }
 
+namespace {
+  // Read the same endpoint grades as lit-grade in terrain.lisp.
+  std::uint32_t lighting_grades (const RoadSurface& surface, std::size_t edge) {
+    return surface.index ()[2 * surface.buckets_x () * surface.buckets_z () +
+                            RoadSurface::words_per_segment * edge + 1];
+  }
+}
+
+MOPPE_TEST (the_lighting_normal_crosses_a_road_crest_and_stops_at_a_deck) {
+  Road road { .kind = Road::Kind::Road, .tier = WayTier::CountryRoad };
+  for (int i = 0; i < 5; ++i)
+    road.points.push_back (plan_position (960.f + 20.f * i, 50.f));
+  road.heights = { elevation (80.f),
+                   elevation (81.2f),
+                   elevation (80.4f),
+                   elevation (80.4f),
+                   elevation (81.4f) };
+  road.bridges = { { 2, 3 } };
+  RoadNetwork network;
+  network.roads = { road };
+  const RoadSurface surface (network, square (1000.f), {});
+  const auto left = lighting_grades (surface, 0);
+  const auto right = lighting_grades (surface, 1);
+  const auto deck = lighting_grades (surface, 2);
+  const auto ramp = lighting_grades (surface, 3);
+  const auto read = [] (std::uint32_t word) {
+    return (float (word & 65535) - 32768.f) / 32767.f;
+  };
+  MOPPE_CHECK_NEAR (read (left), .06f, .00003f);
+  MOPPE_CHECK ((left >> 16) == (right & 65535));
+  MOPPE_CHECK_NEAR (read (right), .01f, .00003f);
+  MOPPE_CHECK_NEAR (read (right >> 16), -.04f, .00003f);
+  MOPPE_CHECK (read (deck) == 0.f && read (deck >> 16) == 0.f);
+  MOPPE_CHECK_NEAR (read (ramp), .05f, .00003f);
+  // Contact follows the actual height profile right to the joint.
+  for (const auto& [x, slope] :
+       { std::pair { 979.f, .06f }, std::pair { 981.f, -.04f } }) {
+    const auto at = surface.nearest (plan_position (x, 50.f));
+    MOPPE_CHECK (at.found && !at.bridge);
+    MOPPE_CHECK_NEAR (number (at.grade), slope, .00003f);
+  }
+}
+
 // A closed torus-wrapping loop and a turning ring both mitre smoothly across
 // their 0 / n-1 seam: first and last segments share the exact half-bend
 // tangent, and sampling across the inside of a climbing seam bend has no step.
@@ -940,6 +983,8 @@ MOPPE_TEST (closed_loop_road_surface_mitres_smoothly_across_seam) {
   constexpr std::size_t stride = RoadSurface::rows_per_segment;
   const std::size_t segs = loop.points.size () - 1;
   MOPPE_CHECK (rows.size () == segs * stride);
+  MOPPE_CHECK ((lighting_grades (surface, segs - 1) >> 16) ==
+               (lighting_grades (surface, 0) & 65535));
 
   // Incoming u = (40, 20), outgoing v = (20, 40):
   // cross = 40*40 - 20*20 = 1200, dot = 1600, lengths = 2000 => tan(t/2) = 1/3.
@@ -972,8 +1017,8 @@ MOPPE_TEST (closed_loop_road_surface_mitres_smoothly_across_seam) {
   // The paint shader can locate both ends from any segment, including
   // a short one entirely inside the junction. Rings have no ends.
   const auto run = [] (const RoadSurface& roads, std::size_t segment) {
-    return roads
-      .index ()[2 * roads.buckets_x () * roads.buckets_z () + segment];
+    return roads.index ()[2 * roads.buckets_x () * roads.buckets_z () +
+                          RoadSurface::words_per_segment * segment];
   };
   MOPPE_CHECK (run (surface, 0) == 0);
   for (std::size_t i = 0; i < spur_segs; ++i)

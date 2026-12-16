@@ -432,6 +432,26 @@
   (centre :float)                  ; the line's height, metres
   (slope :vec2))                   ; the tread's rise per metre over xz
 
+;;; RoadSurface places two words per segment after the bucket directory.
+;;; Paint uses the total length. Illumination uses the two end grades.
+(define-shader-abstraction road-data (segment)
+  `(* (uint 2) (+ (* (uint (swizzle roads :y)) (uint (swizzle roads :z)))
+                  (uint ,segment))))
+
+;;; Round the normal over a few metres at a change of grade. Keep the
+;;; contact plane in between and never blend past the segment midpoint.
+(define-shader-abstraction lit-grade (index s have share len slope)
+  `(let* ((span (min 4.0 (* 0.5 ,len)))
+          (to-end (* ,len (min ,share (- 1.0 ,share))))
+          (weight (- 1.0 (smoothstep 0.0 span to-end))))
+     (if (and ,have (> weight 0.0))
+         (let* ((ends (buffer-element ,index (+ (road-data ,s) (uint 1))))
+                (end (if (< ,share 0.5) (mod ends (uint 65536))
+                         (/ ends (uint 65536))))
+                (joint (/ (- (float end) 32768.0) 32767.0)))
+           (mix ,slope joint weight))
+         ,slope)))
+
 ;;; The road at XZ, from the segment ROAD-NEAREST found.
 (define-shader-abstraction road-point (segments index xz found)
   `(let* ((rp-period (* (swizzle size :xy)
@@ -496,7 +516,9 @@
       :along (+ (swizzle rp-more :z) (* rp-share rp-length))
       :dir rp-unit
       :centre (mix (swizzle rp-more :x) (swizzle rp-more :y) rp-share)
-      :slope (+ (* rp-unit rp-grade) (* rp-left rp-camber)))))
+      :slope (+ (* rp-unit (lit-grade ,index rp-s rp-have rp-share
+                                    rp-length rp-grade))
+                (* rp-left rp-camber)))))
 
 ;;; The crowned tread's height at a road point.
 (define-shader-function road-tread-height (centre across shape)
@@ -1564,13 +1586,9 @@
     (vec4 (- crown (* depth rut)) (* -1.0 side rut-slope lane-grade)
           (+ fall (* side rut-slope)) rut)))
 
-;;; The same stationing for the ground cache and the near ribbon. After
-;;; the bucket directory, one word per segment gives the length of the
-;;; whole road in centimetres. A circuit has no ends.
+;;; The ground cache and the ribbon share stationing. A circuit has no ends.
 (define-shader-abstraction road-run (index segment)
-  `(let* ((base (* (uint 2) (uint (swizzle roads :y))
-                   (uint (swizzle roads :z)))))
-     (* 0.01 (float (buffer-element ,index (+ base (uint ,segment)))))))
+  `(* 0.01 (float (buffer-element ,index (road-data ,segment)))))
 
 (define-shader-function pavement-color (along across half-width look micro meso
                                         edge-width run)
