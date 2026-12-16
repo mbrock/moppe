@@ -490,6 +490,7 @@ namespace moppe::nhal::world {
                             render::Renderer::RoadSetup::rows_per_segment,
                           0u);
     m_ribbon_stamp = 0;
+    mark_cache_dirty ();
     if (setup.segment_rows.empty () || setup.index.empty () ||
         setup.buckets_x <= 0 || setup.buckets_z <= 0)
       return;
@@ -499,7 +500,6 @@ namespace moppe::nhal::world {
     m_road_index = device.create_buffer (
       { .size = setup.index.size_bytes (), .label = "road buckets" },
       std::as_bytes (setup.index));
-    mark_cache_dirty ();
   }
 
   void TerrainPass::clear_chunks () {
@@ -517,7 +517,9 @@ namespace moppe::nhal::world {
   void TerrainPass::bind_roads (int first) {
     Device& device = m_frame.device ();
     if (!m_no_roads) {
-      const std::array<float, 8> none {};
+      // Even an empty road-point lookup reads segment zero's mitres.
+      using Road = render::Renderer::RoadSetup;
+      const std::array<std::array<float, 4>, Road::rows_per_segment> none {};
       m_no_roads =
         device.create_buffer ({ .size = sizeof (none), .label = "no roads" },
                               std::as_bytes (std::span (none)));
@@ -750,6 +752,8 @@ namespace moppe::nhal::world {
     device.set_pipeline (m_shadow_pipeline);
     device.set_buffer (0, caster_block);
     device.set_uniforms (1, terrain_block (stand, water));
+    bind_roads ();
+    device.set_buffer (5, m_frame.frame_block ());
     device.set_texture (0, m_heights);
     device.set_texture (2, fine_heights ());
     const auto& t = m_params;

@@ -216,14 +216,21 @@ rings, continuous canopy and camera routes that cross their boundaries.
 The sun has two 2048-texel cascades and a 1024 × 2048 camera inset in a
 5120 × 2048 depth atlas. A device running without shadows binds a single
 texel instead. The near map refreshes every frame and covers 160 m around the
-rider. It draws native terrain, the folded tree silhouettes at 80% of
-their crown radius, and boulders. Projecting the camera frustum along
+rider. It draws the folded tree silhouettes at 80% of their crown
+radius, boulders and the terrain. When samples are over 3 m apart the
+near map subdivides the terrain and uses the same `terrain-road-height`
+as the visible ground. A raw hillside can otherwise shade an excavated
+road even in full sun. The cut follows the camera, including in the
+inset, while the near shadow projection looks 48 m ahead.
+
+Projecting the camera frustum along
 the light rays gives two planes that can reject casters whose shadows
 miss the view, while keeping trees behind the camera that shade visible
 ground. Only the near cascade uses those planes because the camera can
 turn before the next far update. The far map covers 1600 m centred
-700 m ahead. It draws alternate terrain samples and a six-sided double
-cone for each tree with a crown radius over 1.2 m. The renderer reuses
+700 m ahead. It uses the native grid on large worlds, every other
+sample on finer ground and a six-sided double cone for each tree with
+a crown radius over 1.2 m. The renderer reuses
 that map and matrix for up to three frames, refreshing early after a
 large focus or sunlight change. The `distant-shadows` feature controls
 this cascade. `sun-lit` and `sun-lit-once` sample the atlas with biases

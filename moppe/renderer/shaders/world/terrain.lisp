@@ -3773,6 +3773,9 @@
      :resources ((caster :uniform-block :binding 0 :members #.*caster*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (chunk :uniform-block :binding 2 :members #.*chunk*)
+                 (road-segments :storage-buffer :binding 3 :element :vec4)
+                 (road-index :storage-buffer :binding 4 :element :uint)
+                 (frame :uniform-block :binding 5 :members #.*frame*)
                  (heights :texture-2d :binding 0)
                  (fine-heights :texture-2d :binding 2)))
   (let* ((row-length (uint (swizzle placement :w)))
@@ -3784,9 +3787,16 @@
          (ground-xz (+ (* grid (vec2 (swizzle scale :x) (swizzle scale :z)))
                        (swizzle offset :xz)))
          (extent (swizzle size :xy))
-         (height (if (<= stride 1.0)
-                     (ground-height-between heights fine-heights grid extent)
-                     (height-at heights grid extent)))
+         (field-height (if (<= stride 1.0)
+                           (ground-height-between heights fine-heights grid extent)
+                           (height-at heights grid extent)))
+         ;; Cast from the same cut as the visible ground. The uncut field
+         ;; can stand above the rider and shade an open road. The roadbed
+         ;; fade follows the eye even when the light's focus leads it.
+         (from-camera (- ground-xz (swizzle camera-position :xz)))
+         (height (if (< stride 1.0)
+                     (swizzle (terrain-road-height) :x)
+                     field-height))
          (point (vec3 (swizzle ground-xz :x) (* height (swizzle scale :y))
                       (swizzle ground-xz :y))))
     (set-output clip-position
