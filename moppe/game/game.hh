@@ -10,6 +10,7 @@
 
 #include <moppe/frame_workers.hh>
 #include <moppe/game/air_mail.hh>
+#include <moppe/game/atmosphere.hh>
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/boat_render.hh>
 #include <moppe/game/boulders.hh>
@@ -74,6 +75,10 @@ namespace moppe {
 
       void setup (render::Renderer& r, int, int) override;
       void resize (int, int) override;
+      platform::Audio* audio () override {
+        return &m_atmosphere;
+      }
+      Soundscape soundscape (const FrameView& frame) const;
 
       GameSession& session () noexcept {
         return *m_session;
@@ -423,6 +428,7 @@ namespace moppe {
       std::vector<std::string> m_sign_names;
       RoadSigns m_signs;
       Scanner m_scan;
+      Atmosphere m_atmosphere;
       bool m_skip_cinematic_requested = false;
       // The opening (opening_director.hh).
       OpeningDirector m_opening;

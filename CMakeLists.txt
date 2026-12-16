@@ -771,9 +771,11 @@ set(MOPPE_ENGINE_SOURCES
 )
 
 set(MOPPE_APPLICATION_SOURCES
+  moppe/game/atmosphere.cc
   moppe/game/capture_cameras.cc
   moppe/game/frame_capture.cc
   moppe/game/game.cc
+  moppe/game/game_audio.cc
   moppe/game/game_camp.cc
   moppe/game/game_map.cc
   moppe/game/game_company.cc
@@ -1371,6 +1373,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/trail_drive_test.cc
     tests/game/world_survey_test.cc
     tests/game/atlas_ride_test.cc
+    tests/game/atmosphere_test.cc
   )
   # The atlas smoke test drives the application shell on a synthetic world.
   # Keep the host stubs and game.hh out of the other tests' unity batches.

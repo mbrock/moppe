@@ -1,6 +1,7 @@
 #ifndef MOPPE_PLATFORM_HH
 #define MOPPE_PLATFORM_HH
 
+#include <moppe/platform/audio.hh>
 #include <moppe/render/renderer.hh>
 
 #include <memory>
@@ -117,6 +118,9 @@ namespace moppe {
     class Game {
     public:
       virtual ~Game () {}
+      virtual Audio* audio () {
+        return nullptr;
+      }
       virtual void setup (render::Renderer& r, int w_pts, int h_pts) = 0;
       virtual void resize (int w_pts, int h_pts) {
         (void)w_pts;

@@ -4,6 +4,14 @@ The tour of what the game does, with the switches that stage each feature
 for captures and recordings. AGENTS.md carries only what an agent needs to
 build, test, and change the code; read this when working on a feature.
 
+- In the SDL game, the listener stays with the traveller as the camera
+  pulls back. Turn the view to place a river or a passing bus in stereo.
+  Walk downwind of a barn (`MOPPE_WALK=barn`) or into the conifers
+  (`MOPPE_DEMO=forest`) to hear the high rush fall away. The forest
+  quiets for the ferry's departure horn, a bus revving through a tight
+  bend, and food frying in a nearby pan, then swells back over a second.
+  The game synthesizes these sounds live. `tools/record` records video
+  only.
 - Open the vehicle menu with `` ` `` and press `T` to walk out into
   Sundköping (`MOPPE_DEMO=train`). The red line on the map runs once round
   the world via Björkheden, Ålstad Central and Lindås. The rails sit on

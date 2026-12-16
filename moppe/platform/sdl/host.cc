@@ -37,6 +37,7 @@ extern "C" void game_updates_start (void (*quit_game) (void));
 #endif
 
 namespace {
+  using moppe::platform::Audio;
   using moppe::platform::ControlState;
   using moppe::platform::Game;
   using moppe::platform::Key;
@@ -46,6 +47,23 @@ namespace {
   std::atomic<bool> quitting = false;
   SDL_Window* active_window = nullptr;
   bool text_input_active = false;
+
+  void SDLCALL play_audio (void* source,
+                           SDL_AudioStream* stream,
+                           int needed,
+                           int) {
+    Audio::Stereo frames[512];
+    constexpr int stride = sizeof (Audio::Stereo);
+    while (needed > 0) {
+      const int count =
+        std::min (int (std::size (frames)), (needed + stride - 1) / stride);
+      static_cast<Audio*> (source)->mix ({ frames, std::size_t (count) });
+      const int bytes = count * stride;
+      if (!SDL_PutAudioStreamData (stream, frames, bytes))
+        break;
+      needed -= bytes;
+    }
+  }
 
   // The game the page's touch controls drive (below), once it is set up,
   // and whether a thumb is on their stick, which then outranks a gamepad.
@@ -373,6 +391,15 @@ namespace moppe::platform {
           *m_renderer, m_renderer->width_pts (), m_renderer->height_pts ());
         m_automated |= m_game.script_seconds ().has_value ();
         touched_game = &m_game;
+
+        if (auto* source = game.audio (); source && !config.capture_frames) {
+          const SDL_AudioSpec spec { SDL_AUDIO_F32, 2, Audio::rate };
+          if (SDL_InitSubSystem (SDL_INIT_AUDIO))
+            m_audio.reset (SDL_OpenAudioDeviceStream (
+              SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, play_audio, source));
+          if (!m_audio || !SDL_ResumeAudioStreamDevice (m_audio.get ()))
+            std::cerr << "moppe: no audio: " << SDL_GetError () << '\n';
+        }
 
         // MOPPE_CONTROL_FILE names a remote-control file (input.hh).
         if (const char* path = moppe::environment ("MOPPE_CONTROL_FILE"))
@@ -759,6 +786,8 @@ namespace moppe::platform {
       }
 
       Game& m_game;
+      std::unique_ptr<SDL_AudioStream, decltype (&SDL_DestroyAudioStream)>
+        m_audio { nullptr, SDL_DestroyAudioStream };
       SDL_Window* m_window = nullptr;
       nhal::Device* m_device = nullptr;
       nhal::SurfaceRenderer* m_renderer = nullptr;

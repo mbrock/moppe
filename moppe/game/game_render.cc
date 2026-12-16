@@ -47,10 +47,12 @@ namespace moppe {
       MOPPE_PROFILE_ZONE ("MoppeGame::render");
       m_studio.poll (*this);
       if (!m_ready) {
+        m_atmosphere.listen ({});
         render_loading (r);
         return;
       }
       if (logic ().m_game_over) {
+        m_atmosphere.listen ({});
         render_game_over (r);
         return;
       }
@@ -62,6 +64,7 @@ namespace moppe {
       FrameView frame =
         compose_frame_view (frame_view_input (aspect.numerical_value_in (one)));
       const bool on_moon = logic ().m_on_moon;
+      m_atmosphere.listen (on_moon ? Soundscape {} : soundscape (frame));
       if (on_moon) {
         m_lunar_realm.ensure_meshes (r, m_heads_up.hud.font ());
       } else {

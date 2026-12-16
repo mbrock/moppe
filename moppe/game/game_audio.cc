@@ -1,0 +1,127 @@
+#include <moppe/game/game.hh>
+#include <moppe/gfx/signal.hh>
+
+namespace moppe::game {
+  Soundscape MoppeGame::soundscape (const FrameView& frame) const {
+    Soundscape scene;
+    // The camera turns the stereo image, but pulling back to see the
+    // whole valley doesn't take the listener out from under the eaves.
+    const auto feet = session ().subject_position ();
+    const auto ear = at_height (plan (feet), y_of (feet) + 1.5f * u::m);
+    const auto period = places_period ();
+    const auto source = [&] (position_t at, meters_t reach) {
+      const auto ray = terrain::nearest_image (at, ear, period) - ear;
+      const meters_t distance = ray.magnitude ();
+      const auto side = dot (ray.numerical_value_in (u::m),
+                             direction_value (frame.camera.right));
+      return Sound {
+        (1.f - smoothstep (.03f, 1.f, scalar_value (distance / reach))) *
+          proportion[one],
+        side / std::max (3.f, meters_value (distance)) * control_signal[one]
+      };
+    };
+
+    constexpr auto radius = 16.f * u::m;
+    // Five close, low spruce skirts shelter as much as a dozen high crowns.
+    constexpr auto skirt = .22f * proportion[one];
+    constexpr auto crown = .08f * proportion[one];
+    m_trunk_field.visit (ear, radius, [&] (const mov::Trunk& tree) {
+      if (tree.tree_index == mov::Trunk::no_tree ||
+          y_of (tree.root) + tree.height < y_of (ear))
+        return;
+      const auto distance = length (plan (tree.root) - plan (ear));
+      const bool spruce =
+        tree.species == std::uint8_t (render::ForestSpecies::Conifer);
+      scene.canopy +=
+        (spruce ? skirt : crown) *
+        (1.f - smoothstep (.12f, 1.f, scalar_value (distance / radius)));
+    });
+    scene.canopy = std::min (scene.canopy, 1.f * proportion[one]);
+    scene.birds =
+      scene.canopy * frame.lighting.daylight.numerical_value_in (one);
+    // The lens mask leaves trees to the continuous canopy estimate. A
+    // single thin trunk shouldn't shut off the river like a barn wall.
+    const auto shadow = [&] (displacement_t ray) {
+      const auto hit = m_trunk_field.cast_mover (
+        ear, {}, {}, .08f * u::m, ray, mov::MoverScene::Sweep::lens);
+      return hit < 1.f * proportion[one] ? .97f * proportion[one]
+                                         : scene.canopy * .85f;
+    };
+    scene.wind = 1.f * proportion[one];
+    const auto wind = m_wildfire.wind_direction (frame.lighting.time);
+    scene.wind_shadow = shadow (along (-wind, 22.f * u::m));
+
+    // Listen along spokes, taking the loudest stretch of moving water.
+    // A broad lake on its own shouldn't sound like rapids.
+    if (const auto water = generated_world ().water_view ()) {
+      constexpr auto reach = 48.f * u::m;
+      position_t bank = ear;
+      for (int i = 0; i < 12; ++i) {
+        const auto angle = PI2 * u::rad * (i / 12.f);
+        const auto way =
+          unit_direction (Vec3 (libm::cos (angle), 0, libm::sin (angle)));
+        for (auto r : { 3.f, 8.f, 15.f, 24.f, 36.f }) {
+          const auto p =
+            ear + quantity_cast<isq::position_vector> (along (way, r * u::m));
+          const speed_t flow =
+            water.sample<terrain::water_velocity> (p).magnitude ();
+          if (flow < .15f * u::m / u::s)
+            continue;
+          const auto level = world_ground ().still_water (plan (p));
+          if (level <= world_ground ().elevation (plan (p)))
+            continue;
+          const auto at = terrain::at_elevation (plan (p), level);
+          auto sound = source (at, reach);
+          sound.gain *=
+            smoothstep (.1f, 1.7f, scalar_value (flow / (1.f * u::m / u::s)));
+          if (sound.gain > scene.river.gain) {
+            scene.river = sound;
+            bank = at;
+          }
+        }
+      }
+      if (scene.river.gain > proportion_t {})
+        scene.river_shadow = shadow (bank - ear);
+    }
+
+    const auto now = bus_time (logic ());
+    const auto& ferry = m_places.lift.ferry ();
+    // The first two seconds under way, in either direction. Looking back
+    // on the timetable also works after a checkpoint or a wait at the dock.
+    if (const auto boat = ferry.bus_at (0, now);
+        boat && !boat->at_stop && ferry.bus_at (0, now - 2.0 * u::s)->at_stop)
+      scene.horn = source (boat->position, 940.f * u::m);
+
+    for (std::size_t i = 0; i < m_places.bus.buses (); ++i) {
+      const auto bus = *m_places.bus.bus_at (i, now);
+      const auto diesel = source (bus.position, 130.f * u::m);
+      if (diesel.gain <= scene.diesel.gain)
+        continue;
+      scene.diesel = diesel;
+      scene.throttle = quantity_cast<proportion> (bus.speed / BusLine::cruise);
+      scene.downshift =
+        scene.throttle *
+        smoothstep (.055f, .18f, std::abs (radians_value (bus.steer)));
+    }
+
+    const auto fry = [&] (position_t place, seconds_t age, seconds_t turn) {
+      auto pan = source (place, 12.f * u::m);
+      const auto toss = seconds_value (age - turn);
+      pan.gain *=
+        (.72f + .28f * std::exp (-8.f * toss * toss)) *
+        (1.f - smoothstep (.84f, 1.05f, scalar_value (age / Pan::frying)));
+      if (pan.gain > scene.sizzle.gain)
+        scene.sizzle = pan;
+    };
+    if (const auto& pan = logic ().m_camp.pan; pan.on)
+      fry (pan.place,
+           seconds_between (logic ().m_total_time, pan.since),
+           pan.turn_at);
+    for (const auto& peer : m_company.snapshots ())
+      if (peer.pan_on && peer.pan_cooked < 1.f * proportion[one])
+        fry (peer.pan_place,
+             Pan::frying * peer.pan_cooked.numerical_value_in (one),
+             Pan::auto_turn);
+    return scene;
+  }
+}
