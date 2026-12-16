@@ -1,0 +1,177 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pillow>=10"]
+# ///
+"""Animate the opening credits of a reel as a short transparent film.
+
+  tools/reel-titles credits.toml titles.mov --layout tall
+  tools/reel film/homeward.toml --cut utflykt --layout tall --titles titles.mov
+
+All timings are seconds on the finished timeline. The lettering is rendered
+from the bundled road-sign fonts. Names never enter an FFmpeg expression.
+"""
+import argparse
+from functools import lru_cache
+import math
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import tomllib
+import unicodedata
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+
+ROOT = Path(__file__).resolve().parents[1]
+REEL = runpy.run_path(str(ROOT / "tools/reel"))
+FPS = REEL["FPS"]
+PAPER = (255, 249, 232)
+SUN = (255, 214, 140)
+
+
+def ease(t):
+  t = max(0, min(1, t))
+  return t * t * (3 - 2 * t)
+
+
+@lru_cache(maxsize=32)
+def face(size, weight):
+  return ImageFont.truetype(str(ROOT / "fonts" / f"Geomini-{weight}.ttf"),
+                            size * 3)
+
+
+def lettering(text, pixels, tracking, weight, limit):
+  """Lay out the tracked letters at three times delivery resolution."""
+  text = unicodedata.normalize("NFC", text.strip()).upper()
+  if not text or not text.isprintable():
+    raise ValueError("use a single non-empty line for each name and role")
+  for size in range(round(pixels), round(pixels * .54), -1):
+    font = face(size, weight)
+    spacing = size * tracking * 3
+    extents = [font.getlength(c) for c in text]
+    total = sum(extents) + spacing * (len(text) - 1)
+    if total > limit * 3:
+      continue
+    line = Image.new("L", (math.ceil(total) + size, size * 5))
+    pen = ImageDraw.Draw(line)
+    x = size / 2
+    for glyph, advance in zip(text, extents):
+      pen.text((x, size * 3.6), glyph, 255, font=font, anchor="ls")
+      x += advance + spacing
+    line = line.crop(line.getbbox())
+    return line.resize((round(line.width / 3), round(line.height / 3)),
+                       Image.Resampling.LANCZOS)
+  raise ValueError(f"line too long for the frame: {text}")
+
+
+def opacity(mask, value):
+  return mask.point(lambda x: x * value)
+
+
+class Credit:
+  def __init__(self, card, w, h):
+    self.start = REEL["frames"](card["start"])
+    self.end = REEL["frames"](card["end"])
+    if self.start < 0 or self.end - self.start < 1.5 * FPS:
+      raise ValueError("credits need a non-negative start and at least 1.5s")
+    self.width = w
+    self.scale = k = min(w / 864, h / 1060)
+    self.height = round(420 * k)
+    self.y = round(h * card.get("position", .75) - self.height / 2)
+    if self.y < 0 or self.y + self.height > h:
+      raise ValueError("move the credit away from the top or bottom edge")
+    limit = min(w * .86, 980 * k)
+    self.name = lettering(card["name"], 60 * k, .108, "Regular", limit)
+    self.role = lettering(card["role"], 29 * k, .118, "SemiBold", limit)
+    self.mid = self.height // 2
+    # Darken just behind the letters, even over oncoming headlights.
+    shade = Image.new("L", (1, self.height))
+    shade.putdata([round(128 * (1 - (2 * i / self.height - 1)**2)**3)
+                   for i in range(self.height)])
+    self.shade = shade.resize((w, self.height))
+    self.shadows = {}
+    for mask in (self.name, self.role):
+      halo = Image.new("L", (mask.width + 54, mask.height + 54))
+      halo.paste(mask, (27, 27))
+      self.shadows[id(mask)] = halo.filter(ImageFilter.GaussianBlur(4.5))
+
+  def paint(self, img, frame):
+    t = (frame - self.start) / FPS
+    left = (self.end - frame) / FPS
+    k = self.scale
+    amount = ease(t / .6) * ease(left / .54)
+    band = Image.new("RGBA", (self.width, self.height), (5, 15, 26, 0))
+    band.putalpha(opacity(self.shade, amount))
+
+    def line(mask, ink, y, delay):
+      # A shallow travelling reveal, then hold the type absolutely still.
+      show = (t - delay) / .5
+      level = ease((left - .03) / .48)
+      x = round((self.width - mask.width) / 2)
+      y = round(y - mask.height / 2)
+      halo = self.shadows[id(mask)]
+      band.paste((0, 9, 18, 245), (x - 27, y - 25),
+                 opacity(halo, ease(show) * level * .82))
+      if show < 1.65:
+        light = Image.new("L", (mask.width, 1))
+        light.putdata([round(255 * ease(show - .65 * i / mask.width))
+                       for i in range(mask.width)])
+        mask = ImageChops.multiply(mask, light.resize(mask.size))
+      band.paste((*ink, 255), (x, y), opacity(mask, level))
+
+    line(self.role, SUN, self.mid - 53 * k, 0)
+    line(self.name, PAPER, self.mid + 9 * k, .15)
+
+    # A compass rose on a survey line, drawn out from its centre.
+    extent = ease((t - .13) / .93) * ease(left / .62)
+    tick = Image.new("RGBA", (self.width, round(42 * k)))
+    pen = ImageDraw.Draw(tick)
+    x = tick.width // 2
+    y = tick.height // 2
+    length = max(11, round(124 * extent * k))
+    r = round(10 * k)
+    gold = (*SUN, round(249 * amount))
+    pen.polygon([(x, y-r), (x+2, y-2), (x+r, y), (x+2, y+2),
+                 (x, y+r), (x-2, y+2), (x-r, y), (x-2, y-2)], gold)
+    for sign in (-1, 1):
+      for d in range(r + 8, length):
+        pen.point((x + d * sign, y),
+                  (*SUN, round(200 * amount * (1 - (d/length)**2))))
+    band.alpha_composite(tick, (0, round(self.mid + 64 * k) - y))
+    img.paste(band, (0, self.y))
+
+
+def render(cards, layout, path):
+  _, w, h = REEL["SIZES"][layout]
+  credits = [Credit(c, w, h) for c in cards]
+  if not credits or any(a.end > b.start for a, b in zip(credits, credits[1:])):
+    raise ValueError("give the credits in order, without overlaps")
+  with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+    movie = Path(tmp) / "layer.mov"
+    command = [*REEL["FFMPEG"], "-f", "rawvideo", "-pixel_format", "rgba",
+               "-video_size", f"{w}x{h}", "-framerate", str(FPS), "-i", "-",
+               "-an", "-c:v", "qtrle", "-pix_fmt", "argb", movie]
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as writer:
+      for frame in range(credits[-1].end):
+        img = Image.new("RGBA", (w, h))
+        for card in credits:
+          if card.start <= frame < card.end:
+            card.paint(img, frame)
+        writer.stdin.write(img.tobytes())
+    if writer.returncode:
+      raise RuntimeError("could not encode credits")
+    REEL["check_video"](movie, layout, credits[-1].end)
+    movie.replace(path)
+  print(f"{path}  {w}×{h}  {credits[-1].end} frames")
+
+
+if __name__ == "__main__":
+  ap = argparse.ArgumentParser(description=__doc__,
+                               formatter_class=argparse.RawTextHelpFormatter)
+  ap.add_argument("credits", type=Path)
+  ap.add_argument("output", type=Path)
+  ap.add_argument("--layout", choices=REEL["SIZES"], required=True)
+  args = ap.parse_args()
+  render(tomllib.loads(args.credits.read_text())["credit"],
+         args.layout, args.output)

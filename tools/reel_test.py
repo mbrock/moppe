@@ -122,7 +122,7 @@ class ReelTest(unittest.TestCase):
                       "color=orange:s=864x1536:r=30:d=2",
                       "-c:v", "libx264", "-preset", "ultrafast", source],
                      check=True)
-      opt = SimpleNamespace(audio=None, cut="trip", draft=True)
+      opt = SimpleNamespace(audio=None, cut="trip", draft=True, titles=None)
       reel["assemble"](work, {"sign": source}, "tall",
                        timeline(self.book, "trip"), opt, True)
       film = work / "trip-tall.mp4"
@@ -148,6 +148,52 @@ class ReelTest(unittest.TestCase):
       self.assertAlmostEqual(float(a["duration"]), 1.5, places=2)
       audio = reel["check_edit"](film, "tall", timeline(self.book, "trip"))
       self.assertIn(b"SHA256=", audio)
+
+
+  @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
+                       "needs FFmpeg and ffprobe")
+  def test_titles_end_and_phone_copy_keeps_the_score(self):
+    with tempfile.TemporaryDirectory() as temp, redirect_stdout(io.StringIO()):
+      work = Path(temp)
+      source = work / "test.mp4"
+      layer = work / "card.mov"
+      output = work / "trip-tall.mp4"
+      tone = work / "tone.wav"
+      ff = reel["FFMPEG"]
+      # A very short credit should uncover the rest of the picture.
+      subprocess.run([*ff, "-f", "lavfi", "-i", "testsrc2=s=864x1536:r=30",
+                      "-frames:v", "18", "-c:v", "libx264", "-preset",
+                      "ultrafast", source], check=True)
+      subprocess.run([*ff, "-f", "lavfi", "-i", "color=black:s=864x1536:r=30",
+                      "-frames:v", "3", "-c:v", "qtrle", "-pix_fmt", "argb",
+                      layer], check=True)
+      subprocess.run([*ff, "-f", "lavfi", "-i", "sine=d=1", tone], check=True)
+      opt = SimpleNamespace(audio=tone, cut="trip", draft=True, titles=layer)
+      shots = [("test", 0, 18, 1)]
+      reel["assemble"](work, {"test": source}, "tall", shots, opt, False)
+      luma = subprocess.check_output([
+        *ff, "-i", output, "-an", "-vf", "scale=1:1,format=gray",
+        "-c:v", "rawvideo", "-f", "rawvideo", "-"])
+      self.assertEqual(len(luma), 18)
+      self.assertLess(max(luma[:3]), 5)
+      # Sample before the closing fade takes the whole screen to black.
+      self.assertGreater(min(luma[3:9]), 50)
+      with self.assertRaises(ValueError):
+        reel["check_video"](layer, "wide", None)
+      self.assertGreater(output.stat().st_size, 60_000)
+      smaller = reel["share"](output, "tall", 18, .06)
+      self.assertLessEqual(smaller.stat().st_size, 60_000)
+      reel["check_video"](smaller, "tall", 18, size=(720, 1280))
+
+      def sound(path):
+        return subprocess.check_output(
+          [*ff, "-i", path, "-map", "0:a", "-c:a", "copy", "-f", "hash", "-"])
+
+      self.assertEqual(sound(smaller), sound(output))
+      with self.assertRaises(ValueError):
+        reel["share"](output, "tall", 18, .003)
+      copied = reel["share"](output, "tall", 18, 1)
+      self.assertEqual(copied.read_bytes(), output.read_bytes())
 
 
 if __name__ == "__main__":

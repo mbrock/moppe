@@ -14,6 +14,7 @@ import math
 import os
 from pathlib import Path
 from statistics import median
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -157,8 +158,8 @@ def recipe(book, name, layout):
   return [env, args]
 
 
-def check_video(path, layout, count, *, delivery=False):
-  _, w, h = SIZES[layout]
+def check_video(path, layout, count, *, delivery=False, size=None):
+  w, h = size or SIZES[layout][1:]
   fields = ["-show_streams"] if delivery else [
     "-select_streams", "v:0", "-show_entries",
     "stream=width,height,nb_frames,r_frame_rate"]
@@ -167,9 +168,11 @@ def check_video(path, layout, count, *, delivery=False):
     *fields, path])
   streams = json.loads(data)["streams"]
   stream = streams[0]
-  if (stream["width"], stream["height"], stream.get("nb_frames"),
-      stream["r_frame_rate"]) != (w, h, str(count), f"{FPS}/1"):
-    raise ValueError(f"{path}: expected {count} frames at {w}x{h}, "
+  if (stream["width"] != w or stream["height"] != h or
+      stream["r_frame_rate"] != f"{FPS}/1" or
+      count is not None and stream.get("nb_frames") != str(count)):
+    length = "" if count is None else f"{count} frames at "
+    raise ValueError(f"{path}: expected {length}{w}x{h}, "
                      f"{FPS} fps. Got {stream}")
   return streams
 
@@ -282,8 +285,8 @@ def strip(video, layout, samples):
                  check=True)
 
 
-def soundtrack(seconds):
-  return ["-map", "0:v", "-map", "1:a",
+def soundtrack(seconds, picture="0:v"):
+  return ["-map", picture, "-map", "1:a",
           "-af", f"apad,afade=out:st={max(0, seconds - .7)}:d=0.7",
           "-t", str(seconds), "-c:a", "aac", "-b:a", "192k",
           "-ar", "48000", "-ac", "2", "-movflags", "+faststart"]
@@ -299,6 +302,53 @@ def rescore(output, layout, total, audio):
     check_video(new, layout, total)
     new.replace(output)
   print(f"Rescored {output}")
+
+
+def share(source, layout, frames, mb):
+  """Make a bounded phone copy of a finished edit, preserving its AAC."""
+  if not math.isfinite(mb) or mb <= 0:
+    raise ValueError("specify a positive size in decimal megabytes")
+  limit = int(mb * 1_000_000)
+  _, sound = check_video(source, layout, frames, delivery=True)
+  target = source.with_stem(f"{source.stem}-{mb:g}MB")
+  size = (720, 1280) if layout == "tall" else (1280, 720)
+  with tempfile.TemporaryDirectory(dir=source.parent) as tmp:
+    out = Path(tmp) / target.name
+    if source.stat().st_size <= limit:
+      shutil.copyfile(source, out)
+      size = None
+    else:
+      # Leave room for container overhead and rate-control error.
+      # Two passes let the sky give up bits to fast runs in the forest.
+      room = int(limit * .975) - 4096
+      audio = int(sound["bit_rate"])
+      rate = int(room * 8 * FPS / frames) - audio
+      if rate < 100_000:
+        raise ValueError("size too small for this duration and soundtrack")
+      video = [*FFMPEG, "-i", source, "-map", "0:v:0",
+               "-vf", f"scale={size[0]}:{size[1]}:flags=lanczos,setsar=1",
+               "-c:v", "libx264", "-preset", "slow", "-threads", "6",
+               "-pix_fmt", "yuv420p", "-g", str(2 * FPS),
+               "-colorspace", "bt709", "-color_primaries", "bt709",
+               "-color_trc", "bt709", "-x264-params", "aq-mode=3",
+               "-passlogfile", Path(tmp) / "share"]
+      subprocess.run([*video, "-b:v", str(rate), "-pass", "1", "-an",
+                      "-f", "null", os.devnull], check=True)
+      for attempt in range(2):
+        subprocess.run([*video, "-b:v", str(rate), "-pass", "2",
+                        "-map", "0:a:0", "-c:a", "copy",
+                        "-movflags", "+faststart", out], check=True)
+        excess = out.stat().st_size - room
+        if out.stat().st_size <= limit:
+          break
+        # A very short clip can overshoot. Reuse its first-pass statistics.
+        rate = max(1, int(.93 * (rate - excess * 8 * FPS / frames)))
+    check_video(out, layout, frames, size=size)
+    if out.stat().st_size > limit:
+      raise ValueError(f"{target}: encoder exceeded {mb:g} MB")
+    out.replace(target)
+  print(f"{target}  {target.stat().st_size / 1e6:.2f} MB", flush=True)
+  return target
 
 
 def assemble(work, videos, layout, shots, options, brand):
@@ -324,15 +374,24 @@ def assemble(work, videos, layout, shots, options, brand):
   # transfer from the incoming raw frames despite the stream options.
   filters.append("setparams=range=limited:color_primaries=bt709:"
                  "color_trc=bt709:colorspace=bt709")
+  picture = "0:v"
+  visual = ["-vf", ",".join(filters)]
+  if options.titles:
+    check_video(options.titles, layout, None)
+    picture = "[film]"
+    # Keep the camera and grade intact after the last credited frame.
+    visual = ["-i", options.titles.resolve(), "-filter_complex",
+              "[0:v][2:v]overlay=eof_action=pass:repeatlast=0," +
+              ",".join(filters) + picture]
   encoder = [*FFMPEG, "-f", "rawvideo", "-pixel_format", "yuv420p",
              "-video_size", f"{w}x{h}", "-framerate", str(FPS), "-i", "-",
-             *music, "-vf", ",".join(filters), "-c:v", "libx264",
+             *music, *visual, "-c:v", "libx264",
              "-pix_fmt", "yuv420p",
              "-preset", "veryfast" if options.draft else "medium",
              "-crf", "19" if options.draft else "17", "-g", str(2 * FPS),
              "-maxrate", "16M", "-bufsize", "16M", "-colorspace", "bt709",
              "-color_primaries", "bt709", "-color_trc", "bt709",
-             *soundtrack(seconds)]
+             *soundtrack(seconds, picture)]
   with tempfile.TemporaryDirectory(dir=work) as tmp:
     new = Path(tmp) / output.name
     with subprocess.Popen([*encoder, new], stdin=subprocess.PIPE,
@@ -394,6 +453,8 @@ def main():
   ap.add_argument("book", type=Path)
   ap.add_argument("--layout", choices=["both", *SIZES], default="both")
   ap.add_argument("--work", type=Path, help="override build/<book>")
+  ap.add_argument("--titles", type=Path,
+                  help="opening credits layer made with tools/reel-titles")
   ap.add_argument("--cut", help="named edit (default is the first)")
   ap.add_argument("--audio", type=Path, help="soundtrack, otherwise silence")
   modes = ap.add_mutually_exclusive_group()
@@ -403,6 +464,8 @@ def main():
   modes.add_argument("--review", action="store_true",
                      help="make a player for existing wide and tall edits")
   modes.add_argument("--takes", nargs="+", help="record only the named takes")
+  modes.add_argument("--share-mb", type=float, metavar="MB",
+                     help="make a smaller copy of the finished edit")
   modes.add_argument("--rescore", action="store_true",
                      help="replace audio without re-encoding existing video")
   ap.add_argument("--sheet", action="store_true", help="also save a JPEG strip")
@@ -411,6 +474,11 @@ def main():
   reuse.add_argument("--fresh", action="store_true", help="replace footage")
   reuse.add_argument("--edit-only", action="store_true", help="never run Moppe")
   opt = ap.parse_args()
+  if opt.titles and (opt.layout == "both" or opt.takes or opt.rescore
+                     or opt.share_mb is not None or opt.review or opt.check):
+    ap.error("--titles needs a single --layout and a full edit")
+  if opt.titles and not opt.titles.is_file():
+    ap.error(f"no title layer at {opt.titles}")
   book = tomllib.loads(opt.book.read_text())
   work = (opt.work or ROOT / "build" / opt.book.stem).resolve()
   if opt.review:
@@ -430,6 +498,10 @@ def main():
     at += count
   if opt.plan:
     print(f"{at/FPS:6.2f}  end")
+    return
+  if opt.share_mb is not None:
+    for layout in SIZES if opt.layout == "both" else [opt.layout]:
+      share(work / f"{opt.cut}-{layout}.mp4", layout, at, opt.share_mb)
     return
   if opt.check:
     layouts = SIZES if opt.layout == "both" else [opt.layout]
