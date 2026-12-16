@@ -109,6 +109,12 @@ over with a stick or WASD. Right-click hands back the bars and coasts.
   arrival uses its separate rear brake. Cars hold their brake instead.
   Positions, slips, skids and collisions still come from simulation.
 
+The raised camera parts trunks and foliage between the lens and the
+rider. A tree passing behind the rider leaves the camera at the same
+distance, so a held pointer keeps its ground position. The lens still
+pulls in for terrain, buildings, posts and boulders. Wheels, feet,
+navigation and light still encounter the whole tree.
+
 Map travel, joining a friend and the cruise recording all request the
 arrival tiles before placing anyone. The first tyre contact uses the
 same refined terrain and built floors as the picture. Beside a road,

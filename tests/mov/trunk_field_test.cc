@@ -116,3 +116,37 @@ MOPPE_TEST (trunk_field_guards_degenerate_trunks_and_queries) {
                     1.0f,
                     1e-6f);
 }
+
+MOPPE_TEST (the_lens_parts_trees_while_the_rider_still_hits_them) {
+  using Sweep = mov::TrunkField::Sweep;
+  mov::TrunkField field;
+  const auto eye = position (Vec3 (2, 1, 2));
+  const auto ray = displacement (Vec3 (0, 0, 10));
+  const auto cast = [&] (Sweep sweep) {
+    return field.cast_mover (eye, {}, {}, .45f * u::m, ray, sweep)
+      .numerical_value_in (one);
+  };
+  auto tree = upright (2.f, 4.f, .28f * u::m);
+  tree.tree_index = 9;
+  const auto post = upright (2.f, 10.f, .2f * u::m);
+  field.set_trunks ({ post, tree }, plan_extent (1000.f * u::m, 1000.f * u::m));
+  field.focus (eye);
+  MOPPE_CHECK_NEAR (cast (Sweep::body), .127f, .006f);
+  MOPPE_CHECK_NEAR (cast (Sweep::lens), .735f, .006f);
+  MOPPE_CHECK (field.remove_tree (9));
+
+  tree.tree_index = 81;
+  field.set_tile_trunks (3, std::span (&tree, 1));
+  MOPPE_CHECK_NEAR (cast (Sweep::body), .127f, .006f);
+  MOPPE_CHECK_NEAR (cast (Sweep::lens), .735f, .006f);
+
+  mov::SolidBox wall;
+  wall.center = position (Vec3 (2, 2, 7));
+  wall.half_extents = spatial_extent_in_metres (Vec3 (2, 2, .5f));
+  field.append_boxes (std::span (&wall, 1));
+  field.focus (eye);
+  MOPPE_CHECK_NEAR (cast (Sweep::lens), .405f, .006f);
+  MOPPE_CHECK (probe (field, 2.45f, 4.f).hit);
+  field.evict_tile_trunks (3);
+  MOPPE_CHECK_NEAR (cast (Sweep::body), .405f, .006f);
+}

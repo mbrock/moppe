@@ -76,6 +76,7 @@ namespace moppe {
       // pivot and the camera, at once, and lets it out again gently over
       // `dt`; a camera that cannot come any closer lifts clear instead.
       void limit (const map::SurfaceGeometry& surface, seconds_t dt = 0 * u::s);
+      // Adventure view only. Foreground trunks part in this lens.
       void keep_clear (const mov::TrunkField& obstacles);
 
       // Lifts a placed camera clear of the ground and of any ridge

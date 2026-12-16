@@ -380,14 +380,16 @@ namespace moppe {
     }
 
     void ChaseCamera::keep_clear (const mov::TrunkField& obstacles) {
-      // Give branches some room around the lens. Shorten the same boom
-      // as the terrain so it eases back out after passing a trunk.
+      // A trunk sweeping between the rider and a held pointer mustn't
+      // move the ground under it. The canopy window opens in the forest
+      // shader. Solid obstacles still shorten the boom.
       constexpr auto margin = .85f * u::m;
       const displacement_t boom = m_view - m_pivot;
       const auto span = magnitude (boom);
       if (span <= m_nearest)
         return;
-      const auto free = obstacles.cast_mover (m_pivot, {}, {}, margin, boom);
+      const auto free = obstacles.cast_mover (
+        m_pivot, {}, {}, margin, boom, mov::TrunkField::Sweep::lens);
       if (free >= 1.f * proportion[one])
         return;
       m_boom = std::max (m_nearest, span * free.numerical_value_in (one));

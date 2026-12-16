@@ -134,14 +134,19 @@ namespace moppe {
                           meters_t radius,
                           std::vector<MoverPlane>& planes) const;
 
+      // The overhead lens parts foreground vegetation in the renderer.
+      // Keep that exception local to its sweep. Feet and wheels still
+      // meet every trunk.
+      enum class Sweep { body, lens };
+
       // The fraction of `translation` the capsule can sweep before it meets
       // an obstacle; one when the way is clear.
-      [[nodiscard]] proportion_t
-      cast_mover (const position_t& origin,
-                  const displacement_t& centre1,
-                  const displacement_t& centre2,
-                  meters_t radius,
-                  const displacement_t& translation) const;
+      [[nodiscard]] proportion_t cast_mover (const position_t& origin,
+                                             const displacement_t& centre1,
+                                             const displacement_t& centre2,
+                                             meters_t radius,
+                                             const displacement_t& translation,
+                                             Sweep sweep = Sweep::body) const;
 
       // Sweeps a sphere from `centre` down by `distance`. Obstacles the
       // sphere already overlaps are ignored; the mover planes resolve those.

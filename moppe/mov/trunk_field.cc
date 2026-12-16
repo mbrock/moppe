@@ -11,6 +11,9 @@
 namespace moppe {
   namespace mov {
     namespace {
+      // Separate living trees from other capsules such as pillars or
+      // boulders. Every ordinary Box3D query still accepts both.
+      constexpr std::uint64_t forest_category = 1u << 1;
       constexpr meters_t target_cell = 32.0f * u::m;
       // Cells within this reach of the focus are resident; a cell leaves only
       // once it is a further cell away, so a rider on a border does not churn.
@@ -166,7 +169,10 @@ namespace moppe {
           capsule.center1 = to_b3 (position_value (trunk.point (trunk.radius)));
           capsule.center2 = to_b3 (position_value (trunk.point (trunk.height)));
           capsule.radius = meters_value (trunk.radius);
-          b3CreateCapsuleShape (body, &shape_def, &capsule);
+          auto definition = shape_def;
+          if (trunk.tree_index != Trunk::no_tree)
+            definition.filter.categoryBits = forest_category;
+          b3CreateCapsuleShape (body, &definition, &capsule);
         };
         if (has_static)
           for (const std::uint32_t index : found->second)
@@ -657,12 +663,12 @@ namespace moppe {
                  });
     }
 
-    proportion_t
-    TrunkField::cast_mover (const position_t& origin,
-                            const displacement_t& centre1,
-                            const displacement_t& centre2,
-                            meters_t radius,
-                            const displacement_t& translation) const {
+    proportion_t TrunkField::cast_mover (const position_t& origin,
+                                         const displacement_t& centre1,
+                                         const displacement_t& centre2,
+                                         meters_t radius,
+                                         const displacement_t& translation,
+                                         Sweep sweep) const {
       if (m_impl->resident.empty () || !(radius > 0.0f * u::m) ||
           !std::isfinite (meters_value (radius)) ||
           !finite_b3 (to_b3 (origin)) || !finite_b3 (to_b3 (centre1)) ||
@@ -672,11 +678,14 @@ namespace moppe {
       mover.center1 = to_b3 (displacement_value (centre1));
       mover.center2 = to_b3 (displacement_value (centre2));
       mover.radius = meters_value (radius);
+      auto filter = b3DefaultQueryFilter ();
+      if (sweep == Sweep::lens)
+        filter.maskBits &= ~forest_category;
       return b3World_CastMover (m_impl->world,
                                 to_b3 (position_value (origin)),
                                 &mover,
                                 to_b3 (displacement_value (translation)),
-                                b3DefaultQueryFilter (),
+                                filter,
                                 nullptr,
                                 nullptr) *
              proportion[one];
