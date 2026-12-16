@@ -4,7 +4,7 @@
 #include <moppe/game/forest_plan.hh>
 
 namespace moppe::game {
-  inline constexpr std::optional<ForestForm> oak_form = std::nullopt;
+  inline constexpr std::optional<ForestForm> oak_form = ForestForm::Oak;
 
   inline bool place_oak (map::ForestCover cover,
                          map::GrazingPressure grazing,

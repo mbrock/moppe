@@ -278,6 +278,8 @@ MOPPE_TEST (open_grown_trees_spread_in_proportion_to_their_species) {
   const auto gap = 0.06f * map::forest_cover[one];
   const auto edge = 0.24f * map::forest_cover[one];
   const auto wood = 0.71f * map::forest_cover[one];
+  MOPPE_CHECK (aspect (Oak, gap) > aspect (Oak, wood));
+  MOPPE_CHECK (aspect (Oak, wood) > aspect (Broadleaf, gap));
   MOPPE_CHECK (aspect (Broadleaf, gap) > aspect (Pine, gap));
   MOPPE_CHECK (aspect (Pine, gap) > aspect (Conifer, gap));
   MOPPE_CHECK (aspect (Conifer, gap) > aspect (Conifer, wood));

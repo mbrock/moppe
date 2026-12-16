@@ -30,6 +30,7 @@ namespace moppe::game {
     constexpr meters_t spruce_height = 15.0f * u::m;
     constexpr meters_t pine_height = 14.0f * u::m;
     constexpr meters_t birch_height = 13.4f * u::m;
+    constexpr meters_t oak_height = 12.0f * u::m;
     constexpr scale_factor_t fell_shrink = 0.30f * scale_factor[one];
 
     constexpr scale_factor_t stand_radius = 0.19f * scale_factor[one];
@@ -44,6 +45,9 @@ namespace moppe::game {
         1.0f * proportion[one] - band (0.08f * map::forest_cover[one],
                                        0.38f * map::forest_cover[one],
                                        cover);
+      if (form == ForestForm::Oak)
+        return (0.31f + 0.19f * open.numerical_value_in (one)) *
+               scale_factor[one];
       const scale_factor_t extra = (form == ForestForm::Broadleaf ? 0.068f
                                     : form == ForestForm::Pine    ? 0.042f
                                     : form == ForestForm::Conifer ? 0.018f
@@ -62,7 +66,8 @@ namespace moppe::game {
        0.26f * site.moisture.numerical_value_in (one)) *
       scale_factor[one];
     const meters_t species =
-      site.form == ForestForm::Pine ? pine_height
+      site.form == ForestForm::Pine  ? pine_height
+      : site.form == ForestForm::Oak ? oak_height
       : site.form == ForestForm::Broadleaf || site.form == ForestForm::FellBirch
         ? birch_height
         : spruce_height;
@@ -106,6 +111,7 @@ namespace moppe::game {
       const bool conifer = tree.species == render::ForestSpecies::Conifer;
       const bool pine = tree.species == render::ForestSpecies::Pine;
       const bool fell = tree.species == render::ForestSpecies::FellBirch;
+      const bool oak = tree.species == render::ForestSpecies::Oak;
       // A snag stands its whole broken height, a spruce's girth.
       const bool snag = tree.species == render::ForestSpecies::Snag;
       const meters_t height = tree.height;
@@ -138,11 +144,13 @@ namespace moppe::game {
                        : pine  ? 0.50f
                        : fell  ? 0.10f
                        : snag  ? 0.25f
+                       : oak   ? 0.26f
                                : 0.40f,
                        conifer ? 0.20f
                        : pine  ? 0.66f
                        : fell  ? 0.18f
                        : snag  ? 0.40f
+                       : oak   ? 0.40f
                                : 0.60f,
                        band (0.12f * proportion[one],
                              0.42f * proportion[one],
@@ -226,6 +234,7 @@ namespace moppe::game {
           for (std::size_t i = begin; i < end; ++i) {
             render::ForestInstance& tree = instances[i];
             if (tree.species != render::ForestSpecies::Broadleaf &&
+                tree.species != render::ForestSpecies::Oak &&
                 tree.species != render::ForestSpecies::FellBirch)
               continue;
             const plan_position_t at = plan (tree.root);
@@ -309,6 +318,7 @@ namespace moppe::game {
             for (std::size_t i = begin; i < end; ++i) {
               const render::ForestInstance& tree = instances[i];
               if ((tree.species != render::ForestSpecies::Broadleaf &&
+                   tree.species != render::ForestSpecies::Oak &&
                    tree.species != render::ForestSpecies::FellBirch) ||
                   tree.autumn <= 0.0f * proportion[one])
                 continue;
@@ -494,6 +504,7 @@ namespace moppe::game {
             case ForestForm::Snag:
               ++tally.snags;
               break;
+            case ForestForm::Oak:
             case ForestForm::Conifer:
               break;
             }

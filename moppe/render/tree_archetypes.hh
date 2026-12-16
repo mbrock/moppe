@@ -33,7 +33,7 @@ namespace moppe::render {
     proportion_t crown_base_ratio;
   };
 
-  inline constexpr std::uint32_t forest_species_count = 5;
+  inline constexpr std::uint32_t forest_species_count = 6;
 
   TreeSpeciesProfile tree_species_profile (ForestSpecies species);
 
@@ -48,7 +48,7 @@ namespace moppe::render {
   //               circumferential arc and v is stem height fraction; for
   //               solid foliage (1.5 <= part < 2.5), u is clump seed [0..1]
   //               and v is crown height [0..1]; for foliage_card (part >= 2.5),
-  //               (u, v) are coordinates into the 4x4 botanical foliage atlas.
+  //               (u, v) are coordinates into the botanical foliage atlas.
   struct TreeArchetypeVertex {
     std::array<float, 4> pos_scale;
     std::array<float, 4> norm_ao;
@@ -91,7 +91,7 @@ namespace moppe::render {
   };
 
   // Builds the deterministic, bit-identical library of botanical tree
-  // archetypes once at startup for all five ForestSpecies, `variants`
+  // archetypes once at startup for all ForestSpecies, `variants`
   // silhouettes each, across `tiers` coverage-conserving LODs.
   // Single-sided surfaces wind CCW. All indices are 32-bit.
   TreeArchetypeLibrary build_tree_archetypes (std::uint32_t variants,

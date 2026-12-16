@@ -136,6 +136,7 @@ namespace moppe::nhal::core {
       static const auto snag = stem ({ .39f, .37f, .34f });
       using enum render::ForestSpecies;
       switch (species) {
+      case Oak:
       case Conifer:
         return spruce;
       case Pine:

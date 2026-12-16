@@ -69,6 +69,8 @@ namespace moppe::game {
           return DisplayColor (0.48f, 0.28f, 0.16f);
         case 4: // Snag (weathered silver-grey wood)
           return DisplayColor (0.46f, 0.44f, 0.40f);
+        case 5: // Oak
+          return DisplayColor (0.36f, 0.32f, 0.25f);
         default: // Conifer (dark Norway spruce bark)
           return DisplayColor (0.28f, 0.20f, 0.14f);
         }
@@ -81,6 +83,8 @@ namespace moppe::game {
           return DisplayColor (0.88f, 0.66f, 0.16f); // Golden autumn birch
         case 2:
           return DisplayColor (0.16f, 0.34f, 0.17f); // Scots pine needles
+        case 5:
+          return DisplayColor (0.40f, 0.46f, 0.15f); // Oak
         default:
           return DisplayColor (0.11f, 0.26f, 0.13f); // Deep spruce needles
         }
