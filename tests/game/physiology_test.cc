@@ -59,6 +59,26 @@ namespace moppe::game::physiology_tests {
     MOPPE_CHECK (quiet > 35 * 120);
   }
 
+  MOPPE_TEST (new_fixations_and_lean_targets_start_without_a_kick) {
+    Physiology body;
+    auto old = body.pose ().posture;
+    radians_t pitch_step {}, most {};
+    control_signal_t lean_step {};
+    for (int i = 0; i < 60 * 120; ++i) {
+      body.step (tick, {});
+      const auto p = body.pose ().posture;
+      const auto pitch = p.head_pitch - old.head_pitch;
+      const auto lean = p.fore - old.fore;
+      MOPPE_CHECK (abs (pitch - pitch_step) < .001f * u::rad);
+      MOPPE_CHECK (abs (lean - lean_step) < .0016f * control_signal[one]);
+      most = std::max (most, abs (p.head_pitch));
+      pitch_step = pitch;
+      lean_step = lean;
+      old = p;
+    }
+    MOPPE_CHECK (most > .05f * u::rad);
+  }
+
   MOPPE_TEST (balance_reads_the_last_foot_the_breath_and_the_ground) {
     constexpr auto side = 1.f * control_signal[one];
     Physiology breathing;

@@ -1069,6 +1069,37 @@ MOPPE_TEST (walker_loose_cloth_follows_inertia_and_settles_after_braking) {
   MOPPE_CHECK (abs (w.state ().cloth_sway.angle) < .001f * u::rad);
 }
 
+MOPPE_TEST (the_strap_stays_loaded_before_the_shoulder_releases) {
+  game::Physiology body;
+  game::WalkerPose w;
+  auto last = game::pose_avatar (w, {});
+  const auto dt = (1.f / 120) * u::s;
+  auto previous = last;
+  seconds_t held {};
+  for (int i = 1; i <= 8 * 120; ++i) {
+    body.step (dt, {});
+    w.body = body.pose ();
+    w.adjusting_pack = game::pack_adjustment (i * dt);
+    const auto now = game::pose_avatar (w, i * dt);
+    if (now.strap_pull > .0269f * u::m)
+      held += dt;
+    // At 120 Hz, bound the change of velocity through contact and
+    // release. Looking down or shifting weight can overlap the tug.
+    if (i > 5 * 120) {
+      const auto change = [] (position_t a, position_t b, position_t c) {
+        return ((a - b) - (b - c)).magnitude ();
+      };
+      MOPPE_CHECK (change (now.head, last.head, previous.head) <
+                   .00017f * u::m);
+      MOPPE_CHECK (change (now.wrist[1], last.wrist[1], previous.wrist[1]) <
+                   .00057f * u::m);
+    }
+    previous = last;
+    last = now;
+  }
+  MOPPE_CHECK (held >= .13f * u::s);
+}
+
 MOPPE_TEST (walker_settles_the_pack_and_can_break_into_a_run) {
   const auto surface = walker_test_ground ([] (float, float) { return 5.f; });
   const auto world = walker_test_world ();

@@ -1246,8 +1246,15 @@ namespace moppe::game {
       !free || tend > blend_weight_t {} || bite > blend_weight_t {}
         ? proportion_t {}
         : walker.adjusting_pack;
-    const auto take_strap = ease (0.f * part, .77f * part, adjust);
-    const auto hoist = ease (.73f * part, 1.f * part, adjust);
+    // Slow both ends of a relaxed reach. At the top the fist stays
+    // closed while the webbing loads, and the neck follows the shrug.
+    const auto settle = [adjust] (proportion_t start, proportion_t end) {
+      const auto x =
+        std::clamp (scalar_value ((adjust - start) / (end - start)), 0.f, 1.f);
+      return x * x * x * (10.f + x * (6.f * x - 15.f)) * blend_weight[one];
+    };
+    const auto take_strap = settle (0.f * part, .76f * part);
+    const auto hoist = settle (.65f * part, 1.f * part);
     // A clip may lead into its first strike from a negative phase.
     // Wrap it here too, before either half of the two-foot solve.
     const proportion_t phase =
