@@ -91,7 +91,8 @@ namespace moppe::game {
                            const CarModel& model,
                            Outfit outfit,
                            const AvatarCustomization* avatar = nullptr,
-                           bool headless = false);
+                           bool headless = false,
+                           proportion_t wave = {});
 }
 
 #endif

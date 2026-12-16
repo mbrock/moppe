@@ -733,8 +733,11 @@ namespace moppe::game {
       back.forward = -pose->forward;
       seat_car_passenger (dl,
                           back,
-                          ferry_seat (displacement (ferry_model::seat_03)),
-                          Outfit::plum_jacket);
+                          ferry_seat (displacement (ferry_model::seat_01)),
+                          Outfit::plum_jacket,
+                          nullptr,
+                          false,
+                          m_line.ferry_wave (now, rider.has_value ()));
     }
     seat_car_passenger (
       dl,

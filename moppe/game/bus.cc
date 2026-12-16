@@ -195,6 +195,19 @@ namespace moppe::game {
     return line;
   }
 
+  proportion_t BusLine::ferry_wave (play_time_t now, bool player_aboard) const {
+    if (!ferry () || player_aboard)
+      return {};
+    // Wait for the two-second horn. Read the same leg as bus_at, even
+    // when the first frame we see is halfway through the farewell.
+    const auto t = phase (0, now);
+    const auto elapsed = t - m_leave[t < m_arrive[1] ? 0 : 1] - 2.f * u::s;
+    constexpr auto length = 2.5f * u::s;
+    if (elapsed <= seconds_t {} || elapsed >= length)
+      return {};
+    return (elapsed / length).numerical_value_in (one) * proportion[one];
+  }
+
   position_t BusLine::point (meters_t along) const {
     if (empty () || !std::isfinite (meters_value (along)))
       return position (Vec3 ());

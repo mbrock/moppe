@@ -174,6 +174,20 @@ MOPPE_TEST (ferry_boards_on_shore_and_returns_under_the_lift) {
   MOPPE_CHECK (!bus_at_hand (line, shore, play_time (22), period));
   MOPPE_CHECK (!bus_at_hand (line, island, play_time (53.99), period));
   MOPPE_CHECK (bus_at_hand (line, island, play_time (54), period) == 0);
+  // The passenger waves after the horn on both legs, unless displaced.
+  // Sample out of order, as on a seek back to an earlier checkpoint.
+  for (const play_time_t departure :
+       { play_time (66), play_time (22), play_time (22 + 88 * 10000) }) {
+    const auto wave = [&] (duration_t offset, bool aboard = false) {
+      return line.ferry_wave (departure + offset, aboard);
+    };
+    MOPPE_CHECK (wave (3.25 * u::s) == .5f * proportion[one]);
+    MOPPE_CHECK (wave (3.25 * u::s, true) == proportion_t {});
+    MOPPE_CHECK (wave (-1. * u::s) == proportion_t {});
+    MOPPE_CHECK (wave (2. * u::s) == proportion_t {});
+    MOPPE_CHECK (wave (4.5 * u::s) == proportion_t {});
+    MOPPE_CHECK (wave (2.625 * u::s) == .25f * proportion[one]);
+  }
   const auto back = line.bus_at (0, play_time (82));
   MOPPE_CHECK (back && back->next_stop == 0 && back->forward == -east);
   MOPPE_CHECK (abs (x_of (back->position) - 1000.0f * u::m) < 0.01f * u::m);

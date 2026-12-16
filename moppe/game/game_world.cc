@@ -875,6 +875,12 @@ namespace moppe {
       }
       if (demo_name && std::string_view (demo_name) == "ferry")
         visit_station (m_places.lift.ferry ());
+      if (demo_name && std::string_view (demo_name) == "farewell" &&
+          !m_places.lift.ferry ().empty ()) {
+        visit_station (m_places.lift.ferry ());
+        logic ().m_bus_lead =
+          m_places.lift.passage () - bus_time (logic ()) - 14.5 * si::second;
+      }
       if (demo_name && std::string_view (demo_name) == "lift_bridge" &&
           m_places.lift.active ()) {
         logic ().m_bus_lead =
