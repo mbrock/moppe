@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -309,6 +310,9 @@ namespace moppe::terrain {
     meters_t along {};
     SurfaceElevation centre {};
     grade_t grade {};
+    // Winning segment in RoadSurface. Keep the identity as well as the
+    // tangent so a driver can choose one road through a crossing.
+    std::uint32_t segment = 0;
     // The line's direction across the ground.
     plan_direction_t direction = Vec2 (1.0f, 0.0f) * moppe::direction[one];
   };
@@ -373,6 +377,13 @@ namespace moppe::terrain {
     }
 
     RoadSample nearest (plan_position_t at) const;
+
+    // Original polyline and the indices [first, first+1] on it.
+    // Turning circles have no through route.
+    struct Link {
+      std::size_t road, first;
+    };
+    std::optional<Link> link (const RoadSample& sample) const;
 
     // The ground's height at a point, given the height field's there.
     SurfaceElevation ground (plan_position_t at, SurfaceElevation field) const;
@@ -462,6 +473,7 @@ namespace moppe::terrain {
     bool m_has_bridges = false;
     std::vector<std::array<float, 4>> m_rows;
     std::vector<std::uint32_t> m_index;
+    std::vector<std::uint32_t> m_road_ends;
     std::vector<Guardrail> m_guardrails;
     std::vector<GuardrailSpan> m_guardrail_spans;
     std::vector<std::uint32_t> m_guardrail_index;

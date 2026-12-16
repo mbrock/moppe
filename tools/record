@@ -36,6 +36,8 @@
 #             sharp turns walking and running          (MOPPE_WALK=turn)
 #   forage    picking mushrooms                        (MOPPE_WALK=forage)
 #   point     click to walk, gather a mushroom and ride off-road
+#   cruise    click from the grass onto the highway and follow the bends
+#   sweep     leave cruise, drag a target across the heath, take the bars
 #   supper    picking three, frying them on a fire, and eating
 #                                                      (MOPPE_WALK=supper)
 #   eggs      three eggs from a barn's nest boxes, out through its doors,
@@ -214,6 +216,34 @@ case $scene in
   turn) stage MOPPE_WALK=turn MOPPE_WALK_CAMERA=chase; : "${seconds:=20}" ;;
   forage) stage MOPPE_WALK=forage; : "${seconds:=25}" ;;
   point) stage MOPPE_POINT=reel MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_CLOCK=16.5; : "${seconds:=22}" ;;
+  cruise)
+    stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
+          MOPPE_DEMO_ROAD=1015 MOPPE_CLOCK=16
+    : "${seconds:=22}" ;;
+  sweep)
+    stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
+          MOPPE_DEMO_ROAD=850 MOPPE_CLOCK=15.3
+    : "${seconds:=23}"
+    if [[ ${#control[@]} -eq 0 ]]; then
+      # Same perspective about the centre, independent of the window size.
+      sweep_point () {
+        awk -v w="${size%x*}" -v h="${size#*x}" -v x="$1" -v y="$2" \
+          'BEGIN { printf "%.3f %.3f", w/2+(x-480)*h/540, y*h/540 }'
+      }
+      control=('wait 4.5' "press $(sweep_point 660 154)"
+        'wait .5' "point $(sweep_point 635 138)"
+        'wait .5' "point $(sweep_point 592 132)"
+        'wait .5' "point $(sweep_point 532 131)"
+        'wait 1.2' "point $(sweep_point 491 142)"
+        'wait .4' "point $(sweep_point 445 146)"
+        'wait .45' "point $(sweep_point 393 156)"
+        'wait .45' "point $(sweep_point 362 157)"
+        'wait .5' "point $(sweep_point 409 148)"
+        'wait .45' "point $(sweep_point 478 138)"
+        'wait 1.8' "release $(sweep_point 478 138)"
+        'wait 8' 'down W' 'wait .7' 'down A' 'wait .4' 'up A'
+        'wait .6' 'up W')
+    fi ;;
   animals) stage MOPPE_WALK=animals MOPPE_ANIMAL_CAMERA=6; : "${seconds:=36}" ;;
   supper) stage MOPPE_WALK=supper; : "${seconds:=50}" ;;
   eggs) stage MOPPE_WALK=eggs; : "${seconds:=45}" ;;

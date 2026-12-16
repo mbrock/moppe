@@ -197,7 +197,7 @@ namespace moppe::game {
       return abs (x - l.back_x ()) < 3.36f * l.em &&
              abs (y - l.footer_y ()) < .95f * l.em;
     for (int i = 0; i < chapter_count; ++i)
-      if (abs (x - l.tab_x (i)) <= (l.portrait ? 3.2f : 3.82f) * l.em) {
+      if (abs (x - l.tab_x (i)) <= (l.portrait ? 2.48f : 3.82f) * l.em) {
         focus (i);
         m_pad = false;
         break;

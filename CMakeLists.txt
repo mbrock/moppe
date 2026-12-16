@@ -708,6 +708,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/alpine_city.cc
   moppe/game/train_model.cc
   moppe/game/field_guide.cc
+  moppe/game/trail_drive.cc
 )
 if(APPLE)
   list(APPEND MOPPE_SCENE_SOURCES moppe/game/companion_relay_apple.mm)
@@ -740,7 +741,9 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/opening_director.cc
   moppe/game/parking.cc
   moppe/game/player_render.cc
+  moppe/game/point_hud.cc
   moppe/game/point_play.cc
+  moppe/game/point_staging.cc
   moppe/game/sky_clock.cc
   moppe/game/studio_control.cc
   moppe/game/walk_scripts.cc
@@ -1246,6 +1249,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/text_test.cc
     tests/render/tree_archetypes_test.cc
     tests/render/viewport_test.cc
+    tests/game/trail_drive_test.cc
     moppe/game/demo_pilot.cc
     moppe/game/parking.cc
     moppe/game/sky_clock.cc

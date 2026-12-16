@@ -148,10 +148,24 @@ build, test, and change the code; read this when working on a feature.
   and L switches between point controls and mouse look. `MOPPE_POINT=0`
   starts with mouse look. Staged walks and rides keep their scripted
   cameras unless explicitly launched with `MOPPE_POINT=1`.
-  Routes are local (55 m from the camera) and for land vehicles and
-  walkers. If a tight turn defeats the driver, try a nearer spot.
+  On a land vehicle, aim at a road for **Follow road** and a pair of
+  chevrons. Click to merge and follow through bends and junctions.
+  Click farther up or down the road to choose a direction. The rider
+  keeps right on wide paved roads and slows for bends. A double-click
+  asks for a faster pace. At the end of a road the rider brakes.
+  Click away from the road for a finite destination. Hold and sweep
+  over the ground to keep riding toward a moving target. Pull farther
+  away to accelerate. The dots show the planned path round obstacles.
+  Release to stop at the last target, even on a road. Right-click
+  cancels and coasts. WASD takes over even while the button is down.
+  Picks reach 55 m from the camera. Detours use local collision and
+  terrain samples, so a tight turn, a bog or a steep slope may still
+  need manual steering. See [Adventure view](adventure.md).
   `tools/record OUT.mp4 point` stages the hiker and motocross near
-  a mushroom patch and clicks through the same controls.
+  a mushroom patch. `tools/record OUT.mp4 cruise` clicks from the
+  verge onto the bus loop. Set `MOPPE_CRUISE_MACHINE=jeep` to try
+  another machine. `tools/record OUT.mp4 sweep` takes the bike off
+  the road again, steers between trees, stops and hands back to WASD.
 - Play begins behind the hiker, on foot beside the bike and facing the
   open bays of the trailhead garage. In direct control, look around
   with the mouse or hold

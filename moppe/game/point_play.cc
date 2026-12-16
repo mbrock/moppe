@@ -1,8 +1,8 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/focus.hh>
 #include <moppe/game/game.hh>
-
-#include <queue>
+#include <moppe/game/pointing.hh>
+#include <moppe/profile.hh>
 
 namespace moppe::game {
   namespace pointing_detail {
@@ -37,10 +37,18 @@ namespace moppe::game {
       for (int i = 1; i <= n; ++i) {
         const auto p = from + (plan (b) - from) * (float (i) / n);
         const auto next = ground.on_ground (p);
+        // Water depth is measured from the river bed. On a bridge
+        // the wheels and the pick ray both use the deck above it.
+        const auto deep = [&] {
+          if (ground.water_depth (p) <= ford || ground.frozen_water (p))
+            return false;
+          const auto road = ground.generated.road_surface ().nearest (p);
+          return !road.bridge || abs (road.across) > road.half_width;
+        };
         if (abs (y_of (next) - y_of (a)) >
               gap (next, a) * grade_limit.numerical_value_in (one) +
                 .05f * u::m ||
-            (ground.water_depth (p) > ford && !ground.frozen_water (p)) ||
+            deep () ||
             ground.trunks.cast_mover (a, low, high, radius, next - a) <
               1.f * proportion[one])
           return false;
@@ -49,108 +57,6 @@ namespace moppe::game {
       return true;
     }
 
-    // Bounded local A*. Store the next bend last so the follower can pop
-    // it. Pull the route taut with the same sweep used to admit edges.
-    std::vector<position_t> route (const WorldGround& ground,
-                                   position_t start,
-                                   position_t goal,
-                                   meters_t radius,
-                                   meters_t reach) {
-      constexpr int half = 80, width = 2 * half + 1;
-      constexpr auto cell = .8f * u::m;
-      constexpr int budget = 1800;
-      const auto origin = ground.on_ground (plan (start));
-      const auto end = ground.on_ground (plan (goal));
-      if (gap (origin, end) <= reach || clear (ground, origin, end, radius))
-        return { end };
-      struct Node {
-        meters_t cost = far_cost;
-        int parent = -1;
-        bool closed = false;
-      };
-      std::vector<Node> nodes (width * width);
-      using Entry = std::pair<meters_t, int>;
-      std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-      const auto point = [&] (int id) {
-        return ground.on_ground (
-          plan (origin) + plan_displacement ((id % width - half) * cell,
-                                             (id / width - half) * cell));
-      };
-      const int root = half * width + half;
-      nodes[root].cost = meters_t {};
-      open.emplace (meters_t {}, root);
-      for (int steps = 0; steps < budget && !open.empty ();) {
-        const int id = open.top ().second;
-        open.pop ();
-        if (nodes[id].closed)
-          continue;
-        ++steps;
-        nodes[id].closed = true;
-        const auto at = point (id);
-        const auto remaining = gap (at, end);
-        if (remaining <= reach ||
-            (remaining <= cell && clear (ground, at, end, radius))) {
-          std::vector<position_t> path { remaining <= reach ? at : end };
-          int prev = id;
-          for (int j = nodes[id].parent; j >= 0; j = nodes[j].parent) {
-            if (!clear (ground, point (j), path.back (), radius))
-              path.push_back (point (prev));
-            prev = j;
-          }
-          return path;
-        }
-        if (id % width == 0 || id % width == width - 1 || id < width ||
-            id >= width * (width - 1))
-          continue;
-        for (int dz = -1; dz <= 1; ++dz)
-          for (int dx = -1; dx <= 1; ++dx) {
-            const int j = id + dx + dz * width;
-            auto& next = nodes[j];
-            if (next.closed)
-              continue;
-            const auto to = point (j);
-            const auto cost = nodes[id].cost + gap (at, to);
-            if (cost >= next.cost || !clear (ground, at, to, radius))
-              continue;
-            next.cost = cost;
-            next.parent = id;
-            open.emplace (cost + gap (to, end), j);
-          }
-      }
-      return {};
-    }
-
-    struct Lens {
-      const FrameCamera& camera;
-      points_t cx, cy, focal;
-      direction_t right, up, ahead;
-      Lens (const FrameCamera& c, render::Renderer& r)
-          : camera (c), cx (.5f * r.width_pts () * u::pt),
-            cy (.5f * r.height_pts () * u::pt),
-            focal (cy / std::tan (.5f *
-                                  c.field_of_view.numerical_value_in (u::rad))),
-            right (unit_direction (
-              Vec3 (c.view.at (0, 0), c.view.at (1, 0), c.view.at (2, 0)))),
-            up (unit_direction (
-              Vec3 (c.view.at (0, 1), c.view.at (1, 1), c.view.at (2, 1)))),
-            ahead (c.frame_forward) {}
-
-      direction_t ray (points_t x, points_t y) const {
-        return unit_direction (normalized (
-          direction_value (ahead) +
-          direction_value (right) * scalar_value ((x - cx) / focal) +
-          direction_value (up) * scalar_value ((cy - y) / focal)));
-      }
-      std::optional<std::pair<points_t, points_t>>
-      project (position_t at) const {
-        const auto d = position_value (at) - position_value (camera.position);
-        const auto z = dot (d, direction_value (ahead));
-        if (z <= .1f)
-          return {};
-        return std::pair { cx + focal * (dot (d, direction_value (right)) / z),
-                           cy - focal * (dot (d, direction_value (up)) / z) };
-      }
-    };
   }
 
   bool MoppeGame::can_point () const {
@@ -218,8 +124,13 @@ namespace moppe::game {
       hit = PointTarget { probe (depth), {} };
       break;
     }
-    if (logic ().m_doing != Doing::on_foot ())
+    if (logic ().m_doing != Doing::on_foot ()) {
+      // Keep pulling toward the horizon if a crest takes the cursor off
+      // the ground. A click in the sky does not start a journey.
+      if (!hit && m_point.pull.dragging)
+        hit = PointTarget { ground.on_ground (plan (probe (horizon))), {} };
       return hit;
+    }
     // A small screen-space allowance makes even a single cap selectable.
     auto best = 1.f * proportion[one];
     const auto offer = [&] (PointTarget target,
@@ -314,7 +225,7 @@ namespace moppe::game {
 
   void MoppeGame::open_pack (bool pad) {
     auto& p = m_point;
-    p.path.clear ();
+    p.cancel_route ();
     p.target.reset ();
     p.orbiting = false;
     m_live_input.clear ();
@@ -382,18 +293,27 @@ namespace moppe::game {
     // puts a different part of the world under the pointer.
     constexpr auto double_time = .42f * u::s;
     constexpr auto slop = 16.f * u::pt;
-    if (!p.path.empty () && !p.target->item &&
-        p.age - p.last_click <= double_time &&
+    const auto foot = logic ().m_doing == Doing::on_foot ();
+    if ((!p.path.empty () || p.road || p.search.pending ()) && p.target &&
+        !p.target->item && p.age - p.last_click <= double_time &&
         hypot (p.x - p.last_x, p.y - p.last_y) <= slop) {
       p.fast = true;
+      if (!foot)
+        p.pull.press (p.x, p.y);
       p.last_click = p.age;
       return;
     }
     auto hit = point_target ();
-    if (!hit)
+    if (!hit) {
+      // The gesture can still sweep down from the horizon.
+      if (!foot) {
+        p.mode = logic ().m_doing;
+        p.pull.press (p.x, p.y);
+      }
       return;
+    }
+    p.cancel_route ();
     p.target = hit;
-    p.path.clear ();
     p.fast = false;
     if (hit->item) {
       if (std::holds_alternative<Backpack> (*hit->item)) {
@@ -417,6 +337,31 @@ namespace moppe::game {
     p.last_click = p.age;
     p.last_x = p.x;
     p.last_y = p.y;
+    if (!foot) {
+      p.pull.press (p.x, p.y);
+      p.mode = logic ().m_doing;
+      const auto& world = generated_world ();
+      const auto ground = world_ground ();
+      const auto here = plan (session ().subject_position ());
+      p.road = RoadRide::choose (world.roads (),
+                                 world.road_surface (),
+                                 ground.period (),
+                                 here,
+                                 session ().subject_heading (),
+                                 plan (hit->at));
+      if (p.road) {
+        const auto centre =
+          p.road->entry (world.roads (), ground.period (), here);
+        p.target->at = ground.on_ground (centre);
+        p.lead = p.road->follow (world.roads (),
+                                 ground.period (),
+                                 here,
+                                 session ().subject_speed_kmh (),
+                                 p.fast);
+        if (p.lead)
+          return;
+      }
+    }
     point_route ();
   }
 
@@ -432,129 +377,43 @@ namespace moppe::game {
                        : std::holds_alternative<Machine> (*action)
                          ? 1.5f * u::m
                          : .65f * u::m;
-    p.path = pointing_detail::route (world_ground (),
-                                     session ().subject_position (),
-                                     p.target->at,
-                                     radius,
-                                     reach);
+    MOPPE_PROFILE_ZONE ("point.route");
+    const auto ground = world_ground ();
+    const auto start = ground.on_ground (plan (session ().subject_position ()));
+    const auto end = ground.on_ground (plan (p.target->at));
+    p.search.cancel ();
+    p.braking = false;
+    if (pointing_detail::gap (start, end) <= reach ||
+        pointing_detail::clear (ground, start, end, radius)) {
+      p.path.assign (1, end);
+    } else {
+      // Keep following the last viable chord during a short replan.
+      // A sharp sweep must not keep pulling toward a stale destination.
+      if (!p.path.empty () &&
+          pointing_detail::gap (p.path.front (), end) > 8.f * u::m)
+        p.path.clear ();
+      p.search.begin (start, end, radius, reach);
+    }
     p.best = pointing_detail::far_cost;
     p.stalled = {};
   }
 
-  // Pick a real patch with a clear approach and a clearing beyond it.
-  // Only the starting positions are staged. Every cue goes through the
-  // same screen coordinates, wheel hit test and route planner as play.
-  void MoppeGame::stage_point_reel () {
-    using namespace pointing_detail;
-    const auto ground = world_ground ();
-    auto& s = session ();
-    auto caps = m_mushrooms.within (m_spawn_position, 180.f * u::m);
-    std::sort (caps.begin (), caps.end (), [&] (auto a, auto b) {
-      return gap (m_spawn_position,
-                  m_mushrooms.base_near (a, m_spawn_position)) <
-             gap (m_spawn_position,
-                  m_mushrooms.base_near (b, m_spawn_position));
-    });
-    for (auto i : caps) {
-      if (!mushroom_edible (m_mushrooms.site (i).kind))
-        continue;
-      const auto cap = m_mushrooms.base_near (i, m_spawn_position);
-      m_trunk_field.focus (cap);
-      for (int k = 0; k < 16; ++k) {
-        const auto way =
-          unit_direction (yawed (Vec3 (0, 0, 1), k * .392699f * u::rad));
-        const auto side =
-          unit_direction (yawed (direction_value (way), 1.5708f * u::rad));
-        const auto place = [&] (meters_t forward, meters_t across) {
-          return ground.on_ground (
-            plan (offset (cap, along (way, forward) + along (side, across))));
-        };
-        const auto start = place (-7.f * u::m, 2.f * u::m);
-        const auto park = place (6.f * u::m, 3.f * u::m);
-        if (!clear (ground, start, cap, .45f * u::m) ||
-            !clear (ground, cap, park, .45f * u::m) ||
-            !clear (ground, park, place (24.f * u::m, 3.f * u::m), 1.f * u::m))
-          continue;
-        m_point.start = start;
-        m_point.cap = offset (cap, displacement (Vec3 (0, .14f, 0)));
-        s.walker ().spawn (start, way);
-        s.orbit = way;
-        auto& bike = s.bike ();
-        bike.reset (position_value (
-          ground.on_ground (plan (park), WorldGround::bike_spawn_height)));
-        bike.set_heading (direction_value (way));
-        bike.set_parked (true);
-        bike.update (.9f * u::s);
-        s.settle_camera (surface ());
-        return;
-      }
-    }
-    throw std::runtime_error (
-      "No clearing near an edible mushroom for point reel");
-  }
-
-  void MoppeGame::point_reel (seconds_t dt) {
-    using namespace pointing_detail;
+  void MoppeGame::advance_route () {
+    MOPPE_PROFILE_ZONE ("point.detour");
     auto& p = m_point;
-    if (!p.view)
+    const auto ground = world_ground ();
+    auto result = p.search.advance (
+      [&] (plan_position_t q) { return ground.on_ground (q); },
+      [&] (position_t a, position_t b, meters_t radius) {
+        return pointing_detail::clear (ground, a, b, radius);
+      });
+    if (!result)
       return;
-    const Lens lens (*p.view, *m_renderer);
-    const auto& bike = session ().bike ();
-    const auto& wheel = m_heads_up.wheel;
-    constexpr seconds_t cues[] = { 1.f * u::s,    2.8f * u::s,  3.8f * u::s,
-                                   7.2f * u::s,   7.38f * u::s, 8.8f * u::s,
-                                   9.9f * u::s,   13.f * u::s,  15.5f * u::s,
-                                   15.68f * u::s, 18.f * u::s,  18.18f * u::s };
-    if (p.cue >= int (std::size (cues)))
-      return;
-    auto x = lens.cx, y = lens.cy;
-    if (p.cue == 2 || p.cue == 6) {
-      const auto layout = wheel.layout (2 * lens.cx, 2 * lens.cy);
-      std::tie (x, y) = layout.project (wheel.angle (0), .59f * layout.radius);
-    } else if (p.cue == 4 || p.cue == 9 || p.cue == 11) {
-      // Keep the mouse still between taps while the camera travels.
-      x = p.x;
-      y = p.y;
-    } else {
-      auto at = p.cue == 0   ? offset (p.start, (p.cap - p.start) * .42f)
-                : p.cue == 1 ? p.cap
-                : p.cue <= 4
-                  ? offset (p.cap, (bike.position () - p.cap) * .55f)
-                  : bike.point (machine_kind (Machine::bike).reach_from);
-      if (p.cue >= 7) {
-        const auto angle = p.cue == 7   ? 0.f * u::rad
-                           : p.cue <= 9 ? -.16f * u::rad
-                                        : .29f * u::rad;
-        const auto ahead =
-          unit_direction (yawed (direction_value (bike.forward ()), angle));
-        const auto aim = offset (bike.position (), along (ahead, 15.f * u::m));
-        at = world_ground ().on_ground (plan (aim));
-      }
-      if (const auto pt = lens.project (at)) {
-        x = pt->first;
-        y = pt->second;
-      }
-    }
-    const auto left = cues[p.cue] - p.age;
-    if (left > .85f * u::s)
-      return;
-    const auto blend =
-      smoothing_alpha (10.f / u::s, dt).numerical_value_in (one);
-    pointer_move (p.x + (x - p.x) * blend, p.y + (y - p.y) * blend, {}, {});
-    if (left <= seconds_t {}) {
-      pointer_move (x, y, {}, {});
-      pointer_button (platform::PointerButton::Primary, true, x, y);
-      pointer_button (platform::PointerButton::Primary, false, x, y);
-      std::cerr << "point cue " << p.cue << " basket "
-                << logic ().m_basket.total () << " riding "
-                << (logic ().m_doing == Doing::driving (Machine::bike))
-                << " speed "
-                << session ().subject_speed_kmh ().numerical_value_in (u::km /
-                                                                       u::h)
-                << " wheel " << m_heads_up.wheel.open () << " bends "
-                << p.path.size () << " fast " << p.fast << '\n';
-      ++p.cue;
-    }
+    p.path = std::move (*result);
+    if (p.path.empty ())
+      p.road.reset ();
+    p.best = pointing_detail::far_cost;
+    p.stalled = {};
   }
 
   void MoppeGame::follow_point (InputFrame& input,
@@ -565,6 +424,8 @@ namespace moppe::game {
     p.age += dt;
     if (p.reel)
       point_reel (dt);
+    if (p.cruise)
+      cruise_reel (dt);
     const auto& wheel = m_heads_up.wheel;
     const bool examining = wheel.sheet () && p.target.has_value ();
     p.focusing = std::clamp (
@@ -575,11 +436,13 @@ namespace moppe::game {
     const bool foot = logic ().m_doing == Doing::on_foot ();
     const auto here = s.subject_position ();
     const auto heading = s.subject_heading ();
-    const bool manual = input.turn != control_signal_t {} ||
-                        input.drive != control_signal_t {} ||
-                        input.toggle_mount || input.use;
-    if (manual || !pointing () || p.mode != logic ().m_doing)
-      p.path.clear ();
+    const bool manual =
+      input.turn != control_signal_t {} || input.drive != control_signal_t {} ||
+      input.toggle_mount || input.use ||
+      (!foot && (input.run || input.boost > .1f * proportion[one]));
+    if (manual || !pointing () || p.mode != logic ().m_doing ||
+        input.cycle_camera)
+      p.cancel_route ();
     const bool orbit = point_view ();
     if (orbit != s.orbit.has_value () || (p.released && can_point ())) {
       p.released = p.orbiting = false;
@@ -608,7 +471,25 @@ namespace moppe::game {
       if (manual && foot)
         s.walker ().turn_by (-yaw_between (heading, *s.orbit));
     }
-    if (p.path.empty () || p.focusing > .24f * u::s)
+    if (p.search.pending ())
+      advance_route ();
+    if (p.focusing > .24f * u::s)
+      return;
+    if (!foot) {
+      if (p.pull.held || p.road || p.search.pending () || !p.path.empty ())
+        steer_ride (input, dt);
+      if (p.braking) {
+        // Below walking pace S selects reverse. Hold the machine's
+        // actual brake instead, until a fresh gesture or manual input.
+        input.following_path = true;
+        if (p.mode.machine == Machine::bike || pedalled (p.mode))
+          input.run = true;
+        else
+          input.boost = 1.f * proportion[one];
+      }
+      return;
+    }
+    if (p.path.empty ())
       return;
     const auto dist = gap (here, p.path.back ());
     constexpr auto progress = .1f * u::m;
@@ -628,183 +509,176 @@ namespace moppe::game {
     const auto angle = gap (goal, here) > .01f * u::m
                          ? -yaw_between (heading, direction_of (toward))
                          : radians_t {};
-    if (foot) {
-      constexpr auto turn_rate = 4.6f * u::rad / u::s;
-      const radians_t limit = turn_rate * dt;
-      s.walker ().turn_by (std::clamp (angle, -limit, limit));
-      if (last && action && gap (goal, here) < 5.f * u::m) {
-        if (!target_present (*p.target)) {
+    constexpr auto turn_rate = 4.6f * u::rad / u::s;
+    const radians_t limit = turn_rate * dt;
+    s.walker ().turn_by (std::clamp (angle, -limit, limit));
+    if (last && action && gap (goal, here) < 5.f * u::m) {
+      if (!target_present (*p.target)) {
+        p.path.clear ();
+        return;
+      }
+      using V = Affordance::Verb;
+      const auto* vehicle = std::get_if<Machine> (&*action);
+      const auto* cap = std::get_if<Specimen> (&*action);
+      const auto* box = std::get_if<NestBox> (&*action);
+      const auto* trees = std::get_if<HammockSite> (&*action);
+      const auto& site = logic ().m_hammock_at_hand;
+      const auto same_pair = [&] {
+        if (!trees || !site)
+          return false;
+        for (int i : { 0, 1 })
+          if (gap (trees->strap[0], site->strap[i]) < .12f * u::m &&
+              gap (trees->strap[1], site->strap[1 - i]) < .12f * u::m)
+            return true;
+        return false;
+      };
+      for (const auto& a : affordances (s, surface (), &around)) {
+        if ((vehicle && a.verb == V::take && a.machine == *vehicle) ||
+            (cap && a.verb == V::pick && a.object == cap->site) ||
+            (box && a.verb == V::take_egg && a.object == box->site) ||
+            (a.verb == V::hang_hammock && same_pair ())) {
+          perform (s, surface (), &around, a);
           p.path.clear ();
           return;
         }
-        using V = Affordance::Verb;
-        const auto* vehicle = std::get_if<Machine> (&*action);
-        const auto* cap = std::get_if<Specimen> (&*action);
-        const auto* box = std::get_if<NestBox> (&*action);
-        const auto* trees = std::get_if<HammockSite> (&*action);
-        const auto& site = logic ().m_hammock_at_hand;
-        const auto same_pair = [&] {
-          if (!trees || !site)
-            return false;
-          for (int i : { 0, 1 })
-            if (gap (trees->strap[0], site->strap[i]) < .12f * u::m &&
-                gap (trees->strap[1], site->strap[1 - i]) < .12f * u::m)
-              return true;
-          return false;
-        };
-        for (const auto& a : affordances (s, surface (), &around)) {
-          if ((vehicle && a.verb == V::take && a.machine == *vehicle) ||
-              (cap && a.verb == V::pick && a.object == cap->site) ||
-              (box && a.verb == V::take_egg && a.object == box->site) ||
-              (a.verb == V::hang_hammock && same_pair ())) {
-            perform (s, surface (), &around, a);
-            p.path.clear ();
-            return;
-          }
-        }
       }
-      constexpr auto arrive = .27f * u::m;
-      if (dist <= arrive) {
-        if (!last || !action) {
-          p.path.pop_back ();
-          p.best = far_cost;
-        }
-      } else if (abs (angle) < .65f * u::rad) {
-        input.drive = 1.f * control_signal[one];
-        input.run = p.fast;
+    }
+    constexpr auto arrive = .27f * u::m;
+    if (dist <= arrive) {
+      if (!last || !action) {
+        p.path.pop_back ();
+        p.best = far_cost;
       }
-      return;
+    } else if (abs (angle) < .65f * u::rad) {
+      input.drive = 1.f * control_signal[one];
+      input.run = p.fast;
     }
-    constexpr auto bend = 1.25f * u::m;
-    constexpr auto stop = 1.f * u::m;
-    if (!last && dist <= bend) {
-      p.path.pop_back ();
-      p.best = far_cost;
-      return;
-    }
-    const speed_t speed = s.subject_speed_kmh ();
-    constexpr auto cruise = 5.f * u::m / u::s;
-    constexpr auto fast = 9.f * u::m / u::s;
-    constexpr auto corner = 2.6f * u::m / u::s;
-    constexpr auto braking = 3.f * u::m / u::s / u::s;
-    const speed_t approach =
-      sqrt (2.f * braking * std::max (meters_t {}, dist - stop));
-    const auto target =
-      std::min (abs (angle) > .42f * u::rad ? corner
-                : p.fast                    ? fast
-                                            : cruise,
-                last ? approach : std::max (corner, approach));
-    // Below the bike's braking threshold S selects reverse instead.
-    constexpr auto rolling = 1.5f * u::m / u::s;
-    if (last && dist <= stop && speed < rolling) {
-      p.path.clear ();
-      return;
-    }
-    input.following_path = true;
-    input.turn = std::clamp (1.9f * radians_value (angle), -1.f, 1.f) *
-                 control_signal[one];
-    input.drive = std::clamp (speed_value (target - speed) * .65f, -1.f, 1.f) *
-                  control_signal[one];
   }
 
-  void MoppeGame::draw_pointer (render::Renderer& r,
-                                const FrameCamera& camera) {
+  void MoppeGame::release_ride (points_t x, points_t y) {
+    auto& p = m_point;
+    if (!m_ready || !pointing () || p.mode != logic ().m_doing) {
+      p.cancel_route ();
+      return;
+    }
+    p.x = x;
+    p.y = y;
+    p.pull.update (x, y, p.road.has_value (), seconds_t {});
+    // A drag leaves a finite destination even if a road happens to
+    // cross the release point. Rejoining a road takes a deliberate tap.
+    if (p.pull.dragging) {
+      pull_target (true);
+      p.last_click = -1.f * u::s;
+    }
+    p.pull.release ();
+  }
+
+  void MoppeGame::pull_target (bool final) {
     using namespace pointing_detail;
     auto& p = m_point;
-    auto& ui = m_heads_up;
-    const auto& wheel = ui.wheel;
-    if (wheel.reading ())
+    if (!final && (p.pull.until_plan > seconds_t {} ||
+                   (p.search.pending () && p.pull.until_plan > -.07f * u::s)))
       return;
-    const bool examining = wheel.sheet () && p.target.has_value ();
-    const bool cursor =
-      pointing () && p.hovering && !p.orbiting && !ui.using_gamepad;
-    if (!examining && (!pointing () || (!cursor && p.path.empty ())))
-      return;
-    const Lens lens (camera, r);
-    const auto hit = examining ? p.target
-                     : cursor  ? point_target ()
-                               : std::nullopt;
-    auto& curves = ui.curves;
-    curves.clear ();
-    ui.text.clear ();
-    ui.dl.clear ();
-    constexpr DisplayColor cream (1.f, .957f, .754f);
-    constexpr DisplayColor amber (1.f, .785f, .303f);
-    constexpr DisplayColor shadow (.073f, .051f, .022f);
-    const auto stroke = [&] (const auto& a,
-                             const auto& b,
-                             DisplayColor colour,
-                             points_t width,
-                             opacity_t alpha) {
-      curves.add_line (points_value (a.first),
-                       points_value (a.second),
-                       points_value (b.first),
-                       points_value (b.second),
-                       points_value (width) * .5f,
-                       colour,
-                       opacity_value (alpha),
-                       {},
-                       0,
-                       0,
-                       0,
-                       shadow,
-                       opacity_value (alpha) * .62f,
-                       .78f);
-    };
-    const auto ground = world_ground ();
-    // Flat on the hillside at the destination, above the ground only
-    // by the width of the chalk. The stroke itself is at display scale.
-    const auto ring = [&] (position_t at, meters_t radius, bool gold) {
-      constexpr int sides = 32;
-      auto prev = lens.project (at);
-      for (int i = 0; i <= sides; ++i) {
-        const auto a = 6.2831853f * i / sides;
-        const auto pt = plan (at) + plan_displacement (radius * std::cos (a),
-                                                       radius * std::sin (a));
-        const auto next = lens.project (ground.on_ground (pt));
-        if (prev && next && i && i % 8)
-          stroke (*prev,
-                  *next,
-                  gold ? amber : cream,
-                  (gold ? 1.74f : 1.12f) * u::pt,
-                  (gold ? 1.f : .86f) * opacity[one]);
-        prev = next;
-      }
-    };
-    if (!p.path.empty ()) {
-      ring (p.path.front (), p.fast ? .64f * u::m : .46f * u::m, true);
-      constexpr auto pulse = .38f * u::s;
-      const auto age = p.age - p.last_click;
-      if (age < pulse)
-        ring (p.path.front (), .2f * u::m + age * (2.8f * u::m / u::s), true);
+    p.road.reset ();
+    p.lead.reset ();
+    if (const auto hit = point_target ()) {
+      p.target = hit;
+      point_route ();
     }
-    if (!examining && m_scan.pick (p.x, p.y)) {
-      if (!curves.empty ())
-        r.draw_hud_curves (curves);
-      return;
+    // A clear chord is inexpensive. Bound the more involved search
+    // around trees, rocks, water and sharp changes of slope.
+    p.pull.until_plan = (p.search.pending () ? .16f : .045f) * u::s;
+  }
+
+  void MoppeGame::steer_ride (InputFrame& input, seconds_t dt) {
+    MOPPE_PROFILE_ZONE ("point.ride");
+    using namespace pointing_detail;
+    auto& p = m_point;
+    auto& s = session ();
+    const auto here = s.subject_position ();
+    const speed_t speed = s.subject_speed_kmh ();
+    p.pull.update (p.x, p.y, p.road.has_value (), dt);
+    if (p.pull.dragging) {
+      p.braking = false;
+      pull_target (false);
     }
-    if (hit && hit->item) {
-      const auto& item = *hit->item;
-      const auto at = examining ? p.subject : anchor_of (hit->at, item);
-      if (const auto pt = lens.project (at)) {
-        const auto name = name_of (item);
-        auto room = 2.f * lens.cx;
-        if (examining && lens.cx > lens.cy) {
-          const auto dial = wheel.layout (lens.cx * 2.f, lens.cy * 2.f);
-          room = dial.x - 1.05f * dial.radius;
+    const auto aim_at = [&] (position_t goal) {
+      return gap (goal, here) > .05f * u::m
+               ? -yaw_between (s.subject_heading (), direction_of (goal - here))
+               : radians_t {};
+    };
+    if (p.road) {
+      const auto ground = world_ground ();
+      p.lead = p.road->follow (ground.generated.roads (),
+                               ground.period (),
+                               plan (here),
+                               speed,
+                               p.fast);
+      if (p.lead) {
+        if (p.search.pending ())
+          p.search.cancel ();
+        p.path.clear ();
+        const auto& lane = *p.lead;
+        const auto aim = at_height (lane.aim, y_of (here));
+        const RideAim plan { .angle = aim_at (aim),
+                             .range = lane.end,
+                             .cruise = lane.cruise,
+                             .stopping = true,
+                             .road = true };
+        p.blocked = speed < .42f * u::m / u::s ? p.blocked + dt : seconds_t {};
+        // A collision or a jump far off the lane gives control back.
+        if (lane.across > p.road->half_width + 7.f * u::m ||
+            p.blocked > 2.8f * u::s)
+          p.cancel_route ();
+        else if (!p.steering.drive (input, plan, speed, dt)) {
+          p.cancel_route ();
+          p.braking = true;
         }
-        const auto box = ui.hud.callout (
-          pt->first, pt->second, room, 2.f * lens.cy, name, "", examining);
-        ui.hud.draw_callout (
-          curves, ui.text, box, name, "", amber, 1.f * opacity[one]);
+        return;
       }
-    } else if (hit)
-      ring (hit->at, .277f * u::m, false);
-    if (!curves.empty ())
-      r.draw_hud_curves (curves);
-    if (!ui.text.empty ()) {
-      r.draw_hud_text (ui.text);
-      r.draw_hud (ui.dl);
+    }
+    const auto bend =
+      std::clamp (speed * .32f * u::s, 1.3f * u::m, 3.2f * u::m);
+    while (p.path.size () > 1 && gap (here, p.path.back ()) < bend) {
+      p.path.pop_back ();
+      p.best = far_cost;
+    }
+    if (p.path.empty ()) {
+      if (p.pull.dragging || p.search.pending ()) {
+        // No path to the moving target. Ease to a stop and try again
+        // as the player sweeps the cursor back onto open ground.
+        input.following_path = true;
+        if (speed > 1.5f * u::m / u::s)
+          input.drive = -.6f * control_signal[one];
+      }
+      return;
+    }
+    const auto distance = gap (here, p.path.back ());
+    if (distance + .1f * u::m < p.best) {
+      p.best = distance;
+      p.stalled = {};
+    } else if ((p.stalled += dt) > 2.5f * u::s) {
+      p.cancel_route ();
+      return;
+    }
+    // Give the rider a longer tether as the cursor moves farther away.
+    // On release we brake into the last target, even on a long drag.
+    const auto slack = smoothstep (1.2f, 19.f, meters_value (distance));
+    const speed_t pace = (p.pull.dragging ? (p.fast ? 18.f : 14.f) * slack
+                          : p.fast        ? 12.f
+                                          : 7.4f) *
+                         u::m / u::s;
+    const auto last = p.path.size () == 1;
+    const RideAim aim { .angle = aim_at (p.path.back ()),
+                        .range = distance,
+                        .cruise =
+                          last ? pace : std::min (pace, 5.2f * u::m / u::s),
+                        .stopping = last && !p.road && !p.pull.dragging };
+    if (!p.steering.drive (input, aim, speed, dt)) {
+      p.braking = !p.search.pending ();
+      p.path.clear ();
+      p.steering = {};
     }
   }
+
 }

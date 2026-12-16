@@ -32,9 +32,11 @@ namespace moppe {
                           moppe::environment ("MOPPE_WALK") ||
                           moppe::environment ("MOPPE_WALK_CAMERA");
       m_point.reel = mode && std::string_view (mode) == "reel";
-      m_point.enabled = options.point_controls || m_point.reel ||
+      m_point.cruise = mode && std::string_view (mode) == "cruise";
+      const auto scripted_pointer = m_point.reel || m_point.cruise;
+      m_point.enabled = options.point_controls || scripted_pointer ||
                         (mode && std::string_view (mode) == "1");
-      m_pointer_free = mode ? m_point.reel || std::string_view (mode) == "1"
+      m_pointer_free = mode ? scripted_pointer || std::string_view (mode) == "1"
                             : m_point.enabled && !staged;
     }
 
@@ -234,6 +236,11 @@ namespace moppe {
                                     bool down,
                                     points_t x,
                                     points_t y) {
+      if (!down && button == platform::PointerButton::Primary &&
+          m_point.pull.held) {
+        release_ride (x, y);
+        return;
+      }
       if (button == platform::PointerButton::Middle) {
         m_point.orbiting = down && m_ready && pointing ();
         if (m_point.orbiting)
@@ -326,7 +333,7 @@ namespace moppe {
         if (button == platform::PointerButton::Primary)
           point_click ();
         else if (button == platform::PointerButton::Secondary)
-          m_point.path.clear ();
+          m_point.cancel_route ();
         return;
       }
       if (m_ready && !logic ().m_game_over && !m_opening.active () &&
@@ -391,6 +398,7 @@ namespace moppe {
 
     void MoppeGame::teleport_from_map (plan_position_t target) {
       m_way_back.stop ();
+      m_point.cancel_route ();
       teleport_to (session (), world_ground (), target);
       if (logic ().m_heli_bucket) {
         const mov::Helicopter& heli = session ().helicopter ();
@@ -465,7 +473,7 @@ namespace moppe {
              (m_point.target && !target_present (*m_point.target)))) {
           m_interaction.withdraw ();
           m_heads_up.wheel.close ();
-          m_point.path.clear ();
+          m_point.cancel_route ();
           sync_pointer_capture ();
         } else if (m_heads_up.wheel.page () == ActionWheel::gear &&
                    winter_gear (session (), world_ground ()) !=
@@ -1479,7 +1487,7 @@ namespace moppe {
         }
         m_pointer_free = !pointer_free ();
         m_point.orbiting = m_point.hovering = m_point.released = false;
-        m_point.path.clear ();
+        m_point.cancel_route ();
         if (m_point.enabled) {
           session ().orbit.reset ();
           if (m_pointer_free) {
@@ -1504,6 +1512,7 @@ namespace moppe {
       // The topmost screen owns Escape. Close the map before opening
       // the main menu, and never replace a world on one stray key.
       if (down && (k == Key::M || (k == Key::Escape && map.open ()))) {
+        m_point.cancel_route ();
         if (k == Key::M)
           map.turn ();
         else
@@ -1515,6 +1524,7 @@ namespace moppe {
       }
       if (down && (k == Key::Escape || (k == Key::N && !map.open ()))) {
         auto& wheel = m_heads_up.wheel;
+        m_point.cancel_route ();
         wheel.main_menu (pad);
         if (k == Key::N)
           wheel.navigate (WheelAction::new_world);
@@ -1811,7 +1821,9 @@ namespace moppe {
       m_live_input.clear ();
       m_interaction.withdraw ();
       m_scan = {};
-      m_point = { .enabled = m_point.enabled, .reel = m_point.reel };
+      m_point = { .enabled = m_point.enabled,
+                  .reel = m_point.reel,
+                  .cruise = m_point.cruise };
       m_ready = false;
       m_skip_cinematic_requested = false;
       m_opening.forget ();

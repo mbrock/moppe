@@ -31,6 +31,40 @@ require passing another ray through the tree behind the letters.
   actual species and the actions page comes from what is possible here.
   The existing action dispatcher remains responsible for effects.
 
+## One gesture, one steering owner
+
+A tap in the grass is a finite destination. After 190 ms, or seven
+display points of motion, a held pointer pulls a moving destination
+along under the camera. Releasing pins it. A click on a road acquires
+the actual segment chosen by the road surface and stays attached even
+if the button remains down. Drag to leave, tap off the road or take
+over with a stick or WASD. Right-click hands back the bars and coasts.
+
+* `RoadSurface::link` recovers the original road and edge from the
+  winning rendered segment. `RoadRide` moves a local cursor on that
+  polyline through crossings, wrapped coordinates and bridge decks.
+  It keeps right on wide paved roads and estimates the safe speed
+  from chords ahead. A dead end is a stop. A loop continues.
+* A short sweep checks the ground, water and resident collision shapes.
+  When it fails, `LocalRoute` can spend 16 expansions or six shortcut
+  checks per tick. New input can retire this work. A result is a short
+  stack of chords with the next bend on top. Difficult ground may
+  require a closer click. This is a local guide with a 55 m pick ray,
+  not a town-to-town route planner.
+* `RideSteering` writes one ordinary input frame. `following_path`
+  keeps the manual lane assist from adding another steering command.
+  At walking speed the bike's reverse and brake share a control, so
+  arrival uses its separate rear brake. Cars hold their brake instead.
+  Positions, slips, skids and collisions still come from simulation.
+
+Use `tools/record /tmp/sweep.mp4 sweep` to try the transfer from tarmac
+to heath, or `MOPPE_CRUISE_MACHINE=jeep tools/record /tmp/bend.mp4 cruise`.
+Both accept `MOPPE_DEMO_ROAD` in metres along the bus loop. The
+`cruise` trace reports seconds, mode, m/s, signed offset from the road
+in metres (99 beyond sampling range), steering, remaining waypoints
+and the pointer coordinates. `MOPPE_HITCH_MS=1` also reports any
+slow `point.route`, `point.detour` and `point.ride` work.
+
 ## Project at the end of the frame
 
 `close_up` rotates the lens and changes focal length around the same eye.

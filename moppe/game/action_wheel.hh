@@ -86,7 +86,8 @@ namespace moppe::game {
       points_t x, y, em;
       bool portrait;
       points_t tab_x (int i) const {
-        return x + (i - 1) * (portrait ? 6.7f : 8.f) * em;
+        return x +
+               (i - .5f * (chapter_count - 1)) * (portrait ? 5.17f : 8.f) * em;
       }
       points_t tab_y () const {
         return y - (portrait ? 17.4f : 8.3f) * em;
@@ -99,7 +100,7 @@ namespace moppe::game {
       }
     };
     static GuideLayout guide_layout (points_t width, points_t height);
-    enum Chapter { basics, outdoors, gamepad, chapter_count };
+    enum Chapter { basics, adventure, outdoors, gamepad, chapter_count };
     void main_menu (bool pad);
     bool menu_open () const {
       return m_open && (m_page == menu || m_page == guide || m_page == confirm);

@@ -1,0 +1,210 @@
+#include <moppe/game/local_route.hh>
+#include <moppe/game/trail_drive.hh>
+
+#include <tests/test.hh>
+
+#include <cmath>
+
+using namespace moppe;
+
+namespace moppe::tests::ride {
+  using namespace game;
+  using namespace terrain;
+
+  const auto period = plan_extent (256.f * u::m, 256.f * u::m);
+  const auto east = unit_direction (Vec3 (1, 0, 0));
+  const auto pace = 8.f * u::m / u::s;
+
+  plan_position_t place (int x, int z = 64) {
+    return plan_position (x * u::m, z * u::m);
+  }
+
+  Road lane (std::initializer_list<plan_position_t> line) {
+    Road road;
+    road.points.assign (line.begin (), line.end ());
+    road.heights.resize (line.size (), surface_elevation_point (12.f * u::m));
+    return road;
+  }
+}
+
+MOPPE_TEST (a_click_follows_the_chosen_road_through_a_crossing) {
+  using namespace moppe::tests::ride;
+  RoadNetwork roads;
+  roads.roads = { {},
+                  lane ({ place (30), place (48), place (65), place (100) }),
+                  lane ({ place (65, 36), place (65, 95) }) };
+  const RoadSurface surface (roads, period);
+  auto ride = RoadRide::choose (
+    roads, surface, period, place (37, 71), east, place (48, 65));
+  MOPPE_CHECK (ride && ride->road == 1 && ride->forward);
+  MOPPE_CHECK (!ride->follow (roads, period, place (40, 72), pace, false));
+  MOPPE_CHECK (!ride->joined);
+  auto start = ride->follow (roads, period, place (44, 66), pace, false);
+  MOPPE_CHECK (start && ride->joined);
+  MOPPE_CHECK_NEAR (meters_value (start->across), 2.f, .01f);
+  for (int x = 45; x <= 98; ++x) {
+    const auto guide = ride->follow (roads, period, place (x, 65), pace, false);
+    MOPPE_CHECK (guide.has_value ());
+    MOPPE_CHECK (x_of (guide->aim) > x * u::m);
+    MOPPE_CHECK_NEAR (meters_value (z_of (guide->aim)), 64.f, .02f);
+    MOPPE_CHECK_NEAR (meters_value (guide->end), 100.f - x, .03f);
+  }
+  MOPPE_CHECK (!RoadRide::choose (
+    roads, surface, period, place (45), east, place (45, 70)));
+  MOPPE_CHECK (!surface.link (RoadSample {}));
+}
+
+MOPPE_TEST (a_clicked_loop_crosses_the_world_seam_either_way) {
+  using namespace moppe::tests::ride;
+  RoadNetwork roads;
+  auto loop = lane ({ place (0),
+                      place (8),
+                      place (8),
+                      place (80),
+                      place (156),
+                      place (240),
+                      place (256) });
+  loop.loop = true;
+  roads.roads.push_back (loop);
+  const RoadSurface surface (roads, period);
+  auto next =
+    RoadRide::choose (roads, surface, period, place (251), east, place (12));
+  MOPPE_CHECK (next && next->forward);
+  for (int x = 251; x < 272; ++x) {
+    const auto guide =
+      next->follow (roads, period, place (x % 256), pace, true);
+    MOPPE_CHECK (guide && guide->end > 60.f * u::m);
+    MOPPE_CHECK (x_of (guide->aim) > ((x % 256) + 4.f) * u::m);
+    MOPPE_CHECK (guide->cruise > 13.f * u::m / u::s);
+    MOPPE_CHECK (z_of (guide->aim) > 65.f * u::m);
+  }
+  auto back =
+    RoadRide::choose (roads, surface, period, place (10), east, place (251));
+  MOPPE_CHECK (back && !back->forward);
+  for (int x = 266; x >= 247; --x) {
+    const auto guide =
+      back->follow (roads, period, place (x % 256), pace, false);
+    MOPPE_CHECK (guide && guide->end > 60.f * u::m);
+    MOPPE_CHECK (x_of (guide->aim) < ((x % 256) - 4.f) * u::m);
+    MOPPE_CHECK (z_of (guide->aim) < 63.f * u::m);
+  }
+}
+
+MOPPE_TEST (take_the_bend_on_the_deck_but_leave_the_footpath_alone) {
+  using namespace moppe::tests::ride;
+  RoadNetwork roads;
+  auto path = lane ({ place (16), place (48) });
+  path.kind = Road::Kind::Footpath;
+  auto track = lane ({ place (72),
+                       place (100),
+                       place (108),
+                       place (108, 80),
+                       place (108, 150) });
+  track.bridges.push_back ({ .first = 1, .last = 2 });
+  roads.roads = { path, track };
+  const RoadSurface surface (roads, period);
+  MOPPE_CHECK (
+    !RoadRide::choose (roads, surface, period, place (25), east, place (37)));
+  const auto hit = surface.nearest (place (104));
+  MOPPE_CHECK (hit.bridge && surface.link (hit)->first == 1);
+  auto ride =
+    RoadRide::choose (roads, surface, period, place (80), east, place (104));
+  MOPPE_CHECK (ride.has_value ());
+  const auto approach = ride->follow (roads, period, place (80), pace, true);
+  const auto bend = ride->follow (roads, period, place (92), pace, true);
+  const auto enter = ride->follow (roads, period, place (104), pace, true);
+  MOPPE_CHECK (approach && bend && enter);
+  MOPPE_CHECK (approach->cruise > bend->cruise && bend->cruise > enter->cruise);
+  MOPPE_CHECK (z_of (enter->aim) > 65.f * u::m);
+}
+
+MOPPE_TEST (a_held_road_click_only_changes_its_mind_on_a_real_drag) {
+  using namespace game;
+  RidePull pull;
+  const auto p = 50.f * u::pt;
+  pull.press (p, p);
+  pull.update (p + 1.f * u::pt, p, true, 1.f * u::s);
+  MOPPE_CHECK (!pull.dragging);
+  pull.update (p + 9.f * u::pt, p, true, .01f * u::s);
+  MOPPE_CHECK (pull.dragging);
+  pull.release ();
+  MOPPE_CHECK (!pull.held && !pull.dragging);
+  pull.press (p, p);
+  pull.update (p, p, false, .09f * u::s);
+  MOPPE_CHECK (!pull.dragging);
+  pull.update (p, p, false, .13f * u::s);
+  MOPPE_CHECK (pull.dragging);
+}
+
+MOPPE_TEST (an_anchor_brakes_without_throwing_the_machine_into_reverse) {
+  using namespace game;
+  RideSteering steering;
+  const auto dt = 1.f * u::s / 120.f;
+  InputFrame input;
+  RideAim aim { .angle = .16f * u::rad,
+                .range = 2.f * u::m,
+                .cruise = 12.f * u::m / u::s,
+                .stopping = true };
+  MOPPE_CHECK (steering.drive (input, aim, 8.f * u::m / u::s, dt));
+  MOPPE_CHECK (input.drive < control_signal_t {} && input.following_path);
+  MOPPE_CHECK (input_value (input.turn) > 0 && input_value (input.turn) < .1f);
+  aim.range = .8f * u::m;
+  input = {};
+  MOPPE_CHECK (!steering.drive (input, aim, 1.f * u::m / u::s, dt));
+  MOPPE_CHECK (!input.following_path);
+}
+
+MOPPE_TEST (detours_share_work_between_ticks_and_every_chord_is_clear) {
+  using namespace game;
+  using moppe::tests::ride::place;
+  LocalRoute search;
+  const auto surface = [] (plan_position_t p) {
+    return at_height (p, meters_t {});
+  };
+  const auto origin = surface (place (0, 0));
+  const auto end = surface (place (30, 0));
+  const auto clear = [] (position_t a, position_t b, meters_t radius) {
+    // One big rock in the middle of the direct line.
+    const auto obstacle = plan (a) - place (15, 0);
+    const auto ray = plan (b) - plan (a);
+    if (length (ray) < .001f * u::m)
+      return false;
+    const auto t = std::clamp (-dot (plan_value (obstacle), plan_value (ray)) /
+                                 dot (plan_value (ray), plan_value (ray)),
+                               0.f,
+                               1.f);
+    return length (obstacle + ray * t) > 3.f * u::m + radius;
+  };
+  const auto radius = .94f * u::m;
+  search.begin (origin, end, radius, .24f * u::m);
+  int ticks = 0;
+  LocalRoute::Path path;
+  while (search.pending () && ++ticks < 150) {
+    int probes = 0;
+    auto answer =
+      search.advance (surface, [&] (position_t a, position_t b, meters_t r) {
+        ++probes;
+        return clear (a, b, r);
+      });
+    MOPPE_CHECK (probes <= 16 * 9);
+    if (answer)
+      path = std::move (*answer);
+  }
+  MOPPE_CHECK (ticks > 1 && ticks < 150);
+  MOPPE_CHECK (path.size () > 1 && path.size () < 10);
+  auto from = origin;
+  for (auto it = path.rbegin (); it != path.rend (); ++it) {
+    MOPPE_CHECK (clear (from, *it, radius));
+    from = *it;
+  }
+  MOPPE_CHECK (length (plan (from) - plan (end)) < .25f * u::m);
+
+  // Interrupted work cannot publish an obsolete route after a new click.
+  search.begin (origin, end, radius, .24f * u::m);
+  MOPPE_CHECK (!search.advance (surface, clear));
+  search.cancel ();
+  MOPPE_CHECK (!search.pending ());
+  search.begin (origin, end, radius, .24f * u::m);
+  auto none = search.advance (surface, [] (auto, auto, auto) { return false; });
+  MOPPE_CHECK (none && none->empty () && !search.pending ());
+}

@@ -322,6 +322,7 @@ namespace moppe::terrain {
         hw,
         sh,
         road.loop);
+      m_road_ends.push_back (m_rows.size () / rows_per_segment);
     }
     for (const RoadTurning& turning : road_turnings (network, period))
       if (!turning.heights.empty ()) {
@@ -349,6 +350,18 @@ namespace moppe::terrain {
     }
     for (const auto& bucket : buckets)
       m_index.insert (m_index.end (), bucket.begin (), bucket.end ());
+  }
+
+  std::optional<RoadSurface::Link>
+  RoadSurface::link (const RoadSample& sample) const {
+    if (!sample.found)
+      return {};
+    const auto road = std::upper_bound (
+      m_road_ends.begin (), m_road_ends.end (), sample.segment);
+    if (road == m_road_ends.end ())
+      return {};
+    const auto n = std::size_t (road - m_road_ends.begin ());
+    return Link { n, sample.segment - (n ? m_road_ends[n - 1] : 0) };
   }
 
   RoadSample RoadSurface::nearest (plan_position_t at) const {
@@ -419,6 +432,7 @@ namespace moppe::terrain {
       const float way_x = length > 0.0f ? dx / length : 1.0f;
       const float way_z = length > 0.0f ? dz / length : 0.0f;
       best.found = true;
+      best.segment = s;
       best.kind = road ? Road::Kind::Road : Road::Kind::Footpath;
       best.bridge = kind == 2.0f;
       best.paved = kind == 3.0f;

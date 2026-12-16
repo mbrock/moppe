@@ -3453,6 +3453,29 @@ namespace moppe {
                 { "C / I", "Phone or backpack" },
                 { "J", "Multiplayer" },
               } } } },
+        { "Pointer",
+          { { "LOOK & EXPLORE",
+              {
+                { "L", "Switch to point controls" },
+                { "Click", "Walk to a spot" },
+                { "Twice", "Run there" },
+                { "Middle", "Drag to orbit" },
+                { "Wheel", "Pull back or move closer" },
+                { "Q", "Click a name after a scan" },
+                { "I", "Open your backpack" },
+                { "Right", "Back out or cancel a walk" },
+              } },
+            { "ON WHEELS",
+              {
+                { "Click", "Ride to a spot" },
+                { "Road", "Join and follow the road" },
+                { "Twice", "Travel faster" },
+                { "Hold", "Pull toward the cursor" },
+                { "Drag", "Steer across open ground" },
+                { "Let go", "Stop at the last target" },
+                { "Right", "Cancel and coast" },
+                { "WASD", "Take the controls" },
+              } } } },
         { "Outdoors",
           { { "CAMP & TRAIL",
               {
@@ -3530,7 +3553,7 @@ namespace moppe {
                      m_shape->tab,
                      layout.tab_x (i),
                      layout.tab_y (),
-                     (tall ? 9.3f : 11.1f) * em,
+                     (tall ? 7.24f : 11.1f) * em,
                      {},
                      on ? sun : raised,
                      opaque);
@@ -3539,7 +3562,7 @@ namespace moppe {
                     layout.tab_y (),
                     chapters[i].title,
                     .92f * em,
-                    5.68f * em,
+                    (tall ? 4.45f : 5.68f) * em,
                     on ? dark : paper);
       }
       for (int i = 0; i < 2; ++i) {

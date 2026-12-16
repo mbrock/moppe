@@ -1,0 +1,193 @@
+#include <moppe/environment.hh>
+#include <moppe/game/game.hh>
+#include <moppe/game/pointing.hh>
+
+#include <iostream>
+
+namespace moppe::game {
+  // Pick a real patch with a clear approach and a clearing beyond it.
+  // Only the starting positions are staged. Every cue goes through the
+  // same screen coordinates, wheel hit test and route planner as play.
+  void MoppeGame::stage_point_reel () {
+    using namespace pointing_detail;
+    const auto ground = world_ground ();
+    auto& s = session ();
+    auto caps = m_mushrooms.within (m_spawn_position, 180.f * u::m);
+    std::sort (caps.begin (), caps.end (), [&] (auto a, auto b) {
+      return gap (m_spawn_position,
+                  m_mushrooms.base_near (a, m_spawn_position)) <
+             gap (m_spawn_position,
+                  m_mushrooms.base_near (b, m_spawn_position));
+    });
+    for (auto i : caps) {
+      if (!mushroom_edible (m_mushrooms.site (i).kind))
+        continue;
+      const auto cap = m_mushrooms.base_near (i, m_spawn_position);
+      m_trunk_field.focus (cap);
+      for (int k = 0; k < 16; ++k) {
+        const auto way =
+          unit_direction (yawed (Vec3 (0, 0, 1), k * .392699f * u::rad));
+        const auto side =
+          unit_direction (yawed (direction_value (way), 1.5708f * u::rad));
+        const auto place = [&] (meters_t forward, meters_t across) {
+          return ground.on_ground (
+            plan (offset (cap, along (way, forward) + along (side, across))));
+        };
+        const auto start = place (-7.f * u::m, 2.f * u::m);
+        const auto park = place (6.f * u::m, 3.f * u::m);
+        if (!clear (ground, start, cap, .45f * u::m) ||
+            !clear (ground, cap, park, .45f * u::m) ||
+            !clear (ground, park, place (24.f * u::m, 3.f * u::m), 1.f * u::m))
+          continue;
+        m_point.start = start;
+        m_point.cap = offset (cap, displacement (Vec3 (0, .14f, 0)));
+        s.walker ().spawn (start, way);
+        s.orbit = way;
+        auto& bike = s.bike ();
+        bike.reset (position_value (
+          ground.on_ground (plan (park), WorldGround::bike_spawn_height)));
+        bike.set_heading (direction_value (way));
+        bike.set_parked (true);
+        bike.update (.9f * u::s);
+        s.settle_camera (surface ());
+        return;
+      }
+    }
+    throw std::runtime_error (
+      "No clearing near an edible mushroom for point reel");
+  }
+
+  // A real journey on the bus loop. Only the starting pose is staged.
+  // Once the click lands the normal rider controls own every tick.
+  void MoppeGame::stage_cruise () {
+    auto& p = m_point;
+    auto& s = session ();
+    const auto& road = m_places.bus;
+    if (road.length () <= meters_t {})
+      throw std::runtime_error ("No road loop for cruise");
+    const auto from =
+      fmod (DemoPilot::road_mark ().value_or (850.f * u::m), road.length ());
+    const auto ground = world_ground ();
+    const auto centre = road.point (from);
+    const auto heading = road.direction (from);
+    const auto side =
+      unit_direction (cross (direction_value (heading), Vec3 (0, 1, 0)));
+    const auto verge =
+      pointing_detail::offset (centre, along (side, 7.5f * u::m));
+    auto at = ground.on_ground (plan (verge));
+    const auto* vehicle = environment ("MOPPE_CRUISE_MACHINE");
+    const auto machine = vehicle && std::string_view (vehicle) == "jeep"
+                           ? Machine::jeep
+                           : Machine::bike;
+    s.set_mode (Doing::driving (machine));
+    s.bike ().set_parked (machine != Machine::bike);
+    logic ().m_cam_mode = CAM_CHASE;
+    p.start = road.point (from + 13.f * u::m);
+    set_down (s, { .machine = at, .heading = heading });
+    s.orbit = heading;
+    s.orbit_zoom = p.zoom = 1.36f * scale_factor[one];
+    s.settle_camera (surface ());
+  }
+
+  void MoppeGame::cruise_reel (seconds_t dt) {
+    auto& p = m_point;
+    if (!p.view)
+      return;
+    const pointing_detail::Lens lens (*p.view, *m_renderer);
+    if (!p.cue) {
+      if (const auto pt = lens.project (p.start)) {
+        const auto [x, y] = *pt;
+        pointer_move (x, y, {}, {});
+        if (p.age >= 1.3f * u::s) {
+          using platform::PointerButton;
+          pointer_button (PointerButton::Primary, true, x, y);
+          pointer_button (PointerButton::Primary, false, x, y);
+          ++p.cue;
+        }
+      }
+    }
+    const auto tick = [] (seconds_t t) {
+      return int (4.f * seconds_value (t));
+    };
+    if (tick (p.age) == tick (p.age - dt))
+      return;
+    const auto here = session ().subject_position ();
+    const auto sample =
+      generated_world ().road_surface ().nearest (plan (here));
+    std::cerr << "cruise " << seconds_value (p.age) << " "
+              << (p.lead             ? "lane"
+                  : p.road           ? "join"
+                  : p.pull.dragging  ? "drag"
+                  : !p.path.empty () ? "spot"
+                                     : "free")
+              << " " << speed_value (session ().subject_speed_kmh ()) << " "
+              << (sample.found ? meters_value (sample.across) : 99.f) << " "
+              << input_value (p.steering.turn) << " " << p.path.size () << " "
+              << points_value (p.x) << " " << points_value (p.y) << "\n";
+  }
+
+  void MoppeGame::point_reel (seconds_t dt) {
+    using namespace pointing_detail;
+    auto& p = m_point;
+    if (!p.view)
+      return;
+    const Lens lens (*p.view, *m_renderer);
+    const auto& bike = session ().bike ();
+    const auto& wheel = m_heads_up.wheel;
+    constexpr seconds_t cues[] = { 1.f * u::s,    2.8f * u::s,  3.8f * u::s,
+                                   7.2f * u::s,   7.38f * u::s, 8.8f * u::s,
+                                   9.9f * u::s,   13.f * u::s,  15.5f * u::s,
+                                   15.68f * u::s, 18.f * u::s,  18.18f * u::s };
+    if (p.cue >= int (std::size (cues)))
+      return;
+    auto x = lens.cx, y = lens.cy;
+    if (p.cue == 2 || p.cue == 6) {
+      const auto layout = wheel.layout (2 * lens.cx, 2 * lens.cy);
+      std::tie (x, y) = layout.project (wheel.angle (0), .59f * layout.radius);
+    } else if (p.cue == 4 || p.cue == 9 || p.cue == 11) {
+      // Keep the mouse still between taps while the camera travels.
+      x = p.x;
+      y = p.y;
+    } else {
+      auto at = p.cue == 0   ? offset (p.start, (p.cap - p.start) * .42f)
+                : p.cue == 1 ? p.cap
+                : p.cue <= 4
+                  ? offset (p.cap, (bike.position () - p.cap) * .55f)
+                  : bike.point (machine_kind (Machine::bike).reach_from);
+      if (p.cue >= 7) {
+        const auto angle = p.cue == 7   ? 0.f * u::rad
+                           : p.cue <= 9 ? -.16f * u::rad
+                                        : .29f * u::rad;
+        const auto ahead =
+          unit_direction (yawed (direction_value (bike.forward ()), angle));
+        const auto aim = offset (bike.position (), along (ahead, 15.f * u::m));
+        at = world_ground ().on_ground (plan (aim));
+      }
+      if (const auto pt = lens.project (at)) {
+        x = pt->first;
+        y = pt->second;
+      }
+    }
+    const auto left = cues[p.cue] - p.age;
+    if (left > .85f * u::s)
+      return;
+    const auto blend =
+      smoothing_alpha (10.f / u::s, dt).numerical_value_in (one);
+    pointer_move (p.x + (x - p.x) * blend, p.y + (y - p.y) * blend, {}, {});
+    if (left <= seconds_t {}) {
+      pointer_move (x, y, {}, {});
+      pointer_button (platform::PointerButton::Primary, true, x, y);
+      pointer_button (platform::PointerButton::Primary, false, x, y);
+      std::cerr << "point cue " << p.cue << " basket "
+                << logic ().m_basket.total () << " riding "
+                << (logic ().m_doing == Doing::driving (Machine::bike))
+                << " speed "
+                << session ().subject_speed_kmh ().numerical_value_in (u::km /
+                                                                       u::h)
+                << " wheel " << m_heads_up.wheel.open () << " bends "
+                << p.path.size () << " fast " << p.fast << '\n';
+      ++p.cue;
+    }
+  }
+
+}

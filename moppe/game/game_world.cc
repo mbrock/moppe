@@ -828,6 +828,8 @@ namespace moppe {
       }
       if (m_point.reel)
         stage_point_reel ();
+      else if (m_point.cruise)
+        stage_cruise ();
       else if (point_view () && !show_opening) {
         session ().orbit = session ().subject_heading ();
         session ().settle_camera (surface ());

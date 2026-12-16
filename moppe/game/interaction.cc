@@ -84,8 +84,8 @@ namespace moppe::game {
                                                        : "MOTOR VEHICLES";
         sheet.copy =
           kind.medium == Medium::land
-            ? "Click a spot to ride there. Double-click to pick up speed. "
-              "Steer with WASD to take over."
+            ? "Click a road to follow it. Hold and drag over open ground "
+              "to steer. WASD takes over."
             : "Climb aboard and take the controls with WASD. "
               "Use the arrow keys to look around as you travel.";
         sheet.detail = std::string ("F   ") + kind.take + " when close";

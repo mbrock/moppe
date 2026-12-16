@@ -32,6 +32,7 @@
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/interaction.hh>
+#include <moppe/game/local_route.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
@@ -45,6 +46,7 @@
 #include <moppe/game/studio_control.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/terrain.hh>
+#include <moppe/game/trail_drive.hh>
 #include <moppe/game/water_cannon.hh>
 #include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/way_back.hh>
@@ -439,7 +441,7 @@ namespace moppe {
         std::optional<Subject> item;
       };
       struct PointPlay {
-        bool enabled = false, reel = false;
+        bool enabled = false, reel = false, cruise = false;
         bool orbiting = false, hovering = false, released = false;
         scale_factor_t zoom = 1.f * scale_factor[one];
         int cue = 0;
@@ -451,9 +453,27 @@ namespace moppe {
         seconds_t age {}, last_click = -1.f * u::s, idle {}, stalled {};
         bool fast = false;
         std::optional<PointTarget> target;
-        std::vector<position_t> path;
+        LocalRoute::Path path;
+        LocalRoute search;
         Doing mode = Doing::on_foot ();
         meters_t best {};
+        RidePull pull;
+        RideSteering steering;
+        std::optional<RoadRide> road;
+        std::optional<RoadLead> lead;
+        seconds_t blocked {};
+        bool braking = false;
+        void cancel_route () {
+          if (search.pending ())
+            search.cancel ();
+          path.clear ();
+          pull.release ();
+          road.reset ();
+          lead.reset ();
+          steering = {};
+          braking = false;
+          blocked = {};
+        }
       } m_point;
       Interaction m_interaction;
       bool target_present (const PointTarget&) const;
@@ -467,8 +487,14 @@ namespace moppe {
       std::optional<PointTarget> point_target () const;
       void point_click ();
       void point_route ();
+      void advance_route ();
+      void steer_ride (InputFrame&, seconds_t);
+      void pull_target (bool final);
+      void release_ride (points_t x, points_t y);
       void stage_point_reel ();
       void point_reel (seconds_t dt);
+      void stage_cruise ();
+      void cruise_reel (seconds_t dt);
       void follow_point (InputFrame&, seconds_t, const Surroundings&);
       void draw_pointer (render::Renderer&, const FrameCamera&);
       // Cut temporal history on the next rendered frame after an instant map
