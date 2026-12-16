@@ -60,14 +60,14 @@ clock = 16.65
 env = { POINT = "1", WALK_START_ONLY = "1", WALK_CAMERA = "chase" }
 wide_control = [
   "wait .1", "down W", "wait 1.85", "up W", "wait .85",
-  "point 602 98", "wait .62", "click 602 98", "wait 1", "click 601 161",
-  "wait .94", "point 356 88", "wait 1.12", "click 356 88",
+  "point 568 51", "wait .62", "click 568 51", "wait 1", "click 601 161",
+  "wait .94", "point 394 42", "wait 1.12", "click 394 42",
   "wait .43", "point 20 20",
 ]
 tall_control = [
   "wait .1", "down W", "wait 1.85", "up W", "wait .85",
-  "point 389 139", "wait .62", "click 389 139", "wait 1", "click 216 120",
-  "wait .94", "point 40 125", "wait 1.12", "click 40 125",
+  "point 341 72", "wait .62", "click 341 72", "wait 1", "click 216 120",
+  "wait .94", "point 94 59", "wait 1.12", "click 94 59",
   "wait .43", "point 20 20",
 ]
 
