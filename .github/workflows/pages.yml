@@ -23,6 +23,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.package.outputs.release }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +35,13 @@ jobs:
           python3 -m venv build-web/reader
           build-web/reader/bin/pip install -r moppe/site/pages/requirements.txt
           build-web/reader/bin/python moppe/site/pages/build.py
-          tools/package-web build-web build-web/pages/play --commit "$GITHUB_SHA"
+
+      - name: Stage the WebGPU game
+        id: package
+        run: |
+          release="$(tools/package-web build-web build-web/pages/play \
+            --commit "$GITHUB_SHA")"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -46,5 +54,24 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify the live WebGPU package
+        timeout-minutes: 3
+        env:
+          SITE: ${{ steps.deployment.outputs.page_url }}
+          RELEASE: ${{ needs.build.outputs.release }}
+        run: |
+          # A new Pages deploy can take a moment to reach the CDN.
+          for delay in 0 3 6 12 24 30; do
+            sleep "$delay"
+            if tools/package-web --verify-site "${SITE%/}/play/" "$RELEASE" \
+                --commit "$GITHUB_SHA"; then
+              exit 0
+            fi
+          done
+          exit 1

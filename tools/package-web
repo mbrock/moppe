@@ -7,8 +7,11 @@ import json
 import re
 import shutil
 import tempfile
+import time
 import zipfile
+from http.client import HTTPException
 from pathlib import Path
+from urllib.request import urlopen
 
 
 FILES = (
@@ -53,6 +56,16 @@ def manifest(read, commit, version):
     return result
 
 
+def verify_contents(read, metadata, commit, version):
+    if read("index.html") != ENTRY.read_bytes():
+        raise ValueError("the web entry differs from this checkout")
+    prefix = f"releases/{metadata['release']}/"
+    actual = manifest(lambda name: read(prefix + name), commit, version)
+    if metadata != actual:
+        raise ValueError("wrong commit, tag or content hashes in web package")
+    print(f"Verified {commit} ({version or 'WebGPU'})")
+
+
 def verify(path, commit, version):
     with zipfile.ZipFile(path) as archive:
         metadata = json.loads(archive.read("version.json"))
@@ -61,12 +74,39 @@ def verify(path, commit, version):
         expected = ["index.html", "version.json"] + [prefix + f for f in FILES]
         if sorted(archive.namelist()) != sorted(expected):
             raise ValueError("missing, duplicate or unexpected files in web zip")
-        if archive.read("index.html") != ENTRY.read_bytes():
-            raise ValueError("the web entry differs from this checkout")
-        actual = manifest(lambda name: archive.read(prefix + name), commit, version)
-        if metadata != actual:
-            raise ValueError("wrong commit, tag or content hashes in web zip")
-        print(f"Verified {commit} ({version or 'WebGPU'})")
+        verify_contents(archive.read, metadata, commit, version)
+
+
+def verify_site(url, release, commit, version):
+    """Check the public URLs against the build's identity, including rebuilds."""
+    types = {
+        ".html": ("text/html",),
+        ".json": ("application/json",),
+        ".js": ("text/javascript", "application/javascript"),
+        ".data": ("application/octet-stream",),
+        ".wasm": ("application/wasm",),
+    }
+    if not re.fullmatch(r"[a-f0-9]{12}-[a-f0-9]{16}", release):
+        raise ValueError("invalid expected release directory")
+    stamp = f"?check={time.time_ns()}"
+
+    def read(name):
+        # Bypass the Pages cache for the mutable entry and version pointer.
+        path = "" if name == "index.html" else name
+        if not path.startswith("releases/"):
+            path += stamp
+        with urlopen(url.rstrip("/") + "/" + path, timeout=15) as response:
+            if response.status != 200:
+                raise ValueError(f"{name} returned HTTP {response.status}")
+            mime = response.headers.get_content_type()
+            if mime not in types[Path(name).suffix]:
+                raise ValueError(f"{name} served as {mime}")
+            return response.read()
+
+    metadata = json.loads(read("version.json"))
+    if metadata["release"] != release:
+        raise ValueError(f"expected {release}, site serves {metadata['release']}")
+    verify_contents(read, metadata, commit, version)
 
 
 def pack_zip(folder, out):
@@ -94,17 +134,22 @@ def main():
     parser.add_argument("--commit", required=True, help="full Git commit ID")
     parser.add_argument("--version", help="release tag, for example v1.2.3")
     parser.add_argument("--zip", type=Path, help="also save the site as a zip")
-    parser.add_argument("--verify", type=Path,
-                        help="check a zip instead of staging")
+    check = parser.add_mutually_exclusive_group()
+    check.add_argument("--verify", type=Path,
+                       help="check a zip instead of staging")
+    check.add_argument("--verify-site", nargs=2, metavar=("URL", "RELEASE"),
+                       help="check a deployed site against the staged release ID")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", args.commit):
         parser.error("--commit needs a full Git commit ID")
     tag = r"v[0-9][0-9a-zA-Z.+_-]*"
     if args.version is not None and not re.fullmatch(tag, args.version):
         parser.error("--version needs a release tag")
-    if args.verify:
+    if args.verify or args.verify_site:
         if args.build or args.output or args.zip:
-            parser.error("--verify needs no build or output path")
+            parser.error("verification needs no build or output path")
+        if args.verify_site:
+            return verify_site(*args.verify_site, args.commit, args.version)
         return verify(args.verify, args.commit, args.version)
     if not args.build or not args.output:
         parser.error("provide both build and output")
@@ -138,5 +183,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile) as error:
+    except (OSError, ValueError, TypeError, KeyError, HTTPException,
+            zipfile.BadZipFile) as error:
         raise SystemExit(f"package-web: {error}") from error

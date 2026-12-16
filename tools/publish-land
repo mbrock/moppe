@@ -32,8 +32,9 @@ sha256="$(shasum -a 256 "$archive" 2>/dev/null || sha256sum "$archive")"
 sha256="${sha256%% *}"
 
 if ! gh release view "$tag" --repo "$repository" > /dev/null 2>&1; then
+  # Keep releases/latest/download pointing at the game and Sparkle feed.
   gh release create "$tag" --repo "$repository" --title "Land v$version" \
-    --notes "Finished land for moppe's LAND_VERSION $version \
+    --latest=false --notes "Finished land for moppe's LAND_VERSION $version \
 (moppe/game/land.hh): the canonical CPU bake for each \
 recipe. tools/fetch-land downloads it; lands.json lists it."
 fi

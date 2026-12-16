@@ -2,12 +2,15 @@
 """Exercise the static WebGPU package and publisher without a build or network."""
 
 import hashlib
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from threading import Thread
 import unittest
 import zipfile
 
@@ -85,6 +88,42 @@ class WebRelease(unittest.TestCase):
         (self.build / "moppe.data").write_bytes(b"short")
         self.package(self.build, site, ok=False)
         self.assertFalse(site.exists())
+
+    def test_verify_site(self):
+        site = self.root / "play"
+        release = self.package(self.build, site)
+
+        class Pages(SimpleHTTPRequestHandler):
+            extensions_map = {
+                ".data": "application/octet-stream",
+                ".js": "application/javascript; charset=utf-8",
+                ".wasm": "application/wasm",
+            }
+
+            def log_message(self, *args):
+                pass
+
+        handler = partial(Pages, directory=str(self.root))
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}/play/"
+                verify = ["--verify-site", url, release]
+                self.package(*verify)
+                self.package(*verify, "--commit", "a" * 40, ok=False)
+                # The same commit can be rebuilt with different bytes.
+                stale = release[:13] + "0" * 16
+                self.package("--verify-site", url, stale, ok=False)
+                Pages.extensions_map[".wasm"] = "application/octet-stream"
+                self.package(*verify, ok=False)
+                Pages.extensions_map[".wasm"] = "application/wasm"
+                data = site / "releases" / release / "moppe.data"
+                data.write_bytes(b"lake")  # Same length, different hash.
+                self.package(*verify, ok=False)
+            finally:
+                server.shutdown()
+                worker.join()
 
     def test_stale_entry(self):
         site = self.root / "play"

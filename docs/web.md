@@ -246,8 +246,8 @@ Supply the same `--version v…` on both commands for a tag.
 
 ```sh
 commit=$(git rev-parse HEAD)
-tools/package-web build-web build-web/play --commit "$commit" \
-  --zip dist/moppe-web.zip
+release=$(tools/package-web build-web build-web/play --commit "$commit" \
+  --zip dist/moppe-web.zip)
 tools/package-web --verify dist/moppe-web.zip --commit "$commit"
 ```
 
@@ -257,6 +257,16 @@ and records the byte count and SHA-256 of each file. The six files sit in
 `releases/<short-commit>-<content-hash>/`. Even a rebuild of one revision
 gets a fresh URL if its bytes change. The verifier checks the launcher,
 manifest and complete payload against the checkout and supplied IDs.
+
+After deploying, the Pages job checks the live launcher, response types
+and all six files against the staged release ID and commit. It retries
+while the CDN catches up, for at most three minutes. To check a published
+build once, use the release ID from the build that went live.
+
+```sh
+tools/package-web --verify-site https://mbrock.github.io/moppe/play/ \
+  "$release" --commit "$commit"
+```
 
 On each visit the launcher requests a fresh `version.json`. It loads the
 game from that one directory, preserving the address, query switches and
