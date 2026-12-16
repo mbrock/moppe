@@ -19,6 +19,7 @@
 // when its first pixel became visible; the answers, in CLOCK_MONOTONIC,
 // predict when the next frame will be (presentation.hh).
 #include <moppe/environment.hh>
+#include <moppe/nhal/buffer_page.hh>
 #include <moppe/nhal/presentation.hh>
 #include <moppe/nhal/table.hh>
 #include <moppe/nhal/vulkan/vulkan_device.hh>
@@ -26,15 +27,18 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <list>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <time.h>
@@ -140,8 +144,34 @@ namespace moppe::nhal {
       return r.binding;
     }
 
+    class VulkanDevice;
+
     struct VkBufferRow {
+      VkBufferRow () = default;
+      VkBufferRow (VkBufferRow&& from) noexcept {
+        *this = std::move (from);
+      }
+      VkBufferRow& operator= (VkBufferRow&& from) noexcept {
+        if (this != &from) {
+          release ();
+          owner = std::exchange (from.owner, nullptr);
+          buffer = from.buffer;
+          memory = from.memory;
+          size = from.size;
+          mapped = from.mapped;
+          lease = std::move (from.lease);
+        }
+        return *this;
+      }
+      ~VkBufferRow () {
+        release ();
+      }
+      void release () noexcept;
+
+      VulkanDevice* owner = nullptr;
       VkBuffer buffer = VK_NULL_HANDLE;
+      // Either a slice of a page or a private allocation.
+      BufferPage::Lease lease;
       VkDeviceMemory memory = VK_NULL_HANDLE;
       VkDeviceSize size = 0;
       void* mapped = nullptr;
@@ -175,7 +205,7 @@ namespace moppe::nhal {
     // What a destroyed object leaves for the device to release once the
     // frames that may use it are done.
     struct Retired {
-      VkBuffer buffer = VK_NULL_HANDLE;
+      VkBufferRow buffer;
       VkImage image = VK_NULL_HANDLE;
       VkImageView view = VK_NULL_HANDLE;
       VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -197,6 +227,8 @@ namespace moppe::nhal {
     };
 
     class VulkanDevice final : public Device {
+      friend struct VkBufferRow;
+
     public:
       VulkanDevice (const VulkanSurface& surface,
                     std::uint32_t width,
@@ -242,7 +274,7 @@ namespace moppe::nhal {
         m_pipelines.each ([&] (VkPipelineRow& p) {
           vkDestroyPipeline (m_device, p.pipeline, nullptr);
         });
-        m_buffers.each ([&] (VkBufferRow& b) { release (b); });
+        m_buffers.each ([] (VkBufferRow& b) { b = {}; });
         m_textures.each ([&] (VkTextureRow& t) {
           Retired r;
           r.image = t.image;
@@ -258,7 +290,7 @@ namespace moppe::nhal {
           vkDestroyCommandPool (m_device, frame.pool, nullptr);
           vkDestroySemaphore (m_device, frame.acquired, nullptr);
           vkDestroyQueryPool (m_device, frame.queries, nullptr);
-          release (frame.arena);
+          frame.arena = {};
         }
         vkDestroyCommandPool (m_device, m_setup_pool, nullptr);
         vkDestroyFence (m_device, m_setup_fence, nullptr);
@@ -269,6 +301,8 @@ namespace moppe::nhal {
         }
         for (VkSampler sampler : m_samplers)
           vkDestroySampler (m_device, sampler, nullptr);
+        trim_pages (true);
+        report_memory (true);
         vkDestroyDevice (m_device, nullptr);
         if (m_surface)
           vkDestroySurfaceKHR (m_instance, m_surface, nullptr);
@@ -310,11 +344,10 @@ namespace moppe::nhal {
             const VkBufferCopy region { 0, 0, copy_bytes };
             vkCmdCopyBuffer (cb, staging.buffer, row.buffer, 1, &region);
             finish_setup ();
-            release (staging);
           }
         }
         name (VK_OBJECT_TYPE_BUFFER, std::uint64_t (row.buffer), desc.label);
-        return m_buffers.insert<Buffer> (row);
+        return m_buffers.insert<Buffer> (std::move (row));
       }
 
       void* contents (Buffer buffer) override {
@@ -345,7 +378,6 @@ namespace moppe::nhal {
         vkCmdCopyBuffer (cb, row.buffer, staging.buffer, 1, &region);
         finish_setup ();
         std::memcpy (destination.data (), staging.mapped, destination.size ());
-        release (staging);
       }
 
       Texture create_texture (const TextureDesc& desc) override {
@@ -372,9 +404,19 @@ namespace moppe::nhal {
           info.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
         info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         check (vkCreateImage (m_device, &info, nullptr, &t.image), "image");
-        VkMemoryRequirements needs;
-        vkGetImageMemoryRequirements (m_device, t.image, &needs);
-        t.memory = allocate_memory (needs, Placement::device);
+        VkImageMemoryRequirementsInfo2 request {
+          VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2
+        };
+        request.image = t.image;
+        VkMemoryRequirements2 req { VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 };
+        vkGetImageMemoryRequirements2 (m_device, &request, &req);
+        VkMemoryDedicatedAllocateInfo single {
+          VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO
+        };
+        single.image = t.image;
+        const auto& needs = req.memoryRequirements;
+        t.memory = allocate_memory (
+          needs.size, memory_type (needs, Placement::device), &single);
         check (vkBindImageMemory (m_device, t.image, t.memory, 0),
                "bind image memory");
         t.view = make_view (t.image, info.format, depth, desc.mip_levels);
@@ -419,7 +461,6 @@ namespace moppe::nhal {
                                 &region);
         barrier (cb, { { &t, resting_layout (t), false } });
         finish_setup ();
-        release (staging);
       }
 
       Pipeline
@@ -592,11 +633,9 @@ namespace moppe::nhal {
       }
 
       void destroy (Buffer buffer) override {
-        VkBufferRow row = m_buffers.take (buffer);
         Retired r;
-        r.buffer = row.buffer;
-        r.memory = row.memory;
-        m_retired.retire (m_serial, r);
+        r.buffer = m_buffers.take (buffer);
+        m_retired.retire (m_serial, std::move (r));
       }
 
       void destroy (Texture texture) override {
@@ -605,13 +644,13 @@ namespace moppe::nhal {
         r.image = row.image;
         r.view = row.view;
         r.memory = row.memory;
-        m_retired.retire (m_serial, r);
+        m_retired.retire (m_serial, std::move (r));
       }
 
       void destroy (Pipeline pipeline) override {
         Retired r;
         r.pipeline = m_pipelines.take (pipeline).pipeline;
-        m_retired.retire (m_serial, r);
+        m_retired.retire (m_serial, std::move (r));
       }
 
       // -- the drawable -----------------------------------------------
@@ -1131,6 +1170,7 @@ namespace moppe::nhal {
         // Recording can throw. Only a successful submit signals the timeline.
         wait_for (m_submitted);
         collect ();
+        report_memory ();
         // The SDL host drains the device but leaves it alive at exit.
         if (m_profile.is_open ())
           m_profile.flush ();
@@ -1146,6 +1186,16 @@ namespace moppe::nhal {
 
     private:
       enum class Placement { device, upload, readback };
+
+      struct Page {
+        Page (std::uint32_t t, Placement p, VkDeviceSize bytes)
+            : type (t), placement (p), ranges (bytes) {}
+        std::uint32_t type;
+        Placement placement;
+        BufferPage ranges;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void* mapped = nullptr;
+      };
 
       struct Frame {
         VkCommandPool pool = VK_NULL_HANDLE;
@@ -1881,7 +1931,7 @@ namespace moppe::nhal {
           vkDestroyImageView (m_device, row.view, nullptr);
           if (!row.swapchain) {
             vkDestroyImage (m_device, row.image, nullptr);
-            vkFreeMemory (m_device, row.memory, nullptr);
+            free_memory (row.memory);
           }
         }
         m_backbuffers.clear ();
@@ -1906,8 +1956,8 @@ namespace moppe::nhal {
 
       // -- memory -----------------------------------------------------
 
-      VkDeviceMemory allocate_memory (const VkMemoryRequirements& needs,
-                                      Placement placement) {
+      std::uint32_t memory_type (const VkMemoryRequirements& needs,
+                                 Placement placement) const {
         const VkMemoryPropertyFlags required =
           placement == Placement::device
             ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
@@ -1933,13 +1983,147 @@ namespace moppe::nhal {
         }
         if (type < 0)
           throw std::runtime_error ("NHAL: no suitable Vulkan memory type");
+        return std::uint32_t (type);
+      }
+
+      // Images have their own allocations. Buffer pages only contain
+      // buffers of one memory type and placement, so image granularity,
+      // non-coherent cache lines and different mapping policies never mix.
+      VkDeviceMemory
+      allocate_memory (VkDeviceSize bytes,
+                       std::uint32_t type,
+                       const VkMemoryDedicatedAllocateInfo* single = nullptr,
+                       bool optional = false) {
+        if (m_allocations >= m_limits.maxMemoryAllocationCount)
+          throw std::runtime_error ("NHAL: Vulkan allocation limit reached");
         VkMemoryAllocateInfo info { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
-        info.allocationSize = needs.size;
-        info.memoryTypeIndex = std::uint32_t (type);
+        info.pNext = single;
+        info.allocationSize = bytes;
+        info.memoryTypeIndex = type;
         VkDeviceMemory memory;
-        check (vkAllocateMemory (m_device, &info, nullptr, &memory),
-               "vkAllocateMemory");
+        const auto result =
+          vkAllocateMemory (m_device, &info, nullptr, &memory);
+        // A whole page may fail where the requested buffer still fits.
+        if (optional && (result == VK_ERROR_OUT_OF_DEVICE_MEMORY ||
+                         result == VK_ERROR_OUT_OF_HOST_MEMORY))
+          return VK_NULL_HANDLE;
+        check (result, "vkAllocateMemory");
+        ++m_allocations;
+        m_peak_allocations = std::max (m_allocations, m_peak_allocations);
+        ++m_allocation_calls;
         return memory;
+      }
+
+      void free_memory (VkDeviceMemory memory) {
+        if (!memory)
+          return;
+        vkFreeMemory (m_device, memory, nullptr);
+        --m_allocations;
+      }
+
+      void report_memory (bool closing = false) {
+        if (m_report_memory && (closing || m_allocation_calls != m_reported)) {
+          m_reported = m_allocation_calls;
+          std::cerr << "moppe: Vulkan memory live=" << m_allocations
+                    << " peak=" << m_peak_allocations
+                    << " limit=" << m_limits.maxMemoryAllocationCount
+                    << " allocations=" << m_allocation_calls
+                    << " pages=" << m_pages.size () << " leases=" << m_leases
+                    << '\n';
+        }
+      }
+
+      void trim_pages (bool all = false) {
+        // Keep one coherent staging page for the next burst of uploads.
+        bool spare = false;
+        for (auto it = m_pages.begin (); it != m_pages.end ();) {
+          if (!it->ranges.empty ()) {
+            ++it;
+          } else if (!all && !spare && it->placement == Placement::upload) {
+            spare = true;
+            ++it;
+          } else {
+            free_memory (it->memory);
+            it = m_pages.erase (it);
+          }
+        }
+      }
+
+      bool try_page (VkBufferRow& row,
+                     const VkMemoryRequirements& needs,
+                     std::uint32_t type,
+                     Placement placement) {
+        const auto alignment =
+          std::max<VkDeviceSize> (needs.alignment, alignof (std::max_align_t));
+        auto bind = [&] (Page& page) {
+          auto lease = page.ranges.take (needs.size, alignment);
+          if (!lease)
+            return false;
+          check (vkBindBufferMemory (
+                   m_device, row.buffer, page.memory, lease.offset ()),
+                 "bind buffer page");
+          if (page.mapped)
+            row.mapped =
+              static_cast<std::byte*> (page.mapped) + lease.offset ();
+          row.lease = std::move (lease);
+          ++m_leases;
+          return true;
+        };
+        for (Page& page : m_pages)
+          if (page.type == type && page.placement == placement && bind (page))
+            return true;
+
+        const VkDeviceSize bytes =
+          placement == Placement::upload ? 2u << 20 : 8u << 20;
+        auto& page = m_pages.emplace_back (type, placement, bytes);
+        try {
+          page.memory = allocate_memory (bytes, type, nullptr, true);
+          if (page.memory) {
+            if (placement == Placement::upload)
+              check (
+                vkMapMemory (
+                  m_device, page.memory, 0, VK_WHOLE_SIZE, 0, &page.mapped),
+                "map upload page");
+            return bind (page);
+          }
+        } catch (...) {
+          free_memory (page.memory);
+          m_pages.pop_back ();
+          throw;
+        }
+        m_pages.pop_back ();
+        return false;
+      }
+
+      void bind_buffer (VkBufferRow& row, Placement placement) {
+        VkBufferMemoryRequirementsInfo2 info {
+          VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2
+        };
+        info.buffer = row.buffer;
+        VkMemoryDedicatedRequirements policy {
+          VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS
+        };
+        VkMemoryRequirements2 req { VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 };
+        req.pNext = &policy;
+        vkGetBufferMemoryRequirements2 (m_device, &info, &req);
+        const auto& needs = req.memoryRequirements;
+        const auto type = memory_type (needs, placement);
+        if (!policy.requiresDedicatedAllocation &&
+            placement != Placement::readback && needs.size <= (1u << 20) &&
+            try_page (row, needs, type, placement))
+          return;
+
+        VkMemoryDedicatedAllocateInfo single {
+          VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO
+        };
+        single.buffer = row.buffer;
+        row.memory = allocate_memory (needs.size, type, &single);
+        check (vkBindBufferMemory (m_device, row.buffer, row.memory, 0),
+               "bind buffer memory");
+        if (placement != Placement::device)
+          check (vkMapMemory (
+                   m_device, row.memory, 0, VK_WHOLE_SIZE, 0, &row.mapped),
+                 "map buffer");
       }
 
       VkBufferRow make_buffer (VkDeviceSize size,
@@ -1953,24 +2137,9 @@ namespace moppe::nhal {
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         check (vkCreateBuffer (m_device, &info, nullptr, &row.buffer),
                "vkCreateBuffer");
-        VkMemoryRequirements needs;
-        vkGetBufferMemoryRequirements (m_device, row.buffer, &needs);
-        row.memory = allocate_memory (needs, placement);
-        check (vkBindBufferMemory (m_device, row.buffer, row.memory, 0),
-               "bind buffer memory");
-        if (placement != Placement::device)
-          check (vkMapMemory (
-                   m_device, row.memory, 0, VK_WHOLE_SIZE, 0, &row.mapped),
-                 "map buffer");
+        row.owner = this;
+        bind_buffer (row, placement);
         return row;
-      }
-
-      void release (VkBufferRow& row) {
-        if (row.buffer)
-          vkDestroyBuffer (m_device, row.buffer, nullptr);
-        if (row.memory)
-          vkFreeMemory (m_device, row.memory, nullptr);
-        row = {};
       }
 
       VkBufferRow staging_buffer (std::span<const std::byte> data) {
@@ -2438,6 +2607,7 @@ namespace moppe::nhal {
       void collect () {
         const std::uint64_t done = completed ();
         m_retired.collect (done, [&] (Retired& r) { release (r); });
+        trim_pages ();
         resolve_timings (done);
         std::vector<PendingCapture> finished;
         for (auto it = m_captures.begin (); it != m_captures.end ();) {
@@ -2449,13 +2619,6 @@ namespace moppe::nhal {
           it = m_captures.erase (it);
         }
         for (PendingCapture& pending : finished) {
-          struct ReleaseGuard {
-            VulkanDevice* device;
-            VkBufferRow& readback;
-            ~ReleaseGuard () {
-              device->release (readback);
-            }
-          } release_guard { this, pending.readback };
           pending.capture.pixels = {
             static_cast<const std::byte*> (pending.readback.mapped),
             std::size_t (pending.capture.row_bytes) * pending.capture.height
@@ -2467,8 +2630,6 @@ namespace moppe::nhal {
       void collect_all () {
         m_retired.collect (std::numeric_limits<std::uint64_t>::max (),
                            [&] (Retired& r) { release (r); });
-        for (PendingCapture& c : m_captures)
-          release (c.readback);
         m_captures.clear ();
       }
 
@@ -2479,10 +2640,7 @@ namespace moppe::nhal {
           vkDestroyImageView (m_device, r.view, nullptr);
         if (r.image)
           vkDestroyImage (m_device, r.image, nullptr);
-        if (r.buffer)
-          vkDestroyBuffer (m_device, r.buffer, nullptr);
-        if (r.memory)
-          vkFreeMemory (m_device, r.memory, nullptr);
+        free_memory (r.memory);
       }
 
       void name (VkObjectType type, std::uint64_t handle, const char* label) {
@@ -2533,6 +2691,13 @@ namespace moppe::nhal {
       PFN_vkGetCalibratedTimestampsKHR m_calibrate = nullptr;
       PresentationClock m_presentation;
       VkSemaphore m_timeline = VK_NULL_HANDLE;
+      // Stable page addresses outlive all rows, including retired ones.
+      std::list<Page> m_pages;
+      const bool m_report_memory =
+        moppe::environment ("MOPPE_VULKAN_MEMORY_REPORT") != nullptr;
+      std::uint32_t m_allocations = 0, m_peak_allocations = 0;
+      std::uint64_t m_allocation_calls = 0, m_leases = 0, m_reported = 0;
+
       std::array<Frame, frames_in_flight> m_frames;
       VkCommandPool m_setup_pool = VK_NULL_HANDLE;
       VkCommandBuffer m_setup = VK_NULL_HANDLE;
@@ -2572,6 +2737,17 @@ namespace moppe::nhal {
       std::function<void (const Capture&)> m_capture_request;
       std::vector<PendingCapture> m_captures;
     };
+
+    // Called on table/queue removal and on setup or capture exceptions.
+    // The lease leaves after the physical buffer in both move and teardown.
+    void VkBufferRow::release () noexcept {
+      if (owner) {
+        if (buffer)
+          vkDestroyBuffer (owner->m_device, buffer, nullptr);
+        owner->free_memory (memory);
+        owner = nullptr;
+      }
+    }
   }
 
   std::unique_ptr<Device> create_vulkan_device (const VulkanSurface& surface,

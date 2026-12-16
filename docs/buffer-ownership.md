@@ -80,6 +80,43 @@ packet into a small history of poses. Playback no longer needs those
 bytes, even though it may show the result for another second. Stopping
 at a veto releases the request before closing its socket and storage.
 
+## A variable-size example from the playable world
+
+On one Vulkan run we had 13,003 live device allocations at the garage.
+The [device limit](https://docs.vulkan.org/refpages/latest/refpages/source/vkAllocateMemory.html)
+was 4,096. Most of the allocations were small geometry buffers. Their
+contents, handles and submission lifetimes really are independent. Their
+backing memory can be shared.
+
+A [page](../moppe/nhal/buffer_page.hh) keeps an ordered set of free
+intervals. A move-only lease names exactly one aligned interval in that
+page. This is the variable-size counterpart to the NXT group's fixed
+slots, with one owner on the device thread. Writers do not publish
+slices across threads. The backing allocation belongs to the device.
+Only upload pages are mapped, coherently, once per page.
+
+1. Creating a buffer selects its memory type and placement. Query its
+   [dedicated requirements](https://docs.vulkan.org/refpages/latest/refpages/source/VkMemoryDedicatedRequirements.html)
+   and [bind](https://docs.vulkan.org/refpages/latest/refpages/source/vkBindBufferMemory.html)
+   the complete required range at an aligned offset. Keep offsets local
+   to the backend. A copy to buffer byte zero still uses offset zero.
+2. Destroying a handle advances its generation immediately. Move the
+   actual buffer **with its lease** into the submission's retirement
+   queue. Another handle can take the same index while the bytes remain
+   inaccessible. A synchronous staging copy instead holds its lease
+   through the setup fence.
+3. When the timeline covers that serial, destroy the native buffer,
+   return its lease and merge adjacent holes. Like Luv's `ready-after`,
+   this prevents early reuse. A pending range never enters the free list.
+
+The [CPU tests](../tests/render/buffer_page_test.cc) compare 20,000
+allocations and returns against a per-byte model. The [Vulkan
+test](../tests/render/vulkan_buffer_test.cc) records writes, destroys the
+destinations before submission, replaces them and checks the contents
+after retirement. The same garage run peaked at 207 allocations with
+pages on the M5 offscreen Vulkan driver. Counts depend on the scene,
+the device and streaming progress.
+
 ## What the different systems actually do
 
 * NXT's [Linux backend](../nxt/src/nxtrt/raw_uring.hpp) issues ordinary

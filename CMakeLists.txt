@@ -1255,6 +1255,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/map/water_surface_test.cc
     tests/map/terrain_generation_test.cc
     tests/render/dynamic_resolution_test.cc
+    tests/render/buffer_page_test.cc
     tests/render/ground_detail_test.cc
     tests/render/model_glass_test.cc
     tests/startup_batch_test.cc
@@ -1274,6 +1275,11 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
   target_compile_definitions(moppe-tests PRIVATE
     MOPPE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   target_sources(moppe-tests PRIVATE tests/terrain/local_evolution_test.cc)
+  if(MOPPE_HAS_VULKAN)
+    target_sources(moppe-tests PRIVATE tests/render/vulkan_buffer_test.cc)
+    set_source_files_properties(tests/render/vulkan_buffer_test.cc
+      PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+  endif()
   if(MOPPE_OROGENY_BACKEND)
     set_source_files_properties(tests/render/shader_units_test.cc
       PROPERTIES

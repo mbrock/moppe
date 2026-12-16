@@ -621,6 +621,17 @@ the pass's barriers. A timeline semaphore counts submitted frames. An
 abandoned recording never signals it, so `wait_idle` waits only for the
 last successful submission.
 
+A small Vulkan buffer leases an aligned range from one memory type and
+placement. Device pages are 8 MiB and coherent upload pages are 2 MiB.
+Images, readbacks, buffers requiring dedicated memory and buffers with a
+memory requirement above 1 MiB have their own allocations. The lease
+stays with the native buffer to [retirement](buffer-ownership.md).
+Collection drops empty pages except one hot upload page.
+`MOPPE_VULKAN_MEMORY_REPORT=1` prints live and peak allocation counts,
+the driver limit, cumulative allocation calls, current pages and total
+leases at an idle drain. Use this with `MOPPE_VULKAN_VALIDATION=1` when
+checking a new scene.
+
 Vulkan rejects oversized dispatches and storage bindings before recording
 them. For example, 4096² terrain evolution needs 131072 groups along X and
 256 MiB storage bindings. On devices limited to 65535 groups or 128 MiB,
