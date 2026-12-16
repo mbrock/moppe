@@ -109,9 +109,9 @@
          (wz (vec2 -0.51 0.86))
          (u (dot xz wx))
          (v (dot xz wz))
-         (long (value-noise-gradient (vec2 (* u 0.087) (* v 0.27))))
-         (a (swizzle long :x))
-         (da (* (swizzle long :yz) (vec2 0.087 0.27)))
+         (long-wave (value-noise-gradient (vec2 (* u 0.087) (* v 0.27))))
+         (a (swizzle long-wave :x))
+         (da (* (swizzle long-wave :yz) (vec2 0.087 0.27)))
          (big (- 1.0 (smoothstep 1.6 4.4 footprint)))
          (flute (value-noise-gradient
                   (vec2 (+ (* u 0.235) (* a 0.52))

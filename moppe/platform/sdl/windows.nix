@@ -82,6 +82,7 @@ let
       version = "0.1.0";
       inherit (sources) src;
       nativeBuildInputs = common.nativeBuildInputs ++ [
+        pkgs.glslang
         luv-shaderc
         pkgs.python3
         pkgs.zstd
