@@ -632,9 +632,11 @@ MOPPE_TEST (map_sheet_search_hover_and_long_names_fit_narrow_displays) {
       page.sheet.show (i < 2 ? game::MapSheet::View::Whole
                              : game::MapSheet::View::Near);
       page.sheet.search.reset ();
-      if (i >= 2)
-        page.sheet.search.emplace ().append (
+      if (i >= 2) {
+        page.sheet.search = game::MapSheet::Search {};
+        page.sheet.search->append (
           i == 2 ? "Öster" : "ÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖÅäÖ");
+      }
       render::DrawList dl;
       render::TextList text;
       page.sheet.draw_overlay (dl,
