@@ -441,9 +441,13 @@ build, test, and change the code; read this when working on a feature.
   from the end). `RoadSurface` is the exact tread the near ground, the
   road ribbon, and every wheel read: its height is continuous round a
   bend (measured between the mitres of each segment) and it ends
-  rounded at a road's end. Paved ribbons carry 6.5 cm of asphalt over
-  an 8 cm stone base. The base slopes out through the shoulder and the
-  approach meets a bridge at deck height. The near terrain makes room
+  rounded at a road's end. Where two roads meet at the same elevation,
+  one crowned apron carries all approaches through the junction. The
+  tyre and the shader read the same fit from the road index. The joining
+  lane's gravel reaches the asphalt across the mown verge.
+  Paved ribbons carry 6.5 cm of asphalt over an 8 cm stone base.
+  The base slopes out through the shoulder and the approach meets
+  a bridge at deck height. The near terrain makes room
   for the ribbon according to its mesh spacing. The ribbon's outer rows
   follow the field under the guardrail feet. Up close, the asphalt grain,
   patches and highway paint resolve in road coordinates. Gravel ruts share

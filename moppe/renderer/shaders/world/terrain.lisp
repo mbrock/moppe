@@ -1928,6 +1928,48 @@
                                     (+ (* next-i (uint 3)) (uint 1)))))
      (and (>= (swizzle ahead :w) 0.0) (= (swizzle next-row :w) 4.0))))
 
+;;; The query gives pavement priority right out to its shoulder. At a
+;;; side road this would lay a green verge across the entrance. Look
+;;; just outside the shoulder for the joining lane and carry its stones
+;;; back to the bitumen. Only the junction edge in the material cache
+;;; needs a second query. The ribbon reads the same ground underneath.
+(define-shader-abstraction junction-mouth (xz road influence earth micro fleck)
+  `(let* ((d (road-point-across ,road))
+          (gap (- (abs d) (road-point-half-width ,road)))
+          (span (road-point-shoulder ,road)))
+     (only-where (and (> ,influence 0.01)
+                      (> (road-point-paved ,road) 0.5)
+                      (> gap -0.15) (< gap (+ span 0.45)))
+         ,earth
+       (let* ((dir (road-point-dir ,road))
+              (out (* (vec2 (- 0.0 (swizzle dir :y)) (swizzle dir :x))
+                      (- (* 2.0 (step 0.0 d)) 1.0)))
+              (probe (+ ,xz (* out (- (+ span 0.27) gap))))
+              (hit (road-nearest road-segments road-index probe t))
+              (branch (road-point road-segments road-index ,xz hit))
+              (angle (abs (dot dir (road-point-dir branch))))
+              (side (road-point-across branch))
+              (half-width (road-point-half-width branch))
+              (flare (* 0.72 (- 1.0 (smoothstep -0.10 (+ span 0.35) gap))))
+              (margin (- (abs side) half-width flare))
+              (width (+ 0.15 (road-point-shoulder branch)))
+              (cover (shoulder-cover margin width (swizzle ,micro :x) ,fleck))
+              (step-y (abs (- (road-point-centre branch)
+                              (road-point-centre ,road))))
+              (mouth (* (road-point-found branch)
+                        (- 1.0 (road-point-footpath branch))
+                        (- 1.0 (smoothstep 1.8 2.4 step-y))
+                        (- 1.0 (smoothstep 0.963 0.995 angle))
+                        (smoothstep 0.01 0.65 ,influence)
+                        (- 1.0 (smoothstep span (+ span 0.45) gap))
+                        cover))
+              (loose (gravel-grains ,micro ,fleck
+                                     (road-point-along branch) side
+                                     (road-point-track branch)))
+              (surface (mix loose (* loose (vec3 0.73 0.81 0.90))
+                            (road-point-paved branch))))
+         (mix ,earth surface mouth)))))
+
 ;;; A gravel forest road seen from above: two wheel tracks worn smooth,
 ;;; loose stone thrown up between them and along the edges, the
 ;;; shoulders going over to grass, and the edge a hand's breadth wide.
@@ -2311,8 +2353,10 @@
                                 1.0
                                 (if (gravel-meets-track ,world-xz road run)
                                     corner 1.0)))
+                     (base (junction-mouth ,world-xz road (swizzle junction :w)
+                                           worked-ground micro (swizzle meso :x)))
                      (lane (road-albedo
-                             worked-ground road-across along half-width
+                             base road-across along half-width
                              (swizzle seg-shape :y) paved track look
                              micro meso road-edge run)))
                 (mix worked-ground lane cover))))
