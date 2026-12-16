@@ -26,12 +26,12 @@
       "escapes": 429
     },
     "Forest & flora": {
-      "share": 95.7,
+      "share": 95.8,
       "files": 12,
-      "typed": 1080,
+      "typed": 1084,
       "raw_float": 36,
       "raw_vector": 12,
-      "escapes": 474
+      "escapes": 475
     },
     "Foundations (math & units)": {
       "share": 68.1,
@@ -92,10 +92,10 @@
     "Renderer & render glue": {
       "share": 91.2,
       "files": 96,
-      "typed": 4081,
+      "typed": 4084,
       "raw_float": 257,
       "raw_vector": 137,
-      "escapes": 2192
+      "escapes": 2191
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -122,12 +122,12 @@
       "escapes": 783
     },
     "Tests": {
-      "share": 59.3,
+      "share": 59.4,
       "files": 101,
-      "typed": 1635,
+      "typed": 1639,
       "raw_float": 889,
       "raw_vector": 232,
-      "escapes": 2106
+      "escapes": 2108
     },
     "Vehicles & on-foot body": {
       "share": 90.3,

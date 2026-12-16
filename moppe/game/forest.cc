@@ -30,9 +30,24 @@ namespace moppe::game {
     constexpr meters_t birch_height = 13.4f * u::m;
     constexpr scale_factor_t fell_shrink = 0.30f * scale_factor[one];
 
-    constexpr scale_factor_t crown_width (ForestForm form) {
-      return (form == ForestForm::FellBirch ? 0.34f : 0.19f) *
-             scale_factor[one];
+    constexpr scale_factor_t stand_radius = 0.19f * scale_factor[one];
+
+    // Without competing crowns, a birch keeps its lateral limbs and a
+    // Scots pine spreads. A spruce retains its spire. The area integrated
+    // over a distant stand must follow the same change in aspect ratio.
+    scale_factor_t crown_width (ForestForm form, map::ForestCover cover) {
+      if (form == ForestForm::FellBirch)
+        return 0.34f * scale_factor[one];
+      const proportion_t open =
+        1.0f * proportion[one] - band (0.08f * map::forest_cover[one],
+                                       0.38f * map::forest_cover[one],
+                                       cover);
+      const scale_factor_t extra = (form == ForestForm::Broadleaf ? 0.068f
+                                    : form == ForestForm::Pine    ? 0.042f
+                                    : form == ForestForm::Conifer ? 0.018f
+                                                                  : 0.0f) *
+                                   scale_factor[one];
+      return stand_radius + extra * open.numerical_value_in (one);
     }
   }
 
@@ -147,7 +162,7 @@ namespace moppe::game {
         .ground_normal = site.normal,
         .height = height,
         .crown_radius =
-          crown_width (site.form).numerical_value_in (one) * height,
+          crown_width (site.form, site.cover).numerical_value_in (one) * height,
         .canopy_cover = site.cover,
         .moisture = site.moisture,
         .seed = site.seed,
@@ -1132,12 +1147,11 @@ namespace moppe::game {
           const meters_t h_fell =
             fell_size * growth.numerical_value_in (one) * 0.82f;
 
-          const auto relative_area = [] (meters_t size, ForestForm form) {
+          const auto relative_area = [cover] (meters_t size, ForestForm form) {
             constexpr meters_t reference =
-              spruce_height *
-              crown_width (ForestForm::Conifer).numerical_value_in (one);
+              spruce_height * stand_radius.numerical_value_in (one);
             const meters_t radius =
-              size * crown_width (form).numerical_value_in (one);
+              size * crown_width (form, cover).numerical_value_in (one);
             const auto ratio = (radius / reference).numerical_value_in (one);
             return ratio * ratio;
           };

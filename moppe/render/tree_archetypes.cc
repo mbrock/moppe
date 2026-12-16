@@ -413,7 +413,9 @@ namespace moppe::render {
             fr.attach,
             along (dir, fr.length * frac) +
               make_displacement (0.0f * u::m, dip + lift, 0.0f * u::m));
-          const meters_t r = (fr.width * 0.65f + fr.thickness * 0.55f);
+          // The two needle fans overlap and pass light between
+          // shoots. Their opaque equivalent occupies less of the sky.
+          const meters_t r = fr.width * 0.52f + fr.thickness * 0.41f;
           bp.occluders.push_back ({ p, r, frond_tag_base + i });
         }
       }
@@ -885,37 +887,37 @@ namespace moppe::render {
 
       // Spiral whorls ordered by spoke round so coarsest LODs sketch
       // the full spruce spire symmetrically before filling interior spokes.
-      constexpr int whorls = 13;
+      // Distribute 67 primary boughs along the full length of the
+      // stem. Old whorls hold five survivors. New growth carries three.
+      constexpr int whorls = 17;
       const heading_t base_az = rng.next_heading ();
       std::vector<SpruceFrondSpec> sub_fronds;
       sub_fronds.reserve (16);
       int woody_branches = 0;
-      for (int round = 0; round < 6; ++round) {
+      for (int round = 0; round < 5; ++round) {
         for (int wh = 0; wh < whorls; ++wh) {
-          const int max_spokes = wh >= 10 ? 4 : (wh >= 5 ? 5 : 6);
+          const int max_spokes = wh >= 11 ? 3 : (wh >= 5 ? 4 : 5);
           if (round >= max_spokes)
             continue;
           const proportion_t wf =
             (float (wh) / float (whorls - 1)) * proportion[one];
           const blend_weight_t w_wf =
             wf.numerical_value_in (one) * blend_weight[one];
-          const meters_t y =
-            interpolate (bp.crown_y0,
-                         H * 0.909f,
-                         share_power (wf, 0.94f).numerical_value_in (one) *
-                           blend_weight[one]) +
-            rng.range (-0.026f * H, 0.026f * H);
+          const meters_t y = interpolate (bp.crown_y0, H * 0.932f, w_wf) +
+                             rng.range (-0.017f * H, 0.017f * H);
+          // Offset successive rings by a fraction of a spoke so the
+          // shoots grow into the light between older branches.
+          const radians_t step = tau / float (max_spokes);
           const heading_t az =
             base_az + quantity_cast<heading> (
-                        float (wh) * 1.18f * u::rad +
-                        tau * (float (round) / float (max_spokes)) +
-                        rng.range (-0.22f * u::rad, 0.22f * u::rad));
+                        step * (float (wh) * 1.43f + float (round)) +
+                        rng.range (-0.28f * u::rad, 0.28f * u::rad));
           const float spire =
-            (1.13f - 0.84f * cr::pow (wf.numerical_value_in (one), 1.31f)) *
+            (1.16f - 0.95f * cr::pow (wf.numerical_value_in (one), 1.24f)) *
             (wh == 0 ? 0.88f : (wh == 1 ? 1.05f : 1.0f));
           const meters_t len =
             R * spire *
-            rng.range (0.78f * scale_factor[one], 1.19f * scale_factor[one])
+            rng.range (0.74f * scale_factor[one], 1.22f * scale_factor[one])
               .numerical_value_in (one);
           const meters_t width =
             len *
@@ -934,8 +936,8 @@ namespace moppe::render {
           const proportion_t seed = rng.next_share ();
           const meters_t growth = len * seed.numerical_value_in (one);
           const meters_t rise = len * wf.numerical_value_in (one);
-          const meters_t droop = 0.50f * len - 0.18f * growth - 0.23f * rise;
-          const meters_t upturn = 0.23f * rise + 0.26f * growth - 0.19f * len;
+          const meters_t droop = 0.36f * len - 0.16f * growth - 0.13f * rise;
+          const meters_t upturn = 0.34f * rise + 0.31f * growth - 0.35f * len;
           const proportion_t flut = interpolate (
             0.30f * proportion[one], 0.85f * proportion[one], w_wf);
           const position_t attach = make_point (0.0f * u::m, y, 0.0f * u::m);
@@ -975,7 +977,7 @@ namespace moppe::render {
           }
 
           // Lateral weeping sub-shoots branch off lower and mid hero boughs.
-          if (wh < 6 && round < 3 && sub_fronds.size () < 16) {
+          if (wh < 8 && round < 2) {
             const bool right_side = ((wh + round) & 1) == 0;
             const direction_t dir = horizontal_direction (az);
             const position_t sub_attach = offset_point (
@@ -1036,7 +1038,7 @@ namespace moppe::render {
                          1.06f * scale_factor[one],
                          unit_scale };
       bp.frond_counts = { whorls,
-                          std::min (std::size_t (26), main_frond_count),
+                          std::min (std::size_t (2 * whorls), main_frond_count),
                           bp.fronds.size () };
       bp.frond_width_boosts = { 1.72f * scale_factor[one],
                                 1.24f * scale_factor[one],
@@ -2877,7 +2879,7 @@ namespace moppe::render {
           Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
         const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
         const meters_t width =
-          fr.width * width_boost.numerical_value_in (one) * 2.55f;
+          fr.width * width_boost.numerical_value_in (one) * 2.42f;
         const std::uint32_t tile_y = foliage_atlas_row (ForestSpecies::Conifer);
         constexpr proportion_t inset = (2.0f / 1024.0f) * proportion[one];
 
@@ -2911,7 +2913,11 @@ namespace moppe::render {
             (fr.flutter.numerical_value_in (one) *
              (0.25f + 0.75f * t.numerical_value_in (one))) *
             proportion[one];
-          return emit_card_vertex (p, n, ao, seed_v, au, av, flut);
+          // New outer needles are paler. Fold that gradient into
+          // the clump tint shared by the card and the reduced tiers.
+          const proportion_t tint =
+            clamp_share (0.62f * seed_v + 0.55f * t, zero_share, whole_share);
+          return emit_card_vertex (p, n, ao, tint, au, av, flut);
         };
 
         // 1. Main sweeping 3x3 arched spruce bough pad following the exact
@@ -2997,16 +3003,21 @@ namespace moppe::render {
 
         // 2 & 3. Two angled drooping side curtain sprays giving full vertical
         // thickness and ragged hanging shoots from side and low angles.
-        const position_t start = spine (0.14f * proportion[one]);
-        const position_t end = spine (0.98f * proportion[one]);
-        const displacement_t span = displacement_between (start, end);
-        const meters_t seg_len = length_of (span);
-        if (seg_len < 0.08f * u::m)
-          return;
-        const direction_t along_d = direction_of (span);
-        const direction_t cup_base = safe_direction (
-          cross (direction_value (along_d), direction_value (side)));
+        // The two hanging fans reach different stations along the bough.
+        // Leave the very tips of the upward-curving leader exposed.
+        const position_t start = spine (0.09f * proportion[one]);
         for (int wing = 0; wing < 2; ++wing) {
+          const proportion_t size =
+            wing == 0 ? fr.clump_seed : whole_share - fr.clump_seed;
+          const position_t end =
+            spine (0.70f * proportion[one] + size * 0.285f);
+          const displacement_t span = displacement_between (start, end);
+          const meters_t seg_len = length_of (span);
+          if (seg_len < 0.08f * u::m)
+            continue;
+          const direction_t along_d = direction_of (span);
+          const direction_t cup_base = safe_direction (
+            cross (direction_value (along_d), direction_value (side)));
           const scale_factor_t sign =
             (wing == 0 ? 1.0f : -1.0f) * scale_factor[one];
           const radians_t roll =
@@ -3035,10 +3046,10 @@ namespace moppe::render {
                             along_d,
                             across_d,
                             cup_d,
-                            width * 0.82f,
+                            width * 0.87f,
                             seg_len * 1.04f,
                             fr.thickness * 0.28f,
-                            fr.droop * 0.26f,
+                            fr.droop * 0.53f,
                             tx,
                             tile_y,
                             wing == 1,

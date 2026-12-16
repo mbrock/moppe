@@ -1,0 +1,29 @@
+# Landscape studies, seed 129. See docs/landscapes for the field references.
+# MOPPE_OPENING="$PWD/tools/field.shots" MOPPE_HUD=none MOPPE_DAY=0 \
+#   MOPPE_WEATHER=fair tools/record /tmp/field.mp4 opening --clock 14.8 \
+#   --size 960x540 --fps 30 --seconds 40.8 -- --seed 129 --render-scale .50
+world seed 129 resolution 4096 profile play km 80
+
+# 0.0 s. The open spruce and the willow edge across the wind.
+shot spruce eye 74277.34 58.23 62851.56 heading 40.00 pitch 12 fov 59 hold 3.40 sway 0 truck 1.65 push 2 rise .18
+shot willow eye 55741.11 62.01 25745.41 heading 131.43 pitch 0 fov 53 hold 3.40 sway 0 truck -.4 push 4 rise -.21
+
+# 6.8 s. The berry layer and a birch rooted on sloping ground.
+shot bilberry eye 24980.47 79.31 28691.41 heading -90.00 pitch -2.36 fov 58 hold 3.40 sway 0 truck .68 push .21 rise .18
+shot roots eye 23032.9 193.78 39672.5 heading 180 pitch -7 fov 42 hold 3.40 sway 0 push .22 truck -.22
+
+# 13.6 s. Erratics in the wood and broken stone by water.
+shot erratic eye 26315.56 206.19 64468.79 heading 39.36 pitch -2.85 fov 56 hold 3.40 sway 0 push 1.15 truck -.86 rise .25
+shot gravel eye 35181.77 124.58 47362.97 heading -140.98 pitch -9.00 fov 56 hold 3.40 sway 0 push -.26 truck -.57 rise .31
+
+# 20.4 s. Sheltered shallows, then open sea.
+shot lilies eye 49615.22 174.96 41915.41 heading -156.99 pitch -9 fov 56 hold 3.40 sway 0 truck -2.6 push 1.15
+shot waves eye 29568.45 50.62 11676.12 heading 87 pitch -5 fov 44 hold 3.40 truck 4 sway 0
+
+# 27.2 s. A forest track through birch and a timber crossing.
+shot wheeltracks eye 79452.52 86.54 68162.47 heading -178.18 pitch -6.54 fov 58 hold 3.40 sway 0 push 3 truck .4 rise .18
+shot timber eye 45477.67 275.58 46405.36 heading 27.65 pitch -4.42 fov 58 hold 3.40 sway 0 push 1.7 truck -.47
+
+# 34.0 s. Surface to cloud layer. Keep the land in view.
+shot valley eye 57304.69 427.72 30761.72 heading 5.00 pitch -18 fov 58 hold 3.40 sway 0 rise 21 push 85
+shot clouds eye 74300 4010 62860 heading 50 pitch -28 fov 59 hold 3.40 clock 14.4 sway 0 push 374 pan -5

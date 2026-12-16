@@ -251,9 +251,9 @@
 ;;; Keep needle colour on the warm side of deep green in both the
 ;;; individual tree and the mixed stand. Hue varies by crown.
 (define-shader-function spruce-needles (hue moisture)
-  (vec3 (+ 0.206 (* 0.103 hue))
-        (+ 0.328 (* 0.050 moisture) (* 0.057 hue))
-        (+ 0.210 (* 0.032 hue))))
+  (vec3 (+ 0.246 (* 0.101 hue))
+        (+ 0.364 (* 0.052 moisture) (* 0.074 hue))
+        (+ 0.233 (* 0.032 hue))))
 
 (define-shader-function pine-needles (hue moisture)
   (vec3 (+ 0.234 (* 0.115 hue))
@@ -481,12 +481,15 @@
                  ;; Keep 3D trees at true full height and crown radius right
                  ;; through the stochastic handoff to the distant stand
                  ;; (never shrinking crowns into miniature spikes).
-                 ;; Keep trunks solid out to 280 m so upper crowns never float
-                 ;; detached; only apply stochastic thinning in the far field.
+                 ;; A thin stem can disappear against the sky even while
+                 ;; its crown still covers many pixels. Keep isolated trees
+                 ;; connected. Thin out subpixel stems only in dense stands.
                  (wide-r (max tr (* 0.36 dist pixel)))
+                 (stand (smoothstep 0.085 0.33 (swizzle ecology :z)))
                  (trunk-kept (or (< dist 280.0)
                                  (< (tree-hash seed (uint 330))
-                                    (/ tr (max wide-r 0.0001)))))
+                                    (mix 1.0 (/ tr (max wide-r 0.0001))
+                                         stand))))
                  (r-trunk (if shadow tr (if trunk-kept wide-r 0.0)))
                  (closure-lift (if fell 0.0 (* 0.14 (tree-frame-closure tf))))
                  ;; Fade small crowns out over pixels as they become
@@ -598,7 +601,8 @@
          (foliage-base (swizzle i5 :xyz))
          (hue (swizzle i5 :w))
          (clump-var (- clump-seed 0.5))
-         (shade (+ shade-base (* 0.145 crown-h) (* 0.255 clump-var)))
+         (shade (+ shade-base (* 0.145 crown-h)
+                   (* (if conifer 0.39 0.255) clump-var)))
          (pine-bark (mix (vec3 0.38 0.32 0.26) (vec3 0.63 0.43 0.29)
                          (smoothstep 0.25 0.55 y-frac)))
          (fell-bark (vec3 (+ 0.80 (* 0.04 hue)) (+ 0.77 (* 0.03 hue)) 0.71))
@@ -1047,8 +1051,12 @@
            (n-macro (normalize surface-normal))
            (near-fade (- 1.0 (smoothstep 32.0 145.0 dist)))
            (light (swizzle sun-direction :xyz))
+           ;; Opaque twig cores and the softer needle fringe share
+           ;; the same geometric occlusion. Light also reaches the
+           ;; needles through gaps on the opposite face of a spray.
            (ao (* crown-height
-                  (mix 1.0 (swizzle card-nrm :z) (* 0.72 near-fade))))
+                  (mix 1.0 (swizzle card-nrm :z)
+                       (* (- 0.72 (* is-spruce 0.20)) near-fade))))
            (card-bump
              (only-where (> near-fade 0.01) (vec3 0.0 0.0 0.0)
                (let* ((c-axis (if (< (abs (swizzle n-macro :y)) 0.94)
@@ -1065,7 +1073,7 @@
            (hue-t (swizzle card-alb :y))
            (leaf-tint
              (if (> furrowed 0.5)
-                 (mix (vec3 0.59 0.71 0.99) (vec3 1.65 1.32 0.67) hue-t)
+                 (mix (vec3 0.66 0.76 1.05) (vec3 1.76 1.37 0.73) hue-t)
                  (mix (vec3 0.79 1.18 0.86) (vec3 1.30 0.71 0.44) hue-t)))
            (blade-shade (mix 1.0 (+ 0.15 (* 1.14 (swizzle card-alb :x)))
                              near-fade))

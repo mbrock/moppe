@@ -664,7 +664,9 @@ build, test, and change the code; read this when working on a feature.
   carpet
   (the `leaves` program adds falling leaves), and the high heath turns.
   Look for small fans of leaves on short birch twigs, forked tufts of
-  Scots pine needles and the droop of the older spruce limbs. The same
+  Scots pine needles and the droop of the older spruce limbs. The
+  open-grown trees spread more, especially birch. Wider crowns count
+  towards the visible area of their species in the distant stand. The same
   branches supply the silhouettes of distant crowns. To check the
   transitions from helicopter height, record [the crown
   route](../tools/crowns.shots) with the command at the top of the file.
@@ -1238,8 +1240,11 @@ build, test, and change the code; read this when working on a feature.
   [A 34-second route](../tools/landscape.shots) covers the forest floor,
   a granite slab, a burn scar, a limestone ridge, flowering heath and the
   flight from one crown out over the forest on the default 80 km map.
-  Its header gives the command. Repeat with `--render-scale 0.35` after
-  `--` to expose popping, shimmer and changes of colour with distance.
+  The [field route](../tools/field.shots) follows the
+  [landscape references](landscapes/README.md) on seed 129, from grass
+  and willow to the wet margins, a forest track and the cloud layer.
+  Each file gives its recording command. Repeat with a render scale
+  of 0.35 to expose popping, shimmer and changes of colour with distance.
 - Multiplayer (`moppe/game/companion.hh`, `moppe/game/companion_transport.*`,
   `moppe/game/companion_link.*`): up to eight players (one local + up to seven
   companions) share one world. `--multiplayer` (`MOPPE_MULTIPLAYER=1`)

@@ -254,6 +254,38 @@ MOPPE_TEST (forest_uploads_typed_individuals_without_baking_tree_meshes) {
   MOPPE_CHECK (renderer.forest_draws == 1);
 }
 
+MOPPE_TEST (open_grown_trees_spread_in_proportion_to_their_species) {
+  using namespace moppe;
+  using namespace mp_units;
+  auto aspect = [] (game::ForestForm form, map::ForestCover cover) {
+    game::ForestPlan plan;
+    plan.period = spatial_extent_in_metres (Vec3 (240, 0, 240));
+    plan.sites.push_back (
+      { .position = position (Vec3 (120, 25, 120)),
+        .normal = Vec3 (0, 1, 0) * terrain::terrain_normal[one],
+        .cover = cover,
+        .form = form });
+    test::RecordingRenderer renderer;
+    game::ForestLandscape forest;
+    forest.rebuild (renderer, plan);
+    MOPPE_CHECK (renderer.forest_instances.size () == 1);
+    const auto& tree = renderer.forest_instances.front ();
+    return tree.crown_radius / tree.height;
+  };
+  using enum game::ForestForm;
+  const auto gap = 0.06f * map::forest_cover[one];
+  const auto edge = 0.24f * map::forest_cover[one];
+  const auto wood = 0.71f * map::forest_cover[one];
+  MOPPE_CHECK (aspect (Broadleaf, gap) > aspect (Pine, gap));
+  MOPPE_CHECK (aspect (Pine, gap) > aspect (Conifer, gap));
+  MOPPE_CHECK (aspect (Conifer, gap) > aspect (Conifer, wood));
+  MOPPE_CHECK (aspect (Broadleaf, gap) > aspect (Broadleaf, edge));
+  MOPPE_CHECK (aspect (Broadleaf, edge) > aspect (Broadleaf, wood));
+  MOPPE_CHECK_NEAR (aspect (FellBirch, gap).numerical_value_in (one),
+                    aspect (FellBirch, wood).numerical_value_in (one),
+                    1e-5f);
+}
+
 MOPPE_TEST (forest_tiles_include_visible_trees_across_periodic_seams) {
   using namespace moppe;
   using Grid = nhal::detail::ForestGrid;
