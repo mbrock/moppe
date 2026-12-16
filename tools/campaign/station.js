@@ -181,6 +181,8 @@ let filter = 'all';
 let captures = [];
 let current;
 let engaged = false;
+const chapters = $('#chapters');
+const featured = new URLSearchParams(location.search).get('watch');
 
 function thumbnail(item) {
   const button = el('button');
@@ -204,6 +206,8 @@ function thumbnail(item) {
 function mount(item) {
   const previous = stage.querySelector('video');
   previous?.pause();
+  chapters.hidden = true;
+  chapters.replaceChildren();
   if (item.kind === 'image') {
     const img = el('img');
     img.src = item.src;
@@ -223,7 +227,6 @@ function mount(item) {
   start.setAttribute('aria-label', 'Play ' + item.title);
   start.append(icon('play'));
   function play() {
-    if (video.controls) return;
     engaged = true;
     video.controls = true;
     const focused = document.activeElement === start;
@@ -237,9 +240,41 @@ function mount(item) {
     });
   }
   start.onclick = play;
-  video.addEventListener('click', play, {once: true});
+  video.addEventListener('click', () => {
+    if (!video.controls) play();
+  }, {once: true});
+  // Chapters belong to the mounted video. The live feed may refresh
+  // or put another story first while somebody is reviewing a gesture.
+  const scenes = (item.chapters || []).filter(c =>
+    Number.isFinite(c.at) && c.at >= 0 && c.title).sort((a, b) => a.at - b.at);
+  if (scenes.length) {
+    chapters.hidden = false;
+    const links = scenes.map(({at, title}) => {
+      const button = el('button');
+      button.type = 'button';
+      const seconds = String(Math.floor(at % 60)).padStart(2, '0');
+      button.append(el('span', '', Math.floor(at / 60) + ':' + seconds), title);
+      button.onclick = () => {
+        video.currentTime = at;
+        play();
+      };
+      chapters.append(button);
+      return button;
+    });
+    let selected;
+    const mark = () => {
+      const next = links[scenes.findLastIndex(c => c.at <= video.currentTime)];
+      if (next === selected) return;
+      selected?.removeAttribute('aria-current');
+      next?.setAttribute('aria-current', 'time');
+      selected = next;
+    };
+    video.addEventListener('timeupdate', mark);
+    mark();
+  }
   video.onerror = () => {
     if (stage.contains(video)) {
+      chapters.hidden = true;
       stage.replaceChildren(el('p', '', 'This clip could not be played.'));
     }
   };
@@ -309,7 +344,9 @@ function exhibit(media, changed = false) {
   if (gallery.hidden) return;
   strip.hidden = $('.controls').hidden = captures.length < 2;
   rows(strip, captures, c => c.id, thumbnail);
-  select(keep ? current.id : captures[0].id, false);
+  const opening = !current && captures.find(c => c.id === featured);
+  select(keep ? current.id : opening ? opening.id : captures[0].id, false);
+  if (opening) toggleView();
 }
 
 function toggleView() {
@@ -340,6 +377,12 @@ gallery.addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     e.preventDefault();
+    if (chapters.contains(e.target)) {
+      const sibling = e.key === 'ArrowRight' ? e.target.nextElementSibling :
+        e.target.previousElementSibling;
+      sibling?.focus();
+      return;
+    }
     step(e.key === 'ArrowRight' ? 1 : -1);
     if (strip.contains(e.target)) {
       strip.children[captures.indexOf(current)].focus();

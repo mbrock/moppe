@@ -240,6 +240,30 @@ main > *, section, .viewer, .line > *, .legend > * { min-width: 0; }
 #prev svg { transform: rotate(180deg); }
 #position { min-width: 35px; text-align: center; font-size: 14px; }
 #caption { color: var(--dim); font-size: 15px; }
+#chapters:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin: 3px 0 7px;
+}
+#chapters button {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--hair);
+  color: var(--paper);
+  font-size: 15px;
+}
+#chapters span {
+  color: var(--dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#chapters button:is([aria-current], :hover) {
+  color: var(--amber);
+  border-color: currentColor;
+}
 #strip {
   display: flex;
   gap: 8px;
@@ -316,6 +340,9 @@ body.viewing { overflow: hidden; }
 }
 .viewing .viewer { width: min(100%, 1500px); }
 .viewing .screen { max-height: 74vh; max-height: 74dvh; margin-inline: auto; }
+.viewing .viewer:has(#chapters:not([hidden])) .screen {
+  max-height: min(73dvh, max(240px, 100dvh - 294px));
+}
 .viewing #media > img { cursor: zoom-out; }
 .viewing #strip button { flex-basis: 87px; }
 
