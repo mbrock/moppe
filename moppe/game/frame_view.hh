@@ -71,6 +71,7 @@ namespace moppe::game {
     // How far back the rider leans for a wheelie, -1..1 of the way
     // (negative forward; mov::Vehicle::rider_lean).
     control_signal_t rider_lean = 0.0f * control_signal[one];
+    proportion_t rider_tension {};
   };
 
   // A car (the jeep, the Caddy) as drawn: its origin (midway between the axles,

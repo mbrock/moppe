@@ -140,6 +140,9 @@ namespace moppe {
       control_signal_t rider_lean () const {
         return m_rigid->rider_lean ();
       }
+      proportion_t rider_tension () const {
+        return m_rigid->rider_tension ();
+      }
       // The chassis' pitch above the ground under it, nose up.
       radians_t pitch () const {
         return m_rigid->pitch ();

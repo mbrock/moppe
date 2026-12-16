@@ -767,6 +767,8 @@ MOPPE_TEST (motocross_steering_carries_both_hands_and_the_helmet_looks_ahead) {
   const auto far = position (Vec3 (72050.f, 320.f, 66706.f));
   const auto rest = ride ({}, {});
   MOPPE_CHECK (length (ride (far, .8f * u::s) - rest) > .005f);
+  bike.rider_tension = 1.f * proportion[one];
+  MOPPE_CHECK (ride ({}, {})[1] < rest[1] - .04f);
   for (const auto sign : { -1, 1 }) {
     bike.fork = sign * .54f * u::rad;
     const auto near = ride ({}, {});
@@ -781,6 +783,7 @@ MOPPE_TEST (motocross_steering_carries_both_hands_and_the_helmet_looks_ahead) {
     MOPPE_CHECK (length (r.m_bars.transform_vector (axle) - axle) < .001f);
   }
   bike.fork = {};
+  bike.rider_tension = {};
   bike.boost_level = 1.f * proportion[one];
   MOPPE_CHECK (length (ride (far, {}) - rest) < .0001f);
   bike.rider_lean = 1.f * control_signal[one];

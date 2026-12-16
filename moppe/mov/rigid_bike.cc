@@ -77,6 +77,8 @@ namespace moppe {
         constexpr proportion_t skid_lean_loss = 0.6f * proportion[one];
         constexpr per_second_t ground_lean_response = 12.0f / u::s;
         constexpr per_second_t air_lean_response = 3.5f / u::s;
+        constexpr per_second_t brace_rate = 7.0f / u::s;
+        constexpr per_second_t release_rate = 1.6f / u::s;
         constexpr per_second_t roll_gain = 9.5f / u::s;
         constexpr per_second_t roll_response = 22.0f / u::s;
         constexpr seconds_t landing_delay = 0.12f * u::s;
@@ -222,6 +224,7 @@ namespace moppe {
       bool front_contact = false, rear_contact = false;
       newtons_t rear_load {};
       radians_t lean {};
+      proportion_t rider_tension {};
       proportion_t skid {};
       meters_t rider_shift {};
       control_signal_t twist {};
@@ -414,6 +417,7 @@ namespace moppe {
         front_contact = s.front_contact;
         rear_load = s.rear_load;
         lean = s.lean;
+        rider_tension = s.rider_tension;
         skid = s.skid;
         rider_shift = s.rider_shift;
         twist = s.twist;
@@ -434,6 +438,7 @@ namespace moppe {
         s.rear_contact = rear_contact;
         s.rear_load = rear_load;
         s.lean = lean;
+        s.rider_tension = rider_tension;
         s.skid = skid;
         s.rider_shift = rider_shift;
         s.twist = twist;
@@ -559,6 +564,8 @@ namespace moppe {
       void prepare (const RigidBikeControls& controls, seconds_t dt) {
         pre_vy = b3Body_GetLinearVelocity (chassis).y * u::m / u::s;
         attempting_wheelie = controls.wheelie > control_signal_t {};
+        if (controls.parked)
+          rider_tension = {};
         if (hold_parked (controls))
           return;
         b3Body_SetAwake (chassis, true);
@@ -777,6 +784,20 @@ namespace moppe {
                               dot (landing_normal, level));
         }
         const radians_t held = std::clamp (goal, -rig.max_lean, rig.max_lean);
+        // React to the load the rider expects, not the chassis roll on a
+        // slope. A sliding tyre can call for a brace even with little bank.
+        if (!controls.parked) {
+          const proportion_t demand =
+            grounded
+              ? std::max (slide,
+                          quantity_cast<proportion> (abs (held) / rig.max_lean))
+              : proportion_t {};
+          approach (rider_tension,
+                    demand,
+                    settle (demand > rider_tension ? bike_rig::brace_rate
+                                                   : bike_rig::release_rate,
+                            dt));
+        }
         approach (lean,
                   held,
                   settle (grounded ? bike_rig::ground_lean_response
@@ -1360,6 +1381,10 @@ namespace moppe {
 
     proportion_t RigidBike::skid () const {
       return m_impl->skid;
+    }
+
+    proportion_t RigidBike::rider_tension () const {
+      return m_impl->rider_tension;
     }
 
     control_signal_t RigidBike::rider_lean () const {
