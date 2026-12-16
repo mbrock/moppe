@@ -1,6 +1,7 @@
 # The Linux development shell: Clang, CMake, and Ninja; the Vulkan loader,
 # headers, and validation layers; SDL3 for the window, input, and the
-# Vulkan surface; spirv-tools for checking modules; luv-shaderc, which
+# Vulkan surface; glslang for NHAL's optional native ray queries;
+# spirv-tools for checking modules; luv-shaderc, which
 # lowers the NHAL renderer's Lisp shaders to SPIR-V; and, for recording the
 # game (tools/record), ffmpeg to encode its frames and gamescope to run it
 # without a window at a chosen size.
@@ -15,6 +16,7 @@ pkgs.mkShell.override { stdenv = pkgs.llvmPackages_21.stdenv; } {
     pkgs.vulkan-loader
     pkgs.vulkan-validation-layers
     pkgs.vulkan-tools
+    pkgs.glslang
     pkgs.spirv-tools
     pkgs.ffmpeg
     pkgs.gamescope

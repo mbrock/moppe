@@ -549,6 +549,24 @@ elseif(NOT EMSCRIPTEN AND NOT MOPPE_XBOX_CORE)
     set_target_properties(moppe-nhal-device PROPERTIES UNITY_BUILD OFF)
     target_include_directories(moppe-nhal-device PUBLIC
       ${CMAKE_CURRENT_SOURCE_DIR})
+    option(MOPPE_VULKAN_RAY_QUERY "Build optional Vulkan ray queries" ON)
+    find_program(MOPPE_GLSLANG glslangValidator)
+    if(MOPPE_VULKAN_RAY_QUERY AND MOPPE_GLSLANG)
+      set(ray_kernel
+        ${CMAKE_CURRENT_SOURCE_DIR}/moppe/nhal/vulkan/closest_hit.comp)
+      set(ray_spv ${CMAKE_CURRENT_BINARY_DIR}/nhal_closest_hit.spv)
+      add_custom_command(OUTPUT ${ray_spv}
+        COMMAND ${MOPPE_GLSLANG} -V --target-env vulkan1.2
+          ${ray_kernel} -o ${ray_spv}
+        DEPENDS ${ray_kernel} ${MOPPE_GLSLANG}
+        COMMENT "Building the Vulkan ray query kernel" VERBATIM)
+      set_source_files_properties(${ray_spv} PROPERTIES HEADER_FILE_ONLY ON)
+      target_sources(moppe-nhal-device PRIVATE ${ray_spv})
+      target_include_directories(moppe-nhal-device PRIVATE
+        ${CMAKE_CURRENT_BINARY_DIR})
+      target_compile_definitions(moppe-nhal-device PRIVATE
+        MOPPE_VULKAN_RAY_QUERY=1)
+    endif()
     if(MOPPE_VULKAN_DYNAMIC)
       target_compile_definitions(moppe-nhal-device PUBLIC MOPPE_VULKAN_DYNAMIC)
       target_link_libraries(moppe-nhal-device PUBLIC
@@ -1848,6 +1866,18 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     VERBATIM)
   set_source_files_properties(${MOPPE_NHAL_SHADER_OUTPUTS} PROPERTIES
     HEADER_FILE_ONLY ON)
+  if(BUILD_TESTING)
+    add_executable(nhal-light-tests EXCLUDE_FROM_ALL tests/nhal/ray_query.cc)
+    if(APPLE)
+      target_sources(nhal-light-tests PRIVATE
+        tests/nhal/main.mm tests/nhal/denoise.cc)
+      target_compile_options(nhal-light-tests PRIVATE
+        $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    else()
+      target_sources(nhal-light-tests PRIVATE tests/nhal/main_linux.cc)
+    endif()
+    target_link_libraries(nhal-light-tests PRIVATE moppe-nhal-device)
+  endif()
   if(APPLE)
     add_executable(nhal-demo EXCLUDE_FROM_ALL
       moppe/nhal/demo/scene.cc

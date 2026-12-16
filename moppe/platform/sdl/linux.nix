@@ -29,6 +29,7 @@ pkgs.llvmPackages_21.stdenv.mkDerivation {
     pkgs.ninja
     pkgs.pkg-config
     pkgs.makeWrapper
+    pkgs.glslang
     luv-shaderc
   ];
   buildInputs = [

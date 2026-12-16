@@ -23,6 +23,9 @@
 #include <moppe/nhal/presentation.hh>
 #include <moppe/nhal/table.hh>
 #include <moppe/nhal/vulkan/vulkan_device.hh>
+#ifdef MOPPE_VULKAN_RAY_QUERY
+#include <moppe/nhal/vulkan/ray_queries.hh>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -290,8 +293,15 @@ namespace moppe::nhal {
           vkDestroyCommandPool (m_device, frame.pool, nullptr);
           vkDestroySemaphore (m_device, frame.acquired, nullptr);
           vkDestroyQueryPool (m_device, frame.queries, nullptr);
+#ifdef MOPPE_VULKAN_RAY_QUERY
+          m_ray_queries.release (frame.ray_scene);
+          frame.ray_storage = {};
+#endif
           frame.arena = {};
         }
+#ifdef MOPPE_VULKAN_RAY_QUERY
+        m_ray_queries.shutdown ();
+#endif
         vkDestroyCommandPool (m_device, m_setup_pool, nullptr);
         vkDestroyFence (m_device, m_setup_fence, nullptr);
         vkDestroySemaphore (m_device, m_timeline, nullptr);
@@ -319,6 +329,58 @@ namespace moppe::nhal {
       DeviceInfo info () const override {
         return { "Vulkan", m_adapter, frames_in_flight };
       }
+
+#ifdef MOPPE_VULKAN_RAY_QUERY
+      bool supports_ray_query () const override {
+        return m_ray_queries.enabled ();
+      }
+
+      bool trace_rays (const RayQueryDesc& batch) override {
+        if (!supports_ray_query () || !m_cb || m_computing ||
+            m_cb != m_frames[m_slot].primary || m_serial == m_ray_serial ||
+            !batch.rays || !batch.hits || batch.rays == batch.hits)
+          return false;
+        const auto& rays = m_buffers[batch.rays];
+        const auto& hits = m_buffers[batch.hits];
+        if (!valid_ray_query (batch, m_arena, rays.size, hits.size) ||
+            !m_arena.fits (sizeof (VkAccelerationStructureInstanceKHR), 16))
+          return false;
+
+        auto& frame = m_frames[m_slot];
+        auto allocate = [&] (VkDeviceSize bytes) {
+          frame.ray_storage = make_buffer (
+            bytes,
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR |
+              VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            Placement::device);
+          return frame.ray_storage.buffer;
+        };
+        begin_compute_pass ("ray queries");
+        bool ok = false;
+        try {
+          ok = m_ray_queries.record (m_cb,
+                                     frame.ray_scene,
+                                     m_arena,
+                                     frame.arena.buffer,
+                                     rays.buffer,
+                                     hits.buffer,
+                                     batch,
+                                     allocate,
+                                     [&] { barrier (m_cb); });
+        } catch (const std::runtime_error& error) {
+          std::cerr << "NHAL: ray queries: " << error.what () << '\n';
+        }
+        end_compute_pass ();
+        if (ok) {
+          m_ray_serial = m_serial;
+        } else {
+          m_ray_queries.disable ();
+          std::cerr << "NHAL: disabling unavailable Vulkan ray queries\n";
+        }
+        return ok;
+      }
+#endif
 
       // -- resources --------------------------------------------------
 
@@ -926,9 +988,11 @@ namespace moppe::nhal {
       void begin_compute_pass (const char* label) override {
         timestamp_begin (label ? label : "compute");
         reset_bindings ();
+        m_computing = true;
       }
 
       void end_compute_pass () override {
+        m_computing = false;
         timestamp_end ();
       }
 
@@ -1204,6 +1268,10 @@ namespace moppe::nhal {
         std::size_t secondaries_used = 0;
         VkSemaphore acquired = VK_NULL_HANDLE;
         VkBufferRow arena;
+#ifdef MOPPE_VULKAN_RAY_QUERY
+        vulkan::RayScene ray_scene;
+        VkBufferRow ray_storage;
+#endif
         std::uint64_t serial = 0;
         VkQueryPool queries = VK_NULL_HANDLE;
         std::vector<std::string> labels;
@@ -1460,6 +1528,14 @@ namespace moppe::nhal {
           want_id2.pNext = want.pNext;
           want.pNext = &want_timing;
         }
+#ifdef MOPPE_VULKAN_RAY_QUERY
+        vulkan::RayFeatures ray_features;
+        const auto ordinary_count = std::uint32_t (extensions.size ());
+        auto* ordinary_features = want.pNext;
+        bool rays = v12.bufferDeviceAddress &&
+                    ray_features.request (m_physical, want, extensions);
+        want12.bufferDeviceAddress = rays;
+#endif
         const float priority = 1.0f;
         VkDeviceQueueCreateInfo queue {
           VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO
@@ -1473,13 +1549,29 @@ namespace moppe::nhal {
         info.pQueueCreateInfos = &queue;
         info.enabledExtensionCount = std::uint32_t (extensions.size ());
         info.ppEnabledExtensionNames = extensions.data ();
-        check (vkCreateDevice (m_physical, &info, nullptr, &m_device),
-               "vkCreateDevice");
+        auto result = vkCreateDevice (m_physical, &info, nullptr, &m_device);
+#ifdef MOPPE_VULKAN_RAY_QUERY
+        // A driver refusing an optional feature set must still be able to
+        // run every portable pass with the ordinary Vulkan 1.3 device.
+        if (rays && result != VK_SUCCESS) {
+          rays = false;
+          want.pNext = ordinary_features;
+          want12.bufferDeviceAddress = VK_FALSE;
+          info.enabledExtensionCount = ordinary_count;
+          result = vkCreateDevice (m_physical, &info, nullptr, &m_device);
+        }
+#endif
+        check (result, "vkCreateDevice");
         vkGetDeviceQueue (m_device, m_family, 0, &m_queue);
         m_push_descriptors = reinterpret_cast<PFN_vkCmdPushDescriptorSetKHR> (
           vkGetDeviceProcAddr (m_device, "vkCmdPushDescriptorSetKHR"));
         if (!m_push_descriptors)
           throw std::runtime_error ("NHAL: no vkCmdPushDescriptorSetKHR");
+#ifdef MOPPE_VULKAN_RAY_QUERY
+        if (rays)
+          m_ray_queries.initialize (
+            m_device, m_push_descriptors, ray_features.scratch_alignment);
+#endif
         if (m_debug_utils)
           m_set_name = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT> (
             vkGetDeviceProcAddr (m_device, "vkSetDebugUtilsObjectNameEXT"));
@@ -1740,12 +1832,28 @@ namespace moppe::nhal {
           check (
             vkCreateSemaphore (m_device, &binary, nullptr, &frame.acquired),
             "semaphore");
-          frame.arena = make_buffer (arena_capacity,
-                                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                       VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
-                                       VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-                                       VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                                     Placement::upload);
+          constexpr auto usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                 VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                                 VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+                                 VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+#ifdef MOPPE_VULKAN_RAY_QUERY
+          if (m_ray_queries.enabled ()) {
+            try {
+              frame.arena = make_buffer (
+                arena_capacity,
+                usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+                  VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+                Placement::upload);
+            } catch (const std::runtime_error& error) {
+              std::cerr << "NHAL: disabling address-based builds: "
+                        << error.what () << '\n';
+              m_ray_queries.disable ();
+            }
+          }
+#endif
+          if (!frame.arena.buffer)
+            frame.arena =
+              make_buffer (arena_capacity, usage, Placement::upload);
           VkQueryPoolCreateInfo queries {
             VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO
           };
@@ -2095,7 +2203,7 @@ namespace moppe::nhal {
         return false;
       }
 
-      void bind_buffer (VkBufferRow& row, Placement placement) {
+      void bind_buffer (VkBufferRow& row, Placement placement, bool addressed) {
         VkBufferMemoryRequirementsInfo2 info {
           VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2
         };
@@ -2108,7 +2216,8 @@ namespace moppe::nhal {
         vkGetBufferMemoryRequirements2 (m_device, &info, &req);
         const auto& needs = req.memoryRequirements;
         const auto type = memory_type (needs, placement);
-        if (!policy.requiresDedicatedAllocation &&
+        // Ordinary pages were allocated without the device-address flag.
+        if (!addressed && !policy.requiresDedicatedAllocation &&
             placement != Placement::readback && needs.size <= (1u << 20) &&
             try_page (row, needs, type, placement))
           return;
@@ -2117,6 +2226,13 @@ namespace moppe::nhal {
           VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO
         };
         single.buffer = row.buffer;
+        VkMemoryAllocateFlagsInfo flags {
+          VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO
+        };
+        if (addressed) {
+          flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+          single.pNext = &flags;
+        }
         row.memory = allocate_memory (needs.size, type, &single);
         check (vkBindBufferMemory (m_device, row.buffer, row.memory, 0),
                "bind buffer memory");
@@ -2138,7 +2254,8 @@ namespace moppe::nhal {
         check (vkCreateBuffer (m_device, &info, nullptr, &row.buffer),
                "vkCreateBuffer");
         row.owner = this;
-        bind_buffer (row, placement);
+        bind_buffer (
+          row, placement, usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT);
         return row;
       }
 
@@ -2677,6 +2794,10 @@ namespace moppe::nhal {
       VkDevice m_device = VK_NULL_HANDLE;
       VkQueue m_queue = VK_NULL_HANDLE;
       PFN_vkCmdPushDescriptorSetKHR m_push_descriptors = nullptr;
+#ifdef MOPPE_VULKAN_RAY_QUERY
+      vulkan::RayQueries m_ray_queries;
+      std::uint64_t m_ray_serial = 0;
+#endif
       PFN_vkSetDebugUtilsObjectNameEXT m_set_name = nullptr;
       bool m_surface_capabilities_2 = false;
       VkPresentStageFlagsEXT m_present_stage = 0;
@@ -2721,6 +2842,7 @@ namespace moppe::nhal {
       std::uint32_t m_slot = 0;
       Arena m_arena;
       VkCommandBuffer m_cb = VK_NULL_HANDLE;
+      bool m_computing = false;
       Texture m_current_backbuffer;
       RenderPassDesc m_pass;
       bool m_in_pass = false;

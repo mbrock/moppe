@@ -4,14 +4,15 @@
 // upload arena per frame slot. Apple GPUs share memory with the CPU, so
 // buffers and sampled textures are shared storage and written in place.
 #import <Metal/Metal.h>
-#if !TARGET_OS_SIMULATOR
-#import <MetalFX/MetalFX.h>
-#endif
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/QuartzCore.h>
 
 #include <moppe/environment.hh>
 #include <moppe/nhal/metal/metal_device.hh>
+#if !TARGET_OS_SIMULATOR
+#include <moppe/nhal/metal/ray_queries.hh>
+#include <moppe/nhal/metal/temporal_scaler.hh>
+#endif
 #include <moppe/nhal/presentation.hh>
 #include <moppe/nhal/table.hh>
 #include <moppe/profile.hh>
@@ -239,7 +240,7 @@ namespace moppe::nhal {
           std::cerr << "NHAL: Metal shutdown: " << e.what () << "\n";
         } catch (...) {}
 #if !TARGET_OS_SIMULATOR
-        if (m_temporal_scaler) {
+        if (@available (macOS 26.0, iOS 26.0, tvOS 27.2, *)) {
           m_temporal_scaler.colorTexture = nil;
           m_temporal_scaler.depthTexture = nil;
           m_temporal_scaler.motionTexture = nil;
@@ -254,6 +255,41 @@ namespace moppe::nhal {
       DeviceInfo info () const override {
         return { "Metal 4", m_device.name.UTF8String, frames_in_flight };
       }
+
+#if !TARGET_OS_SIMULATOR
+      bool supports_ray_query () const override {
+        return m_ray_queries.supported (m_device);
+      }
+
+      bool trace_rays (const RayQueryDesc& batch) override {
+        if (!supports_ray_query () || !m_commands || m_compute || m_encoder ||
+            m_ray_serial == m_serial || !batch.rays || !batch.hits ||
+            batch.rays == batch.hits)
+          return false;
+        auto rays = m_buffers[batch.rays].buffer;
+        auto hits = m_buffers[batch.hits].buffer;
+        if (!valid_ray_query (batch, m_arena, rays.length, hits.length) ||
+            !m_ray_queries.initialize (m_device, [&] {
+              return function (metal::closest_hit_source, "nhal_closest");
+            }))
+          return false;
+
+        auto desc = metal::RayQueries::geometry (batch);
+        auto sizes = [m_device accelerationStructureSizesWithDescriptor:desc];
+        auto& slot = m_ray_scenes[m_slot];
+        if (!slot.reserve (m_device, m_residency, m_residency_dirty, sizes))
+          return false;
+
+        // The build only reads the CPU upload. The regular compute pass
+        // barriers order GPU-produced rays and downstream reads of hits.
+        begin_compute_pass ("ray queries");
+        m_ray_queries.encode (
+          m_compute, slot, desc, rays, hits, batch.ray_count);
+        end_compute_pass ();
+        m_ray_serial = m_serial;
+        return true;
+      }
+#endif
 
       Buffer create_buffer (const BufferDesc& desc,
                             std::span<const std::byte> initial) override {
@@ -636,6 +672,12 @@ namespace moppe::nhal {
       }
 
       void end_compute_pass () override {
+        // Denoising guides may be produced by compute as well as MRTs.
+        if (m_fx_fence && !m_fx_encoded_this_frame) {
+          [m_compute updateFence:m_fx_fence
+              afterEncoderStages:MTLStageDispatch];
+          m_fx_fence_signaled = true;
+        }
         [m_compute endEncoding];
         m_compute = nil;
         timestamp ();
@@ -734,116 +776,16 @@ namespace moppe::nhal {
       }
 
       bool temporal_scale (const TemporalScaleDesc& desc) override {
-#if !TARGET_OS_SIMULATOR
-        flush_copies ();
-        if (!m_supports_temporal_scale || m_encoder || m_compute ||
-            !m_fx_fence_signaled || !desc.color || !desc.depth ||
-            !desc.motion || !desc.output)
-          return false;
-        const MetalTexture& color = m_textures[desc.color];
-        const MetalTexture& depth = m_textures[desc.depth];
-        const MetalTexture& motion = m_textures[desc.motion];
-        const MetalTexture& output = m_textures[desc.output];
-        const std::uint32_t tex_w = color.desc.width;
-        const std::uint32_t tex_h = color.desc.height;
-        const std::uint32_t in_w =
-          desc.input_width ? std::min (desc.input_width, tex_w) : tex_w;
-        const std::uint32_t in_h =
-          desc.input_height ? std::min (desc.input_height, tex_h) : tex_h;
-        const std::uint32_t out_w = output.desc.width;
-        const std::uint32_t out_h = output.desc.height;
-        if (!in_w || !in_h || !tex_w || !tex_h || out_w < tex_w ||
-            out_h < tex_h || depth.desc.width != tex_w ||
-            depth.desc.height != tex_h || motion.desc.width != tex_w ||
-            motion.desc.height != tex_h)
-          return false;
-        const float scale_x = float (out_w) / float (in_w);
-        const float scale_y = float (out_h) / float (in_h);
-        if (scale_x < m_fx_min_scale || scale_y < m_fx_min_scale ||
-            scale_x > m_fx_max_scale || scale_y > m_fx_max_scale)
-          return false;
-        if (@available (macOS 26.0, iOS 26.0, tvOS 27.1, *)) {
-          // Key on the fixed texture capacity, not the dynamic content rect,
-          // so dynamic resolution never recreates the MetalFX scaler.
-          const TemporalScalerKey key { tex_w,
-                                        tex_h,
-                                        out_w,
-                                        out_h,
-                                        color.desc.format,
-                                        depth.desc.format,
-                                        motion.desc.format,
-                                        output.desc.format };
-          if (!m_temporal_scaler || m_temporal_key != key) {
-            if (m_temporal_scaler) {
-              m_retired_objects.retire (m_serial, m_temporal_scaler);
-              m_temporal_scaler = nil;
-            }
-            MTLFXTemporalScalerDescriptor* d =
-              [[MTLFXTemporalScalerDescriptor alloc] init];
-            d.colorTextureFormat = pixel_format (key.color_format);
-            d.depthTextureFormat = pixel_format (key.depth_format);
-            d.motionTextureFormat = pixel_format (key.motion_format);
-            d.outputTextureFormat = pixel_format (key.output_format);
-            d.inputWidth = key.in_w;
-            d.inputHeight = key.in_h;
-            d.outputWidth = key.out_w;
-            d.outputHeight = key.out_h;
-            d.autoExposureEnabled = NO;
-            d.inputContentPropertiesEnabled = YES;
-            const float cap_scale = std::min (float (out_w) / float (tex_w),
-                                              float (out_h) / float (tex_h));
-            d.inputContentMinScale =
-              std::clamp (cap_scale, m_fx_min_scale, m_fx_max_scale);
-            d.inputContentMaxScale = m_fx_max_scale;
-            d.requiresSynchronousInitialization =
-              m_had_temporal_scaler ? NO : YES;
-            m_temporal_scaler = [d newTemporalScalerWithDevice:m_device
-                                                      compiler:m_compiler];
-            if (!m_temporal_scaler)
-              return false;
-            m_temporal_scaler.fence = m_fx_fence;
-            m_temporal_key = key;
-            m_temporal_reset_required = true;
-            m_had_temporal_scaler = true;
-          }
-          if ((color.texture.usage & m_temporal_scaler.colorTextureUsage) !=
-                m_temporal_scaler.colorTextureUsage ||
-              (depth.texture.usage & m_temporal_scaler.depthTextureUsage) !=
-                m_temporal_scaler.depthTextureUsage ||
-              (motion.texture.usage & m_temporal_scaler.motionTextureUsage) !=
-                m_temporal_scaler.motionTextureUsage ||
-              (output.texture.usage & m_temporal_scaler.outputTextureUsage) !=
-                m_temporal_scaler.outputTextureUsage ||
-              output.texture.storageMode != MTLStorageModePrivate)
-            return false;
-          m_temporal_scaler.colorTexture = color.texture;
-          m_temporal_scaler.depthTexture = depth.texture;
-          m_temporal_scaler.motionTexture = motion.texture;
-          m_temporal_scaler.exposureTexture = m_neutral_exposure;
-          m_temporal_scaler.outputTexture = output.texture;
-          m_temporal_scaler.inputContentWidth = in_w;
-          m_temporal_scaler.inputContentHeight = in_h;
-          m_temporal_scaler.preExposure = 1.0f;
-          m_temporal_scaler.jitterOffsetX = desc.jitter_x;
-          m_temporal_scaler.jitterOffsetY = desc.jitter_y;
-          m_temporal_scaler.motionVectorScaleX = desc.motion_scale_x;
-          m_temporal_scaler.motionVectorScaleY = desc.motion_scale_y;
-          m_temporal_scaler.depthReversed = desc.depth_reversed ? YES : NO;
-          m_temporal_scaler.reset =
-            (desc.reset || m_temporal_reset_required) ? YES : NO;
-          m_temporal_reset_required = false;
-          timestamp_pass ("temporal MetalFX");
-          [m_temporal_scaler encodeToCommandBuffer:m_commands];
-          timestamp ();
-          m_fx_encoded_this_frame = true;
-          m_fx_wait_render = true;
-          m_fx_wait_compute = true;
-          m_fx_wait_copy = true;
-          return true;
-        }
-#endif
-        (void)desc;
-        return false;
+        return resolve_temporal (desc, nullptr);
+      }
+
+      bool supports_temporal_denoise () const override {
+        return m_supports_temporal_denoise;
+      }
+
+      bool temporal_denoise (const TemporalDenoiseDesc& desc) override {
+        return m_supports_temporal_denoise &&
+               resolve_temporal (desc.scale, &desc);
       }
 
       void set_pipeline (Pipeline handle) override {
@@ -1339,18 +1281,147 @@ namespace moppe::nhal {
         [m_compute setArgumentTable:m_compute_table];
       }
 
-      struct TemporalScalerKey {
-        std::uint32_t in_w = 0, in_h = 0, out_w = 0, out_h = 0;
-        Format color_format = Format::undefined;
-        Format depth_format = Format::undefined;
-        Format motion_format = Format::undefined;
-        Format output_format = Format::undefined;
-        bool operator== (const TemporalScalerKey&) const = default;
-      };
+      bool resolve_temporal (const TemporalScaleDesc& desc,
+                             const TemporalDenoiseDesc* guides) {
+#if !TARGET_OS_SIMULATOR
+        flush_copies ();
+        if (!m_supports_temporal_scale || !m_commands || m_encoder ||
+            m_compute || !m_fx_fence_signaled || m_fx_encoded_this_frame ||
+            !desc.color || !desc.depth || !desc.motion || !desc.output ||
+            !std::isfinite (desc.jitter_x) || !std::isfinite (desc.jitter_y) ||
+            !std::isfinite (desc.motion_scale_x) ||
+            !std::isfinite (desc.motion_scale_y))
+          return false;
+        const MetalTexture& color = m_textures[desc.color];
+        const MetalTexture& depth = m_textures[desc.depth];
+        const MetalTexture& motion = m_textures[desc.motion];
+        const MetalTexture& output = m_textures[desc.output];
+        const auto tex_w = color.desc.width, tex_h = color.desc.height;
+        const auto out_w = output.desc.width, out_h = output.desc.height;
+        if (!tex_w || !tex_h || out_w < tex_w || out_h < tex_h ||
+            depth.desc.width != tex_w || depth.desc.height != tex_h ||
+            motion.desc.width != tex_w || motion.desc.height != tex_h ||
+            color.desc.samples != 1 || depth.desc.samples != 1 ||
+            motion.desc.samples != 1 || output.desc.samples != 1 ||
+            output.texture.storageMode != MTLStorageModePrivate ||
+            desc.output == desc.color || desc.output == desc.depth ||
+            desc.output == desc.motion)
+          return false;
+        if (@available (macOS 26.0, iOS 26.0, tvOS 27.2, *)) {
+          const metal::ScalerKey key { tex_w,
+                                       tex_h,
+                                       out_w,
+                                       out_h,
+                                       color.texture.pixelFormat,
+                                       depth.texture.pixelFormat,
+                                       motion.texture.pixelFormat,
+                                       output.texture.pixelFormat };
+          // Both protocols use the same exposure, jitter, motion convention,
+          // and fence. A gap (including a fallback) invalidates that
+          // scaler's private history even if another scaler ran in between.
+          const auto encode =
+            [&] (auto s, const char* label, std::uint64_t& last) {
+              if (!metal::permits (color.texture, s.colorTextureUsage) ||
+                  !metal::permits (depth.texture, s.depthTextureUsage) ||
+                  !metal::permits (motion.texture, s.motionTextureUsage) ||
+                  !metal::permits (output.texture, s.outputTextureUsage))
+                return false;
+              s.colorTexture = color.texture;
+              s.depthTexture = depth.texture;
+              s.motionTexture = motion.texture;
+              s.exposureTexture = m_neutral_exposure;
+              s.outputTexture = output.texture;
+              s.fence = m_fx_fence;
+              s.preExposure = 1.0f;
+              s.jitterOffsetX = desc.jitter_x;
+              s.jitterOffsetY = desc.jitter_y;
+              s.motionVectorScaleX = desc.motion_scale_x;
+              s.motionVectorScaleY = desc.motion_scale_y;
+              s.depthReversed = desc.depth_reversed;
+              timestamp_pass (label);
+              [s encodeToCommandBuffer:m_commands];
+              timestamp ();
+              last = m_serial;
+              m_fx_encoded_this_frame = true;
+              m_fx_wait_render = true;
+              m_fx_wait_compute = true;
+              m_fx_wait_copy = true;
+              return true;
+            };
+          const auto reset = [&] (std::uint64_t last) {
+            return desc.reset || !last || last + 1 != m_serial;
+          };
+          if (guides) {
+            if (!metal::permits (output.texture, MTLTextureUsageShaderWrite))
+              return false;
+            for (auto t : { guides->diffuse_albedo,
+                            guides->specular_albedo,
+                            guides->normal,
+                            guides->roughness })
+              if (!t || t == desc.output)
+                return false;
+            const metal::Denoiser::Guides inputs {
+              m_textures[guides->diffuse_albedo].texture,
+              m_textures[guides->specular_albedo].texture,
+              m_textures[guides->normal].texture,
+              m_textures[guides->roughness].texture
+            };
+            auto denoiser = m_denoiser.prepare (m_device,
+                                                m_compiler,
+                                                key,
+                                                *guides,
+                                                inputs,
+                                                m_serial,
+                                                m_retired_objects);
+            if (!denoiser)
+              return false;
+            denoiser.shouldResetHistory = reset (m_denoised_frame);
+            return encode (denoiser, "denoise MetalFX", m_denoised_frame);
+          }
+
+          // Key on fixed texture capacity, not the dynamic content rect.
+          const auto in_w =
+            desc.input_width ? std::min (desc.input_width, tex_w) : tex_w;
+          const auto in_h =
+            desc.input_height ? std::min (desc.input_height, tex_h) : tex_h;
+          const float sx = float (out_w) / in_w, sy = float (out_h) / in_h;
+          if (sx < m_fx_min_scale || sy < m_fx_min_scale ||
+              sx > m_fx_max_scale || sy > m_fx_max_scale)
+            return false;
+          if (!m_temporal_scaler || m_temporal_key != key) {
+            if (m_temporal_scaler)
+              m_retired_objects.retire (m_serial, m_temporal_scaler);
+            auto* d = [MTLFXTemporalScalerDescriptor new];
+            key.configure (d);
+            d.inputContentPropertiesEnabled = YES;
+            const float cap_scale =
+              std::min (float (out_w) / tex_w, float (out_h) / tex_h);
+            d.inputContentMinScale =
+              std::clamp (cap_scale, m_fx_min_scale, m_fx_max_scale);
+            d.inputContentMaxScale = m_fx_max_scale;
+            d.requiresSynchronousInitialization = !m_temporal_frame;
+            m_temporal_scaler = [d newTemporalScalerWithDevice:m_device
+                                                      compiler:m_compiler];
+            if (!m_temporal_scaler)
+              return false;
+            m_temporal_key = key;
+            m_temporal_frame = 0;
+          }
+          m_temporal_scaler.inputContentWidth = in_w;
+          m_temporal_scaler.inputContentHeight = in_h;
+          m_temporal_scaler.reset = reset (m_temporal_frame);
+          return encode (
+            m_temporal_scaler, "temporal MetalFX", m_temporal_frame);
+        }
+#endif
+        (void)desc;
+        (void)guides;
+        return false;
+      }
 
       void init_temporal_scaler () {
 #if !TARGET_OS_SIMULATOR
-        if (@available (macOS 26.0, iOS 26.0, tvOS 27.1, *)) {
+        if (@available (macOS 26.0, iOS 26.0, tvOS 27.2, *)) {
           if ([MTLFXTemporalScalerDescriptor class] &&
               [MTLFXTemporalScalerDescriptor supportsMetal4FX:m_device]) {
             NSError* error = nil;
@@ -1383,6 +1454,8 @@ namespace moppe::nhal {
             m_supports_temporal_scale = m_compiler != nil &&
                                         m_fx_fence != nil &&
                                         m_neutral_exposure != nil;
+            m_supports_temporal_denoise =
+              m_supports_temporal_scale && m_denoiser.init (m_device);
           }
         }
 #endif
@@ -1404,6 +1477,11 @@ namespace moppe::nhal {
       bool m_residency_dirty = false;
       std::array<id<MTL4CommandAllocator>, frames_in_flight> m_allocators;
       std::array<id<MTLBuffer>, frames_in_flight> m_arena_buffers;
+#if !TARGET_OS_SIMULATOR
+      metal::RayQueries m_ray_queries;
+      std::array<metal::RayScene, frames_in_flight> m_ray_scenes;
+      std::uint64_t m_ray_serial = 0;
+#endif
       id<MTL4ArgumentTable> m_vertex_table = nil;
       id<MTL4ArgumentTable> m_fragment_table = nil;
       id<MTL4ArgumentTable> m_compute_table = nil;
@@ -1448,15 +1526,18 @@ namespace moppe::nhal {
       id<MTLFence> m_fx_fence = nil;
       id<MTLTexture> m_neutral_exposure = nil;
 #if !TARGET_OS_SIMULATOR
-      API_AVAILABLE (macos (26.0), ios (26.0), tvos (27.1))
+      API_AVAILABLE (macos (26.0), ios (26.0), tvos (27.2))
       id<MTL4FXTemporalScaler> m_temporal_scaler = nil;
+      API_AVAILABLE (macos (26.0), ios (26.0), tvos (27.2))
+      metal::Denoiser m_denoiser;
+      metal::ScalerKey m_temporal_key {};
 #endif
-      TemporalScalerKey m_temporal_key {};
       float m_fx_min_scale = 1.0f;
       float m_fx_max_scale = 1.0f;
       bool m_supports_temporal_scale = false;
-      bool m_had_temporal_scaler = false;
-      bool m_temporal_reset_required = true;
+      bool m_supports_temporal_denoise = false;
+      std::uint64_t m_temporal_frame = 0;
+      std::uint64_t m_denoised_frame = 0;
       bool m_fx_fence_signaled = false;
       bool m_fx_encoded_this_frame = false;
       bool m_fx_wait_render = false;

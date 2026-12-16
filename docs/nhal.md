@@ -890,6 +890,44 @@ At 4K with 4x MSAA the Xbox's scene is bound by fill, which culling barely
 helps and upscaling cuts from 6.8 ms to about 1.5 ms with its resolve; the
 M5's timings vary with its clocks.
 
+## Optional lighting hardware
+
+Build the device tests in a developer build with testing enabled. They
+run without opening a game window. Unsupported features print a skip.
+
+```sh
+cmake --build build --target nhal-light-tests
+MTL_DEBUG_LAYER=1 ./build/nhal-light-tests                 # Apple silicon
+MOPPE_VULKAN_VALIDATION=1 ./build/nhal-light-tests        # Linux
+```
+
+`Device::trace_rays` records one local triangle build and a batch of
+closest-hit queries between passes. Positions live in the current
+upload arena. Rays and results stay in GPU buffers. A miss has negative
+distance, and a rejected batch returns false before a consumer can read
+a previous frame's hits. The hard limits are 32,768 triangles and
+2,359,296 rays. Each frame in flight owns its build resources until the
+frame retires. The tests move the geometry while earlier frames are
+still in flight and check closest hits, misses and barycentrics.
+
+Metal uses a Metal 4 compute encoder and the device's ray tracing support.
+Vulkan needs buffer device addresses, acceleration structures and ray
+queries. The build looks for `glslangValidator` to compile the small
+[query kernel](../moppe/nhal/vulkan/closest_hit.comp). A build without
+it, or with `-DMOPPE_VULKAN_RAY_QUERY=OFF`, works without this feature.
+See [Metal feature tables](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf)
+and [Vulkan ray queries](https://docs.vulkan.org/samples/latest/samples/extensions/ray_queries/README.html).
+
+`Device::temporal_denoise` adds surface guides and the camera matrices
+to the existing temporal resolve contract. The MetalFX path receives
+linear diffuse and specular albedo, signed world normals, roughness,
+reversed depth, and unjittered motion from current to previous UV.
+The device checks formats and size support. During a resize the game
+can keep resolving through its ordinary path until a compatible scaler
+is ready. The first denoised frame after a gap resets its history. The
+test follows a moving, noisy edge, changes exposure and resizes the
+targets. See [Apple's denoising guidance](https://developer.apple.com/videos/play/wwdc2025/211/).
+
 ## The binding contract
 
 A program is a set of stages (vertex + fragment, or compute) whose resources

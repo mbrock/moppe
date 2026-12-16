@@ -265,6 +265,20 @@ namespace moppe::nhal {
     std::uint64_t size = 0;
   };
 
+  // One batch of closest-hit queries against opaque two-sided triangles.
+  // Positions are tightly packed float3s, three per primitive. The device
+  // may build its acceleration structure in the current flight slot.
+  // Each ray is two float4s, (origin, t_min) and (direction, t_max).
+  // Each hit is (t, u, v, primitive index), all floats. Misses, including
+  // disabled rays with t_max <= t_min, return -1 for t and the index.
+  struct RayQueryDesc {
+    Transient positions;
+    std::uint32_t triangle_count = 0;
+    Buffer rays;
+    Buffer hits;
+    std::uint32_t ray_count = 0;
+  };
+
   // A completed frame's drawable, read back for screenshots and tests.
   struct Capture {
     std::uint32_t width = 0;
@@ -319,6 +333,20 @@ namespace moppe::nhal {
     float motion_scale_y = 1.0f;
     bool depth_reversed = true;
     bool reset = false;
+  };
+
+  // Combined denoising and reconstruction of a noisy, fully lit scene.
+  // Guide textures are at the exact input size. Albedos are linear,
+  // normals signed world-space xyz and roughness in the red channel.
+  // The unjittered matrices use column-major storage.
+  struct TemporalDenoiseDesc {
+    TemporalScaleDesc scale;
+    Texture diffuse_albedo;
+    Texture specular_albedo;
+    Texture normal;
+    Texture roughness;
+    std::array<float, 16> world_to_view {};
+    std::array<float, 16> view_to_clip {};
   };
 
   enum class PipelineCompilation { wait, background };
@@ -448,6 +476,15 @@ namespace moppe::nhal {
     virtual void dispatch_indirect (Buffer arguments,
                                     std::uint64_t offset = 0) = 0;
 
+    // Optional between passes, at most once per frame. A false result
+    // means the caller must use its portable path without reading hits.
+    virtual bool supports_ray_query () const {
+      return false;
+    }
+    virtual bool trace_rays (const RayQueryDesc&) {
+      return false;
+    }
+
     // Hardware temporal upscaling (MetalFX on Metal 4); devices without
     // one report false so the renderer falls back to its shader resolve.
     virtual bool supports_temporal_scale () const {
@@ -460,6 +497,15 @@ namespace moppe::nhal {
     }
     virtual bool temporal_scale (const TemporalScaleDesc& desc) {
       (void)desc;
+      return false;
+    }
+
+    // The device may decline a particular resolution or set of
+    // guides. A false result leaves the regular resolve available.
+    virtual bool supports_temporal_denoise () const {
+      return false;
+    }
+    virtual bool temporal_denoise (const TemporalDenoiseDesc&) {
       return false;
     }
 
