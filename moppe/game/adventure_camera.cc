@@ -122,6 +122,7 @@ namespace moppe::game {
     scale_factor_t width = 1.f * scale_factor[one];
     scale_factor_t zoom = 1.f * scale_factor[one];
     speed_t framed_speed {};
+    seconds_t pickup {};
     bool walking = true, composed = false, crossing = false;
 
     Shot select (const Survey& s) {
@@ -168,6 +169,7 @@ namespace moppe::game {
       r.composed = r.crossing = false;
       r.zoom = intent.zoom;
       r.shot = Shot::still;
+      r.pickup = {};
       r.last.reset ();
     }
 
@@ -259,8 +261,10 @@ namespace moppe::game {
       r.anchor = a.pivot;
       return { offset (a.pivot, r.lead), a.velocity, r.width };
     }
-    if (action == Shot::still)
+    if (action == Shot::still) {
+      r.pickup = {};
       return { r.anchor, {}, r.width };
+    }
 
     // Ease the first step into a journey. Follow the intention of the
     // click, not every little obstacle-avoidance turn on the way there.
@@ -280,7 +284,17 @@ namespace moppe::game {
     const auto span = magnitude (travel);
     if (span > limit)
       travel *= scalar_value (limit / span);
-    r.anchor = offset (r.anchor, travel);
-    return { r.anchor, planar, r.width };
+    // Ease both the pivot and its spring's reference velocity out
+    // of a held composition. A click asks for a quicker response.
+    // Skip the ease as the actor approaches the edge or skis away.
+    const auto duration = (action == Shot::travel ? .12f : .37f) * u::s;
+    r.pickup = std::min (.37f * u::s, r.pickup + dt);
+    const auto gain = std::max ({
+      smoothstep (0.f, 1.f, scalar_value (r.pickup / duration)),
+      smoothstep (.96f, 1.30f, edge),
+      smoothstep (5.5f, 12.f, motion),
+    });
+    r.anchor = offset (r.anchor, travel * gain);
+    return { r.anchor, planar * gain, r.width };
   }
 }

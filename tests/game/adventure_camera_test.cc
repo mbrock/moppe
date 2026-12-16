@@ -135,6 +135,25 @@ MOPPE_TEST (adventure_camera_manual_look_cannot_break_a_running_stride) {
   }
 }
 
+MOPPE_TEST (adventure_camera_eases_out_of_the_still_frame) {
+  Clearing c;
+  const auto held = c.tick ();
+  c.actor.velocity = velocity (Vec3 (5.7f, 0, 0));
+  int first = 0;
+  for (int i = 1; i <= 120; ++i) {
+    c.actor.pivot = position (Vec3 (100 + i * .095f, 11.35f, 100));
+    const auto shot = c.tick ();
+    if (!first && shot.pivot != held.pivot) {
+      first = i;
+      MOPPE_CHECK (magnitude (shot.velocity) < 1.f * u::m / u::s);
+      MOPPE_CHECK (abs (x_of (shot.pivot - held.pivot)) < .025f * u::m);
+    }
+    if (first && i > first + 24)
+      MOPPE_CHECK (shot.velocity == c.actor.velocity);
+  }
+  MOPPE_CHECK (first > 10 && first < 70);
+}
+
 MOPPE_TEST (adventure_camera_keeps_pace_then_stays_put_at_the_new_scene) {
   for (bool walking : { true, false }) {
     Clearing c;
