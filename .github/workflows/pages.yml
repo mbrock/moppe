@@ -14,10 +14,11 @@ permissions:
   # To replace the cached Nix store with a newer one.
   actions: write
 
-# A newer push replaces a build still under way.
+# Finish publishing even during a stream of pushes. GitHub keeps only
+# the newest pending run behind this one.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:

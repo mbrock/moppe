@@ -232,7 +232,9 @@ so the controls stand beside the body, as the failure note does.
 ## Publishing
 
 **GitHub Pages and releases.** `.github/workflows/pages.yml` builds
-`play/` on [the website](site.md) at each push to `master`.
+`play/` on [the website](site.md) when `master` moves. During a string
+of pushes, the current build finishes publishing while the newest
+revision waits its turn. The site can keep moving during a long session.
 `.github/workflows/release.yml` packages the tagged commit. Both use
 `.github/actions/compile-web`, with Nix for luv-shaderc and the native
 land baker, a pinned emsdk, and `make web`. A cached land passed as
