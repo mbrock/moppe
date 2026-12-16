@@ -520,21 +520,21 @@ namespace moppe::game {
     // F5): an arrow, its tip a right-angled chevron, with a border inset
     // along its edge and letters whose capitals stand some 45% of its
     // height. Each is as long as its lettering wants.
-    constexpr meters_t k_board_height = 0.25f * u::m;
-    constexpr meters_t k_board_tip = 0.125f * u::m;
-    constexpr meters_t k_board_thickness = 0.026f * u::m;
-    constexpr meters_t k_board_step = 0.29f * u::m;
-    constexpr meters_t k_post_half = 0.06f * u::m;
-    constexpr meters_t k_post_top = 2.5f * u::m;
+    constexpr meters_t k_board_height = 0.32f * u::m;
+    constexpr meters_t k_board_tip = k_board_height / 2;
+    constexpr meters_t k_board_thickness = 0.045f * u::m;
+    constexpr meters_t k_board_step = k_board_height + 0.07f * u::m;
+    constexpr meters_t k_post_half = 0.085f * u::m;
+    constexpr meters_t k_post_top = FingerpostSigns::Timber::top;
     constexpr int k_most_boards = 6;
     // The lettering's em, the room it keeps from either end (the back of
     // the board reads the other way along it, so both ends are a tip's
     // and a margin's), and between the name and the distance.
-    constexpr meters_t k_letter_em = 0.155f * u::m;
+    constexpr meters_t k_letter_em = 0.20f * u::m;
     constexpr meters_t k_margin = 0.055f * u::m;
     constexpr meters_t k_gap = 0.09f * u::m;
     constexpr meters_t k_shortest_board = 0.8f * u::m;
-    constexpr meters_t k_longest_board = 2.0f * u::m;
+    constexpr meters_t k_longest_board = 2.4f * u::m;
     // The paint stands this far proud of the face, so that it is never
     // behind it.
     constexpr meters_t k_paint_m = 0.002f * u::m;
@@ -775,7 +775,7 @@ namespace moppe::game {
                                        0.0f,
                                        direction_value (p.along_dir)[0]));
         const auto height =
-          k_post_top - .2f * u::m - k_board_step * static_cast<float> (p.row);
+          k_post_top - .30f * u::m - k_board_step * static_cast<float> (p.row);
         p.middle = shift (foot, along (up, height));
         timber.arms.push_back (
           { height, along (arm.direction, k_post_half + p.length) });
@@ -896,7 +896,6 @@ namespace moppe::game {
 
     // The posts, weathered square timber with a little roof over them.
     dl.begin (render::Prim::Triangles);
-    dl.color (0.43f, 0.37f, 0.29f, 1.0f);
     for (const Fingerpost& post : posts) {
       // Sunk a little into the ground.
       const position_t foot =
@@ -916,6 +915,7 @@ namespace moppe::game {
         along (e, k_post_half) - along (f, k_post_half),
       };
       const displacement_t to_top = along (up, top);
+      dl.color (0.43f, 0.37f, 0.29f, 1.0f);
       for (int k = 0; k < 4; ++k) {
         const displacement_t& a = corner[k];
         const displacement_t& b = corner[(k + 1) % 4];
@@ -925,10 +925,24 @@ namespace moppe::game {
                    shift (foot, a + to_top),
                    shift (foot, b + to_top));
       }
-      const position_t peak = shift (foot, along (up, top + 0.07f * u::m));
+      // Red ochre over a pale drip edge reads even end-on to the boards.
+      const position_t peak = shift (foot, along (up, top + 0.19f * u::m));
+      const displacement_t fascia = along (up, .08f * u::m);
+      std::array<position_t, 4> rim;
+      for (int k = 0; k < 4; ++k)
+        rim[k] = shift (foot, to_top + corner[k] * 2.5f);
+      dl.color (.43f, .37f, .29f, 1.f);
+      post_quad (dl,
+                 shift (rim[0], -fascia),
+                 shift (rim[1], -fascia),
+                 shift (rim[2], -fascia),
+                 shift (rim[3], -fascia));
       for (int k = 0; k < 4; ++k) {
-        const position_t a = shift (foot, to_top + corner[k] * 1.35f);
-        const position_t b = shift (foot, to_top + corner[(k + 1) % 4] * 1.35f);
+        const position_t a = rim[k];
+        const position_t b = rim[(k + 1) % 4];
+        dl.color (.96f, .91f, .77f, 1.f);
+        post_quad (dl, shift (b, -fascia), shift (a, -fascia), a, b);
+        dl.color (.78f, .18f, .08f, 1.f);
         const Vec3 n = cross (position_value (b) - position_value (peak),
                               position_value (a) - position_value (peak));
         if (length2 (n) > 1e-12f)

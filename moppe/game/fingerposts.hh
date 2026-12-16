@@ -133,6 +133,7 @@ namespace moppe::game {
       plan_displacement_t reach;
     };
     struct Timber {
+      static constexpr meters_t top = 3.0f * u::m;
       position_t foot;
       std::vector<Board> arms;
     };

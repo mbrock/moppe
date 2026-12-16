@@ -379,6 +379,12 @@ build, test, and change the code; read this when working on a feature.
   longer used, with a border inset along its edge. The lettering, in
   Geomini SemiBold, is Slug text in the world (`Renderer::
   draw_world_text`), exact at any distance.
+  Look for the red cap over a cream rim when the boards face away.
+  The cap, timber and boards all open the same directions. On maintained
+  trails, orange and white blazes stand on the higher verge about forty
+  seconds apart at walking pace. A crest can bring the next one closer;
+  bridges interrupt the line. Abandoned trails have bare stakes. At a
+  longer distance, look above the birches for smoke from a kept farmhouse.
   The map names the landing (an anchor), the outlets (a mill wheel), and
   the sanctuaries, and draws abandoned ways dashed in grey-violet; the
   chart pins them, and a waymark names the nearest place within 1.2 km.

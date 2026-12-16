@@ -2799,7 +2799,13 @@ namespace moppe::game {
         unit_direction (normalized (Vec3 (0.54f, 0.0f, 0.84f)));
       const DisplayColor smoke_col (
         0.28f + 0.58f * day_n, 0.31f + 0.56f * day_n, 0.37f + 0.52f * day_n);
-      const auto peak_alpha = 0.14f + 0.14f * day_n;
+      // Keep the column narrow at the pot. Let it break over the birches
+      // before thinning: across a valley the roof itself can be hidden.
+      constexpr meters_t plume_height = 31.f * u::m;
+      constexpr meters_t drift = 18.f * u::m;
+      constexpr seconds_t lifetime = 24.f * u::s;
+      constexpr int puffs = 48;
+      const auto peak_alpha = 0.16f + 0.29f * day_n;
 
       for (const LitHouse& house : m_lit_houses) {
         const position_t at = near_copy (house.origin, camera);
@@ -2810,24 +2816,22 @@ namespace moppe::game {
           house.frame;
         const position_t flue =
           position (model.transform_point (Vec3 (0.60f, 6.14f, -0.30f)));
-        const auto h_phase =
-          static_cast<float> ((house.seed >> 4) & 255u) / 255.0f;
-        constexpr int puffs = 14;
+        const auto h_phase = (house.seed * 137u % 256u) / 256.f;
+        const auto phase = scalar_value (time / lifetime) + h_phase;
         for (int p = 0; p < puffs; ++p) {
-          const auto raw = seconds_value (time) * 0.085f + h_phase +
-                           static_cast<float> (p) / static_cast<float> (puffs);
+          const auto raw = phase + static_cast<float> (p) / puffs;
           const auto age = raw - std::floor (raw);
-          const meters_t rise = (0.18f + 11.2f * age) * u::m;
-          const meters_t downwind = (0.30f * age + 5.2f * age * age) * u::m;
-          const meters_t curl =
-            (0.58f * std::sin (age * 5.4f + h_phase * 6.283f) * age) * u::m;
+          const meters_t rise = plume_height * age;
+          const meters_t downwind = drift * age * age;
+          const radians_t gust = (6.283f * phase - 13.f * age) * u::rad;
+          const meters_t curl = 2.4f * u::m * age * libm::sin (gust);
           const position_t pos =
             flue + quantity_cast<isq::position_vector> (
                      along (up, rise) + along (breeze, downwind) +
                      along (cross_breeze, curl));
-          const meters_t rad = (0.32f + 1.48f * std::pow (age, 0.72f)) * u::m;
-          const auto fade_in = smoothstep (0.0f, 0.14f, age);
-          const auto fade_out = 1.0f - smoothstep (0.30f, 1.0f, age);
+          const meters_t rad = (0.55f + 4.2f * age) * u::m;
+          const auto fade_in = smoothstep (0.0f, 0.05f, age);
+          const auto fade_out = 1.0f - smoothstep (0.42f, 1.0f, age);
           const proportion_t alpha =
             std::clamp (peak_alpha * fade_in * fade_out, 0.0f, 1.0f) *
             proportion[one];

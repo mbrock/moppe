@@ -561,6 +561,16 @@ MOPPE_TEST (tiered_bridges_bog_boardwalks_and_roadside_craft_build_meshes) {
   MOPPE_CHECK (bridges.culvert_count () == 1);
   // Highway snow poles + milestones, country road milestone, and trail blazes.
   MOPPE_CHECK (bridges.furniture_count () >= 3);
+
+  // Standing beside a blaze on a long straight, the first stake
+  // in its batch can already be out of sight.
+  network.roads = { network.roads.back () };
+  network.roads.front ().bridges.clear ();
+  const terrain::RoadSurface path (
+    network, plan_extent (2560.f * u::m, 2560.f * u::m), {});
+  bridges.rebuild (renderer, surface, network, path);
+  bridges.draw (renderer, position (Vec3 (450, 40, 1200)));
+  MOPPE_CHECK (renderer.meshes_drawn > 0);
 }
 
 MOPPE_TEST (the_boardwalk_stops_and_resumes_at_a_yard_between_trail_samples) {

@@ -402,10 +402,9 @@ namespace moppe::game {
               target, .32f * u::m, at_height (at, y_of (base) + board.height));
           }
         }
-        offer (target, .41f * u::m, anchor_of (base, *target.item));
-        offer (target,
-               .42f * u::m,
-               at_height (plan (base), y_of (base) + .64f * u::m));
+        // From the uphill approach the roof can hide every board.
+        for (meters_t h = post.top; h > meters_t {}; h -= .5f * u::m)
+          offer (target, .35f * u::m, at_height (plan (base), y_of (base) + h));
       }
     }
     if (!foot) {

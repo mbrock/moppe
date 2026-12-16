@@ -1,6 +1,7 @@
 #include <moppe/game/bridge_render.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/tiled_texture.hh>
+#include <moppe/game/walker.hh>
 
 #include <moppe/gfx/mat4.hh>
 #include <moppe/mov/ground_contact.hh>
@@ -1165,23 +1166,20 @@ namespace moppe::game {
 
     void add_markers (const terrain::Road& road, terrain::WayTier eff_tier) {
       const bool is_highway = eff_tier == terrain::WayTier::Highway;
+      const bool hiking = eff_tier == terrain::WayTier::Trail;
+      const bool kept = hiking && road.abandoned == age_t::zero ();
+      constexpr meters_t between_blazes = Walker::walk_speed * (40.f * u::s);
       const meters_t post_interval =
-        is_highway ? 52.0f * u::m
-                   : (eff_tier == terrain::WayTier::Trail ? 140.0f * u::m
-                                                          : 1000.0f * u::m);
-      const meters_t chunk_len = 650.0f * u::m;
-      const meters_t chunk_reach =
-        eff_tier == terrain::WayTier::Trail ? 260.0f * u::m : 480.0f * u::m;
+        is_highway ? 52.0f * u::m : (kept ? between_blazes : 140.f * u::m);
+      const meters_t chunk_reach = hiking ? 260.f * u::m : 480.f * u::m;
       const terrain::TierSpec& spec = terrain::tier_spec (eff_tier);
       const meters_t verge_off =
-        eff_tier == terrain::WayTier::Trail
-          ? 1.15f * u::m
-          : spec.half_width + spec.shoulder + 0.42f * u::m;
+        hiking ? 1.15f * u::m : spec.half_width + spec.shoulder + 0.42f * u::m;
 
       render::DrawList dl;
       plan_position_t chunk_origin {};
+      meters_t radius {};
       bool chunk_open = false;
-      meters_t chunk_walked = 0.0f * u::m;
       meters_t total_walked = 0.0f * u::m;
       meters_t next_mark = post_interval * 0.5f;
       meters_t next_milestone = 1000.0f * u::m;
@@ -1193,28 +1191,33 @@ namespace moppe::game {
         if (!dl.empty ()) {
           out.m_bridges.push_back ({ renderer.create_mesh (dl),
                                      into_period (chunk_origin, out.m_period),
-                                     chunk_reach });
+                                     chunk_reach + radius });
           ++out.m_furniture_count;
         }
         dl.clear ();
         chunk_open = false;
-        chunk_walked = 0.0f * u::m;
       };
       const auto ensure_chunk = [&] (plan_position_t pt) {
-        if (chunk_open && chunk_walked >= chunk_len)
+        // Culling tests the first stake. Include the farthest stake in
+        // its radius, even on a single long survey segment.
+        if (chunk_open) {
+          const meters_t span = length (pt - chunk_origin);
+          if (span <= chunk_reach) {
+            radius = std::max (radius, span);
+            return;
+          }
           flush_chunk ();
-        if (!chunk_open) {
-          chunk_origin = pt;
-          dl.lit (true);
-          dl.fogged (true);
-          dl.material (0.0f * proportion[one],
-                       0.85f * proportion[one],
-                       0.0f * proportion[one],
-                       0.0f * proportion[one]);
-          dl.begin (render::Prim::Triangles);
-          chunk_open = true;
-          chunk_walked = 0.0f * u::m;
         }
+        radius = {};
+        chunk_origin = pt;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.85f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        dl.begin (render::Prim::Triangles);
+        chunk_open = true;
       };
 
       for (std::size_t k = 1; k < road.points.size (); ++k) {
@@ -1235,7 +1238,15 @@ namespace moppe::game {
           const direction_t side = unit_direction (
             Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
 
-          while (next_mark <= total_walked + seg) {
+          // Bring a blaze forward to the skyline rather than dropping it
+          // down the far slope. Leave at least half a walk between stakes.
+          if (kept && total_walked + seg >= between_blazes * .5f &&
+              k + 1 < road.heights.size () && next_mark > total_walked + seg &&
+              next_mark - (total_walked + seg) <= between_blazes * .5f &&
+              road.heights[k] > road.heights[k - 1] &&
+              road.heights[k] >= road.heights[k + 1])
+            next_mark = total_walked + seg;
+          while ((is_highway || hiking) && next_mark <= total_walked + seg) {
             const auto frac = std::clamp (
               meters_value (next_mark - total_walked) / meters_value (seg),
               0.0f,
@@ -1288,38 +1299,47 @@ namespace moppe::game {
                      snow_pole_orange,
                      1.0f * scale_factor[one]);
               }
-            } else if (eff_tier == terrain::WayTier::Trail) {
-              // Weathered timber hiking blaze post with Nordic orange-red
-              // band.
+            } else {
+              // Stand on the high verge, above the grass and ditch.
+              const plan_displacement_t verge = plan (along (side, verge_off));
+              const meters_t left = road_ground (pt + verge);
+              const meters_t right = road_ground (pt - verge);
               const plan_position_t at_p =
-                pt + plan_displacement (direction_value (side)[0] * verge_off,
-                                        direction_value (side)[2] * verge_off);
-              const meters_t gy = ground (at_p);
+                left >= right ? pt + verge : pt - verge;
+              const meters_t gy = std::max (left, right);
               const plan_displacement_t off = at_p - chunk_origin;
               const displacement_t base =
                 displacement (Vec3 (meters_value (x_of (off)),
                                     meters_value (gy),
                                     meters_value (z_of (off))));
               box (dl,
-                   base + along (up, 0.38f * u::m),
+                   base + along (up, 0.45f * u::m),
                    dir,
                    side,
                    up,
-                   0.045f * u::m,
-                   0.045f * u::m,
-                   0.56f * u::m,
+                   0.075f * u::m,
+                   0.075f * u::m,
+                   0.75f * u::m,
                    rail,
                    shade_of (0.85f, 0.16f, jitter (++seed)));
               box (dl,
-                   base + along (up, 0.96f * u::m),
+                   base + along (up, 1.30f * u::m),
                    dir,
                    side,
                    up,
-                   0.048f * u::m,
-                   0.048f * u::m,
-                   0.11f * u::m,
-                   trail_blaze_red,
-                   1.0f * scale_factor[one]);
+                   0.075f * u::m,
+                   0.075f * u::m,
+                   0.10f * u::m,
+                   kept ? snow_pole_white : rail);
+              box (dl,
+                   base + along (up, 1.60f * u::m),
+                   dir,
+                   side,
+                   up,
+                   0.075f * u::m,
+                   0.075f * u::m,
+                   0.20f * u::m,
+                   kept ? trail_blaze_red : heartwood);
             }
             next_mark += post_interval;
           }
@@ -1370,7 +1390,6 @@ namespace moppe::game {
           }
         }
         total_walked += seg;
-        chunk_walked += seg;
       }
       flush_chunk ();
     }
