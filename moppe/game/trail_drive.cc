@@ -135,15 +135,55 @@ namespace moppe::game {
       return { width, lane_width (width, road.paved) };
     }
 
-    // Look far enough ahead to roll off before a curve, rather than
-    // braking once the handlebars are already turning. Estimate curvature
-    // from chords, which smooths the individual vertices of a gravel track.
-    void preview (Cursor c, const RoadRide& ride, RoadLead& lead) {
+    // Survey each bend at the vertex itself. Sampling turns only at
+    // fixed distances from the car split the same corner across two
+    // chords and joined it again every four metres. The driver would
+    // open the throttle and stamp on the brake several times a second.
+    void bend_limit (Cursor c, bool forward, RoadLead& lead) {
       constexpr auto grip = 3.35f * u::m / u::s / u::s;
       constexpr auto slow = 2.8f * u::m / u::s / u::s;
       constexpr auto stride = RoadGuide::stride;
+      meters_t distance {};
+      for (std::size_t i = 1; i < c.line.points.size (); ++i) {
+        const auto end = forward ? length (c.step ()) : meters_t {};
+        distance += abs (end - c.s);
+        if (distance > horizon)
+          break;
+        c.s = end;
+        const auto at = c.line.points[c.edge + (forward ? 1 : 0)];
+        const auto incoming = length (c.step ());
+        auto in = c;
+        if (!c.next (forward))
+          break;
+        auto out = c;
+        // Chords on either side filter short kinks and repeated points.
+        in.move (stride, !forward);
+        out.move (stride, forward);
+        const auto a = at - in.near (at);
+        const auto b = out.near (at) - at;
+        if (length (a) < epsilon || length (b) < epsilon)
+          continue;
+        const auto bend = length (plan_value (direction_of (a)) -
+                                  plan_value (direction_of (b)));
+        if (bend <= .015f)
+          continue;
+        // A succession of shallow turns describes a broad curve. Use
+        // the local survey spacing for its radius, bounded by two
+        // strides. Keep the conservative radius at sharp junctions.
+        const auto span = std::clamp (
+          (incoming + length (c.step ())) * .5f, stride, 2.f * stride);
+        const auto radius =
+          (span + (stride - span) * smoothstep (.18f, .52f, bend)) / bend;
+        const auto before = std::max (meters_t {}, distance - stride);
+        const speed_t allowed = sqrt (grip * radius + 2.f * slow * before);
+        lead.cruise = std::min (lead.cruise, allowed);
+      }
+    }
+
+    void preview (Cursor c, const RoadRide& ride, RoadLead& lead) {
+      bend_limit (c, ride.forward, lead);
+      constexpr auto stride = RoadGuide::stride;
       auto prev = lead.centre;
-      auto last = lead.way;
       lead.end = {};
       auto& guide = lead.guide;
       guide.at[0] = prev;
@@ -156,17 +196,6 @@ namespace moppe::game {
         const auto p = c.near (prev);
         lanes[guide.count] = cross_section (ride, c.edge).second;
         guide.at[guide.count++] = p;
-        if (length (p - prev) > epsilon) {
-          const auto way = direction_of (p - prev);
-          const auto bend = length (plan_value (way) - plan_value (last));
-          if (bend > .015f) {
-            const auto radius = stride / bend;
-            const auto before = std::max (meters_t {}, lead.end - stride);
-            const speed_t allowed = sqrt (grip * radius + 2.f * slow * before);
-            lead.cruise = std::min (lead.cruise, allowed);
-          }
-          last = way;
-        }
         prev = p;
         lead.end += step;
         if (step < stride)
@@ -738,8 +767,24 @@ namespace moppe::game {
     const auto tight = smoothstep (.105f, .74f, std::abs (angle));
     auto wanted =
       aim.cruise + (std::min (corner, aim.cruise) - aim.cruise) * tight;
-    if (aim.stopping)
-      wanted = std::min (wanted, aim.stopping_speed ());
+    // Road targets include the end of the preview as a possible stop
+    // even on open tarmac. Only brake for it inside stopping distance.
+    bool braking_to_stop = false;
+    if (aim.stopping) {
+      const auto limit = aim.stopping_speed ();
+      braking_to_stop = speed >= limit;
+      wanted = std::min (wanted, limit);
+    }
+    // At the apex the next bend can still be tight. Accept a tighter
+    // limit immediately but ease the power back on as the road opens.
+    if (aim.road) {
+      constexpr auto recovery = 1.45f * u::m / u::s / u::s;
+      if (road_pace)
+        wanted = std::min (wanted, *road_pace + recovery * dt);
+      road_pace = wanted;
+    } else {
+      road_pace.reset ();
+    }
     // Ease the handlebars into a U-turn as the tyres slow down. A
     // gentle correction still gets enough lock to follow a bend. Going
     // straight to full lock under hard braking can pitch a bike over.
@@ -757,7 +802,13 @@ namespace moppe::game {
     input.following_path = true;
     input.turn = turn;
     // Below walking pace the same control would select reverse.
-    input.drive = std::clamp (speed_value (wanted - speed) * .67f,
+    // A small overshoot on a rolling road calls for coasting. Asking
+    // even fractionally for reverse engages the service brakes.
+    auto error = wanted - speed;
+    if (aim.road && !braking_to_stop && wanted > 3.f * u::m / u::s &&
+        error < speed_t {})
+      error = std::min (speed_t {}, error + .35f * u::m / u::s);
+    input.drive = std::clamp (speed_value (error) * .67f,
                               speed > rolling ? -1.f : 0.f,
                               1.f) *
                   control_signal[one];

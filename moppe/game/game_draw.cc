@@ -108,6 +108,7 @@ namespace moppe {
         .auto_exposure = frame.graphics.auto_exposure,
         .lens_flare = frame.graphics.lens_flare,
         .profile = true,
+        .eye_residual = frame.camera.eye_residual,
       };
     }
 

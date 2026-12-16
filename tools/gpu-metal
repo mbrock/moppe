@@ -21,8 +21,10 @@ rm -rf -- "$out" "$job/route" "$job/export.gputrace"
 mkdir "$out"
 case $kind in
 record)
-  tools/record "$out/capture.mp4" "$scene" --seconds "$seconds" \
-    --size "$size" --sheet --window ;;
+  # A ticket specifies pixels. Avoid rendering four times that area
+  # on a Retina desktop only to shrink it again in the encoder.
+  MOPPE_PIXELDENSITY=1 tools/record "$out/capture.mp4" "$scene" \
+    --seconds "$seconds" --size "$size" --sheet ;;
 metal-profile)
   [[ -f $HOME/.local/state/moppe-gpu/enable-metal-profile ]]
   tools/metal-scene "$scene" "$job/route" --capture

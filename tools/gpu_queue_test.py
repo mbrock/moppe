@@ -1,3 +1,5 @@
+import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -25,6 +27,39 @@ for name in ('capture.mp4', 'capture.png'):
     (path / 'result' / name).write_bytes(b'data')
 print('NHAL renderer on Vulkan (' + sys.argv[3] + ')')
 """
+
+
+class RecordSlotTest(unittest.TestCase):
+    def test_waits_across_processes_and_releases_on_exit(self):
+        with tempfile.TemporaryDirectory() as home:
+            slot = Path(__file__).with_name("record-slot")
+            args = [sys.executable, slot, sys.executable, "-c"]
+            env = dict(os.environ, HOME=home)
+            script = "print('ready', flush=True); input()"
+            with subprocess.Popen(
+                [*args, script], env=env, stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, text=True
+            ) as first:
+                try:
+                    self.assertEqual(first.stdout.readline().strip(), "ready")
+                    with subprocess.Popen(
+                        [*args, "print('done')"], env=env,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+                    ) as second:
+                        try:
+                            self.assertIn("waiting", second.stderr.readline())
+                            self.assertIsNone(second.poll())
+                            first.kill()
+                            first.wait(timeout=5)
+                            self.assertEqual(second.communicate(timeout=5)[0],
+                                             "done\n")
+                            self.assertEqual(second.returncode, 0)
+                        finally:
+                            if second.poll() is None:
+                                second.kill()
+                finally:
+                    if first.poll() is None:
+                        first.kill()
 
 
 class QueueTest(unittest.TestCase):

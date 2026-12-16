@@ -1385,6 +1385,8 @@ namespace moppe {
       } else if (scene == FrameSceneMode::Gameplay &&
                  selected == PlayScene::point) {
         point_focus (input);
+        if (m_point.cruise && m_point.intro > seconds_t {})
+          frame_cruise (input);
       }
       m_studio.apply_view (input);
       return input;

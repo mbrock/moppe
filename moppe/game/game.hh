@@ -190,6 +190,10 @@ namespace moppe {
       // stand.
       void move_spawn_to_forest ();
 
+      // Separate a film location from the actual home and respawn point.
+      position_t script_origin () const {
+        return m_script_origin.value_or (m_spawn_position);
+      }
       void grow_global_forest ();
 
       // Loose rock is planned from the finished surface each time a world
@@ -409,6 +413,7 @@ namespace moppe {
       // The day and its weather.
       SkyClock m_sky;
       position_t m_spawn_position;
+      std::optional<position_t> m_script_origin;
       // Where the machines were parked, and the boat moored.
       Parking m_parking;
       position_t m_home_base_position;
@@ -509,10 +514,10 @@ namespace moppe {
         platform::PointerButton orbit_button {};
         points_t orbit_travel {};
         scale_factor_t zoom = 1.f * scale_factor[one];
-        int cue = 0;
+        int cue = 0, cue_limit = -1;
         position_t cap {}, start {}, subject {};
         displacement_t shoulder {};
-        seconds_t focusing {};
+        seconds_t focusing {}, intro {};
         scale_factor_t magnification = 1.f * scale_factor[one];
         std::optional<FrameCamera> view;
         std::optional<FrameCameraReading> from_dial;
@@ -583,6 +588,7 @@ namespace moppe {
       void stage_point_reel ();
       void point_reel (seconds_t dt);
       void stage_cruise ();
+      void frame_cruise (FrameViewInput&) const;
       void cruise_reel (seconds_t dt);
       void follow_point (InputFrame&,
                          seconds_t,

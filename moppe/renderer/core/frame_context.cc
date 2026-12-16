@@ -269,11 +269,7 @@ namespace moppe::nhal::core {
     m_params = params;
     m_phase = Phase::ready;
     const Mat4 view_proj = params.proj * params.view;
-    Mat4 view_rot = params.view;
-    view_rot.set (3, 0, 0.0f);
-    view_rot.set (3, 1, 0.0f);
-    view_rot.set (3, 2, 0.0f);
-    const Mat4 view_proj_rel = params.proj * view_rot;
+    const Mat4 view_proj_rel = params.proj * params.relative_view ();
     // A restarted history restarts the jitter sequence too, so a frame's
     // jitter does not hang on how many frames (the loading screen's among
     // them) came before the cut.

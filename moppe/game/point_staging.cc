@@ -1,8 +1,11 @@
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/pointing.hh>
+#include <moppe/gfx/signal.hh>
 
 #include <charconv>
+#include <cmath>
+#include <cstdlib>
 #include <iostream>
 
 namespace moppe::game {
@@ -13,17 +16,22 @@ namespace moppe::game {
     using namespace pointing_detail;
     const auto ground = world_ground ();
     auto& s = session ();
-    auto caps = m_mushrooms.within (m_spawn_position, 180.f * u::m);
+    if (const auto* count = environment ("MOPPE_REEL_CUES")) {
+      const auto end = count + std::string_view (count).size ();
+      const auto [pos, error] = std::from_chars (count, end, m_point.cue_limit);
+      if (pos != end || error != std::errc {} || m_point.cue_limit < 0)
+        throw std::runtime_error ("Expected MOPPE_REEL_CUES=number");
+    }
+    const auto origin = script_origin ();
+    auto caps = m_mushrooms.within (origin, 180.f * u::m);
     std::sort (caps.begin (), caps.end (), [&] (auto a, auto b) {
-      return gap (m_spawn_position,
-                  m_mushrooms.base_near (a, m_spawn_position)) <
-             gap (m_spawn_position,
-                  m_mushrooms.base_near (b, m_spawn_position));
+      return gap (origin, m_mushrooms.base_near (a, origin)) <
+             gap (origin, m_mushrooms.base_near (b, origin));
     });
     for (auto i : caps) {
       if (!mushroom_edible (m_mushrooms.site (i).kind))
         continue;
-      const auto cap = m_mushrooms.base_near (i, m_spawn_position);
+      const auto cap = m_mushrooms.base_near (i, origin);
       m_trunk_field.focus (cap);
       for (int k = 0; k < 16; ++k) {
         const auto way =
@@ -62,6 +70,13 @@ namespace moppe::game {
   void MoppeGame::stage_cruise () {
     auto& p = m_point;
     auto& s = session ();
+    if (const auto* intro = environment ("MOPPE_CRUISE_INTRO")) {
+      char* end;
+      const auto seconds = std::strtof (intro, &end);
+      if (*end || !std::isfinite (seconds) || seconds <= 0.f)
+        throw std::runtime_error ("Expected MOPPE_CRUISE_INTRO in seconds");
+      p.intro = seconds * u::s;
+    }
     const auto* post = environment ("MOPPE_DEMO_POST");
     const auto board = [&] () -> const Fingerpost* {
       if (!post)
@@ -151,6 +166,63 @@ namespace moppe::game {
     s.settle_camera (surface ());
   }
 
+  // Track the real car from the road up to the normal pointer camera.
+  // Leave the initial road click and acceleration four seconds of pre-roll.
+  void MoppeGame::frame_cruise (FrameViewInput& input) const {
+    const auto elapsed = m_point.age - 4.f * u::s;
+    if (elapsed < seconds_t {} || elapsed >= m_point.intro)
+      return;
+    const auto t = scalar_value (elapsed / m_point.intro);
+    const auto rise = smoothstep (0.f, .205f, t);
+    const auto swing = smoothstep (.14f, .93f, t);
+    const auto handoff = smoothstep (.7f, 1.f, t);
+    const auto tall = input.aspect < 1.f * aspect_ratio[one];
+
+    // Use the damped orbit heading so the dolly rides through small
+    // steering corrections. Keep the shot clear of crests on the verge.
+    const auto& s = session ();
+    const auto car = s.subject_position ();
+    const auto ahead = s.orbit.value_or (s.subject_heading ());
+    const auto axis = direction_value (ahead);
+    const auto side = unit_direction (Vec3 (axis[2], 0, -axis[0]));
+    const auto angle = .19f + (PI - .19f) * swing;
+    const auto radius =
+      ((tall ? 8.95f : 6.35f) + 5.2f * (1.f - smoothstep (.1f, .46f, t)) +
+       2.6f * smoothstep (.56f, .9f, t)) *
+      u::m;
+    const auto track =
+      pointing_detail::offset (car,
+                               along (ahead, radius * std::cos (angle)) +
+                                 along (side, radius * std::sin (angle)));
+    const auto height =
+      (.69f + .55f * rise + 2.1f * smoothstep (.54f, .9f, t)) * u::m;
+    const auto floor = world_ground ().on_ground (plan (track));
+    const auto ground = y_of (floor);
+    const auto level =
+      ground + (y_of (car) - ground) * smoothstep (.22f, .47f, t);
+    const auto eye =
+      at_height (plan (track), std::max (ground + .5f * u::m, level + height));
+    const auto up = unit_direction (Vec3 (0, 1, 0));
+    const auto focus = pointing_detail::offset (car, along (up, .93f * u::m));
+    const auto look = direction_value (
+      direction_of (quantity_cast<isq::displacement> (focus - eye)));
+    const auto tilted = normalized (look + Vec3 (0, -.273f * (1.f - rise), 0));
+
+    auto& camera = input.selected_camera;
+    const auto play = gameplay_field_of_view (input);
+    const auto lens = (tall ? 59.f : 34.f) * u::deg;
+    const auto ray = normalized (tilted * (1.f - handoff) +
+                                 direction_value (camera.forward) * handoff);
+    camera.position = eye + (camera.position - eye) * handoff;
+    camera.forward = unit_direction (ray);
+    camera.view = Mat4::look_at (Vec3 (), ray, Vec3 (0, 1, 0)) *
+                  Mat4::translation (-position_value (camera.position));
+    camera.field_of_view = lens + (play - lens) * handoff;
+    input.capture_field_of_view = camera.field_of_view;
+    input.hide_hud = true;
+    input.reveal_player = true;
+  }
+
   void MoppeGame::cruise_reel (seconds_t dt) {
     auto& p = m_point;
     if (!p.view)
@@ -168,6 +240,11 @@ namespace moppe::game {
         }
       }
     }
+    if (environment ("MOPPE_CRUISE_PEDALS"))
+      std::cerr << "pedals " << seconds_value (p.age) << ' '
+                << input_value (logic ().m_controls.go) << ' '
+                << logic ().signals ().brake << ' '
+                << speed_value (session ().subject_speed_kmh ()) << '\n';
     const auto tick = [] (seconds_t t) {
       return int (4.f * seconds_value (t));
     };
@@ -197,6 +274,11 @@ namespace moppe::game {
     if (!p.view)
       return;
     const Lens lens (*p.view, *m_renderer);
+    // A control track can take over at any mark, including the first.
+    if (p.cue == p.cue_limit) {
+      p.reel = false;
+      return;
+    }
     const auto& bike = session ().bike ();
     const auto& wheel = m_heads_up.wheel;
     constexpr seconds_t cues[] = { 1.f * u::s,    2.8f * u::s,  3.8f * u::s,

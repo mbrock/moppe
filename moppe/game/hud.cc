@@ -1487,17 +1487,28 @@ namespace moppe {
                                const std::string& detail,
                                bool focus,
                                points_t margin) const {
-      const auto em = std::clamp (h * (focus ? .034f : .024f),
-                                  13.f * u::pt,
-                                  (focus ? 26.f : 17.f) * u::pt);
+      auto em = std::clamp (h * (focus ? .034f : .024f),
+                            13.f * u::pt,
+                            (focus ? 26.f : 17.f) * u::pt);
       TextStyle style;
       style.size = points_value (em);
       const auto name = m_font ? m_font->measure (title, style) : 0.f;
       style.size *= .76f;
       const auto sub = m_font ? m_font->measure (detail, style) : 0.f;
-      const auto span = std::max (name, sub) * u::pt + .36f * em;
-      const auto offset = (focus ? 1.86f : .98f) * em;
-      const bool left = x + offset + span > w - .6f * em && x > span + offset;
+      auto span = std::max (name, sub) * u::pt + .36f * em;
+      auto offset = (focus ? 1.86f : .98f) * em;
+      // On a phone the dial sits above the subject. A long name can
+      // overflow on both sides. Fit the leader and type together,
+      // keeping the pin on the object and the hit box on the text.
+      const auto needed = offset + span + .6f * em;
+      const bool left = x + needed > w && x > w - x;
+      const auto room = left ? x : w - x;
+      if (room < needed && room > points_t {}) {
+        const auto scale = scalar_value (room / needed);
+        em *= scale;
+        span *= scale;
+        offset *= scale;
+      }
       const auto start = left ? x - offset - span : x + offset;
       const auto rise = (focus ? 3.08f : 1.18f) * em;
       const auto line =

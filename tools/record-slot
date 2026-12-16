@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Share one recording slot across Moppe checkouts on the same Mac."""
+
+import fcntl
+import os
+from pathlib import Path
+import sys
+
+
+def run(argv):
+  state = Path.home() / ".local/state/moppe-gpu"
+  state.mkdir(mode=0o700, parents=True, exist_ok=True)
+  # Hold an open file description, never a PID file. The kernel drops
+  # the lock on exit, including a failed launch or a killed worker job.
+  with (state / "record.lock").open("a") as slot:
+    try:
+      fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+      print("record: waiting for the current Moppe capture", file=sys.stderr)
+      fcntl.flock(slot, fcntl.LOCK_EX)
+    os.set_inheritable(slot.fileno(), True)
+    if os.environ.get("MOPPE_VIDEO_BACKGROUND"):
+      os.nice(10)
+    os.execvp(argv[0], argv)
+
+
+if __name__ == "__main__":
+  run(sys.argv[1:])

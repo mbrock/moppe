@@ -8,6 +8,7 @@
 """
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -43,6 +44,46 @@ def timeline(book, cut):
   return result
 
 
+def pointer_script(commands, reference, window):
+  """Ease a cursor between screen marks, including with the button held.
+
+  A reference window is for world picks. Perspective scales with height
+  about the centre. Use separate layout tracks for HUD picks that reflow.
+  """
+  width, height = map(int, window.split("x"))
+  rw, rh = map(int, reference.split("x")) if reference else (width, height)
+  position = None
+  result = []
+  for command in commands:
+    words = command.split()
+    if not words or words[0] not in ("point", "press", "release", "click",
+                                     "scroll", "glide"):
+      result.append(command)
+      continue
+    verb, xs, ys, *args = words
+    x = width / 2 + (float(xs) - rw / 2) * height / rh
+    y = float(ys) * height / rh
+    if not math.isfinite(x) or not math.isfinite(y):
+      raise ValueError(f"invalid pointer coordinates in {command}")
+    if verb == "glide":
+      duration, = args
+      count = frames(duration)
+      if position is None or count <= 0:
+        raise ValueError("glide needs a starting point and a positive duration")
+      x0, y0 = position
+      for i in range(1, count + 1):
+        u = i / count
+        t = u*u*(3 - 2*u)
+        result += [f"wait {1/FPS:.12f}",
+                   f"point {x0+(x-x0)*t:.3f} {y0+(y-y0)*t:.3f}"]
+    elif reference:
+      result.append(" ".join([verb, f"{x:.3f}", f"{y:.3f}", *args]))
+    else:
+      result.append(command)
+    position = x, y
+  return result
+
+
 def recipe(book, name, layout):
   take = book["take"][name]
   window, _, height = SIZES[layout]
@@ -55,7 +96,8 @@ def recipe(book, name, layout):
   script = book["take"][take.get("controls_from", name)]
   control = script.get(layout + "_control", script.get("control", []))
   if control:
-    args += ["--control", *control]
+    reference = script.get("control_window")
+    args += ["--control", *pointer_script(control, reference, window)]
   args += ["--", *book["game"]]
   return [env, args]
 

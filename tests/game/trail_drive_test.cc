@@ -8,6 +8,7 @@
 
 #include <tests/test.hh>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -873,5 +874,62 @@ MOPPE_TEST (a_stop_feathers_both_brakes_and_never_asks_for_reverse) {
     input = {};
     MOPPE_CHECK (!stop.slow (input, speed * u::m / u::s, dt, false));
     MOPPE_CHECK (input.drive == control_signal_t {});
+  }
+}
+
+MOPPE_TEST (the_same_bend_has_one_speed_limit_across_the_last_guide_interval) {
+  using namespace moppe::tests::ride;
+  for (const bool reverse : { false, true }) {
+    RoadNetwork roads;
+    auto turn =
+      lane ({ place (20), place (70), place (92, 80), place (140, 106) });
+    if (reverse)
+      std::reverse (turn.points.begin (), turn.points.end ());
+    roads.roads.push_back (turn);
+    const RoadSurface surface (roads, period);
+    auto ride =
+      RoadRide::choose (roads, surface, period, place (50), east, place (66));
+    MOPPE_CHECK (ride && ride->forward != reverse);
+    auto entry = ride->follow (roads, period, place (66), pace, false);
+    MOPPE_CHECK (entry && entry->cruise < pace);
+    for (int x = 67; x < 70; ++x) {
+      auto lead = ride->follow (roads, period, place (x), pace, false);
+      MOPPE_CHECK (lead.has_value ());
+      MOPPE_CHECK_NEAR (
+        speed_value (lead->cruise), speed_value (entry->cruise), .001f);
+    }
+  }
+}
+
+MOPPE_TEST (the_driver_coasts_between_bend_samples_but_brakes_for_a_hazard) {
+  using namespace game;
+  for (const int hz : { 30, 60, 120 }) {
+    const auto dt = 1.f * u::s / float (hz);
+    RideSteering steering;
+    RideAim aim { .range = 72.f * u::m,
+                  .cruise = 9.9f * u::m / u::s,
+                  .stopping = true,
+                  .road = true };
+    const auto speed = 10.f * u::m / u::s;
+    InputFrame input;
+    // The survey temporarily splits a turn across two chords. No burst
+    // of power on the optimistic sample and no brake flash on the next.
+    for (int i = 0; i < 2 * hz; ++i) {
+      aim.cruise = (i % (hz / 3) < hz / 6 ? 9.9f : 11.f) * u::m / u::s;
+      MOPPE_CHECK (steering.drive (input, aim, speed, dt, Machine::caddy));
+      MOPPE_CHECK (input.drive >= control_signal_t {});
+      MOPPE_CHECK (input.drive < .14f * control_signal[one]);
+    }
+    aim.range = 16.3f * u::m;
+    MOPPE_CHECK (steering.drive (input, aim, speed, dt, Machine::caddy));
+    MOPPE_CHECK (input.drive < control_signal_t {});
+    aim.stopping = false;
+    aim.cruise = speed_t {};
+    MOPPE_CHECK (steering.drive (input, aim, speed, dt, Machine::caddy));
+    MOPPE_CHECK (input.drive == -1.f * control_signal[one]);
+    aim.cruise = 11.f * u::m / u::s;
+    aim.road = false;
+    MOPPE_CHECK (steering.drive (input, aim, speed, dt, Machine::caddy));
+    MOPPE_CHECK (input.drive > .5f * control_signal[one]);
   }
 }

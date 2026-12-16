@@ -95,6 +95,7 @@ namespace moppe::game {
       const auto look = focus - eye;
       auto& camera = input.selected_camera;
       camera.position = pos;
+      camera.eye_residual = eye_residual (track.origin, eye, pos);
       camera.forward = direction_of (look);
       const auto forward = direction_value (camera.forward);
       camera.view = Mat4::look_at (Vec3 (), forward, Vec3 (0, 1, 0)) *

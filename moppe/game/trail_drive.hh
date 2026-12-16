@@ -232,6 +232,7 @@ namespace moppe::game {
   struct RideSteering {
     control_signal_t turn {};
     ParkAtPin parking {};
+    std::optional<speed_t> road_pace;
     bool drive (InputFrame&,
                 const RideAim&,
                 speed_t speed,

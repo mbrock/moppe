@@ -38,7 +38,9 @@ namespace moppe::game {
                          along (across, .255f * u::m) +
                          along (up, .461f * u::m);
       const auto lift = 4.f * weight * (1.f - weight);
-      const auto start = camera.position - pan.place;
+      const auto start =
+        quantity_cast<isq::displacement> (camera.position - pan.place) +
+        camera.eye_residual;
       const auto offset = start * (1.f - weight) + track * (room * weight) +
                           along (across, 1.04f * u::m * lift) +
                           along (up, .37f * u::m * lift);
@@ -56,6 +58,7 @@ namespace moppe::game {
       if (length2 (dir) < 1.e-6f)
         return;
       camera.position = eye;
+      camera.eye_residual = eye_residual (pan.place, offset, eye);
       camera.forward = unit_direction (normalized (dir));
       camera.view = Mat4::look_at (Vec3 (),
                                    direction_value (camera.forward),
@@ -403,6 +406,7 @@ namespace moppe::game {
     result.scene = input.scene;
 
     result.camera.position = input.selected_camera.position;
+    result.camera.eye_residual = input.selected_camera.eye_residual;
     result.camera.forward = input.selected_camera.forward;
     result.camera.field_of_view = cinematic
                                     ? input.selected_camera.field_of_view

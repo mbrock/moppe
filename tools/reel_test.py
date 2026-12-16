@@ -39,6 +39,20 @@ class ReelTest(unittest.TestCase):
       with self.subTest(shot=shot), self.assertRaises(ValueError):
         timeline(self.book, "trip")
 
+  def test_pointer_moves_with_the_lens(self):
+    script = reel["pointer_script"]
+    steps = script(["press 320 180", "glide 350 150 .2", "release 350 150"],
+                   "640x360", "432x768")
+    self.assertEqual(steps[0], "press 216.000 384.000")
+    self.assertEqual(steps[6], "point 248.000 352.000")
+    self.assertEqual(steps[-2:], ["point 280.000 320.000",
+                                 "release 280.000 320.000"])
+    self.assertAlmostEqual(sum(float(s.split()[1]) for s in steps
+                               if s.startswith("wait ")), .2)
+    for bad in (["glide 0 0 1"], ["point 0 0", "glide 5 5 0"]):
+      with self.assertRaises(ValueError):
+        script(bad, None, "960x540")
+
   def test_input_belongs_to_window_and_cache_belongs_to_take(self):
     for layout, click, height in (("tall", "216 402", "1536"),
                                    ("wide", "480 283", "1080")):

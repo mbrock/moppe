@@ -6,8 +6,9 @@
 # The game records itself (MOPPE_VIDEO, moppe/game/video.hh): it steps the
 # world a sixtieth of a second per rendered frame and pipes the frames to
 # ffmpeg, so the video is even and repeatable however fast the machine is.
-# On Linux it runs without a window, inside a headless gamescope of the
-# size asked for; elsewhere, or with --window, in its own inactive window.
+# macOS captures use a hidden Metal window and share one recording slot.
+# On Linux a headless gamescope supplies a screen of the size asked for.
+# Use --window to watch a take in an inactive window.
 # gamescope needs a GPU: without one (lavapipe in an Amp orb) the game's
 # window is SDL's offscreen one where SDL_VIDEO_DRIVER allows it.
 #
@@ -113,10 +114,12 @@
 set -euo pipefail
 
 usage () {
-  sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0" >&2
-  exit 2
+  # Keep the script header as the help text on BSD and GNU sed.
+  sed -n '2,/^set -euo/s/^# \{0,1\}//p' "$0" >&2
+  exit "${1:-2}"
 }
 
+case ${1:-} in -h|--help) usage 0 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd)
 build_dir=${MOPPE_BUILD_DIR:-"$root/build"}
 
@@ -137,7 +140,6 @@ if ! command -v "$ffmpeg" >/dev/null; then
 fi
 
 [[ $# -ge 1 ]] || usage
-case $1 in -h|--help) usage ;; esac
 output=$1
 shift
 mkdir -p "$(dirname "$output")"
@@ -174,7 +176,7 @@ while [[ $# -gt 0 ]]; do
         shift
       done ;;
     --) shift; break ;;
-    -h|--help) usage ;;
+    -h|--help) usage 0 ;;
     *) echo "record: unknown option $1" >&2; usage ;;
   esac
 done
@@ -386,8 +388,17 @@ else
   # A window cannot be larger than the screen it opens on, but its pixels
   # may be finer than its points: MOPPE_VIDEO_HEIGHT asks for more lines
   # than the size's, as a 1280x720 window on a 2x display has to give.
-  MOPPE_VIDEO_HEIGHT=${MOPPE_VIDEO_HEIGHT:-$height} \
-    "$game" --windowed --inactive --window-size "$size" "$@"
+  export MOPPE_VIDEO_HEIGHT=${MOPPE_VIDEO_HEIGHT:-$height}
+  run=("$game")
+  if [[ $(uname) == Darwin ]]; then
+    run=("$root/tools/record-slot" "$game")
+    if [[ -z $window ]]; then
+      export MOPPE_VIDEO_BACKGROUND=1
+    else
+      unset MOPPE_VIDEO_BACKGROUND
+    fi
+  fi
+  "${run[@]}" --windowed --inactive --window-size "$size" "$@"
 fi
 
 if [[ ! -s $output ]]; then
