@@ -123,7 +123,9 @@ namespace moppe::game::figure {
     friend void draw (render::DrawList&, const AvatarSkeleton&, Outfit);
     render::DeformedRenderer& m_renderer;
     const render::Texture* m_detail = nullptr;
-    std::uint64_t m_next;
+    std::uint64_t m_base;
+    std::uint32_t m_next = 1;
+    bool m_primary = false;
     seconds_t m_clock;
     ScopedStream* m_previous;
   };
@@ -159,7 +161,8 @@ namespace moppe::game::figure {
   void cast_shadow (render::Renderer& renderer,
                     const AvatarSkeleton& local,
                     position_t origin,
-                    seconds_t time = {});
+                    seconds_t time = {},
+                    const Mat4& basis = {});
 
   // Skins the figure to `k` and draws it as smooth-shaded triangles,
   // dressed in `outfit` (or the active ScopedAvatar when set).

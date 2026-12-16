@@ -643,25 +643,51 @@
      (* 0.5 (+ (shadow-pair ,map ,compare ,place ,axis)
                (shadow-pair ,map ,compare ,place across)))))
 
-;;; Fixed rings for long lenses. In the inset each shadow texel can
-;;; cover a whole sewing stitch. Changing either the rotation or the
-;;; blocker distance between frames makes a stationary stitch flicker.
-;;; Preserve narrow contact and choose the tree radius in world units.
-(define-shader-abstraction portrait-filter (map compare ground distant axis spread)
-  `(let* ((sideways (* (vec2 -1.0 1.0) (swizzle ,axis :yx)))
-          (inner (* 0.54 ,axis))
-          (outer (* 0.94 (+ ,axis sideways)))
-          (near-cover (- (shadow-disk ,map ,compare ,distant inner)
-                         (shadow-disk ,map ,compare ,ground inner)))
-          (far-cover (- (shadow-disk ,map ,compare ,distant outer)
-                        (shadow-disk ,map ,compare ,ground outer)))
+;;; A stationary five-texel tent for fine silhouettes. In one dimension
+;;; the weights 1,2,3,2,1 cover six texels after bilinear interpolation.
+;;; Sum each consecutive pair and put a comparison at its barycentre.
+;;; The separable product needs nine bilinear comparisons. Weights and
+;;; offsets change together so crossing a texel never moves the kernel.
+(define-shader-function tent-weights (s)
+  (vec3 (- 3.0 (* 2.0 s)) 5.0 (+ 1.0 (* 2.0 s))))
+
+(define-shader-function tent-offsets (s weights)
+  (- (vec3 (- (/ (- 2.0 s) (swizzle weights :x)) 2.0)
+           (* 0.2 (+ 2.0 s))
+           (+ 2.0 (/ s (swizzle weights :z)))) (vec3 s s s)))
+
+(define-shader-abstraction shadow-row (map compare place weight x dy)
+  `(dot ,weight
+        (vec3 (shadow-tap ,map ,compare ,place (swizzle ,x :x) ,dy)
+              (shadow-tap ,map ,compare ,place (swizzle ,x :y) ,dy)
+              (shadow-tap ,map ,compare ,place (swizzle ,x :z) ,dy))))
+
+(define-shader-abstraction shadow-tent (map compare place wx wy x y)
+  `(* (/ 1.0 81.0)
+      (dot ,wy
+           (vec3 (shadow-row ,map ,compare ,place ,wx ,x (swizzle ,y :x))
+                 (shadow-row ,map ,compare ,place ,wx ,x (swizzle ,y :y))
+                 (shadow-row ,map ,compare ,place ,wx ,x (swizzle ,y :z))))))
+
+;;; Keep the larger tree penumbra in world units. Both the local and
+;;; distant lookup use exactly the same footprint to isolate contact.
+(define-shader-abstraction portrait-filter (map compare ground distant spread)
+  `(let* ((pixel (/ (* (swizzle (sun-place-at ,ground) :xy) (vec2 2.5 1.0))
+                    (swizzle shadow :y)))
+          (phase (fract (- pixel (vec2 0.5 0.5))))
+          (wx (tent-weights (swizzle phase :x)))
+          (wy (tent-weights (swizzle phase :y)))
+          (sx (tent-offsets (swizzle phase :x) wx))
+          (sy (tent-offsets (swizzle phase :y) wy))
+          (contact (- (shadow-tent ,map ,compare ,distant wx wy sx sy)
+                      (shadow-tent ,map ,compare ,ground wx wy sx sy)))
           (trees (+ (* 0.38 (shadow-disk ,map ,compare ,distant
                                          (* ,spread (vec2 0.46 0.21))))
                     (* 0.38 (shadow-disk ,map ,compare ,distant
                                          (* ,spread (vec2 -0.27 0.89))))
                     (* 0.24 (shadow-disk ,map ,compare ,distant
                                          (* ,spread (vec2 0.62 1.12)))))))
-     (* (- 1.0 (mix near-cover far-cover 0.38)) trees)))
+     (* (- 1.0 contact) trees)))
 
 ;;; Subtract the receiver's visibility from the visibility a few metres
 ;;; toward the sun to isolate nearby occluders. Filter the light beyond
@@ -764,13 +790,12 @@
                          (< (dot ,rel ,rel) 36.0)))
           (taps (only-where (> (sun-place-trust place) 0.0) 1.0
                   (if portrait
-                      (let* ((axis (vec2 0.92388 0.38268))
-                             (wide (* 0.135 zoom))
+                      (let* ((wide (* 0.135 zoom))
                              (depth (* 1.6 (swizzle shadow :z)))
                              (distant (make-sun-place
                                         :at (- at (vec4 0.0 0.0 depth 0.0))
                                         :trust 1.0)))
-                        (portrait-filter ,map ,compare place distant axis wide))
+                        (portrait-filter ,map ,compare place distant wide))
                       (sun-filter ,map ,compare place ,spread)))))
      (* (cloud-lit ,world) (mix 1.0 taps (sun-place-trust place)))))
 
@@ -783,10 +808,13 @@
      (mix 1.0 sun-taps (sun-place-trust sun-place))))
 
 ;;; As SUN-LIT, returning (lit, cascade-trust) so distant canopy attenuation
-;;; can hand off cleanly where the shadow cascades end.
-(define-shader-abstraction sun-lit-with-trust (map compare world bias spread)
-  `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
-                                  sun-view sun-view-far shadow sun-detail))
+;;; can hand off cleanly where the shadow cascades end. Interpolate
+;;; camera-relative positions. The absolute position is for the cloud
+;;; field and dither only, never for a millimetre receiver offset.
+(define-shader-abstraction sun-lit-with-trust (map compare rel world bias spread)
+  `(let* ((sun-place (sun-cascade-at (sun-map-coordinate sun-view ,rel)
+                                     (sun-map-coordinate sun-view-far ,rel)
+                                     ,world ,bias shadow sun-detail))
           (sun-taps (only-where (> (sun-place-trust sun-place) 0.0) 1.0
                       (sun-filter ,map ,compare sun-place ,spread)))
           (sun-trust (sun-place-trust sun-place)))
@@ -801,9 +829,10 @@
              (sun-place-trust sun-place)))))
 
 ;;; As SUN-LIT-WITH-TRUST, from a single tap for far terrain and fine blades.
-(define-shader-abstraction sun-lit-once-with-trust (map compare world bias)
-  `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
-                                  sun-view sun-view-far shadow sun-detail))
+(define-shader-abstraction sun-lit-once-with-trust (map compare rel world bias)
+  `(let* ((sun-place (sun-cascade-at (sun-map-coordinate sun-view ,rel)
+                                     (sun-map-coordinate sun-view-far ,rel)
+                                     ,world ,bias shadow sun-detail))
           (sun-trust (sun-place-trust sun-place))
           (sun-tap (shadow-tap ,map ,compare sun-place 0.0 0.0)))
      (vec2 (* (cloud-lit ,world) (mix 1.0 sun-tap sun-trust)) sun-trust)))

@@ -1,0 +1,186 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=2", "opencv-python-headless>=4.10"]
+# ///
+"""Measure motion and flicker in matched shots with the same resolution and fps.
+
+  tools/measure-jitter before.mp4 after.mp4 --span .4 8.9 --blue --csv run.csv
+  tools/measure-jitter walk.mp4 --area .2 0 .75 1
+
+Follow a grid of image details from each frame to both neighbours. Reject
+tracks that miss their start by half a pixel on the trip back. The jump is
+the length of the median change in velocity, in pixels per frame squared.
+Measure flicker on the same features after following their motion. A value
+of 6 means the middle frame differs from the mean of its neighbours by
+6 luma levels out of 255. The single pixel includes fine detail. The 7 px
+disk is less sensitive to fine textures and picks up larger lighting changes.
+
+The p99 of a frame is the 99th percentile across its tracked samples.
+The summary gives the median, 95th percentile and peak across frames.
+The CSV uses zero-based frame numbers. dx and dy are median steps toward
+the following frame. Positive directions are right and down.
+
+Trim cuts and start-up frames. Actor movement, exposure changes, compression
+and occlusions can all give spikes. Flat areas usually cannot be tracked.
+Read the peaks alongside the picture. For a faster centre-only camera
+estimate use tools/reel-motion.
+"""
+import argparse
+from contextlib import ExitStack
+import csv
+from pathlib import Path
+import sys
+
+import cv2 as cv
+import numpy as np
+
+DISK = cv.getStructuringElement(cv.MORPH_ELLIPSE, (7, 7)).astype(np.float32)
+DISK /= DISK.sum()
+
+
+def samples(image):
+  grey = cv.cvtColor(image, cv.COLOR_BGR2GRAY)
+  broad = cv.filter2D(grey, cv.CV_32F, DISK)
+  return grey, np.dstack((grey, broad)), image
+
+
+def points(frame, grid, blue):
+  # Mask only the centre frame. A shadow entering the sample should still
+  # count even if it changes the colour in either neighbouring frame.
+  _, _, image = frame
+  b, g, r = cv.GaussianBlur(image, (9, 9), 2)[grid[:, 1], grid[:, 0]].T
+  keep = .114 * b + .587 * g + .299 * r > 20
+  if blue:
+    keep &= (.89 * b > g) & (.93 * g > r)
+  return grid[keep].astype(np.float32)
+
+
+def follow(now, other, p):
+  params = dict(winSize=(29, 29), maxLevel=2, minEigThreshold=.00015,
+                criteria=(cv.TERM_CRITERIA_COUNT | cv.TERM_CRITERIA_EPS, 25, .03))
+  q, a, _ = cv.calcOpticalFlowPyrLK(now[0], other[0], p, None, **params)
+  back, b, _ = cv.calcOpticalFlowPyrLK(other[0], now[0], q, None, **params)
+  valid = (a.ravel() > 0) & (b.ravel() > 0)
+  valid &= np.linalg.norm(back - p, axis=1) < .47
+  h, w = now[0].shape
+  valid &= ((q >= 3) & (q < (w - 4, h - 4))).all(axis=1)
+  # Remap strips to stay within OpenCV's signed 16-bit image dimensions.
+  value = np.concatenate([
+    cv.remap(other[1], part[:, None, :], None, cv.INTER_LINEAR)[:, 0, :]
+    for part in np.array_split(q, 1 + len(q) // 32000)
+  ])
+  return q - p, value, valid
+
+
+fields = ['frame', 'time_s', 'tracks', 'dx_px', 'dy_px', 'jump_px',
+          'pixel_p95', 'pixel_p99', 'disk_p95', 'disk_p99', 'disk_over6_pct']
+
+
+def triple(before, now, after, grid, blue):
+  p = points(now, grid, blue)
+  if len(p) < 10:
+    return 0, *([np.nan] * 8)
+  left, a, good_a = follow(now, before, p)
+  right, b, good_b = follow(now, after, p)
+  good = good_a & good_b
+  count = int(good.sum())
+  if count < 10:
+    return count, *([np.nan] * 8)
+  dx, dy = np.median(right[good], axis=0)
+  jump = np.linalg.norm(np.median((left + right)[good], axis=0))
+  x, y = p[good].astype(int).T
+  diff = np.abs(now[1][y, x] - .5 * (a[good] + b[good]))
+  pixel, disk = np.percentile(diff, [95, 99], axis=0).T
+  return count, dx, dy, jump, *pixel, *disk, 100 * np.mean(diff[:, 1] > 6)
+
+
+def measure(video, fps, options):
+  w = int(video.get(cv.CAP_PROP_FRAME_WIDTH))
+  h = int(video.get(cv.CAP_PROP_FRAME_HEIGHT))
+  total = int(video.get(cv.CAP_PROP_FRAME_COUNT))
+  first, stop = 0, total
+  if options.span:
+    first, stop = (round(t * fps) for t in options.span)
+  if first < 0 or stop > total or stop - first < 3:
+    raise ValueError(f"need at least three frames in 0–{total/fps:g}s")
+  x0, y0, x1, y1 = options.area
+  if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+    raise ValueError("area must be left top right bottom, fractions in [0,1]")
+  y, x = np.mgrid[8:h-3:8, 8:w-3:8]
+  keep = (x > w * x0) & (x < w * x1) & (y > h * y0) & (y < h * y1)
+  grid = np.column_stack((x[keep], y[keep]))
+  if first and not video.set(cv.CAP_PROP_POS_FRAMES, first):
+    raise ValueError(f"cannot seek to frame {first}")
+  frames = []
+  for index in range(first, stop):
+    ok, image = video.read()
+    if not ok:
+      raise ValueError(f"cannot decode frame {index}")
+    frames.append(samples(image))
+    if len(frames) == 3:
+      yield index - 1, (index - 1) / fps, *triple(*frames, grid, options.blue)
+      frames.pop(0)
+
+
+def report(path, options, writer):
+  video = cv.VideoCapture(str(path))
+  try:
+    fps = video.get(cv.CAP_PROP_FPS)
+    if not video.isOpened() or not fps:
+      raise ValueError(f"cannot open {path}")
+    w, h = video.get(cv.CAP_PROP_FRAME_WIDTH), video.get(cv.CAP_PROP_FRAME_HEIGHT)
+    print(f"{path}  {w:g}×{h:g} at {fps:g} fps", flush=True)
+    rows = list(measure(video, fps, options))
+  finally:
+    video.release()
+  if writer:
+    for frame, at, tracks, *values in rows:
+      data = [round(float(n), 6) if np.isfinite(n) else '' for n in values]
+      writer.writerow([path, frame, round(at, 6), tracks, *data])
+  tracked = [row for row in rows if row[2] >= 10]
+  if not tracked:
+    raise ValueError(f"{path} has insufficient trackable detail in this area")
+  print(f"  {len(tracked)}/{len(rows)} frames with at least 10 tracks")
+  for label, field in [('px/frame²', 'jump_px'), ('pixel p99', 'pixel_p99'),
+                       ('disk p99', 'disk_p99'), ('disk >6 (%)', 'disk_over6_pct')]:
+    values = np.array([row[fields.index(field)] for row in tracked])
+    med, tail = np.percentile(values, [50, 95])
+    peak = tracked[values.argmax()]
+    print(f"  {label:12}  median {med:6.2f}  p95 {tail:6.2f}  "
+          f"peak {values.max():6.2f} at {peak[1]:.3f}s (frame {peak[0]})")
+
+
+def main():
+  parser = argparse.ArgumentParser(description=__doc__,
+                                   formatter_class=argparse.RawTextHelpFormatter)
+  parser.add_argument('videos', nargs='+', type=Path)
+  parser.add_argument('--span', nargs=2, type=float, metavar=('START', 'END'),
+                      help='seconds, end exclusive')
+  parser.add_argument('--area', nargs=4, type=float, default=(0, 0, 1, 1),
+                      metavar=('LEFT', 'TOP', 'RIGHT', 'BOTTOM'),
+                      help='track inside this rectangle, in fractions of the frame')
+  parser.add_argument('--blue', action='store_true',
+                      help='track blue pixels, e.g. the default walking jacket')
+  parser.add_argument('--csv', type=Path,
+                      help='write one row per middle frame, blanks for lost tracks')
+  options = parser.parse_args()
+  cv.setNumThreads(3)
+  with ExitStack() as stack:
+    writer = None
+    if options.csv:
+      if options.csv.exists() and any(
+          v.exists() and v.samefile(options.csv) for v in options.videos):
+        parser.error('CSV output would overwrite the video')
+      output = stack.enter_context(options.csv.open('w', newline=''))
+      writer = csv.writer(output)
+      writer.writerow(['clip', *fields])
+    for path in options.videos:
+      report(path, options, writer)
+
+
+if __name__ == '__main__':
+  try:
+    main()
+  except (ValueError, OverflowError, OSError, cv.error) as error:
+    sys.exit(f"measure-jitter: {error}")

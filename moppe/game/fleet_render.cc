@@ -1,7 +1,6 @@
 #include <moppe/game/boarding.hh>
 #include <moppe/game/boat_render.hh>
 #include <moppe/game/caddy_render.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/harvester_render.hh>
@@ -103,28 +102,6 @@ namespace moppe::game {
 
       // The trailer's shadow, behind the tractor's own.
       constexpr meters_t trailer_shadow_radius = 2.4f * u::m;
-
-      void draw_boarding (render::DrawList& dl,
-                          const FleetPoses& fleet,
-                          const BoardingFigure& step,
-                          Outfit outfit) {
-        const auto show = [&] { figure::draw (dl, step.local, outfit); };
-        if (step.machine == Machine::bike) {
-          const auto obstacles = motocross_obstacles (fleet.bike);
-          const figure::ScopedSeat seat (obstacles, step.seated);
-          show ();
-        } else if (step.machine == Machine::caddy) {
-          const auto obstacles = caddy_obstacles (fleet.caddy, step.side);
-          // A closed cab stows the cloak. As soon as the driver is out,
-          // the open door protects the fabric from passing through it.
-          const figure::ScopedSeat seat (
-            std::span (obstacles).first (step.seated ? 0 : obstacles.size ()),
-            false);
-          show ();
-        } else {
-          show ();
-        }
-      }
 
       void draw (const FleetScene& s,
                  Machine machine,

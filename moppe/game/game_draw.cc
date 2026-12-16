@@ -224,6 +224,12 @@ namespace moppe {
         } else if (const auto driven = driven_machine (actors.active_mode)) {
           cast_rider_shadow (r, time, actors.fleet, *driven);
         } else if (actors.walker) {
+          const figure::ScopedGarments clothing (0,
+                                                 time,
+                                                 actors.walker->position,
+                                                 actors.walker->swimming,
+                                                 false,
+                                                 false);
           const auto& basket = logic ().m_basket;
           cast_player_shadow (
             r,
@@ -350,18 +356,6 @@ namespace moppe {
         r.draw_list (m_world_dl, 0x0001);
         return;
       }
-
-      // Keep weather independent of where the camera points. Use the same
-      // wind bearing as the smoke and the windsock, stronger in a squall.
-      const auto& light = frame.lighting;
-      const auto sky = figure::exposure_at (
-        light.time,
-        light.rain,
-        std::max (0.f, direction_value (light.sky_sun)[1]) * proportion[one],
-        light.cloudiness.numerical_value_in (one) * proportion[one],
-        WildfireSystem::wind_direction (light.time));
-      const figure::ScopedWeather weather (
-        m_wardrobe, sky, actors.preview_time.has_value (), &logic ().m_fabric);
 
       // Soft blob shadows under the movers.
       draw_home_base_marker (m_world_dl);

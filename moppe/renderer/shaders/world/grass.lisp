@@ -729,7 +729,7 @@
      :inputs ((vertex-index :uint :built-in :vertex-index)
               (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
-               (world-position :vec3 :location 0)
+               (to-fragment :vec3 :location 0)
                (blade-normal :vec3 :location 1)
                (albedo :vec3 :location 2)
                (exposure :float :location 3)
@@ -754,7 +754,7 @@
          (shoot (+ (/ vertex-index (uint 10))
                    (if fern (* (mod entry (uint 16)) (uint 6)) (uint 0)))))
     (set-output clip-position (vec4 0.0 0.0 2.0 1.0))
-    (set-output world-position (vec3 0.0 0.0 0.0))
+    (set-output to-fragment (vec3 0.0 0.0 0.0))
     (set-output blade-normal (vec3 0.0 1.0 0.0))
     (set-output albedo (vec3 0.0 0.0 0.0))
     (set-output exposure 0.0)
@@ -1064,7 +1064,7 @@
         (set-output clip-position
                     (if alive (clip here-clip (swizzle temporal :zw))
                         (vec4 0.0 0.0 2.0 1.0)))
-        (set-output world-position (+ root current))
+        (set-output to-fragment (+ offset current))
         (set-output blade-normal face)
         (set-output albedo (srgb section-tint))
         (set-output exposure light)
@@ -1168,9 +1168,8 @@
           (edge (* 0.5 span (- 1.0 (abs (swizzle frond-uv :x)))))
           (coverage (min (min 1.0 span) (max 0.0 (+ 0.5 edge))))
           ,@(when cutout
-            `((delta (- world-position (swizzle camera-position :xyz)))
-              (size (blade-pixels (swizzle habitat :w)
-                                  (sqrt (dot delta delta))))
+            `((size (blade-pixels (swizzle habitat :w)
+                                  (sqrt (dot to-fragment to-fragment))))
               (v (swizzle frond-uv :y))
               (rows (if (>= v 2.0) 20.0 15.0))
               (cycles (* rows (sqrt (swizzle foot :y))))
@@ -1183,7 +1182,7 @@
          `((when (or (< (swizzle shape :x) 0.0)
                      (< coverage 0.01)) (discard))))
      (let* ((eye (swizzle camera-position :xyz))
-            (to-fragment (- world-position eye))
+            (world-position (+ eye to-fragment))
             (distance (sqrt (dot to-fragment to-fragment)))
             (view (/ to-fragment (max distance 0.0001)))
             ;; A leaf has no back: it faces whoever looks at it.
@@ -1229,11 +1228,13 @@
             (opp-h (horizon-at ha hb (* -1.0 l)))
             (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
                                            world-gi))
-            (shadow-sample (if (< distance 12.0)
-                               (sun-lit-with-trust shadow-map shadow-compare
-                                                   world-position (ground-shadow-bias distance 1.86) 0.5)
-                               (sun-lit-once-with-trust shadow-map shadow-compare
-                                                        world-position (ground-shadow-bias distance 1.86))))
+            (bias (ground-shadow-bias distance 1.86))
+            (shadow-sample
+              (if (< distance 12.0)
+                  (sun-lit-with-trust shadow-map shadow-compare
+                                      to-fragment world-position bias 0.5)
+                  (sun-lit-once-with-trust shadow-map shadow-compare
+                                           to-fragment world-position bias)))
             (taps (swizzle shadow-sample :x))
             (shadow-trust (swizzle shadow-sample :y))
             (canopy-far (mix 1.0 (- 1.0 (* 0.62 (swizzle canopy-info :x)))
@@ -1308,7 +1309,7 @@
 
 (define-surface-fragment grass-fragment
     (:stage :fragment
-     :inputs ((world-position :vec3 :location 0)
+     :inputs ((to-fragment :vec3 :location 0)
               (blade-normal :vec3 :location 1)
               (albedo :vec3 :location 2)
               (exposure :float :location 3)
@@ -1335,7 +1336,7 @@
 
 (define-surface-fragment grass-fern-fragment
     (:stage :fragment
-     :inputs ((world-position :vec3 :location 0)
+     :inputs ((to-fragment :vec3 :location 0)
               (blade-normal :vec3 :location 1)
               (albedo :vec3 :location 2)
               (exposure :float :location 3)
@@ -1500,7 +1501,7 @@
      :inputs ((vertex-index :uint :built-in :vertex-index)
               (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
-               (world-position :vec3 :location 0)
+               (to-fragment :vec3 :location 0)
                (ground-position :vec3 :location 1)
                (ground-normal :vec3 :location 2)
                (sway-axis :vec3 :location 3)
@@ -1587,7 +1588,7 @@
                          (* (swizzle previous-axis :z) lift 0.24)))
          (here-clip (* view-proj (vec4 (+ offset current) 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
-    (set-output world-position (+ ground-point current))
+    (set-output to-fragment (+ offset current))
     (set-output ground-position ground-point)
     (set-output ground-normal normal)
     (set-output sway-axis axis)
@@ -1747,7 +1748,7 @@
 
 (define-overlay-fragment sward-fragment
     (:stage :fragment
-     :inputs ((world-position :vec3 :location 0)
+     :inputs ((to-fragment :vec3 :location 0)
               (ground-position :vec3 :location 1)
               (ground-normal :vec3 :location 2)
               (sway-axis :vec3 :location 3)
@@ -1791,7 +1792,7 @@
               (< density-fraction 0.001))
       (discard))
     (let* ((eye (swizzle camera-position :xyz))
-           (to-fragment (- world-position eye))
+           (world-position (+ eye to-fragment))
            (distance (sqrt (dot to-fragment to-fragment)))
            (view (/ to-fragment (max distance 0.0001)))
            (axis (normalize sway-axis))
@@ -1834,8 +1835,10 @@
              (opp-h (horizon-at ha hb (* -1.0 l)))
              (canopy-info (read-canopy-wall closure linear-repeat gi-uv
                                             gi-sample world-gi))
-             (shadow-sample (sun-lit-with-trust shadow-map shadow-compare
-                                                world-position (ground-shadow-bias distance 1.86) 0.5))
+             (shadow-sample
+               (sun-lit-with-trust shadow-map shadow-compare
+                                   to-fragment world-position
+                                   (ground-shadow-bias distance 1.86) 0.5))
              (taps (swizzle shadow-sample :x))
              (shadow-trust (swizzle shadow-sample :y))
              (canopy-far (mix 1.0 (- 1.0 (* 0.62 (swizzle canopy-info :x)))
@@ -2257,7 +2260,7 @@
      :inputs ((vertex-index :uint :built-in :vertex-index)
               (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
-               (world-position :vec3 :location 0)
+               (to-fragment :vec3 :location 0)
                (surface-normal :vec3 :location 1)
                (albedo :vec3 :location 2)
                (part-ao :vec4 :location 3)
@@ -2350,7 +2353,7 @@
          (then-offset (+ parted
                          (if floating (pad-bob hue-v last)
                              (shoot-sway root flex last (swizzle i1 :z)))))
-         (current (+ root now-offset))
+         (current (+ (- root (swizzle camera-position :xyz)) now-offset))
          (slope (if fallen (swizzle i1 :yz) (vec2 0.0 0.0)))
          (n-world (normalize (- (vec3 rnx (swizzle ln :y) rnz)
                                 (* (swizzle ln :y)
@@ -2381,12 +2384,10 @@
                       (mix (vec3 0.72 1.63 1.12) (vec3 1.06 0.80 0.88)
                            (smoothstep 0.25 0.84 hue-v))
                       tint-var)))
-         (here-clip (* view-proj
-                       (vec4 (+ (- root (swizzle camera-position :xyz))
-                                now-offset) 1.0))))
+         (here-clip (* view-proj (vec4 current 1.0))))
     (set-output clip-position (if (or spent male) (vec4 0.0 0.0 -1.0 1.0)
                                   (clip here-clip (swizzle temporal :zw))))
-    (set-output world-position current)
+    (set-output to-fragment current)
     (set-output surface-normal n-world)
     (set-output albedo (srgb (* col0 pigment)))
     (set-output part-ao (vec4 (if (and thorn shrub-leaf) 7.25 part) ao local))
@@ -2399,7 +2400,7 @@
 
 (define-surface-fragment flower-fragment
     (:stage :fragment
-     :inputs ((world-position :vec3 :location 0)
+     :inputs ((to-fragment :vec3 :location 0)
               (surface-normal :vec3 :location 1)
               (albedo :vec3 :location 2)
               (part-ao :vec4 :location 3)
@@ -2419,9 +2420,9 @@
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
   (let* ((eye (swizzle camera-position :xyz))
-         (to-frag (- world-position eye))
-         (dist (max (sqrt (dot to-frag to-frag)) 0.001))
-         (view (/ to-frag dist))
+         (world-position (+ eye to-fragment))
+         (dist (max (sqrt (dot to-fragment to-fragment)) 0.001))
+         (view (/ to-fragment dist))
          (to-eye (* -1.0 view))
          (n0 (normalize surface-normal))
          ;; Two-sided petals and hollow bells light cleanly from both sides.
@@ -2495,7 +2496,7 @@
          (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
                                         world-gi))
          (shadow-sample (sun-lit-with-trust shadow-map shadow-compare
-                                            world-position 0.65 0.5))
+                                            to-fragment world-position 0.65 0.5))
          (cast (* (swizzle shadow-sample :x) h-lit))
          (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
          (sun-light (swizzle sun-diffuse :xyz))

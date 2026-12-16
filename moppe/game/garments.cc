@@ -94,6 +94,7 @@ namespace moppe::game::figure {
                                 const Fabric* local)
       : wardrobe (owners), sky (sky), preview (preview), local (local),
         m_previous (weather) {
+    ++wardrobe.frame;
     weather = this;
   }
 
@@ -117,7 +118,7 @@ namespace moppe::game::figure {
                                   bool swimming,
                                   bool indoors,
                                   bool seated)
-      : swimming (swimming), indoors (indoors), seated (seated),
+      : slot (slot), swimming (swimming), indoors (indoors), seated (seated),
         m_previous (garments) {
     if (weather) {
       const bool mirror = slot == 0 && weather->preview;
@@ -139,7 +140,7 @@ namespace moppe::game::figure {
       // checkpoint or an entire swim that was never drawn.
       if (slot == 0 && !mirror && weather->local)
         outfit.fabric = *weather->local;
-      else if (outfit.started || swimming)
+      else if ((outfit.started && dt > seconds_t {}) || swimming)
         outfit.fabric.step (dt, sky, motion, swimming);
       outfit.started = true;
       outfit.previous = at;
@@ -152,36 +153,46 @@ namespace moppe::game::figure {
     garments = m_previous;
   }
 
-  void apply_garments (render::DrawList& dl,
-                       AvatarSkeleton& k,
-                       const AvatarCustomization& style,
-                       std::uint64_t id,
-                       bool headless) {
+  std::uint32_t ScopedGarments::owner () {
+    return garments ? garments->slot : 0;
+  }
+
+  const Cloth* fit_garments (AvatarSkeleton& k,
+                             const AvatarCustomization& style,
+                             position_t origin,
+                             std::uint64_t id) {
     if (!garments || !garments->state)
-      return;
+      return nullptr;
     auto& outfit = *garments->state;
-    auto& cloth = outfit.bodies[id];
+    auto& motion = outfit.bodies[id];
+    auto& cloth = motion.cloth;
     const bool stowed =
       seat ? !seat->riding && seat->obstacles.empty () : garments->indoors;
     const bool cloak = style.cloak != Cloak::None && !stowed;
     k.wetness = outfit.fabric.saturation;
     k.surface_water = outfit.fabric.surface_water;
-    const auto origin =
-      position (position_value (dl.origin ()) +
-                dl.matrix ().transform_point (Vec3 (0, 0, 0)));
-    cloth.step (
-      k,
-      { .time = outfit.time,
-        // The swimmer moves through still water, sheltered from air flow.
-        .wind = garments->swimming ? velocity_t {} : garments->wind,
-        .wetness = k.wetness,
-        .cloak = cloak,
-        .backpack = k.wearing_pack,
-        .seated = seat ? seat->riding : garments->seated,
-        .origin = origin,
-        .obstacles = seat ? seat->obstacles : std::span<const ClothCollider> {},
-        .submerged = garments->swimming,
-        .riding = seat && seat->riding });
+    // More than one cascade can request this same body. In the colour
+    // pass reuse the exact same solve, even if the camera origin differs.
+    const bool fresh =
+      motion.frame != weather->wardrobe.frame || motion.time != outfit.time;
+    if (fresh) {
+      motion.frame = weather->wardrobe.frame;
+      motion.time = outfit.time;
+      cloth.step (
+        k,
+        { .time = outfit.time,
+          // The swimmer moves through still water, sheltered from air flow.
+          .wind = garments->swimming ? velocity_t {} : garments->wind,
+          .wetness = k.wetness,
+          .cloak = cloak,
+          .backpack = k.wearing_pack,
+          .seated = seat ? seat->riding : garments->seated,
+          .origin = origin,
+          .obstacles =
+            seat ? seat->obstacles : std::span<const ClothCollider> {},
+          .submerged = garments->swimming,
+          .riding = seat && seat->riding });
+    }
     k.hair_trail = cloth.hair ();
     k.hem_sway = cloth.hem ();
     for (int i = 0; i < 2; ++i)
@@ -189,7 +200,7 @@ namespace moppe::game::figure {
     // Per-frame measurements for paired takes. Express the hem relative
     // to the body so that a turn does not look like a wind impulse.
     static const bool trace = environment ("MOPPE_CLOTH_REPORT");
-    if (trace) {
+    if (trace && fresh) {
       const auto hem =
         cloak ? cloth.point (Cloth::rows - 1, Cloth::columns / 2) : k.pelvis;
       const auto d = position_value (hem) - position_value (k.pelvis);
@@ -218,7 +229,21 @@ namespace moppe::game::figure {
                     root[1],
                     root[2]);
     }
+    return cloak ? &cloth : nullptr;
+  }
+
+  void apply_garments (render::DrawList& dl,
+                       AvatarSkeleton& k,
+                       const AvatarCustomization& style,
+                       std::uint64_t id,
+                       bool headless) {
+    if (!garments)
+      return;
+    const auto origin =
+      position (position_value (dl.origin ()) +
+                dl.matrix ().transform_point (Vec3 (0, 0, 0)));
+    const auto* cloak = fit_garments (k, style, origin, id);
     if (cloak && !headless)
-      cloth.draw (dl, dye (style.cloak));
+      cloak->draw (dl, dye (style.cloak));
   }
 }

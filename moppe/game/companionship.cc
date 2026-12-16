@@ -10,6 +10,7 @@
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/garments.hh>
 #include <moppe/game/glider_render.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/hud.hh>
@@ -1130,12 +1131,19 @@ namespace moppe::game {
         if (visit (theirs.fleet, *driven, [&] (Machine, const auto& p) {
               return near (p.position);
             }))
-          cast_rider_shadow (r, frame.lighting.time, theirs.fleet, *driven);
+          cast_rider_shadow (
+            r, frame.lighting.time, theirs.fleet, *driven, nullptr, peer.slot);
         continue;
       }
       if (!theirs.walker || theirs.mode.on_transit () ||
           theirs.walker->swimming || !near (theirs.walker->position))
         continue;
+      const figure::ScopedGarments clothing (peer.slot,
+                                             frame.lighting.time,
+                                             theirs.walker->position,
+                                             false,
+                                             false,
+                                             false);
       cast_player_shadow (r,
                           frame.lighting.time,
                           ground,

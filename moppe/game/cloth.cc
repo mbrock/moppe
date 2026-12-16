@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 namespace moppe::game {
@@ -250,7 +251,83 @@ namespace moppe::game {
       meters_t lambda {};
     };
 
+    // The hem has three extra rows for its bands. Each coloured face
+    // and binding reuses points on this double-sided surface. Only the
+    // shading differs across seams, so the sun needs 600 points rather
+    // than a second draw of all 3552 corners.
+    constexpr int face_points = count + 3 * width;
+    struct Cut {
+      enum Dye : std::uint8_t { outer, lining, trim, binding };
+      static constexpr int quads =
+        2 * (width - 1) * (height + 2) + 2 * (width + height - 2);
+      std::array<std::uint16_t, 6 * quads> corners {};
+      std::array<Dye, quads> dyes {};
+
+      constexpr Cut () {
+        int n = 0;
+        const auto quad = [&] (int a, int b, int c, int d, Dye dye) {
+          dyes[n] = dye;
+          auto* p = corners.data () + 6 * n++;
+          p[0] = a;
+          p[1] = b;
+          p[2] = c;
+          p[3] = dye == binding ? a : c;
+          p[4] = dye == binding ? c : b;
+          p[5] = d;
+        };
+        const auto bind = [&] (int a, int b) {
+          quad (a, a + face_points, b + face_points, b, binding);
+        };
+        for (int r = 0; r < height - 1; ++r) {
+          for (int c = 0; c < width - 1; ++c) {
+            const int a = r * width + c, b = a + width;
+            const auto band = [&] (int u, int v, Dye dye) {
+              quad (u, u + 1, v, v + 1, dye);
+            };
+            const auto back = [&] (int u, int v) {
+              u += face_points;
+              v += face_points;
+              quad (u, v, u + 1, v + 1, lining);
+            };
+            if (r == height - 2) {
+              const int j = count + c;
+              band (a, j, outer);
+              band (j, j + width, lining);
+              band (j + width, j + 2 * width, trim);
+              band (j + 2 * width, b, lining);
+              back (a, j);
+              back (j, j + width);
+              back (j + width, j + 2 * width);
+              back (j + 2 * width, b);
+            } else {
+              band (a, b, outer);
+              back (a, b);
+            }
+            if (!r)
+              bind (a, a + 1);
+            if (!c)
+              bind (b, a);
+            if (r == height - 2)
+              bind (b + 1, b);
+            if (c == width - 2)
+              bind (a + 1, b + 1);
+          }
+        }
+      }
+    };
+    constexpr Cut cut;
+
+    struct Panel;
+
+    struct Shell {
+      std::array<displacement_t, face_points * 2> point;
+      std::array<direction_t, face_points> normal;
+
+      Shell (const Panel& panel, direction_t back);
+    };
+
     struct Panel {
+      std::optional<Shell> shell;
       static constexpr int yoke_size = 4 * width;
       std::array<Particle, count> points {};
       std::array<displacement_t, yoke_size> yoke {};
@@ -323,6 +400,31 @@ namespace moppe::game {
           b += correction;
       }
     };
+
+    Shell::Shell (const Panel& panel, direction_t back) {
+      for (int i = 0; i < count; ++i) {
+        normal[i] = panel.normal (i, back);
+        const auto edge =
+          i >= count - width || !(i % width) || (i + 1) % width == 0;
+        const auto d = along (normal[i], (edge ? .0045f : .002f) * u::m);
+        point[i] = panel.points[i].x + d;
+        point[i + face_points] = panel.points[i].x - d;
+      }
+      // Weave a narrow ochre stripe into the doubled hem. Subdivide
+      // the panel itself so the stripe cannot flicker.
+      constexpr auto stripes = std::array { .62f, .74f, .84f };
+      for (int j = count; j < face_points; ++j) {
+        const auto i = count - 2 * width + j % width;
+        const auto t = stripes[(j - count) / width];
+        normal[j] =
+          unit (normal[i] + (normal[i + width] - normal[i]) * t, normal[i]);
+        for (int face : { 0, face_points }) {
+          const auto& a = point[face + i];
+          const auto& b = point[face + i + width];
+          point[face + j] = a + (b - a) * t;
+        }
+      }
+    }
 
     // The near end of a capsule may be the far end of another. Reapply
     // contact between constraint sweeps so a seam never pulls through.
@@ -543,6 +645,8 @@ namespace moppe::game {
     }
     if (elapsed < .00001f * u::s)
       return;
+    if (m_sim->panel)
+      m_sim->panel->shell.reset ();
     auto& old = m_sim->pose;
     // A cut to a moving vehicle can introduce an entire cruising speed
     // in one frame. Carry the cloth with that discontinuity. Ordinary
@@ -618,106 +722,53 @@ namespace moppe::game {
              m_sim->panel->points.at (row * columns + column).x);
   }
 
+  Cloth::Surface Cloth::surface () const {
+    if (!m_sim || !m_sim->panel)
+      return {};
+    auto& p = *m_sim->panel;
+    if (!p.shell)
+      p.shell.emplace (p, -m_sim->pose.forward);
+    return { m_sim->pose.root, p.shell->point, cloth_sim::cut.corners };
+  }
+
   void Cloth::draw (render::DrawList& dl, DisplayColor color) const {
     using namespace cloth_sim;
-    if (!m_sim || !m_sim->panel)
+    const auto skin = surface ();
+    if (skin.corners.empty ())
       return;
     const auto& panel = *m_sim->panel;
+    const auto& normals = panel.shell->normal;
     const auto wet = m_sim->wet.numerical_value_in (one);
     const auto lining =
       mix_display (color, { .10f, .13f, .16f }, .54f * blend_weight[one]);
     const auto trim =
       mix_display (color, { .97f, .72f, .34f }, .60f * blend_weight[one]);
-    std::array<direction_t, count> normals;
-    for (int i = 0; i < count; ++i)
-      normals[i] = panel.normal (i, -m_sim->pose.forward);
-    // Two faces of the same woven panel. Fold the lining back around
-    // the perimeter to make the thickness of the bound edge visible.
+    const DisplayColor dye[] = { color, lining, trim, trim };
+
     dl.begin (render::Prim::Triangles);
-    const auto put = [&] (int i,
-                          int face,
-                          DisplayColor fabric,
-                          proportion_t toward = {},
-                          const direction_t* edge_normal = nullptr) {
-      const auto row = i / columns;
-      const auto column = i % columns;
-      const auto edge = row == rows - 1 || !column || column == columns - 1;
-      auto n = normals[i] * float (face);
-      const auto thickness = (edge ? .0045f : .002f) * u::m;
-      auto p = panel.points[i].x + along (n, thickness);
-      if (toward != proportion_t {}) {
-        const auto j = i + columns;
-        const auto m = normals[j] * float (face);
-        const auto t = toward.numerical_value_in (one);
-        p += (panel.points[j].x + along (m, .0045f * u::m) - p) * t;
-        n = unit (n + (m - n) * t, n);
+    for (int q = 0; q < Cut::quads; ++q) {
+      const auto* indices = cut.corners.data () + q * 6;
+      const auto paint = cut.dyes[q];
+      const bool seam = paint == Cut::binding;
+      direction_t edge {};
+      if (seam) {
+        const auto a = indices[0], b = indices[5];
+        edge = unit (cross (panel.points[b].x - panel.points[a].x,
+                            normals[a] + normals[b]),
+                     normals[a]);
       }
-      const auto depth = (.90f + .10f * row / (rows - 1)) * (1.f - .27f * wet);
-      dl.color (scale_display (fabric, depth * scale_factor[one]));
-      dl.normal (direction_value (edge_normal ? *edge_normal : n));
-      dl.vertex (m_sim->pose.root + quantity_cast<isq::position_vector> (p));
-    };
-    const auto bind = [&] (int a, int b) {
-      const auto outward = unit (
-        cross (panel.points[b].x - panel.points[a].x, normals[a] + normals[b]),
-        normals[a]);
-      put (a, 1, trim, {}, &outward);
-      put (a, -1, trim, {}, &outward);
-      put (b, -1, trim, {}, &outward);
-      put (a, 1, trim, {}, &outward);
-      put (b, -1, trim, {}, &outward);
-      put (b, 1, trim, {}, &outward);
-    };
-    for (int r = 0; r < rows - 1; ++r) {
-      for (int c = 0; c < columns - 1; ++c) {
-        const int a = r * columns + c, b = a + columns;
-        for (int side : { 1, -1 }) {
-          if (r == rows - 2) {
-            // Weave a narrow ochre stripe into the doubled hem.
-            // Subdivide the panel itself so the stripe cannot flicker.
-            proportion_t start {};
-            const auto band = [&] (proportion_t end, DisplayColor dye) {
-              if (side == -1)
-                dye = lining;
-              put (a, side, dye, start);
-              if (side == 1) {
-                put (a + 1, side, dye, start);
-                put (a, side, dye, end);
-                put (a, side, dye, end);
-                put (a + 1, side, dye, start);
-              } else {
-                put (a, side, dye, end);
-                put (a + 1, side, dye, start);
-                put (a + 1, side, dye, start);
-                put (a, side, dye, end);
-              }
-              put (a + 1, side, dye, end);
-              start = end;
-            };
-            band (.62f * proportion[one], color);
-            band (.74f * proportion[one], lining);
-            band (.84f * proportion[one], trim);
-            band (1.f * proportion[one], lining);
-            continue;
-          }
-          const int u = side == 1 ? a + 1 : b;
-          const int v = side == 1 ? b : a + 1;
-          const auto dye = side == 1 ? color : lining;
-          put (a, side, dye);
-          put (u, side, dye);
-          put (v, side, dye);
-          put (v, side, dye);
-          put (u, side, dye);
-          put (b + 1, side, dye);
-        }
-        if (!r)
-          bind (a, a + 1);
-        if (!c)
-          bind (b, a);
-        if (r == rows - 2)
-          bind (b + 1, b);
-        if (c == columns - 2)
-          bind (a + 1, b + 1);
+      for (int j = 0; j < 6; ++j) {
+        const auto i = indices[j];
+        const auto vertex = i % face_points;
+        const auto row = std::min (vertex / width, height - (seam ? 1 : 2));
+        const auto depth =
+          (.90f + .10f * row / (height - 1)) * (1.f - .27f * wet);
+        dl.color (scale_display (dye[paint], depth * scale_factor[one]));
+        dl.normal (seam              ? edge
+                   : i < face_points ? normals[vertex]
+                                     : -normals[vertex]);
+        dl.vertex (skin.root +
+                   quantity_cast<isq::position_vector> (skin.offsets[i]));
       }
     }
     dl.end ();
