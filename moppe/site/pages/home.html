@@ -1,0 +1,50 @@
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <h1>Moppe</h1>
+      <p>80 × 80 km of northern countryside.<br>A dirt bike with jump jets.</p>
+      <div class="actions">
+        <a class="play" href="play/">Play in browser <span>→</span></a>
+        <button id="watch"><svg width="16" height="16" viewBox="0 0 16 16"
+          fill="currentColor" aria-hidden="true"><path d="M2 0L16 8 2 16Z"/></svg>Watch trailer</button>
+      </div>
+    </div>
+  </section>
+  <dialog aria-label="Moppe trailer">
+    <form method="dialog"><button aria-label="Close trailer">×</button></form>
+    <video controls playsinline preload="none" src="trailer.mp4"
+      aria-label="Silent gameplay: sunrise, mushroom picking, a ride and a day in a hammock"></video>
+  </dialog>
+  <section class="wrap" id="screenshots">
+    <div class="row"><h2>Screenshots</h2>
+      <button aria-label="Previous screenshots">←</button>
+      <button aria-label="Next screenshots">→</button>
+    </div>
+    <div class="strip">
+      <a href="screenshots/jump.jpg"><img src="screenshots/jump.jpg" alt="Jump jets on the MX 17"></a>
+      <a href="screenshots/lift-bridge.jpg"><img src="screenshots/lift-bridge.jpg" alt="The Björkö ferry at the lift bridge"></a>
+      <a href="screenshots/flowers.jpg"><img src="screenshots/flowers.jpg" alt="Wildflowers in the autumn woods"></a>
+      <a href="screenshots/ripa.jpg"><img src="screenshots/ripa.jpg" alt="Ripa 440 in fresh snow"></a>
+      <a href="screenshots/train.jpg"><img loading="lazy" src="screenshots/train.jpg" alt="Sundköping Central"></a>
+      <a href="screenshots/skate.jpg"><img loading="lazy" src="screenshots/skate.jpg" alt="Skating on the lake"></a>
+      <a href="screenshots/river.jpg"><img loading="lazy" src="screenshots/river.jpg" alt="Downriver by moonlight"></a>
+      <a href="screenshots/camp.webp"><img loading="lazy" src="screenshots/camp.webp" alt="24 hours at camp"></a>
+    </div>
+  </section>
+  <section class="wrap">
+    <div class="row"><h2>Library</h2><a href="library.html">Browse all →</a></div>
+    <div class="features">
+      <a href="docs/light/README.html"><img loading="lazy" src="docs/light/gold.jpg" alt="">Look at What the Light Did Now</a>
+      <a href="docs/landscapes/README.html"><img loading="lazy" src="docs/landscapes/photos/01-35695254.jpg" alt="">Landscape references<small>Photograph by Tiia Monto · Credits and licence →</small></a>
+      <a href="library.html#ideas"><img loading="lazy" src="screenshots/map-detail.jpg" alt="">Ideas</a>
+    </div>
+  </section>
+  <section class="wrap" id="download">
+    <div class="row"><h2>Download</h2><a href="https://github.com/mbrock/moppe/releases/latest">Release notes ↗</a></div>
+    <div class="features">
+      <a href="https://github.com/mbrock/moppe/releases/latest/download/moppe-macos-arm64.zip">macOS ↓<small>Apple silicon · ZIP</small></a>
+      <a href="https://github.com/mbrock/moppe/releases/latest/download/moppe-windows-x86_64.zip">Windows ↓<small>x86-64 · ZIP</small></a>
+      <a href="https://github.com/mbrock/moppe/releases/latest/download/moppe-linux-x86_64.tar.gz">Linux &amp; Steam Deck ↓<small>x86-64 · TAR.GZ</small></a>
+    </div>
+  </section>
+</main>

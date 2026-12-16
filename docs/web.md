@@ -8,7 +8,7 @@ lowered to WGSL by luv-shaderc. Nothing in the game or its shaders is
 written again for the web.
 
 It is published at <https://moppe.swa.sh> and at
-<https://mbrock.github.io/moppe/>, both built from `master` as it moves
+<https://mbrock.github.io/moppe/play/>, both built from `master` as it moves
 (below).
 
 ## Build and run
@@ -230,8 +230,8 @@ in the checkout builds and publishes at once.
 
 **GitHub Pages.** `.github/workflows/pages.yml` does the same on GitHub's
 runners at each push to master: Nix for luv-shaderc and the land's
-compiler, a pinned emsdk, `make web`, and the six files as the site, the
-page as `index.html`. The baked land is kept between runs until the
+compiler, a pinned emsdk, `make web`, and the six files under `play/`
+on [the website](site.md). The baked land is kept between runs until the
 terrain's code changes, and handed to `make web` as `WEB_LAND`, which
 skips the baker. A run from nothing takes five minutes.
 

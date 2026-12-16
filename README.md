@@ -3,7 +3,8 @@
 Moppe is an open-world game I play with my kids. You get 80 × 80 km of
 northern countryside to explore and a dirt bike with jump jets.
 
-**[Play in your browser](https://mbrock.github.io/moppe/)** (WebGPU) ·
+**[Website](https://mbrock.github.io/moppe/)** ·
+**[Play in your browser](https://mbrock.github.io/moppe/play/)** (WebGPU) ·
 **[Download for macOS, Linux, Steam Deck or Windows](https://github.com/mbrock/moppe/releases)**
 
 ![Sunrise through the birches at the water’s edge](screenshots/sunrise.jpg)
