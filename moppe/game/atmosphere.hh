@@ -16,7 +16,7 @@ namespace moppe::game {
   struct Soundscape {
     proportion_t wind {}, canopy {}, wind_shadow {}, river_shadow {}, birds {};
     Sound river, horn, diesel, sizzle;
-    proportion_t throttle {}, downshift {};
+    proportion_t farewell {}, throttle {}, downshift {};
   };
 
   class Atmosphere final : public platform::Audio {

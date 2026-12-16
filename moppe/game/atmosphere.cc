@@ -54,6 +54,7 @@ namespace moppe::game {
       // Strongest audible cue wins. Stacking them mustn't mute the forest.
       const auto cue = std::max (
         { target.horn.gain,
+          target.farewell,
           target.sizzle.gain,
           target.diesel.gain * target.downshift.numerical_value_in (one) });
       follow (m_duck, cue, cue > m_duck ? attack : release);

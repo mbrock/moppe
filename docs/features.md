@@ -47,7 +47,8 @@ build, test, and change the code; read this when working on a feature.
   it. Riders sit mid-bench at the end she was heading for when they
   boarded and step off over her gate onto the end of the jetty. A skipper
   and a local ride with her within 160 m. When you stay ashore, the local
-  waves back towards the jetty after the horn. `MOPPE_DEMO=farewell`
+  waves back towards the jetty after the horn. Nearby, the wind and river
+  stay softer until the local lowers their hand. `MOPPE_DEMO=farewell`
   frames the bench half a second before the wave on the same seed.
   She rides the swell, squats
   under way, and trails a wake. Beyond 450 m she is a dozen boxes.

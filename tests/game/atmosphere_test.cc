@@ -24,6 +24,10 @@ namespace moppe::test {
     const auto under = river_power ();
     MOPPE_CHECK (under > magnitude_t {} && under < open * .2f);
     scene.horn.gain = {};
+    scene.farewell = .65f * proportion[one];
+    const auto wave = river_power ();
+    MOPPE_CHECK (wave > under && wave < open * .5);
+    scene.farewell = {};
     MOPPE_CHECK (river_power () > open * .5);
     scene.river_shadow = 1.f * proportion[one];
     MOPPE_CHECK (river_power () < open * .15);
