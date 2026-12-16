@@ -351,7 +351,7 @@ def share(source, layout, frames, mb):
   return target
 
 
-def assemble(work, videos, layout, shots, options, brand):
+def assemble(work, videos, layout, shots, options, brand, caption=None):
   # Feed one decoder at a time into a single encoder. No intermediate
   # generation loss and no need to have every HD source open at once.
   _, w, h = SIZES[layout]
@@ -365,10 +365,18 @@ def assemble(work, videos, layout, shots, options, brand):
     start = seconds - min(3.2, shots[-1][2] / FPS)
     size = int(min(w * .208, h * .168))
     filters.append(
-      "drawtext=fontfile=fonts/Geomini-SemiBold.ttf:text=moppe:"
+      "drawtext=fontfile=title.ttf:text=moppe:"
       f"fontsize={size}:fontcolor=0xfff4da:x=(w-text_w)/2:"
-      "y=(h-text_h)/2:shadowcolor=0x071720@0.52:shadowy=3:"
+      f"y=(h-text_h)/2-{int(size*.29) if caption else 0}:"
+      "shadowcolor=0x071720@0.52:shadowy=3:"
       f"alpha='clip((t-{start})/0.55,0,1)'")
+    if caption:
+      filters.append(
+        "drawtext=fontfile=title.ttf:textfile=title.txt:expansion=none:"
+        f"fontsize={round(size*.184)}:fontcolor=0xffe6b2:x=(w-text_w)/2:"
+        f"y=(h-text_h)/2+{round(size*.4)}:"
+        "shadowcolor=0x071720@0.72:shadowy=3:"
+        f"alpha='clip((t-{start+.3})/0.55,0,1)'")
   filters.append(f"fade=out:st={max(0, seconds - .66)}:d=0.63")
   # On FFmpeg 8 the encoder can inherit unspecified primaries and
   # transfer from the incoming raw frames despite the stream options.
@@ -394,8 +402,16 @@ def assemble(work, videos, layout, shots, options, brand):
              *soundtrack(seconds, picture)]
   with tempfile.TemporaryDirectory(dir=work) as tmp:
     new = Path(tmp) / output.name
-    with subprocess.Popen([*encoder, new], stdin=subprocess.PIPE,
-                          cwd=ROOT) as writer:
+    if brand:
+      # No names or arbitrary paths in the filter language.
+      shutil.copyfile(ROOT / "fonts/Geomini-SemiBold.ttf",
+                      Path(tmp) / "title.ttf")
+      if caption:
+        words = caption.upper().split()
+        line = "    ".join("\u202f".join(word) for word in words)
+        (Path(tmp) / "title.txt").write_text(line, encoding="utf-8")
+    with subprocess.Popen([*encoder, new.resolve()], stdin=subprocess.PIPE,
+                          cwd=tmp) as writer:
       for name, first, count, stride in shots:
         # tools/record converts RGB with libswscale's default 601 matrix.
         # Convert the actual samples when tagging the delivery as HD.
@@ -526,7 +542,10 @@ def main():
           length = frames(book["take"][name]["seconds"])
           strip(path, layout, range(0, length, max(1, length // 24)))
       continue
-    assemble(work, videos, layout, shots, opt, book.get("brand", False))
+    cut = book["cut"][opt.cut]
+    caption = cut.get("title") if cut.get("end_title") else None
+    assemble(work, videos, layout, shots, opt, book.get("brand", False),
+             caption)
     if opt.sheet:
       strip(work / f"{opt.cut}-{layout}.mp4", layout, samples)
 

@@ -124,7 +124,8 @@ class ReelTest(unittest.TestCase):
                      check=True)
       opt = SimpleNamespace(audio=None, cut="trip", draft=True, titles=None)
       reel["assemble"](work, {"sign": source}, "tall",
-                       timeline(self.book, "trip"), opt, True)
+                       timeline(self.book, "trip"), opt, True,
+                       "På väg 100%")
       film = work / "trip-tall.mp4"
 
       def picture():
