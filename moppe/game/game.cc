@@ -1306,6 +1306,28 @@ namespace moppe {
         }
       }
       const char* demo = moppe::environment ("MOPPE_DEMO");
+      if (demo && std::string_view (demo) == "farewell" &&
+          !m_places.lift.ferry ().empty ()) {
+        scene = FrameSceneMode::Cinematic;
+        const auto boat =
+          *m_places.lift.ferry ().bus_at (0, rail_frame_time ());
+        const auto up = unit_direction (Vec3 (0, 1, 0));
+        const auto side = unit_direction (
+          cross (direction_value (up), direction_value (boat.forward)));
+        const position_t target =
+          boat.position + quantity_cast<isq::position_vector> (
+                            along (up, 2.1f * u::m) -
+                            along (boat.forward, z_of (ferry_rider_seat ())));
+        camera.position =
+          target + quantity_cast<isq::position_vector> (
+                     along (side, .8f * u::m) + along (up, .32f * u::m) -
+                     along (boat.forward, 2.1f * u::m));
+        camera.forward = direction_of (
+          quantity_cast<isq::displacement> (target - camera.position));
+        camera.view = Mat4::look_at (position_value (camera.position),
+                                     position_value (target),
+                                     direction_value (up));
+      }
       if (demo && std::string_view (demo) == "lift_bridge" &&
           m_places.lift.active ()) {
         scene = FrameSceneMode::Cinematic;

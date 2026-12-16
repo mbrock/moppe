@@ -88,9 +88,14 @@ namespace moppe::game {
     const auto& ferry = m_places.lift.ferry ();
     // The first two seconds under way, in either direction. Looking back
     // on the timetable also works after a checkpoint or a wait at the dock.
-    if (const auto boat = ferry.bus_at (0, now);
-        boat && !boat->at_stop && ferry.bus_at (0, now - 2.0 * u::s)->at_stop)
-      scene.horn = source (boat->position, 940.f * u::m);
+    if (const auto boat = ferry.bus_at (0, now); boat && !boat->at_stop) {
+      if (ferry.bus_at (0, now - 2.0 * u::s)->at_stop)
+        scene.horn = source (boat->position, 940.f * u::m);
+      // Hold a little of the hush after the horn, within sight of the bench.
+      const bool aboard = logic ().m_doing == Doing::on_the_ferry ();
+      if (ferry.ferry_wave (now, aboard) > proportion_t {})
+        scene.farewell = .65f * source (boat->position, 160.f * u::m).gain;
+    }
 
     for (std::size_t i = 0; i < m_places.bus.buses (); ++i) {
       const auto bus = *m_places.bus.bus_at (i, now);

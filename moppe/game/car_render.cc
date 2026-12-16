@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace moppe::game {
   namespace {
@@ -20,8 +21,10 @@ namespace moppe::game {
     // at the pedals, the passenger with hands on their knees. Solve in
     // cabin space. At 70 km even the width of a finger is only a couple
     // of float steps, so turning a corner would shake the hands loose.
-    AvatarSkeleton
-    seated (const CarPose& car, const CarModel& model, bool driving) {
+    AvatarSkeleton seated (const CarPose& car,
+                           const CarModel& model,
+                           bool driving,
+                           proportion_t wave = {}) {
       // The hips above the seat and the
       // ankles above the pedals; the passenger's hands, on their knees,
       // aside, ahead of, and above the hips.
@@ -102,6 +105,22 @@ namespace moppe::game {
           direction_value (facing) * model.knee_ahead.numerical_value_in (one) +
           direction_value (left) * (side * out).numerical_value_in (one);
       }
+      if (wave > proportion_t {}) {
+        // Raise the right hand beside the head, sweep twice, then settle
+        // it back on the knee. Keep the elbow outside the torso.
+        const auto t = wave.numerical_value_in (one);
+        const auto edge = std::min (1.f, 5.f * std::min (t, 1.f - t));
+        const auto lift = edge * edge * (3.f - 2.f * edge);
+        const auto sweep = std::sin (4.f * std::numbers::pi_v<float> * t);
+        const auto raised =
+          held_shoulder (hold, 0) +
+          quantity_cast<isq::position_vector> (
+            along (left, (-.22f + .12f * sweep) * u::m) +
+            along (up, .29f * u::m) + along (facing, .18f * u::m));
+        hold.wrist[0] +=
+          quantity_cast<isq::position_vector> ((raised - hold.wrist[0]) * lift);
+        hold.relax[0] *= 1.f - lift;
+      }
       return pose_holding (hold);
     }
 
@@ -119,14 +138,15 @@ namespace moppe::game {
                            const CarModel& model,
                            Outfit outfit,
                            const AvatarCustomization* avatar,
-                           bool headless) {
+                           bool headless,
+                           proportion_t wave) {
     const Mat4 frame = car_frame (car);
     const figure::ScopedAvatar avatar_guard (avatar);
     const figure::ScopedHeadless head_guard (headless);
     dl.push ();
     dl.translate (car.position);
     dl.mult (frame);
-    figure::draw (dl, seated (car, model, false), outfit);
+    figure::draw (dl, seated (car, model, false, wave), outfit);
     dl.pop ();
   }
 

@@ -124,6 +124,9 @@ namespace moppe::game {
                              play_time_t passage,
                              duration_t interval);
 
+    // Progress through the local's farewell. The player takes their seat.
+    proportion_t ferry_wave (play_time_t now, bool player_aboard) const;
+
     bool empty () const noexcept {
       return m_along.size () < 2;
     }
