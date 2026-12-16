@@ -262,9 +262,16 @@ namespace moppe {
         const auto turn =
           seated *
           std::tanh (2.4f * radians_value (vehicle.fork) + 1.35f * bank);
-        const auto breath = libm::sin (time * (1.87f * u::rad / u::s));
+        // Quiet the stray glance, never the look through the turn. Leave
+        // the wheelie balance pose in charge as the rider leans back.
+        constexpr radians_t tuck = .30f * u::rad;
+        constexpr radians_t chin_drop = .14f * u::rad;
+        const proportion_t guard = vehicle.rider_tension * seated;
+        const auto breath = libm::sin (time * (1.87f * u::rad / u::s)) *
+                            (1.f - .75f * guard.numerical_value_in (one));
         const auto glance = libm::sin (time * (.91f * u::rad / u::s)) *
-                            libm::cos (time * (.42f * u::rad / u::s));
+                            libm::cos (time * (.42f * u::rad / u::s)) *
+                            (1.f - guard.numerical_value_in (one));
         const auto twist = .28f * turn * u::rad;
         const auto upright = normalized (up_vec + right_vec * (.34f * bank));
         const auto across = cross (upright, facing_vec);
@@ -307,7 +314,8 @@ namespace moppe {
                                 displacement_value (along (up, rise)) -
                                 displacement_value (along (facing, slide)));
         const auto look = (.54f * turn + .071f * glance * seated) * u::rad;
-        const auto dip = gaze_down + .023f * breath * seated * u::rad;
+        const auto dip = gaze_down + .023f * breath * seated * u::rad +
+                         radians_t (chin_drop * guard);
         hold.head_up = normalized (up_vec + right_vec * (.71f * bank));
         const auto horizon = cross (hold.head_up, facing_vec);
         const auto target =
@@ -329,10 +337,11 @@ namespace moppe {
         hold.instep = unit_direction (up_vec);
 
         const auto crouch =
+          radians_t (tuck * guard) +
           ((.38f + .024f * breath) * seated + .13f * turn * turn +
            .26f * lift.numerical_value_in (one) +
            .19f * seated * impact.numerical_value_in (one)) *
-          u::rad;
+            u::rad;
         hold_handlebars (hold,
                          grip,
                          crouch +
@@ -342,9 +351,11 @@ namespace moppe {
           // Lift the outside elbow, tuck the knee against the tank,
           // and open the inside leg. Hands and boots stay planted.
           const auto outside = turn * side;
-          hold.elbow_pole[i] = right_vec * side +
-                               up_vec * (-.34f + .38f * outside) -
-                               facing_vec * .53f;
+          hold.elbow_pole[i] =
+            right_vec * side +
+            up_vec *
+              (-.34f + .38f * outside - .85f * guard.numerical_value_in (one)) -
+            facing_vec * .53f;
           hold.ankle[i] =
             position (position_value (peg[i]) +
                       displacement_value (along (up, ankle_rise)) -

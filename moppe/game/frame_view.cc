@@ -186,6 +186,7 @@ namespace moppe::game {
       .boost_drive = vehicle.boost_drive (),
       .crank = vehicle.crank (),
       .rider_lean = vehicle.rider_lean (),
+      .rider_tension = vehicle.rider_tension (),
     };
   }
 

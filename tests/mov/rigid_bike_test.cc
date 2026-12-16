@@ -155,6 +155,15 @@ MOPPE_TEST (rigid_bike_turns_and_leans_into_the_turn) {
   // Leaning into a right turn tips the top of the bike to the right.
   const Vec3 right = cross (direction_value (bike.forward ()), Vec3 (0, 1, 0));
   MOPPE_CHECK (dot (direction_value (bike.up ()), right) > 0.05f);
+  const auto held = bike.rider_tension ();
+  MOPPE_CHECK (held > .2f * proportion[one]);
+  bike.set_yaw (0 * u::deg);
+  for (int i = 0; i < 30; ++i)
+    bike.update (tick);
+  MOPPE_CHECK (bike.rider_tension () > held * .5f);
+  for (int i = 0; i < 240; ++i)
+    bike.update (tick);
+  MOPPE_CHECK (bike.rider_tension () < .05f * proportion[one]);
 }
 
 MOPPE_TEST (rigid_bike_is_stopped_by_a_trunk) {

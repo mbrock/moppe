@@ -66,6 +66,8 @@ namespace moppe {
       newtons_t rear_load {};
       // The lean the rider is holding the bike to, positive right.
       radians_t lean {};
+      // The rider can stay braced after straightening up. Pose only.
+      proportion_t rider_tension {};
       // How far the rear tyre has broken loose under the locked rear
       // brake, 0 rolling to 1 sliding.
       proportion_t skid {};
@@ -491,6 +493,7 @@ namespace moppe {
       // The rider's weight back from where they sit, as a share of
       // wheelie_lean: 1 leaning right back, negative forward.
       control_signal_t rider_lean () const;
+      proportion_t rider_tension () const;
       // The chassis' pitch above the ground under it, nose up.
       radians_t pitch () const;
       // On the back wheel alone, the front up off the ground.
