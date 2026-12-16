@@ -737,8 +737,7 @@
                               foliage branch i4-alt i5)))
     (set-output bark (if is-card
                          (swizzle v2 :xy)
-                         (vec2 (* (swizzle v2 :x) r-scale)
-                               (* y-frac height))))
+                         (vec2 (swizzle i5 :w) (* y-frac height))))
     (set-output crown-height (swizzle v1 :w))
     (set-output kind (vec3 (if is-card 2.0 (if foliage 1.0 0.0))
                            (if (or (= tree-kind (uint 1))
@@ -749,73 +748,6 @@
     (set-output here here-clip)
     (set-output then (* previous-view-proj (vec4 prev-rel 1.0)))
     (set-output local-pos local)))
-
-;;; Bark: multi-scale value noise + analytic gradient for 3D bump relief --
-;;; deep rugged vertical fissures and scaly plates on spruce/pine and lower
-;;; birch bases, crisp papery horizontal lenticels and peeling strips on pale
-;;; silver birch trunks.  Returns vec3(albedo-shade, dh/d-horiz, dh/d-vert).
-(define-shader-function bark-detail (bark furrowed pine base-fissure)
-  (let* ((rough (max furrowed base-fissure))
-         (fine-g (value-noise-gradient (vec2 (* (swizzle bark :x) 24.0)
-                                             (* (swizzle bark :y) 4.2))))
-         (fine (swizzle fine-g :x))
-         (deep-pack
-           (only-where (> rough 0.01) (vec3 1.0 0.0 0.0)
-             (let* ((furrow-g (value-noise-gradient
-                               (vec2 (* (swizzle bark :x) 11.0)
-                                     (* (swizzle bark :y) 1.05))))
-                    (plate-g (value-noise-gradient
-                              (vec2 (* (swizzle bark :x) 3.8)
-                                    (* (swizzle bark :y) 0.42))))
-                    (furrows (swizzle furrow-g :x))
-                    (plates (swizzle plate-g :x))
-                    ;; Deep rough vertical fissures shared by conifers & dark
-                    ;; birch base.
-                    (deep-shade (* (+ 0.50 (* 0.52 furrows))
-                                   (+ 0.78 (* 0.34 plates))
-                                   (+ 0.90 (* 0.16 fine))))
-                    (deep-dx (+ (* (swizzle furrow-g :y) 0.82)
-                                (* (swizzle plate-g :y) 0.40)
-                                (* (swizzle fine-g :y) 0.22)))
-                    (deep-dy (+ (* (swizzle furrow-g :z) 0.30)
-                                (* (swizzle plate-g :z) 0.38)
-                                (* (swizzle fine-g :z) 0.16)))
-                    ;; Scots pine upper bark breaks into warmer scaly plates.
-                    (pine-upper (* pine (smoothstep 2.8 7.0 (swizzle bark :y))))
-                    (conifer-shade (mix deep-shade
-                                        (* (+ 0.72 (* 0.34 plates))
-                                           (+ 0.86 (* 0.22 furrows)))
-                                        (* pine-upper 0.55))))
-               (vec3 (mix deep-shade conifer-shade furrowed)
-                     deep-dx deep-dy))))
-         (birch-pack
-           (only-where (< rough 0.99) (vec3 1.0 0.0 0.0)
-             (let* ((lent-g (value-noise-gradient
-                             (vec2 (* (swizzle bark :x) 2.2)
-                                   (* (swizzle bark :y) 24.0))))
-                    (lent-fine (value-noise
-                                (vec2 (* (swizzle bark :x) 5.8)
-                                      (* (swizzle bark :y) 48.0))))
-                    (lenticel (max (smoothstep 0.72 0.86 (swizzle lent-g :x))
-                                   (* 0.65 (smoothstep 0.76 0.90 lent-fine))))
-                    (peel (smoothstep 0.52 0.76
-                                      (value-noise
-                                       (vec2 (* (swizzle bark :x) 1.6)
-                                             (* (swizzle bark :y) 10.5)))))
-                    (scar (* (smoothstep 0.82 0.93
-                                         (value-noise
-                                          (vec2 (* (swizzle bark :x) 2.6)
-                                                (* (swizzle bark :y) 2.1))))
-                             (smoothstep 0.35 0.70 lent-fine)))
-                    (birch-upper (* (- 1.0 (* 0.76 (max lenticel (* 0.88 scar))))
-                                    (- 1.0 (* 0.08 peel))
-                                    (+ 0.91 (* 0.09 fine))))
-                    (birch-dx (+ (* (swizzle lent-g :y) 0.14)
-                                 (* (swizzle fine-g :y) 0.12)))
-                    (birch-dy (+ (* (swizzle lent-g :z) 0.34)
-                                 (* (swizzle fine-g :z) 0.16))))
-               (vec3 birch-upper birch-dx birch-dy)))))
-    (mix birch-pack deep-pack rough)))
 
 ;;; Weathering across the root collar in metres from the trunk. Blend
 ;;; slices of grain up the stem, including the vertical derivative. A
@@ -831,13 +763,54 @@
          (dy (* (- (swizzle b :x) (swizzle a :x)) 6.0 f (- 1.0 f))))
     (vec4 (swizzle sample :y) dy (swizzle sample :z) (swizzle sample :x))))
 
-(define-shader-function root-crust (p)
+;;; Across the grain and up the tree need different frequencies. A
+;;; birch peels in thin sheets punctured by short horizontal slits.
+;;; Spruce is ridged from the ground up. Split that bark into smaller
+;;; scales high on a pine. Return a local slope and a lighting factor.
+(define-shader-function bark-relief (p furrowed pine foot young)
   (let* ((xz (swizzle p :xz))
          (y (swizzle p :y))
-         (grain (grain-slice (* xz 16.0) (* y 4.8)))
-         (chips (grain-slice (* xz 39.0) (* y 30.0))))
-    (+ (* grain (vec4 0.86 0.26 0.86 0.62))
-       (* chips (vec4 0.61 0.47 0.61 0.38)))))
+         (curl (grain-slice (* xz 9.0) (* y 2.8)))
+         (grain (- (swizzle curl :w) 0.5))
+         (rough (max furrowed (smoothstep 0.08 0.74 (+ young (* 0.60 grain)))))
+         (peeled (- 1.0 rough))
+         (fine (- 1.0 (smoothstep 0.004 0.026 foot)))
+         (near (- 1.0 (smoothstep 0.002 0.011 foot)))
+         ;; Break the streaks where a plate turns or a strip has torn.
+         (warp (+ xz (* (vec2 0.025 0.016) grain)))
+         (height (+ y (* 0.029 grain)))
+         (knots (grain-slice (* warp 13.0) (* height 7.6)))
+         (split (only-where (> rough 0.001) (vec4 0.0 0.0 0.0 0.5)
+                  (grain-slice (* warp 38.0) (* height (+ 3.2 (* 7.6 pine))))))
+         (fissure (- 1.0 (smoothstep 0.17 0.36
+                              (+ (swizzle split :w) (* 0.23 grain)))))
+         (paper (only-where (> peeled 0.001) (vec4 0.0 0.0 0.0 0.5)
+                  (grain-slice (* warp 10.2) (* height 42.0))))
+         (fleck (only-where (> fine 0.001) (vec4 0.0 0.0 0.0 0.5)
+                  (grain-slice (* xz 58.0) (* y 54.0))))
+         (speck (* (- (swizzle fleck :w) 0.5) fine))
+         (line (only-where (> near 0.001) (vec4 0.0 0.0 0.0 0.5)
+                 (grain-slice (* xz (mix 21.0 106.0 rough))
+                              (* height (mix 123.0 24.0 rough)))))
+         (torn (* near (smoothstep 0.68 0.83 (+ (swizzle line :w)
+                                                (* 0.28 speck)))))
+         (nick (smoothstep 0.676 0.816 (+ (swizzle paper :w) (* 0.18 speck))))
+         (spot (smoothstep 0.761 0.884 (+ (swizzle knots :w) (* 0.43 speck))))
+         (scar (max (max nick spot) (* 0.92 torn)))
+         (white (* (- 1.0 (* 0.806 scar)) (+ 0.97 (* 0.23 grain))))
+         (dark (* (+ 0.94 (* 0.64 grain)) (- 1.0 (* 0.62 fissure))
+                  (+ 0.78 (* 0.41 (swizzle knots :w)))))
+         (shade (* (mix white dark rough)
+                   (clamp (+ 1.0 (* 0.85 speck)
+                             (* near 0.50 (- (swizzle line :w) 0.5)))
+                          0.46 1.53)))
+         (slope (+ (* (swizzle curl :xyz) (vec3 0.24 0.060 0.24))
+                   (* (swizzle knots :xyz) (vec3 0.12 0.08 0.12))
+                   (* (swizzle split :xyz) (vec3 0.57 0.09 0.57) rough)
+                   (* (swizzle paper :xyz) (vec3 0.08 0.29 0.08) peeled)
+                   (* (swizzle fleck :xyz) (* 0.16 fine))
+                   (* (swizzle line :xyz) (* 0.18 near)))))
+    (vec4 slope shade)))
 
 ;;; Wood only. It follows the same fade as the cards attached to it.
 (define-shader forest-wood-fragment
@@ -863,7 +836,11 @@
                  (horizon-b :texture-2d :binding 12)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((lod-fade (swizzle kind :z)))
+  (let* ((lod-fade (swizzle kind :z))
+         ;; Take derivatives before discarding either LOD partner.
+         (dx (derivative-x local-pos))
+         (dy (derivative-y local-pos))
+         (foot (sqrt (max (dot dx dx) (dot dy dy)))))
     (when (> lod-fade 0.001)
       (let* ((px (floor (swizzle fragment :xy)))
              (dither (temporal-ign px temporal)))
@@ -879,28 +856,17 @@
          (light (swizzle sun-direction :xyz))
          (ao crown-height)
          (base (- 1.0 (smoothstep -0.1 1.75 (swizzle bark :y))))
-         (bark-fade (- 1.0 (smoothstep 6.0 60.0 dist)))
-         (bd (only-where (> bark-fade 0.01) (vec3 1.0 0.0 0.0)
-               (bark-detail bark furrowed is-pine
-                            (* base (- 1.0 furrowed)))))
-         (bark-bump
-           (only-where (> bark-fade 0.01) (vec3 0.0 0.0 0.0)
-             (let* ((bark-axis (if (< (abs (swizzle n-macro :y)) 0.94)
-                                   (vec3 0.0 1.0 0.0)
-                                   (vec3 1.0 0.0 0.0)))
-                    (bark-t (normalize (cross3 bark-axis n-macro)))
-                    (bark-b (cross3 n-macro bark-t)))
-               (* (+ (* bark-t (swizzle bd :y))
-                     (* bark-b (swizzle bd :z)))
-                  (* 0.56 bark-fade)))))
-         (detail (* (- 1.0 (smoothstep 2.4 15.0 dist))
-                    (- 1.0 (smoothstep 1.0 2.3 (swizzle bark :y)))))
-         (crust (only-where (> detail 0.001) (vec4 0.0 0.0 0.0 0.5)
-                  (root-crust local-pos)))
-         (plates (* (- (swizzle crust :w) 0.5) detail))
-         (roughness (swizzle crust :xyz))
+         (bark-fade (* (- 1.0 (smoothstep 0.019 0.085 foot))
+                       (- 1.0 (smoothstep 9.0 45.0 dist))))
+         (relief-grain
+           (only-where (> bark-fade 0.001) (vec4 0.0 0.0 0.0 1.0)
+             (let* ((offset (* (vec3 6.4 3.8 8.6) (swizzle bark :x)))
+                    (scales (* is-pine (smoothstep 2.8 7.0 (swizzle bark :y)))))
+               (bark-relief (+ local-pos offset) furrowed scales foot base))))
+         (plates (* (- (swizzle relief-grain :w) 0.84) bark-fade))
+         (roughness (swizzle relief-grain :xyz))
          (bump (- roughness (* n-macro (dot roughness n-macro))))
-         (n (normalize (- (+ n-macro bark-bump) (* bump (* detail 0.30)))))
+         (n (normalize (- n-macro (* bump bark-fade))))
          (moss-side (clamp (+ 0.55 (* -0.45 (dot n-macro light))) 0.0 1.0))
          (root-zone (- 1.0 (smoothstep -0.05 0.90 (swizzle bark :y))))
          (root-top (smoothstep 0.05 0.62 (swizzle n-macro :y)))
@@ -910,9 +876,12 @@
                        (smoothstep 0.33 0.64
                          (+ (value-noise (* (swizzle world-position :xz) 2.4))
                             (* 1.18 plates)))))
-         (moss-grain (only-where need-moss 1.0
-                       (+ 0.68 (* 0.64 (value-noise
-                                        (* (swizzle local-pos :xz) 36.0))))))
+         (freckle (only-where (and (> bark-fade 0.001) (< foot 0.024))
+                     0.5
+                     (swizzle (grain-slice (* (swizzle local-pos :xz) 72.0)
+                                            (* (swizzle local-pos :y) 62.0))
+                              :w)))
+         (moss-grain (+ 0.58 (* 0.84 freckle)))
          (trunk-moss (* furrowed base (+ 0.45 (* 0.55 moss-side))))
          (root-moss (* root-zone
                        (max (* root-top 0.96) (* 0.48 moss-side))
@@ -920,20 +889,29 @@
          (moss-amt (clamp (max (* 0.74 trunk-moss) (* 0.90 root-moss))
                           0.0 0.92))
          (birch-base (* (- 1.0 furrowed)
-                        (smoothstep 0.18 0.95
-                          (- (max base root-zone) (* 0.78 plates)))))
+                        (smoothstep 0.16 0.93
+                          (- (max base root-zone)
+                             (* 0.56 plates (smoothstep 0.0 0.43 base))
+                             (* 0.34 (- freckle 0.5))))))
          (soil-contact (- 1.0 (smoothstep -0.05 0.22 (swizzle bark :y))))
          (root-skirt (- 1.0 (smoothstep -0.04 0.72 (swizzle bark :y))))
          (moss-col (* (mix (srgb (vec3 0.30 0.36 0.17))
                            (srgb (vec3 0.58 0.65 0.23))
                            (* root-top moss-patch))
                       moss-grain))
-         (rooted (mix (mix albedo (srgb (vec3 0.29 0.25 0.21))
-                           (* 0.90 birch-base))
-                      moss-col moss-amt))
+         ;; Small patches of pale grey-green lichen break up the
+         ;; weather side of rough plates, well above the root moss.
+         (lichen (* (max birch-base furrowed) bark-fade
+                    (- 1.0 (smoothstep 0.009 0.024 foot))
+                    (smoothstep 0.696 0.84 (+ freckle (* 0.31 plates)))))
+         (peeled (mix albedo (srgb (vec3 0.318 0.277 0.236))
+                      (* 0.89 birch-base)))
+         (weathered (mix peeled (srgb (vec3 0.70 0.71 0.52)) (* 0.53 lichen)))
+         (rooted (mix weathered moss-col moss-amt))
          (earth (mix rooted (srgb (vec3 0.12 0.10 0.07)) (* 0.42 soil-contact)))
-         (surface (* earth (mix (swizzle bd :x) 1.0 (* moss-amt 0.50))
-                     (clamp (+ 1.0 (* 0.92 plates)) 0.44 1.65)
+         (surface (* earth
+                     (mix 1.0 (swizzle relief-grain :w)
+                          (* bark-fade (- 1.0 (* 0.67 moss-amt))))
                      (mix 1.0 0.67 (max (* base base 0.75)
                                         (max (* soil-contact 0.92)
                                              (* root-skirt (- 1.0 root-top)
