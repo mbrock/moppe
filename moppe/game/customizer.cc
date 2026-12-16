@@ -589,6 +589,7 @@ namespace moppe::game {
   }
 
   void CustomizerScreen::stage_preview (FrameView& frame) const noexcept {
+    frame.actors.preview_time = m_preview_time;
     if (!frame.actors.walker)
       return;
     frame.actors.walker->adjusting_pack =

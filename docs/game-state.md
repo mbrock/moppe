@@ -9,11 +9,9 @@ graphics settings.
 `game::GeneratedWorld` now owns the stable renderer-free terrain, surface,
 water, and analysis artifacts outside that checkpoint; its construction and
 borrowing rules are documented in [Generated worlds](generated-world.md).
-World construction is single-flight: a worker completes an owned candidate,
-then one main-thread activation transitions the world/session pair while
-preserving terrain-borrow ordering. The loading screen observes status text,
-not candidate terrain, so neither it nor `GameState` owns an in-progress
-world.
+The worker completes an owned candidate. The loading screen can borrow
+immutable survey images while it works. Activation on the main thread
+replaces the world and session together, releasing terrain borrows first.
 
 `game::GameSession` is the concrete owner of running gameplay state. It owns
 `game::GameLogicState` (the clock, weather and camera effects, player mode and
@@ -47,8 +45,14 @@ and steps the animals and hens and lays the eggs. The operation applies the
 `InputFrame`, advances actors and effects, updates score, camera, and FOV,
 and reports the small set of application-side effects it cannot realize
 itself.
-`MoppeGame::tick_simulation` selects live, recorded, scripted, or autopilot
-input, continues the global clock and weather, takes the other player's
+The [play director](../moppe/game/play_director.cc) selects a scene
+and a source of input from a snapshot of live conditions. The same
+selection drives the shot and pointer. The walker resolves movement
+with another NXT game. Every movement decision starts from the measured
+contact, controls and saved walker state. A restored session needs no
+coroutine stack in its checkpoint.
+
+[`MoppeGame::tick_simulation`](../moppe/game/game_step.cc) applies the plan, continues the global clock and weather, takes the other player's
 seat when riding along (`Companionship::ride_along`, from their snapshots), keeps
 the buses' clock with theirs (`Companionship::keep_time`), brings the
 mushrooms on the ground in line with the basket, then delegates ordinary

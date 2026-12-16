@@ -54,6 +54,7 @@ namespace moppe {
         return;
       }
 
+      const auto selected = play_plan ();
       const aspect_ratio_t aspect =
         (static_cast<float> (r.width_pts ()) / std::max (1, r.height_pts ())) *
         aspect_ratio[one];
@@ -68,7 +69,7 @@ namespace moppe {
         m_places.light_barn (frame);
         m_wildfire.light_scene (frame, frame.lighting.time, places_period ());
       }
-      if (m_customizer.open ())
+      if (selected.scene == PlayScene::customizer)
         m_customizer.stage_preview (frame);
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
@@ -81,7 +82,7 @@ namespace moppe {
       if (!on_moon) {
         // The rescue camera can stream while the script drives. Returning
         // control still primes the player's ground and nearby obstacles.
-        const bool prime = teleport_cut && !m_rescue_cutscene.active ();
+        const bool prime = teleport_cut && selected.scene != PlayScene::rescue;
         if (m_fine_terrain) {
           MOPPE_PROFILE_ZONE ("stream.fine_and_sites");
           if (prime) {
@@ -136,17 +137,14 @@ namespace moppe {
                                 seconds (static_cast<float> (
                                   seconds_into_play (logic ().m_total_time))),
                                 m_sky.sky ().sun_height,
-                                m_opening.active ());
+                                selected.scene == PlayScene::opening);
       m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
-      if (m_letters.filming () && frame.depth_of_field.max_blur > points_t {} &&
-          !m_studio.camera_active ()) {
+      if (selected.scene == PlayScene::letter &&
+          frame.depth_of_field.max_blur > points_t {}) {
         params.sight_depth = std::max (
           meters_t {}, frame.depth_of_field.focus_distance - .18f * u::m);
-      } else if (point_view () && !m_opening.active () &&
-                 !m_way_back.active () && !m_customizer.open () &&
-                 !m_studio.camera_active () && !m_rescue_cutscene.active () &&
-                 !m_air_mail) {
+      } else if (selected.scene == PlayScene::point) {
         const auto depth = [&] (position_t at) {
           return dot (position_value (at) -
                         position_value (frame.camera.position),
@@ -236,18 +234,12 @@ namespace moppe {
         MOPPE_PROFILE_ZONE ("frame.hud");
         m_scan.clear_tags ();
         if (scan_visible () && frame.visibility.game_hud &&
-            !m_heads_up.hud.hidden () && !m_heads_up.wheel.open () &&
-            !m_heads_up.map.open () && !m_heads_up.multiplayer_open &&
-            !m_phone.open () && !m_terminal.open () && !m_customizer.open () &&
+            !m_heads_up.hud.hidden () && !overlay_open () &&
             logic ().m_doing == Doing::on_foot ())
           draw_scan (r, frame);
         const bool letter =
-          m_letters.carried () && !m_heads_up.wheel.open () &&
-          !m_heads_up.map.open () && !m_heads_up.multiplayer_open &&
-          !m_phone.open () && !m_customizer.open () && !m_terminal.open () &&
-          !m_studio.camera_active () && !m_air_mail && !m_opening.active () &&
-          !m_rescue_cutscene.active () && !m_way_back.active () &&
-          !logic ().m_on_moon &&
+          m_letters.carried () && !overlay_open () && selected.in_field () &&
+          !m_studio.camera_active () &&
           (m_letters.reel () ||
            (!m_heads_up.hud.hidden () &&
             (m_letters.filming () ||

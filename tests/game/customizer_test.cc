@@ -447,6 +447,7 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   frame.actors.walker = walker_pose (session.walker ());
   const auto original = session.walker ().heading ();
   screen.stage_preview (frame);
+  MOPPE_CHECK (frame.actors.preview_time == screen.preview_time ());
   MOPPE_CHECK (dot (direction_value (original),
                     direction_value (frame.actors.walker->heading)) < -.75f);
   MOPPE_CHECK (session.walker ().heading () == original);

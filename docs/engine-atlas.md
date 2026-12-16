@@ -1,10 +1,10 @@
 # Moppe engine atlas
 
-This is the map of the current engine after the direct-generation and lattice
-harmonization work. Read it before the detailed subsystem documents. The
-completed RFC-0001 track explains how the ownership shape was reached; the
-active RFC-0002 track closes the remaining migrations and begins the
-water-body relation work.
+Start in [game_step.cc](../moppe/game/game_step.cc) for a playable tick.
+[Flight](flight-atelier.md) is a small desktop test bench. A rule that
+applies to the hiker, a frame or a survey in both programs belongs in
+the shared implementation. The adventure and the application lifecycle
+live in Moppe.
 
 ## One world, one frame
 
@@ -15,23 +15,45 @@ flowchart LR
   build --> world["game::GeneratedWorld"]
   world --> session["game::GameSession"]
   world --> view["game::FrameView"]
+  host["input and world facts"] --> rules["NXT play director"]
+  rules --> session
+  rules --> view
   session --> view
   view --> scene["focused game presenters"]
   scene --> renderer["render::Renderer"]
-  renderer --> metal["Metal"]
-  renderer --> webgpu["WebGPU"]
+  renderer --> queue["NHAL frame queue"]
+  queue --> device["Metal 4 / Vulkan / D3D12 / WebGPU"]
 ```
 
-`WorldLoading` owns one background build and publishes one completed owner.
-`GeneratedWorld` is the immutable, renderer-free landscape assembled from
-finished parts. `GameSession` is the mutable life played on that landscape.
-`FrameView` is a fresh immutable reading composed for each visible frame. The
-application keeps the order explicit: select input and mode, advance the
-session, compose the view, then present world, actors, water, effects, and
-overlays.
+`WorldLoading` publishes one completed owner. `GeneratedWorld` holds
+the finished landscape. A `GameSession` owns the mutable state played
+on it. A `FrameView` freezes one reading for presentation.
 
-There is no scene graph, engine manager, or CMake ownership hierarchy behind
-this flow.
+## Who gets the next turn?
+
+[PlayDirector](../moppe/game/play_director.cc) runs two elections. The
+first selects the scene that will advance and supply the shot. The second
+selects who may drive. A menu requests a pause and offers to coast. An
+online clock vetoes the pause. The menu takes local input while the rest
+of the simulation advances. Opening a letter can borrow the lens without
+taking the controls. The camera, pointer and HUD read the same selection.
+Only a change of facts needs a new election.
+
+[Decision](../moppe/runtime/decision.hh) runs an
+[NXT game](../nxt/docs/rt-game.md) for a synchronous choice. Broadcast
+one snapshot and elect one action. Each offer and veto expires when the
+winner is selected. Rules run on the deck. Apply the action afterwards,
+on the host, where it can safely drive another system. In the
+[walker](../moppe/game/walker.cc) the same pattern decides how a jump
+interacts with ice, skis, a tether and water.
+
+A story, a menu and a GPU submission can span many turns. They use
+[Process](../moppe/runtime/process.hh) directly. A host pump runs an NXT
+root to quiescence. Waiting for input suspends the borrower. A completed
+`exec` is a request that another rule can still veto. A root joins its
+borrowers on teardown. Keep all members it borrows alive until then.
+Games that need to veto one another share an event type and a roster.
+Independent clocks can exchange settled values between turns.
 
 ## Domains and storage
 
@@ -109,9 +131,9 @@ path.
 - the global renderer-free `ForestPlan`.
 
 Holding a `GeneratedWorld` therefore means construction is complete.
-`WorldLoading` is single-flight and non-cancellable. The worker shares loader
-state, never a raw application pointer, and reports only status text while it
-works. The main thread polls and takes the completed `unique_ptr` exactly once.
+`WorldLoading` accepts one build at a time. The worker shares loader
+state and publishes progress, immutable survey samples and a road
+overlay. The main thread takes the completed `unique_ptr` exactly once.
 
 During replacement, `MoppeGame` keeps the outgoing session and world alive,
 activates the new owner, binds a new session to its geometry, then destroys the
@@ -155,49 +177,31 @@ owns resources and passes, not terrain policy.
 
 ## Renderer and platform
 
-`render::Renderer` is a portable interface shaped around Moppe's resources and
-draw order. Metal and WebGPU implement it directly; there is no generic render
-graph or shader translation layer.
-
-Metal is the full presentation. Its backend owns completed-world terrain and
-water resources, resizeable frame targets, one frame's command-buffer
-encoding, captures, timing, and temporal history. Terrain, water, and scene
-share one lazy scene encoder before post-processing and HUD.
-
-WebGPU is a playable browser backend with a deliberately lower-cost default
-presentation. The browser host uses Emscripten, WebGPU, Canvas2D glyph
-rasterization, and `requestAnimationFrame`. Apple hosts add their selected
-platform event loop and the Metal backend to the same game/application source
-groups.
+`render::Renderer` names the game's resources and passes. The
+[renderer](../moppe/renderer/) implements them over [NHAL](nhal.md).
+The [frame rules](../moppe/renderer/core/frames.cc) control pacing,
+acquisition, submission and retirement on devices with a physical
+completion timeline. A GPU slot stays protected until retirement,
+including through a resize. Other devices pace inside NHAL.
 
 ## Build composition
 
-CMake expresses ownership with named source groups but deliberately does not
-turn them into internal libraries:
+[CMake](../CMakeLists.txt) builds shared components once per configuration.
 
-```mermaid
-flowchart LR
-  spatial["spatial headers"] --> terrain["terrain algorithms"]
-  terrain --> world["surface and completed world"]
-  world --> simulation["session and movers"]
-  simulation --> scene["frame and presentation"]
-  scene --> app["loading and application"]
-  app --> desktop["moppe + macOS + Metal"]
-  app --> mobile["iOS/tvOS + Metal"]
-  app --> browser["moppe-web + WebGPU"]
-```
+| Target | Responsibility |
+| --- | --- |
+| `moppe-formation`, `moppe-evolution` | CPU formation and local evolution |
+| `moppe-surface`, `moppe-world` | Terrain, completed world and caches |
+| `moppe-hiker`, `moppe-draw`, `moppe-render` | Capsule, pose, drawing and presentation |
+| `moppe-nxt`, `moppe-frames` | Coroutine support and frame rules |
+| `moppe-genesis` | Survey renderer used by the game, Flight and the site |
+| `moppe-models`, `moppe-engine` | Generated models and gameplay systems |
+| `moppe-game` | Application shared by the platform hosts and core probe |
 
-The engine's source groups are one static library, `moppe-engine`, built once
-and linked by every terminal executable; the generated models are another,
-`moppe-models`. Sources are compiled in unity batches of four
-(`MOPPE_UNITY_BATCH_SIZE`, or `MOPPE_UNITY_BUILD=OFF`), so mp-units is parsed
-once per batch rather than once per file. The
-library boundaries are build products, not ownership: that stays in
-directories and namespaces. Tests are excluded from the default CMake
-build and must be requested through `make test` or the `moppe-tests` target.
-
-The ordinary product target is Moppe. Atelier, Lavoir, and Étalon remain
-explicit workshops rather than alternate engine layers.
+Build `moppe-runtime-tests` to exercise the turn and frame protocols
+without an engine build. Build `moppe-tests` before running CTest. The
+Flight targets keep their generated shaders and streaming experiment
+separate so a frame change can be checked without building the fleet.
 
 ## Completed consolidation and deliberate gaps
 

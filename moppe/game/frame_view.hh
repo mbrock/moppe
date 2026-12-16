@@ -275,6 +275,8 @@ namespace moppe::game {
 
   struct FrameActors {
     FleetPoses fleet {};
+    // Actor and shadow passes use the clock of the selected preview.
+    std::optional<seconds_t> preview_time;
     // Fishing from the boat: the rod in the helmsman's right hand.
     std::optional<RodPose> helm_rod;
     // The bike and the jeep ride in the Caddy, its hardtop off and its

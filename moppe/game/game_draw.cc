@@ -157,7 +157,7 @@ namespace moppe {
                   actors.fleet,
                   &logic ().m_equip,
                   &cascade,
-                  m_customizer.open ());
+                  actors.preview_time.has_value ());
       m_places.bus_view.cast_shadows (
         r, m_places.bus, bus_time (logic ()), frame.camera.position);
       if (frame.scene != FrameSceneMode::Gameplay) {
@@ -200,8 +200,7 @@ namespace moppe {
         figure::cast_shadow (
           r,
           pose_avatar (*actors.walker,
-                       m_customizer.open () ? m_customizer.preview_time ()
-                                            : frame.lighting.time,
+                       actors.preview_time.value_or (frame.lighting.time),
                        basket.used < basket.picked.size (),
                        walker_footing (world_ground (), *actors.walker)));
       }
@@ -267,7 +266,7 @@ namespace moppe {
       // The world draw list, in the GL build's draw order.
       m_world_dl.clear (frame.camera.position);
       const FrameActors& actors = frame.actors;
-      const auto local_avatar = m_customizer.open ()
+      const auto local_avatar = actors.preview_time.has_value ()
                                   ? m_customization.avatar
                                   : m_company.dressed (m_customization.avatar);
 
@@ -373,7 +372,8 @@ namespace moppe {
       }
 
       const auto watching = pan_focus (camp.pan, now);
-      const bool over_pan = actors.over_pan && !m_customizer.open ();
+      const bool over_pan =
+        actors.over_pan && !actors.preview_time.has_value ();
       // When the cook is almost on top of the fire the camera can be
       // looking through their legs. Keep an unobstructed view of supper.
       const bool in_the_way = over_pan && actors.walker &&
@@ -427,8 +427,7 @@ namespace moppe {
       };
       draw_player (r,
                    m_world_dl,
-                   m_customizer.open () ? m_customizer.preview_time ()
-                                        : frame.lighting.time,
+                   actors.preview_time.value_or (frame.lighting.time),
                    m_blob,
                    surface (),
                    world_ground (),

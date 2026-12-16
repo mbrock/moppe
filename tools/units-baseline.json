@@ -43,8 +43,8 @@
     },
     "Game logic": {
       "share": 97.5,
-      "files": 125,
-      "typed": 6145,
+      "files": 128,
+      "typed": 6173,
       "raw_float": 50,
       "raw_vector": 109,
       "escapes": 3116
@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 91.3,
       "files": 101,
-      "typed": 4150,
+      "typed": 4151,
       "raw_float": 257,
       "raw_vector": 137,
       "escapes": 2218
@@ -123,7 +123,7 @@
     },
     "Tests": {
       "share": 61.2,
-      "files": 112,
+      "files": 113,
       "typed": 1775,
       "raw_float": 893,
       "raw_vector": 234,

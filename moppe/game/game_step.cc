@@ -1,0 +1,530 @@
+#include <moppe/environment.hh>
+#include <moppe/game/equipment_step.hh>
+#include <moppe/game/game.hh>
+#include <moppe/profile.hh>
+
+#include <algorithm>
+#include <iostream>
+#include <string_view>
+
+namespace moppe::game {
+  namespace {
+    std::string_view walk_script () {
+      static const char* name = environment ("MOPPE_WALK_START_ONLY")
+                                  ? nullptr
+                                  : environment ("MOPPE_WALK");
+      return name ? name : "";
+    }
+  }
+
+  PlayPlan MoppeGame::play_plan () const {
+    // The winter starts only place the walker. Bump and boat-fish
+    // continue to supply controls on the machines they stage.
+    const auto walk = walk_script ();
+    return m_director.read (
+      { .menu = m_heads_up.wheel.menu_open () || m_heads_up.multiplayer_open,
+        .connected = m_company.link != nullptr,
+        .air_mail = m_air_mail.has_value (),
+        .opening = m_opening.active (),
+        .rescue = m_rescue_cutscene.active (),
+        .customizing = m_customizer.open (),
+        .moon = logic ().m_on_moon,
+        .returning = m_way_back.active (),
+        .filming = m_letters.filming (),
+        .pointing = point_view (),
+        .studio = m_studio.camera_active (),
+        .script = !walk.empty () && walk != "ice" && walk != "ski" &&
+                  (logic ().m_doing == Doing::on_foot () || walk == "bump" ||
+                   walk == "boat-fish"),
+        .demo = DemoPilot::active () });
+  }
+
+  bool MoppeGame::overlay_open () const {
+    return m_heads_up.map.open () || m_heads_up.wheel.open () ||
+           m_customizer.open () || m_heads_up.multiplayer_open ||
+           m_phone.open () || m_terminal.open ();
+  }
+
+  void MoppeGame::tick (seconds_t interval) {
+    m_studio.poll (*this);
+    if (!m_ready) {
+      m_simulation_clock.reset ();
+      return;
+    }
+    keep_company (interval);
+
+    // A video advances exactly one 60 Hz frame of world time per rendered
+    // frame, so recorded motion is even however slowly the frames are
+    // written.
+    if (m_capture.video_planned ()) {
+      m_simulation_clock.reset ();
+      // The time a video lets pass before it begins is not looked at,
+      // so it goes by many steps to a drawn frame, until two seconds
+      // before the first frame taken, which gives the picture's
+      // history time to settle.
+      // A remote control's taps are timed by drawn frames, so a
+      // driven video keeps to one step each.
+      const int steps = m_capture.video_steps (
+        moppe::environment ("MOPPE_CONTROL_FILE") != nullptr);
+      for (int step = 0; step < steps; ++step)
+        tick_simulation (seconds (1.0f / 60.0f));
+      m_capture.skip_video_frames (steps - 1);
+      return;
+    }
+
+    const int steps = m_simulation_clock.consume (interval);
+    MOPPE_PROFILE_PLOT ("simulation.steps", steps);
+    for (int step = 0; step < steps; ++step)
+      tick_simulation (value_cast<float> (FIXED_SIMULATION_STEP));
+
+    // The HUD reports rendered-frame cadence, not the internal 120 Hz
+    // integration frequency.
+    if (m_ready)
+      logic ().m_frame_time = interval;
+  }
+
+  void MoppeGame::tick_wheel (seconds_t dt) {
+    if (m_heads_up.wheel.open ()) {
+      const auto& wheel = m_heads_up.wheel;
+      if (wheel.sheet () && !interaction_present ()) {
+        m_interaction.withdraw ();
+        m_heads_up.wheel.close ();
+        m_point.cancel_route ();
+        sync_pointer_capture ();
+      } else if (m_heads_up.wheel.page () == ActionWheel::gear &&
+                 winter_gear (session (), world_ground ()) !=
+                   m_heads_up.wheel.action (0).kind)
+        finish_wheel ();
+      else
+        m_heads_up.wheel.tick (dt);
+    }
+  }
+
+  void MoppeGame::tick_simulation (seconds_t dt) {
+    MOPPE_PROFILE_ZONE ("MoppeGame::tick_simulation");
+    if (!m_ready)
+      return;
+    logic ().m_frame_time = dt;
+    if (logic ().m_game_over)
+      return;
+
+    tick_wheel (dt);
+    const auto plan = play_plan ();
+    if (plan.pilot == Pilot::paused)
+      return;
+
+    if (m_heads_up.map.open ())
+      m_live_input.clear_arrows ();
+    InputFrame input = m_live_input.take_frame (dt);
+    if (plan.pilot == Pilot::coast)
+      input = {};
+    // Only a player's gesture can dismiss a glimpse. Scripted gaze
+    // levelling and the orbit controller can also change the frame.
+    const bool looking = input.cycle_camera || input.leave_cinematic ||
+                         input.look_pitch != radians_t {} ||
+                         input.look_yaw != radians_t {} ||
+                         std::abs (input_value (input.drive)) > .1f;
+
+    // The companion's pose clock counts only time the world was stepped
+    // by, at the step it was stepped by.
+    m_company.stepped += dt;
+    logic ().m_total_time += dt;
+    const seconds_t total_time =
+      seconds (static_cast<float> (seconds_into_play (logic ().m_total_time)));
+    m_sky.update (logic (), total_time);
+
+    step_scene (plan, input, dt, total_time, looking);
+    update_frame_flare ();
+  }
+
+  void MoppeGame::step_scene (PlayPlan plan,
+                              InputFrame input,
+                              seconds_t dt,
+                              seconds_t total_time,
+                              bool looking) {
+    if (plan.scene == PlayScene::air_mail) {
+      const int previous = m_air_mail->shot_index ();
+      m_air_mail->time += dt;
+      if (m_air_mail->time >= AirMail::duration)
+        finish_air_mail ();
+      else if (previous != m_air_mail->shot_index ())
+        m_teleport_cut = true;
+      return;
+    }
+
+    if (plan.scene == PlayScene::opening) {
+      const OpeningDirector::Step opening =
+        m_opening.step (input, dt, session (), surface (), m_sky);
+      if (opening.left)
+        leave_cinematic ();
+      if (opening.played) {
+        m_terminal.tick (dt, TerminalContext {});
+        return;
+      }
+      // Skipping the opening spends the gesture. Re-elect the owner
+      // of this same interval without advancing the clock twice.
+      plan = play_plan ();
+    }
+
+    if (plan.scene == PlayScene::customizer) {
+      m_customizer.tick (dt);
+      return;
+    }
+
+    tick_communications (dt);
+    tick_chimney (dt, total_time);
+    if (plan.scene == PlayScene::rescue) {
+      m_trunk_field.focus (session ().fire_truck ().position ());
+      auto equip_systems = equipment_systems ();
+      const bool ended = m_rescue_cutscene.step (
+        dt, session (), world_ground (), m_trunk_field, equip_systems);
+      logic ().m_garage_door_open = m_rescue_cutscene.door_open ();
+      if (ended)
+        m_teleport_cut = true;
+      return;
+    }
+
+    if (plan.scene == PlayScene::moon)
+      step_moon (input, dt);
+    else {
+      tick_garage (dt);
+      step_field (plan, input, dt, total_time, looking);
+    }
+    check_lunar_transfer (input, dt);
+  }
+
+  void MoppeGame::tick_communications (seconds_t dt) {
+    m_phone.tick (
+      dt, m_phone.friend_typing () ? phone_context () : PhoneContext {});
+    logic ().m_holding_phone = m_phone.visible ();
+
+    const auto& track = m_terminal.track ();
+    const bool following = track.active && m_heads_up.map.waypoint () ==
+                                             plan (track.target_position);
+    m_terminal.tick (dt,
+                     (m_terminal.open () || m_terminal.track ().active)
+                       ? terminal_context ()
+                       : TerminalContext {});
+    if (following) {
+      if (track.active)
+        m_heads_up.map.set_waypoint (plan (track.target_position));
+      else
+        m_heads_up.map.clear_waypoint ();
+    }
+  }
+
+  void MoppeGame::tick_chimney (seconds_t dt, seconds_t total_time) {
+    if (!logic ().m_on_moon && m_places.base.house.valid) {
+      m_chimney_smoke_clock += dt;
+      if (m_chimney_smoke_clock >= 0.45f * u::s) {
+        m_chimney_smoke_clock = 0.0f * u::s;
+        Dust::Style wisp;
+        wisp.size = 0.46f * u::m;
+        wisp.lifetime = 3.2f * u::s;
+        wisp.downward_acceleration =
+          -0.55f * isq::acceleration[u::m / pow<2> (u::s)];
+        wisp.spread = 0.35f * one;
+        const direction_t wind = m_wildfire.wind_direction (total_time);
+        session ().dust ().emit (
+          m_places.base.house.chimney_top,
+          velocity (direction_value (wind) * 0.9f + Vec3 (0.0f, 1.0f, 0.0f)),
+          1,
+          DisplayColor (0.86f, 0.87f, 0.89f),
+          wisp);
+      }
+    }
+  }
+
+  void MoppeGame::tick_garage (seconds_t dt) {
+    // Auto-open the garage's roll-up bay door when the player or fire truck
+    // approaches it in live play (unless overridden from the computer)!
+    if (m_places.base.garage.valid) {
+      const auto near_garage = [&] (const position_t& p) {
+        const plan_displacement_t d = plan (p) - plan (m_places.base.garage.at);
+        return dot (d, d) < (22.0f * u::m) * (22.0f * u::m);
+      };
+      const bool want_open =
+        m_manual_garage_door
+          ? *m_manual_garage_door
+          : (near_garage (session ().subject_position ()) ||
+             near_garage (session ().fire_truck ().position ()));
+      const proportion_t target =
+        want_open ? 1.0f * proportion[one] : 0.0f * proportion[one];
+      const proportion_t cur = logic ().m_garage_door_open;
+      const proportion_t rate = (seconds_value (dt) * 0.9f) * proportion[one];
+      logic ().m_garage_door_open = cur < target
+                                      ? std::min (target, cur + rate)
+                                      : std::max (target, cur - rate * 0.6f);
+    }
+  }
+
+  void MoppeGame::step_moon (InputFrame& input, seconds_t dt) {
+    m_lunar_realm.trunks ().focus (session ().subject_position ());
+    const GroundCover lunar_cover {
+      .dust = 1.0f * proportion[one],
+      .dust_color = DisplayColor (0.50f, 0.51f, 0.53f),
+    };
+    advance_game_session (world (),
+                          m_lunar_realm.surface (),
+                          session (),
+                          input,
+                          dt,
+                          &m_lunar_realm.trunks (),
+                          lunar_cover,
+                          terrain::WaterView {},
+                          {},
+                          nullptr);
+    step_equipment (input, dt, false);
+  }
+
+  void MoppeGame::step_field (PlayPlan plan,
+                              InputFrame& input,
+                              seconds_t dt,
+                              seconds_t total_time,
+                              bool looking) {
+    m_trunk_field.focus (session ().subject_position ());
+    if (plan.scene == PlayScene::return_trip) {
+      input = {};
+      step_return (dt);
+    } else {
+      if (plan.pilot == Pilot::walk)
+        input = m_walk.step (script_stage (), walk_script (), dt);
+      else if (plan.pilot == Pilot::demo)
+        input = m_demo.steer (
+          input, session (), m_parking, world_ground (), total_time, dt);
+      if (m_letters.reel () && plan.pilot != Pilot::coast)
+        m_letters.direct (logic (), input);
+    }
+    m_company.ride_along (session (), input);
+    m_company.keep_time (session ());
+    // The ground shows what the basket holds, a restored one too.
+    m_mushrooms.follow (logic ().m_basket);
+    const AnimalGround animals = m_places.animal_ground (world_ground ());
+    const Surroundings around = surroundings (&animals);
+    // Ours bump into the other player's machines and into the buses.
+    std::vector<MachineBody> strangers = m_company.strangers;
+    for (const BusPose& bus : m_places.bus.where (bus_time (logic ())))
+      strangers.push_back (
+        bus_body (bus, session ().subject_position (), m_places.layout.period));
+    if (m_point.enabled)
+      follow_point (input, dt, around, strangers);
+    const bool was_holding_hose = logic ().m_fire_hose;
+    if (was_holding_hose && logic ().m_doing == Doing::on_foot ())
+      session ().walker ().tether (
+        session ().fire_hose_reel (), 0.0f * u::m, FireHose::max_length);
+    const GameSessionAdvanceResult advance =
+      advance_game_session (world (),
+                            surface (),
+                            session (),
+                            input,
+                            dt,
+                            &m_trunk_field,
+                            ground_cover (session ().subject_position ()),
+                            generated_world ().water_view (),
+                            strangers,
+                            &around);
+    observe_letter (looking);
+    handle_session_result (advance);
+    step_equipment (input, dt, was_holding_hose);
+    tick_falling_tree (dt);
+    finish_camera (dt);
+  }
+
+  void MoppeGame::step_return (seconds_t dt) {
+    if (m_way_back.tick (dt)) {
+      auto spot = m_way_back.place ();
+      // The flight was planned from afar. Sample its final contact
+      // point again now that we have arrived.
+      if (!spot.water_level) {
+        if (arrives_on_foot (session (), spot)) {
+          const auto at = plan (spot.feet);
+          spot.feet = destination_ground (at).on_ground (at, .1f * u::m);
+        } else {
+          const auto at = plan (spot.machine);
+          spot.machine = destination_ground (at).on_ground (at);
+        }
+      }
+      set_down (session (), spot);
+      session ().settle_camera (surface ());
+    }
+    if (!m_way_back.active () && m_company.peers.empty () &&
+        m_way_back.place ().stop)
+      wait_for_bus (logic (), m_places.bus, *m_way_back.place ().stop);
+  }
+
+  void MoppeGame::observe_letter (bool looking) {
+    if (m_letters.carried ()) {
+      std::optional<Passage> visit;
+      if (m_letters.carried () == Letter::postcard && !m_letters.finished () &&
+          !m_letters.destination ().empty ()) {
+        const auto subject = session ().subject_position ();
+        const auto here = plan (subject);
+        const auto floor = world_ground ();
+        const auto road = generated_world ().road_surface ().nearest (here);
+        const bool on_deck =
+          road.found && road.bridge && abs (road.across) <= road.half_width;
+        const speed_t speed =
+          logic ().m_doing == Doing::on_foot ()
+            ? length (velocity_value (session ().walker ().velocity ())) *
+                (u::m / u::s)
+            : session ().subject_speed_kmh ().in (u::m / u::s);
+        const bool near =
+          abs (y_of (subject) - y_of (floor.on_ground (here))) < 4.f * u::m;
+        visit = Passage {
+          here, floor.period (), speed, near && on_deck, m_point.waiting, near
+        };
+      }
+      m_letters.observe (logic (), visit ? &*visit : nullptr);
+      if (looking || m_heads_up.wheel.open () || m_heads_up.map.open () ||
+          m_phone.open () || m_way_back.active ())
+        m_letters.dismiss ();
+    }
+  }
+
+  void
+  MoppeGame::handle_session_result (const GameSessionAdvanceResult& advance) {
+    if (logic ().m_game_over)
+      close_map_search ();
+    if (advance.say_ouchies)
+      platform::say ("Ouchies. That hurts.");
+    if (logic ().m_camp.kiosk_map_requested) {
+      logic ().m_camp.kiosk_map_requested = false;
+      m_heads_up.map.show (MapSheet::View::Near);
+      m_heads_up.map_pointer.reset ();
+      m_heads_up.map_dragging = false;
+      sync_pointer_capture ();
+    }
+    if (logic ().m_camp.computer_requested != 0) {
+      const std::uint8_t req = logic ().m_camp.computer_requested;
+      logic ().m_camp.computer_requested = 0;
+      open_terminal (req == 2u ? ProgrammingTerminal::Tab::radar
+                               : ProgrammingTerminal::Tab::shell);
+    }
+  }
+
+  EquipmentSystems MoppeGame::equipment_systems () {
+    return { .wildfire = m_wildfire,
+             .water_cannon = m_water_cannon,
+             .fire_hose = m_fire_hose,
+             .heli_bucket = m_heli_bucket };
+  }
+
+  void MoppeGame::step_equipment (const InputFrame& input,
+                                  seconds_t dt,
+                                  bool was_holding_hose) {
+    const auto* demo = environment ("MOPPE_DEMO");
+    auto systems = equipment_systems ();
+    const bool moon = logic ().m_on_moon;
+    auto& field = moon ? m_lunar_realm.trunks () : m_trunk_field;
+    const auto equip_result = step_vehicle_equipment (
+      session (),
+      input,
+      was_holding_hose,
+      dt,
+      world_ground (),
+      field,
+      systems,
+      demo ? std::string_view (demo) : std::string_view {});
+    if (moon)
+      return;
+    for (const std::uint32_t tid : equip_result.felled_trees) {
+      m_forest.mark_felled (tid);
+      if (m_renderer)
+        m_renderer->remove_forest_tree (tid);
+    }
+    m_fire_notice_age += dt;
+    if (equip_result.wildfire_extinguished) {
+      m_fire_notice_age = 0.0f * u::s;
+      std::cerr << "moppe: wildfire: forest fire extinguished!\n";
+    }
+    if (equip_result.new_wildfires > 0) {
+      const int active_fires = static_cast<int> (
+        m_wildfire.active_clusters (places_period ()).size ());
+      const std::string alert =
+        "Day " + std::to_string (m_wildfire.days_elapsed () + 1) + ": " +
+        std::to_string (equip_result.new_wildfires) +
+        (equip_result.new_wildfires == 1 ? " new forest fire broke out ("
+                                         : " new forest fires broke out (") +
+        std::to_string (active_fires) + " burning now)! Check M for the map.";
+      m_phone.receive_peer_message (
+        "Freja", DisplayColor (0.24f, 0.74f, 0.44f), alert, m_sky.sky ().clock);
+    }
+  }
+
+  void MoppeGame::tick_falling_tree (seconds_t dt) {
+    // Live gameplay: while driving a truck/car toward a burning wildfire, a
+    // nearby tree beside the path can crack and fall ahead of you (ready for
+    // the forest machine to come pick up!).
+    m_drive_fall_cooldown = std::max (0.0f * u::s, m_drive_fall_cooldown - dt);
+    if (m_drive_fall_cooldown <= 0.0f * u::s &&
+        m_wildfire.active_count () > 0 &&
+        logic ().m_equip.harvester.fallen_trees.empty ()) {
+      const std::optional<Machine> driven = driven_machine (logic ().m_doing);
+      if (driven &&
+          (*driven == Machine::fire_truck || *driven == Machine::jeep ||
+           *driven == Machine::pickup || *driven == Machine::garbage_truck ||
+           *driven == Machine::timber_truck)) {
+        const speed_t spd = session ().subject_speed_kmh ().in (u::m / u::s);
+        const position_t pos = session ().subject_position ();
+        const direction_t fwd = session ().subject_heading ();
+        if (spd > 5.0f * (u::m / u::s)) {
+          bool fire_ahead = false;
+          for (const BurningTree& bt : m_wildfire.trees ()) {
+            if (bt.intensity <= 0.1f * proportion[one])
+              continue;
+            const displacement_t to =
+              quantity_cast<isq::displacement> (bt.root - pos);
+            const meters_t dist = to.magnitude ();
+            if (dist > 18.0f * u::m && dist < 68.0f * u::m &&
+                dot (direction_value (direction_of (to)),
+                     direction_value (fwd)) > 0.45f) {
+              fire_ahead = true;
+              break;
+            }
+          }
+          if (fire_ahead) {
+            const Vec3& fv = direction_value (fwd);
+            const direction_t left =
+              unit_direction (Vec3 (fv[2], 0.0f, -fv[0]));
+            const position_t root =
+              pos + quantity_cast<isq::position_vector> (
+                      along (fwd, 20.0f * u::m) + along (left, 5.2f * u::m));
+            spawn_falling_tree (logic ().m_equip.harvester,
+                                world_ground (),
+                                root,
+                                -left,
+                                11.2f * u::m,
+                                0.24f * u::m,
+                                0);
+            m_drive_fall_cooldown = 45.0f * u::s;
+          }
+        }
+      }
+    }
+  }
+
+  void MoppeGame::finish_camera (seconds_t dt) {
+    if (session ().orbit && logic ().m_cam_mode == CAM_CHASE)
+      session ().camera ().keep_clear (m_trunk_field);
+    // The hammock draws the eye from the original shot each tick.
+    if (m_point.from_dial && logic ().m_camp.resting)
+      use_dial_eye ();
+    m_capture_camera.override_camera (session (), world_ground (), dt);
+    // Whichever camera is in use keeps to the subject's side of the
+    // water, under it with a diver and over it otherwise.
+    const position_t eye = session ().camera ().position ();
+    const meters_t water =
+      water_surface_at (world (),
+                        surface (),
+                        generated_world ().water_view (),
+                        eye,
+                        seconds_into_play (logic ().m_total_time));
+    if (water > terrain::surface_elevation_value (
+                  world_ground ().elevation (plan (eye))) *
+                  u::m)
+      session ().camera ().hold_off_water (water,
+                                           logic ().m_doing ==
+                                               Doing::on_foot () &&
+                                             session ().walker ().submerged ());
+  }
+}

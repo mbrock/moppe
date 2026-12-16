@@ -1,9 +1,5 @@
-// The game: the port of the original MoppeGLUT application class onto
-// the platform/render abstractions.  World generation runs on a
-// background thread behind a loading screen; the frame follows the
-// exact pass order of the GL build's render_scene().  The command line
-// that configures a launch is resolved before this file is reached; see
-// launch_options.hh and main.cc.
+// The host for one world, session and set of NXT rules. The launch
+// options have already been resolved by main.cc.
 //
 // This header is private to the game's own files: hosts reach the game
 // through make_moppe_game (moppe_game.hh). The member functions are
@@ -37,6 +33,7 @@
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/phone.hh>
+#include <moppe/game/play_director.hh>
 #include <moppe/game/programming_terminal.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/rescue_cutscene.hh>
@@ -264,7 +261,33 @@ namespace moppe {
 
       void tick (seconds_t interval) override;
 
+      PlayPlan play_plan () const;
+      bool overlay_open () const;
       void tick_simulation (seconds_t interval);
+      void tick_wheel (seconds_t dt);
+      void step_scene (PlayPlan plan,
+                       InputFrame input,
+                       seconds_t dt,
+                       seconds_t total_time,
+                       bool looking);
+      void tick_communications (seconds_t dt);
+      void tick_chimney (seconds_t dt, seconds_t total_time);
+      void tick_garage (seconds_t dt);
+      void step_moon (InputFrame& input, seconds_t dt);
+      void step_field (PlayPlan plan,
+                       InputFrame& input,
+                       seconds_t dt,
+                       seconds_t total_time,
+                       bool looking);
+      void step_return (seconds_t dt);
+      void observe_letter (bool looking);
+      void handle_session_result (const GameSessionAdvanceResult& advance);
+      EquipmentSystems equipment_systems ();
+      void step_equipment (const InputFrame& input,
+                           seconds_t dt,
+                           bool was_holding_hose);
+      void tick_falling_tree (seconds_t dt);
+      void finish_camera (seconds_t dt);
 
       // -- rendering ---------------------------------------------------
 
@@ -393,6 +416,7 @@ namespace moppe {
       WayBack m_way_back;
       InputFrameAdapter m_live_input;
       SimulationClock m_simulation_clock;
+      PlayDirector m_director;
       WaterfallSurface m_waterfall_surface;
       BridgeSurface m_bridges;
       Terrain m_terrain;

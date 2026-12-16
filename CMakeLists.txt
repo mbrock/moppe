@@ -602,6 +602,7 @@ set(MOPPE_SIMULATION_SOURCES
   moppe/mov/tractor.cc
   moppe/game/chase_camera.cc
   moppe/game/game_session.cc
+  moppe/game/play_director.cc
   moppe/game/game_session_bike.cc
   moppe/game/game_session_camera.cc
   moppe/game/game_session_reach.cc
@@ -751,6 +752,7 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/game_company.cc
   moppe/game/game_draw.cc
   moppe/game/game_render.cc
+  moppe/game/game_step.cc
   moppe/game/game_world.cc
   moppe/game/heads_up.cc
   moppe/game/world_survey_hud.cc
@@ -805,7 +807,7 @@ endfunction()
 add_library(moppe-nxt STATIC nxt/src/nxtrt/format.cpp)
 target_include_directories(moppe-nxt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
 set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
-  moppe/game/walker.cc
+  moppe/game/walker.cc moppe/game/play_director.cc
   moppe/game/notebook.cc moppe/game/world_survey.cc moppe/game/game_world.cc
   PROPERTIES
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src"
@@ -1256,6 +1258,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/terrain/moisture_test.cc
     tests/terrain/watercourse_test.cc
     tests/game/game_state_test.cc
+    tests/game/play_director_test.cc
     tests/game/land_test.cc
     tests/game/relief_map_test.cc
     tests/game/fingerposts_test.cc

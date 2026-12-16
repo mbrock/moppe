@@ -134,12 +134,8 @@ namespace moppe::game {
   }
 
   bool MoppeGame::pointing () const {
-    return point_view () && !m_opening.active () && !logic ().m_game_over &&
-           !m_letters.filming () && !m_rescue_cutscene.active () &&
-           !m_air_mail && !m_way_back.active () && !m_heads_up.map.open () &&
-           !m_heads_up.wheel.open () && !m_customizer.open () &&
-           !m_heads_up.multiplayer_open && !m_phone.open () &&
-           !m_terminal.open () && !m_studio.camera_active ();
+    return m_ready && !logic ().m_game_over && !overlay_open () &&
+           play_plan ().scene == PlayScene::point;
   }
 
   std::optional<MoppeGame::PointTarget> MoppeGame::point_target () const {

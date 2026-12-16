@@ -72,7 +72,9 @@ On Linux, run `nix develop` first. On macOS, install Xcode, CMake, Ninja
 and Nix. Then run `make run`. The first launch can take a few minutes to
 generate the land.
 
-For the smaller [Flight Atelier](docs/flight-atelier.md), run `make flight`.
+The [engine atlas](docs/engine-atlas.md) traces a tick through the NXT
+rules, world and renderer. Run `make flight` for the smaller
+[Flight test bench](docs/flight-atelier.md).
 Press **G** to watch the ground form and **F** to land on foot. Try
 `make flight FLIGHT_ARGS="--duet"` to walk with a second local host.
 
