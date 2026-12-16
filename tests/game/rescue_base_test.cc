@@ -97,9 +97,8 @@ namespace {
       return p;
     }
 
-    static GeneratedWorld make_world (const WorldParams& p,
-                                      bool lake,
-                                      bool bank) {
+    static GeneratedWorld
+    make_world (const WorldParams& p, bool lake, bool bank) {
       const terrain::WorldRecipe recipe =
         terrain::make_world_recipe (p.map_size,
                                     p.resolution,

@@ -43,8 +43,8 @@
     },
     "Game logic": {
       "share": 97.6,
-      "files": 136,
-      "typed": 6448,
+      "files": 137,
+      "typed": 6451,
       "raw_float": 51,
       "raw_vector": 109,
       "escapes": 3278
@@ -116,15 +116,15 @@
     "Terrain & world generation": {
       "share": 93.8,
       "files": 68,
-      "typed": 2831,
+      "typed": 2832,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 833
     },
     "Tests": {
-      "share": 62.7,
+      "share": 62.8,
       "files": 123,
-      "typed": 1905,
+      "typed": 1911,
       "raw_float": 901,
       "raw_vector": 232,
       "escapes": 2231
@@ -132,7 +132,7 @@
     "Vehicles & on-foot body": {
       "share": 90.6,
       "files": 59,
-      "typed": 3949,
+      "typed": 3960,
       "raw_float": 92,
       "raw_vector": 319,
       "escapes": 1425
