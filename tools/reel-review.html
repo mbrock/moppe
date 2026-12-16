@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moppe · Screening room</title>
+<style>
+  :root { color-scheme: dark; --gold: #f9c164; --paper: #fff3da; --muted: #adb9b3 }
+  * { box-sizing: border-box }
+  body { margin: 0; background: #101818; color: var(--paper); font: 15px system-ui }
+  main { width: min(94vw, 1540px, (100dvh - 236px) * 2.4); min-width: min(94vw, 780px);
+    margin: 24px auto }
+  header, nav, section, footer, aside { display: flex; align-items: center; gap: 12px }
+  header { gap: 20px; margin-bottom: 18px; justify-content: space-between }
+  strong { font: bold 31px/1 system-ui; letter-spacing: -1.6px }
+  nav { flex-wrap: wrap; gap: 5px }
+  button, a, select { font: inherit; color: inherit; background: transparent;
+    border: 0; text-decoration: none; cursor: pointer; border-radius: 6px; padding: 8px 13px }
+  button:hover, a:hover, select:hover { background: #32403e }
+  button[aria-pressed=true], #play { background: var(--gold); color: #141d1b; font-weight: 600 }
+  select, #play { border: 1px solid #53615c }
+  section { width: 100%; gap: 1%; cursor: pointer }
+  video { background: black; border-radius: 5px; display: block }
+  #wide { width: 75.21%; aspect-ratio: 16 / 9 }
+  #tall { width: 23.79%; aspect-ratio: 9 / 16 }
+  [data-mode=wide] #tall, [data-mode=tall] #wide { display: none }
+  [data-mode=wide] #wide, [data-mode=tall] #tall { width: 100%; max-height: 68dvh; object-fit: contain }
+  footer { margin: 15px 0 8px; flex-wrap: wrap }
+  #play { width: 85px; border: 0 }
+  input { flex: 1; min-width: 90px; accent-color: var(--gold); cursor: pointer }
+  time, output, small { font: 13px ui-monospace, monospace; font-variant-numeric: tabular-nums }
+  aside { justify-content: space-between; color: var(--muted); margin: 16px 0; flex-wrap: wrap }
+  output { color: var(--gold) }
+  #shots { gap: 3px; flex-wrap: nowrap; overflow-x: auto; padding: 4px 0 }
+  #shots button { border-radius: 3px; background: #21302e; color: var(--muted);
+    padding: 9px 5px; font: 12px ui-monospace, monospace; min-width: 36px; flex: 1 }
+  #shots button:hover { color: white; background: #435957 }
+  #shots button[aria-pressed=true] { color: var(--paper); box-shadow: inset 0 -3px var(--gold) }
+  @media(max-width: 720px) {
+    main { margin: 12px auto }
+    header { gap: 6px; flex-wrap: wrap; margin-bottom: 10px }
+    button, select, a { padding: 7px 8px; font-size: 13px }
+    #films { order: 3; width: 100% }
+    #keys { display: none }
+    aside { margin-top: 8px; gap: 6px }
+    #play { width: 60px }
+    time, output { font-size: 12px }
+  }
+</style>
+<main>
+  <header>
+    <strong>moppe</strong>
+    <nav id="films" aria-label="Edits"></nav>
+    <select id="mode" aria-label="Framing">
+      <option value="both">Side by side</option>
+      <option value="wide">Landscape</option>
+      <option value="tall">Portrait</option>
+    </select>
+  </header>
+  <section id="screen">
+    <video id="wide" playsinline preload="auto" aria-label="Landscape"></video>
+    <video id="tall" playsinline preload="auto" muted aria-label="Portrait"></video>
+  </section>
+  <footer>
+    <button id="play">Play</button>
+    <input id="seek" type="range" min="0" value="0" step="1" aria-label="Frame">
+    <time id="clock"></time>
+  </footer>
+  <nav id="shots" aria-label="Jump to shot"></nav>
+  <aside>
+    <output id="source"></output>
+    <small id="keys">Space to play · ← → one frame</small>
+    <div><a id="land" download>16:9 ↓</a><a id="phone" download>9:16 ↓</a></div>
+  </aside>
+</main>
+<script>
+  const {fps, films} = /* REELS */;
+  const byId = id => document.getElementById(id);
+  const wide = byId('wide'), tall = byId('tall'), seek = byId('seek');
+  const mode = byId('mode'), play = byId('play'), shots = byId('shots');
+  const label = f => (f / fps).toFixed(2) + 's';
+  const mark = (nav, i) => Array.from(nav.children).forEach((el, k) =>
+    el.setAttribute('aria-pressed', k === i));
+  let film, current, previous = -1;
+  function show(frame) {
+    frame = Math.min(film.frames - 1, frame);
+    if (frame === previous) return;
+    previous = frame;
+    seek.value = frame;
+    byId('clock').textContent = label(frame) + ' / ' + label(film.frames);
+    const i = film.shots.findLastIndex(([start]) => start <= frame);
+    const [start, name, first, stride] = film.shots[i];
+    if (i !== current) {
+      current = i;
+      mark(shots, i);
+      const el = shots.children[i];
+      if (el.offsetLeft < shots.scrollLeft + shots.offsetLeft ||
+          el.offsetLeft + el.offsetWidth > shots.scrollLeft + shots.offsetLeft + shots.clientWidth)
+        shots.scrollLeft = el.offsetLeft - shots.offsetLeft;
+    }
+    byId('source').textContent = 'Shot ' + (i + 1) + ' · ' + name +
+      ' · ' + label(first + (frame - start) * stride);
+  }
+  function jump(frame) {
+    const n = Math.min(film.frames - 1, Math.max(0, frame));
+    wide.currentTime = tall.currentTime = (n + .1) / fps;
+    show(n);
+  }
+  function pause() {
+    wide.pause(); tall.pause(); play.textContent = 'Play';
+  }
+  function move() {
+    if (wide.paused) return;
+    const t = wide.currentTime;
+    if (Math.abs(tall.currentTime - t) > .075 && !tall.seeking) tall.currentTime = t;
+    show(Math.floor(t * fps));
+    requestAnimationFrame(move);
+  }
+  async function toggle() {
+    if (!wide.paused) { pause(); return }
+    if (wide.ended || +seek.value === film.frames - 1) jump(0);
+    tall.currentTime = wide.currentTime;
+    try {
+      await Promise.all([wide.play(), tall.play()]);
+      play.textContent = 'Pause';
+      move();
+    } catch (e) {
+      if (e.name !== 'AbortError') { pause(); byId('source').textContent = e.message }
+    }
+  }
+  function choose(i) {
+    pause();
+    film = films[i];
+    mark(byId('films'), i);
+    wide.src = byId('land').href = film.wide;
+    tall.src = byId('phone').href = film.tall;
+    seek.max = film.frames - 1;
+    shots.replaceChildren();
+    film.shots.forEach(([start, name], j) => {
+      const button = document.createElement('button');
+      button.title = name + ' · ' + label(start);
+      button.textContent = String(j + 1).padStart(2, '0');
+      button.onclick = () => jump(start);
+      shots.append(button);
+    });
+    current = previous = -1;
+    show(0);
+  }
+  films.forEach((f, i) => {
+    const button = document.createElement('button');
+    button.textContent = f.title + ' · ' + (f.frames / fps) + 's';
+    button.onclick = () => choose(i);
+    byId('films').append(button);
+  });
+  seek.oninput = () => jump(+seek.value);
+  play.onclick = byId('screen').onclick = toggle;
+  wide.onended = () => { pause(); show(film.frames - 1) };
+  mode.onchange = () => { byId('screen').dataset.mode = mode.value };
+  if (matchMedia('(max-width: 720px)').matches) mode.value = 'tall';
+  mode.onchange();
+  document.onkeydown = e => {
+    if (e.target === mode || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) toggle() }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault(); pause();
+      jump(+seek.value + (e.key === 'ArrowLeft' ? -1 : 1));
+    }
+  };
+  choose(0);
+</script>
+</html>

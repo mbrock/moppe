@@ -1,3 +1,8 @@
+# Adventure trailers
+
+See [Editing a gameplay reel](../docs/reels.md) for the landscape and
+portrait edits, original score and synchronised review player.
+
 # One day at the trailhead
 
 A vertical (1080x1920, ~40 s, silent) film of moppe made with

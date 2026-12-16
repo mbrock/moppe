@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Cut a gameplay reel from a TOML shot list. See docs/reels.md.
+
+  tools/reel film/adventure.toml --plan
+  tools/reel film/adventure.toml --layout tall --takes point
+  tools/reel film/adventure.toml --cut day --sheet
+  tools/reel film/adventure.toml --review
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+FPS = 30
+FFMPEG = [os.getenv("MOPPE_FFMPEG", "ffmpeg"), "-v", "error", "-y",
+          "-nostdin"]
+# Logical window, encoded pixels. The two cameras see different frusta.
+SIZES = {"wide": ("960x540", 1920, 1080), "tall": ("432x768", 864, 1536)}
+
+
+def frames(seconds):
+  return round(float(seconds) * FPS)
+
+
+def timeline(book, cut):
+  """Each shot owns exactly its requested number of output frames."""
+  result = []
+  for name, start, duration, *options in book["cut"][cut]["shots"]:
+    stride, = options or [1]
+    first, count = frames(start), frames(duration)
+    if first < 0 or count <= 0 or type(stride) is not int or stride < 1:
+      raise ValueError(f"{name}: invalid start, length or stride")
+    if first + (count - 1) * stride >= frames(book["take"][name]["seconds"]):
+      raise ValueError(f"{name}: cut extends past the recorded take")
+    result.append((name, first, count, stride))
+  if not result:
+    raise ValueError(f"{cut}: empty timeline")
+  return result
+
+
+def recipe(book, name, layout):
+  take = book["take"][name]
+  window, _, height = SIZES[layout]
+  env = {**book.get("env", {}), "VIDEO_HEIGHT": str(height),
+         **take.get("env", {})}
+  args = [take.get("scene", name), "--seconds", str(take["seconds"]),
+          "--clock", str(take["clock"]), "--size", window, "--fps", str(FPS)]
+  if "start" in take:
+    args += ["--start", str(take["start"])]
+  script = book["take"][take.get("controls_from", name)]
+  control = script.get(layout + "_control", script.get("control", []))
+  if control:
+    args += ["--control", *control]
+  args += ["--", *book["game"]]
+  return [env, args]
+
+
+def check_video(path, layout, count):
+  _, w, h = SIZES[layout]
+  fields = "width,height,nb_frames,r_frame_rate"
+  data = subprocess.check_output([
+    os.getenv("MOPPE_FFPROBE", "ffprobe"), "-v", "error", "-of", "json",
+    "-select_streams", "v:0", "-show_entries", "stream=" + fields, path])
+  stream, = json.loads(data)["streams"]
+  if (stream["width"], stream["height"], stream.get("nb_frames"),
+      stream["r_frame_rate"]) != (w, h, str(count), f"{FPS}/1"):
+    raise ValueError(f"{path}: expected {count} frames at {w}x{h}, "
+                     f"{FPS} fps. Got {stream}")
+
+
+def record(work, book, name, layout, options):
+  directory = work / layout
+  directory.mkdir(parents=True, exist_ok=True)
+  video = directory / (name + ".mp4")
+  receipt = video.with_suffix(".json")
+  switches, args = recipe(book, name, layout)
+  signature = [switches, args]
+  # Save the camera moves as well as the file name. A new lens, control
+  # script or light invalidates just this source, a trim invalidates none.
+  if "OPENING" in switches and (ROOT / switches["OPENING"]).is_file():
+    signature.append((ROOT / switches["OPENING"]).read_text())
+  count = frames(book["take"][name]["seconds"])
+  if (not options.fresh and video.is_file() and receipt.is_file() and
+      json.loads(receipt.read_text()) == signature):
+    check_video(video, layout, count)
+    return video
+  if options.edit_only:
+    raise ValueError(f"missing or changed take {layout}/{name}")
+  print(f"Recording {layout}/{name}", flush=True)
+  # A shell with MOPPE_WALK or MOPPE_HUD set must not silently change a take.
+  env = {k: v for k, v in os.environ.items() if not k.startswith("MOPPE_")
+         or k in ("MOPPE_BUILD_DIR", "MOPPE_CACHE_DIR", "MOPPE_FFMPEG",
+                  "MOPPE_ASSETS", "MOPPE_LANDS_DIR")}
+  env.update({"MOPPE_" + k: str(v) for k, v in switches.items()})
+  log = video.with_suffix(".log")
+  with tempfile.TemporaryDirectory(dir=directory) as tmp:
+    new = Path(tmp) / video.name
+    with log.open("w") as out:
+      run = subprocess.run([ROOT / "tools/record", new, *args], cwd=ROOT,
+                           env=env, stdout=out, stderr=subprocess.STDOUT)
+    if run.returncode:
+      raise RuntimeError(f"recording failed, see {log}")
+    check_video(new, layout, count)
+    new.replace(video)
+    receipt.write_text(json.dumps(signature) + "\n")
+  return video
+
+
+def strip(video, layout, samples):
+  """One tile per shot, with its time in the finished film."""
+  width, cols = (320, 4) if layout == "wide" else (196, 6)
+  cols = min(cols, len(samples))
+  rows = (len(samples) + cols - 1) // cols
+  pick = "+".join(f"eq(n,{frame})" for frame in samples)
+  filters = (f"select='{pick}',scale={width}:-2,"
+             "drawtext=fontfile=fonts/Geomini-SemiBold.ttf:"
+             "text='%{pts\\:hms}':fontsize=13:fontcolor=white:"
+             f"box=1:boxcolor=black@0.6:x=6:y=5,tile={cols}x{rows}:padding=3")
+  subprocess.run([*FFMPEG, "-i", video, "-vf", filters, "-frames:v", "1",
+                  "-q:v", "2", video.with_suffix(".jpg")], cwd=ROOT,
+                 check=True)
+
+
+def soundtrack(seconds):
+  return ["-map", "0:v", "-map", "1:a",
+          "-af", f"apad,afade=out:st={max(0, seconds - .7)}:d=0.7",
+          "-t", str(seconds), "-c:a", "aac", "-b:a", "192k",
+          "-ar", "48000", "-ac", "2", "-movflags", "+faststart"]
+
+
+def rescore(output, layout, total, audio):
+  """Replace only the soundtrack. Never re-encode the picture."""
+  check_video(output, layout, total)
+  with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+    new = Path(tmp) / output.name
+    subprocess.run([*FFMPEG, "-i", output, "-i", audio, "-c:v", "copy",
+                    *soundtrack(total / FPS), new], check=True)
+    check_video(new, layout, total)
+    new.replace(output)
+  print(f"Rescored {output}")
+
+
+def assemble(work, videos, layout, shots, options, brand):
+  # Feed one decoder at a time into a single encoder. No intermediate
+  # generation loss and no need to have every HD source open at once.
+  _, w, h = SIZES[layout]
+  total = sum(count for _, _, count, _ in shots)
+  seconds = total / FPS
+  output = work / f"{options.cut}-{layout}.mp4"
+  music = (["-i", options.audio.resolve()] if options.audio else
+           ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"])
+  filters = ["setsar=1"]
+  if brand:
+    start = seconds - min(3.2, shots[-1][2] / FPS)
+    size = int(min(w * .208, h * .168))
+    filters.append(
+      "drawtext=fontfile=fonts/Geomini-SemiBold.ttf:text=moppe:"
+      f"fontsize={size}:fontcolor=0xfff4da:x=(w-text_w)/2:"
+      "y=(h-text_h)/2:shadowcolor=0x071720@0.52:shadowy=3:"
+      f"alpha='clip((t-{start})/0.55,0,1)'")
+  filters.append(f"fade=out:st={max(0, seconds - .66)}:d=0.63")
+  # On FFmpeg 8 the encoder can inherit unspecified primaries and
+  # transfer from the incoming raw frames despite the stream options.
+  filters.append("setparams=range=limited:color_primaries=bt709:"
+                 "color_trc=bt709:colorspace=bt709")
+  encoder = [*FFMPEG, "-f", "rawvideo", "-pixel_format", "yuv420p",
+             "-video_size", f"{w}x{h}", "-framerate", str(FPS), "-i", "-",
+             *music, "-vf", ",".join(filters), "-c:v", "libx264",
+             "-pix_fmt", "yuv420p",
+             "-preset", "veryfast" if options.draft else "medium",
+             "-crf", "19" if options.draft else "17", "-g", str(2 * FPS),
+             "-maxrate", "16M", "-bufsize", "16M", "-colorspace", "bt709",
+             "-color_primaries", "bt709", "-color_trc", "bt709",
+             *soundtrack(seconds)]
+  with tempfile.TemporaryDirectory(dir=work) as tmp:
+    new = Path(tmp) / output.name
+    with subprocess.Popen([*encoder, new], stdin=subprocess.PIPE,
+                          cwd=ROOT) as writer:
+      for name, first, count, stride in shots:
+        # tools/record converts RGB with libswscale's default 601 matrix.
+        # Convert the actual samples when tagging the delivery as HD.
+        vf = ["scale=in_color_matrix=bt601:out_color_matrix=bt709"]
+        if stride > 1:
+          vf.insert(0, f"select='not(mod(n,{stride}))'")
+        subprocess.run([*FFMPEG, "-threads", "3", "-ss", str(first / FPS),
+                        "-i", videos[name], "-an", "-frames:v", str(count),
+                        "-vf", ",".join(vf), "-fps_mode", "passthrough",
+                        "-c:v", "rawvideo", "-threads", "1",
+                        "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"],
+                       stdout=writer.stdin, check=True)
+    if writer.returncode:
+      raise RuntimeError(f"encode failed for {output}")
+    check_video(new, layout, total)
+    new.replace(output)
+  print(f"{output}  {seconds:g} s", flush=True)
+
+
+def review(work, book):
+  """Make a local review page with a single scrubber for both layouts."""
+  films = []
+  for cut, settings in book["cut"].items():
+    files = {layout: work / f"{cut}-{layout}.mp4" for layout in SIZES}
+    if not all(path.is_file() for path in files.values()):
+      if any(path.is_file() for path in files.values()):
+        print(f"Skipping incomplete pair {cut}", file=sys.stderr)
+      continue
+    edits, at = [], 0
+    for name, first, count, stride in timeline(book, cut):
+      edits.append([at, name, first, stride])
+      at += count
+    for layout, path in files.items():
+      check_video(path, layout, at)
+    films.append(dict(title=settings.get("title", cut), frames=at,
+                      shots=edits, wide=files["wide"].name,
+                      tall=files["tall"].name))
+  if not films:
+    raise ValueError(f"no finished pairs in {work}")
+  template = (ROOT / "tools/reel-review.html").read_text()
+  data = json.dumps(dict(fps=FPS, films=films)).replace("<", "\\u003c")
+  path = work / "review.html"
+  path.write_text(template.replace("/* REELS */", data))
+  print(path)
+
+
+def main():
+  ap = argparse.ArgumentParser(description=__doc__,
+                               formatter_class=argparse.RawTextHelpFormatter)
+  ap.add_argument("book", type=Path)
+  ap.add_argument("--layout", choices=["both", *SIZES], default="both")
+  ap.add_argument("--work", type=Path, help="override build/<book>")
+  ap.add_argument("--cut", help="named edit (default is the first)")
+  ap.add_argument("--audio", type=Path, help="soundtrack, otherwise silence")
+  modes = ap.add_mutually_exclusive_group()
+  modes.add_argument("--plan", action="store_true", help="print cut times")
+  modes.add_argument("--review", action="store_true",
+                     help="make a player for existing wide and tall edits")
+  modes.add_argument("--takes", nargs="+", help="record only the named takes")
+  modes.add_argument("--rescore", action="store_true",
+                     help="replace audio without re-encoding existing video")
+  ap.add_argument("--sheet", action="store_true", help="also save a JPEG strip")
+  ap.add_argument("--draft", action="store_true", help="use a faster encoder")
+  reuse = ap.add_mutually_exclusive_group()
+  reuse.add_argument("--fresh", action="store_true", help="replace footage")
+  reuse.add_argument("--edit-only", action="store_true", help="never run Moppe")
+  opt = ap.parse_args()
+  book = tomllib.loads(opt.book.read_text())
+  work = (opt.work or ROOT / "build" / opt.book.stem).resolve()
+  if opt.review:
+    review(work, book)
+    return
+  if opt.takes:
+    shots = []
+  else:
+    opt.cut = opt.cut or next(iter(book["cut"]))
+    shots = timeline(book, opt.cut)
+  samples, at = [], 0
+  for name, first, count, stride in shots:
+    if opt.plan:
+      print(f"{at/FPS:6.2f}  {name:16s} in {first/FPS:6.2f}  "
+            f"{count:4d} frames  {stride}x")
+    samples.append(at + count // 2)
+    at += count
+  if opt.plan:
+    print(f"{at/FPS:6.2f}  end")
+    return
+  if opt.audio and not opt.audio.is_file():
+    ap.error(f"no audio at {opt.audio}")
+  if opt.rescore and not opt.audio:
+    ap.error("--rescore requires --audio")
+  names = opt.takes or dict.fromkeys(s[0] for s in shots)
+  for layout in SIZES if opt.layout == "both" else [opt.layout]:
+    if opt.rescore:
+      rescore(work / f"{opt.cut}-{layout}.mp4", layout, at, opt.audio)
+      continue
+    videos = {n: record(work, book, n, layout, opt) for n in names}
+    if opt.takes:
+      if opt.sheet:
+        for name, path in videos.items():
+          length = frames(book["take"][name]["seconds"])
+          strip(path, layout, range(0, length, max(1, length // 24)))
+      continue
+    assemble(work, videos, layout, shots, opt, book.get("brand", False))
+    if opt.sheet:
+      strip(work / f"{opt.cut}-{layout}.mp4", layout, samples)
+
+
+if __name__ == "__main__":
+  try:
+    main()
+  except (KeyError, ValueError, OSError, RuntimeError,
+          subprocess.CalledProcessError) as error:
+    sys.exit(f"reel: {error}")

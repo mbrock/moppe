@@ -338,6 +338,10 @@ tools/record /tmp/sign.mp4 postcard
 MOPPE_STORY_TAKE=alternate tools/record /tmp/first-bite.mp4 cork
 ```
 
+Use `MOPPE_HUD=none` to keep the acting and camera moves while hiding
+the titles, matte and subtitles. The [adventure reel](reels.md) cuts
+between these shots and the corresponding decisions in play.
+
 The same alternate switch leaves the toss to the cook or wakes the
 hiker early. The lengths suit the default start. A different world
 can have a different walk to the first mushroom, pair of trees or

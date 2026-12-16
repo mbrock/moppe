@@ -1,0 +1,6 @@
+world seed 129 resolution 4096 profile play km 80
+shot birches eye 79452.52 86.54 68162.47 heading -78 pitch 3 fov 52 hold 4 sway 0 push 2.4
+shot home eye 23127 208.7 39695.1 heading -72 pitch -6 fov 58 hold 4 sway 0 rise 5.2 push 5
+shot lilies eye 49615.22 174.96 41915.41 heading -79 pitch 0 fov 52 hold 4 sway 0 truck 1.7
+shot wood eye 45477.67 275.58 46405.36 heading -78 pitch 2 fov 54 hold 4 sway 0 truck 2.8
+shot pass eye 53750 694 53743.4 heading -78 pitch -5 fov 48 hold 4 sway 0 rise 3 push 16

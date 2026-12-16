@@ -207,6 +207,9 @@ build, test, and change the code; read this when working on a feature.
   These road scenes and `sweep` use seed 129. Use `-- --seed N` to
   try them elsewhere. The boards and available roads vary by seed.
   Stills and planned recordings leave the remembered seed unchanged.
+  [Editing a gameplay reel](reels.md) shows how to film the sign,
+  take over the steering and pull over in one shot, with separate
+  recordings for landscape and portrait.
 - Play begins behind the hiker, on foot beside the bike and facing the
   open bays of the trailhead garage. In direct control, look around
   with the mouse or hold
