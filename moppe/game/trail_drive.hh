@@ -5,8 +5,25 @@
 #include <moppe/terrain/roads.hh>
 
 #include <optional>
+#include <vector>
 
 namespace moppe::game {
+  // A snapshot of the same steel and bridge walls as the moving
+  // ground patch. Build once per plan, in the rider's unwrapped image.
+  class RideBarriers {
+  public:
+    void gather (const terrain::RoadSurface& surface,
+                 plan_extent_t period,
+                 plan_position_t here);
+    bool clear (plan_position_t a, plan_position_t b, meters_t radius) const;
+
+  private:
+    struct Span {
+      plan_position_t a, b;
+    };
+    std::vector<Span> m_spans;
+  };
+
   // A small local window on the particular road we clicked. The selected
   // polyline stays put even at a junction or where another road retraces
   // it. At a loop seam every returned point is in the rider's image.
@@ -25,6 +42,7 @@ namespace moppe::game {
     bool forward = true;
     meters_t half_width {}, lane {};
     bool joined = false;
+    bool beside = false;
 
     static bool selectable (const terrain::RoadSample& sample);
     static std::optional<RoadRide> choose (const terrain::RoadNetwork&,
@@ -36,12 +54,19 @@ namespace moppe::game {
     plan_position_t entry (const terrain::RoadNetwork&,
                            plan_extent_t period,
                            plan_position_t here) const;
+    // A long rail may require several short approaches along the verge.
+    plan_position_t approach (const terrain::RoadNetwork&,
+                              plan_extent_t period,
+                              plan_position_t here,
+                              const RideBarriers& walls,
+                              meters_t radius);
     // Keep an approach over grass separate until we have actually joined.
     std::optional<RoadLead> follow (const terrain::RoadNetwork&,
                                     plan_extent_t period,
                                     plan_position_t here,
                                     speed_t speed,
-                                    bool fast);
+                                    bool fast,
+                                    const RideBarriers& walls = {});
   };
 
   // One gesture begins as a tap. Moving a few points or staying down on

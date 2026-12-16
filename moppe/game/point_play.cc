@@ -623,18 +623,6 @@ namespace moppe::game {
                                  here,
                                  session ().subject_heading (),
                                  plan (hit->at));
-      if (p.road) {
-        const auto centre =
-          p.road->entry (world.roads (), ground.period (), here);
-        p.target->at = ground.on_ground (centre);
-        p.lead = p.road->follow (world.roads (),
-                                 ground.period (),
-                                 here,
-                                 session ().subject_speed_kmh (),
-                                 p.fast);
-        if (p.lead)
-          return;
-      }
     }
     point_route ();
   }
@@ -654,17 +642,36 @@ namespace moppe::game {
     MOPPE_PROFILE_ZONE ("point.route");
     const auto ground = world_ground ();
     const auto start = ground.on_ground (plan (session ().subject_position ()));
+    if (!foot) {
+      const auto& world = ground.generated;
+      const auto here = plan (start);
+      p.walls.gather (world.road_surface (), ground.period (), here);
+      if (p.road) {
+        p.lead = p.road->follow (world.roads (),
+                                 ground.period (),
+                                 here,
+                                 session ().subject_speed_kmh (),
+                                 p.fast,
+                                 p.walls);
+        if (p.lead)
+          return;
+        const auto entry = p.road->approach (
+          world.roads (), ground.period (), here, p.walls, radius);
+        p.target->at = ground.on_ground (entry);
+      }
+    }
     const auto* spot = action ? std::get_if<FishingSpot> (&*action) : nullptr;
     const auto end = spot ? spot->bank : ground.on_ground (plan (p.target->at));
     p.search.cancel ();
     p.braking = false;
     if (pointing_detail::gap (start, end) <= reach ||
-        pointing_detail::clear (ground, start, end, radius)) {
+        ((foot || p.walls.clear (plan (start), plan (end), radius)) &&
+         pointing_detail::clear (ground, start, end, radius))) {
       p.path.assign (1, end);
     } else {
       // Keep following the last viable chord during a short replan.
       // A sharp sweep must not keep pulling toward a stale destination.
-      if (!p.path.empty () &&
+      if (!p.road && !p.path.empty () &&
           pointing_detail::gap (p.path.front (), end) > 8.f * u::m)
         p.path.clear ();
       p.search.begin (start, end, radius, reach);
@@ -680,13 +687,17 @@ namespace moppe::game {
     auto result = p.search.advance (
       [&] (plan_position_t q) { return ground.on_ground (q); },
       [&] (position_t a, position_t b, meters_t radius) {
-        return pointing_detail::clear (ground, a, b, radius);
+        return (p.mode == Doing::on_foot () ||
+                p.walls.clear (plan (a), plan (b), radius)) &&
+               pointing_detail::clear (ground, a, b, radius);
       });
     if (!result)
       return;
     p.path = std::move (*result);
-    if (p.path.empty ())
+    if (p.path.empty ()) {
       p.road.reset ();
+      p.braking = p.mode != Doing::on_foot () && !p.pull.dragging;
+    }
     p.best = pointing_detail::far_cost;
     p.stalled = {};
   }
@@ -879,18 +890,32 @@ namespace moppe::game {
   void MoppeGame::pull_target (bool final) {
     using namespace pointing_detail;
     auto& p = m_point;
-    if (!final && (p.pull.until_plan > seconds_t {} ||
-                   (p.search.pending () && p.pull.until_plan > -.07f * u::s)))
-      return;
+    if (!final) {
+      // The player can change direction before the next tracking tick.
+      // Give a pending detour some time, but let a clear road or a
+      // deliberate sweep react to this very input frame.
+      const auto shift = hypot (p.x - p.pull.x, p.y - p.pull.y);
+      if (p.search.pending ()
+            ? p.pull.until_plan > -.075f * u::s && shift < 18.f * u::pt
+            : p.pull.until_plan > seconds_t {} && shift < 4.f * u::pt)
+        return;
+    }
     p.road.reset ();
     p.lead.reset ();
     if (const auto hit = point_target ()) {
+      // Tiny cursor shifts while stationary mustn't continually restart
+      // an obstructed route which needs more than one planning interval.
+      if (p.search.pending () && p.target &&
+          gap (p.target->at, hit->at) < (final ? .15f : 1.65f) * u::m)
+        return;
       p.target = hit;
       point_route ();
     }
     // A clear chord is inexpensive. Bound the more involved search
     // around trees, rocks, water and sharp changes of slope.
-    p.pull.until_plan = (p.search.pending () ? .16f : .045f) * u::s;
+    p.pull.x = p.x;
+    p.pull.y = p.y;
+    p.pull.until_plan = .045f * u::s;
   }
 
   void MoppeGame::steer_ride (InputFrame& input, seconds_t dt) {
@@ -910,13 +935,17 @@ namespace moppe::game {
                ? -yaw_between (s.subject_heading (), direction_of (goal - here))
                : radians_t {};
     };
+    if (p.road && p.road->beside && !p.search.pending () && !p.path.empty () &&
+        gap (here, p.path.front ()) < 8.f * u::m)
+      point_route ();
     if (p.road) {
       const auto ground = world_ground ();
       p.lead = p.road->follow (ground.generated.roads (),
                                ground.period (),
                                plan (here),
                                speed,
-                               p.fast);
+                               p.fast,
+                               p.walls);
       if (p.lead) {
         if (p.search.pending ())
           p.search.cancel ();
@@ -966,7 +995,8 @@ namespace moppe::game {
     }
     // Give the rider a longer tether as the cursor moves farther away.
     // On release we brake into the last target, even on a long drag.
-    const auto slack = smoothstep (1.2f, 19.f, meters_value (distance));
+    const auto pull = gap (here, p.path.front ());
+    const auto slack = smoothstep (1.2f, 19.f, meters_value (pull));
     const speed_t pace = (p.pull.dragging ? (p.fast ? 18.f : 14.f) * slack
                           : p.fast        ? 12.f
                                           : 7.4f) *

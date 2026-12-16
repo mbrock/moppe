@@ -130,7 +130,9 @@ namespace moppe {
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
       m_point.x = x;
       m_point.y = y;
-      m_point.hovering = true;
+      // Window creation can centre the pointer on the opening actor.
+      // Let the first deliberate move or tap in play reveal a label.
+      m_point.hovering = m_ready;
       if (dx != points_t {} || dy != points_t {})
         m_heads_up.using_gamepad = false;
       if (m_ready && m_heads_up.multiplayer_open) {
@@ -339,6 +341,7 @@ namespace moppe {
       if (m_heads_up.map.search)
         return;
       if (down && m_ready && pointing ()) {
+        m_point.hovering = true;
         m_point.x = x;
         m_point.y = y;
         if (button == platform::PointerButton::Primary)

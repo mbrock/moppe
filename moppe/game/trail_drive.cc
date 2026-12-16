@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <box3d/math_functions.h>
+
 namespace moppe::game {
   namespace riding {
     using terrain::nearest_image;
@@ -146,6 +148,63 @@ namespace moppe::game {
     }
   }
 
+  void RideBarriers::gather (const terrain::RoadSurface& surface,
+                             plan_extent_t period,
+                             plan_position_t here) {
+    using namespace riding;
+    m_spans.clear ();
+    for (const auto rail : surface.guardrail_spans_near (here, horizon)) {
+      const auto& posts = surface.guardrails ()[rail.run].posts;
+      const auto p = posts[rail.post - 1].at;
+      const auto a = nearest_image (p, here, period);
+      m_spans.push_back ({ a, a + (posts[rail.post].at - p) });
+    }
+    // GroundPatch overlaps neighbouring parapets by 35 cm at each end.
+    for (const auto segment : surface.bridge_segments_near (here, horizon)) {
+      const auto deck = surface.deck (segment, here);
+      const auto half = deck.half_width + .3f * u::m;
+      const auto a = plan (deck.a);
+      const auto v = plan (deck.b) - a;
+      if (length (v) < epsilon)
+        continue;
+      const auto tangent = direction_of (v);
+      const auto overlap = along (tangent, .35f * u::m);
+      for (const auto side : { -half, half }) {
+        const auto start = a + keep_right (tangent, side);
+        m_spans.push_back ({ start - overlap, start + v + overlap });
+      }
+    }
+  }
+
+  bool RideBarriers::clear (plan_position_t a,
+                            plan_position_t b,
+                            meters_t radius) const {
+    // Includes both the beam's thickness and the end overlap.
+    constexpr auto steel = .13f * u::m;
+    const auto margin = radius + steel;
+    const auto lo_x = std::min (x_of (a), x_of (b)) - margin;
+    const auto hi_x = std::max (x_of (a), x_of (b)) + margin;
+    const auto lo_z = std::min (z_of (a), z_of (b)) - margin;
+    const auto hi_z = std::max (z_of (a), z_of (b)) + margin;
+    const auto flat = [a] (plan_position_t p) {
+      const auto d = plan_value (p - a);
+      return b3Vec3 { d.x (), 0.f, d.z () };
+    };
+    for (const auto& [p, q] : m_spans) {
+      if (std::min (x_of (p), x_of (q)) > hi_x ||
+          std::max (x_of (p), x_of (q)) < lo_x ||
+          std::min (z_of (p), z_of (q)) > hi_z ||
+          std::max (z_of (p), z_of (q)) < lo_z)
+        continue;
+      const auto near = b3SegmentDistance ({}, flat (b), flat (p), flat (q));
+      const auto gap = b3Distance (near.point1, near.point2) * u::m;
+      // A bike already leaning against the rail can pull away from it.
+      if (gap < margin && (near.fraction1 > 0.f || gap < steel))
+        return false;
+    }
+    return true;
+  }
+
   bool RoadRide::selectable (const terrain::RoadSample& sample) {
     return sample.found && sample.kind == terrain::Road::Kind::Road &&
            sample.tier != terrain::WayTier::Trail &&
@@ -203,20 +262,85 @@ namespace moppe::game {
     return c.near (here) + riding::keep_right (c.tangent (forward), lane);
   }
 
+  plan_position_t RoadRide::approach (const terrain::RoadNetwork& network,
+                                      plan_extent_t period,
+                                      plan_position_t here,
+                                      const RideBarriers& walls,
+                                      meters_t radius) {
+    using namespace riding;
+    Cursor c { network.roads[road], first, offset, period };
+    if (beside) {
+      // The tap may now be far behind the machine. Keep moving along
+      // the same line, even through a junction or a loop seam.
+      c.closest (here, horizon);
+      c.move (13.f * u::m, forward);
+      first = c.edge;
+      offset = c.s;
+      beside = false;
+    }
+    const auto aim = entry (network, period, here);
+    if (walls.clear (here, aim, radius))
+      return aim;
+
+    // The tap selected the road and direction. When there is steel
+    // between us, look up that verge for enough of an opening to turn
+    // through. The ordinary route planner still has to reach the gap.
+    c.closest (here, horizon);
+    const auto side = keep_right (c.tangent (forward), half_width + 5.f * u::m);
+    const auto right =
+      dot (plan_value (side), plan_value (here - c.near (here))) >= 0.f;
+    constexpr auto stride = 2.f * u::m;
+    int window = 0;
+    for (int i = 0; i < 30; ++i) {
+      const auto centre = c.near (here);
+      const auto d = c.tangent (forward);
+      const auto verge = keep_right (d, half_width + 5.f * u::m);
+      const auto target = centre + keep_right (d, lane);
+      const auto outside = centre + (right ? verge : -verge);
+      if (walls.clear (outside, target, radius)) {
+        if (++window == 4)
+          return target;
+      } else {
+        window = 0;
+      }
+      if (c.move (stride, forward) < epsilon)
+        return aim;
+    }
+
+    // No suitable gap in sight. A normal A* to the original tap here
+    // can ask for a hairpin back round a rail behind the bike. Instead
+    // follow the verge for one more window, subject to all the same
+    // clearance, grade and water checks.
+    c.closest (here, horizon);
+    c.move (32.f * u::m, forward);
+    const auto verge =
+      keep_right (c.tangent (forward), half_width + 3.f * u::m + radius);
+    const auto next = c.near (here) + (right ? verge : -verge);
+    if (length (next - here) < 12.f * u::m)
+      return aim;
+    first = c.edge;
+    offset = c.s;
+    beside = true;
+    return next;
+  }
+
   std::optional<RoadLead> RoadRide::follow (const terrain::RoadNetwork& network,
                                             plan_extent_t period,
                                             plan_position_t here,
                                             speed_t speed,
-                                            bool fast) {
+                                            bool fast,
+                                            const RideBarriers& walls) {
     using namespace riding;
     if (road >= network.roads.size () ||
         first + 1 >= network.roads[road].points.size ())
       return {};
     Cursor c { network.roads[road], first, offset, period };
     const auto across = c.closest (here, joined ? 12.f * u::m : horizon);
-    if (!joined && across > half_width + 1.15f * u::m)
+    if (!joined && (across > half_width + 1.15f * u::m ||
+                    !walls.clear (here, c.near (here), .25f * u::m)))
       return {};
     joined = true;
+    beside = false;
     first = c.edge;
     offset = c.s;
     RoadLead lead { .centre = c.near (here),

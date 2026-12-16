@@ -44,18 +44,18 @@
     "Game logic": {
       "share": 97.4,
       "files": 122,
-      "typed": 5975,
+      "typed": 6014,
       "raw_float": 50,
       "raw_vector": 109,
-      "escapes": 3074
+      "escapes": 3078
     },
     "HUD & map": {
       "share": 90.0,
       "files": 11,
-      "typed": 1671,
+      "typed": 1672,
       "raw_float": 177,
       "raw_vector": 8,
-      "escapes": 604
+      "escapes": 601
     },
     "NHAL renderer": {
       "share": 57.3,
@@ -108,7 +108,7 @@
     "Roads & trails": {
       "share": 94.3,
       "files": 12,
-      "typed": 2006,
+      "typed": 2014,
       "raw_float": 104,
       "raw_vector": 18,
       "escapes": 397
@@ -122,20 +122,20 @@
       "escapes": 833
     },
     "Tests": {
-      "share": 60.2,
+      "share": 60.3,
       "files": 111,
-      "typed": 1700,
-      "raw_float": 890,
+      "typed": 1710,
+      "raw_float": 892,
       "raw_vector": 233,
-      "escapes": 2142
+      "escapes": 2143
     },
     "Vehicles & on-foot body": {
       "share": 90.3,
       "files": 56,
-      "typed": 3895,
+      "typed": 3898,
       "raw_float": 88,
       "raw_vector": 329,
-      "escapes": 1466
+      "escapes": 1467
     }
   }
 }

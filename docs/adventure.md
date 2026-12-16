@@ -89,12 +89,20 @@ over with a stick or WASD. Right-click hands back the bars and coasts.
   polyline through crossings, wrapped coordinates and bridge decks.
   It keeps right on wide paved roads and estimates the safe speed
   from chords ahead. A dead end is a stop. A loop continues.
+* A rail can stand between the rider and the chosen lane. On each
+  approach, `RideBarriers` gathers nearby spans and bridge parapets
+  once into the rider's image of the world. The rider looks for a gap
+  wide enough to turn through. A longer rail takes several short legs
+  along the verge. The normal terrain and obstacle tests still apply.
+  Once inside, projection onto the road takes over.
 * A short sweep checks the ground, water and resident collision shapes.
   When it fails, `LocalRoute` can spend 16 expansions or six shortcut
   checks per tick. New input can retire this work. A result is a short
   stack of chords with the next bend on top. Difficult ground may
-  require a closer click. This is a local guide with a 55 m pick ray,
-  not a town-to-town route planner.
+  require a closer click. The pick ray reaches 55 m. The string can
+  extend in pale dots to a live, provisional pin while a detour is
+  pending. The checked line is gold. Pull controls pace even through
+  a series of short bends.
 * `RideSteering` writes one ordinary input frame. `following_path`
   keeps the manual lane assist from adding another steering command.
   At walking speed the bike's reverse and brake share a control, so
@@ -103,13 +111,20 @@ over with a stick or WASD. Right-click hands back the bars and coasts.
 
 Map travel, joining a friend and the cruise recording all request the
 arrival tiles before placing anyone. The first tyre contact uses the
-same refined terrain and built floors as the picture. On a bridge a
-land machine arrives on the deck. Over open water the rider steps out
-and swims.
+same refined terrain and built floors as the picture. Beside a road,
+the collision patch seats the shoulder on the same triangles that
+hold up the near terrain, including the cut or fill on a coarse world.
+The tyre samples in a patch share four recent corners. On a bridge,
+`RoadSurface::deck` gives the solid slab and steering walls the width
+of that particular deck. Over open water the rider steps out and swims.
 
 Use `tools/record /tmp/sweep.mp4 sweep` to try the transfer from tarmac
 to heath, or `MOPPE_CRUISE_MACHINE=jeep tools/record /tmp/bend.mp4 cruise`.
-Both accept `MOPPE_DEMO_ROAD` in metres along the bus loop. The
+Both accept `MOPPE_DEMO_ROAD` in metres along the bus loop. The heath
+sequence uses seed 129 unless the caller supplies `-- --seed N`. Stills
+and staged videos leave the player's remembered world alone. Try
+`MOPPE_DEMO_ROAD=800 tools/record /tmp/rail.mp4 cruise --seconds 32 -- --seed 123`
+to watch a merge around a long guardrail in an 80 km, 4096 world. The
 `cruise` trace reports seconds, mode, m/s, signed offset from the road
 in metres (99 beyond sampling range), steering, remaining waypoints
 and the pointer coordinates. `MOPPE_HITCH_MS=1` also reports any

@@ -229,6 +229,12 @@ case $scene in
           MOPPE_DEMO_ROAD=1015 MOPPE_CLOCK=16
     : "${seconds:=22}" ;;
   sweep)
+    # The swing through the trees is composed for this open heath.
+    # An explicit world selection still wins.
+    case " $* " in
+      *" --seed "*|*" --seed="*) ;;
+      *) set -- --seed 129 "$@" ;;
+    esac
     stage MOPPE_POINT=cruise MOPPE_OPENING=none MOPPE_CUSTOMIZER=off \
           MOPPE_DEMO_ROAD=850 MOPPE_CLOCK=15.3
     : "${seconds:=23}"

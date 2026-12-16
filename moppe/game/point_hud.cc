@@ -91,6 +91,40 @@ namespace moppe::game {
           prev = next;
         }
       };
+    // The string ends on the ground, while the little brass pin stands
+    // above it in display points. It stays pickable in a wide view even
+    // when the entire tyre track is narrower than a pixel.
+    const auto footing = [&] (position_t at) {
+      const auto range =
+        quantity_cast<isq::displacement> (at - camera.position).magnitude ();
+      return std::clamp (scalar_value (8.f * u::pt / lens.focal) * range,
+                         .58f * u::m,
+                         1.65f * u::m);
+    };
+    const auto pin = [&] (position_t at, bool live) {
+      const auto button = lens.project (at);
+      if (!button)
+        return;
+      const auto [x, y] = *button;
+      const auto ink = live ? amber : cream;
+      const auto alpha = (live ? 1.f : .78f) * opacity[one];
+      const auto centre = y - 11.5f * u::pt;
+      const auto top = std::pair { x, centre - 4.5f * u::pt };
+      const auto left = std::pair { x - 3.6f * u::pt, centre };
+      const auto bottom = std::pair { x, centre + 4.5f * u::pt };
+      const auto right = std::pair { x + 3.6f * u::pt, centre };
+      stroke (bottom, *button, ink, 1.3f * u::pt, alpha);
+      stroke (bottom, left, ink, 1.65f * u::pt, alpha);
+      stroke (bottom, right, ink, 1.65f * u::pt, alpha);
+      stroke (right, top, cream, 1.65f * u::pt, alpha);
+      stroke (left, top, cream, 1.65f * u::pt, alpha);
+      if (live)
+        stroke (std::pair { x, centre - 1.1f * u::pt },
+                std::pair { x, centre + 1.1f * u::pt },
+                amber,
+                2.8f * u::pt,
+                alpha);
+    };
     const auto arrows =
       [&] (plan_position_t tip, plan_direction_t way, opacity_t alpha) {
         const auto& d = plan_value (way);
@@ -120,15 +154,24 @@ namespace moppe::game {
         arrows (lane.aim, way, .86f * opacity[one]);
       }
     }
-    if (riding && !p.path.empty ()) {
+    const auto tip = held && hit;
+    const auto confirmed =
+      !p.path.empty () && !p.search.pending () &&
+      (!tip || gap (p.path.front (), hit->at) < 2.f * u::m);
+    if (riding && (!p.path.empty () || (tip && p.search.pending ()))) {
       // The moving dots reveal the first bend of the planned route, so
       // sweeping past a tree lets the rider see which side was chosen.
       const auto start = plan (session ().subject_position ());
       auto from = start;
       const auto phase = fmod (p.age, .58f * u::s) / (.58f * u::s);
       meters_t carry = (.8f + scalar_value (phase)) * u::m;
-      for (auto it = p.path.rbegin (); it != p.path.rend (); ++it) {
-        const auto to = plan (*it);
+      // The last segment follows the live tip. A thin pale string
+      // denotes a provisional direction while the sweep is being tested.
+      const auto end = tip ? hit->at : p.path.front ();
+      const auto rest = footing (end) + .3f * u::m;
+      for (auto i = std::max<std::size_t> (1, p.path.size ()); i > 0; --i) {
+        const auto to = plan (i == 1 ? end : p.path[i - 1]);
+        const bool testing = i == 1 && tip && !confirmed;
         const auto v = to - from;
         const auto length_on_ground = length (v);
         if (length_on_ground < .01f * u::m)
@@ -137,16 +180,19 @@ namespace moppe::game {
         for (; carry < length_on_ground; carry += 1.f * u::m) {
           const auto pt = from + along (direction, carry);
           if (length (pt - start) < 1.8f * u::m ||
-              length (pt - plan (p.path.front ())) < .87f * u::m)
+              length (pt - plan (end)) < rest)
             continue;
           if (const auto dot = lens.project (ground.on_ground (pt))) {
             const auto tail = pt - along (direction, .094f * u::m);
             if (const auto a = lens.project (ground.on_ground (tail)))
               stroke (*a,
                       *dot,
-                      amber,
-                      1.95f * u::pt,
-                      (p.pull.dragging ? .82f : .52f) * opacity[one]);
+                      testing ? cream : amber,
+                      (testing ? 1.28f : 1.95f) * u::pt,
+                      (testing ? .6f
+                       : held  ? .82f
+                               : .52f) *
+                        opacity[one]);
           }
         }
         carry -= length_on_ground;
@@ -156,11 +202,14 @@ namespace moppe::game {
     if (held && hit) {
       // Keep the handle under the cursor between route updates. Pale
       // means the ground is still being checked or cannot be reached.
-      ring (hit->at, .62f * u::m, !p.path.empty () && !p.search.pending ());
+      ring (hit->at, footing (hit->at), confirmed);
+      pin (hit->at, confirmed);
     } else if (p.search.pending () && p.target) {
       ring (p.target->at, .36f * u::m, false);
     } else if (!p.path.empty ()) {
-      ring (p.path.front (), p.fast ? .64f * u::m : .46f * u::m, true);
+      ring (p.path.front (),
+            riding ? footing (p.path.front ()) : (p.fast ? .64f : .46f) * u::m,
+            true);
       constexpr auto pulse = .38f * u::s;
       const auto age = p.age - p.last_click;
       if (age < pulse)

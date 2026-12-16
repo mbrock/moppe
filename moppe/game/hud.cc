@@ -2332,20 +2332,29 @@ namespace moppe {
         }
         left = std::clamp (left, edge, std::max (edge, width - edge - w));
         top = std::clamp (top, edge, std::max (edge, height - edge - h));
-        // A marker at the edge that would cover the chart's corner slides
-        // along the edge past it.
-        if (charted && !a.in_view) {
-          const points_t low = std::min (top, a.y - a.size);
-          const points_t high = std::max (top + h, a.y + a.size);
-          if (std::min (left, a.x - a.size) < corner[2] &&
-              std::max (left + w, a.x + a.size) > corner[0] &&
-              low < corner[3] && high > corner[1]) {
-            const points_t shift = aside ? corner[3] + 6.0f * u::pt - low
-                                         : corner[1] - 6.0f * u::pt - high;
+        // Move the whole group, including its arrow. The same bounds
+        // participate in grouping before the final draw.
+        const auto avoid = [&] (const HudBox& box, bool below = false) {
+          const auto low = std::min (top, a.y - a.size);
+          const auto high = std::max (top + h, a.y + a.size);
+          if (std::min (left, a.x - a.size) < box[2] &&
+              std::max (left + w, a.x + a.size) > box[0] && low < box[3] &&
+              high > box[1]) {
+            const auto shift =
+              below ? box[3] + 6.f * u::pt - low : box[1] - 6.f * u::pt - high;
             a.y += shift;
             top += shift;
           }
+        };
+        if (charted && !a.in_view)
+          avoid (corner, aside);
+        if (!st.on_foot || m_gauge_alpha > unseen) {
+          const auto right = width - (m_host_offers ? thumb_room : points_t {});
+          const auto inset = gauge_margin + 2.3f * gauge_radius;
+          avoid ({ right - inset, height - inset, right, height });
         }
+        if (m_prompt_hit)
+          avoid (m_prompt_hit->box);
         a.block = { left, top, left + w, top + h };
         a.box = { std::min (left, a.x - a.size),
                   std::min (top, a.y - a.size),
@@ -3463,6 +3472,8 @@ namespace moppe {
         return;
       }
       draw_chart (dl, text, st, dt, width, height);
+      if (!st.phone_open)
+        draw_prompts (text, st, dt, width, height);
       if (!st.phone_open && !st.resting) {
         draw_waymarks (text, st, dt, width, height);
         draw_gauge (text, st, dt, width, height);
@@ -3470,8 +3481,6 @@ namespace moppe {
         draw_canteen (dl, text, st, width, height);
       }
       draw_clock (text, st, dt, width, height);
-      if (!st.phone_open)
-        draw_prompts (text, st, dt, width, height);
       if (m_diagnostics)
         draw_diagnostics (dl, text, st, width, height);
     }

@@ -1090,9 +1090,12 @@ namespace moppe {
           co_await m_arrival->announce ("Light and shadow",
                                         "Under the eaves and along the walls",
                                         shading.progress ());
-      remember_seed (world (),
-                     recipe ().generation_profile (),
-                     static_cast<int> (recipe ().seed ().value));
+      // A one-shot capture can borrow another landscape without changing
+      // which world the player returns to on the next launch.
+      if (m_capture.keeping_pace ())
+        remember_seed (world (),
+                       recipe ().generation_profile (),
+                       static_cast<int> (recipe ().seed ().value));
       m_generated_world->enter_play ();
       log_memory_phase ("activate.after_enter_play");
 #ifdef __APPLE__

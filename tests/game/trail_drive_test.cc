@@ -208,3 +208,97 @@ MOPPE_TEST (detours_share_work_between_ticks_and_every_chord_is_clear) {
   auto none = search.advance (surface, [] (auto, auto, auto) { return false; });
   MOPPE_CHECK (none && none->empty () && !search.pending ());
 }
+
+MOPPE_TEST (ride_along_the_verge_to_a_break_in_the_guardrail_across_a_seam) {
+  using namespace moppe::tests::ride;
+  RoadNetwork roads;
+  Road line { .kind = Road::Kind::Road, .traffic = 10 };
+  line.tier = WayTier::Highway;
+  for (int i = 212; i <= 308; i += 4) {
+    line.points.push_back (place (i));
+    line.heights.push_back (surface_elevation_point (20.f * u::m));
+  }
+  roads.roads.push_back (line);
+  RoadSurface surface (roads, period);
+  surface.place_guardrails (roads, [] (plan_position_t p) {
+    return surface_elevation_point ((x_of (p) < 270.f * u::m ? 10.f : 20.f) *
+                                    u::m);
+  });
+  const auto here = place (1, 72);
+  constexpr auto radius = .94f * u::m;
+  RideBarriers walls;
+  walls.gather (surface, period, here);
+  MOPPE_CHECK (!walls.clear (here, place (5), radius));
+  MOPPE_CHECK (walls.clear (here, place (24, 72), radius));
+  auto ride = RoadRide::choose (roads, surface, period, here, east, place (5));
+  MOPPE_CHECK (ride && ride->forward);
+  const auto gate = ride->approach (roads, period, here, walls, radius);
+  MOPPE_CHECK (x_of (gate) > 17.f * u::m && x_of (gate) < 32.f * u::m);
+  MOPPE_CHECK (
+    walls.clear (plan_position (x_of (gate), z_of (here)), gate, radius));
+  MOPPE_CHECK (!ride->follow (roads, period, here, pace, false, walls));
+  MOPPE_CHECK (
+    ride->follow (roads, period, gate, pace, false, walls).has_value ());
+}
+
+MOPPE_TEST (a_bridge_can_be_joined_at_the_ramp_but_not_through_its_parapet) {
+  using namespace moppe::tests::ride;
+  RoadNetwork roads;
+  auto road = lane ({ place (30), place (45), place (56), place (75) });
+  road.bridges.push_back ({ .first = 1, .last = 2 });
+  roads.roads.push_back (road);
+  const RoadSurface surface (roads, period);
+  RideBarriers walls;
+  walls.gather (surface, period, place (52));
+  constexpr auto bike = .94f * u::m;
+  MOPPE_CHECK (walls.clear (place (35), place (65), bike));
+  MOPPE_CHECK (!walls.clear (place (52, 70), place (52), bike));
+  MOPPE_CHECK (!walls.clear (place (52), place (52, 60), bike));
+  MOPPE_CHECK (walls.clear (place (52, 67), place (52), bike));
+  MOPPE_CHECK (walls.clear (place (42, 70), place (42), bike));
+  auto ride =
+    RoadRide::choose (roads, surface, period, place (52, 68), east, place (55));
+  MOPPE_CHECK (ride.has_value ());
+  MOPPE_CHECK (
+    !ride->follow (roads, period, place (52, 68), pace, false, walls));
+  MOPPE_CHECK (!ride->joined);
+}
+
+MOPPE_TEST (the_next_opening_can_be_beyond_the_local_search_grid) {
+  using namespace moppe::tests::ride;
+  RoadNetwork roads;
+  auto& road = roads.roads.emplace_back ();
+  road.tier = WayTier::Highway;
+  for (int i = 218; i <= 426; i += 4) {
+    road.points.push_back (place (i));
+    road.heights.push_back (surface_elevation_point (20.f * u::m));
+  }
+  RoadSurface surface (roads, period);
+  surface.place_guardrails (roads, [] (plan_position_t p) {
+    return surface_elevation_point ((x_of (p) < 370.f * u::m ? 10.f : 20.f) *
+                                    u::m);
+  });
+
+  auto here = place (233, 72);
+  auto ride =
+    RoadRide::choose (roads, surface, period, here, east, place (245));
+  MOPPE_CHECK (ride && ride->forward);
+  constexpr auto radius = .94f * u::m;
+  RideBarriers walls;
+  int legs = 0;
+  while (++legs < 8) {
+    walls.gather (surface, period, here);
+    const auto to = ride->approach (roads, period, here, walls, radius);
+    MOPPE_CHECK (x_of (to) > x_of (here));
+    MOPPE_CHECK (length (to - here) < 64.f * u::m);
+    if (!ride->beside) {
+      MOPPE_CHECK (x_of (to) > 370.f * u::m);
+      MOPPE_CHECK (
+        ride->follow (roads, period, to, pace, false, walls).has_value ());
+      break;
+    }
+    MOPPE_CHECK (!ride->joined && walls.clear (here, to, radius));
+    here = to - plan_displacement (7.f * u::m, meters_t {});
+  }
+  MOPPE_CHECK (legs > 3 && ride->joined && !ride->beside);
+}

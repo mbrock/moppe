@@ -476,6 +476,7 @@ namespace moppe {
         std::optional<PointTarget> target;
         LocalRoute::Path path;
         LocalRoute search;
+        RideBarriers walls;
         Doing mode = Doing::on_foot ();
         meters_t best {};
         RidePull pull;

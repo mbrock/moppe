@@ -18,6 +18,7 @@
 #include <moppe/game/scan.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_rasters.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
@@ -1030,6 +1031,14 @@ namespace moppe::game {
     mark.position = at;
     mark.metres = metres;
     mark.alpha = shown;
+    // A town is a landmark on our way. Let it slip away behind the eye.
+    // Companions and explicit destinations still point back off screen.
+    if (who == HudState::Waymark::Place) {
+      if (ahead <= meters_t {})
+        return;
+      mark.alpha *=
+        band (0.f * u::m, .28f * metres, ahead).numerical_value_in (one);
+    }
     mark.colour = tint;
     // Where it falls in the frame, -1..1 across and up.
     const meters_t frustum_y = ahead * half.numerical_value_in (one);
@@ -2109,8 +2118,18 @@ namespace moppe::game {
                                points_t height) {
     constexpr meters_t shown_within = 40.0f * u::m;
     constexpr meters_t faded_within = 25.0f * u::m;
-    const render::Font* font = hud.font ();
-    if (!font)
+    if (!hud.font () || map.open () || (w.phone && w.phone->visible ()))
+      return;
+    const auto on_foot = w.session.logic ().m_doing == Doing::on_foot ();
+    // Keep the timetable readable for someone coming to a stop. A
+    // passing motorist has the shelter, the sign and the map symbol.
+    const auto reading =
+      on_foot ? 1.f
+              : 1.f - band (1.f * u::m / u::s,
+                            5.f * u::m / u::s,
+                            speed_t (w.session.subject_speed_kmh ()))
+                        .numerical_value_in (one);
+    if (reading <= 0.f)
       return;
     const position_t subject = w.session.subject_position ();
     const plan_extent_t& period = w.places.period;
@@ -2166,46 +2185,21 @@ namespace moppe::game {
       x = (0.5f + 0.5f * (across / frustum_x).numerical_value_in (one)) * width;
       y = (0.5f - 0.5f * (above / frustum_y).numerical_value_in (one)) * height;
     }
-    render::TextStyle title;
-    title.size = 20.0f;
-    render::TextStyle small;
-    small.size = 15.0f;
-    small.tracking = 0.03f;
     const std::string due =
       bus_due_words (line.due (*stop, bus_time (w.session.logic ())),
                      line.ferry ()     ? "Ferry"
                      : line.railway () ? "Train"
                                        : "Bus");
-    const DisplayColor ink (1.0f, 0.86f, 0.32f);
-    const DisplayColor black (0.0f, 0.0f, 0.0f), white (1.0f, 1.0f, 1.0f);
-    for (const bool shade : { true, false }) {
-      // The styles' fields are the text layout's floats.
-      render::TextStyle t = title, d = small;
-      const DisplayColor name_colour = shade ? black : ink;
-      const DisplayColor due_colour = shade ? black : white;
-      t.red = name_colour.red;
-      t.green = name_colour.green;
-      t.blue = name_colour.blue;
-      d.red = due_colour.red;
-      d.green = due_colour.green;
-      d.blue = due_colour.blue;
-      t.alpha = opacity_value ((shade ? 0.5f : 1.0f) * shown);
-      d.alpha = opacity_value ((shade ? 0.5f : 0.95f) * shown);
-      if (shade)
-        t.softness = d.softness = 5.0f;
-      font->draw (text,
-                  points_value (x),
-                  points_value (y - 23.0f * u::pt),
-                  at.name,
-                  t,
-                  render::TextAlign::Center);
-      font->draw (text,
-                  points_value (x),
-                  points_value (y - 4.0f * u::pt),
-                  due,
-                  d,
-                  render::TextAlign::Center);
-    }
+    const auto edge = std::min ({ x, width - x, y, height - y });
+    const auto clear = band (0.f * u::pt, 24.f * u::pt, edge);
+    const auto note = hud.callout (x, y, width, height, at.name, due, false);
+    hud.draw_callout (curves,
+                      text,
+                      note,
+                      at.name,
+                      due,
+                      DisplayColor (1.f, .84f, .34f),
+                      shown * (reading * clear.numerical_value_in (one)));
   }
 
   std::optional<Hud::PromptHit> HeadsUp::prompt_hit () const {
@@ -2323,7 +2317,13 @@ namespace moppe::game {
           : std::vector<WildfireCluster> {};
       if (!on_moon) {
         add_waymarks (hud_state, w, frame, width, height, fires);
+        curves.clear ();
         add_bus_board (w, frame, width, height);
+        if (!curves.empty ()) {
+          curves.translate (in_points (safe_insets.left),
+                            in_points (safe_insets.top));
+          r.draw_hud_curves (curves);
+        }
         update_local_map (r, w, plan (frame.hud.subject_position));
       }
       const std::vector<MapSheet::Mark> marks =

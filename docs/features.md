@@ -163,11 +163,13 @@ build, test, and change the code; read this when working on a feature.
   On a land vehicle, aim at a road for **Follow road** and a pair of
   chevrons. Click to merge and follow through bends and junctions.
   Click farther up or down the road to choose a direction. The rider
-  keeps right on wide paved roads and slows for bends. A double-click
+  keeps right on wide paved roads and slows for bends. Outside a
+  guardrail, the rider can follow the verge to an opening. A double-click
   asks for a faster pace. At the end of a road the rider brakes.
   Click away from the road for a finite destination. Hold and sweep
   over the ground to keep riding toward a moving target. Pull farther
-  away to accelerate. The dots show the planned path round obstacles.
+  away to accelerate. A brass pin marks the target. Gold dots show
+  the checked route and pale dots trace a turn still being tested.
   Release to stop at the last target, even on a road. Right-click
   cancels and coasts. WASD takes over even while the button is down.
   Picks reach 55 m from the camera. Detours use local collision and
@@ -178,6 +180,8 @@ build, test, and change the code; read this when working on a feature.
   verge onto the bus loop. Set `MOPPE_CRUISE_MACHINE=jeep` to try
   another machine. `tools/record OUT.mp4 sweep` takes the bike off
   the road again, steers between trees, stops and hands back to WASD.
+  The sweep is staged on seed 129. Use `-- --seed N` to try it elsewhere.
+  Stills and planned recordings leave the remembered seed unchanged.
 - Play begins behind the hiker, on foot beside the bike and facing the
   open bays of the trailhead garage. In direct control, look around
   with the mouse or hold
@@ -382,9 +386,10 @@ build, test, and change the code; read this when working on a feature.
   braking for each stop, standing 6 s, and 20 s at the terminus),
   with a target headway of eight minutes. Nothing of them is
   in `GameState` but how far their clock runs ahead of play's
-  (`m_bus_lead`), which keeps two players' buses together. Near a stop, a board
-  stands over its sign with its name and "Bus in 4 min" or "Bus here,
-  leaves in 12 s" (`BusView::draw_board`). The map draws each bus as a
+  (`m_bus_lead`), which keeps two players' buses together. Near a stop,
+  a label on its sign shows the name and “Bus in 4 min” or “Bus here,
+  leaves in 12 s”. The timetable fades as you ride past and returns
+  as you slow down (`HeadsUp::add_bus_board`). The map draws each bus as a
   red oblong along its way and the stops as yellow plates (named in
   the near view), the chart pins them while they are on it, and the
   buses knock the players' machines aside (`bus_body`, through the
