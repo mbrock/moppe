@@ -54,6 +54,15 @@ namespace moppe {
                   std::size_t first = 0,
                   bool emissive = false);
 
+      // Same plane, with its origin split into a map position and a
+      // local offset. Keep millimetres of paint at kilometre coordinates.
+      void place_at (const Vec3& anchor,
+                     const Vec3& offset,
+                     const Vec3& right,
+                     const Vec3& up,
+                     std::size_t first = 0,
+                     bool emissive = false);
+
       // Stands the quads from `first` on, recorded in HUD points as
       // Font::draw lays a line, at a point in the world as a label for
       // Renderer::draw_world_labels: the line's (0, 0) at `at`, and its

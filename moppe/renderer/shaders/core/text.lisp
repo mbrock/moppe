@@ -172,7 +172,7 @@
      :inputs ((vertex-index :uint :built-in :vertex-index)
               (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
-               (world :vec3 :location 0)
+               (relative :vec3 :location 0)
                (em :vec2 :location 1)
                (bounds :vec4 :location 2 :interpolation :flat)
                (ink :vec4 :location 3 :interpolation :flat)
@@ -207,9 +207,15 @@
          ;; is drawn.  Never by more than an em, should an edge fall behind
          ;; the eye.
          (eye (swizzle camera-position :xyz))
-         (corner-low (+ origin (* axis-x (swizzle low :x))
+         ;; A placed line's two spare axis words hold its horizontal
+         ;; rounding remainder. Keep both that and the glyph extents
+         ;; small until the eye has come out, including for motion.
+         (remainder (if (> standing 0.5) (vec3 0.0 0.0 0.0)
+                        (vec3 (swizzle axis-x-row :w) 0.0
+                              (swizzle axis-y-row :w))))
+         (base (- origin eye))
+         (corner-rel (+ base remainder (* axis-x (swizzle low :x))
                         (* axis-y (swizzle low :y))))
-         (corner-rel (- corner-low eye))
          (low-clip (* view-proj (vec4 corner-rel 1.0)))
          (x-clip (* view-proj (vec4 (+ corner-rel
                                        (* axis-x (swizzle span :x)))
@@ -233,9 +239,10 @@
          (dilation (min (/ (vec2 reach reach) pixels-per-em) (vec2 1.0 1.0)))
          (at (+ (- low dilation)
                 (* (+ span (* 2.0 dilation)) (quad-corner vertex-index))))
-         (lying (+ origin (* axis-x (swizzle at :x))
-                   (* axis-y (swizzle at :y))))
-         (position (if (> standing 0.5) origin lying))
+         (offset (if (> standing 0.5) (vec3 0.0 0.0 0.0)
+                     (+ remainder (* axis-x (swizzle at :x))
+                        (* axis-y (swizzle at :y)))))
+         (rel (+ base offset))
          ;; Where a label's corner falls on screen from its point, in NDC.
          (screen (+ (vec2 (swizzle axis-x-row :w) (swizzle axis-y-row :w))
                     (* (swizzle axis-x :xy) (swizzle at :x))
@@ -243,15 +250,16 @@
          (ndc (* screen (* 2.0 (vec2 (/ (swizzle size :y)
                                         (max (swizzle size :x) 1.0))
                                      1.0))))
-         (point-clip (* view-proj (vec4 (- position eye) 1.0)))
+         (point-clip (* view-proj (vec4 rel 1.0)))
          (point-then (* previous-view-proj
-                        (vec4 (- position
-                                 (swizzle previous-camera-position :xyz))
+                        (vec4 (+ (- origin
+                                    (swizzle previous-camera-position :xyz))
+                                 offset)
                               1.0)))
          (current (if (> standing 0.5) (clip-offset point-clip ndc) point-clip))
          (before (if (> standing 0.5) (clip-offset point-then ndc) point-then)))
     (set-output clip-position (clip current (swizzle temporal :zw)))
-    (set-output world position)
+    (set-output relative rel)
     (set-output em at)
     (set-output bounds glyph-bounds)
     (set-output ink color)
@@ -265,7 +273,7 @@
 
 (define-overlay-fragment world-text-fragment
     (:stage :fragment
-     :inputs ((world :vec3 :location 0)
+     :inputs ((relative :vec3 :location 0)
               (em :vec2 :location 1)
               (bounds :vec4 :location 2 :interpolation :flat)
               (ink :vec4 :location 3 :interpolation :flat)
@@ -290,7 +298,8 @@
   (let* ((coverage (slug-coverage em bounds glyph curves bands))
          (alpha (* (swizzle ink :w) coverage))
          (camera (swizzle camera-position :xyz))
-         (eye (normalize (- camera world)))
+         (world (+ relative camera))
+         (eye (normalize (* -1.0 relative)))
          ;; Lettering is seen from the side it lies on, whichever way its
          ;; axes wind.
          (face (normalize (+ (swizzle facing :xyz) (vec3 0.0 0.00001 0.0))))
@@ -304,7 +313,9 @@
          (opp-h (horizon-at ha hb (* -1.0 sun)))
          (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
                                         world-gi))
-         (direct (* (sun-lit shadow-map shadow-compare world 0.15 0.5) h-lit))
+         (direct (* (sun-lit-relative shadow-map shadow-compare relative world
+                                      0.15 0.5)
+                    h-lit))
          (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
          (indirect (world-sky-indirect (swizzle ambient :xyz)
                                        (swizzle sun-diffuse :xyz) sun

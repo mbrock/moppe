@@ -76,6 +76,15 @@ of pieces invalidates the previous pose. Each stream carries its recording
 origin so small facial features survive far from world zero and camera
 motion remains correct across frames.
 
+For lettering on a surface, `TextList::place_at` accepts a map anchor
+and a local offset. The two unused axis components in each glyph carry
+the X and Z rounding error. The vertex shader subtracts the current and
+previous eyes before adding this error and the glyph corners. Standing
+labels still use those same components for screen offsets. Fingerposts
+place the paint 2 mm beyond the outermost rounded corner of each face.
+On the 80 km map the mesh grid can be nearly 8 mm across, enough for a
+letter placed on the ideal surface to disappear inside the board.
+
 A pixel that has moved less than a quarter of an output pixel takes half
 the new sample a moving one does (a twentieth), since at a still edge
 the share given to each frame's jittered sample is how far the picture

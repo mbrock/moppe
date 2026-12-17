@@ -27,18 +27,35 @@ namespace moppe {
                           const Vec3& up,
                           std::size_t first,
                           bool emissive) {
-      // A point of the plane from `base`; an axis from zero.
-      const auto onto = [&] (float out[4], const Vec3& base) {
-        const Vec3 at = base + right * out[0] - up * out[1];
-        out[0] = at[0];
-        out[1] = at[1];
-        out[2] = at[2];
+      place_at (origin, Vec3 (), right, up, first, emissive);
+    }
+
+    void TextList::place_at (const Vec3& anchor,
+                             const Vec3& offset,
+                             const Vec3& right,
+                             const Vec3& up,
+                             std::size_t first,
+                             bool emissive) {
+      const auto plane = [&] (const float v[4]) {
+        return right * v[0] - up * v[1];
       };
       for (std::size_t i = first; i < m_quads.size (); ++i) {
-        m_quads[i].glyph[3] = emissive ? 2 : 0;
-        onto (m_quads[i].origin, origin);
-        onto (m_quads[i].axis_x, Vec3 (0, 0, 0));
-        onto (m_quads[i].axis_y, Vec3 (0, 0, 0));
+        auto& q = m_quads[i];
+        q.glyph[3] = emissive ? 2 : 0;
+        const auto local = offset + plane (q.origin);
+        const auto origin = anchor + local;
+        const auto x = plane (q.axis_x);
+        const auto y = plane (q.axis_y);
+        for (int j = 0; j < 3; ++j) {
+          q.origin[j] = origin[j];
+          q.axis_x[j] = x[j];
+          q.axis_y[j] = y[j];
+        }
+        // Standing labels use these lanes for an offset on the screen.
+        // Surface lettering uses them for the map rounding remainder.
+        const auto low = local - (origin - anchor);
+        q.axis_x[3] = low[0];
+        q.axis_y[3] = low[2];
       }
     }
 

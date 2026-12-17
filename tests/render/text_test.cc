@@ -208,6 +208,33 @@ MOPPE_TEST (text_list_places_a_line_upright_on_a_world_plane) {
   MOPPE_CHECK_NEAR (placed.axis_y[2], 0.0f, 1e-6f);
 }
 
+MOPPE_TEST (map_ink_and_standing_labels_keep_separate_offset_units) {
+  const auto set = std::make_shared<render::GlyphSet> ();
+  render::TextList list;
+  render::GlyphQuad q {};
+  q.origin[0] = 4;
+  q.origin[1] = 3;
+  q.origin[3] = 1.5f;
+  const auto anchor = Vec3 (79000, 25, 70500);
+  list.add (set, q);
+  list.place_at (anchor,
+                 Vec3 (0, 0, -.002f),
+                 Vec3 (.0005f, 0, 0),
+                 Vec3 (0, .001f, 0),
+                 0,
+                 true);
+  list.add (set, q);
+  list.stand (anchor, 100, 1);
+  const auto& ink = list.quads ()[0];
+  MOPPE_CHECK (ink.glyph[3] == 2 && ink.origin[3] == 1.5f);
+  MOPPE_CHECK_NEAR (ink.origin[0] - anchor[0] + ink.axis_x[3], .002f, 1e-7f);
+  MOPPE_CHECK_NEAR (ink.origin[2] - anchor[2] + ink.axis_y[3], -.002f, 1e-7f);
+  const auto& label = list.quads ()[1];
+  MOPPE_CHECK (label.glyph[3] == 1);
+  MOPPE_CHECK_NEAR (label.axis_x[3], .04f, 1e-7f);
+  MOPPE_CHECK_NEAR (label.axis_y[3], -.03f, 1e-7f);
+}
+
 MOPPE_TEST (utf8_decoding_handles_multibyte_and_malformed_input) {
   MOPPE_CHECK (render::decode_utf8 ("a\xC3\xA5\xE2\x80\x94") ==
                std::u32string (U"aå—"));

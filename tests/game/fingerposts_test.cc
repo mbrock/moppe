@@ -5,9 +5,11 @@
 #include <moppe/game/trail_drive.hh>
 #include <moppe/game/trip_planner.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <set>
 #include <string>
@@ -144,6 +146,66 @@ MOPPE_TEST (place_names_are_the_seeds_own_and_say_what_the_place_is) {
   // A place keeps its name when another kind's places change.
   network.places.push_back ({ RoadPlace::Kind::Sanctuary });
   MOPPE_CHECK (game::name_places (network, 123)[0] == names[0]);
+}
+
+MOPPE_TEST (both_painted_faces_clear_the_actual_board_at_79_km) {
+  struct Display : test::RecordingRenderer {
+    render::GlyphSetPtr
+    create_glyph_set (const render::SlugGlyphData&) override {
+      return std::make_shared<render::GlyphSet> ();
+    }
+  } display;
+  render::Font font (render::TrueTypeFont::load (
+    std::string (MOPPE_TEST_SOURCE_DIR) + "/fonts/Geomini-SemiBold.ttf"));
+  font.upload (display);
+  const std::array<std::string, 1> names { "Myrporten" };
+  const auto ground = [] (plan_position_t) {
+    return terrain::surface_elevation_point (622.f * u::m);
+  };
+  for (const plan_direction_t way :
+       { plan_unit_direction (Vec2 (1, 0)),
+         plan_unit_direction (Vec2 (0, 1)),
+         plan_unit_direction (Vec2 (.6f, .8f)),
+         plan_unit_direction (Vec2 (.8f, -.6f)),
+         plan_unit_direction (Vec2 (-.6f, -.8f)) }) {
+    game::Fingerpost post;
+    post.at = plan_position (79312.25f * u::m, 73241.75f * u::m);
+    auto& arm = post.arms.emplace_back ();
+    arm.direction = way;
+    arm.boards.emplace_back ().distance = 19000.f * u::m;
+    const auto signs =
+      game::make_fingerposts (display, font, { &post, 1 }, names, ground);
+    const auto& vertices = signs.mesh.vertices ();
+    const auto& letters = signs.lettering.quads ();
+    MOPPE_CHECK (vertices.size () >= 18 && letters.size () > 4);
+    // The first two fans are the arrow's front and back. Reconstruct
+    // each glyph like the shader, taking out the large origin first.
+    const position_t origin = signs.timber.front ().foot;
+    for (const int first : { 0, 9 }) {
+      const auto& v = vertices[first];
+      const direction_t normal = unit_direction (Vec3 (v.nx, v.ny, v.nz));
+      meters_t outer {};
+      for (int i = first; i < first + 9; ++i) {
+        const auto& p = vertices[i];
+        const auto point = position (Vec3 (p.px, p.py, p.pz));
+        outer = std::max (outer, meters_t (dot (point - origin, normal)));
+      }
+      std::size_t visible = 0;
+      for (const auto& q : letters) {
+        const position_t high =
+          position (Vec3 (q.origin[0], q.origin[1], q.origin[2]));
+        const displacement_t ink =
+          quantity_cast<isq::displacement> (high - origin) +
+          displacement (Vec3 (q.axis_x[3], 0, q.axis_y[3]));
+        const meters_t depth (dot (ink, normal));
+        if (depth <= meters_t {})
+          continue;
+        ++visible;
+        MOPPE_CHECK_NEAR (meters_value (depth - outer), .002f, 2e-6f);
+      }
+      MOPPE_CHECK (2 * visible == letters.size ());
+    }
+  }
 }
 
 MOPPE_TEST (fingerpost_distance_rounds_cleanly_across_the_kilometre_boundary) {

@@ -753,6 +753,7 @@ namespace moppe::game {
       position_t middle {};
       direction_t along_dir = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
       direction_t face = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+      std::array<displacement_t, 2> paint {};
     };
     std::vector<Placed> placed;
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
@@ -791,7 +792,7 @@ namespace moppe::game {
 
     // The faces, in their boards' paint, and the edges round them.
     dl.begin (render::Prim::Triangles);
-    for (const Placed& p : placed) {
+    for (Placed& p : placed) {
       const BoardPaint paint = board_paint (*p.arm);
       const std::array<render::OutlinePoint, 5> edge = board_edge (p.length);
       // A point of the board, a metres out from the post and b up from
@@ -806,7 +807,17 @@ namespace moppe::game {
       };
       dl.color (paint.board, 1.0f);
       for (const int side : { 1, -1 }) {
-        dl.normal (direction_value (side > 0 ? p.face : -p.face));
+        const direction_t outward = side > 0 ? p.face : -p.face;
+        dl.normal (direction_value (outward));
+        // A 2 mm lift from the ideal face can fall inside the timber.
+        // On an 80 km map the mesh corners round independently to a
+        // grid up to 7.8 mm apart. Put the ink just beyond the most
+        // exposed corner, in the same local plane on the whole board.
+        meters_t outer {};
+        for (const auto& e : edge)
+          outer =
+            std::max (outer, meters_t (dot (at (e, side) - p.middle, outward)));
+        p.paint[side > 0] = along (outward, outer + k_paint_m);
         // A fan from the corner at the post, wound to face out.
         for (int k = 1; k + 1 < 5; ++k) {
           dl.vertex (position_value (at (edge[0], side)));
@@ -830,21 +841,17 @@ namespace moppe::game {
       const DisplayColor ink = board_paint (*p.arm).letters;
       for (const int side : { 1, -1 }) {
         const direction_t right = side > 0 ? p.along_dir : -p.along_dir;
-        const position_t surface =
-          shift (p.middle,
-                 along (p.face,
-                        static_cast<float> (side) *
-                          (0.5f * k_board_thickness + k_paint_m)));
-        const position_t corner = shift (
-          surface,
+        const displacement_t corner =
+          p.paint[side > 0] +
           along (p.along_dir, side > 0 ? k_post_half : k_post_half + p.length) +
-            along (up, 0.5f * k_board_height));
+          along (up, 0.5f * k_board_height);
         const std::size_t first = signs.lettering.quads ().size ();
         letter_board (signs.lettering, font, p.name, p.distance, ink, p.length);
-        signs.lettering.place (position_value (corner),
-                               direction_value (right) * 0.001f,
-                               direction_value (up) * 0.001f,
-                               first);
+        signs.lettering.place_at (position_value (p.middle),
+                                  displacement_value (corner),
+                                  direction_value (right) * 0.001f,
+                                  direction_value (up) * 0.001f,
+                                  first);
       }
     }
     render::SlugAtlasBuilder shapes;
@@ -865,18 +872,11 @@ namespace moppe::game {
       for (const int side : { 1, -1 }) {
         // The outline's own frame on either face: out along the arm and
         // up, from the post.
-        const position_t origin =
-          shift (p.middle,
-                 along (p.along_dir, k_post_half) +
-                   along (p.face,
-                          static_cast<float> (side) *
-                            (0.5f * k_board_thickness + k_paint_m)));
+        const displacement_t origin =
+          p.paint[side > 0] + along (p.along_dir, k_post_half);
         render::GlyphQuad quad {};
-        for (int i = 0; i < 3; ++i) {
-          quad.origin[i] = position_value (origin)[i];
-          quad.axis_x[i] = direction_value (p.along_dir)[i];
-          quad.axis_y[i] = direction_value (up)[i];
-        }
+        quad.axis_x[0] = 1.f;
+        quad.axis_y[1] = -1.f;
         quad.origin[3] = 1.0f;
         quad.bounds[0] = border.min_x;
         quad.bounds[1] = border.min_y;
@@ -890,6 +890,11 @@ namespace moppe::game {
         quad.glyph[1] = border.horizontal_bands;
         quad.glyph[2] = border.vertical_bands;
         signs.lettering.add (border_set, quad);
+        signs.lettering.place_at (position_value (p.middle),
+                                  displacement_value (origin),
+                                  direction_value (p.along_dir),
+                                  direction_value (up),
+                                  signs.lettering.quads ().size () - 1);
       }
     }
 
