@@ -921,21 +921,27 @@
                                   `(ground-normal-at heights fine-heights
                                                      normals linear-repeat
                                                      grid extent)
-                                  `(normal-at normals linear-repeat grid extent)))
+                                  `(normal-at normals linear-repeat
+                                              grid extent)))
                            (n-parent (if (> blend 0.0)
                                          (on-lattice
-                                           (normal-at normals linear-repeat cell extent)
                                            (normal-at normals linear-repeat
-                                                      (+ cell (vec2 parent 0.0)) extent)
+                                                      cell extent)
                                            (normal-at normals linear-repeat
-                                                      (+ cell (vec2 0.0 parent)) extent)
+                                             (+ cell (vec2 parent 0.0))
+                                             extent)
                                            (normal-at normals linear-repeat
-                                                      (+ cell (vec2 parent parent)) extent)
+                                             (+ cell (vec2 0.0 parent))
+                                             extent)
+                                           (normal-at normals linear-repeat
+                                             (+ cell (vec2 parent parent))
+                                             extent)
                                            f)
                                          own-normal))
                            (normal (mix own-normal n-parent blend))
                            (floor (sample-level ground linear-repeat
-                                               (/ (+ grid (vec2 0.5 0.5)) extent) 0.0)))
+                                    (/ (+ grid (vec2 0.5 0.5)) extent)
+                                    0.0)))
                       (* (settled-powder rise normal floor)
                          (swizzle (drift-profile ground-xz) :x)))))
           ;; Only a fine enough grid can carry the actual grooves. A

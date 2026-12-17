@@ -1916,15 +1916,19 @@
              (pixel (/ distance (max 1.0 (swizzle habitat :w))))
              (spread (* 0.125 (smoothstep 2.5 5.0 (/ lift (max 0.0001 pixel)))))
              (s0 (sward-sample world-position view (* path (- 0.25 spread))
-                               ground-position n column axis lift clump ling age))
+                               ground-position n column axis lift
+                               clump ling age))
              (s1 (only-where (> spread 0.0) s0
                    (sward-sample world-position view (* path (+ 0.25 spread))
-                                 ground-position n column axis lift clump ling age)))
+                                 ground-position n column axis lift
+                                 clump ling age)))
              (s2 (sward-sample world-position view (* path (- 0.75 spread))
-                               ground-position n column axis lift clump ling age))
+                               ground-position n column axis lift
+                               clump ling age))
              (s3 (only-where (> spread 0.0) s2
                    (sward-sample world-position view (* path (+ 0.75 spread))
-                                 ground-position n column axis lift clump ling age)))
+                                 ground-position n column axis lift
+                                 clump ling age)))
              ;; Normalising by the samples would turn even a tiny tip
              ;; in a heath gap into a full opaque column.
              (sum (mix (+ (swizzle s0 :x) (swizzle s1 :x) (swizzle s2 :x)
