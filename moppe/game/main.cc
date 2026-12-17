@@ -18,6 +18,10 @@
 #include <optional>
 #include <string>
 
+#if defined(_WIN32) && !defined(MOPPE_DEFAULT_XBOX_WORLD)
+#include <SDL3/SDL_messagebox.h>
+#endif
+
 #ifdef MOPPE_SPARKLE
 extern "C" void game_updates_finish (void);
 #endif
@@ -105,6 +109,18 @@ int main (int argc, char** argv) {
     return status;
   } catch (const std::exception& e) {
     std::cerr << "\nError: " << e.what () << "\n";
+#if defined(_WIN32) && !defined(MOPPE_DEFAULT_XBOX_WORLD)
+    if (options.config.activate && !options.config.capture_frames) {
+      const std::string message =
+        std::string (e.what ()) +
+        "\n\nFor graphics errors, select High performance for moppe.exe "
+        "in Windows Graphics settings and update the graphics driver. "
+        "To reduce graphics load, try:\n\n"
+        "moppe.exe --windowed --window-size 1280x720 --graphics-quality low";
+      SDL_ShowSimpleMessageBox (
+        SDL_MESSAGEBOX_ERROR, "Moppe stopped", message.c_str (), nullptr);
+    }
+#endif
     return -1;
   }
 }

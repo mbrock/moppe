@@ -703,6 +703,8 @@ Images, readbacks, buffers requiring dedicated memory and buffers with a
 memory requirement above 1 MiB have their own allocations. The lease
 stays with the native buffer to [retirement](buffer-ownership.md).
 Collection drops empty pages except one hot upload page.
+If an upload exhausts the CPU-visible part of video memory, Vulkan retries
+that buffer on a different host-visible, coherent heap when one is available.
 `MOPPE_VULKAN_MEMORY_REPORT=1` prints live and peak allocation counts,
 the driver limit, cumulative allocation calls, current pages and total
 leases at an idle drain. Use this with `MOPPE_VULKAN_VALIDATION=1` when

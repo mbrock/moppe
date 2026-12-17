@@ -67,6 +67,12 @@ namespace moppe::nhal {
 
     void check (VkResult result, const char* what) {
       if (result != VK_SUCCESS) {
+        if (result == VK_ERROR_OUT_OF_DEVICE_MEMORY ||
+            result == VK_ERROR_DEVICE_LOST)
+          throw std::runtime_error (std::string (what) +
+                                    (result == VK_ERROR_OUT_OF_DEVICE_MEMORY
+                                       ? ": Vulkan ran out of graphics memory."
+                                       : ": Vulkan lost the graphics device."));
         char message[128];
         std::snprintf (
           message, sizeof message, "NHAL: %s failed: %d", what, int (result));
@@ -2068,13 +2074,15 @@ namespace moppe::nhal {
 
       // -- memory -----------------------------------------------------
 
+      static constexpr VkMemoryPropertyFlags coherent =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
       std::uint32_t memory_type (const VkMemoryRequirements& needs,
                                  Placement placement) const {
         const VkMemoryPropertyFlags required =
-          placement == Placement::device
-            ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
-            : VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+          placement == Placement::device ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+                                         : coherent;
         // Upload memory the GPU reads in place prefers its own heap where
         // the CPU can reach it; readbacks prefer cached memory.
         const VkMemoryPropertyFlags preferred =
@@ -2237,7 +2245,24 @@ namespace moppe::nhal {
           flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
           single.pNext = &flags;
         }
-        row.memory = allocate_memory (needs.size, type, &single);
+        // A discrete GPU may expose only a small window of its memory to
+        // the CPU. Uploads can use coherent system memory when it fills.
+        auto fallback = type;
+        if (placement == Placement::upload) {
+          for (std::uint32_t i = 0; i < m_memory.memoryTypeCount; ++i) {
+            const auto& candidate = m_memory.memoryTypes[i];
+            if ((needs.memoryTypeBits & (1u << i)) &&
+                candidate.heapIndex != m_memory.memoryTypes[type].heapIndex &&
+                (candidate.propertyFlags & coherent) == coherent) {
+              fallback = i;
+              break;
+            }
+          }
+        }
+        row.memory =
+          allocate_memory (needs.size, type, &single, fallback != type);
+        if (!row.memory)
+          row.memory = allocate_memory (needs.size, fallback, &single);
         check (vkBindBufferMemory (m_device, row.buffer, row.memory, 0),
                "bind buffer memory");
         if (placement != Placement::device)
@@ -2719,6 +2744,8 @@ namespace moppe::nhal {
         const VkResult result = wait_timeline (value, 5'000'000'000ull);
         if (result == VK_SUCCESS)
           return;
+        if (result != VK_TIMEOUT)
+          check (result, "wait for frame timeline");
         throw std::runtime_error ("NHAL: frame " + std::to_string (value) +
                                   " did not complete (GPU completed " +
                                   std::to_string (completed ()) + ", result " +
