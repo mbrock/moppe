@@ -4,7 +4,7 @@
 #define MOPPE_RENDERER_WORLD_GRASS_PASS_HH
 
 #include <moppe/render/flower_meshes.hh>
-#include <moppe/render/grass_lod.hh>
+#include <moppe/render/shrub_window.hh>
 #include <moppe/renderer/core/frame_context.hh>
 #include <moppe/renderer/world/forest_pass.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
@@ -32,18 +32,25 @@ namespace moppe::nhal::world {
   // Leave one cell around the maximum 60 m radius for window rounding.
   constexpr std::uint32_t flower_window_side = 192;
   constexpr std::uint32_t flower_species_max_instances = 8192;
+  constexpr std::uint32_t crown_max_instances = 32768;
 
   struct GrassCullJob {
     std::uint32_t tile_groups = 0;
     std::uint32_t sward_groups = 0;
     std::uint32_t flower_groups = 0;
     std::uint32_t bank_groups = 0;
+    std::uint32_t shrub_groups = 0;
     bool active = false;
   };
 
   class GrassPass {
   public:
     explicit GrassPass (core::FrameContext& frame);
+
+    void draw_shrub_shadows (const Transient& caster);
+    void invalidate_habitat () {
+      m_shrub_window.invalidate ();
+    }
 
     GrassCullJob prepare_cull (const Mat4& view_proj,
                                const render::FrameParams& params,
@@ -79,6 +86,10 @@ namespace moppe::nhal::world {
     Pipeline m_blades, m_cutouts, m_tiles_pipeline, m_sward,
       m_sward_cells_pipeline, m_sward_patches_pipeline, m_flower_cull_pipeline,
       m_bank_pipeline, m_flowers;
+    Pipeline m_seed_pipeline, m_shrub_pipeline, m_shrub_shadow;
+    Buffer m_shrub_sites;
+    render::ShrubWindow m_shrub_window;
+    shaders::grass::Grass m_shrub_block {};
     Buffer m_sward_marks, m_sward_patches, m_sward_arguments, m_sward_indices;
     shaders::grass::Grass m_sward_block {};
     Buffer m_tiles, m_tile_data, m_arguments, m_indices;
@@ -88,7 +99,6 @@ namespace moppe::nhal::world {
       m_flower_slices {};
     shaders::grass::Grass m_flower_block {}, m_bank_block {};
     render::UndergrowthParams m_params {};
-    render::GrassLod m_lod;
     shaders::grass::Grass m_block {};
     bool m_wanted = false, m_culled = false;
   };

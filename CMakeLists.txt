@@ -980,6 +980,7 @@ set(MOPPE_NHAL_WORLD_SHADER_MODULES
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/shrub-beds.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/sea-buckthorn.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/grass.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/shrubs.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/boulders.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/water.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/water-plants.lisp)

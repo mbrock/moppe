@@ -137,7 +137,7 @@
          (base-pos (vec3 (swizzle ground-xz :x) ground-y
                          (swizzle ground-xz :y)))
          (approx-d (max (sqrt (dot (- base-pos eye) (- base-pos eye))) 1.0))
-         (focal-scale (frame-focal-scale view-up temporal))
+         (focal-scale (frame-focal-scale view-right))
          (px-m (/ (* 2.0 approx-d) (max focal-scale 1.0)))
          (shell-lift (+ peak-h (* 0.6 (smoothstep 0.0 2.0 peak-h))))
          (macro-lift (* mean-h 0.98 (smoothstep 0.03 0.22 dens-v)))
@@ -172,7 +172,7 @@
          (rel (- entry-pos eye))
          (dist (max (sqrt (dot rel rel)) 1.0))
          (view (/ rel dist))
-         (focal-scale (frame-focal-scale view-up temporal))
+         (focal-scale (frame-focal-scale view-right))
          (px (floor (swizzle fragment :xy))))
     ;; Complement the outer stand ring before sampling any textures.
     (let* ((r-out (stand-l3-outer-radius focal-scale))

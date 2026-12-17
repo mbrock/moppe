@@ -1,0 +1,10 @@
+# The same juniper on the verge, from close enough to see the stems
+# out into the valley. Zoom back in on the willows without moving.
+# MOPPE_OPENING="$PWD/tools/shrubs.shots" MOPPE_HUD=none \
+#   MOPPE_WEATHER=clear MOPPE_DAY=0 tools/record /tmp/shrubs.mp4 opening \
+#   --clock 13.8 --seconds 19 --size 1280x720 -- --world-size 10 \
+#   --terrain-resolution 1024 --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 1024 profile play km 10
+shot road eye 10247.18 58.58 1982.56 heading 114 pitch -8 fov 52 hold 7 push -120 rise 11 tilt -5 sway 0
+shot river eye 10243.44 65.14 1985.69 heading 91 pitch -6 fov 68 hold 6 zoom 53 sway 0
+shot ridge eye 9827.54 120.81 1587.50 heading -101 pitch -26 fov 63 hold 6 push 31 truck -9 sway 0

@@ -3,6 +3,7 @@
 #include <moppe/correct_math.hh>
 #include <moppe/render/apple.hh>
 #include <moppe/render/foliage_atlas.hh>
+#include <moppe/render/spray_lod.hh>
 
 #include <algorithm>
 #include <array>
@@ -2079,59 +2080,15 @@ namespace moppe::render {
       // cross product components give twice the area seen along each axis.
       void fold_sprays (std::size_t first) {
         const auto tips = std::span (boughs).subspan (first);
-        const auto end = tips.size ();
-        using Areas = std::array<square_meters_t, 3>;
-        auto area = [&] (std::size_t i, std::size_t j, std::size_t k) {
-          const auto& a = position_value (positions[tips[i]]);
-          const auto& b = position_value (positions[tips[j]]);
-          const auto& c = position_value (positions[tips[k]]);
-          const auto n = cross (b - a, c - a);
-          constexpr auto unit = u::m * u::m;
-          return Areas { std::abs (n[0]) * unit,
-                         std::abs (n[1]) * unit,
-                         std::abs (n[2]) * unit };
-        };
-        auto squared = [] (const Areas& a) {
-          return a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
-        };
-        Areas target {};
-        for (std::size_t i = 0; i < end; i += 3) {
-          const auto projected = area (i, i + 1, i + 2);
+        const auto point = [&] (std::uint32_t i) { return positions[i]; };
+        ProjectedArea target {};
+        for (std::size_t i = 0; i < tips.size (); i += 3) {
+          const auto projected = spray_area (
+            point (tips[i]), point (tips[i + 1]), point (tips[i + 2]));
           for (int axis = 0; axis < 3; ++axis)
             target[axis] += projected[axis];
         }
-        auto remaining = [&] (const Areas& a) {
-          return Areas { target[0] - a[0], target[1] - a[1], target[2] - a[2] };
-        };
-        // A single sheet can disappear edge-on. If its missing
-        // area is large, add a second wing from the remaining tips.
-        const auto limit = squared (target) * 0.12f;
-        std::array<std::size_t, 3> wing { end, end, end };
-        for (int pass = 0; pass < 2; ++pass) {
-          auto error = squared (target);
-          if (error <= limit)
-            break;
-          auto best = wing;
-          for (std::size_t i = 0; i + 2 < end; ++i) {
-            for (auto j = i + 1; j + 1 < end; ++j) {
-              for (auto k = j + 1; k < end; ++k) {
-                if (wing == std::array { i, j, k })
-                  continue;
-                const auto score = squared (remaining (area (i, j, k)));
-                if (score < error) {
-                  error = score;
-                  best = { i, j, k };
-                }
-              }
-            }
-          }
-          if (best == wing)
-            break;
-          wing = best;
-          const auto [i, j, k] = wing;
-          crowns.insert (crowns.end (), { tips[i], tips[j], tips[k] });
-          target = remaining (area (i, j, k));
-        }
+        fold_spray<2> (tips, point, target, crowns);
       }
 
       std::uint32_t emit (const position_t& p,

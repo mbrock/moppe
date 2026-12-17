@@ -63,6 +63,7 @@ namespace moppe::nhal::world {
     std::span<const terrain::TerrainNormal> normals) {
     m_shadow.invalidate_far_cache ();
     m_terrain.set_terrain (params, heights, normals);
+    m_grass.invalidate_habitat ();
   }
 
   void WorldRenderer::set_ocean (const render::OceanSetup& setup,
@@ -83,6 +84,7 @@ namespace moppe::nhal::world {
     std::span<const render::ForestInstance> instances) {
     m_shadow.invalidate_far_cache ();
     if (m_forest.set_forest (setup, instances)) {
+      m_grass.invalidate_habitat ();
       m_terrain.mark_gi_dirty ();
       m_terrain.mark_cache_dirty ();
     }
@@ -90,6 +92,7 @@ namespace moppe::nhal::world {
 
   void WorldRenderer::set_forest_stand (const render::ForestStandSetup& setup) {
     if (m_forest.set_stand (setup)) {
+      m_grass.invalidate_habitat ();
       m_terrain.mark_gi_dirty ();
       m_terrain.mark_cache_dirty ();
     }
@@ -169,6 +172,7 @@ namespace moppe::nhal::world {
     const render::TexturePixels& more_plants,
     const render::TexturePixels& scars,
     const render::TexturePixels& bedrock) {
+    m_grass.invalidate_habitat ();
     m_terrain.set_terrain_materials (
       landscape, ground, plants, more_plants, scars, bedrock);
   }
@@ -257,12 +261,11 @@ namespace moppe::nhal::world {
     const Mat4& view_proj = m_frame.scene_view_proj ();
     const position_t& camera = params.camera_pos;
     const pixels_t scene_h = float (m_frame.scene_height ()) * u::px;
-    const ForestCullJob trees =
-      m_forest.prepare_cull (view_proj, camera, scene_h, false);
+    const ForestCullJob trees = m_forest.prepare_cull (
+      view_proj, camera, m_frame.scene_lod ().height (), false);
     const StandCullJob stand_bricks =
-      m_terrain.have ()
-        ? m_forest.prepare_stand_cull (view_proj, camera, scene_h)
-        : StandCullJob {};
+      m_terrain.have () ? m_forest.prepare_stand_cull (view_proj, camera)
+                        : StandCullJob {};
     const GrassCullJob grass =
       m_grass.prepare_cull (view_proj, params, m_terrain, m_forest);
     const RockCullJob rocks =
@@ -386,6 +389,8 @@ namespace moppe::nhal::world {
           cascade, index, caster_block, stand, water);
         if (trees)
           m_forest.draw_shadow_cascade (index, caster_block, inset);
+        if (index == Shadow::near)
+          m_grass.draw_shrub_shadows (caster_block);
         if (rocks && index == Shadow::near)
           m_boulders.draw_shadow_cascade (caster_block);
       });

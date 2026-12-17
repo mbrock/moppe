@@ -2,6 +2,7 @@
 #include <moppe/render/crown_atlas.hh>
 #include <moppe/render/flower_meshes.hh>
 #include <moppe/render/foliage_atlas.hh>
+#include <moppe/render/spray_lod.hh>
 #include <moppe/render/tree_archetypes.hh>
 
 #include <tests/test.hh>
@@ -476,6 +477,50 @@ MOPPE_TEST (low_willows_share_leaf_tips_between_the_two_draws) {
   }
   MOPPE_CHECK (bottom < 0.f * u::m);
   MOPPE_CHECK (top > 0.92f * u::m && top < 1.38f * u::m);
+}
+
+MOPPE_TEST (distant_shrubs_carry_the_same_sprays_in_three_projections) {
+  using namespace render;
+  const auto lib = build_flower_meshes ();
+  std::vector<bool> used (lib.vertices.size ());
+  for (auto i = 0u; i < shrub_count; ++i) {
+    const auto branches = lib.slices[woodland_start + shrub_count + i];
+    const auto crown = lib.slices[crown_start + i];
+    MOPPE_CHECK (crown.index_count <= 120 * 3);
+    MOPPE_CHECK (crown.index_count * 6 < branches.index_count);
+    std::fill (used.begin (), used.end (), false);
+    auto measure = [&] (FlowerMeshSlice slice, bool close) {
+      ProjectedArea area {};
+      auto top = 0.f * u::m;
+      auto foot = 1.f * u::m;
+      const auto position = [&] (std::uint32_t j) {
+        const auto id = lib.indices.at (slice.first_index + j);
+        if (close)
+          used.at (id) = true;
+        else
+          MOPPE_CHECK (used.at (id));
+        const auto& p = lib.vertices.at (id).pos_part;
+        top = std::max (top, p[1] * u::m);
+        foot = std::min (foot, p[1] * u::m);
+        return moppe::position (Vec3 (p[0], p[1], p[2]));
+      };
+      for (std::uint32_t j = 0; j < slice.index_count; j += 3) {
+        const auto tri =
+          spray_area (position (j), position (j + 1), position (j + 2));
+        for (int d = 0; d < 3; ++d)
+          area[d] += tri[d];
+      }
+      MOPPE_CHECK (foot < 0.f * u::m);
+      return std::pair { top, area };
+    };
+    const auto [near_top, near_area] = measure (branches, true);
+    const auto [far_top, far_area] = measure (crown, false);
+    MOPPE_CHECK (far_top >= .94f * near_top);
+    for (int d = 0; d < 3; ++d) {
+      MOPPE_CHECK (far_area[d] >= .69f * near_area[d]);
+      MOPPE_CHECK (far_area[d] <= 1.21f * near_area[d]);
+    }
+  }
 }
 
 MOPPE_TEST (deadfall_lies_in_the_tangent_plane_of_one_sward_cell) {

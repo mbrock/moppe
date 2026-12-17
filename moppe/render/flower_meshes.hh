@@ -37,7 +37,12 @@ namespace moppe::render {
   inline constexpr std::uint32_t shrub_count = 7;
   inline constexpr auto fallen_start = woodland_start + 2 * shrub_count;
   enum class Fallen : std::uint8_t { Branch, Leaves };
-  inline constexpr auto botanical_slice_count = fallen_start + 2;
+  // Three slices per woody species. Only the five tall ones live
+  // outside the near meadow window and cast into the local sun map.
+  inline constexpr auto crown_start = fallen_start + 2;
+  inline constexpr auto first_tall = std::uint32_t (Shrub::Willow);
+  inline constexpr auto tall_count = shrub_count - first_tall;
+  inline constexpr auto botanical_slice_count = crown_start + shrub_count;
 
   // GPU storage-boundary vertex packed into three vec4 rows (48 bytes) for
   // direct vertex pulling across all NHAL backends:

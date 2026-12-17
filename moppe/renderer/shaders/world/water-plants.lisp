@@ -23,22 +23,16 @@
   `(let* ((bloom (< (plant-hash ,id (uint 36)) 0.27))
           (kind (if ,reed (uint 0) (if bloom (uint 2) (uint 1))))
           (slice (+ kind (if ,size (uint 10) (uint 13))))
-          (slot (atomic-add arguments (+ (botanical-counters) slice) (uint 1))))
-     (when (< slot (flower-limit))
-       (let* ((dst (* (+ (* slice (flower-limit)) slot) (uint 2)))
-              (yaw (* 6.2831853 (plant-hash ,id (uint 37))))
-              (vigor (plant-hash ,id (uint 38)))
-              (hue (plant-hash ,id (uint 39)))
-              (scale-v (if ,reed
-                           (+ 0.56 (* 0.44 vigor) (* 0.30 ,rush))
-                           (+ 0.65 (* 0.53 vigor))))
-              (point (swizzle ,pos :xz))
-              (sway (shoot-wind point (swizzle camera-position :w) 0.0))
-              (last (shoot-wind point (swizzle relief :z) 0.0)))
-         (atomic-add arguments (+ (* slice (uint 5)) (uint 1)) (uint 1))
-         (set-buffer-element instances dst (vec4 ,pos scale-v))
-         (set-buffer-element instances (+ dst (uint 1))
-                             (vec4 yaw sway last hue))))))
+          (yaw (* 6.2831853 (plant-hash ,id (uint 37))))
+          (vigor (plant-hash ,id (uint 38)))
+          (hue (plant-hash ,id (uint 39)))
+          (scale-v (if ,reed
+                       (+ 0.56 (* 0.44 vigor) (* 0.30 ,rush))
+                       (+ 0.65 (* 0.53 vigor))))
+          (point (swizzle ,pos :xz))
+          (sway (shoot-wind point (swizzle camera-position :w) 0.0))
+          (last (shoot-wind point (swizzle relief :z) 0.0)))
+     (write-plant slice (vec4 ,pos scale-v) (vec4 yaw sway last hue))))
 
 (define-shader water-plants-compute
     (:stage :compute

@@ -94,9 +94,7 @@ namespace moppe::nhal::world {
                                 const core::ShadowInset& inset = {});
     void dispatch_cull_pass (const ForestCullJob& job, int pass);
 
-    StandCullJob prepare_stand_cull (const Mat4& view,
-                                     const position_t& eye,
-                                     pixels_t height);
+    StandCullJob prepare_stand_cull (const Mat4& view, const position_t& eye);
     void dispatch_stand_cull (const StandCullJob& job,
                               const TerrainPass& terrain,
                               const TerrainWaterInfo& water);

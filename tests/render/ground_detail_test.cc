@@ -1,5 +1,6 @@
-#include <moppe/render/grass_lod.hh>
 #include <moppe/render/ground_detail.hh>
+#include <moppe/render/scene_lod.hh>
+#include <moppe/render/shrub_window.hh>
 #include <moppe/render/texture_mips.hh>
 #include <moppe/renderer/world/material_cache.hh>
 
@@ -9,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <vector>
 
 namespace {
   using namespace moppe;
@@ -24,23 +26,77 @@ namespace {
   }
 }
 
-MOPPE_TEST (grass_density_eases_resolution_steps_but_follows_the_lens) {
-  render::GrassLod grass;
+MOPPE_TEST (vegetation_density_eases_resolution_steps_but_follows_the_lens) {
+  render::SceneLod lod;
   const auto step = seconds (1.f / 60.f);
   const auto lens = 2.f * scale_factor[one];
-  const auto initial = grass.focal (900.f * u::px, lens, step, false);
+  lod.update (900.f * u::px, lens, step, false);
+  const auto initial = lod.focal ();
   MOPPE_CHECK (initial == 900.f * u::px);
-  MOPPE_CHECK (grass.focal (900.f * u::px, 2.f * lens, step, false) ==
-               initial * 2.f);
-  auto focal = grass.focal (750.f * u::px, lens, step, false);
-  MOPPE_CHECK (focal < initial && focal > 875.f * u::px);
+  lod.update (900.f * u::px, 2.f * lens, step, false);
+  MOPPE_CHECK (lod.focal () == initial * 2.f);
+  MOPPE_CHECK (lod.height () == 900.f * u::px);
+  lod.update (750.f * u::px, lens, step, false);
+  MOPPE_CHECK (lod.focal () < initial && lod.focal () > 875.f * u::px);
   for (int i = 0; i < 40; ++i) {
-    const auto next = grass.focal (750.f * u::px, lens, step, false);
-    MOPPE_CHECK (next <= focal && next >= 750.f * u::px);
-    focal = next;
+    const auto previous = lod.focal ();
+    lod.update (750.f * u::px, lens, step, false);
+    MOPPE_CHECK (lod.focal () <= previous && lod.focal () >= 750.f * u::px);
   }
-  MOPPE_CHECK_NEAR (pixels_value (focal), 750.f, 1.f);
-  MOPPE_CHECK (grass.focal (900.f * u::px, lens, step, true) == initial);
+  MOPPE_CHECK_NEAR (pixels_value (lod.focal ()), 750.f, 1.f);
+  lod.update (360.f * u::px, lens, step, true);
+  MOPPE_CHECK (lod.focal () == 360.f * u::px);
+  MOPPE_CHECK (lod.silhouette_focal (900.f * u::px) == 630.f * u::px);
+  lod.update (360.f * u::px, 2.f * lens, step, false);
+  MOPPE_CHECK (lod.silhouette_focal (900.f * u::px) == 1260.f * u::px);
+}
+
+MOPPE_TEST (shrub_window_keeps_entering_strips_disjoint_across_wraps) {
+  using Window = render::ShrubWindow;
+  constexpr int side = Window::side;
+  constexpr auto density = 1.f * scale_factor[one];
+  Window window;
+  // The GPU uses the same slot for any two cells one torus apart.
+  // Leave their unwrapped identities in the slots as a witness.
+  using Cell = std::array<int, 2>;
+  std::vector<Cell> sites (side * side);
+  const auto lookup = [&] (int x, int z) -> Cell& {
+    return sites[(x & (side - 1)) + (z & (side - 1)) * side];
+  };
+  auto move =
+    [&] (int cx, int cz, scale_factor_t cover = 1.f * scale_factor[one]) {
+      const auto eye =
+        position (Vec3 (meters_value ((cx + .5f) * Window::pitch),
+                        0.f,
+                        meters_value ((cz + .5f) * Window::pitch)));
+      int writes = 0;
+      for (const auto& s : window.move (eye, cover)) {
+        writes += s.cells ();
+        for (int z = s.z; z < s.z + s.height; ++z)
+          for (int x = s.x; x < s.x + s.width; ++x)
+            lookup (x, z) = { x, z };
+      }
+      const auto origin = [] (int cell) {
+        return (cell & -Window::step) - side / 2;
+      };
+      const int x0 = origin (cx), z0 = origin (cz);
+      for (int z = z0; z < z0 + side; ++z)
+        for (int x = x0; x < x0 + side; ++x) {
+          const Cell expected { x, z };
+          MOPPE_CHECK (lookup (x, z) == expected);
+        }
+      return writes;
+    };
+  MOPPE_CHECK (move (0, 0) == side * side);
+  MOPPE_CHECK (move (7, 0) == 0);
+  MOPPE_CHECK (move (8, -1) == 16 * side - 64);
+  MOPPE_CHECK (move (-1, 16) == 40 * side - 16 * 24);
+  MOPPE_CHECK (move (-1, 24) == 8 * side);
+  MOPPE_CHECK (move (123064, -4350) == side * side);
+  MOPPE_CHECK (move (123064, -4350) == 0);
+  window.invalidate ();
+  MOPPE_CHECK (move (123064, -4350) == side * side);
+  MOPPE_CHECK (move (123064, -4350, density * .5f) == side * side);
 }
 
 MOPPE_TEST (material_cache_fills_atlas_and_halves_first_density_jump) {

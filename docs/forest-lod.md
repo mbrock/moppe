@@ -12,9 +12,26 @@ of camera draws. The individual voxel experiment and the intermediate
 ray-marched canopy are retired. The occupancy masks in the stand still
 describe how groups of crowns shade one another.
 
+## One lens across the forest
+
+[`SceneLod`](../moppe/render/scene_lod.hh) smooths changes in the internal
+render height over several frames. A zoom changes the projection immediately
+and a camera cut resets the filter. The grass, shrubs, individual trees,
+stand bricks and far canopy read the same result. This matters when dynamic
+resolution drops a step during a ride. If the next tier uses the raw height,
+it can stop drawing before its partner has arrived.
+
+The frame's `view-right.w` carries twice the filtered focal length in pixels,
+the same convention as the forest cull's lens times height. Keep the actual
+scene dimensions for sampling and antialiasing. The shrub silhouettes can
+use up to the last few pixels recovered by temporal reconstruction, with a
+floor of 70% of the output height. The finer leaves use the scene budget.
+See [ground cover](nhal.md#ground-cover-and-falling-leaves) for the other
+plants.
+
 ## Individual trees share geometry
 
-`forest-cull` groups visible trees into indirect draws by species (5),
+`forest-cull` groups visible trees into indirect draws by species (7),
 variant (3) and camera tier (4). The projected size of the tree and a
 stable variation from its ID stagger the transitions. Two adjacent
 tiers can draw the same tree with complementary pixel coverage. The

@@ -4,6 +4,7 @@
 #ifndef MOPPE_RENDERER_CORE_FRAME_CONTEXT_HH
 #define MOPPE_RENDERER_CORE_FRAME_CONTEXT_HH
 
+#include <moppe/render/scene_lod.hh>
 #include <moppe/renderer/core/frame_queue.hh>
 #include <moppe/renderer/core/scene_size.hh>
 
@@ -156,6 +157,9 @@ namespace moppe::nhal::core {
 
     const render::FrameParams& params () const {
       return m_params;
+    }
+    const render::SceneLod& scene_lod () const {
+      return m_scene_lod;
     }
     const FrameBlock& frame_values () const {
       return m_frame_values;
@@ -320,6 +324,7 @@ namespace moppe::nhal::core {
 
     WorldLighting m_world_lighting {};
     render::FrameParams m_params {};
+    render::SceneLod m_scene_lod;
     FrameBlock m_frame_values {};
     Transient m_frame_block;
     Transient m_lights;

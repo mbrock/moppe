@@ -526,7 +526,7 @@
          (b3 (buffer-element bricks (+ base (uint 3))))
          (fade (swizzle b3 :w))
          (h-mode (swizzle brick-id :y))
-         (focal-scale (frame-focal-scale view-up temporal))
+         (focal-scale (frame-focal-scale view-right))
          (dither (temporal-ign px temporal)))
     ;; L1 uses the complement of both the individual tree distance
     ;; fade and the staggered arrival of streamed tiles. L3 uses the

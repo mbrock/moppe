@@ -382,7 +382,12 @@ namespace moppe::nhal::core {
       depth =
         std::max (depth, aperture * dot (displacement_value (floor), forward));
     }
-    frame.view_right = lanes (direction_value (params.cam_right) * tan_x);
+    m_scene_lod.update (float (m_scene_height) * u::px,
+                        std::abs (proj_y) * moppe::scale_factor[one],
+                        params.time - m_previous_time,
+                        m_frame_reset);
+    frame.view_right = lanes (direction_value (params.cam_right) * tan_x,
+                              2.f * pixels_value (m_scene_lod.focal ()));
     frame.view_up = lanes (direction_value (params.cam_up) * tan_y, aperture);
     frame.view_forward = lanes (forward, depth);
     frame.temporal = { float (m_scene_width),

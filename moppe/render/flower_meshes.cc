@@ -2,12 +2,14 @@
 
 #include <moppe/correct_math.hh>
 #include <moppe/gfx/math.hh>
+#include <moppe/render/spray_lod.hh>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -2197,6 +2199,136 @@ namespace moppe::render {
         }
       }
     };
+
+    // Group neighbouring sprays in 3D, rather than flattening the plant
+    // onto a card. Partition leaf and stem triangles separately: their
+    // shader attributes and their responses to wind are different.
+    struct Thicket {
+      const std::vector<FlowerVertex>& vertices;
+      std::vector<std::uint32_t>& out;
+
+      struct Face {
+        std::array<std::uint32_t, 3> ids;
+        position_t centre;
+      };
+
+      position_t point (std::uint32_t i) const {
+        const auto& p = vertices[i].pos_part;
+        return position (Vec3 (p[0], p[1], p[2]));
+      }
+
+      void fold (std::span<Face> group, int levels) {
+        if (group.empty ())
+          return;
+        if (levels && group.size () >= 6) {
+          // A stable tie-break matters on fans with a common stem.
+          const auto order = [] (int axis) {
+            return [axis] (const Face& a, const Face& b) {
+              const auto x = position_value (a.centre)[axis];
+              const auto y = position_value (b.centre)[axis];
+              return x == y ? a.ids < b.ids : x < y;
+            };
+          };
+          const auto extent = [&] (int axis) {
+            auto [lo, hi] =
+              std::minmax_element (group.begin (), group.end (), order (axis));
+            return (position_value (hi->centre)[axis] -
+                    position_value (lo->centre)[axis]) *
+                   u::m;
+          };
+          const auto x = extent (0), y = extent (1), z = extent (2);
+          const int axis = x > y ? (x > z ? 0 : 2) : (y > z ? 1 : 2);
+          std::sort (group.begin (), group.end (), order (axis));
+          const auto mid = group.size () / 2;
+          fold (group.first (mid), levels - 1);
+          fold (group.subspan (mid), levels - 1);
+          return;
+        }
+
+        // Bound the cubic search by retaining each extreme, and a
+        // spread of interior tips to give the fold some shorter spans.
+        ProjectedArea target {};
+        std::array<std::uint32_t, 25> tips {};
+        tips.fill (group.front ().ids.front ());
+        for (const auto& face : group) {
+          const auto [a, b, c] = face.ids;
+          const auto area = spray_area (point (a), point (b), point (c));
+          for (int d = 0; d < 3; ++d) {
+            target[d] += area[d];
+            auto& lo = tips[2 * d];
+            auto& hi = tips[2 * d + 1];
+            const auto coordinate = [&] (std::uint32_t v) {
+              return position_value (point (v))[d] * u::m;
+            };
+            for (auto v : face.ids) {
+              if (coordinate (v) < coordinate (lo))
+                lo = v;
+              if (coordinate (v) > coordinate (hi))
+                hi = v;
+            }
+          }
+        }
+        for (std::size_t k = 0; k < tips.size () - 6; ++k)
+          tips[k + 6] =
+            group[k * group.size () / (tips.size () - 6)].ids[k % 3];
+        std::sort (tips.begin (), tips.end ());
+        const auto end = std::unique (tips.begin (), tips.end ());
+        fold_spray<4> (
+          std::span (tips.begin (), end),
+          [this] (auto i) { return point (i); },
+          target,
+          out,
+          0.10f * proportion[one]);
+      }
+
+      void crown (FlowerMeshSlice original, Shrub species) {
+        const position_t root {};
+        std::vector<Face> leaves, wood;
+        for (auto j = original.first_index;
+             j < original.first_index + original.index_count;
+             j += 3) {
+          const auto a = out[j], b = out[j + 1], c = out[j + 2];
+          const auto part = vertices[a].pos_part[3];
+          if (part == 8)
+            continue;
+          auto& group = part == 7 ? leaves : wood;
+          const position_t centre =
+            root +
+            ((point (a) - root) + (point (b) - root) + (point (c) - root)) /
+              3.f;
+          group.push_back ({ { a, b, c }, centre });
+        }
+        // At berry scale, one pair of woody fans and eight leaf sprays
+        // suffice. Keep the actual foot and tip of a cane. A tiny stem
+        // would otherwise contribute almost nothing to projected area.
+        if (std::uint32_t (species) < first_tall) {
+          const auto start = out.size ();
+          fold (wood, 1);
+          fold (leaves, 3);
+          const auto height = [&] (std::uint32_t id) {
+            return y_of (point (id));
+          };
+          const auto base = out.begin () + original.first_index;
+          const auto [low, high] = std::minmax_element (
+            base, base + original.index_count, [&] (auto a, auto b) {
+              return height (a) < height (b);
+            });
+          for (auto offset : { low - base, high - base }) {
+            const auto j = original.first_index + (offset / 3) * 3;
+            const auto id = out[original.first_index + offset];
+            if (std::find (out.begin () + start, out.end (), id) ==
+                out.end ()) {
+              const auto a = out[j], b = out[j + 1], c = out[j + 2];
+              out.insert (out.end (), { a, b, c });
+            }
+          }
+          return;
+        }
+        // Juniper needles are folded along with the woody combs.
+        fold (wood, species == Shrub::Juniper ? 5 : 3);
+        fold (leaves, species == Shrub::Hazel ? 5 : 4);
+      }
+    };
   }
 
   FlowerMeshLibrary build_flower_meshes () {
@@ -2251,6 +2383,14 @@ namespace moppe::render {
     };
     fallen (Fallen::Branch, &flower_detail::FlowerBuilder::fallen_branch);
     fallen (Fallen::Leaves, &flower_detail::FlowerBuilder::fallen_leaves);
+    flower_detail::Thicket thicket { lib.vertices, lib.indices };
+    for (auto i = 0u; i < shrub_count; ++i) {
+      const auto first = std::uint32_t (lib.indices.size ());
+      thicket.crown (lib.slices[woodland_start + shrub_count + i], Shrub (i));
+      lib.slices[crown_start + i] = {
+        first, std::uint32_t (lib.indices.size ()) - first
+      };
+    }
     return lib;
   }
 }

@@ -1519,9 +1519,10 @@ namespace moppe::nhal::world {
     forest.cull = core::frustum_cull_lanes (view, height);
     const auto& vu = m_frame.frame_values ().view_up;
     const Vec3 view_up (vu[0], vu[1], vu[2]);
-    const float pixel = shadow ? 0.0f
-                               : (2.0f * moppe::length (view_up)) /
-                                   std::max (pixels_value (height), 1.0f);
+    const float pixel = shadow
+                          ? 0.0f
+                          : (2.0f * moppe::length (view_up)) /
+                              std::max (float (m_frame.scene_height ()), 1.0f);
     forest.mode = { shadow ? 1.0f + float (cascade) : 0.0f, 0, pixel, 0 };
     Transient& block = shadow ? m_shadow_block[cascade] : m_block;
     block = device.allocate (sizeof forest);
@@ -1638,8 +1639,7 @@ namespace moppe::nhal::world {
   }
 
   StandCullJob ForestPass::prepare_stand_cull (const Mat4& view,
-                                               const position_t& eye,
-                                               pixels_t height) {
+                                               const position_t& eye) {
     StandCullJob job {};
     m_stand_active = false;
     if (!m_has_far_canopy || !m_crown_profiles || !m_closure ||
@@ -1656,10 +1656,7 @@ namespace moppe::nhal::world {
       0,
       device.upload (std::span<const DrawIndexedIndirectArgs> (reset)));
 
-    const auto& vu = m_frame.frame_values ().view_up;
-    const float vu_len = std::max (
-      std::sqrt (vu[0] * vu[0] + vu[1] * vu[1] + vu[2] * vu[2]), 1e-4f);
-    const pixels_t focal_scale = std::max (height, 1.f * u::px) / vu_len;
+    const pixels_t focal_scale = 2.f * m_frame.scene_lod ().focal ();
 
     // Parent-aligned even integer cell origins for each 256x256 ring so every
     // 2x2 child block maps cleanly to its parent in the next octave.
@@ -1842,11 +1839,7 @@ namespace moppe::nhal::world {
     if (t.width <= 0 || t.height <= 0)
       return;
     const position_t& eye = m_frame.params ().camera_pos;
-    const auto& vu = m_frame.frame_values ().view_up;
-    const float vu_len = std::max (
-      std::sqrt (vu[0] * vu[0] + vu[1] * vu[1] + vu[2] * vu[2]), 1e-4f);
-    const pixels_t focal_scale =
-      float (m_frame.scene_height ()) * u::px / vu_len;
+    const pixels_t focal_scale = 2.f * m_frame.scene_lod ().focal ();
     const auto terrain_uniforms = terrain.terrain_block (stand, water);
 
     m_frame.split_scene_pass ("far canopy: stand bricks");

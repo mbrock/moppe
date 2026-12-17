@@ -1442,6 +1442,13 @@ build, test, and change the code; read this when working on a feature.
   fresh lowland soil, and the arching canes and red hips of dog rose
   in sunny rough grass. These [shrubs](landscapes/vegetation.md) share
   the flower pass's wind and bend aside as you walk through them.
+  To check their distance transitions, follow the juniper beside the
+  pale boulder in [the riverbank shots](../tools/shrubs.shots). The
+  camera pulls back along the road, zooms in on willows on the far
+  bank and crosses a ridge. For the ride itself, try
+  `MOPPE_DEMO_ROAD=672 tools/record /tmp/verge.mp4 ride --seconds 9
+  --clock 14.8 -- --world-size 10 --terrain-resolution 1024`.
+  Repeat with `--render-scale 0.38` after the double dash.
   Curling birch leaves and broken twigs lie on the
   slope of the ground triangle at their centre. The tree cover and
   the litter sheet choose where they gather. From further away the

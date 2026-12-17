@@ -287,9 +287,11 @@ for separating this pattern from a moving shadow.
 
 ### Ground cover and falling leaves
 
-The undergrowth shares habitat fields across three scales. See
+The undergrowth shares habitat fields across scales. See
 [`tools/undergrowth.shots`](../tools/undergrowth.shots) for six moving
-checks, including a steep departure from the grass and a fire boundary.
+checks through woodland and meadow, and
+[`tools/shrubs.shots`](../tools/shrubs.shots) for a pullback and long zoom
+on a riverbank in the 10 km world.
 
 * **Shoots.** `grass-tiles` culls a world lattice of 44 cm tiles. Each
   surviving tile caches habitat and wind once. Projected width and a
@@ -306,10 +308,30 @@ checks, including a steep departure from the grass and a fire boundary.
   Root height uses the same triangle fit per plant. Wind, scale and
   orientation stay fixed across levels. Each draw
   has a bounded reservation counter separate from its instance count.
+* **Shrubs.** Bilberry and lingonberry share the meadow window. The
+  taller shrubs have their own [rolling window](../moppe/render/shrub_window.hh)
+  of 1024 × 1024 cells on the same 65 cm lattice. The
+  [seed pass](../moppe/renderer/shaders/world/shrubs.lisp) stores the
+  species and size from the parent habitat in 4 MiB. Pitch, zoom and
+  resident fine tiles never choose a new plant. After a step of eight
+  cells, only the entering strips need seeding. A jump beyond the
+  window or replacement of the habitat rebuilds it. The cull checks
+  roads, water and clearings each frame and fits the root to the
+  current ground triangle. A woody root takes the first meadow slot
+  in that cell.
+
+  All seven species have a third index range over the original
+  vertices. The [same fitting code](../moppe/render/spray_lod.hh) as
+  the trees matches the projected areas of nearby sprays on three
+  axes. Two adjacent meshes share a complementary pixel mask. The
+  last one fades in coverage at its projected limit or the edge of
+  its window. The five tall species use that same crown once each
+  in the near sun map, including a margin of offscreen casters.
 * **Sward.** `sward-cells` and `sward-patches` keep the visible 16 m
   patches in window order so the blending order is repeatable. A lifted
   4x4 grid over each patch integrates four samples down through the
-  canopy, fading in as blades retire. The same tussocks, fern patches
+  canopy, taking over as blades and fern fans retire by pixel size
+  or at the end of their distance budget. The same tussocks, fern patches
   and heather cushions shape the undergrowth at neighbouring scales.
   Two filtered views of the terrain's turf tile give the meadow grain
   in metres independent of map size. Each fades to its channel mean

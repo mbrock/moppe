@@ -66,11 +66,10 @@
          (shift-z (* pz (floor (+ (/ dz (max pz eps-z)) half)))))
     (+ root (vec3 (representation shift-x) 0.0 (representation shift-z)))))
 
-;;; Focal pixel scale (2 * focal_px = scene_h / tan(fov_y / 2)), matching
-;;; forest-cull's cull.z * cull.w identically without extra uniforms.
-(define-shader-function frame-focal-scale (view-up temporal)
-  (let* ((u (swizzle view-up :xyz)))
-    (/ (swizzle temporal :y) (max (sqrt (dot u u)) 0.0001))))
+;;; Twice the focal length in detail pixels. The cull, individual trees,
+;;; stand bricks and the far canopy all use the same filtered resolution.
+(define-shader-function frame-focal-scale (view-right)
+  (swizzle view-right :w))
 
 ;;; Decode packed closure-lift and complementary LOD cross-fade code from i3.w:
 ;;;   |i3.w| = code + closure_lift, where closure_lift in [0, 0.14] and
@@ -1481,7 +1480,7 @@
            (centre (/ (+ (floor (* uv (spray-grid))) (vec2 0.5 0.5))
                       (spray-grid)))
            (depth (max (swizzle here-clip :w) 1.0))
-           (px (* crown-radius (/ (frame-focal-scale view-up temporal) depth)))
+           (px (* crown-radius (/ (frame-focal-scale view-right) depth)))
            (weight (if card (* (swizzle class :y) (smoothstep 4.2 11.5 px))
                        0.0)))
       (set-output spray
@@ -1625,7 +1624,7 @@
   (let* ((eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
-         (focal-scale (frame-focal-scale view-up temporal))
+         (focal-scale (frame-focal-scale view-right))
          (w-far (* (far-forest-handoff dist focal-scale)
                    (swizzle world-gi :w)))
          (lens-px (floor (swizzle fragment :xy)))

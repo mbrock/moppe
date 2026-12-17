@@ -17,14 +17,24 @@ namespace moppe::nhal::world {
     // slice. A saturated slice cannot overrun a draw or the next species.
     static_assert (render::woodland_start == 16);
     static_assert (render::fallen_start == 30);
-    static_assert (render::botanical_slice_count == 32);
+    static_assert (render::crown_start == 32);
+    static_assert (render::botanical_slice_count == 39);
+    static_assert (render::ShrubWindow::side == 1024);
+    static_assert (flower_species_max_instances == 8192);
+    static_assert (crown_max_instances == 32768);
+
+    // The local shadow map uses one folded caster per plant even while
+    // the camera crossfades two silhouettes. These last five draws have
+    // the usual (short range) reservation, and share the crown indices.
+    constexpr auto caster_start = render::botanical_slice_count;
+    constexpr auto botanical_draws = caster_start + render::tall_count;
+    static_assert (botanical_draws == 44);
     struct FlowerDraws {
-      std::array<DrawIndexedIndirectArgs, render::botanical_slice_count>
-        draws {};
-      std::array<std::uint32_t, render::botanical_slice_count> reserved {};
+      std::array<DrawIndexedIndirectArgs, botanical_draws> draws {};
+      std::array<std::uint32_t, botanical_draws> reserved {};
     };
     static_assert (sizeof (FlowerDraws) ==
-                   6 * render::botanical_slice_count * sizeof (std::uint32_t));
+                   6 * botanical_draws * sizeof (std::uint32_t));
   }
 
   GrassPass::GrassPass (core::FrameContext& frame) : m_frame (frame) {
@@ -68,8 +78,19 @@ namespace moppe::nhal::world {
     m_flower_cull_pipeline = device.create_compute_pipeline (
       { &shaders::flower_cull::program, s.flower_cull, "flower cull" });
 
+    m_seed_pipeline = device.create_compute_pipeline (
+      { &shaders::shrub_seed::program, s.shrub_seed, "plant shrub beds" });
+    m_shrub_pipeline = device.create_compute_pipeline (
+      { &shaders::shrub_cull::program, s.shrub_cull, "shrub cull" });
     m_bank_pipeline = device.create_compute_pipeline (
       { &shaders::water_plants::program, s.water_plants, "water plants" });
+
+    RenderPipelineDesc caster = core::shadow_caster ();
+    caster.program = &shaders::shrub_shadow::program;
+    caster.vertex = s.shrub_shadow[0];
+    caster.cull = Cull::none;
+    caster.label = "shrub shadows";
+    m_shrub_shadow = device.create_render_pipeline (caster);
 
     RenderPipelineDesc flowers = scene;
     flowers.program = &shaders::flowers::program;
@@ -95,11 +116,7 @@ namespace moppe::nhal::world {
         std::ceil ((2.0f * radius / cell).numerical_value_in (one)));
     };
     constexpr std::uint32_t shoots = 64, indices_per_shoot = 24;
-    const pixels_t focal =
-      m_lod.focal (float (m_frame.scene_height ()) * u::px,
-                   std::abs (params.proj.at (1, 1)) * scale_factor[one],
-                   params.time - m_params.time,
-                   m_frame.frame_reset ());
+    const pixels_t focal = m_frame.scene_lod ().focal ();
     constexpr meters_t minimum = 1.0f * u::m;
     const meters_t reach = (std::isfinite (meters_value (m_params.reach))
                               ? std::max (m_params.reach, minimum)
@@ -186,11 +203,19 @@ namespace moppe::nhal::world {
         { .size = flower_lib.indices.size () * sizeof (std::uint32_t),
           .label = "botanical flower indices" },
         std::as_bytes (std::span (flower_lib.indices)));
-      m_flower_instances = device.create_buffer (
-        { .size = std::uint64_t (render::botanical_slice_count) *
-                  flower_species_max_instances * 32u,
+      constexpr auto side_cells = render::ShrubWindow::side;
+      m_shrub_sites = device.create_buffer (
+        { .size = side_cells * side_cells * sizeof (float),
           .usage = buffer_storage_write,
-          .label = "botanical flower instances" });
+          .label = "woody understorey sites" });
+      constexpr std::uint64_t slots =
+        (render::crown_start + render::tall_count) *
+          flower_species_max_instances +
+        render::shrub_count * crown_max_instances;
+      m_flower_instances =
+        device.create_buffer ({ .size = slots * 32u,
+                                .usage = buffer_storage_write,
+                                .label = "botanical flower instances" });
       m_flower_arguments =
         device.create_buffer ({ .size = sizeof (FlowerDraws),
                                 .usage = buffer_storage_write | buffer_indirect,
@@ -255,6 +280,7 @@ namespace moppe::nhal::world {
     shaders::grass::Grass sward = grass;
     sward.window = window (canopy_reach, patch, patches);
     sward.habitat[0] = meters_value (canopy_reach);
+    sward.habitat[2] = meters_value (reach);
     m_sward_block = sward;
 
     std::array<std::uint32_t, grass_total_buckets * 5 + 4> reset {};
@@ -271,16 +297,37 @@ namespace moppe::nhal::world {
       device.upload (
         std::span<const DrawIndexedIndirectArgs> (&sward_reset, 1)));
 
-    constexpr meters_t flower_tile = 0.65f * u::m;
-    // A six-centimetre flower head merges at about half a pixel.
+    constexpr auto flower_tile = render::ShrubWindow::pitch;
+    // Berry canes outlast a flower head. The last folded canes fill
+    // about two pixels at the rim, unless the meadow budget wins.
     const meters_t flower_reach =
-      std::clamp (0.12f * pixels_value (focal), 12.0f, 60.0f) * u::m;
+      std::clamp (0.18f * pixels_value (focal), 24.0f, 60.0f) * u::m;
     const auto flower_side = std::min (
       flower_window_side, 2u + cell_count (flower_reach, flower_tile));
     shaders::grass::Grass flowers = grass;
     flowers.window = window (flower_reach, flower_tile, flower_side);
     flowers.habitat[0] = meters_value (flower_reach);
     m_flower_block = flowers;
+
+    // Output resolution still resolves a bush across a road when a
+    // reduced scene no longer resolves its leaves. Respect the lens,
+    // with a stable minimum sampling rate for the silhouette.
+    const auto crown_focal =
+      m_frame.scene_lod ().silhouette_focal (float (m_frame.height ()) * u::px);
+    const auto shrub_reach = std::clamp (.65f * (u::m / u::px) * crown_focal,
+                                         190.f * u::m,
+                                         render::ShrubWindow::reach);
+    const auto shrub_side = 2u + cell_count (shrub_reach, flower_tile);
+    m_shrub_block = flowers;
+    m_shrub_block.window = window (shrub_reach, flower_tile, shrub_side);
+    m_shrub_block.habitat[0] = meters_value (shrub_reach);
+    m_shrub_block.habitat[2] = pixels_value (crown_focal);
+    m_shrub_block.interaction[2] = t.shadow_strength;
+    // A telephoto view sees a narrower wedge of land. Spend the saved
+    // area on branch detail. At double the magnification the wedge
+    // covers roughly half the ground, buying sqrt(2) times the radius.
+    const auto zoom = std::abs (params.proj.at (1, 1)) / 1.73205f;
+    m_shrub_block.interaction[3] = std::sqrt (std::clamp (zoom, 1.f, 4.f));
 
     // A group of reeds is still legible after the last meadow
     // flower merges. Bound the lake window to 256 squared cells.
@@ -299,6 +346,9 @@ namespace moppe::nhal::world {
                                  m_flower_slices[sp].first_index,
                                  0,
                                  0 };
+    for (auto i = 0u; i < render::tall_count; ++i)
+      flower_reset.draws[caster_start + i] =
+        flower_reset.draws[render::crown_start + render::first_tall + i];
     device.copy_to_buffer (
       m_flower_arguments,
       0,
@@ -310,6 +360,7 @@ namespace moppe::nhal::world {
              (patches * patches + 63) / 64,
              (flower_cells + 63) / 64,
              (bank_side * bank_side + 63) / 64,
+             (shrub_side * shrub_side + 63) / 64,
              true };
   }
 
@@ -319,6 +370,41 @@ namespace moppe::nhal::world {
                                   const TerrainWaterInfo& water) {
     Device& device = m_frame.device ();
     const TerrainStandInfo stand = forest.stand_info ();
+    const auto bind_habitat = [&] {
+      device.set_texture (0, terrain.heights ());
+      device.set_texture (1, terrain.normals ());
+      device.set_texture (6, terrain.landscape ());
+      device.set_texture (7, terrain.ground ());
+      device.set_texture (
+        5, terrain.plants () ? terrain.plants () : m_frame.clear ());
+      device.set_texture (
+        4, terrain.more_plants () ? terrain.more_plants () : m_frame.clear ());
+      device.set_texture (
+        11, terrain.scars () ? terrain.scars () : m_frame.clear ());
+      device.set_texture (
+        12, terrain.bedrock () ? terrain.bedrock () : m_frame.clear ());
+      forest.bind_stand ();
+    };
+    // Soil and canopy are permanent until the world changes. Fill the
+    // entering strips before either the flowers or shrubs read them.
+    for (const auto& strip :
+         m_shrub_window.move (m_frame.params ().camera_pos, m_params.density)) {
+      if (!strip.cells ())
+        continue;
+      auto seeds = m_shrub_block;
+      seeds.window = { float (strip.x),
+                       float (strip.z),
+                       float (strip.width),
+                       float (strip.height) };
+      seeds.habitat[2] = meters_value (render::ShrubWindow::pitch);
+      device.set_pipeline (m_seed_pipeline);
+      device.set_buffer (0, m_frame.frame_block ());
+      device.set_uniforms (1, seeds);
+      device.set_buffer (2, m_shrub_sites);
+      bind_habitat ();
+      device.dispatch ((strip.cells () + 63) / 64);
+    }
+
     device.set_pipeline (m_tiles_pipeline);
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, m_block);
@@ -327,22 +413,10 @@ namespace moppe::nhal::world {
     device.set_uniforms (4, terrain.terrain_block (stand, water));
     terrain.bind_roads (5);
     device.set_buffer (7, m_tile_data);
-    device.set_texture (0, terrain.heights ());
-    device.set_texture (1, terrain.normals ());
+    bind_habitat ();
     device.set_texture (2, terrain.fine_heights ());
     device.set_texture (3, terrain.detail ());
-    device.set_texture (6, terrain.landscape ());
-    device.set_texture (7, terrain.ground ());
-    device.set_texture (
-      5, terrain.plants () ? terrain.plants () : m_frame.clear ());
-    device.set_texture (
-      4, terrain.more_plants () ? terrain.more_plants () : m_frame.clear ());
-    device.set_texture (11,
-                        terrain.scars () ? terrain.scars () : m_frame.clear ());
-    device.set_texture (
-      12, terrain.bedrock () ? terrain.bedrock () : m_frame.clear ());
     device.set_texture (14, water.levels ? water.levels : m_frame.black ());
-    forest.bind_stand ();
     if (job.tile_groups > 0)
       device.dispatch (job.tile_groups);
 
@@ -364,21 +438,10 @@ namespace moppe::nhal::world {
       device.set_buffer (3, m_flower_arguments);
       device.set_uniforms (4, terrain.terrain_block (stand, water));
       terrain.bind_roads (5);
-      device.set_texture (0, terrain.heights ());
-      device.set_texture (1, terrain.normals ());
+      device.set_buffer (7, m_shrub_sites);
+      bind_habitat ();
       device.set_texture (2, terrain.fine_heights ());
-      device.set_texture (6, terrain.landscape ());
-      device.set_texture (7, terrain.ground ());
-      device.set_texture (
-        5, terrain.plants () ? terrain.plants () : m_frame.clear ());
-      device.set_texture (
-        4, terrain.more_plants () ? terrain.more_plants () : m_frame.clear ());
-      device.set_texture (
-        11, terrain.scars () ? terrain.scars () : m_frame.clear ());
-      device.set_texture (
-        12, terrain.bedrock () ? terrain.bedrock () : m_frame.clear ());
       device.set_texture (14, water.levels ? water.levels : m_frame.black ());
-      forest.bind_stand ();
       device.dispatch (job.flower_groups);
       if (water.levels && water.flow && job.bank_groups) {
         device.set_pipeline (m_bank_pipeline);
@@ -401,18 +464,35 @@ namespace moppe::nhal::world {
                                   TerrainPass& terrain,
                                   ForestPass& forest,
                                   const TerrainWaterInfo& water) {
-    if (job.sward_groups == 0)
-      return;
     Device& device = m_frame.device ();
-    device.set_pipeline (m_sward_patches_pipeline);
+    if (job.sward_groups > 0) {
+      device.set_pipeline (m_sward_patches_pipeline);
+      device.set_uniforms (4,
+                           terrain.terrain_block (forest.stand_info (), water));
+      device.set_uniforms (1, m_sward_block);
+      device.set_buffer (2, m_sward_marks);
+      device.set_buffer (3, m_sward_patches);
+      device.set_texture (0, terrain.heights ());
+      device.set_texture (2, terrain.fine_heights ());
+      device.dispatch (job.sward_groups);
+    }
+
+    if (!job.shrub_groups)
+      return;
+    device.set_pipeline (m_shrub_pipeline);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_uniforms (1, m_shrub_block);
+    device.set_buffer (2, m_flower_instances);
+    device.set_buffer (3, m_flower_arguments);
     device.set_uniforms (4,
                          terrain.terrain_block (forest.stand_info (), water));
-    device.set_uniforms (1, m_sward_block);
-    device.set_buffer (2, m_sward_marks);
-    device.set_buffer (3, m_sward_patches);
+    terrain.bind_roads (5);
+    device.set_buffer (7, m_shrub_sites);
     device.set_texture (0, terrain.heights ());
+    device.set_texture (1, terrain.normals ());
     device.set_texture (2, terrain.fine_heights ());
-    device.dispatch (job.sward_groups);
+    device.set_texture (14, water.levels ? water.levels : m_frame.black ());
+    device.dispatch (job.shrub_groups);
   }
 
   void GrassPass::draw_undergrowth (const render::UndergrowthParams& params,
@@ -505,6 +585,26 @@ namespace moppe::nhal::world {
                                   m_arguments,
                                   (grass_classes + 1) *
                                     sizeof (DrawIndexedIndirectArgs));
+  }
+
+  void GrassPass::draw_shrub_shadows (const Transient& caster) {
+    if (!m_culled || m_shrub_block.interaction[2] <= 0.f)
+      return;
+    Device& device = m_frame.device ();
+    device.set_pipeline (m_shrub_shadow);
+    device.set_buffer (0, caster);
+    device.set_buffer (2, m_flower_instances);
+    device.set_buffer (5, m_flower_vertices);
+    for (auto i = 0u; i < render::tall_count; ++i) {
+      shaders::shrub_shadow::Draw draw {};
+      draw.class_ = { float (caster_start + i), 0, 0, 0 };
+      device.set_uniforms (3, draw);
+      device.draw_indexed_indirect (m_flower_indices,
+                                    IndexType::uint32,
+                                    m_flower_arguments,
+                                    (caster_start + i) *
+                                      sizeof (DrawIndexedIndirectArgs));
+    }
   }
 
   void GrassPass::draw_flowers (const render::UndergrowthParams& params,
