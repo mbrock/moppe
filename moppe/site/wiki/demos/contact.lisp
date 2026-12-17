@@ -1,0 +1,23 @@
+(define-shader contact-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((settings :uniform-block :binding 0 :members ((knobs :vec4)))
+                 (trace :storage-buffer :binding 1 :element :vec4)))
+  (let* ((p (* (- uv (vec2 0.5 0.68)) (vec2 2.0 -1.0)))
+         (s (buffer-element trace (uint 0)))
+         (n (swizzle s :xy))
+         (tip (* n 0.54))
+         (rise (- (swizzle p :y) (* (swizzle p :x) (* 0.01 (swizzle knobs :x)))))
+         (sky (mix (vec3 0.18 0.31 0.32) (vec3 0.06 0.15 0.20)
+                   (smoothstep -0.004 0.004 rise)))
+         (limit (abs (- (swizzle p :y) (* 0.54 (swizzle s :w)))))
+         (rule (mix (vec3 0.98 0.77 0.38) sky (smoothstep 0.001 0.005 limit)))
+         (ink (mix (vec3 1.0 0.43 0.32) (vec3 0.37 0.96 0.79) (swizzle s :z)))
+         (d (- p (* n (clamp (dot p n) 0.0 0.54))))
+         (line (sqrt (dot d d)))
+         (mark (min (- line 0.007) (- (sqrt (dot (- p tip) (- p tip))) 0.026)))
+         (face (mix (vec3 0.87 0.91 0.78) rule (smoothstep 0.003 0.009 (abs rise)))))
+    (set-output color (vec4 (mix ink face (smoothstep 0.0 0.004 mark)) 1.0))))
+
+(define-shader-program contact :vertex present-vertex :fragment contact-fragment)
