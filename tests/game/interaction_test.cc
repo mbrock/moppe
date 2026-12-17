@@ -189,12 +189,7 @@ MOPPE_TEST (two_actions_share_a_short_menu_with_two_legible_targets) {
 
 MOPPE_TEST (a_tap_on_any_letter_of_a_paired_verb_chooses_that_action) {
   using namespace game;
-  struct Letters : test::RecordingRenderer {
-    render::GlyphSetPtr
-    create_glyph_set (const render::SlugGlyphData&) override {
-      return std::make_shared<render::GlyphSet> ();
-    }
-  } renderer;
+  test::TextRenderer renderer;
   Hud hud;
   hud.load (renderer);
   auto sheet = std::make_shared<ActionSheet> ();

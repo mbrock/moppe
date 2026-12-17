@@ -1,0 +1,78 @@
+#include <moppe/game/directions.hh>
+#include <moppe/game/hud.hh>
+#include <moppe/game/map_vectors.hh>
+
+#include <tests/recording_renderer.hh>
+#include <tests/test.hh>
+
+#include <memory>
+
+#include <nxtrt/alloc_trace.hpp>
+
+namespace moppe::game {
+  MOPPE_TEST (a_warm_sign_and_its_moving_chart_reuse_their_storage) {
+    test::TextRenderer renderer;
+    Hud hud;
+    hud.load (renderer);
+
+    // One board, a road, a stream and a walking circuit all straddle
+    // the seam. Pan across it while the words and focus stay put.
+    const auto lap = 10000.f * u::m;
+    const terrain::TerrainDomain domain (16, 16, lap / 16.f, lap / 16.f);
+    terrain::TrailNetwork trails { .domain = domain,
+                                   .use = terrain::TrailUseMap (domain) };
+    terrain::RoadNetwork roads;
+    auto& way = roads.roads.emplace_back ();
+    way.kind = terrain::Road::Kind::Road;
+    way.points = { plan_position (9900, 0),
+                   plan_position (0, 50),
+                   plan_position (100, 0) };
+    trails.alignment.points = way.points;
+    terrain::RiverNetwork rivers {};
+    auto& reach = rivers.reaches.emplace_back ();
+    for (auto point : way.points)
+      reach.alignment.points.push_back (
+        { .place = point, .contributing_area = 100.f * u::m2 });
+    MapCurveBounds bounds;
+    bounds.build (rivers, roads, trails);
+    MapPen pen;
+    pen.reserve (bounds);
+    MapViewTransform view {};
+    view.period = plan_extent (lap, lap);
+    view.span_x = view.span_z = 600.f * u::m;
+    view.right_x = view.down_z = view.scale = (300.f * u::pt) / view.span_x;
+
+    auto road = std::make_shared<PostedRoute> ();
+    road->name = "Aspkrog";
+    road->line.points = way.points;
+    for (int i = 0; i < 2; ++i)
+      road->sections.emplace_back (
+        terrain::WayTier::Highway, false, false, false, true);
+    auto page = std::make_shared<ActionSheet> ();
+    page->form = ActionSheet::Form::notes;
+    page->title = "Which way?";
+    page->options = { { WheelAction::approach, road->name, road },
+                      { WheelAction::back, "Leave" } };
+    ActionWheel wheel;
+    wheel.offer (page);
+    render::DrawList dl;
+    render::TextList text;
+    render::CurveList curves;
+    const auto paint = [&] (meters_t x) {
+      dl.clear ();
+      text.clear ();
+      curves.clear ();
+      view.center = plan_position (x, meters_t {});
+      pen.networks (curves, view, rivers, trails, roads, false, false, bounds);
+      MOPPE_CHECK (!curves.empty ());
+      pen.route (curves, view, *road);
+      hud.draw_sheet (dl, text, curves, 960.f * u::pt, 540.f * u::pt, wheel);
+      MOPPE_CHECK (!text.empty ());
+    };
+    paint (meters_t {});
+    const auto warm = nxtrt::alloc_trace::snapshot ();
+    for (int i = -60; i <= 60; ++i)
+      paint (float (i) * u::m);
+    MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == warm.calls);
+  }
+}

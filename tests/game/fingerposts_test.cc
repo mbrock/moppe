@@ -151,11 +151,7 @@ MOPPE_TEST (place_names_are_the_seeds_own_and_say_what_the_place_is) {
 }
 
 MOPPE_TEST (signs_keep_their_picker_order_when_only_one_square_is_visible) {
-  struct Display : test::RecordingRenderer {
-    render::GlyphSetPtr
-    create_glyph_set (const render::SlugGlyphData&) override {
-      return std::make_shared<render::GlyphSet> ();
-    }
+  struct Display : test::TextRenderer {
     render::WorldTextPtr create_world_text (const render::TextList&) override {
       return std::make_shared<render::WorldText> ();
     }
@@ -226,12 +222,7 @@ MOPPE_TEST (signs_keep_their_picker_order_when_only_one_square_is_visible) {
 }
 
 MOPPE_TEST (both_painted_faces_clear_the_actual_board_at_79_km) {
-  struct Display : test::RecordingRenderer {
-    render::GlyphSetPtr
-    create_glyph_set (const render::SlugGlyphData&) override {
-      return std::make_shared<render::GlyphSet> ();
-    }
-  } display;
+  test::TextRenderer display;
   render::Font font (render::TrueTypeFont::load (
     std::string (MOPPE_TEST_SOURCE_DIR) + "/fonts/Geomini-SemiBold.ttf"));
   font.upload (display);

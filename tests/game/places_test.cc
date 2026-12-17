@@ -963,12 +963,8 @@ MOPPE_TEST (settled_campsite_shelter_moves_its_deck_and_walls_with_the_ground) {
 }
 
 MOPPE_TEST (settled_props_only_read_changed_tiles_and_move_affected_text) {
-  struct Recorder : test::RecordingRenderer {
+  struct Recorder : test::TextRenderer {
     int uploads = 0;
-    render::GlyphSetPtr
-    create_glyph_set (const render::SlugGlyphData&) override {
-      return std::make_shared<render::GlyphSet> ();
-    }
     render::WorldTextPtr create_world_text (const render::TextList&) override {
       ++uploads;
       return {};

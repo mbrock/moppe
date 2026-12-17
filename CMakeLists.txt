@@ -1437,6 +1437,12 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/physiology_test.cc
     tests/game/body_test.cc
   )
+  if(MOPPE_PROFILE_ALLOCATIONS)
+    target_sources(moppe-tests PRIVATE tests/game/frame_storage_test.cc)
+    set_source_files_properties(tests/game/frame_storage_test.cc PROPERTIES
+      INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src"
+      SKIP_UNITY_BUILD_INCLUSION ON)
+  endif()
   # The atlas smoke test drives the application shell on a synthetic world.
   # Keep the host stubs and game.hh out of the other tests' unity batches.
   set_source_files_properties(tests/game/atlas_ride_test.cc PROPERTIES

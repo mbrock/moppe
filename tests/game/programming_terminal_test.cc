@@ -68,13 +68,9 @@ namespace {
 
 MOPPE_TEST (radar_panel_follows_live_contacts_and_keyboard_detail_is_local) {
   using namespace programming_terminal_test_parts;
-  struct ScreenRenderer final : test::RecordingRenderer {
+  struct ScreenRenderer final : test::TextRenderer {
     float scene_focal_pixels () const override {
       return 800;
-    }
-    render::GlyphSetPtr
-    create_glyph_set (const render::SlugGlyphData&) override {
-      return std::make_shared<render::GlyphSet> ();
     }
   } renderer;
   StationInstruments station;

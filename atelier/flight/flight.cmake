@@ -21,6 +21,11 @@ if(TARGET moppe-tests)
     tests/atelier/tiles_test.cc tests/atelier/formation_test.cc
     tests/atelier/trail_test.cc)
   target_link_libraries(flight-checks PUBLIC flight-lab)
+  if(MOPPE_PROFILE_ALLOCATIONS)
+    target_compile_definitions(flight-checks PRIVATE MOPPE_PROFILE_ALLOCATIONS)
+    target_include_directories(flight-checks PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
+  endif()
   add_executable(atelier-flight-tests EXCLUDE_FROM_ALL)
   target_link_libraries(atelier-flight-tests PRIVATE
     flight-checks moppe-runtime-checks moppe-headless)

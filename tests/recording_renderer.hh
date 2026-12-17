@@ -155,6 +155,14 @@ namespace moppe::test {
       return 1.0f;
     }
   };
+
+  // Give Slug an atlas handle so that Font::draw really emits its quads.
+  struct TextRenderer : RecordingRenderer {
+    render::GlyphSetPtr
+    create_glyph_set (const render::SlugGlyphData&) override {
+      return std::make_shared<render::GlyphSet> ();
+    }
+  };
 }
 
 #endif

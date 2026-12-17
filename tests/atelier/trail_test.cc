@@ -9,6 +9,10 @@
 #include <cmath>
 #include <thread>
 
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+#include <nxtrt/alloc_trace.hpp>
+#endif
+
 namespace moppe::flight::test {
   namespace {
     terrain::SurfaceElevation level (plan_position_t) {
@@ -32,6 +36,23 @@ namespace moppe::flight::test {
       pump_until (trail, [] (Steps s) { return s.held == 1; });
     }
   }
+
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+  MOPPE_TEST (walking_uphill_reuses_the_movers_decision_storage) {
+    const auto slope = [] (plan_position_t at) {
+      return terrain::surface_elevation_point (5.f * u::m + .05f * z_of (at));
+    };
+    Trail trail (walking_ground (slope), {}, {});
+    Controls walk;
+    walk.forward = 1.f * control_signal[one];
+    trail.advance (seconds (1.f / 120.f), walk);
+    const auto warm = nxtrt::alloc_trace::snapshot ();
+    trail.advance (8.f * u::s, walk);
+    MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == warm.calls);
+    MOPPE_CHECK (trail.steps ().ticks == 961);
+    MOPPE_CHECK (y_of (trail.walkers ()[0].position) > 5.f * u::m);
+  }
+#endif
 
   MOPPE_TEST (trail_uses_the_movers_buffered_jump_and_its_landing) {
     Trail trail (walking_ground (level), {}, {});
