@@ -98,9 +98,13 @@ namespace moppe::game {
     // with their heads to the manger, and the pigs loose in their pen.
     std::vector<Stall> barn_stalls () const;
 
-    // What the animals read of the world: the ground and its water, the
-    // grazing and the plants, and the trunks and walls about.
+    // The floor is shared by the herd, its drawing and its shadows.
+    // These callbacks borrow both the places and the ground for the
+    // duration of one step, planning pass or draw.
+    terrain::ElevationField animal_floor (const WorldGround& ground) const;
     AnimalGround animal_ground (const WorldGround& ground) const;
+    terrain::ElevationField animal_floor (const WorldGround&&) const = delete;
+    AnimalGround animal_ground (const WorldGround&&) const = delete;
 
     // The stock goes out round the places still lived in, and the wild
     // ones are where their country is; the poultry to their barns.

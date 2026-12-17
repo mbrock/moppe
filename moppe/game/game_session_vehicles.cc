@@ -109,40 +109,44 @@ namespace moppe::game {
       }
     }
 
-    // The water as what floats on it feels it at `time`: the waves lift
-    // a hull and carry it to and fro, and a river's current carries it
-    // downstream. What it borrows must outlive it.
-    mov::BoatWater floating_water (const WorldParams& world,
-                                   const map::SurfaceGeometry& surface,
-                                   terrain::WaterView water,
-                                   double time) {
-      const meters_t sea = world.water_level;
-      return {
-        [&world, &surface, water, time] (position_t at) {
-          return water_surface_at (world, surface, water, at, time);
-        },
-        [&surface, water, time, sea] (position_t at) {
-          if (!water)
-            return velocity (Vec3 ());
-          const position_t where = at_height (plan (at), 0.f * u::m);
-          const terrain::SeaWaves waves =
-            water_waves_at (surface, water, where, time);
-          const meters_t sheet =
-            terrain::surface_elevation_value (
-              water.sample<terrain::surface_elevation> (where)) *
-            u::m;
-          if (sheet <= session_detail::ground_at (surface, where) ||
-              sheet <= sea + 0.05f * u::m)
-            return waves.velocity;
-          const velocity_t current = velocity (
-            water.sample<terrain::water_velocity> (where).numerical_value_in (
-              u::m / u::s));
-          return waves.velocity + velocity (Vec3 (velocity_value (current)[0],
-                                                  0.0f,
-                                                  velocity_value (current)[2]));
-        }
-      };
-    }
+    // One instant shared by every hull and substep of this solve.
+    // Only the two small callbacks cross into the movement code.
+    struct HullWater {
+      const WorldParams& world;
+      const map::SurfaceGeometry& surface;
+      terrain::WaterView water;
+      play_time_t when;
+
+      mov::BoatWater samples () const& {
+        return { [this] (position_t at) {
+                  return water_surface_at (
+                    world, surface, water, at, seconds_into_play (when));
+                },
+                 [this] (position_t at) { return current_at (at); } };
+      }
+      mov::BoatWater samples () const&& = delete;
+
+      velocity_t current_at (position_t at) const {
+        if (!water)
+          return velocity (Vec3 ());
+        const position_t where = at_height (plan (at), 0.f * u::m);
+        const terrain::SeaWaves waves =
+          water_waves_at (surface, water, where, seconds_into_play (when));
+        const meters_t sheet =
+          terrain::surface_elevation_value (
+            water.sample<terrain::surface_elevation> (where)) *
+          u::m;
+        if (sheet <= session_detail::ground_at (surface, where) ||
+            sheet <= world.water_level + 0.05f * u::m)
+          return waves.velocity;
+        const velocity_t current = velocity (
+          water.sample<terrain::water_velocity> (where).numerical_value_in (
+            u::m / u::s));
+        return waves.velocity + velocity (Vec3 (velocity_value (current)[0],
+                                                0.0f,
+                                                velocity_value (current)[2]));
+      }
+    };
 
     // The boat floats on whatever water lies under it and is carried by
     // its current; driven, its long-tail smokes, throws its rooster tail
@@ -571,8 +575,8 @@ namespace moppe::game {
                       const GroundCover& ground,
                       terrain::WaterView water) {
       const auto& logic = session.logic ();
-      const auto floating = floating_water (
-        world, surface, water, seconds_into_play (logic.m_total_time));
+      const HullWater instant { world, surface, water, logic.m_total_time };
+      const auto floating = instant.samples ();
 
       // Every force sees the same instant. Solve all suspension, tow and
       // contact constraints together before reading back any machine.

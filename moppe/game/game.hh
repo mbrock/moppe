@@ -66,6 +66,9 @@ namespace nxtrt {
 
 namespace moppe {
   namespace game {
+    class TrafficBuffers;
+    class TrafficSample;
+
     class MoppeGame : public platform::Game {
       friend class StudioControl;
 
@@ -318,11 +321,11 @@ namespace moppe {
 
       static render::FrameParams frame_params_for (const FrameView& frame);
 
+      plan_extent_t places_period () const;
+
       // The vehicles lend their meshes to the sun's shadow before it is
       // drawn, so that they shade the ground under them and their own
       // insides; riders, skinned into a draw list, cast none.
-      terrain::ElevationField animal_ground () const;
-      plan_extent_t places_period () const;
       void cast_actor_shadows (render::Renderer& r,
                                const FrameView& frame,
                                const render::ShadowCascade& cascade);
@@ -473,6 +476,7 @@ namespace moppe {
       // The other players, when connected, and any launch target waiting for
       // the first world to finish loading.
       Companionship m_company;
+      std::unique_ptr<TrafficBuffers> m_traffic;
       std::optional<std::string> m_pending_multiplayer;
       // Scratch for a pan's contents as drawn, and bus riders.
       std::vector<MushroomSite> m_pan_contents;
@@ -630,8 +634,7 @@ namespace moppe {
       void point_route ();
       void walk_to (const PostedRoute& path);
       void advance_route ();
-      std::vector<MachineBody> visiting_traffic () const;
-      void add_parked (std::vector<MachineBody>& traffic) const;
+      TrafficSample traffic (bool include_parked);
       void stop_ride ();
       void slow_ride (InputFrame&, seconds_t, std::span<const MachineBody>);
       void steer_ride (InputFrame&, seconds_t, std::span<const MachineBody>);

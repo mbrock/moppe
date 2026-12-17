@@ -146,20 +146,6 @@ namespace moppe {
       };
     }
 
-    // The ground the animals stand on: the land, or a floor built on it.
-    terrain::ElevationField MoppeGame::animal_ground () const {
-      return [this] (plan_position_t at) {
-        terrain::SurfaceElevation ground = world_ground ().elevation (at);
-        if (const std::optional<terrain::SurfaceElevation> floor =
-              floor_at (m_places.layout, at))
-          ground = std::max (*floor, ground);
-        if (const std::optional<terrain::SurfaceElevation> floor =
-              base_floor_at (m_places.base, at))
-          ground = std::max (*floor, ground);
-        return ground;
-      };
-    }
-
     plan_extent_t MoppeGame::places_period () const {
       return m_places.layout.period;
     }
@@ -207,9 +193,10 @@ namespace moppe {
         r.end_shadow_casters ();
         return;
       }
+      const auto ground = world_ground ();
       render_animals (r,
                       session ().animals ().animals (),
-                      animal_ground (),
+                      m_places.animal_floor (ground),
                       frame.camera.position,
                       frame.camera.frame_forward,
                       frame.lighting.time,
@@ -534,9 +521,10 @@ namespace moppe {
                               frame.camera.position,
                               0xb05000,
                               m_bus_riders);
+      const auto ground = world_ground ();
       render_animals (r,
                       session ().animals ().animals (),
-                      animal_ground (),
+                      m_places.animal_floor (ground),
                       frame.camera.position,
                       frame.camera.frame_forward,
                       frame.lighting.time,

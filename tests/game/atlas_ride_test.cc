@@ -2,14 +2,17 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/launch_options.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/game/traffic.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
+#include <array>
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -114,6 +117,56 @@ namespace moppe::test {
     }
   }
 #endif
+
+  MOPPE_TEST (a_dismount_borrows_its_own_traffic_while_the_driver_reads) {
+    using namespace game;
+    const auto world =
+      RoadFixture::level_world (10.f * u::m, 512.f * u::m, 128, {});
+    GameSession s (world->params (), world->surface ());
+    s.start_on_foot ();
+    s.jeep ().place (s.subject_position (), unit_direction (Vec3 (1, 0, 0)));
+    const auto period = plan_extent (512.f * u::m, 512.f * u::m);
+    WorldLayout places;
+    places.layout.period = period;
+    TrafficBuffers buffers;
+    {
+      TrafficSample empty (buffers, s, places, period, {}, false);
+      MOPPE_CHECK (empty.all ().empty () && empty.visitors ().empty ());
+    }
+
+    terrain::Road loop;
+    loop.loop = true;
+    for (int i = 0; i <= 128; ++i) {
+      loop.points.push_back (plan_position (i * 4.f * u::m, 10.f * u::m));
+      loop.heights.push_back (terrain::surface_elevation_point (10.f * u::m));
+    }
+    places.bus = BusLine (loop, {}, period);
+    MOPPE_CHECK (places.bus.buses () > 0);
+    std::array<MachineBody, max_companions * machine_count> peers {};
+    peers.front ().machine = Machine::tractor;
+    const TrafficSample drive (buffers, s, places, period, peers, true);
+    MOPPE_CHECK (drive.visitors ().size () ==
+                 peers.size () + places.bus.buses ());
+    MOPPE_CHECK (drive.all ().size () > drive.visitors ().size ());
+    MOPPE_CHECK (drive.visitors ().data () == drive.all ().data ());
+
+    peers.front ().machine = Machine::pickup;
+    for (int i = 0; i < 2; ++i) {
+      const TrafficSample landing (buffers, s, places, period, peers, true);
+      MOPPE_CHECK (drive.all ().data () != landing.all ().data ());
+      MOPPE_CHECK (drive.visitors ().front ().machine == Machine::tractor);
+      MOPPE_CHECK (landing.visitors ().front ().machine == Machine::pickup);
+      bool exhausted = false;
+      try {
+        TrafficSample third (buffers, s, places, period, {}, false);
+      } catch (const std::logic_error&) {
+        exhausted = true;
+      }
+      MOPPE_CHECK (exhausted);
+    }
+    const TrafficSample collision (buffers, s, places, period, peers, false);
+    MOPPE_CHECK (collision.all ().size () == drive.visitors ().size ());
+  }
 
   MOPPE_TEST (the_jeep_takes_its_turn_while_the_atlas_is_open) {
     using namespace game;

@@ -387,9 +387,8 @@ namespace moppe::game {
     if (empty () || !(m_round > seconds_t::zero ()))
       return;
     poses.reserve (m_buses);
-    for (std::size_t k = 0; k < m_buses; ++k)
-      if (const std::optional<BusPose> pose = bus_at (k, now))
-        poses.push_back (*pose);
+    each_bus (
+      now, [&] (std::size_t, const BusPose& pose) { poses.push_back (pose); });
   }
 
   std::vector<BusPose> BusLine::where (play_time_t now) const {

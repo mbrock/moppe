@@ -4,6 +4,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/model_mesh.hh>
+#include <moppe/game/traffic.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
 
@@ -19,7 +20,8 @@ namespace moppe {
           m_recipe (std::move (recipe)),
           m_loading (this->recipe (), options.world_cache),
           m_graphics (options.graphics), m_sky (m_graphics.sun_height),
-          m_spawn_position (this->world ().spawn_position ()), m_renderer (0),
+          m_spawn_position (this->world ().spawn_position ()),
+          m_traffic (std::make_unique<TrafficBuffers> ()), m_renderer (0),
           m_capture (options.screenshot_path),
           m_record_key (options.record_key), m_ready (false) {
       m_pending_multiplayer = options.multiplayer;

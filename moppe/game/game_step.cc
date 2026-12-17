@@ -1,10 +1,12 @@
 #include <moppe/environment.hh>
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/traffic.hh>
 #include <moppe/profile.hh>
 
 #include <algorithm>
 #include <iostream>
+#include <stdexcept>
 #include <string_view>
 
 namespace moppe::game {
@@ -17,31 +19,57 @@ namespace moppe::game {
     }
   }
 
-  std::vector<MachineBody> MoppeGame::visiting_traffic () const {
-    auto traffic = m_company.strangers;
-    for (const BusPose& bus : m_places.bus.where (bus_time (logic ())))
-      traffic.push_back (
-        bus_body (bus, session ().subject_position (), m_places.layout.period));
-    return traffic;
+  TrafficBuffers::Farm::loan TrafficBuffers::borrow (std::size_t buses) {
+    auto slot = m_free.try_borrow ();
+    if (!slot)
+      throw std::logic_error ("Too many simultaneous traffic samples");
+    const auto capacity = (max_companions + 1) * machine_count + buses;
+    if (slot->size () < capacity)
+      *slot = Rack (capacity);
+    return slot;
   }
 
-  void MoppeGame::add_parked (std::vector<MachineBody>& traffic) const {
-    const auto here = session ().subject_position ();
-    const auto period = world_ground ().period ();
+  TrafficSample::TrafficSample (TrafficBuffers& buffers,
+                                const GameSession& session,
+                                const WorldLayout& places,
+                                plan_extent_t period,
+                                std::span<const MachineBody> peers,
+                                bool include_parked)
+      : m_slot (buffers.borrow (places.bus.buses ())),
+        m_bodies (m_slot->ref ()) {
+    if (peers.size () > max_companions * machine_count)
+      throw std::logic_error ("Companion fleet exceeds its roster");
+    const auto here = session.subject_position ();
+    m_bodies.write (peers).take_ready ();
+    places.bus.each_bus (
+      bus_time (session.logic ()), [&] (std::size_t, const BusPose& bus) {
+        m_bodies.write (bus_body (bus, here, places.layout.period))
+          .take_ready ();
+      });
+    m_visitors = m_bodies.buffered_size ();
+    if (!include_parked)
+      return;
     for (int i = 0; i < machine_count; ++i) {
       const auto m = static_cast<Machine> (i);
-      if (m == logic ().m_doing.machine ||
-          (m == Machine::jeep && logic ().m_jeep_in_pickup))
+      if (m == session.logic ().m_doing.machine ||
+          (m == Machine::jeep && session.logic ().m_jeep_in_pickup))
         continue;
-      auto body = session ().machine_body (m);
+      auto body = session.machine_body (m);
       body.position = terrain::nearest_image (body.position, here, period);
       if (length (plan (body.position) - plan (here)) > 96.f * u::m)
         continue;
       if (body.towing)
         body.towed_position =
           terrain::nearest_image (body.towed_position, here, period);
-      traffic.push_back (body);
+      m_bodies.write (body).take_ready ();
     }
+  }
+
+  TrafficSample MoppeGame::traffic (bool include_parked) {
+    return {
+      *m_traffic,          session (),    m_places, world_ground ().period (),
+      m_company.strangers, include_parked
+    };
   }
 
   PlayPlan MoppeGame::play_plan () const {
@@ -336,21 +364,16 @@ namespace moppe::game {
     m_company.keep_time (session ());
     // The ground shows what the basket holds, a restored one too.
     m_mushrooms.follow (logic ().m_basket);
-    const AnimalGround animals = m_places.animal_ground (world_ground ());
+    const auto floor = world_ground ();
+    const AnimalGround animals = m_places.animal_ground (floor);
     const Surroundings around = surroundings (&animals);
-    // Ours bump into the other player's machines and into the buses.
-    auto strangers = visiting_traffic ();
-    if (m_point.enabled) {
-      // The collision step already adds the local fleet. Give the
-      // driver the same obstacles without colliding any pair twice.
-      const auto visitors = strangers.size ();
-      if (logic ().m_doing.way == Doing::Way::driving &&
-          (m_point.road || m_point.stopping || m_point.pull.held ||
-           !m_point.path.empty () || m_point.search.pending ()))
-        add_parked (strangers);
-      follow_point (input, dt, around, strangers);
-      strangers.resize (visitors);
-    }
+    const bool steering =
+      m_point.enabled && logic ().m_doing.way == Doing::Way::driving &&
+      (m_point.road || m_point.stopping || m_point.pull.held ||
+       !m_point.path.empty () || m_point.search.pending ());
+    const auto nearby = traffic (steering);
+    if (m_point.enabled)
+      follow_point (input, dt, around, nearby.all ());
     step_sauna (input, dt);
     const bool was_holding_hose = logic ().m_fire_hose;
     if (was_holding_hose && logic ().m_doing == Doing::on_foot ())
@@ -365,7 +388,7 @@ namespace moppe::game {
                             &m_trunk_field,
                             ground_cover (session ().subject_position ()),
                             generated_world ().water_view (),
-                            strangers,
+                            nearby.visitors (),
                             &around);
     observe_letter (looking);
     handle_session_result (advance);

@@ -346,25 +346,27 @@ namespace moppe::game {
     return stalls;
   }
 
+  terrain::ElevationField
+  WorldPlaces::animal_floor (const WorldGround& ground) const {
+    return [this, &ground] (plan_position_t at) {
+      auto height = ground.elevation (at);
+      if (const auto floor = floor_at (layout, at))
+        height = std::max (*floor, height);
+      if (const auto floor = base_floor_at (base, at))
+        height = std::max (*floor, height);
+      return height;
+    };
+  }
+
   AnimalGround WorldPlaces::animal_ground (const WorldGround& ground) const {
     return {
-      .ground =
-        [ground, this] (plan_position_t p) {
-          terrain::SurfaceElevation height = ground.elevation (p);
-          if (const std::optional<terrain::SurfaceElevation> floor =
-                floor_at (layout, p))
-            height = std::max (*floor, height);
-          if (const std::optional<terrain::SurfaceElevation> bfloor =
-                base_floor_at (base, p))
-            height = std::max (*bfloor, height);
-          return height;
-        },
+      .ground = animal_floor (ground),
       .dry =
-        [ground] (plan_position_t p) {
+        [&ground] (plan_position_t p) {
           return ground.still_water (p) < ground.elevation (p) + 0.05f * u::m;
         },
       .pasture =
-        [ground] (plan_position_t p) {
+        [&ground] (plan_position_t p) {
           const position_t where = at_height (p, 0.0f * u::m);
           const auto read = [&] (auto quantity) {
             return ground.generated.reading<quantity> (where)
@@ -396,7 +398,7 @@ namespace moppe::game {
           };
         },
       .clear =
-        [ground] (const position_t& at_q, meters_t radius_q) {
+        [&ground] (const position_t& at_q, meters_t radius_q) {
           const position_t low =
             at_q + quantity_cast<isq::position_vector> (displacement (
                      0.0f * u::m, radius_q + 0.2f * u::m, 0.0f * u::m));

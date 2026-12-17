@@ -868,6 +868,7 @@ if(MOPPE_PROFILE_ALLOCATIONS)
     COMPILE_DEFINITIONS MOPPE_PROFILE_ALLOCATIONS)
 endif()
 set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
+  moppe/game/game.cc moppe/game/game_step.cc moppe/game/point_play.cc
   moppe/game/trip_planner.cc moppe/game/companionship.cc
   moppe/game/walker.cc moppe/game/play_director.cc moppe/game/cruise_camera.cc
   moppe/game/adventure_camera.cc moppe/game/world_loading.cc
@@ -1438,8 +1439,9 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
   )
   # The atlas smoke test drives the application shell on a synthetic world.
   # Keep the host stubs and game.hh out of the other tests' unity batches.
-  set_source_files_properties(tests/game/atlas_ride_test.cc
-    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+  set_source_files_properties(tests/game/atlas_ride_test.cc PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src"
+    SKIP_UNITY_BUILD_INCLUSION ON)
   target_link_libraries(moppe-tests PRIVATE moppe-game moppe-runtime-checks)
   target_compile_definitions(moppe-tests PRIVATE
     MOPPE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

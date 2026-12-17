@@ -7,6 +7,7 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/game/step_out.hh>
+#include <moppe/game/traffic.hh>
 #include <moppe/profile.hh>
 
 namespace moppe::game {
@@ -1014,10 +1015,9 @@ namespace moppe::game {
     for (const auto& a : affordances (session (), surface (), &around))
       if (a.same_offer (offered)) {
         if (a.verb == Affordance::Verb::step_out) {
-          auto traffic = visiting_traffic ();
-          add_parked (traffic);
+          const auto nearby = traffic (true);
           if (!step_out_safely (
-                session (), a.machine, world_ground (), traffic)) {
+                session (), a.machine, world_ground (), nearby.all ())) {
             m_point.mode = logic ().m_doing;
             m_point.braking = true;
             m_point.exit_blocked_until = m_point.age + 2.4f * u::s;

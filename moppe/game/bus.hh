@@ -159,7 +159,14 @@ namespace moppe::game {
     direction_t direction (meters_t along) const;
     direction_t carriage_heading (meters_t along) const;
 
-    // Each bus at `now` (and a reusable-buffer overload, plus one bus alone).
+    // A single pass can borrow each pose with its timetable index.
+    void each_bus (play_time_t now, auto&& visit) const {
+      for (std::size_t k = 0; k < m_buses; ++k)
+        if (const auto pose = bus_at (k, now))
+          visit (k, *pose);
+    }
+
+    // Keep poses for later passes, or ask about one bus alone.
     void where (play_time_t now, std::vector<BusPose>& out) const;
     std::vector<BusPose> where (play_time_t now) const;
     std::optional<BusPose> bus_at (std::size_t bus, play_time_t now) const;
