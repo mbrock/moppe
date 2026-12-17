@@ -945,6 +945,9 @@ namespace moppe::game {
     const auto& chart = charts[m_sim->backpack].yarn;
     const auto canvas = render::surface_period (D::Canvas);
     const auto twill = render::surface_period (D::Twill);
+    std::optional<figure::SurfaceWater> film;
+    if (atlas && wearer)
+      film.emplace (*wearer);
 
     dl.lit (true);
     dl.worn (-1.f);
@@ -996,9 +999,8 @@ namespace moppe::game {
         if (atlas) {
           dl.uv (scalar_value (map.u / period), scalar_value (map.v / period));
           // The lit byte stores the water film on a mapped material.
-          if (wearer)
-            dl.worn (figure::surface_water (*wearer, grain, n)
-                       .numerical_value_in (one));
+          if (film)
+            dl.worn (film->on (grain, n).numerical_value_in (one));
         }
         dl.vertex (skin.root +
                    quantity_cast<isq::position_vector> (skin.offsets[i]));

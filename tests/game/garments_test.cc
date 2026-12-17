@@ -100,9 +100,13 @@ MOPPE_TEST (the_pose_distinguishes_exposure_absorption_and_perspiration) {
   k.body.depth = k.body.arousal = .84f * full;
   const auto up = unit_direction (Vec3 (0, 1, 0));
   const auto down = -up;
-  MOPPE_CHECK (surface_water (k, D::Skin, up) > .3f * full);
-  MOPPE_CHECK (surface_water (k, D::Linen, up) == blend_weight_t {});
-  MOPPE_CHECK (surface_water (k, D::Hair, up) == blend_weight_t {});
+  const SurfaceWater after_climb (k);
+  MOPPE_CHECK (after_climb.on (D::Skin, up) > .3f * full);
+  MOPPE_CHECK (after_climb.on (D::Linen, up) == blend_weight_t {});
+  MOPPE_CHECK (after_climb.on (D::Hair, up) == blend_weight_t {});
+  k.body.held = true;
+  MOPPE_CHECK (SurfaceWater (k).on (D::Skin, up) == blend_weight_t {});
+  k.body.held = false;
   Fabric local;
   local.step (1.f * u::s, { .rain = 1.f * scale_factor[one] }, {}, false);
   Wardrobe wardrobe;
@@ -113,18 +117,18 @@ MOPPE_TEST (the_pose_distinguishes_exposure_absorption_and_perspiration) {
   apply_garments (dl, k, {}, 1, false);
   MOPPE_CHECK (k.surface_water == local.surface_water);
   MOPPE_CHECK (k.wetness == local.saturation);
-  MOPPE_CHECK (surface_water (k, D::Leather, up) >
-               surface_water (k, D::Leather, down));
-  MOPPE_CHECK (surface_water (k, D::Metal, up) >
-               surface_water (k, D::Canvas, up));
-  MOPPE_CHECK (surface_water (k, D::Canvas, up) >
-               surface_water (k, D::Linen, up));
+  const SurfaceWater rain (k);
+  MOPPE_CHECK (rain.on (D::Leather, up) > rain.on (D::Leather, down));
+  MOPPE_CHECK (rain.on (D::Metal, up) > rain.on (D::Canvas, up));
+  MOPPE_CHECK (rain.on (D::Canvas, up) > rain.on (D::Linen, up));
+  MOPPE_CHECK (rain.on (D::Twill, up) > rain.on (D::Wood, up));
   k.wetness = full;
-  MOPPE_CHECK (surface_water (k, D::Twill, up) ==
-               surface_water (k, D::Twill, down));
+  const SurfaceWater soaked (k);
+  MOPPE_CHECK (soaked.on (D::Twill, up) == soaked.on (D::Twill, down));
   k.surface_water = {};
-  MOPPE_CHECK (surface_water (k, D::Hair, up) > .5f * full);
-  MOPPE_CHECK (surface_water (k, D::Leather, up) == blend_weight_t {});
+  const SurfaceWater drying (k);
+  MOPPE_CHECK (drying.on (D::Hair, up) > .5f * full);
+  MOPPE_CHECK (drying.on (D::Leather, up) == blend_weight_t {});
 }
 
 MOPPE_TEST (swimming_mirror_repeats_and_closed_cabs_keep_separate_exposures) {

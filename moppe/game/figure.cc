@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -735,12 +736,12 @@ namespace moppe::game::figure {
     // Visibility through independent layers multiplies. Rebuild from
     // the bare mesh, even for consecutive draws of different outfits
     // using the same motion stream. Only the worn pack casts here.
-    std::span<const std::uint8_t> contact_shade (const LoadedHiker& mesh,
-                                                 const auto& visible,
-                                                 meters_t pull) {
+    void contact_shade (std::span<std::uint8_t> result,
+                        const LoadedHiker& mesh,
+                        const auto& visible,
+                        meters_t pull) {
       namespace model = hiker_model;
-      static thread_local std::vector<std::uint8_t> result;
-      result = mesh.occlusion;
+      std::ranges::copy (mesh.occlusion, result.begin ());
       std::size_t at = 0;
       const auto shown = [&] (const auto* part) {
         return std::ranges::find (visible, part) != visible.end ();
@@ -768,7 +769,6 @@ namespace moppe::game::figure {
           dark += ((255u - dark) * shade + 127u) / 255u;
         }
       }
-      return result;
     }
 
     // Rotate two of the bind-space axes about a fixed anchor. This is
@@ -1861,6 +1861,83 @@ namespace moppe::game::figure {
     }
   }
 
+  namespace {
+    using Palette =
+      std::array<DisplayColor, hiker_model::palette_names.size ()>;
+
+    struct Swatches {
+      std::span<const DisplayColor> colours;
+      std::span<const render::Surface> finishes;
+    };
+
+    // The exported model fixes all three domains. One draw lends its
+    // vertices to the renderer or expands them into the draw list before
+    // the next wearer reuses the space. Nothing here travels with a pose.
+    struct FigureBuffers {
+      static constexpr auto count = hiker_model::body.vertex_count;
+      std::array<render::Vertex, count> vertices;
+      std::array<std::uint8_t, count> shade;
+      std::optional<AvatarCustomization> previous;
+      Palette custom, soaked;
+      std::array<render::Surface, hiker_model::palette_names.size ()> damp;
+
+      Swatches swatches (const LoadedHiker& mesh,
+                         Outfit outfit,
+                         const AvatarCustomization* style,
+                         blend_weight_t saturation) & {
+        static const auto wardrobe = [] {
+          std::array<Palette, outfit_count> outfits;
+          for (std::size_t o = 0; o < outfits.size (); ++o)
+            for (std::size_t c = 0; c < outfits[o].size (); ++c)
+              outfits[o][c] = outfit_colour (c, static_cast<Outfit> (o));
+          return outfits;
+        }();
+        const auto names = colour_names ();
+        if (style && previous != *style) {
+          previous = *style;
+          for (std::size_t c = 0; c < custom.size (); ++c)
+            custom[c] = style->paint_for (names[c], mesh.colours[c]);
+        }
+        const auto& paints =
+          style ? custom
+                : wardrobe[static_cast<std::size_t> (outfit) % outfit_count];
+        if (saturation <= blend_weight_t {})
+          return { paints, mesh.finishes };
+
+        // Water fills the spaces between fibres, darkening the dye and
+        // replacing the dry fuzz with a broad, low clear-coat highlight.
+        // Keep the dry wardrobe cache pristine for the next rider.
+        const auto wet = saturation.numerical_value_in (one);
+        for (std::size_t c = 0; c < paints.size (); ++c) {
+          soaked[c] = paints[c];
+          damp[c] = mesh.finishes[c];
+          const std::string_view key = names[c];
+          const bool hair = key.starts_with ("hair") || key == "stubble" ||
+                            key == "beard_highlight";
+          const bool hide = key == "leather" || key == "strap";
+          if (!hair && !hide && !key.starts_with ("jacket") &&
+              !key.starts_with ("denim") && !key.starts_with ("kerchief") &&
+              !key.starts_with ("cap") && !key.starts_with ("pack") &&
+              !key.starts_with ("bedroll") && key != "wool" &&
+              key != "merino" && key != "lace" && key != "nylon")
+            continue;
+          soaked[c] = mix_display (paints[c],
+                                   {},
+                                   saturation * (hair   ? .25f
+                                                 : hide ? .18f
+                                                        : .31f));
+          const auto dry = mesh.finishes[c];
+          damp[c] =
+            render::Surface::of (dry.metallic / 255.f,
+                                 dry.roughness / 255.f * (1.f - .47f * wet),
+                                 dry.coat / 255.f + (hair ? .14f : .075f) * wet,
+                                 (dry.a & 127) / 127.f * (1.f - .68f * wet));
+        }
+        return { soaked, damp };
+      }
+    };
+  }
+
   void draw (render::DrawList& dl, const AvatarSkeleton& pose, Outfit outfit) {
     auto* stream = active_stream;
     // A passenger's nested style may draw first during boarding. Reserve
@@ -1890,71 +1967,12 @@ namespace moppe::game::figure {
     AvatarSkeleton k = pose;
     const auto* cloak = apply_garments (
       dl, k, style, id, active_headless, stream ? stream->m_detail : nullptr);
-    const auto base_colours = colours ();
-    const auto names = colour_names ();
-    // Each outfit's paints, looked up by name once.
-    static const std::array<std::vector<DisplayColor>, outfit_count> wardrobe =
-      [&] {
-        std::array<std::vector<DisplayColor>, outfit_count> outfits;
-        for (std::size_t o = 0; o < outfits.size (); ++o)
-          for (std::size_t c = 0; c < base_colours.size (); ++c)
-            outfits[o].push_back (outfit_colour (c, static_cast<Outfit> (o)));
-        return outfits;
-      }();
-
-    const std::vector<DisplayColor>* paints_ptr =
-      &wardrobe[static_cast<std::size_t> (outfit) % outfit_count];
-    if (active_avatar) {
-      static thread_local AvatarCustomization cached_style {};
-      static thread_local std::vector<DisplayColor> cached_paints;
-      if (cached_paints.empty () || cached_style != *active_avatar) {
-        cached_style = *active_avatar;
-        cached_paints.resize (base_colours.size ());
-        for (std::size_t c = 0; c < base_colours.size (); ++c)
-          cached_paints[c] =
-            active_avatar->paint_for (names[c], base_colours[c]);
-      }
-      paints_ptr = &cached_paints;
-    }
     const auto& mesh = loaded_hiker ();
-    std::span<const DisplayColor> paints = *paints_ptr;
-    std::span<const render::Surface> finishes = mesh.finishes;
-    if (k.wetness > blend_weight_t {}) {
-      // Water fills the spaces between fibres, darkening the dye and
-      // replacing the dry fuzz with a broad, low clear-coat highlight.
-      // Keep the dry wardrobe cache pristine for the next rider.
-      constexpr auto count = hiker_model::palette_names.size ();
-      static thread_local std::array<DisplayColor, count> soaked;
-      static thread_local std::array<render::Surface, count> damp;
-      const auto wet = k.wetness.numerical_value_in (one);
-      for (std::size_t c = 0; c < count; ++c) {
-        soaked[c] = paints[c];
-        damp[c] = finishes[c];
-        const std::string_view key = names[c];
-        const bool hair = key.starts_with ("hair") || key == "stubble" ||
-                          key == "beard_highlight";
-        const bool hide = key == "leather" || key == "strap";
-        if (!hair && !hide && !key.starts_with ("jacket") &&
-            !key.starts_with ("denim") && !key.starts_with ("kerchief") &&
-            !key.starts_with ("cap") && !key.starts_with ("pack") &&
-            !key.starts_with ("bedroll") && key != "wool" && key != "merino" &&
-            key != "lace" && key != "nylon")
-          continue;
-        soaked[c] = mix_display (paints[c],
-                                 {},
-                                 k.wetness * (hair   ? .25f
-                                              : hide ? .18f
-                                                     : .31f));
-        const auto dry = finishes[c];
-        damp[c] =
-          render::Surface::of (dry.metallic / 255.f,
-                               dry.roughness / 255.f * (1.f - .47f * wet),
-                               dry.coat / 255.f + (hair ? .14f : .075f) * wet,
-                               (dry.a & 127) / 127.f * (1.f - .68f * wet));
-      }
-      paints = soaked;
-      finishes = damp;
-    }
+    // Keep the 2.4 MB working set off the call stack and only allocate
+    // it on threads that actually pose a figure.
+    static thread_local const auto buffers = std::make_unique<FigureBuffers> ();
+    const auto [paints, finishes] =
+      buffers->swatches (mesh, outfit, active_avatar, k.wetness);
     dl.set_texture (nullptr);
     dl.state (render::DrawState ());
     dl.lit (true);
@@ -1964,8 +1982,7 @@ namespace moppe::game::figure {
 
     // Pack shared vertices once. The exporter splits material boundaries
     // so every face using a vertex agrees on its paint.
-    static thread_local std::vector<render::Vertex> packed;
-    packed.resize (mesh.vertices.size ());
+    auto& packed = buffers->vertices;
     const auto& ids = k.skates || k.skis ? mesh.skate_paints : mesh.paint_ids;
     const auto* detail = stream ? stream->m_detail : nullptr;
     const bool compact = stream && active_headless;
@@ -1988,7 +2005,9 @@ namespace moppe::game::figure {
                                  k.full_face_helmet,
                                  false,
                                  k.loose_pack.has_value ());
-    const auto shade = contact_shade (mesh, visible, k.strap_pull);
+    auto& shade = buffers->shade;
+    contact_shade (shade, mesh, visible, k.strap_pull);
+    const SurfaceWater water (k);
     constexpr auto& palette = hiker_model::palette_names;
     constexpr auto skin =
       std::ranges::find (palette, std::string_view ("skin")) - palette.begin ();
@@ -1996,6 +2015,7 @@ namespace moppe::game::figure {
     const auto complexion = paints[skin];
     dl.push ();
     dl.translate (k.pelvis);
+    const auto writer = dl.vertex_writer ();
     deform (k,
             style,
             visible,
@@ -2010,12 +2030,13 @@ namespace moppe::game::figure {
               if (patch.root > blend_weight_t {})
                 colour = mix_display (colour, complexion, patch.root);
               const auto blush = flush * patch.flush.numerical_value_in (one);
-              dl.color (colour.red * wash.red * (1.f + .055f * blush),
-                        colour.green * wash.green * (1.f - .16f * blush),
-                        colour.blue * wash.blue * (1.f - .11f * blush));
-              dl.normal (n);
+              const render::PackedRgba8 dye (
+                colour.red * wash.red * (1.f + .055f * blush),
+                colour.green * wash.green * (1.f - .16f * blush),
+                colour.blue * wash.blue * (1.f - .11f * blush));
+              const auto normal = unit_direction (n);
               auto& v = packed[slot (i)];
-              v = dl.pack_vertex (displacement (p));
+              v = writer.pack (displacement (p), normal, dye);
               v.surface = finishes[id];
               v.wind = shade[i];
               if (patch.root > blend_weight_t {})
@@ -2033,7 +2054,7 @@ namespace moppe::game::figure {
                     auto& rough = v.surface.roughness;
                     rough -= std::min (rough, patch.oil);
                   }
-                  const auto film = surface_water (k, kind, unit_direction (n));
+                  const auto film = water.on (kind, normal);
                   v.lit = static_cast<std::uint8_t> (
                     2.5f + 253.f * film.numerical_value_in (one));
                 }

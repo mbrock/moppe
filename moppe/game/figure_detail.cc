@@ -5,49 +5,18 @@
 #include <cmath>
 
 namespace moppe::game::figure {
-  blend_weight_t surface_water (const AvatarSkeleton& k,
-                                render::SurfaceDetail kind,
-                                const direction_t& normal) {
-    using D = render::SurfaceDetail;
-    // Exposed shoulders and the top of a cap collect rain first. Once
-    // soaked through, the whole surface carries water, even underneath.
-    const auto wet = k.wetness.numerical_value_in (one);
-    const auto up = smoothstep (-.65f, .85f, direction_value (normal)[1]);
-    const auto drops =
-      k.surface_water * (1.f - .73f * (1.f - wet) * (1.f - up));
-    switch (kind) {
-    case D::Skin: {
-      // Ventilation lingers after a climb, whereas an isolated scare
-      // raises alertness without the same sustained physical effort.
-      if (!k.body.active || k.body.held)
-        return drops;
-      const auto breath =
-        smoothstep (.31f, .76f, k.body.depth.numerical_value_in (one));
-      const auto strain =
-        smoothstep (.18f, .74f, k.body.arousal.numerical_value_in (one));
-      const auto sweat = breath * (.24f + .27f * strain);
-      return drops + (1.f * blend_weight[one] - drops) * sweat;
-    }
-    case D::Hair:
-      // Damp strands stay together after the visible drops have gone.
-      return drops + (1.f * blend_weight[one] - drops) * (.63f * wet);
-    // Thirsty dry linen takes in the first few drops. Dressed leather
-    // and painted steel shed the same shower almost immediately.
-    case D::Linen:
-      return drops * (.16f + .42f * wet);
-    case D::Twill:
-      return drops * (.33f + .38f * wet);
-    case D::Canvas:
-      return drops * (.47f + .31f * wet);
-    case D::Leather:
-      return drops * (.83f + .14f * wet);
-    case D::Wood:
-      return drops * (.31f + .38f * wet);
-    case D::Metal:
-      return drops;
-    default:
-      return {};
-    }
+  SurfaceWater::SurfaceWater (const AvatarSkeleton& k)
+      : m_wetness (k.wetness), m_drops (k.surface_water),
+        m_shelter (.73f * (1.f * blend_weight[one] - k.wetness)) {
+    // Ventilation lingers after a climb, whereas an isolated scare
+    // raises alertness without the same sustained physical effort.
+    if (!k.body.active || k.body.held)
+      return;
+    const auto breath =
+      smoothstep (.31f, .76f, k.body.depth.numerical_value_in (one));
+    const auto strain =
+      smoothstep (.18f, .74f, k.body.arousal.numerical_value_in (one));
+    m_sweat = (breath * (.24f + .27f * strain)) * blend_weight[one];
   }
 
   Detail detail_at (const Vertex& rest, render::SurfaceDetail kind) {
