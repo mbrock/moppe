@@ -120,3 +120,32 @@ with `MOPPE_POINT=cruise` and `MOPPE_DEMO_POST=10`. Wait 3 s, tap Down,
 wait 0.8 s, tap E, wait 2 s and tap E again. Replace the first E with a
 held W for the drive-away case. Compare the next actual driving inputs
 as well as the visible page.
+
+## Keeping a counter
+
+The desktop now has an opt-in way to repeat the heap count. It links
+NXT's replacement operators and takes two thread-local differences per
+frame. It leaves out cursor synchronization and the loading screen.
+The runtime tests also check 8,192 warm decisions and 120 frame slot
+reuses for new allocations. The test queue's recording log has its own
+storage, outside the acquisition and presentation budgets.
+
+```sh
+cmake -B build -DMOPPE_PROFILE_ALLOCATIONS=ON
+cmake --build build --target moppe moppe-runtime-tests
+./build/moppe-runtime-tests
+```
+
+Run a recording as usual and collect stderr. In
+`heap 125 tick 13 13256 render 548 495616`, the pairs are calls and
+bytes for each part of the 125th playable frame. Normal play can run
+several simulation steps in one tick. Leave `NXT_ALLOC_TRACE` unset
+unless you want a log of every allocation and deallocation. Restore
+`-DMOPPE_PROFILE_ALLOCATIONS=OFF` and rebuild for timings. The baseline
+probe was inside the two game methods. This permanent counter surrounds
+their calls in the host, so compare like with like.
+
+The first version of the decision check found a four-byte allocation on
+the second turn. A deck was swapping two queues for a single task. It now
+takes that task's ID by value and empties the queue before resumption.
+A task that yields still waits until the next round.

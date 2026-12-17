@@ -300,15 +300,23 @@ private:
         if (env != nullptr && env->current_promise != nullptr)
             throw runtime_error{"nxtrt deck pump is not reentrant"};
 
-        // Both queues keep their capacity, so a round allocates nothing.
-        // An escaped exception abandons the rest of its round, as before.
-        round_.clear();
-        round_.swap(ready_);
-        trace("deck round begin size={}", round_.size());
-
-        for (auto id : round_)
+        trace("deck round begin size={}", ready_.size());
+        // A host often wakes just one game. Take its id by value so
+        // the next wake can reuse the same storage immediately. Even
+        // if it queues itself, it cannot run twice in this round.
+        if (ready_.size() == 1) {
+            const auto id = ready_.front();
+            ready_.clear();
             resume_if_ready(id);
-        round_.clear();
+        } else if (!ready_.empty()) {
+            // Freeze the batch. An escaped exception abandons the
+            // remaining ids, which the next swap must discard.
+            round_.clear();
+            round_.swap(ready_);
+            for (auto id : round_)
+                resume_if_ready(id);
+            round_.clear();
+        }
         trace("deck round end ready={}", ready_.size());
     }
 

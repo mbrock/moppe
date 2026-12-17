@@ -1,6 +1,10 @@
 #include <moppe/runtime/decision.hh>
 #include <tests/test.hh>
 
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+#include <nxtrt/alloc_trace.hpp>
+#endif
+
 namespace moppe::runtime::test {
   namespace {
     struct Input {
@@ -40,12 +44,19 @@ namespace moppe::runtime::test {
     rules.add (press (), 1);
     rules.add (lock ());
     Turn turn (std::move (rules));
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+    MOPPE_CHECK (turn.choose ({ false, false }) == Action::rest);
+    const auto warm = nxtrt::alloc_trace::snapshot ();
+#endif
     for (int i = 0; i < 2048; ++i) {
       MOPPE_CHECK (turn.choose ({ true, true }) == Action::rest);
       MOPPE_CHECK (turn.choose ({ false, false }) == Action::rest);
       MOPPE_CHECK (turn.choose ({ true, false }) == Action::press);
       MOPPE_CHECK (turn.choose ({ false, true }) == Action::rest);
     }
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+    MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == warm.calls);
+#endif
   }
 
   MOPPE_TEST (decision_can_explain_a_veto_and_an_unexamined_fallback) {

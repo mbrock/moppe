@@ -18,6 +18,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -27,6 +28,10 @@
 #include <thread>
 
 #include <SDL3/SDL.h>
+
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+#include <nxtrt/alloc_trace.hpp>
+#endif
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -518,12 +523,34 @@ namespace moppe::platform {
         }
         m_shortest_step = std::min (m_shortest_step, safe_dt);
         m_longest_step = std::max (m_longest_step, safe_dt);
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+        using nxtrt::alloc_trace::snapshot;
+        const bool playing = !m_game.loading ();
+        const auto start = snapshot ();
+#endif
         {
           profile::SlowZone tick_zone ("host.tick");
           m_game.tick (seconds (float (safe_dt)));
         }
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+        const auto tick = snapshot () - start;
+#endif
         sync_cursor ();
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+        const auto draw = snapshot ();
+#endif
         m_game.render (*m_renderer);
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+        const auto rendered = snapshot () - draw;
+        if (playing)
+          std::fprintf (stderr,
+                        "heap %zu tick %zu %zu render %zu %zu\n",
+                        ++m_profile_frame,
+                        tick.calls,
+                        tick.bytes,
+                        rendered.calls,
+                        rendered.bytes);
+#endif
         sdl::frame_rendered ();
         // Captures step a fixed simulation clock. Limit submissions in
         // wall time without changing any input time or encoded frame.
@@ -828,6 +855,9 @@ namespace moppe::platform {
       std::chrono::steady_clock::time_point m_next_loading_frame {};
       std::chrono::steady_clock::time_point m_start, m_last, m_report_start;
       bool m_report_fps = false;
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+      std::size_t m_profile_frame = 0;
+#endif
       long m_report_frames = 0, m_report_displayed = 0;
       double m_slowest = 0, m_shortest_step = 1, m_longest_step = 0;
     };

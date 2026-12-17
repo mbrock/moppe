@@ -9,6 +9,10 @@
 #include <stdexcept>
 #include <vector>
 
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+#include <nxtrt/alloc_trace.hpp>
+#endif
+
 namespace moppe::nhal::timeline::test {
   namespace {
     // Four surface images rotate independently of a three-allocator ring.
@@ -201,6 +205,30 @@ namespace moppe::nhal::timeline::test {
     run.finish ();
     MOPPE_CHECK (queue.submitted == 2 && run.counts ().retired == 2);
   }
+
+#ifdef MOPPE_PROFILE_ALLOCATIONS
+  MOPPE_TEST (the_frame_protocol_reuses_its_storage_across_slot_wraps) {
+    using nxtrt::alloc_trace::snapshot;
+    Queue queue;
+    Frames run (queue, 3);
+    const Window window { 1280, 720, 3 };
+    for (int i = 0; i < 3; ++i)
+      MOPPE_CHECK (queue.pump (run, window));
+    for (int i = 0; i < 120; ++i) {
+      ++queue.completed;
+      const auto before = snapshot ();
+      const auto frame = run.acquire (window);
+      MOPPE_CHECK (frame.has_value ());
+      MOPPE_CHECK (snapshot ().calls == before.calls);
+      // Recording includes the test queue's own growing log.
+      queue.record (*frame);
+      const auto recorded = snapshot ();
+      run.present (*frame);
+      MOPPE_CHECK (snapshot ().calls == recorded.calls);
+    }
+    run.finish ();
+  }
+#endif
 
   MOPPE_TEST (flight_matches_direct_admission_across_scrambled_offers) {
     Queue queue;

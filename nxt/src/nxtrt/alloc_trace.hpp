@@ -18,6 +18,21 @@
  */
 namespace nxtrt::alloc_trace {
 
+/// Successful C++ heap requests on this thread, independent of the text
+/// log. Link alloc_trace.cpp to install the replacement operators.
+struct heap_counts
+{
+    std::size_t calls;
+    std::size_t bytes;
+
+    heap_counts operator-(heap_counts before) const noexcept
+    {
+        return {calls - before.calls, bytes - before.bytes};
+    }
+};
+
+[[nodiscard]] heap_counts snapshot() noexcept;
+
 /// Read once: tracing is chosen at process start, and events fire on hot
 /// allocation paths where a getenv call per event dominated the cost.
 inline bool enabled() noexcept

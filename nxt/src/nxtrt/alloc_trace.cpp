@@ -5,10 +5,13 @@
 
 namespace {
 
+thread_local nxtrt::alloc_trace::heap_counts counts{};
+
 [[nodiscard]] void * allocate_default(
     std::size_t size,
     std::size_t alignment)
 {
+    const auto requested = size;
     if (size == 0)
         size = 1;
 
@@ -22,6 +25,8 @@ namespace {
     if (ptr == nullptr)
         throw std::bad_alloc{};
 
+    ++counts.calls;
+    counts.bytes += requested;
     nxtrt::alloc_trace::event(
         "heap",
         "new",
@@ -46,6 +51,11 @@ void deallocate_default(
 }
 
 } // namespace
+
+nxtrt::alloc_trace::heap_counts nxtrt::alloc_trace::snapshot() noexcept
+{
+    return counts;
+}
 
 void * operator new(std::size_t size)
 {

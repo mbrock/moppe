@@ -87,6 +87,7 @@ set(MOPPE_UNITY_BATCH_SIZE "4" CACHE STRING
 option(MOPPE_VULKAN_DYNAMIC
   "Load the host Vulkan loader with volk instead of linking libvulkan" OFF)
 option(MOPPE_ENABLE_TRACY "Enable Tracy runtime profiling" OFF)
+option(MOPPE_PROFILE_ALLOCATIONS "Count C++ heap requests per desktop frame" OFF)
 set(MOPPE_TVOS_BAKED_WORLD "" CACHE PATH
   "Host-baked default finished-world cache to bundle into the tvOS app")
 set(MOPPE_XBOX_BAKED_WORLD "" CACHE PATH
@@ -855,6 +856,17 @@ endfunction()
 # the implementation files that use them.
 add_library(moppe-nxt STATIC nxt/src/nxtrt/format.cpp)
 target_include_directories(moppe-nxt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
+if(MOPPE_PROFILE_ALLOCATIONS)
+  if(NOT ((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    message(FATAL_ERROR "Allocation tracing requires a macOS or Linux desktop build")
+  endif()
+  # Only diagnostic builds replace the global allocation operators.
+  target_sources(moppe-nxt PRIVATE nxt/src/nxtrt/alloc_trace.cpp)
+  set_property(SOURCE moppe/platform/sdl/host.cc APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/nxt/src")
+  set_property(SOURCE moppe/platform/sdl/host.cc APPEND PROPERTY
+    COMPILE_DEFINITIONS MOPPE_PROFILE_ALLOCATIONS)
+endif()
 set_source_files_properties(moppe/game/interaction.cc moppe/game/letters.cc
   moppe/game/trip_planner.cc moppe/game/companionship.cc
   moppe/game/walker.cc moppe/game/play_director.cc moppe/game/cruise_camera.cc
@@ -1296,6 +1308,9 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
   target_include_directories(moppe-runtime-checks PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/nxt/src)
   target_link_libraries(moppe-runtime-checks PUBLIC moppe-frames)
+  if(MOPPE_PROFILE_ALLOCATIONS)
+    target_compile_definitions(moppe-runtime-checks PRIVATE MOPPE_PROFILE_ALLOCATIONS)
+  endif()
   add_executable(moppe-runtime-tests EXCLUDE_FROM_ALL)
   target_link_libraries(moppe-runtime-tests PRIVATE moppe-runtime-checks)
 
