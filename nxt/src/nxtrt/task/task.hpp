@@ -221,16 +221,19 @@ public:
     task & operator=(task && other) noexcept
     {
         if (this != &other) {
-            destroy();
+            if (coroutine_)
+                destroy();
             coroutine_ = std::exchange(other.coroutine_, nullptr);
         }
         return *this;
     }
 
     /// Destroying a task destroys its coroutine frame if it still owns one.
+    /// The test is here so that an empty task costs no call.
     ~task()
     {
-        destroy();
+        if (coroutine_)
+            destroy();
     }
 
     /// True for an empty task or a coroutine that has reached final suspend.
@@ -401,7 +404,8 @@ private:
         if (!coroutine_)
             return false;
         auto & promise = coroutine_.promise();
-        debug::unpark_task(promise.id);
+        if (promise.parked_on_wish)
+            debug::unpark_task(promise.id);
         promise.unregister_from_deck();
         coroutine_.destroy();
         coroutine_ = nullptr;

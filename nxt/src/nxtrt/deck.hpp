@@ -10,7 +10,6 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <span>
 #include <string>
@@ -301,12 +300,15 @@ private:
         if (env != nullptr && env->current_promise != nullptr)
             throw runtime_error{"nxtrt deck pump is not reentrant"};
 
-        auto round = std::deque<task_id>{};
-        round.swap(ready_);
-        trace("deck round begin size={}", round.size());
+        // Both queues keep their capacity, so a round allocates nothing.
+        // An escaped exception abandons the rest of its round, as before.
+        round_.clear();
+        round_.swap(ready_);
+        trace("deck round begin size={}", round_.size());
 
-        for (auto id : round)
+        for (auto id : round_)
             resume_if_ready(id);
+        round_.clear();
         trace("deck round end ready={}", ready_.size());
     }
 
@@ -405,7 +407,9 @@ private:
 
     std::vector<deck_task_record> owned_tasks_;
     std::span<deck_task_record> tasks_;
-    std::deque<task_id> ready_;
+    std::size_t first_vacant_ = 0;
+    std::vector<task_id> ready_;
+    std::vector<task_id> round_;
     wand * wand_ = nullptr;
 };
 

@@ -52,7 +52,8 @@ entire substance is a queue of resumptions:
 
 ```cpp
 std::span<deck_task_record> tasks_;   // registry: id -> handle + promise
-std::deque<task_id> ready_;           // the queue of resumptions
+std::vector<task_id> ready_;          // the queue of resumptions
+std::vector<task_id> round_;          // the round being drained
 wand * wand_ = nullptr;
 ```
 
@@ -65,12 +66,15 @@ harmless) when frames come and go.
 Now look at how a round is pumped, because the shape is the point:
 
 ```cpp
-auto round = std::deque<task_id>{};
-round.swap(ready_);                       // take everything ready NOW
-for (auto id : round)
+round_.clear();
+round_.swap(ready_);                      // take everything ready NOW
+for (auto id : round_)
     resume_if_ready(id);                  // drain it
 // tasks made ready DURING the round are left in ready_ for next time
 ```
+
+The two vectors trade places each round and keep their capacity, so a
+round allocates nothing.
 
 `run_ready()` is intentionally **one** round. It swaps out the items that
 were ready at the start of the call and drains exactly those. Work that

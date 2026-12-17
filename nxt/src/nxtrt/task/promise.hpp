@@ -235,6 +235,9 @@ struct promise_base
     std::optional<wait_stop_callback_type> wait_stop_callback;
     /// Optional owner to notify when this task reaches final suspend.
     completion_observer * completion = nullptr;
+    /// Set while the dump registry in debug.hpp has an entry for this task.
+    /// Wakes that never parked on a wish then skip its process-wide lock.
+    bool parked_on_wish = false;
 
 private:
     std::stop_source stop_;

@@ -5,6 +5,9 @@
 
 #include "nxtrt/task/context.hpp"
 
+#include <algorithm>
+#include <cstddef>
+
 namespace nxtrt {
 
 inline task_id deck::current_task_id() const noexcept
@@ -58,7 +61,9 @@ inline task_id deck::register_task(
         promise->id = {};
     }
 
-    for (auto i = std::size_t{0}; i < tasks_.size(); ++i) {
+    // Every row below first_vacant_ is live, so the scan starts there and
+    // still takes the lowest vacant row.
+    for (auto i = first_vacant_; i < tasks_.size(); ++i) {
         auto & row = tasks_[i];
         if (row.state != deck_task_state::vacant)
             continue;
@@ -75,9 +80,11 @@ inline task_id deck::register_task(
         row.state = deck_task_state::live;
         promise->id = row.id;
         promise->registered_deck = this;
+        first_vacant_ = index;
         return row.id;
     }
 
+    first_vacant_ = tasks_.size();
     throw runtime_error{"nxtrt deck task table is full"};
 }
 
@@ -119,6 +126,7 @@ inline void deck::unregister_task(
     row->handle = {};
     row->promise = nullptr;
     row->state = deck_task_state::vacant;
+    first_vacant_ = std::min(first_vacant_, std::size_t{id.index()} - 1);
     ++row->era;
     if (row->era == 0)
         row->era = 1;
@@ -170,7 +178,7 @@ inline void need::resume(deck & d) const
     trace("wand fulfill parked task");
     if (promise != nullptr)
         promise->clear_wait_stop_callback();
-    if (promise != nullptr)
+    if (promise != nullptr && std::exchange(promise->parked_on_wish, false))
         debug::unpark_task(promise->id);
     d.enqueue(handle, promise);
 }
@@ -234,6 +242,7 @@ inline void urge<T>::await_suspend(
         running->id,
         coin_,
         debug::parked_wish_description(description_));
+    running->parked_on_wish = true;
     active_wand->suspend(
         coin_,
         need{

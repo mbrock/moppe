@@ -46,6 +46,29 @@ inline bool trace_env_enabled() noexcept
 /// assignable at run time.
 inline bool trace_enabled = trace_env_enabled();
 
+namespace detail {
+
+// The writers stay out of line. The deck traces every enqueue and resume,
+// so a disabled trace has to cost its caller one test and no call.
+#if defined(__GNUC__) || defined(__clang__)
+[[gnu::cold, gnu::noinline]]
+#endif
+inline void trace_write(std::string_view message)
+{
+    std::cerr << "[nxtrt] " << message << '\n';
+}
+
+template<typename... Args>
+#if defined(__GNUC__) || defined(__clang__)
+[[gnu::cold, gnu::noinline]]
+#endif
+void trace_format(std::format_string<Args...> fmt, Args &&... args)
+{
+    trace_write(nxtrt::format(fmt, std::forward<Args>(args)...));
+}
+
+} // namespace detail
+
 /// Writes one `[nxtrt]`-prefixed line to stderr when `trace_enabled`.
 ///
 /// This is the runtime's low-level debug log of task, wish, and wand
@@ -54,9 +77,8 @@ inline bool trace_enabled = trace_env_enabled();
 inline void trace(std::string_view message)
 {
     if constexpr (NXT_RT_ENABLE_TRACE) {
-        if (!trace_enabled)
-            return;
-        std::cerr << "[nxtrt] " << message << '\n';
+        if (trace_enabled) [[unlikely]]
+            detail::trace_write(message);
     }
 }
 
@@ -64,11 +86,8 @@ template<typename... Args>
 inline void trace(std::format_string<Args...> fmt, Args &&... args)
 {
     if constexpr (NXT_RT_ENABLE_TRACE) {
-        if (!trace_enabled)
-            return;
-        std::cerr << "[nxtrt] "
-                  << nxtrt::format(fmt, std::forward<Args>(args)...)
-                  << '\n';
+        if (trace_enabled) [[unlikely]]
+            detail::trace_format(fmt, std::forward<Args>(args)...);
     }
 }
 
