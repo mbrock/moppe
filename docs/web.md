@@ -186,9 +186,10 @@ The cache folder and screenshots (`P`) stay in memory.
   the device to the program as `Module.preinitializedWebGPUDevice`.
   Acquiring a device is asynchronous, and the host wants one when it makes
   its window, so the program starts only once the device is there.
-- It turns the address into arguments and environment, and reports a lost
-  device or a failure to start over the canvas (`Module.moppeFail`).
-  WebGPU's validation errors go to the console, the first sixteen.
+- It turns the address into arguments and environment. On device loss or
+  an uncaptured WebGPU error, it shows the first failure over the canvas
+  (`Module.moppeFail`) and stops the frame loop and audio. Send the message
+  and adapter name with a bug report.
 
 The host is the desktop's. A browser's loop is the page's, so
 `platform::run` arranges a turn of the host's loop at each animation frame

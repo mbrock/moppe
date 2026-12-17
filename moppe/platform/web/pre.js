@@ -142,16 +142,19 @@
   // Shows `message` over the canvas, for failures the player should see.
   Module['moppeFail'] = (message) => {
     console.error(message);
-    let note = document.getElementById('moppe-failure');
-    if (!note) {
-      note = document.createElement('div');
-      note.id = 'moppe-failure';
-      note.style.cssText =
-        'position:fixed;left:1rem;bottom:1rem;right:1rem;z-index:10;' +
-        'color:#ffd9c2;font:13px ui-monospace,monospace;white-space:pre-wrap';
-      document.documentElement.appendChild(note);
-    }
+    // Later errors often describe the fallout from the first bad resource.
+    if (document.getElementById('moppe-failure')) return;
+    const note = document.createElement('div');
+    note.id = 'moppe-failure';
+    note.style.cssText =
+      'position:fixed;left:1rem;bottom:1rem;right:1rem;z-index:10;' +
+      'max-width:36rem;max-height:75vh;overflow:auto;overflow-wrap:anywhere;' +
+      'padding:1rem;background:#10170f;color:#ffd9c2;' +
+      'font:16px/1.5 system-ui,sans-serif;white-space:pre-wrap';
     note.textContent = message;
+    document.documentElement.appendChild(note);
+    document.exitPointerLock?.();
+    Module['_moppe_stop']?.();
   };
 
   // Covers the page, its touch controls too, to say plainly that this
@@ -215,15 +218,22 @@
       limits[limit] = adapter.limits[limit];
     const device = await adapter.requestDevice(
       { requiredFeatures: features, requiredLimits: limits });
-    // Validation errors are the renderer's bugs; the first few say enough.
-    let reported = 0;
-    device.addEventListener('uncapturederror', (event) => {
-      if (reported++ < 16)
-        console.error('WebGPU: ' + event.error.message);
+    const info = adapter.info;
+    const gpu = info?.description || [info?.vendor, info?.architecture]
+      .filter(Boolean).join(' ') || 'WebGPU';
+    const stopped = (reason, detail) => {
+      Module['moppeFail'](`Moppe stopped: ${reason} (${gpu}).\n\n` +
+        'Try a smaller window and reload. On a laptop, select the ' +
+        'high-performance GPU for your browser and restart it.' +
+        (detail ? `\n\n${detail}` : ''));
+    };
+    device.addEventListener('uncapturederror', ({error}) => {
+      stopped(error instanceof GPUOutOfMemoryError
+        ? 'out of graphics memory' : 'WebGPU error', error.message);
     });
     device.lost.then((loss) => {
       if (loss.reason !== 'destroyed')
-        Module['moppeFail']('The graphics device was lost: ' + loss.message);
+        stopped('lost the graphics device', loss.message);
     });
     return device;
   };

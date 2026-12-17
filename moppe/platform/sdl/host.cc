@@ -814,6 +814,11 @@ namespace moppe::platform {
   }
 
 #ifdef __EMSCRIPTEN__
+  // Device loss and allocation errors arrive between animation frames.
+  extern "C" EMSCRIPTEN_KEEPALIVE void moppe_stop () {
+    quitting = true;
+  }
+
   namespace {
     // Says what stopped the game where the player sees it (pre.js).
     void fail (const std::exception& error) {
@@ -830,14 +835,17 @@ namespace moppe::platform {
       Host* host = new Host (game, config);
       emscripten_set_main_loop_arg (
         [] (void* state) {
-          if (quitting)
-            return;
+          auto* host = static_cast<Host*> (state);
           try {
-            static_cast<Host*> (state)->turn ();
+            if (!quitting)
+              host->turn ();
           } catch (const std::exception& e) {
             fail (e);
             quitting = true;
+          }
+          if (quitting) {
             emscripten_cancel_main_loop ();
+            delete host; // Close the audio stream with the frame loop.
           }
         },
         host,
