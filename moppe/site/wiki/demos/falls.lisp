@@ -1,0 +1,20 @@
+(define-shader falls-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((settings :uniform-block :binding 0 :members ((knobs :vec4)))))
+  (let* ((down (* 12.0 (swizzle uv :y)))
+         (start (swizzle knobs :y))
+         (t-drop (mix (/ down start) (fall-time down start) (swizzle knobs :w)))
+         (age (- t-drop (swizzle knobs :x)))
+         (column (* 26.0 (swizzle uv :x)))
+         (a (wave-noise (vec2 column (* age 2.2)) (uint 61)))
+         (b (wave-noise (vec2 (* column 2.7) (* age 5.0)) (uint 62)))
+         (streak (mix (swizzle a :x) (swizzle b :x) 0.4))
+         (water (mix (vec3 0.05 0.21 0.29) (vec3 0.86 0.98 1.0)
+                     (smoothstep 0.25 0.7 streak)))
+         (stripe (abs (- (fract (+ 0.5 (* 2.0 age))) 0.5)))
+         (mark (* (swizzle knobs :z) (- 1.0 (smoothstep 0.015 0.05 stripe)))))
+    (set-output color (vec4 (mix water (vec3 1.0 0.57 0.09) mark) 1.0))))
+
+(define-shader-program falls :vertex present-vertex :fragment falls-fragment)

@@ -1,0 +1,20 @@
+(define-shader ice-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((settings :uniform-block :binding 0 :members ((knobs :vec4)))))
+  (let* ((size (swizzle knobs :x))
+         (p (+ (vec2 6.0 5.0) (* size (- uv (vec2 0.5 0.5)))))
+         (field (ice-stress (* p 0.47) (uint 56)))
+         (step (/ size 720.0))
+         (joint (ice-joint field 0.47 (vec2 step 0.0) (vec2 0.0 step)))
+         (crack (ice-seam joint (* 0.001 (swizzle knobs :y))))
+         (stress (swizzle field :x))
+         (map (mix (vec3 0.06 0.26 0.39) (vec3 1.0 0.65 0.25)
+                   (smoothstep -0.025 0.025 stress)))
+         (air (* (swizzle knobs :z) (frozen-bubbles p step)))
+         (sheet (mix (* (vec3 0.09 0.37 0.44) (+ 0.9 stress))
+                     (vec3 0.89 1.0 1.0) (max air crack))))
+    (set-output color (vec4 (if (> (swizzle knobs :w) 0.5) sheet map) 1.0))))
+
+(define-shader-program ice :vertex present-vertex :fragment ice-fragment)

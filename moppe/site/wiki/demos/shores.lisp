@@ -1,0 +1,20 @@
+(define-shader shores-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((settings :uniform-block :binding 0 :members ((knobs :vec4)))))
+  (let* ((p (* uv 24.0))
+         (x (swizzle p :x))
+         (d (- (swizzle p :y) 4.0 (* 2.4 (sin (* 0.36 x)))))
+         (range (mix (swizzle p :y) d (swizzle knobs :w)))
+         (wave (shore-cycle (/ range (swizzle knobs :y)) (swizzle knobs :x)))
+         (crest (smoothstep 0.55 1.0 (swizzle wave :x)))
+         (lace (foam-cover crest (swizzle (foam-pattern p 0.033) :x) 0.0))
+         (sea (mix (vec3 0.12 0.51 0.53) (vec3 0.02 0.2 0.3)
+                   (smoothstep 0.0 18.0 d)))
+         (water (mix sea (vec3 0.94 1.0 0.98) (+ (* 0.23 crest) lace)))
+         (sand (mix (vec3 0.88 0.77 0.58) (vec3 0.6 0.47 0.32)
+                    (smoothstep -1.1 0.0 d))))
+    (set-output color (vec4 (if (< d 0.0) sand water) 1.0))))
+
+(define-shader-program shores :vertex present-vertex :fragment shores-fragment)

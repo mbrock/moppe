@@ -1,0 +1,22 @@
+(define-shader reflections-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((settings :uniform-block :binding 0 :members ((knobs :vec4)))))
+  (let* ((p (* uv (vec2 10.0 5.0)))
+         (angle (* 0.017453293 (swizzle knobs :x)))
+         (view (vec3 0.0 (sin angle) (- 0.0 (cos angle))))
+         (slope (* (swizzle knobs :y) (swizzle (river-ripples p 0.2 0.01) :xy)))
+         (n (normalize (vec3 (swizzle slope :x) 1.0 (swizzle slope :y))))
+         (facing (max 0.0 (dot n view)))
+         (ray (- (* 2.0 facing n) view))
+         (sky (water-sky ray (vec3 0.0 0.139173 0.990268)
+                         (vec3 0.62 0.35 0.19) 0.1 0.0))
+         (f (+ 0.02 (* 0.98 (expt (- 1.0 facing) 5.0))))
+         (bed (* (vec3 0.19 0.13 0.06)
+                 (+ 0.25 (swizzle (wave-noise (* p 3.0) (uint 22)) :x))))
+         (lit (aces (mix bed sky f)))
+         (mask (vec3 f f f)))
+    (set-output color (vec4 (if (> (swizzle knobs :z) 0.5) mask lit) 1.0))))
+
+(define-shader-program reflections :vertex present-vertex :fragment reflections-fragment)

@@ -1,0 +1,25 @@
+(define-shader lakes-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((settings :uniform-block :binding 0 :members ((knobs :vec4)))
+                 (trace :storage-buffer :binding 1 :element :vec4)))
+  (let* ((x (* 14.0 (swizzle uv :x)))
+         (y (- 9.0 (* 14.0 (swizzle uv :y))))
+         (a (buffer-element trace (uint (floor x))))
+         (b (buffer-element trace (uint (+ 1.0 (floor x)))))
+         (ground (mix (swizzle a :x) (swizzle b :x) (fract x)))
+         (level (min (swizzle a :y) (swizzle b :y)))
+         (sky (mix (vec3 0.56 0.76 0.84) (vec3 1.0 0.92 0.72)
+                   (swizzle uv :y)))
+         (rock (mix (vec3 0.23 0.19 0.18) (vec3 0.6 0.43 0.26)
+                    (smoothstep -5.0 0.0 (- y ground))))
+         (water (mix (vec3 0.04 0.27 0.39) (vec3 0.09 0.65 0.73)
+                     (smoothstep -6.0 0.0 (- y level))))
+         (section (if (< y ground) rock (if (< y level) water sky)))
+         (line (abs (- (fract (+ y 0.5)) 0.5)))
+         (grid (if (< (abs y) 0.046) 0.86
+                   (* 0.24 (- 1.0 (smoothstep 0.01 0.04 line))))))
+    (set-output color (vec4 (mix section (vec3 1.0 1.0 0.94) grid) 1.0))))
+
+(define-shader-program lakes :vertex present-vertex :fragment lakes-fragment)
