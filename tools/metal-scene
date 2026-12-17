@@ -18,6 +18,11 @@ import xml.etree.ElementTree as ET
 
 
 SCENES = {
+    # A bike joins the highway on the wooded side of the bus loop.
+    "ride": dict(MOPPE_POINT="cruise", MOPPE_CRUISE_MACHINE="bike",
+                 MOPPE_DEMO_ROAD="83274", MOPPE_CLOCK="14.5",
+                 MOPPE_ROUTE_GRAPH="1", MOPPE_OROGENY="gpu",
+                 MOPPE_PIXELDENSITY="2"),
     "walk": dict(MOPPE_DEMO="forest", MOPPE_WALK="walk",
                  MOPPE_WALK_CAMERA="eyes"),
     "flight": dict(MOPPE_OPENING="flight", MOPPE_FLYOVER_SECONDS="120"),
@@ -111,6 +116,8 @@ def gpu_activity(trace, pid, scratch):
     total = sum(durations.values())
     report = dict(
         frames=len(busy_ms), median_ms=statistics.median(busy_ms),
+        over_60hz_frames=sum(t > 1000 / 60 for t in busy_ms),
+        over_15ms_frames=sum(t > 15 for t in busy_ms),
         gpu_state_percent={k: 100 * v / total for k, v in durations.items()
                            if total},
         p95_ms=sorted(busy_ms)[math.ceil(len(busy_ms) * .95) - 1])
@@ -121,7 +128,8 @@ def gpu_activity(trace, pid, scratch):
     return report
 
 
-def measure(scene, out, capture, breakdown, system_trace, scratch):
+def measure(scene, out, capture, breakdown, system_trace, scratch, *,
+            adaptive, size, resolve):
     game = (Path(__file__).resolve().parents[1] /
             "build/moppe.app/Contents/MacOS/moppe")
     control = scratch / "controls"
@@ -131,14 +139,27 @@ def measure(scene, out, capture, breakdown, system_trace, scratch):
     # with a control file. Quit before recording starts, avoiding readbacks.
     env = dict(os.environ, MOPPE_OPENING="none",
                MOPPE_CUSTOMIZER="off", MOPPE_CLOCK="11", MOPPE_DAY="0",
-               MOPPE_WEATHER="fair", MOPPE_TEMPORAL_RESOLVE="shader",
+               MOPPE_WEATHER="fair", MOPPE_TEMPORAL_RESOLVE=resolve,
                MOPPE_VIDEO=str(scratch / "late.mp4"), MOPPE_VIDEO_START="120",
                MOPPE_CONTROL_FILE=str(control), MOPPE_STUDIO=str(sock),
                MOPPE_NHAL_TIMINGS="1",
                MOPPE_NHAL_SCENE_BREAKDOWN="1" if breakdown else "0")
-    for selector in ("MOPPE_DEMO", "MOPPE_WALK", "MOPPE_WALK_CAMERA"):
+    for selector in ("MOPPE_DEMO", "MOPPE_WALK", "MOPPE_WALK_CAMERA",
+                     "MOPPE_POINT", "MOPPE_DEMO_POST"):
         env.pop(selector, None)
     env.update(SCENES[scene])
+    seed, km = ("129", "80") if scene == "ride" else ("123", "10")
+    options = ["--seed", seed, "--world-size", km, "--terrain-resolution",
+               "4096", "--windowed", "--window-size", size]
+    if scene == "ride":
+        options.append("--inactive")
+    if adaptive:
+        # Both the video clock and an explicit render scale pin the
+        # resolution. Use the actual display clock and frame controller.
+        for key in ("MOPPE_VIDEO", "MOPPE_VIDEO_START", "MOPPE_CONTROL_FILE"):
+            env.pop(key, None)
+    else:
+        options.extend(["--render-scale", "0.5"])
     if capture:
         env["MTL_CAPTURE_ENABLED"] = "1"
     else:
@@ -146,9 +167,7 @@ def measure(scene, out, capture, breakdown, system_trace, scratch):
     log = out / "game.log"
     with log.open("w") as writer, log.open() as reader:
         game_process = subprocess.Popen(
-            [str(game), "--seed", "123", "--world-size", "10",
-             "--terrain-resolution", "4096", "--windowed",
-             "--window-size", "960x540", "--render-scale", "0.5"],
+            [str(game), *options],
             env=env, stdout=writer,
             stderr=subprocess.STDOUT)
         try:
@@ -156,6 +175,8 @@ def measure(scene, out, capture, breakdown, system_trace, scratch):
             ready = False
             blocks = 0
             sums = defaultdict(float)
+            drawable = None
+            sizes = []
             while blocks < 7:
                 position = reader.tell()
                 line = reader.readline()
@@ -167,6 +188,11 @@ def measure(scene, out, capture, breakdown, system_trace, scratch):
                         raise ValueError(f"timed out waiting for Moppe: {log}")
                     time.sleep(0.025)
                     continue
+                if line.startswith("moppe: NHAL on "):
+                    # The window manager may clamp the requested size.
+                    match = re.search(r"(\d+x\d+) pixels at", line)
+                    if match:
+                        drawable = match[1]
                 if line.startswith("moppe: world ready "):
                     if scene == "walk":
                         studio(sock, cmd="teleport", x=9539.3, z=1985.7,
@@ -187,7 +213,9 @@ def measure(scene, out, capture, breakdown, system_trace, scratch):
                             check=True, timeout=120)
                 if 2 <= blocks <= 6:
                     times = line.removeprefix("moppe: NHAL GPU ms: ")
-                    times = times.split(", the scene at", 1)[0]
+                    times, _, dimensions = times.partition(", the scene at")
+                    if dimensions:
+                        sizes.append(dimensions.strip())
                     for label, value in re.findall(r"([^=]+)=([^ ]+)", times):
                         sums[label.strip()] += float(value)
                 if capture and blocks == 3:
@@ -211,7 +239,8 @@ def measure(scene, out, capture, breakdown, system_trace, scratch):
             if sums["total"] <= 0:
                 raise ValueError(f"no positive GPU timings. See {log}")
             report = dict(scene=scene, capture=capture, breakdown=breakdown,
-                          frames=600,
+                          frames=600, adaptive=adaptive, resolve=resolve,
+                          window=size, drawable=drawable, scene_sizes=sizes,
                           mean_ms={k: v / 5 for k, v in sums.items()})
             if system_trace:
                 report["instruments_gpu_active"] = gpu_activity(
@@ -239,13 +268,26 @@ def main():
                            help="record four seconds with Metal System Trace")
     parser.add_argument("--breakdown", action="store_true",
                         help="split the scene encoder for subsystem timings")
+    parser.add_argument("--adaptive", action="store_true",
+                        help="use real time and the gameplay resolution budget")
+    parser.add_argument("--window-size", default="960x540", metavar="WxH",
+                        help="window dimensions in points")
+    parser.add_argument("--resolve", choices=("auto", "metalfx", "shader"),
+                        help="override temporal reconstruction")
     args = parser.parse_args()
+    if not re.fullmatch(r"[1-9]\d*x[1-9]\d*", args.window_size):
+        parser.error("--window-size expects positive dimensions, e.g. 960x540")
+    # Keep the older shader benchmarks and replayable GPU captures fixed.
+    resolve = args.resolve or ("auto" if not args.capture and
+                                (args.adaptive or args.scene == "ride")
+                                else "shader")
     out = args.output.resolve()
     out.mkdir(parents=True)
     # Unix socket paths have a short platform limit.
     with tempfile.TemporaryDirectory(prefix="moppe-", dir="/tmp") as tmp:
         measure(args.scene, out, args.capture, args.breakdown,
-                args.system_trace, Path(tmp))
+                args.system_trace, Path(tmp), adaptive=args.adaptive,
+                size=args.window_size, resolve=resolve)
     print(out)
 
 

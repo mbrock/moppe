@@ -29,7 +29,7 @@ for scene in flight walk boat; do
 done
 ```
 
-The routes use seed 123, the 10 km world at 4,096 samples, fair weather
+These three routes use seed 123, the 10 km world at 4,096 samples, fair weather
 at 11:00, a 960×540-point window, fixed 0.5 render scale and shader
 temporal resolve. On the 2× M5 screen that gives a 960×540 internal
 scene and 1920×1080 drawable. The simulation advances 1/60 s per drawn
@@ -63,6 +63,91 @@ serial export contained 92 shader rows. The water fragment accounted
 for 16.2–16.9% of shader samples and the water vertex for 4.57–4.67%.
 Serial execution separates pipeline stages and changes their timing.
 Use these samples to identify shaders alongside the live pass timings.
+
+### Riding through birch woods on the M5
+
+`ride` follows a motorcycle from the grass onto road 83274 in the 80 km
+world (seed 129, local GPU land, 4,096 samples, route graph on, 14:30).
+The HUD stays visible. Use the same land cache on both builds. A road
+identifier is specific to the generator and its settings.
+
+```sh
+run=$(mktemp -d /tmp/moppe-ride.XXXXXX)
+tools/metal-scene ride "$run/play" --adaptive --system-trace
+tools/metal-scene ride "$run/large" --window-size 1280x832 \
+  --adaptive --system-trace
+tools/metal-scene ride "$run/locked" --system-trace
+tools/metal-scene ride "$run/frame" --capture
+```
+
+With `--adaptive` the game uses the display clock, the normal resolution
+controller and automatic reconstruction. Without it, the simulation
+uses the video clock and the input is pinned at half drawable width and
+height. For this ride the locked run uses MetalFX on a compatible Mac.
+Captures default to the portable shader so Xcode can replay them without
+the MetalFX service. Set `--resolve shader`, `--resolve metalfx` or
+`--resolve auto` to choose explicitly.
+
+Read `drawable` in `timings.json` for the actual pixels. macOS can make a
+window smaller than requested. `scene_sizes` records the size at the end
+of each 120-frame block. In `instruments_gpu_active`, `over_60hz_frames`
+counts complete frames with more than 16⅔ ms of active GPU work and
+`over_15ms_frames` counts those above the controller's 60 Hz target.
+These numbers exclude CPU stalls, presentation and idle gaps. Do not
+infer a displayed frame rate from them.
+
+#### December 17, 2026 forest ride
+
+Apple M5 on AC power, RelWithDebInfo, Metal 4. The control was the game
+at `8ade8150` and the changed build was `e2c41c69`. Each pair of numbers
+gives the two runs in order. Alternate the build that goes first. A
+four-second sample begins after the first timing report. Count only the
+game's intervals, with the original scene encoder and no capture hooks.
+
+| Drawable | Build | Median ms | p95 ms | Frames over 16⅔ ms |
+| --- | --- | ---: | ---: | ---: |
+| 1920×1080 | Before | 15.66 / 15.35 | 16.97 / 16.26 | 29/529 |
+| 1920×1080 | After | 13.81 / 13.23 | 14.74 / 14.09 | 0/530 |
+| 2560×1542 | Before | 19.14 / 21.48 | 20.19 / 22.78 | 406/406 |
+| 2560×1542 | After | 15.34 / 16.50 | 16.19 / 17.24 | 86/513 |
+
+Both larger runs used 880×530 input throughout the measured blocks.
+The new build switched from MetalFX to the portable resolve under load.
+In the second run, 85 of 255 frames still exceeded the display period.
+At 1080p the original controller stayed at 660×370. The two changed runs
+ended their blocks at sizes ranging from 750×422 to 960×540. One
+switched reconstruction and the other kept MetalFX. GPU clock changes
+and streaming work can move either result. Recheck both the slow frames
+and the resolution before comparing machines.
+
+Holding MetalFX and the input size fixed at 960×540 for one more 1080p
+ride reduced the median from 19.08 to 16.46 ms and p95 from 20.30 to
+17.49 ms. That still left 97/246 sampled frames above 16⅔ ms, down from
+211/212. Leave the adaptive controller on for play.
+
+As a check without Instruments, each build ran for 1,920 measured
+frames in the larger window. The mean sum of the engine's pass timers
+fell from 20.76 to 15.45 ms. The first two full ten-second reports after
+startup went from 46.6 and 48.1 fps to 59.8 and 59.4 fps. The latter
+still included individual frames around 35 ms. The engine timers can
+overlap and cover a longer stretch of road than the four-second traces.
+
+The terrain now reuses vertices across short strips and skips fine
+normal work outside snow. Dry shoreline tiles no longer submit a whole
+patch, signs submit nearby boards and lettering together, and distant
+grass retains its roots, bend and tips with fewer triangles. Forest
+distances and the minimum scene size are unchanged.
+
+For a separate check, replaying one nearby frame per build at the
+medium GPU state with overlapping execution took 18.53 ms before and
+15.67 ms after. Replaying in reverse order yielded 18.78 ms before and
+15.46 ms after. Both used the shader resolve and a fixed 960×540 scene.
+The terrain vertex shader fell from 1.17–1.20 to 0.25–0.26 ms of
+estimated cost from the profiler's shader samples.
+The two captures are a few metres apart and the finer batches add
+commands (897 to 1,122 in these captures, both with 23 encoders).
+Check CPU submission time on other devices. Use the live runs above
+for frame budgets.
 
 ### December 7, 2026 measurements
 
