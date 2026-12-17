@@ -1410,6 +1410,14 @@ namespace moppe::game {
     if (base.vehicle_garage.valid) {
       const direction_t f = base.vehicle_garage.forward;
       const direction_t l = left_of (f);
+      // The exterior staircase occupies the end of the apron. A walk
+      // may cross in front of the bays but must go around the stringers.
+      const auto stairs = ahead (
+        ahead (
+          base.vehicle_garage.at, l, vehicle_garage_half_width + .9f * u::m),
+        f,
+        .5f * (programming_house_balcony_front_z + garage_slab::front));
+      places.clearings.push_back ({ stairs, 4.8f * u::m });
       for (const meters_t x : { -9.0f * u::m, 0.0f * u::m, 9.0f * u::m }) {
         places.clearings.push_back (
           { ahead (base.vehicle_garage.at, l, x), 10.0f * u::m });

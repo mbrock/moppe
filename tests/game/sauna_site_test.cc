@@ -147,6 +147,14 @@ MOPPE_TEST (the_sauna_prefers_a_short_forest_walk_to_a_distant_lake) {
   far.camp = position (Vec3 (256, 68, 80));
   const auto hut = far.build ();
   MOPPE_CHECK (hut && !hut->waterside && far.trail.distance < 70.f * u::m);
+  for (const auto x : { -4.f * u::m, 4.f * u::m })
+    MOPPE_CHECK (
+      cleared (far.places, hut->world (displacement (x, {}, 11.f * u::m))));
+  const auto lawn =
+    plan (hut->world (displacement (-3.f * u::m, {}, 8.f * u::m)));
+  const auto front = far.works.ground (lawn, far.land.ground (lawn));
+  MOPPE_CHECK (front + .2f * u::m ==
+               terrain::surface_elevation_point (y_of (hut->at)));
 }
 
 MOPPE_TEST (the_sauna_stays_on_the_camp_side_of_an_unfordable_channel) {

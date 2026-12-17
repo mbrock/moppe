@@ -401,6 +401,25 @@ MOPPE_TEST (garage_terrace_covers_the_staircase_and_apron_lip) {
   }
 }
 
+MOPPE_TEST (the_camp_path_can_cross_the_apron_but_not_the_staircase) {
+  TrailheadBasePlan base;
+  auto& bays = base.vehicle_garage;
+  bays.valid = true;
+  bays.at = position (Vec3 (400, 80, 400));
+  bays.forward = unit_direction (Vec3 (1, 0, 0));
+  PlacesPlan yard;
+  append_base_clearings (base, yard);
+  const auto front = [&] (meters_t x) {
+    const auto p = plan (bays.at) + plan_displacement (garage_slab::front, -x);
+    for (const auto& c : yard.clearings)
+      if (!c.open_ground && length (plan (c.centre) - p) < c.radius)
+        return false;
+    return true;
+  };
+  MOPPE_CHECK (front (meters_t {}));
+  MOPPE_CHECK (!front (vehicle_garage_half_width + .9f * u::m));
+}
+
 MOPPE_TEST (garage_keeps_the_apron_corner_clear_of_the_road_shoulder) {
   auto ground = rescue_test_place_ground ();
   const auto spawn = position (Vec3 (400, 80, 400));

@@ -33,6 +33,12 @@ namespace moppe::game {
     constexpr meters_t camp_radius = 140.f * u::m;
     constexpr meters_t max_walk = 165.f * u::m;
 
+    // Keep the rear edge fixed. At a dry site the terrace also carries
+    // the lawn in front, so a hillside cannot come through the porch.
+    constexpr meters_t pad_forward (meters_t pier) {
+      return (pier > meters_t {} ? -2.5f : 1.f) * u::m;
+    }
+
     plan_direction_t level (direction_t out) {
       return plan_unit_direction (plan (direction_value (out)));
     }
@@ -264,7 +270,7 @@ namespace moppe::game {
           if (!room (g, places, tip, 2.7f * u::m))
             return;
         }
-        const auto pad = centre - along (f, 2.5f * u::m);
+        const auto pad = centre + along (f, pad_forward (pier));
         if (!room (g, places, pad, 10.5f * u::m) ||
             works.sample (pad, height).weight > proportion_t {})
           return;
@@ -474,6 +480,11 @@ namespace moppe::game {
     const auto& s = *search.site;
     const auto f = level (s.forward);
     places.clearings.push_back ({ s.at, 7.f * u::m });
+    if (!s.waterside) {
+      // On dry sites keep the front lawn open all the way to the porch.
+      places.clearings.push_back (
+        { s.world (displacement ({}, {}, 8.f * u::m)), 8.f * u::m, true });
+    }
     for (std::size_t i = 1; i < trail.points.size (); ++i) {
       const auto a = trail.points[i - 1];
       const auto delta = trail.points[i] - a;
@@ -491,11 +502,12 @@ namespace moppe::game {
     // A 5 m building can fit between the vertices of a 4.88 m terrain
     // lattice. Carry the pad one more cell back up the hill so the drawn
     // triangles also sit below the boards. Keep its water edge short.
+    const auto offset = pad_forward (s.landing);
     works.add (
-      { .center = plan (s.at) + along (f, -2.5f * u::m),
+      { .center = plan (s.at) + along (f, offset),
         .forward = f,
         .half_x = 8.5f * u::m,
-        .half_z = 5.6f * u::m,
+        .half_z = s.waterside ? 5.6f * u::m : 9.1f * u::m,
         .corner_radius = .5f * u::m,
         .elevation = terrain::surface_elevation_point (y_of (s.at) - step_up),
         .min_batter = 2.5f * u::m,

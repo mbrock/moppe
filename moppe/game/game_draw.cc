@@ -628,18 +628,23 @@ namespace moppe {
       GrassFloors floors (
         undergrowth, frame.camera.position, m_places.layout.period);
       if (const auto& hut = m_places.sauna) {
+        // A woodland sauna has a tended yard where the jetty would be.
+        // Leave the short meadow intact, but keep the tall hazel stools
+        // out of the sightline between the approach and the door.
+        const auto yard = (hut->waterside ? 2.4f : 12.f) * u::m;
         floors.add (
           hut->world (displacement (1.08f * u::m, meters_t {}, meters_t {})),
           hut->forward,
           3.74f * u::m,
           2.8f * u::m,
-          {},
+          yard,
           .825f * u::m);
         floors.add (
           hut->world (displacement (-2.55f * u::m, meters_t {}, 2.96f * u::m)),
           hut->forward,
           2.15f * u::m,
-          1.13f * u::m);
+          1.13f * u::m,
+          yard);
         if (hut->landing > meters_t {})
           floors.add (hut->world (displacement (sauna_layout::landing_x,
                                                 meters_t {},
