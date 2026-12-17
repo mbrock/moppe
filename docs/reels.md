@@ -1,5 +1,25 @@
 # Editing a gameplay reel
 
+[Sista ljuset](../film/lastlight.toml) follows a hiker from the edge of
+the woods to a snowy pass. Watch the grip at nine seconds. The close
+angle and the pullback cut on the same frame of the gesture. The
+portrait camera opens just far enough to keep the float in the fishing
+shot and the front wheel in the tracking shot.
+
+The first command makes a film with just the sound from the game.
+The next two add the instrumental and extra sounds without re-encoding
+the picture. The score uses the recorded footsteps, sauna and engine
+from the wide takes. For a portrait-only shoot pass `--game-layout tall`
+to the composer and `--layout tall` to the editor.
+
+```sh
+tools/reel film/lastlight.toml --sheet
+uv run film/road-score.py --book film/lastlight.toml
+tools/reel film/lastlight.toml --rescore --audio build/lastlight/lastlight.wav
+tools/reel film/lastlight.toml --check --audio build/lastlight/lastlight.wav
+tools/reel-feedback film/lastlight.toml
+```
+
 [Nordan](../film/nordan.toml) follows the bike from the pines to the
 snow line over nine bars at 90 BPM. Use the tracking shot at 11–16 s
 to check the cloak in profile. The two cameras render separate takes.
@@ -177,7 +197,8 @@ tools/reel film/adventure.toml --cut day --layout tall --draft --edit-only \
 
 - `--plan` lists output times, source times, frame counts and speeds.
 - `--check` decodes the finished edit, checks the video and sound formats,
-  and compares the two audio tracks when checking both layouts. It also
+  and compares a shared soundtrack across layouts. Two separately recorded
+  game mixes can differ with the camera. It also
   reports a sudden picture change within eight frames of a trim, with
   times in both the edit and the original take. This catches a glimpse
   of the previous camera before an in-game cut. Inspect the reported
@@ -251,6 +272,20 @@ title = "In the saddle"
 shots = [["ride", 8.3, 4.8]]
 ```
 
+To keep the game's live stereo mix, put `sound = "game"` above the first
+table. This requests `tools/record --audio` on each take. For motion
+studies, `sound = "body"` isolates breathing and pulse and `sound = "full"`
+uses the `--sound full` mix. The editor cuts at 1,600 stereo samples per
+video frame, changes tempo with the shot speed and softens each cut with
+a 30 ms fade. An external `--audio FILE` replaces this track. Leaving out
+both settings keeps the silent workflow.
+
+To adjust a take after recording, add a `[gain_db]` table with the take
+names as keys. For instance, `forest = 6` doubles the amplitude for
+each visit to the forest. A positive gain includes a peak limiter with
+compensated latency. Gain settings only affect the edit. Use
+`--edit-only` to try a different balance without launching the game.
+
 A shot gives the take name, in-point in seconds, duration **on screen** in
 seconds, and an optional positive integer speed. For example
 `["dawn", 22.75, 2.4, 2]` takes every second frame for 72 output frames.
@@ -261,6 +296,9 @@ With `brand = true`, set `end_title = true` on a cut to fade its short
 
 A take defaults to the [recording scene](../tools/record) of the same
 name. Its optional `start` skips simulation time before frame zero. The
+take's `game` arguments follow the shared ones. For a trip through several
+worlds, set `game = ["--seed", "123"]` on each take and put the world size
+and other shared settings at the top of the file. The
 global and per-take `env` keys omit the `MOPPE_` prefix. Keep gameplay
 HUD on for decisions. For inserts use `HUD = "none"` with a
 [letter camera](adventure.md#how-to-film-the-four-stories), or supply

@@ -1,4 +1,5 @@
 """Test the shot list, cache and actual video pipe without the game."""
+from array import array
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
@@ -39,6 +40,67 @@ class ReelTest(unittest.TestCase):
       self.book["cut"]["trip"]["shots"] = [["sign", *shot]]
       with self.subTest(shot=shot), self.assertRaises(ValueError):
         timeline(self.book, "trip")
+
+  def test_take_sound_changes_the_recipe_before_the_pointer_script(self):
+    silent = recipe(self.book, "evening", "wide")
+    for mode, flags in [("game", ["--audio"]), ("body", ["--sound", "body"]),
+                        ("full", ["--sound", "full"])]:
+      self.book["sound"] = mode
+      new = recipe(self.book, "evening", "wide")
+      self.assertNotEqual(silent, new)
+      control = new[1].index("--control")
+      self.assertEqual(new[1][control-len(flags):control], flags)
+    self.book["sound"] = "mic"
+    with self.assertRaises(ValueError):
+      recipe(self.book, "evening", "wide")
+
+  def test_take_can_supply_its_own_world_seed(self):
+    self.book["game"] = ["--world-size", "80"]
+    self.book["take"]["evening"]["game"] = ["--seed", "123"]
+    self.assertEqual(recipe(self.book, "evening", "wide")[1][-5:],
+                     ["--", "--world-size", "80", "--seed", "123"])
+    self.assertNotIn("--seed", recipe(self.book, "sign", "wide")[1])
+
+  @unittest.skipUnless(shutil.which("ffmpeg"), "needs FFmpeg")
+  def test_gain_preserves_the_sample_of_a_heel_strike(self):
+    with tempfile.TemporaryDirectory() as temp:
+      source = Path(temp) / "heel.wav"
+      audio = Path(temp) / "game.pcm"
+      # Two isolated impulses, the second hot enough to need limiting.
+      wave = r"aevalsrc=0.1*eq(n\,4800)+0.8*eq(n\,9600):s=48000:d=0.5"
+      subprocess.run([*reel["FFMPEG"], "-f", "lavfi", "-i", wave, "-ac", "2",
+                      source], check=True)
+      takes = {"a": source, "b": source}
+      shots = [("a", 0, 15, 1), ("b", 0, 15, 1)]
+      reel["cut_sound"](audio, takes, shots, {"a": 6})
+      pcm = array("h", audio.read_bytes())[::2]
+      self.assertEqual(len(pcm), 48000)
+      self.assertAlmostEqual(pcm[4800] / pcm[24000+4800], 10**.3, places=2)
+      self.assertAlmostEqual(pcm[9600] / 32768, .84, places=3)
+      self.assertTrue(all(v == 0 for v in pcm[:4800]))
+
+    before = recipe(self.book, "sign", "wide")
+    self.book["gain_db"] = {"sign": -6}
+    self.assertEqual(recipe(self.book, "sign", "wide"), before)
+
+  @unittest.skipUnless(shutil.which("ffmpeg"), "needs FFmpeg")
+  def test_sound_follows_trims_repeated_takes_and_stride(self):
+    with tempfile.TemporaryDirectory() as temp:
+      source = Path(temp) / "channel.wav"
+      sound = Path(temp) / "game.pcm"
+      # The sound moves from left to right at one second.
+      wave = ("aevalsrc=sin(440*2*PI*t)*lt(t\\,1)|"
+              "sin(440*2*PI*t)*gte(t\\,1):d=2:s=48000")
+      subprocess.run([*reel["FFMPEG"], "-f", "lavfi", "-i", wave, source],
+                     check=True)
+      reel["cut_sound"](sound, {"sign": source}, timeline(self.book, "trip"))
+      pcm = array("h", sound.read_bytes())
+      self.assertEqual(len(pcm), 45 * 1600 * 2)
+      for frame, channel in [(5, 0), (22, 1), (35, 1), (42, 1)]:
+        start = frame * 3200
+        samples = pcm[start:start+3200]
+        self.assertGreater(max(samples[channel::2]), 10000)
+        self.assertEqual(max(samples[1-channel::2]), 0)
 
   def test_pointer_moves_with_the_lens(self):
     script = reel["pointer_script"]

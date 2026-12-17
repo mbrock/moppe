@@ -151,12 +151,19 @@ def recipe(book, name, layout, lighting=None):
           "--clock", str(take["clock"]), "--size", window, "--fps", str(FPS)]
   if "start" in take:
     args += ["--start", str(take["start"])]
+  sound = book.get("sound")
+  if sound == "game":
+    args += ["--audio"]
+  elif sound in ("body", "full"):
+    args += ["--sound", sound]
+  elif sound is not None:
+    raise ValueError("sound must be game, full or body")
   script = book["take"][take.get("controls_from", name)]
   control = script.get(layout + "_control", script.get("control", []))
   if control:
     reference = script.get("control_window")
     args += ["--control", *pointer_script(control, reference, window)]
-  args += ["--", *book["game"]]
+  args += ["--", *book["game"], *take.get("game", [])]
   return [env, args]
 
 
@@ -390,15 +397,53 @@ def share(source, layout, frames, mb):
   return target
 
 
-def assemble(work, videos, layout, shots, options, brand, caption=None):
+def cut_sound(path, videos, shots, gain_db=None):
+  """Edit stereo on the picture clock, one take at a time."""
+  samples = 48000 // FPS
+  with path.open("wb") as track:
+    for name, first, count, stride in shots:
+      length = count * samples
+      # Cut before stretching so the next shot cannot leak into this
+      # one. Pad the short tail of a tempo change and remove AAC padding.
+      chain = ["aresample=48000", f"atrim=end_sample={length * stride}",
+               "asetpts=N/SR/TB"]
+      if stride > 1:
+        chain.append(f"atempo={stride}")
+      gain = float((gain_db or {}).get(name, 0))
+      if not math.isfinite(gain):
+        raise ValueError(f"{name}: gain_db must be finite")
+      if gain:
+        chain.append(f"volume={gain}dB")
+      if gain > 0:
+        # Leave headroom for AAC if a retake has a louder transient.
+        # Compensate lookahead so a strike stays on its original frame.
+        chain.append("alimiter=limit=0.84:level=0:latency=1")
+      fade = min(length // 2, 1440)
+      chain += [f"apad=whole_len={length}", f"atrim=end_sample={length}",
+                f"afade=in:ns={fade}", f"afade=out:ss={length-fade}:ns={fade}"]
+      start = track.tell()
+      subprocess.run([*FFMPEG, "-ss", str(first / FPS), "-i", videos[name],
+                      "-map", "0:a:0", "-af", ",".join(chain), "-ac", "2",
+                      "-ar", "48000", "-f", "s16le", "-"],
+                     stdout=track, check=True)
+      if track.tell() - start != length * 4:
+        raise ValueError(f"{name}: wrong stereo sample count")
+
+
+def assemble(work, videos, layout, shots, options, brand, caption=None,
+             *, sound=False, gain_db=None):
   # Feed one decoder at a time into a single encoder. No intermediate
   # generation loss and no need to have every HD source open at once.
   _, w, h = SIZES[layout]
   total = sum(count for _, _, count, _ in shots)
   seconds = total / FPS
   output = work / f"{options.cut}-{layout}.mp4"
-  music = (["-i", options.audio.resolve()] if options.audio else
-           ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"])
+  if options.audio:
+    music = ["-i", options.audio.resolve()]
+  elif sound:
+    music = ["-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "game.pcm"]
+  else:
+    music = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
   filters = ["setsar=1"]
   if brand:
     start = seconds - min(3.2, shots[-1][2] / FPS)
@@ -441,6 +486,8 @@ def assemble(work, videos, layout, shots, options, brand, caption=None):
              *soundtrack(seconds, picture)]
   with tempfile.TemporaryDirectory(dir=work) as tmp:
     new = Path(tmp) / output.name
+    if sound and not options.audio:
+      cut_sound(Path(tmp) / "game.pcm", videos, shots, gain_db)
     if brand:
       # No names or arbitrary paths in the filter language.
       shutil.copyfile(ROOT / "fonts/Geomini-SemiBold.ttf",
@@ -513,7 +560,7 @@ def main():
   ap.add_argument("--titles", type=Path,
                   help="opening credits layer made with tools/reel-titles")
   ap.add_argument("--cut", help="named edit (default is the first)")
-  ap.add_argument("--audio", type=Path, help="soundtrack, otherwise silence")
+  ap.add_argument("--audio", type=Path, help="soundtrack overriding take sound")
   modes = ap.add_mutually_exclusive_group()
   modes.add_argument("--plan", action="store_true", help="print cut times")
   modes.add_argument("--check", action="store_true",
@@ -540,6 +587,9 @@ def main():
   if opt.titles and not opt.titles.is_file():
     ap.error(f"no title layer at {opt.titles}")
   book = tomllib.loads(opt.book.read_text())
+  gain_db = book.get("gain_db", {})
+  if not isinstance(gain_db, dict) or gain_db.keys() - book["take"].keys():
+    raise ValueError("gain_db should give a level for each named take to trim")
   work = (opt.work or ROOT / "build" / opt.book.stem).resolve()
   if opt.review:
     review(work, book)
@@ -567,7 +617,8 @@ def main():
     layouts = SIZES if opt.layout == "both" else [opt.layout]
     tracks = {check_edit(work / f"{opt.cut}-{layout}.mp4", layout, shots)
               for layout in layouts}
-    if len(tracks) != 1:
+    # Separate gameplay takes may put the microphone in different places.
+    if len(tracks) != 1 and (opt.audio or not book.get("sound")):
       raise ValueError("the two layouts have different audio")
     return
   if opt.audio and not opt.audio.is_file():
@@ -589,7 +640,7 @@ def main():
     cut = book["cut"][opt.cut]
     caption = cut.get("title") if cut.get("end_title") else None
     assemble(work, videos, layout, shots, opt, book.get("brand", False),
-             caption)
+             caption, sound=bool(book.get("sound")), gain_db=gain_db)
     if opt.sheet:
       strip(work / f"{opt.cut}-{layout}.mp4", layout, samples)
 

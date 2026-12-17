@@ -17,11 +17,12 @@ from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
 import runpy
+from tempfile import TemporaryDirectory
 import tomllib
 
 import numpy as np
 
-from road_audio import Studio
+from road_audio import RATE, Studio, band
 
 BOOK = Path(__file__).with_name("road.toml")
 REEL = runpy.run_path(str(BOOK.parents[1] / "tools/reel"))
@@ -347,6 +348,72 @@ class Score(Studio):
           self.fabric(shot.start + i / 3, .43, .008, -.72 * pan)
     self.bike(0, shots[-1].end, True, views, 0, gain=.045)
 
+  def lastlight(self):
+    # Eighteen bars. The three notes on the strap grow into the line
+    # over the pass. Let the soles and the ladle keep time until then.
+    for beat, note, touch in ((.42, 59, .78), (1.51, 66, 1), (3, 64, .81),
+                              (6.52, 59, .63), (7.02, 61, .57)):
+      self.nylon(self.now(beat), note, 2.45, .087 * touch, .29)
+    self.landscape('ea', [3, 4], [2, 3], [0, 0], 'mist')
+    self.phrase([(0, 59, 2, .71), (1.51, 66, 2, 1), (3.02, 64, 3, .92),
+                 (6.47, 56, 1.5, .61)], .073)
+    self.landscape('cg', [5, 5], [4, 4], [0, 0], 'mist')
+    self.lift(1.7, 64, .027)
+    self.phrase([(.51, 68, 3, .81), (3, 66, 1.5, .7),
+                 (4.53, 61, 2, .71), (7.5, 59, 1.3, .58)], .056)
+    self.landscape('af', [5, 4], [4, 3], [0, 0], 'fire')
+    self.phrase([(.49, 71, 2.8, .70), (3, 68, 2.3, .61),
+                 (5, 66, 2.7, .54)], .055, 'glass')
+    self.landscape('eb', [4, 3], [3, 2], [0, 0], 'mist')
+    self.landscape('ca', [2, 4], [2, 4], [0, 0], 'mist')
+    self.lift(2.3, 68, .036)
+    self.phrase([(0, 59, 1.7, .8), (1.49, 66, 1.4, 1),
+                 (3, 64, 2.64, .79), (5.5, 68, 2, .69),
+                 (6.92, 71, 1.57, .81)], .078)
+    self.landscape('gb', [6, 7], [5, 6], [0, 2], 'mist')
+    self.phrase([(0, 71, 2.5, .85), (2, 78, 3.2, .86), (5, 76, 2, .8),
+                 (7.47, 73, 2, .73), (10, 71, 2, .91),
+                 (12.52, 68, 2, .79), (14.47, 66, 2.0, .69)], .058, 'reed')
+    self.landscape('cafb', [8, 8, 7, 6], [7, 8, 7, 6], [4, 6, 6, 4], 'sun')
+    for i, note in enumerate((40, 52, 59, 64, 66, 71)):
+      self.nylon(self.now() + .047 * i, note, 3.1, .049, .18 * (i - 2))
+    self.phrase([(.49, 68, 1.7, .74), (2, 66, 1.6, .69),
+                 (3.49, 64, 3.8, 1)], .069)
+    self.landscape('ee', [6, 3], [4, 1], [0, 0], 'mist')
+
+  def lastlight_sound(self, shots, book, cut, folder):
+    # Take the actual breathing, steam, footsteps and piston phase
+    # from the cut. Leave the top end clear for the picking hand.
+    edit = REEL['timeline'](book, cut)
+    videos = {s.name: folder / f'{s.name}.mp4' for s in shots}
+    with TemporaryDirectory() as tmp:
+      path = Path(tmp) / 'game.pcm'
+      REEL['cut_sound'](path, videos, edit, book.get('gain_db'))
+      raw = np.fromfile(path, dtype='<i2').reshape(-1, 2)
+    self.rng = np.random.default_rng(954)
+    for shot in shots:
+      a, b = round(shot.start * RATE), round(shot.end * RATE)
+      strength = .59 if shot.machine == 'bike' else .30
+      for channel in range(2):
+        x = raw[a:b, channel].astype(np.float32) / 32768
+        clean = .24 * x + .76 * band(x, 32, 2350)
+        self.bus[a:b, channel] += strength * clean
+      if shot.name == 'gold':
+        shot.cue(.65, self.birds, -.56, .78)
+      elif shot.name == 'needle':
+        shot.cue(5.47, self.fabric, .51, .025, .24)
+        shot.cue(5.92, self.thunk, 337, .032, .25)
+        shot.cue(6.39, self.fabric, .32, .018, .27)
+      elif shot.name == 'cast':
+        # The float lands on frame 102 of this walk, before trimming.
+        shot.cue(2.71, self.fabric, .46, .018, -.21)
+        shot.cue(3.4, self.water, .53)
+        shot.cue(3.86, self.birds, .64, 1.19)
+      elif shot.name == 'saddle':
+        shot.cue(2.18, self.fabric, .47, .018, -.23)
+        shot.cue(3.15, self.thunk, 163, .039, -.14)
+        shot.cue(3.98, self.thunk, 89, .054, .09)
+
   def play(self):
     self.headlights()
     self.clearing()
@@ -644,7 +711,7 @@ def controls(book, name):
       yield at, verb
 
 
-def render(book, cut, path, layer):
+def render(book, cut, path, layer, game_layout='wide'):
   shots, frames = [], 0
   for name, first, count, stride in REEL['timeline'](book, cut):
     take = book['take'][name]
@@ -654,7 +721,12 @@ def render(book, cut, path, layer):
     frames += count
   mix = Score(frames / FPS, cut == 'journey',
               book.get('score') == 'homeward', cut == 'utflykt')
-  if book.get('score') == 'nordan':
+  if book.get('score') == 'lastlight':
+    if layer != 'effects':
+      mix.lastlight()
+    if layer != 'music':
+      mix.lastlight_sound(shots, book, cut, path.parent / game_layout)
+  elif book.get('score') == 'nordan':
     mix.nordan(shots, layer)
   else:
     if layer != 'effects':
@@ -671,6 +743,8 @@ if __name__ == '__main__':
   parser.add_argument('--work', type=Path,
                       help='output directory, defaults to build/<book name>')
   parser.add_argument('--cut')
+  parser.add_argument('--game-layout', choices=['wide', 'tall'], default='wide',
+                      help='take the stereo game mix from this camera')
   parser.add_argument('--layer', choices=['music', 'effects'],
                       help='audition one layer at full loudness')
   args = parser.parse_args()
@@ -683,4 +757,5 @@ if __name__ == '__main__':
     if args.cut and cut != args.cut:
       continue
     suffix = f'-{args.layer}' if args.layer else ''
-    render(book, cut, args.work / f'{cut}{suffix}.wav', args.layer)
+    render(book, cut, args.work / f'{cut}{suffix}.wav', args.layer,
+           args.game_layout)
