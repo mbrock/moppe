@@ -6,6 +6,9 @@
 
 #include <tests/test.hh>
 
+#include <array>
+#include <initializer_list>
+
 using namespace moppe;
 
 MOPPE_TEST (the_first_fish_releases_the_veto_and_withdraws_the_strike) {
@@ -259,6 +262,73 @@ MOPPE_TEST (the_postcard_requires_a_stop_in_the_place_on_the_board) {
   tick (play_time (27.6));
   MOPPE_CHECK (letters.finished () && !letters.filming ());
   MOPPE_CHECK (letters.read ()[card].reply.contains ("quiet"));
+}
+
+MOPPE_TEST (the_postcard_trace_distinguishes_a_veto_a_skip_and_a_reply) {
+  using Step = Letters::PostcardStep;
+  const auto first = letter_route ();
+  const auto second = letter_route ("Ålstad", 200.f * u::m);
+  GameLogicState state {};
+  auto visit = roadside ();
+  std::array<Step, 24> log {};
+  std::size_t count = 0;
+  Letters letters ([&] (const Step& entry) { log.at (count++) = entry; });
+  auto tick = [&] (play_time_t at) {
+    state.m_total_time = at;
+    letters.observe (state, &visit);
+  };
+  std::size_t cursor = 0;
+  const auto expect = [&] (const auto& route,
+                           play_time_t when,
+                           std::initializer_list<Step::Kind> sequence) {
+    for (auto kind : sequence) {
+      MOPPE_CHECK (cursor < count);
+      const auto& entry = log.at (cursor++);
+      MOPPE_CHECK (entry.kind == kind && entry.route == route);
+      MOPPE_CHECK (entry.when == when);
+    }
+    MOPPE_CHECK (cursor == count);
+  };
+
+  letters.carry (Letter::postcard, Reading::quiet, state, first);
+  visit.speed = 8.f * u::m / u::s;
+  tick (play_time (0.));
+  expect (first,
+          play_time (0.),
+          { Step::addressed,
+            Step::entered,
+            Step::requested,
+            Step::waiting_for_rest });
+  visit.here = plan_position (52, 10);
+  tick (play_time (1.));
+  expect (
+    first, play_time (1.), { Step::left, Step::skipped, Step::withdrawn });
+  visit.speed = {};
+  tick (play_time (2.));
+  tick (play_time (1200.));
+  MOPPE_CHECK (cursor == count && !letters.finished ());
+
+  visit = roadside ();
+  tick (play_time (1201.));
+  expect (first,
+          play_time (1201.),
+          { Step::entered, Step::requested, Step::waiting_for_rest });
+  letters.address (second);
+  MOPPE_CHECK (log.at (cursor).kind == Step::addressed);
+  MOPPE_CHECK (log.at (cursor++).route == second);
+  expect (first, play_time (1201.), { Step::skipped, Step::withdrawn });
+
+  visit.here = plan_position (325, 10);
+  tick (play_time (1202.));
+  expect (second,
+          play_time (1202.),
+          { Step::entered, Step::requested, Step::waiting_for_rest });
+  tick (play_time (1203.));
+  tick (play_time (1204.));
+  expect (second,
+          play_time (1203.),
+          { Step::settled, Step::skipped, Step::selected, Step::written });
+  MOPPE_CHECK (letters.finished () && letters.read ()[card].route == second);
 }
 
 MOPPE_TEST (changing_the_address_withdraws_a_pending_postmark) {

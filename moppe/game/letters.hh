@@ -4,6 +4,7 @@
 #include <moppe/game/game_clock.hh>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -42,6 +43,28 @@ namespace moppe::game {
 
   class Letters {
   public:
+    // A passive account of one postcard. The route identifies the
+    // original request even when a new address withdraws it. Time is
+    // the most recent simulation observation.
+    struct PostcardStep {
+      enum Kind {
+        addressed,
+        entered,
+        left,
+        settled,
+        requested,
+        waiting_for_rest,
+        blocked,
+        skipped,
+        withdrawn,
+        selected,
+        written
+      } kind;
+      play_time_t when;
+      std::shared_ptr<const PostedRoute> route;
+    };
+    using PostcardObserver = std::function<void (const PostcardStep&)>;
+
     enum class Shot {
       bank,
       cast,
@@ -78,6 +101,7 @@ namespace moppe::game {
     };
 
     Letters ();
+    explicit Letters (PostcardObserver observe);
     ~Letters ();
     void reset ();
     void put_back ();
@@ -113,6 +137,7 @@ namespace moppe::game {
     struct Play;
     std::array<std::string, letter_count> m_replies;
     std::shared_ptr<const PostedRoute> m_postmark;
+    PostcardObserver m_observe;
     std::unique_ptr<Play> m_play;
   };
 }

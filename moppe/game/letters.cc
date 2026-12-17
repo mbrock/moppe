@@ -4,15 +4,17 @@
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame.hh>
+#include <moppe/runtime/process.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <utility>
 
-#include <moppe/runtime/process.hh>
-#include <nxtui/presentation.hpp>
+#include <nxtrt/game.hpp>
+#include <nxtrt/inbox.hpp>
 
 namespace moppe::game {
   namespace {
@@ -155,13 +157,17 @@ namespace moppe::game {
       int leg = 0;
       std::optional<play_time_t> quiet_since;
     } passage;
-    nxtui::presentation<Letter, Beat> world;
+    // Only the optional trace retains the superseded address.
+    const PostcardObserver& observe;
+    std::shared_ptr<const PostedRoute> proposal_address;
+    nxtrt::inbox<Beat> world;
     runtime::Process process;
 
     Play (Letter which,
           Reading mode,
           const GameLogicState& state,
-          std::string& out)
+          std::string& out,
+          const PostcardObserver& observer)
         : letter (which), reading (mode),
           staged (mode == Reading::reel || mode == Reading::alternate),
           reply (out), hint (mail[int (letter)].next), facts (state),
@@ -170,7 +176,8 @@ namespace moppe::game {
                                 : letter == Letter::pan  ? Shot::clearing
                                 : letter == Letter::dawn ? Shot::birches
                                                          : Shot::departure),
-          rolling (staged), process ([this] { return run (); }) {
+          rolling (staged), observe (observer),
+          process ([this] { return run (); }) {
       process.pump ();
       // Pick up a story already underway, without replaying what ended.
       if (letter == Letter::cork) {
@@ -199,9 +206,9 @@ namespace moppe::game {
     }
 
     void send (Beat beat) {
-      if (!world.answer (world.current (), beat))
-        throw std::logic_error ("unanswered letter event");
-      process.pump ();
+      if (!world.try_send (beat))
+        throw std::logic_error ("Unconsumed letter event");
+      process.require_running ();
     }
 
     void suggest (std::string_view text) {
@@ -230,10 +237,8 @@ namespace moppe::game {
     }
 
     Thread witness () {
-      for (;;) {
-        auto hearing = world.present (letter);
-        co_yield Point { .exec = hearing.accept () };
-      }
+      for (;;)
+        co_yield Point { .input = &world };
     }
 
     // This guard knows only the bargain in the letter. It does not
@@ -432,13 +437,56 @@ namespace moppe::game {
         Point proposal;
         proposal.post.push_back (stamped);
         proposal.wait = nxtrt::one_of (passing_by, addressed);
+        if (observe) {
+          proposal_address = route;
+          observe ({ PostcardStep::requested, now, proposal_address });
+        }
         if ((co_yield std::move (proposal)) == stamped)
           co_return;
+        if (observe)
+          observe (
+            { PostcardStep::withdrawn, now, std::move (proposal_address) });
       }
     }
 
     Thread wait_for_rest () {
       co_yield Point { .wait = is (settled_here), .halt = is (stamped) };
+    }
+
+    // A skipped stamp has no known blocker. The selected observation
+    // may withdraw it, or it may still be there at the next election.
+    using Election = nxtrt::game<Beat>;
+    Election::observer trace (std::uint32_t rest) {
+      using Attempt = Election::attempt;
+      using Step = PostcardStep;
+      if (!observe)
+        return {};
+      return [this, rest] (const Attempt& a) {
+        if (a.event == stamped) {
+          const auto kind = a.result == Attempt::selected  ? Step::selected
+                            : a.result == Attempt::skipped ? Step::skipped
+                            : a.blocker == rest ? Step::waiting_for_rest
+                                                : Step::blocked;
+          observe ({ kind, now, proposal_address });
+        } else if (a.result == Attempt::selected) {
+          switch (a.event) {
+          case addressed:
+            observe ({ Step::addressed, now, route });
+            break;
+          case entering:
+            observe ({ Step::entered, now, route });
+            break;
+          case passing_by:
+            observe ({ Step::left, now, route });
+            break;
+          case settled_here:
+            observe ({ Step::settled, now, route });
+            break;
+          default:
+            break;
+          }
+        }
+      };
     }
 
     Thread journey () {
@@ -505,6 +553,8 @@ namespace moppe::game {
                             : "I found a quiet place to write to you.";
           sign (route->name + ", " + at + ". " + memory,
                 "A postcard from " + route->name + ".");
+          if (observe)
+            observe ({ PostcardStep::written, now, route });
           if (staged)
             say ("FOR SIGNE   /   " + route->length_label () + "   /   " + at);
           else
@@ -564,7 +614,7 @@ namespace moppe::game {
     }
 
     nxtrt::task<void> run () {
-      nxtrt::game<Beat> play;
+      Election play;
       play.add (witness ());
       switch (letter) {
       case Letter::cork:
@@ -576,13 +626,14 @@ namespace moppe::game {
       case Letter::dawn:
         play.add (night ());
         break;
-      case Letter::postcard:
+      case Letter::postcard: {
         play.add (mailbox ());
-        play.add (wait_for_rest ());
+        const auto rest = play.add (wait_for_rest ());
         play.add (journey ());
-        break;
+        return play.run (trace (rest));
       }
-      if (staged && letter != Letter::postcard) {
+      }
+      if (staged) {
         play.add (actor ());
         if (letter == Letter::cork && reading == Reading::reel)
           play.add (leave_one ());
@@ -592,6 +643,8 @@ namespace moppe::game {
   };
 
   Letters::Letters () = default;
+  Letters::Letters (PostcardObserver observe)
+      : m_observe (std::move (observe)) {}
   Letters::~Letters () = default;
 
   void Letters::reset () {
@@ -609,7 +662,7 @@ namespace moppe::game {
                        const GameLogicState& state,
                        std::shared_ptr<const PostedRoute> pin) {
     m_play = std::make_unique<Play> (
-      letter, reading, state, m_replies.at (int (letter)));
+      letter, reading, state, m_replies.at (int (letter)), m_observe);
     // A pin can precede the letter. Reopening at the last destination
     // must not immediately replace the story of getting there.
     if (pin && pin != m_postmark)
