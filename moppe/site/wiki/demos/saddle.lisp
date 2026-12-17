@@ -1,0 +1,27 @@
+;;; One cell, viewed from above. The opposite high corner is fixed at 1.
+(define-shader saddle-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((settings :uniform-block :binding 0 :members ((knobs :vec4)))))
+  (let* ((a (swizzle knobs :x))
+         (x (swizzle uv :x))
+         (z (swizzle uv :y))
+         (smooth (mix (mix a 0.0 x) (mix 0.0 1.0 x) z))
+         (parent (on-lattice a 0.0 0.0 1.0 uv))
+         (blend (smoothstep 48.0 72.0 (swizzle knobs :y)))
+         (h (mix smooth parent (max blend (swizzle knobs :w))))
+         (low (mix (vec3 0.06 0.17 0.27) (vec3 0.22 0.69 0.61)
+                   (smoothstep 0.0 0.5 h)))
+         (land (mix low (vec3 1.0 0.83 0.46) (smoothstep 0.5 1.0 h)))
+         (line (abs (- (fract (+ (* h 10.0) 0.5)) 0.5)))
+         (map-rgb (* land (+ 0.65 (* 0.35 (smoothstep 0.01 0.065 line)))))
+         (gap (abs (- (+ x z) 1.0)))
+         (mark (* (swizzle knobs :z) (- 1.0 (smoothstep 0.003 0.008 gap))))
+         (delta (- uv (vec2 0.5 0.5)))
+         (d (sqrt (dot delta delta)))
+         (ring (- 1.0 (smoothstep 0.002 0.005 (abs (- d 0.027))))))
+    (set-output color (vec4 (mix map-rgb (vec3 1.0 0.98 0.9)
+                                (max ring mark)) 1.0))))
+
+(define-shader-program saddle :vertex present-vertex :fragment saddle-fragment)

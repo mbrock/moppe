@@ -1,0 +1,26 @@
+;;; A 16 by 8 world, with one atlas slot optionally still waiting.
+(define-shader tiles-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((settings :uniform-block :binding 0 :members ((knobs :vec4)))))
+  (let* ((p (* uv (vec2 16.0 8.0)))
+         (tile (floor p))
+         (extent (vec2 1024.0 512.0))
+         (win (vec4 (swizzle knobs :x) 0.0 64.0 8.0))
+         (mask (vec4 65535.0 (- 65535.0 (* 2048.0 (swizzle knobs :y)))
+                     65535.0 65535.0))
+         (ready (fine-slot-valid (swizzle tile :x) (swizzle tile :y)
+                                 extent win mask))
+         (fade (fine-window-weight (* p 64.0) extent win mask))
+         (weight (if ready (mix 1.0 fade (swizzle knobs :z)) 0.0))
+         (base (vec3 0.08 0.18 0.27))
+         (detail (if (< (wrap (swizzle tile :x) 8.0) 0.5)
+                     (vec3 1.0 0.77 0.34) (vec3 0.24 0.77 0.72)))
+         (q (abs (- (fract p) (vec2 0.5 0.5))))
+         (edge (max (swizzle q :x) (swizzle q :y)))
+         (ink (mix base detail weight)))
+    (set-output color (vec4 (mix ink (vec3 0.5 0.62 0.68)
+                                 (smoothstep 0.48 0.5 edge)) 1.0))))
+
+(define-shader-program tiles :vertex present-vertex :fragment tiles-fragment)
