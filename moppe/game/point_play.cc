@@ -335,14 +335,24 @@ namespace moppe::game {
         return {};
       return PointTarget { hit_floor, {} };
     }
-    const auto below = [&] (meters_t d) {
+    // A sky ray can cross thousands of samples. Beyond interaction
+    // range, reject clear air with the graded terrain, road profile
+    // and water sheet. Keep the full collision query for nearby floors,
+    // the last metre above a distant surface and the final bisection.
+    const auto below = [&] (meters_t d, bool refine = false) {
       const auto p = probe (d);
       const auto xz = plan (p);
-      if (y_of (p) <= y_of (ground.on_ground (xz)))
+      const auto height = terrain::surface_elevation_point (y_of (p));
+      const auto water = ground.still_water (xz);
+      if (foot && height <= water)
         return true;
-      return foot && y_of (p) <= terrain::surface_elevation_value (
-                                   ground.still_water (xz)) *
-                                   u::m;
+      if (!refine && d > interaction_range && height > water) {
+        constexpr auto headroom = 1.f * u::m;
+        const auto& roads = ground.generated.road_surface ();
+        if (height - roads.ground (xz, ground.elevation (xz)) > headroom)
+          return false;
+      }
+      return y_of (p) <= y_of (ground.on_ground (xz));
     };
     // Keep the close spacing at the player's feet. Farther out, sample
     // at roughly a pixel's footprint, all the way to the clip plane.
@@ -360,7 +370,7 @@ namespace moppe::game {
       }
       for (int i = 0; i < 8; ++i) {
         const auto mid = (lo + hi) * .5f;
-        (below (mid) ? hi : lo) = mid;
+        (below (mid, true) ? hi : lo) = mid;
       }
       hit = PointTarget { probe (hi), {} };
       // Distant ground mustn't enlarge object hit boxes or tree queries.
