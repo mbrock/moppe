@@ -1,0 +1,22 @@
+(define-shader glints-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((settings :uniform-block :binding 0 :members ((knobs :vec4)))))
+  (let* ((p (* (- uv (vec2 0.5 0.5)) (vec2 2.4 -2.4)))
+         (r2 (dot p p))
+         (n (normalize (vec3 p (sqrt (max 0.0 (- 1.0 r2))))))
+         (a (* (swizzle knobs :y) 0.01745329252))
+         (sun (vec3 (* 0.8 (sin a)) 0.6 (* 0.8 (cos a))))
+         (sky (vec3 0.28 0.36 0.48))
+         (key (vec3 1.6 1.48 1.32))
+         (diffuse (+ (hemisphere-light sky n) (* key (max 0.0 (dot n sun)))))
+         (made (vec4 (swizzle knobs :w) (swizzle knobs :x) (swizzle knobs :z) 0.0))
+         (lit (material-light (vec3 0.61 0.12 0.035) made n (vec3 0.0 0.0 1.0)
+                              sun diffuse key sky sun (vec3 0.6 0.72 0.86)
+                              0.0 0.0 1.0 1.0 0.18))
+         (back (mix (vec3 0.16 0.21 0.29) (vec3 0.025 0.036 0.06) (swizzle uv :y)))
+         (scene (mix (swizzle lit :xyz) back (smoothstep 0.996 1.004 r2))))
+    (set-output color (vec4 (aces scene) 1.0))))
+
+(define-shader-program glints :vertex present-vertex :fragment glints-fragment)
