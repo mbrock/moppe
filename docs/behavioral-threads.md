@@ -144,7 +144,7 @@ would gain if they did.
 
 | Area | Why |
 | --- | --- |
-| Supper, wildlife speed, farewell, bus seats, stop offers | Functions of saved state, each with a test from the track. |
+| Supper, wildlife speed, farewell, bus seats, stop offers | Functions of saved state, each with a test from the track. The [companion essay](behavioral-composition.md) reopens wildlife speed: once events carry values, a speed limit is a rule. |
 | Phase machines: fishing line, canteen, three-point turn, rescue acts | One sequence each, with no second party. The RFC forbids saving a coroutine stack, so any of them that changes simulation must rebuild from saved facts anyway. Revisit one only when another rule needs to veto a phase. |
 | Terrain, physics, packets, shaders, pass order | Mathematics. |
 

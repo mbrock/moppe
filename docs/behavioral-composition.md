@@ -6,13 +6,15 @@ already speaks that way. A hand on the tether means the bike does not
 back up. An open sign means the throttle rests. One person climbs the
 ladder at a time. Today each of those sentences is a flag read in the
 right branch of someone else's function. This essay argues for giving
-each sentence its own rule, and is honest about what that costs, what
-the runtime cannot do yet, and why a paused coroutine is the hard part.
+each sentence its own rule, numbers included. It says what that costs
+today, what the runtime would need to make it cheap and legible, and how
+a paused rule could be saved.
 
 It is a companion to the [tier survey](behavioral-threads.md), which
 ranks what exists. Here the question is what we want. The code was read
 at `cd589066` (17 December 2026). Every code block marked illustrative is
-a sketch, and nothing like it is in the tree.
+a sketch. Blocks said to have run were scratch programs against NXT.
+Neither kind is in the tree.
 
 ## A rule is a sentence with a veto
 
@@ -109,21 +111,22 @@ takeover
   request cancel
 ```
 
-And the tether rule against NXT's real interface (illustrative):
+And the tether rule against NXT's real interface. This one ran, in the
+replay test described later:
 
 ```cpp
 Rule tether () {
   for (;;) {
     co_yield Point {
-      .wait = is<Press> };
+      .wait = is (press) };
     co_yield Point {
-      .wait = is<Release>,
-      .halt = is<Reverse> };
+      .wait = is (release),
+      .halt = is (reverse) };
   }
 }
 ```
 
-The parking logic requests `Reverse` whenever the target ends up behind
+The parking logic requests `reverse` whenever the target ends up behind
 the bike, and knows nothing about hands. While a hand is down the
 request stays pending. When the hand lifts, the veto ends and the same
 request wins. Today that is `if (!p.pull.held)` around the parking call,
@@ -132,16 +135,73 @@ passenger stepping aboard or a deer behind the wheel should also stop
 the bike backing up, each adds its own veto and nobody opens the parking
 code.
 
-One of the seven sentences does not fit, and it is worth saying which.
-Giving way is a speed limit: `give_way` takes the lowest of the pace and
-the safe headway. Limits on a continuous quantity already compose
-perfectly with `min`. Turning "no faster than 3.1 m/s" into events means
-inventing a discrete alphabet of speeds, and that is worse than the
-arithmetic. The survey found the same for the wildlife crossing, where
-the lowest safe speed wins by calculation. Events can do numeric
-control, and the quadrotor described further down shows how, at a
-thousand events per sample. For one limit on one quantity it is not
-worth it.
+The sentence about giving way concerns a number, and it gets the next
+section.
+
+## A speed limit is a rule, and `min` is its election
+
+Nothing in the paradigm says an event is a bare name. In NXT an event
+is any copyable value with equality, and `wait` and `halt` are
+predicates over it. An event can be "ride at 3.1 m/s". A veto can be
+"anything faster than 3.1".
+
+Giving way then needs no alphabet of speeds. Each limit requests its
+own value and forbids anything faster. This rule ran against NXT as it
+stands, with a shutdown check left out here:
+
+```cpp
+Rule limit (const float& bound) {
+  for (;;) {
+    co_yield Point {
+      .wait = tick };
+    const float most = bound;
+    co_yield Point {
+      .post = { { speed, most } },
+      .wait = settled,
+      .halt = [most] (Event e) {
+        return e.kind == speed
+               && e.v > most; } };
+  }
+}
+```
+
+The rider's pace is one such rule. The headway behind a deer is another
+and a road sign is a third. Every request except the lowest is forbidden
+by the rule beneath it, so one election picks the minimum. With three
+limits it agreed with `std::min` on all 200,000 random turns.
+
+So `give_way` was a behavioral election all along, written as
+arithmetic inside the route follower. Written as rules it gains four
+things:
+
+- **A limit can last.** "Nothing above 2 m/s until the deer has
+  crossed" is one wait. Today the caller recomputes the headway every
+  step and keeps `waiting` in a flag.
+- **The winner names itself.** The elected request belongs to the rule
+  that set the pace, so a trace can say the deer did it.
+- **Floors work the same way.** A ferry to catch requests its speed and
+  forbids anything slower. A floor above a ceiling leaves nothing
+  eligible, and a trace could name the two rules that disagree. With
+  `min` and `max` the last line to run wins silently.
+- **Hidden sentences surface.** `give_way` has one in its body: "A bike
+  rocking at a standstill must not feather the throttle." The bike
+  waits once the safe speed falls below 0.82 m/s and does not start
+  again until it reaches 2. That is a rule of its own, with its own
+  memory.
+
+The survey filed the wildlife crossing under "leave" because the lowest
+safe speed already wins by calculation. With events that carry values
+that entry is worth reopening.
+
+The idea reaches past one number. In
+[solver-based composition](https://doi.org/10.5220/0007573801410154)
+each rule states a constraint over numeric fields and the runtime
+builds the event that satisfies all of them. A quadrotor's four forces
+are four linear equations in four rotor speeds, one per rule. NXT's
+`select` can only pick an event that some rule posted. A selection step
+that intersects intervals or solves a small linear system is arithmetic,
+needs no general solver, and would let rules share out a throttle, a
+camera or a budget of frame time.
 
 ## The sauna already talks in promises and refusals
 
@@ -200,17 +260,20 @@ instead of a string in a branch: the request was blocked by
 `one_on_the_ladder`. Whether to wait or give up becomes a separate
 patience rule, where today giving up is built into the walk.
 
-Two things do not fall out. Rules do not make two machines agree. The
-keeper protocol (numbered wishes, receipts, prediction rebased on each
-checkpoint, takeover after twice the patience) exists because one
-authority must decide, and an election on each laptop would decide
-twice. Rules would run at the keeper, where wishes are accepted today,
-with the protocol around them unchanged. The founders of the paradigm
-reached the same split in 2011, as a later section shows. And the
-sauna's film
-script, a `Beat` enum of 21 values where each cue waits on the last,
-has no second party. It is a sequence, and it sits in the checkpoint as
-one byte. That byte is the subject of the persistence section below.
+Two things need more than a rule family. Rules alone do not make two
+machines agree. The keeper protocol (numbered wishes, receipts,
+prediction rebased on each checkpoint, takeover after twice the
+patience) exists because one authority must decide, and an election on
+each laptop would decide twice. Rules would run at the keeper, where
+wishes are accepted today, with the protocol around them unchanged. The
+founders of the paradigm reached the same split in 2011, as a later
+section shows.
+
+The other is the sauna's film script, a `Beat` enum of 21 values where
+each cue waits on the last. A sequence is the thing a coroutine says
+best: each cue would be a line of straight code that waits. Today it
+sits in the checkpoint as one byte, and that byte is the subject of the
+persistence section below.
 
 ## Wayfinding shows the shape working
 
@@ -226,10 +289,10 @@ The pattern generalizes to most of what wayfinding wants. A destination
 is a standing request. Arrival, replacement and takeover withdraw it. A
 ferry timetable, a closed bridge or a sleeping passenger can each forbid
 departure for its own reason and its own duration. The route planner
-stays a calculation, as it should. The rules decide only whether the
-journey may begin, pause or end.
+stays a calculation. The rules decide whether the journey may begin,
+pause or end, and how fast it may go.
 
-## NXT has a priority number and no scheduling intelligence
+## NXT has a priority number and no scheduling intelligence yet
 
 The guess that NXT has no priority at all is not quite right. Read from
 [game.hpp](../nxt/src/nxtrt/game.hpp), 369 lines:
@@ -255,6 +318,8 @@ formal model also assumes a constant set of threads, as NXT does.
 
 | The literature has | NXT today |
 | --- | --- |
+| Events that carry values | Yes. Any copyable type with equality |
+| Events built from constraints | No. `select` picks a posted event |
 | Priority per b-thread | Yes. One `int` at `add`, ties by registration |
 | Ordered requests within a rule | Yes. `post` is a preference list |
 | Priority per sync statement | No |
@@ -267,67 +332,109 @@ formal model also assumes a constant set of threads, as NXT does.
 | Time and external work | Yes. `exec` runs any task and joins it |
 | Why a request lost | No. Frames has an observer of winners only |
 
-Three of the gaps are right for a game. Determinism is something Moppe
-needs for replays and for two machines reaching one answer, so random
-selection would be a defect. Priority is a weak tool in any case: a
-number is a global ranking every author must know, while a veto is
-local. NXT's own guide says priority only orders the available choices,
-and to use a veto when something must wait. And `exec` gives NXT
-time, cancellation and joined cleanup, which BPjs lacked when its paper
-was written.
+Two of these are strengths. Selection is deterministic, which Moppe
+needs for replays and for two machines reaching one answer. And `exec`
+gives NXT time, cancellation and joined cleanup, which BPjs lacked when
+its paper was written. Priority is a weak tool in any runtime: a number
+is a global ranking every author must know, while a veto is local.
 
-The other gaps are real. Lookahead needs a thread that can be copied
-and run ahead, and a C++ coroutine frame cannot be copied. No
-explanation means a blocked request is silent. A fixed roster means a
-rule per deer or per visitor has to be one rule over a saved set. No
-must-finish state means nothing detects a request that stays blocked
-forever.
+The rest is room to grow. `select` is one static function of twenty
+lines, and each gap names its own next step:
 
-## Why the code is not written this way
+- **A selection strategy.** Make `select` a parameter. Any deterministic
+  function of the pending requests keeps replays intact. It matters:
+  in a scratch run of the quadrotor rules described below, a slack of
+  one or two steps kept them chasing each other past a cap of 20,000
+  events under first-eligible selection. They reached every target in
+  the fewest possible steps when the runtime took the event that most
+  rules asked for. A slack of four defeated both, so the strategy is a
+  design question and not a detail.
+- **Values and constraints.** Let a rule post a range or a constraint
+  and let selection build the event, as in the speed limit section.
+- **Why a request lost.** Selection already calls every veto. Recording
+  which rule refused is one more field.
+- **A changing roster.** A rule per deer or per visitor. The RFC already
+  lists what such an extension must get right about lifetimes.
+- **Must-finish.** A mark on a sync point, and a report when a marked
+  request has stayed blocked too long.
+- **Lookahead and checking.** These need a rule that can be copied and
+  run ahead. A C++ coroutine frame cannot be copied, but a rule can be
+  rebuilt by replay, and a rule held as data can be copied outright.
+  The later sections take up both.
+
+## The obstacles are work, and most name their own fix
+
+None of these is a reason to stop.
 
 **Rules arrive one decision at a time.** The RFC was accepted on 16
 December over working direct code, and its unit of migration is one
 decision. The track has taken ten. Point play and the sauna are not
 among them. Both work, and the sauna has ten test files of its own.
 
-**Most features have one owner.** Five of the ten scenarios on the
-[track](../planning/tracks/behavioral-scenarios/README.md) stayed
-direct code after someone tried, and that was the right call each time.
-Cooking has one pan. A rule family with one member is a function with
-extra steps.
+**A rule needs someone to disagree with.** Five of the ten scenarios on
+the [track](../planning/tracks/behavioral-scenarios/README.md) stayed
+direct code, because each had one owner on the day it was tried. Cooking
+has one pan. That describes the game so far. The question to ask again
+is who else will want a say: a second cook, a fire ban in a dry week, a
+companion who is hungry now.
 
-**Much of a game is continuous.** Speeds, forces and blends compose with
-`min`, sums and easing. Events suit decisions: who, whether, when.
+**Numbers were filed under arithmetic.** The speed limit section shows
+they need not be. What stays mathematics is integration: the collision
+solver, the wheel joints, the water. What goes into them and what they
+are allowed to do are decisions.
 
 **An alphabet has to be designed.** `PointPlay`'s flags have no events
 behind them. Choosing them (is a drag one event or a stream?) is real
-design work, and a poor alphabet gives rules that only make sense
-together, which is the tangle again in a new notation.
+design work. A good alphabet is also the most reusable thing the work
+produces, because traces, tests, scripts and saves all speak it.
 
 **The host steps in frames.** A waiting rule needs a live source, so
-every fact the host knows must be sent in as an event or the rule reads
-a stale reference. Predicates must stay pure. A synchronous `Decision`
-with no winner is an error, not a pause.
+every fact the host knows must arrive as an event, and predicates must
+stay pure. The 2011 paper described below has the pattern: facts enter
+at the start of a frame, the rules settle, and an idle event hands the
+frame back.
 
-**It costs something.** A one-turn election measured about 0.8 µs and
-13 allocations. That is small beside a frame and wrong inside a 120 Hz
-physics substep unless the facts are discrete enough to cache.
+**An election costs more than it has to.** Measured in this orb, in the
+game's RelWithDebInfo flags or at `-O2`:
+
+| What | Cost |
+| --- | --- |
+| One `Decision` turn, walker | 0.8 µs, 13 allocations |
+| One speed-limit turn, two events, NXT game | 0.4 µs, 8 allocations |
+| One event of the quadrotor rules below, NXT game | 0.3 µs, 8 allocations |
+| The same rules, sync points as bitmasks | 13 to 30 ns, none |
+
+Even the first row is one ten-thousandth of a 120 Hz substep, so a rule
+can sit inside the physics step today. The cost is in the plumbing and
+is visible in the source. Every `co_yield` builds a fresh `sync_spec`
+with a vector, two `std::function` predicates and a task. `play` takes
+one turn of the deck per event so that an `exec` can start. `select`
+calls every rule's veto for every candidate.
+
+The last row is a scratch election written for this essay. Its rules
+are still C++ coroutines, and a sync point is three bitmasks over an
+enum alphabet. It has no `exec` and no values in events, so NXT would
+land somewhere between. The direction is clear all the same: event sets
+as data, no allocation per sync point, and no deck turn for a pure
+election. One millisecond of a frame buys about 3,000 events today and
+more than 30,000 at the scratch cost.
 
 **Order becomes emergent.** With direct code you read the branch. With
 rules, behavior is the product of every rule's current sync point, and
 without a trace nobody can see why nothing happened. The user study in
 the liveness paper cited below lists the typical mistakes: programs
 that deadlock by blocking every move, and rules that over-specify one
-legal trace.
+legal trace. A trace and a model checker are the known answers, and
+both want rules whose event sets are data.
 
 **C++ coroutines borrow.** A rule captures references into the game. An
 `exec` task must be stopped and joined before those go away. The frame
 admission rules do this carefully, and it is not free to get right.
 
-**A paused coroutine cannot be saved.** This one decides more than the
-others, so it gets its own section.
+**A paused coroutine cannot be serialized.** It can be rebuilt, and
+that gets its own section.
 
-## A paused coroutine is not a saved game
+## A paused rule can be rebuilt from what it was told
 
 A state machine's position is a value. The sauna's `Beat` is one byte in
 the checkpoint, and restoring it resumes the script. A C++ coroutine's
@@ -353,18 +460,67 @@ Moppe's current answers, all in the code:
   This works, and it means every durable rule is written twice, once as
   a coroutine and once as the function that rebuilds it.
 
-Three further options exist, and each has a catch.
+There is a fourth answer, and it keeps the rule as written. Selection
+is deterministic. A rule that takes its input only from the events it
+is told is therefore a function of those events. Save the list of
+elected events. To restore, build fresh coroutines and tell them the
+same events again. Each one walks back to the sync point it was saved
+at, with its locals.
 
-Replaying the event trace from the start reaches the same sync points,
-because selection is deterministic and predicates are pure. The trace
-grows without bound, any `exec` would have to be replayed too, and a
-changed rule invalidates every save.
+This ran on NXT as it stands, with no change to the runtime. There were
+three rules: the tether above, a parking rule that asks to reverse, and
+a rule that counts pulls in a local variable and forbids a third. A
+replay rule posts the saved events in order and forbids everything else
+until the list is spent. The run was stopped at each of its seven sync
+points, rebuilt, and continued. All seven continued exactly as the
+uninterrupted run did. Fresh rules with no history matched only for the
+empty save.
 
-Writing each rule as an explicit state struct with a function from
-state to sync point makes it saveable. It is also a state machine again,
-and the direct style that made the rule readable is gone.
+```text
+uninterrupted
+  press want_back release
+  press release reverse
+saved at
+  press want_back
+replayed
+  press want_back release
+  press release reverse
+not replayed
+  press want_back release
+  press release press
+```
 
-The third option is to stop writing durable rules in C++.
+The request to reverse stays pending through two pulls of the tether
+and wins when the hand is done, across the save. Without the history
+the rules forget both the pending request and the count.
+
+Durable workflow engines restore suspended code this way.
+[Temporal's guide](https://docs.temporal.io/workflows) says it "doesn't
+restore memory from a snapshot. It starts the Workflow code from the
+beginning, replays the Event History step by step".
+
+What replay asks of the rules and the runtime:
+
+- **Rules listen and do not peek.** Input must arrive as events, the
+  way a `Decision` broadcasts its facts. The long-lived games read host
+  state through captured references today, and those reads would become
+  events. The 2011 paper described below asks for the same discipline.
+- **An `exec` result is an event.** It is recorded when it is elected.
+  Replay needs a mode in which the task is not started again. The test
+  here had no `exec`.
+- **History is cheap to keep and to replay.** An hour of play at 120 Hz
+  with two events per step is 864,000 events. At today's 0.3 µs per
+  event that replays in about a quarter of a second. A rule that is
+  back at its first sync point with no memory needs none of its past,
+  so a runtime could keep far less. That part is untested.
+- **A changed rule may not fit an old history.** Replay can detect the
+  first event the new rule would not have accepted. Workflow engines
+  answer with versions. A game can fall back to rebuilding from facts,
+  which the RFC already requires.
+
+Replay makes a C++ rule durable. It does not make it legible. The
+engine still cannot print what a rule expects next, compare two rules,
+or copy one cheaply to look ahead. For that the rule has to be data.
 
 ## Rules as data can be saved, shown and checked
 
@@ -408,15 +564,15 @@ into an NXT sync point and resumes the saved continuation with the
 elected event. C++ rules and Wisp rules would sit in one game. Because
 a Wisp continuation can be resumed more than once, the host could also
 run a rule ahead to see what it would do, which is how BPjs does model
-checking and what C++ coroutines rule out.
+checking. A C++ rule can only do that by replay.
 
-The catches are real here too. Wisp checkpoints only at timers today.
-Restoring is forking, with no exactly-once guarantee for effects. Live
-resources are not saved. A Lisp predicate evaluated per candidate event
-costs far more than a C++ one, so a binding should take event sets as
-data. And a second language in the game is a standing cost that one
-postcard does not justify. The RFC's ordering holds: a table first,
-Wisp when a second story makes the table awkward.
+The work this needs is known. Wisp checkpoints only at timers today,
+so `sync` would become a second place to save. Restoring is forking,
+which is what loading a saved game means. Live resources are not saved,
+and a rule holds none: its only effect is its request. A binding should
+pass event sets as data, so that no Lisp runs per candidate event. The
+RFC's order still holds as an order of work: a table first, then Wisp
+when a second story outgrows the table.
 
 ## The founders already split fast, slow and far apart
 
@@ -443,9 +599,12 @@ more events before a message takes effect, like a person who says
 "please just let me finish sending this email".
 
 That is the sauna's design. Each machine is a node, the keeper is a
-node, a receipt is the message, and local prediction is the inertia. It
-also suggests where the 120 Hz physics substep belongs: in a faster
-node that takes targets from the rules and never joins their election.
+node, a receipt is the message, and local prediction is the inertia.
+
+A node boundary says who must not wait for whom. Speed does not force
+one. An election costs a ten-thousandth of a 120 Hz substep, so rules
+can run inside the physics step. The split belongs where waiting is
+wrong, as it is between two laptops.
 
 The paper's three examples are the three things this essay asks about.
 
@@ -478,12 +637,18 @@ blocks steps away once it is past a slack. The authors compare it to
 mixing sound by small adjustments "without attempting to solve
 mathematical equations".
 
-This qualifies what was said above about `give_way`. Numeric control by
-events works when several goals compete for coupled actuators and no
-single `min` exists. It is not cheap. A thousand elections at NXT's
-measured 0.8 µs is 0.8 ms, about a tenth of a 120 Hz substep. The
-paper's own future work is to turn continuous readings into discrete
-categories first, which is the survey's advice for the walker.
+Four goals share four rotors and pull against each other, so no single
+`min` exists, and the rules still settle it between them. The unit
+steps are the authors' choice. Events in the same paper carry numbers
+(`{pos, X, Y}`, `{warn, T}`).
+
+A version of the fast node was run here in unit steps and without the
+slack: six rules, targets up to 250 steps from rest, about 500 events
+per sample, every target reached. On NXT as it stands a sample took
+about 150 µs. In the scratch bitmask election it took 6 µs. With the
+constraint selection sketched in the speed limit section it would be
+one election, because the four forces are four linear equations in the
+four rotor speeds.
 
 **Wayfinding.** Vehicles head for a goal with one rule per compass
 direction. An advisor node counts vehicles past a line and sends a
@@ -534,8 +699,8 @@ What followed, as far as this search found:
   process solved by reinforcement learning.
 - [Solver-based composition](https://doi.org/10.5220/0007573801410154)
   lets each rule contribute a constraint and has an SMT solver build the
-  event, precisely because numeric control such as a drone's turn rate
-  does not fit a finite alphabet. That is the `give_way` problem.
+  event, so that rules can share numeric control such as a drone's
+  climb and turn rates. The speed limit section builds on it.
 
 For games, there is the rocket lander above, tic-tac-toe (the standard
 teaching example), a RoboCup-style player and a
@@ -557,28 +722,41 @@ test the half of the idea this essay cares about most. Mainstream game AI
 uses behavior trees and state machines, which rank and sequence
 behavior inside one owner.
 
-So Moppe would be early. That is a reason for small steps with tests
-around them, and it is also why the experiment is worth writing down.
+So Moppe would be early. Much of what it needs is already in NXT:
+deterministic selection, events that carry values, time through `exec`,
+and Wisp on the same deck. Nothing measured for this essay stands in
+the way.
 
 ## What to try, smallest first
 
 1. **A trace before anything else.** Give `Decision` and the long-lived
    games the observer frames already has, extended to record which rule
    blocked a losing request. Every later step is unreadable without it.
-2. **Point play as a shadow.** Derive `press`, `release`, `tap` and
+2. **Giving way as limit rules, in shadow.** Run the limit rule beside
+   `give_way` and the wildlife crossing and compare the elected pace on
+   every step. Then give the deer a limit that lasts until it has
+   crossed.
+3. **Point play as a shadow.** Derive `press`, `release`, `tap` and
    `takeover` events from the existing flags, run the tether, second tap
    and reading rules beside the real code, and compare decisions over
    the recorded walks. Change nothing until they agree.
-3. **The sauna ladder as a model.** Like the dawn vote: rules for one
+4. **Save by replay.** Record the elected events of one long-lived game,
+   rebuild it at load, and compare with uninterrupted play mid-veto, as
+   the RFC asks. Letters are the natural first case.
+5. **A cheap election in NXT.** Event sets as data, no allocation per
+   sync point, no deck turn for a pure election. The scratch figure of
+   13 to 30 ns is the target to approach.
+6. **Selection as a parameter.** Start with intervals for one number,
+   then a small linear system. The quadrotor's fast node is the test:
+   one election per sample in place of five hundred.
+7. **The sauna ladder as a model.** Like the dawn vote: rules for one
    ladder and two visitors in the runtime tests, checked against
    `SaunaCast::offer` for reordered wishes and a lost keeper.
-4. **A table interpreter for the postcard.** Checkpoint the row and
-   locals, restore mid-veto, and compare with uninterrupted play as the
-   RFC asks.
-5. **One Wisp rule in an NXT game.** In `nxt/`, not in Moppe: a `sync`
+8. **A table interpreter for the postcard.** Checkpoint the row and
+   locals, restore mid-veto, and compare with replay.
+9. **One Wisp rule in an NXT game.** In `nxt/`, not in Moppe: a `sync`
    effect, a C++ rule and a Wisp rule in one election, saved to a tape
-   while blocked and restored. That would settle whether the
-   persistence answer is real.
+   while blocked and restored.
 
 ## What was checked
 
@@ -589,5 +767,12 @@ were read from host call to effect; the counts above come from searches
 at `cd589066`. The Wisp claims come from its guide and from a search of
 `nxt/src/wisp` and the demos for any game binding. The prior art was
 read from the linked pages, mostly abstracts. The BPjs, CACM and
-multiple time scales texts were read in full. Nothing was run, no game
-code changed, and none of the illustrative rules has been compiled.
+multiple time scales texts were read in full.
+
+Three scratch programs were built with clang 21 at `-O2` against NXT at
+this commit and run in this orb: the speed limit rules, the quadrotor's
+fast node on NXT and on a bitmask election, and save by replay. They
+are not in the tree. Timings come from a shared virtual machine and
+moved by a tenth or two between runs. No game code changed. The table
+rules, the constraint selection and the Wisp binding are sketches and
+have not been compiled.
