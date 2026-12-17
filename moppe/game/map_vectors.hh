@@ -17,6 +17,7 @@
 
 #include <array>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace moppe::game {
@@ -75,7 +76,13 @@ namespace moppe::game {
 
     void tilt (inclination_t from_vertical,
                std::shared_ptr<const MapRelief> patch = {});
-    MapPixel project (meters_t dx, meters_t dz) const;
+    MapPixel project (meters_t dx, meters_t dz) const {
+      const auto x = dx * right_x + dz * right_z;
+      const auto y = dx * down_x + dz * down_z;
+      if (focus <= meters_t {})
+        return { screen_cx + x, screen_cy + y };
+      return raised (x, y, clearance (dx, dz) * scale);
+    }
     MapPixel project (plan_position_t at) const;
     plan_displacement_t
     offset_at (points_t x, points_t y, meters_t height) const;
@@ -93,6 +100,9 @@ namespace moppe::game {
              scale > decltype (scale) {} &&
              hypot (x - screen_cx, y - screen_cy) <= .5f * span_x * scale;
     }
+
+  private:
+    MapPixel raised (points_t x, points_t y, points_t up) const;
   };
 
   // One candidate inline elevation figure along an index contour line.
@@ -104,9 +114,24 @@ namespace moppe::game {
 
   // A line on the torus can cross a seam. The overview unwraps it
   // once and projects each visible copy into the same screen buffer.
-  struct MapPath {
-    std::vector<map_vec::ScreenPt> run;
-    std::vector<plan_position_t> unwrapped;
+  class MapPath {
+  public:
+    // The pen prepares these for the longest surveyed line. Contours
+    // and ad hoc routes can be longer. Keep their high-water mark too.
+    std::span<map_vec::ScreenPt> screen (std::size_t count) & {
+      if (m_run.size () < count)
+        m_run.resize (count);
+      return std::span (m_run).first (count);
+    }
+    std::span<plan_position_t> unwrapped (std::size_t count) & {
+      if (m_line.size () < count)
+        m_line.resize (count);
+      return std::span (m_line).first (count);
+    }
+
+  private:
+    std::vector<map_vec::ScreenPt> m_run;
+    std::vector<plan_position_t> m_line;
   };
 
   // Cached smooth marching-squares contour polylines for the currently viewed

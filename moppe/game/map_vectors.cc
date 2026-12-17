@@ -131,10 +131,20 @@ namespace moppe::game {
                                                   points_t min_step) {
       if (in.size () <= 2)
         return in;
+      // max(dx, dy) <= distance <= dx + dy. The overview compresses
+      // most adjacent points well below a single display point.
+      const auto far_enough = [&] (const ScreenPt& a, const ScreenPt& b) {
+        const auto dx = abs (b.x - a.x), dy = abs (b.y - a.y);
+        if (dx >= min_step || dy >= min_step)
+          return true;
+        if (dx + dy < min_step)
+          return false;
+        return hypot (dx, dy) >= min_step;
+      };
       std::size_t n = 1;
       const auto last = closed ? in.size () : in.size () - 1;
       for (std::size_t i = 1; i < last; ++i)
-        if (seg_length (in[n - 1], in[i]) >= min_step)
+        if (far_enough (in[n - 1], in[i]))
           in[n++] = in[i];
       if (!closed) {
         if (n >= 2 && seg_length (in[n - 1], in.back ()) < 0.35f * min_step)
@@ -263,8 +273,6 @@ namespace moppe::game {
       bool closed,
       EmitFn&& emit_run,
       std::span<const MapCurveBounds::Box> blocks = {}) {
-      auto& run = path.run;
-      run.clear ();
       if (world_pts.size () < 2)
         return;
       const meters_t period_x = plan_value (v.period).x () * u::m;
@@ -281,22 +289,23 @@ namespace moppe::game {
                                        : half_widths.back ();
       };
 
+      const auto count = world_pts.size ();
+      const auto slots = count + (closed ? 1u : 0u);
+      auto run = path.screen (slots);
       if (v.whole_world) {
         // Unwrap continuously from point 0 placed inside [0, period).
-        auto& line = path.unwrapped;
-        line.clear ();
-        line.reserve (world_pts.size ());
+        auto line = path.unwrapped (count);
         const auto wrap0 = [] (meters_t val, meters_t p) {
           return val - p * std::floor (ratio (val / p));
         };
         meters_t min_x = wrap0 (x_of (world_pts[0]), period_x);
         meters_t min_z = wrap0 (z_of (world_pts[0]), period_z);
         meters_t max_x = min_x, max_z = min_z;
-        line.push_back (plan_position (min_x, min_z));
+        line[0] = plan_position (min_x, min_z);
         for (std::size_t i = 1; i < world_pts.size (); ++i) {
           const auto d = wrap_delta (world_pts[i] - world_pts[i - 1], v.period);
-          const auto p = line.back () + d;
-          line.push_back (p);
+          const auto p = line[i - 1] + d;
+          line[i] = p;
           min_x = std::min (min_x, x_of (p));
           max_x = std::max (max_x, x_of (p));
           min_z = std::min (min_z, z_of (p));
@@ -311,37 +320,34 @@ namespace moppe::game {
         const int tz1 =
           static_cast<int> (std::floor (ratio (max_z / period_z)));
 
-        run.reserve (world_pts.size () + (closed ? 1u : 0u));
         for (int tz = tz0; tz <= tz1; ++tz) {
           for (int tx = tx0; tx <= tx1; ++tx) {
             const meters_t ox =
               x_of (v.center) + static_cast<float> (tx) * period_x;
             const meters_t oz =
               z_of (v.center) + static_cast<float> (tz) * period_z;
-            run.clear ();
-            for (std::size_t i = 0; i < world_pts.size (); ++i)
-              run.push_back (project (
-                v, x_of (line[i]) - ox, z_of (line[i]) - oz, hw_at (i)));
+            for (std::size_t i = 0; i < count; ++i)
+              run[i] = project (
+                v, x_of (line[i]) - ox, z_of (line[i]) - oz, hw_at (i));
             const bool loop_closed =
               closed && tx0 == tx1 && tz0 == tz1 &&
               hypot (x_of (line.back ()) - x_of (line.front ()),
                      z_of (line.back ()) - z_of (line.front ())) <
                 0.25f * std::min (period_x, period_z);
-            emit_run (std::span (run), loop_closed);
+            emit_run (run.first (count), loop_closed);
           }
         }
         return;
       }
 
       // Zoomed / local view: emit maximal contiguous visible sub-runs.
-      const std::size_t count = world_pts.size ();
       const std::size_t segs = closed ? count : count - 1;
 
-      run.reserve (count + (closed ? 1u : 0u));
+      std::size_t used = 0;
       auto flush = [&] (bool is_loop) {
-        if (run.size () >= 2)
-          emit_run (std::span (run), is_loop);
-        run.clear ();
+        if (used >= 2)
+          emit_run (run.first (used), is_loop);
+        used = 0;
       };
       bool all_inside = true;
       meters_t last_bx {};
@@ -375,19 +381,19 @@ namespace moppe::game {
         }
         // Flush across antipodal torus wrap discontinuities so slightly
         // zoomed views never connect +0.5*period to -0.5*period with a streak.
-        if (!run.empty () && (abs (dax - last_bx) > 0.25f * period_x ||
-                              abs (daz - last_bz) > 0.25f * period_z)) {
+        if (used && (abs (dax - last_bx) > 0.25f * period_x ||
+                     abs (daz - last_bz) > 0.25f * period_z)) {
           all_inside = false;
           flush (false);
         }
-        if (run.empty ())
-          run.push_back (project (v, dax, daz, hw_at (ia)));
-        run.push_back (project (v, dbx, dbz, hw_at (ib)));
+        if (!used)
+          run[used++] = project (v, dax, daz, hw_at (ia));
+        run[used++] = project (v, dbx, dbz, hw_at (ib));
         last_bx = dbx;
         last_bz = dbz;
       }
-      if (closed && all_inside && run.size () > 2) {
-        run.pop_back ();
+      if (closed && all_inside && used > 2) {
+        --used;
         flush (true);
       } else {
         flush (false);
@@ -1231,8 +1237,8 @@ namespace moppe::game {
 
   void MapPen::reserve (const MapCurveBounds& bounds) {
     // A closed circuit can also project its first point at the end.
-    m_path.run.reserve (bounds.longest_line + 1);
-    m_path.unwrapped.reserve (bounds.longest_line);
+    m_path.screen (bounds.longest_line + 1);
+    m_path.unwrapped (bounds.longest_line);
   }
 
   bool MapCurveBounds::Box::outside (const MapViewTransform& view) const {

@@ -144,13 +144,9 @@ namespace moppe::game {
     return std::clamp (h - origin_level, -limit, limit);
   }
 
-  MapPixel MapViewTransform::project (meters_t dx, meters_t dz) const {
+  MapPixel
+  MapViewTransform::raised (points_t x, points_t y, points_t up) const {
     using namespace map_ground;
-    const auto x = dx * right_x + dz * right_z;
-    const auto y = dx * down_x + dz * down_z;
-    if (focus <= meters_t {})
-      return { screen_cx + x, screen_cy + y };
-    const auto up = clearance (dx, dz) * scale;
     const auto depth = y * fraction (rise) + up * fraction (run);
     const auto gain =
       1.f / std::max (.25f, 1.f - fraction (depth / (scale * focus)));
