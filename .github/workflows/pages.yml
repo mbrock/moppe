@@ -32,6 +32,9 @@ jobs:
 
       - name: Lay out the site
         run: |
+          cmake="$(dirname "$(command -v cmake)")"
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          PATH="$RUNNER_TEMP/luv-shaderc/bin:$cmake:$PATH" make wiki
           python3 -m venv build-web/reader
           build-web/reader/bin/pip install -r moppe/site/pages/requirements.txt
           build-web/reader/bin/python moppe/site/pages/build.py

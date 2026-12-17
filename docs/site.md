@@ -17,6 +17,65 @@ python3 -m http.server 8080 -d build-web/pages
 The silent trailer cuts from a lakeshore sunrise to the point-and-click
 reel and ends with the camp timelapse.
 
+## Add a live wiki experiment
+
+Start with [Brighter than white](../wiki/tonemapping.md) and its
+[fragment shader](../moppe/site/wiki/demos/tonemapping.lisp). A new
+single-pass topic takes two files. The library index, shader manifest and
+WASM registry pick them up automatically. Leave the game manifest alone.
+
+1. Add `moppe/site/wiki/demos/<name>.lisp`. Use a unique lowercase word
+   for the file stem and `define-shader-program` name. Prefix helper names
+   too: all demos share the game's [Luv namespace](../moppe/renderer/shaders/world.lisp).
+   Use `present-vertex` for a full-screen triangle with top-left UV origin.
+   Take one `vec4` uniform at binding 0 and return display RGB with alpha 1.
+   Call the real shader function. Make any synthetic inputs explicit.
+2. Add `wiki/<name>.md`. Start with something to look for, put the demo
+   before the explanation, and give readers a prediction they can check.
+   Link the implementation, its references and another topic with normal
+   relative Markdown links. Use a fenced block like this:
+
+````markdown
+```demo
+{
+  "name": "tonemapping", "title": "Exposure over a lake",
+  "controls": {
+    "x": {"label": "Exposure", "min": -5, "max": 5, "step": 0.25, "value": 1, "unit": " EV"},
+    "y": {"label": "AgX", "value": true}
+  }
+}
+```
+````
+
+The JSON keys `x`, `y`, `z`, `w` select uniform lanes. Omitted lanes are
+zero. A boolean makes a checkbox (0 or 1); numbers make sliders. For a
+comparison, remove the `y` control above and add a top-level
+`"compare": {"Clip": {"y": 0}, "AgX": {"y": 1}}`. Each labelled panel
+fixes its own unused lanes. Controls drive both. The canvas is 2:1, so
+each half is square. Reset restores the Markdown values.
+
+With [Emscripten and luv-shaderc](web.md) on PATH and the reader installed
+as above, run:
+
+```sh
+git add wiki/<name>.md moppe/site/wiki/demos/<name>.lisp
+make wiki
+build-web/reader/bin/python moppe/site/pages/build.py
+tools/units-report --check
+```
+
+The reader sees tracked files only. Serve `build-web/pages` as above and
+open `wiki/<name>.html` in a WebGPU browser. Compare the extremes, toggle
+each control, reset, and check the console and a narrow viewport. Rebuild
+only the reader for prose or control edits; rerun `make wiki` for shaders.
+
+Only pages with a demo load [the host](../moppe/site/pages/demo.js). One
+WASM module uses [NHAL](../moppe/site/wiki/wiki.cc) to draw on demand,
+without booting SDL or downloading the game. For a new kind of draw
+(textures, geometry, a simulation step), coordinate one change to the host
+first. Keep each topic's inputs and rendering in its own files rather than
+reimplementing the game in JavaScript.
+
 ## Experimental geology page
 
 The separate prototype is ordinary HTML, written for a phone first: its text,

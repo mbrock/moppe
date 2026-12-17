@@ -1994,6 +1994,8 @@ if(NOT MOPPE_MOBILE_APPLE)
     moppe/site/geology.cc)
   target_link_libraries(moppe-site-geology PRIVATE moppe-surface)
   if(EMSCRIPTEN)
+    add_subdirectory(moppe/site/wiki)
+
     # build-web/moppe-site-geology.js and .wasm.
     target_link_options(moppe-site-geology PRIVATE
       -sENVIRONMENT=worker

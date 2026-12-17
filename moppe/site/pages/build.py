@@ -1,5 +1,6 @@
 """Build the public pages from the repository root, beside play/."""
 
+import json
 import re
 import shutil
 import subprocess
@@ -56,6 +57,23 @@ def link(doc, href):
 
 def render(doc, group):
     soup = BeautifulSoup(markdown.render(doc.read_text()), 'html.parser')
+    experiments = soup.select('pre > code.language-demo')
+    for code in experiments:
+        spec = json.loads(code.get_text())
+        if Path(f'moppe/site/wiki/demos/{spec["name"]}.lisp') not in files:
+            raise ValueError(f'{doc}: unknown demo {spec["name"]}')
+        if not set(spec['controls']) <= set('xyzw'):
+            raise ValueError(f'{doc}: use x, y, z or w for demo controls')
+        if 'compare' in spec:
+            panels = spec['compare']
+            free = set('xyzw') - set(spec['controls'])
+            if len(panels) != 2 or any(not set(p) <= free for p in panels.values()):
+                raise ValueError(f'{doc}: compare two panels using unused lanes')
+        figure = soup.new_tag('figure', attrs={'class': 'demo', 'data-demo': json.dumps(spec)})
+        figure.string = 'Enable JavaScript and WebGPU to run this experiment.'
+        code.parent.replace_with(figure)
+    if experiments:
+        soup.append(soup.new_tag('script', type='module', src=relpath('demo.js', doc.parent)))
     toc = []
     ids = set()
     for heading in soup.select('h1,h2,h3,h4,h5,h6'):
@@ -113,7 +131,7 @@ for path in files:
         copy(path)
 for gallery in (out / 'docs/landscapes/index.html', out / 'docs/light/index.html'):
     gallery.write_text(gallery.read_text().replace('README.md', 'README.html'))
-for name in ('site.css', 'site.js', 'trailer.mp4'):
+for name in ('site.css', 'site.js', 'demo.js', 'trailer.mp4'):
     shutil.copy(source / name, out)
 
 groups = defaultdict(list)
@@ -122,7 +140,7 @@ for doc in sorted(docs):
         group = doc.parts[0] if doc.parent != Path('.') else 'project'
         groups[group].append(render(doc, group))
 
-order = ['docs', 'ideas', 'research', 'project']
+order = ['wiki', 'docs', 'ideas', 'research', 'project']
 order += sorted(groups.keys() - set(order))
 links = ''.join(f'<a href="#{g}">{g}</a>' for g in order)
 sections = ''.join(f'<section id="{g}"><h2>{g}</h2>{"".join(groups[g])}</section>'

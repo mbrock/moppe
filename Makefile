@@ -6,7 +6,7 @@
 	test \
 	testflight tracy tv \
 	tracy-capture tracy-import \
-	site web web-serve xbox xcode
+	site web web-serve wiki xbox xcode
 
 all: moppe
 
@@ -211,6 +211,12 @@ WEB_CONFIGURE = emcmake cmake -B "$(WEB_BUILD_DIR)" -G Ninja \
 # Serve it at http://localhost:8080.
 web-serve: web
 	bun run tools/serve-web.ts
+
+wiki:
+	@[ -f "$(WEB_BUILD_DIR)/build.ninja" ] || $(WEB_CONFIGURE)
+	cmake --build "$(WEB_BUILD_DIR)" --target wiki
+	mkdir -p "$(WEB_BUILD_DIR)/pages"
+	cp "$(WEB_BUILD_DIR)"/wiki.mjs "$(WEB_BUILD_DIR)"/wiki.wasm "$(WEB_BUILD_DIR)/pages/"
 
 # Build the website (docs/site.md) into build-web/site, which `bun run
 # tools/serve-web.ts` serves at http://localhost:8080/site/.

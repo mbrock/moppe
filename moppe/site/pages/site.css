@@ -220,6 +220,29 @@ article a { text-decoration: underline; text-decoration-color: #be8323 }
 article a:hover { color: #996000 }
 article img { max-width: 100%; vertical-align: middle; border-radius: 6px }
 article > p > a:only-child img:not([width]) { width: 100% }
+.demo {
+  margin: 1.4em 0;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 10px;
+  overflow: hidden;
+  font-size: 17px;
+  line-height: 1.3;
+  padding: 1em;
+}
+.demo:has(canvas) { padding: 0 }
+.demo canvas { display: block; width: 100% }
+.demo div { display: flex; text-align: center; padding: .7em 0 }
+.demo strong { flex: 1 }
+.demo strong + strong { border-left: 1px solid #ffffff55 }
+.demo form, .demo label { display: flex; align-items: center; gap: .65em }
+.demo form { flex-wrap: wrap; padding: .9em 1.2em; column-gap: 1.4em }
+.demo label:has(output) { flex: 1 1 260px }
+.demo input { accent-color: var(--sun); cursor: pointer; margin: 0 }
+.demo input[type=range] { flex: 1; min-width: 50px; height: 32px }
+.demo input[type=checkbox] { width: 18px; height: 18px }
+.demo output { color: var(--sun); min-width: 3em; font-weight: bold }
+.demo button { margin-left: auto; text-decoration: underline; text-underline-offset: .2em }
 code { background: #ebe9df; font-size: .8em; padding: .14em }
 pre, .table { overflow-x: auto }
 pre { background: var(--ink); color: var(--paper); padding: 1em; border-radius: 8px; line-height: 1.35 }
@@ -258,4 +281,9 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2em 0 }
   .library small { max-width: none; text-align: left }
   article { font-size: 18px }
   article ul, article ol { padding-left: 1.3em }
+}
+@media (max-width: 420px) {
+  header { gap: .65em; font-size: 14px }
+  .brand { gap: 4px; font-size: 21px }
+  .demo { font-size: 15px }
 }
