@@ -26,8 +26,8 @@ nxtrt::task<event> deadline()
 rule grace_period()
 {
     co_yield point{
-        .wait = [](event e) { return e == event::full; },
-        .halt = [](event e) { return e == event::preview; },
+        .wait = nxtrt::one_of(event::full),
+        .halt = nxtrt::one_of(event::preview),
         .exec = deadline(),
     };
 }
@@ -54,6 +54,7 @@ nxtrt::task<event> show(nxtrt::task<event> read)
 The read returns `event::full` on success. Run `show` on a deck whose wand
 supports timers. The deck continues to run other tasks while the game is
 parked. For a game with only synchronous rules, `deck::sync_wait` suffices.
+`nxtrt::one_of` states a set of events as data. More on that below.
 
 ## A turn
 
@@ -62,12 +63,19 @@ parked. For a game with only synchronous rules, `deck::sync_wait` suffices.
   last decision run again. A plain `co_yield e` requests one event.
 * `post` lists requests in preference order. `wait` accepts a decision
   without requesting it. Any participant can veto a candidate through
-  `halt`. Keep both predicates pure.
+  `halt`. Both are sets of events, described below.
 * The game reads a declaration in place, in the rule's own frame. Pass
   `co_yield` a temporary or a moved local. A moved local comes back
   empty once the rule runs again.
 * `exec` is a fresh, lazy `task<Event>`. The game starts it on the current
   deck and gives it an initial turn even if an immediate post can win.
+* The game goes to the deck only for an exec: to give a new one its
+  first turn, and to sleep when nothing can be selected while one is
+  out. Elections in between follow one another on the game task's stack,
+  so synchronous rules settle in the deck round that started them. After
+  `game<Event>::elections_per_round` elections in a row (1024) the game
+  yields one round anyway. A game that never rests then still lets the
+  deck's other tasks run and still sees a stop request.
   Success appends a request at that same point. It stays there through
   vetoes and unrelated turns. Failure abandons the declaration and throws
   through its `co_yield`. The rule can catch it and declare again.
@@ -82,6 +90,67 @@ parked. For a game with only synchronous rules, `deck::sync_wait` suffices.
 * Everyone who requested an equal event or whose `wait` accepted it gets
   the same decision. Use copyable events with value equality. The game
   fixes this audience before any participant runs again.
+
+## Sets of events
+
+`wait` and `halt` each state a set of events. State it as data wherever
+you can. The game then settles an election by comparing bit masks and
+calls no code of yours.
+
+```cpp
+co_yield point{.wait = nxtrt::one_of(event::full, event::deadline)};
+co_yield point{.wait = nxtrt::any_event, .halt = nxtrt::one_of(event::preview)};
+```
+
+The game sorts events into kinds and keeps one bit per kind. An enumerator
+or a small integer is its own kind. A variant's kind is its alternative.
+For a struct, name the field that tells its events apart:
+
+```cpp
+struct event
+{
+    enum kind_type { tick, speed, quit } kind;
+    float value = 0;
+    bool operator==(const event &) const = default;
+    friend constexpr kind_type event_kind(const event & e) { return e.kind; }
+};
+```
+
+| Set | Holds |
+| --- | --- |
+| `one_of(a, b)` | the events equal to `a` or `b` |
+| `kinds(event::tick, event::quit)` | every event of those kinds |
+| `alternative<T>` | every event of a variant that holds a `T` |
+| `any_event` | every event |
+| `set.where(test)` | the events of `set` that pass `test` |
+| a predicate | the events that pass it |
+
+A speed limit is a set of kinds narrowed by a test. The game asks the test
+only about speeds, and never about a tick:
+
+```cpp
+co_yield point{
+    .post = {{event::speed, most}},
+    .wait = nxtrt::kinds(event::speed, event::quit),
+    .halt = nxtrt::kinds(event::speed).where(
+        [most](const event & e) { return e.value > most; }),
+};
+```
+
+After `alternative<T>` the test may take the `T` itself. A bare predicate
+still converts to a set, as `.wait = [](event e) { ... }`. It covers every
+kind, so the game has to call it for every candidate. Keep tests pure.
+They can run any number of times in an election, or not at all.
+
+A type with neither an `event_kind` nor a kind of its own has one kind,
+and its sets work by comparing values. The mask has 64 bits. Kinds past
+the first 63 share the last one, where `one_of` falls back to comparing
+values and `kinds` refuses the name. Specialize `nxtrt::event_alphabet`
+to sort a type you cannot change.
+
+`post` is an `nxtrt::event_list`, which keeps its first few events inside
+itself. A declaration with a short list of requests and sets stated as
+data allocates nothing.
 
 ## Input from a host
 

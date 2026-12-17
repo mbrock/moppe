@@ -1,10 +1,13 @@
 #pragma once
 
+#include "nxtrt/events.hpp"
 #include "nxtrt/inbox.hpp"
 
 #include <algorithm>
 #include <concepts>
 #include <coroutine>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -17,14 +20,19 @@ namespace nxtrt {
 /// One declaration, valid until the thread advances. A successful exec
 /// appends a delayed request to post. It has the same priority and is
 /// subject to the same vetoes as the thread's immediate requests.
+///
+/// `wait` and `halt` are sets of events. State them as data where you
+/// can, with `one_of`, `kinds`, `alternative` or `any_event`, and narrow
+/// one with `where`. A predicate alone also converts to a set.
 template<typename Event>
 struct sync_spec
 {
     using predicate = std::function<bool(const Event &)>;
+    using set = event_set<Event>;
 
-    std::vector<Event> post{};
-    predicate wait{};
-    predicate halt{};
+    event_list<Event> post{};
+    set wait{};
+    set halt{};
     task<Event> exec{};
 };
 
@@ -102,10 +110,8 @@ public:
         {
             auto & spec = *std::exchange(point, &plain);
             spec.post.clear();
-            if (spec.wait)
-                spec.wait = nullptr;
-            if (spec.halt)
-                spec.halt = nullptr;
+            spec.wait.clear();
+            spec.halt.clear();
             spec.exec = {};
         }
 
@@ -139,21 +145,11 @@ private:
     {
     }
 
-    // Deliver the decision. A failure set by the body is rethrown here.
-    void advance(const Event * event = nullptr)
+    // The declaration in force. It is never null. A thread that has not
+    // started, or has finished, shows the empty one in its promise.
+    sync_spec<Event> * point() const noexcept
     {
-        auto & p = frame_.promise();
-        p.selected = event;
-        frame_.resume();
-        if (p.failure)
-            rethrow(p.failure);
-    }
-
-    // Throw an exec failure through the thread's co_yield.
-    void fail(std::exception_ptr error)
-    {
-        frame_.promise().failure = std::move(error);
-        advance();
+        return frame_.promise().point;
     }
 
     handle frame_;
@@ -165,6 +161,12 @@ private:
 /// Every requester and waiter for that event advances together, after
 /// interrupted operations have finished cleanup. With no selectable event
 /// and no outstanding exec, the game finishes and closes the generators.
+///
+/// A turn stays on the game task's stack. The game goes to the deck when
+/// a rule declared an exec, which gets its first turn there, and when
+/// nothing can be selected and an exec is still out. Elections in between
+/// follow one another without a deck round, so a game of synchronous
+/// rules settles in the round that started it.
 template<typename Event>
 class game
 {
@@ -172,32 +174,83 @@ class game
         std::copy_constructible<Event> && std::equality_comparable<Event>,
         "game events must be copyable and comparable for broadcast");
 
+    using set = event_set<Event>;
+    using mask = typename set::mask;
+
+    // A set as an election reads it: the kinds it holds outright, and
+    // the kinds whose events it has to be asked about.
+    struct reading
+    {
+        mask sure = 0;
+        mask maybe = 0;
+
+        reading() = default;
+
+        explicit reading(const set & events) noexcept
+            : sure(events.exact() ? events.kinds() : 0)
+            , maybe(events.exact() ? 0 : events.kinds())
+        {}
+    };
+
     struct player
     {
         std::shared_ptr<void> factory;
         bthread<Event> body;
+        // The declaration in force and a reading of its sets. Both are
+        // taken again whenever the body has run. A finished thread shows
+        // an empty declaration, so the election needs no test for it.
+        sync_spec<Event> * at;
+        reading wait;
+        reading halt;
         int priority;
         bool advancing = false;
+        // The body declared an exec that has yet to start.
+        bool declared = false;
+        // The exec was started and is not collected yet.
+        bool busy = false;
 
-        bool done() const
+        player(bthread<Event> thread, int rank)
+            : body(std::move(thread))
+            , at(body.point())
+            , priority(rank)
+        {}
+
+        // Deliver the decision. A failure set by the body is rethrown.
+        void step(const Event * event = nullptr)
         {
-            return body.frame_.done();
+            auto & promise = body.frame_.promise();
+            promise.selected = event;
+            body.frame_.resume();
+            at = promise.point;
+            wait = reading{at->wait};
+            halt = reading{at->halt};
+            declared = static_cast<bool>(at->exec.handle());
+            if (promise.failure)
+                rethrow(promise.failure);
         }
 
-        sync_spec<Event> & point() const
+        // Throw an exec failure through the thread's co_yield.
+        void fail(std::exception_ptr error)
         {
-            return *body.frame_.promise().point;
+            body.frame_.promise().failure = std::move(error);
+            step();
         }
     };
 
     using roster = std::vector<player>;
+    using ranking = std::vector<std::uint32_t>;
 
 public:
+    /// Elections a game holds in a row before it gives the deck a round
+    /// anyway. A game that never rests then cannot starve the deck's
+    /// other tasks or miss a stop request.
+    static constexpr std::size_t elections_per_round = 1024;
+
     void add(bthread<Event> thread, int priority = 0)
     {
         if (!thread.frame_)
             throw runtime_error{"nxtrt game received an empty b-thread"};
-        players_.push_back({{}, std::move(thread), priority});
+        players_.emplace_back(std::move(thread), priority);
     }
 
     /// Retain the factory until after its generator is destroyed. This
@@ -217,61 +270,88 @@ public:
     }
 
 private:
-    static const Event * select(const roster & players)
+    // Roster positions with the highest priority first and registration
+    // order within one priority. The first eligible request in this order
+    // is the one to select.
+    static ranking rank(const roster & players)
     {
-        const player * winner = nullptr;
-        const Event * chosen = nullptr;
-        for (auto & p : players) {
-            if (p.done() || (winner && winner->priority >= p.priority))
-                continue;
-            for (const auto & event : p.point().post) {
-                auto blocks = [&](const player & other) {
-                    const auto & halt = other.point().halt;
-                    return !other.done() && halt && halt(event);
-                };
-                if (!std::ranges::any_of(players, blocks)) {
-                    winner = &p;
-                    chosen = &event;
-                    break;
-                }
+        auto order = ranking(players.size());
+        for (std::uint32_t i = 0; i < order.size(); ++i)
+            order[i] = i;
+        auto before = [&](auto a, auto b) {
+            return players[a].priority > players[b].priority;
+        };
+        // A roster of one priority, the usual case, is in order already.
+        if (!std::ranges::is_sorted(order, before))
+            std::ranges::stable_sort(order, before);
+        return order;
+    }
+
+    static bool vetoed(const roster & players, const Event & event, mask bit)
+    {
+        for (const auto & p : players)
+            if ((p.halt.maybe & bit) && p.at->halt.refines(event))
+                return true;
+        return false;
+    }
+
+    // Most elections are settled by the masks alone. A set is asked about
+    // an event only when its kind is one the set holds in part.
+    static const Event * select(const roster & players, const ranking & order)
+    {
+        mask sure = 0;
+        mask maybe = 0;
+        for (const auto & p : players) {
+            sure |= p.halt.sure;
+            maybe |= p.halt.maybe;
+        }
+        for (auto i : order) {
+            for (const auto & event : players[i].at->post) {
+                auto bit = set::bit(event);
+                if (bit & sure)
+                    continue;
+                if ((bit & maybe) && vetoed(players, event, bit))
+                    continue;
+                return &event;
             }
         }
-        return chosen;
+        return nullptr;
     }
 
     // Freeze the entire audience before running any user code that
     // resumes a thread. Predicates see a single snapshot of the points.
     static void match(roster & players, const Event & event)
     {
+        auto bit = set::bit(event);
         for (auto & p : players) {
-            p.advancing = false;
-            if (p.done())
-                continue;
-            const auto & s = p.point();
-            p.advancing = std::ranges::find(s.post, event) != s.post.end()
-                          || (s.wait && s.wait(event));
+            const auto & s = *p.at;
+            p.advancing =
+                (p.wait.sure & bit) != 0
+                || std::ranges::find(s.post, event) != s.post.end()
+                || ((p.wait.maybe & bit) && s.wait.refines(event));
         }
     }
 
-    static bool harvest(roster & players)
+    static bool harvest(roster & players, std::size_t & running)
     {
         bool recovered = false;
         for (auto & p : players) {
-            auto & s = p.point();
-            if (!s.exec.handle() || !s.exec.done())
+            if (!p.busy || !p.at->exec.done())
                 continue;
 
             auto failure = std::exception_ptr{};
             {
-                auto child = std::move(s.exec);
+                auto child = std::move(p.at->exec);
+                p.busy = false;
+                --running;
                 try {
-                    s.post.push_back(std::move(child).result());
+                    p.at->post.push_back(std::move(child).result());
                 } catch (...) {
                     failure = std::current_exception();
                 }
             }
             if (failure) {
-                p.body.fail(failure);
+                p.fail(failure);
                 recovered = true;
             }
         }
@@ -281,18 +361,24 @@ private:
     static bool draining(const roster & players)
     {
         return std::ranges::any_of(players, [](const player & p) {
-            const auto & child = p.point().exec;
+            const auto & child = p.at->exec;
             return p.advancing && child.id() && !child.done();
         });
     }
 
-    static void
-    retire(roster & players, std::vector<std::exception_ptr> & failures)
+    static void retire(
+        roster & players,
+        std::vector<std::exception_ptr> & failures,
+        std::size_t & running)
     {
         for (auto & p : players) {
-            if (!p.advancing || !p.point().exec.id())
+            if (!p.advancing)
                 continue;
-            auto child = std::move(p.point().exec);
+            if (std::exchange(p.busy, false))
+                --running;
+            if (!p.at->exec.id())
+                continue;
+            auto child = std::move(p.at->exec);
             try {
                 (void) child.result();
             } catch (...) {
@@ -314,40 +400,54 @@ private:
         links.reserve(players.size());
         for (std::size_t i = 0; i < players.size(); ++i)
             links.emplace_back(notify);
+        const auto order = rank(players);
 
         auto failures = std::vector<std::exception_ptr>{};
         failures.reserve(players.size() + 1);
+        // Execs started and not yet collected. While there are none, a
+        // turn skips every pass that only concerns them.
+        std::size_t running = 0;
         try {
             throw_if_stop_requested();
             for (auto & p : players)
-                p.body.advance();
+                p.step();
 
             bool fresh = true;
+            std::size_t elections = 0;
             for (;;) {
                 throw_if_stop_requested();
                 if (fresh) {
+                    bool started = false;
                     for (std::size_t i = 0; i < players.size(); ++i) {
-                        auto & job = players[i].point().exec;
-                        if (!job.handle() || job.id())
+                        auto & p = players[i];
+                        if (!std::exchange(p.declared, false))
+                            continue;
+                        auto & job = p.at->exec;
+                        p.busy = true;
+                        ++running;
+                        if (job.id())
                             continue;
                         links[i].connect(job);
                         executor.start(job);
+                        started = true;
                     }
                     // Let every new exec start, including when a post is
-                    // already eligible. Pure games yield once per turn.
-                    co_await yield();
-                    throw_if_stop_requested();
+                    // already eligible. Without one the turn goes on.
+                    if (started || elections >= elections_per_round) {
+                        elections = 0;
+                        co_await yield();
+                        throw_if_stop_requested();
+                    }
                 }
-                fresh = harvest(players);
+                fresh = running != 0 && harvest(players, running);
                 if (fresh)
                     continue;
 
-                auto * choice = select(players);
+                auto * choice = select(players, order);
                 if (!choice) {
-                    if (std::ranges::none_of(players, [](const player & p) {
-                            return !p.point().exec.done();
-                        }))
+                    if (running == 0)
                         break;
+                    elections = 0;
                     co_await wake;
                     continue;
                 }
@@ -355,20 +455,23 @@ private:
                 // The selected post can belong to the first generator
                 // resumed. Keep the broadcast value alive independently.
                 auto event = *choice;
+                ++elections;
                 match(players, event);
-                for (auto & p : players)
-                    if (p.advancing)
-                        p.point().exec.request_stop();
-                while (draining(players)) {
-                    co_await wake;
-                    throw_if_stop_requested();
+                if (running != 0) {
+                    for (auto & p : players)
+                        if (p.advancing)
+                            p.at->exec.request_stop();
+                    while (draining(players)) {
+                        co_await wake;
+                        throw_if_stop_requested();
+                    }
+                    retire(players, failures, running);
+                    if (!failures.empty())
+                        break;
                 }
-                retire(players, failures);
-                if (!failures.empty())
-                    break;
                 for (auto & p : players)
                     if (p.advancing)
-                        p.body.advance(&event);
+                        p.step(&event);
                 fresh = true;
             }
         } catch (...) {
@@ -379,13 +482,13 @@ private:
         // for any one of them. A teardown failure cannot skip this join.
         for (auto & p : players) {
             p.advancing = true;
-            auto & job = p.point().exec;
+            auto & job = p.at->exec;
             if (job.id() && !job.done())
                 job.request_stop();
         }
         while (draining(players))
             co_await wake;
-        retire(players, failures);
+        retire(players, failures, running);
         players.clear();
         if (!failures.empty())
             throw_exceptions("nxtrt game failed", std::move(failures));
