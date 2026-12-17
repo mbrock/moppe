@@ -307,6 +307,8 @@ build, test, and change the code; read this when working on a feature.
   stove swallows water without much steam. Visitors share fire, wood,
   water and heat. On a controller, use the action button to choose from
   the whole room, then point the stick at an icon and confirm.
+  As the roof opens, branches between the camera and the room fade with
+  it. Trees beyond the room keep their silhouettes.
   Follow the ladder from the changing room to the loft,
   click a quilt to sleep, and use the ladder again to come down. Going
   outside retrieves the pack. Either porch seat looks over the water.

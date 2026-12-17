@@ -370,10 +370,21 @@ namespace moppe::nhal::core {
                      seconds_value (m_previous_time),
                      std::clamp (
                        params.mist.numerical_value_in (one), 0.0f, 1.0f) };
+    // When the roof lifts, the whole room needs a clear line of sight.
+    // A long lens can put the eye in the canopy several trees away.
+    // Open the existing foliage fade only as far as the exposed floor.
+    const auto aperture = params.cutaway.amount.numerical_value_in (one);
+    auto depth = meters_value (params.sight_depth);
+    const auto forward = direction_value (params.cam_forward);
+    if (aperture > 0.f) {
+      const displacement_t floor =
+        params.cutaway.centre - params.camera_pos - params.eye_residual;
+      depth =
+        std::max (depth, aperture * dot (displacement_value (floor), forward));
+    }
     frame.view_right = lanes (direction_value (params.cam_right) * tan_x);
-    frame.view_up = lanes (direction_value (params.cam_up) * tan_y);
-    frame.view_forward = lanes (direction_value (params.cam_forward),
-                                meters_value (params.sight_depth));
+    frame.view_up = lanes (direction_value (params.cam_up) * tan_y, aperture);
+    frame.view_forward = lanes (forward, depth);
     frame.temporal = { float (m_scene_width),
                        float (m_scene_height),
                        jitter[0] * 2.0f / float (m_scene_width),

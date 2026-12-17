@@ -872,7 +872,7 @@
 ;;; a full-width ellipse dissolved roadside trees at the edge of a wide
 ;;; screen into conspicuous stipple as they swept past. Keep the clear
 ;;; centre and ease in over more depth as the camera pulls back.
-(define-shader-function branch-cutaway (here depth temporal)
+(define-shader-function branch-cutaway (here depth temporal room)
   (only-where (< (swizzle here :w) depth) 0.0
     (let* ((z (swizzle here :w))
            (aspect (/ (swizzle temporal :x) (max 1.0 (swizzle temporal :y))))
@@ -880,7 +880,7 @@
            (ramp (clamp (* 0.12 depth) 0.65 1.65))
            (r2 (/ (dot xy xy) (max (* z z) 0.0001))))
       (* (smoothstep 0.0 ramp (- depth z))
-         (- 1.0 (smoothstep 0.23 0.52 r2))))))
+         (- 1.0 (* (- 1.0 room) (smoothstep 0.23 0.52 r2)))))))
 
 ;;; Wood only. It follows the same fade as the cards attached to it.
 (define-surface-fragment forest-wood-fragment
@@ -917,7 +917,8 @@
              (dither (temporal-ign px temporal)))
         (when (or (and (> lod-fade 0.001) (>= dither lod-fade))
                   (< dither
-                     (branch-cutaway here (swizzle view-forward :w) temporal)))
+                     (branch-cutaway here (swizzle view-forward :w)
+                                     temporal (swizzle view-up :w))))
           (discard))))
     (let* ((species-id (swizzle kind :y))
          (furrowed (min species-id 1.0))
@@ -1119,7 +1120,8 @@
          (card-alb (sample-level foliage-atlas linear-clamp bark card-lod)))
     (when (or (< lens-keep lens-dither)
               (< lens-dither
-                 (branch-cutaway here (swizzle view-forward :w) temporal))
+                 (branch-cutaway here (swizzle view-forward :w)
+                                 temporal (swizzle view-up :w)))
               (and (> lod-fade 0.001) (>= lens-dither lod-fade))
               (< (swizzle card-alb :w) 0.42))
       (discard))
@@ -1524,7 +1526,8 @@
                   (sample-level foliage-atlas linear-repeat
                                 uv (max 3.0 (spray-mip dx dy))))))
     (when (or (and (> fade 0.001) (>= dither fade))
-              (< dither (branch-cutaway here (swizzle view-forward :w) temporal))
+              (< dither (branch-cutaway here (swizzle view-forward :w)
+                                       temporal (swizzle view-up :w)))
               (and (< fade -0.001) (< dither (* -1.0 fade)))
               (< (swizzle blade :w) (* 0.12 weight)))
       (discard))

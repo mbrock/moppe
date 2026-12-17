@@ -22,7 +22,7 @@
       (relief :vec4)               ; sea level, land relief, previous time,
                                    ; valley mist
       (view-right :vec4)           ; right * tan(fov x / 2), for view rays
-      (view-up :vec4)              ; up * tan(fov y / 2)
+      (view-up :vec4)              ; up * tan(fov y / 2); w: room opening
       (view-forward :vec4)         ; w: foreground cutaway depth, metres
       (temporal :vec4)             ; scene width, height, jitter x, y (NDC)
       (temporal-blend :vec4)       ; new frame's weight, 0, output size
