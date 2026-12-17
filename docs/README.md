@@ -40,7 +40,9 @@ accepted work. [RFC-0007: Behavioral scenarios across the engine](../planning/rf
 ranks where NXT rules decide what happens today and proposes the next
 experiments. Work items record implementation status.
 `behavioral-threads.md` surveys how those rules turned out in the code and
-ranks where more of them would help.
+ranks where more of them would help. `behavioral-composition.md` argues
+for writing more of the game as rules that request and forbid, with what
+that costs, what NXT's scheduler lacks, and how a rule could be saved.
 
 The Atelier charters (`atelier-earth.md` and `atelier-tree.md`) describe the
 architectural line that the current engine may adopt organ by organ. They are

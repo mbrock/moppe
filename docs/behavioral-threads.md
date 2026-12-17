@@ -15,7 +15,8 @@ scenarios. This survey reads the code at `8ade8150` (17 December 2026) and
 ranks twice: how well each existing use lives up to the paradigm, and how
 much each untouched area would gain. The test throughout is the RFC's own.
 Remove one rule. Exactly one requirement should disappear, and everything
-else should still work.
+else should still work. A [companion essay](behavioral-composition.md)
+argues for where to take this, with worked rules and the costs.
 
 ## Two idioms, and only one of them remembers
 
@@ -135,7 +136,7 @@ would gain if they did.
 | Area | What decides today, and the first step |
 | --- | --- |
 | What a button means | [`affordances`](../moppe/game/affordances.cc) builds an ordered list and `press_buttons` takes the first match. Fifteen entries bid for the mount key. Priority is insertion order (`list.insert (ferry ? list.begin () : list.end ())`). **First:** Try it on the mount key alone. A veto such as "no boarding while seated" is already written in `RideRules`. If no veto appears, the list is fine. |
-| Shared sauna objects | `SaunaCast` gives each dipper, stove, ladder and peg one owner. `SaunaWish` and `SaunaReceipt` are a numbered request and receipt protocol with one keeper. This survey read the headers and the start of `step_sauna`, not the protocol end to end. **First:** Model it the way the dawn vote was modelled before touching the wire: reordered wishes, a lost keeper, two hands on one dipper. |
+| Shared sauna objects | `SaunaCast` gives each dipper, stove, ladder and peg one owner. `SaunaWish` and `SaunaReceipt` are a numbered request and receipt protocol with one keeper. The [companion essay](behavioral-composition.md) reads the sauna end to end. **First:** Model it the way the dawn vote was modelled before touching the wire: reordered wishes, a lost keeper, two hands on one dipper. |
 | Which world may become live | `WorldLoading::start` throws if a build is in flight or a finished world has not activated. Flight's formation holds publication with a veto. **First:** Only when preview, replacement and cancellation really compete, as the RFC says. |
 | Who owns the camera | A ladder in `frame_view_input`, then `frame_sauna`, then `m_studio.apply_view` last. Boarding adjusts the eye during render. Two cameras elect shots inside it. **First:** Name the owners. A table may be all it needs. |
 
