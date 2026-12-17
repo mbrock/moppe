@@ -141,9 +141,9 @@ section.
 ## A speed limit is a rule, and `min` is its election
 
 Nothing in the paradigm says an event is a bare name. In NXT an event
-is any copyable value with equality, and `wait` and `halt` are
-predicates over it. An event can be "ride at 3.1 m/s". A veto can be
-"anything faster than 3.1".
+is any copyable value with equality, and `wait` and `halt` are sets of
+such values, which a test can narrow. An event can be "ride at 3.1
+m/s". A veto can be "anything faster than 3.1".
 
 Giving way then needs no alphabet of speeds. Each limit requests its
 own value and forbids anything faster. This rule ran against NXT as it
@@ -153,14 +153,14 @@ stands, with a shutdown check left out here:
 Rule limit (const float& bound) {
   for (;;) {
     co_yield Point {
-      .wait = tick };
+      .wait = kinds (tick) };
     const float most = bound;
     co_yield Point {
       .post = { { speed, most } },
-      .wait = settled,
-      .halt = [most] (Event e) {
-        return e.kind == speed
-               && e.v > most; } };
+      .wait = kinds (speed),
+      .halt = kinds (speed).where (
+        [most] (Event e) {
+          return e.v > most; }) };
   }
 }
 ```
@@ -394,37 +394,51 @@ stay pure. The 2011 paper described below has the pattern: facts enter
 at the start of a frame, the rules settle, and an idle event hands the
 frame back.
 
-**An election costs more than it has to.** Measured in this orb at
-`-O2`, before and after in one session, the best of nine runs:
+**An election cost more than it had to.** Measured in this orb at
+`-O2`, all three columns in one session, the best of fifteen runs:
 
-| What | First measured | After a first pass |
-| --- | --- | --- |
-| One `Decision` turn, walker | 0.73 µs, 14 allocations | 0.37 µs, 6 |
-| One speed-limit turn, two events, NXT game | 0.35 µs, 8 | 0.18 µs, 3 |
-| One event of the quadrotor rules below, NXT game | 0.22 µs, 8 | 0.15 µs, 6 |
-| One event of a game with no `exec` or predicate | 0.12 µs, 3 | 0.07 µs, none |
-| The quadrotor rules, sync points as bitmasks | 13 to 30 ns, none | |
+| What | First measured | After a first pass | Now |
+| --- | --- | --- | --- |
+| One `Decision` turn, walker | 0.64 µs, 14 allocations | 0.38 µs, 6 | 0.31 µs, 2 |
+| One speed-limit turn, two events | 0.32 µs, 8 | 0.18 µs, 3 | 0.13 µs, none |
+| One event of the quadrotor rules below | 0.21 µs, 8 | 0.14 µs, 6 | 0.07 µs, none |
+| One event of a game with no `exec` | 0.12 µs, 3 | 0.065 µs, none | 0.036 µs, none |
+| The quadrotor rules in a scratch election | 13 to 30 ns, none | | |
 
-Even the first figure is one ten-thousandth of a 120 Hz substep, so a
-rule can sit inside the physics step today. The cost is in the plumbing
-and is visible in the source. The first pass took out what could go
-without changing behavior. A deck round no longer allocates. The game
-reads a sync point where the rule built it and no longer moves it. A
-disabled trace costs one test. A wake takes the debug registry's lock
-only for a task that parked on a wish.
+Even the first figure was one ten-thousandth of a 120 Hz substep, so a
+rule could always sit inside the physics step. The cost was in the
+plumbing, and two passes took most of it out.
 
-What remains needs decisions. Every `co_yield` still builds a
-`sync_spec` with a vector and two `std::function` predicates. `play`
-takes one turn of the deck per event so that an `exec` can start.
-`select` calls every rule's veto for every candidate.
+The first pass changed no behavior. A deck round stopped allocating.
+The game reads a sync point where the rule built it and no longer moves
+it. A disabled trace costs one test. A wake takes the debug registry's
+lock only for a task that parked on a wish.
 
-The last row is a scratch election written for this essay. Its rules
-are still C++ coroutines, and a sync point is three bitmasks over an
-enum alphabet. It has no `exec` and no values in events, so NXT would
-land somewhere between. The direction is clear all the same: event sets
-as data, no allocation per sync point, and no deck turn for a pure
-election. One millisecond of a frame buys about 7,000 events today and
-more than 30,000 at the scratch cost.
+The second pass changed the interface, in three ways:
+
+- **Event sets are data.** `wait` and `halt` are sets: `one_of` some
+  values, `kinds` of event, an `alternative` of a variant, `any_event`,
+  and any of those narrowed by a test with `where`. Each set is a bit
+  mask over kinds of event, and an election compares masks. It calls a
+  test only for a candidate of a kind that the test's set covers. A
+  bare predicate still converts to a set, so no rule had to change.
+- **A sync point allocates nothing.** Its requests are a short list
+  kept inside the declaration.
+- **A pure election takes no deck turn.** The game goes to the deck
+  only to start an `exec` or to wait for one. A game that never rests
+  gives the deck one round in every 1,024 elections.
+
+The last row is a scratch election written for this essay before
+either pass. Its rules are C++ coroutines and a sync point is three
+bitmasks over an enum alphabet, with no `exec` and no values in events.
+NXT now lands within reach of it and keeps both. One millisecond of a
+frame bought about 5,000 events of the quadrotor rules at first and
+buys about 15,000 now.
+
+What is left is the price of an `exec`. A host that feeds a game
+through an inbox pays for a task and a deck round on every turn. That
+is 0.14 µs of the `Decision` row and both of its allocations. An inbox
+the game reads directly would remove it.
 
 **Order becomes emergent.** With direct code you read the branch. With
 rules, behavior is the product of every rule's current sync point, and
@@ -516,8 +530,8 @@ What replay asks of the rules and the runtime:
   Replay needs a mode in which the task is not started again. The test
   here had no `exec`.
 - **History is cheap to keep and to replay.** An hour of play at 120 Hz
-  with two events per step is 864,000 events. At today's 0.15 µs per
-  event that replays in about an eighth of a second. A rule that is
+  with two events per step is 864,000 events. At today's 0.07 µs per
+  event that replays in about 60 milliseconds. A rule that is
   back at its first sync point with no memory needs none of its past,
   so a runtime could keep far less. That part is untested.
 - **A changed rule may not fit an old history.** Replay can detect the
@@ -651,9 +665,9 @@ steps are the authors' choice. Events in the same paper carry numbers
 
 A version of the fast node was run here in unit steps and without the
 slack: six rules, targets up to 250 steps from rest, about 500 events
-per sample, every target reached. On NXT a sample took about 110 µs
-when first measured and takes about 75 µs after the first pass. In the
-scratch bitmask election it took 6 µs. With the
+per sample, every target reached. On NXT a sample took about 105 µs
+when first measured and takes about 35 µs now, with the rules' sets
+stated as kinds. In the scratch bitmask election it took 6 µs. With the
 constraint selection sketched in the speed limit section it would be
 one election, because the four forces are four linear equations in the
 four rotor speeds.
@@ -751,10 +765,11 @@ the way.
 4. **Save by replay.** Record the elected events of one long-lived game,
    rebuild it at load, and compare with uninterrupted play mid-veto, as
    the RFC asks. Letters are the natural first case.
-5. **A cheap election in NXT.** A first pass about halved the cost with
-   no change in behavior. The rest changes the interface: event sets as
-   data, no allocation per sync point, no deck turn for a pure election.
-   The scratch figure of 13 to 30 ns is the target to approach.
+5. **A cheap election in NXT.** Done in two passes: event sets as data,
+   no allocation per sync point, no deck turn for a pure election. A
+   pure event costs 36 ns against the scratch figure of 13 to 30. Next
+   is an inbox the game reads without an `exec`, so that a host turn
+   costs an election and no more.
 6. **Selection as a parameter.** Start with intervals for one number,
    then a small linear system. The quadrotor's fast node is the test:
    one election per sample in place of five hundred.
@@ -782,6 +797,8 @@ Three scratch programs were built with clang 21 at `-O2` against NXT at
 this commit and run in this orb: the speed limit rules, the quadrotor's
 fast node on NXT and on a bitmask election, and save by replay. They
 are not in the tree. Timings come from a shared virtual machine and
-moved by a tenth or two between runs. No game code changed. The table
+moved by a tenth or two between runs. No game code changed for the
+essay itself. The later passes on NXT moved the frame pacing, letters,
+interaction, trip planner and camera rules onto data sets. The table
 rules, the constraint selection and the Wisp binding are sketches and
 have not been compiled.
