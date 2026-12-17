@@ -430,6 +430,12 @@ MOPPE_TEST (customization_frames_the_hiker_clear_of_the_garage) {
   // ones. The turn to show the pack belongs to the preview alone.
   for (int i = 0; i < 5; ++i) {
     tap (Key::Up);
+    if (i == 2) {
+      MOPPE_CHECK (tap (Key::Left).avatar_changed);
+      MOPPE_CHECK (clothes.avatar.hairstyle == HairStyle::Yule);
+      MOPPE_CHECK (tap (Key::Right).avatar_changed);
+      MOPPE_CHECK (clothes.avatar.hairstyle == HairStyle::Cap);
+    }
     MOPPE_CHECK (tap (Key::Right).avatar_changed);
     if (i == 0) {
       screen.tick (.8f * u::s);

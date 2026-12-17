@@ -198,9 +198,11 @@ namespace moppe::game::figure {
           .obstacles =
             seat ? seat->obstacles : std::span<const ClothCollider> {},
           .submerged = garments->swimming,
-          .riding = seat && seat->riding });
+          .riding = seat && seat->riding,
+          .yule = style.hairstyle == HairStyle::Yule });
     }
     k.hair_trail = cloth.hair ();
+    k.pompom_sway = cloth.pompom ();
     k.hem_sway = cloth.hem ();
     for (int i = 0; i < 2; ++i)
       k.sleeve_sway[i] = cloth.cuff (i);
@@ -253,6 +255,8 @@ namespace moppe::game::figure {
     const auto* cloak = fit_garments (k, style, origin, id);
     if (cloak && !headless)
       cloak->draw (dl, dye (style.cloak), atlas, &k);
+    if (!headless && style.hairstyle == HairStyle::Yule)
+      draw_yule_hat (dl, k);
     return cloak;
   }
 }

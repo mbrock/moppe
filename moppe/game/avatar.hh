@@ -72,6 +72,7 @@ namespace moppe::game {
     blend_weight_t wetness {};
     blend_weight_t surface_water {}; // short-lived drops on the outside
     displacement_t hair_trail {}, hem_sway {}, sleeve_sway[2] {};
+    displacement_t pompom_sway {};
     // Zero for a closed grip, one for an open swimming stroke.
     blend_weight_t relax[2] {};
 

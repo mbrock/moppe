@@ -16,6 +16,8 @@ namespace moppe::render {
 namespace moppe::game {
   struct AvatarSkeleton;
 
+  void draw_yule_hat (render::DrawList& dl, const AvatarSkeleton& k);
+
   // Capsule endpoints are in the same frame as the posed figure.
   struct ClothCollider {
     position_t a {}, b {};
@@ -33,6 +35,7 @@ namespace moppe::game {
     std::span<const ClothCollider> obstacles {};
     bool submerged = false;
     bool riding = false;
+    bool yule = false;
   };
 
   // One persistent instance per actor. Repeated passes at the same
@@ -62,6 +65,7 @@ namespace moppe::game {
 
     // Displacements from the skinned rest shape, in world axes.
     displacement_t hair () const;
+    displacement_t pompom () const;
     displacement_t hem () const;
     displacement_t cuff (int side) const;
 

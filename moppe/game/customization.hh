@@ -45,6 +45,7 @@ namespace moppe::game {
     Cropped,
     Tied,
     Long,
+    Yule,
     Count
   };
   enum class Cloak : std::uint8_t { None, Pine, Rust, Saffron, Count };

@@ -272,22 +272,27 @@ MOPPE_TEST (cloak_streams_behind_the_rider_during_hard_acceleration) {
   MOPPE_CHECK (z_of (cloth_tip (cloth)) < -.90f * u::m);
 }
 
-MOPPE_TEST (hair_and_cuffs_are_live_without_the_cloak) {
+MOPPE_TEST (hair_cuffs_and_pompom_are_live_without_the_cloak) {
   const auto k = cloth_rig ();
   game::Cloth cloth;
   game::ClothInput in;
+  in.yule = true;
   meters_t deflection {};
   for (int i = 0; i <= 60; ++i) {
     in.time = (i / 30.f) * u::s;
     in.origin = position (Vec3 (0, 0, std::min (i, 25) * .72f));
     cloth.step (k, in);
     deflection = std::max (deflection, cloth.hair ().magnitude ());
+    if (i == 20)
+      MOPPE_CHECK (z_of (cloth.pompom ()) < -.07f * u::m);
+    MOPPE_CHECK (cloth.pompom ().magnitude () <= .1251f * u::m);
     MOPPE_CHECK (cloth.hem ().magnitude () <= .0501f * u::m);
     MOPPE_CHECK (cloth.cuff (0).magnitude () <= .0301f * u::m);
     MOPPE_CHECK (cloth.cuff (1).magnitude () <= .0301f * u::m);
   }
   MOPPE_CHECK (deflection > .15f * u::m);
   MOPPE_CHECK (deflection <= .3501f * u::m);
+  MOPPE_CHECK (cloth.pompom ().magnitude () < .005f * u::m);
   render::DrawList dl;
   cloth.draw (dl, {});
   MOPPE_CHECK (dl.vertices ().empty ());

@@ -983,7 +983,11 @@ namespace moppe::game {
     const proportion_t blend = m_tab_blend;
     const proportion_t inv_blend = 1.0f * proportion[one] - blend;
     const position_t hiker_at = session.walker ().position ();
-    const position_t avatar_focus = portrait_target (hiker_at);
+    auto avatar_focus = portrait_target (hiker_at);
+    if (customization.avatar.hairstyle == HairStyle::Yule)
+      avatar_focus = at_height (
+        plan (hiker_at),
+        y_of (avatar_focus) + .13f * u::m * m_detail.numerical_value_in (one));
     const position_t vehicle_focus =
       position (position_value (m_vehicle_pos) * 0.78f +
                 position_value (hiker_at) * 0.22f + Vec3 (0.0f, 1.15f, 0.0f));
@@ -1299,10 +1303,14 @@ namespace moppe::game {
               a.physique,
               std::array { "Trail", "Lean", "Broad", "Stocky" });
       choice (10,
-              "HAIRSTYLE",
+              "HAIR & HATS",
               a.hairstyle,
-              std::array {
-                "Trail cap", "Swept back", "Cropped", "Top knot", "Long" });
+              std::array { "Trail cap",
+                           "Swept back",
+                           "Cropped",
+                           "Top knot",
+                           "Long",
+                           "Yule hat" });
       choice (11,
               "FACIAL HAIR",
               a.facial_hair,

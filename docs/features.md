@@ -147,6 +147,9 @@ build, test, and change the code; read this when working on a feature.
   Choose Long hair or a Pine, Rust or Saffron cloak to see the wind
   catch the outfit. Rain and swimming wet the fabric. It dries as
   you travel. See the [animation studies](animation.md) for staging.
+  Under **Hair & Hats**, step left from Trail cap for the Yule hat.
+  Its pompom bobs as you run and it fits over the motocross helmet.
+  Choose another style to take it off. For captures use `MOPPE_HAIR=yule`.
   Choosing a cap colour puts the cap on. The eight outfit palettes leave
   the build, hairstyle, facial hair, neckerchief and glasses alone.
   `MOPPE_CUSTOMIZER=1` forces the screen even on a capture run,

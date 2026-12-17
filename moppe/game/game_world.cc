@@ -1223,9 +1223,11 @@ namespace moppe {
           m_customization.avatar.cloak = Cloak::None;
         logic ().m_customization.avatar = m_customization.avatar;
       }
-      if (const char* hair = moppe::environment ("MOPPE_HAIR");
-          hair && std::string_view (hair) == "long") {
-        m_customization.avatar.hairstyle = HairStyle::Long;
+      if (const char* hair = moppe::environment ("MOPPE_HAIR")) {
+        if (std::string_view (hair) == "long")
+          m_customization.avatar.hairstyle = HairStyle::Long;
+        else if (std::string_view (hair) == "yule")
+          m_customization.avatar.hairstyle = HairStyle::Yule;
         logic ().m_customization.avatar = m_customization.avatar;
       }
 

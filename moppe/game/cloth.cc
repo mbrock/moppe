@@ -43,6 +43,24 @@ namespace moppe::game {
       return dot (v, n).numerical_value_in (u::m / u::s) * u::m / u::s;
     }
 
+    // Both the spring anchor and the cut of the felt follow the gaze,
+    // including when the rider looks across a turn.
+    struct Yule {
+      displacement_t brim, drop;
+      meters_t radius;
+
+      explicit Yule (const AvatarSkeleton& k) {
+        const bool shell = k.full_face_helmet;
+        const auto right = unit (cross (k.head_up, k.head_forward), k.right);
+        brim = along (k.head_up, (shell ? .256f : .216f) * u::m) +
+               along (k.head_forward, (shell ? .016f : .024f) * u::m);
+        radius = (shell ? .122f : .098f) * u::m;
+        drop = along (right, .153f * u::m) -
+               along (k.head_forward, .17f * u::m) +
+               along (k.head_up, .092f * u::m);
+      }
+    };
+
     // The pinned yoke follows the shoulder line. The gathers
     // at the neck open towards a wider, softly scalloped hem. Cut extra
     // cloth over the rucksack so that it can clear the top and bedroll.
@@ -94,7 +112,8 @@ namespace moppe::game {
       position_t root {}, origin {};
       displacement_t shoulders {};
       direction_t right, up, forward;
-      std::array<displacement_t, 4> ties {};
+      std::array<displacement_t, 5> ties {};
+      bool yule = false;
       std::array<Capsule, max_contacts> contacts {};
       int used = 0;
 
@@ -122,6 +141,11 @@ namespace moppe::game {
                   along (k.head_forward, (shell ? .077f : .084f) * u::m) +
                   along (k.head_up, (shell ? .045f : .209f) * u::m);
         ties[1] = local (k.waist);
+        yule = input.yule;
+        if (yule) {
+          const Yule hat (k);
+          ties[4] = local (k.neck) + hat.brim + hat.drop;
+        }
         for (int i = 0; i < 2; ++i)
           ties[i + 2] =
             local (k.shoulder[i]) + between (k.elbow[i], k.shoulder[i]) * .63f;
@@ -194,13 +218,14 @@ namespace moppe::game {
                    velocity_t anchor,
                    velocity_t wind,
                    per_second_t frequency,
-                   meters_t limit) {
+                   meters_t limit,
+                   magnitude_t damping = 1.45f * one) {
         const auto k = frequency * dt;
         const auto air = (wind - anchor) * scalar_value (2.f / u::s * dt);
         const auto restore =
           quantity_cast<isq::velocity> (offset * frequency * frequency * dt);
         const auto relative = (speed - anchor + air - restore) /
-                              (1.f + scalar_value (k * (1.45f * one + k)));
+                              (1.f + scalar_value (k * (damping + k)));
         speed = relative + anchor;
         offset = bounded (
           offset + quantity_cast<isq::displacement> (relative * dt), limit);
@@ -660,7 +685,7 @@ namespace moppe::game {
     velocity_t speed {};
     blend_weight_t wet;
     bool backpack;
-    std::array<cloth_sim::Trim, 4> ties {};
+    std::array<cloth_sim::Trim, 5> ties {};
     std::unique_ptr<cloth_sim::Panel> panel;
 
     Simulation (const cloth_sim::Frame& frame, const ClothInput& input)
@@ -732,17 +757,36 @@ namespace moppe::game {
     const auto dt = elapsed / steps;
     for (int s = 1; s <= steps; ++s) {
       const auto time = input.time - dt * (steps - s);
-      for (int i = 0; i < 4; ++i) {
+      const auto headwind = input.submerged
+                              ? speed_t {}
+                              : component (speed - input.wind, current.forward);
+      const Wake wake (current, headwind, time, .24f * u::m);
+      for (int i = 0; i < (current.yule ? 5 : 4); ++i) {
         auto& tie = m_sim->ties[i];
         const auto anchor = quantity_cast<isq::velocity> (
           (travel + current.ties[i] - old.ties[i]) / elapsed);
         if (i == 0) {
-          const auto headwind =
-            input.submerged ? speed_t {}
-                            : component (speed - input.wind, current.forward);
-          const Wake wake (current, headwind, time, .24f * u::m);
           tie.trail (
             dt, anchor, input.wind + wake.lift, input.wetness, input.submerged);
+        } else if (i == 4) {
+          // The heavy bobble rings longer than the cuffs. Start it at
+          // the wearer's speed when they put the hat on in motion.
+          if (!old.yule) {
+            tie = { {}, speed };
+            continue;
+          }
+          // As the tip streams out it presents less area. Leave room
+          // for lift and bumps instead of pinning it at full stretch.
+          constexpr auto stream = 7.5f * u::m / u::s;
+          const auto flow = input.wind - speed;
+          const auto gust =
+            flow * scalar_value (stream / std::max (stream, flow.magnitude ()));
+          tie.follow (dt,
+                      anchor,
+                      speed + gust + wake.lift,
+                      13.f / u::s,
+                      .125f * u::m,
+                      .52f * one);
         } else
           tie.follow (dt,
                       anchor,
@@ -767,6 +811,91 @@ namespace moppe::game {
 
   displacement_t Cloth::hair () const {
     return m_sim ? m_sim->ties[0].offset : displacement_t {};
+  }
+
+  displacement_t Cloth::pompom () const {
+    return m_sim && m_sim->pose.yule ? m_sim->ties[4].offset
+                                     : displacement_t {};
+  }
+
+  void draw_yule_hat (render::DrawList& dl, const AvatarSkeleton& k) {
+    using namespace cloth_sim;
+    const Yule hat (k);
+    const auto up = k.head_up;
+    const auto tip = hat.drop + k.pompom_sway;
+    const auto across = unit (cross (up, tip), k.right);
+    const DisplayColor fleece { 1.f, .968f, .89f };
+    dl.push ();
+    dl.translate (k.neck);
+    dl.translate (hat.brim);
+    dl.lit (true);
+    dl.set_texture (nullptr);
+    dl.material ({}, .92f * proportion[one], {}, .34f * proportion[one]);
+
+    // Sweep a taper along a quadratic bend. The cuff stays put, the
+    // crown follows a fraction of the bobble's travel, and the last
+    // ring disappears inside it. Stretch the opening over the brow.
+    const auto peak = along (up, .318f * u::m);
+    constexpr int slices = 24;
+    struct Sample {
+      displacement_t p;
+      direction_t n;
+    };
+    std::array<Sample, slices + 1> previous {};
+    const auto ring = [&] (displacement_t centre,
+                           direction_t axis,
+                           meters_t radius,
+                           meters_t extra,
+                           radians_t slope,
+                           bool first) {
+      const auto other = unit (cross (across, axis), k.head_forward);
+      if (!first)
+        dl.begin (render::Prim::QuadStrip);
+      for (int j = 0; j <= slices; ++j) {
+        const auto a = (2.f * PI * j / slices) * u::rad;
+        const auto out = across * libm::cos (a) + other * libm::sin (a);
+        const auto depth = dot (out, k.head_forward).numerical_value_in (one);
+        const Sample next {
+          centre + along (out, radius) + along (k.head_forward, extra * depth),
+          out * libm::cos (slope) + axis * libm::sin (slope)
+        };
+        if (!first) {
+          const auto& last = previous[j];
+          dl.normal (last.n);
+          dl.vertex (last.p);
+          dl.normal (next.n);
+          dl.vertex (next.p);
+        }
+        previous[j] = next;
+      }
+      if (!first)
+        dl.end ();
+    };
+    dl.color (.88f, .045f, .084f);
+    for (int i = 0; i <= 12; ++i) {
+      const auto t = i / 12.f;
+      const auto axis = unit (peak * (1.f - 2.f * t) + tip * t, up);
+      ring (peak * (2.f * t * (1.f - t)) + tip * (t * t),
+            axis,
+            hat.radius * (1.f - t) + .012f * u::m * t,
+            .019f * u::m * std::max (0.f, 1.f - 3.f * t),
+            .23f * u::rad,
+            i == 0);
+    }
+    dl.color (fleece);
+    for (int i = -4; i <= 4; ++i) {
+      const auto a = (i * PI / 6.f) * u::rad;
+      ring (along (up, .033f * u::m * libm::sin (a)),
+            up,
+            hat.radius + .019f * u::m * libm::cos (a),
+            .019f * u::m,
+            a,
+            i == -4);
+    }
+    dl.translate (tip);
+    dl.sphere (.055f * u::m, 14, 10);
+    dl.plain ();
+    dl.pop ();
   }
 
   displacement_t Cloth::hem () const {
