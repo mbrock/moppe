@@ -26,6 +26,11 @@ boom still handles walls, looking around and entering buildings.
 
 ## An object can offer a conversation
 
+Double-click to run. While you're running, click a bike and choose
+**Ride**. The hiker runs the rest of the way to the bike. Other actions
+such as **Pick** keep your pace too. Choose **Walk** or single-click
+the ground to slow down. Once you arrive, the next trip starts at a walk.
+
 Aim at a mushroom or click its name after a scan. Both paths give
 `MoppeGame` a `Subject` (in this case a `Specimen` with a site index and
 species) and an approach point. At display time Q keeps the actual object

@@ -901,6 +901,7 @@ namespace moppe::game {
         if (choice.kind == Decision::use && begin_camp_view (*p.target))
           break;
         if (choice.kind == Decision::walk && p.target->item) {
+          p.fast = false;
           if (const auto bank =
                 pointing_detail::stand_at_bank (*p.target->item))
             p.target->at = *bank;
@@ -917,7 +918,7 @@ namespace moppe::game {
           m_letters.carry (Letter::postcard, Reading::reel, logic ());
       }
       if (choice.kind == Decision::ride) {
-        ride_to (choice.route);
+        ride_to (choice.route, p.fast);
         break;
       }
       m_heads_up.map.set_route (choice.route);
@@ -942,7 +943,6 @@ namespace moppe::game {
     case Decision::hang:
       p.target =
         PointTarget { hammock_middle (choice.hammock), choice.hammock };
-      p.fast = false;
       point_route ();
       break;
     case Decision::carry:
@@ -1023,19 +1023,22 @@ namespace moppe::game {
     constexpr auto double_time = .42f * u::s;
     constexpr auto slop = 16.f * u::pt;
     const auto foot = logic ().m_doing == Doing::on_foot ();
-    if ((!p.path.empty () || p.road || p.search.pending ()) && p.target &&
-        !p.target->item && p.age - p.last_click <= double_time &&
+    const bool moving = p.en_route (logic ().m_doing);
+    if (moving && p.target && !p.target->item &&
+        p.age - p.last_click <= double_time &&
         hypot (p.x - p.last_x, p.y - p.last_y) <= slop) {
       p.fast = true;
       p.pull.press (p.x, p.y);
       p.last_click = p.age;
       return;
     }
+    // An action replaces the destination, not the pace. Sample it before
+    // the dial stops the route, never from a trip that already ended.
+    p.fast = moving && p.fast && hit && hit->item;
     // Even a sweep starting above the horizon is a new gesture. Don't
     // keep driving or complete the previous action while it finds land.
     p.cancel_route ();
     p.target.reset ();
-    p.fast = false;
     p.last_click = -1.f * u::s;
     if (!hit) {
       // The gesture can still sweep down from the horizon.

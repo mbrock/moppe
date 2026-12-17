@@ -260,7 +260,7 @@ namespace moppe {
       void step_multiplayer (int delta);
       void close_map_search ();
       void mark_destination (plan_position_t at, std::string name);
-      bool ride_to (Directions::Way route);
+      bool ride_to (Directions::Way route, bool fast);
       TripPlanner m_trips;
       void update_destination (bool refresh = false);
       void accept_destination ();
@@ -562,6 +562,10 @@ namespace moppe {
         std::optional<RideStop> stopping;
         seconds_t blocked {}, exit_blocked_until {};
         bool braking = false, waiting = false;
+        bool en_route (Doing current) const {
+          return mode == current &&
+                 (!path.empty () || road || search.pending ());
+        }
         void cancel_route () {
           from_dial.reset ();
           if (search.pending ())

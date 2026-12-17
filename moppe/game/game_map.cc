@@ -34,7 +34,7 @@ namespace moppe::game {
     nav.draft = m_trips.current ();
   }
 
-  bool MoppeGame::ride_to (Directions::Way route) {
+  bool MoppeGame::ride_to (Directions::Way route, bool fast) {
     const auto mode = logic ().m_doing;
     if (mode.way != Doing::Way::driving ||
         machine_kind (mode.machine).medium != Medium::land)
@@ -53,7 +53,7 @@ namespace moppe::game {
     const auto first = route->line.points.front ();
     p.target = PointTarget { ground.on_ground (first), {} };
     p.last_click = -1.f * u::s;
-    p.fast = false;
+    p.fast = fast;
     logic ().m_cam_mode = CAM_CHASE;
     m_live_input.clear ();
     m_heads_up.map.set_route (route);
@@ -88,7 +88,8 @@ namespace moppe::game {
                           seen->name)
                 .route;
     }
-    if (!route || !ride_to (std::move (route)))
+    const bool fast = m_point.fast && m_point.en_route (logic ().m_doing);
+    if (!route || !ride_to (std::move (route), fast))
       update_destination (true);
   }
 
