@@ -48,6 +48,30 @@ namespace moppe::runtime::test {
     }
   }
 
+  MOPPE_TEST (decision_can_explain_a_veto_and_an_unexamined_fallback) {
+    using Attempt = Turn::Game::attempt;
+    Turn::Game rules;
+    const auto fallback = rules.add (rest ());
+    const auto button = rules.add (press (), 1);
+    const auto lock_rule = rules.add (lock ());
+    int blocked = 0, skipped = 0, selected = 0;
+    Turn turn (std::move (rules), [&] (const Attempt& a) {
+      if (std::holds_alternative<Input> (a.event))
+        return;
+      if (a.result == Attempt::blocked) {
+        MOPPE_CHECK (a.requester == button && a.blocker == lock_rule);
+        ++blocked;
+      } else if (a.result == Attempt::skipped) {
+        MOPPE_CHECK (a.requester == fallback && !a.blocker);
+        ++skipped;
+      } else
+        ++selected;
+    });
+    MOPPE_CHECK (turn.choose ({ true, true }) == Action::rest);
+    MOPPE_CHECK (turn.choose ({ true, false }) == Action::press);
+    MOPPE_CHECK (blocked == 1 && skipped == 1 && selected == 2);
+  }
+
   MOPPE_TEST (cached_decisions_reuse_only_consecutive_equal_observations) {
     int elections = 0;
     const auto count = [&] () -> Turn::Rule {

@@ -111,7 +111,7 @@ namespace moppe::flight {
                            [this] (const Decision& e) {
                              return e.action == Action::packet && !arriving ();
                            },
-                         .exec = ready.receive () };
+                         .input = &ready };
         // Give any released packets priority over publishing this pose.
         co_yield Action::posed;
         ++counts.ticks;

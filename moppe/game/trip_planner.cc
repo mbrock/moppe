@@ -32,7 +32,7 @@ namespace moppe::game {
 
     Thread watch () {
       co_yield Point { .wait = nxtrt::one_of (start, clear),
-                       .exec = changes.receive () };
+                       .input = &changes };
     }
 
     Thread offer (Destination trip) {

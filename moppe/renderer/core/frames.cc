@@ -29,13 +29,13 @@ namespace moppe::nhal::timeline {
           throw std::logic_error ("Unconsumed frame input");
       }
 
-      nxtrt::task<Event> completion (Frame frame) {
+      nxtrt::inbox<Event>& completion (Frame frame) {
         auto& watch = m_watches.at (frame.slot);
         if (watch.frame.serial || watch.ready.pending ())
           throw std::logic_error ("Duplicate frame watch");
         watch.frame = frame;
         release (watch);
-        return watch.ready.receive ();
+        return watch.ready;
       }
 
       std::optional<Frame> oldest () const {
@@ -76,11 +76,11 @@ namespace moppe::nhal::timeline {
     };
 
     // The host sends a window offer or returns a recording, never both.
-    // Keep a single input subscription across the lease. Cancelling and
-    // rearming it at every acquire would unwind a C++ exception per frame.
+    // The host and the completion watches each lend one inbox to the
+    // same game. No task has to start or stop for an acquire.
     Rule listen (Timeline& timeline) {
       for (;;) {
-        const Event e = co_yield Sync { .exec = timeline.input.receive () };
+        const Event e = co_yield Sync { .input = &timeline.input };
         if (e.kind == Kind::quit)
           co_return;
       }
@@ -174,7 +174,7 @@ namespace moppe::nhal::timeline {
         const Event use =
           co_yield Sync { .wait = nxtrt::kinds (Kind::submitted).where (mine) };
         co_yield Sync { .halt = nxtrt::kinds (Kind::acquire).where (mine),
-                        .exec = timeline.completion (use.frame) };
+                        .input = &timeline.completion (use.frame) };
         target.retire (use.frame);
       }
     }
@@ -295,8 +295,8 @@ namespace moppe::nhal::timeline {
       throw std::invalid_argument ("Invalid frame offer");
     const auto queue = r.between_frames ();
     const auto misses = r.counts.misses;
-    // Keep an identical offer live across polls. Its request and exec
-    // remain parked until new input or an actual completion wakes them.
+    // Keep an identical offer live across polls. New input or an actual
+    // completion will wake the game.
     std::optional<Event> input;
     if (r.pending != window)
       input = Event { Kind::tick, {}, window };

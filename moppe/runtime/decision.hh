@@ -23,11 +23,13 @@ namespace moppe::runtime {
     using Rule = nxtrt::bthread<Event>;
     using Point = nxtrt::sync_spec<Event>;
 
-    explicit Decision (Game rules)
+    explicit Decision (Game rules, typename Game::observer observe = {})
         : m_process (m_tasks.ref (),
-                     [this, rules = std::move (rules)] () mutable {
+                     [this,
+                      rules = std::move (rules),
+                      observe = std::move (observe)] () mutable {
                        rules.add (turns ());
-                       return rules.run ();
+                       return rules.run (std::move (observe));
                      }) {}
 
     // The sets are data: an election reads which alternative an event
@@ -59,7 +61,7 @@ namespace moppe::runtime {
   private:
     Rule turns () {
       for (;;) {
-        co_yield Point { .exec = m_input.receive () };
+        co_yield Point { .input = &m_input };
         auto event = co_yield Point { .wait = nxtrt::alternative<Action> };
         m_answer = std::get<Action> (std::move (event));
       }
@@ -67,7 +69,7 @@ namespace moppe::runtime {
 
     nxtrt::inbox<Event> m_input;
     std::optional<Action> m_answer;
-    // The game, the pending receive and room for synchronous helpers.
+    // The game and room for rules that start helpers.
     // B-threads themselves never occupy deck task slots.
     nxtrt::static_deck_task_storage<8> m_tasks;
     Process m_process;
