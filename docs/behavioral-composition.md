@@ -138,7 +138,10 @@ the safe headway. Limits on a continuous quantity already compose
 perfectly with `min`. Turning "no faster than 3.1 m/s" into events means
 inventing a discrete alphabet of speeds, and that is worse than the
 arithmetic. The survey found the same for the wildlife crossing, where
-the lowest safe speed wins by calculation.
+the lowest safe speed wins by calculation. Events can do numeric
+control, and the quadrotor described further down shows how, at a
+thousand events per sample. For one limit on one quantity it is not
+worth it.
 
 ## The sauna already talks in promises and refusals
 
@@ -202,7 +205,9 @@ keeper protocol (numbered wishes, receipts, prediction rebased on each
 checkpoint, takeover after twice the patience) exists because one
 authority must decide, and an election on each laptop would decide
 twice. Rules would run at the keeper, where wishes are accepted today,
-with the protocol around them unchanged. And the sauna's film
+with the protocol around them unchanged. The founders of the paradigm
+reached the same split in 2011, as a later section shows. And the
+sauna's film
 script, a `Beat` enum of 21 values where each cue waits on the last,
 has no second party. It is a sequence, and it sits in the checkpoint as
 one byte. That byte is the subject of the persistence section below.
@@ -242,8 +247,11 @@ trail (`collect` 1) and the walker (`stride` 1). Everywhere else
 registration order is the policy, and the play director's comments say
 so.
 
-Against the literature, NXT's selection is the original BPJ scheme
-(priority per thread) plus what BPjs calls ordered events.
+Against the literature, NXT's selection is the original scheme of the
+Java and Erlang libraries (priority per thread, first eligible event)
+plus what BPjs calls ordered events. Its authors chose it for
+"simplicity and repeatability", which is Moppe's reason too. Their
+formal model also assumes a constant set of threads, as NXT does.
 
 | The literature has | NXT today |
 | --- | --- |
@@ -410,18 +418,102 @@ data. And a second language in the game is a standing cost that one
 postcard does not justify. The RFC's ordering holds: a table first,
 Wisp when a second story makes the table awkward.
 
+## The founders already split fast, slow and far apart
+
+One paper is about Moppe's exact situation: rules beside a clock, a
+control loop and a network. It is Harel, Marron, Wiener and Weiss,
+[Behavioral programming, decentralized control, and multiple time
+scales](https://doi.org/10.1145/2095050.2095079) (2011), read here in
+full.
+
+**A frame is a super-step.** External events enter only at the start of
+a cycle. The internal events inside it count as one instant, in order.
+A lowest-priority rule requests `idle`, which can win only when nothing
+else can, and that ends the cycle. For control loops the paper suggests
+padding every cycle to a constant length. A `Decision` turn is a
+super-step of one event. The paper's version lets many rules settle
+before the host looks again.
+
+**Rules on one time scale form a node.** Inside a node every rule
+synchronizes at every step. Between nodes there are only messages. A
+message cannot veto anything directly. It can make a rule inside the
+receiving node start blocking, and the paper calls that propagation "an
+important feature". It also accepts the lag. A busy node may fire a few
+more events before a message takes effect, like a person who says
+"please just let me finish sending this email".
+
+That is the sauna's design. Each machine is a node, the keeper is a
+node, a receipt is the message, and local prediction is the inertia. It
+also suggests where the 120 Hz physics substep belongs: in a faster
+node that takes targets from the rules and never joins their election.
+
+The paper's three examples are the three things this essay asks about.
+
+**A game.** A rocket falls toward a moving pad. The player nudges it
+sideways or fires a burst that holds it up for one tick. A dozen or so
+Erlang rules run beside a ticker, one per requirement. One requests
+`down` on every tick. One blocks `left` at the left wall. One allows a
+single sideways move per tick. One ends the game by blocking all
+movement. This is the burst, from the paper:
+
+```erlang
+go_up() ->
+  bp:bSync(#rwb{wait=[up]}),
+  bp:bSync(#rwb{wait=[tick]}),
+  bp:bSync(#rwb{wait=[tick],
+                block=[down]}),
+  go_up().
+```
+
+It has the tether rule's shape: wait for a cause, then forbid one thing
+until a release. The rule that falls and the rule that holds know
+nothing of each other.
+
+**Real-time control.** A quadrotor is stabilized by two nodes, tested in
+a Simulink model of the aircraft. The slow node runs an ordinary PID
+loop per axis, about ten events per sample. The fast node turns the four
+wanted forces into rotor speeds with about a thousand small events per
+sample. Each force has a rule that requests steps toward its target and
+blocks steps away once it is past a slack. The authors compare it to
+mixing sound by small adjustments "without attempting to solve
+mathematical equations".
+
+This qualifies what was said above about `give_way`. Numeric control by
+events works when several goals compete for coupled actuators and no
+single `min` exists. It is not cheap. A thousand elections at NXT's
+measured 0.8 µs is 0.8 ms, about a tenth of a 120 Hz substep. The
+paper's own future work is to turn continuous readings into discrete
+categories first, which is the survey's advice for the walker.
+
+**Wayfinding.** Vehicles head for a goal with one rule per compass
+direction. An advisor node counts vehicles past a line and sends a
+warning. A rule in the vehicle then blocks `north` for ten ticks, for
+whichever rule asks, "current or future". That is the closed bridge and
+the full ferry, with the lag stated openly.
+
+The paper is also frank about limits that NXT shares or answers:
+
+- A rule that never reaches its next sync point stalls its node. The
+  paper calls that "an application bug just like any other bug" and
+  suggests timers. NXT's `exec` is a better answer: a rule can wait on
+  slow work without holding up the election.
+- Deadlock, where every request is blocked, is caught by a designated
+  low-priority event. NXT has no such convention and sleeps instead.
+- Rules should share nothing and keep their own state by listening. The
+  lander's referee tracks the whole board from movement events alone.
+  A `Decision` does this by broadcasting facts. The long-lived games
+  also read host state through captured references, so they could not
+  be replayed or model-checked from a trace.
+
 ## Nobody seems to have built a game engine on this
 
 Behavioral programming comes from Harel, Marron and Weiss, growing out
 of live sequence charts. Their
 [2012 overview](https://cacm.acm.org/research/behavioral-programming/)
-leaves event selection open on purpose: random in the first play
-engine, priority order in the Java library, lookahead by model checking
-or planning, and learning. It calls the paradigm young and relates it
-to Brooks's subsumption architecture, where higher layers suppress
-lower ones. One of its examples is real-time control: a quadrotor
-stabilized by one b-thread per force, each requesting and blocking
-rotor speed changes.
+leaves event selection open on purpose: a fixed priority order in the
+first libraries, then lookahead by model checking or planning, and
+learning. It calls the paradigm young and relates it to Brooks's
+subsumption architecture, where higher layers suppress lower ones.
 
 What followed, as far as this search found:
 
@@ -437,10 +529,6 @@ What followed, as far as this search found:
 - [Scaling-up BP](https://doi.org/10.1145/2687357.2687359) adds
   timeouts, program-specific strategies and threads created from
   templates.
-- [Multiple time scales](https://doi.org/10.1145/2095050.2095079)
-  treats components too fast or too far apart to synchronize. They
-  cannot block each other and coordinate another way. That is the
-  sauna's keeper and the 120 Hz substep, described in 2011.
 - [Liveness](https://doi.org/10.1007/s00766-025-00439-4) adds a
   must-finish mark, executed through Büchi automata or a decision
   process solved by reinforcement learning.
@@ -449,13 +537,14 @@ What followed, as far as this search found:
   event, precisely because numeric control such as a drone's turn rate
   does not fit a finite alphabet. That is the `give_way` problem.
 
-For games, the search found tic-tac-toe (the standard teaching example),
-a RoboCup-style player and a
+For games, there is the rocket lander above, tic-tac-toe (the standard
+teaching example), a RoboCup-style player and a
 [leader and follower rover](https://ceur-ws.org/Vol-2245/mdetools_paper_8.pdf)
 in BPjs, and
 [satellite software](https://cris.bgu.ac.il/en/publications/a-scenario-based-on-board-software-and-testing-environment-for-sa-2).
-It found no game engine and no shipped game organized around request,
-wait and block. That is a negative result from one search, not proof.
+The search found no game engine and no shipped game organized around
+request, wait and block. That is a negative result from one search, not
+proof, and the search had already missed the lander once.
 
 The nearest neighbor is Céu. Sant'Anna
 [rewrote the game logic of Pingus](https://fsantanna.github.io/pingus)
@@ -499,6 +588,6 @@ every non-default priority in Moppe and Flight was listed by search.
 were read from host call to effect; the counts above come from searches
 at `cd589066`. The Wisp claims come from its guide and from a search of
 `nxt/src/wisp` and the demos for any game binding. The prior art was
-read from the linked pages, mostly abstracts and the BPjs and CACM
-texts in full. Nothing was run, no game code changed, and none of the
-illustrative rules has been compiled.
+read from the linked pages, mostly abstracts. The BPjs, CACM and
+multiple time scales texts were read in full. Nothing was run, no game
+code changed, and none of the illustrative rules has been compiled.
