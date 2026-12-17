@@ -386,6 +386,8 @@ build, test, and change the code; read this when working on a feature.
   cod in the sea. A fish fries in the pan before the mushrooms (two of
   them beside it) and mends more. `MOPPE_WALK=fish` (`tools/record
   OUT.mp4 fish`) starts on the nearest bank, lands two, and fries one.
+  Use `MOPPE_WALK_CAMERA=cast` to look over the shoulder and follow the
+  first cast from hand to water. The release is about two seconds in.
   From the boat too: at the helm of one that only floats (no throttle,
   hardly moving through the water), `E` casts the way the view looks,
   over the bow or a side but not back over the long-tail; the seated

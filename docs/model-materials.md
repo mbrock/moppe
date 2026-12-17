@@ -33,6 +33,10 @@ take with `MOPPE_WEATHER=rain` after `--start 26`. For a moving sun,
 run the same take with `MOPPE_DAY=48`. See the [camera and brightness
 checks](reels.md#checking-for-camera-shake) and [body studies](animation.md).
 
+For a phone, pass `--size 864x1536`. Narrow layouts open the vertical
+angle on these close lenses to preserve room for a turn or a shift of
+weight. The eye, focus distance and timing stay on the original path.
+
 For finger contact, lock the lens on the strap. The hand should meet the
 webbing, curl round it and release. Step through the moment the thumb
 presses the leather, about 3.3 seconds into this extract.

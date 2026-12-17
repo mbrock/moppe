@@ -1383,6 +1383,8 @@ namespace moppe {
       if (const auto depth = m_capture_camera.portrait_distance ();
           depth && !cinematic && input.capture_field_of_view &&
           *input.capture_field_of_view <= 26.f * u::deg) {
+        input.capture_field_of_view = CaptureCameras::portrait_lens (
+          *input.capture_field_of_view, input.aspect);
         // The far blur starts at 1.85 times focus. Keep both the
         // projecting bill and the bag inside the sharp interval.
         input.override_depth_of_field = FrameDepthOfField {

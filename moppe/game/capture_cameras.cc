@@ -179,6 +179,19 @@ namespace moppe::game {
     camera.place_about (mid, at, at + along (gaze, 10.0f * u::m));
   }
 
+  degrees_t CaptureCameras::portrait_lens (degrees_t lens,
+                                           aspect_ratio_t aspect) {
+    // Reserve room on both sides for a turn, a transfer of weight or
+    // the brim crossing the cheek. Change the angle once per layout,
+    // never chase a moving joint or change the focus pull.
+    constexpr auto safe = 1.16f * aspect_ratio[one];
+    if (aspect >= safe)
+      return lens;
+    const auto width = libm::tan (.5f * lens) * safe.numerical_value_in (one);
+    return 2.f * libm::atan2 (width,
+                              std::max (.25f, aspect.numerical_value_in (one)));
+  }
+
   void CaptureCameras::walk_side (GameSession& session,
                                   const WorldGround& ground,
                                   seconds_t interval) {
@@ -193,7 +206,7 @@ namespace moppe::game {
                        view == "silhouette" || view == "bust";
     const bool study = close || view == "profile" || view == "quarter" ||
                        view == "face" || view == "tripod" || view == "stance";
-    if ((!study && view != "side" && view != "blades") ||
+    if ((!study && view != "side" && view != "blades" && view != "cast") ||
         session.logic ().m_doing != Doing::on_foot ())
       return;
     const Walker& walker = session.walker ();
@@ -209,6 +222,16 @@ namespace moppe::game {
     const auto track = [&] (displacement_t target, displacement_t from) {
       session.camera ().place_about (walker.position (), target + from, target);
     };
+    if (view == "cast") {
+      // Look past the casting shoulder, leaving room for the line
+      // and the float in the same frame, including on a phone.
+      track (displacement (meters_t {}, 1.11f * u::m, meters_t {}) +
+               along (heading, .75f * u::m),
+             along (right, 1.96f * u::m) - along (heading, 3.51f * u::m) +
+               displacement (meters_t {}, .76f * u::m, meters_t {}));
+      film_fov = 36.5f * u::deg;
+      return;
+    }
     if (materials && !walker.swimming ()) {
       if (view == "strap") {
         // Hold the frame on the webbing through the reach and release.

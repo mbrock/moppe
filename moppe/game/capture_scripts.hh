@@ -56,6 +56,8 @@ namespace moppe::game {
   // hammock, each taking over play's following camera where it applies.
   class CaptureCameras {
   public:
+    static degrees_t portrait_lens (degrees_t lens, aspect_ratio_t aspect);
+
     // After the session's step: places play's camera where one of the
     // views applies.
     void override_camera (GameSession& session,

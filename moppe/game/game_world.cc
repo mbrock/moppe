@@ -312,7 +312,8 @@ namespace moppe {
               name == "tripod" || name == "bust" || name == "portrait" ||
               name == "silhouette" || name == "head-on" ||
               name == "materials" || name == "pack" || name == "tailoring" ||
-              name == "stance")
+              name == "stance" || name == "pullback" || name == "strap" ||
+              name == "cast")
             logic ().m_cam_mode = CAM_CHASE;
           else if (name == "front")
             logic ().m_cam_mode = CAM_FRONT;

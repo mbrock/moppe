@@ -60,6 +60,20 @@ namespace boarding_checks {
   }
 }
 
+MOPPE_TEST (a_portrait_take_keeps_its_subject_width_on_a_phone) {
+  for (const degrees_t lens : { 9.f * u::deg, 10.6f * u::deg, 26.f * u::deg }) {
+    const auto wide = game::CaptureCameras::portrait_lens (
+      lens, (16.f / 9.f) * aspect_ratio[one]);
+    MOPPE_CHECK (wide == lens);
+    for (const float ratio : { .47f, 9.f / 16.f, .75f, 1.f, 1.16f }) {
+      const auto tall =
+        game::CaptureCameras::portrait_lens (lens, ratio * aspect_ratio[one]);
+      MOPPE_CHECK_NEAR (
+        libm::tan (tall / 2.f) * ratio, libm::tan (lens / 2.f) * 1.16f, 1e-5f);
+    }
+  }
+}
+
 MOPPE_TEST (boarding_steps_on_the_peg_and_swings_over_the_saddle) {
   using namespace game;
   VehiclePose bike;
