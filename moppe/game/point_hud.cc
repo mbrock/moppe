@@ -672,9 +672,12 @@ namespace moppe::game {
       }
     }
     const auto tip = held && hit;
-    const auto confirmed =
-      !p.path.empty () && !p.search.pending () &&
-      (!tip || gap (p.path.front (), hit->at) < 2.f * u::m);
+    const auto goal = p.search.pending () && p.target ? &p.target->at
+                      : p.path.empty ()               ? nullptr
+                      : p.onward                      ? &p.target->at
+                                                      : &p.path.front ();
+    const auto confirmed = !p.path.empty () && !p.search.pending () &&
+                           (!tip || gap (*goal, hit->at) < 2.f * u::m);
     if ((riding || held) &&
         (!p.path.empty () || (tip && p.search.pending ()))) {
       // The moving dots reveal the first bend of the planned route, so
@@ -685,13 +688,16 @@ namespace moppe::game {
       meters_t carry = (.8f + scalar_value (phase)) * u::m;
       // The last segment follows the live tip. A thin pale string
       // denotes a provisional direction while the sweep is being tested.
-      const auto end = tip ? hit->at : p.path.front ();
+      const auto end = tip && !confirmed ? hit->at : p.path.front ();
       const auto rest = footing (end) + .3f * u::m;
       for (auto i = std::max<std::size_t> (1, p.path.size ()); i > 0; --i) {
         const auto to = plan (i == 1 ? end : p.path[i - 1]);
         const bool testing = i == 1 && tip && !confirmed;
         const auto v = to - from;
-        const auto length_on_ground = length (v);
+        // A provisional string to the horizon would draw thousands of
+        // overlapping dots. Only show the part inside the local search.
+        const auto length_on_ground =
+          std::min (length (v), LocalRoute::local_range);
         if (length_on_ground < .01f * u::m)
           continue;
         const auto direction = direction_of (v);
@@ -742,22 +748,28 @@ namespace moppe::game {
         from = to;
       }
     }
+    // A world-sized ring disappears on a distant hillside. Keep the
+    // cursor and destination legible there, even between local legs.
+    const auto mark_radius = [&] (position_t at, meters_t radius) {
+      const auto range = (at - camera.position).magnitude ();
+      return std::max (radius, scalar_value (6.f * u::pt / lens.focal) * range);
+    };
     if (held && hit) {
       // Keep the handle under the cursor between route updates. Pale
       // means the ground is still being checked or cannot be reached.
-      ring (hit->at, footing (hit->at), confirmed);
+      ring (hit->at, mark_radius (hit->at, footing (hit->at)), confirmed);
       pin (hit->at, confirmed);
-    } else if (p.search.pending () && p.target) {
-      ring (p.target->at, .36f * u::m, false);
-    } else if (!p.path.empty ()) {
-      ring (p.path.front (),
-            riding ? footing (p.path.front ()) : (p.fast ? .64f : .46f) * u::m,
-            true);
+    } else if (goal && p.search.pending ()) {
+      ring (*goal, mark_radius (*goal, .36f * u::m), false);
+    } else if (goal) {
+      const auto size =
+        riding ? footing (*goal) : (p.fast ? .64f : .46f) * u::m;
+      ring (*goal, mark_radius (*goal, size), true);
       constexpr auto pulse = .38f * u::s;
       const auto age = p.age - p.last_click;
       if (age < pulse) {
         const auto t = scalar_value (age / pulse);
-        ring (p.path.front (),
+        ring (*goal,
               .2f * u::m + age * (2.8f * u::m / u::s),
               true,
               false,
@@ -871,9 +883,6 @@ namespace moppe::game {
       } else {
         // The confirmed mark is often under a stationary mouse after a
         // click. Let that single ring carry the arrival pulse.
-        const auto goal = p.target && p.search.pending () ? &p.target->at
-                          : !p.path.empty ()              ? &p.path.front ()
-                                                          : nullptr;
         const auto target = goal ? lens.project (*goal) : std::nullopt;
         const auto range =
           quantity_cast<isq::displacement> (hit->at - camera.position)
@@ -889,7 +898,11 @@ namespace moppe::game {
                                                     target->second - p.y)))
                  : 1.f;
         if (fade > .01f)
-          ring (hit->at, radius, false, room.under_roof, fade * opacity[one]);
+          ring (hit->at,
+                mark_radius (hit->at, radius),
+                false,
+                room.under_roof,
+                fade * opacity[one]);
       }
     }
     if (!curves.empty ())

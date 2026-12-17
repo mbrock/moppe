@@ -587,6 +587,24 @@ MOPPE_TEST (detours_share_work_between_ticks_and_every_chord_is_clear) {
   }
   MOPPE_CHECK (length (plan (from) - plan (end)) < .25f * u::m);
 
+  // The same rock on a longer trip. Follow each checked leg before
+  // refreshing the local grid, never shortcutting to the distant pin.
+  const auto far = surface (place (143, 5));
+  from = origin;
+  for (int leg = 0; leg < 4 && length (plan (far) - plan (from)) > .25f * u::m;
+       ++leg) {
+    search.begin (from, far, radius, .24f * u::m);
+    while (search.pending ())
+      if (auto route = search.advance (surface, clear)) {
+        MOPPE_CHECK (!route->empty ());
+        for (auto it = route->rbegin (); it != route->rend (); ++it) {
+          MOPPE_CHECK (clear (from, *it, radius));
+          from = *it;
+        }
+      }
+  }
+  MOPPE_CHECK (length (plan (from) - plan (far)) < .25f * u::m);
+
   // Interrupted work cannot publish an obsolete route after a new click.
   search.begin (origin, end, radius, .24f * u::m);
   MOPPE_CHECK (!search.advance (surface, clear));

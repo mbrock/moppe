@@ -226,9 +226,10 @@ build, test, and change the code; read this when working on a feature.
   and pin. Use the arrow keys, scroll wheel or stick to browse. WASD
   takes over. The rider gives way to buses, other players and animals
   crossing the trail. When the lane clears, the rider resumes the route.
-  Picks reach 55 m from the camera. Detours use local collision and
-  terrain samples, so a tight turn, a bog or a steep slope may still
-  need manual steering. See [Adventure view](adventure.md).
+  Click visible ground all the way to the horizon. The hiker or rider
+  plans each leg as the ground comes into range. A wide bog, a tight
+  turn or a steep slope may still need an intermediate click.
+  See [Adventure view](adventure.md).
   `tools/record OUT.mp4 scan` starts in `MOPPE_POINT=1`, taps Q, sweeps
   across the bike, corrects the aim and clicks to walk. `--control`
   replaces that gesture. See [WebGPU capture](web.md#matching-native-captures)

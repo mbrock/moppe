@@ -18,6 +18,11 @@ namespace moppe::game {
   public:
     using Path = std::vector<position_t>;
 
+    // Leave room for detours inside the 64 m grid and the rider's
+    // nearby guardrails. Refresh both before following the next leg.
+    static constexpr auto local_range = 56.f * u::m;
+    static constexpr auto leg = 40.f * u::m;
+
     bool pending () const {
       return !m_open.empty () || !m_chain.empty ();
     }
@@ -35,6 +40,8 @@ namespace moppe::game {
       cancel ();
       m_origin = start;
       m_end = end;
+      const auto distance = length (plan (end) - plan (start));
+      m_remaining = distance > local_range ? distance - leg : meters_t {};
       m_radius = radius;
       m_reach = reach;
       m_steps = 0;
@@ -63,9 +70,12 @@ namespace moppe::game {
         ++i;
         const auto here = current.at;
         const auto remaining = length (plan (here) - plan (m_end));
-        if (remaining <= m_reach ||
+        // Aim at the real destination, not a fixed intermediate point
+        // that might lie inside a rock or in the middle of a river.
+        const bool onward = remaining <= m_remaining;
+        if (onward || remaining <= m_reach ||
             (remaining <= cell && clear (here, m_end, m_radius))) {
-          if (remaining > m_reach)
+          if (!onward && remaining > m_reach)
             m_chain.push_back (m_end);
           for (int j = id; j >= 0; j = m_nodes[j].parent)
             m_chain.push_back (m_nodes[j].at);
@@ -154,7 +164,7 @@ namespace moppe::game {
     unsigned m_epoch = 0;
     int m_steps = 0;
     position_t m_origin {}, m_end {};
-    meters_t m_radius {}, m_reach {};
+    meters_t m_radius {}, m_reach {}, m_remaining {};
     Path m_chain, m_path;
     std::size_t m_from = 0, m_safe = 0, m_far = 0;
   };

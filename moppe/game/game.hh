@@ -550,6 +550,7 @@ namespace moppe {
         bool fast = false;
         std::optional<PointTarget> target;
         LocalRoute::Path path;
+        bool onward = false;
         LocalRoute search;
         RideBarriers walls;
         Doing mode = Doing::on_foot ();

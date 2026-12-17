@@ -12,7 +12,7 @@
 namespace moppe::game {
   namespace pointing_detail {
     constexpr auto focus_time = .395f * u::s;
-    constexpr auto horizon = 55.f * u::m;
+    constexpr auto interaction_range = 55.f * u::m;
 
     meters_t gap (position_t a, position_t b) {
       return length (plan (a) - plan (b));
@@ -297,8 +297,7 @@ namespace moppe::game {
     const auto ray = lens.ray (m_point.x, m_point.y);
     const auto ground = world_ground ();
     std::optional<PointTarget> hit;
-    auto depth = horizon;
-    constexpr auto stride = .4f * u::m;
+    auto depth = interaction_range;
     const auto probe = [&] (meters_t d) {
       return offset (eye, along (ray, d));
     };
@@ -318,7 +317,7 @@ namespace moppe::game {
       if (down <= .001f)
         return {};
       const auto t = (y_of (eye) - level) / down;
-      if (t <= meters_t {} || t > horizon)
+      if (t <= meters_t {} || t > interaction_range)
         return {};
       if (!m_point.pull.dragging)
         if (auto fixture = sauna_target (eye, ray, t))
@@ -345,23 +344,35 @@ namespace moppe::game {
                                    ground.still_water (xz)) *
                                    u::m;
     };
-    for (auto d = stride; d <= horizon; d += stride) {
-      if (!below (d))
+    // Keep the close spacing at the player's feet. Farther out, sample
+    // at roughly a pixel's footprint, all the way to the clip plane.
+    const auto far = lens.camera.far_plane /
+                     dot (direction_value (ray), direction_value (lens.ahead));
+    constexpr auto near_step = .4f * u::m;
+    constexpr auto far_step = 8.f * u::m;
+    for (meters_t lo {}; lo < far;) {
+      const auto step =
+        std::clamp (lo / points_value (lens.focal), near_step, far_step);
+      auto hi = std::min (lo + step, far);
+      if (!below (hi)) {
+        lo = hi;
         continue;
-      auto lo = d - stride;
-      depth = d;
-      for (int i = 0; i < 8; ++i) {
-        const auto mid = (lo + depth) * .5f;
-        (below (mid) ? depth : lo) = mid;
       }
-      hit = PointTarget { probe (depth), {} };
+      for (int i = 0; i < 8; ++i) {
+        const auto mid = (lo + hi) * .5f;
+        (below (mid) ? hi : lo) = mid;
+      }
+      hit = PointTarget { probe (hi), {} };
+      // Distant ground mustn't enlarge object hit boxes or tree queries.
+      depth = std::min (hi, interaction_range);
       break;
     }
     if (m_point.pull.dragging) {
       // The gesture already belongs to locomotion. A passing tree,
       // sign, fishing spot or rider cannot claim the release.
       if (!hit)
-        hit = PointTarget { ground.on_ground (plan (probe (horizon))), {} };
+        hit = PointTarget { ground.on_ground (plan (probe (interaction_range))),
+                            {} };
       return hit;
     }
     if (foot && m_places.sauna) {
@@ -525,7 +536,8 @@ namespace moppe::game {
       instant (line.bobber, .43f * u::m, Affordance::Verb::tend_line);
     if (hit && hit->in_hand)
       return hit;
-    if (camp.hung && gap (eye, hammock_middle (camp.hammock)) < horizon) {
+    if (camp.hung &&
+        gap (eye, hammock_middle (camp.hammock)) < interaction_range) {
       // Pick the actual sagging cloth, including the gathers at a
       // long span's ends. A flat line through the middle misses both.
       const auto bed = hammock_outline (camp.hammock);
@@ -580,7 +592,7 @@ namespace moppe::game {
          std::holds_alternative<HungBed> (*hit->item) ||
          std::holds_alternative<CookingPan> (*hit->item)))
       return hit;
-    for (auto i : m_mushrooms.within (eye, horizon))
+    for (auto i : m_mushrooms.within (eye, interaction_range))
       offer ({ offset (m_mushrooms.base_near (i, eye),
                        displacement (Vec3 (0, .14f, 0))),
                Specimen { i, m_mushrooms.site (i).kind } },
@@ -1159,6 +1171,7 @@ namespace moppe::game {
                          : .65f * u::m;
     MOPPE_PROFILE_ZONE ("point.route");
     const auto ground = world_ground ();
+    p.onward = false;
     if (foot && logic ().m_sauna.under_roof && !action) {
       // The ray has already resolved the accessible floor. Sending a
       // loft click through the terrain planner would drop it 2.46 m.
@@ -1192,10 +1205,17 @@ namespace moppe::game {
     const auto end = bank ? *bank : ground.on_ground (plan (p.target->at));
     p.search.cancel ();
     p.braking = false;
-    if (pointing_detail::gap (start, end) <= reach ||
-        ((foot || p.walls.clear (plan (start), plan (end), radius)) &&
-         pointing_detail::clear (ground, start, end, radius))) {
-      p.path.assign (1, end);
+    const auto delta = plan (end) - plan (start);
+    const auto distance = length (delta);
+    p.onward = distance > LocalRoute::local_range;
+    const auto next =
+      p.onward ? ground.on_ground (
+                   plan (start) + along (direction_of (delta), LocalRoute::leg))
+               : end;
+    if (distance <= reach ||
+        ((foot || p.walls.clear (plan (start), plan (next), radius)) &&
+         pointing_detail::clear (ground, start, next, radius))) {
+      p.path.assign (1, next);
     } else {
       // Keep following the last viable chord during a short replan.
       // A sharp sweep must not keep pulling toward a stale destination.
@@ -1362,6 +1382,11 @@ namespace moppe::game {
       p.braking = false;
       pull_target (false);
     }
+    // Roll the window forward before either follower brakes for a pin.
+    constexpr auto handoff = 6.f * u::m;
+    if (p.onward && !p.search.pending () && p.path.size () == 1 &&
+        gap (here, p.path.back ()) < handoff)
+      point_route ();
     if (p.search.pending ())
       advance_route ();
     if (!foot && examining && p.mode == logic ().m_doing)
@@ -1391,7 +1416,7 @@ namespace moppe::game {
       p.path.clear ();
       return;
     }
-    const bool last = p.path.size () == 1;
+    const bool last = p.path.size () == 1 && !p.onward;
     const auto& action = p.target->item;
     const auto bank = last && action ? stand_at_bank (*action) : std::nullopt;
     const bool ready = bank && dist <= .32f * u::m;
@@ -1766,7 +1791,8 @@ namespace moppe::game {
     RideAim aim { .angle = angle,
                   .range = distance,
                   .cruise = last ? pace : std::min (pace, 5.2f * u::m / u::s),
-                  .stopping = last && !p.road && !p.pull.dragging };
+                  .stopping =
+                    last && !p.onward && !p.road && !p.pull.dragging };
     // Never switch into reverse while a hand is pulling the tether.
     if (!p.pull.held) {
       const bool joining = last && p.road && !p.road->beside;

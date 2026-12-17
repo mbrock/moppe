@@ -156,8 +156,11 @@ once stopped to get out on a clear side.
 * A short sweep checks the ground, water and resident collision shapes.
   When it fails, `LocalRoute` can spend 16 expansions or six shortcut
   checks per tick. New input can retire this work. A result is a short
-  stack of chords with the next bend on top. Difficult ground may
-  require a closer click. The pick ray reaches 55 m. The string can
+  stack of chords with the next bend on top. Ground picks reach the
+  camera's far plane. Beyond 56 m, the hiker or rider plans 40 m of
+  progress at a time, refreshing nearby obstacles and rails before
+  reaching the end of each leg. A detour too wide for the local search
+  may need an intermediate click. The string can
   extend in pale dots to a live, provisional pin while a detour is
   pending. The checked line is gold. Pull controls pace even through
   a series of short bends.
