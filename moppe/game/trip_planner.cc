@@ -73,14 +73,18 @@ namespace moppe::game {
     auto vehicle = driven_machine (mode);
     if (vehicle && machine_kind (*vehicle).medium != Medium::land)
       vehicle.reset ();
-    // The local path begins at camp. A pin from the other side of the
-    // world remains a pin until we are back within a short walk of it.
-    if (path && (mode != Doing::on_foot () || !path->walkable () ||
-                 length (terrain::torus_offset (*pin, path->place, period)) >
-                   .1f * u::m ||
-                 length (terrain::torus_offset (
-                   here, path->line.points.front (), period)) > 24.f * u::m))
-      path.reset ();
+    // Offer a walk around the sign or beside the trail. Someone who
+    // paused to pick berries can rejoin it from the map.
+    if (path) {
+      const auto entry = path->join_trail (here, period);
+      if (!entry || mode != Doing::on_foot () ||
+          length (terrain::torus_offset (*pin, path->place, period)) >
+            .1f * u::m ||
+          (entry->miss > 6.f * u::m &&
+           length (terrain::torus_offset (
+             here, path->line.points.front (), period)) > 24.f * u::m))
+        path.reset ();
+    }
     const auto old = current ();
     if (old && old->at == *pin && old->name == *name &&
         old->vehicle == vehicle && old->walk == path &&

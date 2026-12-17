@@ -560,6 +560,12 @@ MOPPE_TEST (the_camp_fingerpost_and_map_offer_the_same_walk) {
   MOPPE_CHECK (!update (Doing::driving (Machine::bike), camp)->walk);
   MOPPE_CHECK (!trip.reply (seen, Answer::walk));
   MOPPE_CHECK (!update (foot, plan_position (300, 240))->walk);
+  const auto beside = plan_position (11, 52);
+  const auto entry = route->join_trail (beside, period);
+  MOPPE_CHECK (entry && entry->next == 2 && entry->miss == 1.f * u::m &&
+               entry->ahead == plan_position (10, 56));
+  MOPPE_CHECK (update (foot, beside)->walk == route);
+  MOPPE_CHECK (!update (foot, plan_position (20, 52))->walk);
   MOPPE_CHECK (trip.reply (update (foot, camp), Answer::walk));
   signs.plan ({}, period);
   MOPPE_CHECK (!signs.path_to (destination, period));

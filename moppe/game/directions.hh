@@ -66,6 +66,15 @@ namespace moppe::game {
              line.points.size () >= 2 && !abandoned && !broken;
     }
 
+    struct TrailEntry {
+      plan_displacement_t shift;
+      plan_position_t ahead;
+      std::size_t next;
+      meters_t miss;
+    };
+    std::optional<TrailEntry> join_trail (plan_position_t here,
+                                          plan_extent_t period) const;
+
     bool finishes_on_foot () const {
       return walk > 30.f * u::m;
     }

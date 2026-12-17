@@ -259,22 +259,30 @@ namespace moppe::game {
       center = *m_center;
       span = m_span;
     }
-    if (board && !board->line.points.empty ()) {
-      const auto& line = board->line.points;
-      auto box = board->bounds ();
+    // At village scale a 50 m path can hide entirely beneath the
+    // player and the pin. Fit it like a posted road until a hand takes
+    // over the map, keeping the on-foot view free to pan and zoom.
+    const auto walk = f.expanded && draft && !m_center ? draft->walk : nullptr;
+    const auto& preview = board ? board : walk;
+    if (preview && !preview->line.points.empty ()) {
+      const auto& line = preview->line.points;
+      auto box = preview->bounds ();
       box.include (terrain::nearest_image (f.here, line.front (), period));
-      box.include (terrain::nearest_image (board->place, line.back (), period));
+      box.include (
+        terrain::nearest_image (preview->place, line.back (), period));
       const auto aspect = scalar_value (m_glass.width () / m_glass.height ());
       const auto target = box.middle ();
-      span = std::max ({ 215.f * u::m,
+      span = std::max ({ board ? 215.f * u::m : 145.f * u::m,
                          1.28f * (box.right - box.left),
                          1.42f * aspect * (box.bottom - box.top) });
       // Open on the junction, then fit the chosen road. Interpolate
       // scale in octaves, so a change from 300 m to 15 km stays legible.
-      const auto before = had_board ? m_view.center : f.here;
+      const bool moving =
+        had_board || (!board && !starting && m_view.span_x > meters_t {});
+      const auto before = moving ? m_view.center : f.here;
       const auto distance = terrain::torus_offset (before, target, period);
       center = before + distance * ease;
-      const auto start = had_board ? m_view.span_x : ordinary;
+      const auto start = moving ? m_view.span_x : ordinary;
       span = start * std::pow (scalar_value (span / start), ease);
     }
     span = std::clamp (span, std::min (limit, smallest_span), limit);

@@ -302,9 +302,10 @@ build, test, and change the code; read this when working on a feature.
   (on Dvorak, `,` `A` `O` `E`, `.`, and `U`); the other letters go by
   what they type.
 - Wood-fired sauna (`moppe/game/sauna*.cc`). Look for the wooden **Bastu**
-  sign beside the bike at camp. Click it and choose **Walk to Sauna**, or
-  press `M` near camp and select **Sauna** on the map. The trail leads to
-  the open end of the porch. Walk it yourself or take over with WASD.
+  sign beside the bike at camp. Click it and choose **Walk to Sauna**.
+  You can also press `M` near camp or along the path and select **Sauna**
+  to see the route. The trail leads to the open end of the porch. Walk it
+  yourself or take over with WASD.
   The planner looks for a reachable shore within 140 m of camp, allowing
   a walk of up to 165 m around the water. In a dry valley look for a
   woodland cabin. The travel wheel (`§` then `H`) still takes you there.

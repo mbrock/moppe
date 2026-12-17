@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 97.8,
       "files": 180,
-      "typed": 7726,
+      "typed": 7735,
       "raw_float": 60,
       "raw_vector": 111,
       "escapes": 3807
@@ -52,7 +52,7 @@
     "HUD & map": {
       "share": 91.7,
       "files": 20,
-      "typed": 1978,
+      "typed": 1979,
       "raw_float": 170,
       "raw_vector": 8,
       "escapes": 635
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 66.1,
       "files": 144,
-      "typed": 2264,
+      "typed": 2265,
       "raw_float": 907,
       "raw_vector": 254,
       "escapes": 2366

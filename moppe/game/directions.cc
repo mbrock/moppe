@@ -215,6 +215,35 @@ namespace moppe::game {
     return (finishes_on_foot () ? "Ride near " : "Ride to ") + name;
   }
 
+  std::optional<PostedRoute::TrailEntry>
+  PostedRoute::join_trail (plan_position_t here, plan_extent_t period) const {
+    if (!walkable ())
+      return {};
+    // Work in the walker's image even if a bend crosses the seam. Step
+    // onto the nearest stretch a few paces ahead, without going back to
+    // the sign or cutting a corner over the water.
+    const auto& points = line.points;
+    const auto shift =
+      terrain::nearest_image (points.front (), here, period) - points.front ();
+    std::optional<TrailEntry> entry;
+    for (std::size_t i = 1; i < points.size (); ++i) {
+      const auto a = points[i - 1] + shift;
+      const auto leg = points[i] - points[i - 1];
+      const auto span = length (leg);
+      if (span < .01f * u::m)
+        continue;
+      const auto t = std::clamp (
+        scalar_value (dot (here - a, leg) / dot (leg, leg)), 0.f, 1.f);
+      const auto miss = length (here - (a + leg * t));
+      if (entry && entry->miss <= miss)
+        continue;
+      const auto reach = std::min (span, span * t + 4.f * u::m);
+      entry =
+        TrailEntry { shift, a + along (direction_of (leg), reach), i, miss };
+    }
+    return entry;
+  }
+
   std::string PostedRoute::walk_label () const {
     return name.empty () ? "Walk here" : "Walk to " + name;
   }

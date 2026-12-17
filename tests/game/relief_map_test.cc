@@ -846,6 +846,37 @@ MOPPE_TEST (the_corner_chart_distinguishes_a_bearing_from_a_landing) {
   MOPPE_CHECK (nav.hit (x, y) == Navigator::Hit::ground);
 }
 
+MOPPE_TEST (map_navigator_frames_the_camp_path_until_the_walker_zooms) {
+  const game::Navigator::Frame frame {
+    .width = 844.f * u::pt,
+    .height = 390.f * u::pt,
+    .here = plan_position (9980, 620),
+    .dt = .1f * u::s,
+    .expanded = true,
+    .touch = true,
+  };
+  const auto lap = plan_extent (10000.f * u::m, 10000.f * u::m);
+  auto path = std::make_shared<game::PostedRoute> ();
+  path->place = plan_position (22, 645);
+  path->line.points = { frame.here, plan_position (10022, 645) };
+  path->line.kind = terrain::Road::Kind::Footpath;
+  path->trail = true;
+  game::Navigator nav;
+  MOPPE_CHECK (nav.frame (frame, lap));
+  nav.draft = std::make_shared<game::Destination> (
+    game::Destination { .at = path->place, .from = frame.here, .walk = path });
+  for (int i = 0; i < 16; ++i)
+    MOPPE_CHECK (nav.frame (frame, lap));
+  const auto a = nav.view ().project (frame.here);
+  const auto b = nav.view ().project (path->place);
+  MOPPE_CHECK (b.x > a.x + 45.f * u::pt && b.x < a.x + 130.f * u::pt);
+  const auto fit = nav.view ().span_x;
+  nav.scroll (nav.view ().screen_cx, nav.view ().screen_cy, -3.f);
+  for (int i = 0; i < 16; ++i)
+    MOPPE_CHECK (nav.frame (frame, lap));
+  MOPPE_CHECK (nav.view ().span_x > fit * 1.2f);
+}
+
 MOPPE_TEST (map_navigator_off_centre_zoom_turns_and_tilts_under_the_pointer) {
   game::Navigator nav;
   const game::Navigator::Frame frame {

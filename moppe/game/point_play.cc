@@ -1177,7 +1177,10 @@ namespace moppe::game {
   }
 
   void MoppeGame::walk_to (const PostedRoute& path) {
-    if (!path.walkable () || logic ().m_doing != Doing::on_foot ())
+    const auto world = world_ground ();
+    const auto entry =
+      path.join_trail (plan (session ().subject_position ()), world.period ());
+    if (!entry || logic ().m_doing != Doing::on_foot ())
       return;
     auto& p = m_point;
     p.cancel_route ();
@@ -1186,37 +1189,11 @@ namespace moppe::game {
     p.last_click = -1.f * u::s;
     logic ().m_cam_mode = CAM_CHASE;
     m_live_input.clear ();
-    const auto world = world_ground ();
     const auto& line = path.line.points;
-    const auto here = plan (session ().subject_position ());
-    const auto shift =
-      terrain::nearest_image (line.front (), here, world.period ()) -
-      line.front ();
-    // Join the nearest stretch a few steps ahead. This avoids doubling
-    // back to the bike when the post was read from further along the way.
-    auto nearest = std::numeric_limits<float>::max () * u::m;
-    auto join = line.front () + shift;
-    std::size_t next = 1;
-    for (std::size_t i = 1; i < line.size (); ++i) {
-      const auto a = line[i - 1] + shift;
-      const auto leg = line[i] - line[i - 1];
-      const auto span = length (leg);
-      if (span < .01f * u::m)
-        continue;
-      const auto t = std::clamp (
-        scalar_value (dot (here - a, leg) / dot (leg, leg)), 0.f, 1.f);
-      const auto distance = length (here - (a + leg * t));
-      if (distance < nearest) {
-        nearest = distance;
-        join = a + along (direction_of (leg),
-                          std::min (span, span * t + 4.f * u::m));
-        next = i;
-      }
-    }
-    for (std::size_t i = line.size (); i-- > next;)
-      if (length (line[i] + shift - join) > .4f * u::m)
-        p.bends.push_back (world.on_ground (line[i] + shift));
-    p.target = PointTarget { world.on_ground (join), {} };
+    for (std::size_t i = line.size (); i-- > entry->next;)
+      if (length (line[i] + entry->shift - entry->ahead) > .4f * u::m)
+        p.bends.push_back (world.on_ground (line[i] + entry->shift));
+    p.target = PointTarget { world.on_ground (entry->ahead), {} };
     p.look_ahead = true;
     point_route ();
   }
