@@ -2178,8 +2178,12 @@ namespace moppe::game {
       dl.clear ();
       dl.translate (safe_x, safe_y, 0);
       text.clear ();
-      navigator.atlas (
-        dl, text, map.names (*hud.font ()), *view, map.search.has_value ());
+      navigator.atlas (dl,
+                       text,
+                       map.names (*hud.font ()),
+                       *view,
+                       plan (w.session.subject_position ()),
+                       map.search.has_value ());
     }
   }
 

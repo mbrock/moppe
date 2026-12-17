@@ -564,7 +564,8 @@ MOPPE_TEST (visible_place_names_are_real_targets_even_across_a_seam) {
   MOPPE_CHECK (view.has_value ());
   page.sheet.draw_overlay (
     dl, text, page.regular.get (), marks, {}, "Atlas", w, h, {}, &nav.targets);
-  nav.atlas (dl, text, *page.regular, *view, false);
+  nav.atlas (
+    dl, text, *page.regular, *view, plan_position (79843, 40000), false);
   // Symbol and label only. A bus passing the same spot is not a
   // destination, and the frame may outlive the string behind Mark.
   MOPPE_CHECK (nav.targets.visible.size () == 2);
@@ -844,6 +845,43 @@ MOPPE_TEST (the_corner_chart_distinguishes_a_bearing_from_a_landing) {
   sheet.clear_waypoint ();
   paint ();
   MOPPE_CHECK (nav.hit (x, y) == Navigator::Hit::ground);
+}
+
+MOPPE_TEST (the_sauna_stays_tappable_beside_the_walker_on_a_phone) {
+  LetteringSheet page;
+  using Mark = game::MapSheet::Mark;
+  const game::Navigator::Frame frame {
+    .width = 844.f * u::pt,
+    .height = 390.f * u::pt,
+    .here = plan_position (9980, 620),
+    .dt = .1f * u::s,
+    .expanded = true,
+    .touch = true,
+  };
+  game::Navigator nav;
+  const auto lap = plan_extent (10000.f * u::m, 10000.f * u::m);
+  MOPPE_CHECK (nav.frame (frame, lap));
+  const auto player = nav.view ().project (frame.here);
+  for (const auto& [hut, expected] :
+       { std::pair { Vec3 (10, 0, 600), plan_position (10010, 600) },
+         std::pair { Vec3 (9980, 0, 674), plan_position (9980, 674) } }) {
+    const Mark marks[] = { { .kind = Mark::Kind::Sauna,
+                             .position = terrain::torus_position (hut),
+                             .name = "Sauna" } };
+    render::DrawList dl;
+    render::TextList text;
+    nav.overlay (dl, text, *page.regular, page.sheet, frame, marks);
+    MOPPE_CHECK (nav.targets.visible.size () == 1);
+    MOPPE_CHECK (!nav.targets.find (player.x, player.y));
+    const auto& box = nav.targets.visible.front ().box;
+    MOPPE_CHECK (box[3] - box[1] >= 41.f * u::pt);
+    const auto tap =
+      nav.pick (page.sheet, .5f * (box[0] + box[2]), box[1] + 4.f * u::pt);
+    MOPPE_CHECK (tap && tap->name == "Sauna");
+    // The displaced badge still selects the real building, even across
+    // the seam, not an arbitrary patch of ground in front of it.
+    MOPPE_CHECK (length (tap->at - expected) < .01f * u::m);
+  }
 }
 
 MOPPE_TEST (map_navigator_frames_the_camp_path_until_the_walker_zooms) {

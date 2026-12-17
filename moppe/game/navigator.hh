@@ -117,6 +117,7 @@ namespace moppe::game {
                 render::TextList&,
                 const render::Font&,
                 const MapViewTransform&,
+                plan_position_t here,
                 bool searching);
 
   private:
@@ -124,6 +125,7 @@ namespace moppe::game {
                   render::TextList&,
                   const render::Font&,
                   ChartBox space,
+                  plan_position_t here,
                   const PostedRoute* board,
                   bool riding);
     MapViewTransform m_view {};

@@ -71,6 +71,7 @@ namespace moppe::game {
       plan_position_t ahead;
       std::size_t next;
       meters_t miss;
+      meters_t remaining;
     };
     std::optional<TrailEntry> join_trail (plan_position_t here,
                                           plan_extent_t period) const;

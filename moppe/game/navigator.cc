@@ -732,6 +732,7 @@ namespace moppe::game {
                            render::TextList& text,
                            const render::Font& font,
                            ChartBox space,
+                           plan_position_t here,
                            const PostedRoute* board,
                            bool riding) {
     using namespace navigation;
@@ -759,8 +760,11 @@ namespace moppe::game {
                        : draft->name.empty () ? pin_title
                                               : draft->name;
     const auto detail = [&] () -> std::string {
-      if (walk)
-        return route->length_label () + " on foot";
+      if (walk) {
+        const auto entry = route->join_trail (here, m_view.period);
+        return distance (entry ? entry->remaining : route->distance) +
+               " on foot";
+      }
       if (!board && !riding)
         return "Get on a bike or in a car to ride";
       if (!board && !route)
@@ -830,6 +834,7 @@ namespace moppe::game {
                          render::TextList& text,
                          const render::Font& font,
                          const MapViewTransform& view,
+                         plan_position_t here,
                          bool searching) {
     using namespace navigation;
     hide ();
@@ -864,6 +869,7 @@ namespace moppe::game {
                text,
                font,
                m_bounds.inset (3.f * u::pt),
+               here,
                nullptr,
                draft->vehicle.has_value ());
     }
@@ -973,7 +979,7 @@ namespace moppe::game {
     int n = 0;
     for (const auto& m : marks) {
       using Kind = MapSheet::Mark::Kind;
-      const auto p = m_view.project (
+      auto p = m_view.project (
         plan_position (terrain::x_of (terrain::plan (m.position)),
                        terrain::z_of (terrain::plan (m.position))));
       if (!g.inset (6.f * pt).contains (p.x, p.y))
@@ -986,33 +992,66 @@ namespace moppe::game {
           n >= (small ? 1 : 5) ||
           (m.max_span > meters_t {} && m.max_span < m_view.span_x))
         continue;
-      const auto size = 10.9f * pt;
-      const auto width = type.width (m.name, size);
       const auto hut = m.kind == Kind::Sauna;
-      const auto pad = (hut ? 11.5f : 5.2f) * pt;
+      const auto touch = hut && f.touch && f.expanded;
+      const auto anchor = p;
+      // The short walk fits under a thumb at the usual map scale. Lift
+      // the badge clear of the walker, keeping the lead on the building.
+      if (hut && f.expanded && !m_board &&
+          (!pin || hypot (p.x - pin->x, p.y - pin->y) > 14.f * pt)) {
+        const auto dx = p.x - player.x, dy = p.y - player.y;
+        const auto gap = std::max (abs (dx), abs (dy));
+        const auto room = touch ? 34.f * u::pt : 22.f * pt;
+        if (gap > pt && gap < room) {
+          p.x = player.x + dx * scalar_value (room / gap);
+          p.y = player.y + dy * scalar_value (room / gap);
+        }
+      }
+      const auto unit = touch ? std::max (pt, 1.12f * u::pt) : pt;
+      const auto size = 10.9f * unit;
+      const auto width = type.width (m.name, size);
+      const auto pad = (hut ? 11.5f : 5.2f) * unit;
       const auto left = hut && p.x < player.x;
       const auto ax = left ? p.x - width - pad : p.x + pad;
-      if (ax < g.left + 4.f * pt || ax + width >= g.right - 4.f * pt ||
-          p.y < g.top + 10.f * pt || p.y > g.bottom - 33.f * pt)
+      if (p.y < g.top + 10.f * unit || p.y > g.bottom - 33.f * pt)
         continue;
-      const auto radius = (hut ? 5.5f : 3.f) * pt;
-      const ChartBox label { left ? ax - 4.f * pt : p.x - radius,
-                             p.y - 8.f * pt,
-                             left ? p.x + radius : ax + width + 4.f * pt,
-                             p.y + 8.f * pt };
-      if (std::ranges::any_of (labels, [&] (const auto& b) {
-            return b.left < label.right && b.right > label.left &&
-                   b.top < label.bottom && b.bottom > label.top;
-          }))
-        continue;
+      const auto radius = (hut ? 8.5f : 3.f) * unit;
+      const auto fits = [&] (ChartBox box) {
+        return box.left >= g.left && box.right < g.right &&
+               std::ranges::none_of (
+                 labels,
+                 [&] (const auto& b) {
+                   return b.left < box.right && b.right > box.left &&
+                          b.top < box.bottom && b.bottom > box.top;
+                 });
+      };
+      ChartBox label { left ? ax - 4.f * pt : p.x - radius,
+                       p.y - 8.f * unit,
+                       left ? p.x + radius : ax + width + 4.f * pt,
+                       p.y + 8.f * unit };
+      const auto named = fits (label);
+      if (!named) {
+        label = around (p.x, p.y, radius);
+        if (!hut || !fits (label))
+          continue;
+      }
       labels.push_back (label);
-      targets.add (m, { label.left, label.top, label.right, label.bottom });
-      if (hut)
-        MapSheet::sauna_symbol (pen.dl, p.x, p.y, pt, m.colour);
-      else {
+      const auto hit =
+        touch ? label.inset (label.height () * .5f - 21.f * u::pt) : label;
+      targets.add (m, { hit.left, hit.top, hit.right, hit.bottom });
+      if (hut) {
+        if (hypot (anchor.x - p.x, anchor.y - p.y) > radius) {
+          pen.line (anchor.x, anchor.y, p.x, p.y, 3.4f * unit, paper);
+          pen.line (anchor.x, anchor.y, p.x, p.y, 1.5f * unit, m.colour);
+          pen.disk (anchor.x, anchor.y, 2.f * unit, m.colour);
+        }
+        MapSheet::sauna_symbol (pen.dl, p.x, p.y, unit, m.colour);
+      } else {
         pen.disk (p.x, p.y, 3.3f * pt, paper);
         pen.disk (p.x, p.y, 2.1f * pt, tar);
       }
+      if (!named)
+        continue;
       for (const auto d : { -1, 1 }) {
         type.label (
           ax + d * .8f * pt, p.y, m.name, size, paper, width, TextAlign::Left);
@@ -1052,7 +1091,7 @@ namespace moppe::game {
       else if (f.ride)
         caption = "Following road";
       else if (draft && draft->walk)
-        caption = "M   " + draft->name + " on foot";
+        caption = (f.touch ? "" : "M   ") + draft->name + " on foot";
       else if (draft && draft->plan.route)
         caption = (f.touch ? "" : "M   ") + draft->plan.route->ride_label ();
       else if (draft && draft->plan.status == DrivePlan::already_here)
@@ -1080,6 +1119,7 @@ namespace moppe::game {
                text,
                font,
                area,
+               f.here,
                m_board.get (),
                m_board ? f.page->riding : f.driving);
     }

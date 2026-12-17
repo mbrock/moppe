@@ -564,6 +564,9 @@ MOPPE_TEST (the_camp_fingerpost_and_map_offer_the_same_walk) {
   const auto entry = route->join_trail (beside, period);
   MOPPE_CHECK (entry && entry->next == 2 && entry->miss == 1.f * u::m &&
                entry->ahead == plan_position (10, 56));
+  MOPPE_CHECK_NEAR (meters_value (entry->remaining), 9.1231f, .001f);
+  const auto bend = route->join_trail (plan_position (5, 30), period);
+  MOPPE_CHECK (bend && bend->remaining == 36.f * u::m);
   MOPPE_CHECK (update (foot, beside)->walk == route);
   MOPPE_CHECK (!update (foot, plan_position (20, 52))->walk);
   MOPPE_CHECK (trip.reply (update (foot, camp), Answer::walk));

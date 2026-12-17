@@ -226,10 +226,12 @@ namespace moppe::game {
     const auto shift =
       terrain::nearest_image (points.front (), here, period) - points.front ();
     std::optional<TrailEntry> entry;
+    auto left = distance;
     for (std::size_t i = 1; i < points.size (); ++i) {
       const auto a = points[i - 1] + shift;
       const auto leg = points[i] - points[i - 1];
       const auto span = length (leg);
+      left -= span;
       if (span < .01f * u::m)
         continue;
       const auto t = std::clamp (
@@ -238,8 +240,11 @@ namespace moppe::game {
       if (entry && entry->miss <= miss)
         continue;
       const auto reach = std::min (span, span * t + 4.f * u::m);
-      entry =
-        TrailEntry { shift, a + along (direction_of (leg), reach), i, miss };
+      const auto ahead = a + along (direction_of (leg), reach);
+      // Include the walk back onto the trail, then the remaining bends.
+      const auto remaining =
+        length (here - ahead) + (span - reach) + std::max (meters_t {}, left);
+      entry = TrailEntry { shift, ahead, i, miss, remaining };
     }
     return entry;
   }
