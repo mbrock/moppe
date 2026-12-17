@@ -1,0 +1,188 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=2", "scipy>=1.13"]
+# ///
+"""Film Sommarkväll in Moppe on Yawl. One performance, two aspect ratios."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+TIME = 144
+FFMPEG = os.getenv("MOPPE_FFMPEG", "ffmpeg")
+
+# Times on the live visitor's clock. Between two shots the ordinary
+# point camera, HUD and menus take over. Marks are relative to the cabin.
+# Each lens is a pair of vertical angles in degrees, wide then tall.
+SHOTS = [
+  (5.6, 7.79,  # Over the meadow
+   (29.95, 1.16, -9.6, 26.01, -0.05, -4.8, 33, 49.3),
+   (15.2, 1.9, -5.7, 12.41, 1.15, 0.2, 30, 47.6)),
+  (14.21, 16.31,  # Turning onto the porch
+   (13.75, 4.45, 14.61, 1.86, 1.22, 1.1, 30, 55.5),
+   (11.68, 3.54, 14.26, 1.41, 1.43, 0.67, 29, 53.65)),
+  (19.35, 21.21,  # The woodpile
+   (-0.39, 1.08, 4.27, -1.23, 0.56, 2.4, 29, 46.4),
+   (-0.97, 0.87, 3.54, -1.41, 0.51, 2.36, 35, 56)),
+  (39.43, 43.13,  # Match
+   (-0.18, 0.92, 0.3, 1.49, 0.62, -0.54, 44, 66.88),
+   (0.48, 0.61, 0.58, 1.57, 0.48, -0.64, 41, 62.32)),
+  (46.08, 48.73,  # Fresh log
+   (0.39, 0.89, 0.06, 1.57, 0.49, -0.55, 45, 71.1),
+   (0.47, 0.67, 0.02, 1.53, 0.39, -0.61, 38, 60.04)),
+  (54.52, 57.96,  # Bench
+   (1.24, 1.45, 0.68, -0.65, 1.34, -1.23, 31, 43.4),
+   (1.16, 1.49, 0.43, -0.83, 1.43, -1.26, 26, 36.4)),
+  (65, 68.54,  # Steam
+   (-0.84, 1.56, -1.42, 0.97, 1.02, -0.45, 49, 85.75),
+   (-0.64, 1.3, -1.46, 1.19, 1.11, -0.74, 46, 80.5)),
+  (79.82, 82.71,  # Up the ladder
+   (4.17, 1.74, 1.32, 3.16, 1.08, -0.43, 50, 69),
+   (4.12, 2.1, 1.4, 2.95, 2.23, -0.39, 48, 66.24)),
+  (93.35, 96.95,  # The blue quilt
+   (1.71, 3.71, 0.1, -0.24, 2.9, -0.47, 37, 57.35),
+   (1.23, 3.28, 0.25, -0.2, 2.79, -0.76, 33, 51.15)),
+  (132.18, 136.04,  # A salvaged seat
+   (-1.25, 1.36, 5.28, -3.3, 0.99, 2.78, 34, 52.02),
+   (-1.89, 1.11, 4.47, -3.59, 1.01, 2.78, 35, 53.55)),
+  (136.04, 144.01,  # Last light
+   (-3.23, 1.47, 1.92, -3.82, 1.25, 7.15, 59, 86.14),
+   (-2.08, 1.62, 3.36, -2.93, 1.12, 8.48, 53, 77.38)),
+]
+
+
+def track(tall):
+  shots = []
+  for start, end, a, b in SHOTS:
+    def mark(time, camera):
+      x, y, z, tx, ty, tz, wide, narrow = camera
+      return [time, x, y, z, tx, ty, tz, narrow if tall else wide]
+    pair = mark(start, a) + mark(end, b)
+    shots.append(",".join(map(str, pair)))
+  return ";".join(shots)
+
+
+def record(out, tall, preview):
+  env = {k: v for k, v in os.environ.items()
+         if not k.startswith("MOPPE_") or k in
+         ("MOPPE_BUILD_DIR", "MOPPE_CACHE_DIR", "MOPPE_FFMPEG")}
+  height = (960 if tall else 540) * (1 if preview else 2)
+  env.update(MOPPE_DAY="0", MOPPE_WEATHER="fair", MOPPE_CUSTOMIZER="off",
+             MOPPE_GI="trace", MOPPE_TEMPORAL_RESOLVE="denoise",
+             MOPPE_NHAL_TIMINGS="1", MOPPE_PIXELDENSITY="1" if preview else "2",
+             MOPPE_OROGENY="gpu", MOPPE_ROUTE_GRAPH="1",
+             MOPPE_SAUNA_RIDE="36,-9,7.1,1.95",
+             MOPPE_VIDEO_HEIGHT=str(height),
+             MOPPE_SAUNA_INSERTS=track(tall), SDL_AUDIO_DRIVER="dummy")
+  log = out.with_suffix(".log")
+  with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+    take = Path(tmp) / out.name
+    args = [ROOT / "tools/record", take, "sauna-play",
+            "--size", "540x960" if tall else "960x540", "--clock", "17.19",
+            "--seconds", str(TIME), "--fps", "30" if preview else "60",
+            "--audio", "--", "--seed", "316", "--terrain-resolution", "1024",
+            "--world-size", "10", "--render-scale", ".65" if preview else ".95",
+            "--graphics-quality", "high" if preview else "cinematic"]
+    print("Recording", out, "→", log, flush=True)
+    with log.open("w") as stream:
+      subprocess.run(args, cwd=ROOT, env=env, stdout=stream,
+                     stderr=subprocess.STDOUT, check=True)
+    text = log.read_text()
+    cues = re.findall(r"sauna cursor ([.0-9]+)s cue (\d+).*?ladles (\d+)", text)
+    if ([int(c[1]) for c in cues] != list(range(35)) or
+        int(cues[-1][2]) != 9 or abs(float(cues[-1][0]) - 125) > .25):
+      raise RuntimeError(f"Visit missed a cue. Review {log}")
+    for pass_name in ("ray queries=", "denoise MetalFX="):
+      if pass_name not in text:
+        raise RuntimeError(f"Missing lighting pass {pass_name}. Review {log}")
+    take.replace(out)
+
+
+CHAPTERS = [
+  (0, "The meadow"),
+  (14, "At the lake"),
+  (29, "The hot room"),
+  (37, "Lighting the stove"),
+  (50, "On the bench"),
+  (62, "Water on the stones"),
+  (76, "Up the ladder"),
+  (87, "A little sleep"),
+  (103, "Downstairs"),
+  (115, "Back outside"),
+  (124, "The old car seat"),
+  (136, "Midsummer light"),
+]
+
+
+def chapters(path):
+  lines = [";FFMETADATA1"]
+  for i, (start, name) in enumerate(CHAPTERS):
+    end = CHAPTERS[i + 1][0] if i + 1 < len(CHAPTERS) else TIME
+    lines += ["[CHAPTER]", "TIMEBASE=1/1", f"START={start}", f"END={end}",
+              f"title={name}"]
+  path.write_text("\n".join(lines) + "\n")
+
+
+def finish(take, wav, out):
+  # Capture's RGB to YUV pass uses the default 601 matrix. Lift the
+  # cabin's midtones and roll off the sun before encoding for Rec. 709.
+  filters = (
+    "setsar=1,scale=in_color_matrix=bt601:out_range=full,format=gbrp,"
+    "curves=red='0/0.009 .045/.046 .19/.24 .42/.48 .73/.79 1/.994':"
+    "green='0/.013 .045/.049 .19/.228 .42/.47 .73/.767 1/.985':"
+    "blue='0/.027 .045/.056 .19/.224 .42/.455 .73/.752 1/.97',"
+    "scale=in_range=full:out_range=tv:out_color_matrix=bt709,"
+    "format=yuv420p,eq=saturation=.915,"
+    "fade=in:d=0.36,fade=out:st=142.47:d=1.5"
+  )
+  with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+    draft = Path(tmp) / out.name
+    index = Path(tmp) / "chapters.txt"
+    chapters(index)
+    subprocess.run([
+      FFMPEG, "-y", "-v", "error", "-i", take, "-i", wav,
+      "-f", "ffmetadata", "-i", index, "-map_chapters", "2",
+      "-map", "0:v:0", "-map", "1:a:0", "-t", str(TIME), "-vf", filters,
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "medium",
+      "-crf", "17", "-g", "120", "-maxrate", "19M", "-bufsize", "26M",
+      "-colorspace", "bt709", "-color_primaries", "bt709",
+      "-color_trc", "bt709", "-x264-params", "aq-mode=3",
+      "-c:a", "aac", "-b:a", "224k", "-ar", "48000", "-ac", "2",
+      "-movflags", "+faststart", "-metadata", "title=Moppe · Sommarkväll",
+      draft], cwd=ROOT, check=True)
+    draft.replace(out)
+  print(out, flush=True)
+
+
+def main():
+  cli = argparse.ArgumentParser(description=__doc__)
+  cli.add_argument("--out", type=Path, default=ROOT / "build/sommarkvall")
+  cli.add_argument("--layout", choices=("wide", "tall", "both"), default="both")
+  cli.add_argument("--preview", action="store_true")
+  cli.add_argument("--reuse", action="store_true", help="use existing footage")
+  cli.add_argument("--mix", type=Path, help="use an existing stereo master")
+  args = cli.parse_args()
+  folder = args.out.resolve()
+  if args.preview:
+    folder /= "preview"
+  folder.mkdir(parents=True, exist_ok=True)
+  mix = args.mix.resolve() if args.mix else None
+  for layout in ("tall", "wide") if args.layout == "both" else (args.layout,):
+    take = folder / f"take-{layout}.mp4"
+    if not args.reuse:
+      record(take, layout == "tall", args.preview)
+    if not mix:
+      mix = folder / "sound.wav"
+      subprocess.run([sys.executable, ROOT / "film/sommarkvall-score.py",
+                      mix, "--take", take], check=True)
+    finish(take, mix, folder / f"sommarkvall-{layout}.mp4")
+
+
+if __name__ == "__main__":
+  main()

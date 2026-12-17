@@ -3,6 +3,33 @@
 See [Editing a gameplay reel](../docs/reels.md) for the landscape and
 portrait edits, original score and synchronised review player.
 
+## Sommarkväll
+
+The ride to the sauna is one continuous 144-second performance. It
+starts on foot in world 316, a 10 km GPU bake on Yawl. The pointer
+chooses the bike, rides, parks, lights the stove, pours water, visits
+the loft and rests on the porch. The two cameras share the same clock.
+The [shot list](sommarkvall) cuts to close-ups without moving the
+player's cursor or changing its projection.
+
+On the M5, build the game and run with ffmpeg on PATH. The recorder
+checks the 35 clicks, ladle count, timing and Metal lighting passes.
+
+```sh
+cmake --build build --target moppe
+uv run film/sommarkvall --preview
+uv run film/sommarkvall
+```
+
+Look in `build/sommarkvall/` for the portrait and landscape films.
+The preview uses a separate directory. Add `--layout tall` or
+`--layout wide` for one camera. Use `--reuse` to regrade and rescore
+the existing takes. The [score](sommarkvall-score.py) mixes the game's
+stereo track with plucked strings, keys and a reed melody. To keep the
+listener behind the player through every camera change, mix a plain
+`sauna-play` take of the same ride with `--take` on the score script
+and pass the resulting wave file to the film with `--mix`.
+
 # One day at the trailhead
 
 A vertical (1080x1920, ~40 s, silent) film of moppe made with
