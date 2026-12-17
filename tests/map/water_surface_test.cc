@@ -132,6 +132,21 @@ MOPPE_TEST (water_presentation_names_the_terrain_patches_that_hold_water) {
                       ground,
                       10.0f * u::m,
                       spatial_extent_in_metres (Vec3 (200, 100, 300)));
-  const std::array<std::uint8_t, 4> expected { 0, 0, 1, 1 };
+  // Both adjacent patches contain two wet tiles on their common edge.
+  const std::array<render::OceanSetup::Mask, 4> expected { 0, 0, 0x88, 0x11 };
   MOPPE_CHECK (std::ranges::equal (renderer.ocean.wet_patches, expected));
+
+  // A single wet corner at the origin also belongs to tiles at the
+  // three other corners of the period.
+  level_and_amplitude[2 * pool] = 15.0f;
+  level_and_amplitude[0] = 20.0f;
+  game::upload_water (renderer,
+                      water_sheets (domain, level_and_amplitude, flow),
+                      ground,
+                      10.0f * u::m,
+                      spatial_extent_in_metres (Vec3 (200, 100, 300)));
+  const std::array<render::OceanSetup::Mask, 4> corners {
+    0x0001, 0x0008, 0x1000, 0x8000
+  };
+  MOPPE_CHECK (std::ranges::equal (renderer.ocean.wet_patches, corners));
 }

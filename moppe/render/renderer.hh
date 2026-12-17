@@ -293,11 +293,13 @@ namespace moppe {
       position_t center;
       meters_t half_extent;
       int cells; // 300
-      // Which terrain patches (terrain_patch_cells square, row by row) hold
-      // water: nonzero where the sheet stands above the ground at any of a
-      // patch's samples, its far edges included. A dry patch's water would
-      // draw nothing, so a backend may skip it. Empty when unknown.
-      std::vector<std::uint8_t> wet_patches {};
+      // Each terrain patch has a row-major 4x4 mask. A bit covers
+      // eight cells square, including the samples on all four edges.
+      // Empty when unknown. The outer array is in patch row order.
+      static constexpr int tiles = 4;
+      static constexpr int tile_cells = terrain_patch_cells / tiles;
+      using Mask = std::uint16_t;
+      std::vector<Mask> wet_patches {};
     };
 
     struct OceanParams {

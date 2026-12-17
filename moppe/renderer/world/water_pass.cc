@@ -9,6 +9,7 @@
 #include <moppe/terrain/sea_waves.hh>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <span>
 
@@ -207,17 +208,36 @@ namespace moppe::nhal::world {
       const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
       for (int z = c.z0; z < c.z0 + c.cells; z += patch)
         for (int x = c.x0; x < c.x0 + c.cells; x += patch) {
-          if (masked) {
-            const int pz = ((z / patch) % down + down) % down;
-            const int px = ((x / patch) % across + across) % across;
-            if (!m_wet_patches[std::size_t (pz) * across + px])
-              continue;
+          using Ocean = render::OceanSetup;
+          const int pz = z / patch, px = x / patch;
+          const auto wet =
+            masked
+              ? m_wet_patches[std::size_t (pz % down) * across + px % across]
+              : Ocean::Mask (0xffff);
+          if (!wet)
+            continue;
+          const auto emit = [&] (int grid, int ox, int oz) {
+            if (m_batches.empty () || m_batches.back ().lod != lod ||
+                m_batches.back ().grid != grid)
+              m_batches.push_back ({ lod, grid, m_patches.size () });
+            m_patches.push_back (
+              { float (x + ox), float (z + oz), c.offset_x, c.offset_z });
+          };
+          // Reuse a smaller index template without changing the stride,
+          // diagonal or world position of a single water vertex. A nearly
+          // full patch is cheaper whole, as are the two coarsest grids.
+          constexpr int grids[] = { 1, 3, 4 };
+          static_assert (Ocean::tile_cells == 8);
+          if (lod >= 3 || std::popcount (wet) > 10) {
+            emit (lod, 0, 0);
+            continue;
           }
-          // Keep the terrain list's order across translucent draws.
-          if (m_batches.empty () || m_batches.back ().lod != lod)
-            m_batches.push_back ({ lod, m_patches.size () });
-          m_patches.push_back (
-            { float (x), float (z), c.offset_x, c.offset_z });
+          for (auto bits = wet; bits; bits &= bits - 1) {
+            const int i = std::countr_zero (bits);
+            emit (grids[lod],
+                  (i % Ocean::tiles) * Ocean::tile_cells,
+                  (i / Ocean::tiles) * Ocean::tile_cells);
+          }
         }
     }
   }
@@ -249,17 +269,17 @@ namespace moppe::nhal::world {
     device.set_texture (15, m_shore_surf ? m_shore_surf : m_still);
     const auto patches = std::span<const std::array<float, 4>> (m_patches);
     for (std::size_t i = 0; i < m_batches.size (); ++i) {
-      const auto [lod, first] = m_batches[i];
+      const auto [lod, grid, first] = m_batches[i];
       const auto end =
         i + 1 < m_batches.size () ? m_batches[i + 1].first : patches.size ();
       shaders::water::Chunk chunk {};
-      chunk.placement = { 0, 0, lod_step[lod], float (patch_verts (lod)) };
+      chunk.placement = { 0, 0, lod_step[lod], float (patch_verts (grid)) };
       device.set_uniforms (2, chunk);
       device.set_buffer (4,
                          device.upload (patches.subspan (first, end - first)));
-      device.draw_indexed (terrain.patch_indices (lod),
+      device.draw_indexed (terrain.patch_indices (grid),
                            IndexType::uint32,
-                           terrain.patch_index_count (lod),
+                           terrain.patch_index_count (grid),
                            std::uint32_t (end - first));
     }
     m_frame.split_scene_pass ("scene: other");

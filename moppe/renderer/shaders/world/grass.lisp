@@ -35,7 +35,7 @@
                     (:y :quantity :distance :unit :metre)
                     (:z :quantity :distance :unit :metre)))))
   (defparameter *grass-class*
-    '((class :vec4))))             ; first record, rosette, 0, 0
+    '((class :vec4))))             ; first record, rosette, short strip, 0
 
 ;;; The class of a tile with this many live shoots, 0 to 6: it draws two to
 ;;; that power (1, 2, 4, 8, 16, 32, or 64 shoots).
@@ -559,8 +559,7 @@
                           (- 1.0 (* 0.61 site fronds))))
                  ;; The rest of the vegetation stops at the shoulder.
                  ;; Only a short rough sward reclaims a forest track.
-                 (faces (road-faces road-segments road-index centre height
-                                    near-road))
+                 (faces (road-earthwork road centre height))
                  (yard-share (yard-cover centre floor-a size-a floor-b size-b
                                          floor-c size-c hearth))
                  (clear (* (dry-shoots centre height)
@@ -591,7 +590,7 @@
                                 (min (uint 3) (lod-shoots fans identity))
                                 (uint 0))))
             (when (or (> fan-count (uint 0)) (> shoots (uint 0)))
-              (let* ((pool (atomic-add arguments (uint 45) (uint 1))))
+              (let* ((pool (atomic-add arguments (uint 80) (uint 1))))
                 (when (< pool (grass-live-limit))
                   (let* ((wet (grass-medium-moisture medium))
                          (canopy (grass-medium-forest-cover medium))
@@ -670,18 +669,30 @@
                     (when (> shoots (uint 0))
                       ;; Use the cutout pipeline where the bells of a
                       ;; flowering sprig or a grain can cover a pixel.
-                      ;; The seven blade buckets retain early depth.
+                      ;; Each count class shares one list between the
+                      ;; two meshes. Fill from opposite ends. Each live
+                      ;; tile emits at most one entry, so the two ends
+                      ;; cannot cross before the live pool is full.
                       (let* ((tips (or (and (> (max heather willow-herb) 0.01)
                                             (> pixels 0.90))
                                        (and (> mound 0.64) (> pixels 1.62))))
-                             (bucket (if tips (uint 8) (grass-class shoots)))
-                             (list (if tips (uint 10) bucket))
+                             ;; Keep every row of seed heads and ferns.
+                             (compact (and (not tips) (< pixels 0.74)
+                                           (<= mound 0.64)))
+                             (size-class (grass-class shoots))
+                             (bucket (if tips (uint 15)
+                                         (if compact (+ size-class (uint 7))
+                                             size-class)))
+                             (list (if tips (uint 10) size-class))
                              (at (+ (* bucket (uint 5)) (uint 1)))
-                             (slot (atomic-add arguments at (uint 1))))
+                             (n (atomic-add arguments at (uint 1)))
+                             (slot (if compact
+                                       (- (- (grass-live-limit) (uint 1)) n)
+                                       n)))
                         (set-buffer-element tiles
                           (+ (* list (grass-live-limit)) slot) pool)))
                     (when (> fan-count (uint 0))
-                      (let* ((slot (atomic-add arguments (uint 36) fan-count))
+                      (let* ((slot (atomic-add arguments (uint 71) fan-count))
                              (first (+ (* (uint 7) (grass-live-limit)) slot)))
                         (let-vars ((clump (uint 0)))
                           (while (< clump fan-count)
@@ -748,8 +759,10 @@
                  (tiles :storage-buffer :binding 2 :element :uint)
                  (draw :uniform-block :binding 3 :members #.*grass-class*)
                  (tile-data :storage-buffer :binding 5 :element :vec4)))
-  (let* ((entry (buffer-element tiles (+ (uint (swizzle class :x))
-                                         instance-index)))
+  (let* ((slot (if (> (swizzle class :z) 0.5)
+                   (- (- (grass-live-limit) (uint 1)) instance-index)
+                   instance-index))
+         (entry (buffer-element tiles (+ (uint (swizzle class :x)) slot)))
          (fern (> (swizzle class :y) 0.5))
          (pool (if fern (/ entry (uint 16)) entry))
          (base (* pool (uint 5)))
@@ -959,10 +972,16 @@
                                               mover-distance))
                            0.0))
              (away (/ from-mover (max mover-distance 0.08)))
+             ;; Flatten the two intermediate rows onto their neighbours
+             ;; before dropping them from the index list. A small margin
+             ;; accounts for the tile centre vs the individual root.
+             (collapse (if (or fern (> mound 0.64)) 0.0
+                           (- 1.0 (smoothstep 0.81 1.06 pixels))))
+             (odd (float (mod (/ corner (uint 2)) (uint 2))))
              (t0 (if seed-stalk
                      (if (< section 2.0) (* section 0.38)
                          (+ 0.63 (* (- section 2.0) 0.185)))
-                     (* section 0.25)))
+                     (* (- section (* odd collapse)) 0.25)))
              (rise (- (* lift t0) (* arch t0 t0)))
              (upper (* (smoothstep 0.0 0.58 t0) response))
              (reach-t (if (or fern ling) t0 (expt (max t0 0.0001) 1.32)))
@@ -1806,9 +1825,10 @@
            ;; each fragment asks for itself, as the blades' cull does.
            (road-found (road-nearest road-segments road-index field-xz
                                      (< distance 400.0)))
-           (faces (road-faces road-segments road-index field-xz
-                              (swizzle ground-position :y) road-found))
-           (verge (road-verge road-segments road-index field-xz road-found))
+           (road (planting-road field-xz (swizzle ground-position :y)
+                                road-found))
+           (faces (swizzle road :xy))
+           (verge (swizzle road :zw))
            (open (* (yard-cover field-xz floor-a size-a floor-b size-b
                                 floor-c size-c hearth)
                     (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))
@@ -1889,14 +1909,22 @@
              (path (min (/ column (max (* -1.0 (dot view n)) 0.025))
                         (mix 2.2 3.1 (clamp clump 0.0 1.0))))
              (total (* depth (mix 0.82 1.18 (mix 0.5 site bank))))
-             (s0 (sward-sample world-position view (* path 0.125) ground-position
-                               n column axis lift clump ling age))
-             (s1 (sward-sample world-position view (* path 0.375) ground-position
-                               n column axis lift clump ling age))
-             (s2 (sward-sample world-position view (* path 0.625) ground-position
-                               n column axis lift clump ling age))
-             (s3 (sward-sample world-position view (* path 0.875) ground-position
-                               n column axis lift clump ling age))
+             ;; When the canopy is only a few pixels high the two
+             ;; samples in each half approach their common midpoint.
+             ;; Keep their optical depths separate so the transition
+             ;; conserves coverage even in a gap between cushions.
+             (pixel (/ distance (max 1.0 (swizzle habitat :w))))
+             (spread (* 0.125 (smoothstep 2.5 5.0 (/ lift (max 0.0001 pixel)))))
+             (s0 (sward-sample world-position view (* path (- 0.25 spread))
+                               ground-position n column axis lift clump ling age))
+             (s1 (only-where (> spread 0.0) s0
+                   (sward-sample world-position view (* path (+ 0.25 spread))
+                                 ground-position n column axis lift clump ling age)))
+             (s2 (sward-sample world-position view (* path (- 0.75 spread))
+                               ground-position n column axis lift clump ling age))
+             (s3 (only-where (> spread 0.0) s2
+                   (sward-sample world-position view (* path (+ 0.75 spread))
+                                 ground-position n column axis lift clump ling age)))
              ;; Normalising by the samples would turn even a tiny tip
              ;; in a heath gap into a full opaque column.
              (sum (mix (+ (swizzle s0 :x) (swizzle s1 :x) (swizzle s2 :x)
@@ -1918,7 +1946,6 @@
              (coverage (- 1.0 (* r3 (- 1.0 c3))))
              ;; Use the projected patch, including zoom and grazing
              ;; stretch. Bound the mean footprint at a silhouette.
-             (pixel (/ distance (max 1.0 (swizzle habitat :w))))
              (foot (clamp (sqrt (sqrt (* (dot dx dx) (dot dy dy))))
                           (* 0.8 pixel) (* 3.5 pixel)))
              (grain (sward-grain grain-xz foot))
@@ -2129,10 +2156,9 @@
                                            stand uv))
                      (road-found (road-nearest road-segments road-index
                                                centre (< horiz-dist 400.0)))
-                     (faces (road-faces road-segments road-index centre h
-                                        road-found))
-                     (verge (road-verge road-segments road-index centre
-                                        road-found))
+                     (road (planting-road centre h road-found))
+                     (faces (swizzle road :xy))
+                     (verge (swizzle road :zw))
                      (open (* (yard-cover centre floor-a size-a floor-b size-b
                                           floor-c size-c hearth)
                               (- 1.0 (max (swizzle faces :x)

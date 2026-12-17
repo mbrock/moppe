@@ -180,8 +180,16 @@
                            (float (/ vertex-index row-length)))
                      stride)))
          (extent (swizzle size :xy))
-         (ground (ground-height-between heights fine-heights grid extent))
-         (sheet (sheet-between water-levels grid extent))
+         ;; All but the subdivided grid land on integer samples. An
+         ;; integer tap needs no interpolation and, beyond the fine
+         ;; window, reads exactly the ground that defines sheet-wet.
+         (native (>= stride 1.0))
+         (coarse (and native (not (inside-fine-window grid extent
+                                                       fine-window))))
+         (ground (if coarse (height-at heights grid extent)
+                     (ground-height-between heights fine-heights grid extent)))
+         (sheet (if native (sheet-at water-levels grid extent)
+                    (sheet-between water-levels grid extent)))
          (raw-water (swizzle sheet :x))
          (water (only-where (and (<= raw-water ground) (> stride 1.0))
                     raw-water
@@ -221,7 +229,9 @@
          ;; than tying with the terrain and discarding after; the sinking
          ;; grows with distance, where the terrain's levels of detail part
          ;; from the sheet's.
-         (dry (or (<= water ground)
+         ;; The shore clamp only lowers raw-water. If a coarse tap
+         ;; clears the ground, this very corner proves wet-cell.
+         (dry (if (or coarse (<= water ground)) (<= water ground)
                   (not (wet-cell heights water-levels grid extent))))
          (to-eye (- (swizzle camera-position :xyz) level))
          (sink (if dry (+ 0.05 (* 0.003 (sqrt (dot to-eye to-eye)))) 0.0))
@@ -777,7 +787,18 @@
          ;; has rejoined, never inside a divergent flow or reflection loop.
          (normal-dx (derivative-x n))
          (normal-dy (derivative-y n))
-         (normal-variance (* 0.0833333 (+ (dot normal-dx normal-dx)
+         (sheet-limit (mix 0.28 1.6 running)))
+    ;; The derivatives above need the entire quad. After them a dry
+    ;; bank, perched sheet or distant back face can retire before the
+    ;; shadow, reflection and refraction searches.
+    (when (or (< depth 0.004) (> above-sheet sheet-limit)
+              (not (wet-cell heights water-levels rest-grid extent))
+              (and (not front)
+                   (or (> (- (swizzle eye :y) (swizzle world :y)) 2.0)
+                       (> distance 120.0))))
+      (discard))
+    (let*
+        ((normal-variance (* 0.0833333 (+ (dot normal-dx normal-dx)
                                          (dot normal-dy normal-dy))))
          ;; Convert isotropic XZ slope variance to angular normal variance;
          ;; a tilted cascade turns less for the same added ripple slope.
@@ -1428,16 +1449,11 @@
                                             (swizzle current :y)) interval)))))
          (then (* previous-view-proj
                   (vec4 (- before (swizzle previous-camera-position :xyz))
-                        1.0)))
-         (sheet-limit (mix 0.28 1.6 running)))
-    (when (or (< depth 0.004) (< alpha 0.008) (> above-sheet sheet-limit)
-              (not (wet-cell heights water-levels rest-grid extent))
-              (and (not front)
-                   (or (> (- (swizzle eye :y) (swizzle world :y)) 2.0)
-                       (> distance 120.0))))
-      (discard))
-    (set-output color (vec4 (* hazy alpha) alpha))
-    (set-output motion (- (clip-uv then) (clip-uv here)))))
+                        1.0))))
+      (when (< alpha 0.008)
+        (discard))
+      (set-output color (vec4 (* hazy alpha) alpha))
+      (set-output motion (- (clip-uv then) (clip-uv here))))))
 
 (define-shader-program water
   :vertex water-vertex

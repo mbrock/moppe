@@ -45,7 +45,7 @@ namespace moppe::nhal::world {
 
   private:
     struct Batch {
-      int lod;
+      int lod, grid;
       std::size_t first;
     };
 
@@ -58,7 +58,7 @@ namespace moppe::nhal::world {
     Pipeline m_draw, m_waterfall, m_scene_copy, m_underwater;
     Texture m_levels, m_flow, m_still, m_shore_surf;
     std::array<float, 2> m_shore_size {};
-    std::vector<std::uint8_t> m_wet_patches;
+    std::vector<render::OceanSetup::Mask> m_wet_patches;
     std::vector<Batch> m_batches;
     std::vector<std::array<float, 4>> m_patches;
     Texture m_beneath, m_beneath_depth, m_submerged;

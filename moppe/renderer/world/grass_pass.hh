@@ -15,10 +15,12 @@ namespace moppe::nhal::world {
   // The most grass tiles a window side may hold: 0.44-metre tiles over
   // 2 x 1.7 x the requested reach.
   constexpr std::uint32_t grass_window_side = 512;
-  // Opaque strips in power-of-two buckets from 1 to 64. Cutouts
-  // have two more draws, rosettes and flowering shoots.
+  // Both strip lengths use the same seven shoot counts (1 to 64).
+  // Rosettes and flowering shoots retain the full cutout mesh.
   constexpr std::uint32_t grass_classes = 7;
-  constexpr std::uint32_t grass_total_buckets = grass_classes + 2;
+  constexpr std::uint32_t grass_opaque = 2 * grass_classes;
+  constexpr std::uint32_t grass_total_buckets = grass_opaque + 2;
+  static_assert (grass_total_buckets * 5 == 80); // grass-tiles-compute
   constexpr std::uint32_t grass_fern_fans = 3;
   // Max live tiles whose material & wind payload is cached in m_tile_data
   // (5 vec4s = 80 bytes per visible tile).

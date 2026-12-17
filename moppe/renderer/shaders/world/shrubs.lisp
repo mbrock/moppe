@@ -166,8 +166,9 @@
                  (visible (* (smoothstep 0.68 2.30 px)
                              (- 1.0 (smoothstep (* span 0.69) span dist))))
                  (found (road-nearest road-segments road-index centre t))
-                 (faces (road-faces road-segments road-index centre h found))
-                 (verge (road-verge road-segments road-index centre found))
+                 (road (planting-road centre h found))
+                 (faces (swizzle road :xy))
+                 (verge (swizzle road :zw))
                  (open (* (yard-cover centre floor-a size-a floor-b size-b
                                       floor-c size-c hearth)
                           (- 1.0 (max (swizzle faces :x) (swizzle faces :y)))

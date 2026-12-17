@@ -148,18 +148,22 @@ namespace moppe::nhal::world {
           .usage = buffer_storage_write | buffer_indirect,
           .label = "grass draw" });
       std::vector<std::uint16_t> indices;
-      indices.reserve (shoots * indices_per_shoot);
-      for (std::uint32_t shoot = 0; shoot < shoots; ++shoot)
-        for (std::uint32_t quad = 0; quad < 4; ++quad) {
-          const std::uint16_t c = std::uint16_t (shoot * 10 + quad * 2);
-          indices.insert (indices.end (),
-                          { c,
-                            std::uint16_t (c + 1),
-                            std::uint16_t (c + 3),
-                            c,
-                            std::uint16_t (c + 3),
-                            std::uint16_t (c + 2) });
-        }
+      // Both templates address the same ten vertices. The second
+      // follows the base, bend and tip without evaluating the extra
+      // two cross sections of an unresolved blade.
+      for (std::uint32_t step : { 2u, 4u })
+        for (std::uint32_t shoot = 0; shoot < shoots; ++shoot)
+          for (std::uint32_t row = 0; row < 8; row += step) {
+            const auto c = std::uint16_t (shoot * 10 + row);
+            const auto next = std::uint16_t (c + step);
+            indices.insert (indices.end (),
+                            { c,
+                              std::uint16_t (c + 1),
+                              std::uint16_t (next + 1),
+                              c,
+                              std::uint16_t (next + 1),
+                              next });
+          }
       m_indices = device.create_buffer (
         { .size = indices.size () * 2, .label = "grass blades" },
         std::as_bytes (std::span (indices)));
@@ -284,10 +288,15 @@ namespace moppe::nhal::world {
     m_sward_block = sward;
 
     std::array<std::uint32_t, grass_total_buckets * 5 + 4> reset {};
-    for (std::uint32_t c = 0; c < grass_classes; ++c)
-      reset[c * 5] = (1u << c) * indices_per_shoot;
-    reset[grass_classes * 5] = 5 * indices_per_shoot;
-    reset[(grass_classes + 1) * 5] = shoots * indices_per_shoot;
+    for (std::uint32_t c = 0; c < grass_classes; ++c) {
+      const auto count = (1u << c) * indices_per_shoot;
+      reset[c * 5] = count;
+      const auto short_draw = (c + grass_classes) * 5;
+      reset[short_draw] = count / 2;
+      reset[short_draw + 2] = shoots * indices_per_shoot;
+    }
+    reset[grass_opaque * 5] = 5 * indices_per_shoot;
+    reset[(grass_opaque + 1) * 5] = shoots * indices_per_shoot;
     device.copy_to_buffer (
       m_arguments, 0, device.upload (std::span<const std::uint32_t> (reset)));
     const DrawIndexedIndirectArgs sward_reset { 96, 0, 0, 0, 0 };
@@ -547,9 +556,12 @@ namespace moppe::nhal::world {
     device.set_buffer (5, m_tile_data);
     terrain.bind_ground_textures (stand);
     m_frame.bind_world_gi (13, 14, 15);
-    for (std::uint32_t c = 0; c < grass_classes; ++c) {
+    for (std::uint32_t c = 0; c < grass_opaque; ++c) {
       shaders::grass::Draw draw {};
-      draw.class_ = { float (c * grass_max_live_tiles), 0, 0, 0 };
+      draw.class_ = { float ((c % grass_classes) * grass_max_live_tiles),
+                      0,
+                      c >= grass_classes ? 1.f : 0.f,
+                      0 };
       device.set_uniforms (3, draw);
       device.draw_indexed_indirect (m_indices,
                                     IndexType::uint16,
@@ -571,7 +583,7 @@ namespace moppe::nhal::world {
     device.draw_indexed_indirect (m_indices,
                                   IndexType::uint16,
                                   m_arguments,
-                                  grass_classes *
+                                  grass_opaque *
                                     sizeof (DrawIndexedIndirectArgs));
     // Same root and wind as the opaque draw. Only the fragment
     // silhouette resolves additional detail.
@@ -583,7 +595,7 @@ namespace moppe::nhal::world {
     device.draw_indexed_indirect (m_indices,
                                   IndexType::uint16,
                                   m_arguments,
-                                  (grass_classes + 1) *
+                                  (grass_opaque + 1) *
                                     sizeof (DrawIndexedIndirectArgs));
   }
 

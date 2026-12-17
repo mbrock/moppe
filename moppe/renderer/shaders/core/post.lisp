@@ -931,8 +931,8 @@
 
 ;;; -- cinematic depth of field -----------------------------------------------
 ;;;
-;;; Single-pass 16-tap Vogel golden-angle bokeh gather over the resolved HDR
-;;; image.  A sharp deadband around the focus plane keeps the player and path
+;;; A four or eight tap Vogel spiral gathers the resolved HDR image.
+;;; A sharp deadband around the focus plane keeps the player and path
 ;;; crisp, while far background foliage and close foreground edges soften with
 ;;; highlight-preserving discs and depth-tested anti-bleed weighting so sharp
 ;;; silhouettes never pick up halos from blurred backgrounds.
@@ -1059,10 +1059,18 @@
                     (far-lo-px (quantity 0.20 :quantity :blur-radius :unit :pixel))
                     (far-hi-px (quantity 1.0 :quantity :blur-radius :unit :pixel))
                     (near-gap (quantity 0.12 :quantity :distance :unit :metre))
+                    ;; A tiny disc is already reconstructed by the
+                    ;; bilinear taps. Keep the same distribution in
+                    ;; area with four strata, and the full spiral for
+                    ;; larger highlights and foreground bleed.
+                    (samples (if (< probe-r
+                                    (quantity 1.85 :quantity :blur-radius
+                                                   :unit :pixel))
+                                 (uint 4) (uint 8)))
                     (accum
-                      (counted-fold (i (uint 8) sum (vec4 here 1.0))
+                      (counted-fold (i samples sum (vec4 here 1.0))
                         (let* ((fi (float i))
-                               (rad-n (sqrt (/ (+ fi 0.5) 8.0)))
+                               (rad-n (sqrt (/ (+ fi 0.5) (float samples))))
                                (rad-px (interpret
                                         (* (assume-quantity rad-n :unit :one)
                                            probe-r)

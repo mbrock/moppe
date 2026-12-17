@@ -166,6 +166,15 @@
         (* win-w (min (min wl wr) (min wb wt)))
         0.0)))
 
+;;; Outside the active window fine-window-weight is zero, independent
+;;; of slot residency. Test this before looking up any fine samples.
+(define-shader-function inside-fine-window (grid extent win)
+  (let* ((span (* (swizzle win :z) (swizzle win :w)))
+         (origin (* (swizzle win :xy) (swizzle win :z)))
+         (rel (wrap (- grid origin) extent)))
+    (and (> (swizzle win :w) 0.5)
+         (< (swizzle rel :x) span) (< (swizzle rel :y) span))))
+
 ;;; Bilinear height from the streamed 4x fine height atlas when all four
 ;;; bilinear corner texels sit inside valid refined tiles, blended smoothly
 ;;; into the coarse height grid along the fine window's outer border.  Aligned
@@ -869,10 +878,6 @@
                            (:live `(if (< stride 1.0)
                                        (height-between heights grid extent)
                                        (height-at heights grid extent)))))
-          (own-normal ,(if (eq level :near)
-                           `(ground-normal-at heights fine-heights normals
-                                              linear-repeat grid extent)
-                           `(normal-at normals linear-repeat grid extent)))
           ;; The parent level's lattice cell and this vertex's place in it.
           (parent (swizzle morph :z))
           (cell (* (floor (/ grid parent)) parent))
@@ -904,24 +909,33 @@
                           (height-at heights (+ cell (vec2 parent parent)) extent)
                           f)
                         own-height))
-          (n-parent (if (> blend 0.0)
-                        (on-lattice
-                          (normal-at normals linear-repeat cell extent)
-                          (normal-at normals linear-repeat
-                                     (+ cell (vec2 parent 0.0)) extent)
-                          (normal-at normals linear-repeat
-                                     (+ cell (vec2 0.0 parent)) extent)
-                          (normal-at normals linear-repeat
-                                     (+ cell (vec2 parent parent)) extent)
-                          f)
-                        own-normal))
           (height (mix own-height h-parent blend))
-          (normal (mix own-normal n-parent blend))
           (elevation (* height (swizzle scale :y)))
           (rise (/ (- elevation (swizzle relief :x)) (max 1.0 (swizzle relief :y))))
           (mantle (only-where (> rise 0.50) 0.0
-                    (let* ((floor (sample-level ground linear-repeat
-                                                (/ (+ grid (vec2 0.5 0.5)) extent) 0.0)))
+                    ;; No normal varying leaves this vertex. Only the
+                    ;; snow mantle needs the four-point fine stencil
+                    ;; and parent normals, even in the morph band.
+                    (let* ((own-normal
+                             ,(if (eq level :near)
+                                  `(ground-normal-at heights fine-heights
+                                                     normals linear-repeat
+                                                     grid extent)
+                                  `(normal-at normals linear-repeat grid extent)))
+                           (n-parent (if (> blend 0.0)
+                                         (on-lattice
+                                           (normal-at normals linear-repeat cell extent)
+                                           (normal-at normals linear-repeat
+                                                      (+ cell (vec2 parent 0.0)) extent)
+                                           (normal-at normals linear-repeat
+                                                      (+ cell (vec2 0.0 parent)) extent)
+                                           (normal-at normals linear-repeat
+                                                      (+ cell (vec2 parent parent)) extent)
+                                           f)
+                                         own-normal))
+                           (normal (mix own-normal n-parent blend))
+                           (floor (sample-level ground linear-repeat
+                                               (/ (+ grid (vec2 0.5 0.5)) extent) 0.0)))
                       (* (settled-powder rise normal floor)
                          (swizzle (drift-profile ground-xz) :x)))))
           ;; Only a fine enough grid can carry the actual grooves. A
@@ -2093,7 +2107,10 @@
 ;;; ground's HEIGHT there and the road ROAD-NEAREST found (or none), with
 ;;; the metres along the road and out from its line.
 (define-shader-abstraction road-faces (segments index xz height found)
-  `(let* ((rf-road (road-point ,segments ,index ,xz ,found))
+  `(road-earthwork (road-point ,segments ,index ,xz ,found) ,xz ,height))
+
+(define-shader-abstraction road-earthwork (road xz height)
+  `(let* ((rf-road ,road)
           (rf-across (abs (road-point-across rf-road)))
           ;; The formation is the tread, or a lattice cell where that is
           ;; wider (road_formation.cc).
@@ -2131,6 +2148,15 @@
            (* rv-built rv-mow-scale
               (- 1.0 (smoothstep (+ rv-tread 1.6) (+ rv-tread 3.0)
                                  (+ rv-d rv-fray)))))))
+
+;;; A plant needs both the cut or fill below it and the mown verge.
+;;; Resolve the road only once. An empty bucket has neither and need
+;;; not read segment zero or evaluate its grade, batter and edge noise.
+(define-shader-abstraction planting-road (xz height found)
+  `(only-where (>= (swizzle ,found :w) 0.0) (vec4 0.0 0.0 0.0 0.0)
+     (let* ((pr-road (road-point road-segments road-index ,xz ,found))
+            (pr-faces (road-earthwork pr-road ,xz ,height)))
+       (vec4 (swizzle pr-faces :xy) (road-margins pr-road ,xz)))))
 
 ;;; A footpath or faint path: earth worn through whatever grows, frayed at its sides.
 (define-shader-function footpath-albedo (ground across half-width is-faint

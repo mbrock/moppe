@@ -194,12 +194,19 @@ namespace moppe::nhal::world {
     if (!m_chunk_indices[0]) {
       auto strips = [&] (int verts, const char* label) {
         std::vector<std::uint32_t> indices;
-        for (int row = 0; row + 1 < verts; ++row) {
-          for (int x = 0; x < verts; ++x) {
-            indices.push_back (std::uint32_t (row * verts + x));
-            indices.push_back (std::uint32_t ((row + 1) * verts + x));
+        // Keep shared vertices of consecutive rows close together in
+        // the index stream. A full 129-wide strip evicts the last row
+        // before the next strip can reuse its fine terrain samples.
+        constexpr int width = 16;
+        for (int x0 = 0; x0 + 1 < verts; x0 += width) {
+          const int last = std::min (x0 + width, verts - 1);
+          for (int row = 0; row + 1 < verts; ++row) {
+            for (int x = x0; x <= last; ++x) {
+              indices.push_back (std::uint32_t (row * verts + x));
+              indices.push_back (std::uint32_t ((row + 1) * verts + x));
+            }
+            indices.push_back (0xffffffffu);
           }
-          indices.push_back (0xffffffffu);
         }
         const Buffer buffer =
           device.create_buffer ({ .size = indices.size () * 4, .label = label },

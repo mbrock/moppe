@@ -24,38 +24,50 @@ namespace moppe::game {
             destination + i * stride + c * lane, format, surf.samples[i][c]);
     }
 
-    // The terrain patches where the sheet stands above the ground. The
-    // world is periodic, and a sample on a patch's edge belongs to the
-    // patches on both sides of it.
-    std::vector<std::uint8_t>
+    // Each wet sample touches up to four tiles, including across the
+    // periodic seam. Mark only tiles that can pass the shader's wet-cell
+    // test, at the same lattice spacing as the original sheet.
+    using Ocean = render::OceanSetup;
+    std::vector<Ocean::Mask>
     wet_patches (const terrain::WaterSheets& water,
                  std::span<const terrain::SurfaceElevation> ground) {
       const std::size_t width = water.domain ().width ();
       const std::size_t height = water.domain ().height ();
-      const std::size_t patch = render::terrain_patch_cells;
+      constexpr std::size_t patch = render::terrain_patch_cells;
+      constexpr std::size_t tile = Ocean::tile_cells;
+      constexpr std::size_t side = Ocean::tiles;
+      static_assert (tile * side == patch && side * side == 16);
       if (ground.size () != width * height || width % patch || height % patch)
         return {};
       const auto& levels = spatial::get<terrain::surface_elevation> (water);
       const std::size_t across = width / patch, down = height / patch;
-      std::vector<std::uint8_t> wet (across * down);
+      std::vector<Ocean::Mask> wet (across * down);
+      const auto mark = [&] (std::size_t tx, std::size_t tz) {
+        const auto bit = (tz % side) * side + tx % side;
+        wet[(tz / side) * across + tx / side] |= Ocean::Mask (1u << bit);
+      };
       for (std::size_t z = 0; z < height; ++z)
         for (std::size_t x = 0; x < width; ++x) {
           if (!(levels[z * width + x] > ground[z * width + x]))
             continue;
-          const std::size_t px = x / patch, pz = z / patch;
-          const std::size_t before_x =
-            x % patch ? px : (px + across - 1) % across;
-          const std::size_t before_z = z % patch ? pz : (pz + down - 1) % down;
-          for (std::size_t row : { pz, before_z })
-            for (std::size_t column : { px, before_x })
-              wet[row * across + column] = 1;
+          const auto tx = x / tile, tz = z / tile;
+          mark (tx, tz);
+          const auto left = tx ? tx - 1 : across * side - 1;
+          const auto above = tz ? tz - 1 : down * side - 1;
+          if (!(x % tile))
+            mark (left, tz);
+          if (!(z % tile)) {
+            mark (tx, above);
+            if (!(x % tile))
+              mark (left, above);
+          }
         }
       return wet;
     }
 
     render::OceanSetup ocean_setup (meters_t water_datum,
                                     const spatial_extent_t& world_extent,
-                                    std::vector<std::uint8_t> wet) {
+                                    std::vector<Ocean::Mask> wet) {
       const Vec3& extent = extent_value (world_extent);
       return {
         .level = water_datum,
