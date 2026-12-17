@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <numbers>
+#include <ranges>
 #include <utility>
 
 namespace moppe::game {
@@ -103,71 +104,53 @@ namespace moppe::game {
     // Smooths a screen-space polyline while keeping endpoints pinned (or
     // wrapping smoothly when closed) so coarse lattice staircases melt into
     // natural cartographic curves.
-    void smooth_screen_polyline (std::vector<ScreenPt>& pts,
-                                 bool closed,
-                                 int passes) {
-      const std::size_t n = pts.size ();
-      if (n < 3 || passes <= 0)
+    void
+    smooth_screen_polyline (std::span<ScreenPt> pts, bool closed, int passes) {
+      const auto n = pts.size ();
+      if (n < 3)
         return;
-      std::vector<ScreenPt> tmp (n);
       for (int pass = 0; pass < passes; ++pass) {
-        if (closed) {
-          for (std::size_t i = 0; i < n; ++i) {
-            const ScreenPt& prev = pts[(i + n - 1) % n];
-            const ScreenPt& cur = pts[i];
-            const ScreenPt& next = pts[(i + 1) % n];
-            tmp[i] = { 0.22f * prev.x + 0.56f * cur.x + 0.22f * next.x,
-                       0.22f * prev.y + 0.56f * cur.y + 0.22f * next.y,
-                       cur.hw };
-          }
-        } else {
-          tmp[0] = pts[0];
-          tmp[n - 1] = pts[n - 1];
-          for (std::size_t i = 1; i + 1 < n; ++i) {
-            const ScreenPt& prev = pts[i - 1];
-            const ScreenPt& cur = pts[i];
-            const ScreenPt& next = pts[i + 1];
-            tmp[i] = { 0.22f * prev.x + 0.56f * cur.x + 0.22f * next.x,
-                       0.22f * prev.y + 0.56f * cur.y + 0.22f * next.y,
-                       cur.hw };
-          }
+        const auto first = pts.front ();
+        auto prev = closed ? pts.back () : first;
+        const auto end = closed ? n : n - 1;
+        for (std::size_t i = closed ? 0 : 1; i < end; ++i) {
+          const auto cur = pts[i];
+          const auto& next = i + 1 == n ? first : pts[i + 1];
+          pts[i] = { 0.22f * prev.x + 0.56f * cur.x + 0.22f * next.x,
+                     0.22f * prev.y + 0.56f * cur.y + 0.22f * next.y,
+                     cur.hw };
+          prev = cur;
         }
-        pts.swap (tmp);
       }
     }
 
-    // Decimates screen-space vertices closer than `min_step`, preserving
-    // endpoints and smooth width transitions.
-    std::vector<ScreenPt> decimate_screen_polyline (
-      const std::vector<ScreenPt>& in, bool closed, points_t min_step) {
+    // Compact the caller's line in place. The returned prefix still
+    // borrows the run until the next projection begins.
+    std::span<ScreenPt> decimate_screen_polyline (std::span<ScreenPt> in,
+                                                  bool closed,
+                                                  points_t min_step) {
       if (in.size () <= 2)
         return in;
-      std::vector<ScreenPt> out;
-      out.reserve (in.size ());
-      out.push_back (in.front ());
-      const std::size_t last = closed ? in.size () : in.size () - 1;
-      for (std::size_t i = 1; i < last; ++i) {
-        if (seg_length (out.back (), in[i]) >= min_step)
-          out.push_back (in[i]);
-      }
+      std::size_t n = 1;
+      const auto last = closed ? in.size () : in.size () - 1;
+      for (std::size_t i = 1; i < last; ++i)
+        if (seg_length (in[n - 1], in[i]) >= min_step)
+          in[n++] = in[i];
       if (!closed) {
-        if (out.size () >= 2 &&
-            seg_length (out.back (), in.back ()) < 0.35f * min_step)
-          out.back () = in.back ();
-        else
-          out.push_back (in.back ());
-      } else if (out.size () >= 3 &&
-                 seg_length (out.back (), out.front ()) < 0.4f * min_step) {
-        out.pop_back ();
-      }
-      return out;
+        if (n >= 2 && seg_length (in[n - 1], in.back ()) < 0.35f * min_step)
+          --n;
+        in[n++] = in.back ();
+      } else if (n >= 3 &&
+                 seg_length (in[n - 1], in.front ()) < 0.4f * min_step)
+        --n;
+      return in.first (n);
     }
 
     // Emits a C1-continuous midpoint quadratic Bézier spline from a
     // screen-space polyline into `out`, tracking running arc length for
     // seamless dashing.
     void emit_spline_curves (render::CurveList& out,
-                             const std::vector<ScreenPt>& pts,
+                             std::span<const ScreenPt> pts,
                              bool closed,
                              DisplayColor fill,
                              opacity_t fill_alpha,
@@ -272,11 +255,16 @@ namespace moppe::game {
     // torus seams when `whole_world` is true or clipping cleanly to the local
     // viewport bounds when zoomed in.
     template <typename EmitFn>
-    void for_each_visible_run (const MapViewTransform& v,
-                               std::span<const plan_position_t> world_pts,
-                               std::span<const points_t> half_widths,
-                               bool closed,
-                               EmitFn&& emit_run) {
+    void for_each_visible_run (
+      MapPath& path,
+      const MapViewTransform& v,
+      const std::ranges::random_access_range auto& world_pts,
+      const std::ranges::random_access_range auto& half_widths,
+      bool closed,
+      EmitFn&& emit_run,
+      std::span<const MapCurveBounds::Box> blocks = {}) {
+      auto& run = path.run;
+      run.clear ();
       if (world_pts.size () < 2)
         return;
       const meters_t period_x = plan_value (v.period).x () * u::m;
@@ -295,24 +283,24 @@ namespace moppe::game {
 
       if (v.whole_world) {
         // Unwrap continuously from point 0 placed inside [0, period).
-        std::vector<meters_t> ux (world_pts.size ());
-        std::vector<meters_t> uz (world_pts.size ());
+        auto& line = path.unwrapped;
+        line.clear ();
+        line.reserve (world_pts.size ());
         const auto wrap0 = [] (meters_t val, meters_t p) {
           return val - p * std::floor (ratio (val / p));
         };
-        ux[0] = wrap0 (x_of (world_pts[0]), period_x);
-        uz[0] = wrap0 (z_of (world_pts[0]), period_z);
-        meters_t min_x = ux[0], max_x = ux[0];
-        meters_t min_z = uz[0], max_z = uz[0];
+        meters_t min_x = wrap0 (x_of (world_pts[0]), period_x);
+        meters_t min_z = wrap0 (z_of (world_pts[0]), period_z);
+        meters_t max_x = min_x, max_z = min_z;
+        line.push_back (plan_position (min_x, min_z));
         for (std::size_t i = 1; i < world_pts.size (); ++i) {
-          const plan_displacement_t d =
-            wrap_delta (world_pts[i] - world_pts[i - 1], v.period);
-          ux[i] = ux[i - 1] + x_of (d);
-          uz[i] = uz[i - 1] + z_of (d);
-          min_x = std::min (min_x, ux[i]);
-          max_x = std::max (max_x, ux[i]);
-          min_z = std::min (min_z, uz[i]);
-          max_z = std::max (max_z, uz[i]);
+          const auto d = wrap_delta (world_pts[i] - world_pts[i - 1], v.period);
+          const auto p = line.back () + d;
+          line.push_back (p);
+          min_x = std::min (min_x, x_of (p));
+          max_x = std::max (max_x, x_of (p));
+          min_z = std::min (min_z, z_of (p));
+          max_z = std::max (max_z, z_of (p));
         }
         const int tx0 =
           static_cast<int> (std::floor (ratio (min_x / period_x)));
@@ -322,7 +310,7 @@ namespace moppe::game {
           static_cast<int> (std::floor (ratio (min_z / period_z)));
         const int tz1 =
           static_cast<int> (std::floor (ratio (max_z / period_z)));
-        std::vector<ScreenPt> run;
+
         run.reserve (world_pts.size () + (closed ? 1u : 0u));
         for (int tz = tz0; tz <= tz1; ++tz) {
           for (int tx = tx0; tx <= tx1; ++tx) {
@@ -332,12 +320,14 @@ namespace moppe::game {
               z_of (v.center) + static_cast<float> (tz) * period_z;
             run.clear ();
             for (std::size_t i = 0; i < world_pts.size (); ++i)
-              run.push_back (project (v, ux[i] - ox, uz[i] - oz, hw_at (i)));
+              run.push_back (project (
+                v, x_of (line[i]) - ox, z_of (line[i]) - oz, hw_at (i)));
             const bool loop_closed =
               closed && tx0 == tx1 && tz0 == tz1 &&
-              hypot (ux.back () - ux.front (), uz.back () - uz.front ()) <
+              hypot (x_of (line.back ()) - x_of (line.front ()),
+                     z_of (line.back ()) - z_of (line.front ())) <
                 0.25f * std::min (period_x, period_z);
-            emit_run (run, loop_closed);
+            emit_run (std::span (run), loop_closed);
           }
         }
         return;
@@ -346,17 +336,25 @@ namespace moppe::game {
       // Zoomed / local view: emit maximal contiguous visible sub-runs.
       const std::size_t count = world_pts.size ();
       const std::size_t segs = closed ? count : count - 1;
-      std::vector<ScreenPt> run;
-      run.reserve (64);
+
+      run.reserve (count + (closed ? 1u : 0u));
       auto flush = [&] (bool is_loop) {
         if (run.size () >= 2)
-          emit_run (run, is_loop);
+          emit_run (std::span (run), is_loop);
         run.clear ();
       };
       bool all_inside = true;
       meters_t last_bx {};
       meters_t last_bz {};
       for (std::size_t s = 0; s < segs; ++s) {
+        constexpr auto step = MapCurveBounds::block_size;
+        if (s % step == 0 && s / step < blocks.size () &&
+            blocks[s / step].outside (v, pad)) {
+          all_inside = false;
+          flush (false);
+          s += step - 1;
+          continue;
+        }
         const std::size_t ia = s;
         const std::size_t ib = (s + 1) % count;
         const meters_t dax =
@@ -1144,13 +1142,13 @@ namespace moppe::game {
       const opacity_t alpha = line.index ? index_alpha : fine_alpha;
       const std::array<points_t, 1> single_hw { hw };
       for_each_visible_run (
+        m_path,
         view,
         line.points,
         single_hw,
         line.closed,
-        [&] (std::vector<ScreenPt>& run, bool closed) {
-          std::vector<ScreenPt> simp =
-            decimate_screen_polyline (run, closed, 2.4f * u::pt);
+        [&] (std::span<ScreenPt> run, bool closed) {
+          auto simp = decimate_screen_polyline (run, closed, 2.4f * u::pt);
           smooth_screen_polyline (simp, closed, 1);
           emit_spline_curves (curves, simp, closed, col, alpha, view.clip);
         });
@@ -1160,29 +1158,48 @@ namespace moppe::game {
   }
 
   void MapCurveBounds::build (const terrain::RiverNetwork& rivers,
-                              const terrain::RoadNetwork& roads) {
-    const auto bounds = [] (const auto& points, auto position) {
-      Box box {};
-      if (!points.empty ()) {
-        auto lo = position (points.front ());
-        auto hi = lo;
-        for (const auto& point : points) {
-          const auto p = position (point);
-          lo = plan_position (std::min (x_of (lo), x_of (p)),
-                              std::min (z_of (lo), z_of (p)));
-          hi = plan_position (std::max (x_of (hi), x_of (p)),
-                              std::max (z_of (hi), z_of (p)));
-        }
-        box.half = (hi - lo) * 0.5f;
-        box.center = lo + box.half;
+                              const terrain::RoadNetwork& roads,
+                              const terrain::TrailNetwork& trails) {
+    struct Extent {
+      plan_position_t lo, hi;
+      void include (plan_position_t p) {
+        lo = plan_position (std::min (x_of (lo), x_of (p)),
+                            std::min (z_of (lo), z_of (p)));
+        hi = plan_position (std::max (x_of (hi), x_of (p)),
+                            std::max (z_of (hi), z_of (p)));
       }
-      return box;
+      Box box () const {
+        const auto half = (hi - lo) * 0.5f;
+        return { lo + half, half };
+      }
     };
+    const auto bounds = [] (const auto& points, auto position) -> Box {
+      if (points.empty ())
+        return {};
+      const auto first = position (points.front ());
+      Extent range { first, first };
+      for (const auto& point : points)
+        range.include (position (point));
+      return range.box ();
+    };
+    const auto& circuit = trails.alignment.points;
+    longest_line = circuit.size ();
+    trail_blocks.clear ();
+    for (std::size_t i = 0; i < circuit.size (); i += block_size) {
+      const auto end = std::min (i + block_size, circuit.size ());
+      Extent range { circuit[i], circuit[i] };
+      for (auto j = i + 1; j < end; ++j)
+        range.include (circuit[j]);
+      range.include (end == circuit.size () ? circuit.front () : circuit[end]);
+      trail_blocks.push_back (range.box ());
+    }
+
     reaches.clear ();
     reaches.reserve (rivers.reaches.size ());
     for (const auto& reach : rivers.reaches) {
       // At overview scales most tributaries are too small to draw.
       // Reject them without paging through their entire alignments.
+      longest_line = std::max (longest_line, reach.alignment.points.size ());
       square_meters_t peak {};
       const auto box = bounds (reach.alignment.points, [&] (const auto& p) {
         peak = std::max (peak, p.contributing_area);
@@ -1190,9 +1207,32 @@ namespace moppe::game {
       });
       reaches.push_back ({ box, peak });
     }
+    river_blocks.clear ();
+    for (std::size_t i = 0; i < reaches.size (); i += block_size) {
+      Extent range { reaches[i].center, reaches[i].center };
+      square_meters_t peak {};
+      const auto end = std::min (i + block_size, reaches.size ());
+      for (auto j = i; j < end; ++j) {
+        const auto& reach = reaches[j];
+        range.include (reach.center - reach.half);
+        range.include (reach.center + reach.half);
+        peak = std::max (peak, reach.peak_area);
+      }
+      river_blocks.push_back ({ range.box (), peak });
+    }
+
     ways.clear ();
-    for (const auto& road : roads.roads)
+    ways.reserve (roads.roads.size ());
+    for (const auto& road : roads.roads) {
+      longest_line = std::max (longest_line, road.points.size ());
       ways.push_back (bounds (road.points, std::identity {}));
+    }
+  }
+
+  void MapPen::reserve (const MapCurveBounds& bounds) {
+    // A closed circuit can also project its first point at the end.
+    m_path.run.reserve (bounds.longest_line + 1);
+    m_path.unwrapped.reserve (bounds.longest_line);
   }
 
   bool MapCurveBounds::Box::outside (const MapViewTransform& view) const {
@@ -1221,9 +1261,9 @@ namespace moppe::game {
                    plan_value (view.period).z () * u::m);
   }
 
-  void emit_posted_route (render::CurveList& curves,
-                          const MapViewTransform& view,
-                          const PostedRoute& route) {
+  void MapPen::route (render::CurveList& curves,
+                      const MapViewTransform& view,
+                      const PostedRoute& route) {
     using namespace map_vec;
     const auto& road = route.line.points;
     const auto& legs = route.sections;
@@ -1245,7 +1285,12 @@ namespace moppe::game {
       const std::array half { (style == solid ? 1.56f : 1.38f) * u::pt };
       const auto line = std::span (road).subspan (i, end - i + 1);
       for_each_visible_run (
-        view, line, half, false, [&] (const auto& visible, bool) {
+        m_path,
+        view,
+        line,
+        half,
+        false,
+        [&] (std::span<ScreenPt> visible, bool) {
           auto path = decimate_screen_polyline (visible, false, .48f * u::pt);
           if (path.size () < 2)
             return;
@@ -1281,14 +1326,14 @@ namespace moppe::game {
     }
   }
 
-  void emit_map_curves (render::CurveList& curves,
-                        const MapViewTransform& view,
-                        const terrain::RiverNetwork& rivers,
-                        const terrain::TrailNetwork& trails,
-                        const terrain::RoadNetwork& roads,
-                        bool include_grid,
-                        bool include_sightlines,
-                        const MapCurveBounds* bounds) {
+  void MapPen::networks (render::CurveList& curves,
+                         const MapViewTransform& view,
+                         const terrain::RiverNetwork& rivers,
+                         const terrain::TrailNetwork& trails,
+                         const terrain::RoadNetwork& roads,
+                         bool include_grid,
+                         bool include_sightlines,
+                         const MapCurveBounds& bounds) {
     MOPPE_PROFILE_ZONE ("hud.emit_map_curves");
     using namespace map_vec;
     const meters_t period_x = plan_value (view.period).x () * u::m;
@@ -1329,14 +1374,16 @@ namespace moppe::game {
 
     // 2. Rivers: tapered analytic quadratic Béziers with two-pass bank casing
     // so every confluence blends seamlessly.
-    render::CurveList river_banks;
-    render::CurveList river_cores;
+    auto& river_banks = curves;
+    auto& river_cores = m_cores;
+    river_cores.clear ();
     const square_meters_t least_area =
       std::max (square_meters_t (1.0f * u::m2), rivers.minimum_area);
     constexpr square_meters_t ordinary_area = 100.0e6f * u::m2;
-    const float area_scale =
-      std::max (0.65f, ratio ((view.span_x * view.span_z) / ordinary_area));
-    const square_meters_t min_area = least_area * area_scale;
+    const scale_factor_t area_scale =
+      std::max (0.65f, ratio ((view.span_x * view.span_z) / ordinary_area)) *
+      scale_factor[one];
+    const square_meters_t min_area = least_area * ratio (area_scale);
 
     // The relief already carries the flooded area. Keep the centreline
     // fine enough to read a crossing even on a compact route preview.
@@ -1348,22 +1395,27 @@ namespace moppe::game {
       return std::min (fine + (.115f + .105f * zoom_t) * orders, broad) * u::pt;
     };
 
-    std::vector<plan_position_t> reach_pts;
-    std::vector<points_t> reach_hw;
     // Unprojecting the four corners is a property of the lens, shared
     // by the tens of thousands of reaches on a single sheet.
     const auto padding = view_padding (view);
     for (std::size_t k = 0; k < rivers.reaches.size (); ++k) {
-      if (bounds && k < bounds->reaches.size () &&
-          (bounds->reaches[k].peak_area < min_area ||
-           bounds->reaches[k].outside (view, padding)))
+      constexpr auto step = MapCurveBounds::block_size;
+      if (k % step == 0 && k / step < bounds.river_blocks.size ()) {
+        const auto& batch = bounds.river_blocks[k / step];
+        if (batch.peak_area < min_area || batch.outside (view, padding)) {
+          k += step - 1;
+          continue;
+        }
+      }
+      if (k < bounds.reaches.size () &&
+          (bounds.reaches[k].peak_area < min_area ||
+           bounds.reaches[k].outside (view, padding)))
         continue;
       const auto& reach = rivers.reaches[k];
       const auto& pts = reach.alignment.points;
       if (pts.size () < 2)
         continue;
-      reach_pts.clear ();
-      reach_hw.clear ();
+
       // Split reach into sub-runs that meet the area threshold.
       std::size_t i = 0;
       while (i < pts.size ()) {
@@ -1371,27 +1423,25 @@ namespace moppe::game {
           ++i;
         if (i >= pts.size ())
           break;
-        reach_pts.clear ();
-        reach_hw.clear ();
-        if (i > 0) {
-          reach_pts.push_back (pts[i - 1].place);
-          reach_hw.push_back (river_half (pts[i - 1].contributing_area));
-        }
-        while (i < pts.size () && pts[i].contributing_area >= min_area) {
-          reach_pts.push_back (pts[i].place);
-          reach_hw.push_back (river_half (pts[i].contributing_area));
+        const auto start = i > 0 ? i - 1 : i;
+        while (i < pts.size () && pts[i].contributing_area >= min_area)
           ++i;
-        }
-        if (reach_pts.size () < 2)
-          continue;
+        const auto section = std::span (pts).subspan (start, i - start);
+        const auto reach_pts =
+          section |
+          std::views::transform ([] (const auto& p) { return p.place; });
+        const auto reach_hw =
+          section | std::views::transform ([&] (const auto& p) {
+            return river_half (p.contributing_area);
+          });
         for_each_visible_run (
+          m_path,
           view,
           reach_pts,
           reach_hw,
           false,
-          [&] (std::vector<ScreenPt>& run, bool closed) {
-            std::vector<ScreenPt> simp =
-              decimate_screen_polyline (run, closed, decimate_step);
+          [&] (std::span<ScreenPt> run, bool closed) {
+            auto simp = decimate_screen_polyline (run, closed, decimate_step);
             smooth_screen_polyline (simp, closed, river_smooth_passes);
             emit_spline_curves (river_banks,
                                 simp,
@@ -1409,7 +1459,7 @@ namespace moppe::game {
           });
       }
     }
-    curves.append (river_banks);
+
     curves.append (river_cores);
 
     // 3. Sanctuary intervisibility sightlines (delicate ochre dashes).
@@ -1422,7 +1472,7 @@ namespace moppe::game {
         const std::array<plan_position_t, 2> pair { pa.at, pb.at };
         const std::array<points_t, 1> hw { 0.42f * u::pt };
         for_each_visible_run (
-          view, pair, hw, false, [&] (std::vector<ScreenPt>& run, bool) {
+          m_path, view, pair, hw, false, [&] (std::span<ScreenPt> run, bool) {
             emit_spline_curves (curves,
                                 run,
                                 false,
@@ -1438,15 +1488,15 @@ namespace moppe::game {
 
     // 4. Roads, forest tracks, trails, footpaths, and abandoned ways
     // (two-pass casing + fill so junctions join cleanly with zero dark caps).
-    render::CurveList old_ways;
-    render::CurveList footpaths;
-    render::CurveList trails_layer;
-    render::CurveList track_casings;
-    render::CurveList track_fills;
-    render::CurveList road_casings;
-    render::CurveList road_fills;
-    render::CurveList highway_casings;
-    render::CurveList highway_fills;
+    auto& old_ways = curves;
+    m_footpaths.clear ();
+    m_trails.clear ();
+    m_track_casings.clear ();
+    m_track_fills.clear ();
+    m_road_casings.clear ();
+    m_road_fills.clear ();
+    m_highway_casings.clear ();
+    m_highway_fills.clear ();
     // Broaden the ink with the real pavement at street scale.
     // The navigator trades the footpath hierarchy for a visible lane.
     const auto weight = view.navigator ? 1.24f : 1.f;
@@ -1465,8 +1515,7 @@ namespace moppe::game {
     const points_t old_road_hw = (0.65f + 0.35f * zoom_t) * u::pt;
 
     for (std::size_t k = 0; k < roads.roads.size (); ++k) {
-      if (bounds && k < bounds->ways.size () &&
-          bounds->ways[k].outside (view, padding))
+      if (k < bounds.ways.size () && bounds.ways[k].outside (view, padding))
         continue;
       const auto& road = roads.roads[k];
       if (road.points.size () < 2)
@@ -1484,51 +1533,51 @@ namespace moppe::game {
                                                    : footpath_hw;
       const std::array<points_t, 1> hw { base_hw };
       for_each_visible_run (
+        m_path,
         view,
         road.points,
         hw,
         false,
-        [&] (std::vector<ScreenPt>& run, bool closed) {
-          std::vector<ScreenPt> simp =
-            decimate_screen_polyline (run, closed, decimate_step);
+        [&] (std::span<ScreenPt> run, bool closed) {
+          auto simp = decimate_screen_polyline (run, closed, decimate_step);
           smooth_screen_polyline (simp, closed, way_smooth_passes);
           if (is_highway && !abandoned) {
-            emit_spline_curves (highway_casings,
+            emit_spline_curves (m_highway_casings,
                                 simp,
                                 closed,
                                 road_casing_ink,
                                 0.98f * view.alpha,
                                 view.clip,
                                 highway_case_hw - highway_fill_hw);
-            emit_spline_curves (highway_fills,
+            emit_spline_curves (m_highway_fills,
                                 simp,
                                 closed,
                                 highway_fill_ink,
                                 0.98f * view.alpha,
                                 view.clip);
           } else if (is_track && !abandoned) {
-            emit_spline_curves (track_casings,
+            emit_spline_curves (m_track_casings,
                                 simp,
                                 closed,
                                 road_casing_ink,
                                 0.78f * view.alpha,
                                 view.clip,
                                 track_case_hw - track_fill_hw);
-            emit_spline_curves (track_fills,
+            emit_spline_curves (m_track_fills,
                                 simp,
                                 closed,
                                 forest_track_ink,
                                 0.92f * view.alpha,
                                 view.clip);
           } else if (is_road && !abandoned) {
-            emit_spline_curves (road_casings,
+            emit_spline_curves (m_road_casings,
                                 simp,
                                 closed,
                                 road_casing_ink,
                                 0.96f * view.alpha,
                                 view.clip,
                                 road_case_hw - road_fill_hw);
-            emit_spline_curves (road_fills,
+            emit_spline_curves (m_road_fills,
                                 simp,
                                 closed,
                                 road_fill_ink,
@@ -1555,7 +1604,7 @@ namespace moppe::game {
                                 6.0f * u::pt,
                                 2.4f * u::pt);
           } else if (is_mountain_trail) {
-            emit_spline_curves (trails_layer,
+            emit_spline_curves (m_trails,
                                 simp,
                                 closed,
                                 mountain_trail_ink,
@@ -1566,7 +1615,7 @@ namespace moppe::game {
                                 (2.9f + 0.9f * zoom_t) * u::pt);
           } else {
             // Crisp Nordic dotted footpath / faint path.
-            emit_spline_curves (footpaths,
+            emit_spline_curves (m_footpaths,
                                 simp,
                                 closed,
                                 footpath_ink,
@@ -1578,34 +1627,35 @@ namespace moppe::game {
           }
         });
     }
-    curves.append (old_ways);
-    curves.append (footpaths);
-    curves.append (trails_layer);
-    curves.append (track_casings);
-    curves.append (track_fills);
-    curves.append (road_casings);
-    curves.append (road_fills);
-    curves.append (highway_casings);
-    curves.append (highway_fills);
+
+    curves.append (m_footpaths);
+    curves.append (m_trails);
+    curves.append (m_track_casings);
+    curves.append (m_track_fills);
+    curves.append (m_road_casings);
+    curves.append (m_road_fills);
+    curves.append (m_highway_casings);
+    curves.append (m_highway_fills);
 
     // 5. Walking trail circuit: two-pass parchment halo + crisp Swiss crimson
     // dashes so adjacent Bézier joints never notch the red dashes.
     if (trails.alignment.points.size () >= 2) {
-      render::CurveList trail_halos;
-      render::CurveList trail_cores;
+      auto& trail_halos = curves;
+      auto& trail_cores = m_cores;
+      trail_cores.clear ();
       const points_t trail_hw = (0.68f + 0.42f * zoom_t) * u::pt;
       const points_t halo_extra = (0.38f + 0.18f * zoom_t) * u::pt;
       const std::array<points_t, 1> hw { trail_hw };
       const points_t dash_p = (8.8f + 4.4f * zoom_t) * u::pt;
       const points_t dash_on = (4.8f + 2.4f * zoom_t) * u::pt;
       for_each_visible_run (
+        m_path,
         view,
         trails.alignment.points,
         hw,
         true,
-        [&] (std::vector<ScreenPt>& run, bool closed) {
-          std::vector<ScreenPt> simp =
-            decimate_screen_polyline (run, closed, decimate_step);
+        [&] (std::span<ScreenPt> run, bool closed) {
+          auto simp = decimate_screen_polyline (run, closed, decimate_step);
           smooth_screen_polyline (simp, closed, way_smooth_passes);
           emit_spline_curves (trail_halos,
                               simp,
@@ -1625,8 +1675,8 @@ namespace moppe::game {
                               0.0f * u::pt,
                               dash_p,
                               dash_on);
-        });
-      curves.append (trail_halos);
+        },
+        bounds.trail_blocks);
       curves.append (trail_cores);
     }
   }

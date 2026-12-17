@@ -211,13 +211,14 @@ namespace moppe::game {
         const auto factor = 41.5f * unit / span;
         const auto cx = (left + right) * .5f;
         const auto cz = (top + bottom) * .5f;
-        std::vector<map_vec::ScreenPt> path;
-        path.reserve (road.size ());
+        std::vector<map_vec::ScreenPt> run;
+        run.reserve (road.size ());
         for (const auto& p : road)
-          path.push_back ({ x + (x_of (p) - cx) * factor,
-                            y + (z_of (p) - cz) * factor,
-                            1.15f * unit });
-        path = map_vec::decimate_screen_polyline (path, false, 1.05f * unit);
+          run.push_back ({ x + (x_of (p) - cx) * factor,
+                           y + (z_of (p) - cz) * factor,
+                           1.15f * unit });
+        const auto path =
+          map_vec::decimate_screen_polyline (run, false, 1.05f * unit);
         map_vec::emit_spline_curves (
           curves, path, false, tint (track), 1.f * opacity[one], {});
         const auto pin = [&] (const auto& at, Rgba8 color) {

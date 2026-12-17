@@ -2,6 +2,7 @@
 #define MOPPE_GAME_MAP_VECTORS_HH
 
 #include <moppe/color.hh>
+#include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/relief_map.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/map/surface.hh>
@@ -101,6 +102,13 @@ namespace moppe::game {
     bool on_snow = false;
   };
 
+  // A line on the torus can cross a seam. The overview unwraps it
+  // once and projects each visible copy into the same screen buffer.
+  struct MapPath {
+    std::vector<map_vec::ScreenPt> run;
+    std::vector<plan_position_t> unwrapped;
+  };
+
   // Cached smooth marching-squares contour polylines for the currently viewed
   // region so steady frames project straight to analytic Béziers at near-zero
   // CPU cost.
@@ -139,6 +147,7 @@ namespace moppe::game {
     terrain::ElevationChange m_interval = 0.0f * u::m;
     bool m_had_fine = false;
     std::uint64_t m_fine_revision = 0;
+    MapPath m_path;
     std::vector<Polyline> m_lines;
     std::vector<ContourLabel> m_labels;
   };
@@ -154,29 +163,48 @@ namespace moppe::game {
     struct Reach : Box {
       square_meters_t peak_area {};
     };
+    // A block covers complete river reaches or consecutive trail
+    // segments (including the endpoint shared with the next block).
+    std::size_t longest_line = 0;
+    static constexpr std::size_t block_size = 128;
+    std::vector<Reach> river_blocks;
+    std::vector<Box> trail_blocks;
     std::vector<Reach> reaches;
     std::vector<Box> ways;
     void build (const terrain::RiverNetwork& rivers,
-                const terrain::RoadNetwork& roads);
+                const terrain::RoadNetwork& roads,
+                const terrain::TrailNetwork& trails);
   };
-
-  // Emits cartographic grid hairlines, smooth analytic Bézier rivers (tapered
-  // with bank casings), roads (seamless two-pass casing + fill), footpaths,
-  // abandoned ways, red dashed trails, and sanctuary sightlines.
-  void emit_map_curves (render::CurveList& curves,
-                        const MapViewTransform& view,
-                        const terrain::RiverNetwork& rivers,
-                        const terrain::TrailNetwork& trails,
-                        const terrain::RoadNetwork& roads,
-                        bool include_grid = true,
-                        bool include_sightlines = true,
-                        const MapCurveBounds* bounds = nullptr);
 
   struct PostedRoute;
 
-  void emit_posted_route (render::CurveList& curves,
-                          const MapViewTransform& view,
-                          const PostedRoute& route);
+  // One pen per HUD. Each visible run borrows the path until its
+  // strokes are written. Crossings need all casings below all fills,
+  // so retain those layers between projections. Their size depends
+  // on the lens. The first layer always goes straight to the sheet.
+  class MapPen {
+  public:
+    void reserve (const MapCurveBounds& bounds);
+    void networks (render::CurveList& curves,
+                   const MapViewTransform& view,
+                   const terrain::RiverNetwork& rivers,
+                   const terrain::TrailNetwork& trails,
+                   const terrain::RoadNetwork& roads,
+                   bool include_grid = true,
+                   bool include_sightlines = true,
+                   const MapCurveBounds& bounds = {});
+    void route (render::CurveList& curves,
+                const MapViewTransform& view,
+                const PostedRoute& route);
+
+  private:
+    MapPath m_path;
+    render::CurveList m_cores;
+    render::CurveList m_footpaths, m_trails;
+    render::CurveList m_track_casings, m_track_fills;
+    render::CurveList m_road_casings, m_road_fills;
+    render::CurveList m_highway_casings, m_highway_fills;
+  };
 
   // Draws scale-true built footprints (farmhouses, barns, mills, runway with
   // centerline, helipad/launch pads, piers), surveyor sanctuary triangles,

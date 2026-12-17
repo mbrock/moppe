@@ -1502,7 +1502,8 @@ namespace moppe::game {
     MOPPE_PROFILE_ZONE ("startup.install_map");
     m_map_structures = collect_map_structures (sites);
     m_atlas_ink = {};
-    m_curve_bounds.build (world.rivers (), world.roads ());
+    m_curve_bounds.build (world.rivers (), world.roads (), world.trails ());
+    m_pen.reserve (m_curve_bounds);
     map.set (r, std::move (sheet));
   }
 
@@ -1759,6 +1760,7 @@ namespace moppe::game {
 #endif
     m_atlas_ink = {};
     m_curve_bounds = {};
+    m_pen = {};
     m_map_structures = {};
     navigator = {};
     map.forget ();
@@ -2133,14 +2135,14 @@ namespace moppe::game {
         terrain::surface_elevation_point (w.world.params ().water_level),
         map.highest_above_sea (),
         fine);
-      emit_map_curves (ink.curves,
-                       *view,
-                       w.world.rivers (),
-                       w.world.trails (),
-                       w.world.roads (),
-                       true,
-                       true,
-                       &m_curve_bounds);
+      m_pen.networks (ink.curves,
+                      *view,
+                      w.world.rivers (),
+                      w.world.trails (),
+                      w.world.roads (),
+                      true,
+                      true,
+                      m_curve_bounds);
       ink.camera = *view;
       ink.refinement = revision;
     }
@@ -2149,7 +2151,7 @@ namespace moppe::game {
                          ? navigator.draft->plan.route
                          : map.route ();
     if (route)
-      emit_posted_route (curves, *view, *route);
+      m_pen.route (curves, *view, *route);
     curves.translate (safe_x, safe_y);
     r.draw_hud_curves (curves);
 
@@ -2485,15 +2487,15 @@ namespace moppe::game {
       dl.translate (
         in_points (safe_insets.left), in_points (safe_insets.top), 0);
       curves.clear ();
-      emit_map_curves (curves,
-                       view,
-                       w.world.rivers (),
-                       w.world.trails (),
-                       w.world.roads (),
-                       false,
-                       false,
-                       &m_curve_bounds);
-      navigator.ink (curves, map, guide);
+      m_pen.networks (curves,
+                      view,
+                      w.world.rivers (),
+                      w.world.trails (),
+                      w.world.roads (),
+                      false,
+                      false,
+                      m_curve_bounds);
+      navigator.ink (curves, map, guide, m_pen);
       curves.translate (in_points (safe_insets.left),
                         in_points (safe_insets.top));
       r.draw_hud_curves (curves);
@@ -2622,16 +2624,16 @@ namespace moppe::game {
           dl.translate (
             in_points (safe_insets.left), in_points (safe_insets.top), 0);
           curves.clear ();
-          emit_map_curves (curves,
-                           *chart_view,
-                           w.world.rivers (),
-                           w.world.trails (),
-                           w.world.roads (),
-                           false,
-                           false,
-                           &m_curve_bounds);
+          m_pen.networks (curves,
+                          *chart_view,
+                          w.world.rivers (),
+                          w.world.trails (),
+                          w.world.roads (),
+                          false,
+                          false,
+                          m_curve_bounds);
           if (const auto& route = map.route ())
-            emit_posted_route (curves, *chart_view, *route);
+            m_pen.route (curves, *chart_view, *route);
           curves.translate (in_points (safe_insets.left),
                             in_points (safe_insets.top));
           r.draw_hud_curves (curves);

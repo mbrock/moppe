@@ -646,21 +646,22 @@ namespace moppe::game {
 
   void Navigator::ink (render::CurveList& curves,
                        const MapSheet& sheet,
-                       const Frame& frame) {
+                       const Frame& frame,
+                       MapPen& pen) {
     const auto route = m_board ? m_board
                        : draft && draft->vehicle && m_expanded
                          ? draft->plan.route
                        : frame.ride && frame.ride->route ? frame.ride->route
                                                          : sheet.route ();
     if (route)
-      emit_posted_route (curves, m_view, *route);
+      pen.route (curves, m_view, *route);
     if (frame.lead && !m_board && (!draft || !m_expanded) && !route) {
       const auto& lane = frame.lead->guide;
-      std::vector<map_vec::ScreenPt> points;
-      points.reserve (lane.count);
+      std::array<map_vec::ScreenPt, RoadGuide::capacity> path;
+      auto points = std::span (path).first (lane.count);
       for (std::size_t i = 0; i < lane.count; ++i) {
         const auto p = m_view.project (lane.at[i]);
-        points.push_back ({ p.x, p.y, 1.95f * u::pt });
+        points[i] = { p.x, p.y, 1.95f * u::pt };
       }
       if (points.size () > 1) {
         map_vec::emit_spline_curves (curves,

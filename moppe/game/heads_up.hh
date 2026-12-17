@@ -157,6 +157,7 @@ namespace moppe::game {
       MapContourCache contours;
     } m_atlas_ink;
     MapCurveBounds m_curve_bounds;
+    MapPen m_pen;
     MapStructures m_map_structures;
 
     static HudState hud_state_for (const FrameHud& reading);

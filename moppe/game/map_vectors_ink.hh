@@ -4,7 +4,7 @@
 #include <moppe/gfx/math.hh>
 #include <moppe/render/curves.hh>
 
-#include <vector>
+#include <span>
 
 namespace moppe::render {
   class DrawList;
@@ -35,11 +35,12 @@ namespace moppe::game::map_vec {
     points_t hw {};
   };
 
-  std::vector<ScreenPt>
-  decimate_screen_polyline (const std::vector<ScreenPt>&, bool, points_t);
-  void smooth_screen_polyline (std::vector<ScreenPt>&, bool, int);
+  // Compacts the line in place. Only the returned prefix remains live.
+  [[nodiscard]] std::span<ScreenPt>
+  decimate_screen_polyline (std::span<ScreenPt>, bool, points_t);
+  void smooth_screen_polyline (std::span<ScreenPt>, bool, int);
   void emit_spline_curves (render::CurveList& out,
-                           const std::vector<ScreenPt>& pts,
+                           std::span<const ScreenPt> pts,
                            bool closed,
                            DisplayColor fill,
                            opacity_t fill_alpha,

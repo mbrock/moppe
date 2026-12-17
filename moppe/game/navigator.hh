@@ -106,7 +106,7 @@ namespace moppe::game {
     bool frame (const Frame&, plan_extent_t period);
     void relief (const HudWorld&);
     void backdrop (render::DrawList&, const MapSheet&) const;
-    void ink (render::CurveList&, const MapSheet&, const Frame&);
+    void ink (render::CurveList&, const MapSheet&, const Frame&, MapPen&);
     void overlay (render::DrawList&,
                   render::TextList&,
                   const render::Font&,

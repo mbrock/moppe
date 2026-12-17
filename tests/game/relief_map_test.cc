@@ -802,6 +802,7 @@ MOPPE_TEST (the_corner_chart_distinguishes_a_bearing_from_a_landing) {
   using namespace game;
   Navigator nav;
   MapSheet sheet;
+  MapPen pen;
   render::CurveList curves;
   const Navigator::Frame frame {
     .width = 960.f * u::pt,
@@ -815,7 +816,7 @@ MOPPE_TEST (the_corner_chart_distinguishes_a_bearing_from_a_landing) {
   const auto paint = [&] {
     curves.clear ();
     MOPPE_CHECK (nav.frame (frame, lap));
-    nav.ink (curves, sheet, frame);
+    nav.ink (curves, sheet, frame, pen);
   };
   for (int i = 0; i < 12; ++i)
     paint ();
@@ -996,9 +997,9 @@ MOPPE_TEST (map_culling_preserves_the_phase_of_a_clipped_trail) {
   view.right_x = view.down_z = view.scale = 1.f * u::pt / u::m;
   render::CurveList all, part;
   view.clip = render::CurveClip::rect (0, 0, 1000, 1000);
-  game::emit_map_curves (all, view, {}, trails, roads, false, false);
+  game::MapPen {}.networks (all, view, {}, trails, roads, false, false);
   view.clip = render::CurveClip::circle (500, 500, 100);
-  game::emit_map_curves (part, view, {}, trails, roads, false, false);
+  game::MapPen {}.networks (part, view, {}, trails, roads, false, false);
   MOPPE_CHECK (!part.empty () && part.size () < all.size () / 2);
   for (const auto& stroke : part.curves ()) {
     MOPPE_CHECK (stroke.style[1] > 0.f && stroke.style[3] > 0.f);
@@ -1311,7 +1312,7 @@ MOPPE_TEST (map_vectors_break_antipodal_seam_and_guard_sightlines) {
   const terrain::TrailNetwork trails { .domain = domain,
                                        .use = terrain::TrailUseMap (domain) };
   render::CurveList curves;
-  game::emit_map_curves (curves, view, rivers, trails, roads, false, true);
+  game::MapPen {}.networks (curves, view, rivers, trails, roads, false, true);
   MOPPE_CHECK (!curves.empty ());
   for (const render::BezierCurve& c : curves.curves ()) {
     const points_t span =
@@ -1341,7 +1342,8 @@ MOPPE_TEST (map_crossing_keeps_the_highway_readable_above_tributaries) {
   const auto widest = [&] (const terrain::RiverNetwork& streams,
                            const terrain::RoadNetwork& ways) {
     render::CurveList curves;
-    game::emit_map_curves (curves, view, streams, trails, ways, false, false);
+    game::MapPen {}.networks (
+      curves, view, streams, trails, ways, false, false);
     auto width = points_t {};
     for (const auto& stroke : curves.curves ())
       width = std::max (width, std::max (stroke.p2w[2], stroke.p2w[3]) * u::pt);
@@ -1366,8 +1368,8 @@ MOPPE_TEST (map_crossing_keeps_the_highway_readable_above_tributaries) {
 MOPPE_TEST (map_bounds_preserve_local_curves_across_wraps) {
   const auto lap = 10000.f * u::m;
   const terrain::TerrainDomain domain (16, 16, lap / 16.f, lap / 16.f);
-  const terrain::TrailNetwork trails { .domain = domain,
-                                       .use = terrain::TrailUseMap (domain) };
+  terrain::TrailNetwork trails { .domain = domain,
+                                 .use = terrain::TrailUseMap (domain) };
   terrain::RoadNetwork roads;
   terrain::RiverNetwork rivers {};
   for (const float x : { 0.f, 5000.f }) {
@@ -1382,26 +1384,55 @@ MOPPE_TEST (map_bounds_preserve_local_curves_across_wraps) {
   // This segment takes the short way across the seam.
   roads.roads.emplace_back ().points = { plan_position (9900.f, 50.f),
                                          plan_position (100.f, 50.f) };
+  // The only visible part of the second trail block is the closing
+  // segment, from the last point back to the first. The first block
+  // also needs the point at the beginning of the second block.
+  constexpr auto block = game::MapCurveBounds::block_size;
+  auto& loop = trails.alignment.points;
+  loop.assign (block + 1, plan_position (900.f, 900.f));
+  loop.front () = plan_position (900.f, 0.f);
+  loop.back () = plan_position (-900.f, 0.f);
+  // One block entirely outside the small lens, one below the area
+  // threshold even inside it. A short final block must still draw.
+  auto small = rivers.reaches.front ();
+  for (auto& p : small.alignment.points)
+    p.contributing_area = 0.f * u::m2;
+  const auto far = rivers.reaches.back ();
+  rivers.reaches.insert (rivers.reaches.begin (), block, small);
+  rivers.reaches.insert (rivers.reaches.begin (), block, far);
   game::MapCurveBounds bounds;
-  bounds.build (rivers, roads);
+  bounds.build (rivers, roads, trails);
+  game::MapPen pen;
+  pen.reserve (bounds);
   game::MapViewTransform view {};
   view.period = plan_extent (lap, lap);
   view.span_x = view.span_z = 600.f * u::m;
   view.right_x = view.down_z = (300.f * u::pt) / view.span_x;
   MOPPE_CHECK (bounds.ways[1].outside (view));
   MOPPE_CHECK (bounds.reaches[1].outside (view));
+  MOPPE_CHECK (bounds.river_blocks.size () == 3);
+  MOPPE_CHECK (bounds.river_blocks.front ().outside (view));
+  MOPPE_CHECK (bounds.river_blocks[1].peak_area == square_meters_t {});
+  MOPPE_CHECK (bounds.trail_blocks.size () == 2);
+  MOPPE_CHECK (!bounds.trail_blocks.back ().outside (view));
+  MOPPE_CHECK (bounds.longest_line == loop.size ());
   for (const float x : { 0.f, 5000.f, 10010.f }) {
     view.center = plan_position (x, 0.f);
     render::CurveList all, local;
-    game::emit_map_curves (all, view, rivers, trails, roads, false, false);
-    game::emit_map_curves (
-      local, view, rivers, trails, roads, false, false, &bounds);
+    game::MapPen {}.networks (all, view, rivers, trails, roads, false, false);
+    pen.networks (local, view, rivers, trails, roads, false, false, bounds);
     MOPPE_CHECK (!all.empty ());
     MOPPE_CHECK (all.size () == local.size ());
     MOPPE_CHECK (std::memcmp (all.curves ().data (),
                               local.curves ().data (),
                               all.size () * sizeof (render::BezierCurve)) == 0);
   }
+  // With the view centred on the other side, an exactly half-lap
+  // segment can run outside either end of its raw bounding box.
+  const game::MapCurveBounds::Box opposite {
+    plan_position (5000, 0), plan_displacement (2500.f * u::m, 0.f * u::m)
+  };
+  MOPPE_CHECK (!opposite.outside (view));
 }
 
 MOPPE_TEST (texture_mips_srgb_lut_and_fast_even_path) {
@@ -1465,7 +1496,7 @@ MOPPE_TEST (a_marked_walk_and_ride_cross_the_map_seam_without_a_chord) {
   view.whole_world = true;
   view.clip = render::CurveClip::rect (0, 0, 1000, 1000);
   render::CurveList curves;
-  emit_posted_route (curves, view, *sheet.route ());
+  game::MapPen {}.route (curves, view, *sheet.route ());
   MOPPE_CHECK (curves.size () == 8);
   bool road = false, foot = false, gap = false;
   for (const auto& stroke : curves.curves ()) {
@@ -1480,7 +1511,7 @@ MOPPE_TEST (a_marked_walk_and_ride_cross_the_map_seam_without_a_chord) {
   view.whole_world = false;
   view.clip = render::CurveClip::circle (500, 500, 100);
   curves.clear ();
-  emit_posted_route (curves, view, *sheet.route ());
+  game::MapPen {}.route (curves, view, *sheet.route ());
   MOPPE_CHECK (curves.size () == 6);
   for (const auto& stroke : curves.curves ())
     MOPPE_CHECK (stroke.clip[3] < 0 && stroke.clip[2] == 100);
