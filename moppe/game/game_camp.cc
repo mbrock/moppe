@@ -130,7 +130,6 @@ namespace moppe {
                .places = m_places.layout,
                .bus = m_places.bus,
                .place_names = m_place_names,
-               .route_place_names = m_route_place_names,
                .home_base = m_home_base_position,
                .sky = m_sky.sky (),
                .sauna = m_places.sauna ? &*m_places.sauna : nullptr,

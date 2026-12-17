@@ -704,8 +704,12 @@ namespace moppe {
         const int rows = MOPPE_THREADLESS ? 32 : chart.size ();
         for (;;) {
           if (auto sheet = chart.paint_rows (rows)) {
-            m_heads_up.install_map (
-              r, generated_world (), m_places, std::move (*sheet));
+            m_heads_up.install_map (r,
+                                    generated_world (),
+                                    m_places,
+                                    m_place_names,
+                                    m_route_place_names,
+                                    std::move (*sheet));
             break;
           }
           co_await m_arrival->announce ("Drawing the chart",

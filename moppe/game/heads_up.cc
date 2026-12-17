@@ -1498,18 +1498,118 @@ namespace moppe::game {
   void HeadsUp::install_map (render::Renderer& r,
                              const GeneratedWorld& world,
                              const WorldLayout& sites,
+                             std::span<const std::string> names,
+                             std::span<const std::string> route_names,
                              ReliefMap sheet) {
     MOPPE_PROFILE_ZONE ("startup.install_map");
     m_map_structures = collect_map_structures (sites);
     m_atlas_ink = {};
     m_curve_bounds.build (world.rivers (), world.roads (), world.trails ());
     m_pen.reserve (m_curve_bounds);
+    m_legend.survey (world, sites, names, route_names);
     map.set (r, std::move (sheet));
   }
 
-  std::vector<MapSheet::Mark>
+  void HeadsUp::Legend::survey (const GeneratedWorld& world,
+                                const WorldLayout& sites,
+                                std::span<const std::string> names,
+                                std::span<const std::string> routes) {
+    using Mark = MapSheet::Mark;
+    const auto on_map = [&] (position_t at) {
+      return at.point_for (terrain::torus_origin, sites.layout.period);
+    };
+    places.clear ();
+    stops.clear ();
+    marks.clear ();
+    places.reserve (names.size () + routes.size ());
+    stops.reserve (sites.bus.stops ().size ());
+    // The road network's places, by name; last, so drawn under the
+    // rest.
+    const terrain::RoadNetwork& roads = world.roads ();
+    for (std::size_t p = 0; p < roads.places.size () && p < names.size ();
+         ++p) {
+      const terrain::RoadPlace& place = roads.places[p];
+      const PlaceKind& kind = place_kind (place.kind);
+      if (!kind.named)
+        continue;
+      const bool quiet = place.abandoned > age_t::zero ();
+      places.push_back (
+        { .kind = Mark::Kind::Place,
+          .position = on_map (terrain::at_elevation (place.at, place.height)),
+          .colour = quiet ? kind.quiet_ink : kind.ink,
+          .name = names[p].c_str (),
+          .place = place.kind });
+    }
+    // Named RouteGraph convivial centers, revealed progressively by zoom span.
+    const terrain::RouteGraph& route_graph = world.route_graph ();
+    for (std::size_t rp = 0;
+         rp < route_graph.places.size () && rp < routes.size ();
+         ++rp) {
+      const terrain::RoutePlace& place = route_graph.places[rp];
+      const std::string& rname = routes[rp];
+      if (rname.empty ())
+        continue;
+      // Avoid duplicating a RoadPlace name already emitted above.
+      if (std::ranges::find (names, rname) != names.end ())
+        continue;
+      using PK = terrain::PlaceKind;
+      meters_t max_span = 0.0f * u::m;
+      DisplayColor ink { 0.24f, 0.19f, 0.14f };
+      switch (place.kind) {
+      case PK::Village:
+        max_span = 60000.0f * u::m;
+        ink = DisplayColor (0.28f, 0.14f, 0.10f);
+        break;
+      case PK::Harbor:
+        max_span = 60000.0f * u::m;
+        ink = DisplayColor (0.10f, 0.34f, 0.54f);
+        break;
+      case PK::Crossroads:
+        max_span = 24000.0f * u::m;
+        ink = DisplayColor (0.34f, 0.22f, 0.12f);
+        break;
+      case PK::Waterfall:
+      case PK::Beach:
+        max_span = 16000.0f * u::m;
+        ink = DisplayColor (0.12f, 0.40f, 0.58f);
+        break;
+      case PK::Pass:
+      case PK::Summit:
+        max_span = 16000.0f * u::m;
+        ink = DisplayColor (0.38f, 0.25f, 0.18f);
+        break;
+      case PK::Campsite:
+      case PK::Meadow:
+      case PK::Garden:
+      case PK::Trailhead:
+        max_span = 5500.0f * u::m;
+        ink = DisplayColor (0.24f, 0.34f, 0.20f);
+        break;
+      default:
+        continue;
+      }
+      places.push_back (
+        { .kind = Mark::Kind::RoutePlace,
+          .position = on_map (terrain::at_elevation (place.at, place.height)),
+          .colour = ink,
+          .name = rname.c_str (),
+          .max_span = max_span });
+    }
+    // A stop called after a place it stands at is named by the place.
+    for (const BusStop& stop : sites.bus.stops ())
+      stops.push_back (
+        { .kind = Mark::Kind::BusStop,
+          .position = stop.sign,
+          .heading = stop.forward,
+          .colour = DisplayColor (0.97f, 0.80f, 0.12f),
+          .name = std::ranges::find (names, stop.name) != names.end ()
+                    ? ""
+                    : stop.name.c_str () });
+  }
+
+  std::span<const MapSheet::Mark>
   HeadsUp::map_marks (const HudWorld& w,
-                      std::span<const WildfireCluster> fires) const {
+                      std::span<const WildfireCluster> fires) & {
     using Mark = MapSheet::Mark;
     const DisplayColor dark (0.09f, 0.09f, 0.10f);
     const auto on_map = [&] (const position_t& at) {
@@ -1532,7 +1632,17 @@ namespace moppe::game {
         return true;
       return false;
     };
-    std::vector<Mark> marks;
+    // Walker, pin, camp, sauna, base, lake, ski run and three airfields.
+    constexpr auto landmarks = 10;
+    auto& marks = m_legend.marks;
+    marks.clear ();
+    auto capacity = landmarks + max_companions + machine_count + fires.size () +
+                    w.bus.buses () + m_legend.places.size () +
+                    m_legend.stops.size ();
+    for (const auto* line : { w.around.rail, w.around.ferry })
+      if (line)
+        capacity += line->stops ().size () + line->buses ();
+    marks.reserve (capacity);
     const GameLogicState& logic = w.session.logic ();
     const Doing mode = logic.m_doing;
     marks.push_back ({ .kind = Mark::Kind::Walker,
@@ -1601,14 +1711,15 @@ namespace moppe::game {
                          .position = on_map (c.center),
                          .colour = DisplayColor (0.98f, 0.28f, 0.06f),
                          .name = "forest fire" });
-    // The buses where the timetable has them, and their stops; the
-    // stops last of all, so drawn under everything.
-    for (const BusPose& bus : w.bus.where (bus_time (w.session.logic ())))
+    // Stop symbols come last, underneath the vehicles and place names.
+    const auto now = bus_time (logic);
+    w.bus.each_bus (now, [&] (std::size_t, const BusPose& bus) {
       marks.push_back ({ .kind = Mark::Kind::Bus,
                          .position = on_map (bus.position),
                          .heading = bus.forward,
                          .colour = DisplayColor (0.66f, 0.09f, 0.07f),
                          .name = "bus" });
+    });
     using Place = terrain::RoadPlace::Kind;
     marks.push_back ({ .kind = Mark::Kind::Place,
                        .position = on_map (w.home_base),
@@ -1647,79 +1758,8 @@ namespace moppe::game {
                            .colour = DisplayColor (0.10f, 0.34f, 0.78f),
                            .name = "NASA LC-39A" });
     }
-    // The road network's places, by name; last, so drawn under the
-    // rest.
-    const terrain::RoadNetwork& roads = w.world.roads ();
-    for (std::size_t p = 0;
-         p < roads.places.size () && p < w.place_names.size ();
-         ++p) {
-      const terrain::RoadPlace& place = roads.places[p];
-      const PlaceKind& kind = place_kind (place.kind);
-      if (!kind.named)
-        continue;
-      const bool quiet = place.abandoned > age_t::zero ();
-      marks.push_back (
-        { .kind = Mark::Kind::Place,
-          .position = on_map (terrain::at_elevation (place.at, place.height)),
-          .colour = quiet ? kind.quiet_ink : kind.ink,
-          .name = w.place_names[p].c_str (),
-          .place = place.kind });
-    }
-    // Named RouteGraph convivial centers, revealed progressively by zoom span.
-    const terrain::RouteGraph& route_graph = w.world.route_graph ();
-    for (std::size_t rp = 0;
-         rp < route_graph.places.size () && rp < w.route_place_names.size ();
-         ++rp) {
-      const terrain::RoutePlace& place = route_graph.places[rp];
-      const std::string& rname = w.route_place_names[rp];
-      if (rname.empty ())
-        continue;
-      // Avoid duplicating a RoadPlace name already emitted above.
-      if (std::ranges::find (w.place_names, rname) != w.place_names.end ())
-        continue;
-      using PK = terrain::PlaceKind;
-      meters_t max_span = 0.0f * u::m;
-      DisplayColor ink { 0.24f, 0.19f, 0.14f };
-      switch (place.kind) {
-      case PK::Village:
-        max_span = 60000.0f * u::m;
-        ink = DisplayColor (0.28f, 0.14f, 0.10f);
-        break;
-      case PK::Harbor:
-        max_span = 60000.0f * u::m;
-        ink = DisplayColor (0.10f, 0.34f, 0.54f);
-        break;
-      case PK::Crossroads:
-        max_span = 24000.0f * u::m;
-        ink = DisplayColor (0.34f, 0.22f, 0.12f);
-        break;
-      case PK::Waterfall:
-      case PK::Beach:
-        max_span = 16000.0f * u::m;
-        ink = DisplayColor (0.12f, 0.40f, 0.58f);
-        break;
-      case PK::Pass:
-      case PK::Summit:
-        max_span = 16000.0f * u::m;
-        ink = DisplayColor (0.38f, 0.25f, 0.18f);
-        break;
-      case PK::Campsite:
-      case PK::Meadow:
-      case PK::Garden:
-      case PK::Trailhead:
-        max_span = 5500.0f * u::m;
-        ink = DisplayColor (0.24f, 0.34f, 0.20f);
-        break;
-      default:
-        continue;
-      }
-      marks.push_back (
-        { .kind = Mark::Kind::RoutePlace,
-          .position = on_map (terrain::at_elevation (place.at, place.height)),
-          .colour = ink,
-          .name = rname.c_str (),
-          .max_span = max_span });
-    }
+    marks.insert (
+      marks.end (), m_legend.places.begin (), m_legend.places.end ());
     for (const auto* line : { w.around.rail, w.around.ferry }) {
       if (!line)
         continue;
@@ -1731,24 +1771,16 @@ namespace moppe::game {
                            .heading = stop.forward,
                            .colour = colour,
                            .name = stop.name.c_str () });
-      for (const auto& vehicle : line->where (bus_time (w.session.logic ())))
+      line->each_bus (now, [&] (std::size_t, const BusPose& vehicle) {
         marks.push_back (
           { .kind = Mark::Kind::Bus,
             .position = on_map (vehicle.position),
             .heading = vehicle.forward,
             .colour = colour,
             .name = line->ferry () ? "Passenger ferry" : "train" });
+      });
     }
-    // A stop called after a place it stands at is named by the place.
-    for (const BusStop& stop : w.bus.stops ())
-      marks.push_back ({ .kind = Mark::Kind::BusStop,
-                         .position = stop.sign,
-                         .heading = stop.forward,
-                         .colour = DisplayColor (0.97f, 0.80f, 0.12f),
-                         .name = std::ranges::find (w.place_names, stop.name) !=
-                                     w.place_names.end ()
-                                   ? ""
-                                   : stop.name.c_str () });
+    marks.insert (marks.end (), m_legend.stops.begin (), m_legend.stops.end ());
     return marks;
   }
 
@@ -1760,6 +1792,7 @@ namespace moppe::game {
 #endif
     m_atlas_ink = {};
     m_curve_bounds = {};
+    m_legend = {};
     m_pen = {};
     m_map_structures = {};
     navigator = {};
@@ -2594,10 +2627,10 @@ namespace moppe::game {
       }
       if (!on_moon && (!at_cabin || map.expanded ()))
         update_local_map (r, w, plan (frame.hud.subject_position));
-      const std::vector<MapSheet::Mark> marks =
+      const std::span<const MapSheet::Mark> marks =
         (!on_moon && (map.picture () || map.painted ()))
           ? map_marks (w, fires)
-          : std::vector<MapSheet::Mark> {};
+          : std::span<const MapSheet::Mark> {};
       if (!on_moon && !at_cabin && !navigating)
         add_chart (hud_state, frame, marks);
       if (w.phone) {

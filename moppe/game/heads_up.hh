@@ -55,9 +55,6 @@ namespace moppe::game {
     const BusLine& bus;
     // Each road place's name (place_names.hh).
     const std::vector<std::string>& place_names;
-    // Each RouteGraph convivial place's Swedish name (parallel to
-    // world.route_graph().places).
-    std::span<const std::string> route_place_names {};
     position_t home_base;
     const SkyReading& sky;
     const SaunaSite* sauna = nullptr;
@@ -101,14 +98,17 @@ namespace moppe::game {
     void install_map (render::Renderer& r,
                       const GeneratedWorld& world,
                       const WorldLayout& sites,
+                      std::span<const std::string> names,
+                      std::span<const std::string> route_names,
                       ReliefMap sheet);
 
     // Retire the local map painter before releasing its source world.
     void forget_map ();
 
-    // What there is to find on the map, the walker first.
-    std::vector<MapSheet::Mark>
-    map_marks (const HudWorld& w, std::span<const WildfireCluster> fires) const;
+    // Walker first. Valid until the next call or a change to the map
+    // (the waypoint name, for example, belongs to the current pin).
+    std::span<const MapSheet::Mark>
+    map_marks (const HudWorld& w, std::span<const WildfireCluster> fires) &;
 
     Hud hud;
     // The last label drawn in the safe area, in absolute display points.
@@ -158,6 +158,15 @@ namespace moppe::game {
     } m_atlas_ink;
     MapCurveBounds m_curve_bounds;
     MapPen m_pen;
+    // The survey and the bus stops borrow the installed world's names.
+    // Rebuild only the moving part of the legend at each reading.
+    struct Legend {
+      std::vector<MapSheet::Mark> places, stops, marks;
+      void survey (const GeneratedWorld& world,
+                   const WorldLayout& sites,
+                   std::span<const std::string> names,
+                   std::span<const std::string> routes);
+    } m_legend;
     MapStructures m_map_structures;
 
     static HudState hud_state_for (const FrameHud& reading);
