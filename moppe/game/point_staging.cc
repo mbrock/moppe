@@ -208,7 +208,9 @@ namespace moppe::game {
     const auto angle =
       cloth ? (detail == "reverse" ? -1.f : 1.f) * (1.09f + 1.13f * around)
             : .19f + (PI - .19f) * swing;
-    const auto radius = cloth ? ((tall ? 3.8f : 2.8f) + .4f * around) * u::m
+    // At 9:16 leave a wheel's width ahead of the rider and enough
+    // room for the hem behind him through the broadside view.
+    const auto radius = cloth ? ((tall ? 4.93f : 2.8f) + .4f * around) * u::m
                               : ((tall ? 8.95f : 6.35f) +
                                  5.2f * (1.f - smoothstep (.1f, .46f, t)) +
                                  2.6f * smoothstep (.56f, .9f, t)) *
@@ -230,16 +232,16 @@ namespace moppe::game {
                     std::max (ground + .5f * u::m, level + height),
                     z_of (sweep));
     const auto up = unit_direction (Vec3 (0, 1, 0));
-    const auto look = direction_value (
-      direction_of (along (up, (cloth ? .985f : .93f) * u::m) -
-                    along (ahead, (cloth ? .30f : 0.f) * u::m) - eye));
+    const auto behind = cloth ? (tall ? .09f : .30f) * u::m : meters_t {};
+    const auto look = direction_value (direction_of (
+      along (up, (cloth ? .985f : .93f) * u::m) - along (ahead, behind) - eye));
     const auto tilted =
       cloth ? look : normalized (look + Vec3 (0, -.273f * (1.f - rise), 0));
 
     auto& camera = input.selected_camera;
     const auto play = gameplay_field_of_view (input);
     const auto lens =
-      (cloth ? (tall ? 47.f : 33.f) : (tall ? 59.f : 34.f)) * u::deg;
+      (cloth ? (tall ? 50.f : 33.f) : (tall ? 59.f : 34.f)) * u::deg;
     const auto ray = normalized (tilted * (1.f - handoff) +
                                  direction_value (camera.forward) * handoff);
     const auto chase =
