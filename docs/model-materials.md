@@ -42,6 +42,15 @@ MOPPE_WALK_CAMERA=strap tools/record build/materials/grip.mp4 tailoring \
   --start 3 --seconds 5.8 --sound full -- --seed 123 --world-size 80
 ```
 
+For a lens and shadow check, keep an 11° lens fixed while pulling from
+1.76 m to 12.4 m. Step through 3.3–3.8 s. The light on the shirt and
+the shadow of the brim should stay continuous as the shot opens out.
+
+```sh
+MOPPE_WALK_CAMERA=pullback tools/record build/materials/back.mp4 tailoring \
+  --clock 15.4 --seconds 8 --sound full -- --seed 123 --world-size 80
+```
+
 ## Give a Blender material a surface
 
 Choose the base colour and finish first. The rigid model exporter reads

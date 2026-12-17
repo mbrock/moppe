@@ -304,9 +304,8 @@ namespace moppe::nhal::world {
     // Only a magnified inset resolves individual straps and the bill of
     // a cap. Keep the cheap articulated shape elsewhere, including for
     // distant companions in the same frame.
-    const auto& frame = m_frame.params ();
-    if (!m_shadow.casting () || core::shadow_detail_level (frame) == 1 ||
-        (centre - frame.camera_pos).magnitude () > 6.f * u::m)
+    if (!m_shadow.casting () ||
+        !core::fine_shadow_caster (m_frame.params (), centre))
       return nullptr;
     return this;
   }

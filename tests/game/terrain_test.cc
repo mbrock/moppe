@@ -253,7 +253,9 @@ MOPPE_TEST (a_measured_focus_holds_fine_shadows_through_a_dolly_move) {
   const auto& near = params.cascades[render::LocalShadowParams::near];
   const auto eye = displacement_value (frame.camera_pos - near.focus);
   std::array<float, 4> last {};
-  for (int step = 0; step < 226; ++step) {
+  // Pass both six-metre boundaries. The pelvis exits the sphere about
+  // the camera before the face that the lens is actually following.
+  for (int step = 0; step < 1080; ++step) {
     frame.subject_distance = (1.63f + step * .01f) * u::m;
     const auto inset = nhal::core::portrait_inset (near, frame);
     const auto clip = inset.clip * near.focus_light_view_proj;
@@ -268,12 +270,27 @@ MOPPE_TEST (a_measured_focus_holds_fine_shadows_through_a_dolly_move) {
       }
     }
     const auto point = eye + Vec3 (0, 0, meters_value (frame.subject_distance));
+    const auto actor =
+      position (position_value (frame.camera_pos) +
+                Vec3 (0, -.8f, meters_value (frame.subject_distance)));
+    MOPPE_CHECK (nhal::core::fine_shadow_caster (frame, actor));
+    MOPPE_CHECK (!nhal::core::fine_shadow_caster (
+      frame, position (position_value (actor) + Vec3 (5, 0, 0))));
     for (const auto side : { -.35f, .35f }) {
       const auto p = clip.transform_point (point + Vec3 (side, -.4f, .12f));
       MOPPE_CHECK (std::abs (p[0]) < .82f && std::abs (p[1]) < .82f);
     }
     last = inset.window;
   }
+  frame.subject_distance = meters_t {};
+  const auto by_eye = [&] (meters_t range) {
+    return frame.camera_pos + quantity_cast<isq::position_vector> (
+                                along (frame.cam_forward, range));
+  };
+  MOPPE_CHECK (nhal::core::fine_shadow_caster (frame, by_eye (5.f * u::m)));
+  MOPPE_CHECK (!nhal::core::fine_shadow_caster (frame, by_eye (7.f * u::m)));
+  frame.proj = Mat4::scaling (Vec3 (1, 1, 1));
+  MOPPE_CHECK (!nhal::core::fine_shadow_caster (frame, by_eye (2.f * u::m)));
 }
 
 MOPPE_TEST (shadow_patches_cover_the_whole_light_box_and_meshes_its_seam) {

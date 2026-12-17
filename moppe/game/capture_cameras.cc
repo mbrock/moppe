@@ -187,7 +187,8 @@ namespace moppe::game {
       return std::string_view (name ? name : "");
     }();
     const bool materials = view == "materials" || view == "pack" ||
-                           view == "tailoring" || view == "strap";
+                           view == "tailoring" || view == "strap" ||
+                           view == "pullback";
     const bool close = materials || view == "portrait" || view == "head-on" ||
                        view == "silhouette" || view == "bust";
     const bool study = close || view == "profile" || view == "quarter" ||
@@ -232,6 +233,22 @@ namespace moppe::game {
         const auto f = std::clamp (scalar_value ((t - start) / span), 0.f, 1.f);
         return f * f * (3.f - 2.f * f);
       };
+      if (view == "pullback") {
+        // A locked lens from a face to a whole figure. Keep the
+        // direction fixed so changes of detail are easy to see.
+        const auto pull = ease (.35f * u::s, 7.3f * u::s);
+        const auto target = displacement (meters_t {},
+                                          (1.652f - .741f * pull) * u::m,
+                                          meters_t {}) +
+                            along (heading, .056f * u::m);
+        const auto bearing = unit_direction (
+          normalized (direction_value (heading) +
+                      .43f * direction_value (right) + Vec3 (0, .066f, 0)));
+        m_portrait_distance = (1.76f + 10.64f * pull) * u::m;
+        track (target, along (bearing, *m_portrait_distance));
+        film_fov = 11.f * u::deg;
+        return;
+      }
       if (view == "tailoring") {
         // Start on the buckle, pass the piping, end just above the
         // shoulder. One metric dolly move, independent of resolution.

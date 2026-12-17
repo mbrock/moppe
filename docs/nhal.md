@@ -262,9 +262,12 @@ For models inside the inset a stationary filter follows both sides of
 a shadow edge. Four bilinear lookups per depth give a quadratic spline
 with constant width as the projected point crosses a texel. The receiver
 moves along the geometric normal by at most 20 mm at grazing angles.
-A long lens also tightens the projection about the subject. Within 6 m
-the raster pass then uses the dressed silhouette and a wider filter in
-texels. See [model materials](model-materials.md) for the portrait move.
+A long lens also tightens the projection about the subject. By default
+the raster pass uses the dressed silhouette within 6 m of the eye. When
+the lens supplies a subject distance, both the fine caster and the crop
+follow that focus. A dolly can then pass through 6 m without the pelvis
+and face changing detail on separate frames. See
+[model materials](model-materials.md) for the portrait move.
 
 Depth of field runs after the temporal resolve. A single jittered depth
 test can still change which side of a trunk a pixel sees. When the two

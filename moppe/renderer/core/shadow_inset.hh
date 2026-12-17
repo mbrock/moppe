@@ -60,12 +60,13 @@ namespace moppe::nhal::core {
   inline ShadowInset shadow_inset (const render::ShadowCascade& near,
                                    position_t camera,
                                    scale_factor_t zoom = 6.f *
-                                                         scale_factor[one]) {
+                                                         scale_factor[one],
+                                   displacement_t offset = {}) {
     // Crop the very same light rays, keeping depth unchanged. Six
     // texels per near texel on both axes makes a 26.7 x 53.3 m window
     // at 26 mm/texel. Moving by whole texels keeps both grids locked.
     const Vec3 eye = near.focus_light_view_proj.transform_point (
-      displacement_value (camera - near.focus));
+      displacement_value (camera - near.focus + offset));
     // At higher magnification step by six fine texels, not a whole
     // coarse texel. Otherwise the transition band can jump past an
     // object in one frame as the camera dollies in.
@@ -101,8 +102,7 @@ namespace moppe::nhal::core {
     // With a measured range we can keep a 1.48 m wide window on
     // a face even while the eye moves metres. Choose the grid by
     // lens alone, so pulling back never resamples the silhouette.
-    if (frame.subject_distance > 0.f * u::m &&
-        frame.subject_distance <= 6.f * u::m && focal >= 4.f)
+    if (frame.subject_distance > meters_t {} && focal >= 4.f)
       return static_cast<int> (
         std::clamp (std::floor (focal * 1.45f), 1.f, 18.f));
     // At 34 degrees a hand can still cover many pixels, and a 26 mm
@@ -111,19 +111,34 @@ namespace moppe::nhal::core {
     return static_cast<int> (std::clamp (std::floor (focal * .72f), 1.f, 6.f));
   }
 
+  // The lens can follow a face past the normal six-metre limit.
+  // Keep the posed caster centred on that subject during a dolly,
+  // without admitting distant actors elsewhere in the frame.
+  inline bool fine_shadow_caster (const render::FrameParams& frame,
+                                  position_t centre) {
+    if (shadow_detail_level (frame) == 1)
+      return false;
+    const displacement_t delta = centre - frame.camera_pos - frame.eye_residual;
+    if (frame.subject_distance > meters_t {})
+      return (delta - along (frame.cam_forward, frame.subject_distance))
+               .magnitude () <= 2.5f * u::m;
+    return delta.magnitude () <= 6.f * u::m;
+  }
+
   inline ShadowInset portrait_inset (const render::ShadowCascade& near,
                                      const render::FrameParams& frame) {
     const auto level = shadow_detail_level (frame);
-    if (level == 1)
-      return shadow_inset (near, frame.camera_pos);
-    const auto distance = frame.subject_distance > 0.f * u::m &&
-                              frame.subject_distance <= 6.f * u::m
-                            ? frame.subject_distance
-                            : 2.5f * u::m;
-    const auto centre =
-      frame.camera_pos +
-      quantity_cast<isq::position_vector> (along (frame.cam_forward, distance));
-    return shadow_inset (near, centre, 6.f * level * scale_factor[one]);
+    // Keep the aim in eye-relative metres. Rounding the sum back to
+    // an absolute position can move the crop by several fine texels.
+    auto offset = frame.eye_residual;
+    if (level > 1) {
+      const auto range = frame.subject_distance > meters_t {}
+                           ? frame.subject_distance
+                           : 2.5f * u::m;
+      offset += along (frame.cam_forward, range);
+    }
+    return shadow_inset (
+      near, frame.camera_pos, 6.f * level * scale_factor[one], offset);
   }
 }
 

@@ -812,7 +812,9 @@
           (at (sun-place-at place))
           (zoom (swizzle sun-detail :w))
           (fine (> (swizzle at :w) 0.5))
-          (portrait (and (> zoom 8.0) (< (dot ,rel ,rel) 36.0)))
+          ;; The filter matches the inset grid. A second range switch
+          ;; changes the penumbra partway across a single moving body.
+          (portrait (> zoom 8.0))
           (taps (only-where (> (sun-place-trust place) 0.0) 1.0
                   (if fine
                       (let* ((wide (* 0.135 zoom))
