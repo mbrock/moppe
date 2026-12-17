@@ -637,6 +637,33 @@ void declare_runtime_buffer_tests()
             expect(farm.alloc().take_ready() == nullptr);
         };
 
+        "a farm loan returns its resident object once"_test = [] {
+            auto values = std::array<int, 2>{};
+            auto farm = nxtrt::farm<int, 2>{&values};
+            auto outer = farm.try_borrow();
+            expect(outer.get() == &values[0]);
+            *outer = 21;
+            struct interrupted
+            {};
+            try {
+                auto inner = farm.try_borrow();
+                expect(inner.get() == &values[1]);
+                auto moved = std::move(inner);
+                expect(!inner && !farm.try_borrow());
+                *moved = 42;
+                throw interrupted{};
+            } catch (const interrupted &) {
+            }
+            auto again = farm.try_borrow();
+            expect(again.get() == &values[1]);
+            expect(*again == 42_i && *outer == 21_i);
+            expect(farm.empty());
+            outer.reset();
+            expect(farm.try_alloc() == &values[0]);
+            expect(!farm.try_borrow());
+            farm.release(&values[0]);
+        };
+
         "farms cache free slots over a mask"_test = [] {
             auto values = std::array<int, 128>{};
             auto farm = nxtrt::farm<int, values.size()>{&values};

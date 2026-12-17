@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -122,6 +123,29 @@ public:
         if (auto index = this->take_buffered_for_derived())
             return at(*index);
         return cold_.empty() ? nullptr : at(cold_.take());
+    }
+
+private:
+    struct return_slot
+    {
+        farm * owner;
+
+        void operator()(value_type * slot) const noexcept
+        {
+            owner->release(slot);
+        }
+    };
+
+public:
+    using loan = std::unique_ptr<value_type, return_slot>;
+
+    /// Borrow an existing object until the loan goes out of scope.
+    /// An empty loan means all slots are busy. The farm must outlive
+    /// the loan, which returns its slot on the same thread, keeping
+    /// the object and its contents alive for the next borrower.
+    [[nodiscard]] loan try_borrow()
+    {
+        return loan{try_alloc(), return_slot{this}};
     }
 
     /// The next free slot, or null when every slot is handed out.

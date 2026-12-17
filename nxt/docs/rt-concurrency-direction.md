@@ -116,7 +116,13 @@ Slots provide stable residence for independently completing work. A completion
 sequence provides temporal order, which need not match slot or input order.
 The farm supplies free slot identities; the pool adds waiting, execution
 ownership, and publication. `farm::alloc()` and `farm::try_alloc()` themselves
-report exhaustion; they do not wait for a consumer to return capacity.
+report exhaustion immediately.
+
+For scoped, single-threaded use, `farm::try_borrow()` returns an empty
+loan on exhaustion. The borrower can move a successful loan. Destruction
+returns the slot to its farm, with the resident object intact. This lets
+a nested call borrow different scratch storage while the caller still
+reads its own. Both the farm and the backing objects must outlive the loans.
 
 Completion is not consumption. A later pool pump may evacuate a completed
 task's result into the output ring and destroy its frame, while its admission
