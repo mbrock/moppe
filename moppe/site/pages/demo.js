@@ -1,6 +1,38 @@
 const figures = document.querySelectorAll('figure.demo');
 const lanes = 'xyzw';
 
+// Animate a slider, not the simulation clock. Seeking to the same value
+// always renders the same tick, even if the browser drops frames.
+function playback(form, input, seconds, draw) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Play';
+  form.append(button);
+  let frame;
+  function stop() {
+    cancelAnimationFrame(frame);
+    frame = null;
+    button.textContent = 'Play';
+  }
+  form.addEventListener('reset', stop);
+  input.addEventListener('input', stop);
+  button.onclick = () => {
+    if (frame != null) return stop();
+    const span = input.max - input.min;
+    const from = input.value === input.max ? 0 : (input.valueAsNumber - input.min) / span;
+    const start = performance.now();
+    button.textContent = 'Pause';
+    function advance(now) {
+      const progress = from + Math.max(0, now - start) / (seconds * 1000);
+      input.valueAsNumber = Number(input.min) + Math.min(progress, 1) * span;
+      draw();
+      if (progress >= 1 || !form.isConnected) stop();
+      else frame = requestAnimationFrame(advance);
+    }
+    frame = requestAnimationFrame(advance);
+  };
+}
+
 function mount(module, figure, index) {
   const {name, controls, compare, title} = JSON.parse(figure.dataset.demo);
   const canvas = document.createElement('canvas');
@@ -46,6 +78,7 @@ function mount(module, figure, index) {
       label.append(spec.label, input, document.createElement('output'));
     }
     form.append(label);
+    if (spec.play) playback(form, input, spec.play, draw);
   }
   const reset = document.createElement('button');
   reset.type = 'reset';

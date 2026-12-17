@@ -18,12 +18,12 @@
       "escapes": 122
     },
     "Developer tools & site": {
-      "share": 72.8,
-      "files": 83,
-      "typed": 853,
+      "share": 72.9,
+      "files": 86,
+      "typed": 860,
       "raw_float": 264,
       "raw_vector": 55,
-      "escapes": 517
+      "escapes": 519
     },
     "Forest & flora": {
       "share": 95.8,
@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 97.8,
       "files": 180,
-      "typed": 7739,
+      "typed": 7740,
       "raw_float": 60,
       "raw_vector": 111,
-      "escapes": 3807
+      "escapes": 3806
     },
     "HUD & map": {
       "share": 91.8,

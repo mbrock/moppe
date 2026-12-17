@@ -243,6 +243,8 @@ article > p > a:only-child img:not([width]) { width: 100% }
 .demo input[type=checkbox] { width: 18px; height: 18px }
 .demo output { color: var(--sun); min-width: 3em; font-weight: bold }
 .demo button { margin-left: auto; text-decoration: underline; text-underline-offset: .2em }
+.demo button[type=button] { width: 4em; color: var(--sun) }
+.demo label:has(+ button[type=button]) output { min-width: 4em }
 code { background: #ebe9df; font-size: .8em; padding: .14em }
 pre, .table { overflow-x: auto }
 pre { background: var(--ink); color: var(--paper); padding: 1em; border-radius: 8px; line-height: 1.35 }

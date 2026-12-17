@@ -71,10 +71,41 @@ only the reader for prose or control edits; rerun `make wiki` for shaders.
 
 Only pages with a demo load [the host](../moppe/site/pages/demo.js). One
 WASM module uses [NHAL](../moppe/site/wiki/wiki.cc) to draw on demand,
-without booting SDL or downloading the game. For a new kind of draw
-(textures, geometry, a simulation step), coordinate one change to the host
-first. Keep each topic's inputs and rendering in its own files rather than
-reimplementing the game in JavaScript.
+without booting SDL or downloading the game.
+
+## Drive a demo from C++
+
+[A camera on two clocks](../wiki/smoothing.md) runs the game's smoothing
+function in WebAssembly. Its [C++](../moppe/site/wiki/demos/smoothing.cc)
+computes two trajectories; its [Luv shader](../moppe/site/wiki/demos/smoothing.lisp)
+plots them. A simulation or a scheduler trace uses the same recipe:
+
+1. Beside `<name>.lisp`, add `<name>.cc`. Include
+   [simulation.hh](../moppe/site/wiki/simulation.hh) and define
+   `void moppe::site::<name>(const Lanes& controls, Trace& samples)` inside
+   the `moppe::site` namespace (omit the qualifier there). CMake pairs the
+   files by name. No central edit or JavaScript is needed.
+2. Each draw starts with an empty `samples` for each panel. Convert the
+   four control lanes to typed inputs, start from a known state and call
+   the actual game or runtime code. Append one or more four-float records.
+   Keep the run short and bounded. For example, record one row per tick
+   or per task switch. Don't share mutable state between draws or panels.
+3. Add `(trace :storage-buffer :binding 1 :element :vec4)` beside the
+   uniform in the shader. Read `(buffer-element trace (uint i))` with a
+   known sample count. For variable-length results, encode the count in
+   the first record. NHAL rounds up the bound range, so its size isn't
+   the record count.
+4. For playback, give a range control `"play": 4` to sweep its full span
+   in four real seconds. Play, pause, seek and reset all use that slider.
+   Use its value to select a tick, never the browser's frame count.
+
+The host links mp-units and CORE-MATH. For other dependencies add
+`demos/<name>.cmake` with only that demo's `target_link_libraries(wiki
+PRIVATE ...)`, `target_sources` or `target_include_directories` calls.
+For example, NXT headers live under `${PROJECT_SOURCE_DIR}/nxt/src` and
+the formatter target is `moppe-nxt`. Prefer portable components over the
+whole engine. Test two unequal inputs, then seek backwards and check the
+same tick again. Run `tools/units-report --check` after staging the files.
 
 ## Experimental geology page
 

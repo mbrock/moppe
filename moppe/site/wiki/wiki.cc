@@ -1,7 +1,6 @@
 #include <moppe/nhal/webgpu/webgpu_device.hh>
+#include <moppe/site/wiki/simulation.hh>
 
-#include <array>
-#include <cstddef>
 #include <string_view>
 #include <vector>
 
@@ -19,6 +18,7 @@ namespace {
     const nhal::Program* program;
     const char* vertex;
     const char* fragment;
+    site::Simulation* simulate;
   };
   constexpr Demo demos[] = {
 #include "registry.inc"
@@ -27,6 +27,8 @@ namespace {
   struct View {
     std::unique_ptr<nhal::Device> device;
     nhal::Pipeline pipeline;
+    site::Simulation* simulate;
+    site::Trace samples;
   };
   std::vector<View> views;
 }
@@ -44,7 +46,7 @@ wiki_start (const char* name, const char* canvas, int width, int height) {
     desc.color_formats[0] = device->surface_format ();
     desc.label = demo.name.data ();
     auto pipeline = device->create_render_pipeline (desc);
-    views.push_back ({ std::move (device), pipeline });
+    views.push_back ({ std::move (device), pipeline, demo.simulate, {} });
     return int (views.size ()) - 1;
   }
   return -1;
@@ -52,7 +54,7 @@ wiki_start (const char* name, const char* canvas, int width, int height) {
 
 // One vec4 per viewport, passed as bytes from a Float32Array.
 extern "C" EMSCRIPTEN_KEEPALIVE bool
-wiki_draw (int index, const std::array<std::byte, 16>* controls, int count) {
+wiki_draw (int index, const site::Lanes* controls, int count) {
   auto& view = views[index];
   auto& device = *view.device;
   if (!device.begin_frame ())
@@ -66,6 +68,11 @@ wiki_draw (int index, const std::array<std::byte, 16>* controls, int count) {
   for (int i = 0; i < count; ++i) {
     device.set_viewport (i * width, 0, width, device.surface_height ());
     device.set_uniforms (0, controls[i]);
+    if (view.simulate) {
+      view.samples.clear ();
+      view.simulate (controls[i], view.samples);
+      device.set_buffer (1, device.upload<site::Lanes> (view.samples));
+    }
     device.draw (3);
   }
   device.end_render_pass ();
