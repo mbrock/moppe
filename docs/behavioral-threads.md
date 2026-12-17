@@ -112,7 +112,9 @@ continuous inputs out of a cached election.
 Each election cost about 0.8 µs in this orb's RelWithDebInfo build, which
 matches the 819 ns and 13 allocations that BHV-002 measured for facts
 that change every step. That is small beside a frame. It still puts
-allocation in the walker's step and makes the cache decorative. The
+allocation in the walker's step and makes the cache decorative. (A
+later pass on the runtime about halved both figures; the
+[companion essay](behavioral-composition.md) has the table.) The
 rules read depth only against five thresholds, bare time against one and
 lift against one. Pass those comparisons as the facts and the election
 runs when a foot crosses a waterline. (Counted with a temporary probe in

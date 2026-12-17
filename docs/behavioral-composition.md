@@ -394,29 +394,36 @@ stay pure. The 2011 paper described below has the pattern: facts enter
 at the start of a frame, the rules settle, and an idle event hands the
 frame back.
 
-**An election costs more than it has to.** Measured in this orb, in the
-game's RelWithDebInfo flags or at `-O2`:
+**An election costs more than it has to.** Measured in this orb at
+`-O2`, before and after in one session, the best of nine runs:
 
-| What | Cost |
-| --- | --- |
-| One `Decision` turn, walker | 0.8 µs, 13 allocations |
-| One speed-limit turn, two events, NXT game | 0.4 µs, 8 allocations |
-| One event of the quadrotor rules below, NXT game | 0.3 µs, 8 allocations |
-| The same rules, sync points as bitmasks | 13 to 30 ns, none |
+| What | First measured | After a first pass |
+| --- | --- | --- |
+| One `Decision` turn, walker | 0.73 µs, 14 allocations | 0.37 µs, 6 |
+| One speed-limit turn, two events, NXT game | 0.35 µs, 8 | 0.18 µs, 3 |
+| One event of the quadrotor rules below, NXT game | 0.22 µs, 8 | 0.15 µs, 6 |
+| One event of a game with no `exec` or predicate | 0.12 µs, 3 | 0.07 µs, none |
+| The quadrotor rules, sync points as bitmasks | 13 to 30 ns, none | |
 
-Even the first row is one ten-thousandth of a 120 Hz substep, so a rule
-can sit inside the physics step today. The cost is in the plumbing and
-is visible in the source. Every `co_yield` builds a fresh `sync_spec`
-with a vector, two `std::function` predicates and a task. `play` takes
-one turn of the deck per event so that an `exec` can start. `select`
-calls every rule's veto for every candidate.
+Even the first figure is one ten-thousandth of a 120 Hz substep, so a
+rule can sit inside the physics step today. The cost is in the plumbing
+and is visible in the source. The first pass took out what could go
+without changing behavior. A deck round no longer allocates. The game
+reads a sync point where the rule built it and no longer moves it. A
+disabled trace costs one test. A wake takes the debug registry's lock
+only for a task that parked on a wish.
+
+What remains needs decisions. Every `co_yield` still builds a
+`sync_spec` with a vector and two `std::function` predicates. `play`
+takes one turn of the deck per event so that an `exec` can start.
+`select` calls every rule's veto for every candidate.
 
 The last row is a scratch election written for this essay. Its rules
 are still C++ coroutines, and a sync point is three bitmasks over an
 enum alphabet. It has no `exec` and no values in events, so NXT would
 land somewhere between. The direction is clear all the same: event sets
 as data, no allocation per sync point, and no deck turn for a pure
-election. One millisecond of a frame buys about 3,000 events today and
+election. One millisecond of a frame buys about 7,000 events today and
 more than 30,000 at the scratch cost.
 
 **Order becomes emergent.** With direct code you read the branch. With
@@ -509,8 +516,8 @@ What replay asks of the rules and the runtime:
   Replay needs a mode in which the task is not started again. The test
   here had no `exec`.
 - **History is cheap to keep and to replay.** An hour of play at 120 Hz
-  with two events per step is 864,000 events. At today's 0.3 µs per
-  event that replays in about a quarter of a second. A rule that is
+  with two events per step is 864,000 events. At today's 0.15 µs per
+  event that replays in about an eighth of a second. A rule that is
   back at its first sync point with no memory needs none of its past,
   so a runtime could keep far less. That part is untested.
 - **A changed rule may not fit an old history.** Replay can detect the
@@ -602,7 +609,7 @@ That is the sauna's design. Each machine is a node, the keeper is a
 node, a receipt is the message, and local prediction is the inertia.
 
 A node boundary says who must not wait for whom. Speed does not force
-one. An election costs a ten-thousandth of a 120 Hz substep, so rules
+one. An election costs under a ten-thousandth of a 120 Hz substep, so rules
 can run inside the physics step. The split belongs where waiting is
 wrong, as it is between two laptops.
 
@@ -644,8 +651,9 @@ steps are the authors' choice. Events in the same paper carry numbers
 
 A version of the fast node was run here in unit steps and without the
 slack: six rules, targets up to 250 steps from rest, about 500 events
-per sample, every target reached. On NXT as it stands a sample took
-about 150 µs. In the scratch bitmask election it took 6 µs. With the
+per sample, every target reached. On NXT a sample took about 110 µs
+when first measured and takes about 75 µs after the first pass. In the
+scratch bitmask election it took 6 µs. With the
 constraint selection sketched in the speed limit section it would be
 one election, because the four forces are four linear equations in the
 four rotor speeds.
@@ -743,9 +751,10 @@ the way.
 4. **Save by replay.** Record the elected events of one long-lived game,
    rebuild it at load, and compare with uninterrupted play mid-veto, as
    the RFC asks. Letters are the natural first case.
-5. **A cheap election in NXT.** Event sets as data, no allocation per
-   sync point, no deck turn for a pure election. The scratch figure of
-   13 to 30 ns is the target to approach.
+5. **A cheap election in NXT.** A first pass about halved the cost with
+   no change in behavior. The rest changes the interface: event sets as
+   data, no allocation per sync point, no deck turn for a pure election.
+   The scratch figure of 13 to 30 ns is the target to approach.
 6. **Selection as a parameter.** Start with intervals for one number,
    then a small linear system. The quadrotor's fast node is the test:
    one election per sample in place of five hundred.
