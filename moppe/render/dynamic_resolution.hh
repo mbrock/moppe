@@ -43,12 +43,20 @@ namespace moppe::render {
       return float (m_step) / float (steps) * proportion[one];
     }
 
+    // The pixel controller has hit its lower bound and still cannot
+    // meet the target. Expensive reconstruction can yield until we
+    // have had spare capacity at full resolution for a while.
+    bool under_pressure () const {
+      return m_under_pressure;
+    }
+
     // Discards the in-flight window after a cold start or camera cut so a
     // one-off spike does not trigger an unnecessary resolution step.
     void pause () {
       m_passing = std::max (m_passing, in_flight);
       m_sum = seconds (0.0f);
       m_count = 0;
+      m_pressure_windows = 0;
     }
 
     // One frame's GPU time, where frames are due every `period`.
@@ -83,6 +91,18 @@ namespace moppe::render {
       m_count = 0;
 
       const seconds_t budget = seconds_t (period * headroom);
+      // A single busy window can be a streaming spike. Require two
+      // at the floor, then eight quiet ones at full size to recover.
+      // Keep the same minimum share throughout the handoff.
+      const bool change = m_under_pressure
+                            ? m_step == steps && mean < budget * 0.80f
+                            : m_step == floor_step && mean > budget;
+      m_pressure_windows = change ? m_pressure_windows + 1 : 0;
+      if (m_pressure_windows >= (m_under_pressure ? 8 : 2)) {
+        m_under_pressure = !m_under_pressure;
+        pause ();
+      }
+
       const scale_factor_t toward = seconds_value (seconds_t (budget * rest)) /
                                     seconds_value (mean) * scale_factor[one];
       if (mean > budget)
@@ -109,6 +129,8 @@ namespace moppe::render {
     proportion_t m_pixels = 1.0f * proportion[one];
     seconds_t m_sum = seconds (0.0f);
     int m_count = 0, m_passing = 0;
+    int m_pressure_windows = 0;
+    bool m_under_pressure = false;
   };
 }
 

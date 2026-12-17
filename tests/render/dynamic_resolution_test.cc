@@ -80,6 +80,45 @@ MOPPE_TEST (dynamic_resolution_respects_a_raised_floor) {
   MOPPE_CHECK_NEAR (low.share ().numerical_value_in (one), expected, 1e-6f);
 }
 
+MOPPE_TEST (resolution_pressure_needs_sustained_load_at_the_floor) {
+  DynamicResolution dynamic;
+  const auto full = 1.f * proportion[one];
+  const auto window = [&] (float ms) {
+    for (int i = 0; i < DynamicResolution::window; ++i)
+      dynamic.observe (seconds (ms * .001f), sixtieth, full);
+  };
+  window (19);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+  window (13);
+  window (19);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+  window (19);
+  MOPPE_CHECK (dynamic.under_pressure ());
+  for (int i = 0; i < 12; ++i)
+    window (13);
+  MOPPE_CHECK (dynamic.under_pressure ());
+  for (int i = 0; i < 7; ++i)
+    window (9);
+  MOPPE_CHECK (dynamic.under_pressure ());
+  dynamic.pause ();
+  window (9);
+  MOPPE_CHECK (dynamic.under_pressure ());
+  for (int i = 0; i < 8; ++i)
+    window (9);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+}
+
+MOPPE_TEST (resolution_pressure_preserves_the_hardware_input_floor) {
+  DynamicResolution dynamic;
+  const auto floor = 0.68f * proportion[one];
+  for (int i = 0; i < 400; ++i)
+    dynamic.observe (seconds (.027f), sixtieth, floor);
+  MOPPE_CHECK (dynamic.under_pressure ());
+  MOPPE_CHECK (dynamic.share () >= floor);
+  play (dynamic, { 3.0f, 4.0f }, 400);
+  MOPPE_CHECK (!dynamic.under_pressure ());
+}
+
 MOPPE_TEST (dynamic_resolution_returns_when_the_load_lifts) {
   DynamicResolution dynamic;
   play (dynamic, { 7.0f, 13.0f }, 600);
