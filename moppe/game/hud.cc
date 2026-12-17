@@ -3179,6 +3179,24 @@ namespace moppe {
         const bool trailhead =
           pin.kind == Kind::Place && pin.place == Place::Trailhead;
         const bool place = pin.kind == Kind::Place && !trailhead;
+        if (pin.kind == Kind::Sauna) {
+          if (beyond || off < 14.f * u::pt)
+            continue;
+          const auto x = cx + s.x, y = cy + s.y;
+          place_shape (
+            text, m_shape->shade, x, y, 9.3f * u::pt, {}, white, alpha);
+          place_shape (
+            text, m_shape->shade, x, y, 8.2f * u::pt, {}, pin.colour, alpha);
+          place_shape (text,
+                       m_shape->actions[WheelAction::sauna],
+                       x,
+                       y,
+                       .54f * u::pt,
+                       {},
+                       white,
+                       alpha);
+          continue;
+        }
         if (pin.kind == Kind::Bus || pin.kind == Kind::BusStop) {
           // The buses and their stops show only on the chart: a bus as
           // a red dot ringed in cream, a stop as a little yellow one.

@@ -44,6 +44,7 @@ namespace moppe::game {
         Bike,
         Jeep,
         Camp,
+        Sauna,
         // The road network's places (roads.hh): the trailhead, and the
         // rest drawn with their names.
         Place,
@@ -65,7 +66,7 @@ namespace moppe::game {
       const char* name = "";
       // Which place, for a Place.
       terrain::RoadPlace::Kind place = terrain::RoadPlace::Kind::Trailhead;
-      // Optional zoom ceiling (world span) above which a RoutePlace label
+      // Optional zoom ceiling (world span) above which a local label
       // hides to keep continental sheets calm; zero means always visible.
       meters_t max_span = 0.0f * u::m;
       // True when an idle parked machine sits inside the trailhead fleet depot;
@@ -77,9 +78,16 @@ namespace moppe::game {
       // A place on the map rather than a thing, named in the sheet's
       // own lettering.
       bool named () const {
-        return kind == Kind::Place && place_kind (place).named;
+        return kind == Kind::Sauna ||
+               (kind == Kind::Place && place_kind (place).named);
       }
     };
+
+    static void sauna_symbol (render::DrawList& dl,
+                              points_t x,
+                              points_t y,
+                              points_t unit,
+                              DisplayColor colour);
 
     // The label can be much wider than its symbol. Remember the
     // rectangles that survived decluttering, in the coordinates that

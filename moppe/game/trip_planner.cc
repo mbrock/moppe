@@ -64,7 +64,8 @@ namespace moppe::game {
                             Doing mode,
                             const std::optional<plan_position_t>& pin,
                             const std::optional<std::string>& name,
-                            bool refresh) {
+                            bool refresh,
+                            Directions::Way path) {
     if (!pin || !name) {
       withdraw ();
       return;
@@ -72,15 +73,23 @@ namespace moppe::game {
     auto vehicle = driven_machine (mode);
     if (vehicle && machine_kind (*vehicle).medium != Medium::land)
       vehicle.reset ();
+    // The local path begins at camp. A pin from the other side of the
+    // world remains a pin until we are back within a short walk of it.
+    if (path && (mode != Doing::on_foot () || !path->walkable () ||
+                 length (terrain::torus_offset (*pin, path->place, period)) >
+                   .1f * u::m ||
+                 length (terrain::torus_offset (
+                   here, path->line.points.front (), period)) > 24.f * u::m))
+      path.reset ();
     const auto old = current ();
     if (old && old->at == *pin && old->name == *name &&
-        old->vehicle == vehicle &&
+        old->vehicle == vehicle && old->walk == path &&
         (!refresh || !vehicle ||
          length (terrain::torus_offset (old->from, here, period)) <=
            3.f * u::m))
       return;
     withdraw ();
-    Destination trip { *pin, here, *name, vehicle, {} };
+    Destination trip { *pin, here, *name, vehicle, {}, std::move (path) };
     if (vehicle)
       trip.plan = plan_drive (graph, roads, period, here, *pin, *name);
     m_play = std::make_unique<Play> (std::move (trip));
@@ -89,8 +98,10 @@ namespace moppe::game {
   bool TripPlanner::reply (const RoutePreview& seen, Answer answer) {
     if (!m_play || !seen)
       return false;
-    const auto event = answer == Answer::ride ? Play::start : Play::clear;
-    if (event == Play::start &&
+    const auto event = answer == Answer::remove ? Play::clear : Play::start;
+    if (answer == Answer::walk && !seen->walk)
+      return false;
+    if (answer == Answer::ride &&
         (!seen->vehicle || !seen->plan.route || !seen->plan.route->rideable ()))
       return false;
     if (!m_play->question.answer (seen, event))

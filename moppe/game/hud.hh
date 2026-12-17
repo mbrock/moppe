@@ -247,6 +247,7 @@ namespace moppe {
             Bike,
             Machine,
             Camp,
+            Sauna,
             // The road network's places (game/place_kind.hh): named
             // ones are shown only while on the chart, not on its rim.
             Place,

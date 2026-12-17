@@ -9,7 +9,12 @@ namespace moppe::game {
     auto& map = m_heads_up.map;
     const auto from = plan (session ().subject_position ());
     at = terrain::nearest_image (at, from, map.period ());
-    map.set_waypoint (at, std::move (name));
+    const auto path =
+      name.empty () ? nullptr : m_signs.path_to (at, map.period ());
+    if (path && path->name == name)
+      map.set_route (path);
+    else
+      map.set_waypoint (at, std::move (name));
     update_destination (true);
   }
 
@@ -30,7 +35,8 @@ namespace moppe::game {
                     logic ().m_doing,
                     map.waypoint (),
                     map.waypoint_name (),
-                    refresh);
+                    refresh,
+                    map.route ());
     nav.draft = m_trips.current ();
   }
 
@@ -71,6 +77,19 @@ namespace moppe::game {
   void MoppeGame::accept_destination () {
     const auto seen = m_heads_up.navigator.shown ();
     update_destination ();
+    if (seen && seen->walk) {
+      if (!m_trips.reply (seen, TripPlanner::Answer::walk))
+        return;
+      m_heads_up.map.clear_waypoint ();
+      update_destination ();
+      m_heads_up.map.show (MapSheet::View::Closed);
+      m_heads_up.navigator.follow ();
+      m_heads_up.map_pointer.reset ();
+      m_heads_up.map_dragging = false;
+      walk_to (*seen->walk);
+      sync_pointer_capture ();
+      return;
+    }
     if (!m_trips.reply (seen, TripPlanner::Answer::ride))
       return;
     auto route = seen->plan.route;

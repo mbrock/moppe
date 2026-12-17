@@ -639,8 +639,13 @@ namespace moppe {
       m_places.install (layout_job.get (), session ());
 #endif
       lay_boardwalks ();
-      if (m_places.sauna)
-        m_generated_world->add_footpath (m_places.sauna_trail.points);
+      if (m_places.sauna) {
+        const auto& trail = m_places.sauna_trail;
+        m_generated_world->add_footpath (trail.points);
+        m_signs.add_path (
+          trail.post, m_sign_names.size (), "Sauna", trail.points);
+        m_sign_names.emplace_back ("Bastu");
+      }
       // Grade engineered structure and convivial center pads into the terrain
       // surface, fine tile cache, and CPU physics before terrain upload,
       // forest/boulder streaming, and vehicle placement so every foundation

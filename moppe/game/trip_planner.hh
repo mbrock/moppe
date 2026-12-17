@@ -15,6 +15,7 @@ namespace moppe::game {
     std::string name;
     std::optional<Machine> vehicle;
     DrivePlan plan;
+    Directions::Way walk;
   };
 
   using RoutePreview = std::shared_ptr<const Destination>;
@@ -33,10 +34,11 @@ namespace moppe::game {
                  Doing mode,
                  const std::optional<plan_position_t>& pin,
                  const std::optional<std::string>& name,
-                 bool refresh = false);
+                 bool refresh = false,
+                 Directions::Way path = {});
 
     RoutePreview current () const;
-    enum class Answer { ride, remove };
+    enum class Answer { ride, walk, remove };
     bool reply (const RoutePreview& seen, Answer);
     void withdraw ();
 

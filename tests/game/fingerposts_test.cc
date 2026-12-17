@@ -1,6 +1,7 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/interaction.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/game/place_names.hh>
 #include <moppe/game/trail_drive.hh>
@@ -502,6 +503,66 @@ MOPPE_TEST (a_map_ride_wraps_via_the_short_side_of_a_closed_road) {
       ride.route->line.points.back () - ride.route->line.points.front ();
     MOPPE_CHECK_NEAR (meters_value (x_of (d)), -sign * 52.f, .015f);
   }
+}
+
+MOPPE_TEST (the_camp_fingerpost_and_map_offer_the_same_walk) {
+  using namespace game;
+  const auto period = plan_extent (512.f * u::m, 512.f * u::m);
+  const std::array path { plan_position (508, 30),
+                          plan_position (522, 30),
+                          plan_position (522, 61) };
+  RoadSigns signs;
+  signs.plan ({}, period);
+  signs.add_path (plan_position (507, 32), 0, "Sauna", path);
+  const std::array<std::string, 1> names { "Bastu" };
+  const auto& post = signs.posts ().back ();
+  const auto destination = plan_position (10, 61);
+  const auto route = signs.path_to (destination, period);
+  MOPPE_CHECK (route && route->walkable () && !route->rideable ());
+  MOPPE_CHECK (route->distance == 45.f * u::m &&
+               route->sections.back ().end == route->distance);
+  MOPPE_CHECK (!signs.path_to (plan_position (40, 30), period));
+  const auto menu = [&] (bool riding) {
+    return Signpost { .post = 0,
+                      .guide = read_post (post, {}, names, period, riding) };
+  };
+  Interaction play;
+  play.show (menu (false));
+  const auto first = play.current ();
+  MOPPE_CHECK (first && first->options.front ().label == "Walk to Sauna");
+  MOPPE_CHECK (play.answer (first, 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::walk &&
+               play.outcome ()->route == route);
+  play.show (menu (true));
+  MOPPE_CHECK (play.current ()->options.front ().label == "Show on map");
+  MOPPE_CHECK (play.answer (play.current (), 0));
+  MOPPE_CHECK (play.outcome ()->kind == Decision::pin &&
+               play.outcome ()->route == route);
+
+  TripPlanner trip;
+  using Answer = TripPlanner::Answer;
+  const auto update = [&] (Doing mode, plan_position_t from) {
+    trip.update (signs.graph (),
+                 {},
+                 period,
+                 from,
+                 mode,
+                 destination,
+                 "Sauna",
+                 false,
+                 route);
+    return trip.current ();
+  };
+  const auto foot = Doing::on_foot ();
+  const auto camp = plan_position (1, 31);
+  const auto seen = update (foot, camp);
+  MOPPE_CHECK (seen->walk == route && !trip.reply (seen, Answer::ride));
+  MOPPE_CHECK (!update (Doing::driving (Machine::bike), camp)->walk);
+  MOPPE_CHECK (!trip.reply (seen, Answer::walk));
+  MOPPE_CHECK (!update (foot, plan_position (300, 240))->walk);
+  MOPPE_CHECK (trip.reply (update (foot, camp), Answer::walk));
+  signs.plan ({}, period);
+  MOPPE_CHECK (!signs.path_to (destination, period));
 }
 
 MOPPE_TEST (a_pin_keeps_its_name_but_the_ride_belongs_to_the_current_vehicle) {

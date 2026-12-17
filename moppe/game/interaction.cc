@@ -326,8 +326,11 @@ namespace moppe::game {
         return "Upper bench" + temperature ();
       }
     }
-    if (std::holds_alternative<Signpost> (subject))
+    if (const auto* sign = std::get_if<Signpost> (&subject)) {
+      if (const auto path = sign->guide ? sign->guide->path () : nullptr)
+        return path->name + "  ·  " + path->length_label ();
       return "Fingerpost";
+    }
     return "Backpack";
   }
 
@@ -556,6 +559,7 @@ namespace moppe::game {
         camp,
         post,
         letter,
+        footpath,
         boards,
         route
       };
@@ -589,7 +593,11 @@ namespace moppe::game {
       const bool self = std::holds_alternative<Backpack> (subject);
       const auto* sign = std::get_if<Signpost> (&subject);
       const auto* guide = sign ? sign->guide.get () : nullptr;
-      Page page = guide ? boards : self ? pack_list : primary ? dial : notes;
+      Page page = guide && guide->path () ? footpath
+                  : guide                 ? boards
+                  : self                  ? pack_list
+                  : primary               ? dial
+                                          : notes;
       constexpr std::size_t page_size = 6;
       std::size_t start = 0;
       Directions::Way chosen;
@@ -635,6 +643,13 @@ namespace moppe::game {
           if (water && water->fill)
             add (fill, "Fill canteen");
           add (walk, "Walk over");
+          break;
+        case footpath:
+          chosen = guide->path ();
+          sheet.title = name_of (subject);
+          if (!guide->riding)
+            add (walk, chosen->walk_label (), WheelAction::sauna);
+          add (pin, "Show on map", WheelAction::inspect);
           break;
         case boards: {
           sheet.form = ActionSheet::Form::notes;
@@ -835,7 +850,7 @@ namespace moppe::game {
           item = (item + 1) % pack.items.size ();
           continue;
         case walk:
-          decision = Decision { Decision::walk };
+          decision = Decision { .kind = Decision::walk, .route = chosen };
           break;
         case fill:
           decision = Decision { Decision::fill };

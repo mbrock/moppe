@@ -326,6 +326,7 @@ namespace moppe::game {
       case Mark::Kind::Waypoint:
         return 1;
       case Mark::Kind::Companion:
+      case Mark::Kind::Sauna:
       case Mark::Kind::Station:
         return 2;
       case Mark::Kind::Place:
@@ -412,6 +413,8 @@ namespace moppe::game {
         return make (12.7f * em, DisplayColor (.54f, .064f, .046f), true);
       if (mark.kind == Station)
         return make (12.3f * em, map_ink, true);
+      if (mark.kind == Sauna)
+        return make (11.4f * em, DisplayColor (.38f, .075f, .028f), true);
       if (mark.kind == Companion || mark.keep_bearing)
         return make (11.4f * em, map_ink, true);
       if (mark.named ()) {
@@ -563,6 +566,9 @@ namespace moppe::game {
              y - 1.9f * unit,
              x + 1.9f * unit,
              y + 1.9f * unit);
+        break;
+      case Mark::Kind::Sauna:
+        MapSheet::sauna_symbol (dl, x, y, unit, mark.colour);
         break;
       case Mark::Kind::Camp:
         set_ink (dl, sheet_white, solid);
@@ -1692,6 +1698,28 @@ namespace moppe::game {
     };
   }
 
+  void MapSheet::sauna_symbol (render::DrawList& dl,
+                               points_t x,
+                               points_t y,
+                               points_t unit,
+                               DisplayColor colour) {
+    set_ink (dl, sheet_white, solid);
+    disc (dl, x, y, 8.5f * unit);
+    set_ink (dl, colour, solid);
+    disc (dl, x, y, 7.3f * unit);
+    set_ink (dl, sheet_white, solid);
+    // The white gable, door and chimney stay readable at chart scale.
+    dl.begin (render::Prim::Triangles);
+    vertex (dl, x - 5.2f * unit, y);
+    vertex (dl, x, y - 4.1f * unit);
+    vertex (dl, x + 5.2f * unit, y);
+    dl.end ();
+    box (dl, x - 3.6f * unit, y - .4f * unit, x + 3.6f * unit, y + 3.7f * unit);
+    box (dl, x + 2.1f * unit, y - 4.5f * unit, x + 3.4f * unit, y);
+    set_ink (dl, colour, solid);
+    box (dl, x - 1.f * unit, y + .5f * unit, x + 1.f * unit, y + 4.f * unit);
+  }
+
   void MapSheet::Targets::add (const Mark& mark, const Box& box) {
     using Kind = Mark::Kind;
     if (!mark.name || !*mark.name || mark.kind == Kind::Walker ||
@@ -1795,8 +1823,7 @@ namespace moppe::game {
       const bool found = selected (mark);
       if (!found && ((mark.at_depot && span > 4000.f * u::m) ||
                      (!local && (kind == K::Bus || kind == K::BusStop)) ||
-                     (kind == K::RoutePlace && mark.max_span > meters_t {} &&
-                      span > mark.max_span)))
+                     (mark.max_span > meters_t {} && span > mark.max_span)))
         continue;
       points_t x, y;
       if (!place (terrain::plan (mark.position), x, y))

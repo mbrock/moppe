@@ -215,6 +215,10 @@ namespace moppe::game {
     return (finishes_on_foot () ? "Ride near " : "Ride to ") + name;
   }
 
+  std::string PostedRoute::walk_label () const {
+    return name.empty () ? "Walk here" : "Walk to " + name;
+  }
+
   std::string PostedRoute::last_stretch () const {
     if (finishes_on_foot ())
       return labelled_distance (walk) + " to the pin on foot";
@@ -433,6 +437,10 @@ namespace moppe::game {
              plan_position_t rider) {
     auto book = std::make_shared<Directions> ();
     book->riding = riding;
+    if (post.guide) {
+      book->ways = post.guide->ways;
+      return book;
+    }
     const auto paved = terrain::paved_roads (roads);
     post.boards ([&] (const auto& arm, const auto& board) {
       if (board.place >= names.size () || names[board.place].empty ())

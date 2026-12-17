@@ -1391,6 +1391,22 @@ namespace moppe::game {
           add_building (b);
       if (places.landing)
         add_jetty (places.landing->jetty);
+      if (const auto& hut = sites.sauna) {
+        namespace room = sauna_layout;
+        out.footprints.push_back ({
+          .center = plan (hut->world (
+            displacement (.5f * (room::east - room::half_width), {}, {}))),
+          .forward = plan_dir (hut->forward),
+          .half_width = .5f * (room::half_width + room::east),
+          .half_length = room::half_depth,
+          .kind = MapStructures::Footprint::Kind::Building,
+        });
+        add_jetty ({ .root = hut->world (
+                       displacement (room::landing_x, {}, room::deck_end)),
+                     .out = hut->forward,
+                     .length = hut->landing,
+                     .half_width = room::landing_half_width });
+      }
       for (const Jetty& stage : places.stages)
         add_jetty (stage);
       if (base.garage.valid)
@@ -1573,6 +1589,12 @@ namespace moppe::game {
           .colour = DisplayColor (0.80f, 0.38f, 0.08f),
           .name = "camp",
           .keep_bearing = true });
+    if (w.sauna)
+      marks.push_back ({ .kind = Mark::Kind::Sauna,
+                         .position = on_map (w.sauna->at),
+                         .colour = DisplayColor (.54f, .16f, .069f),
+                         .name = "Sauna",
+                         .max_span = 3600.f * u::m });
     for (const WildfireCluster& c : fires)
       marks.push_back ({ .kind = Mark::Kind::Camp,
                          .position = on_map (c.center),
@@ -1939,6 +1961,7 @@ namespace moppe::game {
                  : mark.kind == Kind::Waypoint ? Pin::Kind::Camp
                  : mark.kind == Kind::Bike     ? Pin::Kind::Bike
                  : mark.kind == Kind::Camp     ? Pin::Kind::Camp
+                 : mark.kind == Kind::Sauna    ? Pin::Kind::Sauna
                  : mark.kind == Kind::Place    ? Pin::Kind::Place
                  : mark.kind == Kind::Bus      ? Pin::Kind::Bus
                  : mark.kind == Kind::BusStop || mark.kind == Kind::Station

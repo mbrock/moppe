@@ -473,7 +473,8 @@ namespace moppe::game {
           terrain::nearest_image (post.foot, eye, ground.period ());
         if (gap (base, session ().subject_position ()) > scan_reach)
           continue;
-        const PointTarget target { base, Signpost { i } };
+        const PointTarget target { base,
+                                   Signpost { i, m_signs.posts ()[i].guide } };
         for (const auto& board : post.arms) {
           const auto count =
             std::max (1,
@@ -924,6 +925,10 @@ namespace moppe::game {
     case Decision::walk:
     case Decision::use:
       if (p.target) {
+        if (choice.route) {
+          walk_to (*choice.route);
+          break;
+        }
         if (choice.kind == Decision::use && begin_camp_view (*p.target))
           break;
         if (choice.kind == Decision::walk && p.target->item) {
@@ -1171,6 +1176,51 @@ namespace moppe::game {
     point_route ();
   }
 
+  void MoppeGame::walk_to (const PostedRoute& path) {
+    if (!path.walkable () || logic ().m_doing != Doing::on_foot ())
+      return;
+    auto& p = m_point;
+    p.cancel_route ();
+    p.enabled = m_pointer_free = true;
+    p.fast = p.hovering = p.orbiting = p.released = false;
+    p.last_click = -1.f * u::s;
+    logic ().m_cam_mode = CAM_CHASE;
+    m_live_input.clear ();
+    const auto world = world_ground ();
+    const auto& line = path.line.points;
+    const auto here = plan (session ().subject_position ());
+    const auto shift =
+      terrain::nearest_image (line.front (), here, world.period ()) -
+      line.front ();
+    // Join the nearest stretch a few steps ahead. This avoids doubling
+    // back to the bike when the post was read from further along the way.
+    auto nearest = std::numeric_limits<float>::max () * u::m;
+    auto join = line.front () + shift;
+    std::size_t next = 1;
+    for (std::size_t i = 1; i < line.size (); ++i) {
+      const auto a = line[i - 1] + shift;
+      const auto leg = line[i] - line[i - 1];
+      const auto span = length (leg);
+      if (span < .01f * u::m)
+        continue;
+      const auto t = std::clamp (
+        scalar_value (dot (here - a, leg) / dot (leg, leg)), 0.f, 1.f);
+      const auto distance = length (here - (a + leg * t));
+      if (distance < nearest) {
+        nearest = distance;
+        join = a + along (direction_of (leg),
+                          std::min (span, span * t + 4.f * u::m));
+        next = i;
+      }
+    }
+    for (std::size_t i = line.size (); i-- > next;)
+      if (length (line[i] + shift - join) > .4f * u::m)
+        p.bends.push_back (world.on_ground (line[i] + shift));
+    p.target = PointTarget { world.on_ground (join), {} };
+    p.look_ahead = true;
+    point_route ();
+  }
+
   void MoppeGame::point_route () {
     auto& p = m_point;
     p.mode = logic ().m_doing;
@@ -1357,7 +1407,7 @@ namespace moppe::game {
           foot && pan_focus (camp.pan, logic ().m_total_time) > proportion_t {};
         s.adventure = AdventureIntent {
           .destination =
-            guiding ? std::optional { p.path.front () } : std::nullopt,
+            guiding ? std::optional { *p.destination () } : std::nullopt,
           .pan = p.pan,
           .zoom = p.zoom,
           .aspect = p.view ? p.view->aspect : 1.6f * aspect_ratio[one],
@@ -1379,10 +1429,28 @@ namespace moppe::game {
       auto pan = input.look_yaw;
       input.look_yaw = {};
       constexpr auto hold = 1.8f * u::s;
-      if (pan != radians_t {} || input.look_pitch != radians_t {} || p.orbiting)
+      if (pan != radians_t {} || input.look_pitch != radians_t {} ||
+          p.orbiting) {
         p.idle = {};
-      else if (p.idle > hold && !foot &&
-               s.subject_speed_kmh () > 3.f * u::km / u::h)
+        p.look_ahead = false;
+      } else if (foot && p.look_ahead && !p.path.empty () &&
+                 p.focusing <= seconds_t {}) {
+        // A post can send the walker behind the starting camera. Ease
+        // toward the destination once, avoiding a swing at each bend.
+        // Any manual look releases this framing for the rest of the walk.
+        const auto end = *p.destination ();
+        if (gap (here, end) > 6.f * u::m) {
+          const auto aim =
+            direction_of (at_height (plan (end), y_of (here)) - here);
+          const auto limit = 1.18f * u::rad / u::s * dt;
+          pan = std::clamp (
+            -yaw_between (*s.orbit, aim) *
+              smoothing_alpha (1.7f / u::s, dt).numerical_value_in (one),
+            -limit,
+            limit);
+        }
+      } else if (p.idle > hold && !foot &&
+                 s.subject_speed_kmh () > 3.f * u::km / u::h)
         pan = -(yaw_between (*s.orbit, heading) + vista.yaw) *
               smoothing_alpha (1.6f / u::s, dt).numerical_value_in (one);
       *s.orbit =
@@ -1398,9 +1466,20 @@ namespace moppe::game {
     }
     // Roll the window forward before either follower brakes for a pin.
     constexpr auto handoff = 6.f * u::m;
-    if (p.onward && !p.search.pending () && p.path.size () == 1 &&
-        gap (here, p.path.back ()) < handoff)
-      point_route ();
+    if (!p.search.pending () && p.path.size () == 1) {
+      const auto remaining = gap (here, p.path.back ());
+      if (p.onward && remaining < handoff)
+        point_route ();
+      else if (foot && !p.onward && !p.bends.empty () &&
+               remaining < .46f * u::m) {
+        // Carry the stride through a bend. Sweep to the next one from
+        // the hiker's actual position, including any new obstacles.
+        p.path.clear ();
+        p.target = PointTarget { p.bends.back (), {} };
+        p.bends.pop_back ();
+        point_route ();
+      }
+    }
     if (p.search.pending ())
       advance_route ();
     if (!foot && examining && p.mode == logic ().m_doing)
@@ -1507,6 +1586,8 @@ namespace moppe::game {
       if (!last || !action) {
         p.path.pop_back ();
         p.progress = {};
+        if (p.path.empty ())
+          p.look_ahead = false;
       }
     } else if (abs (angle) < .65f * u::rad) {
       input.drive = 1.f * control_signal[one];

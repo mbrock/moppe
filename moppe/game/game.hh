@@ -555,6 +555,10 @@ namespace moppe {
         std::optional<PointTarget> target;
         LocalRoute::Path path;
         bool onward = false;
+        // The next bend of a posted walk is last, like the follower's
+        // local path. Each leg runs through the live obstacle checks.
+        LocalRoute::Path bends;
+        bool look_ahead = false;
         LocalRoute search;
         RideBarriers walls;
         Doing mode = Doing::on_foot ();
@@ -571,11 +575,24 @@ namespace moppe {
           return mode == current &&
                  (!path.empty () || road || search.pending ());
         }
+        // The camera and destination ring follow the end of the walk,
+        // even while the local planner works on an intermediate bend.
+        const position_t* destination () const {
+          if (path.empty () && !search.pending ())
+            return nullptr;
+          if (!bends.empty ())
+            return &bends.front ();
+          if ((search.pending () || onward) && target)
+            return &target->at;
+          return path.empty () ? nullptr : &path.front ();
+        }
         void cancel_route () {
           from_dial.reset ();
           if (search.pending ())
             search.cancel ();
           path.clear ();
+          bends.clear ();
+          look_ahead = false;
           pull.release ();
           road.reset ();
           lead.reset ();
@@ -610,6 +627,7 @@ namespace moppe {
       void use_dial_eye ();
       bool begin_camp_view (const PointTarget&);
       void point_route ();
+      void walk_to (const PostedRoute& path);
       void advance_route ();
       std::vector<MachineBody> visiting_traffic () const;
       void add_parked (std::vector<MachineBody>& traffic) const;

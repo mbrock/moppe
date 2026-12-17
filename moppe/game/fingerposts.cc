@@ -991,6 +991,53 @@ namespace moppe::game {
     }
   }
 
+  void RoadSigns::add_path (plan_position_t at,
+                            std::size_t board,
+                            std::string destination,
+                            std::span<const plan_position_t> points) {
+    if (points.size () < 2)
+      return;
+    using enum terrain::WayTier;
+    auto path = std::make_shared<PostedRoute> ();
+    path->name = std::move (destination);
+    path->place = points.back ();
+    path->bearing = direction_of (points[1] - points[0]);
+    path->trail = true;
+    path->line.kind = terrain::Road::Kind::Footpath;
+    path->line.tier = Trail;
+    path->line.points.assign (points.begin (), points.end ());
+    for (std::size_t i = 1; i < points.size (); ++i) {
+      path->distance += length (points[i] - points[i - 1]);
+      path->sections.push_back (
+        { .tier = Trail, .trail = true, .end = path->distance });
+    }
+    Fingerpost::Arm arm {
+      .direction = path->bearing,
+      .kind = path->line.kind,
+      .tier = Trail,
+      .boards = { { board, path->distance, path->place, {} } },
+    };
+    auto guide = std::make_shared<Directions> ();
+    guide->ways.push_back (std::move (path));
+    m_squares.emplace_back ().indices.push_back (m_posts.size ());
+    m_posts.push_back ({ .at = at,
+                         .junction = points.front (),
+                         .arms = { std::move (arm) },
+                         .guide = std::move (guide) });
+  }
+
+  Directions::Way RoadSigns::path_to (plan_position_t place,
+                                      plan_extent_t period) const {
+    // The local posts follow all the junctions. A named map target
+    // sits at the building's centre, the path ends on its doorstep.
+    for (auto it = m_posts.rbegin (); it != m_posts.rend () && it->guide; ++it)
+      if (auto path = it->guide->path ();
+          path && length (terrain::torus_offset (place, path->place, period)) <
+                    6.f * u::m)
+        return path;
+    return {};
+  }
+
   void RoadSigns::draw (render::Renderer& r,
                         const FrameCamera& camera,
                         const render::Font* hud_font,

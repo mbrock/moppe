@@ -672,10 +672,7 @@ namespace moppe::game {
       }
     }
     const auto tip = held && hit;
-    const auto goal = p.search.pending () && p.target ? &p.target->at
-                      : p.path.empty ()               ? nullptr
-                      : p.onward                      ? &p.target->at
-                                                      : &p.path.front ();
+    const auto goal = p.destination ();
     const auto confirmed = !p.path.empty () && !p.search.pending () &&
                            (!tip || gap (*goal, hit->at) < 2.f * u::m);
     if ((riding || held) &&

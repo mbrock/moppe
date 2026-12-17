@@ -59,6 +59,13 @@ namespace moppe::game {
       return !trail && !abandoned && !broken && !sections.empty ();
     }
 
+    // A continuous site path has been surveyed for the walker. A road
+    // itinerary containing stretches of trail does not promise that.
+    bool walkable () const {
+      return trail && line.kind == terrain::Road::Kind::Footpath &&
+             line.points.size () >= 2 && !abandoned && !broken;
+    }
+
     bool finishes_on_foot () const {
       return walk > 30.f * u::m;
     }
@@ -74,6 +81,7 @@ namespace moppe::game {
     std::string surface () const;
     std::string description () const;
     std::string ride_label () const;
+    std::string walk_label () const;
     std::string last_stretch () const;
     bool detour = false;
   };
@@ -82,6 +90,10 @@ namespace moppe::game {
     using Way = std::shared_ptr<const PostedRoute>;
     std::vector<Way> ways;
     bool riding = false;
+    Way path () const {
+      return ways.size () == 1 && ways.front ()->walkable () ? ways.front ()
+                                                             : nullptr;
+    }
   };
 
   // A pin can be useful on foot, on a mountain or across a lake even

@@ -675,6 +675,12 @@ namespace moppe::game {
       z_of (p) > at::half_depth && z_of (p) <= at::porch_front;
     const bool near = in_room || (foot && (on_deck || on_pier || veranda) &&
                                   abs (y_of (p)) < 1750 * mm);
+    // On the marked walk, take up the lake-side view before the
+    // adventure camera's boom runs into the end wall or the eaves.
+    const bool arriving =
+      foot && m_point.look_ahead && !m_point.path.empty () &&
+      z_of (p) > 0 * mm && abs (y_of (p)) < 1800 * mm &&
+      hypot (x_of (p) - at::entry_x, z_of (p) - at::half_depth) < 8300 * mm;
     if (room.under_roof && !in_room)
       room.pack = {};
     room.under_roof = in_room;
@@ -733,7 +739,7 @@ namespace moppe::game {
           stove_time,
           sauna_celsius (5.f - 16.f * snow.numerical_value_in (one)),
           in_room || (by_door && room.entry > .5f * proportion[one]),
-          near || room.film))
+          near || arriving || room.film))
       tend_sauna (SaunaAction::pour);
     if (const auto action = room.stove.step (dt))
       tend_sauna (*action);
@@ -900,6 +906,15 @@ namespace moppe::game {
         .upstairs = room.upstairs,
         .profile = room.profile,
         .aspect = input.aspect });
+    if (!room.film && !room.under_roof && x_of (local) > at::entry_x) {
+      // Follow the last few strides along the gable. Settle into the
+      // regular porch composition as the walker reaches the door.
+      const auto dx = std::clamp (
+        x_of (local) - at::entry_x - 300 * mm, meters_t {}, 8.f * u::m);
+      const auto dz = std::clamp (z_of (local) - 2.67f * u::m, meters_t {}, dx);
+      shot.eye += displacement (dx, .45f * dx, dz);
+      shot.focus += displacement (dx, {}, .5f * dz);
+    }
     if (room.film) {
       static const auto dolly =
         SaunaDolly::parse (environment ("MOPPE_SAUNA_DOLLY"));

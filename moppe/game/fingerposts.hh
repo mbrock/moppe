@@ -16,6 +16,8 @@
 #include <vector>
 
 namespace moppe::game {
+  struct Directions;
+  struct PostedRoute;
   // A fingerpost where ways meet: at each junction of the road network
   // (roads.hh) and where a footpath leaves a road, a post beside the way
   // with an arm along each way, carrying the names of the places that way
@@ -57,6 +59,8 @@ namespace moppe::game {
     plan_position_t at {};
     plan_position_t junction {};
     std::vector<Arm> arms;
+    // A single marked footpath laid by a building, outside the road graph.
+    std::shared_ptr<const Directions> guide;
 
     // Read down the post, nearest place in each direction first.
     void boards (auto visit) const {
@@ -159,6 +163,13 @@ namespace moppe::game {
     void plan (const terrain::RoadNetwork& network,
                plan_extent_t period,
                const terrain::RouteGraph* routes = nullptr);
+
+    void add_path (plan_position_t at,
+                   std::size_t board,
+                   std::string destination,
+                   std::span<const plan_position_t> points);
+    std::shared_ptr<const PostedRoute> path_to (plan_position_t place,
+                                                plan_extent_t period) const;
 
     const PostGraph& graph () const {
       return m_graph;

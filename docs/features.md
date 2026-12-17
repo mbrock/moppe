@@ -301,9 +301,15 @@ build, test, and change the code; read this when working on a feature.
   `W`/`A`/`S`/`D`, `E`, and `F` are QWERTY key positions on every layout
   (on Dvorak, `,` `A` `O` `E`, `.`, and `U`); the other letters go by
   what they type.
-- Wood-fired sauna (`moppe/game/sauna*.cc`). Travel with `§` then `H` or
-  choose the sauna in the travel wheel. On the jetty, press `E` or click
-  the door. Click the chopping block to split birch before going in.
+- Wood-fired sauna (`moppe/game/sauna*.cc`). Look for the wooden **Bastu**
+  sign beside the bike at camp. Click it and choose **Walk to Sauna**, or
+  press `M` near camp and select **Sauna** on the map. The trail leads to
+  the open end of the porch. Walk it yourself or take over with WASD.
+  The planner looks for a reachable shore within 140 m of camp, allowing
+  a walk of up to 165 m around the water. In a dry valley look for a
+  woodland cabin. The travel wheel (`§` then `H`) still takes you there.
+  On the porch, press `E` or click the door. Click the chopping block to
+  split birch before going in.
   In the changing room the hiker hangs the pack on a free hook. Click
   the round-windowed door to enter the hot room. The stove takes a
   match and logs. Select the bench and hold forward to pass time.
