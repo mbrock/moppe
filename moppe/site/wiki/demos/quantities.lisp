@@ -1,0 +1,23 @@
+(define-shader quantities-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((settings :uniform-block :binding 0 :members ((knobs :vec4)))))
+  (let* ((x (swizzle uv :x))
+         (y (swizzle uv :y))
+         (depth (assume-quantity (* x (swizzle knobs :x))
+                                 :quantity :distance :unit :metre))
+         (along (assume-quantity (* x 100.0) :quantity :distance :unit :metre))
+         (k (quantity 0.62831853 :quantity :wave-number :unit ((:metre -1))))
+         (phase (radians-from-unitless (* along k)))
+         (amplitude (* 0.26 (sea-share (swizzle knobs :y) depth)))
+         (surface (- 0.38 (* amplitude (representation (sin phase)))))
+         (bed (+ 0.38 (* 0.1 (representation depth))))
+         (water (mix (vec3 0.13 0.72 0.72) (vec3 0.02 0.16 0.34)
+                     (smoothstep 0.35 1.0 y)))
+         (section (if (> y bed) (vec3 0.72 0.52 0.32)
+                      (if (> y surface) water (vec3 0.77 0.89 0.94)))))
+    (set-output color (vec4 (if (< (abs (- y (- 0.38 amplitude))) 0.004)
+                                (vec3 0.96 0.29 0.08) section) 1.0))))
+
+(define-shader-program quantities :vertex present-vertex :fragment quantities-fragment)
