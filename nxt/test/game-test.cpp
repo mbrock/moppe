@@ -181,6 +181,50 @@ task<int> parked()
 static suite game_tests{
     "Behavioral threads", [] {
         "selection"_group = [] {
+            "observing an election never retries a predicate"_test =
+                []() -> task<void> {
+                using game = nxtrt::game<key>;
+                using attempt = game::attempt;
+                int tested = 0;
+                game g;
+                const auto refined = g.add([&]() -> key_thread {
+                    co_yield key_point{.halt = [&](key k) {
+                        ++tested;
+                        return k != key::fire;
+                    }};
+                });
+                const auto exact = g.add([]() -> key_thread {
+                    co_yield key_point{.halt = nxtrt::one_of(key::up)};
+                });
+                const auto offers = g.add([]() -> key_thread {
+                    co_yield key_point{
+                        .post = {key::up, key::down, key::fire, key::quit}};
+                });
+                int seen = 0;
+                co_await g.run([&](const attempt & a) {
+                    expect(a.requester == offers);
+                    expect(static_cast<int>(a.event) == seen++);
+                    switch (a.event) {
+                    case key::up:
+                        expect(a.result == attempt::blocked);
+                        expect(a.blocker == exact);
+                        break;
+                    case key::down:
+                        expect(a.result == attempt::blocked);
+                        expect(a.blocker == refined);
+                        break;
+                    case key::fire:
+                        expect(a.result == attempt::selected);
+                        expect(!a.blocker);
+                        break;
+                    case key::quit:
+                        expect(a.result == attempt::skipped);
+                        expect(!a.blocker);
+                        break;
+                    }
+                });
+                expect(seen == 4 && tested == 2);
+            };
             "broadcast reaches every equal requester and waiter"_test =
                 []() -> task<void> {
                 nxtrt::game<int> game;

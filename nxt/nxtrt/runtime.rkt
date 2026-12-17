@@ -4,6 +4,8 @@ ontology nxt "https://swa.sh/nxt#"
   class deck
   class buffer-range
   class buffer-holder
+  class inbox-point
+  class input-stop
   class game-point
   class game-event
   class task
@@ -34,6 +36,11 @@ ontology nxt "https://swa.sh/nxt#"
   class success-result :subclass-of completion-result
   class cancellation-result :subclass-of completion-result
 
+  property pending-input
+  property delayed-input
+  property blocked-input
+  property accepted-input
+  property interrupted-input
   property writing
   property reading
   property operation
@@ -298,6 +305,106 @@ model runtime-model
             some (p joined)
             next-state
               == (p delivered) (p awaits)
+
+  // One declaration borrowing an inbox. A harvest needs no task. Split
+  // a turn at harvest to expose the transfer. The host can refill the
+  // slot while the first event is waiting for its veto to lift. A stop
+  // or another winner closes this point without consuming the next input.
+  signature inbox-point
+    pending-input var lone game-event
+    delayed-input var lone game-event
+    blocked-input var set game-event
+    accepted-input var lone game-event
+    interrupted-input var lone input-stop
+  signature input-stop
+
+  predicate inbox-start
+    all ([p inbox-point])
+      no (p delayed-input)
+      no (p accepted-input)
+      no (p interrupted-input)
+
+  predicate inbox-transitions
+    all ([p inbox-point])
+      (either
+        // The host can fill an empty slot or leave it alone.
+        (block
+          (in (p pending-input) (p (prime pending-input)))
+          (== (p delayed-input) (p (prime delayed-input)))
+          (== (p accepted-input) (p (prime accepted-input)))
+          (== (p interrupted-input) (p (prime interrupted-input))))
+        // The game takes the message into this declaration.
+        (block
+          (no (p interrupted-input))
+          (no (p accepted-input))
+          (no (p delayed-input))
+          (some (p pending-input))
+          (no (p (prime pending-input)))
+          (== (p (prime delayed-input)) (p pending-input))
+          (no (p (prime accepted-input)))
+          (no (p (prime interrupted-input))))
+        // A winner advances the rule, or the declaration is interrupted.
+        (block
+          (no (p accepted-input))
+          (no (p interrupted-input))
+          (== (p pending-input) (p (prime pending-input)))
+          (no (p (prime delayed-input)))
+          (either
+            (block
+              (some (p delayed-input))
+              (no (intersect (p delayed-input) (p blocked-input)))
+              (== (p (prime accepted-input)) (p delayed-input))
+              (no (p (prime interrupted-input))))
+            (block
+              (some (p (prime interrupted-input)))
+              (no (p (prime accepted-input)))))))
+
+  predicate inbox-ownership
+    all ([p inbox-point])
+      (=> (some (p pending-input))
+          (in (p pending-input)
+              (union (p (prime pending-input)) (p (prime delayed-input)))))
+      (=> (some (p (prime interrupted-input)))
+          (block
+            (in (p pending-input) (p (prime pending-input)))
+            (no (p (prime accepted-input)))))
+      (=> (some (p delayed-input))
+          (block
+            (in (p pending-input) (p (prime pending-input)))
+            (=> (no (p (prime interrupted-input)))
+                (in (p delayed-input)
+                    (union (p (prime delayed-input))
+                           (p (prime accepted-input)))))))
+      no (intersect (intersect (p blocked-input) (p delayed-input))
+                    (p (prime accepted-input)))
+
+  check inbox-cannot-overwrite-either-event :for ([1 inbox-point input-stop] [2 game-event]) :trace-length 6
+    assume inbox-start
+    assume always inbox-transitions
+    show always inbox-ownership
+
+  run inbox-refills-during-veto :for ([1 inbox-point input-stop] [2 game-event]) :trace-length 6
+    inbox-start
+    always inbox-transitions
+    some ([p inbox-point])
+      next-state
+        some (p delayed-input)
+        in (p delayed-input) (p blocked-input)
+        next-state
+          some (p pending-input)
+          no (intersect (p pending-input) (p delayed-input))
+          next-state
+            some (p accepted-input)
+            some (p pending-input)
+
+  run inbox-stop-before-harvest :for ([1 inbox-point input-stop] [2 game-event]) :trace-length 4
+    inbox-start
+    always inbox-transitions
+    some ([p inbox-point])
+      some (p pending-input)
+      next-state
+        some (p interrupted-input)
+        some (p pending-input)
 
   predicate group-shape
     all ([g fixed-group])

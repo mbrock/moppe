@@ -69,16 +69,17 @@ parked. For a game with only synchronous rules, `deck::sync_wait` suffices.
   empty once the rule runs again.
 * `exec` is a fresh, lazy `task<Event>`. The game starts it on the current
   deck and gives it an initial turn even if an immediate post can win.
-* The game goes to the deck only for an exec: to give a new one its
-  first turn, and to sleep when nothing can be selected while one is
-  out. Elections in between follow one another on the game task's stack,
-  so synchronous rules settle in the deck round that started them. After
-  `game<Event>::elections_per_round` elections in a row (1024) the game
-  yields one round anyway. A game that never rests then still lets the
-  deck's other tasks run and still sees a stop request.
+* `input` borrows a deck-local inbox. It needs no task slot or initial
+  round. Each point can have one delayed source, either input or exec.
+  The game collects pending inputs and finished execs before selection.
   Success appends a request at that same point. It stays there through
   vetoes and unrelated turns. Failure abandons the declaration and throws
   through its `co_yield`. The rule can catch it and declare again.
+* When nothing can be selected the game sleeps if an input or exec is
+  outstanding. Otherwise it finishes. Synchronous elections follow one
+  another on the game task's stack. After `game<Event>::elections_per_round`
+  elections in a row (1024) the game yields one round anyway. A game
+  that never rests still lets other tasks run and sees a stop request.
 * The highest priority with an eligible request wins. Larger integers
   come first, ties follow registration order, and earlier posts at a
   point precede its delayed result. Priority orders available choices.
@@ -90,6 +91,21 @@ parked. For a game with only synchronous rules, `deck::sync_wait` suffices.
 * Everyone who requested an equal event or whose `wait` accepted it gets
   the same decision. Use copyable events with value equality. The game
   fixes this audience before any participant runs again.
+
+## Observing selection
+
+`add` returns the registration index of a rule. Pass a function to
+`run` to see each `game<Event>::attempt` in election order. It names
+the requester and lends the event for the duration of the call. A
+`blocked` attempt also names a sufficient blocker. Whole kinds settle
+the question before any refinements. Within each group the first veto
+in registration order suffices. After the `selected` post, remaining
+posts are `skipped`. No predicate runs to explain a skipped post.
+
+The observer runs inside selection. Only read the game here. An observer
+that throws fails the game. A selected request can advance several equal
+requesters and waiters, and teardown can still fail before delivery.
+Record any resulting effect where the rule actually performs it.
 
 ## Sets of events
 
@@ -163,7 +179,7 @@ argument untouched. The host can retry, or coalesce values before sending.
 nxtrt::bthread<int> ticks(nxtrt::inbox<int> & input)
 {
     for (;;) {
-        int tick = co_yield nxtrt::sync_spec<int>{.exec = input.receive()};
+        int tick = co_yield nxtrt::sync_spec<int>{.input = &input};
         // The game selected this tick. Advance the simulation once.
         if (tick < 0)
             co_return;
@@ -177,8 +193,13 @@ There is no kernel operation. For background work, arrange delivery
 back on the owner thread before sending. Keep the inbox alive until
 the reader finishes, including cancellation.
 
-A reader interrupted before it takes the message leaves it for the next
-reader. After delivery the request belongs to the sync point. A veto can
+Several inboxes can wake the same game. A stop before the game takes
+the message leaves it for the next reader. Use `.exec = input.receive()`
+if the reader needs its own turn on the deck. That task may already have
+taken a message by the time the game sees a stop.
+
+If another event advances the rule first, its reader is detached.
+After delivery the request belongs to the sync point. A veto can
 hold it there even while the next message waits in the inbox. Use a
 presentation when a reply must identify one particular question.
 
@@ -244,9 +265,10 @@ as presenting an image in a rule **after** it wins authorization.
 An event can carry a @ref rt_buffer_groups loan. If a device still reads
 the data after a decision, give its retirement tracker a separate copy.
 
-With all requests vetoed or absent the game sleeps on completion links.
-When no exec remains it closes the generators. A stop request or uncaught
-failure stops and joins the remaining work, then destroys the generators.
+With all requests vetoed or absent, the game waits on one wake shared
+by its inboxes and completion links. When neither source remains it
+closes the generators. A stop request or uncaught failure stops and
+joins outstanding work and detaches readers before destroying the rules.
 Local RAII guards do synchronous, nonthrowing cleanup. Put asynchronous
 cleanup inside the exec. Multiple failures travel as an `exception_group`
 with the original failure first. As with other NXT tasks, drive a stopped
@@ -256,5 +278,6 @@ This restores the earlier NXT `game` with the delayed requests and
 interruption semantics of [lessrest/bthreads](https://github.com/lessrest/bthreads).
 The C++ generator can only yield declarations. All asynchronous suspension
 lives in its exec task. The bounded model in `nxtrt/runtime.rkt` covers
-retention of offers and joining before delivery. The behavioral suite in
-`test/game-test.cpp` also exercises scheduling, failure, and cancellation.
+retention of offers, the transfer from inbox to delayed post and joining
+before delivery. The behavioral suites in `test/game-test.cpp` and
+`test/inbox-test.cpp` exercise scheduling, failure and cancellation.

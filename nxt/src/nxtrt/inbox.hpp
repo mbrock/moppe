@@ -44,8 +44,8 @@ struct local_wake
 /// reader without running it. No wand, pipe or OS thread is required.
 ///
 /// Keep the inbox alive until the reader returns. A stop before delivery
-/// leaves the message available to the next reader. Once receive() has
-/// returned into a game, that result belongs to its sync point, so a
+/// leaves the message available to the next reader. Once a game has
+/// taken the message, it belongs to its sync point, so a
 /// veto on that request can coexist with one more message in the inbox.
 template<typename T>
 class inbox
@@ -75,21 +75,9 @@ public:
 
     [[nodiscard]] task<T> receive() &
     {
-        if (reader_)
-            throw runtime_error{"inbox already has a reader"};
-
         auto wake = detail::local_wake{*current_deck()};
-        reader_ = &wake;
-
-        struct release
-        {
-            detail::local_wake *& reader;
-
-            ~release()
-            {
-                reader = nullptr;
-            }
-        } guard{reader_};
+        reader hold;
+        hold.listen(*this, wake);
 
         auto stop = std::stop_callback{
             current_task_stop_token(),
@@ -98,12 +86,54 @@ public:
         if (!pending())
             co_await wake;
         throw_if_stop_requested();
-        T value = std::move(*value_);
-        value_.reset();
-        co_return value;
+        co_return hold.take();
     }
 
 private:
+    template<typename>
+    friend class game;
+
+    // An inbox has one reader. A task may park on its own wake, or a
+    // game may lend several readers the same wake for one election.
+    struct reader
+    {
+        inbox * source = nullptr;
+
+        reader() = default;
+
+        reader(reader && other) noexcept
+            : source(std::exchange(other.source, nullptr))
+        {
+        }
+
+        ~reader()
+        {
+            reset();
+        }
+
+        void listen(inbox & box, detail::local_wake & wake)
+        {
+            if (box.reader_)
+                throw runtime_error{"inbox already has a reader"};
+            source = &box;
+            box.reader_ = &wake;
+        }
+
+        void reset() noexcept
+        {
+            if (source)
+                std::exchange(source, nullptr)->reader_ = nullptr;
+        }
+
+        T take()
+        {
+            T value = std::move(*source->value_);
+            source->value_.reset();
+            reset();
+            return value;
+        }
+    };
+
     std::optional<T> value_;
     detail::local_wake * reader_ = nullptr;
 };

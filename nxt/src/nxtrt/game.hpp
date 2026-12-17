@@ -11,15 +11,16 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <utility>
 #include <vector>
 
 namespace nxtrt {
 
-/// One declaration, valid until the thread advances. A successful exec
-/// appends a delayed request to post. It has the same priority and is
-/// subject to the same vetoes as the thread's immediate requests.
+/// One declaration, valid until the thread advances. It can borrow an
+/// inbox or start an exec. Either appends one delayed request to post,
+/// with the same priority and vetoes as the immediate requests.
 ///
 /// `wait` and `halt` are sets of events. State them as data where you
 /// can, with `one_of`, `kinds`, `alternative` or `any_event`, and narrow
@@ -34,6 +35,7 @@ struct sync_spec
     set wait{};
     set halt{};
     task<Event> exec{};
+    inbox<Event> * input = nullptr;
 };
 
 template<typename Event>
@@ -113,6 +115,7 @@ public:
             spec.wait.clear();
             spec.halt.clear();
             spec.exec = {};
+            spec.input = nullptr;
         }
 
         promise_type() = default;
@@ -204,10 +207,11 @@ class game
         reading halt;
         int priority;
         bool advancing = false;
-        // The body declared an exec that has yet to start.
+        // A new input or exec has yet to start.
         bool declared = false;
-        // The exec was started and is not collected yet.
+        // A delayed request is outstanding.
         bool busy = false;
+        typename inbox<Event>::reader input;
 
         player(bthread<Event> thread, int rank)
             : body(std::move(thread))
@@ -224,7 +228,7 @@ class game
             at = promise.point;
             wait = reading{at->wait};
             halt = reading{at->halt};
-            declared = static_cast<bool>(at->exec.handle());
+            declared = at->input || at->exec.handle();
             if (promise.failure)
                 rethrow(promise.failure);
         }
@@ -246,27 +250,45 @@ public:
     /// other tasks or miss a stop request.
     static constexpr std::size_t elections_per_round = 1024;
 
-    void add(bthread<Event> thread, int priority = 0)
+    /// Return the registration index used in election observations.
+    std::uint32_t add(bthread<Event> thread, int priority = 0)
     {
         if (!thread.frame_)
             throw runtime_error{"nxtrt game received an empty b-thread"};
         players_.emplace_back(std::move(thread), priority);
+        return static_cast<std::uint32_t>(players_.size() - 1);
     }
 
     /// Retain the factory until after its generator is destroyed. This
     /// form also accepts a capturing coroutine lambda safely.
     template<typename Fn>
         requires std::same_as<std::invoke_result_t<Fn &>, bthread<Event>>
-    void add(Fn fn, int priority = 0)
+    std::uint32_t add(Fn fn, int priority = 0)
     {
         auto factory = std::make_shared<Fn>(std::move(fn));
-        add(std::invoke(*factory), priority);
+        auto index = add(std::invoke(*factory), priority);
         players_.back().factory = std::move(factory);
+        return index;
     }
 
-    [[nodiscard]] task<void> run()
+    /// Read-only, valid during this call. Skipped posts follow the
+    /// winner and have not been tested. A blocker is one sufficient
+    /// veto, with whole kinds taking precedence over refinements.
+    struct attempt
     {
-        return play(std::exchange(players_, {}));
+        enum outcome { blocked, selected, skipped };
+
+        const Event & event;
+        std::uint32_t requester;
+        outcome result;
+        std::optional<std::uint32_t> blocker{};
+    };
+
+    using observer = std::function<void(const attempt &)>;
+
+    [[nodiscard]] task<void> run(observer observe = {})
+    {
+        return play(std::exchange(players_, {}), std::move(observe));
     }
 
 private:
@@ -287,17 +309,24 @@ private:
         return order;
     }
 
-    static bool vetoed(const roster & players, const Event & event, mask bit)
+    static std::optional<std::uint32_t> blocker(
+        const roster & players, const Event & event, mask bit, bool whole)
     {
-        for (const auto & p : players)
-            if ((p.halt.maybe & bit) && p.at->halt.refines(event))
-                return true;
-        return false;
+        for (std::uint32_t i = 0; i < players.size(); ++i) {
+            const auto & p = players[i];
+            if (whole ? (p.halt.sure & bit)
+                      : (p.halt.maybe & bit) && p.at->halt.refines(event))
+                return i;
+        }
+        return std::nullopt;
     }
 
     // Most elections are settled by the masks alone. A set is asked about
     // an event only when its kind is one the set holds in part.
-    static const Event * select(const roster & players, const ranking & order)
+    static const Event * select(
+        const roster & players,
+        const ranking & order,
+        const observer & observe)
     {
         mask sure = 0;
         mask maybe = 0;
@@ -305,17 +334,31 @@ private:
             sure |= p.halt.sure;
             maybe |= p.halt.maybe;
         }
+        const Event * choice = nullptr;
         for (auto i : order) {
             for (const auto & event : players[i].at->post) {
+                if (choice) {
+                    observe({event, i, attempt::skipped});
+                    continue;
+                }
                 auto bit = set::bit(event);
-                if (bit & sure)
-                    continue;
-                if ((bit & maybe) && vetoed(players, event, bit))
-                    continue;
-                return &event;
+                if (bit & (sure | maybe)) {
+                    if ((bit & sure) && !observe)
+                        continue;
+                    if (auto veto =
+                            blocker(players, event, bit, bit & sure)) {
+                        if (observe)
+                            observe({event, i, attempt::blocked, veto});
+                        continue;
+                    }
+                }
+                if (!observe)
+                    return &event;
+                choice = &event;
+                observe({event, i, attempt::selected});
             }
         }
-        return nullptr;
+        return choice;
     }
 
     // Freeze the entire audience before running any user code that
@@ -336,21 +379,28 @@ private:
     {
         bool recovered = false;
         for (auto & p : players) {
-            if (!p.busy || !p.at->exec.done())
+            if (!p.busy)
+                continue;
+            auto * box = p.input.source;
+            if (box ? !box->pending() : !p.at->exec.done())
                 continue;
 
+            p.busy = false;
+            --running;
             auto failure = std::exception_ptr{};
-            {
-                auto child = std::move(p.at->exec);
-                p.busy = false;
-                --running;
-                try {
+            try {
+                if (box)
+                    p.at->post.push_back(p.input.take());
+                else {
+                    auto child = std::move(p.at->exec);
                     p.at->post.push_back(std::move(child).result());
-                } catch (...) {
-                    failure = std::current_exception();
                 }
+            } catch (...) {
+                failure = std::current_exception();
             }
             if (failure) {
+                // The resumed rule may itself own the inbox.
+                p.input.reset();
                 p.fail(failure);
                 recovered = true;
             }
@@ -374,6 +424,7 @@ private:
         for (auto & p : players) {
             if (!p.advancing)
                 continue;
+            p.input.reset();
             if (std::exchange(p.busy, false))
                 --running;
             if (!p.at->exec.id())
@@ -390,7 +441,7 @@ private:
         }
     }
 
-    static task<void> play(roster players)
+    static task<void> play(roster players, observer observe)
     {
         auto & executor = *current_deck();
         auto wake = detail::local_wake{executor};
@@ -404,8 +455,8 @@ private:
 
         auto failures = std::vector<std::exception_ptr>{};
         failures.reserve(players.size() + 1);
-        // Execs started and not yet collected. While there are none, a
-        // turn skips every pass that only concerns them.
+        // Inputs and execs started and not yet collected. While there
+        // are none, a turn skips every pass that only concerns them.
         std::size_t running = 0;
         try {
             throw_if_stop_requested();
@@ -425,6 +476,13 @@ private:
                         auto & job = p.at->exec;
                         p.busy = true;
                         ++running;
+                        if (p.at->input) {
+                            if (job.handle())
+                                throw runtime_error{
+                                    "game point has input and exec"};
+                            p.input.listen(*p.at->input, wake);
+                            continue;
+                        }
                         if (job.id())
                             continue;
                         links[i].connect(job);
@@ -443,7 +501,7 @@ private:
                 if (fresh)
                     continue;
 
-                auto * choice = select(players, order);
+                auto * choice = select(players, order, observe);
                 if (!choice) {
                     if (running == 0)
                         break;
