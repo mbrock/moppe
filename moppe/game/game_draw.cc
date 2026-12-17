@@ -368,6 +368,7 @@ namespace moppe {
       // Soft blob shadows under the movers.
       draw_home_base_marker (m_world_dl);
       m_signs.draw (r,
+                    frame.camera,
                     m_heads_up.hud.font (),
                     m_sign_names,
                     [this] (const plan_position_t& at) {

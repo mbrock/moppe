@@ -1,5 +1,6 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/fingerposts.hh>
+#include <moppe/game/frame_view.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/game/place_names.hh>
 #include <moppe/game/trail_drive.hh>
@@ -146,6 +147,81 @@ MOPPE_TEST (place_names_are_the_seeds_own_and_say_what_the_place_is) {
   // A place keeps its name when another kind's places change.
   network.places.push_back ({ RoadPlace::Kind::Sanctuary });
   MOPPE_CHECK (game::name_places (network, 123)[0] == names[0]);
+}
+
+MOPPE_TEST (signs_keep_their_picker_order_when_only_one_square_is_visible) {
+  struct Display : test::RecordingRenderer {
+    render::GlyphSetPtr
+    create_glyph_set (const render::SlugGlyphData&) override {
+      return std::make_shared<render::GlyphSet> ();
+    }
+    render::WorldTextPtr create_world_text (const render::TextList&) override {
+      return std::make_shared<render::WorldText> ();
+    }
+    bool in_scene (position_t, meters_t) const override {
+      return visible;
+    }
+    void draw_world_text (const render::WorldText&) override {
+      ++text_draws;
+    }
+    bool visible = true;
+    int text_draws = 0;
+  } display;
+
+  auto network = tee ();
+  auto other = tee ();
+  const auto east = [] (const plan_position_t& at) {
+    return plan_position (x_of (at) + 12000.f * u::m, z_of (at));
+  };
+  for (auto& place : other.places) {
+    place.at = east (place.at);
+    network.places.push_back (place);
+  }
+  for (auto& road : other.roads) {
+    for (auto& at : road.points)
+      at = east (at);
+    network.roads.push_back (road);
+  }
+  game::RoadSigns signs;
+  signs.plan (network, plan_extent (25000.f * u::m, 25000.f * u::m));
+  MOPPE_CHECK (signs.posts ().size () == 2);
+  render::Font font (render::TrueTypeFont::load (
+    std::string (MOPPE_TEST_SOURCE_DIR) + "/fonts/Geomini-SemiBold.ttf"));
+  font.upload (display);
+  const auto names = game::name_places (network, 123);
+  game::FrameCamera camera;
+  camera.frame_forward = unit_direction (Vec3 (1, 0, 0));
+  camera.far_plane = 9000.f * u::m;
+  auto local = 10.f * u::m;
+  const auto draw = [&] {
+    signs.draw (display, camera, &font, names, [&] (const plan_position_t& at) {
+      return terrain::surface_elevation_point (
+        x_of (at) < camera.far_plane ? local : 20.f * u::m);
+    });
+  };
+  draw ();
+  MOPPE_CHECK (display.meshes_drawn == 1 && display.text_draws == 1);
+  MOPPE_CHECK (display.baked_vertex_counts.size () == 2);
+  MOPPE_CHECK (signs.timber ().size () == 2);
+  for (std::size_t i = 0; i != signs.posts ().size (); ++i) {
+    MOPPE_CHECK (x_of (signs.timber ()[i].foot) == x_of (signs.posts ()[i].at));
+    MOPPE_CHECK (!signs.timber ()[i].arms.empty ());
+  }
+
+  // Refining one square rebuilds only it, even out of view. The
+  // shadow map has its own frustum and still receives both meshes.
+  local += 1.f * u::m;
+  display.visible = false;
+  draw ();
+  MOPPE_CHECK (display.baked_vertex_counts.size () == 3);
+  MOPPE_CHECK (display.meshes_drawn == 1 && display.text_draws == 1);
+  signs.cast_shadow (display);
+  MOPPE_CHECK (display.meshes_drawn == 3);
+  display.visible = true;
+  camera.position = position (Vec3 (6000, 0, 0));
+  draw ();
+  MOPPE_CHECK (display.baked_vertex_counts.size () == 3);
+  MOPPE_CHECK (display.meshes_drawn == 5 && display.text_draws == 3);
 }
 
 MOPPE_TEST (both_painted_faces_clear_the_actual_board_at_79_km) {

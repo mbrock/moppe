@@ -1,5 +1,6 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/fingerposts.hh>
+#include <moppe/game/frame_view.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <moppe/render/renderer.hh>
@@ -973,45 +974,86 @@ namespace moppe::game {
                         const terrain::RouteGraph* routes) {
     m_posts = plan_fingerposts (network, period, routes, &m_graph);
     std::cerr << "moppe: fingerposts: " << m_posts.size () << '\n';
-    m_made = false;
     m_timber.clear ();
-    m_feet.clear ();
-    m_mesh.reset ();
-    m_lettering.reset ();
+    m_squares.clear ();
+    const auto cell = [] (meters_t at) {
+      return static_cast<int> (
+        std::floor ((at / (8000.f * u::m)).numerical_value_in (one)));
+    };
+    std::map<std::pair<int, int>, std::size_t> squares;
+    for (std::size_t i = 0; i < m_posts.size (); ++i) {
+      const auto& at = m_posts[i].at;
+      const auto [it, added] = squares.try_emplace (
+        std::pair { cell (x_of (at)), cell (z_of (at)) }, m_squares.size ());
+      if (added)
+        m_squares.emplace_back ();
+      m_squares[it->second].indices.push_back (i);
+    }
   }
 
   void RoadSigns::draw (render::Renderer& r,
+                        const FrameCamera& camera,
                         const render::Font* hud_font,
                         std::span<const std::string> names,
                         const terrain::ElevationField& ground) {
-    bool moved = m_feet.size () != m_posts.size ();
-    for (std::size_t i = 0; i < m_posts.size () && !moved; ++i)
-      moved = abs (ground (m_posts[i].at) - m_feet[i]) > 0.05f * u::m;
-    if ((!m_made || moved) && hud_font) {
-      m_made = true;
-      m_feet.clear ();
-      if (m_posts.empty ())
-        return;
-      for (const Fingerpost& post : m_posts)
-        m_feet.push_back (ground (post.at));
-      if (!m_font)
-        m_font = render::Font::load (r, "fonts/Geomini-SemiBold.ttf");
-      FingerpostSigns signs = make_fingerposts (
-        r, m_font->ok () ? *m_font : *hud_font, m_posts, names, ground);
-      m_timber = std::move (signs.timber);
-      m_mesh = signs.mesh.empty () ? nullptr : r.create_mesh (signs.mesh);
-      m_lettering = signs.lettering.empty ()
-                      ? nullptr
-                      : r.create_world_text (signs.lettering);
+    if (m_posts.empty () || (!hud_font && m_timber.empty ()))
+      return;
+    if (!m_font)
+      m_font = render::Font::load (r, "fonts/Geomini-SemiBold.ttf");
+
+    const bool first = m_timber.empty ();
+    m_timber.resize (m_posts.size ());
+    for (Square& square : m_squares) {
+      // Only the ground in the fine streaming window can change.
+      // Keep click geometry current even behind the camera.
+      const auto moved = [&] (std::size_t i) {
+        const auto level =
+          terrain::surface_elevation_point (y_of (m_timber[i].foot));
+        return abs (ground (m_posts[i].at) - level) > 0.05f * u::m;
+      };
+      if (hud_font && (first || std::ranges::any_of (square.indices, moved))) {
+        std::vector<Fingerpost> posts;
+        posts.reserve (square.indices.size ());
+        for (auto i : square.indices)
+          posts.push_back (m_posts[i]);
+        auto signs = make_fingerposts (
+          r, m_font->ok () ? *m_font : *hud_font, posts, names, ground);
+        square.reach = k_post_top + 1.f * u::m;
+        for (std::size_t j = 0; j < posts.size (); ++j) {
+          auto& timber = signs.timber[j];
+          for (const auto& board : timber.arms)
+            square.reach =
+              std::max (square.reach, k_post_top + reach_of (board.reach));
+          m_timber[square.indices[j]] = std::move (timber);
+        }
+        square.mesh =
+          signs.mesh.empty () ? nullptr : r.create_mesh (signs.mesh);
+        square.lettering = signs.lettering.empty ()
+                             ? nullptr
+                             : r.create_world_text (signs.lettering);
+      }
+
+      // Test both the finite view depth and the sides of the frustum
+      // before submitting either half. Ink alone has no mesh bounds.
+      const auto visible = [&] (std::size_t i) {
+        const auto& foot = m_timber[i].foot;
+        return dot (foot - camera.position, camera.frame_forward) <=
+                 camera.far_plane + square.reach &&
+               r.in_scene (foot, square.reach);
+      };
+      if (std::ranges::none_of (square.indices, visible))
+        continue;
+      if (square.mesh)
+        r.draw_mesh (*square.mesh, Mat4 {}, 0);
+      if (square.lettering)
+        r.draw_world_text (*square.lettering);
     }
-    if (m_mesh)
-      r.draw_mesh (*m_mesh, Mat4 {}, 0);
-    if (m_lettering)
-      r.draw_world_text (*m_lettering);
   }
 
   void RoadSigns::cast_shadow (render::Renderer& r) const {
-    if (m_mesh)
-      r.draw_mesh (*m_mesh, Mat4 {}, 0);
+    // The sun has its own frustum, independent of the viewer.
+    for (const auto& square : m_squares)
+      if (square.mesh)
+        r.draw_mesh (*square.mesh, Mat4 {}, 0);
   }
 }

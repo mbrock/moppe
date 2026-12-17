@@ -149,6 +149,8 @@ namespace moppe::game {
                     std::span<const std::string> names,
                     const terrain::ElevationField& ground);
 
+  struct FrameCamera;
+
   // A world's posts, planned with it and made the first time they are
   // drawn, when the renderer and the HUD's face are up.
   class RoadSigns {
@@ -173,6 +175,7 @@ namespace moppe::game {
     // Makes the posts if they are not yet made and `hud_font` is up,
     // naming the places `names`, then draws them.
     void draw (render::Renderer& r,
+               const FrameCamera& camera,
                const render::Font* hud_font,
                std::span<const std::string> names,
                const terrain::ElevationField& ground);
@@ -184,14 +187,15 @@ namespace moppe::game {
     PostGraph m_graph;
     std::vector<Fingerpost> m_posts;
     std::vector<FingerpostSigns::Timber> m_timber;
-    // The ground each post was made standing on. The ground near the
-    // camera is refined as it streams in (terrain/fine_terrain_cache.hh),
-    // so a post made over the coarse ground is made again once the ground
-    // under it has moved.
-    std::vector<terrain::SurfaceElevation> m_feet;
-    bool m_made = false;
-    render::MeshPtr m_mesh;
-    render::WorldTextPtr m_lettering;
+    // Each group owns the boards and the ink of one map square.
+    // Indices stay in planner order for the picker and route graph.
+    struct Square {
+      std::vector<std::size_t> indices;
+      render::MeshPtr mesh;
+      render::WorldTextPtr lettering;
+      meters_t reach {};
+    };
+    std::vector<Square> m_squares;
     // The signs letter in the face's heavier cut, which carries further.
     std::unique_ptr<render::Font> m_font;
   };
