@@ -218,6 +218,41 @@ MOPPE_TEST (material_detail_leaves_foliage_relief_and_film_intact) {
   MOPPE_CHECK (dl.pack_vertex ({}).flutter == 102);
 }
 
+MOPPE_TEST (an_indexed_draw_snapshots_the_normal_transform_and_material) {
+  using namespace render;
+  DrawList dl;
+  dl.clear (position (Vec3 (36000.f, 8.f, 22000.f)));
+  dl.translate (position (Vec3 (36003.f, 9.f, 21998.f)));
+  dl.rotate (.37f * u::rad, 0.f, 1.f, 0.f);
+  dl.scale (.57f, 1.1f, 1.45f);
+  dl.uv (.317f, .76f);
+  dl.fogged (false);
+  dl.flutter (.45f * proportion[one]);
+  dl.worn (.6f);
+  for (const bool relief : { false, true }) {
+    dl.push ();
+    if (relief) {
+      dl.material (.3f, .7f, .1f);
+      dl.surface_detail (SurfaceDetail::Leather);
+      dl.occlusion (.12f * proportion[one]);
+    }
+    const auto write = dl.vertex_writer ();
+    const auto p = displacement (Vec3 (.6f, .12f, -.3f));
+    const auto n = direction_of (p);
+    dl.color (.92f, .42f, .23f, .75f);
+    dl.normal (n);
+    const auto expected = dl.pack_vertex (p);
+    dl.pop ();
+    dl.plain ();
+    dl.uv (0, 0);
+    dl.translate (p);
+    dl.color (1.f, 1.f, 1.f);
+    const auto packed = write.pack (p, n, { .92f, .42f, .23f, .75f });
+    MOPPE_CHECK (std::memcmp (&expected, &packed, sizeof (packed)) == 0);
+    MOPPE_CHECK (dl.empty ());
+  }
+}
+
 MOPPE_TEST (assembly_detail_moves_with_the_vehicle_without_splitting_runs) {
   using render::SurfaceDetail;
   using namespace game;

@@ -121,6 +121,26 @@ namespace moppe {
       // Pack one vertex with the current transform and attributes for
       // an indexed mesh. Does not append anything to the recorder.
       Vertex pack_vertex (const displacement_t& offset);
+
+      // Capture a single indexed draw. Vary position, direction and
+      // colour per vertex without mutating the recorder or recomputing
+      // its inverse transpose. The snapshot survives a pop or clear.
+      struct VertexWriter {
+        Mat4 model;
+        NormalMat normals;
+        Vertex attributes;
+
+        Vertex pack (const displacement_t& at,
+                     const direction_t& normal,
+                     PackedRgba8 colour) const {
+          auto vertex = attributes;
+          vertex.color = colour;
+          return placed (vertex,
+                         model.transform_point (displacement_value (at)),
+                         normals.apply (direction_value (normal)));
+        }
+      };
+      VertexWriter vertex_writer ();
       void end ();
 
       // Solid primitives, matching the glutSolid* conventions:
@@ -183,6 +203,16 @@ namespace moppe {
     private:
       void emit_line (const Vertex& a, const Vertex& b, float width);
       void flush_run_state ();
+      static Vertex placed (Vertex v, const Vec3& p, const Vec3& n) {
+        v.px = p[0];
+        v.py = p[1];
+        v.pz = p[2];
+        v.nx = n[0];
+        v.ny = n[1];
+        v.nz = n[2];
+        return v;
+      }
+      Vertex attributes () const;
       Vertex make_vertex (float x, float y, float z);
       const NormalMat& normal_matrix ();
       const Vec3& world_normal ();

@@ -255,17 +255,17 @@ namespace moppe {
     // -- geometry ------------------------------------------------------
 
     Vertex DrawList::make_vertex (float x, float y, float z) {
-      const Mat4& m = m_stack[m_top];
-      const Vec3 p = m.transform_point (Vec3 (x, y, z));
-      const Vec3& n = world_normal ();
+      return placed (attributes (),
+                     matrix ().transform_point (Vec3 (x, y, z)),
+                     world_normal ());
+    }
 
-      Vertex v;
-      v.px = p[0];
-      v.py = p[1];
-      v.pz = p[2];
-      v.nx = n[0];
-      v.ny = n[1];
-      v.nz = n[2];
+    DrawList::VertexWriter DrawList::vertex_writer () {
+      return { matrix (), normal_matrix (), attributes () };
+    }
+
+    Vertex DrawList::attributes () const {
+      Vertex v {};
       v.u = m_u;
       v.v = m_v;
       v.color = m_color;
