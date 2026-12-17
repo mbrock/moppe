@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
+#include <string>
 #include <string_view>
 
 namespace moppe::game {
@@ -24,6 +26,17 @@ namespace moppe::game {
       if (pos != end || error != std::errc {} || m_point.cue_limit < 0)
         throw std::runtime_error ("Expected MOPPE_REEL_CUES=number");
     }
+    const auto stage_bike =
+      [&] (position_t start, position_t park, direction_t way) {
+        s.walker ().spawn (start, way);
+        s.orbit = way;
+        auto& bike = s.bike ();
+        bike.reset (position_value (
+          ground.on_ground (plan (park), WorldGround::bike_spawn_height)));
+        bike.set_heading (direction_value (way));
+        s.settle_bike ();
+        s.settle_camera (surface ());
+      };
     const auto* walk = environment ("MOPPE_WALK");
     if (walk && std::string_view (walk) == "sauna") {
       if (!m_places.sauna || logic ().m_sauna.visit < seconds_t {} ||
@@ -31,6 +44,34 @@ namespace moppe::game {
         throw std::runtime_error (
           "Start the sauna reel on the jetty with MOPPE_WALK_START_ONLY=1");
       m_point.sauna_reel = true;
+      if (const auto* approach = environment ("MOPPE_SAUNA_RIDE")) {
+        std::string text (approach);
+        std::replace (text.begin (), text.end (), ',', ' ');
+        std::istringstream input (text);
+        const auto place = [&] {
+          meters_t x {}, z {};
+          input >> x.numerical_value_ref_in (u::m) >>
+            z.numerical_value_ref_in (u::m);
+          if (!input || !(abs (x) <= 100.f * u::m) ||
+              !(abs (z) <= 100.f * u::m))
+            throw std::runtime_error ("Expected MOPPE_SAUNA_RIDE=x,z,x,z");
+          return m_places.sauna->world (displacement (x, meters_t {}, z));
+        };
+        const auto park = place ();
+        const auto stop = place ();
+        if (!(input >> std::ws).eof () || gap (park, stop) < 6.f * u::m)
+          throw std::runtime_error ("Invalid sauna ride marks");
+        m_point.sauna_stop = ground.on_ground (plan (stop));
+        const auto way = direction_of (stop - park);
+        const auto side =
+          unit_direction (yawed (direction_value (way), 1.5708f * u::rad));
+        const auto start =
+          offset (park, along (way, -3.4f * u::m) + along (side, 1.67f * u::m));
+        m_trunk_field.focus (park);
+        s.orbit_zoom = m_point.zoom = .78f * scale_factor[one];
+        logic ().m_sauna.view = {};
+        stage_bike (ground.on_ground (plan (start)), park, way);
+      }
       return;
     }
     const auto origin = script_origin ();
@@ -61,14 +102,7 @@ namespace moppe::game {
           continue;
         m_point.start = start;
         m_point.cap = offset (cap, displacement (Vec3 (0, .14f, 0)));
-        s.walker ().spawn (start, way);
-        s.orbit = way;
-        auto& bike = s.bike ();
-        bike.reset (position_value (
-          ground.on_ground (plan (park), WorldGround::bike_spawn_height)));
-        bike.set_heading (direction_value (way));
-        s.settle_bike ();
-        s.settle_camera (surface ());
+        stage_bike (start, park, way);
         return;
       }
     }
@@ -355,13 +389,35 @@ namespace moppe::game {
         { leave, at::threshold, .52f * u::s },
         { left_seat, sauna_chairs ()[0].cushion, .7f * u::s }
       };
-      const auto cue = p.cue / 2;
+      // The optional ride leads into exactly the same deck actions.
+      // Let the walker, brakes and camera finish at their own pace.
+      enum class Arrival { bike, mount, ride, dismount, walk, porch };
+      const auto lead = p.sauna_stop ? int (Arrival::porch) : 0;
+      const auto step = p.cue < lead ? Arrival (p.cue) : Arrival::porch;
+      const auto action = std::max (0, p.cue - lead);
+      const auto cue = action / 2;
       if (cue >= int (std::size (route)))
         return;
       const auto [want, here, linger] = route[cue];
       const auto& dial = m_heads_up.wheel;
-      const bool choosing = p.cue % 2;
+      const bool choosing = action % 2;
       auto elapsed = bath.visit - bath.mark;
+      if (p.sauna_stop && !action) {
+        const auto mode = logic ().m_doing;
+        const auto riding = mode == Doing::driving (Machine::bike);
+        if (bath.visit > 45.f * u::s)
+          throw std::runtime_error ("Sauna ride did not reach the deck");
+        if ((step == Arrival::ride && !riding) ||
+            (step == Arrival::dismount &&
+             (p.en_route (mode) || p.stopping ||
+              session ().subject_speed_kmh () > 1.f * u::km / u::h)) ||
+            (step == Arrival::walk && riding) ||
+            (step == Arrival::porch &&
+             (p.en_route (mode) || bath.view < .99f * proportion[one]))) {
+          bath.mark = bath.visit;
+          return;
+        }
+      }
       if (bath.intent != none || bath.busy ()) {
         bath.mark = bath.visit;
         return;
@@ -380,7 +436,34 @@ namespace moppe::game {
       if (p.cue == 0 && !p.hovering)
         pointer_move (1.38f * lens.cx, 1.46f * lens.cy, {}, {});
       auto x = p.x, y = p.y;
-      if (choosing) {
+      if (step == Arrival::mount) {
+        const auto* vehicle = dial.open () && p.target && p.target->item
+                                ? std::get_if<Machine> (&*p.target->item)
+                                : nullptr;
+        if (!vehicle || *vehicle != Machine::bike)
+          throw std::runtime_error ("Sauna ride did not find the bike");
+        const auto wheel = dial.layout (2 * lens.cx, 2 * lens.cy);
+        std::tie (x, y) = wheel.project (dial.angle (0), .71f * wheel.radius);
+      } else if (step != Arrival::porch) {
+        const auto& bike = session ().bike ();
+        auto aim = bike.point (machine_kind (Machine::bike).reach_from);
+        if (step == Arrival::ride) {
+          aim = *p.sauna_stop;
+          elapsed -= 1.2f * u::s;
+        } else if (step == Arrival::dismount) {
+          aim = bike.point (machine_kind (Machine::bike).view.eye * .56f);
+        } else if (step == Arrival::walk) {
+          aim =
+            m_places.sauna->world (displacement (3350 * mm, 0 * mm, 2820 * mm));
+          elapsed -= 1.f * u::s;
+        }
+        if (elapsed < seconds_t {})
+          return;
+        const auto on_screen = lens.project (aim);
+        if (!on_screen)
+          throw std::runtime_error ("Sauna ride lost its subject");
+        std::tie (x, y) = *on_screen;
+      } else if (choosing) {
         const auto* offer = dial.open () && p.target && p.target->item
                               ? std::get_if<SaunaOffer> (&*p.target->item)
                               : nullptr;

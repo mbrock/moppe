@@ -1094,9 +1094,9 @@ namespace moppe::game {
         // The visible roof, the shell of the loft and the lid of the
         // hot room are independent. In particular we can remove the
         // roof for a view up the ladder without losing the floor above.
-        static constexpr auto ridge = 850 * mm;
-        static constexpr auto peak = 4980 * mm;
-        static constexpr auto wall_plate = 3120 * mm;
+        static constexpr auto ridge = at::ridge;
+        static constexpr auto peak = at::peak;
+        static constexpr auto wall_plate = at::wall_plate;
         static constexpr auto eave = 357 * mm;
 
         // A circular through-opening. Rays at 45 degrees land exactly on
@@ -1168,19 +1168,13 @@ namespace moppe::game {
           const auto span = at::east + at::half_width;
           const int courses = far ? 6 : 46;
           const auto pitch = span / courses;
-          const auto top = [] (meters_t x) {
-            const auto run =
-              x < ridge ? ridge + at::half_width : at::east - ridge;
-            return peak -
-                   (peak - wall_plate) * scalar_value (abs (x - ridge) / run);
-          };
           const auto light = -500 * mm;
           const auto low = 3320 * mm;
           const auto square = 370 * mm;
           for (int i = 0; i < courses; ++i) {
             const auto a = -at::half_width + i * pitch;
             const auto b = a + pitch;
-            const auto h = top (a), k = top (b);
+            const auto h = at::gable_top (a), k = at::gable_top (b);
             const auto make = [&] (meters_t l,
                                    meters_t r,
                                    meters_t lower,
@@ -1242,10 +1236,10 @@ namespace moppe::game {
             }
             const auto l = std::max (a, light - square);
             const auto r = std::min (b, light + square);
-            make (a, l, base, h, top (l));
+            make (a, l, base, h, at::gable_top (l));
             make (l, r, base, low - square, low - square);
-            make (l, r, low + square, top (l), top (r));
-            make (r, b, base, top (r), k);
+            make (l, r, low + square, at::gable_top (l), at::gable_top (r));
+            make (r, b, base, at::gable_top (r), k);
           }
           d.push ();
           d.translate (displacement (light, low, s * 1830 * mm));

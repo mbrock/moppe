@@ -85,6 +85,8 @@
 #             MOPPE_SAUNA_LOFT=1 sleeps upstairs, =only skips the bath
 #   sauna-play  a sequence of live pointer clicks, including both doors,
 #             the stove, bench, water, ladder, quilt and porch chair
+#             MOPPE_SAUNA_RIDE=x,z,x,z stages a bike and a parking spot
+#             in metres relative to the cabin. See docs/features.md.
 #   camp      hang the hammock, light a fire, lie down at dusk and watch
 #             the night go by                          (MOPPE_WALK=camp)
 #   camp-wake the same walk, then get back up in daylight
@@ -239,7 +241,11 @@ case $scene in
   sauna-play)
     stage MOPPE_WALK=sauna MOPPE_HUD=play MOPPE_OPENING=none MOPPE_CLOCK=17.44 \
           MOPPE_POINT=reel MOPPE_WALK_START_ONLY=1 MOPPE_WALK_CAMERA=chase
-    : "${seconds:=124}" ;;
+    if [[ -n ${MOPPE_SAUNA_RIDE:-} ]]; then
+      : "${seconds:=150}"
+    else
+      : "${seconds:=124}"
+    fi ;;
   sauna)
     stage MOPPE_WALK=sauna MOPPE_HUD=none MOPPE_OPENING=none MOPPE_CLOCK=17.52
     if [[ -z ${seconds:-} ]]; then

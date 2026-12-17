@@ -26,6 +26,21 @@ namespace moppe::game {
     inline constexpr meters_t east = half_width + vestibule_width;
     inline constexpr meters_t partition = 2.35f * u::m;
     inline constexpr meters_t loft_level = 2.46f * u::m;
+    inline constexpr meters_t ridge = .85f * u::m;
+    inline constexpr meters_t peak = 4.98f * u::m;
+    inline constexpr meters_t wall_plate = 3.12f * u::m;
+    inline meters_t gable_top (meters_t x) {
+      const auto run = x < ridge ? ridge + half_width : east - ridge;
+      return peak - (peak - wall_plate) * scalar_value (abs (x - ridge) / run);
+    }
+
+    // A lens in the room sees the roof from underneath. Looking down
+    // from above the gable still calls for the normal cutaway.
+    inline bool indoors (displacement_t eye) {
+      const auto x = x_of (eye);
+      return x > -half_width && x < east && abs (z_of (eye)) < half_depth &&
+             y_of (eye) > meters_t {} && y_of (eye) < gable_top (x);
+    }
     inline constexpr meters_t entry_x = 3.38f * u::m;
     inline const auto shift_entry =
       displacement (entry_x - 1.50f * u::m, 0 * u::m, 0 * u::m);

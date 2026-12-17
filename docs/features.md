@@ -319,6 +319,17 @@ build, test, and change the code; read this when working on a feature.
   current camera and clicks its option, waiting for movement and gestures.
   A missing action stops the take. For manual play on the same jetty use
   `MOPPE_WALK=sauna MOPPE_WALK_START_ONLY=1 MOPPE_POINT=1`.
+
+  To start in the meadow, set `MOPPE_SAUNA_RIDE=36,-9,7.1,1.95` on
+  `sauna-play`. The two pairs give the bike and parking spot in cabin
+  metres, with positive X to the right as seen from the water and positive
+  Z towards the jetty. Scout a clear approach on the chosen land first.
+  These marks work on Yawl with `MOPPE_OROGENY=gpu MOPPE_ROUTE_GRAPH=1`
+  and `-- --seed 316 --world-size 10 --terrain-resolution 1024`.
+  The take uses the Ride menu, clicks the grass, waits for the bike to
+  stop, steps off and walks onto the deck. It runs for 150 seconds by
+  default. The ordinary `sauna-play` take still starts on the jetty.
+
   `tools/record OUT.mp4 sauna --audio` starts with a hot stove at dusk
   and hides the UI. Use `MOPPE_SAUNA_COLD=1` for the whole heating sequence,
   `MOPPE_SAUNA_PROFILE=1` for a side view, `MOPPE_SAUNA_LOFT=1` to stay
@@ -331,6 +342,13 @@ build, test, and change the code; read this when working on a feature.
   in degrees. For example, try
   `MOPPE_SAUNA_DOLLY=2,-1.2,1.22,7.38,-2.62,1.03,2.7,30,15,-2.42,1.12,5.08,-3.39,.94,2.89,29`.
   The camera holds before and after the marks.
+
+  For close-ups in `sauna-play`, set `MOPPE_SAUNA_INSERTS` to a quoted
+  list of such pairs separated by semicolons. Use successive intervals
+  on the visit clock. The player keeps picking through the ordinary
+  game camera. Only the recorded view cuts to the second camera, with
+  the HUD hidden, for the exact interval between each pair of marks.
+  Gaps return to gameplay. See [Sommarkväll](../film/README.md).
 - Camp (`moppe/game/camp.hh`). On nearly level ground, find two trees
   with 2.6 to 6 m between their trunks and bare bark above head height.
   Birches are a good bet. Spruces tend to keep their low branches.

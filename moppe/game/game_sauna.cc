@@ -809,12 +809,67 @@ namespace moppe::game {
       sauna_walk (input, dt, p);
   }
 
+  static void place_sauna_lens (FrameViewInput& input,
+                                const SaunaSite& hut,
+                                position_t base,
+                                SaunaLens shot,
+                                proportion_t blend) {
+    using namespace sauna_trip;
+    auto& camera = input.selected_camera;
+    const auto v = blend.numerical_value_in (one);
+    const auto view = shot.eye;
+    const auto look = shot.focus;
+    const auto shift = oriented (hut, view);
+    const auto target = direction_of (oriented (hut, look - view));
+    auto const prior = camera.position;
+    auto travel = shift - quantity_cast<isq::displacement> (prior - base);
+    if (v == 1.f) {
+      camera.position = base + quantity_cast<isq::position_vector> (shift);
+      camera.eye_residual = eye_residual (base, shift, camera.position);
+    } else {
+      travel *= v;
+      camera.position = prior + quantity_cast<isq::position_vector> (travel);
+      camera.eye_residual = eye_residual (prior, travel, camera.position);
+    }
+    camera.forward =
+      unit_direction (normalized (direction_value (camera.forward) * (1.f - v) +
+                                  direction_value (target) * v));
+    const auto lens = shot.lens;
+    const auto start = gameplay_field_of_view (input);
+    camera.field_of_view = start + (lens - start) * v;
+    camera.view = Mat4::look_at (
+                    Vec3 (), direction_value (camera.forward), Vec3 (0, 1, 0)) *
+                  Mat4::translation (-position_value (camera.position));
+    input.capture_field_of_view = camera.field_of_view;
+    input.reveal_player = true;
+    input.hide_player = false;
+  }
+
+  size_t MoppeGame::sauna_insert (FrameViewInput& input) const {
+    static const SaunaInserts cuts (environment ("MOPPE_SAUNA_INSERTS"));
+    const auto time = logic ().m_sauna.visit;
+    const auto id = cuts.camera (time);
+    if (!id || !m_places.sauna)
+      return 0;
+    const auto& hut = *m_places.sauna;
+    const auto base =
+      terrain::nearest_image (hut.at, subject_position (), places_period ());
+    const auto lens = cuts.shots[id - 1].at (time);
+    place_sauna_lens (input, hut, base, lens, 1.f * proportion[one]);
+    input.override_depth_of_field =
+      FrameDepthOfField { .focus_distance =
+                            (lens.focus - lens.eye).magnitude (),
+                          .max_blur = 3.8f * u::pt,
+                          .near_strength = .77f * proportion[one],
+                          .far_strength = .45f * proportion[one] };
+    return id;
+  }
+
   void MoppeGame::frame_sauna (FrameViewInput& input) const {
     using namespace sauna_trip;
     const auto& room = logic ().m_sauna;
     if (!m_places.sauna || room.view <= proportion_t {})
       return;
-    auto& camera = input.selected_camera;
     const auto& hut = *m_places.sauna;
     const auto base =
       terrain::nearest_image (hut.at, subject_position (), places_period ());
@@ -851,32 +906,7 @@ namespace moppe::game {
       if (dolly)
         shot = dolly->at (room.visit);
     }
-    const auto view = shot.eye;
-    const auto look = shot.focus;
-    const auto shift = oriented (hut, view);
-    const auto target = direction_of (oriented (hut, look - view));
-    auto const prior = camera.position;
-    auto travel = shift - quantity_cast<isq::displacement> (prior - base);
-    if (v == 1.f) {
-      camera.position = base + quantity_cast<isq::position_vector> (shift);
-      camera.eye_residual = eye_residual (base, shift, camera.position);
-    } else {
-      travel *= v;
-      camera.position = prior + quantity_cast<isq::position_vector> (travel);
-      camera.eye_residual = eye_residual (prior, travel, camera.position);
-    }
-    camera.forward =
-      unit_direction (normalized (direction_value (camera.forward) * (1.f - v) +
-                                  direction_value (target) * v));
-    const auto lens = shot.lens;
-    const auto start = gameplay_field_of_view (input);
-    camera.field_of_view = start + (lens - start) * v;
-    camera.view = Mat4::look_at (
-                    Vec3 (), direction_value (camera.forward), Vec3 (0, 1, 0)) *
-                  Mat4::translation (-position_value (camera.position));
-    input.capture_field_of_view = camera.field_of_view;
-    input.reveal_player = true;
-    input.hide_player = false;
+    place_sauna_lens (input, hut, base, shot, v * proportion[one]);
   }
 
   void MoppeGame::draw_sauna_effects_layer (render::Renderer& r,

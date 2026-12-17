@@ -459,6 +459,7 @@ namespace moppe {
       void visit_sauna (bool film = false);
       void step_sauna (InputFrame& input, seconds_t dt);
       void frame_sauna (FrameViewInput& input) const;
+      size_t sauna_insert (FrameViewInput& input) const;
       bool sauna_key (platform::Key, bool pad);
       bool tend_sauna (SaunaAction);
       bool choose_sauna (SaunaIntent);
@@ -529,6 +530,8 @@ namespace moppe {
       struct PointPlay {
         bool enabled = false, reel = false, cruise = false;
         bool sauna_reel = false;
+        std::optional<position_t> sauna_stop;
+        size_t sauna_camera = 0;
         bool orbiting = false, hovering = false, released = false;
         bool panning = false;
         plan_displacement_t pan {};

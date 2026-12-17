@@ -253,3 +253,34 @@ MOPPE_TEST (sauna_dolly_respects_marks_and_avoids_vertical_singularities) {
   MOPPE_CHECK (!SaunaDolly::parse ("0,0,1,3,0,0,0,30,1,0,1,-3,0,0,0,30"));
   MOPPE_CHECK (!SaunaDolly::parse ("2,0,1,3,0,0,0,30,2,0,1,2,0,0,0,30"));
 }
+
+MOPPE_TEST (sauna_interior_cameras_keep_the_ceiling) {
+  namespace at = sauna_layout;
+  MOPPE_CHECK (at::indoors (displacement (1.f * u::m, 1.6f * u::m, {})));
+  const auto loft = displacement (at::ridge, 4.f * u::m, {});
+  MOPPE_CHECK (at::indoors (loft));
+  MOPPE_CHECK (!at::indoors (displacement (-2.f * u::m, 4.f * u::m, {})));
+  MOPPE_CHECK (!at::indoors (displacement (at::ridge, 6.f * u::m, {})));
+  MOPPE_CHECK (!at::indoors (displacement ({}, 1.5f * u::m, 3.f * u::m)));
+}
+
+MOPPE_TEST (sauna_insert_returns_to_play_between_shots) {
+  const SaunaInserts cuts ("1,-3,1,7,-2,1,2,30,5,-2,2,5,-3,1,2,34;"
+                           "5,-1,1,7,-2,1,2,35,8,-2,2,5,-3,1,2,30;"
+                           "10,1,1,7,-2,1,2,40,12,2,2,5,-3,1,2,32");
+  MOPPE_CHECK (cuts.camera (0.f * u::s) == 0);
+  MOPPE_CHECK (cuts.camera (1.f * u::s) == 1);
+  MOPPE_CHECK (cuts.camera (5.f * u::s) == 2);
+  MOPPE_CHECK (cuts.camera (8.f * u::s) == 0);
+  MOPPE_CHECK (cuts.camera (11.f * u::s) == 3);
+  MOPPE_CHECK (cuts.camera (12.f * u::s) == 0);
+  MOPPE_CHECK (SaunaInserts (nullptr).camera (1.f * u::s) == 0);
+  bool rejected = false;
+  try {
+    SaunaInserts bad ("1,-3,1,7,-2,1,2,30,5,-2,2,5,-3,1,2,34;"
+                      "4,-1,1,7,-2,1,2,35,8,-2,2,5,-3,1,2,30");
+  } catch (const std::runtime_error&) {
+    rejected = true;
+  }
+  MOPPE_CHECK (rejected);
+}

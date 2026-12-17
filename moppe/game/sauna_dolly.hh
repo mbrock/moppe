@@ -7,7 +7,9 @@
 #include <cmath>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace moppe::game {
   // A pair of marks in cabin space. Different takes can follow the same
@@ -79,6 +81,38 @@ namespace moppe::game {
       if ((a + step * t).magnitude () < .02f * u::m)
         return {};
       return move;
+    }
+  };
+
+  // Half-open intervals on the live visitor's clock. Between them the
+  // audience sees the player's own camera, including the cursor and dial.
+  struct SaunaInserts {
+    std::vector<SaunaDolly> shots;
+
+    explicit SaunaInserts (const char* track) {
+      if (!track)
+        return;
+      std::istringstream input (track);
+      std::string pair;
+      while (std::getline (input, pair, ';')) {
+        auto shot = SaunaDolly::parse (pair.c_str ());
+        if (!shot ||
+            (!shots.empty () && shot->from.time < shots.back ().to.time))
+          throw std::runtime_error (
+            "Expected successive dolly shots in MOPPE_SAUNA_INSERTS");
+        shots.push_back (*shot);
+      }
+    }
+
+    // Zero is the player's view. Changing cameras resets temporal history.
+    size_t camera (seconds_t visit) const {
+      for (size_t i = 0; i < shots.size (); ++i) {
+        if (visit < shots[i].from.time)
+          break;
+        if (visit < shots[i].to.time)
+          return i + 1;
+      }
+      return 0;
     }
   };
 }

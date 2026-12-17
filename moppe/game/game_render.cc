@@ -65,6 +65,15 @@ namespace moppe {
         aspect_ratio[one];
       auto input = frame_view_input (aspect.numerical_value_in (one));
       FrameView frame = compose_frame_view (input);
+      // The second camera never drives input. Keep projecting each
+      // click through the play view, even when the edit cuts away.
+      const auto prior_camera = m_point.sauna_camera;
+      m_point.sauna_camera =
+        m_point.sauna_reel && m_point.reel ? sauna_insert (input) : 0;
+      if (m_point.sauna_camera) {
+        m_point.view = frame.camera;
+        frame = compose_frame_view (input);
+      }
       const bool on_moon = logic ().m_on_moon;
       m_company.stage_sauna (
         m_places.sauna, logic ().m_sauna, places_period ());
@@ -140,7 +149,7 @@ namespace moppe {
       // only smear into it.
       FrameWorkers::Batch batch (m_stream_workers);
       if (m_opening.take_cut () || m_rescue_cutscene.take_cut () ||
-          teleport_cut || story_cut)
+          teleport_cut || story_cut || m_point.sauna_camera != prior_camera)
         r.reset_temporal_state ();
       if (!on_moon) {
         // The rescue camera can stream while the script drives. Returning
@@ -364,7 +373,7 @@ namespace moppe {
         draw_actor_glows (r, frame);
         draw_effect_layers (r, frame);
       }
-      {
+      if (!m_point.sauna_camera) {
         MOPPE_PROFILE_ZONE ("frame.hud");
         m_scan.clear_tags ();
         if (scan_visible () && frame.visibility.game_hud &&

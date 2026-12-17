@@ -157,7 +157,8 @@ namespace moppe::game {
     pose.sleeping = room.bedding;
     for (int i = 0; i < SaunaPack::count; ++i)
       pose.occupied[i] = room.peg_taken (i);
-    pose.cutaway = !shadows && room.revealed ();
+    pose.cutaway = !shadows && room.revealed () &&
+                   !sauna_layout::indoors (sauna->local (eye, layout.period));
     pose.uncover = smoothstep (0, .66f, room.inside.numerical_value_in (one)) *
                    proportion[one];
     constexpr std::uint64_t id = 0x250000000ULL;
