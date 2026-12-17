@@ -63,6 +63,9 @@ parked. For a game with only synchronous rules, `deck::sync_wait` suffices.
 * `post` lists requests in preference order. `wait` accepts a decision
   without requesting it. Any participant can veto a candidate through
   `halt`. Keep both predicates pure.
+* The game reads a declaration in place, in the rule's own frame. Pass
+  `co_yield` a temporary or a moved local. A moved local comes back
+  empty once the rule runs again.
 * `exec` is a fresh, lazy `task<Event>`. The game starts it on the current
   deck and gives it an initial turn even if an immediate post can win.
   Success appends a request at that same point. It stays there through

@@ -73,26 +73,48 @@ public:
 
             Event await_resume()
             {
-                self.point = {};
+                self.withdraw();
                 if (self.failure)
                     rethrow(std::exchange(self.failure, {}));
                 return *std::exchange(self.selected, nullptr);
             }
         };
 
-        receive yield_value(sync_spec<Event> spec)
+        // The operand of co_yield is a temporary or a local the thread
+        // moved from. Either one stays in its frame until the co_yield
+        // expression has its answer, so the game reads it in place. The
+        // thread gets it back empty, as it would after a move.
+        receive yield_value(sync_spec<Event> && spec) noexcept
         {
-            point = std::move(spec);
+            point = &spec;
             return {{}, *this};
         }
 
         receive yield_value(Event event)
         {
-            point.post.push_back(std::move(event));
+            plain.post.push_back(std::move(event));
             return {{}, *this};
         }
 
-        sync_spec<Event> point;
+        // Leave nothing declared once the thread runs again. It may end
+        // without another co_yield. Keep the capacity of a plain request.
+        void withdraw()
+        {
+            auto & spec = *std::exchange(point, &plain);
+            spec.post.clear();
+            if (spec.wait)
+                spec.wait = nullptr;
+            if (spec.halt)
+                spec.halt = nullptr;
+            spec.exec = {};
+        }
+
+        promise_type() = default;
+        promise_type(const promise_type &) = delete;
+        promise_type & operator=(const promise_type &) = delete;
+
+        sync_spec<Event> plain;
+        sync_spec<Event> * point = &plain;
         const Event * selected = nullptr;
         std::exception_ptr failure;
     };
@@ -117,15 +139,21 @@ private:
     {
     }
 
-    void
-    advance(const Event * event = nullptr, std::exception_ptr error = {})
+    // Deliver the decision. A failure set by the body is rethrown here.
+    void advance(const Event * event = nullptr)
     {
         auto & p = frame_.promise();
         p.selected = event;
-        p.failure = std::move(error);
         frame_.resume();
         if (p.failure)
             rethrow(p.failure);
+    }
+
+    // Throw an exec failure through the thread's co_yield.
+    void fail(std::exception_ptr error)
+    {
+        frame_.promise().failure = std::move(error);
+        advance();
     }
 
     handle frame_;
@@ -158,7 +186,7 @@ class game
 
         sync_spec<Event> & point() const
         {
-            return body.frame_.promise().point;
+            return *body.frame_.promise().point;
         }
     };
 
@@ -243,7 +271,7 @@ private:
                 }
             }
             if (failure) {
-                p.body.advance(nullptr, failure);
+                p.body.fail(failure);
                 recovered = true;
             }
         }
