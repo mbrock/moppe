@@ -992,22 +992,29 @@
          (c-near (dof-radius-near centre-d focus max-r near-s))
          (c-far (dof-radius-far centre-d focus max-r far-s))
          (centre-r (max c-near c-far))
-         ;; Keep the sky at the far radius. A jittered depth sample
-         ;; at the edge of a leaf can alternate between leaf and sky
-         ;; after the colour underneath has already been resolved.
          (here (swizzle (sample-level image linear-clamp uv 0.0) :rgb))
+         ;; In a gap between leaves, the jittered depth alternates
+         ;; between leaf and sky over already stable colour. Keep both
+         ;; at the far radius. Skip open sky only where the resolved
+         ;; quad is smooth too, so a twig between probes still blurs.
+         (luma (dot here (vec3 0.2126 0.7152 0.0722)))
+         (variation (max (abs (derivative-x luma)) (abs (derivative-y luma))))
+         (open-sky (and is-sky (< variation (* 0.012 (max luma 0.015)))))
+         (self-blur-r (if open-sky
+                          (quantity 0.0 :quantity :blur-radius :unit :pixel)
+                          centre-r))
          (cap-px (quantity 6.0 :quantity :blur-radius :unit :pixel))
          (min-px (quantity 0.35 :quantity :blur-radius :unit :pixel))
          (near-probe-r (min (interpret (* max-r near-s 0.55)
                                        :quantity :blur-radius :unit :pixel)
                             cap-px))
-         ;; For in-focus pixels, probe four cardinal depth texels at
-         ;; near-probe-r so we only gather where a foreground object can
-         ;; actually feather onto this pixel.
-         (near-bleed-r
-           (if (and (> max-r min-px) (<= centre-r min-px)
-                    (> near-probe-r min-px))
-               (let* ((step-uv (* (representation near-probe-r) inv-size))
+         ;; Test four directions for a defocused foreground or for
+         ;; geometry bordering the sky before entering the gather loop.
+         (probe-r (max centre-r near-probe-r))
+         (edge-r
+           (if (and (> max-r min-px) (<= self-blur-r min-px)
+                    (> probe-r min-px))
+               (let* ((step-uv (* (representation (min probe-r cap-px)) inv-size))
                       (dx (vec2 (swizzle step-uv :x) 0.0))
                       (dy (vec2 0.0 (swizzle step-uv :y)))
                       (u0 (clamp (+ uv dx) (vec2 0.0 0.0) (vec2 1.0 1.0)))
@@ -1035,12 +1042,14 @@
                       (min-d (if (> max-z 1e-6)
                                  (view-depth max-z near-p far-p)
                                  far-p)))
-                 (dof-radius-near min-d focus max-r near-s))
-               centre-r))
-         (probe-r (max centre-r near-probe-r))
+                 (let* ((bleed (dof-radius-near min-d focus max-r near-s)))
+                   (if (and is-sky (> max-z 1e-6))
+                       (max bleed centre-r)
+                       bleed)))
+               self-blur-r))
          (focused
            (only-where (and (> max-r min-px)
-                            (> (max centre-r near-bleed-r) min-px))
+                            (> (max self-blur-r edge-r) min-px))
              here
              (let* ((rot (* 6.2831853 (interleaved-noise (swizzle pixel :xy))))
                     (margin (max (quantity 0.45 :quantity :distance :unit :metre)
