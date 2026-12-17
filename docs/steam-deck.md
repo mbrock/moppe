@@ -92,16 +92,56 @@ and `Y` boosts, flares, or skips the opening. The D-pad navigates Terrain
 Lab. Steam's trackpad mouse mapping also works. Keyboard controls are in
 `AGENTS.md`; Steam+X opens the on-screen keyboard.
 
-The Deck's display is 1280×800. If performance is insufficient, try:
+The portable launcher selects `--graphics-quality deck` on Jupiter and
+Galileo. Live play targets 30 fps. At 1280×800, the scene starts at native
+resolution and can fall to 880×550. The HUD stays native. Vegetation uses
+55% of the scene height to decide when detailed leaves, grass and flowers
+give way to simpler shapes. Shadows, water and undergrowth stay on. Motion
+blur and depth of field are off.
 
-```
-%command% --fullscreen --graphics-quality low
-%command% --fullscreen --render-scale 0.4
+A later preset overrides the launcher, including the frame cap. For example,
+use `%command% --fullscreen --graphics-quality high` to try the 60 fps
+target with full vegetation detail. An explicit `--render-scale` fixes
+scene dimensions. Captures bypass the live limiter.
+
+### Measurements on Galileo
+
+On 2026-12-18, the offscreen RADV ride at 1280×800 took 44.27 ms per
+frame on the GPU with the original high settings at native resolution,
+and 36.97 ms with the Deck preset at native resolution. The 95th
+percentile fell from 50.04 to 40.25 ms. In separate breakdown runs,
+blades fell from 5.94 to 2.45 ms and close tree cards from 10.30 to
+8.85 ms. The latter remain the most expensive draw on this route.
+
+Live play needs dynamic resolution even with these savings. Across three
+ten-second intervals after loading, the Deck preset ran at 29.77–30.00
+fps with a worst frame of 73 ms. The renderer reported scene sizes from
+880×550 to 1120×700. The previous default started at half size and could
+shrink again, reporting 240×150 to 640×400 on the same ride. These are
+periodic samples from offscreen play, independent of Gamescope.
+
+### Reproduce a Deck profile
+
+Copy `tools/vulkan-profile` to the Deck and run it with Python 3. Quit
+Moppe first. These commands measure the same four seconds of the ride
+after two seconds of warmup, offscreen on the Deck GPU.
+
+```sh
+export MOPPE_BUILD_DIR="$HOME/Games/moppe"
+python3 vulkan-profile /tmp/high ride --size 1280x800 --seconds 4 \
+  --quality high --render-scale 1
+python3 vulkan-profile /tmp/deck ride --size 1280x800 --seconds 4 \
+  --quality deck --render-scale 1
 ```
 
-Deck frame rates have not been measured. Prior tests of the Nix package
-on chapel's RX 6600 XT under headless gamescope reached about 330 fps at
-1280×800 with defaults, and 650 with `low`; they are not Deck benchmarks.
+Add `--breakdown` to split the scene into individual draws. The extra pass
+boundaries affect the timings. For live adaptive sizes and host frame rate,
+run the following and quit after the ride has played for at least 30 seconds.
+
+```sh
+MOPPE_OPENING=none MOPPE_DEMO=1 MOPPE_CLOCK=11 MOPPE_WEATHER=fair \
+  MOPPE_FPS_REPORT=1 MOPPE_NHAL_TIMINGS=1 ~/Games/moppe/moppe --fullscreen
+```
 
 ## Troubleshooting
 
@@ -192,7 +232,6 @@ env -i PATH=/usr/bin:/bin HOME="$probe/home" \
 
 Use the software ICD filename installed by your distribution if it differs.
 Igloo has no GPU device exposed, so this does **not** verify real Deck/RADV
-rendering. A real Deck is still required to confirm SteamOS installation,
-Game Mode and Wayland presentation, Steam overlay/Input, real audio,
-suspend/resume, performance, and the OLED model's 90 Hz display. The Debian
+rendering. The offscreen Deck runs above exercise RADV but do not test Game Mode
+presentation, Steam overlay/Input, audio or suspend/resume. The Debian
 check verifies the glibc baseline, not a full sniper/pressure-vessel session.

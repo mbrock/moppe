@@ -18,12 +18,12 @@
       "escapes": 122
     },
     "Developer tools & site": {
-      "share": 72.9,
-      "files": 86,
-      "typed": 860,
-      "raw_float": 264,
-      "raw_vector": 55,
-      "escapes": 519
+      "share": 73.2,
+      "files": 100,
+      "typed": 879,
+      "raw_float": 265,
+      "raw_vector": 57,
+      "escapes": 539
     },
     "Forest & flora": {
       "share": 95.8,
@@ -42,10 +42,10 @@
       "escapes": 98
     },
     "Game logic": {
-      "share": 97.8,
-      "files": 180,
-      "typed": 7740,
-      "raw_float": 60,
+      "share": 97.9,
+      "files": 181,
+      "typed": 7742,
+      "raw_float": 59,
       "raw_vector": 111,
       "escapes": 3806
     },
@@ -63,7 +63,7 @@
       "typed": 492,
       "raw_float": 258,
       "raw_vector": 29,
-      "escapes": 275
+      "escapes": 276
     },
     "Other game code": {
       "share": null,
@@ -76,15 +76,15 @@
     "Places & camp": {
       "share": 98.5,
       "files": 14,
-      "typed": 1741,
+      "typed": 1740,
       "raw_float": 18,
       "raw_vector": 9,
       "escapes": 727
     },
     "Platform game interface": {
-      "share": 93.8,
+      "share": 93.9,
       "files": 4,
-      "typed": 76,
+      "typed": 77,
       "raw_float": 5,
       "raw_vector": 0,
       "escapes": 13
@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 92.0,
       "files": 110,
-      "typed": 4411,
+      "typed": 4413,
       "raw_float": 257,
       "raw_vector": 128,
       "escapes": 2295
@@ -108,7 +108,7 @@
     "Roads & trails": {
       "share": 94.8,
       "files": 15,
-      "typed": 2182,
+      "typed": 2178,
       "raw_float": 103,
       "raw_vector": 17,
       "escapes": 472
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 66.2,
       "files": 144,
-      "typed": 2269,
+      "typed": 2277,
       "raw_float": 907,
       "raw_vector": 254,
       "escapes": 2367

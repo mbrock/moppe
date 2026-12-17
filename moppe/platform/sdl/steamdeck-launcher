@@ -3,4 +3,11 @@
 # Assets are resolved relative to bin/moppe, independent of the working dir.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# The portable archive also runs on desktop Linux. Let a later explicit
+# preset override the handheld default, including its frame limit.
+if [ -r /sys/class/dmi/id/product_name ]; then
+  case "$(cat /sys/class/dmi/id/product_name)" in
+    Jupiter|Galileo) set -- --graphics-quality deck "$@" ;;
+  esac
+fi
 exec "$here/bin/moppe" "$@"

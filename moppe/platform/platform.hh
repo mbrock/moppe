@@ -81,6 +81,7 @@ namespace moppe {
       bool fullscreen = false;
       // An automated run: screenshots, captures, and benchmarks.
       bool capture_frames = false;
+      frequency_t frame_limit = 0.f * u::Hz;
       bool activate = true; // let automated runs stay behind the active app
       // Materials and render targets must agree from the first draw.
       render::IndirectLight indirect = render::IndirectLight::off;

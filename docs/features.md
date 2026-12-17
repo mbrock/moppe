@@ -924,11 +924,13 @@ build, test, and change the code; read this when working on a feature.
     can cast shadows into the beam. The WebGPU version uses the ground
     and the visible scene.
   - Dynamic resolution (`moppe/render/dynamic_resolution.hh`): play
-  holds 60 frames a second by drawing the scene smaller, down to three
-  eighths of its ordinary width and height, while the GPU cannot keep
-  up, and gives the size back when it can. An explicit render scale, a
-  capture, and a recording never shed any: their pictures must not
-  follow the machine's speed. `MOPPE_NHAL_TIMINGS=1` reports the
+  normally targets 60 frames a second by drawing the scene smaller, down
+  to three eighths of its ordinary width and height, and gives the size
+  back when it can. The portable launcher selects the Deck preset on
+  Steam Deck. It paces play at 30 fps and keeps at least 22/32 of each
+  native dimension at 1280×800 (see [Steam Deck](steam-deck.md)).
+  An explicit render scale, a capture, and a recording keep a fixed size
+  independent of the machine's speed. `MOPPE_NHAL_TIMINGS=1` reports the
   scene's size with the passes.
 - The forest is the trunk forest (`moppe/renderer/shaders/world/forest.lisp`):
   tiered spruce and birch with leaf clumps on branches, at mature-stand

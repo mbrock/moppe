@@ -82,6 +82,7 @@ namespace moppe::nhal::core {
     proportion_t minimum_share = float (render::DynamicResolution::fewest) /
                                  float (render::DynamicResolution::steps) *
                                  proportion[one];
+    minimum_share = std::max (minimum_share, params.minimum_scene_share);
     if (temporal) {
       // Stay within MetalFX's max scale so the resolve never oscillates
       // between hardware and shader as the dynamic share changes.

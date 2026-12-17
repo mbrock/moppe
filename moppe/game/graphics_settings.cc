@@ -7,6 +7,18 @@ namespace moppe::game {
     return settings;
   }
 
+  GraphicsSettings deck_graphics_settings () {
+    GraphicsSettings settings;
+    settings.target_frame_rate = 30.f * u::Hz;
+    settings.minimum_scene_share = 0.6875f * proportion[one];
+    // Keep the near trees and meadow, but hand off to boughs and sward
+    // sooner. Sample the resulting silhouettes at the real scene size.
+    settings.vegetation_detail = 0.55f * scale_factor[one];
+    settings.motion_blur = false;
+    settings.depth_of_field = false;
+    return settings;
+  }
+
   GraphicsSettings high_graphics_settings () {
     return {};
   }

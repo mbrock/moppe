@@ -203,6 +203,26 @@ MOPPE_TEST (launch_quality_flags_select_settings) {
     scales.graphics.target_frame_rate.numerical_value_in (u::Hz), 0.0f, 0.0f);
 }
 
+MOPPE_TEST (deck_preserves_scene_detail_and_paces_live_play) {
+  const auto deck = parsed ({ "--graphics-quality", "deck" });
+  MOPPE_CHECK (deck.config.frame_limit == 30.f * u::Hz);
+  MOPPE_CHECK (deck.graphics.target_frame_rate == deck.config.frame_limit);
+  MOPPE_CHECK (deck.graphics.render_scale_override == 0.f * scale_factor[one]);
+  MOPPE_CHECK (deck.graphics.minimum_scene_share == 0.6875f * proportion[one]);
+  MOPPE_CHECK (deck.graphics.vegetation_detail < 1.f * scale_factor[one]);
+  MOPPE_CHECK (deck.graphics.undergrowth && deck.graphics.terrain_shadows);
+  MOPPE_CHECK (!deck.graphics.motion_blur && !deck.graphics.depth_of_field);
+
+  const auto high = parsed (
+    { "--graphics-quality", "deck", "--graphics-quality", "high" });
+  MOPPE_CHECK (high.config.frame_limit == 0.f * u::Hz);
+  MOPPE_CHECK (high.graphics.target_frame_rate == 60.f * u::Hz);
+  MOPPE_CHECK (high.graphics.vegetation_detail == 1.f * scale_factor[one]);
+  const auto fixed =
+    parsed ({ "--graphics-quality", "deck", "--render-scale", "0.5" });
+  MOPPE_CHECK (fixed.graphics.target_frame_rate == 0.f * u::Hz);
+}
+
 MOPPE_TEST (launch_rejects_malformed_command_lines) {
   // A rejected command line leaves its options half-written, so each case
   // starts from a fresh launch rather than the wreckage of the last.

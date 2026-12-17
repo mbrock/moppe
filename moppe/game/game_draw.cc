@@ -138,6 +138,8 @@ namespace moppe {
         .render_scale_override = frame.graphics.render_scale_override,
         .scene_megapixel_budget = frame.graphics.scene_megapixel_budget,
         .frame_rate_target = frame.graphics.target_frame_rate,
+        .minimum_scene_share = frame.graphics.minimum_scene_share,
+        .vegetation_detail = frame.graphics.vegetation_detail,
         .bloom = frame.graphics.bloom,
         .auto_exposure = frame.graphics.auto_exposure,
         .lens_flare = frame.graphics.lens_flare,

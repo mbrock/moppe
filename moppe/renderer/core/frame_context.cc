@@ -395,7 +395,8 @@ namespace moppe::nhal::core {
       depth =
         std::max (depth, aperture * dot (displacement_value (floor), forward));
     }
-    m_scene_lod.update (float (m_scene_height) * u::px,
+    const auto detail = params.vegetation_detail.numerical_value_in (one);
+    m_scene_lod.update (float (m_scene_height) * detail * u::px,
                         std::abs (proj_y) * moppe::scale_factor[one],
                         params.time - m_previous_time,
                         m_frame_reset);

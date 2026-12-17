@@ -602,6 +602,8 @@ namespace moppe::game {
       .render_scale_override = input.graphics.render_scale_override,
       .scene_megapixel_budget = input.graphics.scene_megapixel_budget,
       .target_frame_rate = input.graphics.target_frame_rate,
+      .minimum_scene_share = input.graphics.minimum_scene_share,
+      .vegetation_detail = input.graphics.vegetation_detail,
       .bloom = input.graphics.bloom,
       .auto_exposure = input.graphics.auto_exposure,
       .lens_flare = input.graphics.lens_flare,

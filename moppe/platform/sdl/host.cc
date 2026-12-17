@@ -412,6 +412,10 @@ namespace moppe::platform {
         m_game.setup (
           *m_renderer, m_renderer->width_pts (), m_renderer->height_pts ());
         m_automated |= m_game.script_seconds ().has_value ();
+        if (!m_automated && config.frame_limit > 0.f * u::Hz)
+          m_frame_period = std::chrono::duration_cast<Clock::duration> (
+            std::chrono::duration<double> (
+              1.0 / config.frame_limit.numerical_value_in (u::Hz)));
         touched_game = &m_game;
 
         if (auto* source = game.audio (); source && !config.capture_frames) {
@@ -557,6 +561,14 @@ namespace moppe::platform {
         if (m_background_video && !m_game.loading ())
           std::this_thread::sleep_until (
             now + std::chrono::microseconds (1000000 / 24));
+        // Pace live play against a steady deadline. A missed frame must
+        // not cause a burst of catch-up submissions.
+        if (m_frame_period > Clock::duration::zero () && !m_game.loading ()) {
+          m_deadline += m_frame_period;
+          if (m_deadline <= now)
+            m_deadline = now + m_frame_period;
+          std::this_thread::sleep_until (m_deadline);
+        }
         if (m_report_fps)
           report (now, wall);
       }
@@ -850,6 +862,9 @@ namespace moppe::platform {
       std::optional<CursorPosition> m_staged;
       bool m_automated = false, m_mouse = false, m_hidden = false;
       bool m_background_video = false;
+      using Clock = std::chrono::steady_clock;
+      Clock::duration m_frame_period {};
+      Clock::time_point m_deadline {};
       FrameClock m_frame_clock;
       bool m_announced_display = false;
       std::chrono::steady_clock::time_point m_next_loading_frame {};

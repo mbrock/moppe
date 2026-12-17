@@ -98,8 +98,10 @@ def capture(args, scratch):
         probe, shader = vulkan_shader.prepare(
             root, game.parent, scratch, args.shader, args.lines)
         env["MOPPE_VULKAN_PROBE"] = str(probe)
+    preset = ["--graphics-quality", args.quality] if args.quality else []
     run = subprocess.run([game, "--windowed", "--inactive", "--window-size",
-                          args.size, "--seed", "123", "--render-scale", "0.5",
+                          args.size, "--seed", "123", *preset,
+                          "--render-scale", str(args.render_scale),
                           "--screenshot", shot], env=env, text=True,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     print(run.stdout, file=sys.stderr, end="")
@@ -111,7 +113,8 @@ def capture(args, scratch):
         raise ValueError("expected a hardware Vulkan renderer")
     with profile.open() as stream:
         report, events = analyze(stream, count)
-    report.update(gpu=gpu, scene=args.scene, size=args.size, render_scale=.5,
+    report.update(gpu=gpu, scene=args.scene, size=args.size,
+                  render_scale=args.render_scale, quality=args.quality,
                   breakdown=args.breakdown)
     if args.shader:
         print("Instrumented shader: pass timings include probe overhead.")
@@ -136,12 +139,17 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("scene", nargs="?", choices=SCENES, default="ride")
     parser.add_argument("--size", default="1920x1080")
+    parser.add_argument("--render-scale", type=float, default=.5)
+    parser.add_argument("--quality", choices=("low", "balanced", "high",
+                                              "cinematic", "deck"))
     parser.add_argument("--seconds", type=int, default=5)
     parser.add_argument("--breakdown", action="store_true",
                         help="split the main scene into subsystem passes")
     parser.add_argument("--shader", help="probe a stage, e.g. water.vertex")
     parser.add_argument("--lines", type=int, nargs="+", help="Luv source lines")
     args = parser.parse_args()
+    if not .25 <= args.render_scale <= 1:
+        parser.error("--render-scale must be between 0.25 and 1")
     if bool(args.shader) != bool(args.lines):
         parser.error("use --shader and --lines together")
     if not 1 <= args.seconds <= 120:

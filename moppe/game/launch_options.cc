@@ -138,13 +138,15 @@ namespace moppe::game {
       { "--graphics-quality",
         "",
         1,
-        "<low|balanced|high|cinematic>",
+        "<low|balanced|high|cinematic|deck>",
         "Select a preset. Cinematic adds reflected light and local shadows.",
         [] (LaunchOptions& options,
             const char* const* values,
             std::string& error) {
           const std::string_view quality = values[0];
-          if (quality == "low")
+          if (quality == "deck")
+            options.graphics = deck_graphics_settings ();
+          else if (quality == "low")
             options.graphics = low_graphics_settings ();
           else if (quality == "balanced")
             options.graphics = balanced_graphics_settings ();
@@ -152,6 +154,9 @@ namespace moppe::game {
             options.graphics = high_graphics_settings ();
           else
             return unknown ("graphics quality", values[0], error);
+          options.config.frame_limit = quality == "deck"
+                                         ? options.graphics.target_frame_rate
+                                         : 0.f * u::Hz;
           options.config.indirect = quality == "cinematic"
                                       ? render::IndirectLight::trace
                                       : render::IndirectLight::off;

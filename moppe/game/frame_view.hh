@@ -440,6 +440,8 @@ namespace moppe::game {
     // Millions of pixels; zero, no budget.
     float scene_megapixel_budget = 0.0f;
     frequency_t target_frame_rate = 0.0f * u::Hz;
+    proportion_t minimum_scene_share = 0.f * proportion[one];
+    scale_factor_t vegetation_detail = 1.f * scale_factor[one];
     bool bloom = true;
     bool auto_exposure = true;
     bool lens_flare = true;
