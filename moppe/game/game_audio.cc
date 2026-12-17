@@ -27,6 +27,37 @@ namespace moppe::game {
     scene.body = logic ().m_body.pose ();
     scene.underwater = frame.visibility.underwater;
 
+    const auto full = 1.f * proportion[one];
+    if (logic ().m_doing == Doing::on_foot ()) {
+      const auto& w = session ().walker ();
+      scene.boots.phase = w.stride_phase ();
+      if (w.grounded () && !w.skiing () && !w.skating () &&
+          !logic ().m_sauna.climbing () && !logic ().m_camp.resting) {
+        const auto speed = w.state ().stride_speed;
+        if (speed > .1f * u::m / u::s) {
+          const auto pace = speed.numerical_value_in (u::m / u::s);
+          scene.boots.strength = full * smoothstep (0.f, 1.3f, pace) *
+                                 (.52f + .48f * smoothstep (1.3f, 6.f, pace));
+          const auto& ground = world_ground ();
+          const auto at = plan (feet);
+          const bool hard = logic ().m_sauna.under_roof ||
+                            ground.on_road (at, .08f * u::m, true);
+          scene.boots.hardness =
+            (hard ? .93f : .32f) * (full - ground.snow_cover (at));
+        }
+      }
+    } else if (logic ().m_doing == Doing::driving (Machine::bike)) {
+      const auto& bike = session ().ridden_bike ();
+      const auto pace = bike.velocity ().magnitude () / (30.f * u::m / u::s);
+      scene.bike = {
+        .pipe = { (.22f + .78f * gain) * proportion[one], scene.wearer.pan },
+        .speed = std::clamp (scalar_value (pace), 0.f, 1.f) * full,
+        .throttle =
+          std::clamp (bike.thrust ().numerical_value_in (one), 0.f, 1.f) * full,
+        .scrub = bike.grounded () ? bike.skid () : proportion_t {}
+      };
+    }
+
     const auto source = [&] (position_t at, meters_t reach) {
       const auto ray = terrain::nearest_image (at, ear, period) - ear;
       const meters_t distance = ray.magnitude ();

@@ -82,6 +82,14 @@ show the pulse wave, lung fill and tension. A high breathing rate can
 persist while the brace has already dropped. Switch from `--sound full`
 to `--sound body` to hear just the breath and heartbeat.
 
+The full mix places a heel strike at each planted half of the same
+stride the legs use. A hard road brings out the impact. On soft
+ground, grit trails it as the sole rolls. Swimming, climbing a sauna
+ladder, skating and skiing leave the boots quiet. The motorbike gets
+one exhaust pulse per two turns. Speed and throttle estimate its pitch,
+with a separate tyre sound for rolling and sliding. [Sista ljuset](
+../film/lastlight.toml) cuts from boots to the bike with the game mix.
+
 ```sh
 mkdir -p build/motion
 MOPPE_BODY_REPORT=1 tools/record build/motion/run.mp4 recovery \

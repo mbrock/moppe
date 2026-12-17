@@ -27,6 +27,15 @@ namespace moppe::game {
     bool opening = false;
   };
 
+  struct BootSound {
+    proportion_t phase {}, strength {}, hardness {};
+  };
+
+  struct BikeSound {
+    Sound pipe;
+    proportion_t speed {}, throttle {}, scrub {};
+  };
+
   // Only these controls cross from the world to the audio device.
   struct Soundscape {
     proportion_t wind {}, canopy {}, wind_shadow {}, river_shadow {}, birds {};
@@ -37,6 +46,8 @@ namespace moppe::game {
     seconds_t steam_age = 10.f * u::s;
     Sound wearer;
     BodyPose body;
+    BootSound boots;
+    BikeSound bike;
     bool underwater = false;
   };
 
@@ -115,6 +126,21 @@ namespace moppe::game {
       Sample mid {}, low {};
       Sample pass (Sample x, frequency_t centre, Sample damping);
     };
+    struct Soles {
+      Band heel, grit;
+      std::uint32_t seed = 0x3f219023;
+      int support = -1, age = rate;
+      Sample weight {}, hard {}, fall {}, roll {};
+      void follow (BootSound);
+      Sample sample ();
+    } m_soles;
+    struct SingleCylinder {
+      Band chamber, pipe, tyre;
+      std::uint32_t seed = 0x7f37a192;
+      radians_t cycle {};
+      Sample dc {}, fluctuation {};
+      Sample sample (const BikeSound&);
+    } m_single;
     struct Voice {
       Band throat, mouth, nose, chest, valve, tissue;
       std::uint32_t seed = 0x9d7643a1;

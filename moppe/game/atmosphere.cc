@@ -31,6 +31,71 @@ namespace moppe::game {
     return atmosphere_noise (seed);
   }
 
+  void Atmosphere::Soles::follow (BootSound boots) {
+    // The animation plants the left foot at zero and the right at
+    // half a stride. Sample the crossing once, even if an audio buffer
+    // is much shorter than a game frame. Never invent a strike on seek.
+    const int side = boots.phase >= .5f * proportion[one];
+    if (support >= 0 && side != support && boots.strength > proportion_t {}) {
+      age = 0;
+      weight = boots.strength.numerical_value_in (one) *
+               (1.f + .055f * atmosphere_noise (seed));
+      hard = boots.hardness.numerical_value_in (one);
+      fall = 1.f;
+      roll = 0.f;
+    }
+    support = side;
+  }
+
+  Atmosphere::Sample Atmosphere::Soles::sample () {
+    if (age >= rate / 5)
+      return 0.f;
+    // The heel excites a low thump. As the sole rolls onto the toe,
+    // grit outlasts the impact on soft ground.
+    const auto air = atmosphere_noise (seed);
+    const auto impulse = age++ == 0 ? 14.f : 0.f;
+    const auto thump = heel.pass (impulse + air * fall,
+                                  (82.f + 45.f * hard) * u::Hz,
+                                  .24f + .24f * (1.f - hard));
+    roll += .00063f * (fall - roll);
+    fall *= .99915f;
+    const auto grains = grit.pass (air, (940.f + 1580.f * hard) * u::Hz, .79f);
+    return weight *
+           (.82f * thump +
+            (.15f * fall * hard + (.84f - .51f * hard) * roll) * grains);
+  }
+
+  Atmosphere::Sample
+  Atmosphere::SingleCylinder::sample (const BikeSound& bike) {
+    // One exhaust pulse every two revolutions. Keep the pressure
+    // waveform short enough to excite the pipe above the fundamental.
+    // Even the 24th harmonic at full throttle stays below 1.8 kHz.
+    const auto load = bike.throttle.numerical_value_in (one);
+    const auto road = bike.speed.numerical_value_in (one);
+    const auto slip = bike.scrub.numerical_value_in (one);
+    const auto hz =
+      (14.f + 46.f * road + 11.f * load) * (1.f + .14f * fluctuation) * u::Hz;
+    cycle += (PI2 / rate) * hz.numerical_value_in (u::Hz) * u::rad;
+    if (cycle >= PI * u::rad) {
+      // Vary the next combustion at the quiet point between pulses.
+      cycle -= PI2 * u::rad;
+      fluctuation = .06f * atmosphere_noise (seed);
+    }
+    const auto opening = .5f + .5f * libm::cos (cycle);
+    const auto cube = opening * opening * opening;
+    const auto air = atmosphere_noise (seed);
+    const auto six = cube * cube;
+    const auto short_pulse = six * six;
+    const auto pulse =
+      short_pulse * short_pulse * (1.f + fluctuation + .14f * air);
+    dc += .0013f * (pulse - dc);
+    const auto note = .52f * (pulse - dc) +
+                      .53f * chamber.pass (pulse, 138.f * u::Hz, .51f) +
+                      .42f * pipe.pass (pulse, 282.f * u::Hz, .43f);
+    return (.066f + .08f * road + .15f * load) * note +
+           (.048f * road + .13f * slip) * tyre.pass (air, 1280.f * u::Hz, .88f);
+  }
+
   void Atmosphere::Voice::follow (const BodyPose& p) {
     if (!p.active || phase == p.heart_phase)
       return;
@@ -251,6 +316,7 @@ namespace moppe::game {
     };
     auto& s = m_now;
     m_voice.follow (target.body);
+    m_soles.follow (target.boots);
     for (auto& frame : frames) {
       const auto move = [&] (Sound& sound, Sound goal, seconds_t tail) {
         follow (
@@ -260,6 +326,7 @@ namespace moppe::game {
       move (s.river, target.river, .22f * u::s);
       move (s.horn, target.horn, .37f * u::s);
       move (s.diesel, target.diesel, .16f * u::s);
+      move (s.bike.pipe, target.bike.pipe, .13f * u::s);
       move (s.sizzle, target.sizzle, .12f * u::s);
       move (s.fire, target.fire, .29f * u::s);
       move (s.stones, target.stones, .12f * u::s);
@@ -267,7 +334,14 @@ namespace moppe::game {
         s.fire.gain > .0001f * proportion[one] ? m_fireside.fire () : Stereo {};
       const auto steam = m_fireside.steam (target.steam_age);
       move (s.wearer, target.wearer, .07f * u::s);
-      const auto body = m_voice.sample (target.body);
+      const auto body = m_voice.sample (target.body) + m_soles.sample ();
+      Sample bike {};
+      if (s.bike.pipe.gain > .0001f * proportion[one]) {
+        follow (s.bike.throttle, target.bike.throttle, .065f * u::s);
+        follow (s.bike.speed, target.bike.speed, .125f * u::s);
+        follow (s.bike.scrub, target.bike.scrub, .038f * u::s);
+        bike = m_single.sample (s.bike);
+      }
       follow (m_immersed,
               target.underwater ? 1.f * proportion[one] : proportion_t {},
               .045f * u::s);
@@ -361,8 +435,9 @@ namespace moppe::game {
         const auto pan = (.064f + ear.pop) * noise ();
         const auto environment =
           bed * (wash + song * (i ? .54f : 1.f)) + level (s.horn) * horn +
-          echo + level (s.diesel) * engine + level (s.sizzle) * pan +
-          level (s.fire) * fire[i] + level (s.stones) * steam[i];
+          echo + level (s.diesel) * engine + level (s.bike.pipe) * bike +
+          level (s.sizzle) * pan + level (s.fire) * fire[i] +
+          level (s.stones) * steam[i];
         ear.submerged += .029f * (environment - ear.submerged);
         const auto bed_level = std::lerp (environment,
                                           .38f * ear.submerged,

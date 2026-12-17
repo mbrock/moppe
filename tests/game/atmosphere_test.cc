@@ -11,6 +11,70 @@
 #include <string>
 
 namespace moppe::test {
+  MOPPE_TEST (a_boot_strikes_once_per_support_change_and_only_under_load) {
+    game::Atmosphere shoes, quiet;
+    game::Soundscape source;
+    source.wearer.gain = 1.f * proportion[one];
+    const auto block = [&] (proportion_t phase, proportion_t load) {
+      source.boots = { phase, load, .8f * proportion[one] };
+      shoes.listen (source);
+      auto reference = source;
+      reference.boots = {};
+      quiet.listen (reference);
+      std::array<platform::Audio::Stereo, 480> a {}, b {};
+      shoes.mix (a);
+      quiet.mix (b);
+      magnitude_t energy {};
+      for (std::size_t i = 0; i < a.size (); ++i) {
+        const auto d = a[i][0] - b[i][0];
+        energy += (d * d) * one;
+      }
+      return energy;
+    };
+    const auto one_step = 1.f * proportion[one];
+    const auto left = .47f * one_step, right = .54f * one_step;
+    for (int i = 0; i < 20; ++i)
+      MOPPE_CHECK (block (left, one_step) == magnitude_t {});
+    MOPPE_CHECK (block (right, one_step) > .01f * one);
+    for (int i = 0; i < 20; ++i)
+      block (right, one_step);
+    MOPPE_CHECK (block (right, one_step) == magnitude_t {});
+    MOPPE_CHECK (block (.02f * one_step, {}) == magnitude_t {});
+    MOPPE_CHECK (block (left, one_step) == magnitude_t {});
+    MOPPE_CHECK (block (right, one_step) > .01f * one);
+  }
+
+  MOPPE_TEST (the_bike_mix_follows_load_across_device_buffer_sizes) {
+    game::Atmosphere film, speakers;
+    game::Soundscape scene;
+    scene.bike.pipe.gain = 1.f * proportion[one];
+    std::array<platform::Audio::Stereo, 1600> a {}, b {};
+    const auto power = [&] {
+      film.listen (scene);
+      speakers.listen (scene);
+      magnitude_t total {};
+      for (int i = 0; i < 24; ++i) {
+        film.mix (a);
+        speakers.mix (std::span (b).first (373));
+        speakers.mix (std::span (b).subspan (373));
+        MOPPE_CHECK (a == b);
+        for (auto [l, r] : a) {
+          MOPPE_CHECK (std::abs (l) < 1.f && std::abs (r) < 1.f);
+          if (i > 12)
+            total += (l * l + r * r) * one;
+        }
+      }
+      return total;
+    };
+    const auto idle = power ();
+    scene.bike.speed = scene.bike.throttle = 1.f * proportion[one];
+    const auto riding = power ();
+    scene.bike = {};
+    const auto parked = power ();
+    MOPPE_CHECK (idle > magnitude_t {} && riding > 3.f * idle);
+    MOPPE_CHECK (parked < .02f * idle);
+  }
+
   MOPPE_TEST (a_departure_ducks_the_river_then_lets_it_return) {
     game::Atmosphere mix;
     game::Soundscape scene;
