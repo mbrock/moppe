@@ -18,10 +18,12 @@ namespace moppe::game {
     nxtui::presentation<Destination, Event> question;
     nxtrt::inbox<Event> changes;
     std::optional<Event> result;
+    // The game, one card acceptance and its inbox reader.
+    nxtrt::static_deck_task_storage<3> tasks;
     runtime::Process process;
 
     explicit Play (Destination trip)
-        : process ([this, trip = std::move (trip)] () mutable {
+        : process (tasks.ref (), [this, trip = std::move (trip)] () mutable {
             nxtrt::game<Event> game;
             game.add (watch (), 1);
             game.add (offer (std::move (trip)));

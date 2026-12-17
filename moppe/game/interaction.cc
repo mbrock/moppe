@@ -452,11 +452,13 @@ namespace moppe::game {
     nxtui::presentation<ActionSheet, Reply> menu;
     nxtui::presentation<HammockTree, Reply> trees;
     nxtrt::inbox<Reply> world;
+    // The game, one live offer acceptance and its inbox reader.
+    nxtrt::static_deck_task_storage<3> tasks;
     runtime::Process process;
 
     Play (Subject what, Pack held)
         : subject (std::move (what)), pack (std::move (held)),
-          process ([this] { return run (); }) {
+          process (tasks.ref (), [this] { return run (); }) {
       process.pump ();
     }
 

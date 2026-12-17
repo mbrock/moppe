@@ -161,6 +161,8 @@ namespace moppe::game {
     const PostcardObserver& observe;
     std::shared_ptr<const PostedRoute> proposal_address;
     nxtrt::inbox<Beat> world;
+    // The witness listens directly on the game task.
+    nxtrt::static_deck_task_storage<1> tasks;
     runtime::Process process;
 
     Play (Letter which,
@@ -177,7 +179,7 @@ namespace moppe::game {
                                 : letter == Letter::dawn ? Shot::birches
                                                          : Shot::departure),
           rolling (staged), observe (observer),
-          process ([this] { return run (); }) {
+          process (tasks.ref (), [this] { return run (); }) {
       process.pump ();
       // Pick up a story already underway, without replaying what ended.
       if (letter == Letter::cork) {

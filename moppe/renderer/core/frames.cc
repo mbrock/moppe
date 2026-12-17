@@ -251,14 +251,17 @@ namespace moppe::nhal::timeline {
     Timeline timeline;
     std::optional<Window> pending;
     bool closed = false;
+    // All slots wake the same game.
+    nxtrt::static_deck_task_storage<1> tasks;
     runtime::Process process;
 
     Run (Target& t, std::uint32_t n, Observer observer)
         : target (t), slots (n), timeline (slots),
-          process ([this, sink = std::move (observer)] () mutable {
-            return play (
-              target, timeline, counts, lease, slots, std::move (sink));
-          }) {
+          process (
+            tasks.ref (), [this, sink = std::move (observer)] () mutable {
+              return play (
+                target, timeline, counts, lease, slots, std::move (sink));
+            }) {
       if (!slots || target.progress ().submitted)
         throw std::logic_error ("Expected a fresh frame ring");
       process.require_running ();

@@ -623,11 +623,13 @@ namespace moppe::game {
   struct WorldLoading::Build {
     GenerationJob job;
     nxtrt::inbox<Turn> turns;
+    // The build and its turn reader.
+    nxtrt::static_deck_task_storage<2> tasks;
     runtime::Process process;
 
     explicit Build (GenerationJob input)
         : job (std::move (input)),
-          process ([this] { return build_world (job, turns); }) {}
+          process (tasks.ref (), [this] { return build_world (job, turns); }) {}
 
     bool advance () {
       MOPPE_PROFILE_ZONE ("WorldLoading::build_world");

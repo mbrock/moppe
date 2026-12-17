@@ -532,13 +532,16 @@ namespace moppe {
       enum Reply { proceed };
       nxtui::presentation<Stage, Reply> caption;
       std::unique_ptr<GeneratedWorld> pending;
+      // Arrival, one announcement, acceptance and its inbox reader.
+      nxtrt::static_deck_task_storage<4> tasks;
       runtime::Process process;
 
       Arrival (MoppeGame& game,
                render::Renderer& renderer,
                std::unique_ptr<GeneratedWorld> world)
-          : pending (std::move (world)),
-            process ([&] { return game.finish_loading (renderer); }) {}
+          : pending (std::move (world)), process (tasks.ref (), [&] {
+              return game.finish_loading (renderer);
+            }) {}
 
       nxtrt::task<void> announce (const char* title,
                                   const char* detail,
