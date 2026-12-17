@@ -62,8 +62,8 @@ int main (int argc, char** argv) {
   options.world.resolution = 1024;
   options.seed = 123;
   options.world_cache.mode = game::WorldCacheMode::Disabled;
-  // The page owns fullscreen and supplies twin sticks on a touch screen.
-  options.point_controls = !platform::touch_controls ();
+  // The page owns fullscreen. Fingers and mice start in the same view.
+  options.point_controls = true;
   options.config.fullscreen = false;
 #endif
   // A package carrying a host-baked world starts in that world by default;

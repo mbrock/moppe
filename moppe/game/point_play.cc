@@ -429,7 +429,11 @@ namespace moppe::game {
     // A small screen-space allowance makes even a single cap selectable.
     // Cap the angular reach of the mouse on short windows. Otherwise
     // a cap metres away from the ray can steal a click on the ground.
-    const auto slop = std::clamp (.048f * lens.cy, 7.f * u::pt, 13.f * u::pt);
+    constexpr auto finger = 22.f * u::pt;
+    const auto slop =
+      platform::touch_controls ()
+        ? finger
+        : std::clamp (.048f * lens.cy, 7.f * u::pt, 13.f * u::pt);
     auto best = 1.f * proportion[one];
     const auto offer = [&] (PointTarget target,
                             meters_t radius,
@@ -1033,7 +1037,7 @@ namespace moppe::game {
     // A second tap changes the pace, even if the moving camera now
     // puts a different part of the world under the pointer.
     constexpr auto double_time = .42f * u::s;
-    constexpr auto slop = 16.f * u::pt;
+    const auto slop = (platform::touch_controls () ? 30.f : 16.f) * u::pt;
     const auto foot = logic ().m_doing == Doing::on_foot ();
     const bool moving = p.en_route (logic ().m_doing);
     if (moving && p.target && !p.target->item &&

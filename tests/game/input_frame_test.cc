@@ -569,7 +569,12 @@ MOPPE_TEST (gamepad_stick_clicks_and_dpad_send_one_edge_and_release_cleanly) {
   MOPPE_CHECK (game.pressed == keys);
   pad.release ();
   MOPPE_CHECK (game.released == keys);
-  for (auto k :
-       { Key::Escape, Key::R, Key::Tab, Key::B, Key::Space, Key::Cheat })
+  for (auto k : { Key::Escape,
+                  Key::Q,
+                  Key::R,
+                  Key::Tab,
+                  Key::B,
+                  Key::Space,
+                  Key::Cheat })
     MOPPE_CHECK (touch_key (touch_character (k)) == k);
 }

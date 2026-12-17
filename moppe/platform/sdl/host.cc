@@ -302,7 +302,24 @@ moppe_touch_stick (float steer, float drive, int held) {
   touched_game->controls (state);
 }
 
-// A finger dragged across the view turns it, as the mouse does.
+EMSCRIPTEN_KEEPALIVE void
+moppe_touch_button (int button, int down, float x, float y) {
+  if (touched_game && std::isfinite (x) && std::isfinite (y))
+    touched_game->pointer_button (PointerButton (button),
+                                  down != 0,
+                                  moppe::display_points (x),
+                                  moppe::display_points (y));
+}
+
+EMSCRIPTEN_KEEPALIVE void moppe_touch_scroll (float x, float y, float ticks) {
+  if (touched_game && std::isfinite (x) && std::isfinite (y) &&
+      std::isfinite (ticks))
+    touched_game->pointer_scroll (moppe::display_points (x),
+                                  moppe::display_points (y),
+                                  ticks * moppe::wheel_travel[mp_units::one]);
+}
+
+// Both camera drags and held pointers travel in display points.
 EMSCRIPTEN_KEEPALIVE void
 moppe_touch_look (float x, float y, float dx, float dy) {
   if (touched_game && std::isfinite (x) && std::isfinite (y) &&
@@ -591,6 +608,9 @@ namespace moppe::platform {
       }
 
       void sync_cursor () {
+#ifdef __EMSCRIPTEN__
+        EM_ASM ({ Module['moppeTouchMode']($0); }, int (m_game.touch_mode ()));
+#endif
         const sdl::CursorView view {
           .width = display_points (m_renderer->width_pts ()),
           .height = display_points (m_renderer->height_pts ()),

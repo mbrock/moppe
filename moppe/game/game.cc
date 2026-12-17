@@ -129,6 +129,16 @@ namespace moppe {
       return m_ready && (pointer_free () || overlay_open ());
     }
 
+    MoppeGame::TouchMode MoppeGame::touch_mode () const {
+      if (!draws_cursor ())
+        return TouchMode::direct;
+      if (dialog_open ())
+        return TouchMode::dialog;
+      if (m_heads_up.map.open () || m_heads_up.map.expanded ())
+        return TouchMode::chart;
+      return pointing () ? TouchMode::adventure : TouchMode::direct;
+    }
+
     void MoppeGame::cursor_position (
       std::optional<platform::CursorPosition> position) {
       // The OS can take the pointer back without a last motion event.
@@ -216,8 +226,7 @@ namespace moppe {
         pan_point (dx, dy);
         return;
       }
-      if (m_ready &&
-          (!pointer_free () || (pointing () && (m_point.orbiting || touch))) &&
+      if (m_ready && (!pointer_free () || (pointing () && m_point.orbiting)) &&
           !m_heads_up.map.open ())
         m_live_input.look (dx, dy);
     }
@@ -332,6 +341,16 @@ namespace moppe {
           finish_wheel ();
         else if (down && button == platform::PointerButton::Primary) {
           const auto hit = wheel_hit (x, y);
+          // A finger has no hover. Preview another road before committing
+          // to it; tap the highlighted name again for its details.
+          auto& wheel = m_heads_up.wheel;
+          if (platform::touch_controls () &&
+              hit.kind == ActionWheel::Hit::option &&
+              hit.index != wheel.index () && wheel.sheet () &&
+              wheel.sheet ()->options[hit.index].board) {
+            wheel.point (hit, false);
+            return;
+          }
           if (hit.kind == ActionWheel::Hit::depart)
             finish_interaction (true, true);
           else if (m_heads_up.wheel.point (hit, true))
@@ -410,7 +429,7 @@ namespace moppe {
           m_renderer && map_button (button, down, x, y))
         return;
       if (down && m_ready && pointing ()) {
-        m_point.hovering = true;
+        m_point.hovering = !platform::touch_controls ();
         m_point.x = x;
         m_point.y = y;
         if (button == platform::PointerButton::Primary) {

@@ -1,8 +1,8 @@
 // Runs in the page before the program starts (Emscripten's --pre-js),
 // after pre.js.
 //
-// A phone's controls, drawn by the page over the canvas and shown once a
-// finger touches it (or at once where fingers are all there is): a thumb
+// Adventure shares the mouse's pointer, including its menus and routes.
+// In direct control (and for flying and swimming), a thumb
 // put down on the left half finds a stick under it that walks and steers,
 // and pushed well past its rim it runs; dragging on the right looks
 // around; and the buttons are whatever the game says can be done just now
@@ -51,6 +51,93 @@
     return made;
   };
 
+  // Game::TouchMode and PointerButton in platform.hh. Wait for lift to
+  // click: starting a camera gesture must never replace a destination.
+  const direct = 0, adventure = 1, dialog = 3;
+  const primary = 0, orbit = 1, pan = 2;
+  let mode = direct;
+  const gestures = (controls) => {
+    const slop = 10, holdMs = 350, minSpan = 32, zoomPerTick = .13;
+    const row = 40, turnGain = 1.4;
+    let last, held, timer, moved;
+    const press = (button) => {
+      held = button;
+      send('button', held, 1, last.x, last.y);
+    };
+    const release = () => {
+      clearTimeout(timer);
+      if (held !== undefined)
+        send('button', held, 0, last.x, last.y);
+      held = last = undefined;
+    };
+    const point = ([a, b]) => {
+      if (!b) return {x: a.clientX, y: a.clientY};
+      return {
+        x: (a.clientX + b.clientX) / 2,
+        y: (a.clientY + b.clientY) / 2,
+        span: Math.max(minSpan, Math.hypot(a.clientX - b.clientX,
+                                           a.clientY - b.clientY)),
+      };
+    };
+    const listen = (type, handle) => {
+      addEventListener(type, (event) => {
+        if (mode === direct || event.target.closest('.key, .how')) return;
+        event.preventDefault();
+        // The first touch on a hybrid can still target SDL's canvas.
+        event.stopPropagation();
+        handle(event.touches);
+      }, {capture: true, passive: false});
+    };
+    listen('touchstart', (touches) => {
+      release();
+      if (touches.length > 2) return;
+      last = point(touches);
+      moved = !!last.span;
+      if (mode !== adventure) return;
+      if (last.span) press(pan);
+      else timer = setTimeout(() => press(primary), holdMs);
+    });
+    listen('touchmove', (touches) => {
+      if (!last) return;
+      const next = point(touches);
+      const dx = next.x - last.x, dy = next.y - last.y;
+      if (!moved && Math.hypot(dx, dy) < slop) return;
+      clearTimeout(timer);
+      moved = true;
+      if (mode === dialog) {
+        // Swipe through a list without activating the row under the finger.
+        if (!last.span && Math.abs(dy) >= row) {
+          send('scroll', last.x, last.y, Math.sign(dy));
+          last = next;
+        }
+        return;
+      }
+      if (last.span && next.span !== last.span)
+        send('scroll', next.x, next.y,
+             Math.log(next.span / last.span) / zoomPerTick);
+      if (held === undefined && !last.span)
+        press(orbit);
+      const gain = held === orbit && mode === adventure ? turnGain : 1;
+      if (held !== undefined)
+        send('look', next.x, next.y, gain * dx, gain * dy);
+      last = next;
+    });
+    listen('touchend', () => {
+      if (last && !moved && held === undefined) press(primary);
+      // Ignore the remaining finger of a pinch until it lifts too.
+      release();
+    });
+    listen('touchcancel', release);
+    addEventListener('blur', release);
+    Module['moppeTouchMode'] = (next) => {
+      if (mode === next) return;
+      release();
+      mode = next;
+      controls.dataset.mode = ['direct', 'adventure', 'chart', 'dialog'][mode];
+      controls.classList.remove('more');
+    };
+  };
+
   // Follows one finger from where it lands on `zone` until it lifts.
   const follow = (zone, began, moved, ended) => {
     let finger = null;
@@ -84,6 +171,7 @@
     const controls = element('', page);
     controls.id = 'touch';
     controls.hidden = true;
+    gestures(controls);
     page.appendChild(probe);
     measureInsets();
     addEventListener('resize', measureInsets);
@@ -165,7 +253,7 @@
     thumb.hidden = true;
     const offers = element('offers', controls);
     const tools = element('tools', controls);
-    const shortcuts = new Set(['C', '`', '\x1b']);
+    const shortcuts = new Set(['C', 'Q', '`', '\x1b']);
     const offered = new Map();
     Module['moppeOffers'] = (lines) => {
       const wanted = new Map();
@@ -194,12 +282,18 @@
           offered.set(character, key('key offer', group, character));
         }
         const button = offered.get(character);
+        button.classList.toggle('back', character === '\x1b');
+        button.classList.toggle('group', character === '\t');
+        button.classList.toggle('phone', character === 'C');
+        button.classList.toggle('scan', character === 'Q');
         button.textContent = words;
-        button.style.order = place++;
+        button.style.order = character === 'Q' ? -1 : place++;
       }
     };
     const view = key('key view', tools, '\t');
     view.textContent = 'View';
+    const more = element('key more', tools, '•••');
+    more.addEventListener('click', () => controls.classList.toggle('more'));
 
     // Where the browser can fill the screen, a button asks it to, and to
     // hold the phone's screen sideways if it will. An iPhone's browser

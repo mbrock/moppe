@@ -153,6 +153,10 @@ namespace moppe {
       virtual bool draws_cursor () const {
         return false;
       }
+      enum class TouchMode { direct, adventure, chart, dialog };
+      virtual TouchMode touch_mode () const {
+        return TouchMode::direct;
+      }
       virtual void cursor_position (std::optional<CursorPosition>) {}
       virtual void
       pointer_move (points_t x, points_t y, points_t dx, points_t dy) {

@@ -1,4 +1,5 @@
 #include <moppe/game/action_wheel.hh>
+#include <moppe/platform/input.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -158,10 +159,16 @@ namespace moppe::game {
     // Keep the stick directions and give each side its own line of type.
     // The full circle stays for confirmations, which need the question.
     const bool paired = (near || m_page == gear) && count () == 2;
-    const auto r =
+    auto r =
       paired ? std::min ({ w * .355f, h * .144f + 36.f * u::pt, 154.f * u::pt })
       : near ? std::min ({ w * .265f, h * .161f + 8.f * u::pt, 154.f * u::pt })
              : std::min ({ w * .343f, h * .266f + 7.f * u::pt, 204.f * u::pt });
+    if (near && !paired && platform::touch_controls ()) {
+      // The hub takes almost half the radius. Leave a finger's width
+      // from the hub to the rim, even in landscape.
+      constexpr auto finger_ring = 90.f * u::pt;
+      r = std::max (r, std::min (finger_ring, .28f * std::min (w, h)));
+    }
     // Preserve a clear view of the clicked object. Keep the centre
     // fixed as the pointer crosses the ring, even if the camera moves.
     auto x = .5f * w;

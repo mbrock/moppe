@@ -200,6 +200,8 @@ namespace moppe::platform {
       return 'B';
     case Key::C:
       return 'C';
+    case Key::Q:
+      return 'Q';
     case Key::R:
       return 'R';
     case Key::T:

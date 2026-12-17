@@ -2635,8 +2635,12 @@ namespace moppe::game {
       }
       if (map.open ())
         draw_map (r, w, marks, hud_width, hud_height);
-      if (!map.open () && !(w.phone && w.phone->open ()))
+      if (map.open () || map.expanded ())
+        hud.offer ("Escape", "Back");
+      else if (!(w.phone && w.phone->open ()))
         hud.offer ("Escape", "Menu");
+      if (way == Doing::Way::foot && !w.session.logic ().m_camp.resting)
+        hud.offer ("Q", "Scan");
     }
     hud.publish_offers ();
     text.translate (in_points (safe_insets.left), in_points (safe_insets.top));

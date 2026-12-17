@@ -136,6 +136,7 @@ namespace moppe {
       void check_lunar_transfer (const InputFrame& input, seconds_t dt);
 
       bool draws_cursor () const override;
+      TouchMode touch_mode () const override;
       void cursor_position (std::optional<platform::CursorPosition>) override;
       void
       pointer_move (points_t x, points_t y, points_t dx, points_t dy) override;

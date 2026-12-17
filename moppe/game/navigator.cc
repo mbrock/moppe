@@ -5,6 +5,7 @@
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/trail_drive.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/platform/input.hh>
 
 #include <algorithm>
 #include <array>
@@ -772,7 +773,12 @@ namespace moppe::game {
                       edge - 3.f * pt,
                       space.bottom - 3.f * pt };
     if (action) {
-      m_choose = button;
+      // The whole caption belongs to this route. Keep the adjacent
+      // dismiss button separate even on a short phone screen.
+      m_choose =
+        platform::touch_controls ()
+          ? ChartBox { button.left, space.top, button.right, space.bottom }
+          : button;
       pen.pill (button, 4.f * pt, can_ride ? gold : paper);
       const auto x = button.right - 15.f * pt, y = button.y ();
       for (int sign : { -1, 1 })
@@ -909,12 +915,13 @@ namespace moppe::game {
     labels.push_back (around (x, y, 16.f * pt));
 
     if (!m_board) {
-      const auto r = 13.f * pt;
-      const auto corner = around (g.right - 17.f * pt, y, r);
+      const auto r = f.touch && f.expanded ? 21.f * u::pt : 13.f * pt;
+      const auto inset = r + 4.f * pt;
+      const auto corner = around (g.right - inset, g.top + inset, r);
       if (f.expanded) {
         m_maximize = corner;
         pen.corners (corner, false);
-        m_collapse = around (corner.x (), corner.bottom + 17.f * pt, r);
+        m_collapse = around (corner.x (), corner.bottom + inset, r);
         pen.pill (m_collapse, 5.f * pt, tar, .94f);
         pen.line (m_collapse.x () - 6.f * pt,
                   m_collapse.y (),
@@ -923,7 +930,7 @@ namespace moppe::game {
                   2.f * pt,
                   paper);
         if (m_center) {
-          m_follow = around (corner.x (), m_collapse.bottom + 17.f * pt, r);
+          m_follow = around (corner.x (), m_collapse.bottom + inset, r);
           pen.pill (m_follow, 5.f * pt, tar, .94f);
           pen.arrow (m_follow.x (), m_follow.y (), 6.7f * pt, {}, gold, tar);
           labels.push_back (m_follow);
@@ -1017,15 +1024,17 @@ namespace moppe::game {
           caption += "   " + distance (left * u::m);
         }
       } else if (f.expanded)
-        caption = f.driving ? "Choose a destination" : "Click to place a pin";
+        caption = f.driving ? "Choose a destination"
+                  : f.touch ? "Tap to place a pin"
+                            : "Click to place a pin";
       else if (f.ride)
         caption = "Following road";
       else if (draft && draft->plan.route)
-        caption = "M   " + draft->plan.route->ride_label ();
+        caption = (f.touch ? "" : "M   ") + draft->plan.route->ride_label ();
       else if (draft && draft->plan.status == DrivePlan::already_here)
         caption = draft->name.empty () ? "At the pin" : "At " + draft->name;
       else if (f.driving)
-        caption = "M   Map";
+        caption = f.touch ? "Map" : "M   Map";
     }
     if (!caption.empty ()) {
       const auto size = std::max (10.4f * u::pt, 11.8f * pt);

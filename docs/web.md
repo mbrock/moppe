@@ -196,20 +196,32 @@ The host is the desktop's. A browser's loop is the page's, so
 and returns, and the game lives on after `main` (`moppe/game/main.cc`).
 SDL's window fills the document and follows the browser window's size, at
 the display's pixel density; SDL maps the keyboard by key position, as on
-the desktop. With a mouse or trackpad the game starts in the
+the desktop. The game starts in the
 [raised view](adventure.md). Click to walk, read a sign or ride,
 hold and drag to steer, drag with the right or middle button to orbit,
 hold **Shift** and right-drag to pan, and press **L** for direct control.
-A page that opens with touch controls keeps its
-usual chase camera. A finger on the right can still turn the view when
-touch takes over from a mouse. The gamepad code is compiled in.
+The gamepad code is compiled in.
 
 ## On a phone
 
 `moppe/platform/web/touch.js` (a second `--pre-js`) draws controls over the
 canvas, styled in `shell.html`, where a finger is the pointer, and on any
 page once a finger touches it; a mouse moved over them puts them away
-again. The stick and the look are the iPhone host's:
+again. In adventure view the whole picture takes taps:
+
+- Tap the ground to walk, double-tap to run. Tap an object and then a
+  choice on its dial. **Scan** labels nearby objects on foot.
+- Tap a bike and choose **Ride**. Tap the road to follow it or hold
+  still briefly and then drag to steer. Tap the rider to stop and
+  again once stopped to get off.
+- Drag one finger to rotate and tilt. Slide two fingers together to pan
+  on foot, or spread and pinch to zoom in and out.
+- Tap a fingerpost, then a destination to preview its route. Tap the
+  selected name for details or the button under the map to set off.
+  Tap the corner map to enlarge it, drag to browse and tap to drop a pin.
+- **•••** reveals the other controls. **View** cycles through direct
+  cameras and back to adventure. In direct control, including in the air,
+  the page uses the iPhone host's stick and look:
 
 - A thumb put down anywhere on the left half finds a stick under it, which
   walks and steers; pushed half again past its rim, it runs (`Shift`).
@@ -233,8 +245,8 @@ again. The stick and the look are the iPhone host's:
 - The gauge and the basket's tally stand in from the lower right corner,
   clear of the thumb's button (`thumb_room` in `moppe/game/hud.cc`).
 
-The page calls the host for each (`moppe_touch_key`, `moppe_touch_stick`,
-`moppe_touch_look` in `moppe/platform/sdl/host.cc`). On a hybrid device
+The page calls the host's `moppe_touch_*` functions in
+`moppe/platform/sdl/host.cc`. On a hybrid device
 `moppe_touch_active` releases the mouse while the buttons are visible.
 Even in direct control, closing a menu must leave subsequent taps on those
 buttons. The page also forbids its own scrolling,

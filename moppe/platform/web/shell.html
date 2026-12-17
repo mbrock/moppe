@@ -46,9 +46,7 @@
         pointer-events: none;
       }
 
-      /* A phone's controls (touch.js), inside the notch and the home bar:
-         a stick wherever a thumb lands on the left half, the view under a
-         finger on the right, and what the game offers to do. */
+      /* A phone's controls (touch.js), inside the notch and home bar. */
       #touch {
         --ink: 184, 219, 255;
         --left: env(safe-area-inset-left, 0px);
@@ -182,7 +180,7 @@
 
       #touch .offer {
         min-width: 44px;
-        min-height: 42px;
+        min-height: 44px;
         max-width: min(45vw, 190px);
         padding: 4px 14px;
         text-align: center;
@@ -215,6 +213,26 @@
         padding: 0 12px;
         font-size: 12px;
         border-radius: 22px;
+      }
+
+      /* Keep both halves free for pointing. The dial and notebook already
+         contain their own actions, including the route under the map. */
+      #touch:is([data-mode=adventure], [data-mode=chart], [data-mode=dialog]) .zone,
+      #touch:not([data-mode=adventure]) :is(.scan, .more),
+      #touch[data-mode=adventure]:not(.more) .key:not(.scan, .more),
+      #touch[data-mode=dialog] .key:not(.back, .group, .phone),
+      #touch[data-mode=chart] .key:not(.back) {
+        display: none;
+      }
+
+      #touch .tools .more {
+        order: -2;
+      }
+
+      @media (orientation: portrait) {
+        #touch[data-mode=chart] .tools {
+          grid-row: 3;
+        }
       }
     </style>
   </head>

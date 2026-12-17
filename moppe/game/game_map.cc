@@ -104,9 +104,16 @@ namespace moppe::game {
     const auto& map = ui.map;
     const auto safe = platform::safe_insets ();
     const auto sx = x - safe.left, sy = y - safe.top;
-    if (button != Button::Primary)
-      return false;
     const auto hit = nav.hit (sx, sy);
+    if (button != Button::Primary) {
+      // A one-finger drag moves the paper inside the map and orbits
+      // outside it. Never activate a route button on the way through.
+      if (button != Button::Secondary || !platform::touch_controls () ||
+          (!map.open () && !map.expanded ()))
+        return false;
+      if (down && hit != Hit::ground && hit != Hit::outside)
+        return true;
+    }
     if (down && hit != Hit::outside && (map.open () || map.expanded ())) {
       switch (hit) {
       case Hit::collapse:
