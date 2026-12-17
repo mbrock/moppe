@@ -39,6 +39,8 @@ The [planning directory](../planning/README.md) holds proposals and tracks
 accepted work. [RFC-0007: Behavioral scenarios across the engine](../planning/rfcs/0007-behavioral-scenarios.md)
 ranks where NXT rules decide what happens today and proposes the next
 experiments. Work items record implementation status.
+`behavioral-threads.md` surveys how those rules turned out in the code and
+ranks where more of them would help.
 
 The Atelier charters (`atelier-earth.md` and `atelier-tree.md`) describe the
 architectural line that the current engine may adopt organ by organ. They are

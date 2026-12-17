@@ -3,6 +3,8 @@
 [RFC-0007](../../rfcs/0007-behavioral-scenarios.md) ranks decisions at the
 start of this track. Follow a requirement through its tests to see which
 rule now owns it. Keep work-item status in the items, not in the rankings.
+The [tier survey](../../../docs/behavioral-threads.md) reads the code after
+these ten items and ranks what to try next.
 
 | Player question | Experiment |
 | --- | --- |
