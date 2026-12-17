@@ -139,7 +139,10 @@ def finish(take, wav, out):
     "blue='0/.027 .045/.056 .19/.224 .42/.455 .73/.752 1/.97',"
     "scale=in_range=full:out_range=tv:out_color_matrix=bt709,"
     "format=yuv420p,eq=saturation=.915,"
-    "fade=in:d=0.36,fade=out:st=142.47:d=1.5"
+    "fade=in:d=0.36,fade=out:st=142.47:d=1.5,"
+    # Tag the filtered frames too. Otherwise x264 can inherit unknown
+    # primaries and transfer from the game capture.
+    "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
   )
   with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
     draft = Path(tmp) / out.name
