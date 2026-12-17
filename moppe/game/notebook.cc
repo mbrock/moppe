@@ -171,7 +171,9 @@ namespace moppe::game {
         stroke ({}, {}, 10 * dx, 10 * dy, 3.8f * unit, .52f * unit, head);
       }
 
-      void trace (const PostedRoute* route, bool paper) const {
+      void trace (const PostedRoute* route,
+                  bool paper,
+                  std::span<map_vec::ScreenPt> run) const {
         const auto red = paper ? rust : Rgba8 (255, 113, 63);
         const auto track = paper ? ink : gold;
         const auto rim = tint (paper ? rust : metal);
@@ -211,12 +213,10 @@ namespace moppe::game {
         const auto factor = 41.5f * unit / span;
         const auto cx = (left + right) * .5f;
         const auto cz = (top + bottom) * .5f;
-        std::vector<map_vec::ScreenPt> run;
-        run.reserve (road.size ());
-        for (const auto& p : road)
-          run.push_back ({ x + (x_of (p) - cx) * factor,
-                           y + (z_of (p) - cz) * factor,
-                           1.15f * unit });
+        for (std::size_t i = 0; i < road.size (); ++i)
+          run[i] = { x + (x_of (road[i]) - cx) * factor,
+                     y + (z_of (road[i]) - cz) * factor,
+                     1.15f * unit };
         const auto path =
           map_vec::decimate_screen_polyline (run, false, 1.05f * unit);
         map_vec::emit_spline_curves (
@@ -251,40 +251,46 @@ namespace moppe::game {
     };
   }
 
-  void Hud::draw_sheet (render::DrawList& dl,
-                        render::TextList& text,
-                        render::CurveList& curves,
-                        points_t w,
-                        points_t h,
-                        const ActionWheel& wheel) {
-    m_buttons.clear ();
-    m_page.reset ();
-    if (!m_font || !wheel.reading () || w <= points_t {} || h <= points_t {})
-      return;
-    m_page = wheel.sheet ();
-    const auto& sheet = *wheel.sheet ();
-    std::vector<ui::Rect> targets (sheet.options.size ());
-    std::vector<ButtonRow> buttons;
-    for (int i = 0; i < int (targets.size ()); ++i)
-      buttons.push_back ({ sheet.options[i].label,
-                           i == wheel.index (),
-                           targets[i],
-                           sheet.options[i].board.get () });
-    const auto* sketch = sheet.route
-                           ? sheet.route.get ()
-                           : sheet.options.at (wheel.index ()).board.get ();
-    const bool post =
-      !sheet.options.empty () && sheet.options.front ().board != nullptr;
-    const bool pack = sheet.form == ActionSheet::Form::pack;
-    const bool portrait = h > w;
-    // The portrait close-up puts the fingerpost at 67% of frame height.
-    // Leave the boards in view while paging through the routes. Reclaim
-    // empty copy lines before reducing the size of the type and tap areas.
-    const bool above_sign = portrait && !pack && (post || sketch);
-    const bool compact = above_sign && post;
+  // Typeset the live question once at design size. The shaped lines
+  // own their text, so closing the page cannot keep a question alive.
+  // Read the hit boxes from the last actual fit to the drawable.
+  struct Hud::Notebook {
+    Notebook (const render::Font& font,
+              const ActionWheel& wheel,
+              bool compact,
+              bool has_plate);
 
-    SlugMetrics metrics (*m_font);
+    std::weak_ptr<const ActionSheet> source;
+    int focus;
+    bool compact;
+    ui::Frame frame;
     ui::Rect plate {};
+    std::vector<ui::Rect> targets;
+    std::vector<HudBox> buttons;
+    std::vector<map_vec::ScreenPt> run;
+  };
+
+  void Hud::CloseNotebook::operator() (Notebook* page) const noexcept {
+    delete page;
+  }
+
+  Hud::Notebook::Notebook (const render::Font& font,
+                           const ActionWheel& wheel,
+                           bool small,
+                           bool has_plate)
+      : source (wheel.sheet ()), focus (wheel.index ()), compact (small),
+        targets (wheel.sheet ()->options.size ()), buttons (targets.size ()) {
+    const auto& sheet = *wheel.sheet ();
+    if (const auto sketch = sheet.preview (focus))
+      run.resize (sketch->line.points.size ());
+    std::vector<ButtonRow> rows;
+    rows.reserve (targets.size ());
+    for (int i = 0; i < int (targets.size ()); ++i)
+      rows.push_back ({ sheet.options[i].label,
+                        i == wheel.index (),
+                        targets[i],
+                        sheet.options[i].board.get () });
+    SlugMetrics metrics (font);
     const auto letter = sheet.letter.has_value ();
     const auto accent = letter ? rust : gold;
     const auto header = ui::column (
@@ -294,17 +300,13 @@ namespace moppe::game {
     const auto words = ui::text (sheet.copy, ui::fg (letter ? ink : cream));
     constexpr auto width = 34.8 * ch;
     const auto paint = [&] (const auto& message) {
-      const auto body =
-        ui::column ((compact ? .16 : .43) * ln,
-                    ui::row (.31 * ch,
-                             ui::grow_width (header),
-                             Plate { plate,
-                                     letter || sheet.plate.has_value () ||
-                                       post || sketch }),
-                    message,
-                    ui::text (sheet.detail, ui::fg (accent) | ui::faint),
-                    ui::space ({}, .03 * ln),
-                    ui::column (.153 * ln, std::move (buttons)));
+      const auto body = ui::column (
+        (compact ? .16 : .43) * ln,
+        ui::row (.31 * ch, ui::grow_width (header), Plate { plate, has_plate }),
+        message,
+        ui::text (sheet.detail, ui::fg (accent) | ui::faint),
+        ui::space ({}, .03 * ln),
+        ui::column (.153 * ln, std::move (rows)));
       const auto layout = ui::border (
         metal,
         ui::padding (
@@ -315,13 +317,49 @@ namespace moppe::game {
       const auto height = layout.measure (context, width).height.min;
       return ui::paint (layout, metrics, { width, height });
     };
-    const auto frame =
+    frame =
       sheet.reply.empty ()
         ? paint (words)
         : paint (ui::column (.28 * ln,
                              words,
                              ui::text ("YOUR REPLY", ui::fg (rust) | ui::faint),
                              ui::text (sheet.reply, ui::fg (ink))));
+  }
+
+  void Hud::draw_sheet (render::DrawList& dl,
+                        render::TextList& text,
+                        render::CurveList& curves,
+                        points_t w,
+                        points_t h,
+                        const ActionWheel& wheel) {
+    if (!m_font || !wheel.reading () || w <= points_t {} || h <= points_t {}) {
+      m_page.reset ();
+      return;
+    }
+    const auto& sheet = *wheel.sheet ();
+    const auto sketch = sheet.preview (wheel.index ());
+    const bool post =
+      !sheet.options.empty () && sheet.options.front ().board != nullptr;
+    const bool pack = sheet.form == ActionSheet::Form::pack;
+    const bool portrait = h > w;
+    // The portrait close-up puts the fingerpost at 67% of frame height.
+    // Leave the boards in view while paging through the routes. Reclaim
+    // empty copy lines before reducing the size of the type and tap areas.
+    const bool above_sign = portrait && !pack && (post || sketch);
+    const bool compact = above_sign && post;
+
+    const auto letter = sheet.letter.has_value ();
+    if (!m_page || wheel.sheet () != m_page->source.lock () ||
+        m_page->focus != wheel.index () || m_page->compact != compact)
+      m_page.reset (
+        new Notebook (*m_font,
+                      wheel,
+                      compact,
+                      letter || sheet.plate.has_value () || post || sketch));
+    const auto& frame = m_page->frame;
+    const auto& plate = m_page->plate;
+    const auto& targets = m_page->targets;
+    const auto width = frame.size.w;
     const auto height = frame.size.h;
     const auto available = (portrait ? .89f : pack ? .53f : .45f) * w;
     const auto room = (above_sign ? .54f : .871f) * h;
@@ -429,7 +467,7 @@ namespace moppe::game {
     } else if ((post || sketch) && !plate.empty ()) {
       const auto [l, t, r, b] = page.edges (plate);
       Compass { curves, .5f * (l + r), .5f * (t + b), (b - t) / 69.f }.trace (
-        sketch, letter);
+        sketch.get (), letter, m_page->run);
     } else if (sheet.plate && m_guide && !plate.empty ()) {
       const auto [l, t, r, b] = page.edges (plate);
       FieldGuide::draw (
@@ -437,7 +475,7 @@ namespace moppe::game {
     }
     for (int i = 0; i < int (targets.size ()); ++i) {
       auto bounds = page.edges (targets[i]);
-      m_buttons.push_back (bounds);
+      m_page->buttons[i] = bounds;
       if (const auto& board = sheet.options[i].board) {
         const auto [l, t, r, b] = bounds;
         Compass { curves, l + 19.5f * pt, .5f * (t + b), pt }.needle (
@@ -452,10 +490,11 @@ namespace moppe::game {
 
   ActionWheel::Hit
   Hud::sheet_hit (const ActionWheel& wheel, points_t x, points_t y) const {
-    if (!wheel.reading () || wheel.sheet () != m_page.lock ())
+    if (!m_page || !wheel.reading () ||
+        wheel.sheet () != m_page->source.lock ())
       return {};
-    for (int i = 0; i < int (m_buttons.size ()); ++i) {
-      const auto [l, t, r, b] = m_buttons[i];
+    for (int i = 0; i < int (m_page->buttons.size ()); ++i) {
+      const auto [l, t, r, b] = m_page->buttons[i];
       if (x >= l && x < r && y >= t && y < b)
         return { ActionWheel::Hit::option, i };
     }

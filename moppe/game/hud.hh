@@ -632,8 +632,12 @@ namespace moppe {
 
       std::unique_ptr<render::Font> m_font;
       render::TexturePtr m_guide;
-      std::weak_ptr<const ActionSheet> m_page;
-      std::vector<HudBox> m_buttons;
+      struct Notebook;
+      // Keep NXT's layout types in the notebook translation unit.
+      struct CloseNotebook {
+        void operator() (Notebook*) const noexcept;
+      };
+      std::unique_ptr<Notebook, CloseNotebook> m_page;
       render::GlyphSetPtr m_shapes;
       std::unique_ptr<Shape> m_shape;
 

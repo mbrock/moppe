@@ -1454,6 +1454,7 @@ namespace moppe {
     }
 
     void Hud::load (render::Renderer& renderer) {
+      m_page.reset ();
       m_guide = FieldGuide::print (renderer);
       try {
         m_font = render::Font::load (renderer, "fonts/Geomini-Regular.ttf");

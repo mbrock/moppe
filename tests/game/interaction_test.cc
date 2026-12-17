@@ -628,6 +628,51 @@ MOPPE_TEST (portrait_directions_leave_the_fingerpost_in_view) {
   }
 }
 
+MOPPE_TEST (notebook_taps_belong_to_the_last_painted_page) {
+  using namespace game;
+  test::RecordingRenderer renderer;
+  Hud hud;
+  hud.load (renderer);
+  auto page = std::make_shared<ActionSheet> ();
+  page->form = ActionSheet::Form::pack;
+  page->title = "In the pack";
+  page->options = { { WheelAction::pack, "Open" },
+                    { WheelAction::back, "Leave" } };
+  ActionWheel wheel;
+  wheel.offer (page);
+  render::DrawList dl;
+  render::TextList text;
+  render::CurveList curves;
+  const auto draw = [&] (points_t width, points_t height) {
+    dl.clear ();
+    text.clear ();
+    curves.clear ();
+    hud.draw_sheet (dl, text, curves, width, height, wheel);
+  };
+  const auto hit = [&] (points_t x, points_t y) {
+    return hud.sheet_hit (wheel, x, y);
+  };
+  draw (960.f * u::pt, 540.f * u::pt);
+  const auto x = 480.f * u::pt;
+  auto y = points_t {};
+  while (y < 540.f * u::pt && !hit (x, y))
+    y += 1.f * u::pt;
+  MOPPE_CHECK (hit (x, y) && hit (x, y).index == 0);
+  // A new fit to the same typeset page moves the hit boxes too.
+  draw (360.f * u::pt, 640.f * u::pt);
+  MOPPE_CHECK (!hit (x, y));
+  draw (960.f * u::pt, 540.f * u::pt);
+  MOPPE_CHECK (hit (x, y) && hit (x, y).index == 0);
+  // A new question with identical words must wait for its own paint.
+  wheel.offer (std::make_shared<ActionSheet> (*page));
+  MOPPE_CHECK (!hit (x, y));
+  std::weak_ptr<const ActionSheet> question = wheel.sheet ();
+  draw (960.f * u::pt, 540.f * u::pt);
+  MOPPE_CHECK (hit (x, y) && hit (x, y).index == 0);
+  wheel.close ();
+  MOPPE_CHECK (question.expired () && !hit (x, y));
+}
+
 MOPPE_TEST (the_navigator_and_the_open_board_agree_until_interrupted) {
   using namespace game;
   Interaction play;
