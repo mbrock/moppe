@@ -60,16 +60,27 @@ namespace boarding_checks {
   }
 }
 
-MOPPE_TEST (a_portrait_take_keeps_its_subject_width_on_a_phone) {
-  for (const degrees_t lens : { 9.f * u::deg, 10.6f * u::deg, 26.f * u::deg }) {
-    const auto wide = game::CaptureCameras::portrait_lens (
-      lens, (16.f / 9.f) * aspect_ratio[one]);
-    MOPPE_CHECK (wide == lens);
-    for (const float ratio : { .47f, 9.f / 16.f, .75f, 1.f, 1.16f }) {
-      const auto tall =
-        game::CaptureCameras::portrait_lens (lens, ratio * aspect_ratio[one]);
+MOPPE_TEST (a_capture_lens_keeps_its_subject_width_on_a_phone) {
+  using Lens = game::CaptureCameras::Lens;
+  for (const auto& lens : { Lens::portrait (9.f * u::deg, 1.67f * u::m),
+                            Lens::portrait (26.f * u::deg, 2.45f * u::m),
+                            Lens { 36.5f * u::deg, 1.08f * aspect_ratio[one] },
+                            Lens { 34.f * u::deg, .89f * aspect_ratio[one] },
+                            Lens { 75.f * u::deg } }) {
+    for (const aspect_ratio_t aspect : { .47f * aspect_ratio[one],
+                                         (9.f / 16.f) * aspect_ratio[one],
+                                         .75f * aspect_ratio[one],
+                                         1.f * aspect_ratio[one],
+                                         1.16f * aspect_ratio[one],
+                                         (16.f / 9.f) * aspect_ratio[one] }) {
+      const degrees_t view = lens.field_of_view (aspect);
+      if (aspect >= lens.min_aspect)
+        MOPPE_CHECK (view == lens.vertical);
+      const aspect_ratio_t width = std::max (aspect, lens.min_aspect);
       MOPPE_CHECK_NEAR (
-        libm::tan (tall / 2.f) * ratio, libm::tan (lens / 2.f) * 1.16f, 1e-5f);
+        libm::tan (view / 2.f) * aspect.numerical_value_in (one),
+        libm::tan (lens.vertical / 2.f) * width.numerical_value_in (one),
+        1e-5f);
     }
   }
 }

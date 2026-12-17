@@ -1371,7 +1371,8 @@ namespace moppe {
         .cinematic_elapsed = m_opening.elapsed (),
         .reveal_player = m_opening.reveal_player (),
         .capture_field_of_view =
-          !cinematic ? m_capture_camera.lens () : std::nullopt,
+          !cinematic ? m_capture_camera.lens (aspect * aspect_ratio[one])
+                     : std::nullopt,
         .sky = m_sky.sky (),
         .water = logic ().m_on_moon ? terrain::WaterView {}
                                     : generated_world ().water_view (),
@@ -1381,10 +1382,7 @@ namespace moppe {
            m_manual_fire_alarm),
       };
       if (const auto depth = m_capture_camera.portrait_distance ();
-          depth && !cinematic && input.capture_field_of_view &&
-          *input.capture_field_of_view <= 26.f * u::deg) {
-        input.capture_field_of_view = CaptureCameras::portrait_lens (
-          *input.capture_field_of_view, input.aspect);
+          depth && !cinematic && input.capture_field_of_view) {
         // The far blur starts at 1.85 times focus. Keep both the
         // projecting bill and the bag inside the sharp interval.
         input.override_depth_of_field = FrameDepthOfField {

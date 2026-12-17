@@ -16,8 +16,7 @@ namespace moppe::game {
     // Each places play's camera when it applies, in this order, so that
     // a later one wins where two do: lying in the hammock gives way to
     // the walk's side view, then the ride, boarding and wildlife cameras.
-    film_fov.reset ();
-    m_portrait_distance.reset ();
+    m_lens.reset ();
     rest (session, ground);
     walk_side (session, ground, interval);
     ride (session, ground, interval);
@@ -179,15 +178,14 @@ namespace moppe::game {
     camera.place_about (mid, at, at + along (gaze, 10.0f * u::m));
   }
 
-  degrees_t CaptureCameras::portrait_lens (degrees_t lens,
-                                           aspect_ratio_t aspect) {
+  degrees_t CaptureCameras::Lens::field_of_view (aspect_ratio_t aspect) const {
     // Reserve room on both sides for a turn, a transfer of weight or
     // the brim crossing the cheek. Change the angle once per layout,
     // never chase a moving joint or change the focus pull.
-    constexpr auto safe = 1.16f * aspect_ratio[one];
-    if (aspect >= safe)
-      return lens;
-    const auto width = libm::tan (.5f * lens) * safe.numerical_value_in (one);
+    if (aspect >= min_aspect)
+      return vertical;
+    const auto width =
+      libm::tan (.5f * vertical) * min_aspect.numerical_value_in (one);
     return 2.f * libm::atan2 (width,
                               std::max (.25f, aspect.numerical_value_in (one)));
   }
@@ -225,11 +223,13 @@ namespace moppe::game {
     if (view == "cast") {
       // Look past the casting shoulder, leaving room for the line
       // and the float in the same frame, including on a phone.
-      track (displacement (meters_t {}, 1.11f * u::m, meters_t {}) +
-               along (heading, .75f * u::m),
-             along (right, 1.96f * u::m) - along (heading, 3.51f * u::m) +
-               displacement (meters_t {}, .76f * u::m, meters_t {}));
-      film_fov = 36.5f * u::deg;
+      const auto eye = along (right, 1.96f * u::m) -
+                       along (heading, 2.76f * u::m) +
+                       displacement (meters_t {}, 1.87f * u::m, meters_t {});
+      const auto aim = along (heading, 1.77f * u::m) +
+                       displacement (meters_t {}, 1.16f * u::m, meters_t {});
+      session.camera ().place_about (walker.position (), eye, aim);
+      m_lens = Lens { 36.5f * u::deg, 1.08f * aspect_ratio[one] };
       return;
     }
     if (materials && !walker.swimming ()) {
@@ -243,8 +243,7 @@ namespace moppe::game {
                           along (right, .64f * u::m) +
                           displacement (meters_t {}, .10f * u::m, meters_t {});
         track (target, from);
-        m_portrait_distance = from.magnitude ();
-        film_fov = 10.6f * u::deg;
+        m_lens = Lens::portrait (10.6f * u::deg, from.magnitude ());
         return;
       }
       // One repeatable move past the cheek, bill, collar, sling and
@@ -267,9 +266,9 @@ namespace moppe::game {
         const auto bearing = unit_direction (
           normalized (direction_value (heading) +
                       .43f * direction_value (right) + Vec3 (0, .066f, 0)));
-        m_portrait_distance = (1.76f + 10.64f * pull) * u::m;
-        track (target, along (bearing, *m_portrait_distance));
-        film_fov = 11.f * u::deg;
+        const auto distance = (1.76f + 10.64f * pull) * u::m;
+        track (target, along (bearing, distance));
+        m_lens = Lens::portrait (11.f * u::deg, distance);
         return;
       }
       if (view == "tailoring") {
@@ -289,8 +288,7 @@ namespace moppe::game {
           along (out, (1.63f + .26f * rise) * u::m) +
           displacement (meters_t {}, (.094f + .23f * rise) * u::m, meters_t {});
         track (target, from);
-        m_portrait_distance = from.magnitude ();
-        film_fov = 9.0f * u::deg;
+        m_lens = Lens::portrait (9.0f * u::deg, from.magnitude ());
         return;
       }
       const bool pack = view == "pack";
@@ -309,8 +307,7 @@ namespace moppe::game {
         along (out, (1.79f + 2.00f * pull) * u::m) +
         displacement (meters_t {}, (.055f + .512f * lower) * u::m, meters_t {});
       track (target, from);
-      m_portrait_distance = from.magnitude ();
-      film_fov = 10.6f * u::deg;
+      m_lens = Lens::portrait (10.6f * u::deg, from.magnitude ());
       return;
     }
     if (close && !walker.swimming ()) {
@@ -325,8 +322,7 @@ namespace moppe::game {
       track (displacement (
                meters_t {}, (bust ? 1.382f : 1.635f) * u::m, meters_t {}),
              along (bearing, 2.45f * u::m));
-      m_portrait_distance = 2.45f * u::m;
-      film_fov = (bust ? 26.f : 10.6f) * u::deg;
+      m_lens = Lens::portrait ((bust ? 26.f : 10.6f) * u::deg, 2.45f * u::m);
       return;
     }
     if (study && !walker.swimming ()) {
@@ -344,7 +340,7 @@ namespace moppe::game {
       const auto lift = (view == "face" ? .105f : .22f) * u::m;
       track (target, offset + displacement (meters_t {}, lift, meters_t {}));
       if (view == "stance")
-        film_fov = 34.0f * u::deg;
+        m_lens = Lens { 34.0f * u::deg };
       return;
     }
     if (view == "blades") {
@@ -450,7 +446,7 @@ namespace moppe::game {
         const auto target = centre + along (up, .805f * u::m);
         const auto eye =
           centre + along (ahead, 2.71f * u::m) + along (up, 1.12f * u::m);
-        film_fov = 35.f * u::deg;
+        m_lens = Lens { 35.f * u::deg };
         session.camera ().place_about (body.position, eye, target);
       }
       return;
@@ -463,7 +459,8 @@ namespace moppe::game {
     const auto floor =
       ground.on_ground (plan (body.position + camera_shift (eye)));
     eye = camera_above (eye, y_of (floor) - y_of (body.position) + .42f * u::m);
-    film_fov = (cab ? 41.f : 34.f) * u::deg;
+    m_lens = Lens { (cab ? 41.f : 34.f) * u::deg,
+                    (cab ? 1.05f : .89f) * aspect_ratio[one] };
     session.camera ().place_about (body.position, eye, aim);
   }
 
@@ -477,7 +474,7 @@ namespace moppe::game {
     if (view == "helm" && driven_machine (session.logic ().m_doing)) {
       // Through play's own first-person camera, on any machine.
       session.logic ().m_cam_mode = CAM_HELMET;
-      film_fov = 75.0f * u::deg;
+      m_lens = Lens { 75.0f * u::deg };
       return;
     }
     const bool portrait = view == "detail" || view == "orbit";
@@ -563,7 +560,7 @@ namespace moppe::game {
                        displacement (meters_t {}, lift, meters_t {});
       session.camera ().place_about (base, eye, at);
       session.camera ().keep_above (ground.surface ());
-      film_fov = (two_wheeler ? 34.0f : 38.0f) * u::deg;
+      m_lens = Lens { (two_wheeler ? 34.0f : 38.0f) * u::deg };
       return;
     }
     if (sled && view == "drone") {
@@ -692,7 +689,7 @@ namespace moppe::game {
     session.camera ().place_about (base, eye, look);
     if (clear)
       session.camera ().keep_above (ground.surface ());
-    film_fov = fov;
+    m_lens = Lens { fov };
     return true;
   }
 }

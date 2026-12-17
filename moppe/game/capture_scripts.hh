@@ -56,7 +56,17 @@ namespace moppe::game {
   // hammock, each taking over play's following camera where it applies.
   class CaptureCameras {
   public:
-    static degrees_t portrait_lens (degrees_t lens, aspect_ratio_t aspect);
+    // Keep the focus pull and minimum horizontal coverage with the
+    // lens. Replacing the shot replaces all three together.
+    struct Lens {
+      degrees_t vertical;
+      aspect_ratio_t min_aspect {};
+      std::optional<meters_t> depth {};
+      degrees_t field_of_view (aspect_ratio_t aspect) const;
+      static Lens portrait (degrees_t fov, meters_t distance) {
+        return { fov, 1.16f * aspect_ratio[one], distance };
+      }
+    };
 
     // After the session's step: places play's camera where one of the
     // views applies.
@@ -73,12 +83,14 @@ namespace moppe::game {
     }
 
     // The lens a film camera asks for this step.
-    std::optional<degrees_t> lens () const {
-      return film_fov;
+    std::optional<degrees_t> lens (aspect_ratio_t aspect) const {
+      if (m_lens)
+        return m_lens->field_of_view (aspect);
+      return std::nullopt;
     }
 
     std::optional<meters_t> portrait_distance () const {
-      return m_portrait_distance;
+      return m_lens ? m_lens->depth : std::nullopt;
     }
 
   private:
@@ -159,8 +171,7 @@ namespace moppe::game {
     seconds_t film_time = 0.0f * u::s;
     TrackingPoint film_at, film_stand;
     direction_t film_heading;
-    std::optional<degrees_t> film_fov;
-    std::optional<meters_t> m_portrait_distance;
+    std::optional<Lens> m_lens;
   };
 
   // What a walk script stands in and moves.
