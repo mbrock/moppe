@@ -612,7 +612,8 @@ namespace moppe {
       bool target_present (const PointTarget&) const;
       bool interaction_present () const;
       void open_pack (bool pad);
-      void interrupt_sheet ();
+      void dismiss_wheel ();
+      bool keep_sheet (Interaction::Observation fact);
       void finish_interaction (bool accept, bool depart = false);
       bool can_point () const;
       void point_focus (FrameViewInput& input) const;

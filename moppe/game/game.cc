@@ -90,8 +90,7 @@ namespace moppe {
         return;
       close_phone ();
       close_terminal ();
-      m_interaction.withdraw ();
-      m_heads_up.wheel.close ();
+      dismiss_wheel ();
       m_heads_up.multiplayer_open = false;
       close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);
@@ -759,8 +758,7 @@ namespace moppe {
         return;
       }
       if (target && k == Key::I && !pad) {
-        m_interaction.withdraw ();
-        wheel.close ();
+        dismiss_wheel ();
         sync_pointer_capture ();
         return;
       }
@@ -1004,9 +1002,9 @@ namespace moppe {
       // Reading a sign from the saddle brakes the machine. The arrow
       // keys and stick browse the directions. WASD still rides away.
       if (down && !pad && m_heads_up.wheel.sheet () &&
-          logic ().m_doing != Doing::on_foot () &&
           (k == Key::W || k == Key::S || k == Key::A || k == Key::D))
-        interrupt_sheet ();
+        keep_sheet (Interaction::Controls {
+          .riding = logic ().m_doing != Doing::on_foot (), .manual = true });
       if (m_heads_up.wheel.open () && k != Key::Screenshot &&
           k != Key::Record) {
         if (down)
@@ -1500,8 +1498,7 @@ namespace moppe {
         return;
       m_opening.stop ();
       m_way_back.stop ();
-      m_interaction.withdraw ();
-      m_heads_up.wheel.close ();
+      dismiss_wheel ();
       m_heads_up.multiplayer_open = false;
       close_phone ();
       close_map_search ();
@@ -1608,7 +1605,7 @@ namespace moppe {
       m_way_back.stop ();
       session ().clear_controls ();
       m_live_input.clear ();
-      m_interaction.withdraw ();
+      dismiss_wheel ();
       m_scan = {};
       m_point = { .enabled = m_point.enabled,
                   .reel = m_point.reel,

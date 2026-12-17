@@ -7,13 +7,16 @@
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/runtime/process.hh>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 
-#include <moppe/runtime/process.hh>
+#include <nxtrt/game.hpp>
+#include <nxtrt/inbox.hpp>
 #include <nxtui/presentation.hpp>
 
 namespace moppe::game {
@@ -419,14 +422,22 @@ namespace moppe::game {
     return pack;
   }
 
-  // The field guide and the world share a game. The two questions have
-  // different lifetimes. Opening a page replaces the first. Losing the
-  // object interrupts whichever page is up, including a subpage.
+  // The conversation outlives each page, all the way to a second
+  // question painted on the trees. The world can interrupt any page.
   struct Interaction::Play {
-    enum Event { choose, depart, gone, settled, offer_ride, map_only };
+    enum Event {
+      choose,
+      depart,
+      observed,
+      gone,
+      settled,
+      offer_ride,
+      map_only
+    };
     struct Reply {
       Event event;
       int index = -1;
+      Observation fact = Presence { true };
       bool operator== (const Reply&) const = default;
       // A rule's event sets are masks over the events, whatever the row.
       friend constexpr Event event_kind (const Reply& r) {
@@ -440,7 +451,7 @@ namespace moppe::game {
     std::optional<Decision> decision;
     nxtui::presentation<ActionSheet, Reply> menu;
     nxtui::presentation<HammockTree, Reply> trees;
-    nxtui::presentation<Subject, Reply> presence;
+    nxtrt::inbox<Reply> world;
     runtime::Process process;
 
     Play (Subject what, Pack held)
@@ -449,10 +460,38 @@ namespace moppe::game {
       process.pump ();
     }
 
+    Status send (Reply reply) {
+      if (!world.try_send (reply))
+        throw std::logic_error ("Unconsumed interaction observation");
+      return process.pump () ? Status::open : Status::withdrawn;
+    }
+
     Thread watch () {
-      auto lease = presence.present (subject);
-      co_yield Point { .wait = nxtrt::kinds (settled),
-                       .exec = lease.accept () };
+      for (;;) {
+        const auto reply =
+          co_yield Point { .wait = nxtrt::kinds (settled, gone),
+                           .input = &world };
+        if (reply.event != observed)
+          co_return;
+      }
+    }
+
+    // Losing the subject and taking the bars are independent reasons
+    // to leave. Either invalidates both kinds of answer for this turn.
+    template <class Fact>
+    static Thread leave_if (bool (*leave) (Fact)) {
+      for (;;) {
+        const auto reply =
+          co_yield Point { .wait = nxtrt::kinds (observed, settled, gone) };
+        if (reply.event != observed)
+          co_return;
+        const auto* fact = std::get_if<Fact> (&reply.fact);
+        if (fact && leave (*fact)) {
+          co_yield Point { .post = { Reply { gone } },
+                           .halt = nxtrt::kinds (choose, depart) };
+          co_return;
+        }
+      }
     }
 
     // The board stays live through the election. Its preview identifies
@@ -606,8 +645,8 @@ namespace moppe::game {
       Letter selection = Letter::cork;
       while (!sign || (guide && !guide->ways.empty ())) {
         if (choose_tree) {
-          // The dial has retired. The same presence lease still owns
-          // the choice in the clearing, including its interruption.
+          // The dial has retired. The same rules still guard the
+          // choice in the clearing.
           auto question = trees.present (std::move (*tree));
           const auto reply = co_yield Point { .wait = nxtrt::kinds (gone),
                                               .exec = question.accept () };
@@ -902,6 +941,9 @@ namespace moppe::game {
     nxtrt::task<void> run () {
       nxtrt::game<Reply> game;
       game.add (watch (), 1);
+      game.add (leave_if<Presence> ([] (Presence p) { return !p.present; }));
+      game.add (
+        leave_if<Controls> ([] (Controls c) { return c.riding && c.manual; }));
       if (std::holds_alternative<Signpost> (subject))
         game.add (roads_only ());
       if (const auto* room = std::get_if<SaunaOffer> (&subject))
@@ -925,6 +967,20 @@ namespace moppe::game {
 
   TreeChoice Interaction::trees () const {
     return m_play ? m_play->trees.current () : nullptr;
+  }
+
+  Interaction::Status Interaction::observe (const Sheet& seen,
+                                            Observation fact) {
+    if (!seen || seen != current ())
+      return Status::stale;
+    return m_play->send ({ .event = Play::observed, .fact = fact });
+  }
+
+  Interaction::Status Interaction::observe (const TreeChoice& seen,
+                                            Presence sighting) {
+    if (!seen || seen != trees ())
+      return Status::stale;
+    return m_play->send ({ .event = Play::observed, .fact = sighting });
   }
 
   bool Interaction::tie (const TreeChoice& seen, int index) {
@@ -954,9 +1010,8 @@ namespace moppe::game {
   }
 
   void Interaction::withdraw () {
-    if (m_play &&
-        m_play->presence.answer (m_play->presence.current (), { Play::gone }))
-      m_play->process.pump ();
+    if (current () || trees ())
+      m_play->send ({ Play::gone });
   }
 
   std::optional<Decision> Interaction::outcome () const {

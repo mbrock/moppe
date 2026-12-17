@@ -495,7 +495,8 @@ MOPPE_TEST (the_second_tree_is_a_live_question_owned_by_the_first) {
   MOPPE_CHECK (first->id == 17 && first->partners.size () == 2);
   MOPPE_CHECK (!play.answer (dial, 0));
   MOPPE_CHECK (!play.tie (first, -1) && !play.tie (first, 2));
-  play.withdraw ();
+  MOPPE_CHECK (play.observe (first, { false }) ==
+               Interaction::Status::withdrawn);
   MOPPE_CHECK (!play.trees () && play.outcome ()->kind == Decision::cancel);
   MOPPE_CHECK (!play.tie (first, 0));
 
@@ -506,6 +507,8 @@ MOPPE_TEST (the_second_tree_is_a_live_question_owned_by_the_first) {
   MOPPE_CHECK (play.answer (play.current (), 0));
   const auto next = play.trees ();
   MOPPE_CHECK (next && !play.tie (first, 1));
+  MOPPE_CHECK (play.observe (first, { false }) == Interaction::Status::stale);
+  MOPPE_CHECK (play.observe (next, { true }) == Interaction::Status::open);
   MOPPE_CHECK (play.tie (next, 1));
   MOPPE_CHECK (!play.trees () && !play.tie (next, 0));
   MOPPE_CHECK (play.outcome ()->kind == Decision::hang);
@@ -665,6 +668,58 @@ MOPPE_TEST (the_navigator_and_the_open_board_agree_until_interrupted) {
       MOPPE_CHECK (play.outcome ()->kind == expected);
       MOPPE_CHECK (play.outcome ()->route == way);
     }
+}
+
+MOPPE_TEST (only_the_live_page_can_lose_its_subject_or_the_bars) {
+  using namespace game;
+  using Status = Interaction::Status;
+  using Controls = Interaction::Controls;
+  using Presence = Interaction::Presence;
+  Interaction play;
+  auto way = std::make_shared<PostedRoute> ();
+  way->name = "Ulvfors";
+  way->line.points = { plan_position (0, 0), plan_position (10, 0) };
+  way->sections.emplace_back (
+    terrain::WayTier::Highway, false, false, false, true);
+  auto guide = std::make_shared<Directions> ();
+  guide->riding = true;
+  guide->ways = { way };
+  const Signpost sign { 7, guide };
+  const Controls drive { .riding = true, .manual = true };
+  for (const Interaction::Observation lost :
+       { Interaction::Observation (drive),
+         Interaction::Observation (Presence { false }) }) {
+    play.show (sign);
+    const auto board = play.current ();
+    MOPPE_CHECK (play.observe (board, Presence { true }) == Status::open);
+    MOPPE_CHECK (play.observe (board, Controls { true, false }) ==
+                 Status::open);
+    MOPPE_CHECK (play.answer (board, 0));
+    const auto page = play.current ();
+    MOPPE_CHECK (play.observe (board, lost) == Status::stale);
+    MOPPE_CHECK (play.current () == page && !play.outcome ());
+    MOPPE_CHECK (play.observe (page, lost) == Status::withdrawn);
+    MOPPE_CHECK (!play.current () && !play.depart (page, 0));
+    MOPPE_CHECK (play.outcome ()->kind == Decision::cancel);
+
+    // Reversing the callbacks leaves the committed ride alone.
+    play.show (sign);
+    const auto replacement = play.current ();
+    MOPPE_CHECK (play.observe (page, lost) == Status::stale);
+    MOPPE_CHECK (play.depart (replacement, 0));
+    MOPPE_CHECK (play.observe (replacement, lost) == Status::stale);
+    MOPPE_CHECK (play.outcome ()->kind == Decision::ride);
+    MOPPE_CHECK (play.outcome ()->route == way);
+  }
+
+  // On foot the same keys browse. A new sighting can still end the page.
+  guide->riding = false;
+  play.show (sign);
+  const auto page = play.current ();
+  MOPPE_CHECK (play.observe (page, Controls { false, true }) == Status::open);
+  MOPPE_CHECK (play.current () == page && !play.outcome ());
+  MOPPE_CHECK (play.observe (page, Presence { false }) == Status::withdrawn);
+  MOPPE_CHECK (!play.answer (page, 0));
 }
 
 MOPPE_TEST (fingerpost_offers_only_an_unbroken_road_to_the_rider) {

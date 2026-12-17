@@ -116,17 +116,17 @@ namespace moppe::game {
   }
 
   void MoppeGame::tick_wheel (seconds_t dt) {
-    if (m_heads_up.wheel.open ()) {
-      const auto& wheel = m_heads_up.wheel;
-      if (wheel.sheet () && !interaction_present ())
-        interrupt_sheet ();
-      else if (wheel.page () == ActionWheel::gear &&
-               winter_gear (session (), world_ground ()) !=
-                 wheel.action (0).kind)
-        finish_wheel ();
-      else
-        m_heads_up.wheel.tick (dt);
-    }
+    auto& wheel = m_heads_up.wheel;
+    if (!wheel.open ())
+      return;
+    if (wheel.sheet () &&
+        !keep_sheet (Interaction::Presence { interaction_present () }))
+      return;
+    if (wheel.page () == ActionWheel::gear &&
+        winter_gear (session (), world_ground ()) != wheel.action (0).kind)
+      finish_wheel ();
+    else
+      wheel.tick (dt);
   }
 
   void MoppeGame::tick_simulation (seconds_t dt) {

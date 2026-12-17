@@ -860,13 +860,22 @@ namespace moppe::game {
     return false;
   }
 
-  // Losing the subject and driving away both interrupt the current page.
-  // Unlike an answer, neither consumes the rider's controls.
-  void MoppeGame::interrupt_sheet () {
+  // A different overlay can take the wheel without changing the route.
+  void MoppeGame::dismiss_wheel () {
     m_interaction.withdraw ();
     m_heads_up.wheel.close ();
-    m_point.cancel_route ();
-    sync_pointer_capture ();
+  }
+
+  bool MoppeGame::keep_sheet (Interaction::Observation fact) {
+    auto& wheel = m_heads_up.wheel;
+    const auto status = m_interaction.observe (wheel.sheet (), fact);
+    if (status == Interaction::Status::withdrawn) {
+      // The gesture that interrupted reading still belongs to the rider.
+      wheel.close ();
+      m_point.cancel_route ();
+      sync_pointer_capture ();
+    }
+    return status == Interaction::Status::open;
   }
 
   void MoppeGame::finish_interaction (bool accept, bool depart) {
@@ -874,24 +883,33 @@ namespace moppe::game {
     auto& p = m_point;
     const bool pad = wheel.controller ();
     const auto trees = m_interaction.trees ();
-    if (!interaction_present ()) {
-      if (wheel.sheet ())
-        return interrupt_sheet ();
-      m_interaction.withdraw ();
-    } else if (trees) {
-      if (!accept)
-        m_interaction.withdraw ();
-      else if (!p.view || !m_interaction.tie (
-                            trees,
-                            pointing_detail::pointed_partner (
-                              { *p.view, *m_renderer }, p.x, p.y, *trees)))
+    const Interaction::Presence sighting { interaction_present () };
+    if (trees) {
+      const auto status = m_interaction.observe (trees, sighting);
+      if (status == Interaction::Status::stale)
         return;
-    } else if (depart) {
-      if (!m_interaction.depart (wheel.sheet (), wheel.index ()))
+      if (status == Interaction::Status::open) {
+        if (!accept)
+          m_interaction.withdraw ();
+        else {
+          if (!p.view)
+            return;
+          const auto index = pointing_detail::pointed_partner (
+            { *p.view, *m_renderer }, p.x, p.y, *trees);
+          if (!m_interaction.tie (trees, index))
+            return;
+        }
+      }
+    } else {
+      if (!keep_sheet (sighting))
         return;
-    } else if (!m_interaction.answer (
-                 wheel.sheet (), accept ? wheel.index () : wheel.count () - 1))
-      return;
+      const int index = accept || depart ? wheel.index () : wheel.count () - 1;
+      const bool answered = depart
+                              ? m_interaction.depart (wheel.sheet (), index)
+                              : m_interaction.answer (wheel.sheet (), index);
+      if (!answered)
+        return;
+    }
     if (const auto sheet = m_interaction.current ()) {
       wheel.offer (sheet, pad);
       return;
@@ -1304,8 +1322,8 @@ namespace moppe::game {
     const bool foot = logic ().m_doing == Doing::on_foot ();
     const bool manual = SteeringState::manual_control (input, foot);
     // A rider taking over must also release the sign's brake this tick.
-    if (!foot && manual && wheel.sheet ())
-      interrupt_sheet ();
+    if (wheel.sheet ())
+      keep_sheet (Interaction::Controls { .riding = !foot, .manual = manual });
     const bool examining = wheel.sheet () && p.target.has_value ();
     const auto ease = p.shoulder.magnitude () > meters_t {} ? .68f : 1.f;
     p.focusing = std::clamp (p.focusing + ease * (examining ? dt : -1.32f * dt),
@@ -1335,8 +1353,9 @@ namespace moppe::game {
         p.fast = false;
         p.last_click = -1.f * u::s;
       }
-    } else if (m_interaction.trees () && !interaction_present ())
-      m_interaction.withdraw ();
+    } else if (const auto trees = m_interaction.trees ())
+      m_interaction.observe (trees,
+                             Interaction::Presence { interaction_present () });
     if (p.from_dial) {
       const auto& camp = logic ().m_camp;
       const auto now = logic ().m_total_time;

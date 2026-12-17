@@ -129,6 +129,21 @@ namespace moppe::game {
     // The second question can be painted directly on the trees.
     TreeChoice trees () const;
     bool tie (const TreeChoice& seen, int index);
+    // A sighting and a control callback can arrive in either order.
+    // Each concerns only the question visible to that caller.
+    struct Presence {
+      bool present;
+      bool operator== (const Presence&) const = default;
+    };
+    struct Controls {
+      bool riding, manual;
+      bool operator== (const Controls&) const = default;
+    };
+    using Observation = std::variant<Presence, Controls>;
+    enum class Status { stale, open, withdrawn };
+    Status observe (const Sheet& seen, Observation fact);
+    Status observe (const TreeChoice& seen, Presence sighting);
+
     // A withdrawn or already answered question rejects a stale tap.
     bool answer (const Sheet& seen, int index);
     // The navigator can act directly on a visible board.

@@ -480,8 +480,7 @@ namespace moppe {
       if (!m_ready)
         return;
       close_phone ();
-      m_interaction.withdraw ();
-      m_heads_up.wheel.close ();
+      dismiss_wheel ();
       m_heads_up.multiplayer_open = false;
       close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);
