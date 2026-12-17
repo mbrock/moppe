@@ -113,6 +113,14 @@ between beats starting at zero; its arguments are x, first baseline, size,
 colour and optional second colour. `text(label, x, y, size, colour, align)`
 draws individual labels in Geomini. Keep important marks clear of the edges.
 
+For a C++ demo, take `trace` alongside `render` in `draw`. Calling
+`trace([x, y, z, w])` runs the simulation synchronously without drawing.
+It returns a flat `Float32Array` snapshot of the exact vec4 rows sent to
+the shader. Keep it across frames for fixed inputs. Check the demo’s `.cc`
+for units, timing and headers. For example, `suspension` and `skates` put
+a header before 121 samples, so tick `i` starts at `4 * (i + 1)` for
+`i` from 0 through 120. `mover` instead returns just the requested instant.
+
 Run `make wiki` and serve the reader on port 8080 as above. With ffmpeg
 and [Playwright Firefox](web.md) on `NODE_PATH`, export the same frames
 for phones without WebGPU. Omit `xvfb-run -a` on a desktop with a display.

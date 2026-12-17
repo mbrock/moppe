@@ -43,8 +43,16 @@ function demo(module, name) {
     ['string', 'string', 'number', 'number'],
     [name, '#source', gpu.width, gpu.height]);
   if (view < 0) throw new Error(`Unknown demo: ${name}`);
+  function trace(controls) {
+    if (controls.length !== 4) throw new Error('Expected four demo lanes');
+    const bytes = new Uint8Array(new Float32Array(controls).buffer);
+    const rows = module.ccall('wiki_trace', 'number', ['number', 'array'], [view, bytes]);
+    if (rows < 0) throw new Error(`${name} has no simulation`);
+    const start = module._wiki_trace_data(view) / Float32Array.BYTES_PER_ELEMENT;
+    return module.HEAPF32.slice(start, start + rows * 4);
+  }
   let previous;
-  return (...panels) => {
+  function render(...panels) {
     const values = new Float32Array(panels.flat());
     if (values.length !== previous?.length || !values.every((v, i) => v === previous[i])) {
       const ok = module.ccall('wiki_draw', 'number', ['number', 'array', 'number'],
@@ -54,7 +62,8 @@ function demo(module, name) {
       previous = values;
     }
     return image;
-  };
+  }
+  return {render, trace};
 }
 
 async function start() {
@@ -65,7 +74,7 @@ async function start() {
   const module = await createWiki({preinitializedWebGPUDevice: device});
   const {duration, beats, draw} = await import(`./reels/${topic}.js`);
   canvas.textContent = beats.map(([, a, b]) => `${a} ${b}`).join(' ');
-  const render = demo(module, topic);
+  const {render, trace} = demo(module, topic);
   await Promise.all(['bold 60px Geomini', '24px Geomini'].map(f => document.fonts.load(f)));
   const ctx = canvas.getContext('2d', {alpha: false});
   ctx.scale(2, 2);
@@ -97,7 +106,7 @@ async function start() {
     seek.value = time;
     clock.value = `${Math.floor(time)} / ${duration} s`;
     ctx.save();
-    draw(ctx, time, {render, text, ease, caption});
+    draw(ctx, time, {render, trace, text, ease, caption});
     ctx.restore();
   }
   show(0);

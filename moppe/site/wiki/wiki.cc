@@ -52,6 +52,21 @@ wiki_start (const char* name, const char* canvas, int width, int height) {
   return -1;
 }
 
+// The next trace or draw on this view reuses the rows. Copy them before then.
+extern "C" EMSCRIPTEN_KEEPALIVE int wiki_trace (int index,
+                                                const site::Lanes* controls) {
+  auto& view = views[index];
+  if (!view.simulate)
+    return -1;
+  view.samples.clear ();
+  view.simulate (*controls, view.samples);
+  return int (view.samples.size ());
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE const site::Lanes* wiki_trace_data (int index) {
+  return views[index].samples.data ();
+}
+
 // One vec4 per viewport, passed as bytes from a Float32Array.
 extern "C" EMSCRIPTEN_KEEPALIVE bool
 wiki_draw (int index, const site::Lanes* controls, int count) {
@@ -68,11 +83,8 @@ wiki_draw (int index, const site::Lanes* controls, int count) {
   for (int i = 0; i < count; ++i) {
     device.set_viewport (i * width, 0, width, device.surface_height ());
     device.set_uniforms (0, controls[i]);
-    if (view.simulate) {
-      view.samples.clear ();
-      view.simulate (controls[i], view.samples);
+    if (wiki_trace (index, &controls[i]) >= 0)
       device.set_buffer (1, device.upload<site::Lanes> (view.samples));
-    }
     device.draw (3);
   }
   device.end_render_pass ();

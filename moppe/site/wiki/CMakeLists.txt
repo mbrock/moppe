@@ -45,6 +45,6 @@ set_source_files_properties(wiki.cc PROPERTIES OBJECT_DEPENDS "${outputs}"
 target_include_directories(wiki PRIVATE ${PROJECT_SOURCE_DIR} ${dir})
 target_compile_options(wiki PRIVATE --use-port=emdawnwebgpu)
 target_link_options(wiki PRIVATE --use-port=emdawnwebgpu -sENVIRONMENT=web
-  -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORTED_RUNTIME_METHODS=ccall
+  -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORTED_RUNTIME_METHODS=ccall,HEAPF32
   -sALLOW_MEMORY_GROWTH=1 -g0)
 set_target_properties(wiki PROPERTIES SUFFIX .mjs RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
