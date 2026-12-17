@@ -110,6 +110,14 @@ def render(doc, group):
         table.wrap(soup.new_tag('div', attrs={'class': 'table'}))
 
     title = soup.h1.get_text() if soup.h1 else doc.stem.replace('-', ' ')
+    if group == 'wiki' and doc.stem in reels:
+        watch = soup.new_tag('a', href=f'../reels/{doc.stem}.html')
+        watch.string = '▶ Watch the reel'
+        soup.h1.insert_after(watch)
+        write(Path(f'reels/{doc.stem}.html'), title + ' · Moppe',
+              reel.replace('@topic', doc.stem).replace('@name', escape(title)), 'reel')
+        groups['reels'].append(
+            f'<a href="reels/{doc.stem}.html">{escape(title)}<small>▶ Watch</small></a>')
     library = relpath('library.html', doc.parent)
     contents = ''.join(toc)
     body = f'''<main class="reader wrap">
@@ -134,13 +142,23 @@ for gallery in (out / 'docs/landscapes/index.html', out / 'docs/light/index.html
 for name in ('site.css', 'site.js', 'demo.js', 'trailer.mp4'):
     shutil.copy(source / name, out)
 
+reel = (source / 'reel.html').read_text()
+reels = set()
+(out / 'reels').mkdir(exist_ok=True)
+for path in files:
+    if path.parent == Path('moppe/site/pages/reels'):
+        shutil.copy(path, out / 'reels')
+        if path.suffix == '.js':
+            reels.add(path.stem)
+shutil.copy(source / 'reel.js', out)
+
 groups = defaultdict(list)
 for doc in sorted(docs):
     if not doc.is_symlink():
         group = doc.parts[0] if doc.parent != Path('.') else 'project'
         groups[group].append(render(doc, group))
 
-order = ['wiki', 'docs', 'ideas', 'research', 'project']
+order = ['wiki', 'reels', 'docs', 'ideas', 'research', 'project']
 order += sorted(groups.keys() - set(order))
 links = ''.join(f'<a href="#{g}">{g}</a>' for g in order)
 sections = ''.join(f'<section id="{g}"><h2>{g}</h2>{"".join(groups[g])}</section>'

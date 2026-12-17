@@ -192,6 +192,29 @@ small { display: block; font-size: 16px; color: #58675d; font-weight: normal }
   #download .features small { font-size: 15px; margin-left: auto }
 }
 
+.reel {
+  background: #101715;
+  color: var(--paper);
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+}
+.reel header, .reel footer { display: none }
+.reel main { width: min(100vw, (100svh - 108px) * 9 / 16) }
+.reel nav, .transport {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  height: 54px;
+  font-size: min(17px, 4.6vw, 2.5svh);
+}
+.screen { position: relative; background: #070b0a }
+.screen p { position: absolute; inset: 40% 10% auto; text-align: center }
+.screen canvas, .screen video { width: 100%; display: block; aspect-ratio: 9/16 }
+.transport button { padding: 0; text-align: left; width: 4em; height: 100% }
+.transport input { flex: 1; min-width: 0; accent-color: var(--sun); height: 40px }
+.transport output { width: 6em; text-align: right }
 .library, .reader { margin-top: 60px; overflow-wrap: anywhere }
 .library { max-width: 1040px }
 .library input { width: 100%; border-bottom: 2px solid; padding: .6em 0; margin: 1em 0; font-size: 24px }

@@ -73,6 +73,64 @@ Only pages with a demo load [the host](../moppe/site/pages/demo.js). One
 WASM module uses [NHAL](../moppe/site/wiki/wiki.cc) to draw on demand,
 without booting SDL or downloading the game.
 
+## Make a portrait reel
+
+Pick one change the reader can see. [Afterlight](../moppe/site/pages/reels/afterlight.js)
+removes the sun disc, then lifts two colours straight from the sky.
+[Tone mapping](../moppe/site/pages/reels/tonemapping.js) measures the shader’s
+grey patches and wipes between two treatments of the same light. Give the
+viewer time to notice the difference before naming it. Aim for about 20
+seconds, two short lines at a time, readable with the sound off.
+
+Add `moppe/site/pages/reels/<name>.js` with the same stem as the wiki
+article and demo. Stage it and rebuild the reader. This adds the page at
+`reels/<name>.html`, the library entry and the link from the experiment.
+No registry or article edits. Here is a complete short example for a
+two-panel demo with exposure on x and a switch on y:
+
+```js
+export const duration = 6;
+export const beats = [[0, 'Same light.', 'Two cameras.'],
+                      [3, 'Watch', 'the sun.']];
+
+export function draw(ctx, t, {render, ease, caption}) {
+  const ev = -3 + 3 * ease(1, 5);
+  const image = render([ev, 0, 0, 0], [ev, 1, 0, 0]);
+  for (const i of [0, 1]) {
+    ctx.drawImage(image, i * 1080, 120, 1080, 960, 0, i * 480, 540, 480);
+  }
+  caption(32, 70, 46, '#172e24');
+}
+```
+
+The [player](../moppe/site/pages/reel.js) supplies a 540 × 960 drawing
+space at 2× resolution. Paint the whole frame from `t` in seconds, even
+when seeking backwards. `ease(start, end)` moves smoothly from 0 to 1.
+`render` takes one or two arrays of four demo lanes (x, y, z, w) and
+returns a reusable 2160 × 1080 canvas. Crop it, annotate it, or sample
+its pixels. Leave the simulation and shading to the demo. `caption` fades
+between beats starting at zero; its arguments are x, first baseline, size,
+colour and optional second colour. `text(label, x, y, size, colour, align)`
+draws individual labels in Geomini. Keep important marks clear of the edges.
+
+Run `make wiki` and serve the reader on port 8080 as above. With ffmpeg
+and [Playwright Firefox](web.md) on `NODE_PATH`, export the same frames
+for phones without WebGPU. Omit `xvfb-run -a` on a desktop with a display.
+
+```sh
+name=afterlight
+out=moppe/site/pages/reels/$name.mp4
+xvfb-run -a node tools/record-wiki.cjs "$name" "$out"
+git add "$out"
+build-web/reader/bin/python moppe/site/pages/build.py
+tools/units-report --check
+```
+
+The recorder steps Firefox at 30 frames per second of reel time, however
+slowly the GPU draws. Scrub through the live page on a narrow viewport,
+play the MP4 and check the comparison against the article. Refresh the
+MP4 whenever the choreography or underlying demo changes.
+
 ## Drive a demo from C++
 
 [A camera on two clocks](../wiki/smoothing.md) runs the game's smoothing
