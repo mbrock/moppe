@@ -299,7 +299,14 @@ namespace moppe::game {
       rig.ahead = *orbit;
       const auto zoom = orbit_zoom.numerical_value_in (one);
       rig.distance = (walking ? 6.2f * u::m : 8.5f * u::m) * zoom;
-      rig.elevation = ((walking ? 33.f : 27.f) + (zoom - 1.f) * 17.f) * u::deg;
+      // Keep the close approach. As the boom extends, bring the horizon
+      // inside the top of the 64-degree view, with more road for riders.
+      const auto normal = (walking ? 33.f : 27.f) * u::deg;
+      const auto wide = (walking ? 26.f : 22.f) * u::deg;
+      const auto pullback =
+        band (1.f * scale_factor[one], max_orbit_zoom, orbit_zoom);
+      rig.elevation = zoom < 1.f ? normal + (zoom - 1.f) * 17.f * u::deg
+                                 : lerp (normal, wide, pullback);
       if (!walking)
         rig.elevation -= orbit_lower;
       const auto body = rig.pivot;

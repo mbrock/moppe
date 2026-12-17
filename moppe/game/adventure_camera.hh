@@ -7,6 +7,8 @@
 #include <optional>
 
 namespace moppe::game {
+  inline constexpr auto max_orbit_zoom = 2.4f * scale_factor[one];
+
   // Point play sends intent before the step. The camera reads the actor
   // after the step, so neither a route nor an input event has to outlive it.
   struct AdventureIntent {

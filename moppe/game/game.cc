@@ -259,7 +259,7 @@ namespace moppe {
         m_point.idle = {};
         m_point.zoom = std::clamp (m_point.zoom * std::exp (-.13f * ticks),
                                    .66f * scale_factor[one],
-                                   2.4f * scale_factor[one]);
+                                   max_orbit_zoom);
         return;
       }
       if (m_ready && m_heads_up.map.open () && m_renderer) {
