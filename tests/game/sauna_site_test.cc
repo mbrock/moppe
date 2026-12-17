@@ -27,9 +27,10 @@ namespace {
     position_t camp = position (Vec3 (256, 56.4f, 220));
     PlacesPlan places { .period = land.period };
     terrain::SiteEarthworks works { land.period };
+    SaunaTrail trail;
 
     std::optional<SaunaSite> build () {
-      return plan_sauna (land, places, works, camp);
+      return plan_sauna (land, places, works, camp, trail);
     }
   };
 }
@@ -42,6 +43,10 @@ MOPPE_TEST (sauna_faces_the_shore_and_grades_the_dry_end_only) {
   MOPPE_CHECK (s && s->waterside && again);
   MOPPE_CHECK (s->at == again->at && s->forward == again->forward &&
                s->landing == again->landing);
+  MOPPE_CHECK (beach.trail.points == replay.trail.points);
+  MOPPE_CHECK (beach.trail.points.front () == plan (beach.camp));
+  MOPPE_CHECK (
+    s->floor (beach.trail.points.back (), beach.land.period).has_value ());
   MOPPE_CHECK (s->landing >= landing_step && s->landing <= 4 * landing_step);
   MOPPE_CHECK (length (plan (s->at) - plan (beach.camp)) < 100.f * u::m);
   const auto tip =
@@ -58,6 +63,103 @@ MOPPE_TEST (sauna_faces_the_shore_and_grades_the_dry_end_only) {
   beach.places.index_footprints ();
   MOPPE_CHECK (cleared (beach.places, s->at));
   MOPPE_CHECK (cleared (beach.places, tip));
+}
+
+MOPPE_TEST (the_sauna_path_skirts_the_yard_and_clears_the_walk) {
+  SaunaBeach beach;
+  const auto yard = position (Vec3 (256, 53, 256));
+  beach.places.clearings.push_back ({ yard, 17.f * u::m });
+  const auto hut = beach.build ();
+  MOPPE_CHECK (hut && hut->waterside);
+  const auto& path = beach.trail.points;
+  beach.places.index_footprints ();
+  meters_t walked {};
+  for (std::size_t i = 1; i < path.size (); ++i) {
+    const auto delta = path[i] - path[i - 1];
+    walked += length (delta);
+    for (int j = 0; j <= 100; ++j) {
+      const auto p = path[i - 1] + delta * (j / 100.f);
+      MOPPE_CHECK (length (plan (yard) - p) > 13.f * u::m);
+      MOPPE_CHECK (cleared (beach.places, at_height (p, {})));
+      const auto height = beach.works.ground (p, beach.land.ground (p));
+      MOPPE_CHECK (height >= beach.land.water (p));
+    }
+  }
+  MOPPE_CHECK (walked == beach.trail.distance && walked < 165.f * u::m);
+}
+
+MOPPE_TEST (sauna_path_can_cross_the_apron_of_an_enclosed_yard) {
+  SaunaBeach beach;
+  for (int i = -1; i <= 1; ++i)
+    for (int j = -1; j <= 1; ++j) {
+      if (!i && !j)
+        continue;
+      const auto p = plan (beach.camp) +
+                     plan_displacement (10.f * i * u::m, 10.f * j * u::m);
+      beach.places.clearings.push_back ({ .centre = at_height (p, {}),
+                                          .radius = 7.f * u::m,
+                                          .open_ground = !i && j > 0 });
+    }
+  MOPPE_CHECK (beach.build ().has_value ());
+  MOPPE_CHECK (z_of (beach.trail.points[1]) > z_of (beach.camp));
+}
+
+MOPPE_TEST (sauna_post_stands_clear_of_the_road_and_the_waters_edge) {
+  SaunaBeach beach;
+  const auto p = plan (beach.camp);
+  beach.trail.points = { p, p + plan_displacement (10.f * u::m, {}) };
+  const auto sea = beach.land.sea_level;
+  terrain::RoadNetwork network;
+  network.roads.push_back ({
+    .points = { plan_position (236.f * u::m, 220.f * u::m),
+                plan_position (276.f * u::m, 220.f * u::m) },
+    .heights = { sea, sea },
+    .tier = terrain::WayTier::Highway,
+  });
+  const terrain::RoadSurface pavement (network, beach.land.period);
+  beach.land.roads = &pavement;
+  beach.land.water = [sea, p] (plan_position_t q) {
+    return x_of (q) > x_of (p) ? sea + 8.f * u::m : sea;
+  };
+  beach.trail.place_post (beach.land, plan_unit_direction (Vec2 (0, 1)));
+  const auto post = beach.trail.post;
+  const auto road = pavement.nearest (post);
+  MOPPE_CHECK (!road.found ||
+               abs (road.across) > road.half_width + road.shoulder);
+  MOPPE_CHECK (x_of (post) + 1.4f * u::m < x_of (p));
+}
+
+MOPPE_TEST (sauna_trail_starts_on_dry_land_beside_a_flooded_spawn) {
+  SaunaBeach beach;
+  const auto pool = plan (beach.camp);
+  const auto sea = beach.land.sea_level;
+  beach.land.water = [sea, pool] (plan_position_t p) {
+    return length (p - pool) < 3.f * u::m ? sea + 7.f * u::m : sea;
+  };
+  MOPPE_CHECK (beach.build ().has_value ());
+  const auto start = beach.trail.points.front ();
+  MOPPE_CHECK (beach.land.water (start) < beach.land.ground (start));
+  MOPPE_CHECK (length (start - pool) <= 4.5f * u::m);
+}
+
+MOPPE_TEST (the_sauna_prefers_a_short_forest_walk_to_a_distant_lake) {
+  SaunaBeach far;
+  far.camp = position (Vec3 (256, 68, 80));
+  const auto hut = far.build ();
+  MOPPE_CHECK (hut && !hut->waterside && far.trail.distance < 70.f * u::m);
+}
+
+MOPPE_TEST (the_sauna_stays_on_the_camp_side_of_an_unfordable_channel) {
+  SaunaBeach island;
+  const auto sea = island.land.sea_level;
+  island.land.water = [sea] (plan_position_t p) {
+    const auto channel = abs (z_of (p) - 252.f * u::m) < 6.f * u::m;
+    return channel ? sea + 15.f * u::m : sea;
+  };
+  const auto hut = island.build ();
+  MOPPE_CHECK (hut && !hut->waterside);
+  for (const auto& p : island.trail.points)
+    MOPPE_CHECK (z_of (p) < 246.f * u::m);
 }
 
 MOPPE_TEST (sauna_keeps_away_from_other_houses_and_the_road) {
@@ -99,7 +201,8 @@ MOPPE_TEST (sauna_works_on_dry_land_and_leaves_open_water_untouched) {
     return terrain::surface_elevation_point (49.f * u::m);
   };
   MOPPE_CHECK (!lake.build ());
-  MOPPE_CHECK (lake.places.clearings.empty () && lake.works.empty ());
+  MOPPE_CHECK (lake.places.clearings.empty () && lake.works.empty () &&
+               lake.trail.points.empty ());
 }
 
 MOPPE_TEST (sauna_landing_supports_a_walk_back_from_the_ladder_across_a_seam) {

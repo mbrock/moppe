@@ -132,8 +132,9 @@
                                        (if reed 1.0 (max 0.68 flat))))
                              (fine (< distance (* pixel
                                                   (+ 0.005 (* 0.010 lod))))))
-                        ;; The bed predates the road. Keep whole clumps
-                        ;; clear of fill and decks at flooded crossings.
+                        ;; The bed predates roads and buildings. Use the
+                        ;; same floor footprints as the land plants, so a
+                        ;; jetty or a low porch also cuts the reed bed.
                         (let* ((nearest
                                  (road-nearest road-segments road-index xz
                                                (< distance 300.0)))
@@ -141,9 +142,12 @@
                                                  xz nearest))
                                (span (+ (road-point-half-width road)
                                         (road-point-shoulder road) 0.26)))
-                          (when (or (< (swizzle nearest :w) 0.0)
-                                    (> (road-point-footpath road) 0.5)
-                                    (> (abs (road-point-across road)) span))
+                          (when (and (> (yard-cover xz floor-a size-a
+                                                    floor-b size-b
+                                                    floor-c size-c hearth) 0.0)
+                                     (or (< (swizzle nearest :w) 0.0)
+                                         (> (abs (road-point-across road))
+                                            span)))
                             (grow-water-plant id pos reed rush fine)))))))))))))))
 
 (define-shader-program water-plants

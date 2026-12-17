@@ -371,6 +371,10 @@ namespace moppe::terrain {
                  plan_extent_t period,
                  const RoadFormation& formation = {});
 
+    // Lay an ungraded tread once building sites are known. Points are
+    // continuous across seams. No new links in the driving network.
+    void add_footpath (std::span<const plan_position_t> points);
+
     bool empty () const noexcept {
       return m_segment_count == 0;
     }
@@ -527,6 +531,7 @@ namespace moppe::terrain {
     }
 
   private:
+    auto paver (auto& buckets, auto& ramps);
     RoadFormation m_formation;
     plan_extent_t m_period {};
     int m_buckets_x = 0;

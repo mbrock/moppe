@@ -20,8 +20,9 @@ namespace moppe::game {
 
     // Leave room for detours inside the 64 m grid and the rider's
     // nearby guardrails. Refresh both before following the next leg.
-    static constexpr auto local_range = 56.f * u::m;
-    static constexpr auto leg = 40.f * u::m;
+    static constexpr auto stride = .8f * u::m;
+    static constexpr auto local_range = 70 * stride;
+    static constexpr auto leg = 50 * stride;
 
     bool pending () const {
       return !m_open.empty () || !m_chain.empty ();
@@ -35,13 +36,20 @@ namespace moppe::game {
 
     // Start after the direct sweep has failed. Keep the same grid storage
     // through subsequent drags, sampling only cells this search visits.
-    void
-    begin (position_t start, position_t end, meters_t radius, meters_t reach) {
+    void begin (position_t start,
+                position_t end,
+                meters_t radius,
+                meters_t reach,
+                meters_t spacing = stride) {
       cancel ();
       m_origin = start;
       m_end = end;
       const auto distance = length (plan (end) - plan (start));
-      m_remaining = distance > local_range ? distance - leg : meters_t {};
+      // The planner can walk a coarser grid before trees and rocks exist.
+      // Keep the same space for detours and the same bounded work.
+      m_spacing = spacing;
+      m_remaining =
+        distance > 70 * spacing ? distance - 50 * spacing : meters_t {};
       m_radius = radius;
       m_reach = reach;
       m_steps = 0;
@@ -74,7 +82,7 @@ namespace moppe::game {
         // that might lie inside a rock or in the middle of a river.
         const bool onward = remaining <= m_remaining;
         if (onward || remaining <= m_reach ||
-            (remaining <= cell && clear (here, m_end, m_radius))) {
+            (remaining <= m_spacing && clear (here, m_end, m_radius))) {
           if (!onward && remaining > m_reach)
             m_chain.push_back (m_end);
           for (int j = id; j >= 0; j = m_nodes[j].parent)
@@ -98,9 +106,9 @@ namespace moppe::game {
             const int j = id + dx + dz * width;
             auto& next = m_nodes[j];
             if (next.epoch != m_epoch) {
-              const auto p =
-                plan (m_origin) + plan_displacement ((j % width - half) * cell,
-                                                     (j / width - half) * cell);
+              const auto p = plan (m_origin) +
+                             plan_displacement ((j % width - half) * m_spacing,
+                                                (j / width - half) * m_spacing);
               next = { .at = sample (p), .epoch = m_epoch };
             }
             if (next.closed)
@@ -150,7 +158,6 @@ namespace moppe::game {
     }
 
     static constexpr int half = 80, width = 2 * half + 1;
-    static constexpr auto cell = .8f * u::m;
     struct Node {
       position_t at {};
       meters_t cost = 1000.f * u::m;
@@ -164,7 +171,7 @@ namespace moppe::game {
     unsigned m_epoch = 0;
     int m_steps = 0;
     position_t m_origin {}, m_end {};
-    meters_t m_radius {}, m_reach {}, m_remaining {};
+    meters_t m_radius {}, m_reach {}, m_remaining {}, m_spacing {};
     Path m_chain, m_path;
     std::size_t m_from = 0, m_safe = 0, m_far = 0;
   };

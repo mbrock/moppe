@@ -1415,14 +1415,16 @@ namespace moppe::game {
           { ahead (base.vehicle_garage.at, l, x), 10.0f * u::m });
         places.clearings.push_back (
           { ahead (ahead (base.vehicle_garage.at, l, x), f, 7.5f * u::m),
-            9.0f * u::m });
+            9.0f * u::m,
+            true });
       }
     }
     if (base.garage.valid) {
       places.clearings.push_back ({ base.garage.at, 13.5f * u::m });
       places.clearings.push_back (
         { ahead (base.garage.at, base.garage.forward, 9.0f * u::m),
-          8.5f * u::m });
+          8.5f * u::m,
+          true });
       // Straight drive corridor out from the fire garage toward woodland.
       for (const meters_t d : { 16.0f * u::m,
                                 22.0f * u::m,
@@ -1430,11 +1432,14 @@ namespace moppe::game {
                                 34.0f * u::m,
                                 40.0f * u::m }) {
         places.clearings.push_back (
-          { ahead (base.garage.at, base.garage.forward, d), 6.0f * u::m });
+          { ahead (base.garage.at, base.garage.forward, d),
+            6.0f * u::m,
+            true });
       }
       places.clearings.push_back (
         { ahead (base.garage.at, base.garage.forward, 44.0f * u::m),
-          4.8f * u::m });
+          4.8f * u::m,
+          true });
     }
     if (base.house.valid)
       places.clearings.push_back ({ base.house.building.at, 10.5f * u::m });
@@ -1463,7 +1468,7 @@ namespace moppe::game {
         const position_t mid =
           position (position_value (base.harvester_spot) * 0.5f +
                     position_value (meet) * 0.5f);
-        places.clearings.push_back ({ mid, 6.5f * u::m });
+        places.clearings.push_back ({ mid, 6.5f * u::m, true });
       }
     }
     if (base.has_logging_spot)

@@ -2147,10 +2147,16 @@
                        (- 1.0 (road-point-footpath rv-road))))
           (rv-tread (+ (road-point-half-width rv-road)
                        (road-point-shoulder rv-road)))
+          ;; A trodden path parts the grass and shrubs only underfoot.
+          ;; It gets no mown verge. Faint old ways keep their cover.
+          (rv-edge (mix (- rv-tread 0.05)
+                        (* 0.94 (road-point-half-width rv-road))
+                        (road-point-footpath rv-road)))
           (rv-fray (* 0.9 (- (value-noise (* xz 0.7)) 0.5)))
           (rv-mow-scale (- 1.0 (* 0.55 (road-point-track rv-road)))))
-     (vec2 (* (max rv-built (road-point-deck rv-road))
-              (- 1.0 (step (- rv-tread 0.05) rv-d)))
+     (vec2 (* (max (road-point-found rv-road) (road-point-deck rv-road))
+              (- 1.0 (road-point-faint rv-road))
+              (- 1.0 (step rv-edge rv-d)))
            (* rv-built rv-mow-scale
               (- 1.0 (smoothstep (+ rv-tread 1.6) (+ rv-tread 3.0)
                                  (+ rv-d rv-fray)))))))
@@ -2167,12 +2173,17 @@
 ;;; A footpath or faint path: earth worn through whatever grows, frayed at its sides.
 (define-shader-function footpath-albedo (ground across half-width is-faint
                                          micro meso edge-width)
-  (let* ((d (+ (abs across) (* 0.22 (- (swizzle meso :x) 0.5))))
+  (let* ((fleck (- (swizzle meso :x) 0.5))
+         (grain (- (swizzle micro :x) 0.5))
+         (d (+ (abs across) (* 0.42 fleck) (* 0.13 grain)))
          (earth (mix (vec3 0.42 0.34 0.25) (vec3 0.50 0.41 0.30)
                      (swizzle micro :x)))
          (span (max (* half-width 0.88) 0.32))
-         (strength (mix 1.0 0.58 is-faint)))
-    (mix ground earth (* strength (line-cover d span edge-width)))))
+         ;; A packed centre, with tufts and moss coming back at the edge.
+         (rim (smoothstep (* 0.24 span) span d))
+         (strength (* (mix 1.0 0.58 is-faint)
+                      (- 0.97 (* rim (+ 0.22 (* 0.36 fleck)))))))
+    (mix ground earth (* strength (line-cover d span (max 0.16 edge-width))))))
 
 ;;; The direction's length carries the coastal/coherence mask, not a unit
 ;;; vector across a headland's conflicting arrivals. This shapes materials

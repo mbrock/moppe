@@ -87,13 +87,28 @@ namespace moppe::game {
     for (const terrain::GradingPad& pad : city.earthworks ().pads ())
       earthworks.add (pad);
     Railway::plan (rail, layout);
-    sauna = plan_sauna (ground.place_ground (), layout, earthworks, spawn);
+    sauna = plan_sauna (
+      ground.place_ground (), layout, earthworks, spawn, sauna_trail);
     if (sauna) {
+      // The first view looks past the bike toward the vehicle bays.
+      // Stand the sign to one side of that view, off the tread.
+      const auto from = sauna_trail.points.front ();
+      const auto yard = terrain::torus_offset (
+        from, plan (base.vehicle_garage.at), ground.period ());
+      const auto ahead = base.vehicle_garage.valid && length (yard) > 1.f * u::m
+                           ? direction_of (yard)
+                           : plan_unit_direction (plan (
+                               direction_value (ground.trail_heading ())));
+      sauna_trail.place_post (ground.place_ground (), ahead);
+      sauna_trail.post = terrain::wrap (sauna_trail.post, ground.period ());
+      layout.clearings.push_back (
+        { ground.on_ground (sauna_trail.post), 1.6f * u::m });
       const auto& f = direction_value (sauna->forward);
       std::cerr << "moppe: sauna at " << meters_value (x_of (sauna->at)) << " "
                 << meters_value (y_of (sauna->at)) << " "
                 << meters_value (z_of (sauna->at)) << " facing " << f[0] << " "
-                << f[2] << " pier " << meters_value (sauna->landing) << " m\n";
+                << f[2] << " pier " << meters_value (sauna->landing) << " m, "
+                << meters_value (sauna_trail.distance) << " m on foot\n";
     }
     layout.index_footprints ();
     std::cerr << "moppe: railway: " << meters_value (rail.length ()) << " m, "

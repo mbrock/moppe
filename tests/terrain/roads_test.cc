@@ -3,6 +3,7 @@
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -1560,6 +1561,46 @@ MOPPE_TEST (gravel_wheels_follow_the_ruts_and_the_raised_shoulder) {
       MOPPE_CHECK (abs (sample (x - 10 * mm, {}) - sample (x + 10 * mm, {})) <
                    mm);
   }
+}
+
+MOPPE_TEST (a_late_footpath_preserves_road_links_ramps_and_junctions) {
+  Road main { .tier = WayTier::Highway };
+  main.points = { plan_position (220, 128),
+                  plan_position (292, 128),
+                  plan_position (320, 128),
+                  plan_position (370, 128) };
+  main.heights.assign (4, elevation (50));
+  main.bridges.push_back ({ .first = 1, .last = 2 });
+  Road spur { .tier = WayTier::CountryRoad };
+  spur.points = { plan_position (0, 128), plan_position (0, 192) };
+  spur.heights = { elevation (50), elevation (56) };
+  RoadNetwork network;
+  network.roads = { main, spur };
+  RoadSurface surface (network, square (256));
+  const auto original = surface;
+  const std::array path { plan_position (214, 143),
+                          plan_position (274, 143),
+                          plan_position (274, 116) };
+  surface.add_footpath (path);
+  const auto tread = plan_position (242, 143);
+  const auto on = surface.nearest (tread);
+  MOPPE_CHECK (on.found && on.kind == Road::Kind::Footpath);
+  MOPPE_CHECK (!surface.link (on));
+  MOPPE_CHECK (surface.ground (tread, elevation (51)) == elevation (51));
+  // Sample both through and beside the T, over the seam and the deck.
+  for (int x = -24; x < 97; x += 2)
+    for (int z = 124; z <= 135; ++z) {
+      const auto p = plan_position (float (x), float (z));
+      const auto a = original.nearest (p), b = surface.nearest (p);
+      if (!a.found || abs (a.across) > a.half_width)
+        continue;
+      MOPPE_CHECK (b.found && a.segment == b.segment && a.bridge == b.bridge);
+      MOPPE_CHECK (original.ground (p, elevation (42)) ==
+                   surface.ground (p, elevation (42)));
+      const auto old = original.link (a), now = surface.link (b);
+      MOPPE_CHECK (old && now && old->road == now->road &&
+                   old->first == now->first);
+    }
 }
 
 MOPPE_TEST (a_rising_side_road_meets_the_whole_paved_width) {

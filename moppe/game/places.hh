@@ -178,6 +178,8 @@ namespace moppe::game {
     struct Clearing {
       position_t centre {};
       meters_t radius = 0.0f * u::m;
+      // Aprons and drives need the trees gone, but a path can cross.
+      bool open_ground = false;
     };
     std::vector<Clearing> clearings;
     // After the last placement, index the clearings and farm floors by

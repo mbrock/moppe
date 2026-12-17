@@ -1000,6 +1000,10 @@ namespace moppe::game {
             generated.reading<map::home_base_influence> (where) >
               mushroom_home_base_clearing)
           continue;
+        // Paths to buildings are laid after the trail raster was baked.
+        const auto tread = generated.road_surface ().nearest (spot);
+        if (tread.found && abs (tread.across) <= tread.half_width)
+          continue;
         std::uint32_t mid =
           (tree.id << 4u) | static_cast<std::uint32_t> (k & 15);
         if (mid == UINT32_MAX)

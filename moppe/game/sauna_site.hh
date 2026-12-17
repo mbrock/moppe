@@ -45,13 +45,24 @@ namespace moppe::game {
                                                     plan_extent_t period) const;
   };
 
+  // An unwrapped walk from camp to the porch, in travel order. Keep
+  // the polyline out of the small site value shared by camera and pose.
+  struct SaunaTrail {
+    std::vector<plan_position_t> points;
+    meters_t distance {};
+    plan_position_t post {};
+
+    void place_post (const PlaceGround& ground, plan_direction_t sight);
+  };
+
   // After planning the other buildings and railway, before indexing.
   // Reserve its ground and clear the footprint only on success.
   [[nodiscard]] std::optional<SaunaSite>
   plan_sauna (const PlaceGround& ground,
               PlacesPlan& places,
               terrain::SiteEarthworks& works,
-              position_t spawn);
+              position_t spawn,
+              SaunaTrail& trail);
 }
 
 #endif

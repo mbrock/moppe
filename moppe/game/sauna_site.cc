@@ -1,4 +1,5 @@
 #include <moppe/game/bastu_model.hh>
+#include <moppe/game/local_route.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/sauna_site.hh>
@@ -29,6 +30,8 @@ namespace moppe::game {
   namespace sauna_bank {
     using namespace sauna_layout;
     constexpr meters_t step_up = .20f * u::m;
+    constexpr meters_t camp_radius = 140.f * u::m;
+    constexpr meters_t max_walk = 165.f * u::m;
 
     plan_direction_t level (direction_t out) {
       return plan_unit_direction (plan (direction_value (out)));
@@ -68,6 +71,140 @@ namespace moppe::game {
       return true;
     }
 
+    // The lake may be between camp and its prettiest bank. Use the same
+    // bounded search as a click-to-walk order, but on bare land, with
+    // room for the hiker on both sides and no fording in either direction.
+    struct Approach {
+      const PlaceGround& g;
+      plan_position_t home;
+      std::vector<PlacesPlan::Clearing> buildings;
+      std::vector<plan_position_t> unreachable;
+      LocalRoute route;
+
+      Approach (const PlaceGround& land,
+                const PlacesPlan& places,
+                plan_position_t from)
+          : g (land), home (from) {
+        for (auto c : places.clearings) {
+          if (c.open_ground)
+            continue;
+          const auto offset =
+            terrain::torus_offset (home, plan (c.centre), g.period);
+          const auto distance = length (offset);
+          if (distance > max_walk + c.radius)
+            continue;
+          // A clearing includes the yard around the building.
+          c.centre = at_height (home + offset, {});
+          c.radius = std::min (c.radius * .82f, distance - 1.f * u::m);
+          if (c.radius > meters_t {})
+            buildings.push_back (c);
+        }
+      }
+
+      SaunaTrail find (const SaunaSite& hut) {
+        const auto point = [&] (meters_t x) {
+          return terrain::nearest_image (
+            plan (hut.world (displacement (x, {}, 2.67f * u::m))),
+            home,
+            g.period);
+        };
+        const auto step = point (porch_right + 1.3f * u::m);
+        const auto sample = [&] (plan_position_t p) {
+          return terrain::at_elevation (p, g.ground (p));
+        };
+        const auto clear = [&] (position_t a, position_t b, meters_t) {
+          const auto delta = plan (b) - plan (a);
+          const auto distance = length (delta);
+          const auto n = std::max (
+            1, int (std::ceil (scalar_value (distance / (.9f * u::m)))));
+          auto last = terrain::surface_elevation_point (y_of (a));
+          for (int i = 1; i <= n; ++i) {
+            const auto p = plan (a) + delta * (float (i) / n);
+            for (const auto& c : buildings) {
+              const auto d = p - plan (c.centre);
+              if (dot (d, d) < c.radius * c.radius)
+                return false;
+            }
+            const auto d = hut.local (at_height (p, {}), g.period);
+            const auto x = x_of (d), z = z_of (d);
+            if (x > porch_left - .7f * u::m && x < porch_right + .85f * u::m &&
+                z > -half_depth - 1.2f * u::m &&
+                z < deck_end + hut.landing + .8f * u::m)
+              return false;
+            const auto h = g.ground (p);
+            if (g.water (p) > h ||
+                abs (h - last) > .55f * distance / n + .03f * u::m)
+              return false;
+            last = h;
+          }
+          return true;
+        };
+        const auto start = sample (home), end = sample (step);
+        SaunaTrail walk { .points = { home } };
+        // A long trodden path tends toward the drier shoulder before
+        // turning in to the porch. Try a shallow cubic bow on that side,
+        // then the other. Keep the surveyed line through tight gaps.
+        const auto follow = [&] (plan_position_t to) {
+          const auto from = walk.points.back ();
+          const auto leg = to - from;
+          const auto span = length (leg);
+          if (span > 24.f * u::m) {
+            const auto across = along (side (direction_of (leg)),
+                                       std::min (span * .085f, 6.f * u::m));
+            const auto mid = from + leg * .35f;
+            const auto high =
+              g.ground (mid + across) > g.ground (mid - across) ? 1.f : -1.f;
+            const auto n = std::max (
+              6, int (std::ceil (scalar_value (span / (6.f * u::m)))));
+            const auto before = walk.points.size ();
+            for (const auto sign : { high, -high }) {
+              for (int j = 1; j <= n; ++j) {
+                const auto t = float (j) / n;
+                const auto bow = 3.f * t * (1.f - t) * (1.f - 1.65f * t);
+                const auto p =
+                  j == n ? to : from + leg * t + across * (bow * sign);
+                if (!clear (sample (walk.points.back ()), sample (p), {}))
+                  break;
+                walk.points.push_back (p);
+              }
+              if (walk.points.back () == to)
+                return;
+              walk.points.resize (before);
+            }
+          }
+          walk.points.push_back (to);
+        };
+        if (clear (start, end, {})) {
+          follow (step);
+        } else {
+          // A single inaccessible shore can yield hundreds of almost
+          // identical proposals. Bound the number of failed searches
+          // and keep considering every straight walk even on an island.
+          if (unreachable.size () >= 8 ||
+              std::ranges::any_of (unreachable, [&] (plan_position_t p) {
+                return length (step - p) < 10.f * u::m;
+              }))
+            return {};
+          route.begin (start, end, {}, {}, 2.4f * u::m);
+          auto path = route.advance (sample, clear);
+          while (!path)
+            path = route.advance (sample, clear);
+          if (path->empty () || plan (path->front ()) != step) {
+            unreachable.push_back (step);
+            return {};
+          }
+          for (auto i = path->rbegin (); i != path->rend (); ++i)
+            follow (plan (*i));
+        }
+        // The last step crosses the graded pad onto the free end of the
+        // porch. The two car seats occupy the other end.
+        walk.points.push_back (point (entry_x));
+        for (std::size_t i = 1; i < walk.points.size (); ++i)
+          walk.distance += length (walk.points[i] - walk.points[i - 1]);
+        return walk.distance <= max_walk ? walk : SaunaTrail {};
+      }
+    };
+
     // Dry land may report sea level even beside a high mountain lake.
     // Probe a wet point first, then work back from the end of the pier.
     struct Search {
@@ -75,6 +212,8 @@ namespace moppe::game {
       const PlacesPlan& places;
       const terrain::SiteEarthworks& works;
       plan_position_t home;
+      Approach& approach;
+      SaunaTrail& trail;
       std::optional<SaunaSite> site;
       meters_t best = 1e6f * u::m;
 
@@ -92,7 +231,7 @@ namespace moppe::game {
           pier > meters_t {} ? std::max (height, water + .22f * u::m) : height;
         const auto delta = terrain::torus_offset (home, centre, g.period);
         const auto walk = length (delta);
-        if (walk < 34.f * u::m || walk - view >= best)
+        if (walk < 34.f * u::m || walk > camp_radius || walk - view >= best)
           return;
         const auto across = side (f);
         auto high = height, low = height;
@@ -129,25 +268,25 @@ namespace moppe::game {
         if (!room (g, places, pad, 10.5f * u::m) ||
             works.sample (pad, height).weight > proportion_t {})
           return;
-        // Prefer a bank that can be walked to without crossing the water.
-        auto last = g.ground (home);
-        for (int i = 1; i <= 12; ++i) {
-          const auto p = home + delta * (i / 12.f);
-          const auto h = g.ground (p);
-          if (g.water (p) > h + .4f * u::m || abs (h - last) > walk / 36.f)
-            cost += 30.f * u::m;
-          last = h;
-        }
-        if (cost < best) {
-          best = cost;
-          if (x_of (g.period) > meters_t {} && z_of (g.period) > meters_t {})
-            centre = terrain::wrap (centre, g.period);
-          site =
-            SaunaSite { .at = terrain::at_elevation (centre, grade + step_up),
-                        .forward = unit_direction (lift (plan_value (f), 0.f)),
-                        .landing = pier,
-                        .waterside = pier > meters_t {} };
-        }
+        if (x_of (g.period) > meters_t {} && z_of (g.period) > meters_t {})
+          centre = terrain::wrap (centre, g.period);
+        const SaunaSite candidate {
+          .at = terrain::at_elevation (centre, grade + step_up),
+          .forward = unit_direction (lift (plan_value (f), 0.f)),
+          .landing = pier,
+          .waterside = pier > meters_t {}
+        };
+        auto path = approach.find (candidate);
+        if (path.points.empty ())
+          return;
+        // A beautiful opposite bank is worth a few more steps, but
+        // count the detour around the water when comparing two views.
+        cost += std::max (meters_t {}, path.distance - walk);
+        if (cost >= best)
+          return;
+        best = cost;
+        site = candidate;
+        trail = std::move (path);
       }
 
       void bank (plan_position_t tip,
@@ -189,6 +328,47 @@ namespace moppe::game {
         }
       }
     };
+  }
+
+  void SaunaTrail::place_post (const PlaceGround& ground,
+                               plan_direction_t sight) {
+    // See the face of the board from beside the bike. If the trail runs
+    // ahead, put the sign across from it. If it doubles back, put the
+    // sign on the side it turns to.
+    const auto home = points.front ();
+    const auto first = direction_of (points[1] - home);
+    auto side = sauna_bank::side (sight);
+    if ((dot (plan_value (first), plan_value (side)) < 0.f) !=
+        (dot (plan_value (first), plan_value (sight)) > 0.f))
+      side = -side;
+    const auto dry = [&] (plan_position_t p) {
+      return ground.water (p) + .18f * u::m < ground.ground (p);
+    };
+    int best = -1;
+    for (auto out : { 4.f, 2.f, 6.f, 0.f, 8.f })
+      for (auto across : { 3.4f, -3.4f, 4.8f, -4.8f, 2.5f, -2.5f }) {
+        const auto d = along (sight, out * u::m) + along (side, across * u::m);
+        const auto p = home + d;
+        // A post beside a road must stay on the verge. On the bank,
+        // leave room for the water's edge between terrain samples.
+        const auto road =
+          ground.roads ? ground.roads->nearest (p) : terrain::RoadSample {};
+        const bool verge =
+          !road.found ||
+          abs (road.across) > road.half_width + road.shoulder + .4f * u::m;
+        const auto off = meters_t (abs (dot (d, sauna_bank::side (first))));
+        const bool bank = std::ranges::all_of (
+          std::array { sight, -sight, side, -side },
+          [&] (auto way) { return dry (p + along (way, 1.4f * u::m)); });
+        const int score =
+          8 * dry (p) + 4 * verge + 2 * bank + (off > 1.4f * u::m);
+        if (score > best) {
+          post = p;
+          best = score;
+        }
+        if (score == 15)
+          return;
+      }
   }
 
   position_t SaunaSite::world (displacement_t local) const {
@@ -241,7 +421,8 @@ namespace moppe::game {
   std::optional<SaunaSite> plan_sauna (const PlaceGround& ground,
                                        PlacesPlan& places,
                                        terrain::SiteEarthworks& works,
-                                       position_t spawn) {
+                                       position_t spawn,
+                                       SaunaTrail& trail) {
     using namespace sauna_bank;
     std::array<plan_direction_t, 16> bearings;
     for (int i = 0; i < 16; ++i) {
@@ -249,12 +430,27 @@ namespace moppe::game {
       bearings[i] = plan_unit_direction (Vec2 (
         cr::sin (radians_value (angle)), cr::cos (radians_value (angle))));
     }
-    Search search { ground, places, works, plan (spawn), {} };
-    // Search near the trailhead first. Only the driest starts need
-    // the outer rings. Keep work independent of the world extent.
-    for (int r = 1; r <= 64; ++r) {
-      if (r > 32 && search.site)
-        break;
+    trail = {};
+    // The nominal bike spawn can land in a small pool. Like the bike,
+    // start the path on the bank, still within sight of the camp.
+    auto from = plan (spawn);
+    if (ground.water (from) > ground.ground (from)) {
+      for (int i = 1; i <= 8 && from == plan (spawn); ++i)
+        for (auto way : bearings) {
+          const auto p = from + along (way, i * 1.5f * u::m);
+          if (ground.water (p) + .18f * u::m < ground.ground (p) &&
+              room (ground, places, p, 1.f * u::m)) {
+            from = p;
+            break;
+          }
+        }
+      if (from == plan (spawn))
+        return std::nullopt;
+    }
+    Approach approach (ground, places, from);
+    Search search { ground, places, works, plan (spawn), approach, trail, {} };
+    // Allow room for the pier beyond the radius of the cabin itself.
+    for (int r = 1; r * 6.f * u::m <= camp_radius + 12.f * u::m; ++r) {
       for (int i = -r; i < r; ++i)
         for (const auto [x, z] :
              { std::pair (i, -r), { r, i }, { -i, r }, { -r, -i } })
@@ -264,8 +460,9 @@ namespace moppe::game {
     }
     // A dry hillside sauna with its porch looking back towards the trail.
     if (!search.site) {
-      for (auto f : bearings)
-        for (int i = 4; i <= 16; ++i)
+      approach.unreachable.clear ();
+      for (int i = 4; i <= 14; ++i)
+        for (auto f : bearings)
           search.consider (search.home - along (f, i * 10.f * u::m),
                            f,
                            {},
@@ -277,6 +474,17 @@ namespace moppe::game {
     const auto& s = *search.site;
     const auto f = level (s.forward);
     places.clearings.push_back ({ s.at, 7.f * u::m });
+    for (std::size_t i = 1; i < trail.points.size (); ++i) {
+      const auto a = trail.points[i - 1];
+      const auto delta = trail.points[i] - a;
+      const auto n = std::max (
+        1, int (std::ceil (scalar_value (length (delta) / (2.f * u::m)))));
+      for (int j = 0; j < n; ++j) {
+        const auto p = a + delta * (float (j) / n);
+        places.clearings.push_back (
+          { terrain::at_elevation (p, ground.ground (p)), 1.85f * u::m });
+      }
+    }
     for (auto z = s.landing; z > meters_t {}; z -= 2 * landing_step)
       places.clearings.push_back (
         { s.world (displacement (landing_x, {}, deck_end + z)), 2.7f * u::m });

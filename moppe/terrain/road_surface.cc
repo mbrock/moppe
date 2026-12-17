@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 
 namespace moppe::terrain {
   namespace {
@@ -278,27 +279,9 @@ namespace moppe::terrain {
     return turnings;
   }
 
-  RoadSurface::RoadSurface (const RoadNetwork& network,
-                            plan_extent_t period,
-                            const RoadFormation& formation)
-      : m_formation (formation), m_period (period),
-        m_buckets_x (std::clamp (static_cast<int> (std::ceil (
-                                   (plan_value (period).x () * u::m / bucket)
-                                     .numerical_value_in (one))),
-                                 1,
-                                 2048)),
-        m_buckets_z (std::clamp (static_cast<int> (std::ceil (
-                                   (plan_value (period).z () * u::m / bucket)
-                                     .numerical_value_in (one))),
-                                 1,
-                                 2048)) {
-    // Each segment begins inside the period, and its end follows it
-    // across the seam.
-    std::vector<std::vector<std::uint32_t>> buckets (
-      static_cast<std::size_t> (m_buckets_x) * m_buckets_z);
-    // Each bucket points past the per-segment paint, light and apron data.
-    const std::size_t directory = 2 * buckets.size ();
-    m_index.resize (directory);
+  // The initial survey fills the full directory. A path added by the
+  // site planner uses the same packing and visits only its own buckets.
+  auto RoadSurface::paver (auto& buckets, auto& ramps) {
     const meters_t cell_x = bucket_x ();
     const meters_t cell_z = bucket_z ();
     // Which bucket a coordinate falls in, unwrapped.
@@ -308,15 +291,20 @@ namespace moppe::terrain {
     };
     // One line of segments: its points, their heights (or none), each
     // segment's kind, and its per-tier half-width and shoulder.
-    std::vector<grade_t> slopes;
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> ramps;
-    const auto lay = [&] (std::span<const plan_position_t> points,
-                          std::span<const SurfaceElevation> heights,
-                          const auto& kind_of,
-                          meters_t seg_half_width,
-                          meters_t seg_shoulder,
-                          WayTier tier,
-                          bool closed) {
+    return [this,
+            &buckets,
+            &ramps,
+            cell,
+            cell_x,
+            cell_z,
+            slopes = std::vector<grade_t> {}] (
+             std::span<const plan_position_t> points,
+             std::span<const SurfaceElevation> heights,
+             const auto& kind_of,
+             meters_t seg_half_width,
+             meters_t seg_shoulder,
+             WayTier tier,
+             bool closed) mutable {
       const std::size_t n = points.size ();
       if (n < 2)
         return;
@@ -432,6 +420,31 @@ namespace moppe::terrain {
         m_index.push_back (0);
       }
     };
+  }
+
+  RoadSurface::RoadSurface (const RoadNetwork& network,
+                            plan_extent_t period,
+                            const RoadFormation& formation)
+      : m_formation (formation), m_period (period),
+        m_buckets_x (std::clamp (static_cast<int> (std::ceil (
+                                   (plan_value (period).x () * u::m / bucket)
+                                     .numerical_value_in (one))),
+                                 1,
+                                 2048)),
+        m_buckets_z (std::clamp (static_cast<int> (std::ceil (
+                                   (plan_value (period).z () * u::m / bucket)
+                                     .numerical_value_in (one))),
+                                 1,
+                                 2048)) {
+    // Each segment begins inside the period, and its end follows it
+    // across the seam.
+    std::vector<std::vector<std::uint32_t>> buckets (
+      static_cast<std::size_t> (m_buckets_x) * m_buckets_z);
+    // Each bucket points past the per-segment paint, light and apron data.
+    const std::size_t directory = 2 * buckets.size ();
+    m_index.resize (directory);
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> ramps;
+    auto lay = paver (buckets, ramps);
     const std::vector<bool> paved = paved_roads (network);
     const auto width_for = [&] (const Road& road) {
       if (road.tier != WayTier::Count) {
@@ -514,6 +527,49 @@ namespace moppe::terrain {
     // Finish the junction lists before sharing the high bits of the link.
     for (const auto& [segment, flags] : ramps)
       m_index[directory + segment * words_per_segment + 2] |= flags;
+  }
+
+  void RoadSurface::add_footpath (std::span<const plan_position_t> points) {
+    if (points.size () < 2 || m_index.empty ())
+      return;
+    std::map<std::size_t, std::vector<std::uint32_t>> additions;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> ramps;
+    const auto tail = m_index.size ();
+    paver (additions, ramps) (
+      points,
+      {},
+      [] (std::size_t) { return footpath_row; },
+      std::min (m_formation.footpath_half_width, .57f * u::m),
+      .25f * u::m,
+      WayTier::Trail,
+      false);
+
+    // The paver appended the new metadata. Slide it up next to the
+    // other segments, relocating offsets but never segment IDs. The
+    // high two bits of a junction link describe ramps, not offsets.
+    const std::size_t directory = 2 * m_buckets_x * m_buckets_z;
+    const auto entries = directory + words_per_segment * m_segment_count;
+    const auto shift = static_cast<std::uint32_t> (m_index.size () - tail);
+    std::rotate (
+      m_index.begin () + entries, m_index.begin () + tail, m_index.end ());
+    for (std::size_t i = 0; i < directory; i += 2)
+      m_index[i] += shift;
+    for (auto i = directory + 2; i < entries; i += words_per_segment)
+      if (m_index[i] & ~(deck_start | deck_end))
+        m_index[i] += shift;
+    m_segment_count = m_rows.size () / rows_per_segment;
+
+    for (const auto& [bucket, extra] : additions) {
+      auto& start = m_index[2 * bucket];
+      auto& count = m_index[2 * bucket + 1];
+      const auto from = start;
+      start = static_cast<std::uint32_t> (m_index.size ());
+      const auto old = count;
+      count += static_cast<std::uint32_t> (extra.size ());
+      for (std::uint32_t i = 0; i < old; ++i)
+        m_index.push_back (m_index[from + i]);
+      m_index.insert (m_index.end (), extra.begin (), extra.end ());
+    }
   }
 
   std::size_t RoadSurface::bucket_at (plan_position_t wrapped) const {

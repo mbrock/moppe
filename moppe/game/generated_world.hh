@@ -185,6 +185,10 @@ namespace moppe::game {
                      : terrain::WaterView (m_runtime_water.value ());
     }
 
+    void add_footpath (std::span<const plan_position_t> points) {
+      m_road_surface.add_footpath (points);
+    }
+
     // Grades the in-memory terrain surface (and build-time soil exposure
     // readings, while present) with engineered cut-and-fill site pads.
     void apply_earthworks (const terrain::SiteEarthworks& earthworks) {

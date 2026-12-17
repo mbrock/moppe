@@ -45,6 +45,7 @@ namespace moppe::game {
 
     PlacesPlan layout;
     std::optional<SaunaSite> sauna;
+    SaunaTrail sauna_trail;
     TrailheadBasePlan base;
     ConvivialPlacesPlan convivial;
     // The grading pads are shared by terrain, rendering and physics.
