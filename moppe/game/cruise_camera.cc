@@ -63,9 +63,7 @@ namespace moppe::game {
       seconds_t finish {}, last_clear {}, rest {};
       for (;;) {
         const auto s = std::get<Survey> (co_yield Turn::begin ());
-        Turn::Point bid { .wait = [] (const Turn::Event& e) {
-          return std::holds_alternative<Shot> (e);
-        } };
+        Turn::Point bid { .wait = nxtrt::alternative<Shot> };
         if (held.side) {
           if (s.views[held.side > 0].open)
             last_clear = s.now;

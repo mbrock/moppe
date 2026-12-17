@@ -92,13 +92,8 @@ namespace moppe::nhal::timeline {
       bool offered = false;
       for (;;) {
         const Event e = co_yield Sync {
-          .wait =
-            [] (Event e) {
-              return e.kind == Kind::tick || e.kind == Kind::resize ||
-                     e.kind == Kind::acquire;
-            },
-          .halt =
-            [offered] (Event e) { return !offered && e.kind == Kind::acquire; }
+          .wait = nxtrt::kinds (Kind::tick, Kind::resize, Kind::acquire),
+          .halt = offered ? Sync::set {} : nxtrt::kinds (Kind::acquire)
         };
         offered = e.kind == Kind::tick;
       }
@@ -111,14 +106,9 @@ namespace moppe::nhal::timeline {
       for (;;) {
         const Event e = co_yield Sync {
           .wait =
-            [] (Event e) {
-              return e.kind == Kind::tick || e.kind == Kind::resize ||
-                     e.kind == Kind::quit || e.kind == Kind::acquire;
-            },
-          .halt =
-            [&size] (Event e) {
-              return (!size.width || !size.height) && e.kind == Kind::acquire;
-            }
+            nxtrt::kinds (Kind::tick, Kind::resize, Kind::quit, Kind::acquire),
+          .halt = size.width && size.height ? Sync::set {}
+                                            : nxtrt::kinds (Kind::acquire)
         };
         if (e.kind == Kind::quit)
           co_return;
@@ -142,9 +132,7 @@ namespace moppe::nhal::timeline {
           continue;
         }
         co_yield Event { Kind::acquired, e.frame };
-        co_yield Sync { .wait = [] (Event e) {
-          return e.kind == Kind::present;
-        } };
+        co_yield Sync { .wait = nxtrt::kinds (Kind::present) };
         target.present ();
         ++counts.submitted;
         co_yield Event { Kind::submitted, e.frame };
@@ -157,26 +145,22 @@ namespace moppe::nhal::timeline {
         const Frame frame { queue.submitted + 1, queue.next_slot };
         Sync request;
         request.post.push_back ({ Kind::acquire, frame });
-        request.wait = [] (Event e) { return e.kind == Kind::quit; };
+        request.wait = nxtrt::kinds (Kind::quit);
         const Event e = co_yield std::move (request);
         if (e.kind == Kind::quit)
           co_return;
-        const Event reply = co_yield Sync { .wait = [] (Event e) {
-          return e.kind == Kind::acquired || e.kind == Kind::missed;
-        } };
+        const Event reply =
+          co_yield Sync { .wait = nxtrt::kinds (Kind::acquired, Kind::missed) };
         if (reply.kind == Kind::missed)
           continue;
         lease = frame;
-        const Event done = co_yield Sync { .wait = [] (Event e) {
-          return e.kind == Kind::recorded;
-        } };
+        const Event done =
+          co_yield Sync { .wait = nxtrt::kinds (Kind::recorded) };
         if (done.kind != Kind::recorded || done.frame != frame)
           throw std::logic_error ("Lost the acquired frame");
         lease.reset ();
         co_yield Event { Kind::present, frame };
-        co_yield Sync { .wait = [] (Event e) {
-          return e.kind == Kind::submitted;
-        } };
+        co_yield Sync { .wait = nxtrt::kinds (Kind::submitted) };
       }
     }
 
@@ -184,14 +168,12 @@ namespace moppe::nhal::timeline {
     // failed acquisition or another slot's completion cannot unlock it.
     Rule protect (Target& target, Timeline& timeline, std::uint32_t slot) {
       for (;;) {
-        const Event use = co_yield Sync { .wait = [slot] (Event e) {
-          return e.kind == Kind::submitted && e.frame.slot == slot;
-        } };
-        co_yield Sync { .halt =
-                          [slot] (Event e) {
-                            return e.kind == Kind::acquire &&
-                                   e.frame.slot == slot;
-                          },
+        const auto mine = [slot] (const Event& e) {
+          return e.frame.slot == slot;
+        };
+        const Event use =
+          co_yield Sync { .wait = nxtrt::kinds (Kind::submitted).where (mine) };
+        co_yield Sync { .halt = nxtrt::kinds (Kind::acquire).where (mine),
                         .exec = timeline.completion (use.frame) };
         target.retire (use.frame);
       }
@@ -206,20 +188,20 @@ namespace moppe::nhal::timeline {
         // posted until we have acknowledged the whole preceding prefix,
         // even when a ring wrap puts the newest slot first in the roster.
         const auto next = counts.retired + 1;
-        const Event e = co_yield Sync { .wait =
-                                          [] (Event e) {
-                                            return e.kind == Kind::tick ||
-                                                   e.kind == Kind::submitted ||
-                                                   e.kind == Kind::retired;
-                                          },
-                                        .halt =
-                                          [=] (Event e) {
-                                            if (e.kind == Kind::retired)
-                                              return e.frame.serial != next;
-                                            return e.kind == Kind::acquire &&
-                                                   limit < slots &&
-                                                   busy >= limit;
-                                          } };
+        // Retirement is in order. At the latency limit nothing is acquired.
+        Sync::set halt =
+          nxtrt::kinds (Kind::retired).where ([next] (const Event& e) {
+            return e.frame.serial != next;
+          });
+        if (limit < slots && busy >= limit)
+          halt = nxtrt::kinds (Kind::retired, Kind::acquire)
+                   .where ([next] (const Event& e) {
+                     return e.kind == Kind::acquire || e.frame.serial != next;
+                   });
+        const Event e = co_yield Sync {
+          .wait = nxtrt::kinds (Kind::tick, Kind::submitted, Kind::retired),
+          .halt = std::move (halt)
+        };
         if (e.kind == Kind::tick)
           limit = e.window.limit;
         else if (e.kind == Kind::submitted)
@@ -235,8 +217,7 @@ namespace moppe::nhal::timeline {
     // eligibility, scheduling or the lifetime of the game.
     Rule observe (Observer sink) {
       for (;;) {
-        const auto e =
-          co_yield Sync { .wait = [] (const Event&) { return true; } };
+        const auto e = co_yield Sync { .wait = nxtrt::any_event };
         sink (e);
       }
     }

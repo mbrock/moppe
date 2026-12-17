@@ -47,6 +47,11 @@ namespace moppe::nhal::timeline {
     bool operator== (const Event&) const = default;
   };
 
+  // A rule's event sets are masks over these kinds (nxtrt/events.hpp).
+  constexpr Kind event_kind (const Event& event) {
+    return event.kind;
+  }
+
   using Observer = std::function<void (const Event&)>;
 
   // The host and the deterministic queue in the tests share this boundary.

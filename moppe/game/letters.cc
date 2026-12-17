@@ -90,7 +90,7 @@ namespace moppe::game {
     using Point = nxtrt::sync_spec<Beat>;
 
     constexpr auto is (Beat value) {
-      return [value] (Beat e) { return e == value; };
+      return nxtrt::one_of (value);
     }
 
     // Nothing here borrows the session. In particular a historical
@@ -244,16 +244,15 @@ namespace moppe::game {
 
     Thread actor () {
       for (;;) {
-        const auto beat = co_yield Point { .wait = [] (Beat e) {
-          return e == nibble || e == hungry || e == turn_time ||
-                 e == first_light;
-        } };
+        const auto beat = co_yield Point {
+          .wait = nxtrt::one_of (nibble, hungry, turn_time, first_light)
+        };
         if (beat == nibble) {
           // A lost fish withdraws the strike request at exactly the
           // point where leave_one releases its veto.
           Point choice;
           choice.post.push_back (strike);
-          choice.wait = [] (Beat e) { return e == lost || e == reeled_in; };
+          choice.wait = nxtrt::one_of (lost, reeled_in);
           if ((co_yield std::move (choice)) != strike)
             continue;
         } else if (beat == turn_time) {
@@ -268,7 +267,7 @@ namespace moppe::game {
     }
 
     static Point any () {
-      return Point { .wait = [] (Beat) { return true; } };
+      return Point { .wait = nxtrt::any_event };
     }
 
     Thread water () {
@@ -432,9 +431,7 @@ namespace moppe::game {
         co_yield Point { .wait = is (entering) };
         Point proposal;
         proposal.post.push_back (stamped);
-        proposal.wait = [] (Beat beat) {
-          return beat == passing_by || beat == addressed;
-        };
+        proposal.wait = nxtrt::one_of (passing_by, addressed);
         if ((co_yield std::move (proposal)) == stamped)
           co_return;
       }

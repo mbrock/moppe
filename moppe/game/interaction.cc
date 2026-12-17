@@ -425,6 +425,10 @@ namespace moppe::game {
       Event event;
       int index = -1;
       bool operator== (const Reply&) const = default;
+      // A rule's event sets are masks over the events, whatever the row.
+      friend constexpr Event event_kind (const Reply& r) {
+        return r.event;
+      }
     };
     using Thread = nxtrt::bthread<Reply>;
     using Point = nxtrt::sync_spec<Reply>;
@@ -444,7 +448,7 @@ namespace moppe::game {
 
     Thread watch () {
       auto lease = presence.present (subject);
-      co_yield Point { .wait = [] (Reply r) { return r.event == settled; },
+      co_yield Point { .wait = nxtrt::kinds (settled),
                        .exec = lease.accept () };
     }
 
@@ -452,12 +456,10 @@ namespace moppe::game {
     // the same road for a shortcut and for opening the detail page.
     Thread roads_only () {
       co_yield Point {
-        .wait = [] (Reply r) { return r.event == settled || r.event == gone; },
-        .halt =
-          [this] (Reply r) {
-            return r.event == offer_ride &&
-                   !menu.current ()->preview (r.index)->rideable ();
-          }
+        .wait = nxtrt::kinds (settled, gone),
+        .halt = nxtrt::kinds (offer_ride).where ([this] (Reply r) {
+          return !menu.current ()->preview (r.index)->rideable ();
+        })
       };
     }
 
@@ -531,9 +533,8 @@ namespace moppe::game {
       }
       sheet.options.push_back (sauna_option (SaunaIntent::none));
       auto question = menu.present (std::move (sheet));
-      const auto reply =
-        co_yield Point { .wait = [] (Reply r) { return r.event == gone; },
-                         .exec = question.accept () };
+      const auto reply = co_yield Point { .wait = nxtrt::kinds (gone),
+                                          .exec = question.accept () };
       decision = Decision {};
       if (reply.event == choose && reply.index >= 0 &&
           unsigned (reply.index) < room.count)
@@ -600,9 +601,8 @@ namespace moppe::game {
           // The dial has retired. The same presence lease still owns
           // the choice in the clearing, including its interruption.
           auto question = trees.present (std::move (*tree));
-          const auto reply =
-            co_yield Point { .wait = [] (Reply r) { return r.event == gone; },
-                             .exec = question.accept () };
+          const auto reply = co_yield Point { .wait = nxtrt::kinds (gone),
+                                              .exec = question.accept () };
           if (reply.event == gone) {
             decision = Decision {};
             co_return;
@@ -763,9 +763,8 @@ namespace moppe::game {
         }
         add (back, "Back", WheelAction::back);
         auto question = menu.present (std::move (sheet));
-        const auto reply =
-          co_yield Point { .wait = [] (Reply r) { return r.event == gone; },
-                           .exec = question.accept () };
+        const auto reply = co_yield Point { .wait = nxtrt::kinds (gone),
+                                            .exec = question.accept () };
         if (reply.event == gone) {
           decision = Decision {};
           co_return;

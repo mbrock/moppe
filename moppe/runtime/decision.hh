@@ -30,21 +30,20 @@ namespace moppe::runtime {
                        return rules.run ();
                      }) {}
 
+    // The sets are data: an election reads which alternative an event
+    // holds and calls nothing, except to ask a veto about an action.
     static Point begin () {
-      return { .wait = [] (const Event& e) {
-        return std::holds_alternative<Facts> (e);
-      } };
+      return { .wait = nxtrt::alternative<Facts> };
     }
 
     static Point offer (Action action) {
-      return { .post = { std::move (action) }, .wait = decided };
+      return { .post = { std::move (action) },
+               .wait = nxtrt::alternative<Action> };
     }
 
     static Point veto (bool (*blocks) (const Action&)) {
-      return { .wait = decided, .halt = [blocks] (const Event& e) {
-                const auto* action = std::get_if<Action> (&e);
-                return action && blocks (*action);
-              } };
+      return { .wait = nxtrt::alternative<Action>,
+               .halt = nxtrt::alternative<Action>.where (blocks) };
     }
 
     Action choose (Facts facts) {
@@ -58,14 +57,10 @@ namespace moppe::runtime {
     }
 
   private:
-    static bool decided (const Event& e) {
-      return std::holds_alternative<Action> (e);
-    }
-
     Rule turns () {
       for (;;) {
         co_yield Point { .exec = m_input.receive () };
-        auto event = co_yield Point { .wait = decided };
+        auto event = co_yield Point { .wait = nxtrt::alternative<Action> };
         m_answer = std::get<Action> (std::move (event));
       }
     }

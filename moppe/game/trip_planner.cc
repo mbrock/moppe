@@ -31,13 +31,13 @@ namespace moppe::game {
     }
 
     Thread watch () {
-      co_yield Point { .wait = [] (Event e) { return e != replaced; },
+      co_yield Point { .wait = nxtrt::one_of (start, clear),
                        .exec = changes.receive () };
     }
 
     Thread offer (Destination trip) {
       auto card = question.present (std::move (trip));
-      result = co_yield Point { .wait = [] (Event e) { return e == replaced; },
+      result = co_yield Point { .wait = nxtrt::one_of (replaced),
                                 .exec = card.accept () };
     }
   };
