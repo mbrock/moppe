@@ -94,6 +94,13 @@ namespace moppe {
         }
       }
 
+      namespace ski {
+        constexpr proportion_t cover = .38f * proportion[one];
+        constexpr proportion_t bare = .16f * proportion[one];
+        constexpr seconds_t gap = .58f * u::s;
+        constexpr meters_t slush = .08f * u::m;
+      }
+
       namespace swim {
         // Enter deeper than we leave so a wave cannot toggle the gait.
         constexpr meters_t enter_depth = 1.38f * u::m;
@@ -297,13 +304,28 @@ namespace moppe {
     // step into water. The checkpoint holds the swimming and snow history.
     // These rules remember no outcome from the preceding turn.
     struct Walker::Locomotion {
+      // Waves, slopes and stick travel vary continuously. For the
+      // election two readings differ only when they cross a threshold.
+      // Keep entry, exit and resurfacing independent of one another.
+      struct WaterLevel {
+        bool dry, wets_skis, below_exit, below_entry, holds_dive;
+
+        explicit WaterLevel (meters_t depth)
+            : dry (depth <= meters_t {}), wets_skis (depth > ski::slush),
+              below_exit (depth < swim::leave_depth),
+              below_entry (depth < swim::enter_depth),
+              holds_dive (depth > swim::waterline + swim::surface_margin) {}
+
+        bool operator== (const WaterLevel&) const = default;
+      };
+
       struct Contact {
         Swim swim;
         Runners::Kind gear;
         bool jump, tethered, grounded, ice;
-        seconds_t bare;
-        meters_t depth;
-        control_signal_t lift;
+        bool bare_too_long;
+        WaterLevel water;
+        bool dive;
         bool operator== (const Contact&) const = default;
       };
 
@@ -338,7 +360,7 @@ namespace moppe {
           const bool unsuitable =
             c.gear == Runners::skates
               ? !c.ice
-              : c.ice || c.depth > .08f * u::m || c.bare > .58f * u::s;
+              : c.ice || c.water.wets_skis || c.bare_too_long;
           if (c.tethered || (c.grounded && unsuitable))
             co_yield Step::veto (
               [] (const Move& m) { return m.gear != Runners::boots; });
@@ -350,13 +372,11 @@ namespace moppe {
           const auto c = std::get<Contact> (co_yield Step::begin ());
           // Enter deeper than we leave. A passing trough is not a shore.
           if (c.swim == Swim::none
-                ? c.depth < swim::enter_depth
-                : c.depth <= meters_t {} ||
-                    (c.grounded && c.depth < swim::leave_depth))
+                ? c.water.below_entry
+                : c.water.dry || (c.grounded && c.water.below_exit))
             continue;
-          const bool dive = c.lift < swim::dive_input ||
-                            (c.swim == Swim::submerged &&
-                             c.depth > swim::waterline + swim::surface_margin);
+          const bool dive =
+            c.dive || (c.swim == Swim::submerged && c.water.holds_dive);
           auto stroke =
             Step::veto ([] (const Move& m) { return m.swim == Swim::none; });
           stroke.post.push_back (
@@ -439,7 +459,7 @@ namespace moppe {
 
     bool Walker::can_ski (const mov::WalkingGround& ground,
                           proportion_t snow) const {
-      return grounded () && snow >= .38f * proportion[one] &&
+      return grounded () && snow >= ski::cover &&
              (!ground.ice || !ground.ice (position ()));
     }
 
@@ -671,20 +691,20 @@ namespace moppe {
 
       const position_t feet = position ();
       if (skiing () && grounded ())
-        m_runners.bare =
-          snow < .16f * proportion[one] ? m_runners.bare + dt : seconds_t {};
+        m_runners.bare = snow < ski::bare ? m_runners.bare + dt : seconds_t {};
       if (!m_locomotion)
         m_locomotion = std::make_unique<Locomotion> ();
-      const auto move =
-        m_locomotion->step.choose ({ m_swim,
-                                     m_runners.kind,
-                                     m_jump_request,
-                                     m_tethered,
-                                     m_body.grounded (),
-                                     on_runners () && can_skate (ground),
-                                     m_runners.bare,
-                                     depth,
-                                     swim_lift });
+      const auto move = m_locomotion->step.choose ({
+        .swim = m_swim,
+        .gear = m_runners.kind,
+        .jump = m_jump_request,
+        .tethered = m_tethered,
+        .grounded = m_body.grounded (),
+        .ice = on_runners () && can_skate (ground),
+        .bare_too_long = m_runners.bare > ski::gap,
+        .water = Locomotion::WaterLevel (depth),
+        .dive = swim_lift < swim::dive_input,
+      });
       if (move.gear != m_runners.kind)
         stow_runners ();
       m_swim = move.swim;

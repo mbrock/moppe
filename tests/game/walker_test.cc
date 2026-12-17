@@ -128,6 +128,42 @@ MOPPE_TEST (walker_walks_and_runs_on_the_ground_deterministically) {
   MOPPE_CHECK (again.stride_phase == walked.stride_phase);
 }
 
+MOPPE_TEST (walker_uses_distinct_edges_for_swimming_diving_and_wading) {
+  using Swim = game::Walker::Swim;
+  const auto surface = walker_test_ground ([] (float, float) { return 0.f; });
+  game::Walker player;
+  player.spawn (position (Vec3 (12, 0, 64)), aim (1, 0, 0));
+  const auto observe =
+    [&] (Swim from, bool grounded, meters_t depth, control_signal_t lift = {}) {
+      auto state = player.state ();
+      state.swim = from;
+      state.body.grounded = grounded;
+      player.restore (state);
+      player.advance (
+        seconds (walker_test_step), surface, depth, nullptr, nullptr, lift);
+      return player.state ().swim;
+    };
+
+  // At the shoreline a swimmer needs footing to walk out. Waders
+  // wait for deeper water before starting the first stroke.
+  MOPPE_CHECK (observe (Swim::none, true, 1.37f * u::m) == Swim::none);
+  MOPPE_CHECK (observe (Swim::none, true, 1.38f * u::m) == Swim::surface);
+  MOPPE_CHECK (observe (Swim::surface, true, 1.16f * u::m) == Swim::surface);
+  MOPPE_CHECK (observe (Swim::surface, true, 1.15f * u::m) == Swim::none);
+  MOPPE_CHECK (observe (Swim::surface, false, 1.15f * u::m) == Swim::surface);
+  MOPPE_CHECK (observe (Swim::surface, false, {}) == Swim::none);
+
+  const auto deep = 2.f * u::m;
+  MOPPE_CHECK (observe (Swim::surface, false, deep, sig (-.1f)) ==
+               Swim::surface);
+  MOPPE_CHECK (observe (Swim::surface, false, deep, sig (-.11f)) ==
+               Swim::submerged);
+  MOPPE_CHECK (observe (Swim::submerged, false, 1.37f * u::m) ==
+               Swim::submerged);
+  MOPPE_CHECK (observe (Swim::submerged, false, (1.28f + .08f) * u::m) ==
+               Swim::surface);
+}
+
 MOPPE_TEST (walker_swims_at_the_surface_dives_and_walks_ashore) {
   const auto surface = walker_test_ground (
     [] (float x, float) { return std::max (0.0f, 12.0f - 0.4f * x); });
