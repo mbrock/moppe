@@ -58,12 +58,12 @@
       "escapes": 637
     },
     "NHAL renderer": {
-      "share": 64.8,
+      "share": 65.7,
       "files": 45,
-      "typed": 506,
+      "typed": 527,
       "raw_float": 246,
       "raw_vector": 29,
-      "escapes": 279
+      "escapes": 281
     },
     "Other game code": {
       "share": null,
@@ -124,7 +124,7 @@
     "Tests": {
       "share": 66.7,
       "files": 148,
-      "typed": 2319,
+      "typed": 2323,
       "raw_float": 906,
       "raw_vector": 254,
       "escapes": 2375

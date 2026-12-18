@@ -7,6 +7,7 @@
 #include <moppe/nhal/shader_units.hh>
 #include <moppe/parallel.hh>
 #include <moppe/render/ground_detail.hh>
+#include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/field_texture.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
 #include <moppe/renderer/world/terrain_shadow.hh>
@@ -988,6 +989,7 @@ namespace moppe::nhal::world {
       m_ribbon_stamp = 1;
     }
     const std::uint32_t stamp = m_ribbon_stamp;
+    const core::PlanFrustum view (m_frame.scene_view_proj_rel ());
     m_ribbon_instances.clear ();
     const auto add = [&] (std::uint32_t s, meters_t range, unsigned kind) {
       const auto& [ax, az, bx, bz] = m_road_segments[stride * s];
@@ -1000,7 +1002,24 @@ namespace moppe::nhal::world {
                                                   meters_value (period_z)) *
                           u::m;
       const meters_t half = 0.5f * std::hypot (bx - ax, bz - az) * u::m;
-      if (hypot (mx + ox - eye_x, mz + oz - eye_z) <= range + half)
+      const meters_t dx = mx + ox - eye_x, dz = mz + oz - eye_z;
+      if (hypot (dx, dz) > range + half)
+        return;
+
+      // road-ribbon-body can extend a mitre by twice the cross
+      // section. The cubic bow is at most 2 m * t * (1 - t).
+      const auto& shape = m_road_segments[stride * s + 2];
+      const meters_t width =
+        (shape[2] > 0 ? shape[2] : m_road_setup.half_width) * u::m;
+      const meters_t shoulder =
+        (shape[3] > 0 ? shape[3] : m_road_setup.shoulder) * u::m;
+      const meters_t batter = std::max (0.35f, m_road_setup.blend) * u::m;
+      const meters_t pad =
+        2.f * (width + shoulder + batter + 0.30f * u::m) + 0.5f * u::m;
+      if (view.admits (dx,
+                       dz,
+                       0.5f * std::abs (bx - ax) * u::m + pad,
+                       0.5f * std::abs (bz - az) * u::m + pad))
         m_ribbon_instances.push_back (
           { float (s), meters_value (ox), meters_value (oz), float (kind) });
     };

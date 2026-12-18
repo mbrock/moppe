@@ -2,6 +2,7 @@
 #include <moppe/nhal/table.hh>
 #include <moppe/platform/sdl/window_size.hh>
 #include <moppe/render/viewport.hh>
+#include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/core/mesh_bounds.hh>
 
 #include <tests/test.hh>
@@ -54,6 +55,34 @@ MOPPE_TEST (a_rigid_mesh_must_span_one_output_pixel_on_either_axis) {
   const auto zoom = Mat4::perspective_reversed (6 * u::deg, 2, .1f, 45000);
   MOPPE_CHECK (
     car.visible (zoom * Mat4::translation (Vec3 (0, 0, -10000)), output));
+}
+
+MOPPE_TEST (a_plan_frustum_admits_a_patch_at_any_screen_visible_height) {
+  using namespace moppe;
+  using nhal::core::PlanFrustum;
+  const auto lens = Mat4::perspective_reversed (90 * u::deg, 1, .1f, 45000);
+  const PlanFrustum level (lens);
+  const auto m = 1.f * u::m;
+  MOPPE_CHECK (!level.admits (0 * m, 5 * m, m, m));
+  MOPPE_CHECK (!level.admits (15 * m, -10 * m, m, m));
+  MOPPE_CHECK (level.admits (15 * m, -10 * m, 3 * m, 3 * m));
+
+  // Looking straight down, a sheet far enough below the camera can
+  // fill the view from either side. A rolled, pitched frustum usually
+  // still rules out some columns of world space.
+  for (const auto pitch : { -90, -70, -24, 0, 27, 85 })
+    for (const auto roll : { 0, 16, 50, 90 }) {
+      const auto pose = Mat4::rotation (pitch * u::deg, Vec3 (1, 0, 0)) *
+                        Mat4::rotation (roll * u::deg, Vec3 (0, 0, 1));
+      const auto view = Mat4::rotation (-roll * u::deg, Vec3 (0, 0, 1)) *
+                        Mat4::rotation (-pitch * u::deg, Vec3 (1, 0, 0));
+      const PlanFrustum frustum (lens * view);
+      for (int x : { -10, -5, 0, 5, 10 })
+        for (int y : { -10, -5, 0, 5, 10 }) {
+          const auto pt = pose.transform_vector (Vec3 (x, y, -10));
+          MOPPE_CHECK (frustum.admits (pt[0] * m, pt[2] * m, {}, {}));
+        }
+    }
 }
 
 MOPPE_TEST (the_point_grid_follows_display_moves_and_not_a_scene_scale) {

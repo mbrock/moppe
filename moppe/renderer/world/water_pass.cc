@@ -4,6 +4,7 @@
 // submersion shading.
 
 #include <moppe/nhal/shader_units.hh>
+#include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/world/field_texture.hh>
 #include <moppe/renderer/world/water_pass.hh>
 #include <moppe/terrain/sea_waves.hh>
@@ -202,6 +203,16 @@ namespace moppe::nhal::world {
     const int down = terrain.params ().height / patch;
     const bool masked = across > 0 && down > 0 &&
                         m_wet_patches.size () == std::size_t (across) * down;
+    const core::PlanFrustum view (m_frame.scene_view_proj_rel ());
+    const auto& eye = m_frame.params ().camera_pos;
+    const auto& scale = terrain.params ().scale;
+    constexpr meters_t surge = [] {
+      meters_t reach {};
+      for (const auto& train : terrain::sea_wave_trains)
+        reach +=
+          train.amplitude * terrain::sea_wave_lean.numerical_value_in (one);
+      return reach;
+    }();
     m_patches.clear ();
     m_batches.clear ();
     for (const render::ChunkDraw& c : terrain.chunks ()) {
@@ -217,6 +228,16 @@ namespace moppe::nhal::world {
           if (!wet)
             continue;
           const auto emit = [&] (int grid, int ox, int oz) {
+            const auto half = 0.5f * (grid == lod ? patch : Ocean::tile_cells);
+            const meters_t dx =
+              ((x + ox + half) * scale[0] + c.offset_x) * u::m - x_of (eye);
+            const meters_t dz =
+              ((z + oz + half) * scale[2] + c.offset_z) * u::m - z_of (eye);
+            if (!view.admits (dx,
+                              dz,
+                              half * scale[0] * u::m + surge,
+                              half * scale[2] * u::m + surge))
+              return;
             if (m_batches.empty () || m_batches.back ().lod != lod ||
                 m_batches.back ().grid != grid)
               m_batches.push_back ({ lod, grid, m_patches.size () });
