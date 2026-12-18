@@ -1,5 +1,7 @@
+import csv
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
 
 
@@ -64,6 +66,55 @@ class MetalSceneTest(unittest.TestCase):
             times = {122: 17, 123: 33, 124: last}
             self.assertEqual(presentations(serials, times),
                              {"non_increasing_timestamps": 1})
+
+    def test_work_passes_and_presentation_share_the_submission_serial(self):
+        # The newer slot completed first. A pass can occur twice, even
+        # with other work in between. The warmup is a boundary only.
+        log = [
+            "moppe: Metal passes 43 scene, resumed=3.1",
+            "moppe: Metal passes 42 blur=0.25 sun shadow=1.2 blur=0.15",
+            "moppe: Metal work 42 1100 1200 5100 5800 6000 16000 us",
+            "moppe: Metal work 41 100 200 300 500 700 5500 us",
+            "moppe: Metal work 43 6000 6100 11800 12600 16000 33000 us",
+        ]
+        samples = [(t, "1152x694", "shader") for t in (1000, 5900, 12700)]
+        seen = {41: 23333, 42: 40000, 43: 73333}
+        with tempfile.TemporaryDirectory() as path:
+            out = Path(path)
+            (out / "game.log").write_text("\n".join(log))
+            gpu = functions["write_costs"](out, [41, 42, 43], samples, seen)
+            with (out / "frames.csv").open() as stream:
+                a, b = csv.DictReader(stream)
+        self.assertEqual(gpu["frames"], 2)
+        self.assertEqual(gpu["mean_ms"], 13.5)
+        self.assertEqual(gpu["over_60hz_frames"], 1)
+        self.assertEqual(gpu["missing_counters"], 0)
+        self.assertEqual(gpu["missing_feedback"], 0)
+        self.assertEqual(float(a["pass_ms/blur"]), .4)
+        self.assertEqual(float(a["pass_ms/sun shadow"]), 1.2)
+        self.assertEqual(float(a["gpu_gap_ms"]), .5)
+        self.assertEqual(float(a["slot_ms"]), .1)
+        self.assertEqual(float(a["drawable_ms"]), 3.9)
+        self.assertEqual(float(a["encode_ms"]), .7)
+        self.assertEqual(float(a["gpu_ms"]), 10)
+        self.assertEqual(float(a["display_wait_ms"]), 24)
+        self.assertEqual(float(b["pass_ms/scene, resumed"]), 3.1)
+        self.assertEqual(float(b["display_ms"]), 33.333)
+        self.assertEqual(float(b["queue_ms"]), 3.4)
+        self.assertEqual(float(b["gpu_gap_ms"]), 0)
+
+    def test_feedback_holes_do_not_shift_neighbouring_frames(self):
+        log = ["moppe: Metal passes 2 scene=9",
+               "moppe: Metal work 3 400 500 600 700 900 1900 us"]
+        samples = [(i * 300, "1152x694", "shader") for i in range(1, 4)]
+        a, b = functions["frame_costs"](log, [1, 2, 3], samples, {3: 2100})
+        self.assertNotIn("gpu_ms", a)
+        self.assertEqual(a["pass_ms/scene"], 9)
+        self.assertNotIn("pass_ms/scene", b)
+        self.assertNotIn("gpu_gap_ms", b)
+        self.assertNotIn("display_ms", b)
+        self.assertEqual(b["gpu_ms"], 1)
+        self.assertEqual(b["display_wait_ms"], .2)
 
     def test_counts_changes_inside_the_reporting_window(self):
         samples = [(t * 16000, "880x530", "shader") for t in range(601)]

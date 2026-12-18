@@ -23,6 +23,7 @@
 #include <iostream>
 #include <mach/mach.h>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -143,6 +144,62 @@ namespace moppe::nhal {
       float depth_bias = 0, slope_scaled_depth_bias = 0;
     };
 
+    // Optional trace for tools/metal-scene. The GPU feedback callback can
+    // outlive the device. Retain just this bounded history and leave all
+    // I/O to the host, alongside the presentation report for the same frame.
+    struct FrameCosts {
+      struct Sample {
+        std::uint64_t serial = 0;
+        double begin = 0, request = 0, acquired = 0, commit = 0;
+        double start = 0, end = 0;
+      };
+
+      Sample recording; // host only
+
+      void submitted (std::uint64_t serial) {
+        const std::lock_guard lock (m_mutex);
+        recording.serial = serial;
+        recording.commit = steady_seconds ();
+        m_history[serial % m_history.size ()] = recording;
+      }
+
+      void completed (std::uint64_t serial, double start, double end) {
+        if (!(start > 0 && end > start))
+          return;
+        const double offset = steady_seconds () - CACurrentMediaTime ();
+        const std::lock_guard lock (m_mutex);
+        Sample& s = m_history[serial % m_history.size ()];
+        if (s.serial == serial) {
+          s.start = start + offset;
+          s.end = end + offset;
+        }
+      }
+
+      void report (std::uint64_t serial) {
+        Sample s;
+        {
+          const std::lock_guard lock (m_mutex);
+          s = m_history[serial % m_history.size ()];
+        }
+        if (s.serial != serial || !s.start)
+          return;
+        std::fprintf (stderr,
+                      "moppe: Metal work %llu %.0f %.0f %.0f "
+                      "%.0f %.0f %.0f us\n",
+                      serial,
+                      s.begin * 1e6,
+                      s.request * 1e6,
+                      s.acquired * 1e6,
+                      s.commit * 1e6,
+                      s.start * 1e6,
+                      s.end * 1e6);
+      }
+
+    private:
+      std::mutex m_mutex;
+      std::array<Sample, 32> m_history {};
+    };
+
     class MetalDevice final : public Device {
     public:
       MetalDevice (CAMetalLayer* layer, Format surface_format)
@@ -171,6 +228,9 @@ namespace moppe::nhal {
         [m_queue addResidencySet:m_residency];
 
         if (layer) {
+          const char* costs = environment ("MOPPE_METAL_FRAME_COSTS");
+          if (costs && std::string_view (costs) == "1")
+            m_costs = std::make_shared<FrameCosts> ();
           layer.device = m_device;
           layer.pixelFormat = pixel_format (surface_format);
           // Captures copy the drawable, so it cannot be framebuffer-only.
@@ -535,6 +595,8 @@ namespace moppe::nhal {
       }
 
       bool begin_frame () override {
+        if (m_costs)
+          m_costs->recording.begin = steady_seconds ();
         const std::uint64_t next = m_serial + 1;
         const uint64_t timeout_ms = m_layer ? 2000 : 60000;
         if (next > frames_in_flight) {
@@ -547,7 +609,11 @@ namespace moppe::nhal {
 
         if (m_layer) {
           MOPPE_PROFILE_ZONE ("metal.acquire_drawable");
+          if (m_costs)
+            m_costs->recording.request = steady_seconds ();
           m_drawable = m_offered ? m_offered : [m_layer nextDrawable];
+          if (m_costs)
+            m_costs->recording.acquired = steady_seconds ();
           m_offered = nil;
           if (!m_drawable)
             return false;
@@ -963,7 +1029,11 @@ namespace moppe::nhal {
           [m_queue waitForDrawable:m_drawable];
         const std::uint64_t commit_serial = m_serial;
         MTL4CommitOptions* options = [[MTL4CommitOptions alloc] init];
+        const auto costs = m_costs;
         [options addFeedbackHandler:^(id<MTL4CommitFeedback> feedback) {
+          if (costs && !feedback.error)
+            costs->completed (
+              commit_serial, feedback.GPUStartTime, feedback.GPUEndTime);
           if (feedback.error)
             NSLog (@"NHAL: Metal 4 submission %llu failed after %.1f ms: %@",
                    commit_serial,
@@ -971,6 +1041,8 @@ namespace moppe::nhal {
                    feedback.error);
         }];
         const id<MTL4CommandBuffer> commands[] = { m_commands };
+        if (costs)
+          costs->submitted (commit_serial);
         [m_queue commit:commands count:1 options:options];
         [m_queue signalEvent:m_event value:m_serial];
         m_submitted = m_serial;
@@ -986,6 +1058,8 @@ namespace moppe::nhal {
           return v && std::string_view (v) == "frames";
         }();
         if (trace_frames && m_drawable && m_serial > 16) {
+          if (costs)
+            costs->report (m_serial - 16);
           const auto at = m_presentation->observed (m_serial - 16);
           std::fprintf (stderr,
                         "moppe: Metal frame %llu presented %llu %lld us\n",
@@ -1062,7 +1136,7 @@ namespace moppe::nhal {
           timing.resolved = true;
           // Completion can cover several slots across a ring wrap.
           // Never replace a newer frame's measurements with older ones.
-          if (timing.serial <= m_timing_serial)
+          if (!m_costs && timing.serial <= m_timing_serial)
             continue;
           NSData* data =
             [timing.heap resolveCounterRange:NSMakeRange (0, timing.count)];
@@ -1072,17 +1146,32 @@ namespace moppe::nhal {
             continue;
           const auto* ticks =
             static_cast<const MTL4TimestampHeapEntry*> (data.bytes);
+          const auto duration_ms = [this, ticks] (std::size_t i) {
+            const auto begin = ticks[i].timestamp;
+            const auto end = ticks[i + 1].timestamp;
+            return end >= begin ? double (end - begin) / m_ticks_per_ms : 0.;
+          };
+          if (m_costs) {
+            // Report every slot, even when a later frame crossed the
+            // ring boundary in the same call to collect ().
+            flockfile (stderr);
+            std::fprintf (stderr, "moppe: Metal passes %llu", timing.serial);
+            for (std::size_t i = 0; i + 1 < timing.count; i += 2)
+              std::fprintf (stderr,
+                            " %s=%.4f",
+                            timing.labels[i / 2].c_str (),
+                            duration_ms (i));
+            std::fputc ('\n', stderr);
+            funlockfile (stderr);
+            if (timing.serial <= m_timing_serial)
+              continue;
+          }
           m_timing_serial = timing.serial;
           m_pass_count = timing.count / 2;
           for (std::size_t i = 0; i + 1 < timing.count; i += 2) {
-            const double ms =
-              ticks[i + 1].timestamp >= ticks[i].timestamp
-                ? double (ticks[i + 1].timestamp - ticks[i].timestamp) /
-                    m_ticks_per_ms
-                : 0.0;
             auto& pass = m_pass_timings[i / 2];
             pass.label.swap (timing.labels[i / 2]);
-            pass.milliseconds = ms;
+            pass.milliseconds = duration_ms (i);
             pass.temporal_scale = i == timing.scaler;
           }
         }
@@ -1542,6 +1631,7 @@ namespace moppe::nhal {
       std::uint64_t m_serial = 0;
       std::uint64_t m_submitted = 0;
       // Shared with presented handlers, which may outlive the device.
+      std::shared_ptr<FrameCosts> m_costs;
       std::shared_ptr<PresentationClock> m_presentation =
         std::make_shared<PresentationClock> ();
       Arena m_arena;

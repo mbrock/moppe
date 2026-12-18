@@ -138,6 +138,32 @@ it for adaptive comparisons. A controller can change step several times
 between readings in `scene_sizes`. The timing arithmetic can
 be checked on any platform with `python3 tools/metal_scene_test.py`.
 
+With `--frame-costs`, the tool also writes `frames.csv` and a
+`gpu_elapsed` summary. The CSV joins each measured submission to its
+Metal commit feedback, pass counters and actual presentation by serial.
+All intervals are in milliseconds. Blank entries mean that a pass was
+absent or a measurement was unavailable. The warmup contributes only the
+initial timestamps. The game allocates a fixed 32-slot history when
+`MOPPE_METAL_FRAME_COSTS=1` is set and reports it with
+`MOPPE_NHAL_TIMINGS=frames`. The feedback handler never prints.
+
+- `app_ms` runs from the preceding submission report to frame entry.
+  `slot_ms` covers the in-flight fence and resource collection.
+  `drawable_ms` times acquisition. `encode_ms` ends at queue commit.
+- `queue_ms` runs from commit to GPU start. `gpu_ms` spans the whole
+  command buffer on the GPU, including gaps between passes.
+  `gpu_gap_ms` is the signed time since the preceding GPU end.
+  `pass_ms/` columns sum repeated labels within a frame.
+- `display_wait_ms` runs from GPU end to presentation. `display_ms` is
+  the interval between consecutive presentations. Compare it with the
+  preceding GPU times and **later** drawable waits. A full queue can
+  hide several over-budget frames before a refresh is missed.
+
+For a capture late in a ride, `--capture --capture-at 3240 --frames 3240`
+asks for the next GPU frame after the 27th 120-frame block, including
+warmup. The capture request itself takes time. Use a separate plain run
+for cadence and check the recorded view before comparing shaders.
+
 #### December 18, 2026 · road and terrain on the M5
 
 The ride above at a fixed 0.45 drew **1152×694 into 2560×1542**. The

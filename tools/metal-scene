@@ -2,6 +2,7 @@
 """Measure a Moppe route on the Mac and optionally capture a GPU trace."""
 
 import argparse
+import csv
 from collections import Counter, defaultdict
 import json
 import math
@@ -162,6 +163,69 @@ def presentation_report(serials, observed):
     return cadence(intervals)
 
 
+def frame_costs(lines, serials, samples, observed):
+    """Match CPU stages, command feedback, pass counters and display by ID."""
+    work = {}
+    passes = {}
+    for line in lines:
+        if line.startswith("moppe: Metal work "):
+            fields = line.split()
+            work[int(fields[3])] = tuple(map(int, fields[4:-1]))
+        elif line.startswith("moppe: Metal passes "):
+            _, _, _, serial, rest = line.split(" ", 4)
+            costs = Counter()
+            for name, value in re.findall(r"([^=]+)=([\d.]+)", rest):
+                costs[name.strip()] += float(value)
+            passes[int(serial)] = costs
+    if not work:
+        raise ValueError("no Metal work reports. Rebuild the game and retry")
+    rows = []
+    for i, serial in enumerate(serials[1:], 1):
+        previous = serials[i - 1]
+        submitted = samples[i][0] - samples[i - 1][0]
+        row = dict(serial=serial, submit_ms=submitted / 1000)
+        if observed.get(previous) and observed.get(serial):
+            row["display_ms"] = (observed[serial] - observed[previous]) / 1000
+        if serial in work:
+            begin, request, acquired, commit, start, end = work[serial]
+            row.update(app_ms=(begin - samples[i - 1][0]) / 1000,
+                       slot_ms=(request - begin) / 1000,
+                       drawable_ms=(acquired - request) / 1000,
+                       encode_ms=(commit - acquired) / 1000,
+                       queue_ms=(start - commit) / 1000,
+                       gpu_ms=(end - start) / 1000)
+            if previous in work:
+                row["gpu_gap_ms"] = (start - work[previous][-1]) / 1000
+            if observed.get(serial):
+                row["display_wait_ms"] = (observed[serial] - end) / 1000
+        for label, cost in passes.get(serial, {}).items():
+            row["pass_ms/" + label] = round(cost, 4)
+        rows.append(row)
+    return rows
+
+
+def write_costs(out, serials, samples, observed):
+    with (out / "game.log").open() as stream:
+        rows = frame_costs(stream, serials, samples, observed)
+    columns = dict.fromkeys(k for row in rows for k in row)
+    with (out / "frames.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+    gpu = sorted(r["gpu_ms"] for r in rows if "gpu_ms" in r)
+    if not gpu:
+        raise ValueError("no Metal feedback during the measurement")
+    # Keep missing samples visible. An incomplete trace is still useful
+    # for looking at a neighbourhood of frames around a hitch.
+    return dict(frames=len(gpu), missing_feedback=len(rows) - len(gpu),
+                missing_counters=sum(not any(k.startswith("pass_ms/")
+                                             for k in r) for r in rows),
+                mean_ms=statistics.mean(gpu), median_ms=statistics.median(gpu),
+                p95_ms=gpu[math.ceil(.95 * len(gpu)) - 1],
+                p99_ms=gpu[math.ceil(.99 * len(gpu)) - 1], max_ms=gpu[-1],
+                over_60hz_frames=sum(t > 1000 / 60 for t in gpu))
+
+
 def submission_report(samples, adaptive, frames=DEFAULT_FRAMES):
     # The last submission of block one is just the starting boundary.
     # These are steady-clock microseconds, even on the video clock.
@@ -184,7 +248,7 @@ def submission_report(samples, adaptive, frames=DEFAULT_FRAMES):
 
 def measure(scene, out, capture, breakdown, system_trace, scratch, *,
             adaptive, scale, size, resolve, frames=DEFAULT_FRAMES,
-            realtime=False):
+            realtime=False, costs=False, capture_at=3 * BLOCK):
     measured_blocks = frames // BLOCK
     last_block = 1 + measured_blocks
     game = (Path(__file__).resolve().parents[1] /
@@ -196,6 +260,7 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                MOPPE_WEATHER="fair", MOPPE_TEMPORAL_RESOLVE=resolve,
                MOPPE_STUDIO=str(sock),
                MOPPE_NHAL_TIMINGS="frames",
+               MOPPE_METAL_FRAME_COSTS="1" if costs else "0",
                MOPPE_NHAL_SCENE_BREAKDOWN="1" if breakdown else "0")
     for selector in ("MOPPE_DEMO", "MOPPE_WALK", "MOPPE_WALK_CAMERA",
                      "MOPPE_POINT", "MOPPE_DEMO_POST"):
@@ -301,7 +366,7 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                         sizes.append(dimensions.strip())
                     for label, value in re.findall(r"([^=]+)=([^ ]+)", times):
                         sums[label.strip()] += float(value)
-                if capture and blocks == 3:
+                if capture and blocks * BLOCK == capture_at:
                     frame = out / "frame.gputrace"
                     with (out / "capture.log").open("w") as capture_log:
                         subprocess.run(
@@ -328,12 +393,17 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                           window=size, drawable=drawable, scene_sizes=sizes,
                           mean_ms={k: v / measured_blocks
                                    for k, v in sums.items()})
+            if capture:
+                report["capture_after_frames"] = capture_at
             # GPU capture stalls the game to export the frame.
             if not capture:
                 report.update(submission_report(samples, adaptive, frames))
                 if observed:
                     report["presentation"] = presentation_report(
                         serials, observed)
+                if costs:
+                    report["gpu_elapsed"] = write_costs(
+                        out, serials, samples, observed)
             if system_trace:
                 report["instruments_gpu_active"] = gpu_activity(
                     out / "gpu.trace", game_process.pid, scratch)
@@ -358,6 +428,12 @@ def main():
                            help="save a one-frame .gputrace and nearby view")
     recording.add_argument("--system-trace", action="store_true",
                            help="record four seconds with Metal System Trace")
+    parser.add_argument("--capture-at", type=int, metavar="FRAME",
+                        help="start --capture after this many frames, "
+                             "including warmup (multiples of 120, default 360)")
+    parser.add_argument("--frame-costs", action="store_true",
+                        help="join host, GPU, pass and display times in "
+                             "frames.csv and report whole-frame GPU tails")
     parser.add_argument("--breakdown", action="store_true",
                         help="split the scene encoder for subsystem timings")
     parser.add_argument("--frames", type=int, default=DEFAULT_FRAMES,
@@ -378,6 +454,15 @@ def main():
     args = parser.parse_args()
     if args.frames < BLOCK or args.frames % BLOCK:
         parser.error(f"--frames must be a positive multiple of {BLOCK}")
+    if args.capture and args.frame_costs:
+        parser.error("--capture stalls the host, use --frame-costs separately")
+    if args.capture_at is not None:
+        if not args.capture:
+            parser.error("--capture-at requires --capture")
+        if (args.capture_at < BLOCK or args.capture_at % BLOCK or
+                args.capture_at > args.frames + BLOCK):
+            parser.error("--capture-at must be a positive multiple of "
+                         f"{BLOCK} up to --frames plus warmup")
     if args.capture and args.frames < 2 * BLOCK:
         parser.error(f"--capture needs at least {2 * BLOCK} timed frames")
     if not 0.25 <= args.render_scale <= 1:
@@ -395,7 +480,8 @@ def main():
         measure(args.scene, out, args.capture, args.breakdown,
                 args.system_trace, Path(tmp), adaptive=args.adaptive,
                 scale=args.render_scale, size=args.window_size, resolve=resolve,
-                frames=args.frames, realtime=args.realtime)
+                frames=args.frames, realtime=args.realtime,
+                costs=args.frame_costs, capture_at=args.capture_at or 3 * BLOCK)
     print(out)
 
 
