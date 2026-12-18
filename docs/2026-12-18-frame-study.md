@@ -149,3 +149,65 @@ The first version of the decision check found a four-byte allocation on
 the second turn. A deck was swapping two queues for a single task. It now
 takes that task's ID by value and empties the queue before resumption.
 A task that yields still waits until the next round.
+
+The [log reader](../tools/frame-heap) uses inclusive playable frame
+numbers. It lists the median, nearest-rank p95, highest value and the
+frame at that peak. Each log should cover a single run. Here the video
+starts *after* both windows so encoding stays out of the samples.
+
+```sh
+MOPPE_WEATHER=fair MOPPE_DAY=0 MOPPE_ROUTE_GRAPH=1 \
+  MOPPE_OROGENY=gpu MOPPE_TEMPORAL_RESOLVE=shader \
+  tools/record /tmp/ride.mp4 post --fps 60 --size 960x540 \
+    --start 9 --seconds 1 -- --world-size 80 --terrain-resolution 4096 \
+    --render-scale 0.5 2>/tmp/ride.log
+tools/frame-heap --first 121 --last 180 /tmp/ride.log
+tools/frame-heap --first 370 --last 504 /tmp/ride.log
+```
+
+## What changed after the first hour
+
+The input experiment pointed to a question with a lifetime. A tap and
+a control change can arrive in either order. The interaction accepts
+observations only for the sheet the caller saw. Its two departure rules
+watch for the subject disappearing and for a rider taking control.
+The host responds to withdrawal once and preserves the interrupting
+gesture. A postcard observer can report a blocked stamp and later
+identify which destination was abandoned. It also distinguishes a
+selected stamp from a written one.
+
+This led to a smaller runtime change with a wider use. A game can
+borrow an inbox directly, so a host observation needs no helper task.
+The trip planner, frame timeline and Flight clock also use this path.
+I replayed 2,000 seeded sequences of 200 send and pump decisions against
+the original receive task. The result hashes agreed. AddressSanitizer
+and UndefinedBehaviorSanitizer also passed on this replay. The bounded model checks the gap
+between a message waiting in the inbox and an offered event waiting for
+a veto to lift. Removing the veto in a scratch copy gave a counterexample.
+
+Some useful bounds came from asking how many readings need to coexist.
+
+- **Traffic.** Steering can request a dismount while its own observation
+  is live. Two NXT farm slots suffice. Each owns room for the local fleet,
+  every peer fleet and the buses in this timetable. The sink constructs
+  a prefix. A loan ends by destroying the prefix and returning the slot.
+  The test takes both loans, tries a third and reads the first again.
+- **Fire.** A survey can have at most 256 stands because each contains
+  at least one tracked tree. Smoke, map symbols and waymarks borrow the
+  same survey. The test joins trees across the world seam while another
+  survey still holds 256 isolated trees.
+- **Motion.** Each active ID needs two samples. Repeated draws of that
+  ID share a previous sample. With 204 stable IDs, advancing the history
+  went from 204 requests per frame to zero. A new ID still costs a node.
+  The previous vertex travels to the GPU as 12 bytes of position instead
+  of a 44-byte full vertex.
+- **Forest.** The reverse lookup from tree ID to GPU slot ran on every
+  upload. Only felling needed the answer. Each block now keeps its 64 IDs,
+  range and live bits from the upload queue through residency. A cut
+  clears a bit and patches the pending row or the resident slot. A
+  repeated report does nothing, even across that transition.
+
+One limit was numerical. After a week, two single-precision timestamps
+one physics step apart can compare equal. Hulls, swimmer, camera and the
+rendered sea now get one play instant. All six wave trains still advance
+after a week in the 1/120 s regression test.
