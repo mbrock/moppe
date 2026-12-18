@@ -129,6 +129,7 @@ namespace moppe::game {
   // the basket and the creel hold on a fire at hand, wait while it
   // fries, or eat it, done or burnt.
   enum class Supper : std::uint8_t { none, fry, frying, turn, eat, eat_burnt };
+  bool food_for_pan (const GameLogicState& logic);
   Supper supper_in_pan (const Pan& pan, play_time_t now);
   Supper supper_at_hand (const GameSession& session,
                          const Surroundings& around);

@@ -603,9 +603,7 @@ namespace moppe::game {
           offer ({ seat, HungBed {} }, .22f * u::m, at);
     }
     if (!camp.pan.on) {
-      const bool food = state.m_basket.used < state.m_basket.picked.size () ||
-                        state.m_basket.eggs > 0 ||
-                        state.m_fishing.creel.kept () > 0;
+      const bool food = food_for_pan (state);
       const auto around = surroundings ();
       if (around.grill && !grill_lit (camp, around)) {
         const Campfire grill { food, {}, Campfire::cold_grill };

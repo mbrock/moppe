@@ -450,10 +450,28 @@ namespace moppe::game::riga {
         return;
       const auto stance = near (at);
       Affordances here;
-      if (offer_at (here, session, around, stance) &&
-          here.front ().activity != A::irrigate &&
-          (!expected || here.front ().activity == *expected))
-        pick (target, stance, radius, here.front ());
+      if (!offer_at (here, session, around, stance) ||
+          here.front ().activity == A::irrigate ||
+          (expected && here.front ().activity != *expected))
+        return;
+      // Give a click on the pit the same priority as the use key. A
+      // second click while it catches must never put the fire back out.
+      // Once the pan is on, it owns this hit and its timed actions.
+      const auto& logic = session.logic ();
+      if (here.front ().activity == A::douse_pit) {
+        const auto& pan = logic.m_camp.pan;
+        if (pan.on && (near (pan.place) - target).magnitude () < radius)
+          return;
+        if (!pan.on && food_for_pan (logic)) {
+          const bool hot = pit_burn (play, logic.m_total_time) > .5f * full;
+          pick (target,
+                stance,
+                radius,
+                cooking_offer (hot ? Supper::fry : Supper::none));
+          return;
+        }
+      }
+      pick (target, stance, radius, here.front ());
     };
     const auto fabric = [&] (const RigaFrame& posts, bool kalna) {
       if ((near (posts.at) - eye).magnitude () > range + 4.f * u::m)

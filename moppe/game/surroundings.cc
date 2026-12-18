@@ -742,6 +742,12 @@ namespace moppe::game {
            pan_reach * pan_reach;
   }
 
+  bool food_for_pan (const GameLogicState& logic) {
+    const auto& basket = logic.m_basket;
+    return basket.used < basket.picked.size () || basket.eggs > 0 ||
+           logic.m_fishing.creel.kept () > 0;
+  }
+
   Supper supper_in_pan (const Pan& pan, play_time_t now) {
     if (!pan.on)
       return Supper::none;
@@ -757,13 +763,9 @@ namespace moppe::game {
                          const Surroundings& around) {
     const GameLogicState& logic = session.logic ();
     const Camp& camp = logic.m_camp;
-    const Basket& basket = logic.m_basket;
     if (beside_pan (session))
       return supper_in_pan (camp.pan, logic.m_total_time);
-    if (!camp.pan.on &&
-        (basket.used < basket.picked.size () || basket.eggs > 0 ||
-         logic.m_fishing.creel.kept () > 0) &&
-        fire_at_hand (session, around))
+    if (!camp.pan.on && food_for_pan (logic) && fire_at_hand (session, around))
       return Supper::fry;
     return Supper::none;
   }

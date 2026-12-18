@@ -229,6 +229,52 @@ namespace moppe::test {
     MOPPE_CHECK (!v.camp.resting);
   }
 
+  MOPPE_TEST (riga_pit_click_cooks_without_dousing_the_fire) {
+    RigaVisit v;
+    const auto& pit = v.sites.fukusima->fire;
+    const auto flames = pit.world (riga::hearth);
+    const auto point = [&] {
+      std::optional<Affordance> hit;
+      riga::targets (
+        v.session,
+        v.around,
+        flames,
+        1.f * u::m,
+        [&] (
+          position_t target, position_t, meters_t, const Affordance& action) {
+          if ((target - flames).magnitude () < .1f * u::m)
+            hit = action;
+        });
+      return hit;
+    };
+    v.stand (pit, Vec3 (0, 0, 1.32f));
+    v.logic.m_basket.eggs = 1;
+    auto light = point ();
+    MOPPE_CHECK (light && light->activity == RigaAction::light_pit);
+    perform (v.session, v.surface, &v.around, *light);
+    const auto catching = point ();
+    MOPPE_CHECK (catching && catching->refused &&
+                 catching->verb == Affordance::Verb::cook);
+    v.tick (120);
+    const auto fry = point ();
+    MOPPE_CHECK (fry && !fry->refused && fry->verb == Affordance::Verb::cook);
+    const auto alt = v.offered (Button::fire);
+    MOPPE_CHECK (alt && alt->activity == RigaAction::douse_pit);
+    v.logic.m_basket.eggs = 0;
+    const auto douse = point ();
+    MOPPE_CHECK (douse && douse->activity == RigaAction::douse_pit);
+    MOPPE_CHECK (
+      !affordances (v.session, v.surface, &v.around).matching (*fry));
+    v.logic.m_basket.eggs = 1;
+    MOPPE_CHECK (affordances (v.session, v.surface, &v.around)
+                   .matching (*fry)
+                   .has_value ());
+    perform (v.session, v.surface, &v.around, *fry);
+    MOPPE_CHECK (v.camp.pan.on && v.camp.pan.eggs == 1 &&
+                 v.play.pit.burning ());
+    MOPPE_CHECK (!point ());
+  }
+
   MOPPE_TEST (riga_dj_pit_and_bar_follow_their_own_models) {
     RigaVisit v;
     const auto& f = *v.sites.fukusima;

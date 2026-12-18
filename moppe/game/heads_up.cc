@@ -31,6 +31,12 @@
 #include <numbers>
 
 namespace moppe::game {
+  std::string fry_label (const GameLogicState& logic) {
+    return logic.m_fishing.creel.kept () > 0 ? "Fry the fish"
+           : logic.m_basket.eggs > 0         ? "Fry the eggs"
+                                             : "Fry the mushrooms";
+  }
+
   namespace {
     bool sharing_ride_with (const GameLogicState& logic,
                             std::uint64_t my_id,
@@ -98,9 +104,10 @@ namespace moppe::game {
         using M = Affordance::Moment;
         switch (a.moment) {
         case M::ordinary:
-          return fish   ? Words { "Fry the fish", "Fish to fry" }
-                 : eggs ? Words { "Fry the eggs", "Eggs to fry" }
-                        : Words { "Fry the mushrooms", "Mushrooms to fry" };
+          return { fry_label (logic),
+                   fish   ? "Fish to fry"
+                   : eggs ? "Eggs to fry"
+                          : "Mushrooms to fry" };
         case M::turn:
           return same (fish   ? "Flip the fish"
                        : eggs ? "Shake the pan"

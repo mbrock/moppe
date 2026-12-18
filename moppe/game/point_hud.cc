@@ -864,8 +864,11 @@ namespace moppe::game {
                                                   : "Stop here";
       caption (p.x, p.y, 2.f * lens.cx, name, amber);
     } else if (hit && hit->fixture) {
+      const auto& action = *hit->fixture;
       const auto label =
-        riga::label (logic ().m_riga, *hit->fixture, logic ().m_total_time);
+        action.verb == Affordance::Verb::cook
+          ? (action.refused ? "Fire catching" : fry_label (logic ()))
+          : riga::label (logic ().m_riga, action, logic ().m_total_time);
       caption (p.x, p.y, 2.f * lens.cx, label, amber);
     } else if (hit && hit->in_hand) {
       using V = Affordance::Verb;

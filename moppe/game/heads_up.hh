@@ -40,6 +40,8 @@ namespace moppe::game {
   struct PlayerCustomization;
   struct SkyReading;
 
+  std::string fry_label (const GameLogicState& logic);
+
   // What the HUD reads of the world and of play.
   struct SaunaSite;
   struct HudWorld {
