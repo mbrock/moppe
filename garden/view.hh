@@ -26,6 +26,7 @@ namespace moppe::garden {
     meters_t distance {};
     bool labels = true, hide_trees = false, boundary = true;
     bool gardener = true;
+    bool mature_crops = false;
     bool water = false;
     Start departure;
     int visits = 1;

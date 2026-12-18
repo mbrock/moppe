@@ -1,4 +1,5 @@
 #include "layouts.hh"
+#include "orchard.hh"
 #include "person.hh"
 #include "planting.hh"
 #include "print.hh"
@@ -532,6 +533,70 @@ namespace moppe::garden {
       MOPPE_CHECK (reach > 1.95f && reach < 2.24f);
     }
 
+    MOPPE_TEST (garden_blossom_and_fruit_stay_at_the_leaves) {
+      auto s = fixture ();
+      render::DrawList leaves;
+      leaves.begin (render::Prim::Triangles);
+      leaves.vertex (Vec3 (3.4f, 3.1f, 2.f));
+      leaves.vertex (Vec3 (3.5f, 3.2f, 2.f));
+      leaves.vertex (Vec3 (3.6f, 3.3f, 2.f));
+      leaves.end ();
+      auto p = Plant::make (Kind::fruit, plan_position (2, 1));
+      auto t = *p.tree (s);
+      for (auto kind : { "plum", "fruit", "berry", "maple", "spruce" }) {
+        t.kind = kind;
+        const auto bare = t.kind == "maple" || t.kind == "spruce";
+        render::DrawList bloom, fruit;
+        draw_orchard (bloom, fruit, t, leaves);
+        for (auto* mesh : { &bloom, &fruit }) {
+          MOPPE_CHECK (mesh->empty () == bare);
+          for (const auto& v : mesh->vertices ()) {
+            MOPPE_CHECK (std::abs (v.px - 3.5f) < .16f &&
+                         std::abs (v.py - 3.2f) < .16f &&
+                         std::abs (v.pz - 2.f) < .16f);
+            MOPPE_CHECK (std::isfinite (v.nx + v.ny + v.nz));
+          }
+        }
+      }
+      t.kind = "maple";
+      s.trees.push_back (t);
+      render::DrawList litter;
+      fallen_leaves (litter, s);
+      MOPPE_CHECK (!litter.empty ());
+      for (const auto& v : litter.vertices ())
+        MOPPE_CHECK (v.py > .001f && v.py < .025f);
+    }
+
+    MOPPE_TEST (garden_crop_calendar_keeps_the_bed_and_changes_the_plants) {
+      auto s = fixture ();
+      auto p = Plant::make (Kind::bed, plan_position (0, 0));
+      p.crop = Crop::tomatoes;
+      render::DrawList bed;
+      draw_planting (bed, s, p, nullptr);
+      MOPPE_CHECK (!bed.empty ());
+      MOPPE_CHECK (crop_stage (p.crop, 5) == Stage::seedling);
+      MOPPE_CHECK (crop_stage (p.crop, 6) == Stage::flowering);
+      MOPPE_CHECK (crop_stage (p.crop, 8) == Stage::ripe);
+      MOPPE_CHECK (crop_stage (p.crop, 10) == Stage::resting);
+      MOPPE_CHECK (crop_stage (Crop::berries, 5) == Stage::flowering);
+      MOPPE_CHECK (crop_stage (Crop::berries, 8) == Stage::foliage);
+      MOPPE_CHECK (crop_stage (Crop::carrots, 5) == Stage::seedling);
+      for (auto crop : crops) {
+        p.crop = crop;
+        for (auto month : { 1u, 4u, 5u, 6u, 7u, 9u, 12u }) {
+          render::DrawList plants;
+          auto stage = crop_stage (crop, month);
+          if (month == 1 || month == 12 || crop == Crop::soil)
+            MOPPE_CHECK (stage == Stage::resting);
+          draw_crops (plants, s, p, stage);
+          MOPPE_CHECK (plants.empty () == (stage == Stage::resting));
+          for (const auto& v : plants.vertices ())
+            MOPPE_CHECK (
+              std::isfinite (v.px + v.py + v.pz + v.nx + v.ny + v.nz));
+        }
+      }
+    }
+
     MOPPE_TEST (garden_crop_mesh_is_finite_and_uses_the_bed_height) {
       const auto s = fixture ();
       const auto at = plan_position (1, 4);
@@ -540,7 +605,7 @@ namespace moppe::garden {
       for (auto crop : crops) {
         p.crop = crop;
         render::DrawList dl;
-        draw_planting (dl, s, p, nullptr);
+        draw_crops (dl, s, p, crop_stage (crop, 7));
         MOPPE_CHECK (dl.vertices ().empty () == (crop == Crop::soil));
         for (const auto& v : dl.vertices ()) {
           MOPPE_CHECK (std::isfinite (v.px + v.py + v.pz + v.nx + v.ny + v.nz));

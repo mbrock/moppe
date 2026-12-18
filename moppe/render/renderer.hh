@@ -39,6 +39,9 @@ namespace moppe {
       // A solid foreground layer can fade away while it still casts.
       // Keep glass and surface reflectance independent of this value.
       proportion_t dissolve {};
+      // Per-instance RGB multipliers in the vertex colour space. The same
+      // retained foliage can turn gold without rebuilding its triangles.
+      DisplayColor tint { 1.f, 1.f, 1.f };
 
       Mat4 relative_to (const Vec3& eye) const {
         auto relative = local;

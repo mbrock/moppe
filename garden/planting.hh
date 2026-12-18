@@ -3,7 +3,13 @@
 #include "plan.hh"
 
 namespace moppe::garden {
-  // Retained geometry. Rebuild when a proposal changes, never on a walk.
+  // Visual stages for a typical growing season. These never feed the
+  // measured light study, the water balance or the saved planting.
+  enum class Stage { resting, seedling, flowering, ripe, foliage };
+  Stage crop_stage (Crop, unsigned month);
+  void draw_crops (render::DrawList&, const Survey&, const Plant&, Stage);
+
+  // Permanent bed frames, paths and other retained garden furniture.
   void draw_planting (render::DrawList&,
                       const Survey&,
                       const Plant&,

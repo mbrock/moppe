@@ -289,7 +289,13 @@ namespace moppe::garden {
       layout_switch (p, layouts);
       p.compass (49, 48, view.heading + s.convergence, bearing);
       p.label (84, 45, s.name, 20, cream, true);
-      p.label (84, 64, format ("Rīga    /    sun %.0f°", deg (alt)), 13, sage);
+      p.label (84,
+               64,
+               format (view.mature_crops ? "Full crops   /   sun %.0f°"
+                                         : "Rīga    /    sun %.0f°",
+                       deg (alt)),
+               13,
+               sage);
       const auto x = w - 429;
       if (plumbed) {
         p.panel (x - 160, 18, 571, 48);
@@ -540,8 +546,14 @@ namespace moppe::garden {
                21,
                cream,
                true);
-      p.label (
-        first + span, top + 26, "Season", 14, sage, false, TextAlign::Right);
+      p.button (first + span - 148,
+                top + 8,
+                148,
+                view.mature_crops ? "Full-grown crops" : "Crops by month",
+                A::mature_crops,
+                view.mature_crops,
+                0,
+                25);
       p.box (first, top + 47, span, 3, sea);
       for (int month = 1; month <= 12; ++month) {
         auto x =
@@ -884,7 +896,9 @@ namespace moppe::garden {
           p.button (x + 135, y + 239, 118, "Edit bed", A::edit, false, 0, 41);
         p.label (x + 17,
                  y + 311,
-                 walking ? "Walk over and plant" : "Preview a mature crop",
+                 walking             ? "Walk over and plant"
+                 : view.mature_crops ? "Preview a mature crop"
+                                     : "Preview this month",
                  15,
                  mint,
                  true);
@@ -950,7 +964,7 @@ namespace moppe::garden {
       p.button (x + 385, y + 16, 80, "Close", A::close);
       int i = 0;
       auto row = [&] (const char* key, const char* text) {
-        float yy = y + 83 + i++ * 29;
+        float yy = y + 80 + i++ * 27;
         p.label (x + 23, yy, key, 14.5f, sun, true);
         p.label (x + 174, yy, text, 14.5f);
       };
@@ -966,6 +980,7 @@ namespace moppe::garden {
       row ("Up   /   Down", "One day, Shift for 30 days");
       row ("Space   H   E", "Animate sun, sun map, export CSV");
       row ("P   T   L", "Photos, hide trees, change leaf cover");
+      row ("Shift C", "Switch seasonal or full-grown crops");
       row ("M   B   R", "Measure, add bed, turn item or camera");
       row ("Q   Y   Backspace", "Undo, redo, remove selection");
       row ("Tab   F5   I", "Hide panel, save picture, help");

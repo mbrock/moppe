@@ -13,6 +13,7 @@ namespace moppe::garden {
     void heat (render::Renderer&, const Survey&, const SunMap&);
     void access (render::Renderer&, const Survey&, const Access&);
     void update (render::Renderer&, const Survey&, const Plan&);
+    void crops (render::Renderer&, const Survey&, const Plan&, const View&);
     void draw (render::Renderer&,
                const Survey&,
                const Frame&,
@@ -34,11 +35,14 @@ namespace moppe::garden {
     render::MeshPtr m_trunks, m_canopy, m_far_trunks, m_far_canopy;
     struct Canopy {
       Tree tree;
-      render::MeshPtr leaves;
+      render::MeshPtr leaves, blossom, fruit;
     };
     std::vector<Canopy> m_local, m_plants;
     render::MeshPtr m_objects, m_facade, m_routes;
+    render::MeshPtr m_crops;
+    unsigned m_crop_month = 0;
     render::MeshPtr m_herbs, m_blossom, m_sown, m_sown_flowers;
+    render::MeshPtr m_litter;
     render::DrawList m_ink, m_actor, m_water;
   };
 }

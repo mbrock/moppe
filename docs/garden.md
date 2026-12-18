@@ -41,6 +41,11 @@ Move the project folder as a unit.
   or strawberries. On an existing bed only the crop changes. Choose
   **Bare soil** to clear it. In the overhead plan the same actions take
   effect immediately.
+- Move the date slider to see illustrative seedlings, flowering, fruit
+  and empty beds at rest. The annual crop stays in your layout through
+  winter. Click **Crops by month** above the slider or press `Shift+C`
+  in any view for the full-grown bed preview. Repeat to follow the
+  calendar. This switch changes the bed illustration only.
 - Click a proposal to name it or adjust its size. Drag it to move it.
   The original beds stay fixed. Backspace removes a selected proposal.
   `Q` undoes a change, `Y` redoes it. Changes save automatically to
@@ -223,9 +228,11 @@ The low winter sun is sensitive to roof height and the survey date.
 
 These are clear-sky estimates of direct light. Clouds, reflected light,
 foliage translucency and individual crop leaves are outside this model.
-The plant models show a mature layout. They do not predict growth, watering
-needs or yield. Windows, weathering, cables, the low stone surrounds beyond
-the northern fence and garden furnishings are visual reconstructions.
+Planting distances and shadows use the planned mature dimensions. Seasonal
+colours, blossom on the plums and proposed fruit trees, fallen leaves on the
+ground and crop stages are visual cues. They do not predict local bud break,
+frost, growth, watering needs or yield. Windows, weathering, cables, low stone
+surrounds beyond the northern fence and furnishings are visual reconstructions.
 Shrub patches are estimates. In particular the fitted container length assumes a
 standard 20-foot unit. The historic scan predates the playhouse and the
 toilet's current position.

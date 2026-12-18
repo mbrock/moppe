@@ -9,6 +9,7 @@ add_library(garden-core STATIC EXCLUDE_FROM_ALL
   garden/print_site.cc
   garden/access.cc
   garden/planting.cc
+  garden/orchard.cc
   garden/person.cc
   garden/watering.cc
   garden/view.cc

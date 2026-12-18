@@ -866,6 +866,9 @@ namespace moppe::nhal::core {
     draw.normal_y = { cof (1, 0), cof (1, 1), cof (1, 2), 0 };
     draw.normal_z = { cof (2, 0), cof (2, 1), cof (2, 2), 0 };
     draw.normal_z[3] = 1.f - model.dissolve.numerical_value_in (one);
+    draw.vertex_tint = {
+      model.tint.red, model.tint.green, model.tint.blue, 1.f
+    };
     draw.normal_x[3] = streamed_before ? 1.0f : 0.0f;
     draw.normal_y[3] = !mesh || mesh->wind ? 1.0f : 0.0f;
     const Transient block = device.allocate (sizeof draw);

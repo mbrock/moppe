@@ -493,6 +493,7 @@ namespace moppe::garden {
                                        m_view.day,
                                        m_view.visibility,
                                        m_other ? &*m_other : nullptr);
+      m_scene.crops (r, m_site, m_plan, m_view);
       study (r);
       if (m_view.layer == Layer::routes)
         routes (r);
@@ -1164,6 +1165,10 @@ namespace moppe::garden {
       m_view.visibility.foliage = !m_view.visibility.foliage;
       invalidate ();
       return;
+    case A::mature_crops:
+      m_view.mature_crops = !m_view.mature_crops;
+      m_reset = true;
+      return;
     case A::plan_visible: {
       m_view.visibility.proposed = !m_view.visibility.proposed;
       auto point = m_inspect.at;
@@ -1496,7 +1501,7 @@ namespace moppe::garden {
       act (A::export_csv);
       break;
     case Key::C:
-      act (A::cut);
+      act (m_held.contains (Key::Shift) ? A::mature_crops : A::cut);
       break;
     case Key::N:
       act (A::labels);

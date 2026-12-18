@@ -61,7 +61,8 @@
                                    ; w 1 where last frame's vertices are
                                    ; bound beside these
       (normal-y :vec4)             ; w 1 for meshes with wind or streamed lists
-      (normal-z :vec4))))           ; w: optical coverage of the shell
+      (normal-z :vec4)             ; w: optical coverage of the shell
+      (vertex-tint :vec4))))
 
 (define-shader uber-vertex
     (:stage :vertex
@@ -129,10 +130,12 @@
                    (* (swizzle normal-z :xyz) (swizzle normal :z))))
     (set-output uv (vec2 (vertex-float vertices first :u)
                          (vertex-float vertices first :v)))
-    (set-output tint (vec4 (srgb (vec3 (byte-of packed (uint 0.0))
-                                       (byte-of packed (uint 8.0))
-                                       (byte-of packed (uint 16.0))))
-                           (byte-of packed (uint 24.0))))
+    (set-output tint
+                (vec4 (srgb (* (swizzle vertex-tint :xyz)
+                               (vec3 (byte-of packed (uint 0.0))
+                                     (byte-of packed (uint 8.0))
+                                     (byte-of packed (uint 16.0)))))
+                      (byte-of packed (uint 24.0))))
     (set-output finish-extra
                 (vec3 (/ (float (logand (shift-right flags (uint 9))
                                         (uint 127))) 127.0)

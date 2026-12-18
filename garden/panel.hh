@@ -35,6 +35,7 @@ namespace moppe::garden {
     grid,
     trees,
     foliage,
+    mature_crops,
     labels,
     parcel,
     cut,

@@ -9,6 +9,30 @@
 #include <random>
 
 namespace moppe::garden {
+  Stage crop_stage (Crop crop, unsigned month) {
+    if (crop == Crop::soil || month < 4 || month > 10)
+      return Stage::resting;
+    switch (crop) {
+    case Crop::tomatoes:
+      if (month == 4 || month == 10)
+        return Stage::resting;
+      if (month == 5)
+        return Stage::seedling;
+      return month == 6 ? Stage::flowering : Stage::ripe;
+    case Crop::berries:
+      if (month == 5)
+        return Stage::flowering;
+      return month == 6 || month == 7 ? Stage::ripe : Stage::foliage;
+    case Crop::carrots:
+      return month < 6 ? Stage::seedling : Stage::ripe;
+    case Crop::greens:
+      return month == 4 ? Stage::seedling : Stage::ripe;
+    case Crop::soil:
+      break;
+    }
+    return Stage::resting;
+  }
+
   namespace {
     using namespace render;
     using u::m;
@@ -66,7 +90,14 @@ namespace moppe::garden {
       dl.pop ();
     }
 
-    void tomatoes (DrawList& dl, float phase) {
+    void flower (DrawList& dl, Vec3 centre, float r, DisplayColor colour) {
+      for (int k = 0; k < 5; ++k) {
+        const auto tip = centre + radial (k * tau / 5.f) * r;
+        blade (dl, centre, tip + up * (r * .34f), r * .42f, r * .23f, colour);
+      }
+    }
+
+    void tomatoes (DrawList& dl, float phase, Stage stage) {
       const auto lean = radial (phase);
       constexpr auto stem = DisplayColor (.28f, .43f, .13f);
       constexpr auto red = DisplayColor (.88f, .16f, .055f);
@@ -78,7 +109,10 @@ namespace moppe::garden {
              .013f,
              DisplayColor (.68f, .51f, .31f));
       Vec3 last {};
-      for (int j = 0; j < 11; ++j) {
+      const auto nodes = stage == Stage::seedling    ? 3
+                         : stage == Stage::flowering ? 8
+                                                     : 11;
+      for (int j = 0; j < nodes; ++j) {
         const auto a = phase + 2.4f * j;
         const auto left = radial (a);
         const auto stem_tip = up * (.12f + j * .083f) + left * .011f;
@@ -90,7 +124,8 @@ namespace moppe::garden {
                  stem_tip + lean * .07f,
                  .009f,
                  DisplayColor (.74f, .68f, .5f));
-        const auto arm = (left + up * .26f) * (.205f - .008f * j);
+        const float reach = nodes == 3 ? .079f : .205f - .008f * j;
+        const auto arm = (left + up * .26f) * reach;
         stick (dl, last, last + arm, .003f, stem);
         for (int k = 0; k < 7; ++k) {
           const auto offset = k == 6 ? 0.f : k % 2 ? .98f : -.98f;
@@ -107,10 +142,13 @@ namespace moppe::garden {
         }
       }
       dl.end ();
+      if (stage == Stage::seedling)
+        return;
       for (int j = 0; j < 3; ++j) {
         const auto bearing = phase + j * 2.4f;
         const auto side = radial (bearing);
-        const auto start = up * (.32f + j * .195f);
+        const bool early = stage == Stage::flowering;
+        const auto start = up * (.32f + j * (early ? .145f : .195f));
         const auto tip = start + side * .14f - up * .065f;
         dl.begin (Prim::Triangles);
         stick (dl, start, tip + up * .052f, .004f, stem);
@@ -118,9 +156,14 @@ namespace moppe::garden {
         for (int i = 0; i < 3; ++i) {
           const auto tomato =
             tip + radial (bearing + i * 2.1f) * .046f - up * (.046f * i);
-          const float r = .083f - .009f * j;
+          const float r = early ? .034f : .083f - .009f * j;
           dl.begin (Prim::Triangles);
           stick (dl, tip + up * .052f, tomato, .0028f, stem);
+          if (early && j != 0) {
+            flower (dl, tomato, .021f, { 1.f, .79f, .075f });
+            dl.end ();
+            continue;
+          }
           for (int k = 0; k < 5; ++k) {
             auto centre = tomato + up * (r * .48f);
             blade (dl,
@@ -134,14 +177,14 @@ namespace moppe::garden {
           fruit (dl,
                  tomato,
                  Vec3 (r, .85f * r, r),
-                 j == 2   ? DisplayColor (.55f, .68f, .16f)
-                 : i == 2 ? DisplayColor (.98f, .43f, .06f)
-                          : red);
+                 early || j == 2 ? DisplayColor (.55f, .68f, .16f)
+                 : i == 2        ? DisplayColor (.98f, .43f, .06f)
+                                 : red);
         }
       }
     }
 
-    void rosette (DrawList& dl, Crop kind, float phase) {
+    void rosette (DrawList& dl, Crop kind, float phase, Stage stage) {
       dl.begin (Prim::Triangles);
       if (kind == Crop::carrots) {
         for (int i = 0; i < 7; ++i) {
@@ -183,11 +226,21 @@ namespace moppe::garden {
                    DisplayColor (.21f, .47f, .18f));
         }
         dl.end ();
-        for (int i = 0; i < 4; ++i)
-          fruit (dl,
-                 radial (phase + i * 1.57f) * .095f + up * .044f,
-                 Vec3 (.034f, .048f, .034f),
-                 DisplayColor (.89f, .09f, .04f));
+        if (stage == Stage::ripe || stage == Stage::flowering)
+          for (int i = 0; i < 4; ++i) {
+            const auto tip = radial (phase + i * 1.57f) * .095f +
+                             up * (stage == Stage::ripe ? .055f : .13f);
+            dl.begin (Prim::Triangles);
+            stick (dl, {}, tip, .002f, DisplayColor (.35f, .43f, .1f));
+            if (stage == Stage::flowering)
+              flower (dl, tip, .02f, { 1.f, .96f, .89f });
+            dl.end ();
+            if (stage == Stage::ripe)
+              fruit (dl,
+                     tip - up * .014f,
+                     Vec3 (.034f, .048f, .034f),
+                     DisplayColor (.89f, .09f, .04f));
+          }
         return;
       }
       for (int i = 0; i < 22; ++i) {
@@ -205,42 +258,48 @@ namespace moppe::garden {
       dl.end ();
     }
 
-    void plants (DrawList& dl, const Survey& s, const Plant& p) {
-      if (p.crop == Crop::soil)
-        return;
-      const auto step = (p.crop == Crop::tomatoes  ? .57f
-                         : p.crop == Crop::carrots ? .155f
-                                                   : .322f) *
-                        m;
-      // A very large planting remains one editable object. Limit the
-      // number of stems submitted in a single preview.
-      const auto rows = [&] (meters_t extent) {
-        return std::clamp (
-          int (scalar_value ((extent - .09f * m) / step) + .35f), 1, 14);
-      };
-      const int cols = rows (p.width), count = rows (p.depth);
-      const auto centre = s.level (p.at);
-      dl.state ().cull = false;
-      for (int z = 0; z < count; ++z)
-        for (int x = 0; x < cols; ++x) {
-          const auto at = p.point (((x + .5f) / cols - .5f) * .94f,
-                                   ((z + .5f) / count - .5f) * .94f);
-          const auto level = p.existing ? centre : s.level (at);
-          const float phase = (x + z * cols) * 2.4f + .31f;
-          dl.push ();
-          dl.translate (at_height (at, level + p.height - .004f * m));
-          const auto width = std::min (p.width / cols, p.depth / count);
-          const auto size = std::min (1.f, scalar_value (width / step));
-          dl.scale (size, .92f + .11f * std::cos (phase), size);
-          if (p.crop == Crop::tomatoes)
-            tomatoes (dl, phase);
-          else
-            rosette (dl, p.crop, phase);
-          dl.pop ();
-        }
-      dl.state ().cull = true;
-    }
+  }
 
+  void draw_crops (DrawList& dl, const Survey& s, const Plant& p, Stage stage) {
+    if (p.kind != Kind::bed || p.crop == Crop::soil || stage == Stage::resting)
+      return;
+    const auto step = (p.crop == Crop::tomatoes  ? .57f
+                       : p.crop == Crop::carrots ? .155f
+                                                 : .322f) *
+                      m;
+    // A very large planting remains one editable object. Limit the
+    // number of stems submitted in a single preview.
+    const auto rows = [&] (meters_t extent) {
+      return std::clamp (
+        int (scalar_value ((extent - .09f * m) / step) + .35f), 1, 14);
+    };
+    const int cols = rows (p.width), count = rows (p.depth);
+    const auto centre = s.level (p.at);
+    dl.state ().cull = false;
+    for (int z = 0; z < count; ++z)
+      for (int x = 0; x < cols; ++x) {
+        const auto at = p.point (((x + .5f) / cols - .5f) * .94f,
+                                 ((z + .5f) / count - .5f) * .94f);
+        const auto level = p.existing ? centre : s.level (at);
+        const float phase = (x + z * cols) * 2.4f + .31f;
+        dl.push ();
+        dl.translate (at_height (at, level + p.height - .004f * m));
+        const auto width = std::min (p.width / cols, p.depth / count);
+        const auto size = std::min (1.f, scalar_value (width / step));
+        dl.scale (size, .92f + .11f * std::cos (phase), size);
+        if (p.crop == Crop::tomatoes)
+          tomatoes (dl, phase, stage);
+        else {
+          if (stage == Stage::seedling)
+            dl.scale (.34f, .42f, .34f);
+          rosette (dl, p.crop, phase, stage);
+        }
+        dl.pop ();
+      }
+    dl.state ().cull = true;
+  }
+
+  namespace {
     void box (DrawList& dl,
               const Survey& site,
               Plant p,
@@ -538,7 +597,6 @@ namespace moppe::garden {
     } else {
       if (!p.existing)
         raised_bed (dl, site, p, materials);
-      plants (dl, site, p);
     }
   }
 }

@@ -1,5 +1,6 @@
 #include "scene.hh"
 
+#include "orchard.hh"
 #include "person.hh"
 #include "planting.hh"
 #include "yard.hh"
@@ -24,6 +25,48 @@ namespace moppe::garden {
   namespace {
     constexpr float tau = std::numbers::pi_v<float> * 2;
     constexpr auto gold = DisplayColor (.98f, .76f, .25f);
+    constexpr DisplayColor unchanged (1.f, 1.f, 1.f);
+
+    // The survey stores one set of triangles and photos. Vary only the
+    // simulated garden. Survey photographs and quantitative overlays must
+    // stay comparable across dates.
+    struct Palette {
+      DisplayColor ground = unchanged, turf = unchanged;
+      blend_weight_t spring {}, autumn {};
+
+      explicit Palette (Date day) {
+        using namespace std::chrono;
+        const auto year = year_month_day (day).year ();
+        auto fade = [&] (month_day start, month_day end) {
+          auto first = sys_days (year / start);
+          auto last = sys_days (year / end);
+          return std::clamp (float ((day - first).count ()) /
+                               float ((last - first).count ()),
+                             0.f,
+                             1.f);
+        };
+        auto winter = (1.f - fade (March / 12, May / 16) +
+                       fade (September / 10, November / 24)) *
+                      blend_weight[one];
+        spring = (1.f - fade (May / 1, June / 8)) * blend_weight[one];
+        autumn = fade (September / 1, October / 24) * blend_weight[one];
+        ground = mix_display (unchanged, { 1.045f, .928f, .865f }, winter);
+        turf = mix_display (unchanged, { 1.39f, .815f, 1.02f }, winter);
+      }
+
+      DisplayColor leaves (std::string_view kind = {}) const {
+        if (kind == "spruce")
+          return unchanged;
+        auto summer = mix_display (unchanged, { 1.19f, 1.09f, .95f }, spring);
+        auto fall = kind == "maple"   ? DisplayColor (2.29f, .84f, .75f)
+                    : kind == "birch" ? DisplayColor (2.6f, 1.49f, .81f)
+                    : kind == "oak"   ? DisplayColor (1.85f, .94f, .75f)
+                    : kind == "plum"  ? DisplayColor (2.26f, .85f, .86f)
+                    : kind == "fruit" ? DisplayColor (1.91f, .92f, .78f)
+                                      : DisplayColor (2.14f, 1.18f, .76f);
+        return mix_display (summer, fall, autumn);
+      }
+    };
 
     const TreeArchetypeLibrary& botanical_models () {
       static const auto models = build_tree_archetypes (4, 3);
@@ -120,6 +163,10 @@ namespace moppe::garden {
           const auto color = leaf ? green : bark;
           for (auto k = first; k < end; ++k) {
             const auto& v = lib.vertices[lib.indices[slice.first_index + k]];
+            // The game's autumn apple mesh stores fruit with the wood.
+            // A calendar-driven garden adds fruit on a separate pass.
+            if (v.uv_meta[3] == float (TreePart::fruit))
+              continue;
             const auto& pos = v.pos_scale;
             const auto& n = v.norm_ao;
             const auto rx = pos[3] < .5f ? t.trunk_radius : t.east_radius;
@@ -177,6 +224,18 @@ namespace moppe::garden {
       leaves.pop ();
     }
 
+    void add_canopy (Renderer& r,
+                     auto& list,
+                     const Tree& t,
+                     const DrawList& leaves) {
+      DrawList blossom, fruit;
+      draw_orchard (blossom, fruit, t, leaves);
+      list.push_back ({ t,
+                        r.create_mesh (leaves),
+                        blossom.empty () ? nullptr : r.create_mesh (blossom),
+                        fruit.empty () ? nullptr : r.create_mesh (fruit) });
+    }
+
     void trees (Renderer& r,
                 const Survey& s,
                 const Texture* atlas,
@@ -206,7 +265,7 @@ namespace moppe::garden {
           part.begin (Prim::Triangles);
           garden_tree (lib, t, i++, wood, part);
           part.end ();
-          close.push_back ({ t, r.create_mesh (part) });
+          add_canopy (r, close, t, part);
         } else if (distance (t) < street_radius)
           garden_tree (lib, t, i++, wood, leaves);
       }
@@ -367,6 +426,10 @@ namespace moppe::garden {
       m_herbs = r.create_mesh (herbs);
     if (!flowers.empty ())
       m_blossom = r.create_mesh (flowers);
+    DrawList litter;
+    fallen_leaves (litter, s);
+    if (!litter.empty ())
+      m_litter = r.create_mesh (litter);
   }
 
   void Scene::heat (Renderer& r, const Survey& s, const SunMap& map) {
@@ -414,6 +477,7 @@ namespace moppe::garden {
   }
 
   void Scene::update (Renderer& r, const Survey& s, const Plan& plan) {
+    m_crop_month = 0;
     DrawList fixed, herbs, flowers;
     m_plants.clear ();
     unsigned id = 0;
@@ -441,7 +505,7 @@ namespace moppe::garden {
         fixed.set_texture (nullptr);
         fixed.plain ();
         leaves.end ();
-        m_plants.push_back ({ *t, r.create_mesh (leaves) });
+        add_canopy (r, m_plants, *t, leaves);
       } else {
         draw_planting (fixed, s, a, surface_detail (r));
       }
@@ -452,6 +516,24 @@ namespace moppe::garden {
     m_objects = collect (fixed);
     m_sown = collect (herbs);
     m_sown_flowers = collect (flowers);
+  }
+
+  void Scene::crops (Renderer& r,
+                     const Survey& site,
+                     const Plan& plan,
+                     const View& view) {
+    // July is the single mature preview for every supported bed crop.
+    const unsigned month =
+      view.mature_crops
+        ? 7
+        : unsigned (std::chrono::year_month_day (view.day).month ());
+    if (month == m_crop_month)
+      return;
+    DrawList plants;
+    for (const auto& item : plan.items)
+      draw_crops (plants, site, item, crop_stage (item.crop, month));
+    m_crops = plants.empty () ? nullptr : r.create_mesh (plants);
+    m_crop_month = month;
   }
 
   void Scene::draw (Renderer& r,
@@ -478,6 +560,7 @@ namespace moppe::garden {
     const auto actor = gardener.pose ();
     const auto month =
       unsigned (std::chrono::year_month_day (view.day).month ());
+    const Palette palette (view.day);
     const bool flowering = month >= 5 && month <= 9 && view.visibility.foliage;
     game::AvatarSkeleton body;
     if (person) {
@@ -490,9 +573,9 @@ namespace moppe::garden {
                                    &gardener.obstacles ());
       game::irrigation::pose (body, actor, gardener.water (), s.yard.water);
     }
-    auto draw = [&] (const MeshPtr& mesh) {
+    auto draw = [&] (const MeshPtr& mesh, DisplayColor tint = unchanged) {
       if (mesh)
-        r.draw_mesh (*mesh, Mat4::identity ());
+        r.draw_mesh_at (*mesh, { Mat4::identity (), {}, {}, tint });
     };
     auto solids = [&] (bool casting) {
       if (view.visibility.buildings) {
@@ -527,11 +610,17 @@ namespace moppe::garden {
         casting || (!view.hide_trees && !hours && !routes);
       const bool crowns = show_crowns && view.visibility.foliage;
       auto foliage = [&] (const Canopy& tree) {
-        if (casting || view.mode != Mode::garden ||
-            !between (tree.tree,
-                      frame.eye,
-                      s.on_ground (plan (actor.position), 1.48f * u::m)))
-          draw (tree.leaves);
+        if (!casting && view.mode == Mode::garden &&
+            between (tree.tree,
+                     frame.eye,
+                     s.on_ground (plan (actor.position), 1.48f * u::m)))
+          return;
+        draw (tree.leaves, palette.leaves (tree.tree.kind));
+        if (month == 5)
+          draw (tree.blossom);
+        else if (tree.tree.kind == "berry" ? month == 7 || month == 8
+                                           : month == 8 || month == 9)
+          draw (tree.fruit);
       };
       if (stems) {
         draw (m_trunks);
@@ -542,13 +631,14 @@ namespace moppe::garden {
           if (t.tree.evergreen () || crowns)
             foliage (t);
       if (crowns) {
-        draw (m_canopy);
-        draw (m_far_canopy);
+        draw (m_canopy, palette.leaves ());
+        draw (m_far_canopy, palette.leaves ());
       }
       if (view.visibility.proposed) {
         draw (m_objects);
+        draw (m_crops);
         if (!hours && !routes) {
-          draw (m_sown);
+          draw (m_sown, palette.turf);
           if (flowering)
             draw (m_sown_flowers);
         }
@@ -589,7 +679,8 @@ namespace moppe::garden {
     } else {
       draw (view.layer == Layer::aerial  ? m_aerial
             : view.layer == Layer::drone ? m_drone
-                                         : m_land[0]);
+                                         : m_land[0],
+            photo ? unchanged : palette.ground);
       draw (m_land[1]);
       if (wide || view.on_foot () || view.mode == Mode::orbit ||
           view.distance > 395.f * u::m) {
@@ -603,8 +694,12 @@ namespace moppe::garden {
           draw (m_routes);
         else if (view.on_foot () ||
                  (view.mode == Mode::orbit && view.distance < 94.f * u::m)) {
-          draw (m_grass);
-          draw (m_herbs);
+          draw (m_grass, palette.turf);
+          draw (m_herbs, palette.turf);
+          if (month == 10)
+            draw (m_litter);
+          else if (month >= 11 || month < 4)
+            draw (m_litter, { .69f, .73f, .85f });
           if (flowering)
             draw (m_blossom);
         }
