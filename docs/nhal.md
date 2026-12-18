@@ -58,7 +58,12 @@ resolve at the same size, carrying the last HDR image across. Eight
 quiet averages at full scene size (below 80% of the GPU budget) let
 MetalFX resume with a fresh history. Setting `MOPPE_TEMPORAL_RESOLVE`
 to `metalfx`, `denoise` or `shader` pins the method on supported devices.
-Fixed-scale captures disable the frame controller.
+Inside the quiet band, four consecutive eight-frame averages can earn
+one more step if each would still fit the budget with all GPU time
+scaling as the new pixel count. If a costlier detail tier pushes that
+step over budget, the controller waits for a lighter workload or a
+camera reset before trying it again. Fixed-scale captures disable the
+frame controller.
 
 The portable shader path first gathers the 3×3 YCoCg bounds
 and nearest surface motion into two scene-size RGBA16F targets. Several

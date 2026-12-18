@@ -14,7 +14,7 @@ namespace moppe::render {
   //
   // A frame's cost follows the scene's pixels only in part: the passes at
   // the drawable's size, the shadows, and the vertex work stay. So nothing
-  // is modelled. Every few frames the mean GPU time is compared with the
+  // is fitted. Every few frames the mean GPU time is compared with the
   // budget, a little under the frame's period; over it, or under a quiet
   // band below it, the pixel count is scaled by the ratio of where the
   // time should rest to where it is -- sharply down, gently up -- and so
@@ -57,6 +57,8 @@ namespace moppe::render {
       m_sum = seconds (0.0f);
       m_count = 0;
       m_pressure_windows = 0;
+      m_steady_windows = 0;
+      m_tried_step = 0;
     }
 
     // One frame's GPU time, where frames are due every `period`.
@@ -76,6 +78,8 @@ namespace moppe::render {
       if (m_step < floor_step) {
         m_step = floor_step;
         m_pixels = std::max (m_pixels, least);
+        m_steady_windows = 0;
+        m_tried_step = 0;
       }
       if (!(gpu_time > seconds (0.0f)) || !(period > seconds (0.0f)))
         return;
@@ -105,12 +109,30 @@ namespace moppe::render {
 
       const scale_factor_t toward = seconds_value (seconds_t (budget * rest)) /
                                     seconds_value (mean) * scale_factor[one];
-      if (mean > budget)
+      if (mean > budget) {
         m_pixels *= std::max (toward, fall).numerical_value_in (one);
-      else if (mean < budget * quiet)
+      } else if (mean < budget * quiet) {
         m_pixels *= std::min (toward, rise).numerical_value_in (one);
-      else
-        return;
+        m_tried_step = 0;
+      } else {
+        // At larger shares a whole step can fit inside the quiet band.
+        // Try it only when four windows could each pay for every extra
+        // pixel even if the entire frame cost scaled with pixel count.
+        // Geometry can also change tier. If the step fails, do not
+        // repeat it on the same steady view.
+        const int next = m_step + 1;
+        if (next > steps || next == m_tried_step ||
+            mean * (next * next) > budget * (m_step * m_step)) {
+          m_steady_windows = 0;
+          return;
+        }
+        if (++m_steady_windows < 4)
+          return;
+        m_tried_step = next;
+        m_pixels =
+          float (next * next) / float (steps * steps) * proportion[one];
+      }
+      m_steady_windows = 0;
       m_pixels = std::clamp (m_pixels, least, 1.0f * proportion[one]);
       const int step = std::clamp (
         int (std::lround (std::sqrt (m_pixels.numerical_value_in (one)) *
@@ -130,6 +152,7 @@ namespace moppe::render {
     seconds_t m_sum = seconds (0.0f);
     int m_count = 0, m_passing = 0;
     int m_pressure_windows = 0;
+    int m_steady_windows = 0, m_tried_step = 0;
     bool m_under_pressure = false;
   };
 }

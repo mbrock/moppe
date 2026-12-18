@@ -80,6 +80,41 @@ MOPPE_TEST (dynamic_resolution_respects_a_raised_floor) {
   MOPPE_CHECK_NEAR (low.share ().numerical_value_in (one), expected, 1e-6f);
 }
 
+MOPPE_TEST (dynamic_resolution_spends_steady_headroom_without_hunting) {
+  const auto floor = 22.f / 32.f * proportion[one];
+  const auto next = 23.f / 32.f * proportion[one];
+  for (const auto cost : { seconds (.0145f), seconds (.017f) }) {
+    DynamicResolution dynamic;
+    const auto feed = [&] (seconds_t time, int frames) {
+      for (int i = 0; i < frames; ++i)
+        dynamic.observe (time, sixtieth, floor);
+    };
+    feed (seconds (.025f), 200);
+    MOPPE_CHECK (dynamic.share () == floor);
+    // 14 ms sits in the band but cannot buy another step at this size.
+    feed (seconds (.014f), 120);
+    MOPPE_CHECK (dynamic.share () == floor);
+    dynamic.pause ();
+    feed (seconds (.0135f),
+          DynamicResolution::in_flight + 3 * DynamicResolution::window);
+    MOPPE_CHECK (dynamic.share () == floor);
+    feed (seconds (.0135f), DynamicResolution::window);
+    MOPPE_CHECK (dynamic.share () == next);
+    // A detail threshold may make this step more expensive than its
+    // extra pixels predicted. The controller must not keep retrying.
+    const auto expected = cost > seconds (.015f) ? floor : next;
+    for (int i = 0; i < 400; ++i) {
+      feed (dynamic.share () == floor ? seconds (.0135f) : cost, 1);
+      if (i > 40)
+        MOPPE_CHECK (dynamic.share () == expected);
+    }
+    dynamic.pause ();
+    feed (seconds (.0135f),
+          DynamicResolution::in_flight + 4 * DynamicResolution::window);
+    MOPPE_CHECK (dynamic.share () >= next);
+  }
+}
+
 MOPPE_TEST (resolution_pressure_needs_sustained_load_at_the_floor) {
   DynamicResolution dynamic;
   const auto full = 1.f * proportion[one];
