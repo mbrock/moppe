@@ -1,5 +1,9 @@
 # Moppe Development Guidelines
 
+## If master diverged on 2026-12-19
+- We rewrote master after `76094451` to remove 37 generated wiki MP4s. The old tip `6c645329` and its replacement `7e013d7d` have identical files. Fetch with `git fetch origin` and **do not merge the old history back**.
+- Save uncommitted work first. If your branch includes the old history, identify the last old upstream commit before your local work (`git merge-base HEAD 6c645329` if available). Check `git log <old-base>..HEAD` shows only your work, then run `git rebase --onto origin/master <old-base>`.
+
 ## Build Commands
 - Configure: `cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo`
   (without a build type the project defaults to Debug, whose world
