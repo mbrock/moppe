@@ -559,7 +559,8 @@ namespace moppe {
         if (button == platform::PointerButton::Primary) {
           const auto aim = point_hand_aim (x, y);
           point_click ();
-          if (!overlay_open () && logic ().m_doing == Doing::on_foot () &&
+          if (!overlay_open () && !logic ().m_sand.active &&
+              logic ().m_doing == Doing::on_foot () &&
               !logic ().m_camp.resting) {
             logic ().m_point_dir[left_hand] = aim;
             m_live_input.point_hand (left_hand, true);

@@ -340,7 +340,8 @@ namespace moppe::game {
       constexpr seconds_t raise_tau = 0.08f * u::s;
       constexpr seconds_t lower_tau = 0.13f * u::s;
       const bool allowed = logic.m_doing == Doing::on_foot () &&
-                           !logic.m_camp.resting && !logic.m_sauna.busy ();
+                           !logic.m_camp.resting && !logic.m_sauna.busy () &&
+                           !logic.m_sand.active;
       for (int i = 0; i < 2; ++i) {
         const bool down = allowed && input.point_hand[i];
         if (down && !logic.m_point_pressed[i])
