@@ -533,6 +533,7 @@ namespace moppe::platform {
       }
 
       ~Host () {
+        confine_mouse (false);
         if (m_window_state_dirty)
           persist_window_state ();
         hide_system_cursor (false);
@@ -682,6 +683,19 @@ namespace moppe::platform {
           SDL_GetWindowPixelDensity (m_window) * render::px_per_pt);
 #endif
         return size;
+      }
+
+      void confine_mouse (bool confined) {
+#ifndef __EMSCRIPTEN__
+        if (m_automated || !m_window)
+          return;
+        if (confined == m_mouse_confined)
+          return;
+        if (SDL_SetWindowMouseGrab (m_window, confined))
+          m_mouse_confined = confined;
+#else
+        (void)confined;
+#endif
       }
 
       void capture_windowed_bounds () {
@@ -858,6 +872,7 @@ namespace moppe::platform {
           m_game.resize (m_renderer->width_pts (), m_renderer->height_pts ());
           break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
+          confine_mouse (false);
           m_held.release (m_game, m_pointer_x, m_pointer_y);
           [[fallthrough]];
         case SDL_EVENT_WINDOW_MOUSE_LEAVE:
@@ -897,6 +912,8 @@ namespace moppe::platform {
           const Key k = map_key (event.key);
           if (k == Key::Unknown)
             break;
+          if (down && k == Key::Escape)
+            confine_mouse (false);
           if (text_input_active && down && k != Key::Enter &&
               k != Key::Escape && k != Key::Backspace && k != Key::Up &&
               k != Key::Down && k != Key::Tab)
@@ -927,8 +944,11 @@ namespace moppe::platform {
           break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
-          use_mouse (event.button.which != SDL_TOUCH_MOUSEID);
+          const bool touch = event.button.which == SDL_TOUCH_MOUSEID;
+          use_mouse (!touch);
           const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+          if (down && !touch)
+            confine_mouse (true);
           const Uint8 pressed = event.button.button;
           if (pressed != SDL_BUTTON_LEFT && pressed != SDL_BUTTON_RIGHT &&
               pressed != SDL_BUTTON_MIDDLE)
@@ -1008,6 +1028,7 @@ namespace moppe::platform {
       points_t m_pointer_x {}, m_pointer_y {};
       std::optional<CursorPosition> m_staged;
       bool m_automated = false, m_mouse = false, m_hidden = false;
+      bool m_mouse_confined = false;
       bool m_background_video = false;
       bool m_remember_window = false;
       bool m_window_state_dirty = false;
