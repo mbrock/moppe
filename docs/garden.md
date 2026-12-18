@@ -66,7 +66,8 @@ Move the project folder as a unit.
   `Q` undoes a change, `Y` redoes it. Changes save automatically to
   the open layout. A plan records the survey origin and keeps the
   original positions when reopened. Layouts with mulch use the
-  version 3 file format. Versions 1 and 2 still load with no mulch.
+  version 3. A custom water butt tap height uses version 4. Older plans
+  still load. The original tap sits at 21% of the barrel height.
 - Gardener is the default. Press `7` to compare with the hiker, or run
   with `--avatar hiker`. This leaves the game character selection alone.
 
@@ -207,6 +208,37 @@ proposals. Grey areas have no route from that start. Paths, clover and
 meadow remain walkable. Uphill counts positive changes in ground height
 on the outward trip. Distances are estimates. The gardener can smooth
 corners, and the hose can take a different line.
+
+## Try catching rain
+
+Place a **Water butt** or select one in the normal terrain view. **Focus**
+moves close to the barrel. Try a rain depth, a collection loss and either
+the whole or half of the modelled container roof. The blue outline marks
+that area. Dashes indicate a hypothetical connection. The blue ring on
+the barrel shows the waterline and the gold ring marks the tap.
+
+The example assumes a 6.058 × 2.438 m roof and an empty cylindrical barrel
+with 5% headroom. It starts at 10 mm of rain with a 20% loss. Those are
+scenario controls, independent of the date and the mains supply. Every
+millimetre on a square metre gives one litre before losses, following the
+[CMHC rainwater handbook](https://publications.gc.ca/collections/collection_2013/schl-cmhc/NH15-471-2012-eng.pdf#page=13).
+Each barrel is a separate alternative. Adding a barrel does not multiply
+the supply. Changing dimensions and tap height edits the actual proposal.
+
+**All beds** divides the volume above the tap by the combined soil area
+of the raised beds. Use the arrows to consider just one bed. In Plan, a
+line connects it to the barrel. Blue means the water surface starts
+above that soil, amber means level or lower. The maximum litres are
+bounded by whichever is higher, the tap or the destination soil level.
+The model assumes an open, primed line with no friction or pressure
+requirement. A small elevation difference can give very little flow.
+[New Mexico State University](https://pubs.nmsu.edu/research/agmech_eng/RR773/index.html)
+explains pressure and friction in low-pressure irrigation.
+
+Check the roof, outlet, terrain and possible pipe route on site. The
+diagram ignores obstacles and is independent of the 25 m mains hose.
+The rain settings are temporary. The planting schedule includes estimated
+barrel capacity and tap height.
 
 ## Water the garden
 

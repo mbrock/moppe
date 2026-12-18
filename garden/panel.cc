@@ -332,8 +332,9 @@ namespace moppe::garden {
       water_map (p, s, frame, person, w, h);
     if (routes && inspect.source && !walking)
       mark (*inspect.source, name (view.departure.from), sun, .24f, -1);
+    const auto* collector = inspect.collector (view, plan);
     if (view.labels && !scan && !walking && !heat && !water && !routes &&
-        !inspect.ruling ()) {
+        !inspect.ruling () && !collector) {
       if (high) {
         for (auto& m : s.landmarks)
           mark (m.at, m.name, mint, 1, 1);
@@ -354,7 +355,7 @@ namespace moppe::garden {
       }
     }
     if (view.visibility.proposed && !scan && !walking && !water && !routes &&
-        !inspect.ruling ())
+        !inspect.ruling () && !collector)
       for (auto& a : plan.items)
         mark (a.at,
               a.label.empty ()
@@ -646,7 +647,10 @@ namespace moppe::garden {
       p.hit (noon, top + 33, reach, 46, A::time);
     }
 
-    if (inspect.ruling () && !scan)
+    if (collector)
+      rain_panel (
+        p, s, frame, view, world, plan, *collector, inspect.editing, w, top);
+    else if (inspect.ruling () && !scan)
       section_panel (p, s, frame, inspect, w, top);
     else if (inspect.light && !scan)
       sun_panel (p, frame, view, *inspect.light, reference, w, top);

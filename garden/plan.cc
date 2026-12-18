@@ -119,6 +119,9 @@ namespace moppe::garden {
   bool Plant::fits (const Survey& site) const {
     using u::m;
     if (!mulch.valid () ||
+        (outlet != meters_t {} &&
+         (kind != Kind::barrel ||
+          !(outlet >= .02f * m && outlet <= height * .90f))) ||
         (kind != Kind::bed &&
          (existing || crop != Crop::soil || mulch.present ())) ||
         !std::isfinite (angle.numerical_value_in (u::deg)) ||
@@ -320,10 +323,18 @@ namespace moppe::garden {
     tmp += ".tmp";
     std::ofstream out (tmp);
     out.exceptions (std::ios::badbit | std::ios::failbit);
-    // Remain readable by older versions until a layout uses mulch.
-    const bool covering = std::ranges::any_of (
-      items, [] (const Plant& p) { return p.mulch.present (); });
-    out << (covering ? "GARDEN_PLAN 3\n" : "GARDEN_PLAN 2\n")
+    // Keep layouts in the oldest format that preserves their proposals.
+    const bool adjustable = std::ranges::any_of (
+      items, [] (const Plant& p) { return p.outlet != meters_t {}; });
+    const bool covering =
+      adjustable || std::ranges::any_of (items, [] (const Plant& p) {
+        return p.mulch.present ();
+      });
+    out << "GARDEN_PLAN "
+        << (adjustable ? 4
+            : covering ? 3
+                       : 2)
+        << '\n'
         << std::setprecision (17) << s.east.numerical_value_in (u::m) << ' '
         << s.north.numerical_value_in (u::m) << '\n'
         << std::setprecision (9);
@@ -338,6 +349,8 @@ namespace moppe::garden {
       if (covering)
         out << static_cast<int> (p.mulch.material) << ' '
             << meters_value (p.mulch.thickness) << ' ';
+      if (adjustable)
+        out << meters_value (p.outlet) << ' ';
       out << std::quoted (p.label) << '\n';
     }
     out.close ();
@@ -352,7 +365,8 @@ namespace moppe::garden {
     std::string header;
     std::getline (in, header);
     double e, n;
-    const bool covered = header == "GARDEN_PLAN 3";
+    const bool adjustable = header == "GARDEN_PLAN 4";
+    const bool covered = header == "GARDEN_PLAN 3" || adjustable;
     const bool planted = header == "GARDEN_PLAN 2" || covered;
     if ((!planted && header != "GARDEN_PLAN 1") || !(in >> e >> n) ||
         e != s.east.numerical_value_in (u::m) ||
@@ -360,23 +374,24 @@ namespace moppe::garden {
       throw std::runtime_error ("Wrong plan or survey origin");
     while (in >> std::ws && !in.eof ()) {
       int id, crop = 0, material = 0;
-      float thickness = 0.f;
+      float thickness = 0.f, outlet = 0.f;
       bool existing = false;
       float x, z, w, d, h, a;
       std::string label;
       if (!(in >> id >> x >> z >> w >> d >> h >> a) ||
           (planted && !(in >> crop >> existing)) ||
           (covered && !(in >> material >> thickness)) ||
-          !(in >> std::quoted (label)) || material < 0 ||
-          material >= int (std::size (coverings)) || crop < 0 ||
+          (adjustable && !(in >> outlet)) || !(in >> std::quoted (label)) ||
+          material < 0 || material >= int (std::size (coverings)) || crop < 0 ||
           crop >= int (std::size (crops)) || id < 0 ||
           id >= int (std::size (kinds)))
         throw std::runtime_error ("Malformed plan");
-      Plant p { kinds[id], plan_position (x, z),
-                w * u::m,  d * u::m,
-                h * u::m,  a * u::deg,
-                label,     crops[crop],
-                existing,  { coverings[material], thickness * u::m } };
+      Plant p { kinds[id],    plan_position (x, z),
+                w * u::m,     d * u::m,
+                h * u::m,     a * u::deg,
+                label,        crops[crop],
+                existing,     { coverings[material], thickness * u::m },
+                outlet * u::m };
       if (!p.fits (s))
         throw std::runtime_error ("Plan falls outside survey parcel");
       // Older plans contain heights relative to a shared export pivot.

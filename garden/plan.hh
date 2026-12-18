@@ -55,6 +55,11 @@ namespace moppe::garden {
     // cannot move or reconstruct the existing boards.
     bool existing = false;
     Mulch mulch;
+    // A zero override follows the original model as its height changes.
+    meters_t outlet {};
+    meters_t tap_height () const {
+      return outlet == meters_t {} ? height * .21f : outlet;
+    }
 
     // Inside the timber, before settling, ignoring plant stems.
     static constexpr auto rim = .042f * u::m;

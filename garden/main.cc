@@ -1008,6 +1008,10 @@ namespace moppe::garden {
     finish_name (true);
     auto go = [&] (Mode mode) {
       bool studying = m_inspect.studying && mode != Mode::scan;
+      const auto barrel = m_inspect.collector (m_view, m_plan) &&
+                              mode != Mode::district && mode != Mode::scan
+                            ? m_inspect.selected
+                            : std::nullopt;
       auto destination =
         (studying || m_view.layer == Layer::routes) && m_inspect.pinned
           ? m_inspect.at
@@ -1020,6 +1024,11 @@ namespace moppe::garden {
         m_pitch = m_view.pitch;
       }
       m_view.go (m_site, mode);
+      if (barrel) {
+        m_inspect.selected = barrel;
+        m_inspect.at = m_plan.items[*barrel].at;
+        m_inspect.pinned = true;
+      }
       if (m_view.layer != Layer::sun && m_view.difference) {
         m_view.difference = false;
         invalidate ();
@@ -1345,6 +1354,18 @@ namespace moppe::garden {
       }
       return;
     }
+    case A::rain_depth:
+      m_view.rain.rain = (arg * .001f) * u::m;
+      return;
+    case A::rain_loss:
+      m_view.rain.efficiency = ((100 - arg) * .01f) * proportion[one];
+      return;
+    case A::rain_roof:
+      m_view.rain.half = arg == 1;
+      return;
+    case A::rain_target:
+      m_view.rain.target = arg;
+      return;
     case A::contours:
       m_inspect.levels = !m_inspect.levels;
       return;
@@ -1407,7 +1428,12 @@ namespace moppe::garden {
     case A::focus:
       if (m_inspect.at) {
         auto focus = *m_inspect.at;
-        if (m_view.on_foot ())
+        if (m_inspect.collector (m_view, m_plan)) {
+          go (Mode::orbit);
+          m_view.target = focus;
+          m_view.distance = 9.5f * u::m;
+          m_view.pitch = -32.f * u::deg;
+        } else if (m_view.on_foot ())
           act (Action::walk_to);
         else {
           go (Mode::orbit);
@@ -1435,6 +1461,13 @@ namespace moppe::garden {
     case A::depth:
       next.depth += arg * .1f * u::m;
       break;
+    case A::outlet:
+      if (next.kind != Kind::barrel || next.height < .03f * u::m)
+        return;
+      next.outlet = std::clamp (next.tap_height () + arg * .05f * u::m,
+                                .02f * u::m,
+                                next.height * .90f);
+      break;
     case A::height:
       if (next.cover ())
         next.height =
@@ -1443,6 +1476,11 @@ namespace moppe::garden {
                       next.kind == Kind::clover ? .26f * u::m : .92f * u::m);
       else
         next.height += arg * .1f * u::m;
+      if (next.kind == Kind::barrel &&
+          (next.height < .1f * u::m || next.outlet > next.height * .90f)) {
+        say ("The rim needs to stay above the tap");
+        return;
+      }
       break;
     case A::turn:
       next.angle += arg * 5.f * u::deg;

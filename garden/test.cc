@@ -723,6 +723,108 @@ namespace moppe::garden {
       }
     };
 
+    MOPPE_TEST (garden_barrel_balance_accounts_for_the_tap_and_overflow) {
+      auto s = fixture ();
+      auto p = Plant::make (Kind::barrel, plan_position (0, 4));
+      auto litres = [] (cubic_meters_t v) {
+        return scalar_value (v / Watering::litre);
+      };
+      RainTrial rain;
+      const auto a = catchment (s, p, rain);
+      MOPPE_CHECK_NEAR (litres (a.capacity), 305.613f, .02f);
+      MOPPE_CHECK_NEAR (litres (a.incoming), 118.16f, .02f);
+      MOPPE_CHECK_NEAR (litres (a.drawable), 50.60f, .02f);
+      MOPPE_CHECK (a.overflow == cubic_meters_t {});
+      rain.half = true;
+      auto half = catchment (s, p, rain);
+      MOPPE_CHECK (half.incoming * 2 == a.incoming);
+      MOPPE_CHECK (half.drawable == cubic_meters_t {});
+      p.outlet = .06f * m;
+      auto low = catchment (s, p, rain);
+      MOPPE_CHECK (low.incoming == half.incoming &&
+                   low.drawable > half.drawable);
+      rain.half = false;
+      rain.rain = .04f * m;
+      auto storm = catchment (s, p, rain);
+      MOPPE_CHECK (storm.overflow > 160.f * Watering::litre);
+      MOPPE_CHECK (storm.retained == storm.capacity);
+      MOPPE_CHECK (storm.incoming == storm.overflow + storm.retained);
+      MOPPE_CHECK_NEAR (meters_value (storm.waterline), .95f, .0001f);
+      p.height = 3.f * m;
+      MOPPE_CHECK (catchment (s, p, rain).fall < meters_t {});
+    }
+
+    MOPPE_TEST (garden_adjustable_tap_round_trips_alongside_mulch) {
+      auto s = fixture ();
+      ScratchLayouts root;
+      auto file = root.directory / "Rain.garden";
+      auto p = Plant::make (Kind::barrel, plan_position (1, 4));
+      auto b = Plant::make (Kind::bed, plan_position (0, -2));
+      Plan layout { { p, b } };
+      layout.save (s, file);
+      auto old = Plan::read (s, file);
+      MOPPE_CHECK_NEAR (
+        meters_value (old.items[0].tap_height ()), .21f, .00001f);
+      layout.items[0].outlet = .06f * m;
+      layout.items[1].mulch = { Covering::straw, .05f * m };
+      layout.save (s, file);
+      auto saved = Plan::read (s, file);
+      MOPPE_CHECK (saved.items[1].mulch == layout.items[1].mulch);
+      MOPPE_CHECK (saved.items[0].tap_height () == .06f * m);
+      MOPPE_CHECK (saved.items[0].fits (s));
+      saved.items[0].outlet = 1.f * m;
+      MOPPE_CHECK (!saved.items[0].fits (s));
+      b.outlet = .14f * m;
+      MOPPE_CHECK (!b.fits (s));
+    }
+
+    MOPPE_TEST (garden_rain_counts_each_bed_once) {
+      const auto* path = environment ("MOPPE_GARDEN_TEST_SITE");
+      auto s = path ? Survey::load (path) : fixture ();
+      Shade world;
+      yard (s, world, nullptr);
+      world.index ();
+      const auto all = watering_area (s, world, {});
+      MOPPE_CHECK (all.count == 4 && all.soil > 3.f * u::m2);
+      Plan mixed;
+      auto plant = Plant::measured (s, world.beds ().front ());
+      plant.crop = Crop::berries;
+      mixed.items.push_back (plant);
+      mixed.items.push_back (
+        Plant::make (Kind::barrel, plan_position (-4, -2)));
+      MOPPE_CHECK (watering_area (s, world, mixed).soil == all.soil);
+      auto extra = Plant::make (Kind::bed, plan_position (8, 4));
+      mixed.items.push_back (extra);
+      const auto more = watering_area (s, world, mixed);
+      MOPPE_CHECK (more.count == 5 &&
+                   more.soil == all.soil + extra.soil_area ());
+      const auto first = watering_area (s, world, mixed, 1);
+      MOPPE_CHECK (first.chosen && first.chosen->crop == Crop::berries);
+      const auto last = watering_area (s, world, mixed, 5);
+      MOPPE_CHECK (last.chosen && last.chosen->at == extra.at);
+      MOPPE_CHECK (!watering_area (s, world, mixed, 6).chosen);
+    }
+
+    MOPPE_TEST (garden_gravity_checks_water_against_soil_and_outlet) {
+      auto s = fixture ();
+      const auto p = Plant::make (Kind::barrel, plan_position (0, 0));
+      const auto c = catchment (s, p, {});
+      auto bed = Plant::make (Kind::bed, plan_position (3, 4));
+      auto study = gravity_limit (s, p, c, bed);
+      MOPPE_CHECK (study.run == 5.f * m);
+      MOPPE_CHECK (study.limit > cubic_meters_t {} && study.limit < c.drawable);
+      MOPPE_CHECK_NEAR (scalar_value (study.limit / Watering::litre),
+                        1000.f * meters_value (c.waterline - bed.height) *
+                          scalar_value (c.base / u::m2),
+                        .0002f);
+      bed.height = .1f * m;
+      MOPPE_CHECK (gravity_limit (s, p, c, bed).limit == c.drawable);
+      bed.height = .5f * m;
+      MOPPE_CHECK (gravity_limit (s, p, c, bed).limit == cubic_meters_t {});
+      bed.height = c.waterline;
+      MOPPE_CHECK (gravity_limit (s, p, c, bed).limit == cubic_meters_t {});
+    }
+
     MOPPE_TEST (garden_section_finds_a_crest_between_both_ends) {
       auto s = fixture ();
       s.datum = 11.f * m;

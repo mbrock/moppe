@@ -166,6 +166,16 @@ namespace moppe::garden::panel {
                   float height);
   void water_panel (Paper&, const Gardener&, bool walking);
   void layout_switch (Paper&, const Layouts&);
+  void rain_panel (Paper&,
+                   const Survey&,
+                   const Frame&,
+                   const View&,
+                   const Shade&,
+                   const Plan&,
+                   const Plant&,
+                   bool editing,
+                   float width,
+                   float top);
   void section_panel (Paper&,
                       const Survey&,
                       const Frame&,

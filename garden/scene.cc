@@ -324,6 +324,61 @@ namespace moppe::garden {
       }
     }
 
+    void rain_marks (DrawList& ink,
+                     const Survey& s,
+                     const Plant& p,
+                     const View& view,
+                     meters_t width) {
+      const auto c = catchment (s, p, view.rain);
+      const auto stroke = std::clamp (width, .013f * u::m, .095f * u::m);
+      const auto up = displacement ({}, stroke * 1.35f + .035f * u::m, {});
+      auto edge = moved (c.corners.back (), up);
+      ink.color (.06f, .60f, .84f);
+      for (auto corner : c.corners) {
+        auto q = moved (corner, up);
+        tube (ink, edge, q, stroke * 1.48f);
+        edge = q;
+      }
+      // A broken line is a possible downpipe, not an installed fitting.
+      const auto a = moved (c.eave, up), b = moved (c.rim, up);
+      const bool downhill = c.fall > meters_t {};
+      if (!downhill)
+        ink.color (1.f, .46f, .28f);
+      const auto n =
+        std::clamp (int (meters_value ((a - b).magnitude ()) * 3), 5, 64);
+      auto point = [&] (float t) {
+        return moved (a, (b - a) * std::clamp (t, 0.f, 1.f));
+      };
+      const auto phase =
+        downhill ? std::fmod (seconds_value (view.elapsed) * .94f, 1.f) : 0.f;
+      for (int j = 0; j <= n; ++j) {
+        const auto start = (j - 1 + phase) / n;
+        tube (ink, point (start), point (start + .61f / n), stroke * 1.88f);
+      }
+      const auto radius = p.width * .533f;
+      auto ring = [&] (meters_t height, DisplayColor colour) {
+        ink.color (colour);
+        auto at = [&] (int j) {
+          auto angle = tau * j / 36.f;
+          return moved (s.on_ground (p.at, height),
+                        displacement (radius * std::cos (angle),
+                                      {},
+                                      radius * std::sin (angle)));
+        };
+        auto prev = at (0);
+        for (int j = 1; j <= 36; ++j) {
+          auto next = at (j);
+          tube (ink, prev, next, stroke);
+          prev = next;
+        }
+      };
+      ring (p.height, { .96f, .95f, .84f });
+      if (view.mode != Mode::plan) {
+        ring (p.tap_height (), { .96f, .72f, .28f });
+        ring (c.waterline, { .25f, .87f, .98f });
+      }
+    }
+
     void rectangle (DrawList& dl,
                     const Survey& site,
                     const Plant& p,
@@ -883,6 +938,10 @@ namespace moppe::garden {
     if (view.visibility.proposed)
       for (int i = 0; i < int (design.items.size ()); ++i) {
         const auto& p = design.items[i];
+        if (inspect.collector (view, design) == &p) {
+          rain_marks (ink, s, p, view, width);
+          continue;
+        }
         if (!map && i != inspect.selected)
           continue;
         ink.color (i == inspect.selected ? gold

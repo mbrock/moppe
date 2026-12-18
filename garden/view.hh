@@ -2,6 +2,7 @@
 
 #include "access.hh"
 #include "levels.hh"
+#include "rain.hh"
 
 #include <moppe/render/renderer.hh>
 
@@ -30,6 +31,7 @@ namespace moppe::garden {
     bool mature_crops = false;
     bool difference = false;
     bool water = false;
+    RainTrial rain;
     Start departure;
     int visits = 1;
     bool cutaway = false, grid = false;
@@ -72,6 +74,13 @@ namespace moppe::garden {
       return {};
     }
     bool studying = false;
+    const Plant* collector (const View& v, const Plan& plan) const {
+      if (!selected || !v.visibility.proposed || v.layer != Layer::terrain ||
+          v.mode == Mode::district || v.mode == Mode::scan)
+        return nullptr;
+      const auto& p = plan.items[*selected];
+      return p.kind == Kind::barrel ? &p : nullptr;
+    }
     std::optional<LightStudy> light;
     bool show_pointer = false;
     std::optional<Vec2> menu;

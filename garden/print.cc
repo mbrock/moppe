@@ -1,6 +1,7 @@
 #include "print.hh"
 #include "access.hh"
 #include "print_site.hh"
+#include "rain.hh"
 #include "soil.hh"
 #include "yard.hh"
 
@@ -774,7 +775,12 @@ namespace moppe::garden {
             book.text (24, y + 8.5f, title_of (a), 4.16f, dark, true, left, 55);
             auto note =
               std::string (a.existing ? "Existing bed" : name (a.kind));
-            if (a.mulch.present ()) {
+            if (a.kind == Kind::barrel) {
+              const auto c = catchment (s, a, {});
+              note = fmt ("%.0f L   /   Tap at %.0f cm",
+                          scalar_value (c.capacity / (m * m * m)) * 1000.f,
+                          meters_value (a.tap_height ()) * 100.f);
+            } else if (a.mulch.present ()) {
               note = a.label.empty () || a.crop == Crop::soil
                        ? ""
                        : std::string (name (a.crop)) + " / ";

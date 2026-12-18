@@ -565,7 +565,7 @@ namespace moppe::garden {
       draw (.79f, .83f, 1.032f, rim);
       draw (.97f, 1.f, 1.046f, rim);
       draw (1.f, 1.008f, .9f, body);
-      const auto tap = Vec3 (0, y * .21f, r);
+      const auto tap = Vec3 (0, meters_value (p.tap_height ()), r);
       const auto end = tap + Vec3 (0, 0, .084f);
       stick (dl, tap, end, .016f, DisplayColor (.68f, .52f, .27f));
       stick (dl,
