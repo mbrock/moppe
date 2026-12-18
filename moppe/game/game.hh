@@ -43,6 +43,7 @@
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/scan.hh>
+#include <moppe/game/scene_lights.hh>
 #include <moppe/game/simulation_clock.hh>
 #include <moppe/game/sky_clock.hh>
 #include <moppe/game/studio_control.hh>
@@ -477,6 +478,7 @@ namespace moppe {
       // the first world to finish loading.
       Companionship m_company;
       std::unique_ptr<TrafficBuffers> m_traffic;
+      SceneLights m_scene_lights;
       std::optional<std::string> m_pending_multiplayer;
       // Scratch for a pan's contents as drawn, and bus riders.
       std::vector<MushroomSite> m_pan_contents;

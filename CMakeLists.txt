@@ -711,7 +711,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/mountain_bike_render.cc
   moppe/game/long_john_render.cc
   moppe/game/vehicle_render.cc
-  moppe/game/vehicle_lights.cc
+  moppe/game/scene_lights.cc
   moppe/game/customizer.cc
   moppe/game/cursor.cc
   moppe/game/ground_marks.cc

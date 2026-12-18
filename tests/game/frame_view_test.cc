@@ -1,6 +1,8 @@
+#include <moppe/game/bus.hh>
 #include <moppe/game/camp.hh>
+#include <moppe/game/companion.hh>
 #include <moppe/game/frame_view.hh>
-#include <moppe/game/vehicle_lights.hh>
+#include <moppe/game/scene_lights.hh>
 #include <moppe/game/walker.hh>
 #include <moppe/map/surface.hh>
 
@@ -793,11 +795,13 @@ MOPPE_TEST (lamp_glow_stays_on_the_lens_as_the_camera_orbits) {
   frame.camera.position = position (Vec3 (70005, 14, 70006));
   frame.actors.fleet.caddy.position = position (Vec3 (70000, 13, 70000));
   frame.lighting.daylight = 0.f * proportion[one];
+  game::SceneLights sources;
   auto& lights = frame.lighting.lights;
   auto illuminate = [&] {
-    lights.clear ();
-    game::light_traffic (
+    sources.reset (0);
+    sources.add_traffic (
       frame, session, {}, {}, ground.period (), ground, false);
+    lights = sources.view ();
   };
   illuminate ();
   MOPPE_CHECK (lights.size () == 4);
@@ -811,9 +815,11 @@ MOPPE_TEST (lamp_glow_stays_on_the_lens_as_the_camera_orbits) {
   game::draw_vehicle_lamps (renderer, frame);
   MOPPE_CHECK (renderer.peak > 0 && renderer.peak < night / 2);
   frame.lighting.daylight = 0.f * proportion[one];
+  const auto storage = lights.data ();
   const auto tail = lights[1];
   state.m_signals.brake = true;
   illuminate ();
+  MOPPE_CHECK (lights.data () == storage);
   const auto& brake = lights[1];
   MOPPE_CHECK (brake.color.red > tail.color.red);
   MOPPE_CHECK (brake.intensity < .25f * scale_factor[one]);
@@ -845,6 +851,9 @@ MOPPE_TEST (lamp_glow_stays_on_the_lens_as_the_camera_orbits) {
   illuminate ();
   MOPPE_CHECK (length2 (relative (0) - head) > 1e-4f);
   frame_view_check_vector (relative (1), stop);
+  session.set_mode (game::Doing::on_foot ());
+  illuminate ();
+  MOPPE_CHECK (lights.empty ());
 }
 
 MOPPE_TEST (motion_blur_follows_the_speed_that_feels_fast_in_each_vehicle) {

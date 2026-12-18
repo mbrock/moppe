@@ -14,9 +14,9 @@
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_seat.hh>
+#include <moppe/game/scene_lights.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/sprites.hh>
-#include <moppe/game/vehicle_lights.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>

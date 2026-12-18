@@ -1,4 +1,5 @@
 #include <moppe/game/sauna_performance.hh>
+#include <moppe/game/scene_lights.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
@@ -168,7 +169,8 @@ namespace moppe::game {
   }
 
   void WorldPlaces::light_sauna (FrameView& frame,
-                                 const SaunaRoom& room) const {
+                                 const SaunaRoom& room,
+                                 SceneLights& lights) const {
     if (!sauna)
       return;
     auto site = *sauna;
@@ -190,14 +192,14 @@ namespace moppe::game {
                              DisplayColor colour,
                              scale_factor_t power) {
       const auto a = site.world (p);
-      l.lights.push_back ({ a,
-                            dir,
-                            reach,
-                            colour,
-                            render::LocalLight::Shape::spill,
-                            power,
-                            {},
-                            false });
+      lights.add ({ a,
+                    dir,
+                    reach,
+                    colour,
+                    render::LocalLight::Shape::spill,
+                    power,
+                    {},
+                    false });
     };
     using namespace bath_view;
     const auto side = along_x (site);

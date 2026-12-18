@@ -30,6 +30,7 @@
 #include <vector>
 
 namespace moppe::game {
+  class SceneLights;
   class StructureShading;
 
   // One plan for a whole region. A worker builds this value against
@@ -145,7 +146,7 @@ namespace moppe::game {
                      const FrameView&,
                      const SaunaRoom&,
                      bool shadows) const;
-    void light_sauna (FrameView&, const SaunaRoom&) const;
+    void light_sauna (FrameView&, const SaunaRoom&, SceneLights&) const;
 
   private:
     std::uint64_t m_site_revision = 0;

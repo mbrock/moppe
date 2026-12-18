@@ -1,8 +1,11 @@
-#include <moppe/game/vehicle_lights.hh>
+#include <moppe/game/scene_lights.hh>
 
 #include <moppe/game/bike_model.hh>
+#include <moppe/game/bus.hh>
 #include <moppe/game/bus_model.hh>
 #include <moppe/game/caddy_model.hh>
+#include <moppe/game/companion.hh>
+#include <moppe/game/frame_view.hh>
 #include <moppe/game/garbage_truck_model.hh>
 #include <moppe/game/harvester_model.hh>
 #include <moppe/game/ice_cream_truck_model.hh>
@@ -14,6 +17,8 @@
 #include <moppe/game/timber_truck_model.hh>
 #include <moppe/game/tractor_model.hh>
 #include <moppe/game/vehicle_render.hh>
+#include <moppe/game/world_ground.hh>
+#include <moppe/render/renderer.hh>
 
 #include <algorithm>
 
@@ -123,6 +128,9 @@ namespace moppe::game {
       }
     };
 
+    constexpr auto dip_distance = 155.f * u::m;
+    constexpr auto visible_distance = 165.f * u::m;
+
     bool in_sight (const Driver& driver,
                    const Driver& other,
                    const WorldGround& ground) {
@@ -131,7 +139,6 @@ namespace moppe::game {
       const auto from = driver.eye ();
       const displacement_t delta = other.eye () - from;
       const auto distance = delta.magnitude ();
-      constexpr auto dip_distance = 155.f * u::m;
       if (distance > dip_distance || distance < .1f * u::m)
         return false;
       const auto forward = driver.front.transform_vector (Vec3 (0, 0, 1));
@@ -150,7 +157,10 @@ namespace moppe::game {
       return true;
     }
 
-    void illuminate (FrameLighting& lighting, const Driver& d, bool full) {
+    void illuminate (SceneLights& out,
+                     const FrameLighting& lighting,
+                     const Driver& d,
+                     bool full) {
       const auto& l = d.lamps;
       const auto& signals = d.signals;
       const DisplayColor amber (1.65f, .78f, .08f);
@@ -190,15 +200,14 @@ namespace moppe::game {
             local += d.steering_shift;
           const auto source =
             origin + quantity_cast<isq::position_vector> (local);
-          lighting.lights.push_back (
-            { source,
-              unit_direction (
-                normalized (frame.transform_vector (Vec3 (0, 0, direction)))),
-              reach,
-              color,
-              shape,
-              reflected (shape) * throw_scale.numerical_value_in (one),
-              eye_residual (origin, local, source) });
+          out.add ({ source,
+                     unit_direction (normalized (
+                       frame.transform_vector (Vec3 (0, 0, direction)))),
+                     reach,
+                     color,
+                     shape,
+                     reflected (shape) * throw_scale.numerical_value_in (one),
+                     eye_residual (origin, local, source) });
         };
         if (l.on && (side == 1 || x_of (l.head) != meters_t {}))
           add (true,
@@ -228,14 +237,28 @@ namespace moppe::game {
     }
   }
 
-  void light_traffic (FrameView& frame,
-                      const GameSession& session,
-                      std::span<const CompanionSnapshot> peers,
-                      const BusLine& line,
-                      plan_extent_t period,
-                      const WorldGround& ground,
-                      bool rescue) {
-    std::vector<traffic::Driver> drivers;
+  SceneLights::SceneLights () = default;
+  SceneLights::~SceneLights () = default;
+
+  void SceneLights::reset (std::size_t buses) {
+    // Ourselves, companions, the two rescue vehicles and the timetable.
+    const auto drivers = 1 + max_companions + 2 + buses;
+    m_drivers.clear ();
+    m_drivers.reserve (drivers);
+    // Per side: head, tail, front and rear turn signals, reverse.
+    constexpr auto sauna_sources = 12;
+    m_sources.clear ();
+    m_sources.reserve (sauna_sources + drivers * 2 * 5);
+  }
+
+  void SceneLights::add_traffic (const FrameView& frame,
+                                 const GameSession& session,
+                                 std::span<const CompanionSnapshot> peers,
+                                 const BusLine& line,
+                                 plan_extent_t period,
+                                 const WorldGround& ground,
+                                 bool rescue) {
+    auto& drivers = m_drivers;
     const auto& state = session.logic ();
     auto vehicle = [&] (Doing mode,
                         const FleetPoses& fleet,
@@ -307,39 +330,45 @@ namespace moppe::game {
         vehicle (
           Doing::driving (m), frame.actors.fleet, state.m_equip, signals);
       }
-    const auto buses = line.where (now);
-    for (std::size_t i = 0; i < buses.size (); ++i) {
-      auto bus = buses[i];
+    line.each_bus (now, [&] (std::size_t i, BusPose bus) {
       bus.position =
         terrain::nearest_image (bus.position, frame.camera.position, period);
       const auto body = bus_frame (bus);
+      traffic::Driver driver { body,
+                               body,
+                               { bus_model::headlight_left,
+                                 bus_model::tail_light_left },
+                               {},
+                               bus.at_stop.has_value () };
+      // A bus beyond the lens may still make another driver dip.
+      // Keep that full neighbourhood (and a metre for rounding) but
+      // don't sample the future timetable for the rest of the world.
+      if ((driver.eye () - frame.camera.position).magnitude () >
+          traffic::visible_distance + traffic::dip_distance + 1.f * u::m)
+        return;
       const auto next = line.bus_at (i, now + 1.5 * u::s);
       const bool departing = bus.at_stop && next && !next->at_stop;
       const bool slowing = next && next->speed < bus.speed;
       const bool arriving = slowing && bus.speed < 6.f * u::m / u::s;
       const auto turn = next ? next->steer : bus.steer;
-      RoadSignals signals {
+      driver.signals = {
         .brake = slowing || bus.at_stop.has_value (),
         .left = blink && (departing ||
                           (!arriving && !bus.at_stop && turn < -.16f * u::rad)),
         .right = blink && (arriving || (!bus.at_stop && turn > .16f * u::rad))
       };
-      drivers.push_back (
-        { body,
-          body,
-          { bus_model::headlight_left, bus_model::tail_light_left },
-          signals,
-          bus.at_stop.has_value () });
-    }
+      drivers.push_back (driver);
+    });
     const auto night = frame.lighting.daylight < .44f * proportion[one];
     for (const auto& d : drivers) {
-      if ((d.eye () - frame.camera.position).magnitude () > 165.f * u::m)
+      if ((d.eye () - frame.camera.position).magnitude () >
+          traffic::visible_distance)
         continue;
       const bool full = night && !d.stopped &&
                         std::ranges::none_of (drivers, [&] (const auto& other) {
                           return traffic::in_sight (d, other, ground);
                         });
-      traffic::illuminate (frame.lighting, d, full);
+      traffic::illuminate (*this, frame.lighting, d, full);
     }
   }
 

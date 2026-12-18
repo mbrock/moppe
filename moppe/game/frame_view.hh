@@ -15,6 +15,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace moppe::game {
   // The one selected presentation mode for a finished world frame. These are
@@ -424,7 +425,8 @@ namespace moppe::game {
     position_t lamp_position {};
     meters_t lamp_reach = 0.0f * u::m;
     DisplayColor lamp_color {};
-    std::vector<render::LocalLight> lights;
+    // Published by SceneLights after final camera selection.
+    std::span<const render::LocalLight> lights {};
   };
 
   struct FrameDepthOfField {
