@@ -575,13 +575,12 @@ MOPPE_TEST (
   vehicle_equipment_affordances_cover_fire_truck_harvester_and_rally) {
   DryForestFixture fix;
   GameSession session (fix.params, fix.generated.surface ());
-  const auto has_verb = [] (const std::vector<Affordance>& list,
-                            Affordance::Verb verb,
-                            Button button) {
-    return std::ranges::any_of (list, [&] (const Affordance& a) {
-      return a.verb == verb && a.button == button;
-    });
-  };
+  const auto has_verb =
+    [] (const Affordances& list, Affordance::Verb verb, Button button) {
+      return std::ranges::any_of (list, [&] (const Affordance& a) {
+        return a.verb == verb && a.button == button;
+      });
+    };
 
   // Fire truck: water cannon (use) & lights toggle (hammock).
   session.set_mode (Doing::driving (Machine::fire_truck));

@@ -245,7 +245,7 @@ MOPPE_TEST (a_stuck_tractor_is_hauled_out_on_a_rope) {
                            unit_direction (Vec3 (0, 0, -1)));
   MOPPE_CHECK (session.haul_within_reach () == game::Machine::tractor);
   // The prompt says so, and the key does what it says.
-  const std::vector<game::Affordance> here =
+  const game::Affordances here =
     game::affordances (session, ground.surface, nullptr);
   MOPPE_CHECK (!here.empty () &&
                here.front ().verb == game::Affordance::Verb::haul &&

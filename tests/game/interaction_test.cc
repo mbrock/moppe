@@ -1,3 +1,4 @@
+#include <moppe/game/affordances.hh>
 #include <moppe/game/directions.hh>
 #include <moppe/game/focus.hh>
 #include <moppe/game/hud.hh>
@@ -8,8 +9,68 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 using namespace moppe;
+
+MOPPE_TEST (the_first_prompt_a_pressed_button_and_a_click_are_distinct) {
+  using namespace game;
+  using Verb = Affordance::Verb;
+  using Moment = Affordance::Moment;
+  Affordances here;
+  MOPPE_CHECK (!here.prompt () && !here.for_button (Button::use));
+  const Affordance hold { .verb = Verb::let_go_rope,
+                          .button = Button::use,
+                          .prompted = false };
+  const Affordance egg { .verb = Verb::take_egg,
+                         .button = Button::use,
+                         .object = 5 };
+  here.offer (hold);
+  here.offer (egg);
+  MOPPE_CHECK (here.prompt ()->same_offer (egg));
+  MOPPE_CHECK (here.for_button (Button::use)->same_offer (hold));
+  MOPPE_CHECK (here.for_button (Button::mount)->same_offer (egg));
+
+  const Affordance ferry { .verb = Verb::board_ferry,
+                           .button = Button::mount,
+                           .object = 7 };
+  here.prefer (ferry);
+  MOPPE_CHECK (here.prompt ()->same_offer (ferry));
+  MOPPE_CHECK (here.for_button (Button::mount)->same_offer (ferry));
+  MOPPE_CHECK (here.matching (egg)->same_offer (egg));
+
+  const Affordance bite { .verb = Verb::tend_line,
+                          .button = Button::use,
+                          .moment = Moment::strike };
+  auto late = bite;
+  late.moment = Moment::wind;
+  here.offer (late);
+  MOPPE_CHECK (!here.matching (bite));
+  auto refused = egg;
+  refused.refused = true;
+  MOPPE_CHECK (!here.matching (refused));
+}
+
+MOPPE_TEST (a_full_reckoning_rejects_an_extra_offer_without_changing_priority) {
+  using namespace game;
+  Affordances all;
+  for (std::size_t i = 0; i != Affordances::capacity; ++i)
+    all.offer ({ .verb = Affordance::Verb::pick,
+                 .object = static_cast<std::uint32_t> (i) });
+  bool rejected = false;
+  try {
+    all.prefer ({ .verb = Affordance::Verb::board_ferry });
+  } catch (const std::length_error&) {
+    rejected = true;
+  }
+  MOPPE_CHECK (rejected);
+  unsigned i = 0;
+  for (const auto& item : all) {
+    MOPPE_CHECK (item.object == i);
+    ++i;
+  }
+  MOPPE_CHECK (i == Affordances::capacity);
+}
 
 MOPPE_TEST (the_world_can_withdraw_an_inspection_without_answering_it) {
   using namespace game;

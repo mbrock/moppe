@@ -352,11 +352,10 @@ namespace moppe::game {
         return;
       }
     }
-    const std::vector<Affordance> here =
+    const Affordances here =
       affordances (w.session, *w.around.surface, on_moon ? nullptr : &w.around);
-    for (const Affordance& a : here) {
-      if (!a.prompted)
-        continue;
+    if (const auto prompt = here.prompt ()) {
+      const auto& a = *prompt;
       std::tie (m_prompts.keyed, m_prompts.unkeyed) = worded (a, w);
       // What will not do, and what goes on by itself, shows no key.
       const bool keyless = a.refused || a.moment == Affordance::Moment::busy;
@@ -365,7 +364,6 @@ namespace moppe::game {
         state.prompt_act = a;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
-      break;
     }
     if (!state.prompt_keyed &&
         w.session.logic ().m_doing == Doing::driving (Machine::fire_truck)) {

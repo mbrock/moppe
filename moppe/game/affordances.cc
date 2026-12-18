@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 
 namespace moppe::game {
   std::optional<WheelAction::Kind> winter_gear (const GameSession& session,
@@ -100,7 +101,7 @@ namespace moppe::game {
       // What the walker's hands reach for, or the angler's at a boat's
       // helm: the line, a mushroom, supper, the hammock, an egg, the
       // fire, and a cast.
-      void by_hand (std::vector<Affordance>& list,
+      void by_hand (Affordances& list,
                     const GameSession& session,
                     const Surroundings& around) {
         const GameLogicState& logic = session.logic ();
@@ -115,14 +116,14 @@ namespace moppe::game {
                              line.phase == Line::Phase::biting ||
                              line.phase == Line::Phase::playing;
           using M = Affordance::Moment;
-          list.push_back (
-            { .verb = Verb::tend_line,
-              .button = Button::use,
-              .prompted = shown,
-              .object = line.casts,
-              .moment = line.phase == Line::Phase::waiting  ? M::wind
-                        : line.phase == Line::Phase::biting ? M::strike
-                                                            : M::busy });
+          list.offer ({ .verb = Verb::tend_line,
+                        .button = Button::use,
+                        .prompted = shown,
+                        .object = line.casts,
+                        .moment = line.phase == Line::Phase::waiting ? M::wind
+                                  : line.phase == Line::Phase::biting
+                                    ? M::strike
+                                    : M::busy });
           return;
         }
 
@@ -156,38 +157,38 @@ namespace moppe::game {
             : std::nullopt;
 
         if (mushroom)
-          list.push_back (
+          list.offer (
             { .verb = Verb::pick, .button = Button::use, .object = *cap });
         if (supper != Supper::none)
-          list.push_back (cooking_offer (supper));
+          list.offer (cooking_offer (supper));
         if (on_foot) {
           // The camp's prompts, one at a time: a beacon to light, the
           // hammock to lie in or to hang, a fire to light by it.
           const Affordance fire = the_fire (session, around);
           const bool beacon = fire.verb == Verb::tend_beacon && fire.prompted;
           if (beacon)
-            list.push_back (fire);
+            list.offer (fire);
           // A cap still wins the E press. A deliberate click on the
           // fabric can settle the hiker even with mushrooms underneath.
           if (by_hammock)
-            list.push_back ({ .verb = Verb::lie_down,
-                              .button = Button::use,
-                              .prompted = !beacon && !mushroom });
+            list.offer ({ .verb = Verb::lie_down,
+                          .button = Button::use,
+                          .prompted = !beacon && !mushroom });
           if (bench)
-            list.push_back ({ .verb = Verb::sit_bench,
-                              .button = Button::use,
-                              .prompted = !beacon });
+            list.offer ({ .verb = Verb::sit_bench,
+                          .button = Button::use,
+                          .prompted = !beacon });
           if (shelter)
-            list.push_back ({ .verb = Verb::rest_shelter,
-                              .button = Button::use,
-                              .prompted = !beacon });
+            list.offer ({ .verb = Verb::rest_shelter,
+                          .button = Button::use,
+                          .prompted = !beacon });
           if (kiosk)
-            list.push_back ({ .verb = Verb::read_kiosk,
-                              .button = Button::use,
-                              .prompted = !beacon,
-                              .object = static_cast<std::uint32_t> (*kiosk) });
+            list.offer ({ .verb = Verb::read_kiosk,
+                          .button = Button::use,
+                          .prompted = !beacon,
+                          .object = static_cast<std::uint32_t> (*kiosk) });
           if (computer)
-            list.push_back ({
+            list.offer ({
               .verb = *computer == ComputerStationKind::radar
                         ? Verb::use_radar
                         : Verb::use_computer,
@@ -197,41 +198,41 @@ namespace moppe::game {
           if (around.scoop_aim) {
             if (logic.m_canteen.state == Canteen::State::empty &&
                 drinking_water_at_hand (session, around))
-              list.push_back ({ .verb = Verb::take_water });
+              list.offer ({ .verb = Verb::take_water });
           } else if (by_hammock)
-            list.push_back ({ .verb = Verb::take_down_hammock,
-                              .button = Button::hammock,
-                              .prompted = false });
+            list.offer ({ .verb = Verb::take_down_hammock,
+                          .button = Button::hammock,
+                          .prompted = false });
           else if (around.hammock_aim) {
             // A deliberate pair choice is independent of which camp
             // action currently owns R, including a filled canteen.
             if (!logic.m_camp.hung && hammock_in_reach (session, around))
-              list.push_back ({ .verb = Verb::hang_hammock });
+              list.offer ({ .verb = Verb::hang_hammock });
           } else if (logic.m_canteen.state == Canteen::State::raw)
-            list.push_back ({ .verb = Verb::filter_water,
-                              .button = Button::hammock,
-                              .prompted = !beacon });
+            list.offer ({ .verb = Verb::filter_water,
+                          .button = Button::hammock,
+                          .prompted = !beacon });
           else if (logic.m_canteen.state == Canteen::State::filtered)
-            list.push_back ({ .verb = Verb::drink_water,
-                              .button = Button::hammock,
-                              .prompted = !beacon });
+            list.offer ({ .verb = Verb::drink_water,
+                          .button = Button::hammock,
+                          .prompted = !beacon });
           else if (logic.m_hammock_at_hand)
-            list.push_back ({ .verb = Verb::hang_hammock,
-                              .button = Button::hammock,
-                              .prompted = !beacon });
+            list.offer ({ .verb = Verb::hang_hammock,
+                          .button = Button::hammock,
+                          .prompted = !beacon });
           else if (logic.m_canteen.state == Canteen::State::empty &&
                    drinking_water_at_hand (session, around))
-            list.push_back ({ .verb = Verb::take_water,
-                              .button = Button::hammock,
-                              .prompted = !beacon });
+            list.offer ({ .verb = Verb::take_water,
+                          .button = Button::hammock,
+                          .prompted = !beacon });
           if (!beacon)
-            list.push_back (fire);
+            list.offer (fire);
         }
         if (nest)
-          list.push_back ({ .verb = Verb::take_egg,
-                            .button = Button::use,
-                            .refused = logic.m_basket.eggs >= basket_holds_eggs,
-                            .object = static_cast<std::uint32_t> (*nest) });
+          list.offer ({ .verb = Verb::take_egg,
+                        .button = Button::use,
+                        .refused = logic.m_basket.eggs >= basket_holds_eggs,
+                        .object = static_cast<std::uint32_t> (*nest) });
 
         // A line goes out where there is nothing nearer to do.
         const bool free_hands =
@@ -241,12 +242,12 @@ namespace moppe::game {
         if (angling && !line_out (line) &&
             (free_hands || (on_foot && around.cast_aim)) &&
             water_ahead (session, around))
-          list.push_back ({ .verb = Verb::cast, .button = Button::use });
+          list.offer ({ .verb = Verb::cast, .button = Button::use });
         else if (free_hands && cap)
-          list.push_back ({ .verb = Verb::pick,
-                            .button = Button::use,
-                            .refused = true,
-                            .object = *cap });
+          list.offer ({ .verb = Verb::pick,
+                        .button = Button::use,
+                        .refused = true,
+                        .object = *cap });
       }
 
       std::optional<std::size_t> by_bus_door (const GameSession& session,
@@ -307,7 +308,7 @@ namespace moppe::game {
       }
 
       // What the machines afford.
-      void with_machines (std::vector<Affordance>& list,
+      void with_machines (Affordances& list,
                           const GameSession& session,
                           const map::SurfaceGeometry& terrain,
                           const Surroundings* around) {
@@ -316,85 +317,85 @@ namespace moppe::game {
         // The glider, from either key: let the bike go from under it, or
         // open it over the airborne bike.
         if (session.can_drop_bike ()) {
-          list.push_back ({ .verb = Verb::drop_bike, .button = Button::use });
-          list.push_back ({ .verb = Verb::drop_bike,
-                            .button = Button::mount,
-                            .prompted = false });
+          list.offer ({ .verb = Verb::drop_bike, .button = Button::use });
+          list.offer ({ .verb = Verb::drop_bike,
+                        .button = Button::mount,
+                        .prompted = false });
         }
         // The parachute: open from freefall or a high pogo bounce, or cut
         // away while under canopy to freefall again.
         if (session.can_deploy_parachute (terrain))
-          list.push_back (
+          list.offer (
             { .verb = Verb::deploy_parachute, .button = Button::use });
         if (doing == Doing::parachuting ()) {
-          list.push_back ({ .verb = Verb::cut_parachute,
-                            .button = Button::mount,
-                            .prompted = false });
-          list.push_back ({ .verb = Verb::cut_parachute,
-                            .button = Button::use,
-                            .prompted = false });
+          list.offer ({ .verb = Verb::cut_parachute,
+                        .button = Button::mount,
+                        .prompted = false });
+          list.offer ({ .verb = Verb::cut_parachute,
+                        .button = Button::use,
+                        .prompted = false });
         }
         if (doing == Doing::driving (Machine::helicopter)) {
           // The mount key lets a load go first, else hooks one on, and
           // otherwise lets the pilot step or jump out (even mid-air!).
           if (logic.m_sling.hooked) {
-            list.push_back ({ .verb = Verb::let_load_go,
-                              .button = Button::mount,
-                              // Prompted only once it hangs near the ground,
-                              // though it falls from any height.
-                              .prompted = session.helicopter ().altitude () <
-                                          sling_hang + 4.0f * u::m,
-                              .machine = logic.m_sling.load });
+            list.offer ({ .verb = Verb::let_load_go,
+                          .button = Button::mount,
+                          // Prompted only once it hangs near the ground,
+                          // though it falls from any height.
+                          .prompted = session.helicopter ().altitude () <
+                                      sling_hang + 4.0f * u::m,
+                          .machine = logic.m_sling.load });
           } else {
             if (const std::optional<Machine> under =
                   session.hook_within_reach ())
-              list.push_back ({ .verb = Verb::hook,
-                                .button = Button::mount,
-                                .machine = *under });
+              list.offer ({ .verb = Verb::hook,
+                            .button = Button::mount,
+                            .machine = *under });
             // Firefighting water bucket on the belly hook (E deploys or drops
             // water; R deploys or stows the bucket).
             if (!logic.m_heli_bucket) {
-              list.push_back ({ .verb = Verb::deploy_bucket,
-                                .button = Button::use,
-                                .prompted = false });
-              list.push_back ({ .verb = Verb::deploy_bucket,
-                                .button = Button::hammock,
-                                .prompted = false });
+              list.offer ({ .verb = Verb::deploy_bucket,
+                            .button = Button::use,
+                            .prompted = false });
+              list.offer ({ .verb = Verb::deploy_bucket,
+                            .button = Button::hammock,
+                            .prompted = false });
             } else {
               if (logic.m_heli_bucket_fill > 0.03f * proportion[one] ||
                   logic.m_heli_bucket_dumping)
-                list.push_back ({ .verb = Verb::drop_water,
-                                  .button = Button::use,
-                                  .prompted = false });
-              list.push_back ({ .verb = Verb::stow_bucket,
-                                .button = Button::hammock,
-                                .prompted = false });
+                list.offer ({ .verb = Verb::drop_water,
+                              .button = Button::use,
+                              .prompted = false });
+              list.offer ({ .verb = Verb::stow_bucket,
+                            .button = Button::hammock,
+                            .prompted = false });
             }
           }
         }
         if (doing == Doing::driving (Machine::harvester)) {
           const HarvesterEquip& hv = logic.m_equip.harvester;
           if (hv.held_tree) {
-            list.push_back ({ .verb = Verb::harvester_load,
-                              .button = Button::use,
-                              .prompted = false,
-                              .machine = Machine::harvester });
+            list.offer ({ .verb = Verb::harvester_load,
+                          .button = Button::use,
+                          .prompted = false,
+                          .machine = Machine::harvester });
           } else {
-            list.push_back ({ .verb = Verb::harvester_cut,
-                              .button = Button::use,
-                              .prompted = false,
-                              .machine = Machine::harvester });
+            list.offer ({ .verb = Verb::harvester_cut,
+                          .button = Button::use,
+                          .prompted = false,
+                          .machine = Machine::harvester });
           }
           if (hv.held_tree || !hv.bunk_logs.empty ()) {
-            list.push_back ({ .verb = Verb::harvester_drop,
-                              .button = Button::fire,
-                              .prompted = false,
-                              .machine = Machine::harvester });
+            list.offer ({ .verb = Verb::harvester_drop,
+                          .button = Button::fire,
+                          .prompted = false,
+                          .machine = Machine::harvester });
           }
-          list.push_back ({ .verb = Verb::toggle_lights,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::harvester });
+          list.offer ({ .verb = Verb::toggle_lights,
+                        .button = Button::hammock,
+                        .prompted = false,
+                        .machine = Machine::harvester });
         }
         struct EquipBinding {
           Machine machine;
@@ -420,33 +421,32 @@ namespace moppe::game {
           for (const EquipBinding& b : equip_bindings) {
             if (b.machine != *driven)
               continue;
-            list.push_back ({ .verb = b.use,
-                              .button = Button::use,
-                              .prompted = false,
-                              .machine = b.machine });
-            list.push_back ({ .verb = b.hammock,
-                              .button = Button::hammock,
-                              .prompted = false,
-                              .machine = b.machine });
+            list.offer ({ .verb = b.use,
+                          .button = Button::use,
+                          .prompted = false,
+                          .machine = b.machine });
+            list.offer ({ .verb = b.hammock,
+                          .button = Button::hammock,
+                          .prompted = false,
+                          .machine = b.machine });
             if (b.machine == Machine::nasa_shuttle && !logic.m_on_moon) {
-              list.push_back ({ .verb = Verb::shuttle_chute,
-                                .button = Button::fire,
-                                .prompted = false,
-                                .machine = Machine::nasa_shuttle });
+              list.offer ({ .verb = Verb::shuttle_chute,
+                            .button = Button::fire,
+                            .prompted = false,
+                            .machine = Machine::nasa_shuttle });
               if (y_of (session.nasa_shuttle ().position ()) <
                   LunarRealm::earth_tli_prompt_altitude) {
-                list.push_back ({ .verb = Verb::shuttle_chute,
-                                  .button = Button::pogo,
-                                  .prompted = false,
-                                  .machine = Machine::nasa_shuttle });
+                list.offer ({ .verb = Verb::shuttle_chute,
+                              .button = Button::pogo,
+                              .prompted = false,
+                              .machine = Machine::nasa_shuttle });
               }
             }
             break;
           }
         }
         if (session.can_deploy_glider (terrain)) {
-          list.push_back (
-            { .verb = Verb::deploy_glider, .button = Button::use });
+          list.offer ({ .verb = Verb::deploy_glider, .button = Button::use });
         }
         if (around) {
           for (const auto* service : { around->rail, around->ferry }) {
@@ -456,56 +456,60 @@ namespace moppe::game {
             const bool ferry = line.ferry ();
             if (doing ==
                 (ferry ? Doing::on_the_ferry () : Doing::on_the_train ()))
-              list.push_back (passenger_offer (logic, line));
-            else if (auto offer = at_station (session, *around, line))
-              list.insert (ferry ? list.begin () : list.end (), *offer);
+              list.offer (passenger_offer (logic, line));
+            else if (auto offer = at_station (session, *around, line)) {
+              if (ferry)
+                list.prefer (*offer);
+              else
+                list.offer (*offer);
+            }
           }
           if (const auto bus = by_bus_door (session, *around))
-            list.push_back ({ .verb = Verb::board_bus,
-                              .button = Button::mount,
-                              .object = static_cast<std::uint32_t> (*bus) });
+            list.offer ({ .verb = Verb::board_bus,
+                          .button = Button::mount,
+                          .object = static_cast<std::uint32_t> (*bus) });
           else if (around->bus && around->places &&
                    doing == Doing::on_the_bus ())
-            list.push_back (passenger_offer (logic, *around->bus));
+            list.offer (passenger_offer (logic, *around->bus));
         }
         if (doing == Doing::on_foot ()) {
           if (const std::optional<SeatTarget> seat =
                 around ? seat_within_reach (session, around->companions)
                        : std::nullopt)
-            list.push_back ({ .verb = Verb::ride_along,
-                              .button = Button::mount,
-                              .machine = seat->machine,
-                              .peer = seat->player });
+            list.offer ({ .verb = Verb::ride_along,
+                          .button = Button::mount,
+                          .machine = seat->machine,
+                          .peer = seat->player });
           if (const std::optional<Machine> stuck = session.haul_within_reach ())
-            list.push_back ({ .verb = Verb::haul,
-                              .button = Button::mount,
-                              .machine = *stuck });
+            list.offer ({ .verb = Verb::haul,
+                          .button = Button::mount,
+                          .machine = *stuck });
           if (const std::optional<Machine> reach =
                 session.mount_within_reach ())
-            list.push_back ({ .verb = Verb::take,
-                              .button = Button::mount,
-                              .machine = *reach });
+            list.offer ({ .verb = Verb::take,
+                          .button = Button::mount,
+                          .machine = *reach });
         }
         if (const std::optional<Machine> driven = driven_machine (doing))
-          list.push_back ({ .verb = Verb::step_out,
-                            .button = Button::mount,
-                            .prompted = false,
-                            .machine = *driven });
+          list.offer ({ .verb = Verb::step_out,
+                        .button = Button::mount,
+                        .prompted = false,
+                        .machine = *driven });
         // The pogo stick: always carried on foot; B gets on, B or F steps off.
         if (doing == Doing::pogoing ()) {
-          list.push_back ({ .verb = Verb::dismount_pogo,
-                            .button = Button::pogo,
-                            .prompted = false });
-          list.push_back ({ .verb = Verb::dismount_pogo,
-                            .button = Button::mount,
-                            .prompted = false });
+          list.offer ({ .verb = Verb::dismount_pogo,
+                        .button = Button::pogo,
+                        .prompted = false });
+          list.offer ({ .verb = Verb::dismount_pogo,
+                        .button = Button::mount,
+                        .prompted = false });
         } else if (session.can_mount_pogo ()) {
-          list.push_back ({ .verb = Verb::mount_pogo,
-                            .button = Button::pogo,
-                            .prompted = false });
+          list.offer ({ .verb = Verb::mount_pogo,
+                        .button = Button::pogo,
+                        .prompted = false });
         }
         if (session.stuck ())
-          list.push_back ({ .verb = Verb::stuck });
+          list.offer ({ .verb = Verb::stuck });
       }
     }
   }
@@ -523,10 +527,51 @@ namespace moppe::game {
              .moment = step };
   }
 
-  std::vector<Affordance> affordances (const GameSession& session,
-                                       const map::SurfaceGeometry& terrain,
-                                       const Surroundings* around) {
-    std::vector<Affordance> list;
+  void Affordances::offer (Affordance action) {
+    if (m_count == capacity)
+      throw std::length_error ("too many simultaneous affordances");
+    m_actions[m_count++] = action;
+  }
+
+  void Affordances::prefer (Affordance action) {
+    offer (action);
+    auto last = m_actions.begin () + m_count;
+    std::rotate (m_actions.begin (), last - 1, last);
+  }
+
+  std::optional<Affordance> Affordances::prompt () const {
+    for (const auto& action : *this)
+      if (action.prompted)
+        return action;
+    return {};
+  }
+
+  std::optional<Affordance> Affordances::for_button (Button button) const {
+    for (const auto& action : *this)
+      if (action.button == button)
+        return action;
+    // With nothing of its own to do, the mount key picks too, for a
+    // touch screen's single button.
+    if (button == Button::mount)
+      for (const auto& action : *this)
+        if (action.verb == Affordance::Verb::pick ||
+            action.verb == Affordance::Verb::take_egg)
+          return action;
+    return {};
+  }
+
+  std::optional<Affordance>
+  Affordances::matching (const Affordance& seen) const {
+    for (const auto& action : *this)
+      if (action.same_offer (seen))
+        return action;
+    return {};
+  }
+
+  Affordances affordances (const GameSession& session,
+                           const map::SurfaceGeometry& terrain,
+                           const Surroundings* around) {
+    Affordances list;
     using Verb = Affordance::Verb;
     const GameLogicState& logic = session.logic ();
     // Lying in the hammock, either key gets up, once settled in.
@@ -534,43 +579,42 @@ namespace moppe::game {
       const bool settled =
         logic.m_total_time - logic.m_camp.rest_time > 0.8 * si::second;
       if (around && can_steam_stones (session))
-        list.push_back ({ .verb = Verb::steam_stones, .button = Button::fire });
-      list.push_back (
+        list.offer ({ .verb = Verb::steam_stones, .button = Button::fire });
+      list.offer (
         { .verb = Verb::get_up, .button = Button::use, .refused = !settled });
-      list.push_back ({ .verb = Verb::get_up,
-                        .button = Button::mount,
-                        .prompted = false,
-                        .refused = !settled });
+      list.offer ({ .verb = Verb::get_up,
+                    .button = Button::mount,
+                    .prompted = false,
+                    .refused = !settled });
       return list;
     }
     if (const std::optional<Machine> held = session.hauling ())
-      list.push_back ({ .verb = Verb::let_go_rope,
-                        .button = Button::mount,
-                        .machine = *held });
+      list.offer ({ .verb = Verb::let_go_rope,
+                    .button = Button::mount,
+                    .machine = *held });
     if (session.holding_fire_hose ()) {
-      list.push_back ({ .verb = Verb::drop_hose,
-                        .button = Button::hammock,
-                        .prompted = false });
+      list.offer ({ .verb = Verb::drop_hose,
+                    .button = Button::hammock,
+                    .prompted = false });
     } else {
       if (session.can_take_fire_hose ())
-        list.push_back (
+        list.offer (
           { .verb = Verb::take_hose, .button = Button::use, .prompted = true });
       if (session.can_load_jeep_in_pickup ())
-        list.push_back ({ .verb = Verb::load_jeep_in_pickup,
-                          .button = Button::use,
-                          .prompted = true,
-                          .machine = Machine::jeep });
+        list.offer ({ .verb = Verb::load_jeep_in_pickup,
+                      .button = Button::use,
+                      .prompted = true,
+                      .machine = Machine::jeep });
       if (session.can_unload_jeep_from_pickup ()) {
         const bool driving_pickup =
           logic.m_doing == Doing::driving (Machine::pickup);
         const speed_t spd =
           length (velocity_value (session.pickup ().velocity ())) *
           (u::m / u::s);
-        list.push_back (
-          { .verb = Verb::unload_jeep_from_pickup,
-            .button = Button::use,
-            .prompted = !driving_pickup || spd < 3.5f * (u::m / u::s),
-            .machine = Machine::jeep });
+        list.offer ({ .verb = Verb::unload_jeep_from_pickup,
+                      .button = Button::use,
+                      .prompted = !driving_pickup || spd < 3.5f * (u::m / u::s),
+                      .machine = Machine::jeep });
       }
       if (around && !(logic.m_doing == Doing::on_foot () &&
                       session.walker ().swimming ()))
@@ -909,24 +953,11 @@ namespace moppe::game {
       any = any || *pressed;
     if (!any)
       return;
-    const std::vector<Affordance> here = affordances (session, terrain, around);
+    const Affordances here = affordances (session, terrain, around);
     for (const auto& [button, pressed] : presses) {
       if (!*pressed)
         continue;
-      const Affordance* a = nullptr;
-      for (const Affordance& b : here)
-        if (b.button == button) {
-          a = &b;
-          break;
-        }
-      // With nothing of its own to do, the mount key picks too, for a
-      // touch screen's single button.
-      if (!a && button == Button::mount)
-        for (const Affordance& b : here)
-          if (b.verb == Verb::pick || b.verb == Verb::take_egg) {
-            a = &b;
-            break;
-          }
+      const auto a = here.for_button (button);
       if (!a)
         continue;
       *pressed = false;

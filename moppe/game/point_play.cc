@@ -1012,20 +1012,20 @@ namespace moppe::game {
     // Use the choice the player saw, including the phase of a bite or
     // of supper. Do not send an E key to a world that has moved on.
     const auto around = surroundings ();
-    for (const auto& a : affordances (session (), surface (), &around))
-      if (a.same_offer (offered)) {
-        if (a.verb == Affordance::Verb::step_out) {
-          const auto nearby = traffic (true);
-          if (!step_out_safely (
-                session (), a.machine, world_ground (), nearby.all ())) {
-            m_point.mode = logic ().m_doing;
-            m_point.braking = true;
-            m_point.exit_blocked_until = m_point.age + 2.4f * u::s;
-          }
-        } else
-          perform (session (), surface (), &around, a);
-        return;
+    const auto action =
+      affordances (session (), surface (), &around).matching (offered);
+    if (!action)
+      return;
+    if (action->verb == Affordance::Verb::step_out) {
+      const auto nearby = traffic (true);
+      if (!step_out_safely (
+            session (), action->machine, world_ground (), nearby.all ())) {
+        m_point.mode = logic ().m_doing;
+        m_point.braking = true;
+        m_point.exit_blocked_until = m_point.age + 2.4f * u::s;
       }
+    } else
+      perform (session (), surface (), &around, *action);
   }
 
   std::optional<Hud::PromptHit> MoppeGame::pointed_prompt () const {

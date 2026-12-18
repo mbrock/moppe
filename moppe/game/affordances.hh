@@ -12,9 +12,10 @@
 #include <moppe/game/machine.hh>
 #include <moppe/map/surface.hh>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <vector>
 
 namespace moppe::game {
   class GameSession;
@@ -138,12 +139,49 @@ namespace moppe::game {
     }
   };
 
+  // One ordered reading of the world. The first prompt, the effect of
+  // a button, and a still-valid click can be three different offers.
+  // A reply is a value so it can safely outlive this reading.
+  class Affordances {
+  public:
+    void offer (Affordance action);
+    void prefer (Affordance action);
+
+    std::optional<Affordance> prompt () const;
+    std::optional<Affordance> for_button (Button button) const;
+    std::optional<Affordance> matching (const Affordance& seen) const;
+
+    const Affordance* begin () const {
+      return m_actions.data ();
+    }
+    const Affordance* end () const {
+      return begin () + m_count;
+    }
+    bool empty () const {
+      return !m_count;
+    }
+    const Affordance& front () const {
+      return m_actions.front ();
+    }
+
+    // Count even mutually exclusive choices. Four for the rope, hose
+    // and pickup. Twelve by hand. Sixteen for carried and driven gear
+    // (only one matching equipment binding). Ten for travel, seats,
+    // pogo and a stuck machine. Each line and each reach test names
+    // at most one target regardless of the size of the world.
+    static constexpr std::size_t capacity = 4 + 12 + 16 + 10;
+
+  private:
+    std::array<Affordance, capacity> m_actions;
+    std::size_t m_count = 0;
+  };
+
   // What can be done here, most pressing first. `around` is the world
   // the walker's hands reach into; without it only the machines are
   // reckoned with.
-  std::vector<Affordance> affordances (const GameSession& session,
-                                       const map::SurfaceGeometry& terrain,
-                                       const Surroundings* around);
+  Affordances affordances (const GameSession& session,
+                           const map::SurfaceGeometry& terrain,
+                           const Surroundings* around);
 
   // The prompt and a distant player looking at the same pan see the
   // same moment, including the brief chance to turn the food.
