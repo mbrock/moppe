@@ -10,6 +10,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *streamed-vertex*
     '((:stride 11)
+      (:history 3)                      ; previous position only
       (:px 0) (:py 1) (:pz 2)
       (:nx 3) (:ny 4) (:nz 5)
       (:u 6) (:v 7)
@@ -22,6 +23,9 @@
 
 (define-shader-abstraction vertex-first (index)
   `(* ,index (uint ,(vertex-offset :stride))))
+
+(define-shader-abstraction history-first (index)
+  `(* ,index (uint ,(vertex-offset :history))))
 
 (define-shader-abstraction vertex-word (vertices first field)
   `(buffer-element ,vertices (+ ,first (uint ,(vertex-offset field)))))
@@ -82,11 +86,12 @@
                       (vertex-float vertices first :pz)
                       1.0))
          ;; Streamed lists rebuilt each frame (the CPU-skinned figure)
-         ;; bring last frame's vertices for their motion.
+         ;; bring only last frame's XYZ triples for their motion.
+         (prior (history-first vertex-index))
          (local-before (if (> (swizzle normal-x :w) 0.5)
-                           (vec4 (vertex-float vertices-before first :px)
-                                 (vertex-float vertices-before first :py)
-                                 (vertex-float vertices-before first :pz)
+                           (vec4 (vertex-float vertices-before prior :px)
+                                 (vertex-float vertices-before prior :py)
+                                 (vertex-float vertices-before prior :pz)
                                  1.0)
                            local))
          (normal (vec3 (vertex-float vertices first :nx)

@@ -3,6 +3,7 @@
 
 #include <moppe/profile.hh>
 #include <moppe/render/texture_mips.hh>
+#include <moppe/renderer/core/motion_history.hh>
 #include <moppe/renderer/core/resources.hh>
 
 #include <streamed_vertex.hh>
@@ -21,6 +22,8 @@ namespace moppe::nhal::core {
   constexpr std::size_t word = 4;
   using V = render::Vertex;
   static_assert (sizeof (V) == word * streamed::stride);
+  static_assert (sizeof (MotionStream::Offset) == word * streamed::history);
+  static_assert (streamed::px == 0 && streamed::py == 1 && streamed::pz == 2);
   static_assert (offsetof (V, px) == word * streamed::px);
   static_assert (offsetof (V, py) == word * streamed::py);
   static_assert (offsetof (V, pz) == word * streamed::pz);

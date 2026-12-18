@@ -445,18 +445,12 @@ namespace moppe::nhal::core {
     std::optional<Transient> before;
     position_t previous_origin = stream.origin;
     if (motion_id) {
-      if (auto found = m_previous_streams.find (motion_id);
-          found != m_previous_streams.end () &&
-          found->second.variant == stream.variant &&
-          found->second.vertices.size () == now.size ()) {
-        previous_origin = found->second.origin;
-        before = device.upload (
-          std::span<const render::Vertex> (found->second.vertices));
+      auto [previous, current] = m_streams.record (motion_id);
+      if (previous && previous->matches (stream)) {
+        previous_origin = previous->origin;
+        before = device.upload (std::span (previous->positions));
       }
-      auto& current = m_current_streams[motion_id];
-      current.origin = stream.origin;
-      current.variant = stream.variant;
-      current.vertices.assign (now.begin (), now.end ());
+      current.capture (stream);
     }
     draw_runs (vertices,
                topology,
@@ -484,10 +478,10 @@ namespace moppe::nhal::core {
     m_frame.open_scene ();
     auto previous = model;
     if (motion_id) {
-      if (auto found = m_previous_models.find (motion_id);
-          found != m_previous_models.end ())
-        previous = found->second;
-      m_current_models[motion_id] = model;
+      auto [prior, current] = m_models.record (motion_id);
+      if (prior)
+        previous = *prior;
+      current = model;
     }
     if (model.dissolve > proportion_t {}) {
       if (model.dissolve < 1.f * proportion[one])
@@ -543,7 +537,7 @@ namespace moppe::nhal::core {
                  g.model,
                  g.previous,
                  uber (g.run.state),
-                 g.previous_vertices.data ? &g.previous_vertices : nullptr);
+                 g.previous_positions.data ? &g.previous_positions : nullptr);
     m_glass.clear ();
   }
 
@@ -898,16 +892,18 @@ namespace moppe::nhal::core {
       // binding the buffer from that vertex.
       const std::uint32_t first_vertex =
         m_frame.first_vertex_counts () ? run.first : 0;
-      const std::uint64_t offset =
-        std::uint64_t (run.first - first_vertex) * sizeof (render::Vertex);
       device.set_buffer (0, m_frame.frame_block ());
       if (streamed.data) {
         // Indexed streams share one vertex array across all runs. The
         // run's first corner offsets only the retained index buffer.
-        const auto base = mesh ? 0 : offset;
-        device.set_buffer (1, advanced (streamed, base));
+        const std::uint64_t base = mesh ? 0 : run.first - first_vertex;
+        const auto now = advanced (streamed, base * sizeof (render::Vertex));
+        device.set_buffer (1, now);
         device.set_buffer (
-          3, advanced (streamed_before ? *streamed_before : streamed, base));
+          3,
+          streamed_before
+            ? advanced (*streamed_before, base * sizeof (MotionStream::Offset))
+            : now);
       } else {
         device.set_buffer (1, mesh->vertices);
         device.set_buffer (3, mesh->vertices);
@@ -926,17 +922,12 @@ namespace moppe::nhal::core {
   }
 
   void ScenePass::advance_motion_history () {
-    m_previous_models.swap (m_current_models);
-    m_current_models.clear ();
-    m_previous_streams.swap (m_current_streams);
-    for (auto& [id, stream] : m_current_streams)
-      stream.vertices.clear ();
+    m_models.advance ();
+    m_streams.advance ();
   }
 
   void ScenePass::reset_motion_history () {
-    m_previous_models.clear ();
-    m_current_models.clear ();
-    m_previous_streams.clear ();
-    m_current_streams.clear ();
+    m_models.clear ();
+    m_streams.clear ();
   }
 }

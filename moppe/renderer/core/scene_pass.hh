@@ -4,6 +4,7 @@
 #ifndef MOPPE_RENDERER_CORE_SCENE_PASS_HH
 #define MOPPE_RENDERER_CORE_SCENE_PASS_HH
 
+#include <moppe/renderer/core/motion_history.hh>
 #include <moppe/renderer/core/shadow_pass.hh>
 
 #include <array>
@@ -11,7 +12,6 @@
 #include <functional>
 #include <memory>
 #include <span>
-#include <unordered_map>
 #include <vector>
 
 namespace moppe::nhal::core {
@@ -48,7 +48,7 @@ namespace moppe::nhal::core {
 
     // Draws runs through their states' uber pipelines, or all of them
     // through `program` when one is given. `streamed_before`, where given,
-    // holds each streamed vertex as it was last frame, for motion vectors.
+    // holds the previous frame's position triples for motion vectors.
     void draw_runs (const Transient& streamed,
                     const NhalMesh* mesh,
                     std::span<const render::DrawList::Run> runs,
@@ -62,7 +62,7 @@ namespace moppe::nhal::core {
 
   private:
     struct GlassRun {
-      Transient vertices, previous_vertices;
+      Transient vertices, previous_positions;
       std::shared_ptr<const NhalMesh> mesh;
       std::shared_ptr<const NhalTexture> texture;
       render::DrawList::Run run;
@@ -88,15 +88,8 @@ namespace moppe::nhal::core {
     std::vector<GlassRun> m_glass, m_covers;
     std::vector<render::GlyphQuad> m_faint_labels;
     render::TextList m_hud_text;
-    std::unordered_map<std::uint64_t, render::MeshTransform> m_previous_models,
-      m_current_models;
-    struct Stream {
-      position_t origin {};
-      std::uint32_t variant = 0;
-      std::vector<render::Vertex> vertices;
-    };
-    std::unordered_map<std::uint64_t, Stream> m_previous_streams,
-      m_current_streams;
+    MotionHistory<render::MeshTransform> m_models;
+    MotionHistory<MotionStream> m_streams;
   };
 }
 
