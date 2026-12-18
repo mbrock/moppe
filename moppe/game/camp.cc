@@ -4,6 +4,7 @@
 #include <moppe/game/hens.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/game/wildfire.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/ground_contact.hh>
 
@@ -1827,9 +1828,19 @@ namespace moppe::game {
              : 0.0f * proportion[one];
   }
 
-  position_t fire_light_position (const Camp& camp) {
+  position_t fire_light_position (position_t hearth) {
     using namespace camp_parts;
-    return camp.hearth + shift (along (world_up, 0.55f * u::m));
+    return hearth + shift (along (world_up, 0.55f * u::m));
+  }
+
+  // The whole plume draws breath together under the quicker, independent
+  // folds. The same pulse reaches the faces around it.
+  static proportion_t fire_pulse (seconds_t time) {
+    const auto phase = time * (1.f * u::rad / u::s);
+    return (.78f + .11f * libm::sin (phase * 5.1f + .4f * u::rad) +
+            .07f * libm::sin (phase * 11.3f) +
+            .04f * libm::sin (phase * 23.7f + 1.3f * u::rad)) *
+           proportion[one];
   }
 
   DisplayColor fire_light_color (proportion_t burn, seconds_t time) {
@@ -1837,15 +1848,13 @@ namespace moppe::game {
     if (!std::isfinite (burn.numerical_value_in (one)) ||
         !(burn > 0.0f * proportion[one]))
       return DisplayColor (0.0f, 0.0f, 0.0f);
-    const float t =
-      std::isfinite (seconds_value (time)) ? seconds_value (time) : 0.0f;
-    const proportion_t flicker = (0.80f + 0.10f * std::sin (t * 11.3f) +
-                                  0.06f * std::sin (t * 23.7f + 1.3f) +
-                                  0.04f * std::sin (t * 5.1f + 0.4f)) *
-                                 proportion[one];
+    const auto flicker =
+      fire_pulse (std::isfinite (seconds_value (time)) ? time : seconds_t {});
     // A display colour: the renderer's light is its 2.2 power.
     return scale_display (
-      DisplayColor (1.50f, 1.04f, 0.56f),
+      mix_display ({ 1.50f, .69f, .24f },
+                   { 1.65f, 1.06f, .52f },
+                   flicker.numerical_value_in (one) * blend_weight[one]),
       std::pow (std::clamp (as_share (burn * flicker).numerical_value_in (one),
                             0.0f,
                             1.0f),
@@ -2496,6 +2505,9 @@ namespace moppe::game {
     if (burn <= 0.01f * proportion[one])
       return;
     const float clock = seconds_value (time);
+    const auto wind = WildfireSystem::wind_direction (time);
+    const auto pulse = fire_pulse (time).numerical_value_in (one);
+    const auto near = length_of (camera - hearth) < 18.f * u::m;
     const auto up_by = [] (meters_t height) {
       return shift (along (world_up, height));
     };
@@ -2540,9 +2552,9 @@ namespace moppe::game {
                   DisplayColor (1.0f, 0.40f, 0.12f),
                   0.024f * air);
 
-    // Strips of fire travel upward, with a bright core following each
-    // fold of the cooler envelope. Sample the soft texture across each
-    // strip, leaving its centreline and width free to twist as it rises.
+    dl.end ();
+    dl.set_texture (flame_texture (renderer));
+    dl.begin (render::Prim::Quads);
     const auto to_eye = position_value (eye);
     const auto side =
       std::hypot (to_eye[0], to_eye[2]) > .002f
@@ -2550,7 +2562,7 @@ namespace moppe::game {
         : east;
     const auto strength = std::pow (burn.numerical_value_in (one), .69f);
     constexpr int tongues = 13;
-    constexpr int folds = 14;
+    const int folds = near ? 14 : 5;
     for (int i = 0; i < tongues; ++i) {
       const auto phase = (1.493f * i + .37f * i * i) * u::rad;
       const auto angle = tau * i / tongues;
@@ -2560,8 +2572,8 @@ namespace moppe::game {
       const auto foot = along (compass (angle), radius);
       const auto wave = time * ((6.8f + .38f * i) * u::rad / u::s) + phase;
       const auto surge =
-        (.71f + .18f * libm::sin (wave) +
-         .11f * libm::sin (phase * 1.5f + time * 4.29f * u::rad / u::s));
+        (.48f + .29f * pulse + .15f * libm::sin (wave) +
+         .08f * libm::sin (phase * 1.5f + time * 4.29f * u::rad / u::s));
       const meters_t height = (inner ? .72f : .43f) * u::m * strength * surge;
       const meters_t spread = (inner ? .094f : .073f) * u::m * strength;
       const auto slice = [&] (int j) {
@@ -2579,68 +2591,84 @@ namespace moppe::game {
         const auto at = foot * (1.f - .54f * h) +
                         along (world_up, .078f * u::m + h * height) +
                         along (side, bend * h) +
-                        along (east, .062f * u::m * h * h);
+                        along (wind, (.24f - .15f * pulse) * u::m * h * h);
         const auto edge =
-          (1.f - smoothstep (.68f, 1.f, h)) * smoothstep (0.f, .14f, h);
+          (1.f - smoothstep (.76f, 1.f, h)) * smoothstep (0.f, .14f, h);
         struct Flame {
           displacement_t at;
           meters_t width;
           proportion_t fade;
           DisplayColor color;
         };
-        return Flame {
-          at,
-          width,
-          edge * (1.f - .77f * h * neck * neck) * burn,
-          { 1.f, .20f + .49f * (1.f - h), .024f + .09f * (1.f - h) }
-        };
+        return Flame { at,
+                       width,
+                       edge * (1.f - .77f * h * neck * neck) * burn,
+                       { 1.f, 1.f - .49f * h, .64f * (1.f - h) * (1.f - h) } };
       };
       auto bottom = slice (0);
       for (int j = 1; j <= folds; ++j) {
         const auto top = slice (j);
-        for (int pass = 0; pass < 2; ++pass) {
-          const auto put = [&] (const auto& p, int sign) {
-            dl.color (pass ? DisplayColor (1.f, .87f, .46f) : p.color,
-                      (pass ? .57f * (1.f - (1.f * j / folds)) : .53f) *
-                        p.fade);
-            dl.uv (sign > 0 ? 1 : 0, .50f);
-            dl.vertex (p.at +
-                       along (side, sign * p.width * (pass ? .39f : 1.f)));
-          };
-          put (bottom, -1);
-          put (bottom, 1);
-          put (top, 1);
-          put (top, -1);
-        }
+        const auto put = [&] (const auto& p, int sign, int row) {
+          dl.color (p.color, p.fade);
+          dl.uv (sign > 0 ? 1 : 0,
+                 .83f * row / folds - .93f * clock + .37f * i);
+          dl.vertex (p.at + along (side, sign * p.width));
+        };
+        put (bottom, -1, j - 1);
+        put (bottom, 1, j - 1);
+        put (top, 1, j);
+        put (top, -1, j);
         bottom = top;
       }
     }
+    dl.end ();
+    dl.set_texture (disc);
+    dl.begin (render::Prim::Quads);
     // Specks breaking away from the embers, swept off in the same
     // prevailing breeze as the smoke. Stagger lifetimes and launch speeds.
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; near && i < 23; ++i) {
       const auto a = hash_lane (i, 31) * tau;
       const auto age =
         clock * (.52f + .57f * hash_lane (i, 32)) + hash_lane (i, 33);
       const auto t = age - std::floor (age);
+      const auto spin = a + t * 7.7f * u::rad;
       const auto offset =
         along (compass (a), .18f * u::m) +
+        along (side, .085f * t * libm::cos (spin) * u::m) +
         along (world_up,
-               (.15f + t * (.49f + .52f * hash_lane (i, 34))) * u::m *
+               (.15f + t * (.55f + .96f * hash_lane (i, 34))) * u::m *
                  strength) +
-        along (east,
-               (.24f * t * t + .076f * t * libm::sin (a + t * 7.7f * u::rad)) *
-                 u::m);
-      const auto light = std::sin (3.141593f * t);
+        along (wind, (.46f * t * t + .076f * t * libm::sin (spin)) * u::m);
+      const auto light =
+        libm::sin (pi * t) * (.72f + .28f * libm::sin (spin * 3.f));
+      const auto drift =
+        unit_of (along (world_up, 1.f * u::m) + along (wind, t * .8f * u::m) -
+                 along (side, .65f * t * libm::sin (spin) * u::m));
       flame_sprite (dl,
                     eye,
                     position_t {} + shift (offset),
-                    world_up,
-                    (.012f + .009f * light) * u::m,
-                    .0055f * u::m,
-                    DisplayColor (1.f, .54f + .34f * light, .12f),
+                    drift,
+                    (.018f + .023f * light) * u::m,
+                    (.008f + .006f * light) * u::m,
+                    DisplayColor (1.f, .94f - .53f * t, .26f * (1.f - t)),
                     light * burn);
     }
-    // The white heart of it.
+    // Pockets among the coals brighten at different times.
+    for (int i = 0; near && i < 20; ++i) {
+      const auto a = tau * hash_lane (i, 51);
+      const auto p =
+        along (compass (a), (.13f + .16f * hash_lane (i, 50)) * u::m);
+      const auto hot =
+        .5f + .5f * libm::sin (a + time * (2.f + .23f * i) * u::rad / u::s);
+      flame_sprite (dl,
+                    eye,
+                    position_t {} + shift (p) + up_by (.081f * u::m),
+                    world_up,
+                    .038f * u::m,
+                    .056f * u::m,
+                    { 1.f, .22f + .37f * hot, .043f },
+                    hot * burn);
+    }
     for (int i = 0; i < 2; ++i)
       flame_sprite (dl,
                     eye,

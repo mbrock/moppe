@@ -15,6 +15,7 @@ namespace moppe {
     // Shared renderer-owned copy of the soft disc sprite (uploaded once per
     // renderer and released before the backend device tears down).
     const render::Texture* soft_disc_texture (render::Renderer& r);
+    const render::Texture* flame_texture (render::Renderer& r);
 
     // A renderer lends its sprite recorder to one batch at a time.
     // Submission consumes the loan. Unwinding drops unfinished geometry.
@@ -46,7 +47,8 @@ namespace moppe {
                       const position_t& camera,
                       direction_t wind,
                       proportion_t daylight,
-                      seconds_t time);
+                      seconds_t time,
+                      proportion_t fire = {});
   }
 }
 

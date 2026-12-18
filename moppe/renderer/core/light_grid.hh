@@ -75,7 +75,7 @@ namespace moppe::nhal::core {
       index += count;
     }
 
-    // Projectors first so the mist pass can skip the small lamps.
+    // Projectors and open fires first so mist skips the small lamps.
     auto row = first;
     unsigned beams = 0;
     for (bool beam : { true, false })

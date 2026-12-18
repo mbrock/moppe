@@ -178,7 +178,7 @@ namespace moppe::game {
   proportion_t fire_burn (const Camp& camp, play_time_t now);
   // The fire's light at a moment: its place, and its colour at full
   // strength, flickering.
-  position_t fire_light_position (const Camp& camp);
+  position_t fire_light_position (position_t hearth);
   DisplayColor fire_light_color (proportion_t burn, seconds_t time);
   inline constexpr meters_t fire_light_reach = 17.0f * u::m;
 

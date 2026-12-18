@@ -1212,43 +1212,26 @@ namespace moppe::game {
       if (!peer.snapshot)
         continue;
       const CompanionSnapshot& theirs = *peer.snapshot;
-      draw_player_glows (r,
-                         frame,
-                         PlayerGlowState {
-                           .owner_slot = peer.slot,
-                           .driven = driven_machine (theirs.mode),
-                           .show_bike_flames = vehicle_effects,
-                           .fleet = &theirs.fleet,
-                           .equip = &theirs.equip,
-                           .water_cannon = &peer.water_cannon,
-                           .heli_bucket = &peer.heli_bucket,
-                           .hearth_laid = theirs.hearth_laid,
-                           .hearth = theirs.hearth,
-                           .fire_burn = theirs.fire_burn,
-                         });
-    }
-  }
-
-  void Companionship::light_fire (FrameView& frame) const {
-    FrameLighting& lighting = frame.lighting;
-    const position_t camera = frame.camera.position;
-    for (const CompanionSnapshot& theirs : active) {
-      if (!theirs.hearth_laid || theirs.fire_burn <= 0.01f * proportion[one])
-        continue;
-      Camp camp;
-      camp.hearth = theirs.hearth;
-      const position_t lamp = fire_light_position (camp);
-      if (lighting.lamp_reach > 0.0f * u::m &&
-          quantity_cast<isq::displacement> (lighting.lamp_position - camera)
-              .magnitude () <=
-            quantity_cast<isq::displacement> (lamp - camera).magnitude ())
-        continue;
-      lighting.lamp_position = lamp;
-      lighting.lamp_reach = fire_light_reach;
-      lighting.lamp_color = scale_display (
-        fire_light_color (theirs.fire_burn, frame.environment.time),
-        (1.0f - 0.25f * lighting.daylight.numerical_value_in (one)) *
-          scale_factor[one]);
+      // Beyond the last visible woodsmoke, skip building a remote
+      // player's entire flame batch, even when their bike is nearby.
+      constexpr meters_t horizon = 420.f * u::m;
+      const displacement_t to_fire = theirs.hearth - frame.camera.position;
+      draw_player_glows (
+        r,
+        frame,
+        PlayerGlowState {
+          .owner_slot = peer.slot,
+          .driven = driven_machine (theirs.mode),
+          .show_bike_flames = vehicle_effects,
+          .fleet = &theirs.fleet,
+          .equip = &theirs.equip,
+          .water_cannon = &peer.water_cannon,
+          .heli_bucket = &peer.heli_bucket,
+          .hearth_laid =
+            theirs.hearth_laid && dot (to_fire, to_fire) < horizon * horizon,
+          .hearth = theirs.hearth,
+          .fire_burn = theirs.fire_burn,
+        });
     }
   }
 

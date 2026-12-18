@@ -5,6 +5,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/rail_route.hh>
+#include <moppe/game/scene_lights.hh>
 #include <moppe/game/structure_shading.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/profile.hh>
@@ -546,9 +547,9 @@ namespace moppe::game {
     }
   }
 
-  void WorldPlaces::light_beacons (FrameView& frame,
-                                   std::span<const proportion_t> burn) const {
-    FrameLighting& lighting = frame.lighting;
+  void WorldPlaces::light_beacons (const FrameView& frame,
+                                   std::span<const proportion_t> burn,
+                                   SceneLights& lights) const {
     const position_t& camera = frame.camera.position;
     for (std::size_t i = 0; i < layout.sanctuaries.size () && i < burn.size ();
          ++i) {
@@ -556,23 +557,11 @@ namespace moppe::game {
         continue;
       const position_t hearth = terrain::nearest_image (
         layout.sanctuaries[i].hearth, camera, layout.period);
-      const position_t lamp =
-        hearth + quantity_cast<isq::position_vector> (
-                   displacement (0.0f * u::m, 0.7f * u::m, 0.0f * u::m));
-      if (lighting.lamp_reach > 0.0f * u::m &&
-          world_places_far2 (lighting.lamp_position, camera) <=
-            world_places_far2 (lamp, camera))
-        continue;
-      lighting.lamp_position = lamp;
-      lighting.lamp_reach = 1.8f * fire_light_reach;
-      lighting.lamp_color = scale_display (
-        fire_light_color (burn[i], frame.environment.time),
-        1.4f * (1.0f - 0.25f * lighting.daylight.numerical_value_in (one)) *
-          scale_factor[one]);
+      lights.add_fire (frame, hearth, burn[i], 1.8f * scale_factor[one]);
     }
   }
 
-  void WorldPlaces::light_barn (FrameView& frame) const {
+  void WorldPlaces::light_farms (FrameView& frame, SceneLights& lights) const {
     FrameLighting& lighting = frame.lighting;
     const proportion_t daylight = lighting.daylight;
     const seconds_t time = frame.environment.time;
@@ -588,10 +577,25 @@ namespace moppe::game {
       if (!farm.kept || farm.ruined)
         continue;
       for (const Building& b : farm.buildings) {
-        if (b.kind != Building::Kind::barn)
-          continue;
         const position_t copy =
           terrain::nearest_image (b.at, eye, layout.period);
+        if (b.kind == Building::Kind::house &&
+            world_places_far2 (copy, eye) < near * near) {
+          // Just outside the grate, with a short reach inside the room.
+          const auto mouth = position (
+            building_frame (b).transform_point (Vec3 (.60f, 1.05f, .29f)) +
+            displacement_value (copy - b.at));
+          lights.add ({ mouth,
+                        b.forward,
+                        3.6f * u::m,
+                        fire_light_color (.52f * proportion[one], time),
+                        render::LocalLight::Shape::fire,
+                        .67f * scale_factor[one],
+                        {},
+                        false });
+        }
+        if (b.kind != Building::Kind::barn)
+          continue;
         if (world_places_far2 (copy, eye) < near * near &&
             (!nearest || world_places_far2 (copy, eye) <
                            world_places_far2 (nearest_at, eye))) {

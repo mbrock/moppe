@@ -123,13 +123,13 @@ namespace moppe::game {
                const GameLogicState& logic);
 
     // A burning beacon near the eye lights what stands round it.
-    void light_beacons (FrameView& frame,
-                        std::span<const proportion_t> burn) const;
+    void light_beacons (const FrameView& frame,
+                        std::span<const proportion_t> burn,
+                        SceneLights& lights) const;
 
-    // A barn lived in keeps its lantern lit in the dark hours; by day the
-    // light from its open doors fills it. Near the eye, it is the lamp,
-    // unless a fire is nearer.
-    void light_barn (FrameView& frame) const;
+    // Kept houses burn wood. The nearest barn has a lantern by night
+    // and the light from its open doors by day.
+    void light_farms (FrameView& frame, SceneLights& lights) const;
 
     TrailheadBaseLandscape base_landscape;
     // The barns' nest boxes (the eggs in them are the logic's m_nests).

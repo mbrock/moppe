@@ -14,8 +14,10 @@
 #include <moppe/game/sauna_performance.hh>
 #include <moppe/game/sauna_seat.hh>
 #include <moppe/game/special_vehicles_render.hh>
+#include <moppe/game/sprites.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/game/wildfire.hh>
 #include <moppe/mov/ground_contact.hh>
 
 namespace moppe::game {
@@ -476,7 +478,16 @@ namespace moppe::game {
                                       frame.lighting.daylight,
                                       frame.environment.time);
     }
-    if (player.hearth_laid) {
+    if (player.hearth_laid && player.fire_burn > .01f * proportion[one]) {
+      draw_vapour (r,
+                   Vapour::smoke,
+                   player.hearth + quantity_cast<isq::position_vector> (
+                                     displacement (Vec3 (0, .28f, 0))),
+                   frame.camera.position,
+                   WildfireSystem::wind_direction (frame.environment.time),
+                   frame.lighting.daylight,
+                   frame.environment.time,
+                   player.fire_burn);
       draw_fire (r,
                  player.hearth,
                  frame.camera.position,

@@ -8,6 +8,7 @@
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/structure_shading.hh>
 #include <moppe/game/tiled_texture.hh>
+#include <moppe/game/wildfire.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/platform/platform.hh>
@@ -2329,6 +2330,50 @@ namespace moppe::game {
             m_materials.record_farm (dl, footing[t == 0 ? 0 : 1]);
             if (!roofless)
               m_materials.record_farm (dl, meshes.walls[t]);
+            if (!roofless && b.kind == Building::Kind::house && t < 2) {
+              // Cast iron set into the front of the stone stack. The
+              // flames sit between the black backing and the grate.
+              using mesh_primitives::emit_box;
+              constexpr auto mm = .001f * u::m;
+              const DisplayColor iron { .16f, .14f, .12f };
+              dl.plain ();
+              dl.set_texture (nullptr);
+              emit_box (dl,
+                        300 * mm,
+                        760 * mm,
+                        75 * mm,
+                        900 * mm,
+                        1330 * mm,
+                        94 * mm,
+                        { .04f, .025f, .02f });
+              for (int y : { 740, 1290 })
+                emit_box (dl,
+                          255 * mm,
+                          y * mm,
+                          70 * mm,
+                          945 * mm,
+                          (y + 68) * mm,
+                          174 * mm,
+                          iron);
+              for (int x : { 285, 856 })
+                emit_box (dl,
+                          x * mm,
+                          800 * mm,
+                          70 * mm,
+                          (x + 59) * mm,
+                          1300 * mm,
+                          154 * mm,
+                          iron);
+              for (int x = 375; x < 850; x += 86)
+                emit_box (dl,
+                          x * mm,
+                          800 * mm,
+                          134 * mm,
+                          (x + 18) * mm,
+                          945 * mm,
+                          151 * mm,
+                          iron);
+            }
             dl.batch_static_materials ();
             tiers[t] = renderer.create_mesh (dl);
           }
@@ -2782,10 +2827,8 @@ namespace moppe::game {
 
       constexpr meters_t smoke_reach = 1200.0f * u::m;
       const square_meters_t smoke_reach2 = smoke_reach * smoke_reach;
-      const direction_t breeze =
-        unit_direction (normalized (Vec3 (0.84f, 0.0f, -0.54f)));
-      const direction_t cross_breeze =
-        unit_direction (normalized (Vec3 (0.54f, 0.0f, 0.84f)));
+      const direction_t breeze = WildfireSystem::wind_direction (time);
+      const direction_t cross_breeze = across_of (breeze, up);
       const DisplayColor smoke_col (
         0.28f + 0.58f * day_n, 0.31f + 0.56f * day_n, 0.37f + 0.52f * day_n);
       // Keep the column narrow at the pot. Let it break over the birches
@@ -2812,13 +2855,16 @@ namespace moppe::game {
           const auto age = raw - std::floor (raw);
           const meters_t rise = plume_height * age;
           const meters_t downwind = drift * age * age;
-          const radians_t gust = (6.283f * phase - 13.f * age) * u::rad;
-          const meters_t curl = 2.4f * u::m * age * libm::sin (gust);
+          const radians_t gust = (12.57f * phase - 23.f * age) * u::rad;
+          const auto eddy =
+            libm::sin (gust * 2.3f + .7f * libm::cos (gust) * u::rad);
+          const meters_t curl =
+            age * u::m * (2.4f * libm::sin (gust) + .82f * eddy);
           const position_t pos =
             flue + quantity_cast<isq::position_vector> (
                      along (up, rise) + along (breeze, downwind) +
                      along (cross_breeze, curl));
-          const meters_t rad = (0.55f + 4.2f * age) * u::m;
+          const meters_t rad = (.49f + age * (4.2f + eddy)) * u::m;
           const auto fade_in = smoothstep (0.0f, 0.05f, age);
           const auto fade_out = 1.0f - smoothstep (0.42f, 1.0f, age);
           const proportion_t alpha =
@@ -2830,6 +2876,41 @@ namespace moppe::game {
         }
       }
       smoke.draw ();
+      SpriteBatch flames (renderer, SpriteBatch::Kind::pane, camera);
+      auto& dl = flames.list ();
+      dl.end ();
+      dl.set_texture (flame_texture (renderer));
+      dl.begin (render::Prim::Quads);
+      for (const auto& house : m_lit_houses) {
+        const auto at = near_copy (house.origin, camera);
+        if (distance2 (at, camera) > 30.f * u::m * 30.f * u::m)
+          continue;
+        dl.push ();
+        dl.translate (offset (house.origin, at));
+        dl.mult (house.frame);
+        for (int i = 0; i < 9; ++i) {
+          const auto wave =
+            time * (6.f + .5f * i) * u::rad / u::s + i * 2.4f * u::rad;
+          const auto x = (.4f + .05f * i) * u::m;
+          const auto height = (.29f + .105f * libm::sin (wave)) * u::m;
+          const auto tip = x + .035f * u::m * libm::cos (wave);
+          const auto v = .31f * i - seconds_value (time);
+          dl.color (1.f, .82f, .35f);
+          dl.uv (0, v);
+          dl.vertex (displacement (x - .08f * u::m, .802f * u::m, .11f * u::m));
+          dl.uv (1, v);
+          dl.vertex (displacement (x + .08f * u::m, .802f * u::m, .11f * u::m));
+          dl.color (1.f, .35f, .02f, 0.f);
+          dl.uv (1, v + .6f);
+          dl.vertex (displacement (
+            tip + .026f * u::m, .802f * u::m + height, .11f * u::m));
+          dl.uv (0, v + .6f);
+          dl.vertex (displacement (
+            tip - .026f * u::m, .802f * u::m + height, .11f * u::m));
+        }
+        dl.pop ();
+      }
+      flames.draw ();
     }
 
     const proportion_t dusk =

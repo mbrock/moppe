@@ -255,12 +255,15 @@ namespace moppe::game {
             DisplayColor (1.f, .696f, .35f),
             .122f * scale_factor[one]);
     if (flame > .005f) {
-      source (at::firebox + displacement (0 * mm, 80 * mm, 155 * mm),
-              unit_direction (normalized (
-                direction_value (site.forward - .60f * side - .27f * up))),
-              2.45f * u::m,
-              DisplayColor (1.f, .64f, .34f),
-              .208f * flame * scale_factor[one]);
+      lights.add (
+        { site.world (at::firebox + displacement (0 * mm, 80 * mm, 155 * mm)),
+          site.forward,
+          2.45f * u::m,
+          { 1.f, .64f, .31f },
+          render::LocalLight::Shape::fire,
+          .62f * flame * scale_factor[one],
+          {},
+          false });
       source (at::stones + displacement (-120 * mm, 220 * mm, 0 * mm),
               -side,
               2.9f * u::m,

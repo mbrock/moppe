@@ -181,6 +181,11 @@
     '((grade :vec4)                ; exposure bias, 1 when the drawable is
                                    ; 8-bit, seconds, bloom strength
       (sun-glare :vec4)            ; the sun's uv, its visibility, aspect
+      (heat :vec4                  ; nearest hot column relative to the eye
+       :components ((:x :quantity :distance :unit :metre)
+                    (:y :quantity :distance :unit :metre)
+                    (:z :quantity :distance :unit :metre)
+                    (:w :quantity :proportion :unit :one)))
       (cutaway :vec4               ; eye-relative centre XZ, fade, open door
        :components ((:x :quantity :distance :unit :metre)
                     (:y :quantity :distance :unit :metre)
@@ -650,6 +655,18 @@
              (+ sum (/ (* fade fade (beam-profile delta axis))
                        (+ 1.0 (* 0.03 d2) (* 0.012 t-ray))))))))))
 
+;;; Integrate a soft sphere around a flame without marching. Along a ray
+;;; the density is separable: a Gaussian across it and a smooth CDF along
+;;; it. Stop at the first surface, including when the eye is inside.
+(define-shader-function fire-air (origin ray limit reach)
+  (let* ((t0 (* -1.0 (dot origin ray)))
+         (off (+ origin (* ray t0)))
+         (radius (min 0.78 (* 0.15 reach)))
+         (span (* 1.8 radius)))
+    (* radius (exp (/ (* -1.4 (dot off off)) (* radius radius)))
+       (- (smoothstep (- t0 span) (+ t0 span) limit)
+          (smoothstep (- t0 span) (+ t0 span) 0.0)))))
+
 ;;; Sun shafts: march each view ray through the sun's shadow map and gather
 ;;; forward-scattered sunlight over its lit spans, stopping at the first
 ;;; surface; a Henyey-Greenstein lobe keeps the beams about the sun.  A
@@ -692,10 +709,14 @@
              (let* ((base (+ (uint (* side side)) (* k (uint 3))))
                     (source (buffer-element light-data base))
                     (axis (buffer-element light-data (+ base (uint 1))))
-                    (rgb (buffer-element light-data (+ base (uint 2)))))
+                    (rgb (buffer-element light-data (+ base (uint 2))))
+                    (origin (- cam-rel (swizzle source :xyz)))
+                    (reach (swizzle source :w))
+                    (fire (< (swizzle axis :w) 0.0)))
                (+ fog (* (swizzle rgb :xyz)
-                         (beam-air (- cam-rel (swizzle source :xyz)) ray limit
-                                   axis (swizzle source :w) jitter))))))
+                         (+ (only-where fire 0.0 (fire-air origin ray limit reach))
+                            (only-where (> (swizzle axis :w) 0.0) 0.0
+                              (beam-air origin ray limit axis reach jitter))))))))
          (steps (swizzle (representation shafts) :z))
          (dt (/ (swizzle shafts :x) (assume-quantity steps :unit :one)))
          (sigma (swizzle shafts :y))
@@ -1267,6 +1288,31 @@
                          (sample-level image linear-clamp (- uv b) 0.0))))
      (mix sharp (* 0.25 (swizzle neighbours :rgb)) (* 0.72 outside))))
 
+;;; Refract only the background behind hot air. Two rising ripples
+;;; displace the existing colour lookup by about a pixel at arm's length.
+(define-shader-abstraction heat-haze ()
+  `(let* ((p (swizzle (representation heat) :xyz))
+          (f (swizzle view-forward :xyz))
+          (d (dot p f))
+          (ray (+ f (* (swizzle view-right :xyz) (- (* 2.0 (swizzle uv :x)) 1.0))
+                    (* (swizzle view-up :xyz) (- 1.0 (* 2.0 (swizzle uv :y))))))
+          (q (* (- (* d ray) p) (vec3 3.4 1.9 3.4)))
+          (r2 (dot q q)))
+     (only-where (< r2 1.0) uv
+       (let* ((size (swizzle temporal :xy))
+              (at (floor (* size (+ uv (* (swizzle temporal :zw) (vec2 0.5 -0.5))))))
+              (tex (uvec2 (clamp at (vec2 0.0 0.0) (- size (vec2 1.0 1.0)))))
+              (z (swizzle (texel-load scene-depth tex) :x))
+              (depth (representation (view-depth z (swizzle cut-basis :z)
+                                                    (swizzle cut-basis :w))))
+              (y (swizzle q :y)) (clock (swizzle grade :z))
+              (wave (sin (+ (* 11.0 y) (* -8.0 clock)
+                            (* 2.0 (sin (- (dot q (vec3 5.0 8.0 4.0)) (* 13.0 clock)))))))
+              (amount (* (swizzle (representation heat) :w) (- 1.0 r2)
+                         (smoothstep d (+ d 0.3) depth)
+                         (- 1.0 (smoothstep 2.0 9.0 d)))))
+         (+ uv (vec2 (* 0.0011 wave amount) 0.0))))))
+
 ;;; Present: snow-aware adapted HDR exposure, soft HDR bloom, AgX filmic
 ;;; tonemapping, crisp Nordic cool-shadow / clean-white-highlight punch,
 ;;; vibrance, subtle animated grain, and light vignette.
@@ -1282,7 +1328,8 @@
                  (scene-depth :depth-texture-2d :binding 2)
                  (linear-clamp :sampler :binding 0)))
   (let* ((adapted (* (buffer-element exposure (uint 0)) (swizzle grade :x)))
-         (sharp (swizzle (sample image linear-clamp uv) :rgb))
+         (bent (only-where (> (swizzle (representation heat) :w) 0.0) uv (heat-haze)))
+         (sharp (swizzle (sample image linear-clamp bent) :rgb))
          (amount (clamp (representation (swizzle cutaway :z)) 0.0 1.0))
          (outside (only-where (> amount 0.0) 0.0 (* amount (outside-room))))
          (lit (only-where (> outside 0.0) sharp (soften-exterior)))

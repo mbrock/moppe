@@ -15,7 +15,7 @@
       "typed": 301,
       "raw_float": 5,
       "raw_vector": 0,
-      "escapes": 122
+      "escapes": 121
     },
     "Developer tools & site": {
       "share": 73.2,
@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 97.9,
       "files": 183,
-      "typed": 7823,
+      "typed": 7835,
       "raw_float": 59,
       "raw_vector": 109,
-      "escapes": 3826
+      "escapes": 3828
     },
     "HUD & map": {
       "share": 91.8,
@@ -58,12 +58,12 @@
       "escapes": 637
     },
     "NHAL renderer": {
-      "share": 64.1,
+      "share": 64.2,
       "files": 44,
-      "typed": 494,
+      "typed": 496,
       "raw_float": 248,
       "raw_vector": 29,
-      "escapes": 274
+      "escapes": 275
     },
     "Other game code": {
       "share": null,
@@ -76,10 +76,10 @@
     "Places & camp": {
       "share": 98.5,
       "files": 14,
-      "typed": 1740,
-      "raw_float": 18,
+      "typed": 1755,
+      "raw_float": 17,
       "raw_vector": 9,
-      "escapes": 727
+      "escapes": 729
     },
     "Platform game interface": {
       "share": 93.9,
@@ -92,7 +92,7 @@
     "Renderer & render glue": {
       "share": 92.1,
       "files": 110,
-      "typed": 4410,
+      "typed": 4411,
       "raw_float": 254,
       "raw_vector": 125,
       "escapes": 2289
@@ -127,7 +127,7 @@
       "typed": 2307,
       "raw_float": 905,
       "raw_vector": 254,
-      "escapes": 2371
+      "escapes": 2372
     },
     "Vehicles & on-foot body": {
       "share": 91.2,

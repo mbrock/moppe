@@ -815,6 +815,20 @@ MOPPE_TEST (
     1e-6f);
 }
 
+MOPPE_TEST (nearby_fires_share_the_grid_without_vehicle_lenses) {
+  game::FrameView frame;
+  game::SceneLights sources;
+  sources.reset (0);
+  for (int x : { -2, 4, 500 })
+    sources.add_fire (frame, position (Vec3 (x, 0, 0)), 1.f * proportion[one]);
+  sources.add_fire (frame, position_t {}, proportion_t {});
+  MOPPE_CHECK (sources.view ().size () == 2);
+  for (const auto& light : sources.view ()) {
+    MOPPE_CHECK (light.shape == render::LocalLight::Shape::fire);
+    MOPPE_CHECK (!light.lens);
+  }
+}
+
 MOPPE_TEST (lamp_glow_stays_on_the_lens_as_the_camera_orbits) {
   struct LensCheck : test::RecordingRenderer {
     int peak = 0;

@@ -4,6 +4,7 @@
 #include <moppe/game/sauna_room.hh>
 #include <moppe/game/sauna_site.hh>
 #include <moppe/game/sprites.hh>
+#include <moppe/game/wildfire.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/draw.hh>
 
@@ -258,7 +259,10 @@ namespace moppe::game {
               power);
       }
 
-      void fire (proportion_t glow, seconds_t burning, meters_t slide) const {
+      void fire (proportion_t glow,
+                 seconds_t burning,
+                 meters_t slide,
+                 render::Renderer& renderer) const {
         constexpr auto mm = .001f * u::m;
         const auto now = frame.environment.time;
         const auto fuel = heat.flame.numerical_value_in (one);
@@ -343,6 +347,9 @@ namespace moppe::game {
         }
         // Each strand carries an upward disturbance. It bends inwards as
         // the flames draw together and the outer rim burns off.
+        dl.end ();
+        dl.set_texture (flame_texture (renderer));
+        dl.begin (render::Prim::Quads);
         const auto logs = heat.logs ();
         for (int i = 0; i < 11; ++i) {
           const auto seed = (i * 2.39996f + hash_lane (i, 21)) * u::rad;
@@ -389,24 +396,22 @@ namespace moppe::game {
               intensity * caught.numerical_value_in (one) *
                 (1.f - .63f * pinch * v) * smoothstep (0, .15f, v) *
                 (1.f - smoothstep (.70f, 1.f, v)),
-              { 1.f, .23f + .45f * (1.f - v), .047f }
+              { 1.f, .97f - .47f * v, .48f * (1.f - v) }
             };
           };
           auto a = slice (0);
           for (int row = 1; row <= 12; ++row) {
             const auto b = slice (row);
-            for (bool inner : { false, true }) {
-              const auto put = [&] (const Slice& s, int side) {
-                dl.color (inner ? DisplayColor { 1, .85f, .42f } : s.color,
-                          s.opacity * (inner ? .78f : .81f));
-                dl.uv (side > 0 ? 1 : 0, .5f);
-                dl.vertex (s.p + s.edge * (side * (inner ? .38f : 1.f)));
-              };
-              put (a, -1);
-              put (a, 1);
-              put (b, 1);
-              put (b, -1);
-            }
+            const auto put = [&] (const Slice& s, int side, int j) {
+              dl.color (s.color, s.opacity);
+              dl.uv (side > 0 ? 1 : 0,
+                     j / 18.f - seconds_value (now) + .31f * i);
+              dl.vertex (s.p + s.edge * side);
+            };
+            put (a, -1, row - 1);
+            put (a, 1, row - 1);
+            put (b, 1, row);
+            put (b, -1, row);
             a = b;
           }
         }
@@ -564,7 +569,7 @@ namespace moppe::game {
           std::max (heat.flame, .21f * heat.embers) *
           (1.f -
            band (90.f * u::m, 110.f * u::m, distance).numerical_value_in (one));
-        const auto wind = unit_direction (normalized (Vec3 (.9f, 0, .4f)));
+        const auto wind = WildfireSystem::wind_direction (now);
         for (int i = 0; i < 35; ++i) {
           const auto age = scalar_value (now / (6.6f * u::s)) + i / 35.f;
           const auto a = age - std::floor (age);
@@ -665,7 +670,8 @@ namespace moppe::game {
         effects.fire (
           glow,
           age,
-          motion.vent.value_or (heat.draft_open ? .019f * u::m : meters_t {}));
+          motion.vent.value_or (heat.draft_open ? .019f * u::m : meters_t {}),
+          renderer);
       }
       dl.end ();
     }

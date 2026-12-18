@@ -531,16 +531,6 @@ namespace moppe::game {
     lighting.daylight = sky.daylight;
     result.at = logic.m_total_time;
     const auto time = value_cast<float> (result.at - play_began);
-    // The campfire lights what stands round it, most of all at night.
-    if (const proportion_t burn = fire_burn (logic.m_camp, logic.m_total_time);
-        burn > 0.01f * proportion[one]) {
-      lighting.lamp_position = fire_light_position (logic.m_camp);
-      lighting.lamp_reach = fire_light_reach;
-      lighting.lamp_color =
-        scale_display (fire_light_color (burn, time),
-                       (1.0f - 0.25f * sky.daylight.numerical_value_in (one)) *
-                         scale_factor[one]);
-    }
     lighting.sun_height = sky.sun_height;
     lighting.cloudiness = logic.m_cloudiness;
     lighting.sun_visibility = logic.m_flare;

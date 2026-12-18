@@ -128,10 +128,15 @@ namespace moppe {
       if (on_moon) {
         m_lunar_realm.ensure_meshes (r, m_heads_up.hud.font ());
       } else {
-        m_company.light_fire (frame);
-        m_places.light_beacons (frame, logic ().m_beacon_burn);
-        m_places.light_barn (frame);
         m_scene_lights.reset (m_places.bus.buses ());
+        const auto& camp = logic ().m_camp;
+        m_scene_lights.add_fire (
+          frame, camp.hearth, fire_burn (camp, logic ().m_total_time));
+        for (const auto& peer : m_company.snapshots ())
+          if (peer.hearth_laid)
+            m_scene_lights.add_fire (frame, peer.hearth, peer.fire_burn);
+        m_places.light_beacons (frame, logic ().m_beacon_burn, m_scene_lights);
+        m_places.light_farms (frame, m_scene_lights);
         m_places.light_sauna (frame, logic ().m_sauna, m_scene_lights);
         frame.fires =
           m_wildfire.active_clusters (places_period (), m_fire_survey);
@@ -282,7 +287,6 @@ namespace moppe {
           z = std::max (z, depth (m_point.subject));
         params.sight_depth = std::max (meters_t {}, z - .18f * u::m);
         // Lift the focused object a little in low light.
-        // Leave an existing campfire's local light alone.
         if (m_point.focusing > seconds_t {} &&
             params.lamp_reach <= meters_t {}) {
           const auto strength =

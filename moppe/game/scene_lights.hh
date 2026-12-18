@@ -35,6 +35,10 @@ namespace moppe::game {
     void add (const render::LocalLight& lamp) {
       m_sources.push_back (lamp);
     }
+    void add_fire (const FrameView& frame,
+                   position_t hearth,
+                   proportion_t burn,
+                   scale_factor_t size = 1.f * scale_factor[one]);
     void add_traffic (const FrameView& frame,
                       const GameSession& session,
                       std::span<const CompanionSnapshot> peers,

@@ -378,9 +378,13 @@ build, test, and change the code; read this when working on a feature.
   the hem and lies back. Getting up reverses this, even midway through
   settling in. The fabric, pillow and hiker share the same swing.
   `T` lights a fire a step ahead on dry, fairly level
-  ground, and `T` near it puts it out; it throws sparks and smoke and
-  lights what stands round it (the renderer's one point light,
-  `FrameParams::lamp_*`). The camp is `GameLogicState::m_camp`.
+  ground, and `T` near it puts it out. Sparks and woodsmoke follow the
+  breeze. Each nearby fire lights the ground and mist through the same
+  grid as vehicle lights. Heat ripples above the nearest fire. For a
+  close view try `MOPPE_WALK_CAMERA=eyes MOPPE_WEATHER=mist tools/record
+  OUT.mp4 --clock 22 --start 2.6 --seconds 3 --control 'wait .2' 'tap T'
+  'look 0 192' 'wait 9' -- --world-size 10`.
+  The camp is `GameLogicState::m_camp`.
   Seated by a campsite's hot fire, press `T` with a canteen of raw
   water and the pan off the fire to pour it on the stones. Wait for
   the sitter to settle and the fire to burn strongly. Steam, sound
@@ -1423,14 +1427,15 @@ build, test, and change the code; read this when working on a feature.
   homestead`; 13 in the default world). The barn (12 by 8 m, Falu red)
   opens by a pair of doors up a stone ramp onto a board floor under a
   hay loft, its walls limewashed over a tarred skirting, its floor laid
-  in planks, lit by day from its doors (`light_barn` in game_places.cc) and
+  in planks, lit by day from its doors (`light_farms` in world_places.cc) and
   furnished (`barn_things` in farm.py: hay racks, the horses' tack,
   tools by the door, a wheelbarrow, a feed bin, a milking stool and
   pails, a horseshoe over the door, a cat asleep on the sacks); it
   can be walked into, the camera keeping inside; round
   it the yard's grass is trodden short (`UndergrowthParams::yard_*`). The farmhouse can be walked into:
   its door stands open over a step, and inside, under a ceiling, are a
-  board floor, a table and bench, a bed, and the chimney stack; the
+  board floor, a table and bench, a bed, and the chimney stack with a
+  fire behind an iron grate in a kept house. The
   following camera keeps inside its walls (`ChaseCamera::confine`), and
   no grass grows under the floor of the house nearest the camera
   (`UndergrowthParams::bare_*`). `MOPPE_WALK=house` walks in through

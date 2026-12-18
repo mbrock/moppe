@@ -209,10 +209,6 @@ namespace moppe::game {
                      const FrameView& frame,
                      bool vehicle_effects) const;
 
-    // The renderer has one lamp. With multiple fires burning it is the
-    // one nearer the eye.
-    void light_fire (FrameView& frame) const;
-
     void add_readings (HudState& state, const GameSession& session) const;
 
     // Tells this player what became of companions, on the HUD and the log.

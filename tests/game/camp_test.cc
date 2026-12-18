@@ -410,7 +410,7 @@ MOPPE_TEST (the_fire_catches_burns_and_dies) {
                fire_burn (camp, play_time (13.0)).numerical_value_in (one));
   MOPPE_CHECK_NEAR (
     fire_burn (camp, play_time (20.0)).numerical_value_in (one), 1.0f, 1e-5f);
-  MOPPE_CHECK (position_value (fire_light_position (camp))[1] > 2.2f);
+  MOPPE_CHECK (position_value (fire_light_position (camp.hearth))[1] > 2.2f);
   // Its light is warm and never still.
   const DisplayColor light =
     fire_light_color (1.0f * proportion[one], 3.0f * u::s);

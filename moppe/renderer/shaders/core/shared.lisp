@@ -39,7 +39,7 @@
       (sky-pole :vec4)             ; the celestial pole
       (lamp :vec4)                 ; a fire's place; w: its reach, metres
       (lamp-color :vec4)           ; its colour at full strength
-      (light-grid :vec4)           ; cells, cells/m, projector count, wetness
+      (light-grid :vec4)           ; cells, cells/m, air light count, wetness
       (world-gi :vec4)             ; inv period xz; have gi; have closure
       ;; Where the clouds' shadow grid lies: the x and z of its corner on
       ;; the cloud base, metres; its cells per metre; and how much of the
@@ -348,7 +348,8 @@
          (spill (smoothstep -0.36 0.56 (dot outward (swizzle axis :xyz))))
          (power (if (> (swizzle axis :w) 0.5)
                     (/ (* 6.0 (beam-profile delta axis)) (+ 1.0 (* 0.006 d2)))
-                    (/ (* 3.0 spill) (+ 1.0 (* 0.65 d2)))))
+                    (/ (if (< (swizzle axis :w) 0.0) 1.0 (* 3.0 spill))
+                       (+ 1.0 (* 0.65 d2)))))
          (cosine (dot normal outward))
          (bounce (- outward (* normal (* 2.0 cosine))))
          (sheen (* wet 1.7 (expt (max 0.0 (dot view bounce)) 32.0))))

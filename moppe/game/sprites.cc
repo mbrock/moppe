@@ -54,6 +54,46 @@ namespace moppe {
       constexpr int near_sections = 38;
     }
 
+    // A single ribbon carries both the straw-coloured core and its thin
+    // copper rim. Flow along V; the periodic tile costs one texture tap.
+    const render::Texture* flame_texture (render::Renderer& r) {
+      static constexpr int key = 0;
+      return r.cached_texture (&key, [] (render::Renderer& renderer) {
+        constexpr int n = 128;
+        std::vector<std::uint8_t> pixels (n * n * 4);
+        for (int j = 0; j < n; ++j)
+          for (int i = 0; i < n; ++i) {
+            const auto u = (i + .5f) / n;
+            const auto v = (j + .5f) / n;
+            const auto noise = [=] (int frequency, int seed) {
+              return periodic_noise (u * proportion[one],
+                                     v * proportion[one],
+                                     frequency,
+                                     seed)
+                       .numerical_value_in (one) -
+                     .5f;
+            };
+            const auto fold = .62f * noise (4, 37) + .26f * noise (9, 51) +
+                              .11f * noise (19, 82);
+            const auto x = std::abs (2.f * u - 1.f);
+            const auto heat = 1.f - x + fold;
+            const auto core = smoothstep (.52f, 1.08f, heat);
+            auto* rgba = pixels.data () + 4 * (j * n + i);
+            rgba[0] = 255;
+            rgba[1] = std::uint8_t (83 + 172 * core);
+            rgba[2] = std::uint8_t (18 + 237 * core * core);
+            rgba[3] = std::uint8_t (255 * smoothstep (.16f, .83f, heat) *
+                                    (1.f - smoothstep (.74f, .98f, x)));
+          }
+        render::TextureDesc desc;
+        desc.width = desc.height = n;
+        desc.format = render::TextureFormat::RGBA8;
+        desc.filter = render::TextureFilter::Linear;
+        desc.wrap = render::TextureWrap::Repeat;
+        return renderer.create_texture (desc, pixels.data ());
+      });
+    }
+
     struct SpriteBatch::Recorder {
       render::DrawList list;
       bool busy = false;
@@ -116,7 +156,8 @@ namespace moppe {
                       const position_t& camera,
                       direction_t wind,
                       proportion_t daylight,
-                      seconds_t time) {
+                      seconds_t time,
+                      proportion_t fire) {
       const auto steam = kind == Vapour::steam;
       if (steam && (time < seconds_t {} || time > 4.9f * u::s))
         return;
@@ -147,7 +188,8 @@ namespace moppe {
       // out. A common drift keeps the strands together at the base.
       const auto life = (steam ? 2.45f : 5.2f) * u::s;
       const auto clear = smoothstep (.22f, 1.15f, meters_value (distance));
-      const int strands = steam ? steam_strands : 4;
+      const bool lit = fire > proportion_t {};
+      const int strands = steam ? steam_strands : (lit ? 3 : 4);
       const int sections = distance > 50.f * u::m ? 14 : near_sections;
       for (int i = 0; i < strands; ++i) {
         const auto phase = hash_lane (i, 801) * PI2 * u::rad;
@@ -158,6 +200,7 @@ namespace moppe {
           displacement_t at;
           meters_t radius;
           proportion_t alpha;
+          DisplayColor colour;
         };
         const auto slice = [&] (int j) {
           const auto t = static_cast<float> (j) / sections;
@@ -199,10 +242,19 @@ namespace moppe {
                                (1.f - smoothstep (.08f, .99f, t)) *
                                (.44f + .56f * soft);
           const auto alpha = (steam ? .136f : .043f) * jet * density;
-          return Slice { at, width, alpha * proportion[one] };
+          if (!lit)
+            return Slice { at, width, alpha * proportion[one], tint };
+          // Fresh smoke catches the fire, then cools into blue air.
+          const auto warm = 1.f - smoothstep (.03f, .30f, t);
+          return Slice {
+            at,
+            width * 1.5f,
+            fire * (alpha * 2.3f),
+            mix_display (tint, { 1.f, .53f, .21f }, warm * blend_weight[one])
+          };
         };
         const auto edge = [&] (const Slice& s, int sign) {
-          dl.color (tint, s.alpha);
+          dl.color (s.colour, s.alpha);
           dl.uv (sign > 0 ? 1 : 0, .5f);
           dl.vertex (s.at + along (side, sign * s.radius));
         };

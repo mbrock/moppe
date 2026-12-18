@@ -4,6 +4,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/bus_model.hh>
 #include <moppe/game/caddy_model.hh>
+#include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/garbage_truck_model.hh>
@@ -249,6 +250,29 @@ namespace moppe::game {
     constexpr auto sauna_sources = 12;
     m_sources.clear ();
     m_sources.reserve (sauna_sources + drivers * 2 * 5);
+  }
+
+  void SceneLights::add_fire (const FrameView& frame,
+                              position_t hearth,
+                              proportion_t burn,
+                              scale_factor_t size) {
+    if (burn <= .01f * proportion[one])
+      return;
+    const meters_t reach (fire_light_reach * size);
+    const auto distance = (frame.camera.position - hearth).magnitude ();
+    if (distance >= 3.f * reach)
+      return;
+    const auto fade =
+      1.f - smoothstep (2.f, 3.f, scalar_value (distance / reach));
+    const auto day = frame.lighting.daylight.numerical_value_in (one);
+    add ({ fire_light_position (hearth),
+           unit_direction (Vec3 (0, 1, 0)),
+           reach,
+           fire_light_color (burn, frame.environment.time),
+           render::LocalLight::Shape::fire,
+           size * (1.35f - .88f * day) * fade,
+           {},
+           false });
   }
 
   void SceneLights::add_traffic (const FrameView& frame,
