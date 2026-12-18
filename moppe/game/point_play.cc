@@ -1661,9 +1661,31 @@ namespace moppe::game {
             limit);
         }
       } else if (p.idle > hold && !foot &&
-                 s.subject_speed_kmh () > 3.f * u::km / u::h)
-        pan = -(yaw_between (*s.orbit, heading) + vista.yaw) *
-              smoothing_alpha (1.6f / u::s, dt).numerical_value_in (one);
+                 s.subject_speed_kmh () > 3.f * u::km / u::h &&
+                 !(p.braking &&
+                   p.mode == Doing::driving (Machine::fire_truck))) {
+        auto aim = yaw_between (*s.orbit, heading) + vista.yaw;
+        // A pump stop faces down the road, with the fire off to one side.
+        // Leave the flames in view when the driver reaches the verge.
+        if (p.mode == Doing::driving (Machine::fire_truck) && p.road &&
+            p.road->route && p.lead && p.lead->end < 22.f * u::m) {
+          const auto period = places_period ();
+          const auto pin =
+            terrain::nearest_image (p.road->route->place, plan (here), period);
+          for (const auto& tree : m_wildfire.trees ()) {
+            const auto root =
+              terrain::nearest_image (plan (tree.root), pin, period);
+            if (tree.intensity > .02f * proportion[one] &&
+                length (root - pin) < 15.f * u::m &&
+                length (pin - plan (here)) > 2.f * u::m) {
+              aim = yaw_between (
+                *s.orbit, direction_of (at_height (pin, y_of (here)) - here));
+              break;
+            }
+          }
+        }
+        pan = -aim * smoothing_alpha (1.6f / u::s, dt).numerical_value_in (one);
+      }
       *s.orbit =
         unit_direction (normalized (yawed (direction_value (*s.orbit), -pan)));
       // A loaded wheelbarrow steers around its wheel. Keep the last

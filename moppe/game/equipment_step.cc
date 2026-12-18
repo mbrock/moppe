@@ -205,6 +205,50 @@ namespace moppe::game {
         inclination_t target_pitch =
           (0.14f - 0.65f * state.m_look_pitch.numerical_value_in (u::rad)) *
           inclination[u::rad];
+        // A dragged point camera rotates the orbit instead of look_yaw.
+        // On a slow approach, correct the arc for a burning trunk in the
+        // player's sightline. Water still has to clear the bank and hit.
+        if (session.orbit && !truck_demo && truck_equip.spraying) {
+          const auto& truck = session.fire_truck ();
+          target_yaw = -yaw_between (truck.forward (), *session.orbit);
+          const auto tip = fire_truck_nozzle_pose (truck_pose, truck_equip);
+          float best = .94f;
+          for (const auto& tree : systems.wildfire.trees ()) {
+            if (tree.intensity <= .02f * proportion[one] ||
+                session.subject_speed_kmh () > 8.f * u::km / u::h)
+              continue;
+            const auto root = terrain::nearest_image (
+              tree.root, truck.position (), ground.period ());
+            const auto line = root - truck.position ();
+            const auto range = libm::hypot (x_of (line), z_of (line));
+            if (range < 3.f * u::m || range > 50.f * u::m)
+              continue;
+            const auto flat = at_height (plan (root), y_of (truck.position ()));
+            const auto alignment =
+              dot (direction_value (*session.orbit),
+                   direction_value (direction_of (flat - truck.position ())));
+            if (alignment <= best)
+              continue;
+            best = alignment;
+            const seconds_t flight = range / (32.f * (u::m / u::s));
+            const auto lift =
+              2.5f * u::m + .5f * standard_gravity * flight * flight;
+            const auto to =
+              quantity_cast<isq::displacement> (root - tip.origin) +
+              displacement (meters_t {}, lift, meters_t {});
+            const auto project = [&] (direction_t axis) {
+              return dot (displacement_value (to), direction_value (axis)) *
+                     u::m;
+            };
+            const auto forward = project (truck.forward ());
+            const auto side = project (truck.left ());
+            target_yaw = -libm::atan2 (side, forward);
+            target_pitch =
+              radians_value (libm::atan2 (project (truck.up ()),
+                                          libm::hypot (side, forward))) *
+              inclination[u::rad];
+          }
+        }
         if (truck_demo) {
           target_yaw = 0.0f * u::rad;
           target_pitch = 0.16f * inclination[u::rad];

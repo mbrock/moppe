@@ -379,11 +379,15 @@ namespace moppe::game {
         m_prompts.unkeyed = m_prompts.keyed;
         state.prompt_key = std::nullopt;
       } else if (w.fire_truck && w.fire_truck->spraying) {
-        m_prompts.keyed = "Spraying water cannon (aim with mouse)";
+        m_prompts.keyed = w.session.orbit
+                            ? "Spraying water cannon (drag to aim)"
+                            : "Spraying water cannon (aim with mouse)";
         m_prompts.unkeyed = m_prompts.keyed;
         state.prompt_key = std::nullopt;
       } else {
-        m_prompts.keyed = "Hold for water cannon  (R: lights)";
+        m_prompts.keyed = w.session.orbit
+                            ? "Hold for water cannon  (drag to aim, R: lights)"
+                            : "Hold for water cannon  (R: lights)";
         m_prompts.unkeyed = "Water cannon";
         state.prompt_key = Button::use;
       }
@@ -1289,19 +1293,23 @@ namespace moppe::game {
           nearest = distance;
         }
       }
-      if (fire)
+      if (fire) {
+        const auto lift =
+          in_truck ? std::clamp (.11f * nearest, 4.f * u::m, 14.f * u::m)
+                   : 14.f * u::m;
         add_waymark (state,
                      frame,
                      width,
                      height,
                      "forest fire",
                      HudState::Waymark::Wildfire,
-                     *fire + quantity_cast<isq::position_vector> (displacement (
-                               0.0f * u::m, 14.0f * u::m, 0.0f * u::m)),
-                     35.0f * u::m,
-                     80.0f * u::m,
+                     *fire + quantity_cast<isq::position_vector> (
+                               displacement (0.0f * u::m, lift, 0.0f * u::m)),
+                     (in_truck ? 6.f : 35.f) * u::m,
+                     (in_truck ? 16.f : 80.f) * u::m,
                      DisplayColor (1.0f, 0.48f, 0.14f),
                      reach);
+      }
     }
     if (w.terminal && w.terminal->track ().active) {
       const RadarTrack& tr = w.terminal->track ();

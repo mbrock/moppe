@@ -2,6 +2,7 @@
 
 #include <moppe/game/affordances.hh>
 #include <moppe/game/directions.hh>
+#include <moppe/game/equipment_step.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/fire_hose.hh>
 #include <moppe/game/fire_truck_render.hh>
@@ -200,6 +201,45 @@ MOPPE_TEST (
   MOPPE_CHECK (saw_steam);
   MOPPE_CHECK (fire.active_count () == 0);
   MOPPE_CHECK (fire.extinguished_total () >= 2);
+}
+
+MOPPE_TEST (fire_truck_camera_can_spray_across_the_verge) {
+  DryForestFixture fix;
+  const auto ground = fix.ground ();
+  GameSession session (fix.params, fix.generated.surface ());
+  session.fire_truck ().place (position (Vec3 (100, 80.5f, 100)),
+                               unit_direction (Vec3 (1, 0, 0)));
+  session.set_mode (Doing::driving (Machine::fire_truck));
+  WildfireSystem fire;
+  WaterCannon water;
+  FireHose hose;
+  HeliBucket bucket;
+  EquipmentSystems systems { fire, water, hose, bucket };
+  MOPPE_CHECK (
+    fire.ignite_near (
+      ground, fix.trunks, position (Vec3 (100, 80, 124)), 4.f * u::m, 1) == 1);
+
+  const auto spray = [&] (int frames, bool held) {
+    constexpr auto dt = 1.f * u::s / 60.f;
+    for (int i = 0; i < frames; ++i) {
+      session.logic ().m_total_time += dt;
+      step_vehicle_equipment (
+        session, { .use_held = held }, false, dt, ground, fix.trunks, systems);
+    }
+  };
+  // No auto-aim at a fire behind the player. A drag across the parked
+  // truck then turns the nozzle without turning the wheels.
+  session.orbit = unit_direction (Vec3 (0, 0, -1));
+  spray (120, true);
+  const auto& nozzle = session.logic ().m_equip.fire_truck;
+  MOPPE_CHECK (fire.active_count () == 1);
+  MOPPE_CHECK_NEAR (radians_value (nozzle.cannon_yaw), -1.571f, .01f);
+  session.orbit = unit_direction (Vec3 (0, 0, 1));
+  spray (300, true);
+  MOPPE_CHECK (fire.active_count () == 0);
+  MOPPE_CHECK_NEAR (radians_value (nozzle.cannon_yaw), 1.571f, .01f);
+  spray (1, false);
+  MOPPE_CHECK (!nozzle.spraying);
 }
 
 MOPPE_TEST (fire_hose_unspools_and_rests_on_terrain) {
