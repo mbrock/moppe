@@ -446,6 +446,47 @@ namespace moppe::garden {
       MOPPE_CHECK (tree.lit (query, vertical, { .foliage = false }));
     }
 
+    MOPPE_TEST (garden_new_box_and_light_study_share_one_level_surface) {
+      auto s = fixture ();
+      auto& grid = s.ground.front ();
+      for (int j = 0; j < grid.height; ++j)
+        for (int i = 0; i < grid.width; ++i)
+          grid.samples[j * grid.width + i] = .13f * (i - 128);
+      auto bed = Plant::make (Kind::bed, plan_position (0, 0));
+      bed.angle = 12.f * u::deg;
+      const auto fill = soil_fill (s, bed);
+      MOPPE_CHECK (fill.shallowest < .2f * m && fill.deepest > .45f * m);
+      MOPPE_CHECK_NEAR (
+        scalar_value (fill.volume / (bed.soil_area () * bed.height)),
+        1.f,
+        .0001f);
+      auto low = bed;
+      low.height = .1f * m;
+      MOPPE_CHECK (soil_fill (s, low).shallowest < meters_t {});
+      low.existing = true;
+      MOPPE_CHECK (soil_fill (s, low).volume == cubic_meters_t {});
+      auto design = Plan { { bed } }.shadows (s);
+      Shade world;
+      world.index ();
+      auto down = unit_direction (Vec3 (0, -1, 0));
+      for (float x : { -.4f, .4f }) {
+        const auto at = bed.point (x, .1f);
+        const auto p = sensor_at (s, world, at, {}, &design);
+        const auto hit = design.pick (p, down);
+        MOPPE_CHECK_NEAR (
+          meters_value (hit.distance - sensor_height), 0.f, .001f);
+        const auto light =
+          study_light (s, world, design, at, date_from ("2026-06-21"), {});
+        MOPPE_CHECK (light.sensor == p);
+        MOPPE_CHECK (y_of (light.sensor) == bed.height + sensor_height);
+      }
+      render::DrawList dl;
+      draw_soil (dl, s, bed);
+      MOPPE_CHECK (!dl.empty ());
+      for (const auto& v : dl.vertices ())
+        MOPPE_CHECK (v.py >= .32f && v.py < .35f);
+    }
+
     MOPPE_TEST (garden_winter_keeps_spruce_shade_but_allows_picking) {
       auto s = fixture ();
       const auto at = s.on_ground (plan_position (0, 0));

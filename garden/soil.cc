@@ -11,40 +11,25 @@ namespace moppe::garden {
     using u::m;
     const Vec3 up (0, 1, 0);
 
-    // In local metres over the two top triangles of a box. A surveyed
-    // planting has a level soil plane. New beds follow the four corners.
+    // Both proposed and surveyed beds have a level soil surface.
     struct BedSurface {
-      float w, d, layer, h[4];
+      float w, d, layer;
       bool straw, leaves;
       std::mt19937 rng;
 
-      BedSurface (const Survey& s, const Plant& p)
+      explicit BedSurface (const Plant& p)
           : w (meters_value (p.soil_width ())),
             d (meters_value (p.soil_depth ())),
             layer (meters_value (p.mulch.thickness)),
             straw (p.mulch.material == Covering::straw),
             leaves (p.mulch.material == Covering::leaves),
-            rng (unsigned (w * 1003.f) + unsigned (d * 371.f)) {
-        Plant inside = p;
-        inside.width = p.soil_width ();
-        inside.depth = p.soil_depth ();
-        for (int i = 0; i < 4; ++i) {
-          auto vertex =
-            inside.point (i < 2 ? -.5f : .5f, i == 1 || i == 2 ? .5f : -.5f);
-          h[i] =
-            p.existing ? 0.f : meters_value (s.level (vertex) - s.level (p.at));
-        }
-      }
+            rng (unsigned (w * 1003.f) + unsigned (d * 371.f)) {}
 
       float sample () {
         return std::generate_canonical<float, 24> (rng);
       }
 
       Vec3 point (float x, float z) const {
-        const float u = x / w + .5f, v = z / d + .5f;
-        const float rise = h[0] * (1.f - std::max (u, v)) +
-                           h[2] * std::min (u, v) +
-                           (u > v ? h[3] * (u - v) : h[1] * (v - u));
         // Tuck the loose layer inside the boards instead of leaving
         // unsupported edges. A few millimetres of height break the light.
         const float edge =
@@ -52,7 +37,7 @@ namespace moppe::garden {
         const float tuck = std::clamp (edge * 16.f, 0.f, 1.f);
         const float wave = .0025f * std::sin (x * 39.f + z * 11.f) +
                            .0016f * std::sin (x * 15.f - z * 52.f);
-        return Vec3 (x, rise + .0055f + wave + layer * (.21f + .79f * tuck), z);
+        return Vec3 (x, .0055f + wave + layer * (.21f + .79f * tuck), z);
       }
 
       void base (DrawList& dl) {
@@ -137,10 +122,41 @@ namespace moppe::garden {
     };
   }
 
+  BedFill soil_fill (const Survey& s, const Plant& p) {
+    if (p.kind != Kind::bed || p.existing)
+      return {};
+    // Integrate the positive distance to a level soil plane. Retain the
+    // high side as a warning when the terrain would pierce the surface.
+    auto inside = p;
+    inside.width = p.soil_width ();
+    inside.depth = p.soil_depth ();
+    const auto count = [] (meters_t extent) {
+      return std::clamp (
+        int (std::ceil (scalar_value (extent / (.12f * m)))), 4, 48);
+    };
+    const int nx = count (inside.width), nz = count (inside.depth);
+    const auto top = s.level (p.at) + p.height;
+    BedFill fill { {}, p.height, p.height };
+    meters_t sum {};
+    for (int j = 0; j <= nz; ++j)
+      for (int i = 0; i <= nx; ++i) {
+        const auto at =
+          inside.point (float (i) / nx - .5f, float (j) / nz - .5f);
+        auto depth = top - s.level (at);
+        fill.shallowest = std::min (fill.shallowest, depth);
+        fill.deepest = std::max (fill.deepest, depth);
+        const auto weight =
+          (i == 0 || i == nx ? .5f : 1.f) * (j == 0 || j == nz ? .5f : 1.f);
+        sum += weight * std::max (depth, meters_t {});
+      }
+    fill.volume = p.soil_area () * (sum / (nx * nz));
+    return fill;
+  }
+
   void draw_soil (DrawList& dl, const Survey& s, const Plant& p) {
     if (p.kind != Kind::bed)
       return;
-    BedSurface soil (s, p);
+    BedSurface soil (p);
     dl.push ();
     dl.translate (s.on_ground (p.at, p.height));
     dl.rotate (-radians_t (p.angle), up);

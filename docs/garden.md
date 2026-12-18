@@ -40,6 +40,12 @@ Move the project folder as a unit.
 - Right-click a raised bed to plant lettuce, carrots, tomatoes or
   strawberries. **Bare soil** or **No crop** clears the crop. **Tend bed**
   reopens the choices. In plan view the change takes effect immediately.
+- Select a new raised bed to see the estimated litres of fill and the
+  depth range from the high to the low side. The top stays level. Height
+  is measured at the centre. If ground protrudes above the soil plane,
+  raise the bed or move it. Fill estimates integrate the gap inside
+  the boards over the modelled ground, before settling or excavation.
+  The printed schedule totals new beds only.
 - **Add mulch** offers straw and leaves at three depths. It shows the
   material for this bed and the total for that material across the
   layout. Click **Spread mulch** to walk over and apply it. Click its

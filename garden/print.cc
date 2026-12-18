@@ -1,6 +1,7 @@
 #include "print.hh"
 #include "access.hh"
 #include "print_site.hh"
+#include "soil.hh"
 #include "yard.hh"
 
 #include <moppe/game/irrigation.hh>
@@ -892,6 +893,31 @@ namespace moppe::garden {
               137);
             book.text (
               153, notes, "Inside the boards, before settling.", 3.65f, quiet);
+            notes += 11;
+          }
+          cubic_meters_t soil {};
+          bool buried = false;
+          for (const auto& item : layout.items) {
+            const auto need = soil_fill (s, item);
+            soil += need.volume;
+            buried |= need.shallowest < meters_t {};
+          }
+          if (soil > cubic_meters_t {}) {
+            book.text (11,
+                       notes,
+                       fmt ("Fill for new beds    /    about %.0f L",
+                            scalar_value (soil / litre)),
+                       4.15f,
+                       ink,
+                       true,
+                       left,
+                       137);
+            book.text (153,
+                       notes,
+                       buried ? "Check high sides before filling."
+                              : "Above existing ground, before settling.",
+                       3.65f,
+                       quiet);
             notes += 11;
           }
           book.text (11, notes, "Field notes", 4.45f, dark, true);

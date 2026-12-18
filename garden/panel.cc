@@ -3,6 +3,7 @@
 #include "paper.hh"
 #include "person.hh"
 #include "scene.hh"
+#include "soil.hh"
 
 #include <algorithm>
 #include <cmath>
@@ -677,7 +678,14 @@ namespace moppe::garden {
              (!walking || inspect.pinned || inspect.measuring ||
               (heat && !inspect.moving_to))) {
       auto at = *inspect.at;
-      if (auto q = frame.screen (s.on_ground (at, sensor_height))) {
+      const auto* selected =
+        inspect.selected ? &plan.items[*inspect.selected] : nullptr;
+      const bool above =
+        selected && selected->kind != Kind::bed && !selected->walkable ();
+      const auto sensor =
+        above ? s.on_ground (at, sensor_height + selected->height)
+              : sensor_at (s, world, at, view.visibility, &proposals);
+      if (auto q = frame.screen (sensor)) {
         float cx = q->x () / scale, cy = q->z () / scale;
         if (cx > 253 && cx < w - 253 && cy > 80 && cy < top) {
           p.dot (cx, cy, 7.8f, pine);
@@ -687,17 +695,9 @@ namespace moppe::garden {
       }
       const auto x = w - 260;
       const auto y = top - 160;
-      auto rise = sensor_height;
-      const bool selected = inspect.selected.has_value ();
       std::optional<Shade> others;
-      if (selected) {
-        const auto& item = plan.items[*inspect.selected];
-        rise += item.height;
+      if (above)
         others = plan.shadows (s, *inspect.selected);
-      }
-      const auto sensor =
-        selected ? s.on_ground (at, rise)
-                 : sensor_at (s, world, at, view.visibility, &proposals);
       auto hit = world.first (sensor, sky.sun, view.visibility);
       const auto& proposal = others ? *others : proposals;
       auto proposed = proposal.first (sensor, sky.sun, view.visibility);
@@ -712,9 +712,9 @@ namespace moppe::garden {
         bed = world.bed_at (at);
       tag (x + 15,
            y + 23,
-           selected ? "PLANTING   /   TOP"
-           : bed    ? "BED SOIL   /   +15 CM"
-                    : "SOIL   /   +15 CM");
+           above ? "PLANTING   /   TOP"
+           : bed ? "BED SOIL   /   +15 CM"
+                 : "SOIL   /   +15 CM");
       if (inspect.pinned && !inspect.start && !routes && !water)
         p.button (x + 171, y + 6, 60, "Year", A::inspect, false, 0, 25);
       p.label (x + 15,
@@ -749,6 +749,18 @@ namespace moppe::garden {
                  14,
                  water_blue,
                  true);
+      } else if (selected && selected->kind == Kind::bed &&
+                 !selected->existing) {
+        const auto fill = soil_fill (s, *selected);
+        const bool buried = fill.shallowest < meters_t {};
+        const auto text =
+          buried ? format ("High side %.0f cm above soil",
+                           -100.f * meters_value (fill.shallowest))
+                 : format ("Fill ~%.0f L   /   %.0f to %.0f cm",
+                           scalar_value (fill.volume / Watering::litre),
+                           100.f * meters_value (fill.shallowest),
+                           100.f * meters_value (fill.deepest));
+        p.label (x + 15, y + 129, text, 13.5f, buried ? sun : mint, true);
       } else if (selected) {
         const auto base = day.at (world, sensor, view.visibility);
         p.label (x + 15,
@@ -920,11 +932,9 @@ namespace moppe::garden {
         12.f,
         w - width - 12);
       const auto y = std::clamp (raw.z () - 79, 84.f, top - height - 12);
-      const auto rise =
-        sensor_height + (selected ? plan.items[*selected].height : meters_t {});
-      const auto sensor =
-        selected ? s.on_ground (at, rise)
-                 : sensor_at (s, world, at, view.visibility, &proposals);
+      // Inspect sun pins this map point. Use the same soil sensor here,
+      // including when a planted box sits across sloping ground.
+      const auto sensor = sensor_at (s, world, at, view.visibility, &proposals);
       auto total =
         SunDay (s, view.day).at (world, sensor, view.visibility, &proposals);
       p.panel (x, y, width, height);

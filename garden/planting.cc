@@ -274,13 +274,12 @@ namespace moppe::garden {
         int (scalar_value ((extent - .09f * m) / step) + .35f), 1, 14);
     };
     const int cols = rows (p.width), count = rows (p.depth);
-    const auto centre = s.level (p.at);
+    const auto level = s.level (p.at);
     dl.state ().cull = false;
     for (int z = 0; z < count; ++z)
       for (int x = 0; x < cols; ++x) {
         const auto at = p.point (((x + .5f) / cols - .5f) * .94f,
                                  ((z + .5f) / count - .5f) * .94f);
-        const auto level = p.existing ? centre : s.level (at);
         const float phase = (x + z * cols) * 2.4f + .31f;
         dl.push ();
         dl.translate (at_height (at, level + p.height - .004f * m));
@@ -304,10 +303,15 @@ namespace moppe::garden {
               const Survey& site,
               Plant p,
               DisplayColor color,
-              meters_t base = {}) {
+              meters_t base = {},
+              std::optional<meters_t> datum = {}) {
       auto pt = [&] (float u, float v, float h) {
-        return position_value (
-          site.on_ground (p.point (u, v), base + h * p.height));
+        auto at = p.point (u, v);
+        auto ground = site.level (at);
+        auto y = datum.value_or (ground) + base + h * p.height;
+        if (datum && !h && base < .03f * m)
+          y = std::min (y, ground - .01f * m);
+        return position_value (at_height (at, y));
       };
       dl.color (color);
       const auto a = pt (-.5f, -.5f, 1), b = pt (-.5f, .5f, 1),
@@ -343,6 +347,10 @@ namespace moppe::garden {
       auto part = p;
       const auto rim = Plant::rim;
       const bool compost = p.kind == Kind::compost;
+      // All parts share one level rim. Only the bottom course extends
+      // down to meet the slope. The height is measured at the centre.
+      const auto datum =
+        compost ? std::nullopt : std::optional (s.level (p.at));
       const auto boards =
         std::clamp (int (std::ceil (meters_value (p.height) / .173f)), 1, 16);
       const auto step = p.height / boards;
@@ -350,7 +358,7 @@ namespace moppe::garden {
       part.width = p.soil_width ();
       part.depth = p.soil_depth ();
       part.height = p.height * (compost ? .72f : 1.f);
-      box (dl, s, part, DisplayColor (.256f, .17f, .128f));
+      box (dl, s, part, DisplayColor (.256f, .17f, .128f), {}, datum);
       dl.material (0.f, .82f, 0.f);
       dl.set_texture (materials);
       dl.surface_detail (SurfaceDetail::Wood);
@@ -363,11 +371,11 @@ namespace moppe::garden {
           part.width = p.width;
           part.depth = rim;
           part.at = p.point (0.f, sign * (1.f - scalar_value (rim / p.depth)));
-          box (dl, s, part, c, lift + .022f * m);
+          box (dl, s, part, c, lift + .022f * m, datum);
           part.width = rim;
           part.depth = p.depth - 2 * rim;
           part.at = p.point (sign * (1.f - scalar_value (rim / p.width)), 0.f);
-          box (dl, s, part, c, lift + .022f * m);
+          box (dl, s, part, c, lift + .022f * m, datum);
         }
       }
       dl.surface_detail (SurfaceDetail::Metal);
@@ -378,7 +386,7 @@ namespace moppe::garden {
         for (auto z : { -.5f, .5f }) {
           part.at = p.point (x * (1.f - scalar_value (rim / p.width)),
                              z * (1.f - scalar_value (rim / p.depth)));
-          box (dl, s, part, DisplayColor (.24f, .25f, .245f));
+          box (dl, s, part, DisplayColor (.24f, .25f, .245f), {}, datum);
         }
       dl.set_texture (nullptr);
       dl.plain ();
@@ -388,11 +396,15 @@ namespace moppe::garden {
         part.height = .19f * m;
         part.width = .021f * m;
         part.depth = .012f * m;
-        box (dl, s, part, DisplayColor (.67f, .51f, .31f), p.height);
+        box (dl, s, part, DisplayColor (.67f, .51f, .31f), p.height, datum);
         part.width = .15f * m;
         part.height = .072f * m;
-        box (
-          dl, s, part, DisplayColor (.94f, .86f, .64f), p.height + .125f * m);
+        box (dl,
+             s,
+             part,
+             DisplayColor (.94f, .86f, .64f),
+             p.height + .125f * m,
+             datum);
       }
     }
 

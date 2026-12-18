@@ -233,7 +233,8 @@ namespace moppe::garden {
     std::array<Vec3, 8> v;
     for (int j = 0; j < 8; ++j) {
       auto p = point ((j & 1) - .5f, ((j >> 1) & 1) - .5f);
-      v[j] = position_value (s.on_ground (p, j < 4 ? 0.f * u::m : height));
+      const auto top = kind == Kind::bed ? s.level (at) : s.level (p);
+      v[j] = position_value (at_height (p, j < 4 ? s.level (p) : top + height));
     }
     auto face = [&] (int a, int b, int c, int d) {
       shade.triangle ({ v[a], v[b], v[c] }, Block::proposal);
