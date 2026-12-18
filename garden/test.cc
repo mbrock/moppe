@@ -1,3 +1,4 @@
+#include "layouts.hh"
 #include "person.hh"
 #include "planting.hh"
 #include "view.hh"
@@ -362,6 +363,13 @@ namespace moppe::garden {
       auto blocked = study_light (s, world, proposed, point, date, {});
       MOPPE_CHECK (blocked.today.sky[53] == Block::proposal);
       MOPPE_CHECK (blocked.with_city == blocked.without_city);
+      auto diff = study_light (s, world, proposed, point, date, {}, &empty);
+      auto reverse = study_light (s, world, empty, point, date, {}, &proposed);
+      MOPPE_CHECK (diff.change->today ==
+                   blocked.today.direct () - visible.today.direct ());
+      MOPPE_CHECK (reverse.change->today == -diff.change->today);
+      for (int i = 0; i < 12; ++i)
+        MOPPE_CHECK (diff.change->months[i] == -reverse.change->months[i]);
       auto existing =
         study_light (s, world, proposed, point, date, { .proposed = false });
       MOPPE_CHECK (existing.today.sky == visible.today.sky);
@@ -587,6 +595,136 @@ namespace moppe::garden {
           }
         }
       }
+    }
+
+    struct ScratchLayouts {
+      fs::path directory;
+      ScratchLayouts () {
+        auto stamp =
+          std::chrono::steady_clock::now ().time_since_epoch ().count ();
+        directory = fs::temp_directory_path () /
+                    ("test-garden-layouts-" + std::to_string (stamp));
+        if (!fs::create_directory (directory))
+          throw std::runtime_error ("Temporary project already exists");
+      }
+      ~ScratchLayouts () {
+        std::error_code ec;
+        fs::remove_all (directory, ec);
+      }
+    };
+
+    MOPPE_TEST (garden_layouts_resume_copy_swap_and_keep_histories) {
+      auto s = fixture ();
+      ScratchLayouts test;
+      const auto home = test.directory / "design.garden";
+      Layouts files (home, true);
+      auto current = files.start (s);
+      MOPPE_CHECK (current.items.empty () && files.list (s).size () == 1);
+      current.items.push_back (Plant::make (Kind::bed, plan_position (-1, 6)));
+      files.save (s, current);
+      files.create (s, current, "Māliņi");
+      MOPPE_CHECK (files.title () == "Māliņi");
+      MOPPE_CHECK (files.previous () == home);
+      files.history ().remember (current);
+      current.items[0].crop = Crop::tomatoes;
+      files.save (s, current);
+      Layouts restored (home, true);
+      auto restarted = restored.start (s);
+      MOPPE_CHECK (restarted.items.at (0).crop == Crop::tomatoes);
+      MOPPE_CHECK (restored.active () == files.active ());
+      Layouts script (home);
+      MOPPE_CHECK (script.start (s).items.at (0).crop == Crop::soil);
+      auto blank = files.swap (s);
+      MOPPE_CHECK (blank.items.at (0).crop == Crop::soil);
+      MOPPE_CHECK (!files.history ().undo (blank));
+      auto again = files.swap (s);
+      MOPPE_CHECK (again.items.at (0).crop == Crop::tomatoes);
+      MOPPE_CHECK (files.history ().undo (again));
+      MOPPE_CHECK (again.items.at (0).crop == Crop::soil);
+      fs::remove (files.active ());
+      Layouts after_removal (home, true);
+      MOPPE_CHECK (after_removal.start (s).items.at (0).crop == Crop::soil);
+      MOPPE_CHECK (after_removal.active () == home);
+    }
+
+    MOPPE_TEST (garden_example_designs_are_independent_and_non_destructive) {
+      auto s = fixture ();
+      ScratchLayouts test;
+      const auto home = test.directory / "design.garden";
+      const auto example = test.directory / "Examples" / "Bee lawn.garden";
+      Plan flowers { { Plant::make (Kind::clover, plan_position (1, 2)) } };
+      flowers.save (s, example);
+      Layouts files (home);
+      files.start (s);
+      auto examples = files.list (s);
+      MOPPE_CHECK (examples.size () == 2 && examples[1].example);
+      auto copy = files.open (s, examples[1]);
+      MOPPE_CHECK (files.title () == "Bee lawn" && files.active () != example);
+      MOPPE_CHECK (copy.items.at (0).kind == Kind::clover);
+      files.save (s, {});
+      auto first = files.active ();
+      MOPPE_CHECK (Plan::read (s, first).items.empty ());
+      auto next = files.open (s, examples[1]);
+      MOPPE_CHECK (files.title () == "Bee lawn 2");
+      MOPPE_CHECK (next.items.at (0).kind == Kind::clover);
+      MOPPE_CHECK (Plan::read (s, example).items.size () == 1);
+      MOPPE_CHECK (!fs::exists (home));
+      for (auto bad : { "",
+                        "Bee lawn",
+                        "../garden",
+                        ".hidden",
+                        "a/b",
+                        "A\\B",
+                        "My garden",
+                        "two\nlines",
+                        "ends." }) {
+        bool rejected = false;
+        auto old = files.active ();
+        try {
+          files.create (s, flowers, bad);
+        } catch (const std::exception&) {
+          rejected = true;
+        }
+        MOPPE_CHECK (rejected && files.active () == old);
+      }
+      MOPPE_CHECK (Plan::read (s, first).items.empty ());
+      MOPPE_CHECK (!fs::exists (test.directory / "garden.garden"));
+    }
+
+    MOPPE_TEST (garden_layout_switch_protects_unsaved_edits) {
+      auto s = fixture ();
+      ScratchLayouts test;
+      Layouts files (test.directory / "design.garden");
+      auto original = files.list (s).front ();
+      files.create (s, {}, "Garden");
+      auto old = files.active ();
+      auto invalid = Plant::make (Kind::bed, plan_position (100, 100));
+      bool rejected = false;
+      try {
+        files.save (s, Plan { { invalid } });
+      } catch (const std::exception&) {
+        rejected = true;
+      }
+      MOPPE_CHECK (rejected && files.unsaved ());
+      bool stayed = false;
+      try {
+        files.open (s, original);
+      } catch (const std::exception&) {
+        stayed = files.active () == old;
+      }
+      MOPPE_CHECK (stayed && Plan::read (s, old).items.empty ());
+      files.create (s, {}, "Recovered");
+      MOPPE_CHECK (!files.unsaved ());
+      std::ofstream (old) << "wrong header\n";
+      auto list = files.list (s);
+      MOPPE_CHECK (!list.at (1).preview);
+      bool failed = false;
+      try {
+        files.swap (s);
+      } catch (const std::exception&) {
+        failed = true;
+      }
+      MOPPE_CHECK (failed && files.title () == "Recovered");
     }
 
     MOPPE_TEST (garden_history_positions_and_names) {

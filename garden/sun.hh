@@ -141,13 +141,19 @@ namespace moppe::garden {
       hours_t least, most;
     };
     std::optional<BedRange> bed;
+    struct Change {
+      hours_t today;
+      std::array<hours_t, 12> months;
+    };
+    std::optional<Change> change;
   };
   LightStudy study_light (const Survey&,
                           const Shade& world,
                           const Shade& proposals,
                           plan_position_t,
                           Date,
-                          Visibility);
+                          Visibility,
+                          const Shade* previous = nullptr);
 
   struct Cell {
     position_t point;

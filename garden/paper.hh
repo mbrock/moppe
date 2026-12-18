@@ -165,10 +165,19 @@ namespace moppe::garden::panel {
                   float width,
                   float height);
   void water_panel (Paper&, const Gardener&, bool walking);
+  void layout_switch (Paper&, const Layouts&);
+  void layout_tag (Paper&, const Layouts&, float nav);
+  void layout_panel (Paper&,
+                     const Survey&,
+                     const Layouts&,
+                     const LayoutMenu&,
+                     float width,
+                     float height);
   void sun_panel (Paper&,
                   const Frame&,
                   const View&,
                   const LightStudy&,
+                  const std::string& previous,
                   float width,
                   float top);
 }

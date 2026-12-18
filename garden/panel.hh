@@ -6,9 +6,19 @@
 
 namespace moppe::garden {
   class Gardener;
+  class Layouts;
+  struct LayoutMenu;
 
   enum class Action {
     none,
+    layouts,
+    layout_close,
+    layout_create,
+    layout_swap,
+    layout_open,
+    layout_blank,
+    layout_copy,
+    layout_page,
     plan,
     orbit,
     walk,
@@ -84,6 +94,8 @@ namespace moppe::garden {
                const game::SkyReading&,
                const Plan&,
                const Inspect&,
+               const Layouts&,
+               const LayoutMenu&,
                const Gardener&,
                const Shade& world,
                const Shade& proposals,

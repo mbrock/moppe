@@ -1,3 +1,4 @@
+#include "layouts.hh"
 #include "panel.hh"
 #include "person.hh"
 #include "scene.hh"
@@ -29,7 +30,7 @@ namespace moppe::garden {
       hours_t hour = 14.5f * si::hour;
       std::optional<hours_t> end;
       bool hud = true, hide = false, labels = true, audit = false;
-      bool gardener = true;
+      bool gardener = true, resume = false;
       std::optional<bool> foliage;
       int frames = 18, fps = 30;
       std::optional<plan_position_t> centre, inspect;
@@ -159,6 +160,8 @@ namespace moppe::garden {
           result.directory.empty () || result.frames < 1 || result.fps < 1 ||
           result.fps > 120 || (result.range && *result.range <= 0.f * u::m))
         throw std::invalid_argument (arguments ());
+      result.resume = result.plan.empty () && !result.audit &&
+                      result.capture.empty () && result.video.empty ();
       if (result.plan.empty ())
         result.plan = result.directory.parent_path () / "design.garden";
       window.capture_frames =
@@ -218,7 +221,8 @@ namespace moppe::garden {
   public:
     Garden (Survey site, Options options)
         : m_site (std::move (site)), m_options (std::move (options)),
-          m_plan (Plan::read (m_site, m_options.plan)), m_person (m_site) {
+          m_layouts (m_options.plan, m_options.resume),
+          m_plan (m_layouts.start (m_site)), m_person (m_site) {
       const auto& o = m_options;
       if (o.mode == Mode::scan && m_site.scan_date.empty ())
         throw std::invalid_argument (
@@ -260,6 +264,7 @@ namespace moppe::garden {
       m_world.surroundings (m_site);
       m_world.index ();
       m_proposals = m_plan.shadows (m_site);
+      compare_light ();
       auto spawn =
         m_view.on_foot () ? m_view.target : plan_position (1.1f, 13.2f);
       m_person.load (spawn, m_view.heading, m_plan);
@@ -374,6 +379,8 @@ namespace moppe::garden {
       if (automated ())
         dt = (1.f / m_options.fps) * u::s;
       m_view.elapsed += dt;
+      if (m_menu.visible ())
+        return;
       const auto t = seconds_value (dt);
       if (m_view.playing)
         clock (m_view.hour + t * .6f * si::hour);
@@ -390,7 +397,7 @@ namespace moppe::garden {
           if (step.blocked)
             say ("No clear path. Try a nearby spot.");
           if (step.placed) {
-            m_history.remember (m_plan);
+            m_layouts.history ().remember (m_plan);
             if (step.sowing) {
               m_inspect.selected = m_plan.sow (*step.placed);
             } else {
@@ -448,7 +455,8 @@ namespace moppe::garden {
                                        m_proposals,
                                        *m_inspect.at,
                                        m_view.day,
-                                       m_view.visibility);
+                                       m_view.visibility,
+                                       m_other ? &*m_other : nullptr);
       study (r);
       if (m_view.layer == Layer::routes)
         routes (r);
@@ -479,6 +487,8 @@ namespace moppe::garden {
                       sky,
                       m_plan,
                       m_inspect,
+                      m_layouts,
+                      m_menu,
                       m_person,
                       m_world,
                       m_proposals,
@@ -685,12 +695,23 @@ namespace moppe::garden {
       }
     }
 
+    void compare_light () {
+      m_other.reset ();
+      if (m_layouts.previous ().empty ())
+        return;
+      try {
+        m_other = Plan::read (m_site, m_layouts.previous ()).shadows (m_site);
+      } catch (const std::exception& e) {
+        std::cerr << "Dārzs: cannot compare this layout. " << e.what () << '\n';
+      }
+    }
+
     void save () {
       try {
-        m_plan.save (m_site, m_options.plan);
+        m_layouts.save (m_site, m_plan);
         say ("Plan saved");
       } catch (const std::exception& e) {
-        say ("Could not save your plan");
+        say ("Save failed. Use Layouts to save a copy.");
         std::cerr << e.what () << '\n';
       }
       m_changed = true;
@@ -701,6 +722,7 @@ namespace moppe::garden {
     void act (Action action, int arg = 0, float fraction = 0);
     void cancel ();
     void finish_name (bool accept);
+    void layout_action (Action, int arg);
     void click ();
     void menu ();
     void water (seconds_t dt);
@@ -711,17 +733,19 @@ namespace moppe::garden {
 
     Survey m_site;
     Options m_options;
+    Layouts m_layouts;
+    LayoutMenu m_menu;
     Plan m_plan;
     Gardener m_person;
     std::optional<degrees_t> m_yaw;
     std::optional<meters_t> m_distance;
     std::optional<degrees_t> m_pitch;
-    History m_history;
     View m_view;
     Inspect m_inspect;
     Scene m_scene;
     Panel m_panel;
     Shade m_world, m_proposals;
+    std::optional<Shade> m_other;
     Access m_access;
     bool m_layout_dirty = true, m_origin_dirty = true;
     int m_frames = 0, m_w = 0, m_h = 0;
@@ -756,7 +780,7 @@ namespace moppe::garden {
     auto entered = label;
     label = m_old_name;
     if (accept && label != entered) {
-      m_history.remember (m_plan);
+      m_layouts.history ().remember (m_plan);
       label = entered;
       save ();
     }
@@ -768,6 +792,109 @@ namespace moppe::garden {
     m_person.cancel ();
     m_inspect = {};
     m_moving.reset ();
+  }
+
+  void Garden::layout_action (Action action, int arg) {
+    using A = Action;
+    using Page = LayoutMenu::Page;
+    auto& menu = m_menu;
+    menu.error.clear ();
+    try {
+      switch (action) {
+      case A::layouts:
+        m_view.hud = true;
+        m_view.help = false;
+        m_held.clear ();
+        m_trigger.reset ();
+        menu = {};
+        menu.page = Page::list;
+        menu.choices = m_layouts.list (m_site);
+        for (int i = 0; i < int (menu.choices.size ()); ++i)
+          if (menu.choices[i].file == m_layouts.active ()) {
+            menu.first = (i / menu.page_size) * menu.page_size;
+            menu.choices[i].preview = m_plan;
+          }
+        if (m_layouts.unsaved ())
+          menu.error = "Changes are in memory. Save a copy before switching.";
+        return;
+      case A::layout_page: {
+        int next = menu.first + menu.page_size * arg;
+        if (next >= 0 && next < int (menu.choices.size ()))
+          menu.first = next;
+        return;
+      }
+      case A::layout_close:
+        if (menu.typing ()) {
+          platform::set_text_input (false);
+          menu.page = Page::list;
+        } else
+          menu = {};
+        return;
+      case A::layout_copy:
+      case A::layout_blank:
+        menu.suggestion = m_layouts.suggest (action == A::layout_blank
+                                               ? "New layout"
+                                               : m_layouts.title () + " copy");
+        menu.input.clear ();
+        menu.page = action == A::layout_blank ? Page::blank : Page::copy;
+        platform::set_text_input (true);
+        return;
+      case A::layout_create: {
+        if (!menu.typing ())
+          return;
+        auto name = menu.input.empty () ? menu.suggestion : menu.input;
+        if (menu.page == Page::blank) {
+          m_layouts.create (m_site, {}, name);
+          m_plan = {};
+        } else
+          m_layouts.create (m_site, m_plan, name);
+        platform::set_text_input (false);
+        break;
+      }
+      case A::layout_open: {
+        if (arg < 0 || arg >= int (menu.choices.size ()))
+          return;
+        const auto& file = menu.choices[arg];
+        if (file.file == m_layouts.active ()) {
+          menu = {};
+          return;
+        }
+        m_plan = m_layouts.open (m_site, file);
+        break;
+      }
+      case A::layout_swap:
+        if (m_layouts.previous ().empty ())
+          return layout_action (A::layouts, 0);
+        m_plan = m_layouts.swap (m_site);
+        break;
+      default:
+        return;
+      }
+    } catch (const std::exception& e) {
+      std::cerr << "Dārzs: layout change failed. " << e.what () << '\n';
+      if (menu.visible ())
+        menu.error = e.what ();
+      else
+        say ("Could not open that layout. Check Layouts.");
+      return;
+    }
+
+    // Keep the eye and the point under study fixed for a direct comparison.
+    bool studying = m_inspect.studying;
+    auto pin = m_inspect.at;
+    bool routes = m_view.layer == Layer::routes && m_inspect.pinned;
+    menu = {};
+    cancel ();
+    if ((studying || routes) && pin) {
+      m_inspect.studying = studying;
+      m_inspect.at = pin;
+      m_inspect.pinned = true;
+    }
+    m_view.visibility.proposed = true;
+    m_changed = m_reset = true;
+    compare_light ();
+    invalidate ();
+    say ("Opened " + m_layouts.title ());
   }
 
   void Garden::act (Action action, int arg, float fraction) {
@@ -815,6 +942,15 @@ namespace moppe::garden {
     switch (action) {
     case A::none:
       return;
+    case A::layouts:
+    case A::layout_open:
+    case A::layout_copy:
+    case A::layout_blank:
+    case A::layout_create:
+    case A::layout_swap:
+    case A::layout_page:
+    case A::layout_close:
+      return layout_action (action, arg);
     case A::routes:
       if (m_inspect.studying)
         cancel ();
@@ -1066,7 +1202,8 @@ namespace moppe::garden {
     case A::back:
     case A::forward:
       cancel ();
-      if (action == A::back ? m_history.undo (m_plan) : m_history.redo (m_plan))
+      if (action == A::back ? m_layouts.history ().undo (m_plan)
+                            : m_layouts.history ().redo (m_plan))
         save ();
       return;
     case A::save_picture: {
@@ -1131,7 +1268,7 @@ namespace moppe::garden {
       next.angle += arg * 5.f * u::deg;
       break;
     case A::remove:
-      m_history.remember (m_plan);
+      m_layouts.history ().remember (m_plan);
       m_plan.items.erase (m_plan.items.begin () + index);
       cancel ();
       save ();
@@ -1142,7 +1279,7 @@ namespace moppe::garden {
         say ("No space here for a copy");
         return;
       }
-      m_history.remember (m_plan);
+      m_layouts.history ().remember (m_plan);
       m_inspect.selected = int (m_plan.items.size ());
       m_inspect.at = next.at;
       m_plan.items.push_back (next);
@@ -1162,7 +1299,7 @@ namespace moppe::garden {
       say ("Keep clear of the boundary, trunks and other objects");
       return;
     }
-    m_history.remember (m_plan);
+    m_layouts.history ().remember (m_plan);
     m_plan.items[index] = next;
     save ();
   }
@@ -1172,11 +1309,23 @@ namespace moppe::garden {
       m_held.erase (k);
       return;
     }
-    if (m_inspect.editing) {
-      if (k == Key::Enter || k == Key::Escape)
-        finish_name (k == Key::Enter);
-      else if (k == Key::Backspace) {
-        auto& label = m_plan.items[*m_inspect.selected].label;
+    if (m_menu.visible () && !m_menu.typing ()) {
+      if (k == Key::Escape)
+        act (Action::layout_close);
+      if (k == Key::Left || k == Key::Right)
+        act (Action::layout_page, k == Key::Left ? -1 : 1);
+      return;
+    }
+    if (m_inspect.editing || m_menu.typing ()) {
+      if (k == Key::Enter || k == Key::Escape) {
+        if (m_menu.typing ())
+          act (k == Key::Enter ? Action::layout_create : Action::layout_close);
+        else
+          finish_name (k == Key::Enter);
+      } else if (k == Key::Backspace) {
+        auto& label = m_menu.typing ()
+                        ? m_menu.input
+                        : m_plan.items[*m_inspect.selected].label;
         if (!label.empty ()) {
           auto start = label.size () - 1;
           while (start &&
@@ -1227,7 +1376,9 @@ namespace moppe::garden {
       act (A::garden);
       break;
     case Key::J:
-      act (m_view.on_foot () ? A::plan : A::garden);
+      act (m_held.contains (Key::Shift) ? A::layout_swap
+           : m_view.on_foot ()          ? A::plan
+                                        : A::garden);
       break;
     case Key::Seven:
       m_view.gardener = !m_view.gardener;
@@ -1274,7 +1425,7 @@ namespace moppe::garden {
       act (A::plant, 0);
       break;
     case Key::L:
-      act (A::foliage);
+      act (m_held.contains (Key::Shift) ? A::layouts : A::foliage);
       break;
     case Key::G:
       act (A::grid);
@@ -1324,9 +1475,10 @@ namespace moppe::garden {
   }
 
   void Garden::text_input (const char* utf8) {
-    if (!m_inspect.editing)
+    if (!m_inspect.editing && !m_menu.typing ())
       return;
-    auto& text = m_plan.items[*m_inspect.selected].label;
+    auto& text =
+      m_menu.typing () ? m_menu.input : m_plan.items[*m_inspect.selected].label;
     std::string input (utf8);
     if (text.size () + input.size () <= 48 &&
         input.find_first_of ("\r\n") == std::string::npos)
@@ -1489,7 +1641,7 @@ namespace moppe::garden {
                : "Walking over to plant " + std::string (name (crop)));
       return;
     }
-    m_history.remember (m_plan);
+    m_layouts.history ().remember (m_plan);
     m_inspect.selected = m_plan.sow (item);
     m_inspect.at = item.at;
     m_inspect.pinned = true;
@@ -1512,7 +1664,7 @@ namespace moppe::garden {
       invalidate ();
     }
     if (!m_view.on_foot ()) {
-      m_history.remember (m_plan);
+      m_layouts.history ().remember (m_plan);
       m_inspect = {};
       m_inspect.at = item.at;
       m_inspect.pinned = true;
@@ -1647,7 +1799,7 @@ namespace moppe::garden {
         auto next = p;
         p = *m_moving;
         if (next.at != p.at) {
-          m_history.remember (m_plan);
+          m_layouts.history ().remember (m_plan);
           p = next;
           save ();
         }
@@ -1714,6 +1866,8 @@ namespace moppe::garden {
   Garden::pointer_scroll (points_t x, points_t y, platform::wheel_travel_t d) {
     m_x = points_value (x);
     m_y = points_value (y);
+    if (m_menu.visible ())
+      return;
     float delta = std::clamp (d.numerical_value_in (one), -6.f, 6.f);
     auto old = camera ();
     m_view.zoom (delta);

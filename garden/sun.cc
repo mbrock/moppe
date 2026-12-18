@@ -401,7 +401,8 @@ namespace moppe::garden {
                           const Shade& proposals,
                           plan_position_t at,
                           Date date,
-                          Visibility visible) {
+                          Visibility visible,
+                          const Shade* previous) {
     LightStudy study {};
     study.sensor = sensor_at (s, world, at, visible, &proposals);
     auto read = [&] (const SunDay& day, Visibility v) {
@@ -421,11 +422,25 @@ namespace moppe::garden {
     };
     const SunDay day (s, date);
     study.today = read (day, visible);
+    // Sample the same horizontal point at each design's own soil level.
+    const auto reference =
+      previous && visible.proposed
+        ? std::optional (sensor_at (s, world, at, visible, previous))
+        : std::nullopt;
+    if (reference) {
+      study.change.emplace ();
+      study.change->today =
+        study.today.direct () - day.at (world, *reference, visible, previous);
+    }
     for (unsigned i = 0; i < study.months.size (); ++i) {
       auto d = study_date (date, i + 1);
       auto v = visible;
       v.foliage = summer_foliage (d);
-      study.months[i] = read (SunDay (s, d), v);
+      const auto month = SunDay (s, d);
+      study.months[i] = read (month, v);
+      if (reference)
+        study.change->months[i] =
+          study.months[i].direct () - month.at (world, *reference, v, previous);
     }
     // Measure the effect of removing a blocker, including any shade
     // behind it. Counting first hits would overstate the change.

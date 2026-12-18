@@ -1,4 +1,5 @@
 #include "panel.hh"
+#include "layouts.hh"
 #include "paper.hh"
 #include "person.hh"
 #include "scene.hh"
@@ -167,6 +168,8 @@ namespace moppe::garden {
                     const game::SkyReading& sky,
                     const Plan& plan,
                     const Inspect& inspect,
+                    const Layouts& layouts,
+                    const LayoutMenu& menu,
                     const Gardener& person,
                     const Shade& world,
                     const Shade& proposals,
@@ -186,6 +189,26 @@ namespace moppe::garden {
     m_ink.state ().depth_write = false;
     m_ink.scale (scale, scale, 1);
     Paper p { *m_font, *m_bold, m_ink, m_text, m_buttons, scale, mx, my };
+    auto finish = [&] {
+      if (inspect.show_pointer) {
+        const auto x = mx / scale, y = my / scale;
+        const float t = std::clamp (
+          seconds_value (inspect.pulse_until - view.elapsed) / .42f, 0.f, 1.f);
+        if (t > 0) {
+          float size = 16 + 32 * (1 - t);
+          p.box (
+            x - size / 2, y - size / 2, size, size, sun, size / 2, t * .6f);
+        }
+        p.dot (x, y, 6, pine);
+        p.dot (x, y, 4, cream);
+      }
+      r.draw_hud_text (m_text);
+      r.draw_hud (m_ink);
+    };
+    if (menu.visible ()) {
+      layout_panel (p, s, layouts, menu, w, h);
+      return finish ();
+    }
     auto deg = [] (degrees_t d) { return d.numerical_value_in (u::deg); };
     auto hours = [] (hours_t t) { return t.numerical_value_in (si::hour); };
     const bool scan = view.mode == Mode::scan;
@@ -263,6 +286,7 @@ namespace moppe::garden {
 
     if (walking) {
       p.panel (18, 18, 215, 60);
+      layout_switch (p, layouts);
       p.compass (49, 48, view.heading + s.convergence, bearing);
       p.label (84, 45, s.name, 20, cream, true);
       p.label (84, 64, format ("Rīga    /    sun %.0f°", deg (alt)), 13, sage);
@@ -299,12 +323,14 @@ namespace moppe::garden {
                    TextAlign::Center);
       }
     } else {
-      p.panel (18, 18, plumbed ? 239 : 222, 64);
-      tag (35, 40, "DĀRZS     /     RĪGA");
-      p.label (34, 66, s.name, plumbed ? 21 : 24, cream, true);
+      p.panel (18, 18, plumbed ? 294 : 222, 64);
+      p.label (34, 66, s.name, 21, cream, true);
       if (plumbed)
-        p.button (178, 34, 68, "Water", A::water, water, 0, 33);
+        p.button (168, 34, 62, "Water", A::water, water, 0, 33);
+      p.button (
+        plumbed ? 234 : 161, 34, 70, "Layouts", A::layouts, false, 0, 33);
       float nav = .5f * w - 247;
+      layout_tag (p, layouts, nav);
       p.panel (nav, 18, 494, 52);
       for (int i = 0; i < 6; ++i) {
         constexpr std::string_view modes[] { "Garden",    "Plan",     "Orbit",
@@ -561,7 +587,8 @@ namespace moppe::garden {
     }
 
     if (inspect.light && !scan)
-      sun_panel (p, frame, view, *inspect.light, w, top);
+      sun_panel (
+        p, frame, view, *inspect.light, layouts.other_title (), w, top);
     else if (inspect.at && !scan && !inspect.menu &&
              (!walking || inspect.pinned || inspect.measuring ||
               (heat && !inspect.moving_to))) {
@@ -942,21 +969,12 @@ namespace moppe::garden {
       row ("M   B   R", "Measure, add bed, turn item or camera");
       row ("Q   Y   Backspace", "Undo, redo, remove selection");
       row ("Tab   F5   I", "Hide panel, save picture, help");
-      p.label (
-        x + 23, y + 506, "Clear sky only. Tree sizes are estimates.", 14, mint);
+      p.label (x + 23,
+               y + 506,
+               "Shift L    Layouts       Shift J    Compare the last two",
+               14,
+               mint);
     }
-    if (inspect.show_pointer) {
-      const auto x = mx / scale, y = my / scale;
-      float t = std::clamp (
-        seconds_value (inspect.pulse_until - view.elapsed) / .42f, 0.f, 1.f);
-      if (t > 0) {
-        float size = 16 + 32 * (1 - t);
-        p.box (x - size / 2, y - size / 2, size, size, sun, size / 2, t * .6f);
-      }
-      p.dot (x, y, 6, pine);
-      p.dot (x, y, 4, cream);
-    }
-    r.draw_hud_text (m_text);
-    r.draw_hud (m_ink);
+    finish ();
   }
 }

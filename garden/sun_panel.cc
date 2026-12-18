@@ -63,9 +63,11 @@ namespace moppe::garden::panel {
                   const Frame& frame,
                   const View& view,
                   const LightStudy& study,
+                  const std::string& previous,
                   float width,
                   float top) {
-    constexpr float wide = 365, height = 490;
+    const float wide = previous.empty () ? 365 : 418;
+    constexpr float height = 490;
     const float x = width - wide - 18;
     const float y = top - height - 12;
     const float left = x + 17, right = x + wide - 17;
@@ -151,7 +153,25 @@ namespace moppe::garden::panel {
                sage,
                false,
                TextAlign::Center);
-    p.label (right, y + 155, "Sun", 12.5f, sage, false, TextAlign::Right);
+    const float total = x + 348;
+    p.label (total, y + 155, "Sun", 12.5f, sage, false, TextAlign::Right);
+    if (study.change)
+      p.label (right, y + 155, "Change", 12.5f, sage, false, TextAlign::Right);
+    auto difference = [&] (hours_t value, float pos) {
+      auto zero = hours_t {};
+      auto caption = value == zero  ? "0:00"
+                     : value > zero ? "+" + hm (value)
+                                    : "-" + hm (-value);
+      p.label (right,
+               pos,
+               caption,
+               14,
+               value == zero  ? sage
+               : value > zero ? mint
+                              : danger,
+               value != zero,
+               TextAlign::Right);
+    };
 
     for (int i = 0; i < 12; ++i) {
       const auto& day = study.months[i];
@@ -173,13 +193,15 @@ namespace moppe::garden::panel {
         p.box (left - 7, row, right - left + 14, 18, hover ? sea : tint, 4);
       p.label (left, row + 13, months[i], 14, active ? sun : cream, active);
       band (p, day, start, row + 3, span, 12);
-      p.label (right,
+      p.label (total,
                row + 13,
                hm (day.direct ()),
                14,
                active ? sun : cream,
                active,
                TextAlign::Right);
+      if (study.change)
+        difference (study.change->months[i], row + 13);
     }
     p.label (right, y + 136, tip, 13, sage, false, TextAlign::Right);
     p.box (start + span * time / 24 - .75f, y + 161, 1.5f, 214, cream, 0, .9f);
@@ -194,18 +216,31 @@ namespace moppe::garden::panel {
     key (262, danger, "Plan");
     p.box (left, y + 404, right - left, 1, sea);
     auto loss = study.without_city - study.with_city;
-    p.label (left, y + 426, "Sun lost to nearby buildings", 14, sage);
+    p.label (left, y + 423, "Sun lost to nearby buildings", 14, sage);
     p.label (
-      right, y + 426, duration (loss), 16, water_blue, true, TextAlign::Right);
+      right, y + 423, duration (loss), 16, water_blue, true, TextAlign::Right);
+    float step = (right - left + 6) / 3;
+    float buttons = y + (previous.empty () ? 439 : 430);
     p.button (
-      left, y + 439, 110, "Buildings", A::city, view.visibility.buildings);
-    p.button (left + 116,
-              y + 439,
-              104,
+      left, buttons, step - 6, "Buildings", A::city, view.visibility.buildings);
+    p.button (left + step,
+              buttons,
+              step - 6,
               "My plan",
               A::plan_visible,
               view.visibility.proposed);
-    p.button (
-      left + 226, y + 439, 105, "Leaves", A::foliage, view.visibility.foliage);
+    p.button (left + step * 2,
+              buttons,
+              step - 6,
+              "Leaves",
+              A::foliage,
+              view.visibility.foliage);
+    if (study.change) {
+      auto label = "Change from " + previous;
+      if (p.bold.measure (label, TextStyle { .size = 14 }) > 314)
+        label = "Change from previous layout";
+      p.label (left, y + 479, label, 14, cream, true);
+      difference (study.change->today, y + 479);
+    }
   }
 }

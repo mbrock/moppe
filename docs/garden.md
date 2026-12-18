@@ -43,16 +43,38 @@ Move the project folder as a unit.
   effect immediately.
 - Click a proposal to name it or adjust its size. Drag it to move it.
   The original beds stay fixed. Backspace removes a selected proposal.
-  `Q` undoes a change, `Y` redoes it. Changes save automatically into
-  `design.garden`. Pass `--plan "$PROJECT/alternative.garden"` to work
-  on a separate layout. Plans record the survey origin and keep the
+  `Q` undoes a change, `Y` redoes it. Changes save automatically to
+  the open layout. A plan records the survey origin and keeps the
   original positions when reopened.
 - Gardener is the default. Press `7` to compare with the hiker, or run
   with `--avatar hiker`. This leaves the game character selection alone.
 
+## Try two designs in the same place
+
+Open **Layouts** or press Shift + L. **My garden** is the original
+`design.garden`. Choose **Save a copy** to keep everything you have
+planted, or **New empty** to start with just the measured site. Type a
+name and press Enter. Each new layout lives in its own file under
+`Layouts/`. An example in `Examples/` always opens as a new copy.
+The thumbnails share one extent with grid north at the top.
+
+Use **A / B** or Shift + J to swap the two most recent layouts. The
+camera, date, time and pinned light or route reading stay in place.
+In **Inspect sun**, the **Change** column compares each month with the
+previous layout. A negative value means less direct sun in the open
+layout. The bottom line compares the selected date. Each layout uses
+its own raised soil level at the same map point.
+Undo and redo belong to each layout for this visit. A normal launch
+reopens the last named design using `last-layout.txt`. A screenshot,
+movie or audit defaults to the original. To choose a file for a run,
+pass `--plan "$PROJECT/Layouts/Herbs.garden"`.
+
+## Controls
+
 | Key | View or action |
 | --- | --- |
 | `6`, `3` | Follow the gardener or look out at eye level |
+| Shift + L, Shift + J | Open layouts, swap current and previous |
 | `J` | Switch between the garden and plan |
 | `1`, `2`, `4` | North-up plan, free orbit, city district |
 | `5` | Inspect the registered 2023 Polycam scan |
