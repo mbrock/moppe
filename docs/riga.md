@@ -1,0 +1,105 @@
+# Fukušima and Kalna garden
+
+Both places belong to the normal map. From the travel wheel (the key
+labelled § or backtick), press **J** for the sauna or **G** for the garden.
+On the map, look for the pair of notes and the seedling. The fingerpost
+near the sauna points past the DJ bus and the fire pit to the treehouse.
+See [Features](features.md) for controls and the optional Riga sun.
+
+## Arrive on foot
+
+Run this from the checkout after building. On Linux use `build/moppe`.
+Change `fukusima` to `kalna` for the garden. To check a crossing, use
+`treehouse` at the foot of the stairs or `gangway` facing the raft. Hold
+`W` to walk straight ahead.
+
+```sh
+MOPPE_OPENING=none MOPPE_CUSTOMIZER=off MOPPE_POINT=1 \
+MOPPE_WALK=fukusima MOPPE_WALK_START_ONLY=1 \
+build/moppe.app/Contents/MacOS/moppe --seed 123 --world-size 80
+```
+
+A visit runs in the current world. Both sites stay in place as you move
+between them, and the stove, music, hearth and crops keep their session
+state. Each has a guest hammock. Your portable camp remains separate.
+
+## Placing the buildings
+
+The layout studies supplied local measurements. In the game +X is east
+and −Z is north. Bearings run clockwise from north. Kalna's garden opens
+through its southern gate at 180.12°. The bathhouse looks across the water
+at a preferred 282.36°. These are the directions the **sites** face. A
+walker arriving on the street looks the other way, into the garden.
+
+- `riga_sites.cc` surveys river reaches, first at the surveyed heading,
+  then at other westerly headings. Lake shores come next. On dry land the
+  bathhouse can appear without a jetty. Kalna tries road verges and then
+  clear ground while keeping its bearing. Unbuildable worlds can omit
+  either place. The planner checks existing settlements and transport
+  corridors before reserving clearings and grading local pads.
+- Each assembly has its own metre-space frame. The fire, bar, wall and
+  lookout can follow a bend. The stair and ramp meet the local bank and
+  water height. A one-time sample of the same fine terrain used by the
+  walker gives the small props their final heights without moving the
+  active streaming window. Fence panels and the fallen maple follow the
+  terrain across their full lengths.
+- `riga_walk.cc` makes solid obstacles and raised floors. Pointer routes
+  enter through the thresholds of the two sauna rooms, the foot of the
+  treehouse stairs or the bank above the raft. `riga_play.cc` checks
+  available actions again on arrival. Hand poses, steam, fire and the DJ
+  set use the same positions as interaction and sound.
+- The garden has an oak toward the street, maples supporting the yellow
+  hammock, a fallen maple, birches, two plum trees and volunteer trees.
+  The game's broadleaf canopy stands in for several species. Positions
+  and heights are approximate. This is a playable interpretation on
+  generated land, unsuitable for taking construction measurements.
+
+## Record the two places
+
+The launch log includes the world and site frames. Make shots from the
+log of the same seed, size, terrain resolution, profile and backend. The
+tour cuts between the sites. It skips any missing locations and prints
+the resulting duration. Use `--stills build/poses` to save a locked
+camera per shot, or `--site kalna` for just the garden.
+
+```sh
+tools/record build/sauna.mp4 fukusima-play --audio -- \
+  --seed 123 --world-size 80 --terrain-resolution 4096 2>build/visit.log
+tools/record build/garden.mp4 kalna-play --audio -- \
+  --seed 123 --world-size 80 --terrain-resolution 4096
+tools/riga-tour build/visit.log -o build/tour.shots
+MOPPE_OPENING="$PWD/build/tour.shots" MOPPE_HUD=none MOPPE_DAY=0 \
+MOPPE_RIGA_DATE=2026-06-21 MOPPE_WEATHER=clear \
+tools/record build/tour.mp4 opening --clock 16.3 --seconds 37 -- \
+  --seed 123 --world-size 80 --terrain-resolution 4096
+```
+
+## Edit the kit
+
+`models/riga.blend` holds the independent assemblies with three detail
+levels each. Preserve each part's origin and check its matching walk
+surfaces and interaction points when changing the shape. Re-export from
+the checkout with Blender. The rigid exporter writes the mesh header
+and the three packed Arrow tables under `data/models/riga`.
+
+```sh
+blender -b models/riga.blend -P tools/figure/riga.py -- --check
+blender -b models/riga.blend -P tools/figure/export_model.py -- riga_model
+```
+
+## Reference credits
+
+The original site studies used the following survey sources under
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/),
+accessed 18 December 2026.
+
+- Rīgas valstspilsētas pašvaldība, GEO Rīga
+  [2022 LiDAR, reality model and orthophotos](https://georiga.eu/atvertie-dati/lidar-punktu-makonis/)
+  and [building footprints](https://georiga.eu/atvertie-dati/buves-rigas-valstspilsetas-administrativaja-teritorija/).
+- Valsts zemes dienests,
+  [open cadastral spatial data](https://data.gov.lv/dati/dataset/kadastra-informacijas-sistemas-atverti-telpiskie-dati).
+
+The studies aligned and interpreted the surveys, sketches and photographs.
+The game meshes simplify the outlines, use local origins, and adapt their
+heights and placement to generated terrain. The painted panels and bus art
+were drawn for the game. The kit contains no source photos or survey tiles.
