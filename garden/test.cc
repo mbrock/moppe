@@ -156,6 +156,29 @@ namespace moppe::garden {
       MOPPE_CHECK (!finish (g).blocked);
     }
 
+    MOPPE_TEST (garden_tank_is_on_the_casting_not_the_tap_table) {
+      auto path = environment ("MOPPE_GARDEN_TEST_SITE");
+      if (!path)
+        return;
+      auto s = Survey::load (path);
+      if (!s.places.contains ("slabs"))
+        return;
+      Shade world;
+      yard (s, world, nullptr);
+      world.index ();
+      const auto down = unit_direction (Vec3 (0, -1, 0));
+      auto above = [&] (plan_position_t p) {
+        const auto h = world.pick (s.on_ground (p, 2.8f * m), down);
+        MOPPE_CHECK (h.kind == Block::structure);
+        return meters_value (2.8f * m - h.distance);
+      };
+      // The old IBC over the left side of the table would intercept
+      // this ray a metre above the boards. Aim beside the filling hole.
+      MOPPE_CHECK_NEAR (above (plan_position (-7.55f, -16.78f)), .864f, .03f);
+      MOPPE_CHECK_NEAR (above (plan_position (-7.52f, -18.29f)), 2.06f, .17f);
+      MOPPE_CHECK (s.yard.water.installed ());
+    }
+
     MOPPE_TEST (garden_hammock_blocks_the_walk_and_the_sky) {
       auto s = fixture ();
       Shade world;

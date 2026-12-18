@@ -94,7 +94,8 @@ namespace moppe::garden {
                             return terrain::surface_elevation_point (
                               m_site.level (p));
                           } },
-                      bed_solids (m_site));
+                      bed_solids (m_site),
+                      { .platforms = m_site.places.contains ("slabs") });
       m_spray_obstacles.append_boxes (fittings.boxes);
       std::vector<SolidBox> objects;
       for (const auto& [axis, depth, bottom, top] : m_site.fittings) {

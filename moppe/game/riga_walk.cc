@@ -301,7 +301,9 @@ namespace moppe::game {
         }
       }
 
-      void garden (const KalnaSite& s, std::span<const mov::SolidBox> beds) {
+      void garden (const KalnaSite& s,
+                   std::span<const mov::SolidBox> beds,
+                   SurveySolids survey) {
         fallen_maple (s.plot);
         const auto cottage = turned (s.house, -.048f * u::rad);
         solid (cottage, 0, 0, 7020, 11740, 5100, -1260);
@@ -326,8 +328,10 @@ namespace moppe::game {
         solid (toilet, -263, 0, 456, 476, 540);
         solid (s.workbench, 0, 0, 740, 2910, 815);
         if (s.water.installed ()) {
-          solid (s.water.table, 0, 0, 2090, 1250, 862);
-          solid (s.water.table, -339, 0, 1060, 1180, 2020);
+          if (!survey.platforms) {
+            solid (s.water.table, 0, 0, 2090, 1250, 862);
+            solid (s.water.table, -339, 0, 1060, 1180, 2020);
+          }
           solid (s.water.taps[0].base, 0, 0, 89, 84, 832);
           solid (s.water.taps[2].base, 0, 0, 116, 116, 1510);
         }
@@ -353,20 +357,22 @@ namespace moppe::game {
         for (int i = 0; i < 5; ++i)
           slab (play, 604, 1465 - 125 * i, 220 + 213 * i, 640, 142, 52);
         const auto blocks = yard::platform (s);
-        slab (blocks, -3771, -126, 849, 3280, 1180, 849);
-        slab (blocks, -3897, -2002, 1899, 3350, 1200, 1899);
-        slab (blocks, -1094, -1157, 1249, 1260, 3310, 1249);
-        slab (blocks, -2203, -3639, 1219, 5850, 1420, 1219);
-        slab (blocks, -2502, -3619, 1529, 2950, 780, 310);
-        slab (blocks, -3160, -2900, 1710, 710, 666, 118);
-        slab (blocks, -2010, -3080, 1374, 810, 339, 155);
-        // Each short tread is 200 mm deep with a 180 mm rise. An
-        // uninterrupted contact surface keeps the capsule clear of the
-        // vertical edges, including at a slow walk on sloping terrain.
-        ramp (blocks.world (displacement (-1370 * mm, 59 * mm, 1750 * mm)),
-              blocks.world (displacement (-1370 * mm, 1249 * mm, 428 * mm)),
-              -blocks.forward,
-              680 * mm);
+        if (!survey.platforms) {
+          slab (blocks, -3771, -126, 849, 3280, 1180, 849);
+          slab (blocks, -3897, -2002, 1899, 3350, 1200, 1899);
+          slab (blocks, -1094, -1157, 1249, 1260, 3310, 1249);
+          slab (blocks, -2203, -3639, 1219, 5850, 1420, 1219);
+          slab (blocks, -2502, -3619, 1529, 2950, 780, 310);
+          slab (blocks, -3160, -2900, 1710, 710, 666, 118);
+          slab (blocks, -2010, -3080, 1374, 810, 339, 155);
+          // Each short tread is 200 mm deep with a 180 mm rise. An
+          // uninterrupted contact surface keeps the capsule clear of the
+          // vertical edges, including at a slow walk on sloping terrain.
+          ramp (blocks.world (displacement (-1370 * mm, 59 * mm, 1750 * mm)),
+                blocks.world (displacement (-1370 * mm, 1249 * mm, 428 * mm)),
+                -blocks.forward,
+                680 * mm);
+        }
         // Keep the side of the chute solid. Its rider follows the exact
         // profile, independent of the walker's ordinary stair limit.
         for (int i = 0; i < 12; ++i) {
@@ -434,7 +440,8 @@ namespace moppe::game {
 
   void RigaWalkways::build (const RigaSites& sites,
                             const PlaceGround& land,
-                            std::span<const mov::SolidBox> beds) {
+                            std::span<const mov::SolidBox> beds,
+                            SurveySolids survey) {
     published.reset ();
     boxes.clear ();
     treads.clear ();
@@ -442,7 +449,7 @@ namespace moppe::game {
     if (sites.fukusima)
       builder.riverbank (*sites.fukusima);
     if (sites.kalna)
-      builder.garden (*sites.kalna, beds);
+      builder.garden (*sites.kalna, beds, survey);
   }
 
   std::optional<meters_t> RigaWalkways::hit (const RigaSites& sites,

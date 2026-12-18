@@ -391,6 +391,12 @@ changing the game or overwriting a saved planting scheme.
 - `playhouse` replaces the little red cabin, decking, slide and sand.
   Look under the deck for the buttoned sofa and the yellow seat.
   The digger, shovels and red horse are visual details.
+- `slabs` fits four stacks of cast concrete around the western ladder.
+  Their edges and the tank come from the registered phone scan. A newer
+  view shows the two separate red seats and a planting box. The desk
+  stands in front of the tank. The fitted furniture retains the live
+  workbench tap, hose and regulator. In the 2023 scan view the original
+  boards, extra blocks and older furnishings are still visible.
 
 Press **2** for Orbit and use the right mouse button to pan over to
 the house. Scroll to move closer. Hold Shift while dragging up with

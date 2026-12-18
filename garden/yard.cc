@@ -254,11 +254,14 @@ namespace moppe::garden {
     }
     const bool terrace = site.places.contains ("terrace");
     const bool playhouse = site.places.contains ("playhouse");
+    const bool slabs = site.places.contains ("slabs");
     for (const auto& part : parts) {
       if (terrace && (part.model == k_tunnel || part.model == k_tunnel_roof))
         continue;
       if (playhouse && (part.model == k_playhouse || part.model == k_sand ||
                         part.model == k_slide))
+        continue;
+      if (slabs && part.model == k_platforms)
         continue;
       const auto pivot = part.origin;
       const auto cover = part.leaf >= 0                   ? Cover::store
@@ -342,8 +345,11 @@ namespace moppe::garden {
     // The light study, cursor and renderer share the same mesh.
     render::DrawList dl;
     hammock (dl, site);
-    game::draw_waterworks (
-      dl, site.yard, [&] (auto p) { return site.level (p); }, materials);
+    game::draw_waterworks (dl,
+                           site.yard,
+                           [&] (auto p) { return site.level (p); },
+                           materials,
+                           { .workbench = !slabs });
     auto add =
       [&] (render::IndexedMesh mesh, bool roof = false, bool textured = false) {
         for (std::size_t i = 0; i + 2 < mesh.indices.size (); i += 3) {
@@ -400,7 +406,8 @@ namespace moppe::garden {
         prev = v;
       }
     };
-    solid (w.table, 2100, 1250);
+    if (!slabs)
+      solid (w.table, 2100, 1250);
     solid (w.taps[0].base, 85, 85);
     solid (w.taps[2].base, 116, 116);
     return result;

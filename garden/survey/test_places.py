@@ -8,6 +8,7 @@ import numpy as np
 
 from cover import foot_traffic
 from places import places
+from places.concrete import GREY, casting
 from places.geometry import Yard, patch_normals
 from source import Grid
 
@@ -43,6 +44,23 @@ class Ground(unittest.TestCase):
             f.obstacle((0, 0), 2, .5, 0, .66)
 
 
+    def test_cored_panel_has_recesses_beyond_both_end_faces(self):
+        yard = Yard(Grid(np.zeros((5, 5)), -2, -2, 1))
+        f = yard.frame(0, 0)
+        profile = [(-1, .2, .5), (1, .17, .47)]
+        casting(f, .9, profile, GREY, cores=3)
+        pts = np.concatenate([mesh[0] for mesh in yard.layers['body']])
+        flat = pts.reshape(-1, 3)
+        for side in (-1, 1):
+            # The backs of the three bores sit 181 mm behind each end.
+            back = flat[np.isclose(flat[:, 0], side*.819)]
+            for z in (-.872/3, 0, .872/3):
+                self.assertTrue(np.isclose(back[:, 2], z).any())
+        with self.assertRaises(ValueError):
+            casting(f, .9, profile[::-1], GREY)
+        with self.assertRaises(ValueError):
+            casting(f, .9, [(0, .4, .3), (2, 0, .2)], GREY)
+
     def test_smooth_seam_excludes_adjoining_board(self):
         # The two faces of a fold share vertices along X. A flat
         # board touching that seam keeps its own face normal.
@@ -66,7 +84,7 @@ class Bake(unittest.TestCase):
                 np.array([65, 81], '<u4').tofile(f)
                 np.array([-32, -40, 1], '<f4').tofile(f)
                 np.zeros((81, 65), '<f4').tofile(f)
-            s.config['places'] = ['terrace', 'playhouse']
+            s.config['places'] = ['terrace', 'playhouse', 'slabs']
             places(s)
             for place in s.config['places']:
                 self.assertIn(f'place {place}', (out/'places.txt').read_text())

@@ -18,6 +18,12 @@ namespace moppe::game {
     bool handrail;
   };
 
+  // A measured yard can supply its own hose and walking obstacles for
+  // a complete assembly. The procedural world uses the stock set.
+  struct SurveySolids {
+    bool platforms = false;
+  };
+
   struct RigaWalkways {
     std::vector<PierTread> treads;
     std::vector<mov::SolidBox> boxes;
@@ -32,7 +38,8 @@ namespace moppe::game {
     // A survey can supply the four independently levelled bed frames.
     void build (const RigaSites& sites,
                 const PlaceGround& land,
-                std::span<const mov::SolidBox> beds = {});
+                std::span<const mov::SolidBox> beds = {},
+                SurveySolids survey = {});
     // Raised decks are boxes, never part of the ground height field.
     // Pick their top faces before the terrain beneath the pointer.
     std::optional<meters_t> hit (const RigaSites& sites,

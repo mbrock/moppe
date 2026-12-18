@@ -396,9 +396,10 @@ namespace moppe::game {
       rod (dl, point (0, 1048, 660), point (0, 1048, 666), 26 * mm, dark, 14);
     }
 
-    void worktop (DrawList& dl, const Texture* materials) {
+    constexpr DisplayColor board (.599f, .484f, .353f);
+
+    void workbench (DrawList& dl, const Texture* materials) {
       constexpr DisplayColor weathered (.486f, .416f, .327f);
-      constexpr DisplayColor board (.599f, .484f, .353f);
       for (int s : { -1, 1 }) {
         for (int x : { -890, -45, 930 })
           timber (dl, materials, x, 350, s * 484, 83, 918, 87, weathered);
@@ -430,6 +431,9 @@ namespace moppe::game {
       dl.translate (point (-339, 0, 0));
       tank (dl);
       dl.pop ();
+    }
+
+    void bench_tap (DrawList& dl) {
       // A pipe climbs the concrete, turns back and clips to the right
       // edge of the worktop. Leave the regulator within arm's reach.
       dl.material (.04f, .59f, .026f);
@@ -580,7 +584,8 @@ namespace moppe::game {
   void draw_waterworks (render::DrawList& dl,
                         const KalnaSite& k,
                         WaterGround ground,
-                        const render::Texture* materials) {
+                        const render::Texture* materials,
+                        WaterFurniture furniture) {
     using namespace plumbing;
     if (!k.water.installed ())
       return;
@@ -598,7 +603,9 @@ namespace moppe::game {
     crate (dl);
     dl.pop ();
     enter (dl, w.table, at);
-    worktop (dl, materials);
+    if (furniture.workbench)
+      workbench (dl, materials);
+    bench_tap (dl);
     dl.pop ();
     for (unsigned i : { 0u, 2u }) {
       enter (dl, w.taps[i].base, at);
