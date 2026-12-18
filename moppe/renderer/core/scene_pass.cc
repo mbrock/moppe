@@ -471,9 +471,7 @@ namespace moppe::nhal::core {
       m_shadow.record_caster (&m, model);
       return;
     }
-    const Mat4 rel_model = model.relative_to (m_frame.scene_eye ());
-    if (!m.wind &&
-        !m.bounds.visible (m_frame.scene_view_proj_rel () * rel_model))
+    if (!in_scene (m, model))
       return;
     m_frame.open_scene ();
     auto previous = model;
@@ -786,6 +784,16 @@ namespace moppe::nhal::core {
     const float r = meters_value (radius);
     return MeshBounds { centre, displacement (Vec3 (r, r, r)) }.visible (
       m_frame.scene_view_proj ());
+  }
+
+  bool ScenePass::in_scene (const NhalMesh& mesh,
+                            const render::MeshTransform& model) const {
+    // Wind moves vertices outside their baked bounds.
+    if (mesh.wind)
+      return true;
+    const Mat4 local = model.relative_to (m_frame.scene_eye ());
+    return mesh.bounds.visible (m_frame.scene_view_proj_rel () * local,
+                                { 0, 0, m_frame.width (), m_frame.height () });
   }
 
   float ScenePass::scene_focal_pixels () const {

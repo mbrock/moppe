@@ -44,6 +44,8 @@ namespace moppe::nhal::core {
                    const std::function<void ()>& ensure_present);
 
     bool in_scene (position_t centre, meters_t radius) const;
+    bool in_scene (const NhalMesh& mesh,
+                   const render::MeshTransform& model) const;
     float scene_focal_pixels () const;
 
     // Draws runs through their states' uber pipelines, or all of them

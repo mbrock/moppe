@@ -289,7 +289,8 @@ namespace moppe::nhal::world {
                                    const Mat4& model,
                                    core::ScenePass& scene) {
     const auto& m = static_cast<const core::NhalMesh&> (mesh);
-    if (!m.vertices || m_frame.scene_closed ())
+    if (!m.vertices || m_frame.scene_closed () ||
+        !scene.in_scene (m, { model }))
       return;
     m_frame.open_scene ();
     scene.draw_runs ({}, &m, m.runs, { model }, { model }, m_waterfall);

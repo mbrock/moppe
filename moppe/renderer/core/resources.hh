@@ -8,6 +8,7 @@
 #include <moppe/render/slug.hh>
 #include <moppe/render/text.hh>
 #include <moppe/render/types.hh>
+#include <moppe/renderer/core/mesh_bounds.hh>
 #include <moppe/renderer/core/packing.hh>
 #include <moppe/renderer/core/ray_geometry.hh>
 #include <moppe/renderer/core/shadow_inset.hh>
@@ -101,12 +102,6 @@ namespace moppe::nhal::core {
       if (const std::shared_ptr<Device> d = device.lock ())
         d->destroy (handle);
     }
-  };
-
-  struct MeshBounds {
-    position_t centre {};
-    displacement_t half_extent {};
-    bool visible (const Mat4& clip_from_local) const;
   };
 
   struct NhalMesh final : render::Mesh, std::enable_shared_from_this<NhalMesh> {

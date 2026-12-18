@@ -2,6 +2,7 @@
 #include <moppe/nhal/table.hh>
 #include <moppe/platform/sdl/window_size.hh>
 #include <moppe/render/viewport.hh>
+#include <moppe/renderer/core/mesh_bounds.hh>
 
 #include <tests/test.hh>
 
@@ -14,6 +15,45 @@ namespace {
   // Sixteen wide for every nine high.
   constexpr moppe::aspect_ratio_t wide =
     16.0f / 9.0f * moppe::aspect_ratio[mp_units::one];
+}
+
+MOPPE_TEST (mesh_culling_uses_the_zero_to_w_depth_interval) {
+  using namespace moppe;
+  const auto eye = Mat4::perspective_reversed (90 * u::deg, 1, 1, 100);
+  const auto sun = Mat4::ortho (-10, 10, -10, 10, 1, 100);
+  const nhal::core::MeshBounds box { {}, displacement (Vec3 (.5f, .5f, .5f)) };
+  for (const Mat4& clip : { eye, sun }) {
+    const auto at = [&] (float depth) {
+      return box.visible (clip * Mat4::translation (Vec3 (0, 0, -depth)));
+    };
+    MOPPE_CHECK (!at (0));
+    MOPPE_CHECK (at (.75f));
+    MOPPE_CHECK (at (93));
+    MOPPE_CHECK (at (100.25f));
+    MOPPE_CHECK (!at (101));
+  }
+}
+
+MOPPE_TEST (a_rigid_mesh_must_span_one_output_pixel_on_either_axis) {
+  using namespace moppe;
+  const auto eye = Mat4::perspective_reversed (90 * u::deg, 2, .1f, 45000);
+  const auto view = eye * Mat4::translation (Vec3 (0, 0, -10000));
+  const Viewport output { 0, 0, 2000, 1000 };
+  const nhal::core::MeshBounds car { {}, displacement (Vec3 (1, 1, 3)) };
+  MOPPE_CHECK (car.visible (view));
+  MOPPE_CHECK (!car.visible (view, output));
+  MOPPE_CHECK (car.visible (view, { 0, 0, 4000, 2000 }));
+  MOPPE_CHECK (car.visible (eye, output));
+  // Tall, wide, or nearly end-on at the edge of the view.
+  for (const auto& half :
+       { Vec3 (1, 12, 1), Vec3 (12, 1, 1), Vec3 (1, 1, 12) }) {
+    const nhal::core::MeshBounds box { position (Vec3 (19990, 0, 0)),
+                                       displacement (half) };
+    MOPPE_CHECK (box.visible (view, output));
+  }
+  const auto zoom = Mat4::perspective_reversed (6 * u::deg, 2, .1f, 45000);
+  MOPPE_CHECK (
+    car.visible (zoom * Mat4::translation (Vec3 (0, 0, -10000)), output));
 }
 
 MOPPE_TEST (the_point_grid_follows_display_moves_and_not_a_scene_scale) {

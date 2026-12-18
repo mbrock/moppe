@@ -1,5 +1,5 @@
 // Core GPU resource construction (textures, baked meshes, Slug glyph sets,
-// and placed world text) and mesh frustum bounds tests.
+// and placed world text).
 
 #include <moppe/profile.hh>
 #include <moppe/render/texture_mips.hh>
@@ -35,24 +35,6 @@ namespace moppe::nhal::core {
   static_assert (offsetof (V, color) == word * streamed::color);
   static_assert (offsetof (V, lit) == word * streamed::lit);
   static_assert (offsetof (V, surface) == word * streamed::surface);
-
-  // Test the support point of the local box against each clip plane.
-  // A one-percent guard band covers the scene's subpixel jitter.
-  bool MeshBounds::visible (const Mat4& m) const {
-    for (int axis = 0; axis < 3; ++axis) {
-      for (float sign : { -1.0f, 1.0f }) {
-        float reach = 1.01f * m.at (3, 3) + sign * m.at (3, axis);
-        for (int i = 0; i < 3; ++i) {
-          const float n = 1.01f * m.at (i, 3) + sign * m.at (i, axis);
-          reach += n * position_value (centre)[i] +
-                   std::abs (n) * displacement_value (half_extent)[i];
-        }
-        if (reach < 0)
-          return false;
-      }
-    }
-    return true;
-  }
 
   void upload_rgba (Device& device,
                     Texture texture,

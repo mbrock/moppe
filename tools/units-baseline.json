@@ -58,10 +58,10 @@
       "escapes": 637
     },
     "NHAL renderer": {
-      "share": 64.2,
-      "files": 44,
-      "typed": 496,
-      "raw_float": 248,
+      "share": 64.8,
+      "files": 45,
+      "typed": 504,
+      "raw_float": 245,
       "raw_vector": 29,
       "escapes": 275
     },
@@ -124,8 +124,8 @@
     "Tests": {
       "share": 66.6,
       "files": 148,
-      "typed": 2307,
-      "raw_float": 905,
+      "typed": 2310,
+      "raw_float": 906,
       "raw_vector": 254,
       "escapes": 2372
     },
