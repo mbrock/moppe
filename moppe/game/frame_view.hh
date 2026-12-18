@@ -362,6 +362,7 @@ namespace moppe::game {
   // mutable application mode while encoding commands.
   struct FrameVisibility {
     bool cinematic = false;
+    bool cutaway = false;
     bool sky_before_terrain = false;
     bool sky_after_terrain = true;
     bool undergrowth = true;

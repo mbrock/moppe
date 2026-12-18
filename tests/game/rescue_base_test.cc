@@ -665,6 +665,23 @@ MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
                       (y_of (vg.at) + programming_house_floor_y)) <
                  0.08f * u::m);
     MOPPE_CHECK (!session.can_deploy_parachute (fx.generated.surface ()));
+
+    session.set_rooms (rooms, wg.period ());
+    session.orbit = vg.forward;
+    session.settle_camera (fx.generated.surface ());
+    MOPPE_CHECK (session.interior ().has_value ());
+    const auto eye = session.camera ().position ();
+    session.orbit = -vg.forward;
+    session.orbit_zoom = 1.8f * scale_factor[one];
+    session.settle_camera (fx.generated.surface ());
+    const auto wide = session.camera ().position ();
+    MOPPE_CHECK (y_of (wide) > y_of (eye) + 1.f * u::m);
+    MOPPE_CHECK (dot (displacement_value (wide - eye), fwd) > 5.f);
+    session.walker ().spawn (
+      local_pt (8.1f * u::m, programming_house_roof_deck_y, 2.35f * u::m),
+      vg.forward);
+    session.settle_camera (fx.generated.surface ());
+    MOPPE_CHECK (!session.interior ());
   }
 
   // 4. Dynamic radar sweep & glow beacon passes emit non-empty geometry.

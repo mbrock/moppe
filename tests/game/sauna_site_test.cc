@@ -58,6 +58,12 @@ MOPPE_TEST (sauna_faces_the_shore_and_grades_the_dry_end_only) {
   MOPPE_CHECK (beach.works.size () == 1);
   const auto pad = beach.works.ground (bank, beach.land.ground (bank));
   MOPPE_CHECK (pad + .20f * u::m == *s->floor (bank, beach.land.period));
+  for (const auto x : { porch_left, porch_right }) {
+    const auto p =
+      plan (s->world (displacement (x, {}, porch_front + 1.9f * u::m)));
+    MOPPE_CHECK (beach.works.ground (p, beach.land.ground (p)) == pad);
+    MOPPE_CHECK (pad > beach.land.water (p));
+  }
   MOPPE_CHECK (beach.works.ground (wet, beach.land.ground (wet)) ==
                beach.land.ground (wet));
   beach.places.index_footprints ();

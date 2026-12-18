@@ -252,21 +252,25 @@ namespace moppe {
       m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
       if (!on_moon && m_places.sauna && logic ().m_sauna.revealed ()) {
-        const auto& site = *m_places.sauna;
         const auto& bath = logic ().m_sauna;
         const auto dark = bath.inside.numerical_value_in (one) *
                           (1.f - bath.foyer.numerical_value_in (one));
         params.exposure_bias *=
           1.f - dark * (.46f - .19f * bath.acclimate.numerical_value_in (one));
+      }
+      if (const auto& room = session ().interior ();
+          room && selected.scene == PlayScene::point && !m_point.sauna_camera) {
+        frame.visibility.cutaway = true;
+        const auto centre = terrain::nearest_image (
+          room->centre, frame.camera.position, places_period ());
+        const auto& x = direction_value (room->x);
         params.cutaway = {
-          .centre = terrain::nearest_image (
-            site.at, frame.camera.position, places_period ()),
-          .forward = site.forward,
-          .amount =
-            smoothstep (
-              .36f, 1.f, logic ().m_sauna.inside.numerical_value_in (one)) *
-            proportion[one],
-          .door = logic ().m_sauna.entry
+          .centre = at_height (plan (centre), y_of (centre) + room->floor),
+          .forward = unit_direction (Vec3 (-x[2], 0, x[0])),
+          .half_x = room->half_x,
+          .half_z = room->half_z,
+          .height = room->ceiling - room->floor,
+          .amount = 1.f * proportion[one],
         };
       }
       params.subject_distance =

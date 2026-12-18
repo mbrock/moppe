@@ -172,6 +172,18 @@ namespace moppe::game {
       }
     const std::vector<ChaseCamera::Room> compound_rooms = base_rooms (base);
     rooms.insert (rooms.end (), compound_rooms.begin (), compound_rooms.end ());
+    if (sauna) {
+      using namespace sauna_layout;
+      const auto& f = direction_value (sauna->forward);
+      rooms.push_back ({
+        .centre = sauna->world (displacement (vestibule_width / 2, {}, {})),
+        .x = unit_direction (Vec3 (f[2], 0, -f[0])),
+        .half_x = half_width + vestibule_width / 2,
+        .half_z = half_depth,
+        .ceiling = peak,
+        .cutaway = true,
+      });
+    }
     session.set_rooms (std::move (rooms), layout.period);
     session.logic ().m_their_beacons.assign (session.logic ().m_beacons.size (),
                                              Beacon {});

@@ -99,7 +99,7 @@ namespace moppe::game {
     proportion_t closer {}, linger {}, veranda {};
     bool quicken = false;
 
-    // The camera follows the work, including in an ordinary visit.
+    // Authored shots for the sauna film only.
     SaunaIntent direct ();
     void frame (seconds_t dt);
 

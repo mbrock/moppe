@@ -70,8 +70,8 @@ namespace moppe {
     struct Cutaway {
       position_t centre {};
       direction_t forward = unit_direction (Vec3 (0, 0, 1));
+      meters_t half_x {}, half_z {}, height {};
       proportion_t amount {};
-      proportion_t door {};
     };
 
     // Per-frame environment.  The view matrix already includes the

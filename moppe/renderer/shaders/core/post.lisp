@@ -186,14 +186,9 @@
                     (:y :quantity :distance :unit :metre)
                     (:z :quantity :distance :unit :metre)
                     (:w :quantity :proportion :unit :one)))
-      (cutaway :vec4               ; eye-relative centre XZ, fade, open door
+      (cut-planes :vec4            ; near and far planes
        :components ((:x :quantity :distance :unit :metre)
-                    (:y :quantity :distance :unit :metre)
-                    (:z :quantity :proportion :unit :one)
-                    (:w :quantity :proportion :unit :one)))
-      (cut-basis :vec4             ; outward XZ, near and far planes
-       :components ((:z :quantity :distance :unit :metre)
-                    (:w :quantity :distance :unit :metre))))))
+                    (:y :quantity :distance :unit :metre))))))
 
 ;;; Auto-exposure, on the GPU alone: 256 wide taps of the resolved image,
 ;;; log-averaged, ease the stored exposure toward mid-grey -- clamped to
@@ -1235,14 +1230,6 @@
   (vec3 (expt (swizzle c :x) 0.4545454) (expt (swizzle c :y) 0.4545454)
         (expt (swizzle c :z) 0.4545454)))
 
-;;; Let a little colour spill over the threshold and beyond the glazing.
-;;; Penumbra widens out from the jambs and dies away over the landing.
-(define-shader-function cut-spill (x out centre half-width reach)
-  (let* ((spread (+ 0.10 (* out 0.26)))
-         (edge (- (abs (- x centre)) half-width)))
-    (* (- 1.0 (smoothstep (* -1.0 spread) spread edge))
-       (- 1.0 (smoothstep 0.0 reach out)))))
-
 ;;; Reconstruct from the actual jittered depth texel. Keep the unnormalised
 ;;; ray since view-depth is distance along the optical axis. The axes turn
 ;;; with the building, so the floor stays put during an orbit or a zoom.
@@ -1254,25 +1241,19 @@
           (z (swizzle (texel-load scene-depth (uvec2 at)) :x)))
      (only-where (and (> z 1e-6) (<= z 1.0)) 1.0
        (let* ((depth (representation
-                      (view-depth z (swizzle cut-basis :z)
-                                    (swizzle cut-basis :w))))
+                      (view-depth z (swizzle cut-planes :x)
+                                    (swizzle cut-planes :y))))
               (st (- (/ (+ at (vec2 0.5 0.5)) size) shift))
               (ray (+ (swizzle view-forward :xz)
                       (* (swizzle view-right :xz)
                          (- (* 2.0 (swizzle st :x)) 1.0))
                       (* (swizzle view-up :xz)
                          (- 1.0 (* 2.0 (swizzle st :y))))))
-              (p (- (* depth ray) (swizzle (representation cutaway) :xy)))
-              (f (swizzle (representation cut-basis) :xy))
-              (x (dot p (vec2 (swizzle f :y) (* -1.0 (swizzle f :x)))))
-              (front (dot p f))
-              (edge (max (- (abs (- x 1.08)) 3.48) (- (abs front) 1.90)))
-              (out (max 0.0 (- front 1.90)))
-              (door (clamp (representation (swizzle cutaway :w)) 0.0 1.0))
-              (spill (* (smoothstep 1.78 1.90 front)
-                        (max (* 0.92 door (cut-spill x out 3.38 0.47 3.40))
-                             (* 0.48 (cut-spill x out -0.795 1.025 2.40))))))
-         (* (smoothstep -0.04 0.20 edge) (- 1.0 spill))))))
+              (p (- (* depth ray) (swizzle (representation room-centre) :xz)))
+              (basis (representation room-plan))
+              (edge (- (abs (room-local p (swizzle basis :xy)))
+                       (swizzle basis :zw))))
+         (smoothstep -0.04 0.55 (max (swizzle edge :x) (swizzle edge :y)))))))
 
 ;;; A small four-tap shoulder around the normal centre sample. Keep the
 ;;; interior and HUD sharp; scale the blur with the display, not the
@@ -1303,8 +1284,8 @@
               (at (floor (* size (+ uv (* (swizzle temporal :zw) (vec2 0.5 -0.5))))))
               (tex (uvec2 (clamp at (vec2 0.0 0.0) (- size (vec2 1.0 1.0)))))
               (z (swizzle (texel-load scene-depth tex) :x))
-              (depth (representation (view-depth z (swizzle cut-basis :z)
-                                                    (swizzle cut-basis :w))))
+              (depth (representation (view-depth z (swizzle cut-planes :x)
+                                                    (swizzle cut-planes :y))))
               (y (swizzle q :y)) (clock (swizzle grade :z))
               (wave (sin (+ (* 11.0 y) (* -8.0 clock)
                             (* 2.0 (sin (- (dot q (vec3 5.0 8.0 4.0)) (* 13.0 clock)))))))
@@ -1330,7 +1311,7 @@
   (let* ((adapted (* (buffer-element exposure (uint 0)) (swizzle grade :x)))
          (bent (only-where (> (swizzle (representation heat) :w) 0.0) uv (heat-haze)))
          (sharp (swizzle (sample image linear-clamp bent) :rgb))
-         (amount (clamp (representation (swizzle cutaway :z)) 0.0 1.0))
+         (amount (swizzle view-up :w))
          (outside (only-where (> amount 0.0) 0.0 (* amount (outside-room))))
          (lit (only-where (> outside 0.0) sharp (soften-exterior)))
          ;; A crisp solar halo when looking directly toward the sun.

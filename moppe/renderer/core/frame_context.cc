@@ -318,14 +318,18 @@ namespace moppe::nhal::core {
     // When the roof lifts, the whole room needs a clear line of sight.
     // A long lens can put the eye in the canopy several trees away.
     // Open the existing foliage fade only as far as the exposed floor.
-    const auto aperture = params.cutaway.amount.numerical_value_in (one);
-    auto depth = meters_value (params.sight_depth);
-    const auto forward = direction_value (params.cam_forward);
-    if (aperture > 0.f) {
+    const auto& room = params.cutaway;
+    meters_t depth = params.sight_depth;
+    if (room.amount > proportion_t {}) {
       const displacement_t floor =
-        params.cutaway.centre - params.camera_pos - params.eye_residual;
-      depth =
-        std::max (depth, aperture * dot (displacement_value (floor), forward));
+        room.centre - params.camera_pos - params.eye_residual;
+      const auto& f = direction_value (room.forward);
+      frame.set_room_centre (
+        x_of (floor), y_of (floor), z_of (floor), room.height);
+      frame.set_room_plan (f[0], f[2], room.half_x, room.half_z);
+      const meters_t reach =
+        quantity_cast<isq::length> (dot (floor, params.cam_forward));
+      depth = std::max (depth, reach * room.amount.numerical_value_in (one));
     }
     const auto detail = params.vegetation_detail.numerical_value_in (one);
     m_scene_lod.update (float (m_scene_height) * detail * u::px,
@@ -334,8 +338,10 @@ namespace moppe::nhal::core {
                         m_frame_reset);
     frame.view_right = lanes (direction_value (params.cam_right) * tan_x,
                               2.f * pixels_value (m_scene_lod.focal ()));
-    frame.view_up = lanes (direction_value (params.cam_up) * tan_y, aperture);
-    frame.view_forward = lanes (forward, depth);
+    frame.view_up = lanes (direction_value (params.cam_up) * tan_y,
+                           room.amount.numerical_value_in (one));
+    frame.view_forward =
+      lanes (direction_value (params.cam_forward), meters_value (depth));
     frame.temporal = { float (m_scene_width),
                        float (m_scene_height),
                        jitter[0] * 2.0f / float (m_scene_width),
@@ -636,18 +642,8 @@ namespace moppe::nhal::core {
                   light.color.red * light.intensity.numerical_value_in (one)) *
           proportion[one]);
     }
-    const auto& room = m_params.cutaway;
-    const auto& f = direction_value (room.forward);
-    present.set_cut_basis (
-      f[0], f[2], render::camera_near_m * u::m, render::camera_far_m * u::m);
-    if (room.amount > 0.0f * proportion[one]) {
-      // The rays start at the actual eye, including its sub-grid remainder.
-      // Only small displacements reach the shader, even on a large map.
-      const displacement_t centre =
-        room.centre - m_params.camera_pos - m_params.eye_residual;
-      present.set_cutaway (
-        x_of (centre), z_of (centre), room.amount, room.door);
-    }
+    present.set_cut_planes (render::camera_near_m * u::m,
+                            render::camera_far_m * u::m);
     const Texture bloom_tex =
       m_params.bloom && run_bloom ? run_bloom (present) : bloom_fallback;
     open_display (Load::clear);

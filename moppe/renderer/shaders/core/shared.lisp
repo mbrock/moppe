@@ -44,7 +44,15 @@
       ;; Where the clouds' shadow grid lies: the x and z of its corner on
       ;; the cloud base, metres; its cells per metre; and how much of the
       ;; shadow to show, 0 for none (see CLOUD-LIT).
-      (cloud-shadow :vec4))))
+      (cloud-shadow :vec4)
+      (room-centre :vec4           ; eye-relative floor centre, clear height
+       :components ((:x :quantity :distance :unit :metre)
+                    (:y :quantity :distance :unit :metre)
+                    (:z :quantity :distance :unit :metre)
+                    (:w :quantity :distance :unit :metre)))
+      (room-plan :vec4             ; outward XZ and half extents
+       :components ((:z :quantity :distance :unit :metre)
+                    (:w :quantity :distance :unit :metre))))))
 
 ;;; A single scene shader body for the ordinary two targets and the
 ;;; four-target lighting pass. SURFACE-MOTION leaves material guides only
@@ -79,6 +87,10 @@
     `(define-scene-fragment ,name (:overlay) ,@args)))
 
 ;;; -- shared ---------------------------------------------------------------
+
+(define-shader-function room-local (offset facing)
+  (vec2 (dot offset (vec2 (swizzle facing :y) (* -1.0 (swizzle facing :x))))
+        (dot offset facing)))
 
 (define-shader-function ndc-uv (ndc)
   (vec2 (+ (* (swizzle ndc :x) 0.5) 0.5) (- 0.5 (* (swizzle ndc :y) 0.5))))

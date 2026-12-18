@@ -3322,9 +3322,9 @@ namespace moppe::game {
     } else {
       fade (m_middle, {}, 42, ceiling);
     }
-    place (m_divider, {}, 33);
-    place (m_inner, inner, 34);
-    place (m_stair, {}, 37);
+    fade (m_divider, {}, 33, pose.partition_fade);
+    fade (m_inner, inner, 34, pose.partition_fade);
+    fade (m_stair, {}, 37, pose.partition_fade);
     place (near ? m_dry_gear : m_dry_gear_mid, {}, 44);
     renderer.draw_mesh_at (*m_room, frame, base);
     if (!pose.occupied[2])

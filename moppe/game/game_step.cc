@@ -576,7 +576,8 @@ namespace moppe::game {
   }
 
   void MoppeGame::finish_camera (seconds_t dt) {
-    if (session ().orbit && logic ().m_cam_mode == CAM_CHASE)
+    if (session ().orbit && !session ().interior () &&
+        logic ().m_cam_mode == CAM_CHASE)
       session ().camera ().keep_clear (m_trunk_field);
     // The hammock draws the eye from the original shot each tick.
     if (m_point.from_dial && logic ().m_camp.resting)

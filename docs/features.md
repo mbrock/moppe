@@ -80,7 +80,12 @@ build, test, and change the code; read this when working on a feature.
   clam-shell payload bay doors and Canadarm with `R`, and descend with
   `Shift` (landing gear deploys automatically near the ground).
   `MOPPE_DEMO=spaceship` and `MOPPE_DEMO=nasa_shuttle` start on their pads.
-- The radar house above the garage has five computer views. Stage one with
+- The Programming House above the garage shares the sauna's indoor view.
+  In adventure mode, cross the threshold to lift the roof and dim the
+  surroundings. Orbit and zoom as outdoors. The balcony and rooftop deck
+  stay outdoors. Start inside with `MOPPE_DEMO=programming_house_inside
+  MOPPE_OPENING=none MOPPE_POINT=1`.
+  The radar house has five computer views. Stage one with
   `MOPPE_TERMINAL=radar|ops|shell|snake|games`. In **Ops** (`2`), click a fire or
   companion or use Up/Down to track it. Range and bearing are from the
   station. When tracking a fire, the crew list also shows each player's
@@ -314,6 +319,9 @@ build, test, and change the code; read this when working on a feature.
   The planner looks for a reachable shore within 140 m of camp, allowing
   a walk of up to 165 m around the water. In a dry valley look for a
   woodland cabin. The travel wheel (`§` then `H`) still takes you there.
+  At the lake, a level strip runs two metres beyond the porch and an
+  eight-metre jetty leads to the swimming ladder. The adventure camera
+  stays under your control on the approach and inside, even on the bench.
   On the porch, press `E` or click the door. Click the chopping block to
   split birch before going in.
   In the changing room the hiker hangs the pack on a free hook. Click

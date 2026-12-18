@@ -33,10 +33,13 @@ namespace moppe::game {
     constexpr meters_t camp_radius = 140.f * u::m;
     constexpr meters_t max_walk = 165.f * u::m;
 
-    // Keep the rear edge fixed. At a dry site the terrace also carries
-    // the lawn in front, so a hillside cannot come through the porch.
+    // Two dry metres beyond the chairs. Even the longest batter ends
+    // before the ladder on the last section of the jetty.
+    constexpr meters_t apron = porch_front + 2.f * u::m;
+    constexpr meters_t rear = -8.1f * u::m;
+    constexpr meters_t jetty = 4 * landing_step;
     constexpr meters_t pad_forward (meters_t pier) {
-      return (pier > meters_t {} ? -2.5f : 1.f) * u::m;
+      return pier > meters_t {} ? (apron + rear) * .5f : 1.f * u::m;
     }
 
     plan_direction_t level (direction_t out) {
@@ -325,12 +328,9 @@ namespace moppe::game {
             (wet (tip + along (f, 16.f * u::m)) ? 16.f : 0.f) * u::m +
             (wet (tip + along (f, 32.f * u::m)) ? 18.f : 0.f) * u::m +
             22.f * std::min (1.f * u::m, meters_t (depth));
-          for (int i = 1; i <= 4; ++i) {
-            const auto pier = i * landing_step;
-            const auto centre =
-              tip - along (f, deck_end + pier) - along (side (f), landing_x);
-            consider (centre, f, pier, water, view);
-          }
+          const auto centre =
+            tip - along (f, deck_end + jetty) - along (side (f), landing_x);
+          consider (centre, f, jetty, water, view);
         }
       }
     };
@@ -479,7 +479,7 @@ namespace moppe::game {
       return std::nullopt;
     const auto& s = *search.site;
     const auto f = level (s.forward);
-    places.clearings.push_back ({ s.at, 7.f * u::m });
+    places.clearings.push_back ({ s.at, 8.5f * u::m });
     if (!s.waterside) {
       // On dry sites keep the front lawn open all the way to the porch.
       places.clearings.push_back (
@@ -501,13 +501,13 @@ namespace moppe::game {
         { s.world (displacement (landing_x, {}, deck_end + z)), 2.7f * u::m });
     // A 5 m building can fit between the vertices of a 4.88 m terrain
     // lattice. Carry the pad one more cell back up the hill so the drawn
-    // triangles also sit below the boards. Keep its water edge short.
+    // triangles also sit below the boards.
     const auto offset = pad_forward (s.landing);
     works.add (
       { .center = plan (s.at) + along (f, offset),
         .forward = f,
         .half_x = 8.5f * u::m,
-        .half_z = s.waterside ? 5.6f * u::m : 9.1f * u::m,
+        .half_z = offset - rear,
         .corner_radius = .5f * u::m,
         .elevation = terrain::surface_elevation_point (y_of (s.at) - step_up),
         .min_batter = 2.5f * u::m,

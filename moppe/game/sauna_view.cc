@@ -164,10 +164,24 @@ namespace moppe::game {
     pose.sleeping = room.bedding;
     for (int i = 0; i < SaunaPack::count; ++i)
       pose.occupied[i] = room.peg_taken (i);
-    pose.cutaway = !shadows && room.revealed () &&
-                   !sauna_layout::indoors (sauna->local (eye, layout.period));
+    const auto local = sauna->local (eye, layout.period);
+    // A close orbit can pass through the loft. Keep the slab lifted even
+    // there, but preserve the ceiling for first person and film inserts.
+    const bool orbit = frame.visibility.cutaway && room.under_roof;
+    pose.cutaway =
+      !shadows &&
+      (orbit || (room.revealed () && !sauna_layout::indoors (local)));
     pose.uncover = smoothstep (0, .66f, room.inside.numerical_value_in (one)) *
                    proportion[one];
+    if (orbit && !shadows) {
+      pose.uncover = 1.f * proportion[one];
+      if (!room.climbing () && room.area != SaunaArea::loft) {
+        const auto across = x_of (local) - sauna_layout::partition;
+        const auto behind = room.area == SaunaArea::hot ? across : -across;
+        pose.partition_fade =
+          .86f * smoothstep (0, .8f, meters_value (behind)) * proportion[one];
+      }
+    }
     constexpr std::uint64_t id = 0x250000000ULL;
     sauna_model.draw (r, basis, pose, d, shadows ? 0 : id);
     if (room.pouring () && d < 40.f * u::m)

@@ -291,6 +291,7 @@ namespace moppe::game {
     if (!std::isfinite (seconds_value (dt)) || dt < seconds_t {})
       dt = seconds_t {};
     CameraRig rig = camera_rig ();
+    m_interior.reset ();
     if (!orbit || !adventure || m_logic.m_cam_mode != CAM_CHASE ||
         dt == seconds_t {})
       m_adventure.reset ();
@@ -310,7 +311,26 @@ namespace moppe::game {
       if (!walking)
         rig.elevation -= orbit_lower;
       const auto body = rig.pivot;
-      if (adventure && dt > seconds_t {}) {
+      if (walking && !m_logic.m_on_moon) {
+        // Select the storey with the feet, never a scouting pivot or eye.
+        for (const auto& room : m_rooms)
+          if (room.cutaway &&
+              inside_room (room, m_room_period, m_walker.position ())) {
+            m_interior = room;
+            break;
+          }
+      }
+      if (m_interior) {
+        // Keep yaw, pitch and the player's zoom. Let the same spring come
+        // closer and higher so the floor stays legible over the near wall.
+        constexpr meters_t indoor_boom = 4.8f * u::m;
+        constexpr degrees_t indoor_elevation = 45.f * u::deg;
+        m_adventure.reset ();
+        rig.distance = indoor_boom * zoom;
+        rig.elevation = indoor_elevation;
+        if (adventure)
+          adventure->pan = {};
+      } else if (adventure && dt > seconds_t {}) {
         const auto raised = std::clamp (
           radians_t (rig.elevation.numerical_value_in (u::rad) * u::rad -
                      m_logic.m_look_pitch),
@@ -431,8 +451,10 @@ namespace moppe::game {
     // overhead. The look is held to what the camera can show, so turning
     // back answers at once.
     const radians_t base = rig.elevation.numerical_value_in (u::rad) * u::rad;
-    const radians_t raised = std::clamp (
-      radians_t (base - m_logic.m_look_pitch), -0.75f * u::rad, 1.35f * u::rad);
+    const radians_t low =
+      m_interior ? radians_t (20.f * u::deg) : -.75f * u::rad;
+    const radians_t raised =
+      std::clamp (radians_t (base - m_logic.m_look_pitch), low, 1.35f * u::rad);
     m_logic.m_look_pitch = inclination_t (base - raised);
     // Behind the subject, or before it facing back.
     const scale_factor_t flip =
@@ -445,9 +467,13 @@ namespace moppe::game {
                      rig.velocity,
                      dt);
     m_camera.limit (surface, dt);
+    if (m_interior)
+      return;
     const plan_position_t pivot = plan (rig.pivot);
     const plan_extent_t period = m_room_period;
     for (ChaseCamera::Room room : m_rooms) {
+      if (room.cutaway && orbit)
+        continue;
       const meters_t sx = terrain::whole_periods (
                             meters_value (x_of (pivot) - x_of (room.centre)),
                             plan_value (period).x ()) *

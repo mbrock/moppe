@@ -82,9 +82,9 @@ namespace moppe::game {
     const auto now = logic.m_total_time;
     const auto load_here = place_rest_load (camp, now);
     const bool at_seat = load_here > .001f * proportion[one];
-    if (!at_seat || logic.m_doing != Doing::on_foot ())
+    if (!at_seat || logic.m_doing != Doing::on_foot () || session.interior ())
       seat_approach.reset ();
-    if (logic.m_doing != Doing::on_foot ())
+    if (logic.m_doing != Doing::on_foot () || session.interior ())
       return;
     if (at_seat) {
       ChaseCamera& camera = session.camera ();

@@ -184,6 +184,8 @@ namespace moppe {
         meters_t half_z = 0.0f * u::m;
         meters_t floor = 0.0f * u::m;
         meters_t ceiling = 0.0f * u::m;
+        // In adventure view remove the lid instead of shortening the boom.
+        bool cutaway = false;
       };
 
       // Brings the camera in from beyond the room's walls when what it

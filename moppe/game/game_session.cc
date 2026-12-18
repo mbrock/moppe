@@ -683,6 +683,7 @@ namespace moppe::game {
     m_parachute.restore (state.parachute);
     m_walker.restore (state.walker);
     m_adventure.reset ();
+    m_interior.reset ();
     adventure.reset ();
     m_camera.restore (state.camera);
     m_stars.restore (state.stars);

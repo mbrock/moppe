@@ -132,6 +132,8 @@ namespace moppe::game {
       displacement (at::landing_x, 25 * mm, at::deck_end - 250 * mm + reach));
     session ().set_mode (Doing::on_foot ());
     session ().walker ().spawn (start, -site.forward);
+    if (point_view ())
+      session ().orbit = -site.forward;
     session ().settle_camera (surface ());
     m_teleport_cut = true;
     room.intent = SaunaIntent::none;
@@ -675,12 +677,6 @@ namespace moppe::game {
       z_of (p) > at::half_depth && z_of (p) <= at::porch_front;
     const bool near = in_room || (foot && (on_deck || on_pier || veranda) &&
                                   abs (y_of (p)) < 1750 * mm);
-    // On the marked walk, take up the lake-side view before the
-    // adventure camera's boom runs into the end wall or the eaves.
-    const bool arriving =
-      foot && m_point.look_ahead && !m_point.path.empty () &&
-      z_of (p) > 0 * mm && abs (y_of (p)) < 1800 * mm &&
-      hypot (x_of (p) - at::entry_x, z_of (p) - at::half_depth) < 8300 * mm;
     if (room.under_roof && !in_room)
       room.pack = {};
     room.under_roof = in_room;
@@ -739,7 +735,7 @@ namespace moppe::game {
           stove_time,
           sauna_celsius (5.f - 16.f * snow.numerical_value_in (one)),
           in_room || (by_door && room.entry > .5f * proportion[one]),
-          near || arriving || room.film))
+          near || room.film))
       tend_sauna (SaunaAction::pour);
     if (const auto action = room.stove.step (dt))
       tend_sauna (*action);
@@ -818,31 +814,14 @@ namespace moppe::game {
   static void place_sauna_lens (FrameViewInput& input,
                                 const SaunaSite& hut,
                                 position_t base,
-                                SaunaLens shot,
-                                proportion_t blend) {
+                                SaunaLens shot) {
     using namespace sauna_trip;
     auto& camera = input.selected_camera;
-    const auto v = blend.numerical_value_in (one);
-    const auto view = shot.eye;
-    const auto look = shot.focus;
-    const auto shift = oriented (hut, view);
-    const auto target = direction_of (oriented (hut, look - view));
-    auto const prior = camera.position;
-    auto travel = shift - quantity_cast<isq::displacement> (prior - base);
-    if (v == 1.f) {
-      camera.position = base + quantity_cast<isq::position_vector> (shift);
-      camera.eye_residual = eye_residual (base, shift, camera.position);
-    } else {
-      travel *= v;
-      camera.position = prior + quantity_cast<isq::position_vector> (travel);
-      camera.eye_residual = eye_residual (prior, travel, camera.position);
-    }
-    camera.forward =
-      unit_direction (normalized (direction_value (camera.forward) * (1.f - v) +
-                                  direction_value (target) * v));
-    const auto lens = shot.lens;
-    const auto start = gameplay_field_of_view (input);
-    camera.field_of_view = start + (lens - start) * v;
+    const auto shift = oriented (hut, shot.eye);
+    camera.position = base + quantity_cast<isq::position_vector> (shift);
+    camera.eye_residual = eye_residual (base, shift, camera.position);
+    camera.forward = direction_of (oriented (hut, shot.focus - shot.eye));
+    camera.field_of_view = shot.lens;
     camera.view = Mat4::look_at (
                     Vec3 (), direction_value (camera.forward), Vec3 (0, 1, 0)) *
                   Mat4::translation (-position_value (camera.position));
@@ -861,7 +840,7 @@ namespace moppe::game {
     const auto base =
       terrain::nearest_image (hut.at, subject_position (), places_period ());
     const auto lens = cuts.shots[id - 1].at (time);
-    place_sauna_lens (input, hut, base, lens, 1.f * proportion[one]);
+    place_sauna_lens (input, hut, base, lens);
     input.override_depth_of_field =
       FrameDepthOfField { .focus_distance =
                             (lens.focus - lens.eye).magnitude (),
@@ -872,32 +851,25 @@ namespace moppe::game {
   }
 
   void MoppeGame::frame_sauna (FrameViewInput& input) const {
-    using namespace sauna_trip;
     const auto& room = logic ().m_sauna;
-    if (!m_places.sauna || room.view <= proportion_t {})
+    if (!m_places.sauna || !room.film)
       return;
     const auto& hut = *m_places.sauna;
     const auto base =
       terrain::nearest_image (hut.at, subject_position (), places_period ());
     const auto pr = std::clamp (room.inside.numerical_value_in (one), 0.f, 1.f);
-    const auto v = smoothstep (0, 1, room.view.numerical_value_in (one));
     const auto a = smoothstep (0, 1, pr);
     const auto t = seconds_value (room.visit);
-    const auto local =
-      hut.local (session ().walker ().position (), places_period ());
-    const auto move =
-      room.film ? smoothstep (.42f, 4.4f, t)
-                : 1.f - smoothstep (2.65f, 7.2f, meters_value (z_of (local)));
+    const auto move = smoothstep (.42f, 4.4f, t);
     const auto push = smoothstep (0, 1, room.closer.numerical_value_in (one));
     const auto rest = smoothstep (0, 1, room.linger.numerical_value_in (one));
     // Move the eye up and back as the roof clears. Keep the height of
     // the field at the subject continuous, including in the middle of
     // the move. Interpolating two lens angles here swells the doorway.
-    const auto close = room.film ? push : .59f * push;
     auto shot = sauna_lens (
       { .inside = a * proportion[one],
         .approach = move * proportion[one],
-        .push = close * proportion[one],
+        .push = push * proportion[one],
         .rest = rest * proportion[one],
         .porch = smoothstep (0, 1, room.veranda.numerical_value_in (one)) *
                  proportion[one],
@@ -906,22 +878,11 @@ namespace moppe::game {
         .upstairs = room.upstairs,
         .profile = room.profile,
         .aspect = input.aspect });
-    if (!room.film && !room.under_roof && x_of (local) > at::entry_x) {
-      // Follow the last few strides along the gable. Settle into the
-      // regular porch composition as the walker reaches the door.
-      const auto dx = std::clamp (
-        x_of (local) - at::entry_x - 300 * mm, meters_t {}, 8.f * u::m);
-      const auto dz = std::clamp (z_of (local) - 2.67f * u::m, meters_t {}, dx);
-      shot.eye += displacement (dx, .45f * dx, dz);
-      shot.focus += displacement (dx, {}, .5f * dz);
-    }
-    if (room.film) {
-      static const auto dolly =
-        SaunaDolly::parse (environment ("MOPPE_SAUNA_DOLLY"));
-      if (dolly)
-        shot = dolly->at (room.visit);
-    }
-    place_sauna_lens (input, hut, base, shot, v * proportion[one]);
+    static const auto dolly =
+      SaunaDolly::parse (environment ("MOPPE_SAUNA_DOLLY"));
+    if (dolly)
+      shot = dolly->at (room.visit);
+    place_sauna_lens (input, hut, base, shot);
   }
 
   void MoppeGame::draw_sauna_effects_layer (render::Renderer& r,

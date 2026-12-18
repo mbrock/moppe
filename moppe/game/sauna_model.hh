@@ -159,6 +159,7 @@ namespace moppe::game {
     // Look in over the lake wall and the nearer side of the room.
     bool cutaway = false;
     proportion_t uncover {}; // Kept solid for shadows and reflections.
+    proportion_t partition_fade {};
     std::array<proportion_t, 2> sleeping {};
     std::array<bool, 4> occupied {}; // guest packs on the coat hooks
   };

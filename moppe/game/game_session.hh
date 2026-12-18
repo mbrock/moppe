@@ -237,10 +237,13 @@ namespace moppe::game {
     State state () const;
     void restore (const State& state);
 
-    // Rooms the following camera keeps inside of while the subject is in
-    // one (the farmhouses'), in a world of the given period.
+    const std::optional<ChaseCamera::Room>& interior () const {
+      return m_interior;
+    }
+
     void set_rooms (std::vector<ChaseCamera::Room> rooms,
                     plan_extent_t period) {
+      m_interior.reset ();
       m_rooms = std::move (rooms);
       m_room_period = period;
     }
@@ -250,6 +253,7 @@ namespace moppe::game {
     }
 
   private:
+    std::optional<ChaseCamera::Room> m_interior;
     std::vector<ChaseCamera::Room> m_rooms;
     plan_extent_t m_room_period = plan_extent (0.0f * u::m, 0.0f * u::m);
     GameLogicState m_logic;

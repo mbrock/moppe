@@ -1604,10 +1604,11 @@ namespace moppe::game {
       rooms.push_back ({
         .centre = base.vehicle_garage.at,
         .x = left_of (f),
-        .half_x = programming_house_half_width - 0.35f * u::m,
-        .half_z = programming_house_half_depth - 0.35f * u::m,
+        .half_x = programming_house_half_width,
+        .half_z = programming_house_half_depth,
         .floor = programming_house_floor_y,
-        .ceiling = programming_house_roof_y - 0.12f * u::m,
+        .ceiling = programming_house_roof_y - .44f * u::m,
+        .cutaway = true,
       });
     }
     if (base.house.valid) {

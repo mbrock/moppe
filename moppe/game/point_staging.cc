@@ -542,6 +542,9 @@ namespace moppe::game {
                   << bath.heat.ladles () << '\n';
         pointer_button (platform::PointerButton::Primary, true, x, y);
         pointer_button (platform::PointerButton::Primary, false, x, y);
+        // Pull back on the way down to frame the sill and the far chair.
+        if (choosing && want == climb_down)
+          p.zoom = 1.6f * scale_factor[one];
         bath.mark = bath.visit;
         ++p.cue;
       }

@@ -599,6 +599,26 @@
                       (hazed shaded world camera fog-color
                              (swizzle sky-sun :xyz) relief)
                       (swizzle shading :y))))
+    ;; Section the roof and camera-facing walls in the colour pass only.
+    ;; The roof can overhang a balcony. Keep a low sill on the near side.
+    (when (> (swizzle view-up :w) 0.0)
+      (let* ((centre (representation room-centre))
+             (basis (representation room-plan))
+             (f (swizzle basis :xy))
+             (bounds (swizzle basis :zw))
+             (at (- relative (swizzle centre :xyz)))
+             (height (swizzle at :y))
+             (p (room-local (swizzle at :xz) f))
+             (eye-at (room-local (* -1.0 (swizzle centre :xz)) f))
+             (edge (- (abs p) bounds))
+             (outside (max (swizzle edge :x) (swizzle edge :y)))
+             (near-side (- (max (min eye-at p) (* -1.0 (max eye-at p))) bounds)))
+        (when (and (< outside 1.8) (> height 0.48)
+                   (or (> height (swizzle centre :w))
+                       (and (< outside 0.28)
+                            (> (max (swizzle near-side :x)
+                                    (swizzle near-side :y)) -0.24))))
+          (discard))))
     (when (> stippled 0.5)
       (when (<= (swizzle base :w) threshold)
         (discard)))
@@ -690,4 +710,3 @@
 
 (define-shader-program mesh-shadow
   :vertex mesh-shadow-vertex)
-

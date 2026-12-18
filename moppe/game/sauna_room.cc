@@ -190,7 +190,8 @@ namespace moppe::game {
           1.61f * u::s);
     fade (inside, interior, .98f * u::s);
     fade (view, observing, 1.15f * u::s);
-    frame (dt);
+    if (film)
+      frame (dt);
     return impact;
   }
 
@@ -203,15 +204,10 @@ namespace moppe::game {
     };
     using enum Beat;
     const auto reached = under_roof && (seated || beat == sit);
-    const auto working = intent == SaunaIntent::pour || pouring () ||
-                         stove.active () ||
-                         (splash >= seconds_t {} && splash < 3.2f * u::s);
     const auto filming = beat == laying || beat == match ||
                          beat == cold_splash || beat == hot_splash ||
                          beat == again || beat == rest;
-    seek (closer,
-          under_roof && !reached && (film ? filming : working),
-          film ? 3.8f * u::s : 2.4f * u::s);
+    seek (closer, under_roof && !reached && filming, 3.8f * u::s);
     seek (linger, reached, 1.85f * u::s);
     const auto outdoors = on_porch || intent == SaunaIntent::left_seat ||
                           intent == SaunaIntent::right_seat;
