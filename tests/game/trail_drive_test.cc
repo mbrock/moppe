@@ -1124,3 +1124,96 @@ MOPPE_TEST (the_driver_coasts_between_bend_samples_but_brakes_for_a_hazard) {
     MOPPE_CHECK (input.drive > .5f * control_signal[one]);
   }
 }
+
+MOPPE_TEST (the_atlas_can_send_a_rider_back_across_a_narrow_bridge) {
+  using namespace moppe::tests::ride;
+  const auto surface = practice_ground ();
+  constexpr auto dt = 1.f * u::s / 60.f;
+  for (const auto start : { 0.f, 5.f, 14.f }) {
+    mov::Vehicle bike (at_height (place (100), 10.f * u::m),
+                       0 * u::deg,
+                       surface,
+                       1800 * u::N,
+                       5.2f * u::kW,
+                       175 * u::kg);
+    const auto speed = [&] {
+      return length (velocity_value (bike.velocity ())) * u::m / u::s;
+    };
+    for (int i = 0; i < 60; ++i)
+      bike.update (dt);
+    bike.set_thrust (1.f * control_signal[one]);
+    for (int i = 0; i < 480 && speed () < start * u::m / u::s; ++i)
+      bike.update (dt);
+    MOPPE_CHECK (speed () >= start * u::m / u::s);
+    const auto here = plan (bike.position ());
+    auto post = std::make_shared<PostedRoute> ();
+    post->line = lane ({ here, here + plan_displacement ({}, -60.f * u::m) });
+    post->sections = { { .tier = WayTier::ForestTrack, .end = 60.f * u::m } };
+    auto road = RoadRide::from_post (post, period);
+    MOPPE_CHECK (road.has_value ());
+    RideSteering bars;
+    RouteProgress progress;
+    bool passed = false;
+    for (int i = 0; i < 12 * 60; ++i) {
+      const auto at = plan (bike.position ());
+      const auto lead = road->follow ({}, period, at, speed (), false);
+      MOPPE_CHECK (lead && !road->off_course (*lead));
+      const auto goal = at_height (lead->aim, y_of (bike.position ()));
+      const auto angle =
+        -yaw_between (bike.forward (), direction_of (goal - bike.position ()));
+      const RideAim aim { .angle = angle,
+                          .range = lead->end,
+                          .cruise = lead->cruise,
+                          .stopping = true,
+                          .road = true };
+      InputFrame input;
+      MOPPE_CHECK (!progress.road_stalled (dt, angle, speed ()));
+      MOPPE_CHECK (bars.drive (input, aim, speed (), dt, Machine::bike));
+      drive (bike,
+             Machine::bike,
+             { .turn = input.turn, .go = input.drive, .skid = input.run },
+             false);
+      bike.update (dt);
+      // Include both axles, even when the frame is across the deck.
+      const auto reach =
+        abs (x_of (at - here)) +
+        std::abs (direction_value (bike.forward ())[0]) * .74f * u::m;
+      MOPPE_CHECK (reach < 1.8f * u::m);
+      MOPPE_CHECK (direction_value (bike.up ())[1] > .7f);
+      if (z_of (at - here) < -5.f * u::m) {
+        passed = true;
+        break;
+      }
+    }
+    MOPPE_CHECK (passed);
+    RoadLead off;
+    off.lateral = off.across = 13.f * u::m;
+    MOPPE_CHECK (road->off_course (off));
+  }
+}
+
+MOPPE_TEST (the_rider_never_asks_for_reverse_to_recover_a_rollback) {
+  using namespace moppe::tests::ride;
+  RideSteering rider;
+  InputFrame input;
+  const RideAim aim { .angle = 1.3f * u::rad,
+                      .range = 15.f * u::m,
+                      .cruise = pace,
+                      .rolling_back = true };
+  MOPPE_CHECK (rider.drive (input, aim, pace, .02f * u::s, Machine::bike));
+  MOPPE_CHECK (input.drive > control_signal_t {});
+}
+
+MOPPE_TEST (the_cargo_bike_can_paddle_round_but_not_rock_forever) {
+  using namespace moppe::tests::ride;
+  RouteProgress progress;
+  for (int i = 0; i < 80; ++i) {
+    const auto angle = (3.14f - .035f * i) * u::rad;
+    MOPPE_CHECK (!progress.road_stalled (.1f * u::s, angle, {}));
+  }
+  bool blocked = false;
+  for (int i = 0; i < 40; ++i)
+    blocked =
+      progress.road_stalled (.1f * u::s, (i % 2 ? .38f : -.4f) * u::rad, {});
+  MOPPE_CHECK (blocked);
+}

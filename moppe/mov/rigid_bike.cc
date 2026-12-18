@@ -60,6 +60,7 @@ namespace moppe {
         constexpr speed_t full_yaw_speed = 4.0f * u::m / u::s;
         constexpr proportion_t paddle_share = 0.35f * proportion[one];
         constexpr per_second_t ground_yaw_response = 18.0f / u::s;
+        constexpr per_second_t paddle_response = 110.f / u::s;
         constexpr per_second_t air_yaw_response = 6.0f / u::s;
         constexpr per_second_t harness_alignment = 4.0f / u::s;
 
@@ -683,11 +684,21 @@ namespace moppe {
               q, to_b3 (displacement_value (front_axle (rig))))) -
             ground_normal * meters_value (rig.front_radius ());
           const Vec3 pivot = front_offset * slide.numerical_value_in (one);
+          // With the rear brake held and a foot down, push the bars
+          // against static tyre friction. Keep the same low yaw target.
+          // This adds no steering authority at riding speed.
+          const auto paddle =
+            skid.numerical_value_in (one) *
+            std::clamp (scalar_value ((1.65f * u::m / u::s - speed) /
+                                      (.9f * u::m / u::s)),
+                        0.f,
+                        1.f);
           steer_rate (ground_normal,
                       wanted_yaw + (skid_yaw - wanted_yaw) *
                                      slide.numerical_value_in (one),
                       yaw_inertia,
-                      bike_rig::ground_yaw_response,
+                      bike_rig::ground_yaw_response +
+                        bike_rig::paddle_response * paddle,
                       dt,
                       &pivot);
           // Directional tyre carving: sphere colliders have isotropic

@@ -365,6 +365,16 @@ namespace moppe::game {
     return ride;
   }
 
+  bool RoadRide::off_course (const RoadLead& lead) const {
+    // At the start of a finite itinerary, 'across' includes the distance
+    // ridden past the pin while braking for a U-turn. Allow that run-out
+    // along the road, still giving back control for a jump off the side.
+    const auto margin = half_width + 7.f * u::m;
+    if (route && first == 0 && offset == meters_t {})
+      return abs (lead.lateral) > margin || lead.across > 30.f * u::m;
+    return lead.across > margin;
+  }
+
   std::optional<RideReadout> RoadRide::readout () const {
     if (!route || first >= route->sections.size ())
       return {};
@@ -821,6 +831,21 @@ namespace moppe::game {
     return idle > 2.5f * u::s;
   }
 
+  bool
+  RouteProgress::road_stalled (seconds_t dt, radians_t angle, speed_t speed) {
+    // At walking speed a loaded bike can spend seconds turning back
+    // toward a post. Rocking between two headings earns no extra time.
+    if (speed >= .42f * u::m / u::s) {
+      *this = {};
+    } else if (abs (angle) + .16f * u::rad < aligned) {
+      aligned = abs (angle);
+      idle = {};
+    } else {
+      idle += dt;
+    }
+    return idle > 2.8f * u::s;
+  }
+
   bool RideAim::arrived (speed_t speed) const {
     return stopping && range < 1.2f * u::m && speed < 1.5f * u::m / u::s;
   }
@@ -845,6 +870,21 @@ namespace moppe::game {
       angle = -angle;
     const auto bike =
       machine == Machine::bike || machine_kind (machine).pedalled;
+    // A rolling U-turn needs more than the width of a forest bridge.
+    // Stop straight, hold the rear brake and paddle round on the tyres.
+    // Stay committed until the road is in front of us again.
+    paddling = bike && aim.road && std::abs (angle) > (paddling ? .28f : 1.94f);
+    if (paddling) {
+      input.following_path = true;
+      input.run = speed <= rolling || aim.rolling_back;
+      input.drive = (input.run ? 0.f : -1.f) * control_signal[one];
+      turn = speed > .88f * u::m / u::s || aim.cruise <= speed_t {}
+               ? control_signal_t {}
+               : std::copysign (1.f, angle) * control_signal[one];
+      input.turn = turn;
+      road_pace = 2.1f * u::m / u::s;
+      return true;
+    }
     const auto corner = (bike ? 3.15f : aim.road ? 3.35f : 2.9f) * u::m / u::s;
     const auto tight = smoothstep (.105f, .74f, std::abs (angle));
     auto wanted =
@@ -886,7 +926,10 @@ namespace moppe::game {
     // Below walking pace the same control would select reverse.
     // A small overshoot on a rolling road calls for coasting. Asking
     // even fractionally for reverse engages the service brakes.
-    auto error = wanted - speed;
+    // When the bike rolls down a hill backwards, subtracting its speed
+    // from a forward request can ask the rider to push further backwards.
+    const bool backing = bike && aim.rolling_back;
+    auto error = wanted - (backing ? speed_t {} : speed);
     if (aim.road && !braking_to_stop && wanted > 3.f * u::m / u::s &&
         error < speed_t {})
       error = std::min (speed_t {}, error + .35f * u::m / u::s);

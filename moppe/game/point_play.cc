@@ -1964,6 +1964,13 @@ namespace moppe::game {
     auto& s = session ();
     const auto here = s.subject_position ();
     const speed_t speed = s.subject_speed_kmh ();
+    const auto rolling_back = [&] {
+      if (p.mode.machine != Machine::bike && !pedalled (p.mode))
+        return false;
+      const auto body = s.machine_body (p.mode.machine);
+      return dot (velocity_value (body.velocity),
+                  direction_value (body.forward)) < -.25f;
+    };
     const auto stopped = p.waiting;
     p.waiting = false;
     const auto give_way = [&] (speed_t& pace,
@@ -1985,7 +1992,7 @@ namespace moppe::game {
                   speed < 1.7f * u::m / u::s;
       if (p.waiting)
         pace = {};
-      p.blocked = p.progress.idle = {};
+      p.progress.idle = {};
     };
     const auto park = [&] (ParkingMove move) {
       // The pin or the new lane can be in front of us while we need
@@ -2036,7 +2043,8 @@ namespace moppe::game {
                        .range = lane.end,
                        .cruise = lane.cruise,
                        .stopping = true,
-                       .road = true };
+                       .road = true,
+                       .rolling_back = rolling_back () };
         const auto turn = p.road->turn.advance (
           p.mode.machine, lane, s.subject_heading (), speed);
         if (!turn)
@@ -2044,10 +2052,9 @@ namespace moppe::game {
                     lane.aim,
                     TrafficLane {
                       *p.road, ground.generated.roads (), ground.period () });
-        p.blocked = speed < .42f * u::m / u::s ? p.blocked + dt : seconds_t {};
         // A collision or a jump far off the lane gives control back.
-        if (lane.across > p.road->half_width + 7.f * u::m ||
-            p.blocked > 2.8f * u::s)
+        if (p.road->off_course (lane) ||
+            p.progress.road_stalled (dt, plan.angle, speed))
           p.cancel_route ();
         else if (turn)
           park (*turn);
@@ -2096,8 +2103,8 @@ namespace moppe::game {
     RideAim aim { .angle = angle,
                   .range = distance,
                   .cruise = last ? pace : std::min (pace, 5.2f * u::m / u::s),
-                  .stopping =
-                    last && !p.onward && !p.road && !p.pull.dragging };
+                  .stopping = last && !p.onward && !p.road && !p.pull.dragging,
+                  .rolling_back = rolling_back () };
     // A bend can appear or disappear on any replan. Ease the change in
     // pace before the turn and traffic limits, which still act immediately.
     if (p.pull.dragging) {

@@ -106,6 +106,7 @@ namespace moppe::game {
     // A finite itinerary excludes the approach and final walk. Before
     // joining, the steering cursor's look-ahead is not distance covered.
     [[nodiscard]] std::optional<RideReadout> readout () const;
+    [[nodiscard]] bool off_course (const RoadLead& lead) const;
 
     static bool selectable (const terrain::RoadSample& sample);
     static std::optional<RoadRide> choose (const terrain::RoadNetwork&,
@@ -183,6 +184,7 @@ namespace moppe::game {
     speed_t cruise {};
     bool stopping = false;
     bool road = false;
+    bool rolling_back = false;
     bool arrived (speed_t speed) const;
     speed_t stopping_speed () const;
   };
@@ -221,6 +223,7 @@ namespace moppe::game {
                   seconds_t dt,
                   radians_t angle = {},
                   speed_t speed = {});
+    bool road_stalled (seconds_t dt, radians_t angle, speed_t speed);
   };
 
   // Back straight to a close pin if possible. For a pin inside
@@ -246,6 +249,7 @@ namespace moppe::game {
     control_signal_t turn {};
     ParkAtPin parking {};
     std::optional<speed_t> road_pace;
+    bool paddling = false;
     bool drive (InputFrame&,
                 const RideAim&,
                 speed_t speed,
