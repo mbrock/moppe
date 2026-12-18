@@ -169,6 +169,139 @@ asks for the next GPU frame after the 27th 120-frame block, including
 warmup. The capture request itself takes time. Use a separate plain run
 for cadence and check the recorded view before comparing shaders.
 
+#### December 18, 2026 · slow frames on the M5 gameplay clock
+
+The question was whether the birch road holds 60 Hz at **1152×694**.
+The window manager gave this Mac a 2560×1542 drawable. Every timed
+frame used 799,488 input pixels. These rides kept the HUD, lens,
+foliage, shadows and reconstruction on. They used AC power and the
+normal game clock. The presentation interval comes from Metal's
+`presentedTime`. The GPU time below spans a whole command buffer,
+including gaps between passes.
+
+```sh
+run=$(mktemp -d /tmp/moppe-clock.XXXXXX)
+measure_game_clock() {
+  name=$1
+  shift
+  tools/record-slot tools/metal-scene ride "$run/$name" \
+    --window-size 1280x832 --render-scale .45 --realtime "$@"
+}
+measure_game_clock portable --resolve shader --frames 7200 --frame-costs
+measure_game_clock hardware --resolve auto --frames 3600 --frame-costs
+measure_game_clock plain --resolve shader --frames 3600
+measure_game_clock default --resolve auto --frames 3600
+measure_game_clock late --resolve shader --frames 3240 --capture-at 3240 \
+  --capture
+```
+
+**Where the stalls came from.** In the first MetalFX ride all 18 gaps
+over 20 ms fell in the last ten seconds. Each followed eight frames
+averaging over budget on the GPU. Each had under 0.1 ms of idle time
+before it. The long wait acquiring a drawable was **two submissions
+later** in all 18 cases. The queue had filled. By comparison, a
+separate portable trial had an 83.33 ms display interval on a frame
+that took 13.42 ms on the GPU. That frame waited 100.67 ms between
+GPU completion and presentation. The host waited 90.45 ms acquiring
+a drawable two submissions later. A wait at that call alone gives
+little information about the cause.
+
+**What changed.** The near shadow projections used to submit 625 m
+patches on this map. The same quarter-cell lattice now uses 156.25 m
+tiles and keeps the full depth of the light volume. The ground and
+canopy test the projected side planes on grids of at most 32×32
+quads. Their sample positions, diagonals and morph distances stay
+the same. A batch takes at most 128 origins from a fixed array.
+Sharing six strip widths with water reduced the index buffers from
+2,639,504 to 191,184 bytes, excluding the separate road mesh.
+
+Two captures at the same camera pose on the late stretch used
+`(77937.99, 92.58, 29248.71)` m, heading 81.21°, pitch −24.70°,
+72.5° field of view and 25.19 m focus. The player and HUD were hidden.
+Xcode replay ran with portable reconstruction because the MetalFX
+replay service crashed. The distant canopy went from 238 draws to
+four, terrain shadows from nine to three, near terrain from one to
+two and far terrain from 11 to 12. The road, near and far fragments
+still had zero spills. The stored camera states matched exactly.
+Use settled stills to compare pixels, since the capture command itself
+can interrupt the temporal history.
+
+**Paired measurements.** Two temporary experiments alternated four
+settings in successive groups of four frames. Each gave 599 complete
+groups. Trimming 10% at each end of the paired differences gave
+0.087 ms saved in the sun shadow pass and 0.044 ms in the isolated
+terrain pass. Avoid adding split-pass timings to predict cadence.
+
+A final build varied shadow and camera tiling independently in a
+single ride with the normal scene encoder. It reused the new shader
+interface in all four cases. The control used the old strip widths
+and one draw per canopy and shadow tile. Comparing both changes on
+and off across 539 complete groups, the trimmed GPU difference was
+-0.214 ms (median -0.196 ms), and host encoding changed by -0.043 ms.
+This measures the grid and batching decisions on the same renderer.
+
+**Presentation.** A gap is one interval over 20 ms. An interval can
+span more than one missed refresh. All times are in milliseconds. Both
+early portable controls held 60.00 FPS for 5,400 frames each. Later,
+macOS reported a thermal state of `fair`. Run-to-run differences
+exceed the isolated savings. These samples do not establish the
+cause of changes in GPU speed.
+
+| Build and resolve | Frames | FPS | Gaps | Max interval | GPU mean | GPU p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Early control A, portable | 5,400 | 60.00 | 0 | 16.67 | 12.95 | 14.75 |
+| Early control B, portable | 5,400 | 60.00 | 0 | 16.67 | 13.05 | 15.04 |
+| Early control, MetalFX | 3,600 | 59.70 | 18 | 33.33 | 14.95 | 18.49 |
+| Grid trial, portable | 3,960 | 59.94 | 1 | 83.33 | 13.05 | 14.95 |
+| Warm control, MetalFX | 3,600 | 55.36 | 302 | 33.33 | 17.76 | 23.85 |
+| Shared grids, MetalFX | 3,600 | 57.92 | 129 | 33.33 | 16.69 | 20.86 |
+| Shared grids, portable | 7,200 | 59.80 | 24 | 33.33 | 14.70 | 18.28 |
+| Repeat, MetalFX | 3,600 | 55.21 | 312 | 33.33 | 17.83 | 23.19 |
+| Local plain, portable | 3,600 | 59.65 | 21 | 33.33 | – | – |
+| Local plain, MetalFX | 3,600 | 54.66 | 352 | 33.33 | – | – |
+
+The 7,200-frame portable ride had 24 gaps. Ten arrived between
+105.57 and 106.62 seconds. Across the eight frames preceding each gap,
+GPU time averaged 18.09 ms compared with 14.70 ms on the full ride.
+The main scene alone rose from 8.76 to 11.64 ms, accounting for about
+85% of the difference. Temporal reconstruction, including neighbourhood
+bounds, rose from 0.67 to 0.73 ms. The windows overlap when gaps are
+close together. The same source frame can therefore count toward more
+than one gap.
+
+The 62 frames displayed from 105.5 to 106.7 seconds averaged
+18.54 ms of GPU time. A sliding window of 60 submissions peaks
+slightly earlier, at serials 6431–6490. That window averaged
+18.66 ms on the GPU, including 11.95 ms in the main scene.
+The previous 60 averaged 14.75 ms and 9.15 ms respectively.
+Mean time from commit to GPU start grew from 0.38 to 6.72 ms.
+The main scene still needs a closer look here. Its single timing
+cannot separate terrain, undergrowth and trees.
+
+The warm MetalFX control had 300 gaps with a complete eight-frame
+history. The first changed MetalFX ride had 128 and its repeat had
+309. All followed a GPU average over 16.67 ms.
+
+The two plain runs disabled per-frame cost logging and used the local
+checkout with independent gameplay edits. The other rows use the same
+upstream game revision. Automatic resolution and the default choice
+of reconstruction remain unchanged. The portable shader took 0.66 ms
+for both temporal passes combined in the plain run. The MetalFX pass
+averaged 2.68 ms. These are separate rides. Neither held 60 Hz
+throughout, so the results do not justify a change of default.
+
+**Images.** Each pinned comparison used the same internal resolution
+and a 2560×1542 output. The birch road with its lens changed 20 pixels
+by more than eight levels in at least one 8-bit channel, versus 24
+between two original runs. The verge gave 364 versus 333. The snow
+close-up gave one versus four. On the asphalt, a capture with a
+different initial sun visibility gave 16,104 changed pixels. Matching
+the camera and lighting state gave 22, versus 38 in the control.
+The low sun and uncached ground views gave five and 28 pixels
+respectively. These two views had no repeat control.
+We left out a grass specialization that moved 22,692 pixels past
+that threshold in the same birch-road view without the lens.
+
 #### December 18, 2026 · road and terrain on the M5
 
 The ride above at a fixed 0.45 drew **1152×694 into 2560×1542**. The
