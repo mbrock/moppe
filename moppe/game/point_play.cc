@@ -1123,8 +1123,8 @@ namespace moppe::game {
     };
     const auto below = [&] (meters_t d) {
       const auto q = at (d);
-      const auto earth = y_of (floor.on_ground (plan (q)));
-      return y_of (q) <= irrigation_play::soil (*plot, plan (q), period, earth);
+      return y_of (q) <=
+             irrigation_play::soil (*plot, plan (q), period, floor.surface ());
     };
     const auto distance = (session ().walker ().position () - eye).magnitude ();
     auto lo = std::max (meters_t {}, distance - 15.f * u::m);

@@ -2,6 +2,7 @@
 #include <moppe/game/atmosphere.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/irrigation_play.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/riga_fx.hh>
@@ -14,6 +15,7 @@
 #include <moppe/game/way_back.hh>
 #include <moppe/game/yard_view.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/ground_contact.hh>
 
 #include <tests/game/road_fixture.hh>
 #include <tests/test.hh>
@@ -757,6 +759,52 @@ namespace moppe::test {
       MOPPE_CHECK (abs (y_of (stand) - y_of (on_ground (stand))) <
                    .006f * u::m);
     }
+  }
+
+  MOPPE_TEST (irrigation_parked_nozzle_and_aim_follow_the_visible_turf) {
+    // A hollow beyond this triangle lowers the interpolated collision
+    // field by 28 cm. The visible triangle under the hose remains flat.
+    map::SurfaceGeometry turf (terrain::TerrainDomain (
+      8, 8, spatial_extent_in_metres (Vec3 (128, 0, 128))));
+    std::ranges::fill (spatial::get<terrain::surface_elevation> (turf),
+                       terrain::surface_elevation_point (36.f * u::m));
+    spatial::get<terrain::surface_elevation> (
+      turf[terrain::TerrainIndex { 2, 2 }]) =
+      terrain::surface_elevation_point (4.f * u::m);
+    map::rebuild_geometry (turf);
+    RigaVisit v;
+    auto& k = v.plumb ();
+    auto& tap = k.water.taps[0];
+    v.around.surface = &turf;
+    v.places.period = plan_extent (128.f * u::m, 128.f * u::m);
+    tap.base.at = position (Vec3 (16.5f, 36, 16.5f));
+    tap.spout = position (Vec3 (16.5f, 36.8f, 16.5f));
+    const RigaFrame spot { position (Vec3 (17.31f, 35.8f, 17.01f)),
+                           unit_direction (Vec3 (0, 0, 1)) };
+    v.stand (spot);
+    auto& water = v.play.water;
+    water.fitting = 0;
+    water.hose = irrigation::Place::hand;
+    water.grip.forward = spot.forward;
+    const auto act = [&] (irrigation::Action a) {
+      return irrigation::perform (
+        water, k.water, { a }, spot.at, v.places.period);
+    };
+    MOPPE_CHECK (act (irrigation::Action::put_down));
+    irrigation_play::after (v.session, v.around, {}, .033f * u::s);
+    MOPPE_CHECK (water.gesture.has_value ());
+    MOPPE_CHECK_NEAR (meters_value (y_of (water.gesture->at)), 36.17f, .001f);
+    irrigation_play::after (v.session, v.around, {}, 1.15f * u::s);
+    MOPPE_CHECK (water.hose == irrigation::Place::ground);
+    const auto at = plan (water.grip.at);
+    const auto ground = mov::mesh_contact (turf, at).height;
+    MOPPE_CHECK_NEAR (
+      meters_value (y_of (water.grip.at) - ground), .17f, .001f);
+    MOPPE_CHECK (irrigation_play::soil (k, at, v.places.period, turf) ==
+                 ground);
+    MOPPE_CHECK (act (irrigation::Action::pick_up));
+    irrigation_play::after (v.session, v.around, {}, 1.15f * u::s);
+    MOPPE_CHECK (water.armed ());
   }
 
   MOPPE_TEST (irrigation_trigger_latches_and_real_strides_pull_the_hose_taut) {

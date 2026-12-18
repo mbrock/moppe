@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/game/riga_play.hh>
+#include <moppe/map/surface.hh>
 
 namespace moppe::game {
   struct InputFrame;
@@ -25,7 +26,10 @@ namespace moppe::game {
     std::string label (const RigaPlay&, const Affordance&);
     std::string button_label (const RigaPlay&, const Affordance&);
 
-    meters_t soil (const KalnaSite&, plan_position_t, plan_extent_t, meters_t);
+    meters_t soil (const KalnaSite&,
+                   plan_position_t,
+                   plan_extent_t,
+                   const map::SurfaceGeometry&);
     void before (GameSession&, const Surroundings&, InputFrame&);
     void
     after (GameSession&, const Surroundings&, const InputFrame&, seconds_t);

@@ -17,6 +17,10 @@ namespace moppe::game::irrigation {
       return terrain::torus_offset (plan (a), plan (b), period).magnitude ();
     }
 
+    meters_t resting_height (const Irrigation& p) {
+      return (p.fitting ? .17f : .29f) * m;
+    }
+
     bool reachable (const Target& t, position_t feet, plan_extent_t period) {
       const auto rack = t.control.action == Action::take_coil ||
                         t.control.action == Action::stow;
@@ -137,7 +141,7 @@ namespace moppe::game::irrigation {
            .365f * m);
 
     if (p.hose == Place::ground) {
-      const auto y = y_of (p.grip.at) - (p.fitting ? .17f : .29f) * m;
+      const auto y = y_of (p.grip.at) - resting_height (p);
       add (Action::pick_up,
            p.grip.at,
            height (offset (p.grip, {}, {}, -.52f * m), y),
@@ -231,10 +235,8 @@ namespace moppe::game::irrigation {
     if (p.gesture)
       return false;
     if (control == Control { Action::put_down } && p.carrying ()) {
-      const auto at = offset ({ feet, p.grip.forward },
-                              .19f * m,
-                              (p.fitting ? .17f : .29f) * m,
-                              .49f * m);
+      const auto at = offset (
+        { feet, p.grip.forward }, .19f * m, resting_height (p), .49f * m);
       p.gesture = Target { control, at, feet, {} };
     } else {
       for (const auto& t : targets (p, w, rack_access)) {
@@ -360,8 +362,8 @@ namespace moppe::game::irrigation {
         }
       }
       if (p.hose == Place::ground) {
-        p.grip.at = height (
-          p.grip.at, ground (plan (p.grip.at)) + (p.fitting ? .17f : .29f) * m);
+        p.grip.at =
+          height (p.grip.at, ground (plan (p.grip.at)) + resting_height (p));
         return;
       }
       const auto target =
@@ -690,6 +692,12 @@ namespace moppe::game::irrigation {
         p.patches.empty () && p.pressure == proportion_t {})
       return;
 
+    // Reach down to the actual landing spot. The walker's feet can
+    // be on a different level a half metre away.
+    if (p.gesture && p.gesture->control.action == Action::put_down) {
+      auto& at = p.gesture->at;
+      at = height (at, ground (plan (at)) + resting_height (p));
+    }
     for (auto& s : p.splashes)
       s.age += dt;
     for (auto& patch : p.patches)

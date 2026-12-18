@@ -3,7 +3,7 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/surroundings.hh>
-#include <moppe/mov/box3d_vec.hh>
+#include <moppe/mov/ground_contact.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -210,7 +210,7 @@ namespace moppe::game::irrigation_play {
   meters_t soil (const KalnaSite& k,
                  plan_position_t at,
                  plan_extent_t period,
-                 meters_t ground) {
+                 const map::SurfaceGeometry& surface) {
     for (unsigned i = 0; i < 2; ++i) {
       const auto& base = i ? k.second_bed : k.beds;
       const auto d = terrain::torus_offset (plan (base.at), at, period);
@@ -220,7 +220,10 @@ namespace moppe::game::irrigation_play {
       if (in_soil (bed, at, period))
         return y_of (bed.at);
     }
-    return ground;
+    // On large worlds the displayed triangle can sit a hand span
+    // above the collision field. Rest the nozzle and hose on the
+    // visible turf and use that same surface for aim and splashes.
+    return mov::mesh_contact (surface, at).height;
   }
 
   void before (GameSession& s, const Surroundings& around, InputFrame& input) {
@@ -264,8 +267,7 @@ namespace moppe::game::irrigation_play {
     const auto period =
       around.places ? around.places->period : plan_extent_t {};
     const auto ground = [&] (plan_position_t at) {
-      const auto y = mov::ground_under (*around.surface, at_height (at, {}));
-      return soil (k, at, period, y);
+      return soil (k, at, period, *around.surface);
     };
     const auto wet = [&] (position_t at, cubic_meters_t water) {
       for (unsigned i = 0; i < play.beds.size (); ++i) {
