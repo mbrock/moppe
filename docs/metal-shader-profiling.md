@@ -77,13 +77,17 @@ tools/metal-scene ride "$run/play" --adaptive --system-trace
 tools/metal-scene ride "$run/large" --window-size 1280x832 \
   --adaptive --system-trace
 tools/metal-scene ride "$run/locked" --system-trace
+tools/metal-scene ride "$run/720" --window-size 960x540 \
+  --render-scale 0.666667 --resolve shader
 tools/metal-scene ride "$run/frame" --capture
 ```
 
 With `--adaptive` the game uses the display clock, the normal resolution
 controller and automatic reconstruction. Without it, the simulation
 uses the video clock and the input is pinned at half drawable width and
-height. For this ride the locked run uses MetalFX on a compatible Mac.
+height by default. Set `--render-scale` between 0.25 and 1 to lock another
+size. The 720 example draws 1280×720 into 1920×1080 at 2× density.
+For this ride the locked run uses MetalFX on a compatible Mac by default.
 Captures default to the portable shader so Xcode can replay them without
 the MetalFX service. Set `--resolve shader`, `--resolve metalfx` or
 `--resolve auto` to choose explicitly.
@@ -95,6 +99,16 @@ counts complete frames with more than 16⅔ ms of active GPU work and
 `over_15ms_frames` counts those above the controller's 60 Hz target.
 These numbers exclude CPU stalls, presentation and idle gaps. Do not
 infer a displayed frame rate from them.
+
+The tool sets `MOPPE_NHAL_TIMINGS=frames` to timestamp each submitted
+frame on the steady clock. The `submission` section reports throughput,
+median and p95 spacing, and intervals over 20 ms across the same 600
+frames. A fixed simulation step can hide a missed refresh. On a 60 Hz
+display those misses often show up here as 33 ms gaps. This measures
+the game handing frames to the GPU, including time spent waiting for
+drawables. It cannot tell when the panel actually scanned them out.
+Use a plain run for cadence. Instruments adds overhead and `--capture`
+omits cadence because the capture itself stalls submission.
 
 #### December 17, 2026 forest ride
 

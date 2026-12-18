@@ -128,8 +128,20 @@ def gpu_activity(trace, pid, scratch):
     return report
 
 
+def submission_cadence(stamps):
+    # Include the last submission of block one as the starting boundary.
+    # These are steady-clock microseconds, even on the video clock.
+    intervals = [(b - a) / 1000 for a, b in zip(stamps, stamps[1:])]
+    if len(intervals) != 600 or min(intervals) <= 0:
+        raise ValueError("incomplete frame times. Rebuild the game and retry")
+    return dict(frames=len(intervals), fps=1000 / statistics.mean(intervals),
+                median_ms=statistics.median(intervals),
+                p95_ms=sorted(intervals)[math.ceil(0.95 * len(intervals)) - 1],
+                over_20ms_frames=sum(t > 20 for t in intervals))
+
+
 def measure(scene, out, capture, breakdown, system_trace, scratch, *,
-            adaptive, size, resolve):
+            adaptive, scale, size, resolve):
     game = (Path(__file__).resolve().parents[1] /
             "build/moppe.app/Contents/MacOS/moppe")
     control = scratch / "controls"
@@ -142,7 +154,7 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                MOPPE_WEATHER="fair", MOPPE_TEMPORAL_RESOLVE=resolve,
                MOPPE_VIDEO=str(scratch / "late.mp4"), MOPPE_VIDEO_START="120",
                MOPPE_CONTROL_FILE=str(control), MOPPE_STUDIO=str(sock),
-               MOPPE_NHAL_TIMINGS="1",
+               MOPPE_NHAL_TIMINGS="frames",
                MOPPE_NHAL_SCENE_BREAKDOWN="1" if breakdown else "0")
     for selector in ("MOPPE_DEMO", "MOPPE_WALK", "MOPPE_WALK_CAMERA",
                      "MOPPE_POINT", "MOPPE_DEMO_POST"):
@@ -159,7 +171,7 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
         for key in ("MOPPE_VIDEO", "MOPPE_VIDEO_START", "MOPPE_CONTROL_FILE"):
             env.pop(key, None)
     else:
-        options.extend(["--render-scale", "0.5"])
+        options.extend(["--render-scale", str(scale)])
     if capture:
         env["MTL_CAPTURE_ENABLED"] = "1"
     else:
@@ -177,6 +189,7 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
             sums = defaultdict(float)
             drawable = None
             sizes = []
+            stamps = []
             while blocks < 7:
                 position = reader.tell()
                 line = reader.readline()
@@ -198,7 +211,15 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                         studio(sock, cmd="teleport", x=9539.3, z=1985.7,
                                heading_deg=180)
                     ready = True
-                if not ready or not line.startswith("moppe: NHAL GPU ms:"):
+                if not ready:
+                    continue
+                if line.startswith("moppe: NHAL submitted ") and blocks < 6:
+                    stamp = int(line.split()[3])
+                    if blocks == 0:
+                        stamps = [stamp]
+                    else:
+                        stamps.append(stamp)
+                if not line.startswith("moppe: NHAL GPU ms:"):
                     continue
                 blocks += 1
                 if system_trace and blocks == 1:
@@ -240,8 +261,12 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                 raise ValueError(f"no positive GPU timings. See {log}")
             report = dict(scene=scene, capture=capture, breakdown=breakdown,
                           frames=600, adaptive=adaptive, resolve=resolve,
+                          render_scale=None if adaptive else scale,
                           window=size, drawable=drawable, scene_sizes=sizes,
                           mean_ms={k: v / 5 for k, v in sums.items()})
+            # GPU capture stalls the game to export the frame.
+            if not capture:
+                report["submission"] = submission_cadence(stamps)
             if system_trace:
                 report["instruments_gpu_active"] = gpu_activity(
                     out / "gpu.trace", game_process.pid, scratch)
@@ -268,13 +293,19 @@ def main():
                            help="record four seconds with Metal System Trace")
     parser.add_argument("--breakdown", action="store_true",
                         help="split the scene encoder for subsystem timings")
-    parser.add_argument("--adaptive", action="store_true",
-                        help="use real time and the gameplay resolution budget")
+    resolution = parser.add_mutually_exclusive_group()
+    resolution.add_argument("--adaptive", action="store_true",
+                            help="use real time and the gameplay budget")
+    resolution.add_argument("--render-scale", type=float, default=0.5,
+                            help="lock the scene to a fraction of drawable "
+                                 "dimensions (0.25 to 1, default 0.5)")
     parser.add_argument("--window-size", default="960x540", metavar="WxH",
                         help="window dimensions in points")
     parser.add_argument("--resolve", choices=("auto", "metalfx", "shader"),
                         help="override temporal reconstruction")
     args = parser.parse_args()
+    if not 0.25 <= args.render_scale <= 1:
+        parser.error("--render-scale must be between 0.25 and 1")
     if not re.fullmatch(r"[1-9]\d*x[1-9]\d*", args.window_size):
         parser.error("--window-size expects positive dimensions, e.g. 960x540")
     # Keep the older shader benchmarks and replayable GPU captures fixed.
@@ -287,7 +318,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="moppe-", dir="/tmp") as tmp:
         measure(args.scene, out, args.capture, args.breakdown,
                 args.system_trace, Path(tmp), adaptive=args.adaptive,
-                size=args.window_size, resolve=resolve)
+                scale=args.render_scale, size=args.window_size, resolve=resolve)
     print(out)
 
 

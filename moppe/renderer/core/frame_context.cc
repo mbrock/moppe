@@ -8,7 +8,9 @@
 #include <moppe/renderer/core/light_grid.hh>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
@@ -745,12 +747,25 @@ namespace moppe::nhal::core {
   }
 
   void FrameContext::report_timings () {
-    static const bool wanted = [] {
+    enum class Report { off, passes, frames };
+    static const auto report = [] {
       const char* v = moppe::environment ("MOPPE_NHAL_TIMINGS");
-      return v && *v && *v != '0';
+      if (!v || !*v || *v == '0')
+        return Report::off;
+      return std::string_view (v) == "frames" ? Report::frames : Report::passes;
     }();
-    if (!wanted)
+    if (report == Report::off)
       return;
+    // Sample after submission. A fixed simulation step hides missed
+    // refreshes, and the GPU's individual pass timers can overlap.
+    if (report == Report::frames) {
+      using namespace std::chrono;
+      const auto now = steady_clock::now ().time_since_epoch ();
+      const auto us = duration_cast<microseconds> (now);
+      std::fprintf (stderr,
+                    "moppe: NHAL submitted %lld us\n",
+                    static_cast<long long> (us.count ()));
+    }
     for (const PassTiming& pass : m_device->pass_timings ())
       m_timing_sums[pass.label] += pass.milliseconds;
     if (++m_timing_frames < 120)
