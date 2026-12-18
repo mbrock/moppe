@@ -466,6 +466,7 @@ namespace moppe {
       void step_sauna (InputFrame& input, seconds_t dt);
       void focus_sand (bool enter);
       void sand_pointer (points_t x, points_t y);
+      void nozzle_pointer (seconds_t dt);
       bool sand_exit (points_t x, points_t y) const;
       void draw_sand_hud (render::Renderer&);
       void yard_camera (FrameViewInput&, aspect_ratio_t) const;
@@ -552,6 +553,8 @@ namespace moppe {
         size_t sauna_camera = 0;
         bool orbiting = false, hovering = false, released = false;
         bool panning = false;
+        bool nozzle_down = false;
+        seconds_t nozzle_time {};
         bool pad = false, pad_press = false;
         control_signal_t aim_x {}, aim_y {};
         seconds_t pad_hint {};

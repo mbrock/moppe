@@ -74,7 +74,7 @@ namespace moppe::game::riga_model {
     render::SurfaceDetail::Wood,    render::SurfaceDetail::Plain,
     render::SurfaceDetail::Plain,   render::SurfaceDetail::Canvas,
     render::SurfaceDetail::Canvas,  render::SurfaceDetail::Plain,
-    render::SurfaceDetail::Plain,   render::SurfaceDetail::Plain,
+    render::SurfaceDetail::Plain,
   };
   inline constexpr model_mesh::SurfaceSlots surfaces { surface_tags };
   // Assemblies, each in its own frame.
@@ -577,14 +577,14 @@ namespace moppe::game::riga_model {
   inline constexpr model_mesh::Mesh k_wheel_mid { "riga",  577664u,  160u,
                                                   393200u, 188u,     false,
                                                   nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_workbench { "riga",  577824u,  4512u,
-                                                  393388u, 3336u,    false,
+  inline constexpr model_mesh::Mesh k_workbench { "riga",  577824u,  4464u,
+                                                  393388u, 3312u,    false,
                                                   nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_workbench_far { "riga",  582336u,  1632u,
-                                                      396724u, 936u,     false,
+  inline constexpr model_mesh::Mesh k_workbench_far { "riga",  582288u,  1584u,
+                                                      396700u, 912u,     false,
                                                       nullptr, &surfaces };
-  inline constexpr model_mesh::Mesh k_workbench_mid { "riga",  583968u,  2112u,
-                                                      397660u, 1336u,    false,
+  inline constexpr model_mesh::Mesh k_workbench_mid { "riga",  583872u,  2064u,
+                                                      397612u, 1312u,    false,
                                                       nullptr, &surfaces };
 
   // Points in model space.

@@ -267,6 +267,30 @@ namespace moppe::game {
     if (wheel.reading () || p.from_dial)
       return;
     const bool examining = wheel.sheet () && p.target.has_value ();
+    if (p.nozzle_down && logic ().m_riga.nozzle.spray) {
+      // A quiet set of four ticks marks the aim point while the jet is
+      // airborne. Hover labels and walking arrows resume on release.
+      ui.curves.clear ();
+      const auto ink = logic ().m_riga.water.spraying
+                         ? DisplayColor (.49f, .959f, 1.f)
+                         : DisplayColor (1.f, .687f, .381f);
+      const auto x = points_value (p.x), y = points_value (p.y);
+      for (int i = 0; i < 4; ++i) {
+        const auto a = .5f * PI * i * u::rad;
+        const auto dx = libm::cos (a), dy = libm::sin (a);
+        ui.curves.add_line (x + 9 * dx,
+                            y + 9 * dy,
+                            x + 15 * dx,
+                            y + 15 * dy,
+                            2.4f,
+                            DisplayColor (.058f, .115f, .123f),
+                            .89f);
+        ui.curves.add_line (
+          x + 9 * dx, y + 9 * dy, x + 15 * dx, y + 15 * dy, 1.f, ink, .94f);
+      }
+      r.draw_hud_curves (ui.curves);
+      return;
+    }
     const auto& room = logic ().m_sauna;
     const auto going =
       m_places.sauna && room.destination && room.intent != SaunaIntent::none;

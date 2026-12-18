@@ -3450,27 +3450,27 @@ namespace moppe {
       offer (key, action);
       // Offers remain keyboard actions on touch hosts. Match the hint
       // itself to the last input, especially B (mount) versus LS (gear).
-      if (st.pad_pointer && st.prompt_key) {
-        key = "Aim + A";
-      } else if (st.using_gamepad && st.prompt_key) {
-        switch (*st.prompt_key) {
+      const auto hint = [&] (Button button) {
+        if (st.pad_pointer)
+          return "Aim + A";
+        if (!st.using_gamepad)
+          return button_key (button);
+        switch (button) {
         case Button::use:
-          key = "A";
-          break;
+          return "A";
         case Button::mount:
-          key = "B";
-          break;
+          return "B";
         case Button::hammock:
-          key = "LB";
-          break;
+          return "LB";
         case Button::fire:
-          key = "RB";
-          break;
+          return "RB";
         case Button::pogo:
-          key = "LS";
-          break;
+          return "LS";
         }
-      }
+        return button_key (button);
+      };
+      if (st.prompt_key)
+        key = hint (*st.prompt_key);
       const int offer_count = std::clamp (
         st.button_offer_count, 0, static_cast<int> (st.button_offers.size ()));
       for (int i = 0; i < offer_count; ++i) {
@@ -3507,7 +3507,9 @@ namespace moppe {
         const bool timely =
           st.prompt_act &&
           (st.prompt_act->moment == Affordance::Moment::strike ||
-           st.prompt_act->moment == Affordance::Moment::turn);
+           st.prompt_act->moment == Affordance::Moment::turn ||
+           (st.prompt_act->verb == Affordance::Verb::visit_riga &&
+            st.prompt_act->activity == RigaAction::irrigate));
         if (timely || m_prompt_alpha < 0.05f * opacity[one] ||
             action == m_prompt_action) {
           m_prompt_key = key;
@@ -3533,6 +3535,59 @@ namespace moppe {
                                : std::nullopt;
           m_prompt_hit = PromptHit { *bounds, press, showing && st.sauna_use };
         }
+      }
+      if (m_host_offers || !m_prompt_hit || !m_prompt_hit->action)
+        return;
+      // Some fixtures offer simultaneous controls. Draw their live
+      // offers in a short row with independent hit boxes. They expire
+      // on the next frame and are revalidated when actually pressed.
+      const auto buttons = std::span (st.button_offers).first (offer_count);
+      auto words = prompt_words (ease (m_prompt_alpha));
+      words.size = 13.5f;
+      auto gap = 18.f * u::pt;
+      auto span = points_t {};
+      for (const auto& bo : buttons) {
+        if (!bo.action || !bo.label)
+          continue;
+        if (span > points_t {})
+          span += gap;
+        span += keyed_width (hint (bo.button), bo.label, words);
+      }
+      if (span <= points_t {})
+        return;
+      auto left = 10.f * u::pt;
+      auto right = width - left;
+      if ((m_last_chart_view || m_navigator) && !m_diagnostics) {
+        left = chart_bounds (width, height)[2] + left;
+        if (ease (m_gauge_alpha) > unseen || ease (m_basket_alpha) > unseen)
+          right -= gauge_margin + 2.f * gauge_radius;
+      }
+      if (span > right - left) {
+        const auto scale = scalar_value ((right - left) / span);
+        if (scale < .76f)
+          return;
+        words.size *= scale;
+        gap *= scale;
+        span = right - left;
+      }
+      const auto& box = m_prompt_hit->box;
+      const auto centre = (box[0] + box[2]) * .5f;
+      auto x =
+        std::clamp (centre - span * .5f, left, std::max (left, right - span));
+      const auto y = box[3] + 30.f * u::pt < height ? box[3] + 20.f * u::pt
+                                                    : box[1] - 11.f * u::pt;
+      for (const auto& bo : buttons) {
+        if (!bo.action || !bo.label)
+          continue;
+        const auto cap = hint (bo.button);
+        draw_keyed (text, x, y, cap, bo.label, words, ease (m_prompt_alpha));
+        const auto edge = x + keyed_width (cap, bo.label, words);
+        m_secondary_hits.push_back ({ { x - 7.f * u::pt,
+                                        y - 18.f * u::pt,
+                                        edge + 7.f * u::pt,
+                                        y + 9.f * u::pt },
+                                      bo.action });
+        x = edge + gap;
       }
     }
 

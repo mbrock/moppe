@@ -110,8 +110,9 @@ namespace moppe::game {
     map_marks (const HudWorld& w, std::span<const WildfireCluster> fires) &;
 
     Hud hud;
-    // The last label drawn in the safe area, in absolute display points.
-    std::optional<Hud::PromptHit> prompt_hit () const;
+    // The main prompt, or the action under a pointer in display points.
+    std::optional<Hud::PromptHit> prompt_hit (
+      std::optional<std::pair<points_t, points_t>> pointer = {}) const;
     bool on_chart (points_t x, points_t y) const;
     MapSheet map;
     Navigator navigator;

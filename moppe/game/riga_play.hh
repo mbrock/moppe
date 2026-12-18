@@ -1,6 +1,7 @@
 #pragma once
 
 #include <moppe/game/camp_state.hh>
+#include <moppe/game/irrigation.hh>
 #include <moppe/game/sauna.hh>
 #include <moppe/game/yard.hh>
 
@@ -47,6 +48,7 @@ namespace moppe::game {
     lift,
     park,
     sand,
+    irrigate,
   };
 
   struct TomatoBed {
@@ -59,6 +61,10 @@ namespace moppe::game {
   // Session state only. The fixtures live with their individual models.
   struct RigaPlay {
     YardPlay yard;
+    Irrigation water;
+    irrigation::Input nozzle;
+    bool trigger_ready = false;
+    std::array<cubic_meters_t, 2> soil_water {};
     Sauna stove;
     bool in_hot_room = false;
     bool pouring = false;

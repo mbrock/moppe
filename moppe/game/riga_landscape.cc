@@ -9,6 +9,7 @@
 #include <moppe/game/riga_walk.hh>
 #include <moppe/game/scene_lights.hh>
 #include <moppe/game/sprites.hh>
+#include <moppe/game/waterworks.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/surface_detail.hh>
 
@@ -410,6 +411,19 @@ namespace moppe::game {
       put (k->tunnel, MOPPE_KIT (k_tunnel_roof), yard, Layer::tunnel_roof);
       put (k->tunnel, MOPPE_KIT (k_tunnel_door), yard, Layer::tunnel_door);
       put (k->workbench, MOPPE_KIT (k_workbench), small);
+      if (k->water.installed ()) {
+        render::DrawList dl;
+        draw_waterworks (
+          dl,
+          *k,
+          [&] (plan_position_t p) {
+            return meters_t (ground.ground (p).delta_from_zero ());
+          },
+          render::surface_detail (renderer));
+        Part pipes { .frame = { k->plot.at }, .reach = small };
+        pipes.shape[0] = renderer.create_mesh (dl);
+        m_parts.push_back (std::move (pipes));
+      }
       put (k->playhouse, MOPPE_KIT (k_playhouse), yard);
       put (k->platforms, MOPPE_KIT (k_platforms), yard);
       put (k->picnic, MOPPE_KIT (k_picnic), yard);

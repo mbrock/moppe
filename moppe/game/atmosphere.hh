@@ -42,6 +42,11 @@ namespace moppe::game {
   };
 
   // Only these controls cross from the world to the audio device.
+  struct WateringSound {
+    Sound nozzle, splash, tap;
+    proportion_t basin {};
+  };
+
   struct Soundscape {
     proportion_t wind {}, canopy {}, wind_shadow {}, river_shadow {}, birds {};
     Sound river, horn, diesel, sizzle;
@@ -51,6 +56,7 @@ namespace moppe::game {
     seconds_t steam_age = 10.f * u::s;
     Sound decks;
     YardSound yard;
+    WateringSound watering;
     seconds_t set_age = -1.f * u::s;
     Sound wearer;
     BodyPose body;
@@ -151,6 +157,12 @@ namespace moppe::game {
       Sample rumble {}, flutter {}, pitch {}, previous {};
       void mix (std::span<Stereo>, YardSound& now, const YardSound& target);
     } m_garden;
+    struct Watering {
+      std::uint32_t seed = 0x7143be8a;
+      Band jet, bubble, spray, basin;
+      Sample rush {}, droplet {}, wash {};
+      void mix (std::span<Stereo>, WateringSound&, const WateringSound&);
+    } m_watering;
     struct Soles {
       Band heel, grit;
       std::uint32_t seed = 0x3f219023;

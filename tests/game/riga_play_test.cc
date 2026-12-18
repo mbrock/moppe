@@ -5,6 +5,7 @@
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/riga_fx.hh>
+#include <moppe/game/riga_model.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/riga_reel.hh>
 #include <moppe/game/riga_sites.hh>
@@ -89,6 +90,23 @@ namespace moppe::test {
       void stand (const RigaFrame& frame, Vec3 offset = {}) {
         session.walker ().spawn (frame.world (displacement (offset)),
                                  frame.forward);
+      }
+
+      KalnaSite& plumb () {
+        auto& k = *sites.kalna;
+        const auto place = [&] (Vec3 local) {
+          local[1] = 0;
+          return RigaFrame { k.plot.world (displacement (local)),
+                             k.plot.forward };
+        };
+        k.gate = place (riga_model::k_gate_origin);
+        k.beds = place (riga_model::k_beds_origin);
+        k.second_bed = place (riga_model::k_second_bed_origin);
+        k.bench = place (riga_model::k_bench_origin);
+        k.workbench = place (riga_model::k_workbench_origin);
+        k.hammock = place (riga_model::k_hammock_origin);
+        k.water = waterworks (k, [] (plan_position_t) { return 10.f * u::m; });
+        return k;
       }
 
       void tick (int frames, bool wait = false) {
@@ -689,6 +707,175 @@ namespace moppe::test {
       MOPPE_CHECK (abs (y_of (stand) - y_of (on_ground (stand))) <
                    .006f * u::m);
     }
+  }
+
+  MOPPE_TEST (irrigation_trigger_latches_and_real_strides_pull_the_hose_taut) {
+    RoadFixture flat ([] (float, float) { return 10.f * u::m; },
+                      256.f * u::m,
+                      129,
+                      meters_t {},
+                      40.f * u::m);
+    RigaVisit v;
+    const auto& post = v.plumb ().water.taps[0];
+    auto& p = v.play.water;
+    p.supply_open = true;
+    p.tap_open[0] = true;
+    p.hose = irrigation::Place::hand;
+    v.stand (post.base, Vec3 (0, 0, .786f));
+    const auto use = v.offered ();
+    MOPPE_CHECK (use && use->activity == RigaAction::irrigate);
+    InputFrame keys;
+    const auto frame = [&] {
+      constexpr auto dt = (1.f / 30.f) * u::s;
+      advance_game_session (v.params,
+                            v.surface,
+                            v.session,
+                            keys,
+                            dt,
+                            &flat.trunks,
+                            {},
+                            flat.generated.water_view (),
+                            {},
+                            &v.around);
+      v.logic.m_total_time += dt;
+      keys.use = false;
+    };
+    keys.use = keys.use_held = true;
+    for (int i = 0; i < 50; ++i)
+      frame ();
+    MOPPE_CHECK (p.armed () && !p.spraying && !p.gesture);
+    MOPPE_CHECK (
+      !affordances (v.session, v.surface, &v.around).matching (*use));
+    keys.use_held = false;
+    frame ();
+    keys.use = keys.use_held = true;
+    keys.drive = 1.f * control_signal[one];
+    keys.run = true;
+    for (int i = 0; i < 270; ++i) {
+      frame ();
+      MOPPE_CHECK (p.spraying && p.fitting == 0);
+      MOPPE_CHECK (p.paid_out <= Irrigation::hose_length);
+    }
+    const auto d = (v.session.walker ().position () - post.spout).magnitude ();
+    MOPPE_CHECK (d > 23.f * u::m && d < 24.7f * u::m);
+    MOPPE_CHECK (p.paid_out == Irrigation::hose_length);
+    const auto shot = v.session.state ();
+    teleport_to (v.session, flat.ground (), plan_position (35.f, 42.f));
+    MOPPE_CHECK (!p.carrying () && !p.fitting && !p.spraying);
+    MOPPE_CHECK (p.supply_open && p.tap_open[0]);
+    v.session.restore (shot);
+    MOPPE_CHECK (p.armed () && p.spraying && !p.nodes.empty ());
+    keys.drive = -1.f * control_signal[one];
+    keys.use_held = false;
+    for (int i = 0; i < 82; ++i)
+      frame ();
+    MOPPE_CHECK (!p.spraying && p.paid_out < 23.f * u::m);
+  }
+
+  MOPPE_TEST (irrigation_pointer_offers_match_the_rack_doors_and_live_valves) {
+    RigaVisit v;
+    const auto& k = v.plumb ();
+    auto& p = v.play.water;
+    const auto verify = [&] {
+      bool rack = false;
+      int count = 0;
+      riga::targets (
+        v.session,
+        v.around,
+        k.plot.at,
+        58.f * u::m,
+        [&] (position_t target,
+             position_t at,
+             meters_t radius,
+             const Affordance& a) {
+          if (a.activity != RigaAction::irrigate)
+            return;
+          ++count;
+          rack |= (target - k.water.rack.at).magnitude () < .03f * u::m;
+          MOPPE_CHECK (radius > .10f * u::m);
+          v.stand ({ .at = at });
+          MOPPE_CHECK (affordances (v.session, v.surface, &v.around)
+                         .matching (a)
+                         .has_value ());
+        });
+      MOPPE_CHECK (count >= 4);
+      return rack;
+    };
+    MOPPE_CHECK (!verify ());
+    auto& door = v.play.yard.doors[yard::store];
+    door.open = true;
+    MOPPE_CHECK (!verify ());
+    door.travel = 1.f * proportion[one];
+    MOPPE_CHECK (verify ());
+    p.lid_open = true;
+    p.supply_open = true;
+    p.water_in_tub = .51f * Irrigation::capacity;
+    MOPPE_CHECK (verify ());
+    p.hose = irrigation::Place::hand;
+    MOPPE_CHECK (verify ());
+    p.fitting = 0;
+    MOPPE_CHECK (!verify ());
+  }
+
+  MOPPE_TEST (irrigation_reel_visits_the_installed_fittings) {
+    RoadFixture flat ([] (float, float) { return 10.f * u::m; },
+                      256.f * u::m,
+                      129,
+                      meters_t {},
+                      40.f * u::m);
+    RigaVisit v;
+    v.plumb ();
+    WorldPlaces places;
+    places.riga = v.sites;
+    MushroomPatch mushrooms;
+    CaptureCameras cameras;
+    const auto ground = flat.ground ();
+    v.around.trunks = &flat.trunks;
+    ScriptStage s { v.session, ground, v.around, places,
+                    mushrooms, {},     cameras,  nullptr };
+    auto& kit = places.riga_walk;
+    const auto period = v.places.period;
+    kit.build (v.sites,
+               { .ground = ground.elevation_field (), .period = period });
+    flat.trunks.set_trunks ({}, period);
+    flat.trunks.append_boxes (kit.boxes);
+    kit.sync (flat.trunks, 73, v.sites, v.play.yard, period);
+    riga::reel::stage (s, "kalna-water");
+    constexpr auto dt = (1.f / 30.f) * u::s;
+    bool crouch = false, first = false, rear = false;
+    FrameActors actors;
+    const auto& water = v.play.water;
+    for (seconds_t t {}; t < 48.f * u::s; t += dt) {
+      flat.trunks.focus (v.session.walker ().position ());
+      const auto input = riga::reel::play (s, "kalna-water", t, t + dt);
+      advance_game_session (v.params,
+                            v.surface,
+                            v.session,
+                            input,
+                            dt,
+                            &flat.trunks,
+                            {},
+                            flat.generated.water_view (),
+                            {},
+                            &s.around);
+      kit.sync (flat.trunks, 73, v.sites, v.play.yard, period);
+      v.logic.m_total_time += dt;
+      if (!water.gesture && !water.carrying ())
+        continue;
+      actors.walker = on_foot_pose (v.session, t);
+      const auto held = riga::handling (v.logic, v.sites, ground, actors, t);
+      MOPPE_CHECK (held && held->action == RigaAction::irrigate);
+      const auto& body = held->body;
+      MOPPE_CHECK (std::isfinite (meters_value (y_of (body.head))));
+      crouch |= t < 4.f * u::s && y_of (body.pelvis) < .48f * u::m;
+      first |=
+        water.spraying && water.fitting == 0 && water.paid_out > 4.f * u::m;
+      rear |= water.spraying && water.fitting == 1;
+    }
+    MOPPE_CHECK (crouch && first && rear);
+    MOPPE_CHECK (v.play.beds[0].watered && water.washed);
+    MOPPE_CHECK (water.drain_open && water.fitting == 1 && !water.carrying ());
+    MOPPE_CHECK (water.water_in_tub > .001f * u::m * u::m * u::m);
   }
 
   MOPPE_TEST (riga_yard_reel_rolls_walks_slides_and_sits) {

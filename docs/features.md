@@ -404,6 +404,16 @@ build, test, and change the code; read this when working on a feature.
     Heavy rain waters them too. Nap in the hammock or sit on the
     garden bench and hold `W` to pass time. Press `E` at a ripe plant
     to pick and eat a tomato. Water the vines for the next crop.
+  - At Kalna's street gate, press `E` to lift the round cover and `E`
+    again to turn the main valve. Close the lid with `R`. Fetch the 25 m
+    hose from the freight container. Use `E` to connect at the beds or
+    the playhouse workbench and `F` to turn the tap. Hold the left mouse
+    button and aim at the soil, or hold `E` to spray ahead. Use `T` to
+    put the nozzle down or return to the fitting and use `R` to
+    disconnect. At the kitchen use `E` to fill the tub, `R` to wash the
+    plate and `T` to drain. `tools/record water.mp4 kalna-water --audio`
+    visits both hose taps and the outdoor kitchen. See
+    [Run the water](riga.md#run-the-water) for the controls.
   - Click the sandbox at the playhouse. Drag the spoon through the sand
     and pause to lift it. Move the pointer over the bucket and release
     when the rim turns mint green. Drag the bucket to carry it. Hold the

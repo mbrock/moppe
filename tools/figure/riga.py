@@ -277,6 +277,11 @@ def align_part(name, group, obj, centre):
         else:
             # Fences are rebuilt from posts, the road supplies its own lights.
             return None, None
+    if name == "k_workbench" and primary in ("spruce", "black"):
+        # The washing crate and its dark, solid lid are placeholders in
+        # the study. Waterworks builds an open basin centred on the tap.
+        if abs(obj.location.y - .941) < .003:
+            return None, None
     if name == "k_playhouse" and primary in ("honey", "yellow", "cherry"):
         # Loose toys in the study occupied the playable sandpit.
         return None, None

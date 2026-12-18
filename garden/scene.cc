@@ -7,6 +7,7 @@
 #include <moppe/game/camp_tube.hh>
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/model_mesh.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/surface_detail.hh>
@@ -345,6 +346,10 @@ namespace moppe::garden {
            m_far_trunks,
            m_far_canopy);
     for (auto& part : yard (s, shade, surface_detail (r))) {
+      if (part.leaf >= 0) {
+        m_door[part.leaf] = r.create_indexed_mesh (part.mesh);
+        continue;
+      }
       auto& parts = part.roof ? m_roofs : m_parts;
       parts.push_back (r.create_indexed_mesh (part.mesh));
     }
@@ -431,6 +436,7 @@ namespace moppe::garden {
                                    &gardener.ground (),
                                    actor.position,
                                    &gardener.obstacles ());
+      game::irrigation::pose (body, actor, gardener.water (), s.yard.water);
     }
     auto draw = [&] (const MeshPtr& mesh) {
       if (mesh)
@@ -444,9 +450,23 @@ namespace moppe::garden {
         draw (m_city[2]);
       for (const auto& mesh : m_parts)
         draw (mesh);
-      if (casting || !view.cutaway)
-        for (const auto& mesh : m_roofs)
-          draw (mesh);
+      for (unsigned i = 0; i < m_door.size (); ++i) {
+        const auto f = game::yard::leaf (s.yard, gardener.yard (), i);
+        r.draw_mesh (*m_door[i],
+                     game::model_mesh::body_frame (
+                       f.at, f.forward, unit_direction (Vec3 (0, 1, 0))));
+      }
+      if (casting || !view.cutaway) {
+        const bool at_door = view.on_foot () && gardener.at_store ();
+        for (std::size_t i = 0; i < m_roofs.size (); ++i)
+          if (casting || i != 0 || !at_door)
+            draw (m_roofs[i]);
+      }
+      m_water.clear (frame.eye);
+      game::irrigation::draw (
+        m_water, gardener.water (), s.yard.water, frame.eye, {}, casting);
+      if (!m_water.empty ())
+        r.draw_list (m_water);
       draw (m_hammock);
       const bool stems =
         casting || !view.hide_trees || !view.visibility.foliage;
@@ -519,7 +539,10 @@ namespace moppe::garden {
                  (view.mode == Mode::orbit && view.distance < 94.f * u::m))
           draw (m_grass);
         solids (false);
-        if (person && view.mode != Mode::walk) {
+        const auto eye =
+          moved (actor.position, displacement ({}, 1.34f * u::m, {}));
+        if (person && view.mode != Mode::walk &&
+            (eye - frame.eye).magnitude () > .61f * u::m) {
           m_actor.clear ();
           const game::figure::ScopedStream stream (r, 0, view.elapsed);
           game::render_walker (m_actor,

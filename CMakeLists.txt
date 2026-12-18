@@ -798,6 +798,10 @@ set(MOPPE_ENGINE_SOURCES
   moppe/game/sand_play.cc
   moppe/game/sand_play_draw.cc
   moppe/game/atmosphere.cc
+  moppe/game/waterworks.cc
+  moppe/game/irrigation.cc
+  moppe/game/irrigation_draw.cc
+  moppe/game/irrigation_play.cc
 )
 
 set(MOPPE_APPLICATION_SOURCES
@@ -1448,6 +1452,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/riga_sites_test.cc
     tests/game/riga_walk_test.cc
     tests/game/sand_play_test.cc
+    tests/game/irrigation_test.cc
     tests/game/physiology_test.cc
     tests/game/body_test.cc
     tests/game/sprites_test.cc

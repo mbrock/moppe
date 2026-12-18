@@ -372,6 +372,8 @@ namespace moppe::game {
     const auto floor = world_ground ();
     const AnimalGround animals = m_places.animal_ground (floor);
     const Surroundings around = surroundings (&animals);
+    if (m_point.nozzle_down)
+      nozzle_pointer (dt);
     const bool steering =
       m_point.enabled && logic ().m_doing.way == Doing::Way::driving &&
       (m_point.road || m_point.stopping || m_point.pull.held ||

@@ -103,10 +103,10 @@ namespace moppe::garden {
     return {};
   }
 
-  void Shade::triangle (const Triangle& points, Block kind) {
+  void Shade::triangle (const Triangle& points, Block kind, Cover cover) {
     const auto a = points[0], b = points[1] - a, c = points[2] - a;
     if (length2 (cross (b, c)) > 1e-14f)
-      m_shapes.push_back ({ a, b, c, kind, false });
+      m_shapes.push_back ({ a, b, c, kind, false, false, cover });
   }
 
   void Shade::crown (const Crown& crown, Block kind) {
@@ -285,6 +285,10 @@ namespace moppe::garden {
       for (int j = node.start; j < node.start + node.count; ++j) {
         const auto& s = m_shapes[j];
         if ((cursor && s.kind == Block::ground) ||
+            (v.open_store &&
+             (s.cover == Cover::store || s.cover == Cover::store_roof)) ||
+            (v.lift_roofs &&
+             (s.cover == Cover::roof || s.cover == Cover::store_roof)) ||
             (!v.foliage && (s.kind == Block::leaves || s.deciduous)) ||
             (!v.buildings && s.kind == Block::building) ||
             (!v.proposed && s.kind == Block::proposal))
@@ -330,8 +334,9 @@ namespace moppe::garden {
     return trace (p, d, v, true);
   }
 
-  Hit Shade::pick (position_t p, direction_t d) const {
-    return trace (p, d, { .foliage = false }, true, true);
+  Hit Shade::pick (position_t p, direction_t d, Visibility v) const {
+    v.foliage = false;
+    return trace (p, d, v, true, true);
   }
 
   bool Shade::lit (position_t p, direction_t d, Visibility v) const {

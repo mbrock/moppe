@@ -1,5 +1,6 @@
 #pragma once
 
+#include <moppe/game/riga_sites.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/render/draw.hh>
 
@@ -60,6 +61,7 @@ namespace moppe::garden {
     std::vector<Segment> walls;
     std::vector<Tree> trees;
     std::vector<Mark> marks, landmarks;
+    game::KalnaSite yard;
 
     static Survey load (const fs::path&);
     bool contains (plan_position_t) const;

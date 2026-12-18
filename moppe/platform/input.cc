@@ -141,6 +141,8 @@ namespace moppe::platform {
       { "J", Key::J },
       { "L", Key::L },
       { "I", Key::I },
+      { "U", Key::U },
+      { "X", Key::X },
       { "M", Key::M },
       { "N", Key::N },
       { "R", Key::R },

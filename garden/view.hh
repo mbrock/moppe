@@ -26,6 +26,7 @@ namespace moppe::garden {
     meters_t distance {};
     bool labels = true, hide_trees = false, boundary = true;
     bool gardener = true;
+    bool water = false;
     bool cutaway = false, grid = false;
     bool playing = false, hud = true, help = false;
     Visibility visibility;
@@ -53,6 +54,7 @@ namespace moppe::garden {
     std::optional<Plant> preview;
     bool preview_fits = true;
     std::optional<plan_position_t> moving_to;
+    std::string fixture;
     seconds_t pulse_until {};
     std::string message;
     seconds_t until {};

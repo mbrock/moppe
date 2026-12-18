@@ -155,6 +155,8 @@ namespace moppe {
       struct ButtonOffer {
         Button button = Button::use;
         const char* label = nullptr;
+        // A live action also gets a clickable key beside the prompt.
+        std::optional<Affordance> action {};
       };
       std::array<ButtonOffer, 8> button_offers {};
       int button_offer_count = 0;
@@ -331,9 +333,18 @@ namespace moppe {
       };
       void reset_prompt_hit () {
         m_prompt_hit.reset ();
+        m_secondary_hits.clear ();
       }
       std::optional<PromptHit> prompt_hit () const {
         return m_prompt_hit;
+      }
+      std::optional<PromptHit> prompt_hit (points_t x, points_t y) const {
+        if (m_prompt_hit && m_prompt_hit->contains (x, y))
+          return m_prompt_hit;
+        for (const auto& hit : m_secondary_hits)
+          if (hit.contains (x, y))
+            return hit;
+        return {};
       }
 
       // Out of line, where Shape is complete.
@@ -673,6 +684,7 @@ namespace moppe {
       };
       std::vector<Marker> m_markers;
       std::optional<PromptHit> m_prompt_hit;
+      std::vector<PromptHit> m_secondary_hits;
       std::string m_prompt_key;
       std::string m_prompt_action;
       // What this frame offers the player, and whether the host shows it.

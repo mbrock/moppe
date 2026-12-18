@@ -1,11 +1,14 @@
 #include "person.hh"
 #include "planting.hh"
 #include "view.hh"
+#include "yard.hh"
 
+#include <moppe/environment.hh>
 #include <tests/test.hh>
 
 #include <cmath>
 #include <fstream>
+#include <iostream>
 
 namespace moppe::garden {
   namespace {
@@ -34,6 +37,94 @@ namespace moppe::garden {
         result = g.advance ((1.f / 24) * u::s, {});
       MOPPE_CHECK (!g.busy ());
       return result;
+    }
+
+    MOPPE_TEST (garden_water_from_street_through_the_store) {
+      namespace hose = game::irrigation;
+      using Act = hose::Action;
+      const auto* path = environment ("MOPPE_GARDEN_TEST_SITE");
+      auto s = path ? Survey::load (path) : fixture ();
+      if (!path) {
+        s.gate = plan_position (0, 33);
+        s.parcel = { plan_position (-10, -34),
+                     plan_position (18, -34),
+                     plan_position (18, 33),
+                     plan_position (-10, 33) };
+      }
+      Shade world, proposed;
+      if (path)
+        world.surroundings (s);
+      yard (s, world, nullptr);
+      world.index ();
+      Gardener g (s);
+      g.load (plan_position (1.1f, 13.2f), {}, {});
+      constexpr auto dt = (1.f / 30) * u::s;
+      auto advance = [&] (hose::Input aim = {}) {
+        const auto result = g.advance (dt, {});
+        g.flow (dt, aim, world, proposed);
+        return !result.blocked;
+      };
+      auto visit = [&] (std::optional<Act> act = {}, unsigned tap = 0) {
+        for (auto t : g.tasks ()) {
+          if (act ? (t.door || t.target.control != hose::Control { *act, tap })
+                  : !t.door)
+            continue;
+          auto ok = g.use (t.id ());
+          int frame = 0;
+          while (ok && g.busy () && frame++ < 36 * 30)
+            ok = advance ();
+          if (path || !ok || g.busy ())
+            std::cerr << t.label () << "  " << frame << "  "
+                      << meters_value (x_of (g.feet ())) << " "
+                      << meters_value (z_of (g.feet ())) << " to "
+                      << meters_value (x_of (t.target.stand)) << " "
+                      << meters_value (z_of (t.target.stand)) << "\n";
+          return ok && !g.busy ();
+        }
+        return false;
+      };
+      MOPPE_CHECK (!visit (Act::take_coil));
+      MOPPE_CHECK (!visit (Act::supply_on));
+      MOPPE_CHECK (visit (Act::raise_lid));
+      MOPPE_CHECK (visit (Act::supply_on) && g.water ().supply_open);
+      MOPPE_CHECK (visit (Act::lower_lid));
+      MOPPE_CHECK (visit ());
+      MOPPE_CHECK (visit (Act::take_coil) && g.water ().carrying ());
+      MOPPE_CHECK (visit ());
+      MOPPE_CHECK (visit (Act::connect) && g.water ().armed ());
+      MOPPE_CHECK (!g.walk (plan_position (0, -32)));
+      MOPPE_CHECK (visit (Act::tap_on));
+      const auto* bed = world.bed_at (plan (s.yard.beds.at));
+      MOPPE_CHECK (bed);
+      for (int i = 0; i < 105; ++i)
+        MOPPE_CHECK (advance ({ .aim = bed->soil, .spray = i < 90 }));
+      const auto& log = g.watering ();
+      if (path)
+        std::cerr << "Landed " << scalar_value (log.landed / Watering::litre)
+                  << ", bed " << scalar_value (log.on (*bed) / Watering::litre)
+                  << "\n";
+      MOPPE_CHECK (log.in_beds <= log.landed);
+      MOPPE_CHECK (log.on (*bed) > .25f * Watering::litre);
+      MOPPE_CHECK (visit (Act::tap_off));
+      MOPPE_CHECK (visit (Act::disconnect));
+      MOPPE_CHECK (visit (Act::connect, 1));
+      MOPPE_CHECK (visit (Act::tap_on, 1) && g.water ().armed ());
+      MOPPE_CHECK (visit (Act::put_down) && !g.water ().carrying ());
+      MOPPE_CHECK (visit (Act::tap_on, 2));
+      for (int i = 0; i < 30 * 9; ++i)
+        MOPPE_CHECK (advance ());
+      MOPPE_CHECK (visit (Act::tap_off, 2));
+      MOPPE_CHECK (visit (Act::wash) && g.water ().washed);
+      MOPPE_CHECK (visit (Act::drain));
+      MOPPE_CHECK (visit (Act::pick_up) && g.water ().armed ());
+      MOPPE_CHECK (visit (Act::tap_off, 1));
+      MOPPE_CHECK (visit (Act::disconnect, 1));
+      MOPPE_CHECK (visit ());
+      MOPPE_CHECK (visit (Act::stow));
+      MOPPE_CHECK (visit ());
+      MOPPE_CHECK (visit (Act::raise_lid));
+      MOPPE_CHECK (visit (Act::supply_off));
+      MOPPE_CHECK (visit (Act::lower_lid) && !g.water ().supply_open);
     }
 
     MOPPE_TEST (garden_routes_around_measured_wall) {

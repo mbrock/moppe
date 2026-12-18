@@ -2,6 +2,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/game_session_internal.hh>
+#include <moppe/game/irrigation_play.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/surroundings.hh>
@@ -717,8 +718,10 @@ namespace moppe::game {
       else if (around->bus)
         ride_bus (session, *around->bus);
       tend_by_hand (session, *around, rest, dt);
+      irrigation_play::before (session, *around, rest);
       const GameSessionAdvanceResult result = advance_game_session (
         world, surface, session, rest, dt, trunks, ground, water, strangers);
+      irrigation_play::after (session, *around, rest, dt);
       tend_animals (session, *around, dt);
       return result;
     }

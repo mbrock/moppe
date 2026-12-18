@@ -3,8 +3,10 @@
 #include "scene.hh"
 #include "yard.hh"
 
+#include <moppe/game/irrigation_audio.hh>
 #include <moppe/game/soundtrack.hh>
 #include <moppe/game/video.hh>
+#include <moppe/gfx/signal.hh>
 #include <moppe/platform/platform.hh>
 
 #include <cmath>
@@ -319,6 +321,36 @@ namespace moppe::garden {
         audio.canopy *= .24f;
         audio.birds *= .19f;
       }
+      if (m_site.yard.water.installed ()) {
+        const auto ear =
+          moved (pose.position, displacement ({}, 1.6f * u::m, {}));
+        const auto right = m_view.frame (m_site, m_w, m_h).right;
+        auto source = [&] (position_t point, meters_t reach) {
+          const auto ray = point - ear;
+          auto distance = ray.magnitude ();
+          const auto pan = dot (displacement_value (ray), right) /
+                           std::max (3.f, meters_value (distance));
+          return game::Sound {
+            (1.f - smoothstep (.03f, 1.f, scalar_value (distance / reach))) *
+              proportion[one],
+            pan * control_signal[one]
+          };
+        };
+        game::irrigation::listen (
+          audio, m_person.water (), m_site.yard.water, source);
+        const auto door = m_person.yard ().doors[game::yard::store];
+        const auto t = door.travel.numerical_value_in (one);
+        if (t > 0 && t < 1) {
+          audio.yard.source =
+            source (game::yard::threshold (m_site.yard, game::yard::store).at,
+                    12.f * u::m);
+          audio.yard.hinge = smoothstep (.06f, .29f, t) *
+                             (1.f - smoothstep (.76f, .99f, t)) *
+                             proportion[one];
+          audio.yard.impact =
+            std::exp (-34.f * std::min (t, 1.f - t)) * proportion[one];
+        }
+      }
       if (pose.pick_age < game::WalkerPose::pick_time) {
         audio.yard.source.gain = .83f * proportion[one];
         auto t = seconds_value (pose.pick_age);
@@ -381,6 +413,7 @@ namespace moppe::garden {
           hover ();
         }
       }
+      water (dt);
       if (m_options.turn || m_options.end) {
         auto fraction = float (m_frames) / std::max (1, m_options.frames - 1);
         if (m_options.end)
@@ -428,6 +461,7 @@ namespace moppe::garden {
                       sky,
                       m_plan,
                       m_inspect,
+                      m_person,
                       m_world,
                       m_proposals,
                       m_x,
@@ -454,6 +488,14 @@ namespace moppe::garden {
                   << meters_value (z_of (m_person.feet ())) << ", "
                   << m_plan.items.size () << " proposals, "
                   << (m_person.busy () ? "en route" : "resting") << "\n";
+        const auto& water = m_person.water ();
+        if (water.supply_open || water.carrying () || water.serial)
+          std::cerr
+            << "Dārzs: " << game::irrigation::hint (water) << ", landed "
+            << scalar_value (m_person.watering ().landed / Watering::litre)
+            << " L, on beds "
+            << scalar_value (m_person.watering ().in_beds / Watering::litre)
+            << " L\n";
         if (!m_options.video.empty ())
           m_video.finish ();
         if (m_soundtrack)
@@ -473,14 +515,30 @@ namespace moppe::garden {
       return !m_options.capture.empty () || !m_options.video.empty ();
     }
 
+    Visibility camera_visibility () const {
+      auto visible = m_view.visibility;
+      visible.foliage = false;
+      visible.open_store = m_view.on_foot () && m_person.at_store ();
+      visible.lift_roofs = m_view.cutaway;
+      return visible;
+    }
+
     Frame camera () const {
       auto frame = m_view.frame (m_site, m_w, m_h);
+      if (m_view.on_foot ()) {
+        auto offset = displacement ({},
+                                    m_person.ground ().height (m_view.target) -
+                                      m_site.level (m_view.target),
+                                    {});
+        frame.eye = moved (frame.eye, offset);
+        frame.focus = moved (frame.focus, offset);
+      }
       if (m_view.mode == Mode::garden) {
-        const auto origin = m_site.on_ground (m_view.target, 1.18f * u::m);
+        const auto origin =
+          at_height (m_view.target,
+                     m_person.ground ().height (m_view.target) + 1.18f * u::m);
         auto ray = direction_of (frame.eye - origin);
-        auto visible = m_view.visibility;
-        visible.foliage = false;
-        Hit wall = m_world.first (origin, ray, visible);
+        Hit wall = m_world.first (origin, ray, camera_visibility ());
         if (wall.kind != Block::clear && wall.kind != Block::night &&
             wall.distance < (frame.eye - origin).magnitude () + .13f * u::m) {
           auto reach = std::max (.25f * u::m, wall.distance - .18f * u::m);
@@ -558,6 +616,8 @@ namespace moppe::garden {
     void finish_name (bool accept);
     void click ();
     void menu ();
+    void water (seconds_t dt);
+    std::optional<Chore> fixture () const;
     std::optional<plan_position_t> pick () const;
     void sow (Crop crop);
     void plant_here (Kind, plan_position_t);
@@ -581,6 +641,7 @@ namespace moppe::garden {
     std::set<Key> m_held;
     bool m_changed = false, m_reset = true, m_export = false;
     bool m_down = false, m_secondary = false, m_dragged = false;
+    std::optional<seconds_t> m_trigger;
     std::optional<Button> m_button;
     std::optional<Plant> m_moving;
     std::optional<plan_position_t> m_anchor;
@@ -614,6 +675,7 @@ namespace moppe::garden {
 
   void Garden::cancel () {
     finish_name (false);
+    m_trigger.reset ();
     m_person.cancel ();
     m_inspect = {};
     m_moving.reset ();
@@ -653,6 +715,27 @@ namespace moppe::garden {
     };
     switch (action) {
     case A::none:
+      return;
+    case A::water:
+      if (m_site.yard.water.installed ()) {
+        if (m_view.mode == Mode::scan || m_view.mode == Mode::district)
+          go (Mode::plan);
+        m_view.hud = true;
+        m_view.water = !m_view.water;
+        m_view.help = false;
+        m_inspect = {};
+      }
+      return;
+    case A::use_fixture:
+      if (m_person.water ().gesture)
+        return;
+      if (!m_view.on_foot ())
+        go (Mode::garden);
+      cancel ();
+      if (!m_person.use (arg))
+        say (m_person.water ().armed ()
+               ? "Beyond reach. Set down the hose first."
+               : "No clear approach to this fitting");
       return;
     case A::garden:
       go (Mode::garden);
@@ -783,7 +866,9 @@ namespace moppe::garden {
       if (action == A::walk_to) {
         if (!m_view.on_foot ())
           go (Mode::garden);
-        if (!m_person.walk (p))
+        if (!m_person.within_hose (p))
+          say ("Beyond hose reach. Press X to set it down.");
+        else if (!m_person.walk (p))
           say ("Choose clear ground to walk on");
       } else if (action == A::place)
         plant_here (kinds[arg], p);
@@ -933,6 +1018,21 @@ namespace moppe::garden {
     m_held.insert (k);
     using A = Action;
     switch (k) {
+    case Key::U:
+      act (A::water);
+      break;
+    case Key::Mount:
+      if (m_view.on_foot ()) {
+        if (auto t = m_person.nearby ())
+          act (A::use_fixture, t->id ());
+        else if (!m_view.water)
+          act (A::water);
+      }
+      break;
+    case Key::X:
+      if (m_view.on_foot () && m_person.water ().carrying ())
+        m_person.put_down ();
+      break;
     case Key::One:
       act (A::plan);
       break;
@@ -966,6 +1066,8 @@ namespace moppe::garden {
         act (A::orbit);
       else if (!m_view.hud)
         m_view.hud = true;
+      else if (m_view.water && !m_inspect.menu && !m_person.busy ())
+        m_view.water = false;
       else
         cancel ();
       break;
@@ -1056,7 +1158,78 @@ namespace moppe::garden {
       text += input;
   }
 
+  void Garden::water (seconds_t dt) {
+    const auto& state = m_person.water ();
+    if (!m_site.yard.water.installed ())
+      return;
+    game::irrigation::Input input;
+    if (m_view.on_foot () && !m_inspect.editing && !m_inspect.menu &&
+        state.armed () && !m_view.help) {
+      // Short taps still walk. Holding or dragging the nozzle uses the
+      // ordinary primary button and leaves a secondary drag for looking.
+      const auto down =
+        m_trigger && (m_dragged || m_view.elapsed - *m_trigger >= .18f * u::s);
+      if (down)
+        m_dragged = true;
+      input.spray = down || m_held.contains (Key::Record);
+      if (input.spray) {
+        const auto f = camera ();
+        const auto x = m_x < 0 ? f.width * .5f : m_x;
+        const auto y = m_y < 0 ? f.height * .5f : m_y;
+        auto ray = f.ray (x, y);
+        input.pitch =
+          std::asin (std::clamp (direction_value (ray)[1], -1.f, 1.f)) * u::rad;
+        auto ground = m_site.pick (f.eye, ray);
+        if (auto target = pick ())
+          input.aim =
+            moved (sensor_at (
+                     m_site, m_world, *target, m_view.visibility, &m_proposals),
+                   displacement ({}, -sensor_height, {}));
+        else if (ground)
+          input.aim = *ground;
+        else {
+          // Aiming above the horizon sprays into the air.
+          const auto origin =
+            moved (m_person.feet (), displacement ({}, 1.18f * u::m, {}));
+          input.aim = moved (origin, along (ray, 7.f * u::m));
+        }
+      }
+    }
+    static const Shade empty;
+    m_person.flow (
+      dt, input, m_world, m_view.visibility.proposed ? m_proposals : empty);
+  }
+
+  std::optional<Chore> Garden::fixture () const {
+    if (!m_site.yard.water.installed () || m_view.mode == Mode::scan ||
+        m_view.mode == Mode::district || (!m_view.on_foot () && !m_view.water))
+      return {};
+    const auto frame = camera ();
+    float best = 1.f;
+    std::optional<Chore> answer;
+    for (const auto& task : m_person.tasks ()) {
+      const auto& target = task.target;
+      if (target.radius <= meters_t {})
+        continue;
+      auto q = frame.screen (target.at);
+      if (!q)
+        continue;
+      const auto dist = (target.at - frame.eye).magnitude ();
+      if (m_view.on_foot () && dist > 17.f * u::m)
+        continue;
+      const auto radius = std::clamp (
+        frame.focal * scalar_value (target.radius / dist), 8.f, 39.f);
+      const auto score = std::hypot (m_x - q->x (), m_y - q->z ()) / radius;
+      if (score < best) {
+        best = score;
+        answer = task;
+      }
+    }
+    return answer;
+  }
+
   void Garden::hover () {
+    m_inspect.fixture.clear ();
     if (m_inspect.menu) {
       m_inspect.preview.reset ();
       auto over = m_panel.button (m_x, m_y);
@@ -1071,6 +1244,11 @@ namespace moppe::garden {
     m_inspect.at.reset ();
     if (m_x < 0 || m_y < 0 || (m_view.hud && m_panel.button (m_x, m_y)))
       return;
+    if (!m_inspect.planting && !m_inspect.measuring)
+      if (auto t = fixture ()) {
+        m_inspect.fixture = std::string (t->label ());
+        return;
+      }
     m_inspect.at = pick ();
   }
 
@@ -1080,7 +1258,7 @@ namespace moppe::garden {
     auto ground = m_site.pick (f.eye, ray);
     if (m_view.layer == Layer::aerial || m_view.layer == Layer::drone)
       return ground ? std::optional (plan (*ground)) : std::nullopt;
-    auto hit = m_world.pick (f.eye, ray);
+    auto hit = m_world.pick (f.eye, ray, camera_visibility ());
     if (m_view.visibility.proposed) {
       const auto proposal = m_proposals.pick (f.eye, ray);
       if (proposal.kind != Block::clear &&
@@ -1102,6 +1280,10 @@ namespace moppe::garden {
   }
 
   void Garden::sow (Crop crop) {
+    if (m_view.on_foot () && m_person.water ().carrying ()) {
+      say ("Set down the hose with X to plant");
+      return;
+    }
     if (!m_inspect.at)
       return;
     const auto at = *m_inspect.at;
@@ -1139,6 +1321,10 @@ namespace moppe::garden {
   }
 
   void Garden::plant_here (Kind kind, plan_position_t here) {
+    if (m_view.on_foot () && m_person.water ().carrying ()) {
+      say ("Set down the hose with X to plant");
+      return;
+    }
     auto item = Plant::make (kind, here);
     if (!m_plan.accepts (m_site, item)) {
       say ("Keep clear of the boundary, trunks and other objects");
@@ -1171,6 +1357,10 @@ namespace moppe::garden {
       return;
     if (!m_view.hud)
       m_view.hud = true;
+    if (fixture ()) {
+      m_view.water = true;
+      return;
+    }
     hover ();
     if (!m_inspect.at) {
       say ("Right-click a point on the ground");
@@ -1186,6 +1376,13 @@ namespace moppe::garden {
     if (m_inspect.menu) {
       cancel ();
       return;
+    }
+    if (!m_inspect.planting && !m_inspect.measuring &&
+        (m_view.on_foot () || m_view.water)) {
+      if (const auto target = fixture ()) {
+        act (Action::use_fixture, target->id ());
+        return;
+      }
     }
     m_inspect.pinned = false;
     hover ();
@@ -1229,6 +1426,11 @@ namespace moppe::garden {
         act (m_button->action, m_button->argument, m_button->fraction (m_x));
         return;
       }
+      if (m_view.on_foot () && !m_secondary && m_person.water ().armed () &&
+          !m_inspect.measuring && !m_inspect.menu && !m_inspect.planting) {
+        m_trigger = m_view.elapsed;
+        return;
+      }
       if (!m_secondary && m_view.visibility.proposed &&
           m_view.mode != Mode::scan && !m_inspect.planting &&
           !m_inspect.measuring && !m_inspect.menu) {
@@ -1245,6 +1447,7 @@ namespace moppe::garden {
         }
       }
     } else if (m_down) {
+      m_trigger.reset ();
       if (m_dragged && m_moving && m_anchor && m_inspect.selected) {
         auto& p = m_plan.items[*m_inspect.selected];
         auto next = p;
@@ -1284,6 +1487,8 @@ namespace moppe::garden {
     }
     if (m_down && (m_dragged || std::hypot (m_x - m_x0, m_y - m_y0) >= 3.f)) {
       m_dragged = true;
+      if (m_trigger)
+        return;
       const auto frame = camera ();
       if (m_moving && m_anchor && m_inspect.selected) {
         auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y));

@@ -118,26 +118,47 @@ class Facade:
                 self.uv.extend([[[.0078, .0078]]*3]*2)
 
     def workshop(self, cfg):
-        # The patch and child's chalk sun behind the bench.
+        # A rough repair in the old plaster. The worktop model already
+        # includes the chalk sun and circles. Keep the patch behind them.
         x, y = cfg['sun']
-        self.slab(x+1.53, y-.34, .008, 4.65, 1.65, .015, (136, 136, 130))
-        self.slab(x-1.6, y+.22, .008, .62, .39, .012, (150, 146, 132))
+        def patch(left, right, bottom, top, tint, shake):
+            xs = np.linspace(left, right, int((right-left)*16)+2)
+            high = top+self.rng.normal(scale=shake, size=len(xs))
+            low = bottom+self.rng.normal(scale=shake, size=len(xs))
+            def put(points):
+                p = np.array(points)
+                self.tri.append(self.origin + p[:, :1]*self.right +
+                                p[:, 1:]*self.up + .012*self.front)
+                self.rgb.append(tint)
+                self.uv.append(p*(.044, -.044)+(.51, .971))
+            for i, (a, b) in enumerate(zip(xs, xs[1:])):
+                bl, tl = (a, low[i]), (a, high[i])
+                br, tr = (b, low[i+1]), (b, high[i+1])
+                put((bl, br, tr))
+                put((bl, tr, tl))
+        patch(x-1.21, x+3.99, y-1.48, y+.32, (166, 164, 157), .029)
+        patch(x-2., x-1.38, y+.01, y+.35, (186, 178, 169), .016)
         self.slab(self.width*.5, self.top-.035, .064, self.width+.25,
                   .19, .16, (64, 59, 53))
         self.slab(self.width*.5, self.top+.074, .089, self.width+.38,
                   .059, .19, (142, 137, 132))
         self.slab(.45, 1.4, .115, .092, 3.04, .095, (72, 72, 65))
 
-        def chalk(a, b):
-            d = b-a
-            self.slab(*(.5*(a+b)), .023, np.linalg.norm(d)+.003,
-                      .013, .006, (234, 226, 178), math.atan2(d[1], d[0]))
-        for radii in ([.149]*20, [.18, .335]*8):
-            phi = np.arange(len(radii))*2*math.pi/len(radii)+.12
-            line = (np.array((np.cos(phi), np.sin(phi)))*radii).T
-            line += self.rng.normal(scale=.008, size=line.shape) + (x, y)
-            for a, b in zip(line, np.roll(line, 1, axis=0)):
-                chalk(a, b)
+        # The little pink ladder and faint, uneven lines behind the pots.
+        pink = (196, 133, 142)
+        for side in (-1, 1):
+            self.slab(x+.05+side*.063, y-.09, .018,
+                      .012, .68, .005, pink, .079)
+        for i in range(-2, 4):
+            self.slab(x+.048-i*.007, y-.13+i*.091, .019,
+                      .125, .011, .005, pink, self.rng.uniform(-.13, .13))
+        for i in range(87):
+            a = self.rng.uniform(-.47, 1.36)
+            colour = self.rng.choice(((145, 159, 173), (126, 158, 162),
+                                      (164, 150, 156), (154, 153, 170)))
+            self.slab(x+a, y+self.rng.uniform(-.68, -.29), .018+i*.00001,
+                      .008, self.rng.uniform(.09, .56), .004, colour,
+                      self.rng.uniform(-.29, .29))
 
     def tenement(self, cfg):
         floors = cfg['floors']

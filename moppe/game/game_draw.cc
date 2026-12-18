@@ -10,6 +10,7 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/garage_slab.hh>
 #include <moppe/game/grass_floors.hh>
+#include <moppe/game/irrigation.hh>
 #include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/riga_fx.hh>
@@ -186,6 +187,19 @@ namespace moppe {
         r, frame, true, m_places.riga, logic ().m_riga.yard);
       m_places.draw_sauna (
         r, frame, m_company.sauna_cast.scene (logic ().m_sauna), true);
+      if (const auto& plot = m_places.riga.kalna;
+          plot && plot->water.installed ()) {
+        irrigation::draw (m_caster_dl,
+                          logic ().m_riga.water,
+                          plot->water,
+                          frame.camera.position,
+                          places_period (),
+                          true);
+        if (!m_caster_dl.empty ()) {
+          r.draw_list (m_caster_dl);
+          m_caster_dl.clear ();
+        }
+      }
       m_signs.cast_shadow (r);
       const FrameActors& actors = frame.actors;
       cast_fleet (r,
@@ -496,6 +510,13 @@ namespace moppe {
                          places_period (),
                          m_company.snapshots ());
       if (const auto& plot = m_places.riga.kalna;
+          plot && plot->water.installed ())
+        irrigation::draw (m_world_dl,
+                          logic ().m_riga.water,
+                          plot->water,
+                          frame.camera.position,
+                          places_period ());
+      if (const auto& plot = m_places.riga.kalna;
           plot && (logic ().m_sand.active ||
                    plot->sand.local (frame.camera.position, places_period ())
                        .magnitude () < 42.f * u::m))
@@ -710,6 +731,12 @@ namespace moppe {
         tend (sand::frame (*s), -280, -1570, 3430, 5790, 14800);
         tend (s->tunnel, 0, 0, 3210, 2130, 10400);
         tend (s->beds, -730, 1240, 2430, 3650, 17700);
+        if (s->water.installed ()) {
+          // Keep the low service lid and the fittings visible from
+          // the street without flattening the rest of the verge.
+          tend (s->water.well, 0, 220, 1410, 1700, 4070);
+          tend (s->water.table, 0, 277, 2060, 1630, 6300);
+        }
       }
       const auto stations = m_places.rail.stops ();
       for (std::size_t i = 0; i < stations.size (); ++i) {

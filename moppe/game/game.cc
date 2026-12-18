@@ -337,6 +337,25 @@ namespace moppe {
         m_point.tap_age = {};
       }
       if (!down && button == platform::PointerButton::Primary &&
+          m_point.nozzle_down) {
+        m_point.nozzle_down = false;
+        if (!m_ready)
+          return;
+        auto& play = logic ().m_riga;
+        const auto tap = !play.nozzle.spray;
+        play.nozzle = {};
+        // Short clicks retain normal point navigation and fixture
+        // actions. Never send a completed spray through the walker.
+        if (tap && play.water.armed () && pointing () && !overlay_open ()) {
+          m_point.x = x;
+          m_point.y = y;
+          point_click ();
+          if (m_point.pull.held)
+            release_ride (x, y);
+        }
+        return;
+      }
+      if (!down && button == platform::PointerButton::Primary &&
           m_point.pull.held) {
         release_ride (x, y);
         return;
@@ -457,6 +476,26 @@ namespace moppe {
       if (m_ready && !logic ().m_game_over && !m_opening.active () &&
           m_renderer && map_button (button, down, x, y))
         return;
+      if (down && m_ready && button == platform::PointerButton::Primary &&
+          !overlay_open () && !m_opening.active () && !logic ().m_game_over &&
+          logic ().m_riga.water.armed () && !logic ().m_riga.water.gesture) {
+        m_point.x = x;
+        m_point.y = y;
+        m_point.nozzle_time = {};
+        if (pointing ()) {
+          if (const auto label = pointed_prompt ()) {
+            if (!label->action || label->action->button != Button::use) {
+              point_click ();
+              return;
+            }
+            // Pressing the spray label uses the current facing. Once
+            // the pointer leaves it, aim at the garden as usual.
+            m_point.nozzle_time = .165f * u::s;
+          }
+        }
+        m_point.nozzle_down = true;
+        return;
+      }
       if (down && m_ready && !pointing () &&
           button == platform::PointerButton::Primary && !overlay_open () &&
           !m_opening.active () && !logic ().m_game_over) {

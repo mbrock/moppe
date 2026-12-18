@@ -580,9 +580,10 @@ namespace moppe::game {
     Affordances list;
     using Verb = Affordance::Verb;
     const GameLogicState& logic = session.logic ();
-    if (logic.m_sand.active || logic.m_riga.yard.sliding)
+    if (logic.m_sand.active || logic.m_riga.yard.sliding ||
+        logic.m_riga.water.gesture)
       return list;
-    if (logic.m_riga.yard.pushing) {
+    if (logic.m_riga.yard.pushing || logic.m_riga.water.carrying ()) {
       if (around)
         riga::offer (list, session, *around);
       return list;

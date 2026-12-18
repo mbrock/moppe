@@ -325,6 +325,12 @@ namespace moppe::game {
         solid (toilet, -594, 0, 62, 1200, 2270);
         solid (toilet, -263, 0, 456, 476, 540);
         solid (s.workbench, 0, 0, 740, 2910, 815);
+        if (s.water.installed ()) {
+          solid (s.water.table, 0, 0, 2090, 1250, 862);
+          solid (s.water.table, -339, 0, 1060, 1180, 2020);
+          solid (s.water.taps[0].base, 0, 0, 89, 84, 832);
+          solid (s.water.taps[2].base, 0, 0, 116, 116, 1510);
+        }
         solid (s.bench, 0, 0, 490, 1700, 784);
         solid (turned (s.beds, -.481f * u::rad), 0, 0, 1242, 843, 577);
         solid (turned (s.second_bed, .967f * u::rad), 0, 0, 1205, 810, 539);

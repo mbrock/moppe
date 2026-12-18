@@ -303,6 +303,19 @@ namespace moppe::game::riga {
     const auto& walker = *actors.walker;
     if (sites.kalna && (logic.m_riga.yard.sliding || logic.m_riga.yard.pushing))
       return rider (logic, *sites.kalna, walker, ground, time);
+    if (const auto& water = logic.m_riga.water;
+        sites.kalna && (water.gesture || water.carrying ()) &&
+        !walker.swimming && !walker.holding_phone) {
+      auto footing = walker_footing (ground, walker);
+      footing.origin = walker.position;
+      auto body = pose_avatar (
+        local_walker (walker, walker.position), time, false, footing);
+      irrigation::pose (
+        body, walker, water, sites.kalna->water, ground.period ());
+      return Handwork {
+        body, RigaAction::irrigate, water.elapsed, {}, walker.heading
+      };
+    }
     if (!walker.grounded || walker.swimming || walker.holding_phone ||
         walker.rod || walker.rope_end || walker.hose ||
         walker.stride_speed > .56f * u::m / u::s ||

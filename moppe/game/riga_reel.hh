@@ -4,6 +4,7 @@
 // buttons, clock and character animations do the work at each stop.
 #include <moppe/game/affordances.hh>
 #include <moppe/game/capture_scripts.hh>
+#include <moppe/game/irrigation_reel.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/riga_sites.hh>
 #include <moppe/game/world_places.hh>
@@ -19,7 +20,8 @@
 namespace moppe::game::riga::reel {
   inline bool selected (std::string_view script) {
     return script == "fukusima-play" || script == "kalna-play" ||
-           script == "kalna-yard" || script == "kalna-sand";
+           script == "kalna-yard" || script == "kalna-sand" ||
+           script == "kalna-water" || script == "kalna-hose";
   }
 
   inline void stand (const ScriptStage& s,
@@ -47,6 +49,22 @@ namespace moppe::game::riga::reel {
     } else {
       if (!sites.kalna)
         throw std::runtime_error ("This world has no Kalna");
+      if (script == "kalna-water" || script == "kalna-hose") {
+        const auto& w = sites.kalna->water;
+        if (!w.installed ())
+          throw std::runtime_error ("No water supply at Kalna");
+        if (script == "kalna-hose") {
+          // A manual control probe, starting with the coil in hand.
+          const auto& tap = w.taps[0].base;
+          stand (s, tap, displacement (Vec3 (0, 0, .81f)), -tap.forward);
+          auto& p = s.session.logic ().m_riga.water;
+          p.supply_open = true;
+          p.hose = irrigation::Place::hand;
+        } else {
+          stand (s, w.well, displacement (Vec3 (0, 0, .525f)), -w.well.forward);
+        }
+        return;
+      }
       if (script == "kalna-sand") {
         const auto f = sand::frame (*sites.kalna);
         stand (s, f, displacement (Vec3 (0, 0, 1.33f)), -f.forward);
@@ -120,6 +138,8 @@ namespace moppe::game::riga::reel {
                            : "Get up")
                 << '\n';
       input.use = button == Button::use;
+      input.toggle_mount = button == Button::mount;
+      input.hang_hammock = button == Button::hammock;
       input.light_fire = button == Button::fire;
     };
 
@@ -173,6 +193,12 @@ namespace moppe::game::riga::reel {
         press (start + duration - 2.5f * u::s);
       };
 
+    if (script == "kalna-water") {
+      water_visit (s, input, before, now, stand, press, shot);
+      return input;
+    }
+    if (script == "kalna-hose")
+      return input;
     if (script == "kalna-yard") {
       const auto& k = *s.places.riga.kalna;
       const auto store = yard::room (k, yard::store);

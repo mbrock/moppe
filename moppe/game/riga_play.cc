@@ -4,6 +4,7 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/irrigation_play.hh>
 #include <moppe/game/rest_visits.hh>
 #include <moppe/game/riga_sites.hh>
 #include <moppe/game/riga_walk.hh>
@@ -246,6 +247,16 @@ namespace moppe::game::riga {
       return true;
     if (logic.m_camp.resting || logic.m_sand.active || play.yard.sliding)
       return false;
+    if (play.water.gesture)
+      return false;
+    if (sites.kalna && !logic.m_fire_hose &&
+        (play.water.carrying () ||
+         sites.kalna->plot.local (feet, period).magnitude () < 75.f * u::m ||
+         (play.water.hose == irrigation::Place::ground &&
+          (terrain::nearest_image (play.water.grip.at, feet, period) - feet)
+              .magnitude () < 2.f * u::m)) &&
+        irrigation_play::offer (list, play, *sites.kalna, feet, period))
+      return true;
     // At the edge of two plots give the nearer plant priority. Distances
     // are to the surface or controls, never to the site's abstract centre.
     auto best = 100.f * u::m;
@@ -395,6 +406,11 @@ namespace moppe::game::riga {
             visit (A::park));
       return;
     }
+    const auto& play = session.logic ().m_riga;
+    if (play.water.gesture)
+      return;
+    if (sites.kalna && !session.logic ().m_fire_hose)
+      irrigation_play::targets (play, *sites.kalna, eye, range, period, pick);
     const auto add = [&] (position_t target,
                           position_t at,
                           meters_t radius,
@@ -405,6 +421,7 @@ namespace moppe::game::riga {
       const auto stance = near (at);
       Affordances here;
       if (offer_at (here, session, around, stance) &&
+          here.front ().activity != A::irrigate &&
           (!expected || here.front ().activity == *expected))
         pick (target, stance, radius, here.front ());
     };
@@ -594,6 +611,9 @@ namespace moppe::game::riga {
     case A::park:
       yard::park (play.yard);
       break;
+    case A::irrigate:
+      irrigation_play::perform (play, *sites.kalna, a, feet, period);
+      break;
     case A::sand:
       sand::begin (logic.m_sand);
       break;
@@ -653,6 +673,7 @@ namespace moppe::game::riga {
       break;
     case A::harvest:
       play.beds[a.object] = { .ripe = .12f * full, .picked = now };
+      play.soil_water[a.object] = {};
       logic.m_body.eat (.32f * full);
       break;
     case A::growing:
@@ -728,6 +749,8 @@ namespace moppe::game::riga {
       return "Take the wheelbarrow";
     case A::park:
       return "Park the wheelbarrow  ·  W/S roll, A/D steer";
+    case A::irrigate:
+      return irrigation_play::label (play, a);
     case A::sand:
       return "Click to scoop sand";
     case A::light:

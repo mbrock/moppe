@@ -5,6 +5,8 @@
 #include <moppe/render/text.hh>
 
 namespace moppe::garden {
+  class Gardener;
+
   enum class Action {
     none,
     plan,
@@ -51,7 +53,9 @@ namespace moppe::garden {
     start_ruler,
     place,
     sow,
-    sow_menu
+    sow_menu,
+    water,
+    use_fixture
   };
 
   struct Button {
@@ -73,6 +77,7 @@ namespace moppe::garden {
                const game::SkyReading&,
                const Plan&,
                const Inspect&,
+               const Gardener&,
                const Shade& world,
                const Shade& proposals,
                float mx,

@@ -13,6 +13,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/heads_up.hh>
+#include <moppe/game/irrigation_play.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/game/map_vectors_ink.hh>
 #include <moppe/game/opening_director.hh>
@@ -642,7 +643,9 @@ namespace moppe::game {
     // What the fire, hammock, and vehicle-equipment keys do without a prompt
     // of their own, offered as buttons on touch hosts
     // (platform::offer_actions).
-    const auto add_offer = [&] (Button button, std::string label) {
+    const auto add_offer = [&] (Button button,
+                                std::string label,
+                                std::optional<Affordance> action = {}) {
       if (label.empty () || state.button_offer_count >=
                               static_cast<int> (state.button_offers.size ()))
         return;
@@ -653,6 +656,7 @@ namespace moppe::game {
         .button = button,
         .label =
           m_prompts.offer_labels[static_cast<std::size_t> (slot)].c_str (),
+        .action = action,
       };
     };
     const bool fire = w.session.logic ().m_camp.fire;
@@ -664,6 +668,12 @@ namespace moppe::game {
       case Verb::visit_riga:
         if (w.session.logic ().m_camp.resting)
           add_offer (Button::use, "Stand up");
+        else if (a.activity == RigaAction::irrigate && a.button &&
+                 state.prompt_key != a.button)
+          add_offer (
+            *a.button,
+            irrigation_play::button_label (w.session.logic ().m_riga, a),
+            a);
         else if (a.prompted && a.button == Button::fire &&
                  state.prompt_key != a.button)
           add_offer (Button::fire, worded (a, w).first);
@@ -2468,11 +2478,14 @@ namespace moppe::game {
                       { DisplayColor (1.f, .84f, .34f), alpha });
   }
 
-  std::optional<Hud::PromptHit> HeadsUp::prompt_hit () const {
-    auto hit = hud.prompt_hit ();
+  std::optional<Hud::PromptHit> HeadsUp::prompt_hit (
+    std::optional<std::pair<points_t, points_t>> pointer) const {
+    const auto inset = platform::safe_insets ();
+    auto hit = pointer ? hud.prompt_hit (pointer->first - inset.left,
+                                         pointer->second - inset.top)
+                       : hud.prompt_hit ();
     if (!hit || hud.hidden ())
       return {};
-    const auto inset = platform::safe_insets ();
     for (int i : { 0, 2 }) {
       hit->box[i] += inset.left;
       hit->box[i + 1] += inset.top;

@@ -5,6 +5,7 @@
 #include <moppe/game/fishing.hh>
 #include <moppe/game/focus.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/irrigation_play.hh>
 #include <moppe/game/pointing.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/riga_walk.hh>
@@ -1084,10 +1085,62 @@ namespace moppe::game {
   std::optional<Hud::PromptHit> MoppeGame::pointed_prompt () const {
     if (logic ().m_doing != Doing::on_foot ())
       return {};
-    const auto hit = m_heads_up.prompt_hit ();
-    if (hit && hit->contains (m_point.x, m_point.y))
-      return hit;
-    return {};
+    return m_heads_up.prompt_hit (std::pair { m_point.x, m_point.y });
+  }
+
+  // Holding the primary button starts a spray. Aim at the surface
+  // under the pointer, including raised soil. The stream still has its
+  // own flight time, gravity, range and collisions with solid objects.
+  void MoppeGame::nozzle_pointer (seconds_t dt) {
+    auto& p = m_point;
+    auto& play = logic ().m_riga;
+    const auto& plot = m_places.riga.kalna;
+    if (!play.water.armed () || play.water.gesture || !plot ||
+        overlay_open () || logic ().m_doing != Doing::on_foot ()) {
+      p.nozzle_down = false;
+      play.nozzle = {};
+      return;
+    }
+    p.nozzle_time += dt;
+    if (pointing () && p.nozzle_time < .165f * u::s &&
+        hypot (p.x - p.tap_x, p.y - p.tap_y) < 6.f * u::pt)
+      return;
+    if (!play.nozzle.spray) {
+      p.cancel_route ();
+      p.target.reset ();
+    }
+    play.nozzle.spray = true;
+    play.nozzle.aim.reset ();
+    if (!pointing () || !p.view || !m_renderer || pointed_prompt ())
+      return;
+    const pointing_detail::Lens lens (*p.view, *m_renderer);
+    const auto eye = lens.camera.position;
+    const auto ray = lens.ray (p.x, p.y);
+    const auto floor = world_ground ();
+    const auto period = floor.period ();
+    const auto at = [&] (meters_t d) {
+      return pointing_detail::offset (eye, along (ray, d));
+    };
+    const auto below = [&] (meters_t d) {
+      const auto q = at (d);
+      const auto earth = y_of (floor.on_ground (plan (q)));
+      return y_of (q) <= irrigation_play::soil (*plot, plan (q), period, earth);
+    };
+    const auto distance = (session ().walker ().position () - eye).magnitude ();
+    auto lo = std::max (meters_t {}, distance - 15.f * u::m);
+    const auto end = distance + 16.f * u::m;
+    for (; lo < end; lo += .14f * u::m) {
+      auto hi = lo + .14f * u::m;
+      if (!below (hi))
+        continue;
+      for (int i = 0; i < 7; ++i) {
+        const auto mid = (lo + hi) * .5f;
+        (below (mid) ? hi : lo) = mid;
+      }
+      play.nozzle.aim = at (hi);
+      return;
+    }
+    play.nozzle.aim = at (end);
   }
 
   void MoppeGame::point_click () {
@@ -1161,8 +1214,12 @@ namespace moppe::game {
       if (hit->fixture->refused)
         return;
       const auto around = surroundings ();
-      if (affordances (session (), surface (), &around)
-            .matching (*hit->fixture)) {
+      const auto near =
+        hit->fixture->activity != RigaAction::irrigate ||
+        pointing_detail::gap (hit->at, session ().walker ().position ()) <
+          .34f * u::m;
+      if (near && affordances (session (), surface (), &around)
+                    .matching (*hit->fixture)) {
         take_offer (*hit->fixture);
         return;
       }
@@ -1620,7 +1677,13 @@ namespace moppe::game {
       return;
     }
     const bool last = p.path.size () == 1 && !p.onward;
-    if (last && p.target->fixture && dist < .76f * u::m) {
+    // Let a walk to a small fitting finish close enough to turn its
+    // handle. Other fixtures can be used from the edge of the path.
+    const auto reach =
+      p.target->fixture && p.target->fixture->activity == RigaAction::irrigate
+        ? .34f * u::m
+        : .76f * u::m;
+    if (last && p.target->fixture && dist < reach) {
       // Re-read the same offer. For example, rain can start a crop
       // growing during the walk, or another visitor can take the bed.
       if (const auto current = affordances (s, surface (), &around)

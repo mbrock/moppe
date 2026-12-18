@@ -65,6 +65,33 @@ Move the project folder as a unit.
 | `B`, `M`, `C` | Add a raised bed, measure, cut away roofs |
 | `I`, Tab, F5 | Help, hide HUD, save a PNG under `review/` |
 
+## Water the garden
+
+Open **Water** or press `U`. The two dashed circles on the plan mark
+25 m from the hose connections. They show straight-line reach. The street
+main and black pipe route are estimates. Switch with `J` to see the same
+fittings up close. Choosing a task walks to it in the garden. You can
+also click a fitting or press `F` for the nearest action.
+
+1. Lift the street cover, turn on the main and lower the cover.
+2. Open the container and take the coiled hose from the wall.
+3. Connect at the hammock beds or back workbench, then open that tap.
+   Click to walk. Hold the primary mouse button or `V` and move the
+   pointer to spray. Drag with the right button to turn the camera.
+4. Close the tap and unclip the hose to change connections. Use `X`
+   to put it down. Pick it up again from the Water panel.
+5. At the outdoor kitchen, fill the tub directly from the copper tap.
+   With your hands free you can wash the plate and drain the tub.
+   Return the hose to the container and shut the main when finished.
+
+The water panel totals drops reaching the ground and the subset landing
+on bed soil. Point at a bed in plan view to see its litres and the
+equivalent depth spread evenly over the soil. One litre per square metre
+is one millimetre. These are simulated amounts for the current visit.
+They follow the play clock, even when the sun animation is paused.
+They do not estimate moisture retention, rainfall or the real flow rate.
+Only the design is saved. The next visit begins with the supply off.
+
 ## Reading the sun study
 
 The daily total counts unobstructed rays at the middle of each 15-minute

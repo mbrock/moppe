@@ -1,5 +1,6 @@
 #include <moppe/game/camp.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/irrigation_audio.hh>
 #include <moppe/game/riga_play.hh>
 #include <moppe/game/riga_sites.hh>
 #include <moppe/game/sauna_ladder.hh>
@@ -77,6 +78,7 @@ namespace moppe::game {
       auto& cue = scene.yard;
       const auto& play = logic ().m_riga.yard;
       const auto& tray = logic ().m_sand;
+      irrigation::listen (scene, logic ().m_riga.water, k->water, source);
       for (auto door : { yard::store, yard::tunnel, yard::toilet }) {
         const auto& movable = play.doors[door];
         if (movable.travel <= proportion_t {} || movable.travel >= full)

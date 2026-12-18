@@ -1,4 +1,6 @@
 #include "panel.hh"
+#include "paper.hh"
+#include "person.hh"
 #include "scene.hh"
 
 #include <algorithm>
@@ -7,27 +9,10 @@
 #include <numbers>
 
 namespace moppe::garden {
+  using namespace panel;
   namespace {
-    using namespace render;
-    using A = Action;
-    constexpr DisplayColor pine (.065f, .156f, .147f);
-    constexpr DisplayColor tint (.127f, .242f, .212f);
-    constexpr DisplayColor sea (.202f, .337f, .299f);
-    constexpr DisplayColor cream (.98f, .965f, .874f);
-    constexpr DisplayColor sage (.70f, .793f, .708f);
-    constexpr DisplayColor sun (.993f, .788f, .387f);
-    constexpr DisplayColor mint (.587f, .879f, .683f);
-    constexpr DisplayColor danger (.989f, .58f, .451f);
-
     float top_of_editor (float height) {
       return height - 106 - 160 - 261;
-    }
-
-    template <class... Args>
-    std::string format (const char* fmt, Args... args) {
-      char buffer[168];
-      std::snprintf (buffer, sizeof buffer, fmt, args...);
-      return buffer;
     }
 
     std::string clock_text (hours_t hour) {
@@ -36,124 +21,6 @@ namespace moppe::garden {
       return format ("%02d:%02d", m / 60, m % 60);
     }
 
-    struct Paper {
-      const Font& regular;
-      const Font& bold;
-      DrawList& dl;
-      TextList& text;
-      std::vector<Button>& buttons;
-      float scale, mx, my;
-
-      void box (float x,
-                float y,
-                float w,
-                float h,
-                DisplayColor color,
-                float round = 0,
-                float opacity = 1) {
-        dl.color (color, opacity);
-        if (round < .01f) {
-          dl.begin (Prim::Quads);
-          dl.vertex (x, y);
-          dl.vertex (x + w, y);
-          dl.vertex (x + w, y + h);
-          dl.vertex (x, y + h);
-          dl.end ();
-          return;
-        }
-        const float r = std::min ({ round, w / 2, h / 2 });
-        dl.begin (Prim::TriangleFan);
-        dl.vertex (x + .5f * w, y + .5f * h);
-        for (int j = 0; j < 4; ++j) {
-          float cx = x + ((j == 0 || j == 3) ? w - r : r);
-          float cy = y + ((j == 0 || j == 1) ? h - r : r);
-          for (int i = 0; i <= 5; ++i) {
-            float a = (5 * j + i) * std::numbers::pi_v<float> / 10;
-            dl.vertex (cx + r * std::cos (a), cy + r * std::sin (a));
-          }
-        }
-        dl.vertex (x + w, y + h - r);
-        dl.end ();
-      }
-
-      void label (float x,
-                  float y,
-                  std::string_view value,
-                  float size,
-                  DisplayColor color = cream,
-                  bool strong = false,
-                  TextAlign align = TextAlign::Left,
-                  float tracking = 0) {
-        TextStyle style;
-        style.size = size * scale;
-        style.red = color.red;
-        style.green = color.green;
-        style.blue = color.blue;
-        style.tracking = tracking;
-        (strong ? bold : regular)
-          .draw (text, x * scale, y * scale, value, style, align);
-      }
-
-      void hit (float x, float y, float w, float h, Action a, int arg = 0) {
-        buttons.push_back (
-          { x * scale, y * scale, w * scale, h * scale, a, arg });
-      }
-
-      void panel (float x, float y, float w, float h) {
-        box (x, y + 3, w, h, { .02f, .06f, .05f }, 13, .23f);
-        box (x, y, w, h, pine, 13, .96f);
-        hit (x, y, w, h, A::none);
-      }
-
-      void button (float x,
-                   float y,
-                   float w,
-                   std::string_view value,
-                   Action a,
-                   bool active = false,
-                   int arg = 0,
-                   float h = 30) {
-        hit (x, y, w, h, a, arg);
-        bool over = buttons.back ().contains (mx, my);
-        box (x, y, w, h, active ? sun : over ? sea : tint, 7);
-        label (x + w * .5f,
-               y + h * .5f + 4.65f,
-               value,
-               14,
-               active           ? pine
-               : a == A::remove ? danger
-                                : cream,
-               true,
-               TextAlign::Center);
-      }
-
-      void dot (float x, float y, float r, DisplayColor color) {
-        box (x - r, y - r, r * 2, r * 2, color, r);
-      }
-
-      void compass (float x, float y, degrees_t yaw, degrees_t bearing) {
-        auto pin = [&] (degrees_t angle, float radius) {
-          float a = radians_in (radians_t (angle));
-          return Vec2 (x + radius * std::sin (a), y - radius * std::cos (a));
-        };
-        auto tip = pin (-yaw, 17), mid = pin (-yaw, -10),
-             l = pin (-yaw - 90.f * u::deg, 4),
-             r = pin (-yaw + 90.f * u::deg, 4);
-        dot (x, y, 24, tint);
-        dl.begin (Prim::Triangles);
-        dl.color (cream);
-        dl.vertex (tip.x (), tip.z ());
-        dl.vertex (l.x (), l.z ());
-        dl.vertex (r.x (), r.z ());
-        dl.color (sea);
-        dl.vertex (mid.x (), mid.z ());
-        dl.vertex (l.x (), l.z ());
-        dl.vertex (r.x (), r.z ());
-        dl.end ();
-        auto s = pin (bearing - yaw, 20);
-        dot (s.x (), s.z (), 4.3f, sun);
-      }
-    };
   }
 
   bool Button::contains (float px, float py) const {
@@ -183,6 +50,7 @@ namespace moppe::garden {
                     const game::SkyReading& sky,
                     const Plan& plan,
                     const Inspect& inspect,
+                    const Gardener& person,
                     const Shade& world,
                     const Shade& proposals,
                     float mx,
@@ -206,6 +74,8 @@ namespace moppe::garden {
     const bool scan = view.mode == Mode::scan;
     const bool walking = view.on_foot ();
     const bool high = view.mode == Mode::district;
+    const bool plumbed = s.yard.water.installed () && !scan && !high;
+    const bool water = view.water && plumbed;
     const bool heat = view.layer == Layer::sun;
     const bool photo =
       view.layer == Layer::aerial || view.layer == Layer::drone;
@@ -239,7 +109,9 @@ namespace moppe::garden {
       p.box (start, y - 11.5f, wid, 23, pine, 6, .86f);
       p.label (start + 9, y + 4.3f, title, 13.4f, cream);
     };
-    if (view.labels && !scan && !walking && !heat) {
+    if (water && !walking)
+      water_map (p, s, frame, person, w, h);
+    if (view.labels && !scan && !walking && !heat && !water) {
       if (high) {
         for (auto& m : s.landmarks)
           mark (m.at, m.name, mint, 1, 1);
@@ -259,7 +131,7 @@ namespace moppe::garden {
         }
       }
     }
-    if (view.visibility.proposed && !scan && !walking)
+    if (view.visibility.proposed && !scan && !walking && !water)
       for (auto& a : plan.items)
         mark (a.at,
               a.label.empty ()
@@ -275,7 +147,11 @@ namespace moppe::garden {
       p.label (84, 45, s.name, 20, cream, true);
       p.label (84, 64, format ("Rīga    /    sun %.0f°", deg (alt)), 13, sage);
       const auto x = w - 429;
-      p.panel (x, 18, 411, 48);
+      if (plumbed) {
+        p.panel (x - 80, 18, 491, 48);
+        p.button (x - 73, 25, 76, "Water", A::water, water, 0, 34);
+      } else
+        p.panel (x, 18, 411, 48);
       p.button (
         x + 7, 25, 82, "Garden", A::garden, view.mode == Mode::garden, 0, 34);
       p.button (
@@ -283,7 +159,7 @@ namespace moppe::garden {
       p.button (x + 185, 25, 70, "Plan", A::plan, false, 0, 34);
       p.button (x + 259, 25, 104, "Sun hours", A::heat, heat, 0, 34);
       p.button (x + 367, 25, 37, "?", A::help, view.help, 0, 34);
-      if (heat) {
+      if (heat && !water) {
         p.panel (18, 90, 215, 82);
         tag (33, 113, studying ? "UPDATING  /  HOURS" : "DIRECT SUN  /  HOURS");
         for (int i = 0; i < 93; ++i)
@@ -302,9 +178,11 @@ namespace moppe::garden {
                    TextAlign::Center);
       }
     } else {
-      p.panel (18, 18, 222, 64);
+      p.panel (18, 18, plumbed ? 239 : 222, 64);
       tag (35, 40, "DĀRZS     /     RĪGA");
-      p.label (34, 66, s.name, 24, cream, true);
+      p.label (34, 66, s.name, plumbed ? 21 : 24, cream, true);
+      if (plumbed)
+        p.button (178, 34, 68, "Water", A::water, water, 0, 33);
       float nav = .5f * w - 247;
       p.panel (nav, 18, 494, 52);
       for (int i = 0; i < 6; ++i) {
@@ -339,7 +217,7 @@ namespace moppe::garden {
         p.label (34, 145, s.scan_date, 20, cream, true);
         p.label (34, 171, "Before the playhouse", 15);
         p.label (34, 194, "Old toilet position", 15);
-      } else {
+      } else if (!water) {
         p.panel (18, 94, 222, 207);
         tag (34, 117, "VIEW");
         auto pair = [&] (int i,
@@ -436,6 +314,8 @@ namespace moppe::garden {
       }
     }
 
+    if (water)
+      water_panel (p, person, walking);
     const float top = h - (walking ? 76 : 106);
     using namespace std::chrono;
     auto date = year_month_day (view.day);
@@ -612,7 +492,21 @@ namespace moppe::garden {
         format ("Ground    %.2f m LAS", meters_value (s.level (at) + s.datum)),
         14,
         sage);
-      if (selected) {
+      auto bed = view.visibility.proposed ? proposals.bed_at (at) : nullptr;
+      if (!bed)
+        bed = world.bed_at (at);
+      if (water && bed) {
+        auto volume = person.watering ().on (*bed);
+        auto depth = volume / (bed->width * bed->depth);
+        p.label (x + 15,
+                 y + 129,
+                 format ("%.2f L on bed    %.2f mm",
+                         scalar_value (volume / Watering::litre),
+                         scalar_value (depth / (.001f * u::m))),
+                 14,
+                 water_blue,
+                 true);
+      } else if (selected) {
         const auto base = day.at (world, sensor, view.visibility);
         p.label (x + 15,
                  y + 129,
@@ -728,6 +622,24 @@ namespace moppe::garden {
     };
     if (inspect.until > view.elapsed)
       note (inspect.message);
+    else if (!inspect.fixture.empty () && !person.water ().spraying)
+      note (inspect.fixture);
+    else if (auto t = person.chore ())
+      note ("Walking to " + std::string (name (t->station)));
+    else if (walking && person.water ().gesture)
+      note (game::irrigation::hint (person.water ()));
+    else if (walking && person.water ().armed ()) {
+      auto help = game::irrigation::hint (person.water ());
+      if (person.water ().supply_open &&
+          person.water ().tap_open[*person.water ().fitting])
+        help += person.water ().spraying ? "    /    Spraying"
+                                         : "    /    Hold to spray";
+      note (help);
+    } else if (walking && person.nearby () && !inspect.menu &&
+               !inspect.measuring && !inspect.planting && !person.busy ())
+      note ("F    " + std::string (person.nearby ()->label ()));
+    else if (walking && person.water ().carrying ())
+      note (game::irrigation::hint (person.water ()));
     else if (inspect.planting)
       note ("Click inside the boundary to place a " +
             std::string (name (*inspect.planting)));
@@ -857,8 +769,8 @@ namespace moppe::garden {
     }
 
     if (view.help) {
-      float x = w * .5f - 242, y = h * .5f - 230;
-      p.panel (x, y, 484, 451);
+      float x = w * .5f - 242, y = h * .5f - 260;
+      p.panel (x, y, 484, 525);
       p.label (x + 23, y + 41, "Working in the garden", 24, cream, true);
       p.button (x + 385, y + 16, 80, "Close", A::close);
       int i = 0;
@@ -871,6 +783,8 @@ namespace moppe::garden {
       row ("1   2   3   4   5", "Plan, orbit, eye level, district, scan");
       row ("Drag  /  scroll", "Pan plan, turn camera, zoom at pointer");
       row ("Right click", "Plant here, measure, or inspect light");
+      row ("U   /   F   /   X", "Water panel, use fitting, put hose down");
+      row ("Hold click or V", "Spray water, drag right button to look");
       row ("W A S D    Shift", "Move, hold Shift for extra speed");
       row ("Click   /   Esc", "Walk or select, then clear");
       row ("Left   /   Right", "15 minutes, Shift for an hour");
@@ -881,7 +795,7 @@ namespace moppe::garden {
       row ("Q   Y   Backspace", "Undo, redo, remove selection");
       row ("Tab   F5   I", "Hide panel, save picture, help");
       p.label (
-        x + 23, y + 443, "Clear sky only. Tree sizes are estimates.", 14, mint);
+        x + 23, y + 506, "Clear sky only. Tree sizes are estimates.", 14, mint);
     }
     if (inspect.show_pointer) {
       const auto x = mx / scale, y = my / scale;

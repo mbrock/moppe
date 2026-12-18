@@ -1258,6 +1258,9 @@ namespace moppe::game {
     play.in_hot_room = false;
     play.yard.sliding = false;
     yard::park (play.yard);
+    irrigation::leave (play.water);
+    play.nozzle = {};
+    play.trigger_ready = false;
     if (logic.m_sand.active)
       sand::end (logic.m_sand);
     camp.steam_time = play_time (-100.);

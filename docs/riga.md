@@ -62,6 +62,42 @@ tools/record yard.mp4 kalna-yard --audio -- --seed 123 --world-size 80
 tools/record sand.mp4 kalna-sand --audio -- --seed 123 --world-size 80
 ```
 
+## Run the water
+
+The gate has a round iron cover just inside the fence. Click it or walk
+over and press **E** to lift it. Press **E** again to turn the blue main
+valve. **R** lowers the cover. The valve stays where you left it.
+
+1. Open the freight container and take the striped green coil on the
+   wall just inside. Stand beside the coil and press **E**, or click it.
+2. Walk to the tap between the two tomato beds or the one below the
+   tank by the playhouse. Press **E** at the brass fitting to connect
+   the 25 m hose, then **F** to open the tap.
+3. Click to walk. Hold the left mouse button to spray and drag across
+   the garden. From mouse look, aim with the view. You can also hold
+   **E** to spray straight ahead. Aim at the soil around the tomato
+   stems. Water has to land there to start the next crop.
+4. **T** sets the nozzle down, still connected. Click it or press **E**
+   nearby to pick it up. To move the hose to the other post, bring the
+   nozzle back to the fitting, close the tap with **F** and press **R**
+   to disconnect and coil it. A tap left open keeps running. Return
+   the coil to the hooks with **E**.
+
+The outdoor kitchen has its own tap above the dark green wash tub.
+Press **E** there to start or stop filling. Once there's a little water
+in the tub, use **R** to wash the plate. **T** opens or plugs the drain.
+All three taps depend on the street valve. The tub, wet soil and hose
+belong to this play session.
+
+Use `MOPPE_WALK=kalna-water` with `MOPPE_WALK_START_ONLY=1` to arrive at
+the street valve. For a shorter control test, `MOPPE_WALK=kalna-hose`
+starts at the front tap with the main already on and the coil in hand.
+
+```sh
+MOPPE_AVATAR=gardener tools/record water.mp4 kalna-water --audio -- \
+  --seed 123 --world-size 80
+```
+
 ## Placing the buildings
 
 The layout studies supplied local measurements. In the game +X is east

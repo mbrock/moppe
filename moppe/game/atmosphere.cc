@@ -133,6 +133,63 @@ namespace moppe::game {
     }
   }
 
+  // The hiss at the trigger and the splashes where the arc lands
+  // occupy different positions. A tapped tub resonates at a rising
+  // pitch as the pocket of air over the surface grows shallower.
+  void Atmosphere::Watering::mix (std::span<Stereo> frames,
+                                  WateringSound& now,
+                                  const WateringSound& target) {
+    constexpr auto floor = .00008f * proportion[one];
+    const auto audible = [&] (const WateringSound& a) {
+      return std::max ({ a.nozzle.gain, a.tap.gain, a.splash.gain }) > floor;
+    };
+    if (!audible (target) && !audible (now))
+      return;
+    const auto follow = [] (auto& current, auto goal) {
+      current += (goal - current) / (rate * (goal > current ? .009f : .057f));
+      return current.numerical_value_in (one);
+    };
+    for (auto& frame : frames) {
+      if (!audible (target) && !audible (now)) {
+        now = {};
+        return;
+      }
+      const auto pressure = follow (now.nozzle.gain, target.nozzle.gain);
+      const auto pan = .87f * follow (now.nozzle.pan, target.nozzle.pan);
+      const auto falling = follow (now.tap.gain, target.tap.gain);
+      const auto tap = .87f * follow (now.tap.pan, target.tap.pan);
+      const auto full = follow (now.basin, target.basin);
+      const auto landing = follow (now.splash.gain, target.splash.gain);
+      const auto hit = .87f * follow (now.splash.pan, target.splash.pan);
+      const auto air = atmosphere_noise (seed);
+      const auto patter = atmosphere_noise (seed);
+      rush += .23f * (air - rush);
+      wash += .006f * (patter - wash);
+      droplet *= .983f;
+      if (patter > .981f)
+        droplet = .25f + .72f * atmosphere_noise (seed);
+      const auto spray_hiss =
+        pressure *
+        (.032f * (air - rush) + .056f * jet.pass (air, 3230.f * u::Hz, 1.37f));
+      const auto trickle =
+        falling *
+        (.092f * rush + .068f * bubble.pass (air, 1120.f * u::Hz, .89f) +
+         (full > .01f ? .127f : .053f) *
+           basin.pass (droplet, (349.f + 273.f * full) * u::Hz, .227f));
+      const auto scatter =
+        landing *
+        (.103f * wash +
+         .075f * spray.pass (patter * (.87f + droplet), 1840.f * u::Hz, .9f));
+      for (int i = 0; i < 2; ++i) {
+        const auto side = i ? 1.f : -1.f;
+        const auto water = spray_hiss * std::sqrt (1.f + side * pan) +
+                           trickle * std::sqrt (1.f + side * tap) +
+                           scatter * std::sqrt (1.f + side * hit);
+        frame[i] = std::clamp (frame[i] + water, -1.f, 1.f);
+      }
+    }
+  }
+
   Atmosphere::Sample Atmosphere::Decks::sample () {
     // An eight-bar dub loop. Short offbeat chords over a picked bass,
     // a falling-pitch kick, and an open hat at the end of each phrase.
@@ -604,6 +661,7 @@ namespace moppe::game {
     }
     m_decks.mix (frames, s.decks, target);
     m_garden.mix (frames, s.yard, target.yard);
+    m_watering.mix (frames, s.watering, target.watering);
     m_sauna.mix (frames, s.sauna, target.sauna);
   }
 

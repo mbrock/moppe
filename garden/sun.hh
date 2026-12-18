@@ -40,7 +40,11 @@ namespace moppe::garden {
     bool foliage = true;
     bool buildings = true;
     bool proposed = true;
+    // Transient cutaways affect the cursor and walk camera only.
+    bool open_store = false;
+    bool lift_roofs = false;
   };
+  enum class Cover : std::uint8_t { fixed, store, roof, store_roof };
 
   struct Hit {
     Block kind = Block::clear;
@@ -57,7 +61,7 @@ namespace moppe::garden {
   // Immutable once indexed. Each worker traces the exact same triangles.
   class Shade {
   public:
-    void triangle (const Triangle&, Block);
+    void triangle (const Triangle&, Block, Cover = Cover::fixed);
     void crown (const Crown&, Block);
     void tree (const Tree&, bool proposed = false);
     void surroundings (const Survey&);
@@ -67,7 +71,7 @@ namespace moppe::garden {
     const Bed* bed_at (plan_position_t, meters_t tolerance = {}) const;
     // Select the solid surface below a cursor even when pointing down.
     // Leaves are intentionally transparent for ground actions.
-    Hit pick (position_t, direction_t) const;
+    Hit pick (position_t, direction_t, Visibility = {}) const;
     meters_t soil (plan_position_t, meters_t ground) const;
     void index ();
     Hit first (position_t, direction_t, Visibility) const;
@@ -81,6 +85,7 @@ namespace moppe::garden {
       Block kind;
       bool ellipsoid;
       bool deciduous = false;
+      Cover cover = Cover::fixed;
     };
     struct Bounds {
       Vec3 lo, hi;

@@ -2,6 +2,7 @@
 
 #include <moppe/game/places.hh>
 #include <moppe/game/riga_model.hh>
+#include <moppe/game/waterworks.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_contact.hh>
@@ -1020,6 +1021,9 @@ namespace moppe::game {
         fit (part->at);
       k->platforms.at =
         at_height (plan (k->platforms.at), y_of (k->playhouse.at));
+      k->water = waterworks (*k, [&] (plan_position_t p) {
+        return meters_t (land.ground (p).delta_from_zero ());
+      });
     }
     return land;
   }
