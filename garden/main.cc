@@ -530,6 +530,33 @@ namespace moppe::garden {
 
     Frame camera () const {
       auto frame = m_view.frame (m_site, m_w, m_h);
+      const auto visible = camera_visibility ();
+      if (m_view.mode == Mode::garden && visible.open_store) {
+        // The hose rack sits against the side wall. Lift the view
+        // through the open roof as the gardener crosses the threshold.
+        // Keep the player's heading and a clear view through the doors.
+        const auto room = game::yard::room (m_site.yard, game::yard::store);
+        const auto p = room.local (m_person.feet (), {});
+        const auto x = meters_value (x_of (p));
+        const auto z = meters_value (z_of (p));
+        const auto along = -dot (frame.right, direction_value (room.forward));
+        const auto doorway =
+          smoothstep (.86f, .97f, along) * smoothstep (1.3f, 2.4f, x);
+        const auto lift = (1.f - smoothstep (3.15f, 4.68f, std::abs (x))) *
+                          (1.f - smoothstep (1.12f, 1.9f, std::abs (z))) *
+                          (1.f - doorway);
+        auto view = m_view;
+        const auto boom = std::max (4.f * u::m, .70f * view.distance);
+        view.distance += (boom - view.distance) * lift;
+        view.pitch +=
+          (std::min (view.pitch, -76.f * u::deg) - view.pitch) * lift;
+        frame = view.frame (m_site, m_w, m_h);
+        // Keep the coil and the gardener together above the controls.
+        const auto centre = m_site.on_ground (m_view.target, 1.1f * u::m);
+        const auto offset = (centre - frame.focus) * (.47f * lift);
+        frame.eye = moved (frame.eye, offset);
+        frame.focus = moved (frame.focus, offset);
+      }
       if (m_view.on_foot ()) {
         auto offset = displacement ({},
                                     m_person.ground ().height (m_view.target) -
@@ -543,9 +570,18 @@ namespace moppe::garden {
           at_height (m_view.target,
                      m_person.ground ().height (m_view.target) + 1.18f * u::m);
         auto ray = direction_of (frame.eye - origin);
-        Hit wall = m_world.first (origin, ray, camera_visibility ());
+        Hit wall = m_world.first (origin, ray, visible);
         if (wall.kind != Block::clear && wall.kind != Block::night &&
             wall.distance < (frame.eye - origin).magnitude () + .13f * u::m) {
+          // Don't snap the camera to the upper door frame as we pass.
+          if (visible.open_store && wall.kind == Block::structure) {
+            const auto room = game::yard::room (m_site.yard, game::yard::store);
+            const auto p =
+              room.local (moved (origin, along (ray, wall.distance)), {});
+            if (abs (x_of (p) - 2.68f * u::m) < .45f * u::m &&
+                abs (z_of (p)) < 1.25f * u::m && y_of (p) > 2.12f * u::m)
+              return frame;
+          }
           auto reach = std::max (.25f * u::m, wall.distance - .18f * u::m);
           frame.eye = moved (origin, along (ray, reach));
         }
