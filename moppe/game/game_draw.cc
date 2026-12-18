@@ -121,7 +121,7 @@ namespace moppe {
         .sun_specular = lighting.sun_specular,
         .ambient = lighting.ambient,
         .exposure_bias = lighting.exposure_bias,
-        .time = lighting.time,
+        .elapsed = frame.at - play_began,
         .cloud_cover = quantity_cast<proportion> (lighting.cloudiness),
         .mist = lighting.mist,
         .rain = lighting.rain,
@@ -202,7 +202,7 @@ namespace moppe {
                       m_places.animal_floor (ground),
                       frame.camera.position,
                       frame.camera.frame_forward,
-                      frame.lighting.time,
+                      frame.environment.time,
                       70.0f * u::m,
                       places_period (),
                       0,
@@ -212,7 +212,7 @@ namespace moppe {
                              ? m_customization.avatar
                              : m_company.dressed (m_customization.avatar);
         const figure::ScopedAvatar guard (&style);
-        const auto time = actors.preview_time.value_or (frame.lighting.time);
+        const auto time = actors.preview_time.value_or (frame.environment.time);
         if (const auto& step = m_boarding.figure) {
           cast_rider_shadow (r, time, actors.fleet, step->machine, &*step);
         } else if (const auto driven = driven_machine (actors.active_mode)) {
@@ -261,7 +261,7 @@ namespace moppe {
       // cheaper depth-culled order after all opaque geometry.
       if (visibility.sky_before_terrain) {
         render::SkyParams sky;
-        sky.time = frame.lighting.time;
+        sky.time = frame.environment.time;
         sky.sun_height = frame.lighting.sun_height;
         sky.cloudiness = quantity_cast<proportion> (frame.lighting.cloudiness);
         sky.sun_dir = frame.lighting.sun_direction;
@@ -270,7 +270,7 @@ namespace moppe {
       }
 
       if (logic ().m_on_moon) {
-        m_lunar_realm.draw (r, frame.camera.position, frame.lighting.time);
+        m_lunar_realm.draw (r, frame.camera.position, frame.environment.time);
         return;
       }
 
@@ -306,7 +306,7 @@ namespace moppe {
 
       if (logic ().m_on_moon) {
         const bool helmet = actors.helmet_camera;
-        const figure::ScopedStream stream (r, 0, frame.lighting.time);
+        const figure::ScopedStream stream (r, 0, frame.environment.time);
         const figure::ScopedAvatar avatar_guard (&local_avatar);
         const figure::ScopedHeadless headless_guard (helmet);
         FleetRiders riders {};
@@ -320,7 +320,7 @@ namespace moppe {
         }
         draw_nasa_shuttle_only ({ .r = r,
                                   .dl = m_world_dl,
-                                  .time = frame.lighting.time,
+                                  .time = frame.environment.time,
                                   .blob = &m_blob,
                                   .surface = &m_lunar_realm.surface (),
                                   .equip = &logic ().m_equip,
@@ -332,7 +332,7 @@ namespace moppe {
           render_walker (
             m_world_dl,
             *actors.walker,
-            frame.lighting.time,
+            frame.environment.time,
             {},
             m_company.outfit,
             { &m_lunar_realm.surface (), &m_lunar_realm.trunks () },
@@ -347,7 +347,7 @@ namespace moppe {
                        0.85f * u::m);
           render_pogo (m_world_dl,
                        *actors.pogo,
-                       frame.lighting.time,
+                       frame.environment.time,
                        m_company.outfit,
                        true);
         }
@@ -464,7 +464,7 @@ namespace moppe {
       };
       draw_player (r,
                    m_world_dl,
-                   actors.preview_time.value_or (frame.lighting.time),
+                   actors.preview_time.value_or (frame.environment.time),
                    m_blob,
                    surface (),
                    world_ground (),
@@ -487,8 +487,8 @@ namespace moppe {
         m_world_dl,
         frame.camera.position,
         frame.garage_door_open,
-        m_wildfire.wind_direction (frame.lighting.time),
-        frame.lighting.time,
+        m_wildfire.wind_direction (frame.environment.time),
+        frame.environment.time,
         radar_visual_state ());
       // Who rides the buses: this player, and the others, whose buses
       // keep the same time (Companionship::keep_time).
@@ -530,7 +530,7 @@ namespace moppe {
                       m_places.animal_floor (ground),
                       frame.camera.position,
                       frame.camera.frame_forward,
-                      frame.lighting.time,
+                      frame.environment.time,
                       450.0f * u::m,
                       places_period (),
                       0x200000);
@@ -538,7 +538,7 @@ namespace moppe {
                     session ().hens ().birds (),
                     frame.camera.position,
                     frame.camera.frame_forward,
-                    frame.lighting.time,
+                    frame.environment.time,
                     90.0f * u::m,
                     m_places.layout.period,
                     0x300000);
@@ -552,7 +552,7 @@ namespace moppe {
           { .r = r, .dl = m_world_dl, .time = m_air_mail->time });
       m_company.draw (r,
                       m_world_dl,
-                      frame.lighting.time,
+                      frame.environment.time,
                       logic (),
                       m_mushrooms,
                       m_blob,
@@ -560,7 +560,7 @@ namespace moppe {
                       world_ground ());
       m_wildfire.draw_char_and_embers (m_world_dl,
                                        frame.camera.position,
-                                       frame.lighting.time,
+                                       frame.environment.time,
                                        places_period ());
 
       r.draw_list (m_world_dl, 0x0001);
@@ -573,7 +573,7 @@ namespace moppe {
       // TBDR HSR skip clouds behind terrain, trees, boulders, and buildings.
       if (visibility.sky_after_terrain) {
         render::SkyParams sky;
-        sky.time = frame.lighting.time;
+        sky.time = frame.environment.time;
         sky.sun_height = frame.lighting.sun_height;
         sky.cloudiness = quantity_cast<proportion> (frame.lighting.cloudiness);
         sky.sun_dir = frame.lighting.sun_direction;
@@ -609,7 +609,7 @@ namespace moppe {
         }
       }
       render::UndergrowthParams undergrowth {
-        .time = frame.lighting.time,
+        .time = frame.environment.time,
         .cloud_cover = quantity_cast<proportion> (frame.lighting.cloudiness),
         .reach = 64.0f * u::m,
         .interaction_position = frame.hud.subject_position,
@@ -830,12 +830,12 @@ namespace moppe {
                                       const FrameView& frame) {
       if (logic ().m_on_moon) {
         m_lunar_realm.draw_glows (
-          r, frame.camera.position, frame.lighting.time);
+          r, frame.camera.position, frame.environment.time);
         render_nasa_shuttle_glows (r,
                                    frame.actors.fleet.nasa_shuttle,
                                    logic ().m_equip.nasa_shuttle,
                                    frame.camera.position,
-                                   frame.lighting.time);
+                                   frame.environment.time);
         return;
       }
       if (m_air_mail)
@@ -846,17 +846,25 @@ namespace moppe {
       m_places.base_landscape.draw_glows (r,
                                           frame.camera.position,
                                           frame.lighting.daylight,
-                                          frame.lighting.time,
+                                          frame.environment.time,
                                           frame.base_alarm_active,
                                           radar_visual_state ());
-      m_places.convivial_landscape.draw_glows (
-        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
-      m_places.landscape.draw_window_glows (
-        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
-      m_places.bus_view.draw_glows (
-        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
-      m_bridges.draw_glows (
-        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
+      m_places.convivial_landscape.draw_glows (r,
+                                               frame.camera.position,
+                                               frame.lighting.daylight,
+                                               frame.environment.time);
+      m_places.landscape.draw_window_glows (r,
+                                            frame.camera.position,
+                                            frame.lighting.daylight,
+                                            frame.environment.time);
+      m_places.bus_view.draw_glows (r,
+                                    frame.camera.position,
+                                    frame.lighting.daylight,
+                                    frame.environment.time);
+      m_bridges.draw_glows (r,
+                            frame.camera.position,
+                            frame.lighting.daylight,
+                            frame.environment.time);
       const FrameVisibility& visibility = frame.visibility;
       if (frame.scene != FrameSceneMode::Gameplay)
         return;
@@ -897,7 +905,7 @@ namespace moppe {
                                             frame.camera.position,
                                             logic ().m_beacon_burn,
                                             frame.lighting.daylight,
-                                            frame.lighting.time);
+                                            frame.environment.time);
       draw_player_glows (
         r,
         frame,
@@ -922,13 +930,13 @@ namespace moppe {
                      Vapour::steam,
                      camp.hot_stones,
                      frame.camera.position,
-                     WildfireSystem::wind_direction (frame.lighting.time),
+                     WildfireSystem::wind_direction (frame.environment.time),
                      frame.lighting.daylight,
                      steam_age (camp, logic ().m_total_time));
       m_wildfire.draw_flames_and_smoke (r,
                                         frame.camera.position,
                                         frame.lighting.daylight,
-                                        frame.lighting.time,
+                                        frame.environment.time,
                                         places_period ());
       m_company.draw_glows (r, frame, visibility.vehicle_effects);
       if (visibility.star_effects)
@@ -950,7 +958,6 @@ namespace moppe {
       // until the lab's own analysis draws ribbons.
       if (visibility.ocean) {
         render::OceanParams ocean;
-        ocean.time = frame.lighting.time;
         ocean.fog_color = frame.lighting.fog_color;
         ocean.fog_scale = frame.lighting.fog_scale;
         const meters_t half_x =
@@ -978,10 +985,9 @@ namespace moppe {
       if (!frame.visibility.ocean)
         return;
       const auto sheets = generated_world ().water_view ();
-      const seconds_t time = frame.lighting.time;
+      const seconds_t time = frame.environment.time;
       const auto level = [&] (const position_t& at) {
-        return water_surface_at (
-          world (), surface (), sheets, at, seconds_value (time));
+        return water_surface_at (world (), surface (), sheets, at, frame.at);
       };
       bool fishing = false;
       const auto float_rings = [&] (const auto& actor) {

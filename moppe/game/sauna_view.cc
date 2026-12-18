@@ -180,7 +180,7 @@ namespace moppe::game {
       return;
     auto& l = frame.lighting;
     const auto& heat = room.heat;
-    const auto t = seconds_value (l.time);
+    const auto t = seconds_value (frame.environment.time);
     const auto flicker = .93f + .065f * std::sin (14.2f * t) +
                          .09f * std::sin (8.8f * t + .7f) +
                          .04f * std::sin (19.8f * t + 2.4f);

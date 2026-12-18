@@ -190,7 +190,7 @@ namespace moppe {
     terrain::SeaWaves water_waves_at (const map::SurfaceGeometry& surface,
                                       terrain::WaterView water,
                                       const position_t& at,
-                                      double time) {
+                                      play_time_t time) {
       if (!water)
         return {};
       const position_t where = at_height (plan (at), 0.0f * u::m);
@@ -199,7 +199,7 @@ namespace moppe {
         spatial::sample<terrain::surface_elevation> (surface, where);
       return terrain::sea_waves_at (
         plan (at),
-        time,
+        time - play_began,
         terrain::sea_wave_scale (water.sample<terrain::wave_amplitude> (where),
                                  standing.numerical_value_in (u::m) * u::m));
     }
@@ -208,7 +208,7 @@ namespace moppe {
                                const map::SurfaceGeometry& surface,
                                terrain::WaterView water,
                                const position_t& at,
-                               double time) {
+                               play_time_t time) {
       return still_water_at (world, surface, water, at) +
              water_waves_at (surface, water, at, time).height;
     }

@@ -522,11 +522,25 @@ MOPPE_TEST (diagonal_stream_beside_a_cliff_does_not_ramp_water_up_the_cliff) {
   }
 }
 
+MOPPE_TEST (the_sea_still_moves_every_substep_after_a_week) {
+  constexpr duration_t week = 604800. * u::s;
+  constexpr auto later = week + (1. / 120.) * u::s;
+  static_assert (value_cast<float> (week) == value_cast<float> (later));
+  for (const auto& train : sea_wave_trains)
+    MOPPE_CHECK (sea_wave_phase (train, week) != sea_wave_phase (train, later));
+  const auto crest = [&] (duration_t time) {
+    return sea_waves_at (
+             plan_position (21.25f, 73.5f), time, 1.f * proportion[one])
+      .height;
+  };
+  MOPPE_CHECK (crest (week) != crest (later));
+}
+
 // The water program displaces the water resting at a place up and down and
 // to and fro; what floats reads the height at the place it stands. The two
 // must agree there, or the boat rides other waves than those drawn.
 MOPPE_TEST (sea_waves_read_back_the_surface_the_water_program_displaces) {
-  for (const double time : { 0.0, 13.7, 4321.25 })
+  for (const duration_t time : { 0.0 * u::s, 13.7 * u::s, 4321.25 * u::s })
     for (const float rest_x : { 3.0f, 517.4f, 4980.0f })
       for (const float rest_z : { -2.0f, 1051.9f }) {
         // Forward, as the vertex shader does it.
@@ -551,9 +565,10 @@ MOPPE_TEST (sea_waves_read_back_the_surface_the_water_program_displaces) {
           y,
           0.01f);
       }
-  MOPPE_CHECK (
-    sea_waves_at (plan_position (10.0f, 20.0f), 5.0, 0.0f * proportion[one])
-      .height == 0.0f * u::m);
+  MOPPE_CHECK (sea_waves_at (plan_position (10.0f, 20.0f),
+                             5.0 * u::s,
+                             0.0f * proportion[one])
+                 .height == 0.0f * u::m);
   // A river carries none, a lake hardly any, and the sea dies on its shore.
   MOPPE_CHECK (sea_wave_scale (0.0f * wave_amplitude[one], 3.0f * u::m) ==
                0.0f * proportion[one]);

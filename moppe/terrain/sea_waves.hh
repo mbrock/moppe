@@ -71,11 +71,11 @@ namespace moppe::terrain {
   // The train's phase at `time` (seconds of the game), wrapped to one
   // turn, so a place's phase is its distance along the train plus this
   // however long the game runs.
-  inline radians_t sea_wave_phase (const SeaWaveTrain& train, double time) {
-    const sea_wave_radians_t turned =
-      fmod (sea_wave_radians_t (train.phase) -
-              per_second_value (sea_wave_frequency (train)) * time * u::rad,
-            sea_wave_tau);
+  inline radians_t sea_wave_phase (const SeaWaveTrain& train, duration_t time) {
+    const sea_wave_radians_t turned = fmod (
+      sea_wave_radians_t (train.phase) -
+        (sea_wave_frequency (train) * time).numerical_value_in (one) * u::rad,
+      sea_wave_tau);
     return value_cast<float> (
       turned < sea_wave_radians_t::zero () ? turned + sea_wave_tau : turned);
   }
@@ -99,8 +99,9 @@ namespace moppe::terrain {
   // water to and fro as well as up and down, so the water standing over
   // `at` came from elsewhere: a few steps of fixed-point iteration find
   // where (the drawn surface does the same displacement forward).
-  inline SeaWaves
-  sea_waves_at (const plan_position_t& at, double time, proportion_t scale) {
+  inline SeaWaves sea_waves_at (const plan_position_t& at,
+                                duration_t time,
+                                proportion_t scale) {
     SeaWaves waves;
     if (!(scale > proportion_t::zero ()))
       return waves;

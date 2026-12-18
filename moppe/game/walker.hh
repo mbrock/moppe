@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_WALKER_HH
 #define MOPPE_GAME_WALKER_HH
 
+#include <moppe/game/game_clock.hh>
 #include <moppe/game/world.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/character.hh>
@@ -63,7 +64,7 @@ namespace moppe {
     terrain::SeaWaves water_waves_at (const map::SurfaceGeometry& surface,
                                       terrain::WaterView water,
                                       const position_t& at,
-                                      double time);
+                                      play_time_t time);
 
     // The water's surface at a place at `time`: the still water with its
     // waves on it, which is what floats, wades, and splashes.
@@ -71,7 +72,7 @@ namespace moppe {
                                const map::SurfaceGeometry& surface,
                                terrain::WaterView water,
                                const position_t& at,
-                               double time);
+                               play_time_t time);
 
     // How fast a body wades through water `depth` deep, at most:
     // unhindered at the ankles, a walk at the shins, two metres a second at
@@ -233,7 +234,7 @@ namespace moppe {
                    const WorldParams& world,
                    const mov::MoverScene* obstacles = nullptr,
                    terrain::WaterView water = nullptr,
-                   double time = 0.0,
+                   play_time_t time = {},
                    control_signal_t swim_lift = {},
                    scale_factor_t gravity_scale = 1.0f * scale_factor[one],
                    proportion_t snow = {});

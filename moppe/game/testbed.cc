@@ -56,7 +56,7 @@ namespace {
       fp.sun_diffuse = DisplayColor (1.0f, 0.9f, 0.75f);
       fp.sun_specular = DisplayColor (0.5f, 0.5f, 0.5f);
       fp.ambient = DisplayColor (0.35f, 0.35f, 0.4f);
-      fp.time = m_time;
+      fp.elapsed = m_time;
 
       if (!r.begin_frame (fp))
         return;

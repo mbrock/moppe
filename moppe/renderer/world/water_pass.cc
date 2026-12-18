@@ -143,7 +143,7 @@ namespace moppe::nhal::world {
     };
   }
 
-  shaders::water::Sea WaterPass::sea_block (double time) {
+  shaders::water::Sea WaterPass::sea_block (duration_t time) {
     using namespace terrain;
     shaders::water::Sea sea {};
     auto pack_lane = [&] (const SeaWaveTrain& t,
@@ -256,7 +256,7 @@ namespace moppe::nhal::world {
     device.set_pipeline (m_draw);
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, terrain.terrain_block (stand, water_info ()));
-    device.set_uniforms (3, sea_block (seconds_value (params.time)));
+    device.set_uniforms (3, sea_block (m_frame.params ().elapsed));
     device.set_texture (0, terrain.heights ());
     device.set_texture (2, terrain.fine_heights ());
     device.set_texture (8, m_shadow.map ());
@@ -328,7 +328,7 @@ namespace moppe::nhal::world {
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, terrain.terrain_block (stand, water_info ()));
     device.set_uniforms (2, below);
-    device.set_uniforms (3, sea_block (seconds_value (m_frame.params ().time)));
+    device.set_uniforms (3, sea_block (m_frame.params ().elapsed));
     device.set_texture (0, m_frame.scene_color ());
     device.set_texture (1, m_frame.scene_depth ());
     device.set_texture (2, terrain.heights ());

@@ -224,7 +224,7 @@ namespace moppe::game {
             stand = at_height (
               plan (stand),
               water_surface_at (
-                s.ground.world, s.ground.surface (), sheets, stand, 0.0) -
+                s.ground.world, s.ground.surface (), sheets, stand, {}) -
                 1.45f * u::m);
           }
           s.session.walker ().spawn (stand, out);

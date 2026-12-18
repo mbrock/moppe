@@ -334,7 +334,7 @@ namespace moppe::nhal::core {
     position_t m_previous_camera {};
     position_t m_view_origin {};
     HzbState m_hzb;
-    seconds_t m_previous_time {};
+    duration_t m_previous_elapsed {};
     std::uint32_t m_frame = 0;
     std::array<float, 2> m_frame_jitter { 0.0f, 0.0f };
     bool m_frame_reset = true;

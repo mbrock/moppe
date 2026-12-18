@@ -234,11 +234,8 @@ namespace moppe::game {
           shift (line.bobber,
                  quantity_cast<isq::displacement> (
                    current_at (around, line.bobber) * (carried * dt)));
-        const meters_t level = water_surface_at (*around.world,
-                                                 *around.surface,
-                                                 around.water,
-                                                 next,
-                                                 seconds_into_play (now));
+        const meters_t level = water_surface_at (
+          *around.world, *around.surface, around.water, next, now);
         if (level - mov::ground_under (*around.surface, next) > 0.2f * u::m &&
             plan_distance (next, line.stand) < longest_cast + 2.5f * u::m)
           line.bobber = at_height (plan (next), level);

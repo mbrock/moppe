@@ -517,9 +517,10 @@ namespace moppe::game {
                           const FrameView& frame,
                           const GameLogicState& logic) {
     const position_t& camera = frame.camera.position;
-    landscape.draw (r, camera, frame.lighting.time, 0x10000);
+    landscape.draw (r, camera, frame.environment.time, 0x10000);
     base_landscape.draw (r, camera, 0x18000);
-    convivial_landscape.draw (r, camera, 0x240000000ULL, frame.lighting.time);
+    convivial_landscape.draw (
+      r, camera, 0x240000000ULL, frame.environment.time);
     landscape.draw_beacons (dl, camera, logic.m_beacon_burn);
     const Camp& camp = logic.m_camp;
     constexpr meters_t near = 200.0f * u::m;
@@ -565,7 +566,7 @@ namespace moppe::game {
       lighting.lamp_position = lamp;
       lighting.lamp_reach = 1.8f * fire_light_reach;
       lighting.lamp_color = scale_display (
-        fire_light_color (burn[i], lighting.time),
+        fire_light_color (burn[i], frame.environment.time),
         1.4f * (1.0f - 0.25f * lighting.daylight.numerical_value_in (one)) *
           scale_factor[one]);
     }
@@ -574,7 +575,7 @@ namespace moppe::game {
   void WorldPlaces::light_barn (FrameView& frame) const {
     FrameLighting& lighting = frame.lighting;
     const proportion_t daylight = lighting.daylight;
-    const seconds_t time = lighting.time;
+    const seconds_t time = frame.environment.time;
     const proportion_t dark =
       1.0f * proportion[one] -
       quantity_cast<proportion> (

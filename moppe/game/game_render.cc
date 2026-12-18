@@ -133,7 +133,8 @@ namespace moppe {
         m_places.light_barn (frame);
         m_scene_lights.reset (m_places.bus.buses ());
         m_places.light_sauna (frame, logic ().m_sauna, m_scene_lights);
-        m_wildfire.light_scene (frame, frame.lighting.time, places_period ());
+        m_wildfire.light_scene (
+          frame, frame.environment.time, places_period ());
         if (selected.scene != PlayScene::customizer)
           m_scene_lights.add_traffic (frame,
                                       session (),
@@ -340,12 +341,12 @@ namespace moppe {
         if (!on_moon) {
           const auto& light = frame.lighting;
           const auto sky = figure::exposure_at (
-            light.time,
+            frame.environment.time,
             light.rain,
             std::max (0.f, direction_value (light.sky_sun)[1]) *
               proportion[one],
             light.cloudiness.numerical_value_in (one) * proportion[one],
-            WildfireSystem::wind_direction (light.time));
+            WildfireSystem::wind_direction (frame.environment.time));
           weather.emplace (m_wardrobe,
                            sky,
                            frame.actors.preview_time.has_value (),
@@ -515,13 +516,13 @@ namespace moppe {
         sun_light_colors_for (
           loading_sun_height, fp.sun_diffuse, fp.sun_specular);
         fp.ambient = DisplayColor (0.58f, 0.55f, 0.48f);
-        fp.time = loading.elapsed;
+        fp.elapsed = loading.elapsed;
         fp.exposure_bias = 1.0f * scale_factor[one];
         fp.sun_visibility = 0.32f * proportion[one];
         started = r.begin_frame (fp);
         if (started) {
           render::SkyParams sky;
-          sky.time = fp.time;
+          sky.time = loading.elapsed;
           sky.sun_height = loading_sun_height;
           sky.cloudiness = 0.14f * proportion[one];
           sky.sun_dir = fp.sun_dir;

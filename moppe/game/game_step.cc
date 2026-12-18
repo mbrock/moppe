@@ -585,12 +585,11 @@ namespace moppe::game {
     // Whichever camera is in use keeps to the subject's side of the
     // water, under it with a diver and over it otherwise.
     const position_t eye = session ().camera ().position ();
-    const meters_t water =
-      water_surface_at (world (),
-                        surface (),
-                        generated_world ().water_view (),
-                        eye,
-                        seconds_into_play (logic ().m_total_time));
+    const meters_t water = water_surface_at (world (),
+                                             surface (),
+                                             generated_world ().water_view (),
+                                             eye,
+                                             logic ().m_total_time);
     if (water > terrain::surface_elevation_value (
                   world_ground ().elevation (plan (eye))) *
                   u::m)

@@ -8,7 +8,7 @@ namespace moppe::game {
                        const WorldParams& world,
                        const mov::MoverScene* obstacles,
                        terrain::WaterView water,
-                       double time,
+                       play_time_t time,
                        control_signal_t swim_lift,
                        scale_factor_t gravity_scale,
                        proportion_t snow) {

@@ -1176,8 +1176,12 @@ namespace moppe::game {
         if (visit (theirs.fleet, *driven, [&] (Machine, const auto& p) {
               return near (p.position);
             }))
-          cast_rider_shadow (
-            r, frame.lighting.time, theirs.fleet, *driven, nullptr, peer.slot);
+          cast_rider_shadow (r,
+                             frame.environment.time,
+                             theirs.fleet,
+                             *driven,
+                             nullptr,
+                             peer.slot);
         continue;
       }
       if (!theirs.walker || theirs.mode.on_transit () ||
@@ -1186,13 +1190,13 @@ namespace moppe::game {
       const auto* bath = sauna_cast.performing (peer.player);
       const figure::ScopedGarments clothing (
         peer.slot,
-        frame.lighting.time,
+        frame.environment.time,
         theirs.walker->position,
         false,
         companionship_parts::bathing (theirs, bath),
         false);
       cast_player_shadow (r,
-                          frame.lighting.time,
+                          frame.environment.time,
                           ground,
                           *theirs.walker,
                           theirs.pick_used < theirs.pick_count,
@@ -1252,7 +1256,7 @@ namespace moppe::game {
       lighting.lamp_position = lamp;
       lighting.lamp_reach = fire_light_reach;
       lighting.lamp_color = scale_display (
-        fire_light_color (theirs.fire_burn, lighting.time),
+        fire_light_color (theirs.fire_burn, frame.environment.time),
         (1.0f - 0.25f * lighting.daylight.numerical_value_in (one)) *
           scale_factor[one]);
     }

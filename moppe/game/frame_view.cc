@@ -75,12 +75,13 @@ namespace moppe::game {
     constexpr degrees_t CHASE_SPEED_WIDENING = 22.0f * u::deg;
     // Keep the historical art-direction calculations bit-for-bit aligned
     // with the game loop while moving them behind the presentation seam.
-    constexpr float ART_PI = 3.14159f;
+    constexpr radians_t art_half_turn = 3.14159f * u::rad;
 
     // The sine of the sun's elevation, which the light's art direction
     // reads.
     magnitude_t sun_elevation_for (proportion_t sun_height) {
-      return std::sin ((sun_height.numerical_value_in (one) - 0.5f) * ART_PI) *
+      return libm::sin ((sun_height.numerical_value_in (one) - 0.5f) *
+                        art_half_turn) *
              one;
     }
 
@@ -528,9 +529,8 @@ namespace moppe::game {
     lighting.sky_turn = sky.turn;
     lighting.moonlight = sky.moonlight;
     lighting.daylight = sky.daylight;
-    const seconds_t time =
-      static_cast<float> (seconds_into_play (logic.m_total_time)) * u::s;
-    lighting.time = time;
+    result.at = logic.m_total_time;
+    const auto time = value_cast<float> (result.at - play_began);
     // The campfire lights what stands round it, most of all at night.
     if (const proportion_t burn = fire_burn (logic.m_camp, logic.m_total_time);
         burn > 0.01f * proportion[one]) {
@@ -574,7 +574,7 @@ namespace moppe::game {
     result.environment.cam_right = result.camera.right;
     result.environment.cam_up = result.camera.up;
     result.environment.cam_forward = result.camera.frame_forward;
-    result.environment.time = lighting.time;
+    result.environment.time = time;
 
     // Dry sheet cells sit at or below the ground; they must not fall back
     // to the sea. Waves use the same time as the frame being drawn.
@@ -588,11 +588,10 @@ namespace moppe::game {
           ? input.water.sample<terrain::surface_elevation> (where)
           : terrain::surface_elevation_point (input.world.water_level);
       const terrain::SurfaceElevation local_water =
-        still_water + water_waves_at (input.surface,
-                                      input.water,
-                                      result.camera.position,
-                                      seconds_value (time))
-                        .height;
+        still_water +
+        water_waves_at (
+          input.surface, input.water, result.camera.position, result.at)
+          .height;
       if (local_water > ground)
         result.camera_water_level = local_water;
     }
@@ -648,10 +647,10 @@ namespace moppe::game {
       result.actors.parachute->body = body_pose;
     }
     if (logic.m_doing == Doing::on_foot ())
-      result.actors.walker = on_foot_pose (input.session, lighting.time);
+      result.actors.walker = on_foot_pose (input.session, time);
     if (logic.m_doing == Doing::driving (Machine::boat))
       result.actors.helm_rod =
-        rod_pose (logic.m_fishing.line, logic.m_total_time, lighting.time);
+        rod_pose (logic.m_fishing.line, logic.m_total_time, time);
     result.actors.active_mode = logic.m_doing;
     result.actors.camera_mode = logic.m_cam_mode;
     // A room can squeeze the chase boom right into the rucksack. Keep

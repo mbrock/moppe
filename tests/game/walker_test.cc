@@ -182,7 +182,7 @@ MOPPE_TEST (walker_swims_at_the_surface_dives_and_walks_ashore) {
                      world,
                      nullptr,
                      nullptr,
-                     0.0,
+                     {},
                      sig (lift));
   };
   swim (120, 0);
@@ -1488,7 +1488,7 @@ namespace {
                        world,
                        nullptr,
                        nullptr,
-                       0.,
+                       {},
                        {},
                        1.f * scale_factor[one],
                        cover);

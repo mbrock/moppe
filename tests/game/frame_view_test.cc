@@ -676,16 +676,21 @@ MOPPE_TEST (frame_view_follows_the_rendered_sea_wave_phase) {
   input.water = &water;
   input.selected_camera.position = position (Vec3 (21.25f, 18.0f, 73.5f));
   bool crested = false, troughed = false;
-  for (const double time : { 0.0, 2.5, 7.75, 13.125, 100000.1234 }) {
+  for (const double time : { 0.0,
+                             2.5,
+                             7.75,
+                             13.125,
+                             100000.1234,
+                             604800.0,
+                             604800.0 + 1.0 / 120.0 }) {
     fixture.running ().logic ().m_total_time = game::play_time (time);
     const game::FrameView view = game::compose_frame_view (input);
-    const float level =
-      game::water_surface_at (fixture.world,
-                              fixture.surface,
-                              &water,
-                              view.camera.position,
-                              seconds_value (view.lighting.time))
-        .numerical_value_in (u::m);
+    const float level = game::water_surface_at (fixture.world,
+                                                fixture.surface,
+                                                &water,
+                                                view.camera.position,
+                                                game::play_time (time))
+                          .numerical_value_in (u::m);
     MOPPE_CHECK (view.camera_water_level.has_value ());
     MOPPE_CHECK_NEAR (
       terrain::surface_elevation_value (*view.camera_water_level),

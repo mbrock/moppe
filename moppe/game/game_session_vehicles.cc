@@ -119,8 +119,7 @@ namespace moppe::game {
 
       mov::BoatWater samples () const& {
         return { [this] (position_t at) {
-                  return water_surface_at (
-                    world, surface, water, at, seconds_into_play (when));
+                  return water_surface_at (world, surface, water, at, when);
                 },
                  [this] (position_t at) { return current_at (at); } };
       }
@@ -131,7 +130,7 @@ namespace moppe::game {
           return velocity (Vec3 ());
         const position_t where = at_height (plan (at), 0.f * u::m);
         const terrain::SeaWaves waves =
-          water_waves_at (surface, water, where, seconds_into_play (when));
+          water_waves_at (surface, water, where, when);
         const meters_t sheet =
           terrain::surface_elevation_value (
             water.sample<terrain::surface_elevation> (where)) *

@@ -405,7 +405,7 @@ namespace moppe::game {
           r,
           player.fleet->bike,
           frame.camera.position,
-          frame.lighting.time,
+          frame.environment.time,
           player_drawing::flame_motion_base (player.owner_slot));
       }
       if (player.equip) {
@@ -413,12 +413,12 @@ namespace moppe::game {
                                    player.fleet->fire_truck,
                                    player.equip->fire_truck,
                                    frame.camera.position,
-                                   frame.lighting.time);
+                                   frame.environment.time);
         render_harvester_beacons (r,
                                   player.fleet->harvester,
                                   player.equip->harvester,
                                   frame.camera.position,
-                                  frame.lighting.time);
+                                  frame.environment.time);
         // The switch remembers its setting while parked. Like the
         // headlight beams, the rally pods need a driver in this car.
         if (player.driven == Machine::rally_car)
@@ -426,58 +426,62 @@ namespace moppe::game {
                                    player.fleet->rally_car,
                                    player.equip->rally_car,
                                    frame.camera.position,
-                                   frame.lighting.time);
+                                   frame.environment.time);
         render_police_car_lights (r,
                                   player.fleet->police_car,
                                   player.equip->police_car,
                                   frame.camera.position,
-                                  frame.lighting.time);
+                                  frame.environment.time);
         render_garbage_truck_beacons (r,
                                       player.fleet->garbage_truck,
                                       player.equip->garbage_truck,
                                       frame.camera.position,
-                                      frame.lighting.time);
+                                      frame.environment.time);
         render_timber_truck_beacons (r,
                                      player.fleet->timber_truck,
                                      player.equip->timber_truck,
                                      frame.camera.position,
-                                     frame.lighting.time);
+                                     frame.environment.time);
         render_plane_glows (r,
                             player.fleet->plane,
                             player.equip->plane,
                             frame.camera.position,
-                            frame.lighting.time);
+                            frame.environment.time);
         render_monster_truck_glows (r,
                                     player.fleet->monster_truck,
                                     player.equip->monster_truck,
                                     frame.camera.position,
-                                    frame.lighting.time);
+                                    frame.environment.time);
         render_ice_cream_truck_glows (r,
                                       player.fleet->ice_cream_truck,
                                       player.equip->ice_cream_truck,
                                       frame.camera.position,
-                                      frame.lighting.time);
+                                      frame.environment.time);
         render_nasa_shuttle_glows (r,
                                    player.fleet->nasa_shuttle,
                                    player.equip->nasa_shuttle,
                                    frame.camera.position,
-                                   frame.lighting.time);
+                                   frame.environment.time);
       }
     }
     if (player.water_cannon) {
-      player.water_cannon->draw (
-        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
+      player.water_cannon->draw (r,
+                                 frame.camera.position,
+                                 frame.lighting.daylight,
+                                 frame.environment.time);
     }
     if (player.heli_bucket) {
-      player.heli_bucket->draw_water (
-        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
+      player.heli_bucket->draw_water (r,
+                                      frame.camera.position,
+                                      frame.lighting.daylight,
+                                      frame.environment.time);
     }
     if (player.hearth_laid) {
       draw_fire (r,
                  player.hearth,
                  frame.camera.position,
                  player.fire_burn,
-                 frame.lighting.time);
+                 frame.environment.time);
     }
   }
 }

@@ -402,8 +402,6 @@ namespace moppe::game {
     // How high the sun stands, as the art direction reads it: a half on
     // the horizon (game/daylight.hh).
     proportion_t sun_height = 0.62f * proportion[one];
-    // Seconds into play, the clock everything animated reads.
-    seconds_t time = 0.0f * u::s;
     cloud_cover_t cloudiness = 0.0f * cloud_cover[mp_units::one];
     // How much of the sun the camera sees.
     proportion_t sun_visibility = 0.0f * proportion[one];
@@ -453,6 +451,9 @@ namespace moppe::game {
   // Renderer or platform type and contains no borrowed mutable actor state.
   struct FrameView {
     FrameSceneMode scene = FrameSceneMode::Gameplay;
+    // Keep the instant for physical readings (including the sea). The
+    // animation clock in environment is its single-precision projection.
+    play_time_t at {};
     FrameCamera camera {};
     FrameLighting lighting {};
     // The existing game-side environment contract, materialized from the

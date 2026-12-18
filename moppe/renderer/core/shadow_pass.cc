@@ -145,8 +145,9 @@ namespace moppe::nhal::core {
       }
       shaders::mesh_shadow::Caster caster {};
       caster.light_view = matrix (cascade.focus_light_view_proj);
-      caster.focus = lanes (position_value (cascade.focus),
-                            seconds_value (m_frame.params ().time));
+      caster.focus =
+        lanes (position_value (cascade.focus),
+               seconds_value (m_frame.params ().animation_time ()));
       const Transient caster_block = device.allocate (sizeof caster);
       std::memcpy (caster_block.data, &caster, sizeof caster);
       if (draw_cascade)

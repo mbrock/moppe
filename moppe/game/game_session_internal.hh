@@ -36,8 +36,7 @@ namespace moppe::game::session_detail {
                             const position_t& at) {
     if (mov::on_frozen_ice (surface, at))
       return world.water_level;
-    return water_surface_at (
-      world, surface, water, at, seconds_into_play (logic.m_total_time));
+    return water_surface_at (world, surface, water, at, logic.m_total_time);
   }
 
   // What is on the rope rolls free after the walker, and what hangs on

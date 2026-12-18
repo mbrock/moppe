@@ -49,11 +49,11 @@ MOPPE_TEST (sauna_steam_leaves_the_stones_before_reaching_the_ceiling) {
   SaunaEffects s;
   s.room.heat.steam = s.room.heat.hiss = 1.f * proportion[one];
   s.room.splash = .13f * u::s;
-  s.frame.lighting.time = s.room.splash;
+  s.frame.environment.time = s.room.splash;
   const auto early = s.sample ().high;
   MOPPE_CHECK (early >= y_of (sauna_layout::water_strike));
   MOPPE_CHECK (early < y_of (sauna_layout::water_strike) + .3f * u::m);
-  s.room.splash = s.frame.lighting.time = 1.15f * u::s;
+  s.room.splash = s.frame.environment.time = 1.15f * u::s;
   MOPPE_CHECK (s.sample ().high > 1.70f * u::m);
 
   s.room.heat.steam = s.room.heat.hiss = {};

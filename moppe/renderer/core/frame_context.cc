@@ -281,7 +281,7 @@ namespace moppe::nhal::core {
       m_previous_view_proj_rel = view_proj_rel;
       m_previous_camera = params.camera_pos;
       m_view_origin = params.camera_pos;
-      m_previous_time = params.time;
+      m_previous_elapsed = params.elapsed;
       m_frame = 0;
     }
     const float proj_x = params.proj.at (0, 0);
@@ -292,13 +292,14 @@ namespace moppe::nhal::core {
     m_frame_jitter = jitter;
     m_frame_reset = m_restart;
 
+    const seconds_t previous_time = value_cast<float> (m_previous_elapsed);
     FrameBlock frame {};
     frame.view_proj = matrix (view_proj_rel);
     frame.previous_view_proj = matrix (m_previous_view_proj_rel);
-    frame.camera_position =
-      lanes (position_value (params.camera_pos), seconds_value (params.time));
-    frame.previous_camera_position = lanes (position_value (m_previous_camera),
-                                            seconds_value (m_previous_time));
+    frame.camera_position = lanes (position_value (params.camera_pos),
+                                   seconds_value (params.animation_time ()));
+    frame.previous_camera_position =
+      lanes (position_value (m_previous_camera), seconds_value (previous_time));
     frame.sun_direction = lanes (direction_value (params.sun_dir),
                                  params.cloud_cover.numerical_value_in (one));
     frame.sun_diffuse = linear (params.sun_diffuse);
@@ -308,7 +309,7 @@ namespace moppe::nhal::core {
       linear (params.clear_color, attenuation_value (params.fog_scale));
     frame.relief = { terrain::surface_elevation_value (lighting.sea_level),
                      lighting.land_relief.numerical_value_in (u::m),
-                     seconds_value (m_previous_time),
+                     seconds_value (previous_time),
                      std::clamp (
                        params.mist.numerical_value_in (one), 0.0f, 1.0f) };
     // When the roof lifts, the whole room needs a clear line of sight.
@@ -326,7 +327,7 @@ namespace moppe::nhal::core {
     const auto detail = params.vegetation_detail.numerical_value_in (one);
     m_scene_lod.update (float (m_scene_height) * detail * u::px,
                         std::abs (proj_y) * moppe::scale_factor[one],
-                        params.time - m_previous_time,
+                        value_cast<float> (params.elapsed - m_previous_elapsed),
                         m_frame_reset);
     frame.view_right = lanes (direction_value (params.cam_right) * tan_x,
                               2.f * pixels_value (m_scene_lod.focal ()));
@@ -367,7 +368,7 @@ namespace moppe::nhal::core {
     m_scene_view_proj_rel = view_proj_rel;
     m_previous_view_proj_rel = view_proj_rel;
     m_previous_camera = params.camera_pos;
-    m_previous_time = params.time;
+    m_previous_elapsed = params.elapsed;
     m_restart = false;
     return true;
   }
@@ -606,7 +607,8 @@ namespace moppe::nhal::core {
     present.grade = {
       std::max (m_params.exposure_bias.numerical_value_in (one), 0.01f),
       m_device->surface_format () == Format::rgba16_float ? 0.0f : 1.0f,
-      std::fmod (seconds_value (m_params.time), 1000.0f),
+      seconds_value (
+        value_cast<float> (fmod (m_params.elapsed, 1000.0 * u::s))),
       m_params.bloom ? 1.0f : 0.0f
     };
     present.sun_glare = sun_glare;

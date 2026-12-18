@@ -785,7 +785,7 @@ namespace moppe::game {
                                   world,
                                   &lunar_scene,
                                   nullptr,
-                                  seconds_into_play (logic.m_total_time),
+                                  logic.m_total_time,
                                   logic.m_controls.lift,
                                   LunarRealm::lunar_gravity_scale);
         logic.m_odometer +=
@@ -863,7 +863,7 @@ namespace moppe::game {
                                     world,
                                     &scene,
                                     water,
-                                    seconds_into_play (logic.m_total_time),
+                                    logic.m_total_time,
                                     logic.m_controls.lift,
                                     1.f * scale_factor[one],
                                     ground.snow);

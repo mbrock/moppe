@@ -26,6 +26,9 @@ namespace moppe {
   inline constexpr float PI = std::numbers::pi_v<float>;
   inline constexpr float PI2 = 2.0f * PI;
 
+  // Keep the elapsed time of a long session in double. Narrow a step
+  // or a wrapped phase to float only after taking the difference.
+  using duration_t = quantity<si::second, double>;
   using seconds_t = quantity<si::second, float>;
   using degrees_t = quantity<si::degree, float>;
   // radians_t is in moppe/gfx/vector.hh, which the quaternion needs it in.

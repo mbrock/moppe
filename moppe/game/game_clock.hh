@@ -23,7 +23,6 @@ namespace moppe::game {
     mp_units::quantity_point<mp_units::si::second, play_began, double>;
   using clock_time_t =
     mp_units::quantity_point<mp_units::si::hour, first_midnight, double>;
-  using duration_t = mp_units::quantity<mp_units::si::second, double>;
   // How fast the day's clock runs: its hours for each second of play.
   using day_pace_t =
     mp_units::quantity<mp_units::si::hour / mp_units::si::second, double>;

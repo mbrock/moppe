@@ -181,7 +181,7 @@ namespace moppe::game {
       void coals (proportion_t glow) const {
         constexpr auto mm = .001f * u::m;
         const auto stove = offset (sauna_layout::stove);
-        const auto now = frame.lighting.time;
+        const auto now = frame.environment.time;
         // Match the visible half of each split in the hearth. The small
         // relief follows the wood's convex side, with a cooler crown.
         for (int i = 0; i < heat.logs (); ++i) {
@@ -244,7 +244,7 @@ namespace moppe::game {
       void spark (displacement_t at, proportion_t power) const {
         constexpr auto mm = .001f * u::m;
         const auto flicker =
-          libm::sin (frame.lighting.time * 27.f * u::rad / u::s);
+          libm::sin (frame.environment.time * 27.f * u::rad / u::s);
         const auto p = offset (at) + along (up, (23.f + 4.f * flicker) * mm);
         oval (p,
               along (frame.camera.right, 66 * mm),
@@ -260,7 +260,7 @@ namespace moppe::game {
 
       void fire (proportion_t glow, seconds_t burning, meters_t slide) const {
         constexpr auto mm = .001f * u::m;
-        const auto now = frame.lighting.time;
+        const auto now = frame.environment.time;
         const auto fuel = heat.flame.numerical_value_in (one);
         const auto intensity = std::sqrt (fuel) * proportion[one];
         const auto spread =
@@ -413,7 +413,7 @@ namespace moppe::game {
       }
 
       void steam (const SaunaRoom& room) const {
-        const auto now = frame.lighting.time;
+        const auto now = frame.environment.time;
         const auto sun = frame.lighting.daylight.numerical_value_in (one);
         const auto firelight = heat.flame.numerical_value_in (one);
         const auto light = .66f + .19f * sun;
@@ -558,7 +558,7 @@ namespace moppe::game {
 
       void chimney (meters_t distance) const {
         const auto root = offset (sauna_layout::flue);
-        const auto now = frame.lighting.time;
+        const auto now = frame.environment.time;
         const auto daylight = frame.lighting.daylight.numerical_value_in (one);
         const auto density =
           std::max (heat.flame, .21f * heat.embers) *

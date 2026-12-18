@@ -41,7 +41,7 @@ namespace moppe::nhal::world {
     TerrainWaterInfo water_info () const;
 
     // The sea's wave trains at `time` (terrain/sea_waves.hh).
-    static shaders::water::Sea sea_block (double time);
+    static shaders::water::Sea sea_block (duration_t time);
 
   private:
     struct Batch {

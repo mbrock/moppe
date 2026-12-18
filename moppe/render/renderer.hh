@@ -97,7 +97,7 @@ namespace moppe {
       // Art-direction multiplier applied after automatic exposure.  Tools can
       // favor legibility without changing adaptation for normal gameplay.
       scale_factor_t exposure_bias = 1.0f * scale_factor[one];
-      seconds_t time = 0.0f * u::s;
+      duration_t elapsed {};
       proportion_t cloud_cover = 0.0f * proportion[one];
       // The weather (game/weather.hh): mist lying in the valleys, 0..1,
       // and rain, 1 a drizzle and up to 2.5 a downpour. Backends without
@@ -144,6 +144,12 @@ namespace moppe {
       Cutaway cutaway {};
       // Distance to a subject followed by the lens, when known.
       meters_t subject_distance {};
+
+      // Narrow only for shader clocks. Wave phase and differences
+      // between frames still need every step after a long ride.
+      seconds_t animation_time () const {
+        return value_cast<float> (elapsed);
+      }
 
       // The shaders subtract camera_pos before projecting. Apply only
       // the sub-grid remainder here. The previous projection then
@@ -305,7 +311,6 @@ namespace moppe {
     };
 
     struct OceanParams {
-      seconds_t time;
       DisplayColor fog_color;
       attenuation_t fog_scale;
       displacement_t world_offset;
