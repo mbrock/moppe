@@ -29,15 +29,6 @@ namespace moppe::game {
         };
       }
 
-      render::DrawState glow_state () {
-        render::DrawState glow;
-        glow.blend = true;
-        glow.additive = true;
-        glow.depth_test = true;
-        glow.depth_write = false;
-        glow.cull = false;
-        return glow;
-      }
     }
   }
 
@@ -98,12 +89,8 @@ namespace moppe::game {
     const auto at = [&frame] (const displacement_t& p) {
       return position (frame.transform_point (displacement_value (p)));
     };
-    render::DrawList dl;
-    dl.state (glow_state ());
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (glow_disc (renderer));
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer);
+    auto& dl = batch.list ();
 
     if (equip.lights_on) {
       for (const displacement_t& lamp : { displacement (m::roof_lamp_0),
@@ -149,9 +136,7 @@ namespace moppe::game {
       }
     }
 
-    dl.end ();
-    if (!dl.empty ())
-      renderer.draw_list (dl);
+    batch.draw ();
   }
 
   void render_ice_cream_truck (const FleetScene& scene,
@@ -226,12 +211,8 @@ namespace moppe::game {
     if (!equip.lights_on && equip.sparks.empty ())
       return;
     const Mat4 frame = body_frame_for (pose);
-    render::DrawList dl;
-    dl.state (glow_state ());
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (glow_disc (renderer));
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer);
+    auto& dl = batch.list ();
 
     static const std::array<DisplayColor, 5> pastel {
       DisplayColor (1.0f, 0.42f, 0.72f), DisplayColor (0.35f, 0.96f, 0.80f),
@@ -281,9 +262,7 @@ namespace moppe::game {
                    proportion[one]);
     }
 
-    dl.end ();
-    if (!dl.empty ())
-      renderer.draw_list (dl);
+    batch.draw ();
   }
 
 }

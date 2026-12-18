@@ -5504,19 +5504,8 @@ namespace moppe::game {
                                       bool alarm_active,
                                       const RadarVisualState& radar) const {
     using namespace trailhead_render_parts;
-    const render::Texture* disc = glow_disc (renderer);
-    render::DrawList dl;
-    render::DrawState glow;
-    glow.blend = true;
-    glow.additive = true;
-    glow.depth_test = true;
-    glow.depth_write = false;
-    glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (disc);
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer);
+    auto& dl = batch.list ();
 
     const proportion_t dusk =
       (1.0f - smoothstep (0.15f, 0.72f, daylight.numerical_value_in (one))) *
@@ -5753,9 +5742,7 @@ namespace moppe::game {
       }
     }
 
-    dl.end ();
-    if (!dl.empty ())
-      renderer.draw_list (dl);
+    batch.draw ();
   }
 
   void TrailheadBaseLandscape::cast_shadows (render::Renderer& renderer,

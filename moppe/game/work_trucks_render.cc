@@ -114,18 +114,8 @@ namespace moppe::game {
                          const position_t& camera,
                          seconds_t time,
                          radians_per_second_t rate) {
-        render::DrawList dl;
-        render::DrawState glow;
-        glow.blend = true;
-        glow.additive = true;
-        glow.depth_test = true;
-        glow.depth_write = false;
-        glow.cull = false;
-        dl.state (glow);
-        dl.lit (false);
-        dl.fogged (true);
-        dl.set_texture (glow_disc (renderer));
-        dl.begin (render::Prim::Quads);
+        SpriteBatch batch (renderer);
+        auto& dl = batch.list ();
         for (std::size_t i = 0; i < beacons.size (); ++i) {
           const proportion_t k =
             flash (time, rate, static_cast<float> (i) * 2.1f * u::rad);
@@ -137,9 +127,7 @@ namespace moppe::game {
             DisplayColor (1.0f, 0.56f, 0.08f),
             (0.28f + 0.65f * k.numerical_value_in (one)) * proportion[one]);
         }
-        dl.end ();
-        if (!dl.empty ())
-          renderer.draw_list (dl);
+        batch.draw ();
       }
     }
   }

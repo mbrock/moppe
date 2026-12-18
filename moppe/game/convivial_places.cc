@@ -4143,19 +4143,8 @@ namespace moppe::game {
     if (dusk <= 0.02f * proportion[one])
       return;
 
-    const render::Texture* disc = mesh_primitives::glow_disc (renderer);
-    render::DrawList dl;
-    render::DrawState glow;
-    glow.blend = true;
-    glow.additive = true;
-    glow.depth_test = true;
-    glow.depth_write = false;
-    glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (disc);
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer);
+    auto& dl = batch.list ();
 
     constexpr meters_t reach = 850.0f * u::m;
     const square_meters_t reach2 = reach * reach;
@@ -4233,9 +4222,7 @@ namespace moppe::game {
         DisplayColor (1.0f, 0.30f, 0.06f),
         std::clamp (0.16f * dusk_n * pulse, 0.0f, 1.0f) * proportion[one]);
     }
-    dl.end ();
-    if (!dl.empty ())
-      renderer.draw_list (dl);
+    batch.draw ();
   }
 
   void ConvivialPlacesLandscape::cast_shadows (render::Renderer& renderer,

@@ -60,18 +60,8 @@ namespace moppe::game {
       return;
 
     const Mat4 frame = body_frame_for (pose);
-    render::DrawList dl;
-    render::DrawState glow;
-    glow.blend = true;
-    glow.additive = true;
-    glow.depth_test = true;
-    glow.depth_write = false;
-    glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (glow_disc (renderer));
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer);
+    auto& dl = batch.list ();
 
     if (equip.lights_on) {
       const proportion_t strobe =
@@ -132,8 +122,6 @@ namespace moppe::game {
         dl, camera, p.position, rad, DisplayColor (0.96f, 0.97f, 1.0f), alpha);
     }
 
-    dl.end ();
-    if (!dl.empty ())
-      renderer.draw_list (dl);
+    batch.draw ();
   }
 }

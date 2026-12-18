@@ -3,6 +3,8 @@
 
 #include <moppe/render/renderer.hh>
 
+#include <cstdint>
+
 namespace moppe {
   namespace game {
     // The soft round sprite shared by Dust, BlobShadow, lights, spray, and
@@ -13,6 +15,27 @@ namespace moppe {
     // Shared renderer-owned copy of the soft disc sprite (uploaded once per
     // renderer and released before the backend device tears down).
     const render::Texture* soft_disc_texture (render::Renderer& r);
+
+    // A renderer lends its sprite recorder to one batch at a time.
+    // Submission consumes the loan. Unwinding drops unfinished geometry.
+    class SpriteBatch {
+    public:
+      enum class Kind { glow, smoke, pane };
+      explicit SpriteBatch (render::Renderer& renderer,
+                            Kind kind = Kind::glow,
+                            position_t origin = {});
+      ~SpriteBatch ();
+      SpriteBatch (const SpriteBatch&) = delete;
+      SpriteBatch& operator= (const SpriteBatch&) = delete;
+
+      render::DrawList& list () &;
+      void draw (std::uint64_t motion = 0);
+
+    private:
+      struct Recorder;
+      render::Renderer& m_renderer;
+      Recorder* m_recorder;
+    };
 
     // Woodsmoke drifts continuously. For the shorter, brighter plume
     // of steam, time starts as the first drop lands on the stones.

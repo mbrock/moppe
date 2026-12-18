@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 namespace moppe {
@@ -48,6 +49,67 @@ namespace moppe {
       return r.cached_texture (&soft_disc_key, make_soft_disc_texture);
     }
 
+    namespace {
+      constexpr int steam_strands = 8;
+      constexpr int near_sections = 38;
+    }
+
+    struct SpriteBatch::Recorder {
+      render::DrawList list;
+      bool busy = false;
+
+      Recorder () {
+        // One full plume of steam also covers the small groups of
+        // beacons. A denser village can grow the same buffers once.
+        list.reserve_quads (steam_strands * near_sections);
+      }
+    };
+
+    SpriteBatch::SpriteBatch (render::Renderer& renderer,
+                              Kind kind,
+                              position_t origin)
+        : m_renderer (renderer) {
+      static constexpr int key = 0;
+      auto& pen = renderer.cached_resource<Recorder> (
+        &key, [] (auto&) { return Recorder {}; });
+      if (pen.busy)
+        throw std::logic_error ("overlapping sprite batches");
+      const auto* texture =
+        kind == Kind::pane ? nullptr : soft_disc_texture (renderer);
+      auto& dl = pen.list;
+      dl.clear (origin);
+      render::DrawState state;
+      state.blend = true;
+      state.additive = kind != Kind::smoke;
+      state.depth_write = state.cull = false;
+      dl.state (state);
+      dl.lit (false);
+      dl.set_texture (texture);
+      dl.begin (render::Prim::Quads);
+      m_recorder = &pen;
+      pen.busy = true;
+    }
+
+    SpriteBatch::~SpriteBatch () {
+      if (m_recorder)
+        m_recorder->busy = false;
+    }
+
+    render::DrawList& SpriteBatch::list () & {
+      if (!m_recorder)
+        throw std::logic_error ("closed sprite batch");
+      return m_recorder->list;
+    }
+
+    void SpriteBatch::draw (std::uint64_t motion) {
+      auto& dl = list ();
+      dl.end ();
+      if (!dl.empty () || motion)
+        m_renderer.draw_list (dl, motion);
+      m_recorder->busy = false;
+      m_recorder = nullptr;
+    }
+
     void draw_vapour (render::Renderer& renderer,
                       Vapour kind,
                       const position_t& source,
@@ -75,18 +137,9 @@ namespace moppe {
                   .74f + .24f * day, .69f + .29f * day, .59f + .40f * day)
               : DisplayColor (
                   .26f + .40f * day, .29f + .39f * day, .33f + .39f * day);
-      render::DrawState state;
-      state.blend = true;
-      state.depth_write = false;
-      state.cull = false;
-      render::DrawList dl;
-      dl.clear (source);
+      SpriteBatch batch (renderer, SpriteBatch::Kind::smoke, source);
+      auto& dl = batch.list ();
       dl.translate (source);
-      dl.state (state);
-      dl.lit (false);
-      dl.fogged (true);
-      dl.set_texture (soft_disc_texture (renderer));
-      dl.begin (render::Prim::Quads);
 
       // Follow a rising parcel back to its time of emission. Its curls,
       // width and density travel up the column with it. Separate strands
@@ -94,8 +147,8 @@ namespace moppe {
       // out. A common drift keeps the strands together at the base.
       const auto life = (steam ? 2.45f : 5.2f) * u::s;
       const auto clear = smoothstep (.22f, 1.15f, meters_value (distance));
-      const int strands = steam ? 8 : 4;
-      const int sections = distance > 50.f * u::m ? 14 : 38;
+      const int strands = steam ? steam_strands : 4;
+      const int sections = distance > 50.f * u::m ? 14 : near_sections;
       for (int i = 0; i < strands; ++i) {
         const auto phase = hash_lane (i, 801) * PI2 * u::rad;
         const auto drift = .72f + .55f * hash_lane (i, 802);
@@ -165,9 +218,7 @@ namespace moppe {
           base = top;
         }
       }
-      dl.end ();
-      if (!dl.empty ())
-        renderer.draw_list (dl);
+      batch.draw ();
     }
   }
 }

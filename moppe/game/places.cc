@@ -2777,19 +2777,8 @@ namespace moppe::game {
     // chimney in both daytime and twilight (visible as warm village landmarks
     // from ridge overlooks and across valleys).
     if (!m_lit_houses.empty ()) {
-      const render::Texture* puff = mesh_primitives::glow_disc (renderer);
-      render::DrawList sdl;
-      render::DrawState smoke;
-      smoke.blend = true;
-      smoke.additive = false;
-      smoke.depth_test = true;
-      smoke.depth_write = false;
-      smoke.cull = false;
-      sdl.state (smoke);
-      sdl.lit (false);
-      sdl.fogged (true);
-      sdl.set_texture (puff);
-      sdl.begin (render::Prim::Quads);
+      SpriteBatch smoke (renderer, SpriteBatch::Kind::smoke);
+      auto& sdl = smoke.list ();
 
       constexpr meters_t smoke_reach = 1200.0f * u::m;
       const square_meters_t smoke_reach2 = smoke_reach * smoke_reach;
@@ -2840,9 +2829,7 @@ namespace moppe::game {
           mesh_primitives::emit_halo (sdl, camera, pos, rad, smoke_col, alpha);
         }
       }
-      sdl.end ();
-      if (!sdl.empty ())
-        renderer.draw_list (sdl);
+      smoke.draw ();
     }
 
     const proportion_t dusk =
@@ -2948,17 +2935,8 @@ namespace moppe::game {
         true },
     } };
 
-    render::DrawList dl;
-    render::DrawState glow;
-    glow.blend = true;
-    glow.additive = true;
-    glow.depth_test = true;
-    glow.depth_write = false;
-    glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.begin (render::Prim::Quads);
+    SpriteBatch panes (renderer, SpriteBatch::Kind::pane);
+    auto& dl = panes.list ();
 
     constexpr meters_t reach = 1400.0f * u::m;
     const square_meters_t reach2 = reach * reach;
@@ -3008,19 +2986,12 @@ namespace moppe::game {
         dl.vertex (pt (centre - sx + sy));
       }
     }
-    dl.end ();
-    if (!dl.empty ())
-      renderer.draw_list (dl);
+    panes.draw ();
 
     // Warm dusk harbor piling lanterns at the outer head of each kept jetty.
     if (!m_harbor_lanterns.empty ()) {
-      const render::Texture* disc = mesh_primitives::glow_disc (renderer);
-      render::DrawList hdl;
-      hdl.state (glow);
-      hdl.lit (false);
-      hdl.fogged (true);
-      hdl.set_texture (disc);
-      hdl.begin (render::Prim::Quads);
+      SpriteBatch lamps (renderer);
+      auto& hdl = lamps.list ();
       for (std::size_t i = 0; i < m_harbor_lanterns.size (); ++i) {
         const position_t near = near_copy (m_harbor_lanterns[i], camera);
         if (distance2 (near, camera) > reach2)
@@ -3062,9 +3033,7 @@ namespace moppe::game {
           DisplayColor (1.0f, 0.62f, 0.22f),
           std::clamp (0.07f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
       }
-      hdl.end ();
-      if (!hdl.empty ())
-        renderer.draw_list (hdl);
+      lamps.draw ();
     }
   }
 }

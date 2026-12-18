@@ -89,18 +89,8 @@ namespace moppe::game {
     if (!equip.beacons)
       return;
 
-    static render::DrawList dl;
-    dl.clear ();
-    render::DrawState glow;
-    glow.blend = true;
-    glow.additive = true;
-    glow.depth_write = false;
-    glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (glow_disc (renderer));
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer);
+    auto& dl = batch.list ();
 
     const Mat4 frame =
       model_mesh::body_frame (pose.position, pose.forward, pose.up) *
@@ -124,9 +114,6 @@ namespace moppe::game {
       emit_halo (dl, camera, at (dome.lamp), 1.5f * u::m, blue, 0.32f * lit);
     }
 
-    dl.end ();
-    dl.set_texture (nullptr);
-    dl.state (render::DrawState ());
-    renderer.draw_list (dl, 0x3130);
+    batch.draw (0x3130);
   }
 }

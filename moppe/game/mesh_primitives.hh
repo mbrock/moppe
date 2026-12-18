@@ -225,10 +225,6 @@ namespace moppe::game::mesh_primitives {
     dl.end ();
   }
 
-  inline const render::Texture* glow_disc (render::Renderer& renderer) {
-    return soft_disc_texture (renderer);
-  }
-
   inline void emit_disc (render::DrawList& dl,
                          const direction_t& normal,
                          const position_t& center,

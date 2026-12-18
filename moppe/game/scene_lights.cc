@@ -375,19 +375,11 @@ namespace moppe::game {
   void draw_vehicle_lamps (render::Renderer& renderer, const FrameView& frame) {
     if (frame.lighting.lights.empty ())
       return;
-    render::DrawList dl;
     const auto eye = frame.camera.position;
     const auto sun =
       smoothstep (.42f, .95f, frame.lighting.daylight.numerical_value_in (one));
-    dl.clear (eye);
-    render::DrawState glow;
-    glow.blend = glow.additive = glow.depth_test = true;
-    glow.depth_write = glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (mesh_primitives::glow_disc (renderer));
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer, SpriteBatch::Kind::glow, eye);
+    auto& dl = batch.list ();
     for (const auto& l : frame.lighting.lights) {
       if (!l.lens)
         continue;
@@ -420,8 +412,6 @@ namespace moppe::game {
       mesh_primitives::emit_disc (dl, l.axis, {}, radius * 3.1f, l.color, halo);
       dl.pop ();
     }
-    dl.end ();
-    if (!dl.empty ())
-      renderer.draw_list (dl);
+    batch.draw ();
   }
 }

@@ -387,6 +387,12 @@ namespace moppe {
         }
     }
 
+    void DrawList::reserve_quads (std::size_t count) {
+      m_prim_scratch.reserve (4 * count);
+      m_vertices.reserve (6 * count);
+      m_runs.reserve (1);
+    }
+
     void DrawList::begin (Prim p) {
       assert (!m_in_begin);
       m_in_begin = true;

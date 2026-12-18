@@ -1692,17 +1692,9 @@ namespace moppe::game {
     if (!m_gpu_ready)
       return;
     namespace mp = mesh_primitives;
-    render::DrawList dl;
-    render::DrawState st;
-    st.blend = true;
-    st.additive = true;
-    st.depth_write = false;
-    st.cull = false;
-    dl.state (st);
-    dl.lit (false);
+    SpriteBatch batch (r);
+    auto& dl = batch.list ();
     dl.fogged (false);
-    dl.set_texture (mp::glow_disc (r));
-    dl.begin (render::Prim::Quads);
 
     const position_t earth_pos =
       camera + quantity_cast<isq::position_vector> (
@@ -1757,9 +1749,6 @@ namespace moppe::game {
                      DisplayColor (0.32f, 0.96f, 0.58f),
                      0.65f * alsep_blink);
     }
-    dl.end ();
-
-    if (!dl.empty ())
-      r.draw_list (dl);
+    batch.draw ();
   }
 }

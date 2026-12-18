@@ -7,6 +7,7 @@
 #include <moppe/render/surface_detail.hh>
 #include <moppe/render/types.hh>
 
+#include <cstddef>
 #include <span>
 #include <string>
 #include <vector>
@@ -111,6 +112,8 @@ namespace moppe {
       }
 
       // -- geometry ----------------------------------------------------
+      // Space for a single run, before and after triangulation.
+      void reserve_quads (std::size_t count);
       void begin (Prim p);
       void vertex (const Vec3& v);
       void vertex (float x, float y, float z = 0.0f);

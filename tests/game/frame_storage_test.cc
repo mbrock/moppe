@@ -1,6 +1,7 @@
 #include <moppe/game/directions.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/map_vectors.hh>
+#include <moppe/game/sprites.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
@@ -73,6 +74,31 @@ namespace moppe::game {
     const auto warm = nxtrt::alloc_trace::snapshot ();
     for (int i = -60; i <= 60; ++i)
       paint (float (i) * u::m);
+    MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == warm.calls);
+  }
+
+  MOPPE_TEST (a_full_plume_can_trade_places_with_a_beacon_without_allocating) {
+    test::RecordingRenderer renderer;
+    const auto draw = [&] (Vapour kind) {
+      draw_vapour (renderer,
+                   kind,
+                   position (Vec3 (0, 0, 10)),
+                   {},
+                   unit_direction (Vec3 (1, 0, 0)),
+                   .8f * proportion[one],
+                   .9f * u::s);
+      SpriteBatch beacon (renderer);
+      auto& dl = beacon.list ();
+      dl.vertex (0, 0);
+      dl.vertex (1, 0);
+      dl.vertex (1, 1);
+      dl.vertex (0, 1);
+      beacon.draw ();
+    };
+    draw (Vapour::smoke);
+    const auto warm = nxtrt::alloc_trace::snapshot ();
+    for (int i = 0; i < 120; ++i)
+      draw (i % 2 ? Vapour::smoke : Vapour::steam);
     MOPPE_CHECK (nxtrt::alloc_trace::snapshot ().calls == warm.calls);
   }
 }

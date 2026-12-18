@@ -493,18 +493,8 @@ namespace moppe::game {
     // Launchpad water-deluge steam & high-altitude contrails (standard alpha
     // blend so overlapping vapor billows stay soft without HDR bloom blowout).
     if (!equip.plume.empty ()) {
-      render::DrawList steam_dl;
-      render::DrawState smoke;
-      smoke.blend = true;
-      smoke.additive = false;
-      smoke.depth_test = true;
-      smoke.depth_write = false;
-      smoke.cull = false;
-      steam_dl.state (smoke);
-      steam_dl.lit (false);
-      steam_dl.fogged (true);
-      steam_dl.set_texture (glow_disc (renderer));
-      steam_dl.begin (render::Prim::Quads);
+      SpriteBatch steam (renderer, SpriteBatch::Kind::smoke);
+      auto& steam_dl = steam.list ();
       for (const ShuttlePlumePuff& p : equip.plume) {
         const proportion_t life = std::clamp (
           proportion_t (p.age / std::max (0.01f * u::s, p.lifetime)), p0, p1);
@@ -530,23 +520,11 @@ namespace moppe::game {
                    col,
                    alpha * visibility.numerical_value_in (one));
       }
-      steam_dl.end ();
-      if (!steam_dl.empty ())
-        renderer.draw_list (steam_dl);
+      steam.draw ();
     }
 
-    render::DrawList dl;
-    render::DrawState glow;
-    glow.blend = true;
-    glow.additive = true;
-    glow.depth_test = true;
-    glow.depth_write = false;
-    glow.cull = false;
-    dl.state (glow);
-    dl.lit (false);
-    dl.fogged (true);
-    dl.set_texture (glow_disc (renderer));
-    dl.begin (render::Prim::Quads);
+    SpriteBatch batch (renderer);
+    auto& dl = batch.list ();
 
     // A nozzle's exit and the way its exhaust leaves, from the throat.
     struct Nozzle {
@@ -735,8 +713,6 @@ namespace moppe::game {
                    (0.26f * glow_b.numerical_value_in (one)) * proportion[one]);
     }
 
-    dl.end ();
-    if (!dl.empty ())
-      renderer.draw_list (dl);
+    batch.draw ();
   }
 }
