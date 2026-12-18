@@ -1,5 +1,10 @@
 # Rules that can say no: the case for behavioral threads
 
+> **18 December 2026.** The [frame study](2026-12-18-frame-study.md)
+> tests one of these proposals on the road to Aspkrog. A sign can hold
+> the brake after the rider has given up guidance. Movement, gaze and
+> buttons can each come from a different source on the same step.
+
 Moppe should define more of its game logic as small rules that request
 things and forbid things, and let one election compose them. The world
 already speaks that way. A hand on the tether means the bike does not

@@ -1,5 +1,11 @@
 # Behavioral threads: a tier survey
 
+> **18 December 2026.** This survey records the starting point. The
+> [frame study](2026-12-18-frame-study.md) followed the rider through a
+> real sign encounter. The interaction now hears presence and controls,
+> the walker compares threshold facts, and a postcard can report the
+> fate of its request. See the [current rules](engine-atlas.md#who-gets-the-next-turn).
+
 Moppe runs fourteen sets of NXT rules. Four of them compose rules over
 time the way behavioral programming intends: frame admission, Flight's two
 games, and the vetoes inside Signe's letters. Three more arbitrate one

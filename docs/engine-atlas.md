@@ -55,6 +55,22 @@ borrowers on teardown. Keep all members it borrows alive until then.
 Games that need to veto one another share an event type and a roster.
 Independent clocks can exchange settled values between turns.
 
+For a signpost, follow [the question](../moppe/game/interaction.cc) through
+[its host](../moppe/game/point_play.cc). The caller must name the sheet
+it saw. The subject can disappear between a draw and a click. A driver
+can also take the bars while the question is open. Two rules can each
+withdraw it. The host then closes the wheel, cancels guidance and
+updates pointer capture. A late observation addressed to an earlier
+sheet cannot cancel a new one, even if they have the same words.
+
+An [inbox](../nxt/docs/rt-game.md#a-turn) can supply an input to a rule
+directly. The game borrows one reader until delivery or cancellation.
+Once delivered, the post can wait behind a veto while the next message
+occupies the inbox. Use `exec` for work that has to run and join.
+[PostcardStep](../moppe/game/letters.hh) shows how to listen to an
+election without testing rules a second time. Selection and writing the
+postcard are separate observations.
+
 ## Domains and storage
 
 `terrain::TerrainDomain` is the one finite lattice for ground, water, and
@@ -160,10 +176,10 @@ feature masks.
 ## Frame and presentation
 
 `FrameView` freezes the camera, lighting, weather, graphics choices, mover
-poses, HUD, overlays, and visibility selected for one
-frame. It owns no renderer or platform type and is not a second mutable scene.
-
-Presentation is deliberately game-shaped:
+poses, HUD, overlays, and visibility selected for one frame. Its `at` is the
+play instant. The hulls, swimmer, lens and sea read the same wave clock.
+Subtract instants or reduce phase before narrowing for the GPU. Use
+`environment.time` for animations that tolerate a single-precision clock.
 
 | Input | Presentation |
 | --- | --- |
@@ -172,8 +188,26 @@ Presentation is deliberately game-shaped:
 | river network | horizontal water painting plus vertical waterfall curtains |
 | world and frame readings | terrain, forest, actors, water, effects, HUD |
 
-Typed quantities become numeric texture or API storage only here. The renderer
-owns resources and passes, not terrain policy.
+The presentation bridges translate typed quantities into texture lanes
+and API storage. A span in a frame is valid through that presentation.
+Copy a value or arrange a separate lifetime before retaining it.
+
+### Who owns the working storage?
+
+| Reader | Owner and point of reuse |
+| --- | --- |
+| Steering, dismount, physics | [TrafficSample](../moppe/game/traffic.hh) borrows one of two NXT farm slots. Visiting machines and buses come first. The solver already knows about our parked machines. A dismount can take the second sample while steering still reads the first. |
+| Lamps, smoke, waymarks and map | [Frame composition](../moppe/game/game_render.cc) publishes the scene's lights and burning stands once. The next frame can overwrite both surveys. |
+| Map lenses and sign preview | [MapPen](../moppe/game/map_vectors.hh) lends the next projected path to the curve recorder. The notebook keeps the typeset page for the current question and focus. Refit the targets on each draw. |
+| Vapour, lights and fire | A [SpriteBatch](../moppe/game/sprites.hh) borrows the renderer's recorder until draw or scope exit. A second renderer can draw independently. |
+| Motion vectors | [MotionHistory](../moppe/renderer/core/motion_history.hh) holds two samples per active ID. All draws this frame see the same previous sample. A missed frame breaks continuity. |
+| Felling a tree | The queued tile owns [blocks of IDs](../moppe/renderer/world/forest_slots.hh). They move with it on upload. A cut patches a queued row or schedules a removal at the corresponding GPU slot. Retire the GPU block only after the in-flight frames. |
+
+Use a bound from the world or model where one exists. A prepared buffer
+can grow when a new timetable or map demands it. A synchronous callback
+can borrow its captures with `nxt::function_ref`. A suspended process
+needs an owner whose lifetime covers the join. The [December frame
+study](2026-12-18-frame-study.md) gives examples and the allocation probe.
 
 ## Renderer and platform
 
