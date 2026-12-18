@@ -23,6 +23,7 @@ namespace moppe::nhal::world {
     constexpr std::uint32_t cache_atlas_width = 1024;
     constexpr std::uint32_t cache_atlas_height = 2560;
     constexpr std::uint32_t terrain_gi_size = 1024;
+    constexpr int ribbon_rows = 33, ribbon_columns = 53;
 
     plan_extent_t terrain_period (const render::TerrainParams& t) {
       return plan_extent (t.width * t.scale[0] * u::m,
@@ -192,18 +193,22 @@ namespace moppe::nhal::world {
     // Strip index templates per level, whole chunks and patches, with the
     // all-ones restart between rows.
     if (!m_chunk_indices[0]) {
-      auto strips = [&] (int verts, const char* label) {
-        std::vector<std::uint32_t> indices;
-        // Keep shared vertices of consecutive rows close together in
-        // the index stream. A full 129-wide strip evicts the last row
-        // before the next strip can reuse its fine terrain samples.
+      // Build the largest grid first and reuse its scratch storage.
+      // Keep consecutive rows close in the index stream for both
+      // terrain and roads. A full-width strip can evict the previous
+      // row's road search and fine terrain samples before reuse.
+      std::vector<std::uint32_t> indices;
+      auto strips = [&] (int rows, int columns, const char* label) {
         constexpr int width = 16;
-        for (int x0 = 0; x0 + 1 < verts; x0 += width) {
-          const int last = std::min (x0 + width, verts - 1);
-          for (int row = 0; row + 1 < verts; ++row) {
+        const int bands = (columns - 1 + width - 1) / width;
+        indices.clear ();
+        indices.reserve ((rows - 1) * (2 * (columns - 1) + 3 * bands));
+        for (int x0 = 0; x0 + 1 < columns; x0 += width) {
+          const int last = std::min (x0 + width, columns - 1);
+          for (int row = 0; row + 1 < rows; ++row) {
             for (int x = x0; x <= last; ++x) {
-              indices.push_back (std::uint32_t (row * verts + x));
-              indices.push_back (std::uint32_t ((row + 1) * verts + x));
+              indices.push_back (std::uint32_t (row * columns + x));
+              indices.push_back (std::uint32_t ((row + 1) * columns + x));
             }
             indices.push_back (0xffffffffu);
           }
@@ -215,10 +220,12 @@ namespace moppe::nhal::world {
       };
       for (int lod = 0; lod < lod_count; ++lod) {
         std::tie (m_chunk_indices[lod], m_chunk_index_count[lod]) =
-          strips (lod_verts[lod], "terrain chunk strips");
+          strips (lod_verts[lod], lod_verts[lod], "terrain chunk strips");
         std::tie (m_patch_indices[lod], m_patch_index_count[lod]) =
-          strips (patch_verts (lod), "terrain patch strips");
+          strips (patch_verts (lod), patch_verts (lod), "terrain patch strips");
       }
+      std::tie (m_ribbon_indices, m_ribbon_index_count) =
+        strips (ribbon_rows, ribbon_columns, "road ribbon strips");
     }
     m_have = true;
     m_gi_dirty = true;
@@ -942,22 +949,6 @@ namespace moppe::nhal::world {
           2 * std::size_t (bx_count) * std::size_t (bz_count))
       return;
     Device& device = m_frame.device ();
-    constexpr int rows = 33;
-    constexpr int columns = 53;
-    if (!m_ribbon_indices) {
-      std::vector<std::uint32_t> indices;
-      for (int row = 0; row + 1 < rows; ++row) {
-        for (int x = 0; x < columns; ++x) {
-          indices.push_back (std::uint32_t (row * columns + x));
-          indices.push_back (std::uint32_t ((row + 1) * columns + x));
-        }
-        indices.push_back (0xffffffffu);
-      }
-      m_ribbon_indices = device.create_buffer (
-        { .size = indices.size () * 4, .label = "road ribbon strips" },
-        std::as_bytes (std::span (indices)));
-      m_ribbon_index_count = std::uint32_t (indices.size ());
-    }
     const auto& t = m_params;
     const plan_extent_t period = terrain_period (t);
     const meters_t period_x = x_of (period), period_z = z_of (period);
@@ -1050,8 +1041,8 @@ namespace moppe::nhal::world {
     else
       bind_ground (stand, water);
     shaders::road_ribbon::Ribbon ribbon {};
-    ribbon.grid = { float (rows),
-                    float (columns),
+    ribbon.grid = { float (ribbon_rows),
+                    float (ribbon_columns),
                     m_road_setup.half_width + m_road_setup.shoulder,
                     0 };
     device.set_uniforms (2, ribbon);
