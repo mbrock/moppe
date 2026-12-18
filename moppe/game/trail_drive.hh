@@ -166,9 +166,13 @@ namespace moppe::game {
     points_t aim_x {}, aim_y {};
     seconds_t age {}, until_plan {};
     std::optional<speed_t> pace;
+    bool running = false;
+    radians_t last_turn {};
     void press (points_t px, points_t py);
     void release ();
     void update (points_t px, points_t py, bool road, seconds_t dt);
+    radians_t face (radians_t angle, seconds_t dt);
+    void walk (InputFrame& input, meters_t range, radians_t angle, bool fast);
   };
 
   // Translate a moving or fixed target into the same inputs as the rider.

@@ -214,7 +214,9 @@ build, test, and change the code; read this when working on a feature.
   through changes of pace until the hiker reaches the outer margin.
   Scroll for a closer or higher
   view. Hold the left button on the ground and sweep to guide the
-  hiker. Release to walk to the last spot.
+  hiker. Reach farther ahead to run, bring the pointer close to walk,
+  or hold Shift to run along a route. Release the mouse to finish at
+  the last spot.
   Foreground branches part over the hiker. Tab cycles through cameras,
   and L switches between point controls and mouse look. `MOPPE_POINT=0`
   starts with mouse look. Staged walks and rides keep their scripted

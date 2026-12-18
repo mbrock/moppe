@@ -313,6 +313,47 @@ MOPPE_TEST (a_held_road_click_only_changes_its_mind_on_a_real_drag) {
   MOPPE_CHECK (pull.dragging);
 }
 
+MOPPE_TEST (holding_and_sweeping_the_pointer_can_run_then_walk) {
+  game::RidePull pull;
+  const auto stride =
+    [&] (float metres, bool shift = false, bool fast = false) {
+      game::InputFrame input { .run = shift };
+      pull.walk (input, metres * u::m, {}, fast);
+      MOPPE_CHECK (input.drive == 1.f * control_signal[one]);
+      return input.run;
+    };
+  pull.press ({}, {});
+  pull.update ({}, {}, false, .22f * u::s);
+  MOPPE_CHECK (!stride (12));
+  MOPPE_CHECK (stride (2, true));
+  pull.update ({}, {}, false, .15f * u::s);
+  MOPPE_CHECK (stride (8));
+  MOPPE_CHECK (stride (4));
+  MOPPE_CHECK (!stride (2));
+  MOPPE_CHECK (!stride (4));
+  MOPPE_CHECK (stride (8));
+  pull.release ();
+  MOPPE_CHECK (!stride (8));
+  MOPPE_CHECK (stride (8, true));
+  MOPPE_CHECK (stride (8, false, true));
+}
+
+MOPPE_TEST (a_drag_behind_the_hiker_keeps_turning_the_same_way) {
+  game::RidePull pull;
+  pull.press ({}, {});
+  pull.update ({}, {}, false, .4f * u::s);
+  const auto dt = 1.f * u::s / 60.f;
+  MOPPE_CHECK (pull.face (-3.13f * u::rad, dt) < radians_t {});
+  MOPPE_CHECK (pull.face (3.13f * u::rad, dt) < radians_t {});
+  MOPPE_CHECK (pull.face (1.3f * u::rad, dt) > radians_t {});
+  game::InputFrame input;
+  pull.walk (input, 6.f * u::m, .7f * u::rad, false);
+  MOPPE_CHECK (input.drive > control_signal_t {});
+  MOPPE_CHECK (input.drive < 1.f * control_signal[one]);
+  pull.walk (input, 6.f * u::m, 2.f * u::rad, false);
+  MOPPE_CHECK (input.drive == control_signal_t {});
+}
+
 MOPPE_TEST (an_anchor_brakes_without_throwing_the_machine_into_reverse) {
   using namespace game;
   RideSteering steering;

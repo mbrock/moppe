@@ -1720,13 +1720,7 @@ namespace moppe::game {
     const auto angle = gap (goal, here) > .01f * u::m
                          ? -yaw_between (heading, direction_of (toward))
                          : radians_t {};
-    constexpr auto turn_rate = 4.6f * u::rad / u::s;
-    const radians_t limit = turn_rate * dt;
-    const auto turn =
-      p.pull.dragging
-        ? angle * smoothing_alpha (16.f / u::s, dt).numerical_value_in (one)
-        : angle;
-    s.walker ().turn_by (std::clamp (turn, -limit, limit));
+    s.walker ().turn_by (p.pull.face (angle, dt));
     if (ready) {
       // Walk to the bank, then turn in place and aim at the actual pick.
       // An aimed cast shares the ordinary water, hand and tackle checks.
@@ -1794,9 +1788,10 @@ namespace moppe::game {
         if (p.path.empty ())
           p.look_ahead = false;
       }
-    } else if (abs (angle) < .65f * u::rad) {
-      input.drive = 1.f * control_signal[one];
-      input.run = p.fast;
+    } else {
+      if (p.orbiting && p.panning)
+        input.run = false;
+      p.pull.walk (input, gap (here, p.path.front ()), angle, p.fast);
     }
   }
 
@@ -1841,8 +1836,14 @@ namespace moppe::game {
       if (p.search.pending () && p.target &&
           gap (p.target->at, hit->at) < (final ? .15f : 1.65f) * u::m)
         return;
-      p.target = hit;
-      point_route ();
+      // The camera follows the hiker. Sub-stride changes at the end
+      // of a valid path needn't run the entire route search again.
+      // Always pick the exact spot at release.
+      if (final || !p.target || p.path.empty () || p.search.pending () ||
+          gap (p.target->at, hit->at) > .25f * u::m) {
+        p.target = hit;
+        point_route ();
+      }
     }
     // A clear chord is inexpensive. Bound the more involved search
     // around trees, rocks, water and sharp changes of slope.

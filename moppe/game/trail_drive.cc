@@ -618,6 +618,44 @@ namespace moppe::game {
     aim_y += (py - aim_y) * blend;
   }
 
+  radians_t RidePull::face (radians_t angle, seconds_t dt) {
+    constexpr auto rate = 4.6f * u::rad / u::s;
+    const radians_t limit = rate * dt;
+    if (dragging) {
+      // When the hand passes behind the hiker, commit to the turn
+      // instead of alternating between left and right at +/- pi.
+      if (abs (angle) > 2.65f * u::rad &&
+          ((angle < radians_t {}) != (last_turn < radians_t {})) &&
+          last_turn != radians_t {})
+        angle = -angle;
+      angle *= smoothing_alpha (16.f / u::s, dt).numerical_value_in (one);
+    }
+    last_turn = std::clamp (angle, -limit, limit);
+    return last_turn;
+  }
+
+  void RidePull::walk (InputFrame& input,
+                       meters_t range,
+                       radians_t angle,
+                       bool fast) {
+    if (!dragging) {
+      if (abs (angle) < .65f * u::rad) {
+        input.drive = 1.f * control_signal[one];
+        input.run = input.run || fast;
+      }
+      return;
+    }
+    // A long reach asks for a run. Bring the pointer close to walk
+    // again. Keep the two thresholds apart so each stride and camera
+    // adjustment cannot switch the gait back and forth.
+    running = age >= .32f * u::s && range > (running ? 3.f : 5.5f) * u::m;
+    input.run = input.run || fast || running;
+    // Round a bend at a shorter stride. Turn on the spot only when
+    // the cursor is well off to one side or behind us.
+    const float turn = std::abs (radians_value (angle));
+    input.drive = (1.f - smoothstep (.25f, 1.15f, turn)) * control_signal[one];
+  }
+
   std::optional<speed_t> traffic_limit (std::span<const MachineBody> others,
                                         Machine machine,
                                         position_t here,
