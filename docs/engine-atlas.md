@@ -178,6 +178,10 @@ feature masks.
 `FrameView` freezes the camera, lighting, weather, graphics choices, mover
 poses, HUD, overlays, and visibility selected for one frame. Its `at` is the
 play instant. The hulls, swimmer, lens and sea read the same wave clock.
+At one horizontal place a [water column](../moppe/game/water_column.hh)
+samples the bed and sheet. The fleet lends the hulls a sampler for
+that instant. A panel gets the level and velocity in [one
+reading](../moppe/mov/hull_water.hh) for buoyancy and drag.
 Subtract instants or reduce phase before narrowing for the GPU. Use
 `environment.time` for animations that tolerate a single-precision clock.
 
