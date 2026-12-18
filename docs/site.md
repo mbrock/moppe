@@ -121,23 +121,10 @@ for units, timing and headers. For example, `suspension` and `skates` put
 a header before 121 samples, so tick `i` starts at `4 * (i + 1)` for
 `i` from 0 through 120. `mover` instead returns just the requested instant.
 
-Run `make wiki` and serve the reader on port 8080 as above. With ffmpeg
-and [Playwright Firefox](web.md) on `NODE_PATH`, export the same frames
-for phones without WebGPU. Omit `xvfb-run -a` on a desktop with a display.
-
-```sh
-name=afterlight
-out=moppe/site/pages/reels/$name.mp4
-xvfb-run -a node tools/record-wiki.cjs "$name" "$out"
-git add "$out"
-build-web/reader/bin/python moppe/site/pages/build.py
-tools/units-report --check
-```
-
-The recorder steps Firefox at 30 frames per second of reel time, however
-slowly the GPU draws. Scrub through the live page on a narrow viewport,
-play the MP4 and check the comparison against the article. Refresh the
-MP4 whenever the choreography or underlying demo changes.
+Run `make wiki` and serve the reader on port 8080 as above. Scrub through
+the live page on a narrow viewport and compare it with the article. Without
+WebGPU the player links to the article. Commit only the source. Keep any
+local video exports outside the site, for example in `build/`.
 
 ## Drive a demo from C++
 

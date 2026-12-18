@@ -210,9 +210,10 @@ small { display: block; font-size: 16px; color: #58675d; font-weight: normal }
   height: 54px;
   font-size: min(17px, 4.6vw, 2.5svh);
 }
-.screen { position: relative; background: #070b0a }
+.screen { position: relative; background: #070b0a; aspect-ratio: 9/16 }
 .screen p { position: absolute; inset: 40% 10% auto; text-align: center }
-.screen canvas, .screen video { width: 100%; display: block; aspect-ratio: 9/16 }
+.screen p a { display: block; margin-top: 1em; color: var(--sun) }
+.screen canvas { width: 100%; display: block }
 .transport button { padding: 0; text-align: left; width: 4em; height: 100% }
 .transport input { flex: 1; min-width: 0; accent-color: var(--sun); height: 40px }
 .transport output { width: 6em; text-align: right }

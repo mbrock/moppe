@@ -3,6 +3,7 @@
 build/
 build-*
 dist/
+/moppe/site/pages/reels/*.mp4
 traces/
 .DS_Store
 test.tga

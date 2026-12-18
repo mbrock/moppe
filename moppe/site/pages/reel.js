@@ -21,11 +21,13 @@ function fallback(error) {
     return;
   }
   document.querySelector('.transport')?.remove();
-  const video = document.createElement('video');
-  video.src = `${topic}.mp4`;
-  video.controls = video.playsInline = true;
-  video.onerror = () => screen.textContent = 'This reel needs WebGPU or MP4 playback.';
-  screen.replaceChildren(video);
+  const message = screen.querySelector('p');
+  const article = document.createElement('a');
+  article.href = `../wiki/${topic}.html`;
+  article.textContent = `Read ${canvas.getAttribute('aria-label')} →`;
+  message.replaceChildren('This reel needs WebGPU.', article);
+  message.hidden = false;
+  canvas.remove();
 }
 
 // Snapshot the two wiki panels before the browser presents the GPU texture.

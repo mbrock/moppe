@@ -145,11 +145,12 @@ for name in ('site.css', 'site.js', 'demo.js', 'trailer.mp4'):
 reel = (source / 'reel.html').read_text()
 reels = set()
 (out / 'reels').mkdir(exist_ok=True)
+for video in (out / 'reels').glob('*.mp4'):
+    video.unlink()
 for path in files:
-    if path.parent == Path('moppe/site/pages/reels'):
+    if path.parent == Path('moppe/site/pages/reels') and path.suffix == '.js':
         shutil.copy(path, out / 'reels')
-        if path.suffix == '.js':
-            reels.add(path.stem)
+        reels.add(path.stem)
 shutil.copy(source / 'reel.js', out)
 
 groups = defaultdict(list)
