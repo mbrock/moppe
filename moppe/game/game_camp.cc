@@ -75,7 +75,7 @@ namespace moppe {
       ctx.fish_total = st.m_fishing.creel.kept ();
       ctx.wildfire_count = static_cast<int> (m_wildfire.active_count ());
       ctx.wildfire_clusters = static_cast<int> (
-        m_wildfire.active_clusters (m_places.layout.period).size ());
+        m_wildfire.active_cluster_count (m_places.layout.period));
       ctx.camping = st.m_camp.hung || hearth_laid (st.m_camp);
       ctx.multiplayer_online = m_company.link != nullptr;
       ctx.self_jacket = figure::jacket_colour (m_company.outfit);
@@ -136,7 +136,6 @@ namespace moppe {
                .scan = scan_visible () ? &m_scan.current () : nullptr,
                .point_scan = point_view () ? &m_scan : nullptr,
                .pad_pointer = pad_aiming (),
-               .wildfire = &m_wildfire,
                .fire_truck = &logic ().m_equip.fire_truck,
                .harvester = &logic ().m_equip.harvester,
                .rally_car = &logic ().m_equip.rally_car,
@@ -187,8 +186,8 @@ namespace moppe {
         st.m_cloudiness.numerical_value_in (one) * proportion[one];
       ctx.garage_door_open = st.m_garage_door_open > 0.5f * proportion[one];
       ctx.fire_alarm = m_manual_fire_alarm || m_rescue_cutscene.active ();
-      const std::vector<WildfireCluster> fires =
-        m_wildfire.active_clusters (period);
+      WildfireSystem::Survey survey;
+      const auto fires = m_wildfire.active_clusters (period, survey);
       ctx.active_wildfires = static_cast<int> (m_wildfire.active_count ());
       ctx.active_fire_clusters = static_cast<int> (fires.size ());
       ctx.animal_count =

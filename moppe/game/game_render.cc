@@ -133,6 +133,8 @@ namespace moppe {
         m_places.light_barn (frame);
         m_scene_lights.reset (m_places.bus.buses ());
         m_places.light_sauna (frame, logic ().m_sauna, m_scene_lights);
+        frame.fires =
+          m_wildfire.active_clusters (places_period (), m_fire_survey);
         m_wildfire.light_scene (
           frame, frame.environment.time, places_period ());
         if (selected.scene != PlayScene::customizer)

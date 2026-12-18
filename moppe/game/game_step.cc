@@ -510,8 +510,8 @@ namespace moppe::game {
       std::cerr << "moppe: wildfire: forest fire extinguished!\n";
     }
     if (equip_result.new_wildfires > 0) {
-      const int active_fires = static_cast<int> (
-        m_wildfire.active_clusters (places_period ()).size ());
+      const int active_fires =
+        static_cast<int> (m_wildfire.active_cluster_count (places_period ()));
       const std::string alert =
         "Day " + std::to_string (m_wildfire.days_elapsed () + 1) + ": " +
         std::to_string (equip_result.new_wildfires) +

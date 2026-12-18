@@ -72,7 +72,7 @@ namespace moppe::game {
     pane.draw ();
     MOPPE_CHECK (!display.run.texture && display.run.state.additive);
     SpriteBatch empty (display);
-    empty.draw ();
+    empty.draw (0x3200);
     MOPPE_CHECK (display.draws == 3 && display.textures == 1);
   }
 }

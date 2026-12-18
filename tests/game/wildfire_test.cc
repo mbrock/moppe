@@ -679,6 +679,32 @@ MOPPE_TEST (machine_kind_carries_snow_and_capture_camera_data) {
   MOPPE_CHECK (hv.capture_camera.aim_height >= 1.5f * u::m);
 }
 
+MOPPE_TEST (fire_surveys_cover_isolated_trees_and_join_across_the_seam) {
+  WildfireSystem fire;
+  const auto period = plan_extent (40000.0f * u::m, 40000.0f * u::m);
+  const auto add = [&] (position_t root) {
+    const WildfireTreeSnapshot tree { .root = root,
+                                      .intensity = .75f * proportion[one] };
+    fire.merge_remote ({ &tree, 1 }, period);
+  };
+  for (std::size_t i = 0; i < WildfireSystem::max_trees; ++i)
+    add (position (Vec3 (i * 120.0f, 4, 5)));
+  WildfireSystem::Survey first, second;
+  const auto all = fire.active_clusters (period, first);
+  MOPPE_CHECK (all.size () == WildfireSystem::max_trees);
+  fire.clear ();
+  MOPPE_CHECK (fire.active_clusters (period, second).empty ());
+  add (position (Vec3 (39990, 4, 5)));
+  add (position (Vec3 (10, 4, 5)));
+  const auto joined = fire.active_clusters (period, second);
+  MOPPE_CHECK (joined.size () == 1 && joined.front ().burning_trees == 2);
+  MOPPE_CHECK (joined.front ().center == position (Vec3 (40000, 4, 5)));
+  MOPPE_CHECK (joined.front ().anchor_seed == fire.trees ().front ().seed);
+  MOPPE_CHECK (all.front ().burning_trees == 1);
+  fire.clear ();
+  MOPPE_CHECK (fire.active_clusters (period, first).empty ());
+}
+
 MOPPE_TEST (wildfire_waits_for_a_quiet_day_and_never_queues_outbreaks) {
   // Real stands throughout a 2 km valley, so an absence of fires cannot
   // be due to a lack of suitable trees.
@@ -748,7 +774,7 @@ MOPPE_TEST (wildfire_waits_for_a_quiet_day_and_never_queues_outbreaks) {
 
   WildfireSystem fire;
   fire.seed_outbreaks (ground, trunks, spawn, 42u, clock_time (9.0));
-  MOPPE_CHECK (fire.active_clusters (period).size () == 1);
+  MOPPE_CHECK (fire.active_cluster_count (period) == 1);
   MOPPE_CHECK (fire.active_count () == 4);
   MOPPE_CHECK (fire.take_new_outbreaks_notice () == 0);
 
@@ -784,7 +810,7 @@ MOPPE_TEST (wildfire_waits_for_a_quiet_day_and_never_queues_outbreaks) {
     MOPPE_CHECK (system->take_new_outbreaks_notice () == 0);
     MOPPE_CHECK (system->advance_day (clock_time (121.0), ground, trunks) == 1);
     MOPPE_CHECK (system->days_elapsed () == 5);
-    MOPPE_CHECK (system->active_clusters (period).size () == 1);
+    MOPPE_CHECK (system->active_cluster_count (period) == 1);
     MOPPE_CHECK (system->take_new_outbreaks_notice () == 1);
     MOPPE_CHECK (system->take_new_outbreaks_notice () == 0);
   }
@@ -797,7 +823,7 @@ MOPPE_TEST (wildfire_waits_for_a_quiet_day_and_never_queues_outbreaks) {
   MOPPE_CHECK (fire.advance_day (clock_time (720.0), ground, trunks) == 0);
   MOPPE_CHECK (fire.advance_day (clock_time (24.0), ground, trunks) == 0);
   MOPPE_CHECK (fire.days_elapsed () == 30);
-  MOPPE_CHECK (fire.active_clusters (period).size () == 1);
+  MOPPE_CHECK (fire.active_cluster_count (period) == 1);
   MOPPE_CHECK (fire.take_new_outbreaks_notice () == 1);
 
   // Scripted rescues clear the ambient schedule.
@@ -837,7 +863,7 @@ MOPPE_TEST (wildfire_one_crew_can_contain_an_ambient_fire_in_dense_forest) {
   MOPPE_CHECK (fire.active_count () == 5);
   run (180);
   MOPPE_CHECK (fire.active_count () == 12);
-  MOPPE_CHECK (fire.active_clusters (period).size () == 1);
+  MOPPE_CHECK (fire.active_cluster_count (period) == 1);
 
   // Dousing all but the last tree leaves one target, even after a pause.
   for (std::size_t i = 1; i < fire.trees ().size (); ++i)

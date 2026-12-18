@@ -936,11 +936,7 @@ namespace moppe {
                      WildfireSystem::wind_direction (frame.environment.time),
                      frame.lighting.daylight,
                      steam_age (camp, logic ().m_total_time));
-      m_wildfire.draw_flames_and_smoke (r,
-                                        frame.camera.position,
-                                        frame.lighting.daylight,
-                                        frame.environment.time,
-                                        places_period ());
+      m_wildfire.draw_flames_and_smoke (r, frame, places_period ());
       m_company.draw_glows (r, frame, visibility.vehicle_effects);
       if (visibility.star_effects)
         session ().stars ().render (r, frame.environment);

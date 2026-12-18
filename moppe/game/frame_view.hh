@@ -447,6 +447,8 @@ namespace moppe::game {
     bool lens_flare = true;
   };
 
+  struct WildfireCluster;
+
   // The immutable reading consumed by a presentation frame. It has no
   // Renderer or platform type and contains no borrowed mutable actor state.
   struct FrameView {
@@ -456,6 +458,8 @@ namespace moppe::game {
     play_time_t at {};
     FrameCamera camera {};
     FrameLighting lighting {};
+    // The smoke columns, map and waymarks see the same burning stands.
+    std::span<const WildfireCluster> fires {};
     // The existing game-side environment contract, materialized from the
     // final camera matrix so billboards observe camera shake consistently.
     FrameEnv environment {};

@@ -20,6 +20,7 @@
 #include <moppe/game/sauna_model.hh>
 #include <moppe/game/scan.hh>
 #include <moppe/game/trailhead_base.hh>
+#include <moppe/game/wildfire.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -2610,10 +2611,7 @@ namespace moppe::game {
       add_prompt (hud_state, w);
       w.company.add_readings (hud_state, w.session);
       const bool on_moon = w.session.logic ().m_on_moon;
-      const std::vector<WildfireCluster> fires =
-        (!on_moon && w.wildfire)
-          ? w.wildfire->active_clusters (w.ground.period ())
-          : std::vector<WildfireCluster> {};
+      const auto fires = frame.fires;
       if (!on_moon && !local) {
         add_waymarks (hud_state, w, frame, width, height, fires);
         curves.clear ();

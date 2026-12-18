@@ -16,7 +16,6 @@
 #include <moppe/game/programming_terminal.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/surroundings.hh>
-#include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
@@ -61,7 +60,6 @@ namespace moppe::game {
     const Scan* scan = nullptr;
     const Scanner* point_scan = nullptr;
     bool pad_pointer = false;
-    const WildfireSystem* wildfire = nullptr;
     const FireTruckEquip* fire_truck = nullptr;
     const HarvesterEquip* harvester = nullptr;
     const RallyCarEquip* rally_car = nullptr;

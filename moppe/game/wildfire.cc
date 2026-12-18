@@ -146,19 +146,21 @@ namespace moppe::game {
           right = Vec3 (0, 0, 1);
         else
           right = normalized (right);
-        const Vec3 up = normalized (cross (view, right));
-        const Vec3 r_vec = right * meters_value (half_w);
-        const Vec3 u_vec = up * meters_value (half_h);
-        const Vec3 c = position_value (center);
+        const direction_t up =
+          unit_direction (normalized (cross (view, right)));
+        const displacement_t across = along (unit_direction (right), half_w);
+        const displacement_t rise = along (up, half_h);
+        const position_t left_edge = shift (center, -across);
+        const position_t right_edge = shift (center, across);
         dl.color (color, alpha);
         dl.uv (0.0f, 0.0f);
-        dl.vertex (c - r_vec - u_vec);
+        dl.vertex (shift (left_edge, -rise));
         dl.uv (1.0f, 0.0f);
-        dl.vertex (c + r_vec - u_vec);
+        dl.vertex (shift (right_edge, -rise));
         dl.uv (1.0f, 1.0f);
-        dl.vertex (c + r_vec + u_vec);
+        dl.vertex (shift (right_edge, rise));
         dl.uv (0.0f, 1.0f);
-        dl.vertex (c - r_vec + u_vec);
+        dl.vertex (shift (left_edge, rise));
       }
 
       bool dry_forest_spot (const WorldGround& ground, const position_t& at) {
@@ -605,16 +607,23 @@ namespace moppe::game {
     return count;
   }
 
-  std::vector<WildfireCluster>
-  WildfireSystem::active_clusters (const plan_extent_t& period) const {
-    std::vector<WildfireCluster> clusters;
+  std::size_t
+  WildfireSystem::active_cluster_count (const plan_extent_t& period) const {
+    Survey survey;
+    return active_clusters (period, survey).size ();
+  }
+
+  std::span<const WildfireCluster>
+  WildfireSystem::active_clusters (const plan_extent_t& period,
+                                   Survey& survey) const {
+    std::size_t count = 0;
     constexpr meters_t merge_radius = 90.0f * u::m;
     constexpr square_meters_t merge_r2 = merge_radius * merge_radius;
     for (const BurningTree& tree : m_trees) {
       if (tree.intensity <= 0.02f * proportion[one])
         continue;
       bool merged = false;
-      for (WildfireCluster& c : clusters) {
+      for (WildfireCluster& c : std::span (survey).first (count)) {
         const plan_displacement_t d =
           terrain::torus_offset (plan (tree.root), plan (c.center), period);
         if (dot (d, d) < merge_r2) {
@@ -633,15 +642,15 @@ namespace moppe::game {
         }
       }
       if (!merged) {
-        clusters.push_back ({
+        survey.at (count++) = {
           .anchor_seed = tree.seed,
           .center = tree.root,
           .peak_intensity = tree.intensity,
           .burning_trees = 1,
-        });
+        };
       }
     }
-    return clusters;
+    return std::span (survey).first (count);
   }
 
   std::vector<WildfireTreeSnapshot> WildfireSystem::snapshot () const {
@@ -971,37 +980,25 @@ namespace moppe::game {
 
   void
   WildfireSystem::draw_flames_and_smoke (render::Renderer& renderer,
-                                         const position_t& camera,
-                                         proportion_t daylight,
-                                         seconds_t time,
+                                         const FrameView& frame,
                                          const plan_extent_t& period) const {
     using namespace wildfire_parts;
     if (m_trees.empty ())
       return;
+    const position_t& camera = frame.camera.position;
+    const proportion_t daylight = frame.lighting.daylight;
+    const seconds_t time = frame.environment.time;
     const direction_t wind = wind_direction (time);
     const Vec3 wv = direction_value (wind);
 
     static constexpr int flame_texture_key = 0;
-    const render::Texture* disc = soft_disc_texture (renderer);
     const render::Texture* flame_tex =
       renderer.cached_texture (&flame_texture_key, make_flame_texture);
-    static render::DrawList smoke_dl;
-    static render::DrawList flame_dl;
-    smoke_dl.clear ();
-    flame_dl.clear ();
 
-    // --- Pass 1: Dense dark convective smoke plumes & white steam -----------
-    render::DrawState alpha_state;
-    alpha_state.blend = true;
-    alpha_state.depth_write = false;
-    alpha_state.cull = false;
-    smoke_dl.state (alpha_state);
-    smoke_dl.lit (false);
-    smoke_dl.fogged (true);
-    smoke_dl.set_texture (disc);
-    smoke_dl.begin (render::Prim::Quads);
-
-    const std::vector<WildfireCluster> clusters = active_clusters (period);
+    // Dense dark convective smoke plumes and white steam.
+    SpriteBatch smoke (renderer, SpriteBatch::Kind::smoke);
+    auto& smoke_dl = smoke.list ();
+    const auto clusters = frame.fires;
     for (std::size_t ci = 0; ci < clusters.size (); ++ci) {
       const WildfireCluster& c = clusters[ci];
       const position_t origin =
@@ -1171,25 +1168,12 @@ namespace moppe::game {
         }
       }
     }
-    smoke_dl.end ();
-    smoke_dl.set_texture (nullptr);
-    smoke_dl.state (render::DrawState ());
-    if (!smoke_dl.empty ())
-      renderer.draw_list (smoke_dl, 0x3200);
+    smoke.draw (0x3200);
 
-    // --- Pass 2: Sharp organic flame tongues, heat glow, and sparks ---------
-    render::DrawState glow_state;
-    glow_state.blend = true;
-    glow_state.additive = true;
-    glow_state.depth_write = false;
-    glow_state.cull = false;
-    flame_dl.state (glow_state);
-    flame_dl.lit (false);
-    flame_dl.fogged (true);
-
-    // Subtle soft atmospheric fire-glow halo + flying sparks using soft disc.
-    flame_dl.set_texture (disc);
-    flame_dl.begin (render::Prim::Quads);
+    // Heat glow and sparks use the soft disc. The flame tongues
+    // below use their own texture in the same additive pass.
+    SpriteBatch flame (renderer);
+    auto& flame_dl = flame.list ();
     for (const BurningTree& tree : m_trees) {
       if (tree.intensity < 0.03f * proportion[one])
         continue;
@@ -1267,7 +1251,6 @@ namespace moppe::game {
     }
     flame_dl.end ();
 
-    // Multi-tiered crisp licking flame tongues using the flame-tongue texture!
     flame_dl.set_texture (flame_tex);
     flame_dl.begin (render::Prim::Quads);
     for (const BurningTree& tree : m_trees) {
@@ -1358,10 +1341,6 @@ namespace moppe::game {
       }
     }
 
-    flame_dl.end ();
-    flame_dl.set_texture (nullptr);
-    flame_dl.state (render::DrawState ());
-    if (!flame_dl.empty ())
-      renderer.draw_list (flame_dl, 0x3300);
+    flame.draw (0x3300);
   }
 }

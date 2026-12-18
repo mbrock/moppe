@@ -491,6 +491,7 @@ namespace moppe {
       mov::TrunkField m_trunk_field;
       LunarRealm m_lunar_realm;
       WildfireSystem m_wildfire;
+      WildfireSystem::Survey m_fire_survey;
       WaterCannon m_water_cannon;
       FireHose m_fire_hose;
       HeliBucket m_heli_bucket;

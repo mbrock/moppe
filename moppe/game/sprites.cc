@@ -104,7 +104,7 @@ namespace moppe {
     void SpriteBatch::draw (std::uint64_t motion) {
       auto& dl = list ();
       dl.end ();
-      if (!dl.empty () || motion)
+      if (!dl.empty ())
         m_renderer.draw_list (dl, motion);
       m_recorder->busy = false;
       m_recorder = nullptr;

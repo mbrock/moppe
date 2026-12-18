@@ -10,6 +10,7 @@
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -116,9 +117,7 @@ namespace moppe::game {
     // Draws convective smoke plumes, billowing steam, volumetric flames, heat
     // halos, and rising glowing embers.
     void draw_flames_and_smoke (render::Renderer& renderer,
-                                const position_t& camera,
-                                proportion_t daylight,
-                                seconds_t time,
+                                const FrameView& frame,
                                 const plan_extent_t& period) const;
 
     const std::vector<BurningTree>& trees () const noexcept {
@@ -151,10 +150,12 @@ namespace moppe::game {
     // Prevailing wind driving flame lean, ember drift, and fire spread.
     static direction_t wind_direction (seconds_t time);
 
-    // Groups currently burning trees into distinct fire outbreaks for HUD
-    // waymarks and map markers.
-    std::vector<WildfireCluster>
-    active_clusters (const plan_extent_t& period) const;
+    // Even if each tree burns on its own, a survey always fits. Its
+    // span lasts until the caller uses the same storage again.
+    using Survey = std::array<WildfireCluster, max_trees>;
+    std::span<const WildfireCluster>
+    active_clusters (const plan_extent_t& period, Survey& survey) const;
+    std::size_t active_cluster_count (const plan_extent_t& period) const;
 
     // Compact snapshot of every tracked burning or charred tree for
     // multiplayer CRDT gossip.

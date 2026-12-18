@@ -1037,7 +1037,8 @@ namespace moppe {
         else if (k == Key::Up || k == Key::Down)
           search->choice += k == Key::Up ? -1 : 1;
         else if (k == Key::Enter || k == Key::Tab) {
-          const auto fires = m_wildfire.active_clusters (map.period ());
+          WildfireSystem::Survey survey;
+          const auto fires = m_wildfire.active_clusters (map.period (), survey);
           const auto marks = m_heads_up.map_marks (hud_world (), fires);
           if (const auto match = search->find (marks)) {
             const auto target =
