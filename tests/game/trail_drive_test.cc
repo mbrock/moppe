@@ -1256,3 +1256,33 @@ MOPPE_TEST (a_rider_goes_round_a_bank_the_walker_can_scramble_over) {
   }
   MOPPE_CHECK (length (plan (b) - plan (previous)) < .25f * u::m);
 }
+
+MOPPE_TEST (a_tender_leaving_the_garage_clears_the_slab_but_not_its_walls) {
+  using namespace moppe::tests::ride;
+  test::RoadFixture yard ([] (float, float) { return 10.f * u::m; },
+                          64.f * u::m,
+                          128,
+                          meters_t {},
+                          14.f * u::m);
+  const auto ground = yard.ground ();
+  yard.trunks.set_trunks ({}, ground.period ());
+  const mov::SolidBox boxes[] = {
+    { .center = position (Vec3 (32, 9.91f, 27)),
+      .half_extents = spatial_extent_in_metres (Vec3 (3.8f, .15f, 6)),
+      .walkable_floor = true },
+    { .center = position (Vec3 (35.7f, 12, 27)),
+      .half_extents = spatial_extent_in_metres (Vec3 (.1f, 2, 6)) },
+  };
+  yard.trunks.append_boxes (boxes);
+  const auto start = position (Vec3 (32, 10.06f, 32.5f));
+  yard.trunks.focus (start);
+  const auto clear = [&] (float x, float z) {
+    return pointing_detail::clear (ground,
+                                   start,
+                                   ground.on_ground (place (x, z)),
+                                   1.55f * u::m,
+                                   riding_grade (Machine::fire_truck));
+  };
+  MOPPE_CHECK (clear (32, 44));
+  MOPPE_CHECK (!clear (42, 30));
+}

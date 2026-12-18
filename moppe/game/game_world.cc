@@ -1005,7 +1005,9 @@ namespace moppe {
           m_trunk_field,
           m_spawn_position,
           static_cast<std::uint32_t> (recipe ().seed ().value),
-          logic ().m_day_hours);
+          logic ().m_day_hours,
+          FireAccess { m_signs.graph (),
+                       plan (session ().fire_truck ().position ()) });
       }
       stage_demo (
         {

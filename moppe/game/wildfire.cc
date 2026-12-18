@@ -1,5 +1,7 @@
 #include <moppe/game/wildfire.hh>
 
+#include <moppe/game/directions.hh>
+#include <moppe/game/fire_hose.hh>
 #include <moppe/game/sprites.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/render/texture_pixels.hh>
@@ -172,6 +174,35 @@ namespace moppe::game {
         return true;
       }
 
+      // Check the actual cluster pin against the same connected network
+      // used for a player's ride from the garage. Leave hose for the rear
+      // reel, braking, walking around trees and the next few embers.
+      bool within_hose_reach (const FireAccess& access,
+                              const WorldGround& ground,
+                              const WildfireSystem& fire) {
+        WildfireSystem::Survey survey;
+        const auto stands = fire.active_clusters (ground.period (), survey);
+        if (stands.size () != 1)
+          return false;
+        const auto trip = plan_drive (access.graph,
+                                      ground.generated.roads (),
+                                      ground.period (),
+                                      access.garage,
+                                      plan (stands.front ().center),
+                                      {});
+        if (!trip.route || !trip.route->rideable ())
+          return false;
+        const auto stop = ground.on_ground (trip.route->line.points.back ());
+        for (const auto& tree : fire.trees ()) {
+          const auto horizontal = length (terrain::torus_offset (
+            plan (stop), plan (tree.root), ground.period ()));
+          if (hypot (horizontal, y_of (tree.root) - y_of (stop)) >
+              FireHose::max_length - 17.f * u::m)
+            return false;
+        }
+        return true;
+      }
+
       std::uint32_t tree_seed_for (const position_t& root) {
         const Vec3& p = position_value (root);
         const auto ix = static_cast<std::uint32_t> (std::lround (p[0] * 10.0f));
@@ -324,7 +355,8 @@ namespace moppe::game {
   }
 
   bool WildfireSystem::seed_stand (const WorldGround& ground,
-                                   const mov::TrunkField& trunks) {
+                                   const mov::TrunkField& trunks,
+                                   std::optional<FireAccess> access) {
     using namespace wildfire_parts;
     // Keep an incident small enough for a single crew. The limit includes
     // trees already put out, so working the hose really reduces the fire.
@@ -359,26 +391,44 @@ namespace moppe::game {
           lo +
           (hi - lo) *
             hash_share (m_world_seed, lane + 503u).numerical_value_in (one);
-        const plan_position_t p =
-          plan (m_anchor) +
-          plan_displacement (dist * libm::cos (a), dist * libm::sin (a));
+        auto p = plan (m_anchor) +
+                 plan_displacement (dist * libm::cos (a), dist * libm::sin (a));
+        auto radius = search_r;
+        if (access) {
+          // Aim for the edge of the woods beside a motor road. A trail
+          // made for hiking is no use to a laden pump truck.
+          const auto lane = snap_road (access->graph,
+                                       ground.generated.roads (),
+                                       ground.period (),
+                                       p,
+                                       180.f * u::m);
+          if (!lane)
+            continue;
+          const auto offset = p - *lane;
+          const auto range = length (offset);
+          if (range > 24.f * u::m)
+            p = *lane + offset * scalar_value (24.f * u::m / range);
+          radius = std::min (radius, 16.f * u::m);
+        }
         const position_t probe =
           terrain::at_elevation (p, ground.elevation (p));
         if (!dry_forest_spot (ground, probe))
           continue;
-        const auto got =
-          ignite_trunks_only (ground, trunks, probe, search_r, 4);
+        const auto got = ignite_trunks_only (ground, trunks, probe, radius, 4);
         if (!got)
           continue;
         // Prefer a grove on the first pass. An isolated tree will do if
         // there is little dry forest nearby.
-        if (pass == 0 && got < 3) {
+        if ((pass == 0 && got < 3) ||
+            (access && !within_hose_reach (*access, ground, *this))) {
           m_trees.resize (before);
           continue;
         }
+        const auto actual = length (terrain::torus_offset (
+          plan (m_anchor), plan (m_trees[before].root), ground.period ()));
         std::cerr << "moppe: wildfire: day " << m_days_elapsed << " — "
-                  << std::lround (meters_value (dist)) << " m from trailhead ("
-                  << got << " trees)\n";
+                  << std::lround (meters_value (actual))
+                  << " m from trailhead (" << got << " trees)\n";
         return true;
       }
     }
@@ -389,13 +439,16 @@ namespace moppe::game {
                                        const mov::TrunkField& trunks,
                                        const position_t& spawn,
                                        std::uint32_t world_seed,
-                                       clock_time_t day_hours) {
+                                       clock_time_t day_hours,
+                                       std::optional<FireAccess> access) {
     clear ();
     m_anchor = spawn;
     m_world_seed = world_seed;
     m_current_day = wildfire_parts::day_number_of (day_hours);
     m_ambient = true;
-    seed_stand (ground, trunks);
+    // Keep remote incidents possible on unroaded islands and later days.
+    if (!access || !seed_stand (ground, trunks, access))
+      seed_stand (ground, trunks);
   }
 
   std::size_t WildfireSystem::advance_day (clock_time_t day_hours,

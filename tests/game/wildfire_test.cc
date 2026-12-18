@@ -1,6 +1,8 @@
 #include <tests/test.hh>
 
 #include <moppe/game/affordances.hh>
+#include <moppe/game/directions.hh>
+#include <moppe/game/fingerposts.hh>
 #include <moppe/game/fire_hose.hh>
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/game_session.hh>
@@ -14,6 +16,7 @@
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/terrain/world_recipe.hh>
+#include <tests/game/road_fixture.hh>
 #include <tests/recording_renderer.hh>
 
 #include <cmath>
@@ -703,6 +706,68 @@ MOPPE_TEST (fire_surveys_cover_isolated_trees_and_join_across_the_seam) {
   MOPPE_CHECK (all.front ().burning_trees == 1);
   fire.clear ();
   MOPPE_CHECK (fire.active_clusters (period, first).empty ());
+}
+
+MOPPE_TEST (the_first_forest_fire_has_a_hose_stop_reachable_from_the_garage) {
+  terrain::RoadNetwork net;
+  // A road through dry woods, with another, disconnected road nearby.
+  for (int z : { 1000, 1300 }) {
+    auto& road = net.roads.emplace_back ();
+    for (int x = 150; x <= 1850; x += 50) {
+      road.points.push_back (plan_position (x * u::m, z * u::m));
+      road.heights.push_back (terrain::surface_elevation_point (80.f * u::m));
+    }
+  }
+  test::RoadFixture scene ([] (float, float) { return 80.f * u::m; },
+                           2000.f * u::m,
+                           64,
+                           50.f * u::m,
+                           100.f * u::m,
+                           std::move (net));
+  const auto ground = scene.ground ();
+  const auto period = ground.period ();
+  std::vector<mov::Trunk> trees;
+  for (int z = 5; z < 2000; z += 10)
+    for (int x = 5; x < 2000; x += 10)
+      trees.push_back ({
+        .root = position (Vec3 (x, 80.f, z)),
+        .axis = unit_direction (Vec3 (0, 1, 0)),
+        .height = 15.f * u::m,
+        .radius = .24f * u::m,
+        .clear = 3.2f * u::m,
+      });
+  scene.trunks.set_trunks (std::move (trees), period);
+  const auto start = position (Vec3 (1000.f, 80.f, 980.f));
+  PostGraph graph;
+  const auto& roads = ground.generated.roads ();
+  (void)plan_fingerposts (roads, period, nullptr, &graph);
+  WildfireSystem fire;
+  WildfireSystem::Survey report;
+  for (auto seed : { 1u, 42u, 129u, 5420u }) {
+    fire.seed_outbreaks (ground,
+                         scene.trunks,
+                         start,
+                         seed,
+                         clock_time (9.),
+                         FireAccess { graph, plan (start) });
+    const auto clusters = fire.active_clusters (period, report);
+    MOPPE_CHECK (clusters.size () == 1);
+    const auto route = plan_drive (graph,
+                                   roads,
+                                   period,
+                                   plan (start),
+                                   plan (clusters.front ().center),
+                                   "Fire")
+                         .route;
+    MOPPE_CHECK (route && route->rideable ());
+    const auto stop = route->line.points.back ();
+    MOPPE_CHECK (abs (z_of (stop) - 1000.f * u::m) < .1f * u::m);
+    MOPPE_CHECK (route->distance > 120.f * u::m);
+    for (const auto& t : fire.trees ())
+      MOPPE_CHECK (
+        length (terrain::torus_offset (stop, plan (t.root), period)) <
+        FireHose::max_length - 10.f * u::m);
+  }
 }
 
 MOPPE_TEST (wildfire_waits_for_a_quiet_day_and_never_queues_outbreaks) {

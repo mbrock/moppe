@@ -194,10 +194,12 @@ namespace moppe::game {
                 grade_t grade_limit) {
       constexpr auto chord = 1.f * u::m;
       constexpr auto ford = .38f * u::m;
-      const auto low =
-        displacement (meters_t {}, radius + .12f * u::m, meters_t {});
-      const auto high = displacement (
-        meters_t {}, std::max (radius, 1.25f * u::m), meters_t {});
+      // A wide vehicle's upper cap must never dip below its lower one.
+      // Otherwise the survey treats a garage floor lip as a wall on exit.
+      const auto axle = radius + .12f * u::m;
+      const auto low = displacement (meters_t {}, axle, meters_t {});
+      const auto high =
+        displacement (meters_t {}, std::max (axle, 1.25f * u::m), meters_t {});
       const int n = std::max (
         1, int (std::ceil (meters_value (gap (a, b)) / meters_value (chord))));
       const auto from = plan (a);
@@ -1443,6 +1445,25 @@ namespace moppe::game {
              pointing_detail::clear (ground, a, b, radius, limit);
     };
     p.progress = {};
+    // A pin on a road running past the side of the fire station is
+    // often behind the parked tender. Clear the bay in a straight line
+    // before steering round, leaving the full wheelbase and turning arc
+    // outside. Use the same sweeps as a cross-country approach.
+    const auto& bay = m_places.base.garage;
+    if (p.road && p.mode == Doing::driving (Machine::fire_truck) && bay.valid &&
+        m_manual_garage_door.value_or (true) &&
+        pointing_detail::gap (start, bay.bay_spot) < garage_half_depth &&
+        dot (direction_value (session ().subject_heading ()),
+             direction_value (bay.forward)) > .93f) {
+      const auto out =
+        plan_unit_direction (plan (direction_value (bay.forward)));
+      const auto apron = ground.on_ground (
+        plan (bay.at) + along (out, garage_half_depth + 15.f * u::m));
+      if (clear (start, apron) && clear (apron, next)) {
+        p.path = { next, apron };
+        return;
+      }
+    }
     if (!action && !p.road && !p.look_ahead && p.bends.empty () &&
         (foot || p.mode.machine == Machine::bike)) {
       // Rank against the height field. Only contenders need the full

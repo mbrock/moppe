@@ -13,10 +13,18 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
 namespace moppe::game {
+  struct PostGraph;
+
+  struct FireAccess {
+    const PostGraph& graph;
+    plan_position_t garage;
+  };
+
   // One forest tree (or dry brush spot) caught in a woodland fire.
   struct BurningTree {
     position_t root {};
@@ -70,7 +78,8 @@ namespace moppe::game {
                          const mov::TrunkField& trunks,
                          const position_t& spawn,
                          std::uint32_t world_seed,
-                         clock_time_t day_hours = clock_time (9.0));
+                         clock_time_t day_hours = clock_time (9.0),
+                         std::optional<FireAccess> access = {});
 
     // At most one new outbreak, after a whole day without an active fire.
     // Sleeping or advancing the clock never queues missed outbreaks.
@@ -176,7 +185,9 @@ namespace moppe::game {
                                     const position_t& near_at,
                                     meters_t search_radius,
                                     std::size_t count);
-    bool seed_stand (const WorldGround& ground, const mov::TrunkField& trunks);
+    bool seed_stand (const WorldGround& ground,
+                     const mov::TrunkField& trunks,
+                     std::optional<FireAccess> access = {});
     void prune_extinguished (std::size_t slots_needed);
     void check_extinguished (std::size_t previous_total);
 
