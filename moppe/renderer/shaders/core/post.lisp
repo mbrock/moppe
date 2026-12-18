@@ -1,8 +1,8 @@
 ;;; -- temporal resolve and presentation ------------------------------------
 
-;;; As in the NHAL demo: follow the nearest surface's motion back into the
-;;; history, fetch it through a Catmull-Rom filter, clamp it to this frame's
-;;; neighbourhood in YCoCg, and blend.
+;;; Follow the nearest surface back into the history, constrain its colour
+;;; to this frame's neighbourhood in YCoCg, and accumulate jittered samples
+;;; at their actual positions within the output pixel.
 
 (define-shader-function scene-texel (centre dx dy size)
   (uvec2 (clamp (+ centre (vec2 dx dy)) (vec2 0.0 0.0)
@@ -20,44 +20,57 @@
         (+ (swizzle value :x) (swizzle value :z))
         (- (- (swizzle value :x) (swizzle value :y)) (swizzle value :z))))
 
-(define-shader-function motion-tap (motion depth)
-  (vec3 (swizzle motion :x) (swizzle motion :y) (swizzle depth :x)))
-
+;;; A texel carries the motion of the nearest surface touching it. Use a
+;;; cross so a trunk extending into the next texel gets its own velocity,
+;;; without pulling it onto the background at diagonal neighbours. Select
+;;; by reversed depth first and read just the winning motion vector.
 (define-shader-function nearer (a b)
-  (mix a b (step (swizzle a :z) (swizzle b :z))))
+  (if (> (swizzle a :z) (swizzle b :z)) a b))
 
 (define-shader-abstraction nearest-motion (motion depth centre size)
-  (let ((taps (loop for dy in '(-1.0 0.0 1.0)
-                    append (loop for dx in '(-1.0 0.0 1.0)
-                                 collect `(let* ((texel (scene-texel ,centre
-                                                                     ,dx ,dy
-                                                                     ,size)))
-                                            (motion-tap
-                                             (texel-load ,motion texel)
-                                             (texel-load ,depth texel)))))))
-    (reduce (lambda (a b) `(nearer ,a ,b)) taps)))
+  (flet ((tap (x y)
+           `(let* ((at (scene-texel ,centre ,x ,y ,size)))
+              (vec3 (vec2 at) (swizzle (texel-load ,depth at) :x)))))
+    `(let* ((across (nearer ,(tap -1.0 0.0) ,(tap 1.0 0.0)))
+            (along (nearer ,(tap 0.0 -1.0) ,(tap 0.0 1.0)))
+            (front (nearer (nearer across along) ,(tap 0.0 0.0))))
+       (swizzle (texel-load ,motion (uvec2 (swizzle front :xy))) :xy))))
 
-(define-shader-abstraction catmull-rom-taps (texture sampler w0 w12 w3 at0 at12 at3)
-  (flet ((tap (x y wx wy)
-           `(* (swizzle (sample ,texture ,sampler
-                                (vec2 (swizzle ,x :x) (swizzle ,y :y)))
-                        :rgb)
-               (* (swizzle ,wx :x) (swizzle ,wy :y)))))
-    `(/ (+ ,(tap at12 at0 w12 w0) ,(tap at0 at12 w0 w12)
-           ,(tap at12 at12 w12 w12) ,(tap at3 at12 w3 w12)
-           ,(tap at12 at3 w12 w3))
-        (+ (* (swizzle ,w12 :x) (swizzle ,w0 :y))
-           (* (swizzle ,w0 :x) (swizzle ,w12 :y))
-           (* (swizzle ,w12 :x) (swizzle ,w12 :y))
-           (* (swizzle ,w3 :x) (swizzle ,w12 :y))
-           (* (swizzle ,w12 :x) (swizzle ,w3 :y))))))
+;;; Collapse the two positive Catmull-Rom taps on each axis into one
+;;; linear sample. At phase f the two outer weights sum to -k, the middle
+;;; two to 1+k. Apply each axis's correction to the same central sample
+;;; instead of multiplying the two filters. This keeps both one-dimensional
+;;; kernels and their unit sum with five taps. Interpolate the sample count
+;;; with positive weights only, so it cannot ring at a silhouette.
+(define-shader-abstraction reproject (texture sampler position size)
+  (flet ((tap (x y)
+           `(swizzle (sample-level ,texture ,sampler
+                                   (vec2 (swizzle ,x :x) (swizzle ,y :y))
+                                   0.0)
+                     :rgb)))
+    `(let* ((one (vec2 1.0 1.0))
+            (half-pixel (vec2 0.5 0.5))
+            (middle (+ (floor (- ,position half-pixel)) half-pixel))
+            (f (- ,position middle))
+            (k (* 0.5 f (- one f)))
+            (w0 (* k (- f one)))
+            (w3 (* k f -1.0))
+            (at0 (/ (- middle one) ,size))
+            (at3 (/ (+ middle (vec2 2.0 2.0)) ,size))
+            (shift (* (/ k (+ one k)) (- (* f 2.0) one)))
+            (at12 (/ (+ ,position shift) ,size))
+            (inner (sample-level ,texture ,sampler at12 0.0))
+            (centre-weight (+ 1.0 (swizzle k :x) (swizzle k :y))))
+       (vec4 (+ (* (swizzle inner :rgb) centre-weight)
+                (* ,(tap 'at0 'at12) (swizzle w0 :x))
+                (* ,(tap 'at3 'at12) (swizzle w3 :x))
+                (* ,(tap 'at12 'at0) (swizzle w0 :y))
+                (* ,(tap 'at12 'at3) (swizzle w3 :y)))
+             (swizzle inner :w)))))
 
-;;; The history's clamp and the motion it follows belong to the scene texel
-;;; an output pixel falls in, and the resolve draws four output pixels or
-;;; more to each: gathered there, the nine taps of colour, motion, and depth
-;;; were taken four times over.  So the neighbourhood is gathered once a
-;;; scene texel, into two targets: the low and high YCoCg bounds, with the
-;;; nearest surface's motion in their fourth lanes, x and y.
+;;; Gather the nine colour samples and find the nearest motion once per
+;;; scene texel. The resolve shares these bounds across all the output
+;;; pixels in that texel. The two spare lanes carry the motion in UVs.
 (define-shader neighbourhood-fragment
     (:stage :fragment
      :inputs ((ndc :vec2 :location 0)
@@ -87,8 +100,8 @@
                    (+ (+ (* c4 c4) (* c5 c5)) (+ (+ (* c6 c6) (* c7 c7)) (* c8 c8))))
                 0.11111111))
          (sigma (sqrt (max (- m2 (* m1 m1)) (vec3 0.0 0.0 0.0))))
-         (lo (max cmin (- m1 (* sigma 1.25))))
-         (hi (min cmax (+ m1 (* sigma 1.25)))))
+         (lo (max cmin (- m1 (* sigma 1.75))))
+         (hi (min cmax (+ m1 (* sigma 1.75)))))
     (set-output low (vec4 lo (swizzle motion :x)))
     (set-output high (vec4 hi (swizzle motion :y)))))
 
@@ -103,9 +116,16 @@
                       0.0 1.0))
     (set-output ndc corner)))
 
+;;; Across the jitter cycle each scene sample contributes to an output
+;;; pixel according to its distance from the pixel centre. Along each axis
+;;; use a cubed tent. For t in [0, 1/2], the nearest two weights are
+;;; (1-t)^3 and t^3. Their sum q = 1 - 3 t (1-t) both positions one linear
+;;; fetch and tells us how much to trust it. Each tent integrates to 1/2,
+;;; so 4 q.x q.y has unit mean over the pixel.
 (define-shader resolve-fragment
     (:stage :fragment
-     :inputs ((ndc :vec2 :location 0))
+     :inputs ((ndc :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (scene :texture-2d :binding 0)
@@ -114,59 +134,59 @@
                  (history :texture-2d :binding 3)
                  (linear-clamp :sampler :binding 0)))
   (let* ((size (swizzle temporal :xy))
-         (here (ndc-uv (+ ndc (swizzle temporal :zw))))
-         (centre (scene-texel (floor (* here size)) 0.0 0.0 size))
-         (half-tex (/ (vec2 0.5 0.5) size))
-         (fresh-uv (* (clamp here half-tex (- (vec2 1.0 1.0) half-tex))
-                      (swizzle scene-extent :xy)))
-         (fresh (swizzle (sample scene linear-clamp fresh-uv) :rgb))
-         (below (texel-load bounds-low centre))
-         (above (texel-load bounds-high centre))
-         (low (swizzle below :xyz))
-         (high (swizzle above :xyz))
-         ;; temporal-blend y set ignores motion: a renderer probe.
-         (motion (* (vec2 (swizzle below :w) (swizzle above :w))
-                    (- 1.0 (swizzle temporal-blend :y))))
-         (then-uv (+ (ndc-uv ndc) motion))
-         (inside (* (step 0.0 (swizzle then-uv :x))
-                    (step (swizzle then-uv :x) 1.0)
-                    (step 0.0 (swizzle then-uv :y))
-                    (step (swizzle then-uv :y) 1.0)))
+         (half-pixel (vec2 0.5 0.5))
+         (here (* (ndc-uv (+ ndc (swizzle temporal :zw))) size))
+         (point (clamp here half-pixel (- size half-pixel)))
+         (centre (floor point))
+         (below (texel-load bounds-low (uvec2 centre)))
+         (above (texel-load bounds-high (uvec2 centre)))
+         (motion (vec2 (swizzle below :w) (swizzle above :w)))
          (output-size (swizzle temporal-blend :zw))
-         (position (* then-uv output-size))
-         (middle (+ (floor (- position (vec2 0.5 0.5))) (vec2 0.5 0.5)))
-         (f (- position middle))
-         (w0 (* f (+ (vec2 -0.5 -0.5) (* f (- (vec2 1.0 1.0) (* f 0.5))))))
-         (w1 (+ (vec2 1.0 1.0) (* f (* f (+ (vec2 -2.5 -2.5) (* f 1.5))))))
-         (w2 (* f (+ (vec2 0.5 0.5) (* f (- (vec2 2.0 2.0) (* f 1.5))))))
-         (w3 (* f (* f (- (* f 0.5) (vec2 0.5 0.5)))))
-         (w12 (+ w1 w2))
-         (at0 (/ (- middle (vec2 1.0 1.0)) output-size))
-         (at3 (/ (+ middle (vec2 2.0 2.0)) output-size))
-         (at12 (/ (+ middle (/ w2 w12)) output-size))
-         (remembered (ycocg-to-rgb
-                      (clamp (rgb-to-ycocg
-                              (catmull-rom-taps history linear-clamp
-                                                w0 w12 w3 at0 at12 at3))
-                             low high)))
-         (speed (clamp (* (sqrt (dot motion motion)) 36.0) 0.0 1.0))
-         ;; Where nothing moves, a frame's sample at an edge differs from
-         ;; the history by about half the edge's contrast, so the share it
-         ;; is given is how far the picture there steps each frame.  Half
-         ;; the share for a pixel still to within a quarter of one leaves
-         ;; still edges calm; fast motion rejects stale disoccluded history
-         ;; strongly so moving silhouettes and water glints stay crisp.
          (moved (* motion output-size))
-         (fresh-share (if (> (swizzle temporal-blend :x) 0.5)
-                          1.0
-                          (* (swizzle temporal-blend :x)
-                             (mix 0.5 1.0
-                                  (smoothstep 0.05 0.25
-                                              (sqrt (dot moved moved)))))))
-         (weight (max (- 1.0 (* (- 1.0 fresh-share)
-                                (- 1.0 (* speed 0.88))))
-                      (- 1.0 inside))))
-    (set-output color (vec4 (mix remembered fresh weight) 1.0))))
+         (previous (+ (swizzle pixel :xy) moved))
+         (valid (and (< (swizzle temporal-blend :x) 0.5)
+                     (>= (swizzle previous :x) 0.0)
+                     (>= (swizzle previous :y) 0.0)
+                     (<= (swizzle previous :x) (swizzle output-size :x))
+                     (<= (swizzle previous :y) (swizzle output-size :y))))
+         (offset (- point (+ centre half-pixel)))
+         (t-axis (abs offset))
+         (one (vec2 1.0 1.0))
+         (q (- one (* 3.0 t-axis (- one t-axis))))
+         (phase (* 4.0 (swizzle q :x) (swizzle q :y)))
+         ;; At a cut or a newly exposed border, start with the ordinary
+         ;; linear sample. Clamp in the active rectangle before converting
+         ;; to the larger allocation's UVs.
+         (at (if valid (+ centre half-pixel (/ (* offset offset offset) q))
+                       point))
+         (uv (* at (swizzle scene-extent :zw)))
+         (fresh (swizzle (sample-level scene linear-clamp uv 0.0) :rgb))
+         (past (if valid (reproject history linear-clamp previous output-size)
+                         (vec4 0.0 0.0 0.0 0.0)))
+         (clipped (clamp (rgb-to-ycocg (swizzle past :rgb))
+                         (swizzle below :xyz) (swizzle above :xyz)))
+         (remembered (ycocg-to-rgb clipped))
+         ;; Alpha stores the effective sample count. A static edge can
+         ;; average several jitter cycles. Limit its old weight as soon as
+         ;; it moves and stop favouring a particular phase at high speed.
+         (speed (clamp (* (sqrt (dot motion motion)) 36.0) 0.0 1.0))
+         (moving (clamp (* 20.0 (dot moved moved)) 0.0 1.0))
+         (share (mix (mix 0.03 0.08 moving) 1.0 (* speed 0.55)))
+         (limit (- (/ 1.0 share) 1.0))
+         ;; A hardware scaler supplies colour, with no sample count.
+         (samples (if (> (swizzle temporal-blend :y) 0.5)
+                      1.0 (swizzle past :w)))
+         (retained (if valid (clamp samples 0.0 limit) 0.0))
+         (incoming (if valid (mix phase 1.0 (min 1.0 (* speed 1.6))) 1.0))
+         ;; Weight each colour by the reciprocal of 1 + 3Y. Cross-multiply
+         ;; to keep a single bright sample from dominating an HDR edge.
+         (fresh-y (max 0.0 (dot fresh (vec3 0.25 0.5 0.25))))
+         (past-y (max 0.0 (swizzle clipped :x)))
+         (a (* retained (+ 1.0 (* 3.0 fresh-y))))
+         (b (* incoming (+ 1.0 (* 3.0 past-y))))
+         (weight (/ b (+ a b))))
+    (set-output color (vec4 (mix remembered fresh weight)
+                            (+ retained incoming)))))
 
 (define-shader-program resolve
   :vertex resolve-vertex

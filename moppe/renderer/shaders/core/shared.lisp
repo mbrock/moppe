@@ -25,7 +25,7 @@
       (view-up :vec4)              ; up * tan(fov y / 2); w: room opening
       (view-forward :vec4)         ; w: foreground cutaway depth, metres
       (temporal :vec4)             ; scene width, height, jitter x, y (NDC)
-      (temporal-blend :vec4)       ; new frame's weight, 0, output size
+      (temporal-blend :vec4)       ; reset, hardware history, output size
       (scene-extent :vec4)         ; active/cap UV scale xy, inv cap size zw
       (sun-view :mat4)             ; world to the near cascade's clip
       (shadow :vec4)               ; strength, a cascade's texel size, and

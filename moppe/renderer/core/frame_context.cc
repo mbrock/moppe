@@ -347,9 +347,10 @@ namespace moppe::nhal::core {
                        float (m_scene_height),
                        jitter[0] * 2.0f / float (m_scene_width),
                        jitter[1] * 2.0f / float (m_scene_height) };
-    frame.temporal_blend = {
-      m_restart ? 1.0f : 0.1f, 0.0f, float (m_width), float (m_height)
-    };
+    frame.temporal_blend = { m_restart ? 1.0f : 0.0f,
+                             m_last_frame_used_fx ? 1.0f : 0.0f,
+                             float (m_width),
+                             float (m_height) };
     frame.scene_extent = { float (m_scene_width) / float (m_scene_cap_w),
                            float (m_scene_height) / float (m_scene_cap_h),
                            1.0f / float (m_scene_cap_w),
