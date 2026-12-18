@@ -37,7 +37,8 @@ namespace moppe::nhal {
     constexpr NSUInteger max_textures = 32;
     constexpr NSUInteger storage_texture_base = 16;
     constexpr NSUInteger max_samplers = 4;
-    constexpr NSUInteger max_timestamps = 128;
+    constexpr NSUInteger max_timed_passes = 64;
+    constexpr NSUInteger max_timestamps = 2 * max_timed_passes;
 
     constexpr MTLStages render_stages = MTLStageVertex | MTLStageFragment;
     constexpr MTLStages all_stages =
@@ -580,7 +581,6 @@ namespace moppe::nhal {
         [m_commands beginCommandBufferWithAllocator:m_allocators[slot]];
         FrameTiming& timing = m_timing[slot];
         timing.serial = m_serial;
-        timing.labels.clear ();
         timing.count = 0;
         if (timing.heap)
           [timing.heap invalidateCounterRange:NSMakeRange (0, max_timestamps)];
@@ -640,7 +640,7 @@ namespace moppe::nhal {
           width = t.desc.width;
           height = t.desc.height;
         }
-        timestamp_pass (desc.label ? desc.label : "render");
+        begin_pass_timing (desc.label ? desc.label : "render");
         m_encoder = [m_commands renderCommandEncoderWithDescriptor:pass];
         m_bound_pipeline = {};
         if (desc.label)
@@ -659,7 +659,7 @@ namespace moppe::nhal {
 
       void begin_compute_pass (const char* label) override {
         flush_copies ();
-        timestamp_pass (label ? label : "compute");
+        begin_pass_timing (label ? label : "compute");
         m_compute = [m_commands computeCommandEncoder];
         m_bound_pipeline = {};
         if (label)
@@ -684,7 +684,7 @@ namespace moppe::nhal {
         }
         [m_compute endEncoding];
         m_compute = nil;
-        timestamp ();
+        end_pass_timing ();
       }
 
       void copy_to_buffer (Buffer target,
@@ -768,7 +768,7 @@ namespace moppe::nhal {
         m_encoder = nil;
         m_pass_width = 0;
         m_pass_height = 0;
-        timestamp ();
+        end_pass_timing ();
       }
 
       bool supports_temporal_scale () const override {
@@ -982,7 +982,7 @@ namespace moppe::nhal {
       }
 
       std::span<const PassTiming> pass_timings () const override {
-        return m_pass_timings;
+        return std::span (m_pass_timings).first (m_pass_count);
       }
 
       nhal::FrameTiming next_frame_timing () const override {
@@ -1011,23 +1011,26 @@ namespace moppe::nhal {
       struct FrameTiming {
         id<MTL4CounterHeap> heap = nil;
         std::uint64_t serial = 0;
-        std::vector<std::string> labels;
+        std::array<std::string, max_timed_passes> labels;
         NSUInteger count = 0;
         bool resolved = true;
       };
 
-      void timestamp_pass (const char* label) {
+      void begin_pass_timing (const char* label) {
         FrameTiming& timing = m_timing[m_slot];
         if (!timing.heap || timing.count + 2 > max_timestamps)
           return;
-        timing.labels.emplace_back (label);
-        timestamp ();
+        // The caller's label may expire before the GPU completes.
+        // Keep one owned string per counter pair and reuse its capacity.
+        timing.labels[timing.count / 2].assign (label);
+        [m_commands writeTimestampIntoHeap:timing.heap atIndex:timing.count];
+        ++timing.count;
       }
 
-      void timestamp () {
+      void end_pass_timing () {
         FrameTiming& timing = m_timing[m_slot];
-        if (!timing.heap || timing.count >= max_timestamps ||
-            timing.count >= 2 * timing.labels.size ())
+        // An odd count means we reserved both counters at pass start.
+        if (timing.count % 2 == 0)
           return;
         [m_commands writeTimestampIntoHeap:timing.heap atIndex:timing.count];
         ++timing.count;
@@ -1039,6 +1042,10 @@ namespace moppe::nhal {
           if (timing.resolved || timing.serial > completed || timing.count < 2)
             continue;
           timing.resolved = true;
+          // Completion can cover several slots across a ring wrap.
+          // Never replace a newer frame's measurements with older ones.
+          if (timing.serial <= m_timing_serial)
+            continue;
           NSData* data =
             [timing.heap resolveCounterRange:NSMakeRange (0, timing.count)];
           if (!data ||
@@ -1047,16 +1054,17 @@ namespace moppe::nhal {
             continue;
           const auto* ticks =
             static_cast<const MTL4TimestampHeapEntry*> (data.bytes);
-          m_pass_timings.clear ();
-          for (std::size_t i = 0;
-               i + 1 < timing.count && i / 2 < timing.labels.size ();
-               i += 2) {
+          m_timing_serial = timing.serial;
+          m_pass_count = timing.count / 2;
+          for (std::size_t i = 0; i + 1 < timing.count; i += 2) {
             const double ms =
               ticks[i + 1].timestamp >= ticks[i].timestamp
                 ? double (ticks[i + 1].timestamp - ticks[i].timestamp) /
                     m_ticks_per_ms
                 : 0.0;
-            m_pass_timings.push_back ({ timing.labels[i / 2], ms });
+            auto& pass = m_pass_timings[i / 2];
+            pass.label.swap (timing.labels[i / 2]);
+            pass.milliseconds = ms;
           }
         }
       }
@@ -1349,9 +1357,9 @@ namespace moppe::nhal {
               s.motionVectorScaleX = desc.motion_scale_x;
               s.motionVectorScaleY = desc.motion_scale_y;
               s.depthReversed = desc.depth_reversed;
-              timestamp_pass (label);
+              begin_pass_timing (label);
               [s encodeToCommandBuffer:m_commands];
-              timestamp ();
+              end_pass_timing ();
               last = m_serial;
               m_fx_encoded_this_frame = true;
               m_fx_wait_render = true;
@@ -1533,7 +1541,9 @@ namespace moppe::nhal {
       std::function<void (const Capture&)> m_capture_request;
       CaptureRegion m_capture_region {};
       std::array<FrameTiming, frames_in_flight> m_timing;
-      std::vector<PassTiming> m_pass_timings;
+      std::array<PassTiming, max_timed_passes> m_pass_timings;
+      std::size_t m_pass_count = 0;
+      std::uint64_t m_timing_serial = 0;
       double m_ticks_per_ms = 1e6;
       std::vector<PendingCapture> m_captures;
       id<MTL4Compiler> m_compiler = nil;
