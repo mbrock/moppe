@@ -118,6 +118,9 @@ namespace moppe::game::riga::reel {
         action ? Affordance::Verb::visit_riga : Affordance::Verb::get_up;
       if (!offer || offer->refused || offer->verb != verb ||
           (action && offer->activity != *action)) {
+        if (offer && offer->verb == Affordance::Verb::visit_riga)
+          std::cerr << "moppe: received "
+                    << label (state.m_riga, *offer, state.m_total_time) << '\n';
         if (script == "kalna-yard") {
           const auto& k = *s.places.riga.kalna;
           const auto frame = action == RigaAction::slide ? yard::platform (k)

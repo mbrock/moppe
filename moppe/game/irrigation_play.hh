@@ -7,6 +7,7 @@ namespace moppe::game {
   struct InputFrame;
 
   namespace irrigation_play {
+    bool bed_tap (const Affordance&);
     bool offer (Affordances&,
                 const RigaPlay&,
                 const KalnaSite&,

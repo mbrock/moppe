@@ -249,14 +249,51 @@ namespace moppe::game::riga {
       return false;
     if (play.water.gesture)
       return false;
+    const auto gap = [&] (position_t p) {
+      const auto to = terrain::nearest_image (p, feet, period) - feet;
+      return (to - displacement (Vec3 (0, .72f, 0))).magnitude ();
+    };
+    const auto crop = [&] (unsigned i) {
+      const auto& plot = play.beds[i];
+      return visit (plot.ripe >= full ? A::harvest
+                    : plot.watered    ? A::growing
+                                      : A::water,
+                    Button::use,
+                    i);
+    };
     if (sites.kalna && !logic.m_fire_hose &&
         (play.water.carrying () ||
          sites.kalna->plot.local (feet, period).magnitude () < 75.f * u::m ||
          (play.water.hose == irrigation::Place::ground &&
           (terrain::nearest_image (play.water.grip.at, feet, period) - feet)
               .magnitude () < 2.f * u::m)) &&
-        irrigation_play::offer (list, play, *sites.kalna, feet, period))
+        irrigation_play::offer (list, play, *sites.kalna, feet, period)) {
+      // The first tap stands between both boxes. With empty hands,
+      // prefer the nearer rim over its handle. Keep the tap in the list
+      // so an explicit click on it still works. A hose keeps priority.
+      if (!play.water.carrying () && irrigation_play::bed_tap (list.front ())) {
+        const auto& k = *sites.kalna;
+        auto nearest = gap (k.water.taps[0].handle);
+        std::optional<unsigned> chosen;
+        for (unsigned i = 0; i < play.beds.size (); ++i) {
+          const auto bed = tomato_bed (k, i);
+          if (gap (bed.at) >= 1.56f * u::m)
+            continue;
+          auto q = bed.local (feet, period);
+          auto edge = bed.world (displacement (
+            std::clamp (x_of (q), -tomato_half_width, tomato_half_width),
+            {},
+            std::clamp (z_of (q), -tomato_half_depth, tomato_half_depth)));
+          if (auto d = gap (edge); d < nearest) {
+            nearest = d;
+            chosen = i;
+          }
+        }
+        if (chosen)
+          list.prefer (crop (*chosen));
+      }
       return true;
+    }
     // At the edge of two plots give the nearer plant priority. Distances
     // are to the surface or controls, never to the site's abstract centre.
     auto best = 100.f * u::m;
@@ -268,10 +305,6 @@ namespace moppe::game::riga {
           chosen = action;
         }
       };
-    const auto gap = [&] (position_t p) {
-      const auto to = terrain::nearest_image (p, feet, period) - feet;
-      return (to - displacement (Vec3 (0, .72f, 0))).magnitude ();
-    };
     const auto bed = [&] (const RigaFrame& posts, bool kalna) {
       const auto local = posts.local (feet, period);
       if (abs (y_of (local)) > .85f * u::m || local.magnitude () > 3.25f * u::m)
@@ -362,15 +395,9 @@ namespace moppe::game::riga {
           consider (visit (A::lift), meters_t {}, 1.f * u::m);
       }
       for (unsigned i = 0; i < play.beds.size (); ++i) {
-        const auto& plot = play.beds[i];
         if (gap (i ? k.second_bed.at : k.beds.at) > 2.2f * u::m)
           continue;
-        const auto activity = plot.ripe >= full ? A::harvest
-                              : plot.watered    ? A::growing
-                                                : A::water;
-        consider (visit (activity, Button::use, i),
-                  gap (tomato_bed (k, i).at),
-                  1.56f * u::m);
+        consider (crop (i), gap (tomato_bed (k, i).at), 1.56f * u::m);
       }
     }
     if (chosen)

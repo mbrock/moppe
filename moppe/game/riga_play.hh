@@ -98,6 +98,8 @@ namespace moppe::game {
     inline constexpr seconds_t beat = .5f * u::s;
 
     HammockSite hammock (const RigaFrame& posts, bool kalna);
+    inline constexpr auto tomato_half_width = .585f * u::m;
+    inline constexpr auto tomato_half_depth = .39f * u::m;
     RigaFrame tomato_bed (const KalnaSite& plot, std::size_t i);
     proportion_t pit_burn (const RigaPlay& play, play_time_t now);
 

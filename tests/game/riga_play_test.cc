@@ -259,6 +259,24 @@ namespace moppe::test {
     MOPPE_CHECK (!v.play.playing);
   }
 
+  MOPPE_TEST (riga_bed_and_tap_can_both_be_used_at_the_front_box) {
+    RigaVisit v;
+    const auto& k = v.plumb ();
+    const auto& post = k.water.taps[0];
+    v.stand (post.base, Vec3 (0, 0, .786f));
+    const auto use = v.offered ();
+    MOPPE_CHECK (use && irrigation_play::bed_tap (*use));
+    v.stand (riga::tomato_bed (k, 0), Vec3 (0, -.49f, 1.08f));
+    MOPPE_CHECK (v.offered () && v.offered ()->activity == RigaAction::water);
+    auto nearby = affordances (v.session, v.surface, &v.around);
+    MOPPE_CHECK (nearby.matching (*use).has_value ());
+    v.play.water.hose = irrigation::Place::hand;
+    MOPPE_CHECK (v.offered () &&
+                 v.offered ()->activity == RigaAction::irrigate);
+    MOPPE_CHECK (v.offered (Button::mount) &&
+                 irrigation_play::bed_tap (*v.offered (Button::mount)));
+  }
+
   MOPPE_TEST (riga_kalna_tomatoes_ripen_while_the_gardener_naps) {
     RigaVisit v;
     const auto& k = *v.sites.kalna;
@@ -1055,6 +1073,7 @@ namespace moppe::test {
                       40.f * u::m);
     for (std::string_view script : { "fukusima-play", "kalna-play" }) {
       RigaVisit v;
+      v.plumb ();
       WorldPlaces places;
       places.riga = v.sites;
       MushroomPatch mushrooms;

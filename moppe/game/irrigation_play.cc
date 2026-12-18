@@ -69,8 +69,16 @@ namespace moppe::game::irrigation_play {
     bool
     in_soil (const RigaFrame& bed, plan_position_t at, plan_extent_t period) {
       const auto q = bed.local (at_height (at, y_of (bed.at)), period);
-      return abs (x_of (q)) < .585f * m && abs (z_of (q)) < .39f * m;
+      return abs (x_of (q)) < riga::tomato_half_width &&
+             abs (z_of (q)) < riga::tomato_half_depth;
     }
+  }
+
+  bool bed_tap (const Affordance& a) {
+    if (a.activity != RigaAction::irrigate || a.object == trigger)
+      return false;
+    const auto c = decode (a.object);
+    return c.tap == 0 && (c.action == A::tap_on || c.action == A::tap_off);
   }
 
   bool offer (Affordances& list,
