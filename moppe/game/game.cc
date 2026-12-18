@@ -157,8 +157,8 @@ namespace moppe {
       move_pointer (x, y, dx, dy);
     }
 
-    void MoppeGame::move_pointer (points_t x, points_t y,
-                                  points_t dx, points_t dy) {
+    void
+    MoppeGame::move_pointer (points_t x, points_t y, points_t dx, points_t dy) {
       m_point.mouse_time = m_point.age;
       if (m_point.orbiting && m_point.panning && dx == points_t {} &&
           dy == points_t {}) {
@@ -928,8 +928,8 @@ namespace moppe {
           return;
         }
         if (k == Key::R || k == Key::T) {
-          pointer_scroll (p.x, p.y, (k == Key::T ? 1.f : -1.f) *
-                                      wheel_travel[one]);
+          pointer_scroll (
+            p.x, p.y, (k == Key::T ? 1.f : -1.f) * wheel_travel[one]);
           return;
         }
         if (k == Key::Tab || k == Key::Space) {

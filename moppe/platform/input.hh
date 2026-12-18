@@ -65,10 +65,9 @@ namespace moppe::platform {
 
     Game& m_game;
     static constexpr Key gamepad_keys[] = {
-      Key::E,     Key::Restart, Key::Mount, Key::Tab,   Key::Left,
-      Key::Right, Key::Up,      Key::Down,  Key::Space, Key::R,
-      Key::T,     Key::Shift,   Key::B,     Key::Cheat, Key::Escape,
-      Key::L
+      Key::E,  Key::Restart, Key::Mount,  Key::Tab, Key::Left, Key::Right,
+      Key::Up, Key::Down,    Key::Space,  Key::R,   Key::T,    Key::Shift,
+      Key::B,  Key::Cheat,   Key::Escape, Key::L
     };
     bool m_buttons[std::size (gamepad_keys)] {};
   };

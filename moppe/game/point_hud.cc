@@ -331,9 +331,15 @@ namespace moppe::game {
                            points_value (y),
                            points_value (lens.cx) + width * .5f,
                            points_value (y),
-                           15.f, shadow, .8f);
-          ui.hud.draw_shaded (ui.text, lens.cx, y + 5.f * u::pt,
-                              label, style, render::TextAlign::Center);
+                           15.f,
+                           shadow,
+                           .8f);
+          ui.hud.draw_shaded (ui.text,
+                              lens.cx,
+                              y + 5.f * u::pt,
+                              label,
+                              style,
+                              render::TextAlign::Center);
         }
       }
     }

@@ -609,8 +609,8 @@ MOPPE_TEST (remote_pad_replays_view_selection_and_both_sticks) {
   remote.poll (host_time (.21));
   MOPPE_CHECK (!remote.controls ());
   const decltype (game.edges) expected {
-    { Key::L, true },    { Key::E, true },  { Key::Restart, true },
-    { Key::L, false },   { Key::E, false }, { Key::Restart, false }
+    { Key::L, true },  { Key::E, true },  { Key::Restart, true },
+    { Key::L, false }, { Key::E, false }, { Key::Restart, false }
   };
   MOPPE_CHECK (game.edges == expected);
 }

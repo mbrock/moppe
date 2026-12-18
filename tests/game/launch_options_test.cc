@@ -213,8 +213,8 @@ MOPPE_TEST (deck_preserves_scene_detail_and_paces_live_play) {
   MOPPE_CHECK (deck.graphics.undergrowth && deck.graphics.terrain_shadows);
   MOPPE_CHECK (!deck.graphics.motion_blur && !deck.graphics.depth_of_field);
 
-  const auto high = parsed (
-    { "--graphics-quality", "deck", "--graphics-quality", "high" });
+  const auto high =
+    parsed ({ "--graphics-quality", "deck", "--graphics-quality", "high" });
   MOPPE_CHECK (high.config.frame_limit == 0.f * u::Hz);
   MOPPE_CHECK (high.graphics.target_frame_rate == 60.f * u::Hz);
   MOPPE_CHECK (high.graphics.vegetation_detail == 1.f * scale_factor[one]);
