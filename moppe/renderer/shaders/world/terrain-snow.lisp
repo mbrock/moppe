@@ -243,3 +243,12 @@
                           0.265)))
     (vec4 (* snow-sky-tint snow-bounce)
           (+ (* snow-sun-gain lambert direct) powder-sheen berm-lift))))
+
+;;; Both terrain rings spend most of the ride on bare ground. At zero
+;;; cover the powder tint is white and the direct gain is exactly 0.95.
+(define-shader-abstraction ground-snow-light
+    (cover packed press shaded sun to-eye lambert direct overcast)
+  `(only-where (> ,cover 0.0)
+       (vec4 1.0 1.0 1.0 (* 0.95 ,lambert ,direct))
+     (snow-light ,cover ,packed ,press ,shaded ,sun ,to-eye
+                 ,lambert ,direct ,overcast)))

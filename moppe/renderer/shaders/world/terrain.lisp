@@ -3324,11 +3324,8 @@
           (mirror-rise (- (* 2.0 (max (dot shaded to-eye) 0.0)
                              (swizzle shaded :y))
                           (swizzle to-eye :y)))
-          (response
-            (only-where (> snow-share 0.0)
-                (vec4 1.0 1.0 1.0 (* 0.95 lambert-base direct))
-              (snow-light snow-share packed press shaded sun to-eye
-                          lambert-base direct overcast)))
+          (response (ground-snow-light snow-share packed press shaded sun
+                                       to-eye lambert-base direct overcast))
           (surface-ao (* rock-ao micro-ao (swizzle snow-data :w)))
           (indirect (* (world-sky-indirect (swizzle ambient :xyz)
                                            (swizzle sun-diffuse :xyz) sun
@@ -3836,11 +3833,8 @@
          (mirror-rise (- (* 2.0 (max (dot shaded to-eye) 0.0)
                             (swizzle shaded :y))
                          (swizzle to-eye :y)))
-         (response
-           (only-where (> snow-share 0.0)
-               (vec4 1.0 1.0 1.0 (* 0.95 lambert-base direct))
-             (snow-light snow-share 0.0 0.0 shaded sun to-eye
-                         lambert-base direct overcast)))
+         (response (ground-snow-light snow-share 0.0 0.0 shaded sun
+                                      to-eye lambert-base direct overcast))
          (indirect (* (world-sky-indirect (swizzle ambient :xyz)
                                           (swizzle sun-diffuse :xyz) sun
                                           (swizzle sky-sun :xyz) overcast shaded
