@@ -138,6 +138,105 @@ it for adaptive comparisons. A controller can change step several times
 between readings in `scene_sizes`. The timing arithmetic can
 be checked on any platform with `python3 tools/metal_scene_test.py`.
 
+#### December 18, 2026 · road and terrain on the M5
+
+The ride above at a fixed 0.45 drew **1152×694 into 2560×1542**. The
+HUD, lighting, foliage, lens effects and temporal reconstruction stayed
+on. Use the same seed, cache and power source for both runs. The Mac
+was on AC power for this series. The earlier portable TAA measurements
+below were on battery.
+
+```sh
+run=$(mktemp -d /tmp/moppe-road.XXXXXX)
+measure_road_ride() {
+  name=$1
+  shift
+  tools/record-slot tools/metal-scene ride "$run/$name" \
+    --window-size 1280x832 --render-scale .45 --resolve shader "$@"
+}
+measure_road_ride video --frames 3600
+measure_road_ride game --frames 3600 --realtime
+measure_road_ride raw --capture
+tools/record-slot tools/metal-profile --compiler \
+  "$run/raw/frame.gputrace" > "$run/shaders.json"
+```
+
+**Compiler results.** Two full game captures, 103 entries each. The
+road and terrain programs in the captures match the ones used for the
+timed rides. All four programs kept the same texture read counts. The
+corresponding vertex stages had zero spill bytes in both captures.
+
+| Fragment | Instructions | Temp registers | Spilled bytes | Texture reads |
+| --- | ---: | ---: | ---: | ---: |
+| Road ribbon | 14,373 → 12,961 | 126 → 122 | 96 → 0 | 76 |
+| Near terrain | 7,730 → 7,590 | 126 → 115 | 48 → 0 | 67 |
+| Far terrain | 2,989 → 3,004 | 86 → 80 | 0 → 0 | 25 |
+| Terrain material bake | 10,489 → 10,283 | 126 → 126 | 384 → 16 | 60 |
+
+The shaders read sky, horizon and bounce light just before shading. This
+keeps those values out of the registers needed for road paint, rock
+and snow. A bridge deck and its live paint now share the same asphalt
+evaluation. Both terrain rings use the same ledge and powder rules.
+Short rays in clear air keep their distance fog and skip the three
+height integrals when both sources of mist are zero. The separate
+cache fill finishes the asphalt gradients before reading the ground
+layers. This stage accounted for under 0.5% of shader samples in each
+capture. Moving footpath shading to the other side of the built-road
+branch kept the 16-byte spill. The original path blend stays in place.
+
+**Paired GPU costs.** A temporary build alternated pipeline states
+on adjacent frames, reversing the order regularly. With the normal
+scene encoder and all changed shaders including the material bake, the
+timed passes summed to 15.86 ms before and 15.61 ms after on average
+across 229 complete pairs. The median paired saving was 0.246 ms.
+One concurrent log write interrupted the first run. Only pairs with
+complete per-pass readings after warmup were used.
+A second run recorded 232 complete pairs and measured 16.04 ms before
+and 15.66 ms after. Its median paired saving was 0.342 ms.
+
+A separate run split the terrain into its own encoder. The first
+change alone, delaying lighting and shortening material lifetimes,
+took it from 2.216 to 2.186 ms. Starting with that revision, another
+experiment rotated five variants in 299 groups. Sharing the asphalt
+and skipping inactive work saved a further 0.085 ms on the terrain
+encoder and 0.202 ms on the sum of timed passes. These are 10% trimmed
+means of within-group differences. The bake stayed fixed for those
+groups. Splitting encoders changes visibility and tile traffic.
+
+**Presentation.** Each row measures 3,600 consecutive presented
+intervals. The GPU column sums the timed passes. Both revisions used
+the same upstream game code.
+
+| Revision | Resolve | Clock | FPS | Gaps >20 ms | p99 | GPU |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| `b372d6da` | Portable | Video | 57.17 | 178 | 33.33 ms | 15.99 ms |
+| `ddbf5e73` | Portable | Video | 59.95 | 3 | 16.67 ms | 14.27 ms |
+| `ddbf5e73` | Portable | Game | 58.97 | 63 | 33.33 ms | 14.99 ms |
+| `ddbf5e73` | MetalFX | Video | 56.99 | 190 | 33.33 ms | 16.77 ms |
+
+An earlier run of the same original build reached 59.93 FPS. In the
+repeat above, 146 of its 178 long intervals fell in one ten-second
+stretch. On the optimized build with a simultaneous browser build,
+the portable path measured 57.14 FPS on the video clock and 58.30 on
+the game clock. The spread between runs is larger than the paired
+shader saving. Use these rides to judge cadence on this machine.
+Use the paired samples to estimate the change in shader cost.
+
+The optimized game-clock ride still missed 63 refreshes. Three
+120-frame blocks accounted for 56 of them. The host logged 63 waits
+over 21 ms acquiring drawables during the measurement. That identifies
+where the host waited. It cannot separate GPU work from display pacing.
+
+**Image checks.** Fifteen pairs of pinned views included low asphalt,
+gravel, wheel tracks, the verge, rain, morning fog, snow and the live
+terrain fallback. For these stills the HUD and depth of field were off.
+Eight scenes also had a second original run to estimate variation.
+Out of 3,947,520 pixels, 40 on the birch road changed by more than
+eight levels in any 8-bit colour channel, versus 37 between originals.
+On the verge the counts were 423 and 443, and on the snow close-up
+both were two. Wind and weather make comparisons of independent
+captures sensitive to timing.
+
 #### December 18, 2026 · portable temporal reconstruction on the M5
 
 The 80 km ride uses the same land, HUD, lighting and vegetation settings
