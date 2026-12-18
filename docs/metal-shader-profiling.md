@@ -118,6 +118,85 @@ it for adaptive comparisons. A controller can change step several times
 between the five readings in `scene_sizes`. The timing arithmetic can
 be checked on any platform with `python3 tools/metal_scene_test.py`.
 
+#### December 18, 2026 · fixed scene sizes and adaptive play
+
+On the Apple M5, 2× density made the 1280×832 point window a
+**2560×1542 drawable** after macOS fitted it to the display. The forest
+ride at 45% on each axis rendered a **1152×694 scene**. That gives the
+temporal resolve nearly 800,000 input pixels, 71% more than 880×530.
+The HUD and final image kept the full drawable.
+
+```sh
+run=$(mktemp -d /tmp/moppe-m5.XXXXXX)
+tools/record-slot tools/metal-scene ride "$run/fixed" \
+  --window-size 1280x832 --render-scale .45 --resolve shader
+tools/record-slot tools/metal-scene ride "$run/play" \
+  --window-size 1280x832 --adaptive
+```
+
+The control used the renderer at `d70f640b` with the same submission
+logging as the changed build. Both used RelWithDebInfo, Metal 4, AC
+power, the same land cache and the unsplit scene. The two builds were
+saved before integrating the separate hearth and firelight changes at
+`44878584`. This isolates the renderer work through `3f130658`. Each
+row pools two 600-frame runs in control, changed, changed, control
+order. FPS is total submissions divided by elapsed time. The pass
+column is the mean of the sums of GPU timers. The display period is
+16.67 ms and the controller aims for 15 ms of GPU work.
+
+| Mode | Build | Scene pixels, mean | FPS | Gaps over 20 ms | Pass sum, ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fixed 1152×694 | Before | 799,488 | 47.94 | 302/1200 | 20.56 |
+| Fixed 1152×694 | After | 799,488 | 57.05 | 62/1200 | 16.96 |
+| Adaptive | Before | 466,400 | 58.16 | 38/1200 | 16.37 |
+| Adaptive | After | 543,023 | 59.03 | 20/1200 | 14.69 |
+
+At the fixed size the main scene fell from 13.95 to 10.41 ms. The two
+changed runs reached 56.33 and 57.79 FPS. Their p95 gaps were 33.28 and
+17.33 ms. The tail crosses a display refresh when roughly one frame
+in twenty is late, so the count of long gaps matters alongside the p95.
+The route still misses 60 at this size.
+
+On the display clock the control spent all 1,200 frames at 880×530.
+The new build spent 841 above that size, up to 1080×650, averaging
+16.4% more input pixels. All four measured adaptive intervals used the
+shader resolve after warmup. In other launches the same Mac kept
+MetalFX near the minimum input size. The controller can spend some
+of the savings on reconstruction. GPU clock and workload changes
+also affect the result. Leave automatic resolution enabled for play.
+
+##### Where the work went
+
+* On the first stretch of road, a diagnostic counted indexed mesh runs
+  above 10,000 indices. The average fell from 90 to 11 per frame,
+  roughly 4.47 million to 691,000 indices. Distant parked vehicles and
+  repeated waterfall meshes accounted for much of the difference.
+  Culling uses the NHAL depth interval and the **output** pixel grid.
+  Wind-animated meshes keep their existing treatment.
+* The map projection of the view rejected six of 26 nearby road
+  sections and 30 of 5,214 water instances in one sample. The road
+  grid also reuses vertices in narrow strips. The depth pyramid now
+  covers the entire jittered, projected crown before hiding a tree.
+* Individual trees yield to the distant stand earlier. Grass blades
+  flatten their extra rows before the index list shortens and transfer
+  coverage to the sward. Fern tips still determine the outer limit of
+  the tile search. This changes mid-distance foliage. In fixed
+  1280×771 scene checks at frame 481, 14,809 of 3,947,520 camp pixels
+  and 14,337 flight pixels changed by more than eight levels in any
+  8-bit RGB channel. The moving ride is less repeatable at the pixel
+  level because the bike can enter the road at a slightly different pose.
+* The frame controller can recover a step after four steady windows
+  with enough headroom to cover its extra pixels. The quiet band,
+  minimum input, target and pressure fallback remain in place.
+  Metal reuses 64 pass slots per frame in flight, matching the 128
+  timestamps. A late counter read cannot overwrite a newer sample.
+
+The one-frame Xcode replays identified road shading, sward and depth
+of field as the largest remaining fragment costs in this view. The
+captures differed by a few metres and the changed replay reported
+an inconsistent performance state. Use the paired live runs above
+for throughput comparisons.
+
 #### December 17, 2026 forest ride
 
 Apple M5 on AC power, RelWithDebInfo, Metal 4. The control was the game
