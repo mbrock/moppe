@@ -37,6 +37,7 @@ int main (int argc, char** argv) {
   options.world_size.reset ();
 #else
   options.point_controls = true;
+  options.config.remember_window = true;
 #endif
 #ifdef MOPPE_PHONE_WORLD
   options.world.resolution = 2048;

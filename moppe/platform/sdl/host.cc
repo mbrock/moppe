@@ -11,6 +11,7 @@
 #include <moppe/platform/sdl/cursor.hh>
 #include <moppe/platform/sdl/sdl.hh>
 #include <moppe/platform/sdl/window_size.hh>
+#include <moppe/platform/sdl/window_state.hh>
 #include <moppe/profile.hh>
 #include <moppe/renderer/nhal_renderer.hh>
 
@@ -273,6 +274,49 @@ namespace {
     }
   };
 
+#ifndef __EMSCRIPTEN__
+  // Standard desktop fullscreen shortcuts: F11, Alt/Option+Enter, and
+  // Ctrl+Cmd+F on macOS.
+  bool is_fullscreen_toggle (const SDL_KeyboardEvent& key) {
+    const bool ctrl = (key.mod & SDL_KMOD_CTRL) != 0;
+    const bool alt = (key.mod & SDL_KMOD_ALT) != 0;
+    const bool gui = (key.mod & SDL_KMOD_GUI) != 0;
+    if (key.scancode == SDL_SCANCODE_F11 && !ctrl && !alt && !gui)
+      return true;
+    if (alt && !ctrl && !gui &&
+        (key.scancode == SDL_SCANCODE_RETURN ||
+         key.scancode == SDL_SCANCODE_KP_ENTER))
+      return true;
+#ifdef __APPLE__
+    if (gui && ctrl && !alt &&
+        (key.key == SDLK_F || key.scancode == SDL_SCANCODE_F))
+      return true;
+#endif
+    return false;
+  }
+
+  bool visible_on_any_display (int x, int y, int width, int height) {
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays (&count);
+    if (!displays || count <= 0) {
+      SDL_free (displays);
+      return true;
+    }
+    const SDL_Rect window { x, y, width, height };
+    bool intersects = false;
+    for (int i = 0; i < count; ++i) {
+      SDL_Rect bounds {};
+      if (SDL_GetDisplayUsableBounds (displays[i], &bounds) &&
+          SDL_HasRectIntersection (&window, &bounds)) {
+        intersects = true;
+        break;
+      }
+    }
+    SDL_free (displays);
+    return intersects;
+  }
+#endif
+
 }
 
 #ifdef __EMSCRIPTEN__
@@ -356,13 +400,32 @@ namespace moppe::platform {
                                     SDL_GetError ());
         m_automated = config.capture_frames || !config.activate;
         m_mouse = SDL_HasMouse ();
+#ifndef __EMSCRIPTEN__
+        m_window_state_path = cache_path ("window.txt");
+        std::optional<sdl::WindowState> saved_window;
+        if (config.remember_window && !m_automated)
+          saved_window = sdl::load_window_state (m_window_state_path);
+        m_window_state = sdl::resolve_window_state (config, saved_window);
+        if (m_window_state.x && m_window_state.y &&
+            !visible_on_any_display (*m_window_state.x,
+                                     *m_window_state.y,
+                                     m_window_state.width,
+                                     m_window_state.height)) {
+          m_window_state.x.reset ();
+          m_window_state.y.reset ();
+        }
+        m_remember_window =
+          config.remember_window && !m_automated && !config.explicit_size;
+#else
+        m_window_state = sdl::resolve_window_state (config, std::nullopt);
+#endif
         // Automated runs leave the active app in front.
         if (!config.activate)
           SDL_SetHint (SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
         SDL_WindowFlags flags = SDL_WindowFlags (sdl::window_flags ()) |
                                 SDL_WINDOW_RESIZABLE |
                                 SDL_WINDOW_HIGH_PIXEL_DENSITY;
-        if (config.fullscreen)
+        if (m_window_state.fullscreen)
           flags |= SDL_WINDOW_FULLSCREEN;
 #ifdef __APPLE__
         // A visible window is constrained to the usable desktop. Keep the
@@ -375,14 +438,28 @@ namespace moppe::platform {
             flags |= SDL_WINDOW_HIDDEN;
         }
 #endif
-        m_window = SDL_CreateWindow (
-          config.title.empty () ? "Moppe" : config.title.c_str (),
-          config.width,
-          config.height,
-          flags);
+        const SDL_PropertiesID props = SDL_CreateProperties ();
+        SDL_SetStringProperty (props,
+                               SDL_PROP_WINDOW_CREATE_TITLE_STRING,
+                               config.title.empty () ? "Moppe"
+                                                     : config.title.c_str ());
+        SDL_SetNumberProperty (
+          props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, m_window_state.width);
+        SDL_SetNumberProperty (
+          props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, m_window_state.height);
+        if (m_window_state.x && m_window_state.y) {
+          SDL_SetNumberProperty (
+            props, SDL_PROP_WINDOW_CREATE_X_NUMBER, *m_window_state.x);
+          SDL_SetNumberProperty (
+            props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, *m_window_state.y);
+        }
+        SDL_SetNumberProperty (
+          props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, flags);
+        m_window = SDL_CreateWindowWithProperties (props);
+        SDL_DestroyProperties (props);
         if (!m_window)
-          throw std::runtime_error (std::string ("SDL_CreateWindow: ") +
-                                    SDL_GetError ());
+          throw std::runtime_error (
+            std::string ("SDL_CreateWindowWithProperties: ") + SDL_GetError ());
         active_window = m_window;
 
         if (const char* most = moppe::environment ("MOPPE_PIXELDENSITY"))
@@ -456,6 +533,8 @@ namespace moppe::platform {
       }
 
       ~Host () {
+        if (m_window_state_dirty)
+          persist_window_state ();
         hide_system_cursor (false);
         if (m_device) {
           try {
@@ -605,6 +684,45 @@ namespace moppe::platform {
         return size;
       }
 
+      void capture_windowed_bounds () {
+        if (!m_window || (SDL_GetWindowFlags (m_window) &
+                          (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MINIMIZED)) != 0)
+          return;
+        int w = 0, h = 0, x = 0, y = 0;
+        if (SDL_GetWindowSize (m_window, &w, &h) && w >= 64 && h >= 64) {
+          m_window_state.width = w;
+          m_window_state.height = h;
+        }
+        if (SDL_GetWindowPosition (m_window, &x, &y)) {
+          m_window_state.x = x;
+          m_window_state.y = y;
+        }
+      }
+
+      void persist_window_state () {
+#ifndef __EMSCRIPTEN__
+        if (!m_remember_window || m_automated || m_window_state_path.empty ())
+          return;
+        if (sdl::save_window_state (m_window_state_path, m_window_state))
+          m_window_state_dirty = false;
+#endif
+      }
+
+      void toggle_fullscreen () {
+#ifndef __EMSCRIPTEN__
+        if (!m_window)
+          return;
+        const bool fullscreen =
+          (SDL_GetWindowFlags (m_window) & SDL_WINDOW_FULLSCREEN) != 0;
+        if (!fullscreen)
+          capture_windowed_bounds ();
+        if (SDL_SetWindowFullscreen (m_window, !fullscreen)) {
+          m_window_state.fullscreen = !fullscreen;
+          persist_window_state ();
+        }
+#endif
+      }
+
       void resize_window () {
         // Read a consistent pair. Queued pixel and point size events can
         // describe different intermediate steps of a single display move.
@@ -713,6 +831,10 @@ namespace moppe::platform {
         case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
           display_changed ();
           break;
+        case SDL_EVENT_WINDOW_MOVED:
+          capture_windowed_bounds ();
+          m_window_state_dirty = true;
+          break;
         case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
           display_changed ();
           [[fallthrough]];
@@ -720,9 +842,18 @@ namespace moppe::platform {
         case SDL_EVENT_WINDOW_RESIZED:
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
           resize_window ();
+          if (event.type == SDL_EVENT_WINDOW_RESIZED) {
+            capture_windowed_bounds ();
+            m_window_state_dirty = true;
+          }
           break;
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+          m_window_state.fullscreen =
+            event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
+          if (!m_window_state.fullscreen)
+            capture_windowed_bounds ();
+          persist_window_state ();
           size_view ();
           m_game.resize (m_renderer->width_pts (), m_renderer->height_pts ());
           break;
@@ -756,6 +887,13 @@ namespace moppe::platform {
             text_input_active && event.key.scancode == SDL_SCANCODE_BACKSPACE;
           if (down && event.key.repeat && !backspace_repeat)
             break;
+#ifndef __EMSCRIPTEN__
+          if (!m_automated && is_fullscreen_toggle (event.key)) {
+            if (down)
+              toggle_fullscreen ();
+            break;
+          }
+#endif
           const Key k = map_key (event.key);
           if (k == Key::Unknown)
             break;
@@ -871,6 +1009,10 @@ namespace moppe::platform {
       std::optional<CursorPosition> m_staged;
       bool m_automated = false, m_mouse = false, m_hidden = false;
       bool m_background_video = false;
+      bool m_remember_window = false;
+      bool m_window_state_dirty = false;
+      sdl::WindowState m_window_state {};
+      std::string m_window_state_path;
       using Clock = std::chrono::steady_clock;
       Clock::duration m_frame_period {};
       Clock::time_point m_deadline {};

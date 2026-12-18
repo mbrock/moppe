@@ -81,7 +81,15 @@ namespace moppe {
       std::string title;
       int width = 1280; // ignored when fullscreen
       int height = 800;
+      std::optional<int> x;
+      std::optional<int> y;
       bool fullscreen = false;
+      // Explicit command-line overrides so saved window preferences do not
+      // replace --fullscreen, --windowed, or --window-size.
+      bool explicit_fullscreen = false;
+      bool explicit_size = false;
+      // Restore and persist the desktop window's mode, size, and position.
+      bool remember_window = false;
       // An automated run: screenshots, captures, and benchmarks.
       bool capture_frames = false;
       frequency_t frame_limit = 0.f * u::Hz;

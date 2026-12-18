@@ -124,6 +124,7 @@ namespace moppe::game {
         "Present in a fullscreen Space (the default).",
         [] (LaunchOptions& options, const char* const*, std::string&) {
           options.config.fullscreen = true;
+          options.config.explicit_fullscreen = true;
           return true;
         } },
       { "--windowed",
@@ -133,6 +134,7 @@ namespace moppe::game {
         "Present in a resizable window.",
         [] (LaunchOptions& options, const char* const*, std::string&) {
           options.config.fullscreen = false;
+          options.config.explicit_fullscreen = true;
           return true;
         } },
       { "--graphics-quality",
@@ -241,6 +243,8 @@ namespace moppe::game {
           options.config.width = width;
           options.config.height = height;
           options.config.fullscreen = false;
+          options.config.explicit_fullscreen = true;
+          options.config.explicit_size = true;
           return true;
         } },
       // Profiling a large window should not pull focus away from whatever

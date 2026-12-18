@@ -2,6 +2,7 @@
 #include <moppe/game/land.hh>
 #include <moppe/game/launch_options.hh>
 #include <moppe/game/seed_memory.hh>
+#include <moppe/platform/sdl/window_state.hh>
 
 #include <tests/test.hh>
 
@@ -296,4 +297,52 @@ MOPPE_TEST (launch_recipe_carries_the_resolved_seed_and_profile) {
   MOPPE_CHECK (recipe.generation_profile () == options.generation_profile);
   MOPPE_CHECK (recipe.resolution () == options.world.resolution);
   MOPPE_CHECK (extent_value (recipe.extent ())[0] == 10000.0f);
+}
+
+MOPPE_TEST (window_state_round_trips_and_respects_cli_overrides) {
+  using moppe::platform::sdl::format_window_state;
+  using moppe::platform::sdl::parse_window_state;
+  using moppe::platform::sdl::resolve_window_state;
+  using moppe::platform::sdl::WindowState;
+
+  const WindowState saved {
+    .fullscreen = false,
+    .width = 1332,
+    .height = 1000,
+    .x = 628,
+    .y = 80,
+  };
+  const auto reparsed = parse_window_state (format_window_state (saved));
+  MOPPE_CHECK (reparsed && *reparsed == saved);
+  MOPPE_CHECK (!parse_window_state (""));
+  MOPPE_CHECK (!parse_window_state ("x 10\ny 20\n"));
+
+  // Normal desktop launch restores saved mode, size, and position.
+  game::LaunchOptions normal = parsed ({});
+  normal.config.remember_window = true;
+  MOPPE_CHECK (resolve_window_state (normal.config, saved) == saved);
+
+  // Explicit --fullscreen overrides saved mode while keeping saved bounds.
+  game::LaunchOptions forced_full = parsed ({ "--fullscreen" });
+  forced_full.config.remember_window = true;
+  const WindowState full_resolved =
+    resolve_window_state (forced_full.config, saved);
+  MOPPE_CHECK (full_resolved.fullscreen);
+  MOPPE_CHECK (full_resolved.width == 1332 && full_resolved.height == 1000);
+  MOPPE_CHECK (full_resolved.x == 628 && full_resolved.y == 80);
+
+  // Explicit --window-size overrides saved bounds and mode.
+  game::LaunchOptions sized = parsed ({ "--window-size", "960x540" });
+  sized.config.remember_window = true;
+  const WindowState sized_resolved = resolve_window_state (sized.config, saved);
+  MOPPE_CHECK (!sized_resolved.fullscreen);
+  MOPPE_CHECK (sized_resolved.width == 960 && sized_resolved.height == 540);
+  MOPPE_CHECK (!sized_resolved.x && !sized_resolved.y);
+
+  // Captures never apply saved preferences.
+  game::LaunchOptions capture = parsed ({ "--screenshot", "/tmp/shot.png" });
+  capture.config.remember_window = false;
+  const WindowState cap_resolved = resolve_window_state (capture.config, saved);
+  MOPPE_CHECK (!cap_resolved.fullscreen);
+  MOPPE_CHECK (cap_resolved.width == 1280 && cap_resolved.height == 800);
 }
