@@ -527,7 +527,10 @@ namespace moppe::terrain {
           if (lattice.mire[b] > impassable_mire)
             return unreachable;
           const auto steep = pitch / (0.06f * grade[one]);
-          cost = run * (1.0f + steep * steep);
+          const auto excess =
+            std::max (grade_t {}, pitch - RoadFormation {}.maximum_grade);
+          const auto work = excess / (.035f * grade[one]);
+          cost = run * (1.0f + steep * steep + work * work);
           // Shallow water and rivers are crossed cleanly on short bridges,
           // never followed lengthwise down a channel or lake edge.
           if (lattice.water[b] == Lattice::Shallow)
@@ -537,10 +540,17 @@ namespace moppe::terrain {
             run * (1.5f * lattice.forest[b] + 6.0f * lattice.mire[b] +
                    1.0f * lattice.wetness[b] + per_earthwork * earthwork));
         } else {
-          if (lattice.water[b] != Lattice::Dry || pitch > 0.5f * grade[one])
+          const auto& trail = tier_spec (WayTier::Trail);
+          if (lattice.water[b] != Lattice::Dry || pitch > trail.maximum_grade)
             return unreachable;
-          const auto steep = pitch / (0.2f * grade[one]);
-          cost = run * (1.0f + steep * steep);
+          const auto steep = pitch / trail.designed_grade;
+          const auto hillside =
+            .5f * (lattice.steepness[a] + lattice.steepness[b]);
+          const auto half =
+            .5f * hillside.numerical_value_in (one) * grade[one];
+          const auto fall = std::max (grade_t {}, pitch - half) /
+                            std::max (trail.designed_grade, 2.f * half);
+          cost = run * (1.0f + steep * steep + 8.f * fall * fall);
           cost += quantity_cast<isq::length> (run * 1.5f * lattice.river[b]);
           cost +=
             meters_t (run * (0.4f * lattice.forest[b] + 2.0f * lattice.mire[b] +

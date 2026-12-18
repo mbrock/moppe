@@ -136,6 +136,10 @@ namespace moppe::terrain {
     // to legacy Road/Footpath rules.
     WayTier tier = WayTier::Count;
 
+    // Signed rise toward the left at each benched trail station. Empty on
+    // cart roads and informal treads laid after the earthworks.
+    std::vector<grade_t> outslope;
+
     friend bool operator== (const Road&, const Road&) = default;
   };
 
@@ -204,7 +208,7 @@ namespace moppe::terrain {
     // How deep the deck and its stringers stand under the tread: the
     // ground under a span is kept at least this far below it.
     meters_t deck_depth = 0.6f * u::m;
-    // A footpath's worn width; footpaths are not built, only trodden.
+    // Half the tread of a path without an explicit tier.
     meters_t footpath_half_width = 0.8f * u::m;
   };
 
@@ -293,6 +297,8 @@ namespace moppe::terrain {
     // The survey station and grade still belong to the selected road.
     SurfaceElevation centre {};
     grade_t grade {};
+    bool benched = false;
+    SurfaceElevation bench_height {};
     // Winning segment in RoadSurface. Keep the identity as well as the
     // tangent so a driver can choose one road through a crossing.
     std::uint32_t segment = 0;
@@ -324,8 +330,7 @@ namespace moppe::terrain {
   // lays them); it blends back into the height field over `blend` past
   // the shoulder. Over a bridge's span it
   // is the deck, out to the kerbs, and beyond them the field below.
-  // Footpaths are worn into the ground's colour, not built, and leave its
-  // height alone. The turning places at the roads' ends are part of it.
+  // A trail has its own outsloped bench. Only late paths lack a profile.
   //
   // The tread's height is continuous round a bend: how far along a segment
   // a point lies is measured between the mitres it shares with its
@@ -481,6 +486,7 @@ namespace moppe::terrain {
     // bits instead carry its surface (0 path, 1 gravel, 2 paved, 3 track).
     // Low bits are zero or an offset to a list of junctions (count, five words
     // each) after the bucket entries. See fit_aprons and road-apron.
+    // Paths use this word for two packed outslopes, or zero if ungraded.
     static constexpr std::size_t rows_per_segment = 3;
     static constexpr std::size_t words_per_segment = 3;
 

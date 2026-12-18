@@ -92,10 +92,10 @@
     "Renderer & render glue": {
       "share": 92.1,
       "files": 110,
-      "typed": 4414,
-      "raw_float": 256,
+      "typed": 4410,
+      "raw_float": 254,
       "raw_vector": 125,
-      "escapes": 2290
+      "escapes": 2289
     },
     "Rivers, water & sediment": {
       "share": 98.8,
@@ -108,10 +108,10 @@
     "Roads & trails": {
       "share": 94.8,
       "files": 15,
-      "typed": 2182,
+      "typed": 2199,
       "raw_float": 103,
       "raw_vector": 17,
-      "escapes": 473
+      "escapes": 474
     },
     "Terrain & world generation": {
       "share": 93.9,

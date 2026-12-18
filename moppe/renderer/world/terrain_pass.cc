@@ -1035,7 +1035,9 @@ namespace moppe::nhal::world {
             continue;
           m_ribbon_seen[s] = stamp;
           const auto kind = unsigned (m_road_segments[stride * s + 1][3]);
-          if (kind == 0 || kind == 3 || kind == 4)
+          const auto profile = 2 * bx_count * bz_count + 3 * s + 2;
+          if (kind == 0 || kind == 3 || kind == 4 ||
+              ((kind == 1 || kind == 5) && m_road_buckets[profile]))
             add (s, reach, kind);
         }
       }

@@ -161,7 +161,8 @@ namespace moppe::mov {
       // On a large world that can lift it metres above the source field.
       // Seat the same road section on the triangle under the wheels.
       const meters_t edge_of_tread = road.half_width + road.shoulder;
-      if (road.found && road.kind == terrain::Road::Kind::Road &&
+      if (road.found &&
+          (road.kind == terrain::Road::Kind::Road || road.benched) &&
           abs (road.across) > edge_of_tread) {
         const auto bank =
           read_triangle (surface, at, fine, the_roads, {}, cache).height;
@@ -196,7 +197,8 @@ namespace moppe::mov {
                                            meters_t cell) {
       terrain::RoadSurface::DeckClearance deck;
       const auto road = roads.nearest (at, &deck);
-      if (!road.found || road.kind != terrain::Road::Kind::Road)
+      if (!road.found ||
+          (road.kind != terrain::Road::Kind::Road && !road.benched))
         return field;
       const meters_t half = road.half_width;
       const meters_t tread = half + road.shoulder;
@@ -224,6 +226,8 @@ namespace moppe::mov {
                              ? meters_t {}
                              : std::min (1.f * u::m, .12f * cell) *
                                  hold (half - .3f * u::m, half + .7f * cell);
+      if (road.benched)
+        return field + (road.bench_height - cut - field) * weight;
       const meters_t sink =
         weight *
         (cut + .05f * u::m * hold (half - 1.f * u::m, half - .4f * u::m));
@@ -317,7 +321,7 @@ namespace moppe::mov {
       const auto road = roads->nearest (at);
       if (road.found &&
           (road.bridge ||
-           (road.kind == terrain::Road::Kind::Road &&
+           ((road.kind == terrain::Road::Kind::Road || road.benched) &&
             abs (road.across) <= road.half_width + road.shoulder))) {
         const auto ribbon =
           roads->section (road, terrain::surface_elevation_point (height));

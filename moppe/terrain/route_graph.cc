@@ -74,7 +74,7 @@ namespace moppe::terrain {
           .half_width = 0.85f * u::m,
           .shoulder = 0.25f * u::m,
           .designed_grade = 0.10f * grade[one],
-          .maximum_grade = 0.18f * grade[one],
+          .maximum_grade = 0.15f * grade[one],
           .min_turn_radius = 4.0f * u::m,
           .persistence = 0.42f * proportion[one],
           .bridge_area = 600000.0f * u::m * u::m },
@@ -82,8 +82,8 @@ namespace moppe::terrain {
           .name = "faint_path",
           .half_width = 0.45f * u::m,
           .shoulder = 0.15f * u::m,
-          .designed_grade = 0.15f * grade[one],
-          .maximum_grade = 0.35f * grade[one],
+          .designed_grade = 0.10f * grade[one],
+          .maximum_grade = 0.15f * grade[one],
           .min_turn_radius = 1.5f * u::m,
           .persistence = 0.15f * proportion[one],
           .bridge_area = 1.0e9f * u::m * u::m },
@@ -216,19 +216,6 @@ namespace moppe::terrain {
         { 1, -2 },
         { 1, -1 },
         { 2, -1 },
-      } };
-
-      // 8 compass directions in clockwise order for heading-aware mountain
-      // walker search (Hague & Gilks directional persistence).
-      constexpr std::array<std::array<int, 2>, 8> k_dirs8 { {
-        { 1, 0 },
-        { 1, 1 },
-        { 0, 1 },
-        { -1, 1 },
-        { -1, 0 },
-        { -1, -1 },
-        { 0, -1 },
-        { 1, -1 },
       } };
 
       struct MacroLattice {
@@ -815,8 +802,12 @@ namespace moppe::terrain {
           return k_unreachable;
         const auto g = quantity_cast<grade> (rise / run);
         constexpr grade_t reference = 0.055f * grade[one];
-        const auto steep = static_cast<float> (g / reference);
-        meters_t cost = run * (1.0f + steep * steep);
+        const auto steep = g / reference;
+        // Price the vertical work beyond the normal grade separately.
+        // Give a pair of longer traverses a chance against a direct cut.
+        const auto excess = std::max (grade_t {}, g - work.maximum_grade);
+        const auto work_ratio = excess / (.035f * grade[one]);
+        meters_t cost = run * (1.0f + steep * steep + work_ratio * work_ratio);
         // A knight move must clear the two cells it passes between.
         const int ax = lat.x_of_node (a), ay = lat.y_of_node (a);
         const int dx = lat.delta (ax, lat.x_of_node (b), lat.width);
@@ -1214,7 +1205,19 @@ namespace moppe::terrain {
               const bool built = !reuse.empty () && (reuse[u] & (1U << k));
               const auto cost =
                 built ? 0.5f * lat.distance (u, v) : survey.cost (u, v, k);
-              const auto ng = g + cost + survey.bends.cost[heading][k];
+              auto turn = survey.bends.cost[heading][k];
+              // A low-speed switchback needs room and a dry landing. Keep
+              // the radius veto, but don't charge highway speeds on a spur.
+              if (!built && heading < 16 && !survey.bends.tight[heading][k] &&
+                  lat.dry (u) && lat.convexity[u] > meters_t {} &&
+                  lat.steepness[u] > .12f * terrain_slope[one]) {
+                const auto change = std::abs (int (heading) - int (k));
+                if (change >= 5 && change <= 11)
+                  turn = std::min (
+                    turn,
+                    6.f * tier_spec (WayTier::CountryRoad).min_turn_radius);
+              }
+              const auto ng = g + cost + turn;
               if (ng < labels[next].cost) {
                 labels[next] = { ng, id };
                 open.push ({ ng, ng, next });
@@ -1381,20 +1384,19 @@ namespace moppe::terrain {
       };
 
       struct MountainWalkerParams {
-        grade_t designed_grade = 0.10f * grade[one];
-        grade_t max_grade = 0.24f * grade[one];
+        grade_t designed_grade = tier_spec (WayTier::Trail).designed_grade;
+        grade_t max_grade = tier_spec (WayTier::Trail).maximum_grade;
         // Hague & Gilks directional persistence weight (higher = longer clean
         // switchback legs before reversing direction).
         proportion_t persistence = 0.45f * proportion[one];
         // California State Parks Half-Rule & Water's Veto penalty strength.
-        scale_factor_t half_rule_weight = 2.6f * scale_factor[one];
+        scale_factor_t half_rule_weight = 8.f * scale_factor[one];
         proportion_t trail_reuse = 0.36f * proportion[one];
         proportion_t road_reuse = 0.55f * proportion[one];
-        bool allow_steep_shortcut = false;
       };
 
-      // Heading-aware 8-direction mountain walker A*. State = node * 9 +
-      // heading (heading 8 = start / unoriented).
+      // A diagonal still climbs at 71% of an axis-aligned hillside's
+      // grade. A knight move can actually hold the half rule (45%).
       std::pair<std::vector<std::size_t>, meters_t>
       route_mountain_trail (const TrailGrid& grid,
                             std::size_t start,
@@ -1402,17 +1404,18 @@ namespace moppe::terrain {
                             const MountainWalkerParams& params,
                             meters_t max_cost_budget) {
         const std::size_t N = grid.size ();
-        constexpr std::size_t H = 9;
+        constexpr int directions = k_steps16.size ();
+        constexpr std::size_t H = directions + 1;
         const int w = grid.width;
         const int h = grid.height;
         const int gx = grid.x_of (goal);
         const int gy = grid.y_of (goal);
 
-        std::array<meters_t, 8> dir_run {};
-        std::array<plan_direction_t, 8> dir_unit {};
-        for (int d = 0; d < 8; ++d) {
+        std::array<meters_t, directions> dir_run {};
+        std::array<plan_direction_t, directions> dir_unit {};
+        for (int d = 0; d < directions; ++d) {
           const plan_displacement_t step_d = plan_displacement (
-            k_dirs8[d][0] * grid.sx, k_dirs8[d][1] * grid.sz);
+            k_steps16[d][0] * grid.sx, k_steps16[d][1] * grid.sz);
           dir_run[d] = hypot (step_d);
           dir_unit[d] = plan_unit_direction (plan_value (step_d) /
                                              meters_value (dir_run[d]));
@@ -1446,7 +1449,8 @@ namespace moppe::terrain {
         QuadHeap<Entry> open;
         open.data.reserve (std::min<std::size_t> (N * 2, 32768));
 
-        const std::uint32_t s0 = static_cast<std::uint32_t> (start * H + 8);
+        const std::uint32_t s0 =
+          static_cast<std::uint32_t> (start * H + directions);
         best_g[s0] = 0.0f * u::m;
         parent[s0] = s0;
         open.push (
@@ -1474,14 +1478,22 @@ namespace moppe::terrain {
           const SurfaceElevation hu = grid.elevation[u];
           const meters_t conv_u = grid.convexity[u];
 
-          for (int d = 0; d < 8; ++d) {
-            const int nx = ux + k_dirs8[d][0];
-            const int ny = uy + k_dirs8[d][1];
+          for (int d = 0; d < directions; ++d) {
+            const auto [dx, dy] = k_steps16[d];
+            const int nx = ux + dx;
+            const int ny = uy + dy;
             if (!grid.valid (nx, ny))
               continue;
             const std::size_t v = grid.node (nx, ny);
             if (grid.water[v] != MacroLattice::Dry)
               continue;
+            if (d % 2) {
+              const auto a = grid.node (ux + dx / 2, uy + dy / 2);
+              const auto b = grid.node (nx - dx / 2, ny - dy / 2);
+              if (grid.water[a] || grid.water[b] || grid.wear[a] >= 3 ||
+                  grid.wear[b] >= 3)
+                continue;
+            }
             const meters_t run = dir_run[d];
             const grade_t grade_v =
               quantity_cast<grade> (rise_m (hu, grid.elevation[v]) / run);
@@ -1497,9 +1509,8 @@ namespace moppe::terrain {
             // California State Parks Half-Rule & Water's Veto:
             // penalize alignments running straight down steep fall lines,
             // especially where contributing area concentrates runoff.
-            const slope_t ss = grid.sideslope[v];
-            if (!params.allow_steep_shortcut &&
-                ss > 0.10f * terrain_slope[one]) {
+            const slope_t ss = .5f * (grid.sideslope[u] + grid.sideslope[v]);
+            if (ss > 0.03f * terrain_slope[one]) {
               const grade_t half_cap =
                 (0.50f * ss.numerical_value_in (one)) * grade[one];
               if (grade_v > half_cap) {
@@ -1552,12 +1563,12 @@ namespace moppe::terrain {
             // spurs (conv_u > 0) is cheaper than turning inside wet gullies
             // (conv_u < 0), matching real trail-engineering switchback rules.
             meters_t turn_pen = 0.0f * u::m;
-            if (prev_dir < 8 && prev_dir != d) {
+            if (prev_dir < directions && prev_dir != d) {
               int diff = std::abs (d - prev_dir);
-              if (diff > 4)
-                diff = 8 - diff;
+              if (diff > directions / 2)
+                diff = directions - diff;
               // Disallow immediate 180-degree hairpins back to same cell.
-              if (diff == 4)
+              if (diff == directions / 2)
                 continue;
               const scale_factor_t spur_bonus =
                 (conv_u > 0.15f * u::m    ? 0.65f
@@ -1565,7 +1576,7 @@ namespace moppe::terrain {
                                           : 1.0f) *
                 scale_factor[one];
               const proportion_t turn_mag =
-                (static_cast<float> (diff) / 3.0f) * proportion[one];
+                (static_cast<float> (diff) / 6.0f) * proportion[one];
               const auto tm = turn_mag.numerical_value_in (one);
               turn_pen =
                 run * (params.persistence.numerical_value_in (one) * 1.85f *
@@ -3805,12 +3816,15 @@ namespace moppe::terrain {
           // joins their centreline rather than the old grid point.
           struct Contact {
             std::size_t way;
+            std::size_t station;
             plan_position_t at;
             meters_t distance;
           };
           std::unordered_map<std::size_t, Contact> contacts;
           const auto remember = [&] (std::size_t wi) {
-            for (const auto point : graph.ways[wi].points) {
+            const auto& line = graph.ways[wi].points;
+            for (std::size_t i = 0; i < line.size (); ++i) {
+              const auto point = line[i];
               const auto n = lat.nearest_node (point);
               if (!macro_trail_grid.wear[n])
                 continue;
@@ -3818,7 +3832,7 @@ namespace moppe::terrain {
               const auto it = contacts.find (n);
               if (it == contacts.end () || d < it->second.distance)
                 contacts.insert_or_assign (
-                  n, Contact { wi, wrap (point, lat.period), d });
+                  n, Contact { wi, i, wrap (point, lat.period), d });
             }
           };
           for (std::size_t wi = 0; wi < graph.ways.size (); ++wi)
@@ -3853,8 +3867,47 @@ namespace moppe::terrain {
               nearest_image (graph.nodes[from].at, p.front (), lat.period);
             p.back () =
               nearest_image (graph.nodes[to].at, p.back (), lat.period);
+            // Give the rider a square view up and down the road. Only
+            // insert a lead if there is room to turn beyond the verge.
+            for (const bool back : { false, true }) {
+              const auto hit =
+                contacts.find (back ? leg.back () : leg.front ());
+              if (hit == contacts.end ())
+                continue;
+              const auto& contact = hit->second;
+              const auto& road = graph.ways[contact.way];
+              if (road.tier == WayTier::Trail ||
+                  road.tier == WayTier::FaintPath)
+                continue;
+              const auto& line = road.points;
+              const auto i = contact.station;
+              const auto chord =
+                line[std::min (i + 1, line.size () - 1)] - line[i ? i - 1 : i];
+              const auto end = back ? p.back () : p.front ();
+              const auto next = back ? p[p.size () - 2] : p[1];
+              constexpr auto approach = 9.f * u::m;
+              if (hypot (chord) < 1.f * u::m)
+                continue;
+              auto lead = plan_displacement (-z_of (chord), x_of (chord)) *
+                          static_cast<float> (approach / hypot (chord));
+              if (dot (lead, next - end) < square_meters_t {})
+                lead = -lead;
+              const auto at = end + lead;
+              const auto limit = tier_spec (WayTier::Trail).maximum_grade;
+              const auto h = src.elevation_at (at);
+              if (dot (lead, next - at) < .5f * approach * approach ||
+                  src.water_depth_at (at) > meters_t {} ||
+                  quantity_cast<grade> (rise_m (h, src.elevation_at (end)) /
+                                        approach) > limit ||
+                  quantity_cast<grade> (rise_m (h, src.elevation_at (next)) /
+                                        hypot (next - at)) > limit)
+                continue;
+              p.insert (back ? p.end () - 1 : p.begin () + 1, at);
+            }
             measure_way (way, src);
-            const bool faint = summit && way.mean_grade > 0.15f * grade[one];
+            const bool faint =
+              summit &&
+              way.mean_grade > tier_spec (WayTier::Trail).designed_grade;
             way.tier = faint ? WayTier::FaintPath : WayTier::Trail;
             graph.ways.push_back (std::move (way));
             for (const auto n : leg)
@@ -3864,10 +3917,7 @@ namespace moppe::terrain {
           };
 
           MountainWalkerParams trunk_p;
-          trunk_p.designed_grade = 0.11f * grade[one];
-          trunk_p.max_grade = 0.34f * grade[one];
           trunk_p.persistence = 0.45f * proportion[one];
-          trunk_p.half_rule_weight = 2.6f * scale_factor[one];
           trunk_p.trail_reuse = 0.34f * proportion[one];
           trunk_p.road_reuse = 0.55f * proportion[one];
 
@@ -4243,9 +4293,7 @@ namespace moppe::terrain {
           // avoidance so the return leg traces a distinct path!
           MountainWalkerParams loc_p;
           loc_p.designed_grade = 0.09f * grade[one];
-          loc_p.max_grade = 0.28f * grade[one];
           loc_p.persistence = 0.50f * proportion[one];
-          loc_p.half_rule_weight = 3.0f * scale_factor[one];
           loc_p.trail_reuse = 0.40f * proportion[one];
           loc_p.road_reuse = 0.60f * proportion[one];
 
@@ -4291,32 +4339,6 @@ namespace moppe::terrain {
               (w.tier == WayTier::Trail ? 0.9f : 0.4f) * scale_factor[one];
             w.points = smooth_local_polyline (pts, src, 1);
             measure_way (w, src);
-            // Add a steep fall-line FaintPath shortcut whenever a Trail
-            // switched back or climbed steeply (second-author.md: graded
-            // contour trail + scrambly shortcut coexisting!).
-            if (w.tier == WayTier::Trail &&
-                (w.switchbacks >= 1 || w.length > 1.35f * direct)) {
-              MountainWalkerParams short_p = loc_p;
-              short_p.designed_grade = 0.20f * grade[one];
-              short_p.max_grade = 0.45f * grade[one];
-              short_p.persistence = 0.08f * proportion[one];
-              short_p.half_rule_weight = 0.0f * scale_factor[one];
-              short_p.allow_steep_shortcut = true;
-              auto [sp, sc] =
-                route_mountain_trail (local, a, b, short_p, direct * 2.4f);
-              if (sp.size () >= 3 && sp.size () < path.size () * 85 / 100) {
-                std::vector<plan_position_t> spts;
-                spts.reserve (sp.size ());
-                for (const std::size_t n : sp)
-                  spts.push_back (local.pos (n));
-                RouteWay sw;
-                sw.tier = WayTier::FaintPath;
-                sw.flux = 0.35f * scale_factor[one];
-                sw.points = smooth_local_polyline (spts, src, 1);
-                measure_way (sw, src);
-                out.new_ways.push_back (std::move (sw));
-              }
-            }
             out.new_ways.push_back (std::move (w));
 
             // Discourage the next leg from simply retracing this leg back so

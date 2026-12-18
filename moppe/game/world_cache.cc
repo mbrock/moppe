@@ -102,7 +102,8 @@ namespace moppe::game {
     // before routing traffic and fits continuous curves through junctions.
     // Version 50 orders equally attractive trail destinations by site ID.
     // The chosen trunks change later paths and vegetation on large worlds.
-    constexpr std::uint32_t CACHE_VERSION = 50;
+    // Version 51 stores the signed outslope of each trail station.
+    constexpr std::uint32_t CACHE_VERSION = 51;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.
@@ -777,6 +778,7 @@ namespace moppe::game {
         output.scalar (static_cast<std::uint32_t> (road.loop));
         output.vector<plan_position_t> (road.points);
         output.vector<terrain::SurfaceElevation> (road.heights);
+        output.vector<grade_t> (road.outslope);
         output.vector<terrain::RoadBridge> (road.bridges);
         output.vector<terrain::RoadCulvert> (road.culverts);
       }
@@ -819,6 +821,9 @@ namespace moppe::game {
             !input.vector (road.heights, cells) ||
             (!road.heights.empty () &&
              road.heights.size () != road.points.size ()) ||
+            !input.vector (road.outslope, cells) ||
+            (!road.outslope.empty () &&
+             road.outslope.size () != road.heights.size ()) ||
             !input.vector (road.bridges, cells) ||
             !input.vector (road.culverts, cells))
           return false;

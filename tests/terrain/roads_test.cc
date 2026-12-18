@@ -387,6 +387,26 @@ namespace {
   }
 }
 
+MOPPE_TEST (a_trail_benches_the_valley_side_and_sheds_water_downhill) {
+  const auto land = valley_country ();
+  RoadNetwork net;
+  net.roads.push_back (
+    { .kind = Road::Kind::Footpath,
+      .points = { plan_position (240, 170), plan_position (240, 230) },
+      .tier = WayTier::Trail });
+  (void)form_roads (land.domain (),
+                    elevations (land),
+                    net,
+                    analyze_standing_water (land, elevation (50)),
+                    analyze_drainage (land));
+  RoadSurface surface (net, square (500));
+  // At z=200 the centre stands at 56 m. Across the tread the hillside
+  // falls 20 cm per metre to the east; the bench falls just five.
+  MOPPE_CHECK_NEAR (ground_at (surface, 239.5f, 200, 56.1f), 56.025f, .001f);
+  MOPPE_CHECK_NEAR (ground_at (surface, 240.5f, 200, 55.9f), 55.975f, .001f);
+  MOPPE_CHECK_NEAR (ground_at (surface, 244, 200, 55.2f), 55.2f, .001f);
+}
+
 // On a 20 m heightfield the old five-cell stencil bought a bridge
 // over a river two cells away. The real crossing is between two road
 // samples AND between two drainage cells, across the map seam.

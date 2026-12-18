@@ -306,7 +306,8 @@ namespace moppe::terrain {
              meters_t seg_half_width,
              meters_t seg_shoulder,
              WayTier tier,
-             bool closed) mutable {
+             bool closed,
+             std::span<const grade_t> outslope = {}) mutable {
       const std::size_t n = points.size ();
       if (n < 2)
         return;
@@ -417,7 +418,10 @@ namespace moppe::terrain {
                                    : here;
         m_index.push_back (centimetres);
         m_index.push_back (pack_slopes (a, b));
-        m_index.push_back (0);
+        m_index.push_back (
+          outslope.empty () || kind_of (edge + 1) == deck_row
+            ? 0u
+            : pack_slopes (outslope[edge], outslope[edge + 1]));
       }
     };
   }
@@ -490,7 +494,8 @@ namespace moppe::terrain {
         hw,
         sh,
         road.tier,
-        road.loop);
+        road.loop,
+        road.outslope);
       m_road_ends.push_back (
         { static_cast<std::uint32_t> (m_rows.size () / rows_per_segment),
           road.tier });
@@ -562,9 +567,13 @@ namespace moppe::terrain {
       m_index.begin () + entries, m_index.begin () + tail, m_index.end ());
     for (std::size_t i = 0; i < directory; i += 2)
       m_index[i] += shift;
-    for (auto i = directory + 2; i < entries; i += words_per_segment)
-      if (m_index[i] & ~(deck_start | deck_end))
+    for (auto i = directory + 2; i < entries; i += words_per_segment) {
+      const auto s = (i - directory) / words_per_segment;
+      const auto kind = m_rows[rows_per_segment * s + 1][3];
+      if (kind != footpath_row && kind != faint_row &&
+          (m_index[i] & ~(deck_start | deck_end)))
         m_index[i] += shift;
+    }
     m_segment_count = m_rows.size () / rows_per_segment;
 
     for (const auto& [bucket, extra] : additions) {
@@ -1118,7 +1127,9 @@ namespace moppe::terrain {
                                  : kind == 3.0f ? 12.0f
                                                 : 0.0f) *
                                 u::m;
-      const meters_t rank = distance + (road ? 0.0f : 40.0f) * u::m - priority;
+      // Yield through the widest shoulder and its batter, not the whole
+      // search bucket: the footpath must reach the road's verge.
+      const meters_t rank = distance + (road ? 0.0f : 7.0f) * u::m - priority;
       if (!(rank < best_rank))
         continue;
       best_rank = rank;
@@ -1156,6 +1167,20 @@ namespace moppe::terrain {
       best.along = (along_a + share * length) * u::m;
       best.centre = surface_elevation_point ((ha + (hb - ha) * share) * u::m);
       best.grade = (length > 0.0f ? (hb - ha) / length : 0.0f) * grade[one];
+      const auto slopes =
+        road
+          ? 0u
+          : m_index[2 * m_buckets_x * m_buckets_z + words_per_segment * s + 2];
+      best.benched = slopes != 0;
+      if (slopes) {
+        const auto tilt =
+          (std::lerp (float (slopes & 65535), float (slopes >> 16), share) -
+           32768.f) /
+          32767.f;
+        best.bench_height =
+          best.centre +
+          tilt * std::clamp (best.across, -best.half_width, best.half_width);
+      }
     }
     if (best.found && best.kind == Road::Kind::Road) {
       const auto link = m_index[2 * m_buckets_x * m_buckets_z +
@@ -1174,6 +1199,8 @@ namespace moppe::terrain {
   }
 
   SurfaceElevation RoadSurface::tread_height (const RoadSample& sample) const {
+    if (sample.benched)
+      return sample.bench_height;
     const meters_t d = abs (sample.across);
     const meters_t half = sample.half_width;
     const SurfaceElevation centre = sample.centre;
@@ -1202,7 +1229,7 @@ namespace moppe::terrain {
     const meters_t tread = sample.half_width + sample.shoulder;
     if (sample.bridge)
       return d <= tread ? centre : field;
-    if (sample.kind != Road::Kind::Road)
+    if (sample.kind != Road::Kind::Road && !sample.benched)
       return field;
     const SurfaceElevation road = tread_height (sample);
     const float weight = 1.0f - road_smoothstep (tread, tread + blend, d);

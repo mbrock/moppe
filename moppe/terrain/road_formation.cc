@@ -221,6 +221,65 @@ namespace moppe::terrain {
       return result;
     }
 
+    // Work in metres along the trail, not in terrain cells. A single
+    // survey chord can cross several hollows on the large maps.
+    void bench_trail (Road& path, const FormationGround& bed) {
+      constexpr auto station = 6.f * u::m;
+      constexpr auto probe = 2.f * u::m;
+      constexpr auto drainage = .05f * grade[one];
+      constexpr auto landing = .03f * grade[one];
+      const auto& spec = tier_spec (
+        path.tier == WayTier::FaintPath ? WayTier::FaintPath : WayTier::Trail);
+      std::vector<plan_position_t> line { path.points.front () };
+      for (std::size_t i = 1; i < path.points.size (); ++i) {
+        const auto a = path.points[i - 1];
+        const auto step = path.points[i] - a;
+        const int pieces = static_cast<int> (
+          std::ceil (static_cast<float> (hypot (step) / station)));
+        for (int k = 1; k < pieces; ++k)
+          line.push_back (a + step * (static_cast<float> (k) / pieces));
+        line.push_back (path.points[i]);
+      }
+      path.points = std::move (line);
+      const auto& p = path.points;
+      const auto n = p.size ();
+      std::vector<meters_t> along (n);
+      std::vector<grade_t> limits (n, spec.maximum_grade);
+      path.outslope.resize (n);
+      path.heights.resize (n);
+      for (std::size_t i = 0; i < n; ++i) {
+        path.heights[i] = bed.at (p[i]);
+        if (i)
+          along[i] = along[i - 1] + hypot (p[i] - p[i - 1]);
+        const auto chord = p[std::min (i + 1, n - 1)] - p[i ? i - 1 : i];
+        const auto side =
+          plan_displacement (-z_of (chord), x_of (chord)) *
+          static_cast<float> (probe / std::max (hypot (chord), .001f * u::m));
+        const auto tilt =
+          quantity_cast<grade> (quantity_cast<isq::length> (
+                                  bed.at (p[i] + side) - bed.at (p[i] - side)) /
+                                (2.f * probe));
+        path.outslope[i] = std::clamp (tilt, -drainage, drainage);
+        // Look through the rounded nose of a climbing turn. Neither
+        // individual deflection need be as much as a right angle.
+        const auto before = p[i > 2 ? i - 3 : 0];
+        const auto after = p[std::min (i + 3, n - 1)];
+        if (dot (p[i] - before, after - p[i]) < square_meters_t {})
+          limits[i] = limits[i + 1] = landing;
+      }
+      auto lower = ease_profile (along, path.heights, 3.f * u::m, path.loop);
+      auto upper = lower;
+      cones (along, lower, upper, spec.maximum_grade, path.loop, limits);
+      // Keep natural grade reversals. A remote summit cannot force an
+      // unlimited embankment through the valley below it.
+      const auto work = spec.half_width * .75f;
+      for (std::size_t i = 0; i < n; ++i) {
+        const auto level = midpoint (lower[i], upper[i]);
+        path.heights[i] =
+          std::clamp (level, path.heights[i] - work, path.heights[i] + work);
+      }
+    }
+
     // The profile of one cart road over its ground: as near the ground as
     // a grade of `maximum_grade` allows (the midpoint of the tightest
     // bounds from above and below, which is the nearest such profile in
@@ -1579,6 +1638,15 @@ namespace moppe::terrain {
         break;
       build_once ();
     }
+    // Seat the approaches on the finished road batters. At sub-cell
+    // widths the analytic section is the earthwork, not a raised cell
+    // across a drainage channel.
+    auto bed = ground;
+    bed.elevations = result.heights;
+    for (auto& road : network.roads)
+      if (road.kind == Road::Kind::Footpath && road.points.size () >= 2 &&
+          road.bridges.empty ())
+        bench_trail (road, bed);
     return result;
   }
 
