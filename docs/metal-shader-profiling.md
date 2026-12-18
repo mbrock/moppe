@@ -165,6 +165,22 @@ MetalFX near the minimum input size. The controller can spend some
 of the savings on reconstruction. GPU clock and workload changes
 also affect the result. Leave automatic resolution enabled for play.
 
+Two additional fixed sizes help locate the limit. A 1280×771 run
+went from 41.72 to 45.37 FPS. At 1024×617 the pair went from 48.39 to
+56.34 FPS. Treat those single pairs as approximate. A rebuild
+separated the larger runs and WebAssembly compilation overlapped
+the smaller pair. A lighter earlier 1024×617 test during development
+reached 59.51 FPS.
+
+After integrating the firelight changes, the same large window with
+`--render-scale .375 --resolve shader` gave **59.92 FPS at 960×578**
+with 3/600 gaps above 20 ms, a p95 of 17.24 ms and a 13.91 ms pass
+sum. At 1024×617 it gave 57.31 FPS with 29/600 long gaps. The browser
+build finished during these checks. These are individual runs of
+the integrated game, separate from the controlled pairs. A final
+adaptive run reached 60.01 FPS with no gaps above 20 ms. It averaged
+548,985 scene pixels and spent 438 of 600 frames above 880×530.
+
 ##### Where the work went
 
 * On the first stretch of road, a diagnostic counted indexed mesh runs
@@ -181,10 +197,12 @@ also affect the result. Leave automatic resolution enabled for play.
   flatten their extra rows before the index list shortens and transfer
   coverage to the sward. Fern tips still determine the outer limit of
   the tile search. This changes mid-distance foliage. In fixed
-  1280×771 scene checks at frame 481, 14,809 of 3,947,520 camp pixels
-  and 14,337 flight pixels changed by more than eight levels in any
-  8-bit RGB channel. The moving ride is less repeatable at the pixel
-  level because the bike can enter the road at a slightly different pose.
+  1280×771 scene checks at frame 481, 14,809 of 3,947,520 pixels in one
+  trailhead view and 14,337 in a second view changed by more than eight
+  levels in any 8-bit RGB channel. Both stills show the camp. The
+  screenshot host skipped the opening flight. The moving ride is less
+  repeatable at the pixel level because the bike can enter the road at
+  a slightly different pose.
 * The frame controller can recover a step after four steady windows
   with enough headroom to cover its extra pixels. The quiet band,
   minimum input, target and pressure fallback remain in place.
