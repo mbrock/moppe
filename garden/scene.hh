@@ -39,6 +39,7 @@ namespace moppe::garden {
     std::vector<render::MeshPtr> m_parts, m_roofs;
     std::array<render::MeshPtr, 2> m_door;
     render::MeshPtr m_drone, m_aerial, m_scan, m_hours, m_grass;
+    render::MeshPtr m_summer;
     render::MeshPtr m_trunks, m_canopy, m_far_trunks, m_far_canopy;
     struct Canopy {
       Tree tree;

@@ -438,20 +438,22 @@ namespace moppe::garden {
 
   void Scene::load (Renderer& r, Survey& s, Shade& shade) {
     const auto& dir = s.directory;
+    auto image = [&] (const std::string& name) {
+      auto photo = read_photo (dir / (name + ".rgb"));
+      m_images.push_back (r.create_texture ({ photo.width,
+                                              photo.height,
+                                              TextureFormat::RGB8,
+                                              TextureFilter::Mipmap,
+                                              TextureWrap::Clamp,
+                                              4.f },
+                                            photo.rgb.data ()));
+      return m_images.back ().get ();
+    };
     auto mesh =
       [&] (std::string name, std::string texture = "", bool reference = false) {
         auto data = read_mesh (dir / (name + ".mesh"));
-        if (!texture.empty ()) {
-          auto photo = read_photo (dir / (texture + ".rgb"));
-          m_images.push_back (r.create_texture ({ photo.width,
-                                                  photo.height,
-                                                  TextureFormat::RGB8,
-                                                  TextureFilter::Mipmap,
-                                                  TextureWrap::Clamp,
-                                                  4.f },
-                                                photo.rgb.data ()));
-          data.runs.front ().texture = m_images.back ().get ();
-        }
+        if (!texture.empty ())
+          data.runs.front ().texture = image (texture);
         if (reference)
           for (auto& v : data.vertices) {
             v.lit = 0;
@@ -488,7 +490,15 @@ namespace moppe::garden {
            m_canopy,
            m_far_trunks,
            m_far_canopy);
+    const auto* detail = s.places.empty () ? nullptr : image ("places");
+    if (detail && fs::exists (dir / "places-summer.mesh")) {
+      auto herbs = read_mesh (dir / "places-summer.mesh");
+      herbs.runs.front ().texture = detail;
+      m_summer = r.create_indexed_mesh (herbs);
+    }
     for (auto& part : yard (s, shade, surface_detail (r))) {
+      if (part.textured)
+        part.mesh.runs.front ().texture = detail;
       if (part.leaf >= 0) {
         m_door[part.leaf] = r.create_indexed_mesh (part.mesh);
         continue;
@@ -772,6 +782,8 @@ namespace moppe::garden {
         casting || (!view.hide_trees && !hours && !routes && !levels);
       const bool crowns = show_crowns && view.visibility.foliage;
       if (crowns && (view.on_foot () || view.mode == Mode::orbit)) {
+        if (flowering)
+          draw (m_summer, palette.leaves ());
         draw (m_bank_leaves, palette.leaves ());
         if (month == 9 || month == 10)
           draw (m_bank_flowers);

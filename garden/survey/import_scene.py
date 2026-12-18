@@ -10,6 +10,7 @@ import tempfile
 from architecture import architecture
 from cover import cover
 from land import tiled_land
+from places import places
 from scan import scan
 from source import Site, lidar
 from structures import buildings
@@ -24,6 +25,7 @@ def compile_site(site):
     meta(site)
     canopy(site, cloud)
     cover(site)
+    places(site)
     scan(site)
 
 

@@ -96,6 +96,18 @@ namespace moppe::garden {
                           } },
                       bed_solids (m_site));
       m_spray_obstacles.append_boxes (fittings.boxes);
+      std::vector<SolidBox> objects;
+      for (const auto& [axis, depth, bottom, top] : m_site.fittings) {
+        auto centre = axis.a + (axis.b - axis.a) / 2;
+        auto along =
+          direction_of (at_height (axis.b, {}) - at_height (axis.a, {}));
+        objects.push_back (box (at_height (centre, (bottom + top) / 2),
+                                along,
+                                length (axis.b - axis.a),
+                                top - bottom,
+                                depth));
+      }
+      m_spray_obstacles.append_boxes (objects);
     }
     m_obstacles.set_trunks (std::move (stems), {});
     std::vector<SolidBox> walls;

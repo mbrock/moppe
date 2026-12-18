@@ -252,7 +252,10 @@ namespace moppe::garden {
         last = v;
       }
     }
+    const bool terrace = site.places.contains ("terrace");
     for (const auto& part : parts) {
+      if (terrace && (part.model == k_tunnel || part.model == k_tunnel_roof))
+        continue;
       const auto pivot = part.origin;
       const auto cover = part.leaf >= 0                   ? Cover::store
                          : part.model == k_container_roof ? Cover::store_roof
@@ -267,7 +270,12 @@ namespace moppe::garden {
         for (auto& run : mesh.runs) {
           const auto start = next;
           for (auto i = run.first; i + 2 < run.first + run.count; i += 3) {
-            const auto c = mesh.vertices[mesh.indices[i]].color;
+            const auto& v = mesh.vertices[mesh.indices[i]];
+            // The old red seat was joined to the two planters in the
+            // export. Keep the saved soil and its rims at both stations.
+            if (terrace && v.px + pivot[0] < 4.f)
+              continue;
+            const auto c = v.color;
             if (c.g > c.r && c.g > c.b)
               continue;
             for (int j = 0; j < 3; ++j)
@@ -332,23 +340,49 @@ namespace moppe::garden {
     hammock (dl, site);
     game::draw_waterworks (
       dl, site.yard, [&] (auto p) { return site.level (p); }, materials);
-    auto add = [&] (render::IndexedMesh mesh) {
-      for (std::size_t i = 0; i + 2 < mesh.indices.size (); i += 3) {
-        Triangle tri;
-        for (int j = 0; j < 3; ++j) {
-          const auto& v = mesh.vertices[mesh.indices[i + j]];
-          tri[j] = Vec3 (v.px, v.py, v.pz);
+    auto add =
+      [&] (render::IndexedMesh mesh, bool roof = false, bool textured = false) {
+        for (std::size_t i = 0; i + 2 < mesh.indices.size (); i += 3) {
+          Triangle tri;
+          for (int j = 0; j < 3; ++j) {
+            const auto& v = mesh.vertices[mesh.indices[i + j]];
+            tri[j] = Vec3 (v.px, v.py, v.pz);
+          }
+          shade.triangle (
+            tri, Block::structure, roof ? Cover::roof : Cover::fixed);
         }
-        shade.triangle (tri, Block::structure);
-      }
-      result.push_back ({ std::move (mesh) });
-    };
+        result.push_back ({ std::move (mesh), roof, -1, textured });
+      };
     add (render::index_mesh (dl));
     // The survey already carries the walking surface of the terraces.
     // Their low edging casts shadows but is not a full-height wall.
     const auto edging = site.directory / "edging.mesh";
     if (std::filesystem::exists (edging))
       add (read_mesh (edging));
+    if (!site.places.empty ()) {
+      add (read_mesh (site.directory / "places.mesh"), false, true);
+      auto load = [&] (const char* name, bool roof, bool cloth) {
+        const auto path = site.directory / name;
+        if (!fs::exists (path))
+          return;
+        auto mesh = read_mesh (path);
+        if (!cloth) {
+          add (std::move (mesh), roof, true);
+          return;
+        }
+        // The translucent cover follows the game's glazing convention.
+        // Count its opaque frame, but let direct sun through the weave.
+        auto& state = mesh.runs.front ().state;
+        state.glass = state.blend = true;
+        state.depth_write = false;
+        for (auto& v : mesh.vertices)
+          v.color.a = 187;
+        result.push_back ({ std::move (mesh), roof, -1, true });
+      };
+      load ("places-roof.mesh", true, false);
+      load ("places-cloth.mesh", false, true);
+      load ("places-roof-cloth.mesh", true, true);
+    }
     const auto& w = site.yard.water;
     auto solid = [&] (const game::RigaFrame& base, int w, int d) {
       auto corner = [&] (int x, int z) {

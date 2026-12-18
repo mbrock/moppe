@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -25,6 +26,14 @@ namespace moppe::garden {
   struct Segment {
     plan_position_t a, b;
     bool touches (plan_position_t, meters_t radius) const;
+  };
+
+  // The axis joins the centres of the two ends of the footprint.
+  // The vertical interval is in the same frame as the terrain.
+  struct Fitting {
+    Segment axis;
+    meters_t depth, bottom, top;
+    bool contains (plan_position_t) const;
   };
 
   struct Tree {
@@ -64,8 +73,11 @@ namespace moppe::garden {
     std::vector<plan_position_t> path;
     std::vector<Grid> ground;
     std::vector<Segment> walls;
+    std::vector<Fitting> fittings;
     std::vector<Tree> trees;
     std::vector<Mark> marks, landmarks;
+    // Measured fittings that supersede individual game assets.
+    std::set<std::string> places;
     game::KalnaSite yard;
 
     static Survey load (const fs::path&);

@@ -135,6 +135,8 @@ namespace moppe::garden::sheets {
     // because yard() also adds collision segments and shade triangles.
     Survey copy;
     copy.ground = s.ground;
+    copy.directory = s.directory;
+    copy.places = s.places;
     Shade scratch;
     for (const auto& part : yard (copy, scratch, nullptr))
       if (part.leaf < 0)

@@ -181,6 +181,9 @@ namespace moppe::garden {
     if (!fits (s) || existing)
       return false;
     auto base = footprint ();
+    for (const auto& object : s.fittings)
+      if (object.contains (at))
+        return false;
     const Axes axes (base);
     const auto rx = base.width * .5f, rz = base.depth * .5f;
     for (const auto& t : s.trees) {

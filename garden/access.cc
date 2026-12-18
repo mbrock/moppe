@@ -120,6 +120,12 @@ namespace moppe::garden {
     };
     for (auto seg : site.walls)
       wall (seg, false);
+    for (const auto& object : site.fittings)
+      visit (
+        object.axis.a, object.axis.b, object.depth / 2, [&] (int i, auto p) {
+          if (object.contains (p))
+            m_steps[i].blocked = true;
+        });
     auto prev = site.parcel.back ();
     for (auto p : site.parcel) {
       wall ({ prev, p }, true);

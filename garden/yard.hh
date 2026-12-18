@@ -9,6 +9,7 @@ namespace moppe::garden {
     render::IndexedMesh mesh;
     bool roof = false;
     int leaf = -1;
+    bool textured = false;
   };
   game::KalnaSite fittings (const Survey&);
   std::array<mov::SolidBox, 4> bed_solids (const Survey&);

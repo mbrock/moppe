@@ -86,6 +86,14 @@ namespace moppe::garden {
     return length (rel - d * t) * u::m < radius;
   }
 
+  bool Fitting::contains (plan_position_t p) const {
+    const auto along = plan_value (axis.b - axis.a);
+    const auto delta = plan_value (p - axis.a);
+    const auto extent = dot (delta, along);
+    return extent >= 0.f && extent <= dot (along, along) &&
+           axis.touches (p, depth / 2);
+  }
+
   Grid Grid::read (const fs::path& path) {
     Input f (path);
     Grid g;
@@ -161,10 +169,43 @@ namespace moppe::garden {
       rows (dir / "path.txt",
             [&] (std::istream& row) { s.path.push_back (point_from (row)); });
     s.landmarks = marks_from (dir / "landmarks.txt");
-    rows (dir / "walls.txt", [&] (std::istream& row) {
+    auto wall_from = [&] (std::istream& row) {
       Segment wall { point_from (row), point_from (row) };
       s.walls.push_back (wall);
-    });
+    };
+    rows (dir / "walls.txt", wall_from);
+    if (fs::exists (dir / "places.txt")) {
+      rows (dir / "places.txt", [&] (std::istream& row) {
+        std::string type, name;
+        row >> type;
+        if (type == "wall")
+          wall_from (row);
+        else if (type == "solid") {
+          Segment axis { point_from (row), point_from (row) };
+          float depth, low, high;
+          if (!(row >> depth >> low >> high) || !(depth > 0) || !(high > low) ||
+              !std::isfinite (depth + low + high) ||
+              length (axis.b - axis.a) < .001f * u::m)
+            throw std::runtime_error ("Invalid fixed object");
+          s.fittings.push_back (
+            { axis, depth * u::m, low * u::m, high * u::m });
+          auto d = axis.b - axis.a;
+          auto offset = plan_displacement (-z_of (d), x_of (d)) *
+                        scalar_value (depth * u::m / (2 * length (d)));
+          auto [a, b] = axis;
+          s.walls.push_back ({ a + offset, b + offset });
+          s.walls.push_back ({ a - offset, b - offset });
+          s.walls.push_back ({ a - offset, a + offset });
+          s.walls.push_back ({ b - offset, b + offset });
+        } else if (type == "place" && (row >> name))
+          s.places.insert (name);
+        else
+          throw std::runtime_error ("Invalid place description");
+      });
+      if (s.places.empty () || !fs::exists (dir / "places.mesh") ||
+          !fs::exists (dir / "places.rgb"))
+        throw std::runtime_error ("Incomplete measured fittings");
+    }
     rows (dir / "trees.txt", [&] (std::istream& row) {
       auto foot = s.on_ground (point_from (row));
       float ht, rx, rz, stem;
@@ -242,6 +283,9 @@ namespace moppe::garden {
         return false;
     for (auto wall : walls)
       if (wall.touches (at, radius))
+        return false;
+    for (const auto& object : fittings)
+      if (object.contains (at))
         return false;
     if (length (at - gate) > 1.65f * u::m) {
       auto prev = parcel.back ();

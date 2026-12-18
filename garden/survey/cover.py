@@ -46,6 +46,29 @@ def tile(rng, shape, spacing):
     return ndi.zoom(x, (h/x.shape[0], w/x.shape[1]), order=1, prefilter=False)
 
 
+def foot_traffic(wear, x, z, flecks, patches):
+    """Blend local wear at thresholds and gathering places into the path.
+
+    Plot coordinates are pixel centres, east and south. Restrict each
+    pass to its bounding square so that many small marks are cheap.
+    """
+    for cx, cz, rx, rz, degrees, weight in patches:
+        if not (rx > 0 and rz > 0 and 0 < weight <= 1):
+            raise ValueError('Invalid footprint or wear intensity')
+        extent = 1.65*max(rx, rz)
+        i, j = np.searchsorted(x[0], (cx-extent, cx+extent))
+        k, l = np.searchsorted(z[:, 0], (cz-extent, cz+extent))
+        if i >= j or k >= l:
+            continue
+        a = np.deg2rad(degrees)
+        c, s = np.cos(a), np.sin(a)
+        dx, dz = x[:, i:j]-cx, z[k:l]-cz
+        radius = np.hypot((c*dx+s*dz)/rx, (c*dz-s*dx)/rz)
+        edge = 1.17-radius+.115*flecks[k:l, i:j]
+        dst = wear[k:l, i:j]
+        np.maximum(dst, weight*np.clip(edge/.59, 0, 1), out=dst)
+
+
 def soil(site, rng, grid):
     # Keep road joints and photo detail around the property. Local green
     # cover was mown short in the latest summer survey. Use hue and
@@ -78,6 +101,8 @@ def soil(site, rng, grid):
     patch = variation(.093)
     fine = variation(.024)
     wear = np.clip((.65-route+.12*medium+.065*patch+.045*fine)/.48, 0., 1.)
+    foot_traffic(wear, x, z, .6*medium+patch+.41*fine,
+                 site.config.get('foot_traffic', []))
     fringe = np.clip((1.-ndi.distance_transform_edt(mask).astype('f4')*cols)
                      * 1.15, 0., 1.)
     shade = np.zeros(shape, 'f4')

@@ -377,6 +377,33 @@ optional `facades`, `lamps`, `wires`, `markings`, `memorials`, `brush` and
 `trees_outside` annotations stay in the local project. The geometry,
 textures and source photos stay out of version control.
 
+### Close views of the plot
+
+The optional `places` list selects fittings reconstructed from the field
+photographs. Omit it to keep the original yard. The fixed site and
+the game share an engine. The survey can replace one assembly without
+changing the game or overwriting a saved planting scheme.
+
+- `terrace` adds the half-barrel grill, the potting table, the hollow log
+  and the timber rack inside the green tunnel. Walk through its west
+  entrance. The two editable beds retain their saved planting positions.
+
+The importer bakes a small material atlas and separate surfaces for
+fixed objects, removable roofs, translucent netting and summer herbs.
+The opaque fittings cast shade in the sunlight study. The netting lets
+sunlight through without modelling transmission loss. The seasonal
+accents appear in the 3D views from May through September. They do
+not count as permanent shade or saved plantings. The scale of loose
+objects and the spacing of plants are estimates from photographs.
+
+The optional `foot_traffic` list describes worn ground using ellipses
+in the form [east, south, first radius, second radius, angle, intensity].
+The angle runs from east towards south in degrees. Intensity ranges
+from zero (excluded) to one. The marks thin the grass as well as tint
+the soil. Existing paths take precedence where they are more worn.
+
+### Elevation and vegetation
+
 For a bank hidden under trees, add a local cross section to `sections`.
 Each entry has a `line` of [east, south] stations in local metres. At
 every station supply a row of absolute LAS heights in `levels`, sampled

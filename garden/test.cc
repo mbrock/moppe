@@ -127,6 +127,35 @@ namespace moppe::garden {
       }
     }
 
+    MOPPE_TEST (garden_walks_into_tunnel_and_avoids_hot_metal) {
+      auto path = environment ("MOPPE_GARDEN_TEST_SITE");
+      if (!path)
+        return;
+      auto s = Survey::load (path);
+      if (!s.places.contains ("terrace"))
+        return;
+      Shade world;
+      yard (s, world, nullptr);
+      world.index ();
+      const auto grill = plan_position (8.67f, -23.49f);
+      const auto table = plan_position (2.31f, -26.69f);
+      const auto inside = plan_position (7.12f, -29.04f);
+      auto down = unit_direction (Vec3 (0, -1, 0));
+      for (auto p : { grill, table }) {
+        MOPPE_CHECK (!s.clear (p, .39f * m));
+        auto h = world.pick (s.on_ground (p, 1.f * m), down);
+        MOPPE_CHECK (h.kind == Block::structure && h.distance < .6f * m);
+      }
+      MOPPE_CHECK (s.clear (inside, .36f * m));
+      Gardener g (s);
+      g.load (plan_position (3.3f, -28.82f), {}, {});
+      MOPPE_CHECK (g.walk (inside));
+      MOPPE_CHECK (!finish (g).blocked);
+      MOPPE_CHECK (length (plan (g.feet ()) - inside) < .22f * m);
+      MOPPE_CHECK (g.walk (plan_position (3.43f, -27.31f)));
+      MOPPE_CHECK (!finish (g).blocked);
+    }
+
     MOPPE_TEST (garden_hammock_blocks_the_walk_and_the_sky) {
       auto s = fixture ();
       Shade world;
