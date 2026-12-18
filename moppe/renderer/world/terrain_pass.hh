@@ -248,6 +248,7 @@ namespace moppe::nhal::world {
     // those near the camera for one instanced road-ribbon draw.
     std::vector<std::array<float, 4>> m_road_segments;
     std::vector<std::uint32_t> m_road_buckets;
+    std::vector<std::uint32_t> m_deck_segments;
     std::vector<std::uint32_t> m_ribbon_seen;
     std::uint32_t m_ribbon_stamp = 0;
     std::vector<std::array<float, 4>> m_ribbon_instances;

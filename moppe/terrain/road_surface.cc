@@ -17,6 +17,8 @@ namespace moppe::terrain {
 
     // A segment can meet the level deck at either end or both.
     constexpr auto deck_start = 1u << 30, deck_end = 1u << 31;
+    constexpr auto deck_gravel = 1u << 30, deck_paved = 2u << 30,
+                   deck_track = 3u << 30;
 
     // Signed pairs for lighting grades, junction axes and grades.
     std::uint32_t pack_slopes (grade_t x, grade_t z) {
@@ -370,14 +372,12 @@ namespace moppe::terrain {
                             : grade_t {});
         m_rows.push_back ({ h0, h1, meters_value (along), kind });
         const Vec2 cur = plan_value (step);
-        const auto half =
-          kind == deck_row
-            ? bridge_deck_half_width (tier, m_formation.deck_half_width)
-            : seg_half_width;
-        const auto shoulder =
-          kind == deck_row
-            ? std::max (meters_t {}, seg_half_width + seg_shoulder - half)
-            : seg_shoulder;
+        const bool footbridge =
+          kind == deck_row &&
+          (tier == WayTier::Trail || tier == WayTier::FaintPath);
+        constexpr meters_t footbridge_half = .78f * u::m;
+        const meters_t half = footbridge ? footbridge_half : seg_half_width;
+        const auto shoulder = footbridge ? meters_t {} : seg_shoulder;
         m_rows.push_back ({ i > 1   ? bend (step_vec (i - 1), cur)
                             : wraps ? bend (step_vec (n - 1), cur)
                                     : 0.0f,
@@ -460,11 +460,18 @@ namespace moppe::terrain {
       const bool heights = road.heights.size () == road.points.size ();
       const auto [hw, sh] = width_for (road);
       std::vector<bool> spans (road.points.size (), false);
+      const auto finish = road.tier == WayTier::ForestTrack ? deck_track
+                          : paved[r]                        ? deck_paved
+                                                            : deck_gravel;
       for (const RoadBridge& bridge : road.bridges)
         for (std::size_t k = bridge.first + 1;
              k <= bridge.last && k < spans.size ();
-             ++k)
+             ++k) {
           spans[k] = true;
+          if (heights && road.kind == Road::Kind::Road)
+            ramps.emplace_back (m_rows.size () / rows_per_segment + k - 1,
+                                finish);
+        }
       lay (
         road.points,
         heights ? std::span<const SurfaceElevation> (road.heights)
@@ -526,7 +533,8 @@ namespace moppe::terrain {
     fit_aprons (network);
     // Finish the junction lists before sharing the high bits of the link.
     for (const auto& [segment, flags] : ramps)
-      m_index[directory + segment * words_per_segment + 2] |= flags;
+      if (m_shared.empty () || !m_shared[segment])
+        m_index[directory + segment * words_per_segment + 2] |= flags;
   }
 
   void RoadSurface::add_footpath (std::span<const plan_position_t> points) {
@@ -604,12 +612,12 @@ namespace moppe::terrain {
     const auto base = rows_per_segment * std::size_t (segment);
     const auto& [ax, az, bx, bz] = m_rows.at (base);
     const auto& heights = m_rows.at (base + 1);
+    const auto& shape = m_rows.at (base + 2);
     const auto mid = plan_position (.5f * (ax + bx), .5f * (az + bz));
     const auto shift = nearest_image (mid, here, m_period) - mid;
     return { at_height (plan_position (ax, az) + shift, heights[0] * u::m),
              at_height (plan_position (bx, bz) + shift, heights[1] * u::m),
-             bridge_deck_half_width (deck_tier (segment),
-                                     m_formation.deck_half_width) };
+             (shape[2] + shape[3]) * u::m };
   }
 
   std::optional<RoadSurface::Parapet>
@@ -973,7 +981,7 @@ namespace moppe::terrain {
     if (d >= tread + blend)
       return;
     // The survey already beds the middle of the approach into the
-    // planks. Unwind the crown and fill the ruts before the joint too.
+    // deck. Unwind the crown and fill the ruts before the joint too.
     // Use the same station as the bent, mitred approach, not distance
     // to the centre of the abutment. See bridge-approach in terrain.lisp.
     if (link & (deck_start | deck_end)) {
@@ -982,21 +990,18 @@ namespace moppe::terrain {
       const auto& info = m_rows[i + 1];
       const auto length = cr::hypot (bx - ax, bz - az) * u::m;
       const auto on = lane.along - info[2] * u::m;
-      const auto from = (link & deck_start) ? on : length - on;
+      const meters_t from = (link & deck_start) ? on : length - on;
       const auto span = std::clamp (length, .01f * u::m, 4.f * u::m);
-      const auto flat = (link & deck_start) && (link & deck_end)
-                          ? 1.f
-                          : 1.f - road_smoothstep ({}, span, from);
-      // Tracks have decks a little wider than the lane. Start draining
-      // again halfway over the shoulder and leave its outer edge alone.
-      const auto half = std::max (.01f * u::m, .5f * lane.shoulder);
-      const auto hold = 1.f - road_smoothstep (lane.half_width + half,
-                                               lane.half_width + 2.f * half,
-                                               d);
-      if (flat * hold > 0.f)
+      const proportion_t flat = ((link & deck_start) && (link & deck_end)
+                                   ? 1.f
+                                   : 1.f - road_smoothstep ({}, span, from)) *
+                                proportion[one];
+      const proportion_t hold =
+        (1.f - road_smoothstep (tread, tread + blend, d)) * proportion[one];
+      if (flat > proportion_t {} && hold > proportion_t {})
         lane.centre +=
           (lane.centre + apron_depth (info[3]) - tread_height (lane)) *
-          (flat * hold);
+          (flat * hold).numerical_value_in (one);
       link &= ~(deck_start | deck_end);
       if (!link)
         return;
@@ -1107,7 +1112,7 @@ namespace moppe::terrain {
       const bool inside =
         longitudinal >= std::min (zero, lateral * bend_a) &&
         longitudinal <= length2 - std::min (zero, lateral * bend_b) &&
-        distance <= (kind == 2.f ? seg_hw : seg_hw + seg_sh) * u::m;
+        distance <= (seg_hw + seg_sh) * u::m;
       const meters_t priority = (!inside        ? 0.0f
                                  : kind == 2.0f ? 24.0f
                                  : kind == 3.0f ? 12.0f
@@ -1152,10 +1157,12 @@ namespace moppe::terrain {
       best.centre = surface_elevation_point ((ha + (hb - ha) * share) * u::m);
       best.grade = (length > 0.0f ? (hb - ha) / length : 0.0f) * grade[one];
     }
-    if (best.found && !best.bridge && best.kind == Road::Kind::Road) {
+    if (best.found && best.kind == Road::Kind::Road) {
       const auto link = m_index[2 * m_buckets_x * m_buckets_z +
                                 words_per_segment * best.segment + 2];
-      if (link)
+      if (best.bridge)
+        best.paved = link == deck_paved;
+      else if (link)
         apply_apron (best, here, link);
     }
     return best;
@@ -1167,9 +1174,9 @@ namespace moppe::terrain {
   }
 
   SurfaceElevation RoadSurface::tread_height (const RoadSample& sample) const {
-    const auto d = abs (sample.across);
-    const auto half = sample.half_width;
-    const auto centre = sample.centre;
+    const meters_t d = abs (sample.across);
+    const meters_t half = sample.half_width;
+    const SurfaceElevation centre = sample.centre;
     const meters_t surfacing =
       sample.paved
         ? pavement_base * (1.0f - road_smoothstep (
@@ -1192,15 +1199,11 @@ namespace moppe::terrain {
     // The deck is level across to its kerbs. Terrain refinement can
     // raise the field at the abutments. The mesh cuts it back under the
     // planks, so never ride that field through the deck.
-    if (sample.bridge) {
-      const meters_t deck_half =
-        bridge_deck_half_width (sample.tier, m_formation.deck_half_width);
-      return d <= deck_half ? centre : field;
-    }
+    const meters_t tread = sample.half_width + sample.shoulder;
+    if (sample.bridge)
+      return d <= tread ? centre : field;
     if (sample.kind != Road::Kind::Road)
       return field;
-    const meters_t half = sample.half_width;
-    const meters_t tread = half + sample.shoulder;
     const SurfaceElevation road = tread_height (sample);
     const float weight = 1.0f - road_smoothstep (tread, tread + blend, d);
     return field + (road - field) * weight;

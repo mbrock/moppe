@@ -22,9 +22,7 @@ namespace moppe::game {
     constexpr DisplayColor tarred { 0.20f, 0.17f, 0.14f };
     constexpr DisplayColor rail { 0.52f, 0.46f, 0.38f };
     constexpr DisplayColor stone { 0.50f, 0.49f, 0.46f };
-    // Highway bridge concrete, asphalt, steel girders, and road paint.
-    constexpr DisplayColor asphalt_deck { 0.24f, 0.25f, 0.26f };
-    constexpr DisplayColor stripe_white { 0.88f, 0.87f, 0.82f };
+    // Highway bridge concrete and steel girders.
     constexpr DisplayColor concrete { 0.58f, 0.57f, 0.54f };
     constexpr DisplayColor bridge_steel { 0.23f, 0.28f, 0.32f };
     constexpr DisplayColor parapet_steel { 0.62f, 0.65f, 0.68f };
@@ -274,8 +272,6 @@ namespace moppe::game {
                     bool is_foot) {
       const bool is_highway = eff_tier == terrain::WayTier::Highway;
       const bool is_track = eff_tier == terrain::WayTier::ForestTrack;
-      const meters_t half = terrain::bridge_deck_half_width (
-        road.tier, road_surface.formation ().deck_half_width);
       for (const terrain::RoadBridge& bridge : road.bridges) {
         const std::size_t first = bridge.first;
         const std::size_t last = bridge.last;
@@ -296,15 +292,15 @@ namespace moppe::game {
         // A point of the mesh: its plan offset from the origin, at its own
         // height.
         const auto local = [&] (const position_t& p) {
-          const Vec3& v = position_value (p);
-          const Vec3& o = position_value (origin);
-          return displacement (Vec3 (v[0] - o[0], v[1], v[2] - o[2]));
+          const auto offset = plan (p) - plan (origin);
+          return displacement (x_of (offset), y_of (p), z_of (offset));
         };
         std::vector<terrain::RoadSurface::DeckPiece> sections;
         for (std::size_t k = first; k < last; ++k)
           road_surface.append_deck (sections, index, k, plan (origin));
         if (sections.empty ())
           continue;
+        const meters_t half = sections.front ().deck.half_width;
 
         render::DrawList dl;
         dl.lit (true);
@@ -318,7 +314,6 @@ namespace moppe::game {
         dl.begin (render::Prim::Triangles);
         meters_t walked = 0.0f * u::m;
         meters_t next_post = 0.0f * u::m;
-        meters_t next_dash = 2.0f * u::m;
         const meters_t pier_step =
           is_highway ? 18.0f * u::m : (is_track ? 9.5f * u::m : 12.0f * u::m);
         meters_t next_trestle = pier_step;
@@ -406,44 +401,13 @@ namespace moppe::game {
           };
 
           if (is_highway) {
-            // Smooth paved concrete-and-asphalt two-lane bridge deck.
+            // Leave the wearing course to the road ribbon.
             timber (0.0f * u::m,
-                    -0.14f * u::m,
+                    -0.20f * u::m,
                     half + 0.18f * u::m,
                     0.14f * u::m,
-                    asphalt_deck,
+                    concrete,
                     1.0f * scale_factor[one]);
-            // Continuous white edge stripes + dashed Nordic center line
-            // (3.2 m dash every 9.0 m, walked continuously across segments).
-            for (const int sign : { -1, 1 })
-              timber (static_cast<float> (sign) * (half - 0.32f * u::m),
-                      0.012f * u::m,
-                      0.07f * u::m,
-                      0.012f * u::m,
-                      stripe_white,
-                      0.96f * scale_factor[one]);
-            constexpr meters_t dash_period = 9.0f * u::m;
-            constexpr meters_t dash_len = 3.2f * u::m;
-            while (next_dash < walked + run) {
-              const meters_t d0 = std::max (walked, next_dash);
-              const meters_t d1 = std::min (walked + run, next_dash + dash_len);
-              if (d1 > d0 + .001f * u::m) {
-                const auto t = [&] (meters_t d) {
-                  return ((d - walked) / run).numerical_value_in (one) *
-                         blend_weight[one];
-                };
-                timber ({},
-                        .012f * u::m,
-                        .075f * u::m,
-                        .012f * u::m,
-                        stripe_white,
-                        .96f * scale_factor[one],
-                        { .first = t (d0), .last = t (d1) });
-              }
-              if (next_dash + dash_len > walked + run)
-                break;
-              next_dash += dash_period;
-            }
             // Concrete deck fascia, raised traffic kerbs, and steel I-girders.
             for (const int sign : { -1, 1 }) {
               timber (static_cast<float> (sign) * (half * 0.58f),
@@ -480,16 +444,8 @@ namespace moppe::game {
                       part);
             }
           } else {
-            // Timber deck planks across CountryRoad, ForestTrack, or Trail.
-            // At a fork let the narrower planks slide just under the
-            // wider road's planks so their top faces do not flicker.
-            const auto joined =
-              edges.size () != 2 ||
-              std::ranges::any_of (edges, [] (const auto& part) {
-                return part.first != blend_weight_t {} ||
-                       part.last != 1.f * blend_weight[one];
-              });
-            const auto drop = is_track && joined ? .016f * u::m : meters_t {};
+            // Only walkers tread directly on the timber.
+            const auto drop = is_foot ? meters_t {} : .06f * u::m;
             const meters_t plank_step = is_track ? 0.44f * u::m : 0.36f * u::m;
             const int planks =
               std::max (1,
@@ -680,24 +636,34 @@ namespace moppe::game {
         // The abutments: granite/concrete blocks at each end.
         for (const std::size_t k : { first, last }) {
           const displacement_t c = local (at (k));
-          const Vec3& cv = displacement_value (c);
           const auto side =
             k == first ? sections.front ().side_a : sections.back ().side_b;
           const auto flat = unit_direction (
             cross (direction_value (up), direction_value (side)) *
             (k == first ? 1.f : -1.f));
           const meters_t bank = lowest (plan (at (k))) - 1.5f * u::m;
-          const meters_t c_y = cv[1] * u::m;
-          const meters_t bottom = std::min (bank, c_y - 1.0f * u::m);
-          const meters_t height = c_y - 0.14f * u::m - bottom;
+          // Seat the block under the girders. A level cap just below the
+          // joint can cut through the wearing course down a sloping span.
+          const meters_t inset = (is_highway ? 1.2f : .8f) * u::m;
+          const meters_t depth = (is_highway ? 1.4f
+                                  : is_foot  ? .65f
+                                             : 1.f) *
+                                 u::m;
+          const auto next = at (k == first ? first + 1 : last - 1);
+          const auto run = hypot (plan (next) - plan (at (k)));
+          const auto drop = std::max (meters_t {}, y_of (c) - y_of (next));
+          const meters_t reach = inset + depth;
+          const meters_t top =
+            y_of (c) - .14f * u::m - drop * (reach / std::max (run, reach));
+          const meters_t bottom = std::min (bank, top - 1.f * u::m);
+          const meters_t height = top - bottom;
           box (dl,
-               displacement (
-                 Vec3 (cv[0], meters_value (bottom + 0.5f * height), cv[2])) +
-                 along (flat, (is_highway ? 1.2f : 0.8f) * u::m),
+               displacement (x_of (c), bottom + .5f * height, z_of (c)) +
+                 along (flat, inset),
                flat,
                side,
                up,
-               (is_highway ? 1.4f : (is_foot ? 0.65f : 1.0f)) * u::m,
+               depth,
                half + (is_highway ? 0.85f : (is_foot ? 0.35f : 0.6f)) * u::m,
                0.5f * height,
                is_highway ? concrete : stone);

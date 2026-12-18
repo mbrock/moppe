@@ -477,7 +477,7 @@ MOPPE_TEST (roads_bridge_the_rivers_they_cross) {
   MOPPE_CHECK (
     ground_at (surface,
                250.0f,
-               250.0f + meters_value (parameters.deck_half_width) + 0.5f,
+               250.0f + meters_value (at.half_width + at.shoulder) + 0.5f,
                bed) == bed);
   // Off the bridge the road is the crowned tread again.
   MOPPE_CHECK (!surface.nearest (plan_position (130.0f, 250.0f)).bridge);
@@ -1334,7 +1334,10 @@ MOPPE_TEST (tiered_bridges_match_way_tier_deck_widths) {
     make_way (Road::Kind::Road, WayTier::Highway, 100.0f * u::m),
     make_way (Road::Kind::Road, WayTier::ForestTrack, 200.0f * u::m),
     make_way (Road::Kind::Footpath, WayTier::Trail, 300.0f * u::m),
+    make_way (Road::Kind::Road, WayTier::CountryRoad, 350.0f * u::m),
+    make_way (Road::Kind::Road, WayTier::CountryRoad, 400.0f * u::m),
   };
+  network.roads.back ().traffic = 10; // Only the busier country road is paved.
   const RoadSurface surface (network, square (500.0f), RoadFormation {});
   const SurfaceElevation bed = elevation (40.0f);
   const SurfaceElevation deck = elevation (50.0f);
@@ -1350,21 +1353,25 @@ MOPPE_TEST (tiered_bridges_match_way_tier_deck_widths) {
     const auto centre = surface.nearest (here);
     MOPPE_CHECK (centre.bridge && centre.tier == road.tier);
     const auto piece = surface.deck (centre.segment, here);
-    MOPPE_CHECK (piece.half_width ==
-                 bridge_deck_half_width (road.tier, 2.9f * u::m));
+    if (road.kind == Road::Kind::Road) {
+      const auto approach = surface.nearest (road.points[4]);
+      MOPPE_CHECK (centre.paved == approach.paved);
+      MOPPE_CHECK (centre.half_width == approach.half_width);
+      MOPPE_CHECK (piece.half_width == approach.half_width + approach.shoulder);
+    }
+    MOPPE_CHECK (piece.half_width == centre.half_width + centre.shoulder);
     MOPPE_CHECK (abs (x_of (piece.a) - x_of (here)) <= 5.f * u::m);
     MOPPE_CHECK (abs (x_of (piece.b) - x_of (here)) <= 5.f * u::m);
     MOPPE_CHECK (z_of (piece.a) == z_of (here));
     MOPPE_CHECK (y_of (piece.a) == 50.f * u::m);
   }
 
-  // Highway bridge deck: 4.2 m half-width supported, 4.7 m drops to riverbed.
-  MOPPE_CHECK (abs (sample (150.0f * u::m, 104.0f * u::m) - deck) <
+  // The shoulder stays on the deck all the way to the kerb.
+  MOPPE_CHECK (abs (sample (150.0f * u::m, 105.4f * u::m) - deck) <
                0.25f * u::m);
-  MOPPE_CHECK (sample (150.0f * u::m, 104.7f * u::m) == bed);
+  MOPPE_CHECK (sample (150.0f * u::m, 105.5f * u::m) == bed);
 
-  // Forest track bridge deck: 1.95 m half-width supported, 2.35 m drops.
-  MOPPE_CHECK (abs (sample (150.0f * u::m, 201.8f * u::m) - deck) <
+  MOPPE_CHECK (abs (sample (150.0f * u::m, 202.2f * u::m) - deck) <
                0.25f * u::m);
   MOPPE_CHECK (sample (150.0f * u::m, 202.35f * u::m) == bed);
 
@@ -1408,7 +1415,7 @@ MOPPE_TEST (a_reverse_route_uses_the_same_bridge_across_the_world_seam) {
     const auto decks = surface.bridge_segments_near (here, 40.f * u::m);
     MOPPE_CHECK (decks.size () == 4);
     for (auto s : decks)
-      MOPPE_CHECK (surface.deck (s, here).half_width == 4.2f * u::m);
+      MOPPE_CHECK (surface.deck (s, here).half_width == 5.45f * u::m);
   }
   const auto independent = [&] (std::vector<plan_position_t> line) {
     RoadNetwork network;
@@ -1701,9 +1708,9 @@ MOPPE_TEST (ruts_and_crossfall_unwind_before_both_ends_of_a_bridge) {
   constexpr auto mm = .001f * u::m;
   for (const auto x : { 20.f * u::m - mm, 26.f * u::m + mm })
     for (const auto z :
-         { -.78f * u::m, .78f * u::m, -1.94f * u::m, 1.94f * u::m })
+         { -.78f * u::m, .78f * u::m, -2.24f * u::m, 2.24f * u::m })
       MOPPE_CHECK (abs (top (x, z) - elevation (12)) < mm);
   for (const auto x : { 15.f * u::m, 28.f * u::m })
     MOPPE_CHECK (top (x, meters_t {}) > top (x, .78f * u::m) + 10.f * mm);
-  MOPPE_CHECK (top (23.f * u::m, 2.f * u::m) == elevation (7));
+  MOPPE_CHECK (top (23.f * u::m, 2.26f * u::m) == elevation (7));
 }

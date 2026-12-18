@@ -536,6 +536,9 @@ build, test, and change the code; read this when working on a feature.
   The base slopes out through the shoulder. In the last four metres
   before a bridge, the road crown and wheel ruts ease into the flat
   cross-section of the deck. A shorter approach uses its full length.
+  The road ribbon continues across the span with the same surface,
+  shoulders and paint spacing. The deck supports both shoulders, with
+  the rails outside them. Only footbridges expose the planks underfoot.
   The near terrain makes room for the ribbon according to its mesh
   spacing. The ribbon's outer rows
   follow the field under the guardrail feet. Up close, the asphalt grain,

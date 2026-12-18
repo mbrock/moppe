@@ -629,12 +629,8 @@ namespace moppe::game {
     const bool open_water = depth > 0.35f * u::m && !frozen;
     const meters_t top_y = std::max (ground_y, water_y);
     const auto road = ground.generated.road_surface ().nearest (target);
-    const bool deck =
-      road.found && road.bridge &&
-      abs (road.across) <=
-        terrain::bridge_deck_half_width (
-          road.tier,
-          ground.generated.road_surface ().formation ().deck_half_width);
+    const bool deck = road.found && road.bridge &&
+                      abs (road.across) <= road.half_width + road.shoulder;
     const auto land = [&] (meters_t room, meters_t relief, meters_t range) {
       // The dry-land search rejects water under a bridge or ice sheet.
       if (frozen || deck)

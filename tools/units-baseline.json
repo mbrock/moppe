@@ -58,10 +58,10 @@
       "escapes": 637
     },
     "NHAL renderer": {
-      "share": 63.4,
+      "share": 63.5,
       "files": 43,
-      "typed": 493,
-      "raw_float": 256,
+      "typed": 494,
+      "raw_float": 255,
       "raw_vector": 29,
       "escapes": 274
     },
@@ -90,12 +90,12 @@
       "escapes": 13
     },
     "Renderer & render glue": {
-      "share": 92.0,
+      "share": 92.1,
       "files": 110,
-      "typed": 4417,
+      "typed": 4414,
       "raw_float": 256,
-      "raw_vector": 128,
-      "escapes": 2295
+      "raw_vector": 125,
+      "escapes": 2290
     },
     "Rivers, water & sediment": {
       "share": 98.8,
@@ -108,10 +108,10 @@
     "Roads & trails": {
       "share": 94.8,
       "files": 15,
-      "typed": 2179,
+      "typed": 2182,
       "raw_float": 103,
       "raw_vector": 17,
-      "escapes": 472
+      "escapes": 473
     },
     "Terrain & world generation": {
       "share": 93.9,
@@ -132,7 +132,7 @@
     "Vehicles & on-foot body": {
       "share": 91.2,
       "files": 59,
-      "typed": 4195,
+      "typed": 4196,
       "raw_float": 87,
       "raw_vector": 317,
       "escapes": 1569

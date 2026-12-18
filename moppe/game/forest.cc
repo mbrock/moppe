@@ -1790,15 +1790,10 @@ namespace moppe::game {
           meters_t margin = terrain::RoadSurface::reach;
           if (road.found) {
             const meters_t tread = road.half_width + road.shoulder;
-            const meters_t edge =
-              road.bridge
-                ? std::max (tread,
-                            terrain::bridge_deck_half_width (
-                              road.tier, roads.formation ().deck_half_width))
-                : tread;
-            margin = abs (road.across) - edge;
+            margin = abs (road.across) - tread;
             const bool path = road.kind == terrain::Road::Kind::Footpath;
-            if (margin < (path ? 0.25f : 0.60f) * u::m)
+            const meters_t verge = (path ? 0.25f : 0.60f) * u::m;
+            if (margin < verge)
               continue;
           }
 

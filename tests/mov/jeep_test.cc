@@ -267,8 +267,9 @@ MOPPE_TEST (the_bridge_railing_keeps_a_jeep_on_the_deck) {
   MOPPE_CHECK (position_value (jeep.position ())[2] > 170.0f);
   MOPPE_CHECK (lowest >
                10.0f + meters_value (mov::jeep_rig.wheel_radius) - 0.25f);
+  const auto approach = roads.nearest (road.points.front ());
   MOPPE_CHECK (widest <
-               meters_value (roads.formation ().deck_half_width) + 0.5f);
+               meters_value (approach.half_width + approach.shoulder) + 0.5f);
 }
 
 // A paved lane along an embankment two metres over the fields has
@@ -632,8 +633,8 @@ MOPPE_TEST (the_bank_is_cut_only_under_triangles_that_reach_the_deck) {
       mov::ground_height (surface, pt.x (), pt.z ()), 20.f, .001f);
     MOPPE_CHECK (mov::mesh_contact (surface, at).height == 20.f * u::m);
   }
-  // Beside the rails, the actual bank and the feet stay together.
-  for (const meters_t side : { -3.1f * u::m, 3.1f * u::m }) {
+  // Beyond the 3.75 m half-deck and its rails, the bank and feet agree.
+  for (const meters_t side : { -4.f * u::m, 4.f * u::m }) {
     const auto at =
       plan_position (170.f * u::m + .5f * side, 154.5f * u::m + side);
     const auto pt = plan_value (at);

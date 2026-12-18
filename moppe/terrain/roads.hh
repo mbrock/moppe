@@ -98,26 +98,6 @@ namespace moppe::terrain {
 
   const TierSpec& tier_spec (WayTier tier) noexcept;
 
-  // Bridge deck half-width by WayTier, keeping physics and BridgeSurface
-  // aligned (legacy untiered roads keep `default_deck`).
-  inline constexpr meters_t
-  bridge_deck_half_width (WayTier tier, meters_t default_deck) noexcept {
-    switch (tier) {
-    case WayTier::Highway:
-      return 4.2f * u::m;
-    case WayTier::CountryRoad:
-      return default_deck;
-    case WayTier::ForestTrack:
-      return 1.95f * u::m;
-    case WayTier::Trail:
-    case WayTier::FaintPath:
-      return 0.78f * u::m;
-    case WayTier::Count:
-      return default_deck;
-    }
-    return default_deck;
-  }
-
   struct Road {
     enum class Kind {
       // A cart road: gentle grades, bridges where it must.
@@ -219,7 +199,7 @@ namespace moppe::terrain {
     meters_t navigable_clearance = 2.8f * u::m;
     meters_t bridge_reach = 55.0f * u::m;
     meters_t longest_bridge = 165.0f * u::m;
-    // The deck's half width, inside the tread's: the kerbs stand at it.
+    // Bare ground under a crossing. The road itself sets the kerb width.
     meters_t deck_half_width = 2.9f * u::m;
     // How deep the deck and its stringers stand under the tread: the
     // ground under a span is kept at least this far below it.
@@ -497,8 +477,9 @@ namespace moppe::terrain {
     // The first gives the road's length in centimetres, zero for rings.
     // The second packs the lighting grades at its ends (low half first,
     // biased by 32768 and scaled by 32767). The third flags an approach
-    // to a deck at the start (bit 30) or end (bit 31). Its low 30 bits
-    // are zero or an offset to a list of junctions (count, then five words
+    // to a deck at the start (bit 30) or end (bit 31). On the deck those
+    // bits instead carry its surface (0 path, 1 gravel, 2 paved, 3 track).
+    // Low bits are zero or an offset to a list of junctions (count, five words
     // each) after the bucket entries. See fit_aprons and road-apron.
     static constexpr std::size_t rows_per_segment = 3;
     static constexpr std::size_t words_per_segment = 3;

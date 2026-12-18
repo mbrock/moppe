@@ -23,8 +23,10 @@ namespace moppe::terrain {
         order.push_back (i);
     }
     const auto width = [&] (std::size_t i) {
-      return bridge_deck_half_width (network.roads[i].tier,
-                                     m_formation.deck_half_width);
+      const auto tier = network.roads[i].tier;
+      return tier == WayTier::Count
+               ? m_formation.half_width + m_formation.shoulder
+               : tier_spec (tier).half_width + tier_spec (tier).shoulder;
     };
     std::stable_sort (order.begin (), order.end (), [&] (auto a, auto b) {
       return width (a) == width (b) ? paved[a] && !paved[b]

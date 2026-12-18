@@ -209,8 +209,9 @@ same refined terrain and built floors as the picture. Beside a road,
 the collision patch seats the shoulder on the same triangles that
 hold up the near terrain, including the cut or fill on a coarse world.
 The tyre samples in a patch share four recent corners. On a bridge,
-`RoadSurface::deck` gives the solid slab and steering walls the width
-of that particular deck. Over open water the rider steps out and swims.
+`RoadSurface::deck` puts the steering walls outside the road's shoulders.
+Clicking the deck picks the same lane as clicking the approach.
+Over open water the rider steps out and swims.
 
 Two routes may use the same bridge, possibly in opposite directions.
 Keep their original road and point indices for navigation. Build one
@@ -226,9 +227,10 @@ joins on the 80 km, 4096 world, on a highway, a forest track and a
 country road. Segment numbers depend on the land and the planner.
 
 ```sh
-MOPPE_DEMO_SEGMENT=0:688 tools/record /tmp/deck.mp4 cruise -- --seed 123
-MOPPE_DEMO_SEGMENT=198:65 tools/record /tmp/track.mp4 cruise -- --seed 129
-MOPPE_DEMO_SEGMENT=151:1 tools/record /tmp/arm.mp4 cruise --seconds 26 -- --seed 129
+export MOPPE_CRUISE_INTRO=0.01
+MOPPE_DEMO_SEGMENT=0:3796 tools/record /tmp/deck.mp4 cruise --start 4 --seconds 5
+MOPPE_DEMO_SEGMENT=196:26 tools/record /tmp/track.mp4 cruise --clock 21.5 --start 6.5 --seconds 7
+MOPPE_DEMO_SEGMENT=152:24 tools/record /tmp/arm.mp4 cruise --start 4 --seconds 5
 ```
 
 Use `tools/record /tmp/sweep.mp4 sweep` to try the transfer from tarmac

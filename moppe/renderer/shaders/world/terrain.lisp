@@ -430,8 +430,7 @@
                          (lo (min 0.0 (* lat (swizzle span :x))))
                          (hi (- len2 (min 0.0 (* lat (swizzle span :y))))))
                     (if (and (>= lon lo) (<= lon hi)
-                             (<= dist (if (= kind 2.0) (swizzle span :z)
-                                          (+ (swizzle span :z) (swizzle span :w)))))
+                             (<= dist (+ (swizzle span :z) (swizzle span :w))))
                         (if (= kind 2.0) 24.0 12.0) 0.0))))
               (rank (if (> dist 11.5) 1.0e6
                         (- (+ dist (* 40.0 is-path)) priority))))
@@ -644,7 +643,7 @@
 ;;; Taper the approach across the width of the deck. Both bits means
 ;;; the whole station is a short earthen link between two decks. The
 ;;; two derivatives turn the normal with the top, including at the kerb.
-(define-shader-function bridge-approach (road flags raw)
+(define-shader-function bridge-approach (road flags raw width)
   (let* ((dir (road-point-dir road))
          (side (vec2 (- 0.0 (swizzle dir :y)) (swizzle dir :x)))
          (across (road-point-across road))
@@ -655,9 +654,8 @@
          (run (if (= flags (uint 3)) 0.0
                   (clamp (/ (if start (swizzle dist :x) (swizzle dist :y))
                             span) 0.0 1.0)))
-         (width (max 0.01 (* 0.5 (road-point-shoulder road))))
-         (rim (clamp (- (/ (- (abs across) (road-point-half-width road))
-                            width) 1.0) 0.0 1.0))
+         (rim (clamp (/ (- (abs across) (road-point-half-width road)
+                           (road-point-shoulder road)) width) 0.0 1.0))
          (flat (- 1.0 (smoothstep 0.0 1.0 run)))
          (hold (- 1.0 (smoothstep 0.0 1.0 rim)))
          (w (* flat hold))
@@ -700,7 +698,7 @@
               (edge (clamp (/ (- (abs across) outer-edge) 1.5) 0.0 1.0))
               (hold (- 1.0 (smoothstep 0.0 1.0 edge)))
               (ramp (only-where (> flags (uint 0)) empty-apron
-                      (bridge-approach ,road flags raw)))
+                      (bridge-approach ,road flags raw (swizzle road-shape :w))))
               (count (only-where (> link (uint 0)) (uint 0)
                        (buffer-element road-index link))))
          (counted-fold (j count before ramp)
@@ -2784,6 +2782,34 @@
        :rough-change (* -0.18 face)
        :occlusion ao)))
 
+;;; A bridge has no ground tile of its own. Evaluate the road material in
+;;; ribbon coordinates instead of borrowing the riverbed's colour and slope.
+(define-shader-abstraction ribbon-base (ground footprint micro metres)
+  `(let* ((face (cross3 (derivative-x local-position) (derivative-y local-position))))
+     (counted-fold (once (if (> lift 0.5) (uint 1) (uint 0)) unused ,ground)
+       (let* ((along (swizzle paving :x))
+              (side (swizzle paving :y))
+              (half-width (swizzle paving :z))
+              (paved (step 0.0 (swizzle paving :w)))
+              (track (swizzle run-info :w))
+              (meso (read-detail detail linear-repeat field-uv *detail-meso*
+                                 ,metres ,footprint))
+              (tar (asphalt along side half-width ,footprint))
+              (look (asphalt-look tar))
+              (edge (max (* 0.75 ,footprint) 0.04))
+              (base (ballast-color ,micro (swizzle meso :x) (- (abs side) half-width)
+                                   paved edge))
+              (lane (road-albedo base side along half-width (swizzle run-info :z)
+                                 paved track look ,micro meso edge (swizzle run-info :x))))
+         (make-dry-ground
+           :path-ground lane :base-rough (mix 0.94 (asphalt-rough tar) paved)
+           :dry-slope (vec2 0.0 0.0) :powder (vec2 0.0 0.0)
+           :normal (normalize (if (< (swizzle face :y) 0.0) (* -1.0 face) face))
+           :compaction (mix 0.63 0.98 paved)
+           :puddle-pot (* paved (smoothstep 0.3 0.7 (swizzle look :w)))
+           :grain-strength (* 0.024 (asphalt-grit tar) paved)
+           :substrate 0.0 :closure 0.0 :canopy-density 0.0 :canopy-warmth 0.0)))))
+
 ;;; Apply live fine grain, 3D triplanar rock strata, close organic grit relief,
 ;;; weather wetness, coastal swash, vehicle snow tracks, sun shadows, PBR
 ;;; lighting, and atmospheric haze to a DRY-GROUND surface.
@@ -2807,6 +2833,7 @@
                                          metres)))))
           (micro (read-grain detail linear-repeat micro-uv micro-lod))
           (tiles-per-m (/ (* 1851.0 rd-scale) (max metres 1.0)))
+          (,dry ,(if ribbon-p `(ribbon-base ,dry ,footprint micro metres) dry))
           (normal (dry-ground-normal ,dry))
           (sun (swizzle sun-direction :xyz))
           (rain (swizzle road-batter :z))
@@ -3439,7 +3466,7 @@
                            (cached-ground-missing cached))))
 
 ;;; Live evaluation of the full ground and road material (for MOPPE_TERRAIN_CACHE=0).
-(define-shader-abstraction shade-ground-live ()
+(define-shader-abstraction shade-ground-live (ribbon-p)
   `(let* ((eye (swizzle camera-position :xyz))
           (distance (sqrt (dot (- world eye) (- world eye))))
           (across (derivative-x local-position))
@@ -3460,7 +3487,7 @@
                                               0.0)
                                 :w)))
      (shade-ground-dynamic dry footprint gi-sample 1.0 0.0 wall-warmth
-                           (default-bounce-albedo world relief) nil 0.0)))
+                           (default-bounce-albedo world relief) ,ribbon-p 0.0)))
 
 ;;; Instanced strip quads into the 1024x2560 ground material cache atlas.
 ;;; Each strip is three vec4s: rect (x0, y0, x1, y1 in atlas pixels), slot
@@ -3872,7 +3899,7 @@
                  (road-index :storage-buffer :binding 4 :element :uint)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (shade-ground-live))
+  (shade-ground-live nil))
 
 (define-shader-program terrain-live
   :vertex terrain-live-vertex
@@ -3959,12 +3986,13 @@
          (station (* (abs side) half-columns))
          (top-end (- half-columns 8.0))
          (segment-info (buffer-element road-segments (+ base (uint 1))))
-         (road-kind (swizzle segment-info :w))
+         (on-deck (= (swizzle segment-info :w) 2.0))
+         (road-kind (swizzle inst :w))
          ;; Reserve one interval for the asphalt face, four for the
          ;; shoulder, and three to seat the batter through the field mesh.
          (bevel (clamp (- station top-end) 0.0 1.0))
          (shoulder-t (clamp (/ (- station top-end 1.0) 4.0) 0.0 1.0))
-         (batter-t (clamp (- station top-end 5.0) 0.0 3.0))
+         (batter-t (if on-deck 0.0 (clamp (- station top-end 5.0) 0.0 3.0)))
          (batter-out (+ (* 0.35 (min batter-t 1.0))
                         (* (- (swizzle road-shape :w) 0.35)
                            (clamp (- batter-t 1.0) 0.0 1.0))
@@ -4001,7 +4029,7 @@
          (local (+ (* dir along-t) (* left (swizzle arc :x))
                    (* normal across)))
          (xz (+ start local (swizzle inst :yz)))
-         (found (road-nearest road-segments road-index xz (>= seg 0.0)))
+         (found (road-nearest road-segments road-index xz (not on-deck)))
          (road (road-point road-segments road-index xz found))
          (seg-shape (vec4 (road-point-half-width road)
                           (road-point-shoulder road)
@@ -4044,8 +4072,11 @@
                                    (mix (swizzle segment-info :x)
                                         (swizzle segment-info :y) along-t)))
                            0.20)))
+         (height (if on-deck (mix (swizzle segment-info :x)
+                                  (swizzle segment-info :y) along-t)
+                     (if abutting (road-point-centre road) seated)))
          (position (vec3 (swizzle xz :x)
-                         (if abutting (road-point-centre road) seated)
+                         height
                          (swizzle xz :y)))
          (current (* view-proj
                      (vec4 (- position (swizzle camera-position :xyz)) 1.0))))
@@ -4060,8 +4091,8 @@
                          1.0)))
     ;; The rut floor can lie just 1 mm above the formation. Only
     ;; discard where the nearest surface is a deck or unbuilt path.
-    (set-output lift (if abutting 0.01
-                         (mix -1.0 (max relief 0.01) built)))
+    (set-output lift (if on-deck 1.0
+                         (if abutting 0.01 (mix -1.0 (max relief 0.01) built))))
     ;; Keep a segment's coordinates continuous through its closing mitre.
     ;; At a crossing the shared terrain material takes over the overlap.
     ;; Positive weight for asphalt, negative for loose aggregate.
@@ -4079,7 +4110,7 @@
                           (road-point-along road)
                           (+ (swizzle segment-info :z) (* along-t (sqrt (dot dir dir)))))
                       across inst-half
-                      (if abutting (if (= road-kind 3.0) 1.0 -1.0)
+                      (if (or on-deck abutting) (if (= road-kind 3.0) 1.0 -1.0)
                           (if (> (dot unit (road-point-dir road)) 0.85)
                               (if (= road-kind 3.0)
                                   (* built (road-point-paved road))
@@ -4213,7 +4244,7 @@
   (let* ((above lift))
     (when (< above 0.004)
       (discard))
-    (shade-ground-live)))
+    (shade-ground-live t)))
 
 (define-shader-program road-ribbon-live
   :vertex road-ribbon-live-vertex

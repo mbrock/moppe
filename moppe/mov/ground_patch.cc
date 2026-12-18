@@ -160,10 +160,7 @@ namespace moppe::mov {
       // shoulder, the rendered bank spans at least 1.45 mesh cells.
       // On a large world that can lift it metres above the source field.
       // Seat the same road section on the triangle under the wheels.
-      const auto edge_of_tread =
-        road.bridge ? terrain::bridge_deck_half_width (
-                        road.tier, the_roads->formation ().deck_half_width)
-                    : road.half_width + road.shoulder;
+      const meters_t edge_of_tread = road.half_width + road.shoulder;
       if (road.found && road.kind == terrain::Road::Kind::Road &&
           abs (road.across) > edge_of_tread) {
         const auto bank =

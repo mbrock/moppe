@@ -498,10 +498,18 @@ namespace moppe::nhal::world {
                             render::Renderer::RoadSetup::rows_per_segment,
                           0u);
     m_ribbon_stamp = 0;
+    m_deck_segments.clear ();
     mark_cache_dirty ();
     if (setup.segment_rows.empty () || setup.index.empty () ||
         setup.buckets_x <= 0 || setup.buckets_z <= 0)
       return;
+    // Unlike the bank, the riverbed cannot stand in for a distant road.
+    // Keep the surfaced spans in view as far as their supporting meshes.
+    const auto directory = 2 * setup.buckets_x * setup.buckets_z;
+    for (std::uint32_t s = 0; s < m_ribbon_seen.size (); ++s)
+      if (setup.segment_rows[3 * s + 1][3] == 2.f &&
+          (setup.index[directory + 3 * s + 2] >> 30))
+        m_deck_segments.push_back (s);
     m_road_rows = device.create_buffer (
       { .size = setup.segment_rows.size_bytes (), .label = "road segments" },
       std::as_bytes (setup.segment_rows));
@@ -990,6 +998,26 @@ namespace moppe::nhal::world {
     }
     const std::uint32_t stamp = m_ribbon_stamp;
     m_ribbon_instances.clear ();
+    const auto add = [&] (std::uint32_t s, meters_t range, unsigned kind) {
+      const auto& [ax, az, bx, bz] = m_road_segments[stride * s];
+      const meters_t mx = 0.5f * (ax + bx) * u::m;
+      const meters_t mz = 0.5f * (az + bz) * u::m;
+      const meters_t ox = terrain::whole_periods (meters_value (eye_x - mx),
+                                                  meters_value (period_x)) *
+                          u::m;
+      const meters_t oz = terrain::whole_periods (meters_value (eye_z - mz),
+                                                  meters_value (period_z)) *
+                          u::m;
+      const meters_t half = 0.5f * std::hypot (bx - ax, bz - az) * u::m;
+      if (hypot (mx + ox - eye_x, mz + oz - eye_z) <= range + half)
+        m_ribbon_instances.push_back (
+          { float (s), meters_value (ox), meters_value (oz), float (kind) });
+    };
+    for (const auto s : m_deck_segments) {
+      const auto finish =
+        m_road_buckets[2 * bx_count * bz_count + 3 * s + 2] >> 30;
+      add (s, 2500.f * u::m, finish == 1 ? 0 : finish == 2 ? 3 : 4);
+    }
     for (int bz = z0; bz <= z1; ++bz) {
       const std::size_t row =
         std::size_t (terrain::wrap_index (bz, bz_count)) * bx_count;
@@ -1006,26 +1034,9 @@ namespace moppe::nhal::world {
           if (s >= segment_count || m_ribbon_seen[s] == stamp)
             continue;
           m_ribbon_seen[s] = stamp;
-          const auto& [ax, az, bx_end, bz_end] = m_road_segments[stride * s];
-          const float kind = m_road_segments[stride * s + 1][3];
-          // Footpaths and faint paths are worn, not built; a bridge's deck is a
-          // mesh.
-          if (kind == 1.0f || kind == 2.0f || kind == 5.0f)
-            continue;
-          const meters_t mx = 0.5f * (ax + bx_end) * u::m;
-          const meters_t mz = 0.5f * (az + bz_end) * u::m;
-          const meters_t ox = terrain::whole_periods (meters_value (eye_x - mx),
-                                                      meters_value (period_x)) *
-                              u::m;
-          const meters_t oz = terrain::whole_periods (meters_value (eye_z - mz),
-                                                      meters_value (period_z)) *
-                              u::m;
-          const meters_t half =
-            0.5f * std::hypot (bx_end - ax, bz_end - az) * u::m;
-          if (hypot (mx + ox - eye_x, mz + oz - eye_z) > reach + half)
-            continue;
-          m_ribbon_instances.push_back (
-            { float (s), meters_value (ox), meters_value (oz), 0.0f });
+          const auto kind = unsigned (m_road_segments[stride * s + 1][3]);
+          if (kind == 0 || kind == 3 || kind == 4)
+            add (s, reach, kind);
         }
       }
     }
