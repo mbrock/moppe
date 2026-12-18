@@ -28,6 +28,8 @@
 #include <future>
 #include <iomanip>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 
 #include <moppe/runtime/process.hh>
 #include <nxtui/presentation.hpp>
@@ -39,6 +41,45 @@
 namespace moppe {
   namespace game {
     namespace {
+      // While a CPU stage owns its inputs the host only presents the
+      // survey. A cancelled arrival joins the job before the borrowed
+      // world is released. Threadless hosts run the same work inline.
+      template <class Work>
+      class SurveyJob {
+        Work work;
+#if !MOPPE_THREADLESS
+        std::future<std::invoke_result_t<Work>> result;
+#endif
+
+      public:
+        SurveyJob (bool animate, Work fn) : work (std::move (fn)) {
+#if !MOPPE_THREADLESS
+          if (animate)
+            result = std::async (std::launch::async, work);
+#else
+          (void)animate;
+#endif
+        }
+
+        bool pending () const {
+#if !MOPPE_THREADLESS
+          return result.valid () &&
+                 result.wait_for (std::chrono::seconds::zero ()) !=
+                   std::future_status::ready;
+#else
+          return false;
+#endif
+        }
+
+        auto finish () {
+#if !MOPPE_THREADLESS
+          if (result.valid ())
+            return result.get ();
+#endif
+          return work ();
+        }
+      };
+
       // How far apart two places stand on the map, as std::hypot measures.
       meters_t plan_distance (const position_t& from, const position_t& to) {
         const plan_displacement_t apart = plan (from) - plan (to);
@@ -215,15 +256,19 @@ namespace moppe {
       }
     }
 
-    void MoppeGame::prepare_world_water () {
+    BuildSteps MoppeGame::prepare_world_water () {
       MOPPE_PROFILE_ZONE ("startup.prepare_world_water");
       render::Renderer& r = *m_renderer;
       // Horizontal water was prepared with the world on the loading worker.
       // The render handoff builds only the few vertical nickpoint curtains,
       // never a dense mesh along every river reach.
-      m_waterfall_surface.rebuild (r, surface (), generated_world ().rivers ());
+      {
+        MOPPE_PROFILE_ZONE ("startup.waterfalls");
+        m_waterfall_surface.rebuild (
+          r, surface (), generated_world ().rivers ());
+      }
       const terrain::WaterView water = generated_world ().water_view ();
-      m_bridges.rebuild (
+      return m_bridges.begin_rebuild (
         r,
         surface (),
         generated_world ().roads (),
@@ -632,14 +677,18 @@ namespace moppe {
       };
       co_await m_arrival->announce ("Marking out the villages",
                                     "Farms, shelters and wayside stops");
-#if MOPPE_THREADLESS
-      prepare_world_water ();
-      m_places.install (lay_out (), session ());
-      co_await m_arrival->announce ("Setting the foundations",
-                                    "Grading paths and building sites");
-#else
+#if !MOPPE_THREADLESS
       auto layout_job = std::async (std::launch::async, lay_out);
-      prepare_world_water ();
+#endif
+      {
+        auto bridges = prepare_world_water ();
+        while (!bridges.advance ())
+          co_await m_arrival->announce ("Marking out the villages",
+                                        "Crossing the rivers and bogs");
+      }
+#if MOPPE_THREADLESS
+      m_places.install (lay_out (), session ());
+#else
       while (m_loading.surveying () &&
              layout_job.wait_for (std::chrono::seconds::zero ()) !=
                std::future_status::ready)
@@ -647,6 +696,8 @@ namespace moppe {
                                       "Farms, shelters and wayside stops");
       m_places.install (layout_job.get (), session ());
 #endif
+      co_await m_arrival->announce ("Setting the foundations",
+                                    "Grading paths and building sites");
       lay_boardwalks ();
       if (m_places.sauna) {
         const auto& trail = m_places.sauna_trail;
@@ -737,7 +788,14 @@ namespace moppe {
                           world_raster_files ("relief.bin"));
         const int rows = MOPPE_THREADLESS ? 32 : chart.size ();
         for (;;) {
-          if (auto sheet = chart.paint_rows (rows)) {
+          SurveyJob ink (m_loading.surveying (),
+                         [&chart, rows] { return chart.paint_rows (rows); });
+          while (ink.pending ())
+            co_await m_arrival->announce (
+              "Drawing the chart", "Shading slopes and tracing contours");
+          if (auto sheet = ink.finish ()) {
+            co_await m_arrival->announce ("Drawing the chart",
+                                          "Adding the names of places");
             m_heads_up.install_map (r,
                                     generated_world (),
                                     m_places,
@@ -762,26 +820,56 @@ namespace moppe {
       co_await present_land ();
       // The typed water and ground presentations can upload only after
       // set_terrain has established the texture dimensions.
-      upload_water (r,
-                    generated_world ().water_surface (),
-                    spatial::get<terrain::surface_elevation> (surface ()),
-                    world ().water_level,
-                    world ().map_size);
-      co_await present_land ();
-      upload_surface_readings (r,
-                               surface (),
-                               generated_world ().readings (),
-                               generated_world ().water_surface ());
+      {
+        const auto& water = generated_world ().water_surface ();
+        const auto& land =
+          spatial::get<terrain::surface_elevation> (surface ());
+        SurveyJob shore (m_loading.surveying (), [&] {
+          return prepare_water (
+            water, land, world ().water_level, world ().map_size);
+        });
+        while (shore.pending ())
+          co_await present_land ();
+        auto sheet = shore.finish ();
+        sheet.upload_levels (r, water);
+        co_await present_land ();
+        sheet.upload_flow (r, water);
+      }
+      {
+        SurveyJob bed (m_loading.surveying (), [this] {
+          return read_river_bed (surface (),
+                                 generated_world ().water_surface ());
+        });
+        while (bed.pending ())
+          co_await present_land ();
+        const auto banks = bed.finish ();
+        auto layers = begin_surface_upload (r,
+                                            surface (),
+                                            generated_world ().readings (),
+                                            generated_world ().water_surface (),
+                                            banks);
+        while (!layers.advance ())
+          co_await present_land ();
+      }
       upload_fine_terrain (r, true);
       log_memory_phase ("activate.after_upload_terrain");
       co_await m_arrival->announce ("Growing the forest",
                                     "Birch, spruce and the moss below");
+      {
+        SurveyJob fields (m_loading.surveying (), [this] {
+          MOPPE_PROFILE_ZONE ("startup.enter_fields");
 #ifdef __EMSCRIPTEN__
-      m_generated_world->enter_play_fields ();
+          m_generated_world->enter_play_fields ();
 #else
-      // Key the native forest maps while the graded inputs still exist.
-      m_generated_world->enter_play_fields (/*fingerprint=*/true);
+          // Key the native forest maps while the graded inputs still exist.
+          m_generated_world->enter_play_fields (/*fingerprint=*/true);
 #endif
+        });
+        while (fields.pending ())
+          co_await m_arrival->announce ("Growing the forest",
+                                        "Birch, spruce and the moss below");
+        fields.finish ();
+      }
       // The large build columns have been released. Decode the fleet and
       // wildlife while the landscape and structures are being built.
       model_mesh::preload_actors ();
@@ -789,6 +877,8 @@ namespace moppe {
       settle_obstacles (false);
       grow_global_forest ();
       log_memory_phase ("activate.forest");
+      co_await m_arrival->announce ("Growing the forest",
+                                    "Boulders, fireweed and mushrooms");
       {
         const meters_t sea_level = world ().water_level;
         const BoulderStreamContext boulder_ctx {
@@ -809,13 +899,18 @@ namespace moppe {
       // Only the recorded geometry goes to the lighting worker. The
       // colliders are already complete when the animals come out.
       StructureShading shading;
-      m_places.build (
-        m_renderer,
-        world_ground (),
-        [this] (const position_t& near, meters_t reach) {
-          return m_forest.gather_trunks (near, reach);
-        },
-        &shading);
+      {
+        auto sites = m_places.begin_build (
+          m_renderer,
+          world_ground (),
+          [this] (const position_t& near, meters_t reach) {
+            return m_forest.gather_trunks (near, reach);
+          },
+          &shading);
+        while (!sites.advance ())
+          co_await m_arrival->announce ("Raising the roofs",
+                                        "Houses, bridges and railway stations");
+      }
       if (m_renderer)
         settle_obstacles (true);
       log_memory_phase ("activate.places_and_obstacles");
@@ -823,6 +918,8 @@ namespace moppe {
         "At the trailhead", "Letting out the animals and parking the bikes");
       m_places.let_out_animals (
         world_ground (), session (), m_home_base_position, m_spawn_position);
+      co_await m_arrival->announce ("At the trailhead",
+                                    "Finding a place to moor the boat");
       // MOPPE_DEMO=boat: the autopilot takes the boat out instead, and
       // MOPPE_WALK=boat-fish takes it out to fish.
       const char* demo_name = moppe::environment ("MOPPE_DEMO");
@@ -830,11 +927,17 @@ namespace moppe {
       const bool boat_demo =
         (demo_name && std::string_view (demo_name) == "boat") ||
         (walk_name && std::string_view (walk_name) == "boat-fish");
-      m_parking.park_boat (parking_lot (), boat_demo);
+      {
+        MOPPE_PROFILE_ZONE ("startup.park_boat");
+        m_parking.park_boat (parking_lot (), boat_demo);
+      }
       // MOPPE_DEMO=jet_ski: the autopilot rides the jet ski out instead.
       const bool jet_ski_demo =
         demo_name && std::string_view (demo_name) == "jet_ski";
-      m_parking.park_jet_ski (parking_lot (), jet_ski_demo);
+      {
+        MOPPE_PROFILE_ZONE ("startup.park_jet_ski");
+        m_parking.park_jet_ski (parking_lot (), jet_ski_demo);
+      }
       m_parking.park_spaceship (parking_lot ());
       m_parking.park_nasa_shuttle (parking_lot ());
       // Re-seat the trailhead bike with the full obstacle & solid-box field
@@ -880,7 +983,12 @@ namespace moppe {
           session ().settle_camera (surface ());
         }
       }
-      m_parking.park_land_and_air (parking_lot ());
+      co_await m_arrival->announce ("At the trailhead",
+                                    "Parking the bikes and trucks");
+      {
+        MOPPE_PROFILE_ZONE ("startup.park_land");
+        m_parking.park_land_and_air (parking_lot ());
+      }
       m_wakes.clear ();
       m_water_cannon.clear ();
       m_fire_hose.clear ();
@@ -890,12 +998,15 @@ namespace moppe {
       logic ().m_felled_trees.clear ();
       logic ().m_customization = m_customization;
       m_company.prefer (m_customization.avatar.nearest_outfit ());
-      m_wildfire.seed_outbreaks (
-        world_ground (),
-        m_trunk_field,
-        m_spawn_position,
-        static_cast<std::uint32_t> (recipe ().seed ().value),
-        logic ().m_day_hours);
+      {
+        MOPPE_PROFILE_ZONE ("startup.fires");
+        m_wildfire.seed_outbreaks (
+          world_ground (),
+          m_trunk_field,
+          m_spawn_position,
+          static_cast<std::uint32_t> (recipe ().seed ().value),
+          logic ().m_day_hours);
+      }
       stage_demo (
         {
           .session = session (),
@@ -1199,12 +1310,18 @@ namespace moppe {
         remember_seed (world (),
                        recipe ().generation_profile (),
                        static_cast<int> (recipe ().seed ().value));
-      m_generated_world->enter_play ();
+      {
+        MOPPE_PROFILE_ZONE ("startup.play");
+        m_generated_world->enter_play ();
+      }
       log_memory_phase ("activate.after_enter_play");
 #ifdef __APPLE__
       // The allocator can cache several GiB of empty generation buffers.
       // Request reclamation at the transition from loading to play.
-      malloc_zone_pressure_relief (nullptr, 0);
+      {
+        MOPPE_PROFILE_ZONE ("startup.pressure");
+        malloc_zone_pressure_relief (nullptr, 0);
+      }
       log_memory_phase ("activate.after_pressure_relief");
 #endif
       m_loading.release_survey ();

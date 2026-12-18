@@ -458,9 +458,9 @@ namespace moppe {
     // dedicated shaders; a WebGPU backend reimplements this interface
     // rather than translating shaders at runtime.
     //
-    // Threading: create_texture/create_mesh/set_terrain are safe to
-    // call from the world-generation thread; everything between
-    // begin_frame and end_frame must stay on the render thread.
+    // During the survey, prepare data on workers but create and upload
+    // resources on the render thread between frames. The backing device
+    // can still be drawing the survey while the world is being built.
     class Renderer : public DeformedRenderer {
     public:
       ~Renderer () override = default;
@@ -545,19 +545,15 @@ namespace moppe {
       //
       // The sheets are RGBA8Unorm, filterable, and consumed synchronously
       // because TexturePixels borrows its source.
-      virtual void set_terrain_materials (const TexturePixels& landscape,
-                                          const TexturePixels& ground,
-                                          const TexturePixels& plants,
-                                          const TexturePixels& more_plants,
-                                          const TexturePixels& scars,
-                                          const TexturePixels& bedrock) {
-        (void)landscape;
-        (void)ground;
-        (void)plants;
-        (void)more_plants;
-        (void)scars;
-        (void)bedrock;
-      }
+      enum class TerrainLayer {
+        landscape,
+        ground,
+        plants,
+        more_plants,
+        scars,
+        bedrock
+      };
+      virtual void set_terrain_layer (TerrainLayer, const TexturePixels&) {}
 
       // Camera-local R8 relief of the snow. 128 is untouched powder; 255
       // is a bank `depth` high. An empty image disables the window.

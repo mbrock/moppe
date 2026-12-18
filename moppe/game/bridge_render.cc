@@ -1659,6 +1659,16 @@ namespace moppe::game {
                                const terrain::RoadNetwork& roads,
                                const terrain::RoadSurface& road_surface,
                                const StreamWaterQuery& stream_water) {
+    begin_rebuild (renderer, surface, roads, road_surface, stream_water)
+      .finish ();
+  }
+
+  BuildSteps
+  BridgeSurface::begin_rebuild (render::Renderer& renderer,
+                                const map::SurfaceGeometry& surface,
+                                const terrain::RoadNetwork& roads,
+                                const terrain::RoadSurface& road_surface,
+                                StreamWaterQuery stream_water) {
     m_bridges.clear ();
     m_lanterns.clear ();
     m_bridge_count = 0;
@@ -1670,8 +1680,10 @@ namespace moppe::game {
     if (!m_timber && !roads.roads.empty ())
       m_timber = load_tiled_tga (renderer, "textures/weathered-timber.tga");
     Builder builder { *this, renderer, surface, road_surface, stream_water };
-    for (std::size_t i = 0; i < roads.roads.size (); ++i)
+    for (std::size_t i = 0; i < roads.roads.size (); ++i) {
       builder.add_road (i, roads.roads[i]);
+      co_await std::suspend_always {};
+    }
     builder.report ();
     add_guardrails (road_surface);
   }

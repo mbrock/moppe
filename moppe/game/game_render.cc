@@ -383,12 +383,20 @@ namespace moppe {
       }
       {
         MOPPE_PROFILE_ZONE ("frame.effects");
-        light_opaque_scene (r, frame);
-
-        draw_water_surfaces (r, frame);
-        r.draw_model_glass ();
-        draw_boat_wakes (r, frame);
-        draw_actor_glows (r, frame);
+        {
+          MOPPE_PROFILE_ZONE ("frame.opaque");
+          light_opaque_scene (r, frame);
+        }
+        {
+          MOPPE_PROFILE_ZONE ("frame.water");
+          draw_water_surfaces (r, frame);
+        }
+        {
+          MOPPE_PROFILE_ZONE ("frame.glass");
+          r.draw_model_glass ();
+          draw_boat_wakes (r, frame);
+          draw_actor_glows (r, frame);
+        }
         draw_effect_layers (r, frame);
       }
       if (logic ().m_sand.active) {

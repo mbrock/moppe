@@ -96,12 +96,8 @@ namespace moppe::nhal::world {
       int tz,
       std::span<const render::BoulderInstance> instances) override;
     void evict_boulder_tile (int tx, int tz) override;
-    void set_terrain_materials (const render::TexturePixels& landscape,
-                                const render::TexturePixels& ground,
-                                const render::TexturePixels& plants,
-                                const render::TexturePixels& more_plants,
-                                const render::TexturePixels& scars,
-                                const render::TexturePixels& bedrock) override;
+    void set_terrain_layer (render::Renderer::TerrainLayer layer,
+                            const render::TexturePixels& pixels) override;
 
     // -- frame ------------------------------------------------------------
 

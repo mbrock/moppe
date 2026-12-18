@@ -2,6 +2,7 @@
 #define MOPPE_RENDER_TEXTURE_PIXELS_HH
 
 #include <moppe/gfx/math.hh>
+#include <moppe/parallel.hh>
 #include <moppe/spatial/bundle.hh>
 
 #include <algorithm>
@@ -276,17 +277,24 @@ namespace moppe::render {
       const Bundle& bundle = *static_cast<const Bundle*> (source);
       const std::size_t stride = bytes_per_pixel (format);
       const std::size_t lane = channel_bytes (format);
-      std::size_t channel = 0;
-      (
-        [&] {
-          const auto& column = spatial::get<QS> (bundle);
-          for (std::size_t pixel = 0; pixel < column.size (); ++pixel)
-            write_channel (destination + pixel * stride + channel * lane,
-                           format,
-                           stored_scalar (column[pixel]));
-          ++channel;
-        }(),
-        ...);
+      // Pixel ranges own disjoint bytes, including every lane of a
+      // planar input. Keep small tiles on the calling thread.
+      parallel_for (bundle.domain ().size (),
+                    32768,
+                    [&] (std::size_t begin, std::size_t end) {
+                      std::size_t channel = 0;
+                      (
+                        [&] {
+                          const auto& column = spatial::get<QS> (bundle);
+                          for (std::size_t pixel = begin; pixel < end; ++pixel)
+                            write_channel (destination + pixel * stride +
+                                             channel * lane,
+                                           format,
+                                           stored_scalar (column[pixel]));
+                          ++channel;
+                        }(),
+                        ...);
+                    });
     }
 
     template <typename Bundle, auto QS>
@@ -297,11 +305,15 @@ namespace moppe::render {
       const auto& column = spatial::get<QS> (bundle);
       const std::size_t stride = bytes_per_pixel (format);
       const std::size_t lane = channel_bytes (format);
-      for (std::size_t pixel = 0; pixel < column.size (); ++pixel) {
-        const Vec3 value = stored_vector (column[pixel]);
-        write_channel (destination + pixel * stride, format, value[0]);
-        write_channel (destination + pixel * stride + lane, format, value[2]);
-      }
+      parallel_for (
+        column.size (), 32768, [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t pixel = begin; pixel < end; ++pixel) {
+            const Vec3 value = stored_vector (column[pixel]);
+            write_channel (destination + pixel * stride, format, value[0]);
+            write_channel (
+              destination + pixel * stride + lane, format, value[2]);
+          }
+        });
     }
 
     template <typename Bundle, auto QS>
@@ -312,14 +324,17 @@ namespace moppe::render {
       const auto& column = spatial::get<QS> (bundle);
       const std::size_t stride = bytes_per_pixel (format);
       const std::size_t lane = channel_bytes (format);
-      for (std::size_t pixel = 0; pixel < column.size (); ++pixel) {
-        const Vec3 value = stored_vector (column[pixel]);
-        std::byte* at = destination + pixel * stride;
-        write_channel (at, format, value[0]);
-        write_channel (at + lane, format, value[2]);
-        write_channel (at + 2 * lane, format, value[1]);
-        write_channel (at + 3 * lane, format, 0.0f);
-      }
+      parallel_for (
+        column.size (), 32768, [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t pixel = begin; pixel < end; ++pixel) {
+            const Vec3 value = stored_vector (column[pixel]);
+            std::byte* at = destination + pixel * stride;
+            write_channel (at, format, value[0]);
+            write_channel (at + lane, format, value[2]);
+            write_channel (at + 2 * lane, format, value[1]);
+            write_channel (at + 3 * lane, format, 0.0f);
+          }
+        });
     }
   }
 

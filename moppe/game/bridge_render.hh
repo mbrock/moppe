@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_BRIDGE_RENDER_HH
 #define MOPPE_GAME_BRIDGE_RENDER_HH
 
+#include <moppe/game/build_steps.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/render/renderer.hh>
@@ -26,6 +27,13 @@ namespace moppe::game {
     using StreamWaterQuery =
       std::function<std::optional<meters_t> (plan_position_t)>;
 
+    // Advance on the render thread between survey frames. The inputs
+    // are borrowed until the last batch, which returns true.
+    BuildSteps begin_rebuild (render::Renderer& renderer,
+                              const map::SurfaceGeometry& surface,
+                              const terrain::RoadNetwork& roads,
+                              const terrain::RoadSurface& road_surface,
+                              StreamWaterQuery stream_water = {});
     void rebuild (render::Renderer& renderer,
                   const map::SurfaceGeometry& surface,
                   const terrain::RoadNetwork& roads,

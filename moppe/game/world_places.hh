@@ -9,6 +9,7 @@
 
 #include <moppe/game/alpine_city.hh>
 #include <moppe/game/animals.hh>
+#include <moppe/game/build_steps.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/bus_render.hh>
 #include <moppe/game/convivial_places.hh>
@@ -38,7 +39,8 @@ namespace moppe::game {
 
   // One plan for a whole region. A worker builds this value against
   // the read-only ground. It contains neither a session nor live meshes.
-  // Lift and city only acquire GPU resources later, in WorldPlaces::build.
+  // Lift and city only acquire GPU resources later, in
+  // WorldPlaces::begin_build.
   struct WorldLayout {
     WorldLayout () = default;
     WorldLayout (const WorldGround& ground,
@@ -74,10 +76,10 @@ namespace moppe::game {
     // resident TrunkField.
     using TrunkGatherer =
       std::function<std::vector<mov::Trunk> (const position_t&, meters_t)>;
-    void build (render::Renderer* renderer,
-                const WorldGround& ground,
-                const TrunkGatherer& gather_trunks = {},
-                StructureShading* shading = nullptr);
+    BuildSteps begin_build (render::Renderer* renderer,
+                            WorldGround ground,
+                            TrunkGatherer gather_trunks = {},
+                            StructureShading* shading = nullptr);
 
     void settle_sites (render::Renderer& renderer,
                        const WorldGround& ground,

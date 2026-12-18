@@ -58,12 +58,8 @@ namespace moppe::nhal::world {
                       std::span<const terrain::SurfaceElevation> heights,
                       std::span<const terrain::TerrainNormal> normals);
 
-    void set_terrain_materials (const render::TexturePixels& landscape,
-                                const render::TexturePixels& ground,
-                                const render::TexturePixels& plants,
-                                const render::TexturePixels& more_plants,
-                                const render::TexturePixels& scars,
-                                const render::TexturePixels& bedrock);
+    void set_terrain_layer (render::Renderer::TerrainLayer layer,
+                            const render::TexturePixels& pixels);
 
     void set_roads (const render::Renderer::RoadSetup& setup);
 

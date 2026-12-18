@@ -12,7 +12,7 @@ namespace moppe::game {
       const map::SurfaceGeometry& geometry;
       const map::SurfaceReadings& readings;
       const terrain::WaterSheets& water;
-      RiverBedReading river_bed;
+      const RiverBedReading& river_bed;
     };
 
     void write_landscape_materials (const void* opaque,
@@ -122,41 +122,54 @@ namespace moppe::game {
                                 const map::SurfaceGeometry& geometry,
                                 const map::SurfaceReadings& readings,
                                 const terrain::WaterSheets& water) {
-    MOPPE_PROFILE_ZONE ("surface.upload_readings");
+    const auto bed = read_river_bed (geometry, water);
+    begin_surface_upload (renderer, geometry, readings, water, bed).finish ();
+  }
+
+  BuildSteps begin_surface_upload (render::Renderer& renderer,
+                                   const map::SurfaceGeometry& geometry,
+                                   const map::SurfaceReadings& readings,
+                                   const terrain::WaterSheets& water,
+                                   const RiverBedReading& bed) {
     const TerrainMaterialSource source {
       geometry,
       readings,
       water,
-      read_river_bed (geometry, water),
+      bed,
     };
-    const auto pixels = [&] (render::PixelFormat format,
-                             render::TexturePixels::Writer writer) {
-      return render::TexturePixels (readings.domain ().width (),
+    using Layer = render::Renderer::TerrainLayer;
+    const auto send = [&] (Layer layer, render::TexturePixels::Writer writer) {
+      MOPPE_PROFILE_ZONE ("surface.upload_layer");
+      renderer.set_terrain_layer (layer,
+                                  { readings.domain ().width (),
                                     readings.domain ().height (),
-                                    format,
+                                    render::PixelFormat::rgba8unorm,
                                     &source,
-                                    writer);
+                                    writer });
     };
-
-    renderer.set_terrain_materials (
-      pixels (render::PixelFormat::rgba8unorm, &write_landscape_materials),
-      pixels (render::PixelFormat::rgba8unorm, &write_ground_materials),
-      pixels (render::PixelFormat::rgba8unorm,
-              &write_lanes<map::lichen_abundance,
-                           map::heather_abundance,
-                           map::bilberry_abundance,
-                           map::sphagnum_abundance>),
-      pixels (render::PixelFormat::rgba8unorm,
-              &write_lanes<map::dwarf_birch_abundance,
-                           map::sedge_abundance,
-                           map::alvar_abundance,
-                           map::limestone_cover>),
-      pixels (render::PixelFormat::rgba8unorm,
-              &write_lanes<map::fireweed_abundance,
-                           map::grazing_pressure,
-                           map::burn_recency,
-                           map::stand_recovery>),
-      pixels (render::PixelFormat::rgba8unorm,
-              &write_lanes<map::bedrock_exposure, map::spring_fen_abundance>));
+    send (Layer::landscape, &write_landscape_materials);
+    co_await std::suspend_always {};
+    send (Layer::ground, &write_ground_materials);
+    co_await std::suspend_always {};
+    send (Layer::plants,
+          &write_lanes<map::lichen_abundance,
+                       map::heather_abundance,
+                       map::bilberry_abundance,
+                       map::sphagnum_abundance>);
+    co_await std::suspend_always {};
+    send (Layer::more_plants,
+          &write_lanes<map::dwarf_birch_abundance,
+                       map::sedge_abundance,
+                       map::alvar_abundance,
+                       map::limestone_cover>);
+    co_await std::suspend_always {};
+    send (Layer::scars,
+          &write_lanes<map::fireweed_abundance,
+                       map::grazing_pressure,
+                       map::burn_recency,
+                       map::stand_recovery>);
+    co_await std::suspend_always {};
+    send (Layer::bedrock,
+          &write_lanes<map::bedrock_exposure, map::spring_fen_abundance>);
   }
 }

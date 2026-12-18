@@ -3,6 +3,7 @@
 #include <moppe/renderer/world/field_texture.hh>
 #include <moppe/terrain/lithology.hh>
 
+#include <moppe/game/river_stones.hh>
 #include <moppe/game/surface_presentation.hh>
 #include <moppe/render/texture_pixels.hh>
 #include <moppe/spatial/bundle_operations.hh>
@@ -1009,4 +1010,46 @@ MOPPE_TEST (apply_disturbed_vegetation_is_bit_identical_to_full_recompute) {
              get<map::spring_fen_abundance> (expected_veg));
   check_col (get<map::forest_cover> (incremental),
              get<map::forest_cover> (expected_cover));
+}
+
+MOPPE_TEST (the_survey_can_pause_cancel_and_resume_between_material_sheets) {
+  using namespace moppe;
+  struct Recorder : test::RecordingRenderer {
+    std::vector<std::pair<TerrainLayer, std::vector<std::byte>>> sheets;
+    void set_terrain_layer (TerrainLayer layer,
+                            const render::TexturePixels& pixels) override {
+      auto& [key, bytes] = sheets.emplace_back (
+        layer, std::vector<std::byte> (pixels.byte_size ()));
+      pixels.write_into (bytes.data ());
+    }
+  };
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    16, 16, spatial_extent_in_metres (Vec3 (32, 0, 32))));
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
+                     terrain::surface_elevation_point (5.f * u::m));
+  map::rebuild_geometry (surface);
+  const auto water = test::dry_water (surface);
+  const auto readings = test::complete_readings (surface, {});
+  const auto bank = game::read_river_bed (surface, water);
+  Recorder expected;
+  game::upload_surface_readings (expected, surface, readings, water);
+  MOPPE_CHECK (expected.sheets.size () == 6);
+  Recorder partial;
+  {
+    auto task =
+      game::begin_surface_upload (partial, surface, readings, water, bank);
+    MOPPE_CHECK (partial.sheets.empty ());
+    MOPPE_CHECK (!task.step ());
+    MOPPE_CHECK (partial.sheets.size () == 1);
+    MOPPE_CHECK (partial.sheets.front () == expected.sheets.front ());
+  }
+  MOPPE_CHECK (partial.sheets.size () == 1);
+  Recorder resumed;
+  auto task =
+    game::begin_surface_upload (resumed, surface, readings, water, bank);
+  for (int i = 0; i < 5; ++i)
+    MOPPE_CHECK (!task.step ());
+  MOPPE_CHECK (task.step ());
+  task.finish ();
+  MOPPE_CHECK (resumed.sheets == expected.sheets);
 }

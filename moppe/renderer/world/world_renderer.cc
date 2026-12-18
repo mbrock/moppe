@@ -165,16 +165,10 @@ namespace moppe::nhal::world {
     m_boulders.evict_boulder_tile (tx, tz);
   }
 
-  void WorldRenderer::set_terrain_materials (
-    const render::TexturePixels& landscape,
-    const render::TexturePixels& ground,
-    const render::TexturePixels& plants,
-    const render::TexturePixels& more_plants,
-    const render::TexturePixels& scars,
-    const render::TexturePixels& bedrock) {
+  void WorldRenderer::set_terrain_layer (TerrainLayer layer,
+                                         const render::TexturePixels& pixels) {
     m_grass.invalidate_habitat ();
-    m_terrain.set_terrain_materials (
-      landscape, ground, plants, more_plants, scars, bedrock);
+    m_terrain.set_terrain_layer (layer, pixels);
   }
 
   void WorldRenderer::offer_platform_drawable (void* drawable) {

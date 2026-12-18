@@ -112,13 +112,20 @@ namespace moppe::game {
                          const WorldGround& ground,
                          const BusLine& line,
                          const LiftBridge& lift) {
+    begin_rebuild (r, ground, line, lift).finish ();
+  }
+
+  BuildSteps Railway::begin_rebuild (render::Renderer& r,
+                                     const WorldGround& ground,
+                                     const BusLine& line,
+                                     const LiftBridge& lift) {
     using namespace mesh_primitives;
     using u::m;
     m_track.clear ();
     m_piers.clear ();
     m_platforms.clear ();
     if (line.empty ())
-      return;
+      co_return;
     render::DrawList dl;
     for (bool distant : { false, true }) {
       auto& train = distant ? m_distant : m_express;
@@ -324,6 +331,7 @@ namespace moppe::game {
         }
       dl.end ();
       m_track.push_back ({ door, r.create_mesh (dl) });
+      co_await std::suspend_always {};
     }
     m_names = names.empty () ? nullptr : r.create_world_text (names);
     // Start at the far abutment and finish at the near one. Only the
@@ -581,6 +589,7 @@ namespace moppe::game {
         dl.pop ();
       }
       m_track.push_back ({ origin, r.create_mesh (dl), std::move (panels) });
+      co_await std::suspend_always {};
     }
     // The survey crosses the seam. TrunkField places periodic copies of
     // canonical shapes, even when the track mesh belongs to the next lap.

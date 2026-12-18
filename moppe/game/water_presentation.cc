@@ -79,24 +79,45 @@ namespace moppe::game {
     }
   }
 
+  WaterPresentation
+  prepare_water (const terrain::WaterSheets& water,
+                 std::span<const terrain::SurfaceElevation> ground,
+                 meters_t water_datum,
+                 const spatial_extent_t& world_extent) {
+    return { ocean_setup (
+               water_datum, world_extent, wet_patches (water, ground)),
+             make_shore_surf (water, ground) };
+  }
+
   void upload_water (render::Renderer& renderer,
                      const terrain::WaterSheets& water,
                      std::span<const terrain::SurfaceElevation> ground,
                      meters_t water_datum,
                      const spatial_extent_t& world_extent) {
     MOPPE_PROFILE_ZONE ("water.upload");
+    const auto sheet = prepare_water (water, ground, water_datum, world_extent);
+    sheet.upload_levels (renderer, water);
+    sheet.upload_flow (renderer, water);
+  }
+
+  void
+  WaterPresentation::upload_levels (render::Renderer& renderer,
+                                    const terrain::WaterSheets& water) const {
+    MOPPE_PROFILE_ZONE ("startup.ocean");
+    renderer.set_ocean (ocean,
+                        render::texture_pixels<terrain::surface_elevation,
+                                               terrain::wave_amplitude> (
+                          water, render::PixelFormat::rg32f));
+  }
+
+  void
+  WaterPresentation::upload_flow (render::Renderer& renderer,
+                                  const terrain::WaterSheets& water) const {
+    MOPPE_PROFILE_ZONE ("startup.currents");
     using render::PixelFormat;
-    renderer.set_ocean (
-      ocean_setup (water_datum, world_extent, wet_patches (water, ground)),
-      render::texture_pixels<terrain::surface_elevation,
-                             terrain::wave_amplitude> (water,
-                                                       PixelFormat::rg32f));
     renderer.set_water_flow (
       render::spatial_texture_pixels<terrain::water_velocity> (
         water, PixelFormat::rgba16f));
-    // Computed from the finished water, at activation, not persisted in
-    // the land/world cache and never used by buoyancy.
-    const ShoreSurf surf = make_shore_surf (water, ground);
     renderer.set_shore_surf ({ surf.width,
                                surf.height,
                                PixelFormat::rgba16f,

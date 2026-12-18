@@ -83,27 +83,25 @@ namespace moppe::test {
         water_flow.push_back (lanes[1][index]);
       }
     }
-    void set_terrain_materials (const render::TexturePixels& landscape,
-                                const render::TexturePixels& ground,
-                                const render::TexturePixels&,
-                                const render::TexturePixels&,
-                                const render::TexturePixels&,
-                                const render::TexturePixels&) override {
-      const auto landscape_lanes = render::decode_channels (landscape);
-      const auto ground_lanes = render::decode_channels (ground);
-      if (landscape_lanes.size () == 4) {
-        moisture = landscape_lanes[0];
-        erosion = landscape_lanes[1];
-        deposition = landscape_lanes[2];
-        forest_cover = landscape_lanes[3];
-      }
-      if (ground_lanes.size () == 4) {
-        shore_distance = ground_lanes[0];
+    void set_terrain_layer (TerrainLayer layer,
+                            const render::TexturePixels& pixels) override {
+      if (layer != TerrainLayer::landscape && layer != TerrainLayer::ground)
+        return;
+      const auto lanes = render::decode_channels (pixels);
+      if (lanes.size () != 4)
+        return;
+      if (layer == TerrainLayer::landscape) {
+        moisture = lanes[0];
+        erosion = lanes[1];
+        deposition = lanes[2];
+        forest_cover = lanes[3];
+      } else {
+        shore_distance = lanes[0];
         for (float& distance : shore_distance)
           distance = render::terrain_shore_metres (distance);
-        snow_support = ground_lanes[1];
-        trail_influence = ground_lanes[2];
-        home_base_influence = ground_lanes[3];
+        snow_support = lanes[1];
+        trail_influence = lanes[2];
+        home_base_influence = lanes[3];
       }
     }
     void

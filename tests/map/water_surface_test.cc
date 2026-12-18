@@ -150,3 +150,33 @@ MOPPE_TEST (water_presentation_names_the_terrain_patches_that_hold_water) {
   };
   MOPPE_CHECK (std::ranges::equal (renderer.ocean.wet_patches, corners));
 }
+
+MOPPE_TEST (large_water_sheets_interleave_every_channel_across_worker_edges) {
+  using namespace moppe;
+  constexpr std::size_t across = 273, high = 259;
+  const terrain::TerrainDomain domain (
+    across, high, spatial_extent_in_metres (Vec3 (273, 1, 259)));
+  std::vector<float> height (2 * across * high), flow (height.size ());
+  for (std::size_t i = 0; i < across * high; ++i) {
+    height[2 * i] = float (i) * .125f;
+    height[2 * i + 1] = float (i % 31) / 32.f;
+    flow[2 * i] = float (i % 123) / 8.f;
+    flow[2 * i + 1] = -float (i % 237) / 4.f;
+  }
+  const auto water = water_sheets (domain, height, flow);
+  const auto levels =
+    render::decode_channels (render::texture_pixels<terrain::surface_elevation,
+                                                    terrain::wave_amplitude> (
+      water, render::PixelFormat::rg32f));
+  const auto current = render::decode_channels (
+    render::spatial_texture_pixels<terrain::water_velocity> (
+      water, render::PixelFormat::rgba16f));
+  MOPPE_CHECK (levels.size () == 2 && current.size () == 4);
+  for (std::size_t i = 0; i < across * high; ++i) {
+    MOPPE_CHECK (levels[0][i] == height[i * 2]);
+    MOPPE_CHECK (levels[1][i] == height[i * 2 + 1]);
+    MOPPE_CHECK (current[0][i] == flow[i * 2]);
+    MOPPE_CHECK (current[1][i] == flow[i * 2 + 1]);
+    MOPPE_CHECK (current[2][i] == 0.f && current[3][i] == 0.f);
+  }
+}

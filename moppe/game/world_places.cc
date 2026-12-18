@@ -194,33 +194,36 @@ namespace moppe::game {
                                            0.0f * proportion[one]);
   }
 
-  void WorldPlaces::build (render::Renderer* renderer,
-                           const WorldGround& ground,
-                           const TrunkGatherer& gather_trunks,
-                           StructureShading* shading) {
-    MOPPE_PROFILE_ZONE ("startup.build_places");
+  BuildSteps WorldPlaces::begin_build (render::Renderer* renderer,
+                                       WorldGround ground,
+                                       TrunkGatherer gather_trunks,
+                                       StructureShading* shading) {
     const PlaceGround placed = ground.place_ground ();
-    place_camps (
-      layout,
-      ground.generated.roads (),
-      placed,
-      [&ground,
-       &gather_trunks] (const position_t& near) -> std::optional<position_t> {
-        const std::vector<mov::Trunk> trunks =
-          gather_trunks ? gather_trunks (near, 90.0f * u::m)
-                        : ground.trunks.gather (near, 90.0f * u::m);
-        const std::optional<HammockSite> site = nearest_hammock_site (
-          trunks, near, ground.elevation_field (), 0.6f * u::m);
-        if (!site)
-          return std::nullopt;
-        const position_t middle = hammock_middle (*site);
-        const plan_displacement_t gap = terrain::torus_offset (
-          moppe::plan (near), moppe::plan (middle), ground.period ());
-        constexpr meters_t reach = 80.0f * u::m;
-        if (dot (gap, gap) > reach * reach)
-          return std::nullopt;
-        return middle;
-      });
+    {
+      MOPPE_PROFILE_ZONE ("startup.build_camps");
+      place_camps (
+        layout,
+        ground.generated.roads (),
+        placed,
+        [&ground,
+         &gather_trunks] (const position_t& near) -> std::optional<position_t> {
+          const std::vector<mov::Trunk> trunks =
+            gather_trunks ? gather_trunks (near, 90.0f * u::m)
+                          : ground.trunks.gather (near, 90.0f * u::m);
+          const std::optional<HammockSite> site = nearest_hammock_site (
+            trunks, near, ground.elevation_field (), 0.6f * u::m);
+          if (!site)
+            return std::nullopt;
+          const position_t middle = hammock_middle (*site);
+          const plan_displacement_t gap = terrain::torus_offset (
+            moppe::plan (near), moppe::plan (middle), ground.period ());
+          constexpr meters_t reach = 80.0f * u::m;
+          if (dot (gap, gap) > reach * reach)
+            return std::nullopt;
+          return middle;
+        });
+    }
+    co_await std::suspend_always {};
     append_convivial_hearths (convivial, layout);
     const auto riga_ground = fit_riga_sites (ground, riga);
     // The camera tour needs the final fitted heights and enough
@@ -245,24 +248,56 @@ namespace moppe::game {
       report ("Kalna", plot->plot);
       report ("garden gate", plot->gate);
     }
-    riga_walk.build (riga, riga_ground);
+    {
+      MOPPE_PROFILE_ZONE ("startup.build_riga_walk");
+      riga_walk.build (riga, riga_ground);
+    }
     if (!renderer)
-      return;
+      co_return;
+    co_await std::suspend_always {};
     const auto fitted = ground.structure_ground ();
     fit_sanctuaries (layout, fitted);
-    landscape.rebuild (*renderer, layout, fitted, shading);
-    base_landscape.rebuild (*renderer, base, fitted, shading);
+    co_await std::suspend_always {};
+    {
+      MOPPE_PROFILE_ZONE ("startup.build_structures");
+      landscape.rebuild (*renderer, layout, fitted, shading);
+    }
+    co_await std::suspend_always {};
+    {
+      MOPPE_PROFILE_ZONE ("startup.build_base");
+      base_landscape.rebuild (*renderer, base, fitted, shading);
+    }
     if (sauna)
       sauna_model.rebuild (*renderer, shading);
     if (shading)
       shading->start ();
-    convivial_landscape.rebuild (
-      *renderer, convivial, ground.generated.route_graph (), fitted);
-    riga_landscape.rebuild (*renderer, riga, riga_walk, riga_ground);
+    co_await std::suspend_always {};
+    {
+      MOPPE_PROFILE_ZONE ("startup.build_convivial");
+      convivial_landscape.rebuild (
+        *renderer, convivial, ground.generated.route_graph (), fitted);
+    }
+    co_await std::suspend_always {};
+    {
+      auto work =
+        riga_landscape.begin_rebuild (*renderer, riga, riga_walk, riga_ground);
+      while (!work.step ())
+        co_await std::suspend_always {};
+    }
+    co_await std::suspend_always {};
     bus_view.rebuild (*renderer, bus, layout.period);
-    railway.rebuild (*renderer, ground, rail, lift);
+    co_await std::suspend_always {};
+    {
+      auto work = railway.begin_rebuild (*renderer, ground, rail, lift);
+      while (!work.step ())
+        co_await std::suspend_always {};
+    }
+    co_await std::suspend_always {};
     lift.rebuild (*renderer);
-    city.rebuild (*renderer);
+    {
+      MOPPE_PROFILE_ZONE ("startup.build_city");
+      city.rebuild (*renderer);
+    }
   }
 
   void WorldPlaces::finish_sites (render::Renderer& renderer,

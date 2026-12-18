@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_RAILWAY_HH
 #define MOPPE_GAME_RAILWAY_HH
 
+#include <moppe/game/build_steps.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
@@ -12,6 +13,10 @@ namespace moppe::game {
   class Railway {
   public:
     static void plan (const BusLine&, PlacesPlan&);
+    BuildSteps begin_rebuild (render::Renderer&,
+                              const WorldGround&,
+                              const BusLine&,
+                              const LiftBridge&);
     void rebuild (render::Renderer&,
                   const WorldGround&,
                   const BusLine&,

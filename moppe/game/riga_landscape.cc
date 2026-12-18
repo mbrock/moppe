@@ -316,6 +316,13 @@ namespace moppe::game {
                                const RigaSites& sites,
                                const RigaWalkways& walk,
                                const PlaceGround& ground) {
+    begin_rebuild (renderer, sites, walk, ground).finish ();
+  }
+
+  BuildSteps RigaLandscape::begin_rebuild (render::Renderer& renderer,
+                                           const RigaSites& sites,
+                                           const RigaWalkways& walk,
+                                           const PlaceGround& ground) {
     m_period = ground.period;
     m_parts.clear ();
     m_lamps.clear ();
@@ -358,30 +365,37 @@ namespace moppe::game {
     if (const auto& s = sites.fukusima) {
       put (s->sauna, MOPPE_KIT (f_sauna), large);
       put (s->sauna, MOPPE_KIT (f_brickwork), yard);
+      co_await std::suspend_always {};
       put (s->sauna, MOPPE_KIT (f_hot_room), small);
       put (s->sauna, MOPPE_KIT (f_lounge), small);
       put (s->sauna, MOPPE_KIT (f_roof), large, Layer::sauna_roof);
       put (s->sauna, MOPPE_KIT (f_yard), yard);
+      co_await std::suspend_always {};
       put (s->furnace, MOPPE_KIT (f_furnace), yard);
       if (s->waterfront) {
         put (s->pier, MOPPE_KIT (f_pier), large);
         put (s->pier, MOPPE_KIT (f_canopy), large, Layer::canopy);
       }
+      co_await std::suspend_always {};
       put (s->bus, MOPPE_KIT (f_bus), large);
       put (s->bus, MOPPE_KIT (f_bus_art), yard);
       put (s->wall, MOPPE_KIT (f_wall), large);
       put (s->wall, MOPPE_KIT (f_murals), yard);
+      co_await std::suspend_always {};
       put (s->corner, MOPPE_KIT (f_return), large);
       put (s->corner, MOPPE_KIT (f_return_art), yard);
       put (s->tail, MOPPE_KIT (f_tail), large);
       put (s->tail, MOPPE_KIT (f_tail_art), yard);
+      co_await std::suspend_always {};
       put (s->container, MOPPE_KIT (f_container), large);
       put (s->container, MOPPE_KIT (f_awning), yard);
       put (s->garden, MOPPE_KIT (f_garden), yard);
       put (s->bar, MOPPE_KIT (f_bar), yard);
       put (s->fire, MOPPE_KIT (f_fire), small);
+      co_await std::suspend_always {};
       put (s->treehouse, MOPPE_KIT (f_treehouse), large);
       put (s->treehouse, MOPPE_KIT (f_treehouse_roof), large, Layer::tree_roof);
+      co_await std::suspend_always {};
       put (s->pallets, MOPPE_KIT (f_pallets), small);
       put (s->camp, MOPPE_KIT (f_camp), yard);
       put (s->hammock, MOPPE_KIT (f_hammock), small);
@@ -395,9 +409,12 @@ namespace moppe::game {
       }
     }
     if (const auto& k = sites.kalna) {
+      co_await std::suspend_always {};
       put (k->house, MOPPE_KIT (k_house), large);
+      co_await std::suspend_always {};
       put (k->gate, MOPPE_KIT (k_gate), yard);
       put (k->fences, MOPPE_KIT (k_fences), large, Layer::follow_ground);
+      co_await std::suspend_always {};
       put (k->container, MOPPE_KIT (k_container), large);
       put (
         k->container, MOPPE_KIT (k_container_roof), large, Layer::store_roof);
@@ -405,13 +422,16 @@ namespace moppe::game {
       put (k->container, MOPPE_KIT (k_right_door), large, Layer::right_door);
       put (k->container, MOPPE_KIT (k_barrow), small, Layer::barrow);
       put (k->container, MOPPE_KIT (k_wheel), small, Layer::wheel);
+      co_await std::suspend_always {};
       put (k->toilet, MOPPE_KIT (k_toilet), yard);
       put (k->toilet, MOPPE_KIT (k_toilet_roof), yard, Layer::toilet_roof);
       put (k->toilet, MOPPE_KIT (k_toilet_door), yard, Layer::toilet_door);
+      co_await std::suspend_always {};
       put (k->platforms, MOPPE_KIT (k_slide), yard);
       put (k->tunnel, MOPPE_KIT (k_tunnel_roof), yard, Layer::tunnel_roof);
       put (k->tunnel, MOPPE_KIT (k_tunnel_door), yard, Layer::tunnel_door);
       put (k->workbench, MOPPE_KIT (k_workbench), small);
+      co_await std::suspend_always {};
       if (k->water.installed ()) {
         render::DrawList dl;
         draw_waterworks (

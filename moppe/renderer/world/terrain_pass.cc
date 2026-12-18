@@ -269,20 +269,13 @@ namespace moppe::nhal::world {
       ensure_terrain_cache ();
   }
 
-  void
-  TerrainPass::set_terrain_materials (const render::TexturePixels& landscape,
-                                      const render::TexturePixels& ground,
-                                      const render::TexturePixels& plants,
-                                      const render::TexturePixels& more_plants,
-                                      const render::TexturePixels& scars,
-                                      const render::TexturePixels& bedrock) {
+  void TerrainPass::set_terrain_layer (render::Renderer::TerrainLayer layer,
+                                       const render::TexturePixels& pixels) {
     Device& device = m_frame.device ();
     spatial::LargeVector<std::byte> scratch;
     spatial::LargeVector<std::byte> downsampled;
-    auto sheet = [&] (Texture& texture,
-                      const render::TexturePixels& pixels,
-                      const char* label,
-                      unsigned limit = 2048) {
+    auto sheet = [&] (
+                   Texture& texture, const char* label, unsigned limit = 2048) {
       if (texture)
         device.destroy (texture);
       texture = {};
@@ -343,15 +336,30 @@ namespace moppe::nhal::world {
       texture = detail::field_texture (
         device, pixels, Format::rgba8_unorm, label, limit);
     };
-    sheet (m_landscape, landscape, "landscape materials");
-    sheet (m_ground,
-           ground,
-           "ground materials",
-           std::max (ground.width (), ground.height ()));
-    sheet (m_plants, plants, "plants");
-    sheet (m_more_plants, more_plants, "more plants");
-    sheet (m_scars, scars, "scars");
-    sheet (m_bedrock, bedrock, "bedrock");
+    using enum render::Renderer::TerrainLayer;
+    switch (layer) {
+    case landscape:
+      sheet (m_landscape, "landscape materials");
+      break;
+    case ground:
+      // Preserve the native footprint of narrow treads and signed shores.
+      sheet (m_ground,
+             "ground materials",
+             std::max (pixels.width (), pixels.height ()));
+      break;
+    case plants:
+      sheet (m_plants, "plants");
+      break;
+    case more_plants:
+      sheet (m_more_plants, "more plants");
+      break;
+    case scars:
+      sheet (m_scars, "scars");
+      break;
+    case bedrock:
+      sheet (m_bedrock, "bedrock");
+      break;
+    }
     mark_cache_dirty ();
   }
 

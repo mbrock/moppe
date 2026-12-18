@@ -1,5 +1,6 @@
 #pragma once
 
+#include <moppe/game/build_steps.hh>
 #include <moppe/game/riga_sites.hh>
 #include <moppe/render/renderer.hh>
 
@@ -17,6 +18,10 @@ namespace moppe::game {
   // editing the other structures on that site.
   class RigaLandscape {
   public:
+    BuildSteps begin_rebuild (render::Renderer& renderer,
+                              const RigaSites& sites,
+                              const RigaWalkways& walk,
+                              const PlaceGround& ground);
     void rebuild (render::Renderer& renderer,
                   const RigaSites& sites,
                   const RigaWalkways& walk,
