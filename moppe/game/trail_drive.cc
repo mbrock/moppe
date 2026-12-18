@@ -541,6 +541,14 @@ namespace moppe::game {
     return lead;
   }
 
+  grade_t riding_grade (Machine machine) {
+    if (machine == Machine::bike || machine == Machine::jeep)
+      return .4f * grade[one];
+    if (machine_kind (machine).pedalled)
+      return .18f * grade[one];
+    return .3f * grade[one];
+  }
+
   RideTap ride_tap (bool on_vehicle,
                     bool navigating,
                     meters_t distance,

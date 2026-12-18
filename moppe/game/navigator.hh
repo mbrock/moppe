@@ -41,6 +41,7 @@ namespace moppe::game {
 
   class Navigator {
   public:
+    enum class RideState { normal, turning, waiting, searching, blocked };
     enum class Hit {
       outside,
       expand,
@@ -71,7 +72,7 @@ namespace moppe::game {
       int choice = 0;
       const RoadRide* ride = nullptr;
       const RoadLead* lead = nullptr;
-      bool waiting = false;
+      RideState ride_state = RideState::normal;
     };
 
     struct Pick {

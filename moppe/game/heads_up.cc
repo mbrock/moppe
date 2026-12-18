@@ -2556,7 +2556,7 @@ namespace moppe::game {
       .choice = reading ? wheel.index () : 0,
       .ride = w.ride,
       .lead = w.lead,
-      .waiting = w.waiting
+      .ride_state = w.ride_state
     };
     const auto& bath = w.session.logic ().m_sauna;
     const bool local = bath.view > .5f * proportion[one];

@@ -231,6 +231,11 @@ build, test, and change the code; read this when working on a feature.
   over the ground to keep riding toward a moving target. Pull farther
   away to accelerate. A brass pin marks the target. Gold dots show
   the checked route and pale dots trace a turn still being tested.
+  The local rider looks for slopes the machine can climb without jets.
+  The corner map reports **Finding a way**, **No clear route** or
+  **Turning around**. A bike sent back across a bridge brakes straight
+  and paddles round. At low speed you can do the same with Shift and
+  the handlebars.
   Release to stop at the last target, even on a road. Click the road
   beside the vehicle for **Stop here**. The rider brakes and moves
   right where there is room. Click the stopped vehicle to step off.

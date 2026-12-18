@@ -180,14 +180,19 @@ namespace moppe::game {
         ground.trunks.gather (at, 9.f * u::m), id, ground.elevation_field ());
     }
 
+    grade_t route_grade (Doing doing) {
+      return doing == Doing::on_foot () ? .77f * grade[one]
+                                        : riding_grade (doing.machine);
+    }
+
     // Sweep the same resident colliders as the walker, following the
     // ground in short chords so a ridge can't hide a rock behind it.
     bool clear (const WorldGround& ground,
                 position_t a,
                 position_t b,
-                meters_t radius) {
+                meters_t radius,
+                grade_t grade_limit) {
       constexpr auto chord = 1.f * u::m;
-      constexpr auto grade_limit = .77f * grade[one];
       constexpr auto ford = .38f * u::m;
       const auto low =
         displacement (meters_t {}, radius + .12f * u::m, meters_t {});
@@ -1357,6 +1362,7 @@ namespace moppe::game {
   void MoppeGame::point_route () {
     auto& p = m_point;
     p.mode = logic ().m_doing;
+    p.route_blocked_until = {};
     const bool foot = p.mode == Doing::on_foot ();
     const auto radius = foot                              ? .43f * u::m
                         : p.mode.machine == Machine::bike ? .94f * u::m
@@ -1431,9 +1437,10 @@ namespace moppe::game {
                : end;
     if (approach && !p.onward)
       p.onward = p.doorway = true;
+    const auto limit = pointing_detail::route_grade (p.mode);
     const auto clear = [&] (position_t a, position_t b) {
       return (foot || p.walls.clear (plan (a), plan (b), radius)) &&
-             pointing_detail::clear (ground, a, b, radius);
+             pointing_detail::clear (ground, a, b, radius, limit);
     };
     p.progress = {};
     if (!action && !p.road && !p.look_ahead && p.bends.empty () &&
@@ -1475,18 +1482,20 @@ namespace moppe::game {
     MOPPE_PROFILE_ZONE ("point.detour");
     auto& p = m_point;
     const auto ground = world_ground ();
+    const auto limit = pointing_detail::route_grade (p.mode);
     auto result = p.search.advance (
       [&] (plan_position_t q) { return ground.on_ground (q); },
       [&] (position_t a, position_t b, meters_t radius) {
         return (p.mode == Doing::on_foot () ||
                 p.walls.clear (plan (a), plan (b), radius)) &&
-               pointing_detail::clear (ground, a, b, radius);
+               pointing_detail::clear (ground, a, b, radius, limit);
       });
     if (!result)
       return;
     p.path = std::move (*result);
     if (p.path.empty ()) {
       p.road.reset ();
+      p.route_blocked_until = p.age + 2.4f * u::s;
       p.braking = p.mode != Doing::on_foot () && !p.pull.dragging;
     }
     p.progress = {};
@@ -1836,6 +1845,9 @@ namespace moppe::game {
       if (p.search.pending () && p.target &&
           gap (p.target->at, hit->at) < (final ? .15f : 1.65f) * u::m)
         return;
+      if (!final && p.age < p.route_blocked_until && p.target &&
+          gap (p.target->at, hit->at) < .75f * u::m)
+        return;
       // The camera follows the hiker. Sub-stride changes at the end
       // of a valid path needn't run the entire route search again.
       // Always pick the exact spot at release.
@@ -1928,7 +1940,8 @@ namespace moppe::game {
               !pointing_detail::clear (ground,
                                        ground.on_ground (here),
                                        ground.on_ground (aim),
-                                       margin)) {
+                                       margin,
+                                       riding_grade (machine))) {
             stop.can_shift = false;
             aim = stop.aim (*p.road, *lane, machine, deck);
           }
@@ -2005,7 +2018,8 @@ namespace moppe::game {
             !pointing_detail::clear (ground,
                                      ground.on_ground (plan (here)),
                                      ground.on_ground (to),
-                                     margin)) {
+                                     margin,
+                                     riding_grade (p.mode.machine))) {
           p.cancel_route ();
           p.braking = true;
           return;
@@ -2054,9 +2068,10 @@ namespace moppe::game {
                       *p.road, ground.generated.roads (), ground.period () });
         // A collision or a jump far off the lane gives control back.
         if (p.road->off_course (lane) ||
-            p.progress.road_stalled (dt, plan.angle, speed))
+            p.progress.road_stalled (dt, plan.angle, speed)) {
           p.cancel_route ();
-        else if (turn)
+          p.route_blocked_until = p.age + 2.4f * u::s;
+        } else if (turn)
           park (*turn);
         else if (!p.steering.drive (input, plan, speed, dt, p.mode.machine)) {
           p.cancel_route ();
@@ -2079,8 +2094,10 @@ namespace moppe::game {
         p.steering.turn *= decay (11.f / u::s, dt).numerical_value_in (one);
         input.turn = p.steering.turn;
         p.pull.pace = speed;
-        if (speed > 1.5f * u::m / u::s)
+        if (speed > 1.5f * u::m / u::s && !rolling_back ())
           input.drive = -.6f * control_signal[one];
+        else if (p.mode.machine == Machine::bike || pedalled (p.mode))
+          input.run = true;
       }
       return;
     }
@@ -2088,6 +2105,7 @@ namespace moppe::game {
     const auto angle = aim_at (p.path.back ());
     if (p.progress.stalled (distance, dt, angle, speed)) {
       p.cancel_route ();
+      p.route_blocked_until = p.age + 2.4f * u::s;
       p.braking = true;
       return;
     }

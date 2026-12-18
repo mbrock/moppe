@@ -4,9 +4,11 @@
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/local_route.hh>
 #include <moppe/game/machine_controls.hh>
+#include <moppe/game/pointing.hh>
 #include <moppe/game/trail_drive.hh>
 #include <moppe/game/walker.hh>
 
+#include <tests/game/road_fixture.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
@@ -1216,4 +1218,41 @@ MOPPE_TEST (the_cargo_bike_can_paddle_round_but_not_rock_forever) {
     blocked =
       progress.road_stalled (.1f * u::s, (i % 2 ? .38f : -.4f) * u::rad, {});
   MOPPE_CHECK (blocked);
+}
+
+MOPPE_TEST (a_rider_goes_round_a_bank_the_walker_can_scramble_over) {
+  using namespace moppe::tests::ride;
+  const test::RoadFixture ridge (
+    [] (float x, float z) {
+      const auto run = std::max (std::abs (x - 32.f), std::abs (z - 32.f));
+      return (10.f + .68f * std::max (0.f, 6.f - run)) * u::m;
+    },
+    64.f * u::m,
+    128,
+    meters_t {},
+    14.f * u::m);
+  const auto ground = ridge.ground ();
+  const auto sample = [&] (plan_position_t p) { return ground.on_ground (p); };
+  const auto a = sample (place (20, 32));
+  const auto b = sample (place (44, 32));
+  const auto check = [&] (position_t from, position_t to, meters_t radius) {
+    return pointing_detail::clear (
+      ground, from, to, radius, riding_grade (Machine::bike));
+  };
+  constexpr auto width = .94f * u::m;
+  MOPPE_CHECK (pointing_detail::clear (ground, a, b, .43f * u::m));
+  MOPPE_CHECK (!check (a, b, width));
+  LocalRoute search;
+  search.begin (a, b, width, .24f * u::m);
+  std::optional<LocalRoute::Path> answer;
+  for (int i = 0; i < 160 && !answer; ++i)
+    answer = search.advance (sample, check);
+  MOPPE_CHECK (answer && answer->size () > 1);
+  auto previous = a;
+  while (!answer->empty ()) {
+    MOPPE_CHECK (check (previous, answer->back (), width));
+    previous = answer->back ();
+    answer->pop_back ();
+  }
+  MOPPE_CHECK (length (plan (b) - plan (previous)) < .25f * u::m);
 }

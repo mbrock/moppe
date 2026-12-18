@@ -76,7 +76,7 @@ namespace moppe::game {
     points_t caption_top {};
     const RoadRide* ride = nullptr;
     const RoadLead* lead = nullptr;
-    bool waiting = false;
+    Navigator::RideState ride_state = Navigator::RideState::normal;
   };
 
   struct LoadingStatus;

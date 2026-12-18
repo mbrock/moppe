@@ -127,6 +127,21 @@ namespace moppe {
     }
 
     HudWorld MoppeGame::hud_world () const {
+      const auto ride_state = [&] {
+        using State = Navigator::RideState;
+        if (logic ().m_doing.way != Doing::Way::driving)
+          return State::normal;
+        if (m_point.waiting)
+          return State::waiting;
+        if (m_point.age < m_point.route_blocked_until)
+          return State::blocked;
+        if (m_point.search.pending () && m_point.path.empty ())
+          return State::searching;
+        if (m_point.road &&
+            (m_point.steering.paddling || m_point.road->turn.manoeuvring ()))
+          return State::turning;
+        return State::normal;
+      };
       return { .session = session (),
                .world = generated_world (),
                .ground = world_ground (),
@@ -160,7 +175,7 @@ namespace moppe {
                .fire_notice_age = m_fire_notice_age,
                .ride = m_point.road ? &*m_point.road : nullptr,
                .lead = m_point.lead ? &*m_point.lead : nullptr,
-               .waiting = m_point.waiting };
+               .ride_state = ride_state () };
     }
 
     TerminalContext MoppeGame::terminal_context () const {

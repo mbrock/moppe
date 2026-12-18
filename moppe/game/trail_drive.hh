@@ -55,6 +55,9 @@ namespace moppe::game {
 
   enum class Machine : std::uint8_t;
 
+  // Off-road plans must allow a restart halfway up a slope without jets.
+  grade_t riding_grade (Machine machine);
+
   // A low-speed movement can face away from the destination. Check
   // traffic and obstructions in the direction the car actually travels.
   struct ParkingMove {
@@ -69,6 +72,10 @@ namespace moppe::game {
 
   class ThreePointTurn {
   public:
+    bool manoeuvring () const {
+      return m_phase != Phase::enter && m_phase != Phase::done;
+    }
+
     std::optional<ParkingMove> advance (Machine machine,
                                         const RoadLead& lane,
                                         direction_t heading,

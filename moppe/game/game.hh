@@ -593,7 +593,7 @@ namespace moppe {
         std::optional<RoadRide> road;
         std::optional<RoadLead> lead;
         std::optional<RideStop> stopping;
-        seconds_t exit_blocked_until {};
+        seconds_t exit_blocked_until {}, route_blocked_until {};
         bool braking = false, waiting = false;
         bool en_route (Doing current) const {
           return mode == current &&
@@ -625,7 +625,7 @@ namespace moppe {
           progress = {};
           steering = {};
           waiting = braking = false;
-          exit_blocked_until = {};
+          exit_blocked_until = route_blocked_until = {};
         }
       } m_point;
       Interaction m_interaction;

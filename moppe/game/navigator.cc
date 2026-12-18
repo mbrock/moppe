@@ -380,7 +380,8 @@ namespace moppe::game {
     };
     std::optional<TurnBadge> turn_badge (ChartBox glass,
                                          const Navigator::Frame& f) {
-      if (!f.ride || !f.ride->joined || f.waiting ||
+      if (!f.ride || !f.ride->joined ||
+          f.ride_state != Navigator::RideState::normal ||
           glass.width () < 136.f * u::pt || glass.height () < 83.f * u::pt)
         return {};
       const auto read = f.ride->readout ();
@@ -1089,8 +1090,14 @@ namespace moppe::game {
     const auto* active = f.ride ? f.ride->route.get () : nullptr;
     std::string caption;
     if (!m_board && (!draft || !m_expanded)) {
-      if (f.waiting)
+      if (f.ride_state == RideState::waiting)
         caption = "Giving way";
+      else if (f.ride_state == RideState::turning)
+        caption = "Turning around";
+      else if (f.ride_state == RideState::blocked)
+        caption = "No clear route";
+      else if (f.ride_state == RideState::searching)
+        caption = "Finding a way";
       else if (active) {
         caption = active->name.empty () ? pin_title : active->name;
         if (const auto read = f.ride->readout ()) {
