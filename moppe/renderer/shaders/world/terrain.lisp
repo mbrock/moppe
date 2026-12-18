@@ -2850,13 +2850,50 @@
            :grain-strength (* 0.024 (asphalt-grit tar) paved)
            :substrate 0.0 :closure 0.0 :canopy-density 0.0 :canopy-warmth 0.0)))))
 
+;;; Both terrain rings and the road use the same sky, horizon and
+;;; neighbouring surfaces. Read them at lighting time, after the material
+;;; is complete. Keeping them live through the rock, snow and aggregate
+;;; calculations spills registers on Metal.
+(define-shader-struct ground-lighting
+  (sky :vec4)
+  (sun :float)
+  (opposite :float)
+  (warmth :float)
+  (bounce :vec3))
+
+;;; The bent sky direction points out of the shade. Look back 20 m for
+;;; the forest wall and 160 m for the colour of the opposite slope.
+;;; Only the cached paths have the horizon maps and the global tile.
+(define-shader-abstraction read-ground-lighting (xz sun period)
+  `(let* ((uv (* ,xz (swizzle world-gi :xy)))
+          (sky (sample-level sky-gi linear-repeat uv 0.0))
+          (bent (* (vec2 (decode-signed-byte (swizzle sky :x))
+                         (decode-signed-byte (swizzle sky :y)))
+                   (swizzle world-gi :z))))
+     ,(if period
+          `(let* ((ha (sample-level horizon-a linear-repeat uv 0.0))
+                  (hb (sample-level horizon-b linear-repeat uv 0.0))
+                  (lit (horizon-sun-visibility ha hb ,sun
+                                                (swizzle world-gi :z) 0.0))
+                  (opp (horizon-at ha hb (* -1.0 ,sun)))
+                  (wall-uv (cache-world-uv (- ,xz (* bent 20.0)) ,period))
+                  (opp-uv (cache-world-uv (- ,xz (* bent 160.0)) ,period))
+                  (wall (sample-level cache-grain linear-clamp wall-uv 0.0))
+                  (slope (sample-level cache-albedo linear-clamp opp-uv 0.0)))
+             (make-ground-lighting
+              :sky sky :sun lit :opposite opp :warmth (swizzle wall :w)
+              :bounce (srgb (max (swizzle slope :xyz) (vec3 0.0 0.0 0.0)))))
+          `(let* ((wall-uv (- uv (* bent 20.0 (swizzle world-gi :xy))))
+                  (wall (sample-level closure linear-repeat wall-uv 0.0)))
+             (make-ground-lighting
+              :sky sky :sun 1.0 :opposite 0.0 :warmth (swizzle wall :w)
+              :bounce (default-bounce-albedo world relief))))))
+
 ;;; Apply live fine grain, 3D triplanar rock strata, close organic grit relief,
 ;;; weather wetness, coastal swash, vehicle snow tracks, sun shadows, PBR
 ;;; lighting, and atmospheric haze to a DRY-GROUND surface.
-(define-shader-abstraction shade-ground-dynamic (dry footprint gi-sample
-                                                 horizon-lit opp-horizon
-                                                 wall-warmth bounce-albedo
-                                                 ribbon-p missing)
+(define-shader-abstraction shade-ground-dynamic (dry footprint ribbon-p
+                                                 period missing)
   `(let* ((extent (swizzle size :xy))
           (eye (swizzle camera-position :xyz))
           (distance (sqrt (dot (- world eye) (- world eye))))
@@ -2884,79 +2921,6 @@
                                              (* -1.0 face) face))
                               (dry-ground-normal ,dry)))
                        `(dry-ground-normal ,dry)))
-          (sun (swizzle sun-direction :xyz))
-          (rain (swizzle road-batter :z))
-          ;; Even in fair weather, only flat damp trail hollows hold subtle
-          ;; moisture; rain fills flat depressions naturally.
-          (rain-pool (* (max rain 0.14) (dry-ground-puddle-pot ,dry)))
-          ;; The sea leaves a dark film on its low shore. Its footprint is
-          ;; coarse, so actual elevation confines it to the last half metre
-          ;; above water, and the original sheet excludes nearby freshwater.
-          ;; This is not flooding: neither the bed nor the water is moved.
-          ;; Outside its maximum reach the wetting is exactly zero. Do not
-          ;; make all the inland ground pay for the coastal texture queries.
-          (swash
-            (only-where (and (> above-sea -0.12) (< above-sea 0.62)) 0.0
-              (let* ((coast (shore-field xz))
-                     (coast-mask (sqrt (dot (swizzle coast :zw)
-                                            (swizzle coast :zw))))
-                     (wash (swizzle (shore-cycle
-                                      (swizzle coast :x)
-                                      (swizzle camera-position :w)) :y))
-                     (water-here (swizzle (sample-level water-levels
-                                                         linear-repeat
-                                                         field-at 0.0) :xy))
-                     (freshwater
-                       (and (> (* (swizzle water-here :x) (swizzle scale :y))
-                               (+ (swizzle world :y) 0.005))
-                            (< (swizzle water-here :y) 0.9)))
-                     (wash-height (+ 0.12 (* 0.42 wash))))
-                (* coast-mask
-                   (if freshwater 0.0 1.0)
-                   (- 1.0 (smoothstep 4.0 10.0 (- 0.0 (swizzle coast :y))))
-                   (- 1.0 (smoothstep (- wash-height 0.12)
-                                      (+ wash-height 0.08) above-sea))
-                   (smoothstep -0.12 0.0 above-sea)))))
-          ;; A retreating sheet briefly polishes the sand. The
-          ;; dark wet band is wider and dries more slowly than this
-          ;; thin sky reflection right at the foot of the beach.
-          (polish (* 0.80 swash
-                     (- 1.0 (smoothstep 0.01 0.22 above-sea))
-                     (smoothstep 0.94 0.997 (swizzle normal :y))
-                     (smoothstep 0.32 0.94 swash)))
-          (puddle (max rain-pool polish))
-          (wet (max rain (* 0.9 swash)))
-          (powder (dry-ground-powder ,dry))
-          (snow-raw (swizzle powder :x))
-          ;; Live 3D triplanar cliff strata, vertical fractures, alpine crags,
-          ;; and ledge-caught snow on steep slopes and high mountain flanks.
-          ;; Flat lowlands and roads (normal.y > 0.92) skip this completely.
-          (steep (smoothstep 0.90 0.54 (swizzle normal :y)))
-          (alpine-rock (* (smoothstep 0.30 0.62 rise-here)
-                          (smoothstep 0.93 0.68 (swizzle normal :y))))
-          (rock-env (max steep (* 0.90 alpine-rock)))
-          (rock-hit
-            (counted-fold (once (if (> rock-env 0.01) (uint 1) (uint 0)) unused
-              (make-rock-detail :dn (vec3 0.0 0.0 0.0) :tone 0.5
-                                :ao 1.0 :ledge 0.5))
-              (triplanar-rock-detail world normal ,footprint)))
-          ;; On high alpine ridges and peaks (above the climatic snowline or
-          ;; where snow already lies), horizontal strata shelves and concave
-          ;; couloirs trap crisp snow chutes while protruding vertical granite
-          ;; buttress ribs cut sharply through the snow blanket.
-          (climatic-snow (smoothstep 0.65 0.80 rise-here))
-          (alpine-snow-zone (* (max (smoothstep 0.02 0.15 snow-raw)
-                                    climatic-snow)
-                               (smoothstep 0.95 0.72 (swizzle normal :y))))
-          (ledge-shift (* (- (rock-detail-ledge rock-hit) 0.48) 0.82
-                          alpine-snow-zone))
-          (snow-on-ledge (smoothstep 0.36 0.64 (+ snow-raw ledge-shift)))
-          (snow-share (mix snow-raw snow-on-ledge alpine-snow-zone))
-          (to-eye (/ (- eye world) (max distance 0.0001)))
-          (cut-hit (only-where (> snow-share 0.01) (vec3 xz 0.0)
-                     (powder-contact xz normal to-eye ,footprint)))
-          (press (swizzle cut-hit :z))
-          (packed (* snow-share (smoothstep 0.0 0.105 (- 0.0 press))))
           (field-albedo (max (dry-ground-path-ground ,dry) (vec3 0.0 0.0 0.0)))
           ;; Resolve bitumen and painted lines in metres at the camera pixel.
           ;; Fade to the shared atlas before the near geometry runs out.
@@ -3037,6 +3001,82 @@
                                      road-half faint micro meso (swizzle pixel :y))))
                         (mix field-albedo soil reach))))
                  'field-albedo))
+          (sun (swizzle sun-direction :xyz))
+          (rain (swizzle road-batter :z))
+          ;; Even in fair weather, only flat damp trail hollows hold subtle
+          ;; moisture; rain fills flat depressions naturally.
+          (rain-pool (* (max rain 0.14) (dry-ground-puddle-pot ,dry)))
+          ;; The sea leaves a dark film on its low shore. Its footprint is
+          ;; coarse, so actual elevation confines it to the last half metre
+          ;; above water, and the original sheet excludes nearby freshwater.
+          ;; This is not flooding: neither the bed nor the water is moved.
+          ;; Outside its maximum reach the wetting is exactly zero. Do not
+          ;; make all the inland ground pay for the coastal texture queries.
+          (swash
+            (only-where (and (> above-sea -0.12) (< above-sea 0.62)) 0.0
+              (let* ((coast (shore-field xz))
+                     (coast-mask (sqrt (dot (swizzle coast :zw)
+                                            (swizzle coast :zw))))
+                     (wash (swizzle (shore-cycle
+                                      (swizzle coast :x)
+                                      (swizzle camera-position :w)) :y))
+                     (water-here (swizzle (sample-level water-levels
+                                                         linear-repeat
+                                                         field-at 0.0) :xy))
+                     (freshwater
+                       (and (> (* (swizzle water-here :x) (swizzle scale :y))
+                               (+ (swizzle world :y) 0.005))
+                            (< (swizzle water-here :y) 0.9)))
+                     (wash-height (+ 0.12 (* 0.42 wash))))
+                (* coast-mask
+                   (if freshwater 0.0 1.0)
+                   (- 1.0 (smoothstep 4.0 10.0 (- 0.0 (swizzle coast :y))))
+                   (- 1.0 (smoothstep (- wash-height 0.12)
+                                      (+ wash-height 0.08) above-sea))
+                   (smoothstep -0.12 0.0 above-sea)))))
+          ;; A retreating sheet briefly polishes the sand. The
+          ;; dark wet band is wider and dries more slowly than this
+          ;; thin sky reflection right at the foot of the beach.
+          (polish (* 0.80 swash
+                     (- 1.0 (smoothstep 0.01 0.22 above-sea))
+                     (smoothstep 0.94 0.997 (swizzle normal :y))
+                     (smoothstep 0.32 0.94 swash)))
+          (puddle (max rain-pool polish))
+          (wet (max rain (* 0.9 swash)))
+          (powder (dry-ground-powder ,dry))
+          (snow-raw (swizzle powder :x))
+          ;; Live 3D triplanar cliff strata, vertical fractures, alpine crags,
+          ;; and ledge-caught snow on steep slopes and high mountain flanks.
+          ;; Flat lowlands and roads (normal.y > 0.92) skip this completely.
+          (steep (smoothstep 0.90 0.54 (swizzle normal :y)))
+          (alpine-rock (* (smoothstep 0.30 0.62 rise-here)
+                          (smoothstep 0.93 0.68 (swizzle normal :y))))
+          (rock-env (max steep (* 0.90 alpine-rock)))
+          (rock-hit
+            (counted-fold (once (if (> rock-env 0.01) (uint 1) (uint 0)) unused
+              (make-rock-detail :dn (vec3 0.0 0.0 0.0) :tone 0.5
+                                :ao 1.0 :ledge 0.5))
+              (triplanar-rock-detail world normal ,footprint)))
+          ;; On high alpine ridges and peaks (above the climatic snowline or
+          ;; where snow already lies), horizontal strata shelves and concave
+          ;; couloirs trap crisp snow chutes while protruding vertical granite
+          ;; buttress ribs cut sharply through the snow blanket.
+          (climatic-snow (smoothstep 0.65 0.80 rise-here))
+          (alpine-snow-zone (* (max (smoothstep 0.02 0.15 snow-raw)
+                                    climatic-snow)
+                               (smoothstep 0.95 0.72 (swizzle normal :y))))
+          (ledge-shift (* (- (rock-detail-ledge rock-hit) 0.48) 0.82
+                          alpine-snow-zone))
+          (snow-on-ledge (smoothstep 0.36 0.64 (+ snow-raw ledge-shift)))
+          (snow-share (mix snow-raw snow-on-ledge alpine-snow-zone))
+          (to-eye (/ (- eye world) (max distance 0.0001)))
+          (cut-hit (only-where (> snow-share 0.01) (vec3 xz 0.0)
+                     (powder-contact xz normal to-eye ,footprint)))
+          (press (swizzle cut-hit :z))
+          (packed (* snow-share (smoothstep 0.0 0.105 (- 0.0 press))))
+          ;; Finish the snow while its contact point and powder are live.
+          (snow-data (snow-relief xz ,footprint snow-share powder packed
+                                  cut-hit sun normal))
           ;; Suppress stretched planar vegetation bleed on near-vertical walls
           ;; and preserve the broad geological tint (limestone vs dark gneiss)
           ;; while replacing vertical XZ smear with crisp 3D triplanar rock.
@@ -3182,8 +3222,6 @@
                        grit-slope)
                     planar-w
                     (- 1.0 puddle)))
-          (snow-data (snow-relief xz ,footprint snow-share powder packed
-                                  cut-hit sun normal))
           (near-slope (swizzle snow-data :xy))
           (rock-dn (* (rock-detail-dn rock-hit)
                       (* rock-env (- 1.0 (* 0.70 snow-share)))
@@ -3240,9 +3278,15 @@
           (fog (relief-haze (distance-fog distance (swizzle fog-color :w))
                             (swizzle world :y) (swizzle relief :x)
                             (swizzle relief :y)))
+          (lighting (read-ground-lighting xz sun ,period))
+          (gi-sample (ground-lighting-sky lighting))
+          (horizon-lit (ground-lighting-sun lighting))
+          (opp-horizon (ground-lighting-opposite lighting))
+          (wall-warmth (ground-lighting-warmth lighting))
+          (bounce-albedo (ground-lighting-bounce lighting))
           (direct (* (mix 1.0 (expt taps 1.3)
                           (clamp (* 2.5 (- 1.0 fog)) 0.0 1.0))
-                     ,horizon-lit canopy-far sastrugi-lit ground-micro-lit
+                     horizon-lit canopy-far sastrugi-lit ground-micro-lit
                      (mix 0.64 1.0 rock-ao)))
           (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
           (flash (snow-flash xz ,footprint snow-share packed direct
@@ -3283,22 +3327,22 @@
           (indirect (* (world-sky-indirect (swizzle ambient :xyz)
                                            (swizzle sun-diffuse :xyz) sun
                                            (swizzle sky-sun :xyz) overcast shaded
-                                           ,gi-sample
+                                           gi-sample
                                            (dry-ground-canopy-density ,dry)
                                            (max (dry-ground-canopy-warmth ,dry)
-                                                ,wall-warmth)
+                                                wall-warmth)
                                            (swizzle world-gi :z)
                                            (swizzle world-gi :w)
-                                           ,horizon-lit ,opp-horizon
-                                           ,bounce-albedo direct 0.0)
+                                           horizon-lit opp-horizon
+                                           bounce-albedo direct 0.0)
                        (mix 0.42 1.0 surface-ao)))
-          (sky-open (* (world-sky-open ,gi-sample
+          (sky-open (* (world-sky-open gi-sample
                                        (dry-ground-canopy-density ,dry)
                                        (swizzle world-gi :z)
                                        (swizzle world-gi :w) overcast 0.0)
                        (mix 0.45 1.0 surface-ao)))
           (fill (ground-fill indirect (swizzle sun-diffuse :xyz)
-                             (swizzle sky-sun :y) direct ,horizon-lit
+                             (swizzle sky-sun :y) direct horizon-lit
                              (dry-ground-base-rough ,dry) (swizzle normal :y)
                              snow-share surface-ao compaction))
           (diffuse-light (+ (* fill (swizzle response :xyz))
@@ -3494,31 +3538,8 @@
                 :grain-strength (* 0.40 (swizzle m3 :x))
                 :closure (swizzle m3 :y)
                 :canopy-density (swizzle m3 :z)
-                :canopy-warmth (swizzle m3 :w)))
-          (gi-uv (* xz (swizzle world-gi :xy)))
-          (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
-          (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
-          (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
-          (h-lit (horizon-sun-visibility ha hb (swizzle sun-direction :xyz)
-                                         (swizzle world-gi :z) 0.0))
-          (opp-h (horizon-at ha hb (* -1.0 (swizzle sun-direction :xyz))))
-          (bent-xz (* (vec2 (decode-signed-byte (swizzle gi-sample :x))
-                            (decode-signed-byte (swizzle gi-sample :y)))
-                      (swizzle world-gi :z)))
-          ;; Opposite slope's colour from the global world tile in cache-albedo,
-          ;; and blocking forest wall's autumn warmth 20 m into -BENT.
-          (opp-uv (cache-world-uv (- xz (* bent-xz 160.0)) period))
-          (wall-uv (cache-world-uv (- xz (* bent-xz 20.0)) period))
-          (wall-warmth (swizzle (sample-level cache-grain linear-clamp wall-uv
-                                              0.0)
-                                :w))
-          (bounce-albedo
-            (srgb (max (swizzle (sample-level cache-albedo linear-clamp opp-uv
-                                              0.0)
-                                :xyz)
-                       (vec3 0.0 0.0 0.0)))))
-     (shade-ground-dynamic dry footprint gi-sample h-lit opp-h wall-warmth
-                           bounce-albedo ,ribbon-p
+                :canopy-warmth (swizzle m3 :w))))
+     (shade-ground-dynamic dry footprint ,ribbon-p period
                            (cached-ground-missing cached))))
 
 ;;; Live evaluation of the full ground and road material (for MOPPE_TERRAIN_CACHE=0).
@@ -3531,19 +3552,8 @@
           (dry (eval-dry-ground (swizzle world :xz) (swizzle world :y) field-uv
                                 footprint
                                 (- 1.0 (smoothstep 450.0 650.0 distance))
-                                nil))
-          (gi-uv (* (swizzle world :xz) (swizzle world-gi :xy)))
-          (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
-          (bent-xz (* (vec2 (decode-signed-byte (swizzle gi-sample :x))
-                            (decode-signed-byte (swizzle gi-sample :y)))
-                      (swizzle world-gi :z)))
-          (wall-warmth (swizzle (sample-level closure linear-repeat
-                                              (- gi-uv (* bent-xz 20.0
-                                                          (swizzle world-gi :xy)))
-                                              0.0)
-                                :w)))
-     (shade-ground-dynamic dry footprint gi-sample 1.0 0.0 wall-warmth
-                           (default-bounce-albedo world relief) ,ribbon-p 0.0)))
+                                nil)))
+     (shade-ground-dynamic dry footprint ,ribbon-p nil 0.0)))
 
 ;;; Instanced strip quads into the 1024x2560 ground material cache atlas.
 ;;; Each strip is three vec4s: rect (x0, y0, x1, y1 in atlas pixels), slot
@@ -3821,25 +3831,12 @@
                                               (dot normal sun))
                                            (+ facing 0.35))
                                         -0.75 0.90))))
-         (gi-uv (* xz (swizzle world-gi :xy)))
-         (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
-         (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
-         (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
-         (h-lit (horizon-sun-visibility ha hb sun (swizzle world-gi :z) 0.0))
-         (opp-h (horizon-at ha hb (* -1.0 sun)))
-         (bent-xz (* (vec2 (decode-signed-byte (swizzle gi-sample :x))
-                           (decode-signed-byte (swizzle gi-sample :y)))
-                     (swizzle world-gi :z)))
-         (opp-uv (cache-world-uv (- xz (* bent-xz 160.0)) period))
-         (wall-uv (cache-world-uv (- xz (* bent-xz 20.0)) period))
-         (wall-warmth (swizzle (sample-level cache-grain linear-clamp wall-uv
-                                             0.0)
-                               :w))
-         (bounce-albedo
-           (srgb (max (swizzle (sample-level cache-albedo linear-clamp opp-uv
-                                             0.0)
-                               :xyz)
-                      (vec3 0.0 0.0 0.0))))
+         (lighting (read-ground-lighting xz sun period))
+         (gi-sample (ground-lighting-sky lighting))
+         (h-lit (ground-lighting-sun lighting))
+         (opp-h (ground-lighting-opposite lighting))
+         (wall-warmth (ground-lighting-warmth lighting))
+         (bounce-albedo (ground-lighting-bounce lighting))
          (ndotl-sun (max (dot normal sun) 0.0))
          (shadow-rel (+ local-position (* normal (ground-shadow-bias distance
                                       (+ 0.12 (* 0.45 (- 1.0 ndotl-sun)))))))
