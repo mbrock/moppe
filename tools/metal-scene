@@ -183,22 +183,18 @@ def submission_report(samples, adaptive, frames=DEFAULT_FRAMES):
 
 
 def measure(scene, out, capture, breakdown, system_trace, scratch, *,
-            adaptive, scale, size, resolve, frames=DEFAULT_FRAMES):
+            adaptive, scale, size, resolve, frames=DEFAULT_FRAMES,
+            realtime=False):
     measured_blocks = frames // BLOCK
     last_block = 1 + measured_blocks
     game = (Path(__file__).resolve().parents[1] /
             "build/moppe.app/Contents/MacOS/moppe")
-    control = scratch / "controls"
-    control.touch()
     sock = scratch / "studio.sock"
-    # The video clock advances exactly one 60 Hz step per rendered frame
-    # with a control file. Quit before recording starts, avoiding readbacks.
+    realtime = realtime or adaptive
     env = dict(os.environ, MOPPE_OPENING="none",
                MOPPE_CUSTOMIZER="off", MOPPE_CLOCK="11", MOPPE_DAY="0",
                MOPPE_WEATHER="fair", MOPPE_TEMPORAL_RESOLVE=resolve,
-               MOPPE_VIDEO=str(scratch / "late.mp4"),
-               MOPPE_VIDEO_START=str(120 + frames // 60),
-               MOPPE_CONTROL_FILE=str(control), MOPPE_STUDIO=str(sock),
+               MOPPE_STUDIO=str(sock),
                MOPPE_NHAL_TIMINGS="frames",
                MOPPE_NHAL_SCENE_BREAKDOWN="1" if breakdown else "0")
     for selector in ("MOPPE_DEMO", "MOPPE_WALK", "MOPPE_WALK_CAMERA",
@@ -210,12 +206,18 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                "4096", "--windowed", "--window-size", size]
     if scene == "ride":
         options.append("--inactive")
-    if adaptive:
-        # Both the video clock and an explicit render scale pin the
-        # resolution. Use the actual display clock and frame controller.
+    if realtime:
         for key in ("MOPPE_VIDEO", "MOPPE_VIDEO_START", "MOPPE_CONTROL_FILE"):
             env.pop(key, None)
     else:
+        # A control file advances the video clock one 60 Hz step per
+        # rendered frame. Quit before recording to avoid readbacks.
+        control = scratch / "controls"
+        control.touch()
+        env.update(MOPPE_VIDEO=str(scratch / "late.mp4"),
+                   MOPPE_VIDEO_START=str(120 + frames // 60),
+                   MOPPE_CONTROL_FILE=str(control))
+    if not adaptive:
         options.extend(["--render-scale", str(scale)])
     if capture:
         env["MTL_CAPTURE_ENABLED"] = "1"
@@ -321,6 +323,7 @@ def measure(scene, out, capture, breakdown, system_trace, scratch, *,
                 raise ValueError(f"no positive GPU timings. See {log}")
             report = dict(scene=scene, capture=capture, breakdown=breakdown,
                           frames=frames, adaptive=adaptive, resolve=resolve,
+                          simulation_clock="display" if realtime else "video",
                           render_scale=None if adaptive else scale,
                           window=size, drawable=drawable, scene_sizes=sizes,
                           mean_ms={k: v / measured_blocks
@@ -360,6 +363,8 @@ def main():
     parser.add_argument("--frames", type=int, default=DEFAULT_FRAMES,
                         help="timed frames after warmup, in multiples of "
                              f"{BLOCK} (default {DEFAULT_FRAMES})")
+    parser.add_argument("--realtime", action="store_true",
+                        help="use the gameplay clock even at fixed resolution")
     resolution = parser.add_mutually_exclusive_group()
     resolution.add_argument("--adaptive", action="store_true",
                             help="use real time and the gameplay budget")
@@ -390,7 +395,7 @@ def main():
         measure(args.scene, out, args.capture, args.breakdown,
                 args.system_trace, Path(tmp), adaptive=args.adaptive,
                 scale=args.render_scale, size=args.window_size, resolve=resolve,
-                frames=args.frames)
+                frames=args.frames, realtime=args.realtime)
     print(out)
 
 

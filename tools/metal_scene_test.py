@@ -55,6 +55,16 @@ class MetalSceneTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-consecutive"):
             presentations([15, 17, 18], seen)
 
+    def test_display_clock_never_fills_a_gap_or_reorders_samples(self):
+        serials = [122, 123, 124]
+        self.assertEqual(presentations(serials, {}), {})
+        self.assertEqual(presentations(serials, {122: 17, 124: 50}),
+                         {"missing_timestamps": 1})
+        for last in (32, 33):
+            times = {122: 17, 123: 33, 124: last}
+            self.assertEqual(presentations(serials, times),
+                             {"non_increasing_timestamps": 1})
+
     def test_counts_changes_inside_the_reporting_window(self):
         samples = [(t * 16000, "880x530", "shader") for t in range(601)]
         samples[50] = (50 * 16000, "960x578", "hardware")
