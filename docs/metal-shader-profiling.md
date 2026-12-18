@@ -38,8 +38,9 @@ frame. The walk begins at map coordinates (9539.3, 1985.7), heading 180°.
 `game.log` records GPU pass timings in 120-frame blocks after world ready.
 `timings.json` averages reports two through six by default (600 frames).
 Use `--frames 3600` for one minute at 60 Hz. The count must be a positive
-multiple of 120. An extra block at the start warms up the scene and one
-at the end drains delayed GPU timings and display callbacks. Use the
+multiple of 120. Discard the first report after world ready for warmup
+(that block can include loading frames). An extra block at the end
+drains delayed GPU timings and display callbacks. Use the
 ordinary run for total GPU pass time. The breakdown run starts separate
 encoders for terrain, tree tiers, undergrowth and water, which changes
 tile load/store and hidden-surface removal. The capture run records one
@@ -86,10 +87,12 @@ tools/metal-scene ride "$run/frame" --capture
 ```
 
 With `--adaptive` the game uses the display clock, the normal resolution
-controller and automatic reconstruction. Without it, the simulation
-uses the video clock and the input is pinned at half drawable width and
-height by default. Set `--render-scale` between 0.25 and 1 to lock another
-size. The 720 example draws 1280×720 into 1920×1080 at 2× density.
+controller and automatic reconstruction. Otherwise the input is pinned
+at half drawable width and height by default. Set `--render-scale` between
+0.25 and 1 to lock another size. The 720 example draws 1280×720 into
+1920×1080 at 2× density. Fixed runs advance one video step per frame for
+repeatable comparisons. Add `--realtime` to run the same fixed resolution
+on the gameplay clock. Check `simulation_clock` in the report.
 For this ride the locked run uses MetalFX on a compatible Mac by default.
 Captures default to the portable shader so Xcode can replay them without
 the MetalFX service. Set `--resolve shader`, `--resolve metalfx` or
@@ -124,6 +127,134 @@ A fixed run fails if the input size changes during measurement.
 it for adaptive comparisons. A controller can change step several times
 between readings in `scene_sizes`. The timing arithmetic can
 be checked on any platform with `python3 tools/metal_scene_test.py`.
+
+#### December 18, 2026 · clipping, water visibility and displayed frames
+
+On battery, the M5 rendered the 80 km forest ride at **1152×694** into a
+2560×1542 drawable. The HUD, post-processing, terrain detail and vegetation
+settings were unchanged. The render scale was fixed for every timed frame.
+
+```sh
+run=$(mktemp -d /tmp/moppe-1152.XXXXXX)
+for resolve in shader auto; do
+  tools/record-slot tools/metal-scene ride "$run/$resolve" \
+    --window-size 1280x832 --render-scale .45 --resolve "$resolve" \
+    --frames 3600
+done
+MOPPE_HITCH_MS=21 tools/record-slot tools/metal-scene ride "$run/display" \
+  --window-size 1280x832 --render-scale .45 --resolve shader --realtime \
+  --frames 3600
+```
+
+**Short runs.** Each row pools two 600-frame rides with RelWithDebInfo
+on Metal 4. Launch order was original, changed, changed, original. These
+are ordinary scene encoders, no capture, with the same cached land. The
+original (`1add1a4a`) had submission logging only. Compare like clocks.
+
+| Resolve | Build | Submitted FPS | Submission gaps >20 ms | Mean GPU pass sum |
+| --- | --- | ---: | ---: | ---: |
+| Shader | Original | 56.58 | 73/1200 | 17.09 ms |
+| Shader | Changed | 60.01 | 0/1200 | 14.55 ms |
+| MetalFX | Original | 47.41 | 319/1200 | 20.67 ms |
+| MetalFX | Changed | 49.56 | 253/1200 | 19.62 ms |
+
+With the shader resolve, both changed runs presented at 60.00 FPS with a
+maximum interval of 16.668 ms. Mean main scene time fell from 10.45 to
+8.95 ms and the resumed scene from 1.20 to 0.39 ms, plus 0.015 ms for
+water culling. Depth of field fell from 1.10 to 0.87 ms. Visibility
+culling rose from 0.61 to 0.70 ms. The pass sum fell by 14.9% in this
+comparison. Live clocks vary. An earlier control already reached
+60 FPS at 13.29 ms. Compare within each series, including the actual
+reconstruction method and the long frames.
+
+The MetalFX series ran after the longer rides below. All four launches
+used hardware reconstruction throughout. The mean GPU pass sum fell
+5.1% and the changed build displayed 49.62 FPS. The two series ran
+under different sustained loads. Use each original as its own control.
+
+**Long runs.** Each row measures 3,600 consecutive display intervals
+in the changed build (`a74606b8`). All timestamps were present. The
+simulation covers a minute on the video clock. Count an interval over
+20 ms once, even if it spans several refreshes.
+
+| Resolve | Simulation clock | Displayed FPS | Gaps >20 ms | p99 | Longest | GPU sum |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Shader | Video | 59.44 | 31 | 16.67 ms | 83.33 ms | 15.33 ms |
+| MetalFX | Video | 52.72 | 497 | 33.33 ms | 33.33 ms | 18.42 ms |
+| Shader | Display | 59.16 | 51 | 33.33 ms | 33.33 ms | 15.65 ms |
+
+With the shader resolve, nine of the 31 gaps came in the first 120
+measured frames. The longest interval was about 46 simulated seconds
+into the measurement. The submission log shows a 115.68 ms stall there.
+The cause is unresolved. The automatic run used hardware reconstruction
+on all 3,600 frames. MetalFX alone averaged 2.71 ms against 0.67 ms for
+the two shader passes. These were successive runs on battery, so clock
+changes can contribute to the difference too. No playback default or
+budget was changed.
+
+On the gameplay clock the long stall did not recur. Of 55 host turns
+logged over 21 ms during measurement, 53 also spent over 21 ms acquiring
+a drawable. That shows where the host waited. It cannot alone identify
+what delayed the GPU or display. The camera advances with real time on
+this run, so individual frames need not match the video-clock runs.
+
+**Adaptive play.** In a separate pair of 600-frame rides at the same
+window size with `--adaptive`, mean scene area rose from 536,830 to
+626,096 pixels (+16.6%). The original spent 181 frames at 880×530.
+The changed build spent 73 there and 136 at 1120×674. It displayed
+60.00 FPS with no gaps over 20 ms. Both builds used the shader resolve
+throughout the measured window. This single pair shows how the controller
+spent the savings on this route. Its resolution was free to change.
+
+**Shader evidence.** Xcode's overlapping replay at the medium GPU state
+reported a consistent state across these captures, sampling two of ten
+cores. The first changed camera was 0.74 m from the original. The final
+one was about 23 m farther along the road. These samples locate work.
+Their forced-clock durations cannot predict live FPS.
+
+| GPU replay | Original | Before the final fern change | Final |
+| --- | ---: | ---: | ---: |
+| GPU time | 19.06 ms | 18.03 ms | 17.72 ms |
+| Road fragment SIMD groups | 27,735 | 11,238 | 11,236 |
+| Road fragment sample share | 8.36% | 5.96% | 6.66% |
+| Water vertex sample share | 4.29% | 1.09% | 1.14% |
+| Fern vertex sample share | 2.71% | 2.09% | 1.17% |
+
+- [Luv's clip threshold](https://github.com/mbrock/luv/commit/15bfc8f2895070b74c715ff114961e1f3150d52a)
+  turns the road's existing 0.004 lift test into Metal clip distance.
+  Other targets keep a fragment guard. The shader also skips noise
+  where the material weight or filter support is zero. In a separate
+  alternating-frame trial the split terrain pass went from 2.47 to
+  2.12 ms. Road fragments still spill 96 bytes per thread.
+- The [water pass](nhal.md) tests conservative bounds against this
+  frame's opaque depth before running the wave vertex shader. Reading
+  the final indirect buffer showed only 75 of 260 runs drawing anything.
+  The cull itself took 0.11% of shader samples.
+- The grass pass checks the existing fade before shaping an entire shoot.
+  The tile kernel drops the last candidate only when its upper bound is
+  below the vertex cutoff. The captured fern draw went from 4,486 to
+  1,532 fans across the last two views. A separate alternating trial
+  measured the last change at 0.925 to 0.823 ms for blades and ferns.
+- Depth of field still samples four or eight taps at the same radii.
+  Rotating constant directions once per pixel and issuing colour and
+  depth reads together took the pass from 0.890 to 0.773 ms in another
+  paired test. An experimental clip plane on the sward canopy went the
+  other way (+0.083 ms), so it stayed out.
+
+These paired tests alternated pipeline variants in a local instrumented
+build, comparing adjacent frames with both orders represented. Split
+encoders change the workload. Do not add these savings to the live sums.
+
+**Image checks.** Matched 2560×1542 stills at frame 241 used the same
+clock, weather, focus and camera. The counts of pixels changing by over
+8 levels in any 8-bit RGB channel were 144 on the road, 4 low over the
+asphalt, 733 looking across the verge, 69 at camp and zero each in the
+forest and on the boat. The largest mean absolute channel difference
+was 0.0321/255. The boat also had zero such pixels against the direct
+fallback with `MOPPE_NO_HZB=1`. Two earlier road captures started with
+different sun visibility (0.08 vs 0). Repeating both builds with matching
+studio state removed a broad lighting difference. Moving scenes can
+still differ between runs of the same executable.
 
 #### December 18, 2026 · fixed scene sizes and adaptive play
 
