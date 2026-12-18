@@ -393,7 +393,7 @@ namespace moppe::garden {
         p.box (30, 523, 197, 1, sea);
         p.button (29, 534, 98, "Undo", A::back);
         p.button (131, 534, 98, "Redo", A::forward);
-        if (heat) {
+        if (heat && !inspect.light) {
           auto x = w - 233;
           const bool compact = inspect.selected && top_of_editor (h) < 246;
           p.panel (x, 94, 215, compact ? 78 : 142);
@@ -421,7 +421,7 @@ namespace moppe::garden {
             p.button (x + 13, 194, 189, "Export CSV", A::export_csv);
           }
         }
-        if (photo) {
+        if (photo && !inspect.light) {
           float x = w - 233;
           p.panel (x, 94, 215, 90);
           tag (x + 14, 117, "PHOTO REFERENCE");
@@ -560,9 +560,11 @@ namespace moppe::garden {
       p.hit (noon, top + 33, reach, 46, A::time);
     }
 
-    if (inspect.at && !scan && !inspect.menu &&
-        (!walking || inspect.pinned || inspect.measuring ||
-         (heat && !inspect.moving_to))) {
+    if (inspect.light && !scan)
+      sun_panel (p, frame, view, *inspect.light, w, top);
+    else if (inspect.at && !scan && !inspect.menu &&
+             (!walking || inspect.pinned || inspect.measuring ||
+              (heat && !inspect.moving_to))) {
       auto at = *inspect.at;
       if (auto q = frame.screen (s.on_ground (at, sensor_height))) {
         float cx = q->x () / scale, cy = q->z () / scale;
@@ -602,6 +604,8 @@ namespace moppe::garden {
            selected ? "PLANTING   /   TOP"
            : bed    ? "BED SOIL   /   +15 CM"
                     : "SOIL   /   +15 CM");
+      if (inspect.pinned && !inspect.start && !routes && !water)
+        p.button (x + 171, y + 6, 60, "Year", A::inspect, false, 0, 25);
       p.label (x + 15,
                y + 52,
                format ("%.2f h  direct sun", hours (exposure)),

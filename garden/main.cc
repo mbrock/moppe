@@ -428,7 +428,13 @@ namespace moppe::garden {
 
     void render (render::Renderer& r) override {
       m_inspect.show_pointer = automated () && m_x >= 0.f && m_y >= 0.f;
+      if (!m_inspect.studying && !m_view.visibility.buildings) {
+        m_view.visibility.buildings = true;
+        m_reset = true;
+        invalidate ();
+      }
       if (m_changed) {
+        m_inspect.light.reset ();
         m_layout_dirty = true;
         m_proposals = m_plan.shadows (m_site);
         if (!m_moving)
@@ -436,6 +442,13 @@ namespace moppe::garden {
         m_scene.update (r, m_site, m_plan);
         m_changed = false;
       }
+      if (m_inspect.studying && m_inspect.at && !m_inspect.light)
+        m_inspect.light = study_light (m_site,
+                                       m_world,
+                                       m_proposals,
+                                       *m_inspect.at,
+                                       m_view.day,
+                                       m_view.visibility);
       study (r);
       if (m_view.layer == Layer::routes)
         routes (r);
@@ -632,6 +645,7 @@ namespace moppe::garden {
     }
 
     void invalidate () {
+      m_inspect.light.reset ();
       m_map.reset ();
       m_cancel.request_stop ();
       m_due = m_view.elapsed + .10f * u::s;
@@ -760,9 +774,11 @@ namespace moppe::garden {
     using A = Action;
     finish_name (true);
     auto go = [&] (Mode mode) {
-      auto destination = m_view.layer == Layer::routes && m_inspect.pinned
-                           ? m_inspect.at
-                           : std::nullopt;
+      bool studying = m_inspect.studying && mode != Mode::scan;
+      auto destination =
+        (studying || m_view.layer == Layer::routes) && m_inspect.pinned
+          ? m_inspect.at
+          : std::nullopt;
       cancel ();
       if (m_view.on_foot ())
         m_yaw = m_view.heading;
@@ -771,7 +787,8 @@ namespace moppe::garden {
         m_pitch = m_view.pitch;
       }
       m_view.go (m_site, mode);
-      if (m_view.layer == Layer::routes && destination) {
+      if ((studying || m_view.layer == Layer::routes) && destination) {
+        m_inspect.studying = studying;
         m_inspect.at = destination;
         m_inspect.pinned = true;
       }
@@ -799,6 +816,8 @@ namespace moppe::garden {
     case A::none:
       return;
     case A::routes:
+      if (m_inspect.studying)
+        cancel ();
       if (m_view.mode == Mode::district || m_view.mode == Mode::scan)
         go (Mode::plan);
       m_view.water = false;
@@ -893,6 +912,27 @@ namespace moppe::garden {
     case A::run_clock:
       m_view.playing = !m_view.playing;
       return;
+    case A::city:
+      if (m_inspect.studying) {
+        m_view.visibility.buildings = !m_view.visibility.buildings;
+        m_reset = true;
+        invalidate ();
+      }
+      return;
+    case A::study_month:
+    case A::study_time: {
+      const auto date = study_date (m_view.day, unsigned (arg));
+      if (date != m_view.day ||
+          m_view.visibility.foliage != summer_foliage (date)) {
+        m_view.date (date);
+        m_reset = true;
+        invalidate ();
+      }
+      m_view.playing = false;
+      if (action == A::study_time)
+        clock ((std::clamp (int (96 * fraction), 0, 95) + .5f) * step_time);
+      return;
+    }
     case A::time:
       m_view.playing = false;
       clock (std::min (24.f - 1.f / 60, fraction * 24.f) * si::hour);
@@ -932,9 +972,12 @@ namespace moppe::garden {
     case A::plan_visible: {
       m_view.visibility.proposed = !m_view.visibility.proposed;
       auto point = m_inspect.at;
-      bool keep = m_view.layer == Layer::routes && m_inspect.pinned;
+      bool studying = m_inspect.studying;
+      bool keep =
+        (studying || m_view.layer == Layer::routes) && m_inspect.pinned;
       cancel ();
       if (keep && point) {
+        m_inspect.studying = studying;
         m_inspect.pinned = true;
         m_inspect.at = point;
       }
@@ -995,6 +1038,12 @@ namespace moppe::garden {
       } else {
         m_inspect.at = p;
         m_inspect.pinned = true;
+        if (action == A::inspect) {
+          m_inspect.studying = true;
+          m_view.water = false;
+          if (m_view.layer != Layer::sun)
+            colour (Layer::terrain);
+        }
         if (action == A::edit) {
           m_inspect.selected = m_plan.find (p);
           if (m_inspect.selected)
@@ -1507,6 +1556,16 @@ namespace moppe::garden {
       cancel ();
       return;
     }
+    if (m_inspect.studying) {
+      if (!m_view.on_foot ()) {
+        if (auto q = pick ()) {
+          m_inspect.at = q;
+          m_inspect.light.reset ();
+        }
+        return;
+      }
+      cancel ();
+    }
     if (!m_inspect.planting && !m_inspect.measuring &&
         (m_view.on_foot () || m_view.water)) {
       if (const auto target = fixture ()) {
@@ -1566,7 +1625,7 @@ namespace moppe::garden {
       }
       if (!m_secondary && m_view.visibility.proposed &&
           m_view.mode != Mode::scan && !m_inspect.planting &&
-          !m_inspect.measuring && !m_inspect.menu) {
+          !m_inspect.measuring && !m_inspect.menu && !m_inspect.studying) {
         auto frame = camera ();
         if (auto q = m_site.pick (frame.eye, frame.ray (m_x, m_y))) {
           auto at = pick ();
@@ -1616,8 +1675,9 @@ namespace moppe::garden {
     m_y = points_value (y);
     if (m_down && m_button) {
       auto type = m_button->action;
-      if (type == Action::date || type == Action::time)
-        act (type, 0, m_button->fraction (m_x));
+      if (type == Action::date || type == Action::time ||
+          type == Action::study_time)
+        act (type, m_button->argument, m_button->fraction (m_x));
       return;
     }
     if (m_down && (m_dragged || std::hypot (m_x - m_x0, m_y - m_y0) >= 3.f)) {

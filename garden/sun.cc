@@ -381,6 +381,83 @@ namespace moppe::garden {
     return bright * step_time;
   }
 
+  bool summer_foliage (Date date) {
+    auto month = unsigned (std::chrono::year_month_day (date).month ());
+    return month >= 5 && month <= 10;
+  }
+
+  Date study_date (Date date, unsigned month) {
+    const auto year = std::chrono::year_month_day (date).year ();
+    return year / std::chrono::month (month) / 21;
+  }
+
+  hours_t LightDay::direct () const {
+    return step_time *
+           float (std::count (sky.begin (), sky.end (), Block::clear));
+  }
+
+  LightStudy study_light (const Survey& s,
+                          const Shade& world,
+                          const Shade& proposals,
+                          plan_position_t at,
+                          Date date,
+                          Visibility visible) {
+    LightStudy study {};
+    study.sensor = sensor_at (s, world, at, visible, &proposals);
+    auto read = [&] (const SunDay& day, Visibility v) {
+      LightDay sample;
+      for (std::size_t i = 0; i < day.rays.size (); ++i) {
+        const auto ray = day.rays[i];
+        auto hit = world.first (study.sensor, ray, v);
+        if (v.proposed && hit.kind != Block::night) {
+          auto other = proposals.first (study.sensor, ray, v);
+          if (other.kind == Block::proposal &&
+              (hit.kind == Block::clear || other.distance < hit.distance))
+            hit = other;
+        }
+        sample.sky[i] = hit.kind;
+      }
+      return sample;
+    };
+    const SunDay day (s, date);
+    study.today = read (day, visible);
+    for (unsigned i = 0; i < study.months.size (); ++i) {
+      auto d = study_date (date, i + 1);
+      auto v = visible;
+      v.foliage = summer_foliage (d);
+      study.months[i] = read (SunDay (s, d), v);
+    }
+    // Measure the effect of removing a blocker, including any shade
+    // behind it. Counting first hits would overstate the change.
+    auto city = visible;
+    city.buildings = true;
+    study.with_city = day.at (world, study.sensor, city, &proposals);
+    city.buildings = false;
+    study.without_city = day.at (world, study.sensor, city, &proposals);
+
+    auto bed = visible.proposed ? proposals.bed_at (at) : nullptr;
+    if (!bed)
+      bed = world.bed_at (at);
+    if (bed) {
+      LightStudy::BedRange range { day.daylight (), {} };
+      const auto a = radians_in (radians_t (bed->angle));
+      const auto c = std::cos (a), t = std::sin (a);
+      for (int i = -1; i <= 1; ++i)
+        for (int j = -1; j <= 1; ++j) {
+          const auto x = bed->width * (i * .35f);
+          const auto z = bed->depth * (j * .35f);
+          auto point =
+            plan (bed->soil) + plan_displacement (x * c - z * t, x * t + z * c);
+          auto sensor = sensor_at (s, world, point, visible, &proposals);
+          const auto sun = day.at (world, sensor, visible, &proposals);
+          range.least = std::min (range.least, sun);
+          range.most = std::max (range.most, sun);
+        }
+      study.bed = range;
+    }
+    return study;
+  }
+
   SunMap sample_day (const Survey& s,
                      const Shade& shade,
                      Date date,
@@ -437,7 +514,8 @@ namespace moppe::garden {
     const auto path =
       directory / (std::string ("light-") + iso (date) +
                    (visibility.foliage ? "-leaf" : "-bare") +
-                   (visibility.proposed ? "-plan" : "-base") + ".csv");
+                   (visibility.proposed ? "-plan" : "-base") +
+                   (visibility.buildings ? "" : "-no-buildings") + ".csv");
     std::ofstream out (path);
     out.exceptions (std::ios::badbit | std::ios::failbit);
     out << "easting_3059,northing_3059,soil_m_LAS_2000_5,sensor_m,"

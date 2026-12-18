@@ -141,6 +141,22 @@ above the object and excludes its own geometry. The coloured overlay shares
 the walking camera and the plan. To check a change, toggle the proposed
 layout and compare the same point on the same date.
 
+Right-click and choose **Inspect sun**, or click **Year** on a pinned
+reading, to study the soil through the year. Each row samples the 21st
+with that month's usual foliage. Click a month name to keep the current
+hour or drag along a row to see the shadows move in the scene. The upper
+strip follows the exact date and leaf setting. The figures beside each
+row show hours and minutes of direct sun. A raised bed also shows the
+range at nine points on its soil. The markers use local civil time.
+
+**Buildings** hides the neighbouring buildings in both the light model
+and the scene. The loss is the difference between two full calculations,
+so a building behind an already shading tree does not count twice.
+**My plan** toggles the proposed plantings. Press `J` to carry the
+reading between ground and plan views. Click elsewhere on the plan
+to move the reading. Closing the study restores the buildings. An export
+with buildings hidden has a separate `-no-buildings.csv` filename.
+
 The sky uses the [NOAA solar approximation](https://gml.noaa.gov/grad/solcalc/solareqns.PDF),
 the site's latitude and longitude, grid convergence and
 [Latvian civil time](https://www.em.gov.lv/en/article/night-sunday-clocks-must-be-turned-back-one-hour).

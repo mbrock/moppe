@@ -119,8 +119,7 @@ namespace moppe::garden {
 
   void View::date (Date value) {
     day = value;
-    auto month = unsigned (std::chrono::year_month_day (value).month ());
-    visibility.foliage = month >= 5 && month <= 10;
+    visibility.foliage = summer_foliage (value);
   }
 
   Frame View::frame (const Survey& s, int w, int h) const {

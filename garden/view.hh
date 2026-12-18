@@ -53,6 +53,8 @@ namespace moppe::garden {
     std::optional<Kind> planting;
     std::optional<int> selected;
     bool measuring = false, editing = false, pinned = false;
+    bool studying = false;
+    std::optional<LightStudy> light;
     bool show_pointer = false;
     std::optional<Vec2> menu;
     std::optional<Plant> preview;

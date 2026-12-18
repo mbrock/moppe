@@ -495,11 +495,13 @@ namespace moppe::garden {
         r.draw_mesh (*mesh, Mat4::identity ());
     };
     auto solids = [&] (bool casting) {
-      draw (m_facade);
-      draw (m_city[0]);
-      draw (m_city[1]);
-      if (wide && !casting)
-        draw (m_city[2]);
+      if (view.visibility.buildings) {
+        draw (m_facade);
+        draw (m_city[0]);
+        draw (m_city[1]);
+        if (wide && !casting)
+          draw (m_city[2]);
+      }
       for (const auto& mesh : m_parts)
         draw (mesh);
       for (unsigned i = 0; i < m_door.size (); ++i) {

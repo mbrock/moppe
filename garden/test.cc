@@ -332,6 +332,87 @@ namespace moppe::garden {
                    SunDay (s, date_from ("2026-12-21")).daylight ());
     }
 
+    MOPPE_TEST (garden_year_compares_actual_building_effect) {
+      auto s = fixture ();
+      auto date = date_from ("2026-06-21");
+      auto point = plan_position (0, 0);
+      Shade world, empty, proposed;
+      const auto wall = [] (float z) {
+        return std::array { Vec3 (-20, 0, z),
+                            Vec3 (20, 0, z),
+                            Vec3 (0, 20, z) };
+      };
+      world.triangle (wall (2), Block::building);
+      world.index ();
+      const auto visible = study_light (s, world, empty, point, date, {});
+      MOPPE_CHECK (visible.with_city == visible.today.direct ());
+      MOPPE_CHECK (visible.with_city < visible.without_city);
+      MOPPE_CHECK (visible.today.sky == visible.months[5].sky);
+      MOPPE_CHECK (visible.months[5].sky[53] == Block::building);
+      MOPPE_CHECK (visible.months[5].sky[0] == Block::night);
+      const auto hidden =
+        study_light (s, world, empty, point, date, { .buildings = false });
+      MOPPE_CHECK (hidden.today.direct () == visible.without_city);
+      MOPPE_CHECK (hidden.with_city == visible.with_city);
+      MOPPE_CHECK (hidden.months[5].direct () > hidden.months[11].direct ());
+      // The hedge is in front of the same building. Removing the latter
+      // then makes no difference to the light that reaches the ground.
+      proposed.triangle (wall (1), Block::proposal);
+      proposed.index ();
+      auto blocked = study_light (s, world, proposed, point, date, {});
+      MOPPE_CHECK (blocked.today.sky[53] == Block::proposal);
+      MOPPE_CHECK (blocked.with_city == blocked.without_city);
+      auto existing =
+        study_light (s, world, proposed, point, date, { .proposed = false });
+      MOPPE_CHECK (existing.today.sky == visible.today.sky);
+    }
+
+    MOPPE_TEST (garden_year_applies_each_months_leaf_cover) {
+      auto s = fixture ();
+      auto point = plan_position (.62f, 0);
+      auto tree =
+        Plan { { Plant::make (Kind::fruit, plan_position (0, 0)) } }.shadows (
+          s);
+      auto date = date_from ("2024-02-29");
+      Shade world;
+      auto light = study_light (s, world, tree, point, date, {});
+      for (unsigned m = 1; m <= 12; ++m) {
+        const auto day = study_date (date, m);
+        auto actual = SunDay (s, day);
+        MOPPE_CHECK (
+          light.months[m - 1].direct () ==
+          actual.at (
+            world, light.sensor, { .foliage = m >= 5 && m <= 10 }, &tree));
+      }
+      MOPPE_CHECK (study_date (date, 12) == date_from ("2024-12-21"));
+      MOPPE_CHECK (light.today.direct () ==
+                   SunDay (s, date).at (world, light.sensor, {}, &tree));
+      MOPPE_CHECK (!light.bed);
+    }
+
+    MOPPE_TEST (garden_sun_reports_a_range_across_a_bed) {
+      auto s = fixture ();
+      auto at = plan_position (0, 0);
+      auto bed = Plant::make (Kind::bed, at);
+      bed.angle = 12.f * u::deg;
+      auto proposed = Plan { { bed } }.shadows (s);
+      Shade world;
+      world.triangle ({ Vec3 (-2, 0, 1), Vec3 (0, 0, 1), Vec3 (-1, 8, 1) },
+                      Block::structure);
+      world.index ();
+      auto date = date_from ("2026-09-10");
+      auto a = study_light (s, world, proposed, at, date, {});
+      MOPPE_CHECK (y_of (a.sensor) == bed.height + sensor_height);
+      MOPPE_CHECK (a.bed.has_value ());
+      MOPPE_CHECK (a.bed->least < a.bed->most);
+      MOPPE_CHECK (a.bed->least <= a.today.direct ());
+      MOPPE_CHECK (a.today.direct () <= a.bed->most);
+      auto old =
+        study_light (s, world, proposed, at, date, { .proposed = false });
+      MOPPE_CHECK (!old.bed);
+      MOPPE_CHECK (y_of (old.sensor) == sensor_height);
+    }
+
     MOPPE_TEST (garden_measures_light_above_raised_soil) {
       auto s = fixture ();
       auto at = plan_position (0, 0);

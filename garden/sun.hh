@@ -122,6 +122,33 @@ namespace moppe::garden {
                 const Shade* proposals = nullptr) const;
   };
 
+  bool summer_foliage (Date);
+  Date study_date (Date, unsigned month);
+
+  struct LightDay {
+    std::array<Block, 96> sky;
+    hours_t direct () const;
+  };
+
+  // The chosen day and twelve comparable, seasonally adjusted days.
+  // Each interval records what intercepts the ray nearest the sensor.
+  struct LightStudy {
+    position_t sensor;
+    LightDay today;
+    std::array<LightDay, 12> months;
+    hours_t with_city, without_city;
+    struct BedRange {
+      hours_t least, most;
+    };
+    std::optional<BedRange> bed;
+  };
+  LightStudy study_light (const Survey&,
+                          const Shade& world,
+                          const Shade& proposals,
+                          plan_position_t,
+                          Date,
+                          Visibility);
+
   struct Cell {
     position_t point;
     hours_t sun {};
