@@ -116,6 +116,30 @@ class MetalSceneTest(unittest.TestCase):
         self.assertEqual(b["gpu_ms"], 1)
         self.assertEqual(b["display_wait_ms"], .2)
 
+    def test_a_long_interval_can_follow_a_run_of_expensive_frames(self):
+        serials = list(range(13))
+        samples = [(i * 17000, "1152x694", "hardware") for i in serials]
+        seen = {i: i * 16667 + (16667 if i >= 9 else 0) for i in serials}
+        log = []
+        for i in serials:
+            if i == 10:
+                continue
+            start = i * 20000
+            end = start + (18000 if 1 <= i <= 8 else 10000)
+            log.append(f"moppe: Metal work {i} 0 0 0 0 {start} {end} us")
+        with tempfile.TemporaryDirectory() as path:
+            out = Path(path)
+            (out / "game.log").write_text("\n".join(log))
+            gpu = functions["write_costs"](out, serials, samples, seen)
+            with (out / "frames.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+        self.assertEqual(gpu["long_intervals_with_history"], 1)
+        self.assertEqual(gpu["long_intervals_after_gpu_overrun"], 1)
+        self.assertEqual(rows[7]["prior_8_gpu_ms"], "")
+        self.assertEqual(float(rows[8]["prior_8_gpu_ms"]), 18)
+        self.assertEqual(float(rows[8]["gpu_ms"]), 10)
+        self.assertEqual(rows[10]["prior_8_gpu_ms"], "")
+
     def test_counts_changes_inside_the_reporting_window(self):
         samples = [(t * 16000, "880x530", "shader") for t in range(601)]
         samples[50] = (50 * 16000, "960x578", "hardware")

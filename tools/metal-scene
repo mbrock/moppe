@@ -200,6 +200,13 @@ def frame_costs(lines, serials, samples, observed):
                 row["display_wait_ms"] = (observed[serial] - end) / 1000
         for label, cost in passes.get(serial, {}).items():
             row["pass_ms/" + label] = round(cost, 4)
+        # GPU work and display cadence can be several frames apart.
+        # Look *before* this serial. Never bridge a missing feedback
+        # report or sample an interval from the warmup.
+        if len(rows) >= 8:
+            previous_gpu = [r.get("gpu_ms") for r in rows[-8:]]
+            if None not in previous_gpu:
+                row["prior_8_gpu_ms"] = sum(previous_gpu) / 8
         rows.append(row)
     return rows
 
@@ -217,13 +224,18 @@ def write_costs(out, serials, samples, observed):
         raise ValueError("no Metal feedback during the measurement")
     # Keep missing samples visible. An incomplete trace is still useful
     # for looking at a neighbourhood of frames around a hitch.
+    late = [r for r in rows if r.get("display_ms", 0) > 20]
+    prior = [r["prior_8_gpu_ms"] for r in late if "prior_8_gpu_ms" in r]
     return dict(frames=len(gpu), missing_feedback=len(rows) - len(gpu),
                 missing_counters=sum(not any(k.startswith("pass_ms/")
                                              for k in r) for r in rows),
                 mean_ms=statistics.mean(gpu), median_ms=statistics.median(gpu),
                 p95_ms=gpu[math.ceil(.95 * len(gpu)) - 1],
                 p99_ms=gpu[math.ceil(.99 * len(gpu)) - 1], max_ms=gpu[-1],
-                over_60hz_frames=sum(t > 1000 / 60 for t in gpu))
+                over_60hz_frames=sum(t > 1000 / 60 for t in gpu),
+                long_intervals_with_history=len(prior),
+                long_intervals_after_gpu_overrun=sum(
+                    t > 1000 / 60 for t in prior))
 
 
 def submission_report(samples, adaptive, frames=DEFAULT_FRAMES):

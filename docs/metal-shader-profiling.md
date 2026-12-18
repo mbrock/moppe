@@ -158,6 +158,11 @@ initial timestamps. The game allocates a fixed 32-slot history when
   the interval between consecutive presentations. Compare it with the
   preceding GPU times and **later** drawable waits. A full queue can
   hide several over-budget frames before a refresh is missed.
+- `prior_8_gpu_ms` averages the preceding eight GPU durations, excluding
+  this frame. `long_intervals_with_history` counts display gaps over 20 ms
+  with that history intact. `long_intervals_after_gpu_overrun` counts
+  how many followed an average above 16.67 ms. These are associations.
+  A delayed presentation alone cannot identify a slow shader.
 
 For a capture late in a ride, `--capture --capture-at 3240 --frames 3240`
 asks for the next GPU frame after the 27th 120-frame block, including
