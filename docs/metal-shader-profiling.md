@@ -9,6 +9,16 @@ Use `--overlapping` to request automatic overlapping replay. With one argument
 it reads the embedded profile from an existing export. Both forms check
 that the complete shader table contains a positive cost.
 
+For register pressure, run `tools/metal-profile --compiler INPUT.gputrace`
+on the raw capture. This replays the frame in `gpudebug` at medium GPU
+state with overlapping execution. It does not open Xcode or need an
+export. Each row includes the stage, instruction count, texture reads,
+temporary register count and spilled bytes. This mode queries all stages,
+even those with no timing samples. Compare the same function and pipeline
+across replays. The row IDs are local to a single profile. Instruction
+counts describe the compiled program. A branch can skip many of those
+instructions on an actual pixel.
+
 ## Repeat the forest and water routes
 
 On macOS, build the RelWithDebInfo game and run these from the repository
