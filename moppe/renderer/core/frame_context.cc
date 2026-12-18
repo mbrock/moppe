@@ -5,6 +5,7 @@
 #include <moppe/environment.hh>
 #include <moppe/nhal/shader_units.hh>
 #include <moppe/renderer/core/frame_context.hh>
+#include <moppe/renderer/core/frustum.hh>
 #include <moppe/renderer/core/light_grid.hh>
 
 #include <algorithm>
@@ -831,12 +832,19 @@ namespace moppe::nhal::core {
     }
     m_device->end_compute_pass ();
 
+    // The pyramid contains jittered samples. Apply the same clip-space
+    // offset the scene vertices used, including the previous frame's
+    // viewport scale when the controller changes resolution.
     m_hzb.view_proj = m_scene_view_proj_rel;
+    for (int col = 0; col < 4; ++col)
+      for (int axis = 0; axis < 2; ++axis)
+        m_hzb.view_proj.set (col,
+                             axis,
+                             m_scene_view_proj_rel.at (col, axis) +
+                               m_frame_values.temporal[2 + axis] *
+                                 m_scene_view_proj_rel.at (col, 3));
     m_hzb.eye = m_params.camera_pos;
-    m_hzb.cull = { row_length (m_scene_view_proj_rel, 0),
-                   row_length (m_scene_view_proj_rel, 1),
-                   row_length (m_scene_view_proj_rel, 3),
-                   0.0f };
+    m_hzb.cull = hzb_cull_lanes (m_hzb.view_proj);
     m_hzb.valid = true;
   }
 

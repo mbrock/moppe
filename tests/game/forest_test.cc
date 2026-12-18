@@ -321,6 +321,47 @@ MOPPE_TEST (foliage_spheres_reach_past_the_projected_centre_at_wide_angles) {
   MOPPE_CHECK_NEAR (sun[1].numerical_value_in (one), .25f, 1e-5f);
 }
 
+MOPPE_TEST (occlusion_covers_the_near_side_of_an_off_axis_crown) {
+  using namespace moppe;
+  // A wide lens, including the subpixel shifts in the depth buffer and
+  // a larger off-axis shift. Check the same bound as hzb-occluded against
+  // the exact projection of points on the sphere.
+  for (const magnitude_t shift :
+       { -.25f * one, -.001f * one, .001f * one, .25f * one }) {
+    auto view = Mat4::perspective_reversed (90.f * u::deg, 2, .1f, 5000);
+    view.set (2, 0, scalar_value (shift));
+    view.set (2, 1, scalar_value (-shift));
+    const auto lanes = nhal::core::hzb_cull_lanes (view);
+    constexpr meters_t radius = 2.f * u::m;
+    const auto project = [&] (displacement_t offset, int row) -> meters_t {
+      return (dot (displacement_value (offset),
+                   nhal::core::projection_row (view, row)) +
+              view.at (3, row)) *
+             u::m;
+    };
+    const displacement_t centre = displacement (Vec3 (14, -6, -10));
+    const auto w = project (centre, 3);
+    const meters_t nearest = w - radius * lanes[3];
+    const auto z = (project (centre, 2) + radius * lanes[2]) / nearest;
+    for (const auto& axis : { Vec3 (0, 0, 1),
+                              Vec3 (1, 0, 1),
+                              Vec3 (-1, 0, 1),
+                              Vec3 (0, 1, 1),
+                              Vec3 (0, -1, 1) }) {
+      const direction_t direction = unit_direction (axis / length (axis));
+      const displacement_t point = centre + along (direction, radius);
+      const auto pw = project (point, 3);
+      MOPPE_CHECK (project (point, 2) / pw <= z + 1e-6f * one);
+      for (int i : { 0, 1 }) {
+        const auto n = project (centre, i) / w;
+        const auto b = n * lanes[3];
+        const auto bound = radius * sqrt (lanes[i] * one + b * b) / nearest;
+        MOPPE_CHECK (abs (project (point, i) / pw - n) <= bound);
+      }
+    }
+  }
+}
+
 MOPPE_TEST (forest_tiles_include_visible_trees_across_periodic_seams) {
   using namespace moppe;
   using Grid = nhal::detail::ForestGrid;

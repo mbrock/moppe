@@ -6,7 +6,7 @@
 ;;; Because reversed-Z stores 1 at the near plane and 0 at the far plane,
 ;;; conservative min-reduction keeps the farthest occluder in each footprint;
 ;;; anything whose padded near-depth is strictly farther than that value (and
-;;; safely inside the previous frame's viewport) is occluded with zero pop-in.
+;;; safely inside the previous frame's viewport) was occluded in that frame.
 (defparameter *hzb-build*
   '((dims :vec4)))                  ; scene_w, scene_h, hzb_w (512), hzb_h (256)
 
@@ -14,42 +14,14 @@
   '((params :vec4)))                ; dst_w, dst_h, src_offset, dst_offset
 
 (defparameter *hzb-cull*
-  '((hzb-view :mat4)                ; previous frame unjittered view-proj
+  '((hzb-view :mat4)                ; previous jittered view-proj
     (hzb-eye :vec4)                 ; prev eye xyz, w = 1 when valid
-    (hzb-cull :vec4)))              ; row0, row1, row3 lengths of hzb-view
+    (hzb-cull :vec4)))              ; squared xy bounds, z and w norms
 
 (define-shader-function hzb-mip-offset (m)
-  (if (= m (uint 0)) (uint 0)
-      (if (= m (uint 1)) (uint 131072)
-          (if (= m (uint 2)) (uint 163840)
-              (if (= m (uint 3)) (uint 172032)
-                  (if (= m (uint 4)) (uint 174080)
-                      (if (= m (uint 5)) (uint 174592)
-                          (if (= m (uint 6)) (uint 174720)
-                              (if (= m (uint 7)) (uint 174752)
-                                  (uint 174760))))))))))
-
-(define-shader-function hzb-mip-w (m)
-  (if (= m (uint 0)) (uint 512)
-      (if (= m (uint 1)) (uint 256)
-          (if (= m (uint 2)) (uint 128)
-              (if (= m (uint 3)) (uint 64)
-                  (if (= m (uint 4)) (uint 32)
-                      (if (= m (uint 5)) (uint 16)
-                          (if (= m (uint 6)) (uint 8)
-                              (if (= m (uint 7)) (uint 4)
-                                  (uint 2))))))))))
-
-(define-shader-function hzb-mip-h (m)
-  (if (= m (uint 0)) (uint 256)
-      (if (= m (uint 1)) (uint 128)
-          (if (= m (uint 2)) (uint 64)
-              (if (= m (uint 3)) (uint 32)
-                  (if (= m (uint 4)) (uint 16)
-                      (if (= m (uint 5)) (uint 8)
-                          (if (= m (uint 6)) (uint 4)
-                              (if (= m (uint 7)) (uint 2)
-                                  (uint 1))))))))))
+  ;; Contiguous levels. Each level has a quarter of its predecessor's
+  ;; cells. Shifting the whole pyramid by 2m gives the suffix length.
+  (- (uint 174762) (shift-right (uint 174762) (* (uint 2) m))))
 
 (define-shader-abstraction hzb-min-fixed (depth sx0 sx1 sy0 sy1 nx ny)
   (let ((acc '1.0))
@@ -63,20 +35,21 @@
                          :x)))))
     acc))
 
-(define-shader-abstraction hzb-min-block (depth sx0 sx1 sy0 sy1 sw sh)
-  `(if (and (<= ,sw (uint 2560)) (<= ,sh (uint 1280)))
-       (hzb-min-fixed ,depth ,sx0 ,sx1 ,sy0 ,sy1 5 5)
-       (if (and (<= ,sw (uint 4096)) (<= ,sh (uint 1280)))
-           (hzb-min-fixed ,depth ,sx0 ,sx1 ,sy0 ,sy1 8 5)
-           (let* ((nx (min (+ (- ,sx1 ,sx0) (uint 1)) (uint 10)))
-                  (ny (min (+ (- ,sy1 ,sy0) (uint 1)) (uint 10))))
+(define-shader-abstraction hzb-min-block (depth sx0 sx1 sy0 sy1)
+  ;; Fractional boundaries include both edge texels. A block 4.5
+  ;; pixels wide can cover six texels even though ceil(4.5) is five.
+  `(let* ((nx (+ (- ,sx1 ,sx0) (uint 1)))
+          (ny (+ (- ,sy1 ,sy0) (uint 1))))
+     (if (and (<= nx (uint 5)) (<= ny (uint 5)))
+         (hzb-min-fixed ,depth ,sx0 ,sx1 ,sy0 ,sy1 5 5)
+         (if (and (<= nx (uint 8)) (<= ny (uint 5)))
+             (hzb-min-fixed ,depth ,sx0 ,sx1 ,sy0 ,sy1 8 5)
              (counted-fold (oy ny row-min 1.0)
-               (let* ((y (min (+ ,sy0 oy) ,sy1)))
+               (let* ((y (+ ,sy0 oy)))
                  (counted-fold (ox nx cur-min row-min)
                    (min cur-min
-                        (swizzle
-                         (texel-load ,depth (uvec2 (min (+ ,sx0 ox) ,sx1) y))
-                         :x)))))))))
+                        (swizzle (texel-load ,depth (uvec2 (+ ,sx0 ox) y))
+                                 :x)))))))))
 
 (define-shader hzb-build-compute
     (:stage :compute
@@ -99,7 +72,7 @@
                        (max sx0 (if (> rx1 (uint 0)) (- rx1 (uint 1)) (uint 0)))))
              (sy1 (min (- sh (uint 1))
                        (max sy0 (if (> ry1 (uint 0)) (- ry1 (uint 1)) (uint 0)))))
-             (d (hzb-min-block scene-depth sx0 sx1 sy0 sy1 sw sh)))
+             (d (hzb-min-block scene-depth sx0 sx1 sy0 sy1)))
         (set-buffer-element hzb (+ (* y (uint 512)) x) d)))))
 
 (define-shader-program hzb-build
@@ -134,6 +107,39 @@
 (define-shader-program hzb-reduce
   :compute hzb-reduce-compute)
 
+(define-shader-abstraction hzb-farthest (u0 u1 v0 v1 hzb)
+  `(let* ((hzb-span (max (* (- ,u1 ,u0) 512.0)
+                        (* (- ,v1 ,v0) 256.0)))
+         ;; Use a finer level so gaps beside the object cannot
+         ;; veto the test. The longer side spans under four
+         ;; cells, or at most five including both edges.
+         (hzb-m (uint (clamp (- (floor (* 1.442695
+                                          (log (max hzb-span 1.0))))
+                                1.0)
+                             0.0 8.0)))
+         (hzb-mw (shift-right (uint 512) hzb-m))
+         (hzb-mh (shift-right (uint 256) hzb-m))
+         (hzb-off (hzb-mip-offset hzb-m))
+         (hzb-fw (float hzb-mw))
+         (hzb-fh (float hzb-mh))
+         (hzb-x0 (min (- hzb-mw (uint 1))
+                      (uint (max 0.0 (floor (* ,u0 hzb-fw))))))
+         (hzb-x1 (min (- hzb-mw (uint 1))
+                      (uint (max 0.0 (floor (* ,u1 hzb-fw))))))
+         (hzb-y0 (min (- hzb-mh (uint 1))
+                      (uint (max 0.0 (floor (* ,v0 hzb-fh))))))
+         (hzb-y1 (min (- hzb-mh (uint 1))
+                      (uint (max 0.0 (floor (* ,v1 hzb-fh))))))
+         (hzb-cols (+ (- hzb-x1 hzb-x0) (uint 1)))
+         (hzb-rows (+ (- hzb-y1 hzb-y0) (uint 1)))
+         (hzb-far
+           (counted-fold (oy hzb-rows rows-min 1.0)
+             (let* ((row (+ hzb-off (* (+ hzb-y0 oy) hzb-mw))))
+               (counted-fold (ox hzb-cols cell-min rows-min)
+                 (min cell-min (buffer-element ,hzb
+                                 (+ row hzb-x0 ox))))))))
+     hzb-far))
+
 ;;; True only when the padded bounding sphere (CENTRE, RADIUS) was strictly
 ;;; inside the previous frame's viewport and strictly behind the farthest
 ;;; occluder depth across its screen-space footprint (reversed-Z: near=1).
@@ -142,54 +148,35 @@
   `(let* ((hzb-on (> (swizzle ,hzb-eye :w) 0.5))
           (hzb-r ,radius)
           (hzb-to (- ,centre (swizzle ,hzb-eye :xyz)))
-          (hzb-dist (sqrt (dot hzb-to hzb-to)))
           (hzb-pclip (* ,hzb-view (vec4 hzb-to 1.0)))
           (hzb-pw (swizzle hzb-pclip :w))
           (hzb-inv-w (/ 1.0 (max hzb-pw 0.001)))
-          (hzb-inv-near (/ 1.0 (max (- hzb-pw hzb-r) 0.5)))
+          (hzb-rw (* hzb-r (swizzle ,hzb-cull :w)))
+          (hzb-near (- hzb-pw hzb-rw))
+          (hzb-inv-near (/ 1.0 (max hzb-near 0.5)))
           (hzb-nx (* (swizzle hzb-pclip :x) hzb-inv-w))
           (hzb-ny (* (swizzle hzb-pclip :y) hzb-inv-w))
-          (hzb-rx (* (* hzb-r (swizzle ,hzb-cull :x)) hzb-inv-near))
-          (hzb-ry (* (* hzb-r (swizzle ,hzb-cull :y)) hzb-inv-near))
+          ;; Perspective divides by a different w at each point on the
+          ;; sphere. See hzb_cull_lanes for the numerator bound.
+          (hzb-bx (* hzb-nx (swizzle ,hzb-cull :w)))
+          (hzb-by (* hzb-ny (swizzle ,hzb-cull :w)))
+          (hzb-rx (* hzb-r hzb-inv-near
+                     (sqrt (+ (swizzle ,hzb-cull :x) (* hzb-bx hzb-bx)))))
+          (hzb-ry (* hzb-r hzb-inv-near
+                     (sqrt (+ (swizzle ,hzb-cull :y) (* hzb-by hzb-by)))))
           (hzb-u0 (+ (* (- hzb-nx hzb-rx) 0.5) 0.5))
           (hzb-u1 (+ (* (+ hzb-nx hzb-rx) 0.5) 0.5))
           (hzb-v0 (- 0.5 (* (+ hzb-ny hzb-ry) 0.5)))
           (hzb-v1 (- 0.5 (* (- hzb-ny hzb-ry) 0.5)))
-          (hzb-near-rel (- hzb-to (* hzb-to (/ hzb-r (max hzb-dist 0.001)))))
-          (hzb-nclip (* ,hzb-view (vec4 hzb-near-rel 1.0)))
-          (hzb-nw (swizzle hzb-nclip :w))
-          (hzb-valid (and hzb-on
-                          (> hzb-dist (+ hzb-r 1.5))
-                          (> hzb-pw (+ hzb-r 1.0))
-                          (> hzb-nw 0.1)
+          ;; In reversed Z the largest z / w is the nearest depth.
+          ;; Moving along the eye ray underestimates it off axis.
+          (hzb-z-near (* (+ (swizzle hzb-pclip :z)
+                            (* hzb-r (swizzle ,hzb-cull :z)))
+                         hzb-inv-near))
+          (hzb-valid (and hzb-on (> hzb-near 1.5)
                           (> hzb-u0 0.02) (< hzb-u1 0.98)
-                          (> hzb-v0 0.02) (< hzb-v1 0.98))))
-     (and hzb-valid
-          (let* ((hzb-span (max (* (- hzb-u1 hzb-u0) 512.0)
-                                (* (- hzb-v1 hzb-v0) 256.0)))
-                 (hzb-m (uint (clamp (floor (+ (* 1.442695
-                                                  (log (max hzb-span 1.0)))
-                                               0.999))
-                                     0.0 8.0)))
-                 (hzb-mw (hzb-mip-w hzb-m))
-                 (hzb-mh (hzb-mip-h hzb-m))
-                 (hzb-off (hzb-mip-offset hzb-m))
-                 (hzb-fw (float hzb-mw))
-                 (hzb-fh (float hzb-mh))
-                 (hzb-x0 (min (- hzb-mw (uint 1))
-                              (uint (max 0.0 (floor (* hzb-u0 hzb-fw))))))
-                 (hzb-x1 (min (- hzb-mw (uint 1))
-                              (uint (max 0.0 (floor (* hzb-u1 hzb-fw))))))
-                 (hzb-y0 (min (- hzb-mh (uint 1))
-                              (uint (max 0.0 (floor (* hzb-v0 hzb-fh))))))
-                 (hzb-y1 (min (- hzb-mh (uint 1))
-                              (uint (max 0.0 (floor (* hzb-v1 hzb-fh))))))
-                 (hzb-r0 (+ hzb-off (* hzb-y0 hzb-mw)))
-                 (hzb-r1 (+ hzb-off (* hzb-y1 hzb-mw)))
-                 (hzb-far (min (min (buffer-element ,hzb (+ hzb-r0 hzb-x0))
-                                    (buffer-element ,hzb (+ hzb-r0 hzb-x1)))
-                               (min (buffer-element ,hzb (+ hzb-r1 hzb-x0))
-                                    (buffer-element ,hzb (+ hzb-r1 hzb-x1)))))
-                 (hzb-z-near (/ (swizzle hzb-nclip :z) hzb-nw)))
-            (< hzb-z-near (* hzb-far 0.992))))))
-
+                          (> hzb-v0 0.02) (< hzb-v1 0.98)))
+          ;; Branch before any unsigned conversion or pyramid read.
+          (hzb-far (only-where hzb-valid 0.0
+                     (hzb-farthest hzb-u0 hzb-u1 hzb-v0 hzb-v1 ,hzb))))
+     (and hzb-valid (< hzb-z-near (* hzb-far 0.992)))))
