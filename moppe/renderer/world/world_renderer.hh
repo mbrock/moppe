@@ -106,7 +106,8 @@ namespace moppe::nhal::world {
     bool supports_survey () const override {
       return true;
     }
-    bool begin_survey_frame (const render::Survey& survey) override;
+    bool begin_survey_frame (const render::Survey& survey,
+                             const render::FrameParams& play) override;
 
     bool needs_trunk_casters () const override {
       return m_frame.trace_enabled ();

@@ -847,6 +847,49 @@ namespace moppe::nhal {
         return m_supports_temporal_scale ? m_fx_max_scale : 0.0f;
       }
 
+      void prepare_temporal_scale (TemporalSize size,
+                                   Format color,
+                                   Format depth,
+                                   Format motion,
+                                   Format output) override {
+#if !TARGET_OS_SIMULATOR
+        if (@available (macOS 26.0, iOS 26.0, tvOS 27.2, *)) {
+          if (!m_supports_temporal_scale || m_temporal_scaler ||
+              m_initial_scaler.valid () || !size.input_width ||
+              !size.input_height || size.output_width < size.input_width ||
+              size.output_height < size.input_height)
+            return;
+          // The survey has a drawable but no scene textures. Compile only
+          // from a value snapshot and strong Metal references. No use of
+          // the command buffer, device tables or renderer from the job.
+          m_initial_key = { size.input_width,      size.input_height,
+                            size.output_width,     size.output_height,
+                            pixel_format (color),  pixel_format (depth),
+                            pixel_format (motion), pixel_format (output) };
+          try {
+            m_initial_scaler =
+              std::async (std::launch::async,
+                          [device = m_device,
+                           compiler = m_compiler,
+                           key = m_initial_key,
+                           minimum = m_fx_min_scale,
+                           maximum = m_fx_max_scale] {
+                            return metal::make_scaler (
+                              device, compiler, key, minimum, maximum, true);
+                          });
+          } catch (const std::system_error&) {
+            // Leave construction to the normal path on the first frame.
+          }
+        }
+#else
+        (void)size;
+        (void)color;
+        (void)depth;
+        (void)motion;
+        (void)output;
+#endif
+      }
+
       bool temporal_scale (const TemporalScaleDesc& desc) override {
         return resolve_temporal (desc, nullptr);
       }
@@ -1525,17 +1568,21 @@ namespace moppe::nhal {
           if (!m_temporal_scaler || m_temporal_key != key) {
             if (m_temporal_scaler)
               m_retired_objects.retire (m_serial, m_temporal_scaler);
-            auto* d = [MTLFXTemporalScalerDescriptor new];
-            key.configure (d);
-            d.inputContentPropertiesEnabled = YES;
-            const float cap_scale =
-              std::min (float (out_w) / tex_w, float (out_h) / tex_h);
-            d.inputContentMinScale =
-              std::clamp (cap_scale, m_fx_min_scale, m_fx_max_scale);
-            d.inputContentMaxScale = m_fx_max_scale;
-            d.requiresSynchronousInitialization = !m_temporal_frame;
-            m_temporal_scaler = [d newTemporalScalerWithDevice:m_device
-                                                      compiler:m_compiler];
+            // The window may have changed size during the survey. Always
+            // match the real attachments, including formats, before reuse.
+            m_temporal_scaler = nil;
+            if (m_initial_scaler.valid ()) {
+              auto initial = m_initial_scaler.get ();
+              if (key == m_initial_key)
+                m_temporal_scaler = initial;
+            }
+            if (!m_temporal_scaler)
+              m_temporal_scaler = metal::make_scaler (m_device,
+                                                      m_compiler,
+                                                      key,
+                                                      m_fx_min_scale,
+                                                      m_fx_max_scale,
+                                                      !m_temporal_frame);
             if (!m_temporal_scaler)
               return false;
             m_temporal_key = key;
@@ -1667,7 +1714,9 @@ namespace moppe::nhal {
       id<MTL4FXTemporalScaler> m_temporal_scaler = nil;
       API_AVAILABLE (macos (26.0), ios (26.0), tvos (27.2))
       metal::Denoiser m_denoiser;
-      metal::ScalerKey m_temporal_key {};
+      metal::ScalerKey m_temporal_key {}, m_initial_key {};
+      API_AVAILABLE (macos (26.0), ios (26.0), tvos (27.2))
+      std::future<id<MTL4FXTemporalScaler>> m_initial_scaler;
 #endif
       float m_fx_min_scale = 1.0f;
       float m_fx_max_scale = 1.0f;

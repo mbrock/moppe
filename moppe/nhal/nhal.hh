@@ -508,6 +508,10 @@ namespace moppe::nhal {
     virtual float temporal_scale_max () const {
       return 0.0f;
     }
+    // A hint, without any texture or history ownership. Timing, resize
+    // and cancellation can all leave this prediction unused.
+    virtual void
+    prepare_temporal_scale (TemporalSize, Format, Format, Format, Format) {}
     virtual bool temporal_scale (const TemporalScaleDesc& desc) {
       (void)desc;
       return false;

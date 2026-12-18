@@ -67,13 +67,9 @@ namespace moppe::nhal::core {
                      to_seconds (scaler));
   }
 
-  inline SceneSize scene_size (render::DynamicResolution& dynamic,
-                               Device& device,
-                               const render::FrameParams& params,
-                               render::Viewport view,
-                               DisplayScale display,
-                               ResolveMode resolve,
-                               bool denoise = false) {
+  inline TemporalSize scene_capacity (const render::FrameParams& params,
+                                      render::Viewport view,
+                                      DisplayScale display) {
     const scale_factor_t scale = scene_scale (params, view, display);
     const auto capacity = [scale] (std::uint32_t output) {
       const pixels_t extent =
@@ -82,10 +78,22 @@ namespace moppe::nhal::core {
     };
     const auto cap_width = capacity (view.width);
     const auto cap_height = capacity (view.height);
+    return { cap_width, cap_height, view.width, view.height };
+  }
+
+  inline SceneSize scene_size (render::DynamicResolution& dynamic,
+                               Device& device,
+                               const render::FrameParams& params,
+                               render::Viewport view,
+                               DisplayScale display,
+                               ResolveMode resolve,
+                               bool denoise = false) {
+    const auto size = scene_capacity (params, view, display);
+    const auto cap_width = size.input_width;
+    const auto cap_height = size.input_height;
     // A denoising scaler needs the full input allocation. Changing
     // dimensions per step would rebuild it and discard its history.
     // Stay adaptive when the actual scale exceeds the effect's limits.
-    const TemporalSize size { cap_width, cap_height, view.width, view.height };
     if (denoise && device.supports_temporal_denoise (size))
       return { cap_width, cap_height, cap_width, cap_height, true };
     std::uint32_t min_width = 1, min_height = 1;

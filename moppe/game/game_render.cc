@@ -514,21 +514,20 @@ namespace moppe {
           begin_arrival (r, std::move (completed));
       }
 
+      // Share the world budget with the loading sky and the survey. The
+      // latter can prepare reconstruction without allocating scene targets.
+      render::FrameParams fp;
+      fp.scene_scale = m_graphics.scene_scale;
+      fp.render_scale_override = m_graphics.render_scale_override;
+      fp.scene_megapixel_budget = m_graphics.scene_megapixel_budget;
       const auto loading = m_loading.status ();
       bool started = false;
       if (m_loading.surveying ())
-        started = r.begin_survey_frame (loading.view);
+        started = r.begin_survey_frame (loading.view, fp);
       else {
         // Hosts without the relief pass retain a low-rate sky.
         const position_t eye = position (Vec3 (0.0f, 34.0f, 0.0f));
         const position_t target = position (Vec3 (0.0f, 27.0f, -100.0f));
-        render::FrameParams fp;
-        // The loading screen sizes the same render targets the game will use.
-        // Leaving the budget off here would build a full-drawable set only to
-        // replace it on the first world frame.
-        fp.scene_scale = m_graphics.scene_scale;
-        fp.render_scale_override = m_graphics.render_scale_override;
-        fp.scene_megapixel_budget = m_graphics.scene_megapixel_budget;
         fp.view = Mat4::look_at (
           position_value (eye), position_value (target), Vec3 (0, 1, 0));
         fp.proj = Mat4::perspective_reversed (

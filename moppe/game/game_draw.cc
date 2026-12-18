@@ -1187,7 +1187,10 @@ namespace moppe {
 
       // Reconstruction consumes the scene's colour, depth, and motion;
       // depth of field and motion blur operate on its full-size result.
-      r.reconstruct_scene ();
+      {
+        MOPPE_PROFILE_ZONE ("frame.reconstruct");
+        r.reconstruct_scene ();
+      }
       if (visibility.depth_of_field)
         r.apply_depth_of_field ({
           .focus_distance = frame.depth_of_field.focus_distance,

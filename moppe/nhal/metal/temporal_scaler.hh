@@ -5,6 +5,7 @@
 
 #include <moppe/nhal/table.hh>
 
+#include <algorithm>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -35,6 +36,26 @@ namespace moppe::nhal::metal {
 
   inline bool permits (id<MTLTexture> tex, MTLTextureUsage usage) {
     return (tex.usage & usage) == usage;
+  }
+
+  API_AVAILABLE (macos (26.0), ios (26.0), tvos (27.2))
+  inline id<MTL4FXTemporalScaler> make_scaler (id<MTLDevice> device,
+                                               id<MTL4Compiler> compiler,
+                                               ScalerKey key,
+                                               float minimum,
+                                               float maximum,
+                                               bool synchronous) {
+    @autoreleasepool {
+      auto* d = [MTLFXTemporalScalerDescriptor new];
+      key.configure (d);
+      d.inputContentPropertiesEnabled = YES;
+      const float cap_scale =
+        std::min (float (key.out_w) / key.in_w, float (key.out_h) / key.in_h);
+      d.inputContentMinScale = std::clamp (cap_scale, minimum, maximum);
+      d.inputContentMaxScale = maximum;
+      d.requiresSynchronousInitialization = synchronous;
+      return [d newTemporalScalerWithDevice:device compiler:compiler];
+    }
   }
 
   class API_AVAILABLE (macos (26.0), ios (26.0), tvos (27.2)) Denoiser {

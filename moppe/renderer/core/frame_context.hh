@@ -85,6 +85,7 @@ namespace moppe::nhal::core {
 
     void offer_platform_drawable (void* drawable);
 
+    void prepare_temporal_scale (const render::FrameParams& params);
     bool begin_frame (const render::FrameParams& params,
                       const WorldLighting& lighting,
                       const std::function<void ()>& on_drawable_resize,

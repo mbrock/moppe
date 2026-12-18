@@ -241,6 +241,18 @@ namespace moppe::nhal::core {
     m_device->offer_drawable (drawable);
   }
 
+  void
+  FrameContext::prepare_temporal_scale (const render::FrameParams& params) {
+    if (m_resolve_mode == ResolveMode::shader || m_path.denoise)
+      return;
+    m_device->prepare_temporal_scale (
+      scene_capacity (params, viewport_pixels (), m_scale),
+      Format::rgba16_float,
+      Format::d32_float,
+      Format::rg16_float,
+      Format::rgba16_float);
+  }
+
   bool
   FrameContext::begin_frame (const render::FrameParams& params,
                              const WorldLighting& lighting,

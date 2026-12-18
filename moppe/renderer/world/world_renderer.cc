@@ -175,11 +175,13 @@ namespace moppe::nhal::world {
     m_frame.offer_platform_drawable (drawable);
   }
 
-  bool WorldRenderer::begin_survey_frame (const render::Survey& survey) {
+  bool WorldRenderer::begin_survey_frame (const render::Survey& survey,
+                                          const render::FrameParams& play) {
     // Don't cull the half-built world, allocate TAA targets, or touch
     // gameplay history. Take exactly the same frame lease as in play.
     if (!m_frame.queue ().begin ())
       return false;
+    m_frame.prepare_temporal_scale (play);
     if (!survey.side) {
       m_frame.open_display (Load::clear);
       return true;

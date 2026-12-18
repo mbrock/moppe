@@ -694,7 +694,7 @@ namespace moppe {
       virtual bool supports_survey () const {
         return false;
       }
-      virtual bool begin_survey_frame (const Survey&) {
+      virtual bool begin_survey_frame (const Survey&, const FrameParams&) {
         return false;
       }
       // Encode before the first scene draw. Backends without a dynamic local
